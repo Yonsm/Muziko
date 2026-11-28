@@ -1,0 +1,135 @@
+name: Build Linux Desktop
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（如 0.6.0，可带 v）；留空取最新 Git Tag'
+        required: false
+        type: string
+        default: ''
+  workflow_call:
+    inputs:
+      version:
+        required: false
+        type: string
+        default: ''
+
+run-name: Build Linux ${{ inputs.version || 'snapshot' }}
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: false
+
+      - name: Install GTK4, Vala, GStreamer & packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            pkg-config \
+            meson \
+            ninja-build \
+            valac \
+            libgtk-4-dev \
+            libjson-glib-dev \
+            libsoup-3.0-dev \
+            libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev \
+            libcairo2-dev \
+            dpkg-dev \
+            desktop-file-utils \
+            xvfb \
+            dbus-x11 \
+            gstreamer1.0-tools
+
+      - name: Resolve version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="$(bash version.sh "$INPUT_VERSION")"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Go C-ABI library & .deb package (amd64)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          test -x linux/scripts/build-core.sh
+          test -x linux/scripts/build-deb.sh
+          ./linux/scripts/build-deb.sh "${VERSION}"
+          ls -lh dist/*.deb linux/builddir/muziko-desktop linux/lib/libmuziko.so
+
+      - name: Verify .deb packaging, library load path & desktop entry
+        run: |
+          DEB_FILE="$(ls dist/muziko-desktop_*_amd64.deb | head -n1)"
+          dpkg-deb --info "${DEB_FILE}"
+          dpkg-deb --contents "${DEB_FILE}"
+          sudo apt-get install -y "./${DEB_FILE}"
+          readelf -d /usr/bin/muziko-desktop | grep -E "NEEDED|RUNPATH|RPATH"
+          ldd /usr/bin/muziko-desktop | tee /tmp/muziko-ldd.txt
+          grep -q "libmuziko.so => /usr/lib/muziko/libmuziko.so" /tmp/muziko-ldd.txt
+          desktop-file-validate /usr/share/applications/io.github.yonsm.Muziko.desktop
+
+      - name: Headless Xvfb + D-Bus smoke test
+        run: |
+          echo "NOTE: 仅验证二进制启动与 MPRIS 注册，不替代真实 Wayland/X11 下的音频与 portal 验证。"
+          TMP_ROOT="$(mktemp -d)"
+          export HOME="${TMP_ROOT}/home"
+          export XDG_CONFIG_HOME="${TMP_ROOT}/config"
+          export XDG_DATA_HOME="${TMP_ROOT}/data"
+          export XDG_CACHE_HOME="${TMP_ROOT}/cache"
+          export GDK_BACKEND=x11
+          export GSK_RENDERER=cairo
+          export GST_AUDIOSINK=fakesink
+          mkdir -p "${HOME}/Music" "${XDG_CONFIG_HOME}" "${XDG_DATA_HOME}" "${XDG_CACHE_HOME}"
+          gst-launch-1.0 -q audiotestsrc num-buffers=25 ! audioconvert ! wavenc ! filesink location="${HOME}/Music/smoke.wav"
+          dbus-run-session -- xvfb-run -a bash -c '
+            /usr/bin/muziko-desktop "${HOME}/Music/smoke.wav" > /tmp/muziko-smoke.log 2>&1 &
+            APP_PID=$!
+            sleep 3
+            kill -0 "${APP_PID}"
+            gdbus call --session --dest org.mpris.MediaPlayer2.muziko \
+              --object-path /org/mpris/MediaPlayer2 \
+              --method org.freedesktop.DBus.Properties.Get \
+              org.mpris.MediaPlayer2 Identity
+            gdbus call --session --dest org.mpris.MediaPlayer2.muziko \
+              --object-path /org/mpris/MediaPlayer2 \
+              --method org.mpris.MediaPlayer2.Quit || true
+            wait "${APP_PID}" || true
+          '
+          cat /tmp/muziko-smoke.log || true
+          rm -rf "${TMP_ROOT}"
+
+      - name: Build AppImage (amd64)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          test -x linux/scripts/build-appimage.sh
+          curl -fsSL -o /tmp/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool
+          SKIP_BUILD=1 APPIMAGETOOL=/tmp/appimagetool ./linux/scripts/build-appimage.sh "${VERSION}"
+          ls -lh dist/*.AppImage
+
+      - name: Upload Linux package
+        uses: actions/upload-artifact@v4
+        with:
+          name: muziko-linux-amd64
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+            linux/builddir/muziko-desktop
+            linux/lib/libmuziko.so
