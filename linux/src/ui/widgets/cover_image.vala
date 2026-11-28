@@ -1,0 +1,257 @@
+namespace Muziko {
+
+    public class CoverImage : Gtk.Box {
+        private const int MAX_CACHE_ITEMS = 180;
+        private const int MAX_DECODE_DIM = 256;
+
+        private static Soup.Session? http_session = null;
+        private static HashTable<string, Gdk.Texture>? tex_cache = null;
+        private static GenericArray<string>? tex_order = null;
+        private static HashTable<string, GenericArray<CoverImage>>? local_inflight = null;
+        private static GenericArray<string>? local_pending = null;
+        private static int local_active = 0;
+        private static HashTable<string, GenericArray<CoverImage>>? http_inflight = null;
+        private static int http_decode_active = 0;
+        private static GenericArray<HttpDecodeJob>? http_decode_pending = null;
+
+        private class HttpDecodeJob {
+            public string key;
+            public Bytes bytes;
+            public HttpDecodeJob (string k, Bytes b) { key = k; bytes = b; }
+        }
+        private int box_size;
+        private string loaded_url = "";
+        private string fallback_text = "";
+
+        public CoverImage (string pic_url, int size, bool large = false, string fallback_text = "") {
+            Object (orientation: Gtk.Orientation.VERTICAL, spacing: 0);
+            this.box_size = size;
+            this.fallback_text = fallback_text;
+            set_size_request (size, size);
+            halign = Gtk.Align.CENTER;
+            valign = Gtk.Align.CENTER;
+            overflow = Gtk.Overflow.HIDDEN;
+            add_css_class (large ? "mz-cover-lg" : "mz-cover");
+
+            show_placeholder ();
+            if (pic_url.length > 0) {
+                set_cover_url (pic_url);
+            }
+        }
+
+        public static bool is_local_cover_uri (string raw_url) {
+            var s = raw_url;
+            return s.has_prefix ("/api/library/pic?");
+        }
+
+        private static HashTable<string, Gdk.Texture> get_cache () {
+            if (tex_cache == null) {
+                tex_cache = new HashTable<string, Gdk.Texture> (str_hash, str_equal);
+                tex_order = new GenericArray<string> ();
+            }
+            return tex_cache;
+        }
+
+        private static void cache_insert (string key, Gdk.Texture tex) {
+            var c = get_cache ();
+            if (!c.contains (key)) {
+                if (tex_order.length >= MAX_CACHE_ITEMS) {
+                    int drop = 40;
+                    for (int i = 0; i < drop && tex_order.length > 0; i++) {
+                        var oldest = tex_order[0];
+                        tex_order.remove_index (0);
+                        c.remove (oldest);
+                    }
+                }
+                tex_order.add (key);
+            }
+            c.insert (key, tex);
+        }
+
+        private static Gdk.Pixbuf? decode_pixbuf_offthread (uint8[] data) {
+            if (data.length == 0) return null;
+            try {
+                var loader = new Gdk.PixbufLoader ();
+                loader.size_prepared.connect ((w, h) => {
+                    if (w > MAX_DECODE_DIM || h > MAX_DECODE_DIM) {
+                        double scale = (double) MAX_DECODE_DIM / (double) int.max (w, h);
+                        loader.set_size (int.max (1, (int) Math.round (w * scale)), int.max (1, (int) Math.round (h * scale)));
+                    }
+                });
+                loader.write (data);
+                loader.close ();
+                return loader.get_pixbuf ();
+            } catch (Error e) {
+                return null;
+            }
+        }
+
+        private static void deliver_decoded_texture (HashTable<string, GenericArray<CoverImage>>? map, string target, Gdk.Pixbuf? pb) {
+            GenericArray<CoverImage>? waiters = map != null ? map.lookup (target) : null;
+            if (map != null) map.remove (target);
+            if (pb == null) return;
+            var tex = Gdk.Texture.for_pixbuf (pb);
+            cache_insert (target, tex);
+            if (waiters != null) {
+                for (uint i = 0; i < waiters.length; i++) {
+                    if (waiters[i].loaded_url == target && waiters[i].get_parent () != null) {
+                        waiters[i].apply_texture (tex);
+                    }
+                }
+            }
+        }
+
+        private static void pump_local_pic_queue () {
+            while (local_active < 4 && local_pending != null && local_pending.length > 0) {
+                string target = local_pending[local_pending.length - 1];
+                local_pending.remove_index (local_pending.length - 1);
+                var pending = local_inflight != null ? local_inflight.lookup (target) : null;
+                uint wi = 0;
+                while (pending != null && wi < pending.length && pending[wi].loaded_url != target) wi++;
+                if (pending == null || wi >= pending.length) {
+                    if (local_inflight != null) local_inflight.remove (target);
+                    continue;
+                }
+                local_active++;
+                new Thread<void> ("muziko-local-pic", () => {
+                    Gdk.Pixbuf? pb = null;
+                    try {
+                        var raw = new MuzikoClient ().fetch_local_pic (target);
+                        if (raw != null && raw.length > 0) pb = decode_pixbuf_offthread (raw);
+                    } catch (ServiceError e) {}
+                    Idle.add (() => {
+                        local_active--;
+                        deliver_decoded_texture (local_inflight, target, pb);
+                        pump_local_pic_queue ();
+                        return Source.REMOVE;
+                    });
+                });
+            }
+        }
+
+        private static void pump_http_decode_queue () {
+            while (http_decode_active < 4 && http_decode_pending != null && http_decode_pending.length > 0) {
+                var job = http_decode_pending[http_decode_pending.length - 1];
+                http_decode_pending.remove_index (http_decode_pending.length - 1);
+                http_decode_active++;
+                string target = job.key;
+                Bytes raw_bytes = job.bytes;
+                new Thread<void> ("muziko-img-decode", () => {
+                    var pb = decode_pixbuf_offthread (raw_bytes.get_data ());
+                    Idle.add (() => {
+                        http_decode_active--;
+                        deliver_decoded_texture (http_inflight, target, pb);
+                        pump_http_decode_queue ();
+                        return Source.REMOVE;
+                    });
+                });
+            }
+        }
+
+        private static Soup.Session get_session () {
+            if (http_session == null) {
+                http_session = new Soup.Session ();
+                http_session.timeout = 8;
+            }
+            return http_session;
+        }
+
+        private void show_placeholder () {
+            clear_children ();
+            if (fallback_text.length > 0) {
+                var lbl = new Gtk.Label (fallback_text);
+                lbl.hexpand = true;
+                lbl.vexpand = true;
+                lbl.halign = Gtk.Align.CENTER;
+                lbl.valign = Gtk.Align.CENTER;
+                lbl.add_css_class ("mz-cover-index");
+                append (lbl);
+                return;
+            }
+            var icon = new Gtk.Image.from_icon_name ("audio-x-generic-symbolic");
+            icon.pixel_size = (box_size / 2).clamp (18, 56);
+            icon.hexpand = true;
+            icon.vexpand = true;
+            icon.add_css_class ("mz-muted");
+            append (icon);
+        }
+
+        private void clear_children () {
+            Gtk.Widget? child = get_first_child ();
+            while (child != null) {
+                var next = child.get_next_sibling ();
+                remove (child);
+                child = next;
+            }
+        }
+
+        public void set_cover_url (string pic_url) {
+            var trimmed = pic_url;
+            if (trimmed == loaded_url) return;
+            loaded_url = trimmed;
+            if (trimmed.length == 0) {
+                show_placeholder ();
+                return;
+            }
+
+            var cached = get_cache ().lookup (trimmed);
+            if (cached != null) {
+                apply_texture (cached);
+                return;
+            }
+
+            show_placeholder ();
+            if (is_local_cover_uri (trimmed)) {
+                if (local_inflight == null) local_inflight = new HashTable<string, GenericArray<CoverImage>> (str_hash, str_equal);
+                if (local_pending == null) local_pending = new GenericArray<string> ();
+                var waiters = local_inflight.lookup (trimmed);
+                if (waiters != null) { if (!waiters.find (this, null)) waiters.add (this); return; }
+                var list = new GenericArray<CoverImage> ();
+                list.add (this);
+                local_inflight.insert (trimmed, list);
+                local_pending.add (trimmed);
+                pump_local_pic_queue ();
+                return;
+            }
+
+            if (trimmed.has_prefix ("http://") || trimmed.has_prefix ("https://")) {
+                if (http_inflight == null) http_inflight = new HashTable<string, GenericArray<CoverImage>> (str_hash, str_equal);
+                var existing = http_inflight.lookup (trimmed);
+                if (existing != null) { if (!existing.find (this, null)) existing.add (this); return; }
+                var waiters = new GenericArray<CoverImage> ();
+                waiters.add (this);
+                http_inflight.insert (trimmed, waiters);
+                start_http_cover_fetch (trimmed);
+            }
+        }
+
+        private static void start_http_cover_fetch (string target) {
+            var secure = target.has_prefix ("http://") ? "https://" + target.substring (7) : target;
+            var msg = new Soup.Message ("GET", secure);
+            get_session ().send_and_read_async.begin (msg, Priority.LOW, null, (obj, res) => {
+                Bytes? b = null;
+                uint status = 0;
+                try {
+                    b = get_session ().send_and_read_async.end (res);
+                    status = (uint) msg.get_status ();
+                } catch (Error e) {}
+                if (status < 200 || status >= 300 || b == null || b.get_size () == 0) {
+                    if (http_inflight != null) http_inflight.remove (target);
+                    return;
+                }
+                if (http_decode_pending == null) http_decode_pending = new GenericArray<HttpDecodeJob> ();
+                http_decode_pending.add (new HttpDecodeJob (target, b));
+                pump_http_decode_queue ();
+            });
+        }
+
+        private void apply_texture (Gdk.Texture tex) {
+            var pic = new Gtk.Picture.for_paintable (tex);
+            pic.can_shrink = true;
+            pic.content_fit = Gtk.ContentFit.COVER;
+            pic.set_size_request (box_size, box_size);
+            clear_children ();
+            append (pic);
+        }
+    }
+}

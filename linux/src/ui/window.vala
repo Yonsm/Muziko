@@ -1,0 +1,962 @@
+namespace Muziko {
+
+    /**
+     * 主窗口：
+     * - 顶栏：左侧品牌图标 +「众乐乐」+「世界大同 · 音律相融」（点击打开关于；窄屏拆为双底栏时同步隐藏口号）
+     * - 顶栏右侧按当前页动态展示动作（发现页：下载/会员/播放；曲库页：选择目录/重扫/播放；播客/电台页：播放；我的页：下载/数据下拉/播放）
+     * - 主区 5 大页面 + 底部悬浮自适应 Dock + 快捷键（Space / Esc / Ctrl+Left / Ctrl+Right）
+     */
+    public class MainWindow : Gtk.ApplicationWindow {
+        private PlaybackController controller;
+        private MuzikoClient client;
+        private ServiceSummary summary = new ServiceSummary ();
+        private int64 launched_unix;
+
+        private Gtk.Label lbl_slogan;
+        private Gtk.Box header_actions;
+        private Gtk.ProgressBar boot_progress;
+        private Gtk.Box offline_bar;
+        private Gtk.Label offline_lbl;
+        private Gtk.Stack page_stack;
+        private FloatingDock dock;
+        private Gtk.Label toast_lbl;
+        private Gtk.Box dl_bar;
+        private Gtk.Label dl_lbl;
+        private NowPlayingDialog now_playing_sheet;
+
+        private DiscoverPage discover_page;
+        private LibraryPage library_page;
+        private PodcastPage podcast_page;
+        private RadioPage radio_page;
+        private MinePage mine_page;
+
+        private string active_tab = "online";
+        private int logged_vip_count = 0;
+        private uint toast_timer_id = 0;
+        private uint boot_slow_timer_id = 0;
+        private uint boot_pulse_timer_id = 0;
+        private int boot_gen = 0;
+        private bool dl_running = false;
+        private int dl_cancel = 0;
+        private bool alive = true;
+
+        public MainWindow (Gtk.Application app, PlaybackController ctrl, int64 launched_at) {
+            Object (
+                application: app,
+                title: "众乐乐",
+                default_width: 1080,
+                default_height: 760
+            );
+            this.controller = ctrl;
+            this.client = new MuzikoClient ();
+            this.launched_unix = launched_at;
+            add_css_class ("muziko-window");
+
+            var overlay = new Gtk.Overlay ();
+            var main_vbox = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+
+            main_vbox.append (build_header ());
+
+            offline_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+            offline_bar.add_css_class ("mz-dock");
+            offline_bar.margin_start = 24;
+            offline_bar.margin_end = 24;
+            offline_bar.margin_top = 8;
+            offline_bar.visible = false;
+            offline_lbl = new Gtk.Label ("");
+            offline_lbl.hexpand = true;
+            offline_lbl.xalign = 0.0f;
+            var btn_offline_retry = new Gtk.Button.with_label ("重试");
+            btn_offline_retry.add_css_class ("mz-btn-primary");
+            btn_offline_retry.clicked.connect (() => bootstrap_service ());
+            var btn_offline_local = new Gtk.Button.with_label ("切回内置");
+            btn_offline_local.add_css_class ("mz-btn-soft");
+            btn_offline_local.clicked.connect (switch_to_builtin_core);
+            offline_bar.append (offline_lbl);
+            offline_bar.append (btn_offline_retry);
+            offline_bar.append (btn_offline_local);
+            main_vbox.append (offline_bar);
+
+            page_stack = new Gtk.Stack ();
+            page_stack.transition_type = Gtk.StackTransitionType.CROSSFADE;
+            page_stack.transition_duration = 160;
+            page_stack.vexpand = true;
+            page_stack.hexpand = true;
+
+            discover_page = new DiscoverPage (ctrl);
+            library_page = new LibraryPage (ctrl);
+            podcast_page = new PodcastPage (ctrl);
+            radio_page = new RadioPage (ctrl);
+            mine_page = new MinePage (ctrl);
+
+            page_stack.add_named (wrap_scroll (discover_page), "online");
+            page_stack.add_named (wrap_scroll (library_page), "library");
+            page_stack.add_named (wrap_scroll (podcast_page), "podcast");
+            page_stack.add_named (wrap_scroll (radio_page), "radio");
+            page_stack.add_named (wrap_scroll (mine_page), "mine");
+
+            var page_overlay = new Gtk.Overlay ();
+            page_overlay.vexpand = true;
+            page_overlay.hexpand = true;
+            page_overlay.child = page_stack;
+            boot_progress = new Gtk.ProgressBar ();
+            boot_progress.add_css_class ("mz-scan-bar");
+            boot_progress.height_request = 2;
+            boot_progress.valign = Gtk.Align.START;
+            boot_progress.can_target = false;
+            boot_progress.visible = false;
+            page_overlay.add_overlay (boot_progress);
+            main_vbox.append (page_overlay);
+
+            dock = new FloatingDock (ctrl);
+            dock.tab_selected.connect (switch_tab);
+            dock.open_now_playing.connect ((q) => open_now_playing_dialog (q));
+            dock.download_current_requested.connect ((t) => {
+                var single = new GenericArray<TrackItem> ();
+                single.add (t);
+                start_batch_download (single);
+            });
+            main_vbox.append (dock);
+
+            overlay.child = main_vbox;
+
+            now_playing_sheet = new NowPlayingDialog (ctrl);
+            now_playing_sheet.add_to_playlist_requested.connect ((t) => {
+                PlaylistDialog.show_add_track (this, controller, t);
+            });
+            now_playing_sheet.download_tracks_requested.connect (start_batch_download);
+            now_playing_sheet.delete_local_requested.connect (confirm_delete_local_track);
+            overlay.add_overlay (now_playing_sheet);
+
+            // 顶部居中 Toast
+            toast_lbl = new Gtk.Label ("");
+            toast_lbl.add_css_class ("mz-toast");
+            toast_lbl.halign = Gtk.Align.CENTER;
+            toast_lbl.valign = Gtk.Align.START;
+            toast_lbl.margin_top = 14;
+            toast_lbl.visible = false;
+            overlay.add_overlay (toast_lbl);
+
+            // 下载进度浮条
+            dl_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+            dl_bar.add_css_class ("mz-dock");
+            dl_bar.halign = Gtk.Align.CENTER;
+            dl_bar.valign = Gtk.Align.END;
+            dl_bar.margin_bottom = 104;
+            dl_bar.visible = false;
+            dl_lbl = new Gtk.Label ("准备下载…");
+            dl_lbl.add_css_class ("mz-row-sub");
+            var btn_dl_cancel = new Gtk.Button.with_label ("取消");
+            btn_dl_cancel.add_css_class ("mz-btn-soft");
+            btn_dl_cancel.clicked.connect (() => {
+                AtomicInt.set (ref dl_cancel, 1);
+                dl_lbl.label = "正在取消…";
+            });
+            dl_bar.append (dl_lbl);
+            dl_bar.append (btn_dl_cancel);
+            overlay.add_overlay (dl_bar);
+
+            child = overlay;
+
+            wire_signals ();
+            setup_shortcuts ();
+            setup_responsive_layout ();
+
+            var initial_tab = ctrl.user_store.active_tab.length > 0 ? ctrl.user_store.active_tab : "library";
+            switch_tab (initial_tab);
+            bootstrap_service ();
+        }
+
+        private Gtk.Box build_header () {
+            var header = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
+            header.add_css_class ("mz-header");
+
+            var brand_btn = new Gtk.Button ();
+            brand_btn.add_css_class ("mz-brand-btn");
+            brand_btn.tooltip_text = "关于与主题设置";
+
+            var brand_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+            var mark_wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            mark_wrap.add_css_class ("mz-brand-mark");
+            mark_wrap.append (new BrandMark (24));
+
+            var title = new Gtk.Label ("众乐乐");
+            title.add_css_class ("mz-brand-title");
+
+            lbl_slogan = new Gtk.Label ("世界大同 · 音律相融");
+            lbl_slogan.add_css_class ("mz-brand-sub");
+            lbl_slogan.ellipsize = Pango.EllipsizeMode.END;
+
+            brand_box.append (mark_wrap);
+            brand_box.append (title);
+            brand_btn.child = brand_box;
+            brand_btn.clicked.connect (open_about_dialog);
+            header.append (brand_btn);
+
+            header.append (lbl_slogan);
+
+            var spacer = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
+            spacer.hexpand = true;
+            header.append (spacer);
+
+            var idle_click = new Gtk.GestureClick ();
+            idle_click.pressed.connect (() => { this.set_focus (null); });
+            header.add_controller (idle_click);
+
+            header_actions = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            header_actions.valign = Gtk.Align.CENTER;
+            header.append (header_actions);
+
+            return header;
+        }
+
+        private Gtk.ScrolledWindow wrap_scroll (Gtk.Widget page) {
+            page.margin_top = 8;
+            page.margin_bottom = 16;
+            page.margin_start = 24;
+            page.margin_end = 24;
+            var sw = new Gtk.ScrolledWindow ();
+            sw.hscrollbar_policy = Gtk.PolicyType.NEVER;
+            sw.vexpand = true;
+            sw.hexpand = true;
+            sw.child = page;
+            return sw;
+        }
+
+        private void wire_signals () {
+            controller.toast_requested.connect (show_toast);
+            controller.raise_requested.connect (() => present ());
+            controller.quit_requested.connect (() => {
+                if (application != null) application.quit ();
+            });
+            controller.open_now_playing_requested.connect (() => open_now_playing_dialog (false));
+
+            discover_page.add_to_playlist_requested.connect ((t) => {
+                PlaylistDialog.show_add_track (this, controller, t);
+            });
+            discover_page.download_tracks_requested.connect (start_batch_download);
+            discover_page.list_actions_changed.connect ((has_t, has_dl) => {
+                if (active_tab == "online") rebuild_header_actions ();
+            });
+
+            library_page.add_to_playlist_requested.connect ((t) => {
+                PlaylistDialog.show_add_track (this, controller, t);
+            });
+            library_page.library_count_changed.connect ((cnt) => {
+                if (active_tab == "library") rebuild_header_actions ();
+            });
+            library_page.choose_directory_requested.connect (choose_library_directory);
+            library_page.sources_reloaded.connect ((sum) => {
+                apply_loaded_summary (sum, false);
+                show_toast ("音源配置已更新", false);
+            });
+
+            podcast_page.add_to_playlist_requested.connect ((t) => {
+                PlaylistDialog.show_add_track (this, controller, t);
+            });
+            podcast_page.list_actions_changed.connect ((has_t) => {
+                if (active_tab == "podcast") rebuild_header_actions ();
+            });
+
+            radio_page.add_to_playlist_requested.connect ((t) => {
+                PlaylistDialog.show_add_track (this, controller, t);
+            });
+            radio_page.list_actions_changed.connect ((has_t) => {
+                if (active_tab == "radio") rebuild_header_actions ();
+            });
+
+            mine_page.add_to_playlist_requested.connect ((t) => {
+                PlaylistDialog.show_add_track (this, controller, t);
+            });
+            mine_page.download_tracks_requested.connect (start_batch_download);
+            mine_page.open_podcast_requested.connect ((feed) => {
+                switch_tab ("podcast");
+                podcast_page.open_feed (feed);
+            });
+            mine_page.list_actions_changed.connect ((has_t, has_dl) => {
+                if (active_tab == "mine") rebuild_header_actions ();
+            });
+        }
+
+        private void setup_shortcuts () {
+            var key_ctrl = new Gtk.EventControllerKey ();
+            key_ctrl.key_pressed.connect ((keyval, keycode, state) => {
+                var focus = get_focus ();
+                bool typing = focus is Gtk.Editable || focus is Gtk.TextView;
+                bool ctrl = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
+                bool mod = (state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK)) != 0;
+                if (ctrl && keyval == Gdk.Key.Left) { controller.play_previous (); return true; }
+                if (ctrl && keyval == Gdk.Key.Right) { controller.play_next (false); return true; }
+                if (typing || mod) return false;
+                switch (keyval) {
+                    case Gdk.Key.Escape: if (now_playing_sheet.is_open ()) { now_playing_sheet.close_sheet (); return true; } return false;
+                    case Gdk.Key.space: controller.toggle_play (); return true;
+                    case Gdk.Key.Left: controller.seek (double.max (0, controller.position - 5.0)); return true;
+                    case Gdk.Key.Right: controller.seek (controller.position + 5.0); return true;
+                    case Gdk.Key.Up: controller.set_volume (controller.volume + 0.05); return true;
+                    case Gdk.Key.Down: controller.set_volume (controller.volume - 0.05); return true;
+                    case Gdk.Key.m: case Gdk.Key.M: controller.toggle_mute (); return true;
+                    case Gdk.Key.n: case Gdk.Key.N: controller.play_next (false); return true;
+                    case Gdk.Key.p: case Gdk.Key.P: controller.play_previous (); return true;
+                    case Gdk.Key.l: case Gdk.Key.L: if (now_playing_sheet.is_open ()) now_playing_sheet.close_sheet (); else open_now_playing_dialog (false, true); return true;
+                    case Gdk.Key.q: case Gdk.Key.Q: if (now_playing_sheet.is_open ()) now_playing_sheet.close_sheet (); else open_now_playing_dialog (true); return true;
+                    default: return false;
+                }
+            });
+            ((Gtk.Widget) this).add_controller (key_ctrl);
+        }
+
+        private int last_layout_width = -1;
+
+        private void setup_responsive_layout () {
+            notify["default-width"].connect (sync_responsive);
+            notify["maximized"].connect (() => {
+                Idle.add (() => {
+                    if (alive) sync_responsive ();
+                    return Source.REMOVE;
+                });
+            });
+            ((Gtk.Widget) this).realize.connect (() => {
+                var surf = get_surface ();
+                if (surf != null) {
+                    surf.notify["width"].connect (() => {
+                        if (alive) sync_responsive ();
+                    });
+                    surf.notify["height"].connect (() => {
+                        if (alive) sync_responsive ();
+                    });
+                }
+                Idle.add (() => {
+                    if (alive) sync_responsive ();
+                    return Source.REMOVE;
+                });
+            });
+            close_request.connect (() => {
+                alive = false;
+                end_boot_connect ();
+                if (toast_timer_id > 0) {
+                    Source.remove (toast_timer_id);
+                    toast_timer_id = 0;
+                }
+                return false;
+            });
+        }
+
+        private void sync_responsive () {
+            int w = get_width ();
+            if (w <= 0) {
+                var surf = get_surface ();
+                if (surf != null) w = surf.get_width ();
+            }
+            if (w <= 0) w = default_width;
+            int h = get_height ();
+            if (h <= 0) h = default_height;
+            now_playing_sheet.set_layout_width (w, h);
+            if (w == last_layout_width) return;
+            last_layout_width = w;
+            lbl_slogan.visible = w >= 720;
+            dock.set_layout_width (w);
+
+            int cols = w >= 1440 ? 3 : (w >= 720 ? 2 : 1);
+            discover_page.set_column_count (cols);
+            library_page.set_column_count (cols);
+            podcast_page.set_column_count (cols);
+            radio_page.set_column_count (cols);
+            mine_page.set_column_count (cols);
+        }
+
+        private void refresh_vip_count () {
+            new Thread<void> ("muziko-vip-count", () => {
+                int cnt = 0;
+                try {
+                    var vips = client.fetch_vips ();
+                    for (int i = 0; i < vips.length; i++) {
+                        if (vips[i].logged_in) cnt++;
+                    }
+                } catch (ServiceError e) {}
+                Idle.add (() => {
+                    if (!alive) return Source.REMOVE;
+                    if (logged_vip_count != cnt) {
+                        logged_vip_count = cnt;
+                        if (active_tab == "online") rebuild_header_actions ();
+                    }
+                    return Source.REMOVE;
+                });
+            });
+        }
+
+        private void begin_boot_connect () {
+            end_boot_connect ();
+            boot_slow_timer_id = Timeout.add (3000, () => {
+                boot_slow_timer_id = 0;
+                if (!alive) return Source.REMOVE;
+                boot_progress.visible = true;
+                boot_progress.pulse ();
+                boot_pulse_timer_id = Timeout.add (80, () => {
+                    if (!alive || !boot_progress.visible) { boot_pulse_timer_id = 0; return Source.REMOVE; }
+                    boot_progress.pulse ();
+                    return Source.CONTINUE;
+                });
+                return Source.REMOVE;
+            });
+        }
+
+        private void end_boot_connect () {
+            if (boot_slow_timer_id > 0) { Source.remove (boot_slow_timer_id); boot_slow_timer_id = 0; }
+            if (boot_pulse_timer_id > 0) { Source.remove (boot_pulse_timer_id); boot_pulse_timer_id = 0; }
+            if (boot_progress != null) boot_progress.visible = false;
+        }
+
+        private string remote_host_label (string raw) {
+            var s = raw;
+            if (s.has_prefix ("https://")) s = s.substring (8);
+            else if (s.has_prefix ("http://")) s = s.substring (7);
+            int slash = s.index_of_char ('/');
+            if (slash >= 0) s = s.substring (0, slash);
+            return s.length > 0 ? s : "远程服务";
+        }
+
+        private void switch_to_builtin_core () {
+            new Thread<void> ("muziko-local-core", () => {
+                try {
+                    client.set_remote ("");
+                    Idle.add (() => {
+                        if (!alive) return Source.REMOVE;
+                        offline_bar.visible = false;
+                        show_toast ("已切回内置核心", false);
+                        bootstrap_service ();
+                        return Source.REMOVE;
+                    });
+                } catch (ServiceError e) {
+                    var err = e.message;
+                    Idle.add (() => {
+                        if (!alive) return Source.REMOVE;
+                        show_toast (@"切换失败：$err", true);
+                        return Source.REMOVE;
+                    });
+                }
+            });
+        }
+
+        private void bootstrap_service () {
+            int gen = ++boot_gen;
+            begin_boot_connect ();
+            new Thread<void> ("muziko-init", () => {
+                try {
+                    var sum = client.fetch_summary ();
+                    Idle.add (() => {
+                        if (!alive || gen != boot_gen) return Source.REMOVE;
+                        end_boot_connect ();
+                        summary = sum;
+                        if (sum.remote_error.length > 0) {
+                            library_page.set_remote_mode (sum.is_remote ());
+                            var host = remote_host_label (sum.remote_url);
+                            offline_lbl.label = @"无法连接远程服务（$host）";
+                            offline_bar.visible = true;
+                            rebuild_header_actions ();
+                            return Source.REMOVE;
+                        }
+                        apply_loaded_summary (sum, true);
+                        return Source.REMOVE;
+                    });
+                } catch (ServiceError e) {
+                    var err = e.message;
+                    Idle.add (() => {
+                        if (!alive || gen != boot_gen) return Source.REMOVE;
+                        end_boot_connect ();
+                        if (summary.is_remote ()) {
+                            var host = remote_host_label (summary.remote_url);
+                            offline_lbl.label = @"无法连接远程服务（$host）";
+                            offline_bar.visible = true;
+                        } else {
+                            show_toast (@"初始化失败：$err", true);
+                        }
+                        return Source.REMOVE;
+                    });
+                }
+            });
+        }
+
+        private void apply_loaded_summary (ServiceSummary sum, bool refresh_lib) {
+            summary = sum;
+            offline_bar.visible = false;
+            controller.library_enabled = sum.can_write_library ();
+            bool has_online = sum.has_source_tab ("online") && sum.online_sources.length > 0;
+            bool has_pod = sum.has_source_tab ("podcast");
+            bool has_rad = sum.has_source_tab ("radio");
+
+            var ordered = new GenericArray<string> ();
+            ordered.add ("library");
+            for (int i = 0; i < sum.sources.length; i++) {
+                var s = sum.sources[i];
+                if ((s == "online" && has_online) || (s == "radio" && has_rad) || (s == "podcast" && has_pod)) {
+                    bool dup = false;
+                    for (int j = 0; j < ordered.length; j++) if (ordered[j] == s) { dup = true; break; }
+                    if (!dup) ordered.add (s);
+                }
+            }
+            ordered.add ("mine");
+            dock.set_visible_tabs (ordered);
+
+            if (has_online) discover_page.load_summary (sum);
+            podcast_page.set_summary (sum);
+            radio_page.set_summary (sum);
+            mine_page.set_enabled_modules (has_pod, has_rad);
+            library_page.set_remote_mode (sum.is_remote ());
+            if (refresh_lib) {
+                if (sum.library_scanning) library_page.sync_scan_bar (true);
+                library_page.refresh (true);
+            }
+            bool cur_visible = false;
+            for (int i = 0; i < ordered.length; i++) if (ordered[i] == active_tab) { cur_visible = true; break; }
+            if (!cur_visible) {
+                switch_tab ("library");
+            }
+            refresh_vip_count ();
+            rebuild_header_actions ();
+        }
+
+        private void switch_tab (string tab_id) {
+            bool same_tab = active_tab == tab_id;
+            active_tab = tab_id;
+            controller.user_store.active_tab = tab_id;
+            controller.user_store.save ();
+            page_stack.visible_child_name = tab_id;
+            dock.set_active_tab (tab_id);
+
+            if (tab_id == "library" && same_tab) {
+                if (controller.library_enabled) library_page.trigger_rescan ();
+                else library_page.refresh (true);
+            }
+            else if (tab_id == "podcast") podcast_page.ensure_loaded ();
+            else if (tab_id == "radio") radio_page.ensure_loaded ();
+            else if (tab_id == "mine") mine_page.activate ();
+
+            rebuild_header_actions ();
+        }
+
+        private void rebuild_header_actions () {
+            Gtk.Widget? child = header_actions.get_first_child ();
+            while (child != null) {
+                var next = child.get_next_sibling ();
+                header_actions.remove (child);
+                child = next;
+            }
+
+            if (active_tab == "online") {
+                if (controller.library_enabled && discover_page.has_downloadable ()) {
+                    var btn_dl = new Gtk.Button.with_label ("下载");
+                    btn_dl.add_css_class ("mz-btn-soft");
+                    btn_dl.clicked.connect (() => start_batch_download (discover_page.get_current_tracks ()));
+                    header_actions.append (btn_dl);
+                }
+
+                if (summary.has_vip_sources ()) {
+                    var btn_vip = new Gtk.Button.with_label ("会员");
+                    btn_vip.add_css_class ("mz-btn-soft");
+                    if (logged_vip_count > 0) btn_vip.add_css_class ("has-vip");
+                    btn_vip.tooltip_text = logged_vip_count > 0 ? @"会员已登录 $logged_vip_count" : "会员与音质";
+                    btn_vip.clicked.connect (open_member_dialog);
+                    header_actions.append (btn_vip);
+                }
+
+                var btn_play = new Gtk.Button.with_label ("播放全部");
+                btn_play.add_css_class ("mz-btn-primary");
+                btn_play.sensitive = discover_page.get_current_tracks ().length > 0;
+                btn_play.clicked.connect (() => discover_page.play_all ());
+                header_actions.append (btn_play);
+            } else if (active_tab == "library") {
+                var btn_play = new Gtk.Button.with_label ("播放全部");
+                btn_play.add_css_class ("mz-btn-primary");
+                btn_play.sensitive = library_page.total_tracks > 0;
+                btn_play.clicked.connect (() => library_page.play_all ());
+                header_actions.append (btn_play);
+            } else if (active_tab == "podcast") {
+                var btn_play = new Gtk.Button.with_label ("播放全部");
+                btn_play.add_css_class ("mz-btn-primary");
+                btn_play.sensitive = podcast_page.has_tracks ();
+                btn_play.clicked.connect (() => podcast_page.play_all ());
+                header_actions.append (btn_play);
+            } else if (active_tab == "radio") {
+                var btn_play = new Gtk.Button.with_label ("播放全部");
+                btn_play.add_css_class ("mz-btn-primary");
+                btn_play.sensitive = radio_page.has_tracks ();
+                btn_play.clicked.connect (() => radio_page.play_all ());
+                header_actions.append (btn_play);
+            } else if (active_tab == "mine") {
+                if (controller.library_enabled && mine_page.supports_download () && mine_page.has_downloadable ()) {
+                    var btn_dl = new Gtk.Button.with_label ("下载");
+                    btn_dl.add_css_class ("mz-btn-soft");
+                    btn_dl.clicked.connect (() => start_batch_download (mine_page.current_tracks ()));
+                    header_actions.append (btn_dl);
+                }
+
+                var active_pl = mine_page.active_playlist ();
+                if (active_pl != null) {
+                    var btn_pl = new Gtk.MenuButton ();
+                    btn_pl.label = "歌单";
+                    btn_pl.add_css_class ("mz-btn-soft");
+                    var pop = new Gtk.Popover ();
+                    var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
+                    box.margin_top = 6; box.margin_bottom = 6; box.margin_start = 6; box.margin_end = 6;
+                    var b_new = new Gtk.Button.with_label ("新建歌单");
+                    b_new.add_css_class ("mz-btn-soft");
+                    b_new.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_playlist (pl_id)); });
+                    var b_ren = new Gtk.Button.with_label ("重新命名");
+                    b_ren.add_css_class ("mz-btn-soft");
+                    b_ren.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_rename (this, controller, active_pl); });
+                    var b_del = new Gtk.Button.with_label ("删除歌单");
+                    b_del.add_css_class ("mz-btn-soft");
+                    b_del.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_delete (this, controller, active_pl); });
+                    box.append (b_new); box.append (b_ren); box.append (b_del);
+                    pop.child = box;
+                    btn_pl.popover = pop;
+                    header_actions.append (btn_pl);
+                } else {
+                    var btn_pl = new Gtk.Button.with_label ("+ 歌单");
+                    btn_pl.add_css_class ("mz-btn-soft");
+                    btn_pl.clicked.connect (() => PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_playlist (pl_id)));
+                    header_actions.append (btn_pl);
+                }
+
+                var btn_settings = new Gtk.Button.with_label ("设置");
+                btn_settings.add_css_class ("mz-btn-soft");
+                btn_settings.clicked.connect (open_about_dialog);
+                header_actions.append (btn_settings);
+
+                var btn_play = new Gtk.Button.with_label ("播放全部");
+                btn_play.add_css_class ("mz-btn-primary");
+                btn_play.sensitive = mine_page.current_tracks ().length > 0;
+                btn_play.clicked.connect (() => mine_page.play_all ());
+                header_actions.append (btn_play);
+            }
+        }
+
+        private void confirm_clear_data () {
+            var dlg = new Gtk.Window ();
+            dlg.transient_for = this;
+            dlg.modal = true;
+            dlg.title = "清除数据";
+            dlg.default_width = 380;
+            dlg.add_css_class ("muziko-window");
+
+            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
+            box.margin_top = 20;
+            box.margin_bottom = 20;
+            box.margin_start = 22;
+            box.margin_end = 22;
+
+            var lbl = new Gtk.Label ("将清除本机的收藏、历史、歌单、播放进度、搜索历史与播放队列，且无法恢复。继续？");
+            lbl.wrap = true;
+            lbl.xalign = 0.0f;
+            box.append (lbl);
+
+            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            btns.halign = Gtk.Align.END;
+            var btn_cancel = new Gtk.Button.with_label ("取消");
+            btn_cancel.add_css_class ("mz-btn-soft");
+            btn_cancel.clicked.connect (() => dlg.close ());
+
+            var btn_ok = new Gtk.Button.with_label ("清空");
+            btn_ok.add_css_class ("mz-btn-primary");
+            btn_ok.clicked.connect (() => {
+                controller.clear_queue ();
+                controller.user_store.clear_all ();
+                controller.personal_updated ();
+                show_toast ("已清除本机数据", false);
+                dlg.close ();
+            });
+
+            btns.append (btn_cancel);
+            btns.append (btn_ok);
+            box.append (btns);
+            dlg.child = box;
+            dlg.present ();
+        }
+
+        private void choose_library_directory () {
+            PortalDialogs.select_music_directory (this, (dir_path) => {
+                controller.config.local_music_dir = dir_path;
+                ConfigStore.save (controller.config);
+                try {
+                    EmbeddedService.shared ().open (dir_path);
+                    show_toast (@"已切换音乐目录：$dir_path", false);
+                    rebuild_header_actions ();
+                    library_page.refresh (true);
+                } catch (ServiceError e) {
+                    show_toast (@"切换目录失败：$(e.message)", true);
+                }
+            });
+        }
+
+        private void open_now_playing_dialog (bool show_queue, bool show_lyrics = false) {
+            int w = get_width (); if (w <= 0) w = default_width;
+            int h = get_height (); if (h <= 0) h = default_height;
+            now_playing_sheet.set_layout_width (w, h);
+            now_playing_sheet.open_sheet (show_queue, show_lyrics);
+        }
+
+        private void open_member_dialog () {
+            if (!summary.has_vip_sources ()) return;
+            var dlg = new MemberDialog (this, controller, summary);
+            dlg.vips_updated.connect ((list) => {
+                if (list != null) {
+                    int cnt = 0;
+                    for (int i = 0; i < list.length; i++) {
+                        if (list[i].logged_in) cnt++;
+                    }
+                    logged_vip_count = cnt;
+                    if (active_tab == "online") rebuild_header_actions ();
+                } else {
+                    refresh_vip_count ();
+                }
+                discover_page.load_summary (summary);
+            });
+            dlg.present ();
+        }
+
+        private void open_about_dialog () {
+            var dlg = new AboutDialog (
+                this,
+                controller,
+                summary,
+                library_page.total_tracks,
+                podcast_page.feed_count,
+                radio_page.radio_count,
+                launched_unix
+            );
+            dlg.remote_changed.connect (() => bootstrap_service ());
+            dlg.choose_directory_requested.connect (choose_library_directory);
+            dlg.export_data_requested.connect (() => {
+                PortalDialogs.choose_export_path (this, "muziko.json", (path) => {
+                    try {
+                        controller.user_store.export_to_file (path);
+                        show_toast ("已导出数据", false);
+                    } catch (Error e) {
+                        show_toast (@"导出失败：$(e.message)", true);
+                    }
+                });
+            });
+            dlg.import_data_requested.connect (confirm_import_data);
+            dlg.clear_data_requested.connect (confirm_clear_data);
+            dlg.present ();
+        }
+
+        private void confirm_import_data () {
+            var dlg = new Gtk.Window ();
+            dlg.transient_for = this;
+            dlg.modal = true;
+            dlg.title = "导入数据";
+            dlg.default_width = 380;
+            dlg.add_css_class ("muziko-window");
+
+            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
+            box.margin_top = 20;
+            box.margin_bottom = 20;
+            box.margin_start = 22;
+            box.margin_end = 22;
+
+            var lbl = new Gtk.Label ("导入将覆盖本机当前的收藏、历史、歌单、进度、订阅与播放设置（不影响会员凭据）。是否继续？");
+            lbl.wrap = true;
+            lbl.xalign = 0.0f;
+            box.append (lbl);
+
+            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            btns.halign = Gtk.Align.END;
+            var btn_cancel = new Gtk.Button.with_label ("取消");
+            btn_cancel.add_css_class ("mz-btn-soft");
+            btn_cancel.clicked.connect (() => dlg.close ());
+
+            var btn_ok = new Gtk.Button.with_label ("选择文件");
+            btn_ok.add_css_class ("mz-btn-primary");
+            btn_ok.clicked.connect (() => {
+                dlg.close ();
+                PortalDialogs.choose_import_path (this, (path) => {
+                    controller.stop ();
+                    try {
+                        var msg = controller.user_store.import_from_file (path);
+                        ThemeManager.shared ().apply (controller.user_store.theme);
+                        controller.reload_settings ();
+                        switch_tab (controller.user_store.active_tab);
+                        controller.personal_updated ();
+                        controller.queue_updated ();
+                        show_toast (msg, false);
+                    } catch (Error e) {
+                        show_toast (@"导入失败：$(e.message)", true);
+                    }
+                });
+            });
+
+            btns.append (btn_cancel);
+            btns.append (btn_ok);
+            box.append (btns);
+            dlg.child = box;
+            dlg.present ();
+        }
+
+        private void start_batch_download (GenericArray<TrackItem> raw_list) {
+            var targets = new GenericArray<TrackItem> ();
+            for (int i = 0; i < raw_list.length; i++) {
+                if (raw_list[i].is_downloadable ()) targets.add (raw_list[i].copy ());
+            }
+            if (targets.length == 0) {
+                show_toast ("没有可下载的在线曲目", false);
+                return;
+            }
+            if (dl_running) {
+                show_toast ("已有下载任务进行中，请稍候", false);
+                return;
+            }
+            if (targets.length > 1) {
+                confirm_batch_download (targets);
+                return;
+            }
+            run_batch_download (targets);
+        }
+
+        private void confirm_batch_download (GenericArray<TrackItem> targets) {
+            var dlg = new Gtk.Window ();
+            dlg.transient_for = this;
+            dlg.modal = true;
+            dlg.title = "确认批量下载";
+            dlg.default_width = 380;
+            dlg.add_css_class ("muziko-window");
+
+            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
+            box.margin_top = 20;
+            box.margin_bottom = 20;
+            box.margin_start = 22;
+            box.margin_end = 22;
+
+            var lbl = new Gtk.Label (@"即将下载 $(targets.length) 首在线曲目到本地曲库，是否继续？");
+            lbl.wrap = true;
+            lbl.xalign = 0.0f;
+            box.append (lbl);
+
+            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            btns.halign = Gtk.Align.END;
+            var btn_cancel = new Gtk.Button.with_label ("取消");
+            btn_cancel.add_css_class ("mz-btn-soft");
+            btn_cancel.clicked.connect (() => dlg.close ());
+
+            var btn_ok = new Gtk.Button.with_label ("开始下载");
+            btn_ok.add_css_class ("mz-btn-primary");
+            btn_ok.clicked.connect (() => {
+                dlg.close ();
+                run_batch_download (targets);
+            });
+
+            btns.append (btn_cancel);
+            btns.append (btn_ok);
+            box.append (btns);
+            dlg.child = box;
+            dlg.present ();
+        }
+
+        private void run_batch_download (GenericArray<TrackItem> targets) {
+            dl_running = true;
+            AtomicInt.set (ref dl_cancel, 0);
+            dl_bar.visible = true;
+            var quality = controller.config.audio_quality;
+
+            new Thread<void> ("muziko-download", () => {
+                int ok_cnt = 0;
+                int skip_cnt = 0;
+                int fail_cnt = 0;
+                for (int i = 0; i < targets.length; i++) {
+                    if (AtomicInt.get (ref dl_cancel) != 0) break;
+                    var t = targets[i];
+                    int left = (int) targets.length - i;
+                    Idle.add (() => {
+                        if (!alive) return Source.REMOVE;
+                        dl_lbl.label = left > 1
+                            ? @"$left 下载中：$(t.title)"
+                            : @"下载中：$(t.title)";
+                        return Source.REMOVE;
+                    });
+                    try {
+                        if (client.download_track (t, quality)) ok_cnt++; else skip_cnt++;
+                    } catch (ServiceError e) {
+                        fail_cnt++;
+                    }
+                }
+                bool canceled = AtomicInt.get (ref dl_cancel) != 0;
+                Idle.add (() => {
+                    if (!alive) return Source.REMOVE;
+                    dl_running = false;
+                    dl_bar.visible = false;
+                    if (!canceled && ok_cnt + skip_cnt + fail_cnt > 0) {
+                        var sb = new StringBuilder ();
+                        int count_parts = 0;
+                        if (ok_cnt > 0) { sb.append (@"成功 $ok_cnt 首"); count_parts++; }
+                        if (skip_cnt > 0) { if (sb.len > 0) sb.append ("，"); sb.append (@"已存在 $skip_cnt 首"); count_parts++; }
+                        if (fail_cnt > 0) { if (sb.len > 0) sb.append ("，"); sb.append (@"失败 $fail_cnt 首"); count_parts++; }
+                        string msg = (count_parts == 1 && skip_cnt == 1) ? "该曲目已存在" : @"下载完成：$(sb.str)";
+                        show_toast (msg, fail_cnt > 0);
+                    }
+                    if (ok_cnt > 0) library_page.refresh (true);
+                    return Source.REMOVE;
+                });
+            });
+        }
+
+        private void confirm_delete_local_track (TrackItem track) {
+            if (!controller.library_enabled) return;
+            var f = track.local_file ();
+            if (f.length == 0) return;
+            var dlg = new Gtk.Window () {
+                transient_for = this, modal = true, title = "删除曲目", default_width = 360
+            };
+            dlg.add_css_class ("muziko-window");
+            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14) { margin_top = 20, margin_bottom = 20, margin_start = 22, margin_end = 22 };
+            var lbl = new Gtk.Label (@"确定永久删除「$(track.title)」？此操作不可撤销。") { wrap = true, xalign = 0.0f };
+            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { halign = Gtk.Align.END };
+            var btn_c = new Gtk.Button.with_label ("取消"); btn_c.add_css_class ("mz-btn-soft"); btn_c.clicked.connect (() => dlg.close ());
+            var btn_d = new Gtk.Button.with_label ("删除"); btn_d.add_css_class ("mz-btn-soft"); btn_d.add_css_class ("mz-btn-danger");
+            btn_d.clicked.connect (() => {
+                dlg.close ();
+                var title = track.title;
+                var key = track.canonical_key ();
+                new Thread<void> ("muziko-del", () => {
+                    try {
+                        client.delete_local_track (f);
+                        Idle.add (() => {
+                            if (!alive) return Source.REMOVE;
+                            var q = controller.user_store.queue;
+                            for (int i = 0; i < q.length; i++) {
+                                if (q[i].canonical_key () == key) { controller.remove_from_queue (i); break; }
+                            }
+                            show_toast (@"已删除：$title", false);
+                            library_page.refresh (true);
+                            return Source.REMOVE;
+                        });
+                    } catch (ServiceError e) {
+                        var err = e.message;
+                        Idle.add (() => { if (alive) show_toast (@"删除失败：$err", true); return Source.REMOVE; });
+                    }
+                });
+            });
+            btns.append (btn_c); btns.append (btn_d); box.append (lbl); box.append (btns);
+            dlg.child = box; dlg.present ();
+        }
+
+        private void show_toast (string msg, bool is_error) {
+            if (is_error && summary.is_remote () && (msg.contains ("无法连接远程服务") || msg.contains ("远程服务"))) {
+                offline_lbl.label = @"无法连接远程服务（$(remote_host_label (summary.remote_url))）";
+                offline_bar.visible = true;
+            }
+            toast_lbl.label = msg;
+            if (is_error) toast_lbl.add_css_class ("error");
+            else toast_lbl.remove_css_class ("error");
+            toast_lbl.visible = true;
+
+            if (toast_timer_id > 0) Source.remove (toast_timer_id);
+            toast_timer_id = Timeout.add (2500, () => {
+                toast_timer_id = 0;
+                if (!alive) return Source.REMOVE;
+                toast_lbl.visible = false;
+                return Source.REMOVE;
+            });
+        }
+    }
+}

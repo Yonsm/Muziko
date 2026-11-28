@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=众乐乐
+Name[en]=Muziko
+GenericName=音乐播放器
+GenericName[en]=Music Player
+Comment=世界大同 · 音律相融 — 本地曲库、在线发现、播客与网络电台
+Comment[en]=One world · One harmony — Local music, online discovery, podcasts & radio
+Exec=muziko-desktop %U
+Icon=io.github.yonsm.Muziko
+Terminal=false
+Categories=AudioVideo;Audio;Player;GTK;
+Keywords=music;audio;player;podcast;radio;flac;mp3;muziko;众乐乐;
+StartupNotify=true
+StartupWMClass=io.github.yonsm.Muziko
+MimeType=audio/mpeg;audio/flac;audio/mp4;audio/aac;audio/ogg;audio/opus;audio/wav;audio/x-ape;

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/io/github/yonsm/Muziko">
+    <file>themes/base.css</file>
+    <file>themes/porcelain.css</file>
+    <file>themes/glass.css</file>
+    <file>themes/paper.css</file>
+    <file>themes/obsidian.css</file>
+    <file>themes/slate.css</file>
+  </gresource>
+</gresources>
