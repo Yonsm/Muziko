@@ -1,0 +1,410 @@
+package main
+
+/*
+#include <stdlib.h>
+*/
+import "C"
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unsafe"
+
+	"muziko"
+	"muziko/netx"
+	"muziko/service"
+)
+
+func safeGoString(s *C.char) string {
+	if s == nil {
+		return ""
+	}
+	return C.GoString(s)
+}
+
+func cBytesString(b []byte) *C.char {
+	n := len(b)
+	p := C.malloc(C.size_t(n + 1))
+	if p == nil {
+		return nil
+	}
+	dst := unsafe.Slice((*byte)(p), n+1)
+	copy(dst, b)
+	dst[n] = 0
+	return (*C.char)(p)
+}
+
+var netOnce sync.Once
+
+//export MuzikoFreeString
+func MuzikoFreeString(s *C.char) {
+	if s != nil {
+		C.free(unsafe.Pointer(s))
+	}
+}
+
+func main() {}
+
+// ---- 进程内直调（无 HTTP） ----
+
+type serviceHandle struct {
+	svc       *service.Service
+	cleanup   func()
+	started   time.Time
+	wg        sync.WaitGroup
+	closed    bool
+	proxyMu   sync.Mutex
+	proxySrv  *http.Server
+	proxyCli  *http.Client
+	proxyBase string
+	proxySeq  int
+	proxyMap  map[string]service.PlayResult
+
+	remoteMu     sync.RWMutex
+	remoteFile   string
+	remote       service.RemoteConfig
+	remoteClient *http.Client
+}
+
+func (h *serviceHandle) getRemote() (service.RemoteConfig, *http.Client) {
+	h.remoteMu.RLock()
+	cfg, cli := h.remote, h.remoteClient
+	h.remoteMu.RUnlock()
+	return cfg, cli
+}
+
+func newRemoteHTTPClient() *http.Client {
+	// 远程下载等长耗操作由单次 ctx 控制超时（30s / 5m），避免 ResponseHeaderTimeout 30s 提前掐断。
+	cli := netx.SafeHTTPClient(15*time.Second, 8, 0)
+	if tr, ok := cli.Transport.(*http.Transport); ok {
+		tr.ResponseHeaderTimeout = 0
+	}
+	return cli
+}
+
+func (h *serviceHandle) setRemote(cfg service.RemoteConfig) {
+	h.remoteMu.Lock()
+	h.remote = cfg
+	if cfg.BaseURL != "" && h.remoteClient == nil {
+		h.remoteClient = newRemoteHTTPClient()
+	}
+	h.remoteMu.Unlock()
+}
+
+func (h *serviceHandle) wrapProxyURL(res service.PlayResult) string {
+	h.proxyMu.Lock()
+	defer h.proxyMu.Unlock()
+	if h.proxySrv == nil {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return res.URL
+		}
+		h.proxyMap = make(map[string]service.PlayResult)
+		h.proxyBase = "http://" + ln.Addr().String() + "/p/"
+		h.proxyCli = netx.SafeProxyHTTPClient(15*time.Second, 8, 0)
+		client := h.proxyCli
+		h.proxySrv = &http.Server{
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       60 * time.Second,
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				id := strings.TrimPrefix(r.URL.Path, "/p/")
+				h.proxyMu.Lock()
+				target, ok := h.proxyMap[id]
+				h.proxyMu.Unlock()
+				if !ok {
+					http.NotFound(w, r)
+					return
+				}
+				if u, err := url.Parse(target.URL); err != nil || netx.ValidateProxyURL(r.Context(), u) != nil {
+					http.Error(w, "forbidden target", http.StatusForbidden)
+					return
+				}
+				req, err := http.NewRequestWithContext(r.Context(), r.Method, target.URL, nil)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusBadGateway)
+					return
+				}
+				req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15")
+				for k, v := range target.Headers {
+					req.Header.Set(k, v)
+				}
+				if rng := r.Header.Get("Range"); rng != "" {
+					req.Header.Set("Range", rng)
+				}
+				resp, err := client.Do(req)
+				if err != nil {
+					if errors.Is(err, netx.ErrRestrictedURL) {
+						http.Error(w, err.Error(), http.StatusForbidden)
+						return
+					}
+					http.Error(w, err.Error(), http.StatusBadGateway)
+					return
+				}
+				defer resp.Body.Close()
+				if resp.StatusCode >= 400 || !netx.IsAllowedMediaContentType(resp.Header.Get("Content-Type")) {
+					http.Error(w, "upstream media unavailable", http.StatusBadGateway)
+					return
+				}
+				for _, k := range []string{"Content-Length", "Content-Range", "Accept-Ranges"} {
+					if v := resp.Header.Get(k); v != "" {
+						w.Header().Set(k, v)
+					}
+				}
+				if w.Header().Get("Accept-Ranges") == "" {
+					w.Header().Set("Accept-Ranges", "bytes")
+				}
+				w.Header().Set("Content-Type", netx.NormalizeMediaContentType(resp.Header.Get("Content-Type"), target.URL))
+				w.WriteHeader(resp.StatusCode)
+				if r.Method != http.MethodHead {
+					_, _ = io.Copy(w, resp.Body)
+				}
+			})}
+		go func() { _ = h.proxySrv.Serve(ln) }()
+	}
+	h.proxySeq++
+	if h.proxySeq > 64 {
+		delete(h.proxyMap, strconv.Itoa(h.proxySeq-64))
+	}
+	id := strconv.Itoa(h.proxySeq)
+	h.proxyMap[id] = res
+	return h.proxyBase + id
+}
+
+var (
+	svcMu  sync.Mutex
+	svcSeq int
+	svcMap = map[int]*serviceHandle{}
+)
+
+func acquireHandle(id int) *serviceHandle {
+	svcMu.Lock()
+	h := svcMap[id]
+	if h == nil || h.closed {
+		svcMu.Unlock()
+		return nil
+	}
+	h.wg.Add(1)
+	svcMu.Unlock()
+	return h
+}
+
+//export MuzikoOpenService
+func MuzikoOpenService(musicDirC *C.char) *C.char {
+	netOnce.Do(netx.Init)
+	raw := safeGoString(musicDirC)
+	musicDir, dataDir := raw, ""
+	if strings.HasPrefix(raw, "{") {
+		var a struct {
+			MusicDir string `json:"musicDir"`
+			DataDir  string `json:"dataDir"`
+		}
+		if json.Unmarshal([]byte(raw), &a) == nil {
+			musicDir = a.MusicDir
+			dataDir = a.DataDir
+		}
+	}
+	cfg := muziko.Config{
+		MusicDir:  musicDir,
+		NoLibrary: musicDir == "",
+	}
+	if dataDir != "" {
+		cfg.DataFile = filepath.Join(dataDir, "muziko.json")
+	}
+	if err := cfg.Normalize(); err != nil {
+		return C.CString("ERR:" + err.Error())
+	}
+	remoteFile := ""
+	if cfg.DataFile != "" {
+		remoteFile = filepath.Join(filepath.Dir(cfg.DataFile), "muziko.remote")
+	}
+	savedRemote := service.LoadRemoteConfig(remoteFile)
+	if savedRemote.BaseURL != "" {
+		cfg.SkipAutoScan = true
+	}
+	svc, cleanup, err := muziko.OpenService(cfg)
+	if err != nil {
+		return C.CString("ERR:" + err.Error())
+	}
+	h := &serviceHandle{svc: svc, cleanup: cleanup, started: time.Now(), remoteFile: remoteFile}
+	if savedRemote.BaseURL != "" {
+		h.setRemote(savedRemote)
+	}
+	svcMu.Lock()
+	svcSeq++
+	id := svcSeq
+	svcMap[id] = h
+	svcMu.Unlock()
+	return C.CString(strconv.Itoa(id))
+}
+
+//export MuzikoCloseService
+func MuzikoCloseService(idC *C.char) {
+	id, err := strconv.Atoi(safeGoString(idC))
+	if err != nil {
+		return
+	}
+	svcMu.Lock()
+	h := svcMap[id]
+	if h != nil {
+		h.closed = true
+		delete(svcMap, id)
+	}
+	svcMu.Unlock()
+	if h != nil {
+		h.wg.Wait()
+		h.proxyMu.Lock()
+		srv, pcli := h.proxySrv, h.proxyCli
+		h.proxyMu.Unlock()
+		if srv != nil {
+			_ = srv.Close()
+		}
+		if pcli != nil {
+			pcli.CloseIdleConnections()
+		}
+		if _, rcli := h.getRemote(); rcli != nil {
+			rcli.CloseIdleConnections()
+		}
+		if h.cleanup != nil {
+			h.cleanup()
+		}
+	}
+}
+
+//export MuzikoInvoke
+func MuzikoInvoke(idC, opC, argsC *C.char) *C.char {
+	id, err := strconv.Atoi(safeGoString(idC))
+	if err != nil {
+		return C.CString(`{"error":"invalid handle"}`)
+	}
+	h := acquireHandle(id)
+	if h == nil {
+		return C.CString(`{"error":"handle not found"}`)
+	}
+	defer h.wg.Done()
+	out, err := invokeService(h, safeGoString(opC), []byte(safeGoString(argsC)))
+	if err != nil {
+		b, _ := json.Marshal(map[string]string{"error": err.Error()})
+		return cBytesString(b)
+	}
+	return cBytesString(out)
+}
+
+//export MuzikoReadLibraryPic
+func MuzikoReadLibraryPic(idC, fileC *C.char, outLen *C.int) *C.char {
+	if outLen != nil {
+		*outLen = 0
+	}
+	id, err := strconv.Atoi(safeGoString(idC))
+	if err != nil {
+		return nil
+	}
+	h := acquireHandle(id)
+	if h == nil {
+		return nil
+	}
+	defer h.wg.Done()
+	relFile := service.NormalizeLocalPicFile(safeGoString(fileC))
+	var img []byte
+	if cfg, cli := h.getRemote(); cfg.BaseURL != "" {
+		img = service.ReadRemoteLibraryPic(cfg, cli, relFile)
+	} else {
+		_, img, err = h.svc.LocalPic(relFile)
+		if err != nil {
+			img = nil
+		}
+	}
+	if len(img) == 0 {
+		return nil
+	}
+	p := C.malloc(C.size_t(len(img)))
+	if p == nil {
+		return nil
+	}
+	copy(unsafe.Slice((*byte)(p), len(img)), img)
+	if outLen != nil {
+		*outLen = C.int(len(img))
+	}
+	return (*C.char)(p)
+}
+
+func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
+	if op == "set_remote" {
+		var a struct {
+			URL string `json:"url"`
+		}
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+		}
+		cfg, err := service.ParseRemoteConfig(a.URL)
+		if err != nil {
+			return nil, err
+		}
+		if cfg.BaseURL != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_, cli := h.getRemote()
+			var tempCli *http.Client
+			if cli == nil {
+				tempCli = netx.SafeHTTPClient(30*time.Second, 8, 0)
+				cli = tempCli
+			}
+			if _, err := service.InvokeRemote(ctx, cfg, cli, "health", []byte(`{}`), nil); err != nil {
+				if tempCli != nil {
+					tempCli.CloseIdleConnections()
+				}
+				return nil, err
+			}
+			if tempCli != nil {
+				tempCli.CloseIdleConnections()
+			}
+		}
+		h.setRemote(cfg)
+		service.SaveRemoteConfig(h.remoteFile, cfg)
+		if cfg.BaseURL == "" && h.svc.Library != nil && !h.svc.Library.Scanned() {
+			h.svc.Rescan()
+		}
+		return json.Marshal(map[string]any{"ok": true, "url": cfg.BaseURL, "webUrl": cfg.WebURL})
+	}
+
+	timeout := 30 * time.Second
+	if op == "download" {
+		timeout = 5 * time.Minute
+	} else if op == "health" {
+		timeout = 10 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	if !strings.HasPrefix(op, "store_") {
+		if cfg, cli := h.getRemote(); cfg.BaseURL != "" {
+			out, err := service.InvokeRemote(ctx, cfg, cli, op, raw, h.wrapProxyURL)
+			if op == "health" {
+				if err != nil {
+					return service.OfflineRemoteHealth(cfg, err), nil
+				}
+				out = service.InjectRemoteHealth(out, cfg)
+			} else if op == "library" && err == nil && bytes.HasPrefix(out, []byte(`{"health":`)) {
+				out = service.InjectRemoteHealth(out, cfg)
+			}
+			return out, err
+		}
+	}
+
+	return h.svc.Invoke(ctx, op, raw, service.InvokeOptions{
+		StartedAt:    h.started,
+		WrapProxyURL: h.wrapProxyURL,
+	})
+}
