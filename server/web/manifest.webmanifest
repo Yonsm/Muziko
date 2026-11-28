@@ -1,0 +1,42 @@
+{
+  "id": "/",
+  "name": "众乐乐",
+  "short_name": "众乐乐",
+  "description": "独乐乐，不如众乐乐 · 世界大同 · 音律共融",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#f5f5f7",
+  "theme_color": "#f5f5f7",
+  "orientation": "any",
+  "categories": ["music", "entertainment"],
+  "launch_handler": { "client_mode": "focus-existing" },
+  "shortcuts": [
+    { "name": "发现", "short_name": "发现", "url": "/?tab=online" },
+    { "name": "曲库", "short_name": "曲库", "url": "/?tab=library" },
+    { "name": "电台", "short_name": "电台", "url": "/?tab=radio" }
+  ],
+  "icons": [
+    {
+      "src": "/icon-180.png?v=13",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png?v=13",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.svg?v=13",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="60%" stop-color="#fcfcfd"/>
+      <stop offset="100%" stop-color="#f2f1f5"/>
+    </linearGradient>
+    <linearGradient id="note" x1="0.3" y1="0" x2="0.7" y2="1">
+      <stop offset="0%" stop-color="#ff3b56"/>
+      <stop offset="52%" stop-color="#fa233b"/>
+      <stop offset="100%" stop-color="#dd1330"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15.5" fill="url(#bg)" stroke="#e4e4ea" stroke-width="1.4"/>
+  <g fill="url(#note)">
+    <!-- 顶部主音符（众字之冠） -->
+    <path d="M33.15 23.1V10.0c0-1.15.95-1.95 2.05-1.65 4.25 1.15 8.15 4.05 9.3 8.15.22.78-.52 1.38-1.22.96-2.15-1.32-4.65-2.32-6.93-2.66v8.3z"/>
+    <ellipse cx="31.2" cy="23.6" rx="5.3" ry="3.9" transform="rotate(-19 31.2 23.6)"/>
+    <!-- 底部双连音符（众字之基） -->
+    <path d="M22.55 48.9V35.9c0-1.05.75-1.95 1.78-2.12l21.25-3.15c1.18-.18 2.17.74 2.17 1.94V45.7h-3.2V36.9c0-.46-.4-.82-.86-.75l-17.24 2.55c-.4.06-.7.4-.7.81v9.39z"/>
+    <ellipse cx="20.6" cy="49.4" rx="5.3" ry="3.9" transform="rotate(-19 20.6 49.4)"/>
+    <ellipse cx="42.6" cy="46.2" rx="5.3" ry="3.9" transform="rotate(-19 42.6 46.2)"/>
+  </g>
+</svg>
