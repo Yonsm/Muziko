@@ -1,0 +1,117 @@
+#include "store/config_store.hpp"
+#include "core/json.hpp"
+#include "core/muziko_bridge.hpp"
+
+#include <shlobj.h>
+#include <windows.h>
+
+#include <filesystem>
+#include <fstream>
+
+namespace muziko {
+
+namespace {
+
+bool atomic_write_text(const std::filesystem::path& target, const std::string& content) {
+  std::error_code ec;
+  std::filesystem::create_directories(target.parent_path(), ec);
+  std::filesystem::path tmp = target;
+  tmp += L".tmp";
+  {
+    std::ofstream ofs(tmp, std::ios::binary | std::ios::trunc);
+    if (!ofs.is_open()) return false;
+    ofs.write(content.data(), static_cast<std::streamsize>(content.size()));
+    ofs.flush();
+    if (!ofs.good()) return false;
+  }
+  return MoveFileExW(tmp.c_str(), target.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+}
+
+std::string read_text(const std::filesystem::path& path) {
+  std::ifstream ifs(path, std::ios::binary);
+  if (!ifs.is_open()) return {};
+  return std::string(std::istreambuf_iterator<char>(ifs), std::istreambuf_iterator<char>());
+}
+
+}  // namespace
+
+namespace {
+
+std::wstring g_data_dir_override;
+
+}  // namespace
+
+void ConfigStore::set_data_dir_override(const std::wstring& dir) {
+  g_data_dir_override = dir;
+}
+
+std::wstring ConfigStore::app_data_dir() {
+  if (!g_data_dir_override.empty()) {
+    std::filesystem::path dir(g_data_dir_override);
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    return dir.wstring();
+  }
+  PWSTR raw = nullptr;
+  std::wstring base;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &raw)) && raw) {
+    base = raw;
+    CoTaskMemFree(raw);
+  } else {
+    base = L".";
+  }
+  std::filesystem::path dir = std::filesystem::path(base) / L"Muziko";
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  return dir.wstring();
+}
+
+std::string ConfigStore::default_music_dir() {
+  PWSTR raw = nullptr;
+  std::wstring music;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Music, 0, nullptr, &raw)) && raw) {
+    music = raw;
+    CoTaskMemFree(raw);
+  }
+  if (!music.empty()) {
+    std::error_code ec;
+    if (std::filesystem::exists(music, ec)) return wide_to_utf8(music);
+  }
+  std::filesystem::path fallback = std::filesystem::path(app_data_dir()) / L"Music";
+  std::error_code ec;
+  std::filesystem::create_directories(fallback, ec);
+  return wide_to_utf8(fallback.wstring());
+}
+
+AppConfig ConfigStore::load() {
+  AppConfig cfg;
+  cfg.music_dir = default_music_dir();
+  std::filesystem::path p = std::filesystem::path(app_data_dir()) / L"config.json";
+  std::string raw = read_text(p);
+  if (raw.empty()) return cfg;
+
+  json::Value val;
+  if (!json::parse(raw, val) || !val.is_object()) return cfg;
+
+  std::string md = val.str("musicDir");
+  if (!md.empty()) cfg.music_dir = md;
+  cfg.minimize_to_tray = val.boolean("minimizeToTray", true);
+  int w = val.integer("windowW", 1120);
+  int h = val.integer("windowH", 740);
+  if (w >= 720 && w <= 4096) cfg.window_w = w;
+  if (h >= 520 && h <= 2160) cfg.window_h = h;
+  return cfg;
+}
+
+bool ConfigStore::save(const AppConfig& cfg) {
+  json::Object obj;
+  obj["musicDir"] = cfg.music_dir;
+  obj["minimizeToTray"] = cfg.minimize_to_tray;
+  obj["windowW"] = cfg.window_w;
+  obj["windowH"] = cfg.window_h;
+  std::filesystem::path p = std::filesystem::path(app_data_dir()) / L"config.json";
+  return atomic_write_text(p, json::dump(json::Value(std::move(obj))));
+}
+
+}  // namespace muziko
