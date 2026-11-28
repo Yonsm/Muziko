@@ -1,0 +1,237 @@
+//go:build !no_store
+
+package store
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"sync"
+	"testing"
+)
+
+func TestStoreInvariants(t *testing.T) {
+	dir := t.TempDir()
+	st := New(filepath.Join(dir, "muziko.json"))
+
+	// 1. 内置歌单满 50 保护
+	for i := 0; i < 60; i++ {
+		if _, err := st.Mutate("create_playlist", map[string]any{"name": fmt.Sprintf("歌单%d", i)}); err != nil {
+			t.Fatalf("create_playlist %d: %v", i, err)
+		}
+	}
+	pls := st.Get()["playlists"].([]Playlist)
+	if len(pls) != MaxPlaylists {
+		t.Fatalf("expected %d playlists, got %d", MaxPlaylists, len(pls))
+	}
+	for _, id := range []string{"fav", "podcasts", "radios"} {
+		if findPlaylist(pls, id) == nil {
+			t.Fatalf("builtin playlist %s was evicted", id)
+		}
+	}
+
+	// 2. 500 队列居中截断
+	bigQueue := make([]any, 700)
+	for i := range bigQueue {
+		bigQueue[i] = map[string]any{"key": fmt.Sprintf("k%d", i), "title": fmt.Sprintf("T%d", i), "url": fmt.Sprintf("/m/%d.mp3", i)}
+	}
+	qRes, err := st.Mutate("save_queue", map[string]any{"queue": bigQueue, "index": 400, "time": 12.5})
+	if err != nil {
+		t.Fatalf("save_queue: %v", err)
+	}
+	q := qRes["queue"].(QueueData)
+	if len(q.Queue) != MaxQueue || asStr(q.Queue[q.Index]["key"]) != "k400" {
+		t.Fatalf("unexpected queue len=%d cur=%v", len(q.Queue), q.Queue[q.Index]["key"])
+	}
+
+	// 3. 历史 100 淘汰与去重
+	for i := 0; i < 120; i++ {
+		_, _ = st.Mutate("record_hist", map[string]any{
+			"item": map[string]any{"key": fmt.Sprintf("h%d", i), "title": "song", "url": fmt.Sprintf("/m/h%d.mp3", i)},
+		})
+	}
+	if got := len(st.Get()["history"].([]Track)); got != MaxHistory {
+		t.Fatalf("expected %d history items, got %d", MaxHistory, got)
+	}
+
+	// 4. 进度 200 淘汰 + 播客已听标记保留（played=true 且 position=0）+ 普通曲目播完删除
+	for i := 0; i < 210; i++ {
+		_, _ = st.Mutate("save_progress", map[string]any{"key": fmt.Sprintf("track:%d", i), "position": 30.0, "duration": 200.0})
+	}
+	if got := len(st.Get()["progress"].(map[string]ProgressEntry)); got != MaxProgress {
+		t.Fatalf("expected %d progress entries, got %d", MaxProgress, got)
+	}
+	_, _ = st.Mutate("save_progress", map[string]any{"key": "track:209", "position": 198.0, "duration": 200.0})
+	if _, ok := st.Get()["progress"].(map[string]ProgressEntry)["track:209"]; ok {
+		t.Fatalf("finished normal track progress should be deleted")
+	}
+	_, _ = st.Mutate("save_progress", map[string]any{"key": "podcast:ep1", "position": 99.0, "duration": 100.0})
+	podEntry := st.Get()["progress"].(map[string]ProgressEntry)["podcast:ep1"]
+	if !podEntry.Played || podEntry.Position != 0 || podEntry.Duration != 100.0 {
+		t.Fatalf("finished podcast should keep played=true, position=0, duration=100, got %+v", podEntry)
+	}
+
+	// 5. Get() JSON 序列化闭环 + 未知顶层键保留 + 导入导出
+	_ = st.Set(map[string]any{"custom_key": "keep_me"})
+	wire, err := json.Marshal(st.Get())
+	if err != nil {
+		t.Fatalf("json.Marshal(Get()): %v", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(wire, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal(wire): %v", err)
+	}
+	if decoded["custom_key"] != "keep_me" {
+		t.Fatalf("wire custom_key lost: %#v", decoded["custom_key"])
+	}
+	exported, err := st.Export()
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	st2 := New(filepath.Join(dir, "imported.json"))
+	if _, err := st2.Import(exported); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if _, err := st2.Import("{bad json"); err == nil {
+		t.Fatalf("invalid JSON import must fail")
+	}
+	if st2.Get()["custom_key"] == nil {
+		t.Fatalf("invalid import must preserve existing state")
+	}
+
+	// 6. 并发读写安全
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			_ = st2.Set(map[string]any{"theme": "obsidian", "volume": float64(n) / 20.0})
+			_, _ = st2.Mutate("record_search", map[string]any{"key": "search_hist", "query": fmt.Sprintf("q%d", n)})
+			_, _ = json.Marshal(st2.Get())
+		}(i)
+	}
+	wg.Wait()
+	if err := st2.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+}
+
+func TestStoreMutateActionsAndPersistence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "muziko.json")
+	st := New(path)
+
+	// toggle_fav
+	track := map[string]any{"key": "demo:1", "title": "Song", "url": "http://muziko.local:8100/m/1.mp3"}
+	r, err := st.Mutate("toggle_fav", map[string]any{"item": track})
+	if err != nil || r["added"] != true {
+		t.Fatalf("toggle_fav add: %v %#v", err, r)
+	}
+	fav := findPlaylist(st.Get()["playlists"].([]Playlist), "fav")
+	if len(fav.Items) != 1 || asStr(fav.Items[0]["url"]) != "/m/1.mp3" {
+		t.Fatalf("portableURL normalization failed: %#v", fav.Items)
+	}
+	r, _ = st.Mutate("toggle_fav", map[string]any{"item": track})
+	if r["added"] != false {
+		t.Fatalf("toggle_fav remove failed")
+	}
+
+	// create / rename / add_to_playlist / remove_from_playlist / delete_playlist
+	cr, err := st.Mutate("create_playlist", map[string]any{"id": "my_pl", "name": "旧名"})
+	if err != nil || cr["playlist"].(Playlist).ID != "my_pl" {
+		t.Fatalf("create_playlist: %v", err)
+	}
+	if _, err := st.Mutate("rename_playlist", map[string]any{"id": "my_pl", "name": "新名"}); err != nil {
+		t.Fatalf("rename_playlist: %v", err)
+	}
+	if findPlaylist(st.Get()["playlists"].([]Playlist), "my_pl").Name != "新名" {
+		t.Fatalf("rename did not apply")
+	}
+	if _, err := st.Mutate("rename_playlist", map[string]any{"id": "fav", "name": "禁改"}); err == nil {
+		t.Fatalf("builtin rename must fail")
+	}
+	if ar, err := st.Mutate("add_to_playlist", map[string]any{"id": "my_pl", "item": track}); err != nil || ar["added"] != true {
+		t.Fatalf("add_to_playlist: %v %#v", err, ar)
+	}
+	if rr, err := st.Mutate("remove_from_playlist", map[string]any{"id": "my_pl", "key": "demo:1"}); err != nil || rr["removed"] != true {
+		t.Fatalf("remove_from_playlist: %v %#v", err, rr)
+	}
+	if _, err := st.Mutate("delete_playlist", map[string]any{"id": "fav"}); err == nil {
+		t.Fatalf("builtin delete must fail")
+	}
+	if _, err := st.Mutate("delete_playlist", map[string]any{"id": "my_pl"}); err != nil {
+		t.Fatalf("delete_playlist: %v", err)
+	}
+	if findPlaylist(st.Get()["playlists"].([]Playlist), "my_pl") != nil {
+		t.Fatalf("deleted playlist still present")
+	}
+
+	// toggle_podcast_sub & toggle_radio_sub
+	ps, err := st.Mutate("toggle_podcast_sub", map[string]any{"url": "https://pod.local/feed.xml", "title": "Tech Pod"})
+	if err != nil || ps["subscribed"] != true {
+		t.Fatalf("toggle_podcast_sub: %v %#v", err, ps)
+	}
+	rs, err := st.Mutate("toggle_radio_sub", map[string]any{"item": map[string]any{"key": "radio:1", "title": "FM", "url": "/radio/1"}})
+	if err != nil || rs["subscribed"] != true {
+		t.Fatalf("toggle_radio_sub: %v %#v", err, rs)
+	}
+
+	// record_search & clear_search
+	for i := 0; i < 10; i++ {
+		_, _ = st.Mutate("record_search", map[string]any{"key": "search_hist", "query": fmt.Sprintf("kw%d", i)})
+	}
+	sr, _ := st.Mutate("record_search", map[string]any{"key": "search_hist", "query": "kw9"})
+	if list := sr["list"].([]string); len(list) != MaxSearchHistory || list[0] != "kw9" {
+		t.Fatalf("unexpected search_hist: %#v", list)
+	}
+	if cr, err := st.Mutate("clear_search", map[string]any{"key": "search_hist"}); err != nil || len(cr["list"].([]string)) != 0 {
+		t.Fatalf("clear_search failed: %v %#v", err, cr)
+	}
+
+	// Set(nil) 删除键 + Flush 落盘 + 重新加载验证
+	_ = st.Set(map[string]any{"theme": "paper", "temp": "drop"})
+	_ = st.Set(map[string]any{"temp": nil})
+	if err := st.Flush(); err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+	reloaded := New(path)
+	got := reloaded.Get()
+	if _, hasTemp := got["temp"]; hasTemp {
+		t.Fatalf("nil Set should delete key")
+	}
+	if len(findPlaylist(got["playlists"].([]Playlist), "podcasts").Items) != 1 {
+		t.Fatalf("podcast subscription lost after reload")
+	}
+
+	// clear_all & 未知操作
+	if _, err := reloaded.Mutate("clear_all", nil); err != nil {
+		t.Fatalf("clear_all: %v", err)
+	}
+	if len(findPlaylist(reloaded.Get()["playlists"].([]Playlist), "podcasts").Items) != 0 {
+		t.Fatalf("clear_all did not reset playlists")
+	}
+	if _, err := reloaded.Mutate("unknown_action", nil); err == nil {
+		t.Fatalf("unknown action must fail")
+	}
+}
+
+func TestVersionedFlushNeverOverwritesNewer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "muziko.json")
+	st := New(path)
+	if err := st.Set(map[string]any{"theme": "v1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Set(map[string]any{"theme": "v2"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟过期的防抖快照携带旧代际写入，必须被丢弃而不覆盖 v2。
+	if err := st.writeVersioned(1, []byte(`{"theme":"stale_v1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := New(path)
+	if raw, ok := reloaded.Get()["theme"].(json.RawMessage); !ok || string(raw) != `"v2"` {
+		t.Fatalf("旧代际写入不应覆盖最新状态，期望 \"v2\"，实际 %#v", reloaded.Get()["theme"])
+	}
+}
