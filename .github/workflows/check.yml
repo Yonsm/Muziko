@@ -1,0 +1,64 @@
+name: Check Go and Web
+
+on:
+  push:
+    branches: [main, server, draft]
+  pull_request:
+  workflow_dispatch:
+
+run-name: Check ${{ github.ref_name }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - run: go vet ./...
+      - run: go vet -tags "no_web no_r1" ./...
+      - run: go test -race ./...
+      - run: go test -tags no_sources ./api
+      - run: go test -tags no_web ./api
+      - run: go build -tags no_store -o "$RUNNER_TEMP/muziko" ./cmd/muziko
+      - run: CGO_ENABLED=1 go build -tags no_svr -buildmode=c-archive -o "$RUNNER_TEMP/libmuziko.a" ./cmd/muziko-capi
+      - run: CGO_ENABLED=1 go build -tags no_store -buildmode=c-archive -o "$RUNNER_TEMP/libmuziko_svr.a" ./cmd/muziko-capi
+      - name: Check embedded JavaScript & sources.json
+        run: |
+          node -e "JSON.parse(require('node:fs').readFileSync('source/sources.json', 'utf8'))"
+          node --check web/sw.js
+          node <<'JS'
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const html = fs.readFileSync('web/index.htm', 'utf8');
+          const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
+          if (!scripts.length) throw Error('No inline player script found');
+          for (const [, source] of scripts) new vm.Script(source);
+          if (!scripts[scripts.length - 1][1].includes("'use strict'")) {
+            throw Error('Main inline script must enable strict mode');
+          }
+          JS
+
+  android:
+    if: hashFiles('android/settings.gradle') != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Compile Android Kotlin & Java
+        working-directory: android
+        run: gradle :app-player:compileReleaseKotlin :app-daemon:compileReleaseJavaWithJavac -x verifyPlayerCoreJniLibs
