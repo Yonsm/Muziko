@@ -1,0 +1,157 @@
+name: Build Android APKs
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（如 0.6.0，可带 v）；留空取最新 Git Tag'
+        required: false
+        type: string
+        default: ''
+  workflow_call:
+    inputs:
+      version:
+        required: false
+        type: string
+        default: ''
+      require_release_sign:
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      MUZIKO_KEYSTORE_BASE64:
+        required: false
+      MUZIKO_KEYSTORE_PASSWORD:
+        required: false
+      MUZIKO_KEY_ALIAS:
+        required: false
+      MUZIKO_KEY_PASSWORD:
+        required: false
+
+run-name: Build APKs ${{ inputs.version || 'snapshot' }}
+
+permissions:
+  contents: read
+
+jobs:
+  apks:
+    runs-on: ubuntu-latest
+    env:
+      PLAYER_CORE_MODE: jni
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Resolve version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="$(bash version.sh "$INPUT_VERSION")"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare signing keystore
+        env:
+          REQUIRE_SIGNING: ${{ inputs.require_release_sign }}
+          KS_B64: ${{ secrets.MUZIKO_KEYSTORE_BASE64 }}
+          MUZIKO_KEYSTORE_PASSWORD: ${{ secrets.MUZIKO_KEYSTORE_PASSWORD }}
+          MUZIKO_KEY_ALIAS: ${{ secrets.MUZIKO_KEY_ALIAS }}
+          MUZIKO_KEY_PASSWORD: ${{ secrets.MUZIKO_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$MUZIKO_KEYSTORE_PASSWORD" ] && [ -n "$MUZIKO_KEY_ALIAS" ] && [ -n "$MUZIKO_KEY_PASSWORD" ]; then
+            printf '%s' "$KS_B64" | base64 --decode > "$RUNNER_TEMP/muziko-release.jks"
+            echo "MUZIKO_KEYSTORE_FILE=$RUNNER_TEMP/muziko-release.jks" >> "$GITHUB_ENV"
+            echo "REQUIRE_RELEASE_SIGN=1" >> "$GITHUB_ENV"
+          elif [ "$REQUIRE_SIGNING" = true ]; then
+            echo "ERROR: 正式发布必须配置完整的 Android 签名 secrets" >&2
+            exit 1
+          else
+            echo "未配置完整的 Android 签名 secrets，APK 将回退为调试签名" >&2
+            echo "REQUIRE_RELEASE_SIGN=0" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Go jniLibs (daemon & player)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          BUILD_TIME="$(date '+%Y-%m-%d %H:%M:%S')"
+          LDFLAGS="-s -w -buildid= -X 'muziko/config.Version=${VERSION}' -X 'muziko/config.BuildTime=${BUILD_TIME}'"
+          rm -rf android/core/src/main/jniLibs android/app-daemon/src/main/jniLibs android/app-player/src/main/jniLibs
+
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_DIR" ] && [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -d "${ANDROID_SDK_ROOT}/ndk" ]; then
+            NDK_DIR="$(ls -1d "${ANDROID_SDK_ROOT}/ndk"/* 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+
+          for abi in arm64-v8a armeabi-v7a; do
+            mkdir -p "android/app-daemon/src/main/jniLibs/${abi}" "android/app-player/src/main/jniLibs/${abi}"
+            if [ "$abi" = "arm64-v8a" ]; then
+              GOARCH=arm64; GOARM=""; CLANG="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android21-clang"
+            else
+              GOARCH=arm; GOARM=7; CLANG="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi21-clang"
+            fi
+            if [ -z "$NDK_DIR" ] || [ ! -x "$CLANG" ]; then
+              echo "ERROR: 未检测到可用 Android NDK (${abi})，编译进程内核心需要 NDK" >&2
+              exit 1
+            fi
+            echo "=== 编译 app-daemon JNI 核心 (${abi}, -tags no_store, libmuziko_daemon.so) ==="
+            (cd server && CGO_ENABLED=1 GOOS=android GOARCH="$GOARCH" GOARM="$GOARM" CC="$CLANG" \
+              go build -tags no_store -trimpath -buildmode=c-shared -ldflags="$LDFLAGS" \
+              -o "../android/app-daemon/src/main/jniLibs/${abi}/libmuziko_daemon.so" ./cmd/muziko-capi)
+            echo "=== 编译 app-player JNI 核心 (${abi}, -tags no_svr, libmuziko_jni.so) ==="
+            (cd server && CGO_ENABLED=1 GOOS=android GOARCH="$GOARCH" GOARM="$GOARM" CC="$CLANG" \
+              go build -tags no_svr -trimpath -buildmode=c-shared -ldflags="$LDFLAGS" \
+              -o "../android/app-player/src/main/jniLibs/${abi}/libmuziko_jni.so" ./cmd/muziko-capi)
+            rm -f "android/app-daemon/src/main/jniLibs/${abi}"/*.h "android/app-player/src/main/jniLibs/${abi}"/*.h
+            STRIP="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+            if [ -x "$STRIP" ]; then
+              "$STRIP" --strip-unneeded \
+                "android/app-daemon/src/main/jniLibs/${abi}/libmuziko_daemon.so" \
+                "android/app-player/src/main/jniLibs/${abi}/libmuziko_jni.so"
+            fi
+          done
+
+      - name: Build release APKs (daemon & player)
+        working-directory: android
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          MUZIKO_KEYSTORE_PASSWORD: ${{ secrets.MUZIKO_KEYSTORE_PASSWORD }}
+          MUZIKO_KEY_ALIAS: ${{ secrets.MUZIKO_KEY_ALIAS }}
+          MUZIKO_KEY_PASSWORD: ${{ secrets.MUZIKO_KEY_PASSWORD }}
+        run: |
+          gradle "-PmuzikoVersion=$VERSION" :app-daemon:assembleRelease :app-player:assembleRelease
+          mkdir -p ../dist-apk
+          for abi in arm64-v8a armeabi-v7a; do
+            cp "app-daemon/build/outputs/apk/release/app-daemon-${abi}-release.apk" "../dist-apk/muziko-daemon-${abi}.apk"
+            cp "app-player/build/outputs/apk/release/app-player-${abi}-release.apk" "../dist-apk/muziko-player-${abi}.apk"
+          done
+
+      - name: Verify release APKs
+        run: |
+          bash android/verify-apks.sh \
+            --expect-player-core "$PLAYER_CORE_MODE" \
+            --require-release-sign "$REQUIRE_RELEASE_SIGN" \
+            dist-apk/muziko-daemon-arm64-v8a.apk \
+            dist-apk/muziko-daemon-armeabi-v7a.apk \
+            dist-apk/muziko-player-arm64-v8a.apk \
+            dist-apk/muziko-player-armeabi-v7a.apk
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: muziko-android-apks
+          path: dist-apk/*.apk
