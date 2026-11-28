@@ -1,0 +1,608 @@
+package library
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"io/fs"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+var unsafeNameChars = regexp.MustCompile(`[\\/:*?"<>|\x00-\x1f]`)
+
+// SafeNameSegment 清洗文件名段中的非法字符并限制长度，供下载落盘与曲库查重共用。
+func SafeNameSegment(s string) string {
+	s = unsafeNameChars.ReplaceAllString(s, " ")
+	s = strings.Join(strings.Fields(s), " ")
+	s = strings.Trim(s, ". ")
+	if runes := []rune(s); len(runes) > 80 {
+		s = strings.TrimSpace(string(runes[:80]))
+	}
+	return s
+}
+
+// 支持的音频文件扩展名集合。
+var supportedExts = map[string]bool{
+	".mp3":  true,
+	".flac": true,
+	".m4a":  true,
+	".aac":  true,
+	".ogg":  true,
+	".opus": true,
+	".wav":  true,
+	".ape":  true,
+}
+
+// Track 表示本地曲库中的单条曲目元数据。
+type Track struct {
+	Key      string `json:"key,omitempty"`
+	Title    string `json:"title"`
+	Artist   string `json:"artist"`
+	Album    string `json:"album"`
+	File     string `json:"file"` // 相对音乐根目录的 POSIX 路径（不含 m/）
+	Size     int64  `json:"size,omitempty"`
+	HasCover bool   `json:"hasCover,omitempty"`
+}
+
+// Library 维护本地曲库的内存索引。
+type Library struct {
+	root     string
+	maxItems int
+
+	ctx       context.Context
+	cancel    context.CancelFunc
+	active    *scanRun
+	mu        sync.RWMutex
+	tracks    []Track
+	dirs      func() ([]string, map[string]int)
+	findIdx   func() map[string]string
+	updatedAt time.Time
+	scanned   bool
+	lastErr   error
+}
+
+// New 创建本地曲库索引实例。
+func New(root string, maxItems int) *Library {
+	if maxItems <= 0 {
+		maxItems = 20000
+	}
+	absRoot := root
+	if abs, err := filepath.Abs(root); err == nil {
+		absRoot = abs
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Library{
+		ctx: ctx, cancel: cancel,
+		root:     absRoot,
+		maxItems: maxItems,
+	}
+}
+
+// Root 返回本地曲库的绝对根目录路径。
+func (s *Library) Root() string {
+	return s.root
+}
+
+// IsSupportedExt 判断文件名或路径是否为受支持的音频格式扩展名。
+func IsSupportedExt(name string) bool {
+	return supportedExts[strings.ToLower(filepath.Ext(name))]
+}
+
+type scanRun struct {
+	done      chan struct{}
+	count     int
+	err       error
+	published []Track
+	deleted   map[string]struct{}
+}
+
+// Scan 等待当前重扫完成；并发调用共享一次目录遍历。
+func (s *Library) Scan() (int, error) { return s.ScanContext(context.Background()) }
+
+// ScanContext 允许调用方取消等待，不影响其他请求共享的重扫。
+func (s *Library) ScanContext(ctx context.Context) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	run, _ := s.startScan(nil)
+	if run == nil {
+		return 0, context.Canceled
+	}
+	select {
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	case <-run.done:
+		return run.count, run.err
+	}
+}
+
+// ScanAsync 若已有扫描或已停服则返回 false，不另起任务。
+func (s *Library) ScanAsync(onDone func(int, error)) bool {
+	_, started := s.startScan(onDone)
+	return started
+}
+
+func (s *Library) startScan(onDone func(int, error)) (*scanRun, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx.Err() != nil {
+		return nil, false
+	}
+	if s.active != nil {
+		return s.active, false
+	}
+	run := &scanRun{done: make(chan struct{})}
+	s.active = run
+	go func() {
+		list, err := s.scan()
+		s.mu.Lock()
+		if s.ctx.Err() != nil {
+			err = s.ctx.Err()
+		}
+		if err == nil {
+			if len(run.deleted) > 0 {
+				kept := list[:0]
+				for _, t := range list {
+					if _, removed := run.deleted[t.File]; !removed {
+						kept = append(kept, t)
+					}
+				}
+				list = kept
+			}
+			s.setTracks(mergePublished(list, run.published, s.maxItems))
+			s.scanned = true
+		}
+		s.lastErr = err
+		run.count, run.err = len(s.tracks), err
+		s.active = nil
+		close(run.done)
+		s.mu.Unlock()
+		if onDone != nil {
+			onDone(run.count, err)
+		}
+	}()
+	return run, true
+}
+
+// Stop 取消并等待后台扫描，停止后不再接受新的扫描任务。
+func (s *Library) Stop(ctx context.Context) error {
+	s.mu.Lock()
+	s.cancel()
+	run := s.active
+	s.mu.Unlock()
+	if run == nil {
+		return nil
+	}
+	select {
+	case <-run.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// AddPublishedTrack 将刚落盘的曲目写入快照，不触发全盘扫描。
+func (s *Library) AddPublishedTrack(track Track) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx.Err() != nil {
+		return
+	}
+	if run := s.active; run != nil {
+		delete(run.deleted, track.File)
+		run.published = insertPublished(run.published, track, s.maxItems)
+	}
+	s.setTracks(insertPublished(s.tracks, track, s.maxItems))
+}
+
+// setTracks 只在写锁下发布；派生目录索引绑定到同一份不可变曲目快照。
+func (s *Library) setTracks(tracks []Track) {
+	s.tracks = tracks
+	s.dirs = directoryIndex(tracks)
+	s.findIdx = trackFindIndex(tracks)
+	s.updatedAt = time.Now().UTC()
+}
+
+func insertPublished(tracks []Track, t Track, limit int) []Track {
+	pos := sort.Search(len(tracks), func(i int) bool { return tracks[i].File >= t.File })
+	end := len(tracks)
+	if pos < end && tracks[pos].File == t.File {
+		out := append([]Track(nil), tracks...)
+		out[pos] = t
+		return out
+	}
+	if end == limit {
+		end--
+		pos = min(pos, end)
+	}
+	out := make([]Track, end+1)
+	copy(out, tracks[:pos])
+	out[pos] = t
+	copy(out[pos+1:], tracks[pos:end])
+	return out
+}
+
+// 扫描可能漏掉已遍历目录中新落盘的曲目；合并时优先为这些曲目保留索引容量。
+func mergePublished(tracks, published []Track, limit int) []Track {
+	if len(published) == 0 {
+		return tracks
+	}
+	out := make([]Track, 0, min(limit, len(tracks)+len(published)))
+	for _, t := range tracks {
+		for len(published) > 0 && published[0].File <= t.File {
+			out = append(out, published[0])
+			published = published[1:]
+			if out[len(out)-1].File == t.File {
+				break
+			}
+		}
+		if len(out) == limit-len(published) {
+			break
+		}
+		if len(out) == 0 || out[len(out)-1].File != t.File {
+			out = append(out, t)
+		}
+	}
+	return append(out, published...)
+}
+
+// NewTrack 让扫描和下载使用相同的标签、文件名与目录解析规则。
+func NewTrack(relSlash string, size int64, meta AudioMeta) Track {
+	artist, title := parseFilename(path.Base(relSlash))
+	dirArtist, dirAlbum := parseDirs(relSlash)
+	return Track{
+		Key:    "library:" + relSlash,
+		Title:  cmp.Or(meta.Title, title),
+		Artist: cmp.Or(meta.Artist, artist, dirArtist),
+		Album:  cmp.Or(meta.Album, dirAlbum),
+		File:   relSlash, Size: size, HasCover: meta.HasCover,
+	}
+}
+
+func (s *Library) scan() ([]Track, error) {
+	info, err := os.Stat(s.root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("本地曲库路径不是目录")
+	}
+	var list []Track
+	visited := make(map[string]bool)
+	if realRoot, err := filepath.EvalSymlinks(s.root); err == nil {
+		visited[realRoot] = true
+	} else {
+		visited[s.root] = true
+	}
+
+	var scanErr error
+	var walkDir func(dir string)
+	walkDir = func(dir string) {
+		if len(list) >= s.maxItems || s.ctx.Err() != nil {
+			return
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			if dir == s.root {
+				scanErr = err
+			}
+			return
+		}
+		for _, d := range entries {
+			if len(list) >= s.maxItems || s.ctx.Err() != nil {
+				return
+			}
+			name := d.Name()
+			if strings.HasPrefix(name, ".") {
+				continue
+			}
+			p := filepath.Join(dir, name)
+			isSymlink := d.Type()&fs.ModeSymlink != 0
+			var fi fs.FileInfo
+			if isSymlink {
+				fi, err = os.Stat(p)
+				if err != nil {
+					continue
+				}
+			} else if d.IsDir() {
+				if realSub, err := filepath.EvalSymlinks(p); err == nil {
+					if visited[realSub] {
+						continue
+					}
+					visited[realSub] = true
+				}
+				walkDir(p)
+				continue
+			}
+
+			if isSymlink && fi.IsDir() {
+				realSub, err := filepath.EvalSymlinks(p)
+				if err != nil || visited[realSub] {
+					continue
+				}
+				visited[realSub] = true
+				walkDir(p)
+				continue
+			}
+
+			if !IsSupportedExt(name) {
+				continue
+			}
+
+			if !isSymlink && !d.Type().IsRegular() || isSymlink && !fi.Mode().IsRegular() {
+				continue
+			}
+			rel, err := filepath.Rel(s.root, p)
+			if err != nil {
+				continue
+			}
+			relSlash := filepath.ToSlash(rel)
+			var size int64
+			if fi != nil {
+				size = fi.Size()
+			} else if info, statErr := d.Info(); statErr == nil {
+				size = info.Size()
+			}
+
+			list = append(list, NewTrack(relSlash, size, ReadAudioMeta(p)))
+		}
+	}
+	walkDir(s.root)
+	if err := s.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if scanErr != nil {
+		return nil, scanErr
+	}
+
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].File < list[j].File
+	})
+
+	return list, nil
+}
+
+// Status 返回同一时刻的快照数量、扫描状态和错误。
+func (s *Library) Status() (count int, scanning bool, err error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := s.ctx.Err(); err != nil {
+		return len(s.tracks), s.active != nil, err
+	}
+	return len(s.tracks), s.active != nil, s.lastErr
+}
+
+// Scanning 返回当前是否正在后台或前台扫描曲库。
+func (s *Library) Scanning() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.active != nil
+}
+
+// Scanned 返回是否至少完成过一次成功扫描。
+func (s *Library) Scanned() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.scanned
+}
+
+// LastError 返回最近一次扫描错误（成功时为 nil）。
+func (s *Library) LastError() error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.lastErr
+}
+
+// Tracks 返回当前曲目列表的浅拷贝快照。
+func (s *Library) Tracks() []Track {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Track, len(s.tracks))
+	copy(out, s.tracks)
+	return out
+}
+
+// Page 返回同一快照中匹配的总数与当前页。扫描只替换整张表，过滤时无需持锁。
+func (s *Library) Page(offset, limit int, match func(Track) bool) ([]Track, int, time.Time) {
+	page, total, updated, _, _, _ := s.PageStatus(offset, limit, match, false)
+	return page, total, updated
+}
+
+// PageStatus 取页时一并读取扫描状态，以免首屏把旧空快照误认为扫描结果。
+// 目录索引同时返回各级父目录及其累计曲目数，便于按大类浏览。
+func (s *Library) PageStatus(offset, limit int, match func(Track) bool, withDirs bool) ([]Track, int, time.Time, bool, []string, map[string]int) {
+	s.mu.RLock()
+	tracks, loadDirs, updated, scanning := s.tracks, s.dirs, s.updatedAt, s.active != nil
+	s.mu.RUnlock()
+	var dirs []string
+	var dirCounts map[string]int
+	if withDirs {
+		if loadDirs == nil {
+			dirs, dirCounts = []string{}, map[string]int{}
+		} else {
+			cachedDirs, cachedCounts := loadDirs()
+			dirs = append(make([]string, 0, len(cachedDirs)), cachedDirs...)
+			dirCounts = maps.Clone(cachedCounts)
+		}
+	}
+	offset = min(max(0, offset), len(tracks))
+	if limit <= 0 {
+		limit = len(tracks)
+	}
+	limit = min(limit, len(tracks)-offset)
+	if match == nil {
+		return tracks[offset : offset+limit : offset+limit], len(tracks), updated, scanning, dirs, dirCounts
+	}
+	var page []Track
+	total := 0
+	for _, t := range tracks {
+		if match(t) {
+			if total >= offset && len(page) < limit {
+				page = append(page, t)
+			}
+			total++
+		}
+	}
+	return page, total, updated, scanning, dirs, dirCounts
+}
+
+func directoryIndex(tracks []Track) func() ([]string, map[string]int) {
+	return sync.OnceValues(func() ([]string, map[string]int) {
+		counts := make(map[string]int)
+		for _, t := range tracks {
+			for dir := path.Dir(t.File); dir != "."; dir = path.Dir(dir) {
+				counts[dir]++
+			}
+		}
+		dirs := make([]string, 0, len(counts))
+		for dir := range counts {
+			dirs = append(dirs, dir)
+		}
+		sort.Strings(dirs)
+		return dirs, counts
+	})
+}
+
+func normalizedTrackKey(title, artist string) string {
+	return strings.ToLower(SafeNameSegment(title)) + "\x00" + strings.ToLower(SafeNameSegment(artist))
+}
+
+func trackFindIndex(tracks []Track) func() map[string]string {
+	return sync.OnceValue(func() map[string]string {
+		idx := make(map[string]string, len(tracks)*2)
+		for _, t := range tracks {
+			k1 := normalizedTrackKey(t.Title, t.Artist)
+			if _, ok := idx[k1]; !ok {
+				idx[k1] = t.File
+			}
+			dirArtist := ""
+			if d := path.Dir(t.File); d != "." && d != "" {
+				dirArtist = path.Base(d)
+			}
+			baseTitle := strings.TrimSuffix(path.Base(t.File), path.Ext(t.File))
+			k2 := normalizedTrackKey(baseTitle, dirArtist)
+			if _, ok := idx[k2]; !ok {
+				idx[k2] = t.File
+			}
+		}
+		return idx
+	})
+}
+
+// FindTrack 在内存曲库快照中 O(1) 查找同名曲目，不触发额外磁盘扫描。
+func (s *Library) FindTrack(title, artist string) (string, bool) {
+	if SafeNameSegment(title) == "" {
+		return "", false
+	}
+	s.mu.RLock()
+	loadIdx := s.findIdx
+	s.mu.RUnlock()
+	if loadIdx == nil {
+		return "", false
+	}
+	f, ok := loadIdx()[normalizedTrackKey(title, artist)]
+	return f, ok
+}
+
+// DeleteTrack 删除曲库音频本体、自动清理空父目录，并从内存索引中移除。
+func (s *Library) DeleteTrack(relFile string) error {
+	norm := strings.ReplaceAll(strings.TrimSpace(relFile), "\\", "/")
+	rel := strings.TrimPrefix(path.Clean("/"+strings.TrimPrefix(norm, "m/")), "/")
+	if rel == "" || rel == "." || strings.HasPrefix(rel, "..") || !IsSupportedExt(rel) {
+		return os.ErrInvalid
+	}
+	root := filepath.Clean(s.root)
+	full := filepath.Join(root, filepath.FromSlash(rel))
+	if r, err := filepath.Rel(root, full); err != nil || r == "." || strings.HasPrefix(r, "..") {
+		return os.ErrInvalid
+	}
+	if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	for dir := filepath.Dir(full); dir != root && strings.HasPrefix(dir, root+string(filepath.Separator)); dir = filepath.Dir(dir) {
+		if os.Remove(dir) != nil {
+			break
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if run := s.active; run != nil {
+		if run.deleted == nil {
+			run.deleted = map[string]struct{}{}
+		}
+		run.deleted[rel] = struct{}{}
+		if len(run.published) > 0 {
+			kept := run.published[:0]
+			for _, t := range run.published {
+				if t.File != rel {
+					kept = append(kept, t)
+				}
+			}
+			run.published = kept
+		}
+	}
+	next := make([]Track, 0, len(s.tracks))
+	for _, t := range s.tracks {
+		if t.File != rel {
+			next = append(next, t)
+		}
+	}
+	s.setTracks(next)
+	return nil
+}
+
+// Count 返回当前已索引的本地曲目总数。
+func (s *Library) Count() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.tracks)
+}
+
+// UpdatedAt 返回曲库快照最近一次更新时间（UTC）。
+func (s *Library) UpdatedAt() time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.updatedAt.IsZero() {
+		return time.Now().UTC()
+	}
+	return s.updatedAt
+}
+
+// parseDirs 在标签与文件名都没有歌手时，按「歌手/专辑/曲目」的目录结构补齐：
+// 一级目录视为歌手，末级目录视为专辑；单级目录只补歌手。
+func parseDirs(relSlash string) (artist, album string) {
+	parts := strings.Split(path.Dir(relSlash), "/")
+	if parts[0] == "." || parts[0] == "" {
+		return
+	}
+	artist = strings.TrimSpace(parts[0])
+	if len(parts) > 1 {
+		album = strings.TrimSpace(parts[len(parts)-1])
+	}
+	return
+}
+
+// parseFilename 按「歌手 - 歌名」解析文件名；没有分隔符时整段作为歌名。
+func parseFilename(filename string) (artist, title string) {
+	base := strings.TrimSuffix(filename, filepath.Ext(filename))
+	base = strings.TrimSpace(base)
+	if idx := strings.Index(base, " - "); idx > 0 {
+		left := strings.TrimSpace(base[:idx])
+		right := strings.TrimSpace(base[idx+3:])
+		if left != "" && right != "" {
+			return left, right
+		}
+	}
+	return "", base
+}
