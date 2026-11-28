@@ -1,0 +1,537 @@
+package org.muziko.player
+
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.app.Activity
+import android.app.Dialog
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
+import android.os.Build
+import android.text.Editable
+import android.text.TextUtils
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.PopupWindow
+import android.widget.ScrollView
+import android.widget.TextView
+
+internal fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+internal fun roundRect(color: Int, radius: Int) = GradientDrawable().apply {
+    setColor(color)
+    cornerRadius = radius.toFloat()
+}
+
+internal fun Context.cardBorderBg(fillColor: Int, strokeColor: Int, radius: Int) = GradientDrawable().apply {
+    setColor(fillColor)
+    cornerRadius = radius.toFloat()
+    setStroke(dp(1), strokeColor)
+}
+
+internal fun Context.focusableBg(color: Int, radius: Int, strokeColor: Int): Drawable {
+    val focused = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = radius.toFloat()
+        setStroke(dp(2), strokeColor)
+    }
+    val base = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), focused)
+        addState(intArrayOf(), roundRect(color, radius))
+    }
+    return wrapRipple(base, radius)
+}
+
+internal fun Context.focusableBorderBg(fillColor: Int, borderColor: Int, radius: Int, focusStroke: Int): Drawable {
+    val focused = GradientDrawable().apply {
+        setColor(fillColor)
+        cornerRadius = radius.toFloat()
+        setStroke(dp(2), focusStroke)
+    }
+    val base = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), focused)
+        addState(intArrayOf(), cardBorderBg(fillColor, borderColor, radius))
+    }
+    return wrapRipple(base, radius)
+}
+
+private fun wrapRipple(content: Drawable, radius: Int): Drawable {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return content
+    val rippleColor = ColorStateList.valueOf(Color.argb(38, 128, 128, 128))
+    val mask = roundRect(Color.WHITE, radius)
+    return RippleDrawable(rippleColor, content, mask)
+}
+
+/** 统一全端爱心图标渲染（对齐 Web 24x24 SVG 描边/实心心）。 */
+internal fun Context.bindHeartIcon(iv: ImageView, fav: Boolean, th: MuzikoTheme, sizeDp: Int = 18) {
+    val color = if (fav) th.accent else th.text3
+    val key = ((if (fav) 1L else 0L) shl 40) or ((sizeDp.toLong() and 0xFFL) shl 32) or (color.toLong() and 0xFFFFFFFFL)
+    if (iv.tag != key) {
+        iv.tag = key
+        iv.setImageDrawable(
+            MuzikoIcons.drawable(
+                if (fav) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE,
+                color,
+                dp(sizeDp)
+            )
+        )
+    }
+}
+
+/** 轻弹点击反馈（用于收藏爱心、主播放键等高频交互）。 */
+internal fun animatePop(view: View) {
+    view.animate().cancel()
+    view.scaleX = 0.86f
+    view.scaleY = 0.86f
+    view.animate()
+        .scaleX(1.12f)
+        .scaleY(1.12f)
+        .setDuration(90L)
+        .withEndAction {
+            view.animate().scaleX(1f).scaleY(1f).setDuration(110L).start()
+        }
+        .start()
+}
+
+private const val TAG_BREATH_ANIM = 0x7f0e0010
+
+/** 主播放键缓冲呼吸态（对齐 Web .play-main.loading 与 Apple 呼吸反馈）。 */
+internal fun syncBreathing(view: View, active: Boolean, restAlpha: Float = 1f) {
+    val cur = view.getTag(TAG_BREATH_ANIM) as? ObjectAnimator
+    if (active) {
+        if (cur?.isRunning == true) return
+        cur?.cancel()
+        val anim = ObjectAnimator.ofFloat(view, View.ALPHA, 1f, 0.52f).apply {
+            duration = 650L; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
+        }
+        view.setTag(TAG_BREATH_ANIM, anim)
+        anim.start()
+    } else {
+        cur?.cancel()
+        view.setTag(TAG_BREATH_ANIM, null)
+        view.alpha = restAlpha
+    }
+}
+
+/** 面板/Tab 切换过渡动效（自动取消前序动画防止连点残留）。 */
+internal fun Context.animatePanelEnter(view: View, fromRight: Boolean = true, distanceDp: Int = 14) {
+    view.animate().cancel()
+    val shift = dp(distanceDp).toFloat() * (if (fromRight) 1f else -1f)
+    view.alpha = 0f
+    view.translationX = shift
+    view.animate()
+        .alpha(1f)
+        .translationX(0f)
+        .setDuration(190L)
+        .setInterpolator(DecelerateInterpolator(1.6f))
+        .start()
+}
+
+internal fun Context.chipView(
+    label: String,
+    active: Boolean,
+    th: MuzikoTheme,
+    radiusDp: Int = 16,
+    textSizeSp: Float = 12.5f,
+    icon: MuzikoIcons.Kind? = null,
+    onClick: (View) -> Unit
+): TextView = TextView(this).apply {
+    text = label
+    textSize = textSizeSp
+    val fg = if (active) th.chipActiveFg else th.text2
+    setTextColor(fg)
+    icon?.let {
+        compoundDrawablePadding = dp(4)
+        setCompoundDrawablesWithIntrinsicBounds(MuzikoIcons.drawable(it, fg, dp(13)), null, null, null)
+    }
+    setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+    isFocusable = true
+    background = if (active) focusableBg(th.chipActiveBg, dp(radiusDp), th.accent)
+    else focusableBorderBg(th.card, th.line, dp(radiusDp), th.accent)
+    setPadding(dp(12), dp(6), dp(12), dp(6))
+    setOnClickListener { onClick(it) }
+}
+
+internal fun Activity.dialogHeader(
+    title: String,
+    th: MuzikoTheme,
+    leading: View? = null,
+    titleSizeSp: Float = 17.5f,
+    bottomPadDp: Int = 8,
+    onClose: () -> Unit
+): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    setPadding(0, 0, 0, dp(bottomPadDp))
+    if (leading != null) addView(leading)
+    addView(TextView(this@dialogHeader).apply {
+        text = title
+        textSize = titleSizeSp
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(th.text)
+    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    addView(ImageView(this@dialogHeader).apply {
+        scaleType = ImageView.ScaleType.CENTER
+        setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.CLOSE, th.text3, dp(15)))
+        contentDescription = tr("关闭", "Close")
+        isFocusable = true
+        background = focusableBg(th.cardHover, dp(19), th.accent)
+        setOnClickListener { onClose() }
+    }, LinearLayout.LayoutParams(dp(38), dp(38)))
+}
+
+private val DIALOG_ENTER_INTERP = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
+private val DIALOG_EXIT_INTERP = android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f)
+
+internal fun Context.animateDialogEnter(target: View, onEnd: (() -> Unit)? = null) {
+    target.animate().cancel()
+    target.alpha = 0f
+    target.scaleX = 0.96f
+    target.scaleY = 0.96f
+    target.translationY = dp(12).toFloat()
+    val startAnim = {
+        target.animate()
+            .alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+            .setDuration(240L).setInterpolator(DIALOG_ENTER_INTERP).withLayer()
+            .withEndAction { onEnd?.invoke() }
+            .start()
+    }
+    val vto = target.viewTreeObserver
+    if (vto.isAlive) {
+        vto.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (target.viewTreeObserver.isAlive) target.viewTreeObserver.removeOnPreDrawListener(this)
+                startAnim()
+                return true
+            }
+        })
+    } else startAnim()
+}
+
+internal fun Context.animateDialogExit(target: View, onEnd: () -> Unit) {
+    target.animate().cancel()
+    target.animate()
+        .alpha(0f).scaleX(0.97f).scaleY(0.97f).translationY(dp(10).toFloat())
+        .setDuration(160L).setInterpolator(DIALOG_EXIT_INTERP).withLayer()
+        .withEndAction(onEnd)
+        .start()
+}
+
+internal class MuzikoCardDialog(
+    private val host: Activity,
+    private var content: View,
+    private val maxWidthDp: Int,
+    private val widthRatio: Float,
+    private val animate: Boolean
+) : Dialog(host) {
+    private var animatingOut = false
+    val currentContent: View get() = content
+
+    fun applyResponsiveSize() {
+        val maxW = minOf((host.resources.displayMetrics.widthPixels * widthRatio).toInt(), host.dp(maxWidthDp))
+        window?.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    fun replaceContent(newContent: View) {
+        animatingOut = false
+        content.animate().cancel()
+        content = newContent
+        setContentView(newContent)
+        applyResponsiveSize()
+    }
+
+    fun dismissImmediate() {
+        animatingOut = false
+        content.animate().cancel()
+        if (isShowing) super.dismiss()
+    }
+
+    override fun show() {
+        animatingOut = false
+        window?.setWindowAnimations(0)
+        window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window?.setDimAmount(0.42f)
+        super.show()
+        applyResponsiveSize()
+        if (animate) host.animateDialogEnter(content)
+    }
+
+    override fun dismiss() {
+        if (animatingOut || !isShowing) {
+            if (isShowing) super.dismiss()
+            return
+        }
+        animatingOut = true
+        host.animateDialogExit(content) {
+            animatingOut = false
+            if (isShowing && !host.isFinishing && !host.isDestroyed) super.dismiss()
+        }
+    }
+}
+
+internal fun Activity.showCardDialog(
+    content: View,
+    maxWidthDp: Int = 520,
+    widthRatio: Float = 0.92f,
+    canceledOnTouchOutside: Boolean = true,
+    animate: Boolean = true,
+    onDismiss: (() -> Unit)? = null
+): MuzikoCardDialog = MuzikoCardDialog(this, content, maxWidthDp, widthRatio, animate).apply {
+    requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+    setContentView(content)
+    setCancelable(true)
+    setCanceledOnTouchOutside(canceledOnTouchOutside)
+    if (onDismiss != null) setOnDismissListener { onDismiss() }
+    show()
+}
+
+internal fun Context.dialogPill(label: String, th: MuzikoTheme, primary: Boolean = false, onClick: () -> Unit): TextView = TextView(this).apply {
+    text = label; textSize = 13.5f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; isFocusable = true
+    setTextColor(if (primary) th.accentFg else th.text)
+    background = if (primary) focusableBg(th.accent, dp(18), th.text) else focusableBorderBg(th.card, th.line, dp(18), th.accent)
+    setPadding(dp(if (primary) 16 else 15), 0, dp(if (primary) 16 else 15), 0)
+    setOnClickListener { onClick() }
+}
+
+internal fun Activity.showConfirmDialog(
+    title: String,
+    message: String,
+    confirmText: String,
+    theme: MuzikoTheme? = null,
+    onConfirm: () -> Unit
+) {
+    val th = theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))
+    var dlgRef: MuzikoCardDialog? = null
+    val card = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = cardBorderBg(th.card, th.line, dp(22))
+        setPadding(dp(20), dp(18), dp(20), dp(18))
+    }
+    card.addView(dialogHeader(title, th, titleSizeSp = 17f, bottomPadDp = 8) { dlgRef?.dismiss() })
+    card.addView(TextView(this).apply { text = message; textSize = 13.5f; setTextColor(th.text2); setPadding(0, 0, 0, dp(16)) })
+    val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+    foot.addView(dialogPill(tr("取消", "Cancel"), th) { dlgRef?.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
+    foot.addView(dialogPill(confirmText, th, primary = true) { dlgRef?.dismiss(); onConfirm() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+    card.addView(foot)
+    dlgRef = showCardDialog(card, maxWidthDp = 420)
+}
+
+internal fun Activity.showInputDialog(
+    title: String,
+    hint: String = "",
+    message: String = "",
+    initial: String = "",
+    confirmText: String = tr("确定", "OK"),
+    singleLine: Boolean = false,
+    allowEmpty: Boolean = false,
+    unchangedValue: String? = null,
+    theme: MuzikoTheme? = null,
+    onSubmit: (String) -> Unit
+) {
+    val th = theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))
+    var dlgRef: MuzikoCardDialog? = null
+    val card = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = cardBorderBg(th.card, th.line, dp(22))
+        setPadding(dp(20), dp(18), dp(20), dp(18))
+    }
+    card.addView(dialogHeader(title, th, titleSizeSp = 17f, bottomPadDp = if (message.isNotEmpty()) 6 else 12) { dlgRef?.dismiss() })
+    if (message.isNotEmpty()) {
+        card.addView(TextView(this).apply { text = message; textSize = 13f; setTextColor(th.text2); setPadding(0, 0, 0, dp(12)) })
+    }
+    val input = EditText(this).apply {
+        if (hint.isNotEmpty()) this.hint = hint
+        if (initial.isNotEmpty()) { setText(initial); setSelection(0, initial.length) }
+        if (singleLine) {
+            setSingleLine(true)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        }
+        textSize = 14f; setTextColor(th.text); setHintTextColor(th.text3)
+        background = focusableBorderBg(th.bg, th.lineStrong, dp(13), th.accent)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+    }
+    card.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(16) })
+    var submitted = false
+    fun canSubmitText(raw: CharSequence?): Boolean {
+        val v = raw?.toString().orEmpty()
+        return (allowEmpty || v.isNotEmpty()) && (unchangedValue == null || v != unchangedValue)
+    }
+    fun trySubmit() {
+        if (submitted) return
+        val v = input.text.toString()
+        if (canSubmitText(v)) { submitted = true; dlgRef?.dismiss(); onSubmit(v) }
+    }
+    if (singleLine) {
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { trySubmit(); true } else false
+        }
+    }
+    val okBtn = dialogPill(confirmText, th, primary = true) { trySubmit() }
+    val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+    foot.addView(dialogPill(tr("取消", "Cancel"), th) { dlgRef?.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
+    foot.addView(okBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+    card.addView(foot)
+    fun syncOkState(raw: CharSequence?) {
+        val enabled = canSubmitText(raw)
+        okBtn.isEnabled = enabled; okBtn.alpha = if (enabled) 1f else 0.45f
+    }
+    syncOkState(input.text)
+    if (!allowEmpty || unchangedValue != null) {
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { syncOkState(s) }
+        })
+    }
+    dlgRef = showCardDialog(card, maxWidthDp = 420, canceledOnTouchOutside = false).also { dlg ->
+        dlg.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+        dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        input.post {
+            input.requestFocus()
+            if (initial.isNotEmpty()) input.selectAll()
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                ?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+}
+
+internal data class DropEntry(
+    val label: String,
+    val selected: Boolean = false,
+    val icon: MuzikoIcons.Kind? = null,
+    val destructive: Boolean = false,
+    val muted: Boolean = false,
+    val isDivider: Boolean = false,
+    val onClick: (() -> Unit)? = null
+)
+
+/** 紧凑圆角下拉菜单（对齐 Web .menu-pop：自适应宽度、14dp 圆角、锚点正下方原地浮现）。 */
+internal object DropdownPopup {
+    fun show(
+        context: Context,
+        rootView: View,
+        anchor: View,
+        theme: MuzikoTheme,
+        entries: List<DropEntry>,
+        alignRight: Boolean = false,
+        focusable: Boolean = true,
+        matchAnchorWidth: Boolean = false,
+        onDismiss: (() -> Unit)? = null
+    ): PopupWindow {
+        var notified = false
+        fun notifyDismiss() {
+            if (!notified) { notified = true; onDismiss?.invoke() }
+        }
+        val list = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = context.dp(5)
+            setPadding(p, p, p, p)
+        }
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            background = context.cardBorderBg(theme.card, theme.lineStrong, context.dp(14))
+            clipToOutline = true
+            addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        lateinit var pop: PopupWindow
+        for (e in entries) {
+            if (e.isDivider) {
+                list.addView(View(context).apply { setBackgroundColor(theme.line) },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                        leftMargin = context.dp(6); rightMargin = context.dp(6); topMargin = context.dp(3); bottomMargin = context.dp(3)
+                    })
+                continue
+            }
+            val fg = when {
+                e.destructive -> theme.danger
+                e.selected -> theme.accent
+                e.muted -> theme.text3
+                else -> theme.text
+            }
+            val iconTint = if (e.icon == MuzikoIcons.Kind.CLOCK && !e.selected) theme.text3 else fg
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = context.dp(36)
+                isFocusable = focusable
+                setPadding(context.dp(10), context.dp(6), context.dp(10), context.dp(6))
+                background = context.focusableBg(if (e.selected) theme.accentSoft else Color.TRANSPARENT, context.dp(10), theme.accent)
+                e.icon?.let { kind ->
+                    addView(ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.CENTER
+                        setImageDrawable(MuzikoIcons.drawable(kind, iconTint, context.dp(14)))
+                    }, LinearLayout.LayoutParams(context.dp(16), context.dp(16)).apply { rightMargin = context.dp(7) })
+                }
+                addView(TextView(context).apply {
+                    text = e.label
+                    textSize = 13f
+                    setTextColor(fg)
+                    setTypeface(null, if (e.selected) Typeface.BOLD else Typeface.NORMAL)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                if (e.selected) {
+                    addView(TextView(context).apply {
+                        text = "✓"
+                        textSize = 12f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(theme.accent)
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = context.dp(8) })
+                }
+                setOnClickListener {
+                    notifyDismiss()
+                    pop.dismiss()
+                    e.onClick?.invoke()
+                }
+            }
+            list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val dm = context.resources.displayMetrics
+        val screenW = dm.widthPixels
+        val screenH = dm.heightPixels
+        val margin = context.dp(10)
+        list.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val minW = if (matchAnchorWidth) maxOf(anchor.width, context.dp(180)) else context.dp(132)
+        val maxW = minOf(context.dp(if (matchAnchorWidth) 340 else 248), screenW - margin * 2)
+        val popW = list.measuredWidth.coerceIn(minOf(minW, maxW), maxW)
+        list.measure(View.MeasureSpec.makeMeasureSpec(popW, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        val maxH = (screenH * (if (focusable) 0.56f else 0.40f)).toInt().coerceAtLeast(context.dp(160))
+        val popH = minOf(list.measuredHeight, maxH)
+
+        pop = PopupWindow(scroll, popW, popH, focusable).apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            isOutsideTouchable = true
+            if (!focusable) inputMethodMode = PopupWindow.INPUT_METHOD_NEEDED
+            elevation = context.dp(10).toFloat()
+            animationStyle = 0
+            setOnDismissListener { notifyDismiss() }
+        }
+        val loc = IntArray(2)
+        anchor.getLocationOnScreen(loc)
+        val gap = context.dp(4)
+        val rawX = if (alignRight) loc[0] + anchor.width - popW else loc[0]
+        val x = rawX.coerceIn(margin, (screenW - popW - margin).coerceAtLeast(margin))
+        val belowY = loc[1] + anchor.height + gap
+        val aboveY = loc[1] - popH - gap
+        val openAbove = focusable && belowY + popH > screenH - margin && aboveY >= margin
+        val y = if (openAbove) aboveY else belowY.coerceAtMost((screenH - popH - margin).coerceAtLeast(margin))
+        pop.showAtLocation(rootView, Gravity.NO_GRAVITY, x, y)
+        scroll.alpha = 0f
+        scroll.translationY = (if (openAbove) context.dp(4) else -context.dp(4)).toFloat()
+        scroll.animate().alpha(1f).translationY(0f).setDuration(110L).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        return pop
+    }
+}

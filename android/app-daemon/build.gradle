@@ -1,0 +1,69 @@
+plugins {
+    id("com.android.application")
+}
+
+android {
+    namespace = "org.muziko.daemon"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "org.muziko.daemon"
+        minSdk = 21
+        targetSdk = 34
+        versionCode = rootProject.ext.muzikoVersionCode
+        versionName = rootProject.ext.muzikoVersionName
+    }
+
+    splits {
+        abi {
+            enable true
+            reset()
+            include "arm64-v8a", "armeabi-v7a"
+            universalApk false
+        }
+    }
+
+    signingConfigs {
+        release {
+            def ksFile = System.getenv("MUZIKO_KEYSTORE_FILE")
+            if (ksFile != null && !ksFile.trim().isEmpty()) {
+                storeFile file(ksFile)
+                storePassword System.getenv("MUZIKO_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("MUZIKO_KEY_ALIAS")
+                keyPassword System.getenv("MUZIKO_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+            def ksFile = System.getenv("MUZIKO_KEYSTORE_FILE")
+            def hasReleaseKs = ksFile != null && !ksFile.trim().isEmpty() && file(ksFile).exists()
+            if (System.getenv("REQUIRE_RELEASE_SIGN") == "1" && !hasReleaseKs) {
+                throw new GradleException("REQUIRE_RELEASE_SIGN=1 但未提供有效的 MUZIKO_KEYSTORE_FILE，拒绝静默回退到调试签名")
+            }
+            signingConfig (hasReleaseKs
+                    ? signingConfigs.release
+                    : signingConfigs.debug)
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// 壳 APK 零第三方依赖，仅依赖 :core 守护服务模块。
+dependencies {
+    implementation project(":core")
+}

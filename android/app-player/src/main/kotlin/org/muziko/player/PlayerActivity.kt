@@ -1,0 +1,5271 @@
+package org.muziko.player
+
+import android.animation.ValueAnimator
+import android.app.Activity
+import android.app.Dialog
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.SystemClock
+import android.text.Editable
+import android.text.TextUtils
+import android.text.TextWatcher
+import android.util.Log
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsetsController
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.AbsListView
+import android.widget.BaseAdapter
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.PopupWindow
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import org.muziko.core.MuzikoConfig
+import org.muziko.core.PermissionHelper
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+
+/**
+ * 众乐乐 Android 纯原生 Kotlin 播放器主界面（全面对标 Web Player 与 Apple 端）：
+ * - 5 套 Web 主题（瓷白 / 流光 / 素笺 / 暗夜 / 暮蓝）全域实时切换
+ * - 顶栏品牌点击打开「关于」弹窗（含 5 色主题切换与「使用概览」实时运行时长）；按当前页展示「会员 / 重扫 / 数据」入口
+ * - 完整功能：发现（音源与榜单胶囊 + 失败重试 + 批量下载）、曲库（全部合集筛选 + 重扫）、播客、电台、我的（胶囊切换 + 内联曲目列表）
+ * - 保留 Android TV 遥控器 D-pad 焦点框、菜单键与媒体快捷键
+ */
+class PlayerActivity : Activity() {
+    private val io = ThreadPoolExecutor(4, 4, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()).apply { allowCoreThreadTimeOut(true) }
+    private val main = Handler(Looper.getMainLooper())
+    private fun runIo(block: () -> Unit) {
+        if (!io.isShutdown && isUiAlive()) try { io.execute(block) } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+    private val client = MuzikoClient()
+    private lateinit var userStore: UserStore
+
+    private val launchedAtMs = System.currentTimeMillis()
+    private var currentThemePref: MuzikoThemePref = MuzikoThemePref.AUTO
+    private var currentTheme: MuzikoTheme = MuzikoTheme.PORCELAIN
+
+    private var playerService: PlayerService? = null
+    private var serviceBound = false
+    private var nowPlayingDialog: NowPlayingDialog? = null
+    private var aboutDialog: MuzikoCardDialog? = null
+    private var aboutUptimeTick: Runnable? = null
+    private var vipDialog: MuzikoCardDialog? = null
+
+    private var features = ServerFeatures()
+    private var connected = false
+    private var bootGen = 0
+    private var bootConnecting = false
+    private var bootSlowRunnable: Runnable? = null
+    private var remoteOfflineError: String? = null
+    private var pendingIncomingAudioUris: List<Uri> = emptyList()
+
+    private var activeTab = "online"
+    private var mineMode = "fav" // "fav" | "podcasts" | "radios" | "hist" | "playlist:<id>"
+    private data class RequestIdentity(
+        val tab: String,
+        val mode: String,
+        val query: String,
+        val source: String,
+        val targetId: String,
+        val revision: Int
+    )
+
+    private var selectedSource = ""
+    private var activeBoardId = ""
+    private var boardRawOffset = 0
+    private var boardHasMore = false
+    private var boardLoadingMore = false
+    private var boardLoading = false
+    private var boardError: String? = null
+    private var onlineReqRev = 0
+    private var activeOnlineReq: RequestIdentity? = null
+    private var onlineSearchMode = false
+    private var selectedLocalDir = ""
+    private var localQueryText = ""
+    private var localScanning = false
+    private var localScanSince = 0L
+    private var localScanBarActive = false
+    private var listLoadingBarActive = false
+    private var localScanHideRunnable: Runnable? = null
+    private var localScanAnim: ValueAnimator? = null
+    private var localTotal = 0
+    private var localRawOffset = 0
+    private var localDirs: List<String> = emptyList()
+    private var localDirCounts: Map<String, Int> = emptyMap()
+    private var localScanPollRunnable: Runnable? = null
+    private var localLoadingMore = false
+    private var localReqRev = 0
+    private var activeLocalReq: RequestIdentity? = null
+    private var selectedPodcast: PodcastFeed? = null
+    private var podcastSourceMode = ""
+    private var podcastCountry = "cn"
+    private var podcastBoards: List<PodcastBoard> = emptyList()
+    private var activePodcastBoardId = ""
+    private var podcastListFeeds: List<PodcastFeed> = emptyList()
+    private var podcastSearchResults: List<PodcastFeed> = emptyList()
+    private var podcastInEpisodes = false
+    private var podcastSearchMode = false
+    private var podcastUnheardOnly = false
+    private var podcastLoading = false
+    private var podcastError: String? = null
+    private var podcastReqRev = 0
+    private var activePodcastReq: RequestIdentity? = null
+    private var radioSourceMode = ""
+    private var radioCountry = ""
+    private var radioCountries: List<CountryOption> = emptyList()
+    private var radioBoards: List<RadioBoard> = emptyList()
+    private var activeRadioBoardId = "hot"
+    private var radioPublicStations: List<TrackItem> = emptyList()
+    private var radioSearchResults: List<TrackItem> = emptyList()
+    private var radioSearchMode = false
+    private var radioLoading = false
+    private var radioReqRev = 0
+    private var activeRadioReq: RequestIdentity? = null
+    private var selectedRadioCat = ""
+    private var onlineQueryText = ""
+    private var podcastQueryText = ""
+    private var radioQueryText = ""
+    private var suppressSearchWatcher = false
+    private var lastFocusedListPos = -1
+    private var restoreListFocusPending = false
+
+    private var boards: List<BoardInfo> = emptyList()
+    private var onlineTracks: List<TrackItem> = emptyList()
+    private var localTracks: MutableList<TrackItem> = mutableListOf()
+    private var podcastFeeds: List<PodcastFeed> = emptyList()
+    private var askedNotifPerm = false
+    private var askedAudioPerm = false
+    private var podcastEpisodes: List<TrackItem> = emptyList()
+    private var radios: List<TrackItem> = emptyList()
+    private var favorites: List<TrackItem> = emptyList()
+    private var podcastFavEpisodes: List<TrackItem> = emptyList()
+    private var history: List<TrackItem> = emptyList()
+    private var playlists: List<PlaylistInfo> = emptyList()
+    private var progressMap: Map<String, Double> = emptyMap()
+    private var playedKeys: Set<String> = emptySet()
+    private var vips: List<VIPStatus> = emptyList()
+
+    private val downloadQueue = ArrayDeque<TrackItem>()
+    private var downloadRunning = false
+    private var downloadCancelled = false
+    private var downloadOk = 0
+    private var downloadSkipped = 0
+    private var downloadFail = 0
+    private var downloadLastErr = ""
+
+    private val loadedTabs = HashSet<String>()
+
+    private data class TabButtonViews(
+        val container: LinearLayout,
+        val icon: ImageView,
+        val label: TextView,
+        val kind: MuzikoIcons.Kind
+    )
+
+    private lateinit var rootLayout: FrameLayout
+    private lateinit var headerWrap: LinearLayout
+    private lateinit var headerBar: LinearLayout
+    private lateinit var headerDivider: View
+    private lateinit var brandBox: LinearLayout
+    private lateinit var logoBadge: ImageView
+    private lateinit var headerTitleTv: TextView
+    private lateinit var headerSubTv: TextView
+    private lateinit var headerActionsBox: LinearLayout
+    private var headerScrolled = false
+
+    private lateinit var searchBarBox: LinearLayout
+    private lateinit var searchLeftSlot: LinearLayout
+    private lateinit var searchEt: EditText
+    private lateinit var searchClearBtn: TextView
+    private lateinit var searchActionBtn: TextView
+    private var activeDropdown: PopupWindow? = null
+    private var searchHistoryPopupOpen = false
+    private var pendingMusicDirPick = false
+    private lateinit var chipsScroll: HorizontalScrollView
+    private lateinit var chipsContainer: LinearLayout
+    private lateinit var cardsScroll: HorizontalScrollView
+    private lateinit var cardsContainer: LinearLayout
+    private lateinit var statusNoticeBar: LinearLayout
+    private lateinit var statusNoticeTv: TextView
+    private lateinit var statusRetryBtn: TextView
+    private lateinit var statusSwitchCoreBtn: TextView
+
+    private lateinit var listCardWrap: FrameLayout
+    private lateinit var listScanBar: View
+    private lateinit var trackListView: ListView
+    private lateinit var emptyHintBox: LinearLayout
+    private lateinit var emptyHintTv: TextView
+    private lateinit var emptyActionBtn: TextView
+    private lateinit var dockWrap: LinearLayout
+    private lateinit var dockMainRow: LinearLayout
+    private lateinit var dockDivider: View
+    private lateinit var downloadBar: LinearLayout
+    private lateinit var downloadStatusTv: TextView
+    private lateinit var miniBar: LinearLayout
+    private lateinit var miniTopRow: FrameLayout
+    private lateinit var miniLiveBadge: LinearLayout
+    private lateinit var miniLiveIcon: ImageView
+    private lateinit var miniLiveTv: TextView
+    private lateinit var miniProgressRow: LinearLayout
+    private lateinit var miniElapsedTv: TextView
+    private lateinit var miniDurationTv: TextView
+    private lateinit var miniCover: ImageView
+    private lateinit var miniTitle: TextView
+    private lateinit var miniSub: TextView
+    private lateinit var miniFavBtn: ImageView
+    private lateinit var miniPlayBtn: ImageView
+    private lateinit var miniNextBtn: ImageView
+    private lateinit var miniQueueBtn: ImageView
+    private lateinit var miniProgress: ProgressBar
+    private lateinit var bottomNav: LinearLayout
+    private val tabButtons = LinkedHashMap<String, TabButtonViews>()
+
+    private var displayedTracks: List<TrackItem> = emptyList()
+    private var displayedPodcastFeeds: List<PodcastFeed> = emptyList()
+    private var showingPodcastChannelList = false
+    private var showingMinePodcasts = false
+    private var activePlaylistIdForRows: String? = null
+    private var listCols = 1
+
+    private fun activeListCols(): Int = if (showingMinePodcasts) 1 else listCols
+
+    private fun currentListAdapter(): android.widget.ListAdapter? =
+        (trackListView.adapter as? android.widget.HeaderViewListAdapter)?.wrappedAdapter ?: trackListView.adapter
+
+    private fun wrapGridRow(
+        convertView: View?,
+        rowPos: Int,
+        totalCount: Int,
+        createCell: () -> LinearLayout,
+        bindCell: (LinearLayout, Int) -> Unit
+    ): View {
+        if (listCols == 1) {
+            val cell = (convertView as? LinearLayout)?.takeIf { it.getTag(R_GRID_TAG) == null } ?: createCell()
+            bindCell(cell, rowPos)
+            return cell
+        }
+        val container = (convertView as? LinearLayout)?.takeIf { it.getTag(R_GRID_TAG) == true } ?: LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setTag(R_GRID_TAG, true)
+            val bindGridCell: () -> LinearLayout = {
+                createCell().apply {
+                    isFocusable = true
+                    setOnClickListener { v -> (v.getTag(R_GRID_IDX_TAG) as? Int)?.let(::onDataItemClick) }
+                }
+            }
+            addView(bindGridCell(), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
+            addView(bindGridCell(), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        for (c in 0..1) {
+            val cell = container.getChildAt(c) as LinearLayout
+            val idx = rowPos * 2 + c
+            if (idx < totalCount) {
+                cell.setTag(R_GRID_IDX_TAG, idx)
+                cell.visibility = View.VISIBLE
+                bindCell(cell, idx)
+            } else {
+                cell.setTag(R_GRID_IDX_TAG, null)
+                cell.visibility = View.INVISIBLE
+            }
+        }
+        return container
+    }
+
+    private val trackAdapter = object : BaseAdapter() {
+        override fun getCount(): Int = (displayedTracks.size + listCols - 1) / listCols
+        override fun getItem(p: Int): Any = displayedTracks[minOf(p * listCols, displayedTracks.lastIndex)]
+        override fun getItemId(p: Int): Long = p.toLong()
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View =
+            wrapGridRow(convertView, position, displayedTracks.size, ::createTrackRowView) { cell, idx ->
+                bindTrackRow(cell, displayedTracks[idx], idx)
+            }
+    }
+
+    private val podcastFeedAdapter = object : BaseAdapter() {
+        override fun getCount(): Int = (displayedPodcastFeeds.size + listCols - 1) / listCols
+        override fun getItem(p: Int): Any = displayedPodcastFeeds[minOf(p * listCols, displayedPodcastFeeds.lastIndex)]
+        override fun getItemId(p: Int): Long = p.toLong()
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View =
+            wrapGridRow(convertView, position, displayedPodcastFeeds.size, ::createPodcastFeedRowView) { cell, idx ->
+                bindPodcastFeedRow(cell, displayedPodcastFeeds[idx])
+            }
+    }
+
+    private val minePodcastAdapter = object : BaseAdapter() {
+        override fun getCount(): Int = podcastFavEpisodes.size + displayedPodcastFeeds.size
+        override fun getItem(p: Int): Any = if (p < podcastFavEpisodes.size) podcastFavEpisodes[p] else displayedPodcastFeeds[p - podcastFavEpisodes.size]
+        override fun getItemId(p: Int): Long = p.toLong()
+        override fun getViewTypeCount(): Int = 2
+        override fun getItemViewType(position: Int): Int = if (position < podcastFavEpisodes.size) 0 else 1
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+            return if (position < podcastFavEpisodes.size) {
+                val row = (convertView as? LinearLayout) ?: createTrackRowView()
+                bindTrackRow(row, podcastFavEpisodes[position], position)
+                row
+            } else {
+                val row = (convertView as? LinearLayout) ?: createPodcastFeedRowView()
+                bindPodcastFeedRow(row, displayedPodcastFeeds[position - podcastFavEpisodes.size])
+                row
+            }
+        }
+    }
+
+    private val userStoreListener = object : UserStore.Listener {
+        override fun onPersonalDataChanged() {
+            refreshPersonalStateFromStore()
+        }
+    }
+
+    private var lastListEngineSig: String = ""
+    private var lastMiniVisualSig: String = ""
+    private var lastMiniPosSec: Int = -1
+    private var lastMiniDurSec: Int = -2
+
+    private val engineListener = object : PlaybackEngine.Listener {
+        override fun onStateChanged() {
+            updateMiniPlayer()
+            val eng = playerService?.engine
+            val listSig = "${eng?.currentTrack?.key.orEmpty()}|${eng?.queue?.size ?: 0}|${eng?.currentIndex ?: -1}"
+            if (listSig != lastListEngineSig) {
+                lastListEngineSig = listSig
+                trackAdapter.notifyDataSetChanged()
+                if (showingMinePodcasts) minePodcastAdapter.notifyDataSetChanged()
+            }
+            nowPlayingDialog?.takeIf { it.isShowing }?.refresh()
+        }
+
+        override fun onTrackStarted(track: TrackItem, sessionSeq: Int) {
+            if (!track.supportsLyrics) return
+            runIo {
+                val parsed = try { client.fetchLyricLines(track) } catch (_: Throwable) { emptyList() }
+                main.post {
+                    playerService?.engine?.setLyrics(parsed, sessionSeq)
+                }
+            }
+            if (track.pic.isBlank()) {
+                runIo {
+                    val pic = try { client.fetchPic(track) } catch (_: Throwable) { "" }
+                    if (pic.isNotEmpty()) main.post {
+                        if (playerService?.engine?.updateCurrentTrackPic(pic, sessionSeq) == true) {
+                            runIo { userStore.recordHistory(track.copy(pic = pic)) }
+                        }
+                    }
+                }
+            }
+        }
+
+        override fun onToast(message: String) = toast(message)
+    }
+
+    private val serviceConn = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val svc = (binder as PlayerService.LocalBinder).service
+            playerService = svc
+            serviceBound = true
+            svc.engine.addListener(engineListener)
+            updateMiniPlayer()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            playerService?.engine?.removeListener(engineListener)
+            playerService = null
+            serviceBound = false
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        userStore = UserStore.get(this)
+        userStore.addListener(userStoreListener)
+        currentThemePref = MuzikoTheme.loadPref(this)
+        currentTheme = MuzikoTheme.resolve(this, currentThemePref)
+        activeTab = userStore.getTab()
+        mineMode = userStore.getMineTab()
+        selectedSource = userStore.getOnlineSource()
+        podcastSourceMode = userStore.getPodcastSource()
+        radioSourceMode = userStore.getRadioSource()
+        podcastCountry = userStore.getPodcastCountry()
+        radioCountry = userStore.getRadioCountry()
+        savedInstanceState?.let { b ->
+            activeTab = b.getString("active_tab", activeTab)
+            mineMode = b.getString("mine_mode", mineMode)
+            selectedSource = b.getString("selected_source", selectedSource)
+            activeBoardId = b.getString("active_board", activeBoardId)
+            selectedLocalDir = b.getString("selected_local_dir", selectedLocalDir)
+            localQueryText = b.getString("local_query", localQueryText)
+            podcastSourceMode = b.getString("podcast_source_mode", podcastSourceMode)
+            activePodcastBoardId = b.getString("active_podcast_board", activePodcastBoardId)
+            radioSourceMode = b.getString("radio_source_mode", radioSourceMode)
+            activeRadioBoardId = b.getString("active_radio_board", activeRadioBoardId)
+            selectedRadioCat = b.getString("selected_radio_cat", selectedRadioCat)
+            lastFocusedListPos = b.getInt("last_focused_pos", -1)
+        }
+        setContentView(buildMainLayout())
+        applyTheme()
+        applyCompactLayoutForOrientation()
+        refreshPersonalStateFromStore()
+        userStore.lastLoadWarning?.let { toast(it) }
+
+        val svcIntent = Intent(this, PlayerService::class.java)
+        try { startService(svcIntent) } catch (_: Throwable) {}
+        bindService(svcIntent, serviceConn, Context.BIND_AUTO_CREATE)
+
+        extractAudioUrisFromIntent(intent).takeIf { it.isNotEmpty() }?.let { pendingIncomingAudioUris = it }
+        bootstrapCoreAndConnect()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent != null) setIntent(intent)
+        val uris = extractAudioUrisFromIntent(intent)
+        if (uris.isNotEmpty()) {
+            if (connected) importAudioUris(uris) else pendingIncomingAudioUris = uris
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        playerService?.flushProgressAsync()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("active_tab", activeTab)
+        outState.putString("mine_mode", mineMode)
+        outState.putString("selected_source", selectedSource)
+        outState.putString("active_board", activeBoardId)
+        outState.putString("selected_local_dir", selectedLocalDir)
+        outState.putString("local_query", localQueryText)
+        outState.putString("podcast_source_mode", podcastSourceMode)
+        outState.putString("active_podcast_board", activePodcastBoardId)
+        outState.putString("radio_source_mode", radioSourceMode)
+        outState.putString("active_radio_board", activeRadioBoardId)
+        outState.putString("selected_radio_cat", selectedRadioCat)
+        outState.putInt("last_focused_pos", lastFocusedListPos)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val resolved = MuzikoTheme.resolve(this, currentThemePref)
+        val themeChanged = resolved != currentTheme
+        if (themeChanged) {
+            currentTheme = resolved
+            applyTheme()
+        }
+        if (aboutDialog?.isShowing == true) showAboutDialog(animate = false)
+        vipDialog?.takeIf { it.isShowing }?.applyResponsiveSize()
+        nowPlayingDialog?.takeIf { it.isShowing }?.onConfigChanged(themeChanged)
+        applyCompactLayoutForOrientation()
+        renderActiveTab()
+        updateMiniPlayer()
+    }
+
+    private fun seekByStep(sign: Int) {
+        val eng = playerService?.engine ?: return
+        if (eng.durationMs <= 0) return
+        val step = if (eng.currentTrack?.kind == "podcast") 15_000 else 5_000
+        eng.seekTo((eng.currentPositionMs + sign * step).coerceIn(0, eng.durationMs))
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val eng = playerService?.engine
+        when (keyCode) {
+            KeyEvent.KEYCODE_MENU -> {
+                if (eng?.currentTrack != null) openNowPlaying(0) else showAboutDialog()
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { eng?.togglePlayPause(); return true }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { eng?.resume(); return true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { eng?.pause(); return true }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> { eng?.next(userInitiated = true); return true }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { eng?.previous(); return true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekByStep(1); return true }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> { seekByStep(-1); return true }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (activeDropdown != null) { activeDropdown?.dismiss(); activeDropdown = null; return }
+        if (activeTab == "podcast" && podcastInEpisodes) {
+            podcastInEpisodes = false
+            renderActiveTab()
+            return
+        }
+        val inSearch = when (activeTab) {
+            "online" -> onlineSearchMode
+            "podcast" -> podcastSearchMode
+            "radio" -> radioSearchMode
+            "library" -> localQueryText.isNotEmpty()
+            else -> false
+        }
+        if (inSearch) {
+            onlineSearchMode = false; podcastSearchMode = false; podcastSearchResults = emptyList(); radioSearchMode = false
+            when (activeTab) {
+                "online" -> onlineQueryText = ""
+                "library" -> { localQueryText = ""; loadLocalPage(reset = true) }
+                "podcast" -> podcastQueryText = ""
+                "radio" -> radioQueryText = ""
+            }
+            setSearchTextSilently("")
+            renderActiveTab()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
+    }
+
+    private fun requestNotificationPermOnce() {
+        if (askedNotifPerm || Build.VERSION.SDK_INT < 33) return
+        askedNotifPerm = true
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQ_PERM_NOTIF)
+        }
+    }
+
+    private fun requestAudioPermOnce() {
+        if (askedAudioPerm || Build.VERSION.SDK_INT < 23) return
+        askedAudioPerm = true
+        val perm = if (Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
+        if (checkSelfPermission(perm) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(perm), REQ_PERM_AUDIO)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val granted = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (requestCode == REQ_PERM_AUDIO && granted && connected) {
+            rescanLocalLibrary()
+        }
+        if (requestCode == REQ_PERM_AUDIO && pendingMusicDirPick) {
+            pendingMusicDirPick = false
+            if (granted) launchMusicDirPicker() else openMusicDirPickerFallback()
+        }
+    }
+
+    /** 权限被拒时退化为手输路径，保证入口始终可用。 */
+    private fun openMusicDirPickerFallback() {
+        showInputDialog(tr("选择本机音乐目录", "Choose Local Music Folder"), message = tr("输入本机音乐目录路径", "Enter local music folder path"), hint = "/storage/emulated/0/Music", initial = MuzikoConfig.getMusicDir(this), singleLine = true) { applyMusicDir(it) }
+    }
+
+    override fun onDestroy() {
+        if (::miniPlayBtn.isInitialized) syncBreathing(miniPlayBtn, false)
+        localScanAnim?.cancel()
+        localScanAnim = null
+        localScanHideRunnable = null
+        localScanPollRunnable = null
+        slowLoadRunnable = null
+        bootSlowRunnable = null
+        main.removeCallbacksAndMessages(null)
+        invalidateAllRequests()
+        io.shutdownNow()
+        userStore.removeListener(userStoreListener)
+        if (serviceBound) {
+            playerService?.engine?.removeListener(engineListener)
+            unbindService(serviceConn)
+            serviceBound = false
+        }
+        activeDropdown?.dismiss()
+        aboutDialog?.dismissImmediate()
+        vipDialog?.dismissImmediate()
+        nowPlayingDialog?.dismissImmediate()
+        super.onDestroy()
+    }
+
+    private fun isUiAlive(): Boolean = !isFinishing && !isDestroyed
+
+    private fun beginOnlineRequest(mode: String, query: String, source: String, targetId: String): RequestIdentity {
+        val req = RequestIdentity("online", mode, query, source, targetId, ++onlineReqRev)
+        activeOnlineReq = req
+        return req
+    }
+
+    private fun isOnlineRequestActive(req: RequestIdentity): Boolean = isUiAlive() && activeOnlineReq == req
+
+    private fun invalidateOnlineRequests() {
+        onlineReqRev++
+        activeOnlineReq = null
+        boardLoading = false
+        boardLoadingMore = false
+    }
+
+    private fun beginLocalRequest(mode: String, query: String, dir: String): RequestIdentity {
+        val req = RequestIdentity("library", mode, query, dir, "", ++localReqRev)
+        activeLocalReq = req
+        return req
+    }
+
+    private fun isLocalRequestActive(req: RequestIdentity): Boolean = isUiAlive() && activeLocalReq == req
+
+    private fun beginPodcastRequest(mode: String, query: String, source: String, targetId: String): RequestIdentity {
+        val req = RequestIdentity("podcast", mode, query, source, targetId, ++podcastReqRev)
+        activePodcastReq = req
+        return req
+    }
+
+    private fun isPodcastRequestActive(req: RequestIdentity): Boolean = isUiAlive() && activePodcastReq == req
+
+    private fun invalidatePodcastRequests() {
+        podcastReqRev++
+        activePodcastReq = null
+        podcastLoading = false
+    }
+
+    private fun beginRadioRequest(mode: String, query: String, source: String, targetId: String): RequestIdentity {
+        val req = RequestIdentity("radio", mode, query, source, targetId, ++radioReqRev)
+        activeRadioReq = req
+        return req
+    }
+
+    private fun isRadioRequestActive(req: RequestIdentity): Boolean = isUiAlive() && activeRadioReq == req
+
+    private fun invalidateRadioRequests() {
+        radioReqRev++
+        activeRadioReq = null
+        radioLoading = false
+    }
+
+    private fun invalidateAllRequests() {
+        invalidateOnlineRequests()
+        localReqRev++
+        activeLocalReq = null
+        localLoadingMore = false
+        invalidatePodcastRequests()
+        invalidateRadioRequests()
+    }
+
+    private fun refreshPersonalStateFromStore() {
+        favorites = userStore.getFavorites()
+        podcastFavEpisodes = userStore.getPodcastFavEpisodes()
+        history = userStore.getHistory()
+        playlists = userStore.getPlaylists()
+        progressMap = userStore.getAllProgressSec()
+        playedKeys = userStore.getPlayedKeys()
+        if (activeTab == "mine") {
+            renderMineTab()
+        } else {
+            trackAdapter.notifyDataSetChanged()
+        }
+        updateMiniPlayer()
+        nowPlayingDialog?.takeIf { it.isShowing }?.refresh()
+    }
+
+    private fun applyImportedState() {
+        currentThemePref = MuzikoTheme.loadPref(this)
+        currentTheme = MuzikoTheme.resolve(this, currentThemePref)
+        activeTab = userStore.getTab()
+        mineMode = userStore.getMineTab()
+        selectedSource = userStore.getOnlineSource()
+        podcastSourceMode = userStore.getPodcastSource()
+        radioSourceMode = userStore.getRadioSource()
+        podcastCountry = userStore.getPodcastCountry()
+        radioCountry = userStore.getRadioCountry()
+        loadedTabs.clear()
+        refreshPersonalStateFromStore()
+        applyTheme()
+        ensureTabLoaded(activeTab)
+        playerService?.engine?.reloadFromStore()
+        nowPlayingDialog?.takeIf { it.isShowing }?.refreshTheme()
+    }
+
+    private fun bootstrapCoreAndConnect() {
+        runIo {
+            try {
+                EmbeddedCore.open(this, EmbeddedCore.musicDir(this))
+                main.post { connectAndLoad() }
+            } catch (e: Throwable) {
+                main.post { toast(tr("音频服务启动失败：${e.message}", "Core start failed: ${e.message}")) }
+            }
+        }
+    }
+
+    private fun applyRemoteServer(url: String, onDone: ((String?) -> Unit)? = null) {
+        val trimmed = url
+        beginBootConnect()
+        runIo {
+            try {
+                client.setRemote(trimmed)
+                main.post {
+                    remoteOfflineError = null
+                    localTracks.clear(); localDirs = emptyList(); localDirCounts = emptyMap(); localTotal = 0; selectedLocalDir = ""
+                    boards = emptyList(); activeBoardId = ""; onlineTracks = emptyList(); onlineSearchMode = false; boardError = null
+                    podcastFeeds = emptyList(); podcastListFeeds = emptyList(); podcastSearchResults = emptyList(); selectedPodcast = null; podcastInEpisodes = false; podcastSearchMode = false; podcastEpisodes = emptyList(); podcastError = null
+                    radios = emptyList(); radioPublicStations = emptyList(); radioSearchMode = false; radioSearchResults = emptyList(); vips = emptyList()
+                    connectAndLoad()
+                    toast(if (trimmed.isNotEmpty()) tr("已连接远程服务", "Connected to remote server") else tr("已切回内置核心", "Switched to built-in core"))
+                    onDone?.invoke(null)
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    endBootConnect()
+                    onDone?.invoke(e.message ?: tr("连接失败", "Connection failed"))
+                }
+            }
+        }
+    }
+
+    private fun showRemoteServerDialog() {
+        showInputDialog(
+            title = tr("切换核心服务", "Switch Core Service"),
+            message = tr("输入远程服务地址；留空切回内置核心", "Enter remote server URL; leave blank for built-in core"),
+            hint = "http://host:8100/user?pass",
+            initial = features.remoteWebUrl.ifEmpty { features.remoteUrl },
+            confirmText = tr("确定", "OK"),
+            singleLine = true,
+            allowEmpty = true
+        ) { input ->
+            applyRemoteServer(input) { err ->
+                if (err != null) toast(err)
+                else if (aboutDialog?.isShowing == true) showAboutDialog(animate = false)
+            }
+        }
+    }
+
+    private fun isTabEnabled(tab: String, feat: ServerFeatures): Boolean = when (tab) {
+        "online" -> feat.online && feat.onlineSources.isNotEmpty()
+        "library" -> true
+        "podcast" -> feat.podcast
+        "radio" -> feat.radio
+        else -> true
+    }
+
+    private fun orderedTabs(feat: ServerFeatures): List<String> {
+        val out = ArrayList<String>(5)
+        out.add("library")
+        for (src in feat.sources) {
+            if ((src == "online" || src == "radio" || src == "podcast") && isTabEnabled(src, feat) && !out.contains(src)) {
+                out.add(src)
+            }
+        }
+        out.add("mine")
+        return out
+    }
+
+    private fun applyFeatureVisibility() {
+        val visible = orderedTabs(features)
+        bottomNav.removeAllViews()
+        visible.forEachIndexed { idx, k ->
+            val holder = tabButtons[k] ?: return@forEachIndexed
+            holder.container.visibility = View.VISIBLE
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                if (idx > 0) leftMargin = dp(4)
+            }
+            bottomNav.addView(holder.container, lp)
+        }
+        if (!visible.contains(activeTab)) {
+            val fallback = visible.firstOrNull() ?: "library"
+            activeTab = fallback
+            userStore.setTab(fallback)
+            updateTabStyles()
+        }
+        syncDockLayout()
+    }
+
+    private fun applySourcesReload(feat: ServerFeatures, fetchedVips: List<VIPStatus>) {
+        setSearchTextSilently("")
+        localQueryText = ""
+        features = feat
+        vips = fetchedVips
+        boards = emptyList(); activeBoardId = ""; onlineTracks = emptyList(); boardHasMore = false; onlineSearchMode = false; boardError = null
+        podcastFeeds = emptyList(); selectedPodcast = null; podcastEpisodes = emptyList(); podcastBoards = emptyList(); podcastListFeeds = emptyList(); activePodcastBoardId = ""; podcastSearchMode = false; podcastSearchResults = emptyList(); podcastInEpisodes = false; podcastError = null
+        radios = emptyList(); radioBoards = emptyList(); radioPublicStations = emptyList(); activeRadioBoardId = "hot"; radioCountries = emptyList(); radioSearchMode = false; radioSearchResults = emptyList()
+        loadedTabs.remove("online"); loadedTabs.remove("podcast"); loadedTabs.remove("radio")
+        if (feat.onlineSources.size <= 1) {
+            selectedSource = feat.onlineSources.firstOrNull().orEmpty()
+        } else if (selectedSource.isNotEmpty() && !feat.onlineSources.contains(selectedSource)) {
+            selectedSource = ""
+            userStore.setOnlineSource("")
+        }
+        if (feat.podcastSources.isNotEmpty() && !feat.podcastSources.contains(podcastSourceMode)) {
+            podcastSourceMode = feat.podcastSources.first()
+            userStore.setPodcastSource(podcastSourceMode)
+        }
+        if (feat.radioSources.isNotEmpty() && !feat.radioSources.contains(radioSourceMode)) {
+            radioSourceMode = feat.radioSources.first()
+            userStore.setRadioSource(radioSourceMode)
+        }
+        applyFeatureVisibility()
+        toast(tr("音源配置已更新", "Sources updated"))
+    }
+
+    private fun beginBootConnect() {
+        bootSlowRunnable?.let { main.removeCallbacks(it) }
+        bootConnecting = false
+        val r = Runnable {
+            if (!isUiAlive()) return@Runnable
+            bootConnecting = true
+            updateScanBarVisibility()
+        }
+        bootSlowRunnable = r
+        main.postDelayed(r, 3000L)
+    }
+
+    private fun endBootConnect() {
+        bootSlowRunnable?.let { main.removeCallbacks(it) }
+        bootSlowRunnable = null
+        if (bootConnecting) {
+            bootConnecting = false
+            updateScanBarVisibility()
+        }
+    }
+
+    private fun remoteHostLabel(): String =
+        features.remoteUrl.removePrefix("https://").removePrefix("http://").substringBefore("/").ifEmpty { tr("远程服务", "remote server") }
+
+    private fun noteRemoteError(err: Throwable?) {
+        if (!features.isRemote) return
+        val msg = err?.message.orEmpty()
+        if (msg.contains("无法连接远程服务") || msg.contains("远程服务")) {
+            remoteOfflineError = msg
+            renderActiveTab()
+        }
+    }
+
+    private fun connectAndLoad() {
+        val gen = ++bootGen
+        loadedTabs.clear()
+        beginBootConnect()
+        runIo {
+            try {
+                val feat = client.fetchFeatures()
+                main.post {
+                    if (gen != bootGen) return@post
+                    endBootConnect()
+                    features = feat
+                    if (feat.remoteError.isNotEmpty()) {
+                        connected = false
+                        remoteOfflineError = feat.remoteError
+                        applyFeatureVisibility()
+                        updateHeaderActions()
+                        refreshPersonalStateFromStore()
+                        renderActiveTab()
+                        return@post
+                    }
+                    remoteOfflineError = null
+                    localScanning = feat.libraryScanning
+                    if (localScanning) syncLocalScanBar(true)
+                    connected = true
+                    if (feat.onlineSources.size <= 1) {
+                        selectedSource = feat.onlineSources.firstOrNull() ?: ""
+                    } else if (selectedSource.isNotEmpty() && !feat.onlineSources.contains(selectedSource)) {
+                        selectedSource = ""
+                    }
+                    if (feat.podcastSources.isNotEmpty() && !feat.podcastSources.contains(podcastSourceMode)) {
+                        podcastSourceMode = feat.podcastSources.first()
+                        userStore.setPodcastSource(podcastSourceMode)
+                    }
+                    if (feat.radioSources.isNotEmpty() && !feat.radioSources.contains(radioSourceMode)) {
+                        radioSourceMode = feat.radioSources.first()
+                        userStore.setRadioSource(radioSourceMode)
+                    }
+                    applyFeatureVisibility()
+                    updateHeaderActions()
+                    refreshPersonalStateFromStore()
+                    refreshVipsAsync()
+                    ensureTabLoaded(activeTab, force = true)
+                    if (pendingIncomingAudioUris.isNotEmpty()) {
+                        val uris = pendingIncomingAudioUris
+                        pendingIncomingAudioUris = emptyList()
+                        importAudioUris(uris)
+                    }
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    if (gen != bootGen) return@post
+                    endBootConnect()
+                    connected = false
+                    if (features.isRemote) {
+                        remoteOfflineError = e.message ?: tr("连接失败", "Connection failed")
+                        renderActiveTab()
+                    } else {
+                        toast(tr("音频服务连接异常：${e.message}", "Core connection error: ${e.message}"))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun ensureTabLoaded(tab: String, force: Boolean = false) {
+        if (!connected && tab != "mine") {
+            renderActiveTab()
+            return
+        }
+        if (!force && loadedTabs.contains(tab)) {
+            renderActiveTab()
+            return
+        }
+        when (tab) {
+            "online" -> {
+                val req = beginOnlineRequest("board_init", "", selectedSource, activeBoardId)
+                boardLoading = true
+                boardLoadingMore = false
+                boardError = null
+                if (activeTab == "online") renderActiveTab()
+                runIo {
+                    try {
+                        val boot = client.fetchBoardsWithFirst(includeFirst = req.targetId.isEmpty(), limit = BOARD_PAGE_SIZE)
+                        val b = boot.boards
+                        val visible = if (req.source.isEmpty()) b else b.filter { it.source == req.source }
+                        val target = visible.firstOrNull { it.id == req.targetId } ?: visible.firstOrNull() ?: b.firstOrNull()
+                        val res = when {
+                            target == null -> BoardTracksPage(emptyList(), false)
+                            boot.firstBoardId == target.id -> BoardTracksPage(boot.tracks, boot.hasMore)
+                            else -> client.fetchBoardTracksPage(target.id, BOARD_PAGE_SIZE, 0)
+                        }
+                        val rawTracks = res.tracks
+                        main.post {
+                            if (!isOnlineRequestActive(req)) return@post
+                            boards = b
+                            boardLoading = false
+                            boardError = null
+                            if (target != null) activeBoardId = target.id
+                            if (!onlineSearchMode) {
+                                activeOnlineReq = req.copy(mode = "board", targetId = activeBoardId)
+                                onlineTracks = rawTracks.distinctBy { it.key }
+                                boardRawOffset = rawTracks.size
+                                boardHasMore = res.hasMore && boardRawOffset < 500
+                            }
+                            loadedTabs.add("online")
+                            if (activeTab == "online") renderActiveTab()
+                        }
+                    } catch (e: Throwable) {
+                        main.post {
+                            if (!isOnlineRequestActive(req)) return@post
+                            boardLoading = false
+                            boardError = e.message ?: tr("网络请求失败", "Network request failed")
+                            if (features.isRemote) noteRemoteError(e)
+                            else if (activeTab == "online") renderActiveTab()
+                        }
+                    }
+                }
+            }
+            "library" -> {
+                loadLocalPage(reset = true)
+                if (activeTab == "library") renderActiveTab()
+            }
+            "podcast" -> {
+                val req = beginPodcastRequest("init", "", podcastSourceMode, activePodcastBoardId)
+                podcastLoading = true
+                if (activeTab == "podcast") renderActiveTab()
+                runIo {
+                    try {
+                        val feeds = client.fetchPodcastFeeds()
+                        main.post {
+                            if (!isPodcastRequestActive(req)) return@post
+                            podcastFeeds = feeds
+                            podcastLoading = false
+                            podcastInEpisodes = false
+                            podcastSearchMode = false
+                            loadedTabs.add("podcast")
+                            if (features.feedIsRemote("podcast", podcastSourceMode) && podcastListFeeds.isEmpty()) {
+                                loadPodcastBoard(activePodcastBoardId)
+                            } else if (activeTab == "podcast") {
+                                renderActiveTab()
+                            }
+                        }
+                    } catch (e: Throwable) {
+                        main.post {
+                            if (!isPodcastRequestActive(req)) return@post
+                            podcastLoading = false
+                            noteRemoteError(e)
+                        }
+                    }
+                }
+            }
+            "radio" -> {
+                val req = beginRadioRequest("init", "", radioSourceMode, activeRadioBoardId)
+                if (activeTab == "radio") renderActiveTab()
+                runIo {
+                    try {
+                        val list = client.fetchRadios()
+                        main.post {
+                            if (!isRadioRequestActive(req)) return@post
+                            radios = list
+                            loadedTabs.add("radio")
+                            if (features.feedIsRemote("radio", radioSourceMode) && radioPublicStations.isEmpty()) {
+                                val regionId = features.feedRegionId("radio")
+                                loadRadioBoard(if (regionId.isNotEmpty() && radioSourceMode == regionId) activeRadioBoardId else "")
+                            } else if (activeTab == "radio") {
+                                renderActiveTab()
+                            }
+                        }
+                    } catch (e: Throwable) {
+                        main.post {
+                            if (!isRadioRequestActive(req)) return@post
+                            noteRemoteError(e)
+                        }
+                    }
+                }
+            }
+            "mine" -> {
+                loadedTabs.add("mine")
+                renderActiveTab()
+            }
+        }
+    }
+
+    private fun buildMainLayout(): View {
+        rootLayout = FrameLayout(this).apply {
+            fitsSystemWindows = true
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        val listHeaderBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        // 顶栏：左侧品牌（播客单集页切换为返回+频道名）+ 右侧动态操作按钮
+        headerWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        headerBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(8))
+            setOnClickListener { hideKeyboard() }
+        }
+        brandBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isFocusable = true
+            setOnClickListener { showAboutDialog() }
+        }
+        logoBadge = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            elevation = dp(2).toFloat()
+        }
+        brandBox.addView(logoBadge, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(10) })
+        headerTitleTv = TextView(this).apply {
+            text = tr("众乐乐", "Muziko")
+            textSize = 18.5f
+            setTypeface(null, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        brandBox.addView(headerTitleTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        headerSubTv = TextView(this).apply {
+            text = tr("世界大同 · 音律相融", "One World · Shared Music")
+            textSize = 12f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val headerLeftWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(brandBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(headerSubTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(10) })
+        }
+        headerBar.addView(headerLeftWrap, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
+
+        headerActionsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        headerBar.addView(headerActionsBox)
+        headerDivider = View(this).apply { visibility = View.INVISIBLE }
+        headerWrap.addView(headerBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        headerWrap.addView(headerDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+
+        // 搜索栏（左侧支持自适应源/目录胶囊，三段统一高度 46dp）
+        val searchBarH = dp(46)
+        searchBarBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(4), dp(2), dp(8))
+            addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+                val w = right - left
+                if (w > 0 && w != lastSearchBarW) {
+                    lastSearchBarW = w
+                    if (activeTab == "online" || activeTab == "podcast" || activeTab == "radio") post { if (isUiAlive()) renderActiveTab() }
+                }
+            }
+        }
+        searchLeftSlot = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+        }
+        searchClearBtn = TextView(this).apply {
+            text = "×"
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            isFocusable = true
+            visibility = View.GONE
+            setOnClickListener {
+                setSearchTextSilently("")
+                when (activeTab) {
+                    "online" -> { onlineQueryText = ""; if (onlineSearchMode) performSearch() }
+                    "library" -> { if (localQueryText.isNotEmpty()) { localQueryText = ""; loadLocalPage(reset = true) } }
+                    "podcast" -> { podcastQueryText = ""; if (podcastSearchMode) performSearch() }
+                    "radio" -> { radioQueryText = ""; if (radioSearchMode) performSearch() else renderRadioTab() }
+                }
+                if (searchEt.hasFocus()) showSearchHistoryDropdown()
+            }
+        }
+        searchEt = EditText(this).apply {
+            textSize = 14f
+            setSingleLine(true)
+            gravity = Gravity.CENTER_VERTICAL
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setPadding(dp(14), 0, dp(14), 0)
+            setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) post { if (isUiAlive() && hasFocus()) showSearchHistoryDropdown() }
+                else activeDropdown?.dismiss()
+            }
+            setOnClickListener {
+                if (text.toString().isEmpty()) showSearchHistoryDropdown()
+            }
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) { performSearch(); true } else false
+            }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    val raw = s?.toString().orEmpty()
+                    searchClearBtn.visibility = if (raw.isNotEmpty()) View.VISIBLE else View.GONE
+                    if (raw.isNotEmpty()) activeDropdown?.dismiss()
+                    if (suppressSearchWatcher) return
+                    if (raw.isEmpty() && searchEt.hasFocus()) showSearchHistoryDropdown()
+                    when (activeTab) {
+                        "online" -> onlineQueryText = raw
+                        "library" -> {
+                            if (raw.isEmpty() && localQueryText.isNotEmpty()) {
+                                localQueryText = ""
+                                loadLocalPage(reset = true)
+                            }
+                        }
+                        "podcast" -> podcastQueryText = raw
+                        "radio" -> {
+                            radioQueryText = raw
+                            if (!radioSearchMode) renderRadioTab()
+                        }
+                    }
+                }
+            })
+        }
+        searchActionBtn = TextView(this).apply {
+            text = tr("搜索", "Search")
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            isFocusable = true
+            setPadding(dp(15), 0, dp(15), 0)
+            setOnClickListener { performSearch() }
+        }
+        searchBarBox.addView(searchLeftSlot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, searchBarH).apply { rightMargin = dp(8) })
+        searchBarBox.addView(searchEt, LinearLayout.LayoutParams(0, searchBarH, 1f).apply { rightMargin = dp(4) })
+        searchBarBox.addView(searchClearBtn, LinearLayout.LayoutParams(dp(34), searchBarH).apply { rightMargin = dp(4) })
+        searchBarBox.addView(searchActionBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, searchBarH))
+        listHeaderBox.addView(searchBarBox)
+
+        // 主胶囊筛选栏（音源 / 合集 / 分类 / 我的胶囊）
+        chipsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(dp(2), dp(2), dp(2), dp(8))
+        }
+        chipsContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        chipsScroll.addView(chipsContainer)
+        listHeaderBox.addView(chipsScroll)
+
+        // 次级横向胶囊栏（官方榜单胶囊 / 播客频道）
+        cardsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(dp(2), 0, dp(2), dp(8))
+            visibility = View.GONE
+        }
+        cardsContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        cardsScroll.addView(cardsContainer)
+        listHeaderBox.addView(cardsScroll)
+
+
+
+        // 加载中 / 失败重试提示条
+        statusNoticeBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            visibility = View.GONE
+        }
+        statusNoticeTv = TextView(this).apply { textSize = 12.5f }
+        statusRetryBtn = TextView(this).apply {
+            text = tr("重试", "Retry")
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = dp(32)
+            isFocusable = true
+            setPadding(dp(12), 0, dp(12), 0)
+            setOnClickListener {
+                if (remoteOfflineError != null) {
+                    connectAndLoad()
+                    return@setOnClickListener
+                }
+                when (activeTab) {
+                    "online" -> if (activeBoardId.isNotEmpty()) loadBoard(activeBoardId) else ensureTabLoaded("online", force = true)
+                    "library" -> loadLocalPage(reset = true)
+                    "podcast" -> if (podcastInEpisodes && selectedPodcast != null) enterPodcastChannel(selectedPodcast!!) else loadPodcastBoard(activePodcastBoardId)
+                    "radio" -> loadRadioBoard(activeRadioBoardId)
+                }
+            }
+        }
+        statusSwitchCoreBtn = TextView(this).apply {
+            text = tr("切回内置", "Built-in")
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = dp(32)
+            isFocusable = true
+            visibility = View.GONE
+            setPadding(dp(11), 0, dp(11), 0)
+            setOnClickListener { applyRemoteServer("") }
+        }
+        statusNoticeBar.addView(statusNoticeTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        statusNoticeBar.addView(statusRetryBtn)
+        statusNoticeBar.addView(statusSwitchCoreBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) })
+        listHeaderBox.addView(statusNoticeBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            leftMargin = dp(2); rightMargin = dp(2); bottomMargin = dp(8)
+        })
+
+        // 全屏滚动容器：搜索栏与胶囊随内容一起滚动，内容可渗过顶栏与底部 Dock（对齐 macOS/Web）
+        listCardWrap = FrameLayout(this)
+        listScanBar = View(this).apply { visibility = View.INVISIBLE }
+        trackListView = ListView(this).apply {
+            divider = null
+            dividerHeight = dp(4)
+            setPadding(dp(12), dp(60), dp(12), dp(148))
+            clipToPadding = false
+            itemsCanFocus = true
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            addHeaderView(listHeaderBox, null, false)
+            adapter = trackAdapter
+            setOnItemClickListener { _, _, pos, _ ->
+                if (activeListCols() > 1) return@setOnItemClickListener
+                val idx = pos - headerViewsCount
+                if (idx >= 0) onDataItemClick(idx)
+            }
+            setOnScrollListener(object : AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {
+                    if (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) hideKeyboard()
+                }
+                override fun onScroll(view: AbsListView?, firstVisibleItem: Int, visibleItemCount: Int, totalItemCount: Int) {
+                    val scrolled = firstVisibleItem > 0 || (getChildAt(0)?.let { it.top < paddingTop - dp(4) } ?: false)
+                    if (scrolled != headerScrolled) syncHeaderScrollVisual(scrolled)
+                    val dataTotal = (totalItemCount - headerViewsCount) * listCols
+                    val dataEnd = (firstVisibleItem + visibleItemCount - headerViewsCount) * listCols
+                    if (activeTab == "library" && !localLoadingMore && localRawOffset < localTotal &&
+                        dataEnd >= dataTotal - 15) {
+                        loadLocalPage(reset = false)
+                    } else if (activeTab == "online" && !onlineSearchMode && boardHasMore && !boardLoadingMore &&
+                        dataTotal > 0 && dataEnd >= dataTotal - 5) {
+                        loadMoreBoard()
+                    }
+                }
+            })
+        }
+        emptyHintTv = TextView(this).apply {
+            textSize = 14f
+            gravity = Gravity.CENTER
+        }
+        emptyActionBtn = TextView(this).apply {
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = dp(36)
+            setPadding(dp(18), 0, dp(18), 0)
+            visibility = View.GONE
+        }
+        emptyHintBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(44), dp(20), dp(44))
+            visibility = View.GONE
+            addView(emptyHintTv)
+            addView(emptyActionBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        }
+        listCardWrap.addView(trackListView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        listCardWrap.addView(emptyHintBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        rootLayout.addView(listCardWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // 顶部半透明导航栏（叠加在滚动区上方）
+        headerWrap.addView(listScanBar, LinearLayout.LayoutParams(dp(120), dp(2)))
+        rootLayout.addView(headerWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+
+        // 底部悬浮 Dock（叠加在滚动区上方）
+        dockWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(10))
+        }
+
+        downloadBar = buildDownloadStatusBar()
+        dockWrap.addView(downloadBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+
+        dockMainRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipToOutline = true
+        }
+        dockDivider = View(this).apply { visibility = View.GONE }
+        miniBar = buildMiniPlayerBar()
+        bottomNav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            elevation = dp(8).toFloat()
+        }
+        val tabs = listOf(
+            Triple("library", tr("曲库", "Library"), MuzikoIcons.Kind.LIBRARY),
+            Triple("online", tr("发现", "Discover"), MuzikoIcons.Kind.DISCOVER),
+            Triple("radio", tr("电台", "Radio"), MuzikoIcons.Kind.RADIO),
+            Triple("podcast", tr("播客", "Podcast"), MuzikoIcons.Kind.PODCAST),
+            Triple("mine", tr("我的", "Mine"), MuzikoIcons.Kind.MINE)
+        )
+        tabs.forEachIndexed { idx, (key, label, iconKind) ->
+            val iconIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER }
+            val labelTv = TextView(this).apply {
+                text = label
+                textSize = 11.5f
+                gravity = Gravity.CENTER
+                maxLines = 1
+            }
+            val itemBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isFocusable = true
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                addView(iconIv, LinearLayout.LayoutParams(dp(20), dp(20)))
+                addView(labelTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
+                setOnClickListener { switchTab(key) }
+            }
+            tabButtons[key] = TabButtonViews(itemBox, iconIv, labelTv, iconKind)
+            bottomNav.addView(itemBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                if (idx > 0) leftMargin = dp(4)
+            })
+        }
+        dockMainRow.addView(miniBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)).apply { bottomMargin = dp(10) })
+        dockMainRow.addView(bottomNav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)))
+        dockWrap.addView(dockMainRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        rootLayout.addView(dockWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+
+        val syncListInsets = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val topPad = headerWrap.height.coerceAtLeast(dp(56))
+            val botPad = (dockWrap.height + dp(6)).coerceAtLeast(dp(84))
+            if (trackListView.paddingTop != topPad || trackListView.paddingBottom != botPad) {
+                trackListView.setPadding(dp(12), topPad, dp(12), botPad)
+            }
+        }
+        headerWrap.addOnLayoutChangeListener(syncListInsets)
+        dockWrap.addOnLayoutChangeListener(syncListInsets)
+
+        return rootLayout
+    }
+
+    private fun buildMiniPlayerBar(): LinearLayout {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipToOutline = true
+            elevation = dp(6).toFloat()
+            visibility = View.GONE
+        }
+
+        // 顶行对齐 macOS DockProgressRow：直播电台展示 LIVE 实时直播，普通曲目展示 已播/进度条/总时长
+        miniTopRow = FrameLayout(this).apply {
+            setPadding(dp(14), dp(4), dp(14), dp(1))
+        }
+        miniLiveBadge = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+        }
+        miniLiveIcon = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER }
+        miniLiveTv = TextView(this).apply {
+            text = tr("LIVE 实时直播", "LIVE")
+            textSize = 10f
+            setTypeface(null, Typeface.BOLD)
+            includeFontPadding = false
+            maxLines = 1
+        }
+        miniLiveBadge.addView(miniLiveIcon, LinearLayout.LayoutParams(dp(12), dp(12)).apply { rightMargin = dp(4) })
+        miniLiveBadge.addView(miniLiveTv)
+        miniTopRow.addView(miniLiveBadge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL))
+
+        miniProgressRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        miniElapsedTv = TextView(this).apply {
+            text = "00:00"
+            textSize = 9.5f
+            typeface = Typeface.MONOSPACE
+            includeFontPadding = false
+            maxLines = 1
+        }
+        miniProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progress = 0
+        }
+        miniDurationTv = TextView(this).apply {
+            text = "00:00"
+            textSize = 9.5f
+            typeface = Typeface.MONOSPACE
+            includeFontPadding = false
+            maxLines = 1
+        }
+        miniProgressRow.addView(miniElapsedTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+        miniProgressRow.addView(miniProgress, LinearLayout.LayoutParams(0, dp(2), 1f))
+        miniProgressRow.addView(miniDurationTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) })
+        miniTopRow.addView(miniProgressRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
+        wrap.addView(miniTopRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isFocusable = true
+            setPadding(dp(12), dp(2), dp(10), dp(4))
+            setOnClickListener {
+                val track = playerService?.engine?.currentTrack
+                val hasCover = !track?.pic.isNullOrBlank()
+                openNowPlaying(initialPanel = if (hasCover || track?.supportsLyrics != true) 0 else 2)
+            }
+        }
+        miniCover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+        }
+        bar.addView(miniCover, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(10) })
+
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        miniTitle = TextView(this).apply {
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        miniSub = TextView(this).apply {
+            textSize = 11f
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        col.addView(miniTitle)
+        col.addView(miniSub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+        bar.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        miniFavBtn = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            isFocusable = true
+            setOnClickListener { animatePop(this); playerService?.engine?.currentTrack?.let { toggleFavorite(it) } }
+        }
+        miniPlayBtn = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            isFocusable = true
+            setOnClickListener { playerService?.engine?.togglePlayPause() }
+        }
+        miniNextBtn = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            isFocusable = true
+            setOnClickListener { playerService?.engine?.next(userInitiated = true) }
+        }
+        miniQueueBtn = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = tr("播放队列", "Queue")
+            isFocusable = true
+            setOnClickListener { openNowPlaying(initialPanel = 1) }
+        }
+        bar.addView(miniFavBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(4) })
+        bar.addView(miniPlayBtn, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(4) })
+        bar.addView(miniNextBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(2) })
+        bar.addView(miniQueueBtn, LinearLayout.LayoutParams(dp(32), dp(32)))
+        wrap.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return wrap
+    }
+
+    private fun applyTheme() {
+        val th = currentTheme
+        window.statusBarColor = th.bg
+        window.navigationBarColor = th.bg
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.setSystemBarsAppearance(
+                if (th.isDark) 0 else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            @Suppress("DEPRECATION")
+            val flags = window.decorView.systemUiVisibility
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (th.isDark) {
+                flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+            } else {
+                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            }
+        }
+
+        rootLayout.setBackgroundColor(th.bg)
+        syncHeaderScrollVisual(headerScrolled)
+        logoBadge.background = cardBorderBg(th.card, th.line, dp(11))
+        headerTitleTv.setTextColor(th.text)
+        headerSubTv.setTextColor(th.text3)
+        updateHeaderBrand()
+
+        searchBarBox.setBackgroundColor(Color.TRANSPARENT)
+        searchEt.setTextColor(th.text)
+        searchEt.setHintTextColor(th.text3)
+        searchEt.background = focusableBorderBg(th.card, th.line, dp(15), th.accent)
+        searchClearBtn.setTextColor(th.text3)
+        searchClearBtn.background = focusableBg(Color.TRANSPARENT, dp(11), th.accent)
+        searchActionBtn.setTextColor(th.accentFg)
+        searchActionBtn.background = focusableBg(th.accent, dp(15), th.text)
+
+        chipsScroll.setBackgroundColor(Color.TRANSPARENT)
+        cardsScroll.setBackgroundColor(Color.TRANSPARENT)
+
+        statusNoticeBar.background = cardBorderBg(th.card, th.line, dp(14))
+        statusNoticeTv.setTextColor(th.text2)
+        statusRetryBtn.setTextColor(th.accentFg)
+        statusRetryBtn.background = focusableBg(th.accent, dp(16), th.text)
+        statusSwitchCoreBtn.setTextColor(th.text)
+        statusSwitchCoreBtn.background = focusableBorderBg(th.bg, th.line, dp(16), th.accent)
+
+        listCardWrap.setBackgroundColor(Color.TRANSPARENT)
+        listScanBar.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, th.accent, Color.TRANSPARENT))
+        trackListView.selector = focusableBg(Color.TRANSPARENT, dp(12), th.accent)
+        emptyHintTv.setTextColor(th.text3)
+        emptyActionBtn.setTextColor(th.accentFg)
+        emptyActionBtn.background = roundRect(th.accent, dp(18))
+
+        dockWrap.setBackgroundColor(Color.TRANSPARENT)
+        miniLiveIcon.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.RADIO, th.accent, dp(11)))
+        miniLiveTv.setTextColor(th.accent)
+        miniElapsedTv.setTextColor(th.text3)
+        miniDurationTv.setTextColor(th.text3)
+        miniCover.background = roundRect(th.cardHover, dp(9))
+        miniTitle.setTextColor(th.text)
+        miniSub.setTextColor(th.text2)
+        val miniPlayDp = 36
+        miniPlayBtn.background = focusableBg(th.accent, dp(miniPlayDp / 2), th.text)
+        miniNextBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.NEXT, th.text2, dp(19)))
+        miniQueueBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.QUEUE, th.text2, dp(18)))
+        miniQueueBtn.background = focusableBg(Color.TRANSPARENT, dp(16), th.accent)
+        miniProgress.progressTintList = android.content.res.ColorStateList.valueOf(th.accent)
+        miniProgress.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(th.line)
+
+        syncDockLayout()
+        updateTabStyles()
+        updateMiniPlayer()
+        renderActiveTab()
+    }
+
+    private fun alphaColor(color: Int, alpha: Float): Int =
+        Color.argb((alpha * 255).toInt().coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
+
+    private fun syncHeaderScrollVisual(scrolled: Boolean) {
+        headerScrolled = scrolled
+        val th = currentTheme
+        headerBar.setBackgroundColor(if (scrolled) alphaColor(th.bg, 0.70f) else Color.TRANSPARENT)
+        headerDivider.setBackgroundColor(th.line)
+        headerDivider.visibility = if (scrolled) View.VISIBLE else View.INVISIBLE
+    }
+
+    private fun shouldShowHeaderSub(): Boolean =
+        resources.configuration.screenHeightDp !in 1..480 && resources.configuration.screenWidthDp >= 720
+
+    private fun updateHeaderBrand() {
+        val th = currentTheme
+        val feed = if (activeTab == "podcast" && podcastInEpisodes) selectedPodcast else null
+        if (feed != null) {
+            logoBadge.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BACK, th.accent, dp(18)))
+            headerTitleTv.text = feed.name
+            headerSubTv.visibility = View.GONE
+            brandBox.setOnClickListener { leavePodcastChannel() }
+        } else {
+            logoBadge.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BRAND, th.accent, dp(22)))
+            headerTitleTv.text = tr("众乐乐", "Muziko")
+            headerSubTv.visibility = if (shouldShowHeaderSub()) View.VISIBLE else View.GONE
+            brandBox.setOnClickListener { showAboutDialog() }
+        }
+    }
+
+    private fun applyCompactLayoutForOrientation() {
+        val compact = resources.configuration.screenHeightDp in 1..480
+        headerBar.setPadding(dp(16), dp(if (compact) 4 else 12), dp(16), dp(if (compact) 2 else 8))
+        updateHeaderBrand()
+        searchBarBox.setPadding(dp(2), dp(if (compact) 2 else 4), dp(2), dp(if (compact) 4 else 8))
+        chipsScroll.setPadding(dp(2), dp(2), dp(2), dp(if (compact) 4 else 8))
+        cardsScroll.setPadding(dp(2), 0, dp(2), dp(if (compact) 4 else 8))
+        val wantCols = if (isWideScreen()) 2 else 1
+        if (wantCols != listCols) {
+            listCols = wantCols
+            trackListView.adapter = currentListAdapter()
+        }
+        syncDockLayout()
+    }
+
+    private fun syncDockLayout() {
+        val th = currentTheme
+        val dockCardBg = alphaColor(th.card, 0.90f)
+        val screenW = resources.configuration.screenWidthDp
+        val compactH = resources.configuration.screenHeightDp in 1..480
+        val unified = isWideScreen() || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val hasMini = miniBar.visibility == View.VISIBLE
+        val hPad = dp(if (screenW <= 430) 12 else 16)
+        dockWrap.setPadding(hPad, dp(if (compactH) 4 else 8), hPad, dp(if (compactH) 6 else 12))
+
+        val wantOrient = if (unified) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        val wantFirst: View = if (unified) bottomNav else miniBar
+        if (dockMainRow.orientation != wantOrient || dockMainRow.getChildAt(0) !== wantFirst) {
+            dockMainRow.orientation = wantOrient
+            dockMainRow.removeAllViews()
+            if (unified) {
+                dockMainRow.addView(bottomNav)
+                dockMainRow.addView(dockDivider)
+                dockMainRow.addView(miniBar)
+            } else {
+                dockMainRow.addView(miniBar)
+                dockMainRow.addView(bottomNav)
+            }
+        }
+        val miniBtnPx = dp(if (screenW >= 430) 34 else 32)
+        val miniPlayPx = dp(36)
+        for (v in listOf(miniFavBtn, miniNextBtn, miniQueueBtn)) {
+            val lp = v.layoutParams
+            if (lp.width != miniBtnPx) { lp.width = miniBtnPx; lp.height = miniBtnPx; v.layoutParams = lp }
+        }
+        val plp = miniPlayBtn.layoutParams
+        if (plp.width != miniPlayPx) {
+            plp.width = miniPlayPx; plp.height = miniPlayPx; miniPlayBtn.layoutParams = plp
+            miniPlayBtn.background = focusableBg(th.accent, miniPlayPx / 2, th.text)
+        }
+        val tabBarH = dp(68)
+        miniTopRow.setPadding(dp(if (unified) 6 else 14), dp(if (unified) 0 else 4), dp(if (unified) 6 else 14), dp(1))
+        miniBar.getChildAt(1)?.setPadding(dp(if (unified) 4 else 12), dp(2), dp(if (unified) 2 else 10), dp(if (unified) 0 else 4))
+        dockMainRow.clipToOutline = unified
+        miniBar.clipToOutline = !unified
+        val fixedTabW = if (unified && hasMini) dp(if (screenW < 960) 54 else 66) else 0
+        if (unified) {
+            val compactWide = screenW < 960
+            val padX = dp(if (compactWide) 10 else 14)
+            dockMainRow.background = cardBorderBg(dockCardBg, th.lineStrong, dp(22))
+            dockMainRow.elevation = dp(8).toFloat()
+            dockMainRow.setPadding(padX, dp(4), padX, dp(4))
+            dockMainRow.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, tabBarH)
+            bottomNav.background = null
+            bottomNav.elevation = 0f
+            bottomNav.setPadding(0, 0, 0, 0)
+            bottomNav.layoutParams = LinearLayout.LayoutParams(if (hasMini) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            dockDivider.setBackgroundColor(th.lineStrong)
+            dockDivider.visibility = if (hasMini) View.VISIBLE else View.GONE
+            dockDivider.layoutParams = LinearLayout.LayoutParams(dp(1), dp(32)).apply {
+                val m = dp(if (compactWide) 8 else 14)
+                leftMargin = m; rightMargin = m
+            }
+            miniBar.background = null
+            miniBar.elevation = 0f
+            miniBar.gravity = Gravity.CENTER_VERTICAL
+            miniBar.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+        } else {
+            dockMainRow.background = null
+            dockMainRow.elevation = 0f
+            dockMainRow.setPadding(0, 0, 0, 0)
+            dockMainRow.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            miniBar.background = cardBorderBg(dockCardBg, th.lineStrong, dp(22))
+            miniBar.elevation = dp(8).toFloat()
+            miniBar.gravity = Gravity.CENTER_VERTICAL
+            miniBar.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, tabBarH).apply {
+                bottomMargin = dp(10)
+            }
+            bottomNav.background = cardBorderBg(dockCardBg, th.lineStrong, dp(22))
+            bottomNav.elevation = dp(8).toFloat()
+            bottomNav.setPadding(dp(6), dp(6), dp(6), dp(6))
+            bottomNav.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, tabBarH)
+        }
+        for (i in 0 until bottomNav.childCount) {
+            bottomNav.getChildAt(i).layoutParams = LinearLayout.LayoutParams(
+                fixedTabW, ViewGroup.LayoutParams.MATCH_PARENT, if (fixedTabW == 0) 1f else 0f
+            ).apply { if (i > 0) leftMargin = dp(4) }
+        }
+    }
+
+    private fun isWideScreen(): Boolean = resources.configuration.screenWidthDp >= 720
+
+    private fun addHeaderPill(
+        label: String,
+        icon: MuzikoIcons.Kind? = null,
+        trailingIcon: MuzikoIcons.Kind? = null,
+        accent: Boolean = false,
+        active: Boolean = false,
+        tinted: Boolean = false,
+        enabled: Boolean = true,
+        onClick: (View) -> Unit
+    ) {
+        val th = currentTheme
+        val fg = when {
+            accent -> th.accentFg
+            active || tinted -> th.accent
+            else -> th.text
+        }
+        val bg = when {
+            accent -> focusableBg(th.accent, dp(18), th.text)
+            active -> focusableBg(th.accentSoft, dp(18), th.accent)
+            else -> focusableBorderBg(th.card, th.line, dp(18), th.accent)
+        }
+        val iconOnly = resources.configuration.screenWidthDp < 560 && icon != null
+        val btn = TextView(this).apply {
+            text = if (iconOnly) "" else label
+            contentDescription = label
+            textSize = 13.5f
+            setTypeface(null, if (accent) Typeface.BOLD else Typeface.NORMAL)
+            setTextColor(fg)
+            gravity = if (iconOnly) Gravity.CENTER else Gravity.CENTER_VERTICAL
+            isEnabled = enabled
+            isFocusable = enabled
+            alpha = if (enabled) 1f else 0.45f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            background = bg
+            compoundDrawablePadding = if (iconOnly) 0 else dp(5)
+            val leftD = icon?.let { MuzikoIcons.drawable(it, fg, dp(13)) }
+            val rightD = if (iconOnly) null else trailingIcon?.let { MuzikoIcons.drawable(it, if (accent) fg else th.text3, dp(12)) }
+            setCompoundDrawablesWithIntrinsicBounds(leftD, null, rightD, null)
+            setPadding(dp(if (iconOnly) 11 else 15), 0, dp(if (iconOnly) 11 else if (trailingIcon != null) 11 else 15), 0)
+            if (enabled) setOnClickListener { onClick(it) }
+        }
+        headerActionsBox.addView(btn, LinearLayout.LayoutParams(if (iconOnly) dp(36) else ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply {
+            if (headerActionsBox.childCount > 0) leftMargin = dp(6)
+        })
+    }
+
+    private fun updateHeaderActions() {
+        updateHeaderBrand()
+        headerActionsBox.removeAllViews()
+        when (activeTab) {
+            "online" -> {
+                if (features.canWriteLibrary && displayedTracks.any { it.isDownloadable }) {
+                    addHeaderPill(tr("下载", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
+                        enqueueDownloads(displayedTracks)
+                    }
+                }
+                if (features.sourceMeta.any { it.supportsVip }) {
+                    val logged = vips.count { it.loggedIn }
+                    addHeaderPill(tr("会员", "VIP"), icon = MuzikoIcons.Kind.CROWN, tinted = logged > 0) {
+                        showVipDialog()
+                    }
+                }
+                addHeaderPill(tr("播放", "Play"), icon = MuzikoIcons.Kind.PLAY, accent = true, enabled = displayedTracks.isNotEmpty()) {
+                    playTracks(displayedTracks, 0)
+                }
+            }
+            "library" -> {
+                addHeaderPill(tr("播放", "Play"), icon = MuzikoIcons.Kind.PLAY, accent = true, enabled = localTracks.isNotEmpty()) {
+                    playLocalFrom(0)
+                }
+            }
+            "podcast" -> {
+                if (podcastInEpisodes) {
+                    val feed = selectedPodcast
+                    if (podcastUnheardOnly || (podcastEpisodes.any { isPodcastEpisodeFinished(it) } && podcastEpisodes.any { !isPodcastEpisodeFinished(it) })) {
+                        addHeaderPill(tr("未听", "Unplayed"), icon = MuzikoIcons.Kind.FILTER, active = podcastUnheardOnly) {
+                            podcastUnheardOnly = !podcastUnheardOnly
+                            renderPodcastTab()
+                        }
+                    }
+                    if (feed != null) {
+                        val subbed = isPodcastSubscribed(feed.url)
+                        addHeaderPill(if (subbed) tr("已收藏", "Saved") else tr("收藏", "Save"), icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE, active = subbed) {
+                            togglePodcastSub(feed)
+                            renderPodcastTab()
+                        }
+                    }
+                    addHeaderPill(tr("播放", "Play"), icon = MuzikoIcons.Kind.PLAY, accent = true, enabled = displayedTracks.isNotEmpty()) {
+                        playTracks(displayedTracks, 0)
+                    }
+                }
+            }
+            "radio" -> {
+                addHeaderPill(tr("播放", "Play"), icon = MuzikoIcons.Kind.PLAY, accent = true, enabled = displayedTracks.isNotEmpty()) {
+                    playTracks(displayedTracks, 0)
+                }
+            }
+            "mine" -> {
+                if (features.canWriteLibrary && mineMode != "podcasts" && mineMode != "radios" && displayedTracks.any { it.isDownloadable }) {
+                    addHeaderPill(tr("下载", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
+                        enqueueDownloads(displayedTracks)
+                    }
+                }
+                val activePl = activePlaylistIdForRows?.let { pid -> playlists.firstOrNull { it.id == pid } }
+                if (activePl != null) {
+                    addHeaderPill(tr("歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD, trailingIcon = MuzikoIcons.Kind.CHEVRON_DOWN) { v ->
+                        showDropdownPopup(v, listOf(
+                            DropEntry(tr("新建歌单", "New Playlist")) { showCreatePlaylistDialog() },
+                            DropEntry(tr("重新命名", "Rename")) { showRenamePlaylistDialog(activePl) },
+                            DropEntry(tr("删除歌单", "Delete"), destructive = true) { confirmDeletePlaylist(activePl) }
+                        ), alignRight = true)
+                    }
+                } else {
+                    addHeaderPill(tr("歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { showCreatePlaylistDialog() }
+                }
+                addHeaderPill(tr("设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) {
+                    showAboutDialog()
+                }
+                addHeaderPill(tr("播放", "Play"), icon = MuzikoIcons.Kind.PLAY, accent = true, enabled = displayedTracks.isNotEmpty()) {
+                    playTracks(displayedTracks, 0)
+                }
+            }
+        }
+    }
+
+    private var slowLoadRunnable: Runnable? = null
+
+    private fun syncListLoadingVisual(loading: Boolean, hasContent: Boolean, hasError: Boolean) {
+        slowLoadRunnable?.let { main.removeCallbacks(it) }
+        slowLoadRunnable = null
+        val networkTab = activeTab == "online" || activeTab == "podcast" || activeTab == "radio"
+        listLoadingBarActive = networkTab && loading && !hasError
+        updateScanBarVisibility()
+        trackListView.animate().alpha(if (networkTab && loading && hasContent) 0.48f else 1f).setDuration(160).start()
+        if (networkTab && loading && !hasError) {
+            val scheduledTab = activeTab
+            val r = Runnable {
+                if (!isUiAlive() || activeTab != scheduledTab) return@Runnable
+                statusNoticeBar.visibility = View.VISIBLE
+                statusNoticeTv.text = tr("网络较慢，仍在加载...", "Slow network, still loading...")
+                statusRetryBtn.visibility = View.VISIBLE
+            }
+            slowLoadRunnable = r
+            main.postDelayed(r, 2600)
+        }
+    }
+
+    private fun resolveMineTab(): String {
+        val has: (String) -> Boolean = { when (it) { "hist" -> history.isNotEmpty(); "fav" -> favorites.isNotEmpty(); "podcasts" -> features.podcast && (userStore.getPodcastSubs().isNotEmpty() || podcastFavEpisodes.isNotEmpty()); "radios" -> features.radio && userStore.getRadioSubs().isNotEmpty(); else -> false } }
+        val saved = userStore.getMineTab()
+        return if (has(saved)) saved else listOf("hist", "fav", "podcasts", "radios").firstOrNull(has) ?: "hist"
+    }
+
+    private fun setSearchTextSilently(text: String) {
+        suppressSearchWatcher = true
+        try {
+            searchEt.setText(text)
+            searchEt.setSelection(text.length)
+            searchClearBtn.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
+        } finally {
+            suppressSearchWatcher = false
+        }
+    }
+
+    private fun syncSearchInputForTab(tab: String) {
+        val q = when (tab) {
+            "online" -> onlineQueryText
+            "library" -> localQueryText
+            "podcast" -> podcastQueryText
+            "radio" -> radioQueryText
+            else -> ""
+        }
+        if (searchEt.text.toString() != q) setSearchTextSilently(q)
+    }
+
+    private fun updateScanBarVisibility() {
+        val show = bootConnecting || listLoadingBarActive || (activeTab == "library" && localScanBarActive)
+        listScanBar.visibility = if (show) View.VISIBLE else View.INVISIBLE
+        if (!show) { localScanAnim?.cancel(); return }
+        val anim = localScanAnim ?: ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1150L; repeatCount = ValueAnimator.INFINITE; interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener {
+                val cw = listCardWrap.width; if (cw <= 0) return@addUpdateListener
+                val w = (cw * 0.38f).toInt().coerceAtLeast(dp(80))
+                if (listScanBar.layoutParams.width != w) { listScanBar.layoutParams.width = w; listScanBar.requestLayout() }
+                listScanBar.translationX = -w + (cw + w) * (it.animatedValue as Float)
+            }
+        }.also { localScanAnim = it }
+        if (!anim.isStarted) anim.start()
+    }
+
+    private fun syncLocalScanBar(on: Boolean) {
+        if (on) {
+            localScanHideRunnable?.let(main::removeCallbacks); localScanHideRunnable = null
+            if (localScanSince == 0L) localScanSince = SystemClock.uptimeMillis()
+            localScanBarActive = true; updateScanBarVisibility(); return
+        }
+        if (localScanSince == 0L) return
+        val wait = (1000L - (SystemClock.uptimeMillis() - localScanSince)).coerceAtLeast(0L)
+        localScanSince = 0L; localScanHideRunnable?.let(main::removeCallbacks)
+        localScanHideRunnable = Runnable { localScanHideRunnable = null; localScanBarActive = false; updateScanBarVisibility() }.also { main.postDelayed(it, wait) }
+    }
+
+    private fun hideKeyboard() {
+        activeDropdown?.dismiss()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow((currentFocus ?: searchEt).windowToken, 0)
+        if (searchEt.hasFocus()) {
+            searchEt.clearFocus()
+            rootLayout.requestFocus()
+        }
+    }
+
+    private fun switchTab(tab: String) {
+        hideKeyboard()
+        val sameTab = activeTab == tab
+        activeTab = tab
+        if (tab == "mine") {
+            val keepCustom = mineMode.startsWith("playlist:") &&
+                playlists.any { it.id == mineMode.removePrefix("playlist:") }
+            if (!keepCustom) mineMode = resolveMineTab()
+        }
+        userStore.setTab(tab)
+        syncSearchInputForTab(tab)
+        updateTabStyles()
+        if (tab == "library") requestAudioPermOnce()
+        if (sameTab) {
+            trackListView.smoothScrollToPosition(0)
+            if (tab == "library" && connected) {
+                if (features.canWriteLibrary) rescanLocalLibrary() else loadLocalPage(reset = true)
+            }
+            return
+        }
+        ensureTabLoaded(tab)
+    }
+
+    private fun updateTabStyles() {
+        val th = currentTheme
+        for ((k, holder) in tabButtons) {
+            val active = k == activeTab
+            val fg = if (active) th.accent else th.text3
+            holder.icon.setImageDrawable(MuzikoIcons.drawable(holder.kind, fg, dp(20)))
+            holder.label.setTextColor(fg)
+            holder.label.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            holder.container.background = focusableBg(if (active) th.accentSoft else Color.TRANSPARENT, dp(16), th.accent)
+        }
+    }
+
+    private fun renderActiveTab() {
+        val isMine = activeTab == "mine"
+        slowLoadRunnable?.let { main.removeCallbacks(it) }
+        slowLoadRunnable = null
+        listLoadingBarActive = false
+        trackListView.animate().cancel()
+        trackListView.alpha = 1f
+        searchBarBox.visibility = if (isMine) View.GONE else View.VISIBLE
+        searchLeftSlot.removeAllViews()
+        searchLeftSlot.visibility = View.GONE
+        chipsScroll.visibility = View.VISIBLE
+        statusNoticeBar.visibility = View.GONE
+        statusSwitchCoreBtn.visibility = View.GONE
+        activePlaylistIdForRows = null
+
+        when (activeTab) {
+            "online" -> renderOnlineTab()
+            "library" -> renderLibraryTab()
+            "podcast" -> renderPodcastTab()
+            "radio" -> renderRadioTab()
+            "mine" -> renderMineTab()
+        }
+        if (remoteOfflineError != null && features.isRemote) {
+            statusNoticeBar.visibility = View.VISIBLE
+            statusNoticeTv.text = tr("无法连接远程服务（${remoteHostLabel()}）", "Cannot reach remote server (${remoteHostLabel()})")
+            statusRetryBtn.visibility = View.VISIBLE
+            statusSwitchCoreBtn.visibility = View.VISIBLE
+        }
+        updateScanBarVisibility()
+        updateHeaderActions()
+    }
+
+    private fun shortSourceLabel(src: String): String = features.sourceShortName(src)
+
+    private fun renderOnlineTab() {
+        ensureTrackAdapter()
+        searchEt.hint = tr("搜索歌曲或歌手", "Search songs or artists")
+        searchActionBtn.text = tr("搜索", "Search")
+        chipsContainer.removeAllViews()
+        chipsScroll.visibility = View.GONE
+        if (features.onlineSources.size > 1) {
+            val entries = listOf("" to tr("全部", "All")) + features.onlineSources.map { it to shortSourceLabel(it) }
+            val collapse = shouldCollapsePlainSources(entries.map { it.second }, emptyList())
+            val applyOnline: (String) -> Unit = { id ->
+                selectedSource = id
+                runIo { userStore.setOnlineSource(id) }
+                if (onlineSearchMode) performSearch() else keepOrLoadFirstBoardForSource()
+            }
+            renderSearchLeftCapsule { host ->
+                if (collapse) {
+                    val curLabel = entries.firstOrNull { it.first == selectedSource }?.second ?: entries.first().second
+                    addSourceBtn(host, curLabel, active = false, compact = true, hasChevron = true) { anchor ->
+                        showSelectPopupMenu(anchor, entries, selectedSource, applyOnline)
+                    }
+                } else {
+                    for ((id, label) in entries) {
+                        addSourceBtn(host, label, selectedSource == id, compact = true) { applyOnline(id) }
+                    }
+                }
+            }
+        } else {
+            searchLeftSlot.removeAllViews()
+            searchLeftSlot.visibility = View.GONE
+        }
+
+        val visibleBoards = if (selectedSource.isEmpty()) boards else boards.filter { it.source == selectedSource }
+        cardsContainer.removeAllViews()
+        if (onlineSearchMode) {
+            cardsScroll.visibility = View.VISIBLE
+            addSecondaryChip(tr("← 返回榜单", "← Charts"), false) {
+                onlineQueryText = ""
+                setSearchTextSilently("")
+                onlineSearchMode = false
+                invalidateOnlineRequests()
+                keepOrLoadFirstBoardForSource()
+            }
+            addSecondaryChip(tr("搜索结果 · ${onlineTracks.size}", "Results · ${onlineTracks.size}"), true) {}
+        } else if (visibleBoards.isNotEmpty()) {
+            cardsScroll.visibility = View.VISIBLE
+            for (b in visibleBoards) {
+                addSecondaryChip(b.name, b.id == activeBoardId) { loadBoard(b.id) }
+            }
+        } else {
+            cardsScroll.visibility = View.GONE
+        }
+
+        if (boardError != null && onlineTracks.isEmpty()) {
+            statusNoticeBar.visibility = View.VISIBLE
+            statusNoticeTv.text = tr("榜单加载失败：${boardError}", "Failed to load chart: ${boardError}")
+            statusRetryBtn.visibility = View.VISIBLE
+        }
+        syncListLoadingVisual(boardLoading, onlineTracks.isNotEmpty(), boardError != null && onlineTracks.isEmpty())
+
+        displayedTracks = onlineTracks
+        updateHeaderActions()
+        updateEmptyHint(if (boardLoading) tr("正在加载曲目...", "Loading tracks...") else tr("暂无曲目，可输入歌名或歌手搜索", "No tracks — search by title or artist"))
+        trackAdapter.notifyDataSetChanged()
+    }
+
+    private fun scheduleLocalScanPoll() {
+        localScanPollRunnable?.let { main.removeCallbacks(it) }
+        if (!localScanning || !isUiAlive()) return
+        val r = Runnable {
+            if (!localScanning || !isUiAlive()) return@Runnable
+            if (activeTab == "library") {
+                loadLocalPage(reset = true)
+            } else {
+                scheduleLocalScanPoll()
+            }
+        }
+        localScanPollRunnable = r
+        main.postDelayed(r, 800L)
+    }
+
+    private fun loadLocalPage(reset: Boolean) {
+        if (!reset && (localLoadingMore || localRawOffset >= localTotal)) return
+        val offset = if (reset) 0 else localRawOffset
+        val dir = selectedLocalDir
+        val query = localQueryText
+        val req = beginLocalRequest(if (reset) "reset" else "more", query, dir)
+        localLoadingMore = true
+        runIo {
+            try {
+                val res = client.fetchLocalDetailed(dir = dir, query = query, offset = offset, limit = LOCAL_PAGE_SIZE, includeDirs = reset && (localDirs.isEmpty() || localScanning))
+                val reloadedVips = if (res.health != null) runCatching { client.fetchVips() }.getOrDefault(emptyList()) else emptyList()
+                main.post {
+                    if (!isLocalRequestActive(req)) return@post
+                    localLoadingMore = false
+                    if (res.health != null) {
+                        applySourcesReload(res.health, reloadedVips)
+                        return@post
+                    }
+                    localScanning = res.scanning
+                    syncLocalScanBar(localScanning)
+                    localTotal = res.total
+                    if (res.dirs.isNotEmpty()) localDirs = res.dirs
+                    if (res.dirCounts.isNotEmpty()) localDirCounts = res.dirCounts
+                    if (reset) {
+                        localTracks.clear()
+                        localRawOffset = 0
+                    }
+                    val existing = localTracks.mapTo(HashSet()) { it.key }
+                    for (t in res.tracks) {
+                        if (existing.add(t.key)) localTracks.add(t)
+                    }
+                    // 服务端翻页偏移严格按原始返回数推进，不按去重后条数
+                    localRawOffset += res.tracks.size
+                    if (res.tracks.isEmpty()) localTotal = localRawOffset
+                    loadedTabs.add("library")
+                    if (activeTab == "library") renderLibraryTab()
+                    if (localScanning) scheduleLocalScanPoll()
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    if (!isLocalRequestActive(req)) return@post
+                    localLoadingMore = false
+                    syncLocalScanBar(false)
+                    if (features.isRemote) {
+                        noteRemoteError(e)
+                    } else {
+                        toast(tr("加载本地曲库失败：${e.message}", "Failed to load library: ${e.message}"))
+                        if (activeTab == "library") renderLibraryTab()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun rescanLocalLibrary() {
+        localScanning = true
+        syncLocalScanBar(true)
+        renderLibraryTab()
+        runIo {
+            try {
+                client.rescanLocal()
+                main.post {
+                    if (!isUiAlive()) return@post
+                    localDirs = emptyList()
+                    localDirCounts = emptyMap()
+                    loadLocalPage(reset = true)
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    if (!isUiAlive()) return@post
+                    localScanning = false
+                    syncLocalScanBar(false)
+                    toast(tr("重扫失败：${e.message}", "Rescan failed: ${e.message}"))
+                    renderLibraryTab()
+                }
+            }
+        }
+    }
+
+    private fun renderLibraryTab() {
+        ensureTrackAdapter()
+        cardsScroll.visibility = View.GONE
+        chipsScroll.visibility = View.GONE
+        chipsContainer.removeAllViews()
+        searchEt.hint = tr("筛选歌曲或歌手", "Filter songs or artists")
+        searchActionBtn.text = tr("搜索", "Search")
+        val dirs = if (localDirs.isNotEmpty()) localDirs else localTracks.map { it.dir }.filter { it.isNotEmpty() }.distinct().sorted()
+        val totalCount = if (localTotal > 0) localTotal else localTracks.size
+        val curDirLabel = if (selectedLocalDir.isEmpty()) tr("全部", "All") else selectedLocalDir.take(10)
+        if (dirs.isNotEmpty()) {
+            val host = prepareSearchLeftCapsule()
+            addSourceBtn(host, curDirLabel, active = false, compact = true, hasChevron = true) { anchor ->
+                val items = ArrayList<DropEntry>(dirs.size + 2)
+                items.add(DropEntry(tr("全部 ($totalCount)", "All ($totalCount)"), selected = selectedLocalDir.isEmpty()) {
+                    if (selectedLocalDir.isNotEmpty()) {
+                        selectedLocalDir = ""
+                        loadLocalPage(reset = true)
+                    }
+                })
+                items.add(DropEntry("", isDivider = true))
+                for (d in dirs) {
+                    val cnt = localDirCounts[d]
+                    val lbl = if (cnt != null && cnt > 0) "$d ($cnt)" else d
+                    items.add(DropEntry(lbl, selected = selectedLocalDir == d) {
+                        if (selectedLocalDir != d) {
+                            selectedLocalDir = d
+                            loadLocalPage(reset = true)
+                        }
+                    })
+                }
+                showDropdownPopup(anchor, items, alignRight = false)
+            }
+        } else {
+            searchLeftSlot.removeAllViews()
+            searchLeftSlot.visibility = View.GONE
+        }
+        displayedTracks = localTracks.toList()
+        updateHeaderActions()
+        val showPickDir = !localScanning && !features.isRemote && localTracks.isEmpty() && localQueryText.isEmpty() && selectedLocalDir.isEmpty()
+        updateEmptyHint(
+            when {
+                localScanning -> tr("正在扫描曲库...", "Scanning library...")
+                features.isRemote -> tr("远程曲库暂无音频", "No tracks in remote library")
+                showPickDir -> tr("暂无本地音频", "No local audio")
+                else -> tr("没有匹配的曲目", "No matching tracks")
+            },
+            actionLabel = if (showPickDir) tr("切换曲库目录", "Switch Music Folder") else null,
+            onAction = if (showPickDir) ({ openMusicDirPicker() }) else null
+        )
+        trackAdapter.notifyDataSetChanged()
+        restoreFocusAfterRefresh()
+    }
+
+    private fun ensureTrackAdapter() {
+        if (showingPodcastChannelList || showingMinePodcasts || currentListAdapter() !== trackAdapter) {
+            showingPodcastChannelList = false
+            showingMinePodcasts = false
+            trackListView.adapter = trackAdapter
+        }
+    }
+
+    private fun renderPodcastTab() {
+        chipsScroll.visibility = View.VISIBLE
+        chipsContainer.removeAllViews()
+        cardsContainer.removeAllViews()
+
+        if (podcastInEpisodes) {
+            ensureTrackAdapter()
+            searchBarBox.visibility = View.GONE
+            chipsScroll.visibility = View.GONE
+            cardsScroll.visibility = View.GONE
+            val filtered = if (podcastUnheardOnly) {
+                podcastEpisodes.filter { ep -> !isPodcastEpisodeFinished(ep) }
+            } else podcastEpisodes
+            displayedTracks = filtered
+            if (podcastError != null && filtered.isEmpty()) {
+                statusNoticeBar.visibility = View.VISIBLE
+                statusNoticeTv.text = tr("加载单集失败：${podcastError}", "Failed to load episodes: ${podcastError}")
+                statusRetryBtn.visibility = View.VISIBLE
+            }
+            syncListLoadingVisual(podcastLoading, filtered.isNotEmpty(), podcastError != null && filtered.isEmpty())
+            updateHeaderActions()
+            updateEmptyHint(if (podcastLoading) tr("正在加载单集...", "Loading episodes...") else if (podcastError != null) tr("加载单集失败：${podcastError}", "Failed to load episodes: ${podcastError}") else if (podcastUnheardOnly) tr("暂无未听节目", "No unplayed episodes") else tr("暂无播客单集", "No episodes available"))
+            trackAdapter.notifyDataSetChanged()
+            return
+        }
+
+        // 播客频道列表模式（搜索框左侧固定 [精选 | 地区 ▾]，去重地区芯片与添加按钮）
+        searchBarBox.visibility = View.VISIBLE
+        chipsScroll.visibility = View.GONE
+        searchEt.hint = tr("搜索播客或粘贴订阅地址", "Search podcasts or paste feed URL")
+        searchActionBtn.text = tr("搜索", "Search")
+        val enabledPod = features.podcastSources
+        val isPodRemote = features.feedIsRemote("podcast", podcastSourceMode)
+        if (enabledPod.isNotEmpty() && !enabledPod.contains(podcastSourceMode)) podcastSourceMode = enabledPod.first()
+        val plainPods = enabledPod.filter { features.sourceMetaFor(it, "podcast")?.region != true }
+        val regionPods = enabledPod.filter { features.sourceMetaFor(it, "podcast")?.region == true }
+        val applyPodPlain: (String) -> Unit = { src ->
+            invalidatePodcastRequests()
+            podcastSourceMode = src
+            userStore.setPodcastSource(src)
+            podcastSearchMode = false
+            podcastSearchResults = emptyList()
+            if (features.feedIsRemote("podcast", src)) loadPodcastBoard(activePodcastBoardId) else renderPodcastTab()
+        }
+        if (enabledPod.size > 1 || regionPods.isNotEmpty()) {
+            val regionLabels = regionPods.map { id ->
+                val r = podcastCountryLabel(podcastCountry)
+                if (regionPods.size > 1) "${features.podcastSourceLabel(id)}·$r" else r
+            }
+            val collapse = shouldCollapsePlainSources(plainPods.map { features.podcastSourceLabel(it) }, regionLabels)
+            val multi = (if (collapse) 1 else plainPods.size) + regionPods.size > 1
+            renderSearchLeftCapsule { host ->
+                if (collapse) {
+                    val activePlain = plainPods.firstOrNull { !podcastSearchMode && podcastSourceMode == it }
+                    val label = features.podcastSourceLabel(activePlain ?: plainPods.first())
+                    addSourceBtn(host, label, multi && activePlain != null, compact = true, hasChevron = true) { anchor ->
+                        if (activePlain != null) showSelectPopupMenu(anchor, plainPods.map { it to features.podcastSourceLabel(it) }, podcastSourceMode, applyPodPlain)
+                        else applyPodPlain(plainPods.first())
+                    }
+                } else {
+                    for (src in plainPods) {
+                        addSourceBtn(host, features.podcastSourceLabel(src), multi && !podcastSearchMode && podcastSourceMode == src, compact = true) { applyPodPlain(src) }
+                    }
+                }
+                regionPods.forEachIndexed { idx, rid ->
+                    val active = multi && !podcastSearchMode && podcastSourceMode == rid
+                    addSourceBtn(host, regionLabels[idx], active, compact = true, hasChevron = true) { anchor ->
+                        if (podcastSourceMode == rid && !podcastSearchMode) {
+                            showPodcastCountryMenu(anchor, rid)
+                        } else {
+                            invalidatePodcastRequests()
+                            podcastSourceMode = rid
+                            userStore.setPodcastSource(rid)
+                            podcastSearchMode = false
+                            podcastSearchResults = emptyList()
+                            if (podcastListFeeds.isEmpty()) loadPodcastBoard(activePodcastBoardId) else renderPodcastTab()
+                        }
+                    }
+                }
+            }
+        } else {
+            searchLeftSlot.removeAllViews()
+            searchLeftSlot.visibility = View.GONE
+        }
+
+        if (podcastSearchMode) {
+            cardsScroll.visibility = View.VISIBLE
+            addSecondaryChip(tr("← 返回榜单", "← Charts"), false) {
+                invalidatePodcastRequests()
+                podcastQueryText = ""
+                setSearchTextSilently("")
+                podcastSearchMode = false
+                podcastSearchResults = emptyList()
+                renderPodcastTab()
+            }
+            addSecondaryChip(tr("搜索结果 · ${podcastSearchResults.size}", "Results · ${podcastSearchResults.size}"), true) {}
+        } else if (isPodRemote) {
+            cardsScroll.visibility = View.VISIBLE
+            val boardsToShow = if (podcastBoards.isNotEmpty()) podcastBoards else listOf(PodcastBoard("", tr("总榜", "Top")))
+            for (b in boardsToShow) {
+                addSecondaryChip(b.name, activePodcastBoardId == b.id) { loadPodcastBoard(b.id) }
+            }
+        } else {
+            cardsScroll.visibility = View.GONE
+        }
+
+        showingMinePodcasts = false
+        showingPodcastChannelList = true
+        if (currentListAdapter() !== podcastFeedAdapter) {
+            trackListView.adapter = podcastFeedAdapter
+        }
+        displayedPodcastFeeds = when {
+            podcastSearchMode -> podcastSearchResults
+            !isPodRemote -> podcastFeeds
+            else -> podcastListFeeds
+        }
+        updateHeaderActions()
+        val empty = displayedPodcastFeeds.isEmpty()
+        emptyHintTv.text = if (podcastLoading) tr("正在加载播客榜单...", "Loading podcasts...") else tr("暂无播客频道，可输入关键词搜索", "No podcasts — search by keyword")
+        emptyActionBtn.visibility = View.GONE
+        emptyHintBox.visibility = if (empty) View.VISIBLE else View.GONE
+        podcastFeedAdapter.notifyDataSetChanged()
+    }
+
+    private fun renderRadioTab() {
+        ensureTrackAdapter()
+        searchEt.hint = tr("搜索电台或粘贴电台地址", "Search radio or paste stream URL")
+        searchActionBtn.text = tr("搜索", "Search")
+        chipsContainer.removeAllViews()
+        chipsScroll.visibility = View.GONE
+        cardsContainer.removeAllViews()
+        val enabledRadio = features.radioSources
+        val radioRegionId = features.feedRegionId("radio")
+        if (enabledRadio.isNotEmpty() && !enabledRadio.contains(radioSourceMode)) radioSourceMode = enabledRadio.first()
+        val plainRadios = enabledRadio.filter { features.sourceMetaFor(it, "radio")?.region != true }
+        val regionRadios = enabledRadio.filter { features.sourceMetaFor(it, "radio")?.region == true }
+        val applyRadioPlain: (String) -> Unit = { src ->
+            invalidateRadioRequests()
+            radioSourceMode = src
+            userStore.setRadioSource(src)
+            radioSearchMode = false
+            if (!features.feedIsRemote("radio", src)) {
+                renderRadioTab()
+            } else {
+                activeRadioBoardId = ""
+                radioBoards = emptyList()
+                radioPublicStations = emptyList()
+                loadRadioBoard(activeRadioBoardId)
+            }
+        }
+        if (enabledRadio.size > 1 || regionRadios.isNotEmpty()) {
+            val regionLabels = regionRadios.map { id ->
+                val r = radioCountryLabel(radioCountry)
+                if (regionRadios.size > 1) "${features.radioSourceLabel(id)}·$r" else r
+            }
+            val collapse = shouldCollapsePlainSources(plainRadios.map { features.radioSourceLabel(it) }, regionLabels)
+            val multi = (if (collapse) 1 else plainRadios.size) + regionRadios.size > 1
+            renderSearchLeftCapsule { host ->
+                if (collapse) {
+                    val activePlain = plainRadios.firstOrNull { !radioSearchMode && radioSourceMode == it }
+                    val label = features.radioSourceLabel(activePlain ?: plainRadios.first())
+                    addSourceBtn(host, label, multi && activePlain != null, compact = true, hasChevron = true) { anchor ->
+                        if (activePlain != null) showSelectPopupMenu(anchor, plainRadios.map { it to features.radioSourceLabel(it) }, radioSourceMode, applyRadioPlain)
+                        else applyRadioPlain(plainRadios.first())
+                    }
+                } else {
+                    for (src in plainRadios) {
+                        addSourceBtn(host, features.radioSourceLabel(src), multi && !radioSearchMode && radioSourceMode == src, compact = true) { applyRadioPlain(src) }
+                    }
+                }
+                regionRadios.forEachIndexed { idx, rid ->
+                    val active = multi && !radioSearchMode && radioSourceMode == rid
+                    addSourceBtn(host, regionLabels[idx], active, compact = true, hasChevron = true) { anchor ->
+                        if (radioSourceMode == rid && !radioSearchMode) {
+                            showRadioCountryMenu(anchor, rid)
+                        } else {
+                            invalidateRadioRequests()
+                            radioSourceMode = rid
+                            userStore.setRadioSource(rid)
+                            radioSearchMode = false
+                            activeRadioBoardId = "hot"
+                            radioBoards = emptyList()
+                            radioPublicStations = emptyList()
+                            loadRadioBoard(activeRadioBoardId)
+                        }
+                    }
+                }
+            }
+        } else {
+            searchLeftSlot.removeAllViews()
+            searchLeftSlot.visibility = View.GONE
+        }
+
+        val q = searchEt.text.toString().lowercase()
+        displayedTracks = when {
+            radioSearchMode -> {
+                cardsScroll.visibility = View.VISIBLE
+                addSecondaryChip(tr("← 返回", "← Back"), false) {
+                    invalidateRadioRequests()
+                    radioQueryText = ""
+                    setSearchTextSilently("")
+                    radioSearchMode = false
+                    renderRadioTab()
+                }
+                addSecondaryChip(tr("搜索结果 · ${radioSearchResults.size}", "Results · ${radioSearchResults.size}"), true) {}
+                radioSearchResults
+            }
+            features.feedIsRemote("radio", radioSourceMode) -> {
+                val isRegion = features.sourceMetaFor(radioSourceMode, "radio")?.region == true
+                val boardsToShow = when {
+                    radioBoards.isNotEmpty() -> radioBoards
+                    isRegion -> listOf(RadioBoard("hot", tr("全部", "All")))
+                    else -> emptyList()
+                }
+                for (b in boardsToShow) {
+                    addSecondaryChip(b.name, activeRadioBoardId == b.id) { loadRadioBoard(b.id) }
+                }
+                cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE
+                if (q.isEmpty() || isRegion) radioPublicStations else radioPublicStations.filter { r ->
+                    r.title.lowercase().contains(q) || r.displayCategory.lowercase().contains(q) || r.tags.lowercase().contains(q)
+                }
+            }
+
+            else -> {
+                cardsScroll.visibility = View.VISIBLE
+                val cats = radios.map { it.displayCategory }.distinct().sorted()
+                addSecondaryChip(tr("全部 (${radios.size})", "All (${radios.size})"), selectedRadioCat.isEmpty()) {
+                    selectedRadioCat = ""
+                    renderRadioTab()
+                }
+                for (c in cats) {
+                    addSecondaryChip(c, selectedRadioCat == c) {
+                        selectedRadioCat = c
+                        renderRadioTab()
+                    }
+                }
+                radios.filter { r ->
+                    val cat = r.displayCategory
+                    (selectedRadioCat.isEmpty() || cat == selectedRadioCat) &&
+                        (q.isEmpty() || r.title.lowercase().contains(q) || cat.lowercase().contains(q))
+                }
+            }
+        }
+        updateHeaderActions()
+        updateEmptyHint(if (radioLoading) tr("正在加载电台榜单...", "Loading radio stations...") else tr("暂无匹配电台，输入关键词点击「搜索」可在线发现", "No matching stations — search to discover online"))
+        trackAdapter.notifyDataSetChanged()
+    }
+
+    private fun renderMineTab() {
+        cardsScroll.visibility = View.GONE
+        chipsContainer.removeAllViews()
+
+        val podSubs = userStore.getPodcastSubs()
+        val radSubs = userStore.getRadioSubs()
+        val customPls = playlists.filterNot { UserStore.isBuiltinPlaylist(it.id) }
+
+        if ((mineMode == "podcasts" && !features.podcast) || (mineMode == "radios" && !features.radio)) mineMode = "hist"
+        val activePl = if (mineMode.startsWith("playlist:")) customPls.firstOrNull { it.id == mineMode.removePrefix("playlist:") } else null
+        if (activePl == null && mineMode.startsWith("playlist:")) mineMode = "fav"
+
+        val th = currentTheme
+        val segBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = cardBorderBg(th.card, th.line, dp(15))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46))
+        }
+        var activeSegView: View? = null
+        fun addMineSeg(label: String, active: Boolean, onClick: () -> Unit): View? {
+            addSourceBtn(segBox, label, active, compact = true) { onClick() }
+            val v = segBox.getChildAt(segBox.childCount - 1)
+            if (active) activeSegView = v
+            return v
+        }
+        addMineSeg(tr("最近播放", "Recent"), mineMode == "hist") {
+            mineMode = "hist"; userStore.setMineTab("hist"); renderMineTab()
+        }
+        addMineSeg(if (favorites.isEmpty()) tr("音乐收藏", "Music") else tr("音乐收藏 (${favorites.size})", "Music (${favorites.size})"), mineMode == "fav") {
+            mineMode = "fav"; userStore.setMineTab("fav"); renderMineTab()
+        }
+        if (features.podcast) {
+            val podCount = podSubs.size + podcastFavEpisodes.size
+            addMineSeg(if (podCount == 0) tr("播客收藏", "Podcasts") else tr("播客收藏 ($podCount)", "Podcasts ($podCount)"), mineMode == "podcasts") {
+                mineMode = "podcasts"; userStore.setMineTab("podcasts"); renderMineTab()
+            }
+        }
+        if (features.radio) {
+            addMineSeg(if (radSubs.isEmpty()) tr("电台收藏", "Radio") else tr("电台收藏 (${radSubs.size})", "Radio (${radSubs.size})"), mineMode == "radios") {
+                mineMode = "radios"; userStore.setMineTab("radios"); renderMineTab()
+            }
+        }
+        for (pl in customPls) {
+            val lbl = if (pl.items.isEmpty()) pl.name else "${pl.name} (${pl.items.size})"
+            val key = "playlist:${pl.id}"
+            addMineSeg(lbl, mineMode == key) { mineMode = key; renderMineTab() }?.setOnLongClickListener { v ->
+                showDropdownPopup(v, listOf(
+                    DropEntry(tr("重新命名", "Rename")) { showRenamePlaylistDialog(pl) },
+                    DropEntry(tr("删除歌单", "Delete"), destructive = true) { confirmDeletePlaylist(pl) }
+                ))
+                true
+            }
+        }
+        chipsContainer.addView(segBox)
+        chipsScroll.post {
+            val act = activeSegView ?: return@post
+            val l = segBox.left + act.left - dp(12)
+            val r = segBox.left + act.right + dp(12)
+            val cur = chipsScroll.scrollX
+            val vw = chipsScroll.width
+            if (l < cur) chipsScroll.smoothScrollTo(maxOf(0, l), 0)
+            else if (r > cur + vw) chipsScroll.smoothScrollTo(r - vw, 0)
+        }
+
+        activePlaylistIdForRows = activePl?.id
+        if (mineMode == "podcasts") {
+            showingPodcastChannelList = false
+            showingMinePodcasts = true
+            if (currentListAdapter() !== minePodcastAdapter) {
+                trackListView.adapter = minePodcastAdapter
+            }
+            displayedPodcastFeeds = podSubs
+            displayedTracks = podcastFavEpisodes
+            updateHeaderActions()
+            val empty = podSubs.isEmpty() && podcastFavEpisodes.isEmpty()
+            emptyHintTv.text = tr("暂无播客收藏，在播客页点击爱心即可收藏", "No favorite podcasts yet")
+            emptyActionBtn.visibility = View.GONE
+            emptyHintBox.visibility = if (empty) View.VISIBLE else View.GONE
+            minePodcastAdapter.notifyDataSetChanged()
+            return
+        }
+
+        ensureTrackAdapter()
+        val (list, emptyMsg) = when {
+            activePl != null -> activePl.items to tr("歌单还是空的，可在播放页点击「加入歌单」收录曲目", "Playlist is empty — add tracks from Now Playing")
+            mineMode == "radios" -> radSubs to tr("暂无电台收藏，在电台页点击爱心即可收藏", "No favorite radio stations yet")
+            mineMode == "hist" -> history to tr("暂无最近播放记录", "No recent plays")
+            else -> favorites to tr("暂无音乐收藏，点击曲目右侧爱心即可收藏", "No favorite music yet")
+        }
+        displayedTracks = list
+        updateHeaderActions()
+        updateEmptyHint(emptyMsg)
+        trackAdapter.notifyDataSetChanged()
+    }
+
+    private fun updateEmptyHint(msg: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+        val empty = displayedTracks.isEmpty()
+        emptyHintTv.text = msg
+        if (empty && actionLabel != null && onAction != null) {
+            emptyActionBtn.text = actionLabel
+            emptyActionBtn.setOnClickListener { onAction() }
+            emptyActionBtn.visibility = View.VISIBLE
+        } else {
+            emptyActionBtn.visibility = View.GONE
+        }
+        emptyHintBox.visibility = if (empty) View.VISIBLE else View.GONE
+    }
+
+    // MARK: - 独立弹窗：关于（全面对标 macOS / Web #coreModal：自动+5色主题、应用信息、服务信息 1 分钟刷新运行时长）
+
+    private fun showAboutDialog(animate: Boolean = true) {
+        val th = currentTheme
+        var uptimeTv: TextView? = null
+        var countsTv: TextView? = null
+        var dialogRef: MuzikoCardDialog? = aboutDialog?.takeIf { it.isShowing }
+        val isCompactDialog = resources.configuration.screenWidthDp < 480
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBorderBg(th.card, th.line, dp(22))
+            setPadding(dp(20), dp(18), dp(20), dp(20))
+        }
+
+        // 顶栏：左侧三音符品牌标 + 众乐乐（宽屏带标语），右侧圆形关闭钮（对齐 macOS SettingsView.aboutHeader）
+        val brandIcon = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BRAND, th.accent, dp(22)))
+            background = cardBorderBg(th.bg, th.line, dp(10))
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(10) }
+        }
+        card.addView(dialogHeader(tr("众乐乐", "Muziko"), th, leading = brandIcon, titleSizeSp = 18f, bottomPadDp = if (isCompactDialog) 12 else 4) { dialogRef?.dismiss() })
+        if (!isCompactDialog) {
+            card.addView(TextView(this).apply {
+                text = tr("独乐乐，不如众乐（yue）乐（le）", "Solo joy? Shared joy.")
+                textSize = 12f
+                setTextColor(th.text3)
+                setPadding(dp(44), 0, 0, dp(12))
+            })
+        }
+
+        fun settingPill(label: String, destructive: Boolean = false, accent: Boolean = false, active: Boolean = false, onClick: () -> Unit): TextView {
+            val fg = when {
+                destructive -> th.danger
+                accent || active -> th.accent
+                else -> th.text
+            }
+            return TextView(this).apply {
+                text = label
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(fg)
+                gravity = Gravity.CENTER
+                minHeight = dp(32)
+                isFocusable = true
+                background = if (active) focusableBg(th.accentSoft, dp(16), th.accent) else focusableBorderBg(th.card, th.line, dp(16), th.accent)
+                setPadding(dp(11), 0, dp(11), 0)
+                setOnClickListener { onClick() }
+            }
+        }
+
+        // Section 1: 应用信息（顺序与命名完全对标 macOS / Web）
+        card.addView(TextView(this).apply {
+            text = tr("应用信息", "App Info")
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(th.text3)
+            setPadding(0, 0, 0, dp(8))
+        })
+        val infoCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBorderBg(th.bg, th.line, dp(16))
+            setPadding(dp(14), dp(4), dp(14), dp(4))
+        }
+        val versionStr = features.version.ifEmpty { "—" }
+        val buildStr = if (features.buildTime.isNotEmpty() && features.buildTime != "dev") features.buildTime else "—"
+
+        infoCard.addView(aboutInfoRow(tr("程序版本", "Version"), versionStr, th, first = true, mono = true))
+        infoCard.addView(aboutInfoRow(tr("构建时间", "Build Time"), buildStr, th, mono = true))
+        infoCard.addView(aboutInfoRow(tr("项目主页", "Homepage"), "Yonsm.github.io/Muziko ↗", th, mono = true, linkUrl = "https://Yonsm.github.io/Muziko"))
+        infoCard.addView(aboutInfoRow(tr("代码仓库", "Code"), "github.com/Yonsm/Muziko ↗", th, mono = true, linkUrl = "https://github.com/Yonsm/Muziko"))
+        card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(16) })
+
+        // Section 2: 应用设置（界面主题、用户数据、核心服务与远程代理开关，对齐 macOS SettingsView）
+        card.addView(TextView(this).apply {
+            text = tr("应用设置", "Settings")
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(th.text3)
+            setPadding(0, 0, 0, dp(8))
+        })
+        val settingsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBorderBg(th.bg, th.line, dp(16))
+            setPadding(dp(14), dp(4), dp(14), dp(4))
+        }
+        settingsCard.addView(aboutCustomRow(tr("界面主题", "Theme"), th, first = true) {
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                for (pref in MuzikoThemePref.entries) {
+                    val selected = pref == currentThemePref
+                    val dotWrap = FrameLayout(this@PlayerActivity).apply {
+                        contentDescription = tr("主题：${pref.label}", "Theme: ${pref.label}")
+                        isFocusable = true
+                        addView(View(this@PlayerActivity).apply {
+                            background = MuzikoTheme.dotDrawable(pref, selected, th.accent, th.lineStrong, dp(1).toFloat())
+                        }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+                        setOnClickListener {
+                            currentThemePref = pref
+                            MuzikoTheme.savePref(this@PlayerActivity, pref)
+                            currentTheme = MuzikoTheme.resolve(this@PlayerActivity, pref)
+                            applyTheme()
+                            toast(tr("已切换主题：${pref.label}", "Theme: ${pref.label}"))
+                            showAboutDialog(animate = false)
+                        }
+                    }
+                    addView(dotWrap, LinearLayout.LayoutParams(dp(28), dp(28)))
+                }
+            }
+        })
+        settingsCard.addView(aboutCustomRow(tr("用户数据", "User Data"), th) {
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(settingPill(tr("清除", "Clear"), destructive = true) {
+                    dialogRef?.dismiss()
+                    confirmAndClearPersonalData()
+                })
+                addView(View(this@PlayerActivity).apply { setBackgroundColor(th.lineStrong) }, LinearLayout.LayoutParams(dp(1), dp(14)).apply { leftMargin = dp(6); rightMargin = dp(6) })
+                addView(settingPill(tr("导入", "Import")) {
+                    dialogRef?.dismiss()
+                    confirmAndStartImportBackup()
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+                addView(settingPill(tr("导出", "Export")) {
+                    dialogRef?.dismiss()
+                    startExportBackup()
+                })
+            }
+        })
+        settingsCard.addView(aboutCustomRow(tr("核心服务", "Core Service"), th) {
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                if (!features.isRemote) {
+                    addView(TextView(this@PlayerActivity).apply {
+                        text = tr("内置核心", "Built-in")
+                        textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(th.text)
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+                } else {
+                    val proxyOn = playerService?.engine?.forceProxy ?: userStore.getForceProxy()
+                    addView(settingPill(if (proxyOn) tr("代理 开", "Proxy On") else tr("代理 关", "Proxy Off"), active = proxyOn) {
+                        val next = !proxyOn
+                        playerService?.engine?.forceProxy = next
+                        if (playerService == null) userStore.setForceProxy(next)
+                        toast(if (next) tr("已开启服务端代理", "Server proxy enabled") else tr("已关闭服务端代理，恢复直连", "Server proxy disabled"))
+                        showAboutDialog(animate = false)
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+                }
+                addView(settingPill(tr("切换", "Switch"), accent = true) { showRemoteServerDialog() })
+            }
+        })
+        if (features.isRemote && features.remoteWebUrl.isNotEmpty()) {
+            val remoteLabel = if (remoteOfflineError != null || features.remoteError.isNotEmpty())
+                "${features.remoteUrl} · ${tr("未连接", "Offline")}" else "${features.remoteUrl} ↗"
+            settingsCard.addView(aboutInfoRow(tr("远程网页", "Remote Web"), remoteLabel, th, mono = true, linkUrl = features.remoteWebUrl))
+        } else if (!features.isRemote) {
+            val curPath = MuzikoConfig.getMusicDir(this)
+            val folderName = java.io.File(curPath).name.ifEmpty { curPath }
+            settingsCard.addView(aboutCustomRow(tr("曲库目录", "Music Folder"), th) {
+                LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(TextView(this@PlayerActivity).apply {
+                        text = folderName
+                        textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(th.text)
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+                    addView(settingPill(tr("切换", "Switch"), accent = true) {
+                        dialogRef?.dismiss()
+                        openMusicDirPicker()
+                    })
+                }
+            })
+        }
+        card.addView(settingsCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(16) })
+
+        // Section 3: 服务信息（窄屏 2+1 布局，宽屏单行 3 卡片，运行时长每 1 分钟刷新）
+        card.addView(TextView(this).apply {
+            text = tr("服务信息", "Service Info")
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(th.text3)
+            setPadding(0, 0, 0, dp(8))
+        })
+        fun statCard(title: String, initialValue: String): Pair<LinearLayout, TextView> {
+            val valTv = TextView(this).apply {
+                text = initialValue
+                textSize = if (isCompactDialog) 11.5f else 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(th.text)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            val padH = dp(if (isCompactDialog) 7 else 10)
+            val padV = dp(if (isCompactDialog) 8 else 10)
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = cardBorderBg(th.bg, th.line, dp(if (isCompactDialog) 12 else 14))
+                setPadding(padH, padV, padH, padV)
+                addView(TextView(this@PlayerActivity).apply {
+                    text = title
+                    textSize = if (isCompactDialog) 9.5f else 10.5f
+                    setTextColor(th.text3)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                addView(valTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
+            }
+            return cell to valTv
+        }
+        val localNum = maxOf(localTotal, features.libraryCount)
+        val podNum = maxOf(podcastFeeds.size, features.podcastCount)
+        val radioNum = maxOf(radios.size, features.radioCount)
+        val (c1, tv1) = statCard(tr("曲库 / 播客 / 电台", "Lib / Pod / Radio"), "$localNum / $podNum / $radioNum")
+        countsTv = tv1
+        val (c2, _) = statCard(tr("收藏 / 歌单 / 历史", "Fav / List / Hist"), "${favorites.size} / ${playlists.count { !UserStore.isBuiltinPlaylist(it.id) }} / ${history.size}")
+        var uptimeBaseSec = if (features.isRemote) features.uptimeSec.toLong() else (System.currentTimeMillis() - launchedAtMs) / 1000L
+        var uptimeAnchorMs = System.currentTimeMillis()
+        val (c3, tv3) = statCard(tr("运行时长", "Uptime"), formatUptime(uptimeBaseSec))
+        uptimeTv = tv3
+        val statGap = dp(if (isCompactDialog) 6 else 8)
+        val statsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(c1, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = statGap })
+            addView(c2, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = statGap })
+            addView(c3, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        card.addView(statsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        if (!connected) {
+            card.addView(TextView(this).apply {
+                text = if (features.isRemote) tr("重连远程服务", "Reconnect Remote Server") else tr("重连本地音频服务", "Reconnect Local Core")
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(th.accent)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(12), 0, 0)
+                setOnClickListener { if (features.isRemote) connectAndLoad() else bootstrapCoreAndConnect(); dialogRef?.dismiss() }
+            })
+        }
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(card)
+        }
+
+        // 运行时长每 1 分钟刷新一次，其它信息不主动更新
+        aboutUptimeTick?.let(main::removeCallbacks)
+        val tick = object : Runnable {
+            override fun run() {
+                val sec = if (features.isRemote) uptimeBaseSec + (System.currentTimeMillis() - uptimeAnchorMs) / 1000L else (System.currentTimeMillis() - launchedAtMs) / 1000L
+                uptimeTv?.text = formatUptime(sec)
+                main.postDelayed(this, 60_000L)
+            }
+        }
+        aboutUptimeTick = tick
+
+        val reuse = dialogRef
+        if (reuse != null) {
+            val prevScrollY = (reuse.currentContent as? ScrollView)?.scrollY ?: 0
+            reuse.replaceContent(scroll)
+            if (prevScrollY > 0) scroll.post { scroll.scrollTo(0, prevScrollY) }
+        } else {
+            // 首次打开关于页时拉取一次最新计数与远端运行时长
+            runIo {
+                try {
+                    val feat = client.fetchFeatures()
+                    main.post {
+                        features = feat
+                        val l = maxOf(localTotal, feat.libraryCount)
+                        val p = maxOf(podcastFeeds.size, feat.podcastCount)
+                        val r = maxOf(radios.size, feat.radioCount)
+                        countsTv?.text = "$l / $p / $r"
+                        if (feat.isRemote) {
+                            uptimeBaseSec = feat.uptimeSec.toLong()
+                            uptimeAnchorMs = System.currentTimeMillis()
+                            uptimeTv?.text = formatUptime(uptimeBaseSec)
+                        }
+                    }
+                } catch (_: Throwable) {}
+            }
+            val dlg = showCardDialog(scroll, animate = animate) {
+                aboutUptimeTick?.let(main::removeCallbacks)
+                aboutUptimeTick = null
+                if (aboutDialog === dialogRef) aboutDialog = null
+            }
+            dialogRef = dlg
+            aboutDialog = dlg
+        }
+        main.postDelayed(tick, 60_000L)
+    }
+
+    private fun aboutCustomRow(label: String, th: MuzikoTheme, first: Boolean = false, buildValue: () -> View): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        if (!first) {
+            addView(View(this@PlayerActivity).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+        }
+        val row = LinearLayout(this@PlayerActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(8))
+            addView(TextView(this@PlayerActivity).apply {
+                text = label
+                textSize = 12.5f
+                setTextColor(th.text2)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(buildValue())
+        }
+        addView(row)
+    }
+
+    private fun aboutInfoRow(
+        label: String,
+        value: String,
+        th: MuzikoTheme,
+        first: Boolean = false,
+        mono: Boolean = false,
+        linkUrl: String? = null
+    ): LinearLayout = aboutCustomRow(label, th, first) {
+        TextView(this@PlayerActivity).apply {
+            text = value
+            textSize = 12.5f
+            typeface = if (mono) Typeface.MONOSPACE else Typeface.DEFAULT
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(if (linkUrl != null) th.accent else th.text)
+            if (linkUrl != null) {
+                isFocusable = true
+                setOnClickListener { openExternalUrl(linkUrl) }
+            }
+        }
+    }
+
+    private fun showVipDialog() {
+        if (features.sourceMeta.none { it.supportsVip }) return
+        val th = currentTheme
+        var dlgRef: MuzikoCardDialog? = null
+        val isCompactVip = resources.configuration.screenWidthDp < 480
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBorderBg(th.card, th.line, dp(22))
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+        }
+
+        card.addView(dialogHeader(tr("会员登录", "Member login"), th, bottomPadDp = 6) { dlgRef?.dismiss() })
+
+        card.addView(TextView(this).apply {
+            text = tr("支持扫码、网页登录或输入凭据；凭据仅保存在本机", "Sign in with QR, web, or credentials; credentials stay local")
+            textSize = 12.5f
+            setTextColor(th.text2)
+            setPadding(0, 0, 0, dp(12))
+        })
+
+        // 音质分段切换（对齐 iOS 胶囊分段器，原地切换无闪烁）
+        val qRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(14))
+        }
+        qRow.addView(TextView(this).apply {
+            text = tr("音质", "Quality")
+            textSize = 13f
+            setTextColor(th.text2)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(10) })
+
+        val qSeg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = cardBorderBg(th.bg, th.line, dp(999))
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+        val qBtns = ArrayList<Pair<AudioQuality, TextView>>()
+        fun refreshQualitySeg(selected: AudioQuality) {
+            for ((itemQ, tv) in qBtns) {
+                val active = itemQ == selected
+                tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                tv.setTextColor(if (active) th.chipActiveFg else th.text2)
+                tv.background = if (active) roundRect(th.chipActiveBg, dp(999)) else null
+            }
+        }
+        val currentQ = playerService?.engine?.audioQuality ?: AudioQuality.HIGH
+        for (q in AudioQuality.entries) {
+            val tv = TextView(this).apply {
+                text = q.label
+                textSize = 12.5f
+                gravity = Gravity.CENTER
+                isFocusable = true
+                setPadding(dp(if (isCompactVip) 10 else 12), 0, dp(if (isCompactVip) 10 else 12), 0)
+                setOnClickListener {
+                    playerService?.engine?.audioQuality = q
+                    refreshQualitySeg(q)
+                    toast(tr("音质已切换：${q.label}", "Quality: ${q.label}"))
+                }
+            }
+            qBtns.add(q to tv)
+            qSeg.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)))
+        }
+        refreshQualitySeg(currentQ)
+        qRow.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(qSeg)
+        })
+        card.addView(qRow)
+
+        val canEditVip = features.remoteUser.isEmpty()
+        val vipMap = vips.associateBy { it.platform }
+        for (meta in features.sourceMeta.filter { it.supportsVip }) {
+            val pf = meta.id
+            val defaultName = meta.name.ifEmpty { TrackItem.providerName(pf) }
+            val vip = vipMap[pf]
+            val logged = vip?.loggedIn == true
+            val supportsQr = meta.supportsQr
+            val supportsWeb = meta.supportsWebLogin
+            val pfName = vip?.name ?: defaultName
+            val tint = when {
+                !logged -> th.text3
+                vip?.tokenState == "valid" -> Color.parseColor(if (th.isDark) "#4ADE80" else "#15803D")
+                vip?.tokenState == "invalid" -> th.danger
+                else -> Color.parseColor(if (th.isDark) "#60A5FA" else "#1D4ED8")
+            }
+
+            // 左侧 42×42 平台简称徽章（2字/2字母）+ 右侧两行（上：登录状态，下：操作按钮），宽窄屏恒定 2 行不折行
+            val badge = TextView(this).apply {
+                text = meta.short.ifEmpty { pfName.take(2) }
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(if (logged) tint else th.text3)
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                background = if (logged) roundRect(alphaColor(tint, 0.14f), dp(12)) else cardBorderBg(th.card, th.line, dp(12))
+            }
+            val rightCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            if (logged) {
+                val stTxt = when (vip?.tokenState) {
+                    "valid" -> tr("有效", "Valid")
+                    "invalid" -> tr("已失效", "Expired")
+                    else -> tr("待验证", "Unverified")
+                }
+                val summary = listOfNotNull(
+                    vip?.vipLabel?.ifEmpty { null },
+                    stTxt,
+                    vip?.nickname?.ifEmpty { null },
+                    vip?.tokenReason?.ifEmpty { null }
+                ).joinToString(" · ")
+                val stRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(View(this@PlayerActivity).apply { background = roundRect(tint, dp(3)) },
+                        LinearLayout.LayoutParams(dp(6), dp(6)).apply { rightMargin = dp(6) })
+                    addView(TextView(this@PlayerActivity).apply {
+                        text = summary
+                        textSize = 12.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(tint)
+                        includeFontPadding = false
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                }
+                rightCol.addView(stRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            } else {
+                rightCol.addView(TextView(this).apply {
+                    text = if (!canEditVip) tr("会员凭据由主用户统一管理", "Managed by primary user") else tr("未登录", "Not signed in")
+                    textSize = 12.5f
+                    setTextColor(th.text3)
+                    includeFontPadding = false
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            if (canEditVip) {
+                val actions = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                }
+                val pillPadX = dp(if (isCompactVip) 10 else 12)
+                val pillGap = dp(6)
+                fun addVipPill(label: String, destructive: Boolean = false, onClick: () -> Unit) {
+                    val btn = TextView(this).apply {
+                        text = label
+                        textSize = 12f
+                        setTextColor(if (destructive) th.danger else th.text)
+                        gravity = Gravity.CENTER
+                        includeFontPadding = false
+                        setSingleLine(true)
+                        isFocusable = true
+                        background = focusableBorderBg(th.card, th.line, dp(14), th.accent)
+                        setPadding(pillPadX, 0, pillPadX, 0)
+                        setOnClickListener { onClick() }
+                    }
+                    actions.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)).apply {
+                        if (actions.childCount > 0) leftMargin = pillGap
+                    })
+                }
+                if (supportsWeb) {
+                    addVipPill(tr("登录", "Sign in")) {
+                        dlgRef?.dismissImmediate()
+                        showWebLoginDialog(meta, pfName)
+                    }
+                }
+                addVipPill(tr("输入", "Input")) {
+                    dlgRef?.dismissImmediate()
+                    showVipEditorDialog(pf, pfName, vip)
+                }
+                if (supportsQr) {
+                    addVipPill(tr("扫码", "QR")) {
+                        dlgRef?.dismissImmediate()
+                        showQrLoginDialog(meta, pfName)
+                    }
+                }
+                if (logged) {
+                    addVipPill(tr("退出", "Sign out"), destructive = true) {
+                        runIo {
+                            try {
+                                val updated = client.deleteVip(pf)
+                                main.post {
+                                    vips = updated
+                                    updateHeaderActions()
+                                    toast(tr("已退出：$pfName", "Signed out: $pfName"))
+                                    dlgRef?.dismissImmediate()
+                                    showVipDialog()
+                                }
+                            } catch (e: Throwable) {
+                                main.post { toast(e.message ?: tr("退出失败", "Sign out failed")) }
+                            }
+                        }
+                    }
+                }
+                rightCol.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) })
+            }
+
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = cardBorderBg(th.bg, th.line, dp(14))
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                addView(badge, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(12) })
+                addView(rightCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        }
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(card)
+        }
+        val dlg = showCardDialog(scroll) { if (vipDialog === dlgRef) vipDialog = null }
+        dlgRef = dlg
+        vipDialog = dlg
+    }
+
+    private fun showQrLoginDialog(meta: SourceMeta, name: String) {
+        val th = currentTheme
+        val pollHandler = Handler(Looper.getMainLooper())
+        var dlgRef: Dialog? = null
+        var alive = true
+        var gen = 0
+        var sessionId = ""
+        var polling = false
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBorderBg(th.card, th.line, dp(22))
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+        }
+        card.addView(dialogHeader(tr("扫码登录 · $name", "QR Sign-in · $name"), th, titleSizeSp = 16.5f) { dlgRef?.dismiss() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        card.addView(TextView(this).apply {
+            text = tr("请使用另一台手机的对应 App 扫码登录", "Scan with the platform app on another phone")
+            textSize = 12.5f
+            setTextColor(th.text2)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+
+        val qrBox = FrameLayout(this).apply {
+            background = cardBorderBg(Color.WHITE, th.line, dp(14))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        val qrIv = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            alpha = 0f
+        }
+        qrBox.addView(qrIv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        card.addView(qrBox, LinearLayout.LayoutParams(dp(204), dp(204)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(10) })
+
+        val statusTv = TextView(this).apply {
+            text = tr("正在获取二维码...", "Loading QR code...")
+            textSize = 12.5f
+            setTextColor(th.text2)
+            gravity = Gravity.CENTER
+        }
+        card.addView(statusTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14) })
+
+        fun startQr() {
+            pollHandler.removeCallbacksAndMessages(null)
+            val myGen = ++gen
+            sessionId = ""
+            polling = false
+            if (qrIv.drawable != null) qrIv.alpha = 0.35f
+            statusTv.text = tr("正在获取二维码...", "Loading QR code...")
+            runIo {
+                try {
+                    val res = client.startVipQr(meta.id)
+                    val bmp = if (res.imageBytes.isNotEmpty()) android.graphics.BitmapFactory.decodeByteArray(res.imageBytes, 0, res.imageBytes.size) else null
+                    main.post {
+                        if (!alive || gen != myGen || !isUiAlive()) return@post
+                        sessionId = res.id
+                        if (bmp != null) { qrIv.setImageBitmap(bmp); qrIv.alpha = 1f }
+                        statusTv.text = tr("等待扫码...", "Waiting for scan...")
+                        val task = object : Runnable {
+                            override fun run() {
+                                if (!alive || gen != myGen || sessionId.isEmpty() || !isUiAlive()) return
+                                if (!polling) {
+                                    polling = true
+                                    val sid = sessionId
+                                    runIo {
+                                        try {
+                                            val pr = client.pollVipQr(meta.id, sid)
+                                            main.post {
+                                                polling = false
+                                                if (!alive || gen != myGen || sessionId != sid) return@post
+                                                when (pr.status) {
+                                                    "scanned" -> statusTv.text = tr("已扫码，请在手机上确认登录", "Scanned — confirm on your phone")
+                                                    "expired" -> { sessionId = ""; statusTv.text = tr("二维码已过期，请点击刷新二维码", "QR code expired — tap Refresh QR") }
+                                                    "failed" -> { sessionId = ""; statusTv.text = pr.message.ifEmpty { tr("扫码受限，请改用输入凭据", "QR login blocked — use Enter Credentials") } }
+                                                    "ok" -> {
+                                                        sessionId = ""
+                                                        pr.vips?.let { vips = it }
+                                                        updateHeaderActions()
+                                                        toast(tr("已登录：$name", "Signed in: $name"))
+                                                        dlgRef?.dismiss()
+                                                        showVipDialog()
+                                                    }
+                                                }
+                                            }
+                                        } catch (_: Throwable) {
+                                            main.post { polling = false }
+                                        }
+                                    }
+                                }
+                                if (alive && gen == myGen && sessionId.isNotEmpty()) pollHandler.postDelayed(this, 2000L)
+                            }
+                        }
+                        pollHandler.postDelayed(task, 2000L)
+                    }
+                } catch (e: Throwable) {
+                    main.post {
+                        if (!alive || gen != myGen) return@post
+                        qrIv.alpha = 1f
+                        statusTv.text = e.message ?: tr("获取二维码失败", "Failed to load QR code")
+                    }
+                }
+            }
+        }
+
+        val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        foot.addView(dialogActionPill(tr("刷新二维码", "Refresh QR"), th.text, focusableBorderBg(th.bg, th.line, dp(18), th.accent), 12) { startQr() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        foot.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        foot.addView(dialogActionPill(tr("返回", "Back"), th.text2, focusableBorderBg(th.bg, th.line, dp(18), th.accent)) {
+            dlgRef?.dismiss(); showVipDialog()
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        card.addView(foot)
+
+        val dlg = showCardDialog(card, maxWidthDp = 420, canceledOnTouchOutside = false) {
+            alive = false
+            gen++
+            sessionId = ""
+            pollHandler.removeCallbacksAndMessages(null)
+            if (vipDialog === dlgRef) vipDialog = null
+        }
+        dlgRef = dlg
+        vipDialog = dlg
+        startQr()
+    }
+
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private fun showWebLoginDialog(meta: SourceMeta, name: String) {
+        val th = currentTheme
+        val pollHandler = Handler(Looper.getMainLooper())
+        var dlgRef: Dialog? = null
+        var captured = false
+        var webViewRef: WebView? = null
+        val visitedOrigins = LinkedHashSet<String>()
+
+        fun recordOrigin(rawUrl: String?) {
+            val u = rawUrl?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return
+            val scheme = u.scheme?.lowercase() ?: return
+            val host = u.host?.lowercase() ?: return
+            if ((scheme == "http" || scheme == "https") && host.isNotEmpty()) {
+                visitedOrigins.add("$scheme://$host/")
+                val parts = host.split('.')
+                if (parts.size >= 2) {
+                    visitedOrigins.add("https://${parts.takeLast(2).joinToString(".")}/")
+                }
+            }
+        }
+        val useMobile = meta.mobileUrl.isNotEmpty()
+        val entryUrl = if (useMobile) meta.mobileUrl else meta.loginUrl
+        recordOrigin(meta.loginUrl)
+        recordOrigin(entryUrl)
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBorderBg(th.card, th.line, dp(22))
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        card.addView(dialogHeader(tr("网页登录 · $name", "Web Sign-in · $name"), th, titleSizeSp = 16.5f) { dlgRef?.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+
+        fun extractCapturedCookie(url: String?): String? {
+            recordOrigin(url)
+            val origins = (listOfNotNull(url, meta.loginUrl) + visitedOrigins).distinct()
+            val raw = origins.mapNotNull { cm.getCookie(it) }.joinToString("; ")
+            if (raw.isBlank()) return null
+            val map = LinkedHashMap<String, String>()
+            for (part in raw.split(";")) {
+                val idx = part.indexOf('=')
+                if (idx <= 0) continue
+                val k = part.substring(0, idx).trim()
+                val v = part.substring(idx + 1).trim()
+                if (k.isNotEmpty() && v.isNotEmpty()) map[k] = v
+            }
+            // 兼容酷狗复合 Cookie KuGoo=KugooID=...&t=...
+            val kg = map["KuGoo"]
+            if (!kg.isNullOrEmpty() && (map["userid"].isNullOrEmpty() || map["token"].isNullOrEmpty())) {
+                for (part in kg.split("&")) {
+                    val eq = part.indexOf('=')
+                    if (eq <= 0) continue
+                    val k = part.substring(0, eq).trim().lowercase()
+                    val v = part.substring(eq + 1).trim()
+                    if (v.isEmpty()) continue
+                    if ((k == "kugooid" || k == "userid") && map["userid"].isNullOrEmpty()) map["userid"] = v
+                    if ((k == "t" || k == "token") && map["token"].isNullOrEmpty()) map["token"] = v
+                }
+            }
+            val ready = when {
+                meta.loginNeed.isNotEmpty() -> meta.loginNeed.all { expr ->
+                    expr.split("|").any { part -> !map[part.trim()].isNullOrEmpty() }
+                }
+                meta.loginKeys.isNotEmpty() -> meta.loginKeys.any { !map[it].isNullOrEmpty() }
+                else -> false
+            }
+            if (!ready) return null
+            val pairs = if (meta.loginKeys.isNotEmpty()) {
+                meta.loginKeys.mapNotNull { k -> map[k]?.takeIf { it.isNotEmpty() }?.let { "$k=$it" } }
+            } else {
+                map.entries.map { "${it.key}=${it.value}" }
+            }
+            return pairs.takeIf { it.isNotEmpty() }?.joinToString("; ")
+        }
+
+        fun tryCapture(url: String?, manual: Boolean = false) {
+            if (captured) return
+            val cookie = extractCapturedCookie(url)
+            if (cookie == null) {
+                if (manual) toast(tr("尚未检测到登录凭据，请先完成登录或改用凭据粘贴", "No login credentials detected yet — finish signing in or paste Cookie"))
+                return
+            }
+            captured = true
+            pollHandler.removeCallbacksAndMessages(null)
+            runIo {
+                try {
+                    val updated = client.saveVip(meta.id, cookie)
+                    main.post {
+                        vips = updated
+                        updateHeaderActions()
+                        toast(tr("已登录：$name", "Signed in: $name"))
+                        dlgRef?.dismiss()
+                        showVipDialog()
+                    }
+                } catch (e: Throwable) {
+                    main.post {
+                        captured = false
+                        toast(tr("保存凭据失败：${e.message}", "Failed to save credentials: ${e.message}"))
+                    }
+                }
+            }
+        }
+
+        fun shouldBlockScheme(rawUrl: String?): Boolean {
+            val scheme = rawUrl?.let { runCatching { Uri.parse(it).scheme?.lowercase() }.getOrNull() } ?: return false
+            return scheme !in setOf("http", "https", "about", "blob", "data")
+        }
+
+        val webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            settings.setSupportMultipleWindows(true)
+            settings.javaScriptCanOpenWindowsAutomatically = true
+            if (!useMobile) {
+                settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            }
+            cm.setAcceptThirdPartyCookies(this, true)
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val url = request?.url?.toString()
+                    return shouldBlockScheme(url)
+                }
+                @Deprecated("Deprecated in Java")
+                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                    return shouldBlockScheme(url)
+                }
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    recordOrigin(url)
+                }
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    tryCapture(url)
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
+                    val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                    val popup = WebView(this@PlayerActivity).apply {
+                        webViewClient = object : WebViewClient() {
+                            private fun forward(targetUrl: String?): Boolean {
+                                if (!targetUrl.isNullOrEmpty() && !shouldBlockScheme(targetUrl)) {
+                                    webViewRef?.loadUrl(targetUrl)
+                                }
+                                post { destroy() }
+                                return true
+                            }
+                            override fun shouldOverrideUrlLoading(v: WebView?, request: WebResourceRequest?): Boolean =
+                                forward(request?.url?.toString())
+                            @Deprecated("Deprecated in Java")
+                            override fun shouldOverrideUrlLoading(v: WebView?, url: String?): Boolean =
+                                forward(url)
+                        }
+                    }
+                    transport.webView = popup
+                    resultMsg.sendToTarget()
+                    return true
+                }
+            }
+        }
+        webViewRef = webView
+        cm.removeAllCookies {
+            cm.flush()
+            if (isUiAlive() && webViewRef === webView) {
+                webView.loadUrl(entryUrl)
+            }
+        }
+        val wvHeight = (resources.displayMetrics.heightPixels * 0.68f).toInt().coerceIn(dp(360), dp(620))
+        card.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wvHeight).apply { topMargin = dp(4); bottomMargin = dp(10) })
+
+        val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        foot.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        foot.addView(dialogActionPill(tr("返回", "Back"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent)) {
+            dlgRef?.dismiss(); showVipDialog()
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
+        foot.addView(dialogActionPill(tr("我已登录", "Read Cookie"), th.accentFg, focusableBg(th.accent, dp(18), th.text), 15) {
+            tryCapture(webViewRef?.url, manual = true)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        card.addView(foot)
+
+        val pollTask = object : Runnable {
+            override fun run() {
+                if (captured || !isUiAlive()) return
+                tryCapture(webViewRef?.url)
+                if (!captured) pollHandler.postDelayed(this, 1500L)
+            }
+        }
+        pollHandler.postDelayed(pollTask, 1500L)
+
+        val dlg = showCardDialog(card, maxWidthDp = 720, widthRatio = 0.96f, canceledOnTouchOutside = false) {
+            captured = true
+            pollHandler.removeCallbacksAndMessages(null)
+            webViewRef?.destroy()
+            webViewRef = null
+            if (vipDialog === dlgRef) vipDialog = null
+        }
+        dlgRef = dlg
+        vipDialog = dlg
+    }
+
+
+
+
+
+    // MARK: - Search & Data Loading
+
+    private fun performSearch() {
+        hideKeyboard()
+        val q = searchEt.text.toString()
+        when (activeTab) {
+            "online" -> {
+                onlineQueryText = q
+                if (q.isEmpty()) {
+                    onlineSearchMode = false
+                    invalidateOnlineRequests()
+                    keepOrLoadFirstBoardForSource()
+                    return
+                }
+                recordSearchHistory(q)
+                val req = beginOnlineRequest("search", q, selectedSource, "")
+                boardLoading = true
+                boardLoadingMore = false
+                boardHasMore = false
+                boardError = null
+                onlineSearchMode = true
+                renderOnlineTab()
+                runIo {
+                    try {
+                        val res = client.searchOnlineDetailed(q, req.source, 25)
+                        main.post {
+                            if (!isOnlineRequestActive(req)) return@post
+                            boardLoading = false
+                            boardError = null
+                            onlineSearchMode = true
+                            onlineTracks = res.tracks
+                            boardRawOffset = res.tracks.size
+                            if (activeTab == "online") renderOnlineTab()
+                            if (res.incompleteSources.isNotEmpty()) {
+                                val names = res.incompleteSources.joinToString(tr("、", ", ")) { features.sourceShortName(it) }
+                                toast(tr("部分音源超时，已展示其余结果（$names）", "Some sources timed out ($names)"))
+                            }
+                        }
+                    } catch (e: Throwable) {
+                        main.post {
+                            if (!isOnlineRequestActive(req)) return@post
+                            boardLoading = false
+                            noteRemoteError(e)
+                            toast(tr("搜索失败：${e.message}", "Search failed: ${e.message}"))
+                            if (activeTab == "online") renderOnlineTab()
+                        }
+                    }
+                }
+            }
+            "library" -> {
+                localQueryText = q
+                loadLocalPage(reset = true)
+            }
+            "podcast" -> {
+                podcastQueryText = q
+                if (q.isEmpty()) {
+                    podcastSearchMode = false
+                    podcastSearchResults = emptyList()
+                    invalidatePodcastRequests()
+                    if (features.feedIsRemote("podcast", podcastSourceMode) && podcastListFeeds.isEmpty()) loadPodcastBoard(activePodcastBoardId) else renderPodcastTab()
+                    return
+                }
+                val req = beginPodcastRequest("search", q, podcastSourceMode, "")
+                podcastSearchMode = true
+                podcastInEpisodes = false
+                podcastLoading = true
+                podcastSearchResults = emptyList()
+                renderPodcastTab()
+                runIo {
+                    try {
+                        val res = client.resolvePodcastInput(q, podcastCountry)
+                        main.post {
+                            if (!isPodcastRequestActive(req)) return@post
+                            podcastLoading = false
+                            when (res.mode) {
+                                "list" -> {
+                                    var added = 0
+                                    for (f in res.list) if (!isPodcastSubscribed(f.url)) { userStore.togglePodcastSub(f); added++ }
+                                    podcastQueryText = ""
+                                    setSearchTextSilently("")
+                                    podcastSearchResults = res.list
+                                    toast(tr("已导入 ${res.list.size} 个播客（新增 $added 个收藏）", "Imported ${res.list.size} podcasts ($added saved)"))
+                                }
+                                "single" -> {
+                                    val feed = res.feed ?: return@post
+                                    if (!isPodcastSubscribed(feed.url)) togglePodcastSub(feed)
+                                    podcastQueryText = ""
+                                    setSearchTextSilently("")
+                                    podcastSearchMode = false
+                                    podcastSearchResults = emptyList()
+                                    selectedPodcast = feed
+                                    podcastInEpisodes = true
+                                    podcastEpisodes = res.episodes
+                                }
+                                else -> {
+                                    userStore.recordPodcastSearch(q)
+                                    podcastSearchResults = res.list
+                                    if (res.list.isEmpty()) toast(tr("未发现相关播客", "No matching podcasts found"))
+                                }
+                            }
+                            if (activeTab == "podcast") renderPodcastTab()
+                        }
+                    } catch (e: Throwable) {
+                        main.post {
+                            if (!isPodcastRequestActive(req)) return@post
+                            podcastLoading = false
+                            noteRemoteError(e)
+                            if (activeTab == "podcast") renderPodcastTab()
+                            toast(tr("操作失败：${e.message}", "Failed: ${e.message}"))
+                        }
+                    }
+                }
+            }
+            "radio" -> {
+                radioQueryText = q
+                if (q.isEmpty()) {
+                    radioSearchMode = false
+                    invalidateRadioRequests()
+                    renderRadioTab()
+                    return
+                }
+                val req = beginRadioRequest("search", q, radioSourceMode, "")
+                radioSearchMode = true
+                radioLoading = true
+                radioSearchResults = emptyList()
+                renderRadioTab()
+                runIo {
+                    try {
+                        val res = client.resolveRadioInput(q, radioCountry)
+                        main.post {
+                            if (!isRadioRequestActive(req)) return@post
+                            radioLoading = false
+                            when (res.mode) {
+                                "list" -> {
+                                    res.list.forEach { userStore.addRadioSub(it) }
+                                    radioQueryText = ""
+                                    setSearchTextSilently("")
+                                    radioSearchResults = res.list
+                                    toast(tr("已导入并收藏 ${res.list.size} 个电台", "Imported & saved ${res.list.size} stations"))
+                                }
+                                "single" -> {
+                                    val item = res.list.firstOrNull() ?: return@post
+                                    userStore.addRadioSub(item)
+                                    radioQueryText = ""
+                                    setSearchTextSilently("")
+                                    radioSearchMode = false
+                                    switchTab("mine")
+                                    mineMode = "radios"
+                                    userStore.setMineTab("radios")
+                                    renderMineTab()
+                                    toast(tr("已添加电台：${item.title}", "Added radio: ${item.title}"))
+                                    return@post
+                                }
+                                else -> {
+                                    userStore.recordRadioSearch(q)
+                                    radioSearchResults = res.list
+                                    if (res.list.isEmpty()) toast(tr("未发现相关电台", "No matching stations found"))
+                                }
+                            }
+                            if (activeTab == "radio") renderRadioTab()
+                        }
+                    } catch (e: Throwable) {
+                        main.post {
+                            if (!isRadioRequestActive(req)) return@post
+                            radioLoading = false
+                            noteRemoteError(e)
+                            if (activeTab == "radio") renderRadioTab()
+                            toast(tr("操作失败：${e.message}", "Failed: ${e.message}"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun keepOrLoadFirstBoardForSource() {
+        val visible = if (selectedSource.isEmpty()) boards else boards.filter { it.source == selectedSource }
+        if (visible.any { it.id == activeBoardId }) {
+            loadBoard(activeBoardId)
+        } else {
+            visible.firstOrNull()?.let { loadBoard(it.id) } ?: renderOnlineTab()
+        }
+    }
+
+    private fun loadBoard(boardId: String) {
+        activeBoardId = boardId
+        onlineSearchMode = false
+        boardLoadingMore = false
+        boardLoading = true
+        boardError = null
+        val req = beginOnlineRequest("board", "", selectedSource, boardId)
+        renderOnlineTab()
+        runIo {
+            try {
+                val res = client.fetchBoardTracksPage(boardId, BOARD_PAGE_SIZE, 0)
+                val rawList = res.tracks
+                main.post {
+                    if (!isOnlineRequestActive(req)) return@post
+                    boardLoading = false
+                    boardError = null
+                    onlineTracks = rawList.distinctBy { it.key }
+                    boardRawOffset = rawList.size
+                    boardHasMore = res.hasMore && boardRawOffset < 500
+                    if (activeTab == "online") renderOnlineTab()
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    if (!isOnlineRequestActive(req)) return@post
+                    boardLoading = false
+                    boardHasMore = false
+                    boardError = e.message ?: tr("加载失败", "Load failed")
+                    noteRemoteError(e)
+                    if (activeTab == "online") renderOnlineTab()
+                }
+            }
+        }
+    }
+
+    private fun loadMoreBoard() {
+        if (onlineSearchMode || !boardHasMore || boardLoadingMore || activeBoardId.isEmpty() || boardRawOffset >= 500) return
+        val baseReq = activeOnlineReq ?: return
+        if (baseReq.mode != "board" || baseReq.targetId != activeBoardId || baseReq.source != selectedSource) return
+        val bid = activeBoardId
+        val offset = boardRawOffset
+        boardLoadingMore = true
+        runIo {
+            try {
+                val res = client.fetchBoardTracksPage(bid, BOARD_PAGE_SIZE, offset)
+                val page = res.tracks
+                main.post {
+                    if (!isOnlineRequestActive(baseReq)) return@post
+                    boardLoadingMore = false
+                    val existing = onlineTracks.mapTo(HashSet()) { it.key }
+                    val fresh = page.filter { existing.add(it.key) }
+                    onlineTracks = onlineTracks + fresh
+                    // 服务端翻页偏移记原始返回数，不按去重后条数
+                    boardRawOffset += page.size
+                    boardHasMore = res.hasMore && boardRawOffset < 500
+                    if (activeTab == "online") renderOnlineTab()
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    if (!isOnlineRequestActive(baseReq)) return@post
+                    boardLoadingMore = false
+                    toast(tr("加载更多榜单失败：${e.message}", "Failed to load more: ${e.message}"))
+                }
+            }
+        }
+    }
+
+    private fun playLocalFrom(index: Int) {
+        val snapshot = localTracks.toList()
+        if (index !in snapshot.indices) return
+        val dirSnap = selectedLocalDir
+        val querySnap = localQueryText
+        val totalSnap = localTotal
+        val revSnap = localReqRev
+        val startOffset = maxOf(localRawOffset, snapshot.size)
+        playTracks(snapshot, index)
+        if (startOffset >= totalSnap) return
+        val eng = playerService?.engine ?: return
+        val sessionSeq = eng.playSeq
+        runIo {
+            var offset = startOffset
+            while (offset < totalSnap) {
+                if (eng.playSeq != sessionSeq || localReqRev != revSnap) break
+                val page = try {
+                    client.fetchLocalDetailed(dir = dirSnap, query = querySnap, offset = offset, limit = 200, includeDirs = false).tracks
+                } catch (_: Throwable) {
+                    break
+                }
+                if (page.isEmpty()) break
+                main.post { eng.appendQueue(page, sessionSeq) }
+                offset += page.size
+            }
+        }
+    }
+
+    private fun recordSearchHistory(query: String) {
+        userStore.recordSearch(query).onFailure {
+            toast(tr("保存搜索历史失败：${it.message}", "Failed to save search history: ${it.message}"))
+        }
+    }
+
+    private fun currentSearchHistory(): List<String> = when (activeTab) {
+        "online" -> userStore.getSearchHistory()
+        "podcast" -> if (podcastInEpisodes) emptyList() else userStore.getPodcastHistory()
+        "radio" -> userStore.getRadioHistory()
+        else -> emptyList()
+    }
+
+    private fun clearActiveSearchHistory() {
+        when (activeTab) {
+            "podcast" -> userStore.clearPodcastHistory()
+            "radio" -> userStore.clearRadioHistory()
+            else -> userStore.clearSearchHistory().onFailure {
+                toast(tr("清空搜索历史失败：${it.message}", "Failed to clear search history: ${it.message}"))
+            }
+        }
+    }
+
+    /** 对齐 Web / macOS / iOS：搜索框为空聚焦或点击时下拉展示历史关键词与「清空历史」，不抢占输入焦点。 */
+    private fun showSearchHistoryDropdown() {
+        if (!isUiAlive() || searchBarBox.visibility != View.VISIBLE || searchEt.text.toString().isNotEmpty()) return
+        if (searchHistoryPopupOpen && activeDropdown?.isShowing == true) return
+        val history = currentSearchHistory()
+        if (history.isEmpty()) return
+        val entries = ArrayList<DropEntry>(history.size + 2)
+        for (kw in history) {
+            entries.add(DropEntry(kw, icon = MuzikoIcons.Kind.CLOCK) {
+                setSearchTextSilently(kw)
+                performSearch()
+            })
+        }
+        entries.add(DropEntry("", isDivider = true))
+        entries.add(DropEntry(tr("清空历史", "Clear history"), icon = MuzikoIcons.Kind.TRASH, muted = true) {
+            clearActiveSearchHistory()
+        })
+        showDropdownPopup(searchEt, entries, alignRight = false, focusable = false, matchAnchorWidth = true)
+        searchHistoryPopupOpen = true
+    }
+
+
+    private fun isPodcastSubscribed(url: String): Boolean = userStore.isPodcastSubscribed(url)
+
+    private fun togglePodcastSub(feed: PodcastFeed) {
+        userStore.togglePodcastSub(feed)
+            .onSuccess { nowSubscribed ->
+                toast(if (nowSubscribed) tr("已收藏播客：${feed.name}", "Saved podcast: ${feed.name}") else tr("已取消收藏：${feed.name}", "Removed podcast: ${feed.name}"))
+            }
+            .onFailure { e -> toast(tr("保存订阅失败：${e.message}", "Failed to save subscription: ${e.message}")) }
+        if (activePodcastBoardId == "mine" && !podcastInEpisodes) {
+            podcastListFeeds = myPodcastFeeds()
+        }
+    }
+
+    private fun myPodcastFeeds(): List<PodcastFeed> {
+        val seen = HashSet<String>()
+        val out = ArrayList<PodcastFeed>()
+        for (f in podcastFeeds + userStore.getPodcastSubs()) {
+            val key = f.url.ifEmpty { f.id }
+            if (seen.add(key)) out.add(f)
+        }
+        return out
+    }
+
+    private fun loadPodcastBoard(genreId: String) {
+        activePodcastBoardId = genreId
+        podcastSearchMode = false
+        podcastSearchResults = emptyList()
+        podcastInEpisodes = false
+        if (genreId == "mine") {
+            invalidatePodcastRequests()
+            podcastListFeeds = myPodcastFeeds()
+            renderPodcastTab()
+            return
+        }
+        val req = beginPodcastRequest("board", "", podcastSourceMode, genreId)
+        podcastLoading = true
+        podcastListFeeds = emptyList()
+        renderPodcastTab()
+        runIo {
+            try {
+                val res = client.fetchPodcastBoards(genre = genreId, limit = 20, country = podcastCountry)
+                main.post {
+                    if (!isPodcastRequestActive(req)) return@post
+                    podcastLoading = false
+                    if (res.boards.isNotEmpty()) podcastBoards = res.boards
+                    podcastListFeeds = res.feeds
+                    if (activeTab == "podcast" && !podcastInEpisodes) renderPodcastTab()
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    if (!isPodcastRequestActive(req)) return@post
+                    podcastLoading = false
+                    noteRemoteError(e)
+                    toast(tr("加载播客榜单失败：${e.message}", "Failed to load podcasts: ${e.message}"))
+                    if (activeTab == "podcast" && !podcastInEpisodes) renderPodcastTab()
+                }
+            }
+        }
+    }
+
+    private fun enterPodcastChannel(feed: PodcastFeed) {
+        val req = beginPodcastRequest("episodes", "", podcastSourceMode, feed.url.ifEmpty { feed.id })
+        selectedPodcast = feed
+        podcastInEpisodes = true
+        podcastLoading = true
+        podcastError = null
+        podcastEpisodes = emptyList()
+        renderPodcastTab()
+        animatePanelEnter(listCardWrap, fromRight = true)
+        val podSrc = if (feed.id == "sub") "my" else podcastSourceMode
+        val podCountry = if (podSrc == features.feedRegionId("podcast")) podcastCountry else ""
+        runIo {
+            try {
+                val eps = client.fetchPodcastEpisodes(feed).map { ep ->
+                    ep.copy(
+                        source = ep.source.ifEmpty { podSrc },
+                        country = ep.country.ifEmpty { podCountry }
+                    )
+                }
+                main.post {
+                    if (!isPodcastRequestActive(req)) return@post
+                    podcastLoading = false
+                    podcastError = null
+                    if (eps.isEmpty()) { podcastListFeeds = podcastListFeeds.filterNot { it.url == feed.url }; podcastFeeds = podcastFeeds.filterNot { it.url == feed.url }; leavePodcastChannel(); toast(tr("该播客暂无内容，已隐藏", "No episodes found, hidden")); return@post }
+                    podcastEpisodes = eps
+                    if (activeTab == "podcast" && podcastInEpisodes) renderPodcastTab()
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    if (!isPodcastRequestActive(req)) return@post
+                    podcastLoading = false
+                    podcastError = e.message ?: tr("网络请求失败", "Network request failed")
+                    noteRemoteError(e)
+                    if (activeTab == "podcast" && podcastInEpisodes) renderPodcastTab()
+                }
+            }
+        }
+    }
+
+    private fun leavePodcastChannel() {
+        invalidatePodcastRequests()
+        podcastInEpisodes = false
+        if (activePodcastBoardId == "mine") podcastListFeeds = myPodcastFeeds()
+        renderPodcastTab()
+        animatePanelEnter(listCardWrap, fromRight = false)
+    }
+
+    private fun isPodcastEpisodeFinished(ep: TrackItem): Boolean = playedKeys.contains(ep.key)
+
+    private fun createPodcastFeedRowView(): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            setPadding(dp(10), dp(10), dp(8), dp(10))
+        }
+        val cover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+        }
+        row.addView(cover, LinearLayout.LayoutParams(dp(46), dp(46)).apply { rightMargin = dp(11) })
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(TextView(this).apply { textSize = 14.5f; setTypeface(null, Typeface.BOLD); maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        col.addView(TextView(this).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // 来源标签胶囊（精选 / 播客）
+        row.addView(TextView(this).apply {
+            textSize = 10.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+            visibility = View.GONE
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) })
+        row.addView(ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = tr("收藏播客", "Save podcast")
+        }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { leftMargin = dp(4) })
+        return row
+    }
+
+    private fun bindPodcastFeedRow(row: LinearLayout, feed: PodcastFeed) {
+        val th = currentTheme
+        val cover = row.getChildAt(0) as ImageView
+        val col = row.getChildAt(1) as LinearLayout
+        val titleTv = col.getChildAt(0) as TextView
+        val subTv = col.getChildAt(1) as TextView
+        val tagTv = row.getChildAt(2) as TextView
+        val subBtn = row.getChildAt(3) as ImageView
+
+        val rowKey = (th.card.toLong() shl 32) or (th.accent.toLong() and 0xFFFFFFFFL)
+        if (row.tag != rowKey) { row.tag = rowKey; row.background = focusableBg(th.card, dp(14), th.accent) }
+        cover.background = roundRect(th.cardHover, dp(10))
+        ImageLoader.loadWithFallback(feed.pic, cover, MuzikoIcons.drawable(MuzikoIcons.Kind.PODCAST, th.text3, dp(20)))
+        titleTv.text = feed.name
+        titleTv.setTextColor(th.text)
+        subTv.text = feed.category.ifEmpty { tr("播客频道", "Podcast") }
+        subTv.setTextColor(th.text2)
+
+        val badge = features.podcastSourceLabel(feed.source.ifEmpty { podcastSourceMode })
+        if (badge.isNotEmpty()) {
+            tagTv.visibility = View.VISIBLE
+            tagTv.text = badge
+            tagTv.setTextColor(th.text2)
+            if (tagTv.tag != th.cardHover) { tagTv.tag = th.cardHover; tagTv.background = roundRect(th.cardHover, dp(7)) }
+        } else {
+            tagTv.visibility = View.GONE
+        }
+
+        val subbed = isPodcastSubscribed(feed.url)
+        bindHeartIcon(subBtn, subbed, th, sizeDp = 17)
+        subBtn.setOnClickListener {
+            animatePop(subBtn)
+            togglePodcastSub(feed)
+            podcastFeedAdapter.notifyDataSetChanged()
+            if (showingMinePodcasts) minePodcastAdapter.notifyDataSetChanged()
+        }
+    }
+
+    private fun playTracks(list: List<TrackItem>, index: Int) {
+        requestNotificationPermOnce()
+        val eng = playerService?.engine ?: return
+        val rebasedList = list
+        val track = rebasedList.getOrNull(index) ?: return
+        val savedSec = userStore.getProgressSec(track.key)
+        val resumeMs = if (savedSec > 3.0) (savedSec * 1000.0).toInt() else 0
+        eng.playList(rebasedList, index, resumeMs)
+        if (resumeMs > 3000) toast(tr("已自动续播至 ${formatSec(resumeMs / 1000)}", "Resumed at ${formatSec(resumeMs / 1000)}"))
+    }
+
+    private fun isTrackFavorited(track: TrackItem): Boolean = when (track.kind) {
+        "radio" -> userStore.isRadioSubscribed(track)
+        "podcast" -> userStore.isPodcastEpisodeFavorited(track.key)
+        else -> userStore.isFavorite(track.key)
+    }
+
+    private fun toggleFavorite(track: TrackItem) {
+        runIo {
+            val res = if (track.kind == "radio") userStore.toggleRadioSub(track) else userStore.toggleFavorite(track)
+            main.post {
+                res.onSuccess { nowFav ->
+                    val label = if (track.kind == "radio") tr("电台", " radio") else ""
+                    toast(if (nowFav) tr("已收藏${label}：${track.title}", "Favorited${label}: ${track.title}") else tr("已取消收藏${label}：${track.title}", "Removed favorite${label}: ${track.title}"))
+                }.onFailure { e ->
+                    toast(tr("保存收藏失败：${e.message}", "Favorite failed: ${e.message}"))
+                }
+            }
+        }
+    }
+
+    private fun openNowPlaying(initialPanel: Int = 0) {
+        val eng = playerService?.engine ?: return
+        if (eng.currentTrack == null && eng.queue.isEmpty()) return
+        nowPlayingDialog?.dismiss()
+        val prevFocus = currentFocus
+        nowPlayingDialog = NowPlayingDialog(
+            ctx = this,
+            engine = eng,
+            themeProvider = { currentTheme },
+            isFavorite = { isTrackFavorited(it) },
+            onToggleFavorite = { toggleFavorite(it) },
+            onAddToPlaylist = { showPickOrCreatePlaylistDialog(it) },
+            onToast = { toast(it) },
+            onDownload = if (features.canWriteLibrary) ({ track: TrackItem -> enqueueDownloads(listOf(track)) }) else null,
+            onDeleteLocal = if (features.canWriteLibrary) ({ track: TrackItem -> confirmDeleteLocalTrack(track) }) else null,
+            onBatchDownloadQueue = if (features.canWriteLibrary) ({ enqueueDownloads(eng.queue) }) else null,
+            initialPanel = initialPanel
+        ).also {
+            it.setOnDismissListener {
+                restoreListFocusPending = true
+                if (prevFocus != null && prevFocus.isAttachedToWindow && prevFocus.isFocusable) {
+                    prevFocus.post { prevFocus.requestFocus() }
+                } else {
+                    restoreFocusAfterRefresh()
+                }
+            }
+            it.show()
+        }
+    }
+
+    private fun confirmDeleteLocalTrack(track: TrackItem) {
+        val rel = track.localFile
+        if (rel.isEmpty() || !features.canWriteLibrary) return
+        showConfirmDialog(
+            tr("删除曲目", "Delete Track"),
+            tr("确定永久删除「${track.title}」？此操作不可撤销。", "Permanently delete \"${track.title}\"? This cannot be undone."),
+            tr("删除", "Delete"),
+            currentTheme
+        ) {
+            runIo {
+                try {
+                    client.deleteLocalTrack(rel)
+                    main.post {
+                        playerService?.engine?.let { eng ->
+                            val idx = eng.queue.indexOfFirst { it.key == track.key }
+                            if (idx >= 0) eng.removeFromQueue(idx)
+                        }
+                        nowPlayingDialog?.takeIf { it.isShowing }?.refresh()
+                        loadedTabs.remove("library")
+                        localDirs = emptyList()
+                        localDirCounts = emptyMap()
+                        loadLocalPage(reset = true)
+                        toast(tr("已删除：${track.title}", "Deleted: ${track.title}"))
+                    }
+                } catch (e: Throwable) {
+                    main.post {
+                        toast(tr("删除失败：${e.message}", "Delete failed: ${e.message}"))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun updateMiniPlayer() {
+        val th = currentTheme
+        val eng = playerService?.engine
+        val track = eng?.currentTrack
+        val prevVis = miniBar.visibility
+        if (track == null) {
+            lastMiniVisualSig = ""; lastMiniPosSec = -1; lastMiniDurSec = -2
+            syncBreathing(miniPlayBtn, false)
+            miniBar.visibility = View.GONE
+            if (prevVis != View.GONE) syncDockLayout()
+            return
+        }
+        miniBar.visibility = View.VISIBLE
+        if (prevVis != View.VISIBLE) syncDockLayout()
+        val isFav = isTrackFavorited(track)
+        val visualSig = "${track.key}|${track.pic}|${track.isLive}|${eng.isPlaying}|${eng.isBuffering}|$isFav|${th.id}"
+        if (visualSig != lastMiniVisualSig) {
+            lastMiniVisualSig = visualSig; lastMiniPosSec = -1; lastMiniDurSec = -2
+            miniTitle.text = track.title
+            miniSub.text = track.playerSubtitle
+            miniSub.setTextColor(th.text2)
+            miniLiveBadge.visibility = if (track.isLive) View.VISIBLE else View.GONE
+            miniProgressRow.visibility = if (track.isLive) View.GONE else View.VISIBLE
+            bindHeartIcon(miniFavBtn, isFav, th, sizeDp = 19)
+            val showPause = eng.isPlaying || eng.isBuffering
+            miniPlayBtn.setImageDrawable(
+                MuzikoIcons.drawable(
+                    if (showPause) MuzikoIcons.Kind.PAUSE else MuzikoIcons.Kind.PLAY,
+                    th.accentFg,
+                    dp(17)
+                )
+            )
+            syncBreathing(miniPlayBtn, eng.isBuffering)
+            val fallbackKind = when (track.kind) {
+                "podcast" -> MuzikoIcons.Kind.PODCAST
+                "radio" -> MuzikoIcons.Kind.RADIO
+                else -> MuzikoIcons.Kind.LIBRARY
+            }
+            ImageLoader.loadWithFallback(track.pic, miniCover, MuzikoIcons.drawable(fallbackKind, th.text3, dp(18)))
+        }
+        if (nowPlayingDialog?.isShowing == true) return
+        if (!track.isLive) {
+            val posSec = (eng.currentPositionMs / 1000).coerceAtLeast(0)
+            val durSec = if (eng.durationMs > 0) eng.durationMs / 1000 else -1
+            if (posSec != lastMiniPosSec) { lastMiniPosSec = posSec; miniElapsedTv.text = formatSec(posSec) }
+            if (durSec != lastMiniDurSec) { lastMiniDurSec = durSec; miniDurationTv.text = if (durSec >= 0) formatSec(durSec) else "--:--" }
+            miniProgress.progress = if (eng.durationMs > 0) {
+                ((eng.currentPositionMs.toLong() * 1000L) / eng.durationMs).toInt().coerceIn(0, 1000)
+            } else 0
+        }
+    }
+
+    // MARK: - 曲目行（对标 Web / Apple：VIP 胶囊 + 收藏 ♡ + 加队列 ＋/✓ + 播放 ▶，自建歌单保留 ✕）
+
+    private class TrackRowHolder(
+        val cover: ImageView,
+        val titleTv: TextView,
+        val subTv: TextView,
+        val vipTv: TextView,
+        val tagTv: TextView,
+        val favIv: ImageView,
+        val qIv: ImageView,
+        val playIv: ImageView,
+        val removeTv: TextView,
+        var rowBgKey: Long = Long.MIN_VALUE,
+        var coverBgKey: Int = Int.MIN_VALUE,
+        var vipBgKey: Int = Int.MIN_VALUE,
+        var tagBgKey: Int = Int.MIN_VALUE,
+        var qKey: Long = -1L,
+        var playKey: Long = -1L
+    )
+
+    private fun createTrackRowView(): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            setPadding(dp(10), dp(9), dp(8), dp(9))
+        }
+        val cover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+        }
+        row.addView(cover, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(11) })
+
+        val titleTv = TextView(this).apply { textSize = 14f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        val subTv = TextView(this).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(titleTv)
+            addView(subTv)
+        }
+        row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        // VIP 状态胶囊（默认隐藏）
+        val vipTv = TextView(this).apply {
+            textSize = 10f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+            visibility = View.GONE
+        }
+        row.addView(vipTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(4); rightMargin = dp(2) })
+        // 来源标签胶囊（对齐 Web/macOS）
+        val tagTv = TextView(this).apply {
+            textSize = 10.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+            visibility = View.GONE
+        }
+        row.addView(tagTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(4); rightMargin = dp(2) })
+        // 收藏矢量图标（避免系统把 ♥ 渲染成彩色 Emoji 红心）
+        val favIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER }
+        row.addView(favIv, LinearLayout.LayoutParams(dp(30), dp(30)))
+        // 加队列矢量图标（对齐 Web ＋ / ✓）
+        val qIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER }
+        row.addView(qIv, LinearLayout.LayoutParams(dp(30), dp(30)))
+        // 播放 ▶ / 播放中三柱频谱（对标 Web）
+        val playIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER }
+        row.addView(playIv, LinearLayout.LayoutParams(dp(30), dp(30)))
+        // 自建歌单移出 ✕（默认隐藏）
+        val removeTv = TextView(this).apply { text = "✕"; textSize = 13f; gravity = Gravity.CENTER; setPadding(dp(7), dp(6), dp(7), dp(6)); visibility = View.GONE }
+        row.addView(removeTv)
+        row.tag = TrackRowHolder(cover, titleTv, subTv, vipTv, tagTv, favIv, qIv, playIv, removeTv)
+        return row
+    }
+
+    private fun bindTrackRow(row: LinearLayout, item: TrackItem, position: Int) {
+        val th = currentTheme
+        val h = row.tag as TrackRowHolder
+        val cover = h.cover
+        val titleTv = h.titleTv
+        val subTv = h.subTv
+        val vipTv = h.vipTv
+        val tagTv = h.tagTv
+        val favIv = h.favIv
+        val qIv = h.qIv
+        val playIv = h.playIv
+        val removeTv = h.removeTv
+
+        val eng = playerService?.engine
+        val active = eng?.currentTrack?.key == item.key
+        val inQueue = eng?.queue?.any { it.key == item.key } == true
+        val fav = isTrackFavorited(item)
+        val rowBg = if (active) th.accentSoft else th.card
+        val rowBgKey = (rowBg.toLong() shl 32) or (th.accent.toLong() and 0xFFFFFFFFL)
+        if (h.rowBgKey != rowBgKey) { h.rowBgKey = rowBgKey; row.background = focusableBg(rowBg, dp(14), th.accent) }
+        if (h.coverBgKey != th.cardHover) { h.coverBgKey = th.cardHover; cover.background = roundRect(th.cardHover, dp(10)) }
+        val fallbackKind = when (item.kind) {
+            "podcast" -> MuzikoIcons.Kind.PODCAST
+            "radio" -> MuzikoIcons.Kind.RADIO
+            else -> MuzikoIcons.Kind.LIBRARY
+        }
+        ImageLoader.loadWithFallback(item.pic, cover, MuzikoIcons.drawable(fallbackKind, th.text3, dp(18)))
+
+        titleTv.text = item.title
+        titleTv.setTextColor(if (active) th.accent else th.text)
+        titleTv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+
+        val resume = progressMap[item.key] ?: 0.0
+        val resumeText = when {
+            item.kind == "podcast" && isPodcastEpisodeFinished(item) -> tr(" · 已听", " · Played")
+            resume > 3.0 -> tr(" · 续播 ${formatSec(resume.toInt())}", " · Resume ${formatSec(resume.toInt())}")
+            else -> ""
+        }
+        subTv.text = "${item.subtitle}$resumeText"
+        subTv.setTextColor(th.text2)
+
+        if (item.vipTag.isNotEmpty()) {
+            val unlocked = item.vipPlayable || vips.any { it.platform.equals(item.source, ignoreCase = true) && it.loggedIn && it.tokenState != "invalid" }
+            vipTv.visibility = View.VISIBLE
+            vipTv.text = if (unlocked) tr("已解锁", "Unlocked") else item.vipTag
+            val vipBg = if (unlocked) Color.argb(40, 245, 158, 11) else th.line
+            vipTv.setTextColor(if (unlocked) Color.parseColor(if (th.isDark) "#FBBF24" else "#B45309") else th.text3)
+            if (h.vipBgKey != vipBg) { h.vipBgKey = vipBg; vipTv.background = roundRect(vipBg, dp(6)) }
+        } else {
+            vipTv.visibility = View.GONE
+        }
+
+        val badge = if (item.kind == "library") "" else item.sourceLabel
+        if (badge.isNotEmpty()) {
+            tagTv.visibility = View.VISIBLE
+            tagTv.text = badge
+            tagTv.setTextColor(th.text2)
+            if (h.tagBgKey != th.cardHover) { h.tagBgKey = th.cardHover; tagTv.background = roundRect(th.cardHover, dp(7)) }
+        } else {
+            tagTv.visibility = View.GONE
+        }
+
+        bindHeartIcon(favIv, fav, th, sizeDp = 17)
+        favIv.setOnClickListener { animatePop(favIv); toggleFavorite(item) }
+
+        val qColor = if (inQueue) th.accent else th.text3
+        val qKey = (if (inQueue) 1L else 0L) shl 32 or (qColor.toLong() and 0xFFFFFFFFL)
+        if (h.qKey != qKey) {
+            h.qKey = qKey
+            qIv.setImageDrawable(MuzikoIcons.drawable(if (inQueue) MuzikoIcons.Kind.CHECK else MuzikoIcons.Kind.PLUS, qColor, dp(15)))
+        }
+        qIv.contentDescription = if (inQueue) tr("移出队列", "Remove from queue") else tr("加入队列", "Add to queue")
+        qIv.setOnClickListener {
+            animatePop(qIv)
+            val added = playerService?.engine?.toggleQueueItem(item) ?: false
+            toast(if (added) tr("已加入队列：${item.title}", "Added to queue: ${item.title}") else tr("已移出队列：${item.title}", "Removed from queue: ${item.title}"))
+            trackAdapter.notifyDataSetChanged()
+            if (showingMinePodcasts) minePodcastAdapter.notifyDataSetChanged()
+        }
+
+        val isRowPlaying = active && (eng?.isPlaying == true || eng?.isBuffering == true)
+        val playKey = (if (isRowPlaying) 1L else 0L) shl 32 or ((if (active) th.accent else th.text3).toLong() and 0xFFFFFFFFL)
+        if (h.playKey != playKey) {
+            h.playKey = playKey
+            playIv.clearAnimation()
+            playIv.background = null
+            playIv.setImageDrawable(MuzikoIcons.drawable(if (isRowPlaying) MuzikoIcons.Kind.PLAYING_BARS else MuzikoIcons.Kind.PLAY, if (active) th.accent else th.text3, dp(15)))
+        }
+        playIv.setOnClickListener {
+            if (active) eng?.togglePlayPause()
+            else {
+                requestNotificationPermOnce()
+                eng?.playNowTopPriority(item)
+            }
+        }
+
+        val plId = activePlaylistIdForRows
+        if (plId != null) {
+            removeTv.visibility = View.VISIBLE
+            removeTv.setTextColor(th.text3)
+            removeTv.setOnClickListener {
+                runIo {
+                    val res = userStore.removeFromPlaylist(plId, item.key)
+                    main.post {
+                        res.onSuccess { toast(tr("已从歌单移出：${item.title}", "Removed from playlist: ${item.title}")) }
+                            .onFailure { e -> toast(tr("移出失败：${e.message}", "Remove failed: ${e.message}")) }
+                    }
+                }
+            }
+        } else {
+            removeTv.visibility = View.GONE
+        }
+    }
+
+    private fun showCreateAndAddPlaylistDialog(track: TrackItem) {
+        showInputDialog(tr("加入歌单", "Add to Playlist"), message = tr("输入新歌单名称，创建并将「${track.title}」加入", "Enter a playlist name to create and add \"${track.title}\""), hint = tr("新歌单名称", "New playlist name"), confirmText = tr("新建并加入", "Create & Add")) { name ->
+            runIo {
+                userStore.createPlaylist(name).onSuccess { pl ->
+                    userStore.addToPlaylist(pl.id, track)
+                    main.post { toast(tr("已加入歌单：${pl.name}", "Added to playlist: ${pl.name}")) }
+                }.onFailure { e -> main.post { toast(tr("创建歌单失败：${e.message}", "Failed to create playlist: ${e.message}")) } }
+            }
+        }
+    }
+
+    private fun showPickOrCreatePlaylistDialog(track: TrackItem) {
+        val snapshot = playlists.filterNot { UserStore.isBuiltinPlaylist(it.id) }
+        if (snapshot.isEmpty()) {
+            showCreateAndAddPlaylistDialog(track)
+            return
+        }
+        val th = currentTheme
+        var dlgRef: Dialog? = null
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBorderBg(th.card, th.line, dp(22))
+            setPadding(dp(20), dp(18), dp(20), dp(16))
+        }
+        card.addView(dialogHeader(tr("加入歌单", "Add to Playlist"), th, bottomPadDp = 10) { dlgRef?.dismiss() })
+        val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (pl in snapshot) {
+            val row = TextView(this).apply {
+                text = "${pl.name} (${pl.items.size})"
+                textSize = 14f
+                setTextColor(th.text)
+                gravity = Gravity.CENTER_VERTICAL
+                minHeight = dp(44)
+                isFocusable = true
+                background = focusableBorderBg(th.bg, th.line, dp(12), th.accent)
+                setPadding(dp(14), 0, dp(14), 0)
+                setOnClickListener {
+                    dlgRef?.dismiss()
+                    runIo {
+                        val res = userStore.addToPlaylist(pl.id, track)
+                        main.post {
+                            res.onSuccess { toast(tr("已加入歌单：${pl.name}", "Added to playlist: ${pl.name}")) }
+                                .onFailure { e -> toast(tr("添加到歌单失败：${e.message}", "Failed to add: ${e.message}")) }
+                        }
+                    }
+                }
+            }
+            listBox.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        }
+        val newRow = TextView(this).apply {
+            text = tr("+ 新建歌单并加入", "+ New Playlist & Add")
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(th.accent)
+            gravity = Gravity.CENTER
+            minHeight = dp(44)
+            isFocusable = true
+            background = focusableBg(th.accentSoft, dp(12), th.accent)
+            setPadding(dp(14), 0, dp(14), 0)
+            setOnClickListener {
+                dlgRef?.dismiss()
+                showCreateAndAddPlaylistDialog(track)
+            }
+        }
+        listBox.addView(newRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        card.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(listBox)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        dlgRef = showCardDialog(card, maxWidthDp = 420)
+    }
+
+    private fun showCreatePlaylistDialog() = showInputDialog(tr("新建歌单", "New Playlist"), hint = tr("歌单名称", "Playlist name"), confirmText = tr("创建", "Create")) { name ->
+        runIo {
+            val res = userStore.createPlaylist(name)
+            main.post {
+                res.onSuccess { pl ->
+                    mineMode = "playlist:${pl.id}"
+                    if (activeTab == "mine") renderMineTab()
+                    toast(tr("已创建歌单：${pl.name}", "Created playlist: ${pl.name}"))
+                }.onFailure { e -> toast(tr("创建歌单失败：${e.message}", "Failed to create playlist: ${e.message}")) }
+            }
+        }
+    }
+
+    private fun showRenamePlaylistDialog(pl: PlaylistInfo) = showInputDialog(
+        tr("重命名歌单", "Rename Playlist"),
+        hint = tr("新歌单名称", "New playlist name"),
+        initial = pl.name,
+        confirmText = tr("保存", "Save"),
+        singleLine = true,
+        unchangedValue = pl.name
+    ) { next ->
+        runIo {
+            val res = userStore.renamePlaylist(pl.id, next)
+            main.post {
+                res.onSuccess { toast(tr("已重命名为：$it", "Renamed to: $it")) }.onFailure { e -> toast(tr("重命名失败：${e.message}", "Rename failed: ${e.message}")) }
+            }
+        }
+    }
+
+    private fun confirmDeletePlaylist(pl: PlaylistInfo) = showConfirmDialog(tr("删除歌单", "Delete Playlist"), tr("确定删除歌单「${pl.name}」吗？", "Delete playlist \"${pl.name}\"? This cannot be undone."), tr("删除", "Delete")) {
+        mineMode = "fav"
+        runIo {
+            val res = userStore.deletePlaylist(pl.id)
+            main.post {
+                res.onSuccess { toast(tr("已删除歌单", "Playlist deleted")) }.onFailure { e -> toast(tr("删除歌单失败：${e.message}", "Delete failed: ${e.message}")) }
+            }
+        }
+    }
+
+    // MARK: - Downloads & VIP & Backup
+
+    private fun buildDownloadStatusBar(): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundRect(Color.parseColor("#18181B"), dp(14))
+            setPadding(dp(14), dp(8), dp(12), dp(8))
+            visibility = View.GONE
+        }
+        downloadStatusTv = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            maxLines = 1
+        }
+        val cancelBtn = TextView(this).apply {
+            text = tr("取消", "Cancel")
+            textSize = 12f
+            setTextColor(Color.parseColor("#FA233B"))
+            setTypeface(null, Typeface.BOLD)
+            isFocusable = true
+            setPadding(dp(10), dp(4), dp(6), dp(4))
+            setOnClickListener { cancelDownloads() }
+        }
+        bar.addView(downloadStatusTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(cancelBtn)
+        return bar
+    }
+
+    private fun ensureMusicDirWritableForDownload(onReady: () -> Unit) {
+        val currentDir = java.io.File(MuzikoConfig.getMusicDir(this))
+        if (PermissionHelper.canWriteDirectory(currentDir)) {
+            onReady()
+            return
+        }
+        val appDir = MuzikoConfig.getAppMusicDir(this)
+        val th = currentTheme
+        var dlgRef: MuzikoCardDialog? = null
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBorderBg(th.card, th.line, dp(22))
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+        }
+        card.addView(dialogHeader(tr("曲库目录暂无写入权限", "Music Folder Not Writable"), th, titleSizeSp = 17f, bottomPadDp = 8) { dlgRef?.dismiss() })
+        card.addView(TextView(this).apply {
+            text = tr("当前目录「${currentDir.path}」受 Android 存储限制无法直接保存下载文件。\n\n你可以授予所有文件访问权限以直接保存到公共音乐目录，或切换至应用专属音乐目录（即时可写）。", "Folder \"${currentDir.path}\" is restricted by Android storage rules.\n\nGrant all-files access to save here, or switch to the app's private music folder.")
+            textSize = 13.5f; setTextColor(th.text2); setPadding(0, 0, 0, dp(16))
+        })
+        val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+        foot.addView(dialogPill(tr("改存应用目录", "App Folder"), th) { dlgRef?.dismiss(); applyMusicDir(appDir) { onReady() } },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
+        val permLabel = if (Build.VERSION.SDK_INT >= 30) tr("授予存储权限", "Grant Access") else tr("申请存储权限", "Request Permission")
+        foot.addView(dialogPill(permLabel, th, primary = true) {
+            dlgRef?.dismiss()
+            if (Build.VERSION.SDK_INT >= 30) {
+                PermissionHelper.requestAllFilesAccess(this)
+                toast(tr("授权完成后请再次点击下载", "Tap download again after granting access"))
+            } else PermissionHelper.requestIfNeeded(this)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        card.addView(foot)
+        dlgRef = showCardDialog(card, maxWidthDp = 440)
+    }
+
+    private fun enqueueDownloads(tracks: List<TrackItem>) {
+        if (!features.canWriteLibrary) return
+        val candidates = tracks.filter { it.isDownloadable }.distinctBy { it.key }
+        if (candidates.isEmpty()) {
+            toast(tr("当前列表中没有可下载的在线曲目", "No downloadable online tracks in this list"))
+            return
+        }
+        val existingKeys = downloadQueue.mapTo(HashSet()) { it.key }
+        val pending = candidates.filter { !existingKeys.contains(it.key) }
+        if (pending.isEmpty()) {
+            toast(tr("所选曲目已在下载队列中", "Selected tracks are already queued"))
+            return
+        }
+        val startAction = {
+            val liveKeys = downloadQueue.mapTo(HashSet()) { it.key }
+            var added = 0
+            for (t in pending) {
+                if (liveKeys.add(t.key)) {
+                    downloadQueue.addLast(t)
+                    added++
+                }
+            }
+            if (added > 0) {
+                downloadCancelled = false
+                if (!downloadRunning) {
+                    downloadOk = 0
+                    downloadSkipped = 0
+                    downloadFail = 0
+                    downloadLastErr = ""
+                    processNextDownload()
+                } else {
+                    toast(tr("已追加 $added 首到下载队列", "Queued $added more tracks"))
+                }
+            }
+        }
+        val confirmAndStart = {
+            if (pending.size > 1) showConfirmDialog(tr("确认下载", "Confirm Download"), tr("即将下载 ${pending.size} 首在线曲目到曲库，是否继续？", "Download ${pending.size} online tracks to library?"), tr("开始下载", "Download"), onConfirm = startAction)
+            else startAction()
+        }
+        if (features.isRemote) confirmAndStart() else ensureMusicDirWritableForDownload(confirmAndStart)
+    }
+
+    private fun cancelDownloads() {
+        downloadCancelled = true
+        downloadQueue.clear()
+        downloadStatusTv.text = tr("正在取消下载...", "Cancelling download...")
+    }
+
+    private fun processNextDownload() {
+        if (downloadCancelled || downloadQueue.isEmpty()) {
+            downloadRunning = false
+            downloadBar.visibility = View.GONE
+            val ok = downloadOk
+            val skipped = downloadSkipped
+            val fail = downloadFail
+            val errMsg = downloadLastErr
+            if (!downloadCancelled && ok + skipped + fail > 0) {
+                val parts = ArrayList<String>()
+                if (ok > 0) parts.add(tr("成功 $ok 首", "$ok downloaded"))
+                if (skipped > 0) parts.add(tr("已存在 $skipped 首", "$skipped existing"))
+                if (fail > 0) parts.add(tr("失败 $fail 首", "$fail failed"))
+                val base = if (parts.size == 1 && skipped == 1) tr("该曲目已存在", "Track already exists") else tr("下载完成：${parts.joinToString("，")}", "Download finished: ${parts.joinToString(", ")}")
+                toast(if (fail > 0 && ok == 0 && errMsg.isNotEmpty()) "$base ($errMsg)" else base)
+            }
+            if (ok > 0) {
+                loadedTabs.remove("library")
+                localDirs = emptyList()
+                localDirCounts = emptyMap()
+                loadLocalPage(reset = true)
+            }
+            return
+        }
+        downloadRunning = true
+        val track = downloadQueue.removeFirst()
+        val remain = downloadQueue.size + 1
+        val quality = playerService?.engine?.audioQuality ?: AudioQuality.HIGH
+        downloadBar.visibility = View.VISIBLE
+        downloadStatusTv.text = if (remain > 1) tr("$remain 下载中：${track.title}", "$remain Downloading: ${track.title}") else tr("下载中：${track.title}", "Downloading: ${track.title}")
+        runIo {
+            try {
+                val res = client.downloadTrack(track, quality)
+                if (!features.isRemote && !res.skipped && res.file.isNotEmpty()) {
+                    val absFile = java.io.File(MuzikoConfig.getMusicDir(this), res.file).absolutePath
+                    android.media.MediaScannerConnection.scanFile(this, arrayOf(absFile), null, null)
+                }
+                main.post {
+                    if (res.skipped) downloadSkipped++ else downloadOk++
+                    processNextDownload()
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    if (!downloadCancelled) {
+                        downloadFail++
+                        downloadLastErr = e.message.orEmpty()
+                    }
+                    processNextDownload()
+                }
+            }
+        }
+    }
+
+    private fun refreshVipsAsync() {
+        runIo {
+            try {
+                val list = client.fetchVips()
+                main.post {
+                    vips = list
+                    updateHeaderActions()
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun dialogActionPill(label: String, fg: Int, bg: android.graphics.drawable.Drawable, hPadDp: Int = 15, onClick: () -> Unit) = TextView(this).apply {
+        text = label; textSize = 13.5f; setTypeface(null, Typeface.BOLD); setTextColor(fg); gravity = Gravity.CENTER; isFocusable = true
+        background = bg; setPadding(dp(hPadDp), 0, dp(hPadDp), 0); setOnClickListener { onClick() }
+    }
+
+    private fun showVipEditorDialog(platform: String, name: String, current: VIPStatus?) {
+        val th = currentTheme
+        val meta = features.sourceMeta.firstOrNull { it.id == platform }
+        var dlgRef: Dialog? = null
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBorderBg(th.card, th.line, dp(22))
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+        }
+        card.addView(dialogHeader(tr("输入凭据 · $name", "Input Cookie · $name"), th, bottomPadDp = 8) { dlgRef?.dismiss() })
+
+        if (current != null && current.loggedIn) {
+            val statusRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, dp(10))
+            }
+            val statusTxt = "${current.nickname.ifEmpty { name }} · ${current.statusBadge}" +
+                if (current.tokenReason.isNotEmpty()) "\n${current.tokenReason}" else ""
+            statusRow.addView(TextView(this).apply {
+                text = tr("当前状态：", "Status: ") + statusTxt
+                textSize = 12.5f
+                setTextColor(th.text2)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
+            statusRow.addView(TextView(this).apply {
+                text = tr("退出登录", "Sign Out")
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(th.danger)
+                gravity = Gravity.CENTER
+                minHeight = dp(32)
+                background = cardBorderBg(th.card, th.line, dp(16))
+                setPadding(dp(11), 0, dp(11), 0)
+                setOnClickListener {
+                    dlgRef?.dismiss()
+                    runIo {
+                        try {
+                            val updated = client.deleteVip(platform)
+                            main.post {
+                                vips = updated
+                                updateHeaderActions()
+                                toast(tr("已退出 $name 会员", "Signed out of $name"))
+                                showVipDialog()
+                            }
+                        } catch (e: Throwable) {
+                            main.post { toast(tr("退出失败：${e.message}", "Sign out failed: ${e.message}")) }
+                        }
+                    }
+                }
+            })
+            card.addView(statusRow)
+        }
+
+        if (meta != null && meta.manualHint.isNotEmpty()) {
+            card.addView(TextView(this).apply {
+                text = meta.manualHint
+                textSize = 12.5f
+                setTextColor(th.text2)
+                setPadding(0, 0, 0, dp(10))
+            })
+        }
+
+        val input = EditText(this).apply {
+            hint = tr("粘贴整段 Cookie 或 Copy as cURL", "Paste full Cookie or Copy as cURL")
+            textSize = 13.5f
+            setTextColor(th.text)
+            setHintTextColor(th.text3)
+            gravity = Gravity.TOP or Gravity.START
+            minLines = 4
+            maxLines = 7
+            background = cardBorderBg(th.bg, th.line, dp(14))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        card.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14) })
+
+        val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val loginUrl = meta?.loginUrl.orEmpty()
+        if (loginUrl.isNotEmpty()) {
+            btns.addView(dialogActionPill(tr("打开登录页 ↗", "Open login ↗"), th.accent, focusableBg(th.accentSoft, dp(18), th.accent), 14) {
+                openExternalUrl(loginUrl)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        }
+        btns.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        btns.addView(dialogActionPill(tr("返回", "Back"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent)) {
+            dlgRef?.dismiss(); showVipDialog()
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
+        btns.addView(dialogActionPill(tr("保存并生效", "Save and apply"), th.accentFg, focusableBg(th.accent, dp(18), th.text), 15) {
+            val cookie = input.text.toString()
+            if (cookie.isEmpty()) return@dialogActionPill
+            dlgRef?.dismiss()
+            runIo {
+                try {
+                    val updated = client.saveVip(platform, cookie)
+                    main.post {
+                        vips = updated
+                        updateHeaderActions()
+                        toast(tr("$name 会员凭据已保存", "$name credentials saved"))
+                        showVipDialog()
+                    }
+                } catch (e: Throwable) {
+                    main.post { toast(tr("保存失败：${e.message}", "Save failed: ${e.message}")) }
+                }
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        card.addView(btns)
+
+        val dlg = showCardDialog(card, canceledOnTouchOutside = false) { if (vipDialog === dlgRef) vipDialog = null }
+        dlgRef = dlg
+        vipDialog = dlg
+    }
+
+    private fun startExportBackup() {
+        val filename = "muziko.json"
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, filename)
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_EXPORT_BACKUP)
+        } catch (_: Throwable) {
+            runIo {
+                try {
+                    val dir = getExternalFilesDir(null) ?: filesDir
+                    val outFile = java.io.File(dir, filename)
+                    outFile.writeText(userStore.exportBackupJson(), Charsets.UTF_8)
+                    main.post { toast(tr("已导出到：${outFile.absolutePath}", "Exported to: ${outFile.absolutePath}")) }
+                } catch (e: Throwable) {
+                    main.post { toast(tr("导出失败：${e.message}", "Export failed: ${e.message}")) }
+                }
+            }
+        }
+    }
+
+    private fun confirmAndStartImportBackup() = showConfirmDialog(
+        tr("导入数据", "Import Data"),
+        tr("导入 muziko.json 将覆盖本机当前的收藏、历史、歌单、进度、播放队列、订阅与偏好设置（不影响会员凭据）。是否继续？", "Importing muziko.json will overwrite local favorites, history, playlists, progress, queue, subscriptions, and preferences (VIP credentials are kept). Continue?"),
+        tr("选择文件", "Choose File")
+    ) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain"))
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_IMPORT_BACKUP)
+        } catch (_: Throwable) {
+            toast(tr("当前设备不支持系统文件选择器", "System file picker is not available"))
+        }
+    }
+
+    private fun confirmAndClearPersonalData() = showConfirmDialog(
+        tr("清除数据", "Clear Data"), tr("确定清空本机所有收藏、最近播放、自建歌单和播放进度吗？此操作不可撤销。", "Clear all local favorites, history, playlists, and progress? This cannot be undone."), tr("清空", "Clear")
+    ) {
+        runIo {
+            val res = userStore.clearAllData()
+            main.post {
+                res.onSuccess { toast(tr("已清空本机个人数据", "Local data cleared")) }.onFailure { e -> toast(tr("清空失败：${e.message}", "Clear failed: ${e.message}")) }
+            }
+        }
+    }
+
+
+    @Suppress("DEPRECATION")
+    private fun extractAudioUrisFromIntent(intent: Intent?): List<Uri> {
+        if (intent == null) return emptyList()
+        val out = ArrayList<Uri>()
+        when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data?.let { out.add(it) }
+            Intent.ACTION_SEND -> intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { out.add(it) }
+            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { out.addAll(it) }
+        }
+        return out
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
+        var name = ""
+        if (uri.scheme == "content") {
+            runCatching {
+                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) name = c.getString(0).orEmpty()
+                }
+            }
+        }
+        if (name.isBlank()) name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':').orEmpty()
+        val cleaned = name.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").trimStart('.')
+        return cleaned.ifEmpty { "audio_${System.currentTimeMillis()}.mp3" }
+    }
+
+    private fun importAudioUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (features.isRemote) {
+            toast(tr("当前已连接远程服务，无法导入到本地曲库", "Connected to remote server — cannot import locally"))
+            return
+        }
+        ensureMusicDirWritableForDownload {
+            val musicDir = java.io.File(MuzikoConfig.getMusicDir(this))
+            toast(tr("正在导入 ${uris.size} 个音频文件...", "Importing ${uris.size} audio file(s)..."))
+            runIo {
+                var ok = 0
+                var skipped = 0
+                var fail = 0
+                val importedPaths = ArrayList<String>()
+                for (uri in uris) {
+                    try {
+                        val rawName = resolveDisplayName(uri)
+                        val ext = rawName.substringAfterLast('.', "").lowercase()
+                        if (ext.isEmpty() || ext !in AUDIO_IMPORT_EXTS) {
+                            skipped++
+                            continue
+                        }
+                        val stem = rawName.substringBeforeLast('.')
+                        var target = java.io.File(musicDir, rawName)
+                        var suffix = 1
+                        while (target.exists()) {
+                            target = java.io.File(musicDir, "$stem ($suffix).$ext")
+                            suffix++
+                        }
+                        val tmp = java.io.File(musicDir, ".muziko_import_${System.nanoTime()}.tmp")
+                        var copied = false
+                        try {
+                            contentResolver.openInputStream(uri)?.use { inp ->
+                                tmp.outputStream().use { out -> inp.copyTo(out, 16 * 1024) }
+                                copied = true
+                            }
+                            if (copied && tmp.renameTo(target)) {
+                                importedPaths.add(target.absolutePath)
+                                ok++
+                            } else {
+                                tmp.delete()
+                                fail++
+                            }
+                        } catch (_: Throwable) {
+                            tmp.delete()
+                            fail++
+                        }
+                    } catch (_: Throwable) {
+                        fail++
+                    }
+                }
+                if (importedPaths.isNotEmpty()) {
+                    android.media.MediaScannerConnection.scanFile(this, importedPaths.toTypedArray(), null, null)
+                }
+                main.post {
+                    if (!isUiAlive()) return@post
+                    if (ok > 0) {
+                        loadedTabs.remove("library")
+                        rescanLocalLibrary()
+                    }
+                    val parts = ArrayList<String>()
+                    if (ok > 0) parts.add(tr("成功 $ok 个", "$ok imported"))
+                    if (skipped > 0) parts.add(tr("跳过 $skipped 个", "$skipped skipped"))
+                    if (fail > 0) parts.add(tr("失败 $fail 个", "$fail failed"))
+                    toast(tr("音频导入完成：${parts.joinToString("，")}", "Audio import: ${parts.joinToString(", ")}"))
+                }
+            }
+        }
+    }
+
+    private fun openMusicDirPicker() {
+        // 权限与系统文件选择器不可同时弹窗：未授权时先申请，回调成功后再打开选择器。
+        val perm = if (Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
+        val granted = Build.VERSION.SDK_INT < 23 || checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            pendingMusicDirPick = true
+            requestPermissions(arrayOf(perm), REQ_PERM_AUDIO)
+            return
+        }
+        launchMusicDirPicker()
+    }
+
+    private fun launchMusicDirPicker() {
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_PICK_MUSIC_DIR)
+        } catch (_: Throwable) {
+            showInputDialog(tr("选择本机音乐目录", "Choose Local Music Folder"), message = tr("输入本机音乐目录路径", "Enter local music folder path"), hint = "/storage/emulated/0/Music", initial = MuzikoConfig.getMusicDir(this), singleLine = true) { applyMusicDir(it) }
+        }
+    }
+
+    private fun resolveTreeUriToPath(uri: Uri): String? {
+        val docId = try {
+            android.provider.DocumentsContract.getTreeDocumentId(uri)
+        } catch (_: Throwable) {
+            uri.lastPathSegment ?: return null
+        }
+        val parts = docId.split(":", limit = 2)
+        val ext = android.os.Environment.getExternalStorageDirectory().absolutePath
+        return when {
+            parts.size == 2 && parts[0].equals("primary", ignoreCase = true) ->
+                if (parts[1].isEmpty()) ext else "$ext/${parts[1]}"
+            parts.size == 2 && parts[0].isNotEmpty() -> "/storage/${parts[0]}/${parts[1]}"
+            else -> null
+        }
+    }
+
+    private fun applyMusicDir(path: String, onReady: (() -> Unit)? = null) {
+        MuzikoConfig.setMusicDir(this, path)
+        localTracks.clear()
+        localDirs = emptyList()
+        localTotal = 0
+        selectedLocalDir = ""
+        updateHeaderActions()
+        val writable = PermissionHelper.canWriteDirectory(java.io.File(path))
+        val dirName = java.io.File(path).name.ifEmpty { path }
+        toast(if (writable) tr("已切换曲库目录：$dirName", "Music folder: $dirName") else tr("已切换曲库目录：$dirName（当前仅可读，下载需授予存储权限）", "Music folder: $dirName (read-only; grant storage access to download)"))
+        runIo {
+            try {
+                EmbeddedCore.close()
+                EmbeddedCore.open(this, path)
+                main.post {
+                    connectAndLoad()
+                    onReady?.invoke()
+                }
+            } catch (_: Throwable) {
+                main.post {
+                    bootstrapCoreAndConnect()
+                    onReady?.invoke()
+                }
+            }
+        }
+    }
+
+    private fun loadRadioBoard(boardId: String) {
+        val regionId = features.feedRegionId("radio")
+        val mode = radioSourceMode.ifEmpty { regionId }
+        val isRegion = regionId.isNotEmpty() && mode == regionId
+        val targetId = if (isRegion) boardId.ifEmpty { "hot" } else boardId
+        activeRadioBoardId = targetId
+        radioSourceMode = mode
+        userStore.setRadioSource(mode)
+        radioSearchMode = false
+        val req = beginRadioRequest("board", "", mode, targetId)
+        radioLoading = true
+        radioPublicStations = emptyList()
+        renderRadioTab()
+        val countryParam = if (isRegion) radioCountry else mode
+        runIo {
+            try {
+                val res = client.fetchRadioBoards(targetId, 0, countryParam)
+                main.post {
+                    if (!isRadioRequestActive(req)) return@post
+                    radioLoading = false
+                    if (res.boards.isNotEmpty()) {
+                        radioBoards = res.boards
+                        if (targetId.isEmpty()) {
+                            activeRadioBoardId = res.boards[0].id
+                        }
+                    }
+                    if (res.countries.isNotEmpty()) radioCountries = res.countries
+                    radioPublicStations = res.stations
+                    if (activeTab == "radio" && radioSourceMode == mode && !radioSearchMode) renderRadioTab()
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    if (!isRadioRequestActive(req)) return@post
+                    radioLoading = false
+                    noteRemoteError(e)
+                    toast(tr("加载电台榜单失败：${e.message}", "Failed to load radio stations: ${e.message}"))
+                    if (activeTab == "radio") renderRadioTab()
+                }
+            }
+        }
+    }
+
+    private fun podcastCountryLabel(code: String): String = TrackItem.regionDisplayName(code)
+
+
+
+    private var lastSearchBarW = 0
+
+    private fun shouldCollapsePlainSources(plainLabels: List<String>, regionLabels: List<String>): Boolean {
+        if (plainLabels.size <= 1) return false
+        val barW = searchBarBox.width.takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - dp(28))
+        val actionW = searchActionBtn.width.takeIf { it > 0 } ?: dp(60)
+        val avail = barW - actionW - dp(16) - dp(148)
+        val paint = android.graphics.Paint().apply { textSize = 12.5f * resources.displayMetrics.scaledDensity }
+        val plainW = plainLabels.sumOf { paint.measureText(it).toInt() + dp(22) }
+        val regionW = regionLabels.sumOf { paint.measureText(it).toInt() + dp(34) }
+        val expandedW = plainW + regionW + dp(10) + dp(2) * (plainLabels.size + regionLabels.size)
+        return expandedW > avail
+    }
+
+    private fun renderSearchLeftCapsule(block: (LinearLayout) -> Unit) {
+        val hadFocus = searchLeftSlot.hasFocus()
+        val host = prepareSearchLeftCapsule()
+        block(host)
+        if (hadFocus) (host.getChildAt(0) ?: host).requestFocus()
+    }
+
+    private fun prepareSearchLeftCapsule(): LinearLayout {
+        val th = currentTheme
+        searchLeftSlot.removeAllViews()
+        searchLeftSlot.visibility = View.VISIBLE
+        val capsule = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = cardBorderBg(th.card, th.line, dp(15))
+        }
+        searchLeftSlot.addView(capsule, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        return capsule
+    }
+
+    private fun addSourceBtn(
+        host: LinearLayout,
+        label: String,
+        active: Boolean,
+        compact: Boolean = false,
+        hasChevron: Boolean = false,
+        onClick: (View) -> Unit
+    ) {
+        val th = currentTheme
+        val fg = if (active) th.chipActiveFg else th.text2
+        val radius = dp(if (compact) 11 else 16)
+        val btn = TextView(this).apply {
+            text = label
+            textSize = 12.5f
+            setTextColor(fg)
+            setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            isFocusable = true
+            background = if (active) {
+                focusableBg(th.chipActiveBg, radius, th.accent)
+            } else if (compact) {
+                focusableBg(Color.TRANSPARENT, radius, th.accent)
+            } else {
+                focusableBorderBg(th.card, th.line, radius, th.accent)
+            }
+            if (hasChevron) {
+                compoundDrawablePadding = dp(3)
+                setCompoundDrawablesWithIntrinsicBounds(null, null, MuzikoIcons.drawable(MuzikoIcons.Kind.CHEVRON_DOWN, fg, dp(12)), null)
+            }
+            setPadding(dp(if (compact) 10 else 12), if (compact) 0 else dp(6), dp(if (hasChevron) 7 else if (compact) 10 else 12), if (compact) 0 else dp(6))
+            setOnClickListener { onClick(it) }
+        }
+        val h = if (compact) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+        host.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply {
+            if (host.childCount > 0) leftMargin = dp(if (compact) 2 else 8)
+        })
+    }
+
+    private fun showDropdownPopup(
+        anchor: View,
+        entries: List<DropEntry>,
+        alignRight: Boolean = false,
+        focusable: Boolean = true,
+        matchAnchorWidth: Boolean = false
+    ) {
+        activeDropdown?.dismiss()
+        searchHistoryPopupOpen = false
+        var created: PopupWindow? = null
+        created = DropdownPopup.show(this, rootLayout, anchor, currentTheme, entries, alignRight, focusable, matchAnchorWidth) {
+            if (activeDropdown === created) {
+                activeDropdown = null
+                searchHistoryPopupOpen = false
+            }
+        }
+        activeDropdown = created
+    }
+
+    private fun showSelectPopupMenu(anchor: View, options: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
+        showDropdownPopup(anchor, options.map { (code, label) ->
+            DropEntry(label, selected = code.equals(current, ignoreCase = true)) { onPick(code) }
+        }, alignRight = false)
+    }
+
+    private fun showPodcastCountryMenu(anchor: View, srcId: String = "") {
+        val options = features.feedRegions("podcast", srcId).map { it to TrackItem.regionDisplayName(it) }
+        if (options.isEmpty()) return
+        showSelectPopupMenu(anchor, options, podcastCountry) { code ->
+            podcastCountry = code
+            userStore.setPodcastCountry(code)
+            if (podcastSearchMode && searchEt.text.toString().isNotEmpty()) {
+                performSearch()
+            } else {
+                podcastSearchMode = false
+                loadPodcastBoard(activePodcastBoardId)
+            }
+        }
+    }
+
+    private fun radioCountryLabel(code: String): String =
+        TrackItem.regionDisplayName(code, isRadio = true).let {
+            if (it.equals(code, true)) radioCountries.firstOrNull { c -> c.id.equals(code, true) }?.name ?: it else it
+        }
+
+    private fun showRadioCountryMenu(anchor: View, srcId: String = "") {
+        val statics = features.feedRegions("radio", srcId)
+        val options = if (statics.isNotEmpty()) {
+            listOf("" to tr("全球", "Global")) + statics.map { it.uppercase() to TrackItem.regionDisplayName(it) }
+        } else if (radioCountries.isNotEmpty()) {
+            val seen = HashSet<String>()
+            val list = ArrayList<Pair<String, String>>(radioCountries.size + 1)
+            list.add("" to tr("全球", "Global"))
+            for (c in radioCountries) {
+                val code = c.id.uppercase()
+                if (code.length == 2 && seen.add(code)) {
+                    list.add(code to radioCountryLabel(code))
+                }
+            }
+            list
+        } else {
+            listOf("" to tr("全球", "Global"))
+        }
+        showSelectPopupMenu(anchor, options, radioCountry) { code ->
+            radioCountry = code
+            userStore.setRadioCountry(code)
+            if (radioSearchMode && searchEt.text.toString().isNotEmpty()) {
+                performSearch()
+            } else {
+                radioSearchMode = false
+                loadRadioBoard(activeRadioBoardId)
+            }
+        }
+    }
+
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        // 无论成功或取消都复位下拉状态，避免返回键被残留菜单吞掉。
+        activeDropdown?.dismiss()
+        activeDropdown = null
+        if (resultCode != RESULT_OK || data == null) return
+        val uri = data.data ?: return
+        when (requestCode) {
+            REQ_PICK_MUSIC_DIR -> {
+                val path = resolveTreeUriToPath(uri)
+                if (path != null) applyMusicDir(path)
+                else toast(tr("无法识别所选目录路径，请在内部存储中选择", "Could not resolve folder path — pick a folder on internal storage"))
+            }
+            REQ_EXPORT_BACKUP -> runIo {
+                try {
+                    val json = userStore.exportBackupJson()
+                    contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                        ?: throw java.io.IOException(tr("无法写入所选文件", "Cannot write to selected file"))
+                    main.post { toast(tr("个人数据导出成功", "Data exported")) }
+                } catch (e: Throwable) {
+                    main.post { toast(tr("导出失败：${e.message}", "Export failed: ${e.message}")) }
+                }
+            }
+            REQ_IMPORT_BACKUP -> runIo {
+                try {
+                    val raw = contentResolver.openInputStream(uri)?.use { inp ->
+                        val buf = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val n = inp.read(chunk)
+                            if (n < 0) break
+                            total += n
+                            if (total > 8 * 1024 * 1024) throw IllegalArgumentException(tr("备份文件超过 8 MiB 上限", "Backup file exceeds 8 MiB limit"))
+                            buf.write(chunk, 0, n)
+                        }
+                        buf.toString("UTF-8")
+                    } ?: throw java.io.IOException(tr("无法读取所选文件", "Cannot read selected file"))
+                    val res = userStore.importBackupJson(raw)
+                    main.post {
+                        res.onSuccess { msg ->
+                            applyImportedState()
+                            toast(msg)
+                        }.onFailure { e -> toast(tr("导入失败：${e.message}", "Import failed: ${e.message}")) }
+                    }
+                } catch (e: Throwable) {
+                    main.post { toast(tr("导入失败：${e.message}", "Import failed: ${e.message}")) }
+                }
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private fun restoreFocusAfterRefresh() {
+        if (trackListView.visibility == View.VISIBLE && displayedTracks.isNotEmpty() &&
+            (restoreListFocusPending || currentFocus == null)) {
+            restoreListFocusPending = false
+            val rowPos = lastFocusedListPos.coerceIn(0, displayedTracks.lastIndex) / activeListCols()
+            trackListView.post {
+                trackListView.setSelection(rowPos + trackListView.headerViewsCount)
+                trackListView.requestFocus()
+            }
+        }
+    }
+
+    private fun addChip(label: String, active: Boolean, icon: MuzikoIcons.Kind? = null, onClick: () -> Unit) {
+        chipsContainer.addView(
+            chipView(label, active, currentTheme, 16, 12.5f, icon) { onClick() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) }
+        )
+    }
+
+    private fun addSecondaryChip(label: String, active: Boolean, onClick: () -> Unit) {
+        cardsContainer.addView(
+            chipView(label, active, currentTheme, 15, 12f) { onClick() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) }
+        )
+    }
+
+    private fun openExternalUrl(url: String) {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Throwable) {}
+    }
+
+    private fun formatSec(sec: Int): String = String.format("%02d:%02d", sec / 60, sec % 60)
+
+    private fun formatUptime(sec: Long): String {
+        val m = sec.coerceAtLeast(0L) / 60L
+        if (m < 1L) return tr("< 1 分钟", "< 1m")
+        if (m < 60L) return if (MuzikoL10n.isZh) "${m} 分钟" else "${m}m"
+        val h = m / 60L
+        if (h < 24L) return if (MuzikoL10n.isZh) "${h} 小时 ${m % 60L} 分" else "${h}h ${m % 60L}m"
+        return if (MuzikoL10n.isZh) "${h / 24L} 天 ${h % 24L} 小时" else "${h / 24L}d ${h % 24L}h"
+    }
+
+    private fun onDataItemClick(idx: Int) {
+        lastFocusedListPos = idx
+        if (showingMinePodcasts) {
+            if (idx < podcastFavEpisodes.size) {
+                val item = podcastFavEpisodes[idx]
+                val eng = playerService?.engine
+                if (eng?.currentTrack?.key == item.key && (eng.isPlaying || eng.isBuffering)) {
+                    openNowPlaying(initialPanel = 0)
+                } else {
+                    requestNotificationPermOnce()
+                    eng?.playNowTopPriority(item)
+                }
+            } else {
+                val feed = displayedPodcastFeeds.getOrNull(idx - podcastFavEpisodes.size) ?: return
+                activeTab = "podcast"
+                userStore.setTab("podcast")
+                updateTabStyles()
+                syncSearchInputForTab("podcast")
+                enterPodcastChannel(feed)
+            }
+        } else if (showingPodcastChannelList) {
+            displayedPodcastFeeds.getOrNull(idx)?.let { enterPodcastChannel(it) }
+        } else {
+            val item = if (activeTab == "library") localTracks.getOrNull(idx) else displayedTracks.getOrNull(idx)
+            val eng = playerService?.engine
+            if (item != null && eng?.currentTrack?.key == item.key && (eng.isPlaying || eng.isBuffering)) {
+                openNowPlaying(initialPanel = 0)
+            } else if (item != null) {
+                requestNotificationPermOnce()
+                eng?.playNowTopPriority(item)
+            }
+        }
+    }
+
+
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+    companion object {
+        private const val R_GRID_TAG = 0x7f0e0001
+        private const val R_GRID_IDX_TAG = 0x7f0e0002
+        private const val LOCAL_PAGE_SIZE = 100
+        private const val BOARD_PAGE_SIZE = 30
+        private const val REQ_EXPORT_BACKUP = 4101
+        private const val REQ_IMPORT_BACKUP = 4102
+        private const val REQ_PICK_MUSIC_DIR = 4103
+        private const val REQ_PERM_NOTIF = 4104
+        private const val REQ_PERM_AUDIO = 4105
+        private val AUDIO_IMPORT_EXTS = setOf("mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "alac", "aiff", "aif", "ape", "wv", "dsf", "dff", "webm", "mp4", "m4b", "3gp")
+    }
+}

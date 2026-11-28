@@ -1,0 +1,93 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "org.muziko.player"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "org.muziko.player"
+        minSdk = 21
+        targetSdk = 34
+        versionCode = rootProject.ext.muzikoVersionCode
+        versionName = rootProject.ext.muzikoVersionName
+    }
+
+    splits {
+        abi {
+            enable true
+            reset()
+            include "arm64-v8a", "armeabi-v7a"
+            universalApk false
+        }
+    }
+
+    signingConfigs {
+        release {
+            def ksFile = System.getenv("MUZIKO_KEYSTORE_FILE")
+            if (ksFile != null && !ksFile.trim().isEmpty()) {
+                storeFile file(ksFile)
+                storePassword System.getenv("MUZIKO_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("MUZIKO_KEY_ALIAS")
+                keyPassword System.getenv("MUZIKO_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+            def ksFile = System.getenv("MUZIKO_KEYSTORE_FILE")
+            def hasReleaseKs = ksFile != null && !ksFile.trim().isEmpty() && file(ksFile).exists()
+            if (System.getenv("REQUIRE_RELEASE_SIGN") == "1" && !hasReleaseKs) {
+                throw new GradleException("REQUIRE_RELEASE_SIGN=1 但未提供有效的 MUZIKO_KEYSTORE_FILE，拒绝静默回退到调试签名")
+            }
+            signingConfig (hasReleaseKs
+                    ? signingConfigs.release
+                    : signingConfigs.debug)
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
+
+// app-player 只支持进程内 JNI：必须且只能打包 libmuziko_jni.so。
+tasks.register("verifyPlayerCoreJniLibs") {
+    doLast {
+        ["arm64-v8a", "armeabi-v7a"].each { abi ->
+            def playerDir = file("src/main/jniLibs/${abi}")
+            if (new File(playerDir, "libmuziko.so").exists()) {
+                throw new GradleException("app-player (${abi}) 不应打包 libmuziko.so，进程内直调只用 libmuziko_jni.so")
+            }
+            if (!new File(playerDir, "libmuziko_jni.so").exists()) {
+                throw new GradleException("app-player (${abi}) 缺少核心库 libmuziko_jni.so")
+            }
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn("verifyPlayerCoreJniLibs")
+}
+
+// 零第三方依赖：纯 Android Framework 原生 Kotlin 播放器。
+dependencies {
+    implementation project(":core")
+}
