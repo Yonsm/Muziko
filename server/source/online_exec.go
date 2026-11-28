@@ -1,0 +1,833 @@
+package source
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"muziko/netx"
+)
+
+// OnlineProvider 基于 sources.json 规则实现在线音乐源的全部可选接口。
+type OnlineProvider struct {
+	src         OnlineSource
+	rootHeaders map[string]string
+	cli         *http.Client
+
+	mu          sync.RWMutex
+	cookie      string
+	tokenState  string
+	tokenReason string
+	checkedAt   int64
+	lastError   string
+	metaMap       map[string]Track
+	stateMap      map[string]map[string]any
+	initMu        sync.Mutex
+	initVars      map[string]any
+	initExp       time.Time
+	initFailUntil time.Time
+}
+
+// NewOnlineProvider 根据配置创建一个动态在线音乐源实例。
+func NewOnlineProvider(src OnlineSource, rootHeaders map[string]string, cookie string) *OnlineProvider {
+	p := &OnlineProvider{
+		src:         src,
+		rootHeaders: rootHeaders,
+		cli:         newSafeClient(),
+		metaMap:     make(map[string]Track),
+		stateMap:    make(map[string]map[string]any),
+		initVars:    make(map[string]any),
+	}
+	p.SetCookie(cookie)
+	return p
+}
+
+func (p *OnlineProvider) Name() string { return p.src.ID() }
+
+func (p *OnlineProvider) CanLogin() bool {
+	return p.src.Login != nil && (p.src.Login.URL != "" || len(p.src.Login.Keys) > 0)
+}
+
+func (p *OnlineProvider) CookieKeys() []string {
+	if p.src.Login == nil {
+		return nil
+	}
+	return p.src.Login.Keys
+}
+
+func (p *OnlineProvider) BoardPagination() bool {
+	return p.src.Ops.Boards != nil && p.src.Ops.Boards.Page
+}
+
+func (p *OnlineProvider) PlaybackHeaders(source, targetURL string) map[string]string {
+	if len(p.src.Play) == 0 {
+		return nil
+	}
+	if source == p.src.ID() {
+		return p.src.Play
+	}
+	for _, h := range p.src.Hosts {
+		if h != "" && strings.Contains(targetURL, h) {
+			return p.src.Play
+		}
+	}
+	return nil
+}
+
+func (p *OnlineProvider) Meta(lang string) SourceMeta {
+	id := p.src.ID()
+	name := p.src.Name
+	if name == "" {
+		name = strings.ToUpper(id)
+	}
+	short := name
+	if lang == "en" {
+		en := p.src.En
+		if en == "" {
+			en = strings.ToUpper(id)
+		}
+		name, short = en, en
+	}
+	m := SourceMeta{
+		ID:        id,
+		Name:      name,
+		Short:     short,
+		LoginMode: "none",
+	}
+	if p.CanLogin() {
+		m.LoginMode = "cookie"
+		m.LoginURL = p.src.Login.URL
+		m.MobileURL = p.src.Login.MobileURL
+		m.SupportsQR = p.src.Login.QR != nil && p.src.Login.QR.Create.URL != "" && p.src.Login.QR.Poll.URL != ""
+		m.LoginKeys = p.src.Login.Keys
+		m.LoginNeed = p.src.Login.Need
+		if len(m.LoginNeed) == 0 && len(m.LoginKeys) > 0 {
+			m.LoginNeed = m.LoginKeys[:1]
+		}
+		m.ManualHint = p.src.Login.Hint
+		if m.ManualHint == "" && len(m.LoginNeed) > 0 {
+			host := p.src.Login.URL
+			if u, err := url.Parse(host); err == nil && u.Hostname() != "" {
+				host = strings.TrimPrefix(u.Hostname(), "www.")
+			}
+			needLabels := make([]string, len(m.LoginNeed))
+			for i, n := range m.LoginNeed {
+				needLabels[i] = strings.ReplaceAll(n, "|", "/")
+			}
+			m.ManualHint = fmt.Sprintf("浏览器登录 %s 后，复制 Cookie 中的 %s（或整段 Cookie / Copy as cURL）", host, strings.Join(needLabels, " 与 "))
+		}
+	}
+	return m
+}
+
+func (p *OnlineProvider) LastError() string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.lastError
+}
+
+func (p *OnlineProvider) setLastError(msg string) {
+	p.mu.Lock()
+	p.lastError = msg
+	p.mu.Unlock()
+}
+
+func (p *OnlineProvider) SetCookie(cookie string) {
+	norm := NormalizeCookieKeys(p.CookieKeys(), cookie)
+	p.mu.Lock()
+	p.cookie = norm
+	if norm != "" {
+		p.tokenState = "untested"
+	} else {
+		p.tokenState = "none"
+	}
+	p.tokenReason = ""
+	p.checkedAt = 0
+	p.mu.Unlock()
+}
+
+func (p *OnlineProvider) HasCookie() bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.cookie != ""
+}
+
+func (p *OnlineProvider) getCookie() string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.cookie
+}
+
+func (p *OnlineProvider) VIPStatus() VIPStatus {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return VIPStatus{
+		State:     p.tokenState,
+		Reason:    p.tokenReason,
+		CheckedAt: p.checkedAt,
+	}
+}
+
+// RecordTokenResult 记录一次取链观测到的会员令牌状态。
+func (p *OnlineProvider) RecordTokenResult(ok bool, reason string) {
+	p.mu.Lock()
+	if ok {
+		p.tokenState = "valid"
+		p.tokenReason = ""
+	} else {
+		p.tokenState = "invalid"
+		p.tokenReason = reason
+	}
+	p.checkedAt = time.Now().Unix()
+	p.mu.Unlock()
+}
+
+func hasTierValue(tiers map[string]string, want string) bool {
+	for _, v := range tiers {
+		if v == want {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *OnlineProvider) ResolveVIPPlayable(t Track) bool {
+	if t.VIPTag == "" {
+		return true
+	}
+	if (p.src.Ops.Search != nil && hasTierValue(p.src.Ops.Search.Tiers, "!"+t.VIPTag)) ||
+		(p.src.Ops.Boards != nil && hasTierValue(p.src.Ops.Boards.Tiers, "!"+t.VIPTag)) {
+		return false
+	}
+	if p.src.Login == nil {
+		return true
+	}
+	p.mu.RLock()
+	ok := p.cookie != "" && p.tokenState != "invalid"
+	p.mu.RUnlock()
+	return ok
+}
+
+func (p *OnlineProvider) LookupMeta(rid string) (Track, bool) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	t, ok := p.metaMap[rid]
+	return t, ok
+}
+
+func (p *OnlineProvider) rememberTrack(rid string, tr Track, st map[string]any) {
+	if rid == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.metaMap) >= 1500 {
+		p.metaMap = make(map[string]Track)
+		p.stateMap = make(map[string]map[string]any)
+	}
+	p.metaMap[rid] = tr
+	if len(st) > 0 {
+		p.stateMap[rid] = st
+	}
+}
+
+func (p *OnlineProvider) lookupState(rid string) map[string]any {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.stateMap[rid]
+}
+
+func (p *OnlineProvider) makeVars(rid string) map[string]any {
+	vars := baseVars(p.getCookie())
+	p.mu.RLock()
+	for k, v := range p.initVars {
+		vars[k] = v
+	}
+	if rid != "" {
+		if st, ok := p.stateMap[rid]; ok {
+			for k, v := range st {
+				vars[k] = v
+			}
+		}
+	}
+	p.mu.RUnlock()
+	if rid != "" {
+		vars["rid"] = rid
+	}
+	return vars
+}
+
+func (p *OnlineProvider) initFresh() bool {
+	now := time.Now()
+	p.mu.RLock()
+	ok := (len(p.initVars) > 0 && now.Before(p.initExp)) || now.Before(p.initFailUntil)
+	p.mu.RUnlock()
+	return ok
+}
+
+func (p *OnlineProvider) ensureInit(ctx context.Context) {
+	initSpec := p.src.Init
+	if initSpec == nil || initSpec.URL == "" || p.initFresh() {
+		return
+	}
+	p.initMu.Lock()
+	defer p.initMu.Unlock()
+	if p.initFresh() {
+		return
+	}
+	vars := baseVars(p.getCookie())
+	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, initSpec.Headers)
+	data, _, err := doRequest(withSigner(ctx, p.src.Sign), p.cli, initSpec.Method, initSpec.URL, initSpec.Query, nil, hdrs, "", false, false, vars)
+	saved := make(map[string]any, len(initSpec.Save))
+	if err == nil && EvalOK(data, initSpec.OK) {
+		for k, path := range initSpec.Save {
+			if val := EvalField(path, vars, data); val != "" {
+				saved[k] = val
+			}
+		}
+	}
+	p.mu.Lock()
+	if len(saved) == 0 {
+		p.initFailUntil = time.Now().Add(10 * time.Second)
+	} else {
+		ttl := max(time.Duration(initSpec.TTL)*time.Second, 0)
+		if ttl == 0 {
+			ttl = time.Hour
+		}
+		p.initVars, p.initExp, p.initFailUntil = saved, time.Now().Add(ttl), time.Time{}
+	}
+	p.mu.Unlock()
+}
+
+func (p *OnlineProvider) Search(ctx context.Context, q string, limit int) ([]Track, error) {
+	if q == "" {
+		return []Track{}, nil
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 30 {
+		limit = 30
+	}
+	if p.src.Remote != "" {
+		return p.remoteSearch(ctx, q, limit)
+	}
+	op := p.src.Ops.Search
+	if op == nil {
+		return []Track{}, nil
+	}
+	p.ensureInit(ctx)
+	vars := p.makeVars("")
+	vars["q"] = q
+	vars["limit"] = strconv.Itoa(limit)
+	vars["offset"] = "0"
+	vars["page"] = "1"
+	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
+	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
+	if err != nil {
+		p.setLastError(err.Error())
+		return nil, err
+	}
+	if !EvalOK(data, op.OK) {
+		err := fmt.Errorf("%s 搜索返回异常", p.src.Name)
+		p.setLastError(err.Error())
+		return nil, err
+	}
+	tracks := p.mapTracks(data, op.List, op.Map, op.State, op.Tiers, vars, limit)
+	p.setLastError("")
+	return tracks, nil
+}
+
+func (p *OnlineProvider) mapTracks(data any, listPath string, fieldMap, stateMap, tiers map[string]string, vars map[string]any, limit int) []Track {
+	rawList := QueryPath(data, listPath)
+	items, ok := rawList.([]any)
+	if !ok || len(items) == 0 {
+		return []Track{}
+	}
+	out := make([]Track, 0, min(len(items), limit))
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		rid := EvalField(fieldMap["rid"], vars, item)
+		title := EvalField(fieldMap["title"], vars, item)
+		if rid == "" || title == "" || seen[rid] {
+			continue
+		}
+		seen[rid] = true
+		tierRaw := EvalField(fieldMap["tier"], vars, item)
+		vipTag := resolveTier(tierRaw, tiers)
+		pic := EvalField(fieldMap["pic"], vars, item)
+		if pic != "" && !strings.HasPrefix(pic, "http://") && !strings.HasPrefix(pic, "https://") {
+			pic = ""
+		}
+		tr := Track{
+			Title:    title,
+			Artist:   EvalField(fieldMap["artist"], vars, item),
+			Album:    EvalField(fieldMap["album"], vars, item),
+			Duration: EvalField(fieldMap["duration"], vars, item),
+			Source:   p.src.ID(),
+			RID:      rid,
+			Pic:      pic,
+			VIPTag:   vipTag,
+		}
+		tr.VIPPlayable = p.ResolveVIPPlayable(tr)
+		var st map[string]any
+		if len(stateMap) > 0 {
+			st = make(map[string]any, len(stateMap))
+			for k, rule := range stateMap {
+				if v := EvalField(rule, vars, item); v != "" {
+					st[k] = v
+				}
+			}
+		}
+		p.rememberTrack(rid, tr, st)
+		out = append(out, tr)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+func resolveTier(raw string, tiers map[string]string) string {
+	if raw == "" || raw == "0" || len(tiers) == 0 {
+		return ""
+	}
+	if tag, ok := tiers[raw]; ok {
+		return strings.TrimPrefix(tag, "!")
+	}
+	if tag, ok := tiers["*"]; ok {
+		return strings.TrimPrefix(tag, "!")
+	}
+	return ""
+}
+
+func (p *OnlineProvider) URL(ctx context.Context, rid string, quality string) (string, error) {
+	return p.URLWithHint(ctx, rid, quality, "", "")
+}
+
+func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, artist string) (string, error) {
+	if rid == "" {
+		return "", ErrNoURL
+	}
+	if p.src.Remote != "" {
+		return p.remoteURL(ctx, rid, quality, title, artist)
+	}
+	op := p.src.Ops.URL
+	if op == nil {
+		return "", ErrNoURL
+	}
+	// 如缺少取链所需状态，借助歌名重新搜索恢复。
+	if p.src.Ops.Search != nil && len(p.src.Ops.Search.State) > 0 && len(p.lookupState(rid)) == 0 && title != "" {
+		q := title
+		if artist != "" {
+			q = artist + " " + q
+		}
+		_, _ = p.Search(ctx, q, 10)
+	}
+
+	p.ensureInit(ctx)
+	hasCookie := p.HasCookie()
+	qKey := normalizeQualityKey(quality)
+	qList := op.Qualities[qKey]
+	if len(qList) == 0 {
+		qList = op.Qualities[""]
+	}
+	if !hasCookie && len(op.Anon) > 0 {
+		qList = op.Anon
+	}
+	if len(qList) == 0 {
+		qList = []string{""}
+	}
+
+	var lastErr error
+	for _, qSpec := range qList {
+		vars := p.makeVars(rid)
+		applyQualitySpec(vars, qSpec)
+		u, isTrial, err := p.execURLAttempt(ctx, op, vars)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if isHTTPURL(u) {
+			if hasCookie {
+				if isTrial {
+					p.RecordTokenResult(false, "VIP 曲目仅返回试听片段，令牌可能已失效或非会员")
+				} else {
+					p.RecordTokenResult(true, "")
+				}
+			}
+			p.setLastError("")
+			return u, nil
+		}
+	}
+	if hasCookie {
+		p.RecordTokenResult(false, "曲目取链失败，令牌可能已过期")
+	}
+	if lastErr != nil {
+		p.setLastError(lastErr.Error())
+		return "", lastErr
+	}
+	p.setLastError(ErrNoURL.Error())
+	return "", ErrNoURL
+}
+
+func normalizeQualityKey(raw string) string {
+	switch k := strings.ToLower(raw); k {
+	case "flac":
+		return "lossless"
+	case "high":
+		return "320k"
+	case "standard":
+		return "128k"
+	default:
+		return k
+	}
+}
+
+func applyQualitySpec(vars map[string]any, spec string) {
+	if spec == "" {
+		vars["qval"] = ""
+		vars["qhash"] = vars["rid"]
+		return
+	}
+	if br, hashTmpl, ok := strings.Cut(spec, ":"); ok {
+		vars["qval"] = ExpandTemplate(br, vars, nil)
+		h := ExpandTemplate(hashTmpl, vars, nil)
+		if h == "" {
+			h, _ = vars["rid"].(string)
+		}
+		vars["qhash"] = h
+		return
+	}
+	vars["qval"] = ExpandTemplate(spec, vars, nil)
+	vars["qhash"] = vars["rid"]
+}
+
+func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars map[string]any) (string, bool, error) {
+	ctx = withSigner(ctx, p.src.Sign)
+	if len(op.Steps) > 0 {
+		u, err := p.execSteps(ctx, op.Steps, vars)
+		return u, false, err
+	}
+	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
+	data, raw, err := doWithHosts(ctx, p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
+	if err == nil && EvalOK(data, op.OK) {
+		picked := raw
+		if !op.Raw {
+			picked = EvalField(op.Pick, vars, data)
+		}
+		if isHTTPURL(picked) {
+			isTrial := op.Trial != "" && strings.TrimSpace(EvalField(op.Trial, vars, data)) != ""
+			return picked, isTrial, nil
+		}
+	}
+	for _, fb := range op.Fallback {
+		fbHdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, fb.Headers)
+		useCookie := fb.Cookie || op.Cookie
+		fbData, fbRaw, fbErr := doWithHosts(ctx, p.cli, p.src.Hosts, fb.Method, fb.URL, fb.Query, fb.Body, fbHdrs, p.getCookie(), useCookie, fb.Raw, vars)
+		if fbErr != nil || !EvalOK(fbData, fb.OK) {
+			continue
+		}
+		picked := fbRaw
+		if !fb.Raw {
+			picked = EvalField(fb.Pick, vars, fbData)
+		}
+		if isHTTPURL(picked) {
+			return picked, false, nil
+		}
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return "", false, ErrNoURL
+}
+
+func (p *OnlineProvider) execSteps(ctx context.Context, steps []StepSpec, vars map[string]any) (string, error) {
+	ctx = withSigner(ctx, p.src.Sign)
+	var picked string
+	for _, st := range steps {
+		hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, st.Headers)
+		data, raw, err := doWithHosts(ctx, p.cli, p.src.Hosts, st.Method, st.URL, st.Query, st.Body, hdrs, p.getCookie(), st.Cookie, st.Raw, vars)
+		if err != nil || !EvalOK(data, st.OK) {
+			if err != nil {
+				return "", err
+			}
+			return "", ErrNoURL
+		}
+		for k, rule := range st.Save {
+			if val := EvalField(rule, vars, data); val != "" {
+				vars[k] = val
+			}
+		}
+		if st.Raw {
+			picked = raw
+		} else if st.Pick != "" {
+			picked = EvalField(st.Pick, vars, data)
+		}
+	}
+	return picked, nil
+}
+
+func (p *OnlineProvider) MatchURL(ctx context.Context, title, artist string) (string, error) {
+	if title == "" {
+		return "", ErrNoURL
+	}
+	queries := []string{title}
+	if artist != "" {
+		queries = []string{artist + " " + title, title}
+	}
+	seen := make(map[string]Track)
+	for _, q := range queries {
+		list, err := p.Search(ctx, q, 10)
+		if err != nil {
+			continue
+		}
+		for _, it := range list {
+			if it.RID != "" {
+				if _, ok := seen[it.RID]; !ok {
+					seen[it.RID] = it
+				}
+			}
+		}
+		if len(seen) >= 10 {
+			break
+		}
+	}
+	if len(seen) == 0 {
+		return "", ErrNoURL
+	}
+	ranked := RankTracks(seen, title, artist)
+	for i := 0; i < len(ranked) && i < 4; i++ {
+		if u, err := p.URL(ctx, ranked[i].RID, ""); err == nil && isHTTPURL(u) {
+			return u, nil
+		}
+	}
+	return "", ErrNoURL
+}
+
+func (p *OnlineProvider) Lyric(ctx context.Context, rid string) (string, error) {
+	op := p.src.Ops.Lyric
+	if op == nil {
+		return "", ErrNotFound
+	}
+	vars := p.makeVars(rid)
+	if meta, ok := p.LookupMeta(rid); ok {
+		vars["q"] = strings.TrimSpace(meta.Artist + " " + meta.Title)
+	}
+	if len(op.Steps) > 0 {
+		lrc, err := p.execSteps(ctx, op.Steps, vars)
+		if err != nil || strings.TrimSpace(lrc) == "" {
+			return "", ErrNotFound
+		}
+		return strings.TrimSpace(lrc), nil
+	}
+	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
+	data, raw, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
+	if err != nil || !EvalOK(data, op.OK) {
+		return "", ErrNotFound
+	}
+	lrc := raw
+	if !op.Raw {
+		lrc = EvalField(op.Pick, vars, data)
+	}
+	lrc = strings.TrimSpace(lrc)
+	if lrc == "" {
+		return "", ErrNotFound
+	}
+	return lrc, nil
+}
+
+func (p *OnlineProvider) Pic(ctx context.Context, rid string) (string, error) {
+	if meta, ok := p.LookupMeta(rid); ok && isHTTPURL(meta.Pic) {
+		return meta.Pic, nil
+	}
+	op := p.src.Ops.Pic
+	if op == nil {
+		return "", ErrNotFound
+	}
+	vars := p.makeVars(rid)
+	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
+	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
+	if err != nil || !EvalOK(data, op.OK) {
+		return "", ErrNotFound
+	}
+	pic := EvalField(op.Pick, vars, data)
+	if !isHTTPURL(pic) {
+		return "", ErrNotFound
+	}
+	return pic, nil
+}
+
+func (p *OnlineProvider) Profile(ctx context.Context) (VIPInfo, error) {
+	op := p.src.Ops.Profile
+	if op == nil || !p.HasCookie() {
+		return VIPInfo{}, ErrVIPRequired
+	}
+	vars := p.makeVars("")
+	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
+	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
+	if err != nil || !EvalOK(data, op.OK) {
+		return VIPInfo{}, ErrVIPRequired
+	}
+	tierRaw := EvalField(op.Map["tier"], vars, data)
+	vipType, _ := strconv.Atoi(tierRaw)
+	return VIPInfo{
+		Nickname: EvalField(op.Map["name"], vars, data),
+		Avatar:   EvalField(op.Map["avatar"], vars, data),
+		UserID:   EvalField(op.Map["uid"], vars, data),
+		VIPType:  vipType,
+		VIPLabel: resolveTier(tierRaw, op.Tiers),
+	}, nil
+}
+
+func (p *OnlineProvider) Boards() []BoardInfo {
+	op := p.src.Ops.Boards
+	if op == nil || len(op.Static) == 0 {
+		return nil
+	}
+	out := make([]BoardInfo, 0, len(op.Static))
+	srcID := p.src.ID()
+	for i, b := range op.Static {
+		bangID := i + 1
+		if n, err := strconv.Atoi(b.ID); err == nil && n > 0 {
+			bangID = n
+		}
+		out = append(out, BoardInfo{
+			ID:     srcID + "-" + b.ID,
+			Name:   b.Name,
+			Source: srcID,
+			BangID: bangID,
+		})
+	}
+	return out
+}
+
+func (p *OnlineProvider) BoardTracks(ctx context.Context, bangID int, limit int, offset int) ([]Track, error) {
+	op := p.src.Ops.Boards
+	if op == nil || bangID <= 0 {
+		return nil, ErrNotFound
+	}
+	if limit <= 0 {
+		limit = 30
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	bid := strconv.Itoa(bangID)
+	for i, b := range op.Static {
+		if n, err := strconv.Atoi(b.ID); err == nil && n == bangID {
+			bid = b.ID
+			break
+		} else if i+1 == bangID {
+			bid = b.ID
+			break
+		}
+	}
+	if op.Search {
+		if offset > 0 {
+			return []Track{}, nil
+		}
+		return p.Search(ctx, bid, limit)
+	}
+	p.ensureInit(ctx)
+	vars := p.makeVars("")
+	vars["bid"] = bid
+	vars["limit"] = strconv.Itoa(limit)
+	vars["offset"] = strconv.Itoa(offset)
+	vars["page"] = strconv.Itoa(offset/limit + 1)
+	vars["page0"] = strconv.Itoa(offset / limit)
+	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
+	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), false, false, vars)
+	if err != nil || !EvalOK(data, op.OK) {
+		if err != nil {
+			return nil, err
+		}
+		return nil, ErrNotFound
+	}
+	fieldMap, stateMap, tiers := op.Map, op.State, op.Tiers
+	if p.src.Ops.Search != nil {
+		if len(fieldMap) == 0 {
+			fieldMap = p.src.Ops.Search.Map
+			if len(stateMap) == 0 {
+				stateMap = p.src.Ops.Search.State
+			}
+		}
+		if len(tiers) == 0 {
+			tiers = p.src.Ops.Search.Tiers
+		}
+	}
+	if op.Slice {
+		all := p.mapTracks(data, op.List, fieldMap, stateMap, tiers, vars, offset+limit)
+		if offset >= len(all) {
+			return []Track{}, nil
+		}
+		end := min(offset+limit, len(all))
+		return all[offset:end], nil
+	}
+	return p.mapTracks(data, op.List, fieldMap, stateMap, tiers, vars, limit), nil
+}
+
+// remoteSearch 与 remoteURL 为复杂三方 HTTP 源（remote 字段）提供逃生通道。
+func (p *OnlineProvider) remoteSearch(ctx context.Context, q string, limit int) ([]Track, error) {
+	u, err := url.Parse(strings.TrimRight(p.src.Remote, "/") + "/search")
+	if err != nil || netx.ValidateProxyURL(ctx, u) != nil {
+		return nil, ErrNotFound
+	}
+	params := u.Query()
+	params.Set("q", q)
+	params.Set("limit", strconv.Itoa(limit))
+	params.Set("source", p.src.ID())
+	u.RawQuery = params.Encode()
+	data, _, err := doRequest(ctx, p.cli, http.MethodGet, u.String(), nil, nil, mergeHeaders(nil, p.rootHeaders, p.src.Headers), "", false, false, nil)
+	if err != nil {
+		return nil, err
+	}
+	var list []Track
+	raw, _ := json.Marshal(QueryPath(data, "list"))
+	if len(raw) == 0 || string(raw) == "null" {
+		raw, _ = json.Marshal(data)
+	}
+	_ = json.Unmarshal(raw, &list)
+	for i := range list {
+		list[i].Source = p.src.ID()
+		p.rememberTrack(list[i].RID, list[i], nil)
+	}
+	return list, nil
+}
+
+func (p *OnlineProvider) remoteURL(ctx context.Context, rid, quality, title, artist string) (string, error) {
+	u, err := url.Parse(strings.TrimRight(p.src.Remote, "/") + "/url")
+	if err != nil || netx.ValidateProxyURL(ctx, u) != nil {
+		return "", ErrNoURL
+	}
+	params := u.Query()
+	params.Set("source", p.src.ID())
+	params.Set("rid", rid)
+	if quality != "" {
+		params.Set("quality", quality)
+	}
+	if title != "" {
+		params.Set("title", title)
+	}
+	if artist != "" {
+		params.Set("artist", artist)
+	}
+	u.RawQuery = params.Encode()
+	data, _, err := doRequest(ctx, p.cli, http.MethodGet, u.String(), nil, nil, mergeHeaders(nil, p.rootHeaders, p.src.Headers), "", false, false, nil)
+	if err != nil {
+		return "", err
+	}
+	if target := EvalField("url", nil, data); isHTTPURL(target) {
+		return target, nil
+	}
+	return "", ErrNoURL
+}
