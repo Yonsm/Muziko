@@ -1,0 +1,1471 @@
+import Foundation
+import SwiftUI
+import MuzikoCore
+
+public enum ConnectionStatus: Equatable, Sendable {
+    case connecting
+    case connected
+    case unreachable(String)
+}
+
+/// 应用级状态中心：协调进程内内置 Go 核心与原生 PlaybackManager。
+@MainActor
+public final class AppState: ObservableObject {
+    public let launchedAt: Date = Date()
+    @Published public var config: ServerConfig
+    @Published public var embeddedCoreURL: String = ""
+    @Published public var embeddedCoreError: String? = nil
+    @Published public var connectionStatus: ConnectionStatus = .connecting
+    @Published public var features: ServerFeatures = .default
+    @Published public var isConnected: Bool = false
+    @Published public var isLoading: Bool = true
+    @Published public var isBootConnecting: Bool = false
+    @Published public var remoteOfflineError: String? = nil
+    @Published public var localScanning: Bool = false
+    @Published public var toastMessage: String? = nil
+    @Published public var openNowPlayingTick: Int = 0
+
+    @Published public var localTracks: [TrackItem] = []
+    @Published public var localTotal: Int = 0
+    @Published public var localServerDirs: [String] = []
+    @Published public var localDirCounts: [String: Int] = [:]
+    @Published public var localLoadingMore: Bool = false
+    @Published public var localError: String? = nil
+    @Published public var selectedLocalDir: String = ""
+    @Published public var localQuery: String = ""
+    @Published public var boards: [BoardInfo] = []
+    @Published public var activeBoardID: String = ""
+    @Published public var boardTracks: [TrackItem] = []
+    @Published public var boardHasMore: Bool = false
+    @Published public var boardLoadingMore: Bool = false
+    @Published public var onlineLoading: Bool = false
+    @Published public var onlineError: String? = nil
+    @Published public var searchTracks: [TrackItem] = []
+    @Published public var searchHistory: [String] = []
+    @Published public var onlineSearchMode: Bool = false
+    @Published public var selectedOnlineSource: String = ""
+    @Published public var lastTab: String = ""
+    @Published public var themeRaw: String = "auto"
+    @Published public private(set) var systemColorScheme: ColorScheme = MuzikoWebTheme.currentSystemColorScheme
+    @Published public var mineTab: String = "fav"
+
+    @Published public var podcastFeeds: [PodcastFeed] = []
+    @Published public var selectedPodcastFeed: PodcastFeed? = nil
+    @Published public var podcastEpisodes: [TrackItem] = []
+    @Published public var podcastSource: String = ""
+    @Published public var podcastCountry: String = "cn"
+    @Published public var podcastHistory: [String] = []
+    @Published public var podcastBoards: [PodcastBoard] = []
+    @Published public var activePodcastGenre: String = ""
+    @Published public var podcastSearchMode: Bool = false
+    @Published public var podcastSearchResults: [PodcastFeed] = []
+    @Published public var podcastLoading: Bool = false
+    @Published public var podcastError: String? = nil
+    @Published public var podcastSubs: [PodcastFeed] = []
+    @Published public var podcastFavEpisodes: [TrackItem] = []
+    @Published public var podcastFavEpisodeKeys: Set<String> = []
+
+    @Published public var radios: [TrackItem] = []
+    @Published public var radioSource: String = ""
+    @Published public var radioCountry: String = ""
+    @Published public var radioHistory: [String] = []
+    @Published public var radioBoards: [RadioBoard] = []
+    @Published public var activeRadioBoard: String = "hot"
+    @Published public var radioCountries: [CountryOption] = []
+    @Published public var radioSearchMode: Bool = false
+    @Published public var radioSearchResults: [TrackItem] = []
+    @Published public var radioLoading: Bool = false
+    @Published public var radioError: String? = nil
+    @Published public var radioSubs: [TrackItem] = []
+    @Published public var favorites: [TrackItem] = []
+    @Published public var favoriteKeys: Set<String> = []
+    @Published public var history: [TrackItem] = []
+    @Published public var playlists: [PlaylistInfo] = []
+    @Published public var progressMap: [String: TimeInterval] = [:]
+    @Published public var vips: [VIPStatus] = []
+    @Published public var isDownloading: Bool = false
+    @Published public var downloadStatusText: String = ""
+    @Published public var pendingBatchDownloadTracks: [TrackItem] = []
+    @Published public var showBatchDownloadConfirm: Bool = false
+
+    private var downloadQueue: [TrackItem] = []
+    private var downloadCancelled: Bool = false
+    private var downloadTask: Task<Void, Never>? = nil
+
+    public let localPageSize: Int = 100
+    public let player: PlaybackManager
+    private let client: MuzikoClient
+    private let userStore: UserStore
+    private var toastTask: Task<Void, Never>?
+    private var slowConnectTask: Task<Void, Never>?
+    private var slowConnectDepth: Int = 0
+    private var refreshSeq: Int = 0
+    private var localRefreshTask: Task<Void, Never>?
+    private var localScanSince: Date?
+    private var localScanHideTask: Task<Void, Never>?
+    private var trackStartedTask: Task<Void, Never>?
+    private var loadedTabs: Set<String> = []
+    private var loadingTabs: Set<String> = []
+    private var localQuerySeq: Int = 0
+    private var onlineQuerySeq: Int = 0
+    private var podcastQuerySeq: Int = 0
+    private var podcastListSeq: Int = 0
+    #if os(macOS)
+    private var appearanceObservers: [NSObjectProtocol] = []
+    #endif
+    private static let cachedFeaturesKey = "muziko.cachedFeatures"
+    private static func cacheFeatures(_ feat: ServerFeatures) {
+        if let data = try? JSONEncoder().encode(feat) {
+            UserDefaults.standard.set(data, forKey: cachedFeaturesKey)
+        }
+    }
+
+    public init(userStore: UserStore = .shared) {
+        self.userStore = userStore
+        self.config = ServerConfig(
+            localMusicDir: userStore.musicDir,
+            audioQuality: userStore.quality,
+            playMode: userStore.playMode,
+            playbackRate: userStore.playbackRate
+        )
+        self.connectionStatus = .connecting
+        if let data = UserDefaults.standard.data(forKey: Self.cachedFeaturesKey),
+           let cached = try? JSONDecoder().decode(ServerFeatures.self, from: data) {
+            self.features = cached
+            TrackItem.updateSourceNames(cached.sourceMeta)
+        }
+        self.client = MuzikoClient(store: userStore)
+        self.player = PlaybackManager(store: userStore)
+        self.lastTab = userStore.tab
+        self.searchHistory = userStore.searchHistory
+        self.themeRaw = userStore.theme
+        self.mineTab = userStore.mineTab
+        self.selectedOnlineSource = userStore.onlineSource
+        self.podcastSource = userStore.podcastSource
+        self.podcastCountry = userStore.podcastCountry
+        self.podcastHistory = userStore.podcastHistory
+        self.radioSource = userStore.radioSource
+        self.radioCountry = userStore.radioCountry
+        self.radioHistory = userStore.radioHistory
+        self.syncStoreFavorites()
+        bindPlayerCallbacks()
+        installSystemAppearanceObservers()
+        (MuzikoWebTheme(rawValue: themeRaw) ?? .auto).applySystemAppearance()
+    }
+
+    public var activeTheme: MuzikoWebTheme {
+        MuzikoWebTheme(rawValue: themeRaw) ?? .auto
+    }
+
+    public var resolvedPreferredColorScheme: ColorScheme? {
+        activeTheme.resolvedPreferredColorScheme(system: systemColorScheme)
+    }
+
+    public func palette(for envColorScheme: ColorScheme) -> WebPalette {
+        #if os(macOS)
+        return WebPalette(theme: activeTheme, colorScheme: systemColorScheme)
+        #else
+        return WebPalette(theme: activeTheme, colorScheme: envColorScheme)
+        #endif
+    }
+
+    private func installSystemAppearanceObservers() {
+        #if os(macOS)
+        let refresh: @Sendable (Notification) -> Void = { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let next = MuzikoWebTheme.currentSystemColorScheme
+                if self.systemColorScheme != next {
+                    self.systemColorScheme = next
+                }
+                if self.activeTheme == .auto {
+                    self.activeTheme.applySystemAppearance()
+                }
+            }
+        }
+        let distObs = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("AppleInterfaceThemeChangedNotification"),
+            object: nil,
+            queue: .main,
+            using: refresh
+        )
+        let activeObs = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main,
+            using: refresh
+        )
+        appearanceObservers = [distObs, activeObs]
+        #endif
+    }
+
+    public func setLastTab(_ tab: String) {
+        guard !tab.isEmpty else { return }
+        let normalized = UserStore.tabs.contains(tab) ? tab : "mine"
+        lastTab = normalized
+        userStore.tab = normalized
+    }
+
+    public func setTheme(_ raw: String) {
+        themeRaw = UserStore.themes.contains(raw) ? raw : "auto"
+        userStore.theme = themeRaw
+        #if os(macOS)
+        systemColorScheme = MuzikoWebTheme.currentSystemColorScheme
+        #endif
+        activeTheme.applySystemAppearance()
+    }
+
+    public func setForceProxy(_ on: Bool) {
+        guard player.forceProxy != on else { return }
+        player.forceProxy = on
+        showToast(on ? tr("已开启服务端代理（所有音频经服务端转发）", "Server proxy enabled") : tr("已关闭服务端代理（恢复直连）", "Server proxy disabled"))
+    }
+
+    public func setMineTab(_ value: String) {
+        mineTab = ["hist", "fav", "podcasts", "radios"].contains(value) ? value : "hist"
+        userStore.mineTab = mineTab
+    }
+
+    public func resolvedMineTab() -> String {
+        let has: (String) -> Bool = { id in
+            id == "hist" ? !self.history.isEmpty : (id == "fav" ? !self.favorites.isEmpty : (id == "podcasts" ? self.features.podcast && (!self.podcastSubs.isEmpty || !self.podcastFavEpisodes.isEmpty) : (id == "radios" && self.features.radio && !self.radioSubs.isEmpty)))
+        }
+        return has(mineTab) ? mineTab : (["hist", "fav", "podcasts", "radios"].first(where: has) ?? "hist")
+    }
+
+    private func prependHistory(_ query: String, to list: [String]) -> [String]? {
+        let q = query
+        guard !q.isEmpty else { return nil }
+        return Array(([q] + list.filter { $0 != q }).prefix(UserStore.maxSearchHistory))
+    }
+
+    public func recordSearchHistory(_ query: String) {
+        if let list = prependHistory(query, to: searchHistory) { searchHistory = list; userStore.searchHistory = list }
+    }
+    public func clearSearchHistory() { searchHistory = []; userStore.searchHistory = [] }
+
+    public func recordPodcastHistory(_ query: String) {
+        if let list = prependHistory(query, to: podcastHistory) { podcastHistory = list; userStore.podcastHistory = list }
+    }
+    public func clearPodcastHistory() { podcastHistory = []; userStore.podcastHistory = [] }
+
+    public func recordRadioHistory(_ query: String) {
+        if let list = prependHistory(query, to: radioHistory) { radioHistory = list; userStore.radioHistory = list }
+    }
+    public func clearRadioHistory() { radioHistory = []; userStore.radioHistory = [] }
+
+    public func isPodcastSubscribed(_ feed: PodcastFeed) -> Bool {
+        userStore.isPodcastSubscribed(feed.url)
+    }
+
+    @discardableResult
+    public func togglePodcastSub(_ feed: PodcastFeed) -> Bool {
+        let added = userStore.togglePodcastSub(feed)
+        podcastSubs = userStore.podcastSubs
+        showToast(added ? tr("已收藏播客：\(feed.name)", "Saved podcast: \(feed.name)") : tr("已取消收藏：\(feed.name)", "Removed: \(feed.name)"))
+        return added
+    }
+
+    public func isRadioSubscribed(_ track: TrackItem) -> Bool {
+        userStore.isRadioSubscribed(track)
+    }
+
+    @discardableResult
+    public func toggleRadioSub(_ track: TrackItem) -> Bool {
+        let added = userStore.toggleRadioSub(track)
+        radioSubs = userStore.radioSubs
+        showToast(added ? tr("已收藏电台：\(track.title)", "Saved radio: \(track.title)") : tr("已取消收藏：\(track.title)", "Removed: \(track.title)"))
+        return added
+    }
+
+    public func bootstrapIfNeeded() async {
+        await startEmbeddedCoreAndConnect(musicDir: config.localMusicDir)
+    }
+
+    public func startEmbeddedCoreAndConnect(musicDir: String = "", initialTab: String? = nil) async {
+        connectionStatus = .connecting
+        embeddedCoreError = nil
+        let targetDir = musicDir
+        let result = await Task.detached(priority: .userInitiated) {
+            EmbeddedCoreManager.shared.open(musicDir: targetDir)
+        }.value
+
+        switch result {
+        case .success:
+            embeddedCoreURL = tr("进程内直调", "In-process Core")
+            var next = config
+            next.localMusicDir = EmbeddedCoreManager.shared.currentMusicDir
+            userStore.musicDir = next.localMusicDir
+            config = next
+            await refreshAll(initialTab: initialTab)
+        case .failure(let err):
+            isLoading = false
+            embeddedCoreError = err.localizedDescription
+            connectionStatus = .unreachable(tr("服务启动失败：\(err.localizedDescription)", "Core start failed: \(err.localizedDescription)"))
+            showToast(tr("音乐服务启动失败：\(err.localizedDescription)", "Core start failed: \(err.localizedDescription)"))
+        }
+    }
+
+    public func updateLocalMusicDir(_ dir: String) async {
+        let trimmed = dir
+        guard !trimmed.isEmpty else { return }
+        localTracks = []
+        localTotal = 0
+        localServerDirs = []
+        selectedLocalDir = ""
+        localQuery = ""
+        localError = nil
+        await startEmbeddedCoreAndConnect(musicDir: trimmed, initialTab: "library")
+        showToast(tr("已切换曲库目录并开始扫描", "Library folder updated, scanning..."))
+    }
+
+    private func bindPlayerCallbacks() {
+        player.onTrackStarted = { [weak self] track, sessionID in
+            guard let self else { return }
+            self.trackStartedTask?.cancel()
+            self.trackStartedTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                try? await self.client.recordHistory(track)
+                guard !Task.isCancelled else { return }
+                self.history.removeAll { $0.key == track.key }
+                self.history.insert(track, at: 0)
+                if self.history.count > 200 { self.history = Array(self.history.prefix(200)) }
+                let needLyrics = track.supportsLyrics
+                let needPic = track.pic.isEmpty && track.kind != "radio"
+                async let lyricTask: [LrcLine]? = needLyrics ? (try? await self.client.fetchLyricLines(for: track)) : nil
+                async let picTask: String? = needPic ? (try? await self.client.fetchPic(for: track)) : nil
+                let (lines, fetchedPic) = await (lyricTask, picTask)
+                guard !Task.isCancelled, self.player.playSessionID == sessionID else { return }
+                if let lines, !lines.isEmpty {
+                    self.player.setLyrics(lines)
+                }
+                if let pic = fetchedPic, !pic.isEmpty {
+                    self.player.updateCurrentTrackPic(pic, sessionID: sessionID)
+                    if let idx = self.history.firstIndex(where: { $0.key == track.key }) {
+                        self.history[idx].pic = pic
+                    }
+                }
+                if !track.source.isEmpty && (self.features.sourceMeta(for: track.source)?.supportsVip ?? false) {
+                    if let list = try? await self.client.fetchVips() {
+                        guard !Task.isCancelled else { return }
+                        self.vips = list
+                    }
+                }
+            }
+        }
+        player.onProgressTick = { [weak self] track, pos, dur in
+            guard let self else { return }
+            guard track.kind == "podcast" || dur >= 600 else { return }
+            let finished = dur > 0 && (pos / dur >= 0.97 || dur - pos <= 3)
+            if finished {
+                self.progressMap.removeValue(forKey: track.key)
+            } else {
+                self.progressMap[track.key] = pos
+            }
+            Task {
+                try? await self.client.saveProgress(key: track.key, position: pos, duration: dur)
+            }
+        }
+    }
+
+
+
+    public func openNowPlaying() {
+        openNowPlayingTick += 1
+    }
+
+    public func showToast(_ msg: String) {
+        toastTask?.cancel()
+        toastMessage = msg
+        toastTask = Task {
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            if !Task.isCancelled {
+                toastMessage = nil
+            }
+        }
+    }
+
+    public func isVIPPlayable(for track: TrackItem) -> Bool {
+        if !track.source.isEmpty && !track.vipTag.isEmpty {
+            if let st = vips.first(where: { $0.platform == track.source }), st.loggedIn {
+                return st.isUsable
+            }
+        }
+        return track.vipPlayable
+    }
+
+    public var localDirs: [String] {
+        if !localServerDirs.isEmpty { return localServerDirs }
+        return Array(Set(localTracks.map(\.dir).filter { !$0.isEmpty })).sorted()
+    }
+
+    public var radioCategories: [String] {
+        let preferred = MuzikoL10n.isZh
+            ? ["音乐", "国际", "交通", "新闻", "文艺", "综合"]
+            : ["Music", "Global", "Traffic", "News", "Arts", "General"]
+        let present = Set(radios.map(\.displayCategory))
+        var out = preferred.filter { present.contains($0) }
+        for c in present.sorted() where !out.contains(c) {
+            out.append(c)
+        }
+        return out
+    }
+
+    public var filteredBoards: [BoardInfo] {
+        if selectedOnlineSource.isEmpty { return boards }
+        return boards.filter { $0.source == selectedOnlineSource }
+    }
+
+    // MARK: - Initial Load
+
+    private func beginSlowConnect() {
+        slowConnectDepth += 1
+        guard slowConnectDepth == 1 else { return }
+        slowConnectTask?.cancel()
+        isBootConnecting = false
+        slowConnectTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if !Task.isCancelled { self?.isBootConnecting = true }
+        }
+    }
+
+    private func endSlowConnect() {
+        slowConnectDepth = max(0, slowConnectDepth - 1)
+        guard slowConnectDepth == 0 else { return }
+        slowConnectTask?.cancel()
+        slowConnectTask = nil
+        isBootConnecting = false
+    }
+
+    private func noteRemoteError(_ error: Error) {
+        let msg = error.localizedDescription
+        if features.isRemote && (msg.contains("无法连接远程服务") || msg.contains("远程服务")) {
+            remoteOfflineError = msg
+        }
+    }
+
+    public func refreshAll(initialTab: String? = nil) async {
+        guard !embeddedCoreURL.isEmpty else {
+            await startEmbeddedCoreAndConnect(musicDir: config.localMusicDir)
+            return
+        }
+        refreshSeq += 1
+        let seq = refreshSeq
+        isLoading = true
+        connectionStatus = .connecting
+        loadedTabs.removeAll()
+        loadingTabs.removeAll()
+        beginSlowConnect()
+        defer {
+            if seq == refreshSeq { isLoading = false }
+            endSlowConnect()
+        }
+        do {
+            let feat = try await client.fetchFeatures()
+            guard seq == refreshSeq else { return }
+            self.features = feat
+            if !feat.remoteError.isEmpty {
+                self.isConnected = false
+                self.remoteOfflineError = feat.remoteError
+                self.connectionStatus = .unreachable(feat.remoteError)
+                self.syncStoreFavorites()
+                self.history = (try? await self.client.fetchHistory()) ?? self.history
+                self.playlists = (try? await self.client.fetchPlaylists()) ?? self.playlists
+                self.progressMap = (try? await self.client.fetchAllProgress()) ?? self.progressMap
+                return
+            }
+            self.remoteOfflineError = nil
+            Self.cacheFeatures(feat)
+            self.syncLocalScanning(feat.libraryScanning)
+            self.isConnected = true
+            self.connectionStatus = .connected
+            normalizeActiveSources(for: feat)
+
+            let requestedTab = initialTab ?? lastTab
+            let targetTab = isTabEnabled(requestedTab, in: feat) ? requestedTab : firstVisibleTab(from: feat)
+            await ensureTabLoaded(targetTab, force: true)
+
+            Task { @MainActor in
+                async let histTask = (try? await self.client.fetchHistory()) ?? []
+                async let plTask = (try? await self.client.fetchPlaylists()) ?? []
+                async let progTask = (try? await self.client.fetchAllProgress()) ?? [:]
+                async let vipTask = (try? await self.client.fetchVips()) ?? []
+                let (h, pl, prog, vips) = await (histTask, plTask, progTask, vipTask)
+                self.syncStoreFavorites()
+                self.history = h
+                self.playlists = pl
+                self.progressMap = prog
+                self.vips = vips
+                if targetTab != "library" {
+                    await self.loadLocalPage(reset: true)
+                    await self.refreshHealthSummary()
+                }
+            }
+        } catch {
+            guard seq == refreshSeq else { return }
+            self.isConnected = false
+            self.connectionStatus = .unreachable(error.localizedDescription)
+            showToast(tr("音乐服务暂未响应：\(error.localizedDescription)", "Core not responding: \(error.localizedDescription)"))
+        }
+    }
+
+    public func refreshHealthSummary() async {
+        if let feat = try? await client.fetchFeatures() {
+            self.features = feat
+            self.syncLocalScanning(feat.libraryScanning)
+        }
+    }
+
+    private func normalizeActiveSources(for feat: ServerFeatures) {
+        if feat.onlineSources.count <= 1 {
+            selectedOnlineSource = feat.onlineSources.first ?? ""
+        } else if !selectedOnlineSource.isEmpty && !feat.onlineSources.contains(selectedOnlineSource) {
+            selectedOnlineSource = ""; userStore.onlineSource = ""
+        }
+        if let first = feat.podcastSources.first, !feat.podcastSources.contains(podcastSource) {
+            podcastSource = first; userStore.podcastSource = first
+        }
+        if let first = feat.radioSources.first, !feat.radioSources.contains(radioSource) {
+            radioSource = first; userStore.radioSource = first
+        }
+    }
+
+    private func resetRemoteTabCaches() {
+        boards = []; activeBoardID = ""; boardTracks = []; boardHasMore = false; boardLoadingMore = false; searchTracks = []; onlineSearchMode = false; onlineError = nil
+        podcastFeeds = []; selectedPodcastFeed = nil; podcastEpisodes = []; podcastBoards = []; activePodcastGenre = ""; podcastSearchMode = false; podcastSearchResults = []; podcastError = nil
+        radios = []; radioBoards = []; activeRadioBoard = "hot"; radioCountries = []; radioSearchMode = false; radioSearchResults = []; radioError = nil; vips = []
+    }
+
+    @discardableResult
+    public func applyRemoteServer(url: String) async -> String? {
+        let trimmed = url
+        beginSlowConnect()
+        defer { endSlowConnect() }
+        do {
+            try await client.setRemote(url: trimmed)
+            remoteOfflineError = nil
+            localTracks = []; localTotal = 0; localServerDirs = []; localDirCounts = [:]; selectedLocalDir = ""; localQuery = ""; localLoadingMore = false; localError = nil
+            resetRemoteTabCaches()
+            await CoverImageCache.shared.clearAll()
+            await refreshAll(initialTab: lastTab)
+            showToast(features.isRemote ? tr("已连接远程服务：\(features.remoteURL)", "Connected: \(features.remoteURL)") : tr("已切回内置核心", "Switched to built-in core"))
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private func applySourcesReload(_ feat: ServerFeatures) async {
+        self.features = feat
+        Self.cacheFeatures(feat)
+        resetRemoteTabCaches()
+        loadedTabs.remove("online"); loadedTabs.remove("podcast"); loadedTabs.remove("radio")
+        normalizeActiveSources(for: feat)
+        if let fetchedVips = try? await client.fetchVips() {
+            vips = fetchedVips
+        }
+        showToast(tr("音源配置已更新", "Sources updated"))
+    }
+
+    private func isTabEnabled(_ tab: String, in feat: ServerFeatures) -> Bool {
+        switch tab {
+        case "online": return feat.online && !feat.onlineSources.isEmpty
+        case "library": return true
+        case "podcast": return feat.podcast
+        case "radio": return feat.radio
+        case "mine": return true
+        default: return false
+        }
+    }
+
+    private func firstVisibleTab(from feat: ServerFeatures) -> String {
+        "library"
+    }
+
+    public func ensureTabLoaded(_ tab: String, force: Bool = false) async {
+        guard isConnected else { return }
+        if !force && (loadedTabs.contains(tab) || loadingTabs.contains(tab)) { return }
+        loadingTabs.insert(tab)
+        defer { loadingTabs.remove(tab) }
+        switch tab {
+        case "library":
+            await loadLocalPage(reset: true)
+            loadedTabs.insert(tab)
+        case "online":
+            guard features.online else { return }
+            do {
+                let res = try await client.fetchBoardsWithFirst(includeFirst: activeBoardID.isEmpty, limit: 30)
+                boards = res.boards
+                if let firstBoard = filteredBoards.first,
+                   activeBoardID.isEmpty || !filteredBoards.contains(where: { $0.id == activeBoardID }) {
+                    if !res.firstBoardID.isEmpty && res.firstBoardID == firstBoard.id {
+                        activeBoardID = firstBoard.id
+                        onlineSearchMode = false
+                        boardTracks = res.tracks
+                        boardHasMore = res.hasMore
+                        onlineError = nil
+                    } else {
+                        await loadBoard(firstBoard.id)
+                    }
+                }
+                loadedTabs.insert(tab)
+            } catch {
+                onlineError = error.localizedDescription
+                noteRemoteError(error)
+            }
+        case "podcast":
+            guard features.podcast else { return }
+            await loadPodcastSource(podcastSource, autoLoadFirst: false)
+            loadedTabs.insert(tab)
+        case "radio":
+            guard features.radio else { return }
+            await loadRadioSource(radioSource)
+            loadedTabs.insert(tab)
+        case "mine", "favorites", "history", "playlists", "settings":
+            async let histTask = try? await client.fetchHistory()
+            async let plTask = try? await client.fetchPlaylists()
+            async let vipTask = try? await client.fetchVips()
+            let (h, pl, fetchedVips) = await (histTask, plTask, vipTask)
+            syncStoreFavorites()
+            if let h, history != h { history = h }
+            if let pl, playlists != pl { playlists = pl }
+            if let fetchedVips, vips != fetchedVips { vips = fetchedVips }
+            loadedTabs.insert(tab)
+        default:
+            break
+        }
+    }
+
+    @discardableResult
+    public func loadLocalPage(reset: Bool, dir: String? = nil, query: String? = nil) async -> Bool {
+        if let dir { selectedLocalDir = dir }
+        if let query { localQuery = query }
+        if !reset && (localLoadingMore || localTracks.count >= localTotal) { return false }
+
+        localQuerySeq += 1
+        let seq = localQuerySeq
+        let targetDir = selectedLocalDir
+        let targetQuery = localQuery
+        let offset = reset ? 0 : localTracks.count
+        let needDirs = reset && localServerDirs.isEmpty
+        localLoadingMore = true
+        if reset { localError = nil }
+
+        do {
+            let res = try await client.fetchLocalDetailed(
+                dir: targetDir,
+                query: targetQuery,
+                offset: offset,
+                limit: localPageSize,
+                includeDirs: needDirs
+            )
+            guard seq == localQuerySeq, !Task.isCancelled else { return false }
+            localLoadingMore = false
+            if let health = res.health {
+                localQuery = ""
+                await applySourcesReload(health)
+                return true
+            }
+            syncLocalScanning(res.scanning)
+            if localTotal != res.total { localTotal = res.total }
+            if localError != res.error { localError = res.error }
+            if !res.dirs.isEmpty && localServerDirs != res.dirs { localServerDirs = res.dirs }
+            if !res.dirCounts.isEmpty && localDirCounts != res.dirCounts { localDirCounts = res.dirCounts }
+            if reset {
+                if localTracks != res.tracks { localTracks = res.tracks }
+            } else {
+                let existing = Set(localTracks.map(\.key))
+                let fresh = res.tracks.filter { !existing.contains($0.key) }
+                if !fresh.isEmpty { localTracks.append(contentsOf: fresh) }
+            }
+            if res.scanning { scheduleLocalRefresh() }
+            return false
+        } catch {
+            guard seq == localQuerySeq, !Task.isCancelled else { return false }
+            localLoadingMore = false
+            syncLocalScanning(false)
+            localError = error.localizedDescription
+            noteRemoteError(error)
+            if !localTracks.isEmpty { showToast(error.localizedDescription) }
+            return false
+        }
+    }
+
+    private func syncLocalScanning(_ on: Bool) {
+        if on {
+            localScanHideTask?.cancel()
+            localScanSince = localScanSince ?? Date()
+            localScanning = true
+            return
+        }
+        guard let since = localScanSince else { return }
+        localScanSince = nil
+        localScanHideTask?.cancel()
+        let wait = max(0, 1.0 - Date().timeIntervalSince(since))
+        if wait <= 0 { localScanning = false; return }
+        localScanHideTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            if !Task.isCancelled { self?.localScanning = false }
+        }
+    }
+
+    private func scheduleLocalRefresh() {
+        localRefreshTask?.cancel()
+        localRefreshTask = Task { [weak self] in
+            for _ in 0..<25 {
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                guard let self, !Task.isCancelled, self.localScanSince != nil else { return }
+                await self.loadLocalPage(reset: true)
+                if self.localScanSince == nil { return }
+            }
+        }
+    }
+
+    public func rescanLocal() async {
+        guard features.canWriteLibrary else { await loadLocalPage(reset: true); return }
+        syncLocalScanning(true)
+        localError = nil
+        do {
+            try await client.rescanLocal()
+            localServerDirs = []
+            await loadLocalPage(reset: true)
+        } catch {
+            syncLocalScanning(false)
+            localError = tr("重扫失败：\(error.localizedDescription)", "Rescan failed: \(error.localizedDescription)")
+            showToast(localError ?? "")
+        }
+    }
+
+    public func deleteLocalTrack(_ track: TrackItem) async {
+        let rel = track.localFile
+        guard !rel.isEmpty else { return }
+        do {
+            try await client.deleteLocalTrack(file: rel)
+            if let idx = player.queue.firstIndex(where: { $0.key == track.key }) {
+                player.removeFromQueue(at: idx)
+            }
+            localServerDirs = []
+            showToast(tr("已删除：\(track.title)", "Deleted: \(track.title)"))
+            await loadLocalPage(reset: true)
+        } catch {
+            showToast(tr("删除失败：\(error.localizedDescription)", "Delete failed: \(error.localizedDescription)"))
+        }
+    }
+
+    // MARK: - Online Boards & Search
+
+    public func setOnlineSource(_ source: String) {
+        selectedOnlineSource = source
+        userStore.onlineSource = source
+    }
+
+    public func loadBoard(_ boardID: String) async {
+        onlineQuerySeq += 1
+        let seq = onlineQuerySeq
+        let sameBoard = activeBoardID == boardID && !onlineSearchMode
+        activeBoardID = boardID
+        onlineSearchMode = false
+        boardLoadingMore = false
+        if !sameBoard { boardHasMore = false }
+        onlineError = nil
+        onlineLoading = true
+        do {
+            let res = try await client.fetchBoardTracksPage(boardID: boardID, limit: 30, offset: 0)
+            guard seq == onlineQuerySeq, !Task.isCancelled else { return }
+            onlineLoading = false
+            if boardTracks != res.tracks { boardTracks = res.tracks }
+            if boardHasMore != res.hasMore { boardHasMore = res.hasMore }
+        } catch {
+            guard seq == onlineQuerySeq, !Task.isCancelled else { return }
+            onlineLoading = false
+            boardHasMore = false
+            onlineError = error.localizedDescription
+            noteRemoteError(error)
+            if !boardTracks.isEmpty { showToast(tr("加载榜单失败：\(error.localizedDescription)", "Failed to load chart: \(error.localizedDescription)")) }
+        }
+    }
+
+    public func loadMoreBoard() async {
+        guard !onlineSearchMode, boardHasMore, !boardLoadingMore, !activeBoardID.isEmpty, boardTracks.count < 500 else { return }
+        let seq = onlineQuerySeq
+        let bid = activeBoardID
+        let offset = boardTracks.count
+        boardLoadingMore = true
+        do {
+            let res = try await client.fetchBoardTracksPage(boardID: bid, limit: 30, offset: offset)
+            guard seq == onlineQuerySeq, !Task.isCancelled else { return }
+            boardLoadingMore = false
+            let existing = Set(boardTracks.map(\.key))
+            let fresh = res.tracks.filter { !existing.contains($0.key) }
+            boardTracks.append(contentsOf: fresh)
+            boardHasMore = !fresh.isEmpty && boardTracks.count < 500 && res.hasMore
+        } catch {
+            guard seq == onlineQuerySeq, !Task.isCancelled else { return }
+            boardLoadingMore = false
+            showToast(tr("加载更多榜单失败：\(error.localizedDescription)", "Failed to load more: \(error.localizedDescription)"))
+        }
+    }
+
+    public func searchOnline(query: String) async {
+        let q = query
+        onlineQuerySeq += 1
+        let seq = onlineQuerySeq
+        if q.isEmpty {
+            onlineSearchMode = false
+            onlineError = nil
+            return
+        }
+        recordSearchHistory(q)
+        let wasSearch = onlineSearchMode
+        onlineSearchMode = true
+        if !wasSearch { searchTracks = [] }
+        onlineError = nil
+        onlineLoading = true
+        do {
+            let res = try await client.searchOnlineDetailed(query: q, source: selectedOnlineSource, limit: 25)
+            guard seq == onlineQuerySeq, !Task.isCancelled else { return }
+            onlineLoading = false
+            if searchTracks != res.tracks { searchTracks = res.tracks }
+            if !res.incompleteSources.isEmpty {
+                let names = res.incompleteSources.map { features.sourceShortName($0) }.joined(separator: "、")
+                showToast(tr("部分音源响应较慢，已展示其余结果（超时：\(names)）", "Some sources timed out (\(names)); showing remaining results"))
+            }
+        } catch {
+            guard seq == onlineQuerySeq, !Task.isCancelled else { return }
+            onlineLoading = false
+            onlineError = error.localizedDescription
+            noteRemoteError(error)
+            if !searchTracks.isEmpty { showToast(tr("在线搜索失败：\(error.localizedDescription)", "Search failed: \(error.localizedDescription)")) }
+        }
+    }
+
+    // MARK: - Podcasts & Radios
+
+    public func loadPodcastSource(_ source: String, country: String? = nil, autoLoadFirst: Bool = true) async {
+        let enabled = features.podcastSources
+        let normalized = enabled.contains(source) ? source : (enabled.first ?? source)
+        podcastSource = normalized
+        userStore.podcastSource = normalized
+        if let country {
+            let code = country.lowercased()
+            podcastCountry = code.isEmpty ? "cn" : code
+            userStore.podcastCountry = podcastCountry
+        }
+        podcastSearchMode = false
+        podcastSearchResults = []
+        podcastError = nil
+        if !features.feedIsRemote(kind: "podcast", id: normalized) {
+            podcastListSeq += 1
+            let seq = podcastListSeq
+            podcastLoading = true
+            do {
+                let feeds = try await client.fetchPodcastFeeds()
+                guard seq == podcastListSeq, !Task.isCancelled else { return }
+                podcastLoading = false
+                if podcastFeeds != feeds { podcastFeeds = feeds }
+                if autoLoadFirst, let first = feeds.first, selectedPodcastFeed == nil || !feeds.contains(where: { $0.id == selectedPodcastFeed?.id }) {
+                    await loadPodcast(first)
+                }
+            } catch {
+                guard seq == podcastListSeq, !Task.isCancelled else { return }
+                podcastLoading = false
+                podcastError = error.localizedDescription
+                noteRemoteError(error)
+                if !podcastFeeds.isEmpty { showToast(tr("加载播客失败：\(error.localizedDescription)", "Failed to load podcasts: \(error.localizedDescription)")) }
+            }
+        } else {
+            await loadPodcastBoard(genre: activePodcastGenre, autoLoadFirst: autoLoadFirst)
+        }
+    }
+
+    public func setPodcastCountry(_ country: String, autoLoadFirst: Bool = true) async {
+        let code = country.lowercased()
+        podcastCountry = code.isEmpty ? "cn" : code
+        userStore.podcastCountry = podcastCountry
+        if podcastSource == features.feedRegionID(kind: "podcast") {
+            await loadPodcastBoard(genre: activePodcastGenre, autoLoadFirst: autoLoadFirst)
+        }
+    }
+
+    public func loadPodcastBoard(genre: String, autoLoadFirst: Bool = true) async {
+        podcastListSeq += 1
+        let seq = podcastListSeq
+        activePodcastGenre = genre
+        podcastSearchMode = false
+        podcastSearchResults = []
+        podcastError = nil
+        podcastLoading = true
+        do {
+            let res = try await client.fetchPodcastBoards(genre: genre, limit: 20, country: podcastCountry)
+            guard seq == podcastListSeq, !Task.isCancelled else { return }
+            podcastLoading = false
+            if !res.boards.isEmpty && podcastBoards != res.boards { podcastBoards = res.boards }
+            if podcastFeeds != res.feeds { podcastFeeds = res.feeds }
+            if autoLoadFirst {
+                if let first = res.feeds.first {
+                    await loadPodcast(first)
+                } else {
+                    selectedPodcastFeed = nil
+                    podcastEpisodes = []
+                }
+            }
+        } catch {
+            guard seq == podcastListSeq, !Task.isCancelled else { return }
+            podcastLoading = false
+            podcastError = error.localizedDescription
+            noteRemoteError(error)
+            if !podcastFeeds.isEmpty { showToast(tr("加载播客榜失败：\(error.localizedDescription)", "Failed to load podcast chart: \(error.localizedDescription)")) }
+        }
+    }
+
+    public func loadPodcast(_ feed: PodcastFeed) async {
+        podcastQuerySeq += 1
+        let seq = podcastQuerySeq
+        let sameFeed = selectedPodcastFeed?.id == feed.id && selectedPodcastFeed?.url == feed.url
+        selectedPodcastFeed = feed
+        if !sameFeed { podcastEpisodes = [] }
+        podcastError = nil
+        podcastLoading = true
+        do {
+            let regionID = features.feedRegionID(kind: "podcast")
+            let eps = try await client.fetchPodcastEpisodes(feed: feed, source: podcastSource, country: podcastSource == regionID ? podcastCountry : "")
+            guard seq == podcastQuerySeq, !Task.isCancelled else { return }
+            podcastLoading = false
+            if eps.isEmpty { podcastFeeds.removeAll { $0.url == feed.url }; selectedPodcastFeed = nil; showToast(tr("该播客暂无内容，已隐藏", "No episodes — hidden")); return }
+            if podcastEpisodes != eps { podcastEpisodes = eps }
+        } catch {
+            guard seq == podcastQuerySeq, !Task.isCancelled else { return }
+            podcastLoading = false
+            podcastError = error.localizedDescription
+            noteRemoteError(error)
+            if !podcastEpisodes.isEmpty { showToast(tr("加载播客失败：\(error.localizedDescription)", "Failed to load episodes: \(error.localizedDescription)")) }
+        }
+    }
+
+
+    /// 统一播客搜索/粘贴 URL/.json 清单提交（解析逻辑下沉至 Go 核心）
+    @discardableResult
+    public func submitPodcastQuery(_ raw: String, autoLoadFirst: Bool = true) async -> (isURL: Bool, openedFeed: Bool) {
+        let q = raw
+        guard !q.isEmpty else { return (false, false) }
+        podcastListSeq += 1
+        let seq = podcastListSeq
+        podcastLoading = true
+        podcastError = nil
+        do {
+            let res = try await client.resolvePodcastInput(q, country: podcastCountry)
+            guard seq == podcastListSeq, !Task.isCancelled else { return (false, false) }
+            podcastLoading = false
+            switch res.mode {
+            case "list":
+                var added = 0
+                for f in res.list where !podcastFeeds.contains(where: { $0.url == f.url }) {
+                    podcastFeeds.append(f); added += 1
+                }
+                if autoLoadFirst, let first = res.list.first { await loadPodcast(first) }
+                showToast(tr("已导入 \(res.list.count) 个播客（新增 \(added) 个）", "Imported \(res.list.count) podcasts (\(added) new)"))
+                return (true, false)
+            case "single":
+                guard let feed = res.feed else { return (true, false) }
+                if !podcastFeeds.contains(where: { $0.url == feed.url }) { podcastFeeds.insert(feed, at: 0) }
+                selectedPodcastFeed = feed
+                podcastEpisodes = res.episodes
+                if !isPodcastSubscribed(feed) {
+                    _ = userStore.togglePodcastSub(feed)
+                    podcastSubs = userStore.podcastSubs
+                }
+                showToast(tr("已添加并收藏播客：\(feed.name)", "Added & saved podcast: \(feed.name)"))
+                return (true, true)
+            default:
+                recordPodcastHistory(q)
+                podcastSearchMode = true
+                podcastSearchResults = res.list
+                if res.list.isEmpty {
+                    showToast(tr("未发现相关播客", "No matching podcasts found"))
+                } else {
+                    if autoLoadFirst, let first = res.list.first { await loadPodcast(first) }
+                    showToast(tr("已发现 \(res.list.count) 个播客频道", "Found \(res.list.count) podcast channels"))
+                }
+                return (false, false)
+            }
+        } catch {
+            guard seq == podcastListSeq, !Task.isCancelled else { return (false, false) }
+            podcastLoading = false
+            podcastError = error.localizedDescription
+            noteRemoteError(error)
+            showToast(tr("操作失败：\(error.localizedDescription)", "Operation failed: \(error.localizedDescription)"))
+            return (false, false)
+        }
+    }
+
+    /// 统一电台搜索/粘贴流地址/.json 清单提交（解析逻辑下沉至 Go 核心）
+    @discardableResult
+    public func submitRadioQuery(_ raw: String) async -> Bool {
+        let q = raw
+        guard !q.isEmpty else { exitRadioSearch(); return false }
+        radioLoading = true
+        radioError = nil
+        do {
+            let res = try await client.resolveRadioInput(q, country: radioCountry)
+            radioLoading = false
+            switch res.mode {
+            case "list":
+                var added = 0
+                for s in res.list where !radios.contains(where: { $0.key == s.key || $0.url == s.url }) {
+                    radios.insert(s, at: 0); added += 1
+                }
+                showToast(tr("已导入 \(res.list.count) 个电台（新增 \(added) 个）", "Imported \(res.list.count) stations (\(added) new)"))
+                return true
+            case "single":
+                if let track = res.list.first {
+                    if !radios.contains(where: { $0.key == track.key || $0.url == track.url }) { radios.insert(track, at: 0) }
+                    if !isRadioSubscribed(track) {
+                        _ = userStore.toggleRadioSub(track)
+                        radioSubs = userStore.radioSubs
+                    }
+                    showToast(tr("已添加并收藏电台：\(track.title)", "Added & saved station: \(track.title)"))
+                }
+                return true
+            default:
+                recordRadioHistory(q)
+                radioSearchMode = true
+                radioSearchResults = res.list
+                showToast(res.list.isEmpty ? tr("未发现新电台", "No stations found") : tr("已发现 \(res.list.count) 个在线电台", "Found \(res.list.count) radio stations"))
+                return false
+            }
+        } catch {
+            radioLoading = false
+            radioError = error.localizedDescription
+            noteRemoteError(error)
+            showToast(tr("操作失败：\(error.localizedDescription)", "Operation failed: \(error.localizedDescription)"))
+            return false
+        }
+    }
+
+
+    public func loadRadioSource(_ source: String, country: String? = nil) async {
+        let enabled = features.radioSources
+        let normalized = enabled.contains(source) ? source : (enabled.first ?? source)
+        radioSource = normalized
+        userStore.radioSource = normalized
+        if let country {
+            radioCountry = country.uppercased()
+            userStore.radioCountry = radioCountry
+        }
+        radioSearchMode = false
+        radioSearchResults = []
+        radioError = nil
+        radioLoading = true
+        if !features.feedIsRemote(kind: "radio", id: normalized) {
+            radioBoards = []
+            do {
+                let list = try await client.fetchRadios()
+                radioLoading = false
+                if radios != list { radios = list }
+            } catch {
+                radioLoading = false
+                radioError = error.localizedDescription
+                noteRemoteError(error)
+                if !radios.isEmpty { showToast(tr("加载电台失败：\(error.localizedDescription)", "Failed to load radio: \(error.localizedDescription)")) }
+            }
+        } else {
+            radioBoards = []
+            let regionID = features.feedRegionID(kind: "radio")
+            let initialBoard = (!regionID.isEmpty && normalized == regionID) ? (activeRadioBoard.isEmpty ? "hot" : activeRadioBoard) : ""
+            await loadRadioBoard(initialBoard)
+        }
+    }
+
+    public func setRadioCountry(_ country: String) async {
+        radioCountry = country.uppercased()
+        userStore.radioCountry = radioCountry
+        let regionID = features.feedRegionID(kind: "radio")
+        if !regionID.isEmpty && radioSource == regionID {
+            await loadRadioBoard(activeRadioBoard)
+        }
+    }
+
+    public func loadRadioBoard(_ id: String) async {
+        let regionID = features.feedRegionID(kind: "radio")
+        let isRegion = !regionID.isEmpty && radioSource == regionID
+        let target = isRegion ? (id.isEmpty ? "hot" : id) : id
+        activeRadioBoard = target
+        radioSearchMode = false
+        radioSearchResults = []
+        radioError = nil
+        radioLoading = true
+        let countryParam = isRegion ? radioCountry : radioSource
+        do {
+            let res = try await client.fetchRadioBoards(id: target, limit: 0, country: countryParam)
+            radioLoading = false
+            if !res.boards.isEmpty {
+                if radioBoards != res.boards { radioBoards = res.boards }
+                if target.isEmpty {
+                    activeRadioBoard = res.boards[0].id
+                }
+            }
+            if !res.countries.isEmpty && radioCountries != res.countries { radioCountries = res.countries }
+            if radios != res.stations { radios = res.stations }
+        } catch {
+            radioLoading = false
+            radioError = error.localizedDescription
+            noteRemoteError(error)
+            if !radios.isEmpty { showToast(tr("加载电台榜单失败：\(error.localizedDescription)", "Failed to load radio chart: \(error.localizedDescription)")) }
+        }
+    }
+
+    public func exitPodcastSearch() {
+        podcastSearchMode = false
+        podcastSearchResults = []
+    }
+
+    public func exitRadioSearch() {
+        radioSearchMode = false
+        radioSearchResults = []
+    }
+
+    // MARK: - Playback Helpers
+
+    public func playTracks(_ list: [TrackItem], startIndex: Int) {
+        guard startIndex >= 0 && startIndex < list.count else { return }
+        let track = list[startIndex]
+        let resume = progressMap[track.key] ?? 0
+        player.playList(list, startIndex: startIndex, resumeAt: resume > 3 ? resume : 0)
+        if resume > 3 {
+            showToast(tr("已自动续播至 \(Self.formatTime(resume))", "Resumed at \(Self.formatTime(resume))"))
+        }
+    }
+
+    public func playLocalTracks(startIndex: Int) {
+        guard startIndex >= 0 && startIndex < localTracks.count else { return }
+        if startIndex == 0 && localTracks.count < localTotal && localTracks.count < UserStore.maxQueue {
+            let dir = selectedLocalDir, q = localQuery
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let res = try? await self.client.fetchLocalDetailed(dir: dir, query: q, offset: 0, limit: UserStore.maxQueue, includeDirs: false), !res.tracks.isEmpty {
+                    self.playTracks(res.tracks, startIndex: 0)
+                } else {
+                    self.playTracks(self.localTracks, startIndex: 0)
+                }
+            }
+            return
+        }
+        playTracks(localTracks, startIndex: startIndex)
+    }
+
+    // MARK: - Favorites & Playlists
+
+    private func syncStoreFavorites() {
+        let f = userStore.favorites
+        if favorites != f { favorites = f; favoriteKeys = Set(f.map(\.key)) }
+        let subs = userStore.podcastSubs
+        if podcastSubs != subs { podcastSubs = subs }
+        let pe = userStore.podcastFavEpisodes
+        if podcastFavEpisodes != pe { podcastFavEpisodes = pe; podcastFavEpisodeKeys = Set(pe.map(\.key)) }
+        let rs = userStore.radioSubs
+        if radioSubs != rs { radioSubs = rs }
+    }
+
+    public func isFavorite(_ track: TrackItem) -> Bool {
+        switch track.kind {
+        case "radio": return isRadioSubscribed(track)
+        case "podcast": return podcastFavEpisodeKeys.contains(track.key)
+        default: return favoriteKeys.contains(track.key)
+        }
+    }
+
+    public func toggleFavorite(_ track: TrackItem) async {
+        if track.kind == "radio" {
+            _ = toggleRadioSub(track)
+            return
+        }
+        do {
+            let added = try await client.toggleFavorite(track)
+            syncStoreFavorites()
+            showToast(added ? tr("已收藏：\(track.title)", "Favorited: \(track.title)") : tr("已取消收藏：\(track.title)", "Removed favorite: \(track.title)"))
+        } catch {
+            showToast(tr("收藏操作失败：\(error.localizedDescription)", "Favorite failed: \(error.localizedDescription)"))
+        }
+    }
+
+    @discardableResult
+    public func createPlaylist(name: String) async -> PlaylistInfo? {
+        let trimmed = name
+        guard !trimmed.isEmpty else { return nil }
+        do {
+            let created = try await client.createPlaylist(name: trimmed)
+            playlists.insert(created, at: 0)
+            showToast(tr("已创建歌单：\(trimmed)", "Created playlist: \(trimmed)"))
+            return created
+        } catch {
+            showToast(tr("创建歌单失败：\(error.localizedDescription)", "Create playlist failed: \(error.localizedDescription)"))
+            return nil
+        }
+    }
+
+    public func deletePlaylist(_ playlist: PlaylistInfo) async {
+        do {
+            try await client.deletePlaylist(id: playlist.id)
+            playlists.removeAll { $0.id == playlist.id }
+            showToast(tr("已删除歌单：\(playlist.name)", "Deleted playlist: \(playlist.name)"))
+        } catch {
+            showToast(tr("删除歌单失败：\(error.localizedDescription)", "Delete playlist failed: \(error.localizedDescription)"))
+        }
+    }
+
+    public func addToPlaylist(playlistID: String, track: TrackItem) async {
+        do {
+            try await client.addToPlaylist(playlistID: playlistID, track: track)
+            playlists = (try? await client.fetchPlaylists()) ?? playlists
+            showToast(tr("已加入歌单", "Added to playlist"))
+        } catch {
+            showToast(tr("加入歌单失败：\(error.localizedDescription)", "Add to playlist failed: \(error.localizedDescription)"))
+        }
+    }
+
+    public func removeFromPlaylist(playlistID: String, trackKey: String) async {
+        do {
+            try await client.removeFromPlaylist(playlistID: playlistID, trackKey: trackKey)
+            playlists = (try? await client.fetchPlaylists()) ?? playlists
+            showToast(tr("已从歌单移除", "Removed from playlist"))
+        } catch {
+            showToast(tr("移除失败：\(error.localizedDescription)", "Remove failed: \(error.localizedDescription)"))
+        }
+    }
+
+    public func renamePlaylist(id: String, name: String) async {
+        let trimmed = name
+        guard !trimmed.isEmpty else { return }
+        do {
+            try await client.renamePlaylist(id: id, name: trimmed)
+            playlists = (try? await client.fetchPlaylists()) ?? playlists
+            showToast(tr("已重命名歌单为：\(trimmed)", "Renamed to: \(trimmed)"))
+        } catch {
+            showToast(tr("重命名失败：\(error.localizedDescription)", "Rename failed: \(error.localizedDescription)"))
+        }
+    }
+
+    // MARK: - 在线下载入库（单曲 / 批量队列 + 取消）
+
+    public func enqueueDownloads(_ tracks: [TrackItem], confirmed: Bool = false) {
+        guard features.canWriteLibrary else { return }
+        var seen = Set<String>()
+        let candidates = tracks.filter { t in
+            t.isDownloadable && seen.insert(t.key).inserted
+        }
+        guard !candidates.isEmpty else {
+            showToast(tr("当前列表中没有可下载的在线曲目", "No downloadable online tracks"))
+            return
+        }
+        let existing = Set(downloadQueue.map(\.key))
+        let pending = candidates.filter { !existing.contains($0.key) }
+        guard !pending.isEmpty else {
+            showToast(tr("所选曲目已在下载队列中", "Already in download queue"))
+            return
+        }
+        if !confirmed && pending.count > 1 {
+            pendingBatchDownloadTracks = pending
+            showBatchDownloadConfirm = true
+            return
+        }
+        downloadQueue.append(contentsOf: pending)
+        downloadCancelled = false
+        if isDownloading {
+            showToast(tr("已追加 \(pending.count) 首到下载队列", "Added \(pending.count) to download queue"))
+        } else {
+            startDownloadWorker()
+        }
+    }
+
+    public func cancelDownloads() {
+        downloadCancelled = true
+        downloadQueue.removeAll()
+        downloadStatusText = tr("正在取消下载...", "Cancelling...")
+    }
+
+    private func startDownloadWorker() {
+        downloadTask?.cancel()
+        isDownloading = true
+        downloadTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            var ok = 0
+            var skipped = 0
+            var fail = 0
+            while !self.downloadCancelled && !self.downloadQueue.isEmpty {
+                let track = self.downloadQueue.removeFirst()
+                let remain = self.downloadQueue.count + 1
+                self.downloadStatusText = (remain > 1 ? "\(remain) " : "") + tr("下载中：", "Downloading: ") + track.title
+                do {
+                    let res = try await self.client.downloadTrack(track, quality: self.player.audioQuality)
+                    if res.skipped { skipped += 1 } else { ok += 1 }
+                } catch {
+                    if !self.downloadCancelled { fail += 1 }
+                }
+            }
+            self.isDownloading = false
+            self.downloadStatusText = ""
+            if !self.downloadCancelled && ok + skipped + fail > 0 {
+                var parts: [String] = []
+                if ok > 0 { parts.append(tr("成功 \(ok) 首", "\(ok) saved")) }
+                if skipped > 0 { parts.append(tr("已存在 \(skipped) 首", "\(skipped) skipped")) }
+                if fail > 0 { parts.append(tr("失败 \(fail) 首", "\(fail) failed")) }
+                self.showToast(parts.count == 1 && skipped == 1 ? tr("该曲目已存在", "Track already exists") : tr("下载完成：", "Download done: ") + parts.joined(separator: tr("，", ", ")))
+            }
+            if ok > 0 {
+                self.loadedTabs.remove("library")
+                self.localServerDirs = []
+                await self.loadLocalPage(reset: true)
+                if let feat = try? await self.client.fetchFeatures() {
+                    self.features = feat
+                }
+            }
+        }
+    }
+
+    // MARK: - 个人数据备份导出 / 导入 / 清空
+
+    public func exportBackupData() async throws -> Data {
+        try await client.exportBackupData()
+    }
+
+    public func importBackupData(_ rawData: Data) async {
+        do {
+            let summary = try await client.importBackupData(rawData)
+            syncStoreFavorites()
+            history = (try? await client.fetchHistory()) ?? []
+            playlists = (try? await client.fetchPlaylists()) ?? []
+            progressMap = (try? await client.fetchAllProgress()) ?? [:]
+            themeRaw = userStore.theme
+            #if os(macOS)
+            systemColorScheme = MuzikoWebTheme.currentSystemColorScheme
+            #endif
+            activeTheme.applySystemAppearance()
+            lastTab = userStore.tab
+            searchHistory = userStore.searchHistory
+            podcastHistory = userStore.podcastHistory
+            radioHistory = userStore.radioHistory
+            selectedOnlineSource = userStore.onlineSource
+            podcastSource = userStore.podcastSource
+            podcastCountry = userStore.podcastCountry
+            radioSource = userStore.radioSource
+            radioCountry = userStore.radioCountry
+            mineTab = userStore.mineTab
+            player.reloadPersistedState()
+            showToast(summary)
+        } catch {
+            showToast(tr("导入失败：\(error.localizedDescription)", "Import failed: \(error.localizedDescription)"))
+        }
+    }
+
+    public func clearAllPersonalData() async {
+        do {
+            try await client.clearAllPersonalData()
+            favorites = []
+            favoriteKeys = []
+            history = []
+            playlists = []
+            progressMap = [:]
+            searchHistory = []
+            podcastHistory = []
+            radioHistory = []
+            podcastSubs = []
+            podcastFavEpisodes = []
+            podcastFavEpisodeKeys = []
+            radioSubs = []
+            mineTab = "fav"
+            player.clearQueue()
+            showToast(tr("已清空本机个人数据", "Local data cleared"))
+        } catch {
+            showToast(tr("清空失败：\(error.localizedDescription)", "Clear failed: \(error.localizedDescription)"))
+        }
+    }
+
+    // MARK: - Multi-Platform VIP
+
+    public func saveVip(platform: String, cookie: String, nickname: String = "") async {
+        do {
+            vips = try await client.saveVip(platform: platform, cookie: cookie, nickname: nickname)
+            let label = features.sourceShortName(platform)
+            showToast(tr("\(label) 会员凭据已保存", "Saved VIP credentials for \(label)"))
+        } catch {
+            showToast(tr("保存失败：\(error.localizedDescription)", "Save failed: \(error.localizedDescription)"))
+        }
+    }
+
+    public func deleteVip(platform: String) async {
+        do {
+            vips = try await client.deleteVip(platform: platform)
+            let label = features.sourceShortName(platform)
+            showToast(tr("已清除 \(label) 会员", "Signed out of \(label)"))
+        } catch {
+            showToast(tr("退出失败：\(error.localizedDescription)", "Sign out failed: \(error.localizedDescription)"))
+        }
+    }
+
+    public func startVipQr(platform: String) async throws -> VIPQRStart {
+        try await client.startVipQr(platform: platform)
+    }
+
+    public func pollVipQr(platform: String, id: String) async throws -> VIPQRPoll {
+        let res = try await client.pollVipQr(platform: platform, id: id)
+        if res.status == "ok" {
+            if let list = res.vips {
+                vips = list
+            } else if let list = try? await client.fetchVips() {
+                vips = list
+            }
+            let label = features.sourceShortName(platform)
+            showToast(tr("已登录 \(label) 会员", "Signed in to \(label)"))
+        }
+        return res
+    }
+
+
+    public var podcastRegionOptions: [(id: String, name: String)] {
+        features.feedRegions(kind: "podcast").map { ($0, TrackItem.regionDisplayName($0, isRadio: false)) }
+    }
+
+    public var radioRegionOptions: [(id: String, name: String)] {
+        var opts: [(id: String, name: String)] = [("", tr("全球", "Global"))]
+        var seen: Set<String> = [""]
+        let rawCodes = radioCountries.isEmpty ? features.feedRegions(kind: "radio") : radioCountries.map(\.id)
+        for code in rawCodes {
+            let up = code.uppercased()
+            guard up.count == 2, seen.insert(up).inserted else { continue }
+            opts.append((up, TrackItem.regionDisplayName(up, isRadio: true)))
+        }
+        return opts
+    }
+
+    public func isEpisodeFinished(_ track: TrackItem) -> Bool {
+        userStore.isPlayed(key: track.key)
+    }
+
+    #if os(iOS)
+    /// 接收来自「文件」或隔空投送打开的音频文件，安全拷贝入本地曲库并自动重扫。
+    public func handleIncomingAudioURL(_ url: URL) async {
+        guard url.isFileURL else { return }
+        if features.isRemote {
+            showToast(tr("当前已连接远程服务，无法导入到本地曲库", "Connected to remote server — cannot import locally"))
+            return
+        }
+        let targetDir = EmbeddedCoreManager.shared.currentMusicDir.isEmpty
+            ? EmbeddedCoreManager.defaultMusicDir()
+            : EmbeddedCoreManager.shared.currentMusicDir
+        let summary = await iOSAudioImportService.importAudioFiles([url], into: targetDir)
+        if summary.importedCount > 0 {
+            await rescanLocal()
+            await refreshHealthSummary()
+        }
+        showToast(summary.toastMessage)
+    }
+    #endif
+
+    public static func formatTime(_ seconds: TimeInterval) -> String {
+        guard seconds.isFinite && seconds >= 0 else { return "00:00" }
+        let total = Int(seconds)
+        let m = total / 60
+        let s = total % 60
+        return String(format: "%02d:%02d", m, s)
+    }
+}

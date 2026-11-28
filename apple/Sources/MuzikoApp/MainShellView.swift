@@ -1,0 +1,3010 @@
+#if os(macOS) || os(iOS)
+import SwiftUI
+import MuzikoCore
+import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
+import UIKit
+
+private enum iOSFileImportMode {
+    case audio
+    case backup
+}
+
+private enum iOSPendingAboutAction {
+    case exportBackup
+    case importBackup
+    case importAudio
+}
+#endif
+
+private enum MineFilterMode: Equatable {
+    case favorites
+    case podcasts
+    case radios
+    case history
+    case playlist(String)
+}
+
+private enum PlaylistDialogMode: Identifiable {
+    case create
+    case rename(PlaylistInfo)
+    case delete(PlaylistInfo)
+
+    var id: String {
+        switch self {
+        case .create: return "create"
+        case .rename(let pl): return "rename-\(pl.id)"
+        case .delete(let pl): return "delete-\(pl.id)"
+        }
+    }
+}
+
+/// macOS / iPadOS / iOS 统一原生主界面壳（零 WebView，按响应式断点自适应）：
+/// - 顶部通透品牌栏（三音符矢量主标 + 众乐乐 + 世界大同 · 音律相融，点击进入关于与设置）+ 右侧当前页主操作
+/// - 中部居中 1200pt 内容画布：行内搜索与音源分段胶囊 + 黑白胶囊榜单/频道/分类标签 + 26pt 大圆角卡片响应网格
+/// - 底部 22pt 圆角悬浮毛玻璃 Dock：宽屏（≥720pt）单条合一，窄屏（<720pt）上下双条
+struct MainShellView: View {
+    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var player: PlaybackManager
+    @Environment(\.colorScheme) private var colorScheme
+
+    let activeTabs: [MuzikoTab]
+    @Binding var selectedTab: MuzikoTab
+    @Binding var showNowPlaying: Bool
+    @Binding var nowPlayingInitialPanel: Int
+
+    @State private var showAboutSheet: Bool = false
+    @State private var showVIPSheet: Bool = false
+    @State private var onlineQuery: String = ""
+    @State private var localQueryInput: String = ""
+    @State private var podcastQuery: String = ""
+    @State private var radioQuery: String = ""
+    @State private var radioCategory: String = ""
+    @State private var mineMode: MineFilterMode = .favorites
+
+    @State private var playlistDialog: PlaylistDialogMode? = nil
+    @State private var addToPlaylistTrack: TrackItem? = nil
+    @State private var showLocalDirMenu: Bool = false
+    @State private var showOnlineSourcePop: Bool = false
+    @State private var showPodcastSourcePop: Bool = false
+    @State private var showRadioSourcePop: Bool = false
+    @State private var activeRegionPopID: String? = nil
+    @State private var refreshSeq: Int = 0
+    @State private var podcastUnplayedOnly: Bool = false
+    @State private var podcastInEpisodes: Bool = false
+    @State private var podcastPresetCat: String = ""
+    #if os(macOS)
+    @State private var keyMonitor: Any? = nil
+    @State private var mouseMonitor: Any? = nil
+    #endif
+    #if os(iOS)
+    @State private var fileImportMode: iOSFileImportMode = .audio
+    @State private var showFileImporter: Bool = false
+    @State private var isImportingAudio: Bool = false
+    @State private var audioImportTask: Task<Void, Never>? = nil
+    @State private var showBackupExporter: Bool = false
+    @State private var exportBackupDoc: MuzikoBackupDocument = MuzikoBackupDocument()
+    @State private var pendingAboutAction: iOSPendingAboutAction? = nil
+    #endif
+    @State private var isHeaderScrolled: Bool = false
+
+    private var visiblePodcastEpisodes: [TrackItem] {
+        if !podcastUnplayedOnly { return store.podcastEpisodes }
+        return store.podcastEpisodes.filter { !store.isEpisodeFinished($0) }
+    }
+
+    private var pal: WebPalette { store.palette(for: colorScheme) }
+
+    private var activeOnlineTracks: [TrackItem] {
+        store.onlineSearchMode ? store.searchTracks : store.boardTracks
+    }
+
+    private var filteredRadios: [TrackItem] {
+        if store.radioSearchMode {
+            return store.radioSearchResults
+        }
+        let q = radioQuery.lowercased()
+        if store.features.feedIsRemote(kind: "radio", id: store.radioSource) {
+            guard !q.isEmpty else { return store.radios }
+            return store.radios.filter { $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || $0.tags.lowercased().contains(q) }
+        }
+        return store.radios.filter { r in
+            let cat = r.displayCategory
+            if !radioCategory.isEmpty && cat != radioCategory { return false }
+            if !q.isEmpty {
+                return r.title.lowercased().contains(q) || cat.lowercased().contains(q)
+            }
+            return true
+        }
+    }
+
+    private var activeMineTracks: [TrackItem] {
+        switch mineMode {
+        case .favorites: return store.favorites
+        case .podcasts: return store.podcastFavEpisodes
+        case .radios: return store.radioSubs
+        case .history: return store.history
+        case .playlist(let pid):
+            return store.playlists.first(where: { $0.id == pid })?.items ?? []
+        }
+    }
+
+    private var activePlaylist: PlaylistInfo? {
+        if case .playlist(let pid) = mineMode {
+            return store.playlists.first(where: { $0.id == pid })
+        }
+        return nil
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let winW = proxy.size.width
+            let winH = proxy.size.height
+            #if os(iOS)
+            let popMaxH = min(max(220, winH - 280), winH >= 700 ? 520 : 420)
+            let isUnifiedDock = winW >= 720 || (winW > winH && winH < 500)
+            let bottomPad: CGFloat = isUnifiedDock ? 112 : (player.currentTrack != nil ? 186 : 98)
+            #else
+            let popMaxH = max(280, winH - 150)
+            let isUnifiedDock = winW >= 720
+            let bottomPad: CGFloat = isUnifiedDock ? 120 : 186
+            #endif
+            let isCompact = winW <= 430
+            let colCount = winW >= 720 ? 2 : 1
+            let hPad: CGFloat = isCompact ? 12 : 16
+
+            ScrollViewReader { scrollProxy in
+                ZStack(alignment: .bottom) {
+                    pal.bg.ignoresSafeArea()
+
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Color.clear.frame(height: 0).id("__top__")
+                            if store.remoteOfflineError != nil {
+                                RemoteOfflineBanner(pal: pal, retryTab: selectedTab.rawValue)
+                            }
+                            switch selectedTab {
+                            case .online:
+                                discoverPanel(winW: winW, hPad: hPad, colCount: colCount, isCompact: isCompact, popMaxH: popMaxH)
+                            case .library:
+                                libraryPanel(colCount: colCount, isCompact: isCompact, popMaxH: popMaxH)
+                            case .podcast:
+                                podcastPanel(winW: winW, hPad: hPad, colCount: colCount, isCompact: isCompact, popMaxH: popMaxH)
+                            case .radio:
+                                radioPanel(winW: winW, hPad: hPad, colCount: colCount, isCompact: isCompact, popMaxH: popMaxH)
+                            case .mine:
+                                minePanel(colCount: colCount, isCompact: isCompact)
+                            }
+                        }
+                        .frame(maxWidth: 1200, alignment: .leading)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, hPad)
+                        .padding(.top, 8)
+                        .padding(.bottom, bottomPad)
+                        #if os(macOS)
+                        .background(MacOSVScrollObserver(isScrolled: $isHeaderScrolled))
+                        #endif
+                    }
+                    .scrollIndicators(.automatic)
+                    #if os(iOS)
+                    .scrollDismissesKeyboard(.interactively)
+                    .refreshable {
+                        await refreshCurrentTabAsync()
+                    }
+                    #endif
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        topHeader(winW: winW, hPad: hPad)
+                    }
+
+                    floatingDock(winW: winW, isUnified: isUnifiedDock) {
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            scrollProxy.scrollTo("__top__", anchor: .top)
+                        }
+                    }
+                    .frame(maxWidth: 1200)
+                    .padding(.horizontal, hPad)
+                    .padding(.bottom, 12)
+                }
+            }
+        }
+        .preferredColorScheme(store.resolvedPreferredColorScheme)
+        .tint(pal.accent)
+        .onAppear {
+            syncMineMode()
+            #if os(macOS)
+            installKeyMonitor()
+            DispatchQueue.main.async {
+                NSApp.keyWindow?.makeFirstResponder(nil)
+            }
+            #endif
+        }
+        #if os(macOS)
+        .onDisappear {
+            if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
+            if let m = mouseMonitor { NSEvent.removeMonitor(m); mouseMonitor = nil }
+        }
+        #endif
+        .onValueChange(of: selectedTab) { tab in
+            if tab == .mine { syncMineMode() }
+        }
+        .onValueChange(of: localQueryInput) { val in
+            if val.isEmpty && !store.localQuery.isEmpty {
+                Task { await store.loadLocalPage(reset: true, query: "") }
+            }
+        }
+        .onValueChange(of: onlineQuery) { val in
+            if val.isEmpty && store.onlineSearchMode {
+                store.onlineSearchMode = false
+                store.onlineError = nil
+            }
+        }
+        .onValueChange(of: podcastQuery) { val in
+            if val.isEmpty && store.podcastSearchMode {
+                store.exitPodcastSearch()
+            }
+        }
+        .onValueChange(of: radioQuery) { val in
+            if val.isEmpty && store.radioSearchMode {
+                store.exitRadioSearch()
+            }
+        }
+        .onValueChange(of: store.selectedPodcastFeed?.id) { id in
+            if id == nil { podcastInEpisodes = false }
+        }
+        .onValueChange(of: store.features.remoteURL) { _ in
+            podcastInEpisodes = false
+            podcastPresetCat = ""
+            radioCategory = ""
+            localQueryInput = ""
+        }
+        #if os(macOS)
+        .onReceive(NotificationCenter.default.publisher(for: .muzikoShowAbout)) { _ in
+            showAboutSheet = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .muzikoRefreshCurrent)) { _ in
+            refreshCurrentTab()
+        }
+        #endif
+        .sheet(isPresented: $showAboutSheet, onDismiss: {
+            #if os(iOS)
+            guard let action = pendingAboutAction else { return }
+            pendingAboutAction = nil
+            switch action {
+            case .exportBackup:
+                exportBackupForiOS()
+            case .importBackup:
+                fileImportMode = .backup
+                showFileImporter = true
+            case .importAudio:
+                guard !isImportingAudio else { return }
+                fileImportMode = .audio
+                showFileImporter = true
+            }
+            #endif
+        }) {
+            SettingsView(
+                onClose: { showAboutSheet = false },
+                onExportData: {
+                    #if os(macOS)
+                    exportBackupToPanel()
+                    #else
+                    pendingAboutAction = .exportBackup
+                    showAboutSheet = false
+                    #endif
+                },
+                onImportData: {
+                    #if os(macOS)
+                    importBackupFromPanel()
+                    #else
+                    pendingAboutAction = .importBackup
+                    showAboutSheet = false
+                    #endif
+                },
+                onPickMusicFolder: {
+                    #if os(macOS)
+                    pickMusicFolder()
+                    #else
+                    pendingAboutAction = .importAudio
+                    showAboutSheet = false
+                    #endif
+                }
+            )
+                .environmentObject(store)
+                .environmentObject(player)
+                #if os(macOS)
+                .frame(width: 600)
+                .fixedSize(horizontal: false, vertical: true)
+                #endif
+        }
+        .sheet(isPresented: $showVIPSheet) {
+            AppleVIPSheet(onClose: { showVIPSheet = false })
+                .environmentObject(store)
+                .environmentObject(player)
+        }
+        .sheet(item: $playlistDialog) { mode in
+            PlaylistDialogSheet(
+                mode: mode,
+                onClose: { playlistDialog = nil },
+                onCreated: { created in mineMode = .playlist(created.id) },
+                onDeleted: {
+                    mineMode = .favorites
+                    store.setMineTab("fav")
+                }
+            )
+            .environmentObject(store)
+        }
+        .sheet(item: $addToPlaylistTrack) { track in
+            AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
+                .environmentObject(store)
+        }
+        #if os(iOS)
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: fileImportMode == .audio ? iOSAudioImportService.allowedContentTypes : [.json],
+            allowsMultipleSelection: fileImportMode == .audio
+        ) { result in
+            switch fileImportMode {
+            case .audio:
+                switch result {
+                case .success(let urls):
+                    guard !urls.isEmpty else { return }
+                    let targetDir = EmbeddedCoreManager.shared.currentMusicDir.isEmpty
+                        ? EmbeddedCoreManager.defaultMusicDir()
+                        : EmbeddedCoreManager.shared.currentMusicDir
+                    selectedTab = .library
+                    isImportingAudio = true
+                    audioImportTask?.cancel()
+                    audioImportTask = Task {
+                        let summary = await iOSAudioImportService.importAudioFiles(urls, into: targetDir)
+                        await MainActor.run {
+                            isImportingAudio = false
+                            audioImportTask = nil
+                        }
+                        if summary.importedCount > 0 {
+                            await store.rescanLocal()
+                            await store.refreshHealthSummary()
+                        }
+                        await MainActor.run {
+                            store.showToast(summary.toastMessage)
+                        }
+                    }
+                case .failure(let err):
+                    let nsErr = err as NSError
+                    if !(nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError) {
+                        store.showToast(tr("选择音频失败：\(err.localizedDescription)", "Failed to pick audio: \(err.localizedDescription)"))
+                    }
+                }
+            case .backup:
+                switch result {
+                case .success(let urls):
+                    guard let url = urls.first else { return }
+                    Task {
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                        do {
+                            let data = try Data(contentsOf: url)
+                            await store.importBackupData(data)
+                        } catch {
+                            store.showToast(tr("读取备份失败：\(error.localizedDescription)", "Failed to read backup: \(error.localizedDescription)"))
+                        }
+                    }
+                case .failure(let err):
+                    let nsErr = err as NSError
+                    if !(nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError) {
+                        store.showToast(tr("选择文件失败：\(err.localizedDescription)", "Failed to pick file: \(err.localizedDescription)"))
+                    }
+                }
+            }
+        }
+        .fileExporter(
+            isPresented: $showBackupExporter,
+            document: exportBackupDoc,
+            contentType: .json,
+            defaultFilename: "muziko"
+        ) { result in
+            switch result {
+            case .success:
+                store.showToast(tr("已导出 muziko.json", "Exported muziko.json"))
+            case .failure(let err):
+                store.showToast(tr("导出失败：\(err.localizedDescription)", "Export failed: \(err.localizedDescription)"))
+            }
+        }
+        #endif
+    }
+
+    // MARK: - Top Brand & Contextual Action Header
+
+    private func topHeader(winW: CGFloat, hPad: CGFloat) -> some View {
+        HStack(spacing: 12) {
+            if selectedTab == .podcast, podcastInEpisodes, let feed = store.selectedPodcastFeed {
+                Button {
+                    podcastInEpisodes = false
+                } label: {
+                    HStack(spacing: 11) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(pal.card)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .stroke(pal.line, lineWidth: 1)
+                                )
+                                .shadow(color: pal.shadowColor, radius: 6, y: 2)
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(pal.accent)
+                        }
+                        .frame(width: 38, height: 38)
+
+                        Text(feed.name)
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(pal.text)
+                            .lineLimit(1)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(tr("返回频道列表", "Back to channels"))
+            } else {
+                Button {
+                    showAboutSheet = true
+                } label: {
+                    HStack(spacing: 11) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(pal.card)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .stroke(pal.line, lineWidth: 1)
+                                )
+                                .shadow(color: pal.shadowColor, radius: 6, y: 2)
+                            MuzikoBrandGlyph(color: pal.accent, size: 26)
+                        }
+                        .frame(width: 38, height: 38)
+
+                        Text(tr("众乐乐", "Muziko"))
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(pal.text)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(tr("关于与设置", "About & Settings"))
+
+                if winW >= 720 {
+                    Text(tr("世界大同 · 音律相融", "One world · One harmony"))
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(pal.text3)
+                        .lineLimit(1).allowsHitTesting(false)
+                }
+            }
+
+            Spacer(minLength: winW <= 430 ? 6 : 12)
+
+            headerActions(winW: winW)
+        }
+        .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
+        .padding(.horizontal, hPad)
+        #if os(macOS)
+        .padding(.top, 6)
+        #else
+        .padding(.top, 8)
+        #endif
+        .padding(.bottom, 10)
+        .background {
+            #if os(macOS)
+            pal.bg.opacity(isHeaderScrolled ? 0.7 : 0)
+                .ignoresSafeArea(edges: .top)
+            MacOSTitlebarDragZoomView()
+                .ignoresSafeArea(edges: .top)
+            #else
+            pal.bg.opacity(0.92)
+                .ignoresSafeArea(edges: .top)
+                .contentShape(Rectangle())
+                .onTapGesture { dismissKeyboard() }
+            #endif
+        }
+        .overlay(alignment: .bottom) {
+            ZStack(alignment: .bottom) {
+                Rectangle()
+                    .fill(pal.line)
+                    .frame(height: 0.5)
+                    #if os(macOS)
+                    .opacity(isHeaderScrolled ? 1 : 0)
+                    #else
+                    .opacity(0.65)
+                    #endif
+                if store.isBootConnecting {
+                    MuzikoSweepBar(accent: pal.accent)
+                }
+            }
+        }
+    }
+
+
+
+    @ViewBuilder
+    private func headerActions(winW: CGFloat) -> some View {
+        let iconOnly = winW < 560
+        HStack(spacing: iconOnly ? 6 : 8) {
+            switch selectedTab {
+            case .online:
+                if store.features.canWriteLibrary && activeOnlineTracks.contains(where: \.isDownloadable) {
+                    softActionButton(tr("下载", "Download"), leadingSymbol: "arrow.down.to.line", iconOnly: iconOnly) {
+                        store.enqueueDownloads(activeOnlineTracks)
+                    }
+                }
+                if !store.features.vipSourceMetas.isEmpty {
+                    let loggedCount = store.vips.filter(\.loggedIn).count
+                    softActionButton(tr("会员", "VIP"), tinted: loggedCount > 0, leadingSymbol: "crown", iconOnly: iconOnly) {
+                        showVIPSheet = true
+                    }
+                    .help(loggedCount > 0 ? tr("会员已登录 \(loggedCount)", "VIP signed in (\(loggedCount))") : tr("会员与音质", "VIP & Audio Quality"))
+                }
+                playAllButton(disabled: activeOnlineTracks.isEmpty, iconOnly: iconOnly) {
+                    store.playTracks(activeOnlineTracks, startIndex: 0)
+                }
+
+            case .library:
+                playAllButton(disabled: store.localTracks.isEmpty, iconOnly: iconOnly) {
+                    store.playLocalTracks(startIndex: 0)
+                }
+
+            case .podcast:
+                if let feed = podcastInEpisodes ? store.selectedPodcastFeed : nil {
+                    let canFilterUnheard = podcastUnplayedOnly || (store.podcastEpisodes.contains(where: store.isEpisodeFinished) && store.podcastEpisodes.contains(where: { !store.isEpisodeFinished($0) }))
+                    let subbed = store.isPodcastSubscribed(feed)
+                    if canFilterUnheard {
+                        softActionButton(tr("未听", "Unheard"), active: podcastUnplayedOnly, leadingSymbol: "line.3.horizontal.decrease", iconOnly: iconOnly) {
+                            podcastUnplayedOnly.toggle()
+                        }
+                        .help(tr("只看未听", "Unheard only"))
+                    }
+                    softActionButton(subbed ? tr("已收藏", "Saved") : tr("收藏", "Favorite"), active: subbed, leadingSymbol: subbed ? "heart.fill" : "heart", iconOnly: iconOnly) {
+                        _ = store.togglePodcastSub(feed)
+                    }
+                    .help(subbed ? tr("取消收藏频道", "Remove channel from favorites") : tr("收藏频道", "Favorite channel"))
+                    playAllButton(disabled: visiblePodcastEpisodes.isEmpty, iconOnly: iconOnly) {
+                        store.playTracks(visiblePodcastEpisodes, startIndex: 0)
+                    }
+                }
+
+            case .radio:
+                playAllButton(disabled: filteredRadios.isEmpty, iconOnly: iconOnly) {
+                    store.playTracks(filteredRadios, startIndex: 0)
+                }
+
+            case .mine:
+                if store.features.canWriteLibrary && mineMode != .podcasts && mineMode != .radios && activeMineTracks.contains(where: \.isDownloadable) {
+                    softActionButton(tr("下载", "Download"), leadingSymbol: "arrow.down.to.line", iconOnly: iconOnly) {
+                        store.enqueueDownloads(activeMineTracks)
+                    }
+                }
+                if let pl = activePlaylist {
+                    Menu {
+                        Button(tr("新建歌单", "New Playlist")) { playlistDialog = .create }
+                        Button(tr("重新命名", "Rename")) { playlistDialog = .rename(pl) }
+                        Button(tr("删除歌单", "Delete"), role: .destructive) { playlistDialog = .delete(pl) }
+                    } label: {
+                        softActionLabel(tr("歌单", "Playlist"), leadingSymbol: "playlist.add", iconOnly: iconOnly)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tr("管理歌单", "Manage Playlist"))
+                } else {
+                    softActionButton(tr("歌单", "Playlist"), leadingSymbol: "playlist.add", iconOnly: iconOnly) {
+                        playlistDialog = .create
+                    }
+                }
+                softActionButton(tr("设置", "Settings"), leadingSymbol: "gearshape", iconOnly: iconOnly) {
+                    showAboutSheet = true
+                }
+                playAllButton(disabled: activeMineTracks.isEmpty, iconOnly: iconOnly) {
+                    store.playTracks(activeMineTracks, startIndex: 0)
+                }
+            }
+        }
+    }
+
+    #if os(macOS)
+    /// 对齐 Web 端快捷按键（输入框聚焦或弹窗打开时不拦截），并在点击输入框外部区域时自动失焦。
+    private func installKeyMonitor() {
+        if keyMonitor == nil {
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+                      !event.isARepeat,
+                      !(NSApp.keyWindow?.firstResponder is NSTextView),
+                      !showAboutSheet, !showVIPSheet,
+                      playlistDialog == nil, addToPlaylistTrack == nil else { return event }
+                switch event.keyCode {
+                case 53: if showNowPlaying { showNowPlaying = false; return nil }; return event
+                case 123: player.seek(to: max(0, player.timeState.currentTime - 5)); return nil
+                case 124: player.seek(to: player.timeState.currentTime + 5); return nil
+                case 126: player.volume = min(1.0, player.volume + 0.05); return nil
+                case 125: player.volume = max(0.0, player.volume - 0.05); return nil
+                default: break
+                }
+                switch event.charactersIgnoringModifiers?.lowercased() {
+                case "m": player.toggleMute(); return nil
+                case "n": player.next(userInitiated: true); return nil
+                case "p": player.previous(); return nil
+                case "l": if showNowPlaying && nowPlayingInitialPanel == 2 { showNowPlaying = false } else { nowPlayingInitialPanel = 2; showNowPlaying = true }; return nil
+                case "q": if showNowPlaying && nowPlayingInitialPanel == 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 1; showNowPlaying = true }; return nil
+                default: return event
+                }
+            }
+        }
+        if mouseMonitor == nil {
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+                if let win = event.window, win.sheetParent == nil, let editor = win.firstResponder as? NSTextView {
+                    let fieldView: NSView = (editor.delegate as? NSView) ?? editor
+                    let fieldRect = fieldView.convert(fieldView.bounds, to: nil).insetBy(dx: -36, dy: -16)
+                    if !fieldRect.contains(event.locationInWindow) {
+                        win.makeFirstResponder(nil)
+                    }
+                }
+                return event
+            }
+        }
+    }
+    #endif
+
+    /// 按当前可见标签与当前筛选条件定向刷新；始终不重启当前播放，过期刷新任务不覆盖新选项。
+    private func refreshCurrentTab() {
+        Task { @MainActor in
+            await refreshCurrentTabAsync()
+        }
+    }
+
+    @MainActor
+    private func refreshCurrentTabAsync() async {
+        refreshSeq += 1
+        let seq = refreshSeq
+        let tabSnap = selectedTab
+
+        switch tabSnap {
+        case .library:
+            let qSnap = localQueryInput
+            if store.localQuery != qSnap { store.localQuery = qSnap }
+            await store.rescanLocal()
+
+        case .online:
+            let inSearch = store.onlineSearchMode
+            let qSnap = onlineQuery
+            let srcSnap = store.selectedOnlineSource
+            let boardSnap = store.activeBoardID
+            if inSearch && !qSnap.isEmpty {
+                await store.searchOnline(query: qSnap)
+            } else if !boardSnap.isEmpty {
+                // 主动刷新已选榜单时强制发起新请求，loadBoard 内部递增 onlineQuerySeq 拦截旧回调
+                await store.loadBoard(boardSnap)
+            } else {
+                await store.ensureTabLoaded("online", force: true)
+                guard refreshSeq == seq, selectedTab == .online, store.selectedOnlineSource == srcSnap else { return }
+                if store.activeBoardID.isEmpty, let first = store.filteredBoards.first {
+                    await store.loadBoard(first.id)
+                }
+            }
+
+        case .podcast:
+            if podcastInEpisodes, let feed = store.selectedPodcastFeed {
+                // 主动刷新已选播客时强制拉取单集，loadPodcast 内部递增 podcastQuerySeq 拦截旧回调
+                await store.loadPodcast(feed)
+            } else {
+                await store.ensureTabLoaded("podcast", force: true)
+            }
+
+        case .radio:
+            await store.ensureTabLoaded("radio", force: true)
+
+        case .mine:
+            await store.ensureTabLoaded("mine", force: true)
+        }
+    }
+
+    private func softActionLabel(_ title: String, active: Bool = false, tinted: Bool = false, leadingSymbol: String? = nil, disabled: Bool = false, iconOnly: Bool = false) -> some View {
+        MuzikoBtnLabel(title, pal: pal, variant: .secondary, size: .md, icon: leadingSymbol, iconOnly: iconOnly, active: active, tinted: tinted)
+    }
+
+    private func softActionButton(_ title: String, active: Bool = false, tinted: Bool = false, leadingSymbol: String? = nil, disabled: Bool = false, iconOnly: Bool = false, action: @escaping () -> Void) -> some View {
+        MuzikoBtn(title, pal: pal, variant: .secondary, size: .md, icon: leadingSymbol, iconOnly: iconOnly, active: active, tinted: tinted, action: action)
+            .disabled(disabled)
+    }
+
+    private struct DropOption: Identifiable {
+        let id: String
+        let title: String
+        let active: Bool
+        let isDivider: Bool
+        let action: () -> Void
+        init(id: String, title: String, active: Bool, action: @escaping () -> Void) {
+            self.id = id; self.title = title; self.active = active; self.isDivider = false; self.action = action
+        }
+        static func divider(_ id: String = "__sep__") -> DropOption { DropOption(dividerID: id) }
+        private init(dividerID: String) { self.id = dividerID; self.title = ""; self.active = false; self.isDivider = true; self.action = {} }
+    }
+
+    private func dropTriggerButton(_ title: String, isPresented: Binding<Bool>) -> some View {
+        Button { isPresented.wrappedValue.toggle() } label: {
+            HStack(spacing: 6) {
+                Text(title).font(.system(size: 13.5, weight: .medium)).foregroundStyle(pal.text).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(pal.text3)
+            }
+            .padding(.horizontal, 14).frame(height: 52)
+            .background(pal.card, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(pal.line, lineWidth: 1))
+            .shadow(color: pal.shadowColor, radius: 8, y: 2)
+            .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+        }
+        .buttonStyle(.muzikoPlain)
+    }
+
+    private func regionSegButton(_ title: String, active: Bool, multi: Bool = true, onActivate: @escaping () -> Void, onToggleDrop: @escaping () -> Void) -> some View {
+        let lit = active && multi
+        return HStack(spacing: 0) {
+            Button { if active { onToggleDrop() } else { onActivate() } } label: {
+                Text(title).lineLimit(1).fixedSize(horizontal: true, vertical: false).padding(.leading, 12).padding(.trailing, 3).frame(height: 40).contentShape(Rectangle())
+            }
+            .buttonStyle(.muzikoPlain)
+            Button(action: onToggleDrop) {
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                    .padding(.leading, 3).padding(.trailing, 10).frame(height: 40).contentShape(Rectangle())
+            }
+            .buttonStyle(.muzikoPlain)
+        }
+        .font(.system(size: 13.5, weight: lit ? .semibold : .medium))
+        .foregroundStyle(lit ? pal.chipActiveFg : pal.text2)
+        .background(lit ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func selectionPopover(_ items: [DropOption], minWidth: CGFloat = 152, maxWidth: CGFloat? = nil, maxHeight: CGFloat = 560) -> some View {
+        #if os(iOS)
+        let rowH: CGFloat = 38
+        let minPopH: CGFloat = 160
+        let targetW = min(maxWidth ?? 260, max(minWidth, ceil(items.filter { !$0.isDivider }.map {
+            $0.title.reduce(CGFloat(58)) { $0 + ($1.isASCII ? 8.0 : 14.0) }
+        }.max() ?? minWidth)))
+        #else
+        let rowH: CGFloat = 34
+        let minPopH: CGFloat = 240
+        #endif
+        let contentH = items.reduce(CGFloat(12)) { $0 + ($1.isDivider ? 7 : rowH + 2) }
+        let targetH = min(contentH, max(minPopH, maxHeight))
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(items) { item in
+                        if item.isDivider {
+                            Divider().padding(.vertical, 3)
+                        } else {
+                            Button(action: item.action) {
+                                HStack(spacing: 8) {
+                                    Text(item.title)
+                                        .font(.system(size: 13, weight: item.active ? .semibold : .medium))
+                                        .foregroundStyle(item.active ? pal.accent : pal.text)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 8)
+                                    if item.active {
+                                        Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(pal.accent)
+                                    }
+                                }
+                                .padding(.horizontal, 10).frame(height: rowH)
+                                .background(item.active ? pal.accentSoft : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                            .buttonStyle(.muzikoPlain)
+                            .id(item.id)
+                        }
+                    }
+                }
+                .padding(6)
+            }
+            .onAppear {
+                if let cur = items.first(where: \.active)?.id {
+                    DispatchQueue.main.async { proxy.scrollTo(cur, anchor: .center) }
+                }
+            }
+        }
+        #if os(iOS)
+        .frame(width: targetW, height: targetH)
+        #else
+        .frame(minWidth: minWidth, maxWidth: maxWidth)
+        .frame(height: targetH)
+        #endif
+        .background(pal.card)
+        .preferredColorScheme(store.resolvedPreferredColorScheme)
+        .muzikoCompactPopover(background: pal.card)
+    }
+
+    private func playAllButton(disabled: Bool = false, iconOnly: Bool = false, action: @escaping () -> Void) -> some View {
+        MuzikoBtn(tr("播放", "Play"), pal: pal, variant: .primary, size: .md, icon: "play.fill", iconOnly: iconOnly, action: action)
+            .disabled(disabled)
+    }
+
+    // MARK: - Panel 1: 发现 (Discover)
+
+    private func shouldCollapsePlainSources(winW: CGFloat, hPad: CGFloat, plainLabels: [String], regionLabels: [String]) -> Bool {
+        guard plainLabels.count > 1 else { return false }
+        func estW(_ s: String) -> CGFloat { s.reduce(0) { $0 + ($1.isASCII ? 8.0 : 14.0) } }
+        let plainW = plainLabels.reduce(CGFloat(0)) { $0 + estW($1) + 24 }
+        let regionW = regionLabels.reduce(CGFloat(0)) { $0 + estW($1) + 36 }
+        let gaps = CGFloat(max(0, plainLabels.count + regionLabels.count - 1)) * 3
+        let expandedW = plainW + regionW + gaps + 12
+        let avail = winW - hPad * 2 - 76 - 20 - 170
+        return expandedW > avail
+    }
+
+    private func segButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .font(.system(size: 13.5, weight: active ? .semibold : .medium))
+                .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
+                .padding(.horizontal, 12)
+                .frame(height: 40)
+                .background(active ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.muzikoPlain)
+    }
+
+    private func segBar<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 3) { content() }
+            .padding(5)
+            .frame(height: 52)
+            .background(pal.card, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(pal.line, lineWidth: 1))
+            .shadow(color: pal.shadowColor, radius: 8, y: 2)
+    }
+
+    private func loadMoreButton(_ title: String, isLoading: Bool, action: @escaping () -> Void) -> some View {
+        HStack {
+            Spacer()
+            MuzikoBtn(title, pal: pal, variant: .secondary, size: .lg, loading: isLoading, action: action)
+            Spacer()
+        }
+    }
+
+    private func discoverPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
+        let entries: [(id: String, name: String)] = [("", tr("全部", "All"))] + store.features.onlineSources.map { ($0, store.features.sourceShortName($0)) }
+        let collapse = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: entries.map(\.name), regionLabels: [])
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                if store.features.onlineSources.count > 1 {
+                    segBar {
+                        if collapse {
+                            let curName = entries.first(where: { $0.id == store.selectedOnlineSource })?.name ?? entries[0].name
+                            regionSegButton(curName, active: true, multi: false, onActivate: {}, onToggleDrop: { showOnlineSourcePop.toggle() })
+                                .popover(isPresented: $showOnlineSourcePop, arrowEdge: muzikoPopoverArrowEdge) {
+                                    selectionPopover(entries.map { e in
+                                        DropOption(id: e.id.isEmpty ? "__all__" : e.id, title: e.name, active: store.selectedOnlineSource == e.id) {
+                                            showOnlineSourcePop = false
+                                            applyOnlineSource(e.id)
+                                        }
+                                    }, minWidth: 132, maxHeight: popMaxH)
+                                }
+                        } else {
+                            ForEach(entries, id: \.id) { e in
+                                segButton(e.name, active: store.selectedOnlineSource == e.id) { applyOnlineSource(e.id) }
+                            }
+                        }
+                    }
+                }
+
+                webSearchField(
+                    placeholder: tr("搜索歌曲或歌手", "Search songs or artists"),
+                    text: $onlineQuery,
+                    history: store.searchHistory,
+                    maxPopoverHeight: popMaxH,
+                    onSubmit: {
+                        Task { await store.searchOnline(query: onlineQuery) }
+                    },
+                    onClear: {
+                        onlineQuery = ""
+                        store.onlineSearchMode = false
+                    },
+                    onSelectHistory: { kw in
+                        onlineQuery = kw
+                        Task { await store.searchOnline(query: kw) }
+                    },
+                    onClearHistory: {
+                        store.clearSearchHistory()
+                    }
+                )
+
+                webAccentButton(tr("搜索", "Search")) {
+                    dismissKeyboard()
+                    Task { await store.searchOnline(query: onlineQuery) }
+                }
+            }
+
+            boardTabsBar
+
+            let onlineLoadingNow = store.onlineLoading || store.isLoading
+            let retryOnline: () -> Void = {
+                if store.onlineSearchMode {
+                    Task { await store.searchOnline(query: onlineQuery) }
+                } else if !store.activeBoardID.isEmpty {
+                    Task { await store.loadBoard(store.activeBoardID) }
+                } else {
+                    refreshCurrentTab()
+                }
+            }
+            listSurface(isLoading: onlineLoadingNow, allowSlowNotice: true, hasContent: !activeOnlineTracks.isEmpty, colCount: colCount, onRetry: retryOnline) {
+                if let err = store.onlineError, activeOnlineTracks.isEmpty {
+                    errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"), onRetry: retryOnline)
+                } else if activeOnlineTracks.isEmpty {
+                    emptySurfaceText(store.onlineSearchMode ? tr("未找到匹配结果", "No matching results") : tr("选择榜单或输入歌名搜索", "Pick a chart or search songs"))
+                } else {
+                    responsiveTrackGrid(
+                        tracks: activeOnlineTracks,
+                        colCount: colCount,
+                        isCompact: isCompact,
+                        badge: { TrackItem.providerName($0.source) },
+                        onPlay: { idx in store.playTracks(activeOnlineTracks, startIndex: idx) },
+                        onAppearIndex: { idx in
+                            if !store.onlineSearchMode && store.boardHasMore && idx >= activeOnlineTracks.count - 6 {
+                                Task { await store.loadMoreBoard() }
+                            }
+                        }
+                    )
+                }
+            }
+
+            if !store.onlineSearchMode && store.boardHasMore {
+                loadMoreButton(tr("加载更多", "Load more"), isLoading: store.boardLoadingMore) {
+                    Task { await store.loadMoreBoard() }
+                }
+                .padding(.top, 2)
+            }
+        }
+    }
+
+    private var boardTabsBar: some View {
+        let boards = store.filteredBoards
+        return ShellHScrollChips(pal: pal) {
+            if store.onlineSearchMode {
+                webChip(tr("← 返回榜单", "← Back to charts"), active: false) {
+                    onlineQuery = ""
+                    store.onlineSearchMode = false
+                    store.onlineError = nil
+                    if store.boardTracks.isEmpty, let first = boards.first {
+                        Task { await store.loadBoard(first.id) }
+                    }
+                }
+                webChip(tr("搜索结果 · \(store.searchTracks.count)", "Results · \(store.searchTracks.count)"), active: true) {}
+            }
+            ForEach(boards) { board in
+                let active = !store.onlineSearchMode && store.activeBoardID == board.id
+                webChip(board.name, active: active) {
+                    store.onlineSearchMode = false
+                    Task { await store.loadBoard(board.id) }
+                }
+            }
+        }
+    }
+
+    private func applyOnlineSource(_ value: String) {
+        store.setOnlineSource(value)
+        if store.onlineSearchMode && !onlineQuery.isEmpty {
+            Task { await store.searchOnline(query: onlineQuery) }
+            return
+        }
+        let boards = store.filteredBoards
+        if let target = boards.first(where: { $0.id == store.activeBoardID }) ?? boards.first {
+            Task { await store.loadBoard(target.id) }
+        } else {
+            store.activeBoardID = ""
+            store.boardTracks = []
+            store.boardHasMore = false
+        }
+    }
+
+
+    // MARK: - Panel 2: 曲库 (Library)
+
+    private func libraryPanel(colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            #if os(iOS)
+            if isImportingAudio {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text(tr("正在从「文件」安全导入音频...", "Importing audio from Files..."))
+                        .font(.system(size: 13))
+                        .foregroundStyle(pal.text2)
+                    Spacer()
+                    Button { audioImportTask?.cancel() } label: {
+                        Text(tr("取消", "Cancel"))
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(pal.accent)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.muzikoPlain)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(pal.accentSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            #endif
+
+            HStack(spacing: 12) {
+                if !store.localDirs.isEmpty {
+                    dropTriggerButton(store.selectedLocalDir.isEmpty ? tr("全部", "All") : store.selectedLocalDir, isPresented: $showLocalDirMenu)
+                        .popover(isPresented: $showLocalDirMenu, arrowEdge: muzikoPopoverArrowEdge) {
+                            let opts: [DropOption] = [DropOption(id: "", title: tr("全部合集 (\(store.localTotal > 0 ? store.localTotal : store.localTracks.count))", "All (\(store.localTotal > 0 ? store.localTotal : store.localTracks.count))"), active: store.selectedLocalDir.isEmpty) { showLocalDirMenu = false; Task { await store.loadLocalPage(reset: true, dir: "") } }]
+                                + [.divider("__dirs__")] + store.localDirs.map { dir in
+                                    let label = store.localDirCounts[dir].map { "\(dir) (\($0))" } ?? dir
+                                    return DropOption(id: dir, title: label, active: store.selectedLocalDir == dir) { showLocalDirMenu = false; Task { await store.loadLocalPage(reset: true, dir: dir) } }
+                                }
+                            selectionPopover(opts, minWidth: 196, maxWidth: 290, maxHeight: popMaxH)
+                        }
+                }
+
+                webSearchField(
+                    placeholder: tr("筛选歌曲或歌手", "Filter songs or artists"),
+                    text: $localQueryInput,
+                    maxPopoverHeight: popMaxH,
+                    onSubmit: {
+                        dismissKeyboard()
+                        Task { if await store.loadLocalPage(reset: true, query: localQueryInput) { localQueryInput = "" } }
+                    },
+                    onClear: {
+                        localQueryInput = ""
+                        Task { await store.loadLocalPage(reset: true, query: "") }
+                    }
+                )
+
+                webAccentButton(tr("搜索", "Search")) {
+                    dismissKeyboard()
+                    Task { if await store.loadLocalPage(reset: true, query: localQueryInput) { localQueryInput = "" } }
+                }
+            }
+
+            let retryLocal: () -> Void = { Task { await store.loadLocalPage(reset: true) } }
+            listSurface(isLoading: (store.localScanning || store.isLoading) && store.localTracks.isEmpty, isScanning: store.localScanning, hasContent: !store.localTracks.isEmpty, colCount: colCount, onRetry: retryLocal) {
+                if let err = store.localError {
+                    errorSurfaceView(tr("本地曲库加载失败：\(err)", "Failed to load library: \(err)"), onRetry: retryLocal)
+                } else if store.localTracks.isEmpty {
+                    if !store.features.isRemote && store.localQuery.isEmpty && store.selectedLocalDir.isEmpty {
+                        VStack(spacing: 12) {
+                            Text(tr("暂无本地音频", "No local tracks"))
+                                .font(.system(size: 15))
+                                .foregroundStyle(pal.text3)
+                            #if os(macOS)
+                            MuzikoBtn(tr("切换曲库目录", "Switch Music Folder"), pal: pal, variant: .primary, size: .md) { pickMusicFolder() }
+                            #else
+                            if !isImportingAudio {
+                                MuzikoBtn(tr("导入本地音频", "Import Audio"), pal: pal, variant: .primary, size: .md) {
+                                    fileImportMode = .audio
+                                    showFileImporter = true
+                                }
+                            }
+                            #endif
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 56)
+                    } else {
+                        emptySurfaceText(store.features.isRemote ? tr("远程曲库暂无音频", "No tracks in remote library") : tr("没有匹配的曲目", "No matching tracks"))
+                    }
+                } else {
+                    responsiveTrackGrid(
+                        tracks: store.localTracks,
+                        colCount: colCount,
+                        isCompact: isCompact,
+                        badge: { _ in "" },
+                        onPlay: { idx in store.playLocalTracks(startIndex: idx) },
+                        onAppearIndex: { idx in
+                            if idx >= store.localTracks.count - 15 && store.localTracks.count < store.localTotal {
+                                Task { await store.loadLocalPage(reset: false) }
+                            }
+                        }
+                    )
+                }
+            }
+
+            if store.localTracks.count < store.localTotal {
+                loadMoreButton(tr("继续加载（剩余 \(store.localTotal - store.localTracks.count) 首）", "Load more (\(store.localTotal - store.localTracks.count) left)"), isLoading: store.localLoadingMore) {
+                    Task { await store.loadLocalPage(reset: false) }
+                }
+            }
+        }
+    }
+
+
+    // MARK: - Panel 3: 播客 (Podcast)
+
+    @ViewBuilder
+    private func podcastPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
+        if podcastInEpisodes, let feed = store.selectedPodcastFeed {
+            podcastEpisodesView(feed: feed, colCount: colCount, isCompact: isCompact)
+        } else {
+            podcastChannelsView(winW: winW, hPad: hPad, colCount: colCount, popMaxH: popMaxH)
+        }
+    }
+
+    /// 播客二级结构 · 第一层：频道浏览（源/地区 + 分类胶囊 + 双列频道卡片）
+    private func podcastChannelsView(winW: CGFloat, hPad: CGFloat, colCount: Int, popMaxH: CGFloat) -> some View {
+        let enabledPod = store.features.podcastSources
+        let plainPods = enabledPod.filter { !(store.features.sourceMeta(for: $0, kind: "podcast")?.region ?? false) }
+        let regionPods = enabledPod.filter { store.features.sourceMeta(for: $0, kind: "podcast")?.region ?? false }
+        let isPodRemote = store.features.feedIsRemote(kind: "podcast", id: store.podcastSource)
+        let currentPodRegion = TrackItem.regionDisplayName(store.podcastCountry, isRadio: false)
+        let presetCats: [String] = {
+            var seen = Set<String>()
+            var out: [String] = []
+            for f in store.podcastFeeds {
+                let c = f.category
+                if !c.isEmpty && seen.insert(c).inserted { out.append(c) }
+            }
+            return out
+        }()
+        let visibleFeeds: [PodcastFeed] = {
+            if store.podcastSearchMode {
+                return store.podcastSearchResults
+            }
+            let kw = podcastQuery.lowercased()
+            return store.podcastFeeds.filter { f in
+                if !isPodRemote && !podcastPresetCat.isEmpty && f.category != podcastPresetCat {
+                    return false
+                }
+                if !isPodRemote && !kw.isEmpty {
+                    return f.name.lowercased().contains(kw) || f.category.lowercased().contains(kw)
+                }
+                return true
+            }
+        }()
+        let showPodSourceSeg = enabledPod.count > 1 || !regionPods.isEmpty
+        let regionLabels = regionPods.map { rid in regionPods.count > 1 ? "\(store.features.podcastSourceLabel(rid))·\(currentPodRegion)" : currentPodRegion }
+        let collapsePlain = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: plainPods.map { store.features.podcastSourceLabel($0) }, regionLabels: regionLabels)
+        let multiPodSeg = (collapsePlain ? 1 : plainPods.count) + regionPods.count > 1
+        let podcastSourceSegment = segBar {
+            if collapsePlain, let firstPlain = plainPods.first {
+                let activePlain = plainPods.first(where: { store.podcastSource == $0 })
+                regionSegButton(store.features.podcastSourceLabel(activePlain ?? firstPlain), active: activePlain != nil, multi: multiPodSeg, onActivate: {
+                    podcastPresetCat = ""
+                    Task { await store.loadPodcastSource(firstPlain, autoLoadFirst: false) }
+                }, onToggleDrop: { showPodcastSourcePop.toggle() })
+                    .popover(isPresented: $showPodcastSourcePop, arrowEdge: muzikoPopoverArrowEdge) {
+                        selectionPopover(plainPods.map { src in
+                            DropOption(id: src, title: store.features.podcastSourceLabel(src), active: store.podcastSource == src) {
+                                showPodcastSourcePop = false; podcastPresetCat = ""
+                                Task { await store.loadPodcastSource(src, autoLoadFirst: false) }
+                            }
+                        }, minWidth: 132, maxHeight: popMaxH)
+                    }
+            } else {
+                ForEach(plainPods, id: \.self) { src in
+                    segButton(store.features.podcastSourceLabel(src), active: multiPodSeg && store.podcastSource == src) {
+                        podcastPresetCat = ""
+                        Task { await store.loadPodcastSource(src, autoLoadFirst: false) }
+                    }
+                }
+            }
+            ForEach(Array(regionPods.enumerated()), id: \.element) { idx, rid in
+                let popKey = "pod:\(rid)"
+                let isPop = Binding<Bool>(get: { activeRegionPopID == popKey }, set: { activeRegionPopID = $0 ? popKey : nil })
+                let opts = store.features.feedRegions(kind: "podcast", id: rid).map { ($0, TrackItem.regionDisplayName($0, isRadio: false)) }
+                regionSegButton(regionLabels[idx], active: store.podcastSource == rid, multi: multiPodSeg, onActivate: {
+                    podcastPresetCat = ""
+                    Task { await store.loadPodcastSource(rid, autoLoadFirst: false) }
+                }, onToggleDrop: { activeRegionPopID = (activeRegionPopID == popKey) ? nil : popKey })
+                .popover(isPresented: isPop, arrowEdge: muzikoPopoverArrowEdge) {
+                    selectionPopover(opts.map { c in
+                        DropOption(id: c.0, title: c.1, active: store.podcastSource == rid && store.podcastCountry == c.0) {
+                            activeRegionPopID = nil; podcastPresetCat = ""
+                            Task { if store.podcastSource != rid { await store.loadPodcastSource(rid, country: c.0, autoLoadFirst: false) } else { await store.setPodcastCountry(c.0, autoLoadFirst: false) } }
+                        }
+                    }, minWidth: 148, maxHeight: popMaxH)
+                }
+            }
+        }
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                if showPodSourceSeg {
+                    podcastSourceSegment
+                }
+
+                webSearchField(
+                    placeholder: tr("搜索播客或粘贴订阅地址", "Search podcasts or paste feed URL"),
+                    text: $podcastQuery,
+                    history: store.podcastHistory,
+                    maxPopoverHeight: popMaxH,
+                    onSubmit: { submitPodcastQuery() },
+                    onClear: {
+                        podcastQuery = ""
+                        store.exitPodcastSearch()
+                    },
+                    onSelectHistory: { kw in
+                        podcastQuery = kw
+                        submitPodcastQuery()
+                    },
+                    onClearHistory: {
+                        store.clearPodcastHistory()
+                    }
+                )
+
+                webAccentButton(tr("搜索", "Search")) {
+                    dismissKeyboard()
+                    submitPodcastQuery()
+                }
+            }
+
+            if store.podcastSearchMode {
+                ShellHScrollChips(pal: pal) {
+                    webChip(tr("← 返回榜单", "← Back to charts"), active: false) {
+                        podcastQuery = ""
+                        store.exitPodcastSearch()
+                    }
+                    webChip(tr("搜索结果 · \(store.podcastSearchResults.count)", "Results · \(store.podcastSearchResults.count)"), active: true) {}
+                }
+            } else if isPodRemote && !store.podcastBoards.isEmpty {
+                ShellHScrollChips(pal: pal) {
+                    ForEach(store.podcastBoards) { board in
+                        webChip(board.name, active: store.activePodcastGenre == board.id) {
+                            Task { await store.loadPodcastBoard(genre: board.id, autoLoadFirst: false) }
+                        }
+                    }
+                }
+            } else if !isPodRemote && presetCats.count >= 2 {
+                ShellHScrollChips(pal: pal) {
+                    webChip(tr("全部 (\(store.podcastFeeds.count))", "All (\(store.podcastFeeds.count))"), active: podcastPresetCat.isEmpty) {
+                        podcastPresetCat = ""
+                    }
+                    ForEach(presetCats, id: \.self) { cat in
+                        let count = store.podcastFeeds.filter { $0.category == cat }.count
+                        webChip("\(cat) (\(count))", active: podcastPresetCat == cat) {
+                            podcastPresetCat = cat
+                        }
+                    }
+                }
+            }
+
+            let retryPodcasts: () -> Void = {
+                if !podcastQuery.isEmpty {
+                    submitPodcastQuery()
+                } else {
+                    Task { await store.loadPodcastSource(store.podcastSource, autoLoadFirst: false) }
+                }
+            }
+            listSurface(isLoading: store.podcastLoading || store.isLoading, allowSlowNotice: true, hasContent: !visibleFeeds.isEmpty, colCount: colCount, onRetry: retryPodcasts) {
+                if let err = store.podcastError, visibleFeeds.isEmpty {
+                    errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"), onRetry: retryPodcasts)
+                } else if visibleFeeds.isEmpty {
+                    emptySurfaceText(tr("暂无播客频道，试试搜索或在搜索框粘贴订阅地址", "No podcast channels — search or paste feed URL"))
+                } else {
+                    let columns = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
+                    LazyVGrid(columns: columns, spacing: 4) {
+                        ForEach(Array(visibleFeeds.enumerated()), id: \.element.id) { idx, feed in
+                            podcastFeedRow(
+                                feed: feed,
+                                index: idx,
+                                onOpen: {
+                                    podcastInEpisodes = true
+                                    Task { await store.loadPodcast(feed) }
+                                },
+                                onPlayLatest: {
+                                    podcastInEpisodes = true
+                                    Task {
+                                        await store.loadPodcast(feed)
+                                        if !store.podcastEpisodes.isEmpty {
+                                            store.playTracks(store.podcastEpisodes, startIndex: 0)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 播客二级结构 · 第二层：单集详情页（返回与操作按钮已收拢至顶栏，对标 Web）
+    private func podcastEpisodesView(feed: PodcastFeed, colCount: Int, isCompact: Bool) -> some View {
+        let episodes = visiblePodcastEpisodes
+        let retryEpisodes: () -> Void = { Task { await store.loadPodcast(feed) } }
+        return listSurface(isLoading: store.podcastLoading, allowSlowNotice: true, hasContent: !episodes.isEmpty, colCount: colCount, onRetry: retryEpisodes) {
+            if let err = store.podcastError, episodes.isEmpty {
+                errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"), onRetry: retryEpisodes)
+            } else if episodes.isEmpty {
+                emptySurfaceText(podcastUnplayedOnly ? tr("暂无未听节目", "No unheard episodes") : tr("暂无节目", "No episodes"))
+            } else {
+                responsiveTrackGrid(
+                    tracks: episodes,
+                    colCount: colCount,
+                    isCompact: isCompact,
+                    badge: { ep in store.isEpisodeFinished(ep) ? tr("已听", "Played") : ep.sourceLabel },
+                    onPlay: { idx in store.playTracks(episodes, startIndex: idx) }
+                )
+            }
+        }
+    }
+
+    private func podcastFeedRow(feed: PodcastFeed, index: Int, onOpen: @escaping () -> Void, onPlayLatest: @escaping () -> Void) -> some View {
+        let subbed = store.isPodcastSubscribed(feed)
+        return HStack(spacing: 12) {
+            ZStack {
+                pal.artBg
+                if let url = URL(string: feed.pic), !feed.pic.isEmpty {
+                    CoverImage(url: url) { phase in
+                        if case .success(let img) = phase {
+                            img.resizable().scaledToFill()
+                        } else {
+                            Text(String(format: "%02d", index + 1))
+                                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(pal.text3)
+                        }
+                    }
+                } else {
+                    Text(String(format: "%02d", index + 1))
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(pal.text3)
+                }
+            }
+            .frame(width: 46, height: 46)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(feed.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(pal.text)
+                    .lineLimit(1)
+                Text(feed.category.isEmpty ? tr("播客", "Podcast") : feed.category)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(pal.text2)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 4) {
+                MuzikoIconBtn(subbed ? "heart.fill" : "heart", pal: pal, size: 34, iconSize: 14, active: subbed, tint: pal.text3) {
+                    _ = store.togglePodcastSub(feed)
+                }
+                .help(subbed ? tr("取消收藏", "Remove favorite") : tr("收藏频道", "Favorite channel"))
+
+                MuzikoIconBtn("play.fill", pal: pal, size: 34, iconSize: 12.5, weight: .semibold, tint: pal.text3, action: onPlayLatest)
+                    .help(tr("播放最新一集", "Play latest episode"))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onOpen)
+    }
+
+    private func submitPodcastQuery() {
+        let raw = podcastQuery
+        guard !raw.isEmpty else { return }
+        Task {
+            let res = await store.submitPodcastQuery(raw, autoLoadFirst: false)
+            if res.isURL { podcastQuery = "" }
+            if res.openedFeed { podcastInEpisodes = true }
+        }
+    }
+
+    private func submitRadioQuery() {
+        let raw = radioQuery
+        guard !raw.isEmpty else { return }
+        Task {
+            if await store.submitRadioQuery(raw) { radioQuery = "" }
+        }
+    }
+
+
+    // MARK: - Panel 4: 电台 (Radio)
+
+    private func radioPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
+        let enabledRadio = store.features.radioSources
+        let plainRadios = enabledRadio.filter { !(store.features.sourceMeta(for: $0, kind: "radio")?.region ?? false) }
+        let regionRadios = enabledRadio.filter { store.features.sourceMeta(for: $0, kind: "radio")?.region ?? false }
+        let currentRadioRegion = TrackItem.regionDisplayName(store.radioCountry, isRadio: true)
+        let regionLabels = regionRadios.map { rid in regionRadios.count > 1 ? "\(store.features.radioSourceLabel(rid))·\(currentRadioRegion)" : currentRadioRegion }
+        let collapsePlain = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: plainRadios.map { store.features.radioSourceLabel($0) }, regionLabels: regionLabels)
+        let multiRadioSeg = (collapsePlain ? 1 : plainRadios.count) + regionRadios.count > 1
+        let radioSourceSegment = segBar {
+            if collapsePlain, let firstPlain = plainRadios.first {
+                let activePlain = plainRadios.first(where: { store.radioSource == $0 })
+                regionSegButton(store.features.radioSourceLabel(activePlain ?? firstPlain), active: activePlain != nil, multi: multiRadioSeg, onActivate: {
+                    Task { await store.loadRadioSource(firstPlain) }
+                }, onToggleDrop: { showRadioSourcePop.toggle() })
+                    .popover(isPresented: $showRadioSourcePop, arrowEdge: muzikoPopoverArrowEdge) {
+                        selectionPopover(plainRadios.map { src in
+                            DropOption(id: src, title: store.features.radioSourceLabel(src), active: store.radioSource == src) {
+                                showRadioSourcePop = false
+                                Task { await store.loadRadioSource(src) }
+                            }
+                        }, minWidth: 132, maxHeight: popMaxH)
+                    }
+            } else {
+                ForEach(plainRadios, id: \.self) { src in
+                    segButton(store.features.radioSourceLabel(src), active: multiRadioSeg && store.radioSource == src) {
+                        Task { await store.loadRadioSource(src) }
+                    }
+                }
+            }
+            ForEach(Array(regionRadios.enumerated()), id: \.element) { idx, rid in
+                let popKey = "rad:\(rid)"
+                let isPop = Binding<Bool>(get: { activeRegionPopID == popKey }, set: { activeRegionPopID = $0 ? popKey : nil })
+                let statics = store.features.feedRegions(kind: "radio", id: rid)
+                let opts: [(id: String, name: String)] = statics.isEmpty ? store.radioRegionOptions : ([("", tr("全球", "Global"))] + statics.map { ($0.uppercased(), TrackItem.regionDisplayName($0, isRadio: true)) })
+                regionSegButton(regionLabels[idx], active: store.radioSource == rid, multi: multiRadioSeg, onActivate: {
+                    Task { await store.loadRadioSource(rid) }
+                }, onToggleDrop: { activeRegionPopID = (activeRegionPopID == popKey) ? nil : popKey })
+                .popover(isPresented: isPop, arrowEdge: muzikoPopoverArrowEdge) {
+                    selectionPopover(opts.map { c in
+                        DropOption(id: c.id, title: c.name, active: store.radioSource == rid && store.radioCountry.uppercased() == c.id) {
+                            activeRegionPopID = nil
+                            Task { if store.radioSource != rid { await store.loadRadioSource(rid, country: c.id) } else { await store.setRadioCountry(c.id) } }
+                        }
+                    }, maxHeight: popMaxH)
+                }
+            }
+        }
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                if enabledRadio.count > 1 || !regionRadios.isEmpty {
+                    radioSourceSegment
+                }
+
+                webSearchField(
+                    placeholder: tr("搜索电台或粘贴电台地址", "Search radio or paste stream URL"),
+                    text: $radioQuery,
+                    history: store.radioHistory,
+                    maxPopoverHeight: popMaxH,
+                    onSubmit: { submitRadioQuery() },
+                    onClear: {
+                        radioQuery = ""
+                        store.exitRadioSearch()
+                    },
+                    onSelectHistory: { kw in
+                        radioQuery = kw
+                        submitRadioQuery()
+                    },
+                    onClearHistory: {
+                        store.clearRadioHistory()
+                    }
+                )
+
+                webAccentButton(tr("搜索", "Search")) {
+                    dismissKeyboard()
+                    submitRadioQuery()
+                }
+            }
+
+            ShellHScrollChips(pal: pal) {
+                if store.radioSearchMode {
+                    webChip(tr("← 返回榜单", "← Back to charts"), active: false) {
+                        radioQuery = ""
+                        store.exitRadioSearch()
+                    }
+                    webChip(tr("搜索结果 · \(store.radioSearchResults.count)", "Results · \(store.radioSearchResults.count)"), active: true) {}
+                } else if store.features.feedIsRemote(kind: "radio", id: store.radioSource) {
+                    ForEach(store.radioBoards) { b in
+                        webChip(b.name, active: store.activeRadioBoard == b.id) {
+                            Task { await store.loadRadioBoard(b.id) }
+                        }
+                    }
+                } else {
+                    webChip(tr("全部 (\(store.radios.count))", "All (\(store.radios.count))"), active: radioCategory.isEmpty) {
+                        radioCategory = ""
+                    }
+                    ForEach(store.radioCategories, id: \.self) { cat in
+                        let count = store.radios.filter { $0.displayCategory == cat }.count
+                        webChip("\(cat) (\(count))", active: radioCategory == cat) {
+                            radioCategory = cat
+                        }
+                    }
+                }
+            }
+
+            let retryRadios: () -> Void = {
+                if store.radioSearchMode {
+                    submitRadioQuery()
+                } else {
+                    Task { await store.loadRadioSource(store.radioSource) }
+                }
+            }
+            listSurface(isLoading: store.radioLoading || store.isLoading, allowSlowNotice: true, hasContent: !filteredRadios.isEmpty, colCount: colCount, onRetry: retryRadios) {
+                if let err = store.radioError, filteredRadios.isEmpty {
+                    errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"), onRetry: retryRadios)
+                } else if filteredRadios.isEmpty {
+                    emptySurfaceText(store.radioSearchMode ? tr("未找到匹配电台", "No matching stations") : tr("没有匹配的电台", "No matching stations"))
+                } else {
+                    responsiveTrackGrid(
+                        tracks: filteredRadios,
+                        colCount: colCount,
+                        isCompact: isCompact,
+                        badge: { r in r.sourceLabel },
+                        onPlay: { idx in store.playTracks(filteredRadios, startIndex: idx) }
+                    )
+                }
+            }
+        }
+    }
+
+    // MARK: - Panel 5: 我的 (Mine)
+
+    private func syncMineMode() {
+        if case .playlist(let pid) = mineMode, store.playlists.contains(where: { $0.id == pid }) { return }
+        let t = store.resolvedMineTab()
+        mineMode = t == "hist" ? .history : (t == "podcasts" ? .podcasts : (t == "radios" ? .radios : .favorites))
+    }
+
+    private var activeMineScrollID: String {
+        switch mineMode {
+        case .history: return "hist"
+        case .favorites: return "fav"
+        case .podcasts: return "podcasts"
+        case .radios: return "radios"
+        case .playlist(let id): return "pl:\(id)"
+        }
+    }
+
+    private func minePanel(colCount: Int, isCompact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ShellHScrollChips(pal: pal, scrollTarget: activeMineScrollID) {
+                segBar {
+                    segButton(tr("最近播放", "Recent"), active: mineMode == .history) {
+                        mineMode = .history
+                        store.setMineTab("hist")
+                    }.id("hist")
+                    let favLabel = store.favorites.isEmpty ? tr("音乐收藏", "Music") : tr("音乐收藏 (\(store.favorites.count))", "Music (\(store.favorites.count))")
+                    segButton(favLabel, active: mineMode == .favorites) {
+                        mineMode = .favorites
+                        store.setMineTab("fav")
+                    }.id("fav")
+                    if store.features.podcast {
+                        let podCount = store.podcastSubs.count + store.podcastFavEpisodes.count
+                        let podLabel = podCount == 0 ? tr("播客收藏", "Podcasts") : tr("播客收藏 (\(podCount))", "Podcasts (\(podCount))")
+                        segButton(podLabel, active: mineMode == .podcasts) {
+                            mineMode = .podcasts
+                            store.setMineTab("podcasts")
+                        }.id("podcasts")
+                    }
+                    if store.features.radio {
+                        let radLabel = store.radioSubs.isEmpty ? tr("电台收藏", "Radios") : tr("电台收藏 (\(store.radioSubs.count))", "Radios (\(store.radioSubs.count))")
+                        segButton(radLabel, active: mineMode == .radios) {
+                            mineMode = .radios
+                            store.setMineTab("radios")
+                        }.id("radios")
+                    }
+                    ForEach(store.playlists) { pl in
+                        let lbl = pl.items.isEmpty ? pl.name : "\(pl.name) (\(pl.items.count))"
+                        segButton(lbl, active: mineMode == .playlist(pl.id)) {
+                            mineMode = .playlist(pl.id)
+                        }
+                        .id("pl:\(pl.id)")
+                        .contextMenu {
+                            Button(tr("重新命名", "Rename")) { playlistDialog = .rename(pl) }
+                            Button(tr("删除歌单", "Delete"), role: .destructive) { playlistDialog = .delete(pl) }
+                        }
+                    }
+                }
+            }
+
+            listSurface {
+                if mineMode == .podcasts {
+                    if store.podcastSubs.isEmpty && store.podcastFavEpisodes.isEmpty {
+                        emptySurfaceText(tr("暂无播客收藏，在播客页点击爱心即可收藏", "No favorite podcasts yet"))
+                    } else {
+                        let columns = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
+                        LazyVGrid(columns: columns, spacing: 4) {
+                            ForEach(Array(store.podcastFavEpisodes.enumerated()), id: \.element.id) { idx, ep in
+                                WebStyleTrackRow(
+                                    pal: pal,
+                                    track: ep,
+                                    index: idx,
+                                    badgeText: ep.sourceLabel,
+                                    onPlay: { store.playTracks(store.podcastFavEpisodes, startIndex: idx) },
+                                    onAddToPlaylist: { addToPlaylistTrack = ep },
+                                    isCompact: isCompact
+                                )
+                            }
+                            ForEach(Array(store.podcastSubs.enumerated()), id: \.element.id) { idx, feed in
+                                podcastFeedRow(
+                                    feed: feed,
+                                    index: idx,
+                                    onOpen: {
+                                        podcastInEpisodes = true
+                                        selectedTab = .podcast
+                                        Task { await store.loadPodcast(feed) }
+                                    },
+                                    onPlayLatest: {
+                                        podcastInEpisodes = true
+                                        selectedTab = .podcast
+                                        Task {
+                                            await store.loadPodcast(feed)
+                                            if !store.podcastEpisodes.isEmpty {
+                                                store.playTracks(store.podcastEpisodes, startIndex: 0)
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else if activeMineTracks.isEmpty {
+                    let emptyMsg: String = {
+                        switch mineMode {
+                        case .favorites: return tr("暂无收藏，点击任意曲目右侧爱心即可收藏", "No favorite music yet")
+                        case .radios: return tr("暂无电台收藏，点击任意电台右侧爱心即可收藏", "No favorite radio stations yet")
+                        case .history: return tr("暂无最近播放记录", "No recent plays")
+                        case .playlist: return tr("歌单为空，在任意曲目菜单中选择「加入歌单」即可收录", "Playlist is empty — choose \"Add to playlist\" from any track menu")
+                        case .podcasts: return ""
+                        }
+                    }()
+                    emptySurfaceText(emptyMsg)
+                } else {
+                    let plID = activePlaylist?.id
+                    responsiveTrackGrid(
+                        tracks: activeMineTracks,
+                        colCount: colCount,
+                        isCompact: isCompact,
+                        badge: { $0.sourceLabel },
+                        onPlay: { idx in store.playTracks(activeMineTracks, startIndex: idx) },
+                        onRemoveFromPlaylist: plID.map { pid in
+                            { item in
+                                Task { await store.removeFromPlaylist(playlistID: pid, trackKey: item.key) }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    // MARK: - Bottom Floating Dock（宽窗单条合一并随窗宽伸展，窄窗 <760pt 自动拆为上下同宽双条）
+
+    @ViewBuilder
+    private func floatingDock(winW: CGFloat, isUnified: Bool, onReselectTab: @escaping () -> Void) -> some View {
+        let isLive = player.currentTrack?.isLive ?? false
+        let isCompactDock = winW <= 430
+        let isCompactWide = winW < 1024
+        #if os(iOS)
+        let showMiniBar = player.currentTrack != nil
+        #else
+        let showMiniBar = true
+        #endif
+
+        if !isUnified {
+            VStack(spacing: 10) {
+                if showMiniBar {
+                    DockPlayerConsole(
+                        pal: pal,
+                        isLive: isLive,
+                        showExtendedControls: false,
+                        showVolume: false,
+                        isCompact: isCompactDock,
+                        hideSleep: winW <= 350,
+                        onOpenNowPlaying: { panel in
+                            nowPlayingInitialPanel = panel
+                            showNowPlaying = true
+                        }
+                    )
+                    .padding(.horizontal, isCompactDock ? 10 : 14)
+                    .frame(maxWidth: .infinity)
+                    #if os(iOS)
+                    .frame(height: 88)
+                    #else
+                    .frame(height: 82)
+                    #endif
+                    .background(pal.card.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+                    .shadow(color: pal.dockShadow, radius: 18, y: 8)
+                }
+
+                HStack(spacing: 4) {
+                    ForEach(activeTabs) { tab in
+                        dockTabButton(tab, width: nil, height: 56, onReselect: onReselectTab)
+                    }
+                }
+                .padding(6)
+                .frame(maxWidth: .infinity)
+                .frame(height: 68)
+                .background(pal.card.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+                .shadow(color: pal.dockShadow, radius: 18, y: 8)
+            }
+        } else {
+            HStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    ForEach(activeTabs) { tab in
+                        dockTabButton(tab, width: showMiniBar ? (isCompactWide ? 54 : 66) : nil, height: 64, onReselect: onReselectTab)
+                    }
+                }
+
+                if showMiniBar {
+                    Rectangle()
+                        .fill(pal.lineStrong)
+                        .frame(width: 1, height: 36)
+                        .padding(.horizontal, isCompactWide ? 10 : 16)
+
+                    #if os(macOS)
+                    let allowVolume = !isCompactWide
+                    #else
+                    let allowVolume = false
+                    #endif
+                    DockPlayerConsole(
+                        pal: pal,
+                        isLive: isLive,
+                        showExtendedControls: !isCompactWide,
+                        showVolume: allowVolume,
+                        onOpenNowPlaying: { panel in
+                            nowPlayingInitialPanel = panel
+                            showNowPlaying = true
+                        }
+                    )
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, isCompactWide ? 12 : 16)
+            .frame(maxWidth: .infinity)
+            .frame(height: 84)
+            .background(pal.card.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(pal.lineStrong, lineWidth: 1)
+            )
+            .shadow(color: pal.dockShadow, radius: 22, y: 10)
+        }
+    }
+
+    private func dockTabButton(_ tab: MuzikoTab, width: CGFloat?, height: CGFloat, onReselect: @escaping () -> Void) -> some View {
+        let active = (selectedTab == tab)
+        return Button {
+            if active {
+                onReselect()
+                if tab == .library { refreshCurrentTab() }
+            } else {
+                selectedTab = tab
+            }
+        } label: {
+            VStack(spacing: 3) {
+                Group {
+                    if tab == .library {
+                        MuzikoLibraryGlyph(size: 19, lineWidth: active ? 1.85 : 1.55)
+                    } else {
+                        Image(systemName: active && tab == .mine ? "heart.fill" : tab.sfSymbol)
+                            .font(.system(size: 18, weight: active ? .semibold : .regular))
+                    }
+                }
+                .frame(height: 22)
+                Text(tab.title)
+                    .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+            }
+            .foregroundStyle(active ? pal.accent : pal.text3)
+            .frame(maxWidth: width == nil ? .infinity : nil)
+            .frame(width: width, height: height)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(active ? pal.tabLens : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.muzikoPlain)
+    }
+
+    // MARK: - Shared Web-Style Building Blocks
+
+    private func webSearchField(
+        placeholder: String,
+        text: Binding<String>,
+        history: [String] = [],
+        maxPopoverHeight: CGFloat = 480,
+        onSubmit: @escaping () -> Void,
+        onClear: @escaping () -> Void,
+        onSelectHistory: ((String) -> Void)? = nil,
+        onClearHistory: (() -> Void)? = nil
+    ) -> some View {
+        ShellSearchFieldView(
+            placeholder: placeholder,
+            text: text,
+            history: history,
+            pal: pal,
+            maxPopoverHeight: maxPopoverHeight,
+            preferredColorScheme: store.resolvedPreferredColorScheme,
+            onSubmit: onSubmit,
+            onClear: onClear,
+            onSelectHistory: onSelectHistory,
+            onClearHistory: onClearHistory
+        )
+    }
+
+    private func webAccentButton(_ title: String, action: @escaping () -> Void) -> some View {
+        MuzikoBtn(title, pal: pal, variant: .primary, size: .lg, action: action)
+    }
+
+    private func webChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 14, weight: active ? .semibold : .medium))
+                .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
+                .padding(.horizontal, 18)
+                .frame(height: 40)
+                .background(active ? pal.chipActiveBg : pal.card, in: Capsule())
+                .overlay(Capsule().stroke(active ? Color.clear : pal.line, lineWidth: 1))
+                .shadow(color: active ? .clear : pal.shadowColor, radius: 5, y: 1)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.muzikoPlain)
+    }
+
+    private func listSurface<Content: View>(isLoading: Bool = false, isScanning: Bool = false, allowSlowNotice: Bool = false, hasContent: Bool = true, colCount: Int = 2, onRetry: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) -> some View {
+        ShellListSurfaceContainer(pal: pal, tabKey: selectedTab.rawValue, isLoading: isLoading, isScanning: isScanning, allowSlowNotice: allowSlowNotice, hasContent: hasContent, colCount: colCount, onRetry: onRetry, content: content)
+    }
+
+    private func errorSurfaceView(_ message: String, onRetry: (() -> Void)? = nil) -> some View {
+        VStack(spacing: 10) {
+            ZStack {
+                Circle().fill(pal.accentSoft).frame(width: 38, height: 38)
+                Image(systemName: "exclamationmark.circle").font(.system(size: 17, weight: .semibold)).foregroundStyle(pal.accent)
+            }
+            Text(message).font(.system(size: 14.5)).foregroundStyle(pal.text3).multilineTextAlignment(.center)
+            if let onRetry {
+                MuzikoBtn(tr("重试", "Retry"), pal: pal, variant: .primary, size: .md, action: onRetry)
+            }
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 52)
+    }
+
+    private func emptySurfaceText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 15))
+            .foregroundStyle(pal.text3)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 60)
+    }
+
+    private func responsiveTrackGrid(
+        tracks: [TrackItem],
+        colCount: Int,
+        isCompact: Bool = false,
+        badge: @escaping (TrackItem) -> String,
+        onPlay: @escaping (Int) -> Void,
+        onRemoveFromPlaylist: ((TrackItem) -> Void)? = nil,
+        onAppearIndex: ((Int) -> Void)? = nil
+    ) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
+        return LazyVGrid(columns: columns, spacing: 4) {
+            ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, item in
+                WebStyleTrackRow(
+                    pal: pal,
+                    track: item,
+                    index: idx,
+                    badgeText: badge(item),
+                    onPlay: { onPlay(idx) },
+                    onAddToPlaylist: { addToPlaylistTrack = item },
+                    onRemoveFromPlaylist: onRemoveFromPlaylist.map { fn in { fn(item) } },
+                    isCompact: isCompact
+                )
+                .onAppear { onAppearIndex?(idx) }
+            }
+        }
+    }
+
+    private func dismissKeyboard() {
+        #if os(iOS)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
+    }
+
+    // MARK: - File Panels & Backup
+
+    #if os(macOS)
+    private func pickMusicFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = tr("选择音乐目录", "Choose Music Folder")
+        let curDir = store.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : store.config.localMusicDir
+        if FileManager.default.fileExists(atPath: curDir) {
+            panel.directoryURL = URL(fileURLWithPath: curDir, isDirectory: true)
+        }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let target = url.standardizedFileURL.path
+        guard target != curDir else {
+            store.showToast(tr("当前已在使用该曲库目录", "Already using this folder"))
+            return
+        }
+        localQueryInput = ""
+        Task { await store.updateLocalMusicDir(target) }
+    }
+
+    private func exportBackupToPanel() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "muziko.json"
+        panel.allowedContentTypes = [.json]
+        if panel.runModal() == .OK, let url = panel.url {
+            Task {
+                do {
+                    let data = try await store.exportBackupData()
+                    try data.write(to: url, options: .atomic)
+                    store.showToast(tr("已导出 muziko.json", "Exported muziko.json"))
+                } catch {
+                    store.showToast(tr("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)"))
+                }
+            }
+        }
+    }
+
+    private func importBackupFromPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.json]
+        if panel.runModal() == .OK, let url = panel.url {
+            Task {
+                do {
+                    let data = try Data(contentsOf: url)
+                    await store.importBackupData(data)
+                } catch {
+                    store.showToast(tr("读取备份失败：\(error.localizedDescription)", "Failed to read backup: \(error.localizedDescription)"))
+                }
+            }
+        }
+    }
+    #else
+    private func exportBackupForiOS() {
+        Task {
+            do {
+                let data = try await store.exportBackupData()
+                exportBackupDoc = MuzikoBackupDocument(data: data)
+                showBackupExporter = true
+            } catch {
+                store.showToast(tr("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)"))
+            }
+        }
+    }
+    #endif
+}
+
+// MARK: - Dock Right Player Console (2-Row Web .float-player)
+
+private struct DockProgressRow: View {
+    @EnvironmentObject private var timeState: PlaybackTimeState
+    let pal: WebPalette
+    let isLive: Bool
+    let hasTrack: Bool
+    let onSeek: (TimeInterval) -> Void
+
+    @State private var isDragging: Bool = false
+    @State private var dragVal: TimeInterval = 0
+
+    var body: some View {
+        let hasDuration = timeState.duration > 0
+        let maxDur = hasDuration ? timeState.duration : 1
+        let shownTime = isDragging ? dragVal : timeState.currentTime
+        let sliderValue = hasDuration ? min(max(shownTime, 0), maxDur) : 0
+        HStack(spacing: 10) {
+            if isLive {
+                Label(tr("LIVE 实时直播", "LIVE"), systemImage: "dot.radiowaves.left.and.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(pal.accent)
+                Spacer()
+            } else {
+                Text(AppState.formatTime(shownTime))
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(pal.text3)
+                    .frame(width: 36, alignment: .trailing)
+
+                Slider(
+                    value: Binding(
+                        get: { sliderValue },
+                        set: { v in
+                            isDragging = true
+                            dragVal = v
+                        }
+                    ),
+                    in: 0...maxDur,
+                    onEditingChanged: { editing in
+                        if !editing {
+                            if hasDuration { onSeek(dragVal) }
+                            isDragging = false
+                        }
+                    }
+                )
+                #if os(macOS)
+                .controlSize(.mini)
+                #endif
+                .disabled(!hasTrack || !hasDuration)
+                .opacity(hasTrack ? 1.0 : 0.5)
+
+                Text(AppState.formatTime(timeState.duration))
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(pal.text3)
+                    .frame(width: 36, alignment: .leading)
+            }
+        }
+        #if os(iOS)
+        .frame(height: 24)
+        #else
+        .frame(height: 16)
+        #endif
+    }
+}
+
+private struct DockPlayerConsole: View {
+    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var player: PlaybackManager
+
+    let pal: WebPalette
+    let isLive: Bool
+    var showExtendedControls: Bool = true
+    var showVolume: Bool = true
+    var isCompact: Bool = false
+    var hideSleep: Bool = false
+    let onOpenNowPlaying: (Int) -> Void
+
+    var body: some View {
+        let track = player.currentTrack
+        let hasQueue = !player.queue.isEmpty
+        let hasTrack = track != nil
+        let coverSize: CGFloat = isCompact ? 34 : 40
+        let coverRadius: CGFloat = isCompact ? 9 : 11
+        let playSize: CGFloat = isCompact ? 36 : 38
+
+        VStack(spacing: 5) {
+            DockProgressRow(pal: pal, isLive: isLive, hasTrack: hasTrack, onSeek: { player.seek(to: $0) })
+
+            HStack(spacing: isCompact ? 6 : 10) {
+                Button {
+                    let hasCover = !(track?.pic.isEmpty ?? true)
+                    onOpenNowPlaying((hasCover || !(track?.supportsLyrics ?? false)) ? 0 : 2)
+                } label: {
+                    HStack(spacing: isCompact ? 8 : 10) {
+                        ZStack {
+                            if let pic = track?.pic, let url = URL(string: pic), !pic.isEmpty {
+                                CoverImage(url: url) { phase in
+                                    if case .success(let img) = phase {
+                                        img.resizable().scaledToFill()
+                                    } else {
+                                        dockCoverPlaceholder
+                                    }
+                                }
+                            } else {
+                                dockCoverPlaceholder
+                            }
+                        }
+                        .frame(width: coverSize, height: coverSize)
+                        .clipShape(RoundedRectangle(cornerRadius: coverRadius, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: coverRadius, style: .continuous).stroke(pal.line, lineWidth: 1))
+
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(track?.title ?? tr("未在播放", "Not Playing"))
+                                .font(.system(size: isCompact ? 13.5 : 14.5, weight: .semibold))
+                                .foregroundStyle(pal.text)
+                                .lineLimit(1)
+                            Text(track?.playerSubtitle ?? tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy."))
+                                .font(.system(size: isCompact ? 11.5 : 12))
+                                .foregroundStyle(pal.text2)
+                                .lineLimit(1)
+                                .frame(height: 16, alignment: .leading)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(tr("展开正在播放与歌词", "Open Now Playing & Lyrics"))
+
+                HStack(spacing: isCompact ? 1 : 3) {
+                    if showExtendedControls {
+                        dockIconButton(player.playMode.sfSymbol, active: player.playMode != .list, help: tr("播放模式：\(player.playMode.label)", "Loop mode: \(player.playMode.label)")) {
+                            let m = player.cyclePlayMode()
+                            store.showToast(m.label)
+                        }
+                    }
+
+                    dockIconButton("backward.end.fill", disabled: !hasQueue, help: tr("上一首 (⌘←)", "Previous (⌘←)")) {
+                        player.previous()
+                    }
+
+                    Button {
+                        player.togglePlayPause()
+                    } label: {
+                        Image(systemName: player.isPlayingOrLoading ? "pause.fill" : "play.fill")
+                            .font(.system(size: isCompact ? 14 : 15, weight: .bold))
+                            .foregroundStyle(pal.accentFg)
+                            .frame(width: playSize, height: playSize)
+                            .background(pal.accent, in: Circle())
+                            .modifier(PlayPulseModifier(active: player.isBuffering, color: pal.accentSoft))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.muzikoIcon)
+                    .opacity(hasTrack ? 1.0 : 0.45)
+                    .disabled(!hasTrack)
+                    .help(tr("播放 / 暂停 (Space)", "Play / Pause (Space)"))
+
+                    dockIconButton("forward.end.fill", disabled: !hasQueue, help: tr("下一首 (⌘→)", "Next (⌘→)")) {
+                        player.next(userInitiated: true)
+                    }
+
+                    if showExtendedControls {
+                        let speedActive = !isLive && abs(player.playbackRate - 1.0) > 0.05
+                        let speedText = isLive
+                            ? "1.0x"
+                            : ((player.playbackRate.truncatingRemainder(dividingBy: 1) == 0)
+                                ? String(format: "%.1fx", player.playbackRate)
+                                : String(format: "%gx", player.playbackRate))
+                        Button {
+                            guard !isLive else { return }
+                            let r = player.cyclePlaybackRate()
+                            store.showToast(String(format: tr("倍速 %.2gx", "Speed %.2gx"), r))
+                        } label: {
+                            Text(speedText)
+                                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(speedActive ? pal.accent : pal.text2)
+                                .frame(width: 40, height: 34)
+                                .opacity(isLive ? 0.45 : 1.0)
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.muzikoIcon)
+                        .disabled(isLive)
+                        .help(isLive ? tr("直播流不支持倍速", "Speed unavailable for live stream") : tr("播放倍速", "Playback speed"))
+                    }
+
+                    if !hideSleep {
+                        if player.sleepTimerMinutes > 0, let end = player.sleepTimerEndDate {
+                            TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                                let rem = max(1, Int(ceil(end.timeIntervalSince(ctx.date) / 60)))
+                                dockIconButton("moon.zzz", active: true, help: tr("睡眠定时：剩余 \(rem) 分钟", "Sleep: \(rem) min")) {
+                                    let mins = player.cycleSleepTimer()
+                                    store.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
+                                }
+                            }
+                        } else {
+                            dockIconButton("moon.zzz", active: false, help: tr("睡眠定时", "Sleep timer")) {
+                                let mins = player.cycleSleepTimer()
+                                store.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
+                            }
+                        }
+                    }
+
+                    let canLyric = track?.supportsLyrics ?? false
+                    dockIconButton(
+                        "quote.bubble",
+                        active: canLyric && !player.lyrics.isEmpty,
+                        disabled: !canLyric,
+                        help: (!hasTrack || canLyric) ? tr("同步歌词", "Lyrics") : tr("播客与电台不支持歌词", "Lyrics unavailable for podcasts & radio")
+                    ) {
+                        guard canLyric else { return }
+                        onOpenNowPlaying(2)
+                    }
+
+                    if store.features.canWriteLibrary, let track, track.isDownloadable {
+                        dockIconButton("arrow.down.to.line", help: tr("下载当前曲目到曲库", "Download current track to library")) {
+                            store.enqueueDownloads([track])
+                        }
+                    }
+
+                    dockIconButton("list.bullet", help: tr("播放队列 (\(player.queue.count))", "Playback queue (\(player.queue.count))")) {
+                        onOpenNowPlaying(1)
+                    }
+
+                    #if os(macOS)
+                    if showVolume {
+                        HStack(spacing: 5) {
+                            MuzikoIconBtn(player.volume <= 0.01 ? "speaker.slash" : "speaker.wave.2", pal: pal, size: 28, iconSize: 13, active: player.volume <= 0.01, tint: pal.text3) {
+                                player.toggleMute()
+                            }
+                            .help(player.volume <= 0.01 ? tr("取消静音", "Unmute") : tr("静音", "Mute"))
+
+                            Slider(value: $player.volume, in: 0...1)
+                                .controlSize(.mini)
+                                .frame(width: 68)
+                        }
+                        .padding(.leading, 4)
+                    }
+                    #endif
+                }
+            }
+            .frame(height: 44)
+        }
+    }
+
+    private var dockCoverPlaceholder: some View {
+        ZStack {
+            pal.artBg
+            Image(systemName: "music.note")
+                .font(.system(size: isCompact ? 13 : 15))
+                .foregroundStyle(pal.text3)
+        }
+    }
+
+    private func dockIconButton(_ symbol: String, active: Bool = false, disabled: Bool = false, help: String, action: @escaping () -> Void) -> some View {
+        MuzikoIconBtn(symbol, pal: pal, size: isCompact ? 30 : 34, iconSize: isCompact ? 13 : 14, active: active, action: action)
+            .disabled(disabled)
+            .help(help)
+    }
+}
+
+// MARK: - Web-Style Track Row (matches Web .row inside .list.grid-2: ♡ + ▶/bars ⋯)
+
+private struct WebStyleTrackRow: View {
+    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var player: PlaybackManager
+
+    let pal: WebPalette
+    let track: TrackItem
+    let index: Int
+    let badgeText: String
+    let onPlay: () -> Void
+    var onAddToPlaylist: (() -> Void)? = nil
+    var onRemoveFromPlaylist: (() -> Void)? = nil
+    var isCompact: Bool = false
+
+    @State private var isHovered: Bool = false
+
+    private var isActive: Bool { player.currentTrack?.key == track.key }
+    private var isFav: Bool { store.isFavorite(track) }
+    private var inQueue: Bool { player.isInQueue(track) }
+    private var resumeSeconds: TimeInterval {
+        store.progressMap[track.key] ?? 0
+    }
+
+    var body: some View {
+        let actionSide: CGFloat = isCompact ? 30 : 34
+        HStack(spacing: isCompact ? 10 : 12) {
+            ZStack {
+                if !track.pic.isEmpty, let url = URL(string: track.pic) {
+                    CoverImage(url: url) { phase in
+                        if case .success(let img) = phase {
+                            img.resizable().scaledToFill()
+                        } else {
+                            artNumberFallback
+                        }
+                    }
+                } else {
+                    artNumberFallback
+                }
+
+                if isActive {
+                    Color.black.opacity(0.42)
+                    Image(systemName: player.isPlayingOrLoading ? "waveform" : "pause.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 50, height: 50)
+            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .stroke(isActive ? pal.accent : pal.line, lineWidth: isActive ? 1.25 : 0.75)
+            )
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(track.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(isActive ? pal.accent : pal.text)
+                    .lineLimit(1)
+
+                HStack(spacing: 5) {
+                    Text(track.subtitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(pal.text2)
+                        .lineLimit(1)
+                    if resumeSeconds > 5 {
+                        Text(tr("· 续播 \(AppState.formatTime(resumeSeconds))", "· Resume \(AppState.formatTime(resumeSeconds))"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(pal.accent)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if !track.vipTag.isEmpty {
+                let playable = store.isVIPPlayable(for: track)
+                Text(playable ? tr("已解锁", "Unlocked") : track.vipTag)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(
+                        (playable ? Color.orange : pal.text3).opacity(playable ? 0.16 : 0.12),
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    )
+                    .foregroundStyle(playable ? Color.orange : pal.text3)
+            }
+
+            if !badgeText.isEmpty {
+                Text(badgeText)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(pal.text2)
+                    .padding(.horizontal, isCompact ? 6 : 8)
+                    .padding(.vertical, 3)
+                    .background(pal.cardHover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+
+            // 与 Web .row-actions 完全一致：收藏(♡) + 加入队列(+/✓) + 置顶立即播放(▶/波形) + 更多/移出
+            HStack(spacing: isCompact ? 2 : 4) {
+                MuzikoIconBtn(isFav ? "heart.fill" : "heart", pal: pal, size: actionSide, iconSize: 14, active: isFav, tint: pal.text3) {
+                    Task { await store.toggleFavorite(track) }
+                }
+                .help(isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite"))
+
+                MuzikoIconBtn(inQueue ? "checkmark" : "plus", pal: pal, size: actionSide, iconSize: 13.5, weight: .semibold, active: inQueue, tint: pal.text3, action: toggleQueue)
+                    .help(inQueue ? tr("已在播放队列（点击移出）", "In queue (click to remove)") : tr("加入队列", "Add to queue"))
+
+                MuzikoIconBtn(pal: pal, size: actionSide, active: isActive, tint: pal.text3) {
+                    if isActive { player.togglePlayPause() } else { player.playNowTopPriority(track) }
+                } glyph: {
+                    if isActive && player.isPlayingOrLoading {
+                        MuzikoPlayingBarsGlyph(size: 13)
+                    } else {
+                        Image(systemName: "play.fill").font(.system(size: 12.5, weight: .semibold))
+                    }
+                }
+                .help(isActive ? tr("播放 / 暂停", "Play / Pause") : tr("置顶并立即播放", "Play now"))
+
+                if let onRemoveFromPlaylist {
+                    MuzikoIconBtn("xmark", pal: pal, size: actionSide, iconSize: 12, weight: .semibold, tint: pal.text3, action: onRemoveFromPlaylist)
+                        .help(tr("移出歌单", "Remove from playlist"))
+                }
+            }
+        }
+        .padding(.horizontal, isCompact ? 8 : 12)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(isActive ? pal.accentSoft : (isHovered ? pal.cardHover : Color.clear))
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if isActive && player.isPlayingOrLoading {
+                store.openNowPlaying()
+            } else {
+                onPlay()
+            }
+        }
+        .onHover { hovering in isHovered = hovering }
+    }
+
+    private func toggleQueue() {
+        let added = player.toggleQueueItem(track)
+        store.showToast(added ? tr("已加入队列：\(track.title)", "Queued: \(track.title)") : tr("已移出队列：\(track.title)", "Removed from queue: \(track.title)"))
+    }
+
+    private var artNumberFallback: some View {
+        ZStack {
+            pal.artBg
+            Text(String(format: "%02d", index + 1))
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                .foregroundStyle(pal.text3)
+        }
+    }
+}
+
+/// 对标 Web 端 historyStore 的搜索输入框：空内容聚焦或点击时下拉展示最近 8 条搜索历史与清空入口，输入即自动收起。
+private struct ShellSearchFieldView: View {
+    let placeholder: String
+    @Binding var text: String
+    let history: [String]
+    let pal: WebPalette
+    var maxPopoverHeight: CGFloat = 480
+    var preferredColorScheme: ColorScheme? = nil
+    let onSubmit: () -> Void
+    let onClear: () -> Void
+    let onSelectHistory: ((String) -> Void)?
+    let onClearHistory: (() -> Void)?
+
+    @FocusState private var isFocused: Bool
+    @State private var showHistory: Bool = false
+    @State private var hoveredKey: String? = nil
+
+    private var canShowHistory: Bool {
+        !history.isEmpty && text.isEmpty
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(pal.text3)
+            TextField("", text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 15))
+                .foregroundStyle(pal.text)
+                .focused($isFocused)
+                .background(alignment: .leading) { if text.isEmpty { Text(placeholder).foregroundStyle(pal.text3).lineLimit(1).allowsHitTesting(false) } }
+                #if os(iOS)
+                .submitLabel(.search)
+                #endif
+                .onSubmit {
+                    showHistory = false
+                    isFocused = false
+                    onSubmit()
+                }
+            if !text.isEmpty {
+                Button {
+                    onClear()
+                    if !history.isEmpty && isFocused {
+                        showHistory = true
+                    }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(pal.text3)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.muzikoPlain)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 52)
+        .background(pal.card, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(pal.line, lineWidth: 1))
+        .shadow(color: pal.shadowColor, radius: 8, y: 2)
+        .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+        .simultaneousGesture(TapGesture().onEnded {
+            isFocused = true
+            if canShowHistory {
+                showHistory = true
+            }
+        })
+
+        .onValueChange(of: text) { newValue in
+            if !newValue.isEmpty {
+                showHistory = false
+            } else if isFocused && !history.isEmpty {
+                showHistory = true
+            }
+        }
+        .popover(isPresented: $showHistory, attachmentAnchor: .rect(.bounds), arrowEdge: muzikoPopoverArrowEdge) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(history, id: \.self) { kw in
+                        Button {
+                            text = kw
+                            showHistory = false
+                            isFocused = false
+                            onSelectHistory?(kw)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "clock.arrow.circlepath")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(pal.text3)
+                                Text(kw)
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundStyle(pal.text)
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(height: 32)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(hoveredKey == kw ? pal.cardHover : Color.clear)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { hovering in hoveredKey = hovering ? kw : (hoveredKey == kw ? nil : hoveredKey) }
+                    }
+                    Divider().padding(.vertical, 3)
+                    Button {
+                        showHistory = false
+                        onClearHistory?()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "trash")
+                                .font(.system(size: 12))
+                                .foregroundStyle(pal.text3)
+                            Text(tr("清空历史", "Clear history"))
+                                .font(.system(size: 13))
+                                .foregroundStyle(pal.text3)
+                            Spacer(minLength: 8)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 30)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(hoveredKey == "__clear__" ? pal.cardHover : Color.clear)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { hovering in hoveredKey = hovering ? "__clear__" : (hoveredKey == "__clear__" ? nil : hoveredKey) }
+                }
+                .padding(6)
+            }
+            #if os(iOS)
+            .frame(
+                width: UIDevice.current.userInterfaceIdiom == .pad ? 300 : 240,
+                height: min(CGFloat(history.count) * 34 + 48, min(UIDevice.current.userInterfaceIdiom == .pad ? 320 : 240, maxPopoverHeight))
+            )
+            #else
+            .frame(minWidth: 220, maxWidth: 340)
+            .frame(height: min(CGFloat(history.count) * 34 + 48, max(200, maxPopoverHeight)))
+            #endif
+            .background(pal.card)
+            .preferredColorScheme(preferredColorScheme)
+            .muzikoCompactPopover(background: pal.card)
+        }
+    }
+}
+
+/// 对标 Web 端 .list-surface：顶部流光进度条 + 无缓存骨架屏 + 有缓存柔化 + >2.6s 慢加载重试提示（仅网络 Tab 触发）
+private struct ShellListSurfaceContainer<Content: View>: View {
+    let pal: WebPalette
+    let tabKey: String
+    let isLoading: Bool
+    var isScanning: Bool = false
+    var allowSlowNotice: Bool = false
+    let hasContent: Bool
+    let colCount: Int
+    let onRetry: (() -> Void)?
+    @ViewBuilder let content: () -> Content
+
+    @State private var showSlowHint: Bool = false
+    @State private var showDim: Bool = false
+    @State private var pulse: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if allowSlowNotice && isLoading && showSlowHint {
+                HStack(spacing: 10) {
+                    Text(tr("网络较慢，仍在加载...", "Slow network, still loading...")).font(.system(size: 12.5)).foregroundStyle(pal.text2)
+                    Spacer(minLength: 8)
+                    if let onRetry {
+                        MuzikoBtn(tr("重试", "Retry"), pal: pal, variant: .primary, size: .sm, action: onRetry)
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(pal.accentSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            if isLoading && !hasContent {
+                let cols = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
+                LazyVGrid(columns: cols, spacing: 4) {
+                    ForEach(0..<6, id: \.self) { _ in
+                        HStack(spacing: 12) {
+                            RoundedRectangle(cornerRadius: 13).fill(pal.cardHover).frame(width: 50, height: 50)
+                            VStack(alignment: .leading, spacing: 8) {
+                                RoundedRectangle(cornerRadius: 6).fill(pal.cardHover).frame(maxWidth: 180, minHeight: 12, maxHeight: 12)
+                                RoundedRectangle(cornerRadius: 5).fill(pal.cardHover).opacity(0.7).frame(maxWidth: 108, minHeight: 10, maxHeight: 10)
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 10)
+                    }
+                }
+                .opacity(pulse ? 0.5 : 0.92)
+            } else {
+                content()
+                    .opacity(showDim && hasContent ? 0.48 : 1.0)
+                    .allowsHitTesting(!(showDim && hasContent))
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(pal.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(alignment: .top) {
+            if isLoading || isScanning { MuzikoSweepBar(accent: pal.accent) }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(pal.line, lineWidth: 1))
+        .shadow(color: pal.shadowColor, radius: 14, y: 4)
+        .task(id: "\(tabKey)|\(isLoading)|\(allowSlowNotice)") {
+            showSlowHint = false
+            guard isLoading else {
+                showDim = false
+                pulse = false
+                return
+            }
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            if !Task.isCancelled && isLoading { withAnimation(.easeOut(duration: 0.15)) { showDim = true } }
+            guard allowSlowNotice else { return }
+            try? await Task.sleep(nanoseconds: 2_400_000_000)
+            if !Task.isCancelled && isLoading { withAnimation(.easeOut(duration: 0.16)) { showSlowHint = true } }
+        }
+    }
+}
+
+#if os(macOS)
+private struct MacOSTitlebarDragZoomView: NSViewRepresentable {
+    final class HitView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 { window?.performZoom(nil); return }
+            window?.performDrag(with: event)
+        }
+    }
+    func makeNSView(context: Context) -> HitView { HitView() }
+    func updateNSView(_ nsView: HitView, context: Context) {}
+}
+
+private func enclosingScrollView(from view: NSView) -> NSScrollView? {
+    var cur = view.superview
+    while let v = cur {
+        if let sv = v as? NSScrollView { return sv }
+        cur = v.superview
+    }
+    return nil
+}
+
+private struct MacOSVScrollObserver: NSViewRepresentable {
+    @Binding var isScrolled: Bool
+
+    final class Coordinator: NSObject {
+        weak var sv: NSScrollView?
+        var onSync: ((Bool) -> Void)?
+
+        func attach(_ scrollView: NSScrollView) {
+            guard sv !== scrollView else { return }
+            if scrollView.scrollerStyle != .overlay { scrollView.scrollerStyle = .overlay }
+            if !scrollView.autohidesScrollers { scrollView.autohidesScrollers = true }
+            if scrollView.hasHorizontalScroller { scrollView.hasHorizontalScroller = false }
+            NotificationCenter.default.removeObserver(self)
+            sv = scrollView
+            scrollView.contentView.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(onScrollChange), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+            sync()
+        }
+
+        @objc private func onScrollChange() { sync() }
+        func sync() {
+            guard let sv else { return }
+            let originY = sv.contentView.bounds.origin.y
+            let scrolled: Bool
+            if sv.contentView.isFlipped {
+                scrolled = (originY + sv.contentInsets.top) > 4
+            } else if let doc = sv.documentView {
+                scrolled = (max(0, doc.frame.height - sv.contentView.bounds.height) - originY) > 4
+            } else {
+                scrolled = false
+            }
+            DispatchQueue.main.async { self.onSync?(scrolled) }
+        }
+        deinit { NotificationCenter.default.removeObserver(self) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {
+        context.coordinator.onSync = { next in
+            if isScrolled != next {
+                withAnimation(.easeOut(duration: 0.18)) { isScrolled = next }
+            }
+        }
+        guard context.coordinator.sv == nil else { return }
+        DispatchQueue.main.async {
+            if let sv = enclosingScrollView(from: view) { context.coordinator.attach(sv) }
+        }
+    }
+}
+
+#endif
+
+private struct ShellHScrollChips<Content: View>: View {
+    let pal: WebPalette
+    var scrollTarget: String? = nil
+    @ViewBuilder let content: () -> Content
+    #if os(macOS)
+    @State private var scrollViewRef: NSScrollView? = nil
+    @State private var canLeft: Bool = false
+    @State private var canRight: Bool = false
+    #endif
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            #if os(macOS)
+            ZStack {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) { content() }
+                        .padding(.vertical, 2)
+                        .background(MacOSHWheelBridge(scrollViewRef: $scrollViewRef, canLeft: $canLeft, canRight: $canRight))
+                }
+                .scrollIndicators(.never)
+                if canLeft || canRight {
+                    HStack {
+                        if canLeft { arrowBtn("chevron.left", delta: -220) }
+                        Spacer()
+                        if canRight { arrowBtn("chevron.right", delta: 220) }
+                    }
+                }
+            }
+            .frame(minHeight: 42)
+            .onAppear { if let id = scrollTarget { DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) } } }
+            .onValueChange(of: scrollTarget) { id in if let id { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) } } }
+            #else
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) { content() }
+                    .padding(.vertical, 2)
+            }
+            .scrollIndicators(.never)
+            .frame(minHeight: 42)
+            .onAppear { if let id = scrollTarget { DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) } } }
+            .onValueChange(of: scrollTarget) { id in if let id { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) } } }
+            #endif
+        }
+    }
+
+    #if os(macOS)
+    private func arrowBtn(_ sym: String, delta: CGFloat) -> some View {
+        MuzikoIconBtn(sym, pal: pal, size: 32, iconSize: 12, weight: .semibold, bg: pal.card, stroke: pal.lineStrong) {
+            guard let sv = scrollViewRef, let doc = sv.documentView else { return }
+            let maxX = max(0, doc.frame.width - sv.contentView.bounds.width)
+            let nextX = min(maxX, max(0, sv.contentView.bounds.origin.x + delta))
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.2
+                sv.contentView.animator().setBoundsOrigin(NSPoint(x: nextX, y: sv.contentView.bounds.origin.y))
+            }
+            sv.reflectScrolledClipView(sv.contentView)
+        }
+        .shadow(color: pal.shadowColor, radius: 4, y: 1)
+    }
+    #endif
+}
+
+#if os(macOS)
+
+private struct MacOSHWheelBridge: NSViewRepresentable {
+    @Binding var scrollViewRef: NSScrollView?
+    @Binding var canLeft: Bool
+    @Binding var canRight: Bool
+
+    final class Coordinator: NSObject {
+        weak var sv: NSScrollView?
+        var monitor: Any?
+        var onSync: ((Bool, Bool) -> Void)?
+
+        private func hideScrollers(_ scrollView: NSScrollView) {
+            scrollView.hasHorizontalScroller = false
+            scrollView.hasVerticalScroller = false
+            scrollView.autohidesScrollers = true
+            scrollView.scrollerStyle = .overlay
+            scrollView.horizontalScroller?.isHidden = true
+            scrollView.horizontalScroller?.alphaValue = 0
+        }
+
+        func attach(_ scrollView: NSScrollView) {
+            hideScrollers(scrollView)
+            guard sv !== scrollView else { sync(); return }
+            detach()
+            sv = scrollView
+            scrollView.contentView.postsBoundsChangedNotifications = true
+            scrollView.contentView.postsFrameChangedNotifications = true
+            scrollView.documentView?.postsFrameChangedNotifications = true
+            let nc = NotificationCenter.default
+            nc.addObserver(self, selector: #selector(onScrollChange), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+            nc.addObserver(self, selector: #selector(onScrollChange), name: NSView.frameDidChangeNotification, object: scrollView.contentView)
+            if let doc = scrollView.documentView { nc.addObserver(self, selector: #selector(onScrollChange), name: NSView.frameDidChangeNotification, object: doc) }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                guard let self, let sv = self.sv, let win = sv.window, event.window === win, let doc = sv.documentView else { return event }
+                let maxX = doc.frame.width - sv.contentView.bounds.width
+                guard maxX > 2, sv.bounds.contains(sv.convert(event.locationInWindow, from: nil)) else { return event }
+                let dy = event.scrollingDeltaY
+                guard abs(dy) > abs(event.scrollingDeltaX), abs(dy) > 0.1 else { return event }
+                let nextX = min(maxX, max(0, sv.contentView.bounds.origin.x + (event.hasPreciseScrollingDeltas ? -dy : -dy * 12)))
+                sv.contentView.scroll(to: NSPoint(x: nextX, y: sv.contentView.bounds.origin.y))
+                sv.reflectScrolledClipView(sv.contentView)
+                self.sync()
+                return nil
+            }
+            sync()
+        }
+
+        @objc private func onScrollChange() { sync() }
+        func sync() {
+            guard let sv, let doc = sv.documentView else { return }
+            hideScrollers(sv)
+            let maxX = doc.frame.width - sv.contentView.bounds.width
+            let x = sv.contentView.bounds.origin.x
+            let l = maxX > 2 && x > 2, r = maxX > 2 && x < maxX - 2
+            DispatchQueue.main.async { self.onSync?(l, r) }
+        }
+        func detach() {
+            NotificationCenter.default.removeObserver(self)
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+            sv = nil
+        }
+        deinit { detach() }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {
+        context.coordinator.onSync = { l, r in if canLeft != l { canLeft = l }; if canRight != r { canRight = r } }
+        guard context.coordinator.sv == nil else { return }
+        DispatchQueue.main.async {
+            if let sv = enclosingScrollView(from: view) {
+                if scrollViewRef !== sv { scrollViewRef = sv }
+                context.coordinator.attach(sv)
+            }
+        }
+    }
+}
+#endif
+
+/// 统一风格的歌单操作对话框（新建 / 重命名 / 删除，与会员、设置、播放中对话框共用同一视觉规范）
+private struct PlaylistDialogSheet: View {
+    @EnvironmentObject private var store: AppState
+    @Environment(\.colorScheme) private var colorScheme
+
+    let mode: PlaylistDialogMode
+    let onClose: () -> Void
+    let onCreated: (PlaylistInfo) -> Void
+    let onDeleted: () -> Void
+
+    @State private var nameInput: String
+    @State private var isSubmitting: Bool = false
+    @FocusState private var isNameFocused: Bool
+
+    init(
+        mode: PlaylistDialogMode,
+        onClose: @escaping () -> Void,
+        onCreated: @escaping (PlaylistInfo) -> Void,
+        onDeleted: @escaping () -> Void
+    ) {
+        self.mode = mode
+        self.onClose = onClose
+        self.onCreated = onCreated
+        self.onDeleted = onDeleted
+        switch mode {
+        case .create: _nameInput = State(initialValue: "")
+        case .rename(let pl): _nameInput = State(initialValue: pl.name)
+        case .delete: _nameInput = State(initialValue: "")
+        }
+    }
+
+    private var pal: WebPalette { store.palette(for: colorScheme) }
+
+    private var titleText: String {
+        switch mode {
+        case .create: return tr("新建歌单", "New Playlist")
+        case .rename: return tr("重命名歌单", "Rename Playlist")
+        case .delete: return tr("删除歌单", "Delete Playlist")
+        }
+    }
+
+    private var hintText: String {
+        switch mode {
+        case .create, .rename: return ""
+        case .delete(let pl): return tr("确定删除歌单「\(pl.name)」？此操作不可撤销。", "Delete playlist \"\(pl.name)\"? This cannot be undone.")
+        }
+    }
+
+    private var confirmLabel: String {
+        switch mode {
+        case .create: return tr("创建", "Create")
+        case .rename: return tr("保存", "Save")
+        case .delete: return tr("删除", "Delete")
+        }
+    }
+
+    private var isDeleteMode: Bool {
+        if case .delete = mode { return true }
+        return false
+    }
+
+    private var canSubmit: Bool {
+        if isSubmitting { return false }
+        let trimmed = nameInput
+        switch mode {
+        case .delete: return true
+        case .rename(let pl): return !trimmed.isEmpty && trimmed != pl.name
+        case .create: return !trimmed.isEmpty
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(titleText)
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(pal.text)
+                Spacer()
+                MuzikoModalCloseButton(pal: pal, action: onClose)
+            }
+
+            if !hintText.isEmpty {
+                Text(hintText)
+                    .font(.system(size: 13))
+                    .foregroundStyle(pal.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !isDeleteMode {
+                TextField(mode.id == "create" ? tr("歌单名称", "Playlist name") : tr("新歌单名称", "New playlist name"), text: $nameInput)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14))
+                    .foregroundStyle(pal.text)
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .frame(height: 42)
+                    .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+                    .focused($isNameFocused)
+                    .onSubmit { submit() }
+            }
+
+            HStack(spacing: 8) {
+                Spacer()
+                MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .md, action: onClose)
+                MuzikoBtn(confirmLabel, pal: pal, variant: isDeleteMode ? .danger : .primary, size: .md) { submit() }
+                    .disabled(!canSubmit)
+            }
+            #if os(iOS)
+            if UIDevice.current.userInterfaceIdiom != .pad {
+                Spacer(minLength: 0)
+            }
+            #endif
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 18)
+        .padding(.bottom, 22)
+        #if os(macOS)
+        .frame(width: 420)
+        .background(pal.card)
+        #else
+        .background(pal.card.ignoresSafeArea())
+        #endif
+        #if os(iOS)
+        .presentationDetents([.height(isDeleteMode ? 200 : 210)])
+        .presentationDragIndicator(.visible)
+        #endif
+        .interactiveDismissDisabled(!isDeleteMode)
+        .preferredColorScheme(store.resolvedPreferredColorScheme)
+        .tint(pal.accent)
+        .task(id: mode.id) {
+            guard !isDeleteMode else { return }
+            isNameFocused = true
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            if !Task.isCancelled && !isNameFocused { isNameFocused = true }
+        }
+    }
+
+    private func submit() {
+        guard canSubmit else { return }
+        isSubmitting = true
+        Task {
+            switch mode {
+            case .create:
+                let name = nameInput
+                if let created = await store.createPlaylist(name: name) {
+                    onCreated(created)
+                }
+            case .rename(let pl):
+                let next = nameInput
+                await store.renamePlaylist(id: pl.id, name: next)
+            case .delete(let pl):
+                onDeleted()
+                await store.deletePlaylist(pl)
+            }
+            isSubmitting = false
+            onClose()
+        }
+    }
+}
+
+#if os(iOS)
+private let muzikoPopoverArrowEdge: Edge = .top
+#else
+private let muzikoPopoverArrowEdge: Edge = .bottom
+#endif
+
+private extension View {
+    @ViewBuilder
+    func muzikoCompactPopover(background: Color) -> some View {
+        #if os(iOS)
+        if #available(iOS 16.4, *) {
+            self
+                .presentationCompactAdaptation(.popover)
+                .presentationBackground(background)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+#endif
