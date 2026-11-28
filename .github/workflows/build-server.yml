@@ -1,0 +1,58 @@
+name: Build Muziko Server
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（如 0.5.0，可带 v）；留空取最新 Git Tag'
+        required: false
+        type: string
+        default: ''
+  workflow_call:
+    inputs:
+      version:
+        required: false
+        type: string
+        default: ''
+
+run-name: Build server ${{ inputs.version || 'snapshot' }}
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: false
+
+      - name: Resolve version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="$(bash version.sh "$INPUT_VERSION")"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Vet, test and cross build
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          make -C server vet
+          (cd server && go test -race ./...)
+          make -C server cross LDFLAGS="-s -w -buildid= -X 'muziko/config.Version=${VERSION}' -X 'muziko/config.BuildTime=$(date '+%Y-%m-%d %H:%M:%S')'"
+          (cd dist && sha256sum muziko-* > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Upload server binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: muziko-server
+          path: dist/*
