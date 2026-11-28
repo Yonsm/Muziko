@@ -1,0 +1,47 @@
+name: Build Apple Apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（如 0.6.0，可带 v）；留空取最新 Git Tag'
+        required: false
+        type: string
+        default: ''
+  workflow_call:
+    inputs:
+      version:
+        required: false
+        type: string
+        default: ''
+
+run-name: Build Apple ${{ inputs.version || 'snapshot' }}
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - name: Build macOS, iOS, and tvOS bundles
+        env:
+          MUZIKO_VERSION: ${{ inputs.version }}
+        run: bash apple/build-apple.sh all
+      - name: Upload Apple artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: muziko-apple
+          path: |
+            dist/Muziko-macOS*.zip
+            dist/Muziko-iOS*.ipa
+            dist/Muziko-tvOS*.ipa
+          if-no-files-found: error
