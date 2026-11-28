@@ -1,0 +1,39 @@
+# 构建产物
+/muziko
+/muziko-*
+/server/muziko
+/server/muziko-*
+/bin/
+/dist/
+.cache/
+*.log
+
+# 操作系统/编辑器
+.DS_Store
+.idea/
+.vscode/
+
+# 本地配置与个人部署脚本（含服务器地址与口令，严禁入库）
+.env
+*.local.json
+
+# Android 构建产物（不入库）
+android/.gradle/
+android/*/build/
+android/local.properties
+jniLibs/
+
+# Apple 构建产物与静态库（不入库）
+apple/.build/
+apple/Vendor/
+
+# 参考资料（本地只读，不入库）
+/refer/
+
+# Gradle 根构建产物
+android/build/
+
+# Linux / Windows 本地构建目录
+linux/builddir/
+windows/build/
+windows/lib/
