@@ -268,13 +268,9 @@ func (s *Service) Search(ctx context.Context, src, q string, limit int) ([]sourc
 	}
 	limit = min(limit, 50)
 	key := fmt.Sprintf("search:%s:%d:%s", src, limit, strings.ToLower(q))
-	if s.Cache != nil {
-		if b, ok := s.Cache.Get(key); ok {
-			tracks, errs, incomplete := decodeSearchCache(b)
-			if tracks != nil {
-				return tracks, errs, incomplete
-			}
-		}
+	if tracks, ok := cacheGetJSON[[]source.Track](s.Cache, key); ok && tracks != nil {
+		s.Providers.FillCachedPics(tracks)
+		return tracks, map[string]string{}, []string{}
 	}
 	fetchLimit := limit
 	if src == "" {
@@ -285,10 +281,8 @@ func (s *Service) Search(ctx context.Context, src, q string, limit int) ([]sourc
 	if src == "" && len(tracks) > 1 {
 		tracks = RankAndDedupOnline(tracks, limit)
 	}
-	if s.Cache != nil && len(tracks) > 0 && len(errs) == 0 && len(incomplete) == 0 {
-		if b, err := encodeSearchCache(tracks); err == nil {
-			s.Cache.Set(key, b, 5*time.Minute)
-		}
+	if len(tracks) > 0 && len(errs) == 0 && len(incomplete) == 0 {
+		cacheSetJSON(s.Cache, key, tracks, 5*time.Minute)
 	}
 	return tracks, errs, incomplete
 }
@@ -566,27 +560,22 @@ func (s *Service) BoardTracks(ctx context.Context, boardID string, limit, offset
 	if s.Providers == nil {
 		return source.BoardInfo{}, nil, source.ErrNotFound
 	}
+	type boardCache struct {
+		Board  source.BoardInfo `json:"board"`
+		Tracks []source.Track   `json:"tracks"`
+	}
 	key := fmt.Sprintf("board:%s:%d:%d", boardID, limit, offset)
-	if s.Cache != nil {
-		if b, ok := s.Cache.Get(key); ok {
-			var cached struct {
-				Board  source.BoardInfo `json:"board"`
-				Tracks []source.Track   `json:"tracks"`
-			}
-			if json.Unmarshal(b, &cached) == nil && cached.Tracks != nil {
-				return cached.Board, cached.Tracks, nil
-			}
-		}
+	if cached, ok := cacheGetJSON[boardCache](s.Cache, key); ok && cached.Tracks != nil {
+		s.Providers.FillCachedPics(cached.Tracks)
+		return cached.Board, cached.Tracks, nil
 	}
 	board, tracks, err := s.Providers.BoardTracks(ctx, boardID, limit, offset)
 	if err != nil {
 		return board, nil, err
 	}
 	s.FillOnlineTracks(tracks)
-	if s.Cache != nil && len(tracks) > 0 {
-		if b, err := json.Marshal(map[string]any{"board": board, "tracks": tracks}); err == nil {
-			s.Cache.Set(key, b, 30*time.Minute)
-		}
+	if len(tracks) > 0 {
+		cacheSetJSON(s.Cache, key, boardCache{Board: board, Tracks: tracks}, 30*time.Minute)
 	}
 	return board, tracks, nil
 }
@@ -737,10 +726,35 @@ func (s *Service) Stations() []source.Station {
 	return list
 }
 
-// RadioBoards 拉取电台榜单并统一补齐来源与地区元数据。
+func normFeedScope(country, fallback string) string {
+	s := strings.ToLower(country)
+	if s == "" || s == "global" {
+		return fallback
+	}
+	return s
+}
+
+// RadioBoards 拉取电台榜单并统一补齐来源与地区元数据（带 15 分钟缓存）。
 func (s *Service) RadioBoards(ctx context.Context, country, boardID string, limit int) ([]source.Station, []source.FeedBoard, []source.Country, error) {
 	if s.Radios == nil {
 		return nil, nil, nil, errors.New("电台功能已关闭")
+	}
+	type radioBoardCache struct {
+		Stations  []source.Station   `json:"stations"`
+		Boards    []source.FeedBoard `json:"boards"`
+		Countries []source.Country   `json:"countries"`
+	}
+	normTag := strings.ToLower(boardID)
+	if normTag == "hot" {
+		normTag = ""
+	}
+	normLim := limit
+	if normLim <= 0 || normLim > 60 {
+		normLim = 30
+	}
+	key := fmt.Sprintf("radioboard:%s:%s:%d", normFeedScope(country, ""), normTag, normLim)
+	if cached, ok := cacheGetJSON[radioBoardCache](s.Cache, key); ok && len(cached.Stations) > 0 {
+		return cached.Stations, cached.Boards, cached.Countries, nil
 	}
 	stations, boards, countries, err := s.Radios.BoardsByCountry(ctx, country, boardID, limit)
 	if err != nil {
@@ -751,6 +765,9 @@ func (s *Service) RadioBoards(ctx context.Context, country, boardID string, limi
 		fallbackCountry = strings.ToUpper(country)
 	}
 	FillRadioMeta(stations, "", fallbackCountry)
+	if len(stations) > 0 {
+		cacheSetJSON(s.Cache, key, radioBoardCache{Stations: stations, Boards: boards, Countries: countries}, 15*time.Minute)
+	}
 	return stations, boards, countries, nil
 }
 
@@ -764,16 +781,31 @@ func (s *Service) Feeds() []source.Feed {
 	return list
 }
 
-// PodcastBoards 拉取播客榜单并统一补齐来源元数据。
+// PodcastBoards 拉取播客榜单并统一补齐来源元数据（带 30 分钟缓存）。
 func (s *Service) PodcastBoards(ctx context.Context, country, genre string, limit int) ([]source.Feed, []source.FeedBoard, error) {
 	if s.Podcasts == nil {
 		return nil, nil, errors.New("播客功能已关闭")
+	}
+	type podcastBoardCache struct {
+		Feeds  []source.Feed      `json:"feeds"`
+		Boards []source.FeedBoard `json:"boards"`
+	}
+	normLim := limit
+	if normLim <= 0 || normLim > 50 {
+		normLim = 20
+	}
+	key := fmt.Sprintf("podboard:%s:%s:%d", normFeedScope(country, "cn"), strings.ToLower(genre), normLim)
+	if cached, ok := cacheGetJSON[podcastBoardCache](s.Cache, key); ok && len(cached.Feeds) > 0 {
+		return cached.Feeds, cached.Boards, nil
 	}
 	feeds, boards, err := s.Podcasts.BoardsByCountry(ctx, country, genre, limit)
 	if err != nil {
 		return nil, nil, err
 	}
 	FillPodcastFeeds(feeds, "")
+	if len(feeds) > 0 {
+		cacheSetJSON(s.Cache, key, podcastBoardCache{Feeds: feeds, Boards: boards}, 30*time.Minute)
+	}
 	return feeds, boards, nil
 }
 
@@ -838,14 +870,21 @@ func (s *Service) ResolvePodcastInput(ctx context.Context, input, country string
 		}
 		return PodcastResolveResult{Mode: "single", Feed: &feed, Episodes: episodes}, nil
 	}
-	if limit <= 0 {
+	if limit <= 0 || limit > 25 {
 		limit = 15
+	}
+	key := fmt.Sprintf("podsearch:%s:%d:%s", normFeedScope(country, "cn"), limit, strings.ToLower(input))
+	if cached, ok := cacheGetJSON[[]source.Feed](s.Cache, key); ok && len(cached) > 0 {
+		return PodcastResolveResult{Mode: "search", List: cached}, nil
 	}
 	feeds, err := s.Podcasts.DiscoverByCountry(ctx, country, input, limit)
 	if err != nil {
 		return PodcastResolveResult{}, err
 	}
 	FillPodcastFeeds(feeds, "")
+	if len(feeds) > 0 {
+		cacheSetJSON(s.Cache, key, feeds, 5*time.Minute)
+	}
 	return PodcastResolveResult{Mode: "search", List: feeds}, nil
 }
 
@@ -891,14 +930,21 @@ func (s *Service) ResolveRadioInput(ctx context.Context, input, country string, 
 		FillRadioMeta(stations, "my", "")
 		return RadioResolveResult{Mode: "single", List: stations}, nil
 	}
-	if limit <= 0 {
+	if limit <= 0 || limit > 40 {
 		limit = 25
+	}
+	key := fmt.Sprintf("radiosearch:%s:%d:%s", normFeedScope(country, ""), limit, strings.ToLower(input))
+	if cached, ok := cacheGetJSON[[]source.Station](s.Cache, key); ok && len(cached) > 0 {
+		return RadioResolveResult{Mode: "search", List: cached}, nil
 	}
 	stations, err := s.Radios.DiscoverByCountry(ctx, country, input, limit)
 	if err != nil {
 		return RadioResolveResult{}, err
 	}
 	FillRadioMeta(stations, "", country)
+	if len(stations) > 0 {
+		cacheSetJSON(s.Cache, key, stations, 5*time.Minute)
+	}
 	return RadioResolveResult{Mode: "search", List: stations}, nil
 }
 
