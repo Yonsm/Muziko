@@ -530,7 +530,7 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 			picked = EvalField(op.Pick, vars, data)
 		}
 		if isHTTPURL(picked) {
-			isTrial := op.Trial != "" && strings.TrimSpace(EvalField(op.Trial, vars, data)) != ""
+			isTrial := op.Trial != "" && EvalField(op.Trial, vars, data) != ""
 			return picked, isTrial, nil
 		}
 	}
@@ -629,10 +629,10 @@ func (p *OnlineProvider) Lyric(ctx context.Context, rid string) (string, error) 
 	}
 	if len(op.Steps) > 0 {
 		lrc, err := p.execSteps(ctx, op.Steps, vars)
-		if err != nil || strings.TrimSpace(lrc) == "" {
+		if lrc = strings.TrimSpace(lrc); err != nil || lrc == "" {
 			return "", ErrNotFound
 		}
-		return strings.TrimSpace(lrc), nil
+		return lrc, nil
 	}
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, raw, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
@@ -684,7 +684,7 @@ func (p *OnlineProvider) Pic(ctx context.Context, rid string) (string, error) {
 		return pic, nil
 	}
 	op := p.src.Ops.Pic
-	if op == nil || op.URL == "" {
+	if op == nil {
 		return "", ErrNotFound
 	}
 	vars := p.makeVars(rid)
