@@ -206,8 +206,12 @@ func TestStoreMutateActionsAndPersistence(t *testing.T) {
 	if _, err := reloaded.Mutate("clear_all", nil); err != nil {
 		t.Fatalf("clear_all: %v", err)
 	}
-	if len(findPlaylist(reloaded.Get()["playlists"].([]Playlist), "podcasts").Items) != 0 {
+	cleared := reloaded.Get()
+	if len(findPlaylist(cleared["playlists"].([]Playlist), "podcasts").Items) != 0 {
 		t.Fatalf("clear_all did not reset playlists")
+	}
+	if _, ok := cleared["theme"]; ok {
+		t.Fatalf("clear_all should also clear preference settings")
 	}
 	if _, err := reloaded.Mutate("unknown_action", nil); err == nil {
 		t.Fatalf("unknown action must fail")

@@ -293,10 +293,7 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		res = map[string]any{"list": []string{}}
 
 	case "clear_all":
-		s.playlists, s.history, s.progress, s.queue = ensureBuiltins(nil), nil, map[string]ProgressEntry{}, nil
-		for _, k := range []string{"favorites", "podcast_subs", "radio_subs", "search_hist", "podcast_hist", "radio_hist", "mine_tab"} {
-			delete(s.extra, k)
-		}
+		s.hydrateFromRawLocked(nil)
 		if err := s.flushLocked(); err != nil {
 			return nil, err
 		}
