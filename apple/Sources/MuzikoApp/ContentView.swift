@@ -1322,18 +1322,15 @@ private struct RadioView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         if store.radioSearchMode {
-                            catActionChip(tr("← 返回", "← Back"), active: false) {
-                                query = ""
-                                store.exitRadioSearch()
-                            }
                             catActionChip(tr("搜索结果 · \(store.radioSearchResults.count)", "Results · \(store.radioSearchResults.count)"), active: true) {}
-                        } else if store.features.feedIsRemote(kind: "radio", id: store.radioSource) {
+                        }
+                        if store.features.feedIsRemote(kind: "radio", id: store.radioSource) {
                             ForEach(store.radioBoards) { b in
-                                catActionChip(b.name, active: store.activeRadioBoard == b.id) {
+                                catActionChip(b.name, active: !store.radioSearchMode && store.activeRadioBoard == b.id) {
                                     Task { await store.loadRadioBoard(b.id) }
                                 }
                             }
-                        } else {
+                        } else if !store.radioSearchMode {
                             catChip(tr("全部 (\(store.radios.count))", "All (\(store.radios.count))"), value: "")
                             ForEach(store.radioCategories, id: \.self) { cat in
                                 catChip(cat, value: cat)
@@ -1365,6 +1362,12 @@ private struct RadioView: View {
                 if await store.submitRadioQuery(raw) { query = "" }
             }
         }
+        .onValueChange(of: query) { newValue in
+            if newValue.isEmpty && store.radioSearchMode {
+                store.exitRadioSearch()
+            }
+        }
+        .onValueChange(of: store.radioSearchMode) { if !$0 { query = "" } }
         .navigationTitle(tr("电台", "Radio"))
         .toolbar {
             ToolbarItemGroup {

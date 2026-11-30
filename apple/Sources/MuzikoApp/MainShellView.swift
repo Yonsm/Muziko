@@ -308,6 +308,9 @@ struct MainShellView: View {
                 store.exitRadioSearch()
             }
         }
+        .onValueChange(of: store.onlineSearchMode) { if !$0 { onlineQuery = "" } }
+        .onValueChange(of: store.podcastSearchMode) { if !$0 { podcastQuery = "" } }
+        .onValueChange(of: store.radioSearchMode) { if !$0 { radioQuery = "" } }
         .onValueChange(of: store.selectedPodcastFeed?.id) { id in
             if id == nil { podcastInEpisodes = false }
         }
@@ -1071,14 +1074,6 @@ struct MainShellView: View {
         let boards = store.filteredBoards
         return ShellHScrollChips(pal: pal) {
             if store.onlineSearchMode {
-                webChip(tr("← 返回榜单", "← Back to charts"), active: false) {
-                    onlineQuery = ""
-                    store.onlineSearchMode = false
-                    store.onlineError = nil
-                    if store.boardTracks.isEmpty, let first = boards.first {
-                        Task { await store.loadBoard(first.id) }
-                    }
-                }
                 webChip(tr("搜索结果 · \(store.searchTracks.count)", "Results · \(store.searchTracks.count)"), active: true) {}
             }
             ForEach(boards) { board in
@@ -1322,19 +1317,16 @@ struct MainShellView: View {
                 }
             }
 
-            if store.podcastSearchMode {
+            if store.podcastSearchMode || (isPodRemote && !store.podcastBoards.isEmpty) {
                 ShellHScrollChips(pal: pal) {
-                    webChip(tr("← 返回榜单", "← Back to charts"), active: false) {
-                        podcastQuery = ""
-                        store.exitPodcastSearch()
+                    if store.podcastSearchMode {
+                        webChip(tr("搜索结果 · \(store.podcastSearchResults.count)", "Results · \(store.podcastSearchResults.count)"), active: true) {}
                     }
-                    webChip(tr("搜索结果 · \(store.podcastSearchResults.count)", "Results · \(store.podcastSearchResults.count)"), active: true) {}
-                }
-            } else if isPodRemote && !store.podcastBoards.isEmpty {
-                ShellHScrollChips(pal: pal) {
-                    ForEach(store.podcastBoards) { board in
-                        webChip(board.name, active: store.activePodcastGenre == board.id) {
-                            Task { await store.loadPodcastBoard(genre: board.id, autoLoadFirst: false) }
+                    if isPodRemote {
+                        ForEach(store.podcastBoards) { board in
+                            webChip(board.name, active: !store.podcastSearchMode && store.activePodcastGenre == board.id) {
+                                Task { await store.loadPodcastBoard(genre: board.id, autoLoadFirst: false) }
+                            }
                         }
                     }
                 }
@@ -1543,18 +1535,15 @@ struct MainShellView: View {
 
             ShellHScrollChips(pal: pal) {
                 if store.radioSearchMode {
-                    webChip(tr("← 返回榜单", "← Back to charts"), active: false) {
-                        radioQuery = ""
-                        store.exitRadioSearch()
-                    }
                     webChip(tr("搜索结果 · \(store.radioSearchResults.count)", "Results · \(store.radioSearchResults.count)"), active: true) {}
-                } else if store.features.feedIsRemote(kind: "radio", id: store.radioSource) {
+                }
+                if store.features.feedIsRemote(kind: "radio", id: store.radioSource) {
                     ForEach(store.radioBoards) { b in
-                        webChip(b.name, active: store.activeRadioBoard == b.id) {
+                        webChip(b.name, active: !store.radioSearchMode && store.activeRadioBoard == b.id) {
                             Task { await store.loadRadioBoard(b.id) }
                         }
                     }
-                } else {
+                } else if !store.radioSearchMode {
                     webChip(tr("全部 (\(store.radios.count))", "All (\(store.radios.count))"), active: radioCategory.isEmpty) {
                         radioCategory = ""
                     }
