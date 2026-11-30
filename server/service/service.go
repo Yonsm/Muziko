@@ -989,6 +989,15 @@ func (s *Service) VIPList() []VIPStatus {
 	return out
 }
 
+func (s *Service) invalidateVIPCache(platform string) {
+	if s.Cache == nil {
+		return
+	}
+	s.Cache.DeletePrefix("url:" + platform + ":")
+	s.Cache.DeletePrefix("search:")
+	s.Cache.DeletePrefix("board:")
+}
+
 // SaveVIP 先探活校验再将规整后的 Cookie 热更新到在线源，并增量持久化到单例 muziko.vip。
 func (s *Service) SaveVIP(ctx context.Context, platform, cookie, nickname string) (VIP, error) {
 	if s.Providers == nil {
@@ -1005,11 +1014,7 @@ func (s *Service) SaveVIP(ctx context.Context, platform, cookie, nickname string
 		return VIP{}, errors.New("凭据无效或已过期，请重新获取后再试")
 	}
 	s.Providers.SetVIPCookie(platform, cookie)
-	if s.Cache != nil {
-		s.Cache.DeletePrefix("url:" + platform + ":")
-		s.Cache.DeletePrefix("search:")
-		s.Cache.DeletePrefix("board:")
-	}
+	s.invalidateVIPCache(platform)
 	vip := VIP{Platform: platform, Cookie: cookie, Nickname: nickname, UpdatedAt: time.Now().Unix()}
 	if verifyErr == nil {
 		if info.Nickname != "" {
@@ -1042,11 +1047,7 @@ func (s *Service) DeleteVIP(platform string) error {
 	if s.Providers != nil {
 		s.Providers.SetVIPCookie(platform, "")
 	}
-	if s.Cache != nil {
-		s.Cache.DeletePrefix("url:" + platform + ":")
-		s.Cache.DeletePrefix("search:")
-		s.Cache.DeletePrefix("board:")
-	}
+	s.invalidateVIPCache(platform)
 	var saveErr error
 	s.vipMu.Lock()
 	if _, ok := s.vipMeta[platform]; ok {

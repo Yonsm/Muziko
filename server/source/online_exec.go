@@ -199,12 +199,20 @@ func hasTierValue(tiers map[string]string, want string) bool {
 	return false
 }
 
+func (p *OnlineProvider) isLockedTier(tag string) bool {
+	if tag == "" {
+		return false
+	}
+	want := "!" + tag
+	return (p.src.Ops.Search != nil && hasTierValue(p.src.Ops.Search.Tiers, want)) ||
+		(p.src.Ops.Boards != nil && hasTierValue(p.src.Ops.Boards.Tiers, want))
+}
+
 func (p *OnlineProvider) ResolveVIPPlayable(t Track) bool {
 	if t.VIPTag == "" {
 		return true
 	}
-	if (p.src.Ops.Search != nil && hasTierValue(p.src.Ops.Search.Tiers, "!"+t.VIPTag)) ||
-		(p.src.Ops.Boards != nil && hasTierValue(p.src.Ops.Boards.Tiers, "!"+t.VIPTag)) {
+	if p.isLockedTier(t.VIPTag) {
 		return false
 	}
 	if p.src.Login == nil {
@@ -230,8 +238,14 @@ func (p *OnlineProvider) rememberTrack(rid string, tr Track, st map[string]any) 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.metaMap) >= 1500 {
-		p.metaMap = make(map[string]Track)
-		p.stateMap = make(map[string]map[string]any)
+		n := 0
+		for k := range p.metaMap {
+			delete(p.metaMap, k)
+			delete(p.stateMap, k)
+			if n++; n >= 750 {
+				break
+			}
+		}
 	}
 	p.metaMap[rid] = tr
 	if len(st) > 0 {
@@ -453,7 +467,8 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 	}
 
 	meta, hasMeta := p.LookupMeta(rid)
-	isVIPTrack := hasMeta && meta.VIPTag != ""
+	isLocked := hasMeta && p.isLockedTier(meta.VIPTag)
+	isVIPTrack := hasMeta && meta.VIPTag != "" && !isLocked
 	var lastErr error
 	for _, qSpec := range qList {
 		vars := p.makeVars(rid)
@@ -465,7 +480,7 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 		}
 		if isHTTPURL(u) {
 			if hasCookie {
-				if isTrial {
+				if isTrial && !isLocked {
 					p.RecordTokenResult(false, "VIP 曲目仅返回试听片段，令牌可能已失效或非会员")
 				} else if isVIPTrack && usedCookie {
 					p.RecordTokenResult(true, "")
@@ -475,7 +490,7 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 			return u, nil
 		}
 	}
-	if hasCookie && (isVIPTrack || !hasMeta) && ctx.Err() == nil {
+	if hasCookie && (isVIPTrack || !hasMeta) && ctx.Err() == nil && (lastErr == nil || lastErr == ErrNoURL) {
 		p.RecordTokenResult(false, "曲目取链失败，令牌可能已失效或非会员")
 	}
 	if lastErr != nil {
@@ -725,7 +740,9 @@ func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (
 	if cookie == "" {
 		return VIPInfo{}, ErrVIPRequired
 	}
+	p.ensureInit(ctx)
 	vars := p.makeVars("")
+	vars["cookie"] = cookie
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, cookie, op.Cookie, op.Raw, vars)
 	if err != nil {
