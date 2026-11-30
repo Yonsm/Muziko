@@ -205,7 +205,7 @@ namespace Muziko {
             spacer.hexpand = true;
             bar.append (spacer);
 
-            var btn_close = new Gtk.Button.from_icon_name ("window-close-symbolic");
+            var btn_close = new Gtk.Button.from_icon_name ("mz-close-symbolic");
             btn_close.add_css_class ("mz-icon-btn");
             btn_close.tooltip_text = "关闭 (Esc)";
             btn_close.clicked.connect (close_sheet);
@@ -267,7 +267,7 @@ namespace Muziko {
             info.append (meta_tags);
             head.append (info);
 
-            btn_download = new Gtk.Button.from_icon_name ("folder-download-symbolic");
+            btn_download = new Gtk.Button.from_icon_name ("mz-download-symbolic");
             btn_download.add_css_class ("mz-icon-btn");
             btn_download.tooltip_text = "下载当前曲目到曲库";
             btn_download.clicked.connect (() => {
@@ -279,7 +279,7 @@ namespace Muziko {
                 }
             });
 
-            btn_delete = new Gtk.Button.from_icon_name ("user-trash-symbolic");
+            btn_delete = new Gtk.Button.from_icon_name ("mz-trash-symbolic");
             btn_delete.add_css_class ("mz-icon-btn");
             btn_delete.tooltip_text = "从曲库删除";
             btn_delete.visible = false;
@@ -290,7 +290,7 @@ namespace Muziko {
                 }
             });
 
-            btn_fav = new Gtk.Button.from_icon_name ("starred-symbolic");
+            btn_fav = new Gtk.Button.from_icon_name ("mz-heart-symbolic");
             btn_fav.add_css_class ("mz-icon-btn");
             btn_fav.tooltip_text = "收藏";
             btn_fav.clicked.connect (() => {
@@ -342,15 +342,15 @@ namespace Muziko {
             var transport = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 20);
             transport.halign = Gtk.Align.CENTER;
 
-            var btn_prev = new Gtk.Button.from_icon_name ("media-skip-backward-symbolic");
+            var btn_prev = new Gtk.Button.from_icon_name ("mz-prev-symbolic");
             btn_prev.add_css_class ("mz-icon-btn");
             btn_prev.clicked.connect (() => controller.play_previous ());
 
-            btn_play = new Gtk.Button.from_icon_name ("media-playback-start-symbolic");
+            btn_play = new Gtk.Button.from_icon_name ("mz-play-symbolic");
             btn_play.add_css_class ("mz-play-main-lg");
             btn_play.clicked.connect (() => controller.toggle_play ());
 
-            var btn_next = new Gtk.Button.from_icon_name ("media-skip-forward-symbolic");
+            var btn_next = new Gtk.Button.from_icon_name ("mz-next-symbolic");
             btn_next.add_css_class ("mz-icon-btn");
             btn_next.clicked.connect (() => controller.play_next (false));
 
@@ -364,17 +364,17 @@ namespace Muziko {
             tools.column_homogeneous = true;
             tools.column_spacing = 8;
 
-            btn_loop = make_tool_card ("media-playlist-repeat-symbolic", "列表循环", out lbl_loop);
+            btn_loop = make_tool_card ("mz-repeat-symbolic", "列表循环", out lbl_loop);
             btn_loop.clicked.connect (() => { controller.cycle_play_mode (); });
 
-            btn_speed = make_tool_card ("media-seek-forward-symbolic", "1.0x", out lbl_speed);
+            btn_speed = make_tool_card ("mz-speed-symbolic", "1.0x", out lbl_speed);
             btn_speed.clicked.connect (() => { controller.cycle_speed (); });
 
-            btn_sleep = make_tool_card ("alarm-symbolic", "睡眠定时", out lbl_sleep);
+            btn_sleep = make_tool_card ("mz-sleep-symbolic", "睡眠定时", out lbl_sleep);
             btn_sleep.clicked.connect (() => controller.cycle_sleep_timer ());
 
             Gtk.Label dummy_pl;
-            var btn_pl = make_tool_card ("list-add-symbolic", "加入歌单", out dummy_pl);
+            var btn_pl = make_tool_card ("mz-playlist-add-symbolic", "加入歌单", out dummy_pl);
             btn_pl.clicked.connect (() => {
                 var cur = controller.current_track ();
                 if (cur != null) add_to_playlist_requested (cur.copy ());
@@ -389,7 +389,7 @@ namespace Muziko {
 
             // 音量条
             var vol_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            btn_mute = new Gtk.Button.from_icon_name ("audio-volume-high-symbolic");
+            btn_mute = new Gtk.Button.from_icon_name ("mz-vol-symbolic");
             btn_mute.add_css_class ("mz-icon-btn");
             btn_mute.clicked.connect (() => controller.toggle_mute ());
 
@@ -569,7 +569,7 @@ namespace Muziko {
                 btn_download.visible = false;
                 btn_delete.visible = false;
                 btn_fav.remove_css_class ("fav-on");
-                btn_fav.icon_name = "starred-symbolic";
+                btn_fav.icon_name = "mz-heart-symbolic";
                 sync_state ();
                 return;
             }
@@ -583,7 +583,7 @@ namespace Muziko {
             bool fav = cur.kind == "radio"
                 ? controller.user_store.is_radio_subscribed (cur.canonical_key (), cur.url)
                 : controller.user_store.is_favorite (cur.canonical_key ());
-            btn_fav.icon_name = fav ? "emblem-favorite-symbolic" : "starred-symbolic";
+            btn_fav.icon_name = fav ? "mz-heart-fill-symbolic" : "mz-heart-symbolic";
             if (fav) btn_fav.add_css_class ("fav-on");
             else btn_fav.remove_css_class ("fav-on");
 
@@ -607,8 +607,8 @@ namespace Muziko {
 
         private void sync_state () {
             btn_play.icon_name = (controller.is_playing || controller.is_buffering)
-                ? "media-playback-pause-symbolic"
-                : "media-playback-start-symbolic";
+                ? "mz-pause-symbolic"
+                : "mz-play-symbolic";
 
             var cur = controller.current_track ();
             bool is_radio = cur != null && cur.kind == "radio";
@@ -644,7 +644,7 @@ namespace Muziko {
             updating_vol = true;
             bool muted = controller.user_store.muted || controller.user_store.volume <= 0.001;
             vol_scale.set_value (muted ? 0.0 : controller.user_store.volume);
-            btn_mute.icon_name = muted ? "audio-volume-muted-symbolic" : "audio-volume-high-symbolic";
+            btn_mute.icon_name = muted ? "mz-vol-mute-symbolic" : "mz-vol-symbolic";
             if (muted) btn_mute.add_css_class ("active");
             else btn_mute.remove_css_class ("active");
             updating_vol = false;
@@ -796,7 +796,7 @@ namespace Muziko {
                 row.add_css_class ("mz-row");
                 if (is_cur) row.add_css_class ("playing");
 
-                var grip = new Gtk.Image.from_icon_name ("list-drag-handle-symbolic");
+                var grip = new Gtk.Image.from_icon_name ("mz-grip-symbolic");
                 grip.add_css_class ("mz-muted");
                 row.append (grip);
 
@@ -826,7 +826,7 @@ namespace Muziko {
                 tag.add_css_class ("mz-tag");
                 row.append (tag);
 
-                var rm_btn = new Gtk.Button.from_icon_name ("window-close-symbolic");
+                var rm_btn = new Gtk.Button.from_icon_name ("mz-close-symbolic");
                 rm_btn.add_css_class ("mz-icon-btn");
                 rm_btn.tooltip_text = "移出队列";
                 rm_btn.clicked.connect (() => controller.remove_from_queue (idx));

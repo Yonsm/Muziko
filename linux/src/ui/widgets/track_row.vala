@@ -68,7 +68,7 @@ namespace Muziko {
             var actions = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             actions.valign = Gtk.Align.CENTER;
 
-            var queue_btn = new Gtk.Button.from_icon_name ("list-add-symbolic");
+            var queue_btn = new Gtk.Button.from_icon_name ("mz-plus-symbolic");
             queue_btn.add_css_class ("mz-icon-btn");
             queue_btn.tooltip_text = "下一首播放";
             var track_for_queue = track.copy ();
@@ -76,7 +76,7 @@ namespace Muziko {
             actions.append (queue_btn);
 
             if (show_remove_playlist) {
-                var rm_btn = new Gtk.Button.from_icon_name ("window-close-symbolic");
+                var rm_btn = new Gtk.Button.from_icon_name ("mz-close-symbolic");
                 rm_btn.add_css_class ("mz-icon-btn");
                 rm_btn.tooltip_text = "移出歌单";
                 var rm_key = track.canonical_key ();

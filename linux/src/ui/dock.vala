@@ -88,11 +88,11 @@ namespace Muziko {
             box.valign = Gtk.Align.CENTER;
 
             string[,] tabs = {
-                { "library", "曲库", "audio-x-generic-symbolic" },
-                { "online", "发现", "globe-symbolic" },
-                { "podcast", "播客", "audio-input-microphone-symbolic" },
-                { "radio", "电台", "network-wireless-symbolic" },
-                { "mine", "我的", "emblem-favorite-symbolic" }
+                { "library", "曲库", "mz-music-symbolic" },
+                { "online", "发现", "mz-globe-symbolic" },
+                { "podcast", "播客", "mz-podcast-symbolic" },
+                { "radio", "电台", "mz-radio-symbolic" },
+                { "mine", "我的", "mz-heart-symbolic" }
             };
 
             for (int i = 0; i < tabs.length[0]; i++) {
@@ -188,7 +188,7 @@ namespace Muziko {
             now_btn.clicked.connect (() => open_now_playing (false));
             row.append (now_btn);
 
-            btn_fav = new Gtk.Button.from_icon_name ("starred-symbolic");
+            btn_fav = new Gtk.Button.from_icon_name ("mz-heart-symbolic");
             btn_fav.add_css_class ("mz-icon-btn");
             btn_fav.valign = Gtk.Align.CENTER;
             btn_fav.tooltip_text = "收藏";
@@ -201,18 +201,18 @@ namespace Muziko {
             var controls = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             controls.valign = Gtk.Align.CENTER;
 
-            btn_loop = new Gtk.Button.from_icon_name ("media-playlist-repeat-symbolic");
+            btn_loop = new Gtk.Button.from_icon_name ("mz-repeat-symbolic");
             btn_loop.add_css_class ("mz-icon-btn");
             btn_loop.clicked.connect (() => { controller.cycle_play_mode (); });
             controls.append (btn_loop);
 
-            btn_prev = new Gtk.Button.from_icon_name ("media-skip-backward-symbolic");
+            btn_prev = new Gtk.Button.from_icon_name ("mz-prev-symbolic");
             btn_prev.add_css_class ("mz-icon-btn");
             btn_prev.tooltip_text = "上一首";
             btn_prev.clicked.connect (() => controller.play_previous ());
             controls.append (btn_prev);
 
-            btn_play = new Gtk.Button.from_icon_name ("media-playback-start-symbolic");
+            btn_play = new Gtk.Button.from_icon_name ("mz-play-symbolic");
             btn_play.add_css_class ("mz-play-main");
             btn_play.tooltip_text = "播放 / 暂停";
             btn_play.clicked.connect (() => {
@@ -221,7 +221,7 @@ namespace Muziko {
             });
             controls.append (btn_play);
 
-            var btn_next = new Gtk.Button.from_icon_name ("media-skip-forward-symbolic");
+            var btn_next = new Gtk.Button.from_icon_name ("mz-next-symbolic");
             btn_next.add_css_class ("mz-icon-btn");
             btn_next.tooltip_text = "下一首";
             btn_next.clicked.connect (() => controller.play_next (false));
@@ -233,26 +233,26 @@ namespace Muziko {
             btn_speed.clicked.connect (() => { controller.cycle_speed (); });
             controls.append (btn_speed);
 
-            btn_sleep = new Gtk.Button.from_icon_name ("alarm-symbolic");
+            btn_sleep = new Gtk.Button.from_icon_name ("mz-sleep-symbolic");
             btn_sleep.add_css_class ("mz-icon-btn");
             btn_sleep.tooltip_text = "睡眠定时";
             btn_sleep.clicked.connect (() => controller.cycle_sleep_timer ());
             controls.append (btn_sleep);
 
-            btn_lyrics = new Gtk.Button.from_icon_name ("format-justify-left-symbolic");
+            btn_lyrics = new Gtk.Button.from_icon_name ("mz-lyric-symbolic");
             btn_lyrics.add_css_class ("mz-icon-btn");
             btn_lyrics.tooltip_text = "歌词与正在播放";
             btn_lyrics.clicked.connect (() => open_now_playing (false));
             controls.append (btn_lyrics);
 
-            btn_queue = new Gtk.Button.from_icon_name ("view-list-symbolic");
+            btn_queue = new Gtk.Button.from_icon_name ("mz-queue-symbolic");
             btn_queue.add_css_class ("mz-icon-btn");
             btn_queue.tooltip_text = "播放队列 (0)";
             btn_queue.clicked.connect (() => open_now_playing (true));
             controls.append (btn_queue);
 
             vol_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
-            btn_mute = new Gtk.Button.from_icon_name ("audio-volume-high-symbolic");
+            btn_mute = new Gtk.Button.from_icon_name ("mz-vol-symbolic");
             btn_mute.add_css_class ("mz-icon-btn");
             btn_mute.tooltip_text = "静音 / 取消静音";
             btn_mute.clicked.connect (() => controller.toggle_mute ());
@@ -359,7 +359,7 @@ namespace Muziko {
             bool is_fav = cur != null && (cur.kind == "radio"
                 ? controller.user_store.is_radio_subscribed (cur.canonical_key (), cur.url)
                 : controller.is_favorite (cur));
-            btn_fav.icon_name = is_fav ? "emblem-favorite-symbolic" : "starred-symbolic";
+            btn_fav.icon_name = is_fav ? "mz-heart-fill-symbolic" : "mz-heart-symbolic";
             if (is_fav) btn_fav.add_css_class ("fav-on");
             else btn_fav.remove_css_class ("fav-on");
             btn_fav.tooltip_text = is_fav ? "取消收藏" : "收藏";
@@ -398,8 +398,8 @@ namespace Muziko {
 
         private void sync_state () {
             btn_play.icon_name = controller.is_playing
-                ? "media-playback-pause-symbolic"
-                : "media-playback-start-symbolic";
+                ? "mz-pause-symbolic"
+                : "mz-play-symbolic";
 
             var cur = controller.current_track ();
             bool is_radio = cur != null && cur.kind == "radio";
@@ -443,7 +443,7 @@ namespace Muziko {
             updating_vol = true;
             bool muted = controller.user_store.muted || controller.user_store.volume <= 0.001;
             vol_scale.set_value (muted ? 0.0 : controller.user_store.volume);
-            btn_mute.icon_name = muted ? "audio-volume-muted-symbolic" : "audio-volume-high-symbolic";
+            btn_mute.icon_name = muted ? "mz-vol-mute-symbolic" : "mz-vol-symbolic";
             if (muted) btn_mute.add_css_class ("active");
             else btn_mute.remove_css_class ("active");
             updating_vol = false;

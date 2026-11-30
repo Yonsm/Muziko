@@ -47,7 +47,7 @@ namespace Muziko {
             scroller.add_controller (wheel);
 
             if (show_arrows) {
-                btn_l = new Gtk.Button.from_icon_name ("go-previous-symbolic");
+                btn_l = new Gtk.Button.from_icon_name ("mz-chev-l-symbolic");
                 btn_l.add_css_class ("mz-chip-arrow");
                 btn_l.tooltip_text = "向左翻页";
                 btn_l.clicked.connect (() => {
@@ -60,7 +60,7 @@ namespace Muziko {
             append (scroller);
 
             if (show_arrows) {
-                btn_r = new Gtk.Button.from_icon_name ("go-next-symbolic");
+                btn_r = new Gtk.Button.from_icon_name ("mz-chev-r-symbolic");
                 btn_r.add_css_class ("mz-chip-arrow");
                 btn_r.tooltip_text = "向右翻页";
                 btn_r.clicked.connect (() => {

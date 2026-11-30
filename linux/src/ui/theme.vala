@@ -84,6 +84,7 @@ namespace Muziko {
                     provider = new Gtk.CssProvider ();
                     var display = Gdk.Display.get_default ();
                     if (display != null) {
+                        Gtk.IconTheme.get_for_display (display).add_resource_path ("/io/github/yonsm/Muziko/icons");
                         Gtk.StyleContext.add_provider_for_display (
                             display,
                             provider,

@@ -57,10 +57,10 @@ namespace Muziko {
 
         public string icon_name () {
             switch (this) {
-                case SINGLE: return "media-playlist-repeat-song-symbolic";
-                case SHUFFLE: return "media-playlist-shuffle-symbolic";
-                case ORDER: return "media-playlist-consecutive-symbolic";
-                default: return "media-playlist-repeat-symbolic";
+                case SINGLE: return "mz-repeat-1-symbolic";
+                case SHUFFLE: return "mz-shuffle-symbolic";
+                case ORDER: return "mz-order-symbolic";
+                default: return "mz-repeat-symbolic";
             }
         }
 
