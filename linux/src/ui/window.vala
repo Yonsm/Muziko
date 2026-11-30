@@ -667,7 +667,7 @@ namespace Muziko {
             box.margin_start = 22;
             box.margin_end = 22;
 
-            var lbl = new Gtk.Label ("将清除本机的收藏、历史、歌单、播放进度、搜索历史与播放队列，且无法恢复。继续？");
+            var lbl = new Gtk.Label ("将清除本机的收藏、历史、歌单、进度、队列与设置，且无法恢复。继续？");
             lbl.wrap = true;
             lbl.xalign = 0.0f;
             box.append (lbl);
@@ -683,6 +683,8 @@ namespace Muziko {
             btn_ok.clicked.connect (() => {
                 controller.clear_queue ();
                 controller.user_store.clear_all ();
+                ThemeManager.shared ().apply (controller.user_store.theme);
+                controller.reload_settings ();
                 controller.personal_updated ();
                 show_toast ("已清除本机数据", false);
                 dlg.close ();

@@ -60,11 +60,6 @@ namespace Muziko {
             brand.append (brand_lbl);
             header.start_widget = brand;
 
-            dots_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            dots_box.add_css_class ("mz-theme-dots");
-            render_theme_dots ();
-            header.center_widget = dots_box;
-
             var btn_close = new Gtk.Button.from_icon_name ("window-close-symbolic");
             btn_close.add_css_class ("mz-icon-btn");
             btn_close.tooltip_text = "关闭";
@@ -88,6 +83,28 @@ namespace Muziko {
             add_kv (info_card, "构建时间", bt);
             add_link_kv (info_card, "项目主页", "https://Yonsm.github.io/Muziko", "Yonsm.github.io/Muziko ↗");
             add_link_kv (info_card, "代码仓库", "https://github.com/Yonsm/Muziko", "github.com/Yonsm/Muziko ↗");
+            inner.append (info_card);
+
+            var settings_sec_lbl = new Gtk.Label ("应用设置");
+            settings_sec_lbl.xalign = 0.0f;
+            settings_sec_lbl.add_css_class ("mz-muted");
+            inner.append (settings_sec_lbl);
+
+            var settings_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
+            settings_card.add_css_class ("mz-card");
+
+            var theme_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+            var theme_lbl = new Gtk.Label ("界面主题");
+            theme_lbl.xalign = 0.0f;
+            theme_lbl.hexpand = true;
+            theme_lbl.add_css_class ("mz-row-sub");
+            dots_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            dots_box.add_css_class ("mz-theme-dots");
+            render_theme_dots ();
+            theme_row.append (theme_lbl);
+            theme_row.append (dots_box);
+            settings_card.append (theme_row);
+
             var data_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
             var data_lbl = new Gtk.Label ("用户数据");
             data_lbl.xalign = 0.0f;
@@ -107,12 +124,12 @@ namespace Muziko {
             data_row.append (btn_clear);
             data_row.append (btn_import);
             data_row.append (btn_export);
-            info_card.append (data_row);
+            settings_card.append (data_row);
 
             remote_slot = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
-            info_card.append (remote_slot);
+            settings_card.append (remote_slot);
             render_remote_rows ();
-            inner.append (info_card);
+            inner.append (settings_card);
 
             var stat_sec_lbl = new Gtk.Label ("服务信息");
             stat_sec_lbl.xalign = 0.0f;
