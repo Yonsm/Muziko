@@ -245,12 +245,13 @@ internal class MuzikoCardDialog(
     private val animate: Boolean
 ) : Dialog(host) {
     private var animatingOut = false
+    private val box = object : FrameLayout(host) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = minOf((host.resources.displayMetrics.widthPixels * widthRatio).toInt(), host.dp(maxWidthDp))
+            super.onMeasure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), heightMeasureSpec)
+        }
+    }.apply { addView(content) }
     val currentContent: View get() = content
-
-    fun applyResponsiveSize() {
-        val maxW = minOf((host.resources.displayMetrics.widthPixels * widthRatio).toInt(), host.dp(maxWidthDp))
-        window?.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT)
-    }
 
     fun replaceContent(
         newContent: View,
@@ -265,8 +266,9 @@ internal class MuzikoCardDialog(
         this.widthRatio = widthRatio
         if (canceledOnTouchOutside != null) setCanceledOnTouchOutside(canceledOnTouchOutside)
         content = newContent
-        setContentView(newContent)
-        applyResponsiveSize()
+        box.removeAllViews()
+        box.addView(newContent)
+        box.requestLayout()
         if (fade) {
             newContent.alpha = 0f
             newContent.animate().alpha(1f).setDuration(180L).setInterpolator(DIALOG_ENTER_INTERP).withLayer().start()
@@ -285,7 +287,7 @@ internal class MuzikoCardDialog(
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window?.setDimAmount(0.42f)
         super.show()
-        applyResponsiveSize()
+        window?.setLayout(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         if (animate) host.animateDialogEnter(content)
     }
 
@@ -300,6 +302,11 @@ internal class MuzikoCardDialog(
             if (isShowing && !host.isFinishing && !host.isDestroyed) super.dismiss()
         }
     }
+
+    init {
+        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        setContentView(box)
+    }
 }
 
 internal fun Activity.showCardDialog(
@@ -310,8 +317,6 @@ internal fun Activity.showCardDialog(
     animate: Boolean = true,
     onDismiss: (() -> Unit)? = null
 ): MuzikoCardDialog = MuzikoCardDialog(this, content, maxWidthDp, widthRatio, animate).apply {
-    requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-    setContentView(content)
     setCancelable(true)
     setCanceledOnTouchOutside(canceledOnTouchOutside)
     if (onDismiss != null) setOnDismissListener { onDismiss() }

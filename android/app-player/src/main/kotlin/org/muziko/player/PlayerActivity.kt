@@ -511,7 +511,6 @@ class PlayerActivity : Activity() {
             applyTheme()
         }
         if (aboutDialog?.isShowing == true) showAboutDialog(animate = false)
-        vipDialog?.takeIf { it.isShowing }?.applyResponsiveSize()
         nowPlayingDialog?.takeIf { it.isShowing }?.onConfigChanged(themeChanged)
         applyCompactLayoutForOrientation()
         renderActiveTab()
