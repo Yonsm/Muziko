@@ -741,9 +741,12 @@ class PlayerActivity : Activity() {
         showInputDialog(
             title = tr("切换核心服务", "Switch Core Service"),
             message = tr("输入远程服务地址；留空切回内置核心", "Enter remote server URL; leave blank for built-in core"),
-            hint = "http://host:8100/user?pass",
+            hint = "[http://]host:port[/user?pass]",
             initial = features.remoteWebUrl.ifEmpty { features.remoteUrl },
-            confirmText = tr("确定", "OK"),
+            confirmText = tr("连接远程", "Connect Remote"),
+            confirmTextForInput = { raw ->
+                if (raw.trim().isEmpty()) tr("使用内置", "Use Built-in") else tr("连接远程", "Connect Remote")
+            },
             singleLine = true,
             allowEmpty = true
         ) { input ->
@@ -872,6 +875,7 @@ class PlayerActivity : Activity() {
                         updateHeaderActions()
                         refreshPersonalStateFromStore()
                         renderActiveTab()
+                        if (aboutDialog?.isShowing == true) showAboutDialog(animate = false)
                         return@post
                     }
                     remoteOfflineError = null
@@ -896,6 +900,7 @@ class PlayerActivity : Activity() {
                     refreshPersonalStateFromStore()
                     refreshVipsAsync()
                     ensureTabLoaded(activeTab, force = true)
+                    if (aboutDialog?.isShowing == true) showAboutDialog(animate = false)
                     if (pendingIncomingAudioUris.isNotEmpty()) {
                         val uris = pendingIncomingAudioUris
                         pendingIncomingAudioUris = emptyList()
@@ -2715,33 +2720,38 @@ class PlayerActivity : Activity() {
                 })
             }
         })
-        settingsCard.addView(aboutCustomRow(tr("核心服务", "Core Service"), th) {
+        fun miniBadge(text: String, fg: Int, bg: android.graphics.drawable.Drawable) = TextView(this).apply {
+            this.text = text; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(fg)
+            gravity = Gravity.CENTER; minHeight = dp(22); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            background = bg; setPadding(dp(7), 0, dp(7), 0)
+        }
+        val gap = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) } }
+        settingsCard.addView(aboutCustomRow(tr("核心服务", "Core Service"), th, flexibleValue = true) {
             LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 if (!features.isRemote) {
                     addView(TextView(this@PlayerActivity).apply {
-                        text = tr("内置核心", "Built-in")
-                        textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(th.text)
-                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+                        text = tr("内置核心", "Built-in"); textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(th.text)
+                    }, gap())
                 } else {
-                    val proxyOn = playerService?.engine?.forceProxy ?: userStore.getForceProxy()
-                    addView(settingPill(if (proxyOn) tr("代理 开", "Proxy On") else tr("代理 关", "Proxy Off"), active = proxyOn) {
-                        val next = !proxyOn
-                        playerService?.engine?.forceProxy = next
-                        if (playerService == null) userStore.setForceProxy(next)
-                        toast(if (next) tr("已开启服务端代理", "Server proxy enabled") else tr("已关闭服务端代理，恢复直连", "Server proxy disabled"))
-                        showAboutDialog(animate = false)
-                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+                    val webUrl = features.remoteWebUrl
+                    addView(TextView(this@PlayerActivity).apply {
+                        text = when { webUrl.isNotEmpty() -> "${features.remoteUrl} ↗"; features.remoteUrl.isNotEmpty() -> features.remoteUrl; else -> tr("远程服务", "Remote") }
+                        textSize = 12f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
+                        setTextColor(if (webUrl.isNotEmpty()) th.accent else th.text); gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                        maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
+                        if (webUrl.isNotEmpty()) { isFocusable = true; setOnClickListener { openExternalUrl(webUrl) } }
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+                    if (remoteOfflineError != null || features.remoteError.isNotEmpty()) {
+                        addView(miniBadge(tr("未连接", "Offline"), th.danger, roundRect(alphaColor(th.danger, 0.12f), dp(11))), gap())
+                    } else if (features.remoteUser.isNotEmpty()) {
+                        addView(miniBadge(features.remoteUser, th.text2, cardBorderBg(th.card, th.line, dp(11))), gap())
+                    }
                 }
                 addView(settingPill(tr("切换", "Switch"), accent = true) { showRemoteServerDialog() })
             }
         })
-        if (features.isRemote && features.remoteWebUrl.isNotEmpty()) {
-            val remoteLabel = if (remoteOfflineError != null || features.remoteError.isNotEmpty())
-                "${features.remoteUrl} · ${tr("未连接", "Offline")}" else "${features.remoteUrl} ↗"
-            settingsCard.addView(aboutInfoRow(tr("远程网页", "Remote Web"), remoteLabel, th, mono = true, linkUrl = features.remoteWebUrl))
-        } else if (!features.isRemote) {
+        if (!features.isRemote) {
             val curPath = MuzikoConfig.getMusicDir(this)
             val folderName = java.io.File(curPath).name.ifEmpty { curPath }
             settingsCard.addView(aboutCustomRow(tr("曲库目录", "Music Folder"), th) {
@@ -2756,6 +2766,17 @@ class PlayerActivity : Activity() {
                         dialogRef?.dismiss()
                         openMusicDirPicker()
                     })
+                }
+            })
+        } else {
+            val proxyOn = playerService?.engine?.forceProxy ?: userStore.getForceProxy()
+            settingsCard.addView(aboutCustomRow(tr("服务代理", "Server Proxy"), th) {
+                settingPill(if (proxyOn) tr("开启", "On") else tr("关闭", "Off"), active = proxyOn) {
+                    val next = !proxyOn
+                    playerService?.engine?.forceProxy = next
+                    if (playerService == null) userStore.setForceProxy(next)
+                    toast(if (next) tr("已开启服务端代理", "Server proxy enabled") else tr("已关闭服务端代理，恢复直连", "Server proxy disabled"))
+                    showAboutDialog(animate = false)
                 }
             })
         }
@@ -2877,23 +2898,16 @@ class PlayerActivity : Activity() {
         main.postDelayed(tick, 60_000L)
     }
 
-    private fun aboutCustomRow(label: String, th: MuzikoTheme, first: Boolean = false, buildValue: () -> View): LinearLayout = LinearLayout(this).apply {
+    private fun aboutCustomRow(label: String, th: MuzikoTheme, first: Boolean = false, flexibleValue: Boolean = false, buildValue: () -> View): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        if (!first) {
-            addView(View(this@PlayerActivity).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
-        }
-        val row = LinearLayout(this@PlayerActivity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, dp(8))
+        if (!first) addView(View(this@PlayerActivity).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+        addView(LinearLayout(this@PlayerActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8))
             addView(TextView(this@PlayerActivity).apply {
-                text = label
-                textSize = 12.5f
-                setTextColor(th.text2)
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(buildValue())
-        }
-        addView(row)
+                text = label; textSize = 12.5f; setTextColor(th.text2); maxLines = 1
+            }, if (flexibleValue) LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) } else LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (flexibleValue) addView(buildValue(), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) else addView(buildValue())
+        })
     }
 
     private fun aboutInfoRow(

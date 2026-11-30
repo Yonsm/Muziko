@@ -335,6 +335,7 @@ internal fun Activity.showInputDialog(
     message: String = "",
     initial: String = "",
     confirmText: String = tr("确定", "OK"),
+    confirmTextForInput: ((String) -> String)? = null,
     singleLine: Boolean = false,
     allowEmpty: Boolean = false,
     unchangedValue: String? = null,
@@ -379,17 +380,19 @@ internal fun Activity.showInputDialog(
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { trySubmit(); true } else false
         }
     }
-    val okBtn = dialogPill(confirmText, th, primary = true) { trySubmit() }
+    val okBtn = dialogPill(confirmTextForInput?.invoke(initial) ?: confirmText, th, primary = true) { trySubmit() }
     val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
     foot.addView(dialogPill(tr("取消", "Cancel"), th) { dlgRef?.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
     foot.addView(okBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
     card.addView(foot)
     fun syncOkState(raw: CharSequence?) {
-        val enabled = canSubmitText(raw)
+        val text = raw?.toString().orEmpty()
+        val enabled = canSubmitText(text)
         okBtn.isEnabled = enabled; okBtn.alpha = if (enabled) 1f else 0.45f
+        if (confirmTextForInput != null) okBtn.text = confirmTextForInput(text)
     }
     syncOkState(input.text)
-    if (!allowEmpty || unchangedValue != null) {
+    if (!allowEmpty || unchangedValue != null || confirmTextForInput != null) {
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
