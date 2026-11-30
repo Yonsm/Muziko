@@ -361,6 +361,7 @@ public struct AppleVIPSheet: View {
     @State private var cookieInput: String = ""
     @State private var isSaving: Bool = false
     @State private var webManualReadTick: Int = 0
+    @FocusState private var isCookieFocused: Bool
 
     public init(onClose: @escaping () -> Void) {
         self.onClose = onClose
@@ -660,6 +661,9 @@ public struct AppleVIPSheet: View {
                                 .padding(12)
                                 .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+                                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .simultaneousGesture(TapGesture().onEnded { isCookieFocused = true })
+                                .focused($isCookieFocused)
                         }
                     } else {
                         VStack(spacing: 8) {

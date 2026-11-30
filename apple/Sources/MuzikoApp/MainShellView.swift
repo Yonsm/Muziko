@@ -194,16 +194,37 @@ struct MainShellView: View {
                                 minePanel(colCount: colCount, isCompact: isCompact)
                             }
                         }
-                        .id("__top__")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, hPad)
                         .padding(.top, 8)
                         .padding(.bottom, bottomPad)
+                        .id("__top__")
                         #if os(macOS)
                         .background(MacOSVScrollObserver(isScrolled: $isHeaderScrolled))
+                        #elseif os(iOS)
+                        .background {
+                            if #unavailable(iOS 18.0) {
+                                GeometryReader { g in
+                                    Color.clear.preference(
+                                        key: MainScrollOffsetKey.self,
+                                        value: g.frame(in: .named("mainScroll")).minY
+                                    )
+                                }
+                            }
+                        }
                         #endif
                     }
+                    #if os(iOS)
+                    .coordinateSpace(name: "mainScroll")
+                    .onPreferenceChange(MainScrollOffsetKey.self) { minY in
+                        if #unavailable(iOS 18.0) {
+                            let scrolled = minY < -4
+                            if scrolled != isHeaderScrolled { isHeaderScrolled = scrolled }
+                        }
+                    }
+                    #endif
                     .scrollIndicators(.automatic)
+                    .muzikoTabScrollMemory(selectedTab: selectedTab, isHeaderScrolled: $isHeaderScrolled)
                     #if os(iOS)
                     .scrollDismissesKeyboard(.interactively)
                     .refreshable {
@@ -215,13 +236,33 @@ struct MainShellView: View {
                     }
 
                     floatingDock(winW: winW, isUnified: isUnifiedDock) {
-                        withAnimation(.easeOut(duration: 0.25)) {
-                            scrollProxy.scrollTo("__top__", anchor: .top)
+                        if isHeaderScrolled {
+                            withAnimation(.easeOut(duration: 0.25)) {
+                                scrollProxy.scrollTo("__top__", anchor: .top)
+                            }
+                        } else if selectedTab == .podcast && podcastInEpisodes {
+                            podcastInEpisodes = false
+                        } else if selectedTab == .library {
+                            refreshCurrentTab()
                         }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, hPad)
                     .padding(.bottom, 12)
+                }
+                .onValueChange(of: selectedTab) { _ in
+                    #if os(iOS)
+                    dismissKeyboard()
+                    #elseif os(macOS)
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    #endif
+                    if #unavailable(iOS 18.0, macOS 15.0) {
+                        scrollProxy.scrollTo("__top__", anchor: .top)
+                        isHeaderScrolled = false
+                    }
+                }
+                .onValueChange(of: podcastInEpisodes) { _ in
+                    scrollProxy.scrollTo("__top__", anchor: .top)
                 }
             }
         }
@@ -268,6 +309,9 @@ struct MainShellView: View {
         }
         .onValueChange(of: store.selectedPodcastFeed?.id) { id in
             if id == nil { podcastInEpisodes = false }
+        }
+        .onValueChange(of: podcastInEpisodes) { inEpisodes in
+            if !inEpisodes { podcastUnplayedOnly = false }
         }
         .onValueChange(of: store.features.remoteURL) { _ in
             podcastInEpisodes = false
@@ -1757,7 +1801,6 @@ struct MainShellView: View {
         return Button {
             if active {
                 onReselect()
-                if tab == .library { refreshCurrentTab() }
             } else {
                 selectedTab = tab
             }
@@ -2891,6 +2934,8 @@ private struct PlaylistDialogSheet: View {
                     .frame(height: 42)
                     .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+                    .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .simultaneousGesture(TapGesture().onEnded { isNameFocused = true })
                     .focused($isNameFocused)
                     .onSubmit { submit() }
             }
@@ -2955,6 +3000,13 @@ private struct PlaylistDialogSheet: View {
 }
 
 #if os(iOS)
+private struct MainScrollOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 private let muzikoPopoverArrowEdge: Edge = .top
 #else
 private let muzikoPopoverArrowEdge: Edge = .bottom
@@ -2974,6 +3026,53 @@ private extension View {
         #else
         self
         #endif
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func muzikoTabScrollMemory(selectedTab: MuzikoTab, isHeaderScrolled: Binding<Bool>) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            modifier(TabScrollPersistence18Modifier(selectedTab: selectedTab, isHeaderScrolled: isHeaderScrolled))
+        } else {
+            self
+        }
+    }
+}
+
+@available(iOS 18.0, macOS 15.0, *)
+private struct TabScrollPersistence18Modifier: ViewModifier {
+    let selectedTab: MuzikoTab
+    @Binding var isHeaderScrolled: Bool
+    @State private var tabScrollY: [MuzikoTab: CGFloat] = [:]
+    @State private var scrollPos = ScrollPosition(edge: .top)
+    @State private var liveY: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($scrollPos)
+            .onScrollGeometryChange(for: CGFloat.self) { geo in
+                max(0, geo.contentOffset.y + geo.contentInsets.top)
+            } action: { _, newY in
+                liveY = newY
+                #if os(iOS)
+                let scrolled = newY > 4
+                if isHeaderScrolled != scrolled {
+                    withAnimation(.easeOut(duration: 0.18)) { isHeaderScrolled = scrolled }
+                }
+                #endif
+            }
+            .onChange(of: selectedTab) { oldTab, newTab in
+                tabScrollY[oldTab] = liveY
+                let target = tabScrollY[newTab] ?? 0
+                liveY = target
+                if isHeaderScrolled != (target > 4) { isHeaderScrolled = target > 4 }
+                if target > 0 {
+                    DispatchQueue.main.async { scrollPos.scrollTo(y: target) }
+                } else {
+                    scrollPos.scrollTo(y: 0)
+                }
+            }
     }
 }
 #endif

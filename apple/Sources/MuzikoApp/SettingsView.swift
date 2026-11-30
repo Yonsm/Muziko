@@ -563,6 +563,10 @@ private struct SwitchRemoteCoreSheet: View {
             .frame(height: 42)
             .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .simultaneousGesture(TapGesture().onEnded {
+                if !isConnecting { isFieldFocused = true }
+            })
 
             if let err = errorMessage, !err.isEmpty {
                 HStack(alignment: .top, spacing: 8) {

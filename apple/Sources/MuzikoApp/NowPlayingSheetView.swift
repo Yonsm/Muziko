@@ -1169,6 +1169,8 @@ struct AddToPlaylistModal: View {
                 .padding(.vertical, 10)
                 .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .simultaneousGesture(TapGesture().onEnded { isNameFocused = true })
                 .focused($isNameFocused)
                 .onSubmit { createAndAdd() }
 

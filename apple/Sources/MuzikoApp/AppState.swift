@@ -611,25 +611,24 @@ public final class AppState: ObservableObject {
         switch tab {
         case "library":
             await loadLocalPage(reset: true)
-            loadedTabs.insert(tab)
+            if localError == nil || !localTracks.isEmpty { loadedTabs.insert(tab) }
         case "online":
             guard features.online else { return }
             do {
                 let res = try await client.fetchBoardsWithFirst(includeFirst: activeBoardID.isEmpty, limit: 30)
                 boards = res.boards
-                if let firstBoard = filteredBoards.first,
-                   activeBoardID.isEmpty || !filteredBoards.contains(where: { $0.id == activeBoardID }) {
-                    if !res.firstBoardID.isEmpty && res.firstBoardID == firstBoard.id {
-                        activeBoardID = firstBoard.id
+                if let targetBoard = filteredBoards.first(where: { $0.id == activeBoardID }) ?? filteredBoards.first {
+                    if !res.firstBoardID.isEmpty && res.firstBoardID == targetBoard.id {
+                        activeBoardID = targetBoard.id
                         onlineSearchMode = false
                         boardTracks = res.tracks
                         boardHasMore = res.hasMore
                         onlineError = nil
-                    } else {
-                        await loadBoard(firstBoard.id)
+                    } else if boardTracks.isEmpty || activeBoardID != targetBoard.id {
+                        await loadBoard(targetBoard.id)
                     }
                 }
-                loadedTabs.insert(tab)
+                if onlineError == nil || !boardTracks.isEmpty { loadedTabs.insert(tab) }
             } catch {
                 onlineError = error.localizedDescription
                 noteRemoteError(error)
@@ -637,11 +636,11 @@ public final class AppState: ObservableObject {
         case "podcast":
             guard features.podcast else { return }
             await loadPodcastSource(podcastSource, autoLoadFirst: false)
-            loadedTabs.insert(tab)
+            if podcastError == nil || !podcastFeeds.isEmpty { loadedTabs.insert(tab) }
         case "radio":
             guard features.radio else { return }
             await loadRadioSource(radioSource)
-            loadedTabs.insert(tab)
+            if radioError == nil || !radios.isEmpty { loadedTabs.insert(tab) }
         case "mine", "favorites", "history", "playlists", "settings":
             async let histTask = try? await client.fetchHistory()
             async let plTask = try? await client.fetchPlaylists()
