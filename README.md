@@ -4,7 +4,7 @@
 
 <h1 align="center">Muziko · 众乐乐</h1>
 
-<p align="center">世界大同 · 音律相融，独乐乐 · 不如众乐(yuè)乐(lè)</p>
+<p align="center">独乐乐 · 不如众乐(yuè)乐(lè)</p>
 
 <p align="center">
   <a href="https://github.com/Yonsm/Muziko/releases/latest"><img src="https://img.shields.io/github/v/release/Yonsm/Muziko?label=Release&amp;color=e11d48" alt="最新版本"></a>
@@ -14,7 +14,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Yonsm/Muziko/releases/latest">版本下载</a>
+  <a href="https://Yonsm.github.io/Muziko">产品主页</a>
+  · <a href="https://github.com/Yonsm/Muziko/releases/latest">版本下载</a>
   · <a href="#快速开始">快速开始</a>
   · <a href="#启动参数">启动参数</a>
   · <a href="#访问鉴权">访问鉴权</a>
@@ -24,7 +25,7 @@
   · <a href="https://github.com/Yonsm/Muziko/issues">问题反馈</a>
 </p>
 
-Muziko（源自世界语 *muziko*「音乐」，中文名「众乐乐」化用自《孟子·梁惠王下》「独乐乐，不如众乐乐」）是纯 Go 编写的自托管个人音乐服务，内嵌单页 Web PWA；同时通过 `server/cmd/muziko-capi` 向 Apple、Android、Linux、Windows 原生客户端提供进程内共享内核，并支持原生客户端随时切换连接远程 Muziko Server（CLI 服务或 Android Daemon）。
+Muziko（源自世界语 *muziko*「音乐」，寄托「世界大同，音律相融」的愿景与初心；中文名「众乐乐」化用自《孟子·梁惠王下》「独乐(yuè)乐(lè)，不如众乐(yuè)乐(lè)」）是纯 Go 编写的自托管个人音乐服务，内嵌单页 Web PWA；同时通过 `server/cmd/muziko-capi` 向 Apple、Android、Linux、Windows 原生客户端提供进程内共享内核，并支持原生客户端随时切换连接远程 Muziko Server（CLI 服务或 Android Daemon）。
 
 ## 重要声明
 
@@ -38,7 +39,12 @@ Muziko 不提供、不托管、不分发任何音视频内容：在线地址由�
 - **动态音源引擎（`sources.json`）**：在线音乐、电台与播客统一由声明式 `sources.json` 驱动（支持 `-tags no_sources` 剔除内置源），默认按 `online → podcast → radio` 排列并支持可选 `order` 自定义页签顺序；支持 `include`/`import` 组合继承、默认追加合并与空壳占位插队，可在「曲库」搜索框粘贴配置链接、JSON 或天书（裸 Base16384 压缩串）实时热重载。
 - **在线音乐、播客与电台**：支持官方榜单、聚合搜索、跨源兜底、扫码 / WebView / Cookie 会员授权，以及粘贴 RSS / 音频流 / 清单链接解析收藏与断点续播。
 - **直连优先 + 自动代理**：音频和封面默认客户端直连，失败自动回退服务端流式转发。
-- **Web PWA 与兼容契约**：跟随系统 + 5 套主题（瓷白 / 流光 / 素笺 / 暗夜 / 暮蓝）、中英双语、离线外壳与键盘快捷键（`Space`、`←/→`、`↑/↓`、`M`、`N/P`、`L/Q`、`/`、`Esc`）；兼容 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) `/index.json` 与 `/online.json`。
+- **Web PWA 与兼容契约**：跟随系统 + 5 套主题（瓷白 / 流光 / 素笺 / 暗夜 / 暮蓝）、中英双语、离线外壳与键盘快捷键（`Space`、`←/→`、`Shift+←/→`、`Ctrl/⌘+↑/↓`、`M`、`L/Q`、`F`、`/`、`Esc`）；兼容 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) `/index.json` 与 `/online.json`。
+- **五端统一极简交互**：
+  - **点击曲目行**：榜单、曲库、歌单、收藏、历史与播客单集直接替换队列从第 N 首连播；在线搜索结果单曲插播（保原队列，插到下一位立即播放）；电台仅播放当前单台；点击正在播放的行进入播放页，暂停态直接恢复播放。
+  - **行内 `+`（下一首播放）**：曲目、播客单集与电台行统一仅保留单颗无状态 `+`（自建歌单保留 `×` 移出），不打断当前播放将目标排到下一首（空队列则加入队尾不自动开播）。
+  - **播客频道 `▶`**：进入频道并优先从上次播放且未听完的单集续播，否则播放最新未听一集。
+  - **底部播放条**：曲目信息右侧常驻 `♡` 收藏（单曲下载与删除收口至「正在播放」页）；空队列时点击 `▶` 自动播放当前页面内容（电台播首台，播客频道页自动进入首频道续播），仅列表为空时置灰禁用。
 
 ## 快速开始
 
@@ -141,7 +147,7 @@ bash server/deploy.sh root@host 密码 [音乐目录]
 Apple、Android（`app-player`）、Linux、Windows 四端原生 App 默认运行**内置核心**（无需启动服务端），也支持随时切换连接到任意远程 Muziko Server（包括电脑/NAS/路由器上的 CLI Server，或旧手机/盒子上运行的 Android `app-daemon`）：
 
 1. **切换入口**：打开应用内 **「关于 / 应用信息」→「核心服务」→ 点击「切换」**。
-2. **输入地址**（直接兼容浏览器直登链接格式，留空确定即切回内置核心）：
+2. **输入地址**（兼容 `[http://]host:port[/user?pass]` 格式，省略协议默认补全 `http://`，留空确定即切回内置核心）：
    - 无鉴权：`http://host:8100`（可省略协议写成 `host:8100`）
    - 单用户鉴权：`http://host:8100/?密码`
    - 多用户鉴权：`http://host:8100/账号?密码`
