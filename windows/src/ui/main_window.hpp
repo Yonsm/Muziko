@@ -104,7 +104,6 @@ class MainWindow {
   void open_podcast_country_menu(POINT screen_pt);
   void open_podcast_board_menu(POINT screen_pt);
   void open_radio_country_menu(POINT screen_pt);
-  void open_track_context_menu(int idx, POINT screen_pt);
   void start_batch_download(std::vector<TrackItem> tracks);
 
   void setup_tray();
@@ -206,7 +205,6 @@ class MainWindow {
   int64_t toast_until_ms_ = 0;
   bool tray_added_ = false;
   bool really_quit_ = false;
-  int ctx_track_index_ = -1;
   bool batch_dl_running_ = false;
   std::shared_ptr<std::atomic<bool>> batch_dl_cancel_ = std::make_shared<std::atomic<bool>>(false);
   D2D1_RECT_F batch_dl_rc_{};

@@ -13,7 +13,7 @@
 
 namespace muziko {
 
-enum class ListHitAction { None, PlayRow, ToggleFav, MoreAction, EmptyAction };
+enum class ListHitAction { None, PlayRow, ToggleQueue, EmptyAction };
 
 struct ListHitResult {
   ListHitAction action = ListHitAction::None;

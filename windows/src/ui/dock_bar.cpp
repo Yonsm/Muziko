@@ -71,12 +71,14 @@ DockHitResult DockBar::hit_test(float x, float y) const {
     D2D1_RECT_F next_rc{ctrl_right - 32.0f, bounds_.top + 12.0f, ctrl_right, top_y1 - 12.0f};
     D2D1_RECT_F play_rc{next_rc.left - 38.0f, bounds_.top + 10.0f, next_rc.left - 4.0f, top_y1 - 10.0f};
     D2D1_RECT_F prev_rc{play_rc.left - 36.0f, bounds_.top + 12.0f, play_rc.left - 4.0f, top_y1 - 12.0f};
+    D2D1_RECT_F fav_rc{prev_rc.left - 32.0f, bounds_.top + 12.0f, prev_rc.left - 4.0f, top_y1 - 12.0f};
     if (pt_in(next_rc, x, y)) return {DockHitAction::Next, 0.0};
     if (pt_in(play_rc, x, y)) return {DockHitAction::PlayPause, 0.0};
     if (pt_in(prev_rc, x, y)) return {DockHitAction::Prev, 0.0};
+    if (pt_in(fav_rc, x, y)) return {DockHitAction::ToggleFav, 0.0};
 
     float prog_left = bounds_.left + 14.0f + 38.0f + 8.0f;
-    float prog_right = prev_rc.left - 10.0f;
+    float prog_right = fav_rc.left - 8.0f;
     if (prog_right - prog_left > 40.0f && x >= prog_left && x <= prog_right &&
         y >= top_y1 - 20.0f && y <= top_y1) {
       double ratio = std::clamp<double>(static_cast<double>(x - prog_left) / static_cast<double>(prog_right - prog_left), 0.0, 1.0);
@@ -140,13 +142,15 @@ DockHitResult DockBar::hit_test(float x, float y) const {
   D2D1_RECT_F next_rc{ctrl_right - 34.0f, bounds_.top + 16.0f, ctrl_right, bounds_.bottom - 16.0f};
   D2D1_RECT_F play_rc{next_rc.left - 42.0f, bounds_.top + 13.0f, next_rc.left - 4.0f, bounds_.bottom - 13.0f};
   D2D1_RECT_F prev_rc{play_rc.left - 38.0f, bounds_.top + 16.0f, play_rc.left - 4.0f, bounds_.bottom - 16.0f};
+  D2D1_RECT_F fav_rc{prev_rc.left - 34.0f, bounds_.top + 16.0f, prev_rc.left - 4.0f, bounds_.bottom - 16.0f};
   if (pt_in(next_rc, x, y)) return {DockHitAction::Next, 0.0};
   if (pt_in(play_rc, x, y)) return {DockHitAction::PlayPause, 0.0};
   if (pt_in(prev_rc, x, y)) return {DockHitAction::Prev, 0.0};
+  if (pt_in(fav_rc, x, y)) return {DockHitAction::ToggleFav, 0.0};
 
-  // 中间进度条区域（曲目信息右侧到控制区左侧）
+  // 中间进度条区域（曲目信息右侧到收藏钮左侧）
   float prog_left = tx + 60.0f;
-  float prog_right = prev_rc.left - 14.0f;
+  float prog_right = fav_rc.left - 12.0f;
   if (prog_right - prog_left > 60.0f && x >= prog_left && x <= prog_right &&
       y >= bounds_.bottom - 24.0f && y <= bounds_.bottom - 4.0f) {
     double ratio = std::clamp<double>(static_cast<double>(x - prog_left) / static_cast<double>(prog_right - prog_left), 0.0, 1.0);
@@ -175,7 +179,7 @@ bool DockBar::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite) 
 void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                      ImageCache& img_cache, const ThemePalette& theme,
                      MainTab active_tab, const PlaybackController& player,
-                     const UserStore& personal) const {
+                     const UserStore& personal, bool can_play_current) const {
   if (!ensure_resources(dc, dwrite)) return;
 
   const float w = bounds_.right - bounds_.left;
@@ -279,13 +283,23 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     D2D1_RECT_F next_rc{ctrl_right - 32.0f, bounds_.top + 12.0f, ctrl_right, top_y1 - 12.0f};
     D2D1_RECT_F play_rc{next_rc.left - 38.0f, bounds_.top + 10.0f, next_rc.left - 4.0f, top_y1 - 10.0f};
     D2D1_RECT_F prev_rc{play_rc.left - 36.0f, bounds_.top + 12.0f, play_rc.left - 4.0f, top_y1 - 12.0f};
+    D2D1_RECT_F fav_rc{prev_rc.left - 32.0f, bounds_.top + 12.0f, prev_rc.left - 4.0f, top_y1 - 12.0f};
+
+    bool cur_fav = cur && (cur->kind == "radio" ? personal.is_radio_subscribed(cur->canonical_key(), cur->url) : personal.is_favorite(cur->canonical_key()));
+    D2D1_COLOR_F fav_c = cur_fav ? theme.accent : theme.text_secondary;
+    if (!cur) fav_c.a *= 0.35f;
+    brush->SetColor(fav_c);
+    dc->DrawText(cur_fav ? L"♥" : L"♡", 1, fmt, fav_rc, brush);
 
     brush->SetColor(theme.text_primary);
     dc->DrawText(L"⏮", 1, fmt, prev_rc, brush);
     dc->DrawText(L"⏭", 1, fmt, next_rc, brush);
-    brush->SetColor(theme.accent);
+    bool can_play = (cur != nullptr) || can_play_current;
+    D2D1_COLOR_F play_bg = theme.accent;
+    if (!can_play) play_bg.a *= 0.35f;
+    brush->SetColor(play_bg);
     dc->FillRoundedRectangle(D2D1::RoundedRect(play_rc, 17.0f, 17.0f), brush);
-    brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f));
+    brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, can_play ? 1.0f : 0.55f));
     dc->DrawText(player.is_playing() ? L"⏸" : L"▶", 1, fmt, play_rc, brush);
 
     draw_cover_and_progress(bounds_.left + 14.0f, bounds_.top, top_y1, 38.0f, prev_rc.left - 10.0f);
@@ -380,19 +394,29 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   D2D1_RECT_F next_rc{ctrl_right - 34.0f, bounds_.top + 16.0f, ctrl_right, bounds_.bottom - 16.0f};
   D2D1_RECT_F play_rc{next_rc.left - 42.0f, bounds_.top + 13.0f, next_rc.left - 4.0f, bounds_.bottom - 13.0f};
   D2D1_RECT_F prev_rc{play_rc.left - 38.0f, bounds_.top + 16.0f, play_rc.left - 4.0f, bounds_.bottom - 16.0f};
+  D2D1_RECT_F fav_rc{prev_rc.left - 34.0f, bounds_.top + 16.0f, prev_rc.left - 4.0f, bounds_.bottom - 16.0f};
+
+  bool cur_fav = cur && (cur->kind == "radio" ? personal.is_radio_subscribed(cur->canonical_key(), cur->url) : personal.is_favorite(cur->canonical_key()));
+  D2D1_COLOR_F fav_c = cur_fav ? theme.accent : theme.text_secondary;
+  if (!cur) fav_c.a *= 0.35f;
+  brush->SetColor(fav_c);
+  dc->DrawText(cur_fav ? L"♥" : L"♡", 1, fmt, fav_rc, brush);
 
   brush->SetColor(theme.text_primary);
   dc->DrawText(L"⏮", 1, fmt, prev_rc, brush);
   dc->DrawText(L"⏭", 1, fmt, next_rc, brush);
 
-  brush->SetColor(theme.accent);
+  bool can_play = (cur != nullptr) || can_play_current;
+  D2D1_COLOR_F play_bg = theme.accent;
+  if (!can_play) play_bg.a *= 0.35f;
+  brush->SetColor(play_bg);
   dc->FillRoundedRectangle(D2D1::RoundedRect(play_rc, 19.0f, 19.0f), brush);
-  brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f));
+  brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, can_play ? 1.0f : 0.55f));
   const wchar_t* p_txt = player.is_playing() ? L"⏸" : L"▶";
   dc->DrawText(p_txt, 1, fmt, play_rc, brush);
 
   // 封面 + 曲目信息 + 进度条
-  draw_cover_and_progress(tx + 10.0f, bounds_.top + 4.0f, bounds_.bottom - 3.0f, 44.0f, prev_rc.left - 14.0f);
+  draw_cover_and_progress(tx + 10.0f, bounds_.top + 4.0f, bounds_.bottom - 3.0f, 44.0f, fav_rc.left - 12.0f);
 }
 
 }  // namespace muziko

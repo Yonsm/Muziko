@@ -48,19 +48,6 @@ constexpr WORD kCmdClearSearchHist = 5214;
 constexpr WORD kCmdToggleProxy = 5215;
 constexpr WORD kCmdVipBase = 5230;
 
-constexpr WORD kCmdCtxPlayNow = 5301;
-constexpr WORD kCmdCtxPlayNext = 5302;
-constexpr WORD kCmdCtxAppendQueue = 5303;
-constexpr WORD kCmdCtxFav = 5305;
-constexpr WORD kCmdCtxRemoveFromPl = 5306;
-constexpr WORD kCmdCtxQueueRemove = 5308;
-constexpr WORD kCmdCtxQueueShuffle = 5309;
-constexpr WORD kCmdCtxQueueClear = 5310;
-constexpr WORD kCmdCtxNewPlAdd = 5311;
-constexpr WORD kCmdCtxDownload = 5313;
-constexpr WORD kCmdCtxQueueMoveUp = 5314;
-constexpr WORD kCmdCtxQueueMoveDown = 5315;
-constexpr WORD kCmdCtxAddPlBase = 5400;
 constexpr WORD kCmdPodCountryBase = 5500;
 constexpr WORD kCmdPodBoardBase = 5550;
 constexpr WORD kCmdRadioCountryBase = 5600;
@@ -237,20 +224,6 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: {
       float scale = 96.0f / d2d_.dpi();
       on_lbutton_down(GET_X_LPARAM(lp) * scale, GET_Y_LPARAM(lp) * scale);
-      return 0;
-    }
-    case WM_RBUTTONUP: {
-      if (overlay_ == OverlayMode::Queue) {
-        float scale = 96.0f / d2d_.dpi();
-        float dx = GET_X_LPARAM(lp) * scale;
-        float dy = GET_Y_LPARAM(lp) * scale;
-        auto hit = list_.hit_test(dx, dy);
-        if (hit.index >= 0) {
-          POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-          ClientToScreen(hwnd_, &pt);
-          open_track_context_menu(hit.index, pt);
-        }
-      }
       return 0;
     }
     case WM_MOUSEWHEEL:
@@ -994,13 +967,10 @@ void MainWindow::on_paint() {
 
   bool is_narrow = (w < 720.0f);
   float search_w = is_narrow ? 56.0f : 88.0f;
-  float sec_right = w - 186.0f - search_w - 8.0f;
-  bool can_play_all = (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcasts)
-                          ? (!user_store_.podcast_ep_favs.empty() || !user_store_.podcast_subs.empty())
-                          : !list_.items().empty();
+  float search_right = w - 96.0f;
+  float sec_right = search_right - search_w - 8.0f;
   draw_top_btn(w - 18.0f, 70.0f, L"设置", false);
-  draw_top_btn(w - 96.0f, 82.0f, L"播放全部", true, can_play_all);
-  draw_top_btn(w - 186.0f, search_w, is_narrow ? L"搜索" : L"搜索 (Ctrl+F)", false);
+  draw_top_btn(search_right, search_w, is_narrow ? L"搜索" : L"搜索 (Ctrl+F)", false);
   batch_dl_rc_ = D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
   if (overlay_ == OverlayMode::Lyrics) {
     const TrackItem* cur_tr = player_.current_track();
@@ -1155,7 +1125,17 @@ void MainWindow::on_paint() {
   }
 
   // 底部合一 Dock
-  dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_);
+  bool can_play_cur = false;
+  if (overlay_ == OverlayMode::None) {
+    if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcasts) {
+      can_play_cur = !user_store_.podcast_ep_favs.empty();
+    } else {
+      for (const auto& it : list_.items()) {
+        if (it.kind != "podcast_feed") { can_play_cur = true; break; }
+      }
+    }
+  }
+  dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_, can_play_cur);
 
   // Toast 提示条（顶栏正中，按文案自适应宽度）
   if (!toast_msg_.empty()) {
@@ -1250,22 +1230,12 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
       on_command(kCmdAbout);
       return;
     }
-    if (dip_x >= w - 178.0f && dip_x <= w - 96.0f) {
-      overlay_ = OverlayMode::None;
-      if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcasts) {
-        if (!user_store_.podcast_ep_favs.empty()) player_.play_list(user_store_.podcast_ep_favs, 0);
-        else if (!user_store_.podcast_subs.empty()) open_podcast_feed(user_store_.podcast_subs[0]);
-        return;
-      }
-      if (list_.items().empty()) return;
-      player_.play_list(list_.items(), 0);
-      return;
-    }
     bool is_narrow = (w < 720.0f);
     float search_w = is_narrow ? 56.0f : 88.0f;
-    float search_left = w - 186.0f - search_w;
+    float search_right = w - 96.0f;
+    float search_left = search_right - search_w;
     float sec_right = search_left - 8.0f;
-    if (dip_x >= search_left && dip_x <= w - 186.0f) {
+    if (dip_x >= search_left && dip_x <= search_right) {
       open_search_dialog();
       return;
     }
@@ -1391,8 +1361,25 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     case DockHitAction::TabPodcast: switch_tab(MainTab::Podcast); return;
     case DockHitAction::TabRadio: switch_tab(MainTab::Radio); return;
     case DockHitAction::TabMine: switch_tab(MainTab::Mine); return;
+    case DockHitAction::ToggleFav:
+      if (const auto* cur = player_.current_track()) toggle_track_favorite(*cur);
+      return;
     case DockHitAction::Prev: player_.play_previous(); return;
-    case DockHitAction::PlayPause: player_.toggle_play(); return;
+    case DockHitAction::PlayPause:
+      if (player_.current_track() != nullptr) {
+        player_.toggle_play();
+      } else if (overlay_ == OverlayMode::None) {
+        if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcasts) {
+          if (!user_store_.podcast_ep_favs.empty()) player_.play_list(user_store_.podcast_ep_favs, 0);
+        } else {
+          std::vector<TrackItem> playable;
+          for (const auto& it : list_.items()) {
+            if (it.kind != "podcast_feed") playable.push_back(it);
+          }
+          if (!playable.empty()) player_.play_list(playable, 0);
+        }
+      }
+      return;
     case DockHitAction::Next: player_.play_next(false); return;
     case DockHitAction::Seek:
       if (player_.duration() > 0.1) player_.seek(dhit.seek_ratio * player_.duration());
@@ -1493,25 +1480,38 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   }
   if (lhit.index >= 0 && lhit.index < static_cast<int>(list_.items().size())) {
     const TrackItem& t = list_.items()[static_cast<size_t>(lhit.index)];
-    if (lhit.action == ListHitAction::ToggleFav) {
-      toggle_track_favorite(t);
-    } else if (lhit.action == ListHitAction::MoreAction && overlay_ == OverlayMode::Queue) {
-      POINT pt{static_cast<LONG>(dip_x * d2d_.dpi() / 96.0f),
-               static_cast<LONG>(dip_y * d2d_.dpi() / 96.0f)};
-      ClientToScreen(hwnd_, &pt);
-      open_track_context_menu(lhit.index, pt);
-    } else if (lhit.action == ListHitAction::PlayRow || lhit.action == ListHitAction::MoreAction) {
+    if (lhit.action == ListHitAction::ToggleQueue) {
+      if (overlay_ == OverlayMode::Queue) {
+        player_.remove_from_queue(lhit.index);
+        list_.set_items(user_store_.queue, false);
+        invalidate();
+      } else if (t.kind == "podcast_feed") {
+        open_podcast_feed({t.rid.empty() ? t.url : t.rid, t.title, t.category.empty() ? "播客" : t.category, t.url, t.pic, t.source});
+      } else {
+        player_.enqueue_next(t);
+        invalidate();
+      }
+    } else if (lhit.action == ListHitAction::PlayRow) {
       if (t.kind == "podcast_feed") {
         open_podcast_feed({t.rid.empty() ? t.url : t.rid, t.title, t.category.empty() ? "播客" : t.category, t.url, t.pic, t.source});
       } else {
         auto cur = player_.current_track();
-        if (cur && cur->canonical_key() == t.canonical_key() && player_.is_playing()) {
-          overlay_ = OverlayMode::Lyrics;
-          invalidate();
+        if (cur && cur->canonical_key() == t.canonical_key()) {
+          if (player_.is_playing()) {
+            overlay_ = OverlayMode::Lyrics;
+            invalidate();
+          } else {
+            player_.play();
+          }
         } else if (overlay_ == OverlayMode::Queue) {
           player_.play_index(lhit.index);
+        } else if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcasts) {
+          const auto& eps = user_store_.podcast_ep_favs;
+          int ep_idx = (lhit.index >= 0 && lhit.index < static_cast<int>(eps.size())) ? lhit.index : 0;
+          if (!eps.empty()) player_.play_list(eps, ep_idx);
+          else player_.play_now_top(t);
         } else {
-          player_.play_now_top(t);
+          player_.play_list(list_.items(), lhit.index);
         }
       }
     }
@@ -2249,22 +2249,6 @@ void MainWindow::open_radio_country_menu(POINT screen_pt) {
 
 
 
-void MainWindow::open_track_context_menu(int idx, POINT screen_pt) {
-  if (overlay_ != OverlayMode::Queue || idx < 0 || idx >= static_cast<int>(list_.items().size())) return;
-  ctx_track_index_ = idx;
-  HMENU menu = CreatePopupMenu();
-  AppendMenuW(menu, MF_STRING, kCmdCtxPlayNow, L"立即播放");
-  if (idx > 0) AppendMenuW(menu, MF_STRING, kCmdCtxQueueMoveUp, L"上移一位");
-  if (idx + 1 < static_cast<int>(list_.items().size())) AppendMenuW(menu, MF_STRING, kCmdCtxQueueMoveDown, L"下移一位");
-  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, kCmdCtxQueueRemove, L"从队列移除");
-  AppendMenuW(menu, MF_STRING, kCmdCtxQueueShuffle, L"打乱");
-  AppendMenuW(menu, MF_STRING, kCmdCtxQueueClear, L"清空");
-  SetForegroundWindow(hwnd_);
-  TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_TOPALIGN, screen_pt.x, screen_pt.y, 0, hwnd_, nullptr);
-  DestroyMenu(menu);
-}
-
 void MainWindow::on_command(WORD id) {
   if (id == 4001) { player_.play(); return; }
   if (id == 4002) { player_.pause(); return; }
@@ -2511,124 +2495,11 @@ void MainWindow::on_command(WORD id) {
         show_toast("歌单已删除", false);
       }
       break;
-    case kCmdCtxPlayNow:
-      if (ctx_track_index_ >= 0 && ctx_track_index_ < static_cast<int>(list_.items().size())) {
-        const TrackItem& t = list_.items()[static_cast<size_t>(ctx_track_index_)];
-        if (t.kind == "podcast_feed") {
-          open_podcast_feed({t.rid.empty() ? t.url : t.rid, t.title, t.category.empty() ? "播客" : t.category, t.url, t.pic, t.source});
-        } else if (overlay_ == OverlayMode::Queue) {
-          player_.play_index(ctx_track_index_);
-        } else {
-          player_.play_now_top(t);
-        }
-      }
-      break;
-    case kCmdCtxPlayNext:
-      if (ctx_track_index_ >= 0 && ctx_track_index_ < static_cast<int>(list_.items().size()))
-        player_.play_next_in_queue(list_.items()[static_cast<size_t>(ctx_track_index_)]);
-      break;
-    case kCmdCtxAppendQueue:
-      if (ctx_track_index_ >= 0 && ctx_track_index_ < static_cast<int>(list_.items().size()))
-        player_.append_to_queue(list_.items()[static_cast<size_t>(ctx_track_index_)]);
-      break;
-    case kCmdCtxFav:
-      if (ctx_track_index_ >= 0 && ctx_track_index_ < static_cast<int>(list_.items().size())) {
-        toggle_track_favorite(list_.items()[static_cast<size_t>(ctx_track_index_)]);
-      }
-      break;
-    case kCmdCtxRemoveFromPl:
-      if (!active_playlist_id_.empty() && ctx_track_index_ >= 0 &&
-          ctx_track_index_ < static_cast<int>(list_.items().size())) {
-        user_store_.remove_from_playlist(
-            active_playlist_id_,
-            list_.items()[static_cast<size_t>(ctx_track_index_)].canonical_key());
-        load_mine();
-        show_toast("已从歌单移除", false);
-      }
-      break;
-    case kCmdCtxQueueRemove:
-      if (overlay_ == OverlayMode::Queue && ctx_track_index_ >= 0) {
-        player_.remove_from_queue(ctx_track_index_);
-        list_.set_items(user_store_.queue, false);
-        invalidate();
-      }
-      break;
-    case kCmdCtxQueueMoveUp:
-      if (overlay_ == OverlayMode::Queue && ctx_track_index_ > 0) {
-        player_.move_queue_item(ctx_track_index_, ctx_track_index_ - 1);
-        list_.set_items(user_store_.queue, false);
-        invalidate();
-      }
-      break;
-    case kCmdCtxQueueMoveDown:
-      if (overlay_ == OverlayMode::Queue && ctx_track_index_ >= 0 &&
-          ctx_track_index_ + 1 < static_cast<int>(user_store_.queue.size())) {
-        player_.move_queue_item(ctx_track_index_, ctx_track_index_ + 1);
-        list_.set_items(user_store_.queue, false);
-        invalidate();
-      }
-      break;
-    case kCmdCtxDownload:
-      if (summary_.can_write_library() && ctx_track_index_ >= 0 && ctx_track_index_ < static_cast<int>(list_.items().size())) {
-        TrackItem t = list_.items()[static_cast<size_t>(ctx_track_index_)];
-        if (t.is_downloadable()) {
-          AudioQuality q = user_store_.quality;
-          show_toast("开始下载：" + t.title, false);
-          run_bg_task([this, t, q]() -> std::function<void()> {
-            MuzikoClient cli;
-            std::string saved, err;
-            bool ok = cli.download_track(t, q, saved, err);
-            return [this, ok, err, title = t.title]() {
-              show_toast(ok ? ("下载完成：" + title) : ("下载失败：" + err), !ok);
-              if (ok) {
-                tab_loaded(MainTab::Library) = false;
-                if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
-              }
-            };
-          });
-        }
-      }
-      break;
-    case kCmdCtxQueueShuffle:
-      player_.shuffle_queue();
-      if (overlay_ == OverlayMode::Queue) {
-        list_.set_items(user_store_.queue, false);
-        invalidate();
-      }
-      break;
-    case kCmdCtxQueueClear:
-      player_.clear_queue();
-      if (overlay_ == OverlayMode::Queue) {
-        list_.set_items(user_store_.queue);
-        invalidate();
-      }
-      break;
-    case kCmdCtxNewPlAdd:
-      if (ctx_track_index_ >= 0 && ctx_track_index_ < static_cast<int>(list_.items().size())) {
-        TrackItem target = list_.items()[static_cast<size_t>(ctx_track_index_)];
-        std::string name;
-        if (dialogs::prompt_text(hwnd_, L"加入歌单", L"输入新歌单名称，创建并将「" + utf8_to_wide(target.title) + L"」加入", "", false, name, false, L"新歌单名称") && !name.empty()) {
-          std::string pid = user_store_.create_playlist(name);
-          if (!pid.empty()) {
-            user_store_.add_to_playlist(pid, target);
-            show_toast("已加入歌单：" + name, false);
-          }
-        }
-      }
-      break;
     default:
       if (summary_.remote_user.empty() && id >= kCmdVipBase && id < kCmdVipBase + 32) {
         auto vip_sources = summary_.vip_sources();
         size_t v_idx = static_cast<size_t>(id - kCmdVipBase);
         if (v_idx < vip_sources.size()) prompt_platform_vip(vip_sources[v_idx]);
-      } else if (id >= kCmdCtxAddPlBase && id < kCmdCtxAddPlBase + 20 &&
-                 ctx_track_index_ >= 0 && ctx_track_index_ < static_cast<int>(list_.items().size())) {
-        size_t p_idx = static_cast<size_t>(id - kCmdCtxAddPlBase);
-        if (p_idx < user_store_.playlists.size()) {
-          user_store_.add_to_playlist(user_store_.playlists[p_idx].id,
-                                    list_.items()[static_cast<size_t>(ctx_track_index_)]);
-          show_toast("已加入歌单：" + user_store_.playlists[p_idx].name, false);
-        }
       }
       break;
   }
