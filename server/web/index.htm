@@ -248,7 +248,7 @@
     -webkit-backdrop-filter: blur(18px) saturate(140%);
     backdrop-filter: blur(18px) saturate(140%);
   }
-  header.is-booting::after {
+  header.is-loading::after {
     content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: 38%;
     background: linear-gradient(90deg, transparent, var(--accent), transparent);
     animation: loadBar 1.15s ease-in-out infinite; pointer-events: none;
@@ -578,11 +578,6 @@
     box-shadow: var(--shadow-sm);
     contain: layout style;
   }
-  .list-surface.is-loading::before {
-    content: ''; position: absolute; left: 0; top: 0; z-index: 2; height: 2px; width: 38%;
-    background: linear-gradient(90deg, transparent, var(--accent), transparent);
-    animation: loadBar 1.15s ease-in-out infinite; pointer-events: none;
-  }
   @keyframes loadBar { 0% { transform: translateX(-100%); } 100% { transform: translateX(360%); } }
   .list { display: flex; flex-direction: column; gap: 2px; }
   .list > .row { transition: opacity 0.16s ease; }
@@ -595,7 +590,8 @@
   .skel-line { height: 12px; border-radius: 6px; width: 58%; }
   .skel-line.sm { height: 10px; width: 34%; opacity: 0.72; }
   @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  .load-hint { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 12px; margin-bottom: 4px; border-radius: 12px; background: var(--accent-soft); color: var(--text-2); font-size: 12.5px; animation: panelIn 0.16s var(--ease); }
+  .load-hint { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 6; max-width: calc(100% - 20px); display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); color: var(--text-2); font-size: 12.5px; white-space: nowrap; }
+  body.has-toast header .load-hint { opacity: 0; pointer-events: none; }
   .empty.is-err { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 54px 24px; }
   .err-ico { width: 38px; height: 38px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; }
 
@@ -772,19 +768,6 @@
   mark { background: var(--accent-soft); color: inherit; border-radius: 3px; padding: 0 1px; }
   .pl-pick-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; max-height: 220px; overflow-y: auto; }
 
-  .offline-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 9px 14px;
-    margin-bottom: 14px;
-    border-radius: 14px;
-    background: var(--accent-soft);
-    color: var(--text-2);
-    font-size: 13px;
-    line-height: 1.45;
-  }
   .empty {
     grid-column: 1 / -1;
     text-align: center;
@@ -1535,7 +1518,7 @@
 
   .toast {
     position: fixed;
-    top: calc(18px + var(--safe-t));
+    top: calc(12px + var(--safe-t));
     left: 50%;
     transform: translateX(-50%);
     background: var(--chip-active-bg);
@@ -1624,10 +1607,6 @@
 </header>
 
 <main>
-  <div class="offline-bar" id="offlineBar" style="display:none" role="status">
-    <span id="offlineText"></span>
-    <button type="button" class="btn btn-secondary btn-sm" id="btnOfflineRetry" data-en="Retry">重试</button>
-  </div>
   <!-- 1. 曲库 -->
   <section class="panel" id="panel-library">
     <div class="section-head">
@@ -1666,7 +1645,7 @@
       </div>
       <button class="btn btn-primary btn-lg" type="submit" id="btnSearch" data-en="Search">搜索</button>
     </form>
-    <div class="chips-wrap" id="boardTabsWrap">
+    <div class="chips-wrap" id="boardTabsWrap" style="display:none">
       <button type="button" class="chips-arrow left" id="boardScrollLeft" aria-label="向左滚动"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
       <div class="chips" id="boardTabs"></div>
       <button type="button" class="chips-arrow right" id="boardScrollRight" aria-label="向右滚动"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
@@ -1696,7 +1675,7 @@
         </div>
         <button class="btn btn-primary btn-lg" type="submit" id="btnDiscoverPodcast" title="搜索播客或粘贴地址收藏" data-en-title="Search podcasts or paste URL to subscribe" data-en="Search">搜索</button>
       </form>
-      <div class="chips-wrap" id="podcastBoardWrap">
+      <div class="chips-wrap" id="podcastBoardWrap" style="display:none">
         <button type="button" class="chips-arrow left" id="podcastBoardLeft" aria-label="向左滚动"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
         <div class="chips" id="podcastBoardTabs"></div>
         <button type="button" class="chips-arrow right" id="podcastBoardRight" aria-label="向右滚动"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
@@ -1722,7 +1701,7 @@
       </div>
       <button class="btn btn-primary btn-lg" type="submit" id="btnDiscoverRadio" title="搜索电台或粘贴地址收藏" data-en-title="Search radio or paste URL to save" data-en="Search">搜索</button>
     </form>
-    <div class="chips-wrap" id="radioBoardWrap">
+    <div class="chips-wrap" id="radioBoardWrap" style="display:none">
       <button type="button" class="chips-arrow left" id="radioBoardLeft" aria-label="向左滚动"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
       <div class="chips" id="radioBoardTabs"></div>
       <button type="button" class="chips-arrow right" id="radioBoardRight" aria-label="向右滚动"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
@@ -2302,53 +2281,76 @@
   let toastTimer = null;
   const listLoadTimers = new WeakMap();
   const SKEL_HTML = '<div class="skel-row"><div class="skel-art"></div><div class="skel-lines"><div class="skel-line"></div><div class="skel-line sm"></div></div></div>'.repeat(6);
+  const headerBarState = { t: null, shownAt: 0 };
+  function syncHeaderBar(on) {
+    if (!hdrEl) return;
+    clearTimeout(headerBarState.t); headerBarState.t = null;
+    if (on) {
+      if (headerBarState.shownAt) { hdrEl.classList.add('is-loading'); return; }
+      headerBarState.t = setTimeout(() => { headerBarState.t = null; headerBarState.shownAt = Date.now(); hdrEl.classList.add('is-loading'); }, 1000);
+    } else if (!headerBarState.shownAt) {
+      hdrEl.classList.remove('is-loading');
+    } else {
+      const wait = Math.max(0, 1000 - (Date.now() - headerBarState.shownAt));
+      headerBarState.shownAt = 0;
+      if (!wait) hdrEl.classList.remove('is-loading');
+      else headerBarState.t = setTimeout(() => { headerBarState.t = null; hdrEl.classList.remove('is-loading'); }, wait);
+    }
+  }
+  function showSlowHint(box) {
+    const hdr = document.querySelector('header .header-inner');
+    if (!hdr) return;
+    hdr.querySelector('.load-hint')?.remove();
+    const bar = document.createElement('div');
+    bar.className = 'load-hint';
+    bar.innerHTML = '<span>' + htmlText(tr('网络较慢', 'Slow')) + '</span>';
+    const b = document.createElement('button'); b.type = 'button';
+    b.className = 'btn btn-secondary btn-sm'; b.textContent = tr('取消', 'Cancel'); b.onclick = () => cancelListLoading(box);
+    bar.appendChild(b); hdr.appendChild(bar);
+  }
   function clearListLoading(box, animate) {
     if (!box) return;
     clearTimeout(listLoadTimers.get(box)); listLoadTimers.delete(box);
-    const surf = box.closest('.list-surface'), was = surf && surf.classList.contains('is-loading');
-    if (surf && !(box.id === 'localList' && (libraryScanning || scanBarTimer))) surf.classList.remove('is-loading');
+    const was = !!box.dataset.loading;
+    delete box.dataset.loading;
+    const active = !!box.closest('.panel.active');
+    if (active && !(box.id === 'localList' && libraryScanning)) syncHeaderBar(false);
     box.classList.remove('is-loading-cached');
-    box.querySelector('.load-hint')?.remove();
+    if (active) document.querySelector('header .load-hint')?.remove();
     if (animate && was) { box.classList.remove('fade-in'); requestAnimationFrame(() => box.classList.add('fade-in')); }
   }
-  function setListLoading(box, msg, retry, replace) {
+  function cancelListLoading(box) {
+    if (!box) return;
+    if (box.id === 'onlineList') { if (onlineRequest) { onlineRequest.abort(); onlineRequest = null; } }
+    else if (box.id === 'podcastList') { if (podcastRequest) { podcastRequest.abort(); podcastRequest = null; } beginPodcastSession(); }
+    else if (box.id === 'radioList') { beginRadioSession(); }
+    clearListLoading(box);
+    if (!box.querySelector('.row')) renderListError(box, tr('已取消加载', 'Loading cancelled'));
+  }
+  function setListLoading(box, replace) {
     if (!box) return;
     clearListLoading(box);
-    const surf = box.closest('.list-surface');
-    if (surf) surf.classList.add('is-loading');
+    box.dataset.loading = '1';
+    if (box.closest('.panel.active')) syncHeaderBar(true);
     const cached = !replace && !!box.querySelector('.row');
     if (cached) box.classList.add('is-loading-cached');
     else box.innerHTML = SKEL_HTML;
-    const isNetworkList = box.id === 'onlineList' || box.id === 'podcastList' || box.id === 'radioList';
-    if (!isNetworkList) return;
+    if (box.id !== 'onlineList' && box.id !== 'podcastList' && box.id !== 'radioList') return;
     listLoadTimers.set(box, setTimeout(() => {
-      if (!surf || !surf.classList.contains('is-loading') || !box.closest('.panel.active') || box.querySelector('.load-hint')) return;
-      const bar = document.createElement('div');
-      bar.className = 'load-hint';
-      bar.innerHTML = '<span>' + htmlText(tr('网络较慢，仍在加载...', 'Taking longer than usual...')) + '</span>';
-      if (retry) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-primary btn-sm'; b.textContent = tr('重试', 'Retry'); b.onclick = retry; bar.appendChild(b); }
-      box.prepend(bar);
-    }, 2600));
+      if (box.dataset.loading && box.closest('.panel.active')) showSlowHint(box);
+    }, 5000));
   }
-  function renderListError(box, msg, retry) {
+  function renderListError(box, msg, isErr) {
     if (!box) return;
     clearListLoading(box);
     (box.dataset.actions || '').split(',').filter(Boolean).forEach((id) => setActionVisible(id, false));
     box.innerHTML = '';
     const wrap = document.createElement('div');
-    wrap.className = 'empty' + (retry ? ' is-err' : '');
-    if (retry) wrap.innerHTML = '<div class="err-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><circle cx="12" cy="16" r="0.8" fill="currentColor"/></svg></div>';
+    wrap.className = 'empty' + (isErr ? ' is-err' : '');
+    if (isErr) wrap.innerHTML = '<div class="err-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><circle cx="12" cy="16" r="0.8" fill="currentColor"/></svg></div>';
     const text = document.createElement('div');
     text.textContent = msg;
     wrap.appendChild(text);
-    if (retry) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn btn-primary';
-      btn.textContent = tr('重试', 'Retry');
-      btn.onclick = retry;
-      wrap.appendChild(btn);
-    }
     box.appendChild(wrap);
   }
 
@@ -2357,21 +2359,14 @@
     el.textContent = msg;
     el.className = 'toast' + (isErr ? ' error' : '');
     el.style.display = 'block';
+    document.body.classList.add('has-toast');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.style.display = 'none'; }, 2400);
+    toastTimer = setTimeout(() => { el.style.display = 'none'; document.body.classList.remove('has-toast'); }, (isErr || String(msg).length >= 20) ? 3500 : 2000);
   }
 
-  function setOffline(on, message) {
+  function setOffline(on) {
     state.offline = !!on;
-    const bar = $('offlineBar');
-    if (!bar) return;
-    if (on) {
-      $('offlineText').textContent = message || tr('服务连接中断：当前仅显示本机收藏、历史与歌单', 'Offline: showing local favorites, history and playlists only');
-      $('btnOfflineRetry').textContent = tr('重试', 'Retry');
-      bar.style.display = 'flex';
-    } else {
-      bar.style.display = 'none';
-    }
+    if (on) { syncHeaderBar(false); document.querySelector('header .load-hint')?.remove(); }
   }
 
   let kbdNav = false;
@@ -2599,7 +2594,7 @@
     if (persist) { try { saveLocalValue('tab', tabName); } catch (_) {} }
     document.querySelectorAll('.tab-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tabName));
     document.querySelectorAll('.panel').forEach((p) => { const on = p.id === 'panel-' + tabName; p.classList.toggle('active', on); p.classList.toggle('panel-anim', on && !!prevTab && !sameTab); });
-    if (!sameTab) { if (document.activeElement?.closest?.('.field-wrap')) document.activeElement.blur(); window.scrollTo(0, tabScroll[tabName] || 0); syncHeaderScroll(); }
+    if (!sameTab) { document.querySelector('header .load-hint')?.remove(); const activePanel = $('panel-' + tabName); syncHeaderBar((tabName === 'library' && libraryScanning) || !!activePanel?.querySelector('[data-loading]')); if (document.activeElement?.closest?.('.field-wrap')) document.activeElement.blur(); window.scrollTo(0, tabScroll[tabName] || 0); syncHeaderScroll(); }
     if (tabName === 'library') {
       if (!localView) void ensureLocalView();
       else if (sameTab && persist) {
@@ -3331,17 +3326,7 @@
 
   const LOCAL_PAGE_SIZE = 120;
   let localView, libraryCount = 0, libraryScanning = false, dirsRevision, dirsRequest, localObserver, scanTimer;
-  let scanBarSince = 0, scanBarTimer = null;
-  function syncLocalScanBar(on) {
-    const surf = $('localList') && $('localList').closest('.list-surface');
-    if (!surf) return;
-    clearTimeout(scanBarTimer); scanBarTimer = null;
-    if (on) { scanBarSince = scanBarSince || Date.now(); surf.classList.add('is-loading'); return; }
-    if (!scanBarSince) return;
-    const wait = Math.max(0, 1000 - (Date.now() - scanBarSince));
-    scanBarSince = 0;
-    scanBarTimer = setTimeout(() => { scanBarTimer = null; surf.classList.remove('is-loading'); }, wait);
-  }
+  const syncLocalScanBar = (on) => syncHeaderBar(!!on && state.activeTab === 'library');
   let localDir = '', localDirs = [], localDirCounts = null;
   function localTracks(data) {
     return (data.list || []).map((t) => Object.assign(t, { kind: 'library' }));
@@ -3462,7 +3447,7 @@
   async function refreshLocal(view = beginLocalView(), quiet = false) {
     if (view !== localView) return;
     const all = !view.q && !view.dir;
-    if (!view.ready && !quiet) setListLoading($('localList'), tr('正在加载曲库...', 'Loading library...'), () => refreshLocal());
+    if (!view.ready && !quiet) setListLoading($('localList'));
     try {
       const data = await apiReq('/api/library', 'POST', { q: view.q, dir: view.dir, limit: LOCAL_PAGE_SIZE, dirs: all, lang: IS_ZH ? 'zh' : 'en' });
       if (view !== localView) return;
@@ -3492,7 +3477,7 @@
     } catch (err) {
       if (view !== localView) return;
       syncLocalScanBar(false);
-      renderListError($('localList'), formatApiError(err, tr('加载曲库', 'Load library')), () => refreshLocal());
+      renderListError($('localList'), formatApiError(err, tr('加载曲库', 'Load library')), true);
       $('libMeta').textContent = '—';
     }
   }
@@ -3609,6 +3594,7 @@
       };
       box.appendChild(btn);
     });
+    if ($('boardTabsWrap')) $('boardTabsWrap').style.display = box.childElementCount ? '' : 'none';
     box.scrollLeft = prevScroll;
     requestAnimationFrame(syncBoardArrows);
   }
@@ -3666,14 +3652,14 @@
 
   let onlineRequest = null, boardOffset = 0, boardPage = null, boardsRequest;
   async function ensureBoardsLoaded() {
-    if (!boardsRequest && !state.boardTracks.length) setListLoading($('onlineList'), tr('正在加载榜单...', 'Loading chart...'), ensureBoardsLoaded);
+    if (!boardsRequest && !state.boardTracks.length) setListLoading($('onlineList'));
     // first=1：目录与首个榜单首页一次取回，首屏少一次往返。
     const request = boardsRequest || (boardsRequest = apiGet('/api/boards?first=1&limit=30'));
     try {
       const data = await request;
       state.boards = data.list || [];
-      if (state.activeTab !== 'online' || state.onlineMode !== 'board') { renderBoardTabs(); return; }
-      if (state.activeBoard || !state.boards.length) { renderBoardTabs(); return; }
+      if (state.activeTab !== 'online' || state.onlineMode !== 'board') { clearListLoading($('onlineList')); renderBoardTabs(); return; }
+      if (state.activeBoard || !state.boards.length) { renderBoardTabs(); renderOnlineList(); return; }
       if (Array.isArray(data.tracks) && data.board && (!state.onlineSource || data.board.source === state.onlineSource)) {
         const request2 = beginOnline('board');
         state.activeBoard = data.board.id || state.boards[0].id;
@@ -3686,7 +3672,8 @@
       }
     } catch (err) {
       if (boardsRequest === request) boardsRequest = null;
-      if (state.activeTab === 'online' && state.onlineMode === 'board') renderListError($('onlineList'), formatApiError(err, tr('榜单加载', 'Chart load')), ensureBoardsLoaded);
+      if (state.activeTab === 'online' && state.onlineMode === 'board') renderListError($('onlineList'), formatApiError(err, tr('榜单加载', 'Chart load')), true);
+      else clearListLoading($('onlineList'));
     }
   }
   function beginOnline(mode) {
@@ -3723,7 +3710,7 @@
     state.boardHasMore = false;
     renderBoardTabs();
     updateLoadMore();
-    setListLoading($('onlineList'), tr('正在加载榜单...', 'Loading chart...'), () => loadBoardTracks(id));
+    setListLoading($('onlineList'));
     try {
       const data = await apiGet('/api/board?id=' + encodeURIComponent(id) + '&limit=30&offset=0', request.signal);
       if (request !== onlineRequest) return;
@@ -3733,7 +3720,7 @@
       renderOnlineList();
     } catch (err) {
       if (request !== onlineRequest) return;
-      renderListError($('onlineList'), formatApiError(err, tr('榜单加载', 'Chart load')), () => loadBoardTracks(id));
+      renderListError($('onlineList'), formatApiError(err, tr('榜单加载', 'Chart load')), true);
     }
   }
   async function loadMoreBoard() {
@@ -4242,7 +4229,7 @@
     if (podcastRequest) podcastRequest.abort();
     const request = podcastRequest = new AbortController();
     state.podcastEpisodes = [];
-    setListLoading($('podcastList'), tr('正在加载节目...', 'Loading episodes...'), () => loadPodcastEpisodes(feed, autoplay, reqSession), true);
+    setListLoading($('podcastList'), true);
     setActionVisible('btnPlayAllPodcast', false);
     try {
       const q = 'url=' + encodeURIComponent(feed.url) + '&name=' + encodeURIComponent(feed.name || '');
@@ -4266,7 +4253,7 @@
       }
     } catch (err) {
       if (request !== podcastRequest || reqSession !== podcastSessionSeq || state.podcastView !== 'episodes') return;
-      renderListError($('podcastList'), formatApiError(err, tr('节目加载', 'Episodes load')), () => loadPodcastEpisodes(feed, autoplay, reqSession));
+      renderListError($('podcastList'), formatApiError(err, tr('节目加载', 'Episodes load')), true);
     }
   }
   async function loadPodcastBoard(genre) {
@@ -4287,7 +4274,7 @@
     renderPodcastNav();
     setActionVisible('btnPlayAllPodcast', false);
     state.podcastList = [];
-    setListLoading($('podcastList'), tr('正在加载榜单...', 'Loading charts...'), () => loadPodcastBoard(genre));
+    setListLoading($('podcastList'));
     const request = podcastBoardRequest = new AbortController();
     try {
       const qs = 'country=' + encodeURIComponent(state.podcastCountry || 'cn') + '&genre=' + encodeURIComponent(state.podcastBoard) + '&limit=50';
@@ -4301,7 +4288,7 @@
       renderPodcastFeedList();
     } catch (err) {
       if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc || state.podcastView !== 'feeds') return;
-      renderListError($('podcastList'), formatApiError(err, tr('榜单加载', 'Chart load')), () => loadPodcastBoard(genre));
+      renderListError($('podcastList'), formatApiError(err, tr('榜单加载', 'Chart load')), true);
     } finally {
       if (request === podcastBoardRequest) podcastBoardRequest = null;
     }
@@ -4354,7 +4341,7 @@
     state.podcastList = [];
     renderPodcastBoards();
     renderPodcastNav();
-    setListLoading($('podcastList'), tr('正在搜索...', 'Searching...'), () => searchPodcasts(q));
+    setListLoading($('podcastList'));
     setActionVisible('btnPlayAllPodcast', false);
     const request = podcastBoardRequest = new AbortController();
     try {
@@ -4366,7 +4353,7 @@
       renderPodcastBoards();
       if (!state.podcastList.length) {
         if (incomplete.length) {
-          renderListError($('podcastList'), tr('搜索上游暂不可用（' + incomplete.join('、') + '）', 'Search upstream unavailable (' + incomplete.join(', ') + ')'), () => searchPodcasts(q));
+          renderListError($('podcastList'), tr('搜索上游暂不可用（' + incomplete.join('、') + '）', 'Search upstream unavailable (' + incomplete.join(', ') + ')'), true);
         } else {
           renderListError($('podcastList'), tr('未找到与「' + q + '」匹配的播客', 'No podcasts matched ' + q));
         }
@@ -4378,7 +4365,7 @@
       }
     } catch (err) {
       if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc || state.podcastView !== 'feeds') return;
-      renderListError($('podcastList'), formatApiError(err, tr('搜索', 'Search')), () => searchPodcasts(q));
+      renderListError($('podcastList'), formatApiError(err, tr('搜索', 'Search')), true);
     }
   }
   const podcastHist = historyStore(PODCAST_HIST_KEY, 'podcastDiscoverInput', (kw) => searchPodcasts(kw));
@@ -4611,7 +4598,7 @@
     state.radioList = [];
     if ($('radioMeta')) $('radioMeta').textContent = tr('加载中...', 'Loading...');
     setActionVisible('btnPlayAllRadio', false);
-    setListLoading($('radioList'), tr('正在加载电台榜单...', 'Loading stations...'), () => loadRadioBoard(id, searchQ));
+    setListLoading($('radioList'));
     const request = radioBoardRequest = new AbortController();
     try {
       const meta = feedMeta('radio', activeSrc);
@@ -4634,7 +4621,7 @@
     } catch (err) {
       if (session !== radioSessionSeq || request !== radioBoardRequest || state.radioSourceFilter !== activeSrc) return;
       if ($('radioMeta')) $('radioMeta').textContent = tr('0 个电台', '0 stations');
-      renderListError($('radioList'), formatApiError(err, tr('榜单加载', 'Chart load')), () => loadRadioBoard(id, searchQ));
+      renderListError($('radioList'), formatApiError(err, tr('榜单加载', 'Chart load')), true);
     } finally {
       if (request === radioBoardRequest) radioBoardRequest = null;
     }
@@ -4684,7 +4671,7 @@
     renderRadioBoards();
     if ($('radioMeta')) $('radioMeta').textContent = tr('搜索中...', 'Searching...');
     setActionVisible('btnPlayAllRadio', false);
-    setListLoading($('radioList'), tr('正在搜索电台...', 'Searching stations...'), () => searchRadios(q));
+    setListLoading($('radioList'));
     const request = radioBoardRequest = new AbortController();
     const btn = $('btnDiscoverRadio');
     if (btn) btn.textContent = tr('搜索中', 'Searching');
@@ -4704,7 +4691,7 @@
     } catch (err) {
       if (session !== radioSessionSeq || request !== radioBoardRequest || state.radioSourceFilter !== regionId || state.radioListMode !== 'search') return;
       if ($('radioMeta')) $('radioMeta').textContent = tr('0 个电台', '0 stations');
-      renderListError($('radioList'), formatApiError(err, tr('搜索', 'Search')), () => searchRadios(q));
+      renderListError($('radioList'), formatApiError(err, tr('搜索', 'Search')), true);
     } finally {
       if (session === radioSessionSeq && request === radioBoardRequest && btn) btn.textContent = tr('搜索', 'Search');
     }
@@ -6067,7 +6054,7 @@
     if (!hasSource('radio')) return;
     if (!radiosLoaded && !radioLoadPromise) {
       if (state.activeTab === 'radio' && !feedIsRemote('radio', state.radioSourceFilter)) {
-        setListLoading($('radioList'), tr('正在加载电台...', 'Loading stations...'), () => ensureRadiosLoaded());
+        setListLoading($('radioList'));
       }
       radioLoadPromise = apiGet('/api/radios?lang=' + (IS_ZH ? 'zh' : 'en'), undefined, getApiTimeoutMs()).then((d) => {
         if (!Array.isArray(d.list) && d.list !== null) throw new Error(tr('响应格式不正确', 'Invalid response format'));
@@ -6087,7 +6074,7 @@
       }
     } catch (err) {
       if (state.activeTab === 'radio' && !feedIsRemote('radio', state.radioSourceFilter)) {
-        renderListError($('radioList'), formatApiError(err, tr('精选电台加载', 'Featured stations load')), () => ensureRadiosLoaded());
+        renderListError($('radioList'), formatApiError(err, tr('精选电台加载', 'Featured stations load')), true);
       }
     }
   }
@@ -6097,7 +6084,7 @@
     if (!hasSource('podcast')) return;
     if (!podcastFeedsLoaded && !podcastFeedPromise) {
       if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter) && state.podcastView !== 'episodes') {
-        setListLoading($('podcastList'), tr('正在加载播客...', 'Loading podcasts...'), () => ensurePodcastFeedsLoaded());
+        setListLoading($('podcastList'));
       }
       podcastFeedPromise = apiGet('/api/podcasts', undefined, getApiTimeoutMs()).then((d) => {
         if (!Array.isArray(d.list) && d.list !== null) throw new Error(tr('响应格式不正确', 'Invalid response format'));
@@ -6117,7 +6104,7 @@
       }
     } catch (err) {
       if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter) && state.podcastView !== 'episodes') {
-        renderListError($('podcastList'), formatApiError(err, tr('精选播客加载', 'Featured podcasts load')), () => ensurePodcastFeedsLoaded());
+        renderListError($('podcastList'), formatApiError(err, tr('精选播客加载', 'Featured podcasts load')), true);
       }
     }
   }
@@ -6219,7 +6206,7 @@
   }
 
   async function loadInitial() {
-    const bootTimer = setTimeout(() => { if (hdrEl) hdrEl.classList.add('is-booting'); }, 3000);
+    syncHeaderBar(true);
     try {
       const health = await apiGet('/api/health?lang=' + (IS_ZH ? 'zh' : 'en'), undefined, 10000);
       state.currentUser = health.user || '';
@@ -6246,8 +6233,7 @@
       if (state.activeTab !== 'mine') switchTab('mine');
       showToast(formatApiError(err, tr('连接服务', 'Connect')), true);
     } finally {
-      clearTimeout(bootTimer);
-      if (hdrEl) hdrEl.classList.remove('is-booting');
+      syncHeaderBar(false);
     }
   }
   const whenIdle = (fn) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 2500 }) : setTimeout(fn, 400));
@@ -6628,7 +6614,7 @@
     state.searchIncomplete = [];
     renderBoardTabs();
     updateLoadMore();
-    setListLoading($('onlineList'), tr('正在搜索...', 'Searching...'), () => $('searchForm').dispatchEvent(new Event('submit', { cancelable: true })));
+    setListLoading($('onlineList'));
     const btn = $('btnSearch');
     btn.textContent = tr('搜索中', 'Searching');
     try {
@@ -6642,13 +6628,13 @@
         const names = incomplete.map((s) => srcNames[s] || s).join('、');
         setActionVisible('btnPlayAllOnline', false);
         setActionVisible('btnDownloadOnline', false);
-        renderListError($('onlineList'), tr('搜索上游暂不可用（' + names + '）', 'Search upstream unavailable (' + names + ')'), () => $('searchForm').dispatchEvent(new Event('submit', { cancelable: true })));
+        renderListError($('onlineList'), tr('搜索上游暂不可用（' + names + '）', 'Search upstream unavailable (' + names + ')'), true);
         return;
       }
       renderOnlineList();
     } catch (err) {
       if (request !== onlineRequest) return;
-      renderListError($('onlineList'), formatApiError(err, tr('搜索', 'Search')), () => $('searchForm').dispatchEvent(new Event('submit', { cancelable: true })));
+      renderListError($('onlineList'), formatApiError(err, tr('搜索', 'Search')), true);
     } finally {
       if (request === onlineRequest) btn.textContent = tr('搜索', 'Search');
     }
@@ -7199,7 +7185,6 @@
   if ($('boardScrollRight')) $('boardScrollRight').onclick = () => { $('boardTabs').scrollBy({ left: 280, behavior: 'smooth' }); };
   window.addEventListener('resize', () => { closeRegionPopover(); syncBoardArrows(); syncPodcastArrows(); syncRadioArrows(); syncMineArrows(); }, { passive: true });
 
-  if ($('btnOfflineRetry')) $('btnOfflineRetry').onclick = () => { setOffline(false); loadInitial(); };
   window.addEventListener('offline', () => setOffline(true));
   window.addEventListener('online', () => { if (state.offline) loadInitial(); });
 
