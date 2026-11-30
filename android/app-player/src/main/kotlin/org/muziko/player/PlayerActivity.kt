@@ -182,6 +182,7 @@ class PlayerActivity : Activity() {
     private var downloadLastErr = ""
 
     private val loadedTabs = HashSet<String>()
+    private val tabScrollPos = HashMap<String, Pair<Int, Int>>()
 
     private data class TabButtonViews(
         val container: LinearLayout,
@@ -1958,13 +1959,32 @@ class PlayerActivity : Activity() {
     private fun switchTab(tab: String) {
         hideKeyboard()
         val sameTab = activeTab == tab
-        activeTab = tab
-        if (!sameTab) {
-            slowLoadRunnable?.let(main::removeCallbacks); slowLoadRunnable = null; slowNoticeOverlay.visibility = View.GONE
-            sweepPending?.let(main::removeCallbacks); sweepPending = null; sweepShownAt = 0L; sweepBarActive = false
-            updateScanBarVisibility()
-            if (tab == "library" && localScanning) syncSweepBar(true)
+        if (sameTab) {
+            val scrolled = trackListView.firstVisiblePosition > 0 ||
+                (trackListView.getChildAt(0)?.let { it.top < trackListView.paddingTop - dp(4) } ?: false)
+            if (scrolled) {
+                if (trackListView.firstVisiblePosition > 20) {
+                    trackListView.setSelection(15)
+                    trackListView.post { trackListView.smoothScrollToPosition(0) }
+                } else {
+                    trackListView.smoothScrollToPosition(0)
+                }
+                tabScrollPos.remove(tab)
+            } else if (tab == "podcast" && podcastInEpisodes) {
+                leavePodcastChannel()
+            } else if (tab == "library" && connected) {
+                if (features.canWriteLibrary) rescanLocalLibrary() else loadLocalPage(reset = true)
+            }
+            return
         }
+        val curPos = trackListView.firstVisiblePosition
+        val curTop = trackListView.getChildAt(0)?.let { it.top - trackListView.paddingTop } ?: 0
+        tabScrollPos[activeTab] = curPos to curTop
+        activeTab = tab
+        slowLoadRunnable?.let(main::removeCallbacks); slowLoadRunnable = null; slowNoticeOverlay.visibility = View.GONE
+        sweepPending?.let(main::removeCallbacks); sweepPending = null; sweepShownAt = 0L; sweepBarActive = false
+        updateScanBarVisibility()
+        if (tab == "library" && localScanning) syncSweepBar(true)
         if (tab == "mine") {
             val keepCustom = mineMode.startsWith("playlist:") &&
                 playlists.any { it.id == mineMode.removePrefix("playlist:") }
@@ -1974,14 +1994,16 @@ class PlayerActivity : Activity() {
         syncSearchInputForTab(tab)
         updateTabStyles()
         if (tab == "library") requestAudioPermOnce()
-        if (sameTab) {
-            trackListView.smoothScrollToPosition(0)
-            if (tab == "library" && connected) {
-                if (features.canWriteLibrary) rescanLocalLibrary() else loadLocalPage(reset = true)
-            }
-            return
-        }
+        if (tab != "mine" && !loadedTabs.contains(tab)) tabScrollPos.remove(tab)
         ensureTabLoaded(tab)
+        val saved = tabScrollPos[tab]
+        if (saved != null) {
+            trackListView.setSelectionFromTop(saved.first, saved.second)
+            syncHeaderScrollVisual(saved.first > 0 || saved.second < -dp(4))
+        } else {
+            trackListView.setSelection(0)
+            syncHeaderScrollVisual(false)
+        }
     }
 
     private fun updateTabStyles() {
@@ -3811,6 +3833,7 @@ class PlayerActivity : Activity() {
                     podcastError = null
                     if (res.boards.isNotEmpty()) podcastBoards = res.boards
                     podcastListFeeds = res.feeds
+                    loadedTabs.add("podcast")
                     if (activeTab == "podcast" && !podcastInEpisodes) renderPodcastTab()
                 }
             } catch (e: Throwable) {
@@ -3818,6 +3841,7 @@ class PlayerActivity : Activity() {
                     if (!isPodcastRequestActive(req)) return@post
                     podcastLoading = false
                     podcastError = e.message ?: tr("加载失败", "Load failed")
+                    if (podcastListFeeds.isEmpty()) loadedTabs.remove("podcast")
                     noteRemoteError(e)
                     if (activeTab == "podcast" && !podcastInEpisodes) {
                         if (podcastListFeeds.isNotEmpty()) toast(podcastError!!, isError = true)
@@ -3829,6 +3853,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun enterPodcastChannel(feed: PodcastFeed, autoPlay: Boolean = false) {
+        tabScrollPos.remove("podcast")
         val req = beginPodcastRequest("episodes", "", podcastSourceMode, feed.url.ifEmpty { feed.id })
         selectedPodcast = feed
         podcastInEpisodes = true
@@ -3871,6 +3896,8 @@ class PlayerActivity : Activity() {
     private fun leavePodcastChannel() {
         invalidatePodcastRequests()
         podcastInEpisodes = false
+        podcastUnheardOnly = false
+        tabScrollPos.remove("podcast")
         if (activePodcastBoardId == "mine") podcastListFeeds = myPodcastFeeds()
         renderPodcastTab()
         animatePanelEnter(listCardWrap, fromRight = false)
@@ -4928,6 +4955,7 @@ class PlayerActivity : Activity() {
                     }
                     if (res.countries.isNotEmpty()) radioCountries = res.countries
                     radioPublicStations = res.stations
+                    loadedTabs.add("radio")
                     if (activeTab == "radio" && radioSourceMode == mode && !radioSearchMode) renderRadioTab()
                 }
             } catch (e: Throwable) {
@@ -4935,6 +4963,7 @@ class PlayerActivity : Activity() {
                     if (!isRadioRequestActive(req)) return@post
                     radioLoading = false
                     radioError = e.message ?: tr("加载失败", "Load failed")
+                    if (radioPublicStations.isEmpty()) loadedTabs.remove("radio")
                     noteRemoteError(e)
                     if (activeTab == "radio") {
                         if (radioPublicStations.isNotEmpty()) toast(radioError!!, isError = true)
