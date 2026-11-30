@@ -1731,15 +1731,14 @@ struct MainShellView: View {
         let isCompactDock = winW <= 430
         let isCompactWide = winW < 1024
         if !isUnified {
+            let playerW = winW - (isCompactDock ? 44 : 60)
             VStack(spacing: 10) {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
                     onPlayFallback: fallbackPlay,
-                    showExtendedControls: false,
-                    showVolume: false,
+                    playerWidth: playerW,
                     isCompact: isCompactDock,
-                    hideSleep: winW <= 350,
                     onOpenNowPlaying: { panel in
                         nowPlayingInitialPanel = panel
                         showNowPlaying = true
@@ -1781,17 +1780,14 @@ struct MainShellView: View {
                     .frame(width: 1, height: 36)
                     .padding(.horizontal, isCompactWide ? 10 : 16)
 
-                #if os(macOS)
-                let allowVolume = !isCompactWide
-                #else
-                let allowVolume = false
-                #endif
+                let tabsW = CGFloat(activeTabs.count) * (isCompactWide ? 54 : 66)
+                    + CGFloat(max(0, activeTabs.count - 1)) * 4
+                    + (isCompactWide ? 45 : 65)
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
                     onPlayFallback: fallbackPlay,
-                    showExtendedControls: !isCompactWide,
-                    showVolume: allowVolume,
+                    playerWidth: winW - 32 - tabsW,
                     onOpenNowPlaying: { panel in
                         nowPlayingInitialPanel = panel
                         showNowPlaying = true
@@ -2089,16 +2085,27 @@ private struct DockPlayerConsole: View {
     let pal: WebPalette
     let isLive: Bool
     var onPlayFallback: (() -> Void)? = nil
-    var showExtendedControls: Bool = true
-    var showVolume: Bool = true
+    var playerWidth: CGFloat = 800
     var isCompact: Bool = false
-    var hideSleep: Bool = false
     let onOpenNowPlaying: (Int) -> Void
+
+    // 4→10 通用优先级预算：1=歌词 2=上一首 3=循环 4=倍速 5=定时 6=音量
+    private var optLevel: Int {
+        var left = playerWidth - 385
+        var n = 0
+        for c: CGFloat in [38, 38, 38, 48, 38, 106] {
+            guard left >= c else { break }
+            left -= c
+            n += 1
+        }
+        return n
+    }
 
     var body: some View {
         let track = player.currentTrack
         let hasQueue = !player.queue.isEmpty
         let hasTrack = track != nil
+        let opt = optLevel
         let coverSize: CGFloat = isCompact ? 34 : 40
         let coverRadius: CGFloat = isCompact ? 9 : 11
         let playSize: CGFloat = isCompact ? 36 : 38
@@ -2159,15 +2166,17 @@ private struct DockPlayerConsole: View {
                         Task { await store.toggleFavorite(track) }
                     }
 
-                    if showExtendedControls {
+                    if opt >= 3 {
                         dockIconButton(player.playMode.sfSymbol, active: player.playMode != .list, help: tr("播放模式：\(player.playMode.label)", "Loop mode: \(player.playMode.label)")) {
                             let m = player.cyclePlayMode()
                             store.showToast(m.label)
                         }
                     }
 
-                    dockIconButton("backward.end.fill", disabled: !hasQueue, help: tr("上一首 (←)", "Previous (←)")) {
-                        player.previous()
+                    if opt >= 2 {
+                        dockIconButton("backward.end.fill", disabled: !hasQueue, help: tr("上一首 (←)", "Previous (←)")) {
+                            player.previous()
+                        }
                     }
 
                     let canPlayDock = hasTrack || onPlayFallback != nil
@@ -2195,7 +2204,7 @@ private struct DockPlayerConsole: View {
                         player.next(userInitiated: true)
                     }
 
-                    if showExtendedControls {
+                    if opt >= 4 {
                         let speedActive = !isLive && abs(player.playbackRate - 1.0) > 0.05
                         let speedText = isLive
                             ? "1.0x"
@@ -2219,7 +2228,7 @@ private struct DockPlayerConsole: View {
                         .help(isLive ? tr("直播流不支持倍速", "Speed unavailable for live stream") : tr("播放倍速", "Playback speed"))
                     }
 
-                    if !hideSleep {
+                    if opt >= 5 {
                         if player.sleepTimerMinutes > 0, let end = player.sleepTimerEndDate {
                             TimelineView(.periodic(from: .now, by: 30)) { ctx in
                                 let rem = max(1, Int(ceil(end.timeIntervalSince(ctx.date) / 60)))
@@ -2236,15 +2245,17 @@ private struct DockPlayerConsole: View {
                         }
                     }
 
-                    let canLyric = track?.supportsLyrics ?? false
-                    dockIconButton(
-                        "quote.bubble",
-                        active: canLyric && !player.lyrics.isEmpty,
-                        disabled: !canLyric,
-                        help: (!hasTrack || canLyric) ? tr("同步歌词", "Lyrics") : tr("播客与电台不支持歌词", "Lyrics unavailable for podcasts & radio")
-                    ) {
-                        guard canLyric else { return }
-                        onOpenNowPlaying(2)
+                    if opt >= 1 {
+                        let canLyric = track?.supportsLyrics ?? false
+                        dockIconButton(
+                            "quote.bubble",
+                            active: canLyric && !player.lyrics.isEmpty,
+                            disabled: !canLyric,
+                            help: (!hasTrack || canLyric) ? tr("同步歌词", "Lyrics") : tr("播客与电台不支持歌词", "Lyrics unavailable for podcasts & radio")
+                        ) {
+                            guard canLyric else { return }
+                            onOpenNowPlaying(2)
+                        }
                     }
 
                     dockIconButton("list.bullet", help: tr("播放队列 (\(player.queue.count))", "Playback queue (\(player.queue.count))")) {
@@ -2252,7 +2263,7 @@ private struct DockPlayerConsole: View {
                     }
 
                     #if os(macOS)
-                    if showVolume {
+                    if opt >= 6 {
                         HStack(spacing: 5) {
                             MuzikoIconBtn(player.volume <= 0.01 ? "speaker.slash" : "speaker.wave.2", pal: pal, size: 28, iconSize: 13, active: player.volume <= 0.01, tint: pal.text3) {
                                 player.toggleMute()
