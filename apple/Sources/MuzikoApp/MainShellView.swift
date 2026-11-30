@@ -21,8 +21,8 @@ private enum iOSPendingAboutAction {
 
 private enum MineFilterMode: Equatable {
     case favorites
-    case podcasts
-    case radios
+    case podcast
+    case radio
     case history
     case playlist(String)
 }
@@ -144,8 +144,8 @@ struct MainShellView: View {
     private var activeMineTracks: [TrackItem] {
         switch mineMode {
         case .favorites: return store.favorites
-        case .podcasts: return store.podcastFavEpisodes
-        case .radios: return store.radioSubs
+        case .podcast: return store.podcastFavEpisodes
+        case .radio: return store.radioSubs
         case .history: return store.history
         case .playlist(let pid):
             return store.playlists.first(where: { $0.id == pid })?.items ?? []
@@ -317,8 +317,8 @@ struct MainShellView: View {
         .onValueChange(of: podcastInEpisodes) { inEpisodes in
             if !inEpisodes { podcastUnplayedOnly = false }
         }
-        .onValueChange(of: store.features.podcast) { if !$0 && mineMode == .podcasts { mineMode = .history } }
-        .onValueChange(of: store.features.radio) { if !$0 && mineMode == .radios { mineMode = .history } }
+        .onValueChange(of: store.features.podcast) { if !$0 && mineMode == .podcast { mineMode = .history } }
+        .onValueChange(of: store.features.radio) { if !$0 && mineMode == .radio { mineMode = .history } }
         .onValueChange(of: store.features.remoteURL) { _ in
             podcastInEpisodes = false
             podcastPresetCat = ""
@@ -540,7 +540,7 @@ struct MainShellView: View {
                 .help(tr("关于与设置", "About & Settings"))
 
                 if winW >= 800 {
-                    Text(tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy."))
+                    Text(tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
                         .font(.system(size: 13.5))
                         .foregroundStyle(pal.text3)
                         .lineLimit(1)
@@ -674,7 +674,7 @@ struct MainShellView: View {
                 EmptyView()
 
             case .mine:
-                if store.features.canWriteLibrary && mineMode != .podcasts && mineMode != .radios && activeMineTracks.contains(where: \.isDownloadable) {
+                if store.features.canWriteLibrary && mineMode != .podcast && mineMode != .radio && activeMineTracks.contains(where: \.isDownloadable) {
                     softActionButton(tr("下载", "Download"), leadingSymbol: "arrow.down.to.line", iconOnly: iconOnly) {
                         store.enqueueDownloads(activeMineTracks)
                     }
@@ -1580,15 +1580,15 @@ struct MainShellView: View {
     private func syncMineMode() {
         if case .playlist(let pid) = mineMode, store.playlists.contains(where: { $0.id == pid }) { return }
         let t = store.resolvedMineTab()
-        mineMode = t == "hist" ? .history : (t == "podcasts" ? .podcasts : (t == "radios" ? .radios : .favorites))
+        mineMode = t == "hist" ? .history : (t == "podcast" ? .podcast : (t == "radio" ? .radio : .favorites))
     }
 
     private var activeMineScrollID: String {
         switch mineMode {
         case .history: return "hist"
         case .favorites: return "fav"
-        case .podcasts: return "podcasts"
-        case .radios: return "radios"
+        case .podcast: return "podcast"
+        case .radio: return "radio"
         case .playlist(let id): return "pl:\(id)"
         }
     }
@@ -1608,18 +1608,18 @@ struct MainShellView: View {
                     }.id("fav")
                     if store.features.podcast {
                         let podCount = store.podcastSubs.count + store.podcastFavEpisodes.count
-                        let podLabel = podCount == 0 ? tr("播客收藏", "Podcasts") : tr("播客收藏 (\(podCount))", "Podcasts (\(podCount))")
-                        segButton(podLabel, active: mineMode == .podcasts) {
-                            mineMode = .podcasts
-                            store.setMineTab("podcasts")
-                        }.id("podcasts")
+                        let podLabel = podCount == 0 ? tr("播客收藏", "Podcast") : tr("播客收藏 (\(podCount))", "Podcast (\(podCount))")
+                        segButton(podLabel, active: mineMode == .podcast) {
+                            mineMode = .podcast
+                            store.setMineTab("podcast")
+                        }.id("podcast")
                     }
                     if store.features.radio {
-                        let radLabel = store.radioSubs.isEmpty ? tr("电台收藏", "Radios") : tr("电台收藏 (\(store.radioSubs.count))", "Radios (\(store.radioSubs.count))")
-                        segButton(radLabel, active: mineMode == .radios) {
-                            mineMode = .radios
-                            store.setMineTab("radios")
-                        }.id("radios")
+                        let radLabel = store.radioSubs.isEmpty ? tr("电台收藏", "Radio") : tr("电台收藏 (\(store.radioSubs.count))", "Radio (\(store.radioSubs.count))")
+                        segButton(radLabel, active: mineMode == .radio) {
+                            mineMode = .radio
+                            store.setMineTab("radio")
+                        }.id("radio")
                     }
                     ForEach(store.playlists) { pl in
                         let lbl = pl.items.isEmpty ? pl.name : "\(pl.name) (\(pl.items.count))"
@@ -1632,7 +1632,7 @@ struct MainShellView: View {
             }
 
             listSurface {
-                if mineMode == .podcasts {
+                if mineMode == .podcast {
                     if store.podcastSubs.isEmpty && store.podcastFavEpisodes.isEmpty {
                         emptySurfaceText(tr("暂无播客收藏，在播客页或播放条点击爱心即可收藏", "No favorite podcasts yet"))
                     } else {
@@ -1664,10 +1664,10 @@ struct MainShellView: View {
                     let emptyMsg: String = {
                         switch mineMode {
                         case .favorites: return tr("暂无收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
-                        case .radios: return tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet")
+                        case .radio: return tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet")
                         case .history: return tr("暂无最近播放记录", "No recent plays")
                         case .playlist: return tr("歌单为空，在正在播放页点击「加入歌单」即可收录", "Playlist is empty — add tracks from Now Playing")
-                        case .podcasts: return ""
+                        case .podcast: return ""
                         }
                     }()
                     emptySurfaceText(emptyMsg)
@@ -1679,7 +1679,7 @@ struct MainShellView: View {
                         isCompact: isCompact,
                         badge: { $0.sourceLabel },
                         onPlay: { idx in
-                            if mineMode == .radios { store.playTracks([activeMineTracks[idx]], startIndex: 0) }
+                            if mineMode == .radio { store.playTracks([activeMineTracks[idx]], startIndex: 0) }
                             else { store.playTracks(activeMineTracks, startIndex: idx) }
                         },
                         onRemoveFromPlaylist: plID.map { pid in
@@ -1695,9 +1695,11 @@ struct MainShellView: View {
 
     // MARK: - Bottom Floating Dock（宽窗单条合一并随窗宽伸展，窄窗 <760pt 自动拆为上下同宽双条）
 
-    private func playPodcastFeed(_ feed: PodcastFeed) {
-        selectedTab = .podcast
-        podcastInEpisodes = true
+    private func playPodcastFeed(_ feed: PodcastFeed, enter: Bool = true) {
+        if enter {
+            selectedTab = .podcast
+            podcastInEpisodes = true
+        }
         Task {
             await store.loadPodcast(feed)
             if !store.podcastEpisodes.isEmpty {
@@ -1714,9 +1716,9 @@ struct MainShellView: View {
             return { store.playTracks(list, startIndex: 0) }
         }
         if selectedTab == .podcast && !podcastInEpisodes {
-            if let first = visiblePodcastFeeds.first { return { playPodcastFeed(first) } }
-        } else if selectedTab == .mine && mineMode == .podcasts, let first = store.podcastSubs.first {
-            return { playPodcastFeed(first) }
+            if let first = visiblePodcastFeeds.first { return { playPodcastFeed(first, enter: false) } }
+        } else if selectedTab == .mine && mineMode == .podcast, let first = store.podcastSubs.first {
+            return { playPodcastFeed(first, enter: false) }
         }
         return nil
     }
@@ -2135,7 +2137,7 @@ private struct DockPlayerConsole: View {
                                 .foregroundStyle(pal.text)
                                 .lineLimit(1)
                                 .frame(height: 19, alignment: .leading)
-                            Text(track?.playerSubtitle ?? tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy."))
+                            Text(track?.playerSubtitle ?? tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
                                 .font(.system(size: isCompact ? 11.5 : 12))
                                 .foregroundStyle(pal.text2)
                                 .lineLimit(1)

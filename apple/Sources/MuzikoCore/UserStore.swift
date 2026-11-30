@@ -12,7 +12,7 @@ public final class UserStore: @unchecked Sendable {
     public static let themes = ["auto", "porcelain", "glass", "paper", "obsidian", "slate"]
     public static let tabs = ["online", "library", "podcast", "radio", "mine"]
     public static let speedSteps: [Float] = [1.0, 1.25, 1.5, 2.0]
-    public static let builtinPlaylistIDs = ["fav", "podcasts", "radios"]
+    public static let builtinPlaylistIDs = ["fav", "podcast", "radio"]
     public static func isBuiltinPlaylist(_ id: String) -> Bool { builtinPlaylistIDs.contains(id) }
     public static let maxHistory = 100
     public static let maxPlaylists = 50
@@ -145,8 +145,8 @@ public final class UserStore: @unchecked Sendable {
     }
 
     public var mineTab: String {
-        get { locked { let v = root["mine_tab"] as? String ?? ""; return ["fav", "podcasts", "radios", "hist"].contains(v) ? v : "fav" } }
-        set { setKV(["mine_tab": ["fav", "podcasts", "radios", "hist"].contains(newValue) ? newValue : "fav"]) }
+        get { locked { let v = root["mine_tab"] as? String ?? ""; return ["fav", "podcast", "radio", "hist"].contains(v) ? v : "fav" } }
+        set { setKV(["mine_tab": ["fav", "podcast", "radio", "hist"].contains(newValue) ? newValue : "fav"]) }
     }
 
     public var searchHistory: [String] { get { stringList("search_hist") } set { setKV(["search_hist": Array(newValue.prefix(Self.maxSearchHistory))]) } }
@@ -215,7 +215,7 @@ public final class UserStore: @unchecked Sendable {
     public var customPlaylists: [PlaylistInfo] { playlists.filter { !Self.isBuiltinPlaylist($0.id) } }
 
     public var podcastSubs: [PodcastFeed] {
-        (playlists.first(where: { $0.id == "podcasts" })?.items ?? []).compactMap { it in
+        (playlists.first(where: { $0.id == "podcast" })?.items ?? []).compactMap { it in
             guard it.kind != "podcast" else { return nil }
             let u = it.url
             guard !u.isEmpty, !it.title.isEmpty else { return nil }
@@ -224,12 +224,12 @@ public final class UserStore: @unchecked Sendable {
     }
 
     public var podcastFavEpisodes: [TrackItem] {
-        (playlists.first(where: { $0.id == "podcasts" })?.items ?? []).filter { $0.kind == "podcast" }
+        (playlists.first(where: { $0.id == "podcast" })?.items ?? []).filter { $0.kind == "podcast" }
     }
 
     public func isPodcastSubscribed(_ url: String) -> Bool {
         let target = TrackItem.portableURL(url)
-        return !target.isEmpty && (playlists.first(where: { $0.id == "podcasts" })?.items.contains {
+        return !target.isEmpty && (playlists.first(where: { $0.id == "podcast" })?.items.contains {
             $0.kind != "podcast" && !$0.title.isEmpty && TrackItem.portableURL($0.url) == target
         } ?? false)
     }
@@ -244,17 +244,17 @@ public final class UserStore: @unchecked Sendable {
             return res["subscribed"] as? Bool ?? false
         }
         var list = playlists
-        guard let idx = list.firstIndex(where: { $0.id == "podcasts" }) else { return false }
+        guard let idx = list.firstIndex(where: { $0.id == "podcast" }) else { return false }
         let cur = list[idx].items
         let existed = cur.contains { $0.kind != "podcast" && TrackItem.portableURL($0.url) == u }
         let next = existed ? cur.filter { $0.kind == "podcast" || TrackItem.portableURL($0.url) != u }
             : [TrackItem(key: "podcast_feed:\(u)", kind: "podcast_feed", title: feed.name.isEmpty ? u : feed.name, rid: feed.id.isEmpty ? u : feed.id, pic: feed.pic, url: u, category: feed.category)] + cur
-        list[idx] = PlaylistInfo(id: "podcasts", name: list[idx].name, items: Array(next.prefix(Self.maxPlaylistItems)), updatedAt: Int64(Date().timeIntervalSince1970))
+        list[idx] = PlaylistInfo(id: "podcast", name: list[idx].name, items: Array(next.prefix(Self.maxPlaylistItems)), updatedAt: Int64(Date().timeIntervalSince1970))
         playlists = list
         return !existed
     }
 
-    public var radioSubs: [TrackItem] { playlists.first(where: { $0.id == "radios" })?.items ?? [] }
+    public var radioSubs: [TrackItem] { playlists.first(where: { $0.id == "radio" })?.items ?? [] }
 
     public func isRadioSubscribed(_ track: TrackItem) -> Bool {
         radioSubs.contains { $0.key == track.key || (!track.url.isEmpty && $0.url == track.url) }
@@ -269,11 +269,11 @@ public final class UserStore: @unchecked Sendable {
             return res["subscribed"] as? Bool ?? false
         }
         var list = playlists
-        guard let idx = list.firstIndex(where: { $0.id == "radios" }) else { return false }
+        guard let idx = list.firstIndex(where: { $0.id == "radio" }) else { return false }
         let cur = list[idx].items
         let existed = cur.contains { $0.key == track.key || (!track.url.isEmpty && $0.url == track.url) }
         let next = existed ? cur.filter { $0.key != track.key && (track.url.isEmpty || $0.url != track.url) } : [track] + cur
-        list[idx] = PlaylistInfo(id: "radios", name: list[idx].name, items: Array(next.prefix(Self.maxPlaylistItems)), updatedAt: Int64(Date().timeIntervalSince1970))
+        list[idx] = PlaylistInfo(id: "radio", name: list[idx].name, items: Array(next.prefix(Self.maxPlaylistItems)), updatedAt: Int64(Date().timeIntervalSince1970))
         playlists = list
         return !existed
     }
@@ -307,11 +307,11 @@ public final class UserStore: @unchecked Sendable {
             lock.withLock { if let pls = res["playlists"] { root["playlists"] = pls } }
             return res["added"] as? Bool ?? false
         }
-        let plID = track.kind == "podcast" ? "podcasts" : "fav"
+        let plID = track.kind == "podcast" ? "podcast" : "fav"
         var list = playlists
         guard let pIdx = list.firstIndex(where: { $0.id == plID }) else { return false }
         var items = list[pIdx].items
-        if let idx = items.firstIndex(where: { (plID != "podcasts" || $0.kind == "podcast") && $0.key == track.key }) {
+        if let idx = items.firstIndex(where: { (plID != "podcast" || $0.kind == "podcast") && $0.key == track.key }) {
             items.remove(at: idx)
             list[pIdx] = PlaylistInfo(id: plID, name: list[pIdx].name, items: items, updatedAt: Int64(Date().timeIntervalSince1970))
             playlists = list
@@ -553,7 +553,7 @@ public final class UserStore: @unchecked Sendable {
 
     private func ensureBuiltins(_ list: [PlaylistInfo]) -> [PlaylistInfo] {
         var out = list
-        for (id, name) in [("fav", "音乐收藏"), ("podcasts", "播客收藏"), ("radios", "电台收藏")] where !out.contains(where: { $0.id == id }) {
+        for (id, name) in [("fav", "音乐收藏"), ("podcast", "播客收藏"), ("radio", "电台收藏")] where !out.contains(where: { $0.id == id }) {
             out.append(PlaylistInfo(id: id, name: name, items: [], updatedAt: 0))
         }
         return out

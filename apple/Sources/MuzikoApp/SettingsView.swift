@@ -184,7 +184,7 @@ public struct SettingsView: View {
                     .foregroundStyle(pal.text)
 
                 if !isCompactWidth {
-                    Text(tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy."))
+                    Text(tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(pal.text3)
                         .lineLimit(1)

@@ -29,8 +29,8 @@ struct MuzikoBackupDocument: FileDocument {
 #if os(tvOS)
 private enum MobileMineMode: Equatable {
     case favorites
-    case podcasts
-    case radios
+    case podcast
+    case radio
     case history
     case playlist(String)
 }
@@ -59,8 +59,8 @@ public struct MineAndSettingsView: View {
     private var activeTracks: [TrackItem] {
         switch mode {
         case .favorites: return store.favorites
-        case .podcasts: return store.podcastFavEpisodes
-        case .radios: return store.radioSubs
+        case .podcast: return store.podcastFavEpisodes
+        case .radio: return store.radioSubs
         case .history: return store.history
         case .playlist(let pid):
             return store.playlists.first(where: { $0.id == pid })?.items ?? []
@@ -91,17 +91,17 @@ public struct MineAndSettingsView: View {
                         }
                         if store.features.podcast {
                             let podTotal = store.podcastFavEpisodes.count + store.podcastSubs.count
-                            let podTitle = podTotal == 0 ? tr("播客收藏", "Podcasts") : tr("播客收藏 (\(podTotal))", "Podcasts (\(podTotal))")
-                            mineChip(podTitle, active: mode == .podcasts) {
-                                mode = .podcasts
-                                store.setMineTab("podcasts")
+                            let podTitle = podTotal == 0 ? tr("播客收藏", "Podcast") : tr("播客收藏 (\(podTotal))", "Podcast (\(podTotal))")
+                            mineChip(podTitle, active: mode == .podcast) {
+                                mode = .podcast
+                                store.setMineTab("podcast")
                             }
                         }
                         if store.features.radio {
                             let radTitle = store.radioSubs.isEmpty ? tr("电台收藏", "Radio") : tr("电台收藏 (\(store.radioSubs.count))", "Radio (\(store.radioSubs.count))")
-                            mineChip(radTitle, active: mode == .radios) {
-                                mode = .radios
-                                store.setMineTab("radios")
+                            mineChip(radTitle, active: mode == .radio) {
+                                mode = .radio
+                                store.setMineTab("radio")
                             }
                         }
 
@@ -133,7 +133,7 @@ public struct MineAndSettingsView: View {
 
                 // 曲目列表大卡片容器
                 VStack(spacing: 2) {
-                    if mode == .podcasts {
+                    if mode == .podcast {
                         if store.podcastSubs.isEmpty && store.podcastFavEpisodes.isEmpty {
                             Text(tr("暂无播客收藏，在播客页或播放条点击爱心即可收录", "No favorite podcasts yet — tap the heart on Now Playing to save"))
                                 .font(.system(size: 14.5))
@@ -195,8 +195,8 @@ public struct MineAndSettingsView: View {
                         let emptyMsg: String = {
                             switch mode {
                             case .favorites: return tr("暂无收藏，在播放条或播放页点击爱心即可收藏", "No favorites yet — tap the heart on Now Playing")
-                            case .podcasts: return tr("暂无播客收藏，在播客页或播放条点击爱心即可收录", "No favorite podcasts yet — tap the heart on Now Playing")
-                            case .radios: return tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet — tap the heart on Now Playing")
+                            case .podcast: return tr("暂无播客收藏，在播客页或播放条点击爱心即可收录", "No favorite podcasts yet — tap the heart on Now Playing")
+                            case .radio: return tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet — tap the heart on Now Playing")
                             case .history: return tr("暂无最近播放记录", "No recent plays")
                             case .playlist: return tr("歌单为空，在正在播放页点「加入歌单」即可添加曲目", "Playlist is empty — add tracks from Now Playing")
                             }
@@ -216,7 +216,7 @@ public struct MineAndSettingsView: View {
                                     track: item,
                                     index: idx,
                                     onPlay: {
-                                        if mode == .radios { store.playTracks([activeTracks[idx]], startIndex: 0) }
+                                        if mode == .radio { store.playTracks([activeTracks[idx]], startIndex: 0) }
                                         else { store.playTracks(activeTracks, startIndex: idx) }
                                     },
                                     onRemoveFromPlaylist: plID.map { pid in
@@ -270,10 +270,10 @@ public struct MineAndSettingsView: View {
         }
         .onAppear {
             let t = store.resolvedMineTab()
-            mode = t == "hist" ? .history : (t == "podcasts" ? .podcasts : (t == "radios" ? .radios : .favorites))
+            mode = t == "hist" ? .history : (t == "podcast" ? .podcast : (t == "radio" ? .radio : .favorites))
         }
-        .onValueChange(of: store.features.podcast) { if !$0 && mode == .podcasts { mode = .history } }
-        .onValueChange(of: store.features.radio) { if !$0 && mode == .radios { mode = .history } }
+        .onValueChange(of: store.features.podcast) { if !$0 && mode == .podcast { mode = .history } }
+        .onValueChange(of: store.features.radio) { if !$0 && mode == .radio { mode = .history } }
         .sheet(isPresented: $showAboutSheet) {
             SettingsView(onClose: { showAboutSheet = false })
                 .environmentObject(store)
@@ -750,9 +750,12 @@ public struct AppleVIPSheet: View {
                         #else
                         let hasWeb = false
                         #endif
+                        let stamp = pf.short.count >= 3 && pf.short.count <= 4 && pf.short.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
                         HStack(alignment: .center, spacing: 10) {
-                            Text(pf.short)
-                                .font(.system(size: 13, weight: .bold))
+                            Text(stamp ? "\(pf.short.prefix(2))\n\(pf.short.dropFirst(2))" : pf.short)
+                                .font(.system(size: stamp ? 11 : 13, weight: .bold))
+                                .multilineTextAlignment(.center)
+                                .lineSpacing(1)
                                 .foregroundStyle(loggedIn ? tint : pal.text3)
                                 .frame(width: 42, height: 42)
                                 .background(loggedIn ? tint.opacity(0.14) : pal.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -784,7 +787,7 @@ public struct AppleVIPSheet: View {
                                         }
                                     }
                                     if pf.supportsQr {
-                                        vipActionPill(tr("扫码", "QR")) {
+                                        vipActionPill(tr("扫码", "Scan")) {
                                             startQrLogin(for: pf)
                                         }
                                     }

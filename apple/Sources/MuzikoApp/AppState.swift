@@ -240,15 +240,15 @@ public final class AppState: ObservableObject {
     }
 
     public func setMineTab(_ value: String) {
-        mineTab = ["hist", "fav", "podcasts", "radios"].contains(value) ? value : "hist"
+        mineTab = ["hist", "fav", "podcast", "radio"].contains(value) ? value : "hist"
         userStore.mineTab = mineTab
     }
 
     public func resolvedMineTab() -> String {
         let has: (String) -> Bool = { id in
-            id == "hist" ? !self.history.isEmpty : (id == "fav" ? !self.favorites.isEmpty : (id == "podcasts" ? self.features.podcast && (!self.podcastSubs.isEmpty || !self.podcastFavEpisodes.isEmpty) : (id == "radios" && self.features.radio && !self.radioSubs.isEmpty)))
+            id == "hist" ? !self.history.isEmpty : (id == "fav" ? !self.favorites.isEmpty : (id == "podcast" ? self.features.podcast && (!self.podcastSubs.isEmpty || !self.podcastFavEpisodes.isEmpty) : (id == "radio" && self.features.radio && !self.radioSubs.isEmpty)))
         }
-        return has(mineTab) ? mineTab : (["hist", "fav", "podcasts", "radios"].first(where: has) ?? "hist")
+        return has(mineTab) ? mineTab : (["hist", "fav", "podcast", "radio"].first(where: has) ?? "hist")
     }
 
     private func prependHistory(_ query: String, to list: [String]) -> [String]? {

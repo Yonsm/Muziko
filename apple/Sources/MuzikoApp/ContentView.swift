@@ -18,7 +18,7 @@ public enum MuzikoTab: String, Identifiable, Hashable, CaseIterable {
         switch self {
         case .library: return tr("曲库", "Library")
         case .online: return tr("发现", "Discover")
-        case .podcast: return tr("播客", "Podcasts")
+        case .podcast: return tr("播客", "Podcast")
         case .radio: return tr("电台", "Radio")
         case .mine: return tr("我的", "Mine")
         }
@@ -317,7 +317,7 @@ public struct ContentView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(pal.text)
                         .lineLimit(1)
-                    Text(track?.subtitle ?? tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy."))
+                    Text(track?.subtitle ?? tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
                         .font(.caption)
                         .foregroundStyle(pal.text2)
                         .lineLimit(1)
