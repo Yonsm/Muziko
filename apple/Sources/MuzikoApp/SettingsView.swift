@@ -5,7 +5,7 @@ import UIKit
 #endif
 
 /// 与网页版 #coreModal 全面对标的纯原生「设置 / 关于」弹窗：
-/// - 题头：左侧三音符品牌标 + 众乐乐 + 独乐乐，不如众乐（yue）乐（le），右侧关闭钮
+/// - 题头：左侧三音符品牌标 + 众乐乐 + 独乐乐 · 不如众乐乐，右侧关闭钮
 /// - 应用设置：界面主题、用户数据（清除 导入 导出）、核心服务（内置服务 / 远程地址 + 切换）、（远程时）服务代理（开 | 关）
 /// - 应用信息：程序版本、构建时间、项目主页、代码仓库
 /// - 服务信息：单行 3 项（曲库 / 播客 / 电台、收藏 / 歌单 / 历史、1 分钟刷新的运行时长）
@@ -184,7 +184,7 @@ public struct SettingsView: View {
                     .foregroundStyle(pal.text)
 
                 if !isCompactWidth {
-                    Text(tr("独乐乐，不如众乐（yue）乐（le）", "Solo joy? Shared joy."))
+                    Text(tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy."))
                         .font(.system(size: 12.5))
                         .foregroundStyle(pal.text3)
                         .lineLimit(1)

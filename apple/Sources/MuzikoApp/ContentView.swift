@@ -317,7 +317,7 @@ public struct ContentView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(pal.text)
                         .lineLimit(1)
-                    Text(track?.subtitle ?? tr("众乐乐 · 世界大同 · 音律相融", "Muziko · One World, One Rhythm"))
+                    Text(track?.subtitle ?? tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy."))
                         .font(.caption)
                         .foregroundStyle(pal.text2)
                         .lineLimit(1)

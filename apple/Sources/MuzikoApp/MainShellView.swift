@@ -536,7 +536,7 @@ struct MainShellView: View {
                 .help(tr("关于与设置", "About & Settings"))
 
                 if winW >= 800 {
-                    Text(tr("世界大同 · 音律相融", "One world · One harmony"))
+                    Text(tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy."))
                         .font(.system(size: 13.5))
                         .foregroundStyle(pal.text3)
                         .lineLimit(1)
