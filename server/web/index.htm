@@ -2404,7 +2404,6 @@
   }
   function closeOverlay(box) {
     if (!box || !box.classList.contains('open')) return;
-    if (box === $('coreModal')) stopCoreModal();
     if (box === $('sheetBackdrop')) clearQueueDrag();
     if (box === $('vipModal')) stopQrPoll();
     const wasTop = topOverlay() === box;
@@ -6199,6 +6198,8 @@
 
   function applyHealth(health) {
     if (!health) return;
+    state.health = health;
+    state.healthAt = Date.now();
     state.currentUser = health.user || '';
     state.sources = Array.isArray(health.sources) ? health.sources : ['library'];
     state.libraryWritable = health.libraryStatus !== 'disabled';
@@ -6540,56 +6541,24 @@
   function htmlText(value) {
     return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
-  let aboutUptimeTimer = null;
-  let aboutUptimeBase = 0;
-  let aboutUptimeOpenedAt = 0;
-  let coreModalCtrl = null;
-  let coreModalSeq = 0;
-  function stopAboutUptimeTimer() {
-    if (aboutUptimeTimer) { clearInterval(aboutUptimeTimer); aboutUptimeTimer = null; }
-  }
-  function stopCoreModal() {
-    coreModalSeq++;
-    if (coreModalCtrl) { coreModalCtrl.abort(); coreModalCtrl = null; }
-    stopAboutUptimeTimer();
-  }
-  async function renderCoreModal() {
-    stopCoreModal();
-    const seq = coreModalSeq;
-    const ctrl = new AbortController();
-    coreModalCtrl = ctrl;
+  function renderCoreModal() {
     renderProxyToggle();
     if ($('aboutCoreAddr')) $('aboutCoreAddr').textContent = location.origin;
     const grid = $('aboutStatGrid');
     const list = $('aboutApiList');
     const info = $('aboutInfoCard');
-    if (grid) grid.innerHTML = '<div class="stat-cell"><div class="stat-k">' + tr('加载中...', 'Loading...') + '</div></div>';
-    let h = null;
-    try {
-      h = await apiGet('/api/health', ctrl.signal);
-    } catch (_) {
-    } finally {
-      if (coreModalCtrl === ctrl) coreModalCtrl = null;
-    }
-    if (seq !== coreModalSeq || !$('coreModal').classList.contains('open')) return;
+    const h = state.health || null;
     if (grid) {
+      const libCnt = Math.max(libraryCount, localView ? localView.total : 0);
+      const uptimeVal = h && Number.isFinite(Number(h.uptimeSec))
+        ? fmtUptime((Number(h.uptimeSec) || 0) + Math.floor((Date.now() - (state.healthAt || Date.now())) / 1000))
+        : '-';
       const cells = [
-        [tr('曲库 / 播客 / 电台', 'Lib / Pod / Radio'), h ? (h.libraryCount + ' / ' + h.podcastCount + ' / ' + h.radioCount) : '-', ''],
-        [tr('收藏 / 歌单 / 历史', 'Fav / List / Hist'), builtinPlaylistItems('fav').length + ' / ' + state.playlists.filter((p) => !isBuiltinPlaylist(p.id)).length + ' / ' + state.history.length, ''],
-        [tr('运行时长', 'Uptime'), h ? fmtUptime(h.uptimeSec) : '-', 'aboutUptimeVal'],
+        [tr('曲库 / 播客 / 电台', 'Lib / Pod / Radio'), h ? (libCnt + ' / ' + (h.podcastCount || 0) + ' / ' + (h.radioCount || 0)) : '-'],
+        [tr('收藏 / 歌单 / 历史', 'Fav / List / Hist'), builtinPlaylistItems('fav').length + ' / ' + state.playlists.filter((p) => !isBuiltinPlaylist(p.id)).length + ' / ' + state.history.length],
+        [tr('运行时长', 'Uptime'), uptimeVal],
       ];
-      grid.innerHTML = cells.map(([k, v, id]) => '<div class="stat-cell"><div class="stat-k">' + k + '</div><div class="stat-v"' + (id ? ' id="' + id + '"' : '') + '>' + htmlText(v) + '</div></div>').join('');
-      if (h && Number.isFinite(Number(h.uptimeSec))) {
-        stopAboutUptimeTimer();
-        aboutUptimeBase = Number(h.uptimeSec) || 0;
-        aboutUptimeOpenedAt = Date.now();
-        aboutUptimeTimer = setInterval(() => {
-          const el = $('aboutUptimeVal');
-          if (!el || !$('coreModal').classList.contains('open')) { stopAboutUptimeTimer(); return; }
-          const elapsed = Math.floor((Date.now() - aboutUptimeOpenedAt) / 1000);
-          el.textContent = fmtUptime(aboutUptimeBase + elapsed);
-        }, 60000);
-      }
+      grid.innerHTML = cells.map(([k, v]) => '<div class="stat-cell"><div class="stat-k">' + k + '</div><div class="stat-v">' + htmlText(v) + '</div></div>').join('');
     }
     if (list) {
       const srcs = h && Array.isArray(h.sources) ? h.sources : null;
@@ -6802,7 +6771,7 @@
     const idx = peekNextIndex();
     if (idx < 0) return;
     const item = state.queue[idx];
-    if (!item || item.kind === 'radio') return;
+    if (!item || item.kind === 'radio' || item.kind === 'library') return;
     const key = itemKey(item);
     if (!key || key === prefetchedKey) return;
     prefetchedKey = key;
@@ -7197,7 +7166,6 @@
   bindHScroll($('mineTabs'), syncMineArrows);
   if ($('mineTabsLeft')) $('mineTabsLeft').onclick = () => $('mineTabs').scrollBy({ left: -240, behavior: 'smooth' });
   if ($('mineTabsRight')) $('mineTabsRight').onclick = () => $('mineTabs').scrollBy({ left: 240, behavior: 'smooth' });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadVips(); });
   const npCover = document.querySelector('.np-cover');
   if (npCover) {
     let swipeX = 0, swipeY = 0, swiping = false;
