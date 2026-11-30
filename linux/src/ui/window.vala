@@ -309,8 +309,7 @@ namespace Muziko {
                 switch (keyval) {
                     case Gdk.Key.Escape: if (now_playing_sheet.is_open ()) { now_playing_sheet.close_sheet (); return true; } return false;
                     case Gdk.Key.space: controller.toggle_play (); return true;
-                    case Gdk.Key.Left: controller.seek (double.max (0, controller.position - 5.0)); return true;
-                    case Gdk.Key.Right: controller.seek (controller.position + 5.0); return true;
+                    case Gdk.Key.Left: case Gdk.Key.Right: { var ct = controller.current_track (); double s = ct != null && ct.kind == "podcast" ? 15.0 : 5.0; controller.seek (double.max (0, controller.position + (keyval == Gdk.Key.Right ? s : -s))); return true; }
                     case Gdk.Key.Up: controller.set_volume (controller.volume + 0.05); return true;
                     case Gdk.Key.Down: controller.set_volume (controller.volume - 0.05); return true;
                     case Gdk.Key.m: case Gdk.Key.M: controller.toggle_mute (); return true;

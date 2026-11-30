@@ -11,12 +11,10 @@ namespace Muziko {
         private MuzikoClient client = new MuzikoClient ();
         private ServiceSummary cur_summary;
         private int64 launched_unix;
-        private int64 uptime_anchor_unix;
         private Gtk.Label lbl_uptime;
         private Gtk.Label lbl_counts;
         private Gtk.Box dots_box;
         private Gtk.Box remote_slot;
-        private uint timer_id = 0;
         private bool is_closed = false;
 
         public AboutDialog (
@@ -135,7 +133,6 @@ namespace Muziko {
                 @"$(ctrl.user_store.favorites.length) / $(ctrl.user_store.playlists.length) / $(ctrl.user_store.history.length)",
                 out lbl2
             );
-            uptime_anchor_unix = new DateTime.now_utc ().to_unix ();
             var cell3 = build_stat_cell ("运行时长", format_uptime (current_uptime_sec ()), out lbl_uptime);
 
             stat_grid.attach (cell1, 0, 0, 1, 1);
@@ -163,17 +160,8 @@ namespace Muziko {
             sheet.append (inner);
             child = sheet;
 
-            timer_id = Timeout.add_seconds (60, () => {
-                lbl_uptime.label = format_uptime (current_uptime_sec ());
-                return Source.CONTINUE;
-            });
-
             close_request.connect (() => {
                 is_closed = true;
-                if (timer_id > 0) {
-                    Source.remove (timer_id);
-                    timer_id = 0;
-                }
                 return false;
             });
 
@@ -355,7 +343,6 @@ namespace Muziko {
                         dlg.close ();
                         if (is_closed) { remote_changed (); return Source.REMOVE; }
                         cur_summary = sum;
-                        uptime_anchor_unix = new DateTime.now_utc ().to_unix ();
                         lbl_counts.label = @"$(sum.library_count) / $(sum.podcast_count) / $(sum.radio_count)";
                         lbl_uptime.label = format_uptime (current_uptime_sec ());
                         render_remote_rows ();
@@ -373,8 +360,7 @@ namespace Muziko {
         }
 
         private int64 current_uptime_sec () {
-            var now = new DateTime.now_utc ().to_unix ();
-            return cur_summary.is_remote () ? cur_summary.uptime_sec + (now - uptime_anchor_unix) : (now - launched_unix);
+            return cur_summary.is_remote () ? cur_summary.uptime_sec : (new DateTime.now_utc ().to_unix () - launched_unix);
         }
 
         private Gtk.Box build_stat_cell (string key, string val, out Gtk.Label out_val) {
