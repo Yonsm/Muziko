@@ -39,7 +39,7 @@ private enum MobileMineMode: Equatable {
 /// - 接入 5 套 WebPalette 主题，顶栏提供品牌「关于与主题」入口、数据（导出/导入/清除）、下载与播放
 /// - 横向胶囊切换「我的收藏 / 最近播放 / 自建歌单 / + 新建歌单」，曲目直接展示在圆角卡片容器内
 public struct MineAndSettingsView: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
 
@@ -54,22 +54,22 @@ public struct MineAndSettingsView: View {
 
     public init() {}
 
-    private var pal: WebPalette { WebPalette(theme: MuzikoWebTheme(rawValue: store.themeRaw) ?? .auto, colorScheme: colorScheme) }
+    private var pal: WebPalette { WebPalette(theme: MuzikoWebTheme(rawValue: state.themeRaw) ?? .auto, colorScheme: colorScheme) }
 
     private var activeTracks: [TrackItem] {
         switch mode {
-        case .favorites: return store.favorites
-        case .podcast: return store.podcastFavEpisodes
-        case .radio: return store.radioSubs
-        case .history: return store.history
+        case .favorites: return state.favorites
+        case .podcast: return state.podcastFavEpisodes
+        case .radio: return state.radioSubs
+        case .history: return state.history
         case .playlist(let pid):
-            return store.playlists.first(where: { $0.id == pid })?.items ?? []
+            return state.playlists.first(where: { $0.id == pid })?.items ?? []
         }
     }
 
     private var activePlaylist: PlaylistInfo? {
         if case .playlist(let pid) = mode {
-            return store.playlists.first(where: { $0.id == pid })
+            return state.playlists.first(where: { $0.id == pid })
         }
         return nil
     }
@@ -82,30 +82,30 @@ public struct MineAndSettingsView: View {
                     HStack(spacing: 8) {
                         mineChip(tr("最近播放", "Recent"), active: mode == .history) {
                             mode = .history
-                            store.setMineTab("hist")
+                            state.setMineTab("hist")
                         }
-                        let favTitle = store.favorites.isEmpty ? tr("音乐收藏", "Music") : tr("音乐收藏 (\(store.favorites.count))", "Music (\(store.favorites.count))")
+                        let favTitle = state.favorites.isEmpty ? tr("音乐收藏", "Music") : tr("音乐收藏 (\(state.favorites.count))", "Music (\(state.favorites.count))")
                         mineChip(favTitle, active: mode == .favorites) {
                             mode = .favorites
-                            store.setMineTab("fav")
+                            state.setMineTab("fav")
                         }
-                        if store.features.podcast {
-                            let podTotal = store.podcastFavEpisodes.count + store.podcastSubs.count
+                        if state.features.podcast {
+                            let podTotal = state.podcastFavEpisodes.count + state.podcastSubs.count
                             let podTitle = podTotal == 0 ? tr("播客收藏", "Podcast") : tr("播客收藏 (\(podTotal))", "Podcast (\(podTotal))")
                             mineChip(podTitle, active: mode == .podcast) {
                                 mode = .podcast
-                                store.setMineTab("podcast")
+                                state.setMineTab("podcast")
                             }
                         }
-                        if store.features.radio {
-                            let radTitle = store.radioSubs.isEmpty ? tr("电台收藏", "Radio") : tr("电台收藏 (\(store.radioSubs.count))", "Radio (\(store.radioSubs.count))")
+                        if state.features.radio {
+                            let radTitle = state.radioSubs.isEmpty ? tr("电台收藏", "Radio") : tr("电台收藏 (\(state.radioSubs.count))", "Radio (\(state.radioSubs.count))")
                             mineChip(radTitle, active: mode == .radio) {
                                 mode = .radio
-                                store.setMineTab("radio")
+                                state.setMineTab("radio")
                             }
                         }
 
-                        ForEach(store.playlists) { pl in
+                        ForEach(state.playlists) { pl in
                             let lbl = pl.items.isEmpty ? pl.name : "\(pl.name) (\(pl.items.count))"
                             mineChip(lbl, active: mode == .playlist(pl.id)) {
                                 mode = .playlist(pl.id)
@@ -134,7 +134,7 @@ public struct MineAndSettingsView: View {
                 // 曲目列表大卡片容器
                 VStack(spacing: 2) {
                     if mode == .podcast {
-                        if store.podcastSubs.isEmpty && store.podcastFavEpisodes.isEmpty {
+                        if state.podcastSubs.isEmpty && state.podcastFavEpisodes.isEmpty {
                             Text(tr("暂无播客收藏，在播客页或播放条点击爱心即可收录", "No favorite podcasts yet — tap the heart on Now Playing to save"))
                                 .font(.system(size: 14.5))
                                 .foregroundStyle(pal.text3)
@@ -144,14 +144,14 @@ public struct MineAndSettingsView: View {
                                 .padding(.horizontal, 16)
                         } else {
                             LazyVStack(spacing: 2) {
-                                ForEach(Array(store.podcastFavEpisodes.enumerated()), id: \.element.id) { idx, ep in
+                                ForEach(Array(state.podcastFavEpisodes.enumerated()), id: \.element.id) { idx, ep in
                                     TrackRowView(
                                         track: ep,
                                         index: idx,
-                                        onPlay: { store.playTracks(store.podcastFavEpisodes, startIndex: idx) }
+                                        onPlay: { state.playTracks(state.podcastFavEpisodes, startIndex: idx) }
                                     )
                                 }
-                                ForEach(store.podcastSubs) { feed in
+                                ForEach(state.podcastSubs) { feed in
                                     HStack(spacing: 12) {
                                         NavigationLink {
                                             PodcastEpisodesDetailView(feed: feed)
@@ -176,7 +176,7 @@ public struct MineAndSettingsView: View {
                                         }
                                         .buttonStyle(.plain)
                                         Button {
-                                            _ = store.togglePodcastSub(feed)
+                                            _ = state.togglePodcastSub(feed)
                                         } label: {
                                             Image(systemName: "heart.fill")
                                                 .foregroundStyle(pal.accent)
@@ -216,11 +216,11 @@ public struct MineAndSettingsView: View {
                                     track: item,
                                     index: idx,
                                     onPlay: {
-                                        if mode == .radio { store.playTracks([activeTracks[idx]], startIndex: 0) }
-                                        else { store.playTracks(activeTracks, startIndex: idx) }
+                                        if mode == .radio { state.playTracks([activeTracks[idx]], startIndex: 0) }
+                                        else { state.playTracks(activeTracks, startIndex: idx) }
                                     },
                                     onRemoveFromPlaylist: plID.map { pid in
-                                        { Task { await store.removeFromPlaylist(playlistID: pid, trackKey: item.key) } }
+                                        { Task { await state.removeFromPlaylist(playlistID: pid, trackKey: item.key) } }
                                     }
                                 )
                             }
@@ -237,7 +237,7 @@ public struct MineAndSettingsView: View {
                 // tvOS 遥控器便捷区：5 色主题切换与关于入口
                 HStack(spacing: 16) {
                     MuzikoThemeDotsView(
-                        themeRaw: Binding(get: { store.themeRaw }, set: { store.setTheme($0) }),
+                        themeRaw: Binding(get: { state.themeRaw }, set: { state.setTheme($0) }),
                         palette: pal
                     )
                     Spacer()
@@ -253,9 +253,9 @@ public struct MineAndSettingsView: View {
         .navigationTitle(tr("我的", "Mine"))
         .toolbar {
             ToolbarItemGroup {
-                if store.features.canWriteLibrary {
+                if state.features.canWriteLibrary {
                     Button {
-                        store.enqueueDownloads(activeTracks)
+                        state.enqueueDownloads(activeTracks)
                     } label: {
                         Label(tr("下载", "Download"), systemImage: "arrow.down.circle")
                     }
@@ -269,14 +269,14 @@ public struct MineAndSettingsView: View {
             }
         }
         .onAppear {
-            let t = store.resolvedMineTab()
+            let t = state.resolvedMineTab()
             mode = t == "hist" ? .history : (t == "podcast" ? .podcast : (t == "radio" ? .radio : .favorites))
         }
-        .onValueChange(of: store.features.podcast) { if !$0 && mode == .podcast { mode = .history } }
-        .onValueChange(of: store.features.radio) { if !$0 && mode == .radio { mode = .history } }
+        .onValueChange(of: state.features.podcast) { if !$0 && mode == .podcast { mode = .history } }
+        .onValueChange(of: state.features.radio) { if !$0 && mode == .radio { mode = .history } }
         .sheet(isPresented: $showAboutSheet) {
             SettingsView(onClose: { showAboutSheet = false })
-                .environmentObject(store)
+                .environmentObject(state)
                 .environmentObject(player)
         }
         .alert(tr("新建歌单", "New Playlist"), isPresented: $showNewPlaylistAlert) {
@@ -287,8 +287,8 @@ public struct MineAndSettingsView: View {
                 newPlaylistName = ""
                 guard !name.isEmpty else { return }
                 Task {
-                    await store.createPlaylist(name: name)
-                    if let created = store.playlists.first(where: { $0.name == name }) {
+                    await state.createPlaylist(name: name)
+                    if let created = state.playlists.first(where: { $0.name == name }) {
                         mode = .playlist(created.id)
                     }
                 }
@@ -300,7 +300,7 @@ public struct MineAndSettingsView: View {
             Button(tr("保存", "Save")) {
                 if let pl = activePlaylist {
                     let next = renamePlaylistName
-                    Task { await store.renamePlaylist(id: pl.id, name: next) }
+                    Task { await state.renamePlaylist(id: pl.id, name: next) }
                 }
             }
         }
@@ -308,8 +308,8 @@ public struct MineAndSettingsView: View {
             Button(tr("删除", "Delete"), role: .destructive) {
                 if let pl = activePlaylist {
                     mode = .favorites
-                    store.setMineTab("fav")
-                    Task { await store.deletePlaylist(pl) }
+                    state.setMineTab("fav")
+                    Task { await state.deletePlaylist(pl) }
                 }
             }
             Button(tr("取消", "Cancel"), role: .cancel) {}
@@ -318,7 +318,7 @@ public struct MineAndSettingsView: View {
         }
         .alert(tr("清除数据", "Clear Data"), isPresented: $showClearConfirm) {
             Button(tr("清空", "Clear"), role: .destructive) {
-                Task { await store.clearAllPersonalData() }
+                Task { await state.clearAllPersonalData() }
             }
             Button(tr("取消", "Cancel"), role: .cancel) {}
         } message: {
@@ -344,7 +344,7 @@ public struct MineAndSettingsView: View {
 
 /// 跨 Apple 端（macOS / iOS / iPadOS / tvOS）Web 对齐版会员与音质弹窗（#vipModal 原生对标）
 public struct AppleVIPSheet: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
@@ -374,8 +374,8 @@ public struct AppleVIPSheet: View {
         self.onClose = onClose
     }
 
-    private var pal: WebPalette { store.palette(for: colorScheme) }
-    private var activePlatforms: [SourceMeta] { store.features.vipSourceMetas }
+    private var pal: WebPalette { state.palette(for: colorScheme) }
+    private var activePlatforms: [SourceMeta] { state.features.vipSourceMetas }
     private var isCompactWidth: Bool {
         #if os(iOS)
         return horizontalSizeClass == .compact
@@ -427,7 +427,7 @@ public struct AppleVIPSheet: View {
         qrStatusText = tr("正在获取二维码...", "Loading QR code...")
         qrPollTask = Task {
             do {
-                let started = try await store.startVipQr(platform: meta.id)
+                let started = try await state.startVipQr(platform: meta.id)
                 if Task.isCancelled || subView != .qr(meta.id) { return }
                 qrImageData = started.imageData
                 qrRefreshing = false
@@ -435,7 +435,7 @@ public struct AppleVIPSheet: View {
                 while !Task.isCancelled && subView == .qr(meta.id) {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                     if Task.isCancelled || subView != .qr(meta.id) { return }
-                    guard let res = try? await store.pollVipQr(platform: meta.id, id: started.id) else { continue }
+                    guard let res = try? await state.pollVipQr(platform: meta.id, id: started.id) else { continue }
                     if Task.isCancelled || subView != .qr(meta.id) { return }
                     switch res.status {
                     case "scanned":
@@ -482,7 +482,7 @@ public struct AppleVIPSheet: View {
     }
 
     public var body: some View {
-        let vipMap = Dictionary(uniqueKeysWithValues: store.vips.map { ($0.platform, $0) })
+        let vipMap = Dictionary(uniqueKeysWithValues: state.vips.map { ($0.platform, $0) })
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Text(modalTitle)
@@ -532,7 +532,7 @@ public struct AppleVIPSheet: View {
         #else
         .background(pal.card.ignoresSafeArea())
         #endif
-        .preferredColorScheme(store.resolvedPreferredColorScheme)
+        .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         #if os(macOS)
         .muzikoSheetFrame(idealWidth: 520, idealHeight: 560)
@@ -602,10 +602,10 @@ public struct AppleVIPSheet: View {
                 onCaptured: { capturedCookie in
                     guard subView == .web(meta.id) else { return }
                     switchSubView(.list)
-                    Task { await store.saveVip(platform: meta.id, cookie: capturedCookie, nickname: "") }
+                    Task { await state.saveVip(platform: meta.id, cookie: capturedCookie, nickname: "") }
                 },
                 onManualNotReady: {
-                    store.showToast(tr("尚未检测到登录凭据，请先完成登录或改用输入凭据", "No Cookie detected yet — finish signing in or input Cookie"))
+                    state.showToast(tr("尚未检测到登录凭据，请先完成登录或改用输入凭据", "No Cookie detected yet — finish signing in or input Cookie"))
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -675,7 +675,7 @@ public struct AppleVIPSheet: View {
                         guard !raw.isEmpty else { return }
                         isSaving = true
                         Task {
-                            let ok = await store.saveVip(platform: meta.id, cookie: raw, nickname: "")
+                            let ok = await state.saveVip(platform: meta.id, cookie: raw, nickname: "")
                             isSaving = false
                             if ok { switchSubView(.list) }
                         }
@@ -718,7 +718,7 @@ public struct AppleVIPSheet: View {
                                 let active = (player.audioQuality == q)
                                 Button {
                                     player.audioQuality = q
-                                    store.showToast(tr("音质已切换：\(q.label)", "Quality: \(q.label)"))
+                                    state.showToast(tr("音质已切换：\(q.label)", "Quality: \(q.label)"))
                                 } label: {
                                     Text(q.label)
                                         .font(.system(size: 12.5, weight: active ? .semibold : .medium))
@@ -744,7 +744,7 @@ public struct AppleVIPSheet: View {
                         let loggedIn = vip?.loggedIn ?? false
                         let st = vip?.tokenState ?? (loggedIn ? .untested : .none)
                         let tint = statusColor(st)
-                        let canEditVip = !store.features.readOnly
+                        let canEditVip = !state.features.readOnly
                         #if os(iOS)
                         let hasWeb = pf.supportsWebLogin
                         #else
@@ -798,7 +798,7 @@ public struct AppleVIPSheet: View {
                                     }
                                     if loggedIn {
                                         MuzikoBtn(tr("退出", "Sign out"), pal: pal, variant: .danger, size: .sm) {
-                                            Task { await store.deleteVip(platform: pf.id) }
+                                            Task { await state.deleteVip(platform: pf.id) }
                                         }
                                     }
                                 }

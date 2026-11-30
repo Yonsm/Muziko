@@ -43,7 +43,7 @@ private enum PlaylistDialogMode: Identifiable {
 
 /// macOS / iPadOS / iOS 统一原生主界面壳。
 struct MainShellView: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
 
@@ -91,31 +91,31 @@ struct MainShellView: View {
     @State private var isHeaderScrolled: Bool = false
 
     private var visiblePodcastEpisodes: [TrackItem] {
-        if !podcastUnplayedOnly { return store.podcastEpisodes }
-        return store.podcastEpisodes.filter { !store.isEpisodeFinished($0) }
+        if !podcastUnplayedOnly { return state.podcastEpisodes }
+        return state.podcastEpisodes.filter { !state.isEpisodeFinished($0) }
     }
 
     private var visiblePodcastFeeds: [PodcastFeed] {
-        if store.podcastSearchMode { return store.podcastSearchResults }
-        let isPodRemote = store.features.feedIsRemote(kind: "podcast", id: store.podcastSource)
+        if state.podcastSearchMode { return state.podcastSearchResults }
+        let isPodRemote = state.features.feedIsRemote(kind: "podcast", id: state.podcastSource)
         let kw = podcastQuery.lowercased()
-        return store.podcastFeeds.filter { f in
+        return state.podcastFeeds.filter { f in
             if !isPodRemote && !podcastPresetCat.isEmpty && f.category != podcastPresetCat { return false }
             if !isPodRemote && !kw.isEmpty { return f.name.lowercased().contains(kw) || f.category.lowercased().contains(kw) }
             return true
         }
     }
 
-    private var pal: WebPalette { store.palette(for: colorScheme) }
+    private var pal: WebPalette { state.palette(for: colorScheme) }
 
     private var activeOnlineTracks: [TrackItem] {
-        store.onlineSearchMode ? store.searchTracks : store.boardTracks
+        state.onlineSearchMode ? state.searchTracks : state.boardTracks
     }
 
     private var currentTabPlayableTracks: [TrackItem] {
         switch selectedTab {
         case .online: return activeOnlineTracks
-        case .library: return store.localTracks
+        case .library: return state.localTracks
         case .podcast: return podcastInEpisodes ? visiblePodcastEpisodes : []
         case .radio: return filteredRadios
         case .mine: return activeMineTracks
@@ -123,15 +123,15 @@ struct MainShellView: View {
     }
 
     private var filteredRadios: [TrackItem] {
-        if store.radioSearchMode {
-            return store.radioSearchResults
+        if state.radioSearchMode {
+            return state.radioSearchResults
         }
         let q = radioQuery.lowercased()
-        if store.features.feedIsRemote(kind: "radio", id: store.radioSource) {
-            guard !q.isEmpty else { return store.radios }
-            return store.radios.filter { $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || $0.tags.lowercased().contains(q) }
+        if state.features.feedIsRemote(kind: "radio", id: state.radioSource) {
+            guard !q.isEmpty else { return state.radios }
+            return state.radios.filter { $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || $0.tags.lowercased().contains(q) }
         }
-        return store.radios.filter { r in
+        return state.radios.filter { r in
             let cat = r.displayCategory
             if !radioCategory.isEmpty && cat != radioCategory { return false }
             if !q.isEmpty {
@@ -143,18 +143,18 @@ struct MainShellView: View {
 
     private var activeMineTracks: [TrackItem] {
         switch mineMode {
-        case .favorites: return store.favorites
-        case .podcast: return store.podcastFavEpisodes
-        case .radio: return store.radioSubs
-        case .history: return store.history
+        case .favorites: return state.favorites
+        case .podcast: return state.podcastFavEpisodes
+        case .radio: return state.radioSubs
+        case .history: return state.history
         case .playlist(let pid):
-            return store.playlists.first(where: { $0.id == pid })?.items ?? []
+            return state.playlists.first(where: { $0.id == pid })?.items ?? []
         }
     }
 
     private var activePlaylist: PlaylistInfo? {
         if case .playlist(let pid) = mineMode {
-            return store.playlists.first(where: { $0.id == pid })
+            return state.playlists.first(where: { $0.id == pid })
         }
         return nil
     }
@@ -267,7 +267,7 @@ struct MainShellView: View {
                 }
             }
         }
-        .preferredColorScheme(store.resolvedPreferredColorScheme)
+        .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         .onAppear {
             syncMineMode()
@@ -288,38 +288,38 @@ struct MainShellView: View {
             if tab == .mine { syncMineMode() }
         }
         .onValueChange(of: localQueryInput) { val in
-            if val.isEmpty && !store.localQuery.isEmpty {
-                Task { await store.loadLocalPage(reset: true, query: "") }
+            if val.isEmpty && !state.localQuery.isEmpty {
+                Task { await state.loadLocalPage(reset: true, query: "") }
             }
         }
         .onValueChange(of: onlineQuery) { val in
-            if val.isEmpty && store.onlineSearchMode {
-                store.onlineSearchMode = false
-                store.onlineError = nil
+            if val.isEmpty && state.onlineSearchMode {
+                state.onlineSearchMode = false
+                state.onlineError = nil
             }
         }
         .onValueChange(of: podcastQuery) { val in
-            if val.isEmpty && store.podcastSearchMode {
-                store.exitPodcastSearch()
+            if val.isEmpty && state.podcastSearchMode {
+                state.exitPodcastSearch()
             }
         }
         .onValueChange(of: radioQuery) { val in
-            if val.isEmpty && store.radioSearchMode {
-                store.exitRadioSearch()
+            if val.isEmpty && state.radioSearchMode {
+                state.exitRadioSearch()
             }
         }
-        .onValueChange(of: store.onlineSearchMode) { if !$0 { onlineQuery = "" } }
-        .onValueChange(of: store.podcastSearchMode) { if !$0 { podcastQuery = "" } }
-        .onValueChange(of: store.radioSearchMode) { if !$0 { radioQuery = "" } }
-        .onValueChange(of: store.selectedPodcastFeed?.id) { id in
+        .onValueChange(of: state.onlineSearchMode) { if !$0 { onlineQuery = "" } }
+        .onValueChange(of: state.podcastSearchMode) { if !$0 { podcastQuery = "" } }
+        .onValueChange(of: state.radioSearchMode) { if !$0 { radioQuery = "" } }
+        .onValueChange(of: state.selectedPodcastFeed?.id) { id in
             if id == nil { podcastInEpisodes = false }
         }
         .onValueChange(of: podcastInEpisodes) { inEpisodes in
             if !inEpisodes { podcastUnplayedOnly = false }
         }
-        .onValueChange(of: store.features.podcast) { if !$0 && mineMode == .podcast { mineMode = .history } }
-        .onValueChange(of: store.features.radio) { if !$0 && mineMode == .radio { mineMode = .history } }
-        .onValueChange(of: store.features.remoteURL) { _ in
+        .onValueChange(of: state.features.podcast) { if !$0 && mineMode == .podcast { mineMode = .history } }
+        .onValueChange(of: state.features.radio) { if !$0 && mineMode == .radio { mineMode = .history } }
+        .onValueChange(of: state.features.remoteURL) { _ in
             podcastInEpisodes = false
             podcastPresetCat = ""
             radioCategory = ""
@@ -380,7 +380,7 @@ struct MainShellView: View {
                     #endif
                 }
             )
-                .environmentObject(store)
+                .environmentObject(state)
                 .environmentObject(player)
                 #if os(macOS)
                 .muzikoSheetFrame(idealWidth: 600, idealHeight: 620)
@@ -389,8 +389,8 @@ struct MainShellView: View {
         .sheet(isPresented: $showVIPSheet) {
             AppleVIPSheet(onClose: { showVIPSheet = false })
                 .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true) }
-                .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
-                .environmentObject(store)
+                .animation(.easeInOut(duration: 0.2), value: state.toastMessage)
+                .environmentObject(state)
                 .environmentObject(player)
         }
         .sheet(item: $playlistDialog) { mode in
@@ -400,10 +400,10 @@ struct MainShellView: View {
                 onCreated: { created in mineMode = .playlist(created.id) },
                 onDeleted: {
                     mineMode = .favorites
-                    store.setMineTab("fav")
+                    state.setMineTab("fav")
                 }
             )
-            .environmentObject(store)
+            .environmentObject(state)
         }
 
         #if os(iOS)
@@ -430,16 +430,16 @@ struct MainShellView: View {
                             audioImportTask = nil
                         }
                         if summary.importedCount > 0 {
-                            await store.rescanLocal()
+                            await state.rescanLocal()
                         }
                         await MainActor.run {
-                            store.showToast(summary.toastMessage)
+                            state.showToast(summary.toastMessage)
                         }
                     }
                 case .failure(let err):
                     let nsErr = err as NSError
                     if !(nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError) {
-                        store.showToast(tr("选择音频失败：\(err.localizedDescription)", "Failed to pick audio: \(err.localizedDescription)"), isError: true)
+                        state.showToast(tr("选择音频失败：\(err.localizedDescription)", "Failed to pick audio: \(err.localizedDescription)"), isError: true)
                     }
                 }
             case .backup:
@@ -451,15 +451,15 @@ struct MainShellView: View {
                         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                         do {
                             let data = try Data(contentsOf: url)
-                            await store.importBackupData(data)
+                            await state.importBackupData(data)
                         } catch {
-                            store.showToast(tr("读取备份失败：\(error.localizedDescription)", "Failed to read backup: \(error.localizedDescription)"), isError: true)
+                            state.showToast(tr("读取备份失败：\(error.localizedDescription)", "Failed to read backup: \(error.localizedDescription)"), isError: true)
                         }
                     }
                 case .failure(let err):
                     let nsErr = err as NSError
                     if !(nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError) {
-                        store.showToast(tr("选择文件失败：\(err.localizedDescription)", "Failed to pick file: \(err.localizedDescription)"), isError: true)
+                        state.showToast(tr("选择文件失败：\(err.localizedDescription)", "Failed to pick file: \(err.localizedDescription)"), isError: true)
                     }
                 }
             }
@@ -472,9 +472,9 @@ struct MainShellView: View {
         ) { result in
             switch result {
             case .success:
-                store.showToast(tr("已导出 muziko.json", "Exported muziko.json"))
+                state.showToast(tr("已导出 muziko.json", "Exported muziko.json"))
             case .failure(let err):
-                store.showToast(tr("导出失败：\(err.localizedDescription)", "Export failed: \(err.localizedDescription)"), isError: true)
+                state.showToast(tr("导出失败：\(err.localizedDescription)", "Export failed: \(err.localizedDescription)"), isError: true)
             }
         }
         #endif
@@ -484,7 +484,7 @@ struct MainShellView: View {
 
     private func topHeader(winW: CGFloat, hPad: CGFloat) -> some View {
         HStack(spacing: 12) {
-            if selectedTab == .podcast, podcastInEpisodes, let feed = store.selectedPodcastFeed {
+            if selectedTab == .podcast, podcastInEpisodes, let feed = state.selectedPodcastFeed {
                 Button {
                     podcastInEpisodes = false
                 } label: {
@@ -576,10 +576,10 @@ struct MainShellView: View {
             #endif
         }
         .overlay(alignment: .center) {
-            if showSlowHint && activeNetworkLoading && store.toastMessage == nil {
+            if showSlowHint && activeNetworkLoading && state.toastMessage == nil {
                 HStack(spacing: 6) {
                     Text(tr("网络较慢", "Slow")).font(.system(size: 12.5)).foregroundStyle(pal.text2)
-                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .sm) { store.cancelTabLoading(selectedTab.rawValue) }
+                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .sm) { state.cancelTabLoading(selectedTab.rawValue) }
                 }
                 .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 5)
                 .background(pal.card, in: Capsule())
@@ -598,7 +598,7 @@ struct MainShellView: View {
         .task(id: "\(selectedTab.rawValue)|\(activeTabBusy)") {
             if activeTabBusy {
                 if showSweepBar { return }
-                if !store.isBootConnecting { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+                if !state.isBootConnecting { try? await Task.sleep(nanoseconds: 1_000_000_000) }
                 if !Task.isCancelled && activeTabBusy { sweepShownAt = Date(); showSweepBar = true }
             } else if showSweepBar {
                 let wait = max(0, 1.0 - Date().timeIntervalSince(sweepShownAt ?? .distantPast))
@@ -623,13 +623,13 @@ struct MainShellView: View {
 
     private var activeNetworkLoading: Bool {
         switch selectedTab {
-        case .online: return store.onlineLoading && store.onlineError == nil
-        case .podcast: return store.podcastLoading && store.podcastError == nil
-        case .radio: return store.radioLoading && store.radioError == nil
+        case .online: return state.onlineLoading && state.onlineError == nil
+        case .podcast: return state.podcastLoading && state.podcastError == nil
+        case .radio: return state.radioLoading && state.radioError == nil
         default: return false
         }
     }
-    private var activeTabBusy: Bool { activeNetworkLoading || (selectedTab == .library && store.localScanning) || store.isBootConnecting }
+    private var activeTabBusy: Bool { activeNetworkLoading || (selectedTab == .library && state.localScanning) || state.isBootConnecting }
 
 
 
@@ -639,13 +639,13 @@ struct MainShellView: View {
         HStack(spacing: iconOnly ? 6 : 8) {
             switch selectedTab {
             case .online:
-                if store.features.canWriteLibrary && activeOnlineTracks.contains(where: \.isDownloadable) {
+                if state.features.canWriteLibrary && activeOnlineTracks.contains(where: \.isDownloadable) {
                     softActionButton(tr("下载", "Download"), leadingSymbol: "arrow.down.to.line", iconOnly: iconOnly) {
-                        store.enqueueDownloads(activeOnlineTracks)
+                        state.enqueueDownloads(activeOnlineTracks)
                     }
                 }
-                if !store.features.vipSourceMetas.isEmpty {
-                    let loggedCount = store.vips.filter(\.isUsable).count
+                if !state.features.vipSourceMetas.isEmpty {
+                    let loggedCount = state.vips.filter(\.isUsable).count
                     softActionButton(tr("会员", "VIP"), tinted: loggedCount > 0, leadingSymbol: "crown", iconOnly: iconOnly) {
                         showVIPSheet = true
                     }
@@ -655,9 +655,9 @@ struct MainShellView: View {
                 EmptyView()
 
             case .podcast:
-                if let feed = podcastInEpisodes ? store.selectedPodcastFeed : nil {
-                    let canFilterUnheard = podcastUnplayedOnly || (store.podcastEpisodes.contains(where: store.isEpisodeFinished) && store.podcastEpisodes.contains(where: { !store.isEpisodeFinished($0) }))
-                    let subbed = store.isPodcastSubscribed(feed)
+                if let feed = podcastInEpisodes ? state.selectedPodcastFeed : nil {
+                    let canFilterUnheard = podcastUnplayedOnly || (state.podcastEpisodes.contains(where: state.isEpisodeFinished) && state.podcastEpisodes.contains(where: { !state.isEpisodeFinished($0) }))
+                    let subbed = state.isPodcastSubscribed(feed)
                     if canFilterUnheard {
                         softActionButton(tr("未听", "Unheard"), active: podcastUnplayedOnly, leadingSymbol: "line.3.horizontal.decrease", iconOnly: iconOnly) {
                             podcastUnplayedOnly.toggle()
@@ -665,7 +665,7 @@ struct MainShellView: View {
                         .help(tr("只看未听", "Unheard only"))
                     }
                     softActionButton(subbed ? tr("已收藏", "Saved") : tr("收藏", "Favorite"), active: subbed, leadingSymbol: subbed ? "heart.fill" : "heart", iconOnly: iconOnly) {
-                        _ = store.togglePodcastSub(feed)
+                        _ = state.togglePodcastSub(feed)
                     }
                     .help(subbed ? tr("取消收藏频道", "Remove channel from favorites") : tr("收藏频道", "Favorite channel"))
                 }
@@ -674,9 +674,9 @@ struct MainShellView: View {
                 EmptyView()
 
             case .mine:
-                if store.features.canWriteLibrary && mineMode != .podcast && mineMode != .radio && activeMineTracks.contains(where: \.isDownloadable) {
+                if state.features.canWriteLibrary && mineMode != .podcast && mineMode != .radio && activeMineTracks.contains(where: \.isDownloadable) {
                     softActionButton(tr("下载", "Download"), leadingSymbol: "arrow.down.to.line", iconOnly: iconOnly) {
-                        store.enqueueDownloads(activeMineTracks)
+                        state.enqueueDownloads(activeMineTracks)
                     }
                 }
                 if let pl = activePlaylist {
@@ -727,10 +727,10 @@ struct MainShellView: View {
                     if selectedTab == .podcast && podcastInEpisodes { podcastInEpisodes = false; return nil }
                     var cleared = false
                     switch selectedTab {
-                    case .online where store.onlineSearchMode: onlineQuery = ""; store.onlineSearchMode = false; store.onlineError = nil; cleared = true
+                    case .online where state.onlineSearchMode: onlineQuery = ""; state.onlineSearchMode = false; state.onlineError = nil; cleared = true
                     case .library where !localQueryInput.isEmpty: localQueryInput = ""; cleared = true
-                    case .podcast where store.podcastSearchMode: podcastQuery = ""; store.exitPodcastSearch(); cleared = true
-                    case .radio where store.radioSearchMode: radioQuery = ""; store.exitRadioSearch(); cleared = true
+                    case .podcast where state.podcastSearchMode: podcastQuery = ""; state.exitPodcastSearch(); cleared = true
+                    case .radio where state.radioSearchMode: radioQuery = ""; state.exitRadioSearch(); cleared = true
                     default: break
                     }
                     if cleared { NSApp.keyWindow?.makeFirstResponder(nil); return nil }
@@ -747,7 +747,7 @@ struct MainShellView: View {
                 }
                 switch event.charactersIgnoringModifiers?.lowercased() {
                 case "m": player.toggleMute(); return nil
-                case "f": if let cur = player.currentTrack { Task { await store.toggleFavorite(cur) } }; return nil
+                case "f": if let cur = player.currentTrack { Task { await state.toggleFavorite(cur) } }; return nil
                 case "l": if showNowPlaying && nowPlayingInitialPanel != 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 2; showNowPlaying = true }; return nil
                 case "q": if showNowPlaying && nowPlayingInitialPanel == 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 1; showNowPlaying = true }; return nil
                 case "/": if canSearch { searchFocusSeq += 1; return nil }; return event
@@ -786,40 +786,40 @@ struct MainShellView: View {
         switch tabSnap {
         case .library:
             let qSnap = localQueryInput
-            if store.localQuery != qSnap { store.localQuery = qSnap }
-            await store.rescanLocal()
+            if state.localQuery != qSnap { state.localQuery = qSnap }
+            await state.rescanLocal()
 
         case .online:
-            let inSearch = store.onlineSearchMode
+            let inSearch = state.onlineSearchMode
             let qSnap = onlineQuery
-            let srcSnap = store.selectedOnlineSource
-            let boardSnap = store.activeBoardID
+            let srcSnap = state.selectedOnlineSource
+            let boardSnap = state.activeBoardID
             if inSearch && !qSnap.isEmpty {
-                await store.searchOnline(query: qSnap)
+                await state.searchOnline(query: qSnap)
             } else if !boardSnap.isEmpty {
                 // 主动刷新已选榜单时强制发起新请求，loadBoard 内部递增 onlineQuerySeq 拦截旧回调
-                await store.loadBoard(boardSnap)
+                await state.loadBoard(boardSnap)
             } else {
-                await store.ensureTabLoaded("online", force: true)
-                guard refreshSeq == seq, selectedTab == .online, store.selectedOnlineSource == srcSnap else { return }
-                if store.activeBoardID.isEmpty, let first = store.filteredBoards.first {
-                    await store.loadBoard(first.id)
+                await state.ensureTabLoaded("online", force: true)
+                guard refreshSeq == seq, selectedTab == .online, state.selectedOnlineSource == srcSnap else { return }
+                if state.activeBoardID.isEmpty, let first = state.filteredBoards.first {
+                    await state.loadBoard(first.id)
                 }
             }
 
         case .podcast:
-            if podcastInEpisodes, let feed = store.selectedPodcastFeed {
+            if podcastInEpisodes, let feed = state.selectedPodcastFeed {
                 // 主动刷新已选播客时强制拉取单集，loadPodcast 内部递增 podcastQuerySeq 拦截旧回调
-                await store.loadPodcast(feed)
+                await state.loadPodcast(feed)
             } else {
-                await store.ensureTabLoaded("podcast", force: true)
+                await state.ensureTabLoaded("podcast", force: true)
             }
 
         case .radio:
-            await store.ensureTabLoaded("radio", force: true)
+            await state.ensureTabLoaded("radio", force: true)
 
         case .mine:
-            await store.ensureTabLoaded("mine", force: true)
+            await state.ensureTabLoaded("mine", force: true)
         }
     }
 
@@ -934,7 +934,7 @@ struct MainShellView: View {
         .frame(height: targetH)
         #endif
         .background(pal.card)
-        .preferredColorScheme(store.resolvedPreferredColorScheme)
+        .preferredColorScheme(state.resolvedPreferredColorScheme)
         .muzikoCompactPopover(background: pal.card)
     }
 
@@ -984,18 +984,18 @@ struct MainShellView: View {
     }
 
     private func discoverPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
-        let entries: [(id: String, name: String)] = [("", tr("全部", "All"))] + store.features.onlineSources.map { ($0, store.features.sourceShortName($0)) }
+        let entries: [(id: String, name: String)] = [("", tr("全部", "All"))] + state.features.onlineSources.map { ($0, state.features.sourceShortName($0)) }
         let collapse = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: entries.map(\.name), regionLabels: [])
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                if store.features.onlineSources.count > 1 {
+                if state.features.onlineSources.count > 1 {
                     segBar {
                         if collapse {
-                            let curName = entries.first(where: { $0.id == store.selectedOnlineSource })?.name ?? entries[0].name
+                            let curName = entries.first(where: { $0.id == state.selectedOnlineSource })?.name ?? entries[0].name
                             regionSegButton(curName, active: true, multi: false, onActivate: {}, onToggleDrop: { showOnlineSourcePop.toggle() })
                                 .popover(isPresented: $showOnlineSourcePop, arrowEdge: muzikoPopoverArrowEdge) {
                                     selectionPopover(entries.map { e in
-                                        DropOption(id: e.id.isEmpty ? "__all__" : e.id, title: e.name, active: store.selectedOnlineSource == e.id) {
+                                        DropOption(id: e.id.isEmpty ? "__all__" : e.id, title: e.name, active: state.selectedOnlineSource == e.id) {
                                             showOnlineSourcePop = false
                                             applyOnlineSource(e.id)
                                         }
@@ -1003,7 +1003,7 @@ struct MainShellView: View {
                                 }
                         } else {
                             ForEach(entries, id: \.id) { e in
-                                segButton(e.name, active: store.selectedOnlineSource == e.id) { applyOnlineSource(e.id) }
+                                segButton(e.name, active: state.selectedOnlineSource == e.id) { applyOnlineSource(e.id) }
                             }
                         }
                     }
@@ -1012,59 +1012,59 @@ struct MainShellView: View {
                 webSearchField(
                     placeholder: tr("歌曲或歌手", "Song or artist"),
                     text: $onlineQuery,
-                    history: store.searchHistory,
+                    history: state.searchHistory,
                     maxPopoverHeight: popMaxH,
                     onSubmit: {
-                        Task { await store.searchOnline(query: onlineQuery) }
+                        Task { await state.searchOnline(query: onlineQuery) }
                     },
                     onClear: {
                         onlineQuery = ""
-                        store.onlineSearchMode = false
+                        state.onlineSearchMode = false
                     },
                     onSelectHistory: { kw in
                         onlineQuery = kw
-                        Task { await store.searchOnline(query: kw) }
+                        Task { await state.searchOnline(query: kw) }
                     },
                     onClearHistory: {
-                        store.clearSearchHistory()
+                        state.clearSearchHistory()
                     }
                 )
 
                 webAccentButton(tr("搜索", "Search")) {
                     dismissKeyboard()
-                    Task { await store.searchOnline(query: onlineQuery) }
+                    Task { await state.searchOnline(query: onlineQuery) }
                 }
             }
 
             boardTabsBar
 
-            listSurface(isLoading: store.onlineLoading, hasContent: !activeOnlineTracks.isEmpty, colCount: colCount) {
-                if let err = store.onlineError, activeOnlineTracks.isEmpty {
+            listSurface(isLoading: state.onlineLoading, hasContent: !activeOnlineTracks.isEmpty, colCount: colCount) {
+                if let err = state.onlineError, activeOnlineTracks.isEmpty {
                     errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
                 } else if activeOnlineTracks.isEmpty {
-                    emptySurfaceText(store.onlineSearchMode ? tr("未找到匹配结果", "No matching results") : tr("选择榜单或输入歌名搜索", "Pick a chart or search songs"))
+                    emptySurfaceText(state.onlineSearchMode ? tr("未找到匹配结果", "No matching results") : tr("选择榜单或输入歌名搜索", "Pick a chart or search songs"))
                 } else {
                     responsiveTrackGrid(
                         tracks: activeOnlineTracks,
                         colCount: colCount,
                         isCompact: isCompact,
-                        badge: { store.onlineSearchMode && store.selectedOnlineSource.isEmpty ? TrackItem.providerName($0.source) : "" },
+                        badge: { state.onlineSearchMode && state.selectedOnlineSource.isEmpty ? TrackItem.providerName($0.source) : "" },
                         onPlay: { idx in
-                            if store.onlineSearchMode { store.playInsertNext(activeOnlineTracks[idx]) }
-                            else { store.playTracks(activeOnlineTracks, startIndex: idx) }
+                            if state.onlineSearchMode { state.playInsertNext(activeOnlineTracks[idx]) }
+                            else { state.playTracks(activeOnlineTracks, startIndex: idx) }
                         },
                         onAppearIndex: { idx in
-                            if !store.onlineSearchMode && store.boardHasMore && idx >= activeOnlineTracks.count - 6 {
-                                Task { await store.loadMoreBoard() }
+                            if !state.onlineSearchMode && state.boardHasMore && idx >= activeOnlineTracks.count - 6 {
+                                Task { await state.loadMoreBoard() }
                             }
                         }
                     )
                 }
             }
 
-            if !store.onlineSearchMode && store.boardHasMore {
-                loadMoreButton(tr("加载更多", "Load more"), isLoading: store.boardLoadingMore) {
-                    Task { await store.loadMoreBoard() }
+            if !state.onlineSearchMode && state.boardHasMore {
+                loadMoreButton(tr("加载更多", "Load more"), isLoading: state.boardLoadingMore) {
+                    Task { await state.loadMoreBoard() }
                 }
                 .padding(.top, 2)
             }
@@ -1072,34 +1072,34 @@ struct MainShellView: View {
     }
 
     private var boardTabsBar: some View {
-        let boards = store.filteredBoards
+        let boards = state.filteredBoards
         return ShellHScrollChips(pal: pal) {
-            if store.onlineSearchMode {
-                webChip(tr("搜索结果 · \(store.searchTracks.count)", "Results · \(store.searchTracks.count)"), active: true) {}
+            if state.onlineSearchMode {
+                webChip(tr("搜索结果 · \(state.searchTracks.count)", "Results · \(state.searchTracks.count)"), active: true) {}
             }
             ForEach(boards) { board in
-                let active = !store.onlineSearchMode && store.activeBoardID == board.id
+                let active = !state.onlineSearchMode && state.activeBoardID == board.id
                 webChip(board.name, active: active) {
-                    store.onlineSearchMode = false
-                    Task { await store.loadBoard(board.id) }
+                    state.onlineSearchMode = false
+                    Task { await state.loadBoard(board.id) }
                 }
             }
         }
     }
 
     private func applyOnlineSource(_ value: String) {
-        store.setOnlineSource(value)
-        if store.onlineSearchMode && !onlineQuery.isEmpty {
-            Task { await store.searchOnline(query: onlineQuery) }
+        state.setOnlineSource(value)
+        if state.onlineSearchMode && !onlineQuery.isEmpty {
+            Task { await state.searchOnline(query: onlineQuery) }
             return
         }
-        let boards = store.filteredBoards
-        if let target = boards.first(where: { $0.id == store.activeBoardID }) ?? boards.first {
-            Task { await store.loadBoard(target.id) }
+        let boards = state.filteredBoards
+        if let target = boards.first(where: { $0.id == state.activeBoardID }) ?? boards.first {
+            Task { await state.loadBoard(target.id) }
         } else {
-            store.activeBoardID = ""
-            store.boardTracks = []
-            store.boardHasMore = false
+            state.activeBoardID = ""
+            state.boardTracks = []
+            state.boardHasMore = false
         }
     }
 
@@ -1131,13 +1131,13 @@ struct MainShellView: View {
             #endif
 
             HStack(spacing: 12) {
-                if !store.localDirs.isEmpty {
-                    dropTriggerButton(store.selectedLocalDir.isEmpty ? tr("全部", "All") : store.selectedLocalDir, isPresented: $showLocalDirMenu)
+                if !state.localDirs.isEmpty {
+                    dropTriggerButton(state.selectedLocalDir.isEmpty ? tr("全部", "All") : state.selectedLocalDir, isPresented: $showLocalDirMenu)
                         .popover(isPresented: $showLocalDirMenu, arrowEdge: muzikoPopoverArrowEdge) {
-                            let opts: [DropOption] = [DropOption(id: "", title: tr("全部合集 (\(store.localTotal > 0 ? store.localTotal : store.localTracks.count))", "All (\(store.localTotal > 0 ? store.localTotal : store.localTracks.count))"), active: store.selectedLocalDir.isEmpty) { showLocalDirMenu = false; Task { await store.loadLocalPage(reset: true, dir: "") } }]
-                                + [.divider("__dirs__")] + store.localDirs.map { dir in
-                                    let label = store.localDirCounts[dir].map { "\(dir) (\($0))" } ?? dir
-                                    return DropOption(id: dir, title: label, active: store.selectedLocalDir == dir) { showLocalDirMenu = false; Task { await store.loadLocalPage(reset: true, dir: dir) } }
+                            let opts: [DropOption] = [DropOption(id: "", title: tr("全部合集 (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))", "All (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))"), active: state.selectedLocalDir.isEmpty) { showLocalDirMenu = false; Task { await state.loadLocalPage(reset: true, dir: "") } }]
+                                + [.divider("__dirs__")] + state.localDirs.map { dir in
+                                    let label = state.localDirCounts[dir].map { "\(dir) (\($0))" } ?? dir
+                                    return DropOption(id: dir, title: label, active: state.selectedLocalDir == dir) { showLocalDirMenu = false; Task { await state.loadLocalPage(reset: true, dir: dir) } }
                                 }
                             selectionPopover(opts, minWidth: 196, maxWidth: 290, maxHeight: popMaxH)
                         }
@@ -1149,25 +1149,25 @@ struct MainShellView: View {
                     maxPopoverHeight: popMaxH,
                     onSubmit: {
                         dismissKeyboard()
-                        Task { if await store.loadLocalPage(reset: true, query: localQueryInput) { localQueryInput = "" } }
+                        Task { if await state.loadLocalPage(reset: true, query: localQueryInput) { localQueryInput = "" } }
                     },
                     onClear: {
                         localQueryInput = ""
-                        Task { await store.loadLocalPage(reset: true, query: "") }
+                        Task { await state.loadLocalPage(reset: true, query: "") }
                     }
                 )
 
                 webAccentButton(tr("搜索", "Search")) {
                     dismissKeyboard()
-                    Task { if await store.loadLocalPage(reset: true, query: localQueryInput) { localQueryInput = "" } }
+                    Task { if await state.loadLocalPage(reset: true, query: localQueryInput) { localQueryInput = "" } }
                 }
             }
 
-            listSurface(isLoading: (store.localScanning || store.isLoading) && store.localTracks.isEmpty, hasContent: !store.localTracks.isEmpty, colCount: colCount) {
-                if let err = store.localError {
+            listSurface(isLoading: (state.localScanning || state.isLoading) && state.localTracks.isEmpty, hasContent: !state.localTracks.isEmpty, colCount: colCount) {
+                if let err = state.localError {
                     errorSurfaceView(tr("本地曲库加载失败：\(err)", "Failed to load library: \(err)"))
-                } else if store.localTracks.isEmpty {
-                    if !store.features.isRemote && store.localQuery.isEmpty && store.selectedLocalDir.isEmpty {
+                } else if state.localTracks.isEmpty {
+                    if !state.features.isRemote && state.localQuery.isEmpty && state.selectedLocalDir.isEmpty {
                         VStack(spacing: 12) {
                             Text(tr("暂无本地音频", "No local tracks"))
                                 .font(.system(size: 15))
@@ -1186,27 +1186,27 @@ struct MainShellView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 56)
                     } else {
-                        emptySurfaceText(store.features.isRemote ? tr("远程曲库暂无音频", "No tracks in remote library") : tr("没有匹配的曲目", "No matching tracks"))
+                        emptySurfaceText(state.features.isRemote ? tr("远程曲库暂无音频", "No tracks in remote library") : tr("没有匹配的曲目", "No matching tracks"))
                     }
                 } else {
                     responsiveTrackGrid(
-                        tracks: store.localTracks,
+                        tracks: state.localTracks,
                         colCount: colCount,
                         isCompact: isCompact,
                         badge: { _ in "" },
-                        onPlay: { idx in store.playTracks(store.localTracks, startIndex: idx) },
+                        onPlay: { idx in state.playTracks(state.localTracks, startIndex: idx) },
                         onAppearIndex: { idx in
-                            if idx >= store.localTracks.count - 15 && store.localTracks.count < store.localTotal {
-                                Task { await store.loadLocalPage(reset: false) }
+                            if idx >= state.localTracks.count - 15 && state.localTracks.count < state.localTotal {
+                                Task { await state.loadLocalPage(reset: false) }
                             }
                         }
                     )
                 }
             }
 
-            if store.localRemaining > 0 {
-                loadMoreButton(tr("加载更多（剩余 \(store.localRemaining) 首）", "Load more (\(store.localRemaining) left)"), isLoading: store.localLoadingMore) {
-                    Task { await store.loadLocalPage(reset: false) }
+            if state.localRemaining > 0 {
+                loadMoreButton(tr("加载更多（剩余 \(state.localRemaining) 首）", "Load more (\(state.localRemaining) left)"), isLoading: state.localLoadingMore) {
+                    Task { await state.loadLocalPage(reset: false) }
                 }
             }
         }
@@ -1217,7 +1217,7 @@ struct MainShellView: View {
 
     @ViewBuilder
     private func podcastPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
-        if podcastInEpisodes, let feed = store.selectedPodcastFeed {
+        if podcastInEpisodes, let feed = state.selectedPodcastFeed {
             podcastEpisodesView(feed: feed, colCount: colCount, isCompact: isCompact)
         } else {
             podcastChannelsView(winW: winW, hPad: hPad, colCount: colCount, popMaxH: popMaxH)
@@ -1226,15 +1226,15 @@ struct MainShellView: View {
 
     /// 播客二级结构 · 第一层：频道浏览（源/地区 + 分类胶囊 + 双列频道卡片）
     private func podcastChannelsView(winW: CGFloat, hPad: CGFloat, colCount: Int, popMaxH: CGFloat) -> some View {
-        let enabledPod = store.features.podcastSources
-        let plainPods = enabledPod.filter { !(store.features.sourceMeta(for: $0, kind: "podcast")?.region ?? false) }
-        let regionPods = enabledPod.filter { store.features.sourceMeta(for: $0, kind: "podcast")?.region ?? false }
-        let isPodRemote = store.features.feedIsRemote(kind: "podcast", id: store.podcastSource)
-        let currentPodRegion = TrackItem.regionDisplayName(store.podcastCountry, isRadio: false)
+        let enabledPod = state.features.podcastSources
+        let plainPods = enabledPod.filter { !(state.features.sourceMeta(for: $0, kind: "podcast")?.region ?? false) }
+        let regionPods = enabledPod.filter { state.features.sourceMeta(for: $0, kind: "podcast")?.region ?? false }
+        let isPodRemote = state.features.feedIsRemote(kind: "podcast", id: state.podcastSource)
+        let currentPodRegion = TrackItem.regionDisplayName(state.podcastCountry, isRadio: false)
         let presetCats: [String] = {
             var seen = Set<String>()
             var out: [String] = []
-            for f in store.podcastFeeds {
+            for f in state.podcastFeeds {
                 let c = f.category
                 if !c.isEmpty && seen.insert(c).inserted { out.append(c) }
             }
@@ -1242,45 +1242,45 @@ struct MainShellView: View {
         }()
         let visibleFeeds = visiblePodcastFeeds
         let showPodSourceSeg = enabledPod.count > 1 || !regionPods.isEmpty
-        let regionLabels = regionPods.map { rid in regionPods.count > 1 ? "\(store.features.podcastSourceLabel(rid))·\(currentPodRegion)" : currentPodRegion }
-        let collapsePlain = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: plainPods.map { store.features.podcastSourceLabel($0) }, regionLabels: regionLabels)
+        let regionLabels = regionPods.map { rid in regionPods.count > 1 ? "\(state.features.podcastSourceLabel(rid))·\(currentPodRegion)" : currentPodRegion }
+        let collapsePlain = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: plainPods.map { state.features.podcastSourceLabel($0) }, regionLabels: regionLabels)
         let multiPodSeg = (collapsePlain ? 1 : plainPods.count) + regionPods.count > 1
         let podcastSourceSegment = segBar {
             if collapsePlain, let firstPlain = plainPods.first {
-                let activePlain = plainPods.first(where: { store.podcastSource == $0 })
-                regionSegButton(store.features.podcastSourceLabel(activePlain ?? firstPlain), active: activePlain != nil, multi: multiPodSeg, onActivate: {
+                let activePlain = plainPods.first(where: { state.podcastSource == $0 })
+                regionSegButton(state.features.podcastSourceLabel(activePlain ?? firstPlain), active: activePlain != nil, multi: multiPodSeg, onActivate: {
                     podcastPresetCat = ""
-                    Task { await store.loadPodcastSource(firstPlain, autoLoadFirst: false) }
+                    Task { await state.loadPodcastSource(firstPlain, autoLoadFirst: false) }
                 }, onToggleDrop: { showPodcastSourcePop.toggle() })
                     .popover(isPresented: $showPodcastSourcePop, arrowEdge: muzikoPopoverArrowEdge) {
                         selectionPopover(plainPods.map { src in
-                            DropOption(id: src, title: store.features.podcastSourceLabel(src), active: store.podcastSource == src) {
+                            DropOption(id: src, title: state.features.podcastSourceLabel(src), active: state.podcastSource == src) {
                                 showPodcastSourcePop = false; podcastPresetCat = ""
-                                Task { await store.loadPodcastSource(src, autoLoadFirst: false) }
+                                Task { await state.loadPodcastSource(src, autoLoadFirst: false) }
                             }
                         }, minWidth: 132, maxHeight: popMaxH)
                     }
             } else {
                 ForEach(plainPods, id: \.self) { src in
-                    segButton(store.features.podcastSourceLabel(src), active: multiPodSeg && store.podcastSource == src) {
+                    segButton(state.features.podcastSourceLabel(src), active: multiPodSeg && state.podcastSource == src) {
                         podcastPresetCat = ""
-                        Task { await store.loadPodcastSource(src, autoLoadFirst: false) }
+                        Task { await state.loadPodcastSource(src, autoLoadFirst: false) }
                     }
                 }
             }
             ForEach(Array(regionPods.enumerated()), id: \.element) { idx, rid in
                 let popKey = "pod:\(rid)"
                 let isPop = Binding<Bool>(get: { activeRegionPopID == popKey }, set: { activeRegionPopID = $0 ? popKey : nil })
-                let opts = store.features.feedRegions(kind: "podcast", id: rid).map { ($0, TrackItem.regionDisplayName($0, isRadio: false)) }
-                regionSegButton(regionLabels[idx], active: store.podcastSource == rid, multi: multiPodSeg, onActivate: {
+                let opts = state.features.feedRegions(kind: "podcast", id: rid).map { ($0, TrackItem.regionDisplayName($0, isRadio: false)) }
+                regionSegButton(regionLabels[idx], active: state.podcastSource == rid, multi: multiPodSeg, onActivate: {
                     podcastPresetCat = ""
-                    Task { await store.loadPodcastSource(rid, autoLoadFirst: false) }
+                    Task { await state.loadPodcastSource(rid, autoLoadFirst: false) }
                 }, onToggleDrop: { activeRegionPopID = (activeRegionPopID == popKey) ? nil : popKey })
                 .popover(isPresented: isPop, arrowEdge: muzikoPopoverArrowEdge) {
                     selectionPopover(opts.map { c in
-                        DropOption(id: c.0, title: c.1, active: store.podcastSource == rid && store.podcastCountry == c.0) {
+                        DropOption(id: c.0, title: c.1, active: state.podcastSource == rid && state.podcastCountry == c.0) {
                             activeRegionPopID = nil; podcastPresetCat = ""
-                            Task { if store.podcastSource != rid { await store.loadPodcastSource(rid, country: c.0, autoLoadFirst: false) } else { await store.setPodcastCountry(c.0, autoLoadFirst: false) } }
+                            Task { if state.podcastSource != rid { await state.loadPodcastSource(rid, country: c.0, autoLoadFirst: false) } else { await state.setPodcastCountry(c.0, autoLoadFirst: false) } }
                         }
                     }, minWidth: 148, maxHeight: popMaxH)
                 }
@@ -1296,19 +1296,19 @@ struct MainShellView: View {
                 webSearchField(
                     placeholder: tr("播客或网址", "Podcast or URL"),
                     text: $podcastQuery,
-                    history: store.podcastHistory,
+                    history: state.podcastHistory,
                     maxPopoverHeight: popMaxH,
                     onSubmit: { submitPodcastQuery() },
                     onClear: {
                         podcastQuery = ""
-                        store.exitPodcastSearch()
+                        state.exitPodcastSearch()
                     },
                     onSelectHistory: { kw in
                         podcastQuery = kw
                         submitPodcastQuery()
                     },
                     onClearHistory: {
-                        store.clearPodcastHistory()
+                        state.clearPodcastHistory()
                     }
                 )
 
@@ -1318,26 +1318,26 @@ struct MainShellView: View {
                 }
             }
 
-            if store.podcastSearchMode || (isPodRemote && !store.podcastBoards.isEmpty) {
+            if state.podcastSearchMode || (isPodRemote && !state.podcastBoards.isEmpty) {
                 ShellHScrollChips(pal: pal) {
-                    if store.podcastSearchMode {
-                        webChip(tr("搜索结果 · \(store.podcastSearchResults.count)", "Results · \(store.podcastSearchResults.count)"), active: true) {}
+                    if state.podcastSearchMode {
+                        webChip(tr("搜索结果 · \(state.podcastSearchResults.count)", "Results · \(state.podcastSearchResults.count)"), active: true) {}
                     }
                     if isPodRemote {
-                        ForEach(store.podcastBoards) { board in
-                            webChip(board.name, active: !store.podcastSearchMode && store.activePodcastGenre == board.id) {
-                                Task { await store.loadPodcastBoard(genre: board.id, autoLoadFirst: false) }
+                        ForEach(state.podcastBoards) { board in
+                            webChip(board.name, active: !state.podcastSearchMode && state.activePodcastGenre == board.id) {
+                                Task { await state.loadPodcastBoard(genre: board.id, autoLoadFirst: false) }
                             }
                         }
                     }
                 }
             } else if !isPodRemote && presetCats.count >= 2 {
                 ShellHScrollChips(pal: pal) {
-                    webChip(tr("全部 (\(store.podcastFeeds.count))", "All (\(store.podcastFeeds.count))"), active: podcastPresetCat.isEmpty) {
+                    webChip(tr("全部 (\(state.podcastFeeds.count))", "All (\(state.podcastFeeds.count))"), active: podcastPresetCat.isEmpty) {
                         podcastPresetCat = ""
                     }
                     ForEach(presetCats, id: \.self) { cat in
-                        let count = store.podcastFeeds.filter { $0.category == cat }.count
+                        let count = state.podcastFeeds.filter { $0.category == cat }.count
                         webChip("\(cat) (\(count))", active: podcastPresetCat == cat) {
                             podcastPresetCat = cat
                         }
@@ -1345,8 +1345,8 @@ struct MainShellView: View {
                 }
             }
 
-            listSurface(isLoading: store.podcastLoading, hasContent: !visibleFeeds.isEmpty, colCount: colCount) {
-                if let err = store.podcastError, visibleFeeds.isEmpty {
+            listSurface(isLoading: state.podcastLoading, hasContent: !visibleFeeds.isEmpty, colCount: colCount) {
+                if let err = state.podcastError, visibleFeeds.isEmpty {
                     errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
                 } else if visibleFeeds.isEmpty {
                     emptySurfaceText(tr("暂无播客频道，试试搜索或在搜索框粘贴订阅地址", "No podcast channels — search or paste feed URL"))
@@ -1358,7 +1358,7 @@ struct MainShellView: View {
                                 feed: feed,
                                 onOpen: {
                                     podcastInEpisodes = true
-                                    Task { await store.loadPodcast(feed) }
+                                    Task { await state.loadPodcast(feed) }
                                 },
                                 onPlayLatest: { playPodcastFeed(feed) }
                             )
@@ -1372,8 +1372,8 @@ struct MainShellView: View {
     /// 播客二级结构 · 第二层：单集详情页（返回与操作按钮已收拢至顶栏，对标 Web）
     private func podcastEpisodesView(feed: PodcastFeed, colCount: Int, isCompact: Bool) -> some View {
         let episodes = visiblePodcastEpisodes
-        return listSurface(isLoading: store.podcastLoading, hasContent: !episodes.isEmpty, colCount: colCount) {
-            if let err = store.podcastError, episodes.isEmpty {
+        return listSurface(isLoading: state.podcastLoading, hasContent: !episodes.isEmpty, colCount: colCount) {
+            if let err = state.podcastError, episodes.isEmpty {
                 errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
             } else if episodes.isEmpty {
                 emptySurfaceText(podcastUnplayedOnly ? tr("暂无未听节目", "No unheard episodes") : tr("暂无节目", "No episodes"))
@@ -1382,8 +1382,8 @@ struct MainShellView: View {
                     tracks: episodes,
                     colCount: colCount,
                     isCompact: isCompact,
-                    badge: { ep in store.isEpisodeFinished(ep) ? tr("已听", "Played") : "" },
-                    onPlay: { idx in store.playTracks(episodes, startIndex: idx) }
+                    badge: { ep in state.isEpisodeFinished(ep) ? tr("已听", "Played") : "" },
+                    onPlay: { idx in state.playTracks(episodes, startIndex: idx) }
                 )
             }
         }
@@ -1438,7 +1438,7 @@ struct MainShellView: View {
         let raw = podcastQuery
         guard !raw.isEmpty else { return }
         Task {
-            let res = await store.submitPodcastQuery(raw, autoLoadFirst: false)
+            let res = await state.submitPodcastQuery(raw, autoLoadFirst: false)
             if res.isURL { podcastQuery = "" }
             if res.openedFeed { podcastInEpisodes = true }
         }
@@ -1448,7 +1448,7 @@ struct MainShellView: View {
         let raw = radioQuery
         guard !raw.isEmpty else { return }
         Task {
-            if await store.submitRadioQuery(raw) { radioQuery = "" }
+            if await state.submitRadioQuery(raw) { radioQuery = "" }
         }
     }
 
@@ -1456,47 +1456,47 @@ struct MainShellView: View {
     // MARK: - Panel 4: 电台 (Radio)
 
     private func radioPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
-        let enabledRadio = store.features.radioSources
-        let plainRadios = enabledRadio.filter { !(store.features.sourceMeta(for: $0, kind: "radio")?.region ?? false) }
-        let regionRadios = enabledRadio.filter { store.features.sourceMeta(for: $0, kind: "radio")?.region ?? false }
-        let currentRadioRegion = TrackItem.regionDisplayName(store.radioCountry, isRadio: true)
-        let regionLabels = regionRadios.map { rid in regionRadios.count > 1 ? "\(store.features.radioSourceLabel(rid))·\(currentRadioRegion)" : currentRadioRegion }
-        let collapsePlain = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: plainRadios.map { store.features.radioSourceLabel($0) }, regionLabels: regionLabels)
+        let enabledRadio = state.features.radioSources
+        let plainRadios = enabledRadio.filter { !(state.features.sourceMeta(for: $0, kind: "radio")?.region ?? false) }
+        let regionRadios = enabledRadio.filter { state.features.sourceMeta(for: $0, kind: "radio")?.region ?? false }
+        let currentRadioRegion = TrackItem.regionDisplayName(state.radioCountry, isRadio: true)
+        let regionLabels = regionRadios.map { rid in regionRadios.count > 1 ? "\(state.features.radioSourceLabel(rid))·\(currentRadioRegion)" : currentRadioRegion }
+        let collapsePlain = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: plainRadios.map { state.features.radioSourceLabel($0) }, regionLabels: regionLabels)
         let multiRadioSeg = (collapsePlain ? 1 : plainRadios.count) + regionRadios.count > 1
         let radioSourceSegment = segBar {
             if collapsePlain, let firstPlain = plainRadios.first {
-                let activePlain = plainRadios.first(where: { store.radioSource == $0 })
-                regionSegButton(store.features.radioSourceLabel(activePlain ?? firstPlain), active: activePlain != nil, multi: multiRadioSeg, onActivate: {
-                    Task { await store.loadRadioSource(firstPlain) }
+                let activePlain = plainRadios.first(where: { state.radioSource == $0 })
+                regionSegButton(state.features.radioSourceLabel(activePlain ?? firstPlain), active: activePlain != nil, multi: multiRadioSeg, onActivate: {
+                    Task { await state.loadRadioSource(firstPlain) }
                 }, onToggleDrop: { showRadioSourcePop.toggle() })
                     .popover(isPresented: $showRadioSourcePop, arrowEdge: muzikoPopoverArrowEdge) {
                         selectionPopover(plainRadios.map { src in
-                            DropOption(id: src, title: store.features.radioSourceLabel(src), active: store.radioSource == src) {
+                            DropOption(id: src, title: state.features.radioSourceLabel(src), active: state.radioSource == src) {
                                 showRadioSourcePop = false
-                                Task { await store.loadRadioSource(src) }
+                                Task { await state.loadRadioSource(src) }
                             }
                         }, minWidth: 132, maxHeight: popMaxH)
                     }
             } else {
                 ForEach(plainRadios, id: \.self) { src in
-                    segButton(store.features.radioSourceLabel(src), active: multiRadioSeg && store.radioSource == src) {
-                        Task { await store.loadRadioSource(src) }
+                    segButton(state.features.radioSourceLabel(src), active: multiRadioSeg && state.radioSource == src) {
+                        Task { await state.loadRadioSource(src) }
                     }
                 }
             }
             ForEach(Array(regionRadios.enumerated()), id: \.element) { idx, rid in
                 let popKey = "rad:\(rid)"
                 let isPop = Binding<Bool>(get: { activeRegionPopID == popKey }, set: { activeRegionPopID = $0 ? popKey : nil })
-                let statics = store.features.feedRegions(kind: "radio", id: rid)
-                let opts: [(id: String, name: String)] = statics.isEmpty ? store.radioRegionOptions : ([("", tr("全球", "Global"))] + statics.map { ($0.uppercased(), TrackItem.regionDisplayName($0, isRadio: true)) })
-                regionSegButton(regionLabels[idx], active: store.radioSource == rid, multi: multiRadioSeg, onActivate: {
-                    Task { await store.loadRadioSource(rid) }
+                let statics = state.features.feedRegions(kind: "radio", id: rid)
+                let opts: [(id: String, name: String)] = statics.isEmpty ? state.radioRegionOptions : ([("", tr("全球", "Global"))] + statics.map { ($0.uppercased(), TrackItem.regionDisplayName($0, isRadio: true)) })
+                regionSegButton(regionLabels[idx], active: state.radioSource == rid, multi: multiRadioSeg, onActivate: {
+                    Task { await state.loadRadioSource(rid) }
                 }, onToggleDrop: { activeRegionPopID = (activeRegionPopID == popKey) ? nil : popKey })
                 .popover(isPresented: isPop, arrowEdge: muzikoPopoverArrowEdge) {
                     selectionPopover(opts.map { c in
-                        DropOption(id: c.id, title: c.name, active: store.radioSource == rid && store.radioCountry.uppercased() == c.id) {
+                        DropOption(id: c.id, title: c.name, active: state.radioSource == rid && state.radioCountry.uppercased() == c.id) {
                             activeRegionPopID = nil
-                            Task { if store.radioSource != rid { await store.loadRadioSource(rid, country: c.id) } else { await store.setRadioCountry(c.id) } }
+                            Task { if state.radioSource != rid { await state.loadRadioSource(rid, country: c.id) } else { await state.setRadioCountry(c.id) } }
                         }
                     }, maxHeight: popMaxH)
                 }
@@ -1512,19 +1512,19 @@ struct MainShellView: View {
                 webSearchField(
                     placeholder: tr("电台或网址", "Radio or URL"),
                     text: $radioQuery,
-                    history: store.radioHistory,
+                    history: state.radioHistory,
                     maxPopoverHeight: popMaxH,
                     onSubmit: { submitRadioQuery() },
                     onClear: {
                         radioQuery = ""
-                        store.exitRadioSearch()
+                        state.exitRadioSearch()
                     },
                     onSelectHistory: { kw in
                         radioQuery = kw
                         submitRadioQuery()
                     },
                     onClearHistory: {
-                        store.clearRadioHistory()
+                        state.clearRadioHistory()
                     }
                 )
 
@@ -1535,21 +1535,21 @@ struct MainShellView: View {
             }
 
             ShellHScrollChips(pal: pal) {
-                if store.radioSearchMode {
-                    webChip(tr("搜索结果 · \(store.radioSearchResults.count)", "Results · \(store.radioSearchResults.count)"), active: true) {}
+                if state.radioSearchMode {
+                    webChip(tr("搜索结果 · \(state.radioSearchResults.count)", "Results · \(state.radioSearchResults.count)"), active: true) {}
                 }
-                if store.features.feedIsRemote(kind: "radio", id: store.radioSource) {
-                    ForEach(store.radioBoards) { b in
-                        webChip(b.name, active: !store.radioSearchMode && store.activeRadioBoard == b.id) {
-                            Task { await store.loadRadioBoard(b.id) }
+                if state.features.feedIsRemote(kind: "radio", id: state.radioSource) {
+                    ForEach(state.radioBoards) { b in
+                        webChip(b.name, active: !state.radioSearchMode && state.activeRadioBoard == b.id) {
+                            Task { await state.loadRadioBoard(b.id) }
                         }
                     }
-                } else if !store.radioSearchMode {
-                    webChip(tr("全部 (\(store.radios.count))", "All (\(store.radios.count))"), active: radioCategory.isEmpty) {
+                } else if !state.radioSearchMode {
+                    webChip(tr("全部 (\(state.radios.count))", "All (\(state.radios.count))"), active: radioCategory.isEmpty) {
                         radioCategory = ""
                     }
-                    ForEach(store.radioCategories, id: \.self) { cat in
-                        let count = store.radios.filter { $0.displayCategory == cat }.count
+                    ForEach(state.radioCategories, id: \.self) { cat in
+                        let count = state.radios.filter { $0.displayCategory == cat }.count
                         webChip("\(cat) (\(count))", active: radioCategory == cat) {
                             radioCategory = cat
                         }
@@ -1557,18 +1557,18 @@ struct MainShellView: View {
                 }
             }
 
-            listSurface(isLoading: store.radioLoading, hasContent: !filteredRadios.isEmpty, colCount: colCount) {
-                if let err = store.radioError, filteredRadios.isEmpty {
+            listSurface(isLoading: state.radioLoading, hasContent: !filteredRadios.isEmpty, colCount: colCount) {
+                if let err = state.radioError, filteredRadios.isEmpty {
                     errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
                 } else if filteredRadios.isEmpty {
-                    emptySurfaceText(store.radioSearchMode ? tr("未找到匹配电台", "No matching stations") : tr("没有匹配的电台", "No matching stations"))
+                    emptySurfaceText(state.radioSearchMode ? tr("未找到匹配电台", "No matching stations") : tr("没有匹配的电台", "No matching stations"))
                 } else {
                     responsiveTrackGrid(
                         tracks: filteredRadios,
                         colCount: colCount,
                         isCompact: isCompact,
                         badge: { _ in "" },
-                        onPlay: { idx in store.playTracks([filteredRadios[idx]], startIndex: 0) }
+                        onPlay: { idx in state.playTracks([filteredRadios[idx]], startIndex: 0) }
                     )
                 }
             }
@@ -1578,8 +1578,8 @@ struct MainShellView: View {
     // MARK: - Panel 5: 我的 (Mine)
 
     private func syncMineMode() {
-        if case .playlist(let pid) = mineMode, store.playlists.contains(where: { $0.id == pid }) { return }
-        let t = store.resolvedMineTab()
+        if case .playlist(let pid) = mineMode, state.playlists.contains(where: { $0.id == pid }) { return }
+        let t = state.resolvedMineTab()
         mineMode = t == "hist" ? .history : (t == "podcast" ? .podcast : (t == "radio" ? .radio : .favorites))
     }
 
@@ -1599,29 +1599,29 @@ struct MainShellView: View {
                 segBar {
                     segButton(tr("最近播放", "Recent"), active: mineMode == .history) {
                         mineMode = .history
-                        store.setMineTab("hist")
+                        state.setMineTab("hist")
                     }.id("hist")
-                    let favLabel = store.favorites.isEmpty ? tr("音乐收藏", "Music") : tr("音乐收藏 (\(store.favorites.count))", "Music (\(store.favorites.count))")
+                    let favLabel = state.favorites.isEmpty ? tr("音乐收藏", "Music") : tr("音乐收藏 (\(state.favorites.count))", "Music (\(state.favorites.count))")
                     segButton(favLabel, active: mineMode == .favorites) {
                         mineMode = .favorites
-                        store.setMineTab("fav")
+                        state.setMineTab("fav")
                     }.id("fav")
-                    if store.features.podcast {
-                        let podCount = store.podcastSubs.count + store.podcastFavEpisodes.count
+                    if state.features.podcast {
+                        let podCount = state.podcastSubs.count + state.podcastFavEpisodes.count
                         let podLabel = podCount == 0 ? tr("播客收藏", "Podcast") : tr("播客收藏 (\(podCount))", "Podcast (\(podCount))")
                         segButton(podLabel, active: mineMode == .podcast) {
                             mineMode = .podcast
-                            store.setMineTab("podcast")
+                            state.setMineTab("podcast")
                         }.id("podcast")
                     }
-                    if store.features.radio {
-                        let radLabel = store.radioSubs.isEmpty ? tr("电台收藏", "Radio") : tr("电台收藏 (\(store.radioSubs.count))", "Radio (\(store.radioSubs.count))")
+                    if state.features.radio {
+                        let radLabel = state.radioSubs.isEmpty ? tr("电台收藏", "Radio") : tr("电台收藏 (\(state.radioSubs.count))", "Radio (\(state.radioSubs.count))")
                         segButton(radLabel, active: mineMode == .radio) {
                             mineMode = .radio
-                            store.setMineTab("radio")
+                            state.setMineTab("radio")
                         }.id("radio")
                     }
-                    ForEach(store.playlists) { pl in
+                    ForEach(state.playlists) { pl in
                         let lbl = pl.items.isEmpty ? pl.name : "\(pl.name) (\(pl.items.count))"
                         segButton(lbl, active: mineMode == .playlist(pl.id)) {
                             mineMode = .playlist(pl.id)
@@ -1633,27 +1633,27 @@ struct MainShellView: View {
 
             listSurface {
                 if mineMode == .podcast {
-                    if store.podcastSubs.isEmpty && store.podcastFavEpisodes.isEmpty {
+                    if state.podcastSubs.isEmpty && state.podcastFavEpisodes.isEmpty {
                         emptySurfaceText(tr("暂无播客收藏，在播客页或播放条点击爱心即可收藏", "No favorite podcasts yet"))
                     } else {
                         let columns = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
                         LazyVGrid(columns: columns, spacing: 4) {
-                            ForEach(Array(store.podcastFavEpisodes.enumerated()), id: \.element.id) { idx, ep in
+                            ForEach(Array(state.podcastFavEpisodes.enumerated()), id: \.element.id) { idx, ep in
                                 WebStyleTrackRow(
                                     pal: pal,
                                     track: ep,
                                     badgeText: ep.sourceLabel,
-                                    onPlay: { store.playTracks(store.podcastFavEpisodes, startIndex: idx) },
+                                    onPlay: { state.playTracks(state.podcastFavEpisodes, startIndex: idx) },
                                     isCompact: isCompact
                                 )
                             }
-                            ForEach(store.podcastSubs) { feed in
+                            ForEach(state.podcastSubs) { feed in
                                 podcastFeedRow(
                                     feed: feed,
                                     onOpen: {
                                         podcastInEpisodes = true
                                         selectedTab = .podcast
-                                        Task { await store.loadPodcast(feed) }
+                                        Task { await state.loadPodcast(feed) }
                                     },
                                     onPlayLatest: { playPodcastFeed(feed) }
                                 )
@@ -1679,12 +1679,12 @@ struct MainShellView: View {
                         isCompact: isCompact,
                         badge: { $0.sourceLabel },
                         onPlay: { idx in
-                            if mineMode == .radio { store.playTracks([activeMineTracks[idx]], startIndex: 0) }
-                            else { store.playTracks(activeMineTracks, startIndex: idx) }
+                            if mineMode == .radio { state.playTracks([activeMineTracks[idx]], startIndex: 0) }
+                            else { state.playTracks(activeMineTracks, startIndex: idx) }
                         },
                         onRemoveFromPlaylist: plID.map { pid in
                             { item in
-                                Task { await store.removeFromPlaylist(playlistID: pid, trackKey: item.key) }
+                                Task { await state.removeFromPlaylist(playlistID: pid, trackKey: item.key) }
                             }
                         }
                     )
@@ -1701,10 +1701,12 @@ struct MainShellView: View {
             podcastInEpisodes = true
         }
         Task {
-            await store.loadPodcast(feed)
-            if !store.podcastEpisodes.isEmpty {
-                let start = store.pickPodcastResumeIndex(store.podcastEpisodes)
-                store.playTracks(store.podcastEpisodes, startIndex: start)
+            await state.loadPodcast(feed)
+            if !state.podcastEpisodes.isEmpty {
+                let start = state.pickPodcastResumeIndex(state.podcastEpisodes)
+                state.playTracks(state.podcastEpisodes, startIndex: start)
+            } else if !enter, let err = state.podcastError {
+                state.showToast(err, isError: true)
             }
         }
     }
@@ -1712,12 +1714,12 @@ struct MainShellView: View {
     private var dockFallbackAction: (() -> Void)? {
         let list = currentTabPlayableTracks
         if !list.isEmpty {
-            if list[0].kind == "radio" { return { store.playTracks([list[0]], startIndex: 0) } }
-            return { store.playTracks(list, startIndex: 0) }
+            if list[0].kind == "radio" { return { state.playTracks([list[0]], startIndex: 0) } }
+            return { state.playTracks(list, startIndex: 0) }
         }
         if selectedTab == .podcast && !podcastInEpisodes {
             if let first = visiblePodcastFeeds.first { return { playPodcastFeed(first, enter: false) } }
-        } else if selectedTab == .mine && mineMode == .podcast, let first = store.podcastSubs.first {
+        } else if selectedTab == .mine && mineMode == .podcast, let first = state.podcastSubs.first {
             return { playPodcastFeed(first, enter: false) }
         }
         return nil
@@ -1852,7 +1854,7 @@ struct MainShellView: View {
             pal: pal,
             focusSeq: searchFocusSeq,
             maxPopoverHeight: maxPopoverHeight,
-            preferredColorScheme: store.resolvedPreferredColorScheme,
+            preferredColorScheme: state.resolvedPreferredColorScheme,
             onSubmit: onSubmit,
             onClear: onClear,
             onSelectHistory: onSelectHistory,
@@ -1942,18 +1944,18 @@ struct MainShellView: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.prompt = tr("选择音乐目录", "Choose Music Folder")
-        let curDir = store.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : store.config.localMusicDir
+        let curDir = state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir
         if FileManager.default.fileExists(atPath: curDir) {
             panel.directoryURL = URL(fileURLWithPath: curDir, isDirectory: true)
         }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let target = url.standardizedFileURL.path
         guard target != curDir else {
-            store.showToast(tr("当前已在使用该曲库目录", "Already using this folder"))
+            state.showToast(tr("当前已在使用该曲库目录", "Already using this folder"))
             return
         }
         localQueryInput = ""
-        Task { await store.updateLocalMusicDir(target) }
+        Task { await state.updateLocalMusicDir(target) }
     }
 
     private func exportBackupToPanel() {
@@ -1963,11 +1965,11 @@ struct MainShellView: View {
         if panel.runModal() == .OK, let url = panel.url {
             Task {
                 do {
-                    let data = try await store.exportBackupData()
+                    let data = try await state.exportBackupData()
                     try data.write(to: url, options: .atomic)
-                    store.showToast(tr("已导出 muziko.json", "Exported muziko.json"))
+                    state.showToast(tr("已导出 muziko.json", "Exported muziko.json"))
                 } catch {
-                    store.showToast(tr("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)"), isError: true)
+                    state.showToast(tr("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)"), isError: true)
                 }
             }
         }
@@ -1983,9 +1985,9 @@ struct MainShellView: View {
             Task {
                 do {
                     let data = try Data(contentsOf: url)
-                    await store.importBackupData(data)
+                    await state.importBackupData(data)
                 } catch {
-                    store.showToast(tr("读取备份失败：\(error.localizedDescription)", "Failed to read backup: \(error.localizedDescription)"), isError: true)
+                    state.showToast(tr("读取备份失败：\(error.localizedDescription)", "Failed to read backup: \(error.localizedDescription)"), isError: true)
                 }
             }
         }
@@ -1994,11 +1996,11 @@ struct MainShellView: View {
     private func exportBackupForiOS() {
         Task {
             do {
-                let data = try await store.exportBackupData()
+                let data = try await state.exportBackupData()
                 exportBackupDoc = MuzikoBackupDocument(data: data)
                 showBackupExporter = true
             } catch {
-                store.showToast(tr("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)"), isError: true)
+                state.showToast(tr("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)"), isError: true)
             }
         }
     }
@@ -2074,7 +2076,7 @@ private struct DockProgressRow: View {
 }
 
 private struct DockPlayerConsole: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
 
     let pal: WebPalette
@@ -2151,7 +2153,7 @@ private struct DockPlayerConsole: View {
                 .help(tr("展开正在播放与歌词", "Open Now Playing & Lyrics"))
 
                 HStack(spacing: isCompact ? 1 : 3) {
-                    let isFav = track.map { store.isFavorite($0) } ?? false
+                    let isFav = track.map { state.isFavorite($0) } ?? false
                     dockIconButton(
                         isFav ? "heart.fill" : "heart",
                         active: isFav,
@@ -2159,13 +2161,13 @@ private struct DockPlayerConsole: View {
                         help: isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite")
                     ) {
                         guard let track else { return }
-                        Task { await store.toggleFavorite(track) }
+                        Task { await state.toggleFavorite(track) }
                     }
 
                     if opt >= 3 {
                         dockIconButton(player.playMode.sfSymbol, active: player.playMode != .list, help: tr("播放模式：\(player.playMode.label)", "Loop mode: \(player.playMode.label)")) {
                             let m = player.cyclePlayMode()
-                            store.showToast(m.label)
+                            state.showToast(m.label)
                         }
                     }
 
@@ -2209,7 +2211,7 @@ private struct DockPlayerConsole: View {
                         Button {
                             guard !isLive else { return }
                             let r = player.cyclePlaybackRate()
-                            store.showToast(String(format: tr("倍速 %.2gx", "Speed %.2gx"), r))
+                            state.showToast(String(format: tr("倍速 %.2gx", "Speed %.2gx"), r))
                         } label: {
                             Text(speedText)
                                 .font(.system(size: 11, weight: .semibold).monospacedDigit())
@@ -2229,13 +2231,13 @@ private struct DockPlayerConsole: View {
                                 let rem = max(1, Int(ceil(end.timeIntervalSince(ctx.date) / 60)))
                                 dockIconButton("moon.zzz", active: true, help: tr("睡眠定时：剩余 \(rem) 分钟", "Sleep: \(rem) min")) {
                                     let mins = player.cycleSleepTimer()
-                                    store.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
+                                    state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
                                 }
                             }
                         } else {
                             dockIconButton("moon.zzz", active: false, help: tr("睡眠定时", "Sleep timer")) {
                                 let mins = player.cycleSleepTimer()
-                                store.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
+                                state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
                             }
                         }
                     }
@@ -2296,7 +2298,7 @@ private struct DockPlayerConsole: View {
 // MARK: - Web-Style Track Row (matches Web .row inside .list.grid-2: ♡ + ▶/bars ⋯)
 
 private struct WebStyleTrackRow: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
 
     let pal: WebPalette
@@ -2310,7 +2312,7 @@ private struct WebStyleTrackRow: View {
 
     private var isActive: Bool { player.currentTrack?.key == track.key }
     private var resumeSeconds: TimeInterval {
-        store.progressMap[track.key] ?? 0
+        state.progressMap[track.key] ?? 0
     }
 
     var body: some View {
@@ -2365,7 +2367,7 @@ private struct WebStyleTrackRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if !track.vipTag.isEmpty {
-                let playable = store.isVIPPlayable(for: track)
+                let playable = state.isVIPPlayable(for: track)
                 Text(track.vipTag)
                     .font(.system(size: 10.5, weight: .bold))
                     .padding(.horizontal, 7)
@@ -2407,7 +2409,7 @@ private struct WebStyleTrackRow: View {
         .onTapGesture {
             if isActive {
                 if player.isPlayingOrLoading {
-                    store.openNowPlaying()
+                    state.openNowPlaying()
                 } else {
                     player.togglePlayPause()
                 }
@@ -2420,9 +2422,9 @@ private struct WebStyleTrackRow: View {
 
     private func enqueueNext() {
         switch player.enqueueNext(track) {
-        case .queuedEmpty: store.showToast(tr("已加入队列：\(track.title)", "Queued: \(track.title)"))
-        case .queuedNext: store.showToast(tr("下一首播放：\(track.title)", "Playing next: \(track.title)"))
-        case .alreadyPlaying: store.showToast(tr("当前正在播放：\(track.title)", "Already playing: \(track.title)"))
+        case .queuedEmpty: state.showToast(tr("已加入队列：\(track.title)", "Queued: \(track.title)"))
+        case .queuedNext: state.showToast(tr("下一首播放：\(track.title)", "Playing next: \(track.title)"))
+        case .alreadyPlaying: state.showToast(tr("当前正在播放：\(track.title)", "Already playing: \(track.title)"))
         }
     }
 
@@ -2863,7 +2865,7 @@ private struct MacOSHWheelBridge: NSViewRepresentable {
 
 /// 统一风格的歌单操作对话框（新建 / 重命名 / 删除，与会员、设置、播放中对话框共用同一视觉规范）
 private struct PlaylistDialogSheet: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var colorScheme
 
     let mode: PlaylistDialogMode
@@ -2892,7 +2894,7 @@ private struct PlaylistDialogSheet: View {
         }
     }
 
-    private var pal: WebPalette { store.palette(for: colorScheme) }
+    private var pal: WebPalette { state.palette(for: colorScheme) }
 
     private var titleText: String {
         switch mode {
@@ -2991,7 +2993,7 @@ private struct PlaylistDialogSheet: View {
         .presentationDragIndicator(.visible)
         #endif
         .interactiveDismissDisabled(!isDeleteMode)
-        .preferredColorScheme(store.resolvedPreferredColorScheme)
+        .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         .task(id: mode.id) {
             guard !isDeleteMode else { return }
@@ -3008,15 +3010,15 @@ private struct PlaylistDialogSheet: View {
             switch mode {
             case .create:
                 let name = nameInput
-                if let created = await store.createPlaylist(name: name) {
+                if let created = await state.createPlaylist(name: name) {
                     onCreated(created)
                 }
             case .rename(let pl):
                 let next = nameInput
-                await store.renamePlaylist(id: pl.id, name: next)
+                await state.renamePlaylist(id: pl.id, name: next)
             case .delete(let pl):
                 onDeleted()
-                await store.deletePlaylist(pl)
+                await state.deletePlaylist(pl)
             }
             isSubmitting = false
             onClose()

@@ -12,7 +12,7 @@ private typealias PlatformCoverImage = UIImage
 #if os(tvOS)
 /// tvOS 原生曲目行组件
 public struct TrackRowView: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
 
@@ -33,10 +33,10 @@ public struct TrackRowView: View {
         self.onRemoveFromPlaylist = onRemoveFromPlaylist
     }
 
-    private var pal: WebPalette { WebPalette(theme: MuzikoWebTheme(rawValue: store.themeRaw) ?? .auto, colorScheme: colorScheme) }
+    private var pal: WebPalette { WebPalette(theme: MuzikoWebTheme(rawValue: state.themeRaw) ?? .auto, colorScheme: colorScheme) }
     private var isActive: Bool { player.currentTrack?.key == track.key }
     private var resumeSeconds: TimeInterval {
-        store.progressMap[track.key] ?? 0
+        state.progressMap[track.key] ?? 0
     }
 
     private var badgeText: String {
@@ -70,7 +70,7 @@ public struct TrackRowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if !track.vipTag.isEmpty {
-                let playable = store.isVIPPlayable(for: track)
+                let playable = state.isVIPPlayable(for: track)
                 Text(track.vipTag)
                     .font(.system(size: 10, weight: .bold))
                     .padding(.horizontal, 6)
@@ -99,7 +99,7 @@ public struct TrackRowView: View {
             Button {
                 if isActive {
                     if player.isPlayingOrLoading {
-                        store.openNowPlaying()
+                        state.openNowPlaying()
                     } else {
                         player.togglePlayPause()
                     }
@@ -114,9 +114,9 @@ public struct TrackRowView: View {
             HStack(spacing: 3) {
                 Button {
                     switch player.enqueueNext(track) {
-                    case .queuedEmpty: store.showToast(tr("已加入队列：\(track.title)", "Queued: \(track.title)"))
-                    case .queuedNext: store.showToast(tr("下一首播放：\(track.title)", "Playing next: \(track.title)"))
-                    case .alreadyPlaying: store.showToast(tr("当前正在播放：\(track.title)", "Already playing: \(track.title)"))
+                    case .queuedEmpty: state.showToast(tr("已加入队列：\(track.title)", "Queued: \(track.title)"))
+                    case .queuedNext: state.showToast(tr("下一首播放：\(track.title)", "Playing next: \(track.title)"))
+                    case .alreadyPlaying: state.showToast(tr("当前正在播放：\(track.title)", "Already playing: \(track.title)"))
                     }
                 } label: {
                     Image(systemName: "plus")

@@ -10,7 +10,7 @@ import UIKit
 /// - 播放页：宽屏左大封面+贴底控区、右常驻歌词；窄屏封面与歌词在上方原地点击切换，底部播控常驻
 /// - 队列页：吸顶工具栏（第 X/N 首提示 + 定位 / 打乱 / 下载 / 清空）+ 卡片队列（拖拽排序 + 封面 + 来源标签 + 收藏 + 移出）
 public struct NowPlayingSheetView: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
     @EnvironmentObject private var timeState: PlaybackTimeState
     @Environment(\.dismiss) private var dismiss
@@ -50,7 +50,7 @@ public struct NowPlayingSheetView: View {
     }
 
     private var pal: WebPalette {
-        store.palette(for: colorScheme)
+        state.palette(for: colorScheme)
     }
 
     private var sheetBackground: LinearGradient {
@@ -87,7 +87,7 @@ public struct NowPlayingSheetView: View {
                 }
             }
         }
-        .preferredColorScheme(store.resolvedPreferredColorScheme)
+        .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         .onAppear {
             if !(player.currentTrack?.supportsLyrics ?? false) { showLyricsInCover = false }
@@ -102,16 +102,16 @@ public struct NowPlayingSheetView: View {
             if !(player.currentTrack?.supportsLyrics ?? false) { showLyricsInCover = false }
         }
         .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true) }
-        .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
+        .animation(.easeInOut(duration: 0.2), value: state.toastMessage)
         .sheet(isPresented: $showAddToPlaylist) {
             if let track = player.currentTrack {
                 AddToPlaylistModal(pal: pal, track: track, onClose: { showAddToPlaylist = false })
-                    .environmentObject(store)
+                    .environmentObject(state)
             }
         }
         .alert(tr("删除曲目", "Delete Track"), isPresented: Binding(get: { deletingTrack != nil }, set: { if !$0 { deletingTrack = nil } }), presenting: deletingTrack) { track in
             Button(tr("取消", "Cancel"), role: .cancel) {}
-            Button(tr("删除", "Delete"), role: .destructive) { Task { await store.deleteLocalTrack(track) } }
+            Button(tr("删除", "Delete"), role: .destructive) { Task { await state.deleteLocalTrack(track) } }
         } message: { track in
             Text(tr("确定永久删除「\(track.title)」？此操作不可撤销。", "Permanently delete \"\(track.title)\"? This cannot be undone."))
         }
@@ -296,9 +296,9 @@ public struct NowPlayingSheetView: View {
 
     private var trackHeaderBlock: some View {
         let track = player.currentTrack
-        let isFav = track.map { store.isFavorite($0) } ?? false
-        let canDownload = store.features.canWriteLibrary && (track?.isDownloadable ?? false)
-        let canDeleteLocal = !canDownload && store.features.canWriteLibrary && track?.kind == "library" && !(track?.localFile.isEmpty ?? true)
+        let isFav = track.map { state.isFavorite($0) } ?? false
+        let canDownload = state.features.canWriteLibrary && (track?.isDownloadable ?? false)
+        let canDeleteLocal = !canDownload && state.features.canWriteLibrary && track?.kind == "library" && !(track?.localFile.isEmpty ?? true)
         let tags = metaTags(for: track)
 
         return HStack(alignment: .top, spacing: 10) {
@@ -337,7 +337,7 @@ public struct NowPlayingSheetView: View {
 
                 if let track, canDownload {
                     MuzikoIconBtn("arrow.down.to.line", pal: pal, size: 38, iconSize: 16, tint: pal.text3) {
-                        store.enqueueDownloads([track])
+                        state.enqueueDownloads([track])
                     }
                     #if os(macOS)
                     .help(tr("下载当前曲目到曲库", "Download current track to library"))
@@ -352,7 +352,7 @@ public struct NowPlayingSheetView: View {
                 }
 
                 MuzikoIconBtn(isFav ? "heart.fill" : "heart", pal: pal, size: 38, iconSize: 17, active: isFav, tint: pal.text3) {
-                    if let track { Task { await store.toggleFavorite(track) } }
+                    if let track { Task { await state.toggleFavorite(track) } }
                 }
                 .disabled(track == nil)
                 #if os(macOS)
@@ -525,7 +525,7 @@ public struct NowPlayingSheetView: View {
                 helpText: tr("切换播放模式", "Switch playback mode")
             ) {
                 let mode = player.cyclePlayMode()
-                store.showToast(mode.label)
+                state.showToast(mode.label)
             }
 
             toolTileButton(
@@ -540,7 +540,7 @@ public struct NowPlayingSheetView: View {
                 let txt = (rate.truncatingRemainder(dividingBy: 1) == 0)
                     ? String(format: "%.1fx", rate)
                     : String(format: "%gx", rate)
-                store.showToast(tr("倍速 \(txt)", "Speed \(txt)"))
+                state.showToast(tr("倍速 \(txt)", "Speed \(txt)"))
             }
 
             TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -557,7 +557,7 @@ public struct NowPlayingSheetView: View {
                     helpText: tr("设置睡眠定时", "Sleep timer")
                 ) {
                     let mins = player.cycleSleepTimer()
-                    store.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
+                    state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
                 }
             }
 
@@ -571,7 +571,7 @@ public struct NowPlayingSheetView: View {
                 if player.currentTrack != nil {
                     showAddToPlaylist = true
                 } else {
-                    store.showToast(tr("当前未在播放", "Not playing"))
+                    state.showToast(tr("当前未在播放", "Not playing"))
                 }
             }
         }
@@ -760,12 +760,12 @@ public struct NowPlayingSheetView: View {
     }
 
     private func queueBody(isNarrow: Bool) -> some View {
-        let hasDownloadable = !player.queue.isEmpty && store.features.canWriteLibrary && player.queue.contains(where: \.isDownloadable)
+        let hasDownloadable = !player.queue.isEmpty && state.features.canWriteLibrary && player.queue.contains(where: \.isDownloadable)
         return ScrollViewReader { proxy in
             let actionPills = HStack(spacing: 6) {
                 if hasDownloadable {
                     queueActionPill(tr("下载", "Download"), disabled: false) {
-                        store.enqueueDownloads(player.queue)
+                        state.enqueueDownloads(player.queue)
                     }
                 }
 
@@ -777,7 +777,7 @@ public struct NowPlayingSheetView: View {
 
                 queueActionPill(tr("打乱", "Shuffle"), disabled: player.queue.count < 2) {
                     if player.shuffleQueue() {
-                        store.showToast(tr("已随机打乱待播队列", "Queue shuffled"))
+                        state.showToast(tr("已随机打乱待播队列", "Queue shuffled"))
                         withAnimation(.easeInOut(duration: 0.2)) {
                             proxy.scrollTo(0, anchor: .top)
                         }
@@ -786,7 +786,7 @@ public struct NowPlayingSheetView: View {
 
                 queueActionPill(tr("清空", "Clear"), disabled: false, variant: .danger) {
                     player.clearQueue()
-                    store.showToast(tr("已清空播放队列", "Queue cleared"))
+                    state.showToast(tr("已清空播放队列", "Queue cleared"))
                 }
             }
             .layoutPriority(1)
@@ -1093,7 +1093,7 @@ private struct LyricScrollPauseModifier: ViewModifier {
 // MARK: - Add To Playlist Modal (Web #playlistModal add-mode counterpart)
 
 struct AddToPlaylistModal: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
 
     let pal: WebPalette
     let track: TrackItem
@@ -1113,21 +1113,21 @@ struct AddToPlaylistModal: View {
                 MuzikoModalCloseButton(pal: pal, action: onClose)
             }
 
-            Text(store.playlists.isEmpty
+            Text(state.playlists.isEmpty
                  ? tr("输入新歌单名称，创建并将「\(track.title)」加入", "Enter a playlist name to create and add \"\(track.title)\"")
                  : tr("选择已有歌单，或输入新名称创建并将「\(track.title)」加入", "Pick a playlist or enter a name to add \"\(track.title)\""))
                 .font(.system(size: 13))
                 .foregroundStyle(pal.text2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if !store.playlists.isEmpty {
+            if !state.playlists.isEmpty {
                 ScrollView {
                     VStack(spacing: 6) {
-                        ForEach(store.playlists) { pl in
+                        ForEach(state.playlists) { pl in
                             Button {
                                 isSubmitting = true
                                 Task {
-                                    await store.addToPlaylist(playlistID: pl.id, track: track)
+                                    await state.addToPlaylist(playlistID: pl.id, track: track)
                                     isSubmitting = false
                                     onClose()
                                 }
@@ -1197,17 +1197,17 @@ struct AddToPlaylistModal: View {
         .background(pal.card.ignoresSafeArea())
         #endif
         #if os(iOS)
-        .presentationDetents([store.playlists.isEmpty ? .height(250) : .medium, .large])
+        .presentationDetents([state.playlists.isEmpty ? .height(250) : .medium, .large])
         .presentationDragIndicator(.visible)
         #endif
         .interactiveDismissDisabled(true)
-        .preferredColorScheme(store.resolvedPreferredColorScheme)
+        .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         .onAppear {
             #if os(macOS)
             DispatchQueue.main.async { isNameFocused = true }
             #else
-            if store.playlists.isEmpty {
+            if state.playlists.isEmpty {
                 DispatchQueue.main.async { isNameFocused = true }
             }
             #endif
@@ -1219,8 +1219,8 @@ struct AddToPlaylistModal: View {
         guard !name.isEmpty, !isSubmitting else { return }
         isSubmitting = true
         Task {
-            if let created = await store.createPlaylist(name: name) {
-                await store.addToPlaylist(playlistID: created.id, track: track)
+            if let created = await state.createPlaylist(name: name) {
+                await state.addToPlaylist(playlistID: created.id, track: track)
             }
             isSubmitting = false
             onClose()

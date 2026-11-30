@@ -31,14 +31,14 @@ private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 private struct MuzikoMainWindowHost: View {
-    let store: AppState
+    let state: AppState
     let appDelegate: MuzikoMacAppDelegate
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        let playerRef = store.player
+        let playerRef = state.player
         ContentView()
-            .environmentObject(store)
+            .environmentObject(state)
             .environmentObject(playerRef)
             .environmentObject(playerRef.timeState)
             .frame(minWidth: 420, minHeight: 560)
@@ -63,7 +63,7 @@ struct MuzikoApp: App {
     #if os(macOS)
     @NSApplicationDelegateAdaptor(MuzikoMacAppDelegate.self) private var appDelegate
     #endif
-    @StateObject private var store = AppState()
+    @StateObject private var state = AppState()
 
     init() {
         #if os(macOS)
@@ -76,7 +76,7 @@ struct MuzikoApp: App {
     var body: some Scene {
         #if os(macOS)
         Window(tr("众乐乐", "Muziko"), id: "main") {
-            MuzikoMainWindowHost(store: store, appDelegate: appDelegate)
+            MuzikoMainWindowHost(state: state, appDelegate: appDelegate)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 780)
@@ -93,31 +93,31 @@ struct MuzikoApp: App {
                 .keyboardShortcut(",", modifiers: .command)
             }
             CommandMenu(tr("播放", "Playback")) {
-                Button(store.player.isPlaying ? tr("暂停", "Pause") : tr("播放", "Play")) {
-                    if store.player.currentTrack != nil {
-                        store.player.togglePlayPause()
+                Button(state.player.isPlaying ? tr("暂停", "Pause") : tr("播放", "Play")) {
+                    if state.player.currentTrack != nil {
+                        state.player.togglePlayPause()
                     } else {
                         NotificationCenter.default.post(name: .muzikoPlayFallback, object: nil)
                     }
                 }
 
                 Button(tr("上一首", "Previous")) {
-                    store.player.previous()
+                    state.player.previous()
                 }
 
                 Button(tr("下一首", "Next")) {
-                    store.player.next(userInitiated: true)
+                    state.player.next(userInitiated: true)
                 }
 
                 Divider()
 
                 Button(tr("调高音量", "Volume Up")) {
-                    store.player.volume = min(1.0, store.player.volume + 0.05)
+                    state.player.volume = min(1.0, state.player.volume + 0.05)
                 }
                 .keyboardShortcut(.upArrow, modifiers: .command)
 
                 Button(tr("调低音量", "Volume Down")) {
-                    store.player.volume = max(0.0, store.player.volume - 0.05)
+                    state.player.volume = max(0.0, state.player.volume - 0.05)
                 }
                 .keyboardShortcut(.downArrow, modifiers: .command)
 
@@ -133,12 +133,12 @@ struct MuzikoApp: App {
         #else
         WindowGroup {
             ContentView()
-                .environmentObject(store)
-                .environmentObject(store.player)
-                .environmentObject(store.player.timeState)
+                .environmentObject(state)
+                .environmentObject(state.player)
+                .environmentObject(state.player.timeState)
                 #if os(iOS)
                 .onOpenURL { url in
-                    Task { await store.handleIncomingAudioURL(url) }
+                    Task { await state.handleIncomingAudioURL(url) }
                 }
                 #endif
         }

@@ -39,7 +39,7 @@ public enum MuzikoTab: String, Identifiable, Hashable, CaseIterable {
 /// - macOS / iPadOS / iOS：统一原生主界面壳（MainShellView，宽屏单条合一 Dock，窄屏上下双条 Dock）
 /// - tvOS：原生 TabView + 遥控器焦点导航 + 悬浮迷你播放条
 public struct ContentView: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
     #if os(iOS)
@@ -53,7 +53,7 @@ public struct ContentView: View {
     @State private var showVIPSheet: Bool = false
     #endif
 
-    private var pal: WebPalette { store.palette(for: colorScheme) }
+    private var pal: WebPalette { state.palette(for: colorScheme) }
 
     public init() {
         let savedRaw = UserStore.shared.tab
@@ -62,14 +62,14 @@ public struct ContentView: View {
 
     private var activeTabs: [MuzikoTab] {
         var out: [MuzikoTab] = [.library]
-        for src in store.features.sources {
+        for src in state.features.sources {
             switch src {
             case "online":
-                if store.features.online && !store.features.onlineSources.isEmpty && !out.contains(.online) { out.append(.online) }
+                if state.features.online && !state.features.onlineSources.isEmpty && !out.contains(.online) { out.append(.online) }
             case "radio":
-                if store.features.radio && !out.contains(.radio) { out.append(.radio) }
+                if state.features.radio && !out.contains(.radio) { out.append(.radio) }
             case "podcast":
-                if store.features.podcast && !out.contains(.podcast) { out.append(.podcast) }
+                if state.features.podcast && !out.contains(.podcast) { out.append(.podcast) }
             default: break
             }
         }
@@ -98,7 +98,7 @@ public struct ContentView: View {
                             onClose: { showNowPlaying = false },
                             onPanelChange: { nowPlayingInitialPanel = $0 }
                         )
-                            .environmentObject(store)
+                            .environmentObject(state)
                             .environmentObject(player)
                             .environmentObject(player.timeState)
                             .frame(width: cardW, height: cardH)
@@ -114,16 +114,16 @@ public struct ContentView: View {
             #endif
 
             VStack(spacing: 8) {
-                if store.isDownloading {
+                if state.isDownloading {
                     HStack(spacing: 10) {
                         ProgressView()
                             .controlSize(.small)
-                        Text(store.downloadStatusText)
+                        Text(state.downloadStatusText)
                             .font(.caption.weight(.medium))
                             .foregroundStyle(pal.text)
                             .lineLimit(1)
                         MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .sm) {
-                            store.cancelDownloads()
+                            state.cancelDownloads()
                         }
                     }
                     .padding(.horizontal, 14)
@@ -161,47 +161,47 @@ public struct ContentView: View {
         .tint(pal.accent)
         #if os(tvOS)
         .background(pal.bg.ignoresSafeArea())
-        .preferredColorScheme(store.resolvedPreferredColorScheme)
+        .preferredColorScheme(state.resolvedPreferredColorScheme)
         #endif
-        .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
-        .animation(.easeInOut(duration: 0.2), value: store.isDownloading)
+        .animation(.easeInOut(duration: 0.2), value: state.toastMessage)
+        .animation(.easeInOut(duration: 0.2), value: state.isDownloading)
         .onValueChange(of: player.statusMessage) { message in
-            if let message { store.showToast(message) }
+            if let message { state.showToast(message) }
         }
-        .onValueChange(of: store.features.sources) { _ in
+        .onValueChange(of: state.features.sources) { _ in
             if !activeTabs.contains(selectedTab) {
                 selectedTab = .library
             }
         }
-        .alert(tr("确认下载", "Confirm Download"), isPresented: $store.showBatchDownloadConfirm) {
+        .alert(tr("确认下载", "Confirm Download"), isPresented: $state.showBatchDownloadConfirm) {
             Button(tr("继续下载", "Download")) {
-                let pending = store.pendingBatchDownloadTracks
-                store.pendingBatchDownloadTracks = []
-                store.enqueueDownloads(pending, confirmed: true)
+                let pending = state.pendingBatchDownloadTracks
+                state.pendingBatchDownloadTracks = []
+                state.enqueueDownloads(pending, confirmed: true)
             }
             Button(tr("取消", "Cancel"), role: .cancel) {
-                store.pendingBatchDownloadTracks = []
+                state.pendingBatchDownloadTracks = []
             }
         } message: {
-            Text(tr("将下载 \(store.pendingBatchDownloadTracks.count) 首到曲库，继续？", "Download \(store.pendingBatchDownloadTracks.count) tracks to library?"))
+            Text(tr("将下载 \(state.pendingBatchDownloadTracks.count) 首到曲库，继续？", "Download \(state.pendingBatchDownloadTracks.count) tracks to library?"))
         }
         #if os(iOS)
         .sheet(isPresented: Binding(get: { showNowPlaying && UIDevice.current.userInterfaceIdiom != .pad }, set: { if !$0 { showNowPlaying = false } })) {
             NowPlayingSheetView(initialPanel: nowPlayingInitialPanel)
-                .environmentObject(store)
+                .environmentObject(state)
                 .environmentObject(player)
                 .environmentObject(player.timeState)
         }
         .fullScreenCover(isPresented: Binding(get: { showNowPlaying && UIDevice.current.userInterfaceIdiom == .pad }, set: { if !$0 { showNowPlaying = false } })) {
             NowPlayingSheetView(initialPanel: nowPlayingInitialPanel)
-                .environmentObject(store)
+                .environmentObject(state)
                 .environmentObject(player)
                 .environmentObject(player.timeState)
         }
         #elseif os(tvOS)
         .sheet(isPresented: $showNowPlaying) {
             NowPlayingSheetView(initialPanel: nowPlayingInitialPanel)
-                .environmentObject(store)
+                .environmentObject(state)
                 .environmentObject(player)
                 .environmentObject(player.timeState)
         }
@@ -209,23 +209,23 @@ public struct ContentView: View {
         #if os(tvOS)
         .sheet(isPresented: $showAboutSheet) {
             SettingsView(onClose: { showAboutSheet = false })
-                .environmentObject(store)
+                .environmentObject(state)
                 .environmentObject(player)
         }
         .sheet(isPresented: $showVIPSheet) {
             AppleVIPSheet(onClose: { showVIPSheet = false })
-                .environmentObject(store)
+                .environmentObject(state)
                 .environmentObject(player)
         }
         #endif
         .task {
-            await store.bootstrapIfNeeded()
+            await state.bootstrapIfNeeded()
             if !activeTabs.contains(selectedTab), let first = activeTabs.first {
                 selectedTab = first
             }
-            await store.ensureTabLoaded(selectedTab.rawValue)
+            await state.ensureTabLoaded(selectedTab.rawValue)
         }
-        .onValueChange(of: store.openNowPlayingTick) { _ in
+        .onValueChange(of: state.openNowPlayingTick) { _ in
             nowPlayingInitialPanel = 0
             showNowPlaying = true
         }
@@ -235,8 +235,8 @@ public struct ContentView: View {
             }
         }
         .onValueChange(of: selectedTab) { newTab in
-            store.setLastTab(newTab.rawValue)
-            Task { await store.ensureTabLoaded(newTab.rawValue) }
+            state.setLastTab(newTab.rawValue)
+            Task { await state.ensureTabLoaded(newTab.rawValue) }
         }
     }
 
@@ -262,7 +262,7 @@ public struct ContentView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if store.isBootConnecting {
+            if state.isBootConnecting {
                 MuzikoSweepBar(accent: pal.accent)
             }
         }
@@ -303,7 +303,7 @@ public struct ContentView: View {
 
     private var iOSMiniPlayerBar: some View {
         let track = player.currentTrack
-        let isFav = track.map { store.isFavorite($0) } ?? false
+        let isFav = track.map { state.isFavorite($0) } ?? false
         return VStack(spacing: 0) {
             HStack(spacing: 11) {
                 MiniArtworkView(urlString: track?.pic, size: 42, symbol: track?.placeholderSymbol ?? "muziko.music")
@@ -333,7 +333,7 @@ public struct ContentView: View {
 
                 if let track {
                     Button {
-                        Task { await store.toggleFavorite(track) }
+                        Task { await state.toggleFavorite(track) }
                     } label: {
                         Image(systemName: isFav ? "heart.fill" : "heart")
                             .font(.subheadline)
@@ -458,33 +458,33 @@ private struct MiniArtworkView: View {
 // MARK: - Online Music View (Web-aligned Discover Tab)
 
 private struct OnlineMusicView: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var colorScheme
     @State private var query: String = ""
 
     var onOpenAbout: () -> Void = {}
     var onOpenVIP: () -> Void = {}
 
-    private var theme: MuzikoWebTheme { MuzikoWebTheme(rawValue: store.themeRaw) ?? .auto }
+    private var theme: MuzikoWebTheme { MuzikoWebTheme(rawValue: state.themeRaw) ?? .auto }
     private var pal: WebPalette { WebPalette(theme: theme, colorScheme: colorScheme) }
 
     private var activeTracks: [TrackItem] {
-        store.onlineSearchMode ? store.searchTracks : store.boardTracks
+        state.onlineSearchMode ? state.searchTracks : state.boardTracks
     }
 
     private var activeBoardName: String {
-        store.filteredBoards.first(where: { $0.id == store.activeBoardID })?.name ?? tr("精选推荐", "Featured")
+        state.filteredBoards.first(where: { $0.id == state.activeBoardID })?.name ?? tr("精选推荐", "Featured")
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 // 音源筛选胶囊（单源自动隐藏）
-                if store.features.onlineSources.count > 1 {
+                if state.features.onlineSources.count > 1 {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             sourceChip(tr("全部音源", "All Sources"), value: "")
-                            ForEach(store.features.onlineSources, id: \.self) { src in
+                            ForEach(state.features.onlineSources, id: \.self) { src in
                                 sourceChip(TrackItem.providerName(src), value: src)
                             }
                         }
@@ -493,16 +493,16 @@ private struct OnlineMusicView: View {
                 }
 
                 // 最近搜索
-                if !store.searchHistory.isEmpty && !store.onlineSearchMode {
+                if !state.searchHistory.isEmpty && !state.onlineSearchMode {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             Text(tr("最近搜索", "Recent"))
                                 .font(.caption2)
                                 .foregroundStyle(pal.text3)
-                            ForEach(store.searchHistory, id: \.self) { kw in
+                            ForEach(state.searchHistory, id: \.self) { kw in
                                 Button(kw) {
                                     query = kw
-                                    Task { await store.searchOnline(query: kw) }
+                                    Task { await state.searchOnline(query: kw) }
                                 }
                                 .font(.caption)
                                 .foregroundStyle(pal.text)
@@ -513,7 +513,7 @@ private struct OnlineMusicView: View {
                                 .buttonStyle(.plain)
                             }
                             Button(tr("清空", "Clear")) {
-                                store.clearSearchHistory()
+                                state.clearSearchHistory()
                             }
                             .font(.caption2)
                             .foregroundStyle(pal.text2)
@@ -524,10 +524,10 @@ private struct OnlineMusicView: View {
                 }
 
                 // 官方榜单胶囊横滑（对齐 Web 黑白/主题胶囊）
-                if !store.filteredBoards.isEmpty && !store.onlineSearchMode {
+                if !state.filteredBoards.isEmpty && !state.onlineSearchMode {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(store.filteredBoards) { board in
+                            ForEach(state.filteredBoards) { board in
                                 boardChip(board)
                             }
                         }
@@ -537,13 +537,13 @@ private struct OnlineMusicView: View {
 
                 // 曲目列表卡片区
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(store.onlineSearchMode ? tr("搜索结果（\(activeTracks.count)）", "Results (\(activeTracks.count))") : activeBoardName)
+                    Text(state.onlineSearchMode ? tr("搜索结果（\(activeTracks.count)）", "Results (\(activeTracks.count))") : activeBoardName)
                         .font(.headline.weight(.bold))
                         .foregroundStyle(pal.text)
                         .lineLimit(1)
                         .padding(.horizontal, 16)
 
-                    if let err = store.onlineError, activeTracks.isEmpty {
+                    if let err = state.onlineError, activeTracks.isEmpty {
                         VStack(spacing: 12) {
                             EmptyStateView(
                                 icon: "exclamationmark.triangle",
@@ -552,12 +552,12 @@ private struct OnlineMusicView: View {
                                 pal: pal
                             )
                             Button(tr("重试", "Retry")) {
-                                if store.onlineSearchMode && !query.isEmpty {
-                                    Task { await store.searchOnline(query: query) }
-                                } else if !store.activeBoardID.isEmpty {
-                                    Task { await store.loadBoard(store.activeBoardID) }
-                                } else if let first = store.filteredBoards.first {
-                                    Task { await store.loadBoard(first.id) }
+                                if state.onlineSearchMode && !query.isEmpty {
+                                    Task { await state.searchOnline(query: query) }
+                                } else if !state.activeBoardID.isEmpty {
+                                    Task { await state.loadBoard(state.activeBoardID) }
+                                } else if let first = state.filteredBoards.first {
+                                    Task { await state.loadBoard(first.id) }
                                 }
                             }
                             .font(.caption.weight(.semibold))
@@ -571,8 +571,8 @@ private struct OnlineMusicView: View {
                         .padding(.bottom, 20)
                     } else if activeTracks.isEmpty {
                         EmptyStateView(
-                            icon: (store.isLoading || store.onlineLoading) ? "hourglass" : "music.note.list",
-                            title: (store.isLoading || store.onlineLoading) ? tr("正在加载曲目...", "Loading tracks...") : tr("暂无曲目", "No tracks"),
+                            icon: (state.isLoading || state.onlineLoading) ? "hourglass" : "music.note.list",
+                            title: (state.isLoading || state.onlineLoading) ? tr("正在加载曲目...", "Loading tracks...") : tr("暂无曲目", "No tracks"),
                             subtitle: tr("输入歌名或歌手回车搜索全网音源，或切换上方官方榜单", "Search by song or artist, or pick a chart above"),
                             pal: pal
                         )
@@ -580,11 +580,11 @@ private struct OnlineMusicView: View {
                         LazyVStack(spacing: 0) {
                             ForEach(Array(activeTracks.enumerated()), id: \.element.id) { idx, item in
                                 TrackRowView(track: item, index: idx) {
-                                    store.playTracks(activeTracks, startIndex: idx)
+                                    state.playTracks(activeTracks, startIndex: idx)
                                 }
                                 .onAppear {
-                                    if !store.onlineSearchMode && store.boardHasMore && idx >= activeTracks.count - 5 {
-                                        Task { await store.loadMoreBoard() }
+                                    if !state.onlineSearchMode && state.boardHasMore && idx >= activeTracks.count - 5 {
+                                        Task { await state.loadMoreBoard() }
                                     }
                                 }
                                 if idx < activeTracks.count - 1 {
@@ -596,13 +596,13 @@ private struct OnlineMusicView: View {
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
                         .padding(.horizontal, 16)
 
-                        if !store.onlineSearchMode && store.boardHasMore {
+                        if !state.onlineSearchMode && state.boardHasMore {
                             HStack {
                                 Spacer()
                                 Button {
-                                    Task { await store.loadMoreBoard() }
+                                    Task { await state.loadMoreBoard() }
                                 } label: {
-                                    if store.boardLoadingMore {
+                                    if state.boardLoadingMore {
                                         ProgressView().controlSize(.small)
                                     } else {
                                         Text(tr("加载更多", "Load more"))
@@ -627,24 +627,24 @@ private struct OnlineMusicView: View {
         .background(pal.bg.ignoresSafeArea())
         .searchable(text: $query, prompt: tr("歌曲或歌手", "Song or artist"))
         .onSubmit(of: .search) {
-            Task { await store.searchOnline(query: query) }
+            Task { await state.searchOnline(query: query) }
         }
         .onValueChange(of: query) { newValue in
             if newValue.isEmpty {
-                store.onlineSearchMode = false
+                state.onlineSearchMode = false
             }
         }
         .navigationTitle(tr("发现", "Discover"))
         .toolbar {
             ToolbarItemGroup {
                 Button {
-                    store.playTracks(activeTracks, startIndex: 0)
+                    state.playTracks(activeTracks, startIndex: 0)
                 } label: {
                     Label(tr("播放", "Play"), systemImage: "play.fill")
                 }
                 .disabled(activeTracks.isEmpty)
-                if !store.features.vipSourceMetas.isEmpty {
-                    let hasVIP = store.vips.contains(where: \.isUsable)
+                if !state.features.vipSourceMetas.isEmpty {
+                    let hasVIP = state.vips.contains(where: \.isUsable)
                     Button {
                         onOpenVIP()
                     } label: {
@@ -663,15 +663,15 @@ private struct OnlineMusicView: View {
     }
 
     private func boardChip(_ board: BoardInfo) -> some View {
-        let active = (store.activeBoardID == board.id)
+        let active = (state.activeBoardID == board.id)
         return Button {
-            Task { await store.loadBoard(board.id) }
+            Task { await state.loadBoard(board.id) }
         } label: {
             HStack(spacing: 5) {
                 Text(board.name)
                     .font(.caption.weight(active ? .semibold : .medium))
                     .lineLimit(1)
-                if store.selectedOnlineSource.isEmpty {
+                if state.selectedOnlineSource.isEmpty {
                     Text(TrackItem.providerName(board.source))
                         .font(.caption2)
                         .opacity(active ? 0.78 : 0.65)
@@ -687,15 +687,15 @@ private struct OnlineMusicView: View {
     }
 
     private func sourceChip(_ title: String, value: String) -> some View {
-        let active = (store.selectedOnlineSource == value)
+        let active = (state.selectedOnlineSource == value)
         return Button(title) {
-            store.setOnlineSource(value)
-            if store.onlineSearchMode && !query.isEmpty {
-                Task { await store.searchOnline(query: query) }
+            state.setOnlineSource(value)
+            if state.onlineSearchMode && !query.isEmpty {
+                Task { await state.searchOnline(query: query) }
             } else {
-                let candidates = store.filteredBoards
-                if !candidates.contains(where: { $0.id == store.activeBoardID }), let first = candidates.first {
-                    Task { await store.loadBoard(first.id) }
+                let candidates = state.filteredBoards
+                if !candidates.contains(where: { $0.id == state.activeBoardID }), let first = candidates.first {
+                    Task { await state.loadBoard(first.id) }
                 }
             }
         }
@@ -712,25 +712,25 @@ private struct OnlineMusicView: View {
 // MARK: - Local Library View (Web-aligned Local Tab)
 
 private struct LocalLibraryView: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var colorScheme
     @State private var query: String = ""
 
     var onOpenAbout: () -> Void = {}
 
-    private var theme: MuzikoWebTheme { MuzikoWebTheme(rawValue: store.themeRaw) ?? .auto }
+    private var theme: MuzikoWebTheme { MuzikoWebTheme(rawValue: state.themeRaw) ?? .auto }
     private var pal: WebPalette { WebPalette(theme: theme, colorScheme: colorScheme) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
 
-                if !store.localDirs.isEmpty {
+                if !state.localDirs.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            dirChip(tr("全部合集 (\(store.localTotal > 0 ? store.localTotal : store.localTracks.count))", "All (\(store.localTotal > 0 ? store.localTotal : store.localTracks.count))"), value: "")
-                            ForEach(store.localDirs, id: \.self) { dir in
-                                let cnt = store.localDirCounts[dir]
+                            dirChip(tr("全部合集 (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))", "All (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))"), value: "")
+                            ForEach(state.localDirs, id: \.self) { dir in
+                                let cnt = state.localDirCounts[dir]
                                 dirChip(cnt.map { "\(dir) (\($0))" } ?? dir, value: dir)
                             }
                         }
@@ -738,7 +738,7 @@ private struct LocalLibraryView: View {
                     }
                 }
 
-                if let err = store.localError {
+                if let err = state.localError {
                     VStack(spacing: 12) {
                         EmptyStateView(
                             icon: "exclamationmark.triangle",
@@ -747,7 +747,7 @@ private struct LocalLibraryView: View {
                             pal: pal
                         )
                         Button(tr("重试加载", "Retry")) {
-                            Task { await store.loadLocalPage(reset: true) }
+                            Task { await state.loadLocalPage(reset: true) }
                         }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(pal.accentFg)
@@ -757,49 +757,49 @@ private struct LocalLibraryView: View {
                         .buttonStyle(.plain)
                     }
                     .frame(maxWidth: .infinity)
-                } else if store.localTracks.isEmpty {
+                } else if state.localTracks.isEmpty {
                     VStack(spacing: 14) {
                         EmptyStateView(
-                            icon: store.localScanning ? "hourglass" : "folder.badge.music.note",
-                            title: store.localScanning ? tr("正在扫描曲库...", "Scanning library...") : (store.features.isRemote ? tr("远程曲库暂无音频", "No tracks in remote library") : tr("暂无本地音频", "No local audio")),
-                            subtitle: store.features.isRemote ? tr("当前已连接远程服务", "Connected to remote server") : tr("当前目录：\(store.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : store.config.localMusicDir)", "Folder: \(store.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : store.config.localMusicDir)"),
+                            icon: state.localScanning ? "hourglass" : "folder.badge.music.note",
+                            title: state.localScanning ? tr("正在扫描曲库...", "Scanning library...") : (state.features.isRemote ? tr("远程曲库暂无音频", "No tracks in remote library") : tr("暂无本地音频", "No local audio")),
+                            subtitle: state.features.isRemote ? tr("当前已连接远程服务", "Connected to remote server") : tr("当前目录：\(state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir)", "Folder: \(state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir)"),
                             pal: pal
                         )
                     }
                     .frame(maxWidth: .infinity)
-                    .overlay(alignment: .top) { if store.localScanning { MuzikoSweepBar(accent: pal.accent).padding(.horizontal, 16) } }
+                    .overlay(alignment: .top) { if state.localScanning { MuzikoSweepBar(accent: pal.accent).padding(.horizontal, 16) } }
                 } else {
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(store.localTracks.enumerated()), id: \.element.id) { idx, item in
+                        ForEach(Array(state.localTracks.enumerated()), id: \.element.id) { idx, item in
                             TrackRowView(track: item, index: idx, onPlay: {
-                                store.playTracks(store.localTracks, startIndex: idx)
+                                state.playTracks(state.localTracks, startIndex: idx)
                             })
                             .onAppear {
-                                if idx >= store.localTracks.count - 15 && store.localTracks.count < store.localTotal {
-                                    Task { await store.loadLocalPage(reset: false) }
+                                if idx >= state.localTracks.count - 15 && state.localTracks.count < state.localTotal {
+                                    Task { await state.loadLocalPage(reset: false) }
                                 }
                             }
-                            if idx < store.localTracks.count - 1 {
+                            if idx < state.localTracks.count - 1 {
                                 Divider().overlay(pal.line.opacity(0.6)).padding(.leading, 64)
                             }
                         }
                     }
                     .background(pal.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(alignment: .top) { if store.localScanning { MuzikoSweepBar(accent: pal.accent) } }
+                    .overlay(alignment: .top) { if state.localScanning { MuzikoSweepBar(accent: pal.accent) } }
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
                     .padding(.horizontal, 16)
 
-                    if store.localRemaining > 0 {
+                    if state.localRemaining > 0 {
                         HStack {
                             Spacer()
                             Button {
-                                Task { await store.loadLocalPage(reset: false) }
+                                Task { await state.loadLocalPage(reset: false) }
                             } label: {
-                                if store.localLoadingMore {
+                                if state.localLoadingMore {
                                     ProgressView().controlSize(.small)
                                 } else {
-                                    Text(tr("加载更多（剩余 \(store.localRemaining) 首）", "Load more (\(store.localRemaining) left)"))
+                                    Text(tr("加载更多（剩余 \(state.localRemaining) 首）", "Load more (\(state.localRemaining) left)"))
                                         .font(.caption.weight(.medium))
                                         .foregroundStyle(pal.text)
                                 }
@@ -820,11 +820,11 @@ private struct LocalLibraryView: View {
         .background(pal.bg.ignoresSafeArea())
         .searchable(text: $query, prompt: tr("歌曲或歌手，音源或天书", "Song, artist, or source"))
         .onSubmit(of: .search) {
-            Task { if await store.loadLocalPage(reset: true, query: query) { query = "" } }
+            Task { if await state.loadLocalPage(reset: true, query: query) { query = "" } }
         }
         .onValueChange(of: query) { newValue in
-            if newValue.isEmpty && !store.localQuery.isEmpty {
-                Task { await store.loadLocalPage(reset: true, query: "") }
+            if newValue.isEmpty && !state.localQuery.isEmpty {
+                Task { await state.loadLocalPage(reset: true, query: "") }
             }
         }
         .navigationTitle(tr("曲库", "Library"))
@@ -840,9 +840,9 @@ private struct LocalLibraryView: View {
     }
 
     private func dirChip(_ title: String, value: String) -> some View {
-        let active = (store.selectedLocalDir == value)
+        let active = (state.selectedLocalDir == value)
         return Button(title) {
-            Task { await store.loadLocalPage(reset: true, dir: value) }
+            Task { await state.loadLocalPage(reset: true, dir: value) }
         }
         .font(.caption.weight(active ? .semibold : .medium))
         .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
@@ -857,7 +857,7 @@ private struct LocalLibraryView: View {
 // MARK: - Podcast View
 
 private struct PodcastView: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var colorScheme
     @State private var discoverQuery: String = ""
     @State private var openedRSSFeed: PodcastFeed? = nil
@@ -865,30 +865,30 @@ private struct PodcastView: View {
 
     var onOpenAbout: () -> Void = {}
 
-    private var theme: MuzikoWebTheme { MuzikoWebTheme(rawValue: store.themeRaw) ?? .auto }
+    private var theme: MuzikoWebTheme { MuzikoWebTheme(rawValue: state.themeRaw) ?? .auto }
     private var pal: WebPalette { WebPalette(theme: theme, colorScheme: colorScheme) }
 
     private var podcastCountryBinding: Binding<String> {
-        Binding(get: { store.podcastCountry }, set: { id in Task { await store.setPodcastCountry(id, autoLoadFirst: false) } })
+        Binding(get: { state.podcastCountry }, set: { id in Task { await state.setPodcastCountry(id, autoLoadFirst: false) } })
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 // 精选 / 地区下拉合并到来源按钮（对齐 Web）
-                let enabledPod = store.features.podcastSources
-                let podRegionID = store.features.feedRegionID(kind: "podcast")
+                let enabledPod = state.features.podcastSources
+                let podRegionID = state.features.feedRegionID(kind: "podcast")
                 if enabledPod.count > 1 || (!podRegionID.isEmpty && enabledPod.contains(podRegionID)) {
                     HStack(spacing: 8) {
                         ForEach(enabledPod, id: \.self) { src in
                             if !podRegionID.isEmpty && src == podRegionID {
-                                let current = TrackItem.regionDisplayName(store.podcastCountry, isRadio: false)
-                                let active = store.podcastSource == podRegionID
+                                let current = TrackItem.regionDisplayName(state.podcastCountry, isRadio: false)
+                                let active = state.podcastSource == podRegionID
                                 if active {
                                     if #available(iOS 16.0, macOS 14.0, tvOS 17.0, *) {
                                         Menu {
                                             Picker("", selection: podcastCountryBinding) {
-                                                ForEach(store.podcastRegionOptions, id: \.id) { c in Text(c.name).tag(c.id) }
+                                                ForEach(state.podcastRegionOptions, id: \.id) { c in Text(c.name).tag(c.id) }
                                             }
                                         } label: {
                                             HStack(spacing: 4) {
@@ -902,12 +902,12 @@ private struct PodcastView: View {
                                         }
                                     } else {
                                         Picker(current, selection: podcastCountryBinding) {
-                                            ForEach(store.podcastRegionOptions, id: \.id) { c in Text(c.name).tag(c.id) }
+                                            ForEach(state.podcastRegionOptions, id: \.id) { c in Text(c.name).tag(c.id) }
                                         }
                                     }
                                 } else {
                                     Button {
-                                        Task { await store.loadPodcastSource(podRegionID, autoLoadFirst: false) }
+                                        Task { await state.loadPodcastSource(podRegionID, autoLoadFirst: false) }
                                     } label: {
                                         HStack(spacing: 4) {
                                             Text(current).font(.caption.weight(.medium))
@@ -922,8 +922,8 @@ private struct PodcastView: View {
                                     .buttonStyle(.plain)
                                 }
                             } else {
-                                sourcePill(store.features.podcastSourceLabel(src), active: store.podcastSource == src) {
-                                    Task { await store.loadPodcastSource(src, autoLoadFirst: false) }
+                                sourcePill(state.features.podcastSourceLabel(src), active: state.podcastSource == src) {
+                                    Task { await state.loadPodcastSource(src, autoLoadFirst: false) }
                                 }
                             }
                         }
@@ -932,13 +932,13 @@ private struct PodcastView: View {
                     .padding(.horizontal, 16)
                 }
 
-                if !store.podcastHistory.isEmpty {
+                if !state.podcastHistory.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(store.podcastHistory, id: \.self) { kw in
+                            ForEach(state.podcastHistory, id: \.self) { kw in
                                 Button(kw) {
                                     discoverQuery = kw
-                                    Task { await store.submitPodcastQuery(kw, autoLoadFirst: false) }
+                                    Task { await state.submitPodcastQuery(kw, autoLoadFirst: false) }
                                 }
                                 .font(.caption)
                                 .foregroundStyle(pal.text)
@@ -948,7 +948,7 @@ private struct PodcastView: View {
                                 .overlay(Capsule().stroke(pal.line, lineWidth: 1))
                                 .buttonStyle(.plain)
                             }
-                            Button(tr("清空", "Clear")) { store.clearPodcastHistory() }
+                            Button(tr("清空", "Clear")) { state.clearPodcastHistory() }
                                 .font(.caption2)
                                 .foregroundStyle(pal.text2)
                                 .buttonStyle(.plain)
@@ -957,12 +957,12 @@ private struct PodcastView: View {
                     }
                 }
 
-                if store.features.feedIsRemote(kind: "podcast", id: store.podcastSource) && !store.podcastBoards.isEmpty {
+                if state.features.feedIsRemote(kind: "podcast", id: state.podcastSource) && !state.podcastBoards.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(store.podcastBoards) { board in
-                                sourcePill(board.name, active: store.activePodcastGenre == board.id) {
-                                    Task { await store.loadPodcastBoard(genre: board.id, autoLoadFirst: false) }
+                            ForEach(state.podcastBoards) { board in
+                                sourcePill(board.name, active: state.activePodcastGenre == board.id) {
+                                    Task { await state.loadPodcastBoard(genre: board.id, autoLoadFirst: false) }
                                 }
                             }
                         }
@@ -970,33 +970,33 @@ private struct PodcastView: View {
                     }
                 }
 
-                if let err = store.podcastError, store.podcastFeeds.isEmpty {
+                if let err = state.podcastError, state.podcastFeeds.isEmpty {
                     VStack(spacing: 12) {
                         EmptyStateView(icon: "exclamationmark.triangle", title: tr("加载失败", "Load Failed"), subtitle: err, pal: pal)
                         Button(tr("重试", "Retry")) {
-                            Task { await store.loadPodcastSource(store.podcastSource, autoLoadFirst: false) }
+                            Task { await state.loadPodcastSource(state.podcastSource, autoLoadFirst: false) }
                         }
                         .font(.caption.weight(.semibold)).foregroundStyle(pal.accentFg)
                         .padding(.horizontal, 16).padding(.vertical, 8).background(pal.accent, in: Capsule()).buttonStyle(.plain)
                     }
                     .frame(maxWidth: .infinity)
-                } else if store.podcastFeeds.isEmpty {
+                } else if state.podcastFeeds.isEmpty {
                     EmptyStateView(
-                        icon: store.podcastLoading ? "hourglass" : "mic",
-                        title: store.podcastLoading ? tr("正在加载播客频道...", "Loading podcasts...") : tr("暂无播客频道", "No podcasts"),
+                        icon: state.podcastLoading ? "hourglass" : "mic",
+                        title: state.podcastLoading ? tr("正在加载播客频道...", "Loading podcasts...") : tr("暂无播客频道", "No podcasts"),
                         subtitle: tr("在顶部搜索框输入关键词可在线发现新播客，或粘贴订阅地址", "Search by keyword or paste an RSS URL above"),
                         pal: pal
                     )
                 } else {
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(store.podcastFeeds.enumerated()), id: \.element.id) { idx, feed in
+                        ForEach(Array(state.podcastFeeds.enumerated()), id: \.element.id) { idx, feed in
                             NavigationLink {
                                 PodcastEpisodesDetailView(feed: feed)
                             } label: {
                                 podcastFeedRow(feed)
                             }
                             .buttonStyle(.plain)
-                            if idx < store.podcastFeeds.count - 1 {
+                            if idx < state.podcastFeeds.count - 1 {
                                 Divider().overlay(pal.line.opacity(0.6)).padding(.leading, 68)
                             }
                         }
@@ -1014,9 +1014,9 @@ private struct PodcastView: View {
             let raw = discoverQuery
             guard !raw.isEmpty else { return }
             Task {
-                let res = await store.submitPodcastQuery(raw, autoLoadFirst: false)
+                let res = await state.submitPodcastQuery(raw, autoLoadFirst: false)
                 if res.isURL { discoverQuery = "" }
-                if res.openedFeed, let feed = store.selectedPodcastFeed {
+                if res.openedFeed, let feed = state.selectedPodcastFeed {
                     openedRSSFeed = feed
                     showOpenedRSSFeed = true
                 }
@@ -1051,7 +1051,7 @@ private struct PodcastView: View {
     }
 
     private func podcastFeedRow(_ feed: PodcastFeed) -> some View {
-        let subbed = store.isPodcastSubscribed(feed)
+        let subbed = state.isPodcastSubscribed(feed)
         return HStack(spacing: 12) {
             if !feed.pic.isEmpty {
                 MiniArtworkView(urlString: feed.pic, size: 44, symbol: "mic")
@@ -1092,45 +1092,45 @@ private struct PodcastView: View {
 }
 
 struct PodcastEpisodesDetailView: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var colorScheme
     let feed: PodcastFeed
     @State private var unplayedOnly: Bool = false
     @State private var hasLoaded: Bool = false
 
-    private var theme: MuzikoWebTheme { MuzikoWebTheme(rawValue: store.themeRaw) ?? .auto }
+    private var theme: MuzikoWebTheme { MuzikoWebTheme(rawValue: state.themeRaw) ?? .auto }
     private var pal: WebPalette { WebPalette(theme: theme, colorScheme: colorScheme) }
 
-    private var isCurrentFeed: Bool { store.selectedPodcastFeed?.id == feed.id }
+    private var isCurrentFeed: Bool { state.selectedPodcastFeed?.id == feed.id }
 
     private var rawEpisodes: [TrackItem] {
-        isCurrentFeed ? store.podcastEpisodes : []
+        isCurrentFeed ? state.podcastEpisodes : []
     }
 
     private var displayedEpisodes: [TrackItem] {
         guard unplayedOnly else { return rawEpisodes }
-        return rawEpisodes.filter { !store.isEpisodeFinished($0) }
+        return rawEpisodes.filter { !state.isEpisodeFinished($0) }
     }
 
     private var showUnplayedToggle: Bool {
-        unplayedOnly || (rawEpisodes.contains(where: store.isEpisodeFinished) && rawEpisodes.contains(where: { !store.isEpisodeFinished($0) }))
+        unplayedOnly || (rawEpisodes.contains(where: state.isEpisodeFinished) && rawEpisodes.contains(where: { !state.isEpisodeFinished($0) }))
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                if let err = store.podcastError, isCurrentFeed, displayedEpisodes.isEmpty {
+                if let err = state.podcastError, isCurrentFeed, displayedEpisodes.isEmpty {
                     VStack(spacing: 12) {
                         EmptyStateView(icon: "exclamationmark.triangle", title: tr("加载失败", "Load Failed"), subtitle: err, pal: pal)
                         Button(tr("重试", "Retry")) {
-                            Task { await store.loadPodcast(feed) }
+                            Task { await state.loadPodcast(feed) }
                         }
                         .font(.caption.weight(.semibold)).foregroundStyle(pal.accentFg)
                         .padding(.horizontal, 16).padding(.vertical, 8).background(pal.accent, in: Capsule()).buttonStyle(.plain)
                     }
                     .frame(maxWidth: .infinity)
                 } else if displayedEpisodes.isEmpty {
-                    let loading = store.podcastLoading || (!isCurrentFeed && !hasLoaded)
+                    let loading = state.podcastLoading || (!isCurrentFeed && !hasLoaded)
                     EmptyStateView(
                         icon: loading ? "hourglass" : "mic",
                         title: loading ? tr("正在加载单集...", "Loading episodes...") : (unplayedOnly ? tr("暂无未听单集", "No unheard episodes") : tr("暂无播客单集", "No episodes available")),
@@ -1141,7 +1141,7 @@ struct PodcastEpisodesDetailView: View {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(displayedEpisodes.enumerated()), id: \.element.id) { idx, item in
                             TrackRowView(track: item, index: idx) {
-                                store.playTracks(displayedEpisodes, startIndex: idx)
+                                state.playTracks(displayedEpisodes, startIndex: idx)
                             }
                             if idx < displayedEpisodes.count - 1 {
                                 Divider().overlay(pal.line.opacity(0.6)).padding(.leading, 64)
@@ -1165,14 +1165,14 @@ struct PodcastEpisodesDetailView: View {
                     Label(tr("未听", "Unheard"), systemImage: unplayedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
                 .disabled(!showUnplayedToggle)
-                let subbed = store.isPodcastSubscribed(feed)
+                let subbed = state.isPodcastSubscribed(feed)
                 Button {
-                    _ = store.togglePodcastSub(feed)
+                    _ = state.togglePodcastSub(feed)
                 } label: {
                     Label(subbed ? tr("已收藏", "Saved") : tr("收藏", "Save"), systemImage: subbed ? "heart.fill" : "heart")
                 }
                 Button {
-                    store.playTracks(displayedEpisodes, startIndex: 0)
+                    state.playTracks(displayedEpisodes, startIndex: 0)
                 } label: {
                     Label(tr("播放", "Play"), systemImage: "play.fill")
                 }
@@ -1181,8 +1181,8 @@ struct PodcastEpisodesDetailView: View {
         }
         .task(id: feed.id) {
             hasLoaded = false
-            if store.selectedPodcastFeed?.id != feed.id || store.podcastEpisodes.isEmpty {
-                await store.loadPodcast(feed)
+            if state.selectedPodcastFeed?.id != feed.id || state.podcastEpisodes.isEmpty {
+                await state.loadPodcast(feed)
             }
             hasLoaded = true
         }
@@ -1192,7 +1192,7 @@ struct PodcastEpisodesDetailView: View {
 // MARK: - Radio View (Card Grid + Stream Health Check)
 
 private struct RadioView: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedCategory: String = ""
@@ -1201,19 +1201,19 @@ private struct RadioView: View {
 
     var onOpenAbout: () -> Void = {}
 
-    private var theme: MuzikoWebTheme { MuzikoWebTheme(rawValue: store.themeRaw) ?? .auto }
+    private var theme: MuzikoWebTheme { MuzikoWebTheme(rawValue: state.themeRaw) ?? .auto }
     private var pal: WebPalette { WebPalette(theme: theme, colorScheme: colorScheme) }
 
     private var filtered: [TrackItem] {
-        if store.radioSearchMode {
-            return store.radioSearchResults
+        if state.radioSearchMode {
+            return state.radioSearchResults
         }
         let q = query.lowercased()
-        if store.features.feedIsRemote(kind: "radio", id: store.radioSource) {
-            guard !q.isEmpty else { return store.radios }
-            return store.radios.filter { $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || $0.tags.lowercased().contains(q) }
+        if state.features.feedIsRemote(kind: "radio", id: state.radioSource) {
+            guard !q.isEmpty else { return state.radios }
+            return state.radios.filter { $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || $0.tags.lowercased().contains(q) }
         }
-        return store.radios.filter { r in
+        return state.radios.filter { r in
             let cat = r.displayCategory
             if !selectedCategory.isEmpty && cat != selectedCategory { return false }
             if !q.isEmpty {
@@ -1226,22 +1226,22 @@ private struct RadioView: View {
     private let columns = [GridItem(.adaptive(minimum: 220, maximum: 320), spacing: 12)]
 
     private var radioCountryBinding: Binding<String> {
-        Binding(get: { store.radioCountry.uppercased() }, set: { id in Task { await store.setRadioCountry(id) } })
+        Binding(get: { state.radioCountry.uppercased() }, set: { id in Task { await state.setRadioCountry(id) } })
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                let enabledRadio = store.features.radioSources
-                let radioRegionID = store.features.feedRegionID(kind: "radio")
+                let enabledRadio = state.features.radioSources
+                let radioRegionID = state.features.feedRegionID(kind: "radio")
                 if enabledRadio.count > 1 || (!radioRegionID.isEmpty && enabledRadio.contains(radioRegionID)) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(enabledRadio, id: \.self) { src in
                                 if !radioRegionID.isEmpty && src == radioRegionID {
-                                    let regionOpts = store.radioRegionOptions
-                                    let current = TrackItem.regionDisplayName(store.radioCountry, isRadio: true)
-                                    let active = store.radioSource == radioRegionID
+                                    let regionOpts = state.radioRegionOptions
+                                    let current = TrackItem.regionDisplayName(state.radioCountry, isRadio: true)
+                                    let active = state.radioSource == radioRegionID
                                     if active {
                                         if #available(iOS 16.0, macOS 14.0, tvOS 17.0, *) {
                                             Menu {
@@ -1265,7 +1265,7 @@ private struct RadioView: View {
                                         }
                                     } else {
                                         Button {
-                                            Task { await store.loadRadioSource(radioRegionID) }
+                                            Task { await state.loadRadioSource(radioRegionID) }
                                         } label: {
                                             HStack(spacing: 4) {
                                                 Text(current).font(.caption.weight(.medium))
@@ -1280,8 +1280,8 @@ private struct RadioView: View {
                                         .buttonStyle(.plain)
                                     }
                                 } else {
-                                    catActionChip(store.features.radioSourceLabel(src), active: store.radioSource == src) {
-                                        Task { await store.loadRadioSource(src) }
+                                    catActionChip(state.features.radioSourceLabel(src), active: state.radioSource == src) {
+                                        Task { await state.loadRadioSource(src) }
                                     }
                                 }
                             }
@@ -1290,13 +1290,13 @@ private struct RadioView: View {
                     }
                 }
 
-                if !store.radioHistory.isEmpty {
+                if !state.radioHistory.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(store.radioHistory, id: \.self) { kw in
+                            ForEach(state.radioHistory, id: \.self) { kw in
                                 Button(kw) {
                                     query = kw
-                                    Task { await store.submitRadioQuery(kw) }
+                                    Task { await state.submitRadioQuery(kw) }
                                 }
                                 .font(.caption)
                                 .foregroundStyle(pal.text)
@@ -1306,7 +1306,7 @@ private struct RadioView: View {
                                 .overlay(Capsule().stroke(pal.line, lineWidth: 1))
                                 .buttonStyle(.plain)
                             }
-                            Button(tr("清空", "Clear")) { store.clearRadioHistory() }
+                            Button(tr("清空", "Clear")) { state.clearRadioHistory() }
                                 .font(.caption2)
                                 .foregroundStyle(pal.text2)
                                 .buttonStyle(.plain)
@@ -1317,18 +1317,18 @@ private struct RadioView: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        if store.radioSearchMode {
-                            catActionChip(tr("搜索结果 · \(store.radioSearchResults.count)", "Results · \(store.radioSearchResults.count)"), active: true) {}
+                        if state.radioSearchMode {
+                            catActionChip(tr("搜索结果 · \(state.radioSearchResults.count)", "Results · \(state.radioSearchResults.count)"), active: true) {}
                         }
-                        if store.features.feedIsRemote(kind: "radio", id: store.radioSource) {
-                            ForEach(store.radioBoards) { b in
-                                catActionChip(b.name, active: !store.radioSearchMode && store.activeRadioBoard == b.id) {
-                                    Task { await store.loadRadioBoard(b.id) }
+                        if state.features.feedIsRemote(kind: "radio", id: state.radioSource) {
+                            ForEach(state.radioBoards) { b in
+                                catActionChip(b.name, active: !state.radioSearchMode && state.activeRadioBoard == b.id) {
+                                    Task { await state.loadRadioBoard(b.id) }
                                 }
                             }
-                        } else if !store.radioSearchMode {
-                            catChip(tr("全部 (\(store.radios.count))", "All (\(store.radios.count))"), value: "")
-                            ForEach(store.radioCategories, id: \.self) { cat in
+                        } else if !state.radioSearchMode {
+                            catChip(tr("全部 (\(state.radios.count))", "All (\(state.radios.count))"), value: "")
+                            ForEach(state.radioCategories, id: \.self) { cat in
                                 catChip(cat, value: cat)
                             }
                         }
@@ -1355,20 +1355,20 @@ private struct RadioView: View {
             let raw = query
             guard !raw.isEmpty else { return }
             Task {
-                if await store.submitRadioQuery(raw) { query = "" }
+                if await state.submitRadioQuery(raw) { query = "" }
             }
         }
         .onValueChange(of: query) { newValue in
-            if newValue.isEmpty && store.radioSearchMode {
-                store.exitRadioSearch()
+            if newValue.isEmpty && state.radioSearchMode {
+                state.exitRadioSearch()
             }
         }
-        .onValueChange(of: store.radioSearchMode) { if !$0 { query = "" } }
+        .onValueChange(of: state.radioSearchMode) { if !$0 { query = "" } }
         .navigationTitle(tr("电台", "Radio"))
         .toolbar {
             ToolbarItemGroup {
                 Button {
-                    store.playTracks(filtered, startIndex: 0)
+                    state.playTracks(filtered, startIndex: 0)
                 } label: {
                     Label(tr("播放", "Play"), systemImage: "play.fill")
                 }
@@ -1384,13 +1384,13 @@ private struct RadioView: View {
 
     private func radioCard(station: TrackItem, idx: Int) -> some View {
         let active = (player.currentTrack?.key == station.key)
-        let subbed = store.isRadioSubscribed(station)
+        let subbed = state.isRadioSubscribed(station)
         return HStack(spacing: 12) {
             Button {
                 if active && player.isPlayingOrLoading {
-                    store.openNowPlaying()
+                    state.openNowPlaying()
                 } else {
-                    store.playTracks(filtered, startIndex: idx)
+                    state.playTracks(filtered, startIndex: idx)
                 }
             } label: {
                 HStack(spacing: 12) {
@@ -1421,7 +1421,7 @@ private struct RadioView: View {
             .buttonStyle(.plain)
 
             Button {
-                _ = store.toggleRadioSub(station)
+                _ = state.toggleRadioSub(station)
             } label: {
                 Image(systemName: subbed ? "heart.fill" : "heart")
                     .font(.caption)
@@ -1497,7 +1497,7 @@ extension View {
 }
 
 struct MuzikoToastOverlay: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     let pal: WebPalette
     var inSheet: Bool = false
 
@@ -1505,13 +1505,13 @@ struct MuzikoToastOverlay: View {
         Color.clear
             .frame(maxWidth: .infinity, maxHeight: 0)
             .overlay(alignment: .top) {
-                if (inSheet || store.toastSheetDepth == 0), let toast = store.toastMessage {
+                if (inSheet || state.toastSheetDepth == 0), let toast = state.toastMessage {
                     Text(toast)
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(store.toastIsError ? Color.white : pal.bg)
+                        .foregroundStyle(state.toastIsError ? Color.white : pal.bg)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 9)
-                        .background(store.toastIsError ? pal.danger : pal.text, in: Capsule())
+                        .background(state.toastIsError ? pal.danger : pal.text, in: Capsule())
                         .shadow(color: pal.shadowColor, radius: 12, y: 4)
                         .padding(.top, 10)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1519,8 +1519,8 @@ struct MuzikoToastOverlay: View {
                 }
             }
             .allowsHitTesting(false)
-            .onAppear { if inSheet { store.toastSheetDepth += 1 } }
-            .onDisappear { if inSheet { store.toastSheetDepth = max(0, store.toastSheetDepth - 1) } }
+            .onAppear { if inSheet { state.toastSheetDepth += 1 } }
+            .onDisappear { if inSheet { state.toastSheetDepth = max(0, state.toastSheetDepth - 1) } }
     }
 }
 

@@ -10,7 +10,7 @@ import UIKit
 /// - 应用信息：程序版本、构建时间、项目主页、代码仓库
 /// - 服务信息：单行 3 项（曲库 / 播客 / 电台、收藏 / 歌单 / 历史、1 分钟刷新的运行时长）
 public struct SettingsView: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
     #if os(iOS)
@@ -38,7 +38,7 @@ public struct SettingsView: View {
         self.onPickMusicFolder = onPickMusicFolder
     }
 
-    private var pal: WebPalette { store.palette(for: colorScheme) }
+    private var pal: WebPalette { state.palette(for: colorScheme) }
 
     private var isCompactWidth: Bool {
         #if os(iOS)
@@ -50,8 +50,8 @@ public struct SettingsView: View {
     }
 
     private var appVersionText: String {
-        if !store.features.version.isEmpty {
-            return store.features.version
+        if !state.features.version.isEmpty {
+            return state.features.version
         }
         if let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, !v.isEmpty {
             return v
@@ -60,8 +60,8 @@ public struct SettingsView: View {
     }
 
     private var buildTimeText: String {
-        if !store.features.buildTime.isEmpty && store.features.buildTime != "dev" {
-            return store.features.buildTime
+        if !state.features.buildTime.isEmpty && state.features.buildTime != "dev" {
+            return state.features.buildTime
         }
         if let bt = Bundle.main.object(forInfoDictionaryKey: "MuzikoBuildTime") as? String, !bt.isEmpty {
             return bt
@@ -128,26 +128,26 @@ public struct SettingsView: View {
         #else
         .background(pal.card.ignoresSafeArea())
         #endif
-        .preferredColorScheme(store.resolvedPreferredColorScheme)
+        .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         .onAppear {
-            store.activeTheme.applySystemAppearance()
+            state.activeTheme.applySystemAppearance()
         }
         .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true) }
-        .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
+        .animation(.easeInOut(duration: 0.2), value: state.toastMessage)
         .sheet(isPresented: $showSwitchCoreSheet) {
             SwitchRemoteCoreSheet(
-                initialURL: store.features.remoteURL,
+                initialURL: state.features.remoteURL,
                 onSuccess: {
                     showSwitchCoreSheet = false
                 },
                 onClose: { showSwitchCoreSheet = false }
             )
-            .environmentObject(store)
+            .environmentObject(state)
         }
         .alert(tr("清除数据", "Clear Data"), isPresented: $showClearDataConfirm) {
             Button(tr("清空", "Clear"), role: .destructive) {
-                Task { await store.clearAllPersonalData() }
+                Task { await state.clearAllPersonalData() }
             }
             Button(tr("取消", "Cancel"), role: .cancel) {}
         } message: {
@@ -207,7 +207,7 @@ public struct SettingsView: View {
             VStack(spacing: 0) {
                 kvRow(tr("界面主题", "Theme"), first: true) {
                     MuzikoThemeDotsView(
-                        themeRaw: Binding(get: { store.themeRaw }, set: { store.setTheme($0) }),
+                        themeRaw: Binding(get: { state.themeRaw }, set: { state.setTheme($0) }),
                         palette: pal
                     )
                 }
@@ -226,10 +226,10 @@ public struct SettingsView: View {
                 }
                 kvRow(tr("核心服务", "Core Service")) {
                     HStack(spacing: isCompactWidth ? 6 : 8) {
-                        if store.features.isRemote {
+                        if state.features.isRemote {
                             remoteAddressLabel
                                 .layoutPriority(-1)
-                            if !store.features.remoteError.isEmpty || store.remoteOfflineError != nil {
+                            if !state.features.remoteError.isEmpty || state.remoteOfflineError != nil {
                                 Text(tr("未连接", "Offline"))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(pal.danger)
@@ -237,7 +237,7 @@ public struct SettingsView: View {
                                     .frame(height: 22)
                                     .background(pal.danger.opacity(0.1), in: Capsule())
                                     .fixedSize(horizontal: true, vertical: false)
-                            } else if store.features.readOnly {
+                            } else if state.features.readOnly {
                                 Text(tr("只读", "Read-only"))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(pal.text2)
@@ -259,18 +259,18 @@ public struct SettingsView: View {
                         .fixedSize(horizontal: true, vertical: false)
                     }
                 }
-                if store.features.isRemote {
+                if state.features.isRemote {
                     kvRow(tr("服务代理", "Server Proxy")) {
                         let on = player.forceProxy
                         MuzikoBtn(on ? tr("开启", "On") : tr("关闭", "Off"), pal: pal, variant: .proxy, size: .sm, active: on) {
-                            store.setForceProxy(!on)
+                            state.setForceProxy(!on)
                         }
                     }
                 }
                 #if os(macOS) || os(iOS)
-                if !store.features.isRemote, let onPickMusicFolder {
+                if !state.features.isRemote, let onPickMusicFolder {
                     kvRow(tr("曲库目录", "Music Folder")) {
-                        let curDir = store.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : store.config.localMusicDir
+                        let curDir = state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir
                         let name = URL(fileURLWithPath: curDir).lastPathComponent
                         let folderName = name.isEmpty ? curDir : name
                         HStack(spacing: 8) {
@@ -348,18 +348,18 @@ public struct SettingsView: View {
     // MARK: - Section 3: 服务信息（单行 3 项：曲库/播客/电台、收藏/歌单/历史、运行时长）
 
     private var serviceStatusSection: some View {
-        let localNum = store.localTotal > 0 ? store.localTotal : store.features.libraryCount
-        let podNum = max(store.podcastFeeds.count, store.features.podcastCount)
-        let radioNum = max(store.radios.count, store.features.radioCount)
+        let localNum = state.localTotal > 0 ? state.localTotal : state.features.libraryCount
+        let podNum = max(state.podcastFeeds.count, state.features.podcastCount)
+        let radioNum = max(state.radios.count, state.features.radioCount)
         let now = Date()
-        let elapsed = store.features.isRemote
-            ? store.features.uptimeSec + max(0, Int(now.timeIntervalSince(store.featuresFetchedAt)))
-            : max(0, Int(now.timeIntervalSince(store.launchedAt)))
+        let elapsed = state.features.isRemote
+            ? state.features.uptimeSec + max(0, Int(now.timeIntervalSince(state.featuresFetchedAt)))
+            : max(0, Int(now.timeIntervalSince(state.launchedAt)))
         return VStack(alignment: .leading, spacing: 8) {
             sectionTitle(tr("服务信息", "Service Info"))
             HStack(spacing: isCompactWidth ? 6 : 8) {
                 statCell(key: tr("曲库 / 播客 / 电台", "Lib / Pod / Radio"), value: "\(localNum) / \(podNum) / \(radioNum)")
-                statCell(key: tr("收藏 / 歌单 / 历史", "Fav / List / Hist"), value: "\(store.favorites.count) / \(store.playlists.count) / \(store.history.count)")
+                statCell(key: tr("收藏 / 歌单 / 历史", "Fav / List / Hist"), value: "\(state.favorites.count) / \(state.playlists.count) / \(state.history.count)")
                 statCell(key: tr("运行时长", "Uptime"), value: formatUptime(elapsed))
             }
         }
@@ -461,22 +461,22 @@ public struct SettingsView: View {
 
     @ViewBuilder
     private var remoteAddressLabel: some View {
-        if let webURL = URL(string: store.features.remoteURL) {
+        if let webURL = URL(string: state.features.remoteURL) {
             #if os(tvOS)
-            Text(store.features.remoteURL)
+            Text(state.features.remoteURL)
                 .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
                 .foregroundStyle(pal.accent)
                 .lineLimit(1)
                 .truncationMode(.middle)
             #else
-            Link("\(store.features.remoteURL) ↗", destination: webURL)
+            Link("\(state.features.remoteURL) ↗", destination: webURL)
                 .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
                 .foregroundStyle(pal.accent)
                 .lineLimit(1)
                 .truncationMode(.middle)
             #endif
         } else {
-            Text(store.features.remoteURL.isEmpty ? tr("远程服务", "Remote") : store.features.remoteURL)
+            Text(state.features.remoteURL.isEmpty ? tr("远程服务", "Remote") : state.features.remoteURL)
                 .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
                 .foregroundStyle(pal.text)
                 .lineLimit(1)
@@ -487,7 +487,7 @@ public struct SettingsView: View {
 
 /// 统一风格的切换核心服务弹窗（支持直连远程服务、带账密地址、连接状态反馈与行内报错，留空即切回内置核心）。
 private struct SwitchRemoteCoreSheet: View {
-    @EnvironmentObject private var store: AppState
+    @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var colorScheme
 
     let onSuccess: () -> Void
@@ -508,7 +508,7 @@ private struct SwitchRemoteCoreSheet: View {
         _urlInput = State(initialValue: initialURL)
     }
 
-    private var pal: WebPalette { store.palette(for: colorScheme) }
+    private var pal: WebPalette { state.palette(for: colorScheme) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -618,7 +618,7 @@ private struct SwitchRemoteCoreSheet: View {
         #endif
         .interactiveDismissDisabled(true)
         .interactiveDismissDisabled(isConnecting)
-        .preferredColorScheme(store.resolvedPreferredColorScheme)
+        .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
@@ -633,7 +633,7 @@ private struct SwitchRemoteCoreSheet: View {
         errorMessage = nil
         isConnecting = true
         Task {
-            if let err = await store.applyRemoteServer(url: target) {
+            if let err = await state.applyRemoteServer(url: target) {
                 isConnecting = false
                 errorMessage = err
             } else {
