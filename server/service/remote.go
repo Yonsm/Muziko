@@ -26,7 +26,7 @@ type RemoteConfig struct {
 	WebURL  string // 可直接在浏览器打开的 Web 地址（含账密路径/参数）
 }
 
-// ParseRemoteConfig 解析单个服务地址，兼容 host:port、纯地址或带账密的网页地址（/<user>?<pass> 或 /?<pass>）。
+// ParseRemoteConfig 解析单个服务地址，兼容 [http://]host:port[/user?pass] 或 /?<pass> 格式；缺省协议自动补全为 http://。
 func ParseRemoteConfig(rawURL string) (RemoteConfig, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
