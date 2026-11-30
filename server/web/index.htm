@@ -2022,7 +2022,12 @@
             <span id="lblSettingCore" data-en="Core Service">核心服务</span>
             <div class="about-settings-acts">
               <b id="aboutCoreAddr"></b>
-              <button type="button" class="btn btn-secondary btn-sm btn-proxy" id="btnProxyToggle">代理 关</button>
+            </div>
+          </div>
+          <div class="about-kv" id="settingProxyRow">
+            <span id="lblSettingProxy" data-en="Server Proxy">服务代理</span>
+            <div class="about-settings-acts">
+              <button type="button" class="btn btn-secondary btn-sm btn-proxy" id="btnProxyToggle">关闭</button>
             </div>
           </div>
         </div>
@@ -5916,7 +5921,7 @@
     const btn = $('btnProxyToggle');
     if (!btn) return;
     btn.classList.toggle('active', !!state.forceProxy);
-    btn.textContent = state.forceProxy ? tr('代理 开', 'Proxy On') : tr('代理 关', 'Proxy Off');
+    btn.textContent = state.forceProxy ? tr('开启', 'On') : tr('关闭', 'Off');
     btn.title = state.forceProxy
       ? tr('服务端代理已开启，点击关闭恢复直连', 'Server proxy enabled, click for direct playback')
       : tr('点击开启服务端代理（所有音频经服务端转发）', 'Click to enable server proxy');
