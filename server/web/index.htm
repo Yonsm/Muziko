@@ -579,7 +579,7 @@
     contain: layout style;
   }
   @keyframes loadBar { 0% { transform: translateX(-100%); } 100% { transform: translateX(360%); } }
-  .list { display: flex; flex-direction: column; gap: 2px; }
+  .list { display: flex; flex-direction: column; gap: 2px; overflow-anchor: none; }
   .list > .row { transition: opacity 0.16s ease; }
   .list.is-loading-cached > .row { opacity: 0.48; pointer-events: none; }
   .list.fade-in { animation: panelIn 0.16s var(--ease); }
@@ -1393,6 +1393,7 @@
   .queue-drag-ghost { position: fixed; margin: 0; pointer-events: none; z-index: 95; content-visibility: visible; background: var(--card); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); opacity: 0.88; transform: translate3d(0, 0, 0) scale(1.01); will-change: transform; }
   .queue-drag-ghost::after { display: none; }
 
+  .load-more { overflow-anchor: none; }
   .load-more { display: flex; justify-content: center; padding: 4px 0 18px; }
   .dl-bar { position: fixed; left: 50%; bottom: calc(var(--dock-h) + var(--dock-bottom) + var(--safe-b) + 8px); transform: translateX(-50%); z-index: 70;
     display: flex; align-items: center; gap: 12px; max-width: min(92vw, 560px); padding: 9px 12px;
@@ -1623,6 +1624,9 @@
       <button class="btn btn-primary btn-lg" type="submit" id="btnLocalSearch" data-en="Search">搜索</button>
     </form>
     <div class="list-surface"><div class="list grid-2" id="localList"></div></div>
+    <div class="load-more" id="localLoadMoreWrap" style="display:none">
+      <button type="button" class="btn btn-secondary btn-lg" id="btnLocalLoadMore" data-en="Load more">加载更多</button>
+    </div>
   </section>
 
   <!-- 2. 发现 -->
@@ -3388,8 +3392,23 @@
     return row;
   }
 
-  const LOCAL_PAGE_SIZE = 120;
-  let localView, libraryCount = 0, libraryScanning = false, dirsRevision, dirsRequest, localObserver, scanTimer;
+  const LOCAL_PAGE_SIZE = 100;
+  let localView, libraryCount = 0, libraryScanning = false, dirsRevision, dirsRequest, scanTimer;
+  const loadMoreObs = {};
+  function bindLoadMore(wrapId, btnId, show, onTrigger, label) {
+    if (loadMoreObs[wrapId]) { loadMoreObs[wrapId].disconnect(); delete loadMoreObs[wrapId]; }
+    const wrap = $(wrapId), btn = $(btnId);
+    if (!wrap || !btn) return;
+    wrap.style.display = show ? 'flex' : 'none';
+    if (!show) return;
+    if (label !== undefined) { btn.disabled = false; btn.textContent = label; }
+    if (onTrigger) btn.onclick = onTrigger;
+    if ('IntersectionObserver' in window) {
+      const obs = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting) && !btn.disabled) (onTrigger || (() => btn.click()))(); }, { rootMargin: '480px' });
+      obs.observe(btn);
+      loadMoreObs[wrapId] = obs;
+    }
+  }
   const syncLocalScanBar = (on) => syncHeaderBar(!!on && state.activeTab === 'library');
   let localDir = '', localDirs = [], localDirCounts = null;
   function localTracks(data) {
@@ -3422,18 +3441,15 @@
       if (prev && !localDir) void refreshLocal();
     } catch (_) {} finally { dirsRequest = null; }
   }
-  function beginLocalView(keepBtn) {
+  function beginLocalView() {
     clearTimeout(scanTimer);
-    if (localObserver) localObserver.disconnect();
+    bindLoadMore('localLoadMoreWrap', 'btnLocalLoadMore', false);
     return localView = { q: $('localFilter').value, dir: localDir, list: [], total: 0, shown: 0, ready: false };
   }
   function renderLocalPage(view, quiet) {
     const box = $('localList');
     clearListLoading(box, !view.shown && !quiet);
-    if (localObserver) localObserver.disconnect();
     if (!view.shown) box.innerHTML = '';
-    const more = box.querySelector('.load-more-row');
-    if (more) more.remove();
     const end = Math.min(view.list.length, view.shown + LOCAL_PAGE_SIZE);
     const frag = document.createDocumentFragment();
     for (; view.shown < end; view.shown++) {
@@ -3446,35 +3462,27 @@
     if (!view.total) {
       const empty = (!view.q && !view.dir) ? tr('曲库为空，可从发现页下载', 'Library is empty — download from Discover') : tr('没有匹配的曲目', 'No matching tracks');
       box.innerHTML = '<div class="empty">' + empty + '</div>';
+    } else {
+      box.appendChild(frag);
     }
-    if (end < view.total) {
-      const btn = document.createElement('button');
-      btn.type = 'button'; btn.className = 'btn btn-secondary btn-lg load-more-row';
-      btn.textContent = tr('继续加载（剩余 ', 'Load more (') + (view.total - end) + tr(' 首）', ' remaining)');
-      btn.onclick = async () => {
-        if (view !== localView || btn.disabled) return;
-        btn.disabled = true;
-        if (localObserver) localObserver.disconnect();
-        try {
-          if (end === view.list.length) {
-            const data = await apiReq('/api/library', 'POST', { q: view.q, dir: view.dir, offset: end, limit: LOCAL_PAGE_SIZE });
-            if (view !== localView) return;
-            if (data.revision !== view.revision || !data.list.length) return refreshLocal();
-            view.list = view.list.concat(localTracks(data));
-            view.total = data.total;
-          }
-          renderLocalPage(view);
-        } catch (err) { btn.disabled = false; if (view === localView) showToast(err.message, true); }
-      };
-      frag.appendChild(btn);
-      if ('IntersectionObserver' in window) {
-        localObserver = new IntersectionObserver((entries) => {
-          if (btn.parentNode === box && entries.some((e) => e.isIntersecting)) btn.click();
-        }, { rootMargin: '260px' });
-        localObserver.observe(btn);
-      }
-    }
-    box.appendChild(frag);
+    const label = tr('加载更多（剩余 ', 'Load more (') + (view.total - end) + tr(' 首）', ' left)');
+    bindLoadMore('localLoadMoreWrap', 'btnLocalLoadMore', end < view.total, async () => {
+      const btn = $('btnLocalLoadMore');
+      if (view !== localView || !btn || btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = tr('加载中...', 'Loading...');
+      if (loadMoreObs.localLoadMoreWrap) { loadMoreObs.localLoadMoreWrap.disconnect(); delete loadMoreObs.localLoadMoreWrap; }
+      try {
+        if (end === view.list.length) {
+          const data = await apiReq('/api/library', 'POST', { q: view.q, dir: view.dir, offset: end, limit: LOCAL_PAGE_SIZE });
+          if (view !== localView) return;
+          if (data.revision !== view.revision || !data.list.length) return refreshLocal();
+          view.list = view.list.concat(localTracks(data));
+          view.total = data.total;
+        }
+        renderLocalPage(view);
+      } catch (err) { btn.disabled = false; btn.textContent = label; if (view === localView) showToast(err.message, true); }
+    }, label);
   }
   let initialLocalRequest;
   function ensureLocalView() {
@@ -3637,9 +3645,7 @@
   }
 
   function updateLoadMore() {
-    const wrap = $('loadMoreWrap');
-    if (!wrap) return;
-    wrap.style.display = (state.onlineMode === 'board' && state.boardHasMore) ? 'flex' : 'none';
+    bindLoadMore('loadMoreWrap', 'btnLoadMore', state.onlineMode === 'board' && state.boardHasMore, () => loadMoreBoard());
   }
 
   const canDownloadTracks = () => !!(state.libraryWritable && !state.currentUser);
@@ -3702,7 +3708,7 @@
         state.activeBoard = data.board.id || state.boards[0].id;
         state.boardTracks = boardItems(data.tracks);
         boardOffset = state.boardTracks.length;
-        state.boardHasMore = !!data.hasMore;
+        state.boardHasMore = !!data.hasMore && boardOffset < 500;
         if (request2 === onlineRequest) { renderBoardTabs(); renderOnlineList(); }
       } else {
         showCurrentBoard();
@@ -3753,7 +3759,7 @@
       if (request !== onlineRequest) return;
       state.boardTracks = boardItems(data.list || []);
       boardOffset = state.boardTracks.length;
-      state.boardHasMore = !!data.hasMore;
+      state.boardHasMore = !!data.hasMore && boardOffset < 500;
       renderOnlineList();
     } catch (err) {
       if (request !== onlineRequest) return;
@@ -3761,7 +3767,7 @@
     }
   }
   async function loadMoreBoard() {
-    if (state.onlineMode !== 'board' || !state.boardHasMore || !state.activeBoard || boardPage) return;
+    if (state.onlineMode !== 'board' || !state.boardHasMore || !state.activeBoard || boardPage || boardOffset >= 500) return;
     const request = boardPage = new AbortController();
     const btn = $('btnLoadMore');
     btn.disabled = true;
@@ -3780,8 +3786,7 @@
       });
       const startIdx = state.boardTracks.length;
       state.boardTracks.push(...added);
-      state.boardHasMore = !!data.hasMore;
-      updateLoadMore();
+      state.boardHasMore = !!data.hasMore && page.length > 0 && boardOffset < 500;
       setActionVisible('btnDownloadOnline', downloadableTracks(state.boardTracks).length > 0);
       if (added.length) {
         const box = $('onlineList');
@@ -3793,6 +3798,7 @@
         });
         box.appendChild(frag);
       }
+      updateLoadMore();
     } catch (err) {
       if (request === boardPage) showToast(tr('加载失败：', 'Load failed: ') + err.message, true);
     } finally {
