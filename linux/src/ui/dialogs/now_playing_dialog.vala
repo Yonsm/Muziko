@@ -564,7 +564,7 @@ namespace Muziko {
             if (cur == null) {
                 lbl_title.label = "未在播放";
                 lbl_sub.label = "选择曲目、播客或电台开始聆听";
-                big_cover.set_cover_url ("");
+                big_cover.set_cover_url ("", "");
                 btn_download.visible = false;
                 btn_delete.visible = false;
                 btn_fav.remove_css_class ("fav-on");
@@ -573,7 +573,7 @@ namespace Muziko {
                 return;
             }
             lbl_title.label = cur.title;
-            big_cover.set_cover_url (controller.active_cover.length > 0 ? controller.active_cover : cur.pic);
+            big_cover.set_cover_url (controller.active_cover.length > 0 ? controller.active_cover : cur.pic, cur.kind);
             bool can_dl = controller.library_enabled && cur.is_downloadable ();
             bool can_del = !can_dl && controller.library_enabled && cur.kind == "library" && cur.local_file ().length > 0;
             btn_download.visible = can_dl;
@@ -802,7 +802,7 @@ namespace Muziko {
                 grip.add_css_class ("mz-muted");
                 row.append (grip);
 
-                var cover = new CoverImage (item.pic, 40, false, "%02d".printf (i + 1));
+                var cover = new CoverImage (item.pic, 40, false, item.kind);
                 row.append (cover);
 
                 var info = new Gtk.Box (Gtk.Orientation.VERTICAL, 1);

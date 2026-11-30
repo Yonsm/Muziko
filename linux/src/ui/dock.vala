@@ -358,10 +358,10 @@ namespace Muziko {
             if (cur == null) {
                 lbl_title.label = "未在播放";
                 lbl_sub.label = "独乐乐 · 不如众乐乐";
-                mini_cover.set_cover_url ("");
+                mini_cover.set_cover_url ("", "");
             } else {
                 lbl_title.label = cur.title;
-                mini_cover.set_cover_url (controller.active_cover.length > 0 ? controller.active_cover : cur.pic);
+                mini_cover.set_cover_url (controller.active_cover.length > 0 ? controller.active_cover : cur.pic, cur.kind);
             }
             sync_state ();
         }

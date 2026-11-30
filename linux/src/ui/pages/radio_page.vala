@@ -78,7 +78,7 @@ namespace Muziko {
             search_wrap.hexpand = true;
 
             filter_entry = new Gtk.SearchEntry ();
-            filter_entry.placeholder_text = "搜索电台或粘贴电台地址";
+            filter_entry.placeholder_text = "电台或网址";
             filter_entry.hexpand = true;
             filter_entry.add_css_class ("mz-search-entry");
             filter_entry.search_changed.connect (() => {

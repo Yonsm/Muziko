@@ -92,7 +92,7 @@ namespace Muziko {
             search_wrap.hexpand = true;
 
             search_entry = new Gtk.SearchEntry ();
-            search_entry.placeholder_text = "搜索播客或粘贴订阅地址";
+            search_entry.placeholder_text = "播客或网址";
             search_entry.hexpand = true;
             search_entry.add_css_class ("mz-search-entry");
             search_entry.activate.connect (discover_podcasts);

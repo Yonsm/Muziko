@@ -33,8 +33,7 @@ namespace Muziko {
             if (is_playing) add_css_class ("playing");
             hexpand = true;
 
-            string idx_text = display_index > 0 ? "%02d".printf (display_index) : "";
-            var cover = new CoverImage (track.pic, 46, false, idx_text);
+            var cover = new CoverImage (track.pic, 46, false, track.kind);
             append (cover);
 
             var info = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
