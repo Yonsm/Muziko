@@ -1109,7 +1109,7 @@ class PlayerActivity : Activity() {
         }
         brandBox.addView(headerTitleTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         headerSubTv = TextView(this).apply {
-            text = tr("世界大同 · 音律相融", "One World · Shared Music")
+            text = tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy.")
             textSize = 12f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -2703,7 +2703,7 @@ class PlayerActivity : Activity() {
         card.addView(dialogHeader(tr("众乐乐", "Muziko"), th, leading = brandIcon, titleSizeSp = 18f, bottomPadDp = if (isCompactDialog) 12 else 4) { dialogRef?.dismiss() })
         if (!isCompactDialog) {
             card.addView(TextView(this).apply {
-                text = tr("独乐乐，不如众乐（yue）乐（le）", "Solo joy? Shared joy.")
+                text = tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy.")
                 textSize = 12f
                 setTextColor(th.text3)
                 setPadding(dp(44), 0, 0, dp(12))
