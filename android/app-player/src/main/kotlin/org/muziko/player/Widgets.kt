@@ -233,8 +233,8 @@ internal fun Context.animateDialogExit(target: View, onEnd: () -> Unit) {
 internal class MuzikoCardDialog(
     private val host: Activity,
     private var content: View,
-    private val maxWidthDp: Int,
-    private val widthRatio: Float,
+    private var maxWidthDp: Int,
+    private var widthRatio: Float,
     private val animate: Boolean
 ) : Dialog(host) {
     private var animatingOut = false
@@ -245,12 +245,25 @@ internal class MuzikoCardDialog(
         window?.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
-    fun replaceContent(newContent: View) {
+    fun replaceContent(
+        newContent: View,
+        maxWidthDp: Int = this.maxWidthDp,
+        widthRatio: Float = this.widthRatio,
+        canceledOnTouchOutside: Boolean? = null,
+        fade: Boolean = false
+    ) {
         animatingOut = false
         content.animate().cancel()
+        this.maxWidthDp = maxWidthDp
+        this.widthRatio = widthRatio
+        if (canceledOnTouchOutside != null) setCanceledOnTouchOutside(canceledOnTouchOutside)
         content = newContent
         setContentView(newContent)
         applyResponsiveSize()
+        if (fade) {
+            newContent.alpha = 0f
+            newContent.animate().alpha(1f).setDuration(180L).setInterpolator(DIALOG_ENTER_INTERP).withLayer().start()
+        }
     }
 
     fun dismissImmediate() {
