@@ -183,21 +183,30 @@ void PlaybackController::play_list(const std::vector<TrackItem>& tracks, int sta
   play_index(user_store_.queue_index);
 }
 
-void PlaybackController::play_now_top(const TrackItem& track) {
+void PlaybackController::play_insert_next(const TrackItem& track) {
+  if (user_store_.queue.empty()) {
+    play_list({track}, 0);
+    return;
+  }
   save_current_progress(true);
-  stop_engine_audio();
-
   std::string key = track.canonical_key();
+  if (const auto* cur = current_track(); cur && cur->canonical_key() == key) {
+    if (!is_playing()) play();
+    return;
+  }
+  stop_engine_audio();
   for (int i = static_cast<int>(user_store_.queue.size()) - 1; i >= 0; --i) {
     if (user_store_.queue[static_cast<size_t>(i)].canonical_key() == key) {
       user_store_.queue.erase(user_store_.queue.begin() + i);
       if (i < user_store_.queue_index) user_store_.queue_index--;
     }
   }
-  user_store_.queue.insert(user_store_.queue.begin(), track);
-  user_store_.queue_index = 0;
+  int insert_at = std::clamp(user_store_.queue_index + 1, 0,
+                             static_cast<int>(user_store_.queue.size()));
+  user_store_.queue.insert(user_store_.queue.begin() + insert_at, track);
+  user_store_.queue_index = insert_at;
   user_store_.queue_time = 0.0;
-  play_index(0);
+  play_index(insert_at);
 }
 
 void PlaybackController::enqueue_next(const TrackItem& track) {

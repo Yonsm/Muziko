@@ -90,9 +90,10 @@ class MainWindow {
   void load_library(const std::string& q = "", const std::string& dir = "");
   void load_more_library();
   void load_podcasts();
-  void load_podcast_episodes(const PodcastFeed& feed);
-  void open_podcast_feed(const PodcastFeed& feed);
+  void load_podcast_episodes(const PodcastFeed& feed, bool auto_play = false);
+  void open_podcast_feed(const PodcastFeed& feed, bool auto_play = false);
   void toggle_track_favorite(const TrackItem& t);
+  void trigger_play_or_fallback();
   void apply_podcast_filter();
   void load_radios();
   void apply_radio_filter();

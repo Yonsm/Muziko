@@ -69,7 +69,7 @@ class PlaybackController {
   int active_lyric_idx() const { return active_lyric_idx_; }
 
   void play_list(const std::vector<TrackItem>& tracks, int start_index);
-  void play_now_top(const TrackItem& track);
+  void play_insert_next(const TrackItem& track);
   void enqueue_next(const TrackItem& track);
   void remove_from_queue(int idx);
   void move_queue_item(int from_idx, int to_idx);

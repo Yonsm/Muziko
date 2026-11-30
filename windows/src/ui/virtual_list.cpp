@@ -111,33 +111,28 @@ bool VirtualList::is_near_bottom(float threshold_px) const {
 
 bool VirtualList::on_mouse_move(float x, float y) {
   int prev_idx = hover_idx_;
-  bool prev_fav = hover_fav_;
-  bool prev_more = hover_more_;
+  bool prev_act = hover_action_;
   if (x < bounds_.left || x > bounds_.right || y < bounds_.top || y > bounds_.bottom) {
     hover_idx_ = -1;
-    hover_fav_ = false;
-    hover_more_ = false;
-    return prev_idx != hover_idx_ || prev_fav != hover_fav_ || prev_more != hover_more_;
+    hover_action_ = false;
+    return prev_idx != hover_idx_ || prev_act != hover_action_;
   }
   float cell_r = 0.0f;
   int idx = hit_cell(x, y, cell_r);
   if (idx < 0) {
     hover_idx_ = -1;
-    hover_fav_ = false;
-    hover_more_ = false;
-    return prev_idx != hover_idx_ || prev_fav != hover_fav_ || prev_more != hover_more_;
+    hover_action_ = false;
+    return prev_idx != hover_idx_ || prev_act != hover_action_;
   }
   hover_idx_ = idx;
-  hover_more_ = x >= cell_r - 34.0f && x <= cell_r - 2.0f;
-  hover_fav_ = x >= cell_r - 70.0f && x < cell_r - 34.0f;
-  return prev_idx != hover_idx_ || prev_fav != hover_fav_ || prev_more != hover_more_;
+  hover_action_ = x >= cell_r - 34.0f && x <= cell_r - 2.0f;
+  return prev_idx != hover_idx_ || prev_act != hover_action_;
 }
 
 bool VirtualList::on_mouse_leave() {
-  bool changed = (hover_idx_ != -1 || hover_fav_ || hover_more_);
+  bool changed = (hover_idx_ != -1 || hover_action_);
   hover_idx_ = -1;
-  hover_fav_ = false;
-  hover_more_ = false;
+  hover_action_ = false;
   return changed;
 }
 
@@ -156,7 +151,7 @@ ListHitResult VirtualList::hit_test(float x, float y) const {
   float cell_r = 0.0f;
   int idx = hit_cell(x, y, cell_r);
   if (idx < 0) return {};
-  if (x >= cell_r - 34.0f && x <= cell_r - 2.0f) return {ListHitAction::ToggleQueue, idx};
+  if (x >= cell_r - 34.0f && x <= cell_r - 2.0f) return {ListHitAction::RowAction, idx};
   return {ListHitAction::PlayRow, idx};
 }
 
@@ -177,8 +172,9 @@ bool VirtualList::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwri
 
 void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                          ImageCache& img_cache, const ThemePalette& theme,
-                         const UserStore& personal, const std::string& active_key,
-                         const std::vector<VIPStatus>* vips) {
+                         const std::string& active_key,
+                         const std::vector<VIPStatus>* vips,
+                         bool is_queue_mode) {
   if (!dc || !dwrite) return;
   float view_w = bounds_.right - bounds_.left;
   float view_h = bounds_.bottom - bounds_.top;
@@ -307,8 +303,8 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
 
     D2D1_RECT_F q_rc = D2D1::RectF(cell_r - 34.0f, y0 + 14.0f,
                                    cell_r - 2.0f, y0 + 44.0f);
-    brush->SetColor(is_hover && hover_more_ ? theme.text_primary : theme.text_secondary);
-    const wchar_t* q_txt = (t.kind == "podcast_feed") ? L"▶" : L"+";
+    brush->SetColor(is_hover && hover_action_ ? theme.text_primary : theme.text_secondary);
+    const wchar_t* q_txt = is_queue_mode ? L"×" : ((t.kind == "podcast_feed") ? L"▶" : L"+");
     dc->DrawText(q_txt, 1, badge_fmt, q_rc, brush);
   }
 

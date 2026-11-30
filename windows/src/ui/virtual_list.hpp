@@ -13,7 +13,7 @@
 
 namespace muziko {
 
-enum class ListHitAction { None, PlayRow, ToggleQueue, EmptyAction };
+enum class ListHitAction { None, PlayRow, RowAction, EmptyAction };
 
 struct ListHitResult {
   ListHitAction action = ListHitAction::None;
@@ -56,8 +56,9 @@ class VirtualList {
 
   void render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
               ImageCache& img_cache, const ThemePalette& theme,
-              const UserStore& personal, const std::string& active_key,
-              const std::vector<VIPStatus>* vips = nullptr);
+              const std::string& active_key,
+              const std::vector<VIPStatus>* vips = nullptr,
+              bool is_queue_mode = false);
 
  private:
   struct CachedRowText {
@@ -82,8 +83,7 @@ class VirtualList {
   float scroll_y_ = 0.0f;
   float velocity_y_ = 0.0f;
   int hover_idx_ = -1;
-  bool hover_fav_ = false;
-  bool hover_more_ = false;
+  bool hover_action_ = false;
   std::string error_msg_;
   std::wstring empty_msg_ = L"暂无曲目";
   std::wstring empty_action_label_;

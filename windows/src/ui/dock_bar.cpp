@@ -291,7 +291,9 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     brush->SetColor(fav_c);
     dc->DrawText(cur_fav ? L"♥" : L"♡", 1, fmt, fav_rc, brush);
 
-    brush->SetColor(theme.text_primary);
+    D2D1_COLOR_F nav_c = theme.text_primary;
+    if (personal.queue.empty()) nav_c.a *= 0.35f;
+    brush->SetColor(nav_c);
     dc->DrawText(L"⏮", 1, fmt, prev_rc, brush);
     dc->DrawText(L"⏭", 1, fmt, next_rc, brush);
     bool can_play = (cur != nullptr) || can_play_current;
@@ -300,9 +302,9 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     brush->SetColor(play_bg);
     dc->FillRoundedRectangle(D2D1::RoundedRect(play_rc, 17.0f, 17.0f), brush);
     brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, can_play ? 1.0f : 0.55f));
-    dc->DrawText(player.is_playing() ? L"⏸" : L"▶", 1, fmt, play_rc, brush);
+    dc->DrawText((player.is_playing() || player.is_buffering()) ? L"⏸" : L"▶", 1, fmt, play_rc, brush);
 
-    draw_cover_and_progress(bounds_.left + 14.0f, bounds_.top, top_y1, 38.0f, prev_rc.left - 10.0f);
+    draw_cover_and_progress(bounds_.left + 14.0f, bounds_.top, top_y1, 38.0f, fav_rc.left - 10.0f);
 
     // 下排均匀分布动态 Tab
     const int n = std::max(1, static_cast<int>(tab_order_.size()));
@@ -402,7 +404,9 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   brush->SetColor(fav_c);
   dc->DrawText(cur_fav ? L"♥" : L"♡", 1, fmt, fav_rc, brush);
 
-  brush->SetColor(theme.text_primary);
+  D2D1_COLOR_F nav_c = theme.text_primary;
+  if (personal.queue.empty()) nav_c.a *= 0.35f;
+  brush->SetColor(nav_c);
   dc->DrawText(L"⏮", 1, fmt, prev_rc, brush);
   dc->DrawText(L"⏭", 1, fmt, next_rc, brush);
 
@@ -412,7 +416,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   brush->SetColor(play_bg);
   dc->FillRoundedRectangle(D2D1::RoundedRect(play_rc, 19.0f, 19.0f), brush);
   brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, can_play ? 1.0f : 0.55f));
-  const wchar_t* p_txt = player.is_playing() ? L"⏸" : L"▶";
+  const wchar_t* p_txt = (player.is_playing() || player.is_buffering()) ? L"⏸" : L"▶";
   dc->DrawText(p_txt, 1, fmt, play_rc, brush);
 
   // 封面 + 曲目信息 + 进度条
