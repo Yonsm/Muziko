@@ -747,15 +747,7 @@
   .icon-btn:active { transform: scale(0.94); }
   .icon-btn:disabled { opacity: 0.3; cursor: default; }
   .icon-btn:disabled:hover { color: var(--text-2); background: transparent; }
-  .icon-btn.fav-on, .icon-btn.in-q { color: var(--accent); }
-  .row .now-ico { display: inline-flex; align-items: center; justify-content: center; }
-  .row .now-bars { display: none; }
-  .row.playing [data-act="now"] { color: var(--accent); }
-  body.audio-playing .row.playing [data-act="now"] .now-play { display: none; }
-  body.audio-playing .row.playing [data-act="now"] .now-bars { display: inline-flex; }
-  .row .now-bars rect { transform-box: fill-box; transform-origin: center bottom; animation: eqBar 0.78s ease-in-out infinite alternate; }
-  .row .now-bars rect:nth-child(2) { animation-delay: 0.22s; }
-  .row .now-bars rect:nth-child(3) { animation-delay: 0.42s; }
+  .icon-btn.fav-on { color: var(--accent); }
   .row-actions {
     --act-gap: 8px;
     display: inline-flex;
@@ -768,7 +760,7 @@
   .podcast-back-bar .brand-title { overflow: hidden; text-overflow: ellipsis; max-width: 52vw; flex-shrink: 1; }
   body.podcast-detail .brand-main, body.podcast-detail .brand-sub { display: none; }
   body.podcast-detail .podcast-back-bar { display: flex; }
-  body:not(.podcast-detail) #podcastUnheard, body:not(.podcast-detail) #podcastFav, body:not(.podcast-detail) #btnPlayAllPodcast { display: none; }
+  body:not(.podcast-detail) #podcastUnheard, body:not(.podcast-detail) #podcastFav { display: none; }
   mark { background: var(--accent-soft); color: inherit; border-radius: 3px; padding: 0 1px; }
   .pl-pick-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; max-height: 220px; overflow-y: auto; }
 
@@ -1616,7 +1608,6 @@
       <h1 class="section-title" data-en="Library">曲库</h1>
       <div class="section-head-right">
         <span class="section-meta" id="libMeta"></span>
-        <button type="button" class="btn btn-primary" id="btnPlayAllLocal" disabled><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg><span data-en="Play">播放</span></button>
       </div>
     </div>
     <form class="bar" id="localFilterForm">
@@ -1627,7 +1618,7 @@
       </div>
       <button class="btn btn-primary btn-lg" type="submit" id="btnLocalSearch" data-en="Search">搜索</button>
     </form>
-    <div class="list-surface"><div class="list grid-2" id="localList" data-actions="btnPlayAllLocal"></div></div>
+    <div class="list-surface"><div class="list grid-2" id="localList"></div></div>
   </section>
 
   <!-- 2. 发现 -->
@@ -1637,7 +1628,6 @@
       <div class="section-head-right">
         <button type="button" class="btn btn-secondary" id="btnDownloadOnline" style="display:none" title="下载当前列表曲目" data-en-title="Download current list"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10m0 0 4-4m-4 4-4-4"/><path d="M5 18v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1"/></svg><span data-en="Download">下载</span></button>
         <button type="button" class="btn btn-secondary" id="btnVip" style="display:none" title="会员与音质" data-en-title="VIP &amp; Audio Quality"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18l-2-10-4.5 4L12 6l-2.5 6L5 8l-2 10z"/></svg><span data-en="VIP">会员</span></button>
-        <button type="button" class="btn btn-primary" id="btnPlayAllOnline" disabled title="播放当前列表曲目" data-en-title="Play current list"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg><span data-en="Play">播放</span></button>
       </div>
     </div>
     <form class="bar" id="searchForm">
@@ -1653,7 +1643,7 @@
       <div class="chips" id="boardTabs"></div>
       <button type="button" class="chips-arrow right" id="boardScrollRight" aria-label="向右滚动"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
     </div>
-    <div class="list-surface"><div class="list grid-2" id="onlineList" data-actions="btnPlayAllOnline,btnDownloadOnline"><div class="empty" data-en="Loading charts...">正在加载榜单...</div></div></div>
+    <div class="list-surface"><div class="list grid-2" id="onlineList" data-actions="btnDownloadOnline"><div class="empty" data-en="Loading charts...">正在加载榜单...</div></div></div>
     <div class="load-more" id="loadMoreWrap" style="display:none">
       <button type="button" class="btn btn-secondary btn-lg" id="btnLoadMore" data-en="Load more">加载更多</button>
     </div>
@@ -1666,7 +1656,6 @@
       <div class="section-head-right">
         <button type="button" class="btn btn-secondary" id="podcastUnheard" style="display:none" title="只看未听" data-en-title="Unheard only"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M3 6h18M6 12h12M10 18h4"/></svg><span data-en="Unheard">未听</span></button>
         <button type="button" class="btn btn-secondary" id="podcastFav" style="display:none" title="收藏频道" data-en-title="Favorite channel"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg><span data-en="Favorite">收藏</span></button>
-        <button type="button" class="btn btn-primary" id="btnPlayAllPodcast" disabled><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg><span data-en="Play">播放</span></button>
       </div>
     </div>
     <div id="podcastBrowse">
@@ -1693,7 +1682,6 @@
       <h1 class="section-title" data-en="Radio">电台</h1>
       <div class="section-head-right">
         <span class="section-meta" id="radioMeta"></span>
-        <button type="button" class="btn btn-primary" id="btnPlayAllRadio" disabled><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg><span data-en="Play">播放</span></button>
       </div>
     </div>
     <form class="bar" id="radioDiscoverForm">
@@ -1709,7 +1697,7 @@
       <div class="chips" id="radioBoardTabs"></div>
       <button type="button" class="chips-arrow right" id="radioBoardRight" aria-label="向右滚动"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
     </div>
-    <div class="list-surface"><div class="list grid-2" id="radioList" data-actions="btnPlayAllRadio"><div class="empty" data-en="Loading radio stations...">正在加载电台...</div></div></div>
+    <div class="list-surface"><div class="list grid-2" id="radioList"><div class="empty" data-en="Loading radio stations...">正在加载电台...</div></div></div>
   </section>
 
   <!-- 5. 我的 -->
@@ -1720,7 +1708,6 @@
         <button type="button" class="btn btn-secondary" id="btnDownloadMine" style="display:none" title="下载当前列表曲目" data-en-title="Download current list"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10m0 0 4-4m-4 4-4-4"/><path d="M5 18v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1"/></svg><span data-en="Download">下载</span></button>
         <button type="button" class="btn btn-secondary" id="btnMinePlaylist" title="新建歌单" data-en-title="New Playlist"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 5.5v7M3 9h7"/><path d="M14 6h7M14 12h7M3 18h18"/></svg><span data-en="Playlist">歌单</span></button>
         <button type="button" class="btn btn-secondary" id="btnSettings" title="设置" data-en-title="Settings"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span data-en="Settings">设置</span></button>
-        <button type="button" class="btn btn-primary" id="btnPlayAllMine" disabled><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg><span data-en="Play">播放</span></button>
       </div>
     </div>
     <div class="chips-wrap" id="mineTabsWrap">
@@ -1838,6 +1825,9 @@
           </div>
         </div>
         <div class="transport">
+          <button class="t-btn" id="btnDockFav" title="收藏" data-en-title="Favorite" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+          </button>
           <button class="t-btn hide-sm" id="btnLoop" title="循环模式：列表循环" data-en-title="Loop mode: Repeat All">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
           </button>
@@ -1857,9 +1847,6 @@
           </button>
           <button class="t-btn" id="btnLyric" title="同步歌词" data-en-title="Lyrics">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 15h4M13 15h4"/></svg>
-          </button>
-          <button class="t-btn" id="btnDlCurrent" title="下载当前曲目到曲库" data-en-title="Download current track to library">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
           </button>
           <button class="t-btn" id="btnQueue" title="播放队列" data-en-title="Playback queue">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h12M4 18h8"/></svg>
@@ -2178,9 +2165,7 @@
   const SVG_HEART_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
   const SVG_HEART_ON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
   const SVG_PLUS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
-  const SVG_CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
   const SVG_PLAY_NOW = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg>';
-  const SVG_PLAYING = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="10" width="3.2" height="7" rx="1.2"/><rect x="10.4" y="5" width="3.2" height="12" rx="1.2"/><rect x="16.8" y="8" width="3.2" height="9" rx="1.2"/></svg>';
   const SVG_GRIP = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg>';
   const PLAY_MODES = [
     { id: 'list', label: tr('列表循环', 'Repeat All'), svg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>' },
@@ -2628,6 +2613,7 @@
     }
     document.body.classList.toggle('podcast-detail', tabName === 'podcast' && state.podcastView === 'episodes');
     mountHeaderActions(tabName);
+    syncTransportStates();
   }
 
   function applyOnlineSource(id) {
@@ -2784,7 +2770,12 @@
     const isLive = isLiveTrack(cur);
     if ($('dockProg')) $('dockProg').classList.toggle('is-live', isLive);
     if ($('sheetProg')) $('sheetProg').classList.toggle('is-live', isLive);
-    [$('btnPlay'), $('sheetPlay'), $('sheetFav'), $('sheetAddPl')].forEach((b) => { if (b) b.disabled = !hasTrack; });
+    const canPlayDock = hasTrack || currentTabPlayableList().length > 0;
+    if ($('btnPlay')) {
+      $('btnPlay').disabled = !canPlayDock;
+      $('btnPlay').title = hasTrack ? tr('播放 / 暂停', 'Play / Pause') : tr('播放当前列表', 'Play current list');
+    }
+    [$('sheetPlay'), $('sheetFav'), $('btnDockFav'), $('sheetAddPl')].forEach((b) => { if (b) b.disabled = !hasTrack; });
     [$('btnPrev'), $('btnNext'), $('sheetPrev'), $('sheetNext')].forEach((b) => { if (b) b.disabled = !hasQueue; });
     if ($('btnQueueLocate')) $('btnQueueLocate').disabled = !hasTrack;
     if ($('btnQueueShuffle')) $('btnQueueShuffle').disabled = state.queue.length < 2;
@@ -3205,63 +3196,39 @@
     playIndex(startIdx);
   }
 
-  function playAllList(list) {
-    if (!list || !list.length) {
-      showToast(tr('当前列表为空', 'List is empty'));
-      return;
-    }
-    playFromList(list, 0);
-    showToast(tr('正在播放全部 · 共 ', 'Playing all · ') + list.length + tr(' 首', ' tracks'));
-  }
-
-  let indexedQueue = -1, highlightedQueue = -1, queuedKeys, queuedURLs;
-  function inQueue(key, url) {
-    if (indexedQueue !== queueVersion) {
-      indexedQueue = queueVersion;
-      queuedKeys = new Set();
-      queuedURLs = new Set();
-      for (const item of state.queue) {
-        const key = itemKey(item);
-        if (key) queuedKeys.add(key);
-        if (item.url) queuedURLs.add(item.url);
-      }
-    }
-    return queuedKeys.has(key) || queuedURLs.has(url);
-  }
   function queueIndexOf(item) {
     const k = itemKey(item);
     return state.queue.findIndex((q) => (k && itemKey(q) === k) || (item.url && q.url === item.url));
   }
 
-  function toggleQueueItem(item, ev) {
+  function enqueueNext(item, ev) {
     if (ev) ev.stopPropagation();
+    if (!state.queue.length) {
+      markQueueDirty();
+      state.queue.push(item);
+      state.current = 0;
+      saveQueueState(true);
+      renderQueue();
+      renderAllHighlights();
+      showToast(tr('已加入队列：', 'Added to queue: ') + item.title);
+      return;
+    }
     const existingIdx = queueIndexOf(item);
-    if (existingIdx >= 0) {
-      removeFromQueue(existingIdx);
-      showToast(tr('已移出队列：', 'Removed from queue: ') + item.title);
+    if (existingIdx === state.current) {
+      showToast(tr('当前正在播放：', 'Already playing: ') + item.title);
       return;
     }
     markQueueDirty();
-    state.queue.push(item);
-    saveQueueState(true);
-    renderQueue();
-    renderAllHighlights();
-    showToast(tr('已加入队列：', 'Added to queue: ') + item.title);
-    if (state.current === -1) playIndex(0);
-  }
-
-  function playNowTopPriority(item, ev) {
-    if (ev) ev.stopPropagation();
-    const existingIdx = queueIndexOf(item);
     if (existingIdx >= 0) {
       state.queue.splice(existingIdx, 1);
       if (existingIdx < state.current) state.current--;
-      else if (existingIdx === state.current) state.current = -1;
     }
-    markQueueDirty();
-    state.queue.unshift(item);
-    if (state.current >= 0) state.current++;
-    playIndex(0);
+    const insertAt = Math.min(Math.max(0, state.current + 1), state.queue.length);
+    state.queue.splice(insertAt, 0, item);
+    saveQueueState(true);
+    renderQueue();
+    renderAllHighlights();
+    showToast(tr('下一首播放：', 'Playing next: ') + item.title);
   }
 
   async function toggleFavorite(item, ev) {
@@ -3277,22 +3244,27 @@
     renderAllHighlights();
   }
 
-  function isItemPlaying(item) {
+  function isCurrentTrackItem(item) {
     const cur = currentTrack();
-    return !!(cur && item && ((itemKey(cur) && itemKey(cur) === itemKey(item)) || (cur.url && cur.url === item.url)) && (!audio.paused || state.wantsPlayback));
+    return !!(cur && item && ((itemKey(cur) && itemKey(cur) === itemKey(item)) || (cur.url && cur.url === item.url)));
+  }
+  function currentTabPlayableList() {
+    const tab = state.activeTab;
+    if (tab === 'online') return state.onlineMode === 'search' ? state.search : state.boardTracks;
+    if (tab === 'library') return (localView && localView.ready) ? localView.list : [];
+    if (tab === 'podcast') return document.body.classList.contains('podcast-detail') ? podcastEpisodesView() : [];
+    if (tab === 'radio') return visibleRadioList();
+    if (tab === 'mine') {
+      const list = currentMineList();
+      return state.mineId === 'podcasts' ? list.filter((x) => x && x.kind === 'podcast') : list;
+    }
+    return [];
   }
 
   function buildTrackRow(item, idx, list, badgeText, opts) {
     const cur = currentTrack();
     const isPlaying = !!(cur && cur.url === item.url);
-    const isRadio = item.kind === 'radio';
     const key = itemKey(item);
-    const isHeartOn = isRadio
-      ? isRadioSubscribed(item, opts && opts.radioSubs)
-      : (item.kind === 'podcast' ? state.podEpKeys.has(key) : state.favKeys.has(key));
-    const heartAct = isRadio ? 'rsub' : 'fav';
-    const heartTitle = isHeartOn ? tr('取消收藏', 'Remove from favorites') : tr('收藏', 'Favorite');
-    const inQ = inQueue(key, item.url);
     const vipTag = item.vipTag || '';
     const vipOn = vipTag ? !!item.vipPlayable : false;
     const row = document.createElement('div');
@@ -3322,26 +3294,23 @@
       vipHTML +
       (badgeText ? '<span class="tag"></span>' : '') +
       '<div class="row-actions">' +
-        '<button class="icon-btn ' + (isHeartOn ? 'fav-on' : '') + '" type="button" data-act="' + heartAct + '" title="' + heartTitle + '">' + (isHeartOn ? SVG_HEART_ON : SVG_HEART_OFF) + '</button>' +
-        '<button class="icon-btn ' + (inQ ? 'in-q' : '') + '" type="button" data-act="q" title="' + (inQ ? tr('已在播放队列（点击移出）', 'In queue (click to remove)') : tr('加入队列', 'Add to queue')) + '">' + (inQ ? SVG_CHECK : SVG_PLUS) + '</button>' +
-        '<button class="icon-btn" type="button" data-act="now" title="' + tr('播放 / 暂停', 'Play / pause') + '"><span class="now-ico now-play">' + SVG_PLAY_NOW + '</span><span class="now-ico now-bars">' + SVG_PLAYING + '</span></button>' +
+        '<button class="icon-btn" type="button" data-act="q" title="' + tr('下一首播放', 'Play next') + '">' + SVG_PLUS + '</button>' +
         rmPlHTML +
       '</div>';
     row.querySelector('.row-title').textContent = item.title || item.file;
     row.querySelector('.row-sub').textContent = item._sub || item.artist || '';
     if (vipTag) row.querySelector('.vip-pill').textContent = vipOn ? tr('已解锁', 'Unlocked') : vipTag;
     if (badgeText) row.querySelector('.tag').textContent = badgeText;
-    row.onclick = () => (isItemPlaying(item) ? openSheet('np') : playFromList(list, idx));
-    const heartBtn = row.querySelector('[data-act="' + heartAct + '"]');
-    if (heartBtn) heartBtn.onclick = (e) => (isRadio ? toggleRadioSub(item, e) : toggleFavorite(item, e));
-    const qBtn = row.querySelector('[data-act="q"]');
-    if (qBtn) qBtn.onclick = (e) => toggleQueueItem(item, e);
-    const nowBtn = row.querySelector('[data-act="now"]');
-    if (nowBtn) nowBtn.onclick = (e) => {
-      const c = currentTrack();
-      if (c && c.url === item.url) { e.stopPropagation(); $('btnPlay').click(); }
-      else playNowTopPriority(item, e);
+    row.onclick = () => {
+      if (isCurrentTrackItem(item)) {
+        if (!audio.paused || state.wantsPlayback) openSheet('np');
+        else resumePlayback();
+      } else {
+        playFromList(list, idx);
+      }
     };
+    const qBtn = row.querySelector('[data-act="q"]');
+    if (qBtn) qBtn.onclick = (e) => enqueueNext(item, e);
     const rmPlBtn = row.querySelector('[data-act="rm-pl"]');
     if (rmPlBtn && rmPlId) {
       rmPlBtn.onclick = (e) => {
@@ -3393,35 +3362,9 @@
   function beginLocalView(keepBtn) {
     clearTimeout(scanTimer);
     if (localObserver) localObserver.disconnect();
-    if (!keepBtn) setActionVisible('btnPlayAllLocal', false);
     return localView = { q: $('localFilter').value, dir: localDir, list: [], total: 0, shown: 0, ready: false };
   }
-  async function playLocal(view, item) {
-    if (!view || view !== localView || !view.ready || !view.list.length) return;
-    if (item && isItemPlaying(item)) { openSheet('np'); return; }
-    if (item) {
-      const idx = view.list.indexOf(item);
-      if (idx >= 0) playFromList(view.list, idx);
-      return;
-    }
-    let list = view.list;
-    if (list.length < view.total && list.length < QUEUE_LIMIT) {
-      try {
-        const data = await apiReq('/api/library', 'POST', { q: view.q, dir: view.dir, offset: 0, limit: QUEUE_LIMIT });
-        const tracks = localTracks(data);
-        if (tracks.length) list = tracks;
-      } catch (err) {
-        showToast(err.message, true);
-        return;
-      }
-    }
-    playFromList(list, 0);
-    showToast(view.total > QUEUE_LIMIT && list.length < view.total
-      ? tr('正在播放前 ' + list.length + ' 首（共 ' + view.total + ' 首，队列上限 ' + QUEUE_LIMIT + '）', 'Playing first ' + list.length + ' of ' + view.total + ' tracks (queue limit ' + QUEUE_LIMIT + ')')
-      : tr('正在播放全部 · 共 ', 'Playing all · ') + list.length + tr(' 首', ' tracks'));
-  }
   function renderLocalPage(view, quiet) {
-    setActionVisible('btnPlayAllLocal', view.total > 0 && view.list.length > 0);
     const box = $('localList');
     clearListLoading(box, !view.shown && !quiet);
     if (localObserver) localObserver.disconnect();
@@ -3434,9 +3377,7 @@
       const i = view.shown, t = view.list[i];
       const subParts = t.artist ? [t.artist, t.album] : [t.dir];
       t._sub = subParts.filter(Boolean).join(' · ') || tr('曲库', 'Library');
-      const row = buildTrackRow(t, i, view.list, '');
-      row.onclick = () => playLocal(view, t);
-      frag.appendChild(row);
+      frag.appendChild(buildTrackRow(t, i, view.list, ''));
     }
     $('libMeta').textContent = view.total + tr(' 首曲目', ' tracks');
     if (!view.total) {
@@ -3637,27 +3578,20 @@
     wrap.style.display = (state.onlineMode === 'board' && state.boardHasMore) ? 'flex' : 'none';
   }
 
-  const HEADER_ACTION_IDS = new Set(['btnPlayAllLocal', 'btnPlayAllOnline', 'btnPlayAllPodcast', 'btnPlayAllRadio', 'btnPlayAllMine']);
   const canDownloadTracks = () => !!(state.libraryWritable && !state.currentUser);
   function setActionVisible(id, show, available) {
     const el = $(id);
     if (!el) return;
-    if (HEADER_ACTION_IDS.has(id)) {
-      el.style.display = available === false ? 'none' : '';
-      el.disabled = available === false || !show;
-    } else {
-      if (available === undefined && (id === 'btnDownloadOnline' || id === 'btnDownloadMine')) {
-        available = canDownloadTracks();
-      }
-      el.style.display = (show && available !== false) ? '' : 'none';
+    if (available === undefined && (id === 'btnDownloadOnline' || id === 'btnDownloadMine')) {
+      available = canDownloadTracks();
     }
+    el.style.display = (show && available !== false) ? '' : 'none';
   }
 
   function renderOnlineList() {
     const box = $('onlineList');
     clearListLoading(box, true);
     const list = state.onlineMode === 'search' ? state.search : state.boardTracks;
-    setActionVisible('btnPlayAllOnline', list.length > 0);
     setActionVisible('btnDownloadOnline', downloadableTracks(list).length > 0);
     updateLoadMore();
     if (!list.length) {
@@ -3777,7 +3711,6 @@
       state.boardTracks.push(...added);
       state.boardHasMore = !!data.hasMore;
       updateLoadMore();
-      setActionVisible('btnPlayAllOnline', state.boardTracks.length > 0);
       setActionVisible('btnDownloadOnline', downloadableTracks(state.boardTracks).length > 0);
       if (added.length) {
         const box = $('onlineList');
@@ -4128,8 +4061,7 @@
       '<div class="row-info"><div class="row-title"></div><div class="row-sub"></div></div>' +
       (badge ? '<span class="tag"></span>' : '') +
       '<div class="row-actions">' +
-        '<button class="icon-btn" type="button" data-act="sub"></button>' +
-        '<button class="icon-btn" type="button" data-act="play" title="' + tr('播放最新一集', 'Play latest episode') + '">' + SVG_PLAY_NOW + '</button>' +
+        '<button class="icon-btn" type="button" data-act="play" title="' + tr('播放播客', 'Play podcast') + '">' + SVG_PLAY_NOW + '</button>' +
       '</div>';
     if (pic) row.querySelector('.row-art img').src = pic;
     const q = state.podcastListMode === 'search' ? state.podcastQuery : '';
@@ -4137,12 +4069,6 @@
     else row.querySelector('.row-title').textContent = f.name || tr('未命名播客', 'Untitled podcast');
     row.querySelector('.row-sub').textContent = f.category || tr('播客频道', 'Podcast channel');
     if (badge) row.querySelector('.tag').textContent = badge;
-    const subbed = subscribed.has(f.url);
-    const btn = row.querySelector('[data-act="sub"]');
-    btn.classList.toggle('fav-on', subbed);
-    btn.innerHTML = subbed ? SVG_HEART_ON : SVG_HEART_OFF;
-    btn.title = subbed ? tr('取消收藏', 'Remove from favorites') : tr('收藏', 'Favorite');
-    btn.onclick = (e) => { e.stopPropagation(); togglePodcastSub(f); };
     const playBtn = row.querySelector('[data-act="play"]');
     if (playBtn) playBtn.onclick = (e) => { e.stopPropagation(); enterPodcast(f, true); };
     row.tabIndex = 0;
@@ -4152,7 +4078,6 @@
   let podcastRenderedKey = '';
   function renderPodcastFeedList() {
     podcastRenderedKey = state.podcastSourceFilter + ':feeds';
-    setActionVisible('btnPlayAllPodcast', false);
     const box = $('podcastList');
     clearListLoading(box, true);
     const list = filteredPodcastList();
@@ -4210,7 +4135,6 @@
     podcastRenderedKey = state.podcastSourceFilter + ':episodes';
     renderPodcastNav();
     const list = podcastEpisodesView();
-    setActionVisible('btnPlayAllPodcast', list.length > 0);
     const box = $('podcastList');
     clearListLoading(box, true);
     if (!list.length) { box.innerHTML = '<div class="empty">' + (state.podcastUnheardOnly ? tr('暂无未听节目', 'No unheard episodes') : tr('暂无节目', 'No episodes')) + '</div>'; return; }
@@ -4263,7 +4187,6 @@
     const request = podcastRequest = new AbortController();
     state.podcastEpisodes = [];
     setListLoading($('podcastList'), true);
-    setActionVisible('btnPlayAllPodcast', false);
     try {
       const q = 'url=' + encodeURIComponent(feed.url) + '&name=' + encodeURIComponent(feed.name || '');
       const data = await apiGet('/api/podcast?' + q, request.signal, getApiTimeoutMs());
@@ -4305,7 +4228,6 @@
     state.podcastSource = null;
     renderPodcastBoards();
     renderPodcastNav();
-    setActionVisible('btnPlayAllPodcast', false);
     state.podcastList = [];
     setListLoading($('podcastList'));
     const request = podcastBoardRequest = new AbortController();
@@ -4375,7 +4297,6 @@
     renderPodcastBoards();
     renderPodcastNav();
     setListLoading($('podcastList'));
-    setActionVisible('btnPlayAllPodcast', false);
     const request = podcastBoardRequest = new AbortController();
     try {
       const qs = 'country=' + encodeURIComponent(state.podcastCountry || 'cn') + '&input=' + encodeURIComponent(q);
@@ -4578,7 +4499,6 @@
     radioRenderedSrc = state.radioSourceFilter;
     const list = visibleRadioList();
     $('radioMeta').textContent = list.length + tr(' 个电台', ' stations');
-    setActionVisible('btnPlayAllRadio', list.length > 0);
     const box = $('radioList');
     clearListLoading(box, true);
     if (!list.length) {
@@ -4630,7 +4550,6 @@
     renderRadioBoards();
     state.radioList = [];
     if ($('radioMeta')) $('radioMeta').textContent = tr('加载中...', 'Loading...');
-    setActionVisible('btnPlayAllRadio', false);
     setListLoading($('radioList'));
     const request = radioBoardRequest = new AbortController();
     try {
@@ -4703,7 +4622,6 @@
     state.radioList = [];
     renderRadioBoards();
     if ($('radioMeta')) $('radioMeta').textContent = tr('搜索中...', 'Searching...');
-    setActionVisible('btnPlayAllRadio', false);
     setListLoading($('radioList'));
     const request = radioBoardRequest = new AbortController();
     const btn = $('btnDiscoverRadio');
@@ -4716,7 +4634,6 @@
       renderRadioBoards();
       if (!state.radioList.length) {
         if ($('radioMeta')) $('radioMeta').textContent = tr('0 个电台', '0 stations');
-        setActionVisible('btnPlayAllRadio', false);
         renderListError($('radioList'), tr('未找到与「' + q + '」匹配的电台', 'No stations matched ' + q));
         return;
       }
@@ -4920,7 +4837,6 @@
     const isPod = state.mineId === 'podcasts';
     const isRadio = state.mineId === 'radios';
     const podEps = isPod ? list.filter((x) => x && x.kind === 'podcast') : [];
-    setActionVisible('btnPlayAllMine', isPod ? podEps.length > 0 : list.length > 0);
     setActionVisible('btnDownloadMine', downloadableTracks(list).length > 0, canDownloadTracks() && !isPod && !isRadio);
     renderMineTabs();
     const box = $('favList');
@@ -4975,24 +4891,23 @@
   }
 
   function syncSheetFav() {
-    const btn = $('sheetFav');
     const cur = currentTrack();
     const isRadio = !!(cur && cur.kind === 'radio');
     const key = cur ? itemKey(cur) : '';
     const isOn = isRadio
       ? isRadioSubscribed(cur)
       : !!(cur && (cur.kind === 'podcast' ? state.podEpKeys.has(key) : state.favKeys.has(key)));
-    if (btn) {
+    [$('sheetFav'), $('btnDockFav')].forEach((btn) => {
+      if (!btn) return;
       btn.classList.toggle('fav-on', isOn);
       btn.innerHTML = isOn ? SVG_HEART_ON : SVG_HEART_OFF;
       btn.title = isOn ? tr('取消收藏', 'Remove from favorites') : tr('收藏', 'Favorite');
-    }
+    });
     const canWrite = canDownloadTracks();
     const canDl = !!(canWrite && cur && cur.kind === 'online' && cur.source && cur.rid);
     const canDel = !!(canWrite && cur && cur.kind === 'library' && cur.file);
     if ($('sheetDownload')) $('sheetDownload').style.display = canDl ? '' : 'none';
     if ($('sheetDelete')) $('sheetDelete').style.display = canDel ? '' : 'none';
-    if ($('btnDlCurrent')) $('btnDlCurrent').style.display = canDl ? '' : 'none';
     syncTransportStates();
   }
 
@@ -5333,35 +5248,7 @@
   }
   function renderAllHighlights() {
     renderPlayingRows();
-    highlightedQueue = queueVersion;
-    let radioSubs, podSubs;
-    const rows = 'main .row[data-url], main .row[data-feed-url]' + (queueVisible() ? ', #queueBody .row[data-key]' : '');
-    document.querySelectorAll(rows).forEach((row) => {
-      const { key, url, rawUrl, feedUrl } = row.dataset;
-      const heart = row.querySelector('[data-act="fav"], [data-act="rsub"], [data-act="sub"]');
-      if (heart) {
-        const act = heart.dataset.act;
-        const on = act === 'fav'
-          ? (row.dataset.kind === 'podcast' ? state.podEpKeys.has(key) : state.favKeys.has(key))
-          : act === 'rsub'
-          ? (radioSubs || (radioSubs = radioSubscriptions()))({ key, url, rawUrl })
-          : (podSubs || (podSubs = new Set(podcastSubs().map((f) => f.url)))).has(feedUrl);
-        if (on !== heart.classList.contains('fav-on')) {
-          heart.classList.toggle('fav-on', on);
-          heart.innerHTML = on ? SVG_HEART_ON : SVG_HEART_OFF;
-          heart.title = on ? tr('取消收藏', 'Remove from favorites') : tr('收藏', 'Favorite');
-        }
-      }
-      const qBtn = row.querySelector('[data-act="q"]');
-      if (qBtn) {
-        const on = inQueue(key, url);
-        if (on !== qBtn.classList.contains('in-q')) {
-          qBtn.classList.toggle('in-q', on);
-          qBtn.innerHTML = on ? SVG_CHECK : SVG_PLUS;
-          qBtn.title = on ? tr('已在播放队列（点击移出）', 'In queue (click to remove)') : tr('加入队列', 'Add to queue');
-        }
-      }
-    });
+    syncTransportStates();
     syncSheetFav();
   }
 
@@ -6326,7 +6213,9 @@
   });
   $('btnLyric').onclick = () => openSheet($('sheetBackdrop').classList.contains('open') && $('sheetNP').classList.contains('is-lyric') ? 'np' : 'lyric');
   $('btnQueue').onclick = () => openSheet('queue');
-  $('sheetFav').onclick = () => { const cur = currentTrack(); if (!cur) return; if (cur.kind === 'radio') toggleRadioSub(cur); else toggleFavorite(cur); };
+  const toggleCurrentFav = () => { const cur = currentTrack(); if (!cur) return; if (cur.kind === 'radio') toggleRadioSub(cur); else toggleFavorite(cur); };
+  $('sheetFav').onclick = toggleCurrentFav;
+  if ($('btnDockFav')) $('btnDockFav').onclick = toggleCurrentFav;
   $('sheetTabNP').onclick = () => openSheet('np');
   $('sheetTabQueue').onclick = () => openSheet('queue');
   document.querySelector('.np-cover').onclick = () => { if (wideSheetMql && !wideSheetMql.matches && supportsLyrics(currentTrack())) openSheet('lyric'); };
@@ -6481,15 +6370,6 @@
   mountHeaderActions(document.documentElement.getAttribute('data-boot-tab'));
   renderSourceBar();
   if ($('sheetAddPl')) $('sheetAddPl').onclick = () => { const cur = currentTrack(); if (cur) addTrackToPlaylistPrompt(cur); else showToast(tr('当前未在播放', 'Not playing')); };
-
-  $('btnPlayAllLocal').onclick = () => playLocal(localView);
-  $('btnPlayAllOnline').onclick = () => playAllList(state.onlineMode === 'search' ? state.search : state.boardTracks);
-  $('btnPlayAllPodcast').onclick = () => playAllList(podcastEpisodesView());
-  $('btnPlayAllRadio').onclick = () => playAllList(visibleRadioList());
-  $('btnPlayAllMine').onclick = () => {
-    const list = currentMineList();
-    playAllList(state.mineId === 'podcasts' ? list.filter((x) => x && x.kind === 'podcast') : list);
-  };
   renderVipCard();
   document.querySelectorAll('#qualityBar .qual-btn').forEach((b) => {
     b.onclick = () => {
@@ -6637,7 +6517,6 @@
       renderBoardTabs();
       if (!state.search.length && incomplete.length) {
         const names = incomplete.map((s) => srcNames[s] || s).join('、');
-        setActionVisible('btnPlayAllOnline', false);
         setActionVisible('btnDownloadOnline', false);
         renderListError($('onlineList'), tr('搜索上游暂不可用（' + names + '）', 'Search upstream unavailable (' + names + ')'), true);
         return;
@@ -6702,10 +6581,8 @@
     const pending = () => request === playbackRequest && seq === state.playSeq && state.wantsPlayback;
     if (!audio.hasAttribute('src')) {
       if (state.queue.length) { playIndex(0); return; }
-      if (state.libraryWritable) {
-        if (!(localView && localView.ready)) await ensureLocalView();
-        if (pending() && !state.queue.length) playLocal(localView);
-      }
+      const list = currentTabPlayableList();
+      if (list.length) { playFromList(list, 0); return; }
       if (pending()) pausePlayback();
       return;
     }
@@ -6792,11 +6669,6 @@
   $('btnNext').onclick = () => playNext(false);
   $('sheetNext').onclick = () => playNext(false);
 
-  if ($('btnDlCurrent')) $('btnDlCurrent').onclick = () => {
-    const item = currentTrack();
-    if (!item) { showToast(tr('当前没有播放中的曲目', 'Nothing is playing'), true); return; }
-    enqueueDownloads([item]);
-  };
   if ($('btnDownloadOnline')) $('btnDownloadOnline').onclick = () => enqueueDownloads(state.onlineMode === 'search' ? state.search : state.boardTracks);
   if ($('btnDownloadMine')) $('btnDownloadMine').onclick = () => enqueueDownloads(currentMineList());
   if ($('sheetDownload')) $('sheetDownload').onclick = () => {
