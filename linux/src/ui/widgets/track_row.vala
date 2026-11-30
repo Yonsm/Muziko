@@ -7,6 +7,7 @@ namespace Muziko {
      */
     public class TrackRow : Gtk.Box {
         public string track_key { get; private set; }
+        private CoverImage cover;
         private Gtk.Button play_btn;
         private bool is_active_row = false;
         private bool is_eq_shown = false;
@@ -33,7 +34,7 @@ namespace Muziko {
             if (is_playing) add_css_class ("playing");
             hexpand = true;
 
-            var cover = new CoverImage (track.pic, 46, false, track.kind);
+            cover = new CoverImage (track.pic, 46, false, track.kind);
             append (cover);
 
             var info = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
@@ -165,7 +166,9 @@ namespace Muziko {
             bool playing = controller.is_playing || controller.is_buffering;
             for (int i = 0; i < rows.length; i++) {
                 var r = rows[i];
-                r.update_playing_state (cur_key.length > 0 && r.track_key == cur_key, playing);
+                bool active = cur_key.length > 0 && r.track_key == cur_key;
+                r.update_playing_state (active, playing);
+                if (active && controller.active_cover.length > 0) r.cover.set_cover_url (controller.active_cover);
             }
         }
 
