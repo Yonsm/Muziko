@@ -2133,23 +2133,12 @@ class PlayerActivity : Activity() {
         val visibleBoards = if (selectedSource.isEmpty()) boards else boards.filter { it.source == selectedSource }
         cardsContainer.removeAllViews()
         if (onlineSearchMode) {
-            cardsScroll.visibility = View.VISIBLE
-            addSecondaryChip(tr("← 返回榜单", "← Charts"), false) {
-                onlineQueryText = ""
-                setSearchTextSilently("")
-                onlineSearchMode = false
-                invalidateOnlineRequests()
-                keepOrLoadFirstBoardForSource()
-            }
             addSecondaryChip(tr("搜索结果 · ${onlineTracks.size}", "Results · ${onlineTracks.size}"), true) {}
-        } else if (visibleBoards.isNotEmpty()) {
-            cardsScroll.visibility = View.VISIBLE
-            for (b in visibleBoards) {
-                addSecondaryChip(b.name, b.id == activeBoardId) { loadBoard(b.id) }
-            }
-        } else {
-            cardsScroll.visibility = View.GONE
         }
+        for (b in visibleBoards) {
+            addSecondaryChip(b.name, !onlineSearchMode && b.id == activeBoardId) { loadBoard(b.id) }
+        }
+        cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE
 
         syncListLoadingVisual(boardLoading, onlineTracks.isNotEmpty(), boardError != null && onlineTracks.isEmpty())
 
@@ -2361,7 +2350,7 @@ class PlayerActivity : Activity() {
             invalidatePodcastRequests()
             podcastSourceMode = src
             userStore.setPodcastSource(src)
-            podcastSearchMode = false
+            exitSearchMode("podcast")
             podcastSearchResults = emptyList()
             if (features.feedIsRemote("podcast", src)) loadPodcastBoard(activePodcastBoardId) else renderPodcastTab()
         }
@@ -2394,7 +2383,7 @@ class PlayerActivity : Activity() {
                             invalidatePodcastRequests()
                             podcastSourceMode = rid
                             userStore.setPodcastSource(rid)
-                            podcastSearchMode = false
+                            exitSearchMode("podcast")
                             podcastSearchResults = emptyList()
                             if (podcastListFeeds.isEmpty()) loadPodcastBoard(activePodcastBoardId) else renderPodcastTab()
                         }
@@ -2407,25 +2396,15 @@ class PlayerActivity : Activity() {
         }
 
         if (podcastSearchMode) {
-            cardsScroll.visibility = View.VISIBLE
-            addSecondaryChip(tr("← 返回榜单", "← Charts"), false) {
-                invalidatePodcastRequests()
-                podcastQueryText = ""
-                setSearchTextSilently("")
-                podcastSearchMode = false
-                podcastSearchResults = emptyList()
-                renderPodcastTab()
-            }
             addSecondaryChip(tr("搜索结果 · ${podcastSearchResults.size}", "Results · ${podcastSearchResults.size}"), true) {}
-        } else if (isPodRemote) {
-            cardsScroll.visibility = View.VISIBLE
+        }
+        if (isPodRemote) {
             val boardsToShow = if (podcastBoards.isNotEmpty()) podcastBoards else listOf(PodcastBoard("", tr("总榜", "Top")))
             for (b in boardsToShow) {
-                addSecondaryChip(b.name, activePodcastBoardId == b.id) { loadPodcastBoard(b.id) }
+                addSecondaryChip(b.name, !podcastSearchMode && activePodcastBoardId == b.id) { loadPodcastBoard(b.id) }
             }
-        } else {
-            cardsScroll.visibility = View.GONE
         }
+        cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE
 
         showingMinePodcasts = false
         showingPodcastChannelList = true
@@ -2462,7 +2441,7 @@ class PlayerActivity : Activity() {
             invalidateRadioRequests()
             radioSourceMode = src
             userStore.setRadioSource(src)
-            radioSearchMode = false
+            exitSearchMode("radio")
             if (!features.feedIsRemote("radio", src)) {
                 renderRadioTab()
             } else {
@@ -2501,7 +2480,7 @@ class PlayerActivity : Activity() {
                             invalidateRadioRequests()
                             radioSourceMode = rid
                             userStore.setRadioSource(rid)
-                            radioSearchMode = false
+                            exitSearchMode("radio")
                             activeRadioBoardId = "hot"
                             radioBoards = emptyList()
                             radioPublicStations = emptyList()
@@ -2516,31 +2495,25 @@ class PlayerActivity : Activity() {
         }
 
         val q = searchEt.text.toString().lowercase()
+        val isRemote = features.feedIsRemote("radio", radioSourceMode)
         displayedTracks = when {
-            radioSearchMode -> {
-                cardsScroll.visibility = View.VISIBLE
-                addSecondaryChip(tr("← 返回", "← Back"), false) {
-                    invalidateRadioRequests()
-                    radioQueryText = ""
-                    setSearchTextSilently("")
-                    radioSearchMode = false
-                    renderRadioTab()
+            isRemote || radioSearchMode -> {
+                if (radioSearchMode) {
+                    addSecondaryChip(tr("搜索结果 · ${radioSearchResults.size}", "Results · ${radioSearchResults.size}"), true) {}
                 }
-                addSecondaryChip(tr("搜索结果 · ${radioSearchResults.size}", "Results · ${radioSearchResults.size}"), true) {}
-                radioSearchResults
-            }
-            features.feedIsRemote("radio", radioSourceMode) -> {
-                val isRegion = features.sourceMetaFor(radioSourceMode, "radio")?.region == true
-                val boardsToShow = when {
-                    radioBoards.isNotEmpty() -> radioBoards
-                    isRegion -> listOf(RadioBoard("hot", tr("全部", "All")))
-                    else -> emptyList()
-                }
-                for (b in boardsToShow) {
-                    addSecondaryChip(b.name, activeRadioBoardId == b.id) { loadRadioBoard(b.id) }
+                val isRegion = isRemote && features.sourceMetaFor(radioSourceMode, "radio")?.region == true
+                if (isRemote) {
+                    val boardsToShow = when {
+                        radioBoards.isNotEmpty() -> radioBoards
+                        isRegion -> listOf(RadioBoard("hot", tr("全部", "All")))
+                        else -> emptyList()
+                    }
+                    for (b in boardsToShow) {
+                        addSecondaryChip(b.name, !radioSearchMode && activeRadioBoardId == b.id) { loadRadioBoard(b.id) }
+                    }
                 }
                 cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE
-                if (q.isEmpty() || isRegion) radioPublicStations else radioPublicStations.filter { r ->
+                if (radioSearchMode) radioSearchResults else if (q.isEmpty() || isRegion) radioPublicStations else radioPublicStations.filter { r ->
                     r.title.lowercase().contains(q) || r.displayCategory.lowercase().contains(q) || r.tags.lowercase().contains(q)
                 }
             }
@@ -3736,9 +3709,19 @@ class PlayerActivity : Activity() {
         }
     }
 
+    private fun exitSearchMode(tab: String) {
+        val was = when (tab) {
+            "online" -> onlineSearchMode.also { onlineSearchMode = false; if (it) onlineQueryText = "" }
+            "podcast" -> podcastSearchMode.also { podcastSearchMode = false; if (it) podcastQueryText = "" }
+            "radio" -> radioSearchMode.also { radioSearchMode = false; if (it) radioQueryText = "" }
+            else -> false
+        }
+        if (was && activeTab == tab) setSearchTextSilently("")
+    }
+
     private fun loadBoard(boardId: String) {
         activeBoardId = boardId
-        onlineSearchMode = false
+        exitSearchMode("online")
         boardLoadingMore = false
         boardLoading = true
         boardError = null
@@ -3883,7 +3866,7 @@ class PlayerActivity : Activity() {
 
     private fun loadPodcastBoard(genreId: String) {
         activePodcastBoardId = genreId
-        podcastSearchMode = false
+        exitSearchMode("podcast")
         podcastSearchResults = emptyList()
         podcastInEpisodes = false
         if (genreId == "mine") {
@@ -5006,7 +4989,7 @@ class PlayerActivity : Activity() {
         activeRadioBoardId = targetId
         radioSourceMode = mode
         userStore.setRadioSource(mode)
-        radioSearchMode = false
+        exitSearchMode("radio")
         val req = beginRadioRequest("board", "", mode, targetId)
         radioLoading = true
         radioError = null
