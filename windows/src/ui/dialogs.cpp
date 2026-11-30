@@ -505,10 +505,10 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
     ss << L"曲库目录：" << utf8_to_wide(summary.root_dir) << L"\n";
   }
   ss << L"\n【快捷按键】\n"
-     << L"播放 / 暂停：Space   后退 / 前进 5 秒：← / →\n"
-     << L"音量 ±5%：↑ / ↓   静音：M\n"
-     << L"下一首 / 上一首：N / P · Ctrl+← / →   歌词 / 队列：L / Q\n"
-     << L"搜索：/ 或 Ctrl+F   刷新：Ctrl+R / F5   关闭：Esc";
+     << L"播放 / 暂停：Space      上首 / 下首：← / →\n"
+     << L"快退 / 快进：Shift+←/→  音量 / 静音：Ctrl+↑↓ / M\n"
+     << L"歌词 / 队列：L / Q      关闭 / 返回：Esc\n"
+     << L"收藏曲目：F             聚焦搜索：/";
 
   std::wstring content = ss.str();
   std::wstring clicked_cmd;

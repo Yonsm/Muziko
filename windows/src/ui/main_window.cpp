@@ -271,38 +271,43 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_KEYDOWN: {
       bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-      if (ctrl && wp == 'F') { open_search_dialog(); return 0; }
-      if ((ctrl && wp == 'R') || wp == VK_F5) {
-        if (active_tab_ == MainTab::Library) { rescan_library(); return 0; }
-        reload_current_tab(); show_toast("正在刷新当前内容", false); return 0;
+      bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+      bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+      bool rep = (lp & (1 << 30)) != 0;
+      if (alt) break;
+      if (ctrl && !shift) {
+        if (wp == VK_UP || wp == VK_DOWN) { player_.set_volume(user_store_.volume + (wp == VK_UP ? 0.05 : -0.05)); return 0; }
+        if (wp == 'F' && !rep) { open_search_dialog(); return 0; }
+        break;
       }
-      if (ctrl && wp == VK_LEFT) { player_.play_previous(); return 0; }
-      if (ctrl && wp == VK_RIGHT) { player_.play_next(false); return 0; }
-      if (wp == VK_SPACE) { trigger_play_or_fallback(); return 0; }
+      if (shift && !ctrl) {
+        if (wp == VK_LEFT || wp == VK_RIGHT) {
+          if (const auto* ct = player_.current_track(); ct && ct->kind != "radio" && player_.duration() > 0.1) {
+            player_.seek(player_.position() + (wp == VK_RIGHT ? 1.0 : -1.0) * (ct->kind == "podcast" ? 15.0 : 5.0));
+          }
+          return 0;
+        }
+        break;
+      }
+      if (ctrl || shift || rep) break;
       if (wp == VK_ESCAPE) {
         if (overlay_ != OverlayMode::None) { OverlayMode prev = overlay_; overlay_ = OverlayMode::None; if (prev == OverlayMode::Queue) restore_or_reload_current_tab(); else invalidate(); return 0; }
         if (active_tab_ == MainTab::Podcast && !active_feed_id_.empty()) { active_feed_id_.clear(); podcast_unheard_only_ = false; apply_podcast_filter(); return 0; }
+        if (!search_query_.empty()) { search_query_.clear(); tab_queries_[static_cast<size_t>(active_tab_)].clear(); reload_current_tab(); return 0; }
+        break;
       }
-      if (!ctrl) {
-        if (wp == VK_LEFT || wp == VK_RIGHT) {
-          const auto* ct = player_.current_track();
-          double step = (ct && ct->kind == "podcast") ? 15.0 : 5.0;
-          player_.seek(std::max(0.0, player_.position() + (wp == VK_RIGHT ? step : -step)));
-          return 0;
-        }
-        if (wp == VK_UP) { player_.set_volume(user_store_.volume + 0.05); return 0; }
-        if (wp == VK_DOWN) { player_.set_volume(user_store_.volume - 0.05); return 0; }
-        if (wp == 'M') { player_.toggle_mute(); return 0; }
-        if (wp == 'N') { player_.play_next(false); return 0; }
-        if (wp == 'P') { player_.play_previous(); return 0; }
-        if (wp == 'L') { overlay_ = (overlay_ == OverlayMode::Lyrics) ? OverlayMode::None : OverlayMode::Lyrics; invalidate(); return 0; }
-        if (wp == 'Q') {
-          if (overlay_ == OverlayMode::Queue) { overlay_ = OverlayMode::None; restore_or_reload_current_tab(); }
-          else { overlay_ = OverlayMode::Queue; list_.set_empty_state(L"暂无曲目", L""); set_list_items(user_store_.queue); invalidate(); }
-          return 0;
-        }
-        if (wp == VK_OEM_2) { open_search_dialog(); return 0; }
+      if (wp == VK_SPACE) { trigger_play_or_fallback(); return 0; }
+      if (wp == VK_LEFT) { player_.play_previous(); return 0; }
+      if (wp == VK_RIGHT) { player_.play_next(false); return 0; }
+      if (wp == 'M') { player_.toggle_mute(); return 0; }
+      if (wp == 'F') { if (const auto* ct = player_.current_track()) toggle_track_favorite(*ct); return 0; }
+      if (wp == 'L') { if (overlay_ == OverlayMode::Lyrics) overlay_ = OverlayMode::None; else { lyrics_in_cover_ = true; overlay_ = OverlayMode::Lyrics; } invalidate(); return 0; }
+      if (wp == 'Q') {
+        if (overlay_ == OverlayMode::Queue) { overlay_ = OverlayMode::None; restore_or_reload_current_tab(); }
+        else { overlay_ = OverlayMode::Queue; list_.set_empty_state(L"暂无曲目", L""); set_list_items(user_store_.queue); invalidate(); }
+        return 0;
       }
+      if (wp == VK_OEM_2) { open_search_dialog(); return 0; }
       break;
     }
     case WM_TIMER:
@@ -993,11 +998,11 @@ void MainWindow::on_paint() {
   };
 
   bool is_narrow = (w < 720.0f);
-  float search_w = is_narrow ? 56.0f : 88.0f;
+  float search_w = is_narrow ? 56.0f : 72.0f;
   float search_right = w - 96.0f;
   float sec_right = search_right - search_w - 8.0f;
   draw_top_btn(w - 18.0f, 70.0f, L"设置", false);
-  draw_top_btn(search_right, search_w, is_narrow ? L"搜索" : L"搜索 (Ctrl+F)", false);
+  draw_top_btn(search_right, search_w, L"搜索", false);
   batch_dl_rc_ = D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
   if (overlay_ == OverlayMode::Lyrics) {
     const TrackItem* cur_tr = player_.current_track();
@@ -1261,7 +1266,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
       return;
     }
     bool is_narrow = (w < 720.0f);
-    float search_w = is_narrow ? 56.0f : 88.0f;
+    float search_w = is_narrow ? 56.0f : 72.0f;
     float search_right = w - 96.0f;
     float search_left = search_right - search_w;
     float sec_right = search_left - 8.0f;
@@ -1729,7 +1734,7 @@ void MainWindow::load_discover() {
       board_offset_ = static_cast<int>(tracks.size());
       board_has_more_ = has_more && board_offset_ < 500;
       if (!err.empty()) note_remote_error(err);
-      list_.set_error((!err.empty() && tracks.empty()) ? ("加载失败：" + err + "（按 F5 重试）") : "");
+      list_.set_error((!err.empty() && tracks.empty()) ? ("加载失败：" + err) : "");
       if (!err.empty() && !tracks.empty()) show_toast(err, true);
       discover_tracks_ = std::move(tracks);
       tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
@@ -2043,7 +2048,7 @@ void MainWindow::load_podcasts() {
       podcast_unheard_only_ = false;
       podcast_all_episodes_.clear();
       if (!err.empty()) note_remote_error(err);
-      list_.set_error((!err.empty() && feeds_.empty()) ? ("加载失败：" + err + "（按 F5 重试）") : "");
+      list_.set_error((!err.empty() && feeds_.empty()) ? ("加载失败：" + err) : "");
       if (!err.empty() && !feeds_.empty()) show_toast(err, true);
       tab_loaded(MainTab::Podcast) = err.empty() || !feeds_.empty();
       apply_podcast_filter();
