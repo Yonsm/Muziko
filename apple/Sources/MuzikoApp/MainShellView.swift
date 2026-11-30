@@ -1397,13 +1397,13 @@ struct MainShellView: View {
                         if case .success(let img) = phase {
                             img.resizable().scaledToFill()
                         } else {
-                            Image(systemName: "mic.fill")
-                                .font(.system(size: 16, weight: .semibold))
+                            Image(systemName: "mic")
+                                .font(.system(size: 16, weight: .medium))
                                 .foregroundStyle(pal.text3)
                         }
                     }
                 } else {
-                    Image(systemName: "mic.fill")
+                    Image(systemName: "mic")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(pal.text3)
                 }
@@ -2248,7 +2248,7 @@ private struct DockPlayerConsole: View {
                     if opt >= 1 {
                         let canLyric = track?.supportsLyrics ?? false
                         dockIconButton(
-                            "quote.bubble",
+                            "muziko.lyrics",
                             active: canLyric && !player.lyrics.isEmpty,
                             disabled: !canLyric,
                             help: (!hasTrack || canLyric) ? tr("同步歌词", "Lyrics") : tr("播客与电台不支持歌词", "Lyrics unavailable for podcasts & radio")
@@ -2258,7 +2258,7 @@ private struct DockPlayerConsole: View {
                         }
                     }
 
-                    dockIconButton("list.bullet", help: tr("播放队列 (\(player.queue.count))", "Playback queue (\(player.queue.count))")) {
+                    dockIconButton("muziko.queue", help: tr("播放队列 (\(player.queue.count))", "Playback queue (\(player.queue.count))")) {
                         onOpenNowPlaying(1)
                     }
 
@@ -2286,8 +2286,7 @@ private struct DockPlayerConsole: View {
     private var dockCoverPlaceholder: some View {
         ZStack {
             pal.artBg
-            Image(systemName: player.currentTrack?.placeholderSymbol ?? "music.note")
-                .font(.system(size: isCompact ? 13 : 15))
+            MuzikoSymbolView(player.currentTrack?.placeholderSymbol ?? "muziko.music", size: isCompact ? 14 : 16, weight: .medium)
                 .foregroundStyle(pal.text3)
         }
     }
@@ -2435,8 +2434,7 @@ private struct WebStyleTrackRow: View {
     private var artNumberFallback: some View {
         ZStack {
             pal.artBg
-            Image(systemName: track.placeholderSymbol)
-                .font(.system(size: 16, weight: .semibold))
+            MuzikoSymbolView(track.placeholderSymbol, size: 17, weight: .medium)
                 .foregroundStyle(pal.text3)
         }
     }

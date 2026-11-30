@@ -157,7 +157,7 @@ public struct MineAndSettingsView: View {
                                             PodcastEpisodesDetailView(feed: feed)
                                         } label: {
                                             HStack(spacing: 12) {
-                                                Image(systemName: "mic.fill")
+                                                Image(systemName: "mic")
                                                     .foregroundStyle(pal.accent)
                                                     .frame(width: 36, height: 36)
                                                     .background(pal.accentSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))

@@ -306,7 +306,7 @@ public struct ContentView: View {
         let isFav = track.map { store.isFavorite($0) } ?? false
         return VStack(spacing: 0) {
             HStack(spacing: 11) {
-                MiniArtworkView(urlString: track?.pic, size: 42, symbol: track?.placeholderSymbol ?? "music.note")
+                MiniArtworkView(urlString: track?.pic, size: 42, symbol: track?.placeholderSymbol ?? "muziko.music")
                     .onTapGesture {
                         nowPlayingInitialPanel = 0
                         showNowPlaying = true
@@ -368,8 +368,7 @@ public struct ContentView: View {
                     nowPlayingInitialPanel = 1
                     showNowPlaying = true
                 } label: {
-                    Image(systemName: "list.bullet")
-                        .font(.subheadline)
+                    MuzikoSymbolView("muziko.queue", size: 15, weight: .medium)
                         .foregroundStyle(pal.text2)
                         .frame(width: 32, height: 32)
                 }
@@ -421,7 +420,7 @@ private struct MiniProgressBar: View {
 private struct MiniArtworkView: View {
     let urlString: String?
     let size: CGFloat
-    var symbol: String = "music.note"
+    var symbol: String = "muziko.music"
 
     var body: some View {
         ZStack {
@@ -452,8 +451,7 @@ private struct MiniArtworkView: View {
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-            Image(systemName: symbol)
-                .font(.subheadline)
+            MuzikoSymbolView(symbol, size: 15, weight: .medium)
                 .foregroundStyle(.secondary)
         }
     }
@@ -1058,12 +1056,12 @@ private struct PodcastView: View {
         let subbed = store.isPodcastSubscribed(feed)
         return HStack(spacing: 12) {
             if !feed.pic.isEmpty {
-                MiniArtworkView(urlString: feed.pic, size: 44, symbol: "mic.fill")
+                MiniArtworkView(urlString: feed.pic, size: 44, symbol: "mic")
             } else {
                 ZStack {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(pal.accentSoft)
-                    Image(systemName: "mic.fill")
+                    Image(systemName: "mic")
                         .font(.subheadline)
                         .foregroundStyle(pal.accent)
                 }

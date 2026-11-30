@@ -34,9 +34,9 @@ public struct TrackItem: Identifiable, Codable, Hashable, Sendable {
     public var displayCategory: String { category.isEmpty ? tr("电台", "Radio") : category }
     public var placeholderSymbol: String {
         switch kind {
-        case "podcast": return "mic.fill"
+        case "podcast": return "mic"
         case "radio": return "dot.radiowaves.left.and.right"
-        default: return "music.note"
+        default: return "muziko.music"
         }
     }
 
@@ -302,7 +302,7 @@ public enum PlayMode: String, CaseIterable, Codable, Sendable {
         case .list: return "repeat"
         case .single: return "repeat.1"
         case .shuffle: return "shuffle"
-        case .order: return "arrow.right.to.line"
+        case .order: return "muziko.order"
         }
     }
 

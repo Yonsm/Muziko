@@ -321,12 +321,12 @@ private struct MuzikoLibraryShape: Shape {
             CGPoint(x: ox + x * s, y: oy + y * s)
         }
         var p = Path()
-        p.move(to: pt(9, 18))
-        p.addLine(to: pt(9, 5))
-        p.addLine(to: pt(21, 3))
-        p.addLine(to: pt(21, 16))
-        p.addEllipse(in: CGRect(x: ox + 3 * s, y: oy + 15 * s, width: 6 * s, height: 6 * s))
-        p.addEllipse(in: CGRect(x: ox + 15 * s, y: oy + 13 * s, width: 6 * s, height: 6 * s))
+        p.move(to: pt(9.5, 17.5))
+        p.addLine(to: pt(9.5, 5.8))
+        p.addLine(to: pt(20, 3.8))
+        p.addLine(to: pt(20, 15.8))
+        p.addEllipse(in: CGRect(x: ox + 4.1 * s, y: oy + 14.8 * s, width: 5.4 * s, height: 5.4 * s))
+        p.addEllipse(in: CGRect(x: ox + 14.6 * s, y: oy + 13.1 * s, width: 5.4 * s, height: 5.4 * s))
         return p
     }
 }
@@ -604,10 +604,68 @@ public struct MuzikoIconBtn<Glyph: View>: View {
     }
 }
 
-public extension MuzikoIconBtn where Glyph == Image {
+/// 统一图标视图：对标 Web 24×24 蓝本（歌词/队列/顺序播放/双音符走自绘矢量，其余走原生 SF Symbols）
+public struct MuzikoSymbolView: View {
+    public let symbol: String
+    public let size: CGFloat
+    public let weight: Font.Weight
+
+    public init(_ symbol: String, size: CGFloat = 16, weight: Font.Weight = .medium) {
+        self.symbol = symbol; self.size = size; self.weight = weight
+    }
+
+    private var strokeWidth: CGFloat {
+        let base: CGFloat = weight == .light ? 1.35 : (weight == .semibold ? 2.05 : 1.85)
+        return max(1.25, base * (size / 24.0))
+    }
+
+    public var body: some View {
+        switch symbol {
+        case "muziko.music":
+            MuzikoLibraryGlyph(size: size + 2, lineWidth: strokeWidth)
+        case "muziko.lyrics", "muziko.queue", "muziko.order":
+            MuzikoCustomShape(kind: symbol)
+                .stroke(style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
+                .frame(width: size + 2, height: size + 2)
+        default:
+            Image(systemName: symbol).font(.system(size: size, weight: weight))
+        }
+    }
+}
+
+private struct MuzikoCustomShape: Shape {
+    let kind: String
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24.0
+        let ox = rect.minX + (rect.width - 24.0 * s) * 0.5
+        let oy = rect.minY + (rect.height - 24.0 * s) * 0.5
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
+        var p = Path()
+        switch kind {
+        case "muziko.lyrics":
+            p.addRoundedRect(in: CGRect(x: ox + 3 * s, y: oy + 4.5 * s, width: 18 * s, height: 15 * s), cornerSize: CGSize(width: 3.2 * s, height: 3.2 * s))
+            p.move(to: pt(7, 10)); p.addLine(to: pt(17, 10))
+            p.move(to: pt(9, 14)); p.addLine(to: pt(15, 14))
+        case "muziko.queue":
+            p.move(to: pt(3.5, 5.5)); p.addLine(to: pt(20.5, 5.5))
+            p.move(to: pt(3.5, 12)); p.addLine(to: pt(16.5, 12))
+            p.move(to: pt(3.5, 18.5)); p.addLine(to: pt(12.5, 18.5))
+        case "muziko.order":
+            p.move(to: pt(3.5, 6.5)); p.addLine(to: pt(13.5, 6.5))
+            p.move(to: pt(3.5, 12)); p.addLine(to: pt(13.5, 12))
+            p.move(to: pt(3.5, 17.5)); p.addLine(to: pt(10.5, 17.5))
+            p.move(to: pt(17.5, 7)); p.addLine(to: pt(17.5, 17.5))
+            p.move(to: pt(14.5, 14.5)); p.addLine(to: pt(17.5, 17.5)); p.addLine(to: pt(20.5, 14.5))
+        default: break
+        }
+        return p
+    }
+}
+
+public extension MuzikoIconBtn where Glyph == MuzikoSymbolView {
     init(_ symbol: String, pal: WebPalette, size: CGFloat = 34, iconSize: CGFloat = 14, weight: Font.Weight = .medium, active: Bool = false, tint: Color? = nil, bg: Color = .clear, stroke: Color? = nil, action: @escaping () -> Void) {
         self.init(pal: pal, size: size, font: .system(size: iconSize, weight: weight), active: active, tint: tint, bg: bg, stroke: stroke, action: action) {
-            Image(systemName: symbol)
+            MuzikoSymbolView(symbol, size: iconSize, weight: active ? .semibold : weight)
         }
     }
 }

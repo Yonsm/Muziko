@@ -287,8 +287,7 @@ public struct NowPlayingSheetView: View {
     private var artworkFallback: some View {
         ZStack {
             pal.artBg
-            Image(systemName: player.currentTrack?.placeholderSymbol ?? "music.note")
-                .font(.system(size: 56, weight: .light))
+            MuzikoSymbolView(player.currentTrack?.placeholderSymbol ?? "muziko.music", size: 56, weight: .light)
                 .foregroundStyle(pal.text3)
         }
     }
@@ -708,7 +707,7 @@ public struct NowPlayingSheetView: View {
         let cur = player.currentTrack
         let (icon, title, sub): (String, String, String) = {
             guard let cur else {
-                return ("music.note", tr("未在播放", "Not Playing"), tr("从曲库、发现、播客或电台挑选内容开始聆听", "Pick a track, podcast, or radio station to start"))
+                return ("muziko.music", tr("未在播放", "Not Playing"), tr("从曲库、发现、播客或电台挑选内容开始聆听", "Pick a track, podcast, or radio station to start"))
             }
             if cur.kind == "radio" {
                 let s = cur.category.isEmpty ? tr("实时音频流，无需歌词同步", "Live audio stream") : "\(cur.category) · " + tr("实时音频流，无需歌词同步", "Live audio stream")
@@ -718,9 +717,9 @@ public struct NowPlayingSheetView: View {
                 return ("mic", tr("播客收听中", "Listening to Podcast"), tr("自动记录收听进度，下次打开可断点续播", "Progress is saved automatically for resume"))
             }
             if !cur.album.isEmpty {
-                return ("music.note", tr("暂无同步歌词", "No lyrics"), tr("专辑：\(cur.album)", "Album: \(cur.album)"))
+                return ("muziko.music", tr("暂无同步歌词", "No lyrics"), tr("专辑：\(cur.album)", "Album: \(cur.album)"))
             }
-            return ("music.note", tr("暂无同步歌词", "No lyrics"), tr("纯音乐或当前曲目暂未收录歌词", "Instrumental or lyrics unavailable"))
+            return ("muziko.music", tr("暂无同步歌词", "No lyrics"), tr("纯音乐或当前曲目暂未收录歌词", "Instrumental or lyrics unavailable"))
         }()
 
         return VStack(spacing: 10) {
@@ -728,8 +727,7 @@ public struct NowPlayingSheetView: View {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(pal.card)
                     .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(pal.line, lineWidth: 1))
-                Image(systemName: icon)
-                    .font(.system(size: 24, weight: .regular))
+                MuzikoSymbolView(icon, size: 22, weight: .regular)
                     .foregroundStyle(pal.text3)
             }
             .frame(width: 56, height: 56)
@@ -1025,8 +1023,7 @@ public struct NowPlayingSheetView: View {
     private func queueArtFallback(track: TrackItem) -> some View {
         ZStack {
             pal.artBg
-            Image(systemName: track.placeholderSymbol)
-                .font(.system(size: 15, weight: .semibold))
+            MuzikoSymbolView(track.placeholderSymbol, size: 16, weight: .medium)
                 .foregroundStyle(pal.text3)
         }
     }
@@ -1044,7 +1041,7 @@ private struct NowPlayingToolTile: View {
                 if symbol == "playlist.add" {
                     PlaylistAddIcon(size: 16).frame(width: 18, height: 18)
                 } else {
-                    Image(systemName: symbol).font(.system(size: 15, weight: .medium)).frame(width: 18, height: 18)
+                    MuzikoSymbolView(symbol, size: 15, weight: active ? .semibold : .medium).frame(width: 18, height: 18)
                 }
                 Text(label).font(.system(size: 11.5, weight: .medium).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.85)
             }
