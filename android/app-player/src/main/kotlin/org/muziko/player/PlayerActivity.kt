@@ -583,8 +583,13 @@ class PlayerActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val granted = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (requestCode == REQ_PERM_AUDIO && granted && connected) {
-            rescanLocalLibrary()
+        if (requestCode == REQ_PERM_AUDIO && connected) {
+            if (granted) rescanLocalLibrary()
+            else {
+                localScanning = false
+                syncLocalScanBar(false)
+                if (activeTab == "library") renderLibraryTab()
+            }
         }
         if (requestCode == REQ_PERM_AUDIO && pendingMusicDirPick) {
             pendingMusicDirPick = false
@@ -764,13 +769,14 @@ class PlayerActivity : Activity() {
                 if (raw.trim().isEmpty()) tr("使用内置", "Use Built-in") else tr("连接远程", "Connect Remote")
             },
             singleLine = true,
-            allowEmpty = true
-        ) { input ->
-            applyRemoteServer(input) { err ->
-                if (err != null) toast(err, isError = true)
-                else if (aboutDialog?.isShowing == true) showAboutDialog(animate = false)
+            allowEmpty = true,
+            onAsyncSubmit = { input, done ->
+                applyRemoteServer(input) { err ->
+                    done(err)
+                    if (err == null && aboutDialog?.isShowing == true) showAboutDialog(animate = false)
+                }
             }
-        }
+        )
     }
 
     private fun isTabEnabled(tab: String, feat: ServerFeatures): Boolean = when (tab) {
@@ -974,6 +980,7 @@ class PlayerActivity : Activity() {
                 }
             }
             "library" -> {
+                if (!features.isRemote) requestAudioPermOnce()
                 loadLocalPage(reset = true)
                 if (activeTab == "library") renderActiveTab()
             }
@@ -1373,7 +1380,7 @@ class PlayerActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             clipToOutline = true
             elevation = dp(6).toFloat()
-            visibility = View.GONE
+            visibility = View.VISIBLE
         }
 
         // 顶行对齐 macOS DockProgressRow：直播电台展示 LIVE 实时直播，普通曲目展示 已播/进度条/总时长
@@ -2097,6 +2104,7 @@ class PlayerActivity : Activity() {
                 main.post {
                     if (!isLocalRequestActive(req)) return@post
                     localLoadingMore = false
+                    localScanning = false
                     syncLocalScanBar(false)
                     if (features.isRemote) {
                         noteRemoteError(e)
@@ -4062,15 +4070,27 @@ class PlayerActivity : Activity() {
         val eng = playerService?.engine
         val track = eng?.currentTrack
         val prevVis = miniBar.visibility
-        if (track == null) {
-            lastMiniVisualSig = ""; lastMiniPosSec = -1; lastMiniDurSec = -2
-            syncBreathing(miniPlayBtn, false)
-            miniBar.visibility = View.GONE
-            if (prevVis != View.GONE) syncDockLayout()
-            return
-        }
         miniBar.visibility = View.VISIBLE
         if (prevVis != View.VISIBLE) syncDockLayout()
+        if (track == null) {
+            val idleSig = "idle|${th.id}"
+            if (idleSig != lastMiniVisualSig) {
+                lastMiniVisualSig = idleSig; lastMiniPosSec = -1; lastMiniDurSec = -2
+                syncBreathing(miniPlayBtn, false)
+                miniTitle.text = tr("未在播放", "Not Playing")
+                miniSub.text = tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy.")
+                miniSub.setTextColor(th.text2)
+                miniLiveBadge.visibility = View.GONE
+                miniProgressRow.visibility = View.VISIBLE
+                miniElapsedTv.text = "00:00"
+                miniDurationTv.text = "00:00"
+                miniProgress.progress = 0
+                bindHeartIcon(miniFavBtn, false, th, sizeDp = 19)
+                miniPlayBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, th.accentFg, dp(17)))
+                ImageLoader.loadWithFallback("", miniCover, MuzikoIcons.drawable(MuzikoIcons.Kind.LIBRARY, th.text3, dp(18)))
+            }
+            return
+        }
         val isFav = isTrackFavorited(track)
         val visualSig = "${track.key}|${track.pic}|${track.isLive}|${eng.isPlaying}|${eng.isBuffering}|$isFav|${th.id}"
         if (visualSig != lastMiniVisualSig) {

@@ -340,16 +340,18 @@ internal fun Activity.showInputDialog(
     allowEmpty: Boolean = false,
     unchangedValue: String? = null,
     theme: MuzikoTheme? = null,
-    onSubmit: (String) -> Unit
+    onAsyncSubmit: ((String, (String?) -> Unit) -> Unit)? = null,
+    onSubmit: (String) -> Unit = {}
 ) {
     val th = theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))
     var dlgRef: MuzikoCardDialog? = null
+    var busy = false
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = cardBorderBg(th.card, th.line, dp(22))
         setPadding(dp(20), dp(18), dp(20), dp(18))
     }
-    card.addView(dialogHeader(title, th, titleSizeSp = 17f, bottomPadDp = if (message.isNotEmpty()) 6 else 12) { dlgRef?.dismiss() })
+    card.addView(dialogHeader(title, th, titleSizeSp = 17f, bottomPadDp = if (message.isNotEmpty()) 6 else 12) { if (!busy) dlgRef?.dismiss() })
     if (message.isNotEmpty()) {
         card.addView(TextView(this).apply { text = message; textSize = 13f; setTextColor(th.text2); setPadding(0, 0, 0, dp(12)) })
     }
@@ -364,39 +366,72 @@ internal fun Activity.showInputDialog(
         background = focusableBorderBg(th.bg, th.lineStrong, dp(13), th.accent)
         setPadding(dp(12), dp(10), dp(12), dp(10))
     }
-    card.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(16) })
+    card.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+    val errTv = TextView(this).apply {
+        textSize = 12.5f; setTextColor(th.danger); visibility = View.GONE
+        setPadding(dp(2), 0, dp(2), dp(12))
+    }
+    card.addView(errTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     var submitted = false
     fun canSubmitText(raw: CharSequence?): Boolean {
         val v = raw?.toString().orEmpty()
         return (allowEmpty || v.isNotEmpty()) && (unchangedValue == null || v != unchangedValue)
     }
+    lateinit var okBtn: TextView
+    lateinit var cancelBtn: TextView
+    fun syncOkState(raw: CharSequence?) {
+        val text = raw?.toString().orEmpty()
+        val enabled = !busy && canSubmitText(text)
+        okBtn.isEnabled = enabled; okBtn.alpha = if (enabled) 1f else 0.45f
+        if (!busy) okBtn.text = confirmTextForInput?.invoke(text) ?: confirmText
+    }
     fun trySubmit() {
-        if (submitted) return
+        if (submitted || busy) return
         val v = input.text.toString()
-        if (canSubmitText(v)) { submitted = true; dlgRef?.dismiss(); onSubmit(v) }
+        if (!canSubmitText(v)) return
+        if (onAsyncSubmit != null) {
+            busy = true
+            errTv.visibility = View.GONE
+            input.isEnabled = false
+            cancelBtn.isEnabled = false; cancelBtn.alpha = 0.45f
+            okBtn.isEnabled = false; okBtn.alpha = 0.6f; okBtn.text = tr("连接中…", "Connecting…")
+            dlgRef?.setCancelable(false)
+            onAsyncSubmit(v) { err ->
+                busy = false
+                if (dlgRef?.isShowing != true) return@onAsyncSubmit
+                if (err == null) {
+                    submitted = true
+                    dlgRef?.dismiss()
+                } else {
+                    input.isEnabled = true
+                    cancelBtn.isEnabled = true; cancelBtn.alpha = 1f
+                    dlgRef?.setCancelable(true)
+                    errTv.text = err; errTv.visibility = View.VISIBLE
+                    syncOkState(input.text)
+                    input.requestFocus()
+                }
+            }
+            return
+        }
+        submitted = true; dlgRef?.dismiss(); onSubmit(v)
     }
     if (singleLine) {
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { trySubmit(); true } else false
         }
     }
-    val okBtn = dialogPill(confirmTextForInput?.invoke(initial) ?: confirmText, th, primary = true) { trySubmit() }
+    cancelBtn = dialogPill(tr("取消", "Cancel"), th) { if (!busy) dlgRef?.dismiss() }
+    okBtn = dialogPill(confirmTextForInput?.invoke(initial) ?: confirmText, th, primary = true) { trySubmit() }
     val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-    foot.addView(dialogPill(tr("取消", "Cancel"), th) { dlgRef?.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
+    foot.addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
     foot.addView(okBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
     card.addView(foot)
-    fun syncOkState(raw: CharSequence?) {
-        val text = raw?.toString().orEmpty()
-        val enabled = canSubmitText(text)
-        okBtn.isEnabled = enabled; okBtn.alpha = if (enabled) 1f else 0.45f
-        if (confirmTextForInput != null) okBtn.text = confirmTextForInput(text)
-    }
     syncOkState(input.text)
-    if (!allowEmpty || unchangedValue != null || confirmTextForInput != null) {
+    if (!allowEmpty || unchangedValue != null || confirmTextForInput != null || onAsyncSubmit != null) {
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) { syncOkState(s) }
+            override fun afterTextChanged(s: Editable?) { errTv.visibility = View.GONE; syncOkState(s) }
         })
     }
     dlgRef = showCardDialog(card, maxWidthDp = 420, canceledOnTouchOutside = false).also { dlg ->
