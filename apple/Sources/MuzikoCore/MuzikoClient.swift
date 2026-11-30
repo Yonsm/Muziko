@@ -88,8 +88,7 @@ public actor MuzikoClient {
             goVersion: h["goVersion"] as? String ?? "",
             libraryScanning: h["libraryScanning"] as? Bool ?? false,
             remoteURL: h["remoteUrl"] as? String ?? "",
-            remoteWebURL: h["remoteWebUrl"] as? String ?? "",
-            remoteUser: h["remoteUser"] as? String ?? "",
+            readOnly: h["readOnly"] as? Bool ?? false,
             remoteError: h["remoteError"] as? String ?? ""
         )
     }
@@ -537,17 +536,9 @@ public actor MuzikoClient {
         )
     }
 
-    /// 判断封面地址是否属于本地曲库内嵌封面协议（具体解包统一由 Go 核心 NormalizeLocalPicFile 收口）。
+    /// 判断封面地址是否属于服务端相对路径（具体路由解包统一由 Go 核心 NormalizeLocalPicFile 收口）。
     public static func isLocalCoverURI(_ raw: String) -> Bool {
-        let pic = raw
-        if pic.hasPrefix("/api/library/pic?") {
-            return true
-        }
-        if let u = URL(string: pic), u.path == "/api/library/pic",
-           let h = u.host?.lowercased(), h == "127.0.0.1" || h == "localhost" {
-            return true
-        }
-        return false
+        raw.hasPrefix("/") && !raw.hasPrefix("//")
     }
 
     private static func encodeMediaPath(_ relFile: String) -> String {
@@ -573,8 +564,8 @@ public actor MuzikoClient {
             duration: "",
             source: "",
             rid: "",
-            pic: !rawPic.isEmpty ? rawPic : (hasCover ? "/api/library/pic?file=" + (file.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? file) : ""),
-            url: "/m/" + Self.encodeMediaPath(file),
+            pic: !rawPic.isEmpty ? rawPic : (hasCover ? "/pic?file=" + (file.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? file) : ""),
+            url: "/lib/" + Self.encodeMediaPath(file),
             directUrl: "",
             category: "",
             vipTag: "",

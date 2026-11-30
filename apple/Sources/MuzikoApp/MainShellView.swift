@@ -1626,10 +1626,6 @@ struct MainShellView: View {
                             mineMode = .playlist(pl.id)
                         }
                         .id("pl:\(pl.id)")
-                        .contextMenu {
-                            Button(tr("重新命名", "Rename")) { playlistDialog = .rename(pl) }
-                            Button(tr("删除歌单", "Delete"), role: .destructive) { playlistDialog = .delete(pl) }
-                        }
                     }
                 }
             }

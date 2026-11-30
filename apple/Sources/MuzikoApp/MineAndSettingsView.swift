@@ -665,7 +665,7 @@ public struct AppleVIPSheet: View {
                                 let loggedIn = vip?.loggedIn ?? false
                                 let st = vip?.tokenState ?? (loggedIn ? .untested : .none)
                                 let tint = statusColor(st)
-                                let canEditVip = store.features.remoteUser.isEmpty
+                                let canEditVip = !store.features.readOnly
                                 HStack(alignment: .center, spacing: 12) {
                                     Text(pf.short)
                                         .font(.system(size: 13, weight: .bold))

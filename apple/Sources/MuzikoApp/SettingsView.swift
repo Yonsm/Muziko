@@ -137,7 +137,7 @@ public struct SettingsView: View {
         .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
         .sheet(isPresented: $showSwitchCoreSheet) {
             SwitchRemoteCoreSheet(
-                initialURL: store.features.remoteWebURL.isEmpty ? store.features.remoteURL : store.features.remoteWebURL,
+                initialURL: store.features.remoteURL,
                 onSuccess: {
                     showSwitchCoreSheet = false
                 },
@@ -237,8 +237,8 @@ public struct SettingsView: View {
                                     .frame(height: 22)
                                     .background(pal.danger.opacity(0.1), in: Capsule())
                                     .fixedSize(horizontal: true, vertical: false)
-                            } else if !store.features.remoteUser.isEmpty {
-                                Text(store.features.remoteUser)
+                            } else if store.features.readOnly {
+                                Text(tr("只读", "Read-only"))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(pal.text2)
                                     .padding(.horizontal, 7)
@@ -461,7 +461,7 @@ public struct SettingsView: View {
 
     @ViewBuilder
     private var remoteAddressLabel: some View {
-        if let webURL = URL(string: store.features.remoteWebURL) {
+        if let webURL = URL(string: store.features.remoteURL) {
             #if os(tvOS)
             Text(store.features.remoteURL)
                 .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
@@ -529,7 +529,7 @@ private struct SwitchRemoteCoreSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
-                TextField("[http://]host:port[/user?pass]", text: $urlInput)
+                TextField("[http://]host:port[/token]", text: $urlInput)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13.5, design: .monospaced))
                     .foregroundStyle(pal.text)

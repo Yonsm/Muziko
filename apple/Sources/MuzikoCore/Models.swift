@@ -178,7 +178,7 @@ public struct TrackItem: Identifiable, Codable, Hashable, Sendable {
         case rawUrl, codec, bitrate, country, tags
     }
 
-    /// 同源媒体路径（/m/、/radio/、/podcast/）存相对路径，跨源保留完整 URL。
+    /// 同源媒体路径（/lib/、/net/、/pic）存相对路径，跨源保留完整 URL。
     public static func portableURL(_ raw: String) -> String {
         let trimmed = raw
         guard !trimmed.isEmpty,
@@ -186,7 +186,7 @@ public struct TrackItem: Identifiable, Codable, Hashable, Sendable {
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https" else { return trimmed }
         let path = url.path(percentEncoded: true)
-        guard path.hasPrefix("/m/") || path.hasPrefix("/radio/") || path.hasPrefix("/podcast/") else {
+        guard path.hasPrefix("/lib/") || path.hasPrefix("/net/") || path.hasPrefix("/pic") else {
             return trimmed
         }
         var relative = path
@@ -531,11 +531,10 @@ public struct ServerFeatures: Codable, Sendable {
     public let goVersion: String
     public let libraryScanning: Bool
     public let remoteURL: String
-    public let remoteWebURL: String
-    public let remoteUser: String
+    public let readOnly: Bool
     public let remoteError: String
     public var isRemote: Bool { !remoteURL.isEmpty }
-    public var canWriteLibrary: Bool { libraryStatus != "disabled" && remoteUser.isEmpty }
+    public var canWriteLibrary: Bool { libraryStatus != "disabled" && !readOnly }
 
     public init(
         sources: [String] = ["library"],
@@ -558,8 +557,7 @@ public struct ServerFeatures: Codable, Sendable {
         goVersion: String = "",
         libraryScanning: Bool = false,
         remoteURL: String = "",
-        remoteWebURL: String = "",
-        remoteUser: String = "",
+        readOnly: Bool = false,
         remoteError: String = ""
     ) {
         self.sources = sources
@@ -582,8 +580,7 @@ public struct ServerFeatures: Codable, Sendable {
         self.goVersion = goVersion
         self.libraryScanning = libraryScanning
         self.remoteURL = remoteURL
-        self.remoteWebURL = remoteWebURL
-        self.remoteUser = remoteUser
+        self.readOnly = readOnly
         self.remoteError = remoteError
     }
 
