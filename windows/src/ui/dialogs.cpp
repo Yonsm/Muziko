@@ -465,7 +465,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
      << link_opt(L"qual:standard", L"标准", personal.quality == AudioQuality::Standard) << L"  "
      << link_opt(L"qual:high", L"极高", personal.quality == AudioQuality::High) << L"  "
      << link_opt(L"qual:lossless", L"无损", personal.quality == AudioQuality::Lossless) << L"\n"
-     << L"用户数据：<a href=\"cmd:export\">导出</a>  <a href=\"cmd:import\">导入</a>  <a href=\"cmd:clear\">清除</a>\n"
+     << L"用户数据：<a href=\"cmd:clear\">清除</a>  <a href=\"cmd:import\">导入</a>  <a href=\"cmd:export\">导出</a>\n"
      << L"核心服务：";
   if (is_rem) {
     if (!summary.remote_web_url.empty()) {

@@ -324,6 +324,11 @@ void PlaybackController::clear_queue() {
 void PlaybackController::on_queue_replaced() {
   ++play_seq_;
   stop_engine_audio();
+  if (user_store_.volume > 0.001) last_non_zero_vol_ = user_store_.volume;
+  if (engine_) {
+    engine_->SetVolume(user_store_.volume);
+    engine_->SetMuted(user_store_.muted() ? TRUE : FALSE);
+  }
   const auto* track = current_track();
   active_cover_ = track ? track->pic : std::string{};
   lyrics_.clear();

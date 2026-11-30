@@ -2302,14 +2302,25 @@ void MainWindow::on_command(WORD id) {
   if (id == 4004) { player_.play_previous(); return; }
   if (id == 4005) { player_.stop(); return; }
 
-  if (id >= kCmdThemeAuto && id <= kCmdThemeSlate) {
-    const char* names[] = {"auto", "porcelain", "glass", "paper", "obsidian", "slate"};
-    user_store_.theme = names[id - kCmdThemeAuto];
-    user_store_.save();
+  auto apply_theme = [&]() {
     theme_ = resolve_theme(user_store_.theme);
     sweep_brush_.Reset();
     BOOL dark_bar = theme_.is_dark ? TRUE : FALSE;
     DwmSetWindowAttribute(hwnd_, 20, &dark_bar, sizeof(dark_bar));
+  };
+  auto reload_after_store_reset = [&]() {
+    apply_theme();
+    player_.on_queue_replaced();
+    active_playlist_id_.clear();
+    if (active_tab_ == MainTab::Mine) load_mine();
+    else invalidate();
+  };
+
+  if (id >= kCmdThemeAuto && id <= kCmdThemeSlate) {
+    const char* names[] = {"auto", "porcelain", "glass", "paper", "obsidian", "slate"};
+    user_store_.theme = names[id - kCmdThemeAuto];
+    user_store_.save();
+    apply_theme();
     invalidate();
     return;
   }
@@ -2422,15 +2433,10 @@ void MainWindow::on_command(WORD id) {
       std::wstring path;
       if (dialogs::pick_open_json(hwnd_, L"导入个人数据备份", path)) {
         if (dialogs::confirm_action(hwnd_, L"确认导入",
-                                    L"导入将覆盖当前的收藏、历史和歌单，确定继续？")) {
+                                    L"导入将覆盖当前的收藏、历史、歌单与设置，确定继续？")) {
           std::string err;
           bool ok = user_store_.import_backup(path, err);
-          if (ok) {
-            player_.on_queue_replaced();
-            active_playlist_id_.clear();
-            if (active_tab_ == MainTab::Mine) load_mine();
-            else invalidate();
-          }
+          if (ok) reload_after_store_reset();
           show_toast(ok ? "备份已导入" : err, !ok);
         }
       }
@@ -2448,17 +2454,14 @@ void MainWindow::on_command(WORD id) {
       show_toast(user_store_.force_proxy ? "已开启服务端代理" : "已关闭服务端代理，恢复直连", false);
       break;
     case kCmdClearPersonal:
-      if (dialogs::confirm_action(hwnd_, L"清空个人数据",
-                                  L"确定清空全部收藏、播放历史、自建歌单与断点进度？此操作不可撤销。")) {
+      if (dialogs::confirm_action(hwnd_, L"清除数据",
+                                  L"确定清空全部收藏、历史、歌单、进度与设置？此操作不可撤销。")) {
         if (!user_store_.clear_all()) {
-          show_toast("清空个人数据失败", true);
+          show_toast("清除数据失败", true);
           break;
         }
-        player_.on_queue_replaced();
-        active_playlist_id_.clear();
-        if (active_tab_ == MainTab::Mine) load_mine();
-        else invalidate();
-        show_toast("个人数据已清空", false);
+        reload_after_store_reset();
+        show_toast("已清除本机数据", false);
       }
       break;
     case kCmdAbout: {
