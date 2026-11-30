@@ -63,7 +63,8 @@ int VirtualList::hit_cell(float x, float y, float& cell_r) const {
 
 float VirtualList::max_scroll() const {
   float view_h = std::max(0.0f, bounds_.bottom - bounds_.top);
-  float total_h = static_cast<float>(row_count()) * kRowHeight;
+  float total_h = static_cast<float>(row_count()) * kRowHeight +
+                  (!items_.empty() && !footer_label_.empty() ? 56.0f : 0.0f);
   return std::max(0.0f, total_h - view_h);
 }
 
@@ -147,6 +148,11 @@ ListHitResult VirtualList::hit_test(float x, float y) const {
       return {ListHitAction::EmptyAction, -1};
     }
     return {};
+  }
+  if (!footer_label_.empty() && !footer_loading_ &&
+      x >= footer_rc_.left && x <= footer_rc_.right &&
+      y >= footer_rc_.top && y <= footer_rc_.bottom) {
+    return {ListHitAction::FooterAction, -1};
   }
   float cell_r = 0.0f;
   int idx = hit_cell(x, y, cell_r);
@@ -308,10 +314,31 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     dc->DrawText(q_txt, 1, badge_fmt, q_rc, brush);
   }
 
+  footer_rc_ = {};
+  if (!footer_label_.empty()) {
+    float fy = bounds_.top + static_cast<float>(row_count()) * kRowHeight - scroll_y_ + 10.0f;
+    if (fy < bounds_.bottom && fy + 36.0f > bounds_.top) {
+      float fw = std::clamp(static_cast<float>(footer_label_.size()) * 14.0f + 44.0f, 128.0f, 280.0f);
+      float cx = (bounds_.left + bounds_.right) * 0.5f;
+      footer_rc_ = D2D1::RectF(cx - fw * 0.5f, fy, cx + fw * 0.5f, fy + 36.0f);
+      D2D1_COLOR_F bg = theme.surface;
+      if (footer_loading_) bg.a *= 0.38f;
+      brush->SetColor(bg);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(footer_rc_, 18.0f, 18.0f), brush);
+      brush->SetColor(theme.border);
+      dc->DrawRoundedRectangle(D2D1::RoundedRect(footer_rc_, 18.0f, 18.0f), brush, 1.0f);
+      D2D1_COLOR_F fg = theme.text_primary;
+      if (footer_loading_) fg.a *= 0.38f;
+      brush->SetColor(fg);
+      dc->DrawText(footer_label_.c_str(), static_cast<UINT32>(footer_label_.size()), empty_fmt_.Get(), footer_rc_, brush);
+    }
+  }
+
   // 极简滚动条指示
   float mscroll = max_scroll();
   if (mscroll > 1.0f) {
-    float ratio = view_h / (static_cast<float>(row_count()) * kRowHeight);
+    float total_h = static_cast<float>(row_count()) * kRowHeight + (!footer_label_.empty() ? 56.0f : 0.0f);
+    float ratio = view_h / total_h;
     float thumb_h = std::max(28.0f, view_h * ratio);
     float thumb_y = bounds_.top + (scroll_y_ / mscroll) * (view_h - thumb_h);
     D2D1_RECT_F sb_rc = D2D1::RectF(bounds_.right - 6.0f, thumb_y,

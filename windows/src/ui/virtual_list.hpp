@@ -13,7 +13,7 @@
 
 namespace muziko {
 
-enum class ListHitAction { None, PlayRow, RowAction, EmptyAction };
+enum class ListHitAction { None, PlayRow, RowAction, EmptyAction, FooterAction };
 
 struct ListHitResult {
   ListHitAction action = ListHitAction::None;
@@ -55,6 +55,12 @@ class VirtualList {
     empty_msg_ = std::move(msg);
     empty_action_label_ = std::move(action_label);
   }
+  void set_footer(std::wstring label, bool loading = false) {
+    if (footer_label_ == label && footer_loading_ == loading) return;
+    footer_label_ = std::move(label);
+    footer_loading_ = loading;
+    clamp_scroll();
+  }
   void reset_device_resources() { brush_.Reset(); cached_dc_ = nullptr; }
 
   void render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
@@ -92,6 +98,9 @@ class VirtualList {
   std::wstring empty_msg_ = L"暂无曲目";
   std::wstring empty_action_label_;
   D2D1_RECT_F empty_action_rc_{};
+  std::wstring footer_label_;
+  bool footer_loading_ = false;
+  mutable D2D1_RECT_F footer_rc_{};
 
   ID2D1DeviceContext* cached_dc_ = nullptr;
   Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
