@@ -41,7 +41,15 @@ class UserStore private constructor(private val appContext: Context) {
     var lastLoadWarning: String? = null
 
     private var syncedFromCore = false
+    @Volatile
+    var playlistVersion: Int = 0
+        private set
     private var playlists: List<PlaylistInfo> = defaultBuiltins()
+    private var favKeySet: Set<String> = emptySet()
+    private var podFavKeySet: Set<String> = emptySet()
+    private var podSubUrlSet: Set<String> = emptySet()
+    private var radioSubKeySet: Set<String> = emptySet()
+    private var radioSubUrlSet: Set<String> = emptySet()
     private var history: List<TrackItem> = emptyList()
     private var progress: Map<String, ProgressEntry> = emptyMap()
     private var searchHistory: List<String> = emptyList()
@@ -95,11 +103,28 @@ class UserStore private constructor(private val appContext: Context) {
     private fun builtinItemsLocked(id: String): List<TrackItem> =
         playlists.firstOrNull { it.id == id }?.items ?: emptyList()
 
+    private fun updatePlaylistsLocked(next: List<PlaylistInfo>) {
+        playlists = next
+        favKeySet = builtinItemsLocked(PL_FAV).mapTo(HashSet()) { it.key }
+        val pFav = HashSet<String>(); val pSub = HashSet<String>()
+        for (it in builtinItemsLocked(PL_PODCASTS)) {
+            if (it.kind == "podcast") pFav.add(it.key)
+            else TrackItem.stripLoopbackOrigin(it.url).takeIf { u -> u.isNotEmpty() }?.let(pSub::add)
+        }
+        podFavKeySet = pFav; podSubUrlSet = pSub
+        val rKey = HashSet<String>(); val rUrl = HashSet<String>()
+        for (it in builtinItemsLocked(PL_RADIOS)) {
+            rKey.add(it.key)
+            if (it.url.isNotEmpty()) rUrl.add(it.url)
+        }
+        radioSubKeySet = rKey; radioSubUrlSet = rUrl
+        playlistVersion++
+    }
+
     fun getFavorites(): List<TrackItem> = synchronized(lock) { ensureSyncedLocked(); builtinItemsLocked(PL_FAV) }
     fun isFavorite(key: String): Boolean = synchronized(lock) {
         ensureSyncedLocked()
-        val k = TrackItem.normalizeKey(key)
-        builtinItemsLocked(PL_FAV).any { it.key == k }
+        favKeySet.contains(TrackItem.normalizeKey(key))
     }
     fun getHistory(): List<TrackItem> = synchronized(lock) { ensureSyncedLocked(); history }
     fun getPlaylists(): List<PlaylistInfo> = synchronized(lock) { ensureSyncedLocked(); playlists }
@@ -138,18 +163,17 @@ class UserStore private constructor(private val appContext: Context) {
     }
     fun isPodcastEpisodeFavorited(key: String): Boolean = synchronized(lock) {
         ensureSyncedLocked()
-        val k = TrackItem.normalizeKey(key)
-        builtinItemsLocked(PL_PODCASTS).any { it.kind == "podcast" && it.key == k }
+        podFavKeySet.contains(TrackItem.normalizeKey(key))
     }
     fun isPodcastSubscribed(url: String): Boolean = synchronized(lock) {
         ensureSyncedLocked()
         val target = TrackItem.stripLoopbackOrigin(url)
-        target.isNotEmpty() && builtinItemsLocked(PL_PODCASTS).any { it.kind != "podcast" && TrackItem.stripLoopbackOrigin(it.url) == target }
+        target.isNotEmpty() && podSubUrlSet.contains(target)
     }
     fun getRadioSubs(): List<TrackItem> = synchronized(lock) { ensureSyncedLocked(); builtinItemsLocked(PL_RADIOS) }
     fun isRadioSubscribed(track: TrackItem): Boolean = synchronized(lock) {
         ensureSyncedLocked()
-        builtinItemsLocked(PL_RADIOS).any { it.key == track.key || (track.url.isNotEmpty() && it.url == track.url) }
+        radioSubKeySet.contains(track.key) || (track.url.isNotEmpty() && radioSubUrlSet.contains(track.url))
     }
     fun getQueue(): QueueSnapshot = synchronized(lock) { ensureSyncedLocked(); QueueSnapshot(queue, queueIndex, queueTimeSec) }
     fun getTheme(): String = synchronized(lock) { ensureSyncedLocked(); theme }
@@ -187,7 +211,7 @@ class UserStore private constructor(private val appContext: Context) {
         val added = synchronized(lock) {
             ensureSyncedLocked()
             val res = mutate("toggle_fav", JSONObject().put("item", trackToJson(track)))
-            res.optJSONArray("playlists")?.let { playlists = parsePlaylists(it) }
+            res.optJSONArray("playlists")?.let { updatePlaylistsLocked(parsePlaylists(it)) }
             res.optBoolean("added", false)
         }
         notifyListeners()
@@ -216,7 +240,7 @@ class UserStore private constructor(private val appContext: Context) {
         val pl = synchronized(lock) {
             ensureSyncedLocked()
             val res = mutate("create_playlist", JSONObject().put("name", rawName))
-            res.optJSONArray("playlists")?.let { playlists = parsePlaylists(it) }
+            res.optJSONArray("playlists")?.let { updatePlaylistsLocked(parsePlaylists(it)) }
             val po = res.optJSONObject("playlist")
             PlaylistInfo(po?.optString("id").orEmpty(), po?.optString("name").orEmpty(), emptyList(), po?.optLong("updatedAt") ?: 0L)
         }
@@ -229,7 +253,7 @@ class UserStore private constructor(private val appContext: Context) {
         synchronized(lock) {
             ensureSyncedLocked()
             val res = mutate("rename_playlist", JSONObject().put("id", playlistId).put("name", name))
-            res.optJSONArray("playlists")?.let { playlists = parsePlaylists(it) }
+            res.optJSONArray("playlists")?.let { updatePlaylistsLocked(parsePlaylists(it)) }
         }
         notifyListeners()
         name
@@ -239,7 +263,7 @@ class UserStore private constructor(private val appContext: Context) {
         synchronized(lock) {
             ensureSyncedLocked()
             val res = mutate("delete_playlist", JSONObject().put("id", id))
-            res.optJSONArray("playlists")?.let { playlists = parsePlaylists(it) }
+            res.optJSONArray("playlists")?.let { updatePlaylistsLocked(parsePlaylists(it)) }
         }
         notifyListeners()
     }
@@ -248,7 +272,7 @@ class UserStore private constructor(private val appContext: Context) {
         val added = synchronized(lock) {
             ensureSyncedLocked()
             val res = mutate("add_to_playlist", JSONObject().put("id", playlistId).put("item", trackToJson(track)))
-            res.optJSONArray("playlists")?.let { playlists = parsePlaylists(it) }
+            res.optJSONArray("playlists")?.let { updatePlaylistsLocked(parsePlaylists(it)) }
             res.optBoolean("added", false)
         }
         notifyListeners()
@@ -259,7 +283,7 @@ class UserStore private constructor(private val appContext: Context) {
         synchronized(lock) {
             ensureSyncedLocked()
             val res = mutate("remove_from_playlist", JSONObject().put("id", playlistId).put("key", TrackItem.normalizeKey(trackKey)))
-            res.optJSONArray("playlists")?.let { playlists = parsePlaylists(it) }
+            res.optJSONArray("playlists")?.let { updatePlaylistsLocked(parsePlaylists(it)) }
         }
         notifyListeners()
     }
@@ -295,7 +319,7 @@ class UserStore private constructor(private val appContext: Context) {
             val item = JSONObject().put("url", feed.url).put("title", feed.name).put("rid", feed.id)
                 .put("pic", feed.pic).put("category", feed.category)
             val res = mutate("toggle_podcast_sub", JSONObject().put("item", item))
-            res.optJSONArray("playlists")?.let { playlists = parsePlaylists(it) }
+            res.optJSONArray("playlists")?.let { updatePlaylistsLocked(parsePlaylists(it)) }
             res.optBoolean("subscribed", false)
         }
         notifyListeners()
@@ -314,7 +338,7 @@ class UserStore private constructor(private val appContext: Context) {
         val sub = synchronized(lock) {
             ensureSyncedLocked()
             val res = mutate("toggle_radio_sub", JSONObject().put("item", trackToJson(track)))
-            res.optJSONArray("playlists")?.let { playlists = parsePlaylists(it) }
+            res.optJSONArray("playlists")?.let { updatePlaylistsLocked(parsePlaylists(it)) }
             res.optBoolean("subscribed", false)
         }
         notifyListeners()
@@ -393,7 +417,7 @@ class UserStore private constructor(private val appContext: Context) {
     // ---- JSON 编解码 ----
 
     private fun applyRootLocked(root: JSONObject) {
-        playlists = parsePlaylists(root.optJSONArray("playlists"))
+        updatePlaylistsLocked(parsePlaylists(root.optJSONArray("playlists")))
         history = parseTracks(root.optJSONArray("history"))
         progress = parseProgress(root.optJSONObject("progress"))
         searchHistory = parseStrings(root.optJSONArray("search_hist"))

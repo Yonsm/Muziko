@@ -44,10 +44,10 @@ object ImageLoader {
             if (fallbackRes != null) target.setImageResource(fallbackRes) else target.setImageDrawable(null)
         }
 
-    fun loadWithFallback(url: String?, target: ImageView, fallbackDrawable: Drawable?, highRes: Boolean = false, onLoaded: ((Bitmap?) -> Unit)? = null) =
+    fun loadWithFallback(url: String?, target: ImageView, fallbackProvider: () -> Drawable?, highRes: Boolean = false, onLoaded: ((Bitmap?) -> Unit)? = null) =
         loadInternal(url, target, highRes, onLoaded) {
             target.scaleType = ImageView.ScaleType.CENTER
-            target.setImageDrawable(fallbackDrawable)
+            target.setImageDrawable(fallbackProvider())
         }
 
     private fun cacheKey(clean: String, highRes: Boolean): String = if (highRes) "hd:$clean" else clean

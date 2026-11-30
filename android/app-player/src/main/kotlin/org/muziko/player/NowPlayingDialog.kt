@@ -186,9 +186,7 @@ class NowPlayingDialog(
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setContentView(buildRootView())
-        applyTheme()
         switchPanel(activePanel)
-        refresh()
     }
 
     override fun show() {
@@ -815,7 +813,7 @@ class NowPlayingDialog(
         }
 
         if (h.coverBg != th.cardHover) { h.coverBg = th.cardHover; h.cover.background = roundRect(th.cardHover, dp(10)) }
-        ImageLoader.loadWithFallback(item.pic, h.cover, MuzikoIcons.drawable(MuzikoIcons.Kind.LIBRARY, th.text3, dp(18)))
+        ImageLoader.loadWithFallback(item.pic, h.cover, { MuzikoIcons.drawable(MuzikoIcons.Kind.LIBRARY, th.text3, dp(18)) })
 
         h.t1.text = item.title
         h.t1.setTextColor(if (active) th.accent else th.text)
@@ -1044,7 +1042,7 @@ class NowPlayingDialog(
                     rightMargin = dp(6)
                 })
             }
-            ImageLoader.loadWithFallback(t?.pic, coverImg, MuzikoIcons.drawable(MuzikoIcons.Kind.LIBRARY, th.text3, dp(56)), highRes = true)
+            ImageLoader.loadWithFallback(t?.pic, coverImg, { MuzikoIcons.drawable(MuzikoIcons.Kind.LIBRARY, th.text3, dp(56)) }, highRes = true)
         }
 
         val fav = t != null && isFavorite(t)
@@ -1154,9 +1152,8 @@ class NowPlayingDialog(
             }
         }
         if (activePanel == 1) {
-            var favHash = 0
-            for (i in engine.queue.indices) if (isFavorite(engine.queue[i])) favHash = favHash * 31 + i + 1
-            ifChanged("queue", "${engine.queueVersion}|${engine.currentIndex}|${engine.isPlaying}|${engine.isBuffering}|$favHash|${th.accent}|${th.card}|${th.text}") {
+            val favVer = UserStore.get(ctx).playlistVersion
+            ifChanged("queue", "${engine.queueVersion}|${engine.currentIndex}|${engine.isPlaying}|${engine.isBuffering}|$favVer|${th.accent}|${th.card}|${th.text}") {
                 queueAdapter.notifyDataSetChanged()
             }
         }

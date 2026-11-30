@@ -79,7 +79,6 @@ class PlayerActivity : Activity() {
     private var serviceBound = false
     private var nowPlayingDialog: NowPlayingDialog? = null
     private var aboutDialog: MuzikoCardDialog? = null
-    private var aboutUptimeTick: Runnable? = null
     private var vipDialog: MuzikoCardDialog? = null
 
     private var features = ServerFeatures()
@@ -346,15 +345,25 @@ class PlayerActivity : Activity() {
     }
 
     private var lastListEngineSig: String = ""
+    private var lastQueueVer: Int = -1
+    private var queueKeySet: Set<String> = emptySet()
     private var lastMiniVisualSig: String = ""
     private var lastMiniPosSec: Int = -1
     private var lastMiniDurSec: Int = -2
+
+    private fun syncQueueKeys(eng: PlaybackEngine?): Boolean {
+        if (eng == null || eng.queueVersion == lastQueueVer) return false
+        lastQueueVer = eng.queueVersion
+        queueKeySet = eng.queue.mapTo(HashSet()) { it.key }
+        return true
+    }
 
     private val engineListener = object : PlaybackEngine.Listener {
         override fun onStateChanged() {
             updateMiniPlayer()
             val eng = playerService?.engine
-            val listSig = "${eng?.currentTrack?.key.orEmpty()}|${eng?.queue?.size ?: 0}|${eng?.currentIndex ?: -1}"
+            syncQueueKeys(eng)
+            val listSig = "${eng?.currentTrack?.key.orEmpty()}|${eng?.queueVersion ?: -1}|${eng?.currentIndex ?: -1}"
             if (listSig != lastListEngineSig) {
                 lastListEngineSig = listSig
                 trackAdapter.notifyDataSetChanged()
@@ -410,6 +419,10 @@ class PlayerActivity : Activity() {
             playerService = svc
             serviceBound = true
             svc.engine.addListener(engineListener)
+            if (syncQueueKeys(svc.engine)) {
+                trackAdapter.notifyDataSetChanged()
+                if (showingMinePodcasts) minePodcastAdapter.notifyDataSetChanged()
+            }
             updateMiniPlayer()
         }
 
@@ -417,6 +430,7 @@ class PlayerActivity : Activity() {
             playerService?.engine?.removeListener(engineListener)
             playerService = null
             serviceBound = false
+            lastQueueVer = -1
         }
     }
 
@@ -2569,8 +2583,6 @@ class PlayerActivity : Activity() {
 
     private fun showAboutDialog(animate: Boolean = true) {
         val th = currentTheme
-        var uptimeTv: TextView? = null
-        var countsTv: TextView? = null
         var dialogRef: MuzikoCardDialog? = aboutDialog?.takeIf { it.isShowing }
         val isCompactDialog = resources.configuration.screenWidthDp < 480
 
@@ -2796,13 +2808,10 @@ class PlayerActivity : Activity() {
         val localNum = maxOf(localTotal, features.libraryCount)
         val podNum = maxOf(podcastFeeds.size, features.podcastCount)
         val radioNum = maxOf(radios.size, features.radioCount)
-        val (c1, tv1) = statCard(tr("曲库 / 播客 / 电台", "Lib / Pod / Radio"), "$localNum / $podNum / $radioNum")
-        countsTv = tv1
+        val (c1, _) = statCard(tr("曲库 / 播客 / 电台", "Lib / Pod / Radio"), "$localNum / $podNum / $radioNum")
         val (c2, _) = statCard(tr("收藏 / 歌单 / 历史", "Fav / List / Hist"), "${favorites.size} / ${playlists.count { !UserStore.isBuiltinPlaylist(it.id) }} / ${history.size}")
-        var uptimeBaseSec = if (features.isRemote) features.uptimeSec.toLong() else (System.currentTimeMillis() - launchedAtMs) / 1000L
-        var uptimeAnchorMs = System.currentTimeMillis()
-        val (c3, tv3) = statCard(tr("运行时长", "Uptime"), formatUptime(uptimeBaseSec))
-        uptimeTv = tv3
+        val uptimeSec = if (features.isRemote) features.uptimeSec.toLong() else (System.currentTimeMillis() - launchedAtMs) / 1000L
+        val (c3, _) = statCard(tr("运行时长", "Uptime"), formatUptime(uptimeSec))
         val statGap = dp(if (isCompactDialog) 6 else 8)
         val statsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2831,17 +2840,6 @@ class PlayerActivity : Activity() {
             addView(card)
         }
 
-        // 运行时长每 1 分钟刷新一次，其它信息不主动更新
-        aboutUptimeTick?.let(main::removeCallbacks)
-        val tick = object : Runnable {
-            override fun run() {
-                val sec = if (features.isRemote) uptimeBaseSec + (System.currentTimeMillis() - uptimeAnchorMs) / 1000L else (System.currentTimeMillis() - launchedAtMs) / 1000L
-                uptimeTv?.text = formatUptime(sec)
-                main.postDelayed(this, 60_000L)
-            }
-        }
-        aboutUptimeTick = tick
-
         val reuse = dialogRef
         if (reuse != null) {
             val prevScrollY = (reuse.currentContent as? ScrollView)?.scrollY ?: 0
@@ -2849,33 +2847,12 @@ class PlayerActivity : Activity() {
             if (prevScrollY > 0) scroll.post { scroll.scrollTo(0, prevScrollY) }
             if (!scroll.isInTouchMode) scroll.post { scroll.requestFocus() }
         } else {
-            // 首次打开关于页时拉取一次最新计数与远端运行时长
-            runIo {
-                try {
-                    val feat = client.fetchFeatures()
-                    main.post {
-                        features = feat
-                        val l = maxOf(localTotal, feat.libraryCount)
-                        val p = maxOf(podcastFeeds.size, feat.podcastCount)
-                        val r = maxOf(radios.size, feat.radioCount)
-                        countsTv?.text = "$l / $p / $r"
-                        if (feat.isRemote) {
-                            uptimeBaseSec = feat.uptimeSec.toLong()
-                            uptimeAnchorMs = System.currentTimeMillis()
-                            uptimeTv?.text = formatUptime(uptimeBaseSec)
-                        }
-                    }
-                } catch (_: Throwable) {}
-            }
             val dlg = showCardDialog(scroll, animate = animate) {
-                aboutUptimeTick?.let(main::removeCallbacks)
-                aboutUptimeTick = null
                 if (aboutDialog === dialogRef) aboutDialog = null
             }
             dialogRef = dlg
             aboutDialog = dlg
         }
-        main.postDelayed(tick, 60_000L)
     }
 
     private fun aboutCustomRow(label: String, th: MuzikoTheme, first: Boolean = false, flexibleValue: Boolean = false, buildValue: () -> View): LinearLayout = LinearLayout(this).apply {
@@ -3955,9 +3932,8 @@ class PlayerActivity : Activity() {
         val subBtn = row.getChildAt(3) as ImageView
 
         val rowKey = (th.card.toLong() shl 32) or (th.accent.toLong() and 0xFFFFFFFFL)
-        if (row.tag != rowKey) { row.tag = rowKey; row.background = focusableBg(th.card, dp(14), th.accent) }
-        cover.background = roundRect(th.cardHover, dp(10))
-        ImageLoader.loadWithFallback(feed.pic, cover, MuzikoIcons.drawable(MuzikoIcons.Kind.PODCAST, th.text3, dp(20)))
+        if (row.tag != rowKey) { row.tag = rowKey; row.background = focusableBg(th.card, dp(14), th.accent); cover.background = roundRect(th.cardHover, dp(10)) }
+        ImageLoader.loadWithFallback(feed.pic, cover, { MuzikoIcons.drawable(MuzikoIcons.Kind.PODCAST, th.text3, dp(20)) })
         titleTv.text = feed.name
         titleTv.setTextColor(th.text)
         subTv.text = feed.category.ifEmpty { tr("播客频道", "Podcast") }
@@ -4099,7 +4075,7 @@ class PlayerActivity : Activity() {
                 miniProgress.progress = 0
                 bindHeartIcon(miniFavBtn, false, th, sizeDp = 19)
                 miniPlayBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, th.accentFg, dp(17)))
-                ImageLoader.loadWithFallback("", miniCover, MuzikoIcons.drawable(MuzikoIcons.Kind.LIBRARY, th.text3, dp(18)))
+                ImageLoader.loadWithFallback("", miniCover, { MuzikoIcons.drawable(MuzikoIcons.Kind.LIBRARY, th.text3, dp(18)) })
             }
             return
         }
@@ -4127,7 +4103,7 @@ class PlayerActivity : Activity() {
                 "radio" -> MuzikoIcons.Kind.RADIO
                 else -> MuzikoIcons.Kind.LIBRARY
             }
-            ImageLoader.loadWithFallback(track.pic, miniCover, MuzikoIcons.drawable(fallbackKind, th.text3, dp(18)))
+            ImageLoader.loadWithFallback(track.pic, miniCover, { MuzikoIcons.drawable(fallbackKind, th.text3, dp(18)) })
         }
         if (nowPlayingDialog?.isShowing == true) return
         if (!track.isLive) {
@@ -4230,7 +4206,7 @@ class PlayerActivity : Activity() {
 
         val eng = playerService?.engine
         val active = eng?.currentTrack?.key == item.key
-        val inQueue = eng?.queue?.any { it.key == item.key } == true
+        val inQueue = queueKeySet.contains(item.key)
         val fav = isTrackFavorited(item)
         val rowBg = if (active) th.accentSoft else th.card
         val rowBgKey = (rowBg.toLong() shl 32) or (th.accent.toLong() and 0xFFFFFFFFL)
@@ -4241,7 +4217,7 @@ class PlayerActivity : Activity() {
             "radio" -> MuzikoIcons.Kind.RADIO
             else -> MuzikoIcons.Kind.LIBRARY
         }
-        ImageLoader.loadWithFallback(item.pic, cover, MuzikoIcons.drawable(fallbackKind, th.text3, dp(18)))
+        ImageLoader.loadWithFallback(item.pic, cover, { MuzikoIcons.drawable(fallbackKind, th.text3, dp(18)) })
 
         titleTv.text = item.title
         titleTv.setTextColor(if (active) th.accent else th.text)
@@ -4290,6 +4266,7 @@ class PlayerActivity : Activity() {
         qIv.setOnClickListener {
             animatePop(qIv)
             val added = playerService?.engine?.toggleQueueItem(item) ?: false
+            syncQueueKeys(playerService?.engine)
             toast(if (added) tr("已加入队列：${item.title}", "Added to queue: ${item.title}") else tr("已移出队列：${item.title}", "Removed from queue: ${item.title}"))
             trackAdapter.notifyDataSetChanged()
             if (showingMinePodcasts) minePodcastAdapter.notifyDataSetChanged()
