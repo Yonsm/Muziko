@@ -2923,6 +2923,19 @@
     if (map.size > COVER_CACHE_MAX) map.delete(map.keys().next().value);
   }
 
+  function syncRowPic(key, pic) {
+    const src = key && pic ? resolvedPicUrl(pic) : '';
+    if (!src) return;
+    for (const list of [state.boardTracks, state.search]) {
+      for (const t of list) if (!t.pic && itemKey(t) === key) t.pic = pic;
+    }
+    const esc = (window.CSS && CSS.escape) ? CSS.escape(key) : key.replace(/["\\]/g, '\\$&');
+    const safeSrc = src.replace(/"/g, '&quot;');
+    document.querySelectorAll('.panel.active .row[data-key="' + esc + '"] .row-art').forEach((art) => {
+      if (!art.querySelector('img')) { art.querySelector('svg')?.remove(); art.insertAdjacentHTML('afterbegin', '<img loading="lazy" decoding="async" src="' + safeSrc + '" alt="">'); }
+    });
+  }
+
   function loadCoverAndLyric(item, seq) {
     const targetSeq = typeof seq === 'number' ? seq : state.playSeq;
     setCover('');
@@ -2935,17 +2948,21 @@
     if (item.pic) {
       setCover(item.pic);
       cacheSet(picCache, cacheKey, item.pic);
+      syncRowPic(cacheKey, item.pic);
     } else if (hasSource('online')) {
       const cachedPic = picCache.get(cacheKey);
-      if (cachedPic) setCover(cachedPic);
+      if (cachedPic) { item.pic = cachedPic; setCover(cachedPic); syncRowPic(cacheKey, cachedPic); }
       else {
-        const pq = (item.source && item.rid)
-          ? ('source=' + encodeURIComponent(item.source) + '&rid=' + encodeURIComponent(item.rid))
-          : ('q=' + encodeURIComponent([item.artist, item.title].filter(Boolean).join(' ')));
-        apiGet('/api/pic?' + pq).then((d) => {
+        const pq = [];
+        if (item.source && item.rid) pq.push('source=' + encodeURIComponent(item.source), 'rid=' + encodeURIComponent(item.rid));
+        const kw = [item.artist, item.title].filter(Boolean).join(' ');
+        if (kw) pq.push('q=' + encodeURIComponent(kw));
+        apiGet('/api/pic?' + pq.join('&')).then((d) => {
           if (!d.pic) return;
+          item.pic = d.pic;
           cacheSet(picCache, cacheKey, d.pic);
           if (targetSeq === state.playSeq) setCover(d.pic);
+          syncRowPic(cacheKey, d.pic);
         }).catch(() => {});
       }
     }
@@ -3285,7 +3302,7 @@
     if (item.rawUrl) row.dataset.rawUrl = item.rawUrl;
     if (item.kind) row.dataset.kind = item.kind;
 
-    const picSrc = resolvedPicUrl(item.pic || '');
+    const picSrc = resolvedPicUrl(item.pic || picCache.get(key) || '');
     const artHTML = picSrc
       ? '<img loading="lazy" decoding="async" fetchpriority="low" src="' + picSrc.replace(/"/g, '&quot;') + '" alt="">'
       : coverFallbackSVG(item.kind);
@@ -5154,7 +5171,7 @@
       row.dataset.url = item.url || '';
       if (item.rawUrl) row.dataset.rawUrl = item.rawUrl;
       if (item.kind) row.dataset.kind = item.kind;
-      const picSrc = resolvedPicUrl(item.pic || '');
+      const picSrc = resolvedPicUrl(item.pic || picCache.get(itemKey(item)) || '');
       const artHTML = picSrc
         ? '<img loading="lazy" decoding="async" fetchpriority="low" alt="">'
         : coverFallbackSVG(item.kind);
