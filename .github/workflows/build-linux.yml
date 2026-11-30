@@ -24,12 +24,12 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           fetch-tags: true
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: server/go.mod
           cache: false
@@ -55,21 +55,11 @@ jobs:
             dbus-x11 \
             gstreamer1.0-tools
 
-      - name: Resolve version
-        id: version
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          VERSION="$(bash version.sh "$INPUT_VERSION")"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-
       - name: Build Go C-ABI library & .deb package (amd64)
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          MUZIKO_VERSION: ${{ inputs.version }}
         run: |
-          test -x linux/scripts/build-core.sh
-          test -x linux/scripts/build-deb.sh
-          ./linux/scripts/build-deb.sh "${VERSION}"
+          bash linux/build.sh deb
           ls -lh dist/*.deb linux/builddir/muziko-desktop linux/lib/libmuziko.so
 
       - name: Verify .deb packaging, library load path & desktop entry
@@ -115,17 +105,16 @@ jobs:
 
       - name: Build AppImage (amd64)
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          MUZIKO_VERSION: ${{ inputs.version }}
         run: |
-          test -x linux/scripts/build-appimage.sh
           curl -fsSL -o /tmp/appimagetool \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x /tmp/appimagetool
-          SKIP_BUILD=1 APPIMAGETOOL=/tmp/appimagetool ./linux/scripts/build-appimage.sh "${VERSION}"
+          SKIP_BUILD=1 APPIMAGETOOL=/tmp/appimagetool bash linux/build.sh appimage
           ls -lh dist/*.AppImage
 
       - name: Upload Linux package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: muziko-linux-amd64
           path: |
