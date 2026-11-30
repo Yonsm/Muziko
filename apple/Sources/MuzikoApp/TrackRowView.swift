@@ -71,7 +71,7 @@ public struct TrackRowView: View {
 
             if !track.vipTag.isEmpty {
                 let playable = store.isVIPPlayable(for: track)
-                Text(playable ? tr("已解锁", "Unlocked") : track.vipTag)
+                Text(track.vipTag)
                     .font(.system(size: 10, weight: .bold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)

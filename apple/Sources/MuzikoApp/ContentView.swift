@@ -381,7 +381,7 @@ public struct ContentView: View {
 
             MiniProgressBar(isLive: track?.isLive ?? false, pal: pal)
         }
-        .background(pal.card.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(pal.card.opacity(0.92), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)

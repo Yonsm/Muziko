@@ -41,10 +41,7 @@ private enum PlaylistDialogMode: Identifiable {
     }
 }
 
-/// macOS / iPadOS / iOS 统一原生主界面壳（零 WebView，按响应式断点自适应）：
-/// - 顶部通透品牌栏（三音符矢量主标 + 众乐乐 + 世界大同 · 音律相融，点击进入关于与设置）+ 右侧当前页主操作
-/// - 中部居中 1200pt 内容画布：行内搜索与音源分段胶囊 + 黑白胶囊榜单/频道/分类标签 + 26pt 大圆角卡片响应网格
-/// - 底部 22pt 圆角悬浮毛玻璃 Dock：宽屏（≥720pt）单条合一，窄屏（<720pt）上下双条
+/// macOS / iPadOS / iOS 统一原生主界面壳。
 struct MainShellView: View {
     @EnvironmentObject private var store: AppState
     @EnvironmentObject private var player: PlaybackManager
@@ -175,7 +172,7 @@ struct MainShellView: View {
             let bottomPad: CGFloat = isUnifiedDock ? 120 : 186
             #endif
             let isCompact = winW <= 430
-            let colCount = winW >= 1360 ? 3 : (winW >= 800 ? 2 : 1)
+            let colCount = winW >= 1200 ? 3 : (winW >= 720 ? 2 : 1)
             let hPad: CGFloat = isCompact ? 12 : 16
 
             ScrollViewReader { scrollProxy in
@@ -523,7 +520,7 @@ struct MainShellView: View {
             MacOSTitlebarDragZoomView()
                 .ignoresSafeArea(edges: .top)
             #else
-            pal.bg.opacity(0.92)
+            pal.bg.opacity(0.7)
                 .ignoresSafeArea(edges: .top)
                 .contentShape(Rectangle())
                 .onTapGesture { dismissKeyboard() }
@@ -977,7 +974,7 @@ struct MainShellView: View {
                         tracks: activeOnlineTracks,
                         colCount: colCount,
                         isCompact: isCompact,
-                        badge: { TrackItem.providerName($0.source) },
+                        badge: { store.onlineSearchMode && store.selectedOnlineSource.isEmpty ? TrackItem.providerName($0.source) : "" },
                         onPlay: { idx in
                             if store.onlineSearchMode { store.playInsertNext(activeOnlineTracks[idx]) }
                             else { store.playTracks(activeOnlineTracks, startIndex: idx) }
@@ -1322,7 +1319,7 @@ struct MainShellView: View {
                     tracks: episodes,
                     colCount: colCount,
                     isCompact: isCompact,
-                    badge: { ep in store.isEpisodeFinished(ep) ? tr("已听", "Played") : ep.sourceLabel },
+                    badge: { ep in store.isEpisodeFinished(ep) ? tr("已听", "Played") : "" },
                     onPlay: { idx in store.playTracks(episodes, startIndex: idx) }
                 )
             }
@@ -1510,7 +1507,7 @@ struct MainShellView: View {
                         tracks: filteredRadios,
                         colCount: colCount,
                         isCompact: isCompact,
-                        badge: { r in r.sourceLabel },
+                        badge: { _ in "" },
                         onPlay: { idx in store.playTracks([filteredRadios[idx]], startIndex: 0) }
                     )
                 }
@@ -1642,7 +1639,6 @@ struct MainShellView: View {
 
     // MARK: - Bottom Floating Dock（宽窗单条合一并随窗宽伸展，窄窗 <760pt 自动拆为上下同宽双条）
 
-    @ViewBuilder
     private func playPodcastFeed(_ feed: PodcastFeed) {
         selectedTab = .podcast
         podcastInEpisodes = true
@@ -1669,6 +1665,7 @@ struct MainShellView: View {
         return nil
     }
 
+    @ViewBuilder
     private func floatingDock(winW: CGFloat, isUnified: Bool, onReselectTab: @escaping () -> Void) -> some View {
         let isLive = player.currentTrack?.isLive ?? false
         let fallbackPlay = player.currentTrack == nil ? dockFallbackAction : nil
@@ -1696,7 +1693,7 @@ struct MainShellView: View {
                 #else
                 .frame(height: 82)
                 #endif
-                .background(pal.card.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(pal.card.opacity(0.92), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
                 .shadow(color: pal.dockShadow, radius: 18, y: 8)
 
@@ -1708,7 +1705,7 @@ struct MainShellView: View {
                 .padding(6)
                 .frame(maxWidth: .infinity)
                 .frame(height: 68)
-                .background(pal.card.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(pal.card.opacity(0.92), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
                 .shadow(color: pal.dockShadow, radius: 18, y: 8)
             }
@@ -1746,7 +1743,7 @@ struct MainShellView: View {
             .padding(.horizontal, isCompactWide ? 12 : 16)
             .frame(maxWidth: .infinity)
             .frame(height: 84)
-            .background(pal.card.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(pal.card.opacity(0.92), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .stroke(pal.lineStrong, lineWidth: 1)
@@ -2010,7 +2007,7 @@ private struct DockProgressRow: View {
                 .controlSize(.mini)
                 #endif
                 .disabled(!hasTrack || !hasDuration)
-                .opacity(hasTrack ? 1.0 : 0.5)
+                .opacity(hasTrack ? 1.0 : 0.38)
 
                 Text(AppState.formatTime(timeState.duration))
                     .font(.system(size: 11).monospacedDigit())
@@ -2131,7 +2128,7 @@ private struct DockPlayerConsole: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.muzikoIcon)
-                    .opacity(canPlayDock ? 1.0 : 0.35)
+                    .opacity(canPlayDock ? 1.0 : 0.38)
                     .disabled(!canPlayDock)
                     .help(hasTrack ? tr("播放 / 暂停 (Space)", "Play / Pause (Space)") : tr("播放当前列表", "Play current list"))
 
@@ -2155,7 +2152,7 @@ private struct DockPlayerConsole: View {
                                 .font(.system(size: 11, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(speedActive ? pal.accent : pal.text2)
                                 .frame(width: 40, height: 34)
-                                .opacity(isLive ? 0.45 : 1.0)
+                                .opacity(isLive ? 0.38 : 1.0)
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.muzikoIcon)
@@ -2305,7 +2302,7 @@ private struct WebStyleTrackRow: View {
 
             if !track.vipTag.isEmpty {
                 let playable = store.isVIPPlayable(for: track)
-                Text(playable ? tr("已解锁", "Unlocked") : track.vipTag)
+                Text(track.vipTag)
                     .font(.system(size: 10.5, weight: .bold))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2.5)
@@ -2314,6 +2311,7 @@ private struct WebStyleTrackRow: View {
                         in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                     )
                     .foregroundStyle(playable ? Color.orange : pal.text3)
+                    .help(playable ? tr("会员已解锁，可播放", "Unlocked & playable") : tr("需对应平台会员或数字专辑，当前可能无法播放", "Requires membership/album"))
             }
 
             if !badgeText.isEmpty {

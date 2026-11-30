@@ -481,7 +481,7 @@ public struct NowPlayingSheetView: View {
                 .frame(width: 54, height: 54)
             }
             .buttonStyle(.muzikoIcon)
-            .opacity(hasTrack ? 1.0 : 0.45)
+            .opacity(hasTrack ? 1.0 : 0.38)
             .disabled(!hasTrack)
             #if os(macOS)
             .focusEffectDisabled()
@@ -1042,7 +1042,7 @@ private struct NowPlayingToolTile: View {
             .frame(maxWidth: .infinity).frame(height: 54)
             .background(active ? pal.accentSoft : (hovered && isEnabled ? pal.cardHover : pal.card), in: shape)
             .overlay(shape.stroke(active ? pal.accent.opacity(0.32) : (hovered && isEnabled ? pal.lineStrong : pal.line), lineWidth: 1))
-            .opacity(isEnabled ? 1.0 : 0.45)
+            .opacity(isEnabled ? 1.0 : 0.38)
             .contentShape(shape)
         }
         .buttonStyle(.muzikoPlain)

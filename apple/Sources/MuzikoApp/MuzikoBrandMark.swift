@@ -540,7 +540,7 @@ public struct MuzikoBtnLabel: View {
         .background(fill, in: shape)
         .overlay(shape.stroke(stroke, lineWidth: stroke == .clear ? 0 : 1))
         .shadow(color: size == .sm ? .clear : (isPrimary ? pal.accent.opacity(isEnabled ? 0.24 : 0) : pal.shadowColor), radius: isPrimary ? 8 : 5, y: isPrimary ? 3 : 1)
-        .opacity(!isEnabled ? 0.45 : (isPrimary && hovered ? 0.92 : 1.0))
+        .opacity(!isEnabled ? 0.38 : (isPrimary && hovered ? 0.92 : 1.0))
         .contentShape(shape)
     }
 }
@@ -571,7 +571,7 @@ public struct MuzikoBtn: View {
     }
 }
 
-/// 统一圆形图标按钮（对应 DESIGN.md `.icon-btn` / `.t-btn`，零 AnyView 开销，含悬停态、0.94 按压缩放与 0.45 禁用态）
+/// 统一圆形图标按钮（含悬停态、按压缩放与 0.38 禁用态）。
 public struct MuzikoIconBtn<Glyph: View>: View {
     public let pal: WebPalette; public var size: CGFloat; public var font: Font?
     public var active: Bool; public var tint: Color?; public var bg: Color; public var stroke: Color?
@@ -594,7 +594,7 @@ public struct MuzikoIconBtn<Glyph: View>: View {
                 .frame(width: size, height: size)
                 .background(fill, in: Circle())
                 .overlay(Circle().stroke(stroke ?? .clear, lineWidth: stroke == nil ? 0 : 1))
-                .opacity(isEnabled ? 1.0 : 0.45)
+                .opacity(isEnabled ? 1.0 : 0.38)
                 .contentShape(Circle())
         }
         .buttonStyle(.muzikoIcon)
