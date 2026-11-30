@@ -18,7 +18,7 @@ Muziko 主干代码不包含任何具体音乐/电台/播客平台的硬编码�
 
 绝大多数在线音乐、播客与电台接入均无需编写 Go 代码，直接通过声明式 `sources.json` 完成：
 
-- **运行期热重载**：在任意端「曲库」搜索框输入 `http(s)://` 配置地址、原始 JSON 或裸 Base16384 天书即可经 `POST /api/library`（C-ABI `library`）原子校验落盘并即时生效；多用户模式下仅主用户 `/` 可修改。
+- **运行期热重载**：在任意端「曲库」搜索框输入 `http(s)://` 配置地址、原始 JSON 或裸 Base16384 天书即可经 `POST /rpc/library`（C-ABI `library`）原子校验落盘并即时生效；多令牌模式下仅主权限（第 1 个令牌）可修改。
 - **组合继承与页签控制**：通过 `include`（动态引用）/ `import`（静态并入）复用 `"builtin"`、本地与远程分片，通过 `order` 控制全端中间页签顺序。
 - **完整规范**：文件结构、模板表达式与管道、扫码登录 `login.qr`、天书编解码与校验见 [音源配置](./SOURCE.md)；导入第三方配置的信任边界见 [安全说明](./SECURITY.md#1-动态音源配置sourcesjson信任边界)。
 
@@ -65,7 +65,7 @@ Muziko 主干代码不包含任何具体音乐/电台/播客平台的硬编码�
 
 1. 文件顶部声明 `//go:build !no_<name>`，使插件默认编入且支持 `-tags no_<name>` 一键剔除；
 2. 在 `init()` 中调用 `registerRoutePlugin("<name>", func(s *Handler) { ... })` 向 `s.mux` 注册路由；
-3. 已编入的插件名称会自动由 `api.RoutePluginNames()` 暴露、在服务启动日志打印，并追加到 `/api/health` 的 `sources` 数组中。
+3. 已编入的插件名称会自动由 `api.RoutePluginNames()` 暴露、在服务启动日志打印，并追加到 `/rpc/health` 的 `sources` 数组中。
 
 ```go
 //go:build !no_myext
@@ -105,4 +105,4 @@ func init() {
 (cd server && go build -tags "no_store,no_web,no_r1" -o muziko ./cmd/muziko)
 ```
 
-- **宿主集成边界**：外部 Go 工程可引入 `server` 模块的 `OpenService` / `New` / `Start` / `Stop`；跨语言原生客户端统一通过 `server/cmd/muziko-capi`（`-tags no_svr`）直调进程内内核，或通过 `POST /api/invoke` 远程复用同一套业务契约（详见 [系统架构](./ARCHITECT.md) 与 [数据规范](./CONTRACT.md)）。
+- **宿主集成边界**：外部 Go 工程可引入 `server` 模块的 `OpenService` / `New` / `Start` / `Stop`；跨语言原生客户端统一通过 `server/cmd/muziko-capi`（`-tags no_svr`）直调进程内内核，或通过 `/rpc/{op}` 远程复用同一套业务契约（详见 [系统架构](./ARCHITECT.md) 与 [数据规范](./CONTRACT.md)）。
