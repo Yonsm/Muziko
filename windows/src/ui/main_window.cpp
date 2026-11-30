@@ -2417,7 +2417,8 @@ void MainWindow::on_command(WORD id) {
             if (!dialogs::prompt_text(hwnd_, L"切换核心服务",
                                       L"输入远程服务地址；留空切回内置核心",
                                       url_in, false, url_in, true,
-                                      L"http://host:8100/user?pass")) {
+                                      L"[http://]host:port[/user?pass]",
+                                      L"", L"", L"连接远程", L"使用内置")) {
               return;
             }
             apply_remote(url_in);

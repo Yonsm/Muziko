@@ -26,6 +26,8 @@ struct TextPromptState {
   std::wstring placeholder;
   std::wstring action_label;
   std::wstring action_url;
+  std::wstring ok_label;
+  std::wstring ok_empty_label;
   bool multiline = false;
   bool allow_empty = true;
   bool accepted = false;
@@ -50,6 +52,12 @@ std::wstring read_edit_text(HWND edit) {
 
 bool has_non_space(const std::wstring& s) {
   return std::any_of(s.begin(), s.end(), [](wchar_t c) { return !iswspace(c); });
+}
+
+std::wstring resolve_ok_label(const TextPromptState* st, const std::wstring& text) {
+  if (!has_non_space(text) && !st->ok_empty_label.empty()) return st->ok_empty_label;
+  if (!st->ok_label.empty()) return st->ok_label;
+  return L"确定";
 }
 
 LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -108,7 +116,8 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                        reinterpret_cast<HMENU>(102), nullptr, nullptr);
         SendMessageW(act_btn, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
       }
-      st->hwnd_ok = CreateWindowExW(0, L"BUTTON", L"确定",
+      std::wstring init_ok = resolve_ok_label(st, st->value);
+      st->hwnd_ok = CreateWindowExW(0, L"BUTTON", init_ok.c_str(),
                                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
                                     scale_px(252, dpi), btn_y, btn_w, btn_h, hwnd,
                                     reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
@@ -137,8 +146,13 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         ShellExecuteW(hwnd, L"open", st->action_url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         return 0;
       }
-      if (LOWORD(wp) == 101 && HIWORD(wp) == EN_CHANGE && st && !st->allow_empty && st->hwnd_ok) {
-        EnableWindow(st->hwnd_ok, has_non_space(read_edit_text(st->hwnd_edit)) ? TRUE : FALSE);
+      if (LOWORD(wp) == 101 && HIWORD(wp) == EN_CHANGE && st && st->hwnd_ok) {
+        std::wstring cur = read_edit_text(st->hwnd_edit);
+        if (!st->allow_empty) EnableWindow(st->hwnd_ok, has_non_space(cur) ? TRUE : FALSE);
+        if (!st->ok_label.empty() || !st->ok_empty_label.empty()) {
+          std::wstring lbl = resolve_ok_label(st, cur);
+          SetWindowTextW(st->hwnd_ok, lbl.c_str());
+        }
         return 0;
       }
       if (LOWORD(wp) == IDOK && st) {
@@ -228,7 +242,9 @@ bool prompt_text(HWND owner, const std::wstring& title, const std::wstring& labe
                  std::string& value_utf8_out, bool allow_empty,
                  const std::wstring& placeholder,
                  const std::wstring& action_label,
-                 const std::wstring& action_url) {
+                 const std::wstring& action_url,
+                 const std::wstring& ok_label,
+                 const std::wstring& ok_empty_label) {
   static bool registered = false;
   const wchar_t* cls_name = L"MuzikoPromptDialogClass";
   if (!registered) {
@@ -249,6 +265,8 @@ bool prompt_text(HWND owner, const std::wstring& title, const std::wstring& labe
   st.placeholder = placeholder;
   st.action_label = action_label;
   st.action_url = action_url;
+  st.ok_label = ok_label;
+  st.ok_empty_label = ok_empty_label;
   st.multiline = multiline;
   st.allow_empty = allow_empty;
   st.dpi = owner ? GetDpiForWindow(owner) : 96;
@@ -372,15 +390,24 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
      << link_opt(L"qual:high", L"极高", personal.quality == AudioQuality::High) << L"  "
      << link_opt(L"qual:lossless", L"无损", personal.quality == AudioQuality::Lossless) << L"\n"
      << L"用户数据：<a href=\"cmd:export\">导出</a>  <a href=\"cmd:import\">导入</a>  <a href=\"cmd:clear\">清除</a>\n"
-     << L"核心服务：" << mode_str;
+     << L"核心服务：";
   if (is_rem) {
-    ss << L"  <a href=\"cmd:proxy\">" << (personal.force_proxy ? L"代理 开" : L"代理 关") << L"</a>";
+    if (!summary.remote_web_url.empty()) {
+      ss << L"<a href=\"" << utf8_to_wide(summary.remote_web_url) << L"\">" << utf8_to_wide(summary.remote_url) << L" ↗</a>";
+    } else {
+      ss << (summary.remote_url.empty() ? L"远程服务" : utf8_to_wide(summary.remote_url));
+    }
+    if (!summary.remote_error.empty()) {
+      ss << L"（未连接）";
+    } else if (!summary.remote_user.empty()) {
+      ss << L" · " << utf8_to_wide(summary.remote_user);
+    }
   } else {
-    ss << L"  <a href=\"cmd:pick_dir\">切换曲库目录</a>";
+    ss << mode_str << L"  <a href=\"cmd:pick_dir\">切换曲库目录</a>";
   }
   ss << L"\n";
-  if (is_rem && !summary.remote_web_url.empty()) {
-    ss << L"远程网页：<a href=\"" << utf8_to_wide(summary.remote_web_url) << L"\">" << utf8_to_wide(summary.remote_url) << L" ↗</a>\n";
+  if (summary.is_remote()) {
+    ss << L"服务代理：<a href=\"cmd:proxy\">" << (personal.force_proxy ? L"开启" : L"关闭") << L"</a>\n";
   }
   auto vips = summary.vip_sources();
   if (!vips.empty() && summary.remote_user.empty()) {
