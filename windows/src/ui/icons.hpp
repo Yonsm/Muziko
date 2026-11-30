@@ -26,6 +26,9 @@ enum class IconKind : size_t {
   VolMute,
   Plus,
   Close,
+  Music,
+  Podcast,
+  Radio,
   Count
 };
 
@@ -50,6 +53,14 @@ inline void add_poly(ID2D1GeometrySink* s, std::initializer_list<D2D1_POINT_2F> 
   s->BeginFigure(*it++, filled ? D2D1_FIGURE_BEGIN_FILLED : D2D1_FIGURE_BEGIN_HOLLOW);
   for (; it != pts.end(); ++it) s->AddLine(*it);
   s->EndFigure(closed ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
+}
+
+inline void add_circle(ID2D1GeometrySink* s, float cx, float cy, float r) {
+  const D2D1_SIZE_F sz{r, r};
+  s->BeginFigure({cx + r, cy}, D2D1_FIGURE_BEGIN_HOLLOW);
+  s->AddArc({{cx - r, cy}, sz, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+  s->AddArc({{cx + r, cy}, sz, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+  s->EndFigure(D2D1_FIGURE_END_CLOSED);
 }
 
 inline void add_round_rect(ID2D1GeometrySink* s, float x, float y, float w, float h, float r, bool filled) {
@@ -236,6 +247,38 @@ inline IconGlyph create_glyph(ID2D1Factory* f, IconKind k) {
       g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
         add_line(s, 5.5f, 5.5f, 18.5f, 18.5f);
         add_line(s, 18.5f, 5.5f, 5.5f, 18.5f);
+      });
+      break;
+    case IconKind::Music:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_poly(s, {{9.5f, 17.5f}, {9.5f, 5.8f}, {20.0f, 3.8f}, {20.0f, 15.8f}});
+        add_circle(s, 6.8f, 17.5f, 2.7f);
+        add_circle(s, 17.3f, 15.8f, 2.7f);
+      });
+      break;
+    case IconKind::Podcast:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_round_rect(s, 9.0f, 3.0f, 6.0f, 12.0f, 3.0f, false);
+        s->BeginFigure({18.5f, 10.5f}, D2D1_FIGURE_BEGIN_HOLLOW);
+        s->AddLine({18.5f, 12.0f});
+        s->AddArc({{5.5f, 12.0f}, {6.5f, 6.5f}, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+        s->AddLine({5.5f, 10.5f});
+        s->EndFigure(D2D1_FIGURE_END_OPEN);
+        add_line(s, 12.0f, 18.5f, 12.0f, 21.0f);
+      });
+      break;
+    case IconKind::Radio:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_circle(s, 12.0f, 12.0f, 1.8f);
+        for (float r : {5.0f, 9.0f}) {
+          const float d = r * 0.7071f;
+          s->BeginFigure({12.0f - d, 12.0f + d}, D2D1_FIGURE_BEGIN_HOLLOW);
+          s->AddArc({{12.0f - d, 12.0f - d}, {r, r}, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+          s->EndFigure(D2D1_FIGURE_END_OPEN);
+          s->BeginFigure({12.0f + d, 12.0f - d}, D2D1_FIGURE_BEGIN_HOLLOW);
+          s->AddArc({{12.0f + d, 12.0f + d}, {r, r}, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+          s->EndFigure(D2D1_FIGURE_END_OPEN);
+        }
       });
       break;
     default: break;

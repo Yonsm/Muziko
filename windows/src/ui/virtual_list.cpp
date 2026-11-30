@@ -253,7 +253,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     if (bmp) {
       dc->DrawBitmap(bmp, cover_rc);
     } else {
-      draw_cover_placeholder(dc, brush, cover_rc, 6.0f, t.kind, theme);
+      draw_cover_placeholder(dc, brush, icons_, cover_rc, 6.0f, t.kind, theme);
     }
 
     // 标题与副标题（按行懒缓存 UTF-16 宽串，避免惯性滚动每帧重复转换）

@@ -1090,7 +1090,7 @@ void MainWindow::on_paint() {
       if (bmp) {
         dc->DrawBitmap(bmp, cov_rc);
       } else {
-        draw_cover_placeholder(dc, brush, cov_rc, 18.0f, cur_tr ? cur_tr->kind : "", theme_, true);
+        draw_cover_placeholder(dc, brush, dock_.icons(), cov_rc, 18.0f, cur_tr ? cur_tr->kind : "", theme_, true);
       }
       std::wstring t_title = cur_tr ? utf8_to_wide(cur_tr->title) : L"未在播放";
       std::wstring t_sub = cur_tr ? utf8_to_wide(cur_tr->artist) : L"选择曲目、播客或电台开始聆听";

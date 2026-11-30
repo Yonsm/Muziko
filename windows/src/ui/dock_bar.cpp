@@ -201,10 +201,10 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       if (bmp) {
         dc->DrawBitmap(bmp, cov_rc);
       } else {
-        draw_cover_placeholder(dc, brush, cov_rc, 6.0f, cur->kind, theme);
+        draw_cover_placeholder(dc, brush, icons_, cov_rc, 6.0f, cur->kind, theme);
       }
     } else {
-      draw_cover_placeholder(dc, brush, cov_rc, 6.0f, "", theme);
+      draw_cover_placeholder(dc, brush, icons_, cov_rc, 6.0f, "", theme);
     }
 
     float text_left = cov_rc.right + (L.is_narrow ? 8.0f : 10.0f);
