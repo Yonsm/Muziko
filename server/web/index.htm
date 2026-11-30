@@ -190,6 +190,7 @@
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   button, .row, .chip, .tab-btn, a { touch-action: manipulation; }
   html {
+    overflow-x: clip;
     overflow-y: scroll;
     scrollbar-gutter: stable;
   }
@@ -228,6 +229,7 @@
     position: sticky;
     top: 0;
     z-index: 20;
+    overflow-x: clip;
     padding-top: var(--safe-t);
     background: transparent;
     border-bottom: 1px solid transparent;
@@ -782,6 +784,7 @@
     padding: 0 16px;
     padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
     pointer-events: none;
+    transform: translateZ(0);
   }
   .dock {
     width: 100%;
@@ -1407,7 +1410,7 @@
   .dl-err-list { margin: 0; padding-left: 18px; max-height: 38vh; overflow-y: auto; font-size: 13px; color: var(--text-2); line-height: 1.7; }
   .dl-text { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .acc-list { display: flex; flex-direction: column; gap: 8px; max-height: min(60vh, 430px); overflow-y: auto; margin-top: 8px; }
-  .acc-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+  .acc-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
   .acc-row.st-untested { --st: #1d4ed8; --st-bg: rgba(37, 99, 235, 0.13); }
   .acc-row.st-valid    { --st: #15803d; --st-bg: rgba(22, 163, 74, 0.15); }
   .acc-row.st-invalid  { --st: #dc2626; --st-bg: rgba(220, 38, 38, 0.14); }
@@ -1415,16 +1418,14 @@
   [data-theme="obsidian"] .acc-row.st-valid,    [data-theme="slate"] .acc-row.st-valid    { --st: #4ade80; --st-bg: rgba(74, 222, 128, 0.18); }
   [data-theme="obsidian"] .acc-row.st-invalid,  [data-theme="slate"] .acc-row.st-invalid  { --st: #f87171; --st-bg: rgba(248, 113, 113, 0.18); }
   .vip-dot { width: 42px; height: 42px; border-radius: 12px; background: var(--st-bg, var(--divider)); color: var(--st, var(--text-3)); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 750; flex-shrink: 0; transition: background-color 0.2s, color 0.2s; }
-  .acc-main { flex: 1; min-width: 0; }
-  .acc-sub { font-size: 12.5px; font-weight: 600; color: var(--st, var(--text-3)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acc-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+  .acc-row:not(.st-none) .acc-main::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--st); flex-shrink: 0; }
+  .acc-sub { min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.35; color: var(--st, var(--text-3)); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; word-break: break-word; }
   .acc-row.st-none .acc-sub { font-weight: 400; }
-  .acc-row:not(.st-none) .acc-sub::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; margin-right: 6px; }
-  .acc-row .vip-actions { margin-top: 7px; }
 
-  .acc-manual-note { color: var(--accent); font-size: 12.5px; line-height: 1.5; margin-bottom: 4px; }
   .acc-manual-hint { font-size: 12.5px; color: var(--text-2); line-height: 1.55; margin: 4px 0 2px; }
   .acc-manual-hint a { color: var(--accent); text-decoration: none; }
-  .vip-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+  .vip-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; flex-shrink: 0; }
   .vip-quality { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
   .vip-quality > span { font-size: 12.5px; color: var(--text-2); }
   .qual-seg {
@@ -1884,8 +1885,8 @@
       <h3 id="vipModalTitle" data-en="Member login">会员登录</h3>
       <button type="button" class="icon-btn" id="btnVipClose" data-close title="关闭"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-close"/></svg></button>
     </div>
-    <p id="vipModalHint" data-en="Sign in with QR or credentials to unlock VIP tracks and higher audio quality">支持扫码或输入凭据登录各平台会员，解锁 VIP 与高音质</p>
-    <div class="vip-quality">
+    <p id="vipModalHint" data-en="Sign in with QR or Cookie to unlock VIP tracks and higher audio quality">支持扫码或输入凭据登录各平台会员，解锁 VIP 与高音质</p>
+    <div class="vip-quality" id="vipQualityRow">
       <span id="vipQualityLabel" data-en="Quality">音质</span>
       <div class="qual-seg" id="qualityBar" title="在线播放音质" data-en-title="Online audio quality">
         <button type="button" class="qual-btn" data-q="128k" data-en="Standard">标准</button>
@@ -1907,7 +1908,8 @@
     </div>
     <div class="modal-btns" id="vipModalBtns" style="display:none">
       <a class="btn btn-secondary modal-btn-lead" id="btnAccLogin" target="_blank" rel="noopener" style="display:none" data-en="Open login ↗">打开登录页 ↗</a>
-      <button type="button" class="btn btn-secondary modal-btn-lead" id="btnAccQrRefresh" style="display:none" data-en="Refresh QR">刷新二维码</button>
+      <button type="button" class="btn btn-secondary" id="btnAccQrRefresh" style="display:none" data-en="Refresh QR">刷新二维码</button>
+      <button type="button" class="btn btn-secondary modal-btn-lead" id="btnAccQrManual" style="display:none" data-en="Input Cookie">输入凭据</button>
       <button type="button" class="btn btn-secondary" id="btnAccBack" style="display:none" data-en="Back">返回</button>
       <button type="button" class="btn btn-primary" id="btnAccSave" style="display:none" data-en="Save and apply">保存并生效</button>
     </div>
@@ -3313,7 +3315,8 @@
     const isPlaying = !!(cur && cur.url === item.url);
     const key = itemKey(item);
     const vipTag = item.vipTag || '';
-    const vipOn = vipTag ? !!item.vipPlayable : false;
+    const vipSt = vipTag && item.source ? (state.vips || []).find((a) => a.platform === item.source) : null;
+    const vipOn = vipTag ? (!!item.vipPlayable && (!vipSt || (!!vipSt.loggedIn && vipSt.tokenState !== 'invalid'))) : false;
     const row = document.createElement('div');
     row.className = 'row' + (isPlaying ? ' playing' : '');
     row.tabIndex = 0;
@@ -3866,7 +3869,7 @@
     regionPopEl.replaceChildren(frag);
     regionPopEl.classList.add('open');
     placeMenuPop(regionPopEl, anchor);
-    if (activeBtn) activeBtn.scrollIntoView({ block: 'nearest' });
+    if (activeBtn) regionPopEl.scrollTop = Math.max(0, activeBtn.offsetTop - (regionPopEl.clientHeight - activeBtn.offsetHeight) / 2);
   }
 
   const SVG_CHEV = ico('chev-d', 12, 'ico-sm menu-chev');
@@ -5337,7 +5340,7 @@
     return (sourceMetaMap[p] && sourceMetaMap[p].name) || srcNames[p] || String(p || '').toUpperCase();
   }
   function vipStateText(a) {
-    if (!a || !a.loggedIn) return tr('未登录', 'Signed out');
+    if (!a || !a.loggedIn) return tr('未登录', 'Not signed in');
     const st = a.tokenState || 'untested';
     if (st === 'valid') return tr('有效', 'Valid');
     if (st === 'invalid') return tr('已失效', 'Expired');
@@ -5359,7 +5362,7 @@
 
   function renderVipCard() {
     const list = (state.vips && state.vips.length) ? state.vips : vipFallbackList();
-    const logged = list.filter((a) => a.loggedIn);
+    const logged = list.filter((a) => a.loggedIn && a.tokenState !== 'invalid');
     const memberBtn = $('btnVip');
     if (memberBtn) {
       memberBtn.style.display = list.length > 0 ? '' : 'none';
@@ -5383,7 +5386,6 @@
       const row = document.createElement('div');
       row.className = 'acc-row st-' + st;
       const meta = sourceMetaMap[a.platform] || {};
-      const kind = meta.loginMode || 'none';
       const dot = document.createElement('div');
       dot.className = 'vip-dot';
       dot.textContent = (meta.short || vipLabel(a.platform)).slice(0, 2);
@@ -5395,14 +5397,14 @@
         sub.textContent = [a.vipLabel, vipStateText(a), a.nickname, a.tokenReason].filter(Boolean).join(' · ');
       } else if (state.readOnly) {
         sub.textContent = tr('会员凭据由主用户统一管理', 'Managed by primary user');
-      } else if (kind === 'none') {
-        sub.textContent = tr('仅支持搜索，播放自动走其他音源', 'Search only; playback falls back to other sources');
       } else {
         sub.textContent = tr('未登录', 'Not signed in');
       }
       sub.title = sub.textContent;
       main.appendChild(sub);
-      if (!state.readOnly && (kind !== 'none' || a.loggedIn)) {
+      row.appendChild(dot);
+      row.appendChild(main);
+      if (!state.readOnly) {
         const actions = document.createElement('div');
         actions.className = 'vip-actions';
         const addAct = (text, onClick, extraCls) => {
@@ -5413,33 +5415,34 @@
           btn.onclick = onClick;
           actions.appendChild(btn);
         };
-        if (kind !== 'none') {
-          addAct(tr('输入', 'Input'), () => showManualPanel(a.platform));
-          if (meta.supportsQr) addAct(tr('扫码', 'QR'), () => showQrPanel(a.platform));
-        }
+        if (meta.supportsQr) addAct(tr('扫码', 'QR'), () => showQrPanel(a.platform));
+        else addAct(tr('输入', 'Input'), () => showManualPanel(a.platform));
         if (a.loggedIn) addAct(tr('退出', 'Sign out'), () => logoutVip(a.platform), 'btn-danger');
-        main.appendChild(actions);
+        row.appendChild(actions);
       }
-      row.appendChild(dot);
-      row.appendChild(main);
       box.appendChild(row);
     });
   }
 
+  function setVipPane(mode) {
+    const show = (id, on) => { if ($(id)) $(id).style.display = on ? '' : 'none'; };
+    const isList = mode === 'list', isQr = mode === 'qr', isManual = mode === 'manual';
+    show('vipQualityRow', isList); show('accList', isList);
+    show('accQrPanel', isQr); show('accManualPanel', isManual);
+    show('vipModalBtns', !isList); show('btnAccBack', !isList);
+    show('btnAccQrRefresh', isQr); show('btnAccQrManual', isQr);
+    show('btnAccSave', isManual);
+    if (!isManual) show('btnAccLogin', false);
+  }
+
   function showVipList() {
     stopQrPoll();
-    if ($('accList')) $('accList').style.display = '';
-    if ($('accManualPanel')) $('accManualPanel').style.display = 'none';
-    if ($('accQrPanel')) $('accQrPanel').style.display = 'none';
-    if ($('vipModalBtns')) $('vipModalBtns').style.display = 'none';
-    if ($('btnAccLogin')) $('btnAccLogin').style.display = 'none';
-    if ($('btnAccQrRefresh')) $('btnAccQrRefresh').style.display = 'none';
-    if ($('btnAccBack')) $('btnAccBack').style.display = 'none';
-    if ($('btnAccSave')) $('btnAccSave').style.display = 'none';
-    if ($('vipModalTitle')) $('vipModalTitle').textContent = state.readOnly ? tr('会员与音质', 'VIP & quality') : tr('会员登录', 'VIP login');
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    setVipPane('list');
+    if ($('vipModalTitle')) $('vipModalTitle').textContent = state.readOnly ? tr('会员与音质', 'VIP & quality') : tr('会员登录', 'Member login');
     if ($('vipModalHint')) $('vipModalHint').textContent = state.readOnly
-      ? tr('会员凭据由主用户统一管理，当前可查看状态并切换播放音质', 'VIP credentials are managed by the primary user; you can view status and switch audio quality here')
-      : tr('支持扫码或输入凭据登录各平台会员，解锁 VIP 与高音质', 'Sign in with QR or credentials to unlock VIP tracks and higher audio quality');
+      ? tr('会员凭据由主用户统一管理，当前可查看状态并切换播放音质', 'VIP Cookie is managed by the primary user; you can view status and switch audio quality here')
+      : tr('支持扫码或输入凭据登录各平台会员，解锁 VIP 与高音质', 'Sign in with QR or Cookie to unlock VIP tracks and higher audio quality');
     renderVipRows();
   }
 
@@ -5447,14 +5450,7 @@
     stopQrPoll();
     const myGen = ++qrGen;
     qrPlatform = platform;
-    if ($('accList')) $('accList').style.display = 'none';
-    if ($('accManualPanel')) $('accManualPanel').style.display = 'none';
-    if ($('accQrPanel')) $('accQrPanel').style.display = '';
-    if ($('vipModalBtns')) $('vipModalBtns').style.display = '';
-    if ($('btnAccLogin')) $('btnAccLogin').style.display = 'none';
-    if ($('btnAccQrRefresh')) $('btnAccQrRefresh').style.display = '';
-    if ($('btnAccBack')) $('btnAccBack').style.display = '';
-    if ($('btnAccSave')) $('btnAccSave').style.display = 'none';
+    setVipPane('qr');
     if ($('vipModalTitle')) $('vipModalTitle').textContent = tr('扫码登录 · ', 'QR Sign-in · ') + vipLabel(platform);
     if ($('vipModalHint')) $('vipModalHint').textContent = tr('请使用对应的手机 App 扫描下方二维码并确认登录', 'Scan the QR code below with the corresponding mobile app and confirm sign-in');
     const img = $('accQrImg');
@@ -5488,7 +5484,7 @@
           } else if (r.status === 'expired' || r.status === 'failed') {
             stopQrPoll();
             if (st) st.textContent = r.status === 'failed'
-              ? (r.message || tr('扫码受限，请改用输入凭据', 'QR login blocked — use Enter Credentials'))
+              ? (r.message || tr('扫码受限，请改用输入凭据', 'QR login blocked — use Input Cookie'))
               : tr('二维码已过期，请点击刷新二维码', 'QR code expired — tap Refresh QR');
           } else if (r.status === 'ok') {
             stopQrPoll();
@@ -5503,20 +5499,17 @@
         }
       }, 2000);
     } catch (err) {
-      if (myGen === qrGen && st) st.textContent = err.message || tr('获取二维码失败', 'Failed to load QR code');
+      if (myGen === qrGen) {
+        if (img && img.getAttribute('src')) img.style.opacity = '1';
+        if (st) st.textContent = err.message || tr('获取二维码失败', 'Failed to load QR code');
+      }
     }
   }
 
-  function showManualPanel(platform, note) {
+  function showManualPanel(platform) {
     stopQrPoll();
     manualPlatform = platform;
-    if ($('accList')) $('accList').style.display = 'none';
-    if ($('accQrPanel')) $('accQrPanel').style.display = 'none';
-    if ($('btnAccQrRefresh')) $('btnAccQrRefresh').style.display = 'none';
-    if ($('accManualPanel')) $('accManualPanel').style.display = '';
-    if ($('vipModalBtns')) $('vipModalBtns').style.display = '';
-    if ($('btnAccBack')) $('btnAccBack').style.display = '';
-    if ($('btnAccSave')) $('btnAccSave').style.display = '';
+    setVipPane('manual');
     const url = (sourceMetaMap[platform] && sourceMetaMap[platform].loginUrl) || '';
     const loginBtn = $('btnAccLogin');
     if (loginBtn) {
@@ -5524,21 +5517,9 @@
       else { loginBtn.removeAttribute('href'); loginBtn.style.display = 'none'; }
     }
     if ($('accCookieInput')) $('accCookieInput').value = '';
-    if ($('vipModalTitle')) $('vipModalTitle').textContent = tr('输入凭据 · ', 'Enter Credentials · ') + vipLabel(platform);
-    if ($('vipModalHint')) $('vipModalHint').textContent = tr('凭据保存在服务端，不随个人数据导出', 'Credentials are stored on the server and excluded from personal exports');
-    const hint = $('accManualHint');
-    if (hint) {
-      hint.innerHTML = '';
-      if (note) {
-        const warn = document.createElement('div');
-        warn.className = 'acc-manual-note';
-        warn.textContent = note;
-        hint.appendChild(warn);
-      }
-      const text = document.createElement('span');
-      text.textContent = (sourceMetaMap[platform] && sourceMetaMap[platform].manualHint) || '';
-      hint.appendChild(text);
-    }
+    if ($('vipModalTitle')) $('vipModalTitle').textContent = tr('输入凭据 · ', 'Input Cookie · ') + vipLabel(platform);
+    if ($('vipModalHint')) $('vipModalHint').textContent = tr('凭据保存在服务端，不随个人数据导出', 'Cookie is stored on the server and excluded from personal exports');
+    if ($('accManualHint')) $('accManualHint').textContent = (sourceMetaMap[platform] && sourceMetaMap[platform].manualHint) || '';
     setTimeout(() => $('accCookieInput') && $('accCookieInput').focus(), 50);
   }
 
@@ -6421,6 +6402,7 @@
   };
   $('btnAccBack').onclick = showVipList;
   if ($('btnAccQrRefresh')) $('btnAccQrRefresh').onclick = () => { if (qrPlatform) showQrPanel(qrPlatform); };
+  if ($('btnAccQrManual')) $('btnAccQrManual').onclick = () => { if (qrPlatform) showManualPanel(qrPlatform); };
   $('btnAccSave').onclick = saveManualCookie;
 
   const API_ENDPOINTS = [
