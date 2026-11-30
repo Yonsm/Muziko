@@ -85,8 +85,6 @@ class PlayerActivity : Activity() {
     private var features = ServerFeatures()
     private var connected = false
     private var bootGen = 0
-    private var bootConnecting = false
-    private var bootSlowRunnable: Runnable? = null
     private var remoteOfflineError: String? = null
     private var pendingIncomingAudioUris: List<Uri> = emptyList()
 
@@ -114,10 +112,9 @@ class PlayerActivity : Activity() {
     private var selectedLocalDir = ""
     private var localQueryText = ""
     private var localScanning = false
-    private var localScanSince = 0L
-    private var localScanBarActive = false
-    private var listLoadingBarActive = false
-    private var localScanHideRunnable: Runnable? = null
+    private var sweepBarActive = false
+    private var sweepPending: Runnable? = null
+    private var sweepShownAt = 0L
     private var localScanAnim: ValueAnimator? = null
     private var localTotal = 0
     private var localRawOffset = 0
@@ -150,6 +147,7 @@ class PlayerActivity : Activity() {
     private var radioSearchResults: List<TrackItem> = emptyList()
     private var radioSearchMode = false
     private var radioLoading = false
+    private var radioError: String? = null
     private var radioReqRev = 0
     private var activeRadioReq: RequestIdentity? = null
     private var selectedRadioCat = ""
@@ -216,10 +214,10 @@ class PlayerActivity : Activity() {
     private lateinit var chipsContainer: LinearLayout
     private lateinit var cardsScroll: HorizontalScrollView
     private lateinit var cardsContainer: LinearLayout
-    private lateinit var statusNoticeBar: LinearLayout
-    private lateinit var statusNoticeTv: TextView
-    private lateinit var statusRetryBtn: TextView
-    private lateinit var statusSwitchCoreBtn: TextView
+    private lateinit var slowNoticeOverlay: LinearLayout
+    private lateinit var slowNoticeTv: TextView
+    private lateinit var slowCancelBtn: TextView
+    private var activeToast: Toast? = null
 
     private lateinit var listCardWrap: FrameLayout
     private lateinit var listScanBar: View
@@ -435,7 +433,7 @@ class PlayerActivity : Activity() {
         applyTheme()
         applyCompactLayoutForOrientation()
         refreshPersonalStateFromStore()
-        userStore.lastLoadWarning?.let { toast(it) }
+        userStore.lastLoadWarning?.let { toast(it, isError = true) }
 
         val svcIntent = Intent(this, PlayerService::class.java)
         try { startService(svcIntent) } catch (_: Throwable) {}
@@ -585,10 +583,10 @@ class PlayerActivity : Activity() {
         if (::miniPlayBtn.isInitialized) syncBreathing(miniPlayBtn, false)
         localScanAnim?.cancel()
         localScanAnim = null
-        localScanHideRunnable = null
+        sweepPending = null
+        activeToast?.cancel(); activeToast = null
         localScanPollRunnable = null
         slowLoadRunnable = null
-        bootSlowRunnable = null
         main.removeCallbacksAndMessages(null)
         invalidateAllRequests()
         io.shutdownNow()
@@ -707,7 +705,7 @@ class PlayerActivity : Activity() {
                 EmbeddedCore.open(this, EmbeddedCore.musicDir(this))
                 main.post { connectAndLoad() }
             } catch (e: Throwable) {
-                main.post { toast(tr("音频服务启动失败：${e.message}", "Core start failed: ${e.message}")) }
+                main.post { toast(tr("音频服务启动失败：${e.message}", "Core start failed: ${e.message}"), isError = true) }
             }
         }
     }
@@ -751,7 +749,7 @@ class PlayerActivity : Activity() {
             allowEmpty = true
         ) { input ->
             applyRemoteServer(input) { err ->
-                if (err != null) toast(err)
+                if (err != null) toast(err, isError = true)
                 else if (aboutDialog?.isShowing == true) showAboutDialog(animate = false)
             }
         }
@@ -824,29 +822,9 @@ class PlayerActivity : Activity() {
         toast(tr("音源配置已更新", "Sources updated"))
     }
 
-    private fun beginBootConnect() {
-        bootSlowRunnable?.let { main.removeCallbacks(it) }
-        bootConnecting = false
-        val r = Runnable {
-            if (!isUiAlive()) return@Runnable
-            bootConnecting = true
-            updateScanBarVisibility()
-        }
-        bootSlowRunnable = r
-        main.postDelayed(r, 3000L)
-    }
+    private fun beginBootConnect() { syncSweepBar(true) }
+    private fun endBootConnect() { syncSweepBar(false) }
 
-    private fun endBootConnect() {
-        bootSlowRunnable?.let { main.removeCallbacks(it) }
-        bootSlowRunnable = null
-        if (bootConnecting) {
-            bootConnecting = false
-            updateScanBarVisibility()
-        }
-    }
-
-    private fun remoteHostLabel(): String =
-        features.remoteUrl.removePrefix("https://").removePrefix("http://").substringBefore("/").ifEmpty { tr("远程服务", "remote server") }
 
     private fun noteRemoteError(err: Throwable?) {
         if (!features.isRemote) return
@@ -916,7 +894,7 @@ class PlayerActivity : Activity() {
                         remoteOfflineError = e.message ?: tr("连接失败", "Connection failed")
                         renderActiveTab()
                     } else {
-                        toast(tr("音频服务连接异常：${e.message}", "Core connection error: ${e.message}"))
+                        toast(tr("音频服务连接异常：${e.message}", "Core connection error: ${e.message}"), isError = true)
                     }
                 }
             }
@@ -1101,7 +1079,10 @@ class PlayerActivity : Activity() {
         }
         headerBar.addView(headerActionsBox)
         headerDivider = View(this).apply { visibility = View.INVISIBLE }
-        headerWrap.addView(headerBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val headerRowWrap = FrameLayout(this).apply {
+            addView(headerBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        headerWrap.addView(headerRowWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         headerWrap.addView(headerDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
         // 搜索栏（左侧支持自适应源/目录胶囊，三段统一高度 46dp）
@@ -1219,52 +1200,7 @@ class PlayerActivity : Activity() {
 
 
 
-        // 加载中 / 失败重试提示条
-        statusNoticeBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            visibility = View.GONE
-        }
-        statusNoticeTv = TextView(this).apply { textSize = 12.5f }
-        statusRetryBtn = TextView(this).apply {
-            text = tr("重试", "Retry")
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            minHeight = dp(32)
-            isFocusable = true
-            setPadding(dp(12), 0, dp(12), 0)
-            setOnClickListener {
-                if (remoteOfflineError != null) {
-                    connectAndLoad()
-                    return@setOnClickListener
-                }
-                when (activeTab) {
-                    "online" -> if (activeBoardId.isNotEmpty()) loadBoard(activeBoardId) else ensureTabLoaded("online", force = true)
-                    "library" -> loadLocalPage(reset = true)
-                    "podcast" -> if (podcastInEpisodes && selectedPodcast != null) enterPodcastChannel(selectedPodcast!!) else loadPodcastBoard(activePodcastBoardId)
-                    "radio" -> loadRadioBoard(activeRadioBoardId)
-                }
-            }
-        }
-        statusSwitchCoreBtn = TextView(this).apply {
-            text = tr("切回内置", "Built-in")
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            minHeight = dp(32)
-            isFocusable = true
-            visibility = View.GONE
-            setPadding(dp(11), 0, dp(11), 0)
-            setOnClickListener { applyRemoteServer("") }
-        }
-        statusNoticeBar.addView(statusNoticeTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        statusNoticeBar.addView(statusRetryBtn)
-        statusNoticeBar.addView(statusSwitchCoreBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) })
-        listHeaderBox.addView(statusNoticeBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            leftMargin = dp(2); rightMargin = dp(2); bottomMargin = dp(8)
-        })
+
 
         // 全屏滚动容器：搜索栏与胶囊随内容一起滚动，内容可渗过顶栏与底部 Dock（对齐 macOS/Web）
         listCardWrap = FrameLayout(this)
@@ -1327,8 +1263,22 @@ class PlayerActivity : Activity() {
         rootLayout.addView(listCardWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         // 顶部半透明导航栏（叠加在滚动区上方）
-        headerWrap.addView(listScanBar, LinearLayout.LayoutParams(dp(120), dp(2)))
+        headerRowWrap.addView(listScanBar, FrameLayout.LayoutParams(dp(120), dp(2), Gravity.BOTTOM))
         rootLayout.addView(headerWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+
+        // 覆盖式慢加载浮条（零视觉跳动）
+        slowNoticeTv = TextView(this).apply { textSize = 12.5f; text = tr("网络较慢", "Slow") }
+        slowCancelBtn = TextView(this).apply {
+            text = tr("取消", "Cancel"); textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            minHeight = dp(28); setPadding(dp(10), 0, dp(10), 0); isFocusable = true; setOnClickListener { cancelActiveTabLoading() }
+        }
+        slowNoticeOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(6), dp(8), dp(6)); elevation = dp(6).toFloat(); visibility = View.GONE
+            addView(slowNoticeTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+            addView(slowCancelBtn)
+        }
+        headerRowWrap.addView(slowNoticeOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
 
         // 底部悬浮 Dock（叠加在滚动区上方）
         dockWrap = LinearLayout(this).apply {
@@ -1560,12 +1510,9 @@ class PlayerActivity : Activity() {
         chipsScroll.setBackgroundColor(Color.TRANSPARENT)
         cardsScroll.setBackgroundColor(Color.TRANSPARENT)
 
-        statusNoticeBar.background = cardBorderBg(th.card, th.line, dp(14))
-        statusNoticeTv.setTextColor(th.text2)
-        statusRetryBtn.setTextColor(th.accentFg)
-        statusRetryBtn.background = focusableBg(th.accent, dp(16), th.text)
-        statusSwitchCoreBtn.setTextColor(th.text)
-        statusSwitchCoreBtn.background = focusableBorderBg(th.bg, th.line, dp(16), th.accent)
+        slowNoticeOverlay.background = cardBorderBg(th.card, th.lineStrong, dp(999))
+        slowNoticeTv.setTextColor(th.text2)
+        slowCancelBtn.background = cardBorderBg(th.card, th.line, dp(999)); slowCancelBtn.setTextColor(th.text)
 
         listCardWrap.setBackgroundColor(Color.TRANSPARENT)
         listScanBar.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, th.accent, Color.TRANSPARENT))
@@ -1856,23 +1803,25 @@ class PlayerActivity : Activity() {
 
     private var slowLoadRunnable: Runnable? = null
 
+    private fun cancelActiveTabLoading() {
+        slowLoadRunnable?.let { main.removeCallbacks(it) }; slowLoadRunnable = null
+        slowNoticeOverlay.visibility = View.GONE
+        when (activeTab) {
+            "online" -> { invalidateOnlineRequests(); renderOnlineTab() }
+            "podcast" -> { invalidatePodcastRequests(); renderPodcastTab() }
+            "radio" -> { invalidateRadioRequests(); renderRadioTab() }
+        }
+    }
+
     private fun syncListLoadingVisual(loading: Boolean, hasContent: Boolean, hasError: Boolean) {
-        slowLoadRunnable?.let { main.removeCallbacks(it) }
-        slowLoadRunnable = null
+        slowLoadRunnable?.let { main.removeCallbacks(it) }; slowLoadRunnable = null
+        slowNoticeOverlay.visibility = View.GONE
         val networkTab = activeTab == "online" || activeTab == "podcast" || activeTab == "radio"
-        listLoadingBarActive = networkTab && loading && !hasError
-        updateScanBarVisibility()
+        syncSweepBar(networkTab && loading && !hasError)
         trackListView.animate().alpha(if (networkTab && loading && hasContent) 0.48f else 1f).setDuration(160).start()
         if (networkTab && loading && !hasError) {
             val scheduledTab = activeTab
-            val r = Runnable {
-                if (!isUiAlive() || activeTab != scheduledTab) return@Runnable
-                statusNoticeBar.visibility = View.VISIBLE
-                statusNoticeTv.text = tr("网络较慢，仍在加载...", "Slow network, still loading...")
-                statusRetryBtn.visibility = View.VISIBLE
-            }
-            slowLoadRunnable = r
-            main.postDelayed(r, 2600)
+            slowLoadRunnable = Runnable { if (isUiAlive() && activeTab == scheduledTab) slowNoticeOverlay.visibility = View.VISIBLE }.also { main.postDelayed(it, 5000) }
         }
     }
 
@@ -1904,8 +1853,24 @@ class PlayerActivity : Activity() {
         if (searchEt.text.toString() != q) setSearchTextSilently(q)
     }
 
+    private fun syncSweepBar(on: Boolean) {
+        sweepPending?.let(main::removeCallbacks); sweepPending = null
+        if (on) {
+            if (sweepShownAt > 0L) { sweepBarActive = true; updateScanBarVisibility(); return }
+            sweepPending = Runnable { sweepPending = null; sweepShownAt = SystemClock.uptimeMillis(); sweepBarActive = true; updateScanBarVisibility() }.also { main.postDelayed(it, 1000L) }
+        } else if (sweepShownAt == 0L) {
+            sweepBarActive = false; updateScanBarVisibility()
+        } else {
+            val wait = (1000L - (SystemClock.uptimeMillis() - sweepShownAt)).coerceAtLeast(0L)
+            sweepShownAt = 0L
+            if (wait <= 0L) { sweepBarActive = false; updateScanBarVisibility() }
+            else sweepPending = Runnable { sweepPending = null; sweepBarActive = false; updateScanBarVisibility() }.also { main.postDelayed(it, wait) }
+        }
+    }
+    private fun syncLocalScanBar(on: Boolean) { if (activeTab == "library") syncSweepBar(on) }
+
     private fun updateScanBarVisibility() {
-        val show = bootConnecting || listLoadingBarActive || (activeTab == "library" && localScanBarActive)
+        val show = sweepBarActive
         listScanBar.visibility = if (show) View.VISIBLE else View.INVISIBLE
         if (!show) { localScanAnim?.cancel(); return }
         val anim = localScanAnim ?: ValueAnimator.ofFloat(0f, 1f).apply {
@@ -1918,18 +1883,6 @@ class PlayerActivity : Activity() {
             }
         }.also { localScanAnim = it }
         if (!anim.isStarted) anim.start()
-    }
-
-    private fun syncLocalScanBar(on: Boolean) {
-        if (on) {
-            localScanHideRunnable?.let(main::removeCallbacks); localScanHideRunnable = null
-            if (localScanSince == 0L) localScanSince = SystemClock.uptimeMillis()
-            localScanBarActive = true; updateScanBarVisibility(); return
-        }
-        if (localScanSince == 0L) return
-        val wait = (1000L - (SystemClock.uptimeMillis() - localScanSince)).coerceAtLeast(0L)
-        localScanSince = 0L; localScanHideRunnable?.let(main::removeCallbacks)
-        localScanHideRunnable = Runnable { localScanHideRunnable = null; localScanBarActive = false; updateScanBarVisibility() }.also { main.postDelayed(it, wait) }
     }
 
     private fun hideKeyboard() {
@@ -1946,6 +1899,12 @@ class PlayerActivity : Activity() {
         hideKeyboard()
         val sameTab = activeTab == tab
         activeTab = tab
+        if (!sameTab) {
+            slowLoadRunnable?.let(main::removeCallbacks); slowLoadRunnable = null; slowNoticeOverlay.visibility = View.GONE
+            sweepPending?.let(main::removeCallbacks); sweepPending = null; sweepShownAt = 0L; sweepBarActive = false
+            updateScanBarVisibility()
+            if (tab == "library" && localScanning) syncSweepBar(true)
+        }
         if (tab == "mine") {
             val keepCustom = mineMode.startsWith("playlist:") &&
                 playlists.any { it.id == mineMode.removePrefix("playlist:") }
@@ -1979,17 +1938,14 @@ class PlayerActivity : Activity() {
 
     private fun renderActiveTab() {
         val isMine = activeTab == "mine"
-        slowLoadRunnable?.let { main.removeCallbacks(it) }
-        slowLoadRunnable = null
-        listLoadingBarActive = false
+        slowLoadRunnable?.let { main.removeCallbacks(it) }; slowLoadRunnable = null; slowNoticeOverlay.visibility = View.GONE
+        if (!(activeTab == "library" && localScanning)) sweepBarActive = false
         trackListView.animate().cancel()
         trackListView.alpha = 1f
         searchBarBox.visibility = if (isMine) View.GONE else View.VISIBLE
         searchLeftSlot.removeAllViews()
         searchLeftSlot.visibility = View.GONE
         chipsScroll.visibility = View.VISIBLE
-        statusNoticeBar.visibility = View.GONE
-        statusSwitchCoreBtn.visibility = View.GONE
         activePlaylistIdForRows = null
 
         when (activeTab) {
@@ -1998,12 +1954,6 @@ class PlayerActivity : Activity() {
             "podcast" -> renderPodcastTab()
             "radio" -> renderRadioTab()
             "mine" -> renderMineTab()
-        }
-        if (remoteOfflineError != null && features.isRemote) {
-            statusNoticeBar.visibility = View.VISIBLE
-            statusNoticeTv.text = tr("无法连接远程服务（${remoteHostLabel()}）", "Cannot reach remote server (${remoteHostLabel()})")
-            statusRetryBtn.visibility = View.VISIBLE
-            statusSwitchCoreBtn.visibility = View.VISIBLE
         }
         updateScanBarVisibility()
         updateHeaderActions()
@@ -2063,11 +2013,6 @@ class PlayerActivity : Activity() {
             cardsScroll.visibility = View.GONE
         }
 
-        if (boardError != null && onlineTracks.isEmpty()) {
-            statusNoticeBar.visibility = View.VISIBLE
-            statusNoticeTv.text = tr("榜单加载失败：${boardError}", "Failed to load chart: ${boardError}")
-            statusRetryBtn.visibility = View.VISIBLE
-        }
         syncListLoadingVisual(boardLoading, onlineTracks.isNotEmpty(), boardError != null && onlineTracks.isEmpty())
 
         displayedTracks = onlineTracks
@@ -2137,7 +2082,7 @@ class PlayerActivity : Activity() {
                     if (features.isRemote) {
                         noteRemoteError(e)
                     } else {
-                        toast(tr("加载本地曲库失败：${e.message}", "Failed to load library: ${e.message}"))
+                        toast(tr("加载本地曲库失败：${e.message}", "Failed to load library: ${e.message}"), isError = true)
                         if (activeTab == "library") renderLibraryTab()
                     }
                 }
@@ -2163,7 +2108,7 @@ class PlayerActivity : Activity() {
                     if (!isUiAlive()) return@post
                     localScanning = false
                     syncLocalScanBar(false)
-                    toast(tr("重扫失败：${e.message}", "Rescan failed: ${e.message}"))
+                    toast(tr("重扫失败：${e.message}", "Rescan failed: ${e.message}"), isError = true)
                     renderLibraryTab()
                 }
             }
@@ -2246,11 +2191,6 @@ class PlayerActivity : Activity() {
                 podcastEpisodes.filter { ep -> !isPodcastEpisodeFinished(ep) }
             } else podcastEpisodes
             displayedTracks = filtered
-            if (podcastError != null && filtered.isEmpty()) {
-                statusNoticeBar.visibility = View.VISIBLE
-                statusNoticeTv.text = tr("加载单集失败：${podcastError}", "Failed to load episodes: ${podcastError}")
-                statusRetryBtn.visibility = View.VISIBLE
-            }
             syncListLoadingVisual(podcastLoading, filtered.isNotEmpty(), podcastError != null && filtered.isEmpty())
             updateHeaderActions()
             updateEmptyHint(if (podcastLoading) tr("正在加载单集...", "Loading episodes...") else if (podcastError != null) tr("加载单集失败：${podcastError}", "Failed to load episodes: ${podcastError}") else if (podcastUnheardOnly) tr("暂无未听节目", "No unplayed episodes") else tr("暂无播客单集", "No episodes available"))
@@ -2350,6 +2290,7 @@ class PlayerActivity : Activity() {
         }
         updateHeaderActions()
         val empty = displayedPodcastFeeds.isEmpty()
+        syncListLoadingVisual(podcastLoading, !empty, podcastError != null && empty)
         emptyHintTv.text = if (podcastLoading) tr("正在加载播客榜单...", "Loading podcasts...") else tr("暂无播客频道，可输入关键词搜索", "No podcasts — search by keyword")
         emptyActionBtn.visibility = View.GONE
         emptyHintBox.visibility = if (empty) View.VISIBLE else View.GONE
@@ -2476,6 +2417,7 @@ class PlayerActivity : Activity() {
             }
         }
         updateHeaderActions()
+        syncListLoadingVisual(radioLoading, displayedTracks.isNotEmpty(), radioError != null && displayedTracks.isEmpty())
         updateEmptyHint(if (radioLoading) tr("正在加载电台榜单...", "Loading radio stations...") else tr("暂无匹配电台，输入关键词点击「搜索」可在线发现", "No matching stations — search to discover online"))
         trackAdapter.notifyDataSetChanged()
     }
@@ -3124,7 +3066,7 @@ class PlayerActivity : Activity() {
                                     showVipDialog()
                                 }
                             } catch (e: Throwable) {
-                                main.post { toast(e.message ?: tr("退出失败", "Sign out failed")) }
+                                main.post { toast(e.message ?: tr("退出失败", "Sign out failed"), isError = true) }
                             }
                         }
                     }
@@ -3376,7 +3318,7 @@ class PlayerActivity : Activity() {
                 } catch (e: Throwable) {
                     main.post {
                         captured = false
-                        toast(tr("保存凭据失败：${e.message}", "Failed to save credentials: ${e.message}"))
+                        toast(tr("保存凭据失败：${e.message}", "Failed to save credentials: ${e.message}"), isError = true)
                     }
                 }
             }
@@ -3530,9 +3472,12 @@ class PlayerActivity : Activity() {
                         main.post {
                             if (!isOnlineRequestActive(req)) return@post
                             boardLoading = false
+                            boardError = e.message ?: tr("搜索失败", "Search failed")
                             noteRemoteError(e)
-                            toast(tr("搜索失败：${e.message}", "Search failed: ${e.message}"))
-                            if (activeTab == "online") renderOnlineTab()
+                            if (activeTab == "online") {
+                                if (onlineTracks.isNotEmpty()) toast(boardError!!, isError = true)
+                                renderOnlineTab()
+                            }
                         }
                     }
                 }
@@ -3594,9 +3539,9 @@ class PlayerActivity : Activity() {
                         main.post {
                             if (!isPodcastRequestActive(req)) return@post
                             podcastLoading = false
+                            podcastError = e.message ?: tr("加载失败", "Load failed")
                             noteRemoteError(e)
                             if (activeTab == "podcast") renderPodcastTab()
-                            toast(tr("操作失败：${e.message}", "Failed: ${e.message}"))
                         }
                     }
                 }
@@ -3653,9 +3598,12 @@ class PlayerActivity : Activity() {
                         main.post {
                             if (!isRadioRequestActive(req)) return@post
                             radioLoading = false
+                            radioError = e.message ?: tr("加载失败", "Load failed")
                             noteRemoteError(e)
-                            if (activeTab == "radio") renderRadioTab()
-                            toast(tr("操作失败：${e.message}", "Failed: ${e.message}"))
+                            if (activeTab == "radio") {
+                                if (displayedTracks.isNotEmpty()) toast(radioError!!, isError = true)
+                                renderRadioTab()
+                            }
                         }
                     }
                 }
@@ -3700,7 +3648,10 @@ class PlayerActivity : Activity() {
                     boardHasMore = false
                     boardError = e.message ?: tr("加载失败", "Load failed")
                     noteRemoteError(e)
-                    if (activeTab == "online") renderOnlineTab()
+                    if (activeTab == "online") {
+                        if (onlineTracks.isNotEmpty()) toast(boardError!!, isError = true)
+                        renderOnlineTab()
+                    }
                 }
             }
         }
@@ -3732,7 +3683,7 @@ class PlayerActivity : Activity() {
                 main.post {
                     if (!isOnlineRequestActive(baseReq)) return@post
                     boardLoadingMore = false
-                    toast(tr("加载更多榜单失败：${e.message}", "Failed to load more: ${e.message}"))
+                    toast(tr("加载更多榜单失败：${e.message}", "Failed to load more: ${e.message}"), isError = true)
                 }
             }
         }
@@ -3768,7 +3719,7 @@ class PlayerActivity : Activity() {
 
     private fun recordSearchHistory(query: String) {
         userStore.recordSearch(query).onFailure {
-            toast(tr("保存搜索历史失败：${it.message}", "Failed to save search history: ${it.message}"))
+            toast(tr("保存搜索历史失败：${it.message}", "Failed to save search history: ${it.message}"), isError = true)
         }
     }
 
@@ -3784,7 +3735,7 @@ class PlayerActivity : Activity() {
             "podcast" -> userStore.clearPodcastHistory()
             "radio" -> userStore.clearRadioHistory()
             else -> userStore.clearSearchHistory().onFailure {
-                toast(tr("清空搜索历史失败：${it.message}", "Failed to clear search history: ${it.message}"))
+                toast(tr("清空搜索历史失败：${it.message}", "Failed to clear search history: ${it.message}"), isError = true)
             }
         }
     }
@@ -3818,7 +3769,7 @@ class PlayerActivity : Activity() {
             .onSuccess { nowSubscribed ->
                 toast(if (nowSubscribed) tr("已收藏播客：${feed.name}", "Saved podcast: ${feed.name}") else tr("已取消收藏：${feed.name}", "Removed podcast: ${feed.name}"))
             }
-            .onFailure { e -> toast(tr("保存订阅失败：${e.message}", "Failed to save subscription: ${e.message}")) }
+            .onFailure { e -> toast(tr("保存订阅失败：${e.message}", "Failed to save subscription: ${e.message}"), isError = true) }
         if (activePodcastBoardId == "mine" && !podcastInEpisodes) {
             podcastListFeeds = myPodcastFeeds()
         }
@@ -3847,6 +3798,7 @@ class PlayerActivity : Activity() {
         }
         val req = beginPodcastRequest("board", "", podcastSourceMode, genreId)
         podcastLoading = true
+        podcastError = null
         podcastListFeeds = emptyList()
         renderPodcastTab()
         runIo {
@@ -3855,6 +3807,7 @@ class PlayerActivity : Activity() {
                 main.post {
                     if (!isPodcastRequestActive(req)) return@post
                     podcastLoading = false
+                    podcastError = null
                     if (res.boards.isNotEmpty()) podcastBoards = res.boards
                     podcastListFeeds = res.feeds
                     if (activeTab == "podcast" && !podcastInEpisodes) renderPodcastTab()
@@ -3863,9 +3816,12 @@ class PlayerActivity : Activity() {
                 main.post {
                     if (!isPodcastRequestActive(req)) return@post
                     podcastLoading = false
+                    podcastError = e.message ?: tr("加载失败", "Load failed")
                     noteRemoteError(e)
-                    toast(tr("加载播客榜单失败：${e.message}", "Failed to load podcasts: ${e.message}"))
-                    if (activeTab == "podcast" && !podcastInEpisodes) renderPodcastTab()
+                    if (activeTab == "podcast" && !podcastInEpisodes) {
+                        if (podcastListFeeds.isNotEmpty()) toast(podcastError!!, isError = true)
+                        renderPodcastTab()
+                    }
                 }
             }
         }
@@ -4013,7 +3969,7 @@ class PlayerActivity : Activity() {
                     val label = if (track.kind == "radio") tr("电台", " radio") else ""
                     toast(if (nowFav) tr("已收藏${label}：${track.title}", "Favorited${label}: ${track.title}") else tr("已取消收藏${label}：${track.title}", "Removed favorite${label}: ${track.title}"))
                 }.onFailure { e ->
-                    toast(tr("保存收藏失败：${e.message}", "Favorite failed: ${e.message}"))
+                    toast(tr("保存收藏失败：${e.message}", "Favorite failed: ${e.message}"), isError = true)
                 }
             }
         }
@@ -4075,7 +4031,7 @@ class PlayerActivity : Activity() {
                     }
                 } catch (e: Throwable) {
                     main.post {
-                        toast(tr("删除失败：${e.message}", "Delete failed: ${e.message}"))
+                        toast(tr("删除失败：${e.message}", "Delete failed: ${e.message}"), isError = true)
                     }
                 }
             }
@@ -4313,7 +4269,7 @@ class PlayerActivity : Activity() {
                     val res = userStore.removeFromPlaylist(plId, item.key)
                     main.post {
                         res.onSuccess { toast(tr("已从歌单移出：${item.title}", "Removed from playlist: ${item.title}")) }
-                            .onFailure { e -> toast(tr("移出失败：${e.message}", "Remove failed: ${e.message}")) }
+                            .onFailure { e -> toast(tr("移出失败：${e.message}", "Remove failed: ${e.message}"), isError = true) }
                     }
                 }
             }
@@ -4328,7 +4284,7 @@ class PlayerActivity : Activity() {
                 userStore.createPlaylist(name).onSuccess { pl ->
                     userStore.addToPlaylist(pl.id, track)
                     main.post { toast(tr("已加入歌单：${pl.name}", "Added to playlist: ${pl.name}")) }
-                }.onFailure { e -> main.post { toast(tr("创建歌单失败：${e.message}", "Failed to create playlist: ${e.message}")) } }
+                }.onFailure { e -> main.post { toast(tr("创建歌单失败：${e.message}", "Failed to create playlist: ${e.message}"), isError = true) } }
             }
         }
     }
@@ -4364,7 +4320,7 @@ class PlayerActivity : Activity() {
                         val res = userStore.addToPlaylist(pl.id, track)
                         main.post {
                             res.onSuccess { toast(tr("已加入歌单：${pl.name}", "Added to playlist: ${pl.name}")) }
-                                .onFailure { e -> toast(tr("添加到歌单失败：${e.message}", "Failed to add: ${e.message}")) }
+                                .onFailure { e -> toast(tr("添加到歌单失败：${e.message}", "Failed to add: ${e.message}"), isError = true) }
                         }
                     }
                 }
@@ -4402,7 +4358,7 @@ class PlayerActivity : Activity() {
                     mineMode = "playlist:${pl.id}"
                     if (activeTab == "mine") renderMineTab()
                     toast(tr("已创建歌单：${pl.name}", "Created playlist: ${pl.name}"))
-                }.onFailure { e -> toast(tr("创建歌单失败：${e.message}", "Failed to create playlist: ${e.message}")) }
+                }.onFailure { e -> toast(tr("创建歌单失败：${e.message}", "Failed to create playlist: ${e.message}"), isError = true) }
             }
         }
     }
@@ -4418,7 +4374,7 @@ class PlayerActivity : Activity() {
         runIo {
             val res = userStore.renamePlaylist(pl.id, next)
             main.post {
-                res.onSuccess { toast(tr("已重命名为：$it", "Renamed to: $it")) }.onFailure { e -> toast(tr("重命名失败：${e.message}", "Rename failed: ${e.message}")) }
+                res.onSuccess { toast(tr("已重命名为：$it", "Renamed to: $it")) }.onFailure { e -> toast(tr("重命名失败：${e.message}", "Rename failed: ${e.message}"), isError = true) }
             }
         }
     }
@@ -4428,7 +4384,7 @@ class PlayerActivity : Activity() {
         runIo {
             val res = userStore.deletePlaylist(pl.id)
             main.post {
-                res.onSuccess { toast(tr("已删除歌单", "Playlist deleted")) }.onFailure { e -> toast(tr("删除歌单失败：${e.message}", "Delete failed: ${e.message}")) }
+                res.onSuccess { toast(tr("已删除歌单", "Playlist deleted")) }.onFailure { e -> toast(tr("删除歌单失败：${e.message}", "Delete failed: ${e.message}"), isError = true) }
             }
         }
     }
@@ -4558,7 +4514,7 @@ class PlayerActivity : Activity() {
                 if (skipped > 0) parts.add(tr("已存在 $skipped 首", "$skipped existing"))
                 if (fail > 0) parts.add(tr("失败 $fail 首", "$fail failed"))
                 val base = if (parts.size == 1 && skipped == 1) tr("该曲目已存在", "Track already exists") else tr("下载完成：${parts.joinToString("，")}", "Download finished: ${parts.joinToString(", ")}")
-                toast(if (fail > 0 && ok == 0 && errMsg.isNotEmpty()) "$base ($errMsg)" else base)
+                toast(if (fail > 0 && ok == 0 && errMsg.isNotEmpty()) "$base ($errMsg)" else base, isError = fail > 0 && ok == 0)
             }
             if (ok > 0) {
                 loadedTabs.remove("library")
@@ -4659,7 +4615,7 @@ class PlayerActivity : Activity() {
                                 showVipDialog()
                             }
                         } catch (e: Throwable) {
-                            main.post { toast(tr("退出失败：${e.message}", "Sign out failed: ${e.message}")) }
+                            main.post { toast(tr("退出失败：${e.message}", "Sign out failed: ${e.message}"), isError = true) }
                         }
                     }
                 }
@@ -4714,7 +4670,7 @@ class PlayerActivity : Activity() {
                         showVipDialog()
                     }
                 } catch (e: Throwable) {
-                    main.post { toast(tr("保存失败：${e.message}", "Save failed: ${e.message}")) }
+                    main.post { toast(tr("保存失败：${e.message}", "Save failed: ${e.message}"), isError = true) }
                 }
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
@@ -4743,7 +4699,7 @@ class PlayerActivity : Activity() {
                     outFile.writeText(userStore.exportBackupJson(), Charsets.UTF_8)
                     main.post { toast(tr("已导出到：${outFile.absolutePath}", "Exported to: ${outFile.absolutePath}")) }
                 } catch (e: Throwable) {
-                    main.post { toast(tr("导出失败：${e.message}", "Export failed: ${e.message}")) }
+                    main.post { toast(tr("导出失败：${e.message}", "Export failed: ${e.message}"), isError = true) }
                 }
             }
         }
@@ -4763,7 +4719,7 @@ class PlayerActivity : Activity() {
             @Suppress("DEPRECATION")
             startActivityForResult(intent, REQ_IMPORT_BACKUP)
         } catch (_: Throwable) {
-            toast(tr("当前设备不支持系统文件选择器", "System file picker is not available"))
+            toast(tr("当前设备不支持系统文件选择器", "System file picker is not available"), isError = true)
         }
     }
 
@@ -4773,7 +4729,7 @@ class PlayerActivity : Activity() {
         runIo {
             val res = userStore.clearAllData()
             main.post {
-                res.onSuccess { toast(tr("已清空本机个人数据", "Local data cleared")) }.onFailure { e -> toast(tr("清空失败：${e.message}", "Clear failed: ${e.message}")) }
+                res.onSuccess { toast(tr("已清空本机个人数据", "Local data cleared")) }.onFailure { e -> toast(tr("清空失败：${e.message}", "Clear failed: ${e.message}"), isError = true) }
             }
         }
     }
@@ -4808,7 +4764,7 @@ class PlayerActivity : Activity() {
     private fun importAudioUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         if (features.isRemote) {
-            toast(tr("当前已连接远程服务，无法导入到本地曲库", "Connected to remote server — cannot import locally"))
+            toast(tr("当前已连接远程服务，无法导入到本地曲库", "Connected to remote server — cannot import locally"), isError = true)
             return
         }
         ensureMusicDirWritableForDownload {
@@ -4950,6 +4906,7 @@ class PlayerActivity : Activity() {
         radioSearchMode = false
         val req = beginRadioRequest("board", "", mode, targetId)
         radioLoading = true
+        radioError = null
         radioPublicStations = emptyList()
         renderRadioTab()
         val countryParam = if (isRegion) radioCountry else mode
@@ -4959,6 +4916,7 @@ class PlayerActivity : Activity() {
                 main.post {
                     if (!isRadioRequestActive(req)) return@post
                     radioLoading = false
+                    radioError = null
                     if (res.boards.isNotEmpty()) {
                         radioBoards = res.boards
                         if (targetId.isEmpty()) {
@@ -4973,9 +4931,12 @@ class PlayerActivity : Activity() {
                 main.post {
                     if (!isRadioRequestActive(req)) return@post
                     radioLoading = false
+                    radioError = e.message ?: tr("加载失败", "Load failed")
                     noteRemoteError(e)
-                    toast(tr("加载电台榜单失败：${e.message}", "Failed to load radio stations: ${e.message}"))
-                    if (activeTab == "radio") renderRadioTab()
+                    if (activeTab == "radio") {
+                        if (radioPublicStations.isNotEmpty()) toast(radioError!!, isError = true)
+                        renderRadioTab()
+                    }
                 }
             }
         }
@@ -5148,7 +5109,7 @@ class PlayerActivity : Activity() {
             REQ_PICK_MUSIC_DIR -> {
                 val path = resolveTreeUriToPath(uri)
                 if (path != null) applyMusicDir(path)
-                else toast(tr("无法识别所选目录路径，请在内部存储中选择", "Could not resolve folder path — pick a folder on internal storage"))
+                else toast(tr("无法识别所选目录路径，请在内部存储中选择", "Could not resolve folder path — pick a folder on internal storage"), isError = true)
             }
             REQ_EXPORT_BACKUP -> runIo {
                 try {
@@ -5157,7 +5118,7 @@ class PlayerActivity : Activity() {
                         ?: throw java.io.IOException(tr("无法写入所选文件", "Cannot write to selected file"))
                     main.post { toast(tr("个人数据导出成功", "Data exported")) }
                 } catch (e: Throwable) {
-                    main.post { toast(tr("导出失败：${e.message}", "Export failed: ${e.message}")) }
+                    main.post { toast(tr("导出失败：${e.message}", "Export failed: ${e.message}"), isError = true) }
                 }
             }
             REQ_IMPORT_BACKUP -> runIo {
@@ -5180,10 +5141,10 @@ class PlayerActivity : Activity() {
                         res.onSuccess { msg ->
                             applyImportedState()
                             toast(msg)
-                        }.onFailure { e -> toast(tr("导入失败：${e.message}", "Import failed: ${e.message}")) }
+                        }.onFailure { e -> toast(tr("导入失败：${e.message}", "Import failed: ${e.message}"), isError = true) }
                     }
                 } catch (e: Throwable) {
-                    main.post { toast(tr("导入失败：${e.message}", "Import failed: ${e.message}")) }
+                    main.post { toast(tr("导入失败：${e.message}", "Import failed: ${e.message}"), isError = true) }
                 }
             }
         }
@@ -5268,7 +5229,10 @@ class PlayerActivity : Activity() {
 
 
 
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    private fun toast(msg: String, isError: Boolean = false) {
+        activeToast?.cancel()
+        activeToast = Toast.makeText(this, msg, if (isError || msg.length >= 20) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).also { it.show() }
+    }
 
     companion object {
         private const val R_GRID_TAG = 0x7f0e0001
