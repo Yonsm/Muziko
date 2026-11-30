@@ -228,19 +228,15 @@ namespace Muziko {
             return visible_radios.length > 0;
         }
 
+        public GenericArray<TrackItem> current_tracks () {
+            return visible_radios;
+        }
+
         public void set_column_count (int cols) {
             int clamped = cols.clamp (1, 3);
             if (col_count == clamped) return;
             col_count = clamped;
             if (visible_radios.length > 0) render_radios ();
-        }
-
-        public void play_all () {
-            if (visible_radios.length == 0) {
-                controller.toast_requested ("当前没有电台", false);
-                return;
-            }
-            controller.play_list (visible_radios, 0);
         }
 
         private bool has_enabled_source (string key) {
@@ -553,8 +549,8 @@ namespace Muziko {
                     false,
                     i + 1
                 );
-                row.play_requested.connect (() => controller.play_now_top (item));
-                row.add_playlist_requested.connect ((t) => add_to_playlist_requested (t));
+                int row_idx = i;
+                row.play_requested.connect (() => controller.play_list (visible_radios, row_idx));
                 rendered_rows.add (row);
                 line.append (row);
 

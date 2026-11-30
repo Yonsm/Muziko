@@ -123,13 +123,8 @@ namespace Muziko {
             if (tracks.length > 0) render_tracks ();
         }
 
-        public void play_all () {
-            if (tracks.length == 0) {
-                controller.toast_requested ("当前曲库为空", false);
-                return;
-            }
-            controller.play_list (tracks, 0);
-            controller.toast_requested (@"正在播放全部 · 共 $(tracks.length) 首", false);
+        public GenericArray<TrackItem> current_tracks () {
+            return tracks;
         }
 
         public void sync_scan_bar (bool on) {
@@ -333,8 +328,8 @@ namespace Muziko {
                     false,
                     i + 1
                 );
-                row.play_requested.connect (() => controller.play_now_top (item));
-                row.add_playlist_requested.connect ((t) => add_to_playlist_requested (t));
+                int row_idx = i;
+                row.play_requested.connect (() => controller.play_list (tracks, row_idx));
                 rendered_rows.add (row);
                 grid.attach (row, i % col_count, i / col_count, 1, 1);
             }

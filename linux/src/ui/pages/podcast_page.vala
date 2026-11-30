@@ -224,21 +224,15 @@ namespace Muziko {
             return visible_episodes ().length > 0;
         }
 
+        public GenericArray<TrackItem> current_tracks () {
+            return has_tracks () ? visible_episodes () : new GenericArray<TrackItem> ();
+        }
+
         public void set_column_count (int cols) {
             int clamped = cols.clamp (1, 3);
             if (col_count == clamped) return;
             col_count = clamped;
             if (episodes.length > 0) render_episodes ();
-        }
-
-        public void play_all () {
-            var list = visible_episodes ();
-            if (list.length == 0) {
-                controller.toast_requested ("当前没有可播放的节目", false);
-                return;
-            }
-            controller.play_list (list, 0);
-            controller.toast_requested (@"正在播放全部 · 共 $(list.length) 期", false);
         }
 
         private string current_country_label () {
@@ -588,8 +582,8 @@ namespace Muziko {
                     false,
                     i + 1
                 );
-                row.play_requested.connect (() => controller.play_now_top (ep));
-                row.add_playlist_requested.connect ((t) => add_to_playlist_requested (t));
+                int row_idx = i;
+                row.play_requested.connect (() => controller.play_list (list, row_idx));
                 rendered_rows.add (row);
                 grid.attach (row, i % col_count, i / col_count, 1, 1);
             }

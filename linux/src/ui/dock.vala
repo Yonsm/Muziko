@@ -23,8 +23,8 @@ namespace Muziko {
         private Gtk.Button btn_loop;
         private Gtk.Button btn_speed;
         private Gtk.Button btn_sleep;
+        private Gtk.Button btn_fav;
         private Gtk.Button btn_lyrics;
-        private Gtk.Button btn_dl_cur;
         private Gtk.Button btn_queue;
         private Gtk.Button btn_mute;
         private Gtk.Scale vol_scale;
@@ -35,9 +35,11 @@ namespace Muziko {
         private bool updating_seek = false;
         private bool updating_vol = false;
 
+        private bool can_play_current = false;
+
         public signal void tab_selected (string tab_id);
         public signal void open_now_playing (bool show_queue);
-        public signal void download_current_requested (TrackItem track);
+        public signal void play_current_requested ();
 
         public FloatingDock (PlaybackController ctrl) {
             Object (orientation: Gtk.Orientation.VERTICAL, spacing: 0);
@@ -66,6 +68,7 @@ namespace Muziko {
             ctrl.playback_state_changed.connect (sync_state);
             ctrl.progress_updated.connect (sync_progress);
             ctrl.queue_updated.connect (sync_queue_badge);
+            ctrl.personal_updated.connect (sync_fav);
             ctrl.volume_updated.connect (sync_volume);
             ctrl.sleep_updated.connect (sync_sleep);
 
@@ -181,6 +184,23 @@ namespace Muziko {
             now_btn.clicked.connect (() => open_now_playing (false));
             row.append (now_btn);
 
+            btn_fav = new Gtk.Button.from_icon_name ("starred-symbolic");
+            btn_fav.add_css_class ("mz-icon-btn");
+            btn_fav.valign = Gtk.Align.CENTER;
+            btn_fav.tooltip_text = "收藏";
+            btn_fav.clicked.connect (() => {
+                var cur = controller.current_track ();
+                if (cur == null) return;
+                if (cur.kind == "radio") {
+                    bool added = controller.user_store.toggle_radio_sub (cur);
+                    controller.personal_updated ();
+                    controller.toast_requested (added ? @"已收藏电台：$(cur.title)" : @"已取消收藏：$(cur.title)", false);
+                } else {
+                    controller.toggle_favorite (cur);
+                }
+            });
+            row.append (btn_fav);
+
             var controls = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             controls.valign = Gtk.Align.CENTER;
 
@@ -198,7 +218,10 @@ namespace Muziko {
             btn_play = new Gtk.Button.from_icon_name ("media-playback-start-symbolic");
             btn_play.add_css_class ("mz-play-main");
             btn_play.tooltip_text = "播放 / 暂停";
-            btn_play.clicked.connect (() => controller.toggle_play ());
+            btn_play.clicked.connect (() => {
+                if (controller.current_track () != null) controller.toggle_play ();
+                else if (can_play_current) play_current_requested ();
+            });
             controls.append (btn_play);
 
             var btn_next = new Gtk.Button.from_icon_name ("media-skip-forward-symbolic");
@@ -224,18 +247,6 @@ namespace Muziko {
             btn_lyrics.tooltip_text = "歌词与正在播放";
             btn_lyrics.clicked.connect (() => open_now_playing (false));
             controls.append (btn_lyrics);
-
-            btn_dl_cur = new Gtk.Button.from_icon_name ("folder-download-symbolic");
-            btn_dl_cur.add_css_class ("mz-icon-btn");
-            btn_dl_cur.tooltip_text = "下载当前曲目";
-            btn_dl_cur.visible = false;
-            btn_dl_cur.clicked.connect (() => {
-                var cur = controller.current_track ();
-                if (cur != null && cur.is_downloadable ()) {
-                    download_current_requested (cur.copy ());
-                }
-            });
-            controls.append (btn_dl_cur);
 
             btn_queue = new Gtk.Button.from_icon_name ("view-list-symbolic");
             btn_queue.add_css_class ("mz-icon-btn");
@@ -333,12 +344,18 @@ namespace Muziko {
             btn_loop.visible = full;
             btn_speed.visible = full;
             btn_lyrics.visible = full;
-            sync_dl_cur_visibility ();
         }
 
-        private void sync_dl_cur_visibility () {
+        private void sync_fav () {
             var cur = controller.current_track ();
-            btn_dl_cur.visible = layout_tier == 2 && controller.library_enabled && cur != null && cur.is_downloadable ();
+            btn_fav.sensitive = cur != null;
+            bool is_fav = cur != null && (cur.kind == "radio"
+                ? controller.user_store.is_radio_subscribed (cur.canonical_key (), cur.url)
+                : controller.is_favorite (cur));
+            btn_fav.icon_name = is_fav ? "emblem-favorite-symbolic" : "starred-symbolic";
+            if (is_fav) btn_fav.add_css_class ("fav-on");
+            else btn_fav.remove_css_class ("fav-on");
+            btn_fav.tooltip_text = is_fav ? "取消收藏" : "收藏";
         }
 
         private void sync_queue_badge () {
@@ -353,7 +370,7 @@ namespace Muziko {
             lbl_tot.visible = !is_radio;
             lbl_live.visible = is_radio;
             seek_scale.sensitive = cur != null && !is_radio && controller.duration > 0.0;
-            sync_dl_cur_visibility ();
+            sync_fav ();
 
             if (cur == null) {
                 lbl_title.label = "未在播放";
@@ -366,6 +383,12 @@ namespace Muziko {
             sync_state ();
         }
 
+        public void set_can_play_current (bool can) {
+            if (can_play_current == can) return;
+            can_play_current = can;
+            sync_state ();
+        }
+
         private void sync_state () {
             btn_play.icon_name = controller.is_playing
                 ? "media-playback-pause-symbolic"
@@ -373,7 +396,8 @@ namespace Muziko {
 
             var cur = controller.current_track ();
             bool is_radio = cur != null && cur.kind == "radio";
-            btn_play.sensitive = cur != null;
+            btn_play.sensitive = cur != null || can_play_current;
+            btn_play.tooltip_text = cur != null ? "播放 / 暂停" : "播放当前列表";
             if (cur != null) {
                 lbl_sub.label = controller.is_buffering
                     ? "正在缓冲..."

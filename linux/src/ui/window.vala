@@ -106,10 +106,9 @@ namespace Muziko {
             dock = new FloatingDock (ctrl);
             dock.tab_selected.connect (switch_tab);
             dock.open_now_playing.connect ((q) => open_now_playing_dialog (q));
-            dock.download_current_requested.connect ((t) => {
-                var single = new GenericArray<TrackItem> ();
-                single.add (t);
-                start_batch_download (single);
+            dock.play_current_requested.connect (() => {
+                var list = current_tab_playable_tracks ();
+                if (list.length > 0) controller.play_list (list, 0);
             });
             main_vbox.append (dock);
 
@@ -592,30 +591,6 @@ namespace Muziko {
                     btn_vip.clicked.connect (open_member_dialog);
                     header_actions.append (btn_vip);
                 }
-
-                var btn_play = new Gtk.Button.with_label ("播放全部");
-                btn_play.add_css_class ("mz-btn-primary");
-                btn_play.sensitive = discover_page.get_current_tracks ().length > 0;
-                btn_play.clicked.connect (() => discover_page.play_all ());
-                header_actions.append (btn_play);
-            } else if (active_tab == "library") {
-                var btn_play = new Gtk.Button.with_label ("播放全部");
-                btn_play.add_css_class ("mz-btn-primary");
-                btn_play.sensitive = library_page.total_tracks > 0;
-                btn_play.clicked.connect (() => library_page.play_all ());
-                header_actions.append (btn_play);
-            } else if (active_tab == "podcast") {
-                var btn_play = new Gtk.Button.with_label ("播放全部");
-                btn_play.add_css_class ("mz-btn-primary");
-                btn_play.sensitive = podcast_page.has_tracks ();
-                btn_play.clicked.connect (() => podcast_page.play_all ());
-                header_actions.append (btn_play);
-            } else if (active_tab == "radio") {
-                var btn_play = new Gtk.Button.with_label ("播放全部");
-                btn_play.add_css_class ("mz-btn-primary");
-                btn_play.sensitive = radio_page.has_tracks ();
-                btn_play.clicked.connect (() => radio_page.play_all ());
-                header_actions.append (btn_play);
             } else if (active_tab == "mine") {
                 if (controller.library_enabled && mine_page.supports_download () && mine_page.has_downloadable ()) {
                     var btn_dl = new Gtk.Button.with_label ("下载");
@@ -656,13 +631,17 @@ namespace Muziko {
                 btn_settings.add_css_class ("mz-btn-soft");
                 btn_settings.clicked.connect (open_about_dialog);
                 header_actions.append (btn_settings);
-
-                var btn_play = new Gtk.Button.with_label ("播放全部");
-                btn_play.add_css_class ("mz-btn-primary");
-                btn_play.sensitive = mine_page.current_tracks ().length > 0;
-                btn_play.clicked.connect (() => mine_page.play_all ());
-                header_actions.append (btn_play);
             }
+            dock.set_can_play_current (current_tab_playable_tracks ().length > 0);
+        }
+
+        private GenericArray<TrackItem> current_tab_playable_tracks () {
+            if (active_tab == "online") return discover_page.get_current_tracks ();
+            if (active_tab == "library") return library_page.current_tracks ();
+            if (active_tab == "podcast") return podcast_page.current_tracks ();
+            if (active_tab == "radio") return radio_page.current_tracks ();
+            if (active_tab == "mine") return mine_page.current_tracks ();
+            return new GenericArray<TrackItem> ();
         }
 
         private void confirm_clear_data () {

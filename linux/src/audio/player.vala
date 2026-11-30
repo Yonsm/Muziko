@@ -296,22 +296,34 @@ namespace Muziko {
             if (was_empty) play_index (0);
         }
 
-        public void append_to_queue (TrackItem track) {
+        public void enqueue_next (TrackItem track) {
             var key = track.canonical_key ();
-            for (int i = 0; i < user_store.queue.length; i++) {
+            if (user_store.queue.length == 0) {
+                user_store.queue.add (track.copy ());
+                user_store.queue_index = 0;
+                user_store.save_queue ();
+                queue_updated ();
+                toast_requested (@"已加入队列：$(track.title)", false);
+                return;
+            }
+            var cur = current_track ();
+            if (cur != null && cur.canonical_key () == key) {
+                toast_requested (@"当前正在播放：$(track.title)", false);
+                return;
+            }
+            for (int i = (int) user_store.queue.length - 1; i >= 0; i--) {
                 if (user_store.queue[i].canonical_key () == key) {
-                    toast_requested (@"已在播放队列：$(track.title)", false);
-                    return;
+                    user_store.queue.remove_index (i);
+                    if (i < user_store.queue_index) user_store.queue_index--;
                 }
             }
-            user_store.queue.add (track.copy ());
-            bool was_empty = user_store.queue_index < 0;
-            if (was_empty) user_store.queue_index = 0;
+            int insert_at = (user_store.queue_index + 1).clamp (0, (int) user_store.queue.length);
+            user_store.queue.insert (insert_at, track.copy ());
             user_store.save_queue ();
             queue_updated ();
-            toast_requested (@"已加入播放队列：$(track.title)", false);
-            if (was_empty) play_index (0);
+            toast_requested (@"下一首播放：$(track.title)", false);
         }
+
 
         public void remove_from_queue (int idx) {
             if (idx < 0 || idx >= user_store.queue.length) return;
