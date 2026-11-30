@@ -524,6 +524,8 @@ public struct MuzikoBtnLabel: View {
             } else if let icon {
                 if icon == "playlist.add" {
                     PlaylistAddIcon(size: isPrimary ? 13 : 14)
+                } else if icon == "playlist.play" {
+                    PlayAllIcon(size: 14)
                 } else {
                     Image(systemName: icon).font(.system(size: isPrimary ? 11.5 : 12.5, weight: weight))
                 }
@@ -610,25 +612,49 @@ public extension MuzikoIconBtn where Glyph == Image {
     }
 }
 
-/// 经典左上角加号 + 三横线歌单图标（与 Web / Android 24×24 几何比例完全一致，加号与横线分离）
-public struct PlaylistAddIcon: View {
-    public var size: CGFloat = 14
-    public init(size: CGFloat = 14) { self.size = size }
+/// 24×24 统一矢量图标画布（用于歌单加号与全播图标，与 Web / Android 几何比例一致）
+private struct MuzikoVectorIcon: View {
+    let size: CGFloat
+    let lines: [(CGFloat, CGFloat, CGFloat, CGFloat)]
+    let fillPoly: [(CGFloat, CGFloat)]
 
-    public var body: some View {
+    var body: some View {
         Canvas { ctx, sz in
             let s = min(sz.width, sz.height) / 24.0
             let ox = (sz.width - 24.0 * s) / 2.0
             let oy = (sz.height - 24.0 * s) / 2.0
             var p = Path()
-            func line(_ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat) {
+            for (x1, y1, x2, y2) in lines {
                 p.move(to: CGPoint(x: ox + x1 * s, y: oy + y1 * s))
                 p.addLine(to: CGPoint(x: ox + x2 * s, y: oy + y2 * s))
             }
-            line(6.5, 5.5, 6.5, 12.5); line(3, 9, 10, 9)
-            line(14, 6, 21, 6); line(14, 12, 21, 12); line(3, 18, 21, 18)
             ctx.stroke(p, with: .foreground, style: StrokeStyle(lineWidth: max(1.3, 2.0 * s), lineCap: .round, lineJoin: .round))
+            if let first = fillPoly.first {
+                var f = Path()
+                f.move(to: CGPoint(x: ox + first.0 * s, y: oy + first.1 * s))
+                for pt in fillPoly.dropFirst() { f.addLine(to: CGPoint(x: ox + pt.0 * s, y: oy + pt.1 * s)) }
+                f.closeSubpath()
+                ctx.fill(f, with: .foreground)
+            }
         }
         .frame(width: size, height: size)
+    }
+}
+
+/// 经典左上角加号 + 三横线歌单图标（与 Web / Android 24×24 几何比例一致）
+public struct PlaylistAddIcon: View {
+    public var size: CGFloat = 14
+    public init(size: CGFloat = 14) { self.size = size }
+    public var body: some View {
+        MuzikoVectorIcon(size: size, lines: [(6.5, 5.5, 6.5, 12.5), (3, 9, 10, 9), (14, 6, 21, 6), (14, 12, 21, 12), (3, 18, 21, 18)], fillPoly: [])
+    }
+}
+
+/// 三横线 + 右下角播放三角全播图标（与 Web / Android 24×24 几何比例一致）
+public struct PlayAllIcon: View {
+    public var size: CGFloat = 14
+    public init(size: CGFloat = 14) { self.size = size }
+    public var body: some View {
+        MuzikoVectorIcon(size: size, lines: [(3, 6, 19, 6), (3, 12, 19, 12), (3, 18, 12, 18)], fillPoly: [(15.5, 14.5), (21, 18), (15.5, 21.5)])
     }
 }

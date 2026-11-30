@@ -1164,23 +1164,6 @@ public final class AppState: ObservableObject {
         }
     }
 
-    public func playLocalTracks(startIndex: Int) {
-        guard startIndex >= 0 && startIndex < localTracks.count else { return }
-        if startIndex == 0 && localTracks.count < localTotal && localTracks.count < UserStore.maxQueue {
-            let dir = selectedLocalDir, q = localQuery
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                if let res = try? await self.client.fetchLocalDetailed(dir: dir, query: q, offset: 0, limit: UserStore.maxQueue, includeDirs: false), !res.tracks.isEmpty {
-                    self.playTracks(res.tracks, startIndex: 0)
-                } else {
-                    self.playTracks(self.localTracks, startIndex: 0)
-                }
-            }
-            return
-        }
-        playTracks(localTracks, startIndex: startIndex)
-    }
-
     // MARK: - Favorites & Playlists
 
     private func syncStoreFavorites() {

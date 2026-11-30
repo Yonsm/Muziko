@@ -104,6 +104,16 @@ struct MainShellView: View {
         store.onlineSearchMode ? store.searchTracks : store.boardTracks
     }
 
+    private var currentTabPlayableTracks: [TrackItem] {
+        switch selectedTab {
+        case .online: return activeOnlineTracks
+        case .library: return store.localTracks
+        case .podcast: return podcastInEpisodes ? visiblePodcastEpisodes : []
+        case .radio: return filteredRadios
+        case .mine: return activeMineTracks
+        }
+    }
+
     private var filteredRadios: [TrackItem] {
         if store.radioSearchMode {
             return store.radioSearchResults
@@ -585,14 +595,8 @@ struct MainShellView: View {
                     }
                     .help(loggedCount > 0 ? tr("会员已登录 \(loggedCount)", "VIP signed in (\(loggedCount))") : tr("会员与音质", "VIP & Audio Quality"))
                 }
-                playAllButton(disabled: activeOnlineTracks.isEmpty, iconOnly: iconOnly) {
-                    store.playTracks(activeOnlineTracks, startIndex: 0)
-                }
-
             case .library:
-                playAllButton(disabled: store.localTracks.isEmpty, iconOnly: iconOnly) {
-                    store.playLocalTracks(startIndex: 0)
-                }
+                EmptyView()
 
             case .podcast:
                 if let feed = podcastInEpisodes ? store.selectedPodcastFeed : nil {
@@ -608,15 +612,10 @@ struct MainShellView: View {
                         _ = store.togglePodcastSub(feed)
                     }
                     .help(subbed ? tr("取消收藏频道", "Remove channel from favorites") : tr("收藏频道", "Favorite channel"))
-                    playAllButton(disabled: visiblePodcastEpisodes.isEmpty, iconOnly: iconOnly) {
-                        store.playTracks(visiblePodcastEpisodes, startIndex: 0)
-                    }
                 }
 
             case .radio:
-                playAllButton(disabled: filteredRadios.isEmpty, iconOnly: iconOnly) {
-                    store.playTracks(filteredRadios, startIndex: 0)
-                }
+                EmptyView()
 
             case .mine:
                 if store.features.canWriteLibrary && mineMode != .podcasts && mineMode != .radios && activeMineTracks.contains(where: \.isDownloadable) {
@@ -641,9 +640,6 @@ struct MainShellView: View {
                 }
                 softActionButton(tr("设置", "Settings"), leadingSymbol: "gearshape", iconOnly: iconOnly) {
                     showAboutSheet = true
-                }
-                playAllButton(disabled: activeMineTracks.isEmpty, iconOnly: iconOnly) {
-                    store.playTracks(activeMineTracks, startIndex: 0)
                 }
             }
         }
@@ -859,11 +855,6 @@ struct MainShellView: View {
         .background(pal.card)
         .preferredColorScheme(store.resolvedPreferredColorScheme)
         .muzikoCompactPopover(background: pal.card)
-    }
-
-    private func playAllButton(disabled: Bool = false, iconOnly: Bool = false, action: @escaping () -> Void) -> some View {
-        MuzikoBtn(tr("播放", "Play"), pal: pal, variant: .primary, size: .md, icon: "play.fill", iconOnly: iconOnly, action: action)
-            .disabled(disabled)
     }
 
     // MARK: - Panel 1: 发现 (Discover)
@@ -1127,7 +1118,7 @@ struct MainShellView: View {
                         colCount: colCount,
                         isCompact: isCompact,
                         badge: { _ in "" },
-                        onPlay: { idx in store.playLocalTracks(startIndex: idx) },
+                        onPlay: { idx in store.playTracks(store.localTracks, startIndex: idx) },
                         onAppearIndex: { idx in
                             if idx >= store.localTracks.count - 15 && store.localTracks.count < store.localTotal {
                                 Task { await store.loadLocalPage(reset: false) }
@@ -1349,8 +1340,7 @@ struct MainShellView: View {
     }
 
     private func podcastFeedRow(feed: PodcastFeed, index: Int, onOpen: @escaping () -> Void, onPlayLatest: @escaping () -> Void) -> some View {
-        let subbed = store.isPodcastSubscribed(feed)
-        return HStack(spacing: 12) {
+        HStack(spacing: 12) {
             ZStack {
                 pal.artBg
                 if let url = URL(string: feed.pic), !feed.pic.isEmpty {
@@ -1385,15 +1375,8 @@ struct MainShellView: View {
 
             Spacer(minLength: 8)
 
-            HStack(spacing: 4) {
-                MuzikoIconBtn(subbed ? "heart.fill" : "heart", pal: pal, size: 34, iconSize: 14, active: subbed, tint: pal.text3) {
-                    _ = store.togglePodcastSub(feed)
-                }
-                .help(subbed ? tr("取消收藏", "Remove favorite") : tr("收藏频道", "Favorite channel"))
-
-                MuzikoIconBtn("play.fill", pal: pal, size: 34, iconSize: 12.5, weight: .semibold, tint: pal.text3, action: onPlayLatest)
-                    .help(tr("播放最新一集", "Play latest episode"))
-            }
+            MuzikoIconBtn("play.fill", pal: pal, size: 34, iconSize: 12.5, weight: .semibold, tint: pal.text3, action: onPlayLatest)
+                .help(tr("播放播客", "Play podcast"))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -1681,6 +1664,7 @@ struct MainShellView: View {
     @ViewBuilder
     private func floatingDock(winW: CGFloat, isUnified: Bool, onReselectTab: @escaping () -> Void) -> some View {
         let isLive = player.currentTrack?.isLive ?? false
+        let fallbackTracks = player.currentTrack == nil ? currentTabPlayableTracks : []
         let isCompactDock = winW <= 430
         let isCompactWide = winW < 1024
         if !isUnified {
@@ -1688,6 +1672,7 @@ struct MainShellView: View {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
+                    fallbackTracks: fallbackTracks,
                     showExtendedControls: false,
                     showVolume: false,
                     isCompact: isCompactDock,
@@ -1741,6 +1726,7 @@ struct MainShellView: View {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
+                    fallbackTracks: fallbackTracks,
                     showExtendedControls: !isCompactWide,
                     showVolume: allowVolume,
                     onOpenNowPlaying: { panel in
@@ -2041,6 +2027,7 @@ private struct DockPlayerConsole: View {
 
     let pal: WebPalette
     let isLive: Bool
+    var fallbackTracks: [TrackItem] = []
     var showExtendedControls: Bool = true
     var showVolume: Bool = true
     var isCompact: Bool = false
@@ -2100,6 +2087,17 @@ private struct DockPlayerConsole: View {
                 .help(tr("展开正在播放与歌词", "Open Now Playing & Lyrics"))
 
                 HStack(spacing: isCompact ? 1 : 3) {
+                    let isFav = track.map { store.isFavorite($0) } ?? false
+                    dockIconButton(
+                        isFav ? "heart.fill" : "heart",
+                        active: isFav,
+                        disabled: !hasTrack,
+                        help: isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite")
+                    ) {
+                        guard let track else { return }
+                        Task { await store.toggleFavorite(track) }
+                    }
+
                     if showExtendedControls {
                         dockIconButton(player.playMode.sfSymbol, active: player.playMode != .list, help: tr("播放模式：\(player.playMode.label)", "Loop mode: \(player.playMode.label)")) {
                             let m = player.cyclePlayMode()
@@ -2111,8 +2109,13 @@ private struct DockPlayerConsole: View {
                         player.previous()
                     }
 
+                    let canPlayDock = hasTrack || !fallbackTracks.isEmpty
                     Button {
-                        player.togglePlayPause()
+                        if hasTrack {
+                            player.togglePlayPause()
+                        } else if !fallbackTracks.isEmpty {
+                            store.playTracks(fallbackTracks, startIndex: 0)
+                        }
                     } label: {
                         Image(systemName: player.isPlayingOrLoading ? "pause.fill" : "play.fill")
                             .font(.system(size: isCompact ? 14 : 15, weight: .bold))
@@ -2123,9 +2126,9 @@ private struct DockPlayerConsole: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.muzikoIcon)
-                    .opacity(hasTrack ? 1.0 : 0.45)
-                    .disabled(!hasTrack)
-                    .help(tr("播放 / 暂停 (Space)", "Play / Pause (Space)"))
+                    .opacity(canPlayDock ? 1.0 : 0.35)
+                    .disabled(!canPlayDock)
+                    .help(hasTrack ? tr("播放 / 暂停 (Space)", "Play / Pause (Space)") : tr("播放当前列表", "Play current list"))
 
                     dockIconButton("forward.end.fill", disabled: !hasQueue, help: tr("下一首 (⌘→)", "Next (⌘→)")) {
                         player.next(userInitiated: true)
@@ -2181,12 +2184,6 @@ private struct DockPlayerConsole: View {
                     ) {
                         guard canLyric else { return }
                         onOpenNowPlaying(2)
-                    }
-
-                    if store.features.canWriteLibrary, let track, track.isDownloadable {
-                        dockIconButton("arrow.down.to.line", help: tr("下载当前曲目到曲库", "Download current track to library")) {
-                            store.enqueueDownloads([track])
-                        }
                     }
 
                     dockIconButton("list.bullet", help: tr("播放队列 (\(player.queue.count))", "Playback queue (\(player.queue.count))")) {
@@ -2248,8 +2245,6 @@ private struct WebStyleTrackRow: View {
     @State private var isHovered: Bool = false
 
     private var isActive: Bool { player.currentTrack?.key == track.key }
-    private var isFav: Bool { store.isFavorite(track) }
-    private var inQueue: Bool { player.isInQueue(track) }
     private var resumeSeconds: TimeInterval {
         store.progressMap[track.key] ?? 0
     }
@@ -2327,26 +2322,9 @@ private struct WebStyleTrackRow: View {
                     .background(pal.cardHover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
-            // 与 Web .row-actions 完全一致：收藏(♡) + 加入队列(+/✓) + 置顶立即播放(▶/波形) + 更多/移出
             HStack(spacing: isCompact ? 2 : 4) {
-                MuzikoIconBtn(isFav ? "heart.fill" : "heart", pal: pal, size: actionSide, iconSize: 14, active: isFav, tint: pal.text3) {
-                    Task { await store.toggleFavorite(track) }
-                }
-                .help(isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite"))
-
-                MuzikoIconBtn(inQueue ? "checkmark" : "plus", pal: pal, size: actionSide, iconSize: 13.5, weight: .semibold, active: inQueue, tint: pal.text3, action: toggleQueue)
-                    .help(inQueue ? tr("已在播放队列（点击移出）", "In queue (click to remove)") : tr("加入队列", "Add to queue"))
-
-                MuzikoIconBtn(pal: pal, size: actionSide, active: isActive, tint: pal.text3) {
-                    if isActive { player.togglePlayPause() } else { player.playNowTopPriority(track) }
-                } glyph: {
-                    if isActive && player.isPlayingOrLoading {
-                        MuzikoPlayingBarsGlyph(size: 13)
-                    } else {
-                        Image(systemName: "play.fill").font(.system(size: 12.5, weight: .semibold))
-                    }
-                }
-                .help(isActive ? tr("播放 / 暂停", "Play / Pause") : tr("置顶并立即播放", "Play now"))
+                MuzikoIconBtn("plus", pal: pal, size: actionSide, iconSize: 13.5, weight: .semibold, tint: pal.text3, action: enqueueNext)
+                    .help(tr("下一首播放", "Play next"))
 
                 if let onRemoveFromPlaylist {
                     MuzikoIconBtn("xmark", pal: pal, size: actionSide, iconSize: 12, weight: .semibold, tint: pal.text3, action: onRemoveFromPlaylist)
@@ -2362,8 +2340,12 @@ private struct WebStyleTrackRow: View {
         )
         .contentShape(Rectangle())
         .onTapGesture {
-            if isActive && player.isPlayingOrLoading {
-                store.openNowPlaying()
+            if isActive {
+                if player.isPlayingOrLoading {
+                    store.openNowPlaying()
+                } else {
+                    player.togglePlayPause()
+                }
             } else {
                 onPlay()
             }
@@ -2371,9 +2353,12 @@ private struct WebStyleTrackRow: View {
         .onHover { hovering in isHovered = hovering }
     }
 
-    private func toggleQueue() {
-        let added = player.toggleQueueItem(track)
-        store.showToast(added ? tr("已加入队列：\(track.title)", "Queued: \(track.title)") : tr("已移出队列：\(track.title)", "Removed from queue: \(track.title)"))
+    private func enqueueNext() {
+        switch player.enqueueNext(track) {
+        case .queuedEmpty: store.showToast(tr("已加入队列：\(track.title)", "Queued: \(track.title)"))
+        case .queuedNext: store.showToast(tr("下一首播放：\(track.title)", "Playing next: \(track.title)"))
+        case .alreadyPlaying: store.showToast(tr("当前正在播放：\(track.title)", "Already playing: \(track.title)"))
+        }
     }
 
     private var artNumberFallback: some View {

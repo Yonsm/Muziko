@@ -250,13 +250,6 @@ public struct MineAndSettingsView: View {
         .navigationTitle(tr("我的", "Mine"))
         .toolbar {
             ToolbarItemGroup {
-                Button {
-                    store.playTracks(activeTracks, startIndex: 0)
-                } label: {
-                    Label(tr("播放", "Play"), systemImage: "play.fill")
-                }
-                .disabled(activeTracks.isEmpty)
-
                 if store.features.canWriteLibrary {
                     Button {
                         store.enqueueDownloads(activeTracks)

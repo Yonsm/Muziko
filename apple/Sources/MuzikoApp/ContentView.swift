@@ -776,7 +776,7 @@ private struct LocalLibraryView: View {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(store.localTracks.enumerated()), id: \.element.id) { idx, item in
                             TrackRowView(track: item, index: idx, onPlay: {
-                                store.playLocalTracks(startIndex: idx)
+                                store.playTracks(store.localTracks, startIndex: idx)
                             })
                             .onAppear {
                                 if idx >= store.localTracks.count - 15 && store.localTracks.count < store.localTotal {
@@ -834,12 +834,6 @@ private struct LocalLibraryView: View {
         .navigationTitle(tr("曲库", "Library"))
         .toolbar {
             ToolbarItemGroup {
-                Button {
-                    store.playLocalTracks(startIndex: 0)
-                } label: {
-                    Label(tr("播放全部", "Play All"), systemImage: "play.fill")
-                }
-                .disabled(store.localTracks.isEmpty)
                 Button {
                     onOpenAbout()
                 } label: {

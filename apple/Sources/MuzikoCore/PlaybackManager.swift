@@ -176,20 +176,6 @@ public final class PlaybackManager: ObservableObject {
         playCurrent(retryStage: 0, resumeAt: resumeAt)
     }
 
-    public func playNowTopPriority(_ track: TrackItem) {
-        if isDuplicateRapidTrigger(for: track.key) { return }
-        if let existing = queue.firstIndex(where: { $0.key == track.key }) {
-            queue.remove(at: existing)
-        }
-        queue.insert(track, at: 0)
-        currentIndex = 0
-        persistQueue()
-        consecutiveFailures = 0
-        userWantsToPlay = true
-        shouldResumeAfterInterruption = false
-        playCurrent(retryStage: 0, resumeAt: 0)
-    }
-
     public func playNext(_ track: TrackItem) {
         if queue.isEmpty {
             playList([track], startIndex: 0)
@@ -205,21 +191,25 @@ public final class PlaybackManager: ObservableObject {
         persistQueue()
     }
 
-    @discardableResult
-    public func toggleQueueItem(_ track: TrackItem) -> Bool {
-        if let idx = queue.firstIndex(where: { $0.key == track.key }) {
-            removeFromQueue(at: idx)
-            return false
-        } else {
-            queue.append(track)
-            if currentIndex < 0 { currentIndex = 0 }
-            persistQueue()
-            return true
-        }
-    }
+    public enum EnqueueResult { case queuedEmpty, queuedNext, alreadyPlaying }
 
-    public func isInQueue(_ track: TrackItem) -> Bool {
-        queue.contains(where: { $0.key == track.key })
+    @discardableResult
+    public func enqueueNext(_ track: TrackItem) -> EnqueueResult {
+        if queue.isEmpty {
+            queue.append(track)
+            currentIndex = 0
+            persistQueue()
+            return .queuedEmpty
+        }
+        if let idx = queue.firstIndex(where: { $0.key == track.key }) {
+            if idx == currentIndex { return .alreadyPlaying }
+            queue.remove(at: idx)
+            if idx < currentIndex { currentIndex -= 1 }
+        }
+        let insertIdx = min(max(0, currentIndex + 1), queue.count)
+        queue.insert(track, at: insertIdx)
+        persistQueue()
+        return .queuedNext
     }
 
     public func playIndex(_ index: Int) {

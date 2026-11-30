@@ -35,10 +35,6 @@ public struct TrackRowView: View {
 
     private var pal: WebPalette { WebPalette(theme: MuzikoWebTheme(rawValue: store.themeRaw) ?? .auto, colorScheme: colorScheme) }
     private var isActive: Bool { player.currentTrack?.key == track.key }
-    private var isFav: Bool {
-        store.isFavorite(track)
-    }
-    private var inQueue: Bool { player.isInQueue(track) }
     private var resumeSeconds: TimeInterval {
         store.progressMap[track.key] ?? 0
     }
@@ -101,8 +97,12 @@ public struct TrackRowView: View {
     public var body: some View {
         HStack(spacing: 11) {
             Button {
-                if isActive && player.isPlayingOrLoading {
-                    store.openNowPlaying()
+                if isActive {
+                    if player.isPlayingOrLoading {
+                        store.openNowPlaying()
+                    } else {
+                        player.togglePlayPause()
+                    }
                 } else {
                     onPlay()
                 }
@@ -111,53 +111,19 @@ public struct TrackRowView: View {
             }
             .buttonStyle(.plain)
 
-            // 与 Web .row-actions 保持一致：♡ + ▶（歌单内额外提供 ✕）
             HStack(spacing: 3) {
                 Button {
-                    if track.kind == "radio" {
-                        _ = store.toggleRadioSub(track)
-                    } else {
-                        Task { await store.toggleFavorite(track) }
+                    switch player.enqueueNext(track) {
+                    case .queuedEmpty: store.showToast(tr("已加入队列：\(track.title)", "Queued: \(track.title)"))
+                    case .queuedNext: store.showToast(tr("下一首播放：\(track.title)", "Playing next: \(track.title)"))
+                    case .alreadyPlaying: store.showToast(tr("当前正在播放：\(track.title)", "Already playing: \(track.title)"))
                     }
                 } label: {
-                    Image(systemName: isFav ? "heart.fill" : "heart")
-                        .font(.system(size: 14))
-                        .foregroundStyle(isFav ? pal.accent : pal.text3)
-                        .frame(width: 30, height: 30)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    let added = player.toggleQueueItem(track)
-                    store.showToast(added ? tr("已加入队列：\(track.title)", "Queued: \(track.title)") : tr("已移出队列：\(track.title)", "Removed from queue: \(track.title)"))
-                } label: {
-                    Image(systemName: inQueue ? "checkmark" : "plus")
+                    Image(systemName: "plus")
                         .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(inQueue ? pal.accent : pal.text3)
+                        .foregroundStyle(pal.text3)
                         .frame(width: 30, height: 30)
                         .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    if isActive {
-                        player.togglePlayPause()
-                    } else {
-                        player.playNowTopPriority(track)
-                    }
-                } label: {
-                    Group {
-                        if isActive && player.isPlayingOrLoading {
-                            MuzikoPlayingBarsGlyph(size: 13)
-                        } else {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 12.5, weight: .semibold))
-                        }
-                    }
-                    .foregroundStyle(isActive ? pal.accent : pal.text3)
-                    .frame(width: 30, height: 30)
-                    .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
 
