@@ -251,8 +251,12 @@ namespace Muziko {
                 var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
                 row.add_css_class ("mz-card");
 
-                var badge = new Gtk.Label (sm.short_name.length > 0 ? sm.short_name : provider_short_name (code));
+                string raw_short = sm.short_name.length > 0 ? sm.short_name : provider_short_name (code);
+                bool is_stamp = (raw_short.length == 3 || raw_short.length == 4) && raw_short[0].isalnum () && raw_short[1].isalnum () && raw_short[2].isalnum () && (raw_short.length == 3 || raw_short[3].isalnum ());
+                var badge = new Gtk.Label (is_stamp ? @"$(raw_short.substring (0, 2))\n$(raw_short.substring (2))" : raw_short);
+                badge.justify = Gtk.Justification.CENTER;
                 badge.add_css_class ("mz-vip-dot");
+                if (is_stamp) badge.add_css_class ("stamp");
                 if (logged) badge.add_css_class ("active");
                 badge.valign = Gtk.Align.CENTER;
                 row.append (badge);

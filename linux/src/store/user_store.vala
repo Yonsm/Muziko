@@ -298,7 +298,7 @@ namespace Muziko {
 
         public static string normalize_mine_tab (string raw) {
             var v = raw.down ();
-            if (v == "fav" || v == "podcasts" || v == "radios" || v == "hist") return v;
+            if (v == "fav" || v == "podcast" || v == "radio" || v == "hist") return v;
             return "fav";
         }
 
@@ -344,7 +344,7 @@ namespace Muziko {
                 var pl = all[i];
                 if (pl.id == "fav") {
                     favorites = pl.items;
-                } else if (pl.id == "podcasts") {
+                } else if (pl.id == "podcast") {
                     for (int j = 0; j < pl.items.length; j++) {
                         var it = pl.items[j];
                         if (it.kind == "podcast") {
@@ -359,7 +359,7 @@ namespace Muziko {
                             podcast_subs.add (f);
                         }
                     }
-                } else if (pl.id == "radios") {
+                } else if (pl.id == "radio") {
                     radio_subs = pl.items;
                 } else {
                     custom.add (pl);

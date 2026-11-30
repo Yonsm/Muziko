@@ -679,8 +679,7 @@ namespace Muziko {
                     controller.play_list (list, 0);
                 }
             } else if (active_tab == "mine" && mine_page.is_podcast_mode () && controller.user_store.podcast_subs.length > 0) {
-                switch_tab ("podcast");
-                podcast_page.open_feed (controller.user_store.podcast_subs[0], true);
+                podcast_page.open_feed (controller.user_store.podcast_subs[0], true, false);
             }
         }
 

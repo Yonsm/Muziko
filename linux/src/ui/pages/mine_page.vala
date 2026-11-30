@@ -9,7 +9,7 @@ namespace Muziko {
         private ChipsBar tabs_bar;
         private Gtk.Box list_box;
 
-        private string mode = "fav"; // "fav" | "podcasts" | "radios" | "hist" | "pl"
+        private string mode = "fav"; // "fav" | "podcast" | "radio" | "hist" | "pl"
         private string active_playlist_id = "";
         private int col_count = 1;
         private bool podcast_enabled = true;
@@ -49,7 +49,7 @@ namespace Muziko {
         public void set_enabled_modules (bool podcast, bool radio) {
             podcast_enabled = podcast;
             radio_enabled = radio;
-            if ((mode == "podcasts" && !podcast_enabled) || (mode == "radios" && !radio_enabled)) {
+            if ((mode == "podcast" && !podcast_enabled) || (mode == "radio" && !radio_enabled)) {
                 mode = "hist";
                 controller.user_store.mine_tab = "hist";
             }
@@ -71,9 +71,9 @@ namespace Muziko {
 
         public GenericArray<TrackItem> current_tracks () {
             if (mode == "fav") return controller.user_store.favorites;
-            if (mode == "radios") return controller.user_store.radio_subs;
+            if (mode == "radio") return controller.user_store.radio_subs;
             if (mode == "hist") return controller.user_store.history;
-            if (mode == "podcasts") return controller.user_store.podcast_ep_favs;
+            if (mode == "podcast") return controller.user_store.podcast_ep_favs;
             var pls = controller.user_store.playlists;
             for (int i = 0; i < pls.length; i++) {
                 if (pls[i].id == active_playlist_id) return pls[i].items;
@@ -90,15 +90,15 @@ namespace Muziko {
         }
 
         public bool supports_download () {
-            return mode != "podcasts" && mode != "radios";
+            return mode != "podcast" && mode != "radio";
         }
 
         public bool is_radio_mode () {
-            return mode == "radios";
+            return mode == "radio";
         }
 
         public bool is_podcast_mode () {
-            return mode == "podcasts";
+            return mode == "podcast";
         }
 
         public void set_column_count (int cols) {
@@ -114,17 +114,17 @@ namespace Muziko {
                 return;
             }
             var saved = UserStore.normalize_mine_tab (controller.user_store.mine_tab);
-            string[] order = { saved, "hist", "fav", "podcasts", "radios" };
+            string[] order = { saved, "hist", "fav", "podcast", "radio" };
             mode = "hist"; active_playlist_id = "";
             foreach (var id in order) {
-                bool ok = (id == "hist" && controller.user_store.history.length > 0) || (id == "fav" && controller.user_store.favorites.length > 0) || (id == "podcasts" && podcast_enabled && (controller.user_store.podcast_subs.length > 0 || controller.user_store.podcast_ep_favs.length > 0)) || (id == "radios" && radio_enabled && controller.user_store.radio_subs.length > 0);
+                bool ok = (id == "hist" && controller.user_store.history.length > 0) || (id == "fav" && controller.user_store.favorites.length > 0) || (id == "podcast" && podcast_enabled && (controller.user_store.podcast_subs.length > 0 || controller.user_store.podcast_ep_favs.length > 0)) || (id == "radio" && radio_enabled && controller.user_store.radio_subs.length > 0);
                 if (ok) { mode = id; break; }
             }
             render_tabs (); render_list ();
         }
 
         public void refresh () {
-            if (mode != "pl" && ((mode == "podcasts" && !podcast_enabled) || (mode == "radios" && !radio_enabled))) mode = "hist";
+            if (mode != "pl" && ((mode == "podcast" && !podcast_enabled) || (mode == "radio" && !radio_enabled))) mode = "hist";
             render_tabs ();
             render_list ();
         }
@@ -136,11 +136,11 @@ namespace Muziko {
             items.add (new ChipItem ("fav", fav_n > 0 ? @"音乐收藏 ($fav_n)" : "音乐收藏", mode == "fav"));
             if (podcast_enabled) {
                 var pod_n = controller.user_store.podcast_subs.length + controller.user_store.podcast_ep_favs.length;
-                items.add (new ChipItem ("podcasts", pod_n > 0 ? @"播客收藏 ($pod_n)" : "播客收藏", mode == "podcasts"));
+                items.add (new ChipItem ("podcast", pod_n > 0 ? @"播客收藏 ($pod_n)" : "播客收藏", mode == "podcast"));
             }
             if (radio_enabled) {
                 var rad_n = controller.user_store.radio_subs.length;
-                items.add (new ChipItem ("radios", rad_n > 0 ? @"电台收藏 ($rad_n)" : "电台收藏", mode == "radios"));
+                items.add (new ChipItem ("radio", rad_n > 0 ? @"电台收藏 ($rad_n)" : "电台收藏", mode == "radio"));
             }
 
             var pls = controller.user_store.playlists;
@@ -153,7 +153,7 @@ namespace Muziko {
         }
 
         private void on_chip_clicked (string id) {
-            if (id == "fav" || id == "podcasts" || id == "radios" || id == "hist") {
+            if (id == "fav" || id == "podcast" || id == "radio" || id == "hist") {
                 mode = id;
                 active_playlist_id = "";
                 controller.user_store.mine_tab = id;
@@ -171,7 +171,7 @@ namespace Muziko {
         private void render_list () {
             clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
-            if (mode == "podcasts") {
+            if (mode == "podcast") {
                 var subs = controller.user_store.podcast_subs;
                 var eps = controller.user_store.podcast_ep_favs;
                 list_actions_changed (eps.length > 0, false);
@@ -265,7 +265,7 @@ namespace Muziko {
             if (list.length == 0) {
                 string empty = mode == "fav"
                     ? "暂无收藏，在播放条或播放页点击爱心即可收藏"
-                    : (mode == "radios"
+                    : (mode == "radio"
                         ? "暂无电台收藏，在播放条或播放页点击爱心即可收藏"
                         : (mode == "hist" ? "暂无最近播放记录" : "歌单为空，可在正在播放浮层或右键菜单加入曲目"));
                 var lbl = new Gtk.Label (empty);

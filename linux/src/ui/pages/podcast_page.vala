@@ -225,7 +225,7 @@ namespace Muziko {
             }
         }
 
-        public void open_feed (PodcastFeed feed, bool auto_play = false) {
+        public void open_feed (PodcastFeed feed, bool auto_play = false, bool open_page = true) {
             loaded = true;
             bool exists = false;
             for (int i = 0; i < feeds.length; i++) {
@@ -234,8 +234,8 @@ namespace Muziko {
                     break;
                 }
             }
-            if (!exists) feeds.insert (0, feed);
-            load_feed (feed, auto_play);
+            if (!exists && open_page) feeds.insert (0, feed);
+            load_feed (feed, auto_play, open_page);
         }
 
         public bool is_in_episodes () {
@@ -271,7 +271,7 @@ namespace Muziko {
                 var list = visible_episodes ();
                 if (list.length > 0) controller.play_list (list, 0);
             } else if (feeds.length > 0) {
-                open_feed (feeds[0], true);
+                open_feed (feeds[0], true, false);
             }
         }
 
@@ -591,17 +591,19 @@ namespace Muziko {
             return 0;
         }
 
-        private void load_feed (PodcastFeed feed, bool auto_play) {
+        private void load_feed (PodcastFeed feed, bool auto_play, bool open_page = true) {
             req_seq++;
             uint seq = req_seq;
-            in_episodes = true;
-            active_feed = feed;
-            episodes = new GenericArray<TrackItem> ();
-            browse_box.visible = false;
-            detail_bar.visible = true;
-            detail_title.label = feed.name;
-            update_sub_button ();
-            show_empty (@"正在加载「$(feed.name)」节目...");
+            if (open_page) {
+                in_episodes = true;
+                active_feed = feed;
+                episodes = new GenericArray<TrackItem> ();
+                browse_box.visible = false;
+                detail_bar.visible = true;
+                detail_title.label = feed.name;
+                update_sub_button ();
+                show_empty (@"正在加载「$(feed.name)」节目...");
+            }
             loading_changed (true);
 
             new Thread<void> ("muziko-pod-ep", () => {
@@ -613,13 +615,15 @@ namespace Muziko {
                         if (list.length == 0) {
                             for (uint i = 0; i < feeds.length; i++) if (feeds[i].url == feed.url) { feeds.remove_index (i); break; }
                             controller.toast_requested ("该播客暂无内容，已隐藏", false);
-                            leave_feed ();
+                            if (open_page) leave_feed (); else render_feeds ();
                             return Source.REMOVE;
                         }
-                        episodes = list;
-                        render_episodes ();
+                        if (open_page) {
+                            episodes = list;
+                            render_episodes ();
+                        }
                         if (auto_play) {
-                            var vis = visible_episodes ();
+                            var vis = open_page ? visible_episodes () : list;
                             if (vis.length > 0) controller.play_list (vis, pick_resume_index (vis));
                         }
                         return Source.REMOVE;
@@ -629,7 +633,8 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
-                        show_empty (@"节目加载失败：$err");
+                        if (open_page) show_empty (@"节目加载失败：$err");
+                        else controller.toast_requested (@"节目加载失败：$err", true);
                         return Source.REMOVE;
                     });
                 }
