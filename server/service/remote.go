@@ -141,9 +141,9 @@ func InvokeRemote(ctx context.Context, cfg RemoteConfig, cli *http.Client, op st
 	trimmed := bytes.TrimSpace(raw)
 	method := http.MethodPost
 	var body io.Reader
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("{}")) {
+	if !IsWriteOp(op) && (len(trimmed) == 0 || bytes.Equal(trimmed, []byte("{}"))) {
 		method = http.MethodGet
-	} else {
+	} else if len(trimmed) > 0 {
 		body = bytes.NewReader(trimmed)
 	}
 	code, data, err := doRemoteRequest(ctx, cfg, cli, method, "/rpc/"+url.PathEscape(op), body, 16<<20)

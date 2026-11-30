@@ -989,14 +989,20 @@ func (s *Service) VIPList() []VIPStatus {
 	return out
 }
 
-// SaveVIP 将规整后的 Cookie 热更新到在线源，并增量持久化到单例 muziko.vip。
+// SaveVIP 先探活校验再将规整后的 Cookie 热更新到在线源，并增量持久化到单例 muziko.vip。
 func (s *Service) SaveVIP(ctx context.Context, platform, cookie, nickname string) (VIP, error) {
 	if s.Providers == nil {
 		return VIP{}, errors.New("在线音乐功能已关闭")
 	}
 	cookie = s.Providers.NormalizeCookie(platform, cookie)
 	if platform == "" || cookie == "" {
-		return VIP{}, ErrInvalidInput
+		return VIP{}, errors.New("凭据格式无效，请粘贴对应平台的完整 Cookie 或 Copy as cURL")
+	}
+	pCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	info, verifyErr := s.Providers.VerifyVIPCookie(pCtx, platform, cookie)
+	if errors.Is(verifyErr, source.ErrVIPRequired) {
+		return VIP{}, errors.New("凭据无效或已过期，请重新获取后再试")
 	}
 	s.Providers.SetVIPCookie(platform, cookie)
 	if s.Cache != nil {
@@ -1005,9 +1011,7 @@ func (s *Service) SaveVIP(ctx context.Context, platform, cookie, nickname string
 		s.Cache.DeletePrefix("board:")
 	}
 	vip := VIP{Platform: platform, Cookie: cookie, Nickname: nickname, UpdatedAt: time.Now().Unix()}
-	pCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if info, err := s.Providers.VIPInfo(pCtx, platform); err == nil {
+	if verifyErr == nil {
 		if info.Nickname != "" {
 			vip.Nickname = info.Nickname
 		}
@@ -1018,6 +1022,9 @@ func (s *Service) SaveVIP(ctx context.Context, platform, cookie, nickname string
 			if uid, err := strconv.ParseInt(info.UserID, 10, 64); err == nil {
 				vip.UserID = uid
 			}
+		}
+		if info.VIPType > 0 || info.VIPLabel != "" {
+			s.Providers.RecordVIPResult(platform, true, "")
 		}
 	}
 	s.vipMu.Lock()

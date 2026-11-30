@@ -101,9 +101,10 @@ func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(rw, http.StatusUnauthorized, "需要访问令牌")
 			return
 		}
-		r = r.Clone(context.WithValue(r.Context(), authCtxKey{}, authState{token: tok, isAdmin: admin}))
-		r.URL.Path = rest
-		r.URL.RawPath = ""
+		u := *r.URL
+		u.Path, u.RawPath = rest, ""
+		r = r.WithContext(context.WithValue(r.Context(), authCtxKey{}, authState{token: tok, isAdmin: admin}))
+		r.URL = &u
 	}
 
 	s.mux.ServeHTTP(rw, r)
@@ -152,6 +153,11 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "缺少 op 参数")
 		return
 	}
+	if r.Method != http.MethodPost && service.IsWriteOp(op) {
+		w.Header().Set("Allow", http.MethodPost)
+		writeJSONError(w, http.StatusMethodNotAllowed, "写操作仅支持 POST")
+		return
+	}
 	var raw []byte
 	if r.Method == http.MethodPost {
 		var limit int64 = 1 << 20
@@ -170,8 +176,6 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 		StartedAt:      s.startedAt,
 		BaseURL:        baseURL,
 		DataFile:       s.userDataFile(r),
-		ExtraSources:   RoutePluginNames(),
-		PluginSections: s.pluginSections(),
 		TLS:            r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
 		TokenProtected: len(s.tokens()) > 0,
 		ReadOnly:       !isAdmin(r),
@@ -206,6 +210,10 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 				return baseURL + "/net/" + url.PathEscape(src) + "/" + url.PathEscape(rid) + "?" + q.Encode()
 			}
 		},
+	}
+	if op == "health" {
+		opts.ExtraSources = RoutePluginNames()
+		opts.PluginSections = s.pluginSections()
 	}
 	out, err := s.svc.Invoke(r.Context(), op, raw, opts)
 	if err != nil {

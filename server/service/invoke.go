@@ -59,6 +59,16 @@ func decodeInvokeArgs[T any](raw []byte) (T, error) {
 	return a, json.Unmarshal(raw, &a)
 }
 
+// IsWriteOp 报告 RPC 操作是否具备服务端写入副作用（HTTP 层要求 POST，远程转发亦强制 POST）。
+func IsWriteOp(op string) bool {
+	switch op {
+	case "vip_save", "vip_delete", "vip_qr_start", "vip_qr_poll", "download", "rescan", "library_delete", "userdata_put":
+		return true
+	default:
+		return false
+	}
+}
+
 // Invoke 统一分发客户端操作（本机 FFI、Web 与远程 /rpc/{op} 共用）。
 func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts InvokeOptions) ([]byte, error) {
 	if opts.RemoteMedia != nil && strings.HasPrefix(op, "store_") {

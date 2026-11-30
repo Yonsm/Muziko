@@ -452,11 +452,13 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 		qList = []string{""}
 	}
 
+	meta, hasMeta := p.LookupMeta(rid)
+	isVIPTrack := hasMeta && meta.VIPTag != ""
 	var lastErr error
 	for _, qSpec := range qList {
 		vars := p.makeVars(rid)
 		applyQualitySpec(vars, qSpec)
-		u, isTrial, err := p.execURLAttempt(ctx, op, vars)
+		u, isTrial, usedCookie, err := p.execURLAttempt(ctx, op, vars)
 		if err != nil {
 			lastErr = err
 			continue
@@ -465,7 +467,7 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 			if hasCookie {
 				if isTrial {
 					p.RecordTokenResult(false, "VIP 曲目仅返回试听片段，令牌可能已失效或非会员")
-				} else {
+				} else if isVIPTrack && usedCookie {
 					p.RecordTokenResult(true, "")
 				}
 			}
@@ -473,8 +475,8 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 			return u, nil
 		}
 	}
-	if hasCookie {
-		p.RecordTokenResult(false, "曲目取链失败，令牌可能已过期")
+	if hasCookie && (isVIPTrack || !hasMeta) && ctx.Err() == nil {
+		p.RecordTokenResult(false, "曲目取链失败，令牌可能已失效或非会员")
 	}
 	if lastErr != nil {
 		p.setLastError(lastErr.Error())
@@ -516,11 +518,18 @@ func applyQualitySpec(vars map[string]any, spec string) {
 	vars["qhash"] = vars["rid"]
 }
 
-func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars map[string]any) (string, bool, error) {
+func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars map[string]any) (string, bool, bool, error) {
 	ctx = withSigner(ctx, p.src.Sign)
 	if len(op.Steps) > 0 {
 		u, err := p.execSteps(ctx, op.Steps, vars)
-		return u, false, err
+		usedCookie := false
+		for _, st := range op.Steps {
+			if st.Cookie {
+				usedCookie = true
+				break
+			}
+		}
+		return u, false, usedCookie, err
 	}
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, raw, err := doWithHosts(ctx, p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
@@ -531,7 +540,7 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 		}
 		if isHTTPURL(picked) {
 			isTrial := op.Trial != "" && EvalField(op.Trial, vars, data) != ""
-			return picked, isTrial, nil
+			return picked, isTrial, op.Cookie, nil
 		}
 	}
 	for _, fb := range op.Fallback {
@@ -546,13 +555,13 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 			picked = EvalField(fb.Pick, vars, fbData)
 		}
 		if isHTTPURL(picked) {
-			return picked, false, nil
+			return picked, false, false, nil
 		}
 	}
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
-	return "", false, ErrNoURL
+	return "", false, false, ErrNoURL
 }
 
 func (p *OnlineProvider) execSteps(ctx context.Context, steps []StepSpec, vars map[string]any) (string, error) {
@@ -705,25 +714,39 @@ func (p *OnlineProvider) Pic(ctx context.Context, rid string) (string, error) {
 }
 
 func (p *OnlineProvider) Profile(ctx context.Context) (VIPInfo, error) {
+	return p.ProfileWithCookie(ctx, p.getCookie())
+}
+
+func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (VIPInfo, error) {
 	op := p.src.Ops.Profile
-	if op == nil || !p.HasCookie() {
+	if op == nil {
+		return VIPInfo{}, ErrNotFound
+	}
+	if cookie == "" {
 		return VIPInfo{}, ErrVIPRequired
 	}
 	vars := p.makeVars("")
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
-	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
-	if err != nil || !EvalOK(data, op.OK) {
+	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, cookie, op.Cookie, op.Raw, vars)
+	if err != nil {
+		return VIPInfo{}, err
+	}
+	if !EvalOK(data, op.OK) {
 		return VIPInfo{}, ErrVIPRequired
 	}
 	tierRaw := EvalField(op.Map["tier"], vars, data)
 	vipType, _ := strconv.Atoi(tierRaw)
-	return VIPInfo{
+	info := VIPInfo{
 		Nickname: EvalField(op.Map["name"], vars, data),
 		Avatar:   EvalField(op.Map["avatar"], vars, data),
 		UserID:   EvalField(op.Map["uid"], vars, data),
 		VIPType:  vipType,
 		VIPLabel: resolveTier(tierRaw, op.Tiers),
-	}, nil
+	}
+	if info.Nickname == "" && info.UserID == "" && info.Avatar == "" && info.VIPLabel == "" && info.VIPType == 0 {
+		return VIPInfo{}, ErrVIPRequired
+	}
+	return info, nil
 }
 
 func (p *OnlineProvider) Boards() []BoardInfo {

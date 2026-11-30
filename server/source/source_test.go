@@ -132,6 +132,14 @@ func TestNormalizeCookieKeys(t *testing.T) {
 	if got := NormalizeCookieKeys(kgKeys, kgRaw); got != "userid=123456; token=tok_abc999; KuGoo=KugooID=123456&RegState=1&t=tok_abc999" {
 		t.Fatalf("酷狗复合 Cookie 拆解失败: %q", got)
 	}
+
+	// 不含必需键的无关键值对或含空白的随意文本应直接判空拒绝
+	if got := NormalizeCookieKeys(keys, "foo=bar; baz=1"); got != "" {
+		t.Fatalf("不含必需键的 Cookie 应被拒绝，实际 %q", got)
+	}
+	if got := NormalizeCookieKeys(keys, "hello world"); got != "" {
+		t.Fatalf("含空白的随意文本应被拒绝，实际 %q", got)
+	}
 }
 
 func TestApplyHotReloadAndIsolation(t *testing.T) {

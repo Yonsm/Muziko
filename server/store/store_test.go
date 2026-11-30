@@ -121,13 +121,13 @@ func TestStoreMutateActionsAndPersistence(t *testing.T) {
 	st := New(path)
 
 	// toggle_fav
-	track := map[string]any{"key": "demo:1", "title": "Song", "url": "http://muziko.local:8100/m/1.mp3"}
+	track := map[string]any{"key": "demo:1", "title": "Song", "url": "http://muziko.local:8100/lib/1.mp3"}
 	r, err := st.Mutate("toggle_fav", map[string]any{"item": track})
 	if err != nil || r["added"] != true {
 		t.Fatalf("toggle_fav add: %v %#v", err, r)
 	}
 	fav := findPlaylist(st.Get()["playlists"].([]Playlist), "fav")
-	if len(fav.Items) != 1 || asStr(fav.Items[0]["url"]) != "/m/1.mp3" {
+	if len(fav.Items) != 1 || asStr(fav.Items[0]["url"]) != "/lib/1.mp3" {
 		t.Fatalf("portableURL normalization failed: %#v", fav.Items)
 	}
 	r, _ = st.Mutate("toggle_fav", map[string]any{"item": track})
