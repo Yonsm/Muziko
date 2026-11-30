@@ -20,6 +20,8 @@ namespace muziko::dialogs {
 
 namespace {
 
+constexpr UINT kMsgPromptSubmitDone = WM_APP + 55;
+
 struct TextPromptState {
   std::wstring label;
   std::wstring value;
@@ -28,14 +30,21 @@ struct TextPromptState {
   std::wstring action_url;
   std::wstring ok_label;
   std::wstring ok_empty_label;
+  std::function<bool(const std::string&, std::string&)> on_submit;
   bool multiline = false;
   bool allow_empty = true;
   bool accepted = false;
   bool done = false;
+  bool busy = false;
   UINT dpi = 96;
   HWND hwnd_edit = nullptr;
+  HWND hwnd_err = nullptr;
   HWND hwnd_ok = nullptr;
+  HWND hwnd_cancel = nullptr;
   HFONT font = nullptr;
+  std::atomic<bool> alive{true};
+  std::mutex err_mu;
+  std::string pending_err;
 };
 
 int scale_px(int dip, UINT dpi) {
@@ -61,12 +70,15 @@ std::wstring resolve_ok_label(const TextPromptState* st, const std::wstring& tex
 }
 
 LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-  auto* st = reinterpret_cast<TextPromptState*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  auto* holder = reinterpret_cast<std::shared_ptr<TextPromptState>*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  auto st = holder ? *holder : nullptr;
   switch (msg) {
+    case WM_NCCREATE:
+      SetWindowLongPtrW(hwnd, GWLP_USERDATA,
+                        reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
+      return TRUE;
     case WM_CREATE: {
-      auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
-      st = static_cast<TextPromptState*>(cs->lpCreateParams);
-      SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(st));
+      if (!st) return -1;
       UINT dpi = st->dpi ? st->dpi : 96;
 
       st->font = CreateFontW(-scale_px(15, dpi), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
@@ -109,6 +121,13 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       }
 
       int btn_y = edit_y + edit_h + scale_px(14, dpi), btn_w = scale_px(82, dpi), btn_h = scale_px(30, dpi);
+      if (st->on_submit) {
+        st->hwnd_err = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | SS_NOPREFIX,
+                                       pad, edit_y + edit_h + scale_px(6, dpi), content_w, scale_px(34, dpi),
+                                       hwnd, nullptr, nullptr, nullptr);
+        SendMessageW(st->hwnd_err, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
+        btn_y = edit_y + edit_h + scale_px(44, dpi);
+      }
       if (!st->action_label.empty() && !st->action_url.empty()) {
         HWND act_btn = CreateWindowExW(0, L"BUTTON", st->action_label.c_str(),
                                        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
@@ -116,17 +135,17 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                        reinterpret_cast<HMENU>(102), nullptr, nullptr);
         SendMessageW(act_btn, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
       }
-      std::wstring init_ok = resolve_ok_label(st, st->value);
+      std::wstring init_ok = resolve_ok_label(st.get(), st->value);
       st->hwnd_ok = CreateWindowExW(0, L"BUTTON", init_ok.c_str(),
                                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
                                     scale_px(252, dpi), btn_y, btn_w, btn_h, hwnd,
                                     reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
-      HWND cancel_btn = CreateWindowExW(0, L"BUTTON", L"取消",
+      st->hwnd_cancel = CreateWindowExW(0, L"BUTTON", L"取消",
                                         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
                                         scale_px(342, dpi), btn_y, btn_w, btn_h, hwnd,
                                         reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
       SendMessageW(st->hwnd_ok, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
-      SendMessageW(cancel_btn, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
+      SendMessageW(st->hwnd_cancel, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
       if (!st->allow_empty) EnableWindow(st->hwnd_ok, has_non_space(st->value) ? TRUE : FALSE);
 
       RECT win_rc{}, cli_rc{};
@@ -141,29 +160,79 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       SendMessageW(st->hwnd_edit, EM_SETSEL, 0, -1);
       return 0;
     }
+    case WM_CTLCOLORSTATIC:
+      if (st && st->hwnd_err && reinterpret_cast<HWND>(lp) == st->hwnd_err) {
+        SetTextColor(reinterpret_cast<HDC>(wp), RGB(217, 45, 32));
+        SetBkMode(reinterpret_cast<HDC>(wp), TRANSPARENT);
+        return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+      }
+      break;
+    case kMsgPromptSubmitDone:
+      if (st) {
+        st->busy = false;
+        if (wp) {
+          st->accepted = true;
+          st->done = true;
+          DestroyWindow(hwnd);
+        } else {
+          std::string err;
+          { std::lock_guard<std::mutex> lk(st->err_mu); err = st->pending_err; }
+          EnableWindow(st->hwnd_edit, TRUE);
+          EnableWindow(st->hwnd_cancel, TRUE);
+          EnableWindow(st->hwnd_ok, TRUE);
+          std::wstring lbl = resolve_ok_label(st.get(), read_edit_text(st->hwnd_edit));
+          SetWindowTextW(st->hwnd_ok, lbl.c_str());
+          if (st->hwnd_err) {
+            SetWindowTextW(st->hwnd_err, utf8_to_wide(err.empty() ? "连接失败" : err).c_str());
+            ShowWindow(st->hwnd_err, SW_SHOW);
+          }
+          SetFocus(st->hwnd_edit);
+        }
+      }
+      return 0;
     case WM_COMMAND:
       if (LOWORD(wp) == 102 && st && !st->action_url.empty()) {
         ShellExecuteW(hwnd, L"open", st->action_url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         return 0;
       }
       if (LOWORD(wp) == 101 && HIWORD(wp) == EN_CHANGE && st && st->hwnd_ok) {
+        if (st->hwnd_err) ShowWindow(st->hwnd_err, SW_HIDE);
         std::wstring cur = read_edit_text(st->hwnd_edit);
         if (!st->allow_empty) EnableWindow(st->hwnd_ok, has_non_space(cur) ? TRUE : FALSE);
         if (!st->ok_label.empty() || !st->ok_empty_label.empty()) {
-          std::wstring lbl = resolve_ok_label(st, cur);
+          std::wstring lbl = resolve_ok_label(st.get(), cur);
           SetWindowTextW(st->hwnd_ok, lbl.c_str());
         }
         return 0;
       }
       if (LOWORD(wp) == IDOK && st) {
+        if (st->busy) return 0;
         if (!st->allow_empty && st->hwnd_ok && !IsWindowEnabled(st->hwnd_ok)) return 0;
         st->value = read_edit_text(st->hwnd_edit);
+        if (st->on_submit) {
+          st->busy = true;
+          if (st->hwnd_err) ShowWindow(st->hwnd_err, SW_HIDE);
+          EnableWindow(st->hwnd_edit, FALSE);
+          EnableWindow(st->hwnd_ok, FALSE);
+          EnableWindow(st->hwnd_cancel, FALSE);
+          SetWindowTextW(st->hwnd_ok, L"连接中…");
+          std::string utf8 = wide_to_utf8(st->value);
+          std::thread([hwnd, st, utf8]() {
+            std::string err;
+            bool ok = st->on_submit(utf8, err);
+            if (!st->alive.load()) return;
+            if (!ok) { std::lock_guard<std::mutex> lk(st->err_mu); st->pending_err = err; }
+            PostMessageW(hwnd, kMsgPromptSubmitDone, ok ? 1 : 0, 0);
+          }).detach();
+          return 0;
+        }
         st->accepted = true;
         st->done = true;
         DestroyWindow(hwnd);
         return 0;
       }
       if (LOWORD(wp) == IDCANCEL && st) {
+        if (st->busy) return 0;
         st->accepted = false;
         st->done = true;
         DestroyWindow(hwnd);
@@ -171,6 +240,7 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       }
       break;
     case WM_CLOSE:
+      if (st && st->busy) return 0;
       if (st) {
         st->accepted = false;
         st->done = true;
@@ -178,9 +248,12 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       DestroyWindow(hwnd);
       return 0;
     case WM_DESTROY:
-      if (st && st->font) {
-        DeleteObject(st->font);
-        st->font = nullptr;
+      if (st) {
+        st->alive.store(false);
+        if (st->font) {
+          DeleteObject(st->font);
+          st->font = nullptr;
+        }
       }
       return 0;
     default:
@@ -244,7 +317,8 @@ bool prompt_text(HWND owner, const std::wstring& title, const std::wstring& labe
                  const std::wstring& action_label,
                  const std::wstring& action_url,
                  const std::wstring& ok_label,
-                 const std::wstring& ok_empty_label) {
+                 const std::wstring& ok_empty_label,
+                 std::function<bool(const std::string&, std::string&)> on_submit) {
   static bool registered = false;
   const wchar_t* cls_name = L"MuzikoPromptDialogClass";
   if (!registered) {
@@ -259,20 +333,21 @@ bool prompt_text(HWND owner, const std::wstring& title, const std::wstring& labe
     registered = true;
   }
 
-  TextPromptState st;
-  st.label = label;
-  st.value = utf8_to_wide(initial_utf8);
-  st.placeholder = placeholder;
-  st.action_label = action_label;
-  st.action_url = action_url;
-  st.ok_label = ok_label;
-  st.ok_empty_label = ok_empty_label;
-  st.multiline = multiline;
-  st.allow_empty = allow_empty;
-  st.dpi = owner ? GetDpiForWindow(owner) : 96;
+  auto st = std::make_shared<TextPromptState>();
+  st->label = label;
+  st->value = utf8_to_wide(initial_utf8);
+  st->placeholder = placeholder;
+  st->action_label = action_label;
+  st->action_url = action_url;
+  st->ok_label = ok_label;
+  st->ok_empty_label = ok_empty_label;
+  st->on_submit = std::move(on_submit);
+  st->multiline = multiline;
+  st->allow_empty = allow_empty;
+  st->dpi = owner ? GetDpiForWindow(owner) : 96;
 
-  int w = scale_px(456, st.dpi);
-  int h = scale_px(multiline ? 240 : (label.empty() ? 136 : 172), st.dpi);
+  int w = scale_px(456, st->dpi);
+  int h = scale_px(multiline ? 240 : (label.empty() ? 136 : 172), st->dpi);
   RECT rc{0, 0, w, h};
   if (owner) {
     RECT orc{};
@@ -293,7 +368,7 @@ bool prompt_text(HWND owner, const std::wstring& title, const std::wstring& labe
 
   MSG msg{};
   BOOL gm = 1;
-  while (!st.done && (gm = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
+  while (!st->done && (gm = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
     if (!multiline && msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN) {
       SendMessageW(dlg, WM_COMMAND, IDOK, 0);
       continue;
@@ -307,6 +382,7 @@ bool prompt_text(HWND owner, const std::wstring& title, const std::wstring& labe
       DispatchMessageW(&msg);
     }
   }
+  st->alive.store(false);
   if (IsWindow(dlg)) {
     DestroyWindow(dlg);
   }
@@ -320,8 +396,8 @@ bool prompt_text(HWND owner, const std::wstring& title, const std::wstring& labe
     SetActiveWindow(owner);
     SetFocus(owner);
   }
-  if (!st.accepted) return false;
-  value_utf8_out = wide_to_utf8(st.value);
+  if (!st->accepted) return false;
+  value_utf8_out = wide_to_utf8(st->value);
   return true;
 }
 
@@ -385,7 +461,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
      << link_opt(L"theme:paper", L"素笺", personal.theme == "paper") << L"  "
      << link_opt(L"theme:obsidian", L"暗夜", personal.theme == "obsidian") << L"  "
      << link_opt(L"theme:slate", L"暮蓝", personal.theme == "slate") << L"\n"
-     << L"在线音质："
+     << L"音质："
      << link_opt(L"qual:standard", L"标准", personal.quality == AudioQuality::Standard) << L"  "
      << link_opt(L"qual:high", L"极高", personal.quality == AudioQuality::High) << L"  "
      << link_opt(L"qual:lossless", L"无损", personal.quality == AudioQuality::Lossless) << L"\n"
@@ -431,8 +507,8 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
   ss << L"\n【快捷按键】\n"
      << L"播放 / 暂停：Space   后退 / 前进 5 秒：← / →\n"
      << L"音量 ±5%：↑ / ↓   静音：M\n"
-     << L"下一首 / 上一首：N / P   歌词 / 队列：L / Q\n"
-     << L"搜索：/ 或 Ctrl+F   刷新：Ctrl+R   关闭：Esc";
+     << L"下一首 / 上一首：N / P · Ctrl+← / →   歌词 / 队列：L / Q\n"
+     << L"搜索：/ 或 Ctrl+F   刷新：Ctrl+R / F5   关闭：Esc";
 
   std::wstring content = ss.str();
   std::wstring clicked_cmd;

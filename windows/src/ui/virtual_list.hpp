@@ -33,6 +33,7 @@ class VirtualList {
     return hit;
   }
   const std::vector<TrackItem>& items() const { return items_; }
+  bool has_downloadable() const { return has_downloadable_; }
 
   void set_bounds(D2D1_RECT_F bounds);
   D2D1_RECT_F bounds() const { return bounds_; }
@@ -75,6 +76,7 @@ class VirtualList {
   bool ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite);
 
   std::vector<TrackItem> items_;
+  bool has_downloadable_ = false;
   std::vector<CachedRowText> text_cache_;
   D2D1_RECT_F bounds_{};
   float scroll_y_ = 0.0f;

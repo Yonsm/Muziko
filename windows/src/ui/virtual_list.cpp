@@ -10,6 +10,8 @@ namespace muziko {
 
 void VirtualList::set_items(std::vector<TrackItem> items, bool reset_scroll) {
   items_ = std::move(items);
+  has_downloadable_ = std::any_of(items_.begin(), items_.end(),
+                                  [](const TrackItem& t) { return t.is_downloadable(); });
   text_cache_.assign(items_.size(), CachedRowText{});
   if (reset_scroll) {
     scroll_y_ = 0.0f;
@@ -21,7 +23,10 @@ void VirtualList::set_items(std::vector<TrackItem> items, bool reset_scroll) {
 
 void VirtualList::append_items(std::vector<TrackItem> more_items) {
   items_.reserve(items_.size() + more_items.size());
-  for (auto& item : more_items) items_.push_back(std::move(item));
+  for (auto& item : more_items) {
+    if (!has_downloadable_ && item.is_downloadable()) has_downloadable_ = true;
+    items_.push_back(std::move(item));
+  }
   text_cache_.resize(items_.size());
   clamp_scroll();
 }

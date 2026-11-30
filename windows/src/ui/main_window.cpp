@@ -10,6 +10,7 @@
 #include <cctype>
 #include <chrono>
 #include <thread>
+#include <unordered_set>
 
 namespace muziko {
 
@@ -622,6 +623,7 @@ void MainWindow::drain_app_messages() {
 void MainWindow::on_destroy() {
   // 1. 立即关闭门控，阻止所有后台线程继续向已销毁窗口投递或回调
   ++req_gen_;
+  batch_dl_cancel_->store(true);
   gate_->alive.store(false);
   gate_->hwnd.store(nullptr);
 
@@ -792,8 +794,34 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
     return pt;
   };
   if (active_tab_ == MainTab::Discover) {
+    auto load_board = [this](const std::string& bid, bool clear_query) {
+      active_board_id_ = bid;
+      if (clear_query) search_query_.clear();
+      board_offset_ = 0;
+      board_has_more_ = true;
+      tab_loaded(MainTab::Discover) = false;
+      invalidate();
+      uint32_t gen = ++req_gen_;
+      run_bg_task([this, gen, bid]() -> std::function<void()> {
+        MuzikoClient cli;
+        std::vector<TrackItem> items;
+        bool has_more = false;
+        std::string err;
+        cli.fetch_board_tracks(bid, 80, 0, items, has_more, err);
+        return [this, gen, has_more, items = std::move(items), err]() mutable {
+          if (gen != req_gen_) return;
+          if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
+          board_has_more_ = has_more;
+          board_offset_ = static_cast<int>(items.size());
+          discover_tracks_ = std::move(items);
+          tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
+          list_.set_items(discover_tracks_);
+          invalidate();
+        };
+      });
+    };
     if (summary_.online_sources.size() > 1) {
-      auto select_source = [this](const std::string& src) {
+      auto select_source = [this, load_board](const std::string& src) {
         if (active_online_source_ == src) return;
         active_online_source_ = src;
         user_store_.online_source = src;
@@ -813,29 +841,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
           invalidate();
           return;
         }
-        active_board_id_ = next_bid;
-        board_offset_ = 0;
-        board_has_more_ = true;
-        tab_loaded(MainTab::Discover) = false;
-        invalidate();
-        uint32_t gen = ++req_gen_;
-        run_bg_task([this, gen, bid = next_bid]() -> std::function<void()> {
-          MuzikoClient cli;
-          std::vector<TrackItem> items;
-          bool has_more = false;
-          std::string err;
-          cli.fetch_board_tracks(bid, 80, 0, items, has_more, err);
-          return [this, gen, has_more, items = std::move(items), err]() mutable {
-            if (gen != req_gen_) return;
-            if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
-            board_has_more_ = has_more;
-            board_offset_ = static_cast<int>(items.size());
-            discover_tracks_ = std::move(items);
-            tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
-            list_.set_items(discover_tracks_);
-            invalidate();
-          };
-        });
+        load_board(next_bid, false);
       };
       chips.push_back({L"全部", active_online_source_.empty(), [select_source](float) { select_source(""); }});
       for (const auto& src : summary_.online_sources) {
@@ -848,32 +854,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
       if (!active_online_source_.empty() && boards_[i].source != active_online_source_) continue;
       ++added_boards;
       std::string bid = boards_[i].id;
-      chips.push_back({utf8_to_wide(boards_[i].name), bid == active_board_id_, [this, bid](float) {
-        active_board_id_ = bid;
-        search_query_.clear();
-        board_offset_ = 0;
-        board_has_more_ = true;
-        tab_loaded(MainTab::Discover) = false;
-        invalidate();
-        uint32_t gen = ++req_gen_;
-        run_bg_task([this, gen, bid]() -> std::function<void()> {
-          MuzikoClient cli;
-          std::vector<TrackItem> items;
-          bool has_more = false;
-          std::string err;
-          cli.fetch_board_tracks(bid, 80, 0, items, has_more, err);
-          return [this, gen, has_more, items = std::move(items), err]() mutable {
-            if (gen != req_gen_) return;
-            if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
-            board_has_more_ = has_more;
-            board_offset_ = static_cast<int>(items.size());
-            discover_tracks_ = std::move(items);
-            tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
-            list_.set_items(discover_tracks_);
-            invalidate();
-          };
-        });
-      }});
+      chips.push_back({utf8_to_wide(boards_[i].name), bid == active_board_id_, [load_board, bid](float) { load_board(bid, true); }});
     }
   } else if (active_tab_ == MainTab::Library) {
     chips.push_back({L"全部曲目", local_dir_filter_.empty(), [this](float) { load_library(search_query_, ""); }});
@@ -1016,6 +997,7 @@ void MainWindow::on_paint() {
   draw_top_btn(w - 18.0f, 70.0f, L"设置", false);
   draw_top_btn(w - 96.0f, 82.0f, L"播放全部", true, can_play_all);
   draw_top_btn(w - 186.0f, search_w, is_narrow ? L"搜索" : L"搜索 (Ctrl+F)", false);
+  batch_dl_rc_ = D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
   if (overlay_ == OverlayMode::Lyrics) {
     const TrackItem* cur_tr = player_.current_track();
     if (summary_.can_write_library() && cur_tr) {
@@ -1025,11 +1007,25 @@ void MainWindow::on_paint() {
         draw_top_btn(sec_right, 64.0f, L"删除", false);
       }
     }
-  } else if (active_tab_ == MainTab::Discover && !summary_.vip_sources().empty()) {
-    bool has_vip = std::any_of(vips_.begin(), vips_.end(), [](const VIPStatus& v) { return v.logged_in; });
-    draw_top_btn(sec_right, 64.0f, L"会员", false, true, has_vip);
-  } else if (active_tab_ == MainTab::Mine) {
-    draw_top_btn(sec_right, 82.0f, active_playlist_id_.empty() ? L"新建歌单" : L"歌单 ▾", false);
+  } else if (overlay_ == OverlayMode::None) {
+    float dl_right = sec_right;
+    if (active_tab_ == MainTab::Discover && !summary_.vip_sources().empty()) {
+      bool has_vip = std::any_of(vips_.begin(), vips_.end(), [](const VIPStatus& v) { return v.logged_in; });
+      draw_top_btn(sec_right, 64.0f, L"会员", false, true, has_vip);
+      dl_right = sec_right - 64.0f - 8.0f;
+    } else if (active_tab_ == MainTab::Mine) {
+      draw_top_btn(sec_right, 82.0f, active_playlist_id_.empty() ? L"新建歌单" : L"歌单 ▾", false);
+      dl_right = sec_right - 82.0f - 8.0f;
+    }
+    bool can_batch_dl = summary_.can_write_library() &&
+        ((active_tab_ == MainTab::Discover) ||
+         (active_tab_ == MainTab::Mine && mine_sub_ != MineSubTab::Podcasts && mine_sub_ != MineSubTab::Radios)) &&
+        (batch_dl_running_ || list_.has_downloadable());
+    if (can_batch_dl && dl_right > 180.0f) {
+      float dl_w = batch_dl_running_ ? 76.0f : 64.0f;
+      batch_dl_rc_ = D2D1::RectF(dl_right - dl_w, 8.0f, dl_right, 44.0f);
+      draw_top_btn(dl_right, dl_w, batch_dl_running_ ? L"取消下载" : L"下载", false, true, batch_dl_running_);
+    }
   }
 
   // 芯片栏（与 on_lbutton_down 共享 build_chips，支持小窗滚轮横滑）
@@ -1312,6 +1308,16 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
             });
           }
         }
+      }
+      return;
+    }
+    if (overlay_ == OverlayMode::None && batch_dl_rc_.right > batch_dl_rc_.left &&
+        dip_x >= batch_dl_rc_.left && dip_x <= batch_dl_rc_.right) {
+      if (batch_dl_running_) {
+        batch_dl_cancel_->store(true);
+        show_toast("正在取消下载...", false);
+      } else {
+        start_batch_download(list_.items());
       }
       return;
     }
@@ -2450,45 +2456,28 @@ void MainWindow::on_command(WORD id) {
             else if (cmd.rfind(L"vip:", 0) == 0) on_command(static_cast<WORD>(kCmdVipBase + std::stoi(cmd.substr(4))));
             return;
           }
-          auto apply_remote = [this](const std::string& url) {
-            boot_connecting_ = true;
-            boot_bar_timer_active_ = false;
-            boot_started_ms_ = GetTickCount64();
-            run_bg_task([this, url]() -> std::function<void()> {
-              MuzikoClient cli;
-              std::string err;
-              bool ok = cli.set_remote(url, err);
-              return [this, ok, url, err]() {
-                if (!ok) {
-                  boot_connecting_ = false;
-                  boot_bar_timer_active_ = false;
-                  show_toast(err.empty() ? "连接远程服务失败" : err, true);
-                  invalidate(false);
-                  return;
-                }
-                remote_offline_err_.clear();
-                if (url.empty()) {
-                  summary_.remote_url.clear();
-                  summary_.remote_web_url.clear();
-                  summary_.remote_error.clear();
-                }
-                clear_remote_caches();
-                layout();
-                bootstrap_health();
-                show_toast(url.empty() ? "已切回内置核心" : "已连接远程服务", false);
-              };
-            });
-          };
           if (act == dialogs::AboutAction::SwitchCore) {
             std::string url_in = cur_sum.remote_web_url.empty() ? cur_sum.remote_url : cur_sum.remote_web_url;
             if (!dialogs::prompt_text(hwnd_, L"切换核心服务",
                                       L"输入远程服务地址；留空切回内置核心",
                                       url_in, false, url_in, true,
                                       L"[http://]host:port[/user?pass]",
-                                      L"", L"", L"连接远程", L"使用内置")) {
+                                      L"", L"", L"连接远程", L"使用内置",
+                                      [](const std::string& url, std::string& err) {
+                                        return MuzikoClient{}.set_remote(url, err);
+                                      })) {
               return;
             }
-            apply_remote(url_in);
+            remote_offline_err_.clear();
+            if (url_in.empty()) {
+              summary_.remote_url.clear();
+              summary_.remote_web_url.clear();
+              summary_.remote_error.clear();
+            }
+            clear_remote_caches();
+            layout();
+            bootstrap_health();
+            show_toast(url_in.empty() ? "已切回内置核心" : "已连接远程服务", false);
           }
         };
       });
@@ -2647,6 +2636,82 @@ void MainWindow::on_command(WORD id) {
       }
       break;
   }
+}
+
+void MainWindow::start_batch_download(std::vector<TrackItem> tracks) {
+  if (!summary_.can_write_library()) return;
+  if (batch_dl_running_) {
+    show_toast("已有下载任务进行中", false);
+    return;
+  }
+  std::vector<TrackItem> targets;
+  std::unordered_set<std::string> seen;
+  for (const auto& t : tracks) {
+    if (!t.is_downloadable()) continue;
+    if (seen.insert(t.canonical_key()).second) targets.push_back(t);
+  }
+  if (targets.empty()) {
+    show_toast("没有可下载的在线曲目", false);
+    return;
+  }
+  if (targets.size() > 1) {
+    if (!dialogs::confirm_action(
+            hwnd_, L"确认批量下载",
+            L"即将下载 " + std::to_wstring(targets.size()) + L" 首在线曲目到本地曲库，是否继续？")) {
+      return;
+    }
+  }
+  batch_dl_running_ = true;
+  batch_dl_cancel_->store(false);
+  invalidate(false);
+  auto g = gate_;
+  auto cancel = batch_dl_cancel_;
+  AudioQuality q = user_store_.quality;
+  run_bg_task([this, g, cancel, targets = std::move(targets), q]() -> std::function<void()> {
+    MuzikoClient cli;
+    int ok_cnt = 0;
+    int fail_cnt = 0;
+    std::string last_err;
+    const int total = static_cast<int>(targets.size());
+    for (int i = 0; i < total; ++i) {
+      if (!g->alive.load() || cancel->load()) break;
+      const auto& t = targets[static_cast<size_t>(i)];
+      if (HWND target = g->hwnd.load(); target && g->alive.load()) {
+        std::string prog = total > 1
+            ? ("下载中 (" + std::to_string(i + 1) + "/" + std::to_string(total) + ")：" + t.title)
+            : ("开始下载：" + t.title);
+        auto* tp = new UiTaskPayload{[this, prog]() { show_toast(prog, false); }};
+        if (!PostMessageW(target, WM_APP_TASK_DONE, 0, reinterpret_cast<LPARAM>(tp))) delete tp;
+      }
+      std::string saved, err;
+      if (cli.download_track(t, q, saved, err)) {
+        ++ok_cnt;
+      } else {
+        ++fail_cnt;
+        if (!err.empty()) last_err = err;
+      }
+    }
+    if (!g->alive.load()) return {};
+    bool cancelled = cancel->load();
+    return [this, cancel, ok_cnt, fail_cnt, last_err, cancelled]() {
+      batch_dl_running_ = false;
+      cancel->store(false);
+      if (cancelled) {
+        show_toast(ok_cnt > 0 ? ("已取消下载（已完成 " + std::to_string(ok_cnt) + " 首）") : "已取消下载", false);
+      } else if (fail_cnt == 0) {
+        show_toast("下载完成：共 " + std::to_string(ok_cnt) + " 首", false);
+      } else if (ok_cnt == 0) {
+        show_toast("下载失败" + (last_err.empty() ? "" : ("：" + last_err)), true);
+      } else {
+        show_toast("下载完成：成功 " + std::to_string(ok_cnt) + " 首，失败 " + std::to_string(fail_cnt) + " 首", false);
+      }
+      if (ok_cnt > 0) {
+        tab_loaded(MainTab::Library) = false;
+        if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
+      }
+      invalidate(false);
+    };
+  });
 }
 
 void MainWindow::setup_tray() {
