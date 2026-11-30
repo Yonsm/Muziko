@@ -181,8 +181,7 @@ public struct TrackRowView: View {
     private var artworkPlaceholder: some View {
         ZStack {
             pal.artBg
-            Image(systemName: track.placeholderSymbol)
-                .font(.system(size: 16, weight: .semibold))
+            MuzikoSymbolView(track.placeholderSymbol, size: 17, weight: .regular)
                 .foregroundStyle(pal.text3)
         }
     }

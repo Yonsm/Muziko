@@ -1813,14 +1813,7 @@ struct MainShellView: View {
             }
         } label: {
             VStack(spacing: 3) {
-                Group {
-                    if tab == .library {
-                        MuzikoLibraryGlyph(size: 19, lineWidth: active ? 1.85 : 1.55)
-                    } else {
-                        Image(systemName: active && tab == .mine ? "heart.fill" : tab.sfSymbol)
-                            .font(.system(size: 18, weight: active ? .semibold : .regular))
-                    }
-                }
+                MuzikoSymbolView(tab == .library ? "muziko.music" : tab.sfSymbol, size: 20, weight: active ? .semibold : .regular)
                 .frame(height: 22)
                 Text(tab.title)
                     .font(.system(size: 11.5, weight: active ? .semibold : .medium))
@@ -2036,7 +2029,8 @@ private struct DockProgressRow: View {
                 Text(AppState.formatTime(shownTime))
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(pal.text3)
-                    .frame(width: 36, alignment: .trailing)
+                    .lineLimit(1)
+                    .frame(width: 42, alignment: .trailing)
 
                 Slider(
                     value: Binding(
@@ -2063,7 +2057,8 @@ private struct DockProgressRow: View {
                 Text(AppState.formatTime(timeState.duration))
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(pal.text3)
-                    .frame(width: 36, alignment: .leading)
+                    .lineLimit(1)
+                    .frame(width: 42, alignment: .leading)
             }
         }
         #if os(iOS)
@@ -2071,6 +2066,7 @@ private struct DockProgressRow: View {
         #else
         .frame(height: 16)
         #endif
+        .transaction { $0.animation = nil }
     }
 }
 
@@ -2137,6 +2133,7 @@ private struct DockPlayerConsole: View {
                                 .font(.system(size: isCompact ? 13.5 : 14.5, weight: .semibold))
                                 .foregroundStyle(pal.text)
                                 .lineLimit(1)
+                                .frame(height: 19, alignment: .leading)
                             Text(track?.playerSubtitle ?? tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy."))
                                 .font(.system(size: isCompact ? 11.5 : 12))
                                 .foregroundStyle(pal.text2)
@@ -2183,8 +2180,7 @@ private struct DockPlayerConsole: View {
                             onPlayFallback?()
                         }
                     } label: {
-                        Image(systemName: player.isPlayingOrLoading ? "pause.fill" : "play.fill")
-                            .font(.system(size: isCompact ? 14 : 15, weight: .bold))
+                        MuzikoSymbolView(player.isPlayingOrLoading ? "pause.fill" : "play.fill", size: isCompact ? 18 : 20)
                             .foregroundStyle(pal.accentFg)
                             .frame(width: playSize, height: playSize)
                             .background(pal.accent, in: Circle())

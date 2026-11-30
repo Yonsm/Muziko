@@ -295,41 +295,6 @@ private struct MuzikoBrandShape: Shape {
     }
 }
 
-/// 对标 Web 端「曲库」双连音符线框图标（viewBox 24×24，自动继承 foregroundStyle）
-public struct MuzikoLibraryGlyph: View {
-    public var size: CGFloat
-    public var lineWidth: CGFloat
-
-    public init(size: CGFloat = 19, lineWidth: CGFloat = 1.65) {
-        self.size = size
-        self.lineWidth = lineWidth
-    }
-
-    public var body: some View {
-        MuzikoLibraryShape()
-            .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
-            .frame(width: size, height: size)
-    }
-}
-
-private struct MuzikoLibraryShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let s = min(rect.width, rect.height) / 24.0
-        let ox = rect.minX + (rect.width - 24.0 * s) * 0.5
-        let oy = rect.minY + (rect.height - 24.0 * s) * 0.5
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: ox + x * s, y: oy + y * s)
-        }
-        var p = Path()
-        p.move(to: pt(9.5, 17.5))
-        p.addLine(to: pt(9.5, 5.8))
-        p.addLine(to: pt(20, 3.8))
-        p.addLine(to: pt(20, 15.8))
-        p.addEllipse(in: CGRect(x: ox + 4.1 * s, y: oy + 14.8 * s, width: 5.4 * s, height: 5.4 * s))
-        p.addEllipse(in: CGRect(x: ox + 14.6 * s, y: oy + 13.1 * s, width: 5.4 * s, height: 5.4 * s))
-        return p
-    }
-}
 
 /// 主题切换胶囊（自动 + 5 色主题，与 Web .theme-dots 对齐）
 public struct MuzikoThemeDotsView: View {
@@ -522,13 +487,7 @@ public struct MuzikoBtnLabel: View {
             } else if variant == .proxy {
                 Circle().fill(active ? pal.accent : pal.text3.opacity(0.55)).frame(width: 6, height: 6)
             } else if let icon {
-                if icon == "playlist.add" {
-                    PlaylistAddIcon(size: isPrimary ? 13 : 14)
-                } else if icon == "playlist.play" {
-                    PlayAllIcon(size: 14)
-                } else {
-                    Image(systemName: icon).font(.system(size: isPrimary ? 11.5 : 12.5, weight: weight))
-                }
+                MuzikoSymbolView(icon, size: isPrimary ? 14 : 15, weight: weight)
             }
             if !hideLabel {
                 Text(title).font(.system(size: size.fontSize, weight: weight)).lineLimit(1)
@@ -604,46 +563,82 @@ public struct MuzikoIconBtn<Glyph: View>: View {
     }
 }
 
-/// 统一图标视图：对标 Web 24×24 蓝本（歌词/队列/顺序播放/双音符走自绘矢量，其余走原生 SF Symbols）
+/// 统一图标视图：仅对实心媒控（避免 SF Symbols 偏粗矮胖）与 4 枚无等价语义图标自绘 Web 24×24 路径，其余复用原生 SF Symbols（统一 .regular 字重）
 public struct MuzikoSymbolView: View {
     public let symbol: String
     public let size: CGFloat
     public let weight: Font.Weight
 
-    public init(_ symbol: String, size: CGFloat = 16, weight: Font.Weight = .medium) {
+    public init(_ symbol: String, size: CGFloat = 18, weight: Font.Weight = .regular) {
         self.symbol = symbol; self.size = size; self.weight = weight
     }
 
     private var strokeWidth: CGFloat {
         let base: CGFloat = weight == .light ? 1.35 : (weight == .semibold ? 2.05 : 1.85)
-        return max(1.25, base * (size / 24.0))
+        return max(1.2, base * (size / 24.0))
     }
 
     public var body: some View {
         switch symbol {
-        case "muziko.music":
-            MuzikoLibraryGlyph(size: size + 2, lineWidth: strokeWidth)
-        case "muziko.lyrics", "muziko.queue", "muziko.order":
-            MuzikoCustomShape(kind: symbol)
+        case "play.fill", "pause.fill", "backward.end.fill", "forward.end.fill":
+            MuzikoGlyphShape(kind: symbol)
+                .fill(.foreground)
+                .frame(width: size, height: size)
+        case "muziko.music", "muziko.lyrics", "muziko.queue", "muziko.order", "playlist.add":
+            MuzikoGlyphShape(kind: symbol)
                 .stroke(style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
-                .frame(width: size + 2, height: size + 2)
+                .frame(width: size, height: size)
         default:
-            Image(systemName: symbol).font(.system(size: size, weight: weight))
+            let sfWeight: Font.Weight = weight == .light ? .light : (weight == .semibold ? .medium : .regular)
+            Image(systemName: symbol).font(.system(size: max(11, size - 3), weight: sfWeight))
         }
     }
 }
 
-private struct MuzikoCustomShape: Shape {
+private struct MuzikoGlyphShape: Shape {
     let kind: String
+
     func path(in rect: CGRect) -> Path {
         let s = min(rect.width, rect.height) / 24.0
         let ox = rect.minX + (rect.width - 24.0 * s) * 0.5
         let oy = rect.minY + (rect.height - 24.0 * s) * 0.5
         func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
+        func rc(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
+            CGRect(x: ox + x * s, y: oy + y * s, width: w * s, height: h * s)
+        }
         var p = Path()
         switch kind {
+        case "play.fill":
+            p.move(to: pt(7.5, 5.4))
+            p.addCurve(to: pt(9.74, 4.14), control1: pt(7.5, 4.25), control2: pt(8.75, 3.55))
+            p.addLine(to: pt(19.94, 10.74))
+            p.addCurve(to: pt(19.94, 13.26), control1: pt(20.84, 11.32), control2: pt(20.84, 12.68))
+            p.addLine(to: pt(9.74, 19.86))
+            p.addCurve(to: pt(7.5, 18.6), control1: pt(8.75, 20.45), control2: pt(7.5, 19.75))
+            p.closeSubpath()
+        case "pause.fill":
+            p.addRoundedRect(in: rc(6, 4.5, 4.2, 15), cornerSize: CGSize(width: 1.6 * s, height: 1.6 * s))
+            p.addRoundedRect(in: rc(13.8, 4.5, 4.2, 15), cornerSize: CGSize(width: 1.6 * s, height: 1.6 * s))
+        case "backward.end.fill":
+            p.addRoundedRect(in: rc(5, 5.5, 2.4, 13), cornerSize: CGSize(width: 1.2 * s, height: 1.2 * s))
+            p.move(to: pt(18.5, 6.4))
+            p.addCurve(to: pt(16.44, 5.28), control1: pt(18.5, 5.35), control2: pt(17.34, 4.72))
+            p.addLine(to: pt(8.84, 10.88))
+            p.addCurve(to: pt(8.84, 13.12), control1: pt(8.1, 11.42), control2: pt(8.1, 12.58))
+            p.addLine(to: pt(16.44, 18.72))
+            p.addCurve(to: pt(18.5, 17.6), control1: pt(17.34, 19.28), control2: pt(18.5, 18.65))
+            p.closeSubpath()
+        case "forward.end.fill":
+            p.addRoundedRect(in: rc(16.6, 5.5, 2.4, 13), cornerSize: CGSize(width: 1.2 * s, height: 1.2 * s))
+            p.move(to: pt(5.5, 6.4))
+            p.addCurve(to: pt(7.56, 5.28), control1: pt(5.5, 5.35), control2: pt(6.66, 4.72))
+            p.addLine(to: pt(15.16, 10.88))
+            p.addCurve(to: pt(15.16, 13.12), control1: pt(15.9, 11.42), control2: pt(15.9, 12.58))
+            p.addLine(to: pt(7.56, 18.72))
+            p.addCurve(to: pt(5.5, 17.6), control1: pt(6.66, 19.28), control2: pt(5.5, 18.65))
+            p.closeSubpath()
         case "muziko.lyrics":
-            p.addRoundedRect(in: CGRect(x: ox + 3 * s, y: oy + 4.5 * s, width: 18 * s, height: 15 * s), cornerSize: CGSize(width: 3.2 * s, height: 3.2 * s))
+            p.addRoundedRect(in: rc(3, 4.5, 18, 15), cornerSize: CGSize(width: 3.2 * s, height: 3.2 * s))
             p.move(to: pt(7, 10)); p.addLine(to: pt(17, 10))
             p.move(to: pt(9, 14)); p.addLine(to: pt(15, 14))
         case "muziko.queue":
@@ -656,6 +651,16 @@ private struct MuzikoCustomShape: Shape {
             p.move(to: pt(3.5, 17.5)); p.addLine(to: pt(10.5, 17.5))
             p.move(to: pt(17.5, 7)); p.addLine(to: pt(17.5, 17.5))
             p.move(to: pt(14.5, 14.5)); p.addLine(to: pt(17.5, 17.5)); p.addLine(to: pt(20.5, 14.5))
+        case "muziko.music":
+            p.move(to: pt(9.5, 17.5)); p.addLine(to: pt(9.5, 5.8)); p.addLine(to: pt(20, 3.8)); p.addLine(to: pt(20, 15.8))
+            p.addEllipse(in: rc(4.1, 14.8, 5.4, 5.4))
+            p.addEllipse(in: rc(14.6, 13.1, 5.4, 5.4))
+        case "playlist.add":
+            p.move(to: pt(6.5, 5.5)); p.addLine(to: pt(6.5, 12.5))
+            p.move(to: pt(3, 9)); p.addLine(to: pt(10, 9))
+            p.move(to: pt(14, 6)); p.addLine(to: pt(21, 6))
+            p.move(to: pt(14, 12)); p.addLine(to: pt(21, 12))
+            p.move(to: pt(3, 18)); p.addLine(to: pt(21, 18))
         default: break
         }
         return p
@@ -663,56 +668,10 @@ private struct MuzikoCustomShape: Shape {
 }
 
 public extension MuzikoIconBtn where Glyph == MuzikoSymbolView {
-    init(_ symbol: String, pal: WebPalette, size: CGFloat = 34, iconSize: CGFloat = 14, weight: Font.Weight = .medium, active: Bool = false, tint: Color? = nil, bg: Color = .clear, stroke: Color? = nil, action: @escaping () -> Void) {
+    init(_ symbol: String, pal: WebPalette, size: CGFloat = 34, iconSize: CGFloat = 14, weight: Font.Weight = .regular, active: Bool = false, tint: Color? = nil, bg: Color = .clear, stroke: Color? = nil, action: @escaping () -> Void) {
+        let boxSize: CGFloat = iconSize <= 15 ? (iconSize + 4) : (iconSize + 2)
         self.init(pal: pal, size: size, font: .system(size: iconSize, weight: weight), active: active, tint: tint, bg: bg, stroke: stroke, action: action) {
-            MuzikoSymbolView(symbol, size: iconSize, weight: active ? .semibold : weight)
+            MuzikoSymbolView(symbol, size: boxSize, weight: active ? .semibold : .regular)
         }
-    }
-}
-
-/// 24×24 统一矢量图标画布（用于歌单加号与全播图标，与 Web / Android 几何比例一致）
-private struct MuzikoVectorIcon: View {
-    let size: CGFloat
-    let lines: [(CGFloat, CGFloat, CGFloat, CGFloat)]
-    let fillPoly: [(CGFloat, CGFloat)]
-
-    var body: some View {
-        Canvas { ctx, sz in
-            let s = min(sz.width, sz.height) / 24.0
-            let ox = (sz.width - 24.0 * s) / 2.0
-            let oy = (sz.height - 24.0 * s) / 2.0
-            var p = Path()
-            for (x1, y1, x2, y2) in lines {
-                p.move(to: CGPoint(x: ox + x1 * s, y: oy + y1 * s))
-                p.addLine(to: CGPoint(x: ox + x2 * s, y: oy + y2 * s))
-            }
-            ctx.stroke(p, with: .foreground, style: StrokeStyle(lineWidth: max(1.3, 2.0 * s), lineCap: .round, lineJoin: .round))
-            if let first = fillPoly.first {
-                var f = Path()
-                f.move(to: CGPoint(x: ox + first.0 * s, y: oy + first.1 * s))
-                for pt in fillPoly.dropFirst() { f.addLine(to: CGPoint(x: ox + pt.0 * s, y: oy + pt.1 * s)) }
-                f.closeSubpath()
-                ctx.fill(f, with: .foreground)
-            }
-        }
-        .frame(width: size, height: size)
-    }
-}
-
-/// 经典左上角加号 + 三横线歌单图标（与 Web / Android 24×24 几何比例一致）
-public struct PlaylistAddIcon: View {
-    public var size: CGFloat = 14
-    public init(size: CGFloat = 14) { self.size = size }
-    public var body: some View {
-        MuzikoVectorIcon(size: size, lines: [(6.5, 5.5, 6.5, 12.5), (3, 9, 10, 9), (14, 6, 21, 6), (14, 12, 21, 12), (3, 18, 21, 18)], fillPoly: [])
-    }
-}
-
-/// 三横线 + 右下角播放三角全播图标（与 Web / Android 24×24 几何比例一致）
-public struct PlayAllIcon: View {
-    public var size: CGFloat = 14
-    public init(size: CGFloat = 14) { self.size = size }
-    public var body: some View {
-        MuzikoVectorIcon(size: size, lines: [(3, 6, 19, 6), (3, 12, 19, 12), (3, 18, 12, 18)], fillPoly: [(15.5, 14.5), (21, 18), (15.5, 21.5)])
     }
 }

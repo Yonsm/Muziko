@@ -482,10 +482,8 @@ public struct NowPlayingSheetView: View {
                         .frame(width: 52, height: 52)
                         .shadow(color: pal.accent.opacity(hasTrack ? 0.28 : 0.0), radius: 10, y: 4)
                         .modifier(PlayPulseModifier(active: player.isBuffering, color: pal.accentSoft))
-                    Image(systemName: activePlay ? "pause.fill" : "play.fill")
-                        .font(.system(size: 21, weight: .bold))
+                    MuzikoSymbolView(activePlay ? "pause.fill" : "play.fill", size: 24)
                         .foregroundStyle(pal.accentFg)
-                        .offset(x: activePlay ? 0 : 1.5)
                 }
                 .frame(width: 54, height: 54)
             }
@@ -909,7 +907,7 @@ public struct NowPlayingSheetView: View {
 
         let rowContent = HStack(spacing: isNarrow ? 8 : 12) {
             #if !os(tvOS)
-            Image(systemName: "line.3.horizontal")
+            MuzikoSymbolView("line.3.horizontal", size: 16)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(pal.text3)
                 .frame(width: isNarrow ? 26 : 22, height: 34)
@@ -1038,11 +1036,7 @@ private struct NowPlayingToolTile: View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         Button(action: action) {
             VStack(spacing: 5) {
-                if symbol == "playlist.add" {
-                    PlaylistAddIcon(size: 16).frame(width: 18, height: 18)
-                } else {
-                    MuzikoSymbolView(symbol, size: 15, weight: active ? .semibold : .medium).frame(width: 18, height: 18)
-                }
+                MuzikoSymbolView(symbol, size: 16, weight: active ? .semibold : .regular).frame(width: 18, height: 18)
                 Text(label).font(.system(size: 11.5, weight: .medium).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.85)
             }
             .foregroundStyle(active ? pal.accent : (hovered && isEnabled ? pal.text : pal.text2))

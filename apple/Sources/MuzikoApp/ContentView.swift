@@ -346,8 +346,7 @@ public struct ContentView: View {
                 Button {
                     player.togglePlayPause()
                 } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.subheadline.weight(.bold))
+                    MuzikoSymbolView(player.isPlaying ? "pause.fill" : "play.fill", size: 18)
                         .foregroundStyle(pal.accentFg)
                         .frame(width: 36, height: 36)
                         .background(pal.accent, in: Circle())
@@ -357,8 +356,7 @@ public struct ContentView: View {
                 Button {
                     player.next(userInitiated: true)
                 } label: {
-                    Image(systemName: "forward.fill")
-                        .font(.subheadline)
+                    MuzikoSymbolView("forward.end.fill", size: 18)
                         .foregroundStyle(pal.text2)
                         .frame(width: 32, height: 32)
                 }
