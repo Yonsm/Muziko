@@ -68,7 +68,6 @@ struct MainShellView: View {
     @State private var mineMode: MineFilterMode = .favorites
 
     @State private var playlistDialog: PlaylistDialogMode? = nil
-    @State private var addToPlaylistTrack: TrackItem? = nil
     @State private var showLocalDirMenu: Bool = false
     @State private var showOnlineSourcePop: Bool = false
     @State private var showPodcastSourcePop: Bool = false
@@ -96,6 +95,17 @@ struct MainShellView: View {
     private var visiblePodcastEpisodes: [TrackItem] {
         if !podcastUnplayedOnly { return store.podcastEpisodes }
         return store.podcastEpisodes.filter { !store.isEpisodeFinished($0) }
+    }
+
+    private var visiblePodcastFeeds: [PodcastFeed] {
+        if store.podcastSearchMode { return store.podcastSearchResults }
+        let isPodRemote = store.features.feedIsRemote(kind: "podcast", id: store.podcastSource)
+        let kw = podcastQuery.lowercased()
+        return store.podcastFeeds.filter { f in
+            if !isPodRemote && !podcastPresetCat.isEmpty && f.category != podcastPresetCat { return false }
+            if !isPodRemote && !kw.isEmpty { return f.name.lowercased().contains(kw) || f.category.lowercased().contains(kw) }
+            return true
+        }
     }
 
     private var pal: WebPalette { store.palette(for: colorScheme) }
@@ -275,6 +285,9 @@ struct MainShellView: View {
         .onReceive(NotificationCenter.default.publisher(for: .muzikoRefreshCurrent)) { _ in
             refreshCurrentTab()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .muzikoPlayFallback)) { _ in
+            dockFallbackAction?()
+        }
         #endif
         .sheet(isPresented: $showAboutSheet, onDismiss: {
             #if os(iOS)
@@ -346,10 +359,7 @@ struct MainShellView: View {
             )
             .environmentObject(store)
         }
-        .sheet(item: $addToPlaylistTrack) { track in
-            AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
-                .environmentObject(store)
-        }
+
         #if os(iOS)
         .fileImporter(
             isPresented: $showFileImporter,
@@ -654,7 +664,7 @@ struct MainShellView: View {
                       !event.isARepeat,
                       !(NSApp.keyWindow?.firstResponder is NSTextView),
                       !showAboutSheet, !showVIPSheet,
-                      playlistDialog == nil, addToPlaylistTrack == nil else { return event }
+                      playlistDialog == nil else { return event }
                 switch event.keyCode {
                 case 53: if showNowPlaying { showNowPlaying = false; return nil }; return event
                 case 123, 124:
@@ -968,7 +978,10 @@ struct MainShellView: View {
                         colCount: colCount,
                         isCompact: isCompact,
                         badge: { TrackItem.providerName($0.source) },
-                        onPlay: { idx in store.playTracks(activeOnlineTracks, startIndex: idx) },
+                        onPlay: { idx in
+                            if store.onlineSearchMode { store.playInsertNext(activeOnlineTracks[idx]) }
+                            else { store.playTracks(activeOnlineTracks, startIndex: idx) }
+                        },
                         onAppearIndex: { idx in
                             if !store.onlineSearchMode && store.boardHasMore && idx >= activeOnlineTracks.count - 6 {
                                 Task { await store.loadMoreBoard() }
@@ -1164,21 +1177,7 @@ struct MainShellView: View {
             }
             return out
         }()
-        let visibleFeeds: [PodcastFeed] = {
-            if store.podcastSearchMode {
-                return store.podcastSearchResults
-            }
-            let kw = podcastQuery.lowercased()
-            return store.podcastFeeds.filter { f in
-                if !isPodRemote && !podcastPresetCat.isEmpty && f.category != podcastPresetCat {
-                    return false
-                }
-                if !isPodRemote && !kw.isEmpty {
-                    return f.name.lowercased().contains(kw) || f.category.lowercased().contains(kw)
-                }
-                return true
-            }
-        }()
+        let visibleFeeds = visiblePodcastFeeds
         let showPodSourceSeg = enabledPod.count > 1 || !regionPods.isEmpty
         let regionLabels = regionPods.map { rid in regionPods.count > 1 ? "\(store.features.podcastSourceLabel(rid))·\(currentPodRegion)" : currentPodRegion }
         let collapsePlain = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: plainPods.map { store.features.podcastSourceLabel($0) }, regionLabels: regionLabels)
@@ -1294,23 +1293,14 @@ struct MainShellView: View {
                 } else {
                     let columns = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
                     LazyVGrid(columns: columns, spacing: 4) {
-                        ForEach(Array(visibleFeeds.enumerated()), id: \.element.id) { idx, feed in
+                        ForEach(visibleFeeds) { feed in
                             podcastFeedRow(
                                 feed: feed,
-                                index: idx,
                                 onOpen: {
                                     podcastInEpisodes = true
                                     Task { await store.loadPodcast(feed) }
                                 },
-                                onPlayLatest: {
-                                    podcastInEpisodes = true
-                                    Task {
-                                        await store.loadPodcast(feed)
-                                        if !store.podcastEpisodes.isEmpty {
-                                            store.playTracks(store.podcastEpisodes, startIndex: 0)
-                                        }
-                                    }
-                                }
+                                onPlayLatest: { playPodcastFeed(feed) }
                             )
                         }
                     }
@@ -1339,7 +1329,7 @@ struct MainShellView: View {
         }
     }
 
-    private func podcastFeedRow(feed: PodcastFeed, index: Int, onOpen: @escaping () -> Void, onPlayLatest: @escaping () -> Void) -> some View {
+    private func podcastFeedRow(feed: PodcastFeed, onOpen: @escaping () -> Void, onPlayLatest: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
             ZStack {
                 pal.artBg
@@ -1521,7 +1511,7 @@ struct MainShellView: View {
                         colCount: colCount,
                         isCompact: isCompact,
                         badge: { r in r.sourceLabel },
-                        onPlay: { idx in store.playTracks(filteredRadios, startIndex: idx) }
+                        onPlay: { idx in store.playTracks([filteredRadios[idx]], startIndex: 0) }
                     )
                 }
             }
@@ -1591,7 +1581,7 @@ struct MainShellView: View {
             listSurface {
                 if mineMode == .podcasts {
                     if store.podcastSubs.isEmpty && store.podcastFavEpisodes.isEmpty {
-                        emptySurfaceText(tr("暂无播客收藏，在播客页点击爱心即可收藏", "No favorite podcasts yet"))
+                        emptySurfaceText(tr("暂无播客收藏，在播客页或播放条点击爱心即可收藏", "No favorite podcasts yet"))
                     } else {
                         let columns = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
                         LazyVGrid(columns: columns, spacing: 4) {
@@ -1599,32 +1589,20 @@ struct MainShellView: View {
                                 WebStyleTrackRow(
                                     pal: pal,
                                     track: ep,
-                                    index: idx,
                                     badgeText: ep.sourceLabel,
                                     onPlay: { store.playTracks(store.podcastFavEpisodes, startIndex: idx) },
-                                    onAddToPlaylist: { addToPlaylistTrack = ep },
                                     isCompact: isCompact
                                 )
                             }
-                            ForEach(Array(store.podcastSubs.enumerated()), id: \.element.id) { idx, feed in
+                            ForEach(store.podcastSubs) { feed in
                                 podcastFeedRow(
                                     feed: feed,
-                                    index: idx,
                                     onOpen: {
                                         podcastInEpisodes = true
                                         selectedTab = .podcast
                                         Task { await store.loadPodcast(feed) }
                                     },
-                                    onPlayLatest: {
-                                        podcastInEpisodes = true
-                                        selectedTab = .podcast
-                                        Task {
-                                            await store.loadPodcast(feed)
-                                            if !store.podcastEpisodes.isEmpty {
-                                                store.playTracks(store.podcastEpisodes, startIndex: 0)
-                                            }
-                                        }
-                                    }
+                                    onPlayLatest: { playPodcastFeed(feed) }
                                 )
                             }
                         }
@@ -1632,10 +1610,10 @@ struct MainShellView: View {
                 } else if activeMineTracks.isEmpty {
                     let emptyMsg: String = {
                         switch mineMode {
-                        case .favorites: return tr("暂无收藏，点击任意曲目右侧爱心即可收藏", "No favorite music yet")
-                        case .radios: return tr("暂无电台收藏，点击任意电台右侧爱心即可收藏", "No favorite radio stations yet")
+                        case .favorites: return tr("暂无收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
+                        case .radios: return tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet")
                         case .history: return tr("暂无最近播放记录", "No recent plays")
-                        case .playlist: return tr("歌单为空，在任意曲目菜单中选择「加入歌单」即可收录", "Playlist is empty — choose \"Add to playlist\" from any track menu")
+                        case .playlist: return tr("歌单为空，在正在播放页点击「加入歌单」即可收录", "Playlist is empty — add tracks from Now Playing")
                         case .podcasts: return ""
                         }
                     }()
@@ -1647,7 +1625,10 @@ struct MainShellView: View {
                         colCount: colCount,
                         isCompact: isCompact,
                         badge: { $0.sourceLabel },
-                        onPlay: { idx in store.playTracks(activeMineTracks, startIndex: idx) },
+                        onPlay: { idx in
+                            if mineMode == .radios { store.playTracks([activeMineTracks[idx]], startIndex: 0) }
+                            else { store.playTracks(activeMineTracks, startIndex: idx) }
+                        },
                         onRemoveFromPlaylist: plID.map { pid in
                             { item in
                                 Task { await store.removeFromPlaylist(playlistID: pid, trackKey: item.key) }
@@ -1662,9 +1643,35 @@ struct MainShellView: View {
     // MARK: - Bottom Floating Dock（宽窗单条合一并随窗宽伸展，窄窗 <760pt 自动拆为上下同宽双条）
 
     @ViewBuilder
+    private func playPodcastFeed(_ feed: PodcastFeed) {
+        selectedTab = .podcast
+        podcastInEpisodes = true
+        Task {
+            await store.loadPodcast(feed)
+            if !store.podcastEpisodes.isEmpty {
+                let start = store.pickPodcastResumeIndex(store.podcastEpisodes)
+                store.playTracks(store.podcastEpisodes, startIndex: start)
+            }
+        }
+    }
+
+    private var dockFallbackAction: (() -> Void)? {
+        let list = currentTabPlayableTracks
+        if !list.isEmpty {
+            if list[0].kind == "radio" { return { store.playTracks([list[0]], startIndex: 0) } }
+            return { store.playTracks(list, startIndex: 0) }
+        }
+        if selectedTab == .podcast && !podcastInEpisodes {
+            if let first = visiblePodcastFeeds.first { return { playPodcastFeed(first) } }
+        } else if selectedTab == .mine && mineMode == .podcasts, let first = store.podcastSubs.first {
+            return { playPodcastFeed(first) }
+        }
+        return nil
+    }
+
     private func floatingDock(winW: CGFloat, isUnified: Bool, onReselectTab: @escaping () -> Void) -> some View {
         let isLive = player.currentTrack?.isLive ?? false
-        let fallbackTracks = player.currentTrack == nil ? currentTabPlayableTracks : []
+        let fallbackPlay = player.currentTrack == nil ? dockFallbackAction : nil
         let isCompactDock = winW <= 430
         let isCompactWide = winW < 1024
         if !isUnified {
@@ -1672,7 +1679,7 @@ struct MainShellView: View {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
-                    fallbackTracks: fallbackTracks,
+                    onPlayFallback: fallbackPlay,
                     showExtendedControls: false,
                     showVolume: false,
                     isCompact: isCompactDock,
@@ -1726,7 +1733,7 @@ struct MainShellView: View {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
-                    fallbackTracks: fallbackTracks,
+                    onPlayFallback: fallbackPlay,
                     showExtendedControls: !isCompactWide,
                     showVolume: allowVolume,
                     onOpenNowPlaying: { panel in
@@ -1866,10 +1873,8 @@ struct MainShellView: View {
                 WebStyleTrackRow(
                     pal: pal,
                     track: item,
-                    index: idx,
                     badgeText: badge(item),
                     onPlay: { onPlay(idx) },
-                    onAddToPlaylist: { addToPlaylistTrack = item },
                     onRemoveFromPlaylist: onRemoveFromPlaylist.map { fn in { fn(item) } },
                     isCompact: isCompact
                 )
@@ -2027,7 +2032,7 @@ private struct DockPlayerConsole: View {
 
     let pal: WebPalette
     let isLive: Bool
-    var fallbackTracks: [TrackItem] = []
+    var onPlayFallback: (() -> Void)? = nil
     var showExtendedControls: Bool = true
     var showVolume: Bool = true
     var isCompact: Bool = false
@@ -2109,12 +2114,12 @@ private struct DockPlayerConsole: View {
                         player.previous()
                     }
 
-                    let canPlayDock = hasTrack || !fallbackTracks.isEmpty
+                    let canPlayDock = hasTrack || onPlayFallback != nil
                     Button {
                         if hasTrack {
                             player.togglePlayPause()
-                        } else if !fallbackTracks.isEmpty {
-                            store.playTracks(fallbackTracks, startIndex: 0)
+                        } else {
+                            onPlayFallback?()
                         }
                     } label: {
                         Image(systemName: player.isPlayingOrLoading ? "pause.fill" : "play.fill")
@@ -2235,10 +2240,8 @@ private struct WebStyleTrackRow: View {
 
     let pal: WebPalette
     let track: TrackItem
-    let index: Int
     let badgeText: String
     let onPlay: () -> Void
-    var onAddToPlaylist: (() -> Void)? = nil
     var onRemoveFromPlaylist: (() -> Void)? = nil
     var isCompact: Bool = false
 

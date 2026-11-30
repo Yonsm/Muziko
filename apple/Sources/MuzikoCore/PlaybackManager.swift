@@ -176,19 +176,28 @@ public final class PlaybackManager: ObservableObject {
         playCurrent(retryStage: 0, resumeAt: resumeAt)
     }
 
-    public func playNext(_ track: TrackItem) {
+    public func playInsertNext(_ track: TrackItem, resumeAt: TimeInterval = 0) {
         if queue.isEmpty {
-            playList([track], startIndex: 0)
+            playList([track], startIndex: 0, resumeAt: resumeAt)
             return
         }
-        if let existing = queue.firstIndex(where: { $0.key == track.key }) {
-            if existing == currentIndex { return }
-            queue.remove(at: existing)
-            if existing < currentIndex { currentIndex -= 1 }
+        if isDuplicateRapidTrigger(for: track.key) { return }
+        if let idx = queue.firstIndex(where: { $0.key == track.key }) {
+            if idx == currentIndex {
+                if !isPlayingOrLoading { togglePlayPause() }
+                return
+            }
+            queue.remove(at: idx)
+            if idx < currentIndex { currentIndex -= 1 }
         }
         let insertIdx = min(max(0, currentIndex + 1), queue.count)
         queue.insert(track, at: insertIdx)
+        currentIndex = insertIdx
         persistQueue()
+        consecutiveFailures = 0
+        userWantsToPlay = true
+        shouldResumeAfterInterruption = false
+        playCurrent(retryStage: 0, resumeAt: resumeAt)
     }
 
     public enum EnqueueResult { case queuedEmpty, queuedNext, alreadyPlaying }
@@ -419,7 +428,9 @@ public final class PlaybackManager: ObservableObject {
             return
         }
         if playMode == .shuffle && queue.count > 1 {
-            currentIndex = Int.random(in: 0..<queue.count)
+            var prevIdx = Int.random(in: 0..<queue.count)
+            if prevIdx == currentIndex { prevIdx = (prevIdx + queue.count - 1) % queue.count }
+            currentIndex = prevIdx
         } else {
             currentIndex = (currentIndex - 1 + queue.count) % queue.count
         }

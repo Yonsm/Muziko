@@ -6,6 +6,7 @@ import AppKit
 extension Notification.Name {
     static let muzikoShowAbout = Notification.Name("org.muziko.showAbout")
     static let muzikoRefreshCurrent = Notification.Name("org.muziko.refreshCurrent")
+    static let muzikoPlayFallback = Notification.Name("org.muziko.playFallback")
 }
 
 private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
@@ -95,8 +96,10 @@ struct MuzikoApp: App {
                 Button(store.player.isPlaying ? tr("暂停", "Pause") : tr("播放", "Play")) {
                     if let tv = NSApp.keyWindow?.firstResponder as? NSTextView {
                         tv.insertText(" ", replacementRange: tv.selectedRange())
-                    } else {
+                    } else if store.player.currentTrack != nil {
                         store.player.togglePlayPause()
+                    } else {
+                        NotificationCenter.default.post(name: .muzikoPlayFallback, object: nil)
                     }
                 }
                 .keyboardShortcut(.space, modifiers: [])

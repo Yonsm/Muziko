@@ -135,7 +135,7 @@ public struct MineAndSettingsView: View {
                 VStack(spacing: 2) {
                     if mode == .podcasts {
                         if store.podcastSubs.isEmpty && store.podcastFavEpisodes.isEmpty {
-                            Text(tr("暂无播客收藏，在播客页点击爱心即可收录", "No favorite podcasts yet — tap the heart on a podcast to save"))
+                            Text(tr("暂无播客收藏，在播客页或播放条点击爱心即可收录", "No favorite podcasts yet — tap the heart on Now Playing to save"))
                                 .font(.system(size: 14.5))
                                 .foregroundStyle(pal.text3)
                                 .multilineTextAlignment(.center)
@@ -194,9 +194,9 @@ public struct MineAndSettingsView: View {
                     } else if activeTracks.isEmpty {
                         let emptyMsg: String = {
                             switch mode {
-                            case .favorites: return tr("暂无收藏，点击任意曲目右侧爱心即可收藏", "No favorites yet — tap the heart on any track")
-                            case .podcasts: return tr("暂无播客收藏，在播客页点击频道爱心即可收录", "No favorite podcasts yet — tap the heart on a channel")
-                            case .radios: return tr("暂无电台收藏，点击任意电台右侧爱心即可收藏", "No favorite radio stations yet — tap the heart on any station")
+                            case .favorites: return tr("暂无收藏，在播放条或播放页点击爱心即可收藏", "No favorites yet — tap the heart on Now Playing")
+                            case .podcasts: return tr("暂无播客收藏，在播客页或播放条点击爱心即可收录", "No favorite podcasts yet — tap the heart on Now Playing")
+                            case .radios: return tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet — tap the heart on Now Playing")
                             case .history: return tr("暂无最近播放记录", "No recent plays")
                             case .playlist: return tr("歌单为空，在正在播放页点「加入歌单」即可添加曲目", "Playlist is empty — add tracks from Now Playing")
                             }
@@ -215,7 +215,10 @@ public struct MineAndSettingsView: View {
                                 TrackRowView(
                                     track: item,
                                     index: idx,
-                                    onPlay: { store.playTracks(activeTracks, startIndex: idx) },
+                                    onPlay: {
+                                        if mode == .radios { store.playTracks([activeTracks[idx]], startIndex: 0) }
+                                        else { store.playTracks(activeTracks, startIndex: idx) }
+                                    },
                                     onRemoveFromPlaylist: plID.map { pid in
                                         { Task { await store.removeFromPlaylist(playlistID: pid, trackKey: item.key) } }
                                     }

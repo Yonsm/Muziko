@@ -1164,6 +1164,23 @@ public final class AppState: ObservableObject {
         }
     }
 
+    public func playInsertNext(_ track: TrackItem) {
+        let resume = progressMap[track.key] ?? 0
+        player.playInsertNext(track, resumeAt: resume > 3 ? resume : 0)
+        if resume > 3 {
+            showToast(tr("已自动续播至 \(Self.formatTime(resume))", "Resumed at \(Self.formatTime(resume))"))
+        }
+    }
+
+    public func pickPodcastResumeIndex(_ episodes: [TrackItem]) -> Int {
+        guard !episodes.isEmpty else { return 0 }
+        let idxMap = Dictionary(episodes.enumerated().map { ($1.key, $0) }, uniquingKeysWith: { first, _ in first })
+        for h in history {
+            if let idx = idxMap[h.key], !isEpisodeFinished(episodes[idx]) { return idx }
+        }
+        return episodes.firstIndex(where: { !isEpisodeFinished($0) }) ?? 0
+    }
+
     // MARK: - Favorites & Playlists
 
     private func syncStoreFavorites() {

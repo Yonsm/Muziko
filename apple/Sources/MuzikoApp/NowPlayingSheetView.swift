@@ -852,7 +852,6 @@ public struct NowPlayingSheetView: View {
     @ViewBuilder
     private func queueRow(item: TrackItem, idx: Int, isNarrow: Bool, proxy: ScrollViewProxy, viewportH: CGFloat) -> some View {
         let active = (idx == player.currentIndex)
-        let isFav = store.isFavorite(item)
         let badge = item.sourceLabel
         let btnSide: CGFloat = isNarrow ? 30 : 34
         let isDragging = (draggingQueueIndex == idx)
@@ -961,13 +960,6 @@ public struct NowPlayingSheetView: View {
 
 
 
-            MuzikoIconBtn(isFav ? "heart.fill" : "heart", pal: pal, size: btnSide, iconSize: 14, active: isFav, tint: pal.text3) {
-                Task { await store.toggleFavorite(item) }
-            }
-            #if os(macOS)
-            .help(isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite"))
-            #endif
-
             MuzikoIconBtn("xmark", pal: pal, size: btnSide, iconSize: 12, weight: .semibold, tint: pal.text3) {
                 player.removeFromQueue(at: idx)
             }
@@ -1008,7 +1000,13 @@ public struct NowPlayingSheetView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture {
-                if draggingQueueIndex == nil { player.playIndex(idx) }
+                guard draggingQueueIndex == nil else { return }
+                if active {
+                    if player.isPlayingOrLoading { selectedPanel = 0 }
+                    else { player.togglePlayPause() }
+                } else {
+                    player.playIndex(idx)
+                }
             }
 
         row
