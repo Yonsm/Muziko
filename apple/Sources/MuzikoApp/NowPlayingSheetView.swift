@@ -91,6 +91,8 @@ public struct NowPlayingSheetView: View {
         .onChange(of: player.currentTrack?.key) { _ in
             if !(player.currentTrack?.supportsLyrics ?? false) { showLyricsInCover = false }
         }
+        .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true) }
+        .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
         .sheet(isPresented: $showAddToPlaylist) {
             if let track = player.currentTrack {
                 AddToPlaylistModal(pal: pal, track: track, onClose: { showAddToPlaylist = false })

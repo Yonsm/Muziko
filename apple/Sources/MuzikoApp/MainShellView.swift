@@ -53,6 +53,9 @@ struct MainShellView: View {
     let activeTabs: [MuzikoTab]
     @Binding var selectedTab: MuzikoTab
     @Binding var showNowPlaying: Bool
+    @State private var showSlowHint: Bool = false
+    @State private var showSweepBar: Bool = false
+    @State private var sweepShownAt: Date? = nil
     @Binding var nowPlayingInitialPanel: Int
 
     @State private var showAboutSheet: Bool = false
@@ -161,10 +164,6 @@ struct MainShellView: View {
 
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            Color.clear.frame(height: 0).id("__top__")
-                            if store.remoteOfflineError != nil {
-                                RemoteOfflineBanner(pal: pal, retryTab: selectedTab.rawValue)
-                            }
                             switch selectedTab {
                             case .online:
                                 discoverPanel(winW: winW, hPad: hPad, colCount: colCount, isCompact: isCompact, popMaxH: popMaxH)
@@ -178,6 +177,7 @@ struct MainShellView: View {
                                 minePanel(colCount: colCount, isCompact: isCompact)
                             }
                         }
+                        .id("__top__")
                         .frame(maxWidth: 1200, alignment: .leading)
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, hPad)
@@ -320,6 +320,8 @@ struct MainShellView: View {
         }
         .sheet(isPresented: $showVIPSheet) {
             AppleVIPSheet(onClose: { showVIPSheet = false })
+                .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true) }
+                .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
                 .environmentObject(store)
                 .environmentObject(player)
         }
@@ -373,7 +375,7 @@ struct MainShellView: View {
                 case .failure(let err):
                     let nsErr = err as NSError
                     if !(nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError) {
-                        store.showToast(tr("选择音频失败：\(err.localizedDescription)", "Failed to pick audio: \(err.localizedDescription)"))
+                        store.showToast(tr("选择音频失败：\(err.localizedDescription)", "Failed to pick audio: \(err.localizedDescription)"), isError: true)
                     }
                 }
             case .backup:
@@ -387,13 +389,13 @@ struct MainShellView: View {
                             let data = try Data(contentsOf: url)
                             await store.importBackupData(data)
                         } catch {
-                            store.showToast(tr("读取备份失败：\(error.localizedDescription)", "Failed to read backup: \(error.localizedDescription)"))
+                            store.showToast(tr("读取备份失败：\(error.localizedDescription)", "Failed to read backup: \(error.localizedDescription)"), isError: true)
                         }
                     }
                 case .failure(let err):
                     let nsErr = err as NSError
                     if !(nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError) {
-                        store.showToast(tr("选择文件失败：\(err.localizedDescription)", "Failed to pick file: \(err.localizedDescription)"))
+                        store.showToast(tr("选择文件失败：\(err.localizedDescription)", "Failed to pick file: \(err.localizedDescription)"), isError: true)
                     }
                 }
             }
@@ -408,7 +410,7 @@ struct MainShellView: View {
             case .success:
                 store.showToast(tr("已导出 muziko.json", "Exported muziko.json"))
             case .failure(let err):
-                store.showToast(tr("导出失败：\(err.localizedDescription)", "Export failed: \(err.localizedDescription)"))
+                store.showToast(tr("导出失败：\(err.localizedDescription)", "Export failed: \(err.localizedDescription)"), isError: true)
             }
         }
         #endif
@@ -505,6 +507,37 @@ struct MainShellView: View {
                 .onTapGesture { dismissKeyboard() }
             #endif
         }
+        .overlay(alignment: .center) {
+            if showSlowHint && activeNetworkLoading && store.toastMessage == nil {
+                HStack(spacing: 6) {
+                    Text(tr("网络较慢", "Slow")).font(.system(size: 12.5)).foregroundStyle(pal.text2)
+                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .sm) { store.cancelTabLoading(selectedTab.rawValue) }
+                }
+                .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 5)
+                .background(pal.card, in: Capsule())
+                .overlay(Capsule().stroke(pal.lineStrong, lineWidth: 1))
+                .shadow(color: pal.shadowColor, radius: 10, y: 4)
+                .transition(.opacity)
+            }
+        }
+        .task(id: "\(selectedTab.rawValue)|\(activeNetworkLoading)") {
+            showSlowHint = false
+            guard activeNetworkLoading else { return }
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if !Task.isCancelled && activeNetworkLoading { withAnimation(.easeOut(duration: 0.16)) { showSlowHint = true } }
+        }
+        .onValueChange(of: selectedTab) { _ in showSweepBar = false; sweepShownAt = nil }
+        .task(id: "\(selectedTab.rawValue)|\(activeTabBusy)") {
+            if activeTabBusy {
+                if showSweepBar { return }
+                if !store.isBootConnecting { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+                if !Task.isCancelled && activeTabBusy { sweepShownAt = Date(); showSweepBar = true }
+            } else if showSweepBar {
+                let wait = max(0, 1.0 - Date().timeIntervalSince(sweepShownAt ?? .distantPast))
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                if !Task.isCancelled && !activeTabBusy { showSweepBar = false; sweepShownAt = nil }
+            }
+        }
         .overlay(alignment: .bottom) {
             ZStack(alignment: .bottom) {
                 Rectangle()
@@ -515,12 +548,20 @@ struct MainShellView: View {
                     #else
                     .opacity(0.65)
                     #endif
-                if store.isBootConnecting {
-                    MuzikoSweepBar(accent: pal.accent)
-                }
+                if showSweepBar { MuzikoSweepBar(accent: pal.accent) }
             }
         }
     }
+
+    private var activeNetworkLoading: Bool {
+        switch selectedTab {
+        case .online: return store.onlineLoading && store.onlineError == nil
+        case .podcast: return store.podcastLoading && store.podcastError == nil
+        case .radio: return store.radioLoading && store.radioError == nil
+        default: return false
+        }
+    }
+    private var activeTabBusy: Bool { activeNetworkLoading || (selectedTab == .library && store.localScanning) || store.isBootConnecting }
 
 
 
@@ -922,19 +963,9 @@ struct MainShellView: View {
 
             boardTabsBar
 
-            let onlineLoadingNow = store.onlineLoading || store.isLoading
-            let retryOnline: () -> Void = {
-                if store.onlineSearchMode {
-                    Task { await store.searchOnline(query: onlineQuery) }
-                } else if !store.activeBoardID.isEmpty {
-                    Task { await store.loadBoard(store.activeBoardID) }
-                } else {
-                    refreshCurrentTab()
-                }
-            }
-            listSurface(isLoading: onlineLoadingNow, allowSlowNotice: true, hasContent: !activeOnlineTracks.isEmpty, colCount: colCount, onRetry: retryOnline) {
+            listSurface(isLoading: store.onlineLoading, hasContent: !activeOnlineTracks.isEmpty, colCount: colCount) {
                 if let err = store.onlineError, activeOnlineTracks.isEmpty {
-                    errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"), onRetry: retryOnline)
+                    errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
                 } else if activeOnlineTracks.isEmpty {
                     emptySurfaceText(store.onlineSearchMode ? tr("未找到匹配结果", "No matching results") : tr("选择榜单或输入歌名搜索", "Pick a chart or search songs"))
                 } else {
@@ -1062,10 +1093,9 @@ struct MainShellView: View {
                 }
             }
 
-            let retryLocal: () -> Void = { Task { await store.loadLocalPage(reset: true) } }
-            listSurface(isLoading: (store.localScanning || store.isLoading) && store.localTracks.isEmpty, isScanning: store.localScanning, hasContent: !store.localTracks.isEmpty, colCount: colCount, onRetry: retryLocal) {
+            listSurface(isLoading: (store.localScanning || store.isLoading) && store.localTracks.isEmpty, hasContent: !store.localTracks.isEmpty, colCount: colCount) {
                 if let err = store.localError {
-                    errorSurfaceView(tr("本地曲库加载失败：\(err)", "Failed to load library: \(err)"), onRetry: retryLocal)
+                    errorSurfaceView(tr("本地曲库加载失败：\(err)", "Failed to load library: \(err)"))
                 } else if store.localTracks.isEmpty {
                     if !store.features.isRemote && store.localQuery.isEmpty && store.selectedLocalDir.isEmpty {
                         VStack(spacing: 12) {
@@ -1262,16 +1292,9 @@ struct MainShellView: View {
                 }
             }
 
-            let retryPodcasts: () -> Void = {
-                if !podcastQuery.isEmpty {
-                    submitPodcastQuery()
-                } else {
-                    Task { await store.loadPodcastSource(store.podcastSource, autoLoadFirst: false) }
-                }
-            }
-            listSurface(isLoading: store.podcastLoading || store.isLoading, allowSlowNotice: true, hasContent: !visibleFeeds.isEmpty, colCount: colCount, onRetry: retryPodcasts) {
+            listSurface(isLoading: store.podcastLoading, hasContent: !visibleFeeds.isEmpty, colCount: colCount) {
                 if let err = store.podcastError, visibleFeeds.isEmpty {
-                    errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"), onRetry: retryPodcasts)
+                    errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
                 } else if visibleFeeds.isEmpty {
                     emptySurfaceText(tr("暂无播客频道，试试搜索或在搜索框粘贴订阅地址", "No podcast channels — search or paste feed URL"))
                 } else {
@@ -1305,10 +1328,9 @@ struct MainShellView: View {
     /// 播客二级结构 · 第二层：单集详情页（返回与操作按钮已收拢至顶栏，对标 Web）
     private func podcastEpisodesView(feed: PodcastFeed, colCount: Int, isCompact: Bool) -> some View {
         let episodes = visiblePodcastEpisodes
-        let retryEpisodes: () -> Void = { Task { await store.loadPodcast(feed) } }
-        return listSurface(isLoading: store.podcastLoading, allowSlowNotice: true, hasContent: !episodes.isEmpty, colCount: colCount, onRetry: retryEpisodes) {
+        return listSurface(isLoading: store.podcastLoading, hasContent: !episodes.isEmpty, colCount: colCount) {
             if let err = store.podcastError, episodes.isEmpty {
-                errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"), onRetry: retryEpisodes)
+                errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
             } else if episodes.isEmpty {
                 emptySurfaceText(podcastUnplayedOnly ? tr("暂无未听节目", "No unheard episodes") : tr("暂无节目", "No episodes"))
             } else {
@@ -1502,16 +1524,9 @@ struct MainShellView: View {
                 }
             }
 
-            let retryRadios: () -> Void = {
-                if store.radioSearchMode {
-                    submitRadioQuery()
-                } else {
-                    Task { await store.loadRadioSource(store.radioSource) }
-                }
-            }
-            listSurface(isLoading: store.radioLoading || store.isLoading, allowSlowNotice: true, hasContent: !filteredRadios.isEmpty, colCount: colCount, onRetry: retryRadios) {
+            listSurface(isLoading: store.radioLoading, hasContent: !filteredRadios.isEmpty, colCount: colCount) {
                 if let err = store.radioError, filteredRadios.isEmpty {
-                    errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"), onRetry: retryRadios)
+                    errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
                 } else if filteredRadios.isEmpty {
                     emptySurfaceText(store.radioSearchMode ? tr("未找到匹配电台", "No matching stations") : tr("没有匹配的电台", "No matching stations"))
                 } else {
@@ -1834,20 +1849,17 @@ struct MainShellView: View {
         .buttonStyle(.muzikoPlain)
     }
 
-    private func listSurface<Content: View>(isLoading: Bool = false, isScanning: Bool = false, allowSlowNotice: Bool = false, hasContent: Bool = true, colCount: Int = 2, onRetry: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) -> some View {
-        ShellListSurfaceContainer(pal: pal, tabKey: selectedTab.rawValue, isLoading: isLoading, isScanning: isScanning, allowSlowNotice: allowSlowNotice, hasContent: hasContent, colCount: colCount, onRetry: onRetry, content: content)
+    private func listSurface<Content: View>(isLoading: Bool = false, hasContent: Bool = true, colCount: Int = 2, @ViewBuilder content: @escaping () -> Content) -> some View {
+        ShellListSurfaceContainer(pal: pal, tabKey: selectedTab.rawValue, isLoading: isLoading, hasContent: hasContent, colCount: colCount, content: content)
     }
 
-    private func errorSurfaceView(_ message: String, onRetry: (() -> Void)? = nil) -> some View {
+    private func errorSurfaceView(_ message: String) -> some View {
         VStack(spacing: 10) {
             ZStack {
                 Circle().fill(pal.accentSoft).frame(width: 38, height: 38)
                 Image(systemName: "exclamationmark.circle").font(.system(size: 17, weight: .semibold)).foregroundStyle(pal.accent)
             }
             Text(message).font(.system(size: 14.5)).foregroundStyle(pal.text3).multilineTextAlignment(.center)
-            if let onRetry {
-                MuzikoBtn(tr("重试", "Retry"), pal: pal, variant: .primary, size: .md, action: onRetry)
-            }
         }
         .frame(maxWidth: .infinity).padding(.vertical, 52)
     }
@@ -1927,7 +1939,7 @@ struct MainShellView: View {
                     try data.write(to: url, options: .atomic)
                     store.showToast(tr("已导出 muziko.json", "Exported muziko.json"))
                 } catch {
-                    store.showToast(tr("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)"))
+                    store.showToast(tr("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)"), isError: true)
                 }
             }
         }
@@ -1945,7 +1957,7 @@ struct MainShellView: View {
                     let data = try Data(contentsOf: url)
                     await store.importBackupData(data)
                 } catch {
-                    store.showToast(tr("读取备份失败：\(error.localizedDescription)", "Failed to read backup: \(error.localizedDescription)"))
+                    store.showToast(tr("读取备份失败：\(error.localizedDescription)", "Failed to read backup: \(error.localizedDescription)"), isError: true)
                 }
             }
         }
@@ -1958,7 +1970,7 @@ struct MainShellView: View {
                 exportBackupDoc = MuzikoBackupDocument(data: data)
                 showBackupExporter = true
             } catch {
-                store.showToast(tr("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)"))
+                store.showToast(tr("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)"), isError: true)
             }
         }
     }
@@ -2531,35 +2543,20 @@ private struct ShellSearchFieldView: View {
     }
 }
 
-/// 对标 Web 端 .list-surface：顶部流光进度条 + 无缓存骨架屏 + 有缓存柔化 + >2.6s 慢加载重试提示（仅网络 Tab 触发）
+/// 对标 Web 端 .list-surface：无缓存骨架屏 + 有缓存柔化
 private struct ShellListSurfaceContainer<Content: View>: View {
     let pal: WebPalette
     let tabKey: String
     let isLoading: Bool
-    var isScanning: Bool = false
-    var allowSlowNotice: Bool = false
     let hasContent: Bool
     let colCount: Int
-    let onRetry: (() -> Void)?
     @ViewBuilder let content: () -> Content
 
-    @State private var showSlowHint: Bool = false
     @State private var showDim: Bool = false
     @State private var pulse: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if allowSlowNotice && isLoading && showSlowHint {
-                HStack(spacing: 10) {
-                    Text(tr("网络较慢，仍在加载...", "Slow network, still loading...")).font(.system(size: 12.5)).foregroundStyle(pal.text2)
-                    Spacer(minLength: 8)
-                    if let onRetry {
-                        MuzikoBtn(tr("重试", "Retry"), pal: pal, variant: .primary, size: .sm, action: onRetry)
-                    }
-                }
-                .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(pal.accentSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
             if isLoading && !hasContent {
                 let cols = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
                 LazyVGrid(columns: cols, spacing: 4) {
@@ -2585,14 +2582,10 @@ private struct ShellListSurfaceContainer<Content: View>: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(pal.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(alignment: .top) {
-            if isLoading || isScanning { MuzikoSweepBar(accent: pal.accent) }
-        }
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(pal.line, lineWidth: 1))
         .shadow(color: pal.shadowColor, radius: 14, y: 4)
-        .task(id: "\(tabKey)|\(isLoading)|\(allowSlowNotice)") {
-            showSlowHint = false
+        .task(id: "\(tabKey)|\(isLoading)") {
             guard isLoading else {
                 showDim = false
                 pulse = false
@@ -2601,9 +2594,6 @@ private struct ShellListSurfaceContainer<Content: View>: View {
             withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
             try? await Task.sleep(nanoseconds: 200_000_000)
             if !Task.isCancelled && isLoading { withAnimation(.easeOut(duration: 0.15)) { showDim = true } }
-            guard allowSlowNotice else { return }
-            try? await Task.sleep(nanoseconds: 2_400_000_000)
-            if !Task.isCancelled && isLoading { withAnimation(.easeOut(duration: 0.16)) { showSlowHint = true } }
         }
     }
 }

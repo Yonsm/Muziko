@@ -133,18 +133,6 @@ public struct ContentView: View {
                     .shadow(color: pal.shadowColor, radius: 10, y: 4)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-
-                if let toast = store.toastMessage {
-                    Text(toast)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(pal.text)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 9)
-                        .background(pal.card, in: Capsule())
-                        .overlay(Capsule().stroke(pal.line, lineWidth: 1))
-                        .shadow(color: pal.shadowColor, radius: 10, y: 4)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
             }
             #if os(macOS)
             .padding(.bottom, 108)
@@ -157,6 +145,9 @@ public struct ContentView: View {
             #else
             .padding(.bottom, player.currentTrack != nil ? 156 : 86)
             #endif
+        }
+        .overlay(alignment: .top) {
+            MuzikoToastOverlay(pal: pal)
         }
         #if os(iOS)
         .background(
@@ -271,15 +262,8 @@ public struct ContentView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 6) {
-                if store.isBootConnecting {
-                    MuzikoSweepBar(accent: pal.accent)
-                }
-                if store.remoteOfflineError != nil {
-                    RemoteOfflineBanner(pal: pal, retryTab: selectedTab.rawValue)
-                        .padding(.horizontal, 24)
-                        .padding(.top, 6)
-                }
+            if store.isBootConnecting {
+                MuzikoSweepBar(accent: pal.accent)
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -322,7 +306,7 @@ public struct ContentView: View {
         let isFav = track.map { store.isFavorite($0) } ?? false
         return VStack(spacing: 0) {
             HStack(spacing: 11) {
-                MiniArtworkView(urlString: track?.pic, size: 42)
+                MiniArtworkView(urlString: track?.pic, size: 42, symbol: track?.placeholderSymbol ?? "music.note")
                     .onTapGesture {
                         nowPlayingInitialPanel = 0
                         showNowPlaying = true
@@ -437,6 +421,7 @@ private struct MiniProgressBar: View {
 private struct MiniArtworkView: View {
     let urlString: String?
     let size: CGFloat
+    var symbol: String = "music.note"
 
     var body: some View {
         ZStack {
@@ -467,7 +452,7 @@ private struct MiniArtworkView: View {
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-            Image(systemName: "music.note")
+            Image(systemName: symbol)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -1079,7 +1064,7 @@ private struct PodcastView: View {
         let subbed = store.isPodcastSubscribed(feed)
         return HStack(spacing: 12) {
             if !feed.pic.isEmpty {
-                MiniArtworkView(urlString: feed.pic, size: 44)
+                MiniArtworkView(urlString: feed.pic, size: 44, symbol: "mic.fill")
             } else {
                 ZStack {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -1518,32 +1503,31 @@ extension View {
     }
 }
 
-struct RemoteOfflineBanner: View {
+struct MuzikoToastOverlay: View {
     @EnvironmentObject private var store: AppState
     let pal: WebPalette
-    let retryTab: String
+    var inSheet: Bool = false
 
     var body: some View {
-        let host = URL(string: store.features.remoteURL)?.host ?? store.features.remoteURL
-        HStack(spacing: 10) {
-            Image(systemName: "wifi.exclamationmark")
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(pal.accent)
-            Text(host.isEmpty ? tr("无法连接远程服务", "Cannot reach remote server") : tr("无法连接远程服务（\(host)）", "Cannot reach remote (\(host))"))
-                .font(.system(size: 13))
-                .foregroundStyle(pal.text2)
-                .lineLimit(1)
-            Spacer(minLength: 6)
-            MuzikoBtn(tr("重试", "Retry"), pal: pal, variant: .primary, size: .sm) {
-                Task { await store.refreshAll(initialTab: retryTab) }
+        Color.clear
+            .frame(maxWidth: .infinity, maxHeight: 0)
+            .overlay(alignment: .top) {
+                if (inSheet || store.toastSheetDepth == 0), let toast = store.toastMessage {
+                    Text(toast)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(store.toastIsError ? Color.white : pal.bg)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 9)
+                        .background(store.toastIsError ? pal.danger : pal.text, in: Capsule())
+                        .shadow(color: pal.shadowColor, radius: 12, y: 4)
+                        .padding(.top, 10)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
-            MuzikoBtn(tr("切回内置", "Built-in"), pal: pal, variant: .secondary, size: .sm) {
-                Task { _ = await store.applyRemoteServer(url: "") }
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(pal.accentSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .allowsHitTesting(false)
+            .onAppear { if inSheet { store.toastSheetDepth += 1 } }
+            .onDisappear { if inSheet { store.toastSheetDepth = max(0, store.toastSheetDepth - 1) } }
     }
 }
 

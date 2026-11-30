@@ -23,6 +23,8 @@ public final class AppState: ObservableObject {
     @Published public var remoteOfflineError: String? = nil
     @Published public var localScanning: Bool = false
     @Published public var toastMessage: String? = nil
+    @Published public var toastIsError: Bool = false
+    @Published public var toastSheetDepth: Int = 0
     @Published public var openNowPlayingTick: Int = 0
 
     @Published public var localTracks: [TrackItem] = []
@@ -110,6 +112,7 @@ public final class AppState: ObservableObject {
     private var onlineQuerySeq: Int = 0
     private var podcastQuerySeq: Int = 0
     private var podcastListSeq: Int = 0
+    private var radioQuerySeq: Int = 0
     #if os(macOS)
     private var appearanceObservers: [NSObjectProtocol] = []
     #endif
@@ -221,6 +224,15 @@ public final class AppState: ObservableObject {
         showToast(on ? tr("已开启服务端代理（所有音频经服务端转发）", "Server proxy enabled") : tr("已关闭服务端代理（恢复直连）", "Server proxy disabled"))
     }
 
+    public func cancelTabLoading(_ tab: String) {
+        switch tab {
+        case "online": onlineQuerySeq += 1; onlineLoading = false
+        case "podcast": podcastListSeq += 1; podcastQuerySeq += 1; podcastLoading = false
+        case "radio": radioQuerySeq += 1; radioLoading = false
+        default: break
+        }
+    }
+
     public func setMineTab(_ value: String) {
         mineTab = ["hist", "fav", "podcasts", "radios"].contains(value) ? value : "hist"
         userStore.mineTab = mineTab
@@ -302,7 +314,7 @@ public final class AppState: ObservableObject {
             isLoading = false
             embeddedCoreError = err.localizedDescription
             connectionStatus = .unreachable(tr("服务启动失败：\(err.localizedDescription)", "Core start failed: \(err.localizedDescription)"))
-            showToast(tr("音乐服务启动失败：\(err.localizedDescription)", "Core start failed: \(err.localizedDescription)"))
+            showToast(tr("音乐服务启动失败：\(err.localizedDescription)", "Core start failed: \(err.localizedDescription)"), isError: true)
         }
     }
 
@@ -374,11 +386,13 @@ public final class AppState: ObservableObject {
         openNowPlayingTick += 1
     }
 
-    public func showToast(_ msg: String) {
+    public func showToast(_ msg: String, isError: Bool = false) {
         toastTask?.cancel()
+        toastIsError = isError
         toastMessage = msg
+        let sec: UInt64 = (isError || msg.count >= 20) ? 3_500_000_000 : 2_000_000_000
         toastTask = Task {
-            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            try? await Task.sleep(nanoseconds: sec)
             if !Task.isCancelled {
                 toastMessage = nil
             }
@@ -424,7 +438,7 @@ public final class AppState: ObservableObject {
         slowConnectTask?.cancel()
         isBootConnecting = false
         slowConnectTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
             if !Task.isCancelled { self?.isBootConnecting = true }
         }
     }
@@ -505,7 +519,7 @@ public final class AppState: ObservableObject {
             guard seq == refreshSeq else { return }
             self.isConnected = false
             self.connectionStatus = .unreachable(error.localizedDescription)
-            showToast(tr("音乐服务暂未响应：\(error.localizedDescription)", "Core not responding: \(error.localizedDescription)"))
+            showToast(tr("音乐服务暂未响应：\(error.localizedDescription)", "Core not responding: \(error.localizedDescription)"), isError: true)
         }
     }
 
@@ -686,7 +700,7 @@ public final class AppState: ObservableObject {
             syncLocalScanning(false)
             localError = error.localizedDescription
             noteRemoteError(error)
-            if !localTracks.isEmpty { showToast(error.localizedDescription) }
+            if !localTracks.isEmpty { showToast(error.localizedDescription, isError: true) }
             return false
         }
     }
@@ -732,7 +746,7 @@ public final class AppState: ObservableObject {
         } catch {
             syncLocalScanning(false)
             localError = tr("重扫失败：\(error.localizedDescription)", "Rescan failed: \(error.localizedDescription)")
-            showToast(localError ?? "")
+            showToast(localError ?? "", isError: true)
         }
     }
 
@@ -748,7 +762,7 @@ public final class AppState: ObservableObject {
             showToast(tr("已删除：\(track.title)", "Deleted: \(track.title)"))
             await loadLocalPage(reset: true)
         } catch {
-            showToast(tr("删除失败：\(error.localizedDescription)", "Delete failed: \(error.localizedDescription)"))
+            showToast(tr("删除失败：\(error.localizedDescription)", "Delete failed: \(error.localizedDescription)"), isError: true)
         }
     }
 
@@ -781,7 +795,7 @@ public final class AppState: ObservableObject {
             boardHasMore = false
             onlineError = error.localizedDescription
             noteRemoteError(error)
-            if !boardTracks.isEmpty { showToast(tr("加载榜单失败：\(error.localizedDescription)", "Failed to load chart: \(error.localizedDescription)")) }
+            if !boardTracks.isEmpty { showToast(tr("加载榜单失败：\(error.localizedDescription)", "Failed to load chart: \(error.localizedDescription)"), isError: true) }
         }
     }
 
@@ -802,7 +816,7 @@ public final class AppState: ObservableObject {
         } catch {
             guard seq == onlineQuerySeq, !Task.isCancelled else { return }
             boardLoadingMore = false
-            showToast(tr("加载更多榜单失败：\(error.localizedDescription)", "Failed to load more: \(error.localizedDescription)"))
+            showToast(tr("加载更多榜单失败：\(error.localizedDescription)", "Failed to load more: \(error.localizedDescription)"), isError: true)
         }
     }
 
@@ -835,7 +849,7 @@ public final class AppState: ObservableObject {
             onlineLoading = false
             onlineError = error.localizedDescription
             noteRemoteError(error)
-            if !searchTracks.isEmpty { showToast(tr("在线搜索失败：\(error.localizedDescription)", "Search failed: \(error.localizedDescription)")) }
+            if !searchTracks.isEmpty { showToast(tr("在线搜索失败：\(error.localizedDescription)", "Search failed: \(error.localizedDescription)"), isError: true) }
         }
     }
 
@@ -871,7 +885,7 @@ public final class AppState: ObservableObject {
                 podcastLoading = false
                 podcastError = error.localizedDescription
                 noteRemoteError(error)
-                if !podcastFeeds.isEmpty { showToast(tr("加载播客失败：\(error.localizedDescription)", "Failed to load podcasts: \(error.localizedDescription)")) }
+                if !podcastFeeds.isEmpty { showToast(tr("加载播客失败：\(error.localizedDescription)", "Failed to load podcasts: \(error.localizedDescription)"), isError: true) }
             }
         } else {
             await loadPodcastBoard(genre: activePodcastGenre, autoLoadFirst: autoLoadFirst)
@@ -914,7 +928,7 @@ public final class AppState: ObservableObject {
             podcastLoading = false
             podcastError = error.localizedDescription
             noteRemoteError(error)
-            if !podcastFeeds.isEmpty { showToast(tr("加载播客榜失败：\(error.localizedDescription)", "Failed to load podcast chart: \(error.localizedDescription)")) }
+            if !podcastFeeds.isEmpty { showToast(tr("加载播客榜失败：\(error.localizedDescription)", "Failed to load podcast chart: \(error.localizedDescription)"), isError: true) }
         }
     }
 
@@ -938,7 +952,7 @@ public final class AppState: ObservableObject {
             podcastLoading = false
             podcastError = error.localizedDescription
             noteRemoteError(error)
-            if !podcastEpisodes.isEmpty { showToast(tr("加载播客失败：\(error.localizedDescription)", "Failed to load episodes: \(error.localizedDescription)")) }
+            if !podcastEpisodes.isEmpty { showToast(tr("加载播客失败：\(error.localizedDescription)", "Failed to load episodes: \(error.localizedDescription)"), isError: true) }
         }
     }
 
@@ -993,7 +1007,7 @@ public final class AppState: ObservableObject {
             podcastLoading = false
             podcastError = error.localizedDescription
             noteRemoteError(error)
-            showToast(tr("操作失败：\(error.localizedDescription)", "Operation failed: \(error.localizedDescription)"))
+            showToast(tr("操作失败：\(error.localizedDescription)", "Operation failed: \(error.localizedDescription)"), isError: true)
             return (false, false)
         }
     }
@@ -1003,10 +1017,12 @@ public final class AppState: ObservableObject {
     public func submitRadioQuery(_ raw: String) async -> Bool {
         let q = raw
         guard !q.isEmpty else { exitRadioSearch(); return false }
+        radioQuerySeq += 1; let seq = radioQuerySeq
         radioLoading = true
         radioError = nil
         do {
             let res = try await client.resolveRadioInput(q, country: radioCountry)
+            guard seq == radioQuerySeq, !Task.isCancelled else { return false }
             radioLoading = false
             switch res.mode {
             case "list":
@@ -1034,10 +1050,11 @@ public final class AppState: ObservableObject {
                 return false
             }
         } catch {
+            guard seq == radioQuerySeq, !Task.isCancelled else { return false }
             radioLoading = false
             radioError = error.localizedDescription
             noteRemoteError(error)
-            showToast(tr("操作失败：\(error.localizedDescription)", "Operation failed: \(error.localizedDescription)"))
+            showToast(tr("操作失败：\(error.localizedDescription)", "Operation failed: \(error.localizedDescription)"), isError: true)
             return false
         }
     }
@@ -1057,16 +1074,19 @@ public final class AppState: ObservableObject {
         radioError = nil
         radioLoading = true
         if !features.feedIsRemote(kind: "radio", id: normalized) {
+            radioQuerySeq += 1; let seq = radioQuerySeq
             radioBoards = []
             do {
                 let list = try await client.fetchRadios()
+                guard seq == radioQuerySeq, !Task.isCancelled else { return }
                 radioLoading = false
                 if radios != list { radios = list }
             } catch {
+                guard seq == radioQuerySeq, !Task.isCancelled else { return }
                 radioLoading = false
                 radioError = error.localizedDescription
                 noteRemoteError(error)
-                if !radios.isEmpty { showToast(tr("加载电台失败：\(error.localizedDescription)", "Failed to load radio: \(error.localizedDescription)")) }
+                if !radios.isEmpty { showToast(tr("加载电台失败：\(error.localizedDescription)", "Failed to load radio: \(error.localizedDescription)"), isError: true) }
             }
         } else {
             radioBoards = []
@@ -1086,6 +1106,7 @@ public final class AppState: ObservableObject {
     }
 
     public func loadRadioBoard(_ id: String) async {
+        radioQuerySeq += 1; let seq = radioQuerySeq
         let regionID = features.feedRegionID(kind: "radio")
         let isRegion = !regionID.isEmpty && radioSource == regionID
         let target = isRegion ? (id.isEmpty ? "hot" : id) : id
@@ -1097,6 +1118,7 @@ public final class AppState: ObservableObject {
         let countryParam = isRegion ? radioCountry : radioSource
         do {
             let res = try await client.fetchRadioBoards(id: target, limit: 0, country: countryParam)
+            guard seq == radioQuerySeq, !Task.isCancelled else { return }
             radioLoading = false
             if !res.boards.isEmpty {
                 if radioBoards != res.boards { radioBoards = res.boards }
@@ -1107,10 +1129,11 @@ public final class AppState: ObservableObject {
             if !res.countries.isEmpty && radioCountries != res.countries { radioCountries = res.countries }
             if radios != res.stations { radios = res.stations }
         } catch {
+            guard seq == radioQuerySeq, !Task.isCancelled else { return }
             radioLoading = false
             radioError = error.localizedDescription
             noteRemoteError(error)
-            if !radios.isEmpty { showToast(tr("加载电台榜单失败：\(error.localizedDescription)", "Failed to load radio chart: \(error.localizedDescription)")) }
+            if !radios.isEmpty { showToast(tr("加载电台榜单失败：\(error.localizedDescription)", "Failed to load radio chart: \(error.localizedDescription)"), isError: true) }
         }
     }
 
@@ -1184,7 +1207,7 @@ public final class AppState: ObservableObject {
             syncStoreFavorites()
             showToast(added ? tr("已收藏：\(track.title)", "Favorited: \(track.title)") : tr("已取消收藏：\(track.title)", "Removed favorite: \(track.title)"))
         } catch {
-            showToast(tr("收藏操作失败：\(error.localizedDescription)", "Favorite failed: \(error.localizedDescription)"))
+            showToast(tr("收藏操作失败：\(error.localizedDescription)", "Favorite failed: \(error.localizedDescription)"), isError: true)
         }
     }
 
@@ -1198,7 +1221,7 @@ public final class AppState: ObservableObject {
             showToast(tr("已创建歌单：\(trimmed)", "Created playlist: \(trimmed)"))
             return created
         } catch {
-            showToast(tr("创建歌单失败：\(error.localizedDescription)", "Create playlist failed: \(error.localizedDescription)"))
+            showToast(tr("创建歌单失败：\(error.localizedDescription)", "Create playlist failed: \(error.localizedDescription)"), isError: true)
             return nil
         }
     }
@@ -1209,7 +1232,7 @@ public final class AppState: ObservableObject {
             playlists.removeAll { $0.id == playlist.id }
             showToast(tr("已删除歌单：\(playlist.name)", "Deleted playlist: \(playlist.name)"))
         } catch {
-            showToast(tr("删除歌单失败：\(error.localizedDescription)", "Delete playlist failed: \(error.localizedDescription)"))
+            showToast(tr("删除歌单失败：\(error.localizedDescription)", "Delete playlist failed: \(error.localizedDescription)"), isError: true)
         }
     }
 
@@ -1219,7 +1242,7 @@ public final class AppState: ObservableObject {
             playlists = (try? await client.fetchPlaylists()) ?? playlists
             showToast(tr("已加入歌单", "Added to playlist"))
         } catch {
-            showToast(tr("加入歌单失败：\(error.localizedDescription)", "Add to playlist failed: \(error.localizedDescription)"))
+            showToast(tr("加入歌单失败：\(error.localizedDescription)", "Add to playlist failed: \(error.localizedDescription)"), isError: true)
         }
     }
 
@@ -1229,7 +1252,7 @@ public final class AppState: ObservableObject {
             playlists = (try? await client.fetchPlaylists()) ?? playlists
             showToast(tr("已从歌单移除", "Removed from playlist"))
         } catch {
-            showToast(tr("移除失败：\(error.localizedDescription)", "Remove failed: \(error.localizedDescription)"))
+            showToast(tr("移除失败：\(error.localizedDescription)", "Remove failed: \(error.localizedDescription)"), isError: true)
         }
     }
 
@@ -1241,7 +1264,7 @@ public final class AppState: ObservableObject {
             playlists = (try? await client.fetchPlaylists()) ?? playlists
             showToast(tr("已重命名歌单为：\(trimmed)", "Renamed to: \(trimmed)"))
         } catch {
-            showToast(tr("重命名失败：\(error.localizedDescription)", "Rename failed: \(error.localizedDescription)"))
+            showToast(tr("重命名失败：\(error.localizedDescription)", "Rename failed: \(error.localizedDescription)"), isError: true)
         }
     }
 
@@ -1353,7 +1376,7 @@ public final class AppState: ObservableObject {
             player.reloadPersistedState()
             showToast(summary)
         } catch {
-            showToast(tr("导入失败：\(error.localizedDescription)", "Import failed: \(error.localizedDescription)"))
+            showToast(tr("导入失败：\(error.localizedDescription)", "Import failed: \(error.localizedDescription)"), isError: true)
         }
     }
 
@@ -1376,7 +1399,7 @@ public final class AppState: ObservableObject {
             player.clearQueue()
             showToast(tr("已清空本机个人数据", "Local data cleared"))
         } catch {
-            showToast(tr("清空失败：\(error.localizedDescription)", "Clear failed: \(error.localizedDescription)"))
+            showToast(tr("清空失败：\(error.localizedDescription)", "Clear failed: \(error.localizedDescription)"), isError: true)
         }
     }
 
@@ -1388,7 +1411,7 @@ public final class AppState: ObservableObject {
             let label = features.sourceShortName(platform)
             showToast(tr("\(label) 会员凭据已保存", "Saved VIP credentials for \(label)"))
         } catch {
-            showToast(tr("保存失败：\(error.localizedDescription)", "Save failed: \(error.localizedDescription)"))
+            showToast(tr("保存失败：\(error.localizedDescription)", "Save failed: \(error.localizedDescription)"), isError: true)
         }
     }
 
@@ -1398,7 +1421,7 @@ public final class AppState: ObservableObject {
             let label = features.sourceShortName(platform)
             showToast(tr("已清除 \(label) 会员", "Signed out of \(label)"))
         } catch {
-            showToast(tr("退出失败：\(error.localizedDescription)", "Sign out failed: \(error.localizedDescription)"))
+            showToast(tr("退出失败：\(error.localizedDescription)", "Sign out failed: \(error.localizedDescription)"), isError: true)
         }
     }
 
@@ -1446,7 +1469,7 @@ public final class AppState: ObservableObject {
     public func handleIncomingAudioURL(_ url: URL) async {
         guard url.isFileURL else { return }
         if features.isRemote {
-            showToast(tr("当前已连接远程服务，无法导入到本地曲库", "Connected to remote server — cannot import locally"))
+            showToast(tr("当前已连接远程服务，无法导入到本地曲库", "Connected to remote server — cannot import locally"), isError: true)
             return
         }
         let targetDir = EmbeddedCoreManager.shared.currentMusicDir.isEmpty

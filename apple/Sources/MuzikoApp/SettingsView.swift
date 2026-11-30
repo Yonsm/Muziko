@@ -136,6 +136,8 @@ public struct SettingsView: View {
             await store.refreshHealthSummary()
             uptimeAnchor = Date()
         }
+        .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true) }
+        .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
         .sheet(isPresented: $showSwitchCoreSheet) {
             SwitchRemoteCoreSheet(
                 initialURL: store.features.remoteWebURL.isEmpty ? store.features.remoteURL : store.features.remoteWebURL,
