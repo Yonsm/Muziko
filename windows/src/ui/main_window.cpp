@@ -1170,15 +1170,7 @@ void MainWindow::on_paint() {
   }
 
   // 底部合一 Dock
-  bool can_play_cur = false;
-  if (overlay_ == OverlayMode::None) {
-    if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcast) {
-      can_play_cur = !user_store_.podcast_ep_favs.empty() || !user_store_.podcast_subs.empty();
-    } else {
-      can_play_cur = !list_.items().empty();
-    }
-  }
-  dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_, can_play_cur);
+  dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_);
 
   // Toast 提示条（顶栏正中，按文案自适应宽度）
   if (!toast_msg_.empty()) {
@@ -1925,9 +1917,10 @@ void MainWindow::trigger_play_or_fallback() {
   if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcast) {
     if (!user_store_.podcast_ep_favs.empty()) player_.play_list(user_store_.podcast_ep_favs, 0);
     else if (!user_store_.podcast_subs.empty()) load_podcast_episodes(user_store_.podcast_subs[0], true);
+    else show_toast("暂无可播放内容", false);
     return;
   }
-  if (list_.items().empty()) return;
+  if (list_.items().empty()) { show_toast("暂无可播放内容", false); return; }
   const auto& first = list_.items()[0];
   if (first.kind == "podcast_feed") {
     load_podcast_episodes({first.rid.empty() ? first.url : first.rid, first.title,

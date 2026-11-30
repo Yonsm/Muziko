@@ -167,7 +167,7 @@ bool DockBar::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite) 
 void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                      ImageCache& img_cache, const ThemePalette& theme,
                      MainTab active_tab, const PlaybackController& player,
-                     const UserStore& personal, bool can_play_current) const {
+                     const UserStore& personal) const {
   if (!ensure_resources(dc, dwrite)) return;
 
   const DockLayout L = compute_dock_layout(bounds_, tab_order_.size());
@@ -328,12 +328,9 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   if (L.opt >= 2) icons_.draw(dc, brush, L.prev_rc, IconKind::Prev, 18.0f);
   icons_.draw(dc, brush, L.next_rc, IconKind::Next, 18.0f);
 
-  bool can_play = (cur != nullptr) || can_play_current;
-  D2D1_COLOR_F play_bg = theme.accent;
-  if (!can_play) play_bg.a *= 0.38f;
-  brush->SetColor(play_bg);
+  brush->SetColor(theme.accent);
   dc->FillRoundedRectangle(D2D1::RoundedRect(L.play_rc, L.pw * 0.5f, L.pw * 0.5f), brush);
-  brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, can_play ? 1.0f : 0.55f));
+  brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f));
   icons_.draw(dc, brush, L.play_rc, (player.is_playing() || player.is_buffering()) ? IconKind::Pause : IconKind::Play, L.is_narrow ? 18.0f : 20.0f);
 
   if (L.is_narrow) {
