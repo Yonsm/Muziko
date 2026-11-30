@@ -707,6 +707,15 @@ namespace Muziko {
             list_box.append (wrap);
         }
 
+        public void focus_search () { search_entry.grab_focus (); }
+
+        public bool exit_search () {
+            if (search_entry.text.length == 0) return false;
+            search_entry.text = "";
+            ensure_loaded (true);
+            return true;
+        }
+
         private static void clear_box (Gtk.Box box) {
             Gtk.Widget? child = box.get_first_child ();
             while (child != null) {

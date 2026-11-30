@@ -568,6 +568,18 @@ namespace Muziko {
             list_box.append (lbl);
         }
 
+        public void focus_search () { filter_entry.grab_focus (); }
+
+        public bool exit_search () {
+            if (!search_mode && filter_entry.text.length == 0) return false;
+            search_mode = false;
+            search_results = new GenericArray<TrackItem> ();
+            filter_entry.text = "";
+            render_cats ();
+            render_radios ();
+            return true;
+        }
+
         private static void clear_box (Gtk.Box box) {
             Gtk.Widget? child = box.get_first_child ();
             while (child != null) {

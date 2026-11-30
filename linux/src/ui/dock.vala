@@ -190,14 +190,7 @@ namespace Muziko {
             btn_fav.tooltip_text = "收藏";
             btn_fav.clicked.connect (() => {
                 var cur = controller.current_track ();
-                if (cur == null) return;
-                if (cur.kind == "radio") {
-                    bool added = controller.user_store.toggle_radio_sub (cur);
-                    controller.personal_updated ();
-                    controller.toast_requested (added ? @"已收藏电台：$(cur.title)" : @"已取消收藏：$(cur.title)", false);
-                } else {
-                    controller.toggle_favorite (cur);
-                }
+                if (cur != null) controller.toggle_favorite (cur);
             });
             row.append (btn_fav);
 

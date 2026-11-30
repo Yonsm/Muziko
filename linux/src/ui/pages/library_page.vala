@@ -364,6 +364,16 @@ namespace Muziko {
             list_box.append (lbl);
         }
 
+        public void focus_search () { filter_entry.grab_focus (); }
+
+        public bool exit_search () {
+            if (active_query.length == 0 && filter_entry.text.length == 0) return false;
+            active_query = "";
+            filter_entry.text = "";
+            refresh (true);
+            return true;
+        }
+
         private static void clear_box (Gtk.Box box) {
             Gtk.Widget? child = box.get_first_child ();
             while (child != null) {

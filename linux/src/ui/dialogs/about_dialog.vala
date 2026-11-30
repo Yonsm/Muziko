@@ -162,16 +162,19 @@ namespace Muziko {
             key_sec_lbl.add_css_class ("mz-muted");
             inner.append (key_sec_lbl);
 
-            var key_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 6);
+            var key_card = new Gtk.Grid () { column_homogeneous = true, column_spacing = 18, row_spacing = 6 };
             key_card.add_css_class ("mz-card");
-            add_kv (key_card, "播放 / 暂停", "Space");
-            add_kv (key_card, "后退 / 前进 5 秒", "← / →");
-            add_kv (key_card, "音量 ±5%", "↑ / ↓");
-            add_kv (key_card, "静音", "M");
-            add_kv (key_card, "下一首 / 上一首", "N / P · Ctrl+← / →");
-            add_kv (key_card, "歌词 / 队列", "L / Q");
-            add_kv (key_card, "刷新当前内容", "Ctrl+R");
-            add_kv (key_card, "关闭浮层", "Esc");
+            string[,] keys = {
+                { "播放 / 暂停", "Space" }, { "上首 / 下首", "← / →" },
+                { "快退 / 快进", "Shift+←/→" }, { "音量 / 静音", "Ctrl+↑↓ / M" },
+                { "歌词 / 队列", "L / Q" }, { "关闭 / 返回", "Esc" },
+                { "收藏曲目", "F" }, { "聚焦搜索", "/" }
+            };
+            for (int i = 0; i < keys.length[0]; i++) {
+                var cell = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+                add_kv (cell, keys[i, 0], keys[i, 1]);
+                key_card.attach (cell, i % 2, i / 2, 1, 1);
+            }
             inner.append (key_card);
 
             sheet.append (inner);

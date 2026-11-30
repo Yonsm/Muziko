@@ -4,7 +4,7 @@ namespace Muziko {
      * 主窗口：
      * - 顶栏：左侧品牌图标 +「众乐乐」+「世界大同 · 音律相融」（点击打开关于；窄屏拆为双底栏时同步隐藏口号）
      * - 顶栏右侧按当前页动态展示动作（发现页：下载/会员/播放；曲库页：选择目录/重扫/播放；播客/电台页：播放；我的页：下载/数据下拉/播放）
-     * - 主区 5 大页面 + 底部悬浮自适应 Dock + 快捷键（Space / Esc / Ctrl+Left / Ctrl+Right）
+     * - 主区 5 大页面 + 底部悬浮自适应 Dock + 统一 8 组快捷键（Space / ← → / Shift+←→ / Ctrl+↑↓ / M / L Q / F / / Esc）
      */
     public class MainWindow : Gtk.ApplicationWindow {
         private PlaybackController controller;
@@ -265,45 +265,63 @@ namespace Muziko {
             });
         }
 
+        private bool focus_active_search () {
+            if (now_playing_sheet.is_open ()) return false;
+            if (active_tab == "online") { discover_page.focus_search (); return true; }
+            if (active_tab == "library") { library_page.focus_search (); return true; }
+            if (active_tab == "podcast" && !podcast_page.is_in_episodes ()) { podcast_page.focus_search (); return true; }
+            if (active_tab == "radio") { radio_page.focus_search (); return true; }
+            return false;
+        }
+
         private void setup_shortcuts () {
             var key_ctrl = new Gtk.EventControllerKey ();
             key_ctrl.key_pressed.connect ((keyval, keycode, state) => {
-                var focus = get_focus ();
-                bool typing = focus is Gtk.Editable || focus is Gtk.TextView;
                 bool ctrl = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
-                bool mod = (state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK)) != 0;
-                if (ctrl && keyval == Gdk.Key.Left) { controller.play_previous (); return true; }
-                if (ctrl && keyval == Gdk.Key.Right) { controller.play_next (false); return true; }
-                if (ctrl && (keyval == Gdk.Key.r || keyval == Gdk.Key.R)) {
-                    if (active_tab == "library") {
-                        if (controller.library_enabled) library_page.trigger_rescan ();
-                        else library_page.refresh (true);
-                    } else if (active_tab == "online") {
-                        discover_page.load_summary (summary);
-                    } else if (active_tab == "podcast") {
-                        podcast_page.set_summary (summary);
-                        podcast_page.ensure_loaded (true);
-                    } else if (active_tab == "radio") {
-                        radio_page.set_summary (summary);
-                        radio_page.ensure_loaded (true);
-                    } else if (active_tab == "mine") {
-                        mine_page.activate ();
-                    }
-                    show_toast ("正在刷新当前内容", false);
-                    return true;
+                bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
+                if ((state & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK)) != 0) return false;
+                if (ctrl && !shift) {
+                    if (keyval == Gdk.Key.Up || keyval == Gdk.Key.Down) { controller.set_volume ((controller.user_store.muted ? 0.0 : controller.volume) + (keyval == Gdk.Key.Up ? 0.05 : -0.05)); return true; }
+                    if (keyval == Gdk.Key.f || keyval == Gdk.Key.F) return focus_active_search ();
+                    return false;
                 }
-                if (typing || mod) return false;
+                var focus = get_focus ();
+                bool editing = focus is Gtk.Editable || focus is Gtk.TextView;
+                if (shift && !ctrl) {
+                    if (!editing && (keyval == Gdk.Key.Left || keyval == Gdk.Key.Right)) {
+                        var cur = controller.current_track ();
+                        if (cur != null && cur.kind != "radio" && controller.duration > 0.1) controller.seek (controller.position + (keyval == Gdk.Key.Right ? 1 : -1) * (cur.kind == "podcast" ? 15.0 : 5.0));
+                        return true;
+                    }
+                    return false;
+                }
+                if (ctrl || shift) return false;
+                if (keyval == Gdk.Key.Escape) {
+                    if (now_playing_sheet.is_open ()) { now_playing_sheet.close_sheet (); return true; }
+                    if (active_tab == "podcast" && podcast_page.is_in_episodes ()) { podcast_page.leave_feed (); return true; }
+                    bool exited = (active_tab == "online" && discover_page.exit_search ()) ||
+                                  (active_tab == "library" && library_page.exit_search ()) ||
+                                  (active_tab == "podcast" && podcast_page.exit_search ()) ||
+                                  (active_tab == "radio" && radio_page.exit_search ());
+                    if (exited) { this.set_focus (null); return true; }
+                    return false;
+                }
+                if (editing) return false;
                 switch (keyval) {
-                    case Gdk.Key.Escape: if (now_playing_sheet.is_open ()) { now_playing_sheet.close_sheet (); return true; } return false;
                     case Gdk.Key.space: trigger_play_or_fallback (); return true;
-                    case Gdk.Key.Left: case Gdk.Key.Right: { var ct = controller.current_track (); double s = ct != null && ct.kind == "podcast" ? 15.0 : 5.0; controller.seek (double.max (0, controller.position + (keyval == Gdk.Key.Right ? s : -s))); return true; }
-                    case Gdk.Key.Up: controller.set_volume (controller.volume + 0.05); return true;
-                    case Gdk.Key.Down: controller.set_volume (controller.volume - 0.05); return true;
+                    case Gdk.Key.Left: controller.play_previous (); return true;
+                    case Gdk.Key.Right: controller.play_next (false); return true;
                     case Gdk.Key.m: case Gdk.Key.M: controller.toggle_mute (); return true;
-                    case Gdk.Key.n: case Gdk.Key.N: controller.play_next (false); return true;
-                    case Gdk.Key.p: case Gdk.Key.P: controller.play_previous (); return true;
-                    case Gdk.Key.l: case Gdk.Key.L: if (now_playing_sheet.is_open ()) now_playing_sheet.close_sheet (); else open_now_playing_dialog (false, true); return true;
-                    case Gdk.Key.q: case Gdk.Key.Q: if (now_playing_sheet.is_open ()) now_playing_sheet.close_sheet (); else open_now_playing_dialog (true); return true;
+                    case Gdk.Key.f: case Gdk.Key.F: { var cur = controller.current_track (); if (cur != null) controller.toggle_favorite (cur); return true; }
+                    case Gdk.Key.l: case Gdk.Key.L:
+                        if (now_playing_sheet.is_open () && !now_playing_sheet.is_queue_open ()) now_playing_sheet.close_sheet ();
+                        else open_now_playing_dialog (false, true);
+                        return true;
+                    case Gdk.Key.q: case Gdk.Key.Q:
+                        if (now_playing_sheet.is_queue_open ()) now_playing_sheet.close_sheet ();
+                        else open_now_playing_dialog (true);
+                        return true;
+                    case Gdk.Key.slash: return focus_active_search ();
                     default: return false;
                 }
             });

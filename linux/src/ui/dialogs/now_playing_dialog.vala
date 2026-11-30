@@ -119,6 +119,7 @@ namespace Muziko {
         }
 
         public bool is_open () { return visible; }
+        public bool is_queue_open () { return visible && stack.visible_child_name == "queue"; }
 
         public void open_sheet (bool queue_mode, bool show_lyrics = false) {
             lyrics_in_cover = show_lyrics;
