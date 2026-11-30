@@ -610,7 +610,7 @@ class PlayerActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val granted = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (requestCode == REQ_PERM_AUDIO && connected) {
-            if (granted) rescanLocalLibrary()
+            if (granted) rescanLocalLibrary(silent = true)
             else {
                 localScanning = false
                 syncLocalScanBar(false)
@@ -2022,6 +2022,7 @@ class PlayerActivity : Activity() {
 
     private fun switchTab(tab: String) {
         hideKeyboard()
+        activeDropdown?.dismiss()
         val sameTab = activeTab == tab
         if (sameTab) {
             val scrolled = trackListView.firstVisiblePosition > 0 ||
@@ -2260,10 +2261,8 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun rescanLocalLibrary() {
-        localScanning = true
-        syncLocalScanBar(true)
-        renderLibraryTab()
+    private fun rescanLocalLibrary(silent: Boolean = false) {
+        if (!silent) { localScanning = true; syncLocalScanBar(true); renderLibraryTab() }
         runIo {
             try {
                 client.rescanLocal()
