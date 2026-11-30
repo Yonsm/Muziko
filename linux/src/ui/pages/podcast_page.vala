@@ -193,8 +193,9 @@ namespace Muziko {
             sync_source_ui ();
         }
 
-        public void ensure_loaded () {
-            if (loaded) return;
+        public void ensure_loaded (bool force = false) {
+            if (loaded && !force) return;
+            if (force && active_feed != null) { load_feed (active_feed); return; }
             loaded = true;
             sync_source_ui ();
             render_history ();

@@ -287,6 +287,24 @@ namespace Muziko {
                 bool mod = (state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK)) != 0;
                 if (ctrl && keyval == Gdk.Key.Left) { controller.play_previous (); return true; }
                 if (ctrl && keyval == Gdk.Key.Right) { controller.play_next (false); return true; }
+                if (ctrl && (keyval == Gdk.Key.r || keyval == Gdk.Key.R)) {
+                    if (active_tab == "library") {
+                        if (controller.library_enabled) library_page.trigger_rescan ();
+                        else library_page.refresh (true);
+                    } else if (active_tab == "online") {
+                        discover_page.load_summary (summary);
+                    } else if (active_tab == "podcast") {
+                        podcast_page.set_summary (summary);
+                        podcast_page.ensure_loaded (true);
+                    } else if (active_tab == "radio") {
+                        radio_page.set_summary (summary);
+                        radio_page.ensure_loaded (true);
+                    } else if (active_tab == "mine") {
+                        mine_page.activate ();
+                    }
+                    show_toast ("正在刷新当前内容", false);
+                    return true;
+                }
                 if (typing || mod) return false;
                 switch (keyval) {
                     case Gdk.Key.Escape: if (now_playing_sheet.is_open ()) { now_playing_sheet.close_sheet (); return true; } return false;

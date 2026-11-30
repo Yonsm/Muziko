@@ -210,8 +210,8 @@ namespace Muziko {
             }
         }
 
-        public void ensure_loaded () {
-            if (loaded) return;
+        public void ensure_loaded (bool force = false) {
+            if (loaded && !force) return;
             loaded = true;
             sync_source_ui ();
             render_history ();
