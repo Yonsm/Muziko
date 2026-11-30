@@ -83,6 +83,7 @@ class MainWindow {
   void switch_tab(MainTab tab);
   void sync_scan_bar(bool scanning);
   void rescan_library();
+  void restore_or_reload_current_tab();
   void reload_current_tab();
   void load_discover();
   void load_more_board();
@@ -141,6 +142,11 @@ class MainWindow {
   std::string local_dir_filter_;
   std::vector<BoardInfo> boards_;
   std::string active_board_id_;
+  std::vector<TrackItem> discover_tracks_;
+  std::vector<TrackItem> local_tracks_;
+  bool tab_loaded_[5] = {};
+  std::string tab_queries_[5];
+  bool& tab_loaded(MainTab tab) { return tab_loaded_[static_cast<size_t>(tab)]; }
   std::vector<VIPStatus> vips_;
   std::vector<PodcastFeed> feeds_;
   std::string active_feed_id_;

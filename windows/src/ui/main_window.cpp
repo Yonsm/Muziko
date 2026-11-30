@@ -290,7 +290,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (ctrl && wp == VK_LEFT) { player_.play_previous(); return 0; }
       if (ctrl && wp == VK_RIGHT) { player_.play_next(false); return 0; }
       if (wp == VK_SPACE) { player_.toggle_play(); return 0; }
-      if (wp == VK_ESCAPE && overlay_ != OverlayMode::None) { overlay_ = OverlayMode::None; reload_current_tab(); return 0; }
+      if (wp == VK_ESCAPE && overlay_ != OverlayMode::None) { OverlayMode prev = overlay_; overlay_ = OverlayMode::None; if (prev == OverlayMode::Queue) restore_or_reload_current_tab(); else invalidate(); return 0; }
       if (!ctrl) {
         if (wp == VK_LEFT) { player_.seek(std::max(0.0, player_.position() - 5.0)); return 0; }
         if (wp == VK_RIGHT) { player_.seek(player_.position() + 5.0); return 0; }
@@ -301,7 +301,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == 'P') { player_.play_previous(); return 0; }
         if (wp == 'L') { overlay_ = (overlay_ == OverlayMode::Lyrics) ? OverlayMode::None : OverlayMode::Lyrics; invalidate(); return 0; }
         if (wp == 'Q') {
-          if (overlay_ == OverlayMode::Queue) { overlay_ = OverlayMode::None; reload_current_tab(); }
+          if (overlay_ == OverlayMode::Queue) { overlay_ = OverlayMode::None; restore_or_reload_current_tab(); }
           else { overlay_ = OverlayMode::Queue; list_.set_empty_state(L"暂无曲目", L""); list_.set_items(user_store_.queue); invalidate(); }
           return 0;
         }
@@ -405,6 +405,13 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (sp) {
         if (gate_->alive.load()) {
           player_.on_pic_result(sp->seq, sp->text);
+          if (auto cur = player_.current_track(); cur && !sp->text.empty()) {
+            const std::string key = cur->canonical_key();
+            for (auto* vec : {&discover_tracks_, &local_tracks_}) {
+              for (auto& t : *vec) if (t.pic.empty() && t.canonical_key() == key) t.pic = sp->text;
+            }
+            if (list_.update_item_pic(key, sp->text)) invalidate(false);
+          }
         }
         delete sp;
       }
@@ -502,15 +509,20 @@ void MainWindow::note_remote_error(const std::string& err) {
 void MainWindow::clear_remote_caches() {
   boards_.clear();
   active_board_id_.clear();
+  discover_tracks_.clear();
   local_dir_filter_.clear();
   local_dirs_.clear();
   local_dir_counts_.clear();
+  local_tracks_.clear();
   feeds_.clear();
   active_feed_id_.clear();
   podcast_boards_.clear();
   podcast_all_episodes_.clear();
   radio_boards_.clear();
   radio_all_stations_.clear();
+  for (bool& loaded : tab_loaded_) loaded = false;
+  for (auto& q : tab_queries_) q.clear();
+  search_query_.clear();
   chips_cached_ = false;
 }
 
@@ -804,6 +816,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
         active_board_id_ = next_bid;
         board_offset_ = 0;
         board_has_more_ = true;
+        tab_loaded(MainTab::Discover) = false;
         invalidate();
         uint32_t gen = ++req_gen_;
         run_bg_task([this, gen, bid = next_bid]() -> std::function<void()> {
@@ -817,7 +830,9 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
             if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
             board_has_more_ = has_more;
             board_offset_ = static_cast<int>(items.size());
-            list_.set_items(std::move(items));
+            discover_tracks_ = std::move(items);
+            tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
+            list_.set_items(discover_tracks_);
             invalidate();
           };
         });
@@ -838,6 +853,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
         search_query_.clear();
         board_offset_ = 0;
         board_has_more_ = true;
+        tab_loaded(MainTab::Discover) = false;
         invalidate();
         uint32_t gen = ++req_gen_;
         run_bg_task([this, gen, bid]() -> std::function<void()> {
@@ -851,7 +867,9 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
             if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
             board_has_more_ = has_more;
             board_offset_ = static_cast<int>(items.size());
-            list_.set_items(std::move(items));
+            discover_tracks_ = std::move(items);
+            tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
+            list_.set_items(discover_tracks_);
             invalidate();
           };
         });
@@ -1264,7 +1282,10 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
             bool ok = cli.download_track(t, q, saved, err);
             return [this, ok, err, title = t.title]() {
               show_toast(ok ? ("下载完成：" + title) : ("下载失败：" + err), !ok);
-              if (ok && active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
+              if (ok) {
+                tab_loaded(MainTab::Library) = false;
+                if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
+              }
             };
           });
         } else if (cur_tr->kind == "library" && !cur_tr->local_file().empty()) {
@@ -1284,6 +1305,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
                   }
                 }
                 show_toast("已删除：" + title, false);
+                tab_loaded(MainTab::Library) = false;
                 if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
                 invalidate();
               };
@@ -1394,7 +1416,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     case DockHitAction::ToggleQueue:
       if (overlay_ == OverlayMode::Queue) {
         overlay_ = OverlayMode::None;
-        reload_current_tab();
+        restore_or_reload_current_tab();
       } else {
         overlay_ = OverlayMode::Queue;
         list_.set_empty_state(L"暂无曲目", L"");
@@ -1526,6 +1548,10 @@ void MainWindow::rescan_library() {
 
 void MainWindow::switch_tab(MainTab tab) {
   bool same_tab = active_tab_ == tab;
+  if (!same_tab) {
+    tab_queries_[static_cast<size_t>(active_tab_)] = search_query_;
+    search_query_ = tab_queries_[static_cast<size_t>(tab)];
+  }
   active_tab_ = tab;
   if (!same_tab && tab != tab_loading_tab_ && !(tab == MainTab::Library && local_scanning_)) scan_bar_hide_ms_ = 0;
   chips_cached_ = false;
@@ -1543,7 +1569,32 @@ void MainWindow::switch_tab(MainTab tab) {
     user_store_.save();
   }
   if (tab == MainTab::Library && same_tab) { rescan_library(); return; }
-  reload_current_tab();
+  restore_or_reload_current_tab();
+}
+
+void MainWindow::restore_or_reload_current_tab() {
+  if (active_tab_ != MainTab::Mine && (!tab_loaded(active_tab_) || (active_tab_ == MainTab::Library && local_scanning_))) {
+    reload_current_tab();
+    return;
+  }
+  ++req_gen_;
+  set_tab_loading(tab_loading_tab_, false);
+  list_.set_error("");
+  list_.set_empty_state(L"暂无曲目", L"");
+  switch (active_tab_) {
+    case MainTab::Discover: list_.set_items(discover_tracks_); invalidate(); break;
+    case MainTab::Library:
+      if (!summary_.is_remote() && search_query_.empty() && local_dir_filter_.empty())
+        list_.set_empty_state(L"暂无本地音频", L"切换曲库目录");
+      else
+        list_.set_empty_state(summary_.is_remote() ? L"远程曲库暂无音频" : L"没有匹配的曲目", L"");
+      list_.set_items(local_tracks_);
+      invalidate();
+      break;
+    case MainTab::Podcast: apply_podcast_filter(); break;
+    case MainTab::Radio: apply_radio_filter(); break;
+    case MainTab::Mine: load_mine(); break;
+  }
 }
 
 void MainWindow::reload_current_tab() {
@@ -1559,6 +1610,7 @@ void MainWindow::reload_current_tab() {
 
 void MainWindow::load_discover() {
   uint32_t gen = ++req_gen_;
+  tab_loaded(MainTab::Discover) = false;
   set_tab_loading(MainTab::Discover, true);
   std::string q = search_query_;
   std::string src = active_online_source_;
@@ -1574,7 +1626,9 @@ void MainWindow::load_discover() {
         if (gen != req_gen_) return;
         set_tab_loading(MainTab::Discover, false);
         if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
-        list_.set_items(std::move(tracks));
+        discover_tracks_ = std::move(tracks);
+        tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
+        list_.set_items(discover_tracks_);
         invalidate();
       };
     }
@@ -1603,7 +1657,9 @@ void MainWindow::load_discover() {
       if (!err.empty()) note_remote_error(err);
       list_.set_error((!err.empty() && tracks.empty()) ? ("加载失败：" + err + "（按 F5 重试）") : "");
       if (!err.empty() && !tracks.empty()) show_toast(err, true);
-      list_.set_items(std::move(tracks));
+      discover_tracks_ = std::move(tracks);
+      tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
+      list_.set_items(discover_tracks_);
       invalidate();
     };
   });
@@ -1627,6 +1683,7 @@ void MainWindow::load_more_board() {
       board_has_more_ = has_more;
       board_offset_ += static_cast<int>(more.size());
       if (!more.empty()) {
+        discover_tracks_.insert(discover_tracks_.end(), more.begin(), more.end());
         list_.append_items(std::move(more));
         invalidate();
       }
@@ -1636,6 +1693,7 @@ void MainWindow::load_more_board() {
 
 void MainWindow::load_library(const std::string& q, const std::string& dir) {
   local_dir_filter_ = dir;
+  tab_loaded(MainTab::Library) = false;
   uint32_t gen = ++req_gen_;
   run_bg_task([this, gen, q, dir]() -> std::function<void()> {
     MuzikoClient cli;
@@ -1674,7 +1732,9 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
       }
       local_offset_ = static_cast<int>(page.tracks.size());
       local_has_more_ = local_offset_ < page.total;
-      list_.set_items(std::move(page.tracks));
+      local_tracks_ = std::move(page.tracks);
+      tab_loaded(MainTab::Library) = !local_scanning_;
+      list_.set_items(local_tracks_);
       invalidate();
     };
   });
@@ -1698,6 +1758,7 @@ void MainWindow::load_more_library() {
       local_offset_ += static_cast<int>(page.tracks.size());
       local_has_more_ = local_offset_ < page.total && !page.tracks.empty();
       if (!page.tracks.empty()) {
+        local_tracks_.insert(local_tracks_.end(), page.tracks.begin(), page.tracks.end());
         list_.append_items(std::move(page.tracks));
         invalidate();
       }
@@ -1759,6 +1820,7 @@ void MainWindow::toggle_track_favorite(const TrackItem& t) {
 
 void MainWindow::load_podcast_episodes(const PodcastFeed& feed) {
   uint32_t gen = ++req_gen_;
+  tab_loaded(MainTab::Podcast) = false;
   set_tab_loading(MainTab::Podcast, true);
   std::string fid = feed.id;
   std::string furl = feed.url;
@@ -1775,9 +1837,10 @@ void MainWindow::load_podcast_episodes(const PodcastFeed& feed) {
       if (eps.empty() && err.empty()) {
         feeds_.erase(std::remove_if(feeds_.begin(), feeds_.end(), [&](const PodcastFeed& f) { return f.url == furl; }), feeds_.end());
         active_feed_id_.clear(); show_toast("该播客暂无内容，已隐藏", false);
-        if (!feeds_.empty()) { active_feed_id_ = feeds_[0].id; load_podcast_episodes(feeds_[0]); } else { podcast_all_episodes_.clear(); apply_podcast_filter(); } return;
+        if (!feeds_.empty()) { active_feed_id_ = feeds_[0].id; load_podcast_episodes(feeds_[0]); } else { podcast_all_episodes_.clear(); tab_loaded(MainTab::Podcast) = true; apply_podcast_filter(); } return;
       }
       podcast_all_episodes_ = std::move(eps);
+      tab_loaded(MainTab::Podcast) = err.empty() || !podcast_all_episodes_.empty();
       apply_podcast_filter();
     };
   });
@@ -1785,6 +1848,7 @@ void MainWindow::load_podcast_episodes(const PodcastFeed& feed) {
 
 void MainWindow::load_podcasts() {
   uint32_t gen = ++req_gen_;
+  tab_loaded(MainTab::Podcast) = false;
   set_tab_loading(MainTab::Podcast, true);
   bool is_public = summary_.feed_is_remote("podcast", user_store_.podcast_source);
   std::string genre = active_podcast_genre_;
@@ -1833,6 +1897,7 @@ void MainWindow::load_podcasts() {
       list_.set_error((!err.empty() && eps.empty()) ? ("加载失败：" + err + "（按 F5 重试）") : "");
       if (!err.empty() && !eps.empty()) show_toast(err, true);
       podcast_all_episodes_ = std::move(eps);
+      tab_loaded(MainTab::Podcast) = err.empty() || !podcast_all_episodes_.empty();
       apply_podcast_filter();
     };
   });
@@ -1854,6 +1919,7 @@ void MainWindow::apply_radio_filter() {
 
 void MainWindow::load_radios() {
   uint32_t gen = ++req_gen_;
+  tab_loaded(MainTab::Radio) = false;
   set_tab_loading(MainTab::Radio, true);
   std::string src = user_store_.radio_source;
   bool is_remote = summary_.feed_is_remote("radio", src);
@@ -1884,6 +1950,7 @@ void MainWindow::load_radios() {
         }
         if (is_region && !res.countries.empty()) radio_countries_ = std::move(res.countries);
         radio_all_stations_ = std::move(res.stations);
+        tab_loaded(MainTab::Radio) = err.empty() || !radio_all_stations_.empty();
         apply_radio_filter();
       };
     }
@@ -1905,6 +1972,7 @@ void MainWindow::load_radios() {
       set_tab_loading(MainTab::Radio, false);
       if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
       radio_all_stations_ = std::move(items);
+      tab_loaded(MainTab::Radio) = err.empty() || !radio_all_stations_.empty();
       apply_radio_filter();
     };
   });
@@ -2036,6 +2104,7 @@ void MainWindow::open_search_dialog() {
         feeds_ = std::move(res.list);
         active_feed_id_ = feeds_[0].id;
         podcast_all_episodes_ = std::move(eps);
+        tab_loaded(MainTab::Podcast) = true;
         apply_podcast_filter();
       };
     });
@@ -2099,12 +2168,14 @@ void MainWindow::open_search_dialog() {
             return;
           }
           radio_all_stations_ = std::move(res.list);
+          tab_loaded(MainTab::Radio) = true;
           list_.set_items(radio_all_stations_);
           invalidate();
         };
       });
     }
   } else {
+    tab_loaded(MainTab::Discover) = false;
     switch_tab(MainTab::Discover);
   }
 }
@@ -2119,6 +2190,7 @@ void MainWindow::open_music_folder_picker() {
     show_toast(err, true);
   } else {
     search_query_.clear();
+    tab_loaded(MainTab::Library) = false;
     show_toast("已切换曲库目录：" + folder, false);
     load_library("", "");
   }
@@ -2523,7 +2595,10 @@ void MainWindow::on_command(WORD id) {
             bool ok = cli.download_track(t, q, saved, err);
             return [this, ok, err, title = t.title]() {
               show_toast(ok ? ("下载完成：" + title) : ("下载失败：" + err), !ok);
-              if (ok && active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
+              if (ok) {
+                tab_loaded(MainTab::Library) = false;
+                if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
+              }
             };
           });
         }

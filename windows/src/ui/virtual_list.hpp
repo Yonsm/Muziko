@@ -27,6 +27,11 @@ class VirtualList {
 
   void set_items(std::vector<TrackItem> items, bool reset_scroll = true);
   void append_items(std::vector<TrackItem> more_items);
+  bool update_item_pic(const std::string& key, const std::string& pic) {
+    bool hit = false;
+    for (auto& t : items_) if (t.pic.empty() && t.canonical_key() == key) { t.pic = pic; hit = true; }
+    return hit;
+  }
   const std::vector<TrackItem>& items() const { return items_; }
 
   void set_bounds(D2D1_RECT_F bounds);
