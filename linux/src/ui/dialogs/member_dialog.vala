@@ -37,10 +37,9 @@ namespace Muziko {
             Object (
                 transient_for: parent,
                 modal: true,
-                title: "会员登录与音质",
-                default_width: 500,
-                default_height: 520
+                title: "会员登录与音质"
             );
+            clamp_dialog_size (this, parent, 500, 520);
             this.controller = ctrl;
             this.summary = summary;
             this.client = new MuzikoClient ();

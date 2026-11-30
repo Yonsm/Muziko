@@ -29,9 +29,9 @@ namespace Muziko {
             Object (
                 transient_for: parent,
                 modal: true,
-                decorated: false,
-                default_width: 540
+                decorated: false
             );
+            clamp_dialog_size (this, parent, 540);
             this.controller = ctrl;
             this.launched_unix = launched_at_unix;
             add_css_class ("muziko-window");
@@ -314,7 +314,8 @@ namespace Muziko {
         }
 
         private void open_switch_core_dialog () {
-            var dlg = new Gtk.Window () { transient_for = this, modal = true, title = "切换核心服务", default_width = 420 };
+            var dlg = new Gtk.Window () { transient_for = this, modal = true, title = "切换核心服务" };
+            clamp_dialog_size (dlg, this.transient_for ?? this, 420);
             dlg.add_css_class ("muziko-window");
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 18, margin_bottom = 18, margin_start = 20, margin_end = 20 };
             var hint = new Gtk.Label ("输入远程服务地址；留空切回内置核心") { xalign = 0.0f, wrap = true };

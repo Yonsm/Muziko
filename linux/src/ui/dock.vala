@@ -129,6 +129,7 @@ namespace Muziko {
 
             // 顶部进度条行（电台直播时切换为 LIVE 实时直播 徽标）
             var prog_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            prog_row.height_request = 22;
             lbl_cur = new Gtk.Label ("00:00");
             lbl_cur.add_css_class ("mz-muted");
             lbl_tot = new Gtk.Label ("00:00");
@@ -148,6 +149,7 @@ namespace Muziko {
             lbl_live = new Gtk.Label ("LIVE 实时直播");
             lbl_live.add_css_class ("mz-live-pill");
             lbl_live.halign = Gtk.Align.START;
+            lbl_live.valign = Gtk.Align.CENTER;
             lbl_live.visible = false;
 
             prog_row.append (lbl_cur);

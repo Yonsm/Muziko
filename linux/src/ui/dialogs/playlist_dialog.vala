@@ -11,7 +11,7 @@ namespace Muziko {
             dlg.transient_for = parent;
             dlg.modal = true;
             dlg.title = "新建歌单";
-            dlg.default_width = 380;
+            clamp_dialog_size (dlg, parent, 380);
             dlg.add_css_class ("muziko-window");
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
@@ -62,7 +62,7 @@ namespace Muziko {
             dlg.transient_for = parent;
             dlg.modal = true;
             dlg.title = "加入歌单";
-            dlg.default_width = 400;
+            clamp_dialog_size (dlg, parent, 400);
             dlg.add_css_class ("muziko-window");
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
@@ -140,7 +140,7 @@ namespace Muziko {
             dlg.transient_for = parent;
             dlg.modal = true;
             dlg.title = "删除歌单";
-            dlg.default_width = 360;
+            clamp_dialog_size (dlg, parent, 360);
             dlg.add_css_class ("muziko-window");
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
@@ -182,7 +182,7 @@ namespace Muziko {
             dlg.transient_for = parent;
             dlg.modal = true;
             dlg.title = "重命名歌单";
-            dlg.default_width = 380;
+            clamp_dialog_size (dlg, parent, 380);
             dlg.add_css_class ("muziko-window");
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
