@@ -41,6 +41,9 @@ class VirtualList {
   void on_wheel(float delta_y);
   bool step_inertia();  // 返回 true 表示仍在惯性滑动中
   void scroll_to_index(int idx);
+  float scroll_y() const { return scroll_y_; }
+  void scroll_to_top() { scroll_y_ = 0.0f; velocity_y_ = 0.0f; }
+  void set_scroll_y(float y) { scroll_y_ = y; velocity_y_ = 0.0f; clamp_scroll(); }
   bool is_near_bottom(float threshold_px = 240.0f) const;
 
   bool on_mouse_move(float x, float y);

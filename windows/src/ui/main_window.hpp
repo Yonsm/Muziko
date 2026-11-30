@@ -147,6 +147,7 @@ class MainWindow {
   std::vector<TrackItem> local_tracks_;
   bool tab_loaded_[5] = {};
   std::string tab_queries_[5];
+  float tab_scroll_y_[5] = {};
   bool& tab_loaded(MainTab tab) { return tab_loaded_[static_cast<size_t>(tab)]; }
   std::vector<VIPStatus> vips_;
   std::vector<PodcastFeed> feeds_;

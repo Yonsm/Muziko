@@ -1578,32 +1578,63 @@ void MainWindow::rescan_library() {
 
 void MainWindow::switch_tab(MainTab tab) {
   bool same_tab = active_tab_ == tab;
-  if (!same_tab) {
-    tab_queries_[static_cast<size_t>(active_tab_)] = search_query_;
-    search_query_ = tab_queries_[static_cast<size_t>(tab)];
+  if (same_tab) {
+    if (overlay_ != OverlayMode::None) {
+      OverlayMode prev = overlay_;
+      overlay_ = OverlayMode::None;
+      if (prev == OverlayMode::Queue) restore_or_reload_current_tab();
+      else invalidate();
+      return;
+    }
+    if (list_.scroll_y() > 4.0f) {
+      list_.scroll_to_top();
+      tab_scroll_y_[static_cast<size_t>(tab)] = 0.0f;
+      invalidate(false);
+      return;
+    }
+    if (tab == MainTab::Podcast && !active_feed_id_.empty()) {
+      active_feed_id_.clear();
+      podcast_unheard_only_ = false;
+      tab_scroll_y_[static_cast<size_t>(tab)] = 0.0f;
+      apply_podcast_filter();
+      return;
+    }
+    if (tab == MainTab::Library) {
+      rescan_library();
+      return;
+    }
+    return;
   }
+  tab_queries_[static_cast<size_t>(active_tab_)] = search_query_;
+  tab_scroll_y_[static_cast<size_t>(active_tab_)] = list_.scroll_y();
+  search_query_ = tab_queries_[static_cast<size_t>(tab)];
   active_tab_ = tab;
-  if (!same_tab && tab != tab_loading_tab_ && !(tab == MainTab::Library && local_scanning_)) scan_bar_hide_ms_ = 0;
+  if (tab != tab_loading_tab_ && !(tab == MainTab::Library && local_scanning_)) scan_bar_hide_ms_ = 0;
   chips_cached_ = false;
   chip_scroll_x_ = 0.0f;
   overlay_ = OverlayMode::None;
   if (tab == MainTab::Mine) {
-    auto has = [&](const std::string& k) { return k == "hist" ? !user_store_.history.empty() : (k == "fav" ? !user_store_.favorites.empty() : (k == "podcasts" ? !enabled_podcast_sources_.empty() && (!user_store_.podcast_subs.empty() || !user_store_.podcast_ep_favs.empty()) : (k == "radios" && !enabled_radio_sources_.empty() && !user_store_.radio_subs.empty()))); };
-    std::string pick = has(user_store_.mine_tab) ? user_store_.mine_tab : "hist";
-    if (!has(pick)) for (const char* k : {"hist", "fav", "podcasts", "radios"}) if (has(k)) { pick = k; break; }
-    active_playlist_id_.clear();
-    mine_sub_ = pick == "fav" ? MineSubTab::Favorites : (pick == "podcasts" ? MineSubTab::Podcasts : (pick == "radios" ? MineSubTab::Radios : MineSubTab::History));
+    bool keep_custom = !active_playlist_id_.empty() &&
+        std::any_of(user_store_.playlists.begin(), user_store_.playlists.end(),
+                    [&](const PlaylistInfo& p) { return p.id == active_playlist_id_; });
+    if (!keep_custom) {
+      auto has = [&](const std::string& k) { return k == "hist" ? !user_store_.history.empty() : (k == "fav" ? !user_store_.favorites.empty() : (k == "podcasts" ? !enabled_podcast_sources_.empty() && (!user_store_.podcast_subs.empty() || !user_store_.podcast_ep_favs.empty()) : (k == "radios" && !enabled_radio_sources_.empty() && !user_store_.radio_subs.empty()))); };
+      std::string pick = has(user_store_.mine_tab) ? user_store_.mine_tab : "hist";
+      if (!has(pick)) for (const char* k : {"hist", "fav", "podcasts", "radios"}) if (has(k)) { pick = k; break; }
+      active_playlist_id_.clear();
+      mine_sub_ = pick == "fav" ? MineSubTab::Favorites : (pick == "podcasts" ? MineSubTab::Podcasts : (pick == "radios" ? MineSubTab::Radios : MineSubTab::History));
+    }
   }
   if (user_store_.tab != tab_key(tab)) {
     user_store_.tab = tab_key(tab);
     user_store_.save();
   }
-  if (tab == MainTab::Library && same_tab) { rescan_library(); return; }
   restore_or_reload_current_tab();
 }
 
 void MainWindow::restore_or_reload_current_tab() {
   if (active_tab_ != MainTab::Mine && (!tab_loaded(active_tab_) || (active_tab_ == MainTab::Library && local_scanning_))) {
+    tab_scroll_y_[static_cast<size_t>(active_tab_)] = 0.0f;
     reload_current_tab();
     return;
   }
@@ -1612,19 +1643,20 @@ void MainWindow::restore_or_reload_current_tab() {
   list_.set_error("");
   list_.set_empty_state(L"暂无曲目", L"");
   switch (active_tab_) {
-    case MainTab::Discover: list_.set_items(discover_tracks_); invalidate(); break;
+    case MainTab::Discover: list_.set_items(discover_tracks_); break;
     case MainTab::Library:
       if (!summary_.is_remote() && search_query_.empty() && local_dir_filter_.empty())
         list_.set_empty_state(L"暂无本地音频", L"切换曲库目录");
       else
         list_.set_empty_state(summary_.is_remote() ? L"远程曲库暂无音频" : L"没有匹配的曲目", L"");
       list_.set_items(local_tracks_);
-      invalidate();
       break;
     case MainTab::Podcast: apply_podcast_filter(); break;
     case MainTab::Radio: apply_radio_filter(); break;
     case MainTab::Mine: load_mine(); break;
   }
+  list_.set_scroll_y(tab_scroll_y_[static_cast<size_t>(active_tab_)]);
+  invalidate();
 }
 
 void MainWindow::reload_current_tab() {
@@ -1822,6 +1854,8 @@ void MainWindow::apply_podcast_filter() {
 }
 
 void MainWindow::open_podcast_feed(const PodcastFeed& f, bool auto_play) {
+  if (active_tab_ != MainTab::Podcast) tab_scroll_y_[static_cast<size_t>(active_tab_)] = list_.scroll_y();
+  tab_scroll_y_[static_cast<size_t>(MainTab::Podcast)] = 0.0f;
   active_tab_ = MainTab::Podcast;
   overlay_ = OverlayMode::None;
   user_store_.tab = "podcast";
