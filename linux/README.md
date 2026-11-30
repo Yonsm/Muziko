@@ -20,7 +20,7 @@ sudo apt-get install -y \
 
 ```sh
 # 编译 Go 共享库（linux/lib/libmuziko.so）
-linux/scripts/build-core.sh
+bash linux/build.sh core
 
 # 编译客户端（Meson Release 默认开启 -Os / LTO / strip）
 cd linux
@@ -32,8 +32,8 @@ meson compile -C builddir
 打包 `.deb` 或 AppImage（产物在 `dist/`）：
 
 ```sh
-./linux/scripts/build-deb.sh
-./linux/scripts/build-appimage.sh
+bash linux/build.sh deb
+bash linux/build.sh appimage
 ```
 
 ## 数据路径
