@@ -293,8 +293,12 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (wp == VK_SPACE) { player_.toggle_play(); return 0; }
       if (wp == VK_ESCAPE && overlay_ != OverlayMode::None) { OverlayMode prev = overlay_; overlay_ = OverlayMode::None; if (prev == OverlayMode::Queue) restore_or_reload_current_tab(); else invalidate(); return 0; }
       if (!ctrl) {
-        if (wp == VK_LEFT) { player_.seek(std::max(0.0, player_.position() - 5.0)); return 0; }
-        if (wp == VK_RIGHT) { player_.seek(player_.position() + 5.0); return 0; }
+        if (wp == VK_LEFT || wp == VK_RIGHT) {
+          const auto* ct = player_.current_track();
+          double step = (ct && ct->kind == "podcast") ? 15.0 : 5.0;
+          player_.seek(std::max(0.0, player_.position() + (wp == VK_RIGHT ? step : -step)));
+          return 0;
+        }
         if (wp == VK_UP) { player_.set_volume(user_store_.volume + 0.05); return 0; }
         if (wp == VK_DOWN) { player_.set_volume(user_store_.volume - 0.05); return 0; }
         if (wp == 'M') { player_.toggle_mute(); return 0; }
@@ -2427,61 +2431,53 @@ void MainWindow::on_command(WORD id) {
         show_toast("个人数据已清空", false);
       }
       break;
-    case kCmdAbout:
-      run_bg_task([this]() -> std::function<void()> {
-        MuzikoClient cli;
-        ServiceSummary sum;
-        std::string err;
-        bool ok = cli.fetch_health(sum, err);
-        return [this, ok, sum = std::move(sum)]() mutable {
-          const ServiceSummary& cur_sum = ok ? sum : summary_;
-          int64_t up = now_unix_sec() - launched_at_unix_;
-          std::wstring cmd;
-          auto act = dialogs::show_about(hwnd_, cur_sum, user_store_, up, &cmd);
-          if (act == dialogs::AboutAction::Command) {
-            if (cmd == L"theme:auto") on_command(kCmdThemeAuto);
-            else if (cmd == L"theme:porcelain") on_command(kCmdThemePorcelain);
-            else if (cmd == L"theme:glass") on_command(kCmdThemeGlass);
-            else if (cmd == L"theme:paper") on_command(kCmdThemePaper);
-            else if (cmd == L"theme:obsidian") on_command(kCmdThemeObsidian);
-            else if (cmd == L"theme:slate") on_command(kCmdThemeSlate);
-            else if (cmd == L"qual:standard") on_command(kCmdQualStandard);
-            else if (cmd == L"qual:high") on_command(kCmdQualHigh);
-            else if (cmd == L"qual:lossless") on_command(kCmdQualLossless);
-            else if (cmd == L"pick_dir") on_command(kCmdPickMusicDir);
-            else if (cmd == L"proxy") on_command(kCmdToggleProxy);
-            else if (cmd == L"export") on_command(kCmdExportBackup);
-            else if (cmd == L"import") on_command(kCmdImportBackup);
-            else if (cmd == L"clear") on_command(kCmdClearPersonal);
-            else if (cmd.rfind(L"vip:", 0) == 0) on_command(static_cast<WORD>(kCmdVipBase + std::stoi(cmd.substr(4))));
-            return;
-          }
-          if (act == dialogs::AboutAction::SwitchCore) {
-            std::string url_in = cur_sum.remote_web_url.empty() ? cur_sum.remote_url : cur_sum.remote_web_url;
-            if (!dialogs::prompt_text(hwnd_, L"切换核心服务",
-                                      L"输入远程服务地址；留空切回内置核心",
-                                      url_in, false, url_in, true,
-                                      L"[http://]host:port[/user?pass]",
-                                      L"", L"", L"连接远程", L"使用内置",
-                                      [](const std::string& url, std::string& err) {
-                                        return MuzikoClient{}.set_remote(url, err);
-                                      })) {
-              return;
-            }
-            remote_offline_err_.clear();
-            if (url_in.empty()) {
-              summary_.remote_url.clear();
-              summary_.remote_web_url.clear();
-              summary_.remote_error.clear();
-            }
-            clear_remote_caches();
-            layout();
-            bootstrap_health();
-            show_toast(url_in.empty() ? "已切回内置核心" : "已连接远程服务", false);
-          }
-        };
-      });
+    case kCmdAbout: {
+      int64_t up = now_unix_sec() - launched_at_unix_;
+      std::wstring cmd;
+      auto act = dialogs::show_about(hwnd_, summary_, user_store_, up, &cmd);
+      if (act == dialogs::AboutAction::Command) {
+        if (cmd == L"theme:auto") on_command(kCmdThemeAuto);
+        else if (cmd == L"theme:porcelain") on_command(kCmdThemePorcelain);
+        else if (cmd == L"theme:glass") on_command(kCmdThemeGlass);
+        else if (cmd == L"theme:paper") on_command(kCmdThemePaper);
+        else if (cmd == L"theme:obsidian") on_command(kCmdThemeObsidian);
+        else if (cmd == L"theme:slate") on_command(kCmdThemeSlate);
+        else if (cmd == L"qual:standard") on_command(kCmdQualStandard);
+        else if (cmd == L"qual:high") on_command(kCmdQualHigh);
+        else if (cmd == L"qual:lossless") on_command(kCmdQualLossless);
+        else if (cmd == L"pick_dir") on_command(kCmdPickMusicDir);
+        else if (cmd == L"proxy") on_command(kCmdToggleProxy);
+        else if (cmd == L"export") on_command(kCmdExportBackup);
+        else if (cmd == L"import") on_command(kCmdImportBackup);
+        else if (cmd == L"clear") on_command(kCmdClearPersonal);
+        else if (cmd.rfind(L"vip:", 0) == 0) on_command(static_cast<WORD>(kCmdVipBase + std::stoi(cmd.substr(4))));
+        break;
+      }
+      if (act == dialogs::AboutAction::SwitchCore) {
+        std::string url_in = summary_.remote_web_url.empty() ? summary_.remote_url : summary_.remote_web_url;
+        if (!dialogs::prompt_text(hwnd_, L"切换核心服务",
+                                  L"输入远程服务地址；留空切回内置核心",
+                                  url_in, false, url_in, true,
+                                  L"[http://]host:port[/user?pass]",
+                                  L"", L"", L"连接远程", L"使用内置",
+                                  [](const std::string& url, std::string& err) {
+                                    return MuzikoClient{}.set_remote(url, err);
+                                  })) {
+          break;
+        }
+        remote_offline_err_.clear();
+        if (url_in.empty()) {
+          summary_.remote_url.clear();
+          summary_.remote_web_url.clear();
+          summary_.remote_error.clear();
+        }
+        clear_remote_caches();
+        layout();
+        bootstrap_health();
+        show_toast(url_in.empty() ? "已切回内置核心" : "已连接远程服务", false);
+      }
       break;
+    }
 
     case kCmdNewPlaylist: {
       std::string name;

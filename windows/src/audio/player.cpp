@@ -505,6 +505,10 @@ void PlaybackController::stop() {
 
 void PlaybackController::play_previous() {
   if (user_store_.queue.empty()) return;
+  if (const auto* ct = current_track(); ct && ct->kind != "radio" && position_ > 5.0) {
+    seek(0.0);
+    return;
+  }
   int len = static_cast<int>(user_store_.queue.size());
   int cur = std::clamp(user_store_.queue_index, 0, len - 1);
   if (user_store_.play_mode == PlayMode::Shuffle && len > 1) {
