@@ -370,15 +370,14 @@ public struct SettingsView: View {
 
     private var shortcutsSection: some View {
         let items: [(label: String, key: String)] = [
-            (tr("播放 / 暂停", "Play / pause"), "Space"),
-            (tr("后退 / 前进 5 秒", "Seek ±5s"), "← / →"),
-            (tr("音量 ±5%", "Volume ±5%"), "↑ / ↓ · ⌘↑ / ↓"),
-            (tr("静音", "Mute"), "M"),
-            (tr("下一首 / 上一首", "Next / previous"), "N / P · ⌘← / →"),
-            (tr("歌词 / 队列", "Lyrics / queue"), "L / Q"),
-            (tr("刷新当前内容", "Refresh"), "⌘R"),
-            (tr("设置与远程服务", "Settings"), "⌘,"),
-            (tr("关闭浮层", "Close overlay"), "Esc")
+            (tr("播放 / 暂停", "Play / Pause"), "Space"),
+            (tr("上首 / 下首", "Prev / Next"), "← / →"),
+            (tr("快退 / 快进", "Seek - / +"), "⇧← / ⇧→"),
+            (tr("音量 / 静音", "Volume / Mute"), "⌘↑↓ / M"),
+            (tr("歌词 / 队列", "Lyrics / Queue"), "L / Q"),
+            (tr("关闭 / 返回", "Close / Back"), "Esc"),
+            (tr("收藏曲目", "Favorite"), "F"),
+            (tr("聚焦搜索", "Search"), "/")
         ]
         let columns = isCompactWidth
             ? [GridItem(.flexible())]

@@ -78,6 +78,7 @@ struct MainShellView: View {
     @State private var keyMonitor: Any? = nil
     @State private var mouseMonitor: Any? = nil
     #endif
+    @State private var searchFocusSeq: Int = 0
     #if os(iOS)
     @State private var fileImportMode: iOSFileImportMode = .audio
     @State private var showFileImporter: Bool = false
@@ -697,30 +698,55 @@ struct MainShellView: View {
     }
 
     #if os(macOS)
-    /// 对齐 Web 端快捷按键（输入框聚焦或弹窗打开时不拦截），并在点击输入框外部区域时自动失焦。
+    /// 统一 8 组快捷键（输入框聚焦或弹窗打开时不拦截），并在点击输入框外部区域时自动失焦。
     private func installKeyMonitor() {
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-                      !event.isARepeat,
-                      !(NSApp.keyWindow?.firstResponder is NSTextView),
-                      !showAboutSheet, !showVIPSheet,
-                      playlistDialog == nil else { return event }
+                guard !showAboutSheet, !showVIPSheet, playlistDialog == nil else { return event }
+                let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+                let canSearch = !showNowPlaying && selectedTab != .mine && !(selectedTab == .podcast && podcastInEpisodes)
+                if mods == .command && !event.isARepeat && event.charactersIgnoringModifiers?.lowercased() == "f" {
+                    if canSearch { searchFocusSeq += 1; return nil }
+                    return event
+                }
+                if mods == .shift && !(NSApp.keyWindow?.firstResponder is NSTextView) && (event.keyCode == 123 || event.keyCode == 124) {
+                    if let cur = player.currentTrack, !cur.isLive, player.timeState.duration > 0 {
+                        let step: TimeInterval = cur.kind == "podcast" ? 15 : 5
+                        player.seek(to: min(player.timeState.duration, max(0, player.timeState.currentTime + (event.keyCode == 124 ? step : -step))))
+                    }
+                    return nil
+                }
+                guard mods.isEmpty, !event.isARepeat else { return event }
+                if event.keyCode == 53 {
+                    if let tv = NSApp.keyWindow?.firstResponder as? NSTextView, tv.hasMarkedText() { return event }
+                    if showNowPlaying { showNowPlaying = false; return nil }
+                    if selectedTab == .podcast && podcastInEpisodes { podcastInEpisodes = false; return nil }
+                    var cleared = false
+                    switch selectedTab {
+                    case .online where store.onlineSearchMode: onlineQuery = ""; store.onlineSearchMode = false; store.onlineError = nil; cleared = true
+                    case .library where !localQueryInput.isEmpty: localQueryInput = ""; cleared = true
+                    case .podcast where store.podcastSearchMode: podcastQuery = ""; store.exitPodcastSearch(); cleared = true
+                    case .radio where store.radioSearchMode: radioQuery = ""; store.exitRadioSearch(); cleared = true
+                    default: break
+                    }
+                    if cleared { NSApp.keyWindow?.makeFirstResponder(nil); return nil }
+                    return event
+                }
+                guard !(NSApp.keyWindow?.firstResponder is NSTextView) else { return event }
                 switch event.keyCode {
-                case 53: if showNowPlaying { showNowPlaying = false; return nil }; return event
-                case 123, 124:
-                    let step: Double = player.currentTrack?.kind == "podcast" ? 15 : 5
-                    player.seek(to: max(0, player.timeState.currentTime + (event.keyCode == 124 ? step : -step))); return nil
-                case 126: player.volume = min(1.0, player.volume + 0.05); return nil
-                case 125: player.volume = max(0.0, player.volume - 0.05); return nil
+                case 49:
+                    if player.currentTrack != nil { player.togglePlayPause() } else { dockFallbackAction?() }
+                    return nil
+                case 123: player.previous(); return nil
+                case 124: player.next(userInitiated: true); return nil
                 default: break
                 }
                 switch event.charactersIgnoringModifiers?.lowercased() {
                 case "m": player.toggleMute(); return nil
-                case "n": player.next(userInitiated: true); return nil
-                case "p": player.previous(); return nil
-                case "l": if showNowPlaying && nowPlayingInitialPanel == 2 { showNowPlaying = false } else { nowPlayingInitialPanel = 2; showNowPlaying = true }; return nil
+                case "f": if let cur = player.currentTrack { Task { await store.toggleFavorite(cur) } }; return nil
+                case "l": if showNowPlaying && nowPlayingInitialPanel != 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 2; showNowPlaying = true }; return nil
                 case "q": if showNowPlaying && nowPlayingInitialPanel == 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 1; showNowPlaying = true }; return nil
+                case "/": if canSearch { searchFocusSeq += 1; return nil }; return event
                 default: return event
                 }
             }
@@ -1847,6 +1873,7 @@ struct MainShellView: View {
             text: text,
             history: history,
             pal: pal,
+            focusSeq: searchFocusSeq,
             maxPopoverHeight: maxPopoverHeight,
             preferredColorScheme: store.resolvedPreferredColorScheme,
             onSubmit: onSubmit,
@@ -2150,7 +2177,7 @@ private struct DockPlayerConsole: View {
                         }
                     }
 
-                    dockIconButton("backward.end.fill", disabled: !hasQueue, help: tr("上一首 (⌘←)", "Previous (⌘←)")) {
+                    dockIconButton("backward.end.fill", disabled: !hasQueue, help: tr("上一首 (←)", "Previous (←)")) {
                         player.previous()
                     }
 
@@ -2175,7 +2202,7 @@ private struct DockPlayerConsole: View {
                     .disabled(!canPlayDock)
                     .help(hasTrack ? tr("播放 / 暂停 (Space)", "Play / Pause (Space)") : tr("播放当前列表", "Play current list"))
 
-                    dockIconButton("forward.end.fill", disabled: !hasQueue, help: tr("下一首 (⌘→)", "Next (⌘→)")) {
+                    dockIconButton("forward.end.fill", disabled: !hasQueue, help: tr("下一首 (→)", "Next (→)")) {
                         player.next(userInitiated: true)
                     }
 
@@ -2421,6 +2448,7 @@ private struct ShellSearchFieldView: View {
     @Binding var text: String
     let history: [String]
     let pal: WebPalette
+    var focusSeq: Int = 0
     var maxPopoverHeight: CGFloat = 480
     var preferredColorScheme: ColorScheme? = nil
     let onSubmit: () -> Void
@@ -2437,30 +2465,39 @@ private struct ShellSearchFieldView: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(pal.text3)
-            TextField("", text: $text)
-                .textFieldStyle(.plain)
-                .font(.system(size: 15))
-                .foregroundStyle(pal.text)
-                .focused($isFocused)
-                .background(alignment: .leading) { if text.isEmpty { Text(placeholder).foregroundStyle(pal.text3).lineLimit(1).allowsHitTesting(false) } }
-                #if os(iOS)
-                .submitLabel(.search)
-                #endif
-                .onSubmit {
-                    showHistory = false
-                    isFocused = false
-                    onSubmit()
+        HStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(pal.text3)
+                TextField("", text: $text)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 15))
+                    .foregroundStyle(pal.text)
+                    .focused($isFocused)
+                    .background(alignment: .leading) { if text.isEmpty { Text(placeholder).foregroundStyle(pal.text3).lineLimit(1).allowsHitTesting(false) } }
+                    #if os(iOS)
+                    .submitLabel(.search)
+                    #endif
+                    .onSubmit {
+                        showHistory = false
+                        isFocused = false
+                        onSubmit()
+                    }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, text.isEmpty ? 16 : 6)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .simultaneousGesture(TapGesture().onEnded {
+                isFocused = true
+                if canShowHistory {
+                    showHistory = true
                 }
+            })
             if !text.isEmpty {
                 Button {
                     onClear()
-                    if !history.isEmpty && isFocused {
-                        showHistory = true
-                    }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 14))
@@ -2469,26 +2506,21 @@ private struct ShellSearchFieldView: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.muzikoPlain)
+                .padding(.trailing, 16)
             }
         }
-        .padding(.horizontal, 16)
         .frame(height: 52)
         .background(pal.card, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(pal.line, lineWidth: 1))
         .shadow(color: pal.shadowColor, radius: 8, y: 2)
-        .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
-        .simultaneousGesture(TapGesture().onEnded {
-            isFocused = true
-            if canShowHistory {
-                showHistory = true
-            }
-        })
 
+        .onValueChange(of: focusSeq) { _ in
+            isFocused = true
+            if canShowHistory { showHistory = true }
+        }
         .onValueChange(of: text) { newValue in
             if !newValue.isEmpty {
                 showHistory = false
-            } else if isFocused && !history.isEmpty {
-                showHistory = true
             }
         }
         .popover(isPresented: $showHistory, attachmentAnchor: .rect(.bounds), arrowEdge: muzikoPopoverArrowEdge) {

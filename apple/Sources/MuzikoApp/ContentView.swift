@@ -95,9 +95,9 @@ public struct ContentView: View {
                         NowPlayingSheetView(
                             initialPanel: nowPlayingInitialPanel,
                             knownSize: CGSize(width: cardW, height: cardH),
-                            onClose: { showNowPlaying = false }
+                            onClose: { showNowPlaying = false },
+                            onPanelChange: { nowPlayingInitialPanel = $0 }
                         )
-                            .id(nowPlayingInitialPanel)
                             .environmentObject(store)
                             .environmentObject(player)
                             .environmentObject(player.timeState)

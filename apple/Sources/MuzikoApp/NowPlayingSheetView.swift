@@ -31,14 +31,18 @@ public struct NowPlayingSheetView: View {
     @State private var dragAutoScrollDir: Int = 0
     @State private var dragAutoScrollTask: Task<Void, Never>? = nil
 
+    private let initialPanel: Int
     private let knownSize: CGSize?
     private let onClose: (() -> Void)?
+    private let onPanelChange: ((Int) -> Void)?
 
-    public init(initialPanel: Int = 0, knownSize: CGSize? = nil, onClose: (() -> Void)? = nil) {
+    public init(initialPanel: Int = 0, knownSize: CGSize? = nil, onClose: (() -> Void)? = nil, onPanelChange: ((Int) -> Void)? = nil) {
+        self.initialPanel = initialPanel
         _selectedPanel = State(initialValue: initialPanel == 1 ? 1 : 0)
         _showLyricsInCover = State(initialValue: initialPanel == 2)
         self.knownSize = knownSize
         self.onClose = onClose
+        self.onPanelChange = onPanelChange
     }
 
     private func closeSheet() {
@@ -88,6 +92,12 @@ public struct NowPlayingSheetView: View {
         .onAppear {
             if !(player.currentTrack?.supportsLyrics ?? false) { showLyricsInCover = false }
         }
+        .onValueChange(of: initialPanel) { next in
+            let p = next == 1 ? 1 : 0
+            if selectedPanel != p { selectedPanel = p }
+            if next == 2 { showLyricsInCover = player.currentTrack?.supportsLyrics ?? false }
+        }
+        .onValueChange(of: selectedPanel) { onPanelChange?($0) }
         .onChange(of: player.currentTrack?.key) {
             if !(player.currentTrack?.supportsLyrics ?? false) { showLyricsInCover = false }
         }

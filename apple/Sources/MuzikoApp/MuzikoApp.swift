@@ -94,25 +94,20 @@ struct MuzikoApp: App {
             }
             CommandMenu(tr("播放", "Playback")) {
                 Button(store.player.isPlaying ? tr("暂停", "Pause") : tr("播放", "Play")) {
-                    if let tv = NSApp.keyWindow?.firstResponder as? NSTextView {
-                        tv.insertText(" ", replacementRange: tv.selectedRange())
-                    } else if store.player.currentTrack != nil {
+                    if store.player.currentTrack != nil {
                         store.player.togglePlayPause()
                     } else {
                         NotificationCenter.default.post(name: .muzikoPlayFallback, object: nil)
                     }
                 }
-                .keyboardShortcut(.space, modifiers: [])
 
                 Button(tr("上一首", "Previous")) {
                     store.player.previous()
                 }
-                .keyboardShortcut(.leftArrow, modifiers: .command)
 
                 Button(tr("下一首", "Next")) {
                     store.player.next(userInitiated: true)
                 }
-                .keyboardShortcut(.rightArrow, modifiers: .command)
 
                 Divider()
 
