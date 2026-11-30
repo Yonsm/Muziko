@@ -418,18 +418,14 @@ class PlayerActivity : Activity() {
             playerService = svc
             serviceBound = true
             svc.engine.addListener(engineListener)
-            if (syncQueueKeys(svc.engine)) {
-                trackAdapter.notifyDataSetChanged()
-                if (showingMinePodcasts) minePodcastAdapter.notifyDataSetChanged()
-            }
-            updateMiniPlayer()
+            engineListener.onStateChanged()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             playerService?.engine?.removeListener(engineListener)
             playerService = null
             serviceBound = false
-            lastQueueVer = -1
+            lastListEngineSig = ""
         }
     }
 
@@ -1901,6 +1897,7 @@ class PlayerActivity : Activity() {
             playTracks(if (list[0].kind == "radio") listOf(list[0]) else list, 0)
         } else {
             firstVisiblePodcastFeed()?.let { enterPodcastChannel(it, autoPlay = true, openPage = false) }
+                ?: toast(tr("暂无可播放内容", "Nothing to play"))
         }
     }
 
@@ -2071,6 +2068,9 @@ class PlayerActivity : Activity() {
             trackListView.setSelection(0)
             syncHeaderScrollVisual(false)
         }
+        listCardWrap.animate().cancel()
+        listCardWrap.alpha = 0.35f
+        listCardWrap.animate().alpha(1f).setDuration(120).start()
     }
 
     private fun updateTabStyles() {
@@ -3951,6 +3951,8 @@ class PlayerActivity : Activity() {
             podcastInEpisodes = true
             renderPodcastTab()
             animatePanelEnter(listCardWrap, fromRight = true)
+        } else {
+            syncBreathing(miniPlayBtn, true)
         }
         val podSrc = if (feed.id == "sub") "my" else podcastSourceMode
         val podCountry = if (podSrc == features.feedRegionId("podcast")) podcastCountry else ""
@@ -3964,6 +3966,7 @@ class PlayerActivity : Activity() {
                 }
                 main.post {
                     if (!isPodcastRequestActive(req)) return@post
+                    if (!openPage) syncBreathing(miniPlayBtn, false)
                     podcastLoading = false
                     podcastError = null
                     if (eps.isEmpty()) { podcastListFeeds = podcastListFeeds.filterNot { it.url == feed.url }; podcastFeeds = podcastFeeds.filterNot { it.url == feed.url }; if (openPage) leavePodcastChannel() else if (activeTab == "podcast") renderPodcastTab(); toast(tr("该播客暂无内容，已隐藏", "No episodes found, hidden")); return@post }
@@ -3974,6 +3977,7 @@ class PlayerActivity : Activity() {
             } catch (e: Throwable) {
                 main.post {
                     if (!isPodcastRequestActive(req)) return@post
+                    if (!openPage) syncBreathing(miniPlayBtn, false)
                     podcastLoading = false
                     podcastError = e.message ?: tr("网络请求失败", "Network request failed")
                     noteRemoteError(e)
@@ -4181,8 +4185,7 @@ class PlayerActivity : Activity() {
             miniSleepBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.SLEEP, if (sleepMins > 0) th.accent else th.text2, dp(18)))
         }
         if (track == null) {
-            val canPlay = currentTabPlayableTracks().isNotEmpty() || firstVisiblePodcastFeed() != null
-            val idleSig = "idle|${th.id}|$canPlay|$mode|$sleepMins"
+            val idleSig = "idle|${th.id}|$mode|$sleepMins"
             if (idleSig != lastMiniVisualSig) {
                 lastMiniVisualSig = idleSig; lastMiniPosSec = -1; lastMiniDurSec = -2
                 syncBreathing(miniPlayBtn, false)
@@ -4200,8 +4203,8 @@ class PlayerActivity : Activity() {
                 miniSpeedBtn.text = "1.0x"; miniSpeedBtn.setTextColor(th.text2)
                 syncLoopSleep()
                 miniPlayBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, th.accentFg, dp(18)))
-                miniPlayBtn.isEnabled = canPlay
-                miniPlayBtn.alpha = if (canPlay) 1f else 0.38f
+                miniPlayBtn.isEnabled = true
+                miniPlayBtn.alpha = 1f
                 miniPlayBtn.contentDescription = tr("播放当前列表", "Play current list")
                 ImageLoader.loadWithFallback("", miniCover, { MuzikoIcons.drawable(MuzikoIcons.Kind.LIBRARY, th.text3, dp(18)) })
             }
