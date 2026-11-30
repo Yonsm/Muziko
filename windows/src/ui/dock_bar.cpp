@@ -287,18 +287,18 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
 
     bool cur_fav = cur && (cur->kind == "radio" ? personal.is_radio_subscribed(cur->canonical_key(), cur->url) : personal.is_favorite(cur->canonical_key()));
     D2D1_COLOR_F fav_c = cur_fav ? theme.accent : theme.text_secondary;
-    if (!cur) fav_c.a *= 0.35f;
+    if (!cur) fav_c.a *= 0.38f;
     brush->SetColor(fav_c);
     dc->DrawText(cur_fav ? L"♥" : L"♡", 1, fmt, fav_rc, brush);
 
     D2D1_COLOR_F nav_c = theme.text_primary;
-    if (personal.queue.empty()) nav_c.a *= 0.35f;
+    if (personal.queue.empty()) nav_c.a *= 0.38f;
     brush->SetColor(nav_c);
     dc->DrawText(L"⏮", 1, fmt, prev_rc, brush);
     dc->DrawText(L"⏭", 1, fmt, next_rc, brush);
     bool can_play = (cur != nullptr) || can_play_current;
     D2D1_COLOR_F play_bg = theme.accent;
-    if (!can_play) play_bg.a *= 0.35f;
+    if (!can_play) play_bg.a *= 0.38f;
     brush->SetColor(play_bg);
     dc->FillRoundedRectangle(D2D1::RoundedRect(play_rc, 17.0f, 17.0f), brush);
     brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, can_play ? 1.0f : 0.55f));
@@ -400,19 +400,19 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
 
   bool cur_fav = cur && (cur->kind == "radio" ? personal.is_radio_subscribed(cur->canonical_key(), cur->url) : personal.is_favorite(cur->canonical_key()));
   D2D1_COLOR_F fav_c = cur_fav ? theme.accent : theme.text_secondary;
-  if (!cur) fav_c.a *= 0.35f;
+  if (!cur) fav_c.a *= 0.38f;
   brush->SetColor(fav_c);
   dc->DrawText(cur_fav ? L"♥" : L"♡", 1, fmt, fav_rc, brush);
 
   D2D1_COLOR_F nav_c = theme.text_primary;
-  if (personal.queue.empty()) nav_c.a *= 0.35f;
+  if (personal.queue.empty()) nav_c.a *= 0.38f;
   brush->SetColor(nav_c);
   dc->DrawText(L"⏮", 1, fmt, prev_rc, brush);
   dc->DrawText(L"⏭", 1, fmt, next_rc, brush);
 
   bool can_play = (cur != nullptr) || can_play_current;
   D2D1_COLOR_F play_bg = theme.accent;
-  if (!can_play) play_bg.a *= 0.35f;
+  if (!can_play) play_bg.a *= 0.38f;
   brush->SetColor(play_bg);
   dc->FillRoundedRectangle(D2D1::RoundedRect(play_rc, 19.0f, 19.0f), brush);
   brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, can_play ? 1.0f : 0.55f));

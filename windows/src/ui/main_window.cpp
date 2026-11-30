@@ -977,7 +977,7 @@ void MainWindow::on_paint() {
   auto draw_top_btn = [&](float right_x, float width, const std::wstring& txt, bool primary, bool enabled = true, bool active = false) {
     D2D1_RECT_F rc{right_x - width, 9.0f, right_x, 45.0f};
     D2D1_COLOR_F bg = primary ? theme_.accent : (active ? theme_.accent_soft : theme_.card);
-    if (!enabled) bg.a *= 0.45f;
+    if (!enabled) bg.a *= 0.38f;
     brush->SetColor(bg);
     dc->FillRoundedRectangle(D2D1::RoundedRect(rc, 18.0f, 18.0f), brush);
     if (!primary && !active) {
@@ -985,7 +985,7 @@ void MainWindow::on_paint() {
       dc->DrawRoundedRectangle(D2D1::RoundedRect(rc, 18.0f, 18.0f), brush, 1.0f);
     }
     D2D1_COLOR_F fg = primary ? D2D1::ColorF(1.0f, 1.0f, 1.0f) : (active ? theme_.accent : theme_.text_primary);
-    if (!enabled) fg.a *= 0.45f;
+    if (!enabled) fg.a *= 0.38f;
     brush->SetColor(fg);
     dc->DrawText(txt.c_str(), static_cast<UINT32>(txt.size()), btn_fmt, rc, brush);
   };
@@ -1123,7 +1123,11 @@ void MainWindow::on_paint() {
     bool show_boot_bar = boot_connecting_ && (now_ms - boot_started_ms_ >= 1000);
     bool show_sweep = (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_) || (now_ms < scan_bar_hide_ms_);
     if (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_ && !scan_bar_since_ms_) scan_bar_since_ms_ = now_ms;
-    list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, overlay_ == OverlayMode::Queue);
+    bool is_queue = (overlay_ == OverlayMode::Queue);
+    bool show_badge = is_queue || active_tab_ == MainTab::Mine ||
+                      (active_tab_ == MainTab::Discover && !search_query_.empty() &&
+                       active_online_source_.empty() && summary_.online_sources.size() > 1);
+    list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, is_queue, show_badge);
     if (show_boot_bar || (show_sweep && tab_bar_active(now_ms))) {
       float bar_w = (std::max)(80.0f, w * 0.38f), eased = 0.5f - 0.5f * std::cos((static_cast<float>(now_ms % 1150) / 1150.0f) * 3.14159265f);
       float x0 = -bar_w + (w + bar_w) * eased;

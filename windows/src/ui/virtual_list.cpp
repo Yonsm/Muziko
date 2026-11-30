@@ -38,7 +38,7 @@ void VirtualList::set_bounds(D2D1_RECT_F bounds) {
 
 int VirtualList::col_count() const {
   float w = bounds_.right - bounds_.left;
-  return w >= 1340.0f ? 3 : (w >= 780.0f ? 2 : 1);
+  return w >= 1180.0f ? 3 : (w >= 700.0f ? 2 : 1);
 }
 
 int VirtualList::row_count() const {
@@ -174,7 +174,8 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                          ImageCache& img_cache, const ThemePalette& theme,
                          const std::string& active_key,
                          const std::vector<VIPStatus>* vips,
-                         bool is_queue_mode) {
+                         bool is_queue_mode,
+                         bool show_badge) {
   if (!dc || !dwrite) return;
   float view_w = bounds_.right - bounds_.left;
   float view_h = bounds_.bottom - bounds_.top;
@@ -255,21 +256,22 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     if (!tc.ready) {
       tc.title = utf8_to_wide(t.title);
       tc.sub = utf8_to_wide(t.subtitle());
-      tc.badge = utf8_to_wide(t.source_badge());
       if (!t.vip_tag.empty()) tc.vip = utf8_to_wide(t.vip_tag);
       tc.ready = true;
     }
-    float text_left = cover_rc.right + 12.0f;
-    float text_right = std::max(text_left, cell_r - (t.vip_tag.empty() ? 151.0f : 204.0f));
-    brush->SetColor(is_active ? theme.accent : theme.text_primary);
-    dc->DrawText(tc.title.c_str(), static_cast<UINT32>(tc.title.size()), title_fmt,
-                 D2D1::RectF(text_left, y0 + 9.0f, text_right, y0 + 30.0f), brush);
-
-    brush->SetColor(theme.text_secondary);
-    dc->DrawText(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()), sub_fmt,
-                 D2D1::RectF(text_left, y0 + 31.0f, text_right, y0 + 50.0f), brush);
-
-    // 来源徽标与 VIP 标签（动态结合当前 VIP 登录态）
+    // 来源徽标与 VIP 标签从右向左紧贴操作按钮排布，消除按钮精简后的残留空隙
+    float right_x = cell_r - 40.0f;
+    if (show_badge) {
+      if (tc.badge.empty()) tc.badge = utf8_to_wide(t.source_badge());
+      if (!tc.badge.empty()) {
+        D2D1_RECT_F badge_rc = D2D1::RectF(right_x - 52.0f, y0 + 18.0f, right_x, y0 + 38.0f);
+        brush->SetColor(theme.surface_hover);
+        dc->FillRoundedRectangle(D2D1::RoundedRect(badge_rc, 5.0f, 5.0f), brush);
+        brush->SetColor(theme.text_secondary);
+        dc->DrawText(tc.badge.c_str(), static_cast<UINT32>(tc.badge.size()), badge_fmt, badge_rc, brush);
+        right_x -= 58.0f;
+      }
+    }
     if (!t.vip_tag.empty()) {
       bool unlocked = t.vip_playable;
       if (!unlocked && vips && !t.source.empty()) {
@@ -280,26 +282,24 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
           }
         }
       }
-      D2D1_RECT_F vip_rc = D2D1::RectF(cell_r - 196.0f, y0 + 18.0f,
-                                       cell_r - 144.0f, y0 + 38.0f);
-      D2D1_COLOR_F vip_bg = unlocked ? rgba(0xF59E0B, 0.16f) : theme.surface_hover;
-      D2D1_COLOR_F vip_fg = unlocked ? rgba(0xD97706) : theme.text_secondary;
-      brush->SetColor(vip_bg);
+      float vw = (tc.vip.size() <= 3) ? 38.0f : 52.0f;
+      D2D1_RECT_F vip_rc = D2D1::RectF(right_x - vw, y0 + 18.0f, right_x, y0 + 38.0f);
+      brush->SetColor(unlocked ? rgba(0xF59E0B, 0.16f) : theme.surface_hover);
       dc->FillRoundedRectangle(D2D1::RoundedRect(vip_rc, 5.0f, 5.0f), brush);
-      static const std::wstring kUnlockedLabel = L"已解锁";
-      const std::wstring& wvip = unlocked ? kUnlockedLabel : tc.vip;
-      brush->SetColor(vip_fg);
-      dc->DrawText(wvip.c_str(), static_cast<UINT32>(wvip.size()), badge_fmt,
-                   vip_rc, brush);
+      brush->SetColor(unlocked ? rgba(0xD97706) : theme.text_secondary);
+      dc->DrawText(tc.vip.c_str(), static_cast<UINT32>(tc.vip.size()), badge_fmt, vip_rc, brush);
+      right_x -= (vw + 6.0f);
     }
 
-    D2D1_RECT_F badge_rc = D2D1::RectF(cell_r - 138.0f, y0 + 18.0f,
-                                       cell_r - 86.0f, y0 + 38.0f);
-    brush->SetColor(theme.surface_hover);
-    dc->FillRoundedRectangle(D2D1::RoundedRect(badge_rc, 5.0f, 5.0f), brush);
+    float text_left = cover_rc.right + 12.0f;
+    float text_right = std::max(text_left, right_x - 4.0f);
+    brush->SetColor(is_active ? theme.accent : theme.text_primary);
+    dc->DrawText(tc.title.c_str(), static_cast<UINT32>(tc.title.size()), title_fmt,
+                 D2D1::RectF(text_left, y0 + 9.0f, text_right, y0 + 30.0f), brush);
+
     brush->SetColor(theme.text_secondary);
-    dc->DrawText(tc.badge.c_str(), static_cast<UINT32>(tc.badge.size()), badge_fmt,
-                 badge_rc, brush);
+    dc->DrawText(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()), sub_fmt,
+                 D2D1::RectF(text_left, y0 + 31.0f, text_right, y0 + 50.0f), brush);
 
     D2D1_RECT_F q_rc = D2D1::RectF(cell_r - 34.0f, y0 + 14.0f,
                                    cell_r - 2.0f, y0 + 44.0f);

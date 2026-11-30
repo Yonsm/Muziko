@@ -58,7 +58,8 @@ class VirtualList {
               ImageCache& img_cache, const ThemePalette& theme,
               const std::string& active_key,
               const std::vector<VIPStatus>* vips = nullptr,
-              bool is_queue_mode = false);
+              bool is_queue_mode = false,
+              bool show_badge = false);
 
  private:
   struct CachedRowText {
