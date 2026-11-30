@@ -135,6 +135,7 @@ class PlayerActivity : Activity() {
     private var podcastSearchMode = false
     private var podcastUnheardOnly = false
     private var podcastLoading = false
+    private var bgPodcastLoading = 0
     private var podcastError: String? = null
     private var podcastReqRev = 0
     private var activePodcastReq: RequestIdentity? = null
@@ -3952,6 +3953,7 @@ class PlayerActivity : Activity() {
             renderPodcastTab()
             animatePanelEnter(listCardWrap, fromRight = true)
         } else {
+            bgPodcastLoading++
             syncBreathing(miniPlayBtn, true)
         }
         val podSrc = if (feed.id == "sub") "my" else podcastSourceMode
@@ -3965,8 +3967,11 @@ class PlayerActivity : Activity() {
                     )
                 }
                 main.post {
+                    if (!openPage) {
+                        bgPodcastLoading = (bgPodcastLoading - 1).coerceAtLeast(0)
+                        if (bgPodcastLoading == 0 && playerService?.engine?.isBuffering != true) syncBreathing(miniPlayBtn, false)
+                    }
                     if (!isPodcastRequestActive(req)) return@post
-                    if (!openPage) syncBreathing(miniPlayBtn, false)
                     podcastLoading = false
                     podcastError = null
                     if (eps.isEmpty()) { podcastListFeeds = podcastListFeeds.filterNot { it.url == feed.url }; podcastFeeds = podcastFeeds.filterNot { it.url == feed.url }; if (openPage) leavePodcastChannel() else if (activeTab == "podcast") renderPodcastTab(); toast(tr("该播客暂无内容，已隐藏", "No episodes found, hidden")); return@post }
@@ -3976,8 +3981,11 @@ class PlayerActivity : Activity() {
                 }
             } catch (e: Throwable) {
                 main.post {
+                    if (!openPage) {
+                        bgPodcastLoading = (bgPodcastLoading - 1).coerceAtLeast(0)
+                        if (bgPodcastLoading == 0 && playerService?.engine?.isBuffering != true) syncBreathing(miniPlayBtn, false)
+                    }
                     if (!isPodcastRequestActive(req)) return@post
-                    if (!openPage) syncBreathing(miniPlayBtn, false)
                     podcastLoading = false
                     podcastError = e.message ?: tr("网络请求失败", "Network request failed")
                     noteRemoteError(e)
@@ -4188,7 +4196,7 @@ class PlayerActivity : Activity() {
             val idleSig = "idle|${th.id}|$mode|$sleepMins"
             if (idleSig != lastMiniVisualSig) {
                 lastMiniVisualSig = idleSig; lastMiniPosSec = -1; lastMiniDurSec = -2
-                syncBreathing(miniPlayBtn, false)
+                syncBreathing(miniPlayBtn, bgPodcastLoading > 0)
                 miniTitle.text = tr("未在播放", "Not Playing")
                 miniSub.text = tr("独乐乐 · 不如众乐乐", "One World · One Rhythm")
                 miniSub.setTextColor(th.text2)
@@ -4241,7 +4249,7 @@ class PlayerActivity : Activity() {
                     dp(18)
                 )
             )
-            syncBreathing(miniPlayBtn, eng.isBuffering)
+            syncBreathing(miniPlayBtn, eng.isBuffering || bgPodcastLoading > 0)
             val fallbackKind = when (track.kind) {
                 "podcast" -> MuzikoIcons.Kind.PODCAST
                 "radio" -> MuzikoIcons.Kind.RADIO

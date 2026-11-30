@@ -108,14 +108,19 @@ internal fun animatePop(view: View) {
 
 private const val TAG_BREATH_ANIM = 0x7f0e0010
 
-/** 主播放键缓冲呼吸态（对齐 Web .play-main.loading 与 Apple 呼吸反馈）。 */
+/** 主播放键缓冲呼吸态（对齐 Web .play-main.loading 与 Apple 涟漪呼吸反馈）。 */
 internal fun syncBreathing(view: View, active: Boolean, restAlpha: Float = 1f) {
     val cur = view.getTag(TAG_BREATH_ANIM) as? ObjectAnimator
     if (active) {
         if (cur?.isRunning == true) return
         cur?.cancel()
-        val anim = ObjectAnimator.ofFloat(view, View.ALPHA, 1f, 0.52f).apply {
-            duration = 650L; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
+        val anim = ObjectAnimator.ofPropertyValuesHolder(
+            view,
+            android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, 1f, 0.55f),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 0.92f),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 0.92f)
+        ).apply {
+            duration = 550L; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
         }
         view.setTag(TAG_BREATH_ANIM, anim)
         anim.start()
@@ -123,6 +128,8 @@ internal fun syncBreathing(view: View, active: Boolean, restAlpha: Float = 1f) {
         cur?.cancel()
         view.setTag(TAG_BREATH_ANIM, null)
         view.alpha = restAlpha
+        view.scaleX = 1f
+        view.scaleY = 1f
     }
 }
 
