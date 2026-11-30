@@ -481,7 +481,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
       ss << L" · 只读";
     }
   } else {
-    ss << mode_str << L"  <a href=\"cmd:pick_dir\">切换曲库目录</a>";
+    ss << mode_str << L"  <a href=\"cmd:pick_dir\">选择目录</a>";
   }
   ss << L"\n";
   if (summary.is_remote()) {

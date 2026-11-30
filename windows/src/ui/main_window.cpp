@@ -1654,7 +1654,7 @@ void MainWindow::restore_or_reload_current_tab() {
     case MainTab::Discover: set_list_items(discover_tracks_); break;
     case MainTab::Library:
       if (!summary_.is_remote() && search_query_.empty() && local_dir_filter_.empty())
-        list_.set_empty_state(L"暂无本地音频", L"切换曲库目录");
+        list_.set_empty_state(L"暂无本地音频", L"选择目录");
       else
         list_.set_empty_state(summary_.is_remote() ? L"远程曲库暂无音频" : L"没有匹配的曲目", L"");
       set_list_items(local_tracks_);
@@ -1823,7 +1823,7 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
       if (local_scanning_) {
         list_.set_empty_state(L"正在扫描曲库...", L"");
       } else if (!summary_.is_remote() && q.empty() && dir.empty()) {
-        list_.set_empty_state(L"暂无本地音频", L"切换曲库目录");
+        list_.set_empty_state(L"暂无本地音频", L"选择目录");
       } else {
         list_.set_empty_state(summary_.is_remote() ? L"远程曲库暂无音频" : L"没有匹配的曲目", L"");
       }
