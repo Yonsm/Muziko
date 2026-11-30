@@ -271,22 +271,20 @@ public struct SettingsView: View {
                 if !state.features.isRemote, let onPickMusicFolder {
                     kvRow(tr("曲库目录", "Music Folder")) {
                         let curDir = state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir
-                        let name = URL(fileURLWithPath: curDir).lastPathComponent
-                        let folderName = name.isEmpty ? curDir : name
                         HStack(spacing: 8) {
-                            Text(folderName)
+                            Text(curDir)
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(pal.text)
                                 .lineLimit(1)
-                                #if os(macOS)
-                                .help(curDir)
-                                #endif
+                                .truncationMode(.middle)
+                                .layoutPriority(-1)
                             #if os(macOS)
                             let actionTitle = tr("切换", "Switch")
                             #else
                             let actionTitle = tr("导入", "Import")
                             #endif
                             settingActionPill(actionTitle, accent: true, action: onPickMusicFolder)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                     }
                 }
@@ -469,11 +467,13 @@ public struct SettingsView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             #else
-            Link("\(state.features.remoteURL) ↗", destination: webURL)
-                .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(pal.accent)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            Link(destination: webURL) {
+                Text("\(state.features.remoteURL) ↗")
+                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(pal.accent)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
             #endif
         } else {
             Text(state.features.remoteURL.isEmpty ? tr("远程服务", "Remote") : state.features.remoteURL)

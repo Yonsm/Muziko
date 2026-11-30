@@ -1175,7 +1175,7 @@ struct MainShellView: View {
                                 .font(.system(size: 15))
                                 .foregroundStyle(pal.text3)
                             #if os(macOS)
-                            MuzikoBtn(tr("切换曲库目录", "Switch Music Folder"), pal: pal, variant: .primary, size: .md) { pickMusicFolder() }
+                            MuzikoBtn(tr("选择目录", "Choose Folder"), pal: pal, variant: .primary, size: .md) { pickMusicFolder() }
                             #else
                             if !isImportingAudio {
                                 MuzikoBtn(tr("导入本地音频", "Import Audio"), pal: pal, variant: .primary, size: .md) {

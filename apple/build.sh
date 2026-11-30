@@ -127,71 +127,12 @@ CORE_SRCS=("$APPLE_DIR"/Sources/MuzikoCore/*.swift)
 APP_SRCS=("$APPLE_DIR"/Sources/MuzikoApp/*.swift)
 BUILD_SUMMARY=()
 
-build_macos() {
-  local mac_sdk="${MACOS_SDK:-}"
-  if [ -z "$mac_sdk" ]; then
-    mac_sdk="$(resolve_sdk macosx MacOSX MacOSX)" || {
-      echo "ERROR: 未找到 macOS SDK（请检查 xcode-select / DEVELOPER_DIR）" >&2
-      return 1
-    }
-  fi
-  local mac_plugin
-  mac_plugin="$(resolve_plugin_dir "$mac_sdk")"
-  if [ -z "$mac_plugin" ] && [ -z "${MACOS_SDK:-}" ]; then
-    local sdk_dir
-    sdk_dir="$(dirname "$mac_sdk")"
-    local cand
-    for cand in "$sdk_dir"/MacOSX26*.sdk "$sdk_dir"/MacOSX15*.sdk; do
-      if [ -d "$cand" ]; then
-        mac_sdk="$cand"
-        break
-      fi
-    done
-  fi
-  local plugin_args=()
-  [ -n "$mac_plugin" ] && plugin_args=(-plugin-path "$mac_plugin")
-
-  local go_arch="$MACOS_ARCH"
-  local swift_arch="$MACOS_ARCH"
-  case "$MACOS_ARCH" in
-    x86_64|amd64) go_arch="amd64"; swift_arch="x86_64" ;;
-    arm64) go_arch="arm64"; swift_arch="arm64" ;;
-  esac
-
-  echo "=== [macOS 1/3] 编译进程内 Go 核心 (-tags no_svr, arch=$swift_arch, min=$MACOS_MIN) ==="
-  local out="$WORK_DIR/macos"
-  local vendor="$WORK_DIR/vendor/macos"
-  local stage_app="$WORK_DIR/Muziko.app"
-  mkdir -p "$out" "$vendor" "$stage_app/Contents/MacOS" "$stage_app/Contents/Resources"
-
-  local build_time
-  build_time="$(date '+%Y-%m-%d %H:%M:%S')"
-  (cd "$SERVER_DIR" && CGO_ENABLED=1 GOOS=darwin GOARCH="$go_arch" \
-    CC="clang -isysroot $mac_sdk -arch $swift_arch -mmacosx-version-min=$MACOS_MIN" \
-    go build -tags no_svr -trimpath -buildmode=c-archive \
-    -ldflags="-s -w -buildid= -X 'muziko/config.Version=$APP_VERSION' -X 'muziko/config.BuildTime=$build_time'" \
-    -o "$vendor/libmuziko.a" ./cmd/muziko-capi)
-
-  echo "=== [macOS 2/3] 编译链接单二进制 Muziko (SDK: $mac_sdk) ==="
-  "$SWIFTC" -O -whole-module-optimization -sdk "$mac_sdk" -target "${swift_arch}-apple-macosx${MACOS_MIN}" \
-    ${plugin_args[@]+"${plugin_args[@]}"} \
-    -emit-module -emit-module-path "$out/MuzikoCore.swiftmodule" \
-    -emit-library -static -module-name MuzikoCore \
-    -o "$out/libMuzikoCore.a" \
-    "${CORE_SRCS[@]}"
-
-  "$SWIFTC" -O -whole-module-optimization -Xlinker -dead_strip -sdk "$mac_sdk" -target "${swift_arch}-apple-macosx${MACOS_MIN}" \
-    ${plugin_args[@]+"${plugin_args[@]}"} \
-    -I "$out" "$out/libMuzikoCore.a" "$vendor/libmuziko.a" \
-    -framework Security -framework CoreFoundation -framework AVFoundation -framework MediaPlayer -framework AppKit \
-    -o "$stage_app/Contents/MacOS/Muziko" \
-    "${APP_SRCS[@]}"
-  strip -x "$stage_app/Contents/MacOS/Muziko"
-  chmod +x "$stage_app/Contents/MacOS/Muziko"
-
-  echo "=== [macOS 3/3] 生成纯矢量图标、写入元数据并签名 Muziko.app ==="
-  local squircle="$WORK_DIR/AppIcon-1024.png"
+# 统一图标渲染器（macOS/iOS 瓷白音符 + tvOS 暗夜黑胶分层卡，共享矢量路径且只编译一次）
+ensure_icon_gen() {
   local icon_gen="$WORK_DIR/gen_icon"
+  [ -x "$icon_gen" ] && return 0
+  local sdk="${1:-$(resolve_sdk macosx MacOSX MacOSX 2>/dev/null || true)}"
+  [ -n "$sdk" ] || return 1
   cat > "$WORK_DIR/gen_icon.swift" <<'SWIFT'
 import AppKit
 import Foundation
@@ -199,13 +140,13 @@ import Foundation
 let args = CommandLine.arguments
 guard args.count >= 3 else { exit(1) }
 
-func renderPNG(px: Int, draw: (CGContext, CGRect) -> Void) -> Data {
+func renderPNG(w: Int, h: Int, draw: (CGContext, CGRect) -> Void) -> Data {
     let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px,
+        bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h,
         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
     )!
-    rep.size = NSSize(width: px, height: px)
+    rep.size = NSSize(width: w, height: h)
     NSGraphicsContext.saveGraphicsState()
     let gctx = NSGraphicsContext(bitmapImageRep: rep)!
     NSGraphicsContext.current = gctx
@@ -213,10 +154,11 @@ func renderPNG(px: Int, draw: (CGContext, CGRect) -> Void) -> Data {
     ctx.interpolationQuality = .high
     ctx.setAllowsAntialiasing(true)
     ctx.setShouldAntialias(true)
-    draw(ctx, CGRect(x: 0, y: 0, width: px, height: px))
+    draw(ctx, CGRect(x: 0, y: 0, width: w, height: h))
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
 }
+func renderPNG(px: Int, draw: (CGContext, CGRect) -> Void) -> Data { renderPNG(w: px, h: px, draw: draw) }
 
 /// 苹果连续曲率超椭圆（Continuous Squircle，近似 macOS Big Sur/Sonoma HIG 图标轮廓）
 func continuousSquircle(in rect: CGRect, cornerRadius r: CGFloat) -> CGPath {
@@ -304,37 +246,80 @@ func drawCeramicNotes(ctx: CGContext, rect: CGRect, noteInsetRatio: CGFloat) {
     let glowCenter = CGPoint(x: rect.midX, y: rect.maxY - rect.height * 0.14)
     ctx.drawRadialGradient(glowGrad, startCenter: glowCenter, startRadius: 0, endCenter: glowCenter, endRadius: rect.width * 0.58, options: [])
 
-    // 三音符主体（玫瑰红环境微影 + 宝石红立体渐变）
-    let noteRect = rect.insetBy(dx: rect.width * noteInsetRatio, dy: rect.height * noteInsetRatio)
-    let notes = muzikoNotesPath(in: noteRect)
+    drawCrimsonNotes(ctx: ctx, in: rect.insetBy(dx: rect.width * noteInsetRatio, dy: rect.height * noteInsetRatio), shadowBlur: rect.width * 0.026, shadowAlpha: 0.22)
+}
 
+func drawCrimsonNotes(ctx: CGContext, in noteRect: CGRect, shadowBlur: CGFloat, shadowAlpha: CGFloat) {
+    let cs = CGColorSpaceCreateDeviceRGB(), notes = muzikoNotesPath(in: noteRect)
     ctx.saveGState()
-    ctx.setShadow(
-        offset: CGSize(width: 0, height: -rect.height * 0.011),
-        blur: rect.width * 0.026,
-        color: CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, 0.22])!
-    )
-    ctx.addPath(notes)
-    ctx.setFillColor(CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, 1.0])!)
-    ctx.fillPath()
+    ctx.setShadow(offset: CGSize(width: 0, height: -noteRect.height * 0.025), blur: shadowBlur, color: CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, shadowAlpha])!)
+    ctx.addPath(notes); ctx.setFillColor(CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, 1])!); ctx.fillPath()
     ctx.restoreGState()
+    ctx.saveGState(); ctx.addPath(notes); ctx.clip()
+    let ng = CGGradient(colorsSpace: cs, colors: [
+        CGColor(colorSpace: cs, components: [1.0, 0.275, 0.375, 1])!,
+        CGColor(colorSpace: cs, components: [0.980, 0.137, 0.231, 1])!,
+        CGColor(colorSpace: cs, components: [0.845, 0.062, 0.180, 1])!
+    ] as CFArray, locations: [0, 0.52, 1])!
+    ctx.drawLinearGradient(ng, start: CGPoint(x: noteRect.midX - noteRect.width * 0.12, y: noteRect.maxY), end: CGPoint(x: noteRect.midX + noteRect.width * 0.12, y: noteRect.minY), options: [])
+    ctx.restoreGState()
+}
 
-    ctx.saveGState()
-    ctx.addPath(notes)
-    ctx.clip()
-    let noteColors = [
-        CGColor(colorSpace: cs, components: [1.0, 0.255, 0.355, 1.0])!,
-        CGColor(colorSpace: cs, components: [0.980, 0.137, 0.231, 1.0])!,
-        CGColor(colorSpace: cs, components: [0.855, 0.065, 0.185, 1.0])!
-    ] as CFArray
-    let noteGrad = CGGradient(colorsSpace: cs, colors: noteColors, locations: [0.0, 0.52, 1.0])!
-    ctx.drawLinearGradient(
-        noteGrad,
-        start: CGPoint(x: noteRect.midX - noteRect.width * 0.12, y: noteRect.maxY),
-        end: CGPoint(x: noteRect.midX + noteRect.width * 0.12, y: noteRect.minY),
-        options: []
-    )
-    ctx.restoreGState()
+/// 暗夜黑胶 TV 品牌卡（复用 muzikoNotesPath，支持 back / front 分层渲染）
+func drawTVBack(ctx: CGContext, rect: CGRect) {
+    let cs = CGColorSpaceCreateDeviceRGB(), w = rect.width, h = rect.height
+    let bg = CGGradient(colorsSpace: cs, colors: [
+        CGColor(colorSpace: cs, components: [0.118, 0.122, 0.153, 1])!,
+        CGColor(colorSpace: cs, components: [0.075, 0.078, 0.098, 1])!,
+        CGColor(colorSpace: cs, components: [0.047, 0.049, 0.063, 1])!
+    ] as CFArray, locations: [0, 0.55, 1])!
+    ctx.drawLinearGradient(bg, start: CGPoint(x: 0, y: h), end: CGPoint(x: w, y: 0), options: [])
+    let vc = CGPoint(x: w * 0.98, y: h * 0.50), dr = h * 0.78
+    let dg = CGGradient(colorsSpace: cs, colors: [
+        CGColor(colorSpace: cs, components: [1, 1, 1, 0.045])!,
+        CGColor(colorSpace: cs, components: [1, 1, 1, 0])!
+    ] as CFArray, locations: [0, 1])!
+    ctx.drawRadialGradient(dg, startCenter: vc, startRadius: dr * 0.18, endCenter: vc, endRadius: dr, options: [])
+    for ratio: CGFloat in [0.95, 0.83, 0.71, 0.59, 0.47, 0.35] {
+        let r = dr * ratio
+        ctx.setStrokeColor(CGColor(colorSpace: cs, components: [1, 1, 1, ratio == 0.35 ? 0.085 : 0.042])!)
+        ctx.setLineWidth(max(1.0, h * 0.004))
+        ctx.strokeEllipse(in: CGRect(x: vc.x - r, y: vc.y - r, width: r * 2, height: r * 2))
+    }
+    let lr = dr * 0.24
+    ctx.setFillColor(CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, 0.13])!)
+    ctx.fillEllipse(in: CGRect(x: vc.x - lr, y: vc.y - lr, width: lr * 2, height: lr * 2))
+    let gc = CGPoint(x: w * 0.28, y: h * 0.50)
+    let gg = CGGradient(colorsSpace: cs, colors: [
+        CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, 0.24])!,
+        CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, 0.07])!,
+        CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, 0])!
+    ] as CFArray, locations: [0, 0.48, 1])!
+    ctx.drawRadialGradient(gg, startCenter: gc, startRadius: 0, endCenter: gc, endRadius: h * 0.60, options: [])
+}
+
+func drawTVFront(ctx: CGContext, rect: CGRect) {
+    let w = rect.width, h = rect.height
+    let tf = NSFont(name: "PingFangSC-Semibold", size: h * 0.215) ?? NSFont.systemFont(ofSize: h * 0.215, weight: .semibold)
+    let sf = NSFont(name: "SFProDisplay-Medium", size: h * 0.086) ?? NSFont.systemFont(ofSize: h * 0.086, weight: .medium)
+    let ts = NSAttributedString(string: "众乐乐", attributes: [.font: tf, .foregroundColor: NSColor(calibratedRed: 0.965, green: 0.968, blue: 0.980, alpha: 1), .kern: h * 0.016])
+    let ss = NSAttributedString(string: "MUZIKO", attributes: [.font: sf, .foregroundColor: NSColor(calibratedRed: 0.63, green: 0.65, blue: 0.71, alpha: 0.92), .kern: h * 0.042])
+    let tSz = ts.size(), sSz = ss.size(), iconSize = h * 0.49, gapX = w * 0.035
+    let iconX = (w - (iconSize + gapX + max(tSz.width, sSz.width))) * 0.5 - w * 0.012
+    drawCrimsonNotes(ctx: ctx, in: CGRect(x: iconX, y: (h - iconSize) * 0.5, width: iconSize, height: iconSize), shadowBlur: h * 0.06, shadowAlpha: 0.35)
+    let textX = iconX + iconSize + gapX, gapY = h * 0.012, baseY = (h - (tSz.height + gapY + sSz.height)) * 0.5 + h * 0.006
+    ss.draw(at: NSPoint(x: textX + h * 0.010, y: baseY))
+    ts.draw(at: NSPoint(x: textX, y: baseY + sSz.height + gapY))
+}
+
+if args[1] == "--tv" {
+    guard args.count >= 6, let w = Int(args[4]), let h = Int(args[5]) else { exit(1) }
+    let data = renderPNG(w: w, h: h) { ctx, r in
+        if args[2] == "back" || args[2] == "combined" { drawTVBack(ctx: ctx, rect: r) }
+        if args[2] == "front" || args[2] == "combined" { drawTVFront(ctx: ctx, rect: r) }
+    }
+    try data.write(to: URL(fileURLWithPath: args[3]))
+    exit(0)
 }
 
 let masterData = renderPNG(px: 1024) { ctx, bounds in
@@ -413,8 +398,105 @@ if args.count >= 5 {
     }
 }
 SWIFT
-  "$SWIFTC" -O -sdk "$mac_sdk" -framework AppKit "$WORK_DIR/gen_icon.swift" -o "$icon_gen"
-  "$icon_gen" "$squircle" "$stage_app/Contents/Resources/AppIcon.icns"
+  "$SWIFTC" -O -sdk "$sdk" -framework AppKit "$WORK_DIR/gen_icon.swift" -o "$icon_gen"
+}
+
+build_tvos_icon() {
+  local out="$1" stage_app="$2" actool="" cand=""
+  for cand in "${XCODE_DEVELOPER_DIR:-}/usr/bin/actool" "$ACTIVE_DEV_DIR/usr/bin/actool" "/Applications/Xcode.app/Contents/Developer/usr/bin/actool"; do
+    [ -n "$cand" ] && [ -x "$cand" ] && { actool="$cand"; break; }
+  done
+  [ -n "$actool" ] && ensure_icon_gen || return 1
+
+  local xc="$out/Assets.xcassets"
+  local stack="$xc/App Icon.brandassets/App Icon.imagestack"
+  local meta='{"info":{"author":"xcode","version":1}}'
+  mkdir -p "$stack/Back.imagestacklayer/Content.imageset" "$stack/Front.imagestacklayer/Content.imageset"
+  printf '%s\n' "$meta" > "$xc/Contents.json"
+  printf '{"assets":[{"filename":"App Icon.imagestack","idiom":"tv","role":"primary-app-icon","size":"400x240"}],"info":{"author":"xcode","version":1}}\n' > "$xc/App Icon.brandassets/Contents.json"
+  printf '{"info":{"author":"xcode","version":1},"layers":[{"filename":"Front.imagestacklayer"},{"filename":"Back.imagestacklayer"}]}\n' > "$stack/Contents.json"
+
+  local layer cap dir
+  for layer in back front; do
+    cap="$(tr '[:lower:]' '[:upper:]' <<< "${layer:0:1}")${layer:1}"
+    dir="$stack/${cap}.imagestacklayer"
+    printf '%s\n' "$meta" > "$dir/Contents.json"
+    "$WORK_DIR/gen_icon" --tv "$layer" "$dir/Content.imageset/${layer}-1x.png" 400 240
+    "$WORK_DIR/gen_icon" --tv "$layer" "$dir/Content.imageset/${layer}-2x.png" 800 480
+    printf '{"images":[{"filename":"%s-1x.png","idiom":"tv","scale":"1x"},{"filename":"%s-2x.png","idiom":"tv","scale":"2x"}],"info":{"author":"xcode","version":1}}\n' "$layer" "$layer" > "$dir/Content.imageset/Contents.json"
+  done
+
+  "$actool" --compile "$stage_app" --platform appletvos --minimum-deployment-target "$TVOS_MIN" \
+    --app-icon "App Icon" --output-partial-info-plist "$out/icon-info.plist" "$xc" >/dev/null 2>&1 \
+    && [ -f "$stage_app/Assets.car" ]
+}
+
+build_macos() {
+  local mac_sdk="${MACOS_SDK:-}"
+  if [ -z "$mac_sdk" ]; then
+    mac_sdk="$(resolve_sdk macosx MacOSX MacOSX)" || {
+      echo "ERROR: 未找到 macOS SDK（请检查 xcode-select / DEVELOPER_DIR）" >&2
+      return 1
+    }
+  fi
+  local mac_plugin
+  mac_plugin="$(resolve_plugin_dir "$mac_sdk")"
+  if [ -z "$mac_plugin" ] && [ -z "${MACOS_SDK:-}" ]; then
+    local sdk_dir
+    sdk_dir="$(dirname "$mac_sdk")"
+    local cand
+    for cand in "$sdk_dir"/MacOSX26*.sdk "$sdk_dir"/MacOSX15*.sdk; do
+      if [ -d "$cand" ]; then
+        mac_sdk="$cand"
+        break
+      fi
+    done
+  fi
+  local plugin_args=()
+  [ -n "$mac_plugin" ] && plugin_args=(-plugin-path "$mac_plugin")
+
+  local go_arch="$MACOS_ARCH"
+  local swift_arch="$MACOS_ARCH"
+  case "$MACOS_ARCH" in
+    x86_64|amd64) go_arch="amd64"; swift_arch="x86_64" ;;
+    arm64) go_arch="arm64"; swift_arch="arm64" ;;
+  esac
+
+  echo "=== [macOS 1/3] 编译进程内 Go 核心 (-tags no_svr, arch=$swift_arch, min=$MACOS_MIN) ==="
+  local out="$WORK_DIR/macos"
+  local vendor="$WORK_DIR/vendor/macos"
+  local stage_app="$WORK_DIR/Muziko.app"
+  mkdir -p "$out" "$vendor" "$stage_app/Contents/MacOS" "$stage_app/Contents/Resources"
+
+  local build_time
+  build_time="$(date '+%Y-%m-%d %H:%M:%S')"
+  (cd "$SERVER_DIR" && CGO_ENABLED=1 GOOS=darwin GOARCH="$go_arch" \
+    CC="clang -isysroot $mac_sdk -arch $swift_arch -mmacosx-version-min=$MACOS_MIN" \
+    go build -tags no_svr -trimpath -buildmode=c-archive \
+    -ldflags="-s -w -buildid= -X 'muziko/config.Version=$APP_VERSION' -X 'muziko/config.BuildTime=$build_time'" \
+    -o "$vendor/libmuziko.a" ./cmd/muziko-capi)
+
+  echo "=== [macOS 2/3] 编译链接单二进制 Muziko (SDK: $mac_sdk) ==="
+  "$SWIFTC" -O -whole-module-optimization -sdk "$mac_sdk" -target "${swift_arch}-apple-macosx${MACOS_MIN}" \
+    ${plugin_args[@]+"${plugin_args[@]}"} \
+    -emit-module -emit-module-path "$out/MuzikoCore.swiftmodule" \
+    -emit-library -static -module-name MuzikoCore \
+    -o "$out/libMuzikoCore.a" \
+    "${CORE_SRCS[@]}"
+
+  "$SWIFTC" -O -whole-module-optimization -Xlinker -dead_strip -sdk "$mac_sdk" -target "${swift_arch}-apple-macosx${MACOS_MIN}" \
+    ${plugin_args[@]+"${plugin_args[@]}"} \
+    -I "$out" "$out/libMuzikoCore.a" "$vendor/libmuziko.a" \
+    -framework Security -framework CoreFoundation -framework AVFoundation -framework MediaPlayer -framework AppKit \
+    -o "$stage_app/Contents/MacOS/Muziko" \
+    "${APP_SRCS[@]}"
+  strip -x "$stage_app/Contents/MacOS/Muziko"
+  chmod +x "$stage_app/Contents/MacOS/Muziko"
+
+  echo "=== [macOS 3/3] 生成纯矢量图标、写入元数据并签名 Muziko.app ==="
+  local squircle="$WORK_DIR/AppIcon-1024.png"
+  ensure_icon_gen "$mac_sdk"
+  "$WORK_DIR/gen_icon" "$squircle" "$stage_app/Contents/Resources/AppIcon.icns"
   if command -v python3 >/dev/null 2>&1; then
     python3 - "$stage_app/Contents/Resources/AppIcon.icns" <<'PY'
 import struct, sys, zlib
@@ -900,6 +982,12 @@ build_tvos() {
     "${APP_SRCS[@]}"
   strip -x "$stage_app/MuzikoTV"
 
+  local tv_icon_key=""
+  if build_tvos_icon "$out" "$stage_app"; then
+    tv_icon_key='  <key>CFBundleIconName</key><string>App Icon</string>
+  <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><string>App Icon</string></dict>'
+  fi
+
   cat > "$stage_app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -922,6 +1010,7 @@ build_tvos() {
   <key>UIBackgroundModes</key><array><string>audio</string></array>
   <key>NSAppTransportSecurity</key>
   <dict><key>NSAllowsArbitraryLoads</key><true/></dict>
+${tv_icon_key}
 </dict>
 </plist>
 PLIST
