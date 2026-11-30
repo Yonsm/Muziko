@@ -98,7 +98,7 @@ public struct NowPlayingSheetView: View {
             if next == 2 { showLyricsInCover = player.currentTrack?.supportsLyrics ?? false }
         }
         .onValueChange(of: selectedPanel) { onPanelChange?($0) }
-        .onChange(of: player.currentTrack?.key) {
+        .onValueChange(of: player.currentTrack?.key) { _ in
             if !(player.currentTrack?.supportsLyrics ?? false) { showLyricsInCover = false }
         }
         .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true) }

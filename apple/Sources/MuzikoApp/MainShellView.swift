@@ -317,6 +317,8 @@ struct MainShellView: View {
         .onValueChange(of: podcastInEpisodes) { inEpisodes in
             if !inEpisodes { podcastUnplayedOnly = false }
         }
+        .onValueChange(of: store.features.podcast) { if !$0 && mineMode == .podcasts { mineMode = .history } }
+        .onValueChange(of: store.features.radio) { if !$0 && mineMode == .radios { mineMode = .history } }
         .onValueChange(of: store.features.remoteURL) { _ in
             podcastInEpisodes = false
             podcastPresetCat = ""
@@ -643,7 +645,7 @@ struct MainShellView: View {
                     }
                 }
                 if !store.features.vipSourceMetas.isEmpty {
-                    let loggedCount = store.vips.filter(\.loggedIn).count
+                    let loggedCount = store.vips.filter(\.isUsable).count
                     softActionButton(tr("会员", "VIP"), tinted: loggedCount > 0, leadingSymbol: "crown", iconOnly: iconOnly) {
                         showVIPSheet = true
                     }

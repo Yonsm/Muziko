@@ -272,6 +272,8 @@ public struct MineAndSettingsView: View {
             let t = store.resolvedMineTab()
             mode = t == "hist" ? .history : (t == "podcasts" ? .podcasts : (t == "radios" ? .radios : .favorites))
         }
+        .onValueChange(of: store.features.podcast) { if !$0 && mode == .podcasts { mode = .history } }
+        .onValueChange(of: store.features.radio) { if !$0 && mode == .radios { mode = .history } }
         .sheet(isPresented: $showAboutSheet) {
             SettingsView(onClose: { showAboutSheet = false })
                 .environmentObject(store)
@@ -351,9 +353,14 @@ public struct AppleVIPSheet: View {
     #endif
     public let onClose: () -> Void
 
-    @State private var editingPlatform: String? = nil
-    @State private var webLoginPlatform: String? = nil
-    @State private var qrLoginPlatform: String? = nil
+    private enum SubView: Equatable {
+        case list
+        case qr(String)
+        case web(String)
+        case manual(String)
+    }
+
+    @State private var subView: SubView = .list
     @State private var qrImageData: Data? = nil
     @State private var qrRefreshing: Bool = false
     @State private var qrStatusText: String = ""
@@ -377,77 +384,77 @@ public struct AppleVIPSheet: View {
         #endif
     }
 
-    private var currentMeta: SourceMeta? {
-        editingPlatform.flatMap { pid in activePlatforms.first(where: { $0.id == pid }) }
-    }
-
-    private var currentWebMeta: SourceMeta? {
-        webLoginPlatform.flatMap { pid in activePlatforms.first(where: { $0.id == pid }) }
-    }
-
-    private var currentQrMeta: SourceMeta? {
-        qrLoginPlatform.flatMap { pid in activePlatforms.first(where: { $0.id == pid }) }
+    private func metaFor(_ pid: String) -> SourceMeta? {
+        activePlatforms.first(where: { $0.id == pid })
     }
 
     private var modalTitle: String {
-        if let meta = currentQrMeta { return tr("扫码登录 · \(meta.name)", "QR Sign-in · \(meta.name)") }
-        if let meta = currentWebMeta { return tr("网页登录 · \(meta.name)", "Web login · \(meta.name)") }
-        if let meta = currentMeta { return tr("输入凭据 · \(meta.name)", "Enter Credentials · \(meta.name)") }
-        return tr("会员登录", "Member login")
+        switch subView {
+        case .qr(let pid): return tr("扫码登录 · \(metaFor(pid)?.name ?? pid)", "QR Sign-in · \(metaFor(pid)?.name ?? pid)")
+        case .web(let pid): return tr("网页登录 · \(metaFor(pid)?.name ?? pid)", "Web Sign-in · \(metaFor(pid)?.name ?? pid)")
+        case .manual(let pid): return tr("输入凭据 · \(metaFor(pid)?.name ?? pid)", "Input Cookie · \(metaFor(pid)?.name ?? pid)")
+        case .list: return tr("会员登录", "Member login")
+        }
     }
 
-    private func stopQrLogin() {
+    private func stopQrPoll() {
         qrPollTask?.cancel()
         qrPollTask = nil
-        qrLoginPlatform = nil
         qrImageData = nil
         qrRefreshing = false
         qrStatusText = ""
     }
 
+    private func switchSubView(_ next: SubView) {
+        isCookieFocused = false
+        if case .qr = next {} else { stopQrPoll() }
+        if case .manual = next { cookieInput = "" }
+        withAnimation(.easeInOut(duration: 0.18)) {
+            subView = next
+        }
+    }
+
     private func startQrLogin(for meta: SourceMeta) {
         qrPollTask?.cancel()
-        let isRefresh = (qrLoginPlatform == meta.id && qrImageData != nil)
-        editingPlatform = nil
-        webLoginPlatform = nil
-        qrLoginPlatform = meta.id
-        if isRefresh {
-            qrRefreshing = true
-        } else {
+        let isRefresh = (subView == .qr(meta.id) && qrImageData != nil)
+        if !isRefresh {
             qrImageData = nil
             qrRefreshing = false
+            switchSubView(.qr(meta.id))
+        } else {
+            qrRefreshing = true
         }
         qrStatusText = tr("正在获取二维码...", "Loading QR code...")
         qrPollTask = Task {
             do {
                 let started = try await store.startVipQr(platform: meta.id)
-                if Task.isCancelled || qrLoginPlatform != meta.id { return }
+                if Task.isCancelled || subView != .qr(meta.id) { return }
                 qrImageData = started.imageData
                 qrRefreshing = false
                 qrStatusText = tr("等待扫码…", "Waiting for scan…")
-                while !Task.isCancelled && qrLoginPlatform == meta.id {
+                while !Task.isCancelled && subView == .qr(meta.id) {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
-                    if Task.isCancelled || qrLoginPlatform != meta.id { return }
+                    if Task.isCancelled || subView != .qr(meta.id) { return }
                     guard let res = try? await store.pollVipQr(platform: meta.id, id: started.id) else { continue }
-                    if Task.isCancelled || qrLoginPlatform != meta.id { return }
+                    if Task.isCancelled || subView != .qr(meta.id) { return }
                     switch res.status {
                     case "scanned":
                         qrStatusText = tr("已扫码，请在手机上确认登录", "Scanned — confirm on your phone")
                     case "expired":
-                        qrStatusText = tr("二维码已过期，请点击刷新", "QR code expired — tap Refresh")
+                        qrStatusText = tr("二维码已过期，请点击刷新二维码", "QR code expired — tap Refresh QR")
                         return
                     case "failed":
-                        qrStatusText = res.message.isEmpty ? tr("扫码受限，请改用输入凭据", "QR login blocked — use Enter Credentials") : res.message
+                        qrStatusText = res.message.isEmpty ? tr("扫码受限，请改用输入凭据", "QR login blocked — use Input Cookie") : res.message
                         return
                     case "ok":
-                        stopQrLogin()
+                        switchSubView(.list)
                         return
                     default:
                         break
                     }
                 }
             } catch {
-                if !Task.isCancelled && qrLoginPlatform == meta.id {
+                if !Task.isCancelled && subView == .qr(meta.id) {
                     qrRefreshing = false
                     qrStatusText = error.localizedDescription
                 }
@@ -483,7 +490,7 @@ public struct AppleVIPSheet: View {
                     .foregroundStyle(pal.text)
                 Spacer(minLength: 8)
                 MuzikoModalCloseButton(pal: pal) {
-                    stopQrLogin()
+                    stopQrPoll()
                     onClose()
                 }
             }
@@ -491,98 +498,35 @@ public struct AppleVIPSheet: View {
             .padding(.top, 18)
             .padding(.bottom, 14)
 
-            if let meta = currentQrMeta {
-                VStack(spacing: 14) {
-                    Group {
+            ZStack(alignment: .top) {
+                Group {
+                    switch subView {
+                    case .qr(let pid):
+                        if let meta = metaFor(pid) {
+                            qrSubView(meta: meta)
+                        }
+                    case .web(let pid):
                         #if os(iOS)
-                        Text(tr("请使用另一台手机的对应 App 扫码登录", "Scan with the platform app on another phone"))
+                        if let meta = metaFor(pid) {
+                            webSubView(meta: meta)
+                        }
                         #else
-                        Text(tr("请使用对应的手机 App 扫描下方二维码并确认登录", "Scan the QR code below with the corresponding mobile app and confirm sign-in"))
+                        vipListBody(vipMap: vipMap)
                         #endif
-                    }
-                    .font(.system(size: 13))
-                    .foregroundStyle(pal.text2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Color.white)
-                            .frame(width: 210, height: 210)
-                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
-                        if let data = qrImageData, !data.isEmpty {
-                            qrImageView(data)
-                                .frame(width: 192, height: 192)
-                                .opacity(qrRefreshing ? 0.35 : 1)
-                        } else {
-                            ProgressView()
+                    case .manual(let pid):
+                        if let meta = metaFor(pid) {
+                            manualSubView(meta: meta)
                         }
-                    }
-                    .padding(.vertical, 4)
-
-                    Text(qrStatusText)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(pal.text2)
-                        .multilineTextAlignment(.center)
-
-                    Spacer(minLength: 4)
-
-                    HStack(spacing: 8) {
-                        MuzikoBtn(tr("刷新二维码", "Refresh QR"), pal: pal, variant: .secondary, size: .md) {
-                            startQrLogin(for: meta)
-                        }
-                        Spacer(minLength: 4)
-                        MuzikoBtn(tr("返回", "Back"), pal: pal, variant: .secondary, size: .md) {
-                            stopQrLogin()
-                        }
+                    case .list:
+                        vipListBody(vipMap: vipMap)
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.bottom, 22)
-            } else {
-                #if os(iOS)
-                if let meta = currentWebMeta {
-                    VStack(spacing: 10) {
-                        PlatformWebLoginView(
-                            meta: meta,
-                            manualReadTick: webManualReadTick,
-                            onCaptured: { capturedCookie in
-                                guard webLoginPlatform == meta.id else { return }
-                                webLoginPlatform = nil
-                                Task { await store.saveVip(platform: meta.id, cookie: capturedCookie, nickname: "") }
-                            },
-                            onManualNotReady: {
-                                store.showToast(tr("尚未检测到登录凭据，请先完成登录或改用输入凭据", "No credentials detected yet — finish signing in or enter credentials"))
-                            }
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.line, lineWidth: 1))
-
-                        HStack(alignment: .center, spacing: 8) {
-                            Text(tr("登录完成后将自动捕获，也可手动读取", "Auto-captures after sign-in, or read manually"))
-                                .font(.system(size: 12))
-                                .foregroundStyle(pal.text3)
-                                .lineLimit(1)
-                            Spacer(minLength: 6)
-                            MuzikoBtn(tr("返回", "Back"), pal: pal, variant: .secondary, size: .md) {
-                                webLoginPlatform = nil
-                            }
-                            MuzikoBtn(tr("我已登录", "Read Cookie"), pal: pal, variant: .primary, size: .md) {
-                                webManualReadTick += 1
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 16)
-                } else {
-                    vipScrollBody(vipMap: vipMap)
-                }
-                #else
-                vipScrollBody(vipMap: vipMap)
-                #endif
+                .transition(.opacity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .onDisappear { stopQrLogin() }
+        .interactiveDismissDisabled(subView != .list)
+        .onDisappear { stopQrPoll() }
         #if os(macOS)
         .background(pal.card)
         #else
@@ -596,168 +540,149 @@ public struct AppleVIPSheet: View {
     }
 
     @ViewBuilder
-    private func vipScrollBody(vipMap: [String: VIPStatus]) -> some View {
+    private func qrSubView(meta: SourceMeta) -> some View {
+        VStack(spacing: 14) {
+            Group {
+                #if os(iOS)
+                Text(tr("请使用另一台手机的对应 App 扫码登录", "Scan with the platform app on another phone"))
+                #else
+                Text(tr("请使用对应的手机 App 扫描下方二维码并确认登录", "Scan the QR code below with the corresponding mobile app and confirm sign-in"))
+                #endif
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(pal.text2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.white)
+                    .frame(width: 210, height: 210)
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
+                if let data = qrImageData, !data.isEmpty {
+                    qrImageView(data)
+                        .frame(width: 192, height: 192)
+                        .opacity(qrRefreshing ? 0.35 : 1)
+                } else {
+                    ProgressView()
+                }
+            }
+            .padding(.vertical, 4)
+
+            Text(qrStatusText)
+                .font(.system(size: 12.5))
+                .foregroundStyle(pal.text2)
+                .multilineTextAlignment(.center)
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 8) {
+                MuzikoBtn(tr("刷新二维码", "Refresh QR"), pal: pal, variant: .secondary, size: .md) {
+                    startQrLogin(for: meta)
+                }
+                MuzikoBtn(tr("输入凭据", "Input"), pal: pal, variant: .secondary, size: .md) {
+                    switchSubView(.manual(meta.id))
+                }
+                Spacer(minLength: 4)
+                MuzikoBtn(tr("返回", "Back"), pal: pal, variant: .secondary, size: .md) {
+                    switchSubView(.list)
+                }
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.bottom, 22)
+    }
+
+    #if os(iOS)
+    @ViewBuilder
+    private func webSubView(meta: SourceMeta) -> some View {
+        VStack(spacing: 10) {
+            PlatformWebLoginView(
+                meta: meta,
+                manualReadTick: webManualReadTick,
+                onCaptured: { capturedCookie in
+                    guard subView == .web(meta.id) else { return }
+                    switchSubView(.list)
+                    Task { await store.saveVip(platform: meta.id, cookie: capturedCookie, nickname: "") }
+                },
+                onManualNotReady: {
+                    store.showToast(tr("尚未检测到登录凭据，请先完成登录或改用输入凭据", "No Cookie detected yet — finish signing in or input Cookie"))
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.line, lineWidth: 1))
+
+            HStack(alignment: .center, spacing: 8) {
+                MuzikoBtn(tr("输入凭据", "Input"), pal: pal, variant: .secondary, size: .md) {
+                    switchSubView(.manual(meta.id))
+                }
+                Spacer(minLength: 6)
+                MuzikoBtn(tr("返回", "Back"), pal: pal, variant: .secondary, size: .md) {
+                    switchSubView(.list)
+                }
+                MuzikoBtn(tr("我已登录", "Read Cookie"), pal: pal, variant: .primary, size: .md) {
+                    webManualReadTick += 1
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 16)
+    }
+    #endif
+
+    @ViewBuilder
+    private func manualSubView(meta: SourceMeta) -> some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(currentMeta == nil
-                     ? tr("支持扫码或输入凭据登录各平台会员；凭据仅保存在本机", "Sign in with QR or credentials; credentials stay local")
-                     : tr("凭据仅保存在本机，登录成功后立即生效", "Credentials are stored locally and take effect immediately"))
+            VStack(alignment: .leading, spacing: 12) {
+                Text(tr("凭据仅保存在本机，登录成功后立即生效", "Cookie stays local and takes effect immediately"))
                     .font(.system(size: 13))
                     .foregroundStyle(pal.text2)
                     .fixedSize(horizontal: false, vertical: true)
 
-                    // 音质分段切换
-                    HStack(spacing: 10) {
-                        Text(tr("音质", "Quality"))
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(pal.text2)
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 3) {
-                                ForEach(AudioQuality.allCases) { q in
-                                    let active = (player.audioQuality == q)
-                                    Button {
-                                        player.audioQuality = q
-                                        store.showToast(tr("音质已切换：\(q.label)", "Quality: \(q.label)"))
-                                    } label: {
-                                        Text(q.label)
-                                            .font(.system(size: 12.5, weight: active ? .semibold : .medium))
-                                            .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
-                                            .lineLimit(1)
-                                            .padding(.horizontal, isCompactWidth ? 10 : 12)
-                                            .frame(height: 28)
-                                            .background(active ? pal.chipActiveBg : Color.clear, in: Capsule())
-                                            .contentShape(Capsule())
-                                    }
-                                    .buttonStyle(.muzikoPlain)
-                                }
-                            }
-                            .padding(3)
-                            .background(pal.bg, in: Capsule())
-                            .overlay(Capsule().stroke(pal.line, lineWidth: 1))
+                if !meta.manualHint.isEmpty {
+                    Text(meta.manualHint)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(pal.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                TextField(tr("粘贴整段 Cookie 或 Copy as cURL", "Paste full Cookie or Copy as cURL"), text: $cookieInput, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .lineLimit(4...7)
+                    .font(.system(size: 13, design: .monospaced))
+                    .foregroundStyle(pal.text)
+                    .padding(12)
+                    .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+                    .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .simultaneousGesture(TapGesture().onEnded { isCookieFocused = true })
+                    .focused($isCookieFocused)
+
+                HStack(alignment: .center, spacing: 8) {
+                    #if !os(tvOS)
+                    if let url = URL(string: meta.loginUrl), !meta.loginUrl.isEmpty {
+                        MuzikoBtn(tr("打开登录页 ↗", "Open login ↗"), pal: pal, variant: .secondary, size: .md, active: true) {
+                            openURL(url)
                         }
                     }
-
-                    if let meta = currentMeta {
-                        VStack(alignment: .leading, spacing: 10) {
-                            if !meta.manualHint.isEmpty {
-                                Text(meta.manualHint)
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(pal.text2)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            TextField(tr("粘贴整段 Cookie 或 Copy as cURL", "Paste full Cookie or Copy as cURL"), text: $cookieInput, axis: .vertical)
-                                .textFieldStyle(.plain)
-                                .lineLimit(4...7)
-                                .font(.system(size: 13, design: .monospaced))
-                                .foregroundStyle(pal.text)
-                                .padding(12)
-                                .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
-                                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                .simultaneousGesture(TapGesture().onEnded { isCookieFocused = true })
-                                .focused($isCookieFocused)
-                        }
-                    } else {
-                        VStack(spacing: 8) {
-                            ForEach(activePlatforms, id: \.id) { pf in
-                                let vip = vipMap[pf.id]
-                                let loggedIn = vip?.loggedIn ?? false
-                                let st = vip?.tokenState ?? (loggedIn ? .untested : .none)
-                                let tint = statusColor(st)
-                                let canEditVip = !store.features.readOnly
-                                HStack(alignment: .center, spacing: 12) {
-                                    Text(pf.short)
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(loggedIn ? tint : pal.text3)
-                                        .frame(width: 42, height: 42)
-                                        .background(loggedIn ? tint.opacity(0.14) : pal.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(loggedIn ? Color.clear : pal.line, lineWidth: 1))
-
-                                    VStack(alignment: .leading, spacing: 7) {
-                                        if let vip, loggedIn {
-                                            HStack(spacing: 6) {
-                                                Circle().fill(tint).frame(width: 6, height: 6)
-                                                Text(statusSummary(for: vip, state: st))
-                                                    .font(.system(size: 12.5, weight: .semibold))
-                                                    .foregroundStyle(tint)
-                                                    .lineLimit(1)
-                                            }
-                                        } else {
-                                            Text(canEditVip ? tr("未登录", "Not signed in") : tr("会员凭据由主用户统一管理", "Managed by primary user"))
-                                                .font(.system(size: 12.5))
-                                                .foregroundStyle(pal.text3)
-                                                .lineLimit(1)
-                                        }
-
-                                        if canEditVip {
-                                            HStack(spacing: 6) {
-                                                #if os(iOS)
-                                                if pf.supportsWebLogin {
-                                                    vipActionPill(tr("登录", "Sign in")) {
-                                                        stopQrLogin()
-                                                        editingPlatform = nil
-                                                        webLoginPlatform = pf.id
-                                                    }
-                                                }
-                                                #endif
-                                                vipActionPill(tr("输入", "Input")) {
-                                                    stopQrLogin()
-                                                    webLoginPlatform = nil
-                                                    cookieInput = ""
-                                                    editingPlatform = pf.id
-                                                }
-                                                if pf.supportsQr {
-                                                    vipActionPill(tr("扫码", "QR")) {
-                                                        startQrLogin(for: pf)
-                                                    }
-                                                }
-                                                if loggedIn {
-                                                    MuzikoBtn(tr("退出", "Sign out"), pal: pal, variant: .danger, size: .sm) {
-                                                        Task { await store.deleteVip(platform: pf.id) }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 10)
-                                .background(pal.bg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
-                            }
+                    #endif
+                    Spacer(minLength: 4)
+                    MuzikoBtn(tr("返回", "Back"), pal: pal, variant: .secondary, size: .md) {
+                        switchSubView(.list)
+                    }
+                    MuzikoBtn(isSaving ? tr("保存中...", "Saving...") : tr("保存并生效", "Save and apply"), pal: pal, variant: .primary, size: .md) {
+                        let raw = cookieInput
+                        guard !raw.isEmpty else { return }
+                        isSaving = true
+                        Task {
+                            let ok = await store.saveVip(platform: meta.id, cookie: raw, nickname: "")
+                            isSaving = false
+                            if ok { switchSubView(.list) }
                         }
                     }
-
-                    if let pid = editingPlatform {
-                        HStack(alignment: .center, spacing: 8) {
-                            #if !os(tvOS)
-                            if let meta = currentMeta, let url = URL(string: meta.loginUrl), !meta.loginUrl.isEmpty {
-                                MuzikoBtn(tr("打开登录页 ↗", "Open login ↗"), pal: pal, variant: .secondary, size: .md, active: true) {
-                                    openURL(url)
-                                }
-                            }
-                            #endif
-                            Spacer(minLength: 4)
-                            MuzikoBtn(tr("返回", "Back"), pal: pal, variant: .secondary, size: .md) {
-                                editingPlatform = nil
-                                cookieInput = ""
-                            }
-                            MuzikoBtn(isSaving ? tr("保存中...", "Saving...") : tr("保存并生效", "Save and apply"), pal: pal, variant: .primary, size: .md) {
-                                let raw = cookieInput
-                                guard !raw.isEmpty else { return }
-                                isSaving = true
-                                Task {
-                                    await store.saveVip(platform: pid, cookie: raw, nickname: "")
-                                    isSaving = false
-                                    editingPlatform = nil
-                                    cookieInput = ""
-                                }
-                            }
-                            .disabled(isSaving || cookieInput.isEmpty)
-                        }
-                        .padding(.top, 4)
-                    }
+                    .disabled(isSaving || cookieInput.isEmpty)
+                }
+                .padding(.top, 4)
             }
             .padding(.horizontal, 22)
             .padding(.bottom, 22)
@@ -765,7 +690,128 @@ public struct AppleVIPSheet: View {
         #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
         #endif
-        .interactiveDismissDisabled(editingPlatform != nil || webLoginPlatform != nil || qrLoginPlatform != nil)
+    }
+
+    @ViewBuilder
+    private func vipListBody(vipMap: [String: VIPStatus]) -> some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                Group {
+                    #if os(iOS)
+                    Text(tr("支持扫码、网页登录或输入凭据；凭据仅保存在本机", "Sign in with QR, web, or Cookie; Cookie stays local"))
+                    #else
+                    Text(tr("支持扫码或输入凭据登录各平台会员；凭据仅保存在本机", "Sign in with QR or Cookie; Cookie stays local"))
+                    #endif
+                }
+                .font(.system(size: 13))
+                .foregroundStyle(pal.text2)
+                .fixedSize(horizontal: false, vertical: true)
+
+                // 音质分段切换
+                HStack(spacing: 10) {
+                    Text(tr("音质", "Quality"))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(pal.text2)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 3) {
+                            ForEach(AudioQuality.allCases) { q in
+                                let active = (player.audioQuality == q)
+                                Button {
+                                    player.audioQuality = q
+                                    store.showToast(tr("音质已切换：\(q.label)", "Quality: \(q.label)"))
+                                } label: {
+                                    Text(q.label)
+                                        .font(.system(size: 12.5, weight: active ? .semibold : .medium))
+                                        .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
+                                        .lineLimit(1)
+                                        .padding(.horizontal, isCompactWidth ? 10 : 12)
+                                        .frame(height: 28)
+                                        .background(active ? pal.chipActiveBg : Color.clear, in: Capsule())
+                                        .contentShape(Capsule())
+                                }
+                                .buttonStyle(.muzikoPlain)
+                            }
+                        }
+                        .padding(3)
+                        .background(pal.bg, in: Capsule())
+                        .overlay(Capsule().stroke(pal.line, lineWidth: 1))
+                    }
+                }
+
+                VStack(spacing: 8) {
+                    ForEach(activePlatforms, id: \.id) { pf in
+                        let vip = vipMap[pf.id]
+                        let loggedIn = vip?.loggedIn ?? false
+                        let st = vip?.tokenState ?? (loggedIn ? .untested : .none)
+                        let tint = statusColor(st)
+                        let canEditVip = !store.features.readOnly
+                        #if os(iOS)
+                        let hasWeb = pf.supportsWebLogin
+                        #else
+                        let hasWeb = false
+                        #endif
+                        HStack(alignment: .center, spacing: 10) {
+                            Text(pf.short)
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(loggedIn ? tint : pal.text3)
+                                .frame(width: 42, height: 42)
+                                .background(loggedIn ? tint.opacity(0.14) : pal.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(loggedIn ? Color.clear : pal.line, lineWidth: 1))
+
+                            Group {
+                                if let vip, loggedIn {
+                                    HStack(spacing: 6) {
+                                        Circle().fill(tint).frame(width: 6, height: 6)
+                                        Text(statusSummary(for: vip, state: st))
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .foregroundStyle(tint)
+                                    }
+                                } else {
+                                    Text(canEditVip ? tr("未登录", "Not signed in") : tr("会员凭据由主用户统一管理", "Managed by primary user"))
+                                        .font(.system(size: 12.5))
+                                        .foregroundStyle(pal.text3)
+                                }
+                            }
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            if canEditVip {
+                                HStack(spacing: 6) {
+                                    if hasWeb {
+                                        vipActionPill(tr("登录", "Sign in")) {
+                                            switchSubView(.web(pf.id))
+                                        }
+                                    }
+                                    if pf.supportsQr {
+                                        vipActionPill(tr("扫码", "QR")) {
+                                            startQrLogin(for: pf)
+                                        }
+                                    }
+                                    if !hasWeb && !pf.supportsQr {
+                                        vipActionPill(tr("输入", "Input")) {
+                                            switchSubView(.manual(pf.id))
+                                        }
+                                    }
+                                    if loggedIn {
+                                        MuzikoBtn(tr("退出", "Sign out"), pal: pal, variant: .danger, size: .sm) {
+                                            Task { await store.deleteVip(platform: pf.id) }
+                                        }
+                                    }
+                                }
+                                .fixedSize(horizontal: true, vertical: false)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(pal.bg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
+                    }
+                }
+            }
+            .padding(.horizontal, 22)
+            .padding(.bottom, 22)
+        }
     }
 
     private func vipActionPill(_ title: String, action: @escaping () -> Void) -> some View {

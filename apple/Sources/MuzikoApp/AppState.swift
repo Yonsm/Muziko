@@ -412,10 +412,9 @@ public final class AppState: ObservableObject {
     }
 
     public func isVIPPlayable(for track: TrackItem) -> Bool {
-        if !track.source.isEmpty && !track.vipTag.isEmpty {
-            if let st = vips.first(where: { $0.platform == track.source }), st.loggedIn {
-                return st.isUsable
-            }
+        if !track.source.isEmpty && !track.vipTag.isEmpty,
+           let st = vips.first(where: { $0.platform == track.source }) {
+            return st.isUsable && (track.vipPlayable || track.vipTag.caseInsensitiveCompare("VIP") == .orderedSame)
         }
         return track.vipPlayable
     }
@@ -1409,13 +1408,16 @@ public final class AppState: ObservableObject {
 
     // MARK: - Multi-Platform VIP
 
-    public func saveVip(platform: String, cookie: String, nickname: String = "") async {
+    @discardableResult
+    public func saveVip(platform: String, cookie: String, nickname: String = "") async -> Bool {
         do {
             vips = try await client.saveVip(platform: platform, cookie: cookie, nickname: nickname)
             let label = features.sourceShortName(platform)
-            showToast(tr("\(label) 会员凭据已保存", "Saved VIP credentials for \(label)"))
+            showToast(tr("\(label) 会员凭据已保存", "Saved VIP Cookie for \(label)"))
+            return true
         } catch {
             showToast(tr("保存失败：\(error.localizedDescription)", "Save failed: \(error.localizedDescription)"), isError: true)
+            return false
         }
     }
 

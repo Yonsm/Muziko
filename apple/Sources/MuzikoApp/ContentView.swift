@@ -644,7 +644,7 @@ private struct OnlineMusicView: View {
                 }
                 .disabled(activeTracks.isEmpty)
                 if !store.features.vipSourceMetas.isEmpty {
-                    let hasVIP = store.vips.contains(where: \.loggedIn)
+                    let hasVIP = store.vips.contains(where: \.isUsable)
                     Button {
                         onOpenVIP()
                     } label: {
