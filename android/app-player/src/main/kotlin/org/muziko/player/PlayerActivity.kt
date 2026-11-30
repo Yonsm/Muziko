@@ -371,11 +371,14 @@ class PlayerActivity : Activity() {
                     playerService?.engine?.setLyrics(parsed, sessionSeq)
                 }
             }
-            if (track.pic.isBlank()) {
+            if (track.pic.isNotBlank()) {
+                main.post { backfillListPic(track.key, track.pic) }
+            } else {
                 runIo {
                     val pic = try { client.fetchPic(track) } catch (_: Throwable) { "" }
                     if (pic.isNotEmpty()) main.post {
                         if (playerService?.engine?.updateCurrentTrackPic(pic, sessionSeq) == true) {
+                            backfillListPic(track.key, pic)
                             runIo { userStore.recordHistory(track.copy(pic = pic)) }
                         }
                     }
@@ -384,6 +387,21 @@ class PlayerActivity : Activity() {
         }
 
         override fun onToast(message: String) = toast(message)
+    }
+
+    private fun backfillListPic(key: String, pic: String) {
+        if (key.startsWith("library:")) {
+            val li = localTracks.indexOfFirst { it.key == key && it.pic.isBlank() }
+            if (li >= 0) localTracks = localTracks.toMutableList().apply { this[li] = this[li].copy(pic = pic) }
+        } else {
+            val oi = onlineTracks.indexOfFirst { it.key == key && it.pic.isBlank() }
+            if (oi >= 0) onlineTracks = onlineTracks.toMutableList().apply { this[oi] = this[oi].copy(pic = pic) }
+        }
+        val di = displayedTracks.indexOfFirst { it.key == key && it.pic.isBlank() }
+        if (di >= 0) {
+            displayedTracks = displayedTracks.toMutableList().apply { this[di] = this[di].copy(pic = pic) }
+            trackAdapter.notifyDataSetChanged()
+        }
     }
 
     private val serviceConn = object : ServiceConnection {
