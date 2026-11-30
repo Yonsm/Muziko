@@ -265,14 +265,12 @@ internal class MuzikoCardDialog(
         this.maxWidthDp = maxWidthDp
         this.widthRatio = widthRatio
         if (canceledOnTouchOutside != null) setCanceledOnTouchOutside(canceledOnTouchOutside)
+        if (fade) android.transition.TransitionManager.beginDelayedTransition(
+            box, android.transition.AutoTransition().setDuration(180L).setInterpolator(DIALOG_ENTER_INTERP)
+        )
         content = newContent
         box.removeAllViews()
         box.addView(newContent)
-        box.requestLayout()
-        if (fade) {
-            newContent.alpha = 0f
-            newContent.animate().alpha(1f).setDuration(180L).setInterpolator(DIALOG_ENTER_INTERP).withLayer().start()
-        }
     }
 
     fun dismissImmediate() {

@@ -3331,7 +3331,7 @@ class PlayerActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         card.addView(foot)
 
-        presentVipCard(card, maxWidthDp = 420, canceledOnTouchOutside = false) {
+        presentVipCard(card, canceledOnTouchOutside = false) {
             alive = false
             gen++
             sessionId = ""
@@ -3844,7 +3844,7 @@ class PlayerActivity : Activity() {
         when (activeTab) {
             "podcast" -> userStore.clearPodcastHistory()
             "radio" -> userStore.clearRadioHistory()
-            else -> userStore.clearSearchHistory().onFailure {
+            "online" -> userStore.clearSearchHistory().onFailure {
                 toast(tr("清空搜索历史失败：${it.message}", "Failed to clear search history: ${it.message}"), isError = true)
             }
         }

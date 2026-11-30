@@ -722,10 +722,16 @@ class PlaybackEngine(context: Context) {
         }
         player = mp
         try {
-            if (headers.isEmpty() && (targetUrl.startsWith("http://") || targetUrl.startsWith("https://"))) {
+            // MediaPlayer 单参 setDataSource 固定用 okhttp UA，部分平台（如喜马拉雅 jt= 跳转）
+            // 会按 UA 白名单返回 403；播客与电台补一个常见浏览器 UA 才能正常起播。
+            val isHttp = targetUrl.startsWith("http://") || targetUrl.startsWith("https://")
+            val hdrs = if (isHttp && headers.isEmpty() && (track.kind == "podcast" || track.kind == "radio")) {
+                mapOf("User-Agent" to BROWSER_UA)
+            } else headers
+            if (hdrs.isEmpty() && isHttp) {
                 mp.setDataSource(targetUrl)
             } else {
-                mp.setDataSource(appCtx, Uri.parse(targetUrl), headers)
+                mp.setDataSource(appCtx, Uri.parse(targetUrl), hdrs)
             }
             armStallWatchdog(seq, if (track.kind == "podcast") 25_000L else 12_000L)
             mp.prepareAsync()
@@ -879,6 +885,13 @@ class PlaybackEngine(context: Context) {
         mainHandler.post { listeners.toList().forEach { it.onProgressTick(track, pos, dur) } }
 
     companion object {
+        /**
+         * 供播客/电台直连 CDN 使用的 UA。部分平台（如喜马拉雅 jt= 跳转）按 UA 白名单放行，
+         * 实测仅桌面 Chrome 与 AppleCoreMedia 通过，Android 与 Mac Safari 均被 403 拒绝。
+         */
+        private const val BROWSER_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
         private val SPEED_STEPS = listOf(1.0f, 1.25f, 1.5f, 2.0f)
     }
 }
