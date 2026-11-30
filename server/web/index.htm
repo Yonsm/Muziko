@@ -3613,15 +3613,6 @@
     const prevScroll = box.scrollLeft;
     box.innerHTML = '';
     if (state.onlineMode !== 'board') {
-      const backBtn = document.createElement('button');
-      backBtn.type = 'button';
-      backBtn.className = 'chip';
-      backBtn.textContent = tr('← 返回榜单', '← Back to Charts');
-      backBtn.onclick = () => {
-        $('searchInput').value = '';
-        showCurrentBoard();
-      };
-      box.appendChild(backBtn);
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'chip active';
@@ -3728,6 +3719,7 @@
     more.textContent = tr('加载更多', 'Load more');
     const search = $('btnSearch');
     search.textContent = tr('搜索', 'Search');
+    if (mode === 'board' && state.onlineMode !== 'board' && $('searchInput')) $('searchInput').value = '';
     state.onlineMode = mode;
     return onlineRequest = new AbortController();
   }
@@ -3978,12 +3970,6 @@
     if (opts.isRemote) {
       wrap.style.display = '';
       if (opts.searching) {
-        const back = document.createElement('button');
-        back.type = 'button';
-        back.className = 'chip';
-        back.textContent = tr('← 返回榜单', '← Back to Charts');
-        back.onclick = opts.onBack;
-        box.appendChild(back);
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'chip active';
@@ -4103,7 +4089,6 @@
       source: state.podcastSourceFilter, isRemote: feedIsRemote('podcast', state.podcastSourceFilter), searching: state.podcastListMode === 'search',
       resultCount: filteredPodcastList().length, boards: state.podcastBoards, activeBoard: state.podcastBoard,
       items: basePodcastList(), activeCat: state.podcastCat,
-      onBack: () => { $('podcastDiscoverInput').value = ''; loadPodcastBoard(state.podcastBoard || ''); },
       onBoard: (id) => loadPodcastBoard(id),
       onResetCat: () => { state.podcastCat = ''; },
       onCat: (cat) => { state.podcastCat = cat; renderPodcastBoards(); renderPodcastFeedList(); },
@@ -4298,6 +4283,7 @@
       renderPodcastSources();
     }
     const activeSrc = state.podcastSourceFilter;
+    if (state.podcastListMode === 'search' && $('podcastDiscoverInput')) $('podcastDiscoverInput').value = '';
     state.podcastQuery = '';
     state.podcastBoard = genre || '';
     state.podcastListMode = 'board';
@@ -4558,14 +4544,6 @@
       resultCount: visibleRadioList().length, boards: state.radioBoards, activeBoard: state.radioBoard,
       items: filteredRadioList(), activeCat: state.radioCat,
       catOrder: RADIO_CAT_ORDER,
-      onBack: () => {
-        $('radioFilter').value = '';
-        state.radioQuery = '';
-        state.radioListMode = 'board';
-        const regionId = feedRegionId('radio');
-        if (regionId && state.radioSourceFilter === regionId) loadRadioBoard(state.radioBoard || '');
-        else { renderRadioBoards(); renderRadios(); }
-      },
       onBoard: (id) => loadRadioBoard(id),
       onResetCat: () => { state.radioCat = ''; },
       onCat: (cat) => { state.radioCat = cat; renderRadioBoards(); renderRadios(); },
@@ -4619,6 +4597,7 @@
       }
     }
     const activeSrc = state.radioSourceFilter;
+    if (!searchQ && state.radioListMode === 'search' && $('radioFilter')) $('radioFilter').value = '';
     state.radioQuery = searchQ || '';
     state.radioBoard = id || '';
     state.radioListMode = searchQ ? 'search' : 'board';
@@ -7117,10 +7096,17 @@
     }
   });
 
-  // 中文输入法回车选词不应触发搜索。
-  ['searchInput', 'podcastDiscoverInput', 'radioFilter', 'localFilter'].forEach((id) => {
+  // 中文输入法回车选词不应触发搜索；发现与播客清空输入框自动退出搜索。
+  [
+    ['searchInput', () => state.onlineMode !== 'board' && showCurrentBoard()],
+    ['podcastDiscoverInput', () => state.podcastListMode === 'search' && searchPodcasts('')],
+    ['radioFilter'],
+    ['localFilter'],
+  ].forEach(([id, onClear]) => {
     const el = $(id);
-    if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.isComposing) e.preventDefault(); });
+    if (!el) return;
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.isComposing) e.preventDefault(); });
+    if (onClear) el.addEventListener('input', () => { if (!el.value) onClear(); });
   });
   bindHScroll($('boardTabs'), syncBoardArrows);
   bindHScroll($('sourceBar'));
