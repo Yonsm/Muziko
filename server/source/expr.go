@@ -460,6 +460,13 @@ func valStr(v any) string {
 			}
 		}
 		return strings.Join(parts, "、")
+	case map[string]any:
+		for _, k := range []string{"title", "name", "label"} {
+			if s := strings.TrimSpace(valStr(x[k])); s != "" {
+				return s
+			}
+		}
+		return ""
 	default:
 		return fmt.Sprint(x)
 	}
