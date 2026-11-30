@@ -231,11 +231,10 @@ public struct SettingsView: View {
                     }
                 }
                 kvRow(tr("核心服务", "Core Service")) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: isCompactWidth ? 6 : 8) {
                         if store.features.isRemote {
-                            if !isCompactWidth {
-                                remoteAddressLabel
-                            }
+                            remoteAddressLabel
+                                .layoutPriority(-1)
                             if !store.features.remoteError.isEmpty || store.remoteOfflineError != nil {
                                 Text(tr("未连接", "Offline"))
                                     .font(.system(size: 11, weight: .semibold))
@@ -243,6 +242,7 @@ public struct SettingsView: View {
                                     .padding(.horizontal, 7)
                                     .frame(height: 22)
                                     .background(pal.danger.opacity(0.1), in: Capsule())
+                                    .fixedSize(horizontal: true, vertical: false)
                             } else if !store.features.remoteUser.isEmpty {
                                 Text(store.features.remoteUser)
                                     .font(.system(size: 11, weight: .semibold))
@@ -252,17 +252,24 @@ public struct SettingsView: View {
                                     .background(pal.card, in: Capsule())
                                     .overlay(Capsule().stroke(pal.line, lineWidth: 1))
                                     .lineLimit(1)
-                            }
-                            proxyTogglePill(active: player.forceProxy) {
-                                store.setForceProxy(!player.forceProxy)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
                         } else {
-                            Text(tr("内置服务", "Built-in"))
+                            Text(tr("内置核心", "Built-in"))
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(pal.text)
                         }
                         settingActionPill(tr("切换", "Switch"), accent: true) {
                             showSwitchCoreSheet = true
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                if store.features.isRemote {
+                    kvRow(tr("服务代理", "Server Proxy")) {
+                        let on = player.forceProxy
+                        MuzikoBtn(on ? tr("开启", "On") : tr("关闭", "Off"), pal: pal, variant: .proxy, size: .sm, active: on) {
+                            store.setForceProxy(!on)
                         }
                     }
                 }
@@ -290,11 +297,6 @@ public struct SettingsView: View {
                     }
                 }
                 #endif
-                if store.features.isRemote && isCompactWidth {
-                    kvRow(tr("远程地址", "Remote URL")) {
-                        remoteAddressLabel
-                    }
-                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -418,10 +420,6 @@ public struct SettingsView: View {
         MuzikoBtn(title, pal: pal, variant: destructive ? .danger : .secondary, size: .sm, tinted: accent, action: action)
     }
 
-    private func proxyTogglePill(active: Bool, action: @escaping () -> Void) -> some View {
-        MuzikoBtn(active ? tr("代理 开", "Proxy On") : tr("代理 关", "Proxy Off"), pal: pal, variant: .proxy, size: .sm, active: active, action: action)
-            .help(active ? tr("服务端代理已开启，点击关闭恢复直连", "Server proxy enabled; click to restore direct playback") : tr("点击开启服务端代理（所有音频经服务端转发）", "Enable server proxy (relay all audio through server)"))
-    }
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title)
@@ -436,11 +434,12 @@ public struct SettingsView: View {
                     .fill(pal.line)
                     .frame(height: 0.75)
             }
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Text(label)
                     .font(.system(size: 12.5))
                     .foregroundStyle(pal.text2)
-                Spacer()
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 4)
                 value()
             }
             .padding(.vertical, 8)
@@ -538,7 +537,7 @@ private struct SwitchRemoteCoreSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
-                TextField("http://host:8100/user?pass", text: $urlInput)
+                TextField("[http://]host:port[/user?pass]", text: $urlInput)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13.5, design: .monospaced))
                     .foregroundStyle(pal.text)
@@ -597,7 +596,7 @@ private struct SwitchRemoteCoreSheet: View {
                     .disabled(isConnecting)
 
                 MuzikoBtn(
-                    isConnecting ? tr("连接中…", "Connecting…") : (urlInput.isEmpty ? tr("切回内置", "Use Built-in") : tr("连接", "Connect")),
+                    isConnecting ? tr("连接中…", "Connecting…") : (urlInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? tr("使用内置", "Use Built-in") : tr("连接远程", "Connect Remote")),
                     pal: pal, variant: .primary, size: .md, loading: isConnecting
                 ) { submit(url: urlInput) }
                     .disabled(isConnecting)
