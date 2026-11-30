@@ -382,7 +382,7 @@ internal fun Activity.showInputDialog(
     fun syncOkState(raw: CharSequence?) {
         val text = raw?.toString().orEmpty()
         val enabled = !busy && canSubmitText(text)
-        okBtn.isEnabled = enabled; okBtn.alpha = if (enabled) 1f else 0.45f
+        okBtn.isEnabled = enabled; okBtn.alpha = if (enabled) 1f else 0.38f
         if (!busy) okBtn.text = confirmTextForInput?.invoke(text) ?: confirmText
     }
     fun trySubmit() {
@@ -393,7 +393,7 @@ internal fun Activity.showInputDialog(
             busy = true
             errTv.visibility = View.GONE
             input.isEnabled = false
-            cancelBtn.isEnabled = false; cancelBtn.alpha = 0.45f
+            cancelBtn.isEnabled = false; cancelBtn.alpha = 0.38f
             okBtn.isEnabled = false; okBtn.alpha = 0.6f; okBtn.text = tr("连接中…", "Connecting…")
             dlgRef?.setCancelable(false)
             onAsyncSubmit(v) { err ->

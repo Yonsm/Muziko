@@ -1617,7 +1617,7 @@ class PlayerActivity : Activity() {
         chipsScroll.setPadding(dp(2), dp(2), dp(2), dp(if (compact) 4 else 8))
         cardsScroll.setPadding(dp(2), 0, dp(2), dp(if (compact) 4 else 8))
         val sw = resources.configuration.screenWidthDp
-        val wantCols = when { sw >= 1360 -> 3; sw >= 800 -> 2; else -> 1 }
+        val wantCols = when { sw >= 1200 -> 3; sw >= 720 -> 2; else -> 1 }
         if (wantCols != listCols) {
             listCols = wantCols
             trackListView.adapter = currentListAdapter()
@@ -1627,7 +1627,7 @@ class PlayerActivity : Activity() {
 
     private fun syncDockLayout() {
         val th = currentTheme
-        val dockCardBg = alphaColor(th.card, 0.90f)
+        val dockCardBg = alphaColor(th.card, 0.92f)
         val screenW = resources.configuration.screenWidthDp
         val compactH = resources.configuration.screenHeightDp in 1..480
         val unified = isWideScreen() || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -1743,7 +1743,7 @@ class PlayerActivity : Activity() {
             gravity = if (iconOnly) Gravity.CENTER else Gravity.CENTER_VERTICAL
             isEnabled = enabled
             isFocusable = enabled
-            alpha = if (enabled) 1f else 0.45f
+            alpha = if (enabled) 1f else 0.38f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             background = bg
@@ -3925,7 +3925,7 @@ class PlayerActivity : Activity() {
         subTv.text = feed.category.ifEmpty { tr("播客频道", "Podcast") }
         subTv.setTextColor(th.text2)
 
-        val badge = features.podcastSourceLabel(feed.source.ifEmpty { podcastSourceMode })
+        val badge = if (activeTab == "mine") features.podcastSourceLabel(feed.source.ifEmpty { podcastSourceMode }) else ""
         if (badge.isNotEmpty()) {
             tagTv.visibility = View.VISIBLE
             tagTv.text = badge
@@ -4065,10 +4065,12 @@ class PlayerActivity : Activity() {
                 miniProgress.progress = 0
                 bindHeartIcon(miniFavBtn, false, th, sizeDp = 19)
                 miniFavBtn.isEnabled = false
-                miniFavBtn.alpha = 0.35f
+                miniFavBtn.alpha = 0.38f
+                miniNextBtn.isEnabled = false
+                miniNextBtn.alpha = 0.38f
                 miniPlayBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, th.accentFg, dp(17)))
                 miniPlayBtn.isEnabled = canPlay
-                miniPlayBtn.alpha = if (canPlay) 1f else 0.35f
+                miniPlayBtn.alpha = if (canPlay) 1f else 0.38f
                 miniPlayBtn.contentDescription = tr("播放当前列表", "Play current list")
                 ImageLoader.loadWithFallback("", miniCover, { MuzikoIcons.drawable(MuzikoIcons.Kind.LIBRARY, th.text3, dp(18)) })
             }
@@ -4088,6 +4090,8 @@ class PlayerActivity : Activity() {
             miniProgressRow.visibility = if (track.isLive) View.GONE else View.VISIBLE
             miniFavBtn.isEnabled = true
             miniFavBtn.alpha = 1f
+            miniNextBtn.isEnabled = true
+            miniNextBtn.alpha = 1f
             bindHeartIcon(miniFavBtn, isFav, th, sizeDp = 19)
             val showPause = eng.isPlaying || eng.isBuffering
             miniPlayBtn.setImageDrawable(
@@ -4222,7 +4226,7 @@ class PlayerActivity : Activity() {
         if (item.vipTag.isNotEmpty()) {
             val unlocked = item.vipPlayable || vips.any { it.platform.equals(item.source, ignoreCase = true) && it.loggedIn && it.tokenState != "invalid" }
             vipTv.visibility = View.VISIBLE
-            vipTv.text = if (unlocked) tr("已解锁", "Unlocked") else item.vipTag
+            vipTv.text = item.vipTag
             val vipBg = if (unlocked) Color.argb(40, 245, 158, 11) else th.line
             vipTv.setTextColor(if (unlocked) Color.parseColor(if (th.isDark) "#FBBF24" else "#B45309") else th.text3)
             if (h.vipBgKey != vipBg) { h.vipBgKey = vipBg; vipTv.background = roundRect(vipBg, dp(6)) }
@@ -4230,7 +4234,7 @@ class PlayerActivity : Activity() {
             vipTv.visibility = View.GONE
         }
 
-        val badge = if (item.kind == "library") "" else item.sourceLabel
+        val badge = if (activeTab == "mine" || (activeTab == "online" && onlineSearchMode && selectedSource.isEmpty())) item.sourceLabel else ""
         if (badge.isNotEmpty()) {
             tagTv.visibility = View.VISIBLE
             tagTv.text = badge

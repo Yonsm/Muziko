@@ -1087,12 +1087,13 @@ class NowPlayingDialog(
         }
         val hasTrack = t != null
         val hasQueue = engine.queue.isNotEmpty()
-        prevBtn.isEnabled = hasQueue; prevBtn.alpha = if (hasQueue) 1f else 0.45f
-        nextBtn.isEnabled = hasQueue; nextBtn.alpha = if (hasQueue) 1f else 0.45f
-        favBtn.isEnabled = hasTrack; favBtn.alpha = if (hasTrack) 1f else 0.45f
-        tilePlaylist.isEnabled = hasTrack; tilePlaylist.alpha = if (hasTrack) 1f else 0.45f
+        fun setDim(v: View, enabled: Boolean) { v.isEnabled = enabled; v.alpha = if (enabled) 1f else 0.38f }
+        setDim(prevBtn, hasQueue)
+        setDim(nextBtn, hasQueue)
+        setDim(favBtn, hasTrack)
+        setDim(tilePlaylist, hasTrack)
         playPauseBtn.isEnabled = hasTrack
-        syncBreathing(playPauseBtn, hasTrack && engine.isBuffering, if (hasTrack) 1f else 0.45f)
+        syncBreathing(playPauseBtn, hasTrack && engine.isBuffering, if (hasTrack) 1f else 0.38f)
 
         // 4 格工具卡（全矢量图标，按状态签名缓存避免 500ms 重复分配 Drawable）
         val modeActive = engine.playMode != PlayMode.LIST
@@ -1110,9 +1111,8 @@ class NowPlayingDialog(
 
         val speedActive = !live && kotlin.math.abs(engine.playbackSpeed - 1.0f) > 0.05f
         val speedTxt = if (live) "1.0x" else if (engine.playbackSpeed % 1f == 0f) String.format("%.1fx", engine.playbackSpeed) else String.format("%gx", engine.playbackSpeed)
-        tileSpeed.isEnabled = !live
+        setDim(tileSpeed, !live)
         tileSpeed.isFocusable = !live
-        tileSpeed.alpha = if (live) 0.45f else 1f
         ifChanged("speed", "$speedTxt|$speedActive|$live|$themeSig") {
             tileSpeedLabel.text = speedTxt
             styleTile(tileSpeed, tileSpeedIcon, MuzikoIcons.Kind.SPEED, tileSpeedLabel, speedActive)
@@ -1134,10 +1134,8 @@ class NowPlayingDialog(
             } else {
                 tr("共 $qSize 首", "$qSize tracks") + suffix
             })
-            val canLocate = engine.currentIndex in engine.queue.indices
-            queueLocateBtn.isEnabled = canLocate; queueLocateBtn.alpha = if (canLocate) 1f else 0.45f
-            val canShuffle = qSize > 1
-            queueShuffleBtn.isEnabled = canShuffle; queueShuffleBtn.alpha = if (canShuffle) 1f else 0.45f
+            setDim(queueLocateBtn, engine.currentIndex in engine.queue.indices)
+            setDim(queueShuffleBtn, qSize > 1)
             queueDownloadBtn.visibility = if (onBatchDownloadQueue != null && engine.queue.any { it.isDownloadable }) View.VISIBLE else View.GONE
         }
         queueEmptyTv.visibility = if (qSize == 0) View.VISIBLE else View.GONE
