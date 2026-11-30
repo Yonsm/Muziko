@@ -1146,7 +1146,7 @@ struct MainShellView: View {
                 }
 
                 webSearchField(
-                    placeholder: tr("歌曲或歌手，音源或天书", "Song, artist, or source"),
+                    placeholder: tr("歌曲、歌手或音源", "Song, artist, or source"),
                     text: $localQueryInput,
                     maxPopoverHeight: popMaxH,
                     onSubmit: {
