@@ -2,7 +2,7 @@ namespace Muziko {
 
     /**
      * 主窗口：
-     * - 顶栏：左侧品牌图标 +「众乐乐」+「世界大同 · 音律相融」（点击打开关于；窄屏拆为双底栏时同步隐藏口号）
+     * - 顶栏：左侧品牌图标 +「众乐乐」+「独乐乐 · 不如众乐乐」（点击打开关于；窄屏拆为双底栏时同步隐藏口号）
      * - 顶栏右侧按当前页动态展示动作（发现页：下载/会员/播放；曲库页：选择目录/重扫/播放；播客/电台页：播放；我的页：下载/数据下拉/播放）
      * - 主区 5 大页面 + 底部悬浮自适应 Dock + 统一 8 组快捷键（Space / ← → / Shift+←→ / Ctrl+↑↓ / M / L Q / F / / Esc）
      */
@@ -175,7 +175,7 @@ namespace Muziko {
             var title = new Gtk.Label ("众乐乐");
             title.add_css_class ("mz-brand-title");
 
-            lbl_slogan = new Gtk.Label ("世界大同 · 音律相融");
+            lbl_slogan = new Gtk.Label ("独乐乐 · 不如众乐乐");
             lbl_slogan.add_css_class ("mz-brand-sub");
             lbl_slogan.ellipsize = Pango.EllipsizeMode.END;
 
