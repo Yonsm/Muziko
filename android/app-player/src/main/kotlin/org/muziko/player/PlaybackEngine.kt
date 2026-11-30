@@ -277,21 +277,26 @@ class PlaybackEngine(context: Context) {
         playCurrent(stage = 0, resumeAtMs = 0)
     }
 
-    fun playNext(track: TrackItem) {
+    fun playInsertNext(track: TrackItem, resumeAtMs: Int = 0) {
         if (queue.isEmpty()) {
-            playList(listOf(track), 0)
+            playList(listOf(track), 0, resumeAtMs)
             return
         }
         val existing = queue.indexOfFirst { it.key == track.key }
-        if (existing == currentIndex) return
+        if (existing == currentIndex) {
+            if (!isPlaying && !isBuffering) resume()
+            return
+        }
         if (existing >= 0) {
             queue.removeAt(existing)
             if (existing < currentIndex) currentIndex--
         }
         val insertIdx = (currentIndex + 1).coerceIn(0, queue.size)
         queue.add(insertIdx, track)
+        currentIndex = insertIdx
         saveQueue()
-        notifyState()
+        consecutiveFailures = 0
+        playCurrent(stage = 0, resumeAtMs = resumeAtMs)
     }
 
     fun enqueueNext(track: TrackItem): Int {
@@ -514,7 +519,9 @@ class PlaybackEngine(context: Context) {
             return
         }
         currentIndex = if (playMode == PlayMode.SHUFFLE && queue.size > 1) {
-            Random.nextInt(queue.size)
+            var p = Random.nextInt(queue.size)
+            if (p == currentIndex) p = (p - 1 + queue.size) % queue.size
+            p
         } else {
             (currentIndex - 1 + queue.size) % queue.size
         }

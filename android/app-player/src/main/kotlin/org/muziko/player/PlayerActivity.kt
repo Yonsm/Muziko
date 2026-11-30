@@ -526,8 +526,8 @@ class PlayerActivity : Activity() {
                 if (eng?.currentTrack != null) openNowPlaying(0) else showAboutDialog()
                 return true
             }
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { eng?.togglePlayPause(); return true }
-            KeyEvent.KEYCODE_MEDIA_PLAY -> { eng?.resume(); return true }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { triggerPlayOrFallback(); return true }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (eng?.currentTrack != null) eng.resume() else triggerPlayOrFallback(); return true }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> { eng?.pause(); return true }
             KeyEvent.KEYCODE_MEDIA_STOP -> { eng?.pause(); return true }
             KeyEvent.KEYCODE_MEDIA_NEXT -> { eng?.next(userInitiated = true); return true }
@@ -1482,15 +1482,7 @@ class PlayerActivity : Activity() {
         miniPlayBtn = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             isFocusable = true
-            setOnClickListener {
-                val eng = playerService?.engine
-                if (eng?.currentTrack != null) {
-                    eng.togglePlayPause()
-                } else {
-                    val list = currentTabPlayableTracks()
-                    if (list.isNotEmpty()) playTracks(list, 0)
-                }
-            }
+            setOnClickListener { triggerPlayOrFallback() }
         }
         miniNextBtn = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
@@ -1830,11 +1822,43 @@ class PlayerActivity : Activity() {
         if (::miniPlayBtn.isInitialized) updateMiniPlayer()
     }
 
+    private fun triggerPlayOrFallback() {
+        val eng = playerService?.engine
+        if (eng?.currentTrack != null) {
+            eng.togglePlayPause()
+            return
+        }
+        val list = currentTabPlayableTracks()
+        if (list.isNotEmpty()) {
+            playTracks(if (list[0].kind == "radio") listOf(list[0]) else list, 0)
+        } else {
+            firstVisiblePodcastFeed()?.let { enterPodcastChannel(it, autoPlay = true) }
+        }
+    }
+
     private fun currentTabPlayableTracks(): List<TrackItem> = when (activeTab) {
         "library" -> localTracks
         "podcast" -> if (podcastInEpisodes) displayedTracks else emptyList()
         "mine" -> if (showingMinePodcasts) podcastFavEpisodes else displayedTracks
         else -> displayedTracks
+    }
+
+    private fun firstVisiblePodcastFeed(): PodcastFeed? = when {
+        activeTab == "podcast" && !podcastInEpisodes -> displayedPodcastFeeds.firstOrNull()
+        activeTab == "mine" && showingMinePodcasts -> displayedPodcastFeeds.firstOrNull()
+        else -> null
+    }
+
+    private fun pickPodcastResumeIndex(eps: List<TrackItem>): Int {
+        if (eps.isEmpty()) return 0
+        val idxByKey = HashMap<String, Int>(eps.size)
+        eps.forEachIndexed { i, ep -> idxByKey.putIfAbsent(ep.key, i) }
+        for (h in history) {
+            val idx = idxByKey[h.key]
+            if (idx != null && !isPodcastEpisodeFinished(eps[idx])) return idx
+        }
+        val firstUnplayed = eps.indexOfFirst { !isPodcastEpisodeFinished(it) }
+        return if (firstUnplayed >= 0) firstUnplayed else 0
     }
 
     private var slowLoadRunnable: Runnable? = null
@@ -2535,7 +2559,7 @@ class PlayerActivity : Activity() {
             displayedTracks = podcastFavEpisodes
             updateHeaderActions()
             val empty = podSubs.isEmpty() && podcastFavEpisodes.isEmpty()
-            emptyHintTv.text = tr("暂无播客收藏，在播客页点击爱心即可收藏", "No favorite podcasts yet")
+            emptyHintTv.text = tr("暂无播客收藏，在播客页或播放条点击爱心即可收藏", "No favorite podcasts yet")
             emptyActionBtn.visibility = View.GONE
             emptyHintBox.visibility = if (empty) View.VISIBLE else View.GONE
             minePodcastAdapter.notifyDataSetChanged()
@@ -2545,9 +2569,9 @@ class PlayerActivity : Activity() {
         ensureTrackAdapter()
         val (list, emptyMsg) = when {
             activePl != null -> activePl.items to tr("歌单还是空的，可在播放页点击「加入歌单」收录曲目", "Playlist is empty — add tracks from Now Playing")
-            mineMode == "radios" -> radSubs to tr("暂无电台收藏，在电台页点击爱心即可收藏", "No favorite radio stations yet")
+            mineMode == "radios" -> radSubs to tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet")
             mineMode == "hist" -> history to tr("暂无最近播放记录", "No recent plays")
-            else -> favorites to tr("暂无音乐收藏，点击曲目右侧爱心即可收藏", "No favorite music yet")
+            else -> favorites to tr("暂无音乐收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
         }
         displayedTracks = list
         updateHeaderActions()
@@ -3805,7 +3829,7 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun enterPodcastChannel(feed: PodcastFeed) {
+    private fun enterPodcastChannel(feed: PodcastFeed, autoPlay: Boolean = false) {
         val req = beginPodcastRequest("episodes", "", podcastSourceMode, feed.url.ifEmpty { feed.id })
         selectedPodcast = feed
         podcastInEpisodes = true
@@ -3831,6 +3855,7 @@ class PlayerActivity : Activity() {
                     if (eps.isEmpty()) { podcastListFeeds = podcastListFeeds.filterNot { it.url == feed.url }; podcastFeeds = podcastFeeds.filterNot { it.url == feed.url }; leavePodcastChannel(); toast(tr("该播客暂无内容，已隐藏", "No episodes found, hidden")); return@post }
                     podcastEpisodes = eps
                     if (activeTab == "podcast" && podcastInEpisodes) renderPodcastTab()
+                    if (autoPlay) playTracks(eps, pickPodcastResumeIndex(eps))
                 }
             } catch (e: Throwable) {
                 main.post {
@@ -3879,7 +3904,7 @@ class PlayerActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) })
         row.addView(ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = tr("收藏播客", "Save podcast")
+            contentDescription = tr("播放播客", "Play podcast")
         }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { leftMargin = dp(4) })
         return row
     }
@@ -3891,7 +3916,7 @@ class PlayerActivity : Activity() {
         val titleTv = col.getChildAt(0) as TextView
         val subTv = col.getChildAt(1) as TextView
         val tagTv = row.getChildAt(2) as TextView
-        val subBtn = row.getChildAt(3) as ImageView
+        val playBtn = row.getChildAt(3) as ImageView
 
         val rowKey = (th.card.toLong() shl 32) or (th.accent.toLong() and 0xFFFFFFFFL)
         if (row.tag != rowKey) { row.tag = rowKey; row.background = focusableBg(th.card, dp(14), th.accent); cover.background = roundRect(th.cardHover, dp(10)) }
@@ -3911,13 +3936,16 @@ class PlayerActivity : Activity() {
             tagTv.visibility = View.GONE
         }
 
-        val subbed = isPodcastSubscribed(feed.url)
-        bindHeartIcon(subBtn, subbed, th, sizeDp = 17)
-        subBtn.setOnClickListener {
-            animatePop(subBtn)
-            togglePodcastSub(feed)
-            podcastFeedAdapter.notifyDataSetChanged()
-            if (showingMinePodcasts) minePodcastAdapter.notifyDataSetChanged()
+        playBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, th.text3, dp(15)))
+        playBtn.setOnClickListener {
+            animatePop(playBtn)
+            if (activeTab != "podcast") {
+                activeTab = "podcast"
+                userStore.setTab("podcast")
+                updateTabStyles()
+                syncSearchInputForTab("podcast")
+            }
+            enterPodcastChannel(feed, autoPlay = true)
         }
     }
 
@@ -3927,9 +3955,9 @@ class PlayerActivity : Activity() {
         val rebasedList = list
         val track = rebasedList.getOrNull(index) ?: return
         val savedSec = userStore.getProgressSec(track.key)
-        val resumeMs = if (savedSec > 3.0) (savedSec * 1000.0).toInt() else 0
+        val resumeMs = if (savedSec > 5.0) (savedSec * 1000.0).toInt() else 0
         eng.playList(rebasedList, index, resumeMs)
-        if (resumeMs > 3000) toast(tr("已自动续播至 ${formatSec(resumeMs / 1000)}", "Resumed at ${formatSec(resumeMs / 1000)}"))
+        if (resumeMs > 5000) toast(tr("已自动续播至 ${formatSec(resumeMs / 1000)}", "Resumed at ${formatSec(resumeMs / 1000)}"))
     }
 
     private fun isTrackFavorited(track: TrackItem): Boolean = when (track.kind) {
@@ -4023,7 +4051,7 @@ class PlayerActivity : Activity() {
         miniBar.visibility = View.VISIBLE
         if (prevVis != View.VISIBLE) syncDockLayout()
         if (track == null) {
-            val canPlay = currentTabPlayableTracks().isNotEmpty()
+            val canPlay = currentTabPlayableTracks().isNotEmpty() || firstVisiblePodcastFeed() != null
             val idleSig = "idle|${th.id}|$canPlay"
             if (idleSig != lastMiniVisualSig) {
                 lastMiniVisualSig = idleSig; lastMiniPosSec = -1; lastMiniDurSec = -2
@@ -5189,7 +5217,15 @@ class PlayerActivity : Activity() {
             if (item != null && eng?.currentTrack?.key == item.key) {
                 if (eng.isPlaying || eng.isBuffering) openNowPlaying(initialPanel = 0) else eng.resume()
             } else if (item != null) {
-                playTracks(list, idx)
+                when {
+                    item.kind == "radio" -> playTracks(listOf(item), 0)
+                    activeTab == "online" && onlineSearchMode -> {
+                        requestNotificationPermOnce()
+                        val resumeSec = progressMap[item.key] ?: 0.0
+                        eng?.playInsertNext(item, if (resumeSec > 5.0) (resumeSec * 1000).toInt() else 0)
+                    }
+                    else -> playTracks(list, idx)
+                }
             }
         }
     }

@@ -652,7 +652,14 @@ class NowPlayingDialog(
             setPadding(0, dp(2), 0, dp(2))
             clipToPadding = false
             adapter = queueAdapter
-            setOnItemClickListener { _, _, pos, _ -> engine.playIndex(pos) }
+            setOnItemClickListener { _, _, pos, _ ->
+                if (pos == engine.currentIndex) {
+                    if (engine.isPlaying || engine.isBuffering) switchPanel(0)
+                    else engine.resume()
+                } else {
+                    engine.playIndex(pos)
+                }
+            }
             setOnItemLongClickListener { _, _, pos, _ -> engine.removeFromQueue(pos); true }
         }
         queueEmptyTv = TextView(ctx).apply {
@@ -678,7 +685,6 @@ class NowPlayingDialog(
         val t1: TextView,
         val t2: TextView,
         val badgeTv: TextView,
-        val favIv: ImageView,
         val delBtn: ImageView,
         var rowBg: Int = Int.MIN_VALUE,
         var coverBg: Int = Int.MIN_VALUE,
@@ -723,18 +729,15 @@ class NowPlayingDialog(
         }
         row.addView(badgeTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
 
-        val favIv = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER }
         val delBtn = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER }
-        row.addView(favIv, LinearLayout.LayoutParams(dp(30), dp(30)))
         row.addView(delBtn, LinearLayout.LayoutParams(dp(28), dp(28)))
-        row.tag = QueueRowHolder(dragIv, cover, t1, t2, badgeTv, favIv, delBtn)
+        row.tag = QueueRowHolder(dragIv, cover, t1, t2, badgeTv, delBtn)
         return row
     }
 
     private fun bindQueueRow(row: LinearLayout, position: Int, item: TrackItem) {
         val h = row.tag as QueueRowHolder
         val active = position == engine.currentIndex
-        val fav = isFavorite(item)
         val wantRowBg = when {
             position == dragQueueIdx -> th.cardHover
             active -> th.accentSoft
@@ -824,9 +827,6 @@ class NowPlayingDialog(
         h.badgeTv.text = item.sourceLabel
         h.badgeTv.setTextColor(th.text2)
         if (h.badgeBg != th.cardHover) { h.badgeBg = th.cardHover; h.badgeTv.background = roundRect(th.cardHover, dp(8)) }
-
-        ctx.bindHeartIcon(h.favIv, fav, th, sizeDp = 16)
-        h.favIv.setOnClickListener { animatePop(h.favIv); onToggleFavorite(item); refresh() }
 
         if (h.delColor != th.text3) { h.delColor = th.text3; h.delBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.CLOSE, th.text3, dp(13))) }
         h.delBtn.setOnClickListener { engine.removeFromQueue(position) }
