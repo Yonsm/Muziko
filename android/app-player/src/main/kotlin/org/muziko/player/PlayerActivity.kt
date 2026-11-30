@@ -244,8 +244,13 @@ class PlayerActivity : Activity() {
     private lateinit var miniTitle: TextView
     private lateinit var miniSub: TextView
     private lateinit var miniFavBtn: ImageView
+    private lateinit var miniLoopBtn: ImageView
+    private lateinit var miniPrevBtn: ImageView
     private lateinit var miniPlayBtn: ImageView
     private lateinit var miniNextBtn: ImageView
+    private lateinit var miniSpeedBtn: TextView
+    private lateinit var miniSleepBtn: ImageView
+    private lateinit var miniLyricBtn: ImageView
     private lateinit var miniQueueBtn: ImageView
     private lateinit var miniProgress: ProgressBar
     private lateinit var bottomNav: LinearLayout
@@ -1507,30 +1512,43 @@ class PlayerActivity : Activity() {
         col.addView(miniSub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
         bar.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        miniFavBtn = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            isFocusable = true
-            setOnClickListener { animatePop(this); playerService?.engine?.currentTrack?.let { toggleFavorite(it) } }
+        fun dockIcon(cd: String? = null, opt: Boolean = false, onClick: (ImageView) -> Unit) = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER; isFocusable = true
+            if (cd != null) contentDescription = cd
+            if (opt) visibility = View.GONE
+            setOnClickListener { onClick(this) }
         }
-        miniPlayBtn = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            isFocusable = true
-            setOnClickListener { triggerPlayOrFallback() }
+        miniFavBtn = dockIcon { animatePop(it); playerService?.engine?.currentTrack?.let(::toggleFavorite) }
+        miniLoopBtn = dockIcon(opt = true) { playerService?.engine?.cyclePlayMode()?.let { m -> toast(m.label); updateMiniPlayer() } }
+        miniPrevBtn = dockIcon(opt = true) { playerService?.engine?.previous() }
+        miniPlayBtn = dockIcon { triggerPlayOrFallback() }
+        miniNextBtn = dockIcon { playerService?.engine?.next(userInitiated = true) }
+        miniSpeedBtn = TextView(this).apply {
+            text = "1.0x"; textSize = 11f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            isFocusable = true; visibility = View.GONE
+            setOnClickListener {
+                val eng = playerService?.engine ?: return@setOnClickListener
+                if (eng.currentTrack?.isLive == true) return@setOnClickListener
+                val r = eng.cycleSpeed(); toast(tr("倍速 ${formatSpeed(r)}", "Speed ${formatSpeed(r)}")); updateMiniPlayer()
+            }
         }
-        miniNextBtn = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            isFocusable = true
-            setOnClickListener { playerService?.engine?.next(userInitiated = true) }
+        miniSleepBtn = dockIcon(opt = true) {
+            val mins = playerService?.engine?.cycleSleepTimer() ?: return@dockIcon
+            toast(if (mins == 0) tr("已关闭睡眠定时", "Sleep timer off") else tr("${mins} 分钟后自动暂停", "Pause in ${mins}m"))
+            updateMiniPlayer()
         }
-        miniQueueBtn = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            contentDescription = tr("播放队列", "Queue")
-            isFocusable = true
-            setOnClickListener { openNowPlaying(initialPanel = 1) }
+        miniLyricBtn = dockIcon(tr("同步歌词", "Lyrics"), opt = true) {
+            if (playerService?.engine?.currentTrack?.supportsLyrics == true) openNowPlaying(initialPanel = 2)
         }
+        miniQueueBtn = dockIcon(tr("播放队列", "Queue")) { openNowPlaying(initialPanel = 1) }
         bar.addView(miniFavBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(4) })
+        bar.addView(miniLoopBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(4) })
+        bar.addView(miniPrevBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(4) })
         bar.addView(miniPlayBtn, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(4) })
-        bar.addView(miniNextBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(2) })
+        bar.addView(miniNextBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(4) })
+        bar.addView(miniSpeedBtn, LinearLayout.LayoutParams(dp(42), dp(32)).apply { rightMargin = dp(4) })
+        bar.addView(miniSleepBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(4) })
+        bar.addView(miniLyricBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(4) })
         bar.addView(miniQueueBtn, LinearLayout.LayoutParams(dp(32), dp(32)))
         wrap.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         return wrap
@@ -1598,13 +1616,14 @@ class PlayerActivity : Activity() {
         miniCover.background = roundRect(th.cardHover, dp(9))
         miniTitle.setTextColor(th.text)
         miniSub.setTextColor(th.text2)
-        miniFavBtn.background = focusableBg(Color.TRANSPARENT, dp(16), th.accent)
+        for (v in listOf(miniFavBtn, miniLoopBtn, miniPrevBtn, miniNextBtn, miniSpeedBtn, miniSleepBtn, miniLyricBtn, miniQueueBtn)) {
+            v.background = focusableBg(Color.TRANSPARENT, dp(16), th.accent)
+        }
         val miniPlayDp = 36
         miniPlayBtn.background = focusableBg(th.accent, dp(miniPlayDp / 2), th.text)
+        miniPrevBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PREV, th.text2, dp(19)))
         miniNextBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.NEXT, th.text2, dp(19)))
-        miniNextBtn.background = focusableBg(Color.TRANSPARENT, dp(16), th.accent)
         miniQueueBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.QUEUE, th.text2, dp(18)))
-        miniQueueBtn.background = focusableBg(Color.TRANSPARENT, dp(16), th.accent)
         miniProgress.progressTintList = android.content.res.ColorStateList.valueOf(th.accent)
         miniProgress.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(th.line)
 
@@ -1686,9 +1705,21 @@ class PlayerActivity : Activity() {
         }
         val miniBtnPx = dp(if (screenW >= 430) 34 else 32)
         val miniPlayPx = dp(36)
-        for (v in listOf(miniFavBtn, miniNextBtn, miniQueueBtn)) {
+        for (v in listOf(miniFavBtn, miniLoopBtn, miniPrevBtn, miniNextBtn, miniSleepBtn, miniLyricBtn, miniQueueBtn)) {
             val lp = v.layoutParams
             if (lp.width != miniBtnPx) { lp.width = miniBtnPx; lp.height = miniBtnPx; v.layoutParams = lp }
+        }
+        // 4→9 通用优先级预算（无软件音量条）：1=歌词 2=上一首 3=循环 4=倍速 5=定时
+        val compactWide = screenW < 960
+        val tabDp = if (compactWide) 54 else 66
+        val visTabs = bottomNav.childCount.coerceAtLeast(1)
+        val playerW = if (unified) (screenW - 32 - visTabs * tabDp - (visTabs - 1) * 4 - (if (compactWide) 43 else 63)) else (screenW - (if (screenW <= 430) 46 else 54))
+        var leftDp = playerW - 385
+        for ((v, cost) in listOf(miniLyricBtn to 38, miniPrevBtn to 38, miniLoopBtn to 38, miniSpeedBtn to 48, miniSleepBtn to 38)) {
+            val ok = leftDp >= cost
+            val vis = if (ok) View.VISIBLE else View.GONE
+            if (v.visibility != vis) v.visibility = vis
+            leftDp = if (ok) leftDp - cost else -1
         }
         val plp = miniPlayBtn.layoutParams
         if (plp.width != miniPlayPx) {
@@ -4125,6 +4156,8 @@ class PlayerActivity : Activity() {
         }
     }
 
+    private fun formatSpeed(r: Float): String = if (r % 1f == 0f) String.format("%.1fx", r) else String.format("%gx", r)
+
     private fun updateMiniPlayer() {
         val th = currentTheme
         val eng = playerService?.engine
@@ -4132,9 +4165,21 @@ class PlayerActivity : Activity() {
         val prevVis = miniBar.visibility
         miniBar.visibility = View.VISIBLE
         if (prevVis != View.VISIBLE) syncDockLayout()
+        val mode = eng?.playMode ?: PlayMode.LIST
+        val sleepMins = eng?.sleepTimerMinutes ?: 0
+        fun syncLoopSleep() {
+            val modeKind = when (mode) {
+                PlayMode.SINGLE -> MuzikoIcons.Kind.MODE_SINGLE
+                PlayMode.SHUFFLE -> MuzikoIcons.Kind.MODE_SHUFFLE
+                PlayMode.ORDER -> MuzikoIcons.Kind.MODE_ORDER
+                PlayMode.LIST -> MuzikoIcons.Kind.MODE_LIST
+            }
+            miniLoopBtn.setImageDrawable(MuzikoIcons.drawable(modeKind, if (mode != PlayMode.LIST) th.accent else th.text2, dp(17)))
+            miniSleepBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.SLEEP, if (sleepMins > 0) th.accent else th.text2, dp(17)))
+        }
         if (track == null) {
             val canPlay = currentTabPlayableTracks().isNotEmpty() || firstVisiblePodcastFeed() != null
-            val idleSig = "idle|${th.id}|$canPlay"
+            val idleSig = "idle|${th.id}|$canPlay|$mode|$sleepMins"
             if (idleSig != lastMiniVisualSig) {
                 lastMiniVisualSig = idleSig; lastMiniPosSec = -1; lastMiniDurSec = -2
                 syncBreathing(miniPlayBtn, false)
@@ -4147,10 +4192,10 @@ class PlayerActivity : Activity() {
                 miniDurationTv.text = "00:00"
                 miniProgress.progress = 0
                 bindHeartIcon(miniFavBtn, false, th, sizeDp = 19)
-                miniFavBtn.isEnabled = false
-                miniFavBtn.alpha = 0.38f
-                miniNextBtn.isEnabled = false
-                miniNextBtn.alpha = 0.38f
+                for (v in listOf(miniFavBtn, miniPrevBtn, miniNextBtn, miniLyricBtn, miniSpeedBtn)) { v.isEnabled = false; v.alpha = 0.38f }
+                miniLyricBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.LYRICS, th.text2, dp(18)))
+                miniSpeedBtn.text = "1.0x"; miniSpeedBtn.setTextColor(th.text2)
+                syncLoopSleep()
                 miniPlayBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, th.accentFg, dp(17)))
                 miniPlayBtn.isEnabled = canPlay
                 miniPlayBtn.alpha = if (canPlay) 1f else 0.38f
@@ -4160,7 +4205,8 @@ class PlayerActivity : Activity() {
             return
         }
         val isFav = isTrackFavorited(track)
-        val visualSig = "${track.key}|${track.pic}|${track.isLive}|${eng.isPlaying}|${eng.isBuffering}|$isFav|${th.id}"
+        val hasLrc = track.supportsLyrics && eng.lyrics.isNotEmpty()
+        val visualSig = "${track.key}|${track.pic}|${track.isLive}|${eng.isPlaying}|${eng.isBuffering}|$isFav|$mode|${eng.playbackSpeed}|$sleepMins|$hasLrc|${th.id}"
         if (visualSig != lastMiniVisualSig) {
             miniPlayBtn.isEnabled = true
             miniPlayBtn.alpha = 1f
@@ -4171,10 +4217,15 @@ class PlayerActivity : Activity() {
             miniSub.setTextColor(th.text2)
             miniLiveBadge.visibility = if (track.isLive) View.VISIBLE else View.GONE
             miniProgressRow.visibility = if (track.isLive) View.GONE else View.VISIBLE
-            miniFavBtn.isEnabled = true
-            miniFavBtn.alpha = 1f
-            miniNextBtn.isEnabled = true
-            miniNextBtn.alpha = 1f
+            for (v in listOf(miniFavBtn, miniPrevBtn, miniNextBtn)) { v.isEnabled = true; v.alpha = 1f }
+            syncLoopSleep()
+            miniSpeedBtn.text = if (track.isLive) "1.0x" else formatSpeed(eng.playbackSpeed)
+            miniSpeedBtn.isEnabled = !track.isLive
+            miniSpeedBtn.alpha = if (track.isLive) 0.38f else 1f
+            miniSpeedBtn.setTextColor(if (!track.isLive && kotlin.math.abs(eng.playbackSpeed - 1.0f) > 0.05f) th.accent else th.text2)
+            miniLyricBtn.isEnabled = track.supportsLyrics
+            miniLyricBtn.alpha = if (track.supportsLyrics) 1f else 0.38f
+            miniLyricBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.LYRICS, if (hasLrc) th.accent else th.text2, dp(18)))
             bindHeartIcon(miniFavBtn, isFav, th, sizeDp = 19)
             val showPause = eng.isPlaying || eng.isBuffering
             miniPlayBtn.setImageDrawable(

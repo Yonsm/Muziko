@@ -11,7 +11,7 @@ object MuzikoIcons {
         PLAY, PAUSE, PREV, NEXT, HEART_OUTLINE, HEART_FILLED, FILTER, BRAND,
         CROWN, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, CHECK, INFO, BACK,
         CLOSE, PLUS, QUEUE, MODE_LIST, MODE_SINGLE, MODE_SHUFFLE, MODE_ORDER, SPEED, SLEEP,
-        PLAYLIST_ADD, DRAG_HANDLE, CLOCK
+        PLAYLIST_ADD, DRAG_HANDLE, CLOCK, LYRICS
     }
 
     fun drawable(kind: Kind, color: Int, sizePx: Int, strokeWidthPx: Float = sizePx * 0.082f): Drawable =
@@ -110,6 +110,7 @@ object MuzikoIcons {
                 Kind.PLAYLIST_ADD -> { c.drawLine(6.5f, 5.5f, 6.5f, 12.5f, sp); c.drawLine(3f, 9f, 10f, 9f, sp); c.drawLine(14f, 6f, 21f, 6f, sp); c.drawLine(14f, 12f, 21f, 12f, sp); c.drawLine(3f, 18f, 21f, 18f, sp) }
                 Kind.DRAG_HANDLE -> { c.drawLine(5.5f, 8f, 18.5f, 8f, sp); c.drawLine(5.5f, 12f, 18.5f, 12f, sp); c.drawLine(5.5f, 16f, 18.5f, 16f, sp) }
                 Kind.CLOCK -> { c.drawCircle(12f, 12f, 8.5f, sp); c.drawLine(12f, 7.5f, 12f, 12.2f, sp); c.drawLine(12f, 12.2f, 15.2f, 14.2f, sp) }
+                Kind.LYRICS -> { c.drawRoundRect(RectF(3f, 5f, 21f, 19f), 3f, 3f, sp); c.drawLine(7f, 15f, 11f, 15f, sp); c.drawLine(13f, 15f, 17f, 15f, sp) }
             }
             c.restore()
         }
