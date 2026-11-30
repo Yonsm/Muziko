@@ -1,6 +1,6 @@
-# Web 端设计语言与组件规范
+# 设计语言、全端图标与组件规范
 
-> 适用范围：内嵌 Web PWA（`server/web/index.htm`），零框架单文件实现。  
+> 适用范围：内嵌 Web PWA（`server/web/index.htm`）设计体系与全 5 端（Web / Apple / Android / Linux / Windows）24×24 图标规范。  
 > 配套文档：[产品定位与设计原则](./PRODUCT.md) · [架构总览](./ARCHITECT.md) · [数据与接口规范](./CONTRACT.md) · [音源配置](./SOURCE.md) · [插件与扩展](./PLUGIN.md) · [安全说明](./SECURITY.md)
 
 ## 一、设计语言与主题体系
@@ -60,9 +60,15 @@ Web 端遵循 Apple Music 风格的极简建筑质感：浅色主题克制通透
 | `.menu-item` | `height: 34px`、`border-radius: var(--r-sm)`、左对齐无边框 | 弹出菜单（`.menu-pop`）内选项 |
 | `.chip` / `.src-btn` / `.sheet-seg-btn` / `.qual-btn` | `40px` / `40px`（栏内） / `34px` / `var(--btn-h-sm)` | 筛选胶囊与分段切换控件 |
 
+### 3. 全端统一 24×24 图标规范
+
+- **唯一蓝本**：以 `server/web/index.htm` 顶部隐藏 `<svg>` Sprite 中的 35 枚 `<symbol id="i-...">` 为唯一视觉与语义真相；主体统一收敛在 `24×24` 视口内 `3..21` 光学安全盒，线框统一圆头圆角（`round`），常规线宽 `1.85`、小图标（`<=15px`）`2.0`、激活态 `2.05`，实心媒控（`▶ / ⏸ / ⏮ / ⏭`）采用微圆角几何与视觉重心补偿。
+- **Web 端尺寸盒**：顶栏胶囊 `14px`、搜索框 `16px`、Dock 主排 `18px`（主播放键 `20px`、静音小键 `16px`）、底部 Tab `20px`、播放页大媒控 `22px`（大播放键 `24px`）；所有动态状态切换（静音、收藏、播放模式、封面占位）均就地更新 `<use href>` 或 `.ico-fill`，零 `innerHTML` 重建。
+- **跨端落地**：Android（`MuzikoIcons.kt` `EnumMap` 静态 `Path` 缓存）、Apple（`MuzikoSymbolView` 混合原生 SF Symbols + 24×24 自绘矢量）、Linux（`GResource` 内置 29 枚 `mz-*-symbolic.svg`）、Windows（`IconRenderer` 托管 Direct2D `ID2D1PathGeometry` 缓存）均遵循同一套几何语义与零每帧分配原则。
+
 ## 三、交互与响应式约定
 
-- **统一微交互**：所有文字按钮与四宫格工具键按压态统一 `transform: scale(0.97)`，图标按钮统一 `scale(0.94)`，禁用态统一 `opacity: 0.45; cursor: not-allowed; pointer-events: none`。
+- **统一微交互与性能约定**：所有文字按钮与四宫格工具键按压态统一 `transform: scale(0.97)`，图标按钮统一 `scale(0.94)`，禁用态统一 `opacity: 0.45; cursor: not-allowed; pointer-events: none`；顶栏滚动与悬浮 Dock 统一 `92%` 高不透明表面 + 1px 细描边（不做实时 `backdrop-filter` 毛玻璃）；播放态（`body.audio-playing`）联动列表 EQ 暂停定格与播放页封面 `transform` 呼吸微缩（`0.94 ↔ 1`）；桌面端进度/音量滑块静默隐藏圆点并在悬停父行容器时弹出。
 - **键盘导航**：仅在 `html.kbd-nav` 生效时展示 `:focus-visible` 强调色外描边，鼠标/触控点击不留焦点框。
 - **触控与窄屏适配**：
   - `@media (hover: none)` 下 `--btn-h-sm` 自动放宽至 `32px`，保证移动端小按钮可点面积。
