@@ -609,7 +609,7 @@ private struct OnlineMusicView: View {
                                     if store.boardLoadingMore {
                                         ProgressView().controlSize(.small)
                                     } else {
-                                        Text(tr("加载更多榜单曲目（已载 \(activeTracks.count) 首）", "Load more (\(activeTracks.count) loaded)"))
+                                        Text(tr("加载更多", "Load more"))
                                             .font(.caption.weight(.medium))
                                             .foregroundStyle(pal.text)
                                     }
@@ -794,7 +794,7 @@ private struct LocalLibraryView: View {
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
                     .padding(.horizontal, 16)
 
-                    if store.localTracks.count < store.localTotal {
+                    if store.localRemaining > 0 {
                         HStack {
                             Spacer()
                             Button {
@@ -803,7 +803,7 @@ private struct LocalLibraryView: View {
                                 if store.localLoadingMore {
                                     ProgressView().controlSize(.small)
                                 } else {
-                                    Text(tr("加载更多（已载 \(store.localTracks.count) / 共 \(store.localTotal) 首）", "Load more (\(store.localTracks.count) / \(store.localTotal))"))
+                                    Text(tr("加载更多（剩余 \(store.localRemaining) 首）", "Load more (\(store.localRemaining) left)"))
                                         .font(.caption.weight(.medium))
                                         .foregroundStyle(pal.text)
                                 }

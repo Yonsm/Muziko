@@ -1208,8 +1208,8 @@ struct MainShellView: View {
                 }
             }
 
-            if store.localTracks.count < store.localTotal {
-                loadMoreButton(tr("继续加载（剩余 \(store.localTotal - store.localTracks.count) 首）", "Load more (\(store.localTotal - store.localTracks.count) left)"), isLoading: store.localLoadingMore) {
+            if store.localRemaining > 0 {
+                loadMoreButton(tr("加载更多（剩余 \(store.localRemaining) 首）", "Load more (\(store.localRemaining) left)"), isLoading: store.localLoadingMore) {
                     Task { await store.loadLocalPage(reset: false) }
                 }
             }

@@ -98,6 +98,9 @@ public final class AppState: ObservableObject {
     private var downloadTask: Task<Void, Never>? = nil
 
     public let localPageSize: Int = 100
+    private var boardRawOffset: Int = 0
+    private var localRawOffset: Int = 0
+    public var localRemaining: Int { max(0, localTotal - localRawOffset) }
     public let player: PlaybackManager
     private let client: MuzikoClient
     private let userStore: UserStore
@@ -326,6 +329,7 @@ public final class AppState: ObservableObject {
         guard !trimmed.isEmpty else { return }
         localTracks = []
         localTotal = 0
+        localRawOffset = 0
         localServerDirs = []
         selectedLocalDir = ""
         localQuery = ""
@@ -552,7 +556,7 @@ public final class AppState: ObservableObject {
     }
 
     private func resetRemoteTabCaches() {
-        boards = []; activeBoardID = ""; boardTracks = []; boardHasMore = false; boardLoadingMore = false; searchTracks = []; onlineSearchMode = false; onlineError = nil
+        boards = []; activeBoardID = ""; boardTracks = []; boardRawOffset = 0; boardHasMore = false; boardLoadingMore = false; searchTracks = []; onlineSearchMode = false; onlineError = nil
         podcastFeeds = []; selectedPodcastFeed = nil; podcastEpisodes = []; podcastBoards = []; activePodcastGenre = ""; podcastSearchMode = false; podcastSearchResults = []; podcastError = nil
         radios = []; radioBoards = []; activeRadioBoard = "hot"; radioCountries = []; radioSearchMode = false; radioSearchResults = []; radioError = nil; vips = []
     }
@@ -565,7 +569,7 @@ public final class AppState: ObservableObject {
         do {
             try await client.setRemote(url: trimmed)
             remoteOfflineError = nil
-            localTracks = []; localTotal = 0; localServerDirs = []; localDirCounts = [:]; selectedLocalDir = ""; localQuery = ""; localLoadingMore = false; localError = nil
+            localTracks = []; localTotal = 0; localRawOffset = 0; localServerDirs = []; localDirCounts = [:]; selectedLocalDir = ""; localQuery = ""; localLoadingMore = false; localError = nil
             resetRemoteTabCaches()
             await CoverImageCache.shared.clearAll()
             await refreshAll(initialTab: lastTab)
@@ -622,7 +626,8 @@ public final class AppState: ObservableObject {
                         activeBoardID = targetBoard.id
                         onlineSearchMode = false
                         boardTracks = res.tracks
-                        boardHasMore = res.hasMore
+                        boardRawOffset = res.tracks.count
+                        boardHasMore = res.hasMore && boardRawOffset < 500
                         onlineError = nil
                     } else if boardTracks.isEmpty || activeBoardID != targetBoard.id {
                         await loadBoard(targetBoard.id)
@@ -658,13 +663,13 @@ public final class AppState: ObservableObject {
     public func loadLocalPage(reset: Bool, dir: String? = nil, query: String? = nil) async -> Bool {
         if let dir { selectedLocalDir = dir }
         if let query { localQuery = query }
-        if !reset && (localLoadingMore || localTracks.count >= localTotal) { return false }
+        if !reset && (localLoadingMore || localRawOffset >= localTotal) { return false }
 
         localQuerySeq += 1
         let seq = localQuerySeq
         let targetDir = selectedLocalDir
         let targetQuery = localQuery
-        let offset = reset ? 0 : localTracks.count
+        let offset = reset ? 0 : localRawOffset
         let needDirs = reset && localServerDirs.isEmpty
         localLoadingMore = true
         if reset { localError = nil }
@@ -690,11 +695,14 @@ public final class AppState: ObservableObject {
             if !res.dirs.isEmpty && localServerDirs != res.dirs { localServerDirs = res.dirs }
             if !res.dirCounts.isEmpty && localDirCounts != res.dirCounts { localDirCounts = res.dirCounts }
             if reset {
+                localRawOffset = res.tracks.count
                 if localTracks != res.tracks { localTracks = res.tracks }
             } else {
                 let existing = Set(localTracks.map(\.key))
                 let fresh = res.tracks.filter { !existing.contains($0.key) }
                 if !fresh.isEmpty { localTracks.append(contentsOf: fresh) }
+                localRawOffset += res.tracks.count
+                if res.tracks.isEmpty { localTotal = localRawOffset }
             }
             if res.scanning { scheduleLocalRefresh() }
             return false
@@ -791,8 +799,10 @@ public final class AppState: ObservableObject {
             let res = try await client.fetchBoardTracksPage(boardID: boardID, limit: 30, offset: 0)
             guard seq == onlineQuerySeq, !Task.isCancelled else { return }
             onlineLoading = false
+            boardRawOffset = res.tracks.count
             if boardTracks != res.tracks { boardTracks = res.tracks }
-            if boardHasMore != res.hasMore { boardHasMore = res.hasMore }
+            let hasMore = res.hasMore && boardRawOffset < 500
+            if boardHasMore != hasMore { boardHasMore = hasMore }
         } catch {
             guard seq == onlineQuerySeq, !Task.isCancelled else { return }
             onlineLoading = false
@@ -804,10 +814,10 @@ public final class AppState: ObservableObject {
     }
 
     public func loadMoreBoard() async {
-        guard !onlineSearchMode, boardHasMore, !boardLoadingMore, !activeBoardID.isEmpty, boardTracks.count < 500 else { return }
+        guard !onlineSearchMode, boardHasMore, !boardLoadingMore, !activeBoardID.isEmpty, boardRawOffset < 500 else { return }
         let seq = onlineQuerySeq
         let bid = activeBoardID
-        let offset = boardTracks.count
+        let offset = boardRawOffset
         boardLoadingMore = true
         do {
             let res = try await client.fetchBoardTracksPage(boardID: bid, limit: 30, offset: offset)
@@ -816,7 +826,8 @@ public final class AppState: ObservableObject {
             let existing = Set(boardTracks.map(\.key))
             let fresh = res.tracks.filter { !existing.contains($0.key) }
             boardTracks.append(contentsOf: fresh)
-            boardHasMore = !fresh.isEmpty && boardTracks.count < 500 && res.hasMore
+            boardRawOffset += res.tracks.count
+            boardHasMore = !res.tracks.isEmpty && boardRawOffset < 500 && res.hasMore
         } catch {
             guard seq == onlineQuerySeq, !Task.isCancelled else { return }
             boardLoadingMore = false

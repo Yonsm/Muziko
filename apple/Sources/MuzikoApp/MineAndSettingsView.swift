@@ -591,17 +591,10 @@ public struct AppleVIPSheet: View {
         .preferredColorScheme(store.resolvedPreferredColorScheme)
         .tint(pal.accent)
         #if os(macOS)
-        .frame(width: 520, height: macOSSheetHeight)
+        .frame(width: 520)
+        .fixedSize(horizontal: false, vertical: true)
         #endif
     }
-
-    #if os(macOS)
-    private var macOSSheetHeight: CGFloat {
-        if currentQrMeta != nil { return 430 }
-        if currentMeta != nil { return 360 }
-        return min(580, max(280, CGFloat(158 + activePlatforms.count * 64)))
-    }
-    #endif
 
     @ViewBuilder
     private func vipScrollBody(vipMap: [String: VIPStatus]) -> some View {
