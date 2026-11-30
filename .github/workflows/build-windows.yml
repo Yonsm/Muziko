@@ -27,12 +27,12 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           fetch-tags: true
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: server/go.mod
           cache: false
@@ -45,52 +45,11 @@ jobs:
           gcc --version | Select-Object -First 1
           cmake --version | Select-Object -First 1
 
-      - name: Resolve version
-        id: version
+      - name: Build & package Windows desktop
+        shell: bash
         env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          $resolved = bash version.sh $env:INPUT_VERSION
-          if ($LASTEXITCODE -ne 0) {
-            throw "版本号解析失败 (exit $LASTEXITCODE)"
-          }
-          $version = "$resolved".Trim()
-          if ([string]::IsNullOrEmpty($version)) {
-            throw "版本号为空"
-          }
-          Write-Host "Version: $version"
-          "VERSION=$version" >> $env:GITHUB_ENV
-
-      - name: Build Go C-ABI library (no_svr, amd64)
-        run: |
-          New-Item -ItemType Directory -Force -Path windows/lib | Out-Null
-          $env:CGO_ENABLED = "1"
-          $env:GOOS = "windows"
-          $env:GOARCH = "amd64"
-          $env:CC = "gcc"
-          $buildTime = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-          Push-Location server
-          try {
-            go build -trimpath -tags no_svr `
-              -ldflags="-s -w -buildid= -X 'muziko/config.Version=$env:VERSION' -X 'muziko/config.BuildTime=$buildTime'" `
-              -buildmode=c-shared `
-              -o ../windows/lib/muziko.dll ./cmd/muziko-capi
-          } finally {
-            Pop-Location
-          }
-          if (!(Test-Path windows/lib/muziko.dll)) {
-            throw "muziko.dll build failed"
-          }
-          Get-Item windows/lib/muziko.dll | Select-Object Name, Length
-
-      - name: Build Win32 + Direct2D GUI (CMake + MSVC x64)
-        run: |
-          cmake -S windows -B windows/build -G "Visual Studio 17 2022" -A x64 "-DMUZIKO_VERSION=$env:VERSION"
-          cmake --build windows/build --config Release --parallel
-          if (!(Test-Path windows/build/Release/muziko-desktop.exe)) {
-            throw "muziko-desktop.exe build failed"
-          }
-          Get-Item windows/build/Release/muziko-desktop.exe | Select-Object Name, Length
+          MUZIKO_VERSION: ${{ inputs.version }}
+        run: bash windows/build.sh
 
       - name: Verify PE architecture & C-ABI exports
         shell: cmd
@@ -109,35 +68,8 @@ jobs:
           findstr /C:"MuzikoFreeString" windows\build\exports.txt || exit /b 1
           echo PE architecture and required C exports verified.
 
-      - name: Package portable bundle & checksums
-        run: |
-          $stage = "dist/muziko-windows-amd64"
-          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stage
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-
-          Copy-Item windows/build/Release/muziko-desktop.exe $stage/
-          Copy-Item windows/lib/muziko.dll $stage/
-          Copy-Item windows/README.md "$stage/README.txt"
-
-          $hashes = @()
-          foreach ($f in @("muziko-desktop.exe", "muziko.dll")) {
-            $h = (Get-FileHash -Algorithm SHA256 "$stage/$f").Hash.ToLower()
-            $hashes += "$h  $f"
-          }
-          $hashes | Set-Content -Encoding utf8 "$stage/SHA256SUMS.txt"
-
-          $zipName = "muziko-windows-amd64-$env:VERSION.zip"
-          $zipPath = "dist/$zipName"
-          Remove-Item -Force -ErrorAction SilentlyContinue $zipPath
-          Compress-Archive -Path "$stage/*" -DestinationPath $zipPath
-
-          $zipHash = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLower()
-          "$zipHash  $zipName" | Add-Content -Encoding utf8 "$stage/SHA256SUMS.txt"
-          Get-Content "$stage/SHA256SUMS.txt"
-          Get-Item $zipPath | Select-Object Name, Length
-
       - name: Upload portable package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: muziko-windows-amd64
           path: |
