@@ -6727,6 +6727,8 @@
   }
   const playPrev = () => {
     if (!state.queue.length) return;
+    const cur = currentTrack();
+    if (cur && !isLiveTrack(cur) && audio.currentTime > 5 && Number.isFinite(audio.duration) && audio.duration > 0) { seekPlayback(0); return; }
     const mode = PLAY_MODES[state.playModeIdx].id;
     if (mode === 'shuffle' && state.queue.length > 1) {
       let r = state.current;
@@ -7139,8 +7141,7 @@
     // 焦点在按钮/链接上时保留空格与回车的原生激活。
     if ((tag === 'BUTTON' || tag === 'A') && (e.code === 'Space' || e.key === 'Enter')) return;
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
-    else if (e.key === 'ArrowRight') { seekBy(5); }
-    else if (e.key === 'ArrowLeft') { seekBy(-5); }
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const cur = currentTrack(); seekBy((e.key === 'ArrowRight' ? 1 : -1) * (cur && cur.kind === 'podcast' ? 15 : 5)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setVolumeUI(+(audio.volume + 0.05).toFixed(2)); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); setVolumeUI(+(audio.volume - 0.05).toFixed(2)); }
     else if (e.key === 'm' || e.key === 'M') { setVolumeUI(audio.volume > 0 ? 0 : lastNonZeroVol); }
