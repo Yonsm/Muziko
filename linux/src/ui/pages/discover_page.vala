@@ -56,6 +56,7 @@ namespace Muziko {
             search_entry.placeholder_text = "歌曲或歌手";
             search_entry.hexpand = true;
             search_entry.add_css_class ("mz-search-entry");
+            search_entry.search_changed.connect (() => { if (search_entry.text.length == 0 && in_search_mode) show_board_for_source (); });
             search_entry.activate.connect (trigger_search);
 
             var btn_search = new Gtk.Button.with_label ("搜索");
@@ -248,7 +249,6 @@ namespace Muziko {
         private void render_board_chips () {
             var items = new GenericArray<ChipItem> ();
             if (in_search_mode) {
-                items.add (new ChipItem ("__back__", "← 返回榜单", false));
                 items.add (new ChipItem ("__search__", @"搜索结果 · $(current_tracks.length)", true));
             }
             var boards = filtered_boards ();
@@ -261,13 +261,6 @@ namespace Muziko {
 
         private void on_board_chip_clicked (string id) {
             if (id == "__search__") return;
-            if (id == "__back__") {
-                search_entry.text = "";
-                in_search_mode = false;
-                show_board_for_source ();
-                return;
-            }
-            in_search_mode = false;
             saved_board_by_src.insert (active_source, id);
             load_board (id);
         }
@@ -298,6 +291,7 @@ namespace Muziko {
         }
 
         private void load_board (string board_id) {
+            if (in_search_mode) { in_search_mode = false; search_entry.text = ""; }
             req_seq++;
             uint seq = req_seq;
             active_board_id = board_id;
