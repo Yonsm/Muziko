@@ -1417,7 +1417,7 @@
   [data-theme="obsidian"] .acc-row.st-untested, [data-theme="slate"] .acc-row.st-untested { --st: #60a5fa; --st-bg: rgba(96, 165, 250, 0.18); }
   [data-theme="obsidian"] .acc-row.st-valid,    [data-theme="slate"] .acc-row.st-valid    { --st: #4ade80; --st-bg: rgba(74, 222, 128, 0.18); }
   [data-theme="obsidian"] .acc-row.st-invalid,  [data-theme="slate"] .acc-row.st-invalid  { --st: #f87171; --st-bg: rgba(248, 113, 113, 0.18); }
-  .vip-dot { width: 42px; height: 42px; border-radius: 12px; background: var(--st-bg, var(--divider)); color: var(--st, var(--text-3)); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 750; flex-shrink: 0; transition: background-color 0.2s, color 0.2s; }
+  .vip-dot { width: 42px; height: 42px; border-radius: 12px; background: var(--st-bg, var(--divider)); color: var(--st, var(--text-3)); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 750; line-height: 1.2; text-align: center; white-space: pre-line; flex-shrink: 0; transition: background-color 0.2s, color 0.2s; } .vip-dot.stamp { font-size: 11px; letter-spacing: 0.6px; }
   .acc-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
   .acc-row:not(.st-none) .acc-main::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--st); flex-shrink: 0; }
   .acc-sub { min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.35; color: var(--st, var(--text-3)); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; word-break: break-word; }
@@ -1623,7 +1623,7 @@
       <div class="brand-mark" aria-hidden="true"><svg class="ico" width="20" height="20"><use href="#i-chev-l"/></svg></div>
       <span class="brand-title" id="podcastHeaderTitle"></span>
     </div>
-    <span class="brand-sub" id="brandSub" data-en="Solo joy? Shared joy.">独乐乐 · 不如众乐乐</span>
+    <span class="brand-sub" id="brandSub" data-en="One World · One Rhythm">独乐乐 · 不如众乐乐</span>
     <div class="header-right">
       <div class="header-actions" id="headerActions"></div>
     </div>
@@ -1684,7 +1684,7 @@
   <!-- 3. 播客 -->
   <section class="panel" id="panel-podcast">
     <div class="section-head">
-      <h1 class="section-title" data-en="Podcasts">播客</h1>
+      <h1 class="section-title" data-en="Podcast">播客</h1>
       <div class="section-head-right">
         <button type="button" class="btn btn-secondary" id="podcastUnheard" style="display:none" title="只看未听" data-en-title="Unheard only"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-filter"/></svg><span data-en="Unheard">未听</span></button>
         <button type="button" class="btn btn-secondary" id="podcastFav" style="display:none" title="收藏频道" data-en-title="Favorite channel"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-heart"/></svg><span data-en="Favorite">收藏</span></button>
@@ -1845,7 +1845,7 @@
           </div>
           <div class="now-meta">
             <div class="now-title" id="nowTitle" data-en="Not Playing">未在播放</div>
-            <div class="now-sub" id="nowSub" data-en="Solo joy? Shared joy.">独乐乐 · 不如众乐乐</div>
+            <div class="now-sub" id="nowSub" data-en="One World · One Rhythm">独乐乐 · 不如众乐乐</div>
           </div>
         </div>
         <div class="transport">
@@ -1872,7 +1872,7 @@
     <nav class="tabbar" aria-label="主导航" data-en-aria="Main navigation">
       <button class="tab-btn" data-tab="library"><svg aria-hidden="true" class="ico" width="20" height="20"><use href="#i-music"/></svg><span data-en="Library">曲库</span></button>
       <button class="tab-btn" data-tab="online"><svg aria-hidden="true" class="ico" width="20" height="20"><use href="#i-globe"/></svg><span data-en="Discover">发现</span></button>
-      <button class="tab-btn" data-tab="podcast"><svg aria-hidden="true" class="ico" width="20" height="20"><use href="#i-podcast"/></svg><span data-en="Podcasts">播客</span></button>
+      <button class="tab-btn" data-tab="podcast"><svg aria-hidden="true" class="ico" width="20" height="20"><use href="#i-podcast"/></svg><span data-en="Podcast">播客</span></button>
       <button class="tab-btn" data-tab="radio"><svg aria-hidden="true" class="ico" width="20" height="20"><use href="#i-radio"/></svg><span data-en="Radio">电台</span></button>
       <button class="tab-btn" data-tab="mine"><svg aria-hidden="true" class="ico" width="20" height="20"><use href="#i-heart"/></svg><span data-en="Mine">我的</span></button>
     </nav>
@@ -1939,7 +1939,7 @@
       <div class="about-brand">
         <span class="brand-mark about-mark" aria-hidden="true"><svg class="ico ico-fill" width="22" height="22"><use href="#i-brand"/></svg></span>
         <span class="about-name" id="coreModalTitle" data-en="Muziko">众乐乐</span>
-        <span class="about-tagline" id="aboutTagline" data-en="Solo joy? Shared joy.">独乐乐 · 不如众乐乐</span>
+        <span class="about-tagline" id="aboutTagline" data-en="One World · One Rhythm">独乐乐 · 不如众乐乐</span>
       </div>
       <button type="button" class="icon-btn" id="btnCoreClose" data-close title="关闭"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-close"/></svg></button>
     </div>
@@ -2536,7 +2536,7 @@
   }
 
   function idleSubtitle() {
-    return tr('独乐乐 · 不如众乐乐', 'Solo joy? Shared joy.');
+    return tr('独乐乐 · 不如众乐乐', 'One World · One Rhythm');
   }
 
   function currentTrack() {
@@ -3264,8 +3264,8 @@
     try {
       const payload = playlistItemPayload(item);
       payload.savedAt = Math.floor(Date.now() / 1000);
-      const plId = item.kind === 'podcast' ? 'podcasts' : 'fav';
-      const added = toggleBuiltinPlaylist(plId, payload, (x) => (plId !== 'podcasts' || x.kind === 'podcast') && itemKey(x) === payload.key);
+      const plId = item.kind === 'podcast' ? 'podcast' : 'fav';
+      const added = toggleBuiltinPlaylist(plId, payload, (x) => (plId !== 'podcast' || x.kind === 'podcast') && itemKey(x) === payload.key);
       showToast(added ? tr('已收藏：', 'Added to favorites: ') + item.title : tr('已取消收藏', 'Removed from favorites'));
     } catch (err) { showToast(err.message, true); return; }
     await loadFavoritesAndHistory();
@@ -3284,7 +3284,7 @@
     if (tab === 'radio') return visibleRadioList();
     if (tab === 'mine') {
       const list = currentMineList();
-      return state.mineId === 'podcasts' ? list.filter((x) => x && x.kind === 'podcast') : list;
+      return state.mineId === 'podcast' ? list.filter((x) => x && x.kind === 'podcast') : list;
     }
     return [];
   }
@@ -3293,7 +3293,7 @@
       const feeds = filteredPodcastList();
       return feeds.length ? feeds[0] : null;
     }
-    if (state.activeTab === 'mine' && state.mineId === 'podcasts') {
+    if (state.activeTab === 'mine' && state.mineId === 'podcast') {
       const subs = podcastSubs();
       return subs.length ? subs[0] : null;
     }
@@ -3789,7 +3789,7 @@
 
   const PODCAST_HIST_KEY = 'podcast_hist';
   function podcastSubs() {
-    return builtinPlaylistItems('podcasts').filter((f) => f && f.kind !== 'podcast' && f.url && (f.name || f.title)).map((f) => ({
+    return builtinPlaylistItems('podcast').filter((f) => f && f.kind !== 'podcast' && f.url && (f.name || f.title)).map((f) => ({
       id: f.id || '', name: f.name || f.title, category: f.category || '', url: f.url, pic: f.pic || '',
     }));
   }
@@ -3798,7 +3798,7 @@
     if (!f || !f.url) return false;
     try {
       const name = f.name || f.title || f.url;
-      const added = toggleBuiltinPlaylist('podcasts', { name, title: name, category: f.category || '', url: f.url, pic: f.pic || '' }, (x) => x.kind !== 'podcast' && x.url === f.url);
+      const added = toggleBuiltinPlaylist('podcast', { name, title: name, category: f.category || '', url: f.url, pic: f.pic || '' }, (x) => x.kind !== 'podcast' && x.url === f.url);
       loadFavoritesAndHistory();
       renderPodcastNav();
       if (state.podcastView !== 'episodes') renderPodcastFeedList();
@@ -3843,6 +3843,7 @@
       document.addEventListener('click', (e) => { if (regionPopEl.classList.contains('open') && !regionPopEl.contains(e.target) && (!regionPopAnchor || !regionPopAnchor.contains(e.target))) closeRegionPopover(); });
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && regionPopEl.classList.contains('open')) { closeRegionPopover(); e.preventDefault(); e.stopPropagation(); } });
       window.addEventListener('scroll', (e) => { if (regionPopEl.classList.contains('open') && e.target !== regionPopEl) closeRegionPopover(); }, { passive: true });
+      window.addEventListener('resize', () => { if (regionPopEl.classList.contains('open')) closeRegionPopover(); }, { passive: true });
     }
     if (regionPopAnchor && regionPopAnchor !== anchor) regionPopAnchor.classList.remove('open');
     regionPopAnchor = anchor;
@@ -4251,15 +4252,15 @@
     renderPodcastFeedList();
     window.scrollTo(0, 0);
   }
-  async function loadPodcastEpisodes(feed, autoplay, session) {
+  async function loadPodcastEpisodes(feed, autoplay, session, enterPage = true) {
     const reqSession = typeof session === 'number' ? session : podcastSessionSeq;
     if (podcastRequest) podcastRequest.abort();
     const request = podcastRequest = new AbortController();
     state.podcastEpisodes = [];
-    setListLoading($('podcastList'), true);
+    if (enterPage) setListLoading($('podcastList'), true);
     try {
       const data = await rpc('podcast', { url: feed.url, name: feed.name || '' }, request.signal, getApiTimeoutMs());
-      if (request !== podcastRequest || reqSession !== podcastSessionSeq || state.podcastView !== 'episodes') return;
+      if (request !== podcastRequest || reqSession !== podcastSessionSeq || (enterPage && state.podcastView !== 'episodes')) return;
       const podSrc = feed && feed.id === 'sub' ? 'my' : (state.podcastSourceFilter || (state.podcastSources && state.podcastSources[0]) || '');
       const podCountry = (podSrc && podSrc === feedRegionId('podcast')) ? (state.podcastCountry || 'cn') : '';
       state.podcastEpisodes = (data.episodes || []).map((ep) => {
@@ -4274,16 +4275,18 @@
       if (!state.podcastEpisodes.length) {
         state.podcastList = state.podcastList.filter((f) => f.url !== feed.url);
         state.podcastFeeds = state.podcastFeeds.filter((f) => f.url !== feed.url);
-        leavePodcast(); showToast(tr('该播客暂无内容，已隐藏', 'No episodes — hidden')); return;
+        if (enterPage) leavePodcast(); else if (state.activeTab === 'podcast') renderPodcastFeedList();
+        showToast(tr('该播客暂无内容，已隐藏', 'No episodes — hidden')); return;
       }
-      renderPodcastEpisodes();
+      if (enterPage) renderPodcastEpisodes();
       if (autoplay) {
-        const list = podcastEpisodesView();
+        const list = enterPage ? podcastEpisodesView() : state.podcastEpisodes;
         if (list.length) playFromList(list, pickPodcastResumeIndex(list));
       }
     } catch (err) {
-      if (request !== podcastRequest || reqSession !== podcastSessionSeq || state.podcastView !== 'episodes') return;
-      renderListError($('podcastList'), formatApiError(err, tr('节目加载', 'Episodes load')), true);
+      if (request !== podcastRequest || reqSession !== podcastSessionSeq || (enterPage && state.podcastView !== 'episodes')) return;
+      if (enterPage) renderListError($('podcastList'), formatApiError(err, tr('节目加载', 'Episodes load')), true);
+      else showToast(formatApiError(err, tr('节目加载', 'Episodes load')), true);
     }
   }
   async function loadPodcastBoard(genre) {
@@ -4329,8 +4332,8 @@
       if (data.mode === 'list') {
         const items = (data.list || []).map(normalizePodcastFeed).filter((f) => f.url);
         let n = 0;
-        items.forEach((f) => { if (!isPodcastSubscribed(f.url)) { toggleBuiltinPlaylist('podcasts', { name: f.name, title: f.name, category: f.category || '', url: f.url, pic: f.pic || '' }, (x) => x.kind !== 'podcast' && x.url === f.url); n++; } });
-        $('podcastDiscoverInput').value = ''; state.mineId = 'podcasts'; mineTabUserPicked = true; switchTab('mine');
+        items.forEach((f) => { if (!isPodcastSubscribed(f.url)) { toggleBuiltinPlaylist('podcast', { name: f.name, title: f.name, category: f.category || '', url: f.url, pic: f.pic || '' }, (x) => x.kind !== 'podcast' && x.url === f.url); n++; } });
+        $('podcastDiscoverInput').value = ''; state.mineId = 'podcast'; mineTabUserPicked = true; switchTab('mine');
         showToast(n ? tr('已导入 ' + n + ' 项到收藏', 'Imported ' + n + ' items') : tr('清单条目均已在收藏中', 'All items already saved'));
         return;
       }
@@ -4423,7 +4426,7 @@
     };
   }
   function radioSubs() {
-    return builtinPlaylistItems('radios').filter((r) => r && (r.url || r.directUrl || r.rawUrl) && (r.title || r.name)).map(normalizeRadioItem);
+    return builtinPlaylistItems('radio').filter((r) => r && (r.url || r.directUrl || r.rawUrl) && (r.title || r.name)).map(normalizeRadioItem);
   }
   function radioSubMatches(a, b) {
     if (!a || !b) return false;
@@ -4462,7 +4465,7 @@
     if (!r) return false;
     try {
       const entry = radioPlaylistEntry(r);
-      const added = toggleBuiltinPlaylist('radios', entry, (x) => radioSubMatches(x, r));
+      const added = toggleBuiltinPlaylist('radio', entry, (x) => radioSubMatches(x, r));
       loadFavoritesAndHistory();
       renderRadios();
       renderAllHighlights();
@@ -4652,14 +4655,14 @@
       const items = (data.list || []).map((r) => normalizeRadioItem(r, 'my')).filter((r) => r.url);
       if (data.mode === 'list') {
         let n = 0;
-        items.forEach((st) => { if (!isRadioSubscribed(st)) { toggleBuiltinPlaylist('radios', radioPlaylistEntry(st), (x) => radioSubMatches(x, st)); n++; } });
-        if ($('radioFilter')) $('radioFilter').value = ''; state.mineId = 'radios'; mineTabUserPicked = true; switchTab('mine');
+        items.forEach((st) => { if (!isRadioSubscribed(st)) { toggleBuiltinPlaylist('radio', radioPlaylistEntry(st), (x) => radioSubMatches(x, st)); n++; } });
+        if ($('radioFilter')) $('radioFilter').value = ''; state.mineId = 'radio'; mineTabUserPicked = true; switchTab('mine');
         showToast(n ? tr('已导入 ' + n + ' 项到收藏', 'Imported ' + n + ' items') : tr('清单条目均已在收藏中', 'All items already saved'));
         return;
       }
       if (data.mode === 'single' && items.length) {
         const st = items[0];
-        if (!isRadioSubscribed(st)) toggleBuiltinPlaylist('radios', radioPlaylistEntry(st), (x) => radioSubMatches(x, st));
+        if (!isRadioSubscribed(st)) toggleBuiltinPlaylist('radio', radioPlaylistEntry(st), (x) => radioSubMatches(x, st));
         loadFavoritesAndHistory();
         if ($('radioFilter')) $('radioFilter').value = '';
         const list = radioSubs();
@@ -4714,13 +4717,13 @@
   }
   const radioHist = historyStore(RADIO_HIST_KEY, 'radioFilter', (kw) => searchRadios(kw));
 
-  const BUILTIN_PL_IDS = ['fav', 'podcasts', 'radios'];
+  const BUILTIN_PL_IDS = ['fav', 'podcast', 'radio'];
   const isBuiltinPlaylist = (id) => BUILTIN_PL_IDS.includes(id);
   const isBuiltinMineId = (id) => isBuiltinPlaylist(id) || id === 'hist';
   function currentMineList() {
     if (state.mineId === 'hist') return state.history;
-    if (state.mineId === 'podcasts') return builtinPlaylistItems('podcasts');
-    if (state.mineId === 'radios') return radioSubs();
+    if (state.mineId === 'podcast') return builtinPlaylistItems('podcast');
+    if (state.mineId === 'radio') return radioSubs();
     const pl = state.playlists.find((p) => p.id === state.mineId);
     return pl ? (pl.items || []) : [];
   }
@@ -4836,13 +4839,13 @@
     if (isBuiltinMineId(id)) { try { saveLocalValue(MINE_TAB_KEY, id); } catch (_) {} }
   }
   function mineBuiltinEnabled(id) {
-    return (id !== 'podcasts' || hasSource('podcast')) && (id !== 'radios' || hasSource('radio'));
+    return (id !== 'podcast' || hasSource('podcast')) && (id !== 'radio' || hasSource('radio'));
   }
   function resolveMineDefaultMode() {
     const saved = loadMineTab();
     const countOf = (id) => id === 'hist' ? state.history.length : builtinPlaylistItems(id).length;
     if (mineBuiltinEnabled(saved) && countOf(saved) > 0) return saved;
-    for (const id of ['hist', 'fav', 'podcasts', 'radios']) { if (mineBuiltinEnabled(id) && countOf(id) > 0) return id; }
+    for (const id of ['hist', 'fav', 'podcast', 'radio']) { if (mineBuiltinEnabled(id) && countOf(id) > 0) return id; }
     return 'hist';
   }
   const syncMineArrows = arrowsFor('mineTabs', 'mineTabsLeft', 'mineTabsRight');
@@ -4861,8 +4864,8 @@
     const builtins = [
       ['hist', tr('最近播放', 'Recent'), 0],
       ['fav', tr('音乐收藏', 'Music'), builtinPlaylistItems('fav').length],
-      ['podcasts', tr('播客收藏', 'Podcasts'), builtinPlaylistItems('podcasts').length],
-      ['radios', tr('电台收藏', 'Radios'), builtinPlaylistItems('radios').length],
+      ['podcast', tr('播客收藏', 'Podcast'), builtinPlaylistItems('podcast').length],
+      ['radio', tr('电台收藏', 'Radio'), builtinPlaylistItems('radio').length],
     ].filter(([id]) => mineBuiltinEnabled(id));
     builtins.forEach(([id, label, n]) => addSeg(label + (n ? ' (' + n + ')' : ''), state.mineId === id, () => pick(id)));
     state.playlists.filter((pl) => !isBuiltinPlaylist(pl.id)).forEach((pl) => {
@@ -4900,8 +4903,8 @@
 
   function renderFavOrHist() {
     const list = currentMineList();
-    const isPod = state.mineId === 'podcasts';
-    const isRadio = state.mineId === 'radios';
+    const isPod = state.mineId === 'podcast';
+    const isRadio = state.mineId === 'radio';
     const podEps = isPod ? list.filter((x) => x && x.kind === 'podcast') : [];
     setActionVisible('btnDownloadMine', downloadableTracks(list).length > 0, canDownloadTracks() && !isPod && !isRadio);
     renderMineTabs();
@@ -5388,8 +5391,9 @@
       row.className = 'acc-row st-' + st;
       const meta = sourceMetaMap[a.platform] || {};
       const dot = document.createElement('div');
-      dot.className = 'vip-dot';
-      dot.textContent = (meta.short || vipLabel(a.platform)).slice(0, 2);
+      const lbl = meta.short || vipLabel(a.platform), stamp = /^[A-Za-z0-9]{3,4}$/.test(lbl);
+      dot.className = 'vip-dot' + (stamp ? ' stamp' : '');
+      dot.textContent = stamp ? lbl.slice(0, 2) + '\n' + lbl.slice(2) : lbl.slice(0, 2);
       const main = document.createElement('div');
       main.className = 'acc-main';
       const sub = document.createElement('div');
@@ -5416,7 +5420,7 @@
           btn.onclick = onClick;
           actions.appendChild(btn);
         };
-        if (meta.supportsQr) addAct(tr('扫码', 'QR'), () => showQrPanel(a.platform));
+        if (meta.supportsQr) addAct(tr('扫码', 'Scan'), () => showQrPanel(a.platform));
         else addAct(tr('输入', 'Input'), () => showManualPanel(a.platform));
         if (a.loggedIn) addAct(tr('退出', 'Sign out'), () => logoutVip(a.platform), 'btn-danger');
         row.appendChild(actions);
@@ -5556,7 +5560,7 @@
   function applyVipsList(list, skipOnlineRender) {
     if (Array.isArray(list)) state.vips = list;
     renderVipCard();
-    if ($('vipModal') && $('vipModal').classList.contains('open') && $('accList') && $('accList').style.display !== 'none') renderVipRows();
+    if (!skipOnlineRender && $('vipModal') && $('vipModal').classList.contains('open') && $('accList') && $('accList').style.display !== 'none') renderVipRows();
     const sig = JSON.stringify(state.vips.map((a) => [a.platform, a.loggedIn, a.tokenState || '', a.vipLabel || '']));
     if (vipsSignature !== null && vipsSignature !== sig) {
       if (!skipOnlineRender && hasSource('online') && (state.boardTracks.length || state.search.length)) renderOnlineList();
@@ -5593,11 +5597,11 @@
   };
   function ensureBuiltinPlaylists(list) {
     const out = Array.isArray(list) ? list.filter((p) => p && typeof p.id === 'string') : [];
-    const defs = [['fav', '音乐收藏'], ['podcasts', '播客收藏'], ['radios', '电台收藏']];
+    const defs = [['fav', '音乐收藏'], ['podcast', '播客收藏'], ['radio', '电台收藏']];
     defs.forEach(([id, name]) => {
       const existing = out.find((p) => p.id === id);
       if (!existing) out.push({ id, name, items: [], updatedAt: 0 });
-      else if (id === 'podcasts' && existing.name === '播客订阅') existing.name = name;
+      else if (id === 'podcast' && existing.name === '播客订阅') existing.name = name;
     });
     return out;
   }
@@ -6053,7 +6057,7 @@
     state.history = data.history;
     state.playlists = data.playlists;
     state.favKeys = new Set(builtinPlaylistItems('fav').map(itemKey));
-    state.podEpKeys = new Set(builtinPlaylistItems('podcasts').filter((x) => x && x.kind === 'podcast').map(itemKey));
+    state.podEpKeys = new Set(builtinPlaylistItems('podcast').filter((x) => x && x.kind === 'podcast').map(itemKey));
     state.progressMap = data.progress;
     if (!isBuiltinMineId(state.mineId) && !state.playlists.some((p) => p.id === state.mineId)) {
       mineTabUserPicked = false;
@@ -6607,7 +6611,7 @@
         return;
       }
       const feed = firstVisiblePodcastFeed();
-      if (feed) { enterPodcast(feed, true); return; }
+      if (feed) { loadPodcastEpisodes(feed, true, beginPodcastSession(), false); return; }
       if (pending()) pausePlayback();
       return;
     }
