@@ -38,6 +38,7 @@ namespace Muziko {
             ctrl.track_changed.connect (sync_playing_rows);
             ctrl.playback_state_changed.connect (sync_playing_rows);
             ctrl.personal_updated.connect (refresh);
+            ctrl.vips_changed.connect (refresh);
             refresh ();
         }
 
@@ -49,8 +50,8 @@ namespace Muziko {
             podcast_enabled = podcast;
             radio_enabled = radio;
             if ((mode == "podcasts" && !podcast_enabled) || (mode == "radios" && !radio_enabled)) {
-                mode = "fav";
-                controller.user_store.mine_tab = "fav";
+                mode = "hist";
+                controller.user_store.mine_tab = "hist";
             }
             refresh ();
         }

@@ -51,10 +51,11 @@ namespace Muziko {
             append (info);
 
             if (track.vip_tag.length > 0) {
+                bool unlocked = controller.is_vip_playable (track);
                 var vip = new Gtk.Label (track.vip_tag);
                 vip.valign = Gtk.Align.CENTER;
-                vip.add_css_class (track.vip_playable ? "mz-vip-on" : "mz-vip-off");
-                vip.tooltip_text = track.vip_playable ? "会员已解锁，可播放" : "需对应平台会员或数字专辑，当前可能无法播放";
+                vip.add_css_class (unlocked ? "mz-vip-on" : "mz-vip-off");
+                vip.tooltip_text = unlocked ? "会员已解锁，可播放" : "需对应平台会员或数字专辑，当前可能无法播放";
                 append (vip);
             }
 

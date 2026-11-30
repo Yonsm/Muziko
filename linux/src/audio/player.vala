@@ -20,6 +20,7 @@ namespace Muziko {
         public int active_lyric_idx { get; private set; default = -1; }
         public uint play_generation { get { return play_seq; } }
         public double volume { get { return user_store.volume; } }
+        public GenericArray<VIPStatus> vips { get; private set; default = new GenericArray<VIPStatus> (); }
 
         private Gst.Element? playbin = null;
         private uint play_seq = 0;
@@ -50,12 +51,31 @@ namespace Muziko {
         public signal void lyrics_updated ();
         public signal void queue_updated ();
         public signal void personal_updated ();
+        public signal void vips_changed ();
         public signal void volume_updated ();
         public signal void sleep_updated ();
         public signal void toast_requested (string message, bool is_error);
         public signal void raise_requested ();
         public signal void quit_requested ();
         public signal void open_now_playing_requested ();
+
+        public void update_vips (GenericArray<VIPStatus> list) {
+            vips = list;
+            vips_changed ();
+        }
+
+        public bool is_vip_playable (TrackItem track) {
+            if (track.source.length > 0 && track.vip_tag.length > 0) {
+                for (int i = 0; i < vips.length; i++) {
+                    var st = vips[i];
+                    if (st.platform == track.source) {
+                        return st.logged_in && st.token_state != "invalid" &&
+                            (track.vip_playable || track.vip_tag.ascii_casecmp ("VIP") == 0);
+                    }
+                }
+            }
+            return track.vip_playable;
+        }
 
         public PlaybackController (AppConfig cfg, UserStore store) {
             this.config = cfg;

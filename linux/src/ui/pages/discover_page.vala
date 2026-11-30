@@ -97,6 +97,7 @@ namespace Muziko {
                 render_search_history ();
                 render_tracks ();
             });
+            ctrl.vips_changed.connect (render_tracks);
 
             render_search_history ();
         }

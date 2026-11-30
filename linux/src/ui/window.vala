@@ -389,15 +389,17 @@ namespace Muziko {
 
         private void refresh_vip_count () {
             new Thread<void> ("muziko-vip-count", () => {
+                GenericArray<VIPStatus>? vips = null;
                 int cnt = 0;
                 try {
-                    var vips = client.fetch_vips ();
+                    vips = client.fetch_vips ();
                     for (int i = 0; i < vips.length; i++) {
-                        if (vips[i].logged_in) cnt++;
+                        if (vips[i].logged_in && vips[i].token_state != "invalid") cnt++;
                     }
                 } catch (ServiceError e) {}
                 Idle.add (() => {
                     if (!alive) return Source.REMOVE;
+                    if (vips != null) controller.update_vips (vips);
                     if (logged_vip_count != cnt) {
                         logged_vip_count = cnt;
                         if (active_tab == "online") rebuild_header_actions ();
@@ -764,14 +766,14 @@ namespace Muziko {
                 if (list != null) {
                     int cnt = 0;
                     for (int i = 0; i < list.length; i++) {
-                        if (list[i].logged_in) cnt++;
+                        if (list[i].logged_in && list[i].token_state != "invalid") cnt++;
                     }
                     logged_vip_count = cnt;
                     if (active_tab == "online") rebuild_header_actions ();
+                    controller.update_vips (list);
                 } else {
                     refresh_vip_count ();
                 }
-                discover_page.load_summary (summary);
             });
             dlg.present ();
         }
