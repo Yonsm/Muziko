@@ -791,8 +791,8 @@ class PlayerActivity : Activity() {
         showInputDialog(
             title = tr("切换核心服务", "Switch Core Service"),
             message = tr("输入远程服务地址；留空切回内置核心", "Enter remote server URL; leave blank for built-in core"),
-            hint = "[http://]host:port[/user?pass]",
-            initial = features.remoteWebUrl.ifEmpty { features.remoteUrl },
+            hint = "[http://]host:port[/token]",
+            initial = features.remoteUrl,
             confirmText = tr("连接远程", "Connect Remote"),
             confirmTextForInput = { raw ->
                 if (raw.trim().isEmpty()) tr("使用内置", "Use Built-in") else tr("连接远程", "Connect Remote")
@@ -2621,13 +2621,7 @@ class PlayerActivity : Activity() {
         for (pl in customPls) {
             val lbl = if (pl.items.isEmpty()) pl.name else "${pl.name} (${pl.items.size})"
             val key = "playlist:${pl.id}"
-            addMineSeg(lbl, mineMode == key) { mineMode = key; renderMineTab() }?.setOnLongClickListener { v ->
-                showDropdownPopup(v, listOf(
-                    DropEntry(tr("重新命名", "Rename")) { showRenamePlaylistDialog(pl) },
-                    DropEntry(tr("删除歌单", "Delete"), destructive = true) { confirmDeletePlaylist(pl) }
-                ))
-                true
-            }
+            addMineSeg(lbl, mineMode == key) { mineMode = key; renderMineTab() }
         }
         chipsContainer.addView(segBox)
         chipsScroll.post {
@@ -2827,7 +2821,7 @@ class PlayerActivity : Activity() {
                         text = tr("内置核心", "Built-in"); textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(th.text)
                     }, gap())
                 } else {
-                    val webUrl = features.remoteWebUrl
+                    val webUrl = features.remoteUrl
                     addView(TextView(this@PlayerActivity).apply {
                         text = when { webUrl.isNotEmpty() -> "${features.remoteUrl} ↗"; features.remoteUrl.isNotEmpty() -> features.remoteUrl; else -> tr("远程服务", "Remote") }
                         textSize = 12f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
@@ -2837,8 +2831,8 @@ class PlayerActivity : Activity() {
                     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
                     if (remoteOfflineError != null || features.remoteError.isNotEmpty()) {
                         addView(miniBadge(tr("未连接", "Offline"), th.danger, roundRect(alphaColor(th.danger, 0.12f), dp(11))), gap())
-                    } else if (features.remoteUser.isNotEmpty()) {
-                        addView(miniBadge(features.remoteUser, th.text2, cardBorderBg(th.card, th.line, dp(11))), gap())
+                    } else if (features.readOnly) {
+                        addView(miniBadge(tr("只读", "Read-only"), th.text2, cardBorderBg(th.card, th.line, dp(11))), gap())
                     }
                 }
                 addView(settingPill(tr("切换", "Switch"), accent = true) { showRemoteServerDialog() })
@@ -3064,7 +3058,7 @@ class PlayerActivity : Activity() {
         })
         card.addView(qRow)
 
-        val canEditVip = features.remoteUser.isEmpty()
+        val canEditVip = !features.readOnly
         val vipMap = vips.associateBy { it.platform }
         for (meta in features.sourceMeta.filter { it.supportsVip }) {
             val pf = meta.id

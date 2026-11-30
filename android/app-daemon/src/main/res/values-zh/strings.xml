@@ -7,7 +7,6 @@
     <string name="daemon_label_bind">监听地址</string>
     <string name="daemon_label_music_dir">曲库目录</string>
     <string name="daemon_label_token">访问口令；留空不启用认证</string>
-    <string name="daemon_hint_token">pass1,user:pass2</string>
     <string name="daemon_auto_boot">开机自动启动 Muziko 服务</string>
     <string name="daemon_label_logs">最近运行日志</string>
     <string name="daemon_logs_waiting">等待日志输出...</string>

@@ -84,7 +84,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:background="#171a23"
-            android:hint="@string/daemon_hint_token"
+            android:hint="token1,token2"
             android:inputType="textPassword"
             android:padding="10dp"
             android:singleLine="true"

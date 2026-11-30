@@ -121,42 +121,24 @@ data class TrackItem(
 
     fun forPersistence(): TrackItem {
         val normKey = canonicalKey(key, kind, source, rid, url)
-        return copy(
-            key = normKey,
-            url = stripLoopbackOrigin(url),
-            pic = stripLoopbackOrigin(pic),
-            directUrl = stripLoopbackOrigin(directUrl),
-            rawUrl = stripLoopbackOrigin(rawUrl)
-        )
+        return copy(key = normKey)
     }
 
-
     companion object {
-        private val LOOPBACK_PREFIX = Regex("""^https?://(?:127\.0\.0\.1|localhost)(?::\d+)?(?=/|$)""", RegexOption.IGNORE_CASE)
-
-        fun stripLoopbackOrigin(raw: String): String {
-            val s = raw
-            if (s.isEmpty()) return ""
-            return if (LOOPBACK_PREFIX.containsMatchIn(s)) LOOPBACK_PREFIX.replace(s, "") else s
-        }
-
         fun normalizeKey(rawKey: String): String {
-            val s = rawKey
-            if (s.isEmpty()) return ""
-            val stripped = stripLoopbackOrigin(s)
+            if (rawKey.isEmpty()) return ""
             return when {
-                stripped.startsWith("/m/") -> {
-                    val path = stripped.removePrefix("/m/").substringBefore("?")
+                rawKey.startsWith("/lib/") -> {
+                    val path = rawKey.removePrefix("/lib/").substringBefore("?")
                     val decoded = try { java.net.URLDecoder.decode(path.replace("+", "%2B"), "UTF-8") } catch (_: Throwable) { path }
                     "library:$decoded"
                 }
-                stripped.startsWith("/radio/") -> "radio:" + stripped.removePrefix("/radio/").substringBefore("?")
-                stripped.startsWith("/podcast/") -> "podcast:" + stripped.removePrefix("/podcast/").substringBefore("?")
-                stripped.startsWith("/r/") -> {
-                    val parts = stripped.removePrefix("/r/").substringBefore("?").split("/", limit = 2)
-                    if (parts.size == 2 && parts[0].isNotEmpty() && parts[1].isNotEmpty()) "${parts[0]}:${parts[1]}" else stripped
+                rawKey.startsWith("/net/") -> {
+                    val rest = rawKey.removePrefix("/net/").substringBefore("?")
+                    val parts = rest.split("/", limit = 2)
+                    if (parts.size == 2 && parts[0].isNotEmpty() && parts[1].isNotEmpty()) "${parts[0]}:${parts[1]}" else rawKey
                 }
-                else -> stripped
+                else -> rawKey
             }
         }
 
@@ -326,12 +308,11 @@ data class ServerFeatures(
     val uptimeSec: Int = 0,
     val libraryScanning: Boolean = false,
     val remoteUrl: String = "",
-    val remoteWebUrl: String = "",
-    val remoteUser: String = "",
+    val readOnly: Boolean = false,
     val remoteError: String = ""
 ) {
     val isRemote: Boolean get() = remoteUrl.isNotEmpty()
-    val canWriteLibrary: Boolean get() = libraryStatus != "disabled" && remoteUser.isEmpty()
+    val canWriteLibrary: Boolean get() = libraryStatus != "disabled" && !readOnly
 
     fun sourceMetaFor(id: String, kind: String = ""): SourceMeta? =
         sourceMeta.firstOrNull { it.kind == kind && it.id == id }

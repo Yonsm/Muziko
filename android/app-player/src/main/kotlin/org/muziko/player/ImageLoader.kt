@@ -34,10 +34,7 @@ object ImageLoader {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
-    private fun isLocalCoverUri(rawUrl: String): Boolean {
-        val s = TrackItem.stripLoopbackOrigin(rawUrl)
-        return s.startsWith("/api/library/pic?")
-    }
+    private fun isLocalCoverUri(rawUrl: String): Boolean = rawUrl.startsWith("/") && !rawUrl.startsWith("//")
 
     fun load(url: String?, target: ImageView, fallbackRes: Int? = null, highRes: Boolean = false, onLoaded: ((Bitmap?) -> Unit)? = null) =
         loadInternal(url, target, highRes, onLoaded) {

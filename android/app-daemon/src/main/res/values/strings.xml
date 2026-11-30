@@ -7,7 +7,6 @@
     <string name="daemon_label_bind">Bind Address</string>
     <string name="daemon_label_music_dir">Music Folder</string>
     <string name="daemon_label_token">Access Token; leave blank to disable auth</string>
-    <string name="daemon_hint_token">pass1,user:pass2</string>
     <string name="daemon_auto_boot">Auto-start Muziko service on boot</string>
     <string name="daemon_label_logs">Recent Logs</string>
     <string name="daemon_logs_waiting">Waiting for logs...</string>

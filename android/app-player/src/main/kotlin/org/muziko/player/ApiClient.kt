@@ -60,8 +60,7 @@ class MuzikoClient {
             uptimeSec = h.optInt("uptimeSec", 0),
             libraryScanning = h.optBoolean("libraryScanning", false),
             remoteUrl = h.optString("remoteUrl"),
-            remoteWebUrl = h.optString("remoteWebUrl"),
-            remoteUser = h.optString("remoteUser"),
+            readOnly = h.optBoolean("readOnly", false),
             remoteError = h.optString("remoteError")
         )
     }
@@ -439,9 +438,9 @@ class MuzikoClient {
                 val relPath = d.optString("file").ifEmpty { d.optString("url") }.ifEmpty { d.optString("audioUrl") }
                 if (title.isEmpty()) continue
                 val kind = d.optString("kind").ifEmpty { defaultKind }
-                val cleanRel = if (kind == "library" && relPath.isNotEmpty() && !relPath.contains("://")) relPath.removePrefix("/m/") else ""
+                val cleanRel = if (kind == "library" && relPath.isNotEmpty() && !relPath.contains("://")) relPath.removePrefix("/lib/") else ""
                 val url = if (cleanRel.isNotEmpty()) {
-                    "/m/" + cleanRel.split('/').joinToString("/") { seg ->
+                    "/lib/" + cleanRel.split('/').joinToString("/") { seg ->
                         java.net.URLEncoder.encode(seg, "UTF-8").replace("+", "%20")
                     }
                 } else relPath
@@ -464,7 +463,7 @@ class MuzikoClient {
                         source = source,
                         rid = rid,
                         pic = d.optString("pic").ifEmpty {
-                            if (cleanRel.isNotEmpty() && d.optBoolean("hasCover", false)) "/api/library/pic?file=" + java.net.URLEncoder.encode(cleanRel, "UTF-8") else ""
+                            if (cleanRel.isNotEmpty() && d.optBoolean("hasCover", false)) "/pic?file=" + java.net.URLEncoder.encode(cleanRel, "UTF-8") else ""
                         },
                         url = url,
                         directUrl = d.optString("directUrl"),

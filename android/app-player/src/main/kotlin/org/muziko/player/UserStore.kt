@@ -109,7 +109,7 @@ class UserStore private constructor(private val appContext: Context) {
         val pFav = HashSet<String>(); val pSub = HashSet<String>()
         for (it in builtinItemsLocked(PL_PODCASTS)) {
             if (it.kind == "podcast") pFav.add(it.key)
-            else TrackItem.stripLoopbackOrigin(it.url).takeIf { u -> u.isNotEmpty() }?.let(pSub::add)
+            else it.url.takeIf { u -> u.isNotEmpty() }?.let(pSub::add)
         }
         podFavKeySet = pFav; podSubUrlSet = pSub
         val rKey = HashSet<String>(); val rUrl = HashSet<String>()
@@ -152,7 +152,7 @@ class UserStore private constructor(private val appContext: Context) {
         ensureSyncedLocked()
         builtinItemsLocked(PL_PODCASTS).mapNotNull { it ->
             if (it.kind == "podcast") return@mapNotNull null
-            val u = TrackItem.stripLoopbackOrigin(it.url)
+            val u = it.url
             if (u.isEmpty() || it.title.isBlank()) null
             else PodcastFeed(it.rid.ifEmpty { u }, it.title, it.category.ifEmpty { tr("播客", "Podcast") }, u, it.pic, it.source)
         }
@@ -167,8 +167,7 @@ class UserStore private constructor(private val appContext: Context) {
     }
     fun isPodcastSubscribed(url: String): Boolean = synchronized(lock) {
         ensureSyncedLocked()
-        val target = TrackItem.stripLoopbackOrigin(url)
-        target.isNotEmpty() && podSubUrlSet.contains(target)
+        url.isNotEmpty() && podSubUrlSet.contains(url)
     }
     fun getRadioSubs(): List<TrackItem> = synchronized(lock) { ensureSyncedLocked(); builtinItemsLocked(PL_RADIOS) }
     fun isRadioSubscribed(track: TrackItem): Boolean = synchronized(lock) {
