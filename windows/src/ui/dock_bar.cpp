@@ -73,19 +73,19 @@ DockLayout compute_dock_layout(D2D1_RECT_F b, size_t tab_count) {
     rx -= (rw + 4.0f);
     return r;
   };
-  L.queue_rc = take(L.is_narrow ? 44.0f : 46.0f);
+  const float bw = L.is_narrow ? 32.0f : 34.0f;
+  L.queue_rc = take(bw);
   if (L.opt >= 6) {
     L.vol_rc = {rx - 64.0f, L.row_top + 20.0f, rx, L.row_bot - 20.0f};
     rx -= 68.0f;
-    L.mute_rc = take(40.0f);
+    L.mute_rc = take(28.0f);
   }
-  if (L.opt >= 5) L.sleep_rc = take(46.0f);
-  if (L.opt >= 4) L.speed_rc = take(46.0f);
-  if (L.opt >= 3) L.mode_rc = take(52.0f);
-  if (L.opt >= 1) L.lrc_rc = take(38.0f);
+  if (L.opt >= 5) L.sleep_rc = take(38.0f);
+  if (L.opt >= 4) L.speed_rc = take(44.0f);
+  if (L.opt >= 3) L.mode_rc = take(bw);
+  if (L.opt >= 1) L.lrc_rc = take(bw);
 
   rx -= (L.is_narrow ? 4.0f : 10.0f);
-  const float bw = L.is_narrow ? 32.0f : 34.0f;
   L.pw = L.is_narrow ? 34.0f : 38.0f;
   L.next_rc = take(bw);
   const float play_pad = L.is_narrow ? 10.0f : 13.0f;
@@ -288,8 +288,16 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     brush->SetColor(highlight ? theme.accent : theme.text_secondary);
     dc->DrawText(txt.c_str(), static_cast<UINT32>(txt.size()), fmt, r, brush);
   };
+  auto draw_btn_icon = [&](D2D1_RECT_F r, IconKind k, bool highlight = false, float sz = 18.0f) {
+    if (highlight) {
+      brush->SetColor(theme.accent_soft);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(r, 7.0f, 7.0f), brush);
+    }
+    brush->SetColor(highlight ? theme.accent : theme.text_secondary);
+    icons_.draw(dc, brush, r, k, sz, highlight ? 2.05f : 1.85f);
+  };
 
-  draw_pill(L.queue_rc, personal.queue.empty() ? L"队列" : (L"队列" + std::to_wstring(personal.queue.size())));
+  draw_btn_icon(L.queue_rc, IconKind::Queue);
   if (L.opt >= 6) {
     float cy = (L.row_top + L.row_bot) * 0.5f;
     brush->SetColor(theme.border);
@@ -301,31 +309,37 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     }
     brush->SetColor(theme.accent);
     dc->FillEllipse(D2D1::Ellipse({L.vol_rc.left + 64.0f * vol_ratio, cy}, 4.5f, 4.5f), brush);
-    draw_pill(L.mute_rc, personal.muted() ? L"静音" : L"音量", personal.muted());
+    draw_btn_icon(L.mute_rc, personal.muted() ? IconKind::VolMute : IconKind::Vol, personal.muted(), 16.0f);
   }
   if (L.opt >= 5) {
     if (player.sleep_minutes() > 0) draw_pill(L.sleep_rc, std::to_wstring((player.sleep_remaining_secs() + 59) / 60) + L"m", true);
-    else draw_pill(L.sleep_rc, L"定时");
+    else draw_btn_icon(L.sleep_rc, IconKind::Sleep);
   }
   if (L.opt >= 4) {
     const bool is_live_ctrl = (cur && cur->kind == "radio");
     draw_pill(L.speed_rc, is_live_ctrl ? L"1.0x" : utf8_to_wide(format_speed_label(player.current_speed())),
               !is_live_ctrl && player.current_speed() > 1.01);
   }
-  if (L.opt >= 3) draw_pill(L.mode_rc, utf8_to_wide(play_mode_label(personal.play_mode)).substr(0, 2), personal.play_mode != PlayMode::ListLoop);
-  if (L.opt >= 1) draw_pill(L.lrc_rc, L"词");
+  if (L.opt >= 3) {
+    IconKind mk = IconKind::Repeat;
+    if (personal.play_mode == PlayMode::Single) mk = IconKind::Repeat1;
+    else if (personal.play_mode == PlayMode::Shuffle) mk = IconKind::Shuffle;
+    else if (personal.play_mode == PlayMode::Order) mk = IconKind::Order;
+    draw_btn_icon(L.mode_rc, mk, personal.play_mode != PlayMode::List);
+  }
+  if (L.opt >= 1) draw_btn_icon(L.lrc_rc, IconKind::Lyric);
 
   bool cur_fav = cur && (cur->kind == "radio" ? personal.is_radio_subscribed(cur->canonical_key(), cur->url) : personal.is_favorite(cur->canonical_key()));
   D2D1_COLOR_F fav_c = cur_fav ? theme.accent : theme.text_secondary;
   if (!cur) fav_c.a *= 0.38f;
   brush->SetColor(fav_c);
-  dc->DrawText(cur_fav ? L"♥" : L"♡", 1, fmt, L.fav_rc, brush);
+  icons_.draw(dc, brush, L.fav_rc, cur_fav ? IconKind::HeartFill : IconKind::Heart, 18.0f);
 
   D2D1_COLOR_F nav_c = theme.text_primary;
   if (personal.queue.empty()) nav_c.a *= 0.38f;
   brush->SetColor(nav_c);
-  if (L.opt >= 2) dc->DrawText(L"⏮", 1, fmt, L.prev_rc, brush);
-  dc->DrawText(L"⏭", 1, fmt, L.next_rc, brush);
+  if (L.opt >= 2) icons_.draw(dc, brush, L.prev_rc, IconKind::Prev, 18.0f);
+  icons_.draw(dc, brush, L.next_rc, IconKind::Next, 18.0f);
 
   bool can_play = (cur != nullptr) || can_play_current;
   D2D1_COLOR_F play_bg = theme.accent;
@@ -333,7 +347,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   brush->SetColor(play_bg);
   dc->FillRoundedRectangle(D2D1::RoundedRect(L.play_rc, L.pw * 0.5f, L.pw * 0.5f), brush);
   brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, can_play ? 1.0f : 0.55f));
-  dc->DrawText((player.is_playing() || player.is_buffering()) ? L"⏸" : L"▶", 1, fmt, L.play_rc, brush);
+  icons_.draw(dc, brush, L.play_rc, (player.is_playing() || player.is_buffering()) ? IconKind::Pause : IconKind::Play, L.is_narrow ? 18.0f : 20.0f);
 
   if (L.is_narrow) {
     draw_cover_and_progress(bounds_.left + 14.0f, bounds_.top, L.row_bot, 38.0f, L.fav_rc.left - 10.0f);

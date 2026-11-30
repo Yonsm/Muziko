@@ -3,6 +3,7 @@
 #include "core/models.hpp"
 #include "gfx/image_cache.hpp"
 #include "store/user_store.hpp"
+#include "ui/icons.hpp"
 #include "ui/theme.hpp"
 
 #include <d2d1_1.h>
@@ -61,7 +62,7 @@ class VirtualList {
     footer_loading_ = loading;
     clamp_scroll();
   }
-  void reset_device_resources() { brush_.Reset(); cached_dc_ = nullptr; }
+  void reset_device_resources() { brush_.Reset(); cached_dc_ = nullptr; icons_.reset(); }
 
   void render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
               ImageCache& img_cache, const ThemePalette& theme,
@@ -108,6 +109,7 @@ class VirtualList {
   Microsoft::WRL::ComPtr<IDWriteTextFormat> empty_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> sub_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> badge_fmt_;
+  mutable IconRenderer icons_;
 };
 
 }  // namespace muziko
