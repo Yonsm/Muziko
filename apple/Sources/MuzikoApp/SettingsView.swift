@@ -607,7 +607,7 @@ private struct SwitchRemoteCoreSheet: View {
         .padding(.top, 18)
         .padding(.bottom, 22)
         #if os(macOS)
-        .frame(width: 460)
+        .muzikoSheetFrame(idealWidth: 460)
         .background(pal.card)
         #else
         .background(pal.card.ignoresSafeArea())

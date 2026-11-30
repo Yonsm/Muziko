@@ -591,8 +591,7 @@ public struct AppleVIPSheet: View {
         .preferredColorScheme(store.resolvedPreferredColorScheme)
         .tint(pal.accent)
         #if os(macOS)
-        .frame(width: 520)
-        .fixedSize(horizontal: false, vertical: true)
+        .muzikoSheetFrame(idealWidth: 520, idealHeight: 560)
         #endif
     }
 

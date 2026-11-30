@@ -381,8 +381,7 @@ struct MainShellView: View {
                 .environmentObject(store)
                 .environmentObject(player)
                 #if os(macOS)
-                .frame(width: 600)
-                .fixedSize(horizontal: false, vertical: true)
+                .muzikoSheetFrame(idealWidth: 600, idealHeight: 620)
                 #endif
         }
         .sheet(isPresented: $showVIPSheet) {
@@ -2978,7 +2977,7 @@ private struct PlaylistDialogSheet: View {
         .padding(.top, 18)
         .padding(.bottom, 22)
         #if os(macOS)
-        .frame(width: 420)
+        .muzikoSheetFrame(idealWidth: 420)
         .background(pal.card)
         #else
         .background(pal.card.ignoresSafeArea())

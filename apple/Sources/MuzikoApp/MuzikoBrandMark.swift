@@ -675,3 +675,15 @@ public extension MuzikoIconBtn where Glyph == MuzikoSymbolView {
         }
     }
 }
+
+#if os(macOS)
+extension View {
+    func muzikoSheetFrame(idealWidth: CGFloat, idealHeight: CGFloat? = nil) -> some View {
+        let win = (NSApp.mainWindow ?? NSApp.keyWindow)?.contentLayoutRect.size ?? CGSize(width: 1180, height: 780)
+        return self.frame(
+            width: min(idealWidth, max(320, win.width - 36)),
+            height: idealHeight.map { min($0, max(360, win.height - 48)) }
+        )
+    }
+}
+#endif
