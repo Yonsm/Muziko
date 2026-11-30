@@ -342,6 +342,7 @@ public final class AppState: ObservableObject {
                 self.history.removeAll { $0.key == track.key }
                 self.history.insert(track, at: 0)
                 if self.history.count > 200 { self.history = Array(self.history.prefix(200)) }
+                if !track.pic.isEmpty { self.backfillListPic(key: track.key, pic: track.pic) }
                 let needLyrics = track.supportsLyrics
                 let needPic = track.pic.isEmpty && track.kind != "radio"
                 async let lyricTask: [LrcLine]? = needLyrics ? (try? await self.client.fetchLyricLines(for: track)) : nil
@@ -353,9 +354,9 @@ public final class AppState: ObservableObject {
                 }
                 if let pic = fetchedPic, !pic.isEmpty {
                     self.player.updateCurrentTrackPic(pic, sessionID: sessionID)
-                    if let idx = self.history.firstIndex(where: { $0.key == track.key }) {
-                        self.history[idx].pic = pic
-                    }
+                    self.backfillListPic(key: track.key, pic: pic)
+                    var updated = track; updated.pic = pic
+                    try? await self.client.recordHistory(updated)
                 }
                 if !track.source.isEmpty && (self.features.sourceMeta(for: track.source)?.supportsVip ?? false) {
                     if let list = try? await self.client.fetchVips() {
@@ -378,6 +379,16 @@ public final class AppState: ObservableObject {
                 try? await self.client.saveProgress(key: track.key, position: pos, duration: dur)
             }
         }
+    }
+
+    private func backfillListPic(key: String, pic: String) {
+        if key.hasPrefix("library:") {
+            if let i = localTracks.firstIndex(where: { $0.key == key && $0.pic.isEmpty }) { localTracks[i].pic = pic }
+        } else {
+            if let i = boardTracks.firstIndex(where: { $0.key == key && $0.pic.isEmpty }) { boardTracks[i].pic = pic }
+            if let i = searchTracks.firstIndex(where: { $0.key == key && $0.pic.isEmpty }) { searchTracks[i].pic = pic }
+        }
+        if let i = history.firstIndex(where: { $0.key == key && $0.pic.isEmpty }) { history[i].pic = pic }
     }
 
 
