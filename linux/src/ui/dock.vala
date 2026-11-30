@@ -19,6 +19,7 @@ namespace Muziko {
         private Gtk.Label lbl_tot;
         private Gtk.Label lbl_live;
         private Gtk.Scale seek_scale;
+        private Gtk.Button btn_prev;
         private Gtk.Button btn_play;
         private Gtk.Button btn_loop;
         private Gtk.Button btn_speed;
@@ -31,7 +32,10 @@ namespace Muziko {
         private Gtk.Box vol_box;
 
         private HashTable<string, Gtk.Button> tab_buttons;
-        private int layout_tier = 2; // 0: <760 双条; 1: 760..1019 精简单条; 2: >=1020 完整单条
+        private bool is_dual = false;
+        private int last_width = -1;
+        private int last_opt = -1;
+        private int visible_tab_count = 5;
         private bool updating_seek = false;
         private bool updating_vol = false;
 
@@ -202,7 +206,7 @@ namespace Muziko {
             btn_loop.clicked.connect (() => { controller.cycle_play_mode (); });
             controls.append (btn_loop);
 
-            var btn_prev = new Gtk.Button.from_icon_name ("media-skip-backward-symbolic");
+            btn_prev = new Gtk.Button.from_icon_name ("media-skip-backward-symbolic");
             btn_prev.add_css_class ("mz-icon-btn");
             btn_prev.tooltip_text = "上一首";
             btn_prev.clicked.connect (() => controller.play_previous ());
@@ -276,12 +280,15 @@ namespace Muziko {
                 tabs_bar.remove (child);
                 child = next;
             }
+            visible_tab_count = 0;
             for (int i = 0; i < ordered_tabs.length; i++) {
                 var btn = tab_buttons.lookup (ordered_tabs[i]);
                 if (btn == null) continue;
                 btn.visible = true;
                 tabs_bar.append (btn);
+                visible_tab_count++;
             }
+            if (last_width > 0) sync_opt_controls (last_width);
         }
 
         public void set_active_tab (string tab_id) {
@@ -292,19 +299,18 @@ namespace Muziko {
         }
 
         /**
-         * 三档响应式布局：
-         * - < 720px：上下双条（上方迷你播放条 + 下方导航栏）
-         * - 720..1023px：单条合一（精简扩展按钮）
-         * - >= 1024px：完整单条（含歌词、下载当前曲目、循环、倍速、音量）
+         * 播放条 4→10 通用自适应：
+         * - < 720px：上下双条；>= 720px：单条合一
+         * - 常驻 ♡ ▶ ⏭ 队列，其余 6 项按优先级与固有宽度顺次装入
          */
         public void set_layout_width (int width) {
-            int tier = width >= 1024 ? 2 : (width >= 720 ? 1 : 0);
-            if (layout_tier == tier) return;
-            bool was_dual = layout_tier == 0;
-            bool now_dual = tier == 0;
-            layout_tier = tier;
+            if (width == last_width) return;
+            bool now_dual = width < 720;
+            bool need_repack = last_width < 0 || is_dual != now_dual;
+            is_dual = now_dual;
+            last_width = width;
 
-            if (was_dual != now_dual) {
+            if (need_repack) {
                 container.remove (tabs_bar);
                 container.remove (sep);
                 container.remove (player_bar);
@@ -332,11 +338,19 @@ namespace Muziko {
                 }
             }
 
-            bool full = tier == 2;
-            vol_box.visible = full;
-            btn_loop.visible = full;
-            btn_speed.visible = full;
-            btn_lyrics.visible = full;
+            sync_opt_controls (width);
+        }
+
+        private void sync_opt_controls (int width) {
+            int player_w = is_dual ? (width - 60) : (width - visible_tab_count * 62 - 88);
+            int[] opt_costs = { 38, 38, 38, 48, 38, 114 };
+            int left = player_w - 385, opt = 0;
+            for (int i = 0; i < opt_costs.length && left >= opt_costs[i]; i++) { left -= opt_costs[i]; opt++; }
+            if (opt != last_opt) {
+                last_opt = opt;
+                Gtk.Widget[] opt_ctrls = { btn_lyrics, btn_prev, btn_loop, btn_speed, btn_sleep, vol_box };
+                for (int i = 0; i < opt_ctrls.length; i++) opt_ctrls[i].visible = i < opt;
+            }
         }
 
         private void sync_fav () {
