@@ -138,6 +138,7 @@ public class MuzikoService extends Service {
     }
 
     @Override
+    @SuppressWarnings("deprecation")
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_START;
         if (ACTION_STOP.equals(action)) {
@@ -271,6 +272,7 @@ public class MuzikoService extends Service {
         }
     }
 
+    @SuppressWarnings("deprecation")
     private Notification buildNotification(String text) {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26 && nm != null) {
