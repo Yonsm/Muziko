@@ -2560,27 +2560,47 @@
   window.addEventListener('scroll', syncHeaderScroll, { passive: true });
   syncHeaderScroll();
 
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   const tabScroll = {};
   function switchTab(tabName, persist = true) {
     closeRegionPopover();
     const prevTab = state.activeTab, sameTab = prevTab === tabName;
-    if (prevTab && !sameTab) tabScroll[prevTab] = window.scrollY;
-    state.activeTab = tabName;
-    document.documentElement.removeAttribute('data-boot-tab');
-    if (persist) { try { saveLocalValue('tab', tabName); } catch (_) {} }
-    document.querySelectorAll('.tab-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tabName));
-    document.querySelectorAll('.panel').forEach((p) => { const on = p.id === 'panel-' + tabName; p.classList.toggle('active', on); p.classList.toggle('panel-anim', on && !!prevTab && !sameTab); });
-    if (!sameTab) { document.querySelector('header .load-hint')?.remove(); const activePanel = $('panel-' + tabName); syncHeaderBar((tabName === 'library' && libraryScanning) || !!activePanel?.querySelector('[data-loading]')); if (document.activeElement?.closest?.('.field-wrap')) document.activeElement.blur(); window.scrollTo(0, tabScroll[tabName] || 0); syncHeaderScroll(); }
-    if (tabName === 'library') {
-      if (!localView) void ensureLocalView();
-      else if (sameTab && persist) {
-        if (canDownloadTracks()) {
+    if (sameTab) {
+      if (!persist) return;
+      if (window.scrollY > 4) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      if (tabName === 'podcast' && state.podcastView === 'episodes') {
+        leavePodcast();
+        return;
+      }
+      if (tabName === 'library') {
+        if (!localView || (!localView.ready && !initialLocalRequest)) {
+          void ensureLocalView();
+        } else if (canDownloadTracks()) {
           syncLocalScanBar(true);
           apiReq('/api/rescan?async=1', 'POST').then(() => { if (state.activeTab === 'library') void refreshLocal(beginLocalView(true), true); }).catch(() => syncLocalScanBar(false));
         } else {
           void refreshLocal(beginLocalView(true), true);
         }
       }
+      return;
+    }
+    if (prevTab) tabScroll[prevTab] = window.scrollY;
+    state.activeTab = tabName;
+    document.documentElement.removeAttribute('data-boot-tab');
+    if (persist) { try { saveLocalValue('tab', tabName); } catch (_) {} }
+    document.querySelectorAll('.tab-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tabName));
+    document.querySelectorAll('.panel').forEach((p) => { const on = p.id === 'panel-' + tabName; p.classList.toggle('active', on); p.classList.toggle('panel-anim', on && !!prevTab); });
+    document.querySelector('header .load-hint')?.remove();
+    const activePanel = $('panel-' + tabName);
+    syncHeaderBar((tabName === 'library' && libraryScanning) || !!activePanel?.querySelector('[data-loading]'));
+    if (document.activeElement?.closest?.('.field-wrap')) document.activeElement.blur();
+    window.scrollTo(0, tabScroll[tabName] || 0);
+    syncHeaderScroll();
+    if (tabName === 'library') {
+      if (!localView || (!localView.ready && !initialLocalRequest)) void ensureLocalView();
     }
     if (tabName === 'online') void ensureBoardsLoaded();
     if (tabName === 'radio') {
@@ -3652,6 +3672,7 @@
 
   let onlineRequest = null, boardOffset = 0, boardPage = null, boardsRequest;
   async function ensureBoardsLoaded() {
+    const wasLoading = !!$('onlineList')?.dataset.loading;
     if (!boardsRequest && !state.boardTracks.length) setListLoading($('onlineList'));
     // first=1：目录与首个榜单首页一次取回，首屏少一次往返。
     const request = boardsRequest || (boardsRequest = apiGet('/api/boards?first=1&limit=30'));
@@ -3659,7 +3680,12 @@
       const data = await request;
       state.boards = data.list || [];
       if (state.activeTab !== 'online' || state.onlineMode !== 'board') { clearListLoading($('onlineList')); renderBoardTabs(); return; }
-      if (state.activeBoard || !state.boards.length) { renderBoardTabs(); renderOnlineList(); return; }
+      if (state.activeBoard) {
+        if (!state.boardTracks.length && !wasLoading) loadBoardTracks(state.activeBoard);
+        else { renderBoardTabs(); renderOnlineList(); }
+        return;
+      }
+      if (!state.boards.length) { renderBoardTabs(); renderOnlineList(); return; }
       if (Array.isArray(data.tracks) && data.board && (!state.onlineSource || data.board.source === state.onlineSource)) {
         const request2 = beginOnline('board');
         state.activeBoard = data.board.id || state.boards[0].id;
@@ -4208,6 +4234,7 @@
     beginPodcastSession();
     state.podcastView = 'feeds';
     state.podcastSource = null;
+    state.podcastUnheardOnly = false;
     if (podcastRequest) { podcastRequest.abort(); podcastRequest = null; }
     renderPodcastNav();
     renderPodcastBoards();
