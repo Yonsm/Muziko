@@ -73,6 +73,7 @@ struct MainShellView: View {
     @State private var refreshSeq: Int = 0
     @State private var podcastUnplayedOnly: Bool = false
     @State private var podcastInEpisodes: Bool = false
+    @State private var dockPodcastLoading: Int = 0
     @State private var podcastPresetCat: String = ""
     #if os(macOS)
     @State private var keyMonitor: Any? = nil
@@ -195,6 +196,7 @@ struct MainShellView: View {
                                 minePanel(colCount: colCount, isCompact: isCompact)
                             }
                         }
+                        .animation(.easeOut(duration: 0.14), value: selectedTab)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, hPad)
                         .padding(.top, 8)
@@ -1215,13 +1217,15 @@ struct MainShellView: View {
 
     // MARK: - Panel 3: 播客 (Podcast)
 
-    @ViewBuilder
     private func podcastPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
-        if podcastInEpisodes, let feed = state.selectedPodcastFeed {
-            podcastEpisodesView(feed: feed, colCount: colCount, isCompact: isCompact)
-        } else {
-            podcastChannelsView(winW: winW, hPad: hPad, colCount: colCount, popMaxH: popMaxH)
+        Group {
+            if podcastInEpisodes, let feed = state.selectedPodcastFeed {
+                podcastEpisodesView(feed: feed, colCount: colCount, isCompact: isCompact).transition(.opacity)
+            } else {
+                podcastChannelsView(winW: winW, hPad: hPad, colCount: colCount, popMaxH: popMaxH).transition(.opacity)
+            }
         }
+        .animation(.easeOut(duration: 0.16), value: podcastInEpisodes)
     }
 
     /// 播客二级结构 · 第一层：频道浏览（源/地区 + 分类胶囊 + 双列频道卡片）
@@ -1699,8 +1703,11 @@ struct MainShellView: View {
         if enter {
             selectedTab = .podcast
             podcastInEpisodes = true
+        } else {
+            dockPodcastLoading += 1
         }
         Task {
+            defer { if !enter { dockPodcastLoading = max(0, dockPodcastLoading - 1) } }
             await state.loadPodcast(feed)
             if !state.podcastEpisodes.isEmpty {
                 let start = state.pickPodcastResumeIndex(state.podcastEpisodes)
@@ -1722,7 +1729,7 @@ struct MainShellView: View {
         } else if selectedTab == .mine && mineMode == .podcast, let first = state.podcastSubs.first {
             return { playPodcastFeed(first, enter: false) }
         }
-        return nil
+        return { state.showToast(tr("暂无可播放内容", "Nothing to play")) }
     }
 
     @ViewBuilder
@@ -1737,6 +1744,7 @@ struct MainShellView: View {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
+                    isLoadingFallback: dockPodcastLoading > 0,
                     onPlayFallback: fallbackPlay,
                     playerWidth: playerW,
                     isCompact: isCompactDock,
@@ -1787,6 +1795,7 @@ struct MainShellView: View {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
+                    isLoadingFallback: dockPodcastLoading > 0,
                     onPlayFallback: fallbackPlay,
                     playerWidth: winW - 32 - tabsW,
                     onOpenNowPlaying: { panel in
@@ -2081,6 +2090,7 @@ private struct DockPlayerConsole: View {
 
     let pal: WebPalette
     let isLive: Bool
+    var isLoadingFallback: Bool = false
     var onPlayFallback: (() -> Void)? = nil
     var playerWidth: CGFloat = 800
     var isCompact: Bool = false
@@ -2177,7 +2187,6 @@ private struct DockPlayerConsole: View {
                         }
                     }
 
-                    let canPlayDock = hasTrack || onPlayFallback != nil
                     Button {
                         if hasTrack {
                             player.togglePlayPause()
@@ -2189,12 +2198,10 @@ private struct DockPlayerConsole: View {
                             .foregroundStyle(pal.accentFg)
                             .frame(width: playSize, height: playSize)
                             .background(pal.accent, in: Circle())
-                            .modifier(PlayPulseModifier(active: player.isBuffering, color: pal.accentSoft))
+                            .modifier(PlayPulseModifier(active: player.isBuffering || isLoadingFallback, color: pal.accentSoft))
                             .contentShape(Circle())
                     }
                     .buttonStyle(.muzikoIcon)
-                    .opacity(canPlayDock ? 1.0 : 0.38)
-                    .disabled(!canPlayDock)
                     .help(hasTrack ? tr("播放 / 暂停 (Space)", "Play / Pause (Space)") : tr("播放当前列表", "Play current list"))
 
                     dockIconButton("forward.end.fill", disabled: !hasQueue, help: tr("下一首 (→)", "Next (→)")) {
