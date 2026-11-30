@@ -52,10 +52,23 @@ resolve_jdk() {
   echo "ERROR: 未找到 JDK 17~21（AGP 8.5 不支持 JDK 25+）" >&2; return 1
 }
 
+# AGP 8.5 仅兼容 Gradle 8.x，PATH 上的 gradle 可能是 9.x，需按版本号筛选。
+gradle_is_8() {
+  local b="$1"
+  [ -n "$b" ] && [ -x "$b" ] || return 1
+  "$b" --version 2>/dev/null | sed -n 's/^Gradle \([0-9]*\)\..*/\1/p' | head -n 1 | grep -qx 8
+}
+
 resolve_gradle() {
-  first_bin "${GRADLE_BIN:-}" "$(command -v gradle 2>/dev/null || true)" \
-    "$(ls -1d "$HOME"/.gradle/wrapper/dists/gradle-8.*/*/gradle-8.*/bin/gradle 2>/dev/null | sort -V | tail -n 1 || true)" \
-    || { echo "ERROR: 未找到 Gradle 8.x（请安装 gradle 或设置 GRADLE_BIN）" >&2; return 1; }
+  local c
+  for c in "${GRADLE_BIN:-}" "$(command -v gradle 2>/dev/null || true)" \
+    $(ls -1d "$HOME"/.gradle/wrapper/dists/gradle-8.*/*/gradle-8.*/bin/gradle 2>/dev/null | sort -Vr || true); do
+    [ -n "$c" ] || continue
+    if gradle_is_8 "$c"; then echo "$c"; return 0; fi
+    echo "WARN: 跳过非 Gradle 8.x：$c" >&2
+  done
+  echo "ERROR: 未找到 Gradle 8.x（请安装 gradle 8 或设置 GRADLE_BIN）" >&2
+  return 1
 }
 
 build_jni() {
@@ -133,17 +146,35 @@ EOF
   fi
   [ "${#devs[@]}" -gt 0 ] || { echo "ERROR: 未找到已连接的 Android 真机" >&2; return 1; }
 
-  local dev abi app apk
+  local dev abi app apk total=0
+  local -a ok_devs=() bad_devs=()
   for dev in "${devs[@]}"; do
+    total=$((total + 1))
     abi="$("$adb_bin" -s "$dev" shell getprop ro.product.cpu.abi | tr -d '\r')"
     echo "=== 安装到 $dev (ABI=$abi) ==="
+    local dev_ok=1
     for app in player daemon; do
       apk="$DIST_DIR/muziko-${app}-${abi}.apk"
-      [ -f "$apk" ] || { echo "WARN: 缺少 $apk" >&2; continue; }
-      "$adb_bin" -s "$dev" install -r "$apk" || "$adb_bin" -s "$dev" install -r -d "$apk" || echo "WARN: 安装 $(basename "$apk") 失败" >&2
+      [ -f "$apk" ] || { echo "WARN: 缺少 $apk" >&2; dev_ok=0; continue; }
+      "$adb_bin" -s "$dev" install -r "$apk" >/dev/null 2>&1 \
+        || "$adb_bin" -s "$dev" install -r -d "$apk" >/dev/null 2>&1 \
+        || { echo "WARN: 安装 $(basename "$apk") 失败" >&2; dev_ok=0; }
     done
-    "$adb_bin" -s "$dev" shell "dumpsys package org.muziko.player | grep versionName" | tr -d '\r' || true
+    # 安装后回读设备上的实际版本与更新时间，避免静默失败被忽略
+    local line ver
+    line="$("$adb_bin" -s "$dev" shell "dumpsys package org.muziko.player" 2>/dev/null | tr -d '\r')"
+    ver="$(printf '%s\n' "$line" | sed -n 's/^ *versionName=\(.*\)$/\1/p' | head -n 1)"
+    if [ "$ver" = "$APP_VERSION" ]; then
+      echo "    player=$ver ✓"
+      [ "$dev_ok" = 1 ] && ok_devs+=("$dev") || bad_devs+=("$dev")
+    else
+      echo "    player=${ver:-未安装} ✗（期望 $APP_VERSION）" >&2
+      bad_devs+=("$dev")
+      dev_ok=0
+    fi
   done
+  echo "=== 安装汇总: ${#ok_devs[@]}/$total 成功 ==="
+  [ "${#bad_devs[@]}" -eq 0 ] || { echo "WARN: 以下设备未完成安装：" >&2; printf '  - %s\n' "${bad_devs[@]}" >&2; }
 }
 
 case "${1:-all}" in
