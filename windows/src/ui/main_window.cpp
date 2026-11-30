@@ -851,12 +851,15 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
                          [select_source, src](float) { select_source(src); }});
       }
     }
+    if (!search_query_.empty()) {
+      chips.push_back({L"搜索结果 · " + std::to_wstring(list_.items().size()), true, [](float) {}});
+    }
     size_t added_boards = 0;
     for (size_t i = 0; i < boards_.size() && added_boards < 12; ++i) {
       if (!active_online_source_.empty() && boards_[i].source != active_online_source_) continue;
       ++added_boards;
       std::string bid = boards_[i].id;
-      chips.push_back({utf8_to_wide(boards_[i].name), bid == active_board_id_, [load_board, bid](float) { load_board(bid, true); }});
+      chips.push_back({utf8_to_wide(boards_[i].name), search_query_.empty() && bid == active_board_id_, [load_board, bid](float) { load_board(bid, true); }});
     }
   } else if (active_tab_ == MainTab::Library) {
     chips.push_back({L"全部曲目", local_dir_filter_.empty(), [this](float) { load_library(search_query_, ""); }});
@@ -905,6 +908,9 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
       if (!pod_region_id.empty() && user_store_.podcast_source == pod_region_id) {
         chips.push_back({utf8_to_wide(podcast_country_label(user_store_.podcast_country) + " ▾"), false, [this, menu_pt](float x) { open_podcast_country_menu(menu_pt(x)); }});
       }
+      if (!search_query_.empty()) {
+        chips.push_back({L"搜索结果 · " + std::to_wstring(feeds_.size()), true, [](float) {}});
+      }
       if (is_remote && !podcast_boards_.empty()) {
         chips.push_back({utf8_to_wide(podcast_board_label(active_podcast_genre_, podcast_boards_) + " ▾"), false, [this, menu_pt](float x) { open_podcast_board_menu(menu_pt(x)); }});
       }
@@ -927,15 +933,18 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
     if (!radio_region_id.empty() && user_store_.radio_source == radio_region_id) {
       chips.push_back({utf8_to_wide(radio_country_label(user_store_.radio_country, radio_countries_) + " ▾"), false, [this, menu_pt](float x) { open_radio_country_menu(menu_pt(x)); }});
     }
+    if (!search_query_.empty()) {
+      chips.push_back({L"搜索结果 · " + std::to_wstring(list_.items().size()), true, [](float) {}});
+    }
     if (summary_.feed_is_remote("radio", user_store_.radio_source)) {
       for (size_t i = 0; i < radio_boards_.size() && i < 12; ++i) {
         std::string bid = radio_boards_[i].id;
-        chips.push_back({utf8_to_wide(radio_boards_[i].name), bid == active_radio_board_, [this, bid](float) { active_radio_board_ = bid; load_radios(); }});
+        chips.push_back({utf8_to_wide(radio_boards_[i].name), search_query_.empty() && bid == active_radio_board_, [this, bid](float) { active_radio_board_ = bid; load_radios(); }});
       }
     } else {
       for (const char* cat : kRadioCategories) {
         std::string c(cat);
-        chips.push_back({utf8_to_wide(c.empty() ? "全部" : c), active_radio_cat_ == c, [this, c](float) { active_radio_cat_ = c; apply_radio_filter(); }});
+        chips.push_back({utf8_to_wide(c.empty() ? "全部" : c), search_query_.empty() && active_radio_cat_ == c, [this, c](float) { search_query_.clear(); active_radio_cat_ = c; apply_radio_filter(); }});
       }
     }
   } else if (active_tab_ == MainTab::Mine) {
@@ -2009,6 +2018,7 @@ void MainWindow::load_podcast_episodes(const PodcastFeed& feed, bool auto_play) 
 }
 
 void MainWindow::load_podcasts() {
+  if (active_tab_ == MainTab::Podcast) search_query_.clear();
   uint32_t gen = ++req_gen_;
   tab_loaded(MainTab::Podcast) = false;
   set_tab_loading(MainTab::Podcast, true);
@@ -2071,6 +2081,7 @@ void MainWindow::apply_radio_filter() {
 }
 
 void MainWindow::load_radios() {
+  if (active_tab_ == MainTab::Radio) search_query_.clear();
   uint32_t gen = ++req_gen_;
   tab_loaded(MainTab::Radio) = false;
   set_tab_loading(MainTab::Radio, true);
