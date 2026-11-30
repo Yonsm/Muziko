@@ -148,7 +148,7 @@ func (s *Handler) openProxyStream(r *http.Request, targetURL, src string) (*http
 	if err != nil {
 		return nil, http.StatusBadGateway, "构造上游音频请求失败"
 	}
-	upReq.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15")
+	upReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 	for k, v := range s.svc.PlaybackHeaders(src, targetURL) {
 		upReq.Header.Set(k, v)
 	}
