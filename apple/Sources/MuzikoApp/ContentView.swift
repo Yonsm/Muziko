@@ -313,11 +313,11 @@ public struct ContentView: View {
                     }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(track?.title ?? "未在播放")
+                    Text(track?.title ?? tr("未在播放", "Not Playing"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(pal.text)
                         .lineLimit(1)
-                    Text(track?.subtitle ?? "众乐乐 · 世界大同 · 音律相融")
+                    Text(track?.subtitle ?? tr("众乐乐 · 世界大同 · 音律相融", "Muziko · One World, One Rhythm"))
                         .font(.caption)
                         .foregroundStyle(pal.text2)
                         .lineLimit(1)
@@ -374,7 +374,7 @@ public struct ContentView: View {
                         .frame(width: 32, height: 32)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("播放队列")
+                .accessibilityLabel(tr("播放队列", "Queue"))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
@@ -477,7 +477,7 @@ private struct OnlineMusicView: View {
     }
 
     private var activeBoardName: String {
-        store.filteredBoards.first(where: { $0.id == store.activeBoardID })?.name ?? "精选推荐"
+        store.filteredBoards.first(where: { $0.id == store.activeBoardID })?.name ?? tr("精选推荐", "Featured")
     }
 
     var body: some View {
@@ -487,7 +487,7 @@ private struct OnlineMusicView: View {
                 if store.features.onlineSources.count > 1 {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            sourceChip("全部音源", value: "")
+                            sourceChip(tr("全部音源", "All Sources"), value: "")
                             ForEach(store.features.onlineSources, id: \.self) { src in
                                 sourceChip(TrackItem.providerName(src), value: src)
                             }
@@ -500,7 +500,7 @@ private struct OnlineMusicView: View {
                 if !store.searchHistory.isEmpty && !store.onlineSearchMode {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            Text("最近搜索")
+                            Text(tr("最近搜索", "Recent"))
                                 .font(.caption2)
                                 .foregroundStyle(pal.text3)
                             ForEach(store.searchHistory, id: \.self) { kw in
@@ -516,7 +516,7 @@ private struct OnlineMusicView: View {
                                 .overlay(Capsule().stroke(pal.line, lineWidth: 1))
                                 .buttonStyle(.plain)
                             }
-                            Button("清空") {
+                            Button(tr("清空", "Clear")) {
                                 store.clearSearchHistory()
                             }
                             .font(.caption2)
@@ -541,7 +541,7 @@ private struct OnlineMusicView: View {
 
                 // 曲目列表卡片区
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(store.onlineSearchMode ? "搜索结果（\(activeTracks.count)）" : activeBoardName)
+                    Text(store.onlineSearchMode ? tr("搜索结果（\(activeTracks.count)）", "Results (\(activeTracks.count))") : activeBoardName)
                         .font(.headline.weight(.bold))
                         .foregroundStyle(pal.text)
                         .lineLimit(1)
@@ -551,11 +551,11 @@ private struct OnlineMusicView: View {
                         VStack(spacing: 12) {
                             EmptyStateView(
                                 icon: "exclamationmark.triangle",
-                                title: "加载失败",
+                                title: tr("加载失败", "Load Failed"),
                                 subtitle: err,
                                 pal: pal
                             )
-                            Button("重试") {
+                            Button(tr("重试", "Retry")) {
                                 if store.onlineSearchMode && !query.isEmpty {
                                     Task { await store.searchOnline(query: query) }
                                 } else if !store.activeBoardID.isEmpty {
@@ -576,8 +576,8 @@ private struct OnlineMusicView: View {
                     } else if activeTracks.isEmpty {
                         EmptyStateView(
                             icon: (store.isLoading || store.onlineLoading) ? "hourglass" : "music.note.list",
-                            title: (store.isLoading || store.onlineLoading) ? "正在加载曲目..." : "暂无曲目",
-                            subtitle: "输入歌名或歌手回车搜索全网音源，或切换上方官方榜单",
+                            title: (store.isLoading || store.onlineLoading) ? tr("正在加载曲目...", "Loading tracks...") : tr("暂无曲目", "No tracks"),
+                            subtitle: tr("输入歌名或歌手回车搜索全网音源，或切换上方官方榜单", "Search by song or artist, or pick a chart above"),
                             pal: pal
                         )
                     } else {
@@ -609,7 +609,7 @@ private struct OnlineMusicView: View {
                                     if store.boardLoadingMore {
                                         ProgressView().controlSize(.small)
                                     } else {
-                                        Text("加载更多榜单曲目（已载 \(activeTracks.count) 首）")
+                                        Text(tr("加载更多榜单曲目（已载 \(activeTracks.count) 首）", "Load more (\(activeTracks.count) loaded)"))
                                             .font(.caption.weight(.medium))
                                             .foregroundStyle(pal.text)
                                     }
@@ -638,13 +638,13 @@ private struct OnlineMusicView: View {
                 store.onlineSearchMode = false
             }
         }
-        .navigationTitle("发现")
+        .navigationTitle(tr("发现", "Discover"))
         .toolbar {
             ToolbarItemGroup {
                 Button {
                     store.playTracks(activeTracks, startIndex: 0)
                 } label: {
-                    Label("播放", systemImage: "play.fill")
+                    Label(tr("播放", "Play"), systemImage: "play.fill")
                 }
                 .disabled(activeTracks.isEmpty)
                 if !store.features.vipSourceMetas.isEmpty {
@@ -652,7 +652,7 @@ private struct OnlineMusicView: View {
                     Button {
                         onOpenVIP()
                     } label: {
-                        Label("会员", systemImage: hasVIP ? "crown.fill" : "crown")
+                        Label(tr("会员", "VIP"), systemImage: hasVIP ? "crown.fill" : "crown")
                             .foregroundStyle(hasVIP ? pal.accent : pal.text)
                     }
                     .tint(hasVIP ? pal.accent : nil)
@@ -660,7 +660,7 @@ private struct OnlineMusicView: View {
                 Button {
                     onOpenAbout()
                 } label: {
-                    Label("关于", systemImage: "paintpalette")
+                    Label(tr("关于", "About"), systemImage: "paintpalette")
                 }
             }
         }
@@ -732,7 +732,7 @@ private struct LocalLibraryView: View {
                 if !store.localDirs.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            dirChip("全部合集 (\(store.localTotal > 0 ? store.localTotal : store.localTracks.count))", value: "")
+                            dirChip(tr("全部合集 (\(store.localTotal > 0 ? store.localTotal : store.localTracks.count))", "All (\(store.localTotal > 0 ? store.localTotal : store.localTracks.count))"), value: "")
                             ForEach(store.localDirs, id: \.self) { dir in
                                 let cnt = store.localDirCounts[dir]
                                 dirChip(cnt.map { "\(dir) (\($0))" } ?? dir, value: dir)
@@ -746,11 +746,11 @@ private struct LocalLibraryView: View {
                     VStack(spacing: 12) {
                         EmptyStateView(
                             icon: "exclamationmark.triangle",
-                            title: "本地曲库加载失败",
+                            title: tr("本地曲库加载失败", "Failed to Load Library"),
                             subtitle: err,
                             pal: pal
                         )
-                        Button("重试加载") {
+                        Button(tr("重试加载", "Retry")) {
                             Task { await store.loadLocalPage(reset: true) }
                         }
                         .font(.caption.weight(.semibold))
@@ -765,8 +765,8 @@ private struct LocalLibraryView: View {
                     VStack(spacing: 14) {
                         EmptyStateView(
                             icon: store.localScanning ? "hourglass" : "folder.badge.music.note",
-                            title: store.localScanning ? "正在扫描曲库..." : (store.features.isRemote ? "远程曲库暂无音频" : "暂无本地音频"),
-                            subtitle: store.features.isRemote ? "当前已连接远程服务" : "当前目录：\(store.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : store.config.localMusicDir)",
+                            title: store.localScanning ? tr("正在扫描曲库...", "Scanning library...") : (store.features.isRemote ? tr("远程曲库暂无音频", "No tracks in remote library") : tr("暂无本地音频", "No local audio")),
+                            subtitle: store.features.isRemote ? tr("当前已连接远程服务", "Connected to remote server") : tr("当前目录：\(store.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : store.config.localMusicDir)", "Folder: \(store.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : store.config.localMusicDir)"),
                             pal: pal
                         )
                     }
@@ -803,7 +803,7 @@ private struct LocalLibraryView: View {
                                 if store.localLoadingMore {
                                     ProgressView().controlSize(.small)
                                 } else {
-                                    Text("加载更多（已载 \(store.localTracks.count) / 共 \(store.localTotal) 首）")
+                                    Text(tr("加载更多（已载 \(store.localTracks.count) / 共 \(store.localTotal) 首）", "Load more (\(store.localTracks.count) / \(store.localTotal))"))
                                         .font(.caption.weight(.medium))
                                         .foregroundStyle(pal.text)
                                 }
@@ -831,19 +831,19 @@ private struct LocalLibraryView: View {
                 Task { await store.loadLocalPage(reset: true, query: "") }
             }
         }
-        .navigationTitle("曲库")
+        .navigationTitle(tr("曲库", "Library"))
         .toolbar {
             ToolbarItemGroup {
                 Button {
                     store.playLocalTracks(startIndex: 0)
                 } label: {
-                    Label("播放全部", systemImage: "play.fill")
+                    Label(tr("播放全部", "Play All"), systemImage: "play.fill")
                 }
                 .disabled(store.localTracks.isEmpty)
                 Button {
                     onOpenAbout()
                 } label: {
-                    Label("关于", systemImage: "paintpalette")
+                    Label(tr("关于", "About"), systemImage: "paintpalette")
                 }
             }
         }
@@ -958,7 +958,7 @@ private struct PodcastView: View {
                                 .overlay(Capsule().stroke(pal.line, lineWidth: 1))
                                 .buttonStyle(.plain)
                             }
-                            Button("清空") { store.clearPodcastHistory() }
+                            Button(tr("清空", "Clear")) { store.clearPodcastHistory() }
                                 .font(.caption2)
                                 .foregroundStyle(pal.text2)
                                 .buttonStyle(.plain)
@@ -982,8 +982,8 @@ private struct PodcastView: View {
 
                 if let err = store.podcastError, store.podcastFeeds.isEmpty {
                     VStack(spacing: 12) {
-                        EmptyStateView(icon: "exclamationmark.triangle", title: "加载失败", subtitle: err, pal: pal)
-                        Button("重试") {
+                        EmptyStateView(icon: "exclamationmark.triangle", title: tr("加载失败", "Load Failed"), subtitle: err, pal: pal)
+                        Button(tr("重试", "Retry")) {
                             Task { await store.loadPodcastSource(store.podcastSource, autoLoadFirst: false) }
                         }
                         .font(.caption.weight(.semibold)).foregroundStyle(pal.accentFg)
@@ -993,8 +993,8 @@ private struct PodcastView: View {
                 } else if store.podcastFeeds.isEmpty {
                     EmptyStateView(
                         icon: store.podcastLoading ? "hourglass" : "mic",
-                        title: store.podcastLoading ? "正在加载播客频道..." : "暂无播客频道",
-                        subtitle: "在顶部搜索框输入关键词可在线发现新播客，或粘贴订阅地址",
+                        title: store.podcastLoading ? tr("正在加载播客频道...", "Loading podcasts...") : tr("暂无播客频道", "No podcasts"),
+                        subtitle: tr("在顶部搜索框输入关键词可在线发现新播客，或粘贴订阅地址", "Search by keyword or paste an RSS URL above"),
                         pal: pal
                     )
                 } else {
@@ -1037,13 +1037,13 @@ private struct PodcastView: View {
                 PodcastEpisodesDetailView(feed: feed)
             }
         }
-        .navigationTitle("播客")
+        .navigationTitle(tr("播客", "Podcast"))
         .toolbar {
             ToolbarItemGroup {
                 Button {
                     onOpenAbout()
                 } label: {
-                    Label("关于", systemImage: "paintpalette")
+                    Label(tr("关于", "About"), systemImage: "paintpalette")
                 }
             }
         }
@@ -1080,7 +1080,7 @@ private struct PodcastView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(pal.text)
                     .lineLimit(1)
-                Text(feed.category.isEmpty ? "播客" : feed.category)
+                Text(feed.category.isEmpty ? tr("播客", "Podcast") : feed.category)
                     .font(.caption)
                     .foregroundStyle(pal.text2)
                     .lineLimit(1)
@@ -1131,8 +1131,8 @@ struct PodcastEpisodesDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let err = store.podcastError, isCurrentFeed, displayedEpisodes.isEmpty {
                     VStack(spacing: 12) {
-                        EmptyStateView(icon: "exclamationmark.triangle", title: "加载失败", subtitle: err, pal: pal)
-                        Button("重试") {
+                        EmptyStateView(icon: "exclamationmark.triangle", title: tr("加载失败", "Load Failed"), subtitle: err, pal: pal)
+                        Button(tr("重试", "Retry")) {
                             Task { await store.loadPodcast(feed) }
                         }
                         .font(.caption.weight(.semibold)).foregroundStyle(pal.accentFg)
@@ -1143,8 +1143,8 @@ struct PodcastEpisodesDetailView: View {
                     let loading = store.podcastLoading || (!isCurrentFeed && !hasLoaded)
                     EmptyStateView(
                         icon: loading ? "hourglass" : "mic",
-                        title: loading ? "正在加载单集..." : (unplayedOnly ? "暂无未听单集" : "暂无播客单集"),
-                        subtitle: loading ? feed.name : (unplayedOnly ? "关闭右上角未听筛选可查看全部单集" : "该频道暂未返回可播放节目"),
+                        title: loading ? tr("正在加载单集...", "Loading episodes...") : (unplayedOnly ? tr("暂无未听单集", "No unheard episodes") : tr("暂无播客单集", "No episodes available")),
+                        subtitle: loading ? feed.name : (unplayedOnly ? tr("关闭右上角未听筛选可查看全部单集", "Turn off the Unheard filter to view all episodes") : tr("该频道暂未返回可播放节目", "This channel has no playable episodes yet")),
                         pal: pal
                     )
                 } else {
@@ -1172,19 +1172,19 @@ struct PodcastEpisodesDetailView: View {
                 Button {
                     unplayedOnly.toggle()
                 } label: {
-                    Label("未听", systemImage: unplayedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    Label(tr("未听", "Unheard"), systemImage: unplayedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
                 .disabled(!showUnplayedToggle)
                 let subbed = store.isPodcastSubscribed(feed)
                 Button {
                     _ = store.togglePodcastSub(feed)
                 } label: {
-                    Label(subbed ? "已收藏" : "收藏", systemImage: subbed ? "heart.fill" : "heart")
+                    Label(subbed ? tr("已收藏", "Saved") : tr("收藏", "Save"), systemImage: subbed ? "heart.fill" : "heart")
                 }
                 Button {
                     store.playTracks(displayedEpisodes, startIndex: 0)
                 } label: {
-                    Label("播放", systemImage: "play.fill")
+                    Label(tr("播放", "Play"), systemImage: "play.fill")
                 }
                 .disabled(displayedEpisodes.isEmpty)
             }
@@ -1316,7 +1316,7 @@ private struct RadioView: View {
                                 .overlay(Capsule().stroke(pal.line, lineWidth: 1))
                                 .buttonStyle(.plain)
                             }
-                            Button("清空") { store.clearRadioHistory() }
+                            Button(tr("清空", "Clear")) { store.clearRadioHistory() }
                                 .font(.caption2)
                                 .foregroundStyle(pal.text2)
                                 .buttonStyle(.plain)
@@ -1328,11 +1328,11 @@ private struct RadioView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         if store.radioSearchMode {
-                            catActionChip("← 返回", active: false) {
+                            catActionChip(tr("← 返回", "← Back"), active: false) {
                                 query = ""
                                 store.exitRadioSearch()
                             }
-                            catActionChip("搜索结果 · \(store.radioSearchResults.count)", active: true) {}
+                            catActionChip(tr("搜索结果 · \(store.radioSearchResults.count)", "Results · \(store.radioSearchResults.count)"), active: true) {}
                         } else if store.features.feedIsRemote(kind: "radio", id: store.radioSource) {
                             ForEach(store.radioBoards) { b in
                                 catActionChip(b.name, active: store.activeRadioBoard == b.id) {
@@ -1340,7 +1340,7 @@ private struct RadioView: View {
                                 }
                             }
                         } else {
-                            catChip("全部 (\(store.radios.count))", value: "")
+                            catChip(tr("全部 (\(store.radios.count))", "All (\(store.radios.count))"), value: "")
                             ForEach(store.radioCategories, id: \.self) { cat in
                                 catChip(cat, value: cat)
                             }
@@ -1350,7 +1350,7 @@ private struct RadioView: View {
                 }
 
                 if filtered.isEmpty {
-                    EmptyStateView(icon: "dot.radiowaves.left.and.right", title: "暂无电台", subtitle: "输入关键词回车可在线发现全球网络电台", pal: pal)
+                    EmptyStateView(icon: "dot.radiowaves.left.and.right", title: tr("暂无电台", "No radio stations"), subtitle: tr("输入关键词回车可在线发现全球网络电台", "Search by keyword to discover online radio stations"), pal: pal)
                 } else {
                     LazyVGrid(columns: columns, spacing: 12) {
                         ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, station in
@@ -1371,19 +1371,19 @@ private struct RadioView: View {
                 if await store.submitRadioQuery(raw) { query = "" }
             }
         }
-        .navigationTitle("电台")
+        .navigationTitle(tr("电台", "Radio"))
         .toolbar {
             ToolbarItemGroup {
                 Button {
                     store.playTracks(filtered, startIndex: 0)
                 } label: {
-                    Label("播放", systemImage: "play.fill")
+                    Label(tr("播放", "Play"), systemImage: "play.fill")
                 }
                 .disabled(filtered.isEmpty)
                 Button {
                     onOpenAbout()
                 } label: {
-                    Label("关于", systemImage: "paintpalette")
+                    Label(tr("关于", "About"), systemImage: "paintpalette")
                 }
             }
         }

@@ -148,7 +148,7 @@ struct MainShellView: View {
             #if os(iOS)
             let popMaxH = min(max(220, winH - 280), winH >= 700 ? 520 : 420)
             let isUnifiedDock = winW >= 720 || (winW > winH && winH < 500)
-            let bottomPad: CGFloat = isUnifiedDock ? 112 : (player.currentTrack != nil ? 186 : 98)
+            let bottomPad: CGFloat = isUnifiedDock ? 112 : 186
             #else
             let popMaxH = max(280, winH - 150)
             let isUnifiedDock = winW >= 720
@@ -1683,38 +1683,30 @@ struct MainShellView: View {
         let isLive = player.currentTrack?.isLive ?? false
         let isCompactDock = winW <= 430
         let isCompactWide = winW < 1024
-        #if os(iOS)
-        let showMiniBar = player.currentTrack != nil
-        #else
-        let showMiniBar = true
-        #endif
-
         if !isUnified {
             VStack(spacing: 10) {
-                if showMiniBar {
-                    DockPlayerConsole(
-                        pal: pal,
-                        isLive: isLive,
-                        showExtendedControls: false,
-                        showVolume: false,
-                        isCompact: isCompactDock,
-                        hideSleep: winW <= 350,
-                        onOpenNowPlaying: { panel in
-                            nowPlayingInitialPanel = panel
-                            showNowPlaying = true
-                        }
-                    )
-                    .padding(.horizontal, isCompactDock ? 10 : 14)
-                    .frame(maxWidth: .infinity)
-                    #if os(iOS)
-                    .frame(height: 88)
-                    #else
-                    .frame(height: 82)
-                    #endif
-                    .background(pal.card.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
-                    .shadow(color: pal.dockShadow, radius: 18, y: 8)
-                }
+                DockPlayerConsole(
+                    pal: pal,
+                    isLive: isLive,
+                    showExtendedControls: false,
+                    showVolume: false,
+                    isCompact: isCompactDock,
+                    hideSleep: winW <= 350,
+                    onOpenNowPlaying: { panel in
+                        nowPlayingInitialPanel = panel
+                        showNowPlaying = true
+                    }
+                )
+                .padding(.horizontal, isCompactDock ? 10 : 14)
+                .frame(maxWidth: .infinity)
+                #if os(iOS)
+                .frame(height: 88)
+                #else
+                .frame(height: 82)
+                #endif
+                .background(pal.card.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+                .shadow(color: pal.dockShadow, radius: 18, y: 8)
 
                 HStack(spacing: 4) {
                     ForEach(activeTabs) { tab in
@@ -1732,33 +1724,31 @@ struct MainShellView: View {
             HStack(spacing: 0) {
                 HStack(spacing: 4) {
                     ForEach(activeTabs) { tab in
-                        dockTabButton(tab, width: showMiniBar ? (isCompactWide ? 54 : 66) : nil, height: 64, onReselect: onReselectTab)
+                        dockTabButton(tab, width: isCompactWide ? 54 : 66, height: 64, onReselect: onReselectTab)
                     }
                 }
 
-                if showMiniBar {
-                    Rectangle()
-                        .fill(pal.lineStrong)
-                        .frame(width: 1, height: 36)
-                        .padding(.horizontal, isCompactWide ? 10 : 16)
+                Rectangle()
+                    .fill(pal.lineStrong)
+                    .frame(width: 1, height: 36)
+                    .padding(.horizontal, isCompactWide ? 10 : 16)
 
-                    #if os(macOS)
-                    let allowVolume = !isCompactWide
-                    #else
-                    let allowVolume = false
-                    #endif
-                    DockPlayerConsole(
-                        pal: pal,
-                        isLive: isLive,
-                        showExtendedControls: !isCompactWide,
-                        showVolume: allowVolume,
-                        onOpenNowPlaying: { panel in
-                            nowPlayingInitialPanel = panel
-                            showNowPlaying = true
-                        }
-                    )
-                    .frame(maxWidth: .infinity)
-                }
+                #if os(macOS)
+                let allowVolume = !isCompactWide
+                #else
+                let allowVolume = false
+                #endif
+                DockPlayerConsole(
+                    pal: pal,
+                    isLive: isLive,
+                    showExtendedControls: !isCompactWide,
+                    showVolume: allowVolume,
+                    onOpenNowPlaying: { panel in
+                        nowPlayingInitialPanel = panel
+                        showNowPlaying = true
+                    }
+                )
+                .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, isCompactWide ? 12 : 16)
             .frame(maxWidth: .infinity)

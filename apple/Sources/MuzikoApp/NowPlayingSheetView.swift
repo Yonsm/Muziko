@@ -88,7 +88,7 @@ public struct NowPlayingSheetView: View {
         .onAppear {
             if !(player.currentTrack?.supportsLyrics ?? false) { showLyricsInCover = false }
         }
-        .onChange(of: player.currentTrack?.key) { _ in
+        .onChange(of: player.currentTrack?.key) {
             if !(player.currentTrack?.supportsLyrics ?? false) { showLyricsInCover = false }
         }
         .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true) }
@@ -698,7 +698,7 @@ public struct NowPlayingSheetView: View {
         let cur = player.currentTrack
         let (icon, title, sub): (String, String, String) = {
             guard let cur else {
-                return ("music.note", tr("等待播放", "Not Playing"), tr("从曲库、发现、播客或电台挑选内容开始聆听", "Pick a track, podcast, or radio station"))
+                return ("music.note", tr("未在播放", "Not Playing"), tr("从曲库、发现、播客或电台挑选内容开始聆听", "Pick a track, podcast, or radio station to start"))
             }
             if cur.kind == "radio" {
                 let s = cur.category.isEmpty ? tr("实时音频流，无需歌词同步", "Live audio stream") : "\(cur.category) · " + tr("实时音频流，无需歌词同步", "Live audio stream")

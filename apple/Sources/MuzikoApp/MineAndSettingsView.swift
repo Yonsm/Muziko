@@ -80,25 +80,25 @@ public struct MineAndSettingsView: View {
                 // 胶囊筛选栏（我的收藏 / 最近播放 / 自建歌单 / + 新建歌单）
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        mineChip("最近播放", active: mode == .history) {
+                        mineChip(tr("最近播放", "Recent"), active: mode == .history) {
                             mode = .history
                             store.setMineTab("hist")
                         }
-                        let favTitle = store.favorites.isEmpty ? "音乐收藏" : "音乐收藏 (\(store.favorites.count))"
+                        let favTitle = store.favorites.isEmpty ? tr("音乐收藏", "Music") : tr("音乐收藏 (\(store.favorites.count))", "Music (\(store.favorites.count))")
                         mineChip(favTitle, active: mode == .favorites) {
                             mode = .favorites
                             store.setMineTab("fav")
                         }
                         if store.features.podcast {
                             let podTotal = store.podcastFavEpisodes.count + store.podcastSubs.count
-                            let podTitle = podTotal == 0 ? "播客收藏" : "播客收藏 (\(podTotal))"
+                            let podTitle = podTotal == 0 ? tr("播客收藏", "Podcasts") : tr("播客收藏 (\(podTotal))", "Podcasts (\(podTotal))")
                             mineChip(podTitle, active: mode == .podcasts) {
                                 mode = .podcasts
                                 store.setMineTab("podcasts")
                             }
                         }
                         if store.features.radio {
-                            let radTitle = store.radioSubs.isEmpty ? "电台收藏" : "电台收藏 (\(store.radioSubs.count))"
+                            let radTitle = store.radioSubs.isEmpty ? tr("电台收藏", "Radio") : tr("电台收藏 (\(store.radioSubs.count))", "Radio (\(store.radioSubs.count))")
                             mineChip(radTitle, active: mode == .radios) {
                                 mode = .radios
                                 store.setMineTab("radios")
@@ -112,17 +112,17 @@ public struct MineAndSettingsView: View {
                             }
                         }
 
-                        mineChip("+ 新建歌单", active: false) {
+                        mineChip(tr("+ 新建歌单", "+ New Playlist"), active: false) {
                             newPlaylistName = ""
                             showNewPlaylistAlert = true
                         }
 
                         if let pl = activePlaylist {
-                            mineChip("重新命名", active: false) {
+                            mineChip(tr("重新命名", "Rename"), active: false) {
                                 renamePlaylistName = pl.name
                                 showRenamePlaylistAlert = true
                             }
-                            mineChip("删除歌单", active: false) {
+                            mineChip(tr("删除歌单", "Delete"), active: false) {
                                 showDeletePlaylistConfirm = true
                             }
                         }
@@ -135,7 +135,7 @@ public struct MineAndSettingsView: View {
                 VStack(spacing: 2) {
                     if mode == .podcasts {
                         if store.podcastSubs.isEmpty && store.podcastFavEpisodes.isEmpty {
-                            Text("暂无播客收藏，在播客页点击爱心即可收录")
+                            Text(tr("暂无播客收藏，在播客页点击爱心即可收录", "No favorite podcasts yet — tap the heart on a podcast to save"))
                                 .font(.system(size: 14.5))
                                 .foregroundStyle(pal.text3)
                                 .multilineTextAlignment(.center)
@@ -166,7 +166,7 @@ public struct MineAndSettingsView: View {
                                                         .font(.subheadline.weight(.semibold))
                                                         .foregroundStyle(pal.text)
                                                         .lineLimit(1)
-                                                    Text(feed.category.isEmpty ? "播客" : feed.category)
+                                                    Text(feed.category.isEmpty ? tr("播客", "Podcast") : feed.category)
                                                         .font(.caption)
                                                         .foregroundStyle(pal.text2)
                                                 }
@@ -194,11 +194,11 @@ public struct MineAndSettingsView: View {
                     } else if activeTracks.isEmpty {
                         let emptyMsg: String = {
                             switch mode {
-                            case .favorites: return "暂无收藏，点击任意曲目右侧爱心即可收藏"
-                            case .podcasts: return "暂无播客收藏，在播客页点击频道爱心即可收录"
-                            case .radios: return "暂无电台收藏，点击任意电台右侧爱心即可收藏"
-                            case .history: return "暂无最近播放记录"
-                            case .playlist: return "歌单为空，在正在播放页点「加入歌单」即可添加曲目"
+                            case .favorites: return tr("暂无收藏，点击任意曲目右侧爱心即可收藏", "No favorites yet — tap the heart on any track")
+                            case .podcasts: return tr("暂无播客收藏，在播客页点击频道爱心即可收录", "No favorite podcasts yet — tap the heart on a channel")
+                            case .radios: return tr("暂无电台收藏，点击任意电台右侧爱心即可收藏", "No favorite radio stations yet — tap the heart on any station")
+                            case .history: return tr("暂无最近播放记录", "No recent plays")
+                            case .playlist: return tr("歌单为空，在正在播放页点「加入歌单」即可添加曲目", "Playlist is empty — add tracks from Now Playing")
                             }
                         }()
                         Text(emptyMsg)
@@ -238,7 +238,7 @@ public struct MineAndSettingsView: View {
                         palette: pal
                     )
                     Spacer()
-                    Button("关于众乐乐") { showAboutSheet = true }
+                    Button(tr("关于众乐乐", "About Muziko")) { showAboutSheet = true }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
@@ -247,13 +247,13 @@ public struct MineAndSettingsView: View {
             .padding(.bottom, 150)
         }
         .background(pal.bg.ignoresSafeArea())
-        .navigationTitle("我的")
+        .navigationTitle(tr("我的", "Mine"))
         .toolbar {
             ToolbarItemGroup {
                 Button {
                     store.playTracks(activeTracks, startIndex: 0)
                 } label: {
-                    Label("播放", systemImage: "play.fill")
+                    Label(tr("播放", "Play"), systemImage: "play.fill")
                 }
                 .disabled(activeTracks.isEmpty)
 
@@ -261,14 +261,14 @@ public struct MineAndSettingsView: View {
                     Button {
                         store.enqueueDownloads(activeTracks)
                     } label: {
-                        Label("下载", systemImage: "arrow.down.circle")
+                        Label(tr("下载", "Download"), systemImage: "arrow.down.circle")
                     }
                     .disabled(!activeTracks.contains(where: \.isDownloadable))
                 }
                 Button {
                     showClearConfirm = true
                 } label: {
-                    Label("清除数据", systemImage: "trash")
+                    Label(tr("清除数据", "Clear Data"), systemImage: "trash")
                 }
             }
         }
@@ -281,10 +281,10 @@ public struct MineAndSettingsView: View {
                 .environmentObject(store)
                 .environmentObject(player)
         }
-        .alert("新建歌单", isPresented: $showNewPlaylistAlert) {
-            TextField("歌单名称", text: $newPlaylistName)
-            Button("取消", role: .cancel) { newPlaylistName = "" }
-            Button("创建") {
+        .alert(tr("新建歌单", "New Playlist"), isPresented: $showNewPlaylistAlert) {
+            TextField(tr("歌单名称", "Playlist name"), text: $newPlaylistName)
+            Button(tr("取消", "Cancel"), role: .cancel) { newPlaylistName = "" }
+            Button(tr("创建", "Create")) {
                 let name = newPlaylistName
                 newPlaylistName = ""
                 guard !name.isEmpty else { return }
@@ -296,35 +296,35 @@ public struct MineAndSettingsView: View {
                 }
             }
         }
-        .alert("重命名歌单", isPresented: $showRenamePlaylistAlert) {
-            TextField("新歌单名称", text: $renamePlaylistName)
-            Button("取消", role: .cancel) {}
-            Button("保存") {
+        .alert(tr("重命名歌单", "Rename Playlist"), isPresented: $showRenamePlaylistAlert) {
+            TextField(tr("新歌单名称", "New playlist name"), text: $renamePlaylistName)
+            Button(tr("取消", "Cancel"), role: .cancel) {}
+            Button(tr("保存", "Save")) {
                 if let pl = activePlaylist {
                     let next = renamePlaylistName
                     Task { await store.renamePlaylist(id: pl.id, name: next) }
                 }
             }
         }
-        .alert("删除歌单", isPresented: $showDeletePlaylistConfirm) {
-            Button("删除", role: .destructive) {
+        .alert(tr("删除歌单", "Delete Playlist"), isPresented: $showDeletePlaylistConfirm) {
+            Button(tr("删除", "Delete"), role: .destructive) {
                 if let pl = activePlaylist {
                     mode = .favorites
                     store.setMineTab("fav")
                     Task { await store.deletePlaylist(pl) }
                 }
             }
-            Button("取消", role: .cancel) {}
+            Button(tr("取消", "Cancel"), role: .cancel) {}
         } message: {
-            Text("确定删除歌单「\(activePlaylist?.name ?? "")」？此操作不可撤销。")
+            Text(tr("确定删除歌单「\(activePlaylist?.name ?? "")」？此操作不可撤销。", "Delete playlist \"\(activePlaylist?.name ?? "")\"? This cannot be undone."))
         }
-        .alert("清除数据", isPresented: $showClearConfirm) {
-            Button("清空", role: .destructive) {
+        .alert(tr("清除数据", "Clear Data"), isPresented: $showClearConfirm) {
+            Button(tr("清空", "Clear"), role: .destructive) {
                 Task { await store.clearAllPersonalData() }
             }
-            Button("取消", role: .cancel) {}
+            Button(tr("取消", "Cancel"), role: .cancel) {}
         } message: {
-            Text("确定清空所有收藏、最近播放、自建歌单和播放进度吗？此操作不可撤销。")
+            Text(tr("确定清空所有收藏、最近播放、自建歌单和播放进度吗？此操作不可撤销。", "Clear all favorites, history, playlists, and progress? This cannot be undone."))
         }
     }
 

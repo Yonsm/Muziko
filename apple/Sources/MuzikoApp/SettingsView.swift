@@ -382,11 +382,12 @@ public struct SettingsView: View {
         let items: [(label: String, key: String)] = [
             (tr("播放 / 暂停", "Play / pause"), "Space"),
             (tr("后退 / 前进 5 秒", "Seek ±5s"), "← / →"),
-            (tr("音量 ±5%", "Volume ±5%"), "↑ / ↓"),
+            (tr("音量 ±5%", "Volume ±5%"), "↑ / ↓ · ⌘↑ / ↓"),
             (tr("静音", "Mute"), "M"),
-            (tr("下一首 / 上一首", "Next / previous"), "N / P"),
+            (tr("下一首 / 上一首", "Next / previous"), "N / P · ⌘← / →"),
             (tr("歌词 / 队列", "Lyrics / queue"), "L / Q"),
             (tr("刷新当前内容", "Refresh"), "⌘R"),
+            (tr("设置与远程服务", "Settings"), "⌘,"),
             (tr("关闭浮层", "Close overlay"), "Esc")
         ]
         let columns = isCompactWidth
