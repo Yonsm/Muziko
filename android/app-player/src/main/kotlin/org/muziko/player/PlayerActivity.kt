@@ -2331,7 +2331,7 @@ class PlayerActivity : Activity() {
                 showPickDir -> tr("暂无本地音频", "No local audio")
                 else -> tr("没有匹配的曲目", "No matching tracks")
             },
-            actionLabel = if (showPickDir) tr("切换曲库目录", "Switch Music Folder") else null,
+            actionLabel = if (showPickDir) tr("选择目录", "Choose Folder") else null,
             onAction = if (showPickDir) ({ openMusicDirPicker() }) else null
         )
         trackAdapter.notifyDataSetChanged()
@@ -2841,15 +2841,15 @@ class PlayerActivity : Activity() {
         })
         if (!features.isRemote) {
             val curPath = MuzikoConfig.getMusicDir(this)
-            val folderName = java.io.File(curPath).name.ifEmpty { curPath }
-            settingsCard.addView(aboutCustomRow(tr("曲库目录", "Music Folder"), th) {
+            settingsCard.addView(aboutCustomRow(tr("曲库目录", "Music Folder"), th, flexibleValue = true) {
                 LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.END
                     addView(TextView(this@PlayerActivity).apply {
-                        text = folderName
+                        text = curPath
                         textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(th.text)
-                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+                        maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE; gravity = Gravity.END
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
                     addView(settingPill(tr("切换", "Switch"), accent = true) {
                         dialogRef?.dismiss()
                         openMusicDirPicker()
