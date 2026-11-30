@@ -29,7 +29,6 @@ namespace Muziko {
         public void cancel_loading () { req_seq++; loading_changed (false); if (current_tracks.length == 0) show_empty ("已取消加载"); }
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
 
-        public signal void add_to_playlist_requested (TrackItem track);
         public signal void download_tracks_requested (GenericArray<TrackItem> tracks);
         public signal void list_actions_changed (bool has_tracks, bool has_downloadable);
 
@@ -454,7 +453,10 @@ namespace Muziko {
                     i + 1
                 );
                 int row_idx = i;
-                row.play_requested.connect (() => controller.play_list (current_tracks, row_idx));
+                row.play_requested.connect (() => {
+                    if (in_search_mode) controller.play_insert_next (current_tracks[row_idx]);
+                    else controller.play_list (current_tracks, row_idx);
+                });
                 rendered_rows.add (row);
                 grid.attach (row, i % col_count, i / col_count, 1, 1);
             }

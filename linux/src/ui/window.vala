@@ -106,10 +106,7 @@ namespace Muziko {
             dock = new FloatingDock (ctrl);
             dock.tab_selected.connect (switch_tab);
             dock.open_now_playing.connect ((q) => open_now_playing_dialog (q));
-            dock.play_current_requested.connect (() => {
-                var list = current_tab_playable_tracks ();
-                if (list.length > 0) controller.play_list (list, 0);
-            });
+            dock.play_current_requested.connect (trigger_play_or_fallback);
             main_vbox.append (dock);
 
             overlay.child = main_vbox;
@@ -226,17 +223,11 @@ namespace Muziko {
             });
             controller.open_now_playing_requested.connect (() => open_now_playing_dialog (false));
 
-            discover_page.add_to_playlist_requested.connect ((t) => {
-                PlaylistDialog.show_add_track (this, controller, t);
-            });
             discover_page.download_tracks_requested.connect (start_batch_download);
             discover_page.list_actions_changed.connect ((has_t, has_dl) => {
                 if (active_tab == "online") rebuild_header_actions ();
             });
 
-            library_page.add_to_playlist_requested.connect ((t) => {
-                PlaylistDialog.show_add_track (this, controller, t);
-            });
             library_page.library_count_changed.connect ((cnt) => {
                 if (active_tab == "library") rebuild_header_actions ();
             });
@@ -246,9 +237,6 @@ namespace Muziko {
                 show_toast ("音源配置已更新", false);
             });
 
-            podcast_page.add_to_playlist_requested.connect ((t) => {
-                PlaylistDialog.show_add_track (this, controller, t);
-            });
             library_page.loading_changed.connect ((on) => set_tab_loading ("library", on));
             discover_page.loading_changed.connect ((on) => set_tab_loading ("online", on));
             podcast_page.loading_changed.connect ((on) => set_tab_loading ("podcast", on));
@@ -257,16 +245,10 @@ namespace Muziko {
                 if (active_tab == "podcast") rebuild_header_actions ();
             });
 
-            radio_page.add_to_playlist_requested.connect ((t) => {
-                PlaylistDialog.show_add_track (this, controller, t);
-            });
             radio_page.list_actions_changed.connect ((has_t) => {
                 if (active_tab == "radio") rebuild_header_actions ();
             });
 
-            mine_page.add_to_playlist_requested.connect ((t) => {
-                PlaylistDialog.show_add_track (this, controller, t);
-            });
             mine_page.download_tracks_requested.connect (start_batch_download);
             mine_page.open_podcast_requested.connect ((feed) => {
                 switch_tab ("podcast");
@@ -307,7 +289,7 @@ namespace Muziko {
                 if (typing || mod) return false;
                 switch (keyval) {
                     case Gdk.Key.Escape: if (now_playing_sheet.is_open ()) { now_playing_sheet.close_sheet (); return true; } return false;
-                    case Gdk.Key.space: controller.toggle_play (); return true;
+                    case Gdk.Key.space: trigger_play_or_fallback (); return true;
                     case Gdk.Key.Left: case Gdk.Key.Right: { var ct = controller.current_track (); double s = ct != null && ct.kind == "podcast" ? 15.0 : 5.0; controller.seek (double.max (0, controller.position + (keyval == Gdk.Key.Right ? s : -s))); return true; }
                     case Gdk.Key.Up: controller.set_volume (controller.volume + 0.05); return true;
                     case Gdk.Key.Down: controller.set_volume (controller.volume - 0.05); return true;
@@ -632,7 +614,34 @@ namespace Muziko {
                 btn_settings.clicked.connect (open_about_dialog);
                 header_actions.append (btn_settings);
             }
-            dock.set_can_play_current (current_tab_playable_tracks ().length > 0);
+            bool can_play_cur = active_tab == "podcast"
+                ? podcast_page.has_playable_content ()
+                : (current_tab_playable_tracks ().length > 0 || (active_tab == "mine" && mine_page.is_podcast_mode () && controller.user_store.podcast_subs.length > 0));
+            dock.set_can_play_current (can_play_cur);
+        }
+
+        private void trigger_play_or_fallback () {
+            if (controller.current_track () != null) {
+                controller.toggle_play ();
+                return;
+            }
+            if (active_tab == "podcast") {
+                podcast_page.play_current_or_first ();
+                return;
+            }
+            var list = current_tab_playable_tracks ();
+            if (list.length > 0) {
+                if (list[0].kind == "radio") {
+                    var single = new GenericArray<TrackItem> ();
+                    single.add (list[0]);
+                    controller.play_list (single, 0);
+                } else {
+                    controller.play_list (list, 0);
+                }
+            } else if (active_tab == "mine" && mine_page.is_podcast_mode () && controller.user_store.podcast_subs.length > 0) {
+                switch_tab ("podcast");
+                podcast_page.open_feed (controller.user_store.podcast_subs[0], true);
+            }
         }
 
         private GenericArray<TrackItem> current_tab_playable_tracks () {

@@ -34,7 +34,6 @@ namespace Muziko {
 
         public int radio_count { get { return (int) all_radios.length; } }
 
-        public signal void add_to_playlist_requested (TrackItem track);
         public signal void list_actions_changed (bool has_tracks);
 
         private bool alive = true;
@@ -550,7 +549,11 @@ namespace Muziko {
                     i + 1
                 );
                 int row_idx = i;
-                row.play_requested.connect (() => controller.play_list (visible_radios, row_idx));
+                row.play_requested.connect (() => {
+                    var single = new GenericArray<TrackItem> ();
+                    single.add (visible_radios[row_idx]);
+                    controller.play_list (single, 0);
+                });
                 rendered_rows.add (row);
                 line.append (row);
 

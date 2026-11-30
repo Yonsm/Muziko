@@ -26,7 +26,6 @@ namespace Muziko {
 
         public int total_tracks { get { return total_count; } }
 
-        public signal void add_to_playlist_requested (TrackItem track);
         public signal void library_count_changed (int count);
         public signal void choose_directory_requested ();
         public signal void sources_reloaded (ServiceSummary summary);
