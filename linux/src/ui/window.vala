@@ -695,7 +695,7 @@ namespace Muziko {
             dlg.transient_for = this;
             dlg.modal = true;
             dlg.title = "清除数据";
-            dlg.default_width = 380;
+            clamp_dialog_size (dlg, this, 380);
             dlg.add_css_class ("muziko-window");
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
@@ -807,7 +807,7 @@ namespace Muziko {
             dlg.transient_for = this;
             dlg.modal = true;
             dlg.title = "导入数据";
-            dlg.default_width = 380;
+            clamp_dialog_size (dlg, this, 380);
             dlg.add_css_class ("muziko-window");
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
@@ -879,7 +879,7 @@ namespace Muziko {
             dlg.transient_for = this;
             dlg.modal = true;
             dlg.title = "确认批量下载";
-            dlg.default_width = 380;
+            clamp_dialog_size (dlg, this, 380);
             dlg.add_css_class ("muziko-window");
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
@@ -965,8 +965,9 @@ namespace Muziko {
             var f = track.local_file ();
             if (f.length == 0) return;
             var dlg = new Gtk.Window () {
-                transient_for = this, modal = true, title = "删除曲目", default_width = 360
+                transient_for = this, modal = true, title = "删除曲目"
             };
+            clamp_dialog_size (dlg, this, 360);
             dlg.add_css_class ("muziko-window");
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14) { margin_top = 20, margin_bottom = 20, margin_start = 22, margin_end = 22 };
             var lbl = new Gtk.Label (@"确定永久删除「$(track.title)」？此操作不可撤销。") { wrap = true, xalign = 0.0f };

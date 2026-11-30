@@ -39,7 +39,6 @@ namespace Muziko {
         private bool updating_seek = false;
         private bool updating_vol = false;
 
-
         public signal void tab_selected (string tab_id);
         public signal void open_now_playing (bool show_queue);
         public signal void play_current_requested ();
