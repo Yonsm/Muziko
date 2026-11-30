@@ -25,7 +25,8 @@
 </script>
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="众乐乐">
-<link rel="manifest" href="/manifest.webmanifest?v=13">
+<link rel="manifest" id="manifestLink">
+<script>(function(){var seg=(location.pathname==='/index.htm'?'':location.pathname).replace(/^\/+|\/+$/g,'').split('/')[0]||'';var l=document.getElementById('manifestLink');if(l)l.href=(seg?'/'+encodeURIComponent(seg):'')+'/manifest.webmanifest?v=14';})();</script>
 <link rel="icon" id="faviconLink" href="/icon.svg?v=13" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=13">
 <title>众乐乐</title>
@@ -1498,9 +1499,9 @@
   .api-path { font-size: 11.5px; color: var(--text-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
   .api-desc { font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
   @media (min-width: 560px) {
-    #aboutApiList .api-left { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    #aboutApiList .api-name { flex-shrink: 0; }
-    #aboutApiList .api-path { margin-top: 0; min-width: 0; text-align: right; }
+    #aboutApiView .api-left { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    #aboutApiView .api-name { flex-shrink: 0; }
+    #aboutApiView .api-path { margin-top: 0; min-width: 0; text-align: right; }
   }
   .about-meta-card { background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
   @media (min-width: 560px) { #aboutKeyList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 18px; } #aboutKeyList .about-kv:nth-child(2) { border-top: 0; padding-top: 0; } }
@@ -1941,57 +1942,63 @@
       <button type="button" class="icon-btn" id="btnCoreClose" data-close title="关闭"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-close"/></svg></button>
     </div>
     <div class="about-scroll">
-      <div>
-        <div class="about-sec-title" id="aboutSecInfo" data-en="App Info">应用信息</div>
-        <div class="about-meta-card" id="aboutInfoCard"></div>
-      </div>
-      <div>
-        <div class="about-sec-title" id="aboutSecSettings" data-en="Settings">应用设置</div>
-        <div class="about-meta-card" id="aboutSettingsCard">
-          <div class="about-kv">
-            <span id="lblSettingTheme" data-en="Theme">界面主题</span>
-            <div class="theme-dots" id="themeDots" title="切换主题" data-en-title="Switch Theme">
-              <button class="t-dot" data-t="auto" title="自动"></button>
-              <button class="t-dot" data-t="porcelain" title="瓷白"></button>
-              <button class="t-dot" data-t="glass" title="流光"></button>
-              <button class="t-dot" data-t="paper" title="素笺"></button>
-              <button class="t-dot" data-t="obsidian" title="暗夜"></button>
-              <button class="t-dot" data-t="slate" title="暮蓝"></button>
+      <div id="aboutMainView" style="display:contents">
+        <div>
+          <div class="about-sec-title" id="aboutSecInfo" data-en="App Info">应用信息</div>
+          <div class="about-meta-card" id="aboutInfoCard"></div>
+        </div>
+        <div>
+          <div class="about-sec-title" id="aboutSecSettings" data-en="Settings">应用设置</div>
+          <div class="about-meta-card" id="aboutSettingsCard">
+            <div class="about-kv">
+              <span id="lblSettingTheme" data-en="Theme">界面主题</span>
+              <div class="theme-dots" id="themeDots" title="切换主题" data-en-title="Switch Theme">
+                <button class="t-dot" data-t="auto" title="自动"></button>
+                <button class="t-dot" data-t="porcelain" title="瓷白"></button>
+                <button class="t-dot" data-t="glass" title="流光"></button>
+                <button class="t-dot" data-t="paper" title="素笺"></button>
+                <button class="t-dot" data-t="obsidian" title="暗夜"></button>
+                <button class="t-dot" data-t="slate" title="暮蓝"></button>
+              </div>
             </div>
-          </div>
-          <div class="about-kv">
-            <span id="lblSettingData" data-en="User Data">用户数据</span>
-            <div class="about-settings-acts">
-              <button type="button" class="btn btn-secondary btn-sm" id="btnUploadData" data-en="Push">推送</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btnRestoreData" data-en="Pull">拉取</button>
-              <button type="button" class="btn btn-secondary btn-sm btn-danger" id="btnClearData" data-en="Clear">清除</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btnImportData" data-en="Import">导入</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btnExportData" data-en="Export">导出</button>
+            <div class="about-kv">
+              <span id="lblSettingData" data-en="User Data">用户数据</span>
+              <div class="about-settings-acts">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnUploadData" data-en="Push">推送</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnRestoreData" data-en="Pull">拉取</button>
+                <button type="button" class="btn btn-secondary btn-sm btn-danger" id="btnClearData" data-en="Clear">清除</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnImportData" data-en="Import">导入</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnExportData" data-en="Export">导出</button>
+              </div>
             </div>
-          </div>
-          <div class="about-kv">
-            <span id="lblSettingCore" data-en="Core Service">核心服务</span>
-            <b id="aboutCoreAddr"></b>
-          </div>
-          <div class="about-kv" id="settingProxyRow">
-            <span id="lblSettingProxy" data-en="Server Proxy">服务代理</span>
-            <button type="button" class="btn btn-secondary btn-sm btn-proxy" id="btnProxyToggle">关闭</button>
+            <div class="about-kv">
+              <span id="lblSettingCore" data-en="Core Service">核心服务</span>
+              <b id="aboutCoreAddr" role="button" tabindex="0" style="color:var(--accent);cursor:pointer"></b>
+            </div>
+            <div class="about-kv" id="settingProxyRow">
+              <span id="lblSettingProxy" data-en="Server Proxy">服务代理</span>
+              <button type="button" class="btn btn-secondary btn-sm btn-proxy" id="btnProxyToggle">关闭</button>
+            </div>
           </div>
         </div>
+        <div>
+          <div class="about-sec-title" id="coreSecStatus" data-en="Service Info">服务信息</div>
+          <div class="stat-grid" id="aboutStatGrid"></div>
+        </div>
+        <div id="aboutShortcutsSec">
+          <div class="about-sec-title" id="aboutSecKeys" data-en="Shortcuts">快捷按键</div>
+          <div class="about-meta-card" id="aboutKeyList"></div>
+        </div>
       </div>
-      <div>
-        <div class="about-sec-title" id="coreSecStatus" data-en="Service Info">服务信息</div>
-        <div class="stat-grid" id="aboutStatGrid"></div>
-      </div>
-      <div id="aboutShortcutsSec">
-        <div class="about-sec-title" id="aboutSecKeys" data-en="Shortcuts">快捷按键</div>
-        <div class="about-meta-card" id="aboutKeyList"></div>
-      </div>
-      <div>
-        <div class="about-sec-title" id="aboutSecApis" data-en="Service API">服务接口</div>
-        <div class="api-list" id="aboutApiList"></div>
+      <div id="aboutApiView" style="display:none">
+        <div>
+          <div class="about-sec-title" id="aboutSecApis" data-en="Service API">服务接口</div>
+          <div class="api-list" id="aboutApiList"></div>
+        </div>
+        <div id="aboutPluginSecs" style="display:contents"></div>
       </div>
     </div>
+    <div class="modal-btns" id="coreModalBtns" style="display:none"><button type="button" class="btn btn-secondary" id="btnCoreBack" data-en="Back">返回</button></div>
   </div>
 </div>
 
@@ -2099,12 +2106,14 @@
     swUpdateAllowed = true;
     try { pendingSwWorker.postMessage({ type: 'SKIP_WAITING' }); } catch (_) {}
   }
-  const authUserPath = (location.pathname === '/index.htm' ? '' : location.pathname).replace(/^\/+|\/+$/g, '');
-  const rawAuthQuery = (location.search || '').replace(/^\?/, '').split('&', 1)[0];
-  const authPass = (!rawAuthQuery || rawAuthQuery.includes('=')) ? '' : (() => { try { return decodeURIComponent(rawAuthQuery); } catch (_) { return rawAuthQuery; } })();
-  const authParam = authPass ? (authUserPath ? authUserPath + ':' + authPass : authPass) : '';
-  const authBasic = authPass ? ('Basic ' + btoa(unescape(encodeURIComponent(authUserPath + ':' + authPass)))) : '';
-  const authHeaders = (extra) => Object.assign(extra || {}, authBasic ? { Authorization: authBasic } : {});
+  const authToken = (location.pathname === '/index.htm' ? '' : location.pathname).replace(/^\/+|\/+$/g, '').split('/')[0] || '';
+  const apiBase = authToken ? '/' + encodeURIComponent(authToken) : '';
+  function b64url(s) {
+    const bytes = new TextEncoder().encode(String(s || ''));
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -2113,8 +2122,7 @@
         location.reload();
       }
     });
-    // 带认证参数注册，install 阶段才能预缓存受保护的外壳页。
-    const swURL = '/sw.js' + (authParam ? '?auth=' + encodeURIComponent(authParam) : '');
+    const swURL = '/sw.js' + (apiBase ? '?base=' + encodeURIComponent(apiBase) : '');
     navigator.serviceWorker.register(swURL).then((reg) => {
       if (reg.waiting && navigator.serviceWorker.controller) noteSwUpdate(reg.waiting);
       reg.addEventListener('updatefound', () => {
@@ -2127,8 +2135,6 @@
       reg.update().catch(() => {});
     }).catch(() => {});
   }
-
-  function withAuth(u) { if (authParam) u.searchParams.set('auth', authParam); return u; }
 
 
 
@@ -2407,7 +2413,12 @@
       const base = new URL(location.origin + '/');
       const target = new URL(raw, base);
       if (!/^https?:$/.test(target.protocol) || target.username || target.password) return null;
-      return { target, trusted: target.origin === base.origin };
+      const trusted = target.origin === base.origin;
+      if (trusted && apiBase && target.pathname !== apiBase && !target.pathname.startsWith(apiBase + '/')
+          && !target.pathname.startsWith('/icon') && target.pathname !== '/apple-touch-icon.png' && target.pathname !== '/sw.js') {
+        target.pathname = apiBase + (target.pathname.startsWith('/') ? target.pathname : '/' + target.pathname);
+      }
+      return { target, trusted };
     } catch (_) { return null; }
   }
   function getApiTimeoutMs() {
@@ -2417,7 +2428,7 @@
   async function apiReq(path, method, bodyObj, signal, timeoutMs) {
     const resource = coreResource(path);
     if (!resource || !resource.trusted) throw new Error('Invalid core URL');
-    const headers = authHeaders();
+    const headers = {};
     const opts = { method: method || 'GET', headers };
     let timer = null, timedOut = false, localCtrl = null, onOuterAbort = null;
     if (timeoutMs > 0) {
@@ -2463,7 +2474,7 @@
       if (signal && onOuterAbort) signal.removeEventListener('abort', onOuterAbort);
     }
   }
-  const apiGet = (p, signal, timeoutMs) => apiReq(p, 'GET', undefined, signal, timeoutMs);
+  const rpc = (op, args, signal, timeoutMs) => apiReq('/rpc/' + encodeURIComponent(op), args === undefined ? 'GET' : 'POST', args, signal, timeoutMs);
   function formatApiError(err, action) {
     const act = action || tr('加载', 'Load');
     if (err && err.code === 'TIMEOUT') return act + tr('超时，请检查网络或稍后重试', ' timed out — please retry');
@@ -2474,7 +2485,7 @@
   function extractIncompleteSources(data) {
     const out = [], seen = new Set();
     const push = (s) => { if (typeof s === 'string' && s && !seen.has(s)) { seen.add(s); out.push(s); } };
-    if (data && Array.isArray(data.incompleteSources)) data.incompleteSources.forEach(push);
+    if (data && Array.isArray(data.incomplete)) data.incomplete.forEach(push);
     if (data && data.errors && typeof data.errors === 'object') Object.keys(data.errors).forEach(push);
     return out;
   }
@@ -2504,8 +2515,9 @@
     if (it.key && it.key !== it.url) return it.key;
     if (it.url && (it.kind === 'library' || it.kind === 'podcast' || it.kind === 'radio')) {
       try {
-        const path = new URL(it.url, location.href).pathname;
-        const prefix = it.kind === 'library' ? '/m/' : '/' + it.kind + '/';
+        let path = new URL(it.url, location.href).pathname;
+        if (apiBase && path.startsWith(apiBase + '/')) path = path.slice(apiBase.length);
+        const prefix = it.kind === 'library' ? '/lib/' : '/net/';
         if (path.indexOf(prefix) === 0) return it.kind + ':' + decodeURIComponent(path.slice(prefix.length));
       } catch (_) {}
     }
@@ -2568,7 +2580,7 @@
           void ensureLocalView();
         } else if (canDownloadTracks()) {
           syncLocalScanBar(true);
-          apiReq('/api/rescan?async=1', 'POST').then(() => { if (state.activeTab === 'library') void refreshLocal(beginLocalView(true), true); }).catch(() => syncLocalScanBar(false));
+          rpc('rescan').then(() => { if (state.activeTab === 'library') void refreshLocal(beginLocalView(true), true); }).catch(() => syncLocalScanBar(false));
         } else {
           void refreshLocal(beginLocalView(true), true);
         }
@@ -2676,7 +2688,7 @@
     const cached = picUrlCache.get(pic);
     if (cached !== undefined) return cached;
     const resource = coreResource(pic);
-    const out = resource ? (resource.trusted ? withAuth(resource.target).href : resource.target.href) : '';
+    const out = resource ? resource.target.href : '';
     if (picUrlCache.size > 800) picUrlCache.clear();
     picUrlCache.set(pic, out);
     return out;
@@ -2937,11 +2949,11 @@
       const cachedPic = picCache.get(cacheKey);
       if (cachedPic) { item.pic = cachedPic; setCover(cachedPic); syncRowPic(cacheKey, cachedPic); }
       else {
-        const pq = [];
-        if (item.source && item.rid) pq.push('source=' + encodeURIComponent(item.source), 'rid=' + encodeURIComponent(item.rid));
+        const pArgs = {};
+        if (item.source && item.rid) { pArgs.source = item.source; pArgs.rid = item.rid; }
         const kw = [item.artist, item.title].filter(Boolean).join(' ');
-        if (kw) pq.push('q=' + encodeURIComponent(kw));
-        apiGet('/api/pic?' + pq.join('&')).then((d) => {
+        if (kw) pArgs.q = kw;
+        rpc('pic', pArgs).then((d) => {
           if (!d.pic) return;
           item.pic = d.pic;
           cacheSet(picCache, cacheKey, d.pic);
@@ -2952,20 +2964,21 @@
     }
     const relFile = item.kind === 'library' && item.file ? item.file : '';
     if (relFile || hasSource('online')) {
-      const lqParts = [];
-      if (relFile) lqParts.push('file=' + encodeURIComponent(relFile));
+      const lArgs = {};
+      if (relFile) lArgs.file = relFile;
       if (item.source && item.rid) {
-        lqParts.push('source=' + encodeURIComponent(item.source), 'rid=' + encodeURIComponent(item.rid));
+        lArgs.source = item.source; lArgs.rid = item.rid;
       } else if (hasSource('online')) {
-        lqParts.push('q=' + encodeURIComponent([item.artist, item.title].filter(Boolean).join(' ')));
+        const q = [item.artist, item.title].filter(Boolean).join(' ');
+        if (q) lArgs.q = q;
       }
-      if (lqParts.length) {
+      if (Object.keys(lArgs).length) {
         const cachedLrc = lrcCache.get(cacheKey);
         if (cachedLrc) {
           state.lrcLines = cachedLrc;
           renderLyricDrawer();
         } else {
-          apiGet('/api/lyric?' + lqParts.join('&')).then((d) => {
+          rpc('lyric', lArgs).then((d) => {
             const lines = Array.isArray(d.lines) ? d.lines : [];
             if (!lines.length) return;
             cacheSet(lrcCache, cacheKey, lines);
@@ -3383,11 +3396,14 @@
   const syncLocalScanBar = (on) => syncHeaderBar(!!on && state.activeTab === 'library');
   let localDir = '', localDirs = [], localDirCounts = null;
   function localTracks(data) {
-    return (data.list || []).map((t) => Object.assign(t, { kind: 'library' }));
+    return (data.tracks || []).map((t) => Object.assign(t, {
+      kind: 'library',
+      url: t.url || (t.file ? '/lib/' + t.file.split('/').map(encodeURIComponent).join('/') : ''),
+    }));
   }
   function renderLocalDirBtn() {
     const bar = document.querySelector('#panel-library .bar'), dirWrap = $('localDirBtn') && $('localDirBtn').parentElement;
-    if (bar) bar.style.display = (libraryCount > 0 || !state.currentUser) ? '' : 'none';
+    if (bar) bar.style.display = (libraryCount > 0 || !state.readOnly) ? '' : 'none';
     if (dirWrap) dirWrap.style.display = localDirs.length ? '' : 'none';
     const allLabel = tr('全部', 'All') + ' (' + libraryCount + ')';
     const label = localDir ? ((localDirCounts && localDirCounts[localDir]) ? localDir + ' (' + localDirCounts[localDir] + ')' : localDir) : allLabel;
@@ -3402,7 +3418,7 @@
   }
   async function ensureLocalDirs() {
     if (dirsRequest || (dirsRevision != null && localView && dirsRevision === localView.revision)) return;
-    dirsRequest = apiReq('/api/library', 'POST', { limit: 1, dirs: true });
+    dirsRequest = rpc('library', { limit: 1, dirs: true });
     try {
       const data = await dirsRequest;
       const prev = localDir;
@@ -3445,10 +3461,11 @@
       if (loadMoreObs.localLoadMoreWrap) { loadMoreObs.localLoadMoreWrap.disconnect(); delete loadMoreObs.localLoadMoreWrap; }
       try {
         if (end === view.list.length) {
-          const data = await apiReq('/api/library', 'POST', { q: view.q, dir: view.dir, offset: end, limit: LOCAL_PAGE_SIZE });
+          const data = await rpc('library', { q: view.q, dir: view.dir, offset: end, limit: LOCAL_PAGE_SIZE });
           if (view !== localView) return;
-          if (data.revision !== view.revision || !data.list.length) return refreshLocal();
-          view.list = view.list.concat(localTracks(data));
+          const more = localTracks(data);
+          if (data.revision !== view.revision || !more.length) return refreshLocal();
+          view.list = view.list.concat(more);
           view.total = data.total;
         }
         renderLocalPage(view);
@@ -3464,7 +3481,7 @@
     const all = !view.q && !view.dir;
     if (!view.ready && !quiet) setListLoading($('localList'));
     try {
-      const data = await apiReq('/api/library', 'POST', { q: view.q, dir: view.dir, limit: LOCAL_PAGE_SIZE, dirs: all, lang: IS_ZH ? 'zh' : 'en' });
+      const data = await rpc('library', { q: view.q, dir: view.dir, limit: LOCAL_PAGE_SIZE, dirs: all, lang: IS_ZH ? 'zh' : 'en' });
       if (view !== localView) return;
       if (data && data.health) {
         applySourcesReload(data.health);
@@ -3610,7 +3627,7 @@
     bindLoadMore('loadMoreWrap', 'btnLoadMore', state.onlineMode === 'board' && state.boardHasMore, () => loadMoreBoard());
   }
 
-  const canDownloadTracks = () => !!(state.libraryWritable && !state.currentUser);
+  const canDownloadTracks = () => !!(state.libraryWritable && !state.readOnly);
   function setActionVisible(id, show, available) {
     const el = $(id);
     if (!el) return;
@@ -3654,10 +3671,10 @@
     const wasLoading = !!$('onlineList')?.dataset.loading;
     if (!boardsRequest && !state.boardTracks.length) setListLoading($('onlineList'));
     // first=1：目录与首个榜单首页一次取回，首屏少一次往返。
-    const request = boardsRequest || (boardsRequest = apiGet('/api/boards?first=1&limit=30'));
+    const request = boardsRequest || (boardsRequest = rpc('boards', { first: true, limit: 30 }));
     try {
       const data = await request;
-      state.boards = data.list || [];
+      state.boards = data.boards || [];
       if (state.activeTab !== 'online' || state.onlineMode !== 'board') { clearListLoading($('onlineList')); renderBoardTabs(); return; }
       if (state.activeBoard) {
         if (!state.boardTracks.length && !wasLoading) loadBoardTracks(state.activeBoard);
@@ -3707,7 +3724,8 @@
   }
   const boardItems = (list) => list.map((t) => ({
     title: t.title, artist: t.artist, album: t.album, duration: t.duration,
-    source: t.source, rid: t.rid, pic: t.pic || '', url: t.url, kind: 'online',
+    source: t.source, rid: t.rid, pic: t.pic || '',
+    url: t.url || ('/net/' + encodeURIComponent(t.source) + '/' + encodeURIComponent(t.rid)), kind: 'online',
     vipTag: t.vipTag || '', vipPlayable: !!t.vipPlayable,
   }));
   async function loadBoardTracks(id) {
@@ -3718,9 +3736,9 @@
     updateLoadMore();
     setListLoading($('onlineList'));
     try {
-      const data = await apiGet('/api/board?id=' + encodeURIComponent(id) + '&limit=30&offset=0', request.signal);
+      const data = await rpc('board', { id, limit: 30, offset: 0 }, request.signal);
       if (request !== onlineRequest) return;
-      state.boardTracks = boardItems(data.list || []);
+      state.boardTracks = boardItems(data.tracks || []);
       boardOffset = state.boardTracks.length;
       state.boardHasMore = !!data.hasMore && boardOffset < 500;
       renderOnlineList();
@@ -3736,9 +3754,9 @@
     btn.disabled = true;
     btn.textContent = tr('加载中...', 'Loading...');
     try {
-      const data = await apiGet('/api/board?id=' + encodeURIComponent(state.activeBoard) + '&limit=30&offset=' + boardOffset, request.signal);
+      const data = await rpc('board', { id: state.activeBoard, limit: 30, offset: boardOffset }, request.signal);
       if (request !== boardPage) return;
-      const page = boardItems(data.list || []);
+      const page = boardItems(data.tracks || []);
       boardOffset += page.length;
       const seen = new Set(state.boardTracks.map(itemKey));
       const added = page.filter((t) => {
@@ -4236,15 +4254,19 @@
     state.podcastEpisodes = [];
     setListLoading($('podcastList'), true);
     try {
-      const q = 'url=' + encodeURIComponent(feed.url) + '&name=' + encodeURIComponent(feed.name || '');
-      const data = await apiGet('/api/podcast?' + q, request.signal, getApiTimeoutMs());
+      const data = await rpc('podcast', { url: feed.url, name: feed.name || '' }, request.signal, getApiTimeoutMs());
       if (request !== podcastRequest || reqSession !== podcastSessionSeq || state.podcastView !== 'episodes') return;
       const podSrc = feed && feed.id === 'sub' ? 'my' : (state.podcastSourceFilter || (state.podcastSources && state.podcastSources[0]) || '');
       const podCountry = (podSrc && podSrc === feedRegionId('podcast')) ? (state.podcastCountry || 'cn') : '';
-      state.podcastEpisodes = (data.list || []).map((ep) => ({
-        key: ep.key, title: ep.title, artist: ep.artist, duration: ep.duration, pubDate: ep.pubDate || '', pic: securePic(ep.pic || ''), url: ep.url, directUrl: ep.directUrl || '', kind: 'podcast',
-        source: ep.source || podSrc, country: ep.country || podCountry,
-      }));
+      state.podcastEpisodes = (data.episodes || []).map((ep) => {
+        const direct = ep.directUrl || ep.audioUrl || '';
+        const enc = direct ? b64url(direct) : '';
+        return {
+          key: ep.key || (enc ? 'podcast:' + enc : ''), title: ep.title, artist: ep.artist, duration: ep.duration, pubDate: ep.pubDate || '',
+          pic: securePic(ep.pic || ''), url: ep.url || (enc ? '/net/' + enc : ''), directUrl: direct, kind: 'podcast',
+          source: ep.source || podSrc, country: ep.country || podCountry,
+        };
+      });
       if (!state.podcastEpisodes.length) {
         state.podcastList = state.podcastList.filter((f) => f.url !== feed.url);
         state.podcastFeeds = state.podcastFeeds.filter((f) => f.url !== feed.url);
@@ -4281,8 +4303,7 @@
     setListLoading($('podcastList'));
     const request = podcastBoardRequest = new AbortController();
     try {
-      const qs = 'country=' + encodeURIComponent(state.podcastCountry || 'cn') + '&genre=' + encodeURIComponent(state.podcastBoard) + '&limit=50';
-      const data = await apiGet('/api/podcasts/boards?' + qs, request.signal, getApiTimeoutMs());
+      const data = await rpc('podcasts_boards', { country: state.podcastCountry || 'cn', genre: state.podcastBoard, limit: 50 }, request.signal, getApiTimeoutMs());
       if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc || state.podcastView !== 'feeds') return;
       if (Array.isArray(data.boards) && data.boards.length && (data.boards.length > 1 || state.podcastBoards.length <= 1)) {
         state.podcastBoards = data.boards;
@@ -4300,7 +4321,7 @@
   async function addPodcastFromPaste(q) {
     showToast(tr('正在解析播客地址...', 'Resolving podcast URL...'));
     try {
-      const data = await apiGet('/api/podcasts/resolve?input=' + encodeURIComponent(q), undefined, getApiTimeoutMs());
+      const data = await rpc('podcast_resolve', { input: q, limit: 15 }, undefined, getApiTimeoutMs());
       if (data.mode === 'list') {
         const items = (data.list || []).map(normalizePodcastFeed).filter((f) => f.url);
         let n = 0;
@@ -4348,8 +4369,7 @@
     setListLoading($('podcastList'));
     const request = podcastBoardRequest = new AbortController();
     try {
-      const qs = 'country=' + encodeURIComponent(state.podcastCountry || 'cn') + '&input=' + encodeURIComponent(q);
-      const data = await apiGet('/api/podcasts/resolve?' + qs, request.signal, getApiTimeoutMs());
+      const data = await rpc('podcast_resolve', { country: state.podcastCountry || 'cn', input: q, limit: 15 }, request.signal, getApiTimeoutMs());
       if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc || state.podcastView !== 'feeds') return;
       const incomplete = extractIncompleteSources(data);
       state.podcastList = (data.list || []).map(normalizePodcastFeed);
@@ -4387,10 +4407,13 @@
   }
   function normalizeRadioItem(r, defSrc = '', defCountry = '') {
     const source = r.source || defSrc;
+    const rawUrl = r.rawUrl || r.directUrl || (/^https?:\/\//i.test(r.url || '') ? r.url : '');
+    const enc = rawUrl ? b64url(rawUrl) : '';
+    const proxyUrl = enc ? '/net/' + enc : (r.url || '');
     return {
-      key: r.key || '', title: r.name || r.title || tr('未命名电台', 'Untitled Radio'),
+      key: r.key || (enc ? 'radio:' + enc : ''), title: r.name || r.title || tr('未命名电台', 'Untitled Radio'),
       artist: tr('网络电台', 'Radio'), category: r.category || tr('电台', 'Radio'),
-      url: r.url || r.directUrl || r.rawUrl || '', directUrl: r.directUrl || '', rawUrl: r.rawUrl || '',
+      url: proxyUrl || rawUrl, directUrl: r.directUrl || rawUrl, rawUrl,
       pic: securePic(r.pic || ''), codec: r.codec || '', bitrate: Number(r.bitrate) || 0,
       country: r.country || (source && source === feedRegionId('radio') ? defCountry : ''), source, tags: r.tags || '', kind: 'radio',
     };
@@ -4596,8 +4619,7 @@
     try {
       const meta = feedMeta('radio', activeSrc);
       const cc = (meta && meta.region) ? (state.radioCountry || '') : activeSrc;
-      const qs = 'country=' + encodeURIComponent(cc) + '&id=' + encodeURIComponent(state.radioBoard) + '&lang=' + (IS_ZH ? 'zh' : 'en');
-      const data = await apiGet('/api/radios/boards?' + qs, request.signal, getApiTimeoutMs());
+      const data = await rpc('radios_boards', { country: cc, id: state.radioBoard, lang: IS_ZH ? 'zh' : 'en' }, request.signal, getApiTimeoutMs());
       if (session !== radioSessionSeq || request !== radioBoardRequest || state.radioSourceFilter !== activeSrc) return;
       if (Array.isArray(data.countries) && data.countries.length) {
         state.radioCountries = data.countries;
@@ -4622,7 +4644,7 @@
   async function addRadioFromPaste(q) {
     showToast(tr('正在解析电台地址...', 'Resolving radio URL...'));
     try {
-      const data = await apiGet('/api/radios/resolve?input=' + encodeURIComponent(q) + '&lang=' + (IS_ZH ? 'zh' : 'en'), undefined, getApiTimeoutMs());
+      const data = await rpc('radio_resolve', { input: q, lang: IS_ZH ? 'zh' : 'en' }, undefined, getApiTimeoutMs());
       const items = (data.list || []).map((r) => normalizeRadioItem(r, 'my')).filter((r) => r.url);
       if (data.mode === 'list') {
         let n = 0;
@@ -4668,8 +4690,7 @@
     const btn = $('btnDiscoverRadio');
     if (btn) btn.textContent = tr('搜索中', 'Searching');
     try {
-      const qs = 'country=' + encodeURIComponent(state.radioCountry || '') + '&input=' + encodeURIComponent(q) + '&lang=' + (IS_ZH ? 'zh' : 'en');
-      const data = await apiGet('/api/radios/resolve?' + qs, request.signal, getApiTimeoutMs());
+      const data = await rpc('radio_resolve', { country: state.radioCountry || '', input: q, lang: IS_ZH ? 'zh' : 'en' }, request.signal, getApiTimeoutMs());
       if (session !== radioSessionSeq || request !== radioBoardRequest || state.radioSourceFilter !== regionId || state.radioListMode !== 'search') return;
       state.radioList = (data.list || []).map((r) => normalizeRadioItem(r, regionId, state.radioCountry || ''));
       renderRadioBoards();
@@ -5287,20 +5308,19 @@
     let raw = direct ? item.directUrl : item.url;
     // 电台订阅可能来自其他访问地址，按原始流地址重建同源代理 URL。
     if (!direct && item.kind === 'radio' && item.key && item.key.indexOf('radio:') === 0) {
-      raw = location.origin + '/radio/' + item.key.slice(6);
+      raw = '/net/' + item.key.slice(6);
     }
     const resource = coreResource(raw);
     if (!resource) return '';
     const u = resource.target;
     if (!direct && resource.trusted) {
-      if (u.pathname.includes('/r/')) {
+      if (u.pathname.includes('/net/') && item.kind === 'online') {
         if (quality) u.searchParams.set('quality', quality);
         if (item.title) u.searchParams.set('title', item.title);
         if (item.artist) u.searchParams.set('artist', item.artist);
         if (useProxy) u.searchParams.set('proxy', '1');
         if (forceFresh) u.searchParams.set('fresh', '1');
       }
-      withAuth(u);
     }
     return u.href;
   }
@@ -5373,7 +5393,7 @@
       sub.className = 'acc-sub';
       if (a.loggedIn) {
         sub.textContent = [a.vipLabel, vipStateText(a), a.nickname, a.tokenReason].filter(Boolean).join(' · ');
-      } else if (state.currentUser) {
+      } else if (state.readOnly) {
         sub.textContent = tr('会员凭据由主用户统一管理', 'Managed by primary user');
       } else if (kind === 'none') {
         sub.textContent = tr('仅支持搜索，播放自动走其他音源', 'Search only; playback falls back to other sources');
@@ -5382,7 +5402,7 @@
       }
       sub.title = sub.textContent;
       main.appendChild(sub);
-      if (!state.currentUser && (kind !== 'none' || a.loggedIn)) {
+      if (!state.readOnly && (kind !== 'none' || a.loggedIn)) {
         const actions = document.createElement('div');
         actions.className = 'vip-actions';
         const addAct = (text, onClick, extraCls) => {
@@ -5416,8 +5436,8 @@
     if ($('btnAccQrRefresh')) $('btnAccQrRefresh').style.display = 'none';
     if ($('btnAccBack')) $('btnAccBack').style.display = 'none';
     if ($('btnAccSave')) $('btnAccSave').style.display = 'none';
-    if ($('vipModalTitle')) $('vipModalTitle').textContent = state.currentUser ? tr('会员与音质', 'VIP & quality') : tr('会员登录', 'VIP login');
-    if ($('vipModalHint')) $('vipModalHint').textContent = state.currentUser
+    if ($('vipModalTitle')) $('vipModalTitle').textContent = state.readOnly ? tr('会员与音质', 'VIP & quality') : tr('会员登录', 'VIP login');
+    if ($('vipModalHint')) $('vipModalHint').textContent = state.readOnly
       ? tr('会员凭据由主用户统一管理，当前可查看状态并切换播放音质', 'VIP credentials are managed by the primary user; you can view status and switch audio quality here')
       : tr('支持扫码或输入凭据登录各平台会员，解锁 VIP 与高音质', 'Sign in with QR or credentials to unlock VIP tracks and higher audio quality');
     renderVipRows();
@@ -5451,7 +5471,7 @@
     }
     if (st) st.textContent = tr('正在获取二维码...', 'Loading QR code...');
     try {
-      const d = await apiReq('/api/vip/' + platform + '/qr', 'POST', {});
+      const d = await rpc('vip_qr_start', { platform });
       if (myGen !== qrGen || !$('vipModal') || !$('vipModal').classList.contains('open')) return;
       qrSessionId = d.id || '';
       if (img && d.image) { img.src = d.image; img.style.opacity = '1'; }
@@ -5461,7 +5481,7 @@
         if (qrPolling) return;
         qrPolling = true;
         try {
-          const r = await apiGet('/api/vip/' + platform + '/qr/' + encodeURIComponent(qrSessionId));
+          const r = await rpc('vip_qr_poll', { platform, id: qrSessionId });
           if (myGen !== qrGen || !qrPollTimer) return;
           if (r.status === 'scanned') {
             if (st) st.textContent = tr('已扫码，请在手机上确认登录', 'Scanned — confirm on your phone');
@@ -5472,7 +5492,7 @@
               : tr('二维码已过期，请点击刷新二维码', 'QR code expired — tap Refresh QR');
           } else if (r.status === 'ok') {
             stopQrPoll();
-            if (Array.isArray(r.list)) applyVipsList(r.list);
+            if (Array.isArray(r.vips)) applyVipsList(r.vips);
             else await loadVips();
             showVipList();
             refreshOnlineAfterVipChange();
@@ -5528,8 +5548,8 @@
     if (!cookie) { showToast(tr('请粘贴 Cookie 或 Copy as cURL', 'Please paste Cookie or Copy as cURL'), true); return; }
     if ($('btnAccSave')) $('btnAccSave').disabled = true;
     try {
-      const d = await apiReq('/api/vip/' + manualPlatform, 'POST', { cookie });
-      if (Array.isArray(d.list)) applyVipsList(d.list);
+      const d = await rpc('vip_save', { platform: manualPlatform, cookie });
+      if (Array.isArray(d.vips)) applyVipsList(d.vips);
       else await loadVips();
       showVipList();
       refreshOnlineAfterVipChange();
@@ -5543,8 +5563,8 @@
 
   async function logoutVip(platform) {
     try {
-      const d = await apiReq('/api/vip/' + platform, 'DELETE');
-      if (Array.isArray(d.list)) applyVipsList(d.list);
+      const d = await rpc('vip_delete', { platform });
+      if (Array.isArray(d.vips)) applyVipsList(d.vips);
       else await loadVips();
       refreshOnlineAfterVipChange();
       showVipList();
@@ -5568,8 +5588,8 @@
   }
   async function loadVips() {
     try {
-      const d = await apiGet('/api/vip');
-      applyVipsList(d.list);
+      const d = await rpc('vip');
+      applyVipsList(d.vips);
     } catch (_) {}
   }
 
@@ -5765,7 +5785,7 @@
   function exportUserData() {
     if (!window.confirm(tr('将本机收藏、歌单、历史、进度与设置导出为 JSON 文件备份，继续？', 'Export local favorites, playlists, history, progress and settings to a JSON file?'))) return;
     try {
-      const fname = (state.currentUser ? state.currentUser + '.' : '') + 'muziko.json';
+      const fname = (state.readOnly && authToken ? authToken + '.' : '') + 'muziko.json';
       const url = URL.createObjectURL(new Blob([JSON.stringify(buildUserFile(), null, 2)], { type: 'application/json' }));
       Object.assign(document.createElement('a'), { href: url, download: fname }).click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -5793,13 +5813,7 @@
   async function uploadUserDataToServer() {
     if (!window.confirm(tr('将本浏览器的全部数据（收藏、歌单、历史与设置）推送并覆盖服务端，继续？', 'Push and overwrite the server data with all local data?'))) return;
     try {
-      const res = await fetch('/api/userdata', {
-        method: 'PUT',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(buildUserFile()),
-      });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || ('HTTP ' + res.status));
+      await rpc('userdata_put', buildUserFile());
       showToast(tr('已推送到服务端', 'Pushed to server'));
     } catch (err) {
       showToast(tr('推送失败：', 'Push failed: ') + err.message, true);
@@ -5809,14 +5823,12 @@
   async function restoreUserDataFromServer() {
     if (!window.confirm(tr('将从服务端拉取数据并覆盖本浏览器的全部收藏、歌单、历史与设置，继续？', 'Pull server data and replace all local data?'))) return;
     try {
-      const res = await fetch('/api/userdata', { headers: authHeaders() });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const raw = await res.json();
-      if (res.headers.get('X-Muziko-Empty') === '1') {
+      const d = await rpc('userdata_get');
+      if (d.empty) {
         showToast(tr('服务端暂无数据', 'No data on server'), true);
         return;
       }
-      applyUserPayload(normalizeUserFile(raw));
+      applyUserPayload(normalizeUserFile(d.data || {}));
       showToast(tr('已从服务端拉取', 'Pulled from server'));
       setTimeout(() => location.reload(), 400);
     } catch (err) {
@@ -5827,24 +5839,18 @@
   async function maybeAutoImportFromServer() {
     const alreadyLocal = () => [KEY_INITED, KEY_HIST, KEY_PLAYLISTS, KEY_PROGRESS, KEY_QUEUE]
       .some((key) => localStorage.getItem(key) !== null);
-    let timer;
     try {
       if (alreadyLocal()) return false;
-      const controller = new AbortController();
-      timer = setTimeout(() => controller.abort(), 1500);
-      const res = await fetch('/api/userdata', { headers: authHeaders(), signal: controller.signal });
-      if (!res.ok) return false;
-      const raw = await res.json();
+      const d = await rpc('userdata_get', undefined, undefined, 1500);
       if (alreadyLocal()) return false;
-      if (res.headers.get('X-Muziko-Empty') === '1') {
+      if (d.empty) {
         saveLocalValue(KEY_INITED, '1');
         return false;
       }
-      applyUserPayload(normalizeUserFile(raw));
+      applyUserPayload(normalizeUserFile(d.data || {}));
       location.reload();
       return true;
     } catch (_) { return false; }
-    finally { clearTimeout(timer); }
   }
 
   function clearUserData() {
@@ -5899,7 +5905,7 @@
 
   const dlState = { queue: [], running: false, cancel: false, ctrl: null, ok: 0, skipped: 0, fail: 0, errors: [] };
   function downloadableTracks(list) {
-    if (!state.libraryWritable || state.currentUser) return [];
+    if (!state.libraryWritable || state.readOnly) return [];
     return (list || []).filter((t) => t && t.kind === 'online' && t.source && t.rid);
   }
   function setDlText(text) { if ($('dlText')) $('dlText').textContent = text; }
@@ -5973,7 +5979,7 @@
       const ctrl = new AbortController();
       dlState.ctrl = ctrl;
       try {
-        const res = await apiReq('/api/download', 'POST', {
+        const res = await rpc('download', {
           source: item.source, rid: item.rid, quality: state.quality,
           title: item.title || '', artist: item.artist || '',
         }, ctrl.signal);
@@ -6011,7 +6017,7 @@
       if (state.activeTab === 'radio' && !feedIsRemote('radio', state.radioSourceFilter)) {
         setListLoading($('radioList'));
       }
-      radioLoadPromise = apiGet('/api/radios?lang=' + (IS_ZH ? 'zh' : 'en'), undefined, getApiTimeoutMs()).then((d) => {
+      radioLoadPromise = rpc('radios', { lang: IS_ZH ? 'zh' : 'en' }, undefined, getApiTimeoutMs()).then((d) => {
         if (!Array.isArray(d.list) && d.list !== null) throw new Error(tr('响应格式不正确', 'Invalid response format'));
         state.radios = (d.list || []).map(normalizeRadioItem);
         radiosLoaded = true;
@@ -6041,7 +6047,7 @@
       if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter) && state.podcastView !== 'episodes') {
         setListLoading($('podcastList'));
       }
-      podcastFeedPromise = apiGet('/api/podcasts', undefined, getApiTimeoutMs()).then((d) => {
+      podcastFeedPromise = rpc('podcasts', undefined, undefined, getApiTimeoutMs()).then((d) => {
         if (!Array.isArray(d.list) && d.list !== null) throw new Error(tr('响应格式不正确', 'Invalid response format'));
         state.podcastFeeds = d.list || [];
         podcastFeedsLoaded = true;
@@ -6115,7 +6121,7 @@
     if (!health) return;
     state.health = health;
     state.healthAt = Date.now();
-    state.currentUser = health.user || '';
+    state.readOnly = Boolean(health.readOnly);
     state.sources = Array.isArray(health.sources) ? health.sources : ['library'];
     state.libraryWritable = health.libraryStatus !== 'disabled';
     Object.keys(sourceMetaMap).forEach((k) => { delete sourceMetaMap[k]; });
@@ -6165,8 +6171,9 @@
   async function loadInitial() {
     syncHeaderBar(true);
     try {
-      const health = await apiGet('/api/health?lang=' + (IS_ZH ? 'zh' : 'en'), undefined, 10000);
-      state.currentUser = health.user || '';
+      const resp = await rpc('health', { lang: IS_ZH ? 'zh' : 'en' }, undefined, 10000);
+      const health = Object.assign({}, resp.health || resp, { readOnly: !!resp.readOnly, tokenProtected: !!resp.tokenProtected, baseUrl: resp.baseUrl || '', plugins: Array.isArray(resp.plugins) ? resp.plugins : [] });
+      state.readOnly = Boolean(health.readOnly);
       if (await maybeAutoImportFromServer()) return;
       applyHealth(health);
       setOffline(false);
@@ -6178,10 +6185,9 @@
       if (restored && !state.lrcLines.length) loadCoverAndLyric(restored);
       if (!restored) $('nowSub').textContent = idleSubtitle();
     } catch (err) {
-      // 401 时不跳转已删除的 /login，保留在当前 Basic/URL 入口以便刷新恢复认证。
       if (err && err.status === 401) {
         setOffline(true);
-        showToast(tr('需要认证，请刷新页面或通过带口令的入口重新访问', 'Authentication required — reload to sign in'), true);
+        showToast(tr('访问令牌无效或缺失，请使用正确的 /<token> 入口访问', 'Invalid or missing token — open via /<token>'), true);
         return;
       }
       // 服务不可达时保留在当前页签，避免强制跳走；点品牌标仍可进入设置。
@@ -6418,22 +6424,15 @@
   $('btnAccSave').onclick = saveManualCookie;
 
   const API_ENDPOINTS = [
-    // GET（可点击预览）
-    { name: tr('服务健康状态', 'Health'), path: '/api/health' },
-    { name: tr('官方榜单列表', 'Boards'), path: '/api/boards', feature: 'online' },
-    { name: tr('在线聚合搜索', 'Search'), path: '/api/search?q=' + encodeURIComponent('晴天') + '&limit=10', feature: 'online' },
-    { name: tr('歌词获取接口', 'Lyrics'), path: '/api/lyric?q=' + encodeURIComponent('晴天'), feature: 'online' },
-    { name: tr('封面获取接口', 'Covers'), path: '/api/pic?q=' + encodeURIComponent('晴天'), feature: 'online' },
-    { name: tr('会员授权状态', 'VIP Status'), path: '/api/vip', feature: 'online', mainOnly: true },
-    { name: tr('精选播客频道', 'Podcasts'), path: '/api/podcasts', feature: 'podcast' },
-    { name: tr('网络电台列表', 'Radios'), path: '/api/radios', feature: 'radio' },
-    { name: tr('电台分类榜单', 'Radio Charts'), path: '/api/radios/boards?id=hot', feature: 'radio' },
-    { name: tr('音箱兼容契约', 'R1 Index'), path: '/index.json', feature: 'r1' },
-    // POST（不可点击）
-    { name: tr('本地曲库索引', 'Local Library'), path: '/api/library', method: 'POST', feature: 'library' },
-    { name: tr('曲库重新扫描', 'Rescan Library'), path: '/api/rescan', method: 'POST', feature: 'library', mainOnly: true },
-    { name: tr('在线曲目下载', 'Download Track'), path: '/api/download', method: 'POST', feature: 'online', mainOnly: true },
-    { name: tr('原生远程调用', 'RPC Invoke'), path: '/api/invoke', method: 'POST' },
+    { name: tr('服务健康状态', 'Service Health'), path: '/rpc/health' },
+    { name: tr('官方榜单列表', 'Online Charts'), path: '/rpc/boards', feature: 'online' },
+    { name: tr('会员授权状态', 'VIP Accounts'), path: '/rpc/vip', feature: 'online', mainOnly: true },
+    { name: tr('精选播客频道', 'Podcast Feeds'), path: '/rpc/podcasts', feature: 'podcast' },
+    { name: tr('网络电台列表', 'Radio Stations'), path: '/rpc/radios', feature: 'radio' },
+    { name: tr('本地封面图片', 'Local Artwork'), path: '/pic?file={file}', feature: 'library' },
+    { name: tr('本地音频文件', 'Local Audio'), path: '/lib/{file}', feature: 'library' },
+    { name: tr('网络流式代理', 'Stream Proxy'), path: '/net/{src}/{rid}', feature: 'online' },
+    { name: tr('统一远程调用', 'Unified RPC'), path: '/rpc/{op}', method: 'POST' },
   ];
   function fmtUptime(sec) {
     sec = Math.max(0, Number(sec) || 0);
@@ -6452,7 +6451,7 @@
   }
   function renderCoreModal() {
     renderProxyToggle();
-    if ($('aboutCoreAddr')) $('aboutCoreAddr').textContent = location.origin;
+    if ($('aboutCoreAddr')) $('aboutCoreAddr').textContent = location.origin + apiBase + ' ›';
     const grid = $('aboutStatGrid');
     const list = $('aboutApiList');
     const info = $('aboutInfoCard');
@@ -6469,21 +6468,28 @@
       ];
       grid.innerHTML = cells.map(([k, v]) => '<div class="stat-cell"><div class="stat-k">' + k + '</div><div class="stat-v">' + htmlText(v) + '</div></div>').join('');
     }
+    const renderApiItems = (items) => items.map((ep) => {
+      const method = ep.method || 'GET';
+      const label = ep.nameEn ? tr(ep.name, ep.nameEn) : ep.name;
+      const body = '<div class="api-left">' +
+        '<div class="api-name"><span class="api-method">' + htmlText(method) + '</span><span>' + htmlText(label) + '</span></div>' +
+        '<div class="api-path">' + htmlText(ep.path) + '</div>' +
+      '</div>';
+      if (method !== 'GET' || ep.path.includes('{')) return '<div class="api-item">' + body + '</div>';
+      return '<a class="api-item" href="' + htmlText(apiHref(ep.path)) + '" target="_blank" rel="noopener noreferrer">' +
+        body + ico('ext', 15, 'ico-sm') +
+      '</a>';
+    }).join('');
     if (list) {
       const srcs = h && Array.isArray(h.sources) ? h.sources : null;
-      const isSub = Boolean((h && h.user) || state.currentUser);
+      const isSub = Boolean((h && h.readOnly) || state.readOnly);
       const endpoints = API_ENDPOINTS.filter((ep) => (!ep.feature || !srcs || srcs.includes(ep.feature)) && (!ep.mainOnly || !isSub));
-      list.innerHTML = endpoints.map((ep) => {
-        const method = ep.method || 'GET';
-        const body = '<div class="api-left">' +
-          '<div class="api-name"><span class="api-method">' + method + '</span><span>' + ep.name + '</span></div>' +
-          '<div class="api-path">' + ep.path + '</div>' +
-        '</div>';
-        if (method !== 'GET') return '<div class="api-item">' + body + '</div>';
-        return '<a class="api-item" href="' + htmlText(apiHref(ep.path)) + '" target="_blank" rel="noopener noreferrer">' +
-          body + ico('ext', 15, 'ico-sm') +
-        '</a>';
-      }).join('');
+      list.innerHTML = renderApiItems(endpoints);
+    }
+    const pluginBox = $('aboutPluginSecs');
+    if (pluginBox) {
+      const plugins = (h && Array.isArray(h.plugins)) ? h.plugins : [];
+      pluginBox.innerHTML = plugins.map((sec) => '<div><div class="about-sec-title">' + htmlText(tr(sec.title, sec.titleEn || sec.title)) + '</div><div class="api-list">' + renderApiItems(sec.endpoints || []) + '</div></div>').join('');
     }
     if ($('aboutKeyList')) {
       const keys = [
@@ -6509,10 +6515,17 @@
         '<div class="about-kv"><span>' + tr('代码仓库', 'Code') + '</span><a href="https://github.com/Yonsm/Muziko" target="_blank" rel="noopener noreferrer">github.com/Yonsm/Muziko ↗</a></div>';
     }
   }
-  const openCoreModal = () => {
-    openOverlay($('coreModal'), $('btnCoreClose'));
-    renderCoreModal();
+  const setCoreApiView = (on) => {
+    $('aboutMainView').style.display = on ? 'none' : 'contents';
+    $('aboutApiView').style.display = on ? 'contents' : 'none';
+    $('coreModalBtns').style.display = on ? '' : 'none';
+    document.querySelector('#coreModal .about-scroll').scrollTop = 0;
   };
+  $('aboutCoreAddr').onclick = () => setCoreApiView(true);
+  $('aboutCoreAddr').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCoreApiView(true); } };
+  $('btnCoreBack').onclick = () => setCoreApiView(false);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('coreModal').classList.contains('open') && $('aboutApiView').style.display !== 'none') { setCoreApiView(false); e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  const openCoreModal = () => { setCoreApiView(false); openOverlay($('coreModal'), $('btnCoreClose')); renderCoreModal(); };
   const brandEntry = document.querySelector('.brand');
   if (brandEntry) {
     brandEntry.onclick = () => openCoreModal();
@@ -6537,10 +6550,10 @@
     const btn = $('btnSearch');
     btn.textContent = tr('搜索中', 'Searching');
     try {
-      const data = await apiGet('/api/search?q=' + encodeURIComponent(q) + (src ? '&source=' + encodeURIComponent(src) : '') + '&limit=20', request.signal, getApiTimeoutMs());
+      const data = await rpc('search', { q, source: src || '', limit: 20 }, request.signal, getApiTimeoutMs());
       if (request !== onlineRequest) return;
       const incomplete = extractIncompleteSources(data);
-      state.search = boardItems(data.list || []);
+      state.search = boardItems(data.tracks || []);
       state.searchIncomplete = incomplete;
       renderBoardTabs();
       if (!state.search.length && incomplete.length) {
@@ -6714,7 +6727,7 @@
     if (!window.confirm(tr('确定永久删除曲库文件「' + (item.title || item.file) + '」？此操作不可撤销。', 'Permanently delete "' + (item.title || item.file) + '"?'))) return;
     btn.disabled = true;
     try {
-      await apiReq('/api/library?file=' + encodeURIComponent(item.file), 'DELETE');
+      await rpc('library_delete', { file: item.file });
       const qIdx = queueIndexOf(item);
       if (qIdx >= 0) removeFromQueue(qIdx);
       showToast(tr('已删除曲目', 'Track deleted'));
@@ -6821,7 +6834,7 @@
         return;
       }
       if (item.kind !== 'radio') armRouteResume(seq, currentRoutePosition(), false);
-      const useProxy = state.usedProxyFallback || state.forceProxy || (item.kind === 'online' && item.url && item.url.includes('/r/')) || !!(item.directUrl && item.url);
+      const useProxy = state.usedProxyFallback || state.forceProxy || (item.kind === 'online' && item.url && item.url.includes('/net/')) || !!(item.directUrl && item.url);
       if (useProxy && !state.forceProxy) state.usedProxyFallback = true;
       const url = resolvedPlayUrl(item, useProxy, state.effectiveQuality, true);
       if (url) audio.src = url;
@@ -6928,7 +6941,7 @@
       autoSkipTimer = setTimeout(() => { autoSkipTimer = null; reroute(resolvedPlayUrl(item, state.usedProxyFallback, state.effectiveQuality, true)); }, 800);
       return;
     }
-    const onlineRoute = item.kind === 'online' && item.url && item.url.includes('/r/');
+    const onlineRoute = item.kind === 'online' && item.url && item.url.includes('/net/');
     if (!state.usedProxyFallback && !state.forceProxy && (onlineRoute || (item.directUrl && item.url))) {
       const url = resolvedPlayUrl(item, true, state.effectiveQuality);
       if (url) {

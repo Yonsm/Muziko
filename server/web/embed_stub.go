@@ -11,3 +11,8 @@ const Enabled = false
 func Handler() http.Handler {
 	return http.NotFoundHandler()
 }
+
+// ServeManifest 在 no_web 构建下返回 404。
+func ServeManifest(w http.ResponseWriter, r *http.Request, _ string) {
+	http.NotFound(w, r)
+}
