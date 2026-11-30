@@ -320,7 +320,7 @@ public struct MineAndSettingsView: View {
             }
             Button(tr("取消", "Cancel"), role: .cancel) {}
         } message: {
-            Text(tr("确定清空所有收藏、最近播放、自建歌单和播放进度吗？此操作不可撤销。", "Clear all favorites, history, playlists, and progress? This cannot be undone."))
+            Text(tr("确定清空所有收藏、历史、歌单、进度与设置吗？此操作不可撤销。", "Clear all favorites, history, playlists, progress, and settings? This cannot be undone."))
         }
     }
 

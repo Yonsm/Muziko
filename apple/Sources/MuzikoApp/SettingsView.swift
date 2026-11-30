@@ -6,7 +6,7 @@ import UIKit
 
 /// 与网页版 #coreModal 全面对标的纯原生「设置 / 关于」弹窗：
 /// - 题头：左侧三音符品牌标 + 众乐乐 + 独乐乐，不如众乐（yue）乐（le），右侧关闭钮
-/// - 应用设置：界面主题、用户数据（清除 | 导入 导出）、核心服务（内置服务 / 远程地址 + 切换）、（远程时）服务代理（开 | 关）
+/// - 应用设置：界面主题、用户数据（清除 导入 导出）、核心服务（内置服务 / 远程地址 + 切换）、（远程时）服务代理（开 | 关）
 /// - 应用信息：程序版本、构建时间、项目主页、代码仓库
 /// - 服务信息：单行 3 项（曲库 / 播客 / 电台、收藏 / 歌单 / 历史、1 分钟刷新的运行时长）
 public struct SettingsView: View {
@@ -151,15 +151,15 @@ public struct SettingsView: View {
             }
             Button(tr("取消", "Cancel"), role: .cancel) {}
         } message: {
-            Text(tr("将清空本机的全部收藏、播放历史、自建歌单与播放进度（不影响会员凭据与本地曲库文件）。是否继续？", "This will clear all local favorites, history, playlists, and progress (VIP credentials and local audio files are kept). Continue?"))
+            Text(tr("将清空本机的全部收藏、播放历史、自建歌单、播放进度与设置（不影响会员凭据与本地曲库文件）。是否继续？", "This will clear all local favorites, history, playlists, progress, and settings (VIP credentials and local audio files are kept). Continue?"))
         }
-        .alert(tr("导入个人数据", "Import Data"), isPresented: $showImportConfirm) {
+        .alert(tr("导入数据", "Import Data"), isPresented: $showImportConfirm) {
             Button(tr("选择备份文件", "Choose Backup")) {
                 onImportData?()
             }
             Button(tr("取消", "Cancel"), role: .cancel) {}
         } message: {
-            Text(tr("导入将覆盖本机当前的收藏、历史、自建歌单与播放进度（不影响会员凭据）。是否继续？", "Importing will overwrite local favorites, history, playlists, and progress (VIP credentials are kept). Continue?"))
+            Text(tr("导入将覆盖本机当前的收藏、历史、自建歌单、播放进度与设置（不影响会员凭据）。是否继续？", "Importing will overwrite local favorites, history, playlists, progress, and settings (VIP credentials are kept). Continue?"))
         }
     }
 
@@ -216,10 +216,6 @@ public struct SettingsView: View {
                         settingActionPill(tr("清除", "Clear"), destructive: true) {
                             showClearDataConfirm = true
                         }
-                        Rectangle()
-                            .fill(pal.lineStrong)
-                            .frame(width: 1, height: 14)
-                            .padding(.horizontal, 2)
                         settingActionPill(tr("导入", "Import")) {
                             showImportConfirm = true
                         }

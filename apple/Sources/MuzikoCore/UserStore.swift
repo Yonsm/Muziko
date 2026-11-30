@@ -478,9 +478,7 @@ public final class UserStore: @unchecked Sendable {
         }
         lock.withLock {
             loadLocked()
-            for k in ["favorites", "podcast_subs", "radio_subs", "history", "playlists", "progress", "queue", "search_hist", "podcast_hist", "radio_hist", "mine_tab"] {
-                root.removeValue(forKey: k)
-            }
+            root = [:]
             _ = writeFallbackLocked()
         }
     }

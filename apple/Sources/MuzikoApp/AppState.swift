@@ -1353,29 +1353,33 @@ public final class AppState: ObservableObject {
         try await client.exportBackupData()
     }
 
+    private func syncFromUserStore(applyTab: Bool) async {
+        syncStoreFavorites()
+        history = (try? await client.fetchHistory()) ?? []
+        playlists = (try? await client.fetchPlaylists()) ?? []
+        progressMap = (try? await client.fetchAllProgress()) ?? [:]
+        themeRaw = userStore.theme
+        #if os(macOS)
+        systemColorScheme = MuzikoWebTheme.currentSystemColorScheme
+        #endif
+        activeTheme.applySystemAppearance()
+        if applyTab { lastTab = userStore.tab }
+        searchHistory = userStore.searchHistory
+        podcastHistory = userStore.podcastHistory
+        radioHistory = userStore.radioHistory
+        selectedOnlineSource = userStore.onlineSource
+        podcastSource = userStore.podcastSource
+        podcastCountry = userStore.podcastCountry
+        radioSource = userStore.radioSource
+        radioCountry = userStore.radioCountry
+        mineTab = userStore.mineTab
+        player.reloadPersistedState()
+    }
+
     public func importBackupData(_ rawData: Data) async {
         do {
             let summary = try await client.importBackupData(rawData)
-            syncStoreFavorites()
-            history = (try? await client.fetchHistory()) ?? []
-            playlists = (try? await client.fetchPlaylists()) ?? []
-            progressMap = (try? await client.fetchAllProgress()) ?? [:]
-            themeRaw = userStore.theme
-            #if os(macOS)
-            systemColorScheme = MuzikoWebTheme.currentSystemColorScheme
-            #endif
-            activeTheme.applySystemAppearance()
-            lastTab = userStore.tab
-            searchHistory = userStore.searchHistory
-            podcastHistory = userStore.podcastHistory
-            radioHistory = userStore.radioHistory
-            selectedOnlineSource = userStore.onlineSource
-            podcastSource = userStore.podcastSource
-            podcastCountry = userStore.podcastCountry
-            radioSource = userStore.radioSource
-            radioCountry = userStore.radioCountry
-            mineTab = userStore.mineTab
-            player.reloadPersistedState()
+            await syncFromUserStore(applyTab: true)
             showToast(summary)
         } catch {
             showToast(tr("导入失败：\(error.localizedDescription)", "Import failed: \(error.localizedDescription)"), isError: true)
@@ -1384,22 +1388,10 @@ public final class AppState: ObservableObject {
 
     public func clearAllPersonalData() async {
         do {
-            try await client.clearAllPersonalData()
-            favorites = []
-            favoriteKeys = []
-            history = []
-            playlists = []
-            progressMap = [:]
-            searchHistory = []
-            podcastHistory = []
-            radioHistory = []
-            podcastSubs = []
-            podcastFavEpisodes = []
-            podcastFavEpisodeKeys = []
-            radioSubs = []
-            mineTab = "fav"
             player.clearQueue()
-            showToast(tr("已清空本机个人数据", "Local data cleared"))
+            try await client.clearAllPersonalData()
+            await syncFromUserStore(applyTab: false)
+            showToast(tr("已清空本机数据", "Local data cleared"))
         } catch {
             showToast(tr("清空失败：\(error.localizedDescription)", "Clear failed: \(error.localizedDescription)"), isError: true)
         }
