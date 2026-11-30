@@ -151,6 +151,7 @@ class NowPlayingDialog(
         override fun getItemId(p: Int): Long = p.toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val row = (convertView as? FrameLayout) ?: FrameLayout(ctx).apply {
+                descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 val tv = TextView(ctx).apply {
                     gravity = if (hasSplitLyrics) Gravity.START else Gravity.CENTER
                     setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -160,7 +161,6 @@ class NowPlayingDialog(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     if (hasSplitLyrics) Gravity.START else Gravity.CENTER_HORIZONTAL
                 ))
-                if (!hasSplitLyrics) setOnClickListener { toggleCoverLyrics(false) }
             }
             val tv = row.getChildAt(0) as TextView
             val active = position == engine.activeLyricIndex()
@@ -168,10 +168,6 @@ class NowPlayingDialog(
             tv.setTextColor(if (active) th.text else th.text3)
             tv.textSize = if (active) (if (hasSplitLyrics) 21f else 19f) else 15f
             tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-            tv.setOnClickListener {
-                lyricUserScrollUntilMs = 0L
-                engine.lyrics.getOrNull(position)?.let { engine.seekTo(it.timeMs.toInt()) }
-            }
             return row
         }
     }
@@ -204,7 +200,7 @@ class NowPlayingDialog(
         uiHandler.removeCallbacks(sleepTick)
         if (engine.sleepTimerMinutes > 0) uiHandler.post(sleepTick)
         ctx.animateDialogEnter(rootView) {
-            if (isShowing && !dismissing) playPauseBtn.requestFocus()
+            if (isShowing && !dismissing) focusActivePanel()
         }
     }
 
@@ -321,6 +317,8 @@ class NowPlayingDialog(
             clipToPadding = false
             setPadding(0, dp(28), 0, dp(48))
             adapter = lyricAdapter
+            setOnItemClickListener { _, _, pos, _ -> lyricUserScrollUntilMs = 0L; engine.lyrics.getOrNull(pos)?.let { engine.seekTo(it.timeMs.toInt()) } }
+            setOnKeyListener { _, code, ev -> if (ev.action == KeyEvent.ACTION_DOWN && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) lyricUserScrollUntilMs = System.currentTimeMillis() + 4500L; false }
             if (!hasSplitLyrics) {
                 var downX = 0f; var downY = 0f
                 setOnTouchListener { _, ev ->
@@ -631,7 +629,7 @@ class NowPlayingDialog(
         }
         val pillsRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
             addView(queueDownloadBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
             addView(queueLocateBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
             addView(queueShuffleBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
@@ -657,6 +655,7 @@ class NowPlayingDialog(
             clipToPadding = false
             adapter = queueAdapter
             setOnItemClickListener { _, _, pos, _ -> engine.playIndex(pos) }
+            setOnItemLongClickListener { _, _, pos, _ -> engine.removeFromQueue(pos); true }
         }
         queueEmptyTv = TextView(ctx).apply {
             text = tr("播放队列为空，点击任意曲目即可加入", "Queue is empty — tap any track to play")
@@ -694,6 +693,7 @@ class NowPlayingDialog(
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             setPadding(dp(4), dp(8), dp(8), dp(8))
         }
         val dragIv = ImageView(ctx).apply {
@@ -901,15 +901,19 @@ class NowPlayingDialog(
         }
     }
 
+    private fun focusActivePanel() = (if (activePanel == 0) playPauseBtn else if (engine.queue.isNotEmpty()) queueList else tabQueueBtn).requestFocus()
+
     private fun switchPanel(idx: Int) {
         clearQueueDrag()
         val clamped = if (idx == 1) 1 else 0
+        val focusInHidden = (clamped == 0 && queuePanel.hasFocus()) || (clamped == 1 && nowPlayingPanel.hasFocus())
         activePanel = clamped
         nowPlayingPanel.visibility = if (clamped == 0) View.VISIBLE else View.GONE
         queuePanel.visibility = if (clamped == 1) View.VISIBLE else View.GONE
         if (clamped == 0 && (hasSplitLyrics || showLyricsInCover)) lastScrolledLyricIdx = engine.activeLyricIndex()
         applyTheme()
         refresh()
+        if (focusInHidden) focusActivePanel()
         if (clamped == 0 && (hasSplitLyrics || showLyricsInCover)) {
             scrollToActiveLyric(force = true, instant = true)
         }
@@ -945,7 +949,7 @@ class NowPlayingDialog(
         closeBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.CLOSE, t.text2, dp(16)))
         closeBtn.background = focusRingBg(t.cardHover, dp(19), t.accent)
 
-        coverBox.background = cardBorderBg(t.cardHover, t.line, dp(22))
+        coverBox.background = ctx.focusableBorderBg(t.cardHover, t.line, dp(22), t.accent)
         lyricEmptyTitle.setTextColor(t.text2)
         lyricEmptySub.setTextColor(t.text3)
 
@@ -977,12 +981,13 @@ class NowPlayingDialog(
             btn.background = ctx.focusableBorderBg(t.card, t.line, dp(14), t.accent)
         }
         queueList.selector = ctx.focusableBg(Color.TRANSPARENT, dp(12), t.accent)
+        lyricList.selector = ctx.focusableBg(Color.TRANSPARENT, dp(12), t.accent)
         queueDropLine.background = roundRect(t.accent, dp(2))
         queueEmptyTv.setTextColor(t.text3)
     }
 
     private fun styleSegBtn(btn: TextView, active: Boolean, t: MuzikoTheme) {
-        btn.background = if (active) roundRect(t.card, dp(16)) else null
+        btn.background = focusRingBg(if (active) t.card else Color.TRANSPARENT, dp(16), t.accent)
         btn.setTextColor(if (active) t.text else t.text2)
         btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
     }
@@ -1122,7 +1127,7 @@ class NowPlayingDialog(
 
         // 队列栏
         val qSize = engine.queue.size
-        if (qSize == 0 && queueHead.hasFocus()) tabQueueBtn.requestFocus()
+        if (qSize == 0 && queuePanel.hasFocus()) tabQueueBtn.requestFocus()
         queueHead.visibility = if (qSize == 0) View.GONE else View.VISIBLE
         if (qSize > 0) {
             val suffix = if (isWideLayout) tr(" · 可拖拽排序", " · Drag to reorder") else ""
@@ -1171,7 +1176,7 @@ class NowPlayingDialog(
 
     private fun styleTile(box: LinearLayout, icon: ImageView, kind: MuzikoIcons.Kind, label: TextView, active: Boolean) {
         val t = th
-        box.background = if (active) focusRingBg(t.accentSoft, dp(14), t.accent) else cardBorderBg(t.card, t.line, dp(14))
+        box.background = if (active) focusRingBg(t.accentSoft, dp(14), t.accent) else ctx.focusableBorderBg(t.card, t.line, dp(14), t.accent)
         val fg = if (active) t.accent else t.text2
         icon.setImageDrawable(MuzikoIcons.drawable(kind, fg, dp(16)))
         label.setTextColor(fg)
@@ -1231,6 +1236,7 @@ class NowPlayingDialog(
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { engine.togglePlayPause(); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY -> { engine.resume(); return true }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> { engine.pause(); return true }
+            KeyEvent.KEYCODE_MEDIA_STOP -> { engine.pause(); return true }
             KeyEvent.KEYCODE_MEDIA_REWIND -> { engine.seekRelative(if (engine.currentTrack?.kind == "podcast") -15_000 else -5_000); return true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { engine.seekRelative(if (engine.currentTrack?.kind == "podcast") 15_000 else 5_000); return true }
             KeyEvent.KEYCODE_MEDIA_NEXT -> { engine.next(userInitiated = true); return true }

@@ -448,6 +448,7 @@ class PlayerActivity : Activity() {
             lastFocusedListPos = b.getInt("last_focused_pos", -1)
         }
         setContentView(buildMainLayout())
+        if (!rootLayout.isInTouchMode) trackListView.post { if (currentFocus == null || currentFocus === rootLayout) trackListView.requestFocus() }
         applyTheme()
         applyCompactLayoutForOrientation()
         refreshPersonalStateFromStore()
@@ -524,6 +525,7 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { eng?.togglePlayPause(); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY -> { eng?.resume(); return true }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> { eng?.pause(); return true }
+            KeyEvent.KEYCODE_MEDIA_STOP -> { eng?.pause(); return true }
             KeyEvent.KEYCODE_MEDIA_NEXT -> { eng?.next(userInitiated = true); return true }
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { eng?.previous(); return true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekByStep(1); return true }
@@ -1272,6 +1274,7 @@ class PlayerActivity : Activity() {
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             minHeight = dp(36)
+            isFocusable = true
             setPadding(dp(18), 0, dp(18), 0)
             visibility = View.GONE
         }
@@ -1518,6 +1521,7 @@ class PlayerActivity : Activity() {
 
         rootLayout.setBackgroundColor(th.bg)
         syncHeaderScrollVisual(headerScrolled)
+        brandBox.background = focusableBg(Color.TRANSPARENT, dp(12), th.accent)
         logoBadge.background = cardBorderBg(th.card, th.line, dp(11))
         headerTitleTv.setTextColor(th.text)
         headerSubTv.setTextColor(th.text3)
@@ -1537,26 +1541,29 @@ class PlayerActivity : Activity() {
 
         slowNoticeOverlay.background = cardBorderBg(th.card, th.lineStrong, dp(999))
         slowNoticeTv.setTextColor(th.text2)
-        slowCancelBtn.background = cardBorderBg(th.card, th.line, dp(999)); slowCancelBtn.setTextColor(th.text)
+        slowCancelBtn.background = focusableBorderBg(th.card, th.line, dp(999), th.accent); slowCancelBtn.setTextColor(th.text)
 
         listCardWrap.setBackgroundColor(Color.TRANSPARENT)
         listScanBar.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, th.accent, Color.TRANSPARENT))
         trackListView.selector = focusableBg(Color.TRANSPARENT, dp(12), th.accent)
         emptyHintTv.setTextColor(th.text3)
         emptyActionBtn.setTextColor(th.accentFg)
-        emptyActionBtn.background = roundRect(th.accent, dp(18))
+        emptyActionBtn.background = focusableBg(th.accent, dp(18), th.text)
 
         dockWrap.setBackgroundColor(Color.TRANSPARENT)
         miniLiveIcon.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.RADIO, th.accent, dp(11)))
         miniLiveTv.setTextColor(th.accent)
         miniElapsedTv.setTextColor(th.text3)
         miniDurationTv.setTextColor(th.text3)
+        miniBar.getChildAt(1)?.background = focusableBg(Color.TRANSPARENT, dp(14), th.accent)
         miniCover.background = roundRect(th.cardHover, dp(9))
         miniTitle.setTextColor(th.text)
         miniSub.setTextColor(th.text2)
+        miniFavBtn.background = focusableBg(Color.TRANSPARENT, dp(16), th.accent)
         val miniPlayDp = 36
         miniPlayBtn.background = focusableBg(th.accent, dp(miniPlayDp / 2), th.text)
         miniNextBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.NEXT, th.text2, dp(19)))
+        miniNextBtn.background = focusableBg(Color.TRANSPARENT, dp(16), th.accent)
         miniQueueBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.QUEUE, th.text2, dp(18)))
         miniQueueBtn.background = focusableBg(Color.TRANSPARENT, dp(16), th.accent)
         miniProgress.progressTintList = android.content.res.ColorStateList.valueOf(th.accent)
@@ -2654,6 +2661,7 @@ class PlayerActivity : Activity() {
                     val dotWrap = FrameLayout(this@PlayerActivity).apply {
                         contentDescription = tr("主题：${pref.label}", "Theme: ${pref.label}")
                         isFocusable = true
+                        background = focusableBg(Color.TRANSPARENT, dp(14), th.accent)
                         addView(View(this@PlayerActivity).apply {
                             background = MuzikoTheme.dotDrawable(pref, selected, th.accent, th.lineStrong, dp(1).toFloat())
                         }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
@@ -2709,7 +2717,7 @@ class PlayerActivity : Activity() {
                         textSize = 12f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
                         setTextColor(if (webUrl.isNotEmpty()) th.accent else th.text); gravity = Gravity.END or Gravity.CENTER_VERTICAL
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
-                        if (webUrl.isNotEmpty()) { isFocusable = true; setOnClickListener { openExternalUrl(webUrl) } }
+                        if (webUrl.isNotEmpty()) { isFocusable = true; background = focusableBg(Color.TRANSPARENT, dp(6), th.accent); setOnClickListener { openExternalUrl(webUrl) } }
                     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
                     if (remoteOfflineError != null || features.remoteError.isNotEmpty()) {
                         addView(miniBadge(tr("未连接", "Offline"), th.danger, roundRect(alphaColor(th.danger, 0.12f), dp(11))), gap())
@@ -2811,6 +2819,8 @@ class PlayerActivity : Activity() {
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(th.accent)
                 gravity = Gravity.CENTER
+                isFocusable = true
+                background = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
                 setPadding(0, dp(12), 0, 0)
                 setOnClickListener { if (features.isRemote) connectAndLoad() else bootstrapCoreAndConnect(); dialogRef?.dismiss() }
             })
@@ -2837,6 +2847,7 @@ class PlayerActivity : Activity() {
             val prevScrollY = (reuse.currentContent as? ScrollView)?.scrollY ?: 0
             reuse.replaceContent(scroll)
             if (prevScrollY > 0) scroll.post { scroll.scrollTo(0, prevScrollY) }
+            if (!scroll.isInTouchMode) scroll.post { scroll.requestFocus() }
         } else {
             // 首次打开关于页时拉取一次最新计数与远端运行时长
             runIo {
@@ -2895,6 +2906,7 @@ class PlayerActivity : Activity() {
             setTextColor(if (linkUrl != null) th.accent else th.text)
             if (linkUrl != null) {
                 isFocusable = true
+                background = focusableBg(Color.TRANSPARENT, dp(6), th.accent)
                 setOnClickListener { openExternalUrl(linkUrl) }
             }
         }
@@ -2944,7 +2956,7 @@ class PlayerActivity : Activity() {
                 val active = itemQ == selected
                 tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
                 tv.setTextColor(if (active) th.chipActiveFg else th.text2)
-                tv.background = if (active) roundRect(th.chipActiveBg, dp(999)) else null
+                tv.background = focusableBg(if (active) th.chipActiveBg else Color.TRANSPARENT, dp(999), th.accent)
             }
         }
         val currentQ = playerService?.engine?.audioQuality ?: AudioQuality.HIGH
@@ -3769,7 +3781,7 @@ class PlayerActivity : Activity() {
 
     /** 对齐 Web / macOS / iOS：搜索框为空聚焦或点击时下拉展示历史关键词与「清空历史」，不抢占输入焦点。 */
     private fun showSearchHistoryDropdown() {
-        if (!isUiAlive() || searchBarBox.visibility != View.VISIBLE || searchEt.text.toString().isNotEmpty()) return
+        if (!isUiAlive() || !searchEt.isInTouchMode || searchBarBox.visibility != View.VISIBLE || searchEt.text.toString().isNotEmpty()) return
         if (searchHistoryPopupOpen && activeDropdown?.isShowing == true) return
         val history = currentSearchHistory()
         if (history.isEmpty()) return
@@ -4449,6 +4461,7 @@ class PlayerActivity : Activity() {
             setTextColor(Color.parseColor("#FA233B"))
             setTypeface(null, Typeface.BOLD)
             isFocusable = true
+            background = focusableBg(Color.TRANSPARENT, dp(8), Color.parseColor("#FA233B"))
             setPadding(dp(10), dp(4), dp(6), dp(4))
             setOnClickListener { cancelDownloads() }
         }
@@ -4640,7 +4653,8 @@ class PlayerActivity : Activity() {
                 setTextColor(th.danger)
                 gravity = Gravity.CENTER
                 minHeight = dp(32)
-                background = cardBorderBg(th.card, th.line, dp(16))
+                isFocusable = true
+                background = focusableBorderBg(th.card, th.line, dp(16), th.accent)
                 setPadding(dp(11), 0, dp(11), 0)
                 setOnClickListener {
                     dlgRef?.dismiss()
