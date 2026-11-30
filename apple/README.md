@@ -10,16 +10,16 @@
 
 ## 构建
 
-通过 `apple/build-apple.sh` 构建，自动经 `xcrun` 查找 Xcode / SDK，产物输出至 `dist/`：
+通过 `apple/build.sh` 构建，自动经 `xcrun` 查找 Xcode / SDK，产物输出至 `dist/`：
 
 ```sh
-bash apple/build-apple.sh macos
-bash apple/build-apple.sh ios
-bash apple/build-apple.sh tvos
-bash apple/build-apple.sh all
+bash apple/build.sh macos
+bash apple/build.sh ios
+bash apple/build.sh tvos
+bash apple/build.sh all
 
 # 指定签名证书（未传时 macOS 为 ad-hoc，iOS/tvOS 产出 *-unsigned.ipa）
-CODESIGN_IDENTITY="Apple Development: ..." bash apple/build-apple.sh ios
+CODESIGN_IDENTITY="Apple Development: ..." bash apple/build.sh ios
 ```
 
 可选环境变量：`XCODE_DEVELOPER_DIR`、`SWIFT_PLUGIN_PATH`（仅装 Command Line Tools 编译 macOS 时，可指向含 `libSwiftUIMacros.dylib` 的目录）、`MACOS_ARCH`（默认 `arm64`）。

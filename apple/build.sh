@@ -6,12 +6,24 @@ set -euo pipefail
 # - 统一部署版本（macOS 14.0 / iOS 16.0 / tvOS 16.0）、版本号（源自 Git Tag）与权限元数据
 # - Go c-archive 产物写入临时构建目录，不污染仓库跟踪文件
 
-ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SERVER_DIR="$ROOT_DIR/server"
 APPLE_DIR="$ROOT_DIR/apple"
 DIST_DIR="${DIST_DIR:-$ROOT_DIR/dist}"
 
 export PATH="/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:$PATH"
+
+# 加载本地 .env（仅填充未在环境中设置的变量，避免覆盖 CI Secrets）
+if [ -f "$ROOT_DIR/.env" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"; line="${line#"${line%%[![:space:]]*}"}"
+    [ -z "$line" ] || [[ "$line" == \#* ]] || [[ "$line" != *=* ]] && continue
+    k="${line%%=*}"; v="${line#*=}"; k="${k%"${k##*[![:space:]]}"}"
+    [[ "$v" =~ ^\".*\"$ || "$v" =~ ^\'.*\'$ ]] && v="${v:1:${#v}-2}"
+    [[ "$v" == "~/"* ]] && v="$HOME/${v#~/}"
+    [ -z "${!k+x}" ] && export "$k=$v"
+  done < "$ROOT_DIR/.env"
+fi
 
 APP_VERSION="$(bash "$ROOT_DIR/version.sh" "${MUZIKO_VERSION:-}")"
 APP_BUILD="$(bash "$ROOT_DIR/version.sh" --code "$APP_VERSION")"
