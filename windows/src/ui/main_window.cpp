@@ -1454,14 +1454,6 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
       }
       return;
     case DockHitAction::CycleMode: player_.cycle_play_mode(); return;
-    case DockHitAction::CycleQuality: {
-      AudioQuality next_q = AudioQuality::High;
-      if (user_store_.quality == AudioQuality::Standard) next_q = AudioQuality::High;
-      else if (user_store_.quality == AudioQuality::High) next_q = AudioQuality::Lossless;
-      else next_q = AudioQuality::Standard;
-      player_.set_quality(next_q);
-      return;
-    }
     case DockHitAction::CycleSpeed: player_.cycle_speed(); return;
     case DockHitAction::CycleSleep: player_.cycle_sleep_timer(); return;
     case DockHitAction::ToggleMute: player_.toggle_mute(); return;

@@ -29,7 +29,6 @@ enum class DockHitAction {
   OpenNowPlaying,
   ToggleLyrics,
   CycleMode,
-  CycleQuality,
   CycleSpeed,
   CycleSleep,
   ToggleMute,
