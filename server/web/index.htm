@@ -747,7 +747,7 @@
   .icon-btn:active { transform: scale(0.94); }
   .icon-btn:disabled { opacity: 0.3; cursor: default; }
   .icon-btn:disabled:hover { color: var(--text-2); background: transparent; }
-  .icon-btn.fav-on { color: var(--accent); }
+  .icon-btn.fav-on, .t-btn.fav-on { color: var(--accent); }
   .row-actions {
     --act-gap: 8px;
     display: inline-flex;
@@ -2770,7 +2770,7 @@
     const isLive = isLiveTrack(cur);
     if ($('dockProg')) $('dockProg').classList.toggle('is-live', isLive);
     if ($('sheetProg')) $('sheetProg').classList.toggle('is-live', isLive);
-    const canPlayDock = hasTrack || currentTabPlayableList().length > 0;
+    const canPlayDock = hasTrack || currentTabPlayableList().length > 0 || !!firstVisiblePodcastFeed();
     if ($('btnPlay')) {
       $('btnPlay').disabled = !canPlayDock;
       $('btnPlay').title = hasTrack ? tr('播放 / 暂停', 'Play / Pause') : tr('播放当前列表', 'Play current list');
@@ -3185,8 +3185,7 @@
     }
     saveQueueState(true);
     loadCoverAndLyric(item, seq);
-    if (highlightedQueue === queueVersion) renderPlayingRows();
-    else renderAllHighlights();
+    renderAllHighlights();
     renderQueue();
   }
 
@@ -3194,6 +3193,20 @@
     markQueueDirty();
     state.queue = list.slice();
     playIndex(startIdx);
+  }
+
+  function playInsertNext(item) {
+    if (!state.queue.length) { playFromList([item], 0); return; }
+    const existingIdx = queueIndexOf(item);
+    if (existingIdx === state.current) { resumePlayback(); return; }
+    markQueueDirty();
+    if (existingIdx >= 0) {
+      state.queue.splice(existingIdx, 1);
+      if (existingIdx < state.current) state.current--;
+    }
+    const insertAt = Math.min(Math.max(0, state.current + 1), state.queue.length);
+    state.queue.splice(insertAt, 0, item);
+    playIndex(insertAt);
   }
 
   function queueIndexOf(item) {
@@ -3207,6 +3220,13 @@
       markQueueDirty();
       state.queue.push(item);
       state.current = 0;
+      const sub = trackSubtitle(item);
+      $('nowTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
+      $('nowSub').textContent = sub;
+      $('bigTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
+      $('bigSub').textContent = sub;
+      renderBigMetaTags(item);
+      if (item.pic) setCover(item.pic);
       saveQueueState(true);
       renderQueue();
       renderAllHighlights();
@@ -3252,13 +3272,35 @@
     const tab = state.activeTab;
     if (tab === 'online') return state.onlineMode === 'search' ? state.search : state.boardTracks;
     if (tab === 'library') return (localView && localView.ready) ? localView.list : [];
-    if (tab === 'podcast') return document.body.classList.contains('podcast-detail') ? podcastEpisodesView() : [];
+    if (tab === 'podcast') return state.podcastView === 'episodes' ? podcastEpisodesView() : [];
     if (tab === 'radio') return visibleRadioList();
     if (tab === 'mine') {
       const list = currentMineList();
       return state.mineId === 'podcasts' ? list.filter((x) => x && x.kind === 'podcast') : list;
     }
     return [];
+  }
+  function firstVisiblePodcastFeed() {
+    if (state.activeTab === 'podcast' && state.podcastView !== 'episodes') {
+      const feeds = filteredPodcastList();
+      return feeds.length ? feeds[0] : null;
+    }
+    if (state.activeTab === 'mine' && state.mineId === 'podcasts') {
+      const subs = podcastSubs();
+      return subs.length ? subs[0] : null;
+    }
+    return null;
+  }
+  function pickPodcastResumeIndex(list) {
+    if (!list || !list.length) return 0;
+    const idxByKey = new Map();
+    list.forEach((ep, i) => { const k = itemKey(ep); if (k && !idxByKey.has(k)) idxByKey.set(k, i); });
+    for (const h of (state.history || [])) {
+      const idx = idxByKey.get(itemKey(h));
+      if (idx !== undefined && !podcastEpisodePlayed(list[idx])) return idx;
+    }
+    const firstUnplayed = list.findIndex((ep) => !podcastEpisodePlayed(ep));
+    return firstUnplayed >= 0 ? firstUnplayed : 0;
   }
 
   function buildTrackRow(item, idx, list, badgeText, opts) {
@@ -3305,6 +3347,10 @@
       if (isCurrentTrackItem(item)) {
         if (!audio.paused || state.wantsPlayback) openSheet('np');
         else resumePlayback();
+      } else if (item.kind === 'radio') {
+        playFromList([item], 0);
+      } else if (opts && opts.insertNext) {
+        playInsertNext(item);
       } else {
         playFromList(list, idx);
       }
@@ -3605,9 +3651,10 @@
     }
     box.innerHTML = '';
     const frag = document.createDocumentFragment();
+    const isSearch = state.onlineMode === 'search';
     list.forEach((t, i) => {
       t._sub = [t.artist, t.album, t.duration].filter(Boolean).join(' · ') || tr('音乐', 'Music');
-      frag.appendChild(buildTrackRow(t, i, list, srcNames[t.source] || (t.source ? t.source.toUpperCase() : '')));
+      frag.appendChild(buildTrackRow(t, i, list, srcNames[t.source] || (t.source ? t.source.toUpperCase() : ''), { insertNext: isSearch }));
     });
     box.appendChild(frag);
     if (state.onlineMode === 'search' && Array.isArray(state.searchIncomplete) && state.searchIncomplete.length) {
@@ -4049,7 +4096,7 @@
   function securePic(url) {
     return (location.protocol === 'https:' && /^http:\/\//i.test(url || '')) ? 'https://' + url.slice(7) : (url || '');
   }
-  function podcastFeedRow(f, subscribed) {
+  function podcastFeedRow(f) {
     const row = document.createElement('div');
     row.className = 'row';
     row.dataset.feedUrl = f.url || '';
@@ -4091,8 +4138,7 @@
       box.innerHTML = '<div class="empty">' + msg + '</div>';
       return;
     }
-    const subscribed = new Set(podcastSubs().map((f) => f.url));
-    list.forEach((f) => box.appendChild(podcastFeedRow(f, subscribed)));
+    list.forEach((f) => box.appendChild(podcastFeedRow(f)));
   }
   function renderPodcastNav() {
     const episodes = state.podcastView === 'episodes';
@@ -4205,7 +4251,7 @@
       renderPodcastEpisodes();
       if (autoplay) {
         const list = podcastEpisodesView();
-        if (list.length) playFromList(list, 0);
+        if (list.length) playFromList(list, pickPodcastResumeIndex(list));
       }
     } catch (err) {
       if (request !== podcastRequest || reqSession !== podcastSessionSeq || state.podcastView !== 'episodes') return;
@@ -4511,12 +4557,11 @@
     box.innerHTML = '';
     const frag = document.createDocumentFragment();
     const searchQ = state.radioListMode === 'search' ? state.radioQuery : '';
-    const opts = { radioSubs: radioSubscriptions() };
     list.forEach((r, i) => {
       const tech = [r.codec, r.bitrate ? (r.bitrate + 'k') : ''].filter(Boolean).join(' ');
       const modeLabel = (r.directUrl && r.directUrl.startsWith('https://')) ? tr('HTTPS 直连', 'HTTPS Direct') : tr('实时直播流', 'Live Stream');
       r._sub = [r.category, tech, r.tags, modeLabel].filter(Boolean).join(' · ');
-      const row = buildTrackRow(r, i, list, trackBadge(r), opts);
+      const row = buildTrackRow(r, i, list, trackBadge(r));
       if (searchQ) row.querySelector('.row-title').innerHTML = highlightPodcast(r.title || '', searchQ);
       frag.appendChild(row);
     });
@@ -4842,9 +4887,9 @@
     const box = $('favList');
     if (!list.length) {
       const emptyMap = {
-        fav: tr('暂无音乐收藏，点击曲目右侧爱心即可收藏', 'No favorite music yet'),
-        podcasts: tr('暂无播客收藏，在播客页点击爱心即可收藏', 'No favorite podcasts yet'),
-        radios: tr('暂无电台收藏，在电台页点击爱心即可收藏', 'No favorite radio stations yet'),
+        fav: tr('暂无音乐收藏，在播放条或播放页点击爱心即可收藏', 'No favorite music yet'),
+        podcasts: tr('暂无播客收藏，在播客页或播放条点击爱心即可收藏', 'No favorite podcasts yet'),
+        radios: tr('暂无电台收藏，在播放条或播放页点击爱心即可收藏', 'No favorite radio stations yet'),
         hist: tr('暂无最近播放记录', 'No recent plays'),
       };
       box.innerHTML = '<div class="empty">' + (emptyMap[state.mineId] || tr('歌单为空，在正在播放页点「加入歌单」即可添加曲目', 'Playlist is empty — add tracks from Now Playing')) + '</div>';
@@ -4852,7 +4897,6 @@
     }
     box.innerHTML = '';
     if (isPod) {
-      const subSet = new Set(podcastSubs().map((f) => f.url));
       const frag = document.createDocumentFragment();
       let epIdx = 0;
       list.forEach((it) => {
@@ -4860,16 +4904,13 @@
           it._sub = [it.artist, it.duration].filter(Boolean).join(' · ') || tr('播客', 'Podcast');
           frag.appendChild(buildTrackRow(it, epIdx++, podEps, trackBadge(it)));
         } else if (it && it.url) {
-          frag.appendChild(podcastFeedRow({ id: it.id || '', name: it.name || it.title, category: it.category || '', url: it.url, pic: it.pic || '' }, subSet));
+          frag.appendChild(podcastFeedRow({ id: it.id || '', name: it.name || it.title, category: it.category || '', url: it.url, pic: it.pic || '' }));
         }
       });
       box.appendChild(frag);
       return;
     }
-    const rmOpts = {
-      removeFromPlaylistId: isBuiltinMineId(state.mineId) ? '' : state.mineId,
-      radioSubs: (state.mineId === 'radios' || list.some((it) => it.kind === 'radio')) ? radioSubscriptions() : undefined,
-    };
+    const rmOpts = { removeFromPlaylistId: isBuiltinMineId(state.mineId) ? '' : state.mineId };
     const frag = document.createDocumentFragment();
     list.forEach((it, i) => {
       it._sub = it.kind === 'radio'
@@ -4930,7 +4971,7 @@
 
   const QUEUE_STORAGE_KEY = 'queue';
   const QUEUE_LIMIT = 500;
-  let queueVersion = 0, renderedQueueVersion = -1, renderedQueueCurrent = -1, queueStart = 0;
+  let queueVersion = 0, renderedQueueVersion = -1, renderedQueueCurrent = -1;
   function markQueueDirty() { queueVersion++; }
   // 队列、当前索引与进度合并存一个键，与 muziko.json 的 queue 字段一致。
   function saveQueueState(includeTime) {
@@ -4948,7 +4989,6 @@
         time,
       };
       saveLocalValue(QUEUE_STORAGE_KEY, JSON.stringify(saved));
-      queueStart = start;
     } catch (_) {}
   }
 
@@ -5069,16 +5109,9 @@
     renderedQueueCurrent = state.current;
     body.innerHTML = '';
     const frag = document.createDocumentFragment();
-    let radioSubs;
     for (let i = 0; i < total; i++) {
       const item = state.queue[i];
       const isPlaying = i === state.current;
-      const isRadio = item.kind === 'radio';
-      const isHeartOn = isRadio
-        ? isRadioSubscribed(item, radioSubs || (radioSubs = radioSubscriptions()))
-        : (item.kind === 'podcast' ? state.podEpKeys.has(itemKey(item)) : state.favKeys.has(itemKey(item)));
-      const heartAct = isRadio ? 'rsub' : 'fav';
-      const heartTitle = isHeartOn ? tr('取消收藏', 'Remove from favorites') : tr('收藏', 'Favorite');
       const row = document.createElement('div');
       row.className = 'row' + (isPlaying ? ' playing' : '');
       row.tabIndex = 0;
@@ -5097,7 +5130,6 @@
         '<div class="row-art">' + artHTML + (isPlaying ? '<div class="eq-overlay"><span class="eq"><i></i><i></i><i></i></span></div>' : '') + '</div>' +
         '<div class="row-info"><div class="row-title"></div><div class="row-sub"></div></div>' +
         '<span class="tag"></span>' +
-        '<button class="icon-btn ' + (isHeartOn ? 'fav-on' : '') + '" type="button" data-act="' + heartAct + '" title="' + heartTitle + '">' + (isHeartOn ? SVG_HEART_ON : SVG_HEART_OFF) + '</button>' +
         '<button class="icon-btn" type="button" data-act="rm" title="' + tr('移出队列', 'Remove') + '"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>';
       if (picSrc) row.querySelector('.row-art img').src = picSrc;
       row.querySelector('.row-title').textContent = item.title;
@@ -5114,7 +5146,7 @@
     const i = row ? parseInt(row.dataset.qidx, 10) : -1;
     return Number.isInteger(i) && state.queue[i] ? { i, item: state.queue[i], row } : null;
   };
-  let dragActive = false, dragStartY = 0, dragJustEnded = false;
+  let dragActive = false, dragJustEnded = false;
   queueBodyEl.addEventListener('click', (e) => {
     if (dragJustEnded) { dragJustEnded = false; return; }
     const hit = queueIndexAt(e.target);
@@ -5122,11 +5154,11 @@
     const actEl = e.target.closest('[data-act]');
     const act = actEl && actEl.dataset.act;
     if (act === 'rm') { removeFromQueue(hit.i, e); return; }
-    if (act === 'fav') { toggleFavorite(hit.item, e); return; }
-    if (act === 'rsub') { toggleRadioSub(hit.item, e); return; }
     if (act === 'drag') { e.stopPropagation(); return; }
-    if (hit.i === state.current && (!audio.paused || state.wantsPlayback)) openSheet('np');
-    else playIndex(hit.i);
+    if (hit.i === state.current) {
+      if (!audio.paused || state.wantsPlayback) openSheet('np');
+      else resumePlayback();
+    } else playIndex(hit.i);
   });
   queueBodyEl.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -6580,9 +6612,14 @@
     const request = ++playbackRequest, seq = state.playSeq;
     const pending = () => request === playbackRequest && seq === state.playSeq && state.wantsPlayback;
     if (!audio.hasAttribute('src')) {
-      if (state.queue.length) { playIndex(0); return; }
+      if (state.queue.length) { playIndex(state.current >= 0 && state.current < state.queue.length ? state.current : 0); return; }
       const list = currentTabPlayableList();
-      if (list.length) { playFromList(list, 0); return; }
+      if (list.length) {
+        playFromList(list[0].kind === 'radio' ? [list[0]] : list, 0);
+        return;
+      }
+      const feed = firstVisiblePodcastFeed();
+      if (feed) { enterPodcast(feed, true); return; }
       if (pending()) pausePlayback();
       return;
     }
