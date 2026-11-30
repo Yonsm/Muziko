@@ -254,9 +254,9 @@
     animation: loadBar 1.15s ease-in-out infinite; pointer-events: none;
   }
   .header-inner {
-    max-width: 1280px;
+    width: 100%;
     margin: 0 auto;
-    padding: 12px clamp(14px, 3.2vw, 44px) 10px;
+    padding: 12px 16px 10px;
     display: flex;
     align-items: center;
     position: relative;
@@ -304,7 +304,7 @@
     white-space: nowrap;
   }
   /* 底部为两行 Bar 的窄屏不显示品牌口号 */
-  @media (max-width: 719.98px) { .brand-sub { display: none; } }
+  @media (max-width: 799.98px) { .brand-sub { display: none; } }
   .header-right {
     margin-left: auto;
     display: flex;
@@ -354,9 +354,8 @@
   main {
     flex: 1;
     width: 100%;
-    max-width: 1280px;
     margin: 0 auto;
-    padding: 8px clamp(14px, 3.2vw, 44px) 24px;
+    padding: 8px 16px 24px;
   }
   .panel { display: none; }
   .panel.active { display: block; }
@@ -433,7 +432,7 @@
     display: flex;
     align-items: center;
     gap: 14px;
-    margin-bottom: 20px;
+    margin-bottom: 14px;
   }
   .bar > .source-seg { margin-left: 0; }
   .bar .source-seg, #mineTabs {
@@ -505,7 +504,7 @@
   /* 舒展胶囊分段按钮（支持桌面滚轮横向滚动、按住拖拽与左右翻页箭头） */
   .chips-wrap {
     position: relative;
-    margin-bottom: 24px;
+    margin-bottom: 14px;
   }
   .chips-wrap .chips { margin-bottom: 0; }
   .chips-arrow {
@@ -534,7 +533,7 @@
   .chips {
     display: flex;
     gap: 10px; min-height: 44px; box-sizing: border-box;
-    margin-bottom: 24px;
+    margin-bottom: 14px;
     overflow-x: auto;
     overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
@@ -595,7 +594,7 @@
   .empty.is-err { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 54px 24px; }
   .err-ico { width: 38px; height: 38px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; }
 
-  @media (min-width: 720px) {
+  @media (min-width: 800px) {
     .list.grid-2 {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -603,6 +602,12 @@
       row-gap: 4px;
     }
     .list.grid-2 > .row:nth-last-of-type(2)::after { opacity: 0; }
+  }
+  @media (min-width: 1360px) {
+    .list.grid-2 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .list.grid-2 > .row:nth-last-of-type(3)::after { opacity: 0; }
   }
   .row {
     display: flex;
@@ -647,7 +652,6 @@
     font-variant-numeric: tabular-nums;
   }
   .row-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .row-art.no-art::after { content: "♪"; font-size: 19px; color: var(--text-3); }
   .row.playing .row-art { border-color: var(--accent); }
   .eq-overlay {
     position: absolute;
@@ -784,13 +788,12 @@
     bottom: 12px;
     bottom: calc(var(--dock-bottom) + var(--safe-b));
     z-index: 32;
-    padding: 0 12px;
-    padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+    padding: 0 16px;
+    padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
     pointer-events: none;
   }
   .dock {
     width: 100%;
-    max-width: 1200px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -1620,7 +1623,7 @@
       <div class="source-seg"><button type="button" class="src-btn" id="localDirBtn" aria-label="目录筛选" data-en-aria="Filter by folder"><span>全部</span><svg class="menu-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button></div>
       <div class="field-wrap">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input type="search" id="localFilter" placeholder="筛选歌曲或歌手" data-en-ph="Filter songs or artists">
+        <input type="search" id="localFilter" placeholder="歌曲或歌手，音源或天书" data-en-ph="Song, artist, or source">
       </div>
       <button class="btn btn-primary btn-lg" type="submit" id="btnLocalSearch" data-en="Search">搜索</button>
     </form>
@@ -1641,7 +1644,7 @@
       <div class="source-seg" id="sourceBar" role="tablist" aria-label="音源筛选" data-en-aria="Filter by source"></div>
       <div class="field-wrap">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input type="search" id="searchInput" placeholder="搜索歌曲或歌手" data-en-ph="Search songs or artists">
+        <input type="search" id="searchInput" placeholder="歌曲或歌手" data-en-ph="Song or artist">
       </div>
       <button class="btn btn-primary btn-lg" type="submit" id="btnSearch" data-en="Search">搜索</button>
     </form>
@@ -1671,7 +1674,7 @@
         <div class="source-seg" id="podcastSourceSeg" role="tablist" aria-label="来源筛选" data-en-aria="Filter by source"></div>
         <div class="field-wrap">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input type="search" id="podcastDiscoverInput" placeholder="搜索播客或粘贴订阅地址" data-en-ph="Search podcasts or paste feed URL">
+          <input type="search" id="podcastDiscoverInput" placeholder="播客或网址" data-en-ph="Podcast or URL">
         </div>
         <button class="btn btn-primary btn-lg" type="submit" id="btnDiscoverPodcast" title="搜索播客或粘贴地址收藏" data-en-title="Search podcasts or paste URL to subscribe" data-en="Search">搜索</button>
       </form>
@@ -1697,7 +1700,7 @@
       <div class="source-seg" id="radioSourceSeg" role="tablist" aria-label="电台来源筛选" data-en-aria="Filter by radio source"></div>
       <div class="field-wrap">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input type="search" id="radioFilter" placeholder="搜索电台或粘贴电台地址" data-en-ph="Search radio or paste stream URL">
+        <input type="search" id="radioFilter" placeholder="电台或网址" data-en-ph="Radio or URL">
       </div>
       <button class="btn btn-primary btn-lg" type="submit" id="btnDiscoverRadio" title="搜索电台或粘贴地址收藏" data-en-title="Search radio or paste URL to save" data-en="Search">搜索</button>
     </form>
@@ -1715,7 +1718,7 @@
       <h1 class="section-title" data-en="Mine">我的</h1>
       <div class="section-head-right">
         <button type="button" class="btn btn-secondary" id="btnDownloadMine" style="display:none" title="下载当前列表曲目" data-en-title="Download current list"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10m0 0 4-4m-4 4-4-4"/><path d="M5 18v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1"/></svg><span data-en="Download">下载</span></button>
-        <button type="button" class="btn btn-secondary" id="btnMinePlaylist" title="新建歌单" data-en-title="New Playlist"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h16M3 12h16M3 18h9"/><path d="M18 14.5v7M14.5 18h7"/></svg><span data-en="Playlist">歌单</span></button>
+        <button type="button" class="btn btn-secondary" id="btnMinePlaylist" title="新建歌单" data-en-title="New Playlist"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 5.5v7M3 9h7"/><path d="M14 6h7M14 12h7M3 18h18"/></svg><span data-en="Playlist">歌单</span></button>
         <button type="button" class="btn btn-secondary" id="btnSettings" title="设置" data-en-title="Settings"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span data-en="Settings">设置</span></button>
         <button type="button" class="btn btn-primary" id="btnPlayAllMine" disabled><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg><span data-en="Play">播放</span></button>
       </div>
@@ -1786,7 +1789,7 @@
             <button type="button" class="np-tool-btn" id="sheetLoop" title="切换播放模式" data-en-title="Switch playback mode"><span class="np-tool-ico"></span><span class="np-tool-lbl" data-en="Repeat All">列表循环</span></button>
             <button type="button" class="np-tool-btn" id="sheetSpeed" title="切换播放倍速" data-en-title="Switch playback speed"><span class="np-tool-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></span><span class="np-tool-lbl">1.0x</span></button>
             <button type="button" class="np-tool-btn" id="sheetSleep" title="设置睡眠定时" data-en-title="Sleep timer"><span class="np-tool-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 16.5A7.5 7.5 0 1 1 7.5 6a6 6 0 0 0 10.5 10.5ZM13 9.5h3l-3 3h3M16 3.5h4.5l-4.5 4.5h4.5"/></svg></span><span class="np-tool-lbl" data-en="Sleep">睡眠定时</span></button>
-            <button type="button" class="np-tool-btn" id="sheetAddPl" title="添加到自定义歌单" data-en-title="Add to playlist"><span class="np-tool-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h16M3 12h16M3 18h9"/><path d="M18 14.5v7M14.5 18h7"/></svg></span><span class="np-tool-lbl" data-en="Playlist">加入歌单</span></button>
+            <button type="button" class="np-tool-btn" id="sheetAddPl" title="添加到自定义歌单" data-en-title="Add to playlist"><span class="np-tool-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 5.5v7M3 9h7"/><path d="M14 6h7M14 12h7M3 18h18"/></svg></span><span class="np-tool-lbl" data-en="Playlist">加入歌单</span></button>
           </div>
           <div class="np-vol hide-sm">
             <button class="t-btn t-btn-sm" id="sheetMute" type="button" title="静音 / 取消静音" data-en-title="Mute / Unmute"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></button>
@@ -2731,13 +2734,24 @@
     [$('btnPlay'), $('sheetPlay')].forEach((b) => { if (b) b.classList.toggle('loading', !!on); });
   }
 
+  const COVER_PATHS = {
+    podcast: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>',
+    radio: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>',
+    '': '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  };
+  const coverKind = (kind) => (COVER_PATHS[kind] ? kind : '');
+  const coverFallbackSVG = (kind) => '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + COVER_PATHS[coverKind(kind)] + '</svg>';
+
   function setCover(url) {
     const resolved = resolvedPicUrl(url);
+    const cur = currentTrack();
+    const k = coverKind(cur && cur.kind);
     [$('coverImg'), $('bigCoverImg')].forEach((img) => {
       if (resolved) { img.src = resolved; img.classList.add('show'); }
       else { img.classList.remove('show'); img.removeAttribute('src'); }
+      const svg = img.nextElementSibling;
+      if (svg && (svg.dataset.kind || '') !== k) { svg.dataset.kind = k; svg.innerHTML = COVER_PATHS[k]; }
     });
-    const cur = currentTrack();
     if (cur && resolved) updateMediaSessionMetadata(cur, url);
   }
 
@@ -3274,7 +3288,7 @@
     const picSrc = resolvedPicUrl(item.pic || '');
     const artHTML = picSrc
       ? '<img loading="lazy" decoding="async" fetchpriority="low" src="' + picSrc.replace(/"/g, '&quot;') + '" alt="">'
-      : '<span>' + String(idx + 1).padStart(2, '0') + '</span>';
+      : coverFallbackSVG(item.kind);
     const eqHTML = isPlaying ? '<div class="eq-overlay"><span class="eq"><i></i><i></i><i></i></span></div>' : '';
     const vipHTML = vipTag
       ? '<span class="vip-pill ' + (vipOn ? 'on' : 'off') + '" title="' + (vipOn ? tr('会员已解锁，可播放', 'Unlocked & playable') : tr('需对应平台会员或数字专辑，当前可能无法播放', 'Requires membership/album')) + '"></span>'
@@ -4088,10 +4102,11 @@
     const row = document.createElement('div');
     row.className = 'row';
     row.dataset.feedUrl = f.url || '';
+    row.dataset.kind = 'podcast';
     const pic = resolvedPicUrl(securePic(f.pic));
     const badge = trackBadge({ kind: 'podcast', source: f.source || state.podcastSourceFilter });
     row.innerHTML =
-      '<div class="row-art">' + (pic ? '<img loading="lazy" decoding="async" fetchpriority="low" alt="">' : '<span>' + tr('播', 'Pod') + '</span>') + '</div>' +
+      '<div class="row-art">' + (pic ? '<img loading="lazy" decoding="async" fetchpriority="low" alt="">' : coverFallbackSVG('podcast')) + '</div>' +
       '<div class="row-info"><div class="row-title"></div><div class="row-sub"></div></div>' +
       (badge ? '<span class="tag"></span>' : '') +
       '<div class="row-actions">' +
@@ -5138,10 +5153,11 @@
       row.dataset.key = itemKey(item);
       row.dataset.url = item.url || '';
       if (item.rawUrl) row.dataset.rawUrl = item.rawUrl;
+      if (item.kind) row.dataset.kind = item.kind;
       const picSrc = resolvedPicUrl(item.pic || '');
       const artHTML = picSrc
         ? '<img loading="lazy" decoding="async" fetchpriority="low" alt="">'
-        : '<span>' + String(i + 1).padStart(2, '0') + '</span>';
+        : coverFallbackSVG(item.kind);
       const badge = trackBadge(item);
       row.innerHTML =
         '<button type="button" class="drag-handle" data-act="drag" title="' + tr('拖动排序', 'Drag to reorder') + '">' + SVG_GRIP + '</button>' +
@@ -5272,14 +5288,20 @@
     row.click();
   });
 
-  // 封面加载失败时退回音符占位，避免整片空白方框。
+  // 封面加载失败时按内容类型退回语义图标占位，避免整片空白或破图。
   document.addEventListener('error', (e) => {
     const img = e.target;
     if (!img || img.tagName !== 'IMG') return;
+    if (img.id === 'coverImg' || img.id === 'bigCoverImg') {
+      img.classList.remove('show');
+      img.removeAttribute('src');
+      return;
+    }
     const art = img.closest && img.closest('.row-art');
     if (!art) return;
     img.remove();
-    art.classList.add('no-art');
+    const row = art.closest('.row');
+    if (!art.querySelector('svg')) art.insertAdjacentHTML('afterbegin', coverFallbackSVG(row && row.dataset.kind));
   }, true);
 
   function renderPlayingRows() {
