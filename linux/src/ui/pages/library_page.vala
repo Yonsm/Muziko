@@ -4,7 +4,8 @@ namespace Muziko {
      * 曲库页：统一使用「全部合集」筛选，支持后台自动扫描、选择音乐目录、重扫与分页加载。
      */
     public class LibraryPage : Gtk.Box {
-        private const int PAGE_SIZE = 120;
+        private const int PAGE_SIZE = 100;
+        private int local_offset = 0;
 
         private PlaybackController controller;
         private MuzikoClient client;
@@ -12,6 +13,7 @@ namespace Muziko {
         private Gtk.SearchEntry filter_entry;
         private Gtk.Label lbl_meta;
         private Gtk.Box list_box;
+        private Gtk.Grid? tracks_grid = null;
         private Gtk.Button btn_load_more;
 
         private GenericArray<string> dir_values = new GenericArray<string> ();
@@ -155,6 +157,7 @@ namespace Muziko {
 
         public void refresh (bool include_dirs) {
             req_seq++;
+            btn_load_more.sensitive = true;
             uint seq = req_seq;
             var dir = active_dir;
             var q = active_query;
@@ -175,6 +178,7 @@ namespace Muziko {
                             return Source.REMOVE;
                         }
                         tracks = page.tracks;
+                        local_offset = (int) page.tracks.length;
                         total_count = page.total;
                         lbl_meta.label = @"$(page.total) 首曲目";
                         is_scanning = page.scanning;
@@ -208,11 +212,16 @@ namespace Muziko {
             });
         }
 
+        public void try_load_more () {
+            if (btn_load_more.visible && btn_load_more.sensitive) load_more ();
+        }
+
         private void load_more () {
+            if (!btn_load_more.sensitive || local_offset >= total_count) return;
             uint seq = req_seq;
             var dir = active_dir;
             var q = active_query;
-            int offset = (int) tracks.length;
+            int offset = local_offset;
             btn_load_more.sensitive = false;
             btn_load_more.label = "加载中...";
 
@@ -222,18 +231,27 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
+                        int start = (int) tracks.length;
+                        var seen = new GenericSet<string> (str_hash, str_equal);
+                        for (int i = 0; i < tracks.length; i++) seen.add (tracks[i].canonical_key ());
                         for (int i = 0; i < page.tracks.length; i++) {
-                            tracks.add (page.tracks[i]);
+                            var k = page.tracks[i].canonical_key ();
+                            if (!seen.contains (k)) {
+                                seen.add (k);
+                                tracks.add (page.tracks[i]);
+                            }
                         }
-                        total_count = page.total;
+                        local_offset += (int) page.tracks.length;
+                        total_count = page.tracks.length == 0 ? local_offset : page.total;
                         update_load_more ();
-                        render_tracks ();
+                        if (tracks_grid != null && start > 0) append_track_rows (start);
+                        else render_tracks ();
                         return Source.REMOVE;
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
                         update_load_more ();
                         controller.toast_requested (@"加载失败：$err", true);
@@ -269,7 +287,7 @@ namespace Muziko {
         }
 
         private void update_load_more () {
-            int rem = total_count - (int) tracks.length;
+            int rem = total_count - local_offset;
             btn_load_more.visible = rem > 0;
             if (rem > 0) {
                 btn_load_more.label = @"加载更多（剩余 $rem 首）";
@@ -280,8 +298,32 @@ namespace Muziko {
             if (alive) TrackRow.sync_rows (rendered_rows, controller);
         }
 
+        private void append_track_rows (int start_idx) {
+            if (tracks_grid == null) return;
+            var cur = controller.current_track ();
+            var cur_key = cur != null ? cur.canonical_key () : "";
+            for (int i = start_idx; i < tracks.length; i++) {
+                var item = tracks[i];
+                var row = new TrackRow (
+                    item,
+                    cur_key.length > 0 && cur_key == item.canonical_key (),
+                    controller.user_store.is_favorite (item.canonical_key ()),
+                    "",
+                    controller,
+                    false,
+                    false,
+                    i + 1
+                );
+                int row_idx = i;
+                row.play_requested.connect (() => controller.play_list (tracks, row_idx));
+                rendered_rows.add (row);
+                tracks_grid.attach (row, i % col_count, i / col_count, 1, 1);
+            }
+        }
+
         private void render_tracks () {
             clear_box (list_box);
+            tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
             if (tracks.length == 0) {
                 if (is_scanning) {
@@ -303,35 +345,17 @@ namespace Muziko {
                 }
                 return;
             }
-            var grid = new Gtk.Grid ();
-            grid.column_homogeneous = true;
-            grid.column_spacing = 14;
-            grid.row_spacing = 4;
-
-            var cur = controller.current_track ();
-            var cur_key = cur != null ? cur.canonical_key () : "";
-            for (int i = 0; i < tracks.length; i++) {
-                var item = tracks[i];
-                var row = new TrackRow (
-                    item,
-                    cur_key.length > 0 && cur_key == item.canonical_key (),
-                    controller.user_store.is_favorite (item.canonical_key ()),
-                    "",
-                    controller,
-                    false,
-                    false,
-                    i + 1
-                );
-                int row_idx = i;
-                row.play_requested.connect (() => controller.play_list (tracks, row_idx));
-                rendered_rows.add (row);
-                grid.attach (row, i % col_count, i / col_count, 1, 1);
-            }
-            list_box.append (grid);
+            tracks_grid = new Gtk.Grid ();
+            tracks_grid.column_homogeneous = true;
+            tracks_grid.column_spacing = 14;
+            tracks_grid.row_spacing = 4;
+            append_track_rows (0);
+            list_box.append (tracks_grid);
         }
 
         private void show_empty (string msg) {
             clear_box (list_box);
+            tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
             var lbl = new Gtk.Label (msg);
             lbl.add_css_class ("mz-muted");

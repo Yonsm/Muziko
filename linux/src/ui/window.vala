@@ -212,6 +212,12 @@ namespace Muziko {
             sw.vexpand = true;
             sw.hexpand = true;
             sw.child = page;
+            sw.vadjustment.value_changed.connect (() => {
+                var adj = sw.vadjustment;
+                if (adj.upper <= adj.page_size + 40.0 || adj.value + adj.page_size < adj.upper - 360.0) return;
+                if (page == discover_page) discover_page.try_load_more ();
+                else if (page == library_page) library_page.try_load_more ();
+            });
             return sw;
         }
 

@@ -12,6 +12,7 @@ namespace Muziko {
         private Gtk.Box hist_bar;
         private ChipsBar board_chips;
         private Gtk.Box list_box;
+        private Gtk.Grid? tracks_grid = null;
         private Gtk.Button btn_load_more;
 
         private ServiceSummary summary = new ServiceSummary ();
@@ -27,7 +28,7 @@ namespace Muziko {
         private int col_count = 1;
         private bool loaded = false;
         public signal void loading_changed (bool loading);
-        public void cancel_loading () { req_seq++; loading_changed (false); if (current_tracks.length == 0) show_empty ("已取消加载"); }
+        public void cancel_loading () { req_seq++; loading_changed (false); btn_load_more.sensitive = true; btn_load_more.label = "加载更多"; if (current_tracks.length == 0) show_empty ("已取消加载"); }
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
 
         public signal void download_tracks_requested (GenericArray<TrackItem> tracks);
@@ -132,7 +133,7 @@ namespace Muziko {
                             saved_board_by_src.insert ("", active_board_id);
                             current_tracks = res.tracks;
                             board_offset = (int) res.tracks.length;
-                            btn_load_more.visible = res.has_more;
+                            btn_load_more.visible = res.has_more && board_offset < 500;
                             render_board_chips ();
                             render_tracks ();
                         } else {
@@ -303,6 +304,8 @@ namespace Muziko {
             board_offset = 0;
             current_tracks = new GenericArray<TrackItem> ();
             btn_load_more.visible = false;
+            btn_load_more.sensitive = true;
+            btn_load_more.label = "加载更多";
             render_board_chips ();
             show_empty ("正在加载榜单...");
             list_actions_changed (false, false);
@@ -316,7 +319,7 @@ namespace Muziko {
                         loading_changed (false);
                         current_tracks = res.tracks;
                         board_offset = (int) res.tracks.length;
-                        btn_load_more.visible = res.has_more;
+                        btn_load_more.visible = res.has_more && board_offset < 500;
                         render_tracks ();
                         return Source.REMOVE;
                     });
@@ -333,8 +336,12 @@ namespace Muziko {
             });
         }
 
+        public void try_load_more () {
+            if (btn_load_more.visible && btn_load_more.sensitive) load_more_board ();
+        }
+
         private void load_more_board () {
-            if (in_search_mode || active_board_id.length == 0) return;
+            if (in_search_mode || active_board_id.length == 0 || board_offset >= 500 || !btn_load_more.sensitive) return;
             uint seq = req_seq;
             string bid = active_board_id;
             int offset = board_offset;
@@ -348,22 +355,32 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
                         btn_load_more.label = "加载更多";
+                        int start = (int) current_tracks.length;
                         var seen = new GenericSet<string> (str_hash, str_equal);
                         for (int i = 0; i < current_tracks.length; i++) seen.add (current_tracks[i].canonical_key ());
                         for (int i = 0; i < res.tracks.length; i++) {
-                            if (!seen.contains (res.tracks[i].canonical_key ())) {
+                            var k = res.tracks[i].canonical_key ();
+                            if (!seen.contains (k)) {
+                                seen.add (k);
                                 current_tracks.add (res.tracks[i]);
                             }
                         }
                         board_offset += (int) res.tracks.length;
-                        btn_load_more.visible = res.has_more;
-                        render_tracks ();
+                        btn_load_more.visible = res.has_more && res.tracks.length > 0 && board_offset < 500;
+                        if (tracks_grid != null && start > 0) {
+                            append_track_rows (start);
+                            bool has_dl = false;
+                            for (int i = 0; i < current_tracks.length; i++) { if (current_tracks[i].is_downloadable ()) { has_dl = true; break; } }
+                            list_actions_changed (current_tracks.length > 0, has_dl);
+                        } else {
+                            render_tracks ();
+                        }
                         return Source.REMOVE;
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
                         btn_load_more.label = "加载更多";
                         controller.toast_requested (@"加载失败：$err", true);
@@ -420,31 +437,11 @@ namespace Muziko {
             if (alive) TrackRow.sync_rows (rendered_rows, controller);
         }
 
-        private void render_tracks () {
-            clear_box (list_box);
-            rendered_rows = new GenericArray<TrackRow> ();
-            bool has_dl = false;
-            for (int i = 0; i < current_tracks.length; i++) {
-                if (current_tracks[i].is_downloadable ()) {
-                    has_dl = true;
-                    break;
-                }
-            }
-            list_actions_changed (current_tracks.length > 0, has_dl);
-
-            if (current_tracks.length == 0) {
-                show_empty (in_search_mode ? "未找到匹配结果" : "选择榜单或输入歌名搜索");
-                return;
-            }
-
-            var grid = new Gtk.Grid ();
-            grid.column_homogeneous = true;
-            grid.column_spacing = 14;
-            grid.row_spacing = 4;
-
+        private void append_track_rows (int start_idx) {
+            if (tracks_grid == null) return;
             var cur = controller.current_track ();
             var cur_key = cur != null ? cur.canonical_key () : "";
-            for (int i = 0; i < current_tracks.length; i++) {
+            for (int i = start_idx; i < current_tracks.length; i++) {
                 var item = current_tracks[i];
                 var row = new TrackRow (
                     item,
@@ -462,13 +459,39 @@ namespace Muziko {
                     else controller.play_list (current_tracks, row_idx);
                 });
                 rendered_rows.add (row);
-                grid.attach (row, i % col_count, i / col_count, 1, 1);
+                tracks_grid.attach (row, i % col_count, i / col_count, 1, 1);
             }
-            list_box.append (grid);
+        }
+
+        private void render_tracks () {
+            clear_box (list_box);
+            tracks_grid = null;
+            rendered_rows = new GenericArray<TrackRow> ();
+            bool has_dl = false;
+            for (int i = 0; i < current_tracks.length; i++) {
+                if (current_tracks[i].is_downloadable ()) {
+                    has_dl = true;
+                    break;
+                }
+            }
+            list_actions_changed (current_tracks.length > 0, has_dl);
+
+            if (current_tracks.length == 0) {
+                show_empty (in_search_mode ? "未找到匹配结果" : "选择榜单或输入歌名搜索");
+                return;
+            }
+
+            tracks_grid = new Gtk.Grid ();
+            tracks_grid.column_homogeneous = true;
+            tracks_grid.column_spacing = 14;
+            tracks_grid.row_spacing = 4;
+            append_track_rows (0);
+            list_box.append (tracks_grid);
         }
 
         private void show_empty (string text) {
             clear_box (list_box);
+            tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
             var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 10);
             wrap.halign = Gtk.Align.CENTER;
