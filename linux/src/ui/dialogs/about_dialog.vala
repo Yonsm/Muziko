@@ -247,37 +247,35 @@ namespace Muziko {
             var k = new Gtk.Label ("核心服务"); k.xalign = 0.0f; k.hexpand = true; k.add_css_class ("mz-row-sub");
             row.append (k);
             bool is_rem = cur_summary.is_remote ();
-            string mode_txt = is_rem
-                ? (cur_summary.remote_user.length > 0 ? @"远程 · $(cur_summary.remote_user)" : "远程服务")
-                : "内置核心";
-            if (is_rem && cur_summary.remote_error.length > 0) mode_txt += "（未连接）";
-            var mode_lbl = new Gtk.Label (mode_txt);
-            mode_lbl.add_css_class ("mz-stat-val"); row.append (mode_lbl);
             if (is_rem) {
-                bool proxy_on = controller.user_store.force_proxy;
-                var btn_proxy = new Gtk.Button.with_label (proxy_on ? "代理 开" : "代理 关");
-                btn_proxy.add_css_class (proxy_on ? "mz-btn-primary" : "mz-btn-soft");
-                btn_proxy.clicked.connect (() => {
-                    bool next = !controller.user_store.force_proxy;
-                    controller.user_store.force_proxy = next;
-                    controller.user_store.save ();
-                    controller.toast_requested (next ? "已开启服务端代理" : "已关闭服务端代理，恢复直连", false);
-                    render_remote_rows ();
-                });
-                row.append (btn_proxy);
+                if (cur_summary.remote_web_url.length > 0) {
+                    var link = new Gtk.LinkButton.with_label (cur_summary.remote_web_url, @"$(cur_summary.remote_url) ↗");
+                    row.append (link);
+                } else {
+                    var addr_lbl = new Gtk.Label (cur_summary.remote_url.length > 0 ? cur_summary.remote_url : "远程服务");
+                    addr_lbl.add_css_class ("mz-stat-val");
+                    row.append (addr_lbl);
+                }
+                if (cur_summary.remote_error.length > 0) {
+                    var err_lbl = new Gtk.Label ("未连接");
+                    err_lbl.add_css_class ("mz-btn-danger");
+                    row.append (err_lbl);
+                } else if (cur_summary.remote_user.length > 0) {
+                    var user_lbl = new Gtk.Label (cur_summary.remote_user);
+                    user_lbl.add_css_class ("mz-row-sub");
+                    row.append (user_lbl);
+                }
+            } else {
+                var mode_lbl = new Gtk.Label ("内置核心");
+                mode_lbl.add_css_class ("mz-stat-val");
+                row.append (mode_lbl);
             }
             var btn_switch = new Gtk.Button.with_label ("切换");
             btn_switch.add_css_class ("mz-btn-soft");
             btn_switch.clicked.connect (open_switch_core_dialog);
             row.append (btn_switch);
             remote_slot.append (row);
-            if (is_rem && cur_summary.remote_web_url.length > 0) {
-                var wrow = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-                var wk = new Gtk.Label ("远程网页"); wk.xalign = 0.0f; wk.hexpand = true; wk.add_css_class ("mz-row-sub");
-                wrow.append (wk);
-                wrow.append (new Gtk.LinkButton.with_label (cur_summary.remote_web_url, @"$(cur_summary.remote_url) ↗"));
-                remote_slot.append (wrow);
-            } else if (!is_rem) {
+            if (!is_rem) {
                 var dir_path = ConfigStore.resolve_music_dir (controller.config.local_music_dir);
                 var folder_name = Path.get_basename (dir_path);
                 if (folder_name.length == 0 || folder_name == ".") folder_name = dir_path;
@@ -288,6 +286,21 @@ namespace Muziko {
                 btn_dir.clicked.connect (() => { close (); choose_directory_requested (); });
                 drow.append (dk); drow.append (dv); drow.append (btn_dir);
                 remote_slot.append (drow);
+            } else {
+                var prow = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+                var pk = new Gtk.Label ("服务代理"); pk.xalign = 0.0f; pk.hexpand = true; pk.add_css_class ("mz-row-sub");
+                bool proxy_on = controller.user_store.force_proxy;
+                var btn_proxy = new Gtk.Button.with_label (proxy_on ? "开启" : "关闭");
+                btn_proxy.add_css_class (proxy_on ? "mz-btn-primary" : "mz-btn-soft");
+                btn_proxy.clicked.connect (() => {
+                    bool next = !controller.user_store.force_proxy;
+                    controller.user_store.force_proxy = next;
+                    controller.user_store.save ();
+                    controller.toast_requested (next ? "已开启服务端代理" : "已关闭服务端代理，恢复直连", false);
+                    render_remote_rows ();
+                });
+                prow.append (pk); prow.append (btn_proxy);
+                remote_slot.append (prow);
             }
         }
 
@@ -298,11 +311,15 @@ namespace Muziko {
             var hint = new Gtk.Label ("输入远程服务地址；留空切回内置核心") { xalign = 0.0f, wrap = true };
             hint.add_css_class ("mz-row-sub");
             var entry = new Gtk.Entry ();
-            entry.placeholder_text = "http://host:8100/user?pass";
+            entry.placeholder_text = "[http://]host:port[/user?pass]";
             entry.text = cur_summary.remote_web_url.length > 0 ? cur_summary.remote_web_url : cur_summary.remote_url;
             var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { halign = Gtk.Align.END };
             var btn_c = new Gtk.Button.with_label ("取消"); btn_c.add_css_class ("mz-btn-soft"); btn_c.clicked.connect (() => dlg.close ());
-            var btn_ok = new Gtk.Button.with_label ("确定"); btn_ok.add_css_class ("mz-btn-primary");
+            var btn_ok = new Gtk.Button.with_label (entry.text.strip ().length == 0 ? "使用内置" : "连接远程");
+            btn_ok.add_css_class ("mz-btn-primary");
+            entry.changed.connect (() => {
+                btn_ok.label = entry.text.strip ().length == 0 ? "使用内置" : "连接远程";
+            });
             btn_ok.clicked.connect (() => { var u = entry.text; dlg.close (); submit_remote (u); });
             entry.activate.connect (() => { var u = entry.text; dlg.close (); submit_remote (u); });
             btns.append (btn_c); btns.append (btn_ok);
