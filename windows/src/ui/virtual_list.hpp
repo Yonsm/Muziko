@@ -62,6 +62,9 @@ class VirtualList {
     bool ready = false;
   };
 
+  int col_count() const;
+  int row_count() const;
+  int hit_cell(float x, float y, float& cell_r) const;
   float max_scroll() const;
   void clamp_scroll();
   bool ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite);

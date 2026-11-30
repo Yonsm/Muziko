@@ -1966,12 +1966,12 @@ void MainWindow::show_mine_sub(MineSubTab sub) {
 void MainWindow::open_search_dialog() {
   std::wstring hint = L"输入搜索内容；留空恢复默认";
   std::wstring placeholder = (active_tab_ == MainTab::Podcast)
-                                 ? L"搜索播客或粘贴订阅地址"
+                                 ? L"播客或网址"
                                  : (active_tab_ == MainTab::Radio
-                                        ? L"搜索电台或粘贴电台地址"
+                                        ? L"电台或网址"
                                         : (active_tab_ == MainTab::Library
-                                               ? L"筛选歌曲或歌手"
-                                               : L"搜索歌曲或歌手"));
+                                               ? L"歌曲或歌手，音源或天书"
+                                               : L"歌曲或歌手"));
   const auto& hist = (active_tab_ == MainTab::Podcast)
                          ? user_store_.podcast_history
                          : (active_tab_ == MainTab::Radio ? user_store_.radio_history

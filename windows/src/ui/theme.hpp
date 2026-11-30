@@ -112,4 +112,41 @@ inline ThemePalette resolve_theme(const std::string& name) {
       rgba(0xFA233B), rgba(0xFA233B, 0.10f), rgba(0xDC2626)};
 }
 
+/// 无封面时按内容类型绘制统一语义图标（播客麦克风 / 电台电波 / 音乐音符）。
+inline void draw_cover_placeholder(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* brush,
+                                   D2D1_RECT_F rc, float radius, const std::string& kind,
+                                   const ThemePalette& theme, bool surface_bg = false) {
+  brush->SetColor(surface_bg ? theme.surface : theme.border);
+  dc->FillRoundedRectangle(D2D1::RoundedRect(rc, radius, radius), brush);
+  if (surface_bg) {
+    brush->SetColor(theme.border);
+    dc->DrawRoundedRectangle(D2D1::RoundedRect(rc, radius, radius), brush, 1.0f);
+  }
+  float cx = (rc.left + rc.right) * 0.5f;
+  float cy = (rc.top + rc.bottom) * 0.5f;
+  float s = (rc.right - rc.left) * 0.42f;
+  float sw = s * 0.09f > 1.4f ? s * 0.09f : 1.4f;
+  brush->SetColor(theme.text_secondary);
+  if (kind == "podcast" || kind == "podcast_feed") {
+    dc->DrawRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(cx - s * 0.16f, cy - s * 0.42f, cx + s * 0.16f, cy + s * 0.06f), s * 0.16f, s * 0.16f),
+        brush, sw);
+    dc->DrawLine(D2D1::Point2F(cx - s * 0.30f, cy - s * 0.04f), D2D1::Point2F(cx - s * 0.30f, cy + s * 0.18f), brush, sw);
+    dc->DrawLine(D2D1::Point2F(cx + s * 0.30f, cy - s * 0.04f), D2D1::Point2F(cx + s * 0.30f, cy + s * 0.18f), brush, sw);
+    dc->DrawLine(D2D1::Point2F(cx - s * 0.30f, cy + s * 0.18f), D2D1::Point2F(cx + s * 0.30f, cy + s * 0.18f), brush, sw);
+    dc->DrawLine(D2D1::Point2F(cx, cy + s * 0.18f), D2D1::Point2F(cx, cy + s * 0.42f), brush, sw);
+    dc->DrawLine(D2D1::Point2F(cx - s * 0.18f, cy + s * 0.42f), D2D1::Point2F(cx + s * 0.18f, cy + s * 0.42f), brush, sw);
+  } else if (kind == "radio") {
+    dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), s * 0.11f, s * 0.11f), brush);
+    dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), s * 0.26f, s * 0.26f), brush, sw);
+    dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), s * 0.42f, s * 0.42f), brush, sw);
+  } else {
+    dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx - s * 0.24f, cy + s * 0.28f), s * 0.13f, s * 0.10f), brush);
+    dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + s * 0.24f, cy + s * 0.20f), s * 0.13f, s * 0.10f), brush);
+    dc->DrawLine(D2D1::Point2F(cx - s * 0.12f, cy + s * 0.26f), D2D1::Point2F(cx - s * 0.12f, cy - s * 0.28f), brush, sw);
+    dc->DrawLine(D2D1::Point2F(cx + s * 0.36f, cy + s * 0.18f), D2D1::Point2F(cx + s * 0.36f, cy - s * 0.36f), brush, sw);
+    dc->DrawLine(D2D1::Point2F(cx - s * 0.12f, cy - s * 0.28f), D2D1::Point2F(cx + s * 0.36f, cy - s * 0.36f), brush, sw * 1.35f);
+  }
+}
+
 }  // namespace muziko

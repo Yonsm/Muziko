@@ -31,9 +31,34 @@ void VirtualList::set_bounds(D2D1_RECT_F bounds) {
   clamp_scroll();
 }
 
+int VirtualList::col_count() const {
+  float w = bounds_.right - bounds_.left;
+  return w >= 1340.0f ? 3 : (w >= 780.0f ? 2 : 1);
+}
+
+int VirtualList::row_count() const {
+  int cols = col_count();
+  return (static_cast<int>(items_.size()) + cols - 1) / cols;
+}
+
+int VirtualList::hit_cell(float x, float y, float& cell_r) const {
+  int cols = col_count();
+  float inner_l = bounds_.left + 8.0f, inner_r = bounds_.right - 14.0f;
+  constexpr float kGap = 12.0f;
+  float cell_w = (inner_r - inner_l - kGap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
+  if (cell_w <= 1.0f || x < inner_l || x > inner_r) return -1;
+  int row = static_cast<int>((y - bounds_.top + scroll_y_) / kRowHeight);
+  int col = std::clamp(static_cast<int>((x - inner_l) / (cell_w + kGap)), 0, cols - 1);
+  float cell_l = inner_l + static_cast<float>(col) * (cell_w + kGap);
+  cell_r = cell_l + cell_w;
+  if (x < cell_l || x > cell_r) return -1;
+  int idx = row * cols + col;
+  return (idx >= 0 && idx < static_cast<int>(items_.size())) ? idx : -1;
+}
+
 float VirtualList::max_scroll() const {
   float view_h = std::max(0.0f, bounds_.bottom - bounds_.top);
-  float total_h = static_cast<float>(items_.size()) * kRowHeight;
+  float total_h = static_cast<float>(row_count()) * kRowHeight;
   return std::max(0.0f, total_h - view_h);
 }
 
@@ -65,7 +90,7 @@ bool VirtualList::step_inertia() {
 
 void VirtualList::scroll_to_index(int idx) {
   if (idx < 0 || idx >= static_cast<int>(items_.size())) return;
-  float y = static_cast<float>(idx) * kRowHeight;
+  float y = static_cast<float>(idx / col_count()) * kRowHeight;
   float view_h = bounds_.bottom - bounds_.top;
   if (y < scroll_y_) scroll_y_ = y;
   else if (y + kRowHeight > scroll_y_ + view_h) scroll_y_ = y + kRowHeight - view_h;
@@ -89,16 +114,17 @@ bool VirtualList::on_mouse_move(float x, float y) {
     hover_more_ = false;
     return prev_idx != hover_idx_ || prev_fav != hover_fav_ || prev_more != hover_more_;
   }
-  int idx = static_cast<int>((y - bounds_.top + scroll_y_) / kRowHeight);
-  if (idx < 0 || idx >= static_cast<int>(items_.size())) {
+  float cell_r = 0.0f;
+  int idx = hit_cell(x, y, cell_r);
+  if (idx < 0) {
     hover_idx_ = -1;
     hover_fav_ = false;
     hover_more_ = false;
     return prev_idx != hover_idx_ || prev_fav != hover_fav_ || prev_more != hover_more_;
   }
   hover_idx_ = idx;
-  hover_more_ = x >= bounds_.right - 46.0f && x <= bounds_.right - 12.0f;
-  hover_fav_ = x >= bounds_.right - 84.0f && x < bounds_.right - 48.0f;
+  hover_more_ = x >= cell_r - 34.0f && x <= cell_r - 2.0f;
+  hover_fav_ = x >= cell_r - 70.0f && x < cell_r - 34.0f;
   return prev_idx != hover_idx_ || prev_fav != hover_fav_ || prev_more != hover_more_;
 }
 
@@ -122,14 +148,11 @@ ListHitResult VirtualList::hit_test(float x, float y) const {
     }
     return {};
   }
-  int idx = static_cast<int>((y - bounds_.top + scroll_y_) / kRowHeight);
-  if (idx < 0 || idx >= static_cast<int>(items_.size())) return {};
-  if (x >= bounds_.right - 46.0f && x <= bounds_.right - 12.0f) {
-    return {ListHitAction::MoreAction, idx};
-  }
-  if (x >= bounds_.right - 84.0f && x < bounds_.right - 48.0f) {
-    return {ListHitAction::ToggleFav, idx};
-  }
+  float cell_r = 0.0f;
+  int idx = hit_cell(x, y, cell_r);
+  if (idx < 0) return {};
+  if (x >= cell_r - 34.0f && x <= cell_r - 2.0f) return {ListHitAction::MoreAction, idx};
+  if (x >= cell_r - 70.0f && x < cell_r - 34.0f) return {ListHitAction::ToggleFav, idx};
   return {ListHitAction::PlayRow, idx};
 }
 
@@ -189,15 +212,21 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     return;
   }
 
-  int first = std::max(0, static_cast<int>(std::floor(scroll_y_ / kRowHeight)));
+  int cols = col_count();
+  float inner_l = bounds_.left + 8.0f, inner_r = bounds_.right - 14.0f;
+  constexpr float kGap = 12.0f;
+  float cell_w = (inner_r - inner_l - kGap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
+  int first = std::max(0, static_cast<int>(std::floor(scroll_y_ / kRowHeight))) * cols;
   int last = std::min(static_cast<int>(items_.size()) - 1,
-                      static_cast<int>(std::ceil((scroll_y_ + view_h) / kRowHeight)));
+                      (static_cast<int>(std::ceil((scroll_y_ + view_h) / kRowHeight)) + 1) * cols - 1);
 
   for (int i = first; i <= last; ++i) {
     const auto& t = items_[static_cast<size_t>(i)];
-    float y0 = bounds_.top + static_cast<float>(i) * kRowHeight - scroll_y_;
-    D2D1_RECT_F row_rc = D2D1::RectF(bounds_.left + 8.0f, y0 + 2.0f,
-                                     bounds_.right - 14.0f, y0 + kRowHeight - 2.0f);
+    int row = i / cols, col = i % cols;
+    float y0 = bounds_.top + static_cast<float>(row) * kRowHeight - scroll_y_;
+    float cell_l = inner_l + static_cast<float>(col) * (cell_w + kGap);
+    float cell_r = cell_l + cell_w;
+    D2D1_RECT_F row_rc = D2D1::RectF(cell_l, y0 + 2.0f, cell_r, y0 + kRowHeight - 2.0f);
     bool is_active = !active_key.empty() && t.canonical_key() == active_key;
     bool is_hover = (i == hover_idx_);
 
@@ -217,8 +246,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     if (bmp) {
       dc->DrawBitmap(bmp, cover_rc);
     } else {
-      brush->SetColor(theme.border);
-      dc->FillRoundedRectangle(D2D1::RoundedRect(cover_rc, 6.0f, 6.0f), brush);
+      draw_cover_placeholder(dc, brush, cover_rc, 6.0f, t.kind, theme);
     }
 
     // 标题与副标题（按行懒缓存 UTF-16 宽串，避免惯性滚动每帧重复转换）
@@ -232,7 +260,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       tc.ready = true;
     }
     float text_left = cover_rc.right + 12.0f;
-    float text_right = bounds_.right - (t.vip_tag.empty() ? 165.0f : 218.0f);
+    float text_right = std::max(text_left, cell_r - (t.vip_tag.empty() ? 151.0f : 204.0f));
     brush->SetColor(is_active ? theme.accent : theme.text_primary);
     dc->DrawText(tc.title.c_str(), static_cast<UINT32>(tc.title.size()), title_fmt,
                  D2D1::RectF(text_left, y0 + 9.0f, text_right, y0 + 30.0f), brush);
@@ -252,8 +280,8 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
           }
         }
       }
-      D2D1_RECT_F vip_rc = D2D1::RectF(bounds_.right - 210.0f, y0 + 18.0f,
-                                       bounds_.right - 158.0f, y0 + 38.0f);
+      D2D1_RECT_F vip_rc = D2D1::RectF(cell_r - 196.0f, y0 + 18.0f,
+                                       cell_r - 144.0f, y0 + 38.0f);
       D2D1_COLOR_F vip_bg = unlocked ? rgba(0xF59E0B, 0.16f) : theme.surface_hover;
       D2D1_COLOR_F vip_fg = unlocked ? rgba(0xD97706) : theme.text_secondary;
       brush->SetColor(vip_bg);
@@ -265,8 +293,8 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                    vip_rc, brush);
     }
 
-    D2D1_RECT_F badge_rc = D2D1::RectF(bounds_.right - 152.0f, y0 + 18.0f,
-                                       bounds_.right - 100.0f, y0 + 38.0f);
+    D2D1_RECT_F badge_rc = D2D1::RectF(cell_r - 138.0f, y0 + 18.0f,
+                                       cell_r - 86.0f, y0 + 38.0f);
     brush->SetColor(theme.surface_hover);
     dc->FillRoundedRectangle(D2D1::RoundedRect(badge_rc, 5.0f, 5.0f), brush);
     brush->SetColor(theme.text_secondary);
@@ -279,18 +307,18 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                    : (t.kind == "podcast_feed"
                           ? personal.is_podcast_subscribed(t.url)
                           : personal.is_favorite(t.canonical_key()));
-    D2D1_RECT_F fav_rc = D2D1::RectF(bounds_.right - 84.0f, y0 + 14.0f,
-                                     bounds_.right - 48.0f, y0 + 44.0f);
+    D2D1_RECT_F fav_rc = D2D1::RectF(cell_r - 70.0f, y0 + 14.0f,
+                                     cell_r - 34.0f, y0 + 44.0f);
     brush->SetColor(fav ? theme.danger : (is_hover && hover_fav_ ? theme.text_primary : theme.text_secondary));
     const wchar_t* fav_txt = fav ? L"♥" : L"♡";
     dc->DrawText(fav_txt, 1, badge_fmt, fav_rc, brush);
 
-    D2D1_RECT_F more_rc = D2D1::RectF(bounds_.right - 46.0f, y0 + 14.0f,
-                                      bounds_.right - 12.0f, y0 + 44.0f);
+    D2D1_RECT_F more_rc = D2D1::RectF(cell_r - 34.0f, y0 + 14.0f,
+                                      cell_r - 2.0f, y0 + 44.0f);
     if (is_active) {
       // 对标 Web SVG_PLAYING 三根圆角竖柱频谱
       brush->SetColor(theme.accent);
-      float bx = bounds_.right - 37.0f, by = y0 + 36.0f;
+      float bx = cell_r - 23.0f, by = y0 + 36.0f;
       dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bx, by - 7.0f, bx + 3.0f, by), 1.2f, 1.2f), brush);
       dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bx + 5.0f, by - 12.0f, bx + 8.0f, by), 1.2f, 1.2f), brush);
       dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bx + 10.0f, by - 9.0f, bx + 13.0f, by), 1.2f, 1.2f), brush);
@@ -304,7 +332,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   // 极简滚动条指示
   float mscroll = max_scroll();
   if (mscroll > 1.0f) {
-    float ratio = view_h / (static_cast<float>(items_.size()) * kRowHeight);
+    float ratio = view_h / (static_cast<float>(row_count()) * kRowHeight);
     float thumb_h = std::max(28.0f, view_h * ratio);
     float thumb_y = bounds_.top + (scroll_y_ / mscroll) * (view_h - thumb_h);
     D2D1_RECT_F sb_rc = D2D1::RectF(bounds_.right - 6.0f, thumb_y,
