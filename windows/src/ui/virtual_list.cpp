@@ -280,10 +280,10 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     }
     if (!t.vip_tag.empty()) {
       bool unlocked = t.vip_playable;
-      if (!unlocked && vips && !t.source.empty()) {
+      if (vips && !t.source.empty()) {
         for (const auto& vs : *vips) {
-          if (vs.platform == t.source && vs.logged_in && vs.token_state != "invalid") {
-            unlocked = true;
+          if (vs.platform == t.source) {
+            unlocked = vs.logged_in && vs.token_state != "invalid" && (t.vip_playable || t.vip_tag == "VIP");
             break;
           }
         }

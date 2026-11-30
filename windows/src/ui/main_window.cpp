@@ -1025,7 +1025,7 @@ void MainWindow::on_paint() {
   } else if (overlay_ == OverlayMode::None) {
     float dl_right = sec_right;
     if (active_tab_ == MainTab::Discover && !summary_.vip_sources().empty()) {
-      bool has_vip = std::any_of(vips_.begin(), vips_.end(), [](const VIPStatus& v) { return v.logged_in; });
+      bool has_vip = std::any_of(vips_.begin(), vips_.end(), [](const VIPStatus& v) { return v.logged_in && v.token_state != "invalid"; });
       draw_top_btn(sec_right, 64.0f, L"会员", false, true, has_vip);
       dl_right = sec_right - 64.0f - 8.0f;
     } else if (active_tab_ == MainTab::Mine) {

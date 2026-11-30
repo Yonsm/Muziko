@@ -36,7 +36,7 @@ const wchar_t* tab_label(MainTab t) {
 
 // 4→10 通用优先级预算：1=歌词 2=上一首 3=循环 4=倍速 5=定时 6=音量
 int dock_opt_level(float player_w) {
-  constexpr float kCosts[] = {42.0f, 38.0f, 56.0f, 50.0f, 50.0f, 112.0f};
+  constexpr float kCosts[] = {38.0f, 38.0f, 38.0f, 48.0f, 42.0f, 100.0f};
   float left = player_w - 385.0f;
   int n = 0;
   for (float c : kCosts) {
@@ -98,31 +98,28 @@ DockLayout compute_dock_layout(D2D1_RECT_F b, size_t tab_count) {
   return L;
 }
 
+D2D1_RECT_F tab_rect(D2D1_RECT_F b, const DockLayout& L, size_t i, size_t n) {
+  if (L.is_narrow) {
+    float tab_w = (b.right - b.left - 20.0f) / static_cast<float>(std::max<size_t>(1, n));
+    return {b.left + 10.0f + static_cast<float>(i) * tab_w + 2.0f, L.row_bot + 6.0f,
+            b.left + 10.0f + static_cast<float>(i + 1) * tab_w - 2.0f, b.bottom - 8.0f};
+  }
+  float tx = b.left + 14.0f + static_cast<float>(i) * 56.0f;
+  return {tx, b.top + 14.0f, tx + 52.0f, b.bottom - 14.0f};
+}
+
 }  // namespace
 
 DockHitResult DockBar::hit_test(float x, float y) const {
   if (!pt_in(bounds_, x, y)) return {};
 
-  const float w = bounds_.right - bounds_.left;
   const DockLayout L = compute_dock_layout(bounds_, tab_order_.size());
-
-  if (L.is_narrow) {
-    if (y >= L.row_bot) {
-      const int n = std::max(1, static_cast<int>(tab_order_.size()));
-      float tab_w = (w - 20.0f) / static_cast<float>(n);
-      for (int i = 0; i < n; ++i) {
-        D2D1_RECT_F tr{bounds_.left + 10.0f + i * tab_w + 2.0f, L.row_bot + 6.0f,
-                       bounds_.left + 10.0f + (i + 1) * tab_w - 2.0f, bounds_.bottom - 8.0f};
-        if (pt_in(tr, x, y)) return {tab_hit_action(tab_order_[static_cast<size_t>(i)]), 0.0};
-      }
-      return {};
-    }
-  } else {
-    float tx = bounds_.left + 14.0f;
-    for (size_t i = 0; i < tab_order_.size(); ++i, tx += 56.0f) {
-      if (pt_in({tx, bounds_.top + 14.0f, tx + 52.0f, bounds_.bottom - 14.0f}, x, y))
+  if (!L.is_narrow || y >= L.row_bot) {
+    for (size_t i = 0; i < tab_order_.size(); ++i) {
+      if (pt_in(tab_rect(bounds_, L, i, tab_order_.size()), x, y))
         return {tab_hit_action(tab_order_[i]), 0.0};
     }
+    if (L.is_narrow) return {};
   }
 
   if (pt_in(L.queue_rc, x, y)) return {DockHitAction::ToggleQueue, 0.0};
@@ -173,7 +170,6 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                      const UserStore& personal, bool can_play_current) const {
   if (!ensure_resources(dc, dwrite)) return;
 
-  const float w = bounds_.right - bounds_.left;
   const DockLayout L = compute_dock_layout(bounds_, tab_order_.size());
 
   auto* brush = brush_.Get();
@@ -266,18 +262,9 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     brush->SetColor(theme.border);
     dc->DrawLine(D2D1::Point2F(bounds_.left + 12.0f, L.row_bot),
                  D2D1::Point2F(bounds_.right - 12.0f, L.row_bot), brush, 0.75f);
-    const int n = std::max(1, static_cast<int>(tab_order_.size()));
-    float tab_w = (w - 20.0f) / static_cast<float>(n);
-    for (int i = 0; i < n; ++i) {
-      draw_tab({bounds_.left + 10.0f + i * tab_w + 2.0f, L.row_bot + 6.0f,
-                bounds_.left + 10.0f + (i + 1) * tab_w - 2.0f, bounds_.bottom - 8.0f},
-               tab_order_[static_cast<size_t>(i)]);
-    }
-  } else {
-    float tx = bounds_.left + 14.0f;
-    for (size_t i = 0; i < tab_order_.size(); ++i, tx += 56.0f) {
-      draw_tab({tx, bounds_.top + 14.0f, tx + 52.0f, bounds_.bottom - 14.0f}, tab_order_[i]);
-    }
+  }
+  for (size_t i = 0; i < tab_order_.size(); ++i) {
+    draw_tab(tab_rect(bounds_, L, i, tab_order_.size()), tab_order_[i]);
   }
 
   auto draw_pill = [&](D2D1_RECT_F r, const std::wstring& txt, bool highlight = false) {
