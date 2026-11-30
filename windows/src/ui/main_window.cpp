@@ -1350,7 +1350,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
         std::wstring label = utf8_to_wide((m.name.empty() ? provider_short_name(m.id) : m.name) +
                                           (logged ? "（已登录）" : "（未登录）"));
         UINT flags = MF_STRING | (logged ? MF_CHECKED : 0);
-        if (!summary_.remote_user.empty()) flags |= MF_GRAYED;
+        if (summary_.read_only) flags |= MF_GRAYED;
         AppendMenuW(menu, flags, static_cast<UINT_PTR>(kCmdVipBase + i), label.c_str());
       }
       POINT pt{static_cast<LONG>(dip_x * d2d_.dpi() / 96.0f),
@@ -2573,11 +2573,11 @@ void MainWindow::on_command(WORD id) {
         break;
       }
       if (act == dialogs::AboutAction::SwitchCore) {
-        std::string url_in = summary_.remote_web_url.empty() ? summary_.remote_url : summary_.remote_web_url;
+        std::string url_in = summary_.remote_url;
         if (!dialogs::prompt_text(hwnd_, L"切换核心服务",
                                   L"输入远程服务地址；留空切回内置核心",
                                   url_in, false, url_in, true,
-                                  L"[http://]host:port[/user?pass]",
+                                  L"[http://]host:port[/token]",
                                   L"", L"", L"连接远程", L"使用内置",
                                   [](const std::string& url, std::string& err) {
                                     return MuzikoClient{}.set_remote(url, err);
@@ -2587,7 +2587,7 @@ void MainWindow::on_command(WORD id) {
         remote_offline_err_.clear();
         if (url_in.empty()) {
           summary_.remote_url.clear();
-          summary_.remote_web_url.clear();
+
           summary_.remote_error.clear();
         }
         clear_remote_caches();
@@ -2631,7 +2631,7 @@ void MainWindow::on_command(WORD id) {
       }
       break;
     default:
-      if (summary_.remote_user.empty() && id >= kCmdVipBase && id < kCmdVipBase + 32) {
+      if (!summary_.read_only && id >= kCmdVipBase && id < kCmdVipBase + 32) {
         auto vip_sources = summary_.vip_sources();
         size_t v_idx = static_cast<size_t>(id - kCmdVipBase);
         if (v_idx < vip_sources.size()) prompt_platform_vip(vip_sources[v_idx]);
