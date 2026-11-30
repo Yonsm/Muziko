@@ -1218,14 +1218,21 @@ struct MainShellView: View {
     // MARK: - Panel 3: 播客 (Podcast)
 
     private func podcastPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
-        Group {
-            if podcastInEpisodes, let feed = state.selectedPodcastFeed {
-                podcastEpisodesView(feed: feed, colCount: colCount, isCompact: isCompact).transition(.opacity)
+        let inEpisodes = podcastInEpisodes && state.selectedPodcastFeed != nil
+        return ZStack(alignment: .topLeading) {
+            if inEpisodes, let feed = state.selectedPodcastFeed {
+                podcastEpisodesView(feed: feed, colCount: colCount, isCompact: isCompact)
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .trailing).combined(with: .opacity),
+                        removal: .move(edge: .trailing).combined(with: .opacity)
+                    ))
             } else {
-                podcastChannelsView(winW: winW, hPad: hPad, colCount: colCount, popMaxH: popMaxH).transition(.opacity)
+                podcastChannelsView(winW: winW, hPad: hPad, colCount: colCount, popMaxH: popMaxH)
+                    .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.16), value: podcastInEpisodes)
+        .clipped()
+        .animation(.easeOut(duration: 0.2), value: inEpisodes)
     }
 
     /// 播客二级结构 · 第一层：频道浏览（源/地区 + 分类胶囊 + 双列频道卡片）
@@ -2198,7 +2205,7 @@ private struct DockPlayerConsole: View {
                             .foregroundStyle(pal.accentFg)
                             .frame(width: playSize, height: playSize)
                             .background(pal.accent, in: Circle())
-                            .modifier(PlayPulseModifier(active: player.isBuffering || isLoadingFallback, color: pal.accentSoft))
+                            .modifier(PlayPulseModifier(active: player.isBuffering || isLoadingFallback, color: pal.accent))
                             .contentShape(Circle())
                     }
                     .buttonStyle(.muzikoIcon)

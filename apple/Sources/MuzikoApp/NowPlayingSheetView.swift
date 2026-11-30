@@ -481,7 +481,7 @@ public struct NowPlayingSheetView: View {
                         .fill(pal.accent)
                         .frame(width: 52, height: 52)
                         .shadow(color: pal.accent.opacity(hasTrack ? 0.28 : 0.0), radius: 10, y: 4)
-                        .modifier(PlayPulseModifier(active: player.isBuffering, color: pal.accentSoft))
+                        .modifier(PlayPulseModifier(active: player.isBuffering, color: pal.accent))
                     MuzikoSymbolView(activePlay ? "pause.fill" : "play.fill", size: 24)
                         .foregroundStyle(pal.accentFg)
                 }
@@ -1058,7 +1058,7 @@ internal struct PlayPulseModifier: ViewModifier {
     let color: Color
 
     func body(content: Content) -> some View {
-        content.overlay { if active { PlayPulseRing(color: color) } }
+        content.background { if active { PlayPulseRing(color: color) } }
     }
 
     private struct PlayPulseRing: View {
@@ -1066,11 +1066,12 @@ internal struct PlayPulseModifier: ViewModifier {
         @State private var pulse = false
         var body: some View {
             Circle()
-                .stroke(color, lineWidth: pulse ? 7 : 0)
-                .opacity(pulse ? 0.9 : 0.25)
+                .stroke(color, lineWidth: 2.5)
+                .scaleEffect(pulse ? 1.42 : 1.0)
+                .opacity(pulse ? 0 : 0.6)
                 .allowsHitTesting(false)
                 .onAppear {
-                    withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) { pulse = true }
+                    withAnimation(.easeOut(duration: 0.95).repeatForever(autoreverses: false)) { pulse = true }
                 }
         }
     }
