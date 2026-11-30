@@ -690,8 +690,8 @@ namespace Muziko {
                 string title = "暂无同步歌词";
                 string sub = "纯音乐或当前曲目暂未收录歌词";
                 if (cur == null) {
-                    title = "等待播放";
-                    sub = "从发现、曲库、播客或电台挑选内容开始聆听";
+                    title = "未在播放";
+                    sub = "从曲库、发现、播客或电台挑选内容开始聆听";
                 } else if (cur.kind == "radio") {
                     title = "网络电台直播中";
                     sub = "实时音频流，无需歌词同步";

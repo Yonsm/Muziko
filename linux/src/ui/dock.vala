@@ -83,8 +83,8 @@ namespace Muziko {
             string[,] tabs = {
                 { "library", "曲库", "audio-x-generic-symbolic" },
                 { "online", "发现", "globe-symbolic" },
-                { "radio", "电台", "network-wireless-symbolic" },
                 { "podcast", "播客", "audio-input-microphone-symbolic" },
+                { "radio", "电台", "network-wireless-symbolic" },
                 { "mine", "我的", "emblem-favorite-symbolic" }
             };
 

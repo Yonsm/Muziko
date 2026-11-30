@@ -104,7 +104,7 @@ namespace Muziko {
             card.append (list_box);
             append (card);
 
-            btn_load_more = new Gtk.Button.with_label ("继续加载");
+            btn_load_more = new Gtk.Button.with_label ("加载更多");
             btn_load_more.add_css_class ("mz-btn-soft");
             btn_load_more.halign = Gtk.Align.CENTER;
             btn_load_more.visible = false;
@@ -283,7 +283,7 @@ namespace Muziko {
             int rem = total_count - (int) tracks.length;
             btn_load_more.visible = rem > 0;
             if (rem > 0) {
-                btn_load_more.label = @"继续加载（剩余 $rem 首）";
+                btn_load_more.label = @"加载更多（剩余 $rem 首）";
             }
         }
 
