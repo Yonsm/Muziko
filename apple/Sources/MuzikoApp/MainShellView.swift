@@ -661,8 +661,9 @@ struct MainShellView: View {
                       playlistDialog == nil, addToPlaylistTrack == nil else { return event }
                 switch event.keyCode {
                 case 53: if showNowPlaying { showNowPlaying = false; return nil }; return event
-                case 123: player.seek(to: max(0, player.timeState.currentTime - 5)); return nil
-                case 124: player.seek(to: player.timeState.currentTime + 5); return nil
+                case 123, 124:
+                    let step: Double = player.currentTrack?.kind == "podcast" ? 15 : 5
+                    player.seek(to: max(0, player.timeState.currentTime + (event.keyCode == 124 ? step : -step))); return nil
                 case 126: player.volume = min(1.0, player.volume + 0.05); return nil
                 case 125: player.volume = max(0.0, player.volume - 0.05); return nil
                 default: break
