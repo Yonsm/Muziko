@@ -654,10 +654,6 @@ namespace Muziko {
                 btn_settings.clicked.connect (open_about_dialog);
                 header_actions.append (btn_settings);
             }
-            bool can_play_cur = active_tab == "podcast"
-                ? podcast_page.has_playable_content ()
-                : (current_tab_playable_tracks ().length > 0 || (active_tab == "mine" && mine_page.is_podcast_mode () && controller.user_store.podcast_subs.length > 0));
-            dock.set_can_play_current (can_play_cur);
         }
 
         private void trigger_play_or_fallback () {
@@ -680,6 +676,8 @@ namespace Muziko {
                 }
             } else if (active_tab == "mine" && mine_page.is_podcast_mode () && controller.user_store.podcast_subs.length > 0) {
                 podcast_page.open_feed (controller.user_store.podcast_subs[0], true, false);
+            } else {
+                show_toast ("暂无可播放内容", false);
             }
         }
 

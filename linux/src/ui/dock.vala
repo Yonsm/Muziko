@@ -39,7 +39,6 @@ namespace Muziko {
         private bool updating_seek = false;
         private bool updating_vol = false;
 
-        private bool can_play_current = false;
 
         public signal void tab_selected (string tab_id);
         public signal void open_now_playing (bool show_queue);
@@ -219,7 +218,7 @@ namespace Muziko {
             btn_play.tooltip_text = "播放 / 暂停";
             btn_play.clicked.connect (() => {
                 if (controller.current_track () != null) controller.toggle_play ();
-                else if (can_play_current) play_current_requested ();
+                else play_current_requested ();
             });
             controls.append (btn_play);
 
@@ -392,12 +391,6 @@ namespace Muziko {
             sync_state ();
         }
 
-        public void set_can_play_current (bool can) {
-            if (can_play_current == can) return;
-            can_play_current = can;
-            sync_state ();
-        }
-
         private void sync_state () {
             btn_play.icon_name = controller.is_playing
                 ? "mz-pause-symbolic"
@@ -405,7 +398,6 @@ namespace Muziko {
 
             var cur = controller.current_track ();
             bool is_radio = cur != null && cur.kind == "radio";
-            btn_play.sensitive = cur != null || can_play_current;
             btn_play.tooltip_text = cur != null ? "播放 / 暂停" : "播放当前列表";
             if (cur != null) {
                 lbl_sub.label = controller.is_buffering

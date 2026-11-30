@@ -258,10 +258,6 @@ namespace Muziko {
             return in_episodes && visible_episodes ().length > 0;
         }
 
-        public bool has_playable_content () {
-            return in_episodes ? visible_episodes ().length > 0 : feeds.length > 0;
-        }
-
         public GenericArray<TrackItem> current_tracks () {
             return has_tracks () ? visible_episodes () : new GenericArray<TrackItem> ();
         }
@@ -270,8 +266,11 @@ namespace Muziko {
             if (in_episodes) {
                 var list = visible_episodes ();
                 if (list.length > 0) controller.play_list (list, 0);
+                else controller.toast_requested ("暂无可播放内容", false);
             } else if (feeds.length > 0) {
                 open_feed (feeds[0], true, false);
+            } else {
+                controller.toast_requested ("暂无可播放内容", false);
             }
         }
 
