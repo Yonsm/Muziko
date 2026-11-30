@@ -25,9 +25,9 @@ const (
 	debounceDelay                              = 300 * time.Millisecond
 )
 
-var builtinPlaylists = [][2]string{{"fav", "音乐收藏"}, {"podcasts", "播客收藏"}, {"radios", "电台收藏"}}
+var builtinPlaylists = [][2]string{{"fav", "音乐收藏"}, {"podcast", "播客收藏"}, {"radio", "电台收藏"}}
 
-func isBuiltin(id string) bool { return id == "fav" || id == "podcasts" || id == "radios" }
+func isBuiltin(id string) bool { return id == "fav" || id == "podcast" || id == "radio" }
 
 type Track map[string]any
 
@@ -115,7 +115,7 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		plID := asStr(args["playlistId"])
 		if plID == "" {
 			if asStr(item["kind"]) == "podcast" {
-				plID = "podcasts"
+				plID = "podcast"
 			} else {
 				plID = "fav"
 			}
@@ -255,7 +255,7 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		if cat := trimStr(item["category"]); cat != "" {
 			entry["category"] = cat
 		}
-		sub := toggleTrack(s.playlists, "podcasts", entry, now, true)
+		sub := toggleTrack(s.playlists, "podcast", entry, now, true)
 		delete(s.extra, "podcast_subs")
 		res = map[string]any{"subscribed": sub, "playlists": clonePlaylists(s.playlists)}
 
@@ -264,7 +264,7 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		if item == nil {
 			return nil, errors.New("缺少电台数据")
 		}
-		sub := toggleTrack(s.playlists, "radios", item, now, false)
+		sub := toggleTrack(s.playlists, "radio", item, now, false)
 		delete(s.extra, "radio_subs")
 		res = map[string]any{"subscribed": sub, "playlists": clonePlaylists(s.playlists)}
 

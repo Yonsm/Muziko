@@ -774,7 +774,7 @@ func RankTracks(seen map[string]Track, title, artist string) []Track {
 	return out
 }
 
-// SourceMeta 是暴露给 Web 与原生客户端的轻量音源元数据，随 /api/health 按请求语言返回。
+// SourceMeta 是暴露给 Web 与原生客户端的轻量音源元数据，随 /rpc/health 按请求语言返回。
 type SourceMeta struct {
 	ID         string   `json:"id"`
 	Kind       string   `json:"kind,omitempty"`

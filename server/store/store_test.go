@@ -24,7 +24,7 @@ func TestStoreInvariants(t *testing.T) {
 	if len(pls) != MaxPlaylists {
 		t.Fatalf("expected %d playlists, got %d", MaxPlaylists, len(pls))
 	}
-	for _, id := range []string{"fav", "podcasts", "radios"} {
+	for _, id := range []string{"fav", "podcast", "radio"} {
 		if findPlaylist(pls, id) == nil {
 			t.Fatalf("builtin playlist %s was evicted", id)
 		}
@@ -198,7 +198,7 @@ func TestStoreMutateActionsAndPersistence(t *testing.T) {
 	if _, hasTemp := got["temp"]; hasTemp {
 		t.Fatalf("nil Set should delete key")
 	}
-	if len(findPlaylist(got["playlists"].([]Playlist), "podcasts").Items) != 1 {
+	if len(findPlaylist(got["playlists"].([]Playlist), "podcast").Items) != 1 {
 		t.Fatalf("podcast subscription lost after reload")
 	}
 
@@ -207,7 +207,7 @@ func TestStoreMutateActionsAndPersistence(t *testing.T) {
 		t.Fatalf("clear_all: %v", err)
 	}
 	cleared := reloaded.Get()
-	if len(findPlaylist(cleared["playlists"].([]Playlist), "podcasts").Items) != 0 {
+	if len(findPlaylist(cleared["playlists"].([]Playlist), "podcast").Items) != 0 {
 		t.Fatalf("clear_all did not reset playlists")
 	}
 	if _, ok := cleared["theme"]; ok {
