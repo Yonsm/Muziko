@@ -2184,7 +2184,7 @@ void MainWindow::open_search_dialog() {
                                  : (active_tab_ == MainTab::Radio
                                         ? L"电台或网址"
                                         : (active_tab_ == MainTab::Library
-                                               ? L"歌曲或歌手，音源或天书"
+                                               ? L"歌曲、歌手或音源"
                                                : L"歌曲或歌手"));
   const auto& hist = (active_tab_ == MainTab::Podcast)
                          ? user_store_.podcast_history

@@ -51,6 +51,15 @@ int scale_px(int dip, UINT dpi) {
   return MulDiv(dip, static_cast<int>(dpi), 96);
 }
 
+POINT center_dialog_pos(HWND owner, int w, int h) {
+  MONITORINFO mi{sizeof(mi)};
+  RECT rc{}, work{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+  if (HMONITOR m = MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST); m && GetMonitorInfoW(m, &mi)) work = mi.rcWork;
+  if (!owner || !GetWindowRect(owner, &rc)) rc = work;
+  return {std::clamp<int>((rc.left + rc.right - w) / 2, work.left, std::max<int>(work.left, work.right - w)),
+          std::clamp<int>((rc.top + rc.bottom - h) / 2, work.top, std::max<int>(work.top, work.bottom - h))};
+}
+
 std::wstring read_edit_text(HWND edit) {
   int len = GetWindowTextLengthW(edit);
   std::wstring buf(static_cast<size_t>(len + 1), L'\0');
@@ -348,18 +357,11 @@ bool prompt_text(HWND owner, const std::wstring& title, const std::wstring& labe
 
   int w = scale_px(456, st->dpi);
   int h = scale_px(multiline ? 240 : (label.empty() ? 136 : 172), st->dpi);
-  RECT rc{0, 0, w, h};
-  if (owner) {
-    RECT orc{};
-    GetWindowRect(owner, &orc);
-    rc.left = orc.left + ((orc.right - orc.left) - w) / 2;
-    rc.top = orc.top + ((orc.bottom - orc.top) - h) / 2;
-  }
-
+  POINT p = center_dialog_pos(owner, w, h);
   HWND dlg = CreateWindowExW(
       WS_EX_DLGMODALFRAME, cls_name, title.c_str(),
       WS_POPUP | WS_CAPTION | WS_SYSMENU,
-      rc.left, rc.top, w, h, owner, nullptr, GetModuleHandleW(nullptr), &st);
+      p.x, p.y, w, h, owner, nullptr, GetModuleHandleW(nullptr), &st);
   if (!dlg) return false;
 
   if (owner) EnableWindow(owner, FALSE);
@@ -779,16 +781,14 @@ QRLoginOutcome show_qr_login(HWND owner, const SourceMeta& meta, std::vector<VIP
   }
   UINT dpi = owner ? GetDpiForWindow(owner) : 96;
   int w = scale_px(360, dpi), h = scale_px(360, dpi);
-  RECT orc{}; if (owner) GetWindowRect(owner, &orc);
+  POINT p = center_dialog_pos(owner, w, h);
   auto st = std::make_shared<QRDialogState>();
   st->platform = meta.id;
   std::wstring title = L"扫码登录 · " + utf8_to_wide(meta.name.empty() ? provider_short_name(meta.id) : meta.name);
   if (owner) EnableWindow(owner, FALSE);
   HWND dlg = CreateWindowExW(WS_EX_DLGMODALFRAME, L"MuzikoQRLoginDlg", title.c_str(),
                              WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                             owner ? (orc.left + orc.right - w) / 2 : CW_USEDEFAULT,
-                             owner ? (orc.top + orc.bottom - h) / 2 : CW_USEDEFAULT,
-                             w, h, owner, nullptr, hinst, &st);
+                             p.x, p.y, w, h, owner, nullptr, hinst, &st);
   MSG m{};
   while (!st->done && IsWindow(dlg) && GetMessageW(&m, nullptr, 0, 0) > 0) {
     if (!IsDialogMessageW(dlg, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
