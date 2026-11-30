@@ -428,11 +428,10 @@ namespace Muziko {
         public bool library { get; set; default = true; }
         public string root_dir { get; set; default = ""; }
         public string remote_url { get; set; default = ""; }
-        public string remote_web_url { get; set; default = ""; }
-        public string remote_user { get; set; default = ""; }
+        public bool read_only { get; set; default = false; }
         public string remote_error { get; set; default = ""; }
         public bool is_remote () { return remote_url.length > 0; }
-        public bool can_write_library () { return library_status != "disabled" && remote_user.length == 0; }
+        public bool can_write_library () { return library_status != "disabled" && !read_only; }
         public GenericArray<string> sources { get; set; default = new GenericArray<string> (); }
         public GenericArray<string> online_sources { get; set; default = new GenericArray<string> (); }
         public GenericArray<SourceMeta> source_meta { get; set; default = new GenericArray<SourceMeta> (); }
@@ -645,38 +644,8 @@ namespace Muziko {
         return node.get_double ();
     }
 
-    /**
-     * 持久化 URL：本机服务（回环地址）的地址只保留相对路径，跨端导入后仍指向同一服务。
-     */
     public string stored_url (string raw, bool sanitize = false) {
-        var url = sanitize ? strip_sensitive_query (raw) : raw;
-        if (url.length == 0) return "";
-        int scheme = url.index_of ("://");
-        if (scheme <= 0) return url;
-        var scheme_name = url.substring (0, scheme).down ();
-        if (scheme_name != "http" && scheme_name != "https") return url;
-        int path_start = url.index_of ("/", scheme + 3);
-        int query_start = url.index_of ("?", scheme + 3);
-        int fragment_start = url.index_of ("#", scheme + 3);
-        if (query_start >= 0 && (path_start < 0 || query_start < path_start)) path_start = query_start;
-        if (fragment_start >= 0 && (path_start < 0 || fragment_start < path_start)) path_start = fragment_start;
-        int host_end = path_start >= 0 ? path_start : url.length;
-        var authority = url.substring (scheme + 3, host_end - scheme - 3);
-        int at = authority.last_index_of_char ('@');
-        if (at >= 0) authority = authority.substring (at + 1);
-        var host = authority;
-        if (host.has_prefix ("[")) {
-            int close = host.index_of_char (']');
-            if (close > 0) host = host.substring (1, close - 1);
-        } else {
-            int colon = host.index_of_char (':');
-            if (colon > 0) host = host.substring (0, colon);
-        }
-        host = host.down ();
-        if (host != "127.0.0.1" && host != "localhost" && host != "::1") return url;
-        if (path_start < 0 || path_start >= url.length) return "/";
-        if (url.substring (path_start, 1) != "/") return "/" + url.substring (path_start);
-        return url.substring (path_start);
+        return sanitize ? strip_sensitive_query (raw) : raw;
     }
 
     public string strip_sensitive_query (string raw) {

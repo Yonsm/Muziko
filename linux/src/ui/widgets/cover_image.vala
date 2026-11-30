@@ -40,8 +40,7 @@ namespace Muziko {
         }
 
         public static bool is_local_cover_uri (string raw_url) {
-            var s = raw_url;
-            return s.has_prefix ("/api/library/pic?");
+            return raw_url.has_prefix ("/") && !raw_url.has_prefix ("//");
         }
 
         private static HashTable<string, Gdk.Texture> get_cache () {

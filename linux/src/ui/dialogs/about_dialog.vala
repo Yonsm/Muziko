@@ -257,8 +257,8 @@ namespace Muziko {
             row.append (k);
             bool is_rem = cur_summary.is_remote ();
             if (is_rem) {
-                if (cur_summary.remote_web_url.length > 0) {
-                    var link = new Gtk.LinkButton.with_label (cur_summary.remote_web_url, @"$(cur_summary.remote_url) ↗");
+                if (cur_summary.remote_url.length > 0) {
+                    var link = new Gtk.LinkButton.with_label (cur_summary.remote_url, @"$(cur_summary.remote_url) ↗");
                     row.append (link);
                 } else {
                     var addr_lbl = new Gtk.Label (cur_summary.remote_url.length > 0 ? cur_summary.remote_url : "远程服务");
@@ -269,8 +269,8 @@ namespace Muziko {
                     var err_lbl = new Gtk.Label ("未连接");
                     err_lbl.add_css_class ("mz-btn-danger");
                     row.append (err_lbl);
-                } else if (cur_summary.remote_user.length > 0) {
-                    var user_lbl = new Gtk.Label (cur_summary.remote_user);
+                } else if (cur_summary.read_only) {
+                    var user_lbl = new Gtk.Label (I18n.tr ("只读", "Read-only"));
                     user_lbl.add_css_class ("mz-row-sub");
                     row.append (user_lbl);
                 }
@@ -320,8 +320,8 @@ namespace Muziko {
             var hint = new Gtk.Label ("输入远程服务地址；留空切回内置核心") { xalign = 0.0f, wrap = true };
             hint.add_css_class ("mz-row-sub");
             var entry = new Gtk.Entry ();
-            entry.placeholder_text = "[http://]host:port[/user?pass]";
-            entry.text = cur_summary.remote_web_url.length > 0 ? cur_summary.remote_web_url : cur_summary.remote_url;
+            entry.placeholder_text = "[http://]host:port[/token]";
+            entry.text = cur_summary.remote_url;
             var err_lbl = new Gtk.Label ("") { xalign = 0.0f, wrap = true, visible = false };
             err_lbl.add_css_class ("mz-btn-danger");
             var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { halign = Gtk.Align.END };

@@ -32,8 +32,7 @@ namespace Muziko {
                 summary.library_status = json_str (h, "libraryStatus", "ready");
                 summary.library = true;
                 summary.remote_url = json_str (h, "remoteUrl");
-                summary.remote_web_url = json_str (h, "remoteWebUrl");
-                summary.remote_user = json_str (h, "remoteUser");
+                summary.read_only = json_bool (h, "readOnly");
                 summary.remote_error = json_str (h, "remoteError");
                 if (h.has_member ("sources") && h.get_member ("sources").get_node_type () == Json.NodeType.ARRAY) {
                     var arr = h.get_array_member ("sources");
@@ -558,7 +557,7 @@ namespace Muziko {
             item.album = json_str (v, "album");
             item.dir = dir;
             var raw_pic = json_str (v, "pic");
-            item.pic = raw_pic.length > 0 ? raw_pic : (json_bool (v, "hasCover") ? "/api/library/pic?file=" + Uri.escape_string (raw_file, null, true) : "");
+            item.pic = raw_pic.length > 0 ? raw_pic : (json_bool (v, "hasCover") ? "/pic?file=" + Uri.escape_string (raw_file, null, true) : "");
             item.url = full_path;
             item.vip_playable = true;
             return item;
