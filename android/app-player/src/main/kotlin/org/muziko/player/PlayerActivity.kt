@@ -273,21 +273,21 @@ class PlayerActivity : Activity() {
             bindCell(cell, rowPos)
             return cell
         }
-        val container = (convertView as? LinearLayout)?.takeIf { it.getTag(R_GRID_TAG) == true } ?: LinearLayout(this).apply {
+        val cols = listCols
+        val container = (convertView as? LinearLayout)?.takeIf { it.getTag(R_GRID_TAG) == cols } ?: LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setTag(R_GRID_TAG, true)
-            val bindGridCell: () -> LinearLayout = {
-                createCell().apply {
+            setTag(R_GRID_TAG, cols)
+            for (c in 0 until cols) {
+                val cell = createCell().apply {
                     isFocusable = true
                     setOnClickListener { v -> (v.getTag(R_GRID_IDX_TAG) as? Int)?.let(::onDataItemClick) }
                 }
+                addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (c + 1 < cols) rightMargin = dp(8) })
             }
-            addView(bindGridCell(), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
-            addView(bindGridCell(), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        for (c in 0..1) {
+        for (c in 0 until cols) {
             val cell = container.getChildAt(c) as LinearLayout
-            val idx = rowPos * 2 + c
+            val idx = rowPos * cols + c
             if (idx < totalCount) {
                 cell.setTag(R_GRID_IDX_TAG, idx)
                 cell.visibility = View.VISIBLE
@@ -1580,7 +1580,8 @@ class PlayerActivity : Activity() {
         searchBarBox.setPadding(dp(2), dp(if (compact) 2 else 4), dp(2), dp(if (compact) 4 else 8))
         chipsScroll.setPadding(dp(2), dp(2), dp(2), dp(if (compact) 4 else 8))
         cardsScroll.setPadding(dp(2), 0, dp(2), dp(if (compact) 4 else 8))
-        val wantCols = if (isWideScreen()) 2 else 1
+        val sw = resources.configuration.screenWidthDp
+        val wantCols = when { sw >= 1360 -> 3; sw >= 800 -> 2; else -> 1 }
         if (wantCols != listCols) {
             listCols = wantCols
             trackListView.adapter = currentListAdapter()
@@ -1963,7 +1964,7 @@ class PlayerActivity : Activity() {
 
     private fun renderOnlineTab() {
         ensureTrackAdapter()
-        searchEt.hint = tr("搜索歌曲或歌手", "Search songs or artists")
+        searchEt.hint = tr("歌曲或歌手", "Song or artist")
         searchActionBtn.text = tr("搜索", "Search")
         chipsContainer.removeAllViews()
         chipsScroll.visibility = View.GONE
@@ -2120,7 +2121,7 @@ class PlayerActivity : Activity() {
         cardsScroll.visibility = View.GONE
         chipsScroll.visibility = View.GONE
         chipsContainer.removeAllViews()
-        searchEt.hint = tr("筛选歌曲或歌手", "Filter songs or artists")
+        searchEt.hint = tr("歌曲或歌手，音源或天书", "Song, artist, or source")
         searchActionBtn.text = tr("搜索", "Search")
         val dirs = if (localDirs.isNotEmpty()) localDirs else localTracks.map { it.dir }.filter { it.isNotEmpty() }.distinct().sorted()
         val totalCount = if (localTotal > 0) localTotal else localTracks.size
@@ -2201,7 +2202,7 @@ class PlayerActivity : Activity() {
         // 播客频道列表模式（搜索框左侧固定 [精选 | 地区 ▾]，去重地区芯片与添加按钮）
         searchBarBox.visibility = View.VISIBLE
         chipsScroll.visibility = View.GONE
-        searchEt.hint = tr("搜索播客或粘贴订阅地址", "Search podcasts or paste feed URL")
+        searchEt.hint = tr("播客或网址", "Podcast or URL")
         searchActionBtn.text = tr("搜索", "Search")
         val enabledPod = features.podcastSources
         val isPodRemote = features.feedIsRemote("podcast", podcastSourceMode)
@@ -2299,7 +2300,7 @@ class PlayerActivity : Activity() {
 
     private fun renderRadioTab() {
         ensureTrackAdapter()
-        searchEt.hint = tr("搜索电台或粘贴电台地址", "Search radio or paste stream URL")
+        searchEt.hint = tr("电台或网址", "Radio or URL")
         searchActionBtn.text = tr("搜索", "Search")
         chipsContainer.removeAllViews()
         chipsScroll.visibility = View.GONE

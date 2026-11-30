@@ -108,7 +108,7 @@ object MuzikoIcons {
                 Kind.MODE_ORDER -> { c.drawLine(3.5f, 7f, 18.5f, 7f, sp); c.drawPath(poly(15.8f, 4.5f, 18.5f, 7f, 15.8f, 9.5f), sp); c.drawLine(3.5f, 12f, 14.5f, 12f, sp); c.drawLine(3.5f, 17f, 18.5f, 17f, sp); c.drawPath(poly(15.8f, 14.5f, 18.5f, 17f, 15.8f, 19.5f), sp) }
                 Kind.SPEED -> { c.drawArc(RectF(3.5f, 4.5f, 20.5f, 21.5f), 150f, 240f, false, sp); c.drawLine(12f, 14f, 16.2f, 9.8f, sp); c.drawCircle(12f, 14f, 1.3f, fp) }
                 Kind.SLEEP -> c.drawPath(Path().apply { moveTo(19f, 14.8f); arcTo(RectF(4.5f, 4.5f, 19.5f, 19.5f), 22f, 250f, false); arcTo(RectF(9.5f, 3.5f, 20.5f, 14.5f), 195f, -155f, false); close() }, sp)
-                Kind.PLAYLIST_ADD -> { c.drawLine(3f, 6f, 19f, 6f, sp); c.drawLine(3f, 12f, 19f, 12f, sp); c.drawLine(3f, 18f, 12f, 18f, sp); c.drawLine(18f, 14.5f, 18f, 21.5f, sp); c.drawLine(14.5f, 18f, 21.5f, 18f, sp) }
+                Kind.PLAYLIST_ADD -> { c.drawLine(6.5f, 5.5f, 6.5f, 12.5f, sp); c.drawLine(3f, 9f, 10f, 9f, sp); c.drawLine(14f, 6f, 21f, 6f, sp); c.drawLine(14f, 12f, 21f, 12f, sp); c.drawLine(3f, 18f, 21f, 18f, sp) }
                 Kind.DRAG_HANDLE -> { c.drawLine(5.5f, 8f, 18.5f, 8f, sp); c.drawLine(5.5f, 12f, 18.5f, 12f, sp); c.drawLine(5.5f, 16f, 18.5f, 16f, sp) }
                 Kind.CLOCK -> { c.drawCircle(12f, 12f, 8.5f, sp); c.drawLine(12f, 7.5f, 12f, 12.2f, sp); c.drawLine(12f, 12.2f, 15.2f, 14.2f, sp) }
             }
