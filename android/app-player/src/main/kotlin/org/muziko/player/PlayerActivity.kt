@@ -535,6 +535,21 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { eng?.previous(); return true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekByStep(1); return true }
             KeyEvent.KEYCODE_MEDIA_REWIND -> { seekByStep(-1); return true }
+            KeyEvent.KEYCODE_ESCAPE -> { @Suppress("DEPRECATION") onBackPressed(); return true }
+        }
+        val meta = event?.metaState ?: 0
+        if ((meta and (KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK)) == 0 && currentFocus !is EditText) {
+            val shift = (meta and KeyEvent.META_SHIFT_MASK) != 0
+            if (shift && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                seekByStep(if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1); return true
+            }
+            if (!shift && (event?.repeatCount ?: 0) == 0) when (keyCode) {
+                KeyEvent.KEYCODE_SPACE -> { triggerPlayOrFallback(); return true }
+                KeyEvent.KEYCODE_F -> { eng?.currentTrack?.let { toggleFavorite(it) }; return true }
+                KeyEvent.KEYCODE_L -> { openNowPlaying(2); return true }
+                KeyEvent.KEYCODE_Q -> { openNowPlaying(1); return true }
+                KeyEvent.KEYCODE_SLASH -> { if (searchBarBox.visibility == View.VISIBLE) { searchEt.requestFocus(); searchEt.post { showSearchHistoryDropdown(allowNonTouch = true) }; return true } }
+            }
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -1151,7 +1166,6 @@ class PlayerActivity : Activity() {
                     "podcast" -> { podcastQueryText = ""; if (podcastSearchMode) performSearch() }
                     "radio" -> { radioQueryText = ""; if (radioSearchMode) performSearch() else renderRadioTab() }
                 }
-                if (searchEt.hasFocus()) showSearchHistoryDropdown()
             }
         }
         searchEt = EditText(this).apply {
@@ -1178,7 +1192,6 @@ class PlayerActivity : Activity() {
                     searchClearBtn.visibility = if (raw.isNotEmpty()) View.VISIBLE else View.GONE
                     if (raw.isNotEmpty()) activeDropdown?.dismiss()
                     if (suppressSearchWatcher) return
-                    if (raw.isEmpty() && searchEt.hasFocus()) showSearchHistoryDropdown()
                     when (activeTab) {
                         "online" -> onlineQueryText = raw
                         "library" -> {
@@ -3764,8 +3777,8 @@ class PlayerActivity : Activity() {
     }
 
     /** 对齐 Web / macOS / iOS：搜索框为空聚焦或点击时下拉展示历史关键词与「清空历史」，不抢占输入焦点。 */
-    private fun showSearchHistoryDropdown() {
-        if (!isUiAlive() || !searchEt.isInTouchMode || searchBarBox.visibility != View.VISIBLE || searchEt.text.toString().isNotEmpty()) return
+    private fun showSearchHistoryDropdown(allowNonTouch: Boolean = false) {
+        if (!isUiAlive() || (!allowNonTouch && !searchEt.isInTouchMode) || searchBarBox.visibility != View.VISIBLE || searchEt.text.toString().isNotEmpty()) return
         if (searchHistoryPopupOpen && activeDropdown?.isShowing == true) return
         val history = currentSearchHistory()
         if (history.isEmpty()) return

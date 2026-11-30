@@ -1236,6 +1236,20 @@ class NowPlayingDialog(
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { engine.seekRelative(if (engine.currentTrack?.kind == "podcast") 15_000 else 5_000); return true }
             KeyEvent.KEYCODE_MEDIA_NEXT -> { engine.next(userInitiated = true); return true }
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { engine.previous(); return true }
+            KeyEvent.KEYCODE_ESCAPE -> { dismiss(); return true }
+        }
+        if ((event.metaState and (KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK)) == 0) {
+            val shift = (event.metaState and KeyEvent.META_SHIFT_MASK) != 0
+            if (shift && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                val step = if (engine.currentTrack?.kind == "podcast") 15_000 else 5_000
+                engine.seekRelative(if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) step else -step); return true
+            }
+            if (!shift && event.repeatCount == 0) when (keyCode) {
+                KeyEvent.KEYCODE_SPACE -> { engine.togglePlayPause(); return true }
+                KeyEvent.KEYCODE_F -> { engine.currentTrack?.let { onToggleFavorite(it) }; return true }
+                KeyEvent.KEYCODE_L -> { if (activePanel != 1) dismiss() else { showLyricsInCover = !hasSplitLyrics && engine.currentTrack?.supportsLyrics == true; switchPanel(0) }; return true }
+                KeyEvent.KEYCODE_Q -> { if (activePanel == 1) dismiss() else switchPanel(1); return true }
+            }
         }
         return super.onKeyDown(keyCode, event)
     }
