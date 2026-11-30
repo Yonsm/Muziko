@@ -16,7 +16,10 @@ public final class AppState: ObservableObject {
     @Published public var embeddedCoreURL: String = ""
     @Published public var embeddedCoreError: String? = nil
     @Published public var connectionStatus: ConnectionStatus = .connecting
-    @Published public var features: ServerFeatures = .default
+    @Published public var features: ServerFeatures = .default {
+        didSet { featuresFetchedAt = Date() }
+    }
+    public private(set) var featuresFetchedAt: Date = Date()
     @Published public var isConnected: Bool = false
     @Published public var isLoading: Bool = true
     @Published public var isBootConnecting: Bool = false
@@ -358,12 +361,6 @@ public final class AppState: ObservableObject {
                     var updated = track; updated.pic = pic
                     try? await self.client.recordHistory(updated)
                 }
-                if !track.source.isEmpty && (self.features.sourceMeta(for: track.source)?.supportsVip ?? false) {
-                    if let list = try? await self.client.fetchVips() {
-                        guard !Task.isCancelled else { return }
-                        self.vips = list
-                    }
-                }
             }
         }
         player.onProgressTick = { [weak self] track, pos, dur in
@@ -511,20 +508,19 @@ public final class AppState: ObservableObject {
             await ensureTabLoaded(targetTab, force: true)
 
             Task { @MainActor in
-                async let histTask = (try? await self.client.fetchHistory()) ?? []
-                async let plTask = (try? await self.client.fetchPlaylists()) ?? []
                 async let progTask = (try? await self.client.fetchAllProgress()) ?? [:]
                 async let vipTask = (try? await self.client.fetchVips()) ?? []
-                let (h, pl, prog, vips) = await (histTask, plTask, progTask, vipTask)
-                self.syncStoreFavorites()
-                self.history = h
-                self.playlists = pl
+                if targetTab != "mine" {
+                    async let histTask = (try? await self.client.fetchHistory()) ?? []
+                    async let plTask = (try? await self.client.fetchPlaylists()) ?? []
+                    let (h, pl) = await (histTask, plTask)
+                    self.syncStoreFavorites()
+                    self.history = h
+                    self.playlists = pl
+                }
+                let (prog, vips) = await (progTask, vipTask)
                 self.progressMap = prog
                 self.vips = vips
-                if targetTab != "library" {
-                    await self.loadLocalPage(reset: true)
-                    await self.refreshHealthSummary()
-                }
             }
         } catch {
             guard seq == refreshSeq else { return }
@@ -649,12 +645,10 @@ public final class AppState: ObservableObject {
         case "mine", "favorites", "history", "playlists", "settings":
             async let histTask = try? await client.fetchHistory()
             async let plTask = try? await client.fetchPlaylists()
-            async let vipTask = try? await client.fetchVips()
-            let (h, pl, fetchedVips) = await (histTask, plTask, vipTask)
+            let (h, pl) = await (histTask, plTask)
             syncStoreFavorites()
             if let h, history != h { history = h }
             if let pl, playlists != pl { playlists = pl }
-            if let fetchedVips, vips != fetchedVips { vips = fetchedVips }
             loadedTabs.insert(tab)
         default:
             break
@@ -1349,9 +1343,6 @@ public final class AppState: ObservableObject {
                 self.loadedTabs.remove("library")
                 self.localServerDirs = []
                 await self.loadLocalPage(reset: true)
-                if let feat = try? await self.client.fetchFeatures() {
-                    self.features = feat
-                }
             }
         }
     }
@@ -1489,7 +1480,6 @@ public final class AppState: ObservableObject {
         let summary = await iOSAudioImportService.importAudioFiles([url], into: targetDir)
         if summary.importedCount > 0 {
             await rescanLocal()
-            await refreshHealthSummary()
         }
         showToast(summary.toastMessage)
     }

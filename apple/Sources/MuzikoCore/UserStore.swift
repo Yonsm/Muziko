@@ -37,7 +37,8 @@ public final class UserStore: @unchecked Sendable {
 
     private let lock = NSLock()
     private let fileURL: URL
-    private var root: [String: Any] = [:]
+    private var root: [String: Any] = [:] { didSet { cachedPlaylists = nil } }
+    private var cachedPlaylists: [PlaylistInfo]? = nil
     private var loaded = false
     private var syncedFromCore = false
 
@@ -196,7 +197,14 @@ public final class UserStore: @unchecked Sendable {
     }
 
     public var playlists: [PlaylistInfo] {
-        get { locked { ensureBuiltins(decodePlaylists(root["playlists"])) } }
+        get {
+            locked {
+                if let cached = cachedPlaylists { return cached }
+                let parsed = ensureBuiltins(decodePlaylists(root["playlists"]))
+                cachedPlaylists = parsed
+                return parsed
+            }
+        }
         set {
             let builtins = newValue.filter { Self.isBuiltinPlaylist($0.id) }
             let custom = Array(newValue.filter { !Self.isBuiltinPlaylist($0.id) }.prefix(max(0, Self.maxPlaylists - Self.builtinPlaylistIDs.count)))
@@ -221,7 +229,9 @@ public final class UserStore: @unchecked Sendable {
 
     public func isPodcastSubscribed(_ url: String) -> Bool {
         let target = TrackItem.portableURL(url)
-        return !target.isEmpty && podcastSubs.contains { TrackItem.portableURL($0.url) == target }
+        return !target.isEmpty && (playlists.first(where: { $0.id == "podcasts" })?.items.contains {
+            $0.kind != "podcast" && !$0.title.isEmpty && TrackItem.portableURL($0.url) == target
+        } ?? false)
     }
 
     @discardableResult

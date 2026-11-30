@@ -365,7 +365,6 @@ struct MainShellView: View {
                         }
                         if summary.importedCount > 0 {
                             await store.rescanLocal()
-                            await store.refreshHealthSummary()
                         }
                         await MainActor.run {
                             store.showToast(summary.toastMessage)

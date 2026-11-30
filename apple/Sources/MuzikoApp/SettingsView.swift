@@ -20,7 +20,6 @@ public struct SettingsView: View {
     @State private var showSwitchCoreSheet: Bool = false
     @State private var showClearDataConfirm: Bool = false
     @State private var showImportConfirm: Bool = false
-    @State private var uptimeAnchor: Date = Date()
 
     private let onClose: (() -> Void)?
     private let onExportData: (() -> Void)?
@@ -131,10 +130,8 @@ public struct SettingsView: View {
         #endif
         .preferredColorScheme(store.resolvedPreferredColorScheme)
         .tint(pal.accent)
-        .task {
+        .onAppear {
             store.activeTheme.applySystemAppearance()
-            await store.refreshHealthSummary()
-            uptimeAnchor = Date()
         }
         .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true) }
         .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
@@ -142,7 +139,6 @@ public struct SettingsView: View {
             SwitchRemoteCoreSheet(
                 initialURL: store.features.remoteWebURL.isEmpty ? store.features.remoteURL : store.features.remoteWebURL,
                 onSuccess: {
-                    uptimeAnchor = Date()
                     showSwitchCoreSheet = false
                 },
                 onClose: { showSwitchCoreSheet = false }
@@ -353,24 +349,22 @@ public struct SettingsView: View {
         }
     }
 
-    // MARK: - Section 3: 服务信息（单行 3 项：曲库/播客/电台、收藏/歌单/历史、1 分钟刷新运行时长）
+    // MARK: - Section 3: 服务信息（单行 3 项：曲库/播客/电台、收藏/歌单/历史、运行时长）
 
     private var serviceStatusSection: some View {
         let localNum = store.localTotal > 0 ? store.localTotal : store.features.libraryCount
         let podNum = max(store.podcastFeeds.count, store.features.podcastCount)
         let radioNum = max(store.radios.count, store.features.radioCount)
-        let uptimeCell = TimelineView(.periodic(from: .now, by: 60)) { context in
-            let elapsed = store.features.isRemote
-                ? store.features.uptimeSec + max(0, Int(context.date.timeIntervalSince(uptimeAnchor)))
-                : max(0, Int(context.date.timeIntervalSince(store.launchedAt)))
-            statCell(key: tr("运行时长", "Uptime"), value: formatUptime(elapsed))
-        }
+        let now = Date()
+        let elapsed = store.features.isRemote
+            ? store.features.uptimeSec + max(0, Int(now.timeIntervalSince(store.featuresFetchedAt)))
+            : max(0, Int(now.timeIntervalSince(store.launchedAt)))
         return VStack(alignment: .leading, spacing: 8) {
             sectionTitle(tr("服务信息", "Service Info"))
             HStack(spacing: isCompactWidth ? 6 : 8) {
                 statCell(key: tr("曲库 / 播客 / 电台", "Lib / Pod / Radio"), value: "\(localNum) / \(podNum) / \(radioNum)")
                 statCell(key: tr("收藏 / 歌单 / 历史", "Fav / List / Hist"), value: "\(store.favorites.count) / \(store.playlists.count) / \(store.history.count)")
-                uptimeCell
+                statCell(key: tr("运行时长", "Uptime"), value: formatUptime(elapsed))
             }
         }
     }
