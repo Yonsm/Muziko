@@ -31,6 +31,8 @@ namespace Muziko {
         private bool loaded = false;
         private uint req_seq = 0;
         private int col_count = 1;
+        public signal void loading_changed (bool loading);
+        public void cancel_loading () { req_seq++; loading_changed (false); if (episodes.length == 0 && feeds.length == 0) show_empty ("已取消加载"); }
 
         public int feed_count { get { return (int) feeds.length; } }
 
@@ -299,12 +301,15 @@ namespace Muziko {
         }
 
         private void load_builtin_feeds () {
+            uint seq = ++req_seq;
             show_empty ("正在加载播客频道...");
+            loading_changed (true);
             new Thread<void> ("muziko-podcasts", () => {
                 try {
                     var list = client.fetch_podcasts ();
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
                         feeds = list;
                         var subs = controller.user_store.podcast_subs;
                         for (int i = 0; i < subs.length; i++) {
@@ -322,9 +327,10 @@ namespace Muziko {
                 } catch (ServiceError e) {
                     var err = e.message;
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
                         loaded = false;
-                        show_empty (@"加载播客失败：$err", () => load_builtin_feeds ());
+                        show_empty (@"加载播客失败：$err");
                         return Source.REMOVE;
                     });
                 }
@@ -334,12 +340,15 @@ namespace Muziko {
         private void load_public_board (string genre) {
             active_genre = genre;
             string country = controller.user_store.podcast_country;
+            uint seq = ++req_seq;
             show_empty ("正在加载播客榜...");
+            loading_changed (true);
             new Thread<void> ("muziko-pod-boards", () => {
                 try {
                     var res = client.fetch_podcast_boards (genre, 20, country);
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
                         if (res.boards.length > 0) boards = res.boards;
                         feeds = res.feeds;
                         render_board_chips ();
@@ -357,8 +366,9 @@ namespace Muziko {
                 } catch (ServiceError e) {
                     var err = e.message;
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
-                        show_empty (@"加载播客榜失败：$err", () => load_public_board (genre));
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
+                        show_empty (@"加载播客榜失败：$err");
                         return Source.REMOVE;
                     });
                 }
@@ -372,12 +382,15 @@ namespace Muziko {
                 return;
             }
             string country = controller.user_store.podcast_country;
+            uint seq = ++req_seq;
             show_empty ("正在解析播客...");
+            loading_changed (true);
             new Thread<void> ("muziko-pod-resolve", () => {
                 try {
                     var res = client.resolve_podcast_input (q, country);
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
                         if (res.mode == "single" && res.feed != null) {
                             search_entry.text = "";
                             controller.user_store.add_podcast_sub (res.feed);
@@ -413,7 +426,8 @@ namespace Muziko {
                 } catch (ServiceError e) {
                     var err = e.message;
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
                         controller.toast_requested (@"操作失败：$err", true);
                         render_episodes ();
                         return Source.REMOVE;
@@ -488,12 +502,14 @@ namespace Muziko {
             render_feed_chips ();
             update_sub_button ();
             show_empty (@"正在加载「$(feed.name)」节目...");
+            loading_changed (true);
 
             new Thread<void> ("muziko-pod-ep", () => {
                 try {
                     var list = client.fetch_podcast_episodes (feed);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
                         if (list.length == 0) {
                             for (uint i = 0; i < feeds.length; i++) if (feeds[i].url == feed.url) { feeds.remove_index (i); break; }
                             active_feed = null; render_feed_chips (); update_sub_button (); controller.toast_requested ("该播客暂无内容，已隐藏", false);
@@ -508,7 +524,8 @@ namespace Muziko {
                     var err = e.message;
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
-                        show_empty (@"节目加载失败：$err", () => load_feed (feed));
+                        loading_changed (false);
+                        show_empty (@"节目加载失败：$err");
                         return Source.REMOVE;
                     });
                 }
@@ -578,17 +595,11 @@ namespace Muziko {
             list_box.append (grid);
         }
 
-        private delegate void RetryCallback ();
-
-        private void show_empty (string msg, owned RetryCallback? on_retry = null) {
+        private void show_empty (string msg) {
             clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
             var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) { halign = Gtk.Align.CENTER, margin_top = 48, margin_bottom = 48 };
             var lbl = new Gtk.Label (msg); lbl.add_css_class ("mz-muted"); wrap.append (lbl);
-            if (on_retry != null) {
-                var btn = new Gtk.Button.with_label ("重试") { halign = Gtk.Align.CENTER };
-                btn.add_css_class ("mz-err-retry"); btn.clicked.connect (() => on_retry ()); wrap.append (btn);
-            }
             list_box.append (wrap);
         }
 

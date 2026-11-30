@@ -27,7 +27,10 @@ namespace Muziko {
         private string active_board = "hot";
         private bool search_mode = false;
         private bool loaded = false;
+        private uint req_seq = 0;
         private int col_count = 1;
+        public signal void loading_changed (bool loading);
+        public void cancel_loading () { req_seq++; loading_changed (false); if (all_radios.length == 0) show_empty ("已取消加载"); }
 
         public int radio_count { get { return (int) all_radios.length; } }
 
@@ -283,12 +286,15 @@ namespace Muziko {
         }
 
         private void load_builtin_radios () {
+            uint seq = ++req_seq;
             show_empty ("正在加载网络电台...");
+            loading_changed (true);
             new Thread<void> ("muziko-radios", () => {
                 try {
                     var list = client.fetch_radios ();
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
                         all_radios = list;
                         var subs = controller.user_store.radio_subs;
                         for (int i = 0; i < subs.length; i++) {
@@ -309,7 +315,8 @@ namespace Muziko {
                 } catch (ServiceError e) {
                     var err = e.message;
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
                         loaded = false;
                         show_empty (@"加载电台失败：$err");
                         return Source.REMOVE;
@@ -327,12 +334,15 @@ namespace Muziko {
             search_results = new GenericArray<TrackItem> ();
             string req_board = active_board;
             string country = is_region ? controller.user_store.radio_country : src;
+            uint seq = ++req_seq;
             show_empty ("正在加载电台榜...");
+            loading_changed (true);
             new Thread<void> ("muziko-radio-boards", () => {
                 try {
                     var res = client.fetch_radio_boards (req_board, 0, country);
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
                         if (res.boards.length > 0) {
                             boards = res.boards;
                             if (active_board == "") {
@@ -357,7 +367,8 @@ namespace Muziko {
                 } catch (ServiceError e) {
                     var err = e.message;
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
                         show_empty (@"加载电台榜失败：$err");
                         return Source.REMOVE;
                     });
@@ -396,12 +407,15 @@ namespace Muziko {
                 return;
             }
             string country = controller.user_store.radio_country;
+            uint seq = ++req_seq;
+            loading_changed (true);
             controller.toast_requested ("正在解析电台…", false);
             new Thread<void> ("muziko-radio-resolve", () => {
                 try {
                     var res = client.resolve_radio_input (q, country);
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
                         if (res.mode == "list" || res.mode == "single") {
                             filter_entry.text = "";
                             for (int i = (int) res.list.length - 1; i >= 0; i--) {
@@ -435,7 +449,8 @@ namespace Muziko {
                 } catch (ServiceError e) {
                     var err = e.message;
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
                         controller.toast_requested (@"操作失败：$err", true);
                         return Source.REMOVE;
                     });

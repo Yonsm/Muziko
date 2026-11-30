@@ -15,8 +15,6 @@ namespace Muziko {
         private Gtk.Label lbl_slogan;
         private Gtk.Box header_actions;
         private Gtk.ProgressBar boot_progress;
-        private Gtk.Box offline_bar;
-        private Gtk.Label offline_lbl;
         private Gtk.Stack page_stack;
         private FloatingDock dock;
         private Gtk.Label toast_lbl;
@@ -33,8 +31,15 @@ namespace Muziko {
         private string active_tab = "online";
         private int logged_vip_count = 0;
         private uint toast_timer_id = 0;
+        private bool boot_connecting = false;
         private uint boot_slow_timer_id = 0;
         private uint boot_pulse_timer_id = 0;
+        private uint tab_bar_timer_id = 0;
+        private int64 tab_bar_since = 0;
+        private uint tab_slow_id = 0;
+        private Gtk.Box slow_bar;
+        private bool slow_bar_wanted = false;
+        private HashTable<string, bool> tab_loading = new HashTable<string, bool> (str_hash, str_equal);
         private int boot_gen = 0;
         private bool dl_running = false;
         private int dl_cancel = 0;
@@ -55,27 +60,10 @@ namespace Muziko {
             var overlay = new Gtk.Overlay ();
             var main_vbox = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
 
-            main_vbox.append (build_header ());
+            var header_overlay = new Gtk.Overlay ();
+            header_overlay.child = build_header ();
+            main_vbox.append (header_overlay);
 
-            offline_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
-            offline_bar.add_css_class ("mz-dock");
-            offline_bar.margin_start = 24;
-            offline_bar.margin_end = 24;
-            offline_bar.margin_top = 8;
-            offline_bar.visible = false;
-            offline_lbl = new Gtk.Label ("");
-            offline_lbl.hexpand = true;
-            offline_lbl.xalign = 0.0f;
-            var btn_offline_retry = new Gtk.Button.with_label ("重试");
-            btn_offline_retry.add_css_class ("mz-btn-primary");
-            btn_offline_retry.clicked.connect (() => bootstrap_service ());
-            var btn_offline_local = new Gtk.Button.with_label ("切回内置");
-            btn_offline_local.add_css_class ("mz-btn-soft");
-            btn_offline_local.clicked.connect (switch_to_builtin_core);
-            offline_bar.append (offline_lbl);
-            offline_bar.append (btn_offline_retry);
-            offline_bar.append (btn_offline_local);
-            main_vbox.append (offline_bar);
 
             page_stack = new Gtk.Stack ();
             page_stack.transition_type = Gtk.StackTransitionType.CROSSFADE;
@@ -106,6 +94,13 @@ namespace Muziko {
             boot_progress.can_target = false;
             boot_progress.visible = false;
             page_overlay.add_overlay (boot_progress);
+            slow_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, visible = false };
+            slow_bar.add_css_class ("mz-dock");
+            var slow_lbl = new Gtk.Label ("网络较慢"); slow_lbl.add_css_class ("mz-row-sub");
+            var btn_slow_cancel = new Gtk.Button.with_label ("取消"); btn_slow_cancel.add_css_class ("mz-btn-soft");
+            btn_slow_cancel.clicked.connect (() => { if (active_tab == "online") discover_page.cancel_loading (); else if (active_tab == "podcast") podcast_page.cancel_loading (); else if (active_tab == "radio") radio_page.cancel_loading (); });
+            slow_bar.append (slow_lbl); slow_bar.append (btn_slow_cancel);
+            header_overlay.add_overlay (slow_bar);
             main_vbox.append (page_overlay);
 
             dock = new FloatingDock (ctrl);
@@ -134,6 +129,7 @@ namespace Muziko {
             toast_lbl.halign = Gtk.Align.CENTER;
             toast_lbl.valign = Gtk.Align.START;
             toast_lbl.margin_top = 14;
+            toast_lbl.can_target = false;
             toast_lbl.visible = false;
             overlay.add_overlay (toast_lbl);
 
@@ -254,6 +250,10 @@ namespace Muziko {
             podcast_page.add_to_playlist_requested.connect ((t) => {
                 PlaylistDialog.show_add_track (this, controller, t);
             });
+            library_page.loading_changed.connect ((on) => set_tab_loading ("library", on));
+            discover_page.loading_changed.connect ((on) => set_tab_loading ("online", on));
+            podcast_page.loading_changed.connect ((on) => set_tab_loading ("podcast", on));
+            radio_page.loading_changed.connect ((on) => set_tab_loading ("radio", on));
             podcast_page.list_actions_changed.connect ((has_t) => {
                 if (active_tab == "podcast") rebuild_header_actions ();
             });
@@ -334,10 +334,10 @@ namespace Muziko {
             close_request.connect (() => {
                 alive = false;
                 end_boot_connect ();
-                if (toast_timer_id > 0) {
-                    Source.remove (toast_timer_id);
-                    toast_timer_id = 0;
-                }
+                if (toast_timer_id > 0) { Source.remove (toast_timer_id); toast_timer_id = 0; }
+                if (boot_pulse_timer_id > 0) { Source.remove (boot_pulse_timer_id); boot_pulse_timer_id = 0; }
+                if (tab_bar_timer_id > 0) { Source.remove (tab_bar_timer_id); tab_bar_timer_id = 0; }
+                if (tab_slow_id > 0) { Source.remove (tab_slow_id); tab_slow_id = 0; }
                 return false;
             });
         }
@@ -385,57 +385,32 @@ namespace Muziko {
             });
         }
 
-        private void begin_boot_connect () {
-            end_boot_connect ();
-            boot_slow_timer_id = Timeout.add (3000, () => {
-                boot_slow_timer_id = 0;
-                if (!alive) return Source.REMOVE;
-                boot_progress.visible = true;
-                boot_progress.pulse ();
+        private void show_progress_pulse () {
+            boot_progress.visible = true;
+            boot_progress.pulse ();
+            if (boot_pulse_timer_id == 0) {
                 boot_pulse_timer_id = Timeout.add (80, () => {
                     if (!alive || !boot_progress.visible) { boot_pulse_timer_id = 0; return Source.REMOVE; }
                     boot_progress.pulse ();
                     return Source.CONTINUE;
                 });
+            }
+        }
+
+        private void begin_boot_connect () {
+            if (boot_slow_timer_id > 0) { Source.remove (boot_slow_timer_id); boot_slow_timer_id = 0; }
+            boot_connecting = true;
+            boot_slow_timer_id = Timeout.add (1000, () => {
+                boot_slow_timer_id = 0;
+                if (alive && boot_connecting) show_progress_pulse ();
                 return Source.REMOVE;
             });
         }
 
         private void end_boot_connect () {
+            boot_connecting = false;
             if (boot_slow_timer_id > 0) { Source.remove (boot_slow_timer_id); boot_slow_timer_id = 0; }
-            if (boot_pulse_timer_id > 0) { Source.remove (boot_pulse_timer_id); boot_pulse_timer_id = 0; }
-            if (boot_progress != null) boot_progress.visible = false;
-        }
-
-        private string remote_host_label (string raw) {
-            var s = raw;
-            if (s.has_prefix ("https://")) s = s.substring (8);
-            else if (s.has_prefix ("http://")) s = s.substring (7);
-            int slash = s.index_of_char ('/');
-            if (slash >= 0) s = s.substring (0, slash);
-            return s.length > 0 ? s : "远程服务";
-        }
-
-        private void switch_to_builtin_core () {
-            new Thread<void> ("muziko-local-core", () => {
-                try {
-                    client.set_remote ("");
-                    Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
-                        offline_bar.visible = false;
-                        show_toast ("已切回内置核心", false);
-                        bootstrap_service ();
-                        return Source.REMOVE;
-                    });
-                } catch (ServiceError e) {
-                    var err = e.message;
-                    Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
-                        show_toast (@"切换失败：$err", true);
-                        return Source.REMOVE;
-                    });
-                }
-            });
+            if (alive) sync_active_tab_loading ();
         }
 
         private void bootstrap_service () {
@@ -450,9 +425,7 @@ namespace Muziko {
                         summary = sum;
                         if (sum.remote_error.length > 0) {
                             library_page.set_remote_mode (sum.is_remote ());
-                            var host = remote_host_label (sum.remote_url);
-                            offline_lbl.label = @"无法连接远程服务（$host）";
-                            offline_bar.visible = true;
+                            show_toast (@"无法连接远程服务：$(sum.remote_error)", true);
                             rebuild_header_actions ();
                             return Source.REMOVE;
                         }
@@ -464,13 +437,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || gen != boot_gen) return Source.REMOVE;
                         end_boot_connect ();
-                        if (summary.is_remote ()) {
-                            var host = remote_host_label (summary.remote_url);
-                            offline_lbl.label = @"无法连接远程服务（$host）";
-                            offline_bar.visible = true;
-                        } else {
-                            show_toast (@"初始化失败：$err", true);
-                        }
+                        show_toast (summary.is_remote () ? @"无法连接远程服务：$err" : @"初始化失败：$err", true);
                         return Source.REMOVE;
                     });
                 }
@@ -479,7 +446,6 @@ namespace Muziko {
 
         private void apply_loaded_summary (ServiceSummary sum, bool refresh_lib) {
             summary = sum;
-            offline_bar.visible = false;
             controller.library_enabled = sum.can_write_library ();
             bool has_online = sum.has_source_tab ("online") && sum.online_sources.length > 0;
             bool has_pod = sum.has_source_tab ("podcast");
@@ -532,7 +498,57 @@ namespace Muziko {
             else if (tab_id == "radio") radio_page.ensure_loaded ();
             else if (tab_id == "mine") mine_page.activate ();
 
+            sync_active_tab_loading ();
             rebuild_header_actions ();
+        }
+
+        private void set_tab_loading (string tab, bool on) {
+            tab_loading.insert (tab, on);
+            if (tab == active_tab) sync_active_tab_loading ();
+        }
+
+        private void sync_slow_bar () {
+            slow_bar.visible = slow_bar_wanted && !toast_lbl.visible;
+        }
+
+        private void sync_active_tab_loading () {
+            if (tab_slow_id > 0) { Source.remove (tab_slow_id); tab_slow_id = 0; }
+            slow_bar_wanted = false;
+            sync_slow_bar ();
+            bool on = tab_loading.lookup (active_tab);
+            if (tab_bar_timer_id > 0) { Source.remove (tab_bar_timer_id); tab_bar_timer_id = 0; }
+            if (on) {
+                if (active_tab != "library") {
+                    string cur_tab = active_tab;
+                    tab_slow_id = Timeout.add (5000, () => {
+                        tab_slow_id = 0;
+                        if (alive && active_tab == cur_tab && tab_loading.lookup (cur_tab)) {
+                            slow_bar_wanted = true;
+                            sync_slow_bar ();
+                        }
+                        return Source.REMOVE;
+                    });
+                }
+                if (tab_bar_since > 0) { boot_progress.visible = true; return; }
+                tab_bar_timer_id = Timeout.add (1000, () => {
+                    tab_bar_timer_id = 0;
+                    if (!alive || !tab_loading.lookup (active_tab)) return Source.REMOVE;
+                    tab_bar_since = GLib.get_monotonic_time ();
+                    show_progress_pulse ();
+                    return Source.REMOVE;
+                });
+            } else if (tab_bar_since > 0) {
+                int elapsed = (int) ((GLib.get_monotonic_time () - tab_bar_since) / 1000);
+                tab_bar_since = 0;
+                uint wait = elapsed < 1000 ? (uint) (1000 - elapsed) : 0;
+                tab_bar_timer_id = Timeout.add (wait, () => {
+                    tab_bar_timer_id = 0;
+                    if (alive && !boot_connecting) boot_progress.visible = false;
+                    return Source.REMOVE;
+                });
+            } else if (!boot_connecting) {
+                boot_progress.visible = false;
+            }
         }
 
         private void rebuild_header_actions () {
@@ -941,20 +957,19 @@ namespace Muziko {
         }
 
         private void show_toast (string msg, bool is_error) {
-            if (is_error && summary.is_remote () && (msg.contains ("无法连接远程服务") || msg.contains ("远程服务"))) {
-                offline_lbl.label = @"无法连接远程服务（$(remote_host_label (summary.remote_url))）";
-                offline_bar.visible = true;
-            }
             toast_lbl.label = msg;
             if (is_error) toast_lbl.add_css_class ("error");
             else toast_lbl.remove_css_class ("error");
             toast_lbl.visible = true;
+            sync_slow_bar ();
 
             if (toast_timer_id > 0) Source.remove (toast_timer_id);
-            toast_timer_id = Timeout.add (2500, () => {
+            uint dur = (is_error || msg.char_count () >= 20) ? 3500 : 2000;
+            toast_timer_id = Timeout.add (dur, () => {
                 toast_timer_id = 0;
                 if (!alive) return Source.REMOVE;
                 toast_lbl.visible = false;
+                sync_slow_bar ();
                 return Source.REMOVE;
             });
         }
