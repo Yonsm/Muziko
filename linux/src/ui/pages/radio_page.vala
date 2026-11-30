@@ -72,10 +72,6 @@ namespace Muziko {
             });
             top_row.append (src_box);
 
-            var search_wrap = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            search_wrap.add_css_class ("mz-search-bar");
-            search_wrap.hexpand = true;
-
             filter_entry = new Gtk.SearchEntry ();
             filter_entry.placeholder_text = "电台或网址";
             filter_entry.hexpand = true;
@@ -89,13 +85,12 @@ namespace Muziko {
                 render_radios ();
             });
             filter_entry.activate.connect (discover_radios);
-            search_wrap.append (filter_entry);
 
             var btn_discover = new Gtk.Button.with_label ("搜索");
             btn_discover.add_css_class ("mz-btn-primary");
             btn_discover.clicked.connect (discover_radios);
 
-            top_row.append (search_wrap);
+            top_row.append (filter_entry);
             top_row.append (btn_discover);
             append (top_row);
 
@@ -364,6 +359,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
+                        if (all_radios.length == 0) loaded = false;
                         show_empty (@"加载电台榜失败：$err");
                         return Source.REMOVE;
                     });

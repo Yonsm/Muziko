@@ -47,20 +47,20 @@ window.muziko-window {
   padding: 12px;
 }
 
-.mz-search-bar {
+.mz-search-entry {
   background-color: @mz_card;
   border: 1px solid @mz_line;
   border-radius: 16px;
-  padding: 2px 10px;
-  min-height: 44px;
-}
-
-.mz-search-entry {
-  background: transparent;
-  border: none;
   box-shadow: none;
+  padding: 0 12px;
+  min-height: 44px;
   color: @mz_text;
   font-size: 14px;
+}
+
+.mz-search-entry:focus-within {
+  border-color: @mz_accent;
+  outline: none;
 }
 
 .mz-btn-primary {

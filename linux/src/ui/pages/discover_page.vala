@@ -25,6 +25,7 @@ namespace Muziko {
         private int board_offset = 0;
         private uint req_seq = 0;
         private int col_count = 1;
+        private bool loaded = false;
         public signal void loading_changed (bool loading);
         public void cancel_loading () { req_seq++; loading_changed (false); if (current_tracks.length == 0) show_empty ("已取消加载"); }
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
@@ -50,23 +51,18 @@ namespace Muziko {
             source_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             source_bar.add_css_class ("mz-seg-box");
 
-            var search_wrap = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            search_wrap.add_css_class ("mz-search-bar");
-            search_wrap.hexpand = true;
-
             search_entry = new Gtk.SearchEntry ();
             search_entry.placeholder_text = "歌曲或歌手";
             search_entry.hexpand = true;
             search_entry.add_css_class ("mz-search-entry");
             search_entry.activate.connect (trigger_search);
-            search_wrap.append (search_entry);
 
             var btn_search = new Gtk.Button.with_label ("搜索");
             btn_search.add_css_class ("mz-btn-primary");
             btn_search.clicked.connect (trigger_search);
 
             top_row.append (source_bar);
-            top_row.append (search_wrap);
+            top_row.append (search_entry);
             top_row.append (btn_search);
             append (top_row);
 
@@ -122,6 +118,7 @@ namespace Muziko {
             }
             render_source_bar ();
             show_empty ("正在加载榜单...");
+            loaded = true;
 
             new Thread<void> ("muziko-boards", () => {
                 try {
@@ -147,11 +144,17 @@ namespace Muziko {
                     var err = e.message;
                     Idle.add (() => {
                         if (!alive) return Source.REMOVE;
+                        if (current_tracks.length == 0) loaded = false;
                         show_empty (@"榜单加载失败：$err");
                         return Source.REMOVE;
                     });
                 }
             });
+        }
+
+        public void ensure_loaded () {
+            if (loaded || current_tracks.length > 0 || sources.length == 0) return;
+            load_initial (sources);
         }
 
         public GenericArray<TrackItem> get_current_tracks () {
@@ -322,6 +325,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
+                        if (current_tracks.length == 0) loaded = false;
                         show_empty (@"加载失败：$err");
                         return Source.REMOVE;
                     });

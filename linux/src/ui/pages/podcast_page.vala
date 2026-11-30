@@ -99,22 +99,17 @@ namespace Muziko {
             src_box.append (btn_src_public);
             top_row.append (src_box);
 
-            var search_wrap = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            search_wrap.add_css_class ("mz-search-bar");
-            search_wrap.hexpand = true;
-
             search_entry = new Gtk.SearchEntry ();
             search_entry.placeholder_text = "播客或网址";
             search_entry.hexpand = true;
             search_entry.add_css_class ("mz-search-entry");
             search_entry.activate.connect (discover_podcasts);
-            search_wrap.append (search_entry);
 
             var btn_discover = new Gtk.Button.with_label ("搜索");
             btn_discover.add_css_class ("mz-btn-primary");
             btn_discover.clicked.connect (discover_podcasts);
 
-            top_row.append (search_wrap);
+            top_row.append (search_entry);
             top_row.append (btn_discover);
             browse_box.append (top_row);
 
@@ -243,7 +238,11 @@ namespace Muziko {
             load_feed (feed, auto_play);
         }
 
-        private void leave_feed () {
+        public bool is_in_episodes () {
+            return in_episodes;
+        }
+
+        public void leave_feed () {
             req_seq++;
             loading_changed (false);
             in_episodes = false;
@@ -415,6 +414,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
+                        if (feeds.length == 0) loaded = false;
                         show_empty (@"加载播客榜失败：$err");
                         return Source.REMOVE;
                     });

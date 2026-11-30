@@ -63,10 +63,6 @@ namespace Muziko {
             });
             bar.append (dir_dropdown);
 
-            var search_wrap = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            search_wrap.add_css_class ("mz-search-bar");
-            search_wrap.hexpand = true;
-
             filter_entry = new Gtk.SearchEntry ();
             filter_entry.placeholder_text = "歌曲或歌手，音源或天书";
             filter_entry.hexpand = true;
@@ -81,8 +77,7 @@ namespace Muziko {
                     refresh (false);
                 }
             });
-            search_wrap.append (filter_entry);
-            bar.append (search_wrap);
+            bar.append (filter_entry);
 
             var btn_search = new Gtk.Button.with_label ("搜索");
             btn_search.add_css_class ("mz-btn-primary");

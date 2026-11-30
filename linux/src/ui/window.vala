@@ -482,16 +482,30 @@ namespace Muziko {
 
         private void switch_tab (string tab_id) {
             bool same_tab = active_tab == tab_id;
+            if (same_tab) {
+                var sw = page_stack.get_visible_child () as Gtk.ScrolledWindow;
+                if (sw != null && sw.vadjustment != null && sw.vadjustment.value > 4.0) {
+                    sw.vadjustment.value = 0.0;
+                    return;
+                }
+                if (tab_id == "podcast" && podcast_page.is_in_episodes ()) {
+                    podcast_page.leave_feed ();
+                    return;
+                }
+                if (tab_id == "library") {
+                    if (controller.library_enabled) library_page.trigger_rescan ();
+                    else library_page.refresh (true);
+                }
+                return;
+            }
+            this.set_focus (null);
             active_tab = tab_id;
             controller.user_store.active_tab = tab_id;
             controller.user_store.save ();
             page_stack.visible_child_name = tab_id;
             dock.set_active_tab (tab_id);
 
-            if (tab_id == "library" && same_tab) {
-                if (controller.library_enabled) library_page.trigger_rescan ();
-                else library_page.refresh (true);
-            }
+            if (tab_id == "online") discover_page.ensure_loaded ();
             else if (tab_id == "podcast") podcast_page.ensure_loaded ();
             else if (tab_id == "radio") radio_page.ensure_loaded ();
             else if (tab_id == "mine") mine_page.activate ();
