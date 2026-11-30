@@ -531,7 +531,7 @@ class NowPlayingDialog(
         }
         tileSpeed = sBox; tileSpeedIcon = sIcon; tileSpeedLabel = sLbl
 
-        val (slBox, slIcon, slLbl) = createToolTile(tr("睡眠定时", "Sleep Timer")) {
+        val (slBox, slIcon, slLbl) = createToolTile(tr("睡眠定时", "Sleep")) {
             val mins = engine.cycleSleepTimer()
             onToast(if (mins == 0) tr("已关闭睡眠定时", "Sleep timer off") else tr("${mins} 分钟后自动暂停", "Pause in ${mins}m"))
             refresh()
@@ -862,8 +862,8 @@ class NowPlayingDialog(
                 val cur = engine.currentTrack
                 when {
                     cur == null -> {
-                        lyricEmptyTitle.text = tr("等待播放", "Ready to Play")
-                        lyricEmptySub.text = tr("从发现、曲库、播客或电台挑选内容开始聆听", "Pick a track, podcast, or radio station to start")
+                        lyricEmptyTitle.text = tr("未在播放", "Not Playing")
+                        lyricEmptySub.text = tr("从曲库、发现、播客或电台挑选内容开始聆听", "Pick a track, podcast, or radio station to start")
                     }
                     cur.kind == "radio" -> {
                         lyricEmptyTitle.text = tr("网络电台直播中", "Live Radio Stream")
@@ -1162,7 +1162,7 @@ class NowPlayingDialog(
             ((engine.sleepTimerEndMs - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceAtLeast(0)
         } else 0
         val active = engine.sleepTimerMinutes > 0 && remainSec > 0
-        tileSleepLabel.setTextIf(if (active) String.format("%02d:%02d", remainSec / 60, remainSec % 60) else tr("睡眠定时", "Sleep Timer"))
+        tileSleepLabel.setTextIf(if (active) String.format("%02d:%02d", remainSec / 60, remainSec % 60) else tr("睡眠定时", "Sleep"))
         if (active && isShowing) { uiHandler.removeCallbacks(sleepTick); uiHandler.postDelayed(sleepTick, 1000L) } else uiHandler.removeCallbacks(sleepTick)
         ifChanged("sleep", "$active|${th.accent}|${th.card}|${th.line}|${th.text2}") {
             styleTile(tileSleep, tileSleepIcon, MuzikoIcons.Kind.SLEEP, tileSleepLabel, active)

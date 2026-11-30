@@ -1323,8 +1323,8 @@ class PlayerActivity : Activity() {
         val tabs = listOf(
             Triple("library", tr("曲库", "Library"), MuzikoIcons.Kind.LIBRARY),
             Triple("online", tr("发现", "Discover"), MuzikoIcons.Kind.DISCOVER),
-            Triple("radio", tr("电台", "Radio"), MuzikoIcons.Kind.RADIO),
             Triple("podcast", tr("播客", "Podcast"), MuzikoIcons.Kind.PODCAST),
+            Triple("radio", tr("电台", "Radio"), MuzikoIcons.Kind.RADIO),
             Triple("mine", tr("我的", "Mine"), MuzikoIcons.Kind.MINE)
         )
         tabs.forEachIndexed { idx, (key, label, iconKind) ->
@@ -1770,7 +1770,7 @@ class PlayerActivity : Activity() {
                 if (podcastInEpisodes) {
                     val feed = selectedPodcast
                     if (podcastUnheardOnly || (podcastEpisodes.any { isPodcastEpisodeFinished(it) } && podcastEpisodes.any { !isPodcastEpisodeFinished(it) })) {
-                        addHeaderPill(tr("未听", "Unplayed"), icon = MuzikoIcons.Kind.FILTER, active = podcastUnheardOnly) {
+                        addHeaderPill(tr("未听", "Unheard"), icon = MuzikoIcons.Kind.FILTER, active = podcastUnheardOnly) {
                             podcastUnheardOnly = !podcastUnheardOnly
                             renderPodcastTab()
                         }
@@ -2212,7 +2212,7 @@ class PlayerActivity : Activity() {
             displayedTracks = filtered
             syncListLoadingVisual(podcastLoading, filtered.isNotEmpty(), podcastError != null && filtered.isEmpty())
             updateHeaderActions()
-            updateEmptyHint(if (podcastLoading) tr("正在加载单集...", "Loading episodes...") else if (podcastError != null) tr("加载单集失败：${podcastError}", "Failed to load episodes: ${podcastError}") else if (podcastUnheardOnly) tr("暂无未听节目", "No unplayed episodes") else tr("暂无播客单集", "No episodes available"))
+            updateEmptyHint(if (podcastLoading) tr("正在加载单集...", "Loading episodes...") else if (podcastError != null) tr("加载单集失败：${podcastError}", "Failed to load episodes: ${podcastError}") else if (podcastUnheardOnly) tr("暂无未听节目", "No unheard episodes") else tr("暂无播客单集", "No episodes available"))
             trackAdapter.notifyDataSetChanged()
             return
         }
