@@ -1,8 +1,8 @@
-/* 暮蓝 slate（北欧深岩蓝灰，色板对齐 web/index.htm） */
+/* 暮蓝 slate */
 @define-color mz_bg #0b1018;
 @define-color mz_card #131b26;
 @define-color mz_card_hover #1c2737;
-@define-color mz_glass rgba(19, 27, 38, 0.93);
+@define-color mz_glass rgba(19, 27, 38, 0.92);
 @define-color mz_sheet_top #182332;
 @define-color mz_sheet_bottom #0b1018;
 @define-color mz_line rgba(226, 236, 248, 0.085);

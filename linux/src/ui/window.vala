@@ -355,7 +355,7 @@ namespace Muziko {
             lbl_slogan.visible = w >= 800;
             dock.set_layout_width (w);
 
-            int cols = w >= 1360 ? 3 : (w >= 800 ? 2 : 1);
+            int cols = w >= 1200 ? 3 : (w >= 720 ? 2 : 1);
             discover_page.set_column_count (cols);
             library_page.set_column_count (cols);
             podcast_page.set_column_count (cols);

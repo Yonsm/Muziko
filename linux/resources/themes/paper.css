@@ -1,8 +1,8 @@
-/* 素笺 paper（宣纸书房暖调，色板对齐 web/index.htm） */
+/* 素笺 paper */
 @define-color mz_bg #f1ebe0;
 @define-color mz_card #faf6ee;
 @define-color mz_card_hover #eee6d8;
-@define-color mz_glass rgba(250, 246, 238, 0.95);
+@define-color mz_glass rgba(250, 246, 238, 0.92);
 @define-color mz_sheet_top #faf6ee;
 @define-color mz_sheet_bottom #efe8da;
 @define-color mz_line rgba(44, 34, 24, 0.085);

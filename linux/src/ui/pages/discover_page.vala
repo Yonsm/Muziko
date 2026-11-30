@@ -446,7 +446,7 @@ namespace Muziko {
                     item,
                     cur_key.length > 0 && cur_key == item.canonical_key (),
                     controller.user_store.is_favorite (item.canonical_key ()),
-                    item.source_badge (),
+                    (in_search_mode && active_source.length == 0) ? item.source_badge () : "",
                     controller,
                     false,
                     true,

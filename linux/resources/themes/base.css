@@ -126,7 +126,7 @@ window.muziko-window {
 .mz-btn-soft:disabled,
 .mz-icon-btn:disabled,
 .mz-play-main:disabled {
-  opacity: 0.45;
+  opacity: 0.38;
 }
 
 .mz-seg-box {

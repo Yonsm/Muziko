@@ -537,12 +537,11 @@ namespace Muziko {
 
                 var line = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
                 line.hexpand = true;
-                string r_badge = item.source_badge ();
                 var row = new TrackRow (
                     item,
                     cur_key.length > 0 && cur_key == item.canonical_key (),
                     controller.user_store.is_radio_subscribed (item.canonical_key (), item.url),
-                    r_badge,
+                    "",
                     controller,
                     false,
                     false,
