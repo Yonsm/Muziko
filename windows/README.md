@@ -5,7 +5,7 @@
 C++20 + Win32 + Direct2D + DirectWrite + DirectComposition + Media Foundation + SMTC，零第三方依赖，进程内调用 `muziko.dll`（`-tags no_svr`），免安装便携分发。
 
 - **平台范围**：Windows 10（1809+）/ Windows 11 x64（`amd64`）；ARM64 暂未验证。
-- **平台交互**：支持系统托盘、SMTC 锁屏与媒体键；除通用快捷键外，支持 `Ctrl+F` 搜索、`Ctrl+R` 刷新/重扫、`Ctrl+←/→` 切歌。
+- **平台交互**：支持系统托盘、SMTC 锁屏与媒体键；支持统一 8 组快捷键及 `Ctrl+F` 搜索。
 
 ## 便携运行与数据路径
 
