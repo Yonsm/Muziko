@@ -107,13 +107,13 @@ class UserStore private constructor(private val appContext: Context) {
         playlists = next
         favKeySet = builtinItemsLocked(PL_FAV).mapTo(HashSet()) { it.key }
         val pFav = HashSet<String>(); val pSub = HashSet<String>()
-        for (it in builtinItemsLocked(PL_PODCASTS)) {
+        for (it in builtinItemsLocked(PL_PODCAST)) {
             if (it.kind == "podcast") pFav.add(it.key)
             else it.url.takeIf { u -> u.isNotEmpty() }?.let(pSub::add)
         }
         podFavKeySet = pFav; podSubUrlSet = pSub
         val rKey = HashSet<String>(); val rUrl = HashSet<String>()
-        for (it in builtinItemsLocked(PL_RADIOS)) {
+        for (it in builtinItemsLocked(PL_RADIO)) {
             rKey.add(it.key)
             if (it.url.isNotEmpty()) rUrl.add(it.url)
         }
@@ -150,7 +150,7 @@ class UserStore private constructor(private val appContext: Context) {
     fun getRadioHistory(): List<String> = synchronized(lock) { ensureSyncedLocked(); radioHistory }
     fun getPodcastSubs(): List<PodcastFeed> = synchronized(lock) {
         ensureSyncedLocked()
-        builtinItemsLocked(PL_PODCASTS).mapNotNull { it ->
+        builtinItemsLocked(PL_PODCAST).mapNotNull { it ->
             if (it.kind == "podcast") return@mapNotNull null
             val u = it.url
             if (u.isEmpty() || it.title.isBlank()) null
@@ -159,7 +159,7 @@ class UserStore private constructor(private val appContext: Context) {
     }
     fun getPodcastFavEpisodes(): List<TrackItem> = synchronized(lock) {
         ensureSyncedLocked()
-        builtinItemsLocked(PL_PODCASTS).filter { it.kind == "podcast" }
+        builtinItemsLocked(PL_PODCAST).filter { it.kind == "podcast" }
     }
     fun isPodcastEpisodeFavorited(key: String): Boolean = synchronized(lock) {
         ensureSyncedLocked()
@@ -169,7 +169,7 @@ class UserStore private constructor(private val appContext: Context) {
         ensureSyncedLocked()
         url.isNotEmpty() && podSubUrlSet.contains(url)
     }
-    fun getRadioSubs(): List<TrackItem> = synchronized(lock) { ensureSyncedLocked(); builtinItemsLocked(PL_RADIOS) }
+    fun getRadioSubs(): List<TrackItem> = synchronized(lock) { ensureSyncedLocked(); builtinItemsLocked(PL_RADIO) }
     fun isRadioSubscribed(track: TrackItem): Boolean = synchronized(lock) {
         ensureSyncedLocked()
         radioSubKeySet.contains(track.key) || (track.url.isNotEmpty() && radioSubUrlSet.contains(track.url))
@@ -541,12 +541,12 @@ class UserStore private constructor(private val appContext: Context) {
 
     companion object {
         const val PL_FAV = "fav"
-        const val PL_PODCASTS = "podcasts"
-        const val PL_RADIOS = "radios"
-        private val BUILTIN_PL_IDS = listOf(PL_FAV, PL_PODCASTS, PL_RADIOS)
+        const val PL_PODCAST = "podcast"
+        const val PL_RADIO = "radio"
+        private val BUILTIN_PL_IDS = listOf(PL_FAV, PL_PODCAST, PL_RADIO)
         private val THEMES = setOf("auto", "porcelain", "glass", "paper", "obsidian", "slate")
         private val TABS = setOf("online", "library", "podcast", "radio", "mine")
-        private val MINE_TABS = setOf(PL_FAV, PL_PODCASTS, PL_RADIOS, "hist")
+        private val MINE_TABS = setOf(PL_FAV, PL_PODCAST, PL_RADIO, "hist")
         private val SPEED_STEPS = listOf(1.0f, 1.25f, 1.5f, 2.0f)
 
         @Volatile
@@ -556,8 +556,8 @@ class UserStore private constructor(private val appContext: Context) {
 
         private fun defaultBuiltins(): List<PlaylistInfo> = listOf(
             PlaylistInfo(PL_FAV, "音乐收藏", emptyList(), 0L),
-            PlaylistInfo(PL_PODCASTS, "播客收藏", emptyList(), 0L),
-            PlaylistInfo(PL_RADIOS, "电台收藏", emptyList(), 0L)
+            PlaylistInfo(PL_PODCAST, "播客收藏", emptyList(), 0L),
+            PlaylistInfo(PL_RADIO, "电台收藏", emptyList(), 0L)
         )
 
         fun ensureBuiltinPlaylists(list: MutableList<PlaylistInfo>): MutableList<PlaylistInfo> {

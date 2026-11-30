@@ -89,7 +89,7 @@ class PlayerActivity : Activity() {
     private var pendingIncomingAudioUris: List<Uri> = emptyList()
 
     private var activeTab = "online"
-    private var mineMode = "fav" // "fav" | "podcasts" | "radios" | "hist" | "playlist:<id>"
+    private var mineMode = "fav" // "fav" | "podcast" | "radio" | "hist" | "playlist:<id>"
     private data class RequestIdentity(
         val tab: String,
         val mode: String,
@@ -1116,7 +1116,7 @@ class PlayerActivity : Activity() {
         }
         brandBox.addView(headerTitleTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         headerSubTv = TextView(this).apply {
-            text = tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy.")
+            text = tr("独乐乐 · 不如众乐乐", "One World · One Rhythm")
             textSize = 12f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -1865,7 +1865,7 @@ class PlayerActivity : Activity() {
             }
             "radio" -> {}
             "mine" -> {
-                if (features.canWriteLibrary && mineMode != "podcasts" && mineMode != "radios" && displayedTracks.any { it.isDownloadable }) {
+                if (features.canWriteLibrary && mineMode != "podcast" && mineMode != "radio" && displayedTracks.any { it.isDownloadable }) {
                     addHeaderPill(tr("下载", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
                         enqueueDownloads(displayedTracks)
                     }
@@ -1900,7 +1900,7 @@ class PlayerActivity : Activity() {
         if (list.isNotEmpty()) {
             playTracks(if (list[0].kind == "radio") listOf(list[0]) else list, 0)
         } else {
-            firstVisiblePodcastFeed()?.let { enterPodcastChannel(it, autoPlay = true) }
+            firstVisiblePodcastFeed()?.let { enterPodcastChannel(it, autoPlay = true, openPage = false) }
         }
     }
 
@@ -1954,9 +1954,9 @@ class PlayerActivity : Activity() {
     }
 
     private fun resolveMineTab(): String {
-        val has: (String) -> Boolean = { when (it) { "hist" -> history.isNotEmpty(); "fav" -> favorites.isNotEmpty(); "podcasts" -> features.podcast && (userStore.getPodcastSubs().isNotEmpty() || podcastFavEpisodes.isNotEmpty()); "radios" -> features.radio && userStore.getRadioSubs().isNotEmpty(); else -> false } }
+        val has: (String) -> Boolean = { when (it) { "hist" -> history.isNotEmpty(); "fav" -> favorites.isNotEmpty(); "podcast" -> features.podcast && (userStore.getPodcastSubs().isNotEmpty() || podcastFavEpisodes.isNotEmpty()); "radio" -> features.radio && userStore.getRadioSubs().isNotEmpty(); else -> false } }
         val saved = userStore.getMineTab()
-        return if (has(saved)) saved else listOf("hist", "fav", "podcasts", "radios").firstOrNull(has) ?: "hist"
+        return if (has(saved)) saved else listOf("hist", "fav", "podcast", "radio").firstOrNull(has) ?: "hist"
     }
 
     private fun setSearchTextSilently(text: String) {
@@ -2585,7 +2585,7 @@ class PlayerActivity : Activity() {
         val radSubs = userStore.getRadioSubs()
         val customPls = playlists.filterNot { UserStore.isBuiltinPlaylist(it.id) }
 
-        if ((mineMode == "podcasts" && !features.podcast) || (mineMode == "radios" && !features.radio)) mineMode = "hist"
+        if ((mineMode == "podcast" && !features.podcast) || (mineMode == "radio" && !features.radio)) mineMode = "hist"
         val activePl = if (mineMode.startsWith("playlist:")) customPls.firstOrNull { it.id == mineMode.removePrefix("playlist:") } else null
         if (activePl == null && mineMode.startsWith("playlist:")) mineMode = "fav"
 
@@ -2611,13 +2611,13 @@ class PlayerActivity : Activity() {
         }
         if (features.podcast) {
             val podCount = podSubs.size + podcastFavEpisodes.size
-            addMineSeg(if (podCount == 0) tr("播客收藏", "Podcasts") else tr("播客收藏 ($podCount)", "Podcasts ($podCount)"), mineMode == "podcasts") {
-                mineMode = "podcasts"; userStore.setMineTab("podcasts"); renderMineTab()
+            addMineSeg(if (podCount == 0) tr("播客收藏", "Podcast") else tr("播客收藏 ($podCount)", "Podcast ($podCount)"), mineMode == "podcast") {
+                mineMode = "podcast"; userStore.setMineTab("podcast"); renderMineTab()
             }
         }
         if (features.radio) {
-            addMineSeg(if (radSubs.isEmpty()) tr("电台收藏", "Radio") else tr("电台收藏 (${radSubs.size})", "Radio (${radSubs.size})"), mineMode == "radios") {
-                mineMode = "radios"; userStore.setMineTab("radios"); renderMineTab()
+            addMineSeg(if (radSubs.isEmpty()) tr("电台收藏", "Radio") else tr("电台收藏 (${radSubs.size})", "Radio (${radSubs.size})"), mineMode == "radio") {
+                mineMode = "radio"; userStore.setMineTab("radio"); renderMineTab()
             }
         }
         for (pl in customPls) {
@@ -2637,7 +2637,7 @@ class PlayerActivity : Activity() {
         }
 
         activePlaylistIdForRows = activePl?.id
-        if (mineMode == "podcasts") {
+        if (mineMode == "podcast") {
             showingPodcastChannelList = false
             showingMinePodcasts = true
             if (currentListAdapter() !== minePodcastAdapter) {
@@ -2657,7 +2657,7 @@ class PlayerActivity : Activity() {
         ensureTrackAdapter()
         val (list, emptyMsg) = when {
             activePl != null -> activePl.items to tr("歌单还是空的，可在播放页点击「加入歌单」收录曲目", "Playlist is empty — add tracks from Now Playing")
-            mineMode == "radios" -> radSubs to tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet")
+            mineMode == "radio" -> radSubs to tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet")
             mineMode == "hist" -> history to tr("暂无最近播放记录", "No recent plays")
             else -> favorites to tr("暂无音乐收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
         }
@@ -2703,7 +2703,7 @@ class PlayerActivity : Activity() {
         card.addView(dialogHeader(tr("众乐乐", "Muziko"), th, leading = brandIcon, titleSizeSp = 18f, bottomPadDp = if (isCompactDialog) 12 else 4) { dialogRef?.dismiss() })
         if (!isCompactDialog) {
             card.addView(TextView(this).apply {
-                text = tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy.")
+                text = tr("独乐乐 · 不如众乐乐", "One World · One Rhythm")
                 textSize = 12f
                 setTextColor(th.text3)
                 setPadding(dp(44), 0, 0, dp(12))
@@ -3100,9 +3100,12 @@ class PlayerActivity : Activity() {
             }
 
             // 单行排布：左 42×42 平台简称徽章 + 中单行状态（自动省略）+ 右侧操作按钮（≤ 3 个，输入凭据收口至扫码/网页子界面底部）
+            val rawShort = meta.short.ifEmpty { pfName.take(2) }
+            val isStamp = rawShort.length in 3..4 && rawShort.all { it in '0'..'9' || it in 'A'..'Z' || it in 'a'..'z' }
             val badge = TextView(this).apply {
-                text = meta.short.ifEmpty { pfName.take(2) }
-                textSize = 13f
+                text = if (isStamp) "${rawShort.take(2)}\n${rawShort.drop(2)}" else rawShort
+                textSize = if (isStamp) 11f else 13f
+                if (isStamp) { setLineSpacing(0f, 1.1f); letterSpacing = 0.05f }
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(if (logged) tint else th.text3)
                 gravity = Gravity.CENTER
@@ -3182,7 +3185,7 @@ class PlayerActivity : Activity() {
                     addVipPill(tr("登录", "Sign in")) { showWebLoginDialog(meta, pfName) }
                 }
                 if (supportsQr) {
-                    addVipPill(tr("扫码", "QR")) { showQrLoginDialog(meta, pfName) }
+                    addVipPill(tr("扫码", "Scan")) { showQrLoginDialog(meta, pfName) }
                 }
                 if (!supportsWeb && !supportsQr) {
                     addVipPill(tr("输入", "Input")) { showVipEditorDialog(pf, pfName) }
@@ -3698,8 +3701,8 @@ class PlayerActivity : Activity() {
                                     setSearchTextSilently("")
                                     radioSearchMode = false
                                     switchTab("mine")
-                                    mineMode = "radios"
-                                    userStore.setMineTab("radios")
+                                    mineMode = "radio"
+                                    userStore.setMineTab("radio")
                                     renderMineTab()
                                     toast(tr("已添加电台：${item.title}", "Added radio: ${item.title}"))
                                     return@post
@@ -3937,16 +3940,18 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun enterPodcastChannel(feed: PodcastFeed, autoPlay: Boolean = false) {
-        tabScrollPos.remove("podcast")
+    private fun enterPodcastChannel(feed: PodcastFeed, autoPlay: Boolean = false, openPage: Boolean = true) {
         val req = beginPodcastRequest("episodes", "", podcastSourceMode, feed.url.ifEmpty { feed.id })
         selectedPodcast = feed
-        podcastInEpisodes = true
         podcastLoading = true
         podcastError = null
         podcastEpisodes = emptyList()
-        renderPodcastTab()
-        animatePanelEnter(listCardWrap, fromRight = true)
+        if (openPage) {
+            tabScrollPos.remove("podcast")
+            podcastInEpisodes = true
+            renderPodcastTab()
+            animatePanelEnter(listCardWrap, fromRight = true)
+        }
         val podSrc = if (feed.id == "sub") "my" else podcastSourceMode
         val podCountry = if (podSrc == features.feedRegionId("podcast")) podcastCountry else ""
         runIo {
@@ -3961,7 +3966,7 @@ class PlayerActivity : Activity() {
                     if (!isPodcastRequestActive(req)) return@post
                     podcastLoading = false
                     podcastError = null
-                    if (eps.isEmpty()) { podcastListFeeds = podcastListFeeds.filterNot { it.url == feed.url }; podcastFeeds = podcastFeeds.filterNot { it.url == feed.url }; leavePodcastChannel(); toast(tr("该播客暂无内容，已隐藏", "No episodes found, hidden")); return@post }
+                    if (eps.isEmpty()) { podcastListFeeds = podcastListFeeds.filterNot { it.url == feed.url }; podcastFeeds = podcastFeeds.filterNot { it.url == feed.url }; if (openPage) leavePodcastChannel() else if (activeTab == "podcast") renderPodcastTab(); toast(tr("该播客暂无内容，已隐藏", "No episodes found, hidden")); return@post }
                     podcastEpisodes = eps
                     if (activeTab == "podcast" && podcastInEpisodes) renderPodcastTab()
                     if (autoPlay) playTracks(eps, pickPodcastResumeIndex(eps))
@@ -3972,7 +3977,7 @@ class PlayerActivity : Activity() {
                     podcastLoading = false
                     podcastError = e.message ?: tr("网络请求失败", "Network request failed")
                     noteRemoteError(e)
-                    if (activeTab == "podcast" && podcastInEpisodes) renderPodcastTab()
+                    if (activeTab == "podcast" && podcastInEpisodes) renderPodcastTab() else if (!openPage) toast(podcastError!!, isError = true)
                 }
             }
         }
@@ -4182,7 +4187,7 @@ class PlayerActivity : Activity() {
                 lastMiniVisualSig = idleSig; lastMiniPosSec = -1; lastMiniDurSec = -2
                 syncBreathing(miniPlayBtn, false)
                 miniTitle.text = tr("未在播放", "Not Playing")
-                miniSub.text = tr("独乐乐 · 不如众乐乐", "Solo joy? Shared joy.")
+                miniSub.text = tr("独乐乐 · 不如众乐乐", "One World · One Rhythm")
                 miniSub.setTextColor(th.text2)
                 miniLiveBadge.visibility = View.GONE
                 miniProgressRow.visibility = View.VISIBLE
