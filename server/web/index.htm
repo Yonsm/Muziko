@@ -2289,6 +2289,7 @@
     const active = !!box.closest('.panel.active');
     if (active && !(box.id === 'localList' && libraryScanning)) syncHeaderBar(false);
     box.classList.remove('is-loading-cached');
+    box.style.minHeight = '';
     if (active) document.querySelector('header .load-hint')?.remove();
     if (animate && was) { box.classList.remove('fade-in'); requestAnimationFrame(() => box.classList.add('fade-in')); }
   }
@@ -2307,7 +2308,7 @@
     if (box.closest('.panel.active')) syncHeaderBar(true);
     const cached = !replace && !!box.querySelector('.row');
     if (cached) box.classList.add('is-loading-cached');
-    else box.innerHTML = SKEL_HTML;
+    else { if (box.offsetHeight > 0) box.style.minHeight = Math.min(box.offsetHeight, window.innerHeight) + 'px'; box.innerHTML = SKEL_HTML; }
     if (box.id !== 'onlineList' && box.id !== 'podcastList' && box.id !== 'radioList') return;
     listLoadTimers.set(box, setTimeout(() => {
       if (box.dataset.loading && box.closest('.panel.active')) showSlowHint(box);
@@ -2582,7 +2583,7 @@
           void ensureLocalView();
         } else if (canDownloadTracks()) {
           syncLocalScanBar(true);
-          rpc('rescan').then(() => { if (state.activeTab === 'library') void refreshLocal(beginLocalView(true), true); }).catch(() => syncLocalScanBar(false));
+          rpc('rescan', {}).then(() => { if (state.activeTab === 'library') void refreshLocal(beginLocalView(true), true); }).catch(() => syncLocalScanBar(false));
         } else {
           void refreshLocal(beginLocalView(true), true);
         }
@@ -3544,18 +3545,20 @@
         if (onUpdate) onUpdate();
       }
     }, { passive: false });
-    let down = false, startX = 0, startLeft = 0, dragged = false;
-    el.addEventListener('mousedown', (e) => {
-      if (e.button !== 0 || el.scrollWidth <= el.clientWidth) return;
-      down = true; dragged = false; startX = e.clientX; startLeft = el.scrollLeft;
-    });
-    window.addEventListener('mousemove', (e) => {
-      if (!down) return;
+    let startX = 0, startLeft = 0, dragged = false;
+    const onMove = (e) => {
       const dx = e.clientX - startX;
       if (Math.abs(dx) > 5) dragged = true;
       if (dragged) { el.scrollLeft = startLeft - dx; if (onUpdate) onUpdate(); }
+    };
+    const onUp = () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); window.removeEventListener('blur', onUp); };
+    el.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || el.scrollWidth <= el.clientWidth) return;
+      dragged = false; startX = e.clientX; startLeft = el.scrollLeft;
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+      window.addEventListener('blur', onUp);
     });
-    window.addEventListener('mouseup', () => { down = false; });
     el.addEventListener('click', (e) => {
       if (dragged) { e.preventDefault(); e.stopPropagation(); dragged = false; }
     }, true);
@@ -3599,31 +3602,21 @@
   const SEARCH_HIST_KEY = 'search_hist';
   const searchHist = historyStore(SEARCH_HIST_KEY, 'searchInput', () => $('searchForm').dispatchEvent(new Event('submit', { cancelable: true })));
 
+  function scrollChipIntoView(box, btn) {
+    const el = btn?.isConnected ? btn : box?.querySelector('.chip.active');
+    if (!box || !el) return;
+    const br = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+    if (r.left < br.left) box.scrollBy({ left: r.left - br.left - 4, behavior: 'smooth' });
+    else if (r.right > br.right) box.scrollBy({ left: r.right - br.right + 4, behavior: 'smooth' });
+  }
   function renderBoardTabs() {
-    const box = $('boardTabs');
-    const prevScroll = box.scrollLeft;
-    box.innerHTML = '';
-    if (state.onlineMode !== 'board') {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'chip active';
-      chip.textContent = tr('搜索结果 · ', 'Results · ') + state.search.length;
-      box.appendChild(chip);
-    }
-    filteredBoards().forEach((b) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'chip' + (state.onlineMode === 'board' && b.id === state.activeBoard ? ' active' : '');
-      btn.textContent = b.name;
-      btn.onclick = () => {
-        loadBoardTracks(b.id);
-        btn.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
-      };
-      box.appendChild(btn);
+    const boards = filteredBoards();
+    renderSubChips({
+      wrapId: 'boardTabsWrap', tabsId: 'boardTabs', syncArrows: syncBoardArrows,
+      isRemote: true, searching: state.onlineMode !== 'board', resultCount: state.search.length,
+      boards, activeBoard: state.activeBoard, hideEmpty: !boards.length && state.onlineMode === 'board',
+      onBoard: (id) => loadBoardTracks(id),
     });
-    if ($('boardTabsWrap')) $('boardTabsWrap').style.display = box.childElementCount ? '' : 'none';
-    box.scrollLeft = prevScroll;
-    requestAnimationFrame(syncBoardArrows);
   }
 
   function updateLoadMore() {
@@ -3869,7 +3862,7 @@
     regionPopEl.replaceChildren(frag);
     regionPopEl.classList.add('open');
     placeMenuPop(regionPopEl, anchor);
-    if (activeBtn) regionPopEl.scrollTop = Math.max(0, activeBtn.offsetTop - (regionPopEl.clientHeight - activeBtn.offsetHeight) / 2);
+    regionPopEl.scrollTop = activeBtn ? Math.max(0, activeBtn.offsetTop - (regionPopEl.clientHeight - activeBtn.offsetHeight) / 2) : 0;
   }
 
   const SVG_CHEV = ico('chev-d', 12, 'ico-sm menu-chev');
@@ -3959,13 +3952,20 @@
     const dropsArr = Array.isArray(drops) ? drops : (drops ? [drops] : []);
     const hide = !dropsArr.length && items.length <= 1;
     seg.style.display = hide ? 'none' : '';
-    if (hide) { seg.innerHTML = ''; seg._segSpec = null; return; }
+    if (hide) { seg.innerHTML = ''; seg._segSpec = null; seg._segSig = null; return; }
+    const sig = items.map((x) => x[1]).join('\0') + '\x01' + dropsArr.map((d) => d.label).join('\0');
+    const sameSig = seg._segSig === sig && seg._expandedW != null;
+    seg._segSig = sig;
     seg._segSpec = { items, drops: dropsArr, cur, onPick };
-    seg._expandedW = null;
-    seg._collapsed = null;
+    if (!sameSig) { seg._expandedW = null; seg._collapsed = null; }
     const bar = seg.closest('.bar');
     if (bar && segResizeObs && !segObservedBars.has(bar)) { segObservedBars.add(bar); segResizeObs.observe(bar); }
-    paintSourceSeg(seg, false);
+    if (sameSig && !seg._collapsed && !dropsArr.length && seg.children.length === items.length) {
+      const multi = items.length > 1;
+      items.forEach(([id], i) => seg.children[i].classList.toggle('active', multi && cur === id));
+    } else {
+      paintSourceSeg(seg, sameSig ? !!seg._collapsed : false);
+    }
     fitSourceSeg(seg);
   }
   function renderSubChips(opts) {
@@ -3974,6 +3974,7 @@
     const prevScroll = box.scrollLeft;
     box.innerHTML = '';
     if (opts.isRemote) {
+      if (opts.hideEmpty) { wrap.style.display = 'none'; return; }
       wrap.style.display = '';
       if (opts.searching) {
         const chip = document.createElement('button');
@@ -3982,13 +3983,13 @@
         chip.textContent = tr('搜索结果 · ', 'Results · ') + opts.resultCount;
         box.appendChild(chip);
       }
-      const tabs = opts.boards.length ? opts.boards : [{ id: '', name: tr('全部', 'All') }];
+      const tabs = opts.boards.length ? opts.boards : (opts.hideEmpty === undefined ? [{ id: '', name: tr('全部', 'All') }] : []);
       tabs.forEach((b) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'chip' + (!opts.searching && b.id === opts.activeBoard ? ' active' : '');
         btn.textContent = b.name;
-        btn.onclick = () => { opts.onBoard(b.id); btn.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }); };
+        btn.onclick = () => { opts.onBoard(b.id); scrollChipIntoView(box, btn); };
         box.appendChild(btn);
       });
       box.scrollLeft = prevScroll;
@@ -5488,11 +5489,7 @@
               : tr('二维码已过期，请点击刷新二维码', 'QR code expired — tap Refresh QR');
           } else if (r.status === 'ok') {
             stopQrPoll();
-            if (Array.isArray(r.vips)) applyVipsList(r.vips);
-            else await loadVips();
-            showVipList();
-            refreshOnlineAfterVipChange();
-            showToast(tr('已登录：', 'Signed in: ') + vipLabel(platform));
+            await finishVipChange(r.vips, tr('已登录：', 'Signed in: ') + vipLabel(platform));
           }
         } catch (_) {} finally {
           qrPolling = false;
@@ -5523,6 +5520,14 @@
     setTimeout(() => $('accCookieInput') && $('accCookieInput').focus(), 50);
   }
 
+  async function finishVipChange(vips, msg) {
+    if (Array.isArray(vips)) applyVipsList(vips, true);
+    else await loadVips(true);
+    showVipList();
+    refreshOnlineAfterVipChange();
+    showToast(msg);
+  }
+
   async function saveManualCookie() {
     if (!manualPlatform) return;
     const cookie = ($('accCookieInput') && $('accCookieInput').value) || '';
@@ -5530,11 +5535,7 @@
     if ($('btnAccSave')) $('btnAccSave').disabled = true;
     try {
       const d = await rpc('vip_save', { platform: manualPlatform, cookie });
-      if (Array.isArray(d.vips)) applyVipsList(d.vips);
-      else await loadVips();
-      showVipList();
-      refreshOnlineAfterVipChange();
-      showToast(tr('已保存并立即生效：', 'Saved and applied: ') + vipLabel(manualPlatform));
+      await finishVipChange(d.vips, tr('已保存并立即生效：', 'Saved and applied: ') + vipLabel(manualPlatform));
     } catch (err) {
       showToast(err.message, true);
     } finally {
@@ -5545,32 +5546,28 @@
   async function logoutVip(platform) {
     try {
       const d = await rpc('vip_delete', { platform });
-      if (Array.isArray(d.vips)) applyVipsList(d.vips);
-      else await loadVips();
-      refreshOnlineAfterVipChange();
-      showVipList();
-      showToast(tr('已退出：', 'Signed out: ') + vipLabel(platform));
+      await finishVipChange(d.vips, tr('已退出：', 'Signed out: ') + vipLabel(platform));
     } catch (err) {
       showToast(err.message, true);
     }
   }
 
   let vipsSignature = null;
-  function applyVipsList(list) {
+  function applyVipsList(list, skipOnlineRender) {
     if (Array.isArray(list)) state.vips = list;
     renderVipCard();
     if ($('vipModal') && $('vipModal').classList.contains('open') && $('accList') && $('accList').style.display !== 'none') renderVipRows();
     const sig = JSON.stringify(state.vips.map((a) => [a.platform, a.loggedIn, a.tokenState || '', a.vipLabel || '']));
     if (vipsSignature !== null && vipsSignature !== sig) {
-      if (hasSource('online') && (state.boardTracks.length || state.search.length)) renderOnlineList();
+      if (!skipOnlineRender && hasSource('online') && (state.boardTracks.length || state.search.length)) renderOnlineList();
       renderAllHighlights();
     }
     vipsSignature = sig;
   }
-  async function loadVips() {
+  async function loadVips(skipOnlineRender) {
     try {
       const d = await rpc('vip');
-      applyVipsList(d.vips);
+      applyVipsList(d.vips, skipOnlineRender);
     } catch (_) {}
   }
 
