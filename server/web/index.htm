@@ -30,9 +30,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=13">
 <title>众乐乐</title>
 <style>
-  /* ================= 5 套精调质感主题（两字简称：流光 / 瓷白 / 素笺 / 暗夜 / 暮蓝） ================= */
-
-  /* 1. 瓷白（默认主题：Apple Music 浅色建筑极简） */
+  /* 瓷白（默认） */
   :root, [data-theme="porcelain"] {
     --bg: #f5f5f7;
     --bg-grad: radial-gradient(ellipse 80% 420px at 50% -120px, rgba(255, 255, 255, 0.95), transparent);
@@ -62,7 +60,7 @@
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* 2. 流光（冷银晴空扁平质感，与瓷白同等利落） */
+  /* 流光 */
   [data-theme="glass"] {
     --bg: #eef2f8;
     --bg-grad: radial-gradient(ellipse 85% 460px at 50% -140px, rgba(255, 255, 255, 0.9), transparent);
@@ -90,7 +88,7 @@
     --chip-active-fg: #ffffff;
   }
 
-  /* 3. 素笺（宣纸书房暖调） */
+  /* 素笺 */
   [data-theme="paper"] {
     --bg: #f1ebe0;
     --bg-grad: radial-gradient(ellipse 80% 420px at 50% -120px, rgba(255, 251, 241, 0.8), transparent);
@@ -118,7 +116,7 @@
     --chip-active-fg: #faf6ee;
   }
 
-  /* 4. 暗夜（Apple Music 暗色纯黑质感） */
+  /* 暗夜 */
   [data-theme="obsidian"] {
     --bg: #0a0a0c;
     --bg-grad: radial-gradient(ellipse 85% 420px at 50% -140px, rgba(80, 76, 94, 0.16), transparent);
@@ -147,7 +145,7 @@
     --danger: #f87171;
   }
 
-  /* 5. 暮蓝（北欧深岩蓝灰） */
+  /* 暮蓝 */
   [data-theme="slate"] {
     --bg: #0b1018;
     --bg-grad: radial-gradient(ellipse 85% 420px at 50% -140px, rgba(83, 115, 155, 0.18), transparent);
@@ -231,7 +229,6 @@
 
   svg { display: block; flex-shrink: 0; }
 
-  /* ================= 顶部大气品牌栏（顶端与画布无缝融合，滚动时浮现细腻毛玻璃） ================= */
   header {
     position: sticky;
     top: 0;
@@ -239,14 +236,12 @@
     padding-top: var(--safe-t);
     background: transparent;
     border-bottom: 1px solid transparent;
-    transition: background-color 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+    transition: background-color 0.22s ease, border-color 0.22s ease;
   }
   header.scrolled {
     background: var(--glass);
     background: color-mix(in srgb, var(--bg) 70%, transparent);
     border-bottom-color: var(--line);
-    -webkit-backdrop-filter: blur(18px) saturate(140%);
-    backdrop-filter: blur(18px) saturate(140%);
   }
   header.is-loading::after {
     content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: 38%;
@@ -350,7 +345,6 @@
 
 
 
-  /* ================= 宽敞编辑感主内容区 ================= */
   main {
     flex: 1;
     width: 100%;
@@ -427,7 +421,6 @@
     font-weight: 500;
   }
 
-  /* 舒展搜索与筛选栏 */
   .bar {
     display: flex;
     align-items: center;
@@ -487,7 +480,7 @@
     transition: background-color 0.15s, color 0.15s, border-color 0.15s, opacity 0.15s, transform 0.12s;
   }
   .btn:not(:disabled):active { transform: scale(0.97); }
-  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn:disabled { opacity: 0.38; cursor: not-allowed; }
   .btn-primary { background: var(--accent); color: var(--accent-fg); }
   .btn-primary:not(:disabled):hover { opacity: 0.92; }
   .btn-secondary { background: var(--card); color: var(--text); border-color: var(--line); }
@@ -501,7 +494,6 @@
   .btn-proxy::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); opacity: 0.55; }
   .btn-proxy.active::before { background: var(--accent); opacity: 1; }
 
-  /* 舒展胶囊分段按钮（支持桌面滚轮横向滚动、按住拖拽与左右翻页箭头） */
   .chips-wrap {
     position: relative;
     margin-bottom: 14px;
@@ -594,7 +586,7 @@
   .empty.is-err { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 54px 24px; }
   .err-ico { width: 38px; height: 38px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; }
 
-  @media (min-width: 800px) {
+  @media (min-width: 720px) {
     .list.grid-2 {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -603,7 +595,7 @@
     }
     .list.grid-2 > .row:nth-last-of-type(2)::after { opacity: 0; }
   }
-  @media (min-width: 1360px) {
+  @media (min-width: 1200px) {
     .list.grid-2 {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
@@ -772,7 +764,7 @@
     font-size: 15.5px;
   }
 
-  /* ================= 底部悬浮 Dock：宽屏单条合一 · 窄屏上下同宽同形双条 ================= */
+  /* 底部 Dock */
   .dock-wrap {
     position: fixed;
     left: 0;
@@ -796,7 +788,7 @@
     width: 100%;
     height: var(--bar-h);
     background: var(--card);
-    background: color-mix(in srgb, var(--card) 90%, transparent);
+    background: color-mix(in srgb, var(--card) 92%, transparent);
     border: 1px solid var(--line-strong);
     border-radius: 22px;
     box-shadow: var(--shadow-float);
@@ -853,7 +845,7 @@
     transition: transform 0.12s;
   }
   input[type="range"].muz-range:hover::-webkit-slider-thumb { transform: scale(1.2); }
-  input[type="range"].muz-range:disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
+  input[type="range"].muz-range:disabled { opacity: 0.38; cursor: not-allowed; pointer-events: none; }
 
   .player-row {
     /* 两行的高度不随音量控件和曲目信息的可用宽度变化。 */
@@ -924,7 +916,7 @@
   }
   .t-btn:hover { color: var(--text); background: var(--line); }
   .t-btn:active { transform: scale(0.92); }
-  .t-btn:disabled { opacity: 0.42; cursor: not-allowed; pointer-events: none; }
+  .t-btn:disabled { opacity: 0.38; cursor: not-allowed; pointer-events: none; }
   .t-btn.active { color: var(--accent); }
   .t-btn.t-btn-sm { width: 28px; height: 28px; flex-shrink: 0; }
   .t-btn.play-main {
@@ -1010,7 +1002,7 @@
       height: var(--bar-h);
       border-radius: 22px;
       background: var(--card);
-      background: color-mix(in srgb, var(--card) 90%, transparent);
+      background: color-mix(in srgb, var(--card) 92%, transparent);
       border: 1px solid var(--line-strong);
       box-shadow: var(--shadow-float);
     }
@@ -1062,7 +1054,7 @@
     #btnSleep { display: none; }
   }
 
-  /* ================= 沉浸式正在播放、同步歌词与队列浮层 ================= */
+  /* 正在播放与弹窗浮层 */
   .sheet-backdrop, .modal-backdrop {
     position: fixed; inset: 0; z-index: 40;
     display: flex; align-items: center; justify-content: center;
@@ -1273,7 +1265,7 @@
   }
   .np-tool-btn:not(:disabled):hover { background: var(--card-hover); color: var(--text); border-color: var(--line-strong); }
   .np-tool-btn:not(:disabled):active { transform: scale(0.97); }
-  .np-tool-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .np-tool-btn:disabled { opacity: 0.38; cursor: not-allowed; }
   .np-tool-btn.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; border-color: color-mix(in srgb, var(--accent) 32%, transparent); }
   .np-tool-ico { display: flex; align-items: center; justify-content: center; height: 18px; line-height: 1; }
   .np-tool-ico svg { width: 16px; height: 16px; }
@@ -2024,7 +2016,6 @@
 <script>
 (() => {
   'use strict';
-  /* ================= 双语自动检测（中文：众乐乐 / 非中文：Muziko） ================= */
   const qs = new URLSearchParams(location.search);
   let launchTab = (qs.get('tab') || '').toLowerCase();
   if (!/^(online|library|podcast|radio|mine)$/.test(launchTab)) launchTab = '';
@@ -2054,7 +2045,6 @@
   document.documentElement.lang = IS_ZH ? 'zh-CN' : 'en';
   document.title = BRAND_NAME;
 
-  /* ================= 主题引擎（支持自动跟随系统暗黑模式 + 5 套质感主题 + 联动 Favicon） ================= */
   const themeNames = IS_ZH
     ? { auto: '自动', porcelain: '瓷白', glass: '流光', paper: '素笺', obsidian: '暗夜', slate: '暮蓝' }
     : { auto: 'Auto', porcelain: 'Porcelain', glass: 'Mist', paper: 'Paper', obsidian: 'Obsidian', slate: 'Slate' };
@@ -3338,7 +3328,7 @@
       '</div>';
     row.querySelector('.row-title').textContent = item.title || item.file;
     row.querySelector('.row-sub').textContent = item._sub || item.artist || '';
-    if (vipTag) row.querySelector('.vip-pill').textContent = vipOn ? tr('已解锁', 'Unlocked') : vipTag;
+    if (vipTag) row.querySelector('.vip-pill').textContent = vipTag;
     if (badgeText) row.querySelector('.tag').textContent = badgeText;
     row.onclick = () => {
       if (isCurrentTrackItem(item)) {
@@ -3648,10 +3638,10 @@
     }
     box.innerHTML = '';
     const frag = document.createDocumentFragment();
-    const isSearch = state.onlineMode === 'search';
+    const isSearch = state.onlineMode === 'search', showBadge = isSearch && !state.onlineSource;
     list.forEach((t, i) => {
       t._sub = [t.artist, t.album, t.duration].filter(Boolean).join(' · ') || tr('音乐', 'Music');
-      frag.appendChild(buildTrackRow(t, i, list, srcNames[t.source] || (t.source ? t.source.toUpperCase() : ''), { insertNext: isSearch }));
+      frag.appendChild(buildTrackRow(t, i, list, showBadge ? (srcNames[t.source] || (t.source ? t.source.toUpperCase() : '')) : '', { insertNext: isSearch }));
     });
     box.appendChild(frag);
     if (state.onlineMode === 'search' && Array.isArray(state.searchIncomplete) && state.searchIncomplete.length) {
@@ -3762,7 +3752,7 @@
         const frag = document.createDocumentFragment();
         added.forEach((t, j) => {
           t._sub = [t.artist, t.album, t.duration].filter(Boolean).join(' · ') || tr('音乐', 'Music');
-          frag.appendChild(buildTrackRow(t, startIdx + j, state.boardTracks, srcNames[t.source] || (t.source ? t.source.toUpperCase() : '')));
+          frag.appendChild(buildTrackRow(t, startIdx + j, state.boardTracks, ''));
         });
         box.appendChild(frag);
       }
@@ -4093,13 +4083,13 @@
   function securePic(url) {
     return (location.protocol === 'https:' && /^http:\/\//i.test(url || '')) ? 'https://' + url.slice(7) : (url || '');
   }
-  function podcastFeedRow(f) {
+  function podcastFeedRow(f, showBadge) {
     const row = document.createElement('div');
     row.className = 'row';
     row.dataset.feedUrl = f.url || '';
     row.dataset.kind = 'podcast';
     const pic = resolvedPicUrl(securePic(f.pic));
-    const badge = trackBadge({ kind: 'podcast', source: f.source || state.podcastSourceFilter });
+    const badge = showBadge ? trackBadge({ kind: 'podcast', source: f.source || state.podcastSourceFilter }) : '';
     row.innerHTML =
       '<div class="row-art">' + (pic ? '<img loading="lazy" decoding="async" fetchpriority="low" alt="">' : coverFallbackSVG('podcast')) + '</div>' +
       '<div class="row-info"><div class="row-title"></div><div class="row-sub"></div></div>' +
@@ -4187,7 +4177,7 @@
       const prog = podcastEpisodeProgress(ep);
       const tip = podcastEpisodePlayed(ep) ? tr('已听', 'Played') : ((prog && prog.position > 5) ? (tr('续播 ', 'Resume ') + fmtTime(prog.position)) : '');
       ep._sub = [ep.artist, fmtPodcastDate(ep.pubDate), ep.duration, tip].filter(Boolean).join(' · ');
-      frag.appendChild(buildTrackRow(ep, i, list, trackBadge(ep)));
+      frag.appendChild(buildTrackRow(ep, i, list, ''));
     });
     box.appendChild(frag);
   }
@@ -4558,7 +4548,7 @@
       const tech = [r.codec, r.bitrate ? (r.bitrate + 'k') : ''].filter(Boolean).join(' ');
       const modeLabel = (r.directUrl && r.directUrl.startsWith('https://')) ? tr('HTTPS 直连', 'HTTPS Direct') : tr('实时直播流', 'Live Stream');
       r._sub = [r.category, tech, r.tags, modeLabel].filter(Boolean).join(' · ');
-      const row = buildTrackRow(r, i, list, trackBadge(r));
+      const row = buildTrackRow(r, i, list, '');
       if (searchQ) row.querySelector('.row-title').innerHTML = highlightPodcast(r.title || '', searchQ);
       frag.appendChild(row);
     });
@@ -4901,7 +4891,7 @@
           it._sub = [it.artist, it.duration].filter(Boolean).join(' · ') || tr('播客', 'Podcast');
           frag.appendChild(buildTrackRow(it, epIdx++, podEps, trackBadge(it)));
         } else if (it && it.url) {
-          frag.appendChild(podcastFeedRow({ id: it.id || '', name: it.name || it.title, category: it.category || '', url: it.url, pic: it.pic || '' }));
+          frag.appendChild(podcastFeedRow({ id: it.id || '', name: it.name || it.title, category: it.category || '', url: it.url, pic: it.pic || '' }, true));
         }
       });
       box.appendChild(frag);
