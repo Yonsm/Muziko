@@ -610,7 +610,7 @@ public extension MuzikoIconBtn where Glyph == Image {
     }
 }
 
-/// 经典三横线 + 右下角加号歌单图标（与 Web / Android 24×24 几何比例完全一致）
+/// 经典左上角加号 + 三横线歌单图标（与 Web / Android 24×24 几何比例完全一致，加号与横线分离）
 public struct PlaylistAddIcon: View {
     public var size: CGFloat = 14
     public init(size: CGFloat = 14) { self.size = size }
@@ -625,8 +625,8 @@ public struct PlaylistAddIcon: View {
                 p.move(to: CGPoint(x: ox + x1 * s, y: oy + y1 * s))
                 p.addLine(to: CGPoint(x: ox + x2 * s, y: oy + y2 * s))
             }
-            line(3, 6, 19, 6); line(3, 12, 19, 12); line(3, 18, 12, 18)
-            line(18, 14.5, 18, 21.5); line(14.5, 18, 21.5, 18)
+            line(6.5, 5.5, 6.5, 12.5); line(3, 9, 10, 9)
+            line(14, 6, 21, 6); line(14, 12, 21, 12); line(3, 18, 21, 18)
             ctx.stroke(p, with: .foreground, style: StrokeStyle(lineWidth: max(1.3, 2.0 * s), lineCap: .round, lineJoin: .round))
         }
         .frame(width: size, height: size)

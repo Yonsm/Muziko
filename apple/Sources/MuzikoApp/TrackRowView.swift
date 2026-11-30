@@ -215,8 +215,8 @@ public struct TrackRowView: View {
     private var artworkPlaceholder: some View {
         ZStack {
             pal.artBg
-            Text(String(format: "%02d", index + 1))
-                .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+            Image(systemName: track.placeholderSymbol)
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(pal.text3)
         }
     }

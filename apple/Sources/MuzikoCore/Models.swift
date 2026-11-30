@@ -32,6 +32,13 @@ public struct TrackItem: Identifiable, Codable, Hashable, Sendable {
     public var isDownloadable: Bool { kind == "online" && !source.isEmpty && !rid.isEmpty }
     public var localFile: String { kind == "library" && key.hasPrefix("library:") ? String(key.dropFirst(8)) : "" }
     public var displayCategory: String { category.isEmpty ? tr("电台", "Radio") : category }
+    public var placeholderSymbol: String {
+        switch kind {
+        case "podcast": return "mic.fill"
+        case "radio": return "dot.radiowaves.left.and.right"
+        default: return "music.note"
+        }
+    }
 
     public var subtitle: String {
         switch kind {

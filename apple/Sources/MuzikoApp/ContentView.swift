@@ -629,7 +629,7 @@ private struct OnlineMusicView: View {
             .padding(.vertical, 12)
         }
         .background(pal.bg.ignoresSafeArea())
-        .searchable(text: $query, prompt: "搜索歌曲或歌手")
+        .searchable(text: $query, prompt: tr("歌曲或歌手", "Song or artist"))
         .onSubmit(of: .search) {
             Task { await store.searchOnline(query: query) }
         }
@@ -822,7 +822,7 @@ private struct LocalLibraryView: View {
             .padding(.vertical, 12)
         }
         .background(pal.bg.ignoresSafeArea())
-        .searchable(text: $query, prompt: "筛选歌曲或歌手")
+        .searchable(text: $query, prompt: tr("歌曲或歌手，音源或天书", "Song, artist, or source"))
         .onSubmit(of: .search) {
             Task { if await store.loadLocalPage(reset: true, query: query) { query = "" } }
         }
@@ -1019,7 +1019,7 @@ private struct PodcastView: View {
             .padding(.vertical, 12)
         }
         .background(pal.bg.ignoresSafeArea())
-        .searchable(text: $discoverQuery, prompt: "搜索播客或粘贴订阅地址")
+        .searchable(text: $discoverQuery, prompt: tr("播客或网址", "Podcast or URL"))
         .onSubmit(of: .search) {
             let raw = discoverQuery
             guard !raw.isEmpty else { return }
@@ -1363,7 +1363,7 @@ private struct RadioView: View {
             .padding(.vertical, 12)
         }
         .background(pal.bg.ignoresSafeArea())
-        .searchable(text: $query, prompt: "搜索电台或粘贴电台地址")
+        .searchable(text: $query, prompt: tr("电台或网址", "Radio or URL"))
         .onSubmit(of: .search) {
             let raw = query
             guard !raw.isEmpty else { return }

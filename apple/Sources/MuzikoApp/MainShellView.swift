@@ -155,7 +155,7 @@ struct MainShellView: View {
             let bottomPad: CGFloat = isUnifiedDock ? 120 : 186
             #endif
             let isCompact = winW <= 430
-            let colCount = winW >= 720 ? 2 : 1
+            let colCount = winW >= 1360 ? 3 : (winW >= 800 ? 2 : 1)
             let hPad: CGFloat = isCompact ? 12 : 16
 
             ScrollViewReader { scrollProxy in
@@ -178,8 +178,7 @@ struct MainShellView: View {
                             }
                         }
                         .id("__top__")
-                        .frame(maxWidth: 1200, alignment: .leading)
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, hPad)
                         .padding(.top, 8)
                         .padding(.bottom, bottomPad)
@@ -203,7 +202,7 @@ struct MainShellView: View {
                             scrollProxy.scrollTo("__top__", anchor: .top)
                         }
                     }
-                    .frame(maxWidth: 1200)
+                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, hPad)
                     .padding(.bottom, 12)
                 }
@@ -468,23 +467,27 @@ struct MainShellView: View {
                         Text(tr("众乐乐", "Muziko"))
                             .font(.system(size: 20, weight: .bold))
                             .foregroundStyle(pal.text)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(tr("关于与设置", "About & Settings"))
 
-                if winW >= 720 {
+                if winW >= 800 {
                     Text(tr("世界大同 · 音律相融", "One world · One harmony"))
                         .font(.system(size: 13.5))
                         .foregroundStyle(pal.text3)
-                        .lineLimit(1).allowsHitTesting(false)
+                        .lineLimit(1)
+                        .layoutPriority(-1)
+                        .allowsHitTesting(false)
                 }
             }
 
             Spacer(minLength: winW <= 430 ? 6 : 12)
 
             headerActions(winW: winW)
+                .fixedSize(horizontal: true, vertical: false)
         }
         .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
         .padding(.horizontal, hPad)
@@ -935,7 +938,7 @@ struct MainShellView: View {
                 }
 
                 webSearchField(
-                    placeholder: tr("搜索歌曲或歌手", "Search songs or artists"),
+                    placeholder: tr("歌曲或歌手", "Song or artist"),
                     text: $onlineQuery,
                     history: store.searchHistory,
                     maxPopoverHeight: popMaxH,
@@ -1037,7 +1040,7 @@ struct MainShellView: View {
     // MARK: - Panel 2: 曲库 (Library)
 
     private func libraryPanel(colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             #if os(iOS)
             if isImportingAudio {
                 HStack(spacing: 10) {
@@ -1074,7 +1077,7 @@ struct MainShellView: View {
                 }
 
                 webSearchField(
-                    placeholder: tr("筛选歌曲或歌手", "Filter songs or artists"),
+                    placeholder: tr("歌曲或歌手，音源或天书", "Song, artist, or source"),
                     text: $localQueryInput,
                     maxPopoverHeight: popMaxH,
                     onSubmit: {
@@ -1238,7 +1241,7 @@ struct MainShellView: View {
                 }
 
                 webSearchField(
-                    placeholder: tr("搜索播客或粘贴订阅地址", "Search podcasts or paste feed URL"),
+                    placeholder: tr("播客或网址", "Podcast or URL"),
                     text: $podcastQuery,
                     history: store.podcastHistory,
                     maxPopoverHeight: popMaxH,
@@ -1355,14 +1358,14 @@ struct MainShellView: View {
                         if case .success(let img) = phase {
                             img.resizable().scaledToFill()
                         } else {
-                            Text(String(format: "%02d", index + 1))
-                                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                            Image(systemName: "mic.fill")
+                                .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(pal.text3)
                         }
                     }
                 } else {
-                    Text(String(format: "%02d", index + 1))
-                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(pal.text3)
                 }
             }
@@ -1474,7 +1477,7 @@ struct MainShellView: View {
                 }
 
                 webSearchField(
-                    placeholder: tr("搜索电台或粘贴电台地址", "Search radio or paste stream URL"),
+                    placeholder: tr("电台或网址", "Radio or URL"),
                     text: $radioQuery,
                     history: store.radioHistory,
                     maxPopoverHeight: popMaxH,
@@ -1561,7 +1564,7 @@ struct MainShellView: View {
     }
 
     private func minePanel(colCount: Int, isCompact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             ShellHScrollChips(pal: pal, scrollTarget: activeMineScrollID) {
                 segBar {
                     segButton(tr("最近播放", "Recent"), active: mineMode == .history) {
@@ -2224,7 +2227,7 @@ private struct DockPlayerConsole: View {
     private var dockCoverPlaceholder: some View {
         ZStack {
             pal.artBg
-            Image(systemName: "music.note")
+            Image(systemName: player.currentTrack?.placeholderSymbol ?? "music.note")
                 .font(.system(size: isCompact ? 13 : 15))
                 .foregroundStyle(pal.text3)
         }
@@ -2386,8 +2389,8 @@ private struct WebStyleTrackRow: View {
     private var artNumberFallback: some View {
         ZStack {
             pal.artBg
-            Text(String(format: "%02d", index + 1))
-                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+            Image(systemName: track.placeholderSymbol)
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(pal.text3)
         }
     }

@@ -277,7 +277,7 @@ public struct NowPlayingSheetView: View {
     private var artworkFallback: some View {
         ZStack {
             pal.artBg
-            Image(systemName: "music.note")
+            Image(systemName: player.currentTrack?.placeholderSymbol ?? "music.note")
                 .font(.system(size: 56, weight: .light))
                 .foregroundStyle(pal.text3)
         }
@@ -917,11 +917,11 @@ public struct NowPlayingSheetView: View {
                         if case .success(let img) = phase {
                             img.resizable().scaledToFill()
                         } else {
-                            queueArtFallback(index: idx)
+                            queueArtFallback(track: item)
                         }
                     }
                 } else {
-                    queueArtFallback(index: idx)
+                    queueArtFallback(track: item)
                 }
 
                 if active {
@@ -1014,11 +1014,11 @@ public struct NowPlayingSheetView: View {
         row
     }
 
-    private func queueArtFallback(index: Int) -> some View {
+    private func queueArtFallback(track: TrackItem) -> some View {
         ZStack {
             pal.artBg
-            Text(String(format: "%02d", index + 1))
-                .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+            Image(systemName: track.placeholderSymbol)
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(pal.text3)
         }
     }
