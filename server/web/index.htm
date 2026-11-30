@@ -1507,6 +1507,7 @@
     #aboutApiList .api-path { margin-top: 0; min-width: 0; text-align: right; }
   }
   .about-meta-card { background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+  @media (min-width: 560px) { #aboutKeyList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 18px; } #aboutKeyList .about-kv:nth-child(2) { border-top: 0; padding-top: 0; } }
   .about-kv { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); border-top: 1px solid var(--divider); padding-top: 7px; }
   .about-kv:first-child { border-top: 0; padding-top: 0; }
   .about-kv > span:first-child { white-space: nowrap; flex-shrink: 0; }
@@ -3582,9 +3583,10 @@
       }, true);
     };
     if (input) {
-      input.addEventListener('focus', show);
-      input.addEventListener('click', show);
-      input.addEventListener('input', () => { if (input.value) closeRegionPopover(); else show(); });
+      let hadVal = false;
+      input.addEventListener('pointerdown', () => { hadVal = !!input.value; });
+      input.addEventListener('click', () => { if (!hadVal) show(); hadVal = false; });
+      input.addEventListener('input', () => { if (input.value) closeRegionPopover(); });
     }
     const push = (q) => {
       const t = q || '';
@@ -3593,7 +3595,7 @@
       try { saveLocalValue(key, JSON.stringify(list)); } catch (_) {}
       closeRegionPopover();
     };
-    return { load, push };
+    return { load, push, show };
   }
   const SEARCH_HIST_KEY = 'search_hist';
   const searchHist = historyStore(SEARCH_HIST_KEY, 'searchInput', () => $('searchForm').dispatchEvent(new Event('submit', { cancelable: true })));
@@ -6514,14 +6516,14 @@
     }
     if ($('aboutKeyList')) {
       const keys = [
-        ['Space', tr('播放 / 暂停', 'Play / pause')],
-        ['← / →', tr('后退 / 前进 5 秒', 'Seek ±5s')],
-        ['↑ / ↓', tr('音量 ±5%', 'Volume ±5%')],
-        ['M', tr('静音', 'Mute')],
-        ['N / P', tr('下一首 / 上一首', 'Next / previous')],
-        ['L / Q', tr('歌词 / 队列', 'Lyrics / queue')],
-        ['/', tr('聚焦搜索', 'Focus search')],
-        ['Esc', tr('关闭浮层', 'Close overlay')],
+        ['Space', tr('播放 / 暂停', 'Play / Pause')],
+        ['← / →', tr('上首 / 下首', 'Prev / Next')],
+        ['Shift+←/→', tr('快退 / 快进', 'Seek - / +')],
+        ['Ctrl/⌘+↑↓ / M', tr('音量 / 静音', 'Volume / Mute')],
+        ['L / Q', tr('歌词 / 队列', 'Lyrics / Queue')],
+        ['Esc', tr('关闭 / 返回', 'Close / Back')],
+        ['F', tr('收藏曲目', 'Favorite')],
+        ['/', tr('聚焦搜索', 'Search')],
       ];
       $('aboutKeyList').innerHTML = keys.map(([k, v]) =>
         '<div class="about-kv"><span>' + htmlText(v) + '</span><b>' + htmlText(k) + '</b></div>').join('');
@@ -7063,28 +7065,49 @@
     return true;
   }
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { if (closeTopOverlay()) e.preventDefault(); return; }
-    if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-    // 模态框内的按键交给原生控件，避免全局快捷键穿透。
-    if (document.querySelector('.modal-backdrop.open')) return;
+    if (e.isComposing) return;
     const t = e.target || {};
+    if (e.key === 'Escape') {
+      if (closeTopOverlay()) { e.preventDefault(); return; }
+      if (state.activeTab === 'podcast' && state.podcastView === 'episodes') { leavePodcast(); e.preventDefault(); return; }
+      const exits = {
+        online: () => state.onlineMode !== 'board' && ($('searchInput').value = '', showCurrentBoard(), true),
+        library: () => $('localFilter')?.value && ($('localFilter').value = '', refreshLocal(), true),
+        podcast: () => state.podcastListMode === 'search' && ($('podcastDiscoverInput').value = '', searchPodcasts(''), true),
+        radio: () => state.radioListMode === 'search' && ($('radioFilter').value = '', searchRadios(''), true),
+      };
+      if (exits[state.activeTab]?.()) { if (t.blur) t.blur(); e.preventDefault(); }
+      return;
+    }
+    if (e.altKey || document.querySelector('.modal-backdrop.open')) return;
     const tag = (t.tagName || '').toUpperCase();
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable) return;
-    // 焦点在按钮/链接上时保留空格与回车的原生激活。
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.shiftKey) {
+      if (!IS_IOS && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); setVolumeUI(audio.volume + (e.key === 'ArrowUp' ? 0.05 : -0.05)); }
+      return;
+    }
+    if (e.shiftKey && !mod) {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const cur = currentTrack();
+        if (cur && !isLiveTrack(cur)) { e.preventDefault(); seekPlayback((audio.currentTime || 0) + (e.key === 'ArrowRight' ? 1 : -1) * (cur.kind === 'podcast' ? 15 : 5)); }
+      }
+      return;
+    }
+    if (mod || e.shiftKey || e.repeat) return;
     if ((tag === 'BUTTON' || tag === 'A') && (e.code === 'Space' || e.key === 'Enter')) return;
+    const sheetOpen = $('sheetBackdrop').classList.contains('open');
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
-    else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const cur = currentTrack(); seekBy((e.key === 'ArrowRight' ? 1 : -1) * (cur && cur.kind === 'podcast' ? 15 : 5)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setVolumeUI(+(audio.volume + 0.05).toFixed(2)); }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); setVolumeUI(+(audio.volume - 0.05).toFixed(2)); }
-    else if (e.key === 'm' || e.key === 'M') { setVolumeUI(audio.volume > 0 ? 0 : lastNonZeroVol); }
-    else if (e.key === 'n' || e.key === 'N') { playNext(false); }
-    else if (e.key === 'p' || e.key === 'P') { playPrev(); }
-    else if (e.key === 'l' || e.key === 'L') { $('sheetBackdrop').classList.contains('open') ? closeSheet() : openSheet('lyric'); }
-    else if (e.key === 'q' || e.key === 'Q') { $('sheetBackdrop').classList.contains('open') ? closeSheet() : openSheet('queue'); }
-    else if (e.key === '/') {
-      const map = { online: 'searchInput', library: 'localFilter', podcast: 'podcastDiscoverInput', radio: 'radioFilter' };
-      const el = $(map[state.activeTab] || 'searchInput');
-      if (el && el.offsetParent !== null) { e.preventDefault(); el.focus(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); playPrev(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); playNext(false); }
+    else if ((e.key === 'm' || e.key === 'M') && !IS_IOS) { setVolumeUI(audio.volume > 0 ? 0 : lastNonZeroVol); }
+    else if (e.key === 'f' || e.key === 'F') { toggleCurrentFav(); }
+    else if (e.key === 'l' || e.key === 'L' || e.key === 'q' || e.key === 'Q') {
+      const wantQ = e.key === 'q' || e.key === 'Q', inQ = $('sheetTabQueue').classList.contains('active');
+      if (sheetOpen && inQ === wantQ) closeSheet(); else openSheet(wantQ ? 'queue' : 'lyric');
+    } else if (e.key === '/' && !sheetOpen) {
+      const el = $({ online: 'searchInput', library: 'localFilter', podcast: 'podcastDiscoverInput', radio: 'radioFilter' }[state.activeTab]);
+      if (el && el.offsetParent !== null) { e.preventDefault(); el.focus(); ({ online: searchHist, podcast: podcastHist, radio: radioHist }[state.activeTab]?.show()); }
     }
   });
 
