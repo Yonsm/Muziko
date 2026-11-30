@@ -41,7 +41,6 @@ class VirtualList {
   bool on_mouse_leave();
   ListHitResult hit_test(float x, float y) const;
 
-  void set_scanning(bool scanning) { is_scanning_ = scanning; }
   void set_error(std::string msg) { error_msg_ = std::move(msg); }
   void set_empty_state(std::wstring msg, std::wstring action_label = L"") {
     empty_msg_ = std::move(msg);
@@ -75,7 +74,6 @@ class VirtualList {
   int hover_idx_ = -1;
   bool hover_fav_ = false;
   bool hover_more_ = false;
-  bool is_scanning_ = false;
   std::string error_msg_;
   std::wstring empty_msg_ = L"暂无曲目";
   std::wstring empty_action_label_;

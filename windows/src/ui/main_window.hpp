@@ -78,7 +78,6 @@ class MainWindow {
                           int* max_start_out = nullptr, int* visible_rows_out = nullptr);
 
   void bootstrap_health();
-  void switch_to_builtin_core();
   void clear_remote_caches();
   void note_remote_error(const std::string& err);
   void switch_tab(MainTab tab);
@@ -170,9 +169,19 @@ class MainWindow {
   bool local_has_more_ = false;
   bool local_loading_more_ = false;
   bool local_scanning_ = false;
+  uint64_t scan_bar_delay_ms_ = 0;
   uint64_t scan_bar_since_ms_ = 0;
   uint64_t scan_bar_hide_ms_ = 0;
   uint64_t next_scan_poll_ms_ = 0;
+  MainTab tab_loading_tab_ = MainTab::Mine;
+  uint64_t tab_loading_since_ms_ = 0;
+  D2D1_RECT_F slow_cancel_rc_{};
+  Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> sweep_brush_;
+  bool tab_bar_active(uint64_t now) const { return (active_tab_ == MainTab::Library && local_scanning_) || (tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_) || now < scan_bar_hide_ms_; }
+  void set_tab_loading(MainTab tab, bool on) {
+    if (on) { tab_loading_tab_ = tab; tab_loading_since_ms_ = GetTickCount64(); sync_scan_bar(true); }
+    else if (tab == tab_loading_tab_) { tab_loading_since_ms_ = 0; sync_scan_bar(false); }
+  }
   int board_offset_ = 0;
   bool board_has_more_ = false;
   bool board_loading_more_ = false;
@@ -184,8 +193,6 @@ class MainWindow {
   bool boot_bar_timer_active_ = false;
   uint64_t boot_started_ms_ = 0;
   std::string remote_offline_err_;
-  D2D1_RECT_F offline_retry_rc_{};
-  D2D1_RECT_F offline_local_rc_{};
   int64_t launched_at_unix_ = 0;
   std::string toast_msg_;
   bool toast_err_ = false;

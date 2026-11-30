@@ -165,26 +165,6 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
 
   dc->PushAxisAlignedClip(bounds_, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
-  if (is_scanning_) {
-    float total_w = bounds_.right - bounds_.left;
-    float bar_w = (std::max)(80.0f, total_w * 0.38f);
-    float phase = static_cast<float>(GetTickCount64() % 1150) / 1150.0f;
-    float eased = 0.5f - 0.5f * std::cos(phase * 3.14159265f);
-    float x0 = bounds_.left - bar_w + (total_w + bar_w) * eased;
-    D2D1_GRADIENT_STOP stops[3] = {
-        {0.0f, D2D1::ColorF(theme.accent.r, theme.accent.g, theme.accent.b, 0.0f)},
-        {0.5f, theme.accent},
-        {1.0f, D2D1::ColorF(theme.accent.r, theme.accent.g, theme.accent.b, 0.0f)},
-    };
-    Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> stop_col;
-    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> grad_brush;
-    if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 3, stop_col.GetAddressOf())) &&
-        SUCCEEDED(dc->CreateLinearGradientBrush(
-            D2D1::LinearGradientBrushProperties(D2D1::Point2F(x0, bounds_.top), D2D1::Point2F(x0 + bar_w, bounds_.top)),
-            stop_col.Get(), grad_brush.GetAddressOf()))) {
-      dc->FillRectangle(D2D1::RectF(x0, bounds_.top, x0 + bar_w, bounds_.top + 2.0f), grad_brush.Get());
-    }
-  }
   if (items_.empty()) {
     empty_action_rc_ = {};
     std::wstring empty_w = error_msg_.empty() ? (empty_msg_.empty() ? L"暂无曲目" : empty_msg_) : utf8_to_wide(error_msg_);

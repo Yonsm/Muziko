@@ -312,8 +312,11 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
       if (wp == kTimerPlayback) {
         player_.tick();
-        if (boot_connecting_ && !boot_bar_timer_active_ && GetTickCount64() - boot_started_ms_ >= 3000) {
-          boot_bar_timer_active_ = true;
+        uint64_t now = GetTickCount64();
+        bool boot_due = boot_connecting_ && !boot_bar_timer_active_ && now - boot_started_ms_ >= 1000;
+        bool tab_due = scan_bar_delay_ms_ > 0 && !scan_bar_since_ms_ && now >= scan_bar_delay_ms_;
+        if (boot_due || tab_due) {
+          if (boot_due) boot_bar_timer_active_ = true;
           SetTimer(hwnd_, kTimerRescan, 32, nullptr);
           invalidate(false);
         }
@@ -340,10 +343,11 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           next_scan_poll_ms_ = now + 800;
           load_library(search_query_, local_dir_filter_);
         }
-        bool show_boot = boot_connecting_ && now - boot_started_ms_ >= 3000;
-        if (show_boot || now < scan_bar_hide_ms_) {
-          if (show_boot || active_tab_ == MainTab::Library) invalidate(false);
-        } else if (!local_scanning_) {
+        bool show_boot = boot_connecting_ && now - boot_started_ms_ >= 1000;
+        bool need_anim = show_boot || (tab_bar_active(now) && ((scan_bar_delay_ms_ > 0 && now >= scan_bar_delay_ms_) || now < scan_bar_hide_ms_ || (tab_loading_since_ms_ > 0 && now - tab_loading_since_ms_ >= 5000)));
+        if (need_anim) {
+          invalidate(false);
+        } else if (!local_scanning_ && !boot_connecting_ && tab_loading_since_ms_ == 0 && scan_bar_delay_ms_ == 0 && now >= scan_bar_hide_ms_) {
           boot_bar_timer_active_ = false;
           KillTimer(hwnd_, kTimerRescan);
           invalidate(false);
@@ -453,6 +457,7 @@ void MainWindow::on_create() {
   if (core_ok) {
     user_store_.load();
     theme_ = resolve_theme(user_store_.theme);
+    sweep_brush_.Reset();
   } else {
     show_toast(err, true);
     std::wstring werr = utf8_to_wide(err);
@@ -586,24 +591,6 @@ void MainWindow::bootstrap_health() {
   });
 }
 
-void MainWindow::switch_to_builtin_core() {
-  run_bg_task([this]() -> std::function<void()> {
-    MuzikoClient cli;
-    std::string err;
-    bool ok = cli.set_remote("", err);
-    return [this, ok, err]() {
-      if (!ok) { show_toast(err.empty() ? "切换失败" : err, true); return; }
-      remote_offline_err_.clear();
-      summary_.remote_url.clear();
-      summary_.remote_web_url.clear();
-      summary_.remote_error.clear();
-      clear_remote_caches();
-      layout();
-      bootstrap_health();
-      show_toast("已切回内置核心", false);
-    };
-  });
-}
 
 void MainWindow::drain_app_messages() {
   MSG msg{};
@@ -698,12 +685,11 @@ void MainWindow::layout() {
   float w = d2d_.dip_width();
   float h = d2d_.dip_height();
   float top_bar_h = 54.0f;
-  float chip_bar_h = 38.0f;
-  float offline_h = remote_offline_err_.empty() ? 0.0f : 40.0f;
+  float chip_bar_h = get_chips().empty() ? 0.0f : 38.0f;
   float dock_h = DockBar::height_for_width(w);
-  float dock_top = std::max(top_bar_h + chip_bar_h + offline_h + 60.0f, h - dock_h);
+  float dock_top = std::max(top_bar_h + chip_bar_h + 60.0f, h - dock_h);
   dock_.set_bounds(D2D1::RectF(0.0f, dock_top, w, h));
-  list_.set_bounds(D2D1::RectF(10.0f, top_bar_h + chip_bar_h + offline_h, w - 10.0f, dock_top - 4.0f));
+  list_.set_bounds(D2D1::RectF(10.0f, top_bar_h + chip_bar_h, w - 10.0f, dock_top - 4.0f));
 }
 
 void MainWindow::invalidate(bool dirty_chips) {
@@ -714,7 +700,7 @@ void MainWindow::invalidate(bool dirty_chips) {
 void MainWindow::show_toast(const std::string& msg, bool is_error) {
   toast_msg_ = msg;
   toast_err_ = is_error;
-  toast_until_ms_ = static_cast<int64_t>(GetTickCount64()) + 3000;
+  toast_until_ms_ = static_cast<int64_t>(GetTickCount64()) + ((is_error || utf8_to_wide(msg).size() >= 20) ? 3500 : 2000);
   invalidate(false);
 }
 
@@ -1050,39 +1036,9 @@ void MainWindow::on_paint() {
   chip_max_scroll_ = std::max(0.0f, total_chip_w - 8.0f - (w - 36.0f));
   if (chip_scroll_x_ > chip_max_scroll_) chip_scroll_x_ = chip_max_scroll_;
 
-  // 远程服务断网横幅
-  if (!remote_offline_err_.empty()) {
-    D2D1_RECT_F brc{18.0f, 90.0f, w - 18.0f, 124.0f};
-    brush->SetColor(theme_.surface);
-    dc->FillRoundedRectangle(D2D1::RoundedRect(brc, 10.0f, 10.0f), brush);
-    brush->SetColor(theme_.border);
-    dc->DrawRoundedRectangle(D2D1::RoundedRect(brc, 10.0f, 10.0f), brush, 1.0f);
-    std::string host = summary_.remote_url;
-    if (host.rfind("https://", 0) == 0) host.erase(0, 8);
-    else if (host.rfind("http://", 0) == 0) host.erase(0, 7);
-    auto slash = host.find('/');
-    if (slash != std::string::npos) host.resize(slash);
-    if (host.empty()) host = "远程服务";
-    std::wstring msg = utf8_to_wide("无法连接远程服务（" + host + "）");
-    offline_local_rc_ = D2D1::RectF(brc.right - 80.0f, 95.0f, brc.right - 8.0f, 119.0f);
-    offline_retry_rc_ = D2D1::RectF(offline_local_rc_.left - 62.0f, 95.0f, offline_local_rc_.left - 6.0f, 119.0f);
-    brush->SetColor(theme_.text_secondary);
-    btn_fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-    dc->DrawText(msg.c_str(), static_cast<UINT32>(msg.size()), btn_fmt,
-                 D2D1::RectF(brc.left + 12.0f, brc.top, offline_retry_rc_.left - 8.0f, brc.bottom), brush);
-    btn_fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-    auto draw_pill = [&](const D2D1_RECT_F& r, const wchar_t* txt, bool primary) {
-      brush->SetColor(primary ? theme_.accent : theme_.bg);
-      dc->FillRoundedRectangle(D2D1::RoundedRect(r, 8.0f, 8.0f), brush);
-      if (!primary) { brush->SetColor(theme_.border); dc->DrawRoundedRectangle(D2D1::RoundedRect(r, 8.0f, 8.0f), brush, 1.0f); }
-      brush->SetColor(primary ? D2D1::ColorF(1.0f, 1.0f, 1.0f) : theme_.text_primary);
-      dc->DrawText(txt, static_cast<UINT32>(wcslen(txt)), btn_fmt, r, brush);
-    };
-    draw_pill(offline_retry_rc_, L"重试", true);
-    draw_pill(offline_local_rc_, L"切回内置", false);
-  }
 
   // 主体内容：播放/歌词覆盖层（宽屏左大封面+右歌词；窄屏点击封面↔歌词切换）或虚拟化曲目列表
+  slow_cancel_rc_ = {};
   if (overlay_ == OverlayMode::Lyrics) {
     D2D1_RECT_F rc = list_.bounds();
     float rc_w = rc.right - rc.left;
@@ -1105,10 +1061,7 @@ void MainWindow::on_paint() {
       if (bmp) {
         dc->DrawBitmap(bmp, cov_rc);
       } else {
-        brush->SetColor(theme_.surface);
-        dc->FillRoundedRectangle(D2D1::RoundedRect(cov_rc, 18.0f, 18.0f), brush);
-        brush->SetColor(theme_.border);
-        dc->DrawRoundedRectangle(D2D1::RoundedRect(cov_rc, 18.0f, 18.0f), brush, 1.0f);
+        draw_cover_placeholder(dc, brush, cov_rc, 18.0f, cur_tr ? cur_tr->kind : "", theme_, true);
       }
       std::wstring t_title = cur_tr ? utf8_to_wide(cur_tr->title) : L"未在播放";
       std::wstring t_sub = cur_tr ? utf8_to_wide(cur_tr->artist) : L"选择曲目、播客或电台开始聆听";
@@ -1153,22 +1106,47 @@ void MainWindow::on_paint() {
   } else {
     std::string active_key;
     if (auto cur = player_.current_track()) active_key = cur->canonical_key();
-    bool show_boot_bar = boot_connecting_ && (GetTickCount64() - boot_started_ms_ >= 3000);
-    list_.set_scanning(show_boot_bar || (active_tab_ == MainTab::Library && GetTickCount64() < scan_bar_hide_ms_));
+    uint64_t now_ms = GetTickCount64();
+    bool show_boot_bar = boot_connecting_ && (now_ms - boot_started_ms_ >= 1000);
+    bool show_sweep = (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_) || (now_ms < scan_bar_hide_ms_);
+    if (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_ && !scan_bar_since_ms_) scan_bar_since_ms_ = now_ms;
     list_.render(dc, dw, img_cache_, theme_, user_store_, active_key, &vips_);
+    if (show_boot_bar || (show_sweep && tab_bar_active(now_ms))) {
+      float bar_w = (std::max)(80.0f, w * 0.38f), eased = 0.5f - 0.5f * std::cos((static_cast<float>(now_ms % 1150) / 1150.0f) * 3.14159265f);
+      float x0 = -bar_w + (w + bar_w) * eased;
+      if (!sweep_brush_) {
+        D2D1_GRADIENT_STOP stops[3] = {{0.0f, D2D1::ColorF(theme_.accent.r, theme_.accent.g, theme_.accent.b, 0.0f)}, {0.5f, theme_.accent}, {1.0f, D2D1::ColorF(theme_.accent.r, theme_.accent.g, theme_.accent.b, 0.0f)}};
+        Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> sc;
+        if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 3, sc.GetAddressOf())))
+          dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0.0f, 52.0f}, {1.0f, 52.0f}), sc.Get(), sweep_brush_.GetAddressOf());
+      }
+      if (sweep_brush_) {
+        sweep_brush_->SetStartPoint({x0, 52.0f}); sweep_brush_->SetEndPoint({x0 + bar_w, 52.0f});
+        dc->FillRectangle(D2D1::RectF(x0, 52.0f, x0 + bar_w, 54.0f), sweep_brush_.Get());
+      }
+    }
+    if (toast_msg_.empty() && tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_ && now_ms - tab_loading_since_ms_ >= 5000) {
+      float x = w * 0.5f - 79.0f;
+      D2D1_RECT_F bar{x, 10.0f, x + 158.0f, 44.0f}, brc{x + 98.0f, 14.0f, x + 150.0f, 40.0f};
+      brush->SetColor(theme_.surface); dc->FillRoundedRectangle(D2D1::RoundedRect(bar, 17.0f, 17.0f), brush);
+      brush->SetColor(theme_.border); dc->DrawRoundedRectangle(D2D1::RoundedRect(bar, 17.0f, 17.0f), brush, 1.0f);
+      brush->SetColor(theme_.text_secondary); dc->DrawText(L"网络较慢", 4, btn_fmt, {x + 12.0f, 10.0f, x + 94.0f, 44.0f}, brush);
+      slow_cancel_rc_ = brc; brush->SetColor(theme_.surface_alt); dc->FillRoundedRectangle(D2D1::RoundedRect(brc, 13.0f, 13.0f), brush);
+      brush->SetColor(theme_.text_primary); dc->DrawText(L"取消", 2, btn_fmt, brc, brush);
+    }
   }
 
   // 底部合一 Dock
   dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_);
 
-  // Toast 提示条
+  // Toast 提示条（顶栏正中，按文案自适应宽度）
   if (!toast_msg_.empty()) {
-    D2D1_RECT_F trc{w * 0.5f - 190.0f, dock_.bounds().top - 44.0f,
-                    w * 0.5f + 190.0f, dock_.bounds().top - 10.0f};
+    std::wstring wt = utf8_to_wide(toast_msg_);
+    float tw = std::clamp(static_cast<float>(wt.size()) * 14.0f + 44.0f, 120.0f, std::min(520.0f, w - 40.0f));
+    D2D1_RECT_F trc{w * 0.5f - tw * 0.5f, 10.0f, w * 0.5f + tw * 0.5f, 44.0f};
     brush->SetColor(toast_err_ ? theme_.danger : theme_.text_primary);
     dc->FillRoundedRectangle(D2D1::RoundedRect(trc, 16.0f, 16.0f), brush);
     brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f));
-    std::wstring wt = utf8_to_wide(toast_msg_);
     dc->DrawText(wt.c_str(), static_cast<UINT32>(wt.size()), btn_fmt, trc, brush);
   }
 
@@ -1176,6 +1154,7 @@ void MainWindow::on_paint() {
   d2d_.end_draw(&recreated);
   if (recreated) {
     // 设备丢失并重建后，立即丢弃旧 GPU 位图与缓存画刷（保留 CPU 解码缓存）并重绘一帧
+    sweep_brush_.Reset();
     list_.reset_device_resources();
     dock_.reset_device_resources();
     img_cache_.sync_device(d2d_.dc(), d2d_.device_generation());
@@ -1241,6 +1220,11 @@ void MainWindow::on_mouse_wheel(short delta) {
 
 void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   float w = d2d_.dip_width();
+  if (slow_cancel_rc_.right > slow_cancel_rc_.left && dip_x >= slow_cancel_rc_.left && dip_x <= slow_cancel_rc_.right && dip_y >= slow_cancel_rc_.top && dip_y <= slow_cancel_rc_.bottom) {
+    ++req_gen_; set_tab_loading(active_tab_, false);
+    if (list_.items().empty()) list_.set_empty_state(L"已取消加载", L"");
+    invalidate(); return;
+  }
 
   // 顶部按钮点击
   if (dip_y >= 12.0f && dip_y <= 42.0f) {
@@ -1366,12 +1350,6 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     }
   }
 
-  // 远程服务断网横幅按钮点击
-  if (!remote_offline_err_.empty()) {
-    auto in_rc = [&](const D2D1_RECT_F& r) { return dip_x >= r.left && dip_x <= r.right && dip_y >= r.top && dip_y <= r.bottom; };
-    if (in_rc(offline_retry_rc_)) { bootstrap_health(); return; }
-    if (in_rc(offline_local_rc_)) { switch_to_builtin_core(); return; }
-  }
 
   // Dock 栏点击
   auto dhit = dock_.hit_test(dip_x, dip_y);
@@ -1511,13 +1489,18 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
 void MainWindow::sync_scan_bar(bool scanning) {
   uint64_t now = GetTickCount64();
   if (scanning) {
-    if (!scan_bar_since_ms_) scan_bar_since_ms_ = now;
-    scan_bar_hide_ms_ = UINT64_MAX;
-    SetTimer(hwnd_, kTimerRescan, 32, nullptr);
-  } else if (scan_bar_since_ms_) {
-    uint64_t elapsed = now - scan_bar_since_ms_;
-    scan_bar_hide_ms_ = now + (elapsed < 1000 ? 1000 - elapsed : 0);
-    scan_bar_since_ms_ = 0;
+    if (!scan_bar_since_ms_ && !scan_bar_delay_ms_) scan_bar_delay_ms_ = now + 1000;
+    scan_bar_hide_ms_ = 0;
+    if (scan_bar_since_ms_ || local_scanning_) SetTimer(hwnd_, kTimerRescan, 32, nullptr);
+  } else {
+    scan_bar_delay_ms_ = 0;
+    if (scan_bar_since_ms_) {
+      uint64_t elapsed = now - scan_bar_since_ms_;
+      scan_bar_hide_ms_ = now + (elapsed < 1000 ? 1000 - elapsed : 0);
+      scan_bar_since_ms_ = 0;
+    } else {
+      scan_bar_hide_ms_ = 0;
+    }
   }
   invalidate(false);
 }
@@ -1544,6 +1527,7 @@ void MainWindow::rescan_library() {
 void MainWindow::switch_tab(MainTab tab) {
   bool same_tab = active_tab_ == tab;
   active_tab_ = tab;
+  if (!same_tab && tab != tab_loading_tab_ && !(tab == MainTab::Library && local_scanning_)) scan_bar_hide_ms_ = 0;
   chips_cached_ = false;
   chip_scroll_x_ = 0.0f;
   overlay_ = OverlayMode::None;
@@ -1575,6 +1559,7 @@ void MainWindow::reload_current_tab() {
 
 void MainWindow::load_discover() {
   uint32_t gen = ++req_gen_;
+  set_tab_loading(MainTab::Discover, true);
   std::string q = search_query_;
   std::string src = active_online_source_;
   board_offset_ = 0;
@@ -1587,6 +1572,7 @@ void MainWindow::load_discover() {
       cli.search_online(src, q, 60, tracks, err);
       return [this, gen, tracks = std::move(tracks), err]() mutable {
         if (gen != req_gen_) return;
+        set_tab_loading(MainTab::Discover, false);
         if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
         list_.set_items(std::move(tracks));
         invalidate();
@@ -1609,6 +1595,7 @@ void MainWindow::load_discover() {
     return [this, gen, bds = std::move(boot.boards), bid, has_more = boot.has_more,
             tracks = std::move(boot.tracks), err]() mutable {
       if (gen != req_gen_) return;
+      set_tab_loading(MainTab::Discover, false);
       boards_ = std::move(bds);
       active_board_id_ = bid;
       board_offset_ = static_cast<int>(tracks.size());
@@ -1772,6 +1759,7 @@ void MainWindow::toggle_track_favorite(const TrackItem& t) {
 
 void MainWindow::load_podcast_episodes(const PodcastFeed& feed) {
   uint32_t gen = ++req_gen_;
+  set_tab_loading(MainTab::Podcast, true);
   std::string fid = feed.id;
   std::string furl = feed.url;
   run_bg_task([this, gen, fid, furl]() -> std::function<void()> {
@@ -1782,6 +1770,7 @@ void MainWindow::load_podcast_episodes(const PodcastFeed& feed) {
     cli.fetch_podcast_episodes(fid, furl, dummy, eps, err);
     return [this, gen, furl, eps = std::move(eps), err]() mutable {
       if (gen != req_gen_) return;
+      set_tab_loading(MainTab::Podcast, false);
       if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
       if (eps.empty() && err.empty()) {
         feeds_.erase(std::remove_if(feeds_.begin(), feeds_.end(), [&](const PodcastFeed& f) { return f.url == furl; }), feeds_.end());
@@ -1796,6 +1785,7 @@ void MainWindow::load_podcast_episodes(const PodcastFeed& feed) {
 
 void MainWindow::load_podcasts() {
   uint32_t gen = ++req_gen_;
+  set_tab_loading(MainTab::Podcast, true);
   bool is_public = summary_.feed_is_remote("podcast", user_store_.podcast_source);
   std::string genre = active_podcast_genre_;
   std::string country = user_store_.podcast_country;
@@ -1836,6 +1826,7 @@ void MainWindow::load_podcasts() {
         podcast_boards_ = std::move(bds);
         if (active_podcast_genre_.empty()) active_podcast_genre_ = podcast_boards_[0].id;
       }
+      set_tab_loading(MainTab::Podcast, false);
       feeds_ = std::move(fds);
       active_feed_id_ = fid;
       if (!err.empty()) note_remote_error(err);
@@ -1863,6 +1854,7 @@ void MainWindow::apply_radio_filter() {
 
 void MainWindow::load_radios() {
   uint32_t gen = ++req_gen_;
+  set_tab_loading(MainTab::Radio, true);
   std::string src = user_store_.radio_source;
   bool is_remote = summary_.feed_is_remote("radio", src);
   std::string radio_region_id = summary_.feed_region_id("radio");
@@ -1882,6 +1874,7 @@ void MainWindow::load_radios() {
       }
       return [this, gen, is_region, res = std::move(res), err]() mutable {
         if (gen != req_gen_) return;
+        set_tab_loading(MainTab::Radio, false);
         if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
         if (!res.boards.empty()) {
           radio_boards_ = std::move(res.boards);
@@ -1909,6 +1902,7 @@ void MainWindow::load_radios() {
     }
     return [this, gen, items = std::move(items), err]() mutable {
       if (gen != req_gen_) return;
+      set_tab_loading(MainTab::Radio, false);
       if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
       radio_all_stations_ = std::move(items);
       apply_radio_filter();
@@ -2201,6 +2195,7 @@ void MainWindow::on_command(WORD id) {
     user_store_.theme = names[id - kCmdThemeAuto];
     user_store_.save();
     theme_ = resolve_theme(user_store_.theme);
+    sweep_brush_.Reset();
     BOOL dark_bar = theme_.is_dark ? TRUE : FALSE;
     DwmSetWindowAttribute(hwnd_, 20, &dark_bar, sizeof(dark_bar));
     invalidate();
