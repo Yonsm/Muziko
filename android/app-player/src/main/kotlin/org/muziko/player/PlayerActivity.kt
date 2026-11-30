@@ -345,25 +345,15 @@ class PlayerActivity : Activity() {
     }
 
     private var lastListEngineSig: String = ""
-    private var lastQueueVer: Int = -1
-    private var queueKeySet: Set<String> = emptySet()
     private var lastMiniVisualSig: String = ""
     private var lastMiniPosSec: Int = -1
     private var lastMiniDurSec: Int = -2
-
-    private fun syncQueueKeys(eng: PlaybackEngine?): Boolean {
-        if (eng == null || eng.queueVersion == lastQueueVer) return false
-        lastQueueVer = eng.queueVersion
-        queueKeySet = eng.queue.mapTo(HashSet()) { it.key }
-        return true
-    }
 
     private val engineListener = object : PlaybackEngine.Listener {
         override fun onStateChanged() {
             updateMiniPlayer()
             val eng = playerService?.engine
-            syncQueueKeys(eng)
-            val listSig = "${eng?.currentTrack?.key.orEmpty()}|${eng?.queueVersion ?: -1}|${eng?.currentIndex ?: -1}"
+            val listSig = eng?.currentTrack?.key.orEmpty()
             if (listSig != lastListEngineSig) {
                 lastListEngineSig = listSig
                 trackAdapter.notifyDataSetChanged()
@@ -1492,7 +1482,15 @@ class PlayerActivity : Activity() {
         miniPlayBtn = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             isFocusable = true
-            setOnClickListener { playerService?.engine?.togglePlayPause() }
+            setOnClickListener {
+                val eng = playerService?.engine
+                if (eng?.currentTrack != null) {
+                    eng.togglePlayPause()
+                } else {
+                    val list = currentTabPlayableTracks()
+                    if (list.isNotEmpty()) playTracks(list, 0)
+                }
+            }
         }
         miniNextBtn = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
@@ -1785,15 +1783,8 @@ class PlayerActivity : Activity() {
                         showVipDialog()
                     }
                 }
-                addHeaderPill(tr("播放", "Play"), icon = MuzikoIcons.Kind.PLAY, accent = true, enabled = displayedTracks.isNotEmpty()) {
-                    playTracks(displayedTracks, 0)
-                }
             }
-            "library" -> {
-                addHeaderPill(tr("播放", "Play"), icon = MuzikoIcons.Kind.PLAY, accent = true, enabled = localTracks.isNotEmpty()) {
-                    playLocalFrom(0)
-                }
-            }
+            "library" -> {}
             "podcast" -> {
                 if (podcastInEpisodes) {
                     val feed = selectedPodcast
@@ -1810,16 +1801,9 @@ class PlayerActivity : Activity() {
                             renderPodcastTab()
                         }
                     }
-                    addHeaderPill(tr("播放", "Play"), icon = MuzikoIcons.Kind.PLAY, accent = true, enabled = displayedTracks.isNotEmpty()) {
-                        playTracks(displayedTracks, 0)
-                    }
                 }
             }
-            "radio" -> {
-                addHeaderPill(tr("播放", "Play"), icon = MuzikoIcons.Kind.PLAY, accent = true, enabled = displayedTracks.isNotEmpty()) {
-                    playTracks(displayedTracks, 0)
-                }
-            }
+            "radio" -> {}
             "mine" -> {
                 if (features.canWriteLibrary && mineMode != "podcasts" && mineMode != "radios" && displayedTracks.any { it.isDownloadable }) {
                     addHeaderPill(tr("下载", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
@@ -1841,11 +1825,16 @@ class PlayerActivity : Activity() {
                 addHeaderPill(tr("设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) {
                     showAboutDialog()
                 }
-                addHeaderPill(tr("播放", "Play"), icon = MuzikoIcons.Kind.PLAY, accent = true, enabled = displayedTracks.isNotEmpty()) {
-                    playTracks(displayedTracks, 0)
-                }
             }
         }
+        if (::miniPlayBtn.isInitialized) updateMiniPlayer()
+    }
+
+    private fun currentTabPlayableTracks(): List<TrackItem> = when (activeTab) {
+        "library" -> localTracks
+        "podcast" -> if (podcastInEpisodes) displayedTracks else emptyList()
+        "mine" -> if (showingMinePodcasts) podcastFavEpisodes else displayedTracks
+        else -> displayedTracks
     }
 
     private var slowLoadRunnable: Runnable? = null
@@ -3705,33 +3694,6 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun playLocalFrom(index: Int) {
-        val snapshot = localTracks.toList()
-        if (index !in snapshot.indices) return
-        val dirSnap = selectedLocalDir
-        val querySnap = localQueryText
-        val totalSnap = localTotal
-        val revSnap = localReqRev
-        val startOffset = maxOf(localRawOffset, snapshot.size)
-        playTracks(snapshot, index)
-        if (startOffset >= totalSnap) return
-        val eng = playerService?.engine ?: return
-        val sessionSeq = eng.playSeq
-        runIo {
-            var offset = startOffset
-            while (offset < totalSnap) {
-                if (eng.playSeq != sessionSeq || localReqRev != revSnap) break
-                val page = try {
-                    client.fetchLocalDetailed(dir = dirSnap, query = querySnap, offset = offset, limit = 200, includeDirs = false).tracks
-                } catch (_: Throwable) {
-                    break
-                }
-                if (page.isEmpty()) break
-                main.post { eng.appendQueue(page, sessionSeq) }
-                offset += page.size
-            }
-        }
-    }
 
     private fun recordSearchHistory(query: String) {
         userStore.recordSearch(query).onFailure {
@@ -4061,7 +4023,8 @@ class PlayerActivity : Activity() {
         miniBar.visibility = View.VISIBLE
         if (prevVis != View.VISIBLE) syncDockLayout()
         if (track == null) {
-            val idleSig = "idle|${th.id}"
+            val canPlay = currentTabPlayableTracks().isNotEmpty()
+            val idleSig = "idle|${th.id}|$canPlay"
             if (idleSig != lastMiniVisualSig) {
                 lastMiniVisualSig = idleSig; lastMiniPosSec = -1; lastMiniDurSec = -2
                 syncBreathing(miniPlayBtn, false)
@@ -4074,7 +4037,12 @@ class PlayerActivity : Activity() {
                 miniDurationTv.text = "00:00"
                 miniProgress.progress = 0
                 bindHeartIcon(miniFavBtn, false, th, sizeDp = 19)
+                miniFavBtn.isEnabled = false
+                miniFavBtn.alpha = 0.35f
                 miniPlayBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, th.accentFg, dp(17)))
+                miniPlayBtn.isEnabled = canPlay
+                miniPlayBtn.alpha = if (canPlay) 1f else 0.35f
+                miniPlayBtn.contentDescription = tr("播放当前列表", "Play current list")
                 ImageLoader.loadWithFallback("", miniCover, { MuzikoIcons.drawable(MuzikoIcons.Kind.LIBRARY, th.text3, dp(18)) })
             }
             return
@@ -4082,12 +4050,17 @@ class PlayerActivity : Activity() {
         val isFav = isTrackFavorited(track)
         val visualSig = "${track.key}|${track.pic}|${track.isLive}|${eng.isPlaying}|${eng.isBuffering}|$isFav|${th.id}"
         if (visualSig != lastMiniVisualSig) {
+            miniPlayBtn.isEnabled = true
+            miniPlayBtn.alpha = 1f
+            miniPlayBtn.contentDescription = tr("播放 / 暂停", "Play / Pause")
             lastMiniVisualSig = visualSig; lastMiniPosSec = -1; lastMiniDurSec = -2
             miniTitle.text = track.title
             miniSub.text = track.playerSubtitle
             miniSub.setTextColor(th.text2)
             miniLiveBadge.visibility = if (track.isLive) View.VISIBLE else View.GONE
             miniProgressRow.visibility = if (track.isLive) View.GONE else View.VISIBLE
+            miniFavBtn.isEnabled = true
+            miniFavBtn.alpha = 1f
             bindHeartIcon(miniFavBtn, isFav, th, sizeDp = 19)
             val showPause = eng.isPlaying || eng.isBuffering
             miniPlayBtn.setImageDrawable(
@@ -4125,16 +4098,13 @@ class PlayerActivity : Activity() {
         val subTv: TextView,
         val vipTv: TextView,
         val tagTv: TextView,
-        val favIv: ImageView,
         val qIv: ImageView,
-        val playIv: ImageView,
         val removeTv: TextView,
         var rowBgKey: Long = Long.MIN_VALUE,
         var coverBgKey: Int = Int.MIN_VALUE,
         var vipBgKey: Int = Int.MIN_VALUE,
         var tagBgKey: Int = Int.MIN_VALUE,
-        var qKey: Long = -1L,
-        var playKey: Long = -1L
+        var qColorKey: Int = Int.MIN_VALUE
     )
 
     private fun createTrackRowView(): LinearLayout {
@@ -4175,19 +4145,13 @@ class PlayerActivity : Activity() {
             visibility = View.GONE
         }
         row.addView(tagTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(4); rightMargin = dp(2) })
-        // 收藏矢量图标（避免系统把 ♥ 渲染成彩色 Emoji 红心）
-        val favIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER }
-        row.addView(favIv, LinearLayout.LayoutParams(dp(30), dp(30)))
-        // 加队列矢量图标（对齐 Web ＋ / ✓）
-        val qIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER }
+        // 下一首播放无状态 + 矢量图标
+        val qIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER; contentDescription = tr("下一首播放", "Play next") }
         row.addView(qIv, LinearLayout.LayoutParams(dp(30), dp(30)))
-        // 播放 ▶ / 播放中三柱频谱（对标 Web）
-        val playIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER }
-        row.addView(playIv, LinearLayout.LayoutParams(dp(30), dp(30)))
         // 自建歌单移出 ✕（默认隐藏）
         val removeTv = TextView(this).apply { text = "✕"; textSize = 13f; gravity = Gravity.CENTER; setPadding(dp(7), dp(6), dp(7), dp(6)); visibility = View.GONE }
         row.addView(removeTv)
-        row.tag = TrackRowHolder(cover, titleTv, subTv, vipTv, tagTv, favIv, qIv, playIv, removeTv)
+        row.tag = TrackRowHolder(cover, titleTv, subTv, vipTv, tagTv, qIv, removeTv)
         return row
     }
 
@@ -4199,15 +4163,11 @@ class PlayerActivity : Activity() {
         val subTv = h.subTv
         val vipTv = h.vipTv
         val tagTv = h.tagTv
-        val favIv = h.favIv
         val qIv = h.qIv
-        val playIv = h.playIv
         val removeTv = h.removeTv
 
         val eng = playerService?.engine
         val active = eng?.currentTrack?.key == item.key
-        val inQueue = queueKeySet.contains(item.key)
-        val fav = isTrackFavorited(item)
         val rowBg = if (active) th.accentSoft else th.card
         val rowBgKey = (rowBg.toLong() shl 32) or (th.accent.toLong() and 0xFFFFFFFFL)
         if (h.rowBgKey != rowBgKey) { h.rowBgKey = rowBgKey; row.background = focusableBg(rowBg, dp(14), th.accent) }
@@ -4253,38 +4213,16 @@ class PlayerActivity : Activity() {
             tagTv.visibility = View.GONE
         }
 
-        bindHeartIcon(favIv, fav, th, sizeDp = 17)
-        favIv.setOnClickListener { animatePop(favIv); toggleFavorite(item) }
-
-        val qColor = if (inQueue) th.accent else th.text3
-        val qKey = (if (inQueue) 1L else 0L) shl 32 or (qColor.toLong() and 0xFFFFFFFFL)
-        if (h.qKey != qKey) {
-            h.qKey = qKey
-            qIv.setImageDrawable(MuzikoIcons.drawable(if (inQueue) MuzikoIcons.Kind.CHECK else MuzikoIcons.Kind.PLUS, qColor, dp(15)))
+        if (h.qColorKey != th.text3) {
+            h.qColorKey = th.text3
+            qIv.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLUS, th.text3, dp(15)))
         }
-        qIv.contentDescription = if (inQueue) tr("移出队列", "Remove from queue") else tr("加入队列", "Add to queue")
         qIv.setOnClickListener {
             animatePop(qIv)
-            val added = playerService?.engine?.toggleQueueItem(item) ?: false
-            syncQueueKeys(playerService?.engine)
-            toast(if (added) tr("已加入队列：${item.title}", "Added to queue: ${item.title}") else tr("已移出队列：${item.title}", "Removed from queue: ${item.title}"))
-            trackAdapter.notifyDataSetChanged()
-            if (showingMinePodcasts) minePodcastAdapter.notifyDataSetChanged()
-        }
-
-        val isRowPlaying = active && (eng?.isPlaying == true || eng?.isBuffering == true)
-        val playKey = (if (isRowPlaying) 1L else 0L) shl 32 or ((if (active) th.accent else th.text3).toLong() and 0xFFFFFFFFL)
-        if (h.playKey != playKey) {
-            h.playKey = playKey
-            playIv.clearAnimation()
-            playIv.background = null
-            playIv.setImageDrawable(MuzikoIcons.drawable(if (isRowPlaying) MuzikoIcons.Kind.PLAYING_BARS else MuzikoIcons.Kind.PLAY, if (active) th.accent else th.text3, dp(15)))
-        }
-        playIv.setOnClickListener {
-            if (active) eng?.togglePlayPause()
-            else {
-                requestNotificationPermOnce()
-                eng?.playNowTopPriority(item)
+            when (playerService?.engine?.enqueueNext(item)) {
+                1 -> toast(tr("已加入队列：${item.title}", "Added to queue: ${item.title}"))
+                2 -> toast(tr("下一首播放：${item.title}", "Playing next: ${item.title}"))
+                0 -> toast(tr("当前正在播放：${item.title}", "Already playing: ${item.title}"))
             }
         }
 
@@ -5229,11 +5167,10 @@ class PlayerActivity : Activity() {
             if (idx < podcastFavEpisodes.size) {
                 val item = podcastFavEpisodes[idx]
                 val eng = playerService?.engine
-                if (eng?.currentTrack?.key == item.key && (eng.isPlaying || eng.isBuffering)) {
-                    openNowPlaying(initialPanel = 0)
+                if (eng?.currentTrack?.key == item.key) {
+                    if (eng.isPlaying || eng.isBuffering) openNowPlaying(initialPanel = 0) else eng.resume()
                 } else {
-                    requestNotificationPermOnce()
-                    eng?.playNowTopPriority(item)
+                    playTracks(podcastFavEpisodes, idx)
                 }
             } else {
                 val feed = displayedPodcastFeeds.getOrNull(idx - podcastFavEpisodes.size) ?: return
@@ -5246,13 +5183,13 @@ class PlayerActivity : Activity() {
         } else if (showingPodcastChannelList) {
             displayedPodcastFeeds.getOrNull(idx)?.let { enterPodcastChannel(it) }
         } else {
-            val item = if (activeTab == "library") localTracks.getOrNull(idx) else displayedTracks.getOrNull(idx)
+            val list = if (activeTab == "library") localTracks.toList() else displayedTracks
+            val item = list.getOrNull(idx)
             val eng = playerService?.engine
-            if (item != null && eng?.currentTrack?.key == item.key && (eng.isPlaying || eng.isBuffering)) {
-                openNowPlaying(initialPanel = 0)
+            if (item != null && eng?.currentTrack?.key == item.key) {
+                if (eng.isPlaying || eng.isBuffering) openNowPlaying(initialPanel = 0) else eng.resume()
             } else if (item != null) {
-                requestNotificationPermOnce()
-                eng?.playNowTopPriority(item)
+                playTracks(list, idx)
             }
         }
     }

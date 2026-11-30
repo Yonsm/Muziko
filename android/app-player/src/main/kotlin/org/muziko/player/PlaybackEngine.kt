@@ -269,43 +269,6 @@ class PlaybackEngine(context: Context) {
         playCurrent(stage = 0, resumeAtMs = resumeAtMs)
     }
 
-    /** 单曲置顶立即播放（对齐 Web/macOS）：保留已有队列，将目标移至队首并播放。 */
-    fun playNowTopPriority(track: TrackItem) {
-        val existing = queue.indexOfFirst { it.key == track.key }
-        if (existing == currentIndex && existing >= 0) {
-            togglePlayPause()
-            return
-        }
-        if (existing >= 0) {
-            queue.removeAt(existing)
-        }
-        queue.add(0, track)
-        currentIndex = 0
-        saveQueue()
-        consecutiveFailures = 0
-        playCurrent(stage = 0, resumeAtMs = 0)
-    }
-
-    /**
-     * 按需续齐队列：仅在会话序号仍匹配时向当前队列尾部去重追加后续分页曲目。
-     */
-    fun appendQueue(tracks: List<TrackItem>, expectedPlaySeq: Int): Int {
-        if (expectedPlaySeq != playSeq || tracks.isEmpty()) return 0
-        val existing = queue.mapTo(HashSet()) { it.key }
-        var added = 0
-        for (t in tracks) {
-            if (existing.add(t.key)) {
-                queue.add(t)
-                added++
-            }
-        }
-        if (added > 0) {
-            saveQueue()
-            notifyState()
-        }
-        return added
-    }
-
     fun playIndex(index: Int) {
         if (index !in queue.indices) return
         currentIndex = index
@@ -331,18 +294,25 @@ class PlaybackEngine(context: Context) {
         notifyState()
     }
 
-    fun toggleQueueItem(track: TrackItem): Boolean {
-        val idx = queue.indexOfFirst { it.key == track.key }
-        return if (idx >= 0) {
-            removeFromQueue(idx)
-            false
-        } else {
+    fun enqueueNext(track: TrackItem): Int {
+        if (queue.isEmpty()) {
             queue.add(track)
-            if (currentIndex < 0) currentIndex = 0
+            currentIndex = 0
             saveQueue()
             notifyState()
-            true
+            return 1
         }
+        val idx = queue.indexOfFirst { it.key == track.key }
+        if (idx == currentIndex) return 0
+        if (idx >= 0) {
+            queue.removeAt(idx)
+            if (idx < currentIndex) currentIndex--
+        }
+        val insertIdx = (currentIndex + 1).coerceIn(0, queue.size)
+        queue.add(insertIdx, track)
+        saveQueue()
+        notifyState()
+        return 2
     }
 
     fun removeFromQueue(index: Int) {

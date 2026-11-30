@@ -8,7 +8,7 @@ object MuzikoIcons {
 
     enum class Kind {
         DISCOVER, LIBRARY, PODCAST, RADIO, MINE,
-        PLAY, PAUSE, PLAYING_BARS, PREV, NEXT, HEART_OUTLINE, HEART_FILLED, FILTER, BRAND,
+        PLAY, PAUSE, PREV, NEXT, HEART_OUTLINE, HEART_FILLED, FILTER, BRAND,
         CROWN, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, CHECK, INFO, BACK,
         CLOSE, PLUS, QUEUE, MODE_LIST, MODE_SINGLE, MODE_SHUFFLE, MODE_ORDER, SPEED, SLEEP,
         PLAYLIST_ADD, DRAG_HANDLE, CLOCK
@@ -60,7 +60,6 @@ object MuzikoIcons {
                 Kind.FILTER -> { c.drawLine(3f, 6f, 21f, 6f, sp); c.drawLine(6f, 12f, 18f, 12f, sp); c.drawLine(10f, 18f, 14f, 18f, sp) }
                 Kind.PLAY -> c.drawPath(poly(8f, 5.2f, 19f, 12f, 8f, 18.8f, close = true), fp)
                 Kind.PAUSE -> { c.drawRoundRect(RectF(6.5f, 5.2f, 10.2f, 18.8f), 1.2f, 1.2f, fp); c.drawRoundRect(RectF(13.8f, 5.2f, 17.5f, 18.8f), 1.2f, 1.2f, fp) }
-                Kind.PLAYING_BARS -> { c.drawRoundRect(RectF(4f, 10f, 7.2f, 17f), 1.2f, 1.2f, fp); c.drawRoundRect(RectF(10.4f, 5f, 13.6f, 17f), 1.2f, 1.2f, fp); c.drawRoundRect(RectF(16.8f, 8f, 20f, 17f), 1.2f, 1.2f, fp) }
                 Kind.PREV -> { c.drawRoundRect(RectF(5.6f, 6f, 8f, 18f), 0.9f, 0.9f, fp); c.drawPath(poly(18.5f, 6f, 9.5f, 12f, 18.5f, 18f, close = true), fp) }
                 Kind.NEXT -> { c.drawPath(poly(5.5f, 6f, 14.5f, 12f, 5.5f, 18f, close = true), fp); c.drawRoundRect(RectF(16f, 6f, 18.4f, 18f), 0.9f, 0.9f, fp) }
                 Kind.BRAND -> {
