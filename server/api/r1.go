@@ -3,16 +3,20 @@
 package api
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"muziko/library"
 	"muziko/netx"
+	"muziko/service"
 	"muziko/source"
 )
 
@@ -20,10 +24,43 @@ func init() {
 	registerRoutePlugin("r1", func(s *Handler) {
 		s.mux.HandleFunc("GET /index.json", s.handleIndexJSON)
 		s.mux.HandleFunc("GET /online.json", s.handleOnlineJSON)
+		s.mux.HandleFunc("GET /api/lyric", s.handleR1Lyric)
 		if s.svc.Providers != nil {
 			s.mux.HandleFunc("GET /r/ping", s.handleRPing)
+			s.mux.HandleFunc("GET /r/", s.handleR1Redirect)
+			s.mux.HandleFunc("GET /api/search", s.handleR1Search)
+			s.mux.HandleFunc("GET /api/url", s.handleR1URL)
 		}
+	}, func(s *Handler) service.PluginSection {
+		eps := []service.PluginEndpoint{
+			{Name: "曲库电台索引", NameEn: "Library Index", Path: "/index.json"},
+			{Name: "在线随机曲池", NameEn: "Online Random", Path: "/online.json"},
+		}
+		if s.svc.Providers != nil {
+			eps = append(eps,
+				service.PluginEndpoint{Name: "惰性播放探针", NameEn: "Stream Probe", Path: "/r/ping"},
+				service.PluginEndpoint{Name: "在线聚合搜歌", NameEn: "Online Search", Path: "/api/search?q=%E6%99%B4%E5%A4%A9&limit=10"},
+				service.PluginEndpoint{Name: "在线歌词查询", NameEn: "Online Lyrics", Path: "/api/lyric?q=%E6%99%B4%E5%A4%A9"},
+				service.PluginEndpoint{Name: "在线直链解析", NameEn: "Resolve Track", Path: "/api/url?source={src}&rid={rid}"},
+				service.PluginEndpoint{Name: "惰性播放代理", NameEn: "Stream Proxy", Path: "/r/{src}/{rid}"},
+			)
+		} else {
+			eps = append(eps, service.PluginEndpoint{Name: "在线歌词查询", NameEn: "Online Lyrics", Path: "/api/lyric?q=%E6%99%B4%E5%A4%A9"})
+		}
+		return service.PluginSection{Title: "斐讯音箱", TitleEn: "Phicomm R1", Endpoints: eps}
 	})
+}
+
+type indexTrackItem struct {
+	Key    string `json:"key,omitempty"`
+	Src    string `json:"src"`
+	Title  string `json:"title"`
+	Artist string `json:"artist"`
+	Album  string `json:"album"`
+	Dir    string `json:"dir,omitempty"`
+	Pic    string `json:"pic,omitempty"`
+	File   string `json:"file"`
+	URL    string `json:"url"`
 }
 
 type indexRadioItem struct {
@@ -46,6 +83,19 @@ type indexResponse struct {
 	Radios      []indexRadioItem `json:"radios"`
 }
 
+type r1SearchItem struct {
+	Title       string `json:"title"`
+	Artist      string `json:"artist"`
+	Album       string `json:"album"`
+	Duration    string `json:"duration"`
+	Source      string `json:"source"`
+	RID         string `json:"rid"`
+	Pic         string `json:"pic,omitempty"`
+	VIPTag      string `json:"vipTag,omitempty"`
+	VIPPlayable bool   `json:"vipPlayable,omitempty"`
+	URL         string `json:"url"`
+}
+
 func allowGetOrHead(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method == http.MethodHead {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -61,6 +111,92 @@ func (s *Handler) handleRPing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "lazy": true, "v": 1})
+}
+
+func (s *Handler) handleR1Redirect(w http.ResponseWriter, r *http.Request) {
+	s.handleNetOnline(w, r, strings.TrimPrefix(r.URL.Path, "/r/"))
+}
+
+func (s *Handler) handleR1Search(w http.ResponseWriter, r *http.Request) {
+	q := cmp.Or(r.URL.Query().Get("q"), r.URL.Query().Get("k"))
+	if q == "" {
+		writeJSONError(w, http.StatusBadRequest, "缺少搜索关键词参数 q")
+		return
+	}
+	src := r.URL.Query().Get("source")
+	if strings.EqualFold(src, "all") {
+		src = ""
+	}
+	limit := 20
+	if rawLimit := cmp.Or(r.URL.Query().Get("limit"), r.URL.Query().Get("n")); rawLimit != "" {
+		if n, err := strconv.Atoi(rawLimit); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	tracks, errs, incomplete := s.svc.Search(r.Context(), src, q, limit)
+	list := make([]r1SearchItem, 0, len(tracks))
+	for _, t := range tracks {
+		list = append(list, r1SearchItem{
+			Title:       t.Title,
+			Artist:      t.Artist,
+			Album:       t.Album,
+			Duration:    t.Duration,
+			Source:      t.Source,
+			RID:         t.RID,
+			Pic:         t.Pic,
+			VIPTag:      t.VIPTag,
+			VIPPlayable: t.VIPPlayable,
+			URL:         fmt.Sprintf("/r/%s/%s", url.PathEscape(t.Source), url.PathEscape(t.RID)),
+		})
+	}
+	if incomplete == nil {
+		incomplete = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"total":             len(list),
+		"list":              list,
+		"errors":            errs,
+		"incompleteSources": incomplete,
+	})
+}
+
+func (s *Handler) handleR1URL(w http.ResponseWriter, r *http.Request) {
+	src := r.URL.Query().Get("source")
+	rid := r.URL.Query().Get("rid")
+	quality := cmp.Or(r.URL.Query().Get("quality"), r.URL.Query().Get("q"))
+	title := r.URL.Query().Get("title")
+	artist := r.URL.Query().Get("artist")
+	if src == "" || rid == "" {
+		writeJSONError(w, http.StatusBadRequest, "缺少 source 或 rid 参数")
+		return
+	}
+	directURL, err := s.resolveURL(r, src, rid, quality, title, artist, false)
+	if err != nil {
+		writeJSONError(w, onlineErrStatus(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"source": src, "rid": rid, "url": directURL})
+}
+
+func (s *Handler) handleR1Lyric(w http.ResponseWriter, r *http.Request) {
+	src := r.URL.Query().Get("source")
+	rid := r.URL.Query().Get("rid")
+	q := r.URL.Query().Get("q")
+	localFile := r.URL.Query().Get("file")
+	if src == "" && q == "" && localFile == "" {
+		writeJSONError(w, http.StatusBadRequest, "缺少 source/rid、q 或 file 参数")
+		return
+	}
+	lines, isLocal, err := s.svc.LyricLines(r.Context(), src, rid, q, localFile)
+	if err != nil || len(lines) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"source": src, "rid": rid, "lines": []service.LyricLine{}})
+		return
+	}
+	if isLocal {
+		writeJSON(w, http.StatusOK, map[string]any{"source": "library", "rid": localFile, "lines": lines})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"source": src, "rid": rid, "lines": lines})
 }
 
 // handleOnlineJSON 返回 R1「随机播放在线音乐」所需的在线曲库池（惰性 /r/<source>/<rid> 地址）。
@@ -86,8 +222,6 @@ func (s *Handler) handleOnlineJSON(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 固定按 100 条/榜拉取（复用 30m 缓存，总超时 4.5s 防拖垮 R1 15s 超时），过滤未解锁 VIP 曲目。
-	// n<=50 时优先查首榜（命中缓存可零延迟返回），不足或失败时再并发补拉后续 2 榜；n>50 直接并发拉 2 榜。
 	baseURL := requestBaseURL(r)
 	seen := make(map[string]struct{}, n)
 	tracks := make([]indexTrackItem, 0, n)
@@ -184,8 +318,8 @@ func (s *Handler) handleIndexJSON(w http.ResponseWriter, r *http.Request) {
 			Title:  t.Title,
 			Artist: t.Artist,
 			Album:  t.Album,
-			File:   "m/" + t.File,
-			URL:    baseURL + "/m/" + escapePathSegments(t.File),
+			File:   "lib/" + t.File,
+			URL:    baseURL + "/lib/" + escapePathSegments(t.File),
 		})
 	}
 
@@ -199,7 +333,7 @@ func (s *Handler) handleIndexJSON(w http.ResponseWriter, r *http.Request) {
 				Key:  "radio:" + encoded,
 				Src:  "radio",
 				Name: st.Name,
-				URL:  baseURL + "/radio/" + encoded,
+				URL:  baseURL + "/net/" + encoded,
 			})
 		}
 	}
