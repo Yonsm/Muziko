@@ -542,6 +542,11 @@ func (s *Service) Pic(ctx context.Context, src, rid, q string) (string, error) {
 	if err != nil || pic == "" {
 		return "", err
 	}
+	if src != "" && rid != "" {
+		if p, ok := s.Providers.Get(src); ok {
+			p.RememberPic(rid, pic)
+		}
+	}
 	if s.Cache != nil {
 		s.Cache.Set(key, []byte(pic), time.Hour)
 	}

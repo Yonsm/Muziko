@@ -524,3 +524,25 @@ func TestAppendMergeAndStubReorder(t *testing.T) {
 		t.Fatalf("空对象应清空全部动态音源，实际 raw=%s cfg=%+v", raw3, cfg3)
 	}
 }
+
+func TestOnlineProviderPicRaw(t *testing.T) {
+	var hits atomic.Int32
+	src := OnlineSource{En: "kw", Name: "酷我"}
+	src.Ops.Pic = &OpSpec{URL: "https://pic.example.invalid/pic?rid={rid}", Raw: true}
+	p := NewOnlineProvider(src, nil, "")
+	p.cli = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		hits.Add(1)
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader("  https://img.example.invalid/cover.jpg \n")),
+			Header:     make(http.Header),
+		}, nil
+	})}
+	got, err := p.Pic(context.Background(), "123")
+	if err != nil || got != "https://img.example.invalid/cover.jpg" {
+		t.Fatalf("raw 封面解析失败: got=%q err=%v", got, err)
+	}
+	if got2, err2 := p.Pic(context.Background(), "123"); err2 != nil || got2 != got || hits.Load() != 1 {
+		t.Fatalf("封面应命中内存缓存: got=%q err=%v hits=%d", got2, err2, hits.Load())
+	}
+}

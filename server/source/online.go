@@ -611,6 +611,26 @@ func (r *OnlineRegistry) PicByQuery(ctx context.Context, q string) (string, erro
 	return "", ErrNotFound
 }
 
+// FillCachedPics 仅对封面为空的曲目从内存封面缓存快速补齐封面。
+func (r *OnlineRegistry) FillCachedPics(tracks []Track) {
+	var lastSrc string
+	var lastProv *OnlineProvider
+	for i := range tracks {
+		if tracks[i].Pic != "" || tracks[i].Source == "" || tracks[i].RID == "" {
+			continue
+		}
+		if tracks[i].Source != lastSrc {
+			lastSrc = tracks[i].Source
+			lastProv, _ = r.Get(lastSrc)
+		}
+		if lastProv != nil {
+			if pic, ok := lastProv.LookupPic(tracks[i].RID); ok {
+				tracks[i].Pic = pic
+			}
+		}
+	}
+}
+
 // Boards 返回所有已注册榜单提供者的官方榜单列表。
 func (r *OnlineRegistry) Boards() []BoardInfo {
 	r.mu.RLock()

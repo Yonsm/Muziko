@@ -28,6 +28,7 @@ type OnlineProvider struct {
 	lastError   string
 	metaMap       map[string]Track
 	stateMap      map[string]map[string]any
+	picMap        map[string]string
 	initMu        sync.Mutex
 	initVars      map[string]any
 	initExp       time.Time
@@ -42,6 +43,7 @@ func NewOnlineProvider(src OnlineSource, rootHeaders map[string]string, cookie s
 		cli:         newSafeClient(),
 		metaMap:     make(map[string]Track),
 		stateMap:    make(map[string]map[string]any),
+		picMap:      make(map[string]string),
 		initVars:    make(map[string]any),
 	}
 	p.SetCookie(cookie)
@@ -365,6 +367,11 @@ func (p *OnlineProvider) mapTracks(data any, listPath string, fieldMap, stateMap
 		if pic != "" && !strings.HasPrefix(pic, "http://") && !strings.HasPrefix(pic, "https://") {
 			pic = ""
 		}
+		if pic == "" {
+			if cached, ok := p.LookupPic(rid); ok {
+				pic = cached
+			}
+		}
 		tr := Track{
 			Title:    title,
 			Artist:   EvalField(fieldMap["artist"], vars, item),
@@ -643,24 +650,57 @@ func (p *OnlineProvider) Lyric(ctx context.Context, rid string) (string, error) 
 	return lrc, nil
 }
 
+// LookupPic 优先从独立封面缓存查找，未命中时再回退查 metaMap 中的有效封面。
+func (p *OnlineProvider) LookupPic(rid string) (string, bool) {
+	if rid == "" {
+		return "", false
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if pic, ok := p.picMap[rid]; ok && isHTTPURL(pic) {
+		return pic, true
+	}
+	if meta, ok := p.metaMap[rid]; ok && isHTTPURL(meta.Pic) {
+		return meta.Pic, true
+	}
+	return "", false
+}
+
+// RememberPic 仅缓存 rid -> pic 映射，满容量时只清理 picMap，不污染或清空 metaMap/stateMap。
+func (p *OnlineProvider) RememberPic(rid, pic string) {
+	if rid == "" || !isHTTPURL(pic) {
+		return
+	}
+	p.mu.Lock()
+	if len(p.picMap) >= 1500 {
+		p.picMap = make(map[string]string)
+	}
+	p.picMap[rid] = pic
+	p.mu.Unlock()
+}
+
 func (p *OnlineProvider) Pic(ctx context.Context, rid string) (string, error) {
-	if meta, ok := p.LookupMeta(rid); ok && isHTTPURL(meta.Pic) {
-		return meta.Pic, nil
+	if pic, ok := p.LookupPic(rid); ok {
+		return pic, nil
 	}
 	op := p.src.Ops.Pic
-	if op == nil {
+	if op == nil || op.URL == "" {
 		return "", ErrNotFound
 	}
 	vars := p.makeVars(rid)
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
-	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
+	data, raw, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
 	if err != nil || !EvalOK(data, op.OK) {
 		return "", ErrNotFound
 	}
-	pic := EvalField(op.Pick, vars, data)
+	pic := raw
+	if !op.Raw {
+		pic = EvalField(op.Pick, vars, data)
+	}
 	if !isHTTPURL(pic) {
 		return "", ErrNotFound
 	}
+	p.RememberPic(rid, pic)
 	return pic, nil
 }
 
