@@ -4,7 +4,7 @@
 
 纯 SwiftUI + AVFoundation + MediaPlayer，零第三方依赖（支持扫码登录，iOS 另支持 `WKWebView` 可选会员网页授权），静态链接 Go C-ABI（`-tags no_svr -buildmode=c-archive`）：
 
-- **macOS 14.0+**：单窗口隐藏标题栏原生界面、中英双语（跟随系统语言，支持 `MUZIKO_LANG=en|zh`）、播放中关闭窗口后台驻留（点击 Dock 唤回，未播放时关闭即退出）及菜单栏快捷键（`Space`、`⌘←/→`、`⌘↑/↓`、`⌘R`）
+- **macOS 14.0+**：单窗口隐藏标题栏原生界面、中英双语（跟随系统语言，支持 `MUZIKO_LANG=en|zh`）、播放中关闭窗口后台驻留（点击 Dock 唤回，未播放时关闭即退出）及统一 8 组快捷键与菜单栏快捷键（`⌘,`、`⌘↑/↓`、`⌘F`、`⌘R`）
 - **iOS / iPadOS 16.0+**：后台音频播放、从「文件」导入本地音频（`iOSAudioImportService`）
 - **tvOS 16.0+**：焦点导航与 Siri Remote 遥控切歌
 
