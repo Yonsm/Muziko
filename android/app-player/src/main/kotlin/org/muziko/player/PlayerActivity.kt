@@ -2291,7 +2291,7 @@ class PlayerActivity : Activity() {
         cardsScroll.visibility = View.GONE
         chipsScroll.visibility = View.GONE
         chipsContainer.removeAllViews()
-        searchEt.hint = tr("歌曲或歌手，音源或天书", "Song, artist, or source")
+        searchEt.hint = tr("歌曲、歌手或音源", "Song, artist, or source")
         searchActionBtn.text = tr("搜索", "Search")
         val dirs = if (localDirs.isNotEmpty()) localDirs else localTracks.map { it.dir }.filter { it.isNotEmpty() }.distinct().sorted()
         val totalCount = if (localTotal > 0) localTotal else localTracks.size
