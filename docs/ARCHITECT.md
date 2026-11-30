@@ -126,7 +126,7 @@ flowchart TB
 ### 2. 如何增减音源与编译裁剪
 
 - **零编译增减/定制音源**：直接编辑 `<dataDir>/sources.json`（可通过 `include`/`import` 复用 `"builtin"` 或外部源）或在「曲库」搜索框粘贴自定义配置 URL、JSON 或天书（Base16384），即可增删改音源或调整页签顺序，无需重新编译。
-- **编译期裁剪**：仅保留 5 个正交构建标签——`no_sources`（剔除内置 `sources.json`）、`no_store`、`no_svr`、`no_web`、`no_r1`（例如 `(cd server && go build -tags "no_store,no_sources,no_r1" ./cmd/muziko)`）。音源配置语法详见 [音源配置](./SOURCE.md)，外部扩展与路由插件详见 [插件与扩展](./PLUGIN.md)。
+- **编译期裁剪**：仅保留 6 个正交构建标签——`no_sources`（剔除内置 `sources.json`）、`no_store`、`no_svr`、`no_web`、`no_r1`、`no_tls`（默认忽略上游 HTTPS 证书校验，用于老旧 32 位 Android TV 等根证书过期环境）（例如 `(cd server && go build -tags "no_store,no_sources,no_r1" ./cmd/muziko)`）。音源配置语法详见 [音源配置](./SOURCE.md)，外部扩展与路由插件详见 [插件与扩展](./PLUGIN.md)。
 
 ## 三、目录与模块边界
 
