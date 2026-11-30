@@ -1438,7 +1438,7 @@
     background: transparent; color: var(--text-2); font-size: 12px; font-weight: 550; cursor: pointer;
   }
   .qual-btn.active { background: var(--chip-active-bg); color: var(--chip-active-fg); }
-  .modal-backdrop { z-index: 55; padding: 18px; }
+  .modal-backdrop { z-index: 55; }
   .modal-box {
     width: 100%; max-width: 440px; background: var(--card); border: 1px solid var(--line-strong);
     border-radius: 24px; padding: 20px 22px; box-shadow: var(--shadow-float);
@@ -1457,7 +1457,7 @@
   .modal-btns .modal-btn-lead { margin-right: auto; }
   .modal-btns:empty { display: none; }
   .about-box {
-    max-width: 620px; width: min(620px, calc(100vw - 36px)); height: min(600px, 84vh);
+    width: 100%; max-width: 620px; height: min(600px, 84vh); padding: 18px 16px;
     display: flex; flex-direction: column; box-sizing: border-box;
   }
   .about-brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
@@ -1466,8 +1466,9 @@
   .about-tagline { font-size: 12.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .about-kv .theme-dots { padding: 4px 10px; box-shadow: none; background: var(--card); }
   .about-kv .t-dot { width: 17px; height: 17px; }
-  .about-settings-acts { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-  .about-act-sep { width: 1px; height: 14px; background: var(--line-strong); margin: 0 4px; flex-shrink: 0; }
+  .about-settings-acts { display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .about-settings-acts::-webkit-scrollbar { display: none; }
+  .about-settings-acts .btn-sm { padding: 0 8px; }
   @media (max-width: 479.98px) { .about-tagline { display: none; } }
   .header-actions { display: flex; align-items: center; }
   .header-actions .section-meta { display: none; }
@@ -1504,9 +1505,10 @@
     #aboutApiList .api-name { flex-shrink: 0; }
     #aboutApiList .api-path { margin-top: 0; min-width: 0; text-align: right; }
   }
-  .about-meta-card { background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
-  .about-kv { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12.5px; color: var(--text-2); border-top: 1px solid var(--divider); padding-top: 7px; }
+  .about-meta-card { background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .about-kv { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); border-top: 1px solid var(--divider); padding-top: 7px; }
   .about-kv:first-child { border-top: 0; padding-top: 0; }
+  .about-kv > span:first-child { white-space: nowrap; flex-shrink: 0; }
   .about-kv b { color: var(--text); font-weight: 620; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; word-break: break-all; }
   .about-kv a { color: var(--accent); font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-decoration: none; text-align: right; word-break: break-all; }
   .about-kv a:hover { text-decoration: underline; }
@@ -1979,25 +1981,20 @@
           <div class="about-kv">
             <span id="lblSettingData" data-en="User Data">用户数据</span>
             <div class="about-settings-acts">
-              <button type="button" class="btn btn-secondary btn-sm" id="btnUploadData" data-en="Sync">同步</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btnRestoreData" data-en="Restore">恢复</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnUploadData" data-en="Push">推送</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnRestoreData" data-en="Pull">拉取</button>
               <button type="button" class="btn btn-secondary btn-sm btn-danger" id="btnClearData" data-en="Clear">清除</button>
-              <span class="about-act-sep" aria-hidden="true"></span>
               <button type="button" class="btn btn-secondary btn-sm" id="btnImportData" data-en="Import">导入</button>
               <button type="button" class="btn btn-secondary btn-sm" id="btnExportData" data-en="Export">导出</button>
             </div>
           </div>
           <div class="about-kv">
             <span id="lblSettingCore" data-en="Core Service">核心服务</span>
-            <div class="about-settings-acts">
-              <b id="aboutCoreAddr"></b>
-            </div>
+            <b id="aboutCoreAddr"></b>
           </div>
           <div class="about-kv" id="settingProxyRow">
             <span id="lblSettingProxy" data-en="Server Proxy">服务代理</span>
-            <div class="about-settings-acts">
-              <button type="button" class="btn btn-secondary btn-sm btn-proxy" id="btnProxyToggle">关闭</button>
-            </div>
+            <button type="button" class="btn btn-secondary btn-sm btn-proxy" id="btnProxyToggle">关闭</button>
           </div>
         </div>
       </div>
@@ -5795,7 +5792,7 @@
   }
 
   async function uploadUserDataToServer() {
-    if (!window.confirm(tr('将本浏览器的全部数据（收藏、歌单、历史与设置）上传并覆盖服务端备份，继续？', 'Upload and overwrite the server backup with all local data?'))) return;
+    if (!window.confirm(tr('将本浏览器的全部数据（收藏、歌单、历史与设置）推送并覆盖服务端，继续？', 'Push and overwrite the server data with all local data?'))) return;
     try {
       const res = await fetch('/api/userdata', {
         method: 'PUT',
@@ -5804,14 +5801,14 @@
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || ('HTTP ' + res.status));
-      showToast(tr('已同步到服务端', 'Synced to server'));
+      showToast(tr('已推送到服务端', 'Pushed to server'));
     } catch (err) {
-      showToast(tr('同步失败：', 'Sync failed: ') + err.message, true);
+      showToast(tr('推送失败：', 'Push failed: ') + err.message, true);
     }
   }
 
   async function restoreUserDataFromServer() {
-    if (!window.confirm(tr('将从服务端拉取备份并覆盖本浏览器的全部收藏、歌单、历史与设置，继续？', 'Download server backup and replace all local data?'))) return;
+    if (!window.confirm(tr('将从服务端拉取数据并覆盖本浏览器的全部收藏、歌单、历史与设置，继续？', 'Pull server data and replace all local data?'))) return;
     try {
       const res = await fetch('/api/userdata', { headers: authHeaders() });
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -5821,10 +5818,10 @@
         return;
       }
       applyUserPayload(normalizeUserFile(raw));
-      showToast(tr('已从服务端恢复', 'Restored from server'));
+      showToast(tr('已从服务端拉取', 'Pulled from server'));
       setTimeout(() => location.reload(), 400);
     } catch (err) {
-      showToast(tr('恢复失败：', 'Restore failed: ') + err.message, true);
+      showToast(tr('拉取失败：', 'Pull failed: ') + err.message, true);
     }
   }
 
@@ -5854,7 +5851,7 @@
   function clearUserData() {
     if (!window.confirm(tr('将清除本浏览器的全部收藏、歌单、历史与设置，且不再自动从服务端导入，继续？', 'Clear all local favorites, playlists, history and settings without auto-restoring?'))) return;
     try {
-      applyUserPayload({});
+      applyUserPayload(state.activeTab ? { tab: state.activeTab } : {});
     } catch (err) {
       showToast(tr('清除失败：', 'Clear failed: ') + err.message, true);
       return;
