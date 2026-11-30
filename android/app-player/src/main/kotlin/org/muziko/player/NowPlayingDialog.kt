@@ -746,7 +746,7 @@ class NowPlayingDialog(
         if (h.rowBg != wantRowBg) { h.rowBg = wantRowBg; row.background = roundRect(wantRowBg, dp(12)) }
         row.alpha = if (position == dragQueueIdx) 0.28f else 1f
 
-        if (h.dragColor != th.text3) { h.dragColor = th.text3; h.dragIv.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.DRAG_HANDLE, th.text3, dp(15))) }
+        if (h.dragColor != th.text3) { h.dragColor = th.text3; h.dragIv.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.DRAG_HANDLE, th.text3, dp(16))) }
         h.dragIv.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
@@ -816,7 +816,8 @@ class NowPlayingDialog(
         }
 
         if (h.coverBg != th.cardHover) { h.coverBg = th.cardHover; h.cover.background = roundRect(th.cardHover, dp(10)) }
-        ImageLoader.loadWithFallback(item.pic, h.cover, { MuzikoIcons.drawable(MuzikoIcons.Kind.LIBRARY, th.text3, dp(18)) })
+        val fbKind = when (item.kind) { "podcast" -> MuzikoIcons.Kind.PODCAST; "radio" -> MuzikoIcons.Kind.RADIO; else -> MuzikoIcons.Kind.LIBRARY }
+        ImageLoader.loadWithFallback(item.pic, h.cover, { MuzikoIcons.drawable(fbKind, th.text3, dp(18)) })
 
         h.t1.text = item.title
         h.t1.setTextColor(if (active) th.accent else th.text)
@@ -944,7 +945,7 @@ class NowPlayingDialog(
         styleSegBtn(tabNowBtn, activePanel == 0, t)
         styleSegBtn(tabQueueBtn, activePanel == 1, t)
 
-        closeBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.CLOSE, t.text2, dp(16)))
+        closeBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.CLOSE, t.text2, dp(18)))
         closeBtn.background = focusRingBg(t.cardHover, dp(19), t.accent)
 
         coverBox.background = ctx.focusableBorderBg(t.cardHover, t.line, dp(22), t.accent)
@@ -955,9 +956,9 @@ class NowPlayingDialog(
         subtitleTv.setTextColor(t.text2)
         liveBadgeIcon.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.RADIO, t.accent, dp(14)))
         liveBadgeTv.setTextColor(t.accent)
-        downloadBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.DOWNLOAD, t.text3, dp(19)))
+        downloadBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.DOWNLOAD, t.text3, dp(18)))
         downloadBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), t.accent)
-        deleteBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.TRASH, t.text3, dp(19)))
+        deleteBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.TRASH, t.text3, dp(18)))
         deleteBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), t.accent)
         favBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), t.accent)
 
@@ -967,10 +968,10 @@ class NowPlayingDialog(
         elapsedTv.setTextColor(t.text3)
         durationTv.setTextColor(t.text3)
 
-        prevBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PREV, t.text2, dp(24)))
+        prevBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PREV, t.text2, dp(22)))
         prevBtn.background = focusRingBg(Color.TRANSPARENT, dp(24), t.accent)
         playPauseBtn.background = focusRingBg(t.accent, dp(26), t.text)
-        nextBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.NEXT, t.text2, dp(24)))
+        nextBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.NEXT, t.text2, dp(22)))
         nextBtn.background = focusRingBg(Color.TRANSPARENT, dp(24), t.accent)
 
         queueCountTv.setTextColor(t.text2)
@@ -1042,7 +1043,8 @@ class NowPlayingDialog(
                     rightMargin = dp(6)
                 })
             }
-            ImageLoader.loadWithFallback(t?.pic, coverImg, { MuzikoIcons.drawable(MuzikoIcons.Kind.LIBRARY, th.text3, dp(56)) }, highRes = true)
+            val coverFb = when (t?.kind) { "podcast" -> MuzikoIcons.Kind.PODCAST; "radio" -> MuzikoIcons.Kind.RADIO; else -> MuzikoIcons.Kind.LIBRARY }
+            ImageLoader.loadWithFallback(t?.pic, coverImg, { MuzikoIcons.drawable(coverFb, th.text3, dp(56)) }, highRes = true)
         }
 
         val fav = t != null && isFavorite(t)

@@ -1621,8 +1621,8 @@ class PlayerActivity : Activity() {
         }
         val miniPlayDp = 36
         miniPlayBtn.background = focusableBg(th.accent, dp(miniPlayDp / 2), th.text)
-        miniPrevBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PREV, th.text2, dp(19)))
-        miniNextBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.NEXT, th.text2, dp(19)))
+        miniPrevBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PREV, th.text2, dp(18)))
+        miniNextBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.NEXT, th.text2, dp(18)))
         miniQueueBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.QUEUE, th.text2, dp(18)))
         miniProgress.progressTintList = android.content.res.ColorStateList.valueOf(th.accent)
         miniProgress.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(th.line)
@@ -1814,7 +1814,7 @@ class PlayerActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
             background = bg
             compoundDrawablePadding = if (iconOnly) 0 else dp(5)
-            val leftD = icon?.let { MuzikoIcons.drawable(it, fg, dp(13)) }
+            val leftD = icon?.let { MuzikoIcons.drawable(it, fg, dp(14)) }
             val rightD = if (iconOnly) null else trailingIcon?.let { MuzikoIcons.drawable(it, if (accent) fg else th.text3, dp(12)) }
             setCompoundDrawablesWithIntrinsicBounds(leftD, null, rightD, null)
             setPadding(dp(if (iconOnly) 11 else 15), 0, dp(if (iconOnly) 11 else if (trailingIcon != null) 11 else 15), 0)
@@ -4168,8 +4168,8 @@ class PlayerActivity : Activity() {
                 PlayMode.ORDER -> MuzikoIcons.Kind.MODE_ORDER
                 PlayMode.LIST -> MuzikoIcons.Kind.MODE_LIST
             }
-            miniLoopBtn.setImageDrawable(MuzikoIcons.drawable(modeKind, if (mode != PlayMode.LIST) th.accent else th.text2, dp(17)))
-            miniSleepBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.SLEEP, if (sleepMins > 0) th.accent else th.text2, dp(17)))
+            miniLoopBtn.setImageDrawable(MuzikoIcons.drawable(modeKind, if (mode != PlayMode.LIST) th.accent else th.text2, dp(18)))
+            miniSleepBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.SLEEP, if (sleepMins > 0) th.accent else th.text2, dp(18)))
         }
         if (track == null) {
             val canPlay = currentTabPlayableTracks().isNotEmpty() || firstVisiblePodcastFeed() != null
@@ -4190,7 +4190,7 @@ class PlayerActivity : Activity() {
                 miniLyricBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.LYRICS, th.text2, dp(18)))
                 miniSpeedBtn.text = "1.0x"; miniSpeedBtn.setTextColor(th.text2)
                 syncLoopSleep()
-                miniPlayBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, th.accentFg, dp(17)))
+                miniPlayBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, th.accentFg, dp(18)))
                 miniPlayBtn.isEnabled = canPlay
                 miniPlayBtn.alpha = if (canPlay) 1f else 0.38f
                 miniPlayBtn.contentDescription = tr("播放当前列表", "Play current list")
@@ -4220,13 +4220,13 @@ class PlayerActivity : Activity() {
             miniLyricBtn.isEnabled = track.supportsLyrics
             miniLyricBtn.alpha = if (track.supportsLyrics) 1f else 0.38f
             miniLyricBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.LYRICS, if (hasLrc) th.accent else th.text2, dp(18)))
-            bindHeartIcon(miniFavBtn, isFav, th, sizeDp = 19)
+            bindHeartIcon(miniFavBtn, isFav, th, sizeDp = 18)
             val showPause = eng.isPlaying || eng.isBuffering
             miniPlayBtn.setImageDrawable(
                 MuzikoIcons.drawable(
                     if (showPause) MuzikoIcons.Kind.PAUSE else MuzikoIcons.Kind.PLAY,
                     th.accentFg,
-                    dp(17)
+                    dp(18)
                 )
             )
             syncBreathing(miniPlayBtn, eng.isBuffering)
