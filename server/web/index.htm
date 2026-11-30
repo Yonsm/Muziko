@@ -1048,7 +1048,6 @@
   }
   @media (min-width: 720px) and (max-width: 1023.98px) {
     .dock { padding: 9px 12px; }
-    .dock .vol-box, .dock .hide-sm { display: none !important; }
     .tab-btn { width: 52px; }
     .dock-sep { margin: 0 8px; }
   }
@@ -1058,9 +1057,6 @@
     .float-player .cover-wrap { width: 32px; height: 32px; border-radius: 9px; }
     .transport > .t-btn { width: 30px; height: 30px; }
     .transport > .play-main { width: 36px; height: 36px; }
-  }
-  @media (max-width: 350px) {
-    #btnSleep { display: none; }
   }
 
   /* 正在播放与弹窗浮层 */
@@ -1537,7 +1533,7 @@
   .toast.error { background: #dc2626; color: #fff; }
 
   @media (max-width: 719.98px) {
-    .vol-box, .hide-sm { display: none !important; }
+    .hide-sm { display: none !important; }
     .row-actions { --act-gap: 4px; }
     .row-actions .icon-btn { width: 30px; height: 30px; }
   }
@@ -1836,7 +1832,7 @@
           <button class="t-btn" id="btnDockFav" title="收藏" data-en-title="Favorite" disabled>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
           </button>
-          <button class="t-btn hide-sm" id="btnLoop" title="循环模式：列表循环" data-en-title="Loop mode: Repeat All">
+          <button class="t-btn" id="btnLoop" title="循环模式：列表循环" data-en-title="Loop mode: Repeat All">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
           </button>
           <button class="t-btn" id="btnPrev" title="上一首" data-en-title="Previous">
@@ -1849,7 +1845,7 @@
           <button class="t-btn" id="btnNext" title="下一首" data-en-title="Next">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
           </button>
-          <button class="t-btn text-pill hide-sm" id="btnSpeed" title="播放倍速" data-en-title="Playback speed">1.0x</button>
+          <button class="t-btn text-pill" id="btnSpeed" title="播放倍速" data-en-title="Playback speed">1.0x</button>
           <button class="t-btn" id="btnSleep" title="睡眠定时" data-en-title="Sleep timer">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 16.5A7.5 7.5 0 1 1 7.5 6a6 6 0 0 0 10.5 10.5ZM13 9.5h3l-3 3h3M16 3.5h4.5l-4.5 4.5h4.5"/></svg>
           </button>
@@ -3889,6 +3885,20 @@
     btn.onclick = (e) => { e.stopPropagation(); openRegionPopover(btn, options, current, onPick); };
   }
   const segObservedBars = new WeakSet();
+  // 播放条 4→10 自适应：常驻 ♡ ▶ ⏭ 队列，歌名保底 ~165px，其余 6 项按优先级与固有宽度顺次装入。
+  const dockRow = document.querySelector('.float-player .player-row');
+  const dockCtrls = [[$('btnLyric')], [$('btnPrev')], [$('btnLoop')], [$('btnSpeed'), 48], [$('btnSleep')], [document.querySelector('.dock .vol-box'), 106]];
+  let lastDockW = 0;
+  function layoutDock() {
+    const w = dockRow?.clientWidth || 0;
+    if (!w || w === lastDockW) return;
+    lastDockW = w;
+    let left = w - 385;
+    for (const [el, fw] of dockCtrls) if (el) { const c = fw || 38, ok = left >= c; el.style.display = ok ? '' : 'none'; left = ok ? left - c : -1; }
+  }
+  if (dockRow) (typeof ResizeObserver === 'function' ? new ResizeObserver(layoutDock).observe(dockRow) : addEventListener('resize', layoutDock));
+  layoutDock();
+
   const segResizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
     entries.forEach((e) => {
       const seg = e.target.querySelector('.source-seg[id]');
