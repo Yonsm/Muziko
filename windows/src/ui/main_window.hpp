@@ -37,7 +37,7 @@ class MainWindow {
 
  private:
   enum class OverlayMode { None, Lyrics, Queue };
-  enum class MineSubTab { Favorites, Podcasts, Radios, History, Playlists };
+  enum class MineSubTab { Favorites, Podcast, Radio, History, Playlists };
   struct ChipItem {
     std::wstring label;
     bool selected = false;
