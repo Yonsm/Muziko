@@ -710,10 +710,10 @@ class PlayerActivity : Activity() {
         nowPlayingDialog?.takeIf { it.isShowing }?.refresh()
     }
 
-    private fun applyImportedState() {
+    private fun applyImportedState(keepTab: Boolean = false) {
         currentThemePref = MuzikoTheme.loadPref(this)
         currentTheme = MuzikoTheme.resolve(this, currentThemePref)
-        activeTab = userStore.getTab()
+        if (!keepTab) activeTab = userStore.getTab()
         mineMode = userStore.getMineTab()
         selectedSource = userStore.getOnlineSource()
         podcastSourceMode = userStore.getPodcastSource()
@@ -2710,8 +2710,7 @@ class PlayerActivity : Activity() {
                 addView(settingPill(tr("清除", "Clear"), destructive = true) {
                     dialogRef?.dismiss()
                     confirmAndClearPersonalData()
-                })
-                addView(View(this@PlayerActivity).apply { setBackgroundColor(th.lineStrong) }, LinearLayout.LayoutParams(dp(1), dp(14)).apply { leftMargin = dp(6); rightMargin = dp(6) })
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
                 addView(settingPill(tr("导入", "Import")) {
                     dialogRef?.dismiss()
                     confirmAndStartImportBackup()
@@ -4720,12 +4719,16 @@ class PlayerActivity : Activity() {
     }
 
     private fun confirmAndClearPersonalData() = showConfirmDialog(
-        tr("清除数据", "Clear Data"), tr("确定清空本机所有收藏、最近播放、自建歌单和播放进度吗？此操作不可撤销。", "Clear all local favorites, history, playlists, and progress? This cannot be undone."), tr("清空", "Clear")
+        tr("清除数据", "Clear Data"), tr("确定清空本机所有收藏、历史、歌单、进度与设置吗？此操作不可撤销。", "Clear all local favorites, history, playlists, progress, and settings? This cannot be undone."), tr("清空", "Clear")
     ) {
+        playerService?.engine?.clearQueue()
         runIo {
             val res = userStore.clearAllData()
             main.post {
-                res.onSuccess { toast(tr("已清空本机个人数据", "Local data cleared")) }.onFailure { e -> toast(tr("清空失败：${e.message}", "Clear failed: ${e.message}"), isError = true) }
+                res.onSuccess {
+                    applyImportedState(keepTab = true)
+                    toast(tr("已清空本机数据", "Local data cleared"))
+                }.onFailure { e -> toast(tr("清空失败：${e.message}", "Clear failed: ${e.message}"), isError = true) }
             }
         }
     }
