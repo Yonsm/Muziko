@@ -356,27 +356,24 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			_, cli := h.getRemote()
-			var tempCli *http.Client
 			if cli == nil {
-				tempCli = netx.SafeHTTPClient(30*time.Second, 8, 0)
-				cli = tempCli
+				cli = newRemoteHTTPClient()
 			}
-			if _, err := service.InvokeRemote(ctx, cfg, cli, "health", []byte(`{}`), nil); err != nil {
-				if tempCli != nil {
-					tempCli.CloseIdleConnections()
-				}
+			if _, err := service.InvokeRemote(ctx, cfg, cli, "health", nil, nil); err != nil {
 				return nil, err
 			}
-			if tempCli != nil {
-				tempCli.CloseIdleConnections()
-			}
+			h.remoteMu.Lock()
+			h.remote = cfg
+			h.remoteClient = cli
+			h.remoteMu.Unlock()
+		} else {
+			h.setRemote(cfg)
 		}
-		h.setRemote(cfg)
 		service.SaveRemoteConfig(h.remoteFile, cfg)
 		if cfg.BaseURL == "" && h.svc.Library != nil && !h.svc.Library.Scanned() {
 			h.svc.Rescan()
 		}
-		return json.Marshal(map[string]any{"ok": true, "url": cfg.BaseURL, "webUrl": cfg.WebURL})
+		return json.Marshal(map[string]any{"ok": true, "url": cfg.BaseURL})
 	}
 
 	timeout := 30 * time.Second

@@ -3,84 +3,91 @@ package api
 import (
 	"crypto/subtle"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"muziko/config"
 )
 
-type authUserCtxKey struct{}
-
-func authUser(r *http.Request) string {
-	u, _ := r.Context().Value(authUserCtxKey{}).(string)
-	return u
+type authState struct {
+	token   string
+	isAdmin bool
 }
 
-func requireMainUser(w http.ResponseWriter, r *http.Request, msg string) bool {
-	if authUser(r) != "" {
-		writeJSONError(w, http.StatusForbidden, msg)
-		return false
+type authCtxKey struct{}
+
+func getAuth(r *http.Request) authState {
+	if a, ok := r.Context().Value(authCtxKey{}).(authState); ok {
+		return a
 	}
-	return true
+	return authState{isAdmin: true}
 }
 
-func matchPass(got, want string) bool {
-	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
-}
+func authToken(r *http.Request) string { return getAuth(r).token }
 
-func matchUserPage(p string, users map[string]string) (string, bool) {
-	if p == "/" || p == "/index.htm" {
-		return "", true
-	}
-	name := strings.Trim(p, "/")
-	_, ok := users[name]
-	return name, name != "" && !strings.Contains(name, "/") && ok
-}
+func isAdmin(r *http.Request) bool { return getAuth(r).isAdmin }
 
-func (s *Handler) checkAuth(r *http.Request, users map[string]string, pageUser string, isPage bool) (string, bool) {
-	if first, _, _ := strings.Cut(r.URL.RawQuery, "&"); isPage && first != "" && !strings.Contains(first, "=") {
-		pass, _ := url.QueryUnescape(first)
-		if want, ok := users[pageUser]; ok && matchPass(pass, want) {
-			return pageUser, true
-		}
-	}
-	if user, pass, ok := r.BasicAuth(); ok {
-		if want, exists := users[user]; exists && matchPass(pass, want) {
-			return user, true
-		}
-	}
-	if q := r.URL.Query().Get("auth"); q != "" {
-		u, p, ok := strings.Cut(q, ":")
-		if !ok {
-			u, p = "", q
-		}
-		if want, exists := users[u]; exists && matchPass(p, want) {
-			return u, true
-		}
-	}
-	return "", false
-}
-
-func (s *Handler) users() map[string]string {
+func (s *Handler) tokens() []string {
 	s.authMu.RLock()
 	if s.authRaw == s.cfg.Token {
-		u := s.authUsers
+		t := s.authTokens
 		s.authMu.RUnlock()
-		return u
+		return t
 	}
 	s.authMu.RUnlock()
-	u := config.ParseUsers(s.cfg.Token)
+	t := config.ParseTokens(s.cfg.Token)
 	s.authMu.Lock()
-	s.authRaw, s.authUsers = s.cfg.Token, u
+	s.authRaw, s.authTokens = s.cfg.Token, t
 	s.authMu.Unlock()
-	return u
+	return t
 }
 
-func isPublicPWAAsset(p string) bool {
+// matchPathToken 校验并剥离路径首段 /<token>；第 1 个配置的令牌为 admin，其余为只读成员。
+func matchPathToken(p string, tokens []string) (tok string, admin bool, rest string, ok bool) {
+	trimmed := strings.TrimPrefix(p, "/")
+	seg, tail, hasSlash := strings.Cut(trimmed, "/")
+	if seg == "" {
+		return "", false, "", false
+	}
+	matchedIdx := -1
+	for i, want := range tokens {
+		if subtle.ConstantTimeCompare([]byte(seg), []byte(want)) == 1 {
+			matchedIdx = i
+		}
+	}
+	if matchedIdx < 0 {
+		return "", false, "", false
+	}
+	if hasSlash {
+		rest = "/" + tail
+	} else {
+		rest = "/"
+	}
+	return seg, matchedIdx == 0, rest, true
+}
+
+// isPublicStaticAsset 放行不含敏感数据的 PWA 图标与 Service Worker 脚本（manifest 走 /<token>/manifest.webmanifest）。
+func isPublicStaticAsset(p string) bool {
 	switch p {
-	case "/manifest.webmanifest", "/sw.js", "/icon.svg", "/apple-touch-icon.png", "/icon-180.png", "/icon-512.png":
+	case "/sw.js", "/icon.svg", "/apple-touch-icon.png", "/icon-180.png", "/icon-512.png":
 		return true
 	default:
 		return false
 	}
+}
+
+// writeTokenGateHTML 为浏览器页面导航返回极简 401 访问令牌输入页（无 Cookie/无 Basic 弹窗），提交后直接跳转 /<token>。
+func writeTokenGateHTML(w http.ResponseWriter, invalid bool) {
+	msg := ""
+	if invalid {
+		msg = `<p style="color:#fa233b;margin:0 0 12px;font-size:13px">访问令牌无效，请重新输入</p>`
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusUnauthorized)
+	_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>众乐乐</title>` +
+		`<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,-apple-system,sans-serif;background:#f5f5f7;color:#1d1d1f}@media(prefers-color-scheme:dark){body{background:#111;color:#f5f5f7}input{background:#1c1c1e;color:#fff;border-color:#333}}form{width:min(320px,86vw);text-align:center}input{width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid #d2d2d7;border-radius:12px;font:inherit;outline:none}button{margin-top:12px;width:100%;padding:11px;border:0;border-radius:12px;background:#fa233b;color:#fff;font:600 15px system-ui,sans-serif;cursor:pointer}</style>` +
+		`<form onsubmit="event.preventDefault();var t=this.t.value.trim();if(t)location.href='/'+encodeURIComponent(t)">` +
+		`<h2 style="margin:0 0 14px;font-weight:600">众乐乐</h2>` + msg +
+		`<input name="t" type="password" placeholder="请输入访问令牌" autofocus autocomplete="current-password" required>` +
+		`<button type="submit">进入</button></form>`))
 }

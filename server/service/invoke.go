@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -20,13 +21,31 @@ import (
 // ErrForbidden 表示当前子用户无权执行该操作。
 var ErrForbidden = errors.New("仅主用户支持此操作")
 
+// PluginEndpoint 描述可选插件暴露的单条 HTTP 契约接口（供前端设置页动态渲染）。
+type PluginEndpoint struct {
+	Name   string `json:"name"`
+	NameEn string `json:"nameEn"`
+	Path   string `json:"path"`
+	Method string `json:"method,omitempty"`
+}
+
+// PluginSection 描述可选插件在设置页中独立的接口区块。
+type PluginSection struct {
+	Title     string           `json:"title"`
+	TitleEn   string           `json:"titleEn"`
+	Endpoints []PluginEndpoint `json:"endpoints"`
+}
+
 // InvokeOptions 控制 Service.Invoke 在本机 FFI 与远程 HTTP 两种传输下的差异行为。
 type InvokeOptions struct {
 	StartedAt      time.Time
 	BaseURL        string
-	User           string
+	DataFile       string
+	ExtraSources   []string
+	PluginSections []PluginSection
+	TLS            bool
 	TokenProtected bool
-	ReadOnlyUser   bool
+	ReadOnly       bool
 	WrapProxyURL   func(PlayResult) string
 	RemoteMedia    func(relSlash string) PlayResult
 	RemoteProxy    func(req PlayRequest, res PlayResult) string
@@ -40,7 +59,7 @@ func decodeInvokeArgs[T any](raw []byte) (T, error) {
 	return a, json.Unmarshal(raw, &a)
 }
 
-// Invoke 统一分发客户端操作（本机 FFI 与远程 POST /api/invoke 共用）。
+// Invoke 统一分发客户端操作（本机 FFI、Web 与远程 /rpc/{op} 共用）。
 func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts InvokeOptions) ([]byte, error) {
 	if opts.RemoteMedia != nil && strings.HasPrefix(op, "store_") {
 		return nil, fmt.Errorf("远程模式不支持 %s", op)
@@ -54,18 +73,29 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		if opts.RemoteMedia == nil && s.Library != nil {
 			root = s.Library.Root()
 		}
+		h := s.Health(config.Version, config.BuildTime, opts.StartedAt, a.Lang)
+		if len(opts.ExtraSources) > 0 {
+			h.Sources = append(h.Sources, opts.ExtraSources...)
+		}
 		resp := map[string]any{
-			"health": s.Health(config.Version, config.BuildTime, opts.StartedAt, a.Lang),
-			"root":   root,
+			"health":  h,
+			"service": "muziko",
+			"root":    root,
+		}
+		if opts.TLS {
+			resp["tls"] = true
 		}
 		if opts.BaseURL != "" {
 			resp["baseUrl"] = opts.BaseURL
 		}
-		if opts.User != "" {
-			resp["user"] = opts.User
+		if opts.ReadOnly {
+			resp["readOnly"] = true
 		}
 		if opts.TokenProtected {
 			resp["tokenProtected"] = true
+		}
+		if len(opts.PluginSections) > 0 {
+			resp["plugins"] = opts.PluginSections
 		}
 		return json.Marshal(resp)
 
@@ -178,7 +208,7 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			return nil, err
 		}
 		reloadSources := func(payload string) ([]byte, error) {
-			if opts.ReadOnlyUser {
+			if opts.ReadOnly {
 				return nil, ErrForbidden
 			}
 			h, err := s.ReloadSources(ctx, payload, a.Lang, opts.StartedAt)
@@ -204,7 +234,7 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		for i, t := range tracks {
 			items[i].Track = t
 			if t.HasCover {
-				items[i].Pic = "/api/library/pic?file=" + url.QueryEscape(t.File)
+				items[i].Pic = "/pic?file=" + url.QueryEscape(t.File)
 			}
 		}
 		root := ""
@@ -222,10 +252,14 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		})
 
 	case "vip":
-		return json.Marshal(map[string]any{"vips": s.VIPList()})
+		var active []string
+		if s.Providers != nil {
+			active = s.Providers.VIPCapabilities()
+		}
+		return json.Marshal(map[string]any{"vips": s.VIPList(), "active": active})
 
 	case "vip_save":
-		if opts.ReadOnlyUser {
+		if opts.ReadOnly {
 			return nil, ErrForbidden
 		}
 		a, err := decodeInvokeArgs[struct{ Platform, Cookie, Nickname string }](raw)
@@ -238,7 +272,7 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(map[string]any{"vip": s.VIPStatusOf(a.Platform), "vips": s.VIPList()})
 
 	case "vip_delete":
-		if opts.ReadOnlyUser {
+		if opts.ReadOnly {
 			return nil, ErrForbidden
 		}
 		a, err := decodeInvokeArgs[struct{ Platform string }](raw)
@@ -251,7 +285,7 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(map[string]any{"vips": s.VIPList()})
 
 	case "vip_qr_start":
-		if opts.ReadOnlyUser {
+		if opts.ReadOnly {
 			return nil, ErrForbidden
 		}
 		a, err := decodeInvokeArgs[struct{ Platform string }](raw)
@@ -265,7 +299,7 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(res)
 
 	case "vip_qr_poll":
-		if opts.ReadOnlyUser {
+		if opts.ReadOnly {
 			return nil, ErrForbidden
 		}
 		a, err := decodeInvokeArgs[struct{ Platform, ID string }](raw)
@@ -284,7 +318,7 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(out)
 
 	case "download":
-		if opts.ReadOnlyUser {
+		if opts.ReadOnly {
 			return nil, ErrForbidden
 		}
 		a, err := decodeInvokeArgs[DownloadRequest](raw)
@@ -298,13 +332,33 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(res)
 
 	case "rescan":
-		if opts.ReadOnlyUser {
+		if opts.ReadOnly {
 			return nil, ErrForbidden
 		}
-		return json.Marshal(map[string]bool{"started": s.Rescan()})
+		a, _ := decodeInvokeArgs[struct {
+			Sync bool `json:"sync"`
+		}](raw)
+		if a.Sync && s.Library != nil {
+			count, err := s.Library.ScanContext(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(map[string]any{"status": "ok", "started": true, "scanning": false, "libraryCount": count})
+		}
+		started := s.Rescan()
+		var count int
+		var scanning bool
+		if s.Library != nil {
+			count, scanning, _ = s.Library.Status()
+		}
+		status := "ok"
+		if scanning {
+			status = "scanning"
+		}
+		return json.Marshal(map[string]any{"status": status, "started": started, "scanning": scanning, "libraryCount": count})
 
 	case "library_delete":
-		if opts.ReadOnlyUser {
+		if opts.ReadOnly {
 			return nil, ErrForbidden
 		}
 		a, err := decodeInvokeArgs[struct{ File string }](raw)
@@ -312,6 +366,32 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			return nil, err
 		}
 		if err := s.DeleteLocalTrack(a.File); err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]bool{"ok": true})
+
+	case "userdata_get":
+		if opts.DataFile == "" {
+			return json.Marshal(map[string]any{"empty": true, "data": map[string]any{}})
+		}
+		b, err := os.ReadFile(opts.DataFile)
+		if errors.Is(err, os.ErrNotExist) || len(bytes.TrimSpace(b)) == 0 {
+			return json.Marshal(map[string]any{"empty": true, "data": map[string]any{}})
+		}
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"empty": false, "data": json.RawMessage(bytes.TrimSpace(b))})
+
+	case "userdata_put":
+		if opts.DataFile == "" {
+			return nil, ErrInvalidInput
+		}
+		trimmed := bytes.TrimSpace(raw)
+		if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+			return nil, ErrInvalidInput
+		}
+		if err := config.WriteFileAtomic(opts.DataFile, trimmed, 0o600); err != nil {
 			return nil, err
 		}
 		return json.Marshal(map[string]bool{"ok": true})
@@ -463,7 +543,7 @@ func (s *Service) resolveRemoteLibraryPlay(req PlayRequest, remoteMedia func(rel
 	if strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") {
 		return PlayResult{URL: raw}, nil
 	}
-	raw = strings.TrimPrefix(raw, "/m/")
+	raw = strings.TrimPrefix(raw, "/lib/")
 	if idx := strings.IndexAny(raw, "?#"); idx >= 0 {
 		raw = raw[:idx]
 	}

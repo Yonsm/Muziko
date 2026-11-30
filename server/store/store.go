@@ -695,7 +695,7 @@ func portableURL(raw string) string {
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return raw
 	}
-	for _, p := range []string{"/m/", "/r/", "/radio/", "/podcast/", "/api/"} {
+	for _, p := range []string{"/lib/", "/net/", "/pic"} {
 		if strings.HasPrefix(u.Path, p) {
 			if u.RawQuery != "" {
 				return u.Path + "?" + u.RawQuery

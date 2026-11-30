@@ -349,7 +349,7 @@ func (s *Service) ResolvePlay(ctx context.Context, req PlayRequest) (PlayResult,
 		if strings.HasPrefix(raw, "file://") || strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") {
 			return PlayResult{URL: raw}, nil
 		}
-		raw = strings.TrimPrefix(raw, "/m/")
+		raw = strings.TrimPrefix(raw, "/lib/")
 		if unescaped, err := url.PathUnescape(raw); err == nil {
 			raw = unescaped
 		}
@@ -617,11 +617,13 @@ func (s *Service) LyricLines(ctx context.Context, source, rid, q, file string) (
 	return lines, local, nil
 }
 
-// NormalizeLocalPicFile 将跨端统一封面地址（/api/library/pic?file=...）或相对路径还原为本地曲库相对路径。
+// NormalizeLocalPicFile 将相对封面地址（/pic?file=...）还原为本地曲库相对路径。
 func NormalizeLocalPicFile(raw string) string {
-	if strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") || strings.HasPrefix(raw, "/api/library/pic?") {
-		if u, err := url.Parse(raw); err == nil && u.Path == "/api/library/pic" {
-			return u.Query().Get("file")
+	if strings.HasPrefix(raw, "/") {
+		if u, err := url.Parse(raw); err == nil {
+			if f := u.Query().Get("file"); f != "" {
+				return f
+			}
 		}
 	}
 	return raw

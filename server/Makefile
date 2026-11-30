@@ -14,7 +14,7 @@ build:
 	CGO_ENABLED=0 go build -trimpath -tags no_store -ldflags="$(LDFLAGS)" -o $(BINARY) $(CMD)
 
 run:
-	go run -tags no_store $(CMD)
+	go run -tags no_store $(CMD) $(ARGS)
 
 cross:
 	@rm -rf $(DIST) && mkdir -p $(DIST)
