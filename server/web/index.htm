@@ -1881,13 +1881,13 @@
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a13 13 0 0 0 0 18 13 13 0 0 0 0-18Z"/></svg>
         <span data-en="Discover">发现</span>
       </button>
-      <button class="tab-btn" data-tab="radio">
-        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>
-        <span data-en="Radio">电台</span>
-      </button>
       <button class="tab-btn" data-tab="podcast">
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
         <span data-en="Podcasts">播客</span>
+      </button>
+      <button class="tab-btn" data-tab="radio">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>
+        <span data-en="Radio">电台</span>
       </button>
       <button class="tab-btn" data-tab="mine">
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
@@ -2049,6 +2049,8 @@
   const tr = (zh, en) => (IS_ZH ? zh : en);
   const BRAND_NAME = tr('众乐乐', 'Muziko');
   const KEY_INITED = '_inited';
+  const KEY_BOOT = '_boot';
+  const isInternalKey = (key) => key === KEY_INITED || key === KEY_BOOT;
   const currentDataRevision = () => {
     const marker = localStorage.getItem(KEY_INITED);
     return marker === '1' ? null : marker;
@@ -2660,7 +2662,7 @@
   const hasSource = (name) => Array.isArray(state.sources) && state.sources.includes(name);
 
   function applyTabVisibility(onlyHide) {
-    const dynamicTabs = ['online', 'radio', 'podcast'];
+    const dynamicTabs = ['online', 'podcast', 'radio'];
     const middle = (Array.isArray(state.sources) ? state.sources : []).filter((s) => dynamicTabs.includes(s));
     dynamicTabs.forEach((s) => { if (!middle.includes(s)) middle.push(s); });
     const order = ['library', ...middle, 'mine'];
@@ -5817,7 +5819,7 @@
     const out = Object.create(null);
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key === KEY_INITED) continue;
+      if (isInternalKey(key)) continue;
       const raw = localStorage.getItem(key);
       if (key === 'proxy') { out[key] = raw; continue; }
       try { out[key] = JSON.parse(raw); } catch (_) { out[key] = raw; }
@@ -5832,16 +5834,16 @@
       const key = localStorage.key(i);
       before.set(key, localStorage.getItem(key));
     }
-    const next = Object.entries(payload).filter(([key]) => key !== KEY_INITED).map(([key, value]) =>
+    const next = Object.entries(payload).filter(([key]) => !isInternalKey(key)).map(([key, value]) =>
       [key, typeof value === 'string' ? value : JSON.stringify(value)]);
     try {
       // 提交前保留代次；失败时原有页面仍可继续保存。
-      before.forEach((_, key) => { if (key !== KEY_INITED) localStorage.removeItem(key); });
+      before.forEach((_, key) => { if (!isInternalKey(key)) localStorage.removeItem(key); });
       next.forEach(([key, value]) => localStorage.setItem(key, value));
       localStorage.setItem(KEY_INITED, Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
     } catch (err) {
       next.forEach(([key]) => localStorage.removeItem(key));
-      before.forEach((value, key) => { if (key !== KEY_INITED) localStorage.setItem(key, value); });
+      before.forEach((value, key) => { if (!isInternalKey(key)) localStorage.setItem(key, value); });
       throw err;
     }
   }
@@ -6223,7 +6225,7 @@
     libraryScanning = !!health.libraryScanning;
     if (libraryScanning) syncLocalScanBar(true);
     state.featureCounts = { radio: health.radioCount || 0, podcast: health.podcastCount || 0 };
-    try { sessionStorage.muziko_boot = JSON.stringify([state.onlineSources, srcNames, state.podcastSources, state.radioSources, state.sources, state.featureCounts, state.libraryWritable]); } catch (_) {}
+    try { localStorage.setItem(KEY_BOOT, JSON.stringify([state.onlineSources, srcNames, state.podcastSources, state.radioSources, state.sources, state.featureCounts, state.libraryWritable, feedMetaMap])); } catch (_) {}
     renderLocalDirBtn();
     renderSourceBar();
     renderPodcastSources();
@@ -6266,10 +6268,10 @@
         showToast(tr('需要认证，请刷新页面或通过带口令的入口重新访问', 'Authentication required — reload to sign in'), true);
         return;
       }
-      // 服务不可达时仍可用：显示本机收藏/历史/歌单，并给出重试入口。
+      // 服务不可达时保留在当前页签，避免强制跳走；点品牌标仍可进入设置。
       setOffline(true);
       void loadFavoritesAndHistory().then(renderAllHighlights);
-      if (state.activeTab !== 'mine') switchTab('mine');
+      if (!state.activeTab) applyTabVisibility();
       showToast(formatApiError(err, tr('连接服务', 'Connect')), true);
     } finally {
       syncHeaderBar(false);
@@ -6464,13 +6466,14 @@
     if (!regionId || state.radioSourceFilter !== regionId) { if (state.radioListMode === 'search') renderRadioBoards(); renderRadios(); }
   });
   try {
-    const b = JSON.parse(sessionStorage.muziko_boot || '0');
+    const b = JSON.parse(localStorage.getItem(KEY_BOOT) || '0');
     if (b) {
       state.onlineSources = b[0] || []; Object.assign(srcNames, b[1]);
       state.podcastSources = b[2] || state.podcastSources; state.radioSources = b[3] || state.radioSources;
       if (Array.isArray(b[4])) state.sources = b[4];
       if (b[5]) state.featureCounts = b[5];
       if (typeof b[6] === 'boolean') state.libraryWritable = b[6];
+      if (b[7]) { Object.assign(feedMetaMap.radio, b[7].radio); Object.assign(feedMetaMap.podcast, b[7].podcast); }
       applyTabVisibility(true);
     }
   } catch (_) {}
