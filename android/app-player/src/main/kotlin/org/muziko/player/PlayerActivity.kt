@@ -225,6 +225,8 @@ class PlayerActivity : Activity() {
     private lateinit var emptyHintBox: LinearLayout
     private lateinit var emptyHintTv: TextView
     private lateinit var emptyActionBtn: TextView
+    private lateinit var loadMoreFooterWrap: FrameLayout
+    private lateinit var loadMoreFooterBtn: TextView
     private lateinit var dockWrap: LinearLayout
     private lateinit var dockMainRow: LinearLayout
     private lateinit var dockDivider: View
@@ -1250,6 +1252,22 @@ class PlayerActivity : Activity() {
         // 全屏滚动容器：搜索栏与胶囊随内容一起滚动，内容可渗过顶栏与底部 Dock（对齐 macOS/Web）
         listCardWrap = FrameLayout(this)
         listScanBar = View(this).apply { visibility = View.INVISIBLE }
+        loadMoreFooterBtn = TextView(this).apply {
+            textSize = 13.5f
+            gravity = Gravity.CENTER
+            minHeight = dp(38)
+            isFocusable = true
+            setPadding(dp(20), 0, dp(20), 0)
+            setOnClickListener {
+                if (activeTab == "library") loadLocalPage(reset = false)
+                else if (activeTab == "online" && !onlineSearchMode) loadMoreBoard()
+            }
+        }
+        loadMoreFooterWrap = FrameLayout(this).apply {
+            setPadding(0, dp(10), 0, dp(12))
+            visibility = View.GONE
+            addView(loadMoreFooterBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38), Gravity.CENTER))
+        }
         trackListView = ListView(this).apply {
             divider = null
             dividerHeight = dp(4)
@@ -1258,6 +1276,7 @@ class PlayerActivity : Activity() {
             itemsCanFocus = true
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             addHeaderView(listHeaderBox, null, false)
+            addFooterView(loadMoreFooterWrap, null, false)
             adapter = trackAdapter
             setOnItemClickListener { _, _, pos, _ ->
                 if (activeListCols() > 1) return@setOnItemClickListener
@@ -1271,7 +1290,7 @@ class PlayerActivity : Activity() {
                 override fun onScroll(view: AbsListView?, firstVisibleItem: Int, visibleItemCount: Int, totalItemCount: Int) {
                     val scrolled = firstVisibleItem > 0 || (getChildAt(0)?.let { it.top < paddingTop - dp(4) } ?: false)
                     if (scrolled != headerScrolled) syncHeaderScrollVisual(scrolled)
-                    val dataTotal = (totalItemCount - headerViewsCount) * listCols
+                    val dataTotal = (totalItemCount - headerViewsCount - footerViewsCount) * listCols
                     val dataEnd = (firstVisibleItem + visibleItemCount - headerViewsCount) * listCols
                     if (activeTab == "library" && !localLoadingMore && localRawOffset < localTotal &&
                         dataEnd >= dataTotal - 15) {
@@ -1567,6 +1586,8 @@ class PlayerActivity : Activity() {
         emptyHintTv.setTextColor(th.text3)
         emptyActionBtn.setTextColor(th.accentFg)
         emptyActionBtn.background = focusableBg(th.accent, dp(18), th.text)
+        loadMoreFooterBtn.setTextColor(th.text)
+        loadMoreFooterBtn.background = focusableBg(th.card, dp(18), th.accent)
 
         dockWrap.setBackgroundColor(Color.TRANSPARENT)
         miniLiveIcon.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.RADIO, th.accent, dp(11)))
@@ -2050,8 +2071,30 @@ class PlayerActivity : Activity() {
             "radio" -> renderRadioTab()
             "mine" -> renderMineTab()
         }
+        syncLoadMoreFooter()
         updateScanBarVisibility()
         updateHeaderActions()
+    }
+
+    private fun syncLoadMoreFooter() {
+        if (!::loadMoreFooterWrap.isInitialized) return
+        val (show, loading, label) = when {
+            activeTab == "online" && !onlineSearchMode && boardHasMore && onlineTracks.isNotEmpty() ->
+                Triple(true, boardLoadingMore, if (boardLoadingMore) tr("加载中...", "Loading...") else tr("加载更多", "Load more"))
+            activeTab == "library" && localRawOffset < localTotal && localTracks.isNotEmpty() -> {
+                val rem = (localTotal - localRawOffset).coerceAtLeast(1)
+                Triple(true, localLoadingMore, if (localLoadingMore) tr("加载中...", "Loading...") else tr("加载更多（剩余 $rem 首）", "Load more ($rem left)"))
+            }
+            else -> Triple(false, false, "")
+        }
+        loadMoreFooterWrap.setPadding(0, if (show) dp(10) else 0, 0, if (show) dp(12) else 0)
+        loadMoreFooterBtn.visibility = if (show) View.VISIBLE else View.GONE
+        loadMoreFooterWrap.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) {
+            loadMoreFooterBtn.text = label
+            loadMoreFooterBtn.isEnabled = !loading
+            loadMoreFooterBtn.alpha = if (loading) 0.38f else 1f
+        }
     }
 
     private fun shortSourceLabel(src: String): String = features.sourceShortName(src)
@@ -2114,6 +2157,7 @@ class PlayerActivity : Activity() {
         updateHeaderActions()
         updateEmptyHint(if (boardLoading) tr("正在加载曲目...", "Loading tracks...") else tr("暂无曲目，可输入歌名或歌手搜索", "No tracks — search by title or artist"))
         trackAdapter.notifyDataSetChanged()
+        syncLoadMoreFooter()
     }
 
     private fun scheduleLocalScanPoll() {
@@ -2138,6 +2182,7 @@ class PlayerActivity : Activity() {
         val query = localQueryText
         val req = beginLocalRequest(if (reset) "reset" else "more", query, dir)
         localLoadingMore = true
+        if (!reset) syncLoadMoreFooter()
         runIo {
             try {
                 val res = client.fetchLocalDetailed(dir = dir, query = query, offset = offset, limit = LOCAL_PAGE_SIZE, includeDirs = reset && (localDirs.isEmpty() || localScanning))
@@ -2166,7 +2211,13 @@ class PlayerActivity : Activity() {
                     localRawOffset += res.tracks.size
                     if (res.tracks.isEmpty()) localTotal = localRawOffset
                     loadedTabs.add("library")
-                    if (activeTab == "library") renderLibraryTab()
+                    if (activeTab == "library") {
+                        if (reset) renderLibraryTab() else {
+                            displayedTracks = localTracks.toList()
+                            trackAdapter.notifyDataSetChanged()
+                            syncLoadMoreFooter()
+                        }
+                    }
                     if (localScanning) scheduleLocalScanPoll()
                 }
             } catch (e: Throwable) {
@@ -2175,6 +2226,7 @@ class PlayerActivity : Activity() {
                     localLoadingMore = false
                     localScanning = false
                     syncLocalScanBar(false)
+                    syncLoadMoreFooter()
                     if (features.isRemote) {
                         noteRemoteError(e)
                     } else {
@@ -2262,6 +2314,7 @@ class PlayerActivity : Activity() {
             onAction = if (showPickDir) ({ openMusicDirPicker() }) else null
         )
         trackAdapter.notifyDataSetChanged()
+        syncLoadMoreFooter()
         restoreFocusAfterRefresh()
     }
 
@@ -3727,6 +3780,7 @@ class PlayerActivity : Activity() {
         val bid = activeBoardId
         val offset = boardRawOffset
         boardLoadingMore = true
+        syncLoadMoreFooter()
         runIo {
             try {
                 val res = client.fetchBoardTracksPage(bid, BOARD_PAGE_SIZE, offset)
@@ -3739,13 +3793,19 @@ class PlayerActivity : Activity() {
                     onlineTracks = onlineTracks + fresh
                     // 服务端翻页偏移记原始返回数，不按去重后条数
                     boardRawOffset += page.size
-                    boardHasMore = res.hasMore && boardRawOffset < 500
-                    if (activeTab == "online") renderOnlineTab()
+                    boardHasMore = res.hasMore && page.isNotEmpty() && boardRawOffset < 500
+                    if (activeTab == "online") {
+                        displayedTracks = onlineTracks
+                        updateHeaderActions()
+                        trackAdapter.notifyDataSetChanged()
+                        syncLoadMoreFooter()
+                    }
                 }
             } catch (e: Throwable) {
                 main.post {
                     if (!isOnlineRequestActive(baseReq)) return@post
                     boardLoadingMore = false
+                    syncLoadMoreFooter()
                     toast(tr("加载更多榜单失败：${e.message}", "Failed to load more: ${e.message}"), isError = true)
                 }
             }
