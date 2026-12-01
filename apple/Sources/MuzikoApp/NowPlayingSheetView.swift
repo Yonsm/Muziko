@@ -748,13 +748,15 @@ public struct NowPlayingSheetView: View {
     private func queueSummaryText(isNarrow: Bool) -> String {
         let count = player.queue.count
         #if os(tvOS)
-        let wide = false
+        let prefix = tr("第 ", "")
+        let suffix = ""
         #else
         let wide = !isNarrow
-        #endif
+        let prefix = wide ? tr("第 ", "Track ") : tr("第 ", "")
         let suffix = wide ? tr(" · 可拖拽排序", " · Drag to reorder") : ""
+        #endif
         if player.currentIndex >= 0 && player.currentIndex < count {
-            return (wide ? tr("第 ", "Track ") : tr("第 ", "")) + "\(player.currentIndex + 1) / \(count)" + tr(" 首", "") + suffix
+            return prefix + "\(player.currentIndex + 1) / \(count)" + tr(" 首", "") + suffix
         }
         return tr("共 \(count) 首", "\(count) tracks") + suffix
     }

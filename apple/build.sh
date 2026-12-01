@@ -127,7 +127,7 @@ CORE_SRCS=("$APPLE_DIR"/Sources/MuzikoCore/*.swift)
 APP_SRCS=("$APPLE_DIR"/Sources/MuzikoApp/*.swift)
 BUILD_SUMMARY=()
 
-# 统一图标渲染器（macOS/iOS 瓷白音符 + tvOS 暗夜黑胶分层卡，共享矢量路径且只编译一次）
+# 统一图标渲染器（macOS/iOS 瓷白音符 + tvOS 瓷白唱片分层卡，共享矢量路径且只编译一次）
 ensure_icon_gen() {
   local icon_gen="$WORK_DIR/gen_icon"
   [ -x "$icon_gen" ] && return 0
@@ -265,24 +265,24 @@ func drawCrimsonNotes(ctx: CGContext, in noteRect: CGRect, shadowBlur: CGFloat, 
     ctx.restoreGState()
 }
 
-/// 暗夜黑胶 TV 品牌卡（复用 muzikoNotesPath，支持 back / front 分层渲染）
+/// 瓷白唱片 TV 品牌卡（复用 muzikoNotesPath，支持 back / front 分层渲染）
 func drawTVBack(ctx: CGContext, rect: CGRect) {
     let cs = CGColorSpaceCreateDeviceRGB(), w = rect.width, h = rect.height
     let bg = CGGradient(colorsSpace: cs, colors: [
-        CGColor(colorSpace: cs, components: [0.118, 0.122, 0.153, 1])!,
-        CGColor(colorSpace: cs, components: [0.075, 0.078, 0.098, 1])!,
-        CGColor(colorSpace: cs, components: [0.047, 0.049, 0.063, 1])!
-    ] as CFArray, locations: [0, 0.55, 1])!
+        CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, 1])!,
+        CGColor(colorSpace: cs, components: [0.984, 0.978, 0.984, 1])!,
+        CGColor(colorSpace: cs, components: [0.955, 0.935, 0.949, 1])!
+    ] as CFArray, locations: [0, 0.56, 1])!
     ctx.drawLinearGradient(bg, start: CGPoint(x: 0, y: h), end: CGPoint(x: w, y: 0), options: [])
     let vc = CGPoint(x: w * 0.98, y: h * 0.50), dr = h * 0.78
     let dg = CGGradient(colorsSpace: cs, colors: [
-        CGColor(colorSpace: cs, components: [1, 1, 1, 0.045])!,
-        CGColor(colorSpace: cs, components: [1, 1, 1, 0])!
+        CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, 0.065])!,
+        CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, 0])!
     ] as CFArray, locations: [0, 1])!
     ctx.drawRadialGradient(dg, startCenter: vc, startRadius: dr * 0.18, endCenter: vc, endRadius: dr, options: [])
     for ratio: CGFloat in [0.95, 0.83, 0.71, 0.59, 0.47, 0.35] {
         let r = dr * ratio
-        ctx.setStrokeColor(CGColor(colorSpace: cs, components: [1, 1, 1, ratio == 0.35 ? 0.085 : 0.042])!)
+        ctx.setStrokeColor(CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, ratio == 0.35 ? 0.14 : 0.065])!)
         ctx.setLineWidth(max(1.0, h * 0.004))
         ctx.strokeEllipse(in: CGRect(x: vc.x - r, y: vc.y - r, width: r * 2, height: r * 2))
     }
@@ -291,8 +291,8 @@ func drawTVBack(ctx: CGContext, rect: CGRect) {
     ctx.fillEllipse(in: CGRect(x: vc.x - lr, y: vc.y - lr, width: lr * 2, height: lr * 2))
     let gc = CGPoint(x: w * 0.28, y: h * 0.50)
     let gg = CGGradient(colorsSpace: cs, colors: [
-        CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, 0.24])!,
-        CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, 0.07])!,
+        CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, 0.10])!,
+        CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, 0.03])!,
         CGColor(colorSpace: cs, components: [0.98, 0.137, 0.231, 0])!
     ] as CFArray, locations: [0, 0.48, 1])!
     ctx.drawRadialGradient(gg, startCenter: gc, startRadius: 0, endCenter: gc, endRadius: h * 0.60, options: [])
@@ -302,11 +302,11 @@ func drawTVFront(ctx: CGContext, rect: CGRect) {
     let w = rect.width, h = rect.height
     let tf = NSFont(name: "PingFangSC-Semibold", size: h * 0.215) ?? NSFont.systemFont(ofSize: h * 0.215, weight: .semibold)
     let sf = NSFont(name: "SFProDisplay-Medium", size: h * 0.086) ?? NSFont.systemFont(ofSize: h * 0.086, weight: .medium)
-    let ts = NSAttributedString(string: "众乐乐", attributes: [.font: tf, .foregroundColor: NSColor(calibratedRed: 0.965, green: 0.968, blue: 0.980, alpha: 1), .kern: h * 0.016])
-    let ss = NSAttributedString(string: "MUZIKO", attributes: [.font: sf, .foregroundColor: NSColor(calibratedRed: 0.63, green: 0.65, blue: 0.71, alpha: 0.92), .kern: h * 0.042])
+    let ts = NSAttributedString(string: "众乐乐", attributes: [.font: tf, .foregroundColor: NSColor(calibratedRed: 0.11, green: 0.12, blue: 0.15, alpha: 1), .kern: h * 0.016])
+    let ss = NSAttributedString(string: "MUZIKO", attributes: [.font: sf, .foregroundColor: NSColor(calibratedRed: 0.42, green: 0.44, blue: 0.50, alpha: 0.92), .kern: h * 0.042])
     let tSz = ts.size(), sSz = ss.size(), iconSize = h * 0.49, gapX = w * 0.035
     let iconX = (w - (iconSize + gapX + max(tSz.width, sSz.width))) * 0.5 - w * 0.012
-    drawCrimsonNotes(ctx: ctx, in: CGRect(x: iconX, y: (h - iconSize) * 0.5, width: iconSize, height: iconSize), shadowBlur: h * 0.06, shadowAlpha: 0.35)
+    drawCrimsonNotes(ctx: ctx, in: CGRect(x: iconX, y: (h - iconSize) * 0.5, width: iconSize, height: iconSize), shadowBlur: h * 0.045, shadowAlpha: 0.24)
     let textX = iconX + iconSize + gapX, gapY = h * 0.012, baseY = (h - (tSz.height + gapY + sSz.height)) * 0.5 + h * 0.006
     ss.draw(at: NSPoint(x: textX + h * 0.010, y: baseY))
     ts.draw(at: NSPoint(x: textX, y: baseY + sSz.height + gapY))
