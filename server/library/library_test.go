@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func writeTempFile(t *testing.T, dir, rel string, data []byte) string {
@@ -263,5 +264,39 @@ func TestStoreScanFindPageAndDelete(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "Jay")); !os.IsNotExist(err) {
 		t.Fatalf("expected empty parent dir Jay to be removed")
+	}
+}
+
+func TestSortByModTimeDescThenFileAsc(t *testing.T) {
+	root := t.TempDir()
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, item := range []struct {
+		file string
+		at   time.Time
+	}{
+		{"a_old.mp3", base},
+		{"b_same.mp3", base.Add(time.Minute)},
+		{"a_same.mp3", base.Add(time.Minute)},
+		{"z_new.mp3", base.Add(2 * time.Minute)},
+	} {
+		p := writeTempFile(t, root, item.file, buildID3v2(3))
+		if err := os.Chtimes(p, item.at, item.at); err != nil {
+			t.Fatalf("chtimes %s: %v", item.file, err)
+		}
+	}
+	st := New(root, 10)
+	if _, err := st.Scan(); err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	st.AddPublishedTrack(Track{File: "c_dl.mp3", ModTime: base.Add(3 * time.Minute).UnixNano()})
+	got := st.Tracks()
+	want := []string{"c_dl.mp3", "z_new.mp3", "a_same.mp3", "b_same.mp3", "a_old.mp3"}
+	if len(got) != len(want) {
+		t.Fatalf("len = %d, want %d", len(got), len(want))
+	}
+	for i, f := range want {
+		if got[i].File != f {
+			t.Fatalf("track[%d] = %q, want %q", i, got[i].File, f)
+		}
 	}
 }

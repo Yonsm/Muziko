@@ -11,7 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -107,6 +107,7 @@ func (s *Library) SetCachePath(p string) {
 	if json.Unmarshal(raw, &c) != nil || c.Root != s.root || len(c.Tracks) == 0 {
 		return
 	}
+	slices.SortFunc(c.Tracks, cmpTrack)
 	if len(c.Tracks) > s.maxItems {
 		c.Tracks = c.Tracks[:s.maxItems]
 	}
@@ -277,9 +278,9 @@ func (s *Library) AddPublishedTrack(track Track) {
 	}
 	if run := s.active; run != nil {
 		delete(run.deleted, track.File)
-		run.published = insertPublished(run.published, track, s.maxItems)
+		run.published = mergePublished(run.published, []Track{track}, s.maxItems)
 	}
-	s.setTracks(insertPublished(s.tracks, track, s.maxItems))
+	s.setTracks(mergePublished(s.tracks, []Track{track}, s.maxItems))
 	s.mu.Unlock()
 	go s.saveCache()
 }
@@ -343,47 +344,32 @@ func (s *Library) setTracks(tracks []Track) {
 	s.updatedAt = time.Now().UTC()
 }
 
-func insertPublished(tracks []Track, t Track, limit int) []Track {
-	pos := sort.Search(len(tracks), func(i int) bool { return tracks[i].File >= t.File })
-	end := len(tracks)
-	if pos < end && tracks[pos].File == t.File {
-		out := append([]Track(nil), tracks...)
-		out[pos] = t
-		return out
-	}
-	if end == limit {
-		end--
-		pos = min(pos, end)
-	}
-	out := make([]Track, end+1)
-	copy(out, tracks[:pos])
-	out[pos] = t
-	copy(out[pos+1:], tracks[pos:end])
-	return out
+func cmpTrack(a, b Track) int {
+	return cmp.Or(cmp.Compare(b.ModTime, a.ModTime), cmp.Compare(a.File, b.File))
 }
 
-// 扫描可能漏掉已遍历目录中新落盘的曲目；合并时优先为这些曲目保留索引容量。
+// 合并已落盘曲目并按修改时间降序（同时间按路径升序）重排，优先保留新落盘曲目。
 func mergePublished(tracks, published []Track, limit int) []Track {
 	if len(published) == 0 {
 		return tracks
 	}
+	seen := make(map[string]struct{}, len(published))
 	out := make([]Track, 0, min(limit, len(tracks)+len(published)))
-	for _, t := range tracks {
-		for len(published) > 0 && published[0].File <= t.File {
-			out = append(out, published[0])
-			published = published[1:]
-			if out[len(out)-1].File == t.File {
+	for i, list := range [2][]Track{published, tracks} {
+		for _, t := range list {
+			if len(out) >= limit {
 				break
 			}
-		}
-		if len(out) == limit-len(published) {
-			break
-		}
-		if len(out) == 0 || out[len(out)-1].File != t.File {
-			out = append(out, t)
+			if _, dup := seen[t.File]; !dup {
+				if i == 0 {
+					seen[t.File] = struct{}{}
+				}
+				out = append(out, t)
+			}
 		}
 	}
-	return append(out, published...)
+	slices.SortFunc(out, cmpTrack)
+	return out
 }
 
 // NewTrack 让扫描和下载使用相同的标签、文件名与目录解析规则。
@@ -512,9 +498,7 @@ func (s *Library) scan() ([]Track, bool, error) {
 		return nil, false, scanErr
 	}
 
-	sort.Slice(list, func(i, j int) bool {
-		return list[i].File < list[j].File
-	})
+	slices.SortFunc(list, cmpTrack)
 
 	return list, changed || len(list) != len(prev), nil
 }
@@ -615,7 +599,7 @@ func directoryIndex(tracks []Track) func() ([]string, map[string]int) {
 		for dir := range counts {
 			dirs = append(dirs, dir)
 		}
-		sort.Strings(dirs)
+		slices.Sort(dirs)
 		return dirs, counts
 	})
 }
