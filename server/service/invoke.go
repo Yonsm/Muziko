@@ -129,7 +129,8 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 	case "url":
 		a, err := decodeInvokeArgs[struct {
 			PlayRequest
-			ProxyHeaders bool `json:"proxyHeaders"`
+			ProxyHeaders bool         `json:"proxyHeaders"`
+			Next         *PlayRequest `json:"next,omitempty"`
 		}](raw)
 		if err != nil {
 			return nil, err
@@ -154,6 +155,11 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			(strings.HasPrefix(res.URL, "http://") || strings.HasPrefix(res.URL, "https://")) {
 			res.URL = opts.WrapProxyURL(res)
 			res.Headers = nil
+		}
+		if a.Next != nil {
+			s.SchedulePrefetch(*a.Next)
+		} else {
+			s.StopPrefetch()
 		}
 		return json.Marshal(res)
 

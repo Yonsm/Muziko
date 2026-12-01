@@ -62,10 +62,50 @@ type Service struct {
 	Podcasts  *source.PodcastService
 	Cache     *ByteLRU
 
-	downloads chan struct{}
-	reloadMu  sync.Mutex
-	vipMu     sync.Mutex
-	vipMeta   map[string]VIP
+	downloads     chan struct{}
+	reloadMu      sync.Mutex
+	vipMu         sync.Mutex
+	vipMeta       map[string]VIP
+	prefetchMu     sync.Mutex
+	prefetchTimer  *time.Timer
+	prefetchCancel context.CancelFunc
+}
+
+// SchedulePrefetch 延时 5 秒预热下一首在线曲目直链缓存，快速切歌自动取消旧任务。
+func (s *Service) SchedulePrefetch(req PlayRequest) {
+	if strings.ToLower(req.Kind) != "online" || req.Source == "" || req.RID == "" {
+		return
+	}
+	s.prefetchMu.Lock()
+	if s.prefetchTimer != nil {
+		s.prefetchTimer.Stop()
+	}
+	if s.prefetchCancel != nil {
+		s.prefetchCancel()
+	}
+	pctx, pcancel := context.WithCancel(context.Background())
+	s.prefetchCancel = pcancel
+	s.prefetchTimer = time.AfterFunc(5*time.Second, func() {
+		defer pcancel()
+		ctx, cancel := context.WithTimeout(pctx, 10*time.Second)
+		defer cancel()
+		_, _ = s.ResolvePlay(ctx, req)
+	})
+	s.prefetchMu.Unlock()
+}
+
+// StopPrefetch 取消待执行及在途的预取任务，供切歌或服务关闭时清理。
+func (s *Service) StopPrefetch() {
+	s.prefetchMu.Lock()
+	if s.prefetchTimer != nil {
+		s.prefetchTimer.Stop()
+		s.prefetchTimer = nil
+	}
+	if s.prefetchCancel != nil {
+		s.prefetchCancel()
+		s.prefetchCancel = nil
+	}
+	s.prefetchMu.Unlock()
 }
 
 // New 创建服务门面。

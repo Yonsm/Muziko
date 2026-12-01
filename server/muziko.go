@@ -82,6 +82,7 @@ func OpenService(cfg Config) (*service.Service, func(), error) {
 		d.lib.ScanAsync(nil)
 	}
 	cleanup := func() {
+		svc.StopPrefetch()
 		if svc.UserStore != nil {
 			_ = svc.UserStore.Close()
 		}
