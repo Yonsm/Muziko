@@ -164,9 +164,11 @@ class NowPlayingDialog(
                 ))
             }
             val tv = row.getChildAt(0) as TextView
-            val active = position == engine.activeLyricIndex()
+            val activeIdx = engine.activeLyricIndex()
+            val active = position == activeIdx
             tv.text = engine.lyrics[position].text
             tv.setTextColor(if (active) th.text else th.text3)
+            tv.alpha = when { active -> 1f; activeIdx >= 0 && kotlin.math.abs(position - activeIdx) == 1 -> 0.72f; else -> 0.42f }
             tv.textSize = if (active) (if (hasSplitLyrics) 21f else 19f) else 15f
             tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
             return row
