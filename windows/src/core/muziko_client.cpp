@@ -522,6 +522,29 @@ bool MuzikoClient::poll_vip_qr(const std::string& platform, const std::string& i
   return true;
 }
 
+std::vector<bool> MuzikoClient::check_downloaded(const std::vector<TrackItem>& tracks) {
+  std::vector<bool> out(tracks.size(), false);
+  if (tracks.empty()) return out;
+  json::Array items;
+  items.reserve(tracks.size());
+  for (const auto& t : tracks) {
+    json::Object o;
+    o["source"] = t.source; o["rid"] = t.rid; o["title"] = t.title; o["artist"] = t.artist;
+    items.push_back(std::move(o));
+  }
+  json::Object args;
+  args["items"] = std::move(items);
+  json::Value res;
+  std::string err;
+  if (!MuzikoBridge::instance().invoke("download_check", args, res, err)) return out;
+  if (auto* ex = res.get("exists")) {
+    if (auto* arr = ex->as_array(); arr && arr->size() == tracks.size()) {
+      for (size_t i = 0; i < tracks.size(); ++i) out[i] = (*arr)[i].as_bool();
+    }
+  }
+  return out;
+}
+
 bool MuzikoClient::download_track(const TrackItem& track, AudioQuality quality,
                                   std::string& saved_path_out, std::string& err) {
   json::Object args;

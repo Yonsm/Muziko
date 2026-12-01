@@ -53,6 +53,7 @@ class MuzikoClient {
   bool poll_vip_qr(const std::string& platform, const std::string& id,
                    VIPQRPoll& out, std::string& err);
 
+  std::vector<bool> check_downloaded(const std::vector<TrackItem>& tracks);
   bool download_track(const TrackItem& track, AudioQuality quality,
                       std::string& saved_path_out, std::string& err);
   bool rescan(std::string& err);

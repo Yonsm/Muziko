@@ -114,6 +114,7 @@ class PlaybackController {
   void start_engine_uri(const std::string& uri, const TrackItem& track);
   void save_current_progress(bool force);
   void handle_failure(uint32_t seq, const std::string& msg);
+  bool peek_next_online_track(int idx, TrackItem& out) const;
 
   UserStore& user_store_;
   MuzikoClient client_;
