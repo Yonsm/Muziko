@@ -2156,7 +2156,7 @@ private struct DockPlayerConsole: View {
                                 .foregroundStyle(pal.text)
                                 .lineLimit(1)
                                 .frame(height: 19, alignment: .leading)
-                            Text(track?.playerSubtitle ?? tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
+                            Text(track.map { $0.playerSubtitle + (player.isProxied ? " · " + tr("代理", "Proxy") : "") } ?? tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
                                 .font(.system(size: isCompact ? 11.5 : 12))
                                 .foregroundStyle(pal.text2)
                                 .lineLimit(1)

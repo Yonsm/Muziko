@@ -44,8 +44,8 @@ public struct TrackItem: Identifiable, Codable, Hashable, Sendable {
         switch kind {
         case "radio":
             let codecStr = [codec.uppercased(), bitrate > 0 ? "\(bitrate)k" : ""].filter { !$0.isEmpty }.joined(separator: " ")
-            let streamKind = directUrl.hasPrefix("https://") ? tr("HTTPS 直连", "HTTPS Direct") : tr("实时直播流", "Live Stream")
-            return [displayCategory, codecStr, tags, streamKind].filter { !$0.isEmpty }.joined(separator: " · ")
+            let parts = [displayCategory, codecStr, tags].filter { !$0.isEmpty }
+            return parts.isEmpty ? tr("网络电台", "Radio") : parts.joined(separator: " · ")
         case "library":
             let parts = [artist, album, dir].filter { !$0.isEmpty }
             return parts.isEmpty ? tr("本地曲库", "Local Library") : parts.joined(separator: " · ")

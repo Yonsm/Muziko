@@ -308,7 +308,7 @@ public struct NowPlayingSheetView: View {
                     .foregroundStyle(pal.text)
                     .lineLimit(1)
 
-                Text(track?.playerSubtitle ?? tr("选择曲目、播客或电台开始聆听", "Pick a track, podcast, or radio station"))
+                Text(track.map { $0.playerSubtitle + (player.isProxied ? " · " + tr("代理", "Proxy") : "") } ?? tr("选择曲目、播客或电台开始聆听", "Pick a track, podcast, or radio station"))
                     .font(.system(size: 13))
                     .foregroundStyle(pal.text2)
                     .lineLimit(1)

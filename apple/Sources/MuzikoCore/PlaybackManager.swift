@@ -61,6 +61,7 @@ public final class PlaybackManager: ObservableObject {
             scheduleVolumeSave(clamped)
         }
     }
+    @Published public private(set) var isProxied: Bool = false
     @Published public var forceProxy: Bool = false {
         didSet { store.forceProxy = forceProxy }
     }
@@ -682,6 +683,7 @@ public final class PlaybackManager: ObservableObject {
             updateNowPlayingInfo()
             return
         }
+        isProxied = url.absoluteString.contains("/net/")
 
         let item = AVPlayerItem(asset: AVURLAsset(url: url))
 
