@@ -13,7 +13,7 @@
 | **会员存储（`vip_store`）** | `<UserConfigDir>/Muziko/muziko.vip`（`0600`） | 各平台会员 Cookie 与昵称/VIP 标识，由 Go 核心独占读写并热刷新在线源 | 服务端主权限管理、全员共享 / 客户端不随 `muziko.json` 导出 |
 | **音源配置** | `<UserConfigDir>/Muziko/sources.json`（`0600`，可选） | 覆盖或通过 `include`/`import` 组合内置、本地与远程音源规则，可选 `order` 控制全端页签顺序；支持运行期热重载 | 服务端 / 内置核心生效 |
 | **设备配置（`config_store`）** | 各端自存（`config.json` / `UserDefaults` / `SharedPreferences`） | 本地曲库目录、窗口尺寸、托盘行为等 | 不同步 |
-| **运行缓存** | 服务端内存 LRU（`--cache`）；客户端内存封面缓存 | 搜索、榜单、直链、歌词、封面 | 重启清空，可随时删除 |
+| **运行缓存** | 服务端内存 LRU（`--cache`）与 `<dataDir>/library.cache`；客户端内存封面缓存 | 搜索、榜单、直链、歌词、封面与曲库增量索引快照 | 内存重启清空；`library.cache` 可随时删除重建 |
 
 ### 2. 跨平台基目录
 
@@ -69,15 +69,16 @@ Web 端数据存于浏览器 `localStorage`，支持通过 `/rpc/userdata_get` �
   - `no_store`：剔除进程内统一用户存储 `server/store`（适用于 CLI / Android Daemon）
   - `no_svr`：剔除 HTTP 服务，自动排除依赖它的 `web` 与 `r1`（适用于四端原生 App）
   - `no_web` / `no_r1`：分别剔除内嵌 Web PWA 或 R1 兼容端点
+  - `no_tls`：默认忽略上游 HTTPS 证书校验（用于根证书过期的老旧 32 位 Android TV 等环境）
 - 在线、电台、播客模块的显隐与顺序由当前生效的 `sources.json`（默认 `online → podcast → radio`，可通过 `order` 自定义）决定，并通过 `/rpc/health` 的有序 `sources` 数组实时下发给全端。
 - 原生 App 内嵌 C-ABI（`MuzikoInvoke`）通过 `store_get` / `store_set` / `store_mutate` / `store_export` / `store_import` / `store_flush` 统一读写 `muziko.json`（保留未知顶层键、300ms 防抖异步原子落盘、导入/清空/退出同步落盘）。
 
 ## 三、在线曲目下载入库规则
 
-- **前置条件**：`library` 与在线模块均启用，且下载并发未满（上限 `min(2, max(1, MaxClients-1))`，满载返回 `503`）。
+- **前置条件**：`library` 与在线模块均启用，且下载并发未满（上限 `min(2, max(1, MaxClients-1))`，满载返回 `503`）；批量下载前可通过 `download_check`（单次上限 500 条，只读成员返回 `403`）按内存索引 O(1) 跳过已存在曲目。
 - **格式校验**：单次超时 5 分钟、上限 300 MB；校验 `Content-Length` 与非空；落盘前优先按前 16 字节音频魔数识别扩展名，未命中时回退响应 Content-Type 与 URL 后缀。
-- **落盘入库**：写入 `<Music>/<歌手>/<歌名>.<扩展名>`（清理非法字符、截断 80 字符），支持软链接曲库目录，先写临时文件并 `Sync`，校验非覆盖后原子重命名并增量入库，目标已存在返回 `409`。
-- **平台支持**：全平台（macOS / Linux / BSD / Windows）统一支持下载入库。
+- **落盘入库**：平铺写入 `<Music>/<歌手> - <歌名>.<扩展名>`（无歌手时为 `<歌名>.<扩展名>`，清理非法字符并按 UTF-8 字节数截断至 ≤ 200B），支持软链接曲库目录，先写临时文件并 `Sync`，校验非覆盖后原子重命名、回填修改时间并增量入库与异步写回 `library.cache`，目标已存在返回 `409`。
+- **平台支持**：全平台（macOS / Linux / BSD / Windows / Android / iOS）统一支持下载入库，原生端支持经 C-API `cancel_downloads` 实时取消在途下载。
 
 ## 四、R1 兼容契约与核心端点
 
@@ -109,7 +110,7 @@ Muziko 保持对 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) 客�
 
 | 端点 | 用途 |
 | --- | --- |
-| `GET/POST /rpc/{op}` | 与本机 C-ABI 一致的统一业务 RPC（写操作仅允许 `POST`）：`health`、`library`（含热重载 `sources.json`）、`library_delete`、`rescan`、`search`、`boards`、`board`、`url`、`lyric`、`pic`、`download`、`radios*`、`podcasts*`、`podcast`、`vip*`、`userdata_get`、`userdata_put` |
+| `GET/POST /rpc/{op}` | 与本机 C-ABI 一致的统一业务 RPC（写操作仅允许 `POST`）：`health`、`library`（含热重载 `sources.json`）、`library_delete`、`rescan`、`search`、`boards`、`board`、`url`（支持可选 `next` 延时 5 秒预取下一首直链）、`lyric`、`pic`、`download`、`download_check`、`radios*`、`podcasts*`、`podcast`、`vip*`、`userdata_get`、`userdata_put`（本机 C-ABI 另提供 `cancel_downloads`） |
 | `GET /pic?file=<rel>` | 本地曲库内嵌封面字节提取 |
 | `GET /lib/<rel>` | 本地曲库音频文件流（支持 `Range` 断点续传） |
 | `GET /net/<b64>` / `GET /net/<source>/<rid>` | 电台/播客流代理与在线音乐直链 302 或 `?proxy=1` 同源流式代理 |

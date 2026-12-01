@@ -74,7 +74,7 @@ Web 端遵循 Apple Music 风格的极简建筑质感：浅色主题克制通透
   - `@media (hover: none)` 下 `--btn-h-sm` 自动放宽至 `32px`，保证移动端小按钮可点面积。
   - `@media (max-width: 559.98px)` 下顶栏 `.header-actions .btn` 自动折叠为 `36×36px` 纯图标按钮（隐藏内部 `<span>` 文字）。
   - 宽度断点以 `720px` 为界：宽屏底部 Dock 合一为单条、列表双列；窄屏 Dock 拆为上下双条、列表单列。
-- **旧版浏览器兼容**：主要 Flex 容器继续保留 `> * + * { margin-left: ... }` 兜底规则，避免在不支持 Flex `gap` 的旧版 Android WebView 中按钮粘连。
+- **旧版浏览器兼容**：主要 Flex 容器继续保留 `> * + * { margin-left: ... }` 兜底规则，避免在不支持 Flex `gap` 的旧版 Android WebView 中按钮粘连；半透明表面与激活边框的 `color-mix()` 规则统一包裹在 `@supports (background: color-mix(in srgb, #000 50%, transparent))` 内，确保旧浏览器平滑回退到实色背景而非透明。
 
 ## 四、新增 UI 准入清单
 

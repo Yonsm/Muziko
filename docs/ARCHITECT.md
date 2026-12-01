@@ -168,7 +168,7 @@ flowchart LR
   PROV["OnlineProvider 取链<br>失败 → 跨源 MatchURL 兜底"]
   HTTPS["preferHTTPS 升级<br>+ 上游 CDN 探测换节点"]
   PLAY["客户端直连播放<br>原生端附带 PlaybackHeaders"]
-  PROXY["失败回退 /r/...?proxy=1<br>服务端 SafeHTTPClient 透传 Range"]
+  PROXY["失败回退 /net/...?proxy=1<br>服务端 SafeHTTPClient 透传 Range"]
   DL["service.Download<br>SafeHTTPClient + PlaybackHeaders<br>魔数校验 → 原子发布 → 增量入库"]
 
   REQ --> URL --> PROV --> HTTPS
@@ -224,7 +224,7 @@ flowchart LR
 | `build-apple.yml` | 构建 macOS / iOS / tvOS 应用包 |
 | `build-linux.yml` | 编译 `libmuziko.so`、GTK4 原生客户端并打包 `.deb` |
 | `build-windows.yml` | 编译 `muziko.dll`、Win32/D2D 原生客户端并打包便携压缩包 |
-| `release.yml` | 按 `main` 已合入平台触发构建（0.5.0 阶段为服务端，随各端验收合入逐步启用全平台）；传入 `release_tag` 时校验构建提交 SHA 并创建 GitHub Release |
+| `release.yml` | 按 `main` 已合入平台触发构建（0.5.0 为服务端，0.6.0 扩展至服务端与 Android，随各端验收合入逐步启用全平台）；传入 `release_tag` 时校验构建提交 SHA 并创建 GitHub Release |
 
 ### 2. 分支策略
 
@@ -234,12 +234,46 @@ server  ← 基准分支（server/、LICENSE、DISCLAIMER.md、.gitignore、vers
   ├── apple    ← 基于 server，仅包含 apple/ 与 build-apple.yml
   ├── linux    ← 基于 server，仅包含 linux/ 与 build-linux.yml
   ├── windows  ← 基于 server，仅包含 windows/ 与 build-windows.yml
-  └── meta     ← 基于 server，仅包含 docs/、根 README.md、CHANGELOG.md 与 release.yml（项目元信息与发布编排）
+  └── meta     ← 基于 server，仅包含 docs/、根 README.md、CHANGELOG.md、根目录辅助脚本与 release.yml（项目元信息与发布编排）
 
-main    ← 稳定发布主线：初期指向 server + meta（0.5.0），后续逐端验收合入并打无 v 标签（0.5.0 → 0.6.0 → …）
-dev     ← 日常全端集成开发分支（android + apple + linux + windows + meta 五路无冲突章鱼合并，可随时覆盖重建）
+main    ← 稳定发布主线：0.5.0 指向 server + meta，0.6.0 扩展合入 android，后续逐端验收合入并打无 v 标签（0.5.0 → 0.6.0 → …）
+dev     ← 日常全端集成开发分支：周期内在线性历史中按功能波次交织开发（允许随时 amend / rebase / 重写），封版时拆回 6 分支并重新五路章鱼合并作为下一周期基线
 page    ← 独立产品主页分支（双语官网 / GitHub Pages）
 ```
 
-- 五条派生分支与 `server` 文件边界严格互斥，单分支均可本地独立构建，且可直接五路无冲突章鱼合并生成 `dev`。
+- 五条派生分支与 `server` 文件边界严格互斥，单分支均可本地独立构建，且可直接五路无冲突章鱼合并生成 `dev` 基线。
+- **周期内线性 + 封版时拆合**：一个版本周期内（如 `0.5.0 → 0.6.0`）全部日常开发集中在 `dev` 上以单目录提交线性推进，允许高频 `amend` 与历史整理；待阶段封版时，统一从 `dev` 拆回 6 条平台分支并基于最新 `server` 做一次新的五路章鱼合并，作为下一版本周期的 `dev` 基线。
 - 版本号不在 `meta` 分支单独打标，统一在合入 `main` 后打不带 `v` 前缀的 Git Tag（如 `0.5.0`，由 `version.sh` 自动读取）。
+
+### 3. 提交边界与分支重构规范
+
+日常在 `dev` 开发后如需整理提交历史，或在封版阶段拆回 6 条平台分支并开启新周期基线，可直接将以下规范作为提示词交给 AI 编程助手执行：
+
+```text
+【Muziko 提交历史整理与周期封版拆合规范】
+
+1. 硬性不变量：
+   - 先在原 HEAD 创建只读备份分支（如 backup/<branch>-<N>-commits），绝不直接覆盖原历史。
+   - 重写或拆合后，最终工作树与备份分支必须保持 0 字节差异（git diff <backup> <target> 为空）。
+   - 每笔提交严格限定在单个模块边界内，禁止跨模块混改，且模块与 6 条平台分支归属明确对齐：
+     · server 分支：server（server/ 不含 server/web/、LICENSE、DISCLAIMER.md、.gitignore、version.sh、.github/workflows/check.yml、build-server.yml）｜web（server/web/）
+     · android 分支：android（android/、.github/workflows/build-android.yml）
+     · apple 分支：apple（apple/、.github/workflows/build-apple.yml）
+     · linux 分支：linux（linux/、.github/workflows/build-linux.yml）
+     · windows 分支：windows（windows/、.github/workflows/build-windows.yml）
+     · meta 分支：docs（根 README.md、CHANGELOG.md、docs/）｜meta（根目录辅助脚本如 build.sh/.env.example 与 .github/workflows/release.yml）
+   - 仅执行“提交历史整理”时，只重写当前章鱼合并基线 <base> 之上的 dev 提交，绝不动 <base> 及以下历史，也不动 server/android/apple/linux/windows/meta/main/page 等基线分支。
+   - 提交格式遵循项目规范（<类型>：<简短描述>，全角冒号），不附加 Co-Authored-By。
+
+2. 操作一：周期内提交历史整理（dev 单目录 + 按功能波次线性交织）
+   - 保留有意义的增量演进提交；按模块边界拆分跨目录提交；消除同一功能内的往返噪音（先加后删、重复微调、连续重命名）。
+   - 按功能波次与依赖顺序交织排布各端单目录提交（同波次内按 server -> web -> android -> apple -> linux -> windows -> docs/meta），确保 git log 功能脉络清晰且任意中间节点跨端契约对齐。
+   - 在临时分支 rewrite/<branch>-clean 基于当前章鱼基线 <base> 用路径级快照回放：先匹配 server/web/ 再匹配 server/；同模块快照严格按演进顺序递增；同步时对比 git ls-tree 与 git ls-files 差集，显式 git rm 已删或重命名文件，再 git checkout <commit> -- <paths>。
+   - 为避免高频 amend/rebase 造成时间戳倒挂，回放时在尽量保留原始日期区间的前提下，保证整条线性链的提交时间戳（GIT_AUTHOR_DATE / GIT_COMMITTER_DATE）严格单调递增。
+   - 校验单模块边界与 0 字节 diff 通过后，再原子更新 dev 并清理临时分支；不自动强推远端。
+
+3. 操作二：封版拆合（线性 dev -> 6 平台分支 -> 新周期章鱼基线）
+   - 拆回 6 分支：先确保 dev 已完成操作一整理；从 <base>..dev 按 6 条平台分支的文件归属过滤并无冲突重放提交——先将 server + web 提交重放推进 server 分支，再将 android / apple / linux / windows / meta 各自 rebase 到新 server 顶端并重放本周期提交（保留单调时间戳）。
+   - 重建新周期基线：将更新后的 android + apple + linux + windows + meta 五路无冲突章鱼合并，校验合并结果与整理后的线性 dev 保持 0 字节差异，再将 dev 指向该章鱼合并提交作为下一版本周期基线（main 仍按各端验收进度从对应分支合入并打无 v 标签）。
+   - 偶发反向归并（兜底）：若某平台分支在周期内产生了独立提交需合回线性 dev，采用 K 路分支队列拓扑保序归并（绝不打乱单分支内部父子顺序，按单调时间戳与 server -> web -> 各端 -> docs/meta 契约序交织重放），禁止全局裸时间戳排序。
+```

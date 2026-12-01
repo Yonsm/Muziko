@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: '发布标签（如 0.5.0）；留空只构建服务端产物，填写则创建 GitHub Release'
+        description: '发布标签（如 0.6.0）；留空只构建产物，填写则创建 GitHub Release'
         required: false
         type: string
         default: ''
@@ -20,9 +20,20 @@ jobs:
     with:
       version: ${{ inputs.release_tag }}
 
+  android:
+    uses: ./.github/workflows/build-android.yml
+    with:
+      version: ${{ inputs.release_tag }}
+      require_release_sign: ${{ inputs.release_tag != '' }}
+    secrets:
+      MUZIKO_KEYSTORE_BASE64: ${{ secrets.MUZIKO_KEYSTORE_BASE64 }}
+      MUZIKO_KEYSTORE_PASSWORD: ${{ secrets.MUZIKO_KEYSTORE_PASSWORD }}
+      MUZIKO_KEY_ALIAS: ${{ secrets.MUZIKO_KEY_ALIAS }}
+      MUZIKO_KEY_PASSWORD: ${{ secrets.MUZIKO_KEY_PASSWORD }}
+
   publish:
     if: inputs.release_tag != ''
-    needs: [server]
+    needs: [server, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -31,7 +42,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      - name: Download server artifacts
+      - name: Download release artifacts
         uses: actions/download-artifact@v7
         with:
           pattern: muziko-*
@@ -64,3 +75,4 @@ jobs:
           generate_release_notes: true
           files: |
             assets/muziko-server/*
+            assets/muziko-android-apks/*

@@ -12,7 +12,7 @@ Muziko 主干代码不包含任何具体音乐/电台/播客平台的硬编码�
 | **1. 声明式音源** | `sources.json` + 通用执行引擎（`server/source/`） | 否 | 增删在线音乐、播客、电台源，配置多步取链、音质回退与声明式扫码登录 |
 | **2. 进程外 HTTP 扩展** | 外部签名钩子 `sign` / 远程音源适配器 `remote` | 否 | 对接需复杂加密签名、反爬计算或私有协议的第三方服务（逃生通道） |
 | **3. HTTP 路由插件** | `server/api/` 单文件 `registerRoutePlugin` + `!no_<name>` | 是 | 为第三方硬件或兼容协议挂载独立 HTTP 端点（如内置 `api/r1.go`） |
-| **4. 编译期模块裁剪** | Go `-tags` 反向标签（`no_sources` / `no_store` / `no_svr` / `no_web` / `no_r1`） | 是 | 按 CLI 服务、Daemon、原生 App FFI 或极简本地服务按需裁剪体积与能力 |
+| **4. 编译期模块裁剪** | Go `-tags` 反向标签（`no_sources` / `no_store` / `no_svr` / `no_web` / `no_r1` / `no_tls`） | 是 | 按 CLI 服务、Daemon、原生 App FFI、老旧设备或极简本地服务按需裁剪体积与能力 |
 
 ## 二、声明式音源扩展（`sources.json`）
 
@@ -85,7 +85,7 @@ func init() {
 
 ## 五、编译期模块裁剪（`-tags`）
 
-默认编入内置 `sources.json` 与全部核心模块，5 个正交反向构建标签可按需组合裁剪：
+默认编入内置 `sources.json` 与全部核心模块，6 个正交反向构建标签可按需组合裁剪：
 
 | 构建标签 | 剔除内容 | 说明 |
 | --- | --- | --- |
@@ -94,6 +94,7 @@ func init() {
 | `no_svr` | HTTP 服务层（含 `web` 与 `r1`） | 仅保留业务内核与 FFI/JNI 接口，四端原生播放器默认启用 |
 | `no_web` | 内嵌 Web PWA（`server/web`） | 仅提供纯 API / 媒体服务时使用 |
 | `no_r1` | R1 兼容路由插件（`server/api/r1.go`） | 无需 `/index.json`、`/online.json`、`/r/ping` 时剔除 |
+| `no_tls` | 上游 HTTPS 证书严格校验 | 用于根证书过期的老旧 32 位 Android TV 或可控内网自签证书环境 |
 
 典型组合示例：
 

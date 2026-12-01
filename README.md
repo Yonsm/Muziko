@@ -95,6 +95,7 @@ make -C server cross
 - `no_store`：剔除进程内用户存储 `store`（CLI 与 `app-daemon` 默认启用）
 - `no_svr`：剔除 HTTP 服务，自动排除依赖它的 `web` 与 `r1`（四端原生 App 默认启用）
 - `no_web` / `no_r1`：分别剔除内嵌 Web PWA 或 R1 兼容接口
+- `no_tls`：默认忽略上游 HTTPS 证书校验（用于根证书过期的老旧 32 位 Android TV 等环境）
 
 ```sh
 (cd server && go build -tags "no_store,no_sources,no_r1" -o muziko ./cmd/muziko)
