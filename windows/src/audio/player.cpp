@@ -144,6 +144,7 @@ void PlaybackController::stop_engine_audio() {
   }
   is_playing_ = false;
   is_buffering_ = false;
+  is_proxied_ = false;
   buffering_since_ = 0;
   position_ = 0.0;
   duration_ = 0.0;
@@ -440,6 +441,7 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
 void PlaybackController::start_engine_uri(const std::string& uri, const TrackItem& track) {
   if (!engine_) return;
   std::wstring wuri = utf8_to_wide(uri);
+  is_proxied_ = wuri.find(L"/net/") != std::wstring::npos;
   BSTR bstr = SysAllocString(wuri.c_str());
   if (!bstr) return;
   HRESULT hr = engine_->SetSource(bstr);

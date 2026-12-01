@@ -59,6 +59,7 @@ class PlaybackController {
   const TrackItem* current_track() const;
   bool is_playing() const { return is_playing_; }
   bool is_buffering() const { return is_buffering_; }
+  bool is_proxied() const { return is_proxied_; }
   double position() const { return position_; }
   double duration() const { return duration_; }
   double current_speed() const { return kSpeedSteps[user_store_.speed_idx]; }
@@ -127,6 +128,7 @@ class PlaybackController {
 
   bool is_playing_ = false;
   bool is_buffering_ = false;
+  bool is_proxied_ = false;
   double position_ = 0.0;
   double duration_ = 0.0;
   int sleep_minutes_ = 0;

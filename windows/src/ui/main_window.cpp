@@ -1093,7 +1093,7 @@ void MainWindow::on_paint() {
         draw_cover_placeholder(dc, brush, dock_.icons(), cov_rc, 18.0f, cur_tr ? cur_tr->kind : "", theme_, true);
       }
       std::wstring t_title = cur_tr ? utf8_to_wide(cur_tr->title) : L"未在播放";
-      std::wstring t_sub = cur_tr ? utf8_to_wide(cur_tr->artist) : L"选择曲目、播客或电台开始聆听";
+      std::wstring t_sub = cur_tr ? (utf8_to_wide(cur_tr->artist) + (player_.is_proxied() ? L" · 代理" : L"")) : L"选择曲目、播客或电台开始聆听";
       brush->SetColor(theme_.text_primary);
       dc->DrawText(t_title.c_str(), static_cast<UINT32>(t_title.size()), btn_fmt,
                    D2D1::RectF(area.left + 16.0f, cov_rc.bottom + 12.0f, area.right - 16.0f, cov_rc.bottom + 36.0f), brush);
