@@ -4595,8 +4595,7 @@
     const searchQ = state.radioListMode === 'search' ? state.radioQuery : '';
     list.forEach((r, i) => {
       const tech = [r.codec, r.bitrate ? (r.bitrate + 'k') : ''].filter(Boolean).join(' ');
-      const modeLabel = (r.directUrl && r.directUrl.startsWith('https://')) ? tr('HTTPS 直连', 'HTTPS Direct') : tr('实时直播流', 'Live Stream');
-      r._sub = [r.category, tech, r.tags, modeLabel].filter(Boolean).join(' · ');
+      r._sub = [r.category, tech, r.tags].filter(Boolean).join(' · ') || tr('网络电台', 'Radio');
       const row = buildTrackRow(r, i, list, '');
       if (searchQ) row.querySelector('.row-title').innerHTML = highlightPodcast(r.title || '', searchQ);
       frag.appendChild(row);
@@ -5339,6 +5338,11 @@
         if (useProxy) u.searchParams.set('proxy', '1');
         if (forceFresh) u.searchParams.set('fresh', '1');
       }
+    }
+    if (item === currentTrack()) {
+      const sub = trackSubtitle(item) + (u.href.includes('/net/') && (item.kind !== 'online' || u.href.includes('proxy=1')) ? ' · ' + tr('代理', 'Proxy') : '');
+      if ($('nowSub')) $('nowSub').textContent = sub;
+      if ($('bigSub')) $('bigSub').textContent = sub;
     }
     return u.href;
   }
