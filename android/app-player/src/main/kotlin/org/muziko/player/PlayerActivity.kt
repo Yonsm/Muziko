@@ -80,7 +80,7 @@ class PlayerActivity : Activity() {
     private var nowPlayingDialog: NowPlayingDialog? = null
     private var aboutDialog: MuzikoCardDialog? = null
     private var vipDialog: MuzikoCardDialog? = null
-    private var vipSubCleanup: (() -> Unit)? = null
+    private var vipSubDialog: MuzikoCardDialog? = null
 
     private var features = ServerFeatures()
     private var connected = false
@@ -120,6 +120,8 @@ class PlayerActivity : Activity() {
     private var localRawOffset = 0
     private var localDirs: List<String> = emptyList()
     private var localDirCounts: Map<String, Int> = emptyMap()
+    private var localDirsLoaded = false
+    private var lastHasLocalDirs = false
     private var localScanPollRunnable: Runnable? = null
     private var localLoadingMore = false
     private var localReqRev = 0
@@ -242,7 +244,9 @@ class PlayerActivity : Activity() {
     private lateinit var miniLiveTv: TextView
     private lateinit var miniProgressRow: LinearLayout
     private lateinit var miniElapsedTv: TextView
+    private val isTv: Boolean by lazy { isTelevision() }
     private lateinit var miniDurationTv: TextView
+    private lateinit var miniInfoBox: LinearLayout
     private lateinit var miniCover: ImageView
     private lateinit var miniTitle: TextView
     private lateinit var miniSub: TextView
@@ -271,6 +275,16 @@ class PlayerActivity : Activity() {
     private fun currentListAdapter(): android.widget.ListAdapter? =
         (trackListView.adapter as? android.widget.HeaderViewListAdapter)?.wrappedAdapter ?: trackListView.adapter
 
+    private fun attachCellInteraction(cell: LinearLayout) {
+        cell.isFocusable = true
+        cell.setOnClickListener { v -> (v.getTag(R_GRID_IDX_TAG) as? Int)?.let(::onDataItemClick) }
+        cell.setOnLongClickListener { v ->
+            val idx = v.getTag(R_GRID_IDX_TAG) as? Int ?: return@setOnLongClickListener false
+            showTrackContextMenu(v, idx)
+            true
+        }
+    }
+
     private fun wrapGridRow(
         convertView: View?,
         rowPos: Int,
@@ -279,7 +293,12 @@ class PlayerActivity : Activity() {
         bindCell: (LinearLayout, Int) -> Unit
     ): View {
         if (listCols == 1) {
-            val cell = (convertView as? LinearLayout)?.takeIf { it.getTag(R_GRID_TAG) == null } ?: createCell()
+            val cell = (convertView as? LinearLayout)?.takeIf { it.getTag(R_GRID_TAG) == null }
+                ?: createCell().also(::attachCellInteraction)
+            cell.setTag(R_GRID_IDX_TAG, rowPos)
+            cell.setTag(R_GRID_ROW_TAG, rowPos)
+            cell.setTag(R_GRID_COL_TAG, 0)
+            cell.isFocusable = true
             bindCell(cell, rowPos)
             return cell
         }
@@ -288,10 +307,7 @@ class PlayerActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setTag(R_GRID_TAG, cols)
             for (c in 0 until cols) {
-                val cell = createCell().apply {
-                    isFocusable = true
-                    setOnClickListener { v -> (v.getTag(R_GRID_IDX_TAG) as? Int)?.let(::onDataItemClick) }
-                }
+                val cell = createCell().also(::attachCellInteraction)
                 addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (c + 1 < cols) rightMargin = dp(8) })
             }
         }
@@ -300,10 +316,16 @@ class PlayerActivity : Activity() {
             val idx = rowPos * cols + c
             if (idx < totalCount) {
                 cell.setTag(R_GRID_IDX_TAG, idx)
+                cell.setTag(R_GRID_ROW_TAG, rowPos)
+                cell.setTag(R_GRID_COL_TAG, c)
+                cell.isFocusable = true
                 cell.visibility = View.VISIBLE
                 bindCell(cell, idx)
             } else {
                 cell.setTag(R_GRID_IDX_TAG, null)
+                cell.setTag(R_GRID_ROW_TAG, null)
+                cell.setTag(R_GRID_COL_TAG, null)
+                cell.isFocusable = false
                 cell.visibility = View.INVISIBLE
             }
         }
@@ -337,15 +359,20 @@ class PlayerActivity : Activity() {
         override fun getViewTypeCount(): Int = 2
         override fun getItemViewType(position: Int): Int = if (position < podcastFavEpisodes.size) 0 else 1
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            return if (position < podcastFavEpisodes.size) {
-                val row = (convertView as? LinearLayout) ?: createTrackRowView()
-                bindTrackRow(row, podcastFavEpisodes[position], position)
-                row
+            val row = if (position < podcastFavEpisodes.size) {
+                val r = (convertView as? LinearLayout) ?: createTrackRowView().also(::attachCellInteraction)
+                bindTrackRow(r, podcastFavEpisodes[position], position)
+                r
             } else {
-                val row = (convertView as? LinearLayout) ?: createPodcastFeedRowView()
-                bindPodcastFeedRow(row, displayedPodcastFeeds[position - podcastFavEpisodes.size])
-                row
+                val r = (convertView as? LinearLayout) ?: createPodcastFeedRowView().also(::attachCellInteraction)
+                bindPodcastFeedRow(r, displayedPodcastFeeds[position - podcastFavEpisodes.size])
+                r
             }
+            row.setTag(R_GRID_IDX_TAG, position)
+            row.setTag(R_GRID_ROW_TAG, position)
+            row.setTag(R_GRID_COL_TAG, 0)
+            row.isFocusable = true
+            return row
         }
     }
 
@@ -367,8 +394,8 @@ class PlayerActivity : Activity() {
             val listSig = eng?.currentTrack?.key.orEmpty()
             if (listSig != lastListEngineSig) {
                 lastListEngineSig = listSig
-                trackAdapter.notifyDataSetChanged()
-                if (showingMinePodcasts) minePodcastAdapter.notifyDataSetChanged()
+                notifyAdapterPreservingFocus(trackAdapter)
+                if (showingMinePodcasts) notifyAdapterPreservingFocus(minePodcastAdapter)
             }
             nowPlayingDialog?.takeIf { it.isShowing }?.refresh()
         }
@@ -410,7 +437,7 @@ class PlayerActivity : Activity() {
         val di = displayedTracks.indexOfFirst { it.key == key && it.pic.isBlank() }
         if (di >= 0) {
             displayedTracks = displayedTracks.toMutableList().apply { this[di] = this[di].copy(pic = pic) }
-            trackAdapter.notifyDataSetChanged()
+            notifyAdapterPreservingFocus(trackAdapter)
         }
     }
 
@@ -438,6 +465,7 @@ class PlayerActivity : Activity() {
         currentThemePref = MuzikoTheme.loadPref(this)
         currentTheme = MuzikoTheme.resolve(this, currentThemePref)
         activeTab = userStore.getTab()
+        lastHasLocalDirs = getSharedPreferences("muziko_ui", MODE_PRIVATE).getBoolean("has_local_dirs", false)
         mineMode = userStore.getMineTab()
         selectedSource = userStore.getOnlineSource()
         podcastSourceMode = userStore.getPodcastSource()
@@ -459,7 +487,9 @@ class PlayerActivity : Activity() {
             lastFocusedListPos = b.getInt("last_focused_pos", -1)
         }
         setContentView(buildMainLayout())
-        if (!rootLayout.isInTouchMode) trackListView.post { if (currentFocus == null || currentFocus === rootLayout) trackListView.requestFocus() }
+        if (!rootLayout.isInTouchMode || isTv) {
+            rootLayout.post { if (isUiAlive() && currentFocus == null) focusFirstContentItemOrDock() }
+        }
         applyTheme()
         applyCompactLayoutForOrientation()
         refreshPersonalStateFromStore()
@@ -529,6 +559,12 @@ class PlayerActivity : Activity() {
         val eng = playerService?.engine
         when (keyCode) {
             KeyEvent.KEYCODE_MENU -> {
+                val focused = currentFocus
+                val cellIdx = focused?.getTag(R_GRID_IDX_TAG) as? Int
+                if (focused != null && cellIdx != null && isDescendantOf(focused, trackListView)) {
+                    showTrackContextMenu(focused, cellIdx)
+                    return true
+                }
                 if (eng?.currentTrack != null) openNowPlaying(0) else showAboutDialog()
                 return true
             }
@@ -565,6 +601,7 @@ class PlayerActivity : Activity() {
         if (activeTab == "podcast" && podcastInEpisodes) {
             podcastInEpisodes = false
             renderActiveTab()
+            if (!rootLayout.isInTouchMode || isTv) focusFirstContentItemOrDock()
             return
         }
         val inSearch = when (activeTab) {
@@ -584,10 +621,438 @@ class PlayerActivity : Activity() {
             }
             setSearchTextSilently("")
             renderActiveTab()
+            if (!rootLayout.isInTouchMode || isTv) focusFirstContentItemOrDock()
             return
+        }
+        if ((!rootLayout.isInTouchMode || isTv) && !isInBottomNav()) {
+            if (focusActiveTabButton()) return
         }
         @Suppress("DEPRECATION")
         super.onBackPressed()
+    }
+
+    /**
+     * D-pad 焦点导航路由（手机外接键盘、平板、Android TV 共用）：
+     * 1) 修复 ListView 单/多列跨行滚屏与悬浮顶栏/底栏遮挡；
+     * 2) 明确 L1 顶栏 ↔ L2 搜索/胶囊 ↔ L3 列表/空态 ↔ L4 统一底部 Dock 的跨区出口。
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        val code = event.keyCode
+        val isDpad = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
+            code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+        if (!isDpad || activeDropdown?.isShowing == true) return super.dispatchKeyEvent(event)
+        if ((event.metaState and (KeyEvent.META_SHIFT_MASK or KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK)) != 0) {
+            return super.dispatchKeyEvent(event)
+        }
+        if (!::rootLayout.isInitialized) return super.dispatchKeyEvent(event)
+
+        val focused = rootLayout.findFocus()
+        if (focused == null) {
+            if (focusActiveTabButton() || focusFirstContentItemOrDock()) return true
+            return super.dispatchKeyEvent(event)
+        }
+
+        // L3a: 焦点在列表数据单元格内（单列/多列统一按真实行号与列号导航）
+        val cellIdx = focused.getTag(R_GRID_IDX_TAG) as? Int
+        if (cellIdx != null && isDescendantOf(focused, trackListView)) {
+            val cols = activeListCols().coerceAtLeast(1)
+            val rowCount = currentListAdapter()?.count ?: 0
+            val rowPos = (focused.getTag(R_GRID_ROW_TAG) as? Int) ?: (cellIdx / cols)
+            val colIdx = (focused.getTag(R_GRID_COL_TAG) as? Int) ?: (cellIdx % cols)
+            lastFocusedListPos = cellIdx
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (colIdx > 0) focusListCell(rowPos, colIdx - 1, movingDown = false)
+                    else focusHeaderFromListTop()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (colIdx + 1 < cols && findVisibleCellView(rowPos, colIdx + 1) != null) {
+                        focusListCell(rowPos, colIdx + 1, movingDown = true)
+                    } else {
+                        focusActiveTabButton()
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (rowPos + 1 < rowCount) {
+                        focusListCell(rowPos + 1, colIdx, movingDown = true)
+                    } else if (loadMoreFooterWrap.visibility == View.VISIBLE && loadMoreFooterBtn.isShown) {
+                        trackListView.setSelection(trackListView.count - 1)
+                        trackListView.post { loadMoreFooterBtn.requestFocus() }
+                    } else {
+                        focusActiveTabButton()
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (rowPos > 0) {
+                        focusListCell(rowPos - 1, colIdx, movingDown = false)
+                    } else {
+                        focusHeaderFromListTop()
+                    }
+                    return true
+                }
+            }
+        }
+
+        if (focused === trackListView) {
+            if (code == KeyEvent.KEYCODE_DPAD_UP) focusHeaderFromListTop()
+            else focusFirstContentItemOrDock()
+            return true
+        }
+
+        if (focused === loadMoreFooterBtn) {
+            if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                val rowCount = currentListAdapter()?.count ?: 0
+                if (rowCount > 0) focusListCell(rowCount - 1, 0, movingDown = false) else focusHeaderFromListTop()
+                return true
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
+        }
+
+        if (focused === emptyActionBtn) {
+            if (code == KeyEvent.KEYCODE_DPAD_UP) { focusHeaderFromListTop(); return true }
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
+        }
+
+        if (isDescendantOf(focused, searchBarBox)) {
+            if (code == KeyEvent.KEYCODE_DPAD_UP) { focusTopBar(); return true }
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (!focusChipRow(chipsContainer) && !focusChipRow(cardsContainer)) focusFirstContentItemOrDock()
+                return true
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                val forward = code == KeyEvent.KEYCODE_DPAD_RIGHT
+                val allowMove = focused !== searchEt ||
+                    (!forward && searchEt.selectionStart <= 0) ||
+                    (forward && searchEt.selectionEnd >= searchEt.length())
+                if (allowMove) {
+                    moveFocusInGroup(searchBarBox.collectFocusables(), focused, forward)
+                    return true
+                }
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
+        if (isDescendantOf(focused, chipsScroll)) {
+            if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                if (!focusSearchBar()) focusTopBar()
+                return true
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (!focusChipRow(cardsContainer)) focusFirstContentItemOrDock()
+                return true
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                moveFocusInGroup(chipsContainer.collectFocusables(), focused, code == KeyEvent.KEYCODE_DPAD_RIGHT)
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
+        if (isDescendantOf(focused, cardsScroll)) {
+            if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                if (!focusChipRow(chipsContainer) && !focusSearchBar()) focusTopBar()
+                return true
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                focusFirstContentItemOrDock()
+                return true
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                moveFocusInGroup(cardsContainer.collectFocusables(), focused, code == KeyEvent.KEYCODE_DPAD_RIGHT)
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
+        if (isDescendantOf(focused, headerWrap)) {
+            if (code == KeyEvent.KEYCODE_DPAD_UP) return true
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (trackListView.firstVisiblePosition > 0 && (currentListAdapter()?.count ?: 0) > 0) {
+                    focusNearestVisibleListCell(fromBottom = false)
+                } else if (!focusSearchBar() && !focusChipRow(chipsContainer) && !focusChipRow(cardsContainer)) {
+                    focusFirstContentItemOrDock()
+                }
+                return true
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                val items = headerWrap.collectFocusables()
+                val idx = items.indexOf(focused)
+                if (idx >= 0) {
+                    val next = idx + (if (code == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1)
+                    if (next in items.indices) items[next].requestFocus()
+                    return true
+                }
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
+        if (isDescendantOf(focused, dockWrap)) {
+            val unified = dockMainRow.orientation == LinearLayout.HORIZONTAL
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                val group = if (unified) collectDockUnifiedItems()
+                    else if (isDescendantOf(focused, bottomNav)) bottomNav.collectFocusables()
+                    else miniBar.collectFocusables()
+                val idx = group.indexOfFirst { isDescendantOf(focused, it) }
+                if (idx >= 0) {
+                    val next = idx + (if (code == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1)
+                    if (next in group.indices) group[next].requestFocus()
+                }
+                return true
+            }
+            if (unified) {
+                if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
+                if (code == KeyEvent.KEYCODE_DPAD_UP) { focusContentFromDock(); return true }
+            } else {
+                val inNav = isDescendantOf(focused, bottomNav)
+                if (inNav) {
+                    if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
+                    if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                        if (miniBar.visibility == View.VISIBLE && miniInfoBox.requestFocus()) return true
+                        focusContentFromDock()
+                        return true
+                    }
+                } else {
+                    if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
+                    if (code == KeyEvent.KEYCODE_DPAD_UP) { focusContentFromDock(); return true }
+                }
+            }
+        }
+
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun isDescendantOf(view: View, ancestor: View): Boolean {
+        if (view === ancestor) return true
+        var p: android.view.ViewParent? = view.parent
+        while (p != null) {
+            if (p === ancestor) return true
+            p = p.parent
+        }
+        return false
+    }
+
+    private fun isInBottomNav(): Boolean {
+        val f = rootLayout.findFocus() ?: return false
+        return isDescendantOf(f, bottomNav)
+    }
+
+    private fun collectDockUnifiedItems(): List<View> {
+        val out = ArrayList<View>()
+        out.addAll(bottomNav.collectFocusables())
+        if (miniBar.visibility == View.VISIBLE) out.addAll(miniBar.collectFocusables())
+        return out
+    }
+
+    private fun focusActiveTabButton(): Boolean {
+        val target = tabButtons[activeTab]?.container?.takeIf { it.isShown && it.isFocusable }
+            ?: (0 until bottomNav.childCount).map { bottomNav.getChildAt(it) }.firstOrNull { it.isShown && it.isFocusable }
+        return target?.requestFocus() == true
+    }
+
+    private fun focusTopBar(): Boolean {
+        val items = headerWrap.collectFocusables()
+        return items.firstOrNull()?.requestFocus() == true
+    }
+
+    private fun moveFocusInGroup(items: List<View>, focused: View, forward: Boolean) {
+        val idx = items.indexOfFirst { isDescendantOf(focused, it) }
+        if (idx >= 0) {
+            val next = idx + (if (forward) 1 else -1)
+            if (next in items.indices) items[next].requestFocus()
+        }
+    }
+
+    private fun ensureHeaderFullyVisible(after: () -> Unit) {
+        val needScroll = trackListView.firstVisiblePosition > 0 ||
+            (trackListView.childCount > 0 && trackListView.getChildAt(0).top < trackListView.paddingTop)
+        if (needScroll) trackListView.setSelectionFromTop(0, 0)
+        trackListView.post {
+            if (!isUiAlive()) return@post
+            after()
+            trackListView.post {
+                if (!isUiAlive() || trackListView.firstVisiblePosition != 0 || trackListView.childCount == 0) return@post
+                val dy = trackListView.getChildAt(0).top - trackListView.paddingTop
+                if (dy < 0) trackListView.scrollListBy(dy)
+            }
+        }
+    }
+
+    private fun focusSearchBar(): Boolean {
+        if (searchBarBox.visibility != View.VISIBLE) return false
+        val target = searchEt.takeIf { it.isShown && it.isFocusable }
+            ?: searchBarBox.collectFocusables().firstOrNull() ?: return false
+        ensureHeaderFullyVisible { target.requestFocus() }
+        return true
+    }
+
+    private fun focusChipRow(container: LinearLayout): Boolean {
+        val scroll = container.parent as? View ?: return false
+        if (scroll.visibility != View.VISIBLE || container.childCount == 0) return false
+        val items = container.collectFocusables()
+        if (items.isEmpty()) return false
+        val active = items.firstOrNull { (it as? TextView)?.typeface?.isBold == true } ?: items.first()
+        ensureHeaderFullyVisible { active.requestFocus() }
+        return true
+    }
+
+    private fun focusHeaderFromListTop() {
+        ensureHeaderFullyVisible {
+            if (!focusChipRow(cardsContainer) && !focusChipRow(chipsContainer) && !focusSearchBar()) {
+                focusTopBar()
+            }
+        }
+    }
+
+    private fun focusFirstContentItemOrDock(): Boolean {
+        val rowCount = currentListAdapter()?.count ?: 0
+        if (rowCount > 0) {
+            focusListCell(0, 0, movingDown = true)
+            return true
+        }
+        if (emptyHintBox.visibility == View.VISIBLE && emptyActionBtn.visibility == View.VISIBLE && emptyActionBtn.requestFocus()) {
+            return true
+        }
+        return focusActiveTabButton()
+    }
+
+    private fun focusContentFromDock() {
+        if (loadMoreFooterWrap.visibility == View.VISIBLE && loadMoreFooterBtn.isShown && loadMoreFooterBtn.requestFocus()) {
+            return
+        }
+        val rowCount = currentListAdapter()?.count ?: 0
+        if (rowCount > 0) {
+            focusNearestVisibleListCell(fromBottom = true)
+            return
+        }
+        if (emptyHintBox.visibility == View.VISIBLE && emptyActionBtn.visibility == View.VISIBLE && emptyActionBtn.requestFocus()) {
+            return
+        }
+        if (!focusChipRow(cardsContainer) && !focusChipRow(chipsContainer) && !focusSearchBar()) {
+            focusTopBar()
+        }
+    }
+
+    private fun findVisibleCellView(rowPos: Int, colIdx: Int): View? {
+        val listPos = rowPos + trackListView.headerViewsCount
+        val childIdx = listPos - trackListView.firstVisiblePosition
+        if (childIdx !in 0 until trackListView.childCount) return null
+        val rowView = trackListView.getChildAt(childIdx) ?: return null
+        val cols = activeListCols().coerceAtLeast(1)
+        if (cols == 1) return rowView.takeIf { it.visibility == View.VISIBLE && it.isFocusable }
+        val vg = rowView as? ViewGroup ?: return null
+        val direct = vg.getChildAt(colIdx)?.takeIf { it.visibility == View.VISIBLE && it.isFocusable }
+        if (direct != null) return direct
+        for (c in (vg.childCount - 1) downTo 0) {
+            vg.getChildAt(c)?.takeIf { it.visibility == View.VISIBLE && it.isFocusable }?.let { return it }
+        }
+        return null
+    }
+
+    private fun focusListCell(targetRow: Int, targetCol: Int, movingDown: Boolean = true) {
+        val rowCount = currentListAdapter()?.count ?: 0
+        if (rowCount <= 0) return
+        val row = targetRow.coerceIn(0, rowCount - 1)
+        val cols = activeListCols().coerceAtLeast(1)
+        val col = targetCol.coerceIn(0, cols - 1)
+        val listPos = row + trackListView.headerViewsCount
+        val safeTop = trackListView.paddingTop
+        val safeBottom = (trackListView.height - trackListView.paddingBottom).coerceAtLeast(safeTop + dp(64))
+        val childIdx = listPos - trackListView.firstVisiblePosition
+        val rowView = if (childIdx in 0 until trackListView.childCount) trackListView.getChildAt(childIdx) else null
+        val cell = findVisibleCellView(row, col)
+        if (rowView != null && cell != null && rowView.top >= safeTop && rowView.bottom <= safeBottom) {
+            cell.requestFocus()
+            return
+        }
+        val estRowH = rowView?.height?.takeIf { it > 0 } ?: dp(68)
+        val targetY = if (movingDown) (safeBottom - estRowH - dp(8)).coerceAtLeast(safeTop) else (safeTop + dp(6))
+        trackListView.setSelectionFromTop(listPos, targetY)
+        trackListView.post {
+            if (!isUiAlive()) return@post
+            findVisibleCellView(row, col)?.requestFocus()
+        }
+    }
+
+    private fun focusNearestVisibleListCell(fromBottom: Boolean) {
+        val rowCount = currentListAdapter()?.count ?: 0
+        if (rowCount <= 0) return
+        val safeTop = trackListView.paddingTop
+        val safeBottom = (trackListView.height - trackListView.paddingBottom).coerceAtLeast(safeTop + dp(64))
+        val headerCount = trackListView.headerViewsCount
+        val range = if (fromBottom) (trackListView.childCount - 1) downTo 0 else 0 until trackListView.childCount
+        for (i in range) {
+            val listPos = trackListView.firstVisiblePosition + i
+            val dataRow = listPos - headerCount
+            if (dataRow !in 0 until rowCount) continue
+            val v = trackListView.getChildAt(i) ?: continue
+            if (v.bottom > safeTop + dp(8) && v.top < safeBottom - dp(8)) {
+                focusListCell(dataRow, 0, movingDown = !fromBottom)
+                return
+            }
+        }
+        focusListCell(if (fromBottom) rowCount - 1 else 0, 0, movingDown = !fromBottom)
+    }
+
+    private var preservingBarFocus = false
+
+    private fun preserveBarFocus(rebuild: () -> Unit) {
+        if (preservingBarFocus) { rebuild(); return }
+        val host: ViewGroup? = when {
+            chipsContainer.hasFocus() -> chipsContainer
+            cardsContainer.hasFocus() -> cardsContainer
+            searchLeftSlot.hasFocus() -> searchLeftSlot
+            else -> null
+        }
+        if (host == null) { rebuild(); return }
+        preservingBarFocus = true
+        try {
+            preserveFocusInContainer(host, rebuild)
+        } finally {
+            preservingBarFocus = false
+        }
+    }
+
+    private fun preserveFocusInContainer(container: ViewGroup, rebuild: () -> Unit) {
+        val hadFocus = container.hasFocus()
+        var savedKey: String? = null
+        var savedIdx = -1
+        if (hadFocus) {
+            val cur = container.findFocus()
+            if (cur != null) {
+                savedKey = cur.focusKey()
+                savedIdx = container.collectFocusables().indexOf(cur)
+            }
+        }
+        rebuild()
+        if (hadFocus && (!rootLayout.isInTouchMode || isTv)) {
+            val items = container.collectFocusables()
+            if (items.isNotEmpty()) {
+                val target = savedKey?.let { k -> items.firstOrNull { it.focusKey() == k } }
+                    ?: items[savedIdx.coerceIn(0, items.lastIndex)]
+                target.requestFocus()
+            }
+        }
+    }
+
+    private fun notifyAdapterPreservingFocus(adapter: BaseAdapter) {
+        val focused = rootLayout.findFocus()
+        val wasCell = focused != null && focused.getTag(R_GRID_IDX_TAG) != null && isDescendantOf(focused, trackListView)
+        val savedRow = focused?.getTag(R_GRID_ROW_TAG) as? Int ?: 0
+        val savedCol = focused?.getTag(R_GRID_COL_TAG) as? Int ?: 0
+        adapter.notifyDataSetChanged()
+        if (wasCell && (!rootLayout.isInTouchMode || isTv)) {
+            trackListView.post {
+                if (!isUiAlive()) return@post
+                if (rootLayout.findFocus() == null) {
+                    val count = currentListAdapter()?.count ?: 0
+                    if (count > 0) focusListCell(savedRow.coerceAtMost(count - 1), savedCol)
+                }
+            }
+        }
     }
 
     private fun requestNotificationPermOnce() {
@@ -648,7 +1113,7 @@ class PlayerActivity : Activity() {
         }
         activeDropdown?.dismiss()
         aboutDialog?.dismissImmediate()
-        vipSubCleanup?.invoke(); vipSubCleanup = null
+        vipSubDialog?.dismissImmediate()
         vipDialog?.dismissImmediate()
         nowPlayingDialog?.dismissImmediate()
         super.onDestroy()
@@ -799,10 +1264,7 @@ class PlayerActivity : Activity() {
             singleLine = true,
             allowEmpty = true,
             onAsyncSubmit = { input, done ->
-                applyRemoteServer(input) { err ->
-                    done(err)
-                    if (err == null && aboutDialog?.isShowing == true) showAboutDialog(animate = false)
-                }
+                applyRemoteServer(input) { err -> done(err) }
             }
         )
     }
@@ -1076,8 +1538,8 @@ class PlayerActivity : Activity() {
     private fun buildMainLayout(): View {
         rootLayout = FrameLayout(this).apply {
             fitsSystemWindows = true
-            isFocusable = true
-            isFocusableInTouchMode = true
+            isFocusable = false
+            isFocusableInTouchMode = false
         }
         val listHeaderBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1090,13 +1552,17 @@ class PlayerActivity : Activity() {
         headerBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(8))
+            setPadding(dp(10), dp(8), dp(16), dp(6))
             setOnClickListener { hideKeyboard() }
+            isFocusable = false
+            isFocusableInTouchMode = false
         }
         brandBox = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(4), dp(10), dp(4))
             isFocusable = true
+            contentDescription = tr("众乐乐 设置与关于", "Muziko Settings & About")
             setOnClickListener { showAboutDialog() }
         }
         logoBadge = ImageView(this).apply {
@@ -1182,10 +1648,12 @@ class PlayerActivity : Activity() {
             setPadding(dp(14), 0, dp(14), 0)
             setOnFocusChangeListener { _, hasFocus ->
                 if (hasFocus) post { if (isUiAlive() && hasFocus()) showSearchHistoryDropdown() }
-                else activeDropdown?.dismiss()
+                else if (activeDropdown?.isFocusable != true) activeDropdown?.dismiss()
             }
             setOnClickListener {
-                if (text.toString().isEmpty()) showSearchHistoryDropdown()
+                if (text.toString().isEmpty()) {
+                    showSearchHistoryDropdown(allowNonTouch = !isInTouchMode || isTv)
+                }
             }
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_SEARCH) { performSearch(); true } else false
@@ -1282,8 +1750,8 @@ class PlayerActivity : Activity() {
             addHeaderView(listHeaderBox, null, false)
             addFooterView(loadMoreFooterWrap, null, false)
             adapter = trackAdapter
-            setOnItemClickListener { _, _, pos, _ ->
-                if (activeListCols() > 1) return@setOnItemClickListener
+            setOnItemClickListener { _, view, pos, _ ->
+                if (activeListCols() > 1 || view?.isFocusable == true) return@setOnItemClickListener
                 val idx = pos - headerViewsCount
                 if (idx >= 0) onDataItemClick(idx)
             }
@@ -1389,6 +1857,7 @@ class PlayerActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 isFocusable = true
+                contentDescription = label
                 setPadding(dp(4), dp(4), dp(4), dp(4))
                 addView(iconIv, LinearLayout.LayoutParams(dp(20), dp(20)))
                 addView(labelTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
@@ -1424,6 +1893,9 @@ class PlayerActivity : Activity() {
             clipToOutline = true
             elevation = dp(6).toFloat()
             visibility = View.VISIBLE
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
 
         // 顶行对齐 macOS DockProgressRow：直播电台展示 LIVE 实时直播，普通曲目展示 已播/进度条/总时长
@@ -1475,22 +1947,32 @@ class PlayerActivity : Activity() {
         miniTopRow.addView(miniProgressRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
         wrap.addView(miniTopRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        val openCurrentNowPlaying = {
+            val track = playerService?.engine?.currentTrack
+            val hasCover = !track?.pic.isNullOrBlank()
+            openNowPlaying(initialPanel = if (hasCover || track?.supportsLyrics != true) 0 else 2)
+        }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            isFocusable = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             setPadding(dp(12), dp(2), dp(10), dp(4))
-            setOnClickListener {
-                val track = playerService?.engine?.currentTrack
-                val hasCover = !track?.pic.isNullOrBlank()
-                openNowPlaying(initialPanel = if (hasCover || track?.supportsLyrics != true) 0 else 2)
-            }
+        }
+        miniInfoBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isFocusable = true
+            contentDescription = tr("打开正在播放", "Open Now Playing")
+            setPadding(dp(2), dp(2), dp(6), dp(2))
+            setOnClickListener { openCurrentNowPlaying() }
         }
         miniCover = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             clipToOutline = true
         }
-        bar.addView(miniCover, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(10) })
+        miniInfoBox.addView(miniCover, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(10) })
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         miniTitle = TextView(this).apply {
@@ -1508,7 +1990,8 @@ class PlayerActivity : Activity() {
         }
         col.addView(miniTitle)
         col.addView(miniSub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
-        bar.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        miniInfoBox.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(miniInfoBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(4) })
 
         fun dockIcon(cd: String? = null, opt: Boolean = false, onClick: (ImageView) -> Unit) = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER; isFocusable = true
@@ -1516,13 +1999,14 @@ class PlayerActivity : Activity() {
             if (opt) visibility = View.GONE
             setOnClickListener { onClick(this) }
         }
-        miniFavBtn = dockIcon { animatePop(it); playerService?.engine?.currentTrack?.let(::toggleFavorite) }
-        miniLoopBtn = dockIcon(opt = true) { playerService?.engine?.cyclePlayMode()?.let { m -> toast(m.label); updateMiniPlayer() } }
-        miniPrevBtn = dockIcon(opt = true) { playerService?.engine?.previous() }
-        miniPlayBtn = dockIcon { triggerPlayOrFallback() }
-        miniNextBtn = dockIcon { playerService?.engine?.next(userInitiated = true) }
+        miniFavBtn = dockIcon(tr("收藏", "Favorite")) { animatePop(it); playerService?.engine?.currentTrack?.let(::toggleFavorite) }
+        miniLoopBtn = dockIcon(tr("播放模式", "Play mode"), opt = true) { playerService?.engine?.cyclePlayMode()?.let { m -> toast(m.label); updateMiniPlayer() } }
+        miniPrevBtn = dockIcon(tr("上一首", "Previous"), opt = true) { playerService?.engine?.previous() }
+        miniPlayBtn = dockIcon(tr("播放 / 暂停", "Play / Pause")) { triggerPlayOrFallback() }
+        miniNextBtn = dockIcon(tr("下一首", "Next")) { playerService?.engine?.next(userInitiated = true) }
         miniSpeedBtn = TextView(this).apply {
             text = "1.0x"; textSize = 11f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            contentDescription = tr("播放倍速", "Playback speed")
             isFocusable = true; visibility = View.GONE
             setOnClickListener {
                 val eng = playerService?.engine ?: return@setOnClickListener
@@ -1530,7 +2014,7 @@ class PlayerActivity : Activity() {
                 val r = eng.cycleSpeed(); toast(tr("倍速 ${formatSpeed(r)}", "Speed ${formatSpeed(r)}")); updateMiniPlayer()
             }
         }
-        miniSleepBtn = dockIcon(opt = true) {
+        miniSleepBtn = dockIcon(tr("睡眠定时", "Sleep timer"), opt = true) {
             val mins = playerService?.engine?.cycleSleepTimer() ?: return@dockIcon
             toast(if (mins == 0) tr("已关闭睡眠定时", "Sleep timer off") else tr("${mins} 分钟后自动暂停", "Pause in ${mins}m"))
             updateMiniPlayer()
@@ -1574,7 +2058,7 @@ class PlayerActivity : Activity() {
 
         rootLayout.setBackgroundColor(th.bg)
         syncHeaderScrollVisual(headerScrolled)
-        brandBox.background = focusableBg(Color.TRANSPARENT, dp(12), th.accent)
+        brandBox.background = focusableBg(Color.TRANSPARENT, dp(14), th.accent)
         logoBadge.background = cardBorderBg(th.card, th.line, dp(11))
         headerTitleTv.setTextColor(th.text)
         headerSubTv.setTextColor(th.text3)
@@ -1613,7 +2097,7 @@ class PlayerActivity : Activity() {
         miniLiveTv.setTextColor(th.accent)
         miniElapsedTv.setTextColor(th.text3)
         miniDurationTv.setTextColor(th.text3)
-        miniBar.getChildAt(1)?.background = focusableBg(Color.TRANSPARENT, dp(14), th.accent)
+        miniInfoBox.background = focusableBg(Color.TRANSPARENT, dp(12), th.accent)
         miniCover.background = roundRect(th.cardHover, dp(9))
         miniTitle.setTextColor(th.text)
         miniSub.setTextColor(th.text2)
@@ -1828,61 +2312,63 @@ class PlayerActivity : Activity() {
 
     private fun updateHeaderActions() {
         updateHeaderBrand()
-        headerActionsBox.removeAllViews()
-        when (activeTab) {
-            "online" -> {
-                if (features.canWriteLibrary && displayedTracks.any { it.isDownloadable }) {
-                    addHeaderPill(tr("下载", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
-                        enqueueDownloads(displayedTracks)
-                    }
-                }
-                if (features.sourceMeta.any { it.supportsVip }) {
-                    val logged = vips.count { it.loggedIn && it.tokenState != "invalid" }
-                    addHeaderPill(tr("会员", "VIP"), icon = MuzikoIcons.Kind.CROWN, tinted = logged > 0) {
-                        showVipDialog()
-                    }
-                }
-            }
-            "library" -> {}
-            "podcast" -> {
-                if (podcastInEpisodes) {
-                    val feed = selectedPodcast
-                    if (podcastUnheardOnly || (podcastEpisodes.any { isPodcastEpisodeFinished(it) } && podcastEpisodes.any { !isPodcastEpisodeFinished(it) })) {
-                        addHeaderPill(tr("未听", "Unheard"), icon = MuzikoIcons.Kind.FILTER, active = podcastUnheardOnly) {
-                            podcastUnheardOnly = !podcastUnheardOnly
-                            renderPodcastTab()
+        preserveFocusInContainer(headerActionsBox) {
+            headerActionsBox.removeAllViews()
+            when (activeTab) {
+                "online" -> {
+                    if (features.canWriteLibrary && displayedTracks.any { it.isDownloadable }) {
+                        addHeaderPill(tr("下载", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
+                            enqueueDownloads(displayedTracks)
                         }
                     }
-                    if (feed != null) {
-                        val subbed = isPodcastSubscribed(feed.url)
-                        addHeaderPill(if (subbed) tr("已收藏", "Saved") else tr("收藏", "Save"), icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE, active = subbed) {
-                            togglePodcastSub(feed)
-                            renderPodcastTab()
+                    if (features.sourceMeta.any { it.supportsVip }) {
+                        val logged = vips.count { it.loggedIn && it.tokenState != "invalid" }
+                        addHeaderPill(tr("会员", "VIP"), icon = MuzikoIcons.Kind.CROWN, tinted = logged > 0) {
+                            showVipDialog()
                         }
                     }
                 }
-            }
-            "radio" -> {}
-            "mine" -> {
-                if (features.canWriteLibrary && mineMode != "podcast" && mineMode != "radio" && displayedTracks.any { it.isDownloadable }) {
-                    addHeaderPill(tr("下载", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
-                        enqueueDownloads(displayedTracks)
+                "library" -> {}
+                "podcast" -> {
+                    if (podcastInEpisodes) {
+                        val feed = selectedPodcast
+                        if (podcastUnheardOnly || (podcastEpisodes.any { isPodcastEpisodeFinished(it) } && podcastEpisodes.any { !isPodcastEpisodeFinished(it) })) {
+                            addHeaderPill(tr("未听", "Unheard"), icon = MuzikoIcons.Kind.FILTER, active = podcastUnheardOnly) {
+                                podcastUnheardOnly = !podcastUnheardOnly
+                                renderPodcastTab()
+                            }
+                        }
+                        if (feed != null) {
+                            val subbed = isPodcastSubscribed(feed.url)
+                            addHeaderPill(if (subbed) tr("已收藏", "Saved") else tr("收藏", "Save"), icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE, active = subbed) {
+                                togglePodcastSub(feed)
+                                renderPodcastTab()
+                            }
+                        }
                     }
                 }
-                val activePl = activePlaylistIdForRows?.let { pid -> playlists.firstOrNull { it.id == pid } }
-                if (activePl != null) {
-                    addHeaderPill(tr("歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD, trailingIcon = MuzikoIcons.Kind.CHEVRON_DOWN) { v ->
-                        showDropdownPopup(v, listOf(
-                            DropEntry(tr("新建歌单", "New Playlist")) { showCreatePlaylistDialog() },
-                            DropEntry(tr("重新命名", "Rename")) { showRenamePlaylistDialog(activePl) },
-                            DropEntry(tr("删除歌单", "Delete"), destructive = true) { confirmDeletePlaylist(activePl) }
-                        ), alignRight = true)
+                "radio" -> {}
+                "mine" -> {
+                    if (features.canWriteLibrary && mineMode != "podcast" && mineMode != "radio" && displayedTracks.any { it.isDownloadable }) {
+                        addHeaderPill(tr("下载", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
+                            enqueueDownloads(displayedTracks)
+                        }
                     }
-                } else {
-                    addHeaderPill(tr("歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { showCreatePlaylistDialog() }
-                }
-                addHeaderPill(tr("设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) {
-                    showAboutDialog()
+                    val activePl = activePlaylistIdForRows?.let { pid -> playlists.firstOrNull { it.id == pid } }
+                    if (activePl != null) {
+                        addHeaderPill(tr("歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD, trailingIcon = MuzikoIcons.Kind.CHEVRON_DOWN) { v ->
+                            showDropdownPopup(v, listOf(
+                                DropEntry(tr("新建歌单", "New Playlist")) { showCreatePlaylistDialog() },
+                                DropEntry(tr("重新命名", "Rename")) { showRenamePlaylistDialog(activePl) },
+                                DropEntry(tr("删除歌单", "Delete"), destructive = true) { confirmDeletePlaylist(activePl) }
+                            ), alignRight = true)
+                        }
+                    } else {
+                        addHeaderPill(tr("歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { showCreatePlaylistDialog() }
+                    }
+                    addHeaderPill(tr("设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) {
+                        showAboutDialog()
+                    }
                 }
             }
         }
@@ -2089,7 +2575,7 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun renderActiveTab() {
+    private fun renderActiveTab() = preserveBarFocus {
         val isMine = activeTab == "mine"
         slowLoadRunnable?.let { main.removeCallbacks(it) }; slowLoadRunnable = null; slowNoticeOverlay.visibility = View.GONE
         if (!(activeTab == "library" && localScanning)) sweepBarActive = false
@@ -2136,7 +2622,8 @@ class PlayerActivity : Activity() {
 
     private fun shortSourceLabel(src: String): String = features.sourceShortName(src)
 
-    private fun renderOnlineTab() {
+    private fun renderOnlineTab() = preserveBarFocus { renderOnlineTabImpl() }
+    private fun renderOnlineTabImpl() {
         ensureTrackAdapter()
         searchEt.hint = tr("歌曲或歌手", "Song or artist")
         searchActionBtn.text = tr("搜索", "Search")
@@ -2225,6 +2712,14 @@ class PlayerActivity : Activity() {
                     localTotal = res.total
                     if (res.dirs.isNotEmpty()) localDirs = res.dirs
                     if (res.dirCounts.isNotEmpty()) localDirCounts = res.dirCounts
+                    if (reset && (!res.scanning || res.dirs.isNotEmpty())) {
+                        localDirsLoaded = true
+                        val hasDirs = localDirs.isNotEmpty()
+                        if (lastHasLocalDirs != hasDirs) {
+                            lastHasLocalDirs = hasDirs
+                            getSharedPreferences("muziko_ui", MODE_PRIVATE).edit().putBoolean("has_local_dirs", hasDirs).apply()
+                        }
+                    }
                     if (reset) {
                         localTracks.clear()
                         localRawOffset = 0
@@ -2287,7 +2782,8 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun renderLibraryTab() {
+    private fun renderLibraryTab() = preserveBarFocus { renderLibraryTabImpl() }
+    private fun renderLibraryTabImpl() {
         ensureTrackAdapter()
         cardsScroll.visibility = View.GONE
         chipsScroll.visibility = View.GONE
@@ -2297,28 +2793,33 @@ class PlayerActivity : Activity() {
         val dirs = if (localDirs.isNotEmpty()) localDirs else localTracks.map { it.dir }.filter { it.isNotEmpty() }.distinct().sorted()
         val totalCount = if (localTotal > 0) localTotal else localTracks.size
         val curDirLabel = if (selectedLocalDir.isEmpty()) tr("全部", "All") else selectedLocalDir.take(10)
-        val host = prepareSearchLeftCapsule()
-        addSourceBtn(host, curDirLabel, active = false, compact = true, hasChevron = true) { anchor ->
-            if (dirs.isEmpty()) return@addSourceBtn
-            val items = ArrayList<DropEntry>(dirs.size + 2)
-            items.add(DropEntry(tr("全部 ($totalCount)", "All ($totalCount)"), selected = selectedLocalDir.isEmpty()) {
-                if (selectedLocalDir.isNotEmpty()) {
-                    selectedLocalDir = ""
-                    loadLocalPage(reset = true)
-                }
-            })
-            items.add(DropEntry("", isDivider = true))
-            for (d in dirs) {
-                val cnt = localDirCounts[d]
-                val lbl = if (cnt != null && cnt > 0) "$d ($cnt)" else d
-                items.add(DropEntry(lbl, selected = selectedLocalDir == d) {
-                    if (selectedLocalDir != d) {
-                        selectedLocalDir = d
+        if (dirs.isNotEmpty() || (!localDirsLoaded && lastHasLocalDirs)) {
+            val host = prepareSearchLeftCapsule()
+            addSourceBtn(host, curDirLabel, active = false, compact = true, hasChevron = true, enabled = dirs.isNotEmpty()) { anchor ->
+                if (dirs.isEmpty()) return@addSourceBtn
+                val items = ArrayList<DropEntry>(dirs.size + 2)
+                items.add(DropEntry(tr("全部 ($totalCount)", "All ($totalCount)"), selected = selectedLocalDir.isEmpty()) {
+                    if (selectedLocalDir.isNotEmpty()) {
+                        selectedLocalDir = ""
                         loadLocalPage(reset = true)
                     }
                 })
+                items.add(DropEntry("", isDivider = true))
+                for (d in dirs) {
+                    val cnt = localDirCounts[d]
+                    val lbl = if (cnt != null && cnt > 0) "$d ($cnt)" else d
+                    items.add(DropEntry(lbl, selected = selectedLocalDir == d) {
+                        if (selectedLocalDir != d) {
+                            selectedLocalDir = d
+                            loadLocalPage(reset = true)
+                        }
+                    })
+                }
+                showDropdownPopup(anchor, items, alignRight = false)
             }
-            showDropdownPopup(anchor, items, alignRight = false)
+        } else {
+            searchLeftSlot.removeAllViews()
+            searchLeftSlot.visibility = View.GONE
         }
         displayedTracks = localTracks.toList()
         updateHeaderActions()
@@ -2346,7 +2847,8 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun renderPodcastTab() {
+    private fun renderPodcastTab() = preserveBarFocus { renderPodcastTabImpl() }
+    private fun renderPodcastTabImpl() {
         chipsScroll.visibility = View.VISIBLE
         chipsContainer.removeAllViews()
         cardsContainer.removeAllViews()
@@ -2456,7 +2958,8 @@ class PlayerActivity : Activity() {
         podcastFeedAdapter.notifyDataSetChanged()
     }
 
-    private fun renderRadioTab() {
+    private fun renderRadioTab() = preserveBarFocus { renderRadioTabImpl() }
+    private fun renderRadioTabImpl() {
         ensureTrackAdapter()
         searchEt.hint = tr("电台或网址", "Radio or URL")
         searchActionBtn.text = tr("搜索", "Search")
@@ -2575,7 +3078,8 @@ class PlayerActivity : Activity() {
         trackAdapter.notifyDataSetChanged()
     }
 
-    private fun renderMineTab() {
+    private fun renderMineTab() = preserveBarFocus { renderMineTabImpl() }
+    private fun renderMineTabImpl() {
         cardsScroll.visibility = View.GONE
         chipsContainer.removeAllViews()
 
@@ -2688,7 +3192,7 @@ class PlayerActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBorderBg(th.card, th.line, dp(22))
-            setPadding(dp(20), dp(18), dp(20), dp(20))
+            setPadding(dp(18), dp(16), dp(18), dp(16))
         }
 
         // 顶栏：左侧三音符品牌标 + 众乐乐（宽屏带标语），右侧圆形关闭钮（对齐 macOS SettingsView.aboutHeader）
@@ -2698,15 +3202,14 @@ class PlayerActivity : Activity() {
             background = cardBorderBg(th.bg, th.line, dp(10))
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(10) }
         }
-        card.addView(dialogHeader(tr("众乐乐", "Muziko"), th, leading = brandIcon, titleSizeSp = 18f, bottomPadDp = if (isCompactDialog) 12 else 4) { dialogRef?.dismiss() })
-        if (!isCompactDialog) {
-            card.addView(TextView(this).apply {
-                text = tr("独乐乐 · 不如众乐乐", "One World · One Rhythm")
-                textSize = 12f
-                setTextColor(th.text3)
-                setPadding(dp(44), 0, 0, dp(12))
-            })
-        }
+        card.addView(dialogHeader(
+            tr("众乐乐", "Muziko"),
+            th,
+            leading = brandIcon,
+            subtitle = if (isCompactDialog) null else tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"),
+            titleSizeSp = 18f,
+            bottomPadDp = 10
+        ) { dialogRef?.dismiss() })
 
         fun settingPill(label: String, destructive: Boolean = false, accent: Boolean = false, active: Boolean = false, onClick: () -> Unit): TextView {
             val fg = when {
@@ -2734,12 +3237,12 @@ class PlayerActivity : Activity() {
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(th.text3)
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(6))
         })
         val infoCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBorderBg(th.bg, th.line, dp(16))
-            setPadding(dp(14), dp(4), dp(14), dp(4))
+            setPadding(dp(14), dp(3), dp(14), dp(3))
         }
         val versionStr = features.version.ifEmpty { "—" }
         val buildStr = if (features.buildTime.isNotEmpty() && features.buildTime != "dev") features.buildTime else "—"
@@ -2748,7 +3251,7 @@ class PlayerActivity : Activity() {
         infoCard.addView(aboutInfoRow(tr("构建时间", "Build Time"), buildStr, th, mono = true))
         infoCard.addView(aboutInfoRow(tr("项目主页", "Homepage"), "Yonsm.github.io/Muziko ↗", th, mono = true, linkUrl = "https://Yonsm.github.io/Muziko"))
         infoCard.addView(aboutInfoRow(tr("代码仓库", "Code"), "github.com/Yonsm/Muziko ↗", th, mono = true, linkUrl = "https://github.com/Yonsm/Muziko"))
-        card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(16) })
+        card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
         // Section 2: 应用设置（界面主题、用户数据、核心服务与远程代理开关，对齐 macOS SettingsView）
         card.addView(TextView(this).apply {
@@ -2756,12 +3259,12 @@ class PlayerActivity : Activity() {
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(th.text3)
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(6))
         })
         val settingsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBorderBg(th.bg, th.line, dp(16))
-            setPadding(dp(14), dp(4), dp(14), dp(4))
+            setPadding(dp(14), dp(3), dp(14), dp(3))
         }
         settingsCard.addView(aboutCustomRow(tr("界面主题", "Theme"), th, first = true) {
             LinearLayout(this).apply {
@@ -2794,15 +3297,12 @@ class PlayerActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(settingPill(tr("清除", "Clear"), destructive = true) {
-                    dialogRef?.dismiss()
                     confirmAndClearPersonalData()
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
                 addView(settingPill(tr("导入", "Import")) {
-                    dialogRef?.dismiss()
                     confirmAndStartImportBackup()
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
                 addView(settingPill(tr("导出", "Export")) {
-                    dialogRef?.dismiss()
                     startExportBackup()
                 })
             }
@@ -2850,7 +3350,6 @@ class PlayerActivity : Activity() {
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE; gravity = Gravity.END
                     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
                     addView(settingPill(tr("切换", "Switch"), accent = true) {
-                        dialogRef?.dismiss()
                         openMusicDirPicker()
                     })
                 }
@@ -2867,7 +3366,7 @@ class PlayerActivity : Activity() {
                 }
             })
         }
-        card.addView(settingsCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(16) })
+        card.addView(settingsCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
         // Section 3: 服务信息（窄屏 2+1 布局，宽屏单行 3 卡片，运行时长每 1 分钟刷新）
         card.addView(TextView(this).apply {
@@ -2875,7 +3374,7 @@ class PlayerActivity : Activity() {
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(th.text3)
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(6))
         })
         fun statCard(title: String, initialValue: String): Pair<LinearLayout, TextView> {
             val valTv = TextView(this).apply {
@@ -2887,7 +3386,7 @@ class PlayerActivity : Activity() {
                 ellipsize = TextUtils.TruncateAt.END
             }
             val padH = dp(if (isCompactDialog) 7 else 10)
-            val padV = dp(if (isCompactDialog) 8 else 10)
+            val padV = dp(8)
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = cardBorderBg(th.bg, th.line, dp(if (isCompactDialog) 12 else 14))
@@ -2943,7 +3442,6 @@ class PlayerActivity : Activity() {
             val prevScrollY = (reuse.currentContent as? ScrollView)?.scrollY ?: 0
             reuse.replaceContent(scroll)
             if (prevScrollY > 0) scroll.post { scroll.scrollTo(0, prevScrollY) }
-            if (!scroll.isInTouchMode) scroll.post { scroll.requestFocus() }
         } else {
             val dlg = showCardDialog(scroll, animate = animate) {
                 if (aboutDialog === dialogRef) aboutDialog = null
@@ -2957,7 +3455,7 @@ class PlayerActivity : Activity() {
         orientation = LinearLayout.VERTICAL
         if (!first) addView(View(this@PlayerActivity).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
         addView(LinearLayout(this@PlayerActivity).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8))
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(7), 0, dp(7))
             addView(TextView(this@PlayerActivity).apply {
                 text = label; textSize = 12.5f; setTextColor(th.text2); maxLines = 1
             }, if (flexibleValue) LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) } else LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -2987,26 +3485,20 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun presentVipCard(
+    private fun showVipSubDialog(
         content: View,
         maxWidthDp: Int = 520,
         widthRatio: Float = 0.92f,
-        canceledOnTouchOutside: Boolean = true,
         onCleanup: (() -> Unit)? = null
     ): MuzikoCardDialog {
-        vipSubCleanup?.invoke()
-        vipSubCleanup = onCleanup
-        val existing = vipDialog?.takeIf { it.isShowing }
-        if (existing != null) {
-            existing.replaceContent(content, maxWidthDp, widthRatio, canceledOnTouchOutside, fade = true)
-            return existing
+        vipSubDialog?.dismissImmediate()
+        var dlgRef: MuzikoCardDialog? = null
+        val dlg = showCardDialog(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false) {
+            onCleanup?.invoke()
+            if (vipSubDialog === dlgRef) vipSubDialog = null
         }
-        val dlg = showCardDialog(content, maxWidthDp, widthRatio, canceledOnTouchOutside) {
-            vipSubCleanup?.invoke()
-            vipSubCleanup = null
-            vipDialog = null
-        }
-        vipDialog = dlg
+        dlgRef = dlg
+        vipSubDialog = dlg
         return dlg
     }
 
@@ -3214,7 +3706,9 @@ class PlayerActivity : Activity() {
             isVerticalScrollBarEnabled = false
             addView(card)
         }
-        presentVipCard(scroll)
+        val existing = vipDialog?.takeIf { it.isShowing }
+        if (existing != null) existing.replaceContent(scroll)
+        else vipDialog = showCardDialog(scroll) { vipDialog = null }
     }
 
     private fun showQrLoginDialog(meta: SourceMeta, name: String) {
@@ -3230,7 +3724,7 @@ class PlayerActivity : Activity() {
             background = cardBorderBg(th.card, th.line, dp(22))
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
-        card.addView(dialogHeader(tr("扫码登录 · $name", "QR Sign-in · $name"), th, titleSizeSp = 16.5f) { vipDialog?.dismiss() },
+        card.addView(dialogHeader(tr("扫码登录 · $name", "QR Sign-in · $name"), th, titleSizeSp = 16.5f) { vipSubDialog?.dismiss() },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         card.addView(TextView(this).apply {
             text = tr("请使用另一台手机的对应 App 扫码登录", "Scan with the platform app on another phone")
@@ -3294,7 +3788,8 @@ class PlayerActivity : Activity() {
                                                         pr.vips?.let { vips = it }
                                                         updateHeaderActions()
                                                         toast(tr("已登录：$name", "Signed in: $name"))
-                                                        showVipDialog()
+                                                        vipSubDialog?.dismiss()
+                                                        if (vipDialog?.isShowing == true) showVipDialog()
                                                     }
                                                 }
                                             }
@@ -3326,11 +3821,11 @@ class PlayerActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         foot.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         foot.addView(dialogActionPill(tr("返回", "Back"), th.text2, focusableBorderBg(th.bg, th.line, dp(18), th.accent)) {
-            showVipDialog()
+            vipSubDialog?.dismiss()
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         card.addView(foot)
 
-        presentVipCard(card, canceledOnTouchOutside = false) {
+        showVipSubDialog(card) {
             alive = false
             gen++
             sessionId = ""
@@ -3369,7 +3864,7 @@ class PlayerActivity : Activity() {
             background = cardBorderBg(th.card, th.line, dp(22))
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
-        card.addView(dialogHeader(tr("网页登录 · $name", "Web Sign-in · $name"), th, titleSizeSp = 16.5f) { vipDialog?.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        card.addView(dialogHeader(tr("网页登录 · $name", "Web Sign-in · $name"), th, titleSizeSp = 16.5f) { vipSubDialog?.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
@@ -3432,6 +3927,7 @@ class PlayerActivity : Activity() {
                         vips = updated
                         updateHeaderActions()
                         toast(tr("已登录：$name", "Signed in: $name"))
+                        vipSubDialog?.dismiss()
                         if (vipDialog?.isShowing == true) showVipDialog()
                     }
                 } catch (e: Throwable) {
@@ -3521,7 +4017,7 @@ class PlayerActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         foot.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         foot.addView(dialogActionPill(tr("返回", "Back"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent)) {
-            showVipDialog()
+            vipSubDialog?.dismiss()
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
         foot.addView(dialogActionPill(tr("我已登录", "Read Cookie"), th.accentFg, focusableBg(th.accent, dp(18), th.text), 15) {
             tryCapture(webViewRef?.url, manual = true)
@@ -3537,7 +4033,7 @@ class PlayerActivity : Activity() {
         }
         pollHandler.postDelayed(pollTask, 1500L)
 
-        presentVipCard(card, maxWidthDp = 720, widthRatio = 0.96f, canceledOnTouchOutside = false) {
+        showVipSubDialog(card, maxWidthDp = 720, widthRatio = 0.96f) {
             captured = true
             pollHandler.removeCallbacksAndMessages(null)
             webViewRef?.destroy()
@@ -3810,7 +4306,7 @@ class PlayerActivity : Activity() {
                     if (activeTab == "online") {
                         displayedTracks = onlineTracks
                         updateHeaderActions()
-                        trackAdapter.notifyDataSetChanged()
+                        notifyAdapterPreservingFocus(trackAdapter)
                         syncLoadMoreFooter()
                     }
                 }
@@ -3855,7 +4351,15 @@ class PlayerActivity : Activity() {
         if (searchHistoryPopupOpen && activeDropdown?.isShowing == true) return
         val history = currentSearchHistory()
         if (history.isEmpty()) return
-        val entries = ArrayList<DropEntry>(history.size + 2)
+        val entries = ArrayList<DropEntry>(history.size + 4)
+        if (allowNonTouch) {
+            entries.add(DropEntry(tr("直接输入关键词", "Type keyword")) {
+                searchEt.requestFocus()
+                val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                imm?.showSoftInput(searchEt, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            })
+            entries.add(DropEntry("", isDivider = true))
+        }
         for (kw in history) {
             entries.add(DropEntry(kw, icon = MuzikoIcons.Kind.CLOCK) {
                 setSearchTextSilently(kw)
@@ -3866,7 +4370,7 @@ class PlayerActivity : Activity() {
         entries.add(DropEntry(tr("清空历史", "Clear history"), icon = MuzikoIcons.Kind.TRASH, muted = true) {
             clearActiveSearchHistory()
         })
-        showDropdownPopup(searchEt, entries, alignRight = false, focusable = false, matchAnchorWidth = true)
+        showDropdownPopup(searchEt, entries, alignRight = false, focusable = allowNonTouch, matchAnchorWidth = true)
         searchHistoryPopupOpen = true
     }
 
@@ -4493,7 +4997,7 @@ class PlayerActivity : Activity() {
         dlgRef = showCardDialog(card, maxWidthDp = 420)
     }
 
-    private fun showCreatePlaylistDialog() = showInputDialog(tr("新建歌单", "New Playlist"), hint = tr("歌单名称", "Playlist name"), confirmText = tr("创建", "Create")) { name ->
+    private fun showCreatePlaylistDialog() = showInputDialog(tr("新建歌单", "New Playlist"), hint = tr("歌单名称", "Playlist name"), confirmText = tr("创建", "Create"), singleLine = true) { name ->
         runIo {
             val res = userStore.createPlaylist(name)
             main.post {
@@ -4738,7 +5242,7 @@ class PlayerActivity : Activity() {
             background = cardBorderBg(th.card, th.line, dp(22))
             setPadding(dp(20), dp(18), dp(20), dp(18))
         }
-        card.addView(dialogHeader(tr("输入凭据 · $name", "Input Cookie · $name"), th, bottomPadDp = 8) { vipDialog?.dismiss() })
+        card.addView(dialogHeader(tr("输入凭据 · $name", "Input Cookie · $name"), th, bottomPadDp = 8) { vipSubDialog?.dismiss() })
 
         if (meta != null && meta.manualHint.isNotEmpty()) {
             card.addView(TextView(this).apply {
@@ -4771,7 +5275,7 @@ class PlayerActivity : Activity() {
         }
         btns.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         btns.addView(dialogActionPill(tr("返回", "Back"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent)) {
-            showVipDialog()
+            vipSubDialog?.dismiss()
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
         var saveBtn: TextView? = null
         saveBtn = dialogActionPill(tr("保存并生效", "Save and apply"), th.accentFg, focusableBg(th.accent, dp(18), th.text), 15) {
@@ -4785,6 +5289,7 @@ class PlayerActivity : Activity() {
                         vips = updated
                         updateHeaderActions()
                         toast(tr("$name 会员凭据已保存", "$name Cookie saved"))
+                        vipSubDialog?.dismiss()
                         if (vipDialog?.isShowing == true) showVipDialog()
                     }
                 } catch (e: Throwable) {
@@ -4798,7 +5303,7 @@ class PlayerActivity : Activity() {
         btns.addView(saveBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         card.addView(btns)
 
-        presentVipCard(card, canceledOnTouchOutside = false) {
+        showVipSubDialog(card) {
             input.clearFocus()
             (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(input.windowToken, 0)
         }
@@ -5116,6 +5621,7 @@ class PlayerActivity : Activity() {
         active: Boolean,
         compact: Boolean = false,
         hasChevron: Boolean = false,
+        enabled: Boolean = true,
         onClick: (View) -> Unit
     ) {
         val th = currentTheme
@@ -5129,7 +5635,9 @@ class PlayerActivity : Activity() {
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            isFocusable = true
+            isEnabled = enabled
+            isFocusable = enabled
+            alpha = if (enabled) 1f else 0.42f
             background = if (active) {
                 focusableBg(th.chipActiveBg, radius, th.accent)
             } else if (compact) {
@@ -5282,15 +5790,91 @@ class PlayerActivity : Activity() {
     // MARK: - Helpers
 
     private fun restoreFocusAfterRefresh() {
-        if (trackListView.visibility == View.VISIBLE && displayedTracks.isNotEmpty() &&
+        if (trackListView.visibility == View.VISIBLE && (currentListAdapter()?.count ?: 0) > 0 &&
             (restoreListFocusPending || currentFocus == null)) {
             restoreListFocusPending = false
-            val rowPos = lastFocusedListPos.coerceIn(0, displayedTracks.lastIndex) / activeListCols()
-            trackListView.post {
-                trackListView.setSelection(rowPos + trackListView.headerViewsCount)
-                trackListView.requestFocus()
-            }
+            val cols = activeListCols().coerceAtLeast(1)
+            val idx = lastFocusedListPos.coerceAtLeast(0)
+            val rowPos = idx / cols
+            val colIdx = idx % cols
+            trackListView.post { if (isUiAlive()) focusListCell(rowPos, colIdx, movingDown = true) }
         }
+    }
+
+    /** 列表项上下文操作菜单（遥控器长按确认键或按 MENU 键打开，补齐行内小按钮功能）。 */
+    private fun showTrackContextMenu(anchor: View, dataIdx: Int) {
+        if (showingMinePodcasts && dataIdx >= podcastFavEpisodes.size) {
+            val feed = displayedPodcastFeeds.getOrNull(dataIdx - podcastFavEpisodes.size) ?: return
+            showPodcastFeedContextMenu(anchor, feed, dataIdx)
+            return
+        }
+        if (showingPodcastChannelList) {
+            val feed = displayedPodcastFeeds.getOrNull(dataIdx) ?: return
+            showPodcastFeedContextMenu(anchor, feed, dataIdx)
+            return
+        }
+        val list = when {
+            showingMinePodcasts -> podcastFavEpisodes
+            activeTab == "library" -> localTracks.toList()
+            else -> displayedTracks
+        }
+        val item = list.getOrNull(dataIdx) ?: return
+        val fav = isTrackFavorited(item)
+        val entries = ArrayList<DropEntry>()
+        entries.add(DropEntry(tr("立即播放", "Play now"), icon = MuzikoIcons.Kind.PLAY) { onDataItemClick(dataIdx) })
+        if (!item.isLive) {
+            entries.add(DropEntry(tr("下一首播放", "Play next"), icon = MuzikoIcons.Kind.PLUS) {
+                when (playerService?.engine?.enqueueNext(item)) {
+                    1 -> toast(tr("已加入队列：${item.title}", "Added to queue: ${item.title}"))
+                    2 -> toast(tr("下一首播放：${item.title}", "Playing next: ${item.title}"))
+                    0 -> toast(tr("当前正在播放：${item.title}", "Already playing: ${item.title}"))
+                }
+            })
+        }
+        entries.add(DropEntry(
+            if (fav) tr("取消收藏", "Remove favorite") else tr("收藏", "Favorite"),
+            icon = if (fav) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE
+        ) { toggleFavorite(item) })
+        if (item.kind != "radio") {
+            entries.add(DropEntry(tr("加入歌单", "Add to playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) {
+                showPickOrCreatePlaylistDialog(item)
+            })
+        }
+        val plId = activePlaylistIdForRows
+        if (plId != null) {
+            entries.add(DropEntry("", isDivider = true))
+            entries.add(DropEntry(tr("从歌单移出", "Remove from playlist"), icon = MuzikoIcons.Kind.TRASH, destructive = true) {
+                runIo {
+                    val res = userStore.removeFromPlaylist(plId, item.key)
+                    main.post {
+                        res.onSuccess { toast(tr("已从歌单移出：${item.title}", "Removed from playlist: ${item.title}")) }
+                            .onFailure { e -> toast(tr("移出失败：${e.message}", "Remove failed: ${e.message}"), isError = true) }
+                    }
+                }
+            })
+        }
+        showDropdownPopup(anchor, entries, alignRight = false, focusable = true)
+    }
+
+    private fun showPodcastFeedContextMenu(anchor: View, feed: PodcastFeed, dataIdx: Int) {
+        val subbed = isPodcastSubscribed(feed.url)
+        val entries = listOf(
+            DropEntry(tr("查看单集", "View episodes"), icon = MuzikoIcons.Kind.PODCAST) { onDataItemClick(dataIdx) },
+            DropEntry(tr("直接播放", "Play now"), icon = MuzikoIcons.Kind.PLAY) {
+                if (activeTab != "podcast") {
+                    activeTab = "podcast"
+                    userStore.setTab("podcast")
+                    updateTabStyles()
+                    syncSearchInputForTab("podcast")
+                }
+                enterPodcastChannel(feed, autoPlay = true)
+            },
+            DropEntry(
+                if (subbed) tr("取消收藏", "Remove favorite") else tr("收藏播客", "Save podcast"),
+                icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE
+            ) { togglePodcastSub(feed); renderActiveTab() }
+        )
+        showDropdownPopup(anchor, entries, alignRight = false, focusable = true)
     }
 
     private fun addChip(label: String, active: Boolean, icon: MuzikoIcons.Kind? = null, onClick: () -> Unit) {
@@ -5373,6 +5957,8 @@ class PlayerActivity : Activity() {
     companion object {
         private const val R_GRID_TAG = 0x7f0e0001
         private const val R_GRID_IDX_TAG = 0x7f0e0002
+        private const val R_GRID_ROW_TAG = 0x7f0e0003
+        private const val R_GRID_COL_TAG = 0x7f0e0004
         private const val LOCAL_PAGE_SIZE = 100
         private const val BOARD_PAGE_SIZE = 30
         private const val REQ_EXPORT_BACKUP = 4101

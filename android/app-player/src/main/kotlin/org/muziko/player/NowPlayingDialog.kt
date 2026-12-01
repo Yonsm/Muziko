@@ -54,6 +54,7 @@ class NowPlayingDialog(
     private var showLyricsInCover = !hasSplitLyrics && initialPanel == 2
     private var draggingSeek = false
     private var dragQueueIdx = -1
+    private var pendingDragFocusIdx = -1
     private var dragOverIdx = -1
     private var dragGrabOffsetY = 0f
     private var dragGhostBmp: android.graphics.Bitmap? = null
@@ -430,6 +431,17 @@ class NowPlayingDialog(
         // 进度条与时间
         seekBar = SeekBar(ctx).apply {
             max = 1000
+            contentDescription = tr("播放进度", "Playback progress")
+            setOnKeyListener { _, keyCode, ev ->
+                if (ev.action == KeyEvent.ACTION_DOWN && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                    if (engine.durationMs > 0 && engine.currentTrack?.isLive != true) {
+                        val step = if (engine.currentTrack?.kind == "podcast") 15_000 else 5_000
+                        engine.seekRelative(if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) step else -step)
+                        return@setOnKeyListener true
+                    }
+                }
+                false
+            }
             accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun sendAccessibilityEvent(host: View, eventType: Int) {
                     if (draggingSeek || (eventType != android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED && eventType != android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
@@ -610,7 +622,8 @@ class NowPlayingDialog(
         }
         queueLocateBtn = queuePillBtn(tr("定位", "Locate")) {
             if (engine.currentIndex in engine.queue.indices) {
-                queueList.smoothScrollToPosition(engine.currentIndex)
+                queueList.setSelection(engine.currentIndex)
+                if (!rootView.isInTouchMode || ctx.isTelevision()) queueList.requestFocus()
             }
         }
         queueShuffleBtn = queuePillBtn(tr("打乱", "Shuffle")) {
@@ -649,6 +662,7 @@ class NowPlayingDialog(
         queueCard = FrameLayout(ctx)
         queueList = ListView(ctx).apply {
             divider = null
+            itemsCanFocus = true
             setPadding(0, dp(2), 0, dp(2))
             clipToPadding = false
             adapter = queueAdapter
@@ -697,11 +711,12 @@ class NowPlayingDialog(
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             setPadding(dp(4), dp(8), dp(8), dp(8))
         }
         val dragIv = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
+            isFocusable = true
             contentDescription = tr("拖动排序", "Drag to reorder")
         }
         row.addView(dragIv, LinearLayout.LayoutParams(dp(28), dp(36)).apply { rightMargin = dp(4) })
@@ -710,8 +725,6 @@ class NowPlayingDialog(
             scaleType = ImageView.ScaleType.CENTER_CROP
             clipToOutline = true
         }
-        row.addView(cover, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(10) })
-
         val t1 = TextView(ctx).apply { textSize = 14f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         val t2 = TextView(ctx).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         val info = LinearLayout(ctx).apply {
@@ -719,18 +732,28 @@ class NowPlayingDialog(
             addView(t1)
             addView(t2)
         }
-        row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-        // 来源标签
         val badgeTv = TextView(ctx).apply {
             textSize = 10.5f
             setTypeface(null, Typeface.BOLD)
             setPadding(dp(7), dp(3), dp(7), dp(3))
         }
-        row.addView(badgeTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+        val mainArea = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isFocusable = true
+            setPadding(dp(2), dp(2), dp(4), dp(2))
+            addView(cover, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(10) })
+            addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(badgeTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) })
+        }
+        row.addView(mainArea, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(4) })
 
-        val delBtn = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER }
-        row.addView(delBtn, LinearLayout.LayoutParams(dp(28), dp(28)))
+        val delBtn = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            isFocusable = true
+            contentDescription = tr("移出队列", "Remove from queue")
+        }
+        row.addView(delBtn, LinearLayout.LayoutParams(dp(30), dp(30)))
         row.tag = QueueRowHolder(dragIv, cover, t1, t2, badgeTv, delBtn)
         return row
     }
@@ -746,7 +769,49 @@ class NowPlayingDialog(
         if (h.rowBg != wantRowBg) { h.rowBg = wantRowBg; row.background = roundRect(wantRowBg, dp(12)) }
         row.alpha = if (position == dragQueueIdx) 0.28f else 1f
 
-        if (h.dragColor != th.text3) { h.dragColor = th.text3; h.dragIv.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.DRAG_HANDLE, th.text3, dp(16))) }
+        if (h.dragColor != th.text3) {
+            h.dragColor = th.text3
+            h.dragIv.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.DRAG_HANDLE, th.text3, dp(16)))
+            h.dragIv.background = focusRingBg(Color.TRANSPARENT, dp(10), th.accent)
+        }
+        h.dragIv.setOnKeyListener { _, code, ev ->
+            if (ev.action == KeyEvent.ACTION_DOWN && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) {
+                val to = position + (if (code == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1)
+                if (to in engine.queue.indices) {
+                    pendingDragFocusIdx = to
+                    engine.moveQueueItem(position, to)
+                    if (to <= queueList.firstVisiblePosition || to >= queueList.lastVisiblePosition) queueList.setSelection(to)
+                    return@setOnKeyListener true
+                }
+            }
+            false
+        }
+        if (pendingDragFocusIdx == position) {
+            val targetPos = position
+            val vto = queueList.viewTreeObserver
+            if (vto.isAlive) {
+                vto.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                    override fun onPreDraw(): Boolean {
+                        if (queueList.viewTreeObserver.isAlive) queueList.viewTreeObserver.removeOnPreDrawListener(this)
+                        if (pendingDragFocusIdx == targetPos) {
+                            val handle = (queueList.getChildAt(targetPos - queueList.firstVisiblePosition) as? ViewGroup)?.getChildAt(0)
+                            if (handle != null && handle.isAttachedToWindow) {
+                                pendingDragFocusIdx = -1
+                                if (!handle.hasFocus()) { handle.requestFocus(); return false }
+                            }
+                        }
+                        return true
+                    }
+                })
+            }
+        }
+        val mainArea = row.getChildAt(1)
+        mainArea.background = focusRingBg(Color.TRANSPARENT, dp(10), th.accent)
+        mainArea.setOnClickListener {
+            if (position == engine.currentIndex) {
+                if (engine.isPlaying || engine.isBuffering) switchPanel(0) else engine.resume()
+            } else engine.playIndex(position)
+        }
         h.dragIv.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
@@ -829,7 +894,11 @@ class NowPlayingDialog(
         h.badgeTv.setTextColor(th.text2)
         if (h.badgeBg != th.cardHover) { h.badgeBg = th.cardHover; h.badgeTv.background = roundRect(th.cardHover, dp(8)) }
 
-        if (h.delColor != th.text3) { h.delColor = th.text3; h.delBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.CLOSE, th.text3, dp(13))) }
+        if (h.delColor != th.text3) {
+            h.delColor = th.text3
+            h.delBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.CLOSE, th.text3, dp(13)))
+            h.delBtn.background = focusRingBg(Color.TRANSPARENT, dp(15), th.accent)
+        }
         h.delBtn.setOnClickListener { engine.removeFromQueue(position) }
     }
 
@@ -949,6 +1018,7 @@ class NowPlayingDialog(
         closeBtn.background = focusRingBg(t.cardHover, dp(19), t.accent)
 
         coverBox.background = ctx.focusableBorderBg(t.cardHover, t.line, dp(22), t.accent)
+        coverBox.foreground = if (!hasSplitLyrics) focusRingBg(Color.TRANSPARENT, dp(22), t.accent) else null
         lyricEmptyTitle.setTextColor(t.text2)
         lyricEmptySub.setTextColor(t.text3)
 
@@ -962,6 +1032,7 @@ class NowPlayingDialog(
         deleteBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), t.accent)
         favBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), t.accent)
 
+        seekBar.background = focusRingBg(Color.TRANSPARENT, dp(10), t.accent)
         seekBar.progressTintList = android.content.res.ColorStateList.valueOf(t.accent)
         seekBar.thumbTintList = android.content.res.ColorStateList.valueOf(t.accent)
         seekBar.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(t.lineStrong)

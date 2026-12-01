@@ -31,6 +31,39 @@ import android.widget.TextView
 
 internal fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+/** 是否为 Android TV / 机顶盒等非触摸大屏设备。 */
+internal fun Context.isTelevision(): Boolean {
+    if (packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)) return true
+    val uiMode = getSystemService(android.app.UiModeManager::class.java)
+    return uiMode?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+}
+
+/** 收集视图树内所有可见且可聚焦的可操作控件（跳过滚动容器本身，尊重 FOCUS_BLOCK_DESCENDANTS）。 */
+internal fun View.collectFocusables(): List<View> {
+    val out = ArrayList<View>()
+    fun walk(v: View) {
+        if (v.visibility != View.VISIBLE) return
+        val isScrollContainer = v is ScrollView || v is android.widget.HorizontalScrollView
+        if (!isScrollContainer && v.isFocusable && v.isEnabled) {
+            out.add(v)
+            if (v !is ViewGroup || v.descendantFocusability == ViewGroup.FOCUS_BLOCK_DESCENDANTS) return
+        }
+        if (v is ViewGroup && v.descendantFocusability != ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
+            for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+    }
+    walk(this)
+    return out
+}
+
+internal fun View.focusKey(): String? =
+    (this as? TextView)?.text?.toString()?.takeIf { it.isNotBlank() }
+        ?: contentDescription?.toString()?.takeIf { it.isNotBlank() }
+
+private fun focusFillColor(baseColor: Int, strokeColor: Int): Int =
+    if (baseColor != Color.TRANSPARENT) baseColor
+    else Color.argb(30, Color.red(strokeColor), Color.green(strokeColor), Color.blue(strokeColor))
+
 internal fun roundRect(color: Int, radius: Int) = GradientDrawable().apply {
     setColor(color)
     cornerRadius = radius.toFloat()
@@ -44,9 +77,9 @@ internal fun Context.cardBorderBg(fillColor: Int, strokeColor: Int, radius: Int)
 
 internal fun Context.focusableBg(color: Int, radius: Int, strokeColor: Int): Drawable {
     val focused = GradientDrawable().apply {
-        setColor(color)
+        setColor(focusFillColor(color, strokeColor))
         cornerRadius = radius.toFloat()
-        setStroke(dp(2), strokeColor)
+        setStroke(dp(if (isTelevision()) 3 else 2), strokeColor)
     }
     val base = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), focused)
@@ -57,9 +90,9 @@ internal fun Context.focusableBg(color: Int, radius: Int, strokeColor: Int): Dra
 
 internal fun Context.focusableBorderBg(fillColor: Int, borderColor: Int, radius: Int, focusStroke: Int): Drawable {
     val focused = GradientDrawable().apply {
-        setColor(fillColor)
+        setColor(focusFillColor(fillColor, focusStroke))
         cornerRadius = radius.toFloat()
-        setStroke(dp(2), focusStroke)
+        setStroke(dp(if (isTelevision()) 3 else 2), focusStroke)
     }
     val base = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), focused)
@@ -176,6 +209,7 @@ internal fun Activity.dialogHeader(
     title: String,
     th: MuzikoTheme,
     leading: View? = null,
+    subtitle: String? = null,
     titleSizeSp: Float = 17.5f,
     bottomPadDp: Int = 8,
     onClose: () -> Unit
@@ -184,12 +218,27 @@ internal fun Activity.dialogHeader(
     gravity = Gravity.CENTER_VERTICAL
     setPadding(0, 0, 0, dp(bottomPadDp))
     if (leading != null) addView(leading)
-    addView(TextView(this@dialogHeader).apply {
-        text = title
-        textSize = titleSizeSp
-        setTypeface(null, Typeface.BOLD)
-        setTextColor(th.text)
-    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    val titleRow = LinearLayout(this@dialogHeader).apply {
+        orientation = LinearLayout.HORIZONTAL
+        isBaselineAligned = true
+        addView(TextView(this@dialogHeader).apply {
+            text = title
+            textSize = titleSizeSp
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(th.text)
+            maxLines = 1
+        })
+        if (!subtitle.isNullOrEmpty()) {
+            addView(TextView(this@dialogHeader).apply {
+                text = subtitle
+                textSize = 12.5f
+                setTextColor(th.text3)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
+        }
+    }
+    addView(titleRow, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     addView(ImageView(this@dialogHeader).apply {
         scaleType = ImageView.ScaleType.CENTER
         setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.CLOSE, th.text3, dp(15)))
@@ -242,7 +291,8 @@ internal class MuzikoCardDialog(
     private var content: View,
     private var maxWidthDp: Int,
     private var widthRatio: Float,
-    private val animate: Boolean
+    private val animate: Boolean,
+    private val initialFocus: View? = null
 ) : Dialog(host) {
     private var animatingOut = false
     private val box = object : FrameLayout(host) {
@@ -257,20 +307,36 @@ internal class MuzikoCardDialog(
         newContent: View,
         maxWidthDp: Int = this.maxWidthDp,
         widthRatio: Float = this.widthRatio,
-        canceledOnTouchOutside: Boolean? = null,
-        fade: Boolean = false
+        canceledOnTouchOutside: Boolean? = null
     ) {
         animatingOut = false
         content.animate().cancel()
+        val hadFocus = box.hasFocus()
+        var savedKey: String? = null
+        var savedIdx = -1
+        if (hadFocus) {
+            val cur = box.findFocus()
+            if (cur != null) {
+                savedKey = cur.focusKey()
+                savedIdx = content.collectFocusables().indexOf(cur)
+            }
+        }
         this.maxWidthDp = maxWidthDp
         this.widthRatio = widthRatio
         if (canceledOnTouchOutside != null) setCanceledOnTouchOutside(canceledOnTouchOutside)
-        if (fade) android.transition.TransitionManager.beginDelayedTransition(
-            box, android.transition.AutoTransition().setDuration(180L).setInterpolator(DIALOG_ENTER_INTERP)
-        )
         content = newContent
         box.removeAllViews()
         box.addView(newContent)
+        if (hadFocus) {
+            box.post {
+                if (!isShowing) return@post
+                val nextList = newContent.collectFocusables()
+                if (nextList.isEmpty()) return@post
+                val match = savedKey?.let { k -> nextList.firstOrNull { it.focusKey() == k } }
+                    ?: nextList[savedIdx.coerceIn(0, nextList.lastIndex)]
+                match.requestFocus()
+            }
+        }
     }
 
     fun dismissImmediate() {
@@ -285,11 +351,35 @@ internal class MuzikoCardDialog(
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window?.setDimAmount(0.42f)
         super.show()
+        window?.decorView?.setPadding(0, host.dp(8), 0, host.dp(8))
         window?.setLayout(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         if (animate) host.animateDialogEnter(content)
+        box.post {
+            if (!isShowing) return@post
+            if (!box.isInTouchMode || host.isTelevision()) {
+                val preferred = initialFocus?.takeIf { it.isShown && it.isFocusable && it.isEnabled }
+                if (preferred != null) preferred.requestFocus()
+                else if (box.findFocus() == null) {
+                    val items = content.collectFocusables()
+                    val closeLabel = tr("关闭", "Close")
+                    (items.firstOrNull { it.contentDescription != closeLabel } ?: items.firstOrNull())?.requestFocus()
+                }
+            }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
+            onBackPressed()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun dismiss() {
+        val imm = host.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        val token = currentFocus?.windowToken ?: box.windowToken
+        if (token != null) imm?.hideSoftInputFromWindow(token, 0)
         if (animatingOut || !isShowing) {
             if (isShowing) super.dismiss()
             return
@@ -313,8 +403,9 @@ internal fun Activity.showCardDialog(
     widthRatio: Float = 0.92f,
     canceledOnTouchOutside: Boolean = true,
     animate: Boolean = true,
+    initialFocus: View? = null,
     onDismiss: (() -> Unit)? = null
-): MuzikoCardDialog = MuzikoCardDialog(this, content, maxWidthDp, widthRatio, animate).apply {
+): MuzikoCardDialog = MuzikoCardDialog(this, content, maxWidthDp, widthRatio, animate, initialFocus).apply {
     setCancelable(true)
     setCanceledOnTouchOutside(canceledOnTouchOutside)
     if (onDismiss != null) setOnDismissListener { onDismiss() }
@@ -346,10 +437,12 @@ internal fun Activity.showConfirmDialog(
     card.addView(dialogHeader(title, th, titleSizeSp = 17f, bottomPadDp = 8) { dlgRef?.dismiss() })
     card.addView(TextView(this).apply { text = message; textSize = 13.5f; setTextColor(th.text2); setPadding(0, 0, 0, dp(16)) })
     val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-    foot.addView(dialogPill(tr("取消", "Cancel"), th) { dlgRef?.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
-    foot.addView(dialogPill(confirmText, th, primary = true) { dlgRef?.dismiss(); onConfirm() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+    val cancelBtn = dialogPill(tr("取消", "Cancel"), th) { dlgRef?.dismiss() }
+    val confirmBtn = dialogPill(confirmText, th, primary = true) { dlgRef?.dismiss(); onConfirm() }
+    foot.addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
+    foot.addView(confirmBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
     card.addView(foot)
-    dlgRef = showCardDialog(card, maxWidthDp = 420)
+    dlgRef = showCardDialog(card, maxWidthDp = 420, initialFocus = confirmBtn)
 }
 
 internal fun Activity.showInputDialog(
@@ -374,7 +467,9 @@ internal fun Activity.showInputDialog(
         background = cardBorderBg(th.card, th.line, dp(22))
         setPadding(dp(20), dp(18), dp(20), dp(18))
     }
-    card.addView(dialogHeader(title, th, titleSizeSp = 17f, bottomPadDp = if (message.isNotEmpty()) 6 else 12) { if (!busy) dlgRef?.dismiss() })
+    val header = dialogHeader(title, th, titleSizeSp = 17f, bottomPadDp = if (message.isNotEmpty()) 6 else 12) { if (!busy) dlgRef?.dismiss() }
+    val closeBtn = header.getChildAt(header.childCount - 1)
+    card.addView(header)
     if (message.isNotEmpty()) {
         card.addView(TextView(this).apply { text = message; textSize = 13f; setTextColor(th.text2); setPadding(0, 0, 0, dp(12)) })
     }
@@ -405,7 +500,7 @@ internal fun Activity.showInputDialog(
     fun syncOkState(raw: CharSequence?) {
         val text = raw?.toString().orEmpty()
         val enabled = !busy && canSubmitText(text)
-        okBtn.isEnabled = enabled; okBtn.alpha = if (enabled) 1f else 0.38f
+        okBtn.isEnabled = enabled; okBtn.isFocusable = enabled; okBtn.alpha = if (enabled) 1f else 0.38f
         if (!busy) okBtn.text = confirmTextForInput?.invoke(text) ?: confirmText
     }
     fun trySubmit() {
@@ -445,6 +540,24 @@ internal fun Activity.showInputDialog(
     }
     cancelBtn = dialogPill(tr("取消", "Cancel"), th) { if (!busy) dlgRef?.dismiss() }
     okBtn = dialogPill(confirmTextForInput?.invoke(initial) ?: confirmText, th, primary = true) { trySubmit() }
+    closeBtn.id = View.generateViewId()
+    input.id = View.generateViewId()
+    cancelBtn.id = View.generateViewId()
+    okBtn.id = View.generateViewId()
+    closeBtn.nextFocusDownId = input.id
+    input.nextFocusUpId = closeBtn.id
+    input.nextFocusDownId = cancelBtn.id
+    cancelBtn.nextFocusUpId = input.id
+    okBtn.nextFocusUpId = input.id
+    if (singleLine) {
+        input.setOnKeyListener { _, keyCode, ev ->
+            if (ev.action == android.view.KeyEvent.ACTION_DOWN) {
+                if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP) { closeBtn.requestFocus(); return@setOnKeyListener true }
+                if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) { (if (okBtn.isEnabled) okBtn else cancelBtn).requestFocus(); return@setOnKeyListener true }
+            }
+            false
+        }
+    }
     val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
     foot.addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
     foot.addView(okBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
@@ -457,7 +570,7 @@ internal fun Activity.showInputDialog(
             override fun afterTextChanged(s: Editable?) { errTv.visibility = View.GONE; syncOkState(s) }
         })
     }
-    dlgRef = showCardDialog(card, maxWidthDp = 420, canceledOnTouchOutside = false).also { dlg ->
+    dlgRef = showCardDialog(card, maxWidthDp = 420, canceledOnTouchOutside = false, animate = false, initialFocus = input).also { dlg ->
         dlg.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         input.post {
@@ -501,13 +614,24 @@ internal object DropdownPopup {
             val p = context.dp(5)
             setPadding(p, p, p, p)
         }
-        val scroll = ScrollView(context).apply {
+        lateinit var pop: PopupWindow
+        val scroll = object : ScrollView(context) {
+            override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+                if (event.action == android.view.KeyEvent.ACTION_DOWN && event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
+                    pop.dismiss()
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }.apply {
             isVerticalScrollBarEnabled = false
             background = context.cardBorderBg(theme.card, theme.lineStrong, context.dp(14))
             clipToOutline = true
             addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        lateinit var pop: PopupWindow
+        var firstRow: View? = null
+        var selectedRow: View? = null
+        var pickedAction = false
         for (e in entries) {
             if (e.isDivider) {
                 list.addView(View(context).apply { setBackgroundColor(theme.line) },
@@ -553,11 +677,14 @@ internal object DropdownPopup {
                     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = context.dp(8) })
                 }
                 setOnClickListener {
+                    pickedAction = true
                     notifyDismiss()
                     pop.dismiss()
                     e.onClick?.invoke()
                 }
             }
+            if (firstRow == null) firstRow = row
+            if (e.selected && selectedRow == null) selectedRow = row
             list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val dm = context.resources.displayMetrics
@@ -578,7 +705,12 @@ internal object DropdownPopup {
             if (!focusable) inputMethodMode = PopupWindow.INPUT_METHOD_NEEDED
             elevation = context.dp(10).toFloat()
             animationStyle = 0
-            setOnDismissListener { notifyDismiss() }
+            setOnDismissListener {
+                notifyDismiss()
+                if (focusable && !pickedAction && (!rootView.isInTouchMode || context.isTelevision())) {
+                    anchor.post { if (anchor.isAttachedToWindow && anchor.isShown && anchor.isFocusable) anchor.requestFocus() }
+                }
+            }
         }
         val loc = IntArray(2)
         anchor.getLocationOnScreen(loc)
@@ -590,6 +722,10 @@ internal object DropdownPopup {
         val openAbove = focusable && belowY + popH > screenH - margin && aboveY >= margin
         val y = if (openAbove) aboveY else belowY.coerceAtMost((screenH - popH - margin).coerceAtLeast(margin))
         pop.showAtLocation(rootView, Gravity.NO_GRAVITY, x, y)
+        if (focusable) {
+            val initFocus = selectedRow ?: firstRow
+            scroll.post { initFocus?.requestFocus() }
+        }
         scroll.alpha = 0f
         scroll.translationY = (if (openAbove) context.dp(4) else -context.dp(4)).toFloat()
         scroll.animate().alpha(1f).translationY(0f).setDuration(110L).setInterpolator(DecelerateInterpolator(1.6f)).start()
