@@ -665,17 +665,21 @@ namespace Muziko {
         private GenericArray<LyricLine>? rendered_lyrics = null;
         private int rendered_active_lrc = -2;
 
+        private void mark_lyric_state (int idx, bool on) {
+            if (idx < 0 || idx >= lyric_buttons.length) return;
+            if (on) lyric_buttons[idx].add_css_class ("active"); else lyric_buttons[idx].remove_css_class ("active");
+            if (idx > 0) { if (on) lyric_buttons[idx - 1].add_css_class ("near"); else lyric_buttons[idx - 1].remove_css_class ("near"); }
+            if (idx + 1 < lyric_buttons.length) { if (on) lyric_buttons[idx + 1].add_css_class ("near"); else lyric_buttons[idx + 1].remove_css_class ("near"); }
+        }
+
         private void sync_lyrics () {
             var lines = controller.lyrics;
             int active = controller.active_lyric_idx;
 
             if (lines.length > 0 && rendered_lyrics == lines && lyric_buttons.length == lines.length) {
-                if (rendered_active_lrc >= 0 && rendered_active_lrc < lyric_buttons.length) {
-                    lyric_buttons[rendered_active_lrc].remove_css_class ("active");
-                }
-                if (active >= 0 && active < lyric_buttons.length) {
-                    lyric_buttons[active].add_css_class ("active");
-                }
+                if (rendered_active_lrc == active) return;
+                mark_lyric_state (rendered_active_lrc, false);
+                mark_lyric_state (active, true);
                 rendered_active_lrc = active;
                 scroll_to_active_lyric (active, (int) lines.length);
                 return;
@@ -723,9 +727,6 @@ namespace Muziko {
                 var btn = new Gtk.Button.with_label (ln.text);
                 btn.halign = Gtk.Align.START;
                 btn.add_css_class ("mz-lyric-line");
-                if (i == active) {
-                    btn.add_css_class ("active");
-                }
                 double target_sec = ln.time_sec;
                 btn.clicked.connect (() => {
                     lrc_pause_until_us = 0;
@@ -735,6 +736,7 @@ namespace Muziko {
                 lrc_box.append (btn);
             }
 
+            mark_lyric_state (active, true);
             scroll_to_active_lyric (active, (int) lines.length);
         }
 
