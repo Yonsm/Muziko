@@ -54,12 +54,13 @@ class NowPlayingDialog(
     private var showLyricsInCover = !hasSplitLyrics && initialPanel == 2
     private var draggingSeek = false
     private var dragQueueIdx = -1
-    private var pendingDragFocusIdx = -1
+    private var pendingQueuePreDraw: android.view.ViewTreeObserver.OnPreDrawListener? = null
     private var dragOverIdx = -1
     private var dragGrabOffsetY = 0f
     private var dragGhostBmp: android.graphics.Bitmap? = null
     private val queueListLoc = IntArray(2)
     private var lastScrolledLyricIdx = -1
+    private var activeLyricIdx = -1
     private var lyricUserScrollUntilMs = 0L
     private var lastTrackKey = ""
     private var lastMetaSig = ""
@@ -164,11 +165,10 @@ class NowPlayingDialog(
                 ))
             }
             val tv = row.getChildAt(0) as TextView
-            val activeIdx = engine.activeLyricIndex()
-            val active = position == activeIdx
+            val active = position == activeLyricIdx
             tv.text = engine.lyrics[position].text
             tv.setTextColor(if (active) th.text else th.text3)
-            tv.alpha = when { active -> 1f; activeIdx >= 0 && kotlin.math.abs(position - activeIdx) == 1 -> 0.72f; else -> 0.42f }
+            tv.alpha = when { active -> 1f; activeLyricIdx >= 0 && kotlin.math.abs(position - activeLyricIdx) == 1 -> 0.72f; else -> 0.42f }
             tv.textSize = if (active) (if (hasSplitLyrics) 21f else 19f) else 15f
             tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
             return row
@@ -771,44 +771,25 @@ class NowPlayingDialog(
         if (h.rowBg != wantRowBg) { h.rowBg = wantRowBg; row.background = roundRect(wantRowBg, dp(12)) }
         row.alpha = if (position == dragQueueIdx) 0.28f else 1f
 
+        val mainArea = row.getChildAt(1)
         if (h.dragColor != th.text3) {
             h.dragColor = th.text3
             h.dragIv.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.DRAG_HANDLE, th.text3, dp(16)))
             h.dragIv.background = focusRingBg(Color.TRANSPARENT, dp(10), th.accent)
+            mainArea.background = focusRingBg(Color.TRANSPARENT, dp(10), th.accent)
         }
         h.dragIv.setOnKeyListener { _, code, ev ->
             if (ev.action == KeyEvent.ACTION_DOWN && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) {
                 val to = position + (if (code == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1)
                 if (to in engine.queue.indices) {
-                    pendingDragFocusIdx = to
                     engine.moveQueueItem(position, to)
                     if (to <= queueList.firstVisiblePosition || to >= queueList.lastVisiblePosition) queueList.setSelection(to)
+                    focusQueueChildBeforeDraw(to, 0)
                     return@setOnKeyListener true
                 }
             }
             false
         }
-        if (pendingDragFocusIdx == position) {
-            val targetPos = position
-            val vto = queueList.viewTreeObserver
-            if (vto.isAlive) {
-                vto.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-                    override fun onPreDraw(): Boolean {
-                        if (queueList.viewTreeObserver.isAlive) queueList.viewTreeObserver.removeOnPreDrawListener(this)
-                        if (pendingDragFocusIdx == targetPos) {
-                            val handle = (queueList.getChildAt(targetPos - queueList.firstVisiblePosition) as? ViewGroup)?.getChildAt(0)
-                            if (handle != null && handle.isAttachedToWindow) {
-                                pendingDragFocusIdx = -1
-                                if (!handle.hasFocus()) { handle.requestFocus(); return false }
-                            }
-                        }
-                        return true
-                    }
-                })
-            }
-        }
-        val mainArea = row.getChildAt(1)
-        mainArea.background = focusRingBg(Color.TRANSPARENT, dp(10), th.accent)
         mainArea.setOnClickListener {
             if (position == engine.currentIndex) {
                 if (engine.isPlaying || engine.isBuffering) switchPanel(0) else engine.resume()
@@ -901,7 +882,28 @@ class NowPlayingDialog(
             h.delBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.CLOSE, th.text3, dp(13)))
             h.delBtn.background = focusRingBg(Color.TRANSPARENT, dp(15), th.accent)
         }
-        h.delBtn.setOnClickListener { engine.removeFromQueue(position) }
+        h.delBtn.setOnClickListener {
+            val keepFocus = h.delBtn.hasFocus() && (!rootView.isInTouchMode || ctx.isTelevision())
+            engine.removeFromQueue(position)
+            if (keepFocus) focusQueueChildBeforeDraw(position.coerceAtMost(engine.queue.lastIndex), 2)
+        }
+    }
+
+    private fun focusQueueChildBeforeDraw(targetPos: Int, childIdx: Int) {
+        val vto = queueList.viewTreeObserver
+        if (!vto.isAlive) return
+        pendingQueuePreDraw?.let { vto.removeOnPreDrawListener(it) }
+        val listener = object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (queueList.viewTreeObserver.isAlive) queueList.viewTreeObserver.removeOnPreDrawListener(this)
+                if (pendingQueuePreDraw === this) pendingQueuePreDraw = null
+                val target = if (targetPos in engine.queue.indices) (queueList.getChildAt(targetPos - queueList.firstVisiblePosition) as? ViewGroup)?.getChildAt(childIdx) else tabQueueBtn
+                if (target != null && target.isAttachedToWindow && !target.hasFocus()) { target.requestFocus(); return false }
+                return true
+            }
+        }
+        pendingQueuePreDraw = listener
+        vto.addOnPreDrawListener(listener)
     }
 
     private fun toggleCoverLyrics(show: Boolean) {
@@ -910,6 +912,7 @@ class NowPlayingDialog(
         showLyricsInCover = show
         updateLyricsVisibility()
         if (show) {
+            activeLyricIdx = engine.activeLyricIndex()
             lyricAdapter.notifyDataSetChanged()
             scrollToActiveLyric(force = true, instant = true)
         }
@@ -1218,8 +1221,8 @@ class NowPlayingDialog(
 
         updateLyricsVisibility()
         if (activePanel == 0 && (hasSplitLyrics || showLyricsInCover)) {
-            val activeLrcIdx = engine.activeLyricIndex()
-            ifChanged("lyric", "${engine.playSeq}|${engine.lyrics.size}|$activeLrcIdx|${th.accent}|${th.text}|${th.text2}") {
+            activeLyricIdx = engine.activeLyricIndex()
+            ifChanged("lyric", "${engine.playSeq}|${engine.lyrics.size}|$activeLyricIdx|${th.accent}|${th.text}|${th.text2}") {
                 lyricAdapter.notifyDataSetChanged()
                 scrollToActiveLyric()
             }

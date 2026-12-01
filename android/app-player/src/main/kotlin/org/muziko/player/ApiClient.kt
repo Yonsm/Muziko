@@ -366,6 +366,30 @@ class MuzikoClient {
         return ResolvedPlayback(obj.optString("url"), headers)
     }
 
+    fun checkDownloaded(tracks: List<TrackItem>): BooleanArray {
+        val out = BooleanArray(tracks.size)
+        if (tracks.isEmpty()) return out
+        return try {
+            val arr = org.json.JSONArray()
+            for (t in tracks) {
+                arr.put(JSONObject().apply {
+                    put("source", t.source)
+                    put("rid", t.rid)
+                    put("title", t.title)
+                    put("artist", t.artist)
+                })
+            }
+            val obj = call("download_check", JSONObject().put("items", arr))
+            val exists = obj.optJSONArray("exists") ?: return out
+            if (exists.length() == tracks.size) {
+                for (i in 0 until tracks.size) out[i] = exists.optBoolean(i, false)
+            }
+            out
+        } catch (_: Throwable) {
+            out
+        }
+    }
+
     fun downloadTrack(track: TrackItem, quality: AudioQuality): DownloadResult {
         val args = JSONObject().apply {
             put("source", track.source)

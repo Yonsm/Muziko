@@ -178,6 +178,10 @@ class PlayerActivity : Activity() {
     private var vips: List<VIPStatus> = emptyList()
 
     private val downloadQueue = ArrayDeque<TrackItem>()
+    private var activeDownloadKey: String? = null
+    private var downloadDone = 0
+    private var downloadTotal = 0
+    private var checkingDownload = false
     private var downloadRunning = false
     private var downloadSeq = 0
     private var downloadOk = 0
@@ -234,9 +238,11 @@ class PlayerActivity : Activity() {
     private lateinit var dockWrap: LinearLayout
     private lateinit var dockMainRow: LinearLayout
     private lateinit var dockDivider: View
-    private lateinit var downloadBar: LinearLayout
+    private lateinit var downloadBar: FrameLayout
+    private lateinit var downloadSpin: ProgressBar
     private lateinit var downloadStatusTv: TextView
     private lateinit var downloadCancelBtn: TextView
+    private lateinit var downloadProgressView: View
     private lateinit var miniBar: LinearLayout
     private lateinit var miniTopRow: FrameLayout
     private lateinit var miniLiveBadge: LinearLayout
@@ -668,7 +674,7 @@ class PlayerActivity : Activity() {
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if (colIdx + 1 < cols && findVisibleCellView(rowPos, colIdx + 1) != null) {
+                    if (colIdx + 1 < cols && findVisibleCellView(rowPos, colIdx + 1, fallback = false) != null) {
                         focusListCell(rowPos, colIdx + 1, movingDown = true)
                     } else {
                         focusActiveTabButton()
@@ -779,13 +785,10 @@ class PlayerActivity : Activity() {
                 return true
             }
             if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                val items = headerWrap.collectFocusables()
-                val idx = items.indexOf(focused)
-                if (idx >= 0) {
-                    val next = idx + (if (code == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1)
-                    if (next in items.indices) items[next].requestFocus()
-                    return true
-                }
+                val loc = IntArray(2)
+                val sorted = headerWrap.collectFocusables().sortedBy { v -> v.getLocationOnScreen(loc); loc[0] }
+                moveFocusInGroup(sorted, focused, code == KeyEvent.KEYCODE_DPAD_RIGHT)
+                return true
             }
             return super.dispatchKeyEvent(event)
         }
@@ -796,11 +799,7 @@ class PlayerActivity : Activity() {
                 val group = if (unified) collectDockUnifiedItems()
                     else if (isDescendantOf(focused, bottomNav)) bottomNav.collectFocusables()
                     else miniBar.collectFocusables()
-                val idx = group.indexOfFirst { isDescendantOf(focused, it) }
-                if (idx >= 0) {
-                    val next = idx + (if (code == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1)
-                    if (next in group.indices) group[next].requestFocus()
-                }
+                moveFocusInGroup(group, focused, code == KeyEvent.KEYCODE_DPAD_RIGHT)
                 return true
             }
             if (unified) {
@@ -840,23 +839,13 @@ class PlayerActivity : Activity() {
         return isDescendantOf(f, bottomNav)
     }
 
-    private fun collectDockUnifiedItems(): List<View> {
-        val out = ArrayList<View>()
-        out.addAll(bottomNav.collectFocusables())
-        if (miniBar.visibility == View.VISIBLE) out.addAll(miniBar.collectFocusables())
-        return out
-    }
+    private fun collectDockUnifiedItems(): List<View> = bottomNav.collectFocusables() +
+        if (miniBar.visibility == View.VISIBLE) miniBar.collectFocusables() else emptyList()
 
-    private fun focusActiveTabButton(): Boolean {
-        val target = tabButtons[activeTab]?.container?.takeIf { it.isShown && it.isFocusable }
-            ?: (0 until bottomNav.childCount).map { bottomNav.getChildAt(it) }.firstOrNull { it.isShown && it.isFocusable }
-        return target?.requestFocus() == true
-    }
+    private fun focusActiveTabButton(): Boolean = (tabButtons[activeTab]?.container?.takeIf { it.isShown && it.isFocusable }
+        ?: bottomNav.collectFocusables().firstOrNull())?.requestFocus() == true
 
-    private fun focusTopBar(): Boolean {
-        val items = headerWrap.collectFocusables()
-        return items.firstOrNull()?.requestFocus() == true
-    }
+    private fun focusTopBar(): Boolean = headerWrap.collectFocusables().firstOrNull()?.requestFocus() == true
 
     private fun moveFocusInGroup(items: List<View>, focused: View, forward: Boolean) {
         val idx = items.indexOfFirst { isDescendantOf(focused, it) }
@@ -936,7 +925,7 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun findVisibleCellView(rowPos: Int, colIdx: Int): View? {
+    private fun findVisibleCellView(rowPos: Int, colIdx: Int, fallback: Boolean = true): View? {
         val listPos = rowPos + trackListView.headerViewsCount
         val childIdx = listPos - trackListView.firstVisiblePosition
         if (childIdx !in 0 until trackListView.childCount) return null
@@ -945,7 +934,7 @@ class PlayerActivity : Activity() {
         if (cols == 1) return rowView.takeIf { it.visibility == View.VISIBLE && it.isFocusable }
         val vg = rowView as? ViewGroup ?: return null
         val direct = vg.getChildAt(colIdx)?.takeIf { it.visibility == View.VISIBLE && it.isFocusable }
-        if (direct != null) return direct
+        if (direct != null || !fallback) return direct
         for (c in (vg.childCount - 1) downTo 0) {
             vg.getChildAt(c)?.takeIf { it.visibility == View.VISIBLE && it.isFocusable }?.let { return it }
         }
@@ -1420,7 +1409,7 @@ class PlayerActivity : Activity() {
             renderActiveTab()
             return
         }
-        if (!force && loadedTabs.contains(tab)) {
+        if (!force && loadedTabs.contains(tab) && !(tab == "library" && downloadRunning)) {
             renderActiveTab()
             return
         }
@@ -2080,8 +2069,10 @@ class PlayerActivity : Activity() {
         slowNoticeTv.setTextColor(th.text2)
         slowCancelBtn.background = focusableBorderBg(th.card, th.line, dp(999), th.accent); slowCancelBtn.setTextColor(th.text)
         downloadBar.background = cardBorderBg(th.card, th.lineStrong, dp(999))
-        downloadStatusTv.setTextColor(th.text2)
-        downloadCancelBtn.background = focusableBorderBg(th.card, th.line, dp(999), th.accent); downloadCancelBtn.setTextColor(th.text)
+        downloadSpin.indeterminateTintList = android.content.res.ColorStateList.valueOf(th.accent)
+        downloadProgressView.setBackgroundColor(th.accent)
+        downloadStatusTv.setTextColor(th.text)
+        downloadCancelBtn.background = focusableBorderBg(th.card, th.line, dp(999), th.accent); downloadCancelBtn.setTextColor(th.danger)
 
         listCardWrap.setBackgroundColor(Color.TRANSPARENT)
         listScanBar.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, th.accent, Color.TRANSPARENT))
@@ -2471,7 +2462,7 @@ class PlayerActivity : Activity() {
         sweepPending?.let(main::removeCallbacks); sweepPending = null
         if (on) {
             if (sweepShownAt > 0L) { sweepBarActive = true; updateScanBarVisibility(); return }
-            sweepPending = Runnable { sweepPending = null; sweepShownAt = SystemClock.uptimeMillis(); sweepBarActive = true; updateScanBarVisibility() }.also { main.postDelayed(it, 1000L) }
+            sweepPending = Runnable { sweepPending = null; sweepShownAt = SystemClock.uptimeMillis(); sweepBarActive = true; updateScanBarVisibility() }.also { main.postDelayed(it, 2000L) }
         } else if (sweepShownAt == 0L) {
             sweepBarActive = false; updateScanBarVisibility()
         } else {
@@ -2696,9 +2687,10 @@ class PlayerActivity : Activity() {
         val req = beginLocalRequest(if (reset) "reset" else "more", query, dir)
         localLoadingMore = true
         if (!reset) syncLoadMoreFooter()
+        val wantDirs = reset && (localDirs.isEmpty() || localScanning)
         runIo {
             try {
-                val res = client.fetchLocalDetailed(dir = dir, query = query, offset = offset, limit = LOCAL_PAGE_SIZE, includeDirs = reset && (localDirs.isEmpty() || localScanning))
+                val res = client.fetchLocalDetailed(dir = dir, query = query, offset = offset, limit = LOCAL_PAGE_SIZE, includeDirs = wantDirs)
                 val reloadedVips = if (res.health != null) runCatching { client.fetchVips() }.getOrDefault(emptyList()) else emptyList()
                 main.post {
                     if (!isLocalRequestActive(req)) return@post
@@ -2710,8 +2702,8 @@ class PlayerActivity : Activity() {
                     localScanning = res.scanning
                     syncLocalScanBar(localScanning)
                     localTotal = res.total
-                    if (res.dirs.isNotEmpty()) localDirs = res.dirs
-                    if (res.dirCounts.isNotEmpty()) localDirCounts = res.dirCounts
+                    if (res.dirs.isNotEmpty() || (wantDirs && !res.scanning)) localDirs = res.dirs
+                    if (res.dirCounts.isNotEmpty() || (wantDirs && !res.scanning)) localDirCounts = res.dirCounts
                     if (reset && (!res.scanning || res.dirs.isNotEmpty())) {
                         localDirsLoaded = true
                         val hasDirs = localDirs.isNotEmpty()
@@ -3686,8 +3678,7 @@ class PlayerActivity : Activity() {
                             try {
                                 val updated = client.deleteVip(pf)
                                 main.post {
-                                    vips = updated
-                                    updateHeaderActions()
+                                    applyVips(updated)
                                     toast(tr("已退出：$pfName", "Signed out: $pfName"))
                                     if (vipDialog?.isShowing == true) showVipDialog()
                                 }
@@ -3785,8 +3776,7 @@ class PlayerActivity : Activity() {
                                                     "failed" -> { sessionId = ""; statusTv.text = pr.message.ifEmpty { tr("扫码受限，请改用输入凭据", "QR login blocked — use Input Cookie") } }
                                                     "ok" -> {
                                                         sessionId = ""
-                                                        pr.vips?.let { vips = it }
-                                                        updateHeaderActions()
+                                                        applyVips(pr.vips ?: vips)
                                                         toast(tr("已登录：$name", "Signed in: $name"))
                                                         vipSubDialog?.dismiss()
                                                         if (vipDialog?.isShowing == true) showVipDialog()
@@ -3924,8 +3914,7 @@ class PlayerActivity : Activity() {
                 try {
                     val updated = client.saveVip(meta.id, cookie)
                     main.post {
-                        vips = updated
-                        updateHeaderActions()
+                        applyVips(updated)
                         toast(tr("已登录：$name", "Signed in: $name"))
                         vipSubDialog?.dismiss()
                         if (vipDialog?.isShowing == true) showVipDialog()
@@ -5038,19 +5027,26 @@ class PlayerActivity : Activity() {
 
     // MARK: - Downloads & VIP & Backup
 
-    private fun buildDownloadStatusBar(): LinearLayout {
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(6), dp(8), dp(6))
+    private fun buildDownloadStatusBar(): FrameLayout {
+        val bar = FrameLayout(this).apply {
+            clipToOutline = true
             elevation = dp(7).toFloat()
             visibility = View.GONE
         }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(6), dp(8), dp(7))
+        }
+        downloadSpin = ProgressBar(this, null, android.R.attr.progressBarStyleSmall).apply {
+            isIndeterminate = true
+        }
         downloadStatusTv = TextView(this).apply {
             textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            fontFeatureSettings = "tnum"
             maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            maxWidth = dp(180)
+            minWidth = dp(if (MuzikoL10n.isZh) 86 else 118)
         }
         downloadCancelBtn = TextView(this).apply {
             text = tr("取消", "Cancel")
@@ -5062,9 +5058,25 @@ class PlayerActivity : Activity() {
             isFocusable = true
             setOnClickListener { cancelDownloads() }
         }
-        bar.addView(downloadStatusTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
-        bar.addView(downloadCancelBtn)
+        row.addView(downloadSpin, LinearLayout.LayoutParams(dp(14), dp(14)).apply { rightMargin = dp(8) })
+        row.addView(downloadStatusTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+        row.addView(downloadCancelBtn)
+        bar.addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        downloadProgressView = View(this).apply {
+            pivotX = 0f
+            scaleX = 0.06f
+        }
+        bar.addView(downloadProgressView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM))
         return bar
+    }
+
+    private fun syncDownloadBarProgress() {
+        val total = downloadTotal.coerceAtLeast(1)
+        val idx = (downloadDone + 1).coerceIn(1, total)
+        downloadStatusTv.text = tr("下载中 $idx/$total", "Downloading $idx/$total")
+        val target = (downloadDone.toFloat() / total).coerceIn(0.06f, 1f)
+        downloadProgressView.pivotX = 0f
+        downloadProgressView.animate().scaleX(target).setDuration(200L).start()
     }
 
     private fun ensureMusicDirWritableForDownload(onReady: () -> Unit) {
@@ -5108,53 +5120,90 @@ class PlayerActivity : Activity() {
             toast(tr("当前列表中没有可下载的在线曲目", "No downloadable online tracks in this list"))
             return
         }
-        val existingKeys = downloadQueue.mapTo(HashSet()) { it.key }
+        val existingKeys = downloadQueue.mapTo(HashSet()) { it.key }.apply { activeDownloadKey?.let(::add) }
         val pending = candidates.filter { !existingKeys.contains(it.key) }
         if (pending.isEmpty()) {
             toast(tr("所选曲目已在下载队列中", "Selected tracks are already queued"))
             return
         }
-        val startAction = {
-            val liveKeys = downloadQueue.mapTo(HashSet()) { it.key }
-            var added = 0
-            for (t in pending) {
-                if (liveKeys.add(t.key)) {
-                    downloadQueue.addLast(t)
-                    added++
-                }
-            }
-            if (added > 0) {
-                if (!downloadRunning) {
-                    downloadSeq++
-                    downloadOk = 0
-                    downloadSkipped = 0
-                    downloadFail = 0
-                    downloadLastErr = ""
-                    processNextDownload(downloadSeq)
-                } else {
-                    toast(tr("已追加 $added 首到下载队列", "Queued $added more tracks"))
+        val checkAndConfirm = {
+            if (!checkingDownload) {
+                checkingDownload = true
+                runIo {
+                    val exists = client.checkDownloaded(pending)
+                    val toDownload = ArrayList<TrackItem>(pending.size)
+                    var skipped = 0
+                    for (i in pending.indices) {
+                        if (i < exists.size && exists[i]) skipped++ else toDownload.add(pending[i])
+                    }
+                    main.post {
+                        checkingDownload = false
+                        if (!isUiAlive()) return@post
+                        if (toDownload.isEmpty()) {
+                            toast(if (skipped == 1) tr("该曲目已存在", "Track already exists") else tr("全部 $skipped 首曲目已存在", "All $skipped tracks already exist"))
+                            return@post
+                        }
+                        val startAction = {
+                            val liveKeys = downloadQueue.mapTo(HashSet()) { it.key }.apply { activeDownloadKey?.let(::add) }
+                            var added = 0
+                            for (t in toDownload) {
+                                if (liveKeys.add(t.key)) {
+                                    downloadQueue.addLast(t)
+                                    added++
+                                }
+                            }
+                            if (added > 0) {
+                                if (!downloadRunning) {
+                                    downloadSeq++
+                                    downloadDone = 0
+                                    downloadTotal = downloadQueue.size
+                                    downloadOk = 0
+                                    downloadSkipped = 0
+                                    downloadFail = 0
+                                    downloadLastErr = ""
+                                    processNextDownload(downloadSeq)
+                                } else {
+                                    downloadTotal += added
+                                    syncDownloadBarProgress()
+                                    toast(tr("已追加 $added 首到下载队列", "Queued $added more tracks"))
+                                }
+                            }
+                        }
+                        if (toDownload.size > 1) {
+                            val msg = if (skipped > 0) tr("即将下载 ${toDownload.size} 首在线曲目（已跳过 $skipped 首已存在），是否继续？", "Download ${toDownload.size} tracks ($skipped already exist)?")
+                                else tr("即将下载 ${toDownload.size} 首在线曲目到曲库，是否继续？", "Download ${toDownload.size} online tracks to library?")
+                            showConfirmDialog(tr("确认下载", "Confirm Download"), msg, tr("开始下载", "Download"), onConfirm = startAction)
+                        } else startAction()
+                    }
                 }
             }
         }
-        val confirmAndStart = {
-            if (pending.size > 1) showConfirmDialog(tr("确认下载", "Confirm Download"), tr("即将下载 ${pending.size} 首在线曲目到曲库，是否继续？", "Download ${pending.size} online tracks to library?"), tr("开始下载", "Download"), onConfirm = startAction)
-            else startAction()
-        }
-        if (features.isRemote) confirmAndStart() else ensureMusicDirWritableForDownload(confirmAndStart)
+        if (features.isRemote) checkAndConfirm() else ensureMusicDirWritableForDownload(checkAndConfirm)
+    }
+
+    private fun resetDownloadBar() {
+        val hadCancelFocus = downloadCancelBtn.hasFocus()
+        downloadRunning = false
+        activeDownloadKey = null
+        downloadDone = 0
+        downloadTotal = 0
+        downloadProgressView.animate().cancel()
+        downloadProgressView.scaleX = 0.06f
+        downloadBar.visibility = View.GONE
+        if (hadCancelFocus) focusTopBar()
     }
 
     private fun cancelDownloads() {
         if (!downloadRunning) return
         downloadSeq++
-        downloadRunning = false
         downloadQueue.clear()
-        downloadBar.visibility = View.GONE
+        resetDownloadBar()
         toast(tr("已取消下载", "Download cancelled"))
         if (downloadOk > 0) {
             downloadOk = 0
             refreshLibraryAfterDownload()
         }
-        runIo { client.cancelDownloads() }
+        client.cancelDownloads()
     }
 
     private fun refreshLibraryAfterDownload() {
@@ -5167,8 +5216,7 @@ class PlayerActivity : Activity() {
     private fun processNextDownload(seq: Int) {
         if (seq != downloadSeq) return
         if (downloadQueue.isEmpty()) {
-            downloadRunning = false
-            downloadBar.visibility = View.GONE
+            resetDownloadBar()
             val ok = downloadOk
             val skipped = downloadSkipped
             val fail = downloadFail
@@ -5186,11 +5234,11 @@ class PlayerActivity : Activity() {
         }
         downloadRunning = true
         val track = downloadQueue.removeFirst()
-        val remain = downloadQueue.size + 1
+        activeDownloadKey = track.key
         val quality = playerService?.engine?.audioQuality ?: AudioQuality.HIGH
         slowNoticeOverlay.visibility = View.GONE
         downloadBar.visibility = View.VISIBLE
-        downloadStatusTv.text = if (remain > 1) tr("$remain 下载中：${track.title}", "$remain Downloading: ${track.title}") else tr("下载中：${track.title}", "Downloading: ${track.title}")
+        syncDownloadBarProgress()
         runIo {
             try {
                 val res = client.downloadTrack(track, quality)
@@ -5204,12 +5252,14 @@ class PlayerActivity : Activity() {
                         return@post
                     }
                     if (res.skipped) downloadSkipped++ else downloadOk++
+                    downloadDone++
                     processNextDownload(seq)
                 }
             } catch (e: Throwable) {
                 main.post {
                     if (seq != downloadSeq) return@post
                     downloadFail++
+                    downloadDone++
                     downloadLastErr = e.message.orEmpty()
                     processNextDownload(seq)
                 }
@@ -5221,12 +5271,15 @@ class PlayerActivity : Activity() {
         runIo {
             try {
                 val list = client.fetchVips()
-                main.post {
-                    vips = list
-                    updateHeaderActions()
-                }
+                main.post { applyVips(list) }
             } catch (_: Throwable) {}
         }
+    }
+
+    private fun applyVips(updated: List<VIPStatus>) {
+        vips = updated
+        updateHeaderActions()
+        notifyAdapterPreservingFocus(trackAdapter)
     }
 
     private fun dialogActionPill(label: String, fg: Int, bg: android.graphics.drawable.Drawable, hPadDp: Int = 15, onClick: () -> Unit) = TextView(this).apply {
@@ -5286,8 +5339,7 @@ class PlayerActivity : Activity() {
                 try {
                     val updated = client.saveVip(platform, cookie)
                     main.post {
-                        vips = updated
-                        updateHeaderActions()
+                        applyVips(updated)
                         toast(tr("$name 会员凭据已保存", "$name Cookie saved"))
                         vipSubDialog?.dismiss()
                         if (vipDialog?.isShowing == true) showVipDialog()

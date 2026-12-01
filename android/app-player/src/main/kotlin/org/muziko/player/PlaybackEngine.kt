@@ -353,6 +353,7 @@ class PlaybackEngine(context: Context) {
         queue.clear()
         currentIndex = -1
         isPlaying = false
+        isProxied = false
         isBuffering = false
         clearStallWatchdog()
         stopProgressTicker()
@@ -587,6 +588,7 @@ class PlaybackEngine(context: Context) {
         userPaused = false
         pausedByTransientFocusLoss = false
         pendingPlayOnFocusGain = false
+        isProxied = false
         currentPositionMs = effectiveResumeMs
         durationMs = 0
         lyrics = emptyList()
