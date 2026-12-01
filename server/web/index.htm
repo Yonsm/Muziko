@@ -237,7 +237,6 @@
   }
   header.scrolled {
     background: var(--bg);
-    background: color-mix(in srgb, var(--bg) 92%, transparent);
     border-bottom-color: var(--line);
   }
   header.is-loading::after {
@@ -494,7 +493,7 @@
   .btn-primary:not(:disabled):hover { opacity: 0.92; }
   .btn-secondary { background: var(--card); color: var(--text); border-color: var(--line); }
   .btn-secondary:not(:disabled):hover { background: var(--card-hover); border-color: var(--line-strong); }
-  .btn-secondary.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; border-color: color-mix(in srgb, var(--accent) 32%, transparent); }
+  .btn-secondary.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
   .btn-secondary.has-vip { color: var(--accent); }
   .btn-danger { color: var(--danger); }
   .btn-sm { height: var(--btn-h-sm); padding: 0 11px; font-size: 12px; font-weight: 560; box-shadow: none; }
@@ -801,7 +800,6 @@
     width: 100%;
     height: var(--bar-h);
     background: var(--card);
-    background: color-mix(in srgb, var(--card) 92%, transparent);
     border: 1px solid var(--line-strong);
     border-radius: 22px;
     box-shadow: var(--shadow-float);
@@ -848,15 +846,15 @@
     outline: none;
     cursor: pointer;
   }
-  input[type="range"].muz-range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); transition: transform 0.14s var(--ease), opacity 0.14s ease; }
-  input[type="range"].muz-range::-moz-range-thumb { width: 12px; height: 12px; border: none; border-radius: 50%; background: var(--accent); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); transition: transform 0.14s var(--ease), opacity 0.14s ease; }
+  input[type="range"].muz-range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); transition: transform 0.14s var(--ease), opacity 0.14s ease, box-shadow 0.14s ease; }
+  input[type="range"].muz-range::-moz-range-thumb { width: 12px; height: 12px; border: none; border-radius: 50%; background: var(--accent); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); transition: transform 0.14s var(--ease), opacity 0.14s ease, box-shadow 0.14s ease; }
   @media (hover: hover) {
     input[type="range"].muz-range::-webkit-slider-thumb { opacity: 0; transform: scale(0.5); }
     input[type="range"].muz-range::-moz-range-thumb { opacity: 0; transform: scale(0.5); }
     :is(.prog-track, .vol-box, .np-prog, .np-vol):hover .muz-range::-webkit-slider-thumb,
-    input[type="range"].muz-range:is(:hover, :active, :focus-visible)::-webkit-slider-thumb { opacity: 1; transform: scale(1.1); }
+    input[type="range"].muz-range:is(:hover, :active, :focus-visible)::-webkit-slider-thumb { opacity: 1; transform: scale(1.1); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3), 0 0 0 3px var(--accent-soft); }
     :is(.prog-track, .vol-box, .np-prog, .np-vol):hover .muz-range::-moz-range-thumb,
-    input[type="range"].muz-range:is(:hover, :active, :focus-visible)::-moz-range-thumb { opacity: 1; transform: scale(1.1); }
+    input[type="range"].muz-range:is(:hover, :active, :focus-visible)::-moz-range-thumb { opacity: 1; transform: scale(1.1); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3), 0 0 0 3px var(--accent-soft); }
   }
   input[type="range"].muz-range:disabled { opacity: 0.38; cursor: not-allowed; pointer-events: none; }
 
@@ -1016,7 +1014,6 @@
       height: var(--bar-h);
       border-radius: 22px;
       background: var(--card);
-      background: color-mix(in srgb, var(--card) 92%, transparent);
       border: 1px solid var(--line-strong);
       box-shadow: var(--shadow-float);
     }
@@ -1088,10 +1085,10 @@
     flex-direction: column;
     overflow: hidden;
     box-shadow: var(--shadow-float);
-    transform: translateY(20px);
+    transform: translateY(16px) scale(0.985);
     transition: transform 0.22s var(--ease);
   }
-  .sheet-backdrop.open .sheet { transform: translateY(0); }
+  .sheet-backdrop.open .sheet { transform: none; }
   .sheet-top {
     display: flex;
     align-items: center;
@@ -1178,6 +1175,7 @@
     background: var(--art-bg);
     border: 1px solid var(--divider);
     box-shadow: var(--shadow-cover);
+    position: relative;
     overflow: hidden;
     display: flex;
     align-items: center;
@@ -1185,6 +1183,7 @@
     color: var(--text-3);
     transition: transform 0.36s var(--ease);
   }
+  .np-cover::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); pointer-events: none; }
   body:not(.audio-playing) .np-cover { transform: scale(0.94); }
   .np-cover img { width: 100%; height: 100%; object-fit: cover; display: none; }
   .np-cover img.show { display: block; animation: panelIn 0.24s ease; }
@@ -1279,7 +1278,13 @@
   .np-tool-btn:not(:disabled):hover { background: var(--card-hover); color: var(--text); border-color: var(--line-strong); }
   .np-tool-btn:not(:disabled):active { transform: scale(0.97); }
   .np-tool-btn:disabled { opacity: 0.38; cursor: not-allowed; }
-  .np-tool-btn.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; border-color: color-mix(in srgb, var(--accent) 32%, transparent); }
+  .np-tool-btn.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+  @supports (background: color-mix(in srgb, #000 50%, transparent)) {
+    header.scrolled { background: color-mix(in srgb, var(--bg) 92%, transparent); }
+    @media (max-width: 719.98px) { .float-player, .tabbar { background: color-mix(in srgb, var(--card) 92%, transparent); } }
+    @media (min-width: 720px) { .dock { background: color-mix(in srgb, var(--card) 92%, transparent); } }
+    .btn-secondary.active, .np-tool-btn.active { border-color: color-mix(in srgb, var(--accent) 32%, transparent); }
+  }
   .np-tool-ico { display: flex; align-items: center; justify-content: center; height: 18px; line-height: 1; }
   .np-tool-lbl { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .np-vol {
@@ -1332,16 +1337,17 @@
     line-height: 1.55;
     font-weight: 550;
     color: var(--text-3);
-    opacity: 0.45;
+    opacity: 0.36;
     border-radius: 10px;
     cursor: pointer;
-    transition: color 0.22s ease, opacity 0.22s ease, transform 0.22s var(--ease);
+    transition: color 0.22s ease, opacity 0.22s ease, background-color 0.18s ease, transform 0.22s var(--ease);
     transform-origin: center center;
   }
   @media (min-width: 720px) {
     .lrc-line { text-align: left; transform-origin: center left; }
   }
-  .lrc-line:hover { opacity: 0.85; color: var(--text-2); }
+  .lrc-line.active + .lrc-line, .lrc-line:has(+ .lrc-line.active) { opacity: 0.68; }
+  .lrc-line:not(.active):hover { opacity: 0.88; color: var(--text-2); background: var(--line); }
   .lrc-line.active {
     color: var(--text);
     opacity: 1;
@@ -1439,7 +1445,9 @@
   .qual-btn {
     height: var(--btn-h-sm); padding: 0 11px; border-radius: var(--r-pill); border: none;
     background: transparent; color: var(--text-2); font-size: 12px; font-weight: 550; cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
   }
+  .qual-btn:not(.active):hover { color: var(--text); background: var(--line); }
   .qual-btn.active { background: var(--chip-active-bg); color: var(--chip-active-fg); }
   .modal-backdrop { z-index: 55; }
   .modal-box {
@@ -1454,8 +1462,9 @@
   .modal-input {
     width: 100%; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--line-strong);
     background: var(--bg); color: var(--text); font-size: 16px; margin-bottom: 10px; outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
   }
-  .modal-input:focus { border-color: var(--accent); }
+  .modal-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .modal-btns { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
   .modal-btns .modal-btn-lead { margin-right: auto; }
   .modal-btns:empty { display: none; }
