@@ -385,13 +385,24 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
   }
 
   smtc_.update_track(&track, true, active_cover_);
+  buffering_since_ = unix_now();
   if (on_change_) on_change_();
 
   AudioQuality q = user_store_.quality;
   bool use_proxy = user_store_.force_proxy;
+  TrackItem next_track;
+  bool has_next = false;
+  int qlen = static_cast<int>(user_store_.queue.size());
+  if (qlen > 1 && user_store_.play_mode != PlayMode::Single && user_store_.play_mode != PlayMode::Shuffle) {
+    int nidx = idx + 1 < qlen ? idx + 1 : (user_store_.play_mode == PlayMode::List ? 0 : -1);
+    if (nidx >= 0 && nidx < qlen) {
+      const auto& nt = user_store_.queue[static_cast<size_t>(nidx)];
+      if (nt.kind == "online" && !nt.source.empty() && !nt.rid.empty()) { next_track = nt; has_next = true; }
+    }
+  }
   auto g = gate_;
   g->active_workers.fetch_add(1);
-  std::thread([g, seq, track, q, use_proxy]() {
+  std::thread([g, seq, track, q, use_proxy, next_track, has_next]() {
     struct Guard {
       std::shared_ptr<WorkerGate> gate;
       ~Guard() {
@@ -406,7 +417,7 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
     if (!g->alive.load()) return;
     MuzikoClient cli;
     auto* rp = new ResolvePayload{seq, false, "", ""};
-    rp->ok = cli.resolve_playback_uri(track, q, rp->uri, rp->err, false, use_proxy);
+    rp->ok = cli.resolve_playback_uri(track, q, rp->uri, rp->err, false, use_proxy, has_next ? &next_track : nullptr);
     HWND target = g->alive.load() ? g->hwnd.load() : nullptr;
     if (!target || !PostMessageW(target, WM_APP_RESOLVE_RESULT, 0, reinterpret_cast<LPARAM>(rp))) {
       delete rp;
@@ -667,7 +678,7 @@ void PlaybackController::tick() {
     pause();
     if (on_toast_) on_toast_("睡眠定时已到，已自动暂停", false);
   }
-  if (is_buffering_ && buffering_since_ > 0 && !playing_track_key_.empty() &&
+  if (is_buffering_ && buffering_since_ > 0 &&
       unix_now() - buffering_since_ >= 12) {
     buffering_since_ = 0;
     handle_failure(play_seq_, "音频流缓冲超时");

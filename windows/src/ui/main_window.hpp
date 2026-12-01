@@ -218,8 +218,11 @@ class MainWindow {
   bool tray_added_ = false;
   bool really_quit_ = false;
   bool batch_dl_running_ = false;
+  uint32_t batch_dl_seq_ = 0;
+  std::string batch_dl_status_;
   std::shared_ptr<std::atomic<bool>> batch_dl_cancel_ = std::make_shared<std::atomic<bool>>(false);
   D2D1_RECT_F batch_dl_rc_{};
+  D2D1_RECT_F dl_cancel_rc_{};
 };
 
 }  // namespace muziko

@@ -36,7 +36,8 @@ class MuzikoClient {
 
   bool resolve_playback_uri(const TrackItem& track, AudioQuality quality,
                             std::string& uri_out, std::string& err,
-                            bool fresh = false, bool proxy = false);
+                            bool fresh = false, bool proxy = false,
+                            const TrackItem* next = nullptr);
   bool fetch_lyric(const TrackItem& track, std::vector<LyricLine>& lines_out, std::string& err);
   bool fetch_pic(const TrackItem& track, std::string& pic_url_out, std::string& err);
   bool fetch_local_pic_bytes(const std::string& file, std::vector<uint8_t>& bytes_out,

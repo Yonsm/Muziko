@@ -862,7 +862,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
       chips.push_back({utf8_to_wide(boards_[i].name), search_query_.empty() && bid == active_board_id_, [load_board, bid](float) { load_board(bid, true); }});
     }
   } else if (active_tab_ == MainTab::Library) {
-    chips.push_back({L"全部曲目", local_dir_filter_.empty(), [this](float) { load_library(search_query_, ""); }});
+    chips.push_back({L"全部", local_dir_filter_.empty(), [this](float) { load_library(search_query_, ""); }});
     for (size_t i = 0; i < local_dirs_.size() && i < 8; ++i) {
       std::string dir = local_dirs_[i];
       std::string label = dir;
@@ -1035,11 +1035,11 @@ void MainWindow::on_paint() {
     bool can_batch_dl = summary_.can_write_library() &&
         ((active_tab_ == MainTab::Discover) ||
          (active_tab_ == MainTab::Mine && mine_sub_ != MineSubTab::Podcast && mine_sub_ != MineSubTab::Radio)) &&
-        (batch_dl_running_ || list_.has_downloadable());
+        list_.has_downloadable();
     if (can_batch_dl && dl_right > 180.0f) {
-      float dl_w = batch_dl_running_ ? 76.0f : 64.0f;
+      float dl_w = 64.0f;
       batch_dl_rc_ = D2D1::RectF(dl_right - dl_w, 8.0f, dl_right, 44.0f);
-      draw_top_btn(dl_right, dl_w, batch_dl_running_ ? L"取消下载" : L"下载", false, true, batch_dl_running_);
+      draw_top_btn(dl_right, dl_w, L"下载", false, !batch_dl_running_, false);
     }
   }
 
@@ -1068,6 +1068,7 @@ void MainWindow::on_paint() {
 
   // 主体内容：播放/歌词覆盖层（宽屏左大封面+右歌词；窄屏点击封面↔歌词切换）或虚拟化曲目列表
   slow_cancel_rc_ = {};
+  dl_cancel_rc_ = {};
   if (overlay_ == OverlayMode::Lyrics) {
     D2D1_RECT_F rc = list_.bounds();
     float rc_w = rc.right - rc.left;
@@ -1158,13 +1159,19 @@ void MainWindow::on_paint() {
         dc->FillRectangle(D2D1::RectF(x0, 52.0f, x0 + bar_w, 54.0f), sweep_brush_.Get());
       }
     }
-    if (toast_msg_.empty() && tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_ && now_ms - tab_loading_since_ms_ >= 5000) {
-      float x = w * 0.5f - 79.0f;
-      D2D1_RECT_F bar{x, 10.0f, x + 158.0f, 44.0f}, brc{x + 98.0f, 14.0f, x + 150.0f, 40.0f};
+    bool show_dl = toast_msg_.empty() && batch_dl_running_;
+    bool show_slow = !show_dl && toast_msg_.empty() && tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_ && now_ms - tab_loading_since_ms_ >= 5000;
+    if (show_dl || show_slow) {
+      std::wstring wt = show_dl ? utf8_to_wide(batch_dl_status_.empty() ? "准备下载…" : batch_dl_status_) : L"网络较慢";
+      float max_w = std::max(158.0f, std::min(360.0f, w - 220.0f));
+      float pill_w = show_dl ? std::clamp(static_cast<float>(wt.size()) * 13.0f + 86.0f, 158.0f, max_w) : 158.0f;
+      float x = w * 0.5f - pill_w * 0.5f;
+      D2D1_RECT_F bar{x, 10.0f, x + pill_w, 44.0f}, brc{x + pill_w - 60.0f, 14.0f, x + pill_w - 8.0f, 40.0f};
       brush->SetColor(theme_.surface); dc->FillRoundedRectangle(D2D1::RoundedRect(bar, 17.0f, 17.0f), brush);
       brush->SetColor(theme_.border); dc->DrawRoundedRectangle(D2D1::RoundedRect(bar, 17.0f, 17.0f), brush, 1.0f);
-      brush->SetColor(theme_.text_secondary); dc->DrawText(L"网络较慢", 4, btn_fmt, {x + 12.0f, 10.0f, x + 94.0f, 44.0f}, brush);
-      slow_cancel_rc_ = brc; brush->SetColor(theme_.surface_alt); dc->FillRoundedRectangle(D2D1::RoundedRect(brc, 13.0f, 13.0f), brush);
+      brush->SetColor(theme_.text_secondary); dc->DrawText(wt.c_str(), static_cast<UINT32>(wt.size()), btn_fmt, {x + 12.0f, 10.0f, brc.left - 6.0f, 44.0f}, brush);
+      (show_dl ? dl_cancel_rc_ : slow_cancel_rc_) = brc;
+      brush->SetColor(theme_.surface_alt); dc->FillRoundedRectangle(D2D1::RoundedRect(brc, 13.0f, 13.0f), brush);
       brush->SetColor(theme_.text_primary); dc->DrawText(L"取消", 2, btn_fmt, brc, brush);
     }
   }
@@ -1253,6 +1260,18 @@ void MainWindow::on_mouse_wheel(short delta) {
 
 void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   float w = d2d_.dip_width();
+  if (dl_cancel_rc_.right > dl_cancel_rc_.left && dip_x >= dl_cancel_rc_.left && dip_x <= dl_cancel_rc_.right && dip_y >= dl_cancel_rc_.top && dip_y <= dl_cancel_rc_.bottom) {
+    if (batch_dl_running_) {
+      ++batch_dl_seq_;
+      batch_dl_running_ = false;
+      batch_dl_status_.clear();
+      batch_dl_cancel_->store(true);
+      show_toast("已取消下载", false);
+      invalidate(false);
+      std::thread([]() { json::Value out; std::string err; MuzikoBridge::instance().invoke("cancel_downloads", {}, out, err); }).detach();
+    }
+    return;
+  }
   if (slow_cancel_rc_.right > slow_cancel_rc_.left && dip_x >= slow_cancel_rc_.left && dip_x <= slow_cancel_rc_.right && dip_y >= slow_cancel_rc_.top && dip_y <= slow_cancel_rc_.bottom) {
     ++req_gen_; set_tab_loading(active_tab_, false);
     board_loading_more_ = false; local_loading_more_ = false; sync_list_footer();
@@ -1323,12 +1342,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     }
     if (overlay_ == OverlayMode::None && batch_dl_rc_.right > batch_dl_rc_.left &&
         dip_x >= batch_dl_rc_.left && dip_x <= batch_dl_rc_.right) {
-      if (batch_dl_running_) {
-        batch_dl_cancel_->store(true);
-        show_toast("正在取消下载...", false);
-      } else {
-        start_batch_download(list_.items());
-      }
+      if (!batch_dl_running_) start_batch_download(list_.items());
       return;
     }
     if (dip_x >= sec_right - 64.0f && dip_x <= sec_right && active_tab_ == MainTab::Discover && !summary_.vip_sources().empty()) {
@@ -2662,13 +2676,15 @@ void MainWindow::start_batch_download(std::vector<TrackItem> tracks) {
       return;
     }
   }
+  uint32_t seq = ++batch_dl_seq_;
   batch_dl_running_ = true;
-  batch_dl_cancel_->store(false);
+  batch_dl_status_ = "准备下载…";
+  batch_dl_cancel_ = std::make_shared<std::atomic<bool>>(false);
   invalidate(false);
   auto g = gate_;
   auto cancel = batch_dl_cancel_;
   AudioQuality q = user_store_.quality;
-  run_bg_task([this, g, cancel, targets = std::move(targets), q]() -> std::function<void()> {
+  run_bg_task([this, g, cancel, seq, targets = std::move(targets), q]() -> std::function<void()> {
     MuzikoClient cli;
     int ok_cnt = 0;
     int fail_cnt = 0;
@@ -2678,39 +2694,39 @@ void MainWindow::start_batch_download(std::vector<TrackItem> tracks) {
       if (!g->alive.load() || cancel->load()) break;
       const auto& t = targets[static_cast<size_t>(i)];
       if (HWND target = g->hwnd.load(); target && g->alive.load()) {
-        std::string prog = total > 1
-            ? ("下载中 (" + std::to_string(i + 1) + "/" + std::to_string(total) + ")：" + t.title)
-            : ("开始下载：" + t.title);
-        auto* tp = new UiTaskPayload{[this, prog]() { show_toast(prog, false); }};
+        int left = total - i;
+        std::string prog = (left > 1 ? (std::to_string(left) + " ") : "") + "下载中：" + t.title;
+        auto* tp = new UiTaskPayload{[this, seq, prog]() {
+          if (batch_dl_seq_ == seq) { batch_dl_status_ = prog; invalidate(false); }
+        }};
         if (!PostMessageW(target, WM_APP_TASK_DONE, 0, reinterpret_cast<LPARAM>(tp))) delete tp;
       }
       std::string saved, err;
       if (cli.download_track(t, q, saved, err)) {
         ++ok_cnt;
-      } else {
+      } else if (!cancel->load()) {
         ++fail_cnt;
         if (!err.empty()) last_err = err;
       }
     }
     if (!g->alive.load()) return {};
-    bool cancelled = cancel->load();
-    return [this, cancel, ok_cnt, fail_cnt, last_err, cancelled]() {
-      batch_dl_running_ = false;
-      cancel->store(false);
-      if (cancelled) {
-        show_toast(ok_cnt > 0 ? ("已取消下载（已完成 " + std::to_string(ok_cnt) + " 首）") : "已取消下载", false);
-      } else if (fail_cnt == 0) {
-        show_toast("下载完成：共 " + std::to_string(ok_cnt) + " 首", false);
-      } else if (ok_cnt == 0) {
-        show_toast("下载失败" + (last_err.empty() ? "" : ("：" + last_err)), true);
-      } else {
-        show_toast("下载完成：成功 " + std::to_string(ok_cnt) + " 首，失败 " + std::to_string(fail_cnt) + " 首", false);
+    return [this, seq, ok_cnt, fail_cnt, last_err]() {
+      if (batch_dl_seq_ == seq) {
+        batch_dl_running_ = false;
+        batch_dl_status_.clear();
+        if (fail_cnt == 0 && ok_cnt > 0) {
+          show_toast("下载完成：共 " + std::to_string(ok_cnt) + " 首", false);
+        } else if (ok_cnt == 0 && fail_cnt > 0) {
+          show_toast("下载失败" + (last_err.empty() ? "" : ("：" + last_err)), true);
+        } else if (ok_cnt + fail_cnt > 0) {
+          show_toast("下载完成：成功 " + std::to_string(ok_cnt) + " 首，失败 " + std::to_string(fail_cnt) + " 首", false);
+        }
+        invalidate(false);
       }
       if (ok_cnt > 0) {
         tab_loaded(MainTab::Library) = false;
         if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
       }
-      invalidate(false);
     };
   });
 }

@@ -377,7 +377,7 @@ bool MuzikoClient::resolve_radio_input(const std::string& input, int limit,
 
 bool MuzikoClient::resolve_playback_uri(const TrackItem& track, AudioQuality quality,
                                         std::string& uri_out, std::string& err,
-                                        bool fresh, bool proxy) {
+                                        bool fresh, bool proxy, const TrackItem* next) {
   json::Object args;
   args["kind"] = track.kind;
   args["source"] = track.source;
@@ -390,6 +390,12 @@ bool MuzikoClient::resolve_playback_uri(const TrackItem& track, AudioQuality qua
   args["proxyHeaders"] = true;
   if (fresh) args["fresh"] = true;
   if (proxy) args["proxy"] = true;
+  if (next) {
+    json::Object n;
+    n["kind"] = next->kind; n["source"] = next->source; n["rid"] = next->rid;
+    n["quality"] = quality_to_raw(quality); n["title"] = next->title; n["artist"] = next->artist;
+    args["next"] = std::move(n);
+  }
   if (track.kind == "library") args["file"] = track.rid;
   json::Value res;
   if (!MuzikoBridge::instance().invoke("url", args, res, err)) return false;
