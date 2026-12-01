@@ -638,15 +638,17 @@ public struct NowPlayingSheetView: View {
                         LazyVStack(alignment: centered ? .center : .leading, spacing: 14) {
                             ForEach(Array(player.lyrics.enumerated()), id: \.element.id) { idx, line in
                                 let active = (idx == activeIdx)
+                                let near = activeIdx.map { abs(idx - $0) == 1 } ?? false
                                 let hovered = (hoveredLyricID == line.id)
                                 Text(line.text)
                                     .font(.system(size: active ? 23 : 17.5, weight: active ? .bold : .medium))
                                     .foregroundStyle(active ? pal.text : (hovered ? pal.text2 : pal.text3))
-                                    .opacity(active ? 1.0 : (hovered ? 0.95 : 0.72))
+                                    .opacity(active ? 1.0 : (hovered ? 0.92 : (near ? 0.76 : 0.44)))
                                     .multilineTextAlignment(centered ? .center : .leading)
                                     .frame(maxWidth: onBackgroundTap == nil ? .infinity : nil, alignment: centered ? .center : .leading)
                                     .padding(.vertical, 5)
                                     .padding(.horizontal, 12)
+                                    .background(hovered && !active ? pal.line : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         lrcPauseAutoUntil = .distantPast
