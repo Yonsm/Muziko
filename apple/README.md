@@ -27,5 +27,5 @@ CODESIGN_IDENTITY="Apple Development: ..." bash apple/build.sh ios
 ## 数据路径
 
 - 数据目录：`~/Library/Application Support/Muziko/`，设备本地配置存 `UserDefaults`。
-- 工程清单：`Package.swift`。
+- 工程清单：统一三端 Xcode 工程 `Muziko.xcodeproj` 与 SwiftPM 清单 `Package.swift`。
 - CI：[`.github/workflows/build-apple.yml`](../.github/workflows/build-apple.yml)
