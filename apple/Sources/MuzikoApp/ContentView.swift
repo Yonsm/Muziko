@@ -113,13 +113,22 @@ public struct ContentView: View {
             #if os(tvOS)
             if state.isDownloading {
                 HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text(state.downloadStatusText).font(.caption.weight(.medium)).foregroundStyle(pal.text).lineLimit(1)
-                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .sm) { state.cancelDownloads() }
+                    ProgressView().controlSize(.small).tint(pal.accent).fixedSize()
+                    Text(state.downloadStatusText).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(pal.text).lineLimit(1).frame(minWidth: MuzikoL10n.isZh ? 108 : 144, alignment: .leading)
+                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .danger, size: .sm) { state.cancelDownloads() }.fixedSize()
                 }
                 .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(pal.card, in: Capsule())
-                .overlay(Capsule().stroke(pal.line, lineWidth: 1))
+                .background(pal.card)
+                .overlay(alignment: .bottomLeading) {
+                    Rectangle()
+                        .fill(pal.accent)
+                        .frame(height: 3)
+                        .scaleEffect(x: max(0.06, min(1, state.downloadProgress)), y: 1, anchor: .leading)
+                        .animation(.easeOut(duration: 0.22), value: state.downloadProgress)
+                        .allowsHitTesting(false)
+                }
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(pal.lineStrong, lineWidth: 1))
                 .padding(.bottom, player.currentTrack != nil ? 156 : 86)
             }
             #endif
@@ -144,13 +153,19 @@ public struct ContentView: View {
             Button(tr("继续下载", "Download")) {
                 let pending = state.pendingBatchDownloadTracks
                 state.pendingBatchDownloadTracks = []
+                state.pendingBatchDownloadSkipped = 0
                 state.enqueueDownloads(pending, confirmed: true)
             }
             Button(tr("取消", "Cancel"), role: .cancel) {
                 state.pendingBatchDownloadTracks = []
+                state.pendingBatchDownloadSkipped = 0
             }
         } message: {
-            Text(tr("将下载 \(state.pendingBatchDownloadTracks.count) 首到曲库，继续？", "Download \(state.pendingBatchDownloadTracks.count) tracks to library?"))
+            if state.pendingBatchDownloadSkipped > 0 {
+                Text(tr("将下载 \(state.pendingBatchDownloadTracks.count) 首到曲库（已跳过 \(state.pendingBatchDownloadSkipped) 首已存在），继续？", "Download \(state.pendingBatchDownloadTracks.count) tracks (\(state.pendingBatchDownloadSkipped) already exist)?"))
+            } else {
+                Text(tr("将下载 \(state.pendingBatchDownloadTracks.count) 首到曲库，继续？", "Download \(state.pendingBatchDownloadTracks.count) tracks to library?"))
+            }
         }
         #if os(iOS)
         .sheet(isPresented: Binding(get: { showNowPlaying && UIDevice.current.userInterfaceIdiom != .pad }, set: { if !$0 { showNowPlaying = false } })) {

@@ -393,6 +393,18 @@ public actor MuzikoClient {
         public let skipped: Bool
     }
 
+    public func checkDownloaded(_ tracks: [TrackItem]) async -> [Bool] {
+        guard !tracks.isEmpty else { return [] }
+        let items: [[String: Any]] = tracks.map { t in
+            ["source": t.source, "rid": t.rid, "title": t.title, "artist": t.artist]
+        }
+        guard let obj = try? await invoke("download_check", ["items": items]),
+              let arr = obj["exists"] as? [Any], arr.count == tracks.count else {
+            return Array(repeating: false, count: tracks.count)
+        }
+        return arr.map { ($0 as? Bool) ?? (($0 as? NSNumber)?.boolValue ?? false) }
+    }
+
     public func downloadTrack(_ track: TrackItem, quality: AudioQuality) async throws -> DownloadResult {
         guard track.isDownloadable else {
             throw MuzikoAPIError.core(tr("该曲目不支持下载入库", "This track cannot be downloaded"))
@@ -417,10 +429,6 @@ public actor MuzikoClient {
             size: sizeVal,
             skipped: obj["skipped"] as? Bool ?? false
         )
-    }
-
-    public func cancelDownloads() async {
-        _ = try? await invoke("cancel_downloads")
     }
 
     // MARK: - 个人数据导出 / 导入 / 清空

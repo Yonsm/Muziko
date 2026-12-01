@@ -234,6 +234,10 @@ struct MainShellView: View {
                         await refreshCurrentTabAsync()
                     }
                     #endif
+                    #if os(macOS)
+                    .opacity(state.isBootConnecting ? 0 : 1)
+                    .animation(.easeOut(duration: 0.18), value: state.isBootConnecting)
+                    #endif
                     .safeAreaInset(edge: .top, spacing: 0) {
                         topHeader(winW: winW, hPad: hPad)
                     }
@@ -275,11 +279,17 @@ struct MainShellView: View {
             syncMineMode()
             #if os(macOS)
             installKeyMonitor()
+            syncMacWindowBackground()
             DispatchQueue.main.async {
+                syncMacWindowBackground()
                 NSApp.keyWindow?.makeFirstResponder(nil)
             }
             #endif
         }
+        #if os(macOS)
+        .onValueChange(of: state.activeTheme) { _ in syncMacWindowBackground() }
+        .onValueChange(of: colorScheme) { _ in syncMacWindowBackground() }
+        #endif
         #if os(macOS)
         .onDisappear {
             if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
@@ -580,22 +590,35 @@ struct MainShellView: View {
         .overlay(alignment: .center) {
             if state.toastMessage == nil, state.isDownloading || (showSlowHint && activeNetworkLoading) {
                 let isDl = state.isDownloading
-                HStack(spacing: 6) {
-                    if isDl { ProgressView().controlSize(.mini) }
+                HStack(spacing: 8) {
+                    if isDl { ProgressView().controlSize(.mini).tint(pal.accent).fixedSize() }
                     Text(isDl ? state.downloadStatusText : tr("网络较慢", "Slow"))
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(pal.text2)
+                        .font(.system(size: 12.5, weight: isDl ? .medium : .regular))
+                        .monospacedDigit()
+                        .foregroundStyle(isDl ? pal.text : pal.text2)
                         .lineLimit(1)
-                        .truncationMode(.tail)
-                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .sm) {
+                        .frame(minWidth: isDl ? (MuzikoL10n.isZh ? 82 : 114) : nil, alignment: .leading)
+                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: isDl ? .danger : .secondary, size: .sm) {
                         if isDl { state.cancelDownloads() } else { state.cancelTabLoading(selectedTab.rawValue) }
                     }
+                    .fixedSize()
                 }
-                .frame(maxWidth: isDl ? max(150, winW - 200) : nil)
                 .padding(.leading, isDl ? 12 : 14).padding(.trailing, 8).padding(.vertical, 5)
-                .background(pal.card, in: Capsule())
+                .background(pal.card)
+                .overlay(alignment: .bottomLeading) {
+                    if isDl {
+                        Rectangle()
+                            .fill(pal.accent)
+                            .frame(height: 2.5)
+                            .scaleEffect(x: max(0.06, min(1, state.downloadProgress)), y: 1, anchor: .leading)
+                            .animation(.easeOut(duration: 0.22), value: state.downloadProgress)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .clipShape(Capsule())
                 .overlay(Capsule().stroke(pal.lineStrong, lineWidth: 1))
-                .shadow(color: pal.shadowColor, radius: 10, y: 4)
+                .shadow(color: pal.shadowColor, radius: 12, y: 4)
+                .help(isDl ? state.downloadHoverTitle : "")
                 .transition(.opacity)
             }
         }
@@ -609,7 +632,7 @@ struct MainShellView: View {
         .task(id: "\(selectedTab.rawValue)|\(activeTabBusy)") {
             if activeTabBusy {
                 if showSweepBar { return }
-                if !state.isBootConnecting { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
                 if !Task.isCancelled && activeTabBusy { sweepShownAt = Date(); showSweepBar = true }
             } else if showSweepBar {
                 let wait = max(0, 1.0 - Date().timeIntervalSince(sweepShownAt ?? .distantPast))
@@ -714,6 +737,13 @@ struct MainShellView: View {
 
     #if os(macOS)
     /// 统一 8 组快捷键（输入框聚焦或弹窗打开时不拦截），并在点击输入框外部区域时自动失焦。
+    private func syncMacWindowBackground() {
+        let bg = NSColor(pal.bg)
+        for w in NSApp.windows where w.styleMask.contains(.titled) {
+            w.backgroundColor = bg
+        }
+    }
+
     private func installKeyMonitor() {
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in

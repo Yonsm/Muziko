@@ -102,10 +102,17 @@ public final class AppState: ObservableObject {
     @Published public var vips: [VIPStatus] = []
     @Published public var isDownloading: Bool = false
     @Published public var downloadStatusText: String = ""
+    @Published public var downloadProgress: Double = 0
+    @Published public var downloadHoverTitle: String = ""
     @Published public var pendingBatchDownloadTracks: [TrackItem] = []
+    @Published public var pendingBatchDownloadSkipped: Int = 0
     @Published public var showBatchDownloadConfirm: Bool = false
 
     private var downloadQueue: [TrackItem] = []
+    private var activeDownloadKey: String? = nil
+    private var downloadDone: Int = 0
+    private var downloadTotal: Int = 0
+    private var checkingDownload: Bool = false
     private var downloadSeq: Int = 0
     private var downloadTask: Task<Void, Never>? = nil
 
@@ -641,7 +648,7 @@ public final class AppState: ObservableObject {
 
     public func ensureTabLoaded(_ tab: String, force: Bool = false) async {
         guard isConnected else { return }
-        if !force && (loadedTabs.contains(tab) || loadingTabs.contains(tab)) { return }
+        if !force && (loadingTabs.contains(tab) || (loadedTabs.contains(tab) && !(tab == "library" && isDownloading))) { return }
         loadingTabs.insert(tab)
         defer { loadingTabs.remove(tab) }
         switch tab {
@@ -1328,19 +1335,43 @@ public final class AppState: ObservableObject {
             showToast(tr("当前列表中没有可下载的在线曲目", "No downloadable online tracks"))
             return
         }
-        let existing = Set(downloadQueue.map(\.key))
-        let pending = candidates.filter { !existing.contains($0.key) }
+        var queuedKeys = Set(downloadQueue.map(\.key))
+        if let cur = activeDownloadKey { queuedKeys.insert(cur) }
+        let pending = candidates.filter { !queuedKeys.contains($0.key) }
         guard !pending.isEmpty else {
             showToast(tr("所选曲目已在下载队列中", "Already in download queue"))
             return
         }
-        if !confirmed && pending.count > 1 {
-            pendingBatchDownloadTracks = pending
-            showBatchDownloadConfirm = true
+        if !confirmed {
+            guard !checkingDownload else { return }
+            checkingDownload = true
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                defer { self.checkingDownload = false }
+                let exists = await self.client.checkDownloaded(pending)
+                var toDownload: [TrackItem] = []
+                var skipped = 0
+                for (i, t) in pending.enumerated() {
+                    if i < exists.count && exists[i] { skipped += 1 } else { toDownload.append(t) }
+                }
+                guard !toDownload.isEmpty else {
+                    self.showToast(skipped == 1 ? tr("该曲目已存在", "Track already exists") : tr("全部 \(skipped) 首曲目已存在", "All \(skipped) tracks already exist"))
+                    return
+                }
+                if toDownload.count > 1 {
+                    self.pendingBatchDownloadTracks = toDownload
+                    self.pendingBatchDownloadSkipped = skipped
+                    self.showBatchDownloadConfirm = true
+                    return
+                }
+                self.enqueueDownloads(toDownload, confirmed: true)
+            }
             return
         }
         downloadQueue.append(contentsOf: pending)
         if isDownloading {
+            downloadTotal += pending.count
+            syncDownloadProgress()
             showToast(tr("已追加 \(pending.count) 首到下载队列", "Added \(pending.count) to download queue"))
         } else {
             startDownloadWorker()
@@ -1351,33 +1382,55 @@ public final class AppState: ObservableObject {
         guard isDownloading else { return }
         downloadSeq += 1
         downloadQueue.removeAll()
+        activeDownloadKey = nil
+        downloadDone = 0
+        downloadTotal = 0
+        downloadProgress = 0
+        downloadHoverTitle = ""
         isDownloading = false
         downloadStatusText = ""
         showToast(tr("已取消下载", "Download cancelled"))
-        let clientRef = self.client
-        Task { await clientRef.cancelDownloads() }
+        _ = try? EmbeddedCoreManager.shared.invoke("cancel_downloads")
+    }
+
+    private func syncDownloadProgress() {
+        let total = max(1, downloadTotal)
+        let idx = min(downloadDone + 1, total)
+        downloadStatusText = tr("下载中 \(idx)/\(total)", "Downloading \(idx)/\(total)")
+        downloadProgress = Double(downloadDone) / Double(total)
     }
 
     private func startDownloadWorker() {
         downloadTask?.cancel()
         downloadSeq += 1
         let seq = downloadSeq
+        downloadDone = 0
+        downloadTotal = downloadQueue.count
+        downloadProgress = 0
         isDownloading = true
         downloadTask = Task { @MainActor [weak self] in
             guard let self else { return }
             var ok = 0, skipped = 0, fail = 0, lastErr = ""
             while self.downloadSeq == seq && !self.downloadQueue.isEmpty {
                 let track = self.downloadQueue.removeFirst()
-                let remain = self.downloadQueue.count + 1
-                self.downloadStatusText = (remain > 1 ? "\(remain) " : "") + tr("下载中：", "Downloading: ") + track.title
+                self.activeDownloadKey = track.key
+                self.downloadHoverTitle = track.title
+                self.syncDownloadProgress()
                 do {
                     let res = try await self.client.downloadTrack(track, quality: self.player.audioQuality)
                     if res.skipped { skipped += 1 } else { ok += 1 }
                 } catch {
                     if self.downloadSeq == seq { fail += 1; lastErr = error.localizedDescription }
                 }
+                if self.downloadSeq == seq {
+                    self.downloadDone += 1
+                    self.downloadProgress = Double(self.downloadDone) / Double(max(1, self.downloadTotal))
+                }
             }
             if self.downloadSeq == seq {
+                self.activeDownloadKey = nil
+                self.downloadHoverTitle = ""
+                self.downloadProgress = 0
                 self.isDownloading = false
                 self.downloadStatusText = ""
                 if ok + skipped + fail > 0 {
