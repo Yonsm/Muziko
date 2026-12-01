@@ -589,8 +589,12 @@
   .skel-line { height: 12px; border-radius: 6px; width: 58%; }
   .skel-line.sm { height: 10px; width: 34%; opacity: 0.72; }
   @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  .load-hint { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 6; max-width: calc(100% - 20px); display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); color: var(--text-2); font-size: 12.5px; white-space: nowrap; }
-  body.has-toast header .load-hint { opacity: 0; pointer-events: none; }
+  .load-hint, .dl-bar { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 6; max-width: calc(100% - 20px); display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); color: var(--text-2); font-size: 12.5px; white-space: nowrap; }
+  .dl-bar { z-index: 7; gap: 8px; padding: 5px 8px 5px 12px; background: var(--card); border: 1px solid var(--line-strong); color: var(--text); font-weight: 500; overflow: hidden; }
+  .dl-bar::after { content: ''; position: absolute; left: 0; bottom: 0; width: 100%; height: 2.5px; background: var(--accent); transform-origin: left; transform: scaleX(var(--dl-pct, 0.06)); transition: transform 0.22s var(--ease); pointer-events: none; }
+  .dl-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: dlSpin 0.75s linear infinite; flex-shrink: 0; }
+  @keyframes dlSpin { to { transform: rotate(360deg); } }
+  body.has-toast header .load-hint, body.has-toast header .dl-bar { opacity: 0; pointer-events: none; }
   .empty.is-err { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 54px 24px; }
   .err-ico { width: 38px; height: 38px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; }
 
@@ -1404,10 +1408,7 @@
 
   .load-more { overflow-anchor: none; }
   .load-more { display: flex; justify-content: center; padding: 4px 0 18px; }
-  .dl-bar { position: fixed; left: 50%; bottom: calc(var(--dock-h) + var(--dock-bottom) + var(--safe-b) + 8px); transform: translateX(-50%); z-index: 70;
-    display: flex; align-items: center; gap: 12px; max-width: min(92vw, 560px); padding: 9px 12px;
-    border-radius: 12px; background: var(--card);
-    border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.14); }
+
   .menu-chev { margin-left: -1px; transition: transform .18s ease; flex-shrink: 0; }
   .src-btn.open .menu-chev { transform: rotate(180deg); }
   .menu-pop { position: fixed; min-width: 152px; padding: 5px; display: none; flex-direction: column; gap: 1px; background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--shadow-float); z-index: 90; overflow-y: auto; overscroll-behavior: contain; }
@@ -1418,7 +1419,8 @@
   .menu-item:hover { background: var(--card-hover); }
   .menu-item.active { color: var(--accent); background: var(--accent-soft); }
   .dl-err-list { margin: 0; padding-left: 18px; max-height: 38vh; overflow-y: auto; font-size: 13px; color: var(--text-2); line-height: 1.7; }
-  .dl-text { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dl-text { flex: 0 0 auto; min-width: 82px; font-size: 12.5px; font-variant-numeric: tabular-nums; color: inherit; white-space: nowrap; }
+  html[lang="en"] .dl-text { min-width: 114px; }
   .acc-list { display: flex; flex-direction: column; gap: 8px; max-height: min(60vh, 430px); overflow-y: auto; margin-top: 8px; }
   .acc-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
   .acc-row.st-untested { --st: #1d4ed8; --st-bg: rgba(37, 99, 235, 0.13); }
@@ -1629,6 +1631,7 @@
 </svg>
 <header>
   <div class="header-inner">
+    <div class="dl-bar" id="dlBar" style="display:none"><span class="dl-spin" aria-hidden="true"></span><span class="dl-text" id="dlText" data-en="Downloading…">下载中…</span><button type="button" class="btn btn-secondary btn-sm btn-danger" id="btnDlCancel" data-en="Cancel">取消</button></div>
     <div class="brand brand-main" role="button" tabindex="0" aria-label="关于" data-en-aria="About" title="关于与设置" data-en-title="About &amp; Settings">
       <div class="brand-mark" aria-hidden="true"><svg class="ico ico-fill" width="26" height="26"><use href="#i-brand"/></svg></div>
       <span class="brand-title" id="brandTitle" data-en="Muziko">众乐乐</span>
@@ -2020,10 +2023,6 @@
   </div>
 </div>
 
-<div class="dl-bar" id="dlBar" style="display:none">
-  <span class="dl-text" id="dlText" data-en="Preparing download…">准备下载…</span>
-  <button type="button" class="btn btn-secondary btn-sm" id="btnDlCancel" data-en="Cancel">取消</button>
-</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <audio id="audio" preload="metadata"></audio>
 
@@ -2288,7 +2287,7 @@
   }
   function showSlowHint(box) {
     const hdr = document.querySelector('header .header-inner');
-    if (!hdr) return;
+    if (!hdr || dlState.running) return;
     hdr.querySelector('.load-hint')?.remove();
     const bar = document.createElement('div');
     bar.className = 'load-hint';
@@ -2619,7 +2618,8 @@
     window.scrollTo(0, tabScroll[tabName] || 0);
     syncHeaderScroll();
     if (tabName === 'library') {
-      if (!localView || (!localView.ready && !initialLocalRequest)) void ensureLocalView();
+      if (dlState.running) void refreshLocal(beginLocalView(true), true);
+      else if (!localView || (!localView.ready && !initialLocalRequest)) void ensureLocalView();
     }
     if (tabName === 'online') void ensureBoardsLoaded();
     if (tabName === 'radio') {
@@ -5918,12 +5918,25 @@
     });
   }
 
-  const dlState = { queue: [], running: false, cancel: false, ctrl: null, ok: 0, skipped: 0, fail: 0, errors: [] };
+  const dlState = { queue: [], activeKey: '', done: 0, total: 0, checking: false, running: false, seq: 0, ctrl: null };
   function downloadableTracks(list) {
     if (!state.libraryWritable || state.readOnly) return [];
     return (list || []).filter((t) => t && t.kind === 'online' && t.source && t.rid);
   }
-  function setDlText(text) { if ($('dlText')) $('dlText').textContent = text; }
+  function updateDlProgress(hoverTitle) {
+    const total = Math.max(1, dlState.total);
+    const idx = Math.min(dlState.done + 1, total);
+    if ($('dlText')) $('dlText').textContent = tr('下载中 ' + idx + '/' + total, 'Downloading ' + idx + '/' + total);
+    const bar = $('dlBar');
+    if (bar) {
+      bar.style.setProperty('--dl-pct', Math.max(0.06, Math.min(1, dlState.done / total)).toFixed(3));
+      if (hoverTitle !== undefined) bar.title = hoverTitle || '';
+    }
+  }
+  function resetDlBar() {
+    dlState.running = false; dlState.activeKey = ''; dlState.done = 0; dlState.total = 0;
+    if ($('dlBar')) { $('dlBar').style.display = 'none'; $('dlBar').title = ''; $('dlBar').style.removeProperty('--dl-pct'); }
+  }
   async function enqueueDownloads(list) {
     if (!state.libraryWritable) return;
     const items = downloadableTracks(list);
@@ -5932,22 +5945,40 @@
       return;
     }
     const seen = new Set(dlState.queue.map(itemKey));
-    const queued = [];
+    if (dlState.activeKey) seen.add(dlState.activeKey);
+    const candidates = [];
     items.forEach((t) => {
       const k = itemKey(t);
       if (!k || seen.has(k)) return;
       seen.add(k);
-      queued.push(t);
+      candidates.push(t);
     });
-    if (!queued.length) {
+    if (!candidates.length) {
       showToast(tr('已在下载队列中', 'Already queued'));
       return;
     }
-    if (queued.length > 1 && !window.confirm(tr('将下载 ' + queued.length + ' 首到曲库，继续？', 'Download ' + queued.length + ' tracks to the library?'))) {
+    if (dlState.checking) return;
+    dlState.checking = true;
+    let queued = candidates, skipped = 0;
+    try {
+      const chk = await rpc('download_check', { items: candidates.map((t) => ({ source: t.source, rid: t.rid, title: t.title || '', artist: t.artist || '' })) });
+      if (chk && Array.isArray(chk.exists) && chk.exists.length === candidates.length) {
+        queued = [];
+        candidates.forEach((t, i) => { if (chk.exists[i]) skipped++; else queued.push(t); });
+      }
+    } catch (_) {} finally { dlState.checking = false; }
+    if (!queued.length) {
+      showToast(skipped === 1 ? tr('该曲目已存在', 'Track already exists') : tr('全部 ' + skipped + ' 首曲目已存在', 'All ' + skipped + ' tracks already exist'));
       return;
     }
+    const confirmMsg = skipped > 0
+      ? tr('将下载 ' + queued.length + ' 首到曲库（已跳过 ' + skipped + ' 首已存在），继续？', 'Download ' + queued.length + ' tracks (' + skipped + ' already exist)?')
+      : tr('将下载 ' + queued.length + ' 首到曲库，继续？', 'Download ' + queued.length + ' tracks to the library?');
+    if (queued.length > 1 && !window.confirm(confirmMsg)) return;
     dlState.queue.push(...queued);
     if (dlState.running) {
+      dlState.total += queued.length;
+      updateDlProgress();
       showToast(tr('已加入下载队列：', 'Queued: ') + queued.length);
       return;
     }
@@ -5980,17 +6011,18 @@
   }
 
   async function runDownloadQueue() {
+    const seq = ++dlState.seq;
     dlState.running = true;
-    dlState.cancel = false;
-    dlState.ok = 0;
-    dlState.skipped = 0;
-    dlState.fail = 0;
-    dlState.errors = [];
+    dlState.done = 0;
+    dlState.total = dlState.queue.length;
+    let ok = 0, skipped = 0, fail = 0;
+    const errors = [];
+    document.querySelector('header .load-hint')?.remove();
     if ($('dlBar')) $('dlBar').style.display = 'flex';
-    while (dlState.queue.length && !dlState.cancel) {
-      const item = dlState.queue[0];
-      const left = dlState.queue.length;
-      setDlText((left > 1 ? left + ' ' : '') + tr('下载中：', 'Downloading: ') + (item.title || ''));
+    while (dlState.queue.length && dlState.seq === seq) {
+      const item = dlState.queue.shift();
+      dlState.activeKey = itemKey(item);
+      updateDlProgress(item.title || '');
       const ctrl = new AbortController();
       dlState.ctrl = ctrl;
       try {
@@ -5998,29 +6030,27 @@
           source: item.source, rid: item.rid, quality: state.quality,
           title: item.title || '', artist: item.artist || '',
         }, ctrl.signal);
-        if (res && res.skipped) dlState.skipped++; else dlState.ok++;
+        if (res && res.skipped) skipped++; else ok++;
       } catch (err) {
-        if (!dlState.cancel && !(err && err.name === 'AbortError')) {
-          dlState.fail++;
-          if (dlState.errors.length < 20) dlState.errors.push((item.title || '') + '：' + err.message);
+        if (dlState.seq === seq && !(err && err.name === 'AbortError')) {
+          fail++;
+          if (errors.length < 20) errors.push((item.title || '') + '：' + err.message);
         }
       } finally {
         if (dlState.ctrl === ctrl) dlState.ctrl = null;
       }
-      dlState.queue.shift();
+      if (dlState.seq === seq) { dlState.done++; updateDlProgress(); }
     }
-    dlState.running = false;
-    if (dlState.cancel) dlState.queue = [];
-    if ($('dlBar')) $('dlBar').style.display = 'none';
-    if (!dlState.cancel) {
+    if (dlState.seq === seq) {
+      resetDlBar();
       const parts = [];
-      if (dlState.ok) parts.push(tr('成功 ' + dlState.ok + ' 首', dlState.ok + ' ok'));
-      if (dlState.skipped) parts.push(tr('已存在 ' + dlState.skipped + ' 首', dlState.skipped + ' skipped'));
-      if (dlState.fail) parts.push(tr('失败 ' + dlState.fail + ' 首', dlState.fail + ' failed'));
-      if (parts.length) showToast(parts.length === 1 && dlState.skipped === 1 ? tr('该曲目已存在', 'Track already exists') : tr('下载完成：', 'Done: ') + parts.join(tr('，', ', ')), dlState.fail > 0);
-      if (dlState.fail && dlState.errors.length) showDownloadErrors(dlState.errors, dlState.fail);
+      if (ok) parts.push(tr('成功 ' + ok + ' 首', ok + ' ok'));
+      if (skipped) parts.push(tr('已存在 ' + skipped + ' 首', skipped + ' skipped'));
+      if (fail) parts.push(tr('失败 ' + fail + ' 首', fail + ' failed'));
+      if (parts.length) showToast(parts.length === 1 && skipped === 1 ? tr('该曲目已存在', 'Track already exists') : tr('下载完成：', 'Done: ') + parts.join(tr('，', ', ')), fail > 0);
+      if (fail && errors.length) showDownloadErrors(errors, fail);
     }
-    if (dlState.ok > 0) {
+    if (ok > 0) {
       setTimeout(() => { if (typeof refreshLocal === 'function') refreshLocal(); }, 2000);
     }
   }
@@ -6753,7 +6783,7 @@
     finally { btn.disabled = false; }
   };
   if ($('btnDownloadQueue')) $('btnDownloadQueue').onclick = () => enqueueDownloads(state.queue);
-  if ($('btnDlCancel')) $('btnDlCancel').onclick = () => { dlState.cancel = true; if (dlState.ctrl) dlState.ctrl.abort(); setDlText(tr('正在取消…', 'Canceling...')); };
+  if ($('btnDlCancel')) $('btnDlCancel').onclick = () => { if (!dlState.running) return; ++dlState.seq; dlState.queue = []; resetDlBar(); if (dlState.ctrl) dlState.ctrl.abort(); showToast(tr('已取消下载', 'Download canceled')); };
   $('btnClearQueue').onclick = clearQueue;
   function clearQueue() {
     markQueueDirty();
