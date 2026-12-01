@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">众乐壳</string>
+    <string name="daemon_status_init">状态：初始化中...</string>
+    <string name="daemon_status_stopped">状态：未运行</string>
+    <string name="daemon_status_fmt">状态：%1$s</string>
+    <string name="daemon_label_bind">监听地址</string>
+    <string name="daemon_label_music_dir">曲库目录</string>
+    <string name="daemon_label_token">访问口令；留空不启用认证</string>
+    <string name="daemon_auto_boot">开机自动启动 Muziko 服务</string>
+    <string name="daemon_label_logs">最近运行日志</string>
+    <string name="daemon_logs_waiting">等待日志输出...</string>
+    <string name="daemon_toast_stopped">已停止</string>
+    <string name="daemon_btn_start">启动服务</string>
+    <string name="daemon_toast_starting">配置已保存，正在启动服务</string>
+    <string name="daemon_btn_stop">停止服务</string>
+</resources>

@@ -62,10 +62,50 @@ type Service struct {
 	Podcasts  *source.PodcastService
 	Cache     *ByteLRU
 
-	downloads chan struct{}
-	reloadMu  sync.Mutex
-	vipMu     sync.Mutex
-	vipMeta   map[string]VIP
+	downloads     chan struct{}
+	reloadMu      sync.Mutex
+	vipMu         sync.Mutex
+	vipMeta       map[string]VIP
+	prefetchMu     sync.Mutex
+	prefetchTimer  *time.Timer
+	prefetchCancel context.CancelFunc
+}
+
+// SchedulePrefetch 延时 5 秒预热下一首在线曲目直链缓存，快速切歌自动取消旧任务。
+func (s *Service) SchedulePrefetch(req PlayRequest) {
+	if strings.ToLower(req.Kind) != "online" || req.Source == "" || req.RID == "" {
+		return
+	}
+	s.prefetchMu.Lock()
+	if s.prefetchTimer != nil {
+		s.prefetchTimer.Stop()
+	}
+	if s.prefetchCancel != nil {
+		s.prefetchCancel()
+	}
+	pctx, pcancel := context.WithCancel(context.Background())
+	s.prefetchCancel = pcancel
+	s.prefetchTimer = time.AfterFunc(5*time.Second, func() {
+		defer pcancel()
+		ctx, cancel := context.WithTimeout(pctx, 10*time.Second)
+		defer cancel()
+		_, _ = s.ResolvePlay(ctx, req)
+	})
+	s.prefetchMu.Unlock()
+}
+
+// StopPrefetch 取消待执行及在途的预取任务，供切歌或服务关闭时清理。
+func (s *Service) StopPrefetch() {
+	s.prefetchMu.Lock()
+	if s.prefetchTimer != nil {
+		s.prefetchTimer.Stop()
+		s.prefetchTimer = nil
+	}
+	if s.prefetchCancel != nil {
+		s.prefetchCancel()
+		s.prefetchCancel = nil
+	}
+	s.prefetchMu.Unlock()
 }
 
 // New 创建服务门面。
@@ -268,13 +308,9 @@ func (s *Service) Search(ctx context.Context, src, q string, limit int) ([]sourc
 	}
 	limit = min(limit, 50)
 	key := fmt.Sprintf("search:%s:%d:%s", src, limit, strings.ToLower(q))
-	if s.Cache != nil {
-		if b, ok := s.Cache.Get(key); ok {
-			tracks, errs, incomplete := decodeSearchCache(b)
-			if tracks != nil {
-				return tracks, errs, incomplete
-			}
-		}
+	if tracks, ok := cacheGetJSON[[]source.Track](s.Cache, key); ok && tracks != nil {
+		s.Providers.FillCachedPics(tracks)
+		return tracks, map[string]string{}, []string{}
 	}
 	fetchLimit := limit
 	if src == "" {
@@ -285,10 +321,8 @@ func (s *Service) Search(ctx context.Context, src, q string, limit int) ([]sourc
 	if src == "" && len(tracks) > 1 {
 		tracks = RankAndDedupOnline(tracks, limit)
 	}
-	if s.Cache != nil && len(tracks) > 0 && len(errs) == 0 && len(incomplete) == 0 {
-		if b, err := encodeSearchCache(tracks); err == nil {
-			s.Cache.Set(key, b, 5*time.Minute)
-		}
+	if len(tracks) > 0 && len(errs) == 0 && len(incomplete) == 0 {
+		cacheSetJSON(s.Cache, key, tracks, 5*time.Minute)
 	}
 	return tracks, errs, incomplete
 }
@@ -355,7 +389,7 @@ func (s *Service) ResolvePlay(ctx context.Context, req PlayRequest) (PlayResult,
 		if strings.HasPrefix(raw, "file://") || strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") {
 			return PlayResult{URL: raw}, nil
 		}
-		raw = strings.TrimPrefix(raw, "/m/")
+		raw = strings.TrimPrefix(raw, "/lib/")
 		if unescaped, err := url.PathUnescape(raw); err == nil {
 			raw = unescaped
 		}
@@ -528,6 +562,9 @@ func (s *Service) Pic(ctx context.Context, src, rid, q string) (string, error) {
 	key := fmt.Sprintf("pic:%s:%s:%s", src, rid, strings.ToLower(q))
 	if s.Cache != nil {
 		if b, ok := s.Cache.Get(key); ok {
+			if len(b) == 0 {
+				return "", source.ErrNotFound
+			}
 			return string(b), nil
 		}
 	}
@@ -540,7 +577,17 @@ func (s *Service) Pic(ctx context.Context, src, rid, q string) (string, error) {
 		pic, err = s.Providers.PicByQuery(ctx, q)
 	}
 	if err != nil || pic == "" {
+		if s.Cache != nil && (err == nil || errors.Is(err, source.ErrNotFound)) {
+			s.Cache.Set(key, nil, 24*time.Hour)
+		}
 		return "", err
+	}
+	if src != "" && rid != "" {
+		if p, ok := s.Providers.Get(src); ok {
+			p.RememberPic(rid, pic)
+		}
+	} else if q != "" && s.Library != nil {
+		s.Library.RememberPic(q, pic)
 	}
 	if s.Cache != nil {
 		s.Cache.Set(key, []byte(pic), time.Hour)
@@ -561,27 +608,22 @@ func (s *Service) BoardTracks(ctx context.Context, boardID string, limit, offset
 	if s.Providers == nil {
 		return source.BoardInfo{}, nil, source.ErrNotFound
 	}
+	type boardCache struct {
+		Board  source.BoardInfo `json:"board"`
+		Tracks []source.Track   `json:"tracks"`
+	}
 	key := fmt.Sprintf("board:%s:%d:%d", boardID, limit, offset)
-	if s.Cache != nil {
-		if b, ok := s.Cache.Get(key); ok {
-			var cached struct {
-				Board  source.BoardInfo `json:"board"`
-				Tracks []source.Track   `json:"tracks"`
-			}
-			if json.Unmarshal(b, &cached) == nil && cached.Tracks != nil {
-				return cached.Board, cached.Tracks, nil
-			}
-		}
+	if cached, ok := cacheGetJSON[boardCache](s.Cache, key); ok && cached.Tracks != nil {
+		s.Providers.FillCachedPics(cached.Tracks)
+		return cached.Board, cached.Tracks, nil
 	}
 	board, tracks, err := s.Providers.BoardTracks(ctx, boardID, limit, offset)
 	if err != nil {
 		return board, nil, err
 	}
 	s.FillOnlineTracks(tracks)
-	if s.Cache != nil && len(tracks) > 0 {
-		if b, err := json.Marshal(map[string]any{"board": board, "tracks": tracks}); err == nil {
-			s.Cache.Set(key, b, 30*time.Minute)
-		}
+	if len(tracks) > 0 {
+		cacheSetJSON(s.Cache, key, boardCache{Board: board, Tracks: tracks}, 30*time.Minute)
 	}
 	return board, tracks, nil
 }
@@ -623,11 +665,13 @@ func (s *Service) LyricLines(ctx context.Context, source, rid, q, file string) (
 	return lines, local, nil
 }
 
-// NormalizeLocalPicFile 将跨端统一封面地址（/api/library/pic?file=...）或相对路径还原为本地曲库相对路径。
+// NormalizeLocalPicFile 将相对封面地址（/pic?file=...）还原为本地曲库相对路径。
 func NormalizeLocalPicFile(raw string) string {
-	if strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") || strings.HasPrefix(raw, "/api/library/pic?") {
-		if u, err := url.Parse(raw); err == nil && u.Path == "/api/library/pic" {
-			return u.Query().Get("file")
+	if strings.HasPrefix(raw, "/") {
+		if u, err := url.Parse(raw); err == nil {
+			if f := u.Query().Get("file"); f != "" {
+				return f
+			}
 		}
 	}
 	return raw
@@ -732,10 +776,35 @@ func (s *Service) Stations() []source.Station {
 	return list
 }
 
-// RadioBoards 拉取电台榜单并统一补齐来源与地区元数据。
+func normFeedScope(country, fallback string) string {
+	s := strings.ToLower(country)
+	if s == "" || s == "global" {
+		return fallback
+	}
+	return s
+}
+
+// RadioBoards 拉取电台榜单并统一补齐来源与地区元数据（带 15 分钟缓存）。
 func (s *Service) RadioBoards(ctx context.Context, country, boardID string, limit int) ([]source.Station, []source.FeedBoard, []source.Country, error) {
 	if s.Radios == nil {
 		return nil, nil, nil, errors.New("电台功能已关闭")
+	}
+	type radioBoardCache struct {
+		Stations  []source.Station   `json:"stations"`
+		Boards    []source.FeedBoard `json:"boards"`
+		Countries []source.Country   `json:"countries"`
+	}
+	normTag := strings.ToLower(boardID)
+	if normTag == "hot" {
+		normTag = ""
+	}
+	normLim := limit
+	if normLim <= 0 || normLim > 60 {
+		normLim = 30
+	}
+	key := fmt.Sprintf("radioboard:%s:%s:%d", normFeedScope(country, ""), normTag, normLim)
+	if cached, ok := cacheGetJSON[radioBoardCache](s.Cache, key); ok && len(cached.Stations) > 0 {
+		return cached.Stations, cached.Boards, cached.Countries, nil
 	}
 	stations, boards, countries, err := s.Radios.BoardsByCountry(ctx, country, boardID, limit)
 	if err != nil {
@@ -746,6 +815,9 @@ func (s *Service) RadioBoards(ctx context.Context, country, boardID string, limi
 		fallbackCountry = strings.ToUpper(country)
 	}
 	FillRadioMeta(stations, "", fallbackCountry)
+	if len(stations) > 0 {
+		cacheSetJSON(s.Cache, key, radioBoardCache{Stations: stations, Boards: boards, Countries: countries}, 15*time.Minute)
+	}
 	return stations, boards, countries, nil
 }
 
@@ -759,16 +831,31 @@ func (s *Service) Feeds() []source.Feed {
 	return list
 }
 
-// PodcastBoards 拉取播客榜单并统一补齐来源元数据。
+// PodcastBoards 拉取播客榜单并统一补齐来源元数据（带 30 分钟缓存）。
 func (s *Service) PodcastBoards(ctx context.Context, country, genre string, limit int) ([]source.Feed, []source.FeedBoard, error) {
 	if s.Podcasts == nil {
 		return nil, nil, errors.New("播客功能已关闭")
+	}
+	type podcastBoardCache struct {
+		Feeds  []source.Feed      `json:"feeds"`
+		Boards []source.FeedBoard `json:"boards"`
+	}
+	normLim := limit
+	if normLim <= 0 || normLim > 50 {
+		normLim = 20
+	}
+	key := fmt.Sprintf("podboard:%s:%s:%d", normFeedScope(country, "cn"), strings.ToLower(genre), normLim)
+	if cached, ok := cacheGetJSON[podcastBoardCache](s.Cache, key); ok && len(cached.Feeds) > 0 {
+		return cached.Feeds, cached.Boards, nil
 	}
 	feeds, boards, err := s.Podcasts.BoardsByCountry(ctx, country, genre, limit)
 	if err != nil {
 		return nil, nil, err
 	}
 	FillPodcastFeeds(feeds, "")
+	if len(feeds) > 0 {
+		cacheSetJSON(s.Cache, key, podcastBoardCache{Feeds: feeds, Boards: boards}, 30*time.Minute)
+	}
 	return feeds, boards, nil
 }
 
@@ -833,14 +920,21 @@ func (s *Service) ResolvePodcastInput(ctx context.Context, input, country string
 		}
 		return PodcastResolveResult{Mode: "single", Feed: &feed, Episodes: episodes}, nil
 	}
-	if limit <= 0 {
+	if limit <= 0 || limit > 25 {
 		limit = 15
+	}
+	key := fmt.Sprintf("podsearch:%s:%d:%s", normFeedScope(country, "cn"), limit, strings.ToLower(input))
+	if cached, ok := cacheGetJSON[[]source.Feed](s.Cache, key); ok && len(cached) > 0 {
+		return PodcastResolveResult{Mode: "search", List: cached}, nil
 	}
 	feeds, err := s.Podcasts.DiscoverByCountry(ctx, country, input, limit)
 	if err != nil {
 		return PodcastResolveResult{}, err
 	}
 	FillPodcastFeeds(feeds, "")
+	if len(feeds) > 0 {
+		cacheSetJSON(s.Cache, key, feeds, 5*time.Minute)
+	}
 	return PodcastResolveResult{Mode: "search", List: feeds}, nil
 }
 
@@ -886,14 +980,21 @@ func (s *Service) ResolveRadioInput(ctx context.Context, input, country string, 
 		FillRadioMeta(stations, "my", "")
 		return RadioResolveResult{Mode: "single", List: stations}, nil
 	}
-	if limit <= 0 {
+	if limit <= 0 || limit > 40 {
 		limit = 25
+	}
+	key := fmt.Sprintf("radiosearch:%s:%d:%s", normFeedScope(country, ""), limit, strings.ToLower(input))
+	if cached, ok := cacheGetJSON[[]source.Station](s.Cache, key); ok && len(cached) > 0 {
+		return RadioResolveResult{Mode: "search", List: cached}, nil
 	}
 	stations, err := s.Radios.DiscoverByCountry(ctx, country, input, limit)
 	if err != nil {
 		return RadioResolveResult{}, err
 	}
 	FillRadioMeta(stations, "", country)
+	if len(stations) > 0 {
+		cacheSetJSON(s.Cache, key, stations, 5*time.Minute)
+	}
 	return RadioResolveResult{Mode: "search", List: stations}, nil
 }
 
@@ -936,25 +1037,34 @@ func (s *Service) VIPList() []VIPStatus {
 	return out
 }
 
-// SaveVIP 将规整后的 Cookie 热更新到在线源，并增量持久化到单例 muziko.vip。
+func (s *Service) invalidateVIPCache(platform string) {
+	if s.Cache == nil {
+		return
+	}
+	s.Cache.DeletePrefix("url:" + platform + ":")
+	s.Cache.DeletePrefix("search:")
+	s.Cache.DeletePrefix("board:")
+}
+
+// SaveVIP 先探活校验再将规整后的 Cookie 热更新到在线源，并增量持久化到单例 muziko.vip。
 func (s *Service) SaveVIP(ctx context.Context, platform, cookie, nickname string) (VIP, error) {
 	if s.Providers == nil {
 		return VIP{}, errors.New("在线音乐功能已关闭")
 	}
 	cookie = s.Providers.NormalizeCookie(platform, cookie)
 	if platform == "" || cookie == "" {
-		return VIP{}, ErrInvalidInput
+		return VIP{}, errors.New("凭据格式无效，请粘贴对应平台的完整 Cookie 或 Copy as cURL")
+	}
+	pCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	info, verifyErr := s.Providers.VerifyVIPCookie(pCtx, platform, cookie)
+	if errors.Is(verifyErr, source.ErrVIPRequired) {
+		return VIP{}, errors.New("凭据无效或已过期，请重新获取后再试")
 	}
 	s.Providers.SetVIPCookie(platform, cookie)
-	if s.Cache != nil {
-		s.Cache.DeletePrefix("url:" + platform + ":")
-		s.Cache.DeletePrefix("search:")
-		s.Cache.DeletePrefix("board:")
-	}
+	s.invalidateVIPCache(platform)
 	vip := VIP{Platform: platform, Cookie: cookie, Nickname: nickname, UpdatedAt: time.Now().Unix()}
-	pCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if info, err := s.Providers.VIPInfo(pCtx, platform); err == nil {
+	if verifyErr == nil {
 		if info.Nickname != "" {
 			vip.Nickname = info.Nickname
 		}
@@ -965,6 +1075,9 @@ func (s *Service) SaveVIP(ctx context.Context, platform, cookie, nickname string
 			if uid, err := strconv.ParseInt(info.UserID, 10, 64); err == nil {
 				vip.UserID = uid
 			}
+		}
+		if info.VIPType > 0 || info.VIPLabel != "" {
+			s.Providers.RecordVIPResult(platform, true, "")
 		}
 	}
 	s.vipMu.Lock()
@@ -982,11 +1095,7 @@ func (s *Service) DeleteVIP(platform string) error {
 	if s.Providers != nil {
 		s.Providers.SetVIPCookie(platform, "")
 	}
-	if s.Cache != nil {
-		s.Cache.DeletePrefix("url:" + platform + ":")
-		s.Cache.DeletePrefix("search:")
-		s.Cache.DeletePrefix("board:")
-	}
+	s.invalidateVIPCache(platform)
 	var saveErr error
 	s.vipMu.Lock()
 	if _, ok := s.vipMeta[platform]; ok {

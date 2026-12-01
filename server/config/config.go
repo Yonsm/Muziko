@@ -106,8 +106,8 @@ Usage: %s [options]
     	HTTPS 证书路径。默认：自动查找 ssl.crt
   -key <path/to/ssl.key>
     	HTTPS 私钥路径。默认：自动查找 ssl.key
-  -token <:pass[,user1:pass1,user2:pass2]>
-    	访问认证。默认：无认证
+  -token <admin_token[,token2,token3]>
+    	路径访问令牌（第 1 个为主权限，其余为只读成员，请求统一走 /<token>/...）。默认：无认证
 
   -data <path/to/Muziko>
     	数据目录。默认：<配置目录>/Muziko
@@ -271,22 +271,23 @@ func resolveDataFile(raw string) string {
 	return filepath.Join(dir, "Muziko", "muziko.json")
 }
 
-// ParseUsers 解析 --token 参数为 user->pass 映射；空用户名 "" 表示默认用户 /，无冒号项等价于 ":pass"。
-func ParseUsers(spec string) map[string]string {
-	users := make(map[string]string)
+// ParseTokens 解析 -token 参数为有序令牌列表：第 1 个为主权限（admin），其余为只读成员。
+// 忽略空项、重复项及含 "/" 或 "." 的非法令牌（避免与路径段或静态资源后缀冲突）。
+func ParseTokens(spec string) []string {
+	var tokens []string
+	seen := make(map[string]struct{})
 	for _, entry := range strings.Split(spec, ",") {
-		user, pass, ok := strings.Cut(strings.TrimSpace(entry), ":")
-		if !ok {
-			user, pass = "", strings.TrimSpace(entry)
+		tok := strings.TrimSpace(entry)
+		if tok == "" || strings.ContainsAny(tok, "/.") {
+			continue
 		}
-		if pass = strings.TrimSpace(pass); pass != "" {
-			users[strings.TrimSpace(user)] = pass
+		if _, dup := seen[tok]; dup {
+			continue
 		}
+		seen[tok] = struct{}{}
+		tokens = append(tokens, tok)
 	}
-	if len(users) == 0 {
-		return nil
-	}
-	return users
+	return tokens
 }
 
 func expandHome(p string) string {

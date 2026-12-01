@@ -23,10 +23,10 @@
 ### 2. 总体设计思路
 
 - **单核多端，零重复业务**：曲库扫描、在线音源调度、播客/电台解析、下载入库、会员凭据与内存缓存全部收口在 `service`，各端只做 UI 与原生音频播放，保证行为一致。
-- **内置核心 + 远程服务双模**：原生 App 默认通过 FFI/JNI 运行进程内核心（零端口、离线可用）；在「关于 → 核心服务」输入远程地址（兼容 `/<user>?<pass>`）即可将所有业务调用转发至远程 `POST /api/invoke`，并在配置目录以 `0600` 权限持久化 `muziko.remote`，留空即切回内置核心。
+- **内置核心 + 远程服务双模**：原生 App 默认通过 FFI/JNI 运行进程内核心（零端口、离线可用）；在「关于 → 核心服务」输入远程地址（支持 `http(s)://host:port[/<token>]`）即可将所有业务调用转发至远程 `/rpc/{op}`，并在配置目录以 `0600` 权限持久化 `muziko.remote`，留空即切回内置核心。
 - **单二进制，自适应资源**：CLI Server 采用 `CGO_ENABLED=0` 静态编译，零外部数据库与运行时依赖；启动时按内存与 CPU 自动选择常规或低内存默认上限，兼顾桌面/NAS 与低配路由器。
 - **元数据走内核，媒体流默认直连**：榜单、搜索、解析与缓存统一留在 Go 内核（免 CORS、共享缓存、多镜像容错）；音频与封面默认客户端直连 CDN，仅在直连失败自动回退或需要代理头/远端曲库时经服务端流式转发。
-- **无状态鉴权 + 扁平数据收口**：去掉登录页与 Session/Cookie，采用路径口令 + HTTP Basic 无状态多用户隔离；个人数据统一存为扁平 JSON（`muziko.json` / `<user>.muziko.json`），平台会员凭据独立收口在同目录 `muziko.vip`（`0600`），由主用户 `/` 统一管理、全员共享播放能力（子用户修改会员或曲库均返回 `403`）。
+- **无状态路径令牌鉴权 + 扁平数据收口**：无 Session/Cookie/Basic 弹窗，采用 `/<token>/...` 路径前缀鉴权（第 1 个为主权限，其余为只读成员）；个人数据统一存为扁平 JSON（`muziko.json` / `<token>.muziko.json`），平台会员凭据独立收口在同目录 `muziko.vip`（`0600`），由主权限统一管理、全员共享播放能力（只读成员修改会员或曲库均返回 `403`）。
 - **极简前端**：Web 端为内嵌单页零构建产物，以 `720px` 为统一宽窄屏分界、流式 `clamp()` 边距与统一下拉浮层，兼顾桌面、平板与移动端；非原生支持 HLS 的浏览器仅在播放 `.m3u8` 电台时按需从 CDN（`cdn.jsdelivr.net`）动态加载 `hls.js`（刻意不内嵌打包以控制单二进制体积）。
 
 ### 3. 全景技术架构（App · Daemon · Server · Web 关系）
@@ -46,7 +46,7 @@ flowchart TB
     C_FFI["C-ABI / JNI 入口<br>MuzikoOpenService · Invoke · ReadPic"]
     C_SWITCH{"核心路由<br>muziko.remote"}
     C_LOCAL["内置核心实例<br>service + store<br>本地 muziko.json / 曲库"]
-    C_REM["远程转发客户端<br>service/remote.go<br>POST /api/invoke · 离线降级"]
+    C_REM["远程转发客户端<br>service/remote.go<br>/rpc/{op} · 离线降级"]
   end
 
   subgraph WEB_CLIENTS["浏览器与兼容终端"]
@@ -63,7 +63,7 @@ flowchart TB
 
   subgraph HTTP_LAYER["服务端接入与内核（muziko + api + service）"]
     direction LR
-    H_API["HTTP(S) 路由与鉴权<br>api（Basic / 路径口令 / /api/invoke / 媒体代理）"]
+    H_API["HTTP(S) 路由与鉴权<br>api（/&lt;token&gt; / /rpc / /pic / /lib / /net）"]
     H_WEB["内嵌静态资源<br>web（!no_web）"]
     H_R1["协议扩展插件<br>api/r1.go（!no_r1）"]
     H_CORE["Go 业务内核<br>service + source + library + config + netx"]
@@ -74,7 +74,7 @@ flowchart TB
   C_SWITCH -->|"默认：内置核心"| C_LOCAL
   C_SWITCH -->|"切换远程：HTTP(S) 转发"| C_REM
 
-  C_REM -->|"POST /api/invoke & /api/library/pic"| H_API
+  C_REM -->|"/rpc/{op} & /pic"| H_API
   NATIVE_APPS -.->|"关于 → 远程网页 ↗"| H_WEB
   C_WEB --> H_WEB
   C_WEB --> H_API
@@ -107,7 +107,7 @@ flowchart TB
   subgraph DISPATCH["统一门面与动态下发"]
     direction LR
     SVC["service<br>Invoke · Health · URL · Search · Download · VIP"]
-    HEALTH["/api/health 有序下发<br>sources · sourceMeta · *Sources"]
+    HEALTH["/rpc/health 有序下发<br>sources · sourceMeta · *Sources"]
   end
 
   CFG_EMBED & CFG_DISK --> E_PARSE --> E_APPLY
@@ -119,14 +119,14 @@ flowchart TB
 ### 1. 引擎机制与统一标识
 
 - **声明式配置与统一标识**：`sources.json` 顶层包含 `online`、`podcast`、`radio` 三个模块，每个音源直接使用 `en`（推荐 4 字母大写，如在线 `NTES` / `TXQQ` / `KUGO` / `KUWO` / `MIGU` / `BILI`、播客 `PICK` / `CAST`、电台 `PICK` / `QTFM` / `SOMA` / `LIVE`）作为唯一标识、`name` 用于界面展示，并通过 `ops` / `steps` / `map` / `sign` 声明请求参数、多步编排、字段映射、外部签名、音质回退与 `login` Cookie 规则。
-- **页签顺序驱动全端 Tab**：默认按 `online → podcast → radio` 排列，支持顶层可选 `order` 字段自定义顺序，通过 `/api/health` 的有序 `sources` 数组下发；Web 与四端原生 App 固定「曲库」首位、「我的」末位，中间动态模块严格按 `sources` 顺序渲染与显隐。
-- **运行期热重载与组合继承**：启动时优先加载 `<dataDir>/sources.json`，不存在时回退内嵌 `sources.json`；支持顶层 `include`（原样落盘、启动动态展开）与 `import`（落盘前展开并入）组合内置、本地与远程分片。运行期在任意端「曲库」搜索框输入 `http(s)://` 配置地址、原始 JSON 或裸 Base16384（Raw Deflate + Base16384）压缩串并提交，即由 `POST /api/library`（C-ABI `library`）自动识别（URL/JSON 显式命中，裸 Base16384 在搜索结果为空时兜底解码）并原子校验、落盘，返回最新 `health` 刷新全端界面与缓存。
+- **页签顺序驱动全端 Tab**：默认按 `online → podcast → radio` 排列，支持顶层可选 `order` 字段自定义顺序，通过 `/rpc/health` 的有序 `sources` 数组下发；Web 与四端原生 App 固定「曲库」首位、「我的」末位，中间动态模块严格按 `sources` 顺序渲染与显隐。
+- **运行期热重载与组合继承**：启动时优先加载 `<dataDir>/sources.json`，不存在时回退内嵌 `sources.json`；支持顶层 `include`（原样落盘、启动动态展开）与 `import`（落盘前展开并入）组合内置、本地与远程分片。运行期在任意端「曲库」搜索框输入 `http(s)://` 配置地址、原始 JSON 或裸 Base16384（Raw Deflate + Base16384）压缩串并提交，即由 `POST /rpc/library`（C-ABI `library`）自动识别（URL/JSON 显式命中，裸 Base16384 在搜索结果为空时兜底解码）并原子校验、落盘，返回最新 `health` 刷新全端界面与缓存。
 - **HTTP 协议扩展插件（`api/`）**：`handler.go` 暴露 `registerRoutePlugin(name, register)`，兼容协议端点（如 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) 音箱 `api/r1.go`，`//go:build !no_r1`）单文件自注册。
 
 ### 2. 如何增减音源与编译裁剪
 
 - **零编译增减/定制音源**：直接编辑 `<dataDir>/sources.json`（可通过 `include`/`import` 复用 `"builtin"` 或外部源）或在「曲库」搜索框粘贴自定义配置 URL、JSON 或天书（Base16384），即可增删改音源或调整页签顺序，无需重新编译。
-- **编译期裁剪**：仅保留 5 个正交构建标签——`no_sources`（剔除内置 `sources.json`）、`no_store`、`no_svr`、`no_web`、`no_r1`（例如 `(cd server && go build -tags "no_store,no_sources,no_r1" ./cmd/muziko)`）。音源配置语法详见 [音源配置](./SOURCE.md)，外部扩展与路由插件详见 [插件与扩展](./PLUGIN.md)。
+- **编译期裁剪**：仅保留 6 个正交构建标签——`no_sources`（剔除内置 `sources.json`）、`no_store`、`no_svr`、`no_web`、`no_r1`、`no_tls`（默认忽略上游 HTTPS 证书校验，用于老旧 32 位 Android TV 等根证书过期环境）（例如 `(cd server && go build -tags "no_store,no_sources,no_r1" ./cmd/muziko)`）。音源配置语法详见 [音源配置](./SOURCE.md)，外部扩展与路由插件详见 [插件与扩展](./PLUGIN.md)。
 
 ## 三、目录与模块边界
 
@@ -141,7 +141,7 @@ Muziko/
 │   │   ├── muziko/     # 独立 HTTP(S) 服务 CLI 入口（!no_svr）
 │   │   └── muziko-capi/# C-ABI / JNI FFI 导出层（main.go / httpd.go / jni_android*.go）
 │   ├── muziko.go / server.go     # 对外稳定 Go API（OpenService / New / Start / Stop / Addr）
-│   ├── api/            # HTTP 路由（含 /api/invoke）、可插拔协议扩展（r1.go）、无状态鉴权、流代理
+│   ├── api/            # HTTP 四端点（/rpc / /pic / /lib / /net）、路径令牌鉴权、协议插件（r1.go）
 │   ├── config/         # 版本注入、CLI 参数、自动资源上限、默认目录发现、原子落盘
 │   ├── library/        # 本地曲库内存索引（library.go）、音频标签与封面提取（tags.go）
 │   ├── netx/           # SafeHTTPClient（http/https 协议与重定向校验、流媒体 MIME 纠偏、Android 证书兜底）
@@ -168,7 +168,7 @@ flowchart LR
   PROV["OnlineProvider 取链<br>失败 → 跨源 MatchURL 兜底"]
   HTTPS["preferHTTPS 升级<br>+ 上游 CDN 探测换节点"]
   PLAY["客户端直连播放<br>原生端附带 PlaybackHeaders"]
-  PROXY["失败回退 /r/...?proxy=1<br>服务端 SafeHTTPClient 透传 Range"]
+  PROXY["失败回退 /net/...?proxy=1<br>服务端 SafeHTTPClient 透传 Range"]
   DL["service.Download<br>SafeHTTPClient + PlaybackHeaders<br>魔数校验 → 原子发布 → 增量入库"]
 
   REQ --> URL --> PROV --> HTTPS
@@ -180,26 +180,25 @@ flowchart LR
 - **搜索聚合**：`OnlineRegistry.SearchDetailed` 在服务级共享并发预算与单源/总超时下并发查询，超时即返回已完成结果并标注 `incompleteSources`；聚合「全部」搜索自动跳过配置了 `solo: true` 的音源，按规范化「歌名 + 歌手」去重并将可播曲目排在未解锁 VIP 之前。
 - **播放请求头**：`OnlineRegistry.PlaybackHeaders` 根据 `sources.json` 中的 `play` 与 `hosts` 自动下发防盗链头（如 `Referer` / `Origin`），同时服务于 HTTP 代理、下载入库与原生端直连播放。
 
-### 2. 无状态多用户鉴权
+### 2. 无状态路径令牌鉴权
 
 ```mermaid
 flowchart LR
   IN["HTTP 请求"]
-  PUB{"公开 PWA 静态资源?"}
-  AUTH["校验顺序：<br>1. 页面首段无 '=' 口令 (?pass)<br>2. HTTP Basic<br>3. ?auth=[user:]pass"]
-  FAIL["/api/* → 401 JSON<br>页面 → 401 + Basic 挑战头"]
-  SW["/_ → 强制切回默认用户并 302 到 /<br>命名 Basic 访问 / → 302 到 /<user>"]
-  OK["注入 authUser 上下文<br>路由至对应 Handler 与用户数据文件"]
+  PUB{"公开 PWA 图标 / sw.js?"}
+  AUTH["剥离首段 /&lt;token&gt;<br>常量时间比对 -token 列表"]
+  FAIL["浏览器 GET → 401 令牌输入页<br>接口请求 → 401 JSON"]
+  OK["注入 authState（token / isAdmin）<br>路由至 /rpc / /pic / /lib / /net 与用户数据文件"]
 
   IN --> PUB
   PUB -->|"是"| OK
   PUB -->|"否"| AUTH
-  AUTH -->|"失败或跨用户页面"| FAIL
-  AUTH -->|"通过"| SW --> OK
+  AUTH -->|"未命中"| FAIL
+  AUTH -->|"命中"| OK
 ```
 
-- 页面口令支持附加参数（如 `/alice?abc&tab=online&lang=en`），前后端统一仅将首个 `&` 之前且不含 `=` 的片段解析为口令。
-- Service Worker（`web/sw.js`）按路径隔离缓存默认页 `/` 与单段用户页 `/<user>`，并跳过 `/_` 及带查询串的导航请求。
+- 第 1 个配置的令牌拥有主权限（可管理会员、热重载音源、修改曲库），其余令牌为只读成员（写操作返回 `403`，个人数据隔离至 `<token>.muziko.json`）。
+- 动态 `manifest.webmanifest` 按 `/<token>` 重写 `id`/`start_url`/`shortcuts`，Service Worker（`web/sw.js`）采用白名单策略仅缓存页面导航与静态图标，所有后端端点直通网络。
 
 ## 五、资源预算与安全设计
 
@@ -209,8 +208,8 @@ flowchart LR
 | `lowmem` | ≤768 MB 内存或单核设备（`auto` 自动触发） | 6 MB | 4 | 2 | 10,000 |
 
 - **并发控制**：在线源并发受 `MaxProvider`（`-workers`）预算约束；下载任务独立限流 `min(2, max(1, MaxClients-1))`，HTTP 接入层本身不对普通请求或播放流做硬性并发拦截。
-- **安全边界**：所有远端 HTTP 探测、下载与流代理统一使用 `netx.SafeHTTPClient` / `SafeProxyHTTPClient`（校验 `http/https` 协议与重定向目标，拦截本机回环 `127.0.0.0/8`、`::1`、`0.0.0.0/8`、`localhost` 与云元数据 `169.254.169.254`，刻意保留家庭局域网与 VPN 地址互通，公网部署仍建议启用 `-token`）；代理响应仅放行音频/媒体流（含 `octet-stream`）并由中心路由统一附加 `X-Content-Type-Options: nosniff`；本地曲库路径拦截 `..` 穿越，同时**刻意支持曲库内软链接**（含扫描、播放、封面提取与删除软链接本身）以便跨盘挂载音乐目录。
-- **远程服务模式**：四端原生 App 通过 C-ABI `set_remote` 将全部业务请求透明转发至远程 `POST /api/invoke`，并在配置目录持久化 `muziko.remote`（`0600`）；切换远程时自动跳过本地初扫，远端离线时通过 `OfflineRemoteHealth` 返回降级健康状态（保留远端地址与错误原因供客户端展示重试或一键切回内置核心），切回内置核心时自动重扫。
+- **安全边界**：所有远端 HTTP 探测、下载与流代理统一使用 `netx.SafeHTTPClient` / `SafeProxyHTTPClient`（校验 `http/https` 协议与重定向目标，拦截本机回环 `127.0.0.0/8`、`::1`、`0.0.0.0/8`、`localhost` 与云元数据 `169.254.169.254`，刻意保留家庭局域网与 VPN 地址互通，公网部署仍建议启用 `-token`）；代理响应仅放行音频/媒体流（含 `octet-stream`）并由中心路由统一附加 `X-Content-Type-Options: nosniff` 与 `Referrer-Policy: no-referrer`；本地曲库路径拦截 `..` 穿越，同时**刻意支持曲库内软链接**（含扫描、播放、封面提取与删除软链接本身）以便跨盘挂载音乐目录。
+- **远程服务模式**：四端原生 App 通过 C-ABI `set_remote` 将全部业务请求透明转发至远程 `/rpc/{op}`（写操作强制 `POST`），并在配置目录持久化 `muziko.remote`（`0600`）；切换远程时自动跳过本地初扫，远端离线时通过 `OfflineRemoteHealth` 返回降级健康状态（保留远端地址与错误原因供客户端展示重试或一键切回内置核心），切回内置核心时自动重扫。
 - **构建产物**：`CGO_ENABLED=0` 静态编译，`-trimpath -ldflags="-s -w -buildid="`，单二进制约 9–10 MB（覆盖 Linux armv7/arm64/amd64/mipsle、macOS arm64/amd64、Windows amd64）。
 
 ## 六、CI/CD 与分支发布策略
@@ -225,7 +224,7 @@ flowchart LR
 | `build-apple.yml` | 构建 macOS / iOS / tvOS 应用包 |
 | `build-linux.yml` | 编译 `libmuziko.so`、GTK4 原生客户端并打包 `.deb` |
 | `build-windows.yml` | 编译 `muziko.dll`、Win32/D2D 原生客户端并打包便携压缩包 |
-| `release.yml` | 按 `main` 已合入平台触发构建（0.5.0 阶段为服务端，随各端验收合入逐步启用全平台）；传入 `release_tag` 时校验构建提交 SHA 并创建 GitHub Release |
+| `release.yml` | 按 `main` 已合入平台触发构建（0.5.0 为服务端，0.6.0 扩展至服务端与 Android，随各端验收合入逐步启用全平台）；传入 `release_tag` 时校验构建提交 SHA 并创建 GitHub Release |
 
 ### 2. 分支策略
 
@@ -235,12 +234,46 @@ server  ← 基准分支（server/、LICENSE、DISCLAIMER.md、.gitignore、vers
   ├── apple    ← 基于 server，仅包含 apple/ 与 build-apple.yml
   ├── linux    ← 基于 server，仅包含 linux/ 与 build-linux.yml
   ├── windows  ← 基于 server，仅包含 windows/ 与 build-windows.yml
-  └── meta     ← 基于 server，仅包含 docs/、根 README.md、CHANGELOG.md 与 release.yml（项目元信息与发布编排）
+  └── meta     ← 基于 server，仅包含 docs/、根 README.md、CHANGELOG.md、根目录辅助脚本与 release.yml（项目元信息与发布编排）
 
-main    ← 稳定发布主线：初期指向 server + meta（0.5.0），后续逐端验收合入并打无 v 标签（0.5.0 → 0.6.0 → …）
-dev     ← 日常全端集成开发分支（android + apple + linux + windows + meta 五路无冲突章鱼合并，可随时覆盖重建）
+main    ← 稳定发布主线：0.5.0 指向 server + meta，0.6.0 扩展合入 android，后续逐端验收合入并打无 v 标签（0.5.0 → 0.6.0 → …）
+dev     ← 日常全端集成开发分支：周期内在线性历史中按功能波次交织开发（允许随时 amend / rebase / 重写），封版时拆回 6 分支并重新五路章鱼合并作为下一周期基线
 page    ← 独立产品主页分支（双语官网 / GitHub Pages）
 ```
 
-- 五条派生分支与 `server` 文件边界严格互斥，单分支均可本地独立构建，且可直接五路无冲突章鱼合并生成 `dev`。
+- 五条派生分支与 `server` 文件边界严格互斥，单分支均可本地独立构建，且可直接五路无冲突章鱼合并生成 `dev` 基线。
+- **周期内线性 + 封版时拆合**：一个版本周期内（如 `0.5.0 → 0.6.0`）全部日常开发集中在 `dev` 上以单目录提交线性推进，允许高频 `amend` 与历史整理；待阶段封版时，统一从 `dev` 拆回 6 条平台分支并基于最新 `server` 做一次新的五路章鱼合并，作为下一版本周期的 `dev` 基线。
 - 版本号不在 `meta` 分支单独打标，统一在合入 `main` 后打不带 `v` 前缀的 Git Tag（如 `0.5.0`，由 `version.sh` 自动读取）。
+
+### 3. 提交边界与分支重构规范
+
+日常在 `dev` 开发后如需整理提交历史，或在封版阶段拆回 6 条平台分支并开启新周期基线，可直接将以下规范作为提示词交给 AI 编程助手执行：
+
+```text
+【Muziko 提交历史整理与周期封版拆合规范】
+
+1. 硬性不变量：
+   - 先在原 HEAD 创建只读备份分支（如 backup/<branch>-<N>-commits），绝不直接覆盖原历史。
+   - 重写或拆合后，最终工作树与备份分支必须保持 0 字节差异（git diff <backup> <target> 为空）。
+   - 每笔提交严格限定在单个模块边界内，禁止跨模块混改，且模块与 6 条平台分支归属明确对齐：
+     · server 分支：server（server/ 不含 server/web/、LICENSE、DISCLAIMER.md、.gitignore、version.sh、.github/workflows/check.yml、build-server.yml）｜web（server/web/）
+     · android 分支：android（android/、.github/workflows/build-android.yml）
+     · apple 分支：apple（apple/、.github/workflows/build-apple.yml）
+     · linux 分支：linux（linux/、.github/workflows/build-linux.yml）
+     · windows 分支：windows（windows/、.github/workflows/build-windows.yml）
+     · meta 分支：docs（根 README.md、CHANGELOG.md、docs/）｜meta（根目录辅助脚本如 build.sh/.env.example 与 .github/workflows/release.yml）
+   - 仅执行“提交历史整理”时，只重写当前章鱼合并基线 <base> 之上的 dev 提交，绝不动 <base> 及以下历史，也不动 server/android/apple/linux/windows/meta/main/page 等基线分支。
+   - 提交格式遵循项目规范（<类型>：<简短描述>，全角冒号），不附加 Co-Authored-By。
+
+2. 操作一：周期内提交历史整理（dev 单目录 + 按功能波次线性交织）
+   - 保留有意义的增量演进提交；按模块边界拆分跨目录提交；消除同一功能内的往返噪音（先加后删、重复微调、连续重命名）。
+   - 按功能波次与依赖顺序交织排布各端单目录提交（同波次内按 server -> web -> android -> apple -> linux -> windows -> docs/meta），确保 git log 功能脉络清晰且任意中间节点跨端契约对齐。
+   - 在临时分支 rewrite/<branch>-clean 基于当前章鱼基线 <base> 用路径级快照回放：先匹配 server/web/ 再匹配 server/；同模块快照严格按演进顺序递增；同步时对比 git ls-tree 与 git ls-files 差集，显式 git rm 已删或重命名文件，再 git checkout <commit> -- <paths>。
+   - 为避免高频 amend/rebase 造成时间戳倒挂，回放时在尽量保留原始日期区间的前提下，保证整条线性链的提交时间戳（GIT_AUTHOR_DATE / GIT_COMMITTER_DATE）严格单调递增。
+   - 校验单模块边界与 0 字节 diff 通过后，再原子更新 dev 并清理临时分支；不自动强推远端。
+
+3. 操作二：封版拆合（线性 dev -> 6 平台分支 -> 新周期章鱼基线）
+   - 拆回 6 分支：先确保 dev 已完成操作一整理；从 <base>..dev 按 6 条平台分支的文件归属过滤并无冲突重放提交——先将 server + web 提交重放推进 server 分支，再将 android / apple / linux / windows / meta 各自 rebase 到新 server 顶端并重放本周期提交（保留单调时间戳）。
+   - 重建新周期基线：将更新后的 android + apple + linux + windows + meta 五路无冲突章鱼合并，校验合并结果与整理后的线性 dev 保持 0 字节差异，再将 dev 指向该章鱼合并提交作为下一版本周期基线（main 仍按各端验收进度从对应分支合入并打无 v 标签）。
+   - 偶发反向归并（兜底）：若某平台分支在周期内产生了独立提交需合回线性 dev，采用 K 路分支队列拓扑保序归并（绝不打乱单分支内部父子顺序，按单调时间戳与 server -> web -> 各端 -> docs/meta 契约序交织重放），禁止全局裸时间戳排序。
+```

@@ -132,6 +132,14 @@ func TestNormalizeCookieKeys(t *testing.T) {
 	if got := NormalizeCookieKeys(kgKeys, kgRaw); got != "userid=123456; token=tok_abc999; KuGoo=KugooID=123456&RegState=1&t=tok_abc999" {
 		t.Fatalf("酷狗复合 Cookie 拆解失败: %q", got)
 	}
+
+	// 不含必需键的无关键值对或含空白的随意文本应直接判空拒绝
+	if got := NormalizeCookieKeys(keys, "foo=bar; baz=1"); got != "" {
+		t.Fatalf("不含必需键的 Cookie 应被拒绝，实际 %q", got)
+	}
+	if got := NormalizeCookieKeys(keys, "hello world"); got != "" {
+		t.Fatalf("含空白的随意文本应被拒绝，实际 %q", got)
+	}
 }
 
 func TestApplyHotReloadAndIsolation(t *testing.T) {
@@ -522,5 +530,27 @@ func TestAppendMergeAndStubReorder(t *testing.T) {
 	raw3, cfg3, err := FetchFromInput(context.Background(), dir, `{}`)
 	if err != nil || string(raw3) != "{}" || len(cfg3.Online) != 0 || len(cfg3.Radio) != 0 || len(cfg3.Podcast) != 0 {
 		t.Fatalf("空对象应清空全部动态音源，实际 raw=%s cfg=%+v", raw3, cfg3)
+	}
+}
+
+func TestOnlineProviderPicRaw(t *testing.T) {
+	var hits atomic.Int32
+	src := OnlineSource{En: "kw", Name: "酷我"}
+	src.Ops.Pic = &OpSpec{URL: "https://pic.example.invalid/pic?rid={rid}", Raw: true}
+	p := NewOnlineProvider(src, nil, "")
+	p.cli = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		hits.Add(1)
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader("  https://img.example.invalid/cover.jpg \n")),
+			Header:     make(http.Header),
+		}, nil
+	})}
+	got, err := p.Pic(context.Background(), "123")
+	if err != nil || got != "https://img.example.invalid/cover.jpg" {
+		t.Fatalf("raw 封面解析失败: got=%q err=%v", got, err)
+	}
+	if got2, err2 := p.Pic(context.Background(), "123"); err2 != nil || got2 != got || hits.Load() != 1 {
+		t.Fatalf("封面应命中内存缓存: got=%q err=%v hits=%d", got2, err2, hits.Load())
 	}
 }

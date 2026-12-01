@@ -33,17 +33,17 @@ func NormalizeCookieKeys(keys []string, raw string) string {
 	if len(out) > 0 {
 		return strings.Join(out, "; ")
 	}
-	// 用户可能只粘了单个值，按平台首个必需键补齐。
+	// 仅在输入为不含分隔符/空白的单个纯值时，按平台首个必需键补齐；其余不含必需键的文本一律视为无效。
 	clean := strings.Map(func(r rune) rune {
 		if r == '\r' || r == '\n' {
 			return -1
 		}
 		return r
 	}, cookie)
-	if !strings.Contains(clean, "=") {
+	if clean != "" && !strings.ContainsAny(clean, "=; \t") {
 		return keys[0] + "=" + clean
 	}
-	return clean
+	return ""
 }
 
 // parseCookiePairs 宽松解析 k=v 对，兼容 `a=b; c=d`、多行 Cookie 与含引号的 cURL 文本。
@@ -122,13 +122,20 @@ func (r *OnlineRegistry) SetVIPCookie(platform, cookie string) bool {
 	return true
 }
 
-// VIPInfo 拉取指定音源会员资料；音源未配置资料接口时返回错误。
-func (r *OnlineRegistry) VIPInfo(ctx context.Context, platform string) (VIPInfo, error) {
+// VerifyVIPCookie 使用候选 Cookie 探活指定音源会员资料，不修改当前生效凭据。
+func (r *OnlineRegistry) VerifyVIPCookie(ctx context.Context, platform, cookie string) (VIPInfo, error) {
 	p, ok := r.Get(platform)
 	if !ok {
 		return VIPInfo{}, ErrNotFound
 	}
-	return p.Profile(ctx)
+	return p.ProfileWithCookie(ctx, cookie)
+}
+
+// RecordVIPResult 更新指定音源的会员令牌观测状态。
+func (r *OnlineRegistry) RecordVIPResult(platform string, ok bool, reason string) {
+	if p, exists := r.Get(platform); exists {
+		p.RecordTokenResult(ok, reason)
+	}
 }
 
 // VIPStatus 返回指定音源的令牌观测状态。

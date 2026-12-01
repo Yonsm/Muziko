@@ -28,6 +28,7 @@ type OnlineProvider struct {
 	lastError   string
 	metaMap       map[string]Track
 	stateMap      map[string]map[string]any
+	picMap        map[string]string
 	initMu        sync.Mutex
 	initVars      map[string]any
 	initExp       time.Time
@@ -42,6 +43,7 @@ func NewOnlineProvider(src OnlineSource, rootHeaders map[string]string, cookie s
 		cli:         newSafeClient(),
 		metaMap:     make(map[string]Track),
 		stateMap:    make(map[string]map[string]any),
+		picMap:      make(map[string]string),
 		initVars:    make(map[string]any),
 	}
 	p.SetCookie(cookie)
@@ -197,12 +199,20 @@ func hasTierValue(tiers map[string]string, want string) bool {
 	return false
 }
 
+func (p *OnlineProvider) isLockedTier(tag string) bool {
+	if tag == "" {
+		return false
+	}
+	want := "!" + tag
+	return (p.src.Ops.Search != nil && hasTierValue(p.src.Ops.Search.Tiers, want)) ||
+		(p.src.Ops.Boards != nil && hasTierValue(p.src.Ops.Boards.Tiers, want))
+}
+
 func (p *OnlineProvider) ResolveVIPPlayable(t Track) bool {
 	if t.VIPTag == "" {
 		return true
 	}
-	if (p.src.Ops.Search != nil && hasTierValue(p.src.Ops.Search.Tiers, "!"+t.VIPTag)) ||
-		(p.src.Ops.Boards != nil && hasTierValue(p.src.Ops.Boards.Tiers, "!"+t.VIPTag)) {
+	if p.isLockedTier(t.VIPTag) {
 		return false
 	}
 	if p.src.Login == nil {
@@ -228,8 +238,14 @@ func (p *OnlineProvider) rememberTrack(rid string, tr Track, st map[string]any) 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.metaMap) >= 1500 {
-		p.metaMap = make(map[string]Track)
-		p.stateMap = make(map[string]map[string]any)
+		n := 0
+		for k := range p.metaMap {
+			delete(p.metaMap, k)
+			delete(p.stateMap, k)
+			if n++; n >= 750 {
+				break
+			}
+		}
 	}
 	p.metaMap[rid] = tr
 	if len(st) > 0 {
@@ -365,6 +381,11 @@ func (p *OnlineProvider) mapTracks(data any, listPath string, fieldMap, stateMap
 		if pic != "" && !strings.HasPrefix(pic, "http://") && !strings.HasPrefix(pic, "https://") {
 			pic = ""
 		}
+		if pic == "" {
+			if cached, ok := p.LookupPic(rid); ok {
+				pic = cached
+			}
+		}
 		tr := Track{
 			Title:    title,
 			Artist:   EvalField(fieldMap["artist"], vars, item),
@@ -445,20 +466,23 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 		qList = []string{""}
 	}
 
+	meta, hasMeta := p.LookupMeta(rid)
+	isLocked := hasMeta && p.isLockedTier(meta.VIPTag)
+	isVIPTrack := hasMeta && meta.VIPTag != "" && !isLocked
 	var lastErr error
 	for _, qSpec := range qList {
 		vars := p.makeVars(rid)
 		applyQualitySpec(vars, qSpec)
-		u, isTrial, err := p.execURLAttempt(ctx, op, vars)
+		u, isTrial, usedCookie, err := p.execURLAttempt(ctx, op, vars)
 		if err != nil {
 			lastErr = err
 			continue
 		}
 		if isHTTPURL(u) {
 			if hasCookie {
-				if isTrial {
+				if isTrial && !isLocked {
 					p.RecordTokenResult(false, "VIP 曲目仅返回试听片段，令牌可能已失效或非会员")
-				} else {
+				} else if isVIPTrack && usedCookie {
 					p.RecordTokenResult(true, "")
 				}
 			}
@@ -466,8 +490,8 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 			return u, nil
 		}
 	}
-	if hasCookie {
-		p.RecordTokenResult(false, "曲目取链失败，令牌可能已过期")
+	if hasCookie && (isVIPTrack || !hasMeta) && ctx.Err() == nil && (lastErr == nil || lastErr == ErrNoURL) {
+		p.RecordTokenResult(false, "曲目取链失败，令牌可能已失效或非会员")
 	}
 	if lastErr != nil {
 		p.setLastError(lastErr.Error())
@@ -509,11 +533,18 @@ func applyQualitySpec(vars map[string]any, spec string) {
 	vars["qhash"] = vars["rid"]
 }
 
-func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars map[string]any) (string, bool, error) {
+func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars map[string]any) (string, bool, bool, error) {
 	ctx = withSigner(ctx, p.src.Sign)
 	if len(op.Steps) > 0 {
 		u, err := p.execSteps(ctx, op.Steps, vars)
-		return u, false, err
+		usedCookie := false
+		for _, st := range op.Steps {
+			if st.Cookie {
+				usedCookie = true
+				break
+			}
+		}
+		return u, false, usedCookie, err
 	}
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, raw, err := doWithHosts(ctx, p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
@@ -523,8 +554,8 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 			picked = EvalField(op.Pick, vars, data)
 		}
 		if isHTTPURL(picked) {
-			isTrial := op.Trial != "" && strings.TrimSpace(EvalField(op.Trial, vars, data)) != ""
-			return picked, isTrial, nil
+			isTrial := op.Trial != "" && EvalField(op.Trial, vars, data) != ""
+			return picked, isTrial, op.Cookie, nil
 		}
 	}
 	for _, fb := range op.Fallback {
@@ -539,13 +570,13 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 			picked = EvalField(fb.Pick, vars, fbData)
 		}
 		if isHTTPURL(picked) {
-			return picked, false, nil
+			return picked, false, false, nil
 		}
 	}
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
-	return "", false, ErrNoURL
+	return "", false, false, ErrNoURL
 }
 
 func (p *OnlineProvider) execSteps(ctx context.Context, steps []StepSpec, vars map[string]any) (string, error) {
@@ -622,10 +653,10 @@ func (p *OnlineProvider) Lyric(ctx context.Context, rid string) (string, error) 
 	}
 	if len(op.Steps) > 0 {
 		lrc, err := p.execSteps(ctx, op.Steps, vars)
-		if err != nil || strings.TrimSpace(lrc) == "" {
+		if lrc = strings.TrimSpace(lrc); err != nil || lrc == "" {
 			return "", ErrNotFound
 		}
-		return strings.TrimSpace(lrc), nil
+		return lrc, nil
 	}
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, raw, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
@@ -643,9 +674,38 @@ func (p *OnlineProvider) Lyric(ctx context.Context, rid string) (string, error) 
 	return lrc, nil
 }
 
+// LookupPic 优先从独立封面缓存查找，未命中时再回退查 metaMap 中的有效封面。
+func (p *OnlineProvider) LookupPic(rid string) (string, bool) {
+	if rid == "" {
+		return "", false
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if pic, ok := p.picMap[rid]; ok && isHTTPURL(pic) {
+		return pic, true
+	}
+	if meta, ok := p.metaMap[rid]; ok && isHTTPURL(meta.Pic) {
+		return meta.Pic, true
+	}
+	return "", false
+}
+
+// RememberPic 仅缓存 rid -> pic 映射，满容量时只清理 picMap，不污染或清空 metaMap/stateMap。
+func (p *OnlineProvider) RememberPic(rid, pic string) {
+	if rid == "" || !isHTTPURL(pic) {
+		return
+	}
+	p.mu.Lock()
+	if len(p.picMap) >= 1500 {
+		p.picMap = make(map[string]string)
+	}
+	p.picMap[rid] = pic
+	p.mu.Unlock()
+}
+
 func (p *OnlineProvider) Pic(ctx context.Context, rid string) (string, error) {
-	if meta, ok := p.LookupMeta(rid); ok && isHTTPURL(meta.Pic) {
-		return meta.Pic, nil
+	if pic, ok := p.LookupPic(rid); ok {
+		return pic, nil
 	}
 	op := p.src.Ops.Pic
 	if op == nil {
@@ -653,37 +713,57 @@ func (p *OnlineProvider) Pic(ctx context.Context, rid string) (string, error) {
 	}
 	vars := p.makeVars(rid)
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
-	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
+	data, raw, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
 	if err != nil || !EvalOK(data, op.OK) {
 		return "", ErrNotFound
 	}
-	pic := EvalField(op.Pick, vars, data)
+	pic := raw
+	if !op.Raw {
+		pic = EvalField(op.Pick, vars, data)
+	}
 	if !isHTTPURL(pic) {
 		return "", ErrNotFound
 	}
+	p.RememberPic(rid, pic)
 	return pic, nil
 }
 
 func (p *OnlineProvider) Profile(ctx context.Context) (VIPInfo, error) {
+	return p.ProfileWithCookie(ctx, p.getCookie())
+}
+
+func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (VIPInfo, error) {
 	op := p.src.Ops.Profile
-	if op == nil || !p.HasCookie() {
+	if op == nil {
+		return VIPInfo{}, ErrNotFound
+	}
+	if cookie == "" {
 		return VIPInfo{}, ErrVIPRequired
 	}
+	p.ensureInit(ctx)
 	vars := p.makeVars("")
+	vars["cookie"] = cookie
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
-	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
-	if err != nil || !EvalOK(data, op.OK) {
+	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, cookie, op.Cookie, op.Raw, vars)
+	if err != nil {
+		return VIPInfo{}, err
+	}
+	if !EvalOK(data, op.OK) {
 		return VIPInfo{}, ErrVIPRequired
 	}
 	tierRaw := EvalField(op.Map["tier"], vars, data)
 	vipType, _ := strconv.Atoi(tierRaw)
-	return VIPInfo{
+	info := VIPInfo{
 		Nickname: EvalField(op.Map["name"], vars, data),
 		Avatar:   EvalField(op.Map["avatar"], vars, data),
 		UserID:   EvalField(op.Map["uid"], vars, data),
 		VIPType:  vipType,
 		VIPLabel: resolveTier(tierRaw, op.Tiers),
-	}, nil
+	}
+	if info.Nickname == "" && info.UserID == "" && info.Avatar == "" && info.VIPLabel == "" && info.VIPType == 0 {
+		return VIPInfo{}, ErrVIPRequired
+	}
+	return info, nil
 }
 
 func (p *OnlineProvider) Boards() []BoardInfo {

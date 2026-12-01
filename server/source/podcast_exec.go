@@ -17,22 +17,20 @@ func buildFeaturedFeeds(src PodcastSource) []Feed {
 	seen := make(map[string]bool)
 	for _, g := range src.Groups {
 		for i, it := range g.Items {
-			u := strings.TrimSpace(it.URL)
-			name := strings.TrimSpace(it.Name)
-			if name == "" || !isHTTPURL(u) || seen[u] {
+			if it.Name == "" || !isHTTPURL(it.URL) || seen[it.URL] {
 				continue
 			}
-			seen[u] = true
-			id := strings.TrimSpace(it.ID)
+			seen[it.URL] = true
+			id := it.ID
 			if id == "" {
 				id = fmt.Sprintf("pod-%d", len(out)+i+1)
 			}
 			out = append(out, Feed{
 				ID:       id,
-				Name:     name,
-				Category: strings.TrimSpace(g.Name),
-				URL:      u,
-				Pic:      strings.TrimSpace(it.Pic),
+				Name:     it.Name,
+				Category: g.Name,
+				URL:      it.URL,
+				Pic:      it.Pic,
 				Source:   src.ID(),
 			})
 		}

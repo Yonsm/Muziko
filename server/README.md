@@ -11,7 +11,7 @@
 
 ## 构建与测试
 
-版本号统一由根目录 [`version.sh`](../version.sh) 解析（Git Tag 优先，无 Tag 兜底当前日期 `YYYY.MM.DD`）：
+版本号统一由根目录 [`version.sh`](../version.sh) 解析（显式传参 > HEAD 精确 Tag > 最近 `Tag.<提交数>` > 当天日期 `YYYY.MM.DD`）：
 
 ```sh
 # 静态检查与竞态测试
@@ -27,7 +27,7 @@ make -C server build
 # 交叉编译多架构（输出至 dist/，含 Linux/macOS/Windows）
 make -C server cross
 
-# 按需裁剪模块（支持 no_sources / no_store / no_svr / no_web / no_r1）
+# 按需裁剪模块（支持 no_sources / no_store / no_svr / no_web / no_r1 / no_tls）
 (cd server && go build -tags "no_store,no_sources,no_r1" -o muziko ./cmd/muziko)
 ```
 

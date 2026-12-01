@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"sync"
 	"time"
-
-	"muziko/source"
 )
 
 type cacheEntry struct {
@@ -126,18 +124,27 @@ func (c *ByteLRU) removeElement(ele *list.Element) {
 	c.ll.Remove(ele)
 }
 
-type searchCache struct {
-	Tracks []source.Track `json:"tracks"`
-}
-
-func encodeSearchCache(tracks []source.Track) ([]byte, error) {
-	return json.Marshal(searchCache{Tracks: tracks})
-}
-
-func decodeSearchCache(b []byte) ([]source.Track, map[string]string, []string) {
-	var v searchCache
-	if err := json.Unmarshal(b, &v); err != nil || v.Tracks == nil {
-		return nil, nil, nil
+func cacheGetJSON[T any](c *ByteLRU, key string) (T, bool) {
+	var zero T
+	if c == nil {
+		return zero, false
 	}
-	return v.Tracks, map[string]string{}, []string{}
+	b, ok := c.Get(key)
+	if !ok {
+		return zero, false
+	}
+	var v T
+	if err := json.Unmarshal(b, &v); err != nil {
+		return zero, false
+	}
+	return v, true
+}
+
+func cacheSetJSON(c *ByteLRU, key string, val any, ttl time.Duration) {
+	if c == nil {
+		return
+	}
+	if b, err := json.Marshal(val); err == nil {
+		c.Set(key, b, ttl)
+	}
 }

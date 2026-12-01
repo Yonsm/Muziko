@@ -18,7 +18,7 @@ func buildFeaturedStations(src RadioSource) []Station {
 	for _, g := range src.Groups {
 		base := cmp.Or(g.Base, src.Base)
 		for _, it := range g.Items {
-			u := strings.TrimSpace(it.URL)
+			u := it.URL
 			if u == "" {
 				continue
 			}
@@ -30,15 +30,15 @@ func buildFeaturedStations(src RadioSource) []Station {
 			}
 			seen[u] = true
 			out = append(out, Station{
-				Name:     strings.TrimSpace(it.Name),
+				Name:     it.Name,
 				URL:      u,
-				Category: strings.TrimSpace(g.Name),
-				Pic:      strings.TrimSpace(it.Pic),
-				Codec:    cmp.Or(strings.TrimSpace(it.Codec), strings.TrimSpace(g.Codec), inferCodec(u), "MP3"),
+				Category: g.Name,
+				Pic:      it.Pic,
+				Codec:    cmp.Or(it.Codec, g.Codec, inferCodec(u), "MP3"),
 				Bitrate:  cmp.Or(it.Br, g.Br, 64),
-				Country:  cmp.Or(strings.TrimSpace(it.Country), strings.TrimSpace(g.Country), "CN"),
-				Source:   cmp.Or(strings.TrimSpace(it.Src), strings.TrimSpace(g.Src), src.ID()),
-				Tags:     strings.TrimSpace(it.Tags),
+				Country:  cmp.Or(it.Country, g.Country, "CN"),
+				Source:   cmp.Or(it.Src, g.Src, src.ID()),
+				Tags:     it.Tags,
 			})
 		}
 	}
@@ -168,7 +168,7 @@ func (r *radioRunner) boards(svc *RadioService, ctx context.Context, country, ta
 	if limit <= 0 || limit > 60 {
 		limit = 30
 	}
-	cc := strings.ToUpper(strings.TrimSpace(country))
+	cc := strings.ToUpper(country)
 	if cc == strings.ToUpper(r.src.ID()) || cc == "GLOBAL" {
 		cc = ""
 	}
@@ -261,7 +261,7 @@ func (r *radioRunner) discover(svc *RadioService, ctx context.Context, country, 
 	if limit <= 0 || limit > 40 {
 		limit = 25
 	}
-	cc := strings.ToUpper(strings.TrimSpace(country))
+	cc := strings.ToUpper(country)
 	if len(cc) != 2 {
 		cc = ""
 	}

@@ -3,7 +3,6 @@ package service
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,14 +18,12 @@ import (
 )
 
 // RemoteConfig 描述客户端指向的远程 Muziko Server 连接信息。
+// BaseURL 直接包含可选路径令牌（如 http://host:8100/<token>，无尾斜杠），同时作为接口与网页入口。
 type RemoteConfig struct {
-	BaseURL string // 如 http://host:8100（无尾斜杠）
-	User    string // 可选多用户子账号名
-	Pass    string // 可选访问密钥
-	WebURL  string // 可直接在浏览器打开的 Web 地址（含账密路径/参数）
+	BaseURL string
 }
 
-// ParseRemoteConfig 解析单个服务地址，兼容 host:port、纯地址或带账密的网页地址（/<user>?<pass> 或 /?<pass>）。
+// ParseRemoteConfig 解析单个服务地址，支持 [http://]host:port[/<token>] 格式；缺省协议自动补全为 http://。
 func ParseRemoteConfig(rawURL string) (RemoteConfig, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
@@ -39,33 +36,15 @@ func ParseRemoteConfig(rawURL string) (RemoteConfig, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return RemoteConfig{}, errors.New("服务器地址无效，请输入合法的 HTTP/HTTPS 地址")
 	}
-	var user, pass string
-	if u.User != nil {
-		user = u.User.Username()
-		pass, _ = u.User.Password()
-	}
-	if cleanPath := strings.Trim(u.Path, "/"); cleanPath != "" && cleanPath != "index.htm" && !strings.Contains(cleanPath, "/") && user == "" {
-		user = cleanPath
-	}
-	if first, _, _ := strings.Cut(u.RawQuery, "&"); first != "" && !strings.Contains(first, "=") && pass == "" {
-		if unescaped, err := url.QueryUnescape(first); err == nil {
-			pass = unescaped
-		} else {
-			pass = first
-		}
-	}
 	baseURL := u.Scheme + "://" + u.Host
-	webURL := baseURL + "/"
-	if pass != "" {
-		if user != "" {
-			webURL = baseURL + "/" + url.PathEscape(user) + "?" + url.QueryEscape(pass)
-		} else {
-			webURL = baseURL + "/?" + url.QueryEscape(pass)
+	cleanPath := strings.Trim(u.Path, "/")
+	if cleanPath != "" && cleanPath != "index.htm" {
+		tok, _, _ := strings.Cut(cleanPath, "/")
+		if tok != "" && !strings.Contains(tok, ".") {
+			baseURL += "/" + url.PathEscape(tok)
 		}
-	} else if user != "" {
-		webURL = baseURL + "/" + url.PathEscape(user)
 	}
-	return RemoteConfig{BaseURL: baseURL, User: user, Pass: pass, WebURL: webURL}, nil
+	return RemoteConfig{BaseURL: baseURL}, nil
 }
 
 // LoadRemoteConfig 从设备本地文件恢复上次保存的远程连接（文件不存在或无效时返回空配置）。
@@ -89,12 +68,12 @@ func SaveRemoteConfig(path string, cfg RemoteConfig) {
 	if path == "" {
 		return
 	}
-	if cfg.WebURL == "" {
+	if cfg.BaseURL == "" {
 		_ = os.Remove(path)
 		return
 	}
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)
-	_ = os.WriteFile(path, []byte(cfg.WebURL+"\n"), 0o600)
+	_ = os.WriteFile(path, []byte(cfg.BaseURL+"\n"), 0o600)
 }
 
 // InjectRemoteHealth 在 health 响应的 health 对象中附带当前远程连接状态，供四端统一读取。
@@ -111,9 +90,8 @@ func InjectRemoteHealth(data []byte, cfg RemoteConfig) []byte {
 		return data
 	}
 	h["remoteUrl"] = cfg.BaseURL
-	h["remoteWebUrl"] = cfg.WebURL
-	if cfg.User != "" {
-		h["remoteUser"] = cfg.User
+	if ro, _ := root["readOnly"].(bool); ro {
+		h["readOnly"] = true
 	}
 	if patched, err := json.Marshal(root); err == nil {
 		return patched
@@ -124,20 +102,16 @@ func InjectRemoteHealth(data []byte, cfg RemoteConfig) []byte {
 // OfflineRemoteHealth 在远程 health 不可达时构造降级响应，保留远程地址与错误原因供各端展示重试/切回入口。
 func OfflineRemoteHealth(cfg RemoteConfig, err error) []byte {
 	type payload struct {
-		Sources      []string `json:"sources"`
-		RemoteURL    string   `json:"remoteUrl"`
-		RemoteWebURL string   `json:"remoteWebUrl"`
-		RemoteUser   string   `json:"remoteUser,omitempty"`
-		RemoteError  string   `json:"remoteError"`
+		Sources     []string `json:"sources"`
+		RemoteURL   string   `json:"remoteUrl"`
+		RemoteError string   `json:"remoteError"`
 	}
 	b, _ := json.Marshal(struct {
 		Health payload `json:"health"`
 	}{Health: payload{
-		Sources:      []string{"library", "online", "podcast", "radio"},
-		RemoteURL:    cfg.BaseURL,
-		RemoteWebURL: cfg.WebURL,
-		RemoteUser:   cfg.User,
-		RemoteError:  err.Error(),
+		Sources:     []string{"library", "online", "podcast", "radio"},
+		RemoteURL:   cfg.BaseURL,
+		RemoteError: err.Error(),
 	}})
 	return b
 }
@@ -153,10 +127,6 @@ func doRemoteRequest(ctx context.Context, cfg RemoteConfig, cli *http.Client, me
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if cfg.Pass != "" {
-		cred := base64.StdEncoding.EncodeToString([]byte(cfg.User + ":" + cfg.Pass))
-		req.Header.Set("Authorization", "Basic "+cred)
-	}
 	resp, err := cli.Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("无法连接远程服务: %w", err)
@@ -166,26 +136,23 @@ func doRemoteRequest(ctx context.Context, cfg RemoteConfig, cli *http.Client, me
 	return resp.StatusCode, data, err
 }
 
-// InvokeRemote 通过 POST /api/invoke 向远程 Muziko Server 转发单次调用。
+// InvokeRemote 通过 GET/POST /rpc/{op} 向远程 Muziko Server 转发单次调用。
 func InvokeRemote(ctx context.Context, cfg RemoteConfig, cli *http.Client, op string, raw []byte, wrapProxy func(PlayResult) string) ([]byte, error) {
-	var argsRaw json.RawMessage
-	if len(bytes.TrimSpace(raw)) > 0 {
-		argsRaw = json.RawMessage(raw)
+	trimmed := bytes.TrimSpace(raw)
+	method := http.MethodPost
+	var body io.Reader
+	if !IsWriteOp(op) && (len(trimmed) == 0 || bytes.Equal(trimmed, []byte("{}"))) {
+		method = http.MethodGet
+	} else if len(trimmed) > 0 {
+		body = bytes.NewReader(trimmed)
 	}
-	body, err := json.Marshal(struct {
-		Op   string          `json:"op"`
-		Args json.RawMessage `json:"args,omitempty"`
-	}{Op: op, Args: argsRaw})
-	if err != nil {
-		return nil, err
-	}
-	code, data, err := doRemoteRequest(ctx, cfg, cli, http.MethodPost, "/api/invoke", bytes.NewReader(body), 16<<20)
+	code, data, err := doRemoteRequest(ctx, cfg, cli, method, "/rpc/"+url.PathEscape(op), body, 16<<20)
 	if err != nil {
 		return nil, err
 	}
 	switch {
 	case code == http.StatusUnauthorized:
-		return nil, errors.New("远程服务认证失败，请检查地址中的访问密钥")
+		return nil, errors.New("远程服务认证失败，请检查地址中的访问令牌")
 	case code == http.StatusNotFound:
 		return nil, errors.New("远程服务版本过旧，请升级服务端")
 	case code >= 400:
@@ -220,7 +187,7 @@ func InvokeRemote(ctx context.Context, cfg RemoteConfig, cli *http.Client, op st
 func ReadRemoteLibraryPic(cfg RemoteConfig, cli *http.Client, relFile string) []byte {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	code, img, err := doRemoteRequest(ctx, cfg, cli, http.MethodGet, "/api/library/pic?file="+url.QueryEscape(relFile), nil, 8<<20)
+	code, img, err := doRemoteRequest(ctx, cfg, cli, http.MethodGet, "/pic?file="+url.QueryEscape(relFile), nil, 8<<20)
 	if err != nil || code != http.StatusOK || len(img) == 0 {
 		return nil
 	}

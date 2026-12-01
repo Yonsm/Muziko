@@ -24,7 +24,7 @@ func TestStoreInvariants(t *testing.T) {
 	if len(pls) != MaxPlaylists {
 		t.Fatalf("expected %d playlists, got %d", MaxPlaylists, len(pls))
 	}
-	for _, id := range []string{"fav", "podcasts", "radios"} {
+	for _, id := range []string{"fav", "podcast", "radio"} {
 		if findPlaylist(pls, id) == nil {
 			t.Fatalf("builtin playlist %s was evicted", id)
 		}
@@ -121,13 +121,13 @@ func TestStoreMutateActionsAndPersistence(t *testing.T) {
 	st := New(path)
 
 	// toggle_fav
-	track := map[string]any{"key": "demo:1", "title": "Song", "url": "http://muziko.local:8100/m/1.mp3"}
+	track := map[string]any{"key": "demo:1", "title": "Song", "url": "http://muziko.local:8100/lib/1.mp3"}
 	r, err := st.Mutate("toggle_fav", map[string]any{"item": track})
 	if err != nil || r["added"] != true {
 		t.Fatalf("toggle_fav add: %v %#v", err, r)
 	}
 	fav := findPlaylist(st.Get()["playlists"].([]Playlist), "fav")
-	if len(fav.Items) != 1 || asStr(fav.Items[0]["url"]) != "/m/1.mp3" {
+	if len(fav.Items) != 1 || asStr(fav.Items[0]["url"]) != "/lib/1.mp3" {
 		t.Fatalf("portableURL normalization failed: %#v", fav.Items)
 	}
 	r, _ = st.Mutate("toggle_fav", map[string]any{"item": track})
@@ -198,7 +198,7 @@ func TestStoreMutateActionsAndPersistence(t *testing.T) {
 	if _, hasTemp := got["temp"]; hasTemp {
 		t.Fatalf("nil Set should delete key")
 	}
-	if len(findPlaylist(got["playlists"].([]Playlist), "podcasts").Items) != 1 {
+	if len(findPlaylist(got["playlists"].([]Playlist), "podcast").Items) != 1 {
 		t.Fatalf("podcast subscription lost after reload")
 	}
 
@@ -206,8 +206,12 @@ func TestStoreMutateActionsAndPersistence(t *testing.T) {
 	if _, err := reloaded.Mutate("clear_all", nil); err != nil {
 		t.Fatalf("clear_all: %v", err)
 	}
-	if len(findPlaylist(reloaded.Get()["playlists"].([]Playlist), "podcasts").Items) != 0 {
+	cleared := reloaded.Get()
+	if len(findPlaylist(cleared["playlists"].([]Playlist), "podcast").Items) != 0 {
 		t.Fatalf("clear_all did not reset playlists")
+	}
+	if _, ok := cleared["theme"]; ok {
+		t.Fatalf("clear_all should also clear preference settings")
 	}
 	if _, err := reloaded.Mutate("unknown_action", nil); err == nil {
 		t.Fatalf("unknown action must fail")

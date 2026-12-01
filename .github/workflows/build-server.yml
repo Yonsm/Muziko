@@ -24,35 +24,22 @@ jobs:
   server:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           fetch-tags: true
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: server/go.mod
           cache: false
 
-      - name: Resolve version
-        id: version
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          VERSION="$(bash version.sh "$INPUT_VERSION")"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-
       - name: Vet, test and cross build
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          make -C server vet
-          (cd server && go test -race ./...)
-          make -C server cross LDFLAGS="-s -w -buildid= -X 'muziko/config.Version=${VERSION}' -X 'muziko/config.BuildTime=$(date '+%Y-%m-%d %H:%M:%S')'"
-          (cd dist && sha256sum muziko-* > SHA256SUMS.txt)
-          ls -lh dist/
+          MUZIKO_VERSION: ${{ inputs.version }}
+        run: bash server/build.sh cross
 
       - name: Upload server binaries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: muziko-server
           path: dist/*

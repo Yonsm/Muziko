@@ -1,20 +1,31 @@
 # 更新日志
 
-## 未发布
+## 0.6.0
+
+> 本版本在服务端与 Web PWA 基础上，正式新增 **Android 端**（`app-player` 播放器 + `app-daemon` 常驻服务，分架构正式签名 APK）发布。
+
+### 核心与服务端
+- **四端点与路径令牌鉴权**：收口服务端为 `/rpc`、`/pic`、`/lib`、`/net` 四端点并统一 `/<token>` 路径令牌鉴权（移除 HTTP Basic）；新增 `-tags no_tls` 编译标签，将 R1 契约路由隔离至可裁剪插件 `r1.go`。
+- **曲库增量索引、按时间排序与平铺下载**：新增 `<dataDir>/library.cache` 增量索引缓存（按文件大小与修改时间跳过重读标签，下载入库与删除自动加锁异步写回），曲库列表改按修改时间降序排列，按需命中跨源封面后持久化至曲库缓存并增加未命中负缓存；下载改为平铺按「歌手 - 歌名」命名保存（UTF-8 ≤ 200B 安全截断），新增 `download_check` 批量已下载 O(1) 预检（含只读权限校验与 500 条上限）、下载缓冲与连接复用，以及 C-API 实时取消下载（`cancel_downloads`）与本地代理失效自动重建。
+- **播放预取与发布构建**：`url` 接口支持可选 `next` 字段延时 5 秒预热下一首在线直链（切歌与停服同步取消在途请求）；会员凭据保存前探活并排除付费专辑误判；修复 `valStr` 解析 JSON 对象时的可读字段提取；`version.sh` 升级为按最近 `Tag.<提交数>` 生成版本号，`release.yml` 扩展接入 Android APK 正式签名发布。
+
+### Web PWA
+- **布局、播控与视觉精修**：对齐 4→10 底部播放条自适应预算、24×24 矢量图标 Sprite、720/1200 分列断点、8 组双列快捷键、设置页口号同行底部对齐、代理播放流副标题 `· 代理` 尾标、歌词景深渐变与顶栏加载扫光条 2 秒防抖；用 `@supports` 包裹 `color-mix` 修复旧浏览器上下栏背景透明。
+- **下载胶囊与曲库体验**：新增顶栏居中定宽 GPU 进度下载胶囊（前置过滤已存在曲目与跳过计数、点取消秒关、下载进行中切回曲库页静默刷新列表）；曲库无二级目录时自动隐藏「全部」筛选并记忆状态防冷启动跳动。
+
+### Android（新增正式发布）
+- **双形态原生应用**：正式发布 `app-player`（纯 Kotlin 播放器，支持手机 / 平板 / Android TV，内置 JNI 核心并可切换连接远程 Server）与 `app-daemon`（常驻后台 HTTP(S) 服务），按 `arm64-v8a` / `armeabi-v7a` 分包发布。
+- **播控、下载与体验对齐**：内置顶栏定宽下载进度胶囊（前置过滤、同步取消与下载中切回曲库按需刷新）、顶栏加载扫光条 2 秒防抖、歌词邻句与远句景深透明度梯度、取链 12 秒超时看门狗与直连 → 代理 → 标准音质回退链路；修复会员状态更新后即时刷新列表 VIP 金色高亮。
+- **Android TV 与遥控器交互**：重构主界面四层 D-pad 焦点导航、多列滚屏与重建保焦；播放页支持进度条 D-pad 步进及队列无闪烁排序与删队保焦；弹窗统一跳过关闭钮聚焦并支持 Esc 关闭与自动收起软键盘；接入瓷白唱片 TV 横幅。
+
+## 0.5.0
 
 ### 核心与服务端
 - **纯 Go 单二进制服务**：零外部依赖静态编译（`CGO_ENABLED=0`），自适应常规 / 低内存资源档位，支持自动 HTTPS、无状态多用户 `-token` 鉴权与 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) 兼容接口（`/index.json`、`/online.json`）。
-- **声明式动态音源引擎（`sources.json`）**：统一驱动在线音乐、播客与电台，支持 `include`/`import` 组合继承、可选 `order` 页签排序、默认追加合并与空壳占位插队、外部签名钩子 `sign`、声明式扫码登录（纯 Go 二维码编码）与静态/动态地区列表下发；「曲库」统一 `POST /api/library` 自动识别 URL / JSON / 天书（裸 Base16384 压缩串）热重载，CLI 支持 `--encode`/`--decode` 编解码，支持 `-tags no_sources` / `no_store` / `no_svr` / `no_web` / `no_r1` 按需裁剪。
+- **声明式动态音源引擎（`sources.json`）**：统一驱动在线音乐、播客与电台，支持 `include`/`import` 组合继承、可选 `order` 页签排序、默认追加合并与空壳占位插队、外部签名钩子 `sign`、声明式扫码登录（纯 Go 二维码编码）与静态/动态地区列表下发；「曲库」统一热重载自动识别 URL / JSON / 天书，支持 `-tags no_sources` / `no_store` / `no_svr` / `no_web` / `no_r1` 按需裁剪。
 - **本地曲库与媒体链路**：支持常见有损/无损音频与软链接、内嵌标签/封面/同目录 `.lrc` 歌词、去重下载入库、直连优先 + 服务端自动代理续传与流媒体 MIME 纠偏。
-- **跨端共享内核与远程双模**：通过 `server/cmd/muziko-capi` 向原生客户端提供进程内 FFI/JNI 调用，并支持一键切换连接远程 Muziko Server（`POST /api/invoke`）。
-
-### 多端客户端
-- **Web PWA**：零框架单页应用，跟随系统 + 5 套主题、中英双语、离线外壳、720px 响应式布局、搜索栏音源自适应收纳与完整键盘快捷键。
-- **Apple（macOS / iOS / iPadOS / tvOS）**：纯 SwiftUI + `AVPlayer` + `MediaPlayer`，支持 macOS 窗口内自适应正在播放浮层、iOS 文件导入与 tvOS 遥控导航。
-- **Android（`app-player` & `app-daemon`）**：纯 Kotlin 播放器（手机/平板/TV，含前台服务与 `MediaSession`）与独立 HTTP 守护服务。
-- **Linux**：GTK4 + Vala + GStreamer + MPRIS2，支持窗口内自适应正在播放浮层、XDG Portal 与 `.deb` / AppImage 打包。
-- **Windows**：Win32 + Direct2D + Media Foundation + SMTC，零第三方依赖便携分发。
+- **跨端共享内核与远程双模**：通过 `server/cmd/muziko-capi` 向原生客户端提供进程内 FFI/JNI 调用，并支持一键切换连接远程 Muziko Server。
 
 ### 文档与工程
-- 完善 [README](README.md)、[产品定位](docs/PRODUCT.md)、[系统架构](docs/ARCHITECT.md)、[数据与接口规范](docs/CONTRACT.md)、[设计规范](docs/DESIGN.md)、[音源配置](docs/SOURCE.md)、[插件与扩展](docs/PLUGIN.md)、[安全说明](docs/SECURITY.md) 与 [免责声明](DISCLAIMER.md)。
+- 建立 [README](README.md)、[产品定位](docs/PRODUCT.md)、[系统架构](docs/ARCHITECT.md)、[数据与接口规范](docs/CONTRACT.md)、[设计规范](docs/DESIGN.md)、[音源配置](docs/SOURCE.md)、[插件与扩展](docs/PLUGIN.md)、[安全说明](docs/SECURITY.md) 与 [免责声明](DISCLAIMER.md)。
 - CI 覆盖 Go `vet` / `-race` 竞态测试、多标签编译、`sources.json` 与前端 JS 语法校验、Android Kotlin/Java 编译检查及全平台发布工作流。

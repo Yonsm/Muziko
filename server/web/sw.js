@@ -1,8 +1,6 @@
-const CACHE_NAME = 'muziko-shell-v20';
+const CACHE_NAME = 'muziko-shell-v21';
 const OLD_MUZIKO_SHELL = /^muziko-shell-v\d+$/;
-const SHELL_ASSETS = [
-  '/',
-  '/manifest.webmanifest?v=13',
+const STATIC_ICONS = [
   '/icon.svg?v=13',
   '/icon-180.png?v=13',
   '/icon-512.png?v=13',
@@ -14,14 +12,18 @@ const OFFLINE_HTML = '<!doctype html><meta charset="utf-8"><meta name="viewport"
 
 function shellCacheKey(pathname) {
   if (pathname === '/' || pathname === '/index.htm') return '/';
-  if (pathname === '/_') return '';
-  // 仅允许单段命名用户页，排除 /index.json 等带后缀文件与多段无关路径。
-  return /^\/[^/.]+$/.test(pathname) ? pathname : '';
+  // 仅允许单段路径令牌页（/<token>），排除带后缀文件与多段后端路径。
+  const clean = pathname.replace(/\/+$/, '');
+  return /^\/[^/.]+$/.test(clean) ? clean : '';
 }
 
 function isPlayerHTML(res) {
   if (!res || res.redirected || res.type === 'opaqueredirect' || res.status !== 200) return false;
   return (res.headers.get('Content-Type') || '').toLowerCase().includes('text/html');
+}
+
+function isStaticIcon(pathname) {
+  return pathname.startsWith('/icon') || pathname === '/apple-touch-icon.png';
 }
 
 async function put(request, res) {
@@ -35,13 +37,13 @@ async function put(request, res) {
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
-    // 注册 URL 可能带认证参数（?auth=…），预缓存外壳页时需沿用，否则会收到 401。
-    const authSearch = new URL(self.location.href).search;
-    await Promise.all(SHELL_ASSETS.map(async (url) => {
+    const base = new URL(self.location.href).searchParams.get('base') || '';
+    const shellURL = base || '/';
+    const targets = [shellURL, ...STATIC_ICONS];
+    await Promise.all(targets.map(async (url) => {
       try {
-        const target = (url === '/' && authSearch) ? '/' + authSearch : url;
-        const res = await fetch(target, { cache: 'reload' });
-        if (url !== '/' || isPlayerHTML(res)) await put(url, res);
+        const res = await fetch(url, { cache: 'reload' });
+        if (url !== shellURL || isPlayerHTML(res)) await put(url, res);
       } catch (_) {}
     }));
   })());
@@ -59,23 +61,13 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// 白名单策略：仅拦截页面导航与固定 PWA 静态图标，所有后端端点（/rpc、/pic、/lib、/net 等）一律直通网络。
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (
-    url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/m/') ||
-    url.pathname.startsWith('/r/') ||
-    url.pathname.startsWith('/radio/') ||
-    url.pathname.startsWith('/podcast/')
-  ) {
-    return;
-  }
 
-  // 页面导航：仅缓存默认根页与单段命名用户页的 200 HTML，各按自身路径隔离。
-  // 服务端对查询串不做区分（同一份 HTML），因此缓存键忽略查询串，认证参数也能离线。
-  if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.htm') {
+  if (request.mode === 'navigate') {
     const shellKey = shellCacheKey(url.pathname);
     if (!shellKey) return;
     event.respondWith((async () => {
@@ -85,23 +77,20 @@ self.addEventListener('fetch', (event) => {
         return res;
       } catch (_) {
         const cache = await caches.open(CACHE_NAME);
-        return (await cache.match(shellKey)) || (shellKey !== '/' && await cache.match('/')) || new Response(OFFLINE_HTML, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+        return (await cache.match(shellKey))
+          || (shellKey !== '/' && await cache.match('/'))
+          || new Response(OFFLINE_HTML, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       }
     })());
     return;
   }
 
-  const isVersionedAsset = url.pathname === '/manifest.webmanifest' || url.pathname.startsWith('/icon') || url.pathname === '/apple-touch-icon.png';
-  if (isVersionedAsset) {
+  if (isStaticIcon(url.pathname)) {
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) => cache.match(request)).then((cached) => {
         if (cached) return cached;
         return fetch(request).then((res) => put(request, res));
       })
     );
-    return;
   }
-  event.respondWith(
-    fetch(request, { cache: 'no-cache' }).catch(() => caches.open(CACHE_NAME).then((cache) => cache.match(request)).then((r) => r || Response.error()))
-  );
 });

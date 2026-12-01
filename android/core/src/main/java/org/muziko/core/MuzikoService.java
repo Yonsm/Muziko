@@ -1,0 +1,315 @@
+package org.muziko.core;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.IBinder;
+import android.system.Os;
+import android.util.Log;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * 前台守护服务：通过 JNI 进程内直接启停 Go HTTP 服务（libmuziko_daemon.so），
+ * 与 CLI 共用 muziko.Server，告别独立子进程与 stdout 管道。
+ */
+public class MuzikoService extends Service {
+    private static final String TAG = "MuzikoService";
+    private static final String CHANNEL_ID = "muziko_core_service";
+    private static final int NOTIFY_ID = 8100;
+    private static final int MAX_LOG_LINES = 60;
+
+    public static final String ACTION_START = "org.muziko.core.ACTION_START";
+    public static final String ACTION_RESTART = "org.muziko.core.ACTION_RESTART";
+    public static final String ACTION_STOP = "org.muziko.core.ACTION_STOP";
+
+    private static final LinkedList<String> RECENT_LOGS = new LinkedList<>();
+    private static final Object NATIVE_LOCK = new Object();
+    private static volatile boolean sNativeLoaded = false;
+    private static volatile String sNativeLoadErr = null;
+    private static volatile String sServerHandle = "";
+    private static volatile boolean sRunning = false;
+    private static volatile String sStatusText = tr("未启动", "Stopped");
+
+    private static String tr(String zh, String en) {
+        return java.util.Locale.getDefault().getLanguage().startsWith("zh") ? zh : en;
+    }
+
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "muziko-daemon-jni");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static native String nativeStartServer(String cfgJson);
+    private static native void nativeStopServer(String handle);
+    private static native String nativeServerAddr(String handle);
+    private static native String nativeServerLogs();
+
+    private static boolean ensureNativeLoaded() {
+        if (sNativeLoaded) return true;
+        synchronized (NATIVE_LOCK) {
+            if (sNativeLoaded) return true;
+            try {
+                System.loadLibrary("muziko_daemon");
+                sNativeLoaded = true;
+                sNativeLoadErr = null;
+                return true;
+            } catch (Throwable e) {
+                sNativeLoadErr = e.getMessage() != null ? e.getMessage() : tr("未找到 libmuziko_daemon.so", "libmuziko_daemon.so not found");
+                return false;
+            }
+        }
+    }
+
+    public static void start(Context ctx, boolean restart) {
+        Intent it = new Intent(ctx, MuzikoService.class);
+        it.setAction(restart ? ACTION_RESTART : ACTION_START);
+        if (Build.VERSION.SDK_INT >= 26) {
+            ctx.startForegroundService(it);
+        } else {
+            ctx.startService(it);
+        }
+    }
+
+    public static void stop(Context ctx) {
+        Intent it = new Intent(ctx, MuzikoService.class);
+        it.setAction(ACTION_STOP);
+        ctx.startService(it);
+    }
+
+    public static boolean isRunning() {
+        return sRunning;
+    }
+
+    public static String getStatusText() {
+        return sStatusText;
+    }
+
+    public static List<String> getRecentLogs() {
+        List<String> out = new ArrayList<>();
+        if (sNativeLoaded) {
+            try {
+                String raw = nativeServerLogs();
+                if (raw != null && !raw.isEmpty()) {
+                    for (String line : raw.split("\n")) {
+                        if (!line.isEmpty()) out.add(line);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        synchronized (RECENT_LOGS) {
+            out.addAll(RECENT_LOGS);
+        }
+        if (out.size() > MAX_LOG_LINES) {
+            return new ArrayList<>(out.subList(out.size() - MAX_LOG_LINES, out.size()));
+        }
+        return out;
+    }
+
+    private static void appendLog(String line) {
+        Log.i(TAG, line);
+        synchronized (RECENT_LOGS) {
+            if (RECENT_LOGS.size() >= MAX_LOG_LINES) {
+                RECENT_LOGS.removeFirst();
+            }
+            RECENT_LOGS.addLast(line);
+        }
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        startInForeground(tr("正在启动 Muziko 核心...", "Starting Muziko core..."));
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent != null ? intent.getAction() : ACTION_START;
+        if (ACTION_STOP.equals(action)) {
+            worker.execute(() -> {
+                stopCoreLocked();
+                sStatusText = tr("已停止", "Stopped");
+                if (Build.VERSION.SDK_INT >= 24) {
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                } else {
+                    stopForeground(true);
+                }
+                stopSelf(startId);
+            });
+            return START_NOT_STICKY;
+        }
+        final boolean restart = ACTION_RESTART.equals(action);
+        worker.execute(() -> {
+            if (restart) {
+                stopCoreLocked();
+            }
+            startCoreLocked();
+        });
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        sStatusText = tr("已停止", "Stopped");
+        worker.execute(this::stopCoreLocked);
+        worker.shutdown();
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    private void startCoreLocked() {
+        synchronized (NATIVE_LOCK) {
+            if (!sServerHandle.isEmpty()) {
+                sRunning = true;
+                return;
+            }
+            File filesDir = getFilesDir();
+            new File(filesDir, "Muziko").mkdirs();
+            try {
+                Os.setenv("XDG_CONFIG_HOME", filesDir.getAbsolutePath(), true);
+            } catch (Throwable e) {
+                appendLog("WARN: setenv failed: " + e.getMessage());
+            }
+
+            if (!ensureNativeLoaded()) {
+                sRunning = false;
+                sStatusText = tr("缺少核心库 libmuziko_daemon.so", "Missing core library libmuziko_daemon.so");
+                appendLog("ERROR: " + sNativeLoadErr);
+                updateNotification(sStatusText);
+                return;
+            }
+
+            String bindAddr = MuzikoConfig.getBindAddr(this);
+            String musicDir = MuzikoConfig.getMusicDir(this);
+            String token = MuzikoConfig.getToken(this);
+            String dataFile = new File(new File(filesDir, "Muziko"), "muziko.json").getAbsolutePath();
+
+            try {
+                JSONObject cfg = new JSONObject();
+                cfg.put("bind", bindAddr);
+                cfg.put("musicDir", musicDir);
+                cfg.put("token", token);
+                cfg.put("dataFile", dataFile);
+                String res = nativeStartServer(cfg.toString());
+                if (res == null || res.isEmpty() || res.startsWith("ERR:")) {
+                    String err = (res != null && res.startsWith("ERR:")) ? res.substring(4) : tr("未知错误", "Unknown error");
+                    sRunning = false;
+                    sStatusText = tr("启动失败：", "Start failed: ") + err;
+                    appendLog("ERROR: " + err);
+                    updateNotification(sStatusText);
+                    return;
+                }
+                sServerHandle = res;
+                sRunning = true;
+                String actualAddr = nativeServerAddr(res);
+                if (actualAddr == null || actualAddr.isEmpty()) {
+                    actualAddr = bindAddr;
+                }
+                sStatusText = tr("运行中 · ", "Running · ") + actualAddr;
+                updateNotification(sStatusText);
+            } catch (Throwable e) {
+                sRunning = false;
+                sStatusText = tr("启动异常：", "Start error: ") + e.getMessage();
+                appendLog("ERROR: " + e.getMessage());
+                updateNotification(sStatusText);
+            }
+        }
+    }
+
+    private void stopCoreLocked() {
+        synchronized (NATIVE_LOCK) {
+            String h = sServerHandle;
+            sServerHandle = "";
+            sRunning = false;
+            if (!h.isEmpty() && sNativeLoaded) {
+                try {
+                    nativeStopServer(h);
+                } catch (Throwable e) {
+                    appendLog("WARN: stop failed: " + e.getMessage());
+                }
+            }
+        }
+    }
+
+    private void startInForeground(String text) {
+        Notification notification = buildNotification(text);
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIFY_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else {
+                startForeground(NOTIFY_ID, notification);
+            }
+        } catch (Throwable e) {
+            appendLog("WARN: startForeground failed: " + e.getMessage());
+            updateNotification(text);
+        }
+    }
+
+    private void updateNotification(String text) {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.notify(NOTIFY_ID, buildNotification(text));
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private Notification buildNotification(String text) {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= 26 && nm != null) {
+            NotificationChannel ch = new NotificationChannel(
+                    CHANNEL_ID, tr("Muziko 媒体服务", "Muziko Daemon Service"), NotificationManager.IMPORTANCE_LOW);
+            nm.createNotificationChannel(ch);
+        }
+
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) {
+            piFlags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+
+        PendingIntent pi = null;
+        Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (launch != null) {
+            pi = PendingIntent.getActivity(this, 0, launch, piFlags);
+        }
+
+        Intent restartIt = new Intent(this, MuzikoService.class).setAction(ACTION_RESTART);
+        PendingIntent restartPi = PendingIntent.getService(this, 1, restartIt, piFlags);
+        Intent stopIt = new Intent(this, MuzikoService.class).setAction(ACTION_STOP);
+        PendingIntent stopPi = PendingIntent.getService(this, 2, stopIt, piFlags);
+
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        String appTitle = tr("众乐乐", "Muziko");
+        b.setContentTitle(appTitle)
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setOngoing(true)
+                .addAction(android.R.drawable.ic_popup_sync, tr("重启", "Restart"), restartPi)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, tr("停止", "Stop"), stopPi);
+        if (pi != null) {
+            b.setContentIntent(pi);
+        }
+        return b.build();
+    }
+}

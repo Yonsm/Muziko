@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Muzike</string>
+    <string name="daemon_status_init">Status: Initializing...</string>
+    <string name="daemon_status_stopped">Status: Stopped</string>
+    <string name="daemon_status_fmt">Status: %1$s</string>
+    <string name="daemon_label_bind">Bind Address</string>
+    <string name="daemon_label_music_dir">Music Folder</string>
+    <string name="daemon_label_token">Access Token; leave blank to disable auth</string>
+    <string name="daemon_auto_boot">Auto-start Muziko service on boot</string>
+    <string name="daemon_label_logs">Recent Logs</string>
+    <string name="daemon_logs_waiting">Waiting for logs...</string>
+    <string name="daemon_toast_stopped">Stopped</string>
+    <string name="daemon_btn_start">Start Service</string>
+    <string name="daemon_toast_starting">Configuration saved, starting service</string>
+    <string name="daemon_btn_stop">Stop Service</string>
+</resources>

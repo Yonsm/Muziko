@@ -1,0 +1,542 @@
+package org.muziko.player
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+
+data class ResolvedPlayback(
+    val url: String,
+    val headers: Map<String, String> = emptyMap()
+)
+
+/**
+ * 进程内 FFI 客户端：直接调用 Go 服务层，不经过 HTTP。
+ * 播放由客户端直连上游 CDN（本地曲目用 file://），无需本机代理。
+ */
+class MuzikoClient {
+
+    private fun call(op: String, args: JSONObject = JSONObject()): JSONObject = try {
+        EmbeddedCore.invoke(op, args)
+    } catch (e: Throwable) {
+        throw IOException(e.message ?: tr("核心调用失败", "Core call failed"))
+    }
+
+    fun setRemote(url: String) {
+        call("set_remote", JSONObject().put("url", url))
+    }
+
+    fun fetchFeatures(): ServerFeatures =
+        parseFeatures(call("health", JSONObject().put("lang", MuzikoL10n.langCode)))
+
+    private fun parseFeatures(obj: JSONObject): ServerFeatures {
+        val h = obj.optJSONObject("health") ?: JSONObject()
+        val activeSources = jsonStringList(h.optJSONArray("sources")).ifEmpty { listOf("library") }
+        val onlineSources = jsonStringList(h.optJSONArray("onlineSources"))
+        val podcastSources = jsonStringList(h.optJSONArray("podcastSources"))
+        val radioSources = jsonStringList(h.optJSONArray("radioSources"))
+        val sourceMeta = parseSourceMeta(h.optJSONArray("sourceMeta"))
+        TrackItem.updateSourceNames(sourceMeta)
+        val onlineEnabled = activeSources.contains("online") && onlineSources.isNotEmpty()
+        val podcastEnabled = activeSources.contains("podcast")
+        val radioEnabled = activeSources.contains("radio")
+        return ServerFeatures(
+            sources = activeSources,
+            libraryStatus = h.optString("libraryStatus", "ready").ifEmpty { "ready" },
+            library = true,
+            online = onlineEnabled,
+            podcast = podcastEnabled,
+            radio = radioEnabled,
+            onlineSources = onlineSources,
+            podcastSources = podcastSources,
+            radioSources = radioSources,
+            sourceMeta = sourceMeta,
+            libraryCount = h.optInt("libraryCount", 0),
+            radioCount = h.optInt("radioCount", 0),
+            podcastCount = h.optInt("podcastCount", 0),
+            version = h.optString("version"),
+            buildTime = h.optString("buildTime"),
+            profile = h.optString("profile", "standard"),
+            goVersion = h.optString("goVersion"),
+            uptimeSec = h.optInt("uptimeSec", 0),
+            libraryScanning = h.optBoolean("libraryScanning", false),
+            remoteUrl = h.optString("remoteUrl"),
+            readOnly = h.optBoolean("readOnly", false),
+            remoteError = h.optString("remoteError")
+        )
+    }
+
+    private fun parseSourceMeta(arr: JSONArray?): List<SourceMeta> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val m = arr.optJSONObject(i) ?: continue
+                val id = m.optString("id")
+                if (id.isNotEmpty()) {
+                    add(
+                        SourceMeta(
+                            id = id,
+                            kind = m.optString("kind"),
+                            name = m.optString("name"),
+                            short = m.optString("short"),
+                            region = m.optBoolean("region", false),
+                            regions = jsonStringList(m.optJSONArray("regions")),
+                            remote = m.optBoolean("remote", false),
+                            loginMode = m.optString("loginMode").ifEmpty { "none" },
+                            loginUrl = m.optString("loginUrl"),
+                            mobileUrl = m.optString("mobileUrl"),
+                            supportsQr = m.optBoolean("supportsQr", false),
+                            loginKeys = jsonStringList(m.optJSONArray("loginKeys")),
+                            loginNeed = jsonStringList(m.optJSONArray("loginNeed")),
+                            manualHint = m.optString("manualHint")
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+
+    fun fetchLocalDetailed(
+        dir: String = "",
+        query: String = "",
+        offset: Int = 0,
+        limit: Int = 100,
+        includeDirs: Boolean = false
+    ): LocalLibraryResult {
+        val args = JSONObject().apply {
+            if (dir.isNotEmpty()) put("dir", dir)
+            if (query.isNotEmpty()) put("q", query)
+            put("offset", offset)
+            put("limit", limit.coerceIn(1, 500))
+            if (includeDirs) put("dirs", true)
+            put("lang", MuzikoL10n.langCode)
+        }
+        val obj = call("library", args)
+        if (obj.optJSONObject("health") != null) {
+            return LocalLibraryResult(emptyList(), 0, false, health = parseFeatures(obj))
+        }
+        val tracks = parseTracks(obj.optJSONArray("tracks") ?: obj.optJSONArray("list"), "library")
+        val dirCountsObj = obj.optJSONObject("dirCounts")
+        val dirCounts = if (dirCountsObj != null) {
+            buildMap {
+                val keys = dirCountsObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    put(k, dirCountsObj.optInt(k, 0))
+                }
+            }
+        } else emptyMap()
+        return LocalLibraryResult(
+            tracks,
+            obj.optInt("total", tracks.size),
+            obj.optBoolean("scanning", false),
+            jsonStringList(obj.optJSONArray("dirs")),
+            dirCounts
+        )
+    }
+
+    fun rescanLocal() {
+        call("rescan")
+    }
+
+    fun deleteLocalTrack(file: String) {
+        call("library_delete", JSONObject().put("file", file))
+    }
+
+    fun fetchBoards(source: String = ""): List<BoardInfo> = fetchBoardsWithFirst(source, includeFirst = false).boards
+
+    fun fetchBoardsWithFirst(source: String = "", includeFirst: Boolean = true, limit: Int = 30): BoardsResult {
+        val args = JSONObject().apply {
+            if (source.isNotEmpty()) put("source", source)
+            if (includeFirst) { put("first", true); put("limit", limit) }
+        }
+        val obj = call("boards", args)
+        val arr = obj.optJSONArray("boards") ?: obj.optJSONArray("list")
+        val boards = buildList {
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val b = arr.optJSONObject(i) ?: continue
+                    val id = b.optString("id")
+                    val name = b.optString("name")
+                    if (id.isNotEmpty() && name.isNotEmpty()) add(BoardInfo(id, name, b.optString("source")))
+                }
+            }
+        }
+        val firstBoardId = obj.optJSONObject("board")?.optString("id").orEmpty()
+        val tracks = parseTracks(obj.optJSONArray("tracks"), "online")
+        return BoardsResult(boards, firstBoardId, tracks, obj.optBoolean("hasMore", false))
+    }
+
+    fun fetchBoardTracksPage(boardId: String, limit: Int = 30, offset: Int = 0): BoardTracksPage {
+        val args = JSONObject().apply {
+            put("id", boardId)
+            put("limit", limit)
+            if (offset > 0) put("offset", offset)
+        }
+        val obj = call("board", args)
+        val tracks = parseTracks(obj.optJSONArray("tracks") ?: obj.optJSONArray("list"), "online")
+        return BoardTracksPage(tracks, obj.optBoolean("hasMore", false))
+    }
+
+    fun searchOnlineDetailed(query: String, source: String = "", limit: Int = 25): OnlineSearchResult {
+        val args = JSONObject().apply {
+            put("q", query)
+            put("limit", limit)
+            if (source.isNotEmpty()) put("source", source)
+        }
+        val obj = call("search", args)
+        return OnlineSearchResult(
+            parseTracks(obj.optJSONArray("tracks") ?: obj.optJSONArray("list"), "online"),
+            jsonStringList(obj.optJSONArray("incomplete") ?: obj.optJSONArray("incompleteSources"))
+        )
+    }
+
+    fun fetchLyricLines(track: TrackItem): List<LrcLine> {
+        val args = JSONObject().apply {
+            if (track.kind == "library") {
+                val norm = TrackItem.normalizeKey(track.url)
+                val rel = track.rid.ifEmpty { if (norm.startsWith("library:")) norm.removePrefix("library:") else "" }
+                if (rel.isNotEmpty()) put("file", rel)
+            } else if (track.source.isNotEmpty() && track.rid.isNotEmpty()) {
+                put("source", track.source)
+                put("rid", track.rid)
+            }
+            val kw = listOf(track.artist, track.title).filter { it.isNotEmpty() }.joinToString(" ")
+            if (kw.isNotEmpty()) put("q", kw)
+        }
+        val arr = call("lyric", args).optJSONArray("lines") ?: return emptyList()
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val text = item.optString("text")
+                if (text.isNotEmpty()) add(LrcLine((item.optDouble("t", 0.0) * 1000.0).toLong(), text))
+            }
+        }
+    }
+
+    fun fetchPic(track: TrackItem): String {
+        val args = JSONObject().apply {
+            if (track.source.isNotEmpty() && track.rid.isNotEmpty()) {
+                put("source", track.source)
+                put("rid", track.rid)
+            }
+            val kw = listOf(track.artist, track.title).filter { it.isNotEmpty() }.joinToString(" ")
+            if (kw.isNotEmpty()) put("q", kw)
+        }
+        return call("pic", args).optString("pic")
+    }
+
+    fun fetchPodcastFeeds(): List<PodcastFeed> =
+        parsePodcastFeeds(call("podcasts").optJSONArray("list"))
+
+    fun fetchPodcastBoards(genre: String = "", limit: Int = 20, country: String = ""): PodcastBoardsResult {
+        val args = JSONObject().apply {
+            put("limit", limit)
+            if (genre.isNotEmpty()) put("genre", genre)
+            if (country.isNotEmpty()) put("country", country)
+        }
+        val obj = call("podcasts_boards", args)
+        val bArr = obj.optJSONArray("boards")
+        val boards = buildList {
+            if (bArr != null) {
+                for (i in 0 until bArr.length()) {
+                    val b = bArr.optJSONObject(i) ?: continue
+                    val name = b.optString("name")
+                    if (name.isNotEmpty()) add(PodcastBoard(b.optString("id"), name))
+                }
+            }
+        }
+        return PodcastBoardsResult(boards, parsePodcastFeeds(obj.optJSONArray("list")))
+    }
+
+    fun fetchPodcastEpisodes(feed: PodcastFeed): List<TrackItem> {
+        val args = JSONObject().apply {
+            if (feed.url.isNotEmpty()) {
+                put("url", feed.url)
+                put("name", feed.name)
+            } else {
+                put("id", feed.id)
+            }
+        }
+        val obj = call("podcast", args)
+        return parseTracks(obj.optJSONArray("episodes") ?: obj.optJSONArray("list"), "podcast")
+    }
+
+    fun fetchRadios(): List<TrackItem> = parseTracks(call("radios", JSONObject().put("lang", MuzikoL10n.langCode)).optJSONArray("list"), "radio")
+
+    fun fetchRadioBoards(id: String = "hot", limit: Int = 0, country: String = ""): RadioBoardsResult {
+        val args = JSONObject().apply {
+            put("lang", MuzikoL10n.langCode)
+            if (id.isNotEmpty()) put("id", id)
+            if (limit > 0) put("limit", limit)
+            if (country.isNotEmpty()) put("country", country)
+        }
+        val obj = call("radios_boards", args)
+        val bArr = obj.optJSONArray("boards")
+        val boards = buildList {
+            if (bArr != null) {
+                for (i in 0 until bArr.length()) {
+                    val b = bArr.optJSONObject(i) ?: continue
+                    val bid = b.optString("id")
+                    val name = b.optString("name")
+                    if (name.isNotEmpty()) add(RadioBoard(bid, name))
+                }
+            }
+        }
+        val cArr = obj.optJSONArray("countries")
+        val countries = buildList {
+            if (cArr != null) {
+                for (i in 0 until cArr.length()) {
+                    val c = cArr.optJSONObject(i) ?: continue
+                    val cid = c.optString("code").ifEmpty { c.optString("id") }.uppercase()
+                    val cname = c.optString("name").ifEmpty { cid }
+                    if (cid.isNotEmpty() || cname.isNotEmpty()) add(CountryOption(cid, cname))
+                }
+            }
+        }
+        val stations = parseTracks(obj.optJSONArray("list"), "radio")
+        return RadioBoardsResult(boards, stations, countries)
+    }
+
+    fun resolvePodcastInput(input: String, country: String = ""): PodcastResolveResult {
+        val args = JSONObject().apply {
+            put("input", input)
+            if (country.isNotEmpty()) put("country", country)
+        }
+        val obj = call("podcast_resolve", args)
+        val feedObj = obj.optJSONObject("feed")
+        val feed = feedObj?.let { parsePodcastFeeds(JSONArray().put(it)).firstOrNull() }
+        return PodcastResolveResult(
+            mode = obj.optString("mode", "search"),
+            list = parsePodcastFeeds(obj.optJSONArray("list")),
+            feed = feed,
+            episodes = parseTracks(obj.optJSONArray("episodes"), "podcast")
+        )
+    }
+
+    fun resolveRadioInput(input: String, country: String = ""): RadioResolveResult {
+        val args = JSONObject().apply {
+            put("input", input)
+            put("lang", MuzikoL10n.langCode)
+            if (country.isNotEmpty()) put("country", country)
+        }
+        val obj = call("radio_resolve", args)
+        return RadioResolveResult(
+            mode = obj.optString("mode", "search"),
+            list = parseTracks(obj.optJSONArray("list"), "radio")
+        )
+    }
+
+    /** 统一由 Go 核心解析各类曲目最终播放地址与所需请求头。 */
+    fun resolvePlayUrl(
+        track: TrackItem,
+        quality: AudioQuality,
+        fresh: Boolean = false,
+        proxy: Boolean = false,
+        next: TrackItem? = null
+    ): ResolvedPlayback {
+        val obj = call("url", JSONObject().apply {
+            put("kind", track.kind)
+            put("source", track.source)
+            put("rid", track.rid)
+            put("quality", quality.value)
+            put("title", track.title)
+            put("artist", track.artist)
+            put("url", track.url)
+            put("directUrl", track.directUrl)
+            put("proxyHeaders", true)
+            if (fresh) put("fresh", true)
+            if (proxy) put("proxy", true)
+            if (next != null) put("next", JSONObject().apply {
+                put("kind", next.kind); put("source", next.source); put("rid", next.rid)
+                put("quality", quality.value); put("title", next.title); put("artist", next.artist)
+            })
+        })
+        val headersObj = obj.optJSONObject("headers")
+        val headers = if (headersObj != null) {
+            buildMap {
+                val keys = headersObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = headersObj.optString(k)
+                    if (v.isNotEmpty()) put(k, v)
+                }
+            }
+        } else emptyMap()
+        return ResolvedPlayback(obj.optString("url"), headers)
+    }
+
+    fun checkDownloaded(tracks: List<TrackItem>): BooleanArray {
+        val out = BooleanArray(tracks.size)
+        if (tracks.isEmpty()) return out
+        return try {
+            val arr = org.json.JSONArray()
+            for (t in tracks) {
+                arr.put(JSONObject().apply {
+                    put("source", t.source)
+                    put("rid", t.rid)
+                    put("title", t.title)
+                    put("artist", t.artist)
+                })
+            }
+            val obj = call("download_check", JSONObject().put("items", arr))
+            val exists = obj.optJSONArray("exists") ?: return out
+            if (exists.length() == tracks.size) {
+                for (i in 0 until tracks.size) out[i] = exists.optBoolean(i, false)
+            }
+            out
+        } catch (_: Throwable) {
+            out
+        }
+    }
+
+    fun downloadTrack(track: TrackItem, quality: AudioQuality): DownloadResult {
+        val args = JSONObject().apply {
+            put("source", track.source)
+            put("rid", track.rid)
+            put("quality", quality.value)
+            put("title", track.title)
+            put("artist", track.artist)
+        }
+        val obj = call("download", args)
+        return DownloadResult(
+            file = obj.optString("file"),
+            size = obj.optLong("size", 0L),
+            skipped = obj.optBoolean("skipped", false)
+        )
+    }
+
+    fun cancelDownloads() {
+        runCatching { call("cancel_downloads") }
+    }
+
+    private fun parseVips(obj: JSONObject): List<VIPStatus> {
+        val arr = obj.optJSONArray("vips")
+        return buildList {
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val platform = item.optString("platform")
+                    if (platform.isEmpty()) continue
+                    val loggedIn = item.optBoolean("loggedIn", false)
+                    add(
+                        VIPStatus(
+                            platform = platform,
+                            name = item.optString("name").ifEmpty { TrackItem.providerName(platform) },
+                            loggedIn = loggedIn,
+                            nickname = item.optString("nickname"),
+                            vipLabel = item.optString("vipLabel"),
+                            tokenState = item.optString("tokenState", if (loggedIn) "untested" else "none"),
+                            tokenReason = item.optString("tokenReason")
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun fetchVips(): List<VIPStatus> = parseVips(call("vip"))
+
+    fun saveVip(platform: String, cookie: String): List<VIPStatus> =
+        parseVips(call("vip_save", JSONObject().apply {
+            put("platform", platform)
+            put("cookie", cookie)
+        }))
+
+    fun deleteVip(platform: String): List<VIPStatus> =
+        parseVips(call("vip_delete", JSONObject().put("platform", platform)))
+
+    fun startVipQr(platform: String): VIPQRStart {
+        val d = call("vip_qr_start", JSONObject().put("platform", platform))
+        val raw = d.optString("image")
+        val b64 = raw.substringAfter(',', raw)
+        val bytes = if (b64.isNotEmpty()) android.util.Base64.decode(b64, android.util.Base64.DEFAULT) else ByteArray(0)
+        return VIPQRStart(d.optString("id"), bytes)
+    }
+
+    fun pollVipQr(platform: String, id: String): VIPQRPoll {
+        val d = call("vip_qr_poll", JSONObject().put("platform", platform).put("id", id))
+        val vips = if (d.has("vips")) parseVips(d) else null
+        return VIPQRPoll(d.optString("status", "wait"), d.optString("message"), vips)
+    }
+
+    // MARK: - 解析
+
+    private fun parseTracks(arr: JSONArray?, defaultKind: String): List<TrackItem> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val d = arr.optJSONObject(i) ?: continue
+                val title = d.optString("title").ifEmpty { d.optString("name") }
+                val relPath = d.optString("file").ifEmpty { d.optString("url") }.ifEmpty { d.optString("audioUrl") }
+                if (title.isEmpty()) continue
+                val kind = d.optString("kind").ifEmpty { defaultKind }
+                val cleanRel = if (kind == "library" && relPath.isNotEmpty() && !relPath.contains("://")) relPath.removePrefix("/lib/") else ""
+                val url = if (cleanRel.isNotEmpty()) {
+                    "/lib/" + cleanRel.split('/').joinToString("/") { seg ->
+                        java.net.URLEncoder.encode(seg, "UTF-8").replace("+", "%20")
+                    }
+                } else relPath
+                val source = d.optString("source")
+                val rid = d.optString("rid").ifEmpty { cleanRel }
+                if (kind == "online") {
+                    if (source.isEmpty() || rid.isEmpty()) continue
+                } else if (url.isEmpty()) {
+                    continue
+                }
+                add(
+                    TrackItem(
+                        key = TrackItem.canonicalKey(d.optString("key").ifEmpty { if (cleanRel.isNotEmpty()) "library:$cleanRel" else "" }, kind, source, rid, url),
+                        kind = kind,
+                        title = title,
+                        artist = d.optString("artist"),
+                        album = d.optString("album"),
+                        dir = d.optString("dir").ifEmpty { cleanRel.substringBeforeLast('/', "") },
+                        duration = d.optString("duration"),
+                        source = source,
+                        rid = rid,
+                        pic = d.optString("pic").ifEmpty {
+                            if (cleanRel.isNotEmpty() && d.optBoolean("hasCover", false)) "/pic?file=" + java.net.URLEncoder.encode(cleanRel, "UTF-8") else ""
+                        },
+                        url = url,
+                        directUrl = d.optString("directUrl"),
+                        category = d.optString("category"),
+                        vipTag = d.optString("vipTag"),
+                        vipPlayable = d.optBoolean("vipPlayable", false),
+                        pubDate = d.optString("pubDate"),
+                        rawUrl = d.optString("rawUrl"),
+                        codec = d.optString("codec"),
+                        bitrate = d.optInt("bitrate", 0),
+                        country = d.optString("country"),
+                        tags = d.optString("tags")
+                    )
+                )
+            }
+        }
+    }
+
+    private fun parsePodcastFeeds(arr: JSONArray?): List<PodcastFeed> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val f = arr.optJSONObject(i) ?: continue
+                val name = f.optString("name")
+                val url = f.optString("url")
+                val id = f.optString("id").ifEmpty { url }
+                if (name.isNotEmpty() && id.isNotEmpty()) {
+                    add(PodcastFeed(id, name, f.optString("category").ifEmpty { tr("播客", "Podcast") }, url, f.optString("pic"), f.optString("source")))
+                }
+            }
+        }
+    }
+
+    private fun jsonStringList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i)
+                if (s.isNotEmpty()) add(s)
+            }
+        }
+    }
+}

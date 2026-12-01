@@ -12,13 +12,13 @@ Muziko 主干代码不包含任何具体音乐/电台/播客平台的硬编码�
 | **1. 声明式音源** | `sources.json` + 通用执行引擎（`server/source/`） | 否 | 增删在线音乐、播客、电台源，配置多步取链、音质回退与声明式扫码登录 |
 | **2. 进程外 HTTP 扩展** | 外部签名钩子 `sign` / 远程音源适配器 `remote` | 否 | 对接需复杂加密签名、反爬计算或私有协议的第三方服务（逃生通道） |
 | **3. HTTP 路由插件** | `server/api/` 单文件 `registerRoutePlugin` + `!no_<name>` | 是 | 为第三方硬件或兼容协议挂载独立 HTTP 端点（如内置 `api/r1.go`） |
-| **4. 编译期模块裁剪** | Go `-tags` 反向标签（`no_sources` / `no_store` / `no_svr` / `no_web` / `no_r1`） | 是 | 按 CLI 服务、Daemon、原生 App FFI 或极简本地服务按需裁剪体积与能力 |
+| **4. 编译期模块裁剪** | Go `-tags` 反向标签（`no_sources` / `no_store` / `no_svr` / `no_web` / `no_r1` / `no_tls`） | 是 | 按 CLI 服务、Daemon、原生 App FFI、老旧设备或极简本地服务按需裁剪体积与能力 |
 
 ## 二、声明式音源扩展（`sources.json`）
 
 绝大多数在线音乐、播客与电台接入均无需编写 Go 代码，直接通过声明式 `sources.json` 完成：
 
-- **运行期热重载**：在任意端「曲库」搜索框输入 `http(s)://` 配置地址、原始 JSON 或裸 Base16384 天书即可经 `POST /api/library`（C-ABI `library`）原子校验落盘并即时生效；多用户模式下仅主用户 `/` 可修改。
+- **运行期热重载**：在任意端「曲库」搜索框输入 `http(s)://` 配置地址、原始 JSON 或裸 Base16384 天书即可经 `POST /rpc/library`（C-ABI `library`）原子校验落盘并即时生效；多令牌模式下仅主权限（第 1 个令牌）可修改。
 - **组合继承与页签控制**：通过 `include`（动态引用）/ `import`（静态并入）复用 `"builtin"`、本地与远程分片，通过 `order` 控制全端中间页签顺序。
 - **完整规范**：文件结构、模板表达式与管道、扫码登录 `login.qr`、天书编解码与校验见 [音源配置](./SOURCE.md)；导入第三方配置的信任边界见 [安全说明](./SECURITY.md#1-动态音源配置sourcesjson信任边界)。
 
@@ -65,7 +65,7 @@ Muziko 主干代码不包含任何具体音乐/电台/播客平台的硬编码�
 
 1. 文件顶部声明 `//go:build !no_<name>`，使插件默认编入且支持 `-tags no_<name>` 一键剔除；
 2. 在 `init()` 中调用 `registerRoutePlugin("<name>", func(s *Handler) { ... })` 向 `s.mux` 注册路由；
-3. 已编入的插件名称会自动由 `api.RoutePluginNames()` 暴露、在服务启动日志打印，并追加到 `/api/health` 的 `sources` 数组中。
+3. 已编入的插件名称会自动由 `api.RoutePluginNames()` 暴露、在服务启动日志打印，并追加到 `/rpc/health` 的 `sources` 数组中。
 
 ```go
 //go:build !no_myext
@@ -85,7 +85,7 @@ func init() {
 
 ## 五、编译期模块裁剪（`-tags`）
 
-默认编入内置 `sources.json` 与全部核心模块，5 个正交反向构建标签可按需组合裁剪：
+默认编入内置 `sources.json` 与全部核心模块，6 个正交反向构建标签可按需组合裁剪：
 
 | 构建标签 | 剔除内容 | 说明 |
 | --- | --- | --- |
@@ -94,6 +94,7 @@ func init() {
 | `no_svr` | HTTP 服务层（含 `web` 与 `r1`） | 仅保留业务内核与 FFI/JNI 接口，四端原生播放器默认启用 |
 | `no_web` | 内嵌 Web PWA（`server/web`） | 仅提供纯 API / 媒体服务时使用 |
 | `no_r1` | R1 兼容路由插件（`server/api/r1.go`） | 无需 `/index.json`、`/online.json`、`/r/ping` 时剔除 |
+| `no_tls` | 上游 HTTPS 证书严格校验 | 用于根证书过期的老旧 32 位 Android TV 或可控内网自签证书环境 |
 
 典型组合示例：
 
@@ -105,4 +106,4 @@ func init() {
 (cd server && go build -tags "no_store,no_web,no_r1" -o muziko ./cmd/muziko)
 ```
 
-- **宿主集成边界**：外部 Go 工程可引入 `server` 模块的 `OpenService` / `New` / `Start` / `Stop`；跨语言原生客户端统一通过 `server/cmd/muziko-capi`（`-tags no_svr`）直调进程内内核，或通过 `POST /api/invoke` 远程复用同一套业务契约（详见 [系统架构](./ARCHITECT.md) 与 [数据规范](./CONTRACT.md)）。
+- **宿主集成边界**：外部 Go 工程可引入 `server` 模块的 `OpenService` / `New` / `Start` / `Stop`；跨语言原生客户端统一通过 `server/cmd/muziko-capi`（`-tags no_svr`）直调进程内内核，或通过 `/rpc/{op}` 远程复用同一套业务契约（详见 [系统架构](./ARCHITECT.md) 与 [数据规范](./CONTRACT.md)）。

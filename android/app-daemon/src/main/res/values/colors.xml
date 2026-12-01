@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 启动为品牌蓝、停止为警示红，随服务状态切换 -->
+    <color name="daemon_btn_start">#4f8cff</color>
+    <color name="daemon_btn_stop">#e5484d</color>
+</resources>

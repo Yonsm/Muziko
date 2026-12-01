@@ -115,3 +115,24 @@ func Handler() http.Handler {
 		}
 	})
 }
+
+// ServeManifest 返回 PWA 清单；当携带路径令牌前缀（如 "/secret"）时，动态替换 id/start_url/shortcuts，
+// 确保 iOS/Android 添加到主屏幕后直接从 /<token> 启动而非跳回根路径。
+func ServeManifest(w http.ResponseWriter, r *http.Request, prefix string) {
+	if prefix == "" {
+		Handler().ServeHTTP(w, r)
+		return
+	}
+	raw := string(ManifestJSON)
+	raw = strings.Replace(raw, `"id": "/"`, `"id": "`+prefix+`"`, 1)
+	raw = strings.Replace(raw, `"start_url": "/"`, `"start_url": "`+prefix+`"`, 1)
+	raw = strings.ReplaceAll(raw, `"url": "/?`, `"url": "`+prefix+`?`)
+	w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write([]byte(raw))
+	}
+}

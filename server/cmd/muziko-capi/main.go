@@ -71,10 +71,33 @@ type serviceHandle struct {
 	proxySeq  int
 	proxyMap  map[string]service.PlayResult
 
+	dlMu     sync.Mutex
+	dlCtx    context.Context
+	dlCancel context.CancelFunc
+
 	remoteMu     sync.RWMutex
 	remoteFile   string
 	remote       service.RemoteConfig
 	remoteClient *http.Client
+}
+
+func (h *serviceHandle) downloadParent() context.Context {
+	h.dlMu.Lock()
+	defer h.dlMu.Unlock()
+	if h.dlCtx == nil {
+		h.dlCtx, h.dlCancel = context.WithCancel(context.Background())
+	}
+	return h.dlCtx
+}
+
+func (h *serviceHandle) cancelDownloads() {
+	h.dlMu.Lock()
+	cancel := h.dlCancel
+	h.dlCtx, h.dlCancel = nil, nil
+	h.dlMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 func (h *serviceHandle) getRemote() (service.RemoteConfig, *http.Client) {
@@ -135,7 +158,7 @@ func (h *serviceHandle) wrapProxyURL(res service.PlayResult) string {
 					http.Error(w, err.Error(), http.StatusBadGateway)
 					return
 				}
-				req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15")
+				req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 				for k, v := range target.Headers {
 					req.Header.Set(k, v)
 				}
@@ -170,7 +193,15 @@ func (h *serviceHandle) wrapProxyURL(res service.PlayResult) string {
 					_, _ = io.Copy(w, resp.Body)
 				}
 			})}
-		go func() { _ = h.proxySrv.Serve(ln) }()
+		srv := h.proxySrv
+		go func() {
+			_ = srv.Serve(ln)
+			h.proxyMu.Lock()
+			if h.proxySrv == srv {
+				h.proxySrv = nil
+			}
+			h.proxyMu.Unlock()
+		}()
 	}
 	h.proxySeq++
 	if h.proxySeq > 64 {
@@ -262,6 +293,7 @@ func MuzikoCloseService(idC *C.char) {
 	}
 	svcMu.Unlock()
 	if h != nil {
+		h.cancelDownloads()
 		h.wg.Wait()
 		h.proxyMu.Lock()
 		srv, pcli := h.proxySrv, h.proxyCli
@@ -356,36 +388,38 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			_, cli := h.getRemote()
-			var tempCli *http.Client
 			if cli == nil {
-				tempCli = netx.SafeHTTPClient(30*time.Second, 8, 0)
-				cli = tempCli
+				cli = newRemoteHTTPClient()
 			}
-			if _, err := service.InvokeRemote(ctx, cfg, cli, "health", []byte(`{}`), nil); err != nil {
-				if tempCli != nil {
-					tempCli.CloseIdleConnections()
-				}
+			if _, err := service.InvokeRemote(ctx, cfg, cli, "health", nil, nil); err != nil {
 				return nil, err
 			}
-			if tempCli != nil {
-				tempCli.CloseIdleConnections()
-			}
+			h.remoteMu.Lock()
+			h.remote = cfg
+			h.remoteClient = cli
+			h.remoteMu.Unlock()
+		} else {
+			h.setRemote(cfg)
 		}
-		h.setRemote(cfg)
 		service.SaveRemoteConfig(h.remoteFile, cfg)
 		if cfg.BaseURL == "" && h.svc.Library != nil && !h.svc.Library.Scanned() {
 			h.svc.Rescan()
 		}
-		return json.Marshal(map[string]any{"ok": true, "url": cfg.BaseURL, "webUrl": cfg.WebURL})
+		return json.Marshal(map[string]any{"ok": true, "url": cfg.BaseURL})
 	}
 
-	timeout := 30 * time.Second
+	if op == "cancel_downloads" {
+		h.cancelDownloads()
+		return []byte(`{"ok":true}`), nil
+	}
+
+	parent, timeout := context.Background(), 30*time.Second
 	if op == "download" {
-		timeout = 5 * time.Minute
+		parent, timeout = h.downloadParent(), 5*time.Minute
 	} else if op == "health" {
 		timeout = 10 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
 	if !strings.HasPrefix(op, "store_") {
