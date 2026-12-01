@@ -10,6 +10,7 @@ namespace Muziko {
 
         public bool is_playing { get; private set; default = false; }
         public bool is_buffering { get; private set; default = false; }
+        public bool is_proxied { get; private set; default = false; }
         public double position { get; private set; default = 0.0; }
         public double duration { get; private set; default = 0.0; }
         public int speed_idx { get; private set; default = 0; }
@@ -556,6 +557,7 @@ namespace Muziko {
             reset_pipeline ();
             active_bus_gen = seq;
             active_uri = uri;
+            is_proxied = uri.contains ("/net/");
             headers_mu.lock ();
             active_headers = headers;
             headers_mu.unlock ();

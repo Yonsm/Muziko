@@ -614,7 +614,7 @@ namespace Muziko {
             bool is_radio = cur != null && cur.kind == "radio";
             btn_play.sensitive = cur != null;
             if (cur != null) {
-                lbl_sub.label = cur.display_subtitle ();
+                lbl_sub.label = cur.display_subtitle () + (controller.is_proxied ? " · 代理" : "");
             }
 
             var mode = controller.config.play_mode;
