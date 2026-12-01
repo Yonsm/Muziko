@@ -94,7 +94,7 @@ namespace Muziko {
         }
 
         private void arm_stall_timer (uint seq) {
-            if (stall_timer_id > 0) return;
+            clear_stall_timer ();
             stall_timer_id = Timeout.add_seconds (12, () => {
                 stall_timer_id = 0;
                 if (seq == play_seq && wants_play && is_buffering) handle_playback_failure (seq, "缓冲超时");
@@ -489,14 +489,24 @@ namespace Muziko {
             progress_updated (0.0, 0.0);
             playback_state_changed ();
 
+            arm_stall_timer (seq);
             var quality = config.audio_quality;
             var use_proxy = user_store.force_proxy;
+            TrackItem? next_track = null;
+            int qlen = (int) user_store.queue.length;
+            if (qlen > 1 && user_store.play_mode != PlayMode.SINGLE && user_store.play_mode != PlayMode.SHUFFLE) {
+                int nidx = idx + 1 < qlen ? idx + 1 : (user_store.play_mode == PlayMode.LIST ? 0 : -1);
+                if (nidx >= 0 && nidx < qlen) {
+                    var nt = user_store.queue[nidx];
+                    if (nt.kind == "online" && nt.source.length > 0 && nt.rid.length > 0) next_track = nt.copy ();
+                }
+            }
             new Thread<void> ("muziko-resolve", () => {
                 string? uri = null;
                 HashTable<string, string>? headers = null;
                 string? err_msg = null;
                 try {
-                    uri = client.resolve_playback_uri (track, quality, out headers, false, use_proxy);
+                    uri = client.resolve_playback_uri (track, quality, out headers, false, use_proxy, next_track);
                 } catch (ServiceError e) {
                     err_msg = e.message;
                 }
@@ -1015,6 +1025,8 @@ namespace Muziko {
                     retry_stage = 1;
                     is_buffering = true;
                     playback_state_changed ();
+                    toast_requested ("直连失败，正在刷新播放地址…", false);
+                    arm_stall_timer (seq);
                     var cp = track.copy ();
                     var q = config.audio_quality;
                     var use_proxy = user_store.force_proxy;
@@ -1035,6 +1047,8 @@ namespace Muziko {
                     retry_stage = 2;
                     is_buffering = true;
                     playback_state_changed ();
+                    toast_requested ("直连失败，正在切换代理回退…", false);
+                    arm_stall_timer (seq);
                     var cp = track.copy ();
                     var q = config.audio_quality;
                     new Thread<void> ("muziko-retry-proxy", () => {

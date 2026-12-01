@@ -42,7 +42,7 @@ namespace Muziko {
         private HashTable<string, bool> tab_loading = new HashTable<string, bool> (str_hash, str_equal);
         private int boot_gen = 0;
         private bool dl_running = false;
-        private int dl_cancel = 0;
+        private int dl_seq = 0;
         private bool alive = true;
 
         public MainWindow (Gtk.Application app, PlaybackController ctrl, int64 launched_at) {
@@ -101,6 +101,23 @@ namespace Muziko {
             btn_slow_cancel.clicked.connect (() => { if (active_tab == "online") discover_page.cancel_loading (); else if (active_tab == "podcast") podcast_page.cancel_loading (); else if (active_tab == "radio") radio_page.cancel_loading (); });
             slow_bar.append (slow_lbl); slow_bar.append (btn_slow_cancel);
             header_overlay.add_overlay (slow_bar);
+            dl_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, visible = false };
+            dl_bar.add_css_class ("mz-dock");
+            dl_lbl = new Gtk.Label ("准备下载…") { ellipsize = Pango.EllipsizeMode.END, max_width_chars = 22 };
+            dl_lbl.add_css_class ("mz-row-sub");
+            var btn_dl_cancel = new Gtk.Button.with_label ("取消");
+            btn_dl_cancel.add_css_class ("mz-btn-soft");
+            btn_dl_cancel.clicked.connect (() => {
+                if (!dl_running) return;
+                AtomicInt.add (ref dl_seq, 1);
+                dl_running = false;
+                sync_slow_bar ();
+                show_toast ("已取消下载", false);
+                new Thread<void> ("muziko-dl-cancel", () => { client.cancel_downloads (); });
+            });
+            dl_bar.append (dl_lbl);
+            dl_bar.append (btn_dl_cancel);
+            header_overlay.add_overlay (dl_bar);
             main_vbox.append (page_overlay);
 
             dock = new FloatingDock (ctrl);
@@ -129,24 +146,7 @@ namespace Muziko {
             toast_lbl.visible = false;
             overlay.add_overlay (toast_lbl);
 
-            // 下载进度浮条
-            dl_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
-            dl_bar.add_css_class ("mz-dock");
-            dl_bar.halign = Gtk.Align.CENTER;
-            dl_bar.valign = Gtk.Align.END;
-            dl_bar.margin_bottom = 104;
-            dl_bar.visible = false;
-            dl_lbl = new Gtk.Label ("准备下载…");
-            dl_lbl.add_css_class ("mz-row-sub");
-            var btn_dl_cancel = new Gtk.Button.with_label ("取消");
-            btn_dl_cancel.add_css_class ("mz-btn-soft");
-            btn_dl_cancel.clicked.connect (() => {
-                AtomicInt.set (ref dl_cancel, 1);
-                dl_lbl.label = "正在取消…";
-            });
-            dl_bar.append (dl_lbl);
-            dl_bar.append (btn_dl_cancel);
-            overlay.add_overlay (dl_bar);
+
 
             child = overlay;
 
@@ -546,7 +546,8 @@ namespace Muziko {
         }
 
         private void sync_slow_bar () {
-            slow_bar.visible = slow_bar_wanted && !toast_lbl.visible;
+            dl_bar.visible = dl_running && !toast_lbl.visible;
+            slow_bar.visible = slow_bar_wanted && !dl_running && !toast_lbl.visible;
         }
 
         private void sync_active_tab_loading () {
@@ -914,9 +915,9 @@ namespace Muziko {
         }
 
         private void run_batch_download (GenericArray<TrackItem> targets) {
+            int seq = AtomicInt.add (ref dl_seq, 1) + 1;
             dl_running = true;
-            AtomicInt.set (ref dl_cancel, 0);
-            dl_bar.visible = true;
+            sync_slow_bar ();
             var quality = controller.config.audio_quality;
 
             new Thread<void> ("muziko-download", () => {
@@ -924,11 +925,11 @@ namespace Muziko {
                 int skip_cnt = 0;
                 int fail_cnt = 0;
                 for (int i = 0; i < targets.length; i++) {
-                    if (AtomicInt.get (ref dl_cancel) != 0) break;
+                    if (AtomicInt.get (ref dl_seq) != seq) break;
                     var t = targets[i];
                     int left = (int) targets.length - i;
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || AtomicInt.get (ref dl_seq) != seq) return Source.REMOVE;
                         dl_lbl.label = left > 1
                             ? @"$left 下载中：$(t.title)"
                             : @"下载中：$(t.title)";
@@ -937,22 +938,23 @@ namespace Muziko {
                     try {
                         if (client.download_track (t, quality)) ok_cnt++; else skip_cnt++;
                     } catch (ServiceError e) {
-                        fail_cnt++;
+                        if (AtomicInt.get (ref dl_seq) == seq) fail_cnt++;
                     }
                 }
-                bool canceled = AtomicInt.get (ref dl_cancel) != 0;
                 Idle.add (() => {
                     if (!alive) return Source.REMOVE;
-                    dl_running = false;
-                    dl_bar.visible = false;
-                    if (!canceled && ok_cnt + skip_cnt + fail_cnt > 0) {
-                        var sb = new StringBuilder ();
-                        int count_parts = 0;
-                        if (ok_cnt > 0) { sb.append (@"成功 $ok_cnt 首"); count_parts++; }
-                        if (skip_cnt > 0) { if (sb.len > 0) sb.append ("，"); sb.append (@"已存在 $skip_cnt 首"); count_parts++; }
-                        if (fail_cnt > 0) { if (sb.len > 0) sb.append ("，"); sb.append (@"失败 $fail_cnt 首"); count_parts++; }
-                        string msg = (count_parts == 1 && skip_cnt == 1) ? "该曲目已存在" : @"下载完成：$(sb.str)";
-                        show_toast (msg, fail_cnt > 0);
+                    if (AtomicInt.get (ref dl_seq) == seq) {
+                        dl_running = false;
+                        sync_slow_bar ();
+                        if (ok_cnt + skip_cnt + fail_cnt > 0) {
+                            var sb = new StringBuilder ();
+                            int count_parts = 0;
+                            if (ok_cnt > 0) { sb.append (@"成功 $ok_cnt 首"); count_parts++; }
+                            if (skip_cnt > 0) { if (sb.len > 0) sb.append ("，"); sb.append (@"已存在 $skip_cnt 首"); count_parts++; }
+                            if (fail_cnt > 0) { if (sb.len > 0) sb.append ("，"); sb.append (@"失败 $fail_cnt 首"); count_parts++; }
+                            string msg = (count_parts == 1 && skip_cnt == 1) ? "该曲目已存在" : @"下载完成：$(sb.str)";
+                            show_toast (msg, fail_cnt > 0);
+                        }
                     }
                     if (ok_cnt > 0) library_page.refresh (true);
                     return Source.REMOVE;

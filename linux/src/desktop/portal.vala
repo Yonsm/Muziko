@@ -9,7 +9,7 @@ namespace Muziko {
 
         public static void select_music_directory (Gtk.Window parent, owned PathSelectedCallback cb) {
             var dialog = new Gtk.FileDialog ();
-            dialog.title = "选择音乐目录";
+            dialog.title = "选择目录";
             dialog.modal = true;
             dialog.select_folder.begin (parent, null, (obj, res) => {
                 try {

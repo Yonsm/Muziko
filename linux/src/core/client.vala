@@ -213,7 +213,7 @@ namespace Muziko {
             return parse_online_tracks (obj);
         }
 
-        public string resolve_playback_uri (TrackItem track, AudioQuality quality, out HashTable<string, string>? headers_out = null, bool fresh = false, bool proxy = false) throws ServiceError {
+        public string resolve_playback_uri (TrackItem track, AudioQuality quality, out HashTable<string, string>? headers_out = null, bool fresh = false, bool proxy = false, TrackItem? next = null) throws ServiceError {
             headers_out = null;
             var args = new Json.Object ();
             args.set_string_member ("kind", track.kind);
@@ -227,6 +227,16 @@ namespace Muziko {
             args.set_boolean_member ("proxyHeaders", true);
             if (fresh) args.set_boolean_member ("fresh", true);
             if (proxy) args.set_boolean_member ("proxy", true);
+            if (next != null) {
+                var n = new Json.Object ();
+                n.set_string_member ("kind", next.kind);
+                n.set_string_member ("source", next.source);
+                n.set_string_member ("rid", next.rid);
+                n.set_string_member ("quality", quality.to_raw ());
+                n.set_string_member ("title", next.title);
+                n.set_string_member ("artist", next.artist);
+                args.set_object_member ("next", n);
+            }
             var obj = EmbeddedService.shared ().invoke ("url", args);
             var u = json_str (obj, "url");
             if (u.length == 0) throw new ServiceError.FAILED ("未获取到播放地址");
@@ -507,6 +517,12 @@ namespace Muziko {
             args.set_string_member ("artist", track.artist);
             var obj = EmbeddedService.shared ().invoke ("download", args);
             return !json_bool (obj, "skipped");
+        }
+
+        public void cancel_downloads () {
+            try {
+                EmbeddedService.shared ().invoke ("cancel_downloads");
+            } catch (ServiceError e) {}
         }
 
         private GenericArray<TrackItem> parse_online_tracks (Json.Object obj) {
