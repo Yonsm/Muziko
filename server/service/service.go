@@ -562,6 +562,9 @@ func (s *Service) Pic(ctx context.Context, src, rid, q string) (string, error) {
 	key := fmt.Sprintf("pic:%s:%s:%s", src, rid, strings.ToLower(q))
 	if s.Cache != nil {
 		if b, ok := s.Cache.Get(key); ok {
+			if len(b) == 0 {
+				return "", source.ErrNotFound
+			}
 			return string(b), nil
 		}
 	}
@@ -574,12 +577,17 @@ func (s *Service) Pic(ctx context.Context, src, rid, q string) (string, error) {
 		pic, err = s.Providers.PicByQuery(ctx, q)
 	}
 	if err != nil || pic == "" {
+		if s.Cache != nil && (err == nil || errors.Is(err, source.ErrNotFound)) {
+			s.Cache.Set(key, nil, 24*time.Hour)
+		}
 		return "", err
 	}
 	if src != "" && rid != "" {
 		if p, ok := s.Providers.Get(src); ok {
 			p.RememberPic(rid, pic)
 		}
+	} else if q != "" && s.Library != nil {
+		s.Library.RememberPic(q, pic)
 	}
 	if s.Cache != nil {
 		s.Cache.Set(key, []byte(pic), time.Hour)

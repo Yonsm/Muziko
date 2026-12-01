@@ -244,13 +244,17 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		}
 		type invokeLocalTrack struct {
 			library.Track
-			Pic string `json:"pic,omitempty"`
+			Pic   string `json:"pic,omitempty"`
+			PicAt int64  `json:"-"`
 		}
 		items := make([]invokeLocalTrack, len(tracks))
+		now := time.Now().Unix()
 		for i, t := range tracks {
 			items[i].Track = t
 			if t.HasCover {
 				items[i].Pic = "/pic?file=" + url.QueryEscape(t.File)
+			} else {
+				items[i].Pic = t.CachedPic(now)
 			}
 		}
 		root := ""

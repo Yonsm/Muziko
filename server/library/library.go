@@ -52,6 +52,18 @@ type Track struct {
 	Size     int64  `json:"size,omitempty"`
 	ModTime  int64  `json:"mtime,omitempty"`
 	HasCover bool   `json:"hasCover,omitempty"`
+	Pic      string `json:"pic,omitempty"`   // 播放命中跨源封面后的持久化外链
+	PicAt    int64  `json:"picAt,omitempty"` // 外链封面写入时间戳（Unix 秒）
+}
+
+const picCacheTTL = 30 * 24 * 3600
+
+// CachedPic 返回未过期的外链封面 URL；自带内嵌封面或已过期时返回空。
+func (t Track) CachedPic(now int64) string {
+	if t.HasCover || t.Pic == "" || (t.PicAt > 0 && now-t.PicAt >= picCacheTTL) {
+		return ""
+	}
+	return t.Pic
 }
 
 type diskCache struct {
@@ -270,6 +282,57 @@ func (s *Library) AddPublishedTrack(track Track) {
 	s.setTracks(insertPublished(s.tracks, track, s.maxItems))
 	s.mu.Unlock()
 	go s.saveCache()
+}
+
+// RememberPic 将按需命中跨源封面的 URL 回填至匹配的本地无封面曲目并异步落盘。
+// 仅对同时具备歌手与标题的曲目生效，避免纯文件名盲搜错配被固化。
+func (s *Library) RememberPic(q, pic string) {
+	norm := func(v string) string { return strings.ToLower(strings.Join(strings.Fields(v), " ")) }
+	nq := norm(q)
+	if nq == "" || pic == "" {
+		return
+	}
+	now := time.Now().Unix()
+	s.mu.RLock()
+	tracks := s.tracks
+	s.mu.RUnlock()
+	var matched map[string]struct{}
+	for _, t := range tracks {
+		if t.HasCover || t.Artist == "" || t.Title == "" || (t.Pic == pic && t.PicAt > 0 && now-t.PicAt < picCacheTTL) {
+			continue
+		}
+		if a, title := norm(t.Artist), norm(t.Title); a+" "+title == nq || title+" "+a == nq {
+			if matched == nil {
+				matched = make(map[string]struct{}, 1)
+			}
+			matched[t.File] = struct{}{}
+		}
+	}
+	if len(matched) == 0 {
+		return
+	}
+	s.mu.Lock()
+	if s.ctx.Err() != nil {
+		s.mu.Unlock()
+		return
+	}
+	var next []Track
+	for i, t := range s.tracks {
+		if _, ok := matched[t.File]; !ok || t.HasCover {
+			continue
+		}
+		if next == nil {
+			next = append([]Track(nil), s.tracks...)
+		}
+		next[i].Pic, next[i].PicAt = pic, now
+	}
+	if next != nil {
+		s.tracks = next // 仅更新封面外链，不失效 dirs/findIdx 派生索引
+	}
+	s.mu.Unlock()
+	if next != nil {
+		go s.saveCache()
+	}
 }
 
 // setTracks 只在写锁下发布；派生目录索引绑定到同一份不可变曲目快照。
