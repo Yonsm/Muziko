@@ -3,6 +3,7 @@ package library
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
@@ -49,13 +50,22 @@ type Track struct {
 	Album    string `json:"album"`
 	File     string `json:"file"` // 相对音乐根目录的 POSIX 路径（不含 m/）
 	Size     int64  `json:"size,omitempty"`
+	ModTime  int64  `json:"mtime,omitempty"`
 	HasCover bool   `json:"hasCover,omitempty"`
+}
+
+type diskCache struct {
+	Root   string  `json:"root"`
+	Tracks []Track `json:"tracks"`
 }
 
 // Library 维护本地曲库的内存索引。
 type Library struct {
-	root     string
-	maxItems int
+	root        string
+	maxItems    int
+	cachePath   string
+	cacheLoaded bool
+	cacheMu     sync.Mutex
 
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -67,6 +77,53 @@ type Library struct {
 	updatedAt time.Time
 	scanned   bool
 	lastErr   error
+}
+
+// SetCachePath 配置索引持久化缓存文件；若匹配当前目录则立即载入快照供冷启动首屏使用。
+func (s *Library) SetCachePath(p string) {
+	if p == "" {
+		return
+	}
+	s.mu.Lock()
+	s.cachePath = p
+	s.mu.Unlock()
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return
+	}
+	var c diskCache
+	if json.Unmarshal(raw, &c) != nil || c.Root != s.root || len(c.Tracks) == 0 {
+		return
+	}
+	if len(c.Tracks) > s.maxItems {
+		c.Tracks = c.Tracks[:s.maxItems]
+	}
+	s.mu.Lock()
+	if len(s.tracks) == 0 {
+		s.setTracks(c.Tracks)
+		s.cacheLoaded = true
+	}
+	s.mu.Unlock()
+}
+
+func (s *Library) saveCache() {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	s.mu.RLock()
+	p, tracks := s.cachePath, s.tracks
+	s.mu.RUnlock()
+	if p == "" {
+		return
+	}
+	b, err := json.Marshal(diskCache{Root: s.root, Tracks: tracks})
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	tmp := p + ".tmp"
+	if os.WriteFile(tmp, b, 0o644) == nil {
+		_ = os.Rename(tmp, p)
+	}
 }
 
 // New 创建本地曲库索引实例。
@@ -142,13 +199,15 @@ func (s *Library) startScan(onDone func(int, error)) (*scanRun, bool) {
 	run := &scanRun{done: make(chan struct{})}
 	s.active = run
 	go func() {
-		list, err := s.scan()
+		list, changed, err := s.scan()
 		s.mu.Lock()
 		if s.ctx.Err() != nil {
 			err = s.ctx.Err()
 		}
+		needSave := false
 		if err == nil {
 			if len(run.deleted) > 0 {
+				changed = true
 				kept := list[:0]
 				for _, t := range list {
 					if _, removed := run.deleted[t.File]; !removed {
@@ -157,14 +216,22 @@ func (s *Library) startScan(onDone func(int, error)) (*scanRun, bool) {
 				}
 				list = kept
 			}
+			if len(run.published) > 0 {
+				changed = true
+			}
 			s.setTracks(mergePublished(list, run.published, s.maxItems))
 			s.scanned = true
+			needSave = changed || !s.cacheLoaded
+			s.cacheLoaded = true
 		}
 		s.lastErr = err
 		run.count, run.err = len(s.tracks), err
 		s.active = nil
 		close(run.done)
 		s.mu.Unlock()
+		if needSave {
+			s.saveCache()
+		}
 		if onDone != nil {
 			onDone(run.count, err)
 		}
@@ -192,8 +259,8 @@ func (s *Library) Stop(ctx context.Context) error {
 // AddPublishedTrack 将刚落盘的曲目写入快照，不触发全盘扫描。
 func (s *Library) AddPublishedTrack(track Track) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
+		s.mu.Unlock()
 		return
 	}
 	if run := s.active; run != nil {
@@ -201,6 +268,8 @@ func (s *Library) AddPublishedTrack(track Track) {
 		run.published = insertPublished(run.published, track, s.maxItems)
 	}
 	s.setTracks(insertPublished(s.tracks, track, s.maxItems))
+	s.mu.Unlock()
+	go s.saveCache()
 }
 
 // setTracks 只在写锁下发布；派生目录索引绑定到同一份不可变曲目快照。
@@ -267,18 +336,26 @@ func NewTrack(relSlash string, size int64, meta AudioMeta) Track {
 	}
 }
 
-func (s *Library) scan() ([]Track, error) {
+func (s *Library) scan() ([]Track, bool, error) {
 	info, err := os.Stat(s.root)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, s.Count() > 0, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if !info.IsDir() {
-		return nil, errors.New("本地曲库路径不是目录")
+		return nil, false, errors.New("本地曲库路径不是目录")
 	}
+	s.mu.RLock()
+	prev := make(map[string]Track, len(s.tracks))
+	for _, t := range s.tracks {
+		prev[t.File] = t
+	}
+	s.mu.RUnlock()
+
 	var list []Track
+	changed := false
 	visited := make(map[string]bool)
 	if realRoot, err := filepath.EvalSymlinks(s.root); err == nil {
 		visited[realRoot] = true
@@ -348,29 +425,35 @@ func (s *Library) scan() ([]Track, error) {
 				continue
 			}
 			relSlash := filepath.ToSlash(rel)
-			var size int64
+			var size, mtime int64
 			if fi != nil {
-				size = fi.Size()
+				size, mtime = fi.Size(), fi.ModTime().UnixNano()
 			} else if info, statErr := d.Info(); statErr == nil {
-				size = info.Size()
+				size, mtime = info.Size(), info.ModTime().UnixNano()
 			}
-
-			list = append(list, NewTrack(relSlash, size, ReadAudioMeta(p)))
+			if old, ok := prev[relSlash]; ok && old.Size == size && old.ModTime == mtime && mtime != 0 {
+				list = append(list, old)
+				continue
+			}
+			changed = true
+			t := NewTrack(relSlash, size, ReadAudioMeta(p))
+			t.ModTime = mtime
+			list = append(list, t)
 		}
 	}
 	walkDir(s.root)
 	if err := s.ctx.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if scanErr != nil {
-		return nil, scanErr
+		return nil, false, scanErr
 	}
 
 	sort.Slice(list, func(i, j int) bool {
 		return list[i].File < list[j].File
 	})
 
-	return list, nil
+	return list, changed || len(list) != len(prev), nil
 }
 
 // Status 返回同一时刻的快照数量、扫描状态和错误。
@@ -536,7 +619,6 @@ func (s *Library) DeleteTrack(relFile string) error {
 		}
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if run := s.active; run != nil {
 		if run.deleted == nil {
 			run.deleted = map[string]struct{}{}
@@ -559,6 +641,8 @@ func (s *Library) DeleteTrack(relFile string) error {
 		}
 	}
 	s.setTracks(next)
+	s.mu.Unlock()
+	go s.saveCache()
 	return nil
 }
 

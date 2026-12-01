@@ -43,6 +43,9 @@ func buildCore(cfg Config) (*coreDeps, error) {
 	if cfg.DataFile != "" {
 		dataDir = filepath.Dir(cfg.DataFile)
 	}
+	if lib != nil && dataDir != "" {
+		lib.SetCachePath(filepath.Join(dataDir, "library.cache"))
+	}
 
 	radios := source.NewRadioService()
 	podcasts := source.NewPodcastService()
