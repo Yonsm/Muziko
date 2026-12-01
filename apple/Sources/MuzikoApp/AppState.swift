@@ -34,6 +34,18 @@ public final class AppState: ObservableObject {
     @Published public var localTotal: Int = 0
     @Published public var localServerDirs: [String] = []
     @Published public var localDirCounts: [String: Int] = [:]
+    @Published public var localDirsLoaded: Bool = false
+    @Published public var lastHasLocalDirs: Bool = UserDefaults.standard.bool(forKey: "muziko_has_local_dirs")
+
+    private func noteLocalDirsLoaded(scanning: Bool) {
+        guard !scanning || !localDirs.isEmpty else { return }
+        localDirsLoaded = true
+        let hasDirs = !localDirs.isEmpty
+        if lastHasLocalDirs != hasDirs {
+            lastHasLocalDirs = hasDirs
+            UserDefaults.standard.set(hasDirs, forKey: "muziko_has_local_dirs")
+        }
+    }
     @Published public var localLoadingMore: Bool = false
     @Published public var localError: String? = nil
     @Published public var selectedLocalDir: String = ""
@@ -94,7 +106,7 @@ public final class AppState: ObservableObject {
     @Published public var showBatchDownloadConfirm: Bool = false
 
     private var downloadQueue: [TrackItem] = []
-    private var downloadCancelled: Bool = false
+    private var downloadSeq: Int = 0
     private var downloadTask: Task<Void, Never>? = nil
 
     public let localPageSize: Int = 100
@@ -339,6 +351,9 @@ public final class AppState: ObservableObject {
     }
 
     private func bindPlayerCallbacks() {
+        player.onToast = { [weak self] message, isError in
+            self?.showToast(message, isError: isError)
+        }
         player.onTrackStarted = { [weak self] track, sessionID in
             guard let self else { return }
             self.trackStartedTask?.cancel()
@@ -486,7 +501,13 @@ public final class AppState: ObservableObject {
             endSlowConnect()
         }
         do {
-            let feat = try await client.fetchFeatures()
+            let requestedTab = initialTab ?? lastTab
+            let prefetchLocal = !features.isRemote && (requestedTab == "library" || requestedTab.isEmpty)
+            async let featTask = client.fetchFeatures()
+            async let localTask: LocalLibraryResult? = prefetchLocal
+                ? (try? await client.fetchLocalDetailed(dir: selectedLocalDir, query: localQuery, offset: 0, limit: localPageSize, includeDirs: true))
+                : nil
+            let (feat, bootLocal) = (try await featTask, await localTask)
             guard seq == refreshSeq else { return }
             self.features = feat
             if !feat.remoteError.isEmpty {
@@ -506,9 +527,21 @@ public final class AppState: ObservableObject {
             self.connectionStatus = .connected
             normalizeActiveSources(for: feat)
 
-            let requestedTab = initialTab ?? lastTab
             let targetTab = isTabEnabled(requestedTab, in: feat) ? requestedTab : firstVisibleTab(from: feat)
-            await ensureTabLoaded(targetTab, force: true)
+            if targetTab == "library", let bootLocal, bootLocal.health == nil, !feat.isRemote {
+                localTracks = bootLocal.tracks
+                localTotal = bootLocal.total
+                localRawOffset = bootLocal.tracks.count
+                localServerDirs = bootLocal.dirs
+                localDirCounts = bootLocal.dirCounts
+                noteLocalDirsLoaded(scanning: bootLocal.scanning)
+                localError = bootLocal.error
+                syncLocalScanning(bootLocal.scanning)
+                if bootLocal.scanning { scheduleLocalRefresh() }
+                loadedTabs.insert("library")
+            } else {
+                await ensureTabLoaded(targetTab, force: true)
+            }
 
             Task { @MainActor in
                 async let progTask = (try? await self.client.fetchAllProgress()) ?? [:]
@@ -693,6 +726,7 @@ public final class AppState: ObservableObject {
             if localError != res.error { localError = res.error }
             if !res.dirs.isEmpty && localServerDirs != res.dirs { localServerDirs = res.dirs }
             if !res.dirCounts.isEmpty && localDirCounts != res.dirCounts { localDirCounts = res.dirCounts }
+            if reset { noteLocalDirsLoaded(scanning: res.scanning) }
             if reset {
                 localRawOffset = res.tracks.count
                 if localTracks != res.tracks { localTracks = res.tracks }
@@ -1306,7 +1340,6 @@ public final class AppState: ObservableObject {
             return
         }
         downloadQueue.append(contentsOf: pending)
-        downloadCancelled = false
         if isDownloading {
             showToast(tr("已追加 \(pending.count) 首到下载队列", "Added \(pending.count) to download queue"))
         } else {
@@ -1315,20 +1348,25 @@ public final class AppState: ObservableObject {
     }
 
     public func cancelDownloads() {
-        downloadCancelled = true
+        guard isDownloading else { return }
+        downloadSeq += 1
         downloadQueue.removeAll()
-        downloadStatusText = tr("正在取消下载...", "Cancelling...")
+        isDownloading = false
+        downloadStatusText = ""
+        showToast(tr("已取消下载", "Download cancelled"))
+        let clientRef = self.client
+        Task { await clientRef.cancelDownloads() }
     }
 
     private func startDownloadWorker() {
         downloadTask?.cancel()
+        downloadSeq += 1
+        let seq = downloadSeq
         isDownloading = true
         downloadTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            var ok = 0
-            var skipped = 0
-            var fail = 0
-            while !self.downloadCancelled && !self.downloadQueue.isEmpty {
+            var ok = 0, skipped = 0, fail = 0, lastErr = ""
+            while self.downloadSeq == seq && !self.downloadQueue.isEmpty {
                 let track = self.downloadQueue.removeFirst()
                 let remain = self.downloadQueue.count + 1
                 self.downloadStatusText = (remain > 1 ? "\(remain) " : "") + tr("下载中：", "Downloading: ") + track.title
@@ -1336,17 +1374,23 @@ public final class AppState: ObservableObject {
                     let res = try await self.client.downloadTrack(track, quality: self.player.audioQuality)
                     if res.skipped { skipped += 1 } else { ok += 1 }
                 } catch {
-                    if !self.downloadCancelled { fail += 1 }
+                    if self.downloadSeq == seq { fail += 1; lastErr = error.localizedDescription }
                 }
             }
-            self.isDownloading = false
-            self.downloadStatusText = ""
-            if !self.downloadCancelled && ok + skipped + fail > 0 {
-                var parts: [String] = []
-                if ok > 0 { parts.append(tr("成功 \(ok) 首", "\(ok) saved")) }
-                if skipped > 0 { parts.append(tr("已存在 \(skipped) 首", "\(skipped) skipped")) }
-                if fail > 0 { parts.append(tr("失败 \(fail) 首", "\(fail) failed")) }
-                self.showToast(parts.count == 1 && skipped == 1 ? tr("该曲目已存在", "Track already exists") : tr("下载完成：", "Download done: ") + parts.joined(separator: tr("，", ", ")))
+            if self.downloadSeq == seq {
+                self.isDownloading = false
+                self.downloadStatusText = ""
+                if ok + skipped + fail > 0 {
+                    var parts: [String] = []
+                    if ok > 0 { parts.append(tr("成功 \(ok) 首", "\(ok) saved")) }
+                    if skipped > 0 { parts.append(tr("已存在 \(skipped) 首", "\(skipped) skipped")) }
+                    if fail > 0 { parts.append(tr("失败 \(fail) 首", "\(fail) failed")) }
+                    let base = parts.count == 1 && skipped == 1
+                        ? tr("该曲目已存在", "Track already exists")
+                        : tr("下载完成：", "Download done: ") + parts.joined(separator: tr("，", ", "))
+                    let msg = (fail > 0 && ok == 0 && !lastErr.isEmpty) ? "\(base) (\(lastErr))" : base
+                    self.showToast(msg, isError: fail > 0 && ok == 0)
+                }
             }
             if ok > 0 {
                 self.loadedTabs.remove("library")

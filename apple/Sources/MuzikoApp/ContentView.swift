@@ -42,9 +42,6 @@ public struct ContentView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
-    #if os(iOS)
-    @State private var rootSize: CGSize = .zero
-    #endif
     @State private var selectedTab: MuzikoTab
     @State private var showNowPlaying: Bool = false
     @State private var nowPlayingInitialPanel: Int = 0
@@ -113,51 +110,24 @@ public struct ContentView: View {
             }
             #endif
 
-            VStack(spacing: 8) {
-                if state.isDownloading {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text(state.downloadStatusText)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(pal.text)
-                            .lineLimit(1)
-                        MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .sm) {
-                            state.cancelDownloads()
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(pal.card, in: Capsule())
-                    .overlay(Capsule().stroke(pal.line, lineWidth: 1))
-                    .shadow(color: pal.shadowColor, radius: 10, y: 4)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            #if os(tvOS)
+            if state.isDownloading {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text(state.downloadStatusText).font(.caption.weight(.medium)).foregroundStyle(pal.text).lineLimit(1)
+                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .sm) { state.cancelDownloads() }
                 }
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(pal.card, in: Capsule())
+                .overlay(Capsule().stroke(pal.line, lineWidth: 1))
+                .padding(.bottom, player.currentTrack != nil ? 156 : 86)
             }
-            #if os(macOS)
-            .padding(.bottom, 108)
-            #elseif os(iOS)
-            .padding(.bottom, {
-                let unified = rootSize.width >= 720 || (rootSize.width > rootSize.height && rootSize.height > 0 && rootSize.height < 500)
-                if unified { return 108 }
-                return player.currentTrack != nil ? 174 : 96
-            }())
-            #else
-            .padding(.bottom, player.currentTrack != nil ? 156 : 86)
             #endif
         }
         .overlay(alignment: .top) {
             MuzikoToastOverlay(pal: pal)
         }
-        #if os(iOS)
-        .background(
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { rootSize = geo.size }
-                    .onValueChange(of: geo.size) { rootSize = $0 }
-            }
-        )
-        #endif
+
         .tint(pal.accent)
         #if os(tvOS)
         .background(pal.bg.ignoresSafeArea())
@@ -165,9 +135,6 @@ public struct ContentView: View {
         #endif
         .animation(.easeInOut(duration: 0.2), value: state.toastMessage)
         .animation(.easeInOut(duration: 0.2), value: state.isDownloading)
-        .onValueChange(of: player.statusMessage) { message in
-            if let message { state.showToast(message) }
-        }
         .onValueChange(of: state.features.sources) { _ in
             if !activeTabs.contains(selectedTab) {
                 selectedTab = .library
@@ -728,7 +695,7 @@ private struct LocalLibraryView: View {
                 if !state.localDirs.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            dirChip(tr("全部合集 (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))", "All (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))"), value: "")
+                            dirChip(tr("全部 (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))", "All (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))"), value: "")
                             ForEach(state.localDirs, id: \.self) { dir in
                                 let cnt = state.localDirCounts[dir]
                                 dirChip(cnt.map { "\(dir) (\($0))" } ?? dir, value: dir)

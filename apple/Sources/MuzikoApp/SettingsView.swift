@@ -179,15 +179,17 @@ public struct SettingsView: View {
                 }
                 .frame(width: 34, height: 34)
 
-                Text(tr("众乐乐", "Muziko"))
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(pal.text)
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(tr("众乐乐", "Muziko"))
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(pal.text)
 
-                if !isCompactWidth {
-                    Text(tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(pal.text3)
-                        .lineLimit(1)
+                    if !isCompactWidth {
+                        Text(tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(pal.text3)
+                            .lineLimit(1)
+                    }
                 }
             }
 

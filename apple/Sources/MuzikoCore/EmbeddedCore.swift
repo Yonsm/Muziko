@@ -34,6 +34,7 @@ public final class EmbeddedCoreManager: @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    private let openLock = NSLock()
     private let ioQueue = DispatchQueue(
         label: "org.muziko.embeddedcore.io",
         qos: .userInitiated,
@@ -84,6 +85,8 @@ public final class EmbeddedCoreManager: @unchecked Sendable {
     /// 打开进程内服务；同一曲库目录重复调用直接复用。
     @discardableResult
     public func open(musicDir: String = "") -> Result<Void, Error> {
+        openLock.lock()
+        defer { openLock.unlock() }
         let trimmed = musicDir
         let resolved = (!trimmed.isEmpty && FileManager.default.fileExists(atPath: trimmed))
             ? trimmed

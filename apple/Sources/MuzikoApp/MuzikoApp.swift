@@ -71,6 +71,10 @@ struct MuzikoApp: App {
         #endif
         URLCache.shared.memoryCapacity = 64 * 1024 * 1024
         URLCache.shared.diskCapacity = 256 * 1024 * 1024
+        let dir = UserStore.shared.musicDir
+        Task.detached(priority: .userInitiated) {
+            EmbeddedCoreManager.shared.open(musicDir: dir)
+        }
     }
 
     var body: some Scene {

@@ -419,6 +419,10 @@ public actor MuzikoClient {
         )
     }
 
+    public func cancelDownloads() async {
+        _ = try? await invoke("cancel_downloads")
+    }
+
     // MARK: - 个人数据导出 / 导入 / 清空
 
     /// 直接导出当前 muziko.json 内容（与 Web / Android 完全一致）。

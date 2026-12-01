@@ -68,7 +68,6 @@ public final class PlaybackManager: ObservableObject {
     private var lastNonZeroVolume: Float = 0.85
     @Published public private(set) var sleepTimerMinutes: Int = 0
     @Published public private(set) var sleepTimerEndDate: Date? = nil
-    @Published public private(set) var statusMessage: String? = nil
     @Published public private(set) var lyrics: [LrcLine] = []
 
     public var currentTrack: TrackItem? {
@@ -81,6 +80,23 @@ public final class PlaybackManager: ObservableObject {
     public private(set) var playSessionID: Int = 0
     public var onTrackStarted: ((TrackItem, Int) -> Void)?
     public var onProgressTick: ((TrackItem, TimeInterval, TimeInterval) -> Void)?
+    public var onToast: ((String, Bool) -> Void)?
+
+    private func emitToast(_ text: String, isError: Bool = false) {
+        onToast?(text, isError)
+    }
+
+    private func ensureAudioSessionActive() -> Bool {
+        guard activateAudioSessionIfNeeded() else {
+            userWantsToPlay = false
+            isBuffering = false
+            player.pause()
+            updateNowPlayingInfo()
+            emitToast(tr("无法激活系统音频会话，请重试", "Unable to activate audio session"), isError: true)
+            return false
+        }
+        return true
+    }
 
     private let player = AVPlayer()
     private let store: UserStore
@@ -361,11 +377,7 @@ public final class PlaybackManager: ObservableObject {
             updateNowPlayingInfo()
             return
         }
-        guard activateAudioSessionIfNeeded() else {
-            isBuffering = false
-            updateNowPlayingInfo()
-            return
-        }
+        guard ensureAudioSessionActive() else { return }
         if player.currentItem == nil || player.currentItem?.status == .failed || loadedItemTrackKey != currentTrack?.key {
             playCurrent(retryStage: 0, resumeAt: currentTime)
             return
@@ -489,7 +501,7 @@ public final class PlaybackManager: ObservableObject {
                     self?.pause()
                     self?.sleepTimerMinutes = 0
                     self?.sleepTimerEndDate = nil
-                    self?.statusMessage = tr("睡眠定时已到达，已自动暂停", "Sleep timer ended — paused")
+                    self?.emitToast(tr("睡眠定时已到达，已自动暂停", "Sleep timer ended — paused"))
                 }
             }
         } else {
@@ -540,16 +552,19 @@ public final class PlaybackManager: ObservableObject {
         itemStalledObserver = nil
     }
 
-    private func scheduleStallRecovery() {
-        guard stallTask == nil, canStartPlaybackNow else { return }
+    private func scheduleStallRecovery(timeoutSeconds: UInt64 = 12, message: String? = nil) {
+        guard stallTask == nil, canStartPlaybackNow, player.timeControlStatus != .playing else { return }
         let seq = playSessionID
+        let timeoutMsg = message ?? tr("缓冲超时", "Buffering timed out")
         stallTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            try? await Task.sleep(nanoseconds: timeoutSeconds * 1_000_000_000)
             guard !Task.isCancelled else { return }
             await MainActor.run { [weak self] in
                 guard let self, self.playSessionID == seq, self.canStartPlaybackNow, self.player.timeControlStatus != .playing else { return }
                 self.stallTask = nil
-                self.handlePlaybackFailure(tr("缓冲超时", "Buffering timed out"), sessionID: seq)
+                self.resolveTask?.cancel()
+                self.resolveTask = nil
+                self.handlePlaybackFailure(timeoutMsg, sessionID: seq)
             }
         }
     }
@@ -599,7 +614,6 @@ public final class PlaybackManager: ObservableObject {
         currentTime = resumeAt
         duration = 0
         lyrics = []
-        statusMessage = nil
         lastProgressSaveAt = .distantPast
         clearItemObservers()
         player.pause()
@@ -612,17 +626,21 @@ public final class PlaybackManager: ObservableObject {
             return
         }
         isBuffering = true
+        scheduleStallRecovery(timeoutSeconds: 12, message: tr("获取播放地址超时", "Timed out resolving playback URL"))
         let quality = self.audioQuality
         let wantFresh = retryStage >= 1
         let useProxy = retryStage >= 2 || self.forceProxy || self.store.forceProxy
+        let nextTrack = retryStage == 0 ? peekNextOnlineTrack() : nil
         resolveTask = Task { [weak self] in
             let resolvedURL: String
             do {
-                resolvedURL = try await Self.resolvePlaybackURL(for: track, quality: quality, fresh: wantFresh, proxy: useProxy)
+                resolvedURL = try await Self.resolvePlaybackURL(for: track, quality: quality, fresh: wantFresh, proxy: useProxy, next: nextTrack)
             } catch {
                 guard !Task.isCancelled, !(error is CancellationError) else { return }
                 await MainActor.run { [weak self] in
                     guard let self, self.playSessionID == seq else { return }
+                    self.resolveTask = nil
+                    self.cancelStallTask()
                     self.isBuffering = false
                     self.handlePlaybackFailure(error.localizedDescription, sessionID: seq)
                 }
@@ -631,6 +649,8 @@ public final class PlaybackManager: ObservableObject {
             guard !Task.isCancelled else { return }
             await MainActor.run { [weak self] in
                 guard let self, self.playSessionID == seq else { return }
+                self.resolveTask = nil
+                self.cancelStallTask()
                 guard self.canStartPlaybackNow else {
                     self.isBuffering = false
                     self.player.pause()
@@ -648,7 +668,15 @@ public final class PlaybackManager: ObservableObject {
         }
     }
 
-    nonisolated private static func resolvePlaybackURL(for track: TrackItem, quality: AudioQuality, fresh: Bool = false, proxy: Bool = false) async throws -> String {
+    private func peekNextOnlineTrack() -> TrackItem? {
+        guard queue.count > 1, currentIndex >= 0, playMode != .single, playMode != .shuffle else { return nil }
+        let idx = currentIndex + 1 < queue.count ? currentIndex + 1 : (playMode == .list ? 0 : -1)
+        guard idx >= 0 && idx < queue.count else { return nil }
+        let t = queue[idx]
+        return (t.kind == "online" && !t.source.isEmpty && !t.rid.isEmpty) ? t : nil
+    }
+
+    nonisolated private static func resolvePlaybackURL(for track: TrackItem, quality: AudioQuality, fresh: Bool = false, proxy: Bool = false, next: TrackItem? = nil) async throws -> String {
         var args: [String: Any] = [
             "kind": track.kind,
             "source": track.source,
@@ -662,6 +690,9 @@ public final class PlaybackManager: ObservableObject {
         ]
         if fresh { args["fresh"] = true }
         if proxy { args["proxy"] = true }
+        if let next {
+            args["next"] = ["kind": next.kind, "source": next.source, "rid": next.rid, "quality": quality.rawValue, "title": next.title, "artist": next.artist]
+        }
         if !track.localFile.isEmpty { args["file"] = track.localFile }
         let obj = try await EmbeddedCoreManager.shared.invokeAsync("url", args)
         guard let raw = obj["url"] as? String, !raw.isEmpty else {
@@ -677,12 +708,7 @@ public final class PlaybackManager: ObservableObject {
             updateNowPlayingInfo()
             return
         }
-        guard activateAudioSessionIfNeeded() else {
-            isBuffering = false
-            player.pause()
-            updateNowPlayingInfo()
-            return
-        }
+        guard ensureAudioSessionActive() else { return }
         isProxied = url.absoluteString.contains("/net/")
 
         let item = AVPlayerItem(asset: AVURLAsset(url: url))
@@ -709,12 +735,7 @@ public final class PlaybackManager: ObservableObject {
                         self.updateNowPlayingInfo()
                         return
                     }
-                    guard self.activateAudioSessionIfNeeded() else {
-                        self.isBuffering = false
-                        self.player.pause()
-                        self.updateNowPlayingInfo()
-                        return
-                    }
+                    guard self.ensureAudioSessionActive() else { return }
                     self.player.playImmediately(atRate: self.effectivePlaybackRate)
                     self.updateNowPlayingInfo()
                     self.onTrackStarted?(track, seq)
@@ -772,6 +793,7 @@ public final class PlaybackManager: ObservableObject {
         loadedItemTrackKey = track.key
         if canStartPlaybackNow {
             player.play()
+            scheduleStallRecovery()
         } else {
             player.pause()
             isBuffering = false
@@ -785,12 +807,12 @@ public final class PlaybackManager: ObservableObject {
         if canStartPlaybackNow && track.kind != "library" {
             let resume = track.isLive ? 0 : max(currentTime, pendingResumeTime)
             if retryStage == 0 && track.kind == "online" {
-                statusMessage = tr("直连失败，正在刷新播放地址...", "Direct stream failed, refreshing URL...")
+                emitToast(tr("直连失败，正在刷新播放地址...", "Direct stream failed, refreshing URL..."))
                 playCurrent(retryStage: 1, resumeAt: resume)
                 return
             }
             if retryStage < 2 && !forceProxy && !store.forceProxy {
-                statusMessage = tr("直连失败，正在切换代理回退...", "Direct stream failed, falling back to proxy...")
+                emitToast(tr("直连失败，正在切换代理回退...", "Direct stream failed, falling back to proxy..."))
                 playCurrent(retryStage: 2, resumeAt: resume)
                 return
             }
@@ -798,11 +820,11 @@ public final class PlaybackManager: ObservableObject {
         consecutiveFailures += 1
         let hasNextTrack = queue.count > 1 && playMode != .single && (playMode != .order || currentIndex + 1 < queue.count)
         if consecutiveFailures < 3 && hasNextTrack && canStartPlaybackNow {
-            statusMessage = tr("「\(track.title)」播放失败，已自动跳至下一首", "\"\(track.title)\" failed, skipping to next")
+            emitToast(tr("「\(track.title)」播放失败，已自动跳至下一首", "\"\(track.title)\" failed, skipping to next"))
             next(userInitiated: false)
         } else {
             pause()
-            statusMessage = tr("播放失败：\(reason)", "Playback failed: \(reason)")
+            emitToast(tr("播放失败：\(reason)", "Playback failed: \(reason)"), isError: true)
             consecutiveFailures = 0
         }
     }

@@ -578,12 +578,21 @@ struct MainShellView: View {
             #endif
         }
         .overlay(alignment: .center) {
-            if showSlowHint && activeNetworkLoading && state.toastMessage == nil {
+            if state.toastMessage == nil, state.isDownloading || (showSlowHint && activeNetworkLoading) {
+                let isDl = state.isDownloading
                 HStack(spacing: 6) {
-                    Text(tr("网络较慢", "Slow")).font(.system(size: 12.5)).foregroundStyle(pal.text2)
-                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .sm) { state.cancelTabLoading(selectedTab.rawValue) }
+                    if isDl { ProgressView().controlSize(.mini) }
+                    Text(isDl ? state.downloadStatusText : tr("网络较慢", "Slow"))
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(pal.text2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .sm) {
+                        if isDl { state.cancelDownloads() } else { state.cancelTabLoading(selectedTab.rawValue) }
+                    }
                 }
-                .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 5)
+                .frame(maxWidth: isDl ? max(150, winW - 200) : nil)
+                .padding(.leading, isDl ? 12 : 14).padding(.trailing, 8).padding(.vertical, 5)
                 .background(pal.card, in: Capsule())
                 .overlay(Capsule().stroke(pal.lineStrong, lineWidth: 1))
                 .shadow(color: pal.shadowColor, radius: 10, y: 4)
@@ -1133,10 +1142,11 @@ struct MainShellView: View {
             #endif
 
             HStack(spacing: 12) {
-                if !state.localDirs.isEmpty {
+                if !state.localDirs.isEmpty || (!state.localDirsLoaded && state.lastHasLocalDirs) {
                     dropTriggerButton(state.selectedLocalDir.isEmpty ? tr("全部", "All") : state.selectedLocalDir, isPresented: $showLocalDirMenu)
+                        .disabled(state.localDirs.isEmpty)
                         .popover(isPresented: $showLocalDirMenu, arrowEdge: muzikoPopoverArrowEdge) {
-                            let opts: [DropOption] = [DropOption(id: "", title: tr("全部合集 (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))", "All (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))"), active: state.selectedLocalDir.isEmpty) { showLocalDirMenu = false; Task { await state.loadLocalPage(reset: true, dir: "") } }]
+                            let opts: [DropOption] = [DropOption(id: "", title: tr("全部 (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))", "All (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))"), active: state.selectedLocalDir.isEmpty) { showLocalDirMenu = false; Task { await state.loadLocalPage(reset: true, dir: "") } }]
                                 + [.divider("__dirs__")] + state.localDirs.map { dir in
                                     let label = state.localDirCounts[dir].map { "\(dir) (\($0))" } ?? dir
                                     return DropOption(id: dir, title: label, active: state.selectedLocalDir == dir) { showLocalDirMenu = false; Task { await state.loadLocalPage(reset: true, dir: dir) } }
@@ -1178,7 +1188,7 @@ struct MainShellView: View {
                             MuzikoBtn(tr("选择目录", "Choose Folder"), pal: pal, variant: .primary, size: .md) { pickMusicFolder() }
                             #else
                             if !isImportingAudio {
-                                MuzikoBtn(tr("导入本地音频", "Import Audio"), pal: pal, variant: .primary, size: .md) {
+                                MuzikoBtn(tr("导入音频", "Import Audio"), pal: pal, variant: .primary, size: .md) {
                                     fileImportMode = .audio
                                     showFileImporter = true
                                 }
@@ -1959,7 +1969,7 @@ struct MainShellView: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = tr("选择音乐目录", "Choose Music Folder")
+        panel.prompt = tr("选择目录", "Choose Folder")
         let curDir = state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir
         if FileManager.default.fileExists(atPath: curDir) {
             panel.directoryURL = URL(fileURLWithPath: curDir, isDirectory: true)
