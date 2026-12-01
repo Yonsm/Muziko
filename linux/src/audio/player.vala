@@ -492,15 +492,7 @@ namespace Muziko {
             arm_stall_timer (seq);
             var quality = config.audio_quality;
             var use_proxy = user_store.force_proxy;
-            TrackItem? next_track = null;
-            int qlen = (int) user_store.queue.length;
-            if (qlen > 1 && user_store.play_mode != PlayMode.SINGLE && user_store.play_mode != PlayMode.SHUFFLE) {
-                int nidx = idx + 1 < qlen ? idx + 1 : (user_store.play_mode == PlayMode.LIST ? 0 : -1);
-                if (nidx >= 0 && nidx < qlen) {
-                    var nt = user_store.queue[nidx];
-                    if (nt.kind == "online" && nt.source.length > 0 && nt.rid.length > 0) next_track = nt.copy ();
-                }
-            }
+            var next_track = peek_next_online_track (idx);
             new Thread<void> ("muziko-resolve", () => {
                 string? uri = null;
                 HashTable<string, string>? headers = null;
@@ -559,6 +551,15 @@ namespace Muziko {
                     } catch (ServiceError e) {}
                 }
             });
+        }
+
+        private TrackItem? peek_next_online_track (int idx) {
+            int qlen = (int) user_store.queue.length;
+            if (qlen < 2 || user_store.play_mode == PlayMode.SINGLE || user_store.play_mode == PlayMode.SHUFFLE) return null;
+            int nidx = idx + 1 < qlen ? idx + 1 : (user_store.play_mode == PlayMode.LIST ? 0 : -1);
+            if (nidx < 0 || nidx >= qlen) return null;
+            var nt = user_store.queue[nidx];
+            return (nt.kind == "online" && nt.source.length > 0 && nt.rid.length > 0) ? nt.copy () : null;
         }
 
         private void start_playbin_uri (uint seq, string uri, HashTable<string, string>? headers = null) {
@@ -1023,69 +1024,44 @@ namespace Muziko {
             if (track.kind != "library") {
                 if (retry_stage == 0 && track.kind == "online") {
                     retry_stage = 1;
-                    is_buffering = true;
-                    playback_state_changed ();
                     toast_requested ("直连失败，正在刷新播放地址…", false);
-                    arm_stall_timer (seq);
-                    var cp = track.copy ();
-                    var q = config.audio_quality;
-                    var use_proxy = user_store.force_proxy;
-                    new Thread<void> ("muziko-retry-fresh", () => {
-                        string? uri = null;
-                        HashTable<string, string>? headers = null;
-                        try { uri = client.resolve_playback_uri (cp, q, out headers, true, use_proxy); } catch (ServiceError e) {}
-                        Idle.add (() => {
-                            if (seq != play_seq || !wants_play) return Source.REMOVE;
-                            if (uri != null && uri.length > 0) start_playbin_uri (seq, uri, headers);
-                            else handle_playback_failure (seq, "刷新直链失败");
-                            return Source.REMOVE;
-                        });
-                    });
+                    dispatch_retry (track, config.audio_quality, true, user_store.force_proxy, "刷新直链失败");
                     return;
                 }
                 if (retry_stage < 2 && !user_store.force_proxy) {
                     retry_stage = 2;
-                    is_buffering = true;
-                    playback_state_changed ();
                     toast_requested ("直连失败，正在切换代理回退…", false);
-                    arm_stall_timer (seq);
-                    var cp = track.copy ();
-                    var q = config.audio_quality;
-                    new Thread<void> ("muziko-retry-proxy", () => {
-                        string? uri = null;
-                        HashTable<string, string>? headers = null;
-                        try { uri = client.resolve_playback_uri (cp, q, out headers, true, true); } catch (ServiceError e) {}
-                        Idle.add (() => {
-                            if (seq != play_seq || !wants_play) return Source.REMOVE;
-                            if (uri != null && uri.length > 0) start_playbin_uri (seq, uri, headers);
-                            else handle_playback_failure (seq, "代理回退失败");
-                            return Source.REMOVE;
-                        });
-                    });
+                    dispatch_retry (track, config.audio_quality, true, true, "代理回退失败");
                     return;
                 }
             }
 
             if (!used_quality_fallback && track.kind == "online" && config.audio_quality != AudioQuality.STANDARD) {
                 used_quality_fallback = true;
-                is_buffering = true;
-                playback_state_changed ();
-                var cp = track.copy ();
-                new Thread<void> ("muziko-qfb", () => {
-                    string? uri = null;
-                    HashTable<string, string>? headers = null;
-                    try { uri = client.resolve_playback_uri (cp, AudioQuality.STANDARD, out headers, true, true); } catch (ServiceError e) {}
-                    Idle.add (() => {
-                        if (seq != play_seq || !wants_play) return Source.REMOVE;
-                        if (uri != null && uri.length > 0) start_playbin_uri (seq, uri, headers);
-                        else handle_playback_failure (seq, "标准音质回退失败");
-                        return Source.REMOVE;
-                    });
-                });
+                dispatch_retry (track, AudioQuality.STANDARD, true, true, "标准音质回退失败");
                 return;
             }
 
             finalize_error (seq, err_msg);
+        }
+
+        private void dispatch_retry (TrackItem track, AudioQuality q, bool fresh, bool proxy, string fail_msg) {
+            uint seq = ++play_seq;
+            is_buffering = true;
+            playback_state_changed ();
+            arm_stall_timer (seq);
+            var cp = track.copy ();
+            new Thread<void> ("muziko-retry", () => {
+                string? uri = null;
+                HashTable<string, string>? headers = null;
+                try { uri = client.resolve_playback_uri (cp, q, out headers, fresh, proxy); } catch (ServiceError e) {}
+                Idle.add (() => {
+                    if (seq != play_seq || !wants_play) return Source.REMOVE;
+                    if (uri != null && uri.length > 0) start_playbin_uri (seq, uri, headers);
+                    else handle_playback_failure (seq, fail_msg);
+                    return Source.REMOVE;
+                });
+            });
         }
 
         private void finalize_error (uint seq, string err_msg) {

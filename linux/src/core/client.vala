@@ -505,6 +505,33 @@ namespace Muziko {
         }
 
 
+        public bool[] check_downloaded (GenericArray<TrackItem> tracks) {
+            bool[] out_arr = new bool[tracks.length];
+            if (tracks.length == 0) return out_arr;
+            try {
+                var arr = new Json.Array ();
+                for (int i = 0; i < tracks.length; i++) {
+                    var t = tracks[i];
+                    var item = new Json.Object ();
+                    item.set_string_member ("source", t.source);
+                    item.set_string_member ("rid", t.rid);
+                    item.set_string_member ("title", t.title);
+                    item.set_string_member ("artist", t.artist);
+                    arr.add_object_element (item);
+                }
+                var args = new Json.Object ();
+                args.set_array_member ("items", arr);
+                var obj = EmbeddedService.shared ().invoke ("download_check", args);
+                if (obj != null && obj.has_member ("exists") && obj.get_member ("exists").get_node_type () == Json.NodeType.ARRAY) {
+                    var ex = obj.get_array_member ("exists");
+                    if (ex.get_length () == tracks.length) {
+                        for (int i = 0; i < tracks.length; i++) out_arr[i] = ex.get_boolean_element (i);
+                    }
+                }
+            } catch (ServiceError e) {}
+            return out_arr;
+        }
+
         public bool download_track (TrackItem track, AudioQuality quality) throws ServiceError {
             if (!track.is_downloadable ()) {
                 throw new ServiceError.FAILED ("该曲目不支持下载入库");
