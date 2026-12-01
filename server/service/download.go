@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -17,8 +18,18 @@ import (
 	"muziko/netx"
 )
 
+func newDownloadHTTPClient() *http.Client {
+	cli := netx.SafeProxyHTTPClient(15*time.Second, 32, 0)
+	if tr, ok := cli.Transport.(*http.Transport); ok {
+		tr.ReadBufferSize = 64 << 10
+		tr.MaxIdleConnsPerHost = 8
+		tr.DisableCompression = true
+	}
+	return cli
+}
+
 var (
-	downloadHTTPClient  = netx.SafeProxyHTTPClient(15*time.Second, 32, 0)
+	downloadHTTPClient  = newDownloadHTTPClient()
 	ErrLibraryDisabled  = errors.New("本地曲库未启用或未配置目录")
 	ErrOnlineDisabled   = errors.New("在线音乐功能已关闭")
 	ErrDownloadConflict = errors.New("目标文件已存在，未覆盖；请使用不同的曲目名称")
@@ -43,7 +54,30 @@ type DownloadResult struct {
 	Skipped bool   `json:"skipped"`
 }
 
-// Download 取链并下载到曲库，按「歌手/歌名」落盘后增量入库；已存在于曲库内存索引时直接跳过。
+func downloadKey(req DownloadRequest) (title, artist string) {
+	artist = library.SafeNameSegment(req.Artist)
+	title = library.SafeNameSegment(req.Title)
+	if title == "" {
+		title = library.SafeNameSegment(req.RID)
+	}
+	return title, artist
+}
+
+// CheckDownloaded 批量检测曲目是否已存在于本地曲库索引（O(1) 内存查表，无网络/磁盘 I/O）。
+func (s *Service) CheckDownloaded(items []DownloadRequest) []bool {
+	out := make([]bool, len(items))
+	if s.Library == nil || s.Cfg.MusicDir == "" {
+		return out
+	}
+	for i, req := range items {
+		if title, artist := downloadKey(req); title != "" {
+			_, out[i] = s.Library.FindTrack(title, artist)
+		}
+	}
+	return out
+}
+
+// Download 取链并下载到曲库，按「歌手 - 歌名」平铺落盘后增量入库；已存在于曲库内存索引时直接跳过。
 func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadResult, error) {
 	if s.Library == nil || s.Cfg.MusicDir == "" {
 		return DownloadResult{}, ErrLibraryDisabled
@@ -55,14 +89,7 @@ func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadRe
 	if source == "" || rid == "" {
 		return DownloadResult{}, errors.New("缺少曲目来源")
 	}
-	artist := library.SafeNameSegment(req.Artist)
-	if artist == "" {
-		artist = "未知歌手"
-	}
-	title := library.SafeNameSegment(req.Title)
-	if title == "" {
-		title = library.SafeNameSegment(rid)
-	}
+	title, artist := downloadKey(req)
 	if title == "" {
 		return DownloadResult{}, errors.New("无法生成文件名")
 	}
@@ -99,22 +126,25 @@ func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadRe
 		return DownloadResult{}, err
 	}
 
-	artistDir := filepath.Join(s.Library.Root(), artist)
-	if err := os.MkdirAll(artistDir, 0o755); err != nil {
-		return DownloadResult{}, fmt.Errorf("创建歌手目录失败: %w", err)
+	rootDir := s.Library.Root()
+	if err := os.MkdirAll(rootDir, 0o755); err != nil {
+		return DownloadResult{}, fmt.Errorf("创建曲库目录失败: %w", err)
 	}
 
 	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodGet, directURL, nil)
 	if err != nil {
 		return DownloadResult{}, err
 	}
-	httpReq.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Muziko/1.0")
+	httpReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 	for k, v := range s.PlaybackHeaders(source, directURL) {
 		httpReq.Header.Set(k, v)
 	}
 	httpReq.Header.Set("Accept-Encoding", "identity")
 	resp, err := downloadHTTPClient.Do(httpReq)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || reqCtx.Err() == context.Canceled {
+			return DownloadResult{}, errors.New("下载已取消")
+		}
 		return DownloadResult{}, fmt.Errorf("下载失败: %w", err)
 	}
 	defer resp.Body.Close()
@@ -147,7 +177,7 @@ func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadRe
 		return DownloadResult{}, fmt.Errorf("上游返回非音频内容 (%s)", ctype)
 	}
 
-	tmp, err := os.CreateTemp(artistDir, ".download-*.part")
+	tmp, err := os.CreateTemp(rootDir, ".download-*.part")
 	if err != nil {
 		return DownloadResult{}, fmt.Errorf("创建临时文件失败: %w", err)
 	}
@@ -155,9 +185,17 @@ func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadRe
 	defer os.Remove(tmpPath)
 	defer tmp.Close()
 
-	written, err := io.Copy(tmp, io.LimitReader(resp.Body, maxDownloadSize))
+	bw := bufio.NewWriterSize(tmp, 256<<10)
+	copyBuf := make([]byte, 128<<10)
+	written, err := io.CopyBuffer(bw, io.LimitReader(resp.Body, maxDownloadSize), copyBuf)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || reqCtx.Err() == context.Canceled {
+			return DownloadResult{}, errors.New("下载已取消")
+		}
 		return DownloadResult{}, fmt.Errorf("下载或写入中断: %w", err)
+	}
+	if err := bw.Flush(); err != nil {
+		return DownloadResult{}, fmt.Errorf("写入缓冲失败: %w", err)
 	}
 	if written == maxDownloadSize {
 		var extra [1]byte
@@ -180,8 +218,15 @@ func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadRe
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		return DownloadResult{}, fmt.Errorf("读取音频失败: %w", err)
 	}
-	name := title + ext
-	track := library.NewTrack(artist+"/"+name, written, library.ReadAudioMetaFile(tmp, ext))
+	base := title
+	if artist != "" {
+		base = artist + " - " + title
+	}
+	for r := []rune(base); len(base)+len(ext) > 200 && len(r) > 1; r = r[:len(r)-1] {
+		base = strings.TrimRight(string(r[:len(r)-1]), ". ")
+	}
+	name := base + ext
+	track := library.NewTrack(name, written, library.ReadAudioMetaFile(tmp, ext))
 	if err := tmp.Sync(); err != nil {
 		return DownloadResult{}, fmt.Errorf("同步音频失败: %w", err)
 	}
@@ -191,7 +236,7 @@ func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadRe
 	if err := reqCtx.Err(); err != nil {
 		return DownloadResult{}, err
 	}
-	dstPath := filepath.Join(artistDir, name)
+	dstPath := filepath.Join(rootDir, name)
 	if _, err := os.Stat(dstPath); err == nil {
 		return DownloadResult{}, ErrDownloadConflict
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -199,6 +244,9 @@ func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadRe
 	}
 	if err := os.Rename(tmpPath, dstPath); err != nil {
 		return DownloadResult{}, fmt.Errorf("保存失败: %w", err)
+	}
+	if fi, err := os.Stat(dstPath); err == nil {
+		track.ModTime = fi.ModTime().UnixNano()
 	}
 	s.Library.AddPublishedTrack(track)
 	return DownloadResult{File: track.File, Size: written}, nil

@@ -71,10 +71,33 @@ type serviceHandle struct {
 	proxySeq  int
 	proxyMap  map[string]service.PlayResult
 
+	dlMu     sync.Mutex
+	dlCtx    context.Context
+	dlCancel context.CancelFunc
+
 	remoteMu     sync.RWMutex
 	remoteFile   string
 	remote       service.RemoteConfig
 	remoteClient *http.Client
+}
+
+func (h *serviceHandle) downloadParent() context.Context {
+	h.dlMu.Lock()
+	defer h.dlMu.Unlock()
+	if h.dlCtx == nil {
+		h.dlCtx, h.dlCancel = context.WithCancel(context.Background())
+	}
+	return h.dlCtx
+}
+
+func (h *serviceHandle) cancelDownloads() {
+	h.dlMu.Lock()
+	cancel := h.dlCancel
+	h.dlCtx, h.dlCancel = nil, nil
+	h.dlMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 func (h *serviceHandle) getRemote() (service.RemoteConfig, *http.Client) {
@@ -170,7 +193,15 @@ func (h *serviceHandle) wrapProxyURL(res service.PlayResult) string {
 					_, _ = io.Copy(w, resp.Body)
 				}
 			})}
-		go func() { _ = h.proxySrv.Serve(ln) }()
+		srv := h.proxySrv
+		go func() {
+			_ = srv.Serve(ln)
+			h.proxyMu.Lock()
+			if h.proxySrv == srv {
+				h.proxySrv = nil
+			}
+			h.proxyMu.Unlock()
+		}()
 	}
 	h.proxySeq++
 	if h.proxySeq > 64 {
@@ -262,6 +293,7 @@ func MuzikoCloseService(idC *C.char) {
 	}
 	svcMu.Unlock()
 	if h != nil {
+		h.cancelDownloads()
 		h.wg.Wait()
 		h.proxyMu.Lock()
 		srv, pcli := h.proxySrv, h.proxyCli
@@ -376,13 +408,18 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 		return json.Marshal(map[string]any{"ok": true, "url": cfg.BaseURL})
 	}
 
-	timeout := 30 * time.Second
+	if op == "cancel_downloads" {
+		h.cancelDownloads()
+		return []byte(`{"ok":true}`), nil
+	}
+
+	parent, timeout := context.Background(), 30*time.Second
 	if op == "download" {
-		timeout = 5 * time.Minute
+		parent, timeout = h.downloadParent(), 5*time.Minute
 	} else if op == "health" {
 		timeout = 10 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
 	if !strings.HasPrefix(op, "store_") {

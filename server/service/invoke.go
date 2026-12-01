@@ -347,6 +347,21 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		}
 		return json.Marshal(res)
 
+	case "download_check":
+		if opts.ReadOnly {
+			return nil, ErrForbidden
+		}
+		a, err := decodeInvokeArgs[struct {
+			Items []DownloadRequest `json:"items"`
+		}](raw)
+		if err != nil {
+			return nil, err
+		}
+		if len(a.Items) > 500 {
+			a.Items = a.Items[:500]
+		}
+		return json.Marshal(map[string]any{"exists": s.CheckDownloaded(a.Items)})
+
 	case "rescan":
 		if opts.ReadOnly {
 			return nil, ErrForbidden
