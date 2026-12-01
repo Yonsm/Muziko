@@ -177,7 +177,7 @@ class PlayerActivity : Activity() {
 
     private val downloadQueue = ArrayDeque<TrackItem>()
     private var downloadRunning = false
-    private var downloadCancelled = false
+    private var downloadSeq = 0
     private var downloadOk = 0
     private var downloadSkipped = 0
     private var downloadFail = 0
@@ -234,6 +234,7 @@ class PlayerActivity : Activity() {
     private lateinit var dockDivider: View
     private lateinit var downloadBar: LinearLayout
     private lateinit var downloadStatusTv: TextView
+    private lateinit var downloadCancelBtn: TextView
     private lateinit var miniBar: LinearLayout
     private lateinit var miniTopRow: FrameLayout
     private lateinit var miniLiveBadge: LinearLayout
@@ -625,7 +626,7 @@ class PlayerActivity : Activity() {
 
     /** 权限被拒时退化为手输路径，保证入口始终可用。 */
     private fun openMusicDirPickerFallback() {
-        showInputDialog(tr("选择本机音乐目录", "Choose Local Music Folder"), message = tr("输入本机音乐目录路径", "Enter local music folder path"), hint = "/storage/emulated/0/Music", initial = MuzikoConfig.getMusicDir(this), singleLine = true) { applyMusicDir(it) }
+        showInputDialog(tr("选择目录", "Choose Folder"), message = tr("输入本机音乐目录路径", "Enter local music folder path"), hint = "/storage/emulated/0/Music", initial = MuzikoConfig.getMusicDir(this), singleLine = true) { applyMusicDir(it) }
     }
 
     override fun onDestroy() {
@@ -1347,15 +1348,14 @@ class PlayerActivity : Activity() {
             addView(slowCancelBtn)
         }
         headerRowWrap.addView(slowNoticeOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        downloadBar = buildDownloadStatusBar()
+        headerRowWrap.addView(downloadBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
 
         // 底部悬浮 Dock（叠加在滚动区上方）
         dockWrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(10))
         }
-
-        downloadBar = buildDownloadStatusBar()
-        dockWrap.addView(downloadBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
 
         dockMainRow = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1595,6 +1595,9 @@ class PlayerActivity : Activity() {
         slowNoticeOverlay.background = cardBorderBg(th.card, th.lineStrong, dp(999))
         slowNoticeTv.setTextColor(th.text2)
         slowCancelBtn.background = focusableBorderBg(th.card, th.line, dp(999), th.accent); slowCancelBtn.setTextColor(th.text)
+        downloadBar.background = cardBorderBg(th.card, th.lineStrong, dp(999))
+        downloadStatusTv.setTextColor(th.text2)
+        downloadCancelBtn.background = focusableBorderBg(th.card, th.line, dp(999), th.accent); downloadCancelBtn.setTextColor(th.text)
 
         listCardWrap.setBackgroundColor(Color.TRANSPARENT)
         listScanBar.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, th.accent, Color.TRANSPARENT))
@@ -1946,7 +1949,7 @@ class PlayerActivity : Activity() {
         trackListView.animate().alpha(if (networkTab && loading && hasContent) 0.48f else 1f).setDuration(160).start()
         if (networkTab && loading && !hasError) {
             val scheduledTab = activeTab
-            slowLoadRunnable = Runnable { if (isUiAlive() && activeTab == scheduledTab) slowNoticeOverlay.visibility = View.VISIBLE }.also { main.postDelayed(it, 5000) }
+            slowLoadRunnable = Runnable { if (isUiAlive() && activeTab == scheduledTab && !downloadRunning) slowNoticeOverlay.visibility = View.VISIBLE }.also { main.postDelayed(it, 5000) }
         }
     }
 
@@ -2294,32 +2297,28 @@ class PlayerActivity : Activity() {
         val dirs = if (localDirs.isNotEmpty()) localDirs else localTracks.map { it.dir }.filter { it.isNotEmpty() }.distinct().sorted()
         val totalCount = if (localTotal > 0) localTotal else localTracks.size
         val curDirLabel = if (selectedLocalDir.isEmpty()) tr("全部", "All") else selectedLocalDir.take(10)
-        if (dirs.isNotEmpty()) {
-            val host = prepareSearchLeftCapsule()
-            addSourceBtn(host, curDirLabel, active = false, compact = true, hasChevron = true) { anchor ->
-                val items = ArrayList<DropEntry>(dirs.size + 2)
-                items.add(DropEntry(tr("全部 ($totalCount)", "All ($totalCount)"), selected = selectedLocalDir.isEmpty()) {
-                    if (selectedLocalDir.isNotEmpty()) {
-                        selectedLocalDir = ""
+        val host = prepareSearchLeftCapsule()
+        addSourceBtn(host, curDirLabel, active = false, compact = true, hasChevron = true) { anchor ->
+            if (dirs.isEmpty()) return@addSourceBtn
+            val items = ArrayList<DropEntry>(dirs.size + 2)
+            items.add(DropEntry(tr("全部 ($totalCount)", "All ($totalCount)"), selected = selectedLocalDir.isEmpty()) {
+                if (selectedLocalDir.isNotEmpty()) {
+                    selectedLocalDir = ""
+                    loadLocalPage(reset = true)
+                }
+            })
+            items.add(DropEntry("", isDivider = true))
+            for (d in dirs) {
+                val cnt = localDirCounts[d]
+                val lbl = if (cnt != null && cnt > 0) "$d ($cnt)" else d
+                items.add(DropEntry(lbl, selected = selectedLocalDir == d) {
+                    if (selectedLocalDir != d) {
+                        selectedLocalDir = d
                         loadLocalPage(reset = true)
                     }
                 })
-                items.add(DropEntry("", isDivider = true))
-                for (d in dirs) {
-                    val cnt = localDirCounts[d]
-                    val lbl = if (cnt != null && cnt > 0) "$d ($cnt)" else d
-                    items.add(DropEntry(lbl, selected = selectedLocalDir == d) {
-                        if (selectedLocalDir != d) {
-                            selectedLocalDir = d
-                            loadLocalPage(reset = true)
-                        }
-                    })
-                }
-                showDropdownPopup(anchor, items, alignRight = false)
             }
-        } else {
-            searchLeftSlot.removeAllViews()
-            searchLeftSlot.visibility = View.GONE
+            showDropdownPopup(anchor, items, alignRight = false)
         }
         displayedTracks = localTracks.toList()
         updateHeaderActions()
@@ -4539,27 +4538,28 @@ class PlayerActivity : Activity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundRect(Color.parseColor("#18181B"), dp(14))
-            setPadding(dp(14), dp(8), dp(12), dp(8))
+            setPadding(dp(14), dp(6), dp(8), dp(6))
+            elevation = dp(7).toFloat()
             visibility = View.GONE
         }
         downloadStatusTv = TextView(this).apply {
-            textSize = 12f
-            setTextColor(Color.WHITE)
+            textSize = 12.5f
             maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(180)
         }
-        val cancelBtn = TextView(this).apply {
+        downloadCancelBtn = TextView(this).apply {
             text = tr("取消", "Cancel")
             textSize = 12f
-            setTextColor(Color.parseColor("#FA233B"))
             setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = dp(28)
+            setPadding(dp(10), 0, dp(10), 0)
             isFocusable = true
-            background = focusableBg(Color.TRANSPARENT, dp(8), Color.parseColor("#FA233B"))
-            setPadding(dp(10), dp(4), dp(6), dp(4))
             setOnClickListener { cancelDownloads() }
         }
-        bar.addView(downloadStatusTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(cancelBtn)
+        bar.addView(downloadStatusTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+        bar.addView(downloadCancelBtn)
         return bar
     }
 
@@ -4620,13 +4620,13 @@ class PlayerActivity : Activity() {
                 }
             }
             if (added > 0) {
-                downloadCancelled = false
                 if (!downloadRunning) {
+                    downloadSeq++
                     downloadOk = 0
                     downloadSkipped = 0
                     downloadFail = 0
                     downloadLastErr = ""
-                    processNextDownload()
+                    processNextDownload(downloadSeq)
                 } else {
                     toast(tr("已追加 $added 首到下载队列", "Queued $added more tracks"))
                 }
@@ -4640,20 +4640,36 @@ class PlayerActivity : Activity() {
     }
 
     private fun cancelDownloads() {
-        downloadCancelled = true
+        if (!downloadRunning) return
+        downloadSeq++
+        downloadRunning = false
         downloadQueue.clear()
-        downloadStatusTv.text = tr("正在取消下载...", "Cancelling download...")
+        downloadBar.visibility = View.GONE
+        toast(tr("已取消下载", "Download cancelled"))
+        if (downloadOk > 0) {
+            downloadOk = 0
+            refreshLibraryAfterDownload()
+        }
+        runIo { client.cancelDownloads() }
     }
 
-    private fun processNextDownload() {
-        if (downloadCancelled || downloadQueue.isEmpty()) {
+    private fun refreshLibraryAfterDownload() {
+        loadedTabs.remove("library")
+        localDirs = emptyList()
+        localDirCounts = emptyMap()
+        loadLocalPage(reset = true)
+    }
+
+    private fun processNextDownload(seq: Int) {
+        if (seq != downloadSeq) return
+        if (downloadQueue.isEmpty()) {
             downloadRunning = false
             downloadBar.visibility = View.GONE
             val ok = downloadOk
             val skipped = downloadSkipped
             val fail = downloadFail
             val errMsg = downloadLastErr
-            if (!downloadCancelled && ok + skipped + fail > 0) {
+            if (ok + skipped + fail > 0) {
                 val parts = ArrayList<String>()
                 if (ok > 0) parts.add(tr("成功 $ok 首", "$ok downloaded"))
                 if (skipped > 0) parts.add(tr("已存在 $skipped 首", "$skipped existing"))
@@ -4661,18 +4677,14 @@ class PlayerActivity : Activity() {
                 val base = if (parts.size == 1 && skipped == 1) tr("该曲目已存在", "Track already exists") else tr("下载完成：${parts.joinToString("，")}", "Download finished: ${parts.joinToString(", ")}")
                 toast(if (fail > 0 && ok == 0 && errMsg.isNotEmpty()) "$base ($errMsg)" else base, isError = fail > 0 && ok == 0)
             }
-            if (ok > 0) {
-                loadedTabs.remove("library")
-                localDirs = emptyList()
-                localDirCounts = emptyMap()
-                loadLocalPage(reset = true)
-            }
+            if (ok > 0) refreshLibraryAfterDownload()
             return
         }
         downloadRunning = true
         val track = downloadQueue.removeFirst()
         val remain = downloadQueue.size + 1
         val quality = playerService?.engine?.audioQuality ?: AudioQuality.HIGH
+        slowNoticeOverlay.visibility = View.GONE
         downloadBar.visibility = View.VISIBLE
         downloadStatusTv.text = if (remain > 1) tr("$remain 下载中：${track.title}", "$remain Downloading: ${track.title}") else tr("下载中：${track.title}", "Downloading: ${track.title}")
         runIo {
@@ -4683,16 +4695,19 @@ class PlayerActivity : Activity() {
                     android.media.MediaScannerConnection.scanFile(this, arrayOf(absFile), null, null)
                 }
                 main.post {
+                    if (seq != downloadSeq) {
+                        if (!res.skipped) refreshLibraryAfterDownload()
+                        return@post
+                    }
                     if (res.skipped) downloadSkipped++ else downloadOk++
-                    processNextDownload()
+                    processNextDownload(seq)
                 }
             } catch (e: Throwable) {
                 main.post {
-                    if (!downloadCancelled) {
-                        downloadFail++
-                        downloadLastErr = e.message.orEmpty()
-                    }
-                    processNextDownload()
+                    if (seq != downloadSeq) return@post
+                    downloadFail++
+                    downloadLastErr = e.message.orEmpty()
+                    processNextDownload(seq)
                 }
             }
         }
@@ -4960,7 +4975,7 @@ class PlayerActivity : Activity() {
             @Suppress("DEPRECATION")
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_PICK_MUSIC_DIR)
         } catch (_: Throwable) {
-            showInputDialog(tr("选择本机音乐目录", "Choose Local Music Folder"), message = tr("输入本机音乐目录路径", "Enter local music folder path"), hint = "/storage/emulated/0/Music", initial = MuzikoConfig.getMusicDir(this), singleLine = true) { applyMusicDir(it) }
+            showInputDialog(tr("选择目录", "Choose Folder"), message = tr("输入本机音乐目录路径", "Enter local music folder path"), hint = "/storage/emulated/0/Music", initial = MuzikoConfig.getMusicDir(this), singleLine = true) { applyMusicDir(it) }
         }
     }
 

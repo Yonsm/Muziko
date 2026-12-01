@@ -87,7 +87,7 @@ class PlaybackEngine(context: Context) {
         private set
 
     /** 在线曲目取直链与请求头：由服务层解析，支持 fresh / proxy 两级回退。 */
-    var resolveUrlProvider: ((TrackItem, AudioQuality, Boolean, Boolean) -> ResolvedPlayback)? = null
+    var resolveUrlProvider: ((TrackItem, AudioQuality, Boolean, Boolean, TrackItem?) -> ResolvedPlayback)? = null
     var resumePositionProvider: ((TrackItem) -> Int)? = null
 
     private var activeTrack: TrackItem? = null
@@ -615,34 +615,48 @@ class PlaybackEngine(context: Context) {
         isBuffering = true
         isPlaying = false
         notifyState()
+        armStallWatchdog(seq)
 
         val resolver = resolveUrlProvider ?: run {
+            clearStallWatchdog()
             handleFailure(seq, tr("未获取到播放地址", "Failed to resolve playback URL"))
             return
         }
         val quality = audioQuality
         val fresh = stage >= 1
         val proxy = stage >= 2 || forceProxy
+        val nextTrack = if (stage == 0) peekNextOnlineTrack() else null
         urlExecutor.execute {
-            val resolved = runCatching { resolver(track, quality, fresh, proxy) }.getOrNull()
+            val result = runCatching { resolver(track, quality, fresh, proxy, nextTrack) }
+            val resolved = result.getOrNull()
+            val errMsg = result.exceptionOrNull()?.message.orEmpty()
             val targetUrl = resolved?.url?.ifEmpty { null }
             val headers = resolved?.headers ?: emptyMap()
             mainHandler.post {
                 if (seq != playSeq || userPaused || !hasAudioFocus) {
                     if (seq == playSeq) {
+                        clearStallWatchdog()
                         isBuffering = false
                         isPlaying = false
                         notifyState()
                     }
                     return@post
                 }
+                clearStallWatchdog()
                 if (targetUrl == null) {
-                    handleFailure(seq, tr("未获取到播放地址", "Failed to resolve playback URL"))
+                    handleFailure(seq, errMsg.ifEmpty { tr("未获取到播放地址", "Failed to resolve playback URL") })
                     return@post
                 }
                 startMediaPlayer(seq, track, targetUrl, headers, effectiveResumeMs)
             }
         }
+    }
+
+    private fun peekNextOnlineTrack(): TrackItem? {
+        if (queue.size < 2 || currentIndex < 0 || playMode == PlayMode.SINGLE || playMode == PlayMode.SHUFFLE) return null
+        val idx = if (currentIndex + 1 < queue.size) currentIndex + 1 else if (playMode == PlayMode.LIST) 0 else -1
+        val t = queue.getOrNull(idx) ?: return null
+        return if (t.kind == "online" && t.source.isNotEmpty() && t.rid.isNotEmpty()) t else null
     }
 
     private fun startMediaPlayer(seq: Int, track: TrackItem, targetUrl: String, headers: Map<String, String>, effectiveResumeMs: Int) {

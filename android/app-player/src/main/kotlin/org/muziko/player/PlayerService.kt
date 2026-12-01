@@ -72,8 +72,8 @@ class PlayerService : Service() {
         super.onCreate()
         userStore = UserStore.get(this)
         engine = PlaybackEngine(this)
-        engine.resolveUrlProvider = { track, quality, fresh, proxy ->
-            apiClient.resolvePlayUrl(track, quality, fresh, proxy)
+        engine.resolveUrlProvider = { track, quality, fresh, proxy, next ->
+            apiClient.resolvePlayUrl(track, quality, fresh, proxy, next)
         }
         engine.resumePositionProvider = { track ->
             val sec = userStore.getProgressSec(track.key)

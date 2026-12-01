@@ -332,7 +332,8 @@ class MuzikoClient {
         track: TrackItem,
         quality: AudioQuality,
         fresh: Boolean = false,
-        proxy: Boolean = false
+        proxy: Boolean = false,
+        next: TrackItem? = null
     ): ResolvedPlayback {
         val obj = call("url", JSONObject().apply {
             put("kind", track.kind)
@@ -346,6 +347,10 @@ class MuzikoClient {
             put("proxyHeaders", true)
             if (fresh) put("fresh", true)
             if (proxy) put("proxy", true)
+            if (next != null) put("next", JSONObject().apply {
+                put("kind", next.kind); put("source", next.source); put("rid", next.rid)
+                put("quality", quality.value); put("title", next.title); put("artist", next.artist)
+            })
         })
         val headersObj = obj.optJSONObject("headers")
         val headers = if (headersObj != null) {
@@ -375,6 +380,10 @@ class MuzikoClient {
             size = obj.optLong("size", 0L),
             skipped = obj.optBoolean("skipped", false)
         )
+    }
+
+    fun cancelDownloads() {
+        runCatching { call("cancel_downloads") }
     }
 
     private fun parseVips(obj: JSONObject): List<VIPStatus> {
