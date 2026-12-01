@@ -1465,6 +1465,7 @@
   }
   .about-brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
   .about-mark { width: 34px; height: 34px; border-radius: 10px; }
+  .about-title-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
   .about-name { font-size: 18px; font-weight: 720; white-space: nowrap; flex-shrink: 0; }
   .about-tagline { font-size: 12.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .about-kv .theme-dots { padding: 4px 10px; box-shadow: none; background: var(--card); }
@@ -1644,7 +1645,7 @@
       </div>
     </div>
     <form class="bar" id="localFilterForm">
-      <div class="source-seg"><button type="button" class="src-btn" id="localDirBtn" aria-label="目录筛选" data-en-aria="Filter by folder"><span>全部</span><svg aria-hidden="true" class="ico ico-sm menu-chev" width="12" height="12"><use href="#i-chev-d"/></svg></button></div>
+      <div class="source-seg"><button type="button" class="src-btn" id="localDirBtn" aria-label="目录筛选" data-en-aria="Filter by folder"><span data-en="All">全部</span><svg aria-hidden="true" class="ico ico-sm menu-chev" width="12" height="12"><use href="#i-chev-d"/></svg></button></div>
       <div class="field-wrap">
         <svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>
         <input type="search" id="localFilter" autocomplete="off" placeholder="歌曲、歌手或音源" data-en-ph="Song, artist, or source">
@@ -1942,8 +1943,10 @@
     <div class="modal-head">
       <div class="about-brand">
         <span class="brand-mark about-mark" aria-hidden="true"><svg class="ico ico-fill" width="22" height="22"><use href="#i-brand"/></svg></span>
-        <span class="about-name" id="coreModalTitle" data-en="Muziko">众乐乐</span>
-        <span class="about-tagline" id="aboutTagline" data-en="One World · One Rhythm">独乐乐 · 不如众乐乐</span>
+        <div class="about-title-row">
+          <span class="about-name" id="coreModalTitle" data-en="Muziko">众乐乐</span>
+          <span class="about-tagline" id="aboutTagline" data-en="One World · One Rhythm">独乐乐 · 不如众乐乐</span>
+        </div>
       </div>
       <button type="button" class="icon-btn" id="btnCoreClose" data-close title="关闭"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-close"/></svg></button>
     </div>
@@ -2264,7 +2267,7 @@
     clearTimeout(headerBarState.t); headerBarState.t = null;
     if (on) {
       if (headerBarState.shownAt) { hdrEl.classList.add('is-loading'); return; }
-      headerBarState.t = setTimeout(() => { headerBarState.t = null; headerBarState.shownAt = Date.now(); hdrEl.classList.add('is-loading'); }, 1000);
+      headerBarState.t = setTimeout(() => { headerBarState.t = null; headerBarState.shownAt = Date.now(); hdrEl.classList.add('is-loading'); }, 2000);
     } else if (!headerBarState.shownAt) {
       hdrEl.classList.remove('is-loading');
     } else {
@@ -3398,7 +3401,8 @@
     }
   }
   const syncLocalScanBar = (on) => syncHeaderBar(!!on && state.activeTab === 'library');
-  let localDir = '', localDirs = [], localDirCounts = null;
+  let localDir = '', localDirs = [], localDirCounts = null, localDirsReady = false;
+  let hadLocalDirs = (() => { try { return localStorage.getItem('muziko_has_local_dirs') === '1'; } catch (_) { return false; } })();
   function localTracks(data) {
     return (data.tracks || []).map((t) => Object.assign(t, {
       kind: 'library',
@@ -3408,15 +3412,20 @@
   function renderLocalDirBtn() {
     const bar = document.querySelector('#panel-library .bar'), dirWrap = $('localDirBtn') && $('localDirBtn').parentElement;
     if (bar) bar.style.display = (libraryCount > 0 || !state.readOnly) ? '' : 'none';
-    if (dirWrap) dirWrap.style.display = localDirs.length ? '' : 'none';
+    const show = localDirs.length > 0 || (!localDirsReady && hadLocalDirs);
+    if (dirWrap) dirWrap.style.display = show ? '' : 'none';
     const allLabel = tr('全部', 'All') + ' (' + libraryCount + ')';
     const label = localDir ? ((localDirCounts && localDirCounts[localDir]) ? localDir + ' (' + localDirCounts[localDir] + ')' : localDir) : allLabel;
     const opts = [['', allLabel], ...(localDirs.length ? [null] : []), ...localDirs.map((d) => [d, (localDirCounts && localDirCounts[d]) ? d + ' (' + localDirCounts[d] + ')' : d])];
     renderDropBtn('localDirBtn', label, opts, localDir, (val) => { if (val !== localDir) { localDir = val; renderLocalDirBtn(); refreshLocal(); } });
+    if ($('localDirBtn')) $('localDirBtn').disabled = !localDirs.length;
   }
   function setLocalDirs(dirs, counts) {
     localDirs = dirs;
     localDirCounts = counts;
+    localDirsReady = true;
+    hadLocalDirs = dirs.length > 0;
+    try { localStorage.setItem('muziko_has_local_dirs', hadLocalDirs ? '1' : '0'); } catch (_) {}
     if (localDir && !dirs.includes(localDir)) localDir = '';
     renderLocalDirBtn();
   }
