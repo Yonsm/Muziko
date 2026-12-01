@@ -1,21 +1,41 @@
 cmake_minimum_required(VERSION 3.20)
-# 版本号单一来源：Git Tag（可通过 -DMUZIKO_VERSION=... 指定，无 Tag 兜底当前日期 YYYY.MM.DD）
+# 版本号单一来源：Git Tag（可通过 -DMUZIKO_VERSION=... 指定，HEAD 非 Tag 时为 <tag>.<count>，无 Tag 兜底 YYYY.MM.DD）
 if(NOT MUZIKO_VERSION)
   execute_process(
-    COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/.." describe --tags --abbrev=0
-    OUTPUT_VARIABLE MUZIKO_VERSION
+    COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/.." describe --tags --long --match "[0-9]*" --match "v[0-9]*" --match "V[0-9]*"
+    OUTPUT_VARIABLE _MUZIKO_DESC
     OUTPUT_STRIP_TRAILING_WHITESPACE
     ERROR_QUIET
   )
+  if(_MUZIKO_DESC MATCHES "^(.+)-([0-9]+)-g[0-9a-f]+$")
+    if(CMAKE_MATCH_2 GREATER 0)
+      set(MUZIKO_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
+    else()
+      set(MUZIKO_VERSION "${CMAKE_MATCH_1}")
+    endif()
+  endif()
 endif()
 if(NOT MUZIKO_VERSION)
   execute_process(
-    COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/.." tag --sort=-v:refname
+    COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/.." tag -l "[0-9]*" "v[0-9]*" "V[0-9]*" --sort=-v:refname
     OUTPUT_VARIABLE _MUZIKO_TAGS
     OUTPUT_STRIP_TRAILING_WHITESPACE
     ERROR_QUIET
   )
-  string(REGEX REPLACE "\r?\n.*" "" MUZIKO_VERSION "${_MUZIKO_TAGS}")
+  string(REGEX REPLACE "\r?\n.*" "" _MUZIKO_TAG "${_MUZIKO_TAGS}")
+  if(_MUZIKO_TAG)
+    execute_process(
+      COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/.." rev-list --count "${_MUZIKO_TAG}..HEAD"
+      OUTPUT_VARIABLE _MUZIKO_CNT
+      OUTPUT_STRIP_TRAILING_WHITESPACE
+      ERROR_QUIET
+    )
+    if(_MUZIKO_CNT MATCHES "^[0-9]+$" AND _MUZIKO_CNT GREATER 0)
+      set(MUZIKO_VERSION "${_MUZIKO_TAG}.${_MUZIKO_CNT}")
+    else()
+      set(MUZIKO_VERSION "${_MUZIKO_TAG}")
+    endif()
+  endif()
 endif()
 if(NOT MUZIKO_VERSION MATCHES "^[vV]?[0-9][0-9A-Za-z.+~-]*$")
   string(TIMESTAMP MUZIKO_VERSION "%Y.%m.%d")
