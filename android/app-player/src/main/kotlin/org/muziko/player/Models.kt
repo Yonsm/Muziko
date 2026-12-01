@@ -76,8 +76,7 @@ data class TrackItem(
                     codec.uppercase(),
                     if (bitrate > 0) "${bitrate}k" else ""
                 ).filter { it.isNotEmpty() }.joinToString(" ")
-                val streamKind = if (directUrl.startsWith("https://")) tr("HTTPS 直连", "HTTPS Direct") else tr("实时直播流", "Live Stream")
-                listOf(displayCategory, codecInfo, tags, streamKind).filter { it.isNotEmpty() }.joinToString(" · ")
+                listOf(displayCategory, codecInfo, tags).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { tr("网络电台", "Radio") }
             }
             "library" -> listOf(artist, album, dir).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { tr("本地曲库", "Local Library") }
             "podcast" -> listOf(artist, pubDate, duration).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { tr("精选播客", "Featured Podcast") }

@@ -1001,7 +1001,7 @@ class NowPlayingDialog(
         }
         tabQueueBtn.setTextIf(tr("队列 (${engine.queue.size})", "Queue (${engine.queue.size})"))
         titleTv.setTextIf(t?.title ?: tr("未在播放", "Not Playing"))
-        subtitleTv.setTextIf(t?.playerSubtitle ?: tr("选择曲目、播客或电台开始聆听", "Pick a track, podcast, or radio station"))
+        subtitleTv.setTextIf(t?.let { it.playerSubtitle + if (engine.isProxied) " · ${tr("代理", "Proxy")}" else "" } ?: tr("选择曲目、播客或电台开始聆听", "Pick a track, podcast, or radio station"))
 
         // 元数据标签与封面仅在曲目/音质/主题变化时重建，避免播放暂停或进度刷新触发布局抖动
         val metaSig = "$curKey|${t?.pic.orEmpty()}|${engine.audioQuality.name}|${th.id}"

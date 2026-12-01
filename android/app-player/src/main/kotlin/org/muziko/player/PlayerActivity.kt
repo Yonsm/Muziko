@@ -4218,14 +4218,14 @@ class PlayerActivity : Activity() {
         }
         val isFav = isTrackFavorited(track)
         val hasLrc = track.supportsLyrics && eng.lyrics.isNotEmpty()
-        val visualSig = "${track.key}|${track.pic}|${track.isLive}|${eng.isPlaying}|${eng.isBuffering}|$isFav|$mode|${eng.playbackSpeed}|$sleepMins|$hasLrc|${th.id}"
+        val visualSig = "${track.key}|${track.pic}|${track.isLive}|${eng.isPlaying}|${eng.isBuffering}|${eng.isProxied}|$isFav|$mode|${eng.playbackSpeed}|$sleepMins|$hasLrc|${th.id}"
         if (visualSig != lastMiniVisualSig) {
             miniPlayBtn.isEnabled = true
             miniPlayBtn.alpha = 1f
             miniPlayBtn.contentDescription = tr("播放 / 暂停", "Play / Pause")
             lastMiniVisualSig = visualSig; lastMiniPosSec = -1; lastMiniDurSec = -2
             miniTitle.text = track.title
-            miniSub.text = track.playerSubtitle
+            miniSub.text = track.playerSubtitle + if (eng.isProxied) " · ${tr("代理", "Proxy")}" else ""
             miniSub.setTextColor(th.text2)
             miniLiveBadge.visibility = if (track.isLive) View.VISIBLE else View.GONE
             miniProgressRow.visibility = if (track.isLive) View.GONE else View.VISIBLE

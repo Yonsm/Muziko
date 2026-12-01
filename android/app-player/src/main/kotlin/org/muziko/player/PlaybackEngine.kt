@@ -41,6 +41,8 @@ class PlaybackEngine(context: Context) {
         private set
     var isPlaying: Boolean = false
         private set
+    @Volatile var isProxied: Boolean = false
+        private set
     var isBuffering: Boolean = false
         private set
     var currentPositionMs: Int = 0
@@ -644,6 +646,7 @@ class PlaybackEngine(context: Context) {
     }
 
     private fun startMediaPlayer(seq: Int, track: TrackItem, targetUrl: String, headers: Map<String, String>, effectiveResumeMs: Int) {
+        isProxied = targetUrl.contains("/net/")
         val mp = MediaPlayer().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
