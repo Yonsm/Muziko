@@ -1113,9 +1113,12 @@ void MainWindow::on_paint() {
         int start = compute_lyric_start(area, lrc, nullptr, &visible_rows);
         int end = std::min(static_cast<int>(lrc.size()) - 1, start + visible_rows);
         float y = area.top + 20.0f;
+        int cur_lrc = player_.active_lyric_idx();
         for (int i = start; i <= end && y + 34.0f <= area.bottom; ++i) {
-          bool hl = (i == player_.active_lyric_idx());
-          brush->SetColor(hl ? theme_.accent : theme_.text_secondary);
+          bool hl = (i == cur_lrc);
+          D2D1_COLOR_F col = hl ? theme_.accent : theme_.text_secondary;
+          if (!hl) col.a *= (cur_lrc >= 0 && (i == cur_lrc - 1 || i == cur_lrc + 1)) ? 0.78f : 0.44f;
+          brush->SetColor(col);
           std::wstring wt = utf8_to_wide(lrc[static_cast<size_t>(i)].text);
           dc->DrawText(wt.c_str(), static_cast<UINT32>(wt.size()), btn_fmt,
                        D2D1::RectF(area.left + 20.0f, y, area.right - 20.0f, y + 34.0f), brush);
