@@ -453,7 +453,7 @@ public struct MuzikoModalHeader<Center: View>: View {
         ZStack {
             if Center.self == EmptyView.self {
                 Text(title)
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(pal.text)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)

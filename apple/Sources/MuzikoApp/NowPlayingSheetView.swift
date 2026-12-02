@@ -1464,36 +1464,41 @@ struct TrackInfoSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             MuzikoModalHeader(title: tr("曲目详情", "Track Info"), pal: pal, onClose: onClose)
             ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { idx, row in
+                        if idx > 0 { Rectangle().fill(pal.line).frame(height: 0.75) }
                         HStack(alignment: .center, spacing: 10) {
                             Text(row.label)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(pal.text3)
-                                .frame(width: 60, alignment: .leading)
-                            Text(row.value)
                                 .font(.system(size: 12.5))
+                                .foregroundStyle(pal.text3)
+                                .fixedSize()
+                            Spacer(minLength: 8)
+                            let valText = Text(row.value)
+                                .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(pal.text)
                                 .lineLimit(1)
                                 .truncationMode(row.middleTruncate ? .middle : .tail)
-                                #if !os(tvOS)
-                                .textSelection(.enabled)
-                                #endif
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                #if os(macOS)
-                                .help(row.value)
-                                #endif
+                                .frame(maxWidth: .infinity, alignment: .trailing)
                             if row.copyable {
-                                MuzikoIconBtn("doc.on.doc", pal: pal, size: 26, iconSize: 11.5, tint: pal.text3) {
-                                    copyText(row.value)
-                                }
+                                Button { copyText(row.value) } label: { valText }
+                                    .buttonStyle(.plain)
+                                    #if os(macOS)
+                                    .help(tr("点击复制：", "Click to copy: ") + row.value)
+                                    #endif
+                            } else {
+                                valText
+                                    #if os(macOS)
+                                    .help(row.value)
+                                    #endif
                             }
                         }
-                        .padding(.horizontal, 12)
-                        .frame(height: 40)
-                        .background(pal.bg, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .frame(minHeight: 36)
                     }
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+                .background(pal.bg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
                 #if os(macOS)
                 .muzikoMeasureHeight($listHeight)
                 #endif

@@ -512,15 +512,15 @@ public struct AppleVIPSheet: View {
                     authTabBar(meta: meta, tabs: subTabs)
                 } else {
                     Text(modalTitle)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(pal.text)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
                 }
             }
             .padding(.horizontal, isCompactWidth ? 16 : 22)
-            .padding(.top, isWebSubView ? 10 : 18)
-            .padding(.bottom, isWebSubView ? 8 : 12)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
             #if os(macOS)
             .muzikoMeasureHeight($headerHeight)
             #endif
@@ -565,11 +565,6 @@ public struct AppleVIPSheet: View {
         #if os(macOS)
         .muzikoSheetFrame(idealWidth: 500, idealHeight: ceil(headerHeight + max(listHeight, 400)))
         #endif
-    }
-
-    private var isWebSubView: Bool {
-        if case .web = subView { return true }
-        return false
     }
 
     @ViewBuilder
