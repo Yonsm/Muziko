@@ -614,7 +614,7 @@ struct QRDialogState {
   std::vector<uint8_t> pending_png;
   std::vector<VIPStatus> result_vips;
   VIPQRPoll pending_poll;
-  bool has_result_vips = false, done = false;
+  bool has_result_vips = false, done = false, is_failed = false;
   QRLoginOutcome outcome = QRLoginOutcome::Cancelled;
   UINT dpi = 96;
   HFONT font = nullptr;
@@ -630,7 +630,9 @@ struct QRDialogState {
 void start_qr_fetch(HWND hwnd, const std::shared_ptr<QRDialogState>& st) {
   KillTimer(hwnd, kTimerQrPoll);
   st->session_id.clear();
+  st->is_failed = false;
   SetWindowTextW(st->hwnd_status, L"正在获取二维码...");
+  InvalidateRect(st->hwnd_status, nullptr, TRUE);
   int my_gen = ++st->gen;
   std::thread([hwnd, st, pf = st->platform, my_gen]() {
     MuzikoClient cli; VIPQRStart res; std::string err;
@@ -733,9 +735,11 @@ LRESULT CALLBACK qr_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       } else if (pr.status == "expired" || pr.status == "failed") {
         KillTimer(hwnd, kTimerQrPoll);
         st->session_id.clear();
-        SetWindowTextW(st->hwnd_status, pr.status == "failed"
-            ? utf8_to_wide(pr.message.empty() ? "扫码受限，请改用输入凭据" : pr.message).c_str()
+        st->is_failed = (pr.status == "failed");
+        SetWindowTextW(st->hwnd_status, st->is_failed
+            ? utf8_to_wide(pr.message.empty() ? "扫码受限，请改用「输入凭据」登录" : pr.message).c_str()
             : L"二维码已过期，请点击刷新二维码");
+        InvalidateRect(st->hwnd_status, nullptr, TRUE);
       } else if (pr.status == "ok") {
         KillTimer(hwnd, kTimerQrPoll);
         if (pr.has_vips) { st->has_result_vips = true; st->result_vips = std::move(pr.vips); }
@@ -743,6 +747,13 @@ LRESULT CALLBACK qr_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       }
       return 0;
     }
+    case WM_CTLCOLORSTATIC:
+      if (st && st->is_failed && reinterpret_cast<HWND>(lp) == st->hwnd_status) {
+        SetTextColor(reinterpret_cast<HDC>(wp), RGB(217, 45, 32));
+        SetBkMode(reinterpret_cast<HDC>(wp), TRANSPARENT);
+        return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+      }
+      break;
     case WM_COMMAND:
       if (st && LOWORD(wp) == kIdQrRefresh) { start_qr_fetch(hwnd, st); return 0; }
       if (st && (LOWORD(wp) == kIdQrManual || LOWORD(wp) == IDCANCEL)) {

@@ -47,6 +47,8 @@ constexpr WORD kCmdClearPersonal = 5213;
 constexpr WORD kCmdClearSearchHist = 5214;
 constexpr WORD kCmdToggleProxy = 5215;
 constexpr WORD kCmdVipBase = 5230;
+constexpr WORD kCmdVipManualBase = 5264;
+constexpr WORD kCmdVipLogoutBase = 5296;
 
 constexpr WORD kCmdPodCountryBase = 5500;
 constexpr WORD kCmdPodBoardBase = 5550;
@@ -1381,9 +1383,16 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
         });
         std::wstring label = utf8_to_wide((m.name.empty() ? provider_short_name(m.id) : m.name) +
                                           (logged ? "（已登录）" : "（未登录）"));
-        UINT flags = MF_STRING | (logged ? MF_CHECKED : 0);
-        if (summary_.read_only) flags |= MF_GRAYED;
-        AppendMenuW(menu, flags, static_cast<UINT_PTR>(kCmdVipBase + i), label.c_str());
+        if (!summary_.read_only && (m.supports_qr || logged)) {
+          HMENU sub = CreatePopupMenu();
+          if (m.supports_qr) AppendMenuW(sub, MF_STRING, static_cast<UINT_PTR>(kCmdVipBase + i), L"扫码登录");
+          AppendMenuW(sub, MF_STRING, static_cast<UINT_PTR>(kCmdVipManualBase + i), L"输入凭据");
+          if (logged) AppendMenuW(sub, MF_STRING, static_cast<UINT_PTR>(kCmdVipLogoutBase + i), L"退出");
+          AppendMenuW(menu, MF_POPUP | (logged ? MF_CHECKED : 0), reinterpret_cast<UINT_PTR>(sub), label.c_str());
+        } else {
+          UINT flags = MF_STRING | (logged ? MF_CHECKED : 0) | (summary_.read_only ? MF_GRAYED : 0);
+          AppendMenuW(menu, flags, static_cast<UINT_PTR>(kCmdVipManualBase + i), label.c_str());
+        }
       }
       POINT pt{static_cast<LONG>(dip_x * d2d_.dpi() / 96.0f),
                static_cast<LONG>(44.0f * d2d_.dpi() / 96.0f)};
@@ -2686,8 +2695,21 @@ void MainWindow::on_command(WORD id) {
     return;
   }
 
-  auto prompt_platform_vip = [this](const SourceMeta& meta) {
-    if (meta.supports_qr) {
+  auto apply_platform_vip = [this](const std::string& platform, const std::string& cookie) {
+    run_bg_task([this, platform, cookie]() -> std::function<void()> {
+      MuzikoClient cli;
+      std::vector<VIPStatus> vips;
+      std::string err;
+      bool ok = cookie.empty() ? cli.delete_vip(platform, vips, err)
+                               : cli.save_vip(platform, cookie, "", vips, err);
+      return [this, ok, err, vips = std::move(vips)]() mutable {
+        if (ok) { vips_ = std::move(vips); invalidate(false); }
+        show_toast(ok ? "会员凭据配置已更新" : err, !ok);
+      };
+    });
+  };
+  auto prompt_platform_vip = [this, apply_platform_vip](const SourceMeta& meta, bool force_manual) {
+    if (!force_manual && meta.supports_qr) {
       std::vector<VIPStatus> qr_vips;
       auto outcome = dialogs::show_qr_login(hwnd_, meta, qr_vips);
       if (outcome == dialogs::QRLoginOutcome::Succeeded) {
@@ -2700,29 +2722,16 @@ void MainWindow::on_command(WORD id) {
     }
     std::string platform = meta.id;
     std::wstring label = utf8_to_wide(meta.name.empty() ? provider_short_name(meta.id) : meta.name);
-    std::string hint = (meta.manual_hint.empty() ? "粘贴会员凭据" : meta.manual_hint) + "；留空清除凭据";
+    std::string hint = (meta.manual_hint.empty() ? "粘贴会员凭据" : meta.manual_hint) + "；留空退出";
     std::string cur_cookie;
     for (const auto& v : vips_) {
       if (v.platform == platform) { cur_cookie = v.cookie; break; }
     }
     std::string cookie;
     std::wstring login_label = meta.login_url.empty() ? L"" : L"打开登录页 ↗";
-    if (dialogs::prompt_text(hwnd_, L"输入凭据 · " + label, utf8_to_wide(hint), cur_cookie, true, cookie,
-                             true, L"", login_label, utf8_to_wide(meta.login_url))) {
-      run_bg_task([this, platform, cookie]() -> std::function<void()> {
-        MuzikoClient cli;
-        std::vector<VIPStatus> vips;
-        std::string err;
-        bool ok = cookie.empty() ? cli.delete_vip(platform, vips, err)
-                                 : cli.save_vip(platform, cookie, "", vips, err);
-        return [this, ok, err, vips = std::move(vips)]() mutable {
-          if (ok) {
-            vips_ = std::move(vips);
-            invalidate(false);
-          }
-          show_toast(ok ? "会员凭据配置已更新" : err, !ok);
-        };
-      });
+    if (dialogs::prompt_text(hwnd_, label, utf8_to_wide(hint), cur_cookie, true, cookie,
+                             true, L"", login_label, utf8_to_wide(meta.login_url), L"保存", L"退出")) {
+      apply_platform_vip(platform, cookie);
     }
   };
 
@@ -2870,10 +2879,18 @@ void MainWindow::on_command(WORD id) {
       }
       break;
     default:
-      if (!summary_.read_only && id >= kCmdVipBase && id < kCmdVipBase + 32) {
+      if (!summary_.read_only) {
         auto vip_sources = summary_.vip_sources();
-        size_t v_idx = static_cast<size_t>(id - kCmdVipBase);
-        if (v_idx < vip_sources.size()) prompt_platform_vip(vip_sources[v_idx]);
+        if (id >= kCmdVipBase && id < kCmdVipBase + 32) {
+          size_t v_idx = static_cast<size_t>(id - kCmdVipBase);
+          if (v_idx < vip_sources.size()) prompt_platform_vip(vip_sources[v_idx], false);
+        } else if (id >= kCmdVipManualBase && id < kCmdVipManualBase + 32) {
+          size_t v_idx = static_cast<size_t>(id - kCmdVipManualBase);
+          if (v_idx < vip_sources.size()) prompt_platform_vip(vip_sources[v_idx], true);
+        } else if (id >= kCmdVipLogoutBase && id < kCmdVipLogoutBase + 32) {
+          size_t v_idx = static_cast<size_t>(id - kCmdVipLogoutBase);
+          if (v_idx < vip_sources.size()) apply_platform_vip(vip_sources[v_idx].id, "");
+        }
       }
       break;
   }
