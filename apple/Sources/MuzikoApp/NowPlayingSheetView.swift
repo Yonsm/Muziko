@@ -12,19 +12,14 @@ import UIKit
 public struct NowPlayingSheetView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
-    @EnvironmentObject private var timeState: PlaybackTimeState
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var selectedPanel: Int
     @State private var showLyricsInCover: Bool
-    @State private var isDraggingSlider: Bool = false
-    @State private var dragTime: TimeInterval = 0
     @State private var addToPlaylistTrack: TrackItem? = nil
     @State private var trackInfoTarget: TrackItem? = nil
     @State private var deletingTrack: TrackItem? = nil
-    @State private var lrcPauseAutoUntil: Date = .distantPast
-    @State private var hoveredLyricID: Int? = nil
     @State private var draggingQueueIndex: Int? = nil
     @State private var dragTargetIndex: Int? = nil
     @State private var dragOffsetY: CGFloat = 0
@@ -206,7 +201,7 @@ public struct NowPlayingSheetView: View {
             let wideFallback = HStack(alignment: .center, spacing: 28) {
                 npLeftColumn(coverSize: wideCover, showVolume: showVol, lyricsInCover: false)
                     .frame(width: min(340, max(270, size.width * 0.44)))
-                lyricsPanel(centered: false)
+                NowPlayingLyricsPanel(pal: pal, centered: false)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .padding(.horizontal, 24)
@@ -220,7 +215,7 @@ public struct NowPlayingSheetView: View {
                         .frame(maxWidth: 360, maxHeight: .infinity)
                         .padding(.horizontal, 16)
                 } secondary: {
-                    lyricsPanel(centered: false)
+                    NowPlayingLyricsPanel(pal: pal, centered: false)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(.horizontal, 12)
                 }
@@ -253,7 +248,7 @@ public struct NowPlayingSheetView: View {
     private func coverLyricsStage(coverSize: CGFloat, lyricsInCover: Bool, onToggleLyrics: (() -> Void)? = nil) -> some View {
         ZStack {
             if lyricsInCover {
-                lyricsPanel(centered: true, onBackgroundTap: onToggleLyrics)
+                NowPlayingLyricsPanel(pal: pal, centered: true, onBackgroundTap: onToggleLyrics)
             } else {
                 let art = largeArtwork(size: coverSize)
                 #if !os(tvOS)
@@ -274,7 +269,7 @@ public struct NowPlayingSheetView: View {
         VStack(spacing: 0) {
             trackHeaderBlock
                 .padding(.top, topPad)
-            progressSection
+            NowPlayingProgressSection(pal: pal)
                 .padding(.top, 8)
             transportControls
                 .padding(.top, 6)
@@ -425,79 +420,6 @@ public struct NowPlayingSheetView: View {
         return Array(tags.prefix(3))
     }
 
-    // MARK: - Progress Bar (.np-prog)
-
-    private var progressSection: some View {
-        let isLive = player.currentTrack?.isLive ?? false
-        let hasDuration = timeState.duration > 0
-        let maxDur = hasDuration ? timeState.duration : 1
-        let shownTime = isDraggingSlider ? dragTime : timeState.currentTime
-        let sliderValue = hasDuration ? min(max(shownTime, 0), maxDur) : 0
-
-        return VStack(spacing: 4) {
-            if isLive {
-                HStack(spacing: 6) {
-                    Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text(tr("LIVE 实时直播", "LIVE"))
-                        .font(.system(size: 12, weight: .semibold))
-                    Spacer()
-                }
-                .foregroundStyle(pal.accent)
-                .frame(height: 28)
-            } else {
-                #if os(tvOS)
-                ProgressView(value: sliderValue, total: maxDur)
-                    .tint(pal.accent)
-                HStack(spacing: 20) {
-                    Text(AppState.formatTime(shownTime))
-                    Spacer()
-                    Button { player.seek(to: max(0, timeState.currentTime - 15)) } label: {
-                        Label(tr("后退 15s", "-15s"), systemImage: "gobackward.15")
-                            .font(.caption)
-                    }
-                    Button { player.seek(to: min(maxDur, timeState.currentTime + 15)) } label: {
-                        Label(tr("快进 15s", "+15s"), systemImage: "goforward.15")
-                            .font(.caption)
-                    }
-                    Spacer()
-                    Text(AppState.formatTime(timeState.duration))
-                }
-                .font(.system(size: 11.5).monospacedDigit())
-                .foregroundStyle(pal.text3)
-                #else
-                Slider(
-                    value: Binding(
-                        get: { sliderValue },
-                        set: { val in
-                            isDraggingSlider = true
-                            dragTime = val
-                        }
-                    ),
-                    in: 0...maxDur,
-                    onEditingChanged: { editing in
-                        if !editing {
-                            if hasDuration { player.seek(to: dragTime) }
-                            isDraggingSlider = false
-                        }
-                    }
-                )
-                .controlSize(.small)
-                .tint(pal.accent)
-                .disabled(player.currentTrack == nil || !hasDuration)
-                .opacity(player.currentTrack == nil ? 0.5 : 1.0)
-
-                HStack {
-                    Text(AppState.formatTime(shownTime))
-                    Spacer()
-                    Text(AppState.formatTime(timeState.duration))
-                }
-                .font(.system(size: 11.5).monospacedDigit())
-                .foregroundStyle(pal.text3)
-                #endif
-            }
-        }
-    }
 
     // MARK: - Primary Transport Controls (.np-controls)
 
@@ -584,17 +506,25 @@ public struct NowPlayingSheetView: View {
                 state.showToast(tr("倍速 \(txt)", "Speed \(txt)"))
             }
 
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let remaining: Int = {
-                    guard let end = player.sleepTimerEndDate else { return 0 }
-                    return max(0, Int(ceil(end.timeIntervalSince(context.date))))
-                }()
-                let active = (player.sleepTimerMinutes > 0 && remaining > 0)
-                let lbl = active ? AppState.formatTime(TimeInterval(remaining)) : tr("睡眠定时", "Sleep")
+            if player.sleepTimerMinutes > 0, let end = player.sleepTimerEndDate {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let remaining = max(0, Int(ceil(end.timeIntervalSince(context.date))))
+                    let active = remaining > 0
+                    toolTileButton(
+                        symbol: "moon.zzz",
+                        label: active ? AppState.formatTime(TimeInterval(remaining)) : tr("睡眠定时", "Sleep"),
+                        active: active,
+                        helpText: tr("设置睡眠定时", "Sleep timer")
+                    ) {
+                        let mins = player.cycleSleepTimer()
+                        state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
+                    }
+                }
+            } else {
                 toolTileButton(
                     symbol: "moon.zzz",
-                    label: lbl,
-                    active: active,
+                    label: tr("睡眠定时", "Sleep"),
+                    active: false,
                     helpText: tr("设置睡眠定时", "Sleep timer")
                 ) {
                     let mins = player.cycleSleepTimer()
@@ -655,136 +585,6 @@ public struct NowPlayingSheetView: View {
         .padding(.horizontal, 2)
     }
 
-    // MARK: - Right Column: Synced Lyrics (.lrc-wrap / .lrc-empty-state)
-
-    private func lyricsPanel(centered: Bool, onBackgroundTap: (() -> Void)? = nil) -> some View {
-        let activeIdx = player.activeLyricIndex(at: timeState.currentTime)
-        return Group {
-            if player.lyrics.isEmpty {
-                #if !os(tvOS)
-                if let onBackgroundTap {
-                    lyricEmptyState
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .onTapGesture(perform: onBackgroundTap)
-                } else {
-                    lyricEmptyState
-                }
-                #else
-                lyricEmptyState
-                #endif
-            } else {
-                ScrollViewReader { proxy in
-                    ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: centered ? .center : .leading, spacing: 14) {
-                            ForEach(Array(player.lyrics.enumerated()), id: \.element.id) { idx, line in
-                                let active = (idx == activeIdx)
-                                let near = activeIdx.map { abs(idx - $0) == 1 } ?? false
-                                let hovered = (hoveredLyricID == line.id)
-                                Text(line.text)
-                                    .font(.system(size: active ? 23 : 17.5, weight: active ? .bold : .medium))
-                                    .foregroundStyle(active ? pal.text : (hovered ? pal.text2 : pal.text3))
-                                    .opacity(active ? 1.0 : (hovered ? 0.92 : (near ? 0.76 : 0.44)))
-                                    .multilineTextAlignment(centered ? .center : .leading)
-                                    .frame(maxWidth: onBackgroundTap == nil ? .infinity : nil, alignment: centered ? .center : .leading)
-                                    .padding(.vertical, 5)
-                                    .padding(.horizontal, 12)
-                                    .background(hovered && !active ? pal.line : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        lrcPauseAutoUntil = .distantPast
-                                        player.seek(to: line.time)
-                                    }
-                                    #if os(macOS)
-                                    .onHover { inside in
-                                        hoveredLyricID = inside ? line.id : (hoveredLyricID == line.id ? nil : hoveredLyricID)
-                                    }
-                                    #endif
-                                    .animation(.easeInOut(duration: 0.2), value: active)
-                                    .id(line.id)
-                            }
-                        }
-                        .padding(.top, centered ? 80 : 140)
-                        .padding(.bottom, centered ? 90 : 180)
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                        #if !os(tvOS)
-                        .onTapGesture { onBackgroundTap?() }
-                        #endif
-                    }
-                    .modifier(LyricScrollPauseModifier {
-                        lrcPauseAutoUntil = Date().addingTimeInterval(4.5)
-                    })
-                    .mask(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0.0),
-                                .init(color: .black, location: 0.12),
-                                .init(color: .black, location: 0.86),
-                                .init(color: .clear, location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .onAppear {
-                        if let i = activeIdx, i < player.lyrics.count {
-                            proxy.scrollTo(player.lyrics[i].id, anchor: .center)
-                        }
-                    }
-                    .onValueChange(of: activeIdx) { newIdx in
-                        if let i = newIdx, i < player.lyrics.count, Date() >= lrcPauseAutoUntil {
-                            withAnimation(.easeInOut(duration: 0.28)) {
-                                proxy.scrollTo(player.lyrics[i].id, anchor: .center)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private var lyricEmptyState: some View {
-        let cur = player.currentTrack
-        let (icon, title, sub): (String, String, String) = {
-            guard let cur else {
-                return ("muziko.music", tr("未在播放", "Not Playing"), tr("从曲库、发现、播客或电台挑选内容开始聆听", "Pick a track, podcast, or radio station to start"))
-            }
-            if cur.kind == "radio" {
-                let s = cur.category.isEmpty ? tr("实时音频流，无需歌词同步", "Live audio stream") : "\(cur.category) · " + tr("实时音频流，无需歌词同步", "Live audio stream")
-                return ("dot.radiowaves.left.and.right", tr("网络电台直播中", "Live Radio Stream"), s)
-            }
-            if cur.kind == "podcast" {
-                return ("mic", tr("播客收听中", "Listening to Podcast"), tr("自动记录收听进度，下次打开可断点续播", "Progress is saved automatically for resume"))
-            }
-            if !cur.album.isEmpty {
-                return ("muziko.music", tr("暂无同步歌词", "No lyrics"), tr("专辑：\(cur.album)", "Album: \(cur.album)"))
-            }
-            return ("muziko.music", tr("暂无同步歌词", "No lyrics"), tr("纯音乐或当前曲目暂未收录歌词", "Instrumental or lyrics unavailable"))
-        }()
-
-        return VStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(pal.card)
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(pal.line, lineWidth: 1))
-                MuzikoSymbolView(icon, size: 22, weight: .regular)
-                    .foregroundStyle(pal.text3)
-            }
-            .frame(width: 56, height: 56)
-
-            Text(title)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(pal.text2)
-
-            Text(sub)
-                .font(.system(size: 13))
-                .foregroundStyle(pal.text3)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 280)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
 
     // MARK: - Tab 1: 播放队列 (#sheetQueue)
 
@@ -1081,6 +881,225 @@ public struct NowPlayingSheetView: View {
             MuzikoSymbolView(track.placeholderSymbol, size: 16, weight: .medium)
                 .foregroundStyle(pal.text3)
         }
+    }
+}
+
+private struct NowPlayingProgressSection: View {
+    @EnvironmentObject private var player: PlaybackManager
+    @EnvironmentObject private var timeState: PlaybackTimeState
+    let pal: WebPalette
+    @State private var isDraggingSlider: Bool = false
+    @State private var dragTime: TimeInterval = 0
+
+    var body: some View {
+        let isLive = player.currentTrack?.isLive ?? false
+        let hasDuration = timeState.duration > 0
+        let maxDur = hasDuration ? timeState.duration : 1
+        let shownTime = isDraggingSlider ? dragTime : timeState.currentTime
+        let sliderValue = hasDuration ? min(max(shownTime, 0), maxDur) : 0
+
+        VStack(spacing: 4) {
+            if isLive {
+                HStack(spacing: 6) {
+                    Image(systemName: "dot.radiowaves.left.and.right")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(tr("LIVE 实时直播", "LIVE"))
+                        .font(.system(size: 12, weight: .semibold))
+                    Spacer()
+                }
+                .foregroundStyle(pal.accent)
+                .frame(height: 28)
+            } else {
+                #if os(tvOS)
+                ProgressView(value: sliderValue, total: maxDur)
+                    .tint(pal.accent)
+                HStack(spacing: 20) {
+                    Text(AppState.formatTime(shownTime))
+                    Spacer()
+                    Button { player.seek(to: max(0, timeState.currentTime - 15)) } label: {
+                        Label(tr("后退 15s", "-15s"), systemImage: "gobackward.15")
+                            .font(.caption)
+                    }
+                    Button { player.seek(to: min(maxDur, timeState.currentTime + 15)) } label: {
+                        Label(tr("快进 15s", "+15s"), systemImage: "goforward.15")
+                            .font(.caption)
+                    }
+                    Spacer()
+                    Text(AppState.formatTime(timeState.duration))
+                }
+                .font(.system(size: 11.5).monospacedDigit())
+                .foregroundStyle(pal.text3)
+                #else
+                Slider(
+                    value: Binding(
+                        get: { sliderValue },
+                        set: { val in
+                            isDraggingSlider = true
+                            dragTime = val
+                        }
+                    ),
+                    in: 0...maxDur,
+                    onEditingChanged: { editing in
+                        if !editing {
+                            if hasDuration { player.seek(to: dragTime) }
+                            isDraggingSlider = false
+                        }
+                    }
+                )
+                .controlSize(.small)
+                .tint(pal.accent)
+                .disabled(player.currentTrack == nil || !hasDuration)
+                .opacity(player.currentTrack == nil ? 0.5 : 1.0)
+
+                HStack {
+                    Text(AppState.formatTime(shownTime))
+                    Spacer()
+                    Text(AppState.formatTime(timeState.duration))
+                }
+                .font(.system(size: 11.5).monospacedDigit())
+                .foregroundStyle(pal.text3)
+                #endif
+            }
+        }
+    }
+}
+
+private struct NowPlayingLyricsPanel: View {
+    @EnvironmentObject private var player: PlaybackManager
+    @EnvironmentObject private var timeState: PlaybackTimeState
+    let pal: WebPalette
+    let centered: Bool
+    var onBackgroundTap: (() -> Void)? = nil
+    @State private var lrcPauseAutoUntil: Date = .distantPast
+    @State private var hoveredLyricID: Int? = nil
+
+    var body: some View {
+        let activeIdx = player.activeLyricIndex(at: timeState.currentTime)
+        Group {
+            if player.lyrics.isEmpty {
+                #if !os(tvOS)
+                if let onBackgroundTap {
+                    lyricEmptyState
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: onBackgroundTap)
+                } else {
+                    lyricEmptyState
+                }
+                #else
+                lyricEmptyState
+                #endif
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(alignment: centered ? .center : .leading, spacing: 14) {
+                            ForEach(Array(player.lyrics.enumerated()), id: \.element.id) { idx, line in
+                                let active = (idx == activeIdx)
+                                let near = activeIdx.map { abs(idx - $0) == 1 } ?? false
+                                let hovered = (hoveredLyricID == line.id)
+                                Text(line.text)
+                                    .font(.system(size: active ? 23 : 17.5, weight: active ? .bold : .medium))
+                                    .foregroundStyle(active ? pal.text : (hovered ? pal.text2 : pal.text3))
+                                    .opacity(active ? 1.0 : (hovered ? 0.92 : (near ? 0.76 : 0.44)))
+                                    .multilineTextAlignment(centered ? .center : .leading)
+                                    .frame(maxWidth: onBackgroundTap == nil ? .infinity : nil, alignment: centered ? .center : .leading)
+                                    .padding(.vertical, 5)
+                                    .padding(.horizontal, 12)
+                                    .background(hovered && !active ? pal.line : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        lrcPauseAutoUntil = .distantPast
+                                        player.seek(to: line.time)
+                                    }
+                                    #if os(macOS)
+                                    .onHover { inside in
+                                        hoveredLyricID = inside ? line.id : (hoveredLyricID == line.id ? nil : hoveredLyricID)
+                                    }
+                                    #endif
+                                    .animation(.easeInOut(duration: 0.2), value: active)
+                                    .id(line.id)
+                            }
+                        }
+                        .padding(.top, centered ? 80 : 140)
+                        .padding(.bottom, centered ? 90 : 180)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                        #if !os(tvOS)
+                        .onTapGesture { onBackgroundTap?() }
+                        #endif
+                    }
+                    .modifier(LyricScrollPauseModifier {
+                        lrcPauseAutoUntil = Date().addingTimeInterval(4.5)
+                    })
+                    .mask(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: .black, location: 0.12),
+                                .init(color: .black, location: 0.86),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .onAppear {
+                        if let i = activeIdx, i < player.lyrics.count {
+                            proxy.scrollTo(player.lyrics[i].id, anchor: .center)
+                        }
+                    }
+                    .onValueChange(of: activeIdx) { newIdx in
+                        if let i = newIdx, i < player.lyrics.count, Date() >= lrcPauseAutoUntil {
+                            withAnimation(.easeInOut(duration: 0.28)) {
+                                proxy.scrollTo(player.lyrics[i].id, anchor: .center)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var lyricEmptyState: some View {
+        let cur = player.currentTrack
+        let (icon, title, sub): (String, String, String) = {
+            guard let cur else {
+                return ("muziko.music", tr("未在播放", "Not Playing"), tr("从曲库、发现、播客或电台挑选内容开始聆听", "Pick a track, podcast, or radio station to start"))
+            }
+            if cur.kind == "radio" {
+                let s = cur.category.isEmpty ? tr("实时音频流，无需歌词同步", "Live audio stream") : "\(cur.category) · " + tr("实时音频流，无需歌词同步", "Live audio stream")
+                return ("dot.radiowaves.left.and.right", tr("网络电台直播中", "Live Radio Stream"), s)
+            }
+            if cur.kind == "podcast" {
+                return ("mic", tr("播客收听中", "Listening to Podcast"), tr("自动记录收听进度，下次打开可断点续播", "Progress is saved automatically for resume"))
+            }
+            if !cur.album.isEmpty {
+                return ("muziko.music", tr("暂无同步歌词", "No lyrics"), tr("专辑：\(cur.album)", "Album: \(cur.album)"))
+            }
+            return ("muziko.music", tr("暂无同步歌词", "No lyrics"), tr("纯音乐或当前曲目暂未收录歌词", "Instrumental or lyrics unavailable"))
+        }()
+
+        return VStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(pal.card)
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(pal.line, lineWidth: 1))
+                MuzikoSymbolView(icon, size: 22, weight: .regular)
+                    .foregroundStyle(pal.text3)
+            }
+            .frame(width: 56, height: 56)
+
+            Text(title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(pal.text2)
+
+            Text(sub)
+                .font(.system(size: 13))
+                .foregroundStyle(pal.text3)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 280)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
