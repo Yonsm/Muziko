@@ -23,7 +23,6 @@ public final class AppState: ObservableObject {
     @Published public var isConnected: Bool = false
     @Published public var isLoading: Bool = true
     @Published public var isBootConnecting: Bool = false
-    @Published public var remoteOfflineError: String? = nil
     @Published public var localScanning: Bool = false
     @Published public var toastMessage: String? = nil
     @Published public var toastIsError: Bool = false
@@ -491,13 +490,6 @@ public final class AppState: ObservableObject {
         isBootConnecting = false
     }
 
-    private func noteRemoteError(_ error: Error) {
-        let msg = error.localizedDescription
-        if features.isRemote && (msg.contains("无法连接远程服务") || msg.contains("远程服务")) {
-            remoteOfflineError = msg
-        }
-    }
-
     public func refreshAll(initialTab: String? = nil) async {
         guard !embeddedCoreURL.isEmpty else {
             await startEmbeddedCoreAndConnect(musicDir: config.localMusicDir)
@@ -530,7 +522,6 @@ public final class AppState: ObservableObject {
             self.features = feat
             if !feat.remoteError.isEmpty {
                 self.isConnected = false
-                self.remoteOfflineError = feat.remoteError
                 self.connectionStatus = .unreachable(feat.remoteError)
                 self.syncStoreFavorites()
                 self.history = (try? await self.client.fetchHistory()) ?? self.history
@@ -538,7 +529,6 @@ public final class AppState: ObservableObject {
                 self.progressMap = (try? await self.client.fetchAllProgress()) ?? self.progressMap
                 return
             }
-            self.remoteOfflineError = nil
             DeviceConfig.shared.cachedFeatures = feat
             self.syncLocalScanning(feat.libraryScanning)
             self.isConnected = true
@@ -621,7 +611,6 @@ public final class AppState: ObservableObject {
         defer { endSlowConnect() }
         do {
             try await client.setRemote(url: trimmed)
-            remoteOfflineError = nil
             localTracks = []; localTotal = 0; localRawOffset = 0; localServerDirs = []; localDirCounts = [:]; selectedLocalDir = ""; localQuery = ""; localLoadingMore = false; localError = nil
             resetRemoteTabCaches()
             await CoverImageCache.shared.clearAll()
@@ -717,7 +706,6 @@ public final class AppState: ObservableObject {
                     guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
                     self.onlineLoading = false
                     self.onlineError = error.localizedDescription
-                    self.noteRemoteError(error)
                 }
             }
             if let res = fetched, seq == onlineQuerySeq {
@@ -801,7 +789,6 @@ public final class AppState: ObservableObject {
             }
             syncLocalScanning(false)
             localError = error.localizedDescription
-            noteRemoteError(error)
             if !localTracks.isEmpty { showToast(error.localizedDescription, isError: true) }
             return nil
         }
@@ -911,7 +898,6 @@ public final class AppState: ObservableObject {
                 self.onlineLoading = false
                 self.boardHasMore = false
                 self.onlineError = error.localizedDescription
-                self.noteRemoteError(error)
                 if !self.boardTracks.isEmpty { self.showToast(tr("加载榜单失败：\(error.localizedDescription)", "Failed to load chart: \(error.localizedDescription)"), isError: true) }
             }
         }
@@ -969,7 +955,6 @@ public final class AppState: ObservableObject {
                 guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
                 self.onlineLoading = false
                 self.onlineError = error.localizedDescription
-                self.noteRemoteError(error)
                 if !self.searchTracks.isEmpty { self.showToast(tr("在线搜索失败：\(error.localizedDescription)", "Search failed: \(error.localizedDescription)"), isError: true) }
             }
         }
@@ -1012,7 +997,6 @@ public final class AppState: ObservableObject {
                 guard seq == podcastListSeq, !Task.isCancelled else { return }
                 podcastLoading = false
                 podcastError = error.localizedDescription
-                noteRemoteError(error)
                 if !podcastFeeds.isEmpty { showToast(tr("加载播客失败：\(error.localizedDescription)", "Failed to load podcasts: \(error.localizedDescription)"), isError: true) }
             }
         } else {
@@ -1057,7 +1041,6 @@ public final class AppState: ObservableObject {
                 guard seq == self.podcastListSeq, !Task.isCancelled else { return }
                 self.podcastLoading = false
                 self.podcastError = error.localizedDescription
-                self.noteRemoteError(error)
                 if !self.podcastFeeds.isEmpty { self.showToast(tr("加载播客榜失败：\(error.localizedDescription)", "Failed to load podcast chart: \(error.localizedDescription)"), isError: true) }
             }
         }
@@ -1082,7 +1065,6 @@ public final class AppState: ObservableObject {
             guard seq == podcastQuerySeq, !Task.isCancelled else { return }
             podcastLoading = false
             podcastError = error.localizedDescription
-            noteRemoteError(error)
             if !podcastEpisodes.isEmpty { showToast(tr("加载播客失败：\(error.localizedDescription)", "Failed to load episodes: \(error.localizedDescription)"), isError: true) }
         }
     }
@@ -1140,7 +1122,6 @@ public final class AppState: ObservableObject {
                 guard seq == self.podcastListSeq, !Task.isCancelled else { return }
                 self.podcastLoading = false
                 self.podcastError = error.localizedDescription
-                self.noteRemoteError(error)
                 self.showToast(tr("操作失败：\(error.localizedDescription)", "Operation failed: \(error.localizedDescription)"), isError: true)
             }
         }
@@ -1190,7 +1171,6 @@ public final class AppState: ObservableObject {
                 guard seq == self.radioQuerySeq, !Task.isCancelled else { return }
                 self.radioLoading = false
                 self.radioError = error.localizedDescription
-                self.noteRemoteError(error)
                 self.showToast(tr("操作失败：\(error.localizedDescription)", "Operation failed: \(error.localizedDescription)"), isError: true)
             }
         }
@@ -1226,7 +1206,6 @@ public final class AppState: ObservableObject {
                 guard seq == radioQuerySeq, !Task.isCancelled else { return }
                 radioLoading = false
                 radioError = error.localizedDescription
-                noteRemoteError(error)
                 if !radios.isEmpty { showToast(tr("加载电台失败：\(error.localizedDescription)", "Failed to load radio: \(error.localizedDescription)"), isError: true) }
             }
         } else {
@@ -1275,7 +1254,6 @@ public final class AppState: ObservableObject {
                 guard seq == self.radioQuerySeq, !Task.isCancelled else { return }
                 self.radioLoading = false
                 self.radioError = error.localizedDescription
-                self.noteRemoteError(error)
                 if !self.radios.isEmpty { self.showToast(tr("加载电台榜单失败：\(error.localizedDescription)", "Failed to load radio chart: \(error.localizedDescription)"), isError: true) }
             }
         }
