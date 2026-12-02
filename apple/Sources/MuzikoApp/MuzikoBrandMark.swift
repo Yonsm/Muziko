@@ -431,30 +431,37 @@ public struct MuzikoModalCloseButton: View {
     }
 }
 
-/// 跨对话框统一顶栏（居中 18pt 粗体标题 + 二级左上角 38×38 返回按钮 + 右上角 38×38 关闭按钮，切换二级页零跳动）
-public struct MuzikoModalHeader: View {
+/// 跨对话框统一顶栏（居中标题或自定义居中胶囊 + 二级左上角 38×38 返回按钮 + 右上角 38×38 关闭按钮，切换二级页零跳动）
+public struct MuzikoModalHeader<Center: View>: View {
     public let title: String
     public let pal: WebPalette
     public var onBack: (() -> Void)? = nil
     public var closeDisabled: Bool = false
-    public let onClose: () -> Void
+    public var onClose: (() -> Void)? = nil
+    private let center: Center
 
-    public init(title: String, pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: @escaping () -> Void) {
+    public init(title: String = "", pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil, @ViewBuilder center: () -> Center) {
         self.title = title
         self.pal = pal
         self.onBack = onBack
         self.closeDisabled = closeDisabled
         self.onClose = onClose
+        self.center = center()
     }
 
     public var body: some View {
         ZStack {
-            Text(title)
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(pal.text)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 48)
+            if Center.self == EmptyView.self {
+                Text(title)
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(pal.text)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 48)
+            } else {
+                center
+                    .padding(.horizontal, 48)
+            }
 
             HStack(spacing: 10) {
                 if let onBack {
@@ -467,12 +474,22 @@ public struct MuzikoModalHeader: View {
                         #endif
                 }
                 Spacer(minLength: 8)
-                MuzikoModalCloseButton(pal: pal, enableEscape: onBack == nil, action: onClose)
-                    .disabled(closeDisabled)
+                if let onClose {
+                    MuzikoModalCloseButton(pal: pal, enableEscape: onBack == nil, action: onClose)
+                        .disabled(closeDisabled)
+                }
             }
         }
         .frame(minHeight: 38)
         .transaction { $0.animation = nil }
+        .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true, topPadding: 0) }
+        .zIndex(10)
+    }
+}
+
+public extension MuzikoModalHeader where Center == EmptyView {
+    init(title: String, pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil) {
+        self.init(title: title, pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose) { EmptyView() }
     }
 }
 
@@ -536,16 +553,21 @@ public struct MuzikoBtnLabel: View {
         let fill: Color = isPrimary ? pal.accent : (active ? pal.accentSoft : (hovered ? pal.cardHover : pal.card))
         let stroke: Color = isPrimary ? .clear : (active ? pal.accent.opacity(0.32) : (hovered ? pal.lineStrong : pal.line))
         let weight: Font.Weight = (isPrimary || size == .lg) ? .semibold : .medium
-        HStack(spacing: hideLabel ? 0 : 5) {
+        ZStack {
+            HStack(spacing: hideLabel ? 0 : 5) {
+                if variant == .proxy {
+                    Circle().fill(active ? pal.accent : pal.text3.opacity(0.55)).frame(width: 6, height: 6)
+                } else if let icon {
+                    MuzikoSymbolView(icon, size: isPrimary ? 14 : 15, weight: weight)
+                }
+                if !hideLabel {
+                    Text(title).font(.system(size: size.fontSize, weight: weight)).lineLimit(1)
+                }
+            }
+            .opacity(loading ? 0 : 1)
+
             if loading {
                 ProgressView().controlSize(.small).tint(fg)
-            } else if variant == .proxy {
-                Circle().fill(active ? pal.accent : pal.text3.opacity(0.55)).frame(width: 6, height: 6)
-            } else if let icon {
-                MuzikoSymbolView(icon, size: isPrimary ? 14 : 15, weight: weight)
-            }
-            if !hideLabel {
-                Text(title).font(.system(size: size.fontSize, weight: weight)).lineLimit(1)
             }
         }
         .foregroundStyle(fg)
@@ -769,6 +791,18 @@ extension View {
         return self.frame(
             width: min(idealWidth, max(320, win.width - 36)),
             height: idealHeight.map { min($0, max(360, win.height - 48)) }
+        )
+    }
+
+    func muzikoMeasureHeight(_ height: Binding<CGFloat>) -> some View {
+        self.background(
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { if geo.size.height > 1 { height.wrappedValue = geo.size.height } }
+                    .onValueChange(of: geo.size.height) { h in
+                        if h > 1, abs(h - height.wrappedValue) > 0.5 { height.wrappedValue = h }
+                    }
+            }
         )
     }
 }

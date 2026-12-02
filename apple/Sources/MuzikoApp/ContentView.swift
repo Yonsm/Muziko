@@ -1484,28 +1484,58 @@ struct MuzikoToastOverlay: View {
     @EnvironmentObject private var state: AppState
     let pal: WebPalette
     var inSheet: Bool = false
+    var topPadding: CGFloat? = nil
+    @State private var hostID = UUID()
+
+    private var resolvedTopPadding: CGFloat {
+        if let topPadding { return topPadding }
+        if inSheet { return 18 }
+        #if os(macOS)
+        return 6
+        #else
+        return 8
+        #endif
+    }
+
+    private var isActiveHost: Bool {
+        inSheet ? (state.toastHostStack.last == hostID) : state.toastHostStack.isEmpty
+    }
 
     var body: some View {
         Color.clear
             .frame(maxWidth: .infinity, maxHeight: 0)
             .overlay(alignment: .top) {
-                if (inSheet || state.toastSheetDepth == 0), let toast = state.toastMessage {
+                if isActiveHost, let toast = state.toastMessage {
                     Text(toast)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(state.toastIsError ? Color.white : pal.bg)
+                        .multilineTextAlignment(.center)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 9)
-                        .background(state.toastIsError ? pal.danger : pal.text, in: Capsule())
+                        .frame(minWidth: inSheet ? 120 : nil, minHeight: 38)
+                        .background(
+                            state.toastIsError ? pal.danger : pal.text,
+                            in: RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        )
                         .shadow(color: pal.shadowColor, radius: 12, y: 4)
-                        .padding(.top, 10)
+                        .padding(.horizontal, topPadding == 0 ? 0 : 16)
+                        .padding(.top, resolvedTopPadding)
                         .fixedSize(horizontal: false, vertical: true)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: state.toastMessage)
             .allowsHitTesting(false)
-            .onAppear { if inSheet { state.toastSheetDepth += 1 } }
-            .onDisappear { if inSheet { state.toastSheetDepth = max(0, state.toastSheetDepth - 1) } }
+            .onAppear {
+                if inSheet && !state.toastHostStack.contains(hostID) {
+                    state.toastHostStack.append(hostID)
+                }
+            }
+            .onDisappear {
+                if inSheet {
+                    state.toastHostStack.removeAll { $0 == hostID }
+                }
+            }
     }
 }
 

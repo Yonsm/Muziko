@@ -97,7 +97,7 @@ public struct NowPlayingSheetView: View {
         .onValueChange(of: player.currentTrack?.key) { _ in
             if !(player.currentTrack?.supportsLyrics ?? false) { showLyricsInCover = false }
         }
-        .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true) }
+        .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true, topPadding: 14) }
         .sheet(item: $addToPlaylistTrack) { track in
             AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
                 .environmentObject(state)
@@ -112,6 +112,7 @@ public struct NowPlayingSheetView: View {
                 onCopy: { state.showToast(tr("已复制", "Copied")) },
                 onClose: { trackInfoTarget = nil }
             )
+            .environmentObject(state)
             .preferredColorScheme(state.resolvedPreferredColorScheme)
             .tint(pal.accent)
         }
@@ -1424,6 +1425,9 @@ struct TrackInfoSheet: View {
     let onClose: () -> Void
 
     @State private var resolvedOriginURL: String = ""
+    #if os(macOS)
+    @State private var listHeight: CGFloat = 320
+    #endif
 
     private var rows: [(label: String, value: String, copyable: Bool, middleTruncate: Bool)] {
         var out: [(String, String, Bool, Bool)] = [(tr("曲目标题", "Title"), track.title, true, false)]
@@ -1515,10 +1519,10 @@ struct TrackInfoSheet: View {
                         .background(pal.bg, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                     }
                 }
+                #if os(macOS)
+                .muzikoMeasureHeight($listHeight)
+                #endif
             }
-            #if os(macOS)
-            .frame(height: min(max(40, CGFloat(rows.count) * 48 - 8), 380))
-            #endif
             HStack {
                 Spacer()
                 MuzikoBtn(tr("复制全部", "Copy All"), pal: pal, variant: .secondary, size: .md, icon: "doc.on.doc") {
@@ -1528,7 +1532,7 @@ struct TrackInfoSheet: View {
         }
         .padding(20)
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 500)
+        .muzikoSheetFrame(idealWidth: 500, idealHeight: ceil(listHeight + 142))
         .background(pal.card)
         #else
         .background(pal.card.ignoresSafeArea())

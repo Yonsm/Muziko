@@ -27,7 +27,7 @@ public final class AppState: ObservableObject {
     @Published public var localScanning: Bool = false
     @Published public var toastMessage: String? = nil
     @Published public var toastIsError: Bool = false
-    @Published public var toastSheetDepth: Int = 0
+    @Published public var toastHostStack: [UUID] = []
     @Published public var openNowPlayingTick: Int = 0
 
     @Published public var localTracks: [TrackItem] = []
@@ -427,6 +427,7 @@ public final class AppState: ObservableObject {
     }
 
     public func showToast(_ msg: String, isError: Bool = false) {
+        guard !msg.isEmpty else { return }
         toastTask?.cancel()
         toastIsError = isError
         toastMessage = msg

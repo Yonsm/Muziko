@@ -309,7 +309,6 @@ struct MainShellView: View {
         }
         .sheet(isPresented: $showVIPSheet) {
             AppleVIPSheet(onClose: { showVIPSheet = false })
-                .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true) }
                 .environmentObject(state)
                 .environmentObject(player)
         }
@@ -339,6 +338,7 @@ struct MainShellView: View {
                 onCopy: { state.showToast(tr("已复制", "Copied")) },
                 onClose: { trackInfoTarget = nil }
             )
+            .environmentObject(state)
             .preferredColorScheme(state.resolvedPreferredColorScheme)
             .tint(pal.accent)
         }
@@ -475,7 +475,7 @@ struct MainShellView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(tr("关于与设置", "About & Settings"))
+                .help(tr("偏好设置", "Settings"))
 
                 if showTagline {
                     Text(tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
