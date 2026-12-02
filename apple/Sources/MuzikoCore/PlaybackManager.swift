@@ -366,6 +366,7 @@ public final class PlaybackManager: ObservableObject {
         lastPlayRequestAt = 0
         activeMediaTrack = nil
         itemCancellables.removeAll()
+        currentPlaybackURL = ""
         player.pause()
         player.replaceCurrentItem(with: nil)
         loadedItemTrackKey = ""
@@ -677,6 +678,7 @@ public final class PlaybackManager: ObservableObject {
         player.pause()
         player.replaceCurrentItem(with: nil)
         loadedItemTrackKey = ""
+        currentPlaybackURL = ""
         loadedNetworkSig = 0
         guard canStartPlaybackNow else {
             // 系统中断期间或用户已暂停时仅更新目标曲目，不触发网络取链或抢播
@@ -691,9 +693,9 @@ public final class PlaybackManager: ObservableObject {
         waitingForNetworkRecovery = false
         isBuffering = true
         scheduleStallRecovery(timeoutSeconds: 10, message: tr("获取播放地址超时", "Timed out resolving playback URL"))
-        let quality = self.audioQuality
         let wantFresh = retryStage >= 1
         let useProxy = retryStage >= 2 || self.forceProxy || self.store.forceProxy
+        let quality: AudioQuality = (retryStage >= 2 && self.audioQuality == .lossless) ? .high : self.audioQuality
         let nextTrack = retryStage == 0 ? peekNextOnlineTrack() : nil
         resolveTask = Task { [weak self] in
             let resolvedURL: String
@@ -950,7 +952,7 @@ public final class PlaybackManager: ObservableObject {
                 return
             }
             if retryStage < 2 && !forceProxy && !store.forceProxy {
-                emitToast(tr("直连失败，正在切换代理回退...", "Direct stream failed, falling back to proxy..."))
+                emitToast(audioQuality == .lossless ? tr("直连失败，正在切换代理并临时降为高品...", "Direct failed, falling back to proxy (High)...") : tr("直连失败，正在切换代理回退...", "Direct stream failed, falling back to proxy..."))
                 playCurrent(retryStage: 2, resumeAt: resume)
                 return
             }
