@@ -3150,6 +3150,8 @@ private struct MacOSHWheelBridge: NSViewRepresentable {
         weak var sv: NSScrollView?
         var monitor: Any?
         var onSync: ((Bool, Bool) -> Void)?
+        private var lastCanLeft: Bool?
+        private var lastCanRight: Bool?
 
         private func hideScrollers(_ scrollView: NSScrollView) {
             scrollView.hasHorizontalScroller = false
@@ -3190,16 +3192,20 @@ private struct MacOSHWheelBridge: NSViewRepresentable {
         @objc private func onScrollChange() { sync() }
         func sync() {
             guard let sv, let doc = sv.documentView else { return }
-            hideScrollers(sv)
+            if sv.hasHorizontalScroller || !(sv.horizontalScroller?.isHidden ?? true) { hideScrollers(sv) }
             let maxX = doc.frame.width - sv.contentView.bounds.width
             let x = sv.contentView.bounds.origin.x
             let l = maxX > 2 && x > 2, r = maxX > 2 && x < maxX - 2
+            guard l != lastCanLeft || r != lastCanRight else { return }
+            lastCanLeft = l; lastCanRight = r
             DispatchQueue.main.async { self.onSync?(l, r) }
         }
         func detach() {
             NotificationCenter.default.removeObserver(self)
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
             sv = nil
+            lastCanLeft = nil
+            lastCanRight = nil
         }
         deinit { detach() }
     }
