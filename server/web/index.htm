@@ -507,6 +507,9 @@
     margin-bottom: 14px;
   }
   .chips-wrap .chips { margin-bottom: 0; }
+  .chips-wrap.fade-l > :is(.chips, #mineTabs) { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px); mask-image: linear-gradient(90deg, transparent, #000 28px); }
+  .chips-wrap.fade-r > :is(.chips, #mineTabs) { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .chips-wrap.fade-l.fade-r > :is(.chips, #mineTabs) { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
   .chips-arrow {
     position: absolute;
     top: 50%;
@@ -518,18 +521,24 @@
     border: 1px solid var(--line-strong);
     background: var(--card);
     color: var(--text);
-    display: none;
+    display: inline-flex;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     box-shadow: var(--shadow-sm);
-    transition: opacity 0.15s, background-color 0.15s, transform 0.12s;
+    transition: opacity 0.15s, visibility 0s linear 0.15s, background-color 0.15s, transform 0.12s;
   }
   .chips-arrow:hover { background: var(--card); }
   .chips-arrow:active { transform: translateY(-50%) scale(0.94); }
-  .chips-arrow.show { display: inline-flex; }
+  .chips-arrow.show { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
   .chips-arrow.left { left: 0; }
   .chips-arrow.right { right: 0; }
+  @media (hover: hover) {
+    .chips-wrap:not(:hover):not(:focus-within) .chips-arrow { opacity: 0; visibility: hidden; pointer-events: none; transition-delay: 0s, 0.15s, 0s, 0s; }
+  }
   .chips {
     display: flex;
     gap: 10px; min-height: 44px; box-sizing: border-box;
@@ -589,7 +598,7 @@
   .skel-line { height: 12px; border-radius: 6px; width: 58%; }
   .skel-line.sm { height: 10px; width: 34%; opacity: 0.72; }
   @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  .load-hint, .dl-bar { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 6; max-width: calc(100% - 20px); display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); color: var(--text-2); font-size: 12.5px; white-space: nowrap; }
+  .load-hint, .dl-bar { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 6; max-width: calc(100% - 20px); display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); color: var(--text-2); font-size: 12.5px; white-space: nowrap; transition: opacity 0.18s ease; }
   .dl-bar { z-index: 7; gap: 8px; padding: 5px 8px 5px 12px; background: var(--card); border: 1px solid var(--line-strong); color: var(--text); font-weight: 500; overflow: hidden; }
   .dl-bar::after { content: ''; position: absolute; left: 0; bottom: 0; width: 100%; height: 2.5px; background: var(--accent); transform-origin: left; transform: scaleX(var(--dl-pct, 0.06)); transition: transform 0.22s var(--ease); pointer-events: none; }
   .dl-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: dlSpin 0.75s linear infinite; flex-shrink: 0; }
@@ -1490,7 +1499,7 @@
   .section-head { display: none; }
   @media (hover: none) {
     :root { --btn-h-sm: 32px; }
-    #aboutShortcutsSec { display: none; }
+    #aboutShortcutsSec, .chips-arrow { display: none; }
     .about-kv .theme-dots { padding: 5px 10px; }
     .about-kv .theme-dots > * + * { margin-left: 7px; }
     .about-kv .t-dot { width: 21px; height: 21px; }
@@ -2655,6 +2664,7 @@
     document.body.classList.toggle('podcast-detail', tabName === 'podcast' && state.podcastView === 'episodes');
     mountHeaderActions(tabName);
     syncTransportStates();
+    requestAnimationFrame(() => ({ online: syncBoardArrows, podcast: syncPodcastArrows, radio: syncRadioArrows, mine: syncMineArrows }[tabName]?.()));
   }
 
   function applyOnlineSource(id) {
@@ -3557,12 +3567,15 @@
   }
 
   function arrowsFor(boxId, leftId, rightId) {
-    const box = $(boxId), lBtn = $(leftId), rBtn = $(rightId);
+    const box = $(boxId), lBtn = $(leftId), rBtn = $(rightId), wrap = box?.parentElement;
     const sync = () => {
       if (!box || !lBtn || !rBtn) return;
       const maxScroll = box.scrollWidth - box.clientWidth;
-      lBtn.classList.toggle('show', maxScroll > 8 && box.scrollLeft > 6);
-      rBtn.classList.toggle('show', maxScroll > 8 && box.scrollLeft < maxScroll - 6);
+      const l = maxScroll > 8 && box.scrollLeft > 6;
+      const r = maxScroll > 8 && box.scrollLeft < maxScroll - 6;
+      lBtn.classList.toggle('show', l);
+      rBtn.classList.toggle('show', r);
+      if (wrap) { wrap.classList.toggle('fade-l', l); wrap.classList.toggle('fade-r', r); }
     };
     return sync;
   }
