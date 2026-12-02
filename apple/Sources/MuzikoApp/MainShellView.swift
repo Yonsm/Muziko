@@ -1835,9 +1835,12 @@ struct MainShellView: View {
                             ZStack {
                                 pal.bg.ignoresSafeArea()
                                 shellScrollContent(tab: tab, winW: proxy.size.width, m: m, bottomPad: 24, sharedScroll: false)
+                                    .muzikoTabScrollMemory(selectedTab: nil, podcastInEpisodes: tab == .podcast ? podcastInEpisodes : false, isHeaderScrolled: $isHeaderScrolled)
                             }
-                            .onValueChange(of: podcastInEpisodes) { _ in
-                                if tab == .podcast { scrollProxy.scrollTo("__top__", anchor: .top) }
+                            .onValueChange(of: podcastInEpisodes) { inEpisodes in
+                                if tab == .podcast && inEpisodes {
+                                    if #unavailable(iOS 18.0) { scrollProxy.scrollTo("__top__", anchor: .top) }
+                                }
                             }
                         }
                     }
@@ -1886,7 +1889,7 @@ struct MainShellView: View {
                     pal.bg.ignoresSafeArea()
 
                     shellScrollContent(tab: selectedTab, winW: winW, m: m, bottomPad: bottomPad, sharedScroll: true)
-                        .muzikoTabScrollMemory(selectedTab: selectedTab, isHeaderScrolled: $isHeaderScrolled)
+                        .muzikoTabScrollMemory(selectedTab: selectedTab, podcastInEpisodes: podcastInEpisodes, isHeaderScrolled: $isHeaderScrolled)
 
                     floatingDock(winW: winW, isUnified: isUnifiedDock) {
                         if isHeaderScrolled {
@@ -1919,8 +1922,10 @@ struct MainShellView: View {
                         isHeaderScrolled = false
                     }
                 }
-                .onValueChange(of: podcastInEpisodes) { _ in
-                    scrollProxy.scrollTo("__top__", anchor: .top)
+                .onValueChange(of: podcastInEpisodes) { inEpisodes in
+                    if #unavailable(iOS 18.0, macOS 15.0), inEpisodes {
+                        scrollProxy.scrollTo("__top__", anchor: .top)
+                    }
                 }
             }
         }
@@ -3509,9 +3514,9 @@ private extension View {
 
 private extension View {
     @ViewBuilder
-    func muzikoTabScrollMemory(selectedTab: MuzikoTab, isHeaderScrolled: Binding<Bool>) -> some View {
+    func muzikoTabScrollMemory(selectedTab: MuzikoTab?, podcastInEpisodes: Bool, isHeaderScrolled: Binding<Bool>) -> some View {
         if #available(iOS 18.0, macOS 15.0, *) {
-            modifier(TabScrollPersistence18Modifier(selectedTab: selectedTab, isHeaderScrolled: isHeaderScrolled))
+            modifier(TabScrollPersistence18Modifier(selectedTab: selectedTab, podcastInEpisodes: podcastInEpisodes, isHeaderScrolled: isHeaderScrolled))
         } else {
             self
         }
@@ -3520,11 +3525,24 @@ private extension View {
 
 @available(iOS 18.0, macOS 15.0, *)
 private struct TabScrollPersistence18Modifier: ViewModifier {
-    let selectedTab: MuzikoTab
+    let selectedTab: MuzikoTab?
+    let podcastInEpisodes: Bool
     @Binding var isHeaderScrolled: Bool
     @State private var tabScrollY: [MuzikoTab: CGFloat] = [:]
+    @State private var podcastChannelsY: CGFloat = 0
     @State private var scrollPos = ScrollPosition(edge: .top)
     @State private var liveY: CGFloat = 0
+
+    private func restoreScrollY(_ target: CGFloat) {
+        liveY = target
+        let scrolled = target > 4
+        if isHeaderScrolled != scrolled { isHeaderScrolled = scrolled }
+        if target > 0 {
+            DispatchQueue.main.async { scrollPos.scrollTo(y: target) }
+        } else {
+            scrollPos.scrollTo(y: 0)
+        }
+    }
 
     func body(content: Content) -> some View {
         content
@@ -3541,14 +3559,15 @@ private struct TabScrollPersistence18Modifier: ViewModifier {
                 #endif
             }
             .onChange(of: selectedTab) { oldTab, newTab in
-                tabScrollY[oldTab] = liveY
-                let target = tabScrollY[newTab] ?? 0
-                liveY = target
-                if isHeaderScrolled != (target > 4) { isHeaderScrolled = target > 4 }
-                if target > 0 {
-                    DispatchQueue.main.async { scrollPos.scrollTo(y: target) }
+                if let oldTab { tabScrollY[oldTab] = liveY }
+                restoreScrollY(newTab.flatMap { tabScrollY[$0] } ?? 0)
+            }
+            .onChange(of: podcastInEpisodes) { _, inEpisodes in
+                if inEpisodes {
+                    podcastChannelsY = liveY
+                    restoreScrollY(0)
                 } else {
-                    scrollPos.scrollTo(y: 0)
+                    restoreScrollY(podcastChannelsY)
                 }
             }
     }

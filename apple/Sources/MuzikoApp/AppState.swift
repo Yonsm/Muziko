@@ -138,6 +138,7 @@ public final class AppState: ObservableObject {
     private var podcastQuerySeq: Int = 0
     private var podcastListSeq: Int = 0
     private var radioQuerySeq: Int = 0
+    private var tabTasks: [String: Task<Void, Never>] = [:]
     #if os(macOS)
     private var appearanceObservers: [NSObjectProtocol] = []
     #endif
@@ -249,7 +250,17 @@ public final class AppState: ObservableObject {
         showToast(on ? tr("已开启服务端代理（所有音频经服务端转发）", "Server proxy enabled") : tr("已关闭服务端代理（恢复直连）", "Server proxy disabled"))
     }
 
+    private func runTabTask(_ tab: String, _ work: @escaping @MainActor () async -> Void) async {
+        tabTasks[tab]?.cancel()
+        let task = Task { @MainActor in await work() }
+        tabTasks[tab] = task
+        await task.value
+        if tabTasks[tab] == task { tabTasks[tab] = nil }
+    }
+
     public func cancelTabLoading(_ tab: String) {
+        tabTasks[tab]?.cancel()
+        tabTasks[tab] = nil
         switch tab {
         case "online": onlineQuerySeq += 1; onlineLoading = false
         case "podcast": podcastListSeq += 1; podcastQuerySeq += 1; podcastLoading = false
@@ -847,21 +858,24 @@ public final class AppState: ObservableObject {
         boardLoadingMore = false
         onlineError = nil
         onlineLoading = true
-        do {
-            let res = try await client.fetchBoardTracksPage(boardID: boardID, limit: 30, offset: 0)
-            guard seq == onlineQuerySeq, !Task.isCancelled else { return }
-            onlineLoading = false
-            boardRawOffset = res.tracks.count
-            if boardTracks != res.tracks { boardTracks = res.tracks }
-            let hasMore = res.hasMore && boardRawOffset < 500
-            if boardHasMore != hasMore { boardHasMore = hasMore }
-        } catch {
-            guard seq == onlineQuerySeq, !Task.isCancelled else { return }
-            onlineLoading = false
-            boardHasMore = false
-            onlineError = error.localizedDescription
-            noteRemoteError(error)
-            if !boardTracks.isEmpty { showToast(tr("加载榜单失败：\(error.localizedDescription)", "Failed to load chart: \(error.localizedDescription)"), isError: true) }
+        await runTabTask("online") { [weak self] in
+            guard let self else { return }
+            do {
+                let res = try await self.client.fetchBoardTracksPage(boardID: boardID, limit: 30, offset: 0)
+                guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
+                self.onlineLoading = false
+                self.boardRawOffset = res.tracks.count
+                if self.boardTracks != res.tracks { self.boardTracks = res.tracks }
+                let hasMore = res.hasMore && self.boardRawOffset < 500
+                if self.boardHasMore != hasMore { self.boardHasMore = hasMore }
+            } catch {
+                guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
+                self.onlineLoading = false
+                self.boardHasMore = false
+                self.onlineError = error.localizedDescription
+                self.noteRemoteError(error)
+                if !self.boardTracks.isEmpty { self.showToast(tr("加载榜单失败：\(error.localizedDescription)", "Failed to load chart: \(error.localizedDescription)"), isError: true) }
+            }
         }
     }
 
@@ -902,21 +916,24 @@ public final class AppState: ObservableObject {
         if !wasSearch { searchTracks = [] }
         onlineError = nil
         onlineLoading = true
-        do {
-            let res = try await client.searchOnlineDetailed(query: q, source: selectedOnlineSource, limit: 25)
-            guard seq == onlineQuerySeq, !Task.isCancelled else { return }
-            onlineLoading = false
-            if searchTracks != res.tracks { searchTracks = res.tracks }
-            if !res.incompleteSources.isEmpty {
-                let names = res.incompleteSources.map { features.sourceShortName($0) }.joined(separator: "、")
-                showToast(tr("部分音源响应较慢，已展示其余结果（超时：\(names)）", "Some sources timed out (\(names)); showing remaining results"))
+        await runTabTask("online") { [weak self] in
+            guard let self else { return }
+            do {
+                let res = try await self.client.searchOnlineDetailed(query: q, source: self.selectedOnlineSource, limit: 25)
+                guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
+                self.onlineLoading = false
+                if self.searchTracks != res.tracks { self.searchTracks = res.tracks }
+                if !res.incompleteSources.isEmpty {
+                    let names = res.incompleteSources.map { self.features.sourceShortName($0) }.joined(separator: "、")
+                    self.showToast(tr("部分音源响应较慢，已展示其余结果（超时：\(names)）", "Some sources timed out (\(names)); showing remaining results"))
+                }
+            } catch {
+                guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
+                self.onlineLoading = false
+                self.onlineError = error.localizedDescription
+                self.noteRemoteError(error)
+                if !self.searchTracks.isEmpty { self.showToast(tr("在线搜索失败：\(error.localizedDescription)", "Search failed: \(error.localizedDescription)"), isError: true) }
             }
-        } catch {
-            guard seq == onlineQuerySeq, !Task.isCancelled else { return }
-            onlineLoading = false
-            onlineError = error.localizedDescription
-            noteRemoteError(error)
-            if !searchTracks.isEmpty { showToast(tr("在线搜索失败：\(error.localizedDescription)", "Search failed: \(error.localizedDescription)"), isError: true) }
         }
     }
 
@@ -981,26 +998,29 @@ public final class AppState: ObservableObject {
         podcastSearchResults = []
         podcastError = nil
         podcastLoading = true
-        do {
-            let res = try await client.fetchPodcastBoards(genre: genre, limit: 20, country: podcastCountry)
-            guard seq == podcastListSeq, !Task.isCancelled else { return }
-            podcastLoading = false
-            if !res.boards.isEmpty && podcastBoards != res.boards { podcastBoards = res.boards }
-            if podcastFeeds != res.feeds { podcastFeeds = res.feeds }
-            if autoLoadFirst {
-                if let first = res.feeds.first {
-                    await loadPodcast(first)
-                } else {
-                    selectedPodcastFeed = nil
-                    podcastEpisodes = []
+        await runTabTask("podcast") { [weak self] in
+            guard let self else { return }
+            do {
+                let res = try await self.client.fetchPodcastBoards(genre: genre, limit: 20, country: self.podcastCountry)
+                guard seq == self.podcastListSeq, !Task.isCancelled else { return }
+                self.podcastLoading = false
+                if !res.boards.isEmpty && self.podcastBoards != res.boards { self.podcastBoards = res.boards }
+                if self.podcastFeeds != res.feeds { self.podcastFeeds = res.feeds }
+                if autoLoadFirst {
+                    if let first = res.feeds.first {
+                        await self.loadPodcast(first)
+                    } else {
+                        self.selectedPodcastFeed = nil
+                        self.podcastEpisodes = []
+                    }
                 }
+            } catch {
+                guard seq == self.podcastListSeq, !Task.isCancelled else { return }
+                self.podcastLoading = false
+                self.podcastError = error.localizedDescription
+                self.noteRemoteError(error)
+                if !self.podcastFeeds.isEmpty { self.showToast(tr("加载播客榜失败：\(error.localizedDescription)", "Failed to load podcast chart: \(error.localizedDescription)"), isError: true) }
             }
-        } catch {
-            guard seq == podcastListSeq, !Task.isCancelled else { return }
-            podcastLoading = false
-            podcastError = error.localizedDescription
-            noteRemoteError(error)
-            if !podcastFeeds.isEmpty { showToast(tr("加载播客榜失败：\(error.localizedDescription)", "Failed to load podcast chart: \(error.localizedDescription)"), isError: true) }
         }
     }
 
@@ -1190,24 +1210,27 @@ public final class AppState: ObservableObject {
         radioError = nil
         radioLoading = true
         let countryParam = isRegion ? radioCountry : radioSource
-        do {
-            let res = try await client.fetchRadioBoards(id: target, limit: 0, country: countryParam)
-            guard seq == radioQuerySeq, !Task.isCancelled else { return }
-            radioLoading = false
-            if !res.boards.isEmpty {
-                if radioBoards != res.boards { radioBoards = res.boards }
-                if target.isEmpty {
-                    activeRadioBoard = res.boards[0].id
+        await runTabTask("radio") { [weak self] in
+            guard let self else { return }
+            do {
+                let res = try await self.client.fetchRadioBoards(id: target, limit: 0, country: countryParam)
+                guard seq == self.radioQuerySeq, !Task.isCancelled else { return }
+                self.radioLoading = false
+                if !res.boards.isEmpty {
+                    if self.radioBoards != res.boards { self.radioBoards = res.boards }
+                    if target.isEmpty {
+                        self.activeRadioBoard = res.boards[0].id
+                    }
                 }
+                if !res.countries.isEmpty && self.radioCountries != res.countries { self.radioCountries = res.countries }
+                if self.radios != res.stations { self.radios = res.stations }
+            } catch {
+                guard seq == self.radioQuerySeq, !Task.isCancelled else { return }
+                self.radioLoading = false
+                self.radioError = error.localizedDescription
+                self.noteRemoteError(error)
+                if !self.radios.isEmpty { self.showToast(tr("加载电台榜单失败：\(error.localizedDescription)", "Failed to load radio chart: \(error.localizedDescription)"), isError: true) }
             }
-            if !res.countries.isEmpty && radioCountries != res.countries { radioCountries = res.countries }
-            if radios != res.stations { radios = res.stations }
-        } catch {
-            guard seq == radioQuerySeq, !Task.isCancelled else { return }
-            radioLoading = false
-            radioError = error.localizedDescription
-            noteRemoteError(error)
-            if !radios.isEmpty { showToast(tr("加载电台榜单失败：\(error.localizedDescription)", "Failed to load radio chart: \(error.localizedDescription)"), isError: true) }
         }
     }
 
