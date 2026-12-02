@@ -81,6 +81,7 @@ class PlayerActivity : Activity() {
     private var aboutDialog: MuzikoCardDialog? = null
     private var vipDialog: MuzikoCardDialog? = null
     private var vipSubDialog: MuzikoCardDialog? = null
+    private var vipSubCleanup: (() -> Unit)? = null
 
     private var features = ServerFeatures()
     private var connected = false
@@ -3500,19 +3501,49 @@ class PlayerActivity : Activity() {
 
     private fun showVipSubDialog(
         content: View,
-        maxWidthDp: Int = 520,
+        maxWidthDp: Int = 440,
         widthRatio: Float = 0.92f,
         onCleanup: (() -> Unit)? = null
     ): MuzikoCardDialog {
-        vipSubDialog?.dismissImmediate()
+        vipSubCleanup?.invoke()
+        vipSubCleanup = onCleanup
+        val existing = vipSubDialog?.takeIf { it.isShowing }
+        if (existing != null) {
+            existing.replaceContent(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false)
+            return existing
+        }
         var dlgRef: MuzikoCardDialog? = null
         val dlg = showCardDialog(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false) {
-            onCleanup?.invoke()
+            vipSubCleanup?.invoke(); vipSubCleanup = null
             if (vipSubDialog === dlgRef) vipSubDialog = null
         }
         dlgRef = dlg
         vipSubDialog = dlg
         return dlg
+    }
+
+    private fun vipAuthTabs(meta: SourceMeta?, name: String, active: String): View? {
+        val m = meta ?: return null
+        val tabs = ArrayList<Triple<String, String, () -> Unit>>(3)
+        tabs.add(Triple("manual", tr("凭据", "Cookie")) { if (active != "manual") showVipEditorDialog(m.id, name) })
+        if (m.supportsWebLogin) tabs.add(Triple("web", tr("登录", "Web")) { if (active != "web") showWebLoginDialog(m, name) })
+        if (m.supportsQr) tabs.add(Triple("qr", tr("扫码", "QR")) { if (active != "qr") showQrLoginDialog(m, name) })
+        if (tabs.size <= 1) return null
+        val th = currentTheme
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = roundRect(th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
+            for ((key, label, onClick) in tabs) {
+                val on = key == active
+                addView(TextView(this@PlayerActivity).apply {
+                    text = label; textSize = 13f; gravity = Gravity.CENTER; isFocusable = true
+                    setTypeface(null, if (on) Typeface.BOLD else Typeface.NORMAL)
+                    setTextColor(if (on) th.text else th.text2)
+                    background = focusableBg(if (on) th.card else Color.TRANSPARENT, dp(999), th.accent)
+                    setPadding(dp(16), 0, dp(16), 0); setOnClickListener { onClick() }
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)))
+            }
+        }
     }
 
     private fun showVipDialog() {
@@ -3592,8 +3623,6 @@ class PlayerActivity : Activity() {
             val defaultName = meta.name.ifEmpty { TrackItem.providerName(pf) }
             val vip = vipMap[pf]
             val logged = vip?.loggedIn == true
-            val supportsQr = meta.supportsQr
-            val supportsWeb = meta.supportsWebLogin
             val pfName = vip?.name ?: defaultName
             val tint = when {
                 !logged -> th.text3
@@ -3684,14 +3713,8 @@ class PlayerActivity : Activity() {
                         if (actions.childCount > 0) leftMargin = pillGap
                     })
                 }
-                if (supportsWeb) {
-                    addVipPill(tr("登录", "Sign in")) { showWebLoginDialog(meta, pfName) }
-                }
-                if (supportsQr) {
-                    addVipPill(tr("扫码", "Scan")) { showQrLoginDialog(meta, pfName) }
-                }
-                if (!supportsWeb && !supportsQr) {
-                    addVipPill(tr("输入", "Input")) { showVipEditorDialog(pf, pfName) }
+                addVipPill(if (logged) tr("管理", "Manage") else tr("登录", "Sign in")) {
+                    showVipEditorDialog(pf, pfName)
                 }
                 if (logged) {
                     addVipPill(tr("退出", "Sign out"), destructive = true) {
@@ -3719,8 +3742,8 @@ class PlayerActivity : Activity() {
             addView(card)
         }
         val existing = vipDialog?.takeIf { it.isShowing }
-        if (existing != null) existing.replaceContent(scroll)
-        else vipDialog = showCardDialog(scroll) { vipDialog = null }
+        if (existing != null) existing.replaceContent(scroll, maxWidthDp = 440)
+        else vipDialog = showCardDialog(scroll, maxWidthDp = 440) { vipDialog = null }
     }
 
     private fun showQrLoginDialog(meta: SourceMeta, name: String) {
@@ -3736,12 +3759,16 @@ class PlayerActivity : Activity() {
             background = cardBorderBg(th.card, th.line, dp(22))
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
-        card.addView(dialogHeader(tr("扫码登录 · $name", "QR Sign-in · $name"), th, titleSizeSp = 16.5f) { vipSubDialog?.dismiss() },
+        card.addView(dialogHeader(name, th, titleSizeSp = 17f, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        vipAuthTabs(meta, name, "qr")?.let {
+            card.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(10) })
+        }
         card.addView(TextView(this).apply {
             text = tr("请使用另一台手机的对应 App 扫码登录", "Scan with the platform app on another phone")
             textSize = 12.5f
             setTextColor(th.text2)
+            gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
         val qrBox = FrameLayout(this).apply {
@@ -3769,6 +3796,7 @@ class PlayerActivity : Activity() {
             sessionId = ""
             polling = false
             if (qrIv.drawable != null) qrIv.alpha = 0.35f
+            statusTv.setTextColor(th.text2); statusTv.setTypeface(null, Typeface.NORMAL); statusTv.background = null; statusTv.setPadding(0, 0, 0, 0)
             statusTv.text = tr("正在获取二维码...", "Loading QR code...")
             runIo {
                 try {
@@ -3794,7 +3822,12 @@ class PlayerActivity : Activity() {
                                                 when (pr.status) {
                                                     "scanned" -> statusTv.text = tr("已扫码，请在手机上确认登录", "Scanned — confirm on your phone")
                                                     "expired" -> { sessionId = ""; statusTv.text = tr("二维码已过期，请点击刷新二维码", "QR code expired — tap Refresh QR") }
-                                                    "failed" -> { sessionId = ""; statusTv.text = pr.message.ifEmpty { tr("扫码受限，请改用输入凭据", "QR login blocked — use Input Cookie") } }
+                                                    "failed" -> {
+                                                        sessionId = ""
+                                                        statusTv.setTextColor(th.danger); statusTv.setTypeface(null, Typeface.BOLD)
+                                                        statusTv.background = roundRect(alphaColor(th.danger, 0.12f), dp(10)); statusTv.setPadding(dp(12), dp(8), dp(12), dp(8))
+                                                        statusTv.text = pr.message.ifEmpty { tr("扫码受限，请切换上方其他登录方式", "QR login blocked — switch to another tab above") }
+                                                    }
                                                     "ok" -> {
                                                         sessionId = ""
                                                         applyVips(pr.vips ?: vips)
@@ -3824,19 +3857,12 @@ class PlayerActivity : Activity() {
             }
         }
 
-        val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        foot.addView(dialogActionPill(tr("刷新二维码", "Refresh QR"), th.text, focusableBorderBg(th.bg, th.line, dp(18), th.accent), 12) { startQr() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
-        foot.addView(dialogActionPill(tr("输入凭据", "Input"), th.text, focusableBorderBg(th.bg, th.line, dp(18), th.accent), 12) {
-            showVipEditorDialog(meta.id, name)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
-        foot.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        foot.addView(dialogActionPill(tr("返回", "Back"), th.text2, focusableBorderBg(th.bg, th.line, dp(18), th.accent)) {
-            vipSubDialog?.dismiss()
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        foot.addView(dialogActionPill(tr("刷新二维码", "Refresh QR"), th.text, focusableBorderBg(th.bg, th.line, dp(18), th.accent), 14) { startQr() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         card.addView(foot)
 
-        showVipSubDialog(card) {
+        showVipSubDialog(card, maxWidthDp = 440) {
             alive = false
             gen++
             sessionId = ""
@@ -3875,7 +3901,10 @@ class PlayerActivity : Activity() {
             background = cardBorderBg(th.card, th.line, dp(22))
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
-        card.addView(dialogHeader(tr("网页登录 · $name", "Web Sign-in · $name"), th, titleSizeSp = 16.5f) { vipSubDialog?.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        card.addView(dialogHeader(name, th, titleSizeSp = 17f, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        vipAuthTabs(meta, name, "web")?.let {
+            card.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(8) })
+        }
 
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
@@ -4021,14 +4050,7 @@ class PlayerActivity : Activity() {
         val wvHeight = (resources.displayMetrics.heightPixels * 0.68f).toInt().coerceIn(dp(360), dp(620))
         card.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wvHeight).apply { topMargin = dp(4); bottomMargin = dp(10) })
 
-        val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        foot.addView(dialogActionPill(tr("输入凭据", "Input"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 12) {
-            showVipEditorDialog(meta.id, name)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
-        foot.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        foot.addView(dialogActionPill(tr("返回", "Back"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent)) {
-            vipSubDialog?.dismiss()
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
+        val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
         foot.addView(dialogActionPill(tr("我已登录", "Read Cookie"), th.accentFg, focusableBg(th.accent, dp(18), th.text), 15) {
             tryCapture(webViewRef?.url, manual = true)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
@@ -5320,7 +5342,10 @@ class PlayerActivity : Activity() {
             background = cardBorderBg(th.card, th.line, dp(22))
             setPadding(dp(20), dp(18), dp(20), dp(18))
         }
-        card.addView(dialogHeader(tr("输入凭据 · $name", "Input Cookie · $name"), th, bottomPadDp = 8) { vipSubDialog?.dismiss() })
+        card.addView(dialogHeader(name, th, bottomPadDp = 8, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() })
+        vipAuthTabs(meta, name, "manual")?.let {
+            card.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(10) })
+        }
 
         if (meta != null && meta.manualHint.isNotEmpty()) {
             card.addView(TextView(this).apply {
@@ -5341,6 +5366,9 @@ class PlayerActivity : Activity() {
             gravity = Gravity.TOP or Gravity.START
             minLines = 4
             maxLines = 7
+            isVerticalScrollBarEnabled = true
+            scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
+            overScrollMode = View.OVER_SCROLL_ALWAYS
             background = cardBorderBg(th.bg, th.line, dp(14))
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
@@ -5354,11 +5382,8 @@ class PlayerActivity : Activity() {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         }
         btns.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        btns.addView(dialogActionPill(tr("返回", "Back"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent)) {
-            vipSubDialog?.dismiss()
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
         var saveBtn: TextView? = null
-        saveBtn = dialogActionPill(tr("保存并生效", "Save and apply"), th.accentFg, focusableBg(th.accent, dp(18), th.text), 15) {
+        saveBtn = dialogActionPill(tr("保存", "Save"), th.accentFg, focusableBg(th.accent, dp(18), th.text), 15) {
             val cookie = input.text.toString()
             if (cookie.isEmpty()) return@dialogActionPill
             saveBtn?.isEnabled = false
@@ -5382,7 +5407,7 @@ class PlayerActivity : Activity() {
         btns.addView(saveBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         card.addView(btns)
 
-        showVipSubDialog(card) {
+        showVipSubDialog(card, maxWidthDp = 440) {
             input.clearFocus()
             (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(input.windowToken, 0)
         }

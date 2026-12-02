@@ -212,41 +212,61 @@ internal fun Activity.dialogHeader(
     subtitle: String? = null,
     titleSizeSp: Float = 17.5f,
     bottomPadDp: Int = 8,
+    onBack: (() -> Unit)? = null,
     onClose: () -> Unit
 ): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
     setPadding(0, 0, 0, dp(bottomPadDp))
-    if (leading != null) addView(leading)
-    val titleRow = LinearLayout(this@dialogHeader).apply {
-        orientation = LinearLayout.HORIZONTAL
-        isBaselineAligned = true
+    fun circleBtn(kind: MuzikoIcons.Kind, cd: String, iconDp: Int, action: () -> Unit) = ImageView(this@dialogHeader).apply {
+        scaleType = ImageView.ScaleType.CENTER
+        setImageDrawable(MuzikoIcons.drawable(kind, th.text3, dp(iconDp)))
+        contentDescription = cd
+        isFocusable = true
+        background = focusableBg(th.cardHover, dp(19), th.accent)
+        setOnClickListener { action() }
+    }
+    if (leading != null) {
+        addView(leading)
+        val titleRow = LinearLayout(this@dialogHeader).apply {
+            orientation = LinearLayout.HORIZONTAL
+            isBaselineAligned = true
+            addView(TextView(this@dialogHeader).apply {
+                text = title
+                textSize = titleSizeSp
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(th.text)
+                maxLines = 1
+            })
+            if (!subtitle.isNullOrEmpty()) {
+                addView(TextView(this@dialogHeader).apply {
+                    text = subtitle
+                    textSize = 12.5f
+                    setTextColor(th.text3)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
+            }
+        }
+        addView(titleRow, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    } else {
+        addView(
+            if (onBack != null) circleBtn(MuzikoIcons.Kind.BACK, tr("返回", "Back"), 16, onBack) else View(this@dialogHeader),
+            LinearLayout.LayoutParams(dp(38), dp(38))
+        )
         addView(TextView(this@dialogHeader).apply {
             text = title
             textSize = titleSizeSp
             setTypeface(null, Typeface.BOLD)
             setTextColor(th.text)
+            gravity = Gravity.CENTER
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            leftMargin = dp(6); rightMargin = dp(6)
         })
-        if (!subtitle.isNullOrEmpty()) {
-            addView(TextView(this@dialogHeader).apply {
-                text = subtitle
-                textSize = 12.5f
-                setTextColor(th.text3)
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
-        }
     }
-    addView(titleRow, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    addView(ImageView(this@dialogHeader).apply {
-        scaleType = ImageView.ScaleType.CENTER
-        setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.CLOSE, th.text3, dp(15)))
-        contentDescription = tr("关闭", "Close")
-        isFocusable = true
-        background = focusableBg(th.cardHover, dp(19), th.accent)
-        setOnClickListener { onClose() }
-    }, LinearLayout.LayoutParams(dp(38), dp(38)))
+    addView(circleBtn(MuzikoIcons.Kind.CLOSE, tr("关闭", "Close"), 15, onClose), LinearLayout.LayoutParams(dp(38), dp(38)))
 }
 
 private val DIALOG_ENTER_INTERP = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
