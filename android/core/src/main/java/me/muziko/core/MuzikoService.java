@@ -1,4 +1,4 @@
-package org.muziko.core;
+package me.muziko.core;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -32,9 +32,9 @@ public class MuzikoService extends Service {
     private static final int NOTIFY_ID = 8100;
     private static final int MAX_LOG_LINES = 60;
 
-    public static final String ACTION_START = "org.muziko.core.ACTION_START";
-    public static final String ACTION_RESTART = "org.muziko.core.ACTION_RESTART";
-    public static final String ACTION_STOP = "org.muziko.core.ACTION_STOP";
+    public static final String ACTION_START = "me.muziko.core.ACTION_START";
+    public static final String ACTION_RESTART = "me.muziko.core.ACTION_RESTART";
+    public static final String ACTION_STOP = "me.muziko.core.ACTION_STOP";
 
     private static final LinkedList<String> RECENT_LOGS = new LinkedList<>();
     private static final Object NATIVE_LOCK = new Object();

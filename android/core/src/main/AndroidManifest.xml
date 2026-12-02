@@ -22,12 +22,12 @@
 
     <application>
         <service
-            android:name="org.muziko.core.MuzikoService"
+            android:name="me.muziko.core.MuzikoService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <receiver
-            android:name="org.muziko.core.BootReceiver"
+            android:name="me.muziko.core.BootReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>

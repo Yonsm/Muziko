@@ -1,4 +1,4 @@
-package org.muziko.player
+package me.muziko.android
 
 import android.animation.ValueAnimator
 import android.app.Activity
@@ -49,8 +49,8 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import org.muziko.core.MuzikoConfig
-import org.muziko.core.PermissionHelper
+import me.muziko.core.MuzikoConfig
+import me.muziko.core.PermissionHelper
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit

@@ -1,4 +1,4 @@
-package org.muziko.daemon;
+package me.muziko.daemon;
 
 import android.app.Activity;
 import android.os.Bundle;
@@ -10,9 +10,9 @@ import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import org.muziko.core.MuzikoConfig;
-import org.muziko.core.MuzikoService;
-import org.muziko.core.PermissionHelper;
+import me.muziko.core.MuzikoConfig;
+import me.muziko.core.MuzikoService;
+import me.muziko.core.PermissionHelper;
 
 import java.util.List;
 

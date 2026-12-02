@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "org.muziko.core"
+    namespace = "me.muziko.core"
     compileSdk = 34
 
     defaultConfig {

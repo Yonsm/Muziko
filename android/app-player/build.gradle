@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "org.muziko.player"
+    namespace = "me.muziko.android"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "org.muziko.player"
+        applicationId = "me.muziko.android"
         minSdk = 21
         targetSdk = 34
         versionCode = rootProject.ext.muzikoVersionCode

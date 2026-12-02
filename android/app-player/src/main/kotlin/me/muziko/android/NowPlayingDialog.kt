@@ -1,4 +1,4 @@
-package org.muziko.player
+package me.muziko.android
 
 import android.app.Dialog
 import android.content.Context

@@ -1,4 +1,4 @@
-package org.muziko.player
+package me.muziko.android
 
 import android.graphics.*
 import android.graphics.drawable.Drawable

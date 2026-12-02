@@ -1,4 +1,4 @@
-package org.muziko.core;
+package me.muziko.core;
 
 import android.content.Context;
 import android.content.SharedPreferences;

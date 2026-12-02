@@ -162,7 +162,7 @@ EOF
     done
     # 安装后回读设备上的实际版本与更新时间，避免静默失败被忽略
     local line ver
-    line="$("$adb_bin" -s "$dev" shell "dumpsys package org.muziko.player" 2>/dev/null | tr -d '\r')"
+    line="$("$adb_bin" -s "$dev" shell "dumpsys package me.muziko.android" 2>/dev/null | tr -d '\r')"
     ver="$(printf '%s\n' "$line" | sed -n 's/^ *versionName=\(.*\)$/\1/p' | head -n 1)"
     if [ "$ver" = "$APP_VERSION" ]; then
       echo "    player=$ver ✓"

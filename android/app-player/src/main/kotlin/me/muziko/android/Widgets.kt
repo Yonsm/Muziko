@@ -1,4 +1,4 @@
-package org.muziko.player
+package me.muziko.android
 
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator

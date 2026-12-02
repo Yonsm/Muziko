@@ -1,4 +1,4 @@
-package org.muziko.player
+package me.muziko.android
 
 import android.content.Context
 import android.content.res.Configuration

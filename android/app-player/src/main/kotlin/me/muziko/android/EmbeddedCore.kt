@@ -1,8 +1,8 @@
-package org.muziko.player
+package me.muziko.android
 
 import android.content.Context
 import android.system.Os
-import org.muziko.core.MuzikoConfig
+import me.muziko.core.MuzikoConfig
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.locks.ReentrantLock

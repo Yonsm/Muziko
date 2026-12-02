@@ -1,4 +1,4 @@
-package org.muziko.player
+package me.muziko.android
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -393,9 +393,9 @@ class PlayerService : Service() {
     companion object {
         private const val CHANNEL_ID = "muziko_media_playback"
         private const val NOTIF_ID = 1002
-        const val ACTION_TOGGLE = "org.muziko.player.ACTION_TOGGLE"
-        const val ACTION_PREV = "org.muziko.player.ACTION_PREV"
-        const val ACTION_NEXT = "org.muziko.player.ACTION_NEXT"
-        const val ACTION_STOP = "org.muziko.player.ACTION_STOP"
+        const val ACTION_TOGGLE = "me.muziko.android.ACTION_TOGGLE"
+        const val ACTION_PREV = "me.muziko.android.ACTION_PREV"
+        const val ACTION_NEXT = "me.muziko.android.ACTION_NEXT"
+        const val ACTION_STOP = "me.muziko.android.ACTION_STOP"
     }
 }

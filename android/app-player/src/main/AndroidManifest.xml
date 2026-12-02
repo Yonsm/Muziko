@@ -23,8 +23,8 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true">
 
-        <receiver android:name="org.muziko.core.BootReceiver" tools:node="remove" />
-        <service android:name="org.muziko.core.MuzikoService" tools:node="remove" />
+        <receiver android:name="me.muziko.core.BootReceiver" tools:node="remove" />
+        <service android:name="me.muziko.core.MuzikoService" tools:node="remove" />
         <service android:name=".PlayerService" android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
         <activity

@@ -1,4 +1,4 @@
-package org.muziko.player
+package me.muziko.android
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
