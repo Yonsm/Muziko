@@ -19,11 +19,14 @@ namespace Muziko {
         private Gtk.Label qr_status;
         private Gtk.Button btn_open_login;
         private Gtk.Button btn_qr_refresh;
-        private Gtk.Button btn_qr_manual;
         private Gtk.TextView cookie_view;
         private Gtk.Button btn_back;
-        private Gtk.Button btn_close;
+        private Gtk.Box auth_tab_bar;
+        private Gtk.Button btn_tab_qr;
+        private Gtk.Button btn_tab_manual;
+        private Gtk.Box btns_box;
         private Gtk.Button btn_save;
+        private Gtk.Label list_hint;
 
         private string active_platform = "";
         private string active_login_url = "";
@@ -40,9 +43,9 @@ namespace Muziko {
             Object (
                 transient_for: parent,
                 modal: true,
-                title: "会员登录与音质"
+                title: "会员登录"
             );
-            clamp_dialog_size (this, parent, 500, 520);
+            clamp_dialog_size (this, parent, 460, 480);
             this.controller = ctrl;
             this.summary = summary;
             this.client = new MuzikoClient ();
@@ -53,22 +56,45 @@ namespace Muziko {
                 return false;
             });
 
+            // 原生 GTK4 HeaderBar：居中标题 + 左上返回（子视图显示）+ 系统右上关闭
+            var header_bar = new Gtk.HeaderBar ();
+            header_bar.show_title_buttons = true;
+            title_lbl = new Gtk.Label ("会员登录");
+            title_lbl.add_css_class ("title");
+            header_bar.title_widget = title_lbl;
+
+            btn_back = new Gtk.Button.from_icon_name ("go-previous-symbolic");
+            btn_back.tooltip_text = "返回";
+            btn_back.visible = false;
+            btn_back.clicked.connect (show_list_view);
+            header_bar.pack_start (btn_back);
+            set_titlebar (header_bar);
+
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
-            root.margin_top = 20;
+            root.margin_top = 16;
             root.margin_bottom = 20;
             root.margin_start = 22;
             root.margin_end = 22;
 
-            title_lbl = new Gtk.Label ("会员登录");
-            title_lbl.xalign = 0.0f;
-            title_lbl.add_css_class ("mz-brand-title");
-            root.append (title_lbl);
+            auth_tab_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
+            auth_tab_bar.add_css_class ("mz-seg-box");
+            auth_tab_bar.halign = Gtk.Align.CENTER;
+            auth_tab_bar.visible = false;
+            btn_tab_manual = new Gtk.Button.with_label ("凭据");
+            btn_tab_manual.add_css_class ("mz-chip");
+            btn_tab_manual.clicked.connect (() => { if (active_platform.length > 0 && !manual_box.visible) show_manual_view (active_platform); });
+            btn_tab_qr = new Gtk.Button.with_label ("扫码");
+            btn_tab_qr.add_css_class ("mz-chip");
+            btn_tab_qr.clicked.connect (() => { if (active_platform.length > 0 && !qr_box.visible) show_qr_view (active_platform); });
+            auth_tab_bar.append (btn_tab_manual);
+            auth_tab_bar.append (btn_tab_qr);
+            root.append (auth_tab_bar);
 
-            var hint = new Gtk.Label ("支持扫码或输入凭据登录各平台会员；凭据仅保存在本机");
-            hint.xalign = 0.0f;
-            hint.wrap = true;
-            hint.add_css_class ("mz-row-sub");
-            root.append (hint);
+            list_hint = new Gtk.Label ("支持扫码或输入凭据登录各平台会员；凭据仅保存在本机");
+            list_hint.xalign = 0.0f;
+            list_hint.wrap = true;
+            list_hint.add_css_class ("mz-row-sub");
+            root.append (list_hint);
 
             // 音质分段：标准 / 极高 / 无损
             q_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
@@ -89,8 +115,9 @@ namespace Muziko {
             list_scroller.child = list_box;
             root.append (list_scroller);
 
-            // 手动粘贴 Cookie 面板
+            // 手动粘贴 Cookie 面板（带垂直滚动条）
             manual_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
+            manual_box.vexpand = true;
             manual_box.visible = false;
             manual_hint = new Gtk.Label ("");
             manual_hint.xalign = 0.0f;
@@ -98,19 +125,25 @@ namespace Muziko {
             manual_hint.add_css_class ("mz-row-sub");
             cookie_view = new Gtk.TextView ();
             cookie_view.wrap_mode = Gtk.WrapMode.WORD_CHAR;
-            cookie_view.set_size_request (-1, 120);
+            var cookie_scroller = new Gtk.ScrolledWindow ();
+            cookie_scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
+            cookie_scroller.vscrollbar_policy = Gtk.PolicyType.AUTOMATIC;
+            cookie_scroller.vexpand = true;
+            cookie_scroller.set_size_request (-1, 120);
+            cookie_scroller.child = cookie_view;
             var tv_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            tv_card.vexpand = true;
             tv_card.add_css_class ("mz-card");
-            tv_card.append (cookie_view);
+            tv_card.append (cookie_scroller);
             manual_box.append (manual_hint);
             manual_box.append (tv_card);
             root.append (manual_box);
 
             // 扫码登录面板
             qr_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 10);
+            qr_box.vexpand = true;
             qr_box.visible = false;
             qr_box.halign = Gtk.Align.CENTER;
-            qr_box.vexpand = true;
             qr_box.valign = Gtk.Align.CENTER;
             qr_picture = new Gtk.Picture ();
             qr_picture.set_size_request (200, 200);
@@ -124,9 +157,10 @@ namespace Muziko {
             qr_box.append (qr_status);
             root.append (qr_box);
 
-            // 底部按钮
-            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            btns.hexpand = true;
+            // 底部按钮（仅子视图显示）
+            btns_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            btns_box.hexpand = true;
+            btns_box.visible = false;
 
             btn_open_login = new Gtk.Button.with_label ("打开登录页 ↗");
             btn_open_login.add_css_class ("mz-btn-soft");
@@ -146,44 +180,20 @@ namespace Muziko {
                 if (active_platform.length > 0) show_qr_view (active_platform);
             });
 
-            btn_qr_manual = new Gtk.Button.with_label ("输入凭据");
-            btn_qr_manual.add_css_class ("mz-btn-soft");
-            btn_qr_manual.valign = Gtk.Align.CENTER;
-            btn_qr_manual.visible = false;
-            btn_qr_manual.clicked.connect (() => {
-                if (active_platform.length > 0) show_manual_view (active_platform);
-            });
-
             var btn_spacer = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
             btn_spacer.hexpand = true;
 
-            btn_back = new Gtk.Button.with_label ("返回");
-            btn_back.add_css_class ("mz-btn-soft");
-            btn_back.valign = Gtk.Align.CENTER;
-            btn_back.visible = false;
-            btn_back.clicked.connect (show_list_view);
-
-            btn_close = new Gtk.Button.with_label ("关闭");
-            btn_close.add_css_class ("mz-btn-soft");
-            btn_close.valign = Gtk.Align.CENTER;
-            btn_close.clicked.connect (() => {
-                close ();
-            });
-
-            btn_save = new Gtk.Button.with_label ("保存并生效");
+            btn_save = new Gtk.Button.with_label ("保存");
             btn_save.add_css_class ("mz-btn-primary");
             btn_save.valign = Gtk.Align.CENTER;
             btn_save.visible = false;
             btn_save.clicked.connect (save_cookie);
 
-            btns.append (btn_open_login);
-            btns.append (btn_qr_refresh);
-            btns.append (btn_qr_manual);
-            btns.append (btn_spacer);
-            btns.append (btn_back);
-            btns.append (btn_close);
-            btns.append (btn_save);
-            root.append (btns);
+            btns_box.append (btn_open_login);
+            btns_box.append (btn_qr_refresh);
+            btns_box.append (btn_spacer);
+            btns_box.append (btn_save);
+            root.append (btns_box);
 
             child = root;
             load_vips ();
@@ -292,17 +302,10 @@ namespace Muziko {
                     var actions = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
                     actions.valign = Gtk.Align.CENTER;
 
-                    if (sm.supports_qr) {
-                        var btn_qr = new Gtk.Button.with_label ("扫码");
-                        btn_qr.add_css_class ("mz-btn-soft");
-                        btn_qr.clicked.connect (() => show_qr_view (target_p));
-                        actions.append (btn_qr);
-                    } else {
-                        var btn_auth = new Gtk.Button.with_label ("输入");
-                        btn_auth.add_css_class ("mz-btn-soft");
-                        btn_auth.clicked.connect (() => show_manual_view (target_p));
-                        actions.append (btn_auth);
-                    }
+                    var btn_auth = new Gtk.Button.with_label (logged ? "管理" : "登录");
+                    btn_auth.add_css_class ("mz-btn-soft");
+                    btn_auth.clicked.connect (() => show_manual_view (target_p));
+                    actions.append (btn_auth);
 
                     if (logged) {
                         var btn_out = new Gtk.Button.with_label ("退出");
@@ -330,19 +333,29 @@ namespace Muziko {
 
         private void set_pane (string mode) {
             bool is_list = (mode == "list"), is_qr = (mode == "qr"), is_manual = (mode == "manual");
+            var meta = active_platform.length > 0 ? summary.find_source_meta (active_platform) : null;
+            auth_tab_bar.visible = !is_list && meta != null && meta.supports_qr;
+            if (is_qr) { btn_tab_qr.add_css_class ("active"); btn_tab_manual.remove_css_class ("active"); }
+            else { btn_tab_manual.add_css_class ("active"); btn_tab_qr.remove_css_class ("active"); }
+            list_hint.visible = is_list;
             q_row.visible = is_list; list_scroller.visible = is_list;
             qr_box.visible = is_qr; manual_box.visible = is_manual;
-            btn_close.visible = is_list; btn_back.visible = !is_list;
-            btn_qr_refresh.visible = is_qr; btn_qr_manual.visible = is_qr;
+            btn_back.visible = !is_list; btns_box.visible = !is_list;
+            btn_qr_refresh.visible = is_qr;
             btn_save.visible = is_manual;
             if (!is_manual) btn_open_login.visible = false;
+        }
+
+        private void set_dialog_title (string text) {
+            this.title = text;
+            title_lbl.label = text;
         }
 
         private void show_list_view () {
             stop_qr_poll ();
             active_platform = "";
             active_login_url = "";
-            title_lbl.label = "会员登录";
+            set_dialog_title ("会员登录");
             set_pane ("list");
         }
 
@@ -352,7 +365,7 @@ namespace Muziko {
             int my_gen = ++qr_gen;
             active_platform = platform;
             active_login_url = "";
-            title_lbl.label = @"扫码登录 · $(platform_display_name (platform))";
+            set_dialog_title (platform_display_name (platform));
             set_pane ("qr");
             if (is_refresh) {
                 qr_picture.opacity = 0.35;
@@ -360,6 +373,7 @@ namespace Muziko {
                 qr_picture.set_paintable (null);
                 qr_picture.opacity = 1.0;
             }
+            qr_status.remove_css_class ("error");
             qr_status.label = "正在获取二维码...";
 
             new Thread<void> ("muziko-vip-qr-start", () => {
@@ -394,8 +408,9 @@ namespace Muziko {
                                             qr_status.label = "已扫码，请在手机上确认登录";
                                         } else if (pr.status == "expired" || pr.status == "failed") {
                                             stop_qr_poll ();
+                                            if (pr.status == "failed") qr_status.add_css_class ("error");
                                             qr_status.label = (pr.status == "failed")
-                                                ? (pr.message.length > 0 ? pr.message : "扫码受限，请改用输入凭据")
+                                                ? (pr.message.length > 0 ? pr.message : "扫码受限，请切换上方其他登录方式")
                                                 : "二维码已过期，请点击刷新二维码";
                                         } else if (pr.status == "ok") {
                                             stop_qr_poll ();
@@ -436,7 +451,7 @@ namespace Muziko {
         private void show_manual_view (string platform) {
             stop_qr_poll ();
             active_platform = platform;
-            title_lbl.label = @"输入凭据 · $(platform_display_name (platform))";
+            set_dialog_title (platform_display_name (platform));
             set_pane ("manual");
             string existing = "";
             for (int i = 0; i < current_vips.length; i++) {
@@ -474,7 +489,7 @@ namespace Muziko {
                         show_list_view ();
                         render_vips (list);
                         vips_updated (list);
-                        controller.toast_requested (@"已保存并生效：$(platform_display_name (platform))", false);
+                        controller.toast_requested (@"已保存：$(platform_display_name (platform))", false);
                         return Source.REMOVE;
                     });
                 } catch (ServiceError e) {

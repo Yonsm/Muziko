@@ -30,6 +30,7 @@ namespace Muziko {
             append (tabs_bar);
 
             var card = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
+            card.vexpand = true;
             card.add_css_class ("mz-card");
             list_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
             card.append (list_box);
