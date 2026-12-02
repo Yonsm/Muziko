@@ -5331,8 +5331,10 @@ class PlayerActivity : Activity() {
             })
         }
 
+        val curCookie = vips.firstOrNull { it.platform == platform }?.cookie.orEmpty()
         val input = EditText(this).apply {
             hint = tr("粘贴整段 Cookie 或 Copy as cURL", "Paste full Cookie or Copy as cURL")
+            if (curCookie.isNotEmpty()) setText(curCookie)
             textSize = 13.5f
             setTextColor(th.text)
             setHintTextColor(th.text3)
@@ -5347,7 +5349,7 @@ class PlayerActivity : Activity() {
         val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val loginUrl = meta?.loginUrl.orEmpty()
         if (loginUrl.isNotEmpty()) {
-            btns.addView(dialogActionPill(tr("打开登录页 ↗", "Open login ↗"), th.accent, focusableBg(th.accentSoft, dp(18), th.accent), 14) {
+            btns.addView(dialogActionPill(tr("打开登录页 ↗", "Open login ↗"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
                 openExternalUrl(loginUrl)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         }

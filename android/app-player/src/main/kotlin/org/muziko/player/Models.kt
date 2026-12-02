@@ -354,7 +354,8 @@ data class VIPStatus(
     val nickname: String = "",
     val vipLabel: String = "",
     val tokenState: String = "none",
-    val tokenReason: String = ""
+    val tokenReason: String = "",
+    val cookie: String = ""
 ) {
     val statusBadge: String
         get() = when {

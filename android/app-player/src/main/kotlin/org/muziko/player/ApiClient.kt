@@ -427,7 +427,8 @@ class MuzikoClient {
                             nickname = item.optString("nickname"),
                             vipLabel = item.optString("vipLabel"),
                             tokenState = item.optString("tokenState", if (loggedIn) "untested" else "none"),
-                            tokenReason = item.optString("tokenReason")
+                            tokenReason = item.optString("tokenReason"),
+                            cookie = item.optString("cookie")
                         )
                     )
                 }
