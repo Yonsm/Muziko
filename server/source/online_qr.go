@@ -250,13 +250,15 @@ func (r *OnlineRegistry) PollQRLogin(ctx context.Context, platform, sessionID st
 		}
 		cookie := collectSessionCookie(p, sess, strings.Join(extra, "; "))
 		if cookie == "" {
-			return nil, errors.New("已确认登录但未获取到有效凭据，请改用「输入凭据」")
+			return nil, errors.New("已确认登录但未获取到有效凭据，请切换其他登录方式")
 		}
 		return &QRPollResult{Status: "ok", Message: msg, Cookie: cookie}, nil
 	case matchAnyValue(statusVal, poll.Failed):
 		dropSession()
 		if msg == "" {
-			msg = "平台触发风控限制，请改用「输入凭据」登录"
+			msg = "平台触发风控限制，请切换其他登录方式"
+		} else {
+			msg += "，请切换其他登录方式"
 		}
 		return &QRPollResult{Status: "failed", Message: msg}, nil
 	case matchAnyValue(statusVal, poll.Scanned):
