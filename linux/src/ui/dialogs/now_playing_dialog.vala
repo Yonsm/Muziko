@@ -28,6 +28,7 @@ namespace Muziko {
         private Gtk.Box meta_tags;
         private Gtk.Button btn_download;
         private Gtk.Button btn_delete;
+        private Gtk.Button btn_info;
         private Gtk.Button btn_fav;
         private Gtk.Scale seek_scale;
         private Gtk.Box times_box;
@@ -290,6 +291,14 @@ namespace Muziko {
                 }
             });
 
+            btn_info = new Gtk.Button.from_icon_name ("dialog-information-symbolic");
+            btn_info.add_css_class ("mz-icon-btn");
+            btn_info.tooltip_text = "曲目详情与链接";
+            btn_info.clicked.connect (() => {
+                var cur = controller.current_track ();
+                if (cur != null) TrackRow.show_track_info_dialog (this, cur.copy (), controller);
+            });
+
             btn_fav = new Gtk.Button.from_icon_name ("mz-heart-symbolic");
             btn_fav.add_css_class ("mz-icon-btn");
             btn_fav.tooltip_text = "收藏";
@@ -300,6 +309,7 @@ namespace Muziko {
 
             head.append (btn_download);
             head.append (btn_delete);
+            head.append (btn_info);
             head.append (btn_fav);
             left.append (head);
 
@@ -559,6 +569,7 @@ namespace Muziko {
             times_box.visible = !is_radio;
             lbl_live.visible = is_radio;
             seek_scale.sensitive = cur != null && !is_radio && controller.duration > 0.0;
+            btn_info.sensitive = cur != null;
             btn_fav.sensitive = cur != null;
 
             clear_box (meta_tags);

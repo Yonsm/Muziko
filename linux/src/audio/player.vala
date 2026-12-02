@@ -1026,19 +1026,23 @@ namespace Muziko {
                 pending_resume = position;
             }
 
+            // 断网时先保存进度再重置管线（reset_pipeline 会清零 has_started_playback）
+            if (track.kind != "library" && !NetworkMonitor.get_default ().network_available) {
+                save_current_progress (true);
+                reset_pipeline ();
+                is_playing = false;
+                waiting_network_resume = true;
+                is_buffering = false;
+                playback_state_changed ();
+                toast_requested ("网络已断开，恢复后自动续播", true);
+                return;
+            }
+
             reset_pipeline ();
             is_playing = false;
 
             // 两级回退：在线曲目先刷新直链（stage 1），非本地曲目再切代理重试（stage 2）
             if (track.kind != "library") {
-                if (!NetworkMonitor.get_default ().network_available) {
-                    save_current_progress (true);
-                    waiting_network_resume = true;
-                    is_buffering = false;
-                    playback_state_changed ();
-                    toast_requested ("网络已断开，恢复后自动续播", true);
-                    return;
-                }
                 if (retry_stage == 0 && track.kind == "online") {
                     retry_stage = 1;
                     toast_requested ("直连失败，正在刷新播放地址…", false);
