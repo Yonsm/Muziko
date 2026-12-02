@@ -22,7 +22,7 @@ import java.util.concurrent.Executors
  */
 object ImageLoader {
     private const val FAIL_COOLDOWN_MS = 60_000L
-    private const val MAX_IMAGE_DIM = 256
+    private const val MAX_IMAGE_DIM = 160
     private const val MAX_IMAGE_DIM_HD = 640
     private const val MAX_IMAGE_BYTES = 8 * 1024 * 1024
     private val mainHandler = Handler(Looper.getMainLooper())
