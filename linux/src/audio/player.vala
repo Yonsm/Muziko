@@ -60,6 +60,8 @@ namespace Muziko {
         public signal void raise_requested ();
         public signal void quit_requested ();
         public signal void open_now_playing_requested ();
+        public signal void download_tracks_requested (GenericArray<TrackItem> tracks);
+        public signal void delete_local_requested (TrackItem track);
 
         public void update_vips (GenericArray<VIPStatus> list) {
             vips = list;

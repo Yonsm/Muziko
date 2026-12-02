@@ -856,6 +856,20 @@ namespace Muziko {
                 });
                 info.add_controller (click);
 
+                var q_item = item.copy ();
+                var q_rclick = new Gtk.GestureClick ();
+                q_rclick.button = Gdk.BUTTON_SECONDARY;
+                q_rclick.pressed.connect ((n_press, x, y) => {
+                    TrackRow.show_track_menu (
+                        row, x, y, q_item, controller,
+                        () => controller.play_index (idx),
+                        null,
+                        () => controller.remove_from_queue (idx),
+                        () => add_to_playlist_requested (q_item.copy ())
+                    );
+                });
+                row.add_controller (q_rclick);
+
                 // GTK4 原生拖拽排序（带行快照浮层与插入指示线）
                 var drag = new Gtk.DragSource ();
                 drag.actions = Gdk.DragAction.MOVE;
