@@ -1299,6 +1299,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun applySourcesReload(feat: ServerFeatures, fetchedVips: List<VIPStatus>) {
+        val prev = features
         setSearchTextSilently("")
         localQueryText = ""
         features = feat
@@ -1323,6 +1324,21 @@ class PlayerActivity : Activity() {
         }
         applyFeatureVisibility()
         toast(tr("音源配置已更新", "Sources updated"))
+        for (tab in feat.sources) {
+            val id = when (tab) {
+                "online" -> feat.onlineSources.firstOrNull { it !in prev.onlineSources }
+                "podcast" -> feat.podcastSources.firstOrNull { it !in prev.podcastSources }
+                "radio" -> feat.radioSources.firstOrNull { it !in prev.radioSources }
+                else -> null
+            } ?: continue
+            when (tab) {
+                "online" -> { selectedSource = id; userStore.setOnlineSource(id) }
+                "podcast" -> { podcastSourceMode = id; userStore.setPodcastSource(id) }
+                "radio" -> { radioSourceMode = id; userStore.setRadioSource(id) }
+            }
+            switchTab(tab)
+            break
+        }
     }
 
     private fun beginBootConnect() { syncSweepBar(true) }
