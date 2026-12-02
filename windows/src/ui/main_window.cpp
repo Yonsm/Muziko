@@ -1653,10 +1653,30 @@ void MainWindow::show_track_info(const TrackItem& t) {
   if (t.direct_url != t.url) add("直链地址", t.direct_url);
   if (t.raw_url != t.url && t.raw_url != t.direct_url) add("来源地址", t.raw_url);
   add("封面链接", t.pic);
-  std::string ignored;
-  if (dialogs::prompt_text(hwnd_, L"曲目详情", L"可自由选择复制单行，或点击「复制全部」", out, true, ignored, true, L"", L"", L"", L"复制全部", L"复制全部")) {
-    copy_to_clipboard(out);
+  auto present = [this, out, t](const std::string& origin_url) {
+    std::string body = out;
+    if (!origin_url.empty() && origin_url != t.url && origin_url != t.direct_url && origin_url != t.raw_url) {
+      if (!body.empty()) body += "\r\n";
+      body += "原始地址: " + origin_url;
+    }
+    std::string ignored;
+    if (dialogs::prompt_text(hwnd_, L"曲目详情", L"可自由选择复制单行，或点击「复制全部」", body, true, ignored, true, L"", L"", L"", L"复制全部", L"复制全部")) {
+      copy_to_clipboard(body);
+    }
+  };
+  if (is_cur && player_.is_proxied() && t.kind == "online" && !t.source.empty() && !t.rid.empty()) {
+    std::string src = t.source, rid = t.rid, qual = quality_to_raw(user_store_.quality);
+    run_bg_task([present, src, rid, qual]() -> std::function<void()> {
+      json::Value args = json::Value::object();
+      args["kind"] = "online"; args["source"] = src; args["rid"] = rid; args["quality"] = qual;
+      json::Value res; std::string err;
+      std::string origin;
+      if (MuzikoBridge::instance().invoke("url", args, res, err)) origin = res["url"].as_string();
+      return [present, origin]() { present(origin); };
+    });
+    return;
   }
+  present("");
 }
 
 void MainWindow::on_rbutton_up(float dip_x, float dip_y) {
