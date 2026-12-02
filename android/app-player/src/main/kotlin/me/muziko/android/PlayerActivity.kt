@@ -5962,8 +5962,11 @@ class PlayerActivity : Activity() {
         entries.add(DropEntry(tr("曲目详情", "Track Info"), icon = MuzikoIcons.Kind.INFO) {
             showTrackInfoDialog(item)
         })
-        val plId = activePlaylistIdForRows
-        if (plId != null) {
+        val plId = if (queuePos >= 0) null else activePlaylistIdForRows
+        if (queuePos >= 0) {
+            entries.add(DropEntry("", isDivider = true))
+            entries.add(DropEntry(tr("移出队列", "Remove from queue"), icon = MuzikoIcons.Kind.TRASH, destructive = true) { eng?.removeFromQueue(queuePos) })
+        } else if (plId != null) {
             entries.add(DropEntry("", isDivider = true))
             entries.add(DropEntry(tr("从歌单移出", "Remove from playlist"), icon = MuzikoIcons.Kind.TRASH, destructive = true) {
                 runIo {
@@ -6041,8 +6044,8 @@ class PlayerActivity : Activity() {
             background = cardBorderBg(th.bg, th.line, dp(16))
             setPadding(dp(14), dp(3), dp(14), dp(3))
         }
-        rows.forEachIndexed { idx, (lbl, value, copyable) ->
-            infoCard.addView(aboutCustomRow(lbl, th, first = idx == 0, flexibleValue = true) {
+        fun addInfoRowView(lbl: String, value: String, copyable: Boolean, first: Boolean) {
+            infoCard.addView(aboutCustomRow(lbl, th, first = first, flexibleValue = true) {
                 TextView(this@PlayerActivity).apply {
                     text = value
                     textSize = 12.5f
@@ -6058,6 +6061,7 @@ class PlayerActivity : Activity() {
                 }
             })
         }
+        rows.forEachIndexed { idx, (lbl, value, copyable) -> addInfoRowView(lbl, value, copyable, idx == 0) }
         card.addView(ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             addView(infoCard)
@@ -6068,7 +6072,24 @@ class PlayerActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         card.addView(foot)
         dlgRef = showCardDialog(card, maxWidthDp = 480)
+        if (isCur && eng?.isProxied == true && track.kind == "online" && track.source.isNotEmpty() && track.rid.isNotEmpty()) {
+            val qVal = eng.audioQuality.value
+            runIo {
+                val origin = runCatching {
+                    val args = org.json.JSONObject().put("kind", "online").put("source", track.source).put("rid", track.rid).put("quality", qVal)
+                    EmbeddedCore.invoke("url", args).optString("url", "")
+                }.getOrDefault("")
+                if (origin.isNotEmpty()) main.post {
+                    if (dlgRef?.isShowing == true && seen.add(origin)) {
+                        val lbl = tr("原始地址", "Origin")
+                        rows.add(Triple(lbl, origin, true))
+                        addInfoRowView(lbl, origin, true, false)
+                    }
+                }
+            }
+        }
     }
+
 
     private fun showPodcastFeedContextMenu(anchor: View, feed: PodcastFeed, dataIdx: Int) {
         val subbed = isPodcastSubscribed(feed.url)
