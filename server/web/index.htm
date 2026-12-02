@@ -3955,8 +3955,10 @@
     ta.style.cssText = 'position:fixed;opacity:0';
     document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (_) {} ta.remove();
   }
+  let trackInfoSeq = 0;
   function openTrackInfo(item) {
     if (!item) return;
+    const infoSeq = ++trackInfoSeq;
     const rows = [[tr('曲目标题', 'Title'), item.title || item.file || '', true]];
     if (item.artist) rows.push([tr('歌手频道', 'Artist'), item.artist, true]);
     if (item.album) rows.push([tr('所属专辑', 'Album'), item.album, true]);
@@ -3989,16 +3991,28 @@
     addUrl(tr('来源地址', 'Link'), item.rawUrl);
     addUrl(tr('封面链接', 'Cover'), item.pic);
     const box = $('trackInfoRows');
-    box.innerHTML = '';
-    rows.forEach(([lbl, val, canCopy]) => {
-      const kv = document.createElement('div'); kv.className = 'about-kv';
-      const k = document.createElement('span'); k.textContent = lbl;
-      const v = document.createElement('b'); v.textContent = val; v.title = canCopy ? tr('点击复制：', 'Click to copy: ') + val : val;
-      if (canCopy) { v.style.cursor = 'pointer'; v.onclick = () => copyText(val); }
-      kv.append(k, v); box.appendChild(kv);
-    });
+    const renderRows = () => {
+      box.innerHTML = '';
+      rows.forEach(([lbl, val, canCopy]) => {
+        const kv = document.createElement('div'); kv.className = 'about-kv';
+        const k = document.createElement('span'); k.textContent = lbl;
+        const v = document.createElement('b'); v.textContent = val; v.title = canCopy ? tr('点击复制：', 'Click to copy: ') + val : val;
+        if (canCopy) { v.style.cursor = 'pointer'; v.onclick = () => copyText(val); }
+        kv.append(k, v); box.appendChild(kv);
+      });
+    };
+    renderRows();
     $('btnTrackInfoCopyAll').onclick = () => copyText(rows.map(([l, v]) => l + ': ' + v).join('\n'));
     openOverlay($('trackInfoModal'));
+    if (proxied && item.kind === 'online' && item.source && item.rid) {
+      const modal = $('trackInfoModal');
+      rpc('url', { kind: 'online', source: item.source, rid: item.rid, quality: state.effectiveQuality || state.quality }).then((d) => {
+        if (infoSeq !== trackInfoSeq || !modal.classList.contains('open') || !d || !d.url || seen.has(d.url)) return;
+        seen.add(d.url);
+        rows.push([tr('原始地址', 'Origin'), d.url, true]);
+        renderRows();
+      }).catch(() => {});
+    }
   }
   function openTrackContextMenu(e, item, opts = {}) {
     if (!item) return;
