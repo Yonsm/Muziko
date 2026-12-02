@@ -1148,7 +1148,7 @@ public final class PlaybackManager: ObservableObject {
         }
     }
 
-    private func configureRemoteCommands() {
+    nonisolated private func configureRemoteCommands() {
         let cmd = MPRemoteCommandCenter.shared()
         cmd.playCommand.isEnabled = true
         cmd.playCommand.addTarget { [weak self] _ in
@@ -1206,7 +1206,8 @@ public final class PlaybackManager: ObservableObject {
         cmd.changePlaybackPositionCommand.isEnabled = true
         cmd.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let self, let ev = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            Task { @MainActor in self.seek(to: ev.positionTime) }
+            let pos = ev.positionTime
+            Task { @MainActor in self.seek(to: pos) }
             return .success
         }
     }
@@ -1222,7 +1223,7 @@ public final class PlaybackManager: ObservableObject {
         return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
     }
 
-    private static func makeArtwork(_ cg: CGImage) -> MPMediaItemArtwork? {
+    nonisolated private static func makeArtwork(_ cg: CGImage) -> MPMediaItemArtwork? {
         #if canImport(UIKit)
         let img = UIImage(cgImage: cg)
         return MPMediaItemArtwork(boundsSize: img.size) { _ in img }
