@@ -145,7 +145,6 @@ public struct ContentView: View {
         .background(pal.bg.ignoresSafeArea())
         .preferredColorScheme(state.resolvedPreferredColorScheme)
         #endif
-        .animation(.easeInOut(duration: 0.2), value: state.toastMessage)
         .animation(.easeInOut(duration: 0.2), value: state.isDownloading)
         .onValueChange(of: state.features.sources) { _ in
             if !activeTabs.contains(selectedTab) {
@@ -1503,6 +1502,7 @@ struct MuzikoToastOverlay: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
+            .animation(.easeInOut(duration: 0.2), value: state.toastMessage)
             .allowsHitTesting(false)
             .onAppear { if inSheet { state.toastSheetDepth += 1 } }
             .onDisappear { if inSheet { state.toastSheetDepth = max(0, state.toastSheetDepth - 1) } }

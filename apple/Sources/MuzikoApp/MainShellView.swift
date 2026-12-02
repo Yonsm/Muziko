@@ -310,7 +310,6 @@ struct MainShellView: View {
         .sheet(isPresented: $showVIPSheet) {
             AppleVIPSheet(onClose: { showVIPSheet = false })
                 .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true) }
-                .animation(.easeInOut(duration: 0.2), value: state.toastMessage)
                 .environmentObject(state)
                 .environmentObject(player)
         }

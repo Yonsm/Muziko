@@ -3,6 +3,7 @@ import AVFoundation
 import MediaPlayer
 import Combine
 import Network
+import ImageIO
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
@@ -169,7 +170,11 @@ public final class PlaybackManager: ObservableObject {
     /// 中断开始前是否处于用户希望播放的状态（含慢取链、缓冲与自动切歌中）
     private var shouldResumeAfterInterruption: Bool = false
     private var audioSessionCategoryConfigured: Bool = false
-    private var artworkCache: [String: MPMediaItemArtwork] = [:]
+    private let artworkCache: NSCache<NSString, MPMediaItemArtwork> = {
+        let c = NSCache<NSString, MPMediaItemArtwork>()
+        c.countLimit = 24
+        return c
+    }()
     private var currentArtwork: MPMediaItemArtwork?
     private var artworkTask: Task<Void, Never>?
     private var resolveTask: Task<Void, Never>?
@@ -571,6 +576,7 @@ public final class PlaybackManager: ObservableObject {
         activeMediaTrack = updated
         persistQueue(time: updated.isLive ? 0 : currentTime)
         loadNowPlayingArtwork(for: updated, sessionID: sessionID)
+        if currentArtwork != nil { updateNowPlayingInfo() }
     }
 
     public func activeLyricIndex(at time: TimeInterval) -> Int? {
@@ -1205,12 +1211,23 @@ public final class PlaybackManager: ObservableObject {
         }
     }
 
-    private static func makeArtwork(_ data: Data) -> MPMediaItemArtwork? {
+    nonisolated private static func downsampleArtwork(_ data: Data, maxPixelSize: Int = 512) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+    }
+
+    private static func makeArtwork(_ cg: CGImage) -> MPMediaItemArtwork? {
         #if canImport(UIKit)
-        guard let img = UIImage(data: data) else { return nil }
+        let img = UIImage(cgImage: cg)
         return MPMediaItemArtwork(boundsSize: img.size) { _ in img }
         #elseif canImport(AppKit)
-        guard let img = NSImage(data: data) else { return nil }
+        let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         return MPMediaItemArtwork(boundsSize: img.size) { _ in img }
         #else
         return nil
@@ -1221,12 +1238,12 @@ public final class PlaybackManager: ObservableObject {
         artworkTask?.cancel()
         let pic = track.pic
         guard !pic.isEmpty else { currentArtwork = nil; return }
-        if let cached = artworkCache[pic] { currentArtwork = cached; return }
+        if let cached = artworkCache.object(forKey: pic as NSString) { currentArtwork = cached; return }
         let isLocal = MuzikoClient.isLocalCoverURI(pic)
         let remoteURL = isLocal ? nil : URL(string: pic)
         guard isLocal || remoteURL != nil else { currentArtwork = nil; return }
         currentArtwork = nil
-        artworkTask = Task {
+        artworkTask = Task.detached(priority: .utility) { [weak self] in
             let data: Data?
             if isLocal {
                 data = await EmbeddedCoreManager.shared.readLibraryPicAsync(file: pic)
@@ -1237,12 +1254,14 @@ public final class PlaybackManager: ObservableObject {
             } else {
                 data = nil
             }
-            guard let data, !Task.isCancelled, let art = Self.makeArtwork(data) else { return }
-            if self.artworkCache.count > 40 { self.artworkCache.removeAll() }
-            self.artworkCache[pic] = art
-            if self.playSessionID == sessionID {
-                self.currentArtwork = art
-                self.updateNowPlayingInfo()
+            guard let data, !Task.isCancelled, let cg = Self.downsampleArtwork(data) else { return }
+            await MainActor.run { [weak self] in
+                guard let self, !Task.isCancelled, let art = Self.makeArtwork(cg) else { return }
+                self.artworkCache.setObject(art, forKey: pic as NSString)
+                if self.playSessionID == sessionID {
+                    self.currentArtwork = art
+                    self.updateNowPlayingInfo()
+                }
             }
         }
     }
