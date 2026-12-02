@@ -277,7 +277,7 @@ class NowPlayingDialog(
         }
         segWrap = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setPadding(dp(3), dp(3), dp(3), dp(3))
         }
         tabNowBtn = segButton(tr("播放中", "Now Playing")) {
             if (activePanel == 0 && !hasSplitLyrics && showLyricsInCover) toggleCoverLyrics(false)
@@ -286,8 +286,10 @@ class NowPlayingDialog(
         tabQueueBtn = segButton(tr("队列 (0)", "Queue (0)")) { switchPanel(1) }
         segWrap.addView(tabNowBtn)
         segWrap.addView(tabQueueBtn)
-        topBar.addView(segWrap)
-        topBar.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+        topBar.addView(View(ctx), LinearLayout.LayoutParams(dp(38), dp(38)))
+        topBar.addView(FrameLayout(ctx).apply {
+            addView(segWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6); rightMargin = dp(6) })
         closeBtn = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = tr("关闭", "Close")
@@ -1296,11 +1298,11 @@ class NowPlayingDialog(
 
     private fun segButton(label: String, onClick: () -> Unit) = TextView(ctx).apply {
         text = label
-        textSize = 13.5f
+        textSize = 14f
         gravity = Gravity.CENTER
-        minHeight = dp(34)
+        minHeight = dp(32)
         isFocusable = true
-        val padH = dp(18)
+        val padH = dp(16)
         setPadding(padH, 0, padH, 0)
         setOnClickListener { onClick() }
     }

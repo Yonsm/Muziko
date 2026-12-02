@@ -3529,12 +3529,18 @@ class PlayerActivity : Activity() {
 
     private fun showVipSubDialog(
         content: View,
-        maxWidthDp: Int = 440,
+        maxWidthDp: Int = 500,
         widthRatio: Float = 0.92f,
+        lockHeight: Boolean = true,
         onCleanup: (() -> Unit)? = null
     ): MuzikoCardDialog {
         vipSubCleanup?.invoke()
         vipSubCleanup = onCleanup
+        if (lockHeight) {
+            val maxH = (resources.displayMetrics.heightPixels - dp(48)).coerceAtLeast(dp(260))
+            val lockH = (vipDialog?.currentContent?.height ?: 0).coerceIn(minOf(dp(440), maxH), maxH)
+            content.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, lockH)
+        }
         val existing = vipSubDialog?.takeIf { it.isShowing }
         if (existing != null) {
             existing.replaceContent(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false)
@@ -3564,12 +3570,12 @@ class PlayerActivity : Activity() {
             for ((key, label, onClick) in tabs) {
                 val on = key == active
                 addView(TextView(this@PlayerActivity).apply {
-                    text = label; textSize = 13f; gravity = Gravity.CENTER; isFocusable = true
+                    text = label; textSize = 14f; gravity = Gravity.CENTER; isFocusable = true
                     setTypeface(null, if (on) Typeface.BOLD else Typeface.NORMAL)
                     setTextColor(if (on) th.text else th.text2)
                     background = focusableBg(if (on) th.card else Color.TRANSPARENT, dp(999), th.accent)
                     setPadding(dp(16), 0, dp(16), 0); setOnClickListener { onClick() }
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)))
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
             }
         }
     }
@@ -3770,8 +3776,8 @@ class PlayerActivity : Activity() {
             addView(card)
         }
         val existing = vipDialog?.takeIf { it.isShowing }
-        if (existing != null) existing.replaceContent(scroll, maxWidthDp = 440)
-        else vipDialog = showCardDialog(scroll, maxWidthDp = 440) { vipDialog = null }
+        if (existing != null) existing.replaceContent(scroll, maxWidthDp = 500)
+        else vipDialog = showCardDialog(scroll, maxWidthDp = 500) { vipDialog = null }
     }
 
     private fun showQrLoginDialog(meta: SourceMeta, name: String) {
@@ -3787,7 +3793,7 @@ class PlayerActivity : Activity() {
             background = cardBorderBg(th.card, th.line, dp(22))
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
-        card.addView(dialogHeader(name, th, centerView = vipAuthTabs(meta, name, "qr"), titleSizeSp = 17f, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() },
+        card.addView(dialogHeader(name, th, centerView = vipAuthTabs(meta, name, "qr"), onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         card.addView(TextView(this).apply {
             text = tr("请使用另一台手机的 $name 相关 App 扫码登录", "Scan with the $name app on another phone")
@@ -3796,16 +3802,27 @@ class PlayerActivity : Activity() {
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
-        val qrBox = FrameLayout(this).apply {
+        val qrBox = object : FrameLayout(this) {
+            override fun onMeasure(wSpec: Int, hSpec: Int) {
+                val aw = MeasureSpec.getSize(wSpec)
+                val ah = MeasureSpec.getSize(hSpec)
+                val side = (if (MeasureSpec.getMode(hSpec) == MeasureSpec.UNSPECIFIED) aw else minOf(aw, ah)).coerceAtMost(dp(256))
+                val exact = MeasureSpec.makeMeasureSpec(side, MeasureSpec.EXACTLY)
+                super.onMeasure(exact, exact)
+            }
+        }.apply {
             background = cardBorderBg(Color.WHITE, th.line, dp(16))
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
         }
         val qrIv = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             alpha = 0f
         }
         qrBox.addView(qrIv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        card.addView(qrBox, LinearLayout.LayoutParams(dp(228), dp(228)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(10) })
+        val qrStage = FrameLayout(this).apply {
+            addView(qrBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        }
+        card.addView(qrStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
 
         val statusTv = TextView(this).apply {
             text = tr("正在获取二维码...", "Loading QR code...")
@@ -3887,7 +3904,7 @@ class PlayerActivity : Activity() {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         card.addView(foot)
 
-        showVipSubDialog(card, maxWidthDp = 440) {
+        showVipSubDialog(card) {
             alive = false
             gen++
             sessionId = ""
@@ -3927,7 +3944,7 @@ class PlayerActivity : Activity() {
             clipToOutline = true
             setPadding(0, dp(10), 0, 0)
         }
-        card.addView(dialogHeader(name, th, centerView = vipAuthTabs(meta, name, "web"), titleSizeSp = 17f, bottomPadDp = 8, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() }.apply {
+        card.addView(dialogHeader(name, th, centerView = vipAuthTabs(meta, name, "web"), bottomPadDp = 8, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() }.apply {
             setPadding(dp(16), 0, dp(16), dp(8))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         card.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
@@ -4095,7 +4112,7 @@ class PlayerActivity : Activity() {
         }
         pollHandler.postDelayed(pollTask, 1500L)
 
-        showVipSubDialog(card, maxWidthDp = 720, widthRatio = 0.96f) {
+        showVipSubDialog(card, maxWidthDp = 720, widthRatio = 0.96f, lockHeight = false) {
             captured = true
             pollHandler.removeCallbacksAndMessages(null)
             webViewRef?.destroy()
@@ -5165,7 +5182,7 @@ class PlayerActivity : Activity() {
             background = cardBorderBg(th.card, th.line, dp(22))
             setPadding(dp(20), dp(18), dp(20), dp(18))
         }
-        card.addView(dialogHeader(tr("曲库目录暂无写入权限", "Music Folder Not Writable"), th, titleSizeSp = 17f, bottomPadDp = 8) { dlgRef?.dismiss() })
+        card.addView(dialogHeader(tr("曲库目录暂无写入权限", "Music Folder Not Writable"), th, bottomPadDp = 8) { dlgRef?.dismiss() })
         card.addView(TextView(this).apply {
             text = tr("当前目录「${currentDir.path}」受 Android 存储限制无法直接保存下载文件。\n\n你可以授予所有文件访问权限以直接保存到公共音乐目录，或切换至应用专属音乐目录（即时可写）。", "Folder \"${currentDir.path}\" is restricted by Android storage rules.\n\nGrant all-files access to save here, or switch to the app's private music folder.")
             textSize = 13.5f; setTextColor(th.text2); setPadding(0, 0, 0, dp(16))
@@ -5387,14 +5404,13 @@ class PlayerActivity : Activity() {
             setHintTextColor(th.text3)
             gravity = Gravity.TOP or Gravity.START
             minLines = 4
-            maxLines = 7
             isVerticalScrollBarEnabled = true
             scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
             overScrollMode = View.OVER_SCROLL_ALWAYS
             background = cardBorderBg(th.bg, th.line, dp(14))
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        card.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14) })
+        card.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(14) })
 
         val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val loginUrl = meta?.loginUrl.orEmpty()
@@ -5429,7 +5445,7 @@ class PlayerActivity : Activity() {
         btns.addView(saveBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         card.addView(btns)
 
-        showVipSubDialog(card, maxWidthDp = 440) {
+        showVipSubDialog(card) {
             input.clearFocus()
             (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(input.windowToken, 0)
         }
@@ -5948,12 +5964,17 @@ class PlayerActivity : Activity() {
         }.getOrNull(dataIdx)
         item ?: return
         val fav = isTrackFavorited(item)
+        val favLabel = when (item.kind) {
+            "podcast" -> tr("收藏节目", "Favorite")
+            "radio" -> tr("收藏电台", "Favorite")
+            else -> tr("收藏歌曲", "Favorite")
+        }
         val entries = ArrayList<DropEntry>()
-        entries.add(DropEntry(tr("立即播放", "Play now"), icon = MuzikoIcons.Kind.PLAY) {
+        entries.add(DropEntry(tr("立即播放", "Play Now"), icon = MuzikoIcons.Kind.PLAY) {
             if (queuePos >= 0) eng?.playIndex(queuePos) else onDataItemClick(dataIdx)
         })
         if (queuePos < 0 && !item.isLive) {
-            entries.add(DropEntry(tr("下一首播放", "Play next"), icon = MuzikoIcons.Kind.PLUS) {
+            entries.add(DropEntry(tr("下一首播", "Play Next"), icon = MuzikoIcons.Kind.PLUS) {
                 when (eng?.enqueueNext(item)) {
                     1 -> toast(tr("已加入队列：${item.title}", "Added to queue: ${item.title}"))
                     2 -> toast(tr("下一首播放：${item.title}", "Playing next: ${item.title}"))
@@ -5962,14 +5983,12 @@ class PlayerActivity : Activity() {
             })
         }
         entries.add(DropEntry(
-            if (fav) tr("取消收藏", "Remove favorite") else tr("收藏", "Favorite"),
+            if (fav) tr("取消收藏", "Unfavorite") else favLabel,
             icon = if (fav) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE
         ) { toggleFavorite(item) })
-        if (item.kind != "radio") {
-            entries.add(DropEntry(tr("加入歌单", "Add to playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) {
-                showPickOrCreatePlaylistDialog(item)
-            })
-        }
+        entries.add(DropEntry(tr("加入歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) {
+            showPickOrCreatePlaylistDialog(item)
+        })
         if (features.canWriteLibrary && item.isDownloadable) {
             entries.add(DropEntry(tr("下载歌曲", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
                 enqueueDownloads(listOf(item))
@@ -5985,10 +6004,10 @@ class PlayerActivity : Activity() {
         val plId = if (queuePos >= 0) null else activePlaylistIdForRows
         if (queuePos >= 0) {
             entries.add(DropEntry("", isDivider = true))
-            entries.add(DropEntry(tr("移出队列", "Remove from queue"), icon = MuzikoIcons.Kind.TRASH, destructive = true) { eng?.removeFromQueue(queuePos) })
+            entries.add(DropEntry(tr("移出队列", "Remove"), icon = MuzikoIcons.Kind.TRASH, destructive = true) { eng?.removeFromQueue(queuePos) })
         } else if (plId != null) {
             entries.add(DropEntry("", isDivider = true))
-            entries.add(DropEntry(tr("从歌单移出", "Remove from playlist"), icon = MuzikoIcons.Kind.TRASH, destructive = true) {
+            entries.add(DropEntry(tr("移出歌单", "Remove It"), icon = MuzikoIcons.Kind.TRASH, destructive = true) {
                 runIo {
                     val res = userStore.removeFromPlaylist(plId, item.key)
                     main.post {
@@ -6071,7 +6090,7 @@ class PlayerActivity : Activity() {
                     textSize = 12.5f
                     setTextColor(th.text)
                     gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                    maxLines = 2
+                    maxLines = 1
                     ellipsize = TextUtils.TruncateAt.MIDDLE
                     if (copyable) {
                         isFocusable = true
@@ -6114,8 +6133,7 @@ class PlayerActivity : Activity() {
     private fun showPodcastFeedContextMenu(anchor: View, feed: PodcastFeed, dataIdx: Int) {
         val subbed = isPodcastSubscribed(feed.url)
         val entries = listOf(
-            DropEntry(tr("查看单集", "View episodes"), icon = MuzikoIcons.Kind.PODCAST) { onDataItemClick(dataIdx) },
-            DropEntry(tr("直接播放", "Play now"), icon = MuzikoIcons.Kind.PLAY) {
+            DropEntry(tr("立即播放", "Play Now"), icon = MuzikoIcons.Kind.PLAY) {
                 if (activeTab != "podcast") {
                     activeTab = "podcast"
                     userStore.setTab("podcast")
@@ -6125,7 +6143,7 @@ class PlayerActivity : Activity() {
                 enterPodcastChannel(feed, autoPlay = true)
             },
             DropEntry(
-                if (subbed) tr("取消收藏", "Remove favorite") else tr("收藏播客", "Save podcast"),
+                if (subbed) tr("取消收藏", "Unfavorite") else tr("收藏频道", "Favorite"),
                 icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE
             ) { togglePodcastSub(feed); renderActiveTab() }
         )

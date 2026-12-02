@@ -211,7 +211,7 @@ internal fun Activity.dialogHeader(
     leading: View? = null,
     subtitle: String? = null,
     centerView: View? = null,
-    titleSizeSp: Float = 17.5f,
+    titleSizeSp: Float = 17f,
     bottomPadDp: Int = 8,
     onBack: (() -> Unit)? = null,
     onClose: () -> Unit
@@ -462,7 +462,7 @@ internal fun Activity.showConfirmDialog(
         background = cardBorderBg(th.card, th.line, dp(22))
         setPadding(dp(20), dp(18), dp(20), dp(18))
     }
-    card.addView(dialogHeader(title, th, titleSizeSp = 17f, bottomPadDp = 8) { dlgRef?.dismiss() })
+    card.addView(dialogHeader(title, th, bottomPadDp = 8) { dlgRef?.dismiss() })
     card.addView(TextView(this).apply { text = message; textSize = 13.5f; setTextColor(th.text2); setPadding(0, 0, 0, dp(16)) })
     val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
     val cancelBtn = dialogPill(tr("取消", "Cancel"), th) { dlgRef?.dismiss() }
@@ -495,7 +495,7 @@ internal fun Activity.showInputDialog(
         background = cardBorderBg(th.card, th.line, dp(22))
         setPadding(dp(20), dp(18), dp(20), dp(18))
     }
-    val header = dialogHeader(title, th, titleSizeSp = 17f, bottomPadDp = if (message.isNotEmpty()) 6 else 12) { if (!busy) dlgRef?.dismiss() }
+    val header = dialogHeader(title, th, bottomPadDp = if (message.isNotEmpty()) 6 else 12) { if (!busy) dlgRef?.dismiss() }
     val closeBtn = header.getChildAt(header.childCount - 1)
     card.addView(header)
     if (message.isNotEmpty()) {
