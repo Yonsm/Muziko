@@ -1674,43 +1674,38 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y) {
   HMENU menu = CreatePopupMenu();
   if (t.kind == "podcast_feed") {
     bool sub = user_store_.is_podcast_subscribed(t.url);
-    AppendMenuW(menu, MF_STRING, 1, L"查看单集");
-    AppendMenuW(menu, MF_STRING, 2, L"直接播放");
-    AppendMenuW(menu, MF_STRING, 3, sub ? L"取消收藏" : L"收藏频道");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, 4, L"复制信息");
+    AppendMenuW(menu, MF_STRING, 1, L"立即播放");
+    AppendMenuW(menu, MF_STRING, 2, sub ? L"取消收藏" : L"收藏频道");
     SetForegroundWindow(hwnd_);
     int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
     DestroyMenu(menu);
     PodcastFeed feed{t.rid.empty() ? t.url : t.rid, t.title, t.category.empty() ? "播客" : t.category, t.url, t.pic, t.source};
-    if (cmd == 1) open_podcast_feed(feed, false);
-    else if (cmd == 2) open_podcast_feed(feed, true);
-    else if (cmd == 3) {
+    if (cmd == 1) open_podcast_feed(feed, true);
+    else if (cmd == 2) {
       bool added = user_store_.toggle_podcast_sub(feed);
       show_toast(added ? ("已收藏频道：" + feed.name) : ("已取消收藏：" + feed.name), false);
       if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcast) load_mine();
       else invalidate();
-    } else if (cmd == 4) copy_to_clipboard(t.title);
+    }
     return;
   }
   bool is_radio = (t.kind == "radio");
   bool fav = is_radio ? user_store_.is_radio_subscribed(t.canonical_key(), t.url) : user_store_.is_favorite(t.canonical_key());
+  const wchar_t* fav_label = (t.kind == "podcast") ? L"收藏节目" : (is_radio ? L"收藏电台" : L"收藏歌曲");
   AppendMenuW(menu, MF_STRING, 1, L"立即播放");
-  if (overlay_ != OverlayMode::Queue && !is_radio) AppendMenuW(menu, MF_STRING, 2, L"下一首播放");
-  AppendMenuW(menu, MF_STRING, 3, fav ? L"取消收藏" : L"收藏");
+  if (overlay_ != OverlayMode::Queue && !is_radio) AppendMenuW(menu, MF_STRING, 2, L"下一首播");
+  AppendMenuW(menu, MF_STRING, 3, fav ? L"取消收藏" : fav_label);
   HMENU pl_sub = nullptr;
-  if (!is_radio) {
-    if (user_store_.playlists.empty()) {
-      AppendMenuW(menu, MF_STRING, 4, L"加入歌单...");
-    } else {
-      pl_sub = CreatePopupMenu();
-      for (size_t i = 0; i < user_store_.playlists.size() && i < 32; ++i) {
-        AppendMenuW(pl_sub, MF_STRING, static_cast<UINT_PTR>(100 + i), utf8_to_wide(user_store_.playlists[i].name).c_str());
-      }
-      AppendMenuW(pl_sub, MF_SEPARATOR, 0, nullptr);
-      AppendMenuW(pl_sub, MF_STRING, 4, L"新建歌单...");
-      AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(pl_sub), L"加入歌单");
+  if (user_store_.playlists.empty()) {
+    AppendMenuW(menu, MF_STRING, 4, L"加入歌单");
+  } else {
+    pl_sub = CreatePopupMenu();
+    for (size_t i = 0; i < user_store_.playlists.size() && i < 32; ++i) {
+      AppendMenuW(pl_sub, MF_STRING, static_cast<UINT_PTR>(100 + i), utf8_to_wide(user_store_.playlists[i].name).c_str());
     }
+    AppendMenuW(pl_sub, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(pl_sub, MF_STRING, 4, L"新建歌单");
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(pl_sub), L"加入歌单");
   }
   if (summary_.can_write_library() && t.is_downloadable()) AppendMenuW(menu, MF_STRING, 5, L"下载歌曲");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
