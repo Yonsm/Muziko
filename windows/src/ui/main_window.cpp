@@ -240,6 +240,11 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       on_lbutton_down(GET_X_LPARAM(lp) * scale, GET_Y_LPARAM(lp) * scale);
       return 0;
     }
+    case WM_RBUTTONUP: {
+      float scale = 96.0f / d2d_.dpi();
+      on_rbutton_up(GET_X_LPARAM(lp) * scale, GET_Y_LPARAM(lp) * scale);
+      return 0;
+    }
     case WM_MOUSEWHEEL:
       on_mouse_wheel(GET_WHEEL_DELTA_WPARAM(wp));
       return 0;
@@ -1033,12 +1038,13 @@ void MainWindow::on_paint() {
   batch_dl_rc_ = D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
   if (overlay_ == OverlayMode::Lyrics) {
     const TrackItem* cur_tr = player_.current_track();
-    if (summary_.can_write_library() && cur_tr) {
-      if (cur_tr->is_downloadable()) {
-        draw_top_btn(sec_right, 64.0f, L"下载", false);
-      } else if (cur_tr->kind == "library" && !cur_tr->local_file().empty()) {
-        draw_top_btn(sec_right, 64.0f, L"删除", false);
+    if (cur_tr) {
+      float info_right = sec_right;
+      if (summary_.can_write_library() && (cur_tr->is_downloadable() || (cur_tr->kind == "library" && !cur_tr->local_file().empty()))) {
+        draw_top_btn(sec_right, 64.0f, cur_tr->is_downloadable() ? L"下载" : L"删除", false);
+        info_right = sec_right - 72.0f;
       }
+      draw_top_btn(info_right, 64.0f, L"详情", false);
     }
   } else if (overlay_ == OverlayMode::None) {
     float dl_right = sec_right;
@@ -1322,45 +1328,39 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     }
     if (overlay_ == OverlayMode::Lyrics) {
       const TrackItem* cur_tr = player_.current_track();
-      if (dip_x >= sec_right - 64.0f && dip_x <= sec_right && summary_.can_write_library() && cur_tr) {
-        if (cur_tr->is_downloadable()) {
-          TrackItem t = *cur_tr;
-          AudioQuality q = user_store_.quality;
-          show_toast("开始下载：" + t.title, false);
-          run_bg_task([this, t, q]() -> std::function<void()> {
-            MuzikoClient cli;
-            std::string saved, err;
-            bool ok = cli.download_track(t, q, saved, err);
-            return [this, ok, err, title = t.title]() {
-              show_toast(ok ? ("下载完成：" + title) : ("下载失败：" + err), !ok);
-              if (ok) {
-                tab_loaded(MainTab::Library) = false;
-                if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
-              }
-            };
-          });
-        } else if (cur_tr->kind == "library" && !cur_tr->local_file().empty()) {
-          TrackItem t = *cur_tr;
-          std::string rel = t.local_file();
-          std::string key = t.canonical_key();
-          if (dialogs::confirm_action(hwnd_, L"删除曲目", L"确定永久删除「" + utf8_to_wide(t.title) + L"」？此操作不可撤销。")) {
-            run_bg_task([this, rel, key, title = t.title]() -> std::function<void()> {
-              MuzikoClient cli; std::string err;
-              bool ok = cli.delete_local_track(rel, err);
-              return [this, ok, err, key, title]() {
-                if (!ok) { show_toast("删除失败：" + err, true); return; }
-                for (int i = 0; i < static_cast<int>(user_store_.queue.size()); ++i) {
-                  if (user_store_.queue[static_cast<size_t>(i)].canonical_key() == key) {
-                    player_.remove_from_queue(i);
-                    break;
+      if (cur_tr) {
+        bool has_dl_del = summary_.can_write_library() && (cur_tr->is_downloadable() || (cur_tr->kind == "library" && !cur_tr->local_file().empty()));
+        float info_right = has_dl_del ? (sec_right - 72.0f) : sec_right;
+        if (dip_x >= info_right - 64.0f && dip_x <= info_right) {
+          show_track_info(*cur_tr);
+          return;
+        }
+        if (has_dl_del && dip_x >= sec_right - 64.0f && dip_x <= sec_right) {
+          if (cur_tr->is_downloadable()) {
+            start_batch_download({*cur_tr});
+          } else if (cur_tr->kind == "library" && !cur_tr->local_file().empty()) {
+            TrackItem t = *cur_tr;
+            std::string rel = t.local_file();
+            std::string key = t.canonical_key();
+            if (dialogs::confirm_action(hwnd_, L"删除曲目", L"确定永久删除「" + utf8_to_wide(t.title) + L"」？此操作不可撤销。")) {
+              run_bg_task([this, rel, key, title = t.title]() -> std::function<void()> {
+                MuzikoClient cli; std::string err;
+                bool ok = cli.delete_local_track(rel, err);
+                return [this, ok, err, key, title]() {
+                  if (!ok) { show_toast("删除失败：" + err, true); return; }
+                  for (int i = 0; i < static_cast<int>(user_store_.queue.size()); ++i) {
+                    if (user_store_.queue[static_cast<size_t>(i)].canonical_key() == key) {
+                      player_.remove_from_queue(i);
+                      break;
+                    }
                   }
-                }
-                show_toast("已删除：" + title, false);
-                tab_loaded(MainTab::Library) = false;
-                if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
-                invalidate();
-              };
-            });
+                  show_toast("已删除：" + title, false);
+                  tab_loaded(MainTab::Library) = false;
+                  if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
+                  invalidate();
+                };
+              });
+            }
           }
         }
       }
@@ -1580,6 +1580,200 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
           player_.play_list(list_.items(), lhit.index);
         }
       }
+    }
+  }
+}
+
+void MainWindow::copy_to_clipboard(const std::string& utf8) {
+  if (utf8.empty()) return;
+  std::wstring w = utf8_to_wide(utf8);
+  if (!OpenClipboard(hwnd_)) return;
+  EmptyClipboard();
+  size_t bytes = (w.size() + 1) * sizeof(wchar_t);
+  HGLOBAL hmem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+  if (hmem) {
+    void* dst = GlobalLock(hmem);
+    if (dst) {
+      wcscpy_s(static_cast<wchar_t*>(dst), w.size() + 1, w.c_str());
+      GlobalUnlock(hmem);
+      SetClipboardData(CF_UNICODETEXT, hmem);
+    } else {
+      GlobalFree(hmem);
+    }
+  }
+  CloseClipboard();
+  show_toast("已复制", false);
+}
+
+void MainWindow::show_track_info(const TrackItem& t) {
+  std::string out;
+  auto add = [&](const char* lbl, const std::string& val) {
+    if (val.empty()) return;
+    if (!out.empty()) out += "\r\n";
+    out += lbl; out += ": "; out += val;
+  };
+  add("曲目标题", t.title);
+  add("歌手频道", t.artist);
+  add("所属专辑", t.album);
+  std::string kind_lbl = t.kind == "library" ? "曲库" : (t.kind == "online" ? "发现" : (t.kind == "podcast" ? "播客" : (t.kind == "radio" ? "电台" : t.kind)));
+  std::string src_lbl = t.source.empty() ? kind_lbl : (kind_lbl + " · " + provider_short_name(t.source) + " (" + t.source + ")");
+  add("来源类型", src_lbl);
+  add("曲目编号", t.rid);
+  add("曲库目录", t.dir);
+  add("会员标识", t.vip_tag);
+  const TrackItem* cur = player_.current_track();
+  bool is_cur = cur && cur->canonical_key() == t.canonical_key();
+  std::string tech;
+  auto push_tech = [&](const std::string& s) { if (s.empty()) return; if (!tech.empty()) tech += " · "; tech += s; };
+  if (is_cur && t.kind == "online") push_tech(quality_label(user_store_.quality));
+  if (!t.codec.empty()) {
+    std::string up = t.codec;
+    for (char& ch : up) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    push_tech(up);
+  }
+  if (t.bitrate > 0) push_tech(std::to_string(t.bitrate) + " kbps");
+  if (is_cur && player_.is_proxied()) push_tech("代理");
+  add("音频参数", tech);
+  add("曲目时长", t.duration);
+  add("发布时间", t.pub_date);
+  if (!t.country.empty()) add("国家地区", TrackItem::region_badge_name(t.country, t.kind == "radio"));
+  add("所属分类", t.category);
+  add("曲目标签", t.tags);
+  add("本地路径", t.local_file());
+  add("曲目地址", t.url);
+  if (t.direct_url != t.url) add("直链地址", t.direct_url);
+  if (t.raw_url != t.url && t.raw_url != t.direct_url) add("来源地址", t.raw_url);
+  add("封面链接", t.pic);
+  std::string ignored;
+  if (dialogs::prompt_text(hwnd_, L"曲目详情", L"可自由选择复制单行，或点击「复制全部」", out, true, ignored, true, L"", L"", L"", L"复制全部", L"复制全部")) {
+    copy_to_clipboard(out);
+  }
+}
+
+void MainWindow::on_rbutton_up(float dip_x, float dip_y) {
+  if (overlay_ == OverlayMode::Lyrics) return;
+  auto lhit = list_.hit_test(dip_x, dip_y);
+  if (lhit.index < 0 || lhit.index >= static_cast<int>(list_.items().size())) return;
+  const TrackItem t = list_.items()[static_cast<size_t>(lhit.index)];
+  POINT pt{};
+  GetCursorPos(&pt);
+  HMENU menu = CreatePopupMenu();
+  if (t.kind == "podcast_feed") {
+    bool sub = user_store_.is_podcast_subscribed(t.url);
+    AppendMenuW(menu, MF_STRING, 1, L"查看单集");
+    AppendMenuW(menu, MF_STRING, 2, L"直接播放");
+    AppendMenuW(menu, MF_STRING, 3, sub ? L"取消收藏" : L"收藏频道");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, 4, L"复制信息");
+    SetForegroundWindow(hwnd_);
+    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
+    DestroyMenu(menu);
+    PodcastFeed feed{t.rid.empty() ? t.url : t.rid, t.title, t.category.empty() ? "播客" : t.category, t.url, t.pic, t.source};
+    if (cmd == 1) open_podcast_feed(feed, false);
+    else if (cmd == 2) open_podcast_feed(feed, true);
+    else if (cmd == 3) {
+      bool added = user_store_.toggle_podcast_sub(feed);
+      show_toast(added ? ("已收藏频道：" + feed.name) : ("已取消收藏：" + feed.name), false);
+      if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcast) load_mine();
+      else invalidate();
+    } else if (cmd == 4) copy_to_clipboard(t.title);
+    return;
+  }
+  bool is_radio = (t.kind == "radio");
+  bool fav = is_radio ? user_store_.is_radio_subscribed(t.canonical_key(), t.url) : user_store_.is_favorite(t.canonical_key());
+  AppendMenuW(menu, MF_STRING, 1, L"立即播放");
+  if (overlay_ != OverlayMode::Queue && !is_radio) AppendMenuW(menu, MF_STRING, 2, L"下一首播放");
+  AppendMenuW(menu, MF_STRING, 3, fav ? L"取消收藏" : L"收藏");
+  HMENU pl_sub = nullptr;
+  if (!is_radio) {
+    if (user_store_.playlists.empty()) {
+      AppendMenuW(menu, MF_STRING, 4, L"加入歌单...");
+    } else {
+      pl_sub = CreatePopupMenu();
+      for (size_t i = 0; i < user_store_.playlists.size() && i < 32; ++i) {
+        AppendMenuW(pl_sub, MF_STRING, static_cast<UINT_PTR>(100 + i), utf8_to_wide(user_store_.playlists[i].name).c_str());
+      }
+      AppendMenuW(pl_sub, MF_SEPARATOR, 0, nullptr);
+      AppendMenuW(pl_sub, MF_STRING, 4, L"新建歌单...");
+      AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(pl_sub), L"加入歌单");
+    }
+  }
+  if (summary_.can_write_library() && t.is_downloadable()) AppendMenuW(menu, MF_STRING, 5, L"下载歌曲");
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu, MF_STRING, 6, L"复制信息");
+  AppendMenuW(menu, MF_STRING, 7, L"曲目详情");
+  if (overlay_ == OverlayMode::Queue) {
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, 8, L"移出队列");
+  } else if (active_tab_ == MainTab::Mine && !active_playlist_id_.empty()) {
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, 9, L"移出歌单");
+  } else if (summary_.can_write_library() && t.kind == "library" && !t.local_file().empty()) {
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, 10, L"从曲库删除");
+  }
+  SetForegroundWindow(hwnd_);
+  int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
+  DestroyMenu(menu);
+  if (cmd == 1) {
+    if (overlay_ == OverlayMode::Queue) player_.play_index(lhit.index);
+    else if (is_radio) player_.play_list({t}, 0);
+    else if (active_tab_ == MainTab::Discover && !search_query_.empty()) player_.play_insert_next(t);
+    else if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcast) {
+      const auto& eps = user_store_.podcast_ep_favs;
+      int offset = lhit.index - static_cast<int>(user_store_.podcast_subs.size());
+      int ep_idx = (offset >= 0 && offset < static_cast<int>(eps.size())) ? offset : 0;
+      if (!eps.empty()) player_.play_list(eps, ep_idx);
+      else player_.play_list({t}, 0);
+    } else player_.play_list(list_.items(), lhit.index);
+  } else if (cmd == 2) {
+    player_.enqueue_next(t); invalidate();
+  } else if (cmd == 3) {
+    toggle_track_favorite(t);
+  } else if (cmd == 4) {
+    std::string name;
+    if (dialogs::prompt_text(hwnd_, L"新建歌单并加入", L"", "", false, name, false, L"歌单名称") && !name.empty()) {
+      std::string pl_id = user_store_.create_playlist(name);
+      user_store_.add_to_playlist(pl_id, t);
+      show_toast("已加入歌单：" + name, false);
+      if (active_tab_ == MainTab::Mine) load_mine();
+    }
+  } else if (cmd >= 100 && cmd < 132) {
+    size_t pidx = static_cast<size_t>(cmd - 100);
+    if (pidx < user_store_.playlists.size()) {
+      user_store_.add_to_playlist(user_store_.playlists[pidx].id, t);
+      show_toast("已加入歌单：" + user_store_.playlists[pidx].name, false);
+      if (active_tab_ == MainTab::Mine) load_mine();
+    }
+  } else if (cmd == 5) {
+    start_batch_download({t});
+  } else if (cmd == 6) {
+    copy_to_clipboard(t.artist.empty() ? t.title : (t.title + " - " + t.artist));
+  } else if (cmd == 7) {
+    show_track_info(t);
+  } else if (cmd == 8) {
+    player_.remove_from_queue(lhit.index); set_list_items(user_store_.queue, false); invalidate();
+  } else if (cmd == 9) {
+    user_store_.remove_from_playlist(active_playlist_id_, t.canonical_key());
+    show_toast("已移出歌单", false);
+    load_mine();
+  } else if (cmd == 10) {
+    std::string rel = t.local_file(), key = t.canonical_key();
+    if (dialogs::confirm_action(hwnd_, L"删除曲目", L"确定永久删除「" + utf8_to_wide(t.title) + L"」？此操作不可撤销。")) {
+      run_bg_task([this, rel, key, title = t.title]() -> std::function<void()> {
+        MuzikoClient cli; std::string err;
+        bool ok = cli.delete_local_track(rel, err);
+        return [this, ok, err, key, title]() {
+          if (!ok) { show_toast("删除失败：" + err, true); return; }
+          for (int i = 0; i < static_cast<int>(user_store_.queue.size()); ++i) {
+            if (user_store_.queue[static_cast<size_t>(i)].canonical_key() == key) { player_.remove_from_queue(i); break; }
+          }
+          show_toast("已删除：" + title, false);
+          tab_loaded(MainTab::Library) = false;
+          if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
+          invalidate();
+        };
+      });
     }
   }
 }

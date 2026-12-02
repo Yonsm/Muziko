@@ -63,9 +63,12 @@ class MainWindow {
   void on_resize(UINT w_px, UINT h_px);
   void on_dpi_changed(UINT new_dpi, const RECT* suggested);
   void on_lbutton_down(float dip_x, float dip_y);
+  void on_rbutton_up(float dip_x, float dip_y);
   void on_mouse_move(float dip_x, float dip_y);
   void on_mouse_wheel(short delta);
   void on_command(WORD id);
+  void copy_to_clipboard(const std::string& utf8);
+  void show_track_info(const TrackItem& t);
 
   void layout();
   void invalidate(bool dirty_chips = true);
