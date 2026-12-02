@@ -308,6 +308,7 @@ namespace Muziko {
                 if (ctrl && !shift) {
                     if (keyval == Gdk.Key.Up || keyval == Gdk.Key.Down) { controller.set_volume ((controller.user_store.muted ? 0.0 : controller.volume) + (keyval == Gdk.Key.Up ? 0.05 : -0.05)); return true; }
                     if (keyval == Gdk.Key.f || keyval == Gdk.Key.F) return focus_active_search ();
+                    if (keyval == Gdk.Key.r || keyval == Gdk.Key.R) { refresh_current_tab (); return true; }
                     return false;
                 }
                 var focus = get_focus ();
@@ -321,6 +322,7 @@ namespace Muziko {
                     return false;
                 }
                 if (ctrl || shift) return false;
+                if (keyval == Gdk.Key.F5) { refresh_current_tab (); return true; }
                 if (keyval == Gdk.Key.Escape) {
                     if (now_playing_sheet.is_open ()) { now_playing_sheet.close_sheet (); return true; }
                     if (active_tab == "podcast" && podcast_page.is_in_episodes ()) { podcast_page.leave_feed (); return true; }
@@ -552,10 +554,7 @@ namespace Muziko {
                     podcast_page.leave_feed ();
                     return;
                 }
-                if (tab_id == "library") {
-                    if (controller.library_enabled) library_page.trigger_rescan ();
-                    else library_page.refresh (true);
-                }
+                refresh_current_tab ();
                 return;
             }
             this.set_focus (null);
@@ -573,6 +572,28 @@ namespace Muziko {
 
             sync_active_tab_loading ();
             rebuild_header_actions ();
+        }
+
+        private void refresh_current_tab () {
+            if (now_playing_sheet.is_open ()) return;
+            switch (active_tab) {
+                case "library":
+                    if (controller.library_enabled) library_page.trigger_rescan ();
+                    else library_page.refresh (true);
+                    break;
+                case "online":
+                    discover_page.refresh ();
+                    break;
+                case "podcast":
+                    podcast_page.ensure_loaded (true);
+                    break;
+                case "radio":
+                    radio_page.ensure_loaded (true);
+                    break;
+                case "mine":
+                    mine_page.refresh ();
+                    break;
+            }
         }
 
         private void set_tab_loading (string tab, bool on) {

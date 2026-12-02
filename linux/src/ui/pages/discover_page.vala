@@ -161,6 +161,12 @@ namespace Muziko {
             load_initial (sources);
         }
 
+        public void refresh () {
+            if (in_search_mode && search_entry.text.length > 0) trigger_search ();
+            else if (active_board_id.length > 0) load_board (active_board_id);
+            else if (sources.length > 0) load_initial (sources);
+        }
+
         public GenericArray<TrackItem> get_current_tracks () {
             return current_tracks;
         }
