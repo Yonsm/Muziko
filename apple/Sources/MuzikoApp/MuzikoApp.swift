@@ -171,7 +171,7 @@ struct MuzikoApp: App {
         UserDefaults.standard.register(defaults: ["AppleShowScrollBars": "WhenScrolling"])
         #endif
         URLCache.shared.memoryCapacity = 64 * 1024 * 1024
-        URLCache.shared.diskCapacity = 256 * 1024 * 1024
+        URLCache.shared.diskCapacity = 128 * 1024 * 1024
         let dir = UserStore.shared.musicDir
         Task.detached(priority: .userInitiated) {
             EmbeddedCoreManager.shared.open(musicDir: dir)
