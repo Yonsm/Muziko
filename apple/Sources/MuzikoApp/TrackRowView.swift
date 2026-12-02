@@ -191,7 +191,7 @@ public struct TrackRowView: View {
 actor CoverImageCache {
     static let shared = CoverImageCache()
 
-    private let cache: NSCache<NSString, PlatformCoverImage> = {
+    private nonisolated(unsafe) let cache: NSCache<NSString, PlatformCoverImage> = {
         let c = NSCache<NSString, PlatformCoverImage>()
         c.countLimit = 240
         c.totalCostLimit = 48 * 1024 * 1024
@@ -203,7 +203,7 @@ actor CoverImageCache {
         cache.removeAllObjects()
     }
 
-    fileprivate func cached(_ key: String) -> PlatformCoverImage? {
+    nonisolated fileprivate func cached(_ key: String) -> PlatformCoverImage? {
         cache.object(forKey: key as NSString)
     }
 
@@ -274,8 +274,10 @@ struct CoverImage<Content: View>: View {
 
     var body: some View {
         let cacheKey = "\(maxPixelSize)|\(url.absoluteString)"
-        content(phase).task(id: cacheKey) {
-            if let hit = await CoverImageCache.shared.cached(cacheKey) {
+        let syncHit = CoverImageCache.shared.cached(cacheKey)
+        content(syncHit.map(Self.wrap) ?? phase).task(id: cacheKey) {
+            if syncHit != nil { return }
+            if let hit = CoverImageCache.shared.cached(cacheKey) {
                 phase = Self.wrap(hit)
                 return
             }

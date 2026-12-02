@@ -366,17 +366,16 @@ public final class AppState: ObservableObject {
             self.trackStartedTask?.cancel()
             self.trackStartedTask = Task { @MainActor [weak self] in
                 guard let self else { return }
-                try? await self.client.recordHistory(track)
-                guard !Task.isCancelled else { return }
                 self.history.removeAll { $0.key == track.key }
                 self.history.insert(track, at: 0)
                 if self.history.count > 200 { self.history = Array(self.history.prefix(200)) }
                 if !track.pic.isEmpty { self.backfillListPic(key: track.key, pic: track.pic) }
                 let needLyrics = track.supportsLyrics
                 let needPic = track.pic.isEmpty && track.kind != "radio"
+                async let histTask: Void = { _ = try? await self.client.recordHistory(track) }()
                 async let lyricTask: [LrcLine]? = needLyrics ? (try? await self.client.fetchLyricLines(for: track)) : nil
                 async let picTask: String? = needPic ? (try? await self.client.fetchPic(for: track)) : nil
-                let (lines, fetchedPic) = await (lyricTask, picTask)
+                let (_, lines, fetchedPic) = await (histTask, lyricTask, picTask)
                 guard !Task.isCancelled, self.player.playSessionID == sessionID else { return }
                 if let lines, !lines.isEmpty {
                     self.player.setLyrics(lines)
@@ -510,11 +509,15 @@ public final class AppState: ObservableObject {
         do {
             let requestedTab = initialTab ?? lastTab
             let prefetchLocal = !features.isRemote && (requestedTab == "library" || requestedTab.isEmpty)
+            let prefetchOnline = features.online && requestedTab == "online"
             async let featTask = client.fetchFeatures()
             async let localTask: LocalLibraryResult? = prefetchLocal
                 ? (try? await client.fetchLocalDetailed(dir: selectedLocalDir, query: localQuery, offset: 0, limit: localPageSize, includeDirs: true))
                 : nil
-            let (feat, bootLocal) = (try await featTask, await localTask)
+            async let onlineTask: BoardsResult? = prefetchOnline
+                ? (try? await client.fetchBoardsWithFirst(includeFirst: activeBoardID.isEmpty, limit: 30))
+                : nil
+            let feat = try await featTask
             guard seq == refreshSeq else { return }
             self.features = feat
             if !feat.remoteError.isEmpty {
@@ -535,7 +538,7 @@ public final class AppState: ObservableObject {
             normalizeActiveSources(for: feat)
 
             let targetTab = isTabEnabled(requestedTab, in: feat) ? requestedTab : firstVisibleTab(from: feat)
-            if targetTab == "library", let bootLocal, bootLocal.health == nil, !feat.isRemote {
+            if targetTab == "library", !feat.isRemote, let bootLocal = await localTask, bootLocal.health == nil {
                 localTracks = bootLocal.tracks
                 localTotal = bootLocal.total
                 localRawOffset = bootLocal.tracks.count
@@ -546,6 +549,9 @@ public final class AppState: ObservableObject {
                 syncLocalScanning(bootLocal.scanning)
                 if bootLocal.scanning { scheduleLocalRefresh() }
                 loadedTabs.insert("library")
+            } else if targetTab == "online", let bootOnline = await onlineTask, !bootOnline.boards.isEmpty {
+                await applyOnlineBoards(bootOnline)
+                if onlineError == nil || !boardTracks.isEmpty { loadedTabs.insert("online") }
             } else {
                 await ensureTabLoaded(targetTab, force: true)
             }
@@ -646,6 +652,22 @@ public final class AppState: ObservableObject {
         "library"
     }
 
+    private func applyOnlineBoards(_ res: BoardsResult) async {
+        boards = res.boards
+        if let targetBoard = filteredBoards.first(where: { $0.id == activeBoardID }) ?? filteredBoards.first {
+            if !res.firstBoardID.isEmpty && res.firstBoardID == targetBoard.id {
+                activeBoardID = targetBoard.id
+                onlineSearchMode = false
+                boardTracks = res.tracks
+                boardRawOffset = res.tracks.count
+                boardHasMore = res.hasMore && boardRawOffset < 500
+                onlineError = nil
+            } else if boardTracks.isEmpty || activeBoardID != targetBoard.id {
+                await loadBoard(targetBoard.id)
+            }
+        }
+    }
+
     public func ensureTabLoaded(_ tab: String, force: Bool = false) async {
         guard isConnected else { return }
         if !force && (loadingTabs.contains(tab) || (loadedTabs.contains(tab) && !(tab == "library" && isDownloading))) { return }
@@ -657,23 +679,15 @@ public final class AppState: ObservableObject {
             if localError == nil || !localTracks.isEmpty { loadedTabs.insert(tab) }
         case "online":
             guard features.online else { return }
+            onlineError = nil
+            onlineLoading = true
             do {
                 let res = try await client.fetchBoardsWithFirst(includeFirst: activeBoardID.isEmpty, limit: 30)
-                boards = res.boards
-                if let targetBoard = filteredBoards.first(where: { $0.id == activeBoardID }) ?? filteredBoards.first {
-                    if !res.firstBoardID.isEmpty && res.firstBoardID == targetBoard.id {
-                        activeBoardID = targetBoard.id
-                        onlineSearchMode = false
-                        boardTracks = res.tracks
-                        boardRawOffset = res.tracks.count
-                        boardHasMore = res.hasMore && boardRawOffset < 500
-                        onlineError = nil
-                    } else if boardTracks.isEmpty || activeBoardID != targetBoard.id {
-                        await loadBoard(targetBoard.id)
-                    }
-                }
+                onlineLoading = false
+                await applyOnlineBoards(res)
                 if onlineError == nil || !boardTracks.isEmpty { loadedTabs.insert(tab) }
             } catch {
+                onlineLoading = false
                 onlineError = error.localizedDescription
                 noteRemoteError(error)
             }
@@ -828,11 +842,9 @@ public final class AppState: ObservableObject {
     public func loadBoard(_ boardID: String) async {
         onlineQuerySeq += 1
         let seq = onlineQuerySeq
-        let sameBoard = activeBoardID == boardID && !onlineSearchMode
         activeBoardID = boardID
         onlineSearchMode = false
         boardLoadingMore = false
-        if !sameBoard { boardHasMore = false }
         onlineError = nil
         onlineLoading = true
         do {
@@ -913,6 +925,7 @@ public final class AppState: ObservableObject {
     public func loadPodcastSource(_ source: String, country: String? = nil, autoLoadFirst: Bool = true) async {
         let enabled = features.podcastSources
         let normalized = enabled.contains(source) ? source : (enabled.first ?? source)
+        let switching = podcastSource != normalized
         podcastSource = normalized
         userStore.podcastSource = normalized
         if let country {
@@ -923,6 +936,10 @@ public final class AppState: ObservableObject {
         podcastSearchMode = false
         podcastSearchResults = []
         podcastError = nil
+        if switching {
+            podcastBoards = []
+            podcastFeeds = []
+        }
         if !features.feedIsRemote(kind: "podcast", id: normalized) {
             podcastListSeq += 1
             let seq = podcastListSeq
@@ -1118,6 +1135,7 @@ public final class AppState: ObservableObject {
     public func loadRadioSource(_ source: String, country: String? = nil) async {
         let enabled = features.radioSources
         let normalized = enabled.contains(source) ? source : (enabled.first ?? source)
+        let switching = radioSource != normalized
         radioSource = normalized
         userStore.radioSource = normalized
         if let country {
@@ -1127,6 +1145,7 @@ public final class AppState: ObservableObject {
         radioSearchMode = false
         radioSearchResults = []
         radioError = nil
+        if switching { radios = [] }
         radioLoading = true
         if !features.feedIsRemote(kind: "radio", id: normalized) {
             radioQuerySeq += 1; let seq = radioQuerySeq
@@ -1583,6 +1602,36 @@ public final class AppState: ObservableObject {
             await rescanLocal()
         }
         showToast(summary.toastMessage)
+    }
+    #elseif os(macOS)
+    private static let supportedAudioExts: Set<String> = ["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "ape"]
+
+    /// 接收 macOS 双击打开或拖入窗口的本地音频文件/文件夹，直接加入队列播放。
+    public func handleIncomingAudioURLs(_ urls: [URL]) {
+        var audioURLs: [URL] = []
+        let fm = FileManager.default
+        for url in urls where url.isFileURL {
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                if let items = try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+                    audioURLs.append(contentsOf: items.filter { Self.supportedAudioExts.contains($0.pathExtension.lowercased()) }.sorted { $0.lastPathComponent < $1.lastPathComponent })
+                }
+            } else if Self.supportedAudioExts.contains(url.pathExtension.lowercased()) {
+                audioURLs.append(url)
+            }
+        }
+        guard !audioURLs.isEmpty else { return }
+        let tracks = audioURLs.map { u in
+            TrackItem(
+                key: "localfile:\(u.path)",
+                kind: "library",
+                title: u.deletingPathExtension().lastPathComponent,
+                url: u.absoluteString,
+                directUrl: u.absoluteString
+            )
+        }
+        player.playList(tracks, startIndex: 0)
+        showToast(tracks.count == 1 ? tr("正在播放：\(tracks[0].title)", "Playing: \(tracks[0].title)") : tr("已加载 \(tracks.count) 首音频", "Loaded \(tracks.count) tracks"))
     }
     #endif
 
