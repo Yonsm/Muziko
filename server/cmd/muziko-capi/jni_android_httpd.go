@@ -14,7 +14,7 @@ extern void MuzikoFreeString(char* s);
 extern char* muziko_jni_to_utf8(JNIEnv* env, jstring js);
 extern jstring muziko_jni_from_utf8(JNIEnv* env, const char* s);
 
-JNIEXPORT jstring JNICALL Java_org_muziko_core_MuzikoService_nativeStartServer(
+JNIEXPORT jstring JNICALL Java_me_muziko_core_MuzikoService_nativeStartServer(
     JNIEnv* env, jclass cls, jstring jCfg) {
     (void)cls;
     char* cfg = muziko_jni_to_utf8(env, jCfg);
@@ -25,7 +25,7 @@ JNIEXPORT jstring JNICALL Java_org_muziko_core_MuzikoService_nativeStartServer(
     return out;
 }
 
-JNIEXPORT void JNICALL Java_org_muziko_core_MuzikoService_nativeStopServer(
+JNIEXPORT void JNICALL Java_me_muziko_core_MuzikoService_nativeStopServer(
     JNIEnv* env, jclass cls, jstring jHandle) {
     (void)cls;
     char* handle = muziko_jni_to_utf8(env, jHandle);
@@ -33,7 +33,7 @@ JNIEXPORT void JNICALL Java_org_muziko_core_MuzikoService_nativeStopServer(
     free(handle);
 }
 
-JNIEXPORT jstring JNICALL Java_org_muziko_core_MuzikoService_nativeServerAddr(
+JNIEXPORT jstring JNICALL Java_me_muziko_core_MuzikoService_nativeServerAddr(
     JNIEnv* env, jclass cls, jstring jHandle) {
     (void)cls;
     char* handle = muziko_jni_to_utf8(env, jHandle);
@@ -44,7 +44,7 @@ JNIEXPORT jstring JNICALL Java_org_muziko_core_MuzikoService_nativeServerAddr(
     return out;
 }
 
-JNIEXPORT jstring JNICALL Java_org_muziko_core_MuzikoService_nativeServerLogs(
+JNIEXPORT jstring JNICALL Java_me_muziko_core_MuzikoService_nativeServerLogs(
     JNIEnv* env, jclass cls) {
     (void)cls;
     char* res = MuzikoServerLogs();
