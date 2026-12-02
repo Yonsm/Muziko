@@ -479,6 +479,7 @@ public actor MuzikoClient {
                 platform: platform,
                 name: TrackItem.providerName(platform),
                 loggedIn: loggedIn,
+                cookie: item["cookie"] as? String ?? "",
                 nickname: item["nickname"] as? String ?? "",
                 vipLabel: item["vipLabel"] as? String ?? "",
                 tokenState: loggedIn ? parsedState : .none,

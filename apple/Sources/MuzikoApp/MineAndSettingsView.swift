@@ -408,7 +408,9 @@ public struct AppleVIPSheet: View {
     private func switchSubView(_ next: SubView) {
         isCookieFocused = false
         if case .qr = next {} else { stopQrPoll() }
-        if case .manual = next { cookieInput = "" }
+        if case .manual(let pid) = next {
+            cookieInput = state.vips.first(where: { $0.platform == pid })?.cookie ?? ""
+        }
         withAnimation(.easeInOut(duration: 0.18)) {
             subView = next
         }

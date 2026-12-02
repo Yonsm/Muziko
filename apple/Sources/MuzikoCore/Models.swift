@@ -674,6 +674,7 @@ public struct VIPStatus: Identifiable, Codable, Hashable, Sendable {
     public let platform: String
     public let name: String
     public let loggedIn: Bool
+    public let cookie: String
     public let nickname: String
     public let vipLabel: String
     public let tokenState: VIPTokenState
