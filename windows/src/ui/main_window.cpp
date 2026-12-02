@@ -527,19 +527,19 @@ void MainWindow::clear_remote_caches() {
   chips_cached_ = false;
 }
 
-void MainWindow::bootstrap_health() {
+void MainWindow::bootstrap_health(bool focus_added) {
   uint32_t gen = ++boot_gen_;
   boot_connecting_ = true;
   boot_bar_timer_active_ = false;
   boot_started_ms_ = GetTickCount64();
-  run_bg_task([this, gen]() -> std::function<void()> {
+  run_bg_task([this, gen, focus_added]() -> std::function<void()> {
     MuzikoClient cli;
     ServiceSummary sum;
     std::vector<VIPStatus> vips;
     std::string err, verr;
     bool ok = cli.fetch_health(sum, err);
     if (ok && sum.remote_error.empty()) cli.fetch_vips(vips, verr);
-    return [this, gen, ok, err, sum = std::move(sum), vips = std::move(vips)]() mutable {
+    return [this, gen, focus_added, ok, err, sum = std::move(sum), vips = std::move(vips)]() mutable {
       if (gen != boot_gen_) return;
       boot_connecting_ = false;
       boot_bar_timer_active_ = false;
@@ -551,6 +551,7 @@ void MainWindow::bootstrap_health() {
         invalidate();
         return;
       }
+      ServiceSummary prev_sum = focus_added ? summary_ : ServiceSummary{};
       summary_ = std::move(sum);
       if (!summary_.remote_error.empty()) {
         remote_offline_err_ = summary_.remote_error;
@@ -596,6 +597,22 @@ void MainWindow::bootstrap_health() {
         user_store_.radio_source = enabled_radio_sources_.front();
         active_radio_board_ = (!radio_region_id.empty() && user_store_.radio_source == radio_region_id) ? "hot" : "";
         changed = true;
+      }
+      if (focus_added) {
+        auto first_new = [](const std::vector<std::string>& cur, const std::vector<std::string>& old) -> std::string {
+          for (const auto& id : cur) if (std::find(old.begin(), old.end(), id) == old.end()) return id;
+          return "";
+        };
+        for (const auto& s : summary_.sources) {
+          std::string id = (s == "online") ? first_new(summary_.online_sources, prev_sum.online_sources)
+                         : (s == "podcast") ? first_new(enabled_podcast_sources_, prev_sum.podcast_sources)
+                         : (s == "radio") ? first_new(enabled_radio_sources_, prev_sum.radio_sources) : "";
+          if (id.empty()) continue;
+          if (s == "online") { active_online_source_ = id; user_store_.online_source = id; active_tab_ = MainTab::Discover; }
+          else if (s == "podcast") { user_store_.podcast_source = id; active_tab_ = MainTab::Podcast; }
+          else { user_store_.radio_source = id; active_radio_board_ = (!radio_region_id.empty() && id == radio_region_id) ? "hot" : ""; active_tab_ = MainTab::Radio; }
+          changed = true; break;
+        }
       }
       if (changed) user_store_.save();
       reload_current_tab();
@@ -1832,7 +1849,7 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
       if (page.has_health) {
         search_query_.clear();
         clear_remote_caches();
-        bootstrap_health();
+        bootstrap_health(true);
         show_toast("音源配置已更新", false);
         invalidate();
         return;

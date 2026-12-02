@@ -77,7 +77,7 @@ class MainWindow {
   int compute_lyric_start(const D2D1_RECT_F& area, const std::vector<LyricLine>& lrc,
                           int* max_start_out = nullptr, int* visible_rows_out = nullptr);
 
-  void bootstrap_health();
+  void bootstrap_health(bool focus_added = false);
   void clear_remote_caches();
   void note_remote_error(const std::string& err);
   void switch_tab(MainTab tab);
