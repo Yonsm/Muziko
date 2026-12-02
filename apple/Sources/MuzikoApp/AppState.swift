@@ -704,17 +704,28 @@ public final class AppState: ObservableObject {
             if localError == nil || !localTracks.isEmpty { loadedTabs.insert(tab) }
         case "online":
             guard features.online else { return }
+            onlineQuerySeq += 1
+            let seq = onlineQuerySeq
             onlineError = nil
             onlineLoading = true
-            do {
-                let res = try await client.fetchBoardsWithFirst(includeFirst: activeBoardID.isEmpty, limit: 30)
-                onlineLoading = false
+            var fetched: BoardsResult? = nil
+            await runTabTask("online") { [weak self] in
+                guard let self else { return }
+                do {
+                    let res = try await self.client.fetchBoardsWithFirst(includeFirst: self.activeBoardID.isEmpty, limit: 30)
+                    guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
+                    self.onlineLoading = false
+                    fetched = res
+                } catch {
+                    guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
+                    self.onlineLoading = false
+                    self.onlineError = error.localizedDescription
+                    self.noteRemoteError(error)
+                }
+            }
+            if let res = fetched, seq == onlineQuerySeq {
                 await applyOnlineBoards(res)
                 if onlineError == nil || !boardTracks.isEmpty { loadedTabs.insert(tab) }
-            } catch {
-                onlineLoading = false
-                onlineError = error.localizedDescription
-                noteRemoteError(error)
             }
         case "podcast":
             guard features.podcast else { return }

@@ -144,8 +144,8 @@ public struct ContentView: View {
         #if os(tvOS)
         .background(pal.bg.ignoresSafeArea())
         .preferredColorScheme(state.resolvedPreferredColorScheme)
-        #endif
         .animation(.easeInOut(duration: 0.2), value: state.isDownloading)
+        #endif
         .onValueChange(of: state.features.sources) { _ in
             if !activeTabs.contains(selectedTab) {
                 selectedTab = .library

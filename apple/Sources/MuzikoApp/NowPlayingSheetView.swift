@@ -508,27 +508,10 @@ public struct NowPlayingSheetView: View {
             if player.sleepTimerMinutes > 0, let end = player.sleepTimerEndDate {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let remaining = max(0, Int(ceil(end.timeIntervalSince(context.date))))
-                    let active = remaining > 0
-                    toolTileButton(
-                        symbol: "moon.zzz",
-                        label: active ? AppState.formatTime(TimeInterval(remaining)) : tr("睡眠定时", "Sleep"),
-                        active: active,
-                        helpText: tr("设置睡眠定时", "Sleep timer")
-                    ) {
-                        let mins = player.cycleSleepTimer()
-                        state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
-                    }
+                    sleepTimerTile(label: remaining > 0 ? AppState.formatTime(TimeInterval(remaining)) : tr("睡眠定时", "Sleep"), active: remaining > 0)
                 }
             } else {
-                toolTileButton(
-                    symbol: "moon.zzz",
-                    label: tr("睡眠定时", "Sleep"),
-                    active: false,
-                    helpText: tr("设置睡眠定时", "Sleep timer")
-                ) {
-                    let mins = player.cycleSleepTimer()
-                    state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
-                }
+                sleepTimerTile(label: tr("睡眠定时", "Sleep"), active: false)
             }
 
             toolTileButton(
@@ -544,6 +527,13 @@ public struct NowPlayingSheetView: View {
                     state.showToast(tr("当前未在播放", "Not playing"))
                 }
             }
+        }
+    }
+
+    private func sleepTimerTile(label: String, active: Bool) -> some View {
+        toolTileButton(symbol: "moon.zzz", label: label, active: active, helpText: tr("设置睡眠定时", "Sleep timer")) {
+            let mins = player.cycleSleepTimer()
+            state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
         }
     }
 

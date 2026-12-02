@@ -553,6 +553,7 @@ struct MainShellView: View {
                 .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.2), value: state.isDownloading)
         .task(id: "\(selectedTab.rawValue)|\(activeNetworkLoading)") {
             showSlowHint = false
             guard activeNetworkLoading else { return }
