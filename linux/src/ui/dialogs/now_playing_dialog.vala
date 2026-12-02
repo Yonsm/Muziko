@@ -216,6 +216,7 @@ namespace Muziko {
 
             var btn_close = new Gtk.Button.from_icon_name ("mz-close-symbolic");
             btn_close.add_css_class ("mz-icon-btn");
+            btn_close.add_css_class ("mz-modal-close");
             btn_close.tooltip_text = "关闭 (Esc)";
             btn_close.clicked.connect (close_sheet);
             bar.append (btn_close);

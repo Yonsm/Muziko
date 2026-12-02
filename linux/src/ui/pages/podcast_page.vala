@@ -569,9 +569,7 @@ namespace Muziko {
                     pop.closed.connect (() => pop.unparent ());
                     var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
                     box.margin_top = 6; box.margin_bottom = 6; box.margin_start = 6; box.margin_end = 6;
-                    var b_open = TrackRow.make_menu_btn ("查看单集");
-                    b_open.clicked.connect (() => { pop.popdown (); open_feed (feed_menu, false); });
-                    var b_play = TrackRow.make_menu_btn ("直接播放");
+                    var b_play = TrackRow.make_menu_btn ("立即播放");
                     b_play.clicked.connect (() => { pop.popdown (); open_feed (feed_menu, true); });
                     bool subbed = controller.user_store.is_podcast_subscribed (feed_menu.url);
                     var b_sub = TrackRow.make_menu_btn (subbed ? "取消收藏" : "收藏频道");
@@ -581,11 +579,7 @@ namespace Muziko {
                         controller.toast_requested (added ? @"已收藏频道：$(feed_menu.name)" : @"已取消收藏：$(feed_menu.name)", false);
                         controller.personal_updated ();
                     });
-                    var b_copy = TrackRow.make_menu_btn ("复制信息");
-                    b_copy.clicked.connect (() => { pop.popdown (); TrackRow.copy_text (row, feed_menu.name, controller); });
-                    box.append (b_open); box.append (b_play); box.append (b_sub);
-                    box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                    box.append (b_copy);
+                    box.append (b_play); box.append (b_sub);
                     pop.child = box;
                     pop.popup ();
                 });

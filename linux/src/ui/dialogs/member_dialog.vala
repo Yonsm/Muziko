@@ -46,7 +46,7 @@ namespace Muziko {
                 modal: true,
                 title: "会员登录"
             );
-            clamp_dialog_size (this, parent, 460, 480);
+            clamp_dialog_size (this, parent, 500, 480);
             this.controller = ctrl;
             this.summary = summary;
             this.client = new MuzikoClient ();
@@ -141,18 +141,20 @@ namespace Muziko {
             // 扫码登录面板
             qr_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 10);
             qr_box.vexpand = true;
+            qr_box.hexpand = true;
             qr_box.visible = false;
-            qr_box.halign = Gtk.Align.CENTER;
-            qr_box.valign = Gtk.Align.CENTER;
             qr_picture = new Gtk.Picture ();
-            qr_picture.set_size_request (232, 232);
-            qr_picture.halign = Gtk.Align.CENTER;
+            qr_picture.set_size_request (160, 160);
             qr_picture.can_shrink = true;
+            var qr_frame = new Gtk.AspectFrame (0.5f, 0.5f, 1.0f, false);
+            qr_frame.vexpand = true;
+            qr_frame.hexpand = true;
+            qr_frame.child = qr_picture;
             qr_status = new Gtk.Label ("");
             qr_status.halign = Gtk.Align.CENTER;
             qr_status.wrap = true;
             qr_status.add_css_class ("mz-row-sub");
-            qr_box.append (qr_picture);
+            qr_box.append (qr_frame);
             qr_box.append (qr_status);
             root.append (qr_box);
 

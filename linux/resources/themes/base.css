@@ -267,6 +267,13 @@ window.muziko-window {
   color: @mz_text;
 }
 
+.mz-modal-close {
+  min-width: 38px;
+  min-height: 38px;
+  background-color: @mz_card_hover;
+  color: @mz_text_2;
+}
+
 .mz-icon-btn.fav-on,
 .mz-icon-btn.active {
   color: @mz_accent;
