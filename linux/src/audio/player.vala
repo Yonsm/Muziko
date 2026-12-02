@@ -45,6 +45,7 @@ namespace Muziko {
         private uint sleep_timer_id = 0;
         private uint bus_watch_id = 0;
         private uint stall_timer_id = 0;
+        private uint volume_save_timer_id = 0;
 
         public signal void track_changed ();
         public signal void playback_state_changed ();
@@ -111,10 +112,19 @@ namespace Muziko {
             });
         }
 
+        private void flush_volume_save () {
+            if (volume_save_timer_id > 0) {
+                Source.remove (volume_save_timer_id);
+                volume_save_timer_id = 0;
+                user_store.save ();
+            }
+        }
+
         public void shutdown () {
             wants_play = false;
             play_seq++;
             clear_stall_timer ();
+            flush_volume_save ();
             if (progress_timer_id > 0) { Source.remove (progress_timer_id); progress_timer_id = 0; }
             if (sleep_timer_id > 0) { Source.remove (sleep_timer_id); sleep_timer_id = 0; }
             if (bus_watch_id > 0) { Source.remove (bus_watch_id); bus_watch_id = 0; }
@@ -796,7 +806,12 @@ namespace Muziko {
             user_store.volume = clamped;
             user_store.muted = clamped <= 0.001;
             if (clamped > 0.001) last_non_zero_vol = clamped;
-            user_store.save ();
+            if (volume_save_timer_id > 0) Source.remove (volume_save_timer_id);
+            volume_save_timer_id = Timeout.add (350, () => {
+                volume_save_timer_id = 0;
+                user_store.save ();
+                return Source.REMOVE;
+            });
             if (playbin != null) {
                 playbin.set ("volume", clamped);
                 playbin.set ("mute", user_store.muted);
@@ -812,6 +827,7 @@ namespace Muziko {
                 last_non_zero_vol = user_store.volume;
                 user_store.muted = true;
             }
+            if (volume_save_timer_id > 0) { Source.remove (volume_save_timer_id); volume_save_timer_id = 0; }
             user_store.save ();
             if (playbin != null) {
                 playbin.set ("volume", user_store.muted ? 0.0 : user_store.volume);
