@@ -65,6 +65,8 @@ struct MainShellView: View {
     @State private var mineMode: MineFilterMode = .favorites
 
     @State private var playlistDialog: PlaylistDialogMode? = nil
+    @State private var addToPlaylistTrack: TrackItem? = nil
+    @State private var trackInfoTarget: TrackItem? = nil
     @State private var showLocalDirMenu: Bool = false
     @State private var showOnlineSourcePop: Bool = false
     @State private var showPodcastSourcePop: Bool = false
@@ -78,9 +80,12 @@ struct MainShellView: View {
     #if os(macOS)
     @State private var keyMonitor: Any? = nil
     @State private var mouseMonitor: Any? = nil
+    @State private var macEntered: Bool = false
+    @State private var showSwitchCoreSheet: Bool = false
     #endif
     @State private var searchFocusSeq: Int = 0
     #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var fileImportMode: iOSFileImportMode = .audio
     @State private var showFileImporter: Bool = false
     @State private var isImportingAudio: Bool = false
@@ -161,117 +166,20 @@ struct MainShellView: View {
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            let winW = proxy.size.width
-            let winH = proxy.size.height
+        Group {
             #if os(iOS)
-            let popMaxH = min(max(220, winH - 280), winH >= 700 ? 520 : 420)
-            let isUnifiedDock = winW >= 720 || (winW > winH && winH < 500)
-            let bottomPad: CGFloat = isUnifiedDock ? 112 : 186
-            #else
-            let popMaxH = max(280, winH - 150)
-            let isUnifiedDock = winW >= 720
-            let bottomPad: CGFloat = isUnifiedDock ? 120 : 186
-            #endif
-            let isCompact = winW <= 430
-            let colCount = winW >= 1200 ? 3 : (winW >= 720 ? 2 : 1)
-            let hPad: CGFloat = isCompact ? 12 : 16
-
-            ScrollViewReader { scrollProxy in
-                ZStack(alignment: .bottom) {
-                    pal.bg.ignoresSafeArea()
-
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            switch selectedTab {
-                            case .online:
-                                discoverPanel(winW: winW, hPad: hPad, colCount: colCount, isCompact: isCompact, popMaxH: popMaxH)
-                            case .library:
-                                libraryPanel(colCount: colCount, isCompact: isCompact, popMaxH: popMaxH)
-                            case .podcast:
-                                podcastPanel(winW: winW, hPad: hPad, colCount: colCount, isCompact: isCompact, popMaxH: popMaxH)
-                            case .radio:
-                                radioPanel(winW: winW, hPad: hPad, colCount: colCount, isCompact: isCompact, popMaxH: popMaxH)
-                            case .mine:
-                                minePanel(colCount: colCount, isCompact: isCompact)
-                            }
-                        }
-                        .animation(.easeOut(duration: 0.14), value: selectedTab)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, hPad)
-                        .padding(.top, 8)
-                        .padding(.bottom, bottomPad)
-                        .id("__top__")
-                        #if os(macOS)
-                        .background(MacOSVScrollObserver(isScrolled: $isHeaderScrolled))
-                        #elseif os(iOS)
-                        .background {
-                            if #unavailable(iOS 18.0) {
-                                GeometryReader { g in
-                                    Color.clear.preference(
-                                        key: MainScrollOffsetKey.self,
-                                        value: g.frame(in: .named("mainScroll")).minY
-                                    )
-                                }
-                            }
-                        }
-                        #endif
-                    }
-                    #if os(iOS)
-                    .coordinateSpace(name: "mainScroll")
-                    .onPreferenceChange(MainScrollOffsetKey.self) { minY in
-                        if #unavailable(iOS 18.0) {
-                            let scrolled = minY < -4
-                            if scrolled != isHeaderScrolled { isHeaderScrolled = scrolled }
-                        }
-                    }
-                    #endif
-                    .scrollIndicators(.automatic)
-                    .muzikoTabScrollMemory(selectedTab: selectedTab, isHeaderScrolled: $isHeaderScrolled)
-                    #if os(iOS)
-                    .scrollDismissesKeyboard(.interactively)
-                    .refreshable {
-                        await refreshCurrentTabAsync()
-                    }
-                    #endif
-                    #if os(macOS)
-                    .opacity(state.isBootConnecting ? 0 : 1)
-                    .animation(.easeOut(duration: 0.18), value: state.isBootConnecting)
-                    #endif
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        topHeader(winW: winW, hPad: hPad)
-                    }
-
-                    floatingDock(winW: winW, isUnified: isUnifiedDock) {
-                        if isHeaderScrolled {
-                            withAnimation(.easeOut(duration: 0.25)) {
-                                scrollProxy.scrollTo("__top__", anchor: .top)
-                            }
-                        } else if selectedTab == .podcast && podcastInEpisodes {
-                            podcastInEpisodes = false
-                        } else if selectedTab == .library {
-                            refreshCurrentTab()
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, hPad)
-                    .padding(.bottom, 12)
-                }
-                .onValueChange(of: selectedTab) { _ in
-                    #if os(iOS)
-                    dismissKeyboard()
-                    #elseif os(macOS)
-                    NSApp.keyWindow?.makeFirstResponder(nil)
-                    #endif
-                    if #unavailable(iOS 18.0, macOS 15.0) {
-                        scrollProxy.scrollTo("__top__", anchor: .top)
-                        isHeaderScrolled = false
-                    }
-                }
-                .onValueChange(of: podcastInEpisodes) { _ in
-                    scrollProxy.scrollTo("__top__", anchor: .top)
-                }
+            if #available(iOS 26.0, *),
+               UIDevice.current.userInterfaceIdiom == .phone,
+               verticalSizeClass != .compact {
+                ios26LiquidGlassShell
+            } else {
+                classicDockShell
             }
+            #else
+            classicDockShell
+                .opacity(macEntered ? 1 : 0)
+                .scaleEffect(macEntered ? 1 : 0.988)
+            #endif
         }
         .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
@@ -283,6 +191,9 @@ struct MainShellView: View {
             DispatchQueue.main.async {
                 syncMacWindowBackground()
                 NSApp.keyWindow?.makeFirstResponder(nil)
+                if !macEntered {
+                    withAnimation(.easeOut(duration: 0.28)) { macEntered = true }
+                }
             }
             #endif
         }
@@ -341,11 +252,26 @@ struct MainShellView: View {
         .onReceive(NotificationCenter.default.publisher(for: .muzikoShowAbout)) { _ in
             showAboutSheet = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .muzikoShowCore)) { _ in
+            showSwitchCoreSheet = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .muzikoPickMusicFolder)) { _ in
+            guard !state.features.isRemote else { return }
+            pickMusicFolder()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoRefreshCurrent)) { _ in
             refreshCurrentTab()
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoPlayFallback)) { _ in
             dockFallbackAction?()
+        }
+        .sheet(isPresented: $showSwitchCoreSheet) {
+            SwitchRemoteCoreSheet(
+                initialURL: state.features.remoteURL,
+                onSuccess: { showSwitchCoreSheet = false },
+                onClose: { showSwitchCoreSheet = false }
+            )
+            .environmentObject(state)
         }
         #endif
         .sheet(isPresented: $showAboutSheet, onDismiss: {
@@ -394,9 +320,6 @@ struct MainShellView: View {
             )
                 .environmentObject(state)
                 .environmentObject(player)
-                #if os(macOS)
-                .muzikoSheetFrame(idealWidth: 600, idealHeight: 620)
-                #endif
         }
         .sheet(isPresented: $showVIPSheet) {
             AppleVIPSheet(onClose: { showVIPSheet = false })
@@ -416,6 +339,23 @@ struct MainShellView: View {
                 }
             )
             .environmentObject(state)
+        }
+        .sheet(item: $addToPlaylistTrack) { track in
+            AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
+                .environmentObject(state)
+        }
+        .sheet(item: $trackInfoTarget) { track in
+            TrackInfoSheet(
+                pal: pal,
+                track: track,
+                playbackURL: player.currentTrack?.key == track.key ? player.currentPlaybackURL : "",
+                isProxied: player.currentTrack?.key == track.key && player.isProxied,
+                quality: player.currentTrack?.key == track.key ? player.audioQuality : nil,
+                onCopy: { state.showToast(tr("已复制", "Copied")) },
+                onClose: { trackInfoTarget = nil }
+            )
+            .preferredColorScheme(state.resolvedPreferredColorScheme)
+            .tint(pal.accent)
         }
 
         #if os(iOS)
@@ -495,7 +435,8 @@ struct MainShellView: View {
     // MARK: - Top Brand & Contextual Action Header
 
     private func topHeader(winW: CGFloat, hPad: CGFloat) -> some View {
-        HStack(spacing: 12) {
+        let showTagline = winW >= 800
+        return HStack(spacing: 12) {
             if selectedTab == .podcast, podcastInEpisodes, let feed = state.selectedPodcastFeed {
                 Button {
                     podcastInEpisodes = false
@@ -551,13 +492,14 @@ struct MainShellView: View {
                 .buttonStyle(.plain)
                 .help(tr("关于与设置", "About & Settings"))
 
-                if winW >= 800 {
+                if showTagline {
                     Text(tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
                         .font(.system(size: 13.5))
                         .foregroundStyle(pal.text3)
                         .lineLimit(1)
                         .layoutPriority(-1)
                         .allowsHitTesting(false)
+                        .transition(.opacity.combined(with: .move(edge: .leading)))
                 }
             }
 
@@ -566,6 +508,7 @@ struct MainShellView: View {
             headerActions(winW: winW)
                 .fixedSize(horizontal: true, vertical: false)
         }
+        .animation(.easeInOut(duration: 0.18), value: showTagline)
         .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
         .padding(.horizontal, hPad)
         #if os(macOS)
@@ -576,7 +519,10 @@ struct MainShellView: View {
         .padding(.bottom, 10)
         .background {
             #if os(macOS)
-            pal.bg.opacity(isHeaderScrolled ? 0.7 : 0)
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .opacity(isHeaderScrolled ? 0.75 : 0)
+                .overlay(pal.bg.opacity(isHeaderScrolled ? 0.55 : 0))
                 .ignoresSafeArea(edges: .top)
             MacOSTitlebarDragZoomView()
                 .ignoresSafeArea(edges: .top)
@@ -663,7 +609,7 @@ struct MainShellView: View {
         default: return false
         }
     }
-    private var activeTabBusy: Bool { activeNetworkLoading || (selectedTab == .library && state.localScanning) || state.isBootConnecting }
+    private var activeTabBusy: Bool { activeNetworkLoading || (selectedTab == .library && state.localScanning) }
 
 
 
@@ -733,6 +679,7 @@ struct MainShellView: View {
                 }
             }
         }
+        .animation(.easeInOut(duration: 0.18), value: iconOnly)
     }
 
     #if os(macOS)
@@ -747,7 +694,7 @@ struct MainShellView: View {
     private func installKeyMonitor() {
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                guard !showAboutSheet, !showVIPSheet, playlistDialog == nil else { return event }
+                guard !showAboutSheet, !showVIPSheet, playlistDialog == nil, addToPlaylistTrack == nil, trackInfoTarget == nil else { return event }
                 let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
                 let canSearch = !showNowPlaying && selectedTab != .mine && !(selectedTab == .podcast && podcastInEpisodes)
                 if mods == .command && !event.isARepeat && event.charactersIgnoringModifiers?.lowercased() == "f" {
@@ -1024,6 +971,15 @@ struct MainShellView: View {
         }
     }
 
+    private var chipSkeletonRow: some View {
+        ForEach([64, 82, 68, 76, 60], id: \.self) { w in
+            Capsule()
+                .fill(pal.card.opacity(0.65))
+                .overlay(Capsule().stroke(pal.line, lineWidth: 1))
+                .frame(width: CGFloat(w), height: 40)
+        }
+    }
+
     private func discoverPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
         let entries: [(id: String, name: String)] = [("", tr("全部", "All"))] + state.features.onlineSources.map { ($0, state.features.sourceShortName($0)) }
         let collapse = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: entries.map(\.name), regionLabels: [])
@@ -1048,6 +1004,7 @@ struct MainShellView: View {
                             }
                         }
                     }
+                    .transition(.opacity)
                 }
 
                 webSearchField(
@@ -1076,10 +1033,11 @@ struct MainShellView: View {
                     Task { await state.searchOnline(query: onlineQuery) }
                 }
             }
+            .animation(.snappy(duration: 0.2), value: collapse)
 
             boardTabsBar
 
-            listSurface(isLoading: state.onlineLoading, hasContent: !activeOnlineTracks.isEmpty, colCount: colCount) {
+            listSurface(isLoading: state.onlineLoading || (state.isLoading && !state.isConnected), hasContent: !activeOnlineTracks.isEmpty, colCount: colCount) {
                 if let err = state.onlineError, activeOnlineTracks.isEmpty {
                     errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
                 } else if activeOnlineTracks.isEmpty {
@@ -1112,23 +1070,35 @@ struct MainShellView: View {
         }
     }
 
+    @ViewBuilder
     private var boardTabsBar: some View {
         let boards = state.filteredBoards
-        return ShellHScrollChips(pal: pal) {
-            if state.onlineSearchMode {
-                webChip(tr("搜索结果 · \(state.searchTracks.count)", "Results · \(state.searchTracks.count)"), active: true) {}
-            }
-            ForEach(boards) { board in
-                let active = !state.onlineSearchMode && state.activeBoardID == board.id
-                webChip(board.name, active: active) {
-                    state.onlineSearchMode = false
-                    Task { await state.loadBoard(board.id) }
+        let busy = state.onlineLoading || (state.isLoading && !state.isConnected)
+        if state.onlineSearchMode || !boards.isEmpty || busy {
+            ShellHScrollChips(pal: pal) {
+                if state.onlineSearchMode {
+                    webChip(tr("搜索结果 · \(state.searchTracks.count)", "Results · \(state.searchTracks.count)"), active: true) {}
+                }
+                if boards.isEmpty && busy && !state.onlineSearchMode {
+                    chipSkeletonRow
+                } else {
+                    ForEach(boards) { board in
+                        let active = !state.onlineSearchMode && state.activeBoardID == board.id
+                        webChip(board.name, active: active) {
+                            guard !active || activeOnlineTracks.isEmpty || state.onlineError != nil else { return }
+                            state.onlineSearchMode = false
+                            Task { await state.loadBoard(board.id) }
+                        }
+                    }
                 }
             }
+            .transition(.opacity)
         }
     }
 
     private func applyOnlineSource(_ value: String) {
+        guard state.selectedOnlineSource != value || state.onlineSearchMode || activeOnlineTracks.isEmpty || state.onlineError != nil else { return }
+        let switching = state.selectedOnlineSource != value
         state.setOnlineSource(value)
         if state.onlineSearchMode && !onlineQuery.isEmpty {
             Task { await state.searchOnline(query: onlineQuery) }
@@ -1136,6 +1106,7 @@ struct MainShellView: View {
         }
         let boards = state.filteredBoards
         if let target = boards.first(where: { $0.id == state.activeBoardID }) ?? boards.first {
+            if switching { state.boardTracks = [] }
             Task { await state.loadBoard(target.id) }
         } else {
             state.activeBoardID = ""
@@ -1259,20 +1230,14 @@ struct MainShellView: View {
 
     private func podcastPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
         let inEpisodes = podcastInEpisodes && state.selectedPodcastFeed != nil
-        return ZStack(alignment: .topLeading) {
+        return VStack(spacing: 0) {
             if inEpisodes, let feed = state.selectedPodcastFeed {
                 podcastEpisodesView(feed: feed, colCount: colCount, isCompact: isCompact)
-                    .transition(.asymmetric(
-                        insertion: .move(edge: .trailing).combined(with: .opacity),
-                        removal: .move(edge: .trailing).combined(with: .opacity)
-                    ))
             } else {
                 podcastChannelsView(winW: winW, hPad: hPad, colCount: colCount, popMaxH: popMaxH)
-                    .transition(.opacity)
             }
         }
-        .clipped()
-        .animation(.easeOut(duration: 0.2), value: inEpisodes)
+        .animation(.easeOut(duration: 0.14), value: inEpisodes)
     }
 
     /// 播客二级结构 · 第一层：频道浏览（源/地区 + 分类胶囊 + 双列频道卡片）
@@ -1296,26 +1261,29 @@ struct MainShellView: View {
         let regionLabels = regionPods.map { rid in regionPods.count > 1 ? "\(state.features.podcastSourceLabel(rid))·\(currentPodRegion)" : currentPodRegion }
         let collapsePlain = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: plainPods.map { state.features.podcastSourceLabel($0) }, regionLabels: regionLabels)
         let multiPodSeg = (collapsePlain ? 1 : plainPods.count) + regionPods.count > 1
+        let selectPodSource: (String) -> Void = { src in
+            guard state.podcastSource != src || state.podcastSearchMode || state.podcastFeeds.isEmpty || state.podcastError != nil else { return }
+            podcastPresetCat = ""
+            Task { await state.loadPodcastSource(src, autoLoadFirst: false) }
+        }
         let podcastSourceSegment = segBar {
             if collapsePlain, let firstPlain = plainPods.first {
                 let activePlain = plainPods.first(where: { state.podcastSource == $0 })
                 regionSegButton(state.features.podcastSourceLabel(activePlain ?? firstPlain), active: activePlain != nil, multi: multiPodSeg, onActivate: {
-                    podcastPresetCat = ""
-                    Task { await state.loadPodcastSource(firstPlain, autoLoadFirst: false) }
+                    selectPodSource(activePlain ?? firstPlain)
                 }, onToggleDrop: { showPodcastSourcePop.toggle() })
                     .popover(isPresented: $showPodcastSourcePop, arrowEdge: muzikoPopoverArrowEdge) {
                         selectionPopover(plainPods.map { src in
                             DropOption(id: src, title: state.features.podcastSourceLabel(src), active: state.podcastSource == src) {
-                                showPodcastSourcePop = false; podcastPresetCat = ""
-                                Task { await state.loadPodcastSource(src, autoLoadFirst: false) }
+                                showPodcastSourcePop = false
+                                selectPodSource(src)
                             }
                         }, minWidth: 132, maxHeight: popMaxH)
                     }
             } else {
                 ForEach(plainPods, id: \.self) { src in
                     segButton(state.features.podcastSourceLabel(src), active: multiPodSeg && state.podcastSource == src) {
-                        podcastPresetCat = ""
-                        Task { await state.loadPodcastSource(src, autoLoadFirst: false) }
+                        selectPodSource(src)
                     }
                 }
             }
@@ -1324,8 +1292,7 @@ struct MainShellView: View {
                 let isPop = Binding<Bool>(get: { activeRegionPopID == popKey }, set: { activeRegionPopID = $0 ? popKey : nil })
                 let opts = state.features.feedRegions(kind: "podcast", id: rid).map { ($0, TrackItem.regionDisplayName($0, isRadio: false)) }
                 regionSegButton(regionLabels[idx], active: state.podcastSource == rid, multi: multiPodSeg, onActivate: {
-                    podcastPresetCat = ""
-                    Task { await state.loadPodcastSource(rid, autoLoadFirst: false) }
+                    selectPodSource(rid)
                 }, onToggleDrop: { activeRegionPopID = (activeRegionPopID == popKey) ? nil : popKey })
                 .popover(isPresented: isPop, arrowEdge: muzikoPopoverArrowEdge) {
                     selectionPopover(opts.map { c in
@@ -1342,6 +1309,7 @@ struct MainShellView: View {
             HStack(spacing: 10) {
                 if showPodSourceSeg {
                     podcastSourceSegment
+                        .transition(.opacity)
                 }
 
                 webSearchField(
@@ -1368,16 +1336,24 @@ struct MainShellView: View {
                     submitPodcastQuery()
                 }
             }
+            .animation(.snappy(duration: 0.2), value: collapsePlain)
 
-            if state.podcastSearchMode || (isPodRemote && !state.podcastBoards.isEmpty) {
+            let podBusy = state.podcastLoading || (state.isLoading && !state.isConnected)
+            if state.podcastSearchMode || (isPodRemote && (!state.podcastBoards.isEmpty || podBusy)) {
                 ShellHScrollChips(pal: pal) {
                     if state.podcastSearchMode {
                         webChip(tr("搜索结果 · \(state.podcastSearchResults.count)", "Results · \(state.podcastSearchResults.count)"), active: true) {}
                     }
                     if isPodRemote {
-                        ForEach(state.podcastBoards) { board in
-                            webChip(board.name, active: !state.podcastSearchMode && state.activePodcastGenre == board.id) {
-                                Task { await state.loadPodcastBoard(genre: board.id, autoLoadFirst: false) }
+                        if state.podcastBoards.isEmpty && podBusy && !state.podcastSearchMode {
+                            chipSkeletonRow
+                        } else {
+                            ForEach(state.podcastBoards) { board in
+                                let active = !state.podcastSearchMode && state.activePodcastGenre == board.id
+                                webChip(board.name, active: active) {
+                                    guard !active || state.podcastFeeds.isEmpty || state.podcastError != nil else { return }
+                                    Task { await state.loadPodcastBoard(genre: board.id, autoLoadFirst: false) }
+                                }
                             }
                         }
                     }
@@ -1394,9 +1370,10 @@ struct MainShellView: View {
                         }
                     }
                 }
+                .transition(.opacity)
             }
 
-            listSurface(isLoading: state.podcastLoading, hasContent: !visibleFeeds.isEmpty, colCount: colCount) {
+            listSurface(isLoading: state.podcastLoading || (state.isLoading && !state.isConnected), hasContent: !visibleFeeds.isEmpty, colCount: colCount) {
                 if let err = state.podcastError, visibleFeeds.isEmpty {
                     errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
                 } else if visibleFeeds.isEmpty {
@@ -1408,8 +1385,7 @@ struct MainShellView: View {
                             podcastFeedRow(
                                 feed: feed,
                                 onOpen: {
-                                    podcastInEpisodes = true
-                                    Task { await state.loadPodcast(feed) }
+                                    openPodcastFeed(feed)
                                 },
                                 onPlayLatest: { playPodcastFeed(feed) }
                             )
@@ -1483,6 +1459,17 @@ struct MainShellView: View {
         .padding(.vertical, 10)
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
+        .contextMenu {
+            let subbed = state.isPodcastSubscribed(feed)
+            Button(action: onPlayLatest) {
+                Label(tr("立即播放", "Play Now"), systemImage: "play.fill")
+            }
+            Button {
+                _ = state.togglePodcastSub(feed)
+            } label: {
+                Label(subbed ? tr("取消收藏", "Unfavorite") : tr("收藏频道", "Favorite"), systemImage: subbed ? "heart.slash" : "heart")
+            }
+        }
     }
 
     private func submitPodcastQuery() {
@@ -1514,24 +1501,28 @@ struct MainShellView: View {
         let regionLabels = regionRadios.map { rid in regionRadios.count > 1 ? "\(state.features.radioSourceLabel(rid))·\(currentRadioRegion)" : currentRadioRegion }
         let collapsePlain = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: plainRadios.map { state.features.radioSourceLabel($0) }, regionLabels: regionLabels)
         let multiRadioSeg = (collapsePlain ? 1 : plainRadios.count) + regionRadios.count > 1
+        let selectRadioSource: (String) -> Void = { src in
+            guard state.radioSource != src || state.radioSearchMode || state.radios.isEmpty || state.radioError != nil else { return }
+            Task { await state.loadRadioSource(src) }
+        }
         let radioSourceSegment = segBar {
             if collapsePlain, let firstPlain = plainRadios.first {
                 let activePlain = plainRadios.first(where: { state.radioSource == $0 })
                 regionSegButton(state.features.radioSourceLabel(activePlain ?? firstPlain), active: activePlain != nil, multi: multiRadioSeg, onActivate: {
-                    Task { await state.loadRadioSource(firstPlain) }
+                    selectRadioSource(activePlain ?? firstPlain)
                 }, onToggleDrop: { showRadioSourcePop.toggle() })
                     .popover(isPresented: $showRadioSourcePop, arrowEdge: muzikoPopoverArrowEdge) {
                         selectionPopover(plainRadios.map { src in
                             DropOption(id: src, title: state.features.radioSourceLabel(src), active: state.radioSource == src) {
                                 showRadioSourcePop = false
-                                Task { await state.loadRadioSource(src) }
+                                selectRadioSource(src)
                             }
                         }, minWidth: 132, maxHeight: popMaxH)
                     }
             } else {
                 ForEach(plainRadios, id: \.self) { src in
                     segButton(state.features.radioSourceLabel(src), active: multiRadioSeg && state.radioSource == src) {
-                        Task { await state.loadRadioSource(src) }
+                        selectRadioSource(src)
                     }
                 }
             }
@@ -1541,7 +1532,7 @@ struct MainShellView: View {
                 let statics = state.features.feedRegions(kind: "radio", id: rid)
                 let opts: [(id: String, name: String)] = statics.isEmpty ? state.radioRegionOptions : ([("", tr("全球", "Global"))] + statics.map { ($0.uppercased(), TrackItem.regionDisplayName($0, isRadio: true)) })
                 regionSegButton(regionLabels[idx], active: state.radioSource == rid, multi: multiRadioSeg, onActivate: {
-                    Task { await state.loadRadioSource(rid) }
+                    selectRadioSource(rid)
                 }, onToggleDrop: { activeRegionPopID = (activeRegionPopID == popKey) ? nil : popKey })
                 .popover(isPresented: isPop, arrowEdge: muzikoPopoverArrowEdge) {
                     selectionPopover(opts.map { c in
@@ -1558,6 +1549,7 @@ struct MainShellView: View {
             HStack(spacing: 10) {
                 if enabledRadio.count > 1 || !regionRadios.isEmpty {
                     radioSourceSegment
+                        .transition(.opacity)
                 }
 
                 webSearchField(
@@ -1584,31 +1576,43 @@ struct MainShellView: View {
                     submitRadioQuery()
                 }
             }
+            .animation(.snappy(duration: 0.2), value: collapsePlain)
 
-            ShellHScrollChips(pal: pal) {
-                if state.radioSearchMode {
-                    webChip(tr("搜索结果 · \(state.radioSearchResults.count)", "Results · \(state.radioSearchResults.count)"), active: true) {}
-                }
-                if state.features.feedIsRemote(kind: "radio", id: state.radioSource) {
-                    ForEach(state.radioBoards) { b in
-                        webChip(b.name, active: !state.radioSearchMode && state.activeRadioBoard == b.id) {
-                            Task { await state.loadRadioBoard(b.id) }
+            let isRadioRemote = state.features.feedIsRemote(kind: "radio", id: state.radioSource)
+            let radioBusy = state.radioLoading || (state.isLoading && !state.isConnected)
+            if state.radioSearchMode || (isRadioRemote && (!state.radioBoards.isEmpty || radioBusy)) || (!isRadioRemote && !state.radios.isEmpty) {
+                ShellHScrollChips(pal: pal) {
+                    if state.radioSearchMode {
+                        webChip(tr("搜索结果 · \(state.radioSearchResults.count)", "Results · \(state.radioSearchResults.count)"), active: true) {}
+                    }
+                    if isRadioRemote {
+                        if state.radioBoards.isEmpty && radioBusy && !state.radioSearchMode {
+                            chipSkeletonRow
+                        } else {
+                            ForEach(state.radioBoards) { b in
+                                let active = !state.radioSearchMode && state.activeRadioBoard == b.id
+                                webChip(b.name, active: active) {
+                                    guard !active || state.radios.isEmpty || state.radioError != nil else { return }
+                                    Task { await state.loadRadioBoard(b.id) }
+                                }
+                            }
+                        }
+                    } else if !state.radioSearchMode {
+                        webChip(tr("全部 (\(state.radios.count))", "All (\(state.radios.count))"), active: radioCategory.isEmpty) {
+                            radioCategory = ""
+                        }
+                        ForEach(state.radioCategories, id: \.self) { cat in
+                            let count = state.radios.filter { $0.displayCategory == cat }.count
+                            webChip("\(cat) (\(count))", active: radioCategory == cat) {
+                                radioCategory = cat
+                            }
                         }
                     }
-                } else if !state.radioSearchMode {
-                    webChip(tr("全部 (\(state.radios.count))", "All (\(state.radios.count))"), active: radioCategory.isEmpty) {
-                        radioCategory = ""
-                    }
-                    ForEach(state.radioCategories, id: \.self) { cat in
-                        let count = state.radios.filter { $0.displayCategory == cat }.count
-                        webChip("\(cat) (\(count))", active: radioCategory == cat) {
-                            radioCategory = cat
-                        }
-                    }
                 }
+                .transition(.opacity)
             }
 
-            listSurface(isLoading: state.radioLoading, hasContent: !filteredRadios.isEmpty, colCount: colCount) {
+            listSurface(isLoading: state.radioLoading || (state.isLoading && !state.isConnected), hasContent: !filteredRadios.isEmpty, colCount: colCount) {
                 if let err = state.radioError, filteredRadios.isEmpty {
                     errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
                 } else if filteredRadios.isEmpty {
@@ -1678,6 +1682,14 @@ struct MainShellView: View {
                             mineMode = .playlist(pl.id)
                         }
                         .id("pl:\(pl.id)")
+                        .contextMenu {
+                            Button { playlistDialog = .rename(pl) } label: {
+                                Label(tr("重新命名", "Rename"), systemImage: "pencil")
+                            }
+                            Button(role: .destructive) { playlistDialog = .delete(pl) } label: {
+                                Label(tr("删除歌单", "Delete"), systemImage: "trash")
+                            }
+                        }
                     }
                 }
             }
@@ -1695,6 +1707,8 @@ struct MainShellView: View {
                                     track: ep,
                                     badgeText: ep.sourceLabel,
                                     onPlay: { state.playTracks(state.podcastFavEpisodes, startIndex: idx) },
+                                    onAddToPlaylist: { addToPlaylistTrack = ep },
+                                    onShowTrackInfo: { trackInfoTarget = ep },
                                     isCompact: isCompact
                                 )
                             }
@@ -1702,9 +1716,7 @@ struct MainShellView: View {
                                 podcastFeedRow(
                                     feed: feed,
                                     onOpen: {
-                                        podcastInEpisodes = true
-                                        selectedTab = .podcast
-                                        Task { await state.loadPodcast(feed) }
+                                        openPodcastFeed(feed, switchTab: true)
                                     },
                                     onPlayLatest: { playPodcastFeed(feed) }
                                 )
@@ -1746,8 +1758,28 @@ struct MainShellView: View {
 
     // MARK: - Bottom Floating Dock（宽窗单条合一并随窗宽伸展，窄窗 <760pt 自动拆为上下同宽双条）
 
+    private func preparePodcastFeed(_ feed: PodcastFeed) {
+        let sameFeed = state.selectedPodcastFeed?.id == feed.id && state.selectedPodcastFeed?.url == feed.url
+        state.selectedPodcastFeed = feed
+        if !sameFeed {
+            state.podcastEpisodes = []
+            state.podcastError = nil
+            state.podcastLoading = true
+        } else if state.podcastEpisodes.isEmpty {
+            state.podcastLoading = true
+        }
+    }
+
+    private func openPodcastFeed(_ feed: PodcastFeed, switchTab: Bool = false) {
+        preparePodcastFeed(feed)
+        if switchTab { selectedTab = .podcast }
+        podcastInEpisodes = true
+        Task { await state.loadPodcast(feed) }
+    }
+
     private func playPodcastFeed(_ feed: PodcastFeed, enter: Bool = true) {
         if enter {
+            preparePodcastFeed(feed)
             selectedTab = .podcast
             podcastInEpisodes = true
         } else {
@@ -1779,15 +1811,188 @@ struct MainShellView: View {
         return { state.showToast(tr("暂无可播放内容", "Nothing to play")) }
     }
 
+    private func shellMetrics(_ size: CGSize) -> (popMaxH: CGFloat, colCount: Int, isCompact: Bool, hPad: CGFloat) {
+        let winW = size.width, winH = size.height
+        let isCompact = winW <= 430
+        #if os(iOS)
+        let popMaxH = min(max(220, winH - 280), winH >= 700 ? 520 : 420)
+        #else
+        let popMaxH = max(280, winH - 150)
+        #endif
+        let colCount = winW >= 1200 ? 3 : (winW >= 720 ? 2 : 1)
+        return (popMaxH, colCount, isCompact, isCompact ? 12 : 16)
+    }
+
+    #if os(iOS)
+    @available(iOS 26.0, *)
+    private var ios26LiquidGlassShell: some View {
+        TabView(selection: $selectedTab) {
+            ForEach(activeTabs) { tab in
+                Tab(value: tab) {
+                    GeometryReader { proxy in
+                        let m = shellMetrics(proxy.size)
+                        ScrollViewReader { scrollProxy in
+                            ZStack {
+                                pal.bg.ignoresSafeArea()
+                                shellScrollContent(tab: tab, winW: proxy.size.width, m: m, bottomPad: 24, sharedScroll: false)
+                            }
+                            .onValueChange(of: podcastInEpisodes) { _ in
+                                if tab == .podcast { scrollProxy.scrollTo("__top__", anchor: .top) }
+                            }
+                        }
+                    }
+                } label: {
+                    Label {
+                        Text(tab.title)
+                    } icon: {
+                        Image(uiImage: MuzikoSymbolView.tabBarTemplateImage(for: tab == .library ? "muziko.music" : tab.sfSymbol))
+                    }
+                }
+            }
+        }
+        .tabViewStyle(.tabBarOnly)
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory {
+            IOS26PlayerAccessoryHost(
+                pal: pal,
+                isLoadingFallback: dockPodcastLoading > 0,
+                onPlayFallback: player.currentTrack == nil ? dockFallbackAction : nil,
+                onOpenNowPlaying: { panel in
+                    nowPlayingInitialPanel = panel
+                    showNowPlaying = true
+                }
+            )
+        }
+        .onValueChange(of: selectedTab) { _ in dismissKeyboard() }
+    }
+    #endif
+
+    private var classicDockShell: some View {
+        GeometryReader { proxy in
+            let winW = proxy.size.width, winH = proxy.size.height
+            let m = shellMetrics(proxy.size)
+            #if os(iOS)
+            let isUnifiedDock = winW >= 720 || (winW > winH && winH < 500)
+            let bottomPad: CGFloat = isUnifiedDock ? 84 : 132
+            let dockBottomInset: CGFloat = max(8, proxy.safeAreaInsets.bottom - 14)
+            #else
+            let isUnifiedDock = winW >= 720
+            let bottomPad: CGFloat = isUnifiedDock ? 120 : 186
+            let dockBottomInset: CGFloat = 12
+            #endif
+
+            ScrollViewReader { scrollProxy in
+                ZStack(alignment: .bottom) {
+                    pal.bg.ignoresSafeArea()
+
+                    shellScrollContent(tab: selectedTab, winW: winW, m: m, bottomPad: bottomPad, sharedScroll: true)
+                        .muzikoTabScrollMemory(selectedTab: selectedTab, isHeaderScrolled: $isHeaderScrolled)
+
+                    floatingDock(winW: winW, isUnified: isUnifiedDock) {
+                        if isHeaderScrolled {
+                            withAnimation(.easeOut(duration: 0.25)) {
+                                scrollProxy.scrollTo("__top__", anchor: .top)
+                            }
+                        } else if selectedTab == .podcast && podcastInEpisodes {
+                            podcastInEpisodes = false
+                        } else if selectedTab == .library {
+                            refreshCurrentTab()
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, m.hPad)
+                    .padding(.bottom, dockBottomInset)
+                    #if os(iOS)
+                    .ignoresSafeArea(.container, edges: .bottom)
+                    #endif
+                    .animation(.snappy(duration: 0.22), value: isUnifiedDock)
+                    .animation(.snappy(duration: 0.2), value: winW < 1024)
+                }
+                .onValueChange(of: selectedTab) { _ in
+                    #if os(iOS)
+                    dismissKeyboard()
+                    #elseif os(macOS)
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    #endif
+                    if #unavailable(iOS 18.0, macOS 15.0) {
+                        scrollProxy.scrollTo("__top__", anchor: .top)
+                        isHeaderScrolled = false
+                    }
+                }
+                .onValueChange(of: podcastInEpisodes) { _ in
+                    scrollProxy.scrollTo("__top__", anchor: .top)
+                }
+            }
+        }
+    }
+
+    private func shellScrollContent(tab: MuzikoTab, winW: CGFloat, m: (popMaxH: CGFloat, colCount: Int, isCompact: Bool, hPad: CGFloat), bottomPad: CGFloat, sharedScroll: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                switch tab {
+                case .online: discoverPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                case .library: libraryPanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                case .podcast: podcastPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                case .radio: radioPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                case .mine: minePanel(colCount: m.colCount, isCompact: m.isCompact)
+                }
+            }
+            .animation(sharedScroll ? .easeOut(duration: 0.14) : nil, value: selectedTab)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, m.hPad)
+            .padding(.top, 8)
+            .padding(.bottom, bottomPad)
+            .id("__top__")
+            #if os(macOS)
+            .background(MacOSVScrollObserver(isScrolled: $isHeaderScrolled))
+            #elseif os(iOS)
+            .background {
+                if sharedScroll, #unavailable(iOS 18.0) {
+                    GeometryReader { g in
+                        Color.clear.preference(key: MainScrollOffsetKey.self, value: g.frame(in: .named("mainScroll")).minY)
+                    }
+                }
+            }
+            #endif
+        }
+        #if os(iOS)
+        .coordinateSpace(name: "mainScroll")
+        .onPreferenceChange(MainScrollOffsetKey.self) { minY in
+            if sharedScroll, #unavailable(iOS 18.0) {
+                let scrolled = minY < -4
+                if scrolled != isHeaderScrolled { isHeaderScrolled = scrolled }
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { await refreshCurrentTabAsync() }
+        #endif
+        .scrollIndicators(.automatic)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            topHeader(winW: winW, hPad: m.hPad)
+        }
+    }
+
     @ViewBuilder
     private func floatingDock(winW: CGFloat, isUnified: Bool, onReselectTab: @escaping () -> Void) -> some View {
         let isLive = player.currentTrack?.isLive ?? false
         let fallbackPlay = player.currentTrack == nil ? dockFallbackAction : nil
         let isCompactDock = winW <= 430
         let isCompactWide = winW < 1024
+        let dockShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         if !isUnified {
             let playerW = winW - (isCompactDock ? 44 : 60)
-            VStack(spacing: 10) {
+            #if os(iOS)
+            let stackGap: CGFloat = 6
+            let playerH: CGFloat = 64
+            let tabBarH: CGFloat = 50
+            let tabBtnH: CGFloat = 42
+            #else
+            let stackGap: CGFloat = 10
+            let playerH: CGFloat = 82
+            let tabBarH: CGFloat = 68
+            let tabBtnH: CGFloat = 56
+            #endif
+            VStack(spacing: stackGap) {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
@@ -1802,41 +2007,41 @@ struct MainShellView: View {
                 )
                 .padding(.horizontal, isCompactDock ? 10 : 14)
                 .frame(maxWidth: .infinity)
-                #if os(iOS)
-                .frame(height: 88)
-                #else
-                .frame(height: 82)
-                #endif
-                .background(pal.card.opacity(0.92), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
-                .shadow(color: pal.dockShadow, radius: 18, y: 8)
+                .frame(height: playerH)
+                .modifier(DockGlassSurfaceModifier(pal: pal, shape: dockShape))
 
                 HStack(spacing: 4) {
                     ForEach(activeTabs) { tab in
-                        dockTabButton(tab, width: nil, height: 56, onReselect: onReselectTab)
+                        dockTabButton(tab, width: nil, height: tabBtnH, onReselect: onReselectTab)
                     }
                 }
-                .padding(6)
+                .padding(4)
                 .frame(maxWidth: .infinity)
-                .frame(height: 68)
-                .background(pal.card.opacity(0.92), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
-                .shadow(color: pal.dockShadow, radius: 18, y: 8)
+                .frame(height: tabBarH)
+                .modifier(DockGlassSurfaceModifier(pal: pal, shape: dockShape))
             }
+            .transition(.opacity)
         } else {
+            #if os(iOS)
+            let unifiedH: CGFloat = 66
+            let unifiedTabH: CGFloat = 54
+            #else
+            let unifiedH: CGFloat = 84
+            let unifiedTabH: CGFloat = 64
+            #endif
             HStack(spacing: 0) {
                 HStack(spacing: 4) {
                     ForEach(activeTabs) { tab in
-                        dockTabButton(tab, width: isCompactWide ? 54 : 66, height: 64, onReselect: onReselectTab)
+                        dockTabButton(tab, width: isCompactWide ? 52 : 66, height: unifiedTabH, onReselect: onReselectTab)
                     }
                 }
 
                 Rectangle()
                     .fill(pal.lineStrong)
-                    .frame(width: 1, height: 36)
+                    .frame(width: 1, height: 34)
                     .padding(.horizontal, isCompactWide ? 10 : 16)
 
-                let tabsW = CGFloat(activeTabs.count) * (isCompactWide ? 54 : 66)
+                let tabsW = CGFloat(activeTabs.count) * (isCompactWide ? 52 : 66)
                     + CGFloat(max(0, activeTabs.count - 1)) * 4
                     + (isCompactWide ? 45 : 65)
                 DockPlayerConsole(
@@ -1854,19 +2059,16 @@ struct MainShellView: View {
             }
             .padding(.horizontal, isCompactWide ? 12 : 16)
             .frame(maxWidth: .infinity)
-            .frame(height: 84)
-            .background(pal.card.opacity(0.92), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(pal.lineStrong, lineWidth: 1)
-            )
-            .shadow(color: pal.dockShadow, radius: 22, y: 10)
+            .frame(height: unifiedH)
+            .modifier(DockGlassSurfaceModifier(pal: pal, shape: dockShape, wide: true))
+            .transition(.opacity)
         }
     }
 
     private func dockTabButton(_ tab: MuzikoTab, width: CGFloat?, height: CGFloat, onReselect: @escaping () -> Void) -> some View {
         let active = (selectedTab == tab)
         return Button {
+            muzikoHaptic(.light)
             if active {
                 onReselect()
             } else {
@@ -1875,9 +2077,13 @@ struct MainShellView: View {
         } label: {
             VStack(spacing: 3) {
                 MuzikoSymbolView(tab == .library ? "muziko.music" : tab.sfSymbol, size: 20, weight: active ? .semibold : .regular)
-                .frame(height: 22)
+                    .frame(height: 22)
                 Text(tab.title)
+                    #if os(iOS)
+                    .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                    #else
                     .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                    #endif
             }
             .foregroundStyle(active ? pal.accent : pal.text3)
             .frame(maxWidth: width == nil ? .infinity : nil)
@@ -1978,6 +2184,8 @@ struct MainShellView: View {
                     badgeText: badge(item),
                     onPlay: { onPlay(idx) },
                     onRemoveFromPlaylist: onRemoveFromPlaylist.map { fn in { fn(item) } },
+                    onAddToPlaylist: { addToPlaylistTrack = item },
+                    onShowTrackInfo: { trackInfoTarget = item },
                     isCompact: isCompact
                 )
                 .onAppear { onAppearIndex?(idx) }
@@ -2093,6 +2301,7 @@ private struct DockProgressRow: View {
                     .lineLimit(1)
                     .frame(width: 42, alignment: .trailing)
 
+                #if os(macOS)
                 Slider(
                     value: Binding(
                         get: { sliderValue },
@@ -2109,11 +2318,45 @@ private struct DockProgressRow: View {
                         }
                     }
                 )
-                #if os(macOS)
                 .controlSize(.mini)
-                #endif
                 .disabled(!hasTrack || !hasDuration)
                 .opacity(hasTrack ? 1.0 : 0.38)
+                #else
+                GeometryReader { geo in
+                    let ratio = maxDur > 0 ? min(1, max(0, sliderValue / maxDur)) : 0
+                    let trackH: CGFloat = isDragging ? 6 : 3.5
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(pal.lineStrong)
+                            .frame(height: trackH)
+                        Capsule()
+                            .fill(hasTrack ? pal.accent : pal.text3.opacity(0.4))
+                            .frame(width: max(trackH, geo.size.width * ratio), height: trackH)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { val in
+                                guard hasTrack, hasDuration, geo.size.width > 0 else { return }
+                                isDragging = true
+                                let pct = min(1, max(0, val.location.x / geo.size.width))
+                                dragVal = pct * maxDur
+                            }
+                            .onEnded { val in
+                                guard hasTrack, hasDuration, geo.size.width > 0 else {
+                                    isDragging = false
+                                    return
+                                }
+                                let pct = min(1, max(0, val.location.x / geo.size.width))
+                                onSeek(pct * maxDur)
+                                isDragging = false
+                            }
+                    )
+                }
+                .frame(height: 16)
+                .opacity(hasTrack ? 1.0 : 0.38)
+                #endif
 
                 Text(AppState.formatTime(timeState.duration))
                     .font(.system(size: 11).monospacedDigit())
@@ -2122,11 +2365,7 @@ private struct DockProgressRow: View {
                     .frame(width: 42, alignment: .leading)
             }
         }
-        #if os(iOS)
-        .frame(height: 24)
-        #else
         .frame(height: 16)
-        #endif
         .transaction { $0.animation = nil }
     }
 }
@@ -2141,11 +2380,18 @@ private struct DockPlayerConsole: View {
     var onPlayFallback: (() -> Void)? = nil
     var playerWidth: CGFloat = 800
     var isCompact: Bool = false
+    var showProgressRow: Bool = true
+    var isInlineAccessory: Bool = false
     let onOpenNowPlaying: (Int) -> Void
+    private static let optTransition: AnyTransition = .opacity.combined(with: .scale(scale: 0.88))
 
     // 4→10 通用优先级预算：1=歌词 2=上一首 3=循环 4=倍速 5=定时 6=音量
     private var optLevel: Int {
+        #if os(iOS)
+        var left = playerWidth - 280
+        #else
         var left = playerWidth - 385
+        #endif
         var n = 0
         for c: CGFloat in [38, 38, 38, 48, 38, 106] {
             guard left >= c else { break }
@@ -2159,20 +2405,23 @@ private struct DockPlayerConsole: View {
         let track = player.currentTrack
         let hasQueue = !player.queue.isEmpty
         let hasTrack = track != nil
-        let opt = optLevel
-        let coverSize: CGFloat = isCompact ? 34 : 40
-        let coverRadius: CGFloat = isCompact ? 9 : 11
-        let playSize: CGFloat = isCompact ? 36 : 38
+        let opt = isInlineAccessory ? 0 : optLevel
+        let dense = isCompact || !showProgressRow
+        let coverSize: CGFloat = isInlineAccessory ? 28 : (!showProgressRow ? 32 : (isCompact ? 34 : 38))
+        let coverRadius: CGFloat = isInlineAccessory ? 7 : (!showProgressRow ? 8 : (isCompact ? 9 : 10))
+        let playSize: CGFloat = !showProgressRow ? 32 : (isCompact ? 36 : 38)
 
-        VStack(spacing: 5) {
-            DockProgressRow(pal: pal, isLive: isLive, hasTrack: hasTrack, onSeek: { player.seek(to: $0) })
+        VStack(spacing: showProgressRow ? 5 : 0) {
+            if showProgressRow {
+                DockProgressRow(pal: pal, isLive: isLive, hasTrack: hasTrack, onSeek: { player.seek(to: $0) })
+            }
 
-            HStack(spacing: isCompact ? 6 : 10) {
+            HStack(spacing: isInlineAccessory || isCompact ? 6 : 10) {
                 Button {
                     let hasCover = !(track?.pic.isEmpty ?? true)
                     onOpenNowPlaying((hasCover || !(track?.supportsLyrics ?? false)) ? 0 : 2)
                 } label: {
-                    HStack(spacing: isCompact ? 8 : 10) {
+                    HStack(spacing: dense ? 8 : 10) {
                         ZStack {
                             if let pic = track?.pic, let url = URL(string: pic), !pic.isEmpty {
                                 CoverImage(url: url) { phase in
@@ -2192,15 +2441,17 @@ private struct DockPlayerConsole: View {
 
                         VStack(alignment: .leading, spacing: 1) {
                             Text(track?.title ?? tr("未在播放", "Not Playing"))
-                                .font(.system(size: isCompact ? 13.5 : 14.5, weight: .semibold))
+                                .font(.system(size: dense ? 13.5 : 14.5, weight: .semibold))
                                 .foregroundStyle(pal.text)
                                 .lineLimit(1)
-                                .frame(height: 19, alignment: .leading)
-                            Text(track.map { $0.playerSubtitle + (player.isProxied ? " · " + tr("代理", "Proxy") : "") } ?? tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
-                                .font(.system(size: isCompact ? 11.5 : 12))
-                                .foregroundStyle(pal.text2)
-                                .lineLimit(1)
-                                .frame(height: 16, alignment: .leading)
+                                .frame(height: 18, alignment: .leading)
+                            if !isInlineAccessory {
+                                Text(track?.playerSubtitle ?? tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
+                                    .font(.system(size: dense ? 11.5 : 12))
+                                    .foregroundStyle(pal.text2)
+                                    .lineLimit(1)
+                                    .frame(height: 15, alignment: .leading)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2209,16 +2460,19 @@ private struct DockPlayerConsole: View {
                 .buttonStyle(.plain)
                 .help(tr("展开正在播放与歌词", "Open Now Playing & Lyrics"))
 
-                HStack(spacing: isCompact ? 1 : 3) {
-                    let isFav = track.map { state.isFavorite($0) } ?? false
-                    dockIconButton(
-                        isFav ? "heart.fill" : "heart",
-                        active: isFav,
-                        disabled: !hasTrack,
-                        help: isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite")
-                    ) {
-                        guard let track else { return }
-                        Task { await state.toggleFavorite(track) }
+                HStack(spacing: dense ? 1 : 3) {
+                    if !isInlineAccessory {
+                        let isFav = track.map { state.isFavorite($0) } ?? false
+                        dockIconButton(
+                            isFav ? "heart.fill" : "heart",
+                            active: isFav,
+                            disabled: !hasTrack,
+                            help: isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite")
+                        ) {
+                            guard let track else { return }
+                            muzikoHaptic(.light)
+                            Task { await state.toggleFavorite(track) }
+                        }
                     }
 
                     if opt >= 3 {
@@ -2226,22 +2480,26 @@ private struct DockPlayerConsole: View {
                             let m = player.cyclePlayMode()
                             state.showToast(m.label)
                         }
+                        .transition(Self.optTransition)
                     }
 
                     if opt >= 2 {
                         dockIconButton("backward.end.fill", disabled: !hasQueue, help: tr("上一首 (←)", "Previous (←)")) {
+                            muzikoHaptic(.light)
                             player.previous()
                         }
+                        .transition(Self.optTransition)
                     }
 
                     Button {
+                        muzikoHaptic(.medium)
                         if hasTrack {
                             player.togglePlayPause()
                         } else {
                             onPlayFallback?()
                         }
                     } label: {
-                        MuzikoSymbolView(player.isPlayingOrLoading ? "pause.fill" : "play.fill", size: isCompact ? 18 : 20)
+                        MuzikoSymbolView(player.isPlayingOrLoading ? "pause.fill" : "play.fill", size: !showProgressRow ? 15 : (isCompact ? 18 : 20))
                             .foregroundStyle(pal.accentFg)
                             .frame(width: playSize, height: playSize)
                             .background(pal.accent, in: Circle())
@@ -2252,6 +2510,7 @@ private struct DockPlayerConsole: View {
                     .help(hasTrack ? tr("播放 / 暂停 (Space)", "Play / Pause (Space)") : tr("播放当前列表", "Play current list"))
 
                     dockIconButton("forward.end.fill", disabled: !hasQueue, help: tr("下一首 (→)", "Next (→)")) {
+                        muzikoHaptic(.light)
                         player.next(userInitiated: true)
                     }
 
@@ -2277,23 +2536,27 @@ private struct DockPlayerConsole: View {
                         .buttonStyle(.muzikoIcon)
                         .disabled(isLive)
                         .help(isLive ? tr("直播流不支持倍速", "Speed unavailable for live stream") : tr("播放倍速", "Playback speed"))
+                        .transition(Self.optTransition)
                     }
 
                     if opt >= 5 {
-                        if player.sleepTimerMinutes > 0, let end = player.sleepTimerEndDate {
-                            TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                                let rem = max(1, Int(ceil(end.timeIntervalSince(ctx.date) / 60)))
-                                dockIconButton("moon.zzz", active: true, help: tr("睡眠定时：剩余 \(rem) 分钟", "Sleep: \(rem) min")) {
+                        Group {
+                            if player.sleepTimerMinutes > 0, let end = player.sleepTimerEndDate {
+                                TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                                    let rem = max(1, Int(ceil(end.timeIntervalSince(ctx.date) / 60)))
+                                    dockIconButton("moon.zzz", active: true, help: tr("睡眠定时：剩余 \(rem) 分钟", "Sleep: \(rem) min")) {
+                                        let mins = player.cycleSleepTimer()
+                                        state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
+                                    }
+                                }
+                            } else {
+                                dockIconButton("moon.zzz", active: false, help: tr("睡眠定时", "Sleep timer")) {
                                     let mins = player.cycleSleepTimer()
                                     state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
                                 }
                             }
-                        } else {
-                            dockIconButton("moon.zzz", active: false, help: tr("睡眠定时", "Sleep timer")) {
-                                let mins = player.cycleSleepTimer()
-                                state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
-                            }
                         }
+                        .transition(Self.optTransition)
                     }
 
                     if opt >= 1 {
@@ -2307,10 +2570,13 @@ private struct DockPlayerConsole: View {
                             guard canLyric else { return }
                             onOpenNowPlaying(2)
                         }
+                        .transition(Self.optTransition)
                     }
 
-                    dockIconButton("muziko.queue", help: tr("播放队列 (\(player.queue.count))", "Playback queue (\(player.queue.count))")) {
-                        onOpenNowPlaying(1)
+                    if !isInlineAccessory {
+                        dockIconButton("muziko.queue", help: tr("播放队列 (\(player.queue.count))", "Playback queue (\(player.queue.count))")) {
+                            onOpenNowPlaying(1)
+                        }
                     }
 
                     #if os(macOS)
@@ -2326,9 +2592,11 @@ private struct DockPlayerConsole: View {
                                 .frame(width: 68)
                         }
                         .padding(.leading, 4)
+                        .transition(Self.optTransition)
                     }
                     #endif
                 }
+                .animation(.snappy(duration: 0.2), value: opt)
             }
             .frame(height: 44)
         }
@@ -2360,6 +2628,8 @@ private struct WebStyleTrackRow: View {
     let badgeText: String
     let onPlay: () -> Void
     var onRemoveFromPlaylist: (() -> Void)? = nil
+    let onAddToPlaylist: () -> Void
+    let onShowTrackInfo: () -> Void
     var isCompact: Bool = false
 
     @State private var isHovered: Bool = false
@@ -2372,32 +2642,42 @@ private struct WebStyleTrackRow: View {
     var body: some View {
         let actionSide: CGFloat = isCompact ? 30 : 34
         HStack(spacing: isCompact ? 10 : 12) {
-            ZStack {
-                if !track.pic.isEmpty, let url = URL(string: track.pic) {
-                    CoverImage(url: url) { phase in
-                        if case .success(let img) = phase {
-                            img.resizable().scaledToFill()
-                        } else {
-                            artNumberFallback
+            Button {
+                muzikoHaptic(.light)
+                if isActive { player.togglePlayPause() } else { state.playInsertNext(track) }
+            } label: {
+                ZStack {
+                    if !track.pic.isEmpty, let url = URL(string: track.pic) {
+                        CoverImage(url: url) { phase in
+                            if case .success(let img) = phase {
+                                img.resizable().scaledToFill()
+                            } else {
+                                artNumberFallback
+                            }
                         }
+                    } else {
+                        artNumberFallback
                     }
-                } else {
-                    artNumberFallback
-                }
 
-                if isActive {
-                    Color.black.opacity(0.42)
-                    Image(systemName: player.isPlayingOrLoading ? "waveform" : "pause.fill")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.white)
+                    if isActive || isHovered {
+                        let icon = isHovered
+                            ? (isActive && player.isPlayingOrLoading ? "pause.fill" : "play.fill")
+                            : (player.isPlayingOrLoading ? "waveform" : "pause.fill")
+                        Color.black.opacity(0.42)
+                        Image(systemName: icon)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
                 }
+                .frame(width: 50, height: 50)
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .stroke(isActive ? pal.accent : pal.line, lineWidth: isActive ? 1.25 : 0.75)
+                )
             }
-            .frame(width: 50, height: 50)
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .stroke(isActive ? pal.accent : pal.line, lineWidth: isActive ? 1.25 : 0.75)
-            )
+            .buttonStyle(.muzikoIcon)
+            .help(isActive && player.isPlayingOrLoading ? tr("暂停", "Pause") : (isActive ? tr("播放", "Play") : tr("插播播放", "Play Next Now")))
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
@@ -2472,9 +2752,21 @@ private struct WebStyleTrackRow: View {
             }
         }
         .onHover { hovering in isHovered = hovering }
+        .contextMenu {
+            TrackContextMenu(
+                track: track,
+                onPlay: onPlay,
+                onPlayNext: enqueueNext,
+                onShowAddToPlaylist: onAddToPlaylist,
+                onShowTrackInfo: onShowTrackInfo,
+                destructiveTitle: onRemoveFromPlaylist != nil ? tr("移出歌单", "Remove It") : nil,
+                onDestructive: onRemoveFromPlaylist
+            )
+        }
     }
 
     private func enqueueNext() {
+        muzikoHaptic(.light)
         switch player.enqueueNext(track) {
         case .queuedEmpty: state.showToast(tr("已加入队列：\(track.title)", "Queued: \(track.title)"))
         case .queuedNext: state.showToast(tr("下一首播放：\(track.title)", "Playing next: \(track.title)"))
@@ -2493,6 +2785,9 @@ private struct WebStyleTrackRow: View {
 
 /// 对标 Web 端 historyStore 的搜索输入框：空内容聚焦或点击时下拉展示最近 8 条搜索历史与清空入口，输入即自动收起。
 private struct ShellSearchFieldView: View {
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     let placeholder: String
     @Binding var text: String
     let history: [String]
@@ -2632,8 +2927,8 @@ private struct ShellSearchFieldView: View {
             }
             #if os(iOS)
             .frame(
-                width: UIDevice.current.userInterfaceIdiom == .pad ? 300 : 240,
-                height: min(CGFloat(history.count) * 34 + 48, min(UIDevice.current.userInterfaceIdiom == .pad ? 320 : 240, maxPopoverHeight))
+                width: horizontalSizeClass == .regular ? 300 : 240,
+                height: min(CGFloat(history.count) * 34 + 48, min(horizontalSizeClass == .regular ? 320 : 240, maxPopoverHeight))
             )
             #else
             .frame(minWidth: 220, maxWidth: 340)
@@ -2659,8 +2954,9 @@ private struct ShellListSurfaceContainer<Content: View>: View {
     @State private var pulse: Bool = false
 
     var body: some View {
+        let showSkeleton = isLoading && !hasContent
         VStack(alignment: .leading, spacing: 8) {
-            if isLoading && !hasContent {
+            if showSkeleton {
                 let cols = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
                 LazyVGrid(columns: cols, spacing: 4) {
                     ForEach(0..<6, id: \.self) { _ in
@@ -2729,6 +3025,7 @@ private struct MacOSVScrollObserver: NSViewRepresentable {
     final class Coordinator: NSObject {
         weak var sv: NSScrollView?
         var onSync: ((Bool) -> Void)?
+        private var lastScrolled: Bool?
 
         func attach(_ scrollView: NSScrollView) {
             guard sv !== scrollView else { return }
@@ -2737,6 +3034,7 @@ private struct MacOSVScrollObserver: NSViewRepresentable {
             if scrollView.hasHorizontalScroller { scrollView.hasHorizontalScroller = false }
             NotificationCenter.default.removeObserver(self)
             sv = scrollView
+            lastScrolled = nil
             scrollView.contentView.postsBoundsChangedNotifications = true
             NotificationCenter.default.addObserver(self, selector: #selector(onScrollChange), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
             sync()
@@ -2754,6 +3052,8 @@ private struct MacOSVScrollObserver: NSViewRepresentable {
             } else {
                 scrolled = false
             }
+            guard scrolled != lastScrolled else { return }
+            lastScrolled = scrolled
             DispatchQueue.main.async { self.onSync?(scrolled) }
         }
         deinit { NotificationCenter.default.removeObserver(self) }
@@ -2802,6 +3102,8 @@ private struct ShellHScrollChips<Content: View>: View {
                         Spacer()
                         if canRight { arrowBtn("chevron.right", delta: 220) }
                     }
+                    .animation(.easeOut(duration: 0.15), value: canLeft)
+                    .animation(.easeOut(duration: 0.15), value: canRight)
                 }
             }
             .frame(minHeight: 42)
@@ -2921,6 +3223,9 @@ private struct MacOSHWheelBridge: NSViewRepresentable {
 private struct PlaylistDialogSheet: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var colorScheme
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
 
     let mode: PlaylistDialogMode
     let onClose: () -> Void
@@ -2990,13 +3295,7 @@ private struct PlaylistDialogSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(titleText)
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(pal.text)
-                Spacer()
-                MuzikoModalCloseButton(pal: pal, action: onClose)
-            }
+            MuzikoModalHeader(title: titleText, pal: pal, onClose: onClose)
 
             if !hintText.isEmpty {
                 Text(hintText)
@@ -3028,7 +3327,7 @@ private struct PlaylistDialogSheet: View {
                     .disabled(!canSubmit)
             }
             #if os(iOS)
-            if UIDevice.current.userInterfaceIdiom != .pad {
+            if horizontalSizeClass != .regular {
                 Spacer(minLength: 0)
             }
             #endif
@@ -3077,6 +3376,98 @@ private struct PlaylistDialogSheet: View {
             isSubmitting = false
             onClose()
         }
+    }
+}
+
+#if os(iOS)
+@available(iOS 26.0, *)
+private struct IOS26PlayerAccessoryHost: View {
+    @EnvironmentObject private var player: PlaybackManager
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    @State private var accessoryWidth: CGFloat = 360
+
+    let pal: WebPalette
+    let isLoadingFallback: Bool
+    let onPlayFallback: (() -> Void)?
+    let onOpenNowPlaying: (Int) -> Void
+
+    var body: some View {
+        let isInline = placement == .inline
+        let isLive = player.currentTrack?.isLive ?? false
+        DockPlayerConsole(
+            pal: pal,
+            isLive: isLive,
+            isLoadingFallback: isLoadingFallback,
+            onPlayFallback: onPlayFallback,
+            playerWidth: accessoryWidth,
+            isCompact: accessoryWidth <= 430,
+            showProgressRow: false,
+            isInlineAccessory: isInline,
+            onOpenNowPlaying: onOpenNowPlaying
+        )
+        .padding(.horizontal, isInline ? 6 : 12)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+            if abs(w - accessoryWidth) > 1 { accessoryWidth = w }
+        }
+        .overlay(alignment: .bottom) {
+            if !isInline && !isLive && player.currentTrack != nil {
+                IOS26AccessoryProgressLine(accent: pal.accent)
+            }
+        }
+    }
+}
+
+@available(iOS 26.0, *)
+private struct IOS26AccessoryProgressLine: View {
+    @EnvironmentObject private var timeState: PlaybackTimeState
+    let accent: Color
+
+    var body: some View {
+        let pct = timeState.duration > 0 ? min(1, max(0, timeState.currentTime / timeState.duration)) : 0
+        GeometryReader { geo in
+            Rectangle()
+                .fill(accent.opacity(0.75))
+                .frame(width: geo.size.width * pct, height: 2)
+        }
+        .frame(height: 2)
+        .padding(.horizontal, 18)
+        .allowsHitTesting(false)
+    }
+}
+#endif
+
+private struct DockGlassSurfaceModifier: ViewModifier {
+    let pal: WebPalette
+    let shape: RoundedRectangle
+    var wide: Bool = false
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular.tint(pal.card.opacity(0.35)), in: shape)
+                .shadow(color: pal.dockShadow, radius: wide ? 18 : 14, y: wide ? 8 : 6)
+        } else {
+            content
+                .background(.ultraThinMaterial, in: shape)
+                .background(pal.card.opacity(0.62), in: shape)
+                .overlay(shape.stroke(pal.lineStrong, lineWidth: 0.75))
+                .shadow(color: pal.dockShadow, radius: wide ? 18 : 14, y: wide ? 8 : 6)
+        }
+        #else
+        if #available(macOS 26.0, *) {
+            content
+                .glassEffect(.regular.tint(pal.card.opacity(0.35)), in: shape)
+                .shadow(color: pal.dockShadow, radius: wide ? 22 : 18, y: wide ? 10 : 8)
+        } else {
+            content
+                .background(.ultraThinMaterial, in: shape)
+                .background(pal.card.opacity(0.72), in: shape)
+                .overlay(shape.stroke(pal.lineStrong, lineWidth: 1))
+                .shadow(color: pal.dockShadow, radius: wide ? 22 : 18, y: wide ? 10 : 8)
+        }
+        #endif
     }
 }
 
