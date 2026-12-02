@@ -87,7 +87,7 @@ std::string ConfigStore::default_music_dir() {
 AppConfig ConfigStore::load() {
   AppConfig cfg;
   cfg.music_dir = default_music_dir();
-  std::filesystem::path p = std::filesystem::path(app_data_dir()) / L"config.json";
+  std::filesystem::path p = std::filesystem::path(app_data_dir()) / L"muziko.cfg";
   std::string raw = read_text(p);
   if (raw.empty()) return cfg;
 
@@ -110,7 +110,7 @@ bool ConfigStore::save(const AppConfig& cfg) {
   obj["minimizeToTray"] = cfg.minimize_to_tray;
   obj["windowW"] = cfg.window_w;
   obj["windowH"] = cfg.window_h;
-  std::filesystem::path p = std::filesystem::path(app_data_dir()) / L"config.json";
+  std::filesystem::path p = std::filesystem::path(app_data_dir()) / L"muziko.cfg";
   return atomic_write_text(p, json::dump(json::Value(std::move(obj))));
 }
 
