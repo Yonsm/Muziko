@@ -159,7 +159,6 @@ class PlaybackEngine(context: Context) {
                 if (t != null && now - lastProgressFlushMs >= 10_000L) {
                     lastProgressFlushMs = now
                     notifyProgress(t, currentPositionMs / 1000.0, durationMs / 1000.0)
-                    saveQueue(currentPositionMs / 1000.0, bumpVersion = false)
                 }
                 notifyState()
             } catch (_: Throwable) {
