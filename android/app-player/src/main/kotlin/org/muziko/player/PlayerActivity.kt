@@ -134,6 +134,7 @@ class PlayerActivity : Activity() {
     private var podcastListFeeds: List<PodcastFeed> = emptyList()
     private var podcastSearchResults: List<PodcastFeed> = emptyList()
     private var podcastInEpisodes = false
+    private var podcastFeedScrollPos: Pair<Int, Int>? = null
     private var podcastSearchMode = false
     private var podcastUnheardOnly = false
     private var podcastLoading = false
@@ -4454,9 +4455,11 @@ class PlayerActivity : Activity() {
         podcastError = null
         podcastEpisodes = emptyList()
         if (openPage) {
+            if (activeTab == "podcast" && !podcastInEpisodes) podcastFeedScrollPos = trackListView.firstVisiblePosition to (trackListView.getChildAt(0)?.top ?: 0)
             tabScrollPos.remove("podcast")
             podcastInEpisodes = true
             renderPodcastTab()
+            trackListView.setSelection(0)
             animatePanelEnter(listCardWrap, fromRight = true)
         } else {
             bgPodcastLoading++
@@ -4508,6 +4511,7 @@ class PlayerActivity : Activity() {
         tabScrollPos.remove("podcast")
         if (activePodcastBoardId == "mine") podcastListFeeds = myPodcastFeeds()
         renderPodcastTab()
+        podcastFeedScrollPos?.let { (p, t) -> trackListView.setSelectionFromTop(p, t) }
         animatePanelEnter(listCardWrap, fromRight = false)
     }
 
