@@ -55,9 +55,9 @@ pack_deb() {
 
   install -m 0755 "$LINUX_DIR/builddir/muziko-desktop" "$stage/usr/bin/muziko-desktop"
   install -m 0755 "$LINUX_DIR/lib/libmuziko.so" "$stage/usr/lib/muziko/libmuziko.so"
-  install -m 0644 "$LINUX_DIR/data/io.github.yonsm.Muziko.desktop" "$stage/usr/share/applications/io.github.yonsm.Muziko.desktop"
-  install -m 0644 "$LINUX_DIR/data/icons/hicolor/scalable/apps/io.github.yonsm.Muziko.svg" \
-    "$stage/usr/share/icons/hicolor/scalable/apps/io.github.yonsm.Muziko.svg"
+  install -m 0644 "$LINUX_DIR/data/me.muziko.linux.desktop" "$stage/usr/share/applications/me.muziko.linux.desktop"
+  install -m 0644 "$LINUX_DIR/data/icons/hicolor/scalable/apps/me.muziko.linux.svg" \
+    "$stage/usr/share/icons/hicolor/scalable/apps/me.muziko.linux.svg"
 
   cat > "$stage/DEBIAN/control" <<EOF
 Package: muziko-desktop
@@ -89,15 +89,15 @@ pack_appimage() {
 
   install -m 0755 "$LINUX_DIR/builddir/muziko-desktop" "$appdir/usr/bin/muziko-desktop"
   install -m 0755 "$LINUX_DIR/lib/libmuziko.so" "$appdir/usr/lib/libmuziko.so"
-  install -m 0644 "$LINUX_DIR/data/io.github.yonsm.Muziko.desktop" "$appdir/usr/share/applications/io.github.yonsm.Muziko.desktop"
-  install -m 0644 "$LINUX_DIR/data/io.github.yonsm.Muziko.desktop" "$appdir/io.github.yonsm.Muziko.desktop"
-  install -m 0644 "$LINUX_DIR/data/icons/hicolor/scalable/apps/io.github.yonsm.Muziko.svg" \
-    "$appdir/usr/share/icons/hicolor/scalable/apps/io.github.yonsm.Muziko.svg"
-  install -m 0644 "$LINUX_DIR/data/icons/hicolor/scalable/apps/io.github.yonsm.Muziko.svg" \
-    "$appdir/io.github.yonsm.Muziko.svg"
+  install -m 0644 "$LINUX_DIR/data/me.muziko.linux.desktop" "$appdir/usr/share/applications/me.muziko.linux.desktop"
+  install -m 0644 "$LINUX_DIR/data/me.muziko.linux.desktop" "$appdir/me.muziko.linux.desktop"
+  install -m 0644 "$LINUX_DIR/data/icons/hicolor/scalable/apps/me.muziko.linux.svg" \
+    "$appdir/usr/share/icons/hicolor/scalable/apps/me.muziko.linux.svg"
+  install -m 0644 "$LINUX_DIR/data/icons/hicolor/scalable/apps/me.muziko.linux.svg" \
+    "$appdir/me.muziko.linux.svg"
   if [ -f "$ROOT_DIR/server/web/icon-512.png" ]; then
-    install -m 0644 "$ROOT_DIR/server/web/icon-512.png" "$appdir/io.github.yonsm.Muziko.png"
-    cp "$appdir/io.github.yonsm.Muziko.png" "$appdir/.DirIcon"
+    install -m 0644 "$ROOT_DIR/server/web/icon-512.png" "$appdir/me.muziko.linux.png"
+    cp "$appdir/me.muziko.linux.png" "$appdir/.DirIcon"
   fi
 
   cat > "$appdir/AppRun" <<'EOF'

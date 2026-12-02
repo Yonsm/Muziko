@@ -26,7 +26,7 @@ if build_time == ''
 endif
 
 conf = configuration_data()
-conf.set_quoted('APP_ID', 'io.github.yonsm.Muziko')
+conf.set_quoted('APP_ID', 'me.muziko.linux')
 conf.set_quoted('APP_VERSION', meson.project_version())
 conf.set_quoted('APP_BUILD_TIME', build_time)
 # 构建期常量经 C 头注入：Vala 自身无法可靠生成到 meson 期望的 C 输出路径。
@@ -115,11 +115,11 @@ executable(
 )
 
 install_data(
-  'data/io.github.yonsm.Muziko.desktop',
+  'data/me.muziko.linux.desktop',
   install_dir: join_paths(get_option('datadir'), 'applications'),
 )
 
 install_data(
-  'data/icons/hicolor/scalable/apps/io.github.yonsm.Muziko.svg',
+  'data/icons/hicolor/scalable/apps/me.muziko.linux.svg',
   install_dir: join_paths(get_option('datadir'), 'icons', 'hicolor', 'scalable', 'apps'),
 )

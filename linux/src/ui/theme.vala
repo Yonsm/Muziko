@@ -76,15 +76,15 @@ namespace Muziko {
             }
 
             try {
-                var pal_bytes = resources_lookup_data (@"/io/github/yonsm/Muziko/themes/$id.css", ResourceLookupFlags.NONE);
-                var base_bytes = resources_lookup_data ("/io/github/yonsm/Muziko/themes/base.css", ResourceLookupFlags.NONE);
+                var pal_bytes = resources_lookup_data (@"/me/muziko/linux/themes/$id.css", ResourceLookupFlags.NONE);
+                var base_bytes = resources_lookup_data ("/me/muziko/linux/themes/base.css", ResourceLookupFlags.NONE);
                 var combined = "%s\n%s".printf (bytes_to_string (pal_bytes), bytes_to_string (base_bytes));
 
                 if (provider == null) {
                     provider = new Gtk.CssProvider ();
                     var display = Gdk.Display.get_default ();
                     if (display != null) {
-                        Gtk.IconTheme.get_for_display (display).add_resource_path ("/io/github/yonsm/Muziko/icons");
+                        Gtk.IconTheme.get_for_display (display).add_resource_path ("/me/muziko/linux/icons");
                         Gtk.StyleContext.add_provider_for_display (
                             display,
                             provider,

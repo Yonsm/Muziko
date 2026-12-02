@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
-  <gresource prefix="/io/github/yonsm/Muziko">
+  <gresource prefix="/me/muziko/linux">
     <file>themes/base.css</file>
     <file>themes/porcelain.css</file>
     <file>themes/glass.css</file>
