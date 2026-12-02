@@ -39,10 +39,11 @@ type VIP struct {
 	UpdatedAt int64  `json:"updatedAt"`
 }
 
-// VIPStatus 是基于在线源实时状态与 muziko.vip 脱敏元数据生成的视图（不含 Cookie）。
+// VIPStatus 是基于在线源实时状态与 muziko.vip 元数据生成的视图（只读模式由调用方置空 Cookie）。
 type VIPStatus struct {
 	Platform    string `json:"platform"`
 	LoggedIn    bool   `json:"loggedIn"`
+	Cookie      string `json:"cookie,omitempty"`
 	Nickname    string `json:"nickname,omitempty"`
 	Avatar      string `json:"avatar,omitempty"`
 	VIPLabel    string `json:"vipLabel,omitempty"`
@@ -1010,6 +1011,7 @@ func (s *Service) VIPStatusOf(platform string) VIPStatus {
 		st.TokenState = "untested"
 		s.vipMu.Lock()
 		if meta, ok := s.vipMeta[platform]; ok {
+			st.Cookie = meta.Cookie
 			st.Nickname = meta.Nickname
 			st.Avatar = meta.Avatar
 			st.VIPLabel = meta.VIPLabel

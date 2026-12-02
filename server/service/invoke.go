@@ -276,7 +276,13 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		if s.Providers != nil {
 			active = s.Providers.VIPCapabilities()
 		}
-		return json.Marshal(map[string]any{"vips": s.VIPList(), "active": active})
+		vips := s.VIPList()
+		if opts.ReadOnly {
+			for i := range vips {
+				vips[i].Cookie = ""
+			}
+		}
+		return json.Marshal(map[string]any{"vips": vips, "active": active})
 
 	case "vip_save":
 		if opts.ReadOnly {
