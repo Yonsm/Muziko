@@ -78,6 +78,8 @@ type Library struct {
 	cachePath   string
 	cacheLoaded bool
 	cacheMu     sync.Mutex
+	cacheDirty  bool
+	cacheTimer  *time.Timer
 
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -119,9 +121,26 @@ func (s *Library) SetCachePath(p string) {
 	s.mu.Unlock()
 }
 
-func (s *Library) saveCache() {
+func (s *Library) scheduleSaveCache() {
+	s.cacheMu.Lock()
+	s.cacheDirty = true
+	if s.cacheTimer == nil {
+		s.cacheTimer = time.AfterFunc(3*time.Second, func() { s.flushCache(false) })
+	}
+	s.cacheMu.Unlock()
+}
+
+func (s *Library) flushCache(force bool) {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
+	if s.cacheTimer != nil {
+		s.cacheTimer.Stop()
+		s.cacheTimer = nil
+	}
+	if !force && !s.cacheDirty {
+		return
+	}
+	s.cacheDirty = false
 	s.mu.RLock()
 	p, tracks := s.cachePath, s.tracks
 	s.mu.RUnlock()
@@ -243,7 +262,7 @@ func (s *Library) startScan(onDone func(int, error)) (*scanRun, bool) {
 		close(run.done)
 		s.mu.Unlock()
 		if needSave {
-			s.saveCache()
+			s.flushCache(true)
 		}
 		if onDone != nil {
 			onDone(run.count, err)
@@ -258,15 +277,15 @@ func (s *Library) Stop(ctx context.Context) error {
 	s.cancel()
 	run := s.active
 	s.mu.Unlock()
-	if run == nil {
-		return nil
+	if run != nil {
+		select {
+		case <-run.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	select {
-	case <-run.done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	s.flushCache(false)
+	return nil
 }
 
 // AddPublishedTrack 将刚落盘的曲目写入快照，不触发全盘扫描。
@@ -282,7 +301,7 @@ func (s *Library) AddPublishedTrack(track Track) {
 	}
 	s.setTracks(mergePublished(s.tracks, []Track{track}, s.maxItems))
 	s.mu.Unlock()
-	go s.saveCache()
+	s.scheduleSaveCache()
 }
 
 // RememberPic 将按需命中跨源封面的 URL 回填至匹配的本地无封面曲目并异步落盘。
@@ -332,7 +351,7 @@ func (s *Library) RememberPic(q, pic string) {
 	}
 	s.mu.Unlock()
 	if next != nil {
-		go s.saveCache()
+		s.scheduleSaveCache()
 	}
 }
 
@@ -689,7 +708,7 @@ func (s *Library) DeleteTrack(relFile string) error {
 	}
 	s.setTracks(next)
 	s.mu.Unlock()
-	go s.saveCache()
+	s.scheduleSaveCache()
 	return nil
 }
 

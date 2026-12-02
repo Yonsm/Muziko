@@ -3,9 +3,12 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -238,4 +241,57 @@ func TestVersionedFlushNeverOverwritesNewer(t *testing.T) {
 	if raw, ok := reloaded.Get()["theme"].(json.RawMessage); !ok || string(raw) != `"v2"` {
 		t.Fatalf("旧代际写入不应覆盖最新状态，期望 \"v2\"，实际 %#v", reloaded.Get()["theme"])
 	}
+}
+
+func TestStoreDiskWriteReduction(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "muziko.json")
+	st := New(path)
+
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("空状态 Flush 不应写盘，stat err=%v", err)
+	}
+
+	_ = st.Set(map[string]any{"theme": "obsidian"})
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	genAfterFirst := st.writtenGen
+	_ = st.Set(map[string]any{"theme": "obsidian"})
+	if st.dirty {
+		t.Fatalf("相同值 Set 不应标记 dirty")
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if st.writtenGen != genAfterFirst {
+		t.Fatalf("无变更 Flush 不应增加 writtenGen")
+	}
+
+	rawDisk, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(rawDisk, []byte("\n  ")) {
+		t.Fatalf("磁盘持久化应为紧凑 JSON，实际含缩进")
+	}
+	exported, err := st.Export()
+	if err != nil || !strings.Contains(exported, "\n  ") {
+		t.Fatalf("Export 应保持缩进美化，err=%v", err)
+	}
+
+	_, _ = st.Mutate("save_progress", map[string]any{"key": "podcast:1", "position": 30.0, "duration": 600.0})
+	if st.urgent {
+		t.Fatalf("save_progress 不应标记 urgent")
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = st.Mutate("save_progress", map[string]any{"key": "podcast:1", "position": 31.2, "duration": 600.0})
+	if st.dirty {
+		t.Fatalf("进度位移 <2s 不应标记 dirty")
+	}
+	_ = st.Close()
 }
