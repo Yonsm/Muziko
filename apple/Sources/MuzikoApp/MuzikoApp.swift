@@ -18,7 +18,7 @@ private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         guard isPlayingProvider?() ?? false else { return true }
-        if UserDefaults.standard.object(forKey: "muziko_show_menubar") as? Bool ?? true {
+        if DeviceConfig.shared.showMenuBar {
             DispatchQueue.main.async { NSApp.setActivationPolicy(.accessory) }
         }
         return false
@@ -148,7 +148,10 @@ private func activateMainWindow(_ openWindow: OpenWindowAction) {
 struct MuzikoApp: App {
     #if os(macOS)
     @NSApplicationDelegateAdaptor(MuzikoMacAppDelegate.self) private var appDelegate
-    @AppStorage("muziko_show_menubar") private var showMenuBar: Bool = true
+    @State private var showMenuBar: Bool = DeviceConfig.shared.showMenuBar
+    private var showMenuBarBinding: Binding<Bool> {
+        Binding(get: { showMenuBar }, set: { showMenuBar = $0; DeviceConfig.shared.showMenuBar = $0 })
+    }
     private static let menuBarIcon: NSImage = {
         let img = NSImage(size: NSSize(width: 20, height: 20), flipped: true) { rect in
             NSColor.black.setFill()
@@ -199,7 +202,7 @@ struct MuzikoApp: App {
                 .disabled(state.features.isRemote)
             }
             CommandGroup(after: .toolbar) {
-                Toggle(tr("菜单栏图标", "Menu Bar Icon"), isOn: $showMenuBar)
+                Toggle(tr("菜单栏图标", "Menu Bar Icon"), isOn: showMenuBarBinding)
             }
             CommandMenu(tr("播放", "Playback")) {
                 Button(state.player.isPlaying ? tr("暂停", "Pause") : tr("播放", "Play")) {
@@ -239,7 +242,7 @@ struct MuzikoApp: App {
             }
         }
 
-        MenuBarExtra(isInserted: $showMenuBar) {
+        MenuBarExtra(isInserted: showMenuBarBinding) {
             MuzikoMenuBarContent(player: state.player)
         } label: {
             Image(nsImage: Self.menuBarIcon)

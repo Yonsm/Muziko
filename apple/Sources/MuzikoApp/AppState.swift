@@ -35,7 +35,7 @@ public final class AppState: ObservableObject {
     @Published public var localServerDirs: [String] = []
     @Published public var localDirCounts: [String: Int] = [:]
     @Published public var localDirsLoaded: Bool = false
-    @Published public var lastHasLocalDirs: Bool = UserDefaults.standard.bool(forKey: "muziko_has_local_dirs")
+    @Published public var lastHasLocalDirs: Bool = DeviceConfig.shared.hasLocalDirs
 
     private func noteLocalDirsLoaded(scanning: Bool) {
         guard !scanning || !localDirs.isEmpty else { return }
@@ -43,7 +43,7 @@ public final class AppState: ObservableObject {
         let hasDirs = !localDirs.isEmpty
         if lastHasLocalDirs != hasDirs {
             lastHasLocalDirs = hasDirs
-            UserDefaults.standard.set(hasDirs, forKey: "muziko_has_local_dirs")
+            DeviceConfig.shared.hasLocalDirs = hasDirs
         }
     }
     @Published public var localLoadingMore: Bool = false
@@ -142,13 +142,6 @@ public final class AppState: ObservableObject {
     #if os(macOS)
     private var appearanceObservers: [NSObjectProtocol] = []
     #endif
-    private static let cachedFeaturesKey = "muziko.cachedFeatures"
-    private static func cacheFeatures(_ feat: ServerFeatures) {
-        if let data = try? JSONEncoder().encode(feat) {
-            UserDefaults.standard.set(data, forKey: cachedFeaturesKey)
-        }
-    }
-
     public init(userStore: UserStore = .shared) {
         self.userStore = userStore
         self.config = ServerConfig(
@@ -158,8 +151,7 @@ public final class AppState: ObservableObject {
             playbackRate: userStore.playbackRate
         )
         self.connectionStatus = .connecting
-        if let data = UserDefaults.standard.data(forKey: Self.cachedFeaturesKey),
-           let cached = try? JSONDecoder().decode(ServerFeatures.self, from: data) {
+        if let cached = DeviceConfig.shared.cachedFeatures {
             self.features = cached
             TrackItem.updateSourceNames(cached.sourceMeta)
         }
@@ -546,7 +538,7 @@ public final class AppState: ObservableObject {
                 return
             }
             self.remoteOfflineError = nil
-            Self.cacheFeatures(feat)
+            DeviceConfig.shared.cachedFeatures = feat
             self.syncLocalScanning(feat.libraryScanning)
             self.isConnected = true
             self.connectionStatus = .connected
@@ -643,7 +635,7 @@ public final class AppState: ObservableObject {
     private func applySourcesReload(_ feat: ServerFeatures) async -> String {
         let prev = features
         self.features = feat
-        Self.cacheFeatures(feat)
+        DeviceConfig.shared.cachedFeatures = feat
         resetRemoteTabCaches()
         loadedTabs.remove("online"); loadedTabs.remove("podcast"); loadedTabs.remove("radio")
         normalizeActiveSources(for: feat)

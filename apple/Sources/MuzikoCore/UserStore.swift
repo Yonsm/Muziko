@@ -21,7 +21,6 @@ public final class UserStore: @unchecked Sendable {
     public static let maxQueue = 500
     public static let maxSearchHistory = 8
 
-    private static let musicDirDefaultsKey = "muziko_music_dir"
 
     public struct StoredQueue: Sendable, Equatable {
         public var tracks: [TrackItem]
@@ -131,8 +130,8 @@ public final class UserStore: @unchecked Sendable {
     }
 
     public var musicDir: String {
-        get { UserDefaults.standard.string(forKey: Self.musicDirDefaultsKey) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: Self.musicDirDefaultsKey) }
+        get { DeviceConfig.shared.musicDir }
+        set { DeviceConfig.shared.musicDir = newValue }
     }
 
     public func savePreferences(localMusicDir: String? = nil, audioQuality: AudioQuality? = nil, playMode: PlayMode? = nil, playbackRate: Float? = nil) {
@@ -573,5 +572,79 @@ public final class UserStore: @unchecked Sendable {
     private func encodePlaylists(_ pls: [PlaylistInfo]) -> [[String: Any]] {
         guard !pls.isEmpty, let data = try? JSONEncoder().encode(Array(pls.prefix(Self.maxPlaylists))), let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
         return arr
+    }
+}
+
+/// 设备本地配置（存放在数据目录 `muziko.cfg`，不同步）：本地曲库路径、菜单栏图标、目录标记与能力快照。
+public final class DeviceConfig: @unchecked Sendable {
+    public static let shared = DeviceConfig()
+
+    private struct Store: Codable {
+        var musicDir: String?
+        var showMenuBar: Bool?
+        var hasLocalDirs: Bool?
+        var cachedFeatures: ServerFeatures?
+    }
+
+    private let lock = NSLock()
+    private let fileURL: URL
+    private let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.outputFormatting = .sortedKeys
+        return e
+    }()
+    private var store = Store()
+    private var lastData: Data?
+    private var loaded = false
+
+    public init(fileURL: URL = UserStore.defaultFileURL().deletingLastPathComponent().appendingPathComponent("muziko.cfg", isDirectory: false)) {
+        self.fileURL = fileURL
+    }
+
+    public var musicDir: String {
+        get { read { $0.musicDir ?? "" } }
+        set { update { $0.musicDir = newValue.isEmpty ? nil : newValue } }
+    }
+
+    public var showMenuBar: Bool {
+        get { read { $0.showMenuBar ?? true } }
+        set { update { $0.showMenuBar = newValue ? nil : false } }
+    }
+
+    public var hasLocalDirs: Bool {
+        get { read { $0.hasLocalDirs ?? false } }
+        set { update { $0.hasLocalDirs = newValue ? true : nil } }
+    }
+
+    public var cachedFeatures: ServerFeatures? {
+        get { read { $0.cachedFeatures } }
+        set { update { $0.cachedFeatures = newValue } }
+    }
+
+    private func read<T>(_ body: (Store) -> T) -> T {
+        lock.lock(); defer { lock.unlock() }
+        loadLocked()
+        return body(store)
+    }
+
+    private func update(_ body: (inout Store) -> Void) {
+        lock.lock()
+        loadLocked()
+        body(&store)
+        guard let data = try? encoder.encode(store), data != lastData else { lock.unlock(); return }
+        lastData = data
+        lock.unlock()
+        try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: fileURL, options: .atomic)
+    }
+
+    private func loadLocked() {
+        guard !loaded else { return }
+        loaded = true
+        if let data = try? Data(contentsOf: fileURL),
+           let decoded = try? JSONDecoder().decode(Store.self, from: data) {
+            store = decoded
+        }
+        lastData = try? encoder.encode(store)
     }
 }
