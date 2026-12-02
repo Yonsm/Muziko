@@ -134,14 +134,14 @@ func (h *serviceHandle) wrapProxyURL(res service.PlayResult) string {
 			return res.URL
 		}
 		h.proxyMap = make(map[string]service.PlayResult)
-		h.proxyBase = "http://" + ln.Addr().String() + "/p/"
+		h.proxyBase = "http://" + ln.Addr().String() + "/net/"
 		h.proxyCli = netx.SafeProxyHTTPClient(15*time.Second, 8, 0)
 		client := h.proxyCli
 		h.proxySrv = &http.Server{
 			ReadHeaderTimeout: 10 * time.Second,
 			IdleTimeout:       60 * time.Second,
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				id := strings.TrimPrefix(r.URL.Path, "/p/")
+				id := strings.TrimPrefix(r.URL.Path, "/net/")
 				h.proxyMu.Lock()
 				target, ok := h.proxyMap[id]
 				h.proxyMu.Unlock()
