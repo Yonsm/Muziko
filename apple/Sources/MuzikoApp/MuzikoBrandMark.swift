@@ -234,7 +234,7 @@ public struct MuzikoBrandGlyph: View {
         self.size = size
     }
 
-    public static func path(in rect: CGRect) -> Path {
+    public nonisolated static func path(in rect: CGRect) -> Path {
         let s = min(rect.width, rect.height) / 64.0
         let ox = rect.minX + (rect.width - 64.0 * s) * 0.5
         let oy = rect.minY + (rect.height - 64.0 * s) * 0.5

@@ -22,7 +22,7 @@ public actor MuzikoClient {
 
     // MARK: - 基础调用
 
-    private func invoke(_ op: String, _ args: [String: Any] = [:]) async throws -> [String: Any] {
+    private func invoke(_ op: String, _ args: sending [String: Any] = [:]) async throws -> [String: Any] {
         try await EmbeddedCoreManager.shared.invokeAsync(op, args)
     }
 

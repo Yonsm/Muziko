@@ -139,15 +139,15 @@ public final class PlaybackManager: ObservableObject {
     private let store: UserStore
     private var volumeSaveTask: Task<Void, Never>?
     private var activeMediaTrack: TrackItem?
-    private var timeObserver: Any?
-    private var itemEndObserver: NSObjectProtocol?
-    private var itemFailedObserver: NSObjectProtocol?
-    private var itemStalledObserver: NSObjectProtocol?
-    private var interruptionObserver: NSObjectProtocol?
-    private var routeChangeObserver: NSObjectProtocol?
-    private var mediaServicesResetObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var timeObserver: Any?
+    nonisolated(unsafe) private var itemEndObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var itemFailedObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var itemStalledObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var interruptionObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var routeChangeObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var mediaServicesResetObserver: NSObjectProtocol?
     #if os(iOS)
-    private var backgroundSaveObservers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var backgroundSaveObservers: [NSObjectProtocol] = []
     #endif
     private var itemCancellables = Set<AnyCancellable>()
     private var timeControlCancellable: AnyCancellable?
@@ -159,7 +159,7 @@ public final class PlaybackManager: ObservableObject {
     private var lastNetRefreshAt: CFAbsoluteTime = 0
     private var offlineDebounceTask: Task<Void, Never>?
     private var stallTask: Task<Void, Never>?
-    private var sleepTimer: Timer?
+    nonisolated(unsafe) private var sleepTimer: Timer?
     private var consecutiveFailures: Int = 0
     private var retryStage: Int = 0 // 0=首次直连, 1=fresh重取直链, 2=fresh+proxy代理兜底
     private var lastProgressSaveAt: Date = .distantPast

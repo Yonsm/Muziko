@@ -67,21 +67,16 @@ private struct MuzikoMainWindowHost: View {
             }
             .onDrop(of: [.fileURL], isTargeted: nil) { providers in
                 guard !providers.isEmpty else { return false }
-                let group = DispatchGroup()
-                var collected: [URL] = []
-                let lock = NSLock()
-                for provider in providers {
-                    group.enter()
-                    provider.loadItem(forTypeIdentifier: "public.file-url", options: nil) { item, _ in
-                        defer { group.leave() }
-                        if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
-                            lock.lock()
-                            collected.append(url)
-                            lock.unlock()
+                Task { @MainActor in
+                    var collected: [URL] = []
+                    for provider in providers {
+                        let url: URL? = await withCheckedContinuation { cont in
+                            provider.loadItem(forTypeIdentifier: "public.file-url", options: nil) { item, _ in
+                                cont.resume(returning: (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) })
+                            }
                         }
+                        if let url { collected.append(url) }
                     }
-                }
-                group.notify(queue: .main) {
                     state.handleIncomingAudioURLs(collected)
                 }
                 return true

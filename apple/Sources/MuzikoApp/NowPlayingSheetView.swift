@@ -1493,7 +1493,9 @@ struct TrackInfoSheet: View {
                                 .foregroundStyle(pal.text)
                                 .lineLimit(1)
                                 .truncationMode(row.middleTruncate ? .middle : .tail)
+                                #if !os(tvOS)
                                 .textSelection(.enabled)
+                                #endif
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 #if os(macOS)
                                 .help(row.value)

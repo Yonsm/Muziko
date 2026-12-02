@@ -176,7 +176,7 @@ public final class EmbeddedCoreManager: @unchecked Sendable {
     }
 
     /// 在独立并发 I/O 队列上异步调用服务层，不阻塞主线程与 Swift 协作线程池。
-    public func invokeAsync(_ op: String, _ args: [String: Any] = [:]) async throws -> [String: Any] {
+    public func invokeAsync(_ op: String, _ args: sending [String: Any] = [:]) async throws -> [String: Any] {
         try Task.checkCancellation()
         let boxedArgs = UncheckedJSONBox(value: args)
         let boxedResult: UncheckedJSONBox = try await withCheckedThrowingContinuation { continuation in

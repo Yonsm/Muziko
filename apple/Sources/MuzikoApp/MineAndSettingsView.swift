@@ -845,7 +845,7 @@ private final class PlatformWebLoginCoordinator: NSObject, WKNavigationDelegate,
     private let rootDomain: String
     private var captured = false
     private weak var webView: WKWebView?
-    private var timer: Timer?
+    private nonisolated(unsafe) var timer: Timer?
 
     init(meta: SourceMeta, onCaptured: @escaping (String) -> Void, onManualNotReady: @escaping () -> Void) {
         self.meta = meta
@@ -854,7 +854,7 @@ private final class PlatformWebLoginCoordinator: NSObject, WKNavigationDelegate,
         self.rootDomain = Self.extractRootDomain(meta.loginUrl)
     }
 
-    deinit { stop() }
+    deinit { timer?.invalidate() }
     func stop() {
         timer?.invalidate()
         timer = nil
@@ -866,7 +866,7 @@ private final class PlatformWebLoginCoordinator: NSObject, WKNavigationDelegate,
         webView.uiDelegate = self
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-            self?.checkCookies(manual: false)
+            MainActor.assumeIsolated { self?.checkCookies(manual: false) }
         }
     }
 
@@ -881,7 +881,7 @@ private final class PlatformWebLoginCoordinator: NSObject, WKNavigationDelegate,
         return nil
     }
 
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         if let scheme = navigationAction.request.url?.scheme?.lowercased(),
            !["http", "https", "about", "blob", "data"].contains(scheme) {
             decisionHandler(.cancel)
@@ -964,6 +964,7 @@ private final class PlatformWebLoginCoordinator: NSObject, WKNavigationDelegate,
     }
 }
 
+@MainActor
 private func makePlatformLoginWebView(meta: SourceMeta, coordinator: PlatformWebLoginCoordinator) -> WKWebView {
     let useMobile = !meta.mobileUrl.isEmpty
     let cfg = WKWebViewConfiguration()

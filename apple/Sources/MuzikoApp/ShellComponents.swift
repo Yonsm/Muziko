@@ -400,6 +400,7 @@ struct MacOSTitlebarDragZoomView: NSViewRepresentable {
     func updateNSView(_ nsView: HitView, context: Context) {}
 }
 
+@MainActor
 private func enclosingScrollView(from view: NSView) -> NSScrollView? {
     var cur = view.superview
     while let v = cur {
@@ -412,6 +413,7 @@ private func enclosingScrollView(from view: NSView) -> NSScrollView? {
 struct MacOSVScrollObserver: NSViewRepresentable {
     @Binding var isScrolled: Bool
 
+    @MainActor
     final class Coordinator: NSObject {
         weak var sv: NSScrollView?
         var onSync: ((Bool) -> Void)?
@@ -444,7 +446,10 @@ struct MacOSVScrollObserver: NSViewRepresentable {
             }
             guard scrolled != lastScrolled else { return }
             lastScrolled = scrolled
-            DispatchQueue.main.async { self.onSync?(scrolled) }
+            Task { @MainActor [weak self] in
+                guard let self, let s = self.lastScrolled else { return }
+                self.onSync?(s)
+            }
         }
         deinit { NotificationCenter.default.removeObserver(self) }
     }
@@ -557,9 +562,10 @@ struct MacOSHWheelBridge: NSViewRepresentable {
     @Binding var canLeft: Bool
     @Binding var canRight: Bool
 
+    @MainActor
     final class Coordinator: NSObject {
         weak var sv: NSScrollView?
-        var monitor: Any?
+        nonisolated(unsafe) var monitor: Any?
         var onSync: ((Bool, Bool) -> Void)?
         private var lastCanLeft: Bool?
         private var lastCanRight: Bool?
@@ -609,7 +615,10 @@ struct MacOSHWheelBridge: NSViewRepresentable {
             let l = maxX > 2 && x > 2, r = maxX > 2 && x < maxX - 2
             guard l != lastCanLeft || r != lastCanRight else { return }
             lastCanLeft = l; lastCanRight = r
-            DispatchQueue.main.async { self.onSync?(l, r) }
+            Task { @MainActor [weak self] in
+                guard let self, let l = self.lastCanLeft, let r = self.lastCanRight else { return }
+                self.onSync?(l, r)
+            }
         }
         func detach() {
             NotificationCenter.default.removeObserver(self)
@@ -618,7 +627,10 @@ struct MacOSHWheelBridge: NSViewRepresentable {
             lastCanLeft = nil
             lastCanRight = nil
         }
-        deinit { detach() }
+        deinit {
+            NotificationCenter.default.removeObserver(self)
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -662,7 +674,7 @@ private struct IOSChipsEdgeFadeModifier<Mask: View>: ViewModifier {
 }
 
 struct MainScrollOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
+    static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = nextValue()
     }

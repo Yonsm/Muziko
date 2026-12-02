@@ -436,7 +436,7 @@ public final class UserStore: @unchecked Sendable {
         let t = (time.isFinite && time > 0) ? time : 0
         let capped = Array(tracks.prefix(Self.maxQueue))
         let idx = capped.isEmpty ? -1 : min(max(0, index), capped.count - 1)
-        let encoded = encodeTracks(capped)
+        nonisolated(unsafe) let encoded = encodeTracks(capped)
         lock.withLock {
             loadLocked()
             root["queue"] = ["queue": encoded, "index": idx, "time": t]
@@ -508,8 +508,9 @@ public final class UserStore: @unchecked Sendable {
         }
         lock.unlock()
         if EmbeddedCoreManager.shared.isRunning {
+            nonisolated(unsafe) let payload = kv
             writeQueue.async {
-                _ = try? EmbeddedCoreManager.shared.invoke("store_set", kv)
+                _ = try? EmbeddedCoreManager.shared.invoke("store_set", payload)
             }
         }
     }

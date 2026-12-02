@@ -7,7 +7,7 @@ import AppKit
 #elseif os(iOS)
 import UIKit
 
-private enum iOSFileImportMode {
+enum iOSFileImportMode {
     case audio
     case backup
 }
