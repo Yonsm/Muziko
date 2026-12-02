@@ -1030,8 +1030,9 @@ namespace Muziko {
                 }
                 if (retry_stage < 2 && !user_store.force_proxy) {
                     retry_stage = 2;
-                    toast_requested ("直连失败，正在切换代理回退…", false);
-                    dispatch_retry (track, config.audio_quality, true, true, "代理回退失败");
+                    var q = config.audio_quality == AudioQuality.LOSSLESS ? AudioQuality.HIGH : config.audio_quality;
+                    toast_requested (q != config.audio_quality ? "直连失败，正在切换代理并临时降为高品…" : "直连失败，正在切换代理回退…", false);
+                    dispatch_retry (track, q, true, true, "代理回退失败");
                     return;
                 }
             }
