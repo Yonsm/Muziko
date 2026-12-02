@@ -1319,7 +1319,11 @@ struct AddToPlaylistModal: View {
                         }
                     }
                 }
+                #if os(macOS)
+                .frame(height: min(CGFloat(state.playlists.count) * 58, 200))
+                #else
                 .frame(maxHeight: 200)
+                #endif
             }
 
             let canCreate = !isSubmitting && !newName.isEmpty
@@ -1512,6 +1516,9 @@ struct TrackInfoSheet: View {
                     }
                 }
             }
+            #if os(macOS)
+            .frame(height: min(max(40, CGFloat(rows.count) * 48 - 8), 380))
+            #endif
             HStack {
                 Spacer()
                 MuzikoBtn(tr("复制全部", "Copy All"), pal: pal, variant: .secondary, size: .md, icon: "doc.on.doc") {
@@ -1521,7 +1528,7 @@ struct TrackInfoSheet: View {
         }
         .padding(20)
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 500, idealHeight: 520)
+        .muzikoSheetFrame(idealWidth: 500)
         .background(pal.card)
         #else
         .background(pal.card.ignoresSafeArea())

@@ -21,7 +21,7 @@ public final class UserStore: @unchecked Sendable {
     public static let maxQueue = 500
     public static let maxSearchHistory = 8
 
-    private static let musicDirDefaultsKey = "muziko.apple.musicDir"
+    private static let musicDirDefaultsKey = "muziko_music_dir"
 
     public struct StoredQueue: Sendable, Equatable {
         public var tracks: [TrackItem]

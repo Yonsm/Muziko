@@ -331,8 +331,20 @@ struct ShellSearchFieldView: View {
     }
 }
 
-/// 对标 Web 端 .list-surface：无缓存骨架屏 + 有缓存柔化
+private struct MuzikoListSurfaceMinHeightKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    var muzikoListSurfaceMinHeight: CGFloat? {
+        get { self[MuzikoListSurfaceMinHeightKey.self] }
+        set { self[MuzikoListSurfaceMinHeightKey.self] = newValue }
+    }
+}
+
+/// 对标 Web 端 .list-surface：无缓存骨架屏 + 有缓存柔化 + 铺满剩余视口高度
 struct ShellListSurfaceContainer<Content: View>: View {
+    @Environment(\.muzikoListSurfaceMinHeight) private var surfaceMinHeight
     let pal: WebPalette
     let tabKey: String
     let isLoading: Bool
@@ -369,7 +381,7 @@ struct ShellListSurfaceContainer<Content: View>: View {
             }
         }
         .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: surfaceMinHeight, alignment: (!showSkeleton && !hasContent) ? .center : .topLeading)
         .background(pal.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(pal.line, lineWidth: 1))

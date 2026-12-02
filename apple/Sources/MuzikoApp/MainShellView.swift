@@ -925,7 +925,7 @@ struct MainShellView: View {
                         let m = shellMetrics(proxy.size)
                         ZStack {
                             pal.bg.ignoresSafeArea()
-                            shellScrollContent(tab: tab, winW: proxy.size.width, m: m, bottomPad: 24, sharedScroll: false)
+                            shellScrollContent(tab: tab, winW: proxy.size.width, winH: proxy.size.height, m: m, bottomPad: 24, sharedScroll: false)
                                 .muzikoTabScrollMemory(selectedTab: nil, podcastInEpisodes: tab == .podcast ? podcastInEpisodes : false, isHeaderScrolled: $isHeaderScrolled)
                         }
                     }
@@ -973,7 +973,7 @@ struct MainShellView: View {
                 ZStack(alignment: .bottom) {
                     pal.bg.ignoresSafeArea()
 
-                    shellScrollContent(tab: selectedTab, winW: winW, m: m, bottomPad: bottomPad, sharedScroll: true)
+                    shellScrollContent(tab: selectedTab, winW: winW, winH: winH, m: m, bottomPad: bottomPad, sharedScroll: true)
                         .muzikoTabScrollMemory(selectedTab: selectedTab, podcastInEpisodes: podcastInEpisodes, isHeaderScrolled: $isHeaderScrolled)
 
                     floatingDock(winW: winW, isUnified: isUnifiedDock) {
@@ -1016,8 +1016,10 @@ struct MainShellView: View {
         }
     }
 
-    private func shellScrollContent(tab: MuzikoTab, winW: CGFloat, m: (popMaxH: CGFloat, colCount: Int, isCompact: Bool, hPad: CGFloat), bottomPad: CGFloat, sharedScroll: Bool) -> some View {
-        ScrollView {
+    private func shellScrollContent(tab: MuzikoTab, winW: CGFloat, winH: CGFloat, m: (popMaxH: CGFloat, colCount: Int, isCompact: Bool, hPad: CGFloat), bottomPad: CGFloat, sharedScroll: Bool) -> some View {
+        let topChrome: CGFloat = (tab == .podcast && podcastInEpisodes) ? 0 : ((tab == .library || tab == .mine) ? 64 : 112)
+        let surfaceMinH = max(240, winH - 58 - 8 - bottomPad - topChrome)
+        return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 switch tab {
                 case .online: discoverPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
@@ -1027,6 +1029,7 @@ struct MainShellView: View {
                 case .mine: minePanel(colCount: m.colCount, isCompact: m.isCompact)
                 }
             }
+            .environment(\.muzikoListSurfaceMinHeight, surfaceMinH)
             .animation(sharedScroll ? .easeOut(duration: 0.14) : nil, value: selectedTab)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, m.hPad)

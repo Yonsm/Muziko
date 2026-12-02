@@ -771,7 +771,7 @@ public final class AppState: ObservableObject {
                 limit: localPageSize,
                 includeDirs: needDirs
             )
-            guard seq == localQuerySeq, !Task.isCancelled else { return nil }
+            guard seq == localQuerySeq else { return nil }
             localLoadingMore = false
             if let health = res.health {
                 localQuery = ""
@@ -796,8 +796,12 @@ public final class AppState: ObservableObject {
             if res.scanning { scheduleLocalRefresh() }
             return nil
         } catch {
-            guard seq == localQuerySeq, !Task.isCancelled else { return nil }
+            guard seq == localQuerySeq else { return nil }
             localLoadingMore = false
+            if error is CancellationError {
+                if localScanSince != nil { scheduleLocalRefresh() }
+                return nil
+            }
             syncLocalScanning(false)
             localError = error.localizedDescription
             noteRemoteError(error)
@@ -813,7 +817,12 @@ public final class AppState: ObservableObject {
             localScanning = true
             return
         }
-        guard let since = localScanSince else { return }
+        localRefreshTask?.cancel()
+        localRefreshTask = nil
+        guard let since = localScanSince else {
+            localScanning = false
+            return
+        }
         localScanSince = nil
         localScanHideTask?.cancel()
         let wait = max(0, 1.0 - Date().timeIntervalSince(since))
@@ -825,11 +834,15 @@ public final class AppState: ObservableObject {
     }
 
     private func scheduleLocalRefresh() {
-        localRefreshTask?.cancel()
+        guard localRefreshTask == nil else { return }
         localRefreshTask = Task { [weak self] in
-            for _ in 0..<25 {
-                try? await Task.sleep(nanoseconds: 800_000_000)
+            defer { if !Task.isCancelled { self?.localRefreshTask = nil } }
+            var tick = 0
+            while !Task.isCancelled {
+                let delayNs: UInt64 = tick < 25 ? 800_000_000 : 2_000_000_000
+                try? await Task.sleep(nanoseconds: delayNs)
                 guard let self, !Task.isCancelled, self.localScanSince != nil else { return }
+                tick += 1
                 await self.loadLocalPage(reset: true)
                 if self.localScanSince == nil { return }
             }
@@ -837,18 +850,22 @@ public final class AppState: ObservableObject {
     }
 
     public func rescanLocal() async {
-        guard features.canWriteLibrary else { await loadLocalPage(reset: true); return }
-        syncLocalScanning(true)
-        localError = nil
-        do {
-            try await client.rescanLocal()
-            localServerDirs = []
-            await loadLocalPage(reset: true)
-        } catch {
-            syncLocalScanning(false)
-            localError = tr("重扫失败：\(error.localizedDescription)", "Rescan failed: \(error.localizedDescription)")
-            showToast(localError ?? "", isError: true)
-        }
+        // 独立于外部（如 iOS .refreshable）取消，避免下拉回弹取消 Task 后 localScanning 永久卡死
+        await Task { [weak self] in
+            guard let self else { return }
+            guard self.features.canWriteLibrary else { await self.loadLocalPage(reset: true); return }
+            self.syncLocalScanning(true)
+            self.localError = nil
+            do {
+                try await self.client.rescanLocal()
+                self.localServerDirs = []
+                await self.loadLocalPage(reset: true)
+            } catch {
+                self.syncLocalScanning(false)
+                self.localError = tr("重扫失败：\(error.localizedDescription)", "Rescan failed: \(error.localizedDescription)")
+                self.showToast(self.localError ?? "", isError: true)
+            }
+        }.value
     }
 
     public func deleteLocalTrack(_ track: TrackItem) async {

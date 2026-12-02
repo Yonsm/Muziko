@@ -142,7 +142,7 @@ public struct SettingsView: View {
             GeometryReader { geo in
                 Color.clear
                     .onAppear { containerWidth = geo.size.width }
-                    .onChange(of: geo.size.width) { newW in
+                    .onValueChange(of: geo.size.width) { newW in
                         if abs(newW - containerWidth) > 1 { containerWidth = newW }
                     }
             }
