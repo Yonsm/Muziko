@@ -2949,7 +2949,7 @@
 
   function loadCoverAndLyric(item, seq) {
     const targetSeq = typeof seq === 'number' ? seq : state.playSeq;
-    setCover('');
+    setCover(item.pic || '');
     state.lrcLines = [];
     state.activeLrcIdx = -1;
     renderLyricDrawer();
@@ -2957,7 +2957,6 @@
     if (item.kind === 'radio' || item.kind === 'podcast') return;
     const cacheKey = itemKey(item) || [item.source, item.rid, item.artist, item.title].join(':');
     if (item.pic) {
-      setCover(item.pic);
       cacheSet(picCache, cacheKey, item.pic);
       syncRowPic(cacheKey, item.pic);
     } else if (hasSource('online')) {
