@@ -1707,6 +1707,8 @@ class PlayerActivity : Activity() {
         // 主胶囊筛选栏（音源 / 合集 / 分类 / 我的胶囊）
         chipsScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(24))
             setPadding(dp(2), dp(2), dp(2), dp(8))
         }
         chipsContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -1716,6 +1718,8 @@ class PlayerActivity : Activity() {
         // 次级横向胶囊栏（官方榜单胶囊 / 播客频道）
         cardsScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(24))
             setPadding(dp(2), 0, dp(2), dp(8))
             visibility = View.GONE
         }
