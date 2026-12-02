@@ -1627,6 +1627,7 @@
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-grip" viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><circle cx="12" cy="16" r="0.9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-ext" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol>
 </svg>
 <header>
@@ -1794,6 +1795,7 @@
             <div class="np-head-actions">
               <button class="icon-btn" id="sheetDownload" type="button" title="下载当前曲目到曲库" data-en-title="Download current track"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-download"/></svg></button>
               <button class="icon-btn" id="sheetDelete" type="button" style="display:none" title="从曲库删除" data-en-title="Delete from library"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-trash"/></svg></button>
+              <button class="icon-btn" id="sheetInfo" type="button" title="曲目详情与链接" data-en-title="Track Info &amp; Links"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-info"/></svg></button>
               <button class="icon-btn" id="sheetFav" type="button" title="收藏" data-en-title="Favorite"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-heart"/></svg></button>
             </div>
           </div>
@@ -1930,6 +1932,17 @@
       <button type="button" class="btn btn-secondary" id="btnAccBack" style="display:none" data-en="Back">返回</button>
       <button type="button" class="btn btn-primary" id="btnAccSave" style="display:none" data-en="Save and apply">保存并生效</button>
     </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="trackInfoModal" role="dialog" aria-modal="true" aria-labelledby="trackInfoTitle">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 id="trackInfoTitle" data-en="Track Info">曲目详情</h3>
+      <button type="button" class="icon-btn" data-close title="关闭"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="about-scroll" style="max-height:58vh"><div class="about-meta-card" id="trackInfoRows"></div></div>
+    <div class="modal-btns"><button type="button" class="btn btn-secondary" id="btnTrackInfoCopyAll" data-en="Copy All">复制全部</button></div>
   </div>
 </div>
 
@@ -2796,7 +2809,7 @@
     if ($('dockProg')) $('dockProg').classList.toggle('is-live', isLive);
     if ($('sheetProg')) $('sheetProg').classList.toggle('is-live', isLive);
     if ($('btnPlay')) $('btnPlay').title = hasTrack ? tr('播放 / 暂停', 'Play / Pause') : tr('播放当前列表', 'Play current list');
-    [$('sheetPlay'), $('sheetFav'), $('btnDockFav'), $('sheetAddPl')].forEach((b) => { if (b) b.disabled = !hasTrack; });
+    [$('sheetPlay'), $('sheetInfo'), $('sheetFav'), $('btnDockFav'), $('sheetAddPl')].forEach((b) => { if (b) b.disabled = !hasTrack; });
     [$('btnPrev'), $('btnNext'), $('sheetPrev'), $('sheetNext')].forEach((b) => { if (b) b.disabled = !hasQueue; });
     if ($('btnQueueLocate')) $('btnQueueLocate').disabled = !hasTrack;
     if ($('btnQueueShuffle')) $('btnQueueShuffle').disabled = state.queue.length < 2;
@@ -3380,17 +3393,19 @@
     };
     const qBtn = row.querySelector('[data-act="q"]');
     if (qBtn) qBtn.onclick = (e) => enqueueNext(item, e);
+    const rmPl = rmPlId ? () => {
+      try { removeLocalPlaylistItem(rmPlId, itemKey(item)); }
+      catch (err) { showToast(err.message, true); return; }
+      loadFavoritesAndHistory();
+      renderAllHighlights();
+      showToast(tr('已移出歌单', 'Removed from playlist'));
+    } : null;
     const rmPlBtn = row.querySelector('[data-act="rm-pl"]');
-    if (rmPlBtn && rmPlId) {
-      rmPlBtn.onclick = (e) => {
-        e.stopPropagation();
-        try { removeLocalPlaylistItem(rmPlId, itemKey(item)); }
-        catch (err) { showToast(err.message, true); return; }
-        loadFavoritesAndHistory();
-        renderAllHighlights();
-        showToast(tr('已移出歌单', 'Removed from playlist'));
-      };
-    }
+    if (rmPlBtn && rmPl) rmPlBtn.onclick = (e) => { e.stopPropagation(); rmPl(); };
+    row.oncontextmenu = (e) => {
+      e.preventDefault();
+      openTrackContextMenu(e, item, { onPlay: () => row.click(), onRemovePl: rmPl });
+    };
     return row;
   }
 
@@ -3845,36 +3860,46 @@
   const saveRegion = (k, v) => { try { saveLocalValue(k, v); } catch (_) {} };
 
   function placeMenuPop(pop, anchor) {
+    pop.style.right = 'auto';
+    if (typeof anchor.getBoundingClientRect !== 'function') {
+      pop.style.width = '';
+      const w = pop.offsetWidth || 160, h = pop.offsetHeight || 200;
+      const top = Math.max(8, Math.min(anchor.y, window.innerHeight - h - 8));
+      pop.style.top = top + 'px';
+      pop.style.left = Math.max(8, Math.min(anchor.x, window.innerWidth - w - 8)) + 'px';
+      pop.style.maxHeight = Math.max(120, window.innerHeight - top - 12) + 'px';
+      return;
+    }
     const r = (anchor.id === 'localDirBtn' && anchor.parentElement ? anchor.parentElement : anchor).getBoundingClientRect(), top = r.bottom + 6;
     pop.style.width = anchor.classList.contains('field-wrap') ? Math.min(r.width, window.innerWidth - 16) + 'px' : '';
     pop.style.top = top + 'px';
-    pop.style.right = 'auto';
     pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - (pop.offsetWidth || 160) - 8)) + 'px';
     pop.style.maxHeight = Math.max(120, window.innerHeight - top - 12) + 'px';
   }
   let regionPopEl = null, regionPopAnchor = null;
-  const closeRegionPopover = () => { if (regionPopEl) regionPopEl.classList.remove('open'); if (regionPopAnchor) regionPopAnchor.classList.remove('open'); regionPopAnchor = null; };
+  const closeRegionPopover = () => { if (regionPopEl) regionPopEl.classList.remove('open'); if (regionPopAnchor && regionPopAnchor.classList) regionPopAnchor.classList.remove('open'); regionPopAnchor = null; };
   function openRegionPopover(anchor, options, current, onPick, keepOpen) {
     if (regionPopEl && regionPopEl.classList.contains('open') && regionPopAnchor === anchor) { if (!keepOpen) closeRegionPopover(); return; }
     if (!regionPopEl) {
       regionPopEl = Object.assign(document.createElement('div'), { className: 'menu-pop', id: 'regionPop' });
       document.body.appendChild(regionPopEl);
-      document.addEventListener('click', (e) => { if (regionPopEl.classList.contains('open') && !regionPopEl.contains(e.target) && (!regionPopAnchor || !regionPopAnchor.contains(e.target))) closeRegionPopover(); });
+      document.addEventListener('click', (e) => { if (regionPopEl.classList.contains('open') && !regionPopEl.contains(e.target) && (!regionPopAnchor || !regionPopAnchor.contains || !regionPopAnchor.contains(e.target))) closeRegionPopover(); });
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && regionPopEl.classList.contains('open')) { closeRegionPopover(); e.preventDefault(); e.stopPropagation(); } });
       window.addEventListener('scroll', (e) => { if (regionPopEl.classList.contains('open') && e.target !== regionPopEl) closeRegionPopover(); }, { passive: true });
       window.addEventListener('resize', () => { if (regionPopEl.classList.contains('open')) closeRegionPopover(); }, { passive: true });
     }
-    if (regionPopAnchor && regionPopAnchor !== anchor) regionPopAnchor.classList.remove('open');
+    if (regionPopAnchor && regionPopAnchor !== anchor && regionPopAnchor.classList) regionPopAnchor.classList.remove('open');
     regionPopAnchor = anchor;
-    anchor.classList.add('open');
+    if (anchor.classList) anchor.classList.add('open');
     const frag = document.createDocumentFragment();
     let activeBtn = null;
     const cur = typeof current === 'function' ? current() : current;
     options.forEach((item) => {
       if (!item) { frag.appendChild(Object.assign(document.createElement('div'), { className: 'menu-sep' })); return; }
-      const [code, label] = item;
+      const [code, label, danger] = item;
       const isAct = code === cur;
       const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'menu-item' + (isAct ? ' active' : ''), textContent: label });
+      if (danger) btn.style.color = 'var(--danger)';
       btn.onclick = (e) => { e.stopPropagation(); closeRegionPopover(); onPick(code); };
       if (isAct) activeBtn = btn;
       frag.appendChild(btn);
@@ -3883,6 +3908,96 @@
     regionPopEl.classList.add('open');
     placeMenuPop(regionPopEl, anchor);
     regionPopEl.scrollTop = activeBtn ? Math.max(0, activeBtn.offsetTop - (regionPopEl.clientHeight - activeBtn.offsetHeight) / 2) : 0;
+  }
+  function copyText(text) {
+    if (!text) return;
+    const done = () => showToast(tr('已复制', 'Copied'));
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done).catch(() => {}); return; }
+    const ta = Object.assign(document.createElement('textarea'), { value: text });
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (_) {} ta.remove();
+  }
+  function openTrackInfo(item) {
+    if (!item) return;
+    const rows = [[tr('曲目标题', 'Title'), item.title || item.file || '', true]];
+    if (item.artist) rows.push([tr('歌手频道', 'Artist'), item.artist, true]);
+    if (item.album) rows.push([tr('所属专辑', 'Album'), item.album, true]);
+    const kindMap = { library: tr('曲库', 'Library'), online: tr('发现', 'Discover'), podcast: tr('播客', 'Podcast'), radio: tr('电台', 'Radio') };
+    const kindLbl = kindMap[item.kind] || item.kind || '';
+    const srcLbl = item.source ? ((srcNames[item.source] || item.source.toUpperCase()) + ' (' + item.source + ')') : '';
+    if (kindLbl || srcLbl) rows.push([tr('来源类型', 'Source'), [kindLbl, srcLbl].filter(Boolean).join(' · '), false]);
+    if (item.rid) rows.push([tr('曲目编号', 'Item ID'), item.rid, true]);
+    if (item.dir) rows.push([tr('曲库目录', 'Folder'), item.dir, true]);
+    if (item.vipTag) rows.push([tr('会员标识', 'Access'), item.vipTag, false]);
+    const isCur = isCurrentTrackItem(item), proxied = isCur && (state.forceProxy || state.usedProxyFallback);
+    const qMap = IS_ZH ? { '128k': '标准', '320k': '极高', lossless: '无损' } : { '128k': 'Standard', '320k': 'High', lossless: 'Lossless' };
+    const tech = [];
+    if (isCur && item.kind === 'online' && qMap[state.effectiveQuality]) tech.push(qMap[state.effectiveQuality]);
+    if (item.codec) tech.push(String(item.codec).toUpperCase());
+    if (item.bitrate > 0) tech.push(item.bitrate + ' kbps');
+    if (proxied) tech.push(tr('代理', 'Proxy'));
+    if (tech.length) rows.push([tr('音频参数', 'Audio'), tech.join(' · '), false]);
+    if (item.duration) rows.push([tr('曲目时长', 'Length'), item.duration, false]);
+    if (item.pubDate) rows.push([tr('发布时间', 'Date'), item.pubDate, false]);
+    if (item.country) rows.push([tr('国家地区', 'Region'), regionLabel(item.country, item.kind) + ' (' + String(item.country).toUpperCase() + ')', false]);
+    if (item.category) rows.push([tr('所属分类', 'Genre'), item.category, false]);
+    if (item.tags) rows.push([tr('曲目标签', 'Tags'), item.tags, false]);
+    if (item.file) rows.push([tr('本地路径', 'File'), item.file, true]);
+    const seen = new Set();
+    const addUrl = (lbl, u) => { if (u && !seen.has(u)) { seen.add(u); rows.push([lbl, u, true]); } };
+    if (isCur && audio.currentSrc) addUrl(proxied ? tr('代理地址', 'Proxy') : tr('播放地址', 'Stream'), audio.currentSrc);
+    addUrl(tr('曲目地址', 'Track'), item.url);
+    addUrl(tr('直链地址', 'Direct'), item.directUrl);
+    addUrl(tr('来源地址', 'Link'), item.rawUrl);
+    addUrl(tr('封面链接', 'Cover'), item.pic);
+    const box = $('trackInfoRows');
+    box.innerHTML = '';
+    rows.forEach(([lbl, val, canCopy]) => {
+      const kv = document.createElement('div'); kv.className = 'about-kv';
+      const k = document.createElement('span'); k.textContent = lbl;
+      const v = document.createElement('b'); v.textContent = val; v.title = canCopy ? tr('点击复制：', 'Click to copy: ') + val : val;
+      if (canCopy) { v.style.cursor = 'pointer'; v.onclick = () => copyText(val); }
+      kv.append(k, v); box.appendChild(kv);
+    });
+    $('btnTrackInfoCopyAll').onclick = () => copyText(rows.map(([l, v]) => l + ': ' + v).join('\n'));
+    openOverlay($('trackInfoModal'));
+  }
+  function openTrackContextMenu(e, item, opts = {}) {
+    if (!item) return;
+    const isRadio = item.kind === 'radio', key = itemKey(item);
+    const isFav = isRadio ? isRadioSubscribed(item) : (item.kind === 'podcast' ? state.podEpKeys.has(key) : state.favKeys.has(key));
+    const items = [['play', tr('立即播放', 'Play Now')]];
+    if (!opts.inQueue && !isRadio) items.push(['next', tr('下一首播放', 'Play Next')]);
+    items.push(['fav', isFav ? tr('取消收藏', 'Unfavorite') : tr('收藏', 'Favorite')]);
+    if (!isRadio) items.push(['pl', tr('加入歌单', 'Add to Playlist')]);
+    if (canDownloadTracks() && item.kind === 'online' && item.source && item.rid) items.push(['dl', tr('下载歌曲', 'Download')]);
+    items.push(null, ['copy', tr('复制信息', 'Copy Info')], ['info', tr('曲目详情', 'Track Info')]);
+    if (opts.onRemovePl) items.push(null, ['rm_pl', tr('移出歌单', 'Remove from Playlist'), true]);
+    else if (opts.onRemoveQueue) items.push(null, ['rm_q', tr('移出队列', 'Remove from Queue'), true]);
+    else if (canDownloadTracks() && item.kind === 'library' && item.file) items.push(null, ['del', tr('从曲库删除', 'Delete from Library'), true]);
+    openRegionPopover({ x: e.clientX, y: e.clientY }, items, null, (act) => {
+      if (act === 'play') opts.onPlay && opts.onPlay();
+      else if (act === 'next') enqueueNext(item);
+      else if (act === 'fav') { if (isRadio) toggleRadioSub(item); else toggleFavorite(item); }
+      else if (act === 'pl') addTrackToPlaylistPrompt(item);
+      else if (act === 'dl') enqueueDownloads([item]);
+      else if (act === 'copy') copyText(item.artist ? (item.title + ' - ' + item.artist) : (item.title || item.file || ''));
+      else if (act === 'info') openTrackInfo(item);
+      else if (act === 'rm_pl') opts.onRemovePl();
+      else if (act === 'rm_q') opts.onRemoveQueue();
+      else if (act === 'del') deleteLocalTrackItem(item);
+    }, true);
+  }
+  async function deleteLocalTrackItem(item) {
+    if (!item || item.kind !== 'library' || !item.file) return;
+    if (!window.confirm(tr('确定永久删除曲库文件「' + (item.title || item.file) + '」？此操作不可撤销。', 'Permanently delete "' + (item.title || item.file) + '"?'))) return;
+    try {
+      await rpc('library_delete', { file: item.file });
+      const qIdx = queueIndexOf(item);
+      if (qIdx >= 0) removeFromQueue(qIdx);
+      showToast(tr('已删除曲目', 'Track deleted'));
+      if (localView) refreshLocal();
+    } catch (err) { showToast(formatApiError(err, tr('删除', 'Delete')), true); }
   }
 
   const SVG_CHEV = ico('chev-d', 12, 'ico-sm menu-chev');
@@ -5214,6 +5329,12 @@
       if (!audio.paused || state.wantsPlayback) openSheet('np');
       else resumePlayback();
     } else playIndex(hit.i);
+  });
+  queueBodyEl.addEventListener('contextmenu', (e) => {
+    const hit = queueIndexAt(e.target);
+    if (!hit) return;
+    e.preventDefault();
+    openTrackContextMenu(e, hit.item, { inQueue: true, onPlay: () => playIndex(hit.i), onRemoveQueue: () => removeFromQueue(hit.i) });
   });
   queueBodyEl.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -6782,19 +6903,12 @@
     const item = currentTrack();
     if (item) enqueueDownloads([item]);
   };
+  if ($('sheetInfo')) $('sheetInfo').onclick = () => { const item = currentTrack(); if (item) openTrackInfo(item); };
   if ($('sheetDelete')) $('sheetDelete').onclick = async (e) => {
     const btn = e.currentTarget, item = currentTrack();
     if (!item || item.kind !== 'library' || !item.file || btn.disabled) return;
-    if (!window.confirm(tr('确定永久删除曲库文件「' + (item.title || item.file) + '」？此操作不可撤销。', 'Permanently delete "' + (item.title || item.file) + '"?'))) return;
     btn.disabled = true;
-    try {
-      await rpc('library_delete', { file: item.file });
-      const qIdx = queueIndexOf(item);
-      if (qIdx >= 0) removeFromQueue(qIdx);
-      showToast(tr('已删除曲目', 'Track deleted'));
-      if (localView) refreshLocal();
-    } catch (err) { showToast(formatApiError(err, tr('删除', 'Delete')), true); }
-    finally { btn.disabled = false; }
+    try { await deleteLocalTrackItem(item); } finally { btn.disabled = false; }
   };
   if ($('btnDownloadQueue')) $('btnDownloadQueue').onclick = () => enqueueDownloads(state.queue);
   if ($('btnDlCancel')) $('btnDlCancel').onclick = () => { if (!dlState.running) return; ++dlState.seq; dlState.queue = []; resetDlBar(); if (dlState.ctrl) dlState.ctrl.abort(); showToast(tr('已取消下载', 'Download canceled')); };
@@ -6988,6 +7102,11 @@
     const stillFailed = () => seq === state.playSeq && request === playbackRequest && state.wantsPlayback && audio.error === error;
     clearStallTimer();
     setBuffering(false);
+    if (!navigator.onLine && item.kind !== 'library') {
+      state.waitOnlineResume = true;
+      showToast(tr('网络已断开，恢复后自动续播', 'Network offline — will resume when back online'), true);
+      return;
+    }
     const reroute = (url) => {
       if (!stillFailed()) return;
       if (item.kind !== 'radio') armRouteResume(seq, currentRoutePosition(), false);
@@ -7025,12 +7144,6 @@
     if (item.source && sourceMetaMap[item.source] && sourceMetaMap[item.source].loginMode && sourceMetaMap[item.source].loginMode !== 'none') loadVips();
     const specificErr = await probePlaybackError(audio.currentSrc || audio.src);
     if (!stillFailed()) return;
-    if (!navigator.onLine && item.kind !== 'library') {
-      state.waitOnlineResume = true;
-      setBuffering(false);
-      showToast(tr('网络已断开，恢复后自动续播', 'Network offline — will resume when back online'), true);
-      return;
-    }
     state.consecErrors++;
     const errMsg = specificErr || tr('当前音频暂时无法播放', 'Audio unavailable');
     if (state.queue.length > 1 && state.consecErrors < 3 && item.kind !== 'radio') {
