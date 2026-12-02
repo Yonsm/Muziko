@@ -2701,9 +2701,13 @@ void MainWindow::on_command(WORD id) {
     std::string platform = meta.id;
     std::wstring label = utf8_to_wide(meta.name.empty() ? provider_short_name(meta.id) : meta.name);
     std::string hint = (meta.manual_hint.empty() ? "粘贴会员凭据" : meta.manual_hint) + "；留空清除凭据";
+    std::string cur_cookie;
+    for (const auto& v : vips_) {
+      if (v.platform == platform) { cur_cookie = v.cookie; break; }
+    }
     std::string cookie;
     std::wstring login_label = meta.login_url.empty() ? L"" : L"打开登录页 ↗";
-    if (dialogs::prompt_text(hwnd_, L"输入凭据 · " + label, utf8_to_wide(hint), "", true, cookie,
+    if (dialogs::prompt_text(hwnd_, L"输入凭据 · " + label, utf8_to_wide(hint), cur_cookie, true, cookie,
                              true, L"", login_label, utf8_to_wide(meta.login_url))) {
       run_bg_task([this, platform, cookie]() -> std::function<void()> {
         MuzikoClient cli;

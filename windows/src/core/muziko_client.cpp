@@ -457,6 +457,7 @@ void parse_vips(const json::Value& res, std::vector<VIPStatus>& out) {
       st.vip_label = a.str("vipLabel");
       st.token_state = a.str("tokenState", "none");
       st.token_reason = a.str("tokenReason");
+      st.cookie = a.str("cookie");
       out.push_back(std::move(st));
     }
   }
