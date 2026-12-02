@@ -786,14 +786,19 @@ struct MainShellView: View {
 
         case .podcast:
             if podcastInEpisodes, let feed = state.selectedPodcastFeed {
-                // 主动刷新已选播客时强制拉取单集，loadPodcast 内部递增 podcastQuerySeq 拦截旧回调
                 await state.loadPodcast(feed)
+            } else if state.podcastSearchMode && !podcastQuery.isEmpty {
+                _ = await state.submitPodcastQuery(podcastQuery, autoLoadFirst: false)
             } else {
                 await state.ensureTabLoaded("podcast", force: true)
             }
 
         case .radio:
-            await state.ensureTabLoaded("radio", force: true)
+            if state.radioSearchMode && !radioQuery.isEmpty {
+                _ = await state.submitRadioQuery(radioQuery)
+            } else {
+                await state.ensureTabLoaded("radio", force: true)
+            }
 
         case .mine:
             await state.ensureTabLoaded("mine", force: true)
@@ -983,7 +988,7 @@ struct MainShellView: View {
                             }
                         } else if selectedTab == .podcast && podcastInEpisodes {
                             podcastInEpisodes = false
-                        } else if selectedTab == .library {
+                        } else {
                             refreshCurrentTab()
                         }
                     }

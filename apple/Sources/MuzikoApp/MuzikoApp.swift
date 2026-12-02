@@ -133,6 +133,51 @@ private struct MuzikoMenuBarContent: View {
     }
 }
 
+private struct MuzikoPlaybackCommands: Commands {
+    @ObservedObject var player: PlaybackManager
+
+    var body: some Commands {
+        CommandMenu(tr("播放", "Playback")) {
+            Button(player.isPlayingOrLoading ? tr("暂停", "Pause") : tr("播放", "Play")) {
+                if player.currentTrack != nil {
+                    player.togglePlayPause()
+                } else {
+                    NotificationCenter.default.post(name: .muzikoPlayFallback, object: nil)
+                }
+            }
+
+            Button(tr("上一首", "Previous")) {
+                player.previous()
+            }
+            .disabled(player.queue.isEmpty)
+
+            Button(tr("下一首", "Next")) {
+                player.next(userInitiated: true)
+            }
+            .disabled(player.queue.isEmpty)
+
+            Divider()
+
+            Button(tr("调高音量", "Volume Up")) {
+                player.volume = min(1.0, player.volume + 0.05)
+            }
+            .keyboardShortcut(.upArrow, modifiers: .command)
+
+            Button(tr("调低音量", "Volume Down")) {
+                player.volume = max(0.0, player.volume - 0.05)
+            }
+            .keyboardShortcut(.downArrow, modifiers: .command)
+
+            Divider()
+
+            Button(tr("刷新内容", "Refresh")) {
+                NotificationCenter.default.post(name: .muzikoRefreshCurrent, object: nil)
+            }
+            .keyboardShortcut("r", modifiers: .command)
+        }
+    }
+}
+
 @MainActor
 private func activateMainWindow(_ openWindow: OpenWindowAction) {
     if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
@@ -204,42 +249,7 @@ struct MuzikoApp: App {
             CommandGroup(after: .toolbar) {
                 Toggle(tr("菜单栏图标", "Menu Bar Icon"), isOn: showMenuBarBinding)
             }
-            CommandMenu(tr("播放", "Playback")) {
-                Button(state.player.isPlaying ? tr("暂停", "Pause") : tr("播放", "Play")) {
-                    if state.player.currentTrack != nil {
-                        state.player.togglePlayPause()
-                    } else {
-                        NotificationCenter.default.post(name: .muzikoPlayFallback, object: nil)
-                    }
-                }
-
-                Button(tr("上一首", "Previous")) {
-                    state.player.previous()
-                }
-
-                Button(tr("下一首", "Next")) {
-                    state.player.next(userInitiated: true)
-                }
-
-                Divider()
-
-                Button(tr("调高音量", "Volume Up")) {
-                    state.player.volume = min(1.0, state.player.volume + 0.05)
-                }
-                .keyboardShortcut(.upArrow, modifiers: .command)
-
-                Button(tr("调低音量", "Volume Down")) {
-                    state.player.volume = max(0.0, state.player.volume - 0.05)
-                }
-                .keyboardShortcut(.downArrow, modifiers: .command)
-
-                Divider()
-
-                Button(tr("刷新当前内容", "Refresh")) {
-                    NotificationCenter.default.post(name: .muzikoRefreshCurrent, object: nil)
-                }
-                .keyboardShortcut("r", modifiers: .command)
-            }
+            MuzikoPlaybackCommands(player: state.player)
         }
 
         MenuBarExtra(isInserted: showMenuBarBinding) {
