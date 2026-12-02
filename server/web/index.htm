@@ -4249,9 +4249,11 @@
   function normalizePodcastFeed(f) {
     return { id: f.id || '', name: f.name || '', category: f.category || '', url: f.url || '', pic: f.pic || '', source: f.source || '', country: f.country || '' };
   }
+  let podcastFeedScroll = 0;
   function animPodcast(cls) { const el = $('panel-podcast'); if (!el) return; el.classList.remove('panel-anim', 'slide-r', 'slide-l'); void el.offsetWidth; el.classList.add(cls); el.addEventListener('animationend', () => el.classList.remove('slide-r', 'slide-l'), { once: true }); }
   function enterPodcast(feed, autoplay) {
     if (state.activeTab !== 'podcast') switchTab('podcast');
+    if (state.podcastView !== 'episodes') podcastFeedScroll = window.scrollY;
     const session = beginPodcastSession();
     state.podcastView = 'episodes';
     state.podcastSource = feed;
@@ -4270,7 +4272,7 @@
     renderPodcastBoards();
     renderPodcastFeedList();
     animPodcast('slide-l');
-    window.scrollTo(0, 0);
+    window.scrollTo(0, podcastFeedScroll);
   }
   let bgPodcastLoading = 0;
   async function loadPodcastEpisodes(feed, autoplay, session, enterPage = true) {
@@ -7000,9 +7002,11 @@
     }
     const onlineRoute = item.kind === 'online' && item.url && item.url.includes('/net/');
     if (!state.usedProxyFallback && !state.forceProxy && (onlineRoute || (item.directUrl && item.url))) {
-      const url = resolvedPlayUrl(item, true, state.effectiveQuality);
+      const q = (onlineRoute && state.effectiveQuality === 'lossless') ? '320k' : state.effectiveQuality;
+      const url = resolvedPlayUrl(item, true, q);
       if (url) {
         state.usedProxyFallback = true;
+        if (q !== state.effectiveQuality) { state.effectiveQuality = q; renderBigMetaTags(item); }
         reroute(url);
         return;
       }
