@@ -5,6 +5,9 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -28,6 +31,26 @@ class PlaybackEngine(context: Context) {
     private val appCtx = context.applicationContext
     private val store = UserStore.get(appCtx)
     private val audioManager = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val connManager = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    @Volatile private var waitingNetworkResume = false
+    private val netCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            mainHandler.post {
+                if (waitingNetworkResume && !userPaused && currentTrack != null) {
+                    waitingNetworkResume = false
+                    playCurrent(stage = 0, resumeAtMs = currentPositionMs)
+                }
+            }
+        }
+    } else null
+    private fun isNetworkOnline(): Boolean {
+        val cm = connManager ?: return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+            return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
+        @Suppress("DEPRECATION") return cm.activeNetworkInfo?.isConnected == true
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val urlExecutor = java.util.concurrent.Executors.newFixedThreadPool(3)
     private val queueSaveExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -184,6 +207,9 @@ class PlaybackEngine(context: Context) {
 
     init {
         restoreQueue()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && netCallback != null) {
+            runCatching { connManager?.registerDefaultNetworkCallback(netCallback) }
+        }
     }
 
     val currentTrack: TrackItem?
@@ -445,6 +471,7 @@ class PlaybackEngine(context: Context) {
     }
 
     private fun pauseInternal(abandonFocus: Boolean, fromUser: Boolean) {
+        if (fromUser) waitingNetworkResume = false
         flushActiveProgress()
         if (fromUser) {
             userPaused = true
@@ -560,6 +587,9 @@ class PlaybackEngine(context: Context) {
     }
 
     fun release() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && netCallback != null) {
+            runCatching { connManager?.unregisterNetworkCallback(netCallback) }
+        }
         mainHandler.removeCallbacks(tickRunnable)
         mainHandler.removeCallbacks(sleepRunnable)
         clearStallWatchdog()
@@ -576,6 +606,7 @@ class PlaybackEngine(context: Context) {
     // MARK: - Internal MediaPlayer Lifecycle
 
     private fun playCurrent(stage: Int, resumeAtMs: Int) {
+        waitingNetworkResume = false
         flushActiveProgress()
         playSeq++
         val seq = playSeq
@@ -765,6 +796,12 @@ class PlaybackEngine(context: Context) {
         isPrepared = false
         isBuffering = false
         isPlaying = false
+        if (track.kind != "library" && !isNetworkOnline()) {
+            waitingNetworkResume = true
+            notifyToast(tr("网络已断开，恢复后自动续播", "Network offline — will resume when back online"))
+            notifyState()
+            return
+        }
         stopProgressTicker()
         // 两级回退：在线曲目先刷新直链（stage 1），再走本地/远程代理（stage 2）；播客/电台直连失败直接走代理（stage 2）。
         if (track.kind != "library") {
