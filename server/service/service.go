@@ -578,7 +578,7 @@ func (s *Service) Pic(ctx context.Context, src, rid, q string) (string, error) {
 		pic, err = s.Providers.PicByQuery(ctx, q)
 	}
 	if err != nil || pic == "" {
-		if s.Cache != nil && (err == nil || errors.Is(err, source.ErrNotFound)) {
+		if s.Cache != nil && ctx.Err() == nil && (err == nil || errors.Is(err, source.ErrNotFound)) {
 			s.Cache.Set(key, nil, 24*time.Hour)
 		}
 		return "", err
