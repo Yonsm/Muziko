@@ -2229,6 +2229,7 @@
     wantsPlayback: false,
     effectiveQuality: null,
     usedProxyFallback: false,
+    waitOnlineResume: false,
     boardHasMore: false,
     featureCounts: { radio: 0, podcast: 0 },
     historyRecorded: false,
@@ -3122,6 +3123,7 @@
     const seq = beginMediaSession(item);
     retriedOnce = false;
     state.usedProxyFallback = false;
+    state.waitOnlineResume = false;
     state.historyRecorded = false;
     state.current = idx;
     const sub = trackSubtitle(item);
@@ -7023,6 +7025,12 @@
     if (item.source && sourceMetaMap[item.source] && sourceMetaMap[item.source].loginMode && sourceMetaMap[item.source].loginMode !== 'none') loadVips();
     const specificErr = await probePlaybackError(audio.currentSrc || audio.src);
     if (!stillFailed()) return;
+    if (!navigator.onLine && item.kind !== 'library') {
+      state.waitOnlineResume = true;
+      setBuffering(false);
+      showToast(tr('网络已断开，恢复后自动续播', 'Network offline — will resume when back online'), true);
+      return;
+    }
     state.consecErrors++;
     const errMsg = specificErr || tr('当前音频暂时无法播放', 'Audio unavailable');
     if (state.queue.length > 1 && state.consecErrors < 3 && item.kind !== 'radio') {
@@ -7204,7 +7212,16 @@
   window.addEventListener('resize', () => { closeRegionPopover(); syncBoardArrows(); syncPodcastArrows(); syncRadioArrows(); syncMineArrows(); }, { passive: true });
 
   window.addEventListener('offline', () => setOffline(true));
-  window.addEventListener('online', () => { if (state.offline) loadInitial(); });
+  window.addEventListener('online', () => {
+    if (state.offline) loadInitial();
+    if (state.waitOnlineResume && state.wantsPlayback && state.current >= 0) {
+      state.waitOnlineResume = false;
+      const item = currentTrack();
+      const pos = item && item.kind !== 'radio' ? currentRoutePosition() : 0;
+      playIndex(state.current);
+      if (pos > 0) armRouteResume(state.playSeq, pos, false);
+    }
+  });
 
   restoreQueueState();
   void loadFavoritesAndHistory();
