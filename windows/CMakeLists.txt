@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
-# 版本号单一来源：Git Tag（可通过 -DMUZIKO_VERSION=... 指定，HEAD 非 Tag 时为 <tag>.<count>，无 Tag 兜底 YYYY.MM.DD）
+# 版本号单一来源：Git Tag（可通过 -DMUZIKO_VERSION=... 指定，统一为 <tag>.<count>，无 Tag 兜底 YYYY.MM.DD）
+if(NOT MUZIKO_VERSION AND DEFINED ENV{MUZIKO_VERSION} AND NOT "$ENV{MUZIKO_VERSION}" STREQUAL "")
+  set(MUZIKO_VERSION "$ENV{MUZIKO_VERSION}")
+endif()
 if(NOT MUZIKO_VERSION)
   execute_process(
     COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/.." describe --tags --long --match "[0-9]*" --match "v[0-9]*" --match "V[0-9]*"
@@ -8,11 +11,7 @@ if(NOT MUZIKO_VERSION)
     ERROR_QUIET
   )
   if(_MUZIKO_DESC MATCHES "^(.+)-([0-9]+)-g[0-9a-f]+$")
-    if(CMAKE_MATCH_2 GREATER 0)
-      set(MUZIKO_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
-    else()
-      set(MUZIKO_VERSION "${CMAKE_MATCH_1}")
-    endif()
+    set(MUZIKO_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
   endif()
 endif()
 if(NOT MUZIKO_VERSION)
@@ -30,11 +29,10 @@ if(NOT MUZIKO_VERSION)
       OUTPUT_STRIP_TRAILING_WHITESPACE
       ERROR_QUIET
     )
-    if(_MUZIKO_CNT MATCHES "^[0-9]+$" AND _MUZIKO_CNT GREATER 0)
-      set(MUZIKO_VERSION "${_MUZIKO_TAG}.${_MUZIKO_CNT}")
-    else()
-      set(MUZIKO_VERSION "${_MUZIKO_TAG}")
+    if(NOT _MUZIKO_CNT MATCHES "^[0-9]+$")
+      set(_MUZIKO_CNT 0)
     endif()
+    set(MUZIKO_VERSION "${_MUZIKO_TAG}.${_MUZIKO_CNT}")
   endif()
 endif()
 if(NOT MUZIKO_VERSION MATCHES "^[vV]?[0-9][0-9A-Za-z.+~-]*$")
