@@ -292,7 +292,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (ctrl || shift || rep) break;
       if (wp == VK_ESCAPE) {
         if (overlay_ != OverlayMode::None) { OverlayMode prev = overlay_; overlay_ = OverlayMode::None; if (prev == OverlayMode::Queue) restore_or_reload_current_tab(); else invalidate(); return 0; }
-        if (active_tab_ == MainTab::Podcast && !active_feed_id_.empty()) { active_feed_id_.clear(); podcast_unheard_only_ = false; apply_podcast_filter(); return 0; }
+        if (active_tab_ == MainTab::Podcast && !active_feed_id_.empty()) { active_feed_id_.clear(); podcast_unheard_only_ = false; apply_podcast_filter(); list_.set_scroll_y(podcast_feed_scroll_y_); return 0; }
         if (!search_query_.empty()) { search_query_.clear(); tab_queries_[static_cast<size_t>(active_tab_)].clear(); reload_current_tab(); return 0; }
         break;
       }
@@ -893,6 +893,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
         active_feed_id_.clear();
         podcast_unheard_only_ = false;
         apply_podcast_filter();
+        list_.set_scroll_y(podcast_feed_scroll_y_);
       }});
       if (podcast_unheard_only_ || has_mixed_podcast_progress(user_store_, podcast_all_episodes_)) {
         chips.push_back({L"▽ 未听", podcast_unheard_only_, [this](float) { podcast_unheard_only_ = !podcast_unheard_only_; apply_podcast_filter(); }});
@@ -1931,8 +1932,10 @@ void MainWindow::apply_podcast_filter() {
 }
 
 void MainWindow::open_podcast_feed(const PodcastFeed& f, bool auto_play) {
-  if (active_tab_ != MainTab::Podcast) tab_scroll_y_[static_cast<size_t>(active_tab_)] = list_.scroll_y();
+  if (active_tab_ == MainTab::Podcast && active_feed_id_.empty()) podcast_feed_scroll_y_ = list_.scroll_y();
+  else if (active_tab_ != MainTab::Podcast) tab_scroll_y_[static_cast<size_t>(active_tab_)] = list_.scroll_y();
   tab_scroll_y_[static_cast<size_t>(MainTab::Podcast)] = 0.0f;
+  list_.set_scroll_y(0.0f);
   active_tab_ = MainTab::Podcast;
   overlay_ = OverlayMode::None;
   user_store_.tab = "podcast";
