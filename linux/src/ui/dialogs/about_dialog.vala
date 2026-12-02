@@ -50,25 +50,9 @@ namespace Muziko {
             inner.margin_end = 22;
 
             var header = new Gtk.CenterBox ();
-            var brand = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
-            var mark_wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            mark_wrap.add_css_class ("mz-brand-mark");
-            mark_wrap.append (new BrandMark (22));
-            var title_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
-            title_row.valign = Gtk.Align.CENTER;
-            var brand_lbl = new Gtk.Label ("众乐乐");
-            brand_lbl.add_css_class ("mz-brand-title");
-            brand_lbl.valign = Gtk.Align.END;
-            var slogan_lbl = new Gtk.Label ("独乐乐 · 不如众乐乐");
-            slogan_lbl.add_css_class ("mz-brand-sub");
-            slogan_lbl.valign = Gtk.Align.END;
-            slogan_lbl.margin_bottom = 2;
-            slogan_lbl.ellipsize = Pango.EllipsizeMode.END;
-            title_row.append (brand_lbl);
-            title_row.append (slogan_lbl);
-            brand.append (mark_wrap);
-            brand.append (title_row);
-            header.start_widget = brand;
+            var title_lbl = new Gtk.Label ("偏好设置");
+            title_lbl.add_css_class ("mz-brand-title");
+            header.center_widget = title_lbl;
 
             var btn_close = new Gtk.Button.from_icon_name ("mz-close-symbolic");
             btn_close.add_css_class ("mz-icon-btn");
@@ -91,7 +75,7 @@ namespace Muziko {
             cur_summary = summary;
             add_kv (info_card, "程序版本", ver);
             add_kv (info_card, "构建时间", bt);
-            add_link_kv (info_card, "项目主页", "https://Yonsm.github.io/Muziko", "Yonsm.github.io/Muziko ↗");
+            add_link_kv (info_card, "产品主页", "https://muziko.me", "muziko.me ↗");
             add_link_kv (info_card, "代码仓库", "https://github.com/Yonsm/Muziko", "github.com/Yonsm/Muziko ↗");
             inner.append (info_card);
 
@@ -188,7 +172,7 @@ namespace Muziko {
             inner.append (key_card);
 
             sheet.append (inner);
-            child = sheet;
+            child = wrap_dialog_with_toast (this, sheet, ctrl, 26);
 
             close_request.connect (() => {
                 is_closed = true;
@@ -263,15 +247,19 @@ namespace Muziko {
             Gtk.Widget? c = remote_slot.get_first_child ();
             while (c != null) { var next = c.get_next_sibling (); remote_slot.remove (c); c = next; }
             var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            var k = new Gtk.Label ("核心服务"); k.xalign = 0.0f; k.hexpand = true; k.add_css_class ("mz-row-sub");
-            row.append (k);
             bool is_rem = cur_summary.is_remote ();
+            bool has_url = is_rem && cur_summary.remote_url.length > 0;
+            var k = new Gtk.Label ("核心服务"); k.xalign = 0.0f; k.hexpand = !has_url; k.add_css_class ("mz-row-sub");
+            row.append (k);
             if (is_rem) {
-                if (cur_summary.remote_url.length > 0) {
-                    var link = new Gtk.LinkButton.with_label (cur_summary.remote_url, @"$(cur_summary.remote_url) ↗");
+                if (has_url) {
+                    var link = new Gtk.LinkButton (cur_summary.remote_url);
+                    var lbl = new Gtk.Label (@"$(cur_summary.remote_url) ↗");
+                    lbl.xalign = 1.0f; lbl.ellipsize = Pango.EllipsizeMode.MIDDLE;
+                    link.hexpand = true; link.child = lbl;
                     row.append (link);
                 } else {
-                    var addr_lbl = new Gtk.Label (cur_summary.remote_url.length > 0 ? cur_summary.remote_url : "远程服务");
+                    var addr_lbl = new Gtk.Label ("远程服务");
                     addr_lbl.add_css_class ("mz-stat-val");
                     row.append (addr_lbl);
                 }
@@ -323,7 +311,7 @@ namespace Muziko {
 
         private void open_switch_core_dialog () {
             var dlg = new Gtk.Window () { transient_for = this, modal = true, title = "切换核心服务" };
-            clamp_dialog_size (dlg, this.transient_for ?? this, 420);
+            clamp_dialog_size (dlg, this.transient_for ?? this, 460);
             dlg.add_css_class ("muziko-window");
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 18, margin_bottom = 18, margin_start = 20, margin_end = 20 };
             var hint = new Gtk.Label ("输入远程服务地址；留空切回内置核心") { xalign = 0.0f, wrap = true };
@@ -331,26 +319,43 @@ namespace Muziko {
             var entry = new Gtk.Entry ();
             entry.placeholder_text = "[http://]host:port[/token]";
             entry.text = cur_summary.remote_url;
-            var err_lbl = new Gtk.Label ("") { xalign = 0.0f, wrap = true, visible = false };
-            err_lbl.add_css_class ("mz-btn-danger");
-            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { halign = Gtk.Align.END };
-            var btn_c = new Gtk.Button.with_label ("取消"); btn_c.add_css_class ("mz-btn-soft");
+            var status_lbl = new Gtk.Label ("") { xalign = 0.0f, wrap = true, lines = 2, ellipsize = Pango.EllipsizeMode.END, hexpand = true };
+            status_lbl.valign = Gtk.Align.CENTER;
+            status_lbl.add_css_class ("mz-row-sub");
+            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            var btn_c = new Gtk.Button.with_label ("取消"); btn_c.add_css_class ("mz-btn-soft"); btn_c.valign = Gtk.Align.CENTER;
             var btn_ok = new Gtk.Button.with_label (entry.text.strip ().length == 0 ? "使用内置" : "连接远程");
-            btn_ok.add_css_class ("mz-btn-primary");
+            btn_ok.add_css_class ("mz-btn-primary"); btn_ok.valign = Gtk.Align.CENTER;
             bool connecting = false;
-            dlg.close_request.connect (() => connecting);
+            uint delay_src = 0;
+            dlg.close_request.connect (() => {
+                if (connecting) return true;
+                if (delay_src != 0) { Source.remove (delay_src); delay_src = 0; }
+                return false;
+            });
             btn_c.clicked.connect (() => { if (!connecting) dlg.close (); });
             entry.changed.connect (() => {
-                err_lbl.visible = false;
-                if (!connecting) btn_ok.label = entry.text.strip ().length == 0 ? "使用内置" : "连接远程";
+                if (!connecting) {
+                    status_lbl.remove_css_class ("mz-btn-danger");
+                    status_lbl.label = "";
+                    status_lbl.tooltip_text = "";
+                    btn_ok.label = entry.text.strip ().length == 0 ? "使用内置" : "连接远程";
+                }
             });
             var do_submit = () => {
                 if (connecting) return;
                 connecting = true;
-                err_lbl.visible = false;
-                entry.sensitive = false; btn_c.sensitive = false; btn_ok.sensitive = false;
-                btn_ok.label = "连接中…";
+                entry.editable = false;
                 var u = entry.text;
+                bool is_built_in = u.strip ().length == 0;
+                if (delay_src != 0) { Source.remove (delay_src); delay_src = 0; }
+                delay_src = Timeout.add (150, () => {
+                    delay_src = 0;
+                    if (!connecting) return Source.REMOVE;
+                    status_lbl.remove_css_class ("mz-btn-danger");
+                    status_lbl.label = is_built_in ? "正在切回内置核心…" : "正在检查连接…";
+                    return Source.REMOVE;
+                });
                 new Thread<void> ("muziko-remote", () => {
                     ServiceSummary? sum = null;
                     string err_msg = "";
@@ -361,11 +366,13 @@ namespace Muziko {
                         err_msg = e.message;
                     }
                     Idle.add (() => {
+                        if (delay_src != 0) { Source.remove (delay_src); delay_src = 0; }
                         connecting = false;
+                        entry.editable = true;
                         if (sum == null) {
-                            entry.sensitive = true; btn_c.sensitive = true; btn_ok.sensitive = true;
-                            btn_ok.label = entry.text.strip ().length == 0 ? "使用内置" : "连接远程";
-                            err_lbl.label = err_msg; err_lbl.visible = true;
+                            status_lbl.add_css_class ("mz-btn-danger");
+                            status_lbl.label = err_msg;
+                            status_lbl.tooltip_text = err_msg;
                             entry.grab_focus ();
                             return Source.REMOVE;
                         }
@@ -383,8 +390,8 @@ namespace Muziko {
             };
             btn_ok.clicked.connect (() => do_submit ());
             entry.activate.connect (() => do_submit ());
-            btns.append (btn_c); btns.append (btn_ok);
-            box.append (hint); box.append (entry); box.append (err_lbl); box.append (btns);
+            btns.append (status_lbl); btns.append (btn_c); btns.append (btn_ok);
+            box.append (hint); box.append (entry); box.append (btns);
             dlg.child = box; dlg.present ();
         }
 
