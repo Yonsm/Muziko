@@ -97,7 +97,6 @@ public struct NowPlayingSheetView: View {
         .onValueChange(of: player.currentTrack?.key) { _ in
             if !(player.currentTrack?.supportsLyrics ?? false) { showLyricsInCover = false }
         }
-        .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true, topPadding: 14) }
         .sheet(item: $addToPlaylistTrack) { track in
             AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
                 .environmentObject(state)
@@ -127,47 +126,23 @@ public struct NowPlayingSheetView: View {
     // MARK: - Top Bar (.sheet-top)
 
     private var sheetTopBar: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 4) {
-                sheetSegmentButton(tr("播放中", "Playing"), tag: 0)
-                sheetSegmentButton(tr("队列 (\(player.queue.count))", "Queue (\(player.queue.count))"), tag: 1)
-            }
-            .padding(4)
-            .background(pal.line, in: Capsule())
-
-            Spacer()
-
-            MuzikoModalCloseButton(pal: pal, action: { closeSheet() })
+        MuzikoModalHeader(pal: pal, onClose: { closeSheet() }) {
+            MuzikoSegmentBar(items: [
+                (tr("播放中", "Playing"), selectedPanel == 0, {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        if selectedPanel == 0 { showLyricsInCover = false }
+                        selectedPanel = 0
+                    }
+                }),
+                (tr("队列 (\(player.queue.count))", "Queue (\(player.queue.count))"), selectedPanel == 1, {
+                    withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 1 }
+                })
+            ], pal: pal)
         }
         .padding(.horizontal, 22)
         .padding(.top, 12)
         .padding(.bottom, 4)
-    }
-
-    private func sheetSegmentButton(_ title: String, tag: Int) -> some View {
-        let active = (selectedPanel == tag)
-        return Button {
-            withAnimation(.easeInOut(duration: 0.16)) {
-                if tag == 0 && selectedPanel == 0 {
-                    showLyricsInCover = false
-                }
-                selectedPanel = tag
-            }
-        } label: {
-            Text(title)
-                .font(.system(size: 13.5, weight: active ? .semibold : .medium))
-                .lineLimit(1)
-                .foregroundStyle(active ? pal.text : pal.text2)
-                .padding(.horizontal, 18)
-                .frame(height: 34)
-                .background(active ? pal.card : Color.clear, in: Capsule())
-                .shadow(color: active ? pal.shadowColor : .clear, radius: 4, y: 1)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.muzikoPlain)
-        #if os(macOS)
-        .focusEffectDisabled()
-        #endif
+        .zIndex(10)
     }
 
     // MARK: - Tab 0: 播放 (.np-grid)

@@ -453,7 +453,7 @@ public struct MuzikoModalHeader<Center: View>: View {
         ZStack {
             if Center.self == EmptyView.self {
                 Text(title)
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(pal.text)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
@@ -490,6 +490,42 @@ public struct MuzikoModalHeader<Center: View>: View {
 public extension MuzikoModalHeader where Center == EmptyView {
     init(title: String, pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil) {
         self.init(title: title, pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose) { EmptyView() }
+    }
+}
+
+/// 跨对话框统一顶栏分段胶囊（32pt 按钮 + 3pt 槽内距 = 38pt 总高，与 38pt 顶栏返回/关闭按钮等高）
+public struct MuzikoSegmentBar: View {
+    public let items: [(title: String, isActive: Bool, action: () -> Void)]
+    public let pal: WebPalette
+
+    public init(items: [(title: String, isActive: Bool, action: () -> Void)], pal: WebPalette) {
+        self.items = items
+        self.pal = pal
+    }
+
+    public var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                Button(action: item.action) {
+                    Text(item.title)
+                        .font(.system(size: 14, weight: item.isActive ? .semibold : .medium))
+                        .lineLimit(1)
+                        .foregroundStyle(item.isActive ? pal.text : pal.text2)
+                        .padding(.horizontal, 16)
+                        .frame(height: 32)
+                        .background(item.isActive ? pal.card : Color.clear, in: Capsule())
+                        .shadow(color: item.isActive ? pal.shadowColor : .clear, radius: 4, y: 1)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.muzikoPlain)
+                #if os(macOS)
+                .focusEffectDisabled()
+                #endif
+            }
+        }
+        .padding(3)
+        .background(pal.line, in: Capsule())
+        .transaction { $0.animation = nil }
     }
 }
 

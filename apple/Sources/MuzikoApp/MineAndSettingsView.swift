@@ -512,7 +512,7 @@ public struct AppleVIPSheet: View {
                     authTabBar(meta: meta, tabs: subTabs)
                 } else {
                     Text(modalTitle)
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(pal.text)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
@@ -824,31 +824,13 @@ public struct AppleVIPSheet: View {
     }
 
     private func authTabBar(meta: SourceMeta, tabs: [(title: String, target: SubView)]) -> some View {
-        HStack(spacing: 4) {
-            ForEach(Array(tabs.enumerated()), id: \.offset) { _, item in
-                let active = (subView == item.target)
-                Button {
-                    guard !active else { return }
-                    if case .qr = item.target { startQrLogin(for: meta) } else { switchSubView(item.target) }
-                } label: {
-                    Text(item.title)
-                        .font(.system(size: 13, weight: active ? .semibold : .medium))
-                        .lineLimit(1)
-                        .foregroundStyle(active ? pal.text : pal.text2)
-                        .padding(.horizontal, 16).frame(height: 30)
-                        .background(active ? pal.card : Color.clear, in: Capsule())
-                        .shadow(color: active ? pal.shadowColor : .clear, radius: 4, y: 1)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.muzikoPlain)
-                #if os(macOS)
-                .focusEffectDisabled()
-                #endif
-            }
-        }
-        .padding(3)
-        .background(pal.line, in: Capsule())
-        .transaction { $0.animation = nil }
+        MuzikoSegmentBar(items: tabs.map { item in
+            let active = (subView == item.target)
+            return (item.title, active, {
+                guard !active else { return }
+                if case .qr = item.target { startQrLogin(for: meta) } else { switchSubView(item.target) }
+            })
+        }, pal: pal)
     }
 
     @ViewBuilder
