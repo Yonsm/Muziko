@@ -2665,16 +2665,7 @@
         leavePodcast();
         return;
       }
-      if (tabName === 'library') {
-        if (!localView || (!localView.ready && !initialLocalRequest)) {
-          void ensureLocalView();
-        } else if (canDownloadTracks()) {
-          syncLocalScanBar(true);
-          rpc('rescan', {}).then(() => { if (state.activeTab === 'library') void refreshLocal(beginLocalView(true), true); }).catch(() => syncLocalScanBar(false));
-        } else {
-          void refreshLocal(beginLocalView(true), true);
-        }
-      }
+      refreshCurrentTab();
       return;
     }
     if (prevTab) tabScroll[prevTab] = window.scrollY;
@@ -2714,6 +2705,35 @@
     mountHeaderActions(tabName);
     syncTransportStates();
     requestAnimationFrame(() => ({ online: syncBoardArrows, podcast: syncPodcastArrows, radio: syncRadioArrows, mine: syncMineArrows }[tabName]?.()));
+  }
+
+  function refreshCurrentTab() {
+    const tab = state.activeTab;
+    if (tab === 'library') {
+      if (!localView || (!localView.ready && !initialLocalRequest)) {
+        void ensureLocalView();
+      } else if (canDownloadTracks()) {
+        syncLocalScanBar(true);
+        rpc('rescan', {}).then(() => { if (state.activeTab === 'library') void refreshLocal(beginLocalView(true), true); }).catch(() => syncLocalScanBar(false));
+      } else {
+        void refreshLocal(beginLocalView(true), true);
+      }
+    } else if (tab === 'online') {
+      if (state.onlineMode !== 'board' && $('searchInput')?.value) $('searchForm')?.dispatchEvent(new Event('submit', { cancelable: true }));
+      else if (state.activeBoard) void loadBoardTracks(state.activeBoard);
+      else void ensureBoardsLoaded();
+    } else if (tab === 'podcast') {
+      if (state.podcastView === 'episodes' && state.podcastSource) void loadPodcastEpisodes(state.podcastSource, false, beginPodcastSession(), true);
+      else if (state.podcastListMode === 'search' && $('podcastDiscoverInput')?.value) searchPodcasts($('podcastDiscoverInput').value);
+      else if (!feedIsRemote('podcast', state.podcastSourceFilter)) void ensurePodcastFeedsLoaded();
+      else void loadPodcastBoard(state.podcastBoard || '');
+    } else if (tab === 'radio') {
+      if (state.radioListMode === 'search' && $('radioFilter')?.value) searchRadios($('radioFilter').value);
+      else if (!feedIsRemote('radio', state.radioSourceFilter)) void ensureRadiosLoaded();
+      else void loadRadioBoard(state.radioBoard || '');
+    } else if (tab === 'mine') {
+      void loadFavoritesAndHistory().then(renderAllHighlights);
+    }
   }
 
   function applyOnlineSource(id) {
@@ -7381,6 +7401,7 @@
     else if (e.key === 'ArrowRight') { e.preventDefault(); playNext(false); }
     else if ((e.key === 'm' || e.key === 'M') && !IS_IOS) { setVolumeUI(audio.volume > 0 ? 0 : lastNonZeroVol); }
     else if (e.key === 'f' || e.key === 'F') { toggleCurrentFav(); }
+    else if ((e.key === 'r' || e.key === 'R') && !sheetOpen) { e.preventDefault(); refreshCurrentTab(); }
     else if (e.key === 'l' || e.key === 'L' || e.key === 'q' || e.key === 'Q') {
       const wantQ = e.key === 'q' || e.key === 'Q', inQ = $('sheetTabQueue').classList.contains('active');
       if (sheetOpen && inQ === wantQ) closeSheet(); else openSheet(wantQ ? 'queue' : 'lyric');
