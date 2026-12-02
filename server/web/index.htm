@@ -2311,8 +2311,8 @@
   function cancelListLoading(box) {
     if (!box) return;
     if (box.id === 'onlineList') { if (onlineRequest) { onlineRequest.abort(); onlineRequest = null; } }
-    else if (box.id === 'podcastList') { if (podcastRequest) { podcastRequest.abort(); podcastRequest = null; } beginPodcastSession(); }
-    else if (box.id === 'radioList') { beginRadioSession(); }
+    else if (box.id === 'podcastList') { if (podcastRequest) { podcastRequest.abort(); podcastRequest = null; } if (podcastBoardRequest) { podcastBoardRequest.abort(); podcastBoardRequest = null; } beginPodcastSession(); }
+    else if (box.id === 'radioList') { if (radioBoardRequest) { radioBoardRequest.abort(); radioBoardRequest = null; } beginRadioSession(); }
     clearListLoading(box);
     if (!box.querySelector('.row')) renderListError(box, tr('已取消加载', 'Loading cancelled'));
   }
@@ -2606,6 +2606,7 @@
       return;
     }
     if (prevTab) tabScroll[prevTab] = window.scrollY;
+    document.querySelector('header .load-hint')?.remove();
     state.activeTab = tabName;
     document.documentElement.removeAttribute('data-boot-tab');
     if (persist) { try { saveLocalValue('tab', tabName); } catch (_) {} }
