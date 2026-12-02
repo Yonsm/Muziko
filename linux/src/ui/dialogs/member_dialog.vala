@@ -32,6 +32,7 @@ namespace Muziko {
         private int qr_gen = 0;
         private bool qr_polling = false;
         private bool alive = true;
+        private GenericArray<VIPStatus> current_vips = new GenericArray<VIPStatus> ();
 
         public signal void vips_updated (GenericArray<VIPStatus>? list);
 
@@ -238,6 +239,7 @@ namespace Muziko {
         }
 
         private void render_vips (GenericArray<VIPStatus> vips) {
+            current_vips = vips;
             clear_box (list_box);
             for (int idx = 0; idx < summary.source_meta.length; idx++) {
                 var sm = summary.source_meta[idx];
@@ -436,7 +438,11 @@ namespace Muziko {
             active_platform = platform;
             title_lbl.label = @"输入凭据 · $(platform_display_name (platform))";
             set_pane ("manual");
-            cookie_view.buffer.text = "";
+            string existing = "";
+            for (int i = 0; i < current_vips.length; i++) {
+                if (current_vips[i].platform == platform) { existing = current_vips[i].cookie; break; }
+            }
+            cookie_view.buffer.text = existing;
             var m = summary.find_source_meta (platform);
             active_login_url = (m != null) ? m.login_url : "";
             btn_open_login.visible = active_login_url.length > 0;

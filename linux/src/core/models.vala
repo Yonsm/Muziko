@@ -382,6 +382,7 @@ namespace Muziko {
         public string vip_label { get; set; default = ""; }
         public string token_state { get; set; default = "none"; }
         public string token_reason { get; set; default = ""; }
+        public string cookie { get; set; default = ""; }
     }
 
     public class SourceMeta : Object {
