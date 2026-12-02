@@ -453,6 +453,7 @@ public struct MuzikoModalHeader: View {
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(pal.text)
                 .lineLimit(1)
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 48)
 
             HStack(spacing: 10) {
@@ -464,7 +465,6 @@ public struct MuzikoModalHeader: View {
                         #if os(macOS)
                         .help(tr("返回", "Back"))
                         #endif
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
                 Spacer(minLength: 8)
                 MuzikoModalCloseButton(pal: pal, enableEscape: onBack == nil, action: onClose)
@@ -472,6 +472,7 @@ public struct MuzikoModalHeader: View {
             }
         }
         .frame(minHeight: 38)
+        .transaction { $0.animation = nil }
     }
 }
 
@@ -763,7 +764,8 @@ public extension MuzikoIconBtn where Glyph == MuzikoSymbolView {
 #if os(macOS)
 extension View {
     func muzikoSheetFrame(idealWidth: CGFloat, idealHeight: CGFloat? = nil) -> some View {
-        let win = (NSApp.mainWindow ?? NSApp.keyWindow)?.contentLayoutRect.size ?? CGSize(width: 1180, height: 780)
+        let host = NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.sheetParent == nil }
+        let win = host?.contentLayoutRect.size ?? CGSize(width: 1180, height: 780)
         return self.frame(
             width: min(idealWidth, max(320, win.width - 36)),
             height: idealHeight.map { min($0, max(360, win.height - 48)) }
