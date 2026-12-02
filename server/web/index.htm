@@ -4315,6 +4315,22 @@
     if (playBtn) playBtn.onclick = (e) => { e.stopPropagation(); enterPodcast(f, true); };
     row.tabIndex = 0;
     row.onclick = () => enterPodcast(f);
+    row.oncontextmenu = (e) => {
+      e.preventDefault();
+      const subbed = isPodcastSubscribed(f.url);
+      openRegionPopover({ x: e.clientX, y: e.clientY }, [
+        ['open', tr('查看单集', 'View Episodes')],
+        ['play', tr('直接播放', 'Play Now')],
+        ['fav', subbed ? tr('取消收藏', 'Unfavorite') : tr('收藏频道', 'Favorite Channel')],
+        null,
+        ['copy', tr('复制信息', 'Copy Info')],
+      ], null, (act) => {
+        if (act === 'open') enterPodcast(f);
+        else if (act === 'play') enterPodcast(f, true);
+        else if (act === 'fav') togglePodcastSub(f);
+        else if (act === 'copy') copyText(f.name || f.url || '');
+      }, true);
+    };
     return row;
   }
   let podcastRenderedKey = '';
