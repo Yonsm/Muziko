@@ -1096,7 +1096,7 @@
   .sheet {
     width: 100%;
     max-width: 960px;
-    height: min(86vh, 690px);
+    height: min(100%, 690px);
     background: var(--sheet-bg);
     border: 1px solid var(--line-strong);
     border-radius: 28px;
@@ -1109,28 +1109,31 @@
   }
   .sheet-backdrop.open .sheet { transform: none; }
   .sheet-top {
-    display: flex;
+    display: grid;
+    grid-template-columns: 38px 1fr 38px;
     align-items: center;
-    justify-content: space-between;
+    gap: 8px;
     padding: 12px clamp(16px, 3vw, 28px) 6px;
     flex-shrink: 0;
   }
+  .sheet-top .sheet-seg { grid-column: 2; justify-self: center; }
+  .sheet-top [data-close] { grid-column: 3; justify-self: end; }
   .sheet-seg {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 4px;
+    padding: 3px;
     border-radius: 999px;
     background: var(--divider);
   }
   .sheet-seg-btn {
-    height: 34px;
-    padding: 0 18px;
+    height: 32px;
+    padding: 0 16px;
     border-radius: 999px;
     border: none;
     background: transparent;
     color: var(--text-2);
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 550;
     white-space: nowrap;
     cursor: pointer;
@@ -1436,7 +1439,7 @@
   .dl-err-list { margin: 0; padding-left: 18px; max-height: 38vh; overflow-y: auto; font-size: 13px; color: var(--text-2); line-height: 1.7; }
   .dl-text { flex: 0 0 auto; min-width: 82px; font-size: 12.5px; font-variant-numeric: tabular-nums; color: inherit; white-space: nowrap; }
   html[lang="en"] .dl-text { min-width: 114px; }
-  .acc-list { display: flex; flex-direction: column; gap: 8px; max-height: min(60vh, 430px); overflow-y: auto; margin-top: 8px; }
+  .acc-list { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow-y: auto; margin-top: 8px; }
   .acc-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
   .acc-row.st-untested { --st: #1d4ed8; --st-bg: rgba(37, 99, 235, 0.13); }
   .acc-row.st-valid    { --st: #15803d; --st-bg: rgba(22, 163, 74, 0.15); }
@@ -1468,24 +1471,30 @@
   .qual-btn.active { background: var(--chip-active-bg); color: var(--chip-active-fg); }
   .modal-backdrop { z-index: 55; }
   .modal-box {
-    width: 100%; max-width: 440px; background: var(--card); border: 1px solid var(--line-strong);
+    width: 100%; max-width: 440px; max-height: 100%; display: flex; flex-direction: column;
+    background: var(--card); border: 1px solid var(--line-strong);
     border-radius: 24px; padding: 20px 22px; box-shadow: var(--shadow-float);
     transform: translateY(10px) scale(0.98); transition: transform 0.2s var(--ease);
   }
   .modal-backdrop.open .modal-box { transform: translate3d(0, 0, 0); }
-  .modal-head { display: grid; grid-template-columns: 36px 1fr 36px; align-items: center; gap: 8px; margin-bottom: 10px; flex-shrink: 0; }
-  .modal-head h3 { grid-column: 2; text-align: center; font-size: 18px; font-weight: 700; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .modal-head { display: grid; grid-template-columns: 38px 1fr 38px; align-items: center; gap: 8px; margin-bottom: 10px; flex-shrink: 0; }
+  .modal-head .icon-btn, .sheet-top [data-close] { background: var(--card-hover); color: var(--text-2); }
+  .modal-head .icon-btn:hover, .sheet-top [data-close]:hover { background: var(--line); color: var(--text); }
+  .modal-head .icon-btn .ico, .sheet-top [data-close] .ico { width: 16px; height: 16px; stroke-width: 2.1; }
+  .modal-head h3 { grid-column: 2; text-align: center; font-size: 17px; font-weight: 700; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .modal-head .modal-back { grid-column: 1; justify-self: start; }
   .modal-head [data-close] { grid-column: 3; justify-self: end; }
   .modal-head.is-brand { display: flex; justify-content: space-between; gap: 12px; }
-  #vipModal .modal-box { min-height: 460px; display: flex; flex-direction: column; }
+  #vipModal .modal-box, #trackInfoModal .modal-box { max-width: 500px; }
+  #vipModal .modal-box { min-height: min(460px, 100%); }
   #vipModal .modal-btns { margin-top: auto; }
   #vipModal .modal-box.is-qr #vipModalHint { text-align: center; }
   #accAuthTabsWrap { grid-column: 2; justify-self: center; }
-  #accAuthTabsWrap .sheet-seg-btn { height: 30px; padding: 0 16px; font-size: 13px; }
-  #accManualPanel { flex: 1; display: flex; flex-direction: column; }
-  #accCookieInput { flex: 1; min-height: 120px; }
-  #accQrPanel { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+  #accManualPanel, #accQrPanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #accCookieInput { flex: 1; min-height: 120px; max-height: none; resize: none; }
+  #accQrPanel { align-items: center; gap: 10px; padding: 6px 0 4px; }
+  .qr-stage { flex: 1; min-height: 160px; width: 100%; display: flex; align-items: center; justify-content: center; container-type: size; }
+  .qr-box { width: clamp(160px, min(100cqw, 100cqh), 256px); aspect-ratio: 1; border-radius: 16px; background: #fff; padding: 12px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; }
   #accQrStatus.is-warn { color: var(--danger); font-weight: 600; background: color-mix(in srgb, var(--danger) 10%, transparent); padding: 8px 12px; border-radius: 10px; }
   #accList, #accQrPanel, #accManualPanel { animation: panelIn 0.16s var(--ease); }
   .modal-box p { font-size: 13px; color: var(--text-2); margin-bottom: 14px; line-height: 1.55; }
@@ -1495,13 +1504,10 @@
     resize: vertical; max-height: 45vh; transition: border-color 0.15s, box-shadow 0.15s;
   }
   .modal-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-  .modal-btns { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+  .modal-btns { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; flex-shrink: 0; }
   .modal-btns .modal-btn-lead { margin-right: auto; }
   .modal-btns:empty { display: none; }
-  .about-box {
-    width: 100%; max-width: 620px; height: min(600px, 84vh); padding: 18px 16px;
-    display: flex; flex-direction: column; box-sizing: border-box;
-  }
+  .about-box { max-width: 600px; padding: 18px 16px; }
   .about-brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
   .about-mark { width: 34px; height: 34px; border-radius: 10px; }
   .about-title-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
@@ -1556,6 +1562,7 @@
   .about-kv b { color: var(--text); font-weight: 620; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; word-break: break-all; }
   .about-kv a { color: var(--accent); font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-decoration: none; text-align: right; word-break: break-all; }
   .about-kv a:hover { text-decoration: underline; }
+  #trackInfoRows .about-kv > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal; font-family: inherit; }
 
   .toast {
     position: fixed;
@@ -1959,11 +1966,9 @@
       <p class="acc-manual-hint" id="accManualHint"></p>
       <textarea class="modal-input" id="accCookieInput" rows="4" placeholder="粘贴整段 Cookie 或 Copy as cURL" data-en-ph="Paste full Cookie or Copy as cURL"></textarea>
     </div>
-    <div class="acc-qr" id="accQrPanel" style="display:none;text-align:center;padding:8px 0 4px">
-      <div style="width:220px;height:220px;margin:0 auto;border-radius:14px;background:#fff;padding:8px;border:1px solid var(--line);box-sizing:border-box;display:flex;align-items:center;justify-content:center">
-        <img id="accQrImg" alt="QR" style="width:100%;height:100%;display:block;image-rendering:pixelated;opacity:0;transition:opacity .15s">
-      </div>
-      <p class="acc-manual-hint" id="accQrStatus" style="margin:10px 0 0;min-height:20px;text-align:center"></p>
+    <div class="acc-qr" id="accQrPanel" style="display:none">
+      <div class="qr-stage"><div class="qr-box"><img id="accQrImg" alt="QR" style="width:100%;height:100%;display:block;image-rendering:pixelated;opacity:0;transition:opacity .15s"></div></div>
+      <p class="acc-manual-hint" id="accQrStatus" style="margin:0;min-height:20px;text-align:center;flex-shrink:0"></p>
     </div>
     <div class="modal-btns" id="vipModalBtns" style="display:none">
       <a class="btn btn-secondary modal-btn-lead" id="btnAccLogin" target="_blank" rel="noopener" style="display:none" data-en="Open login ↗">打开登录页 ↗</a>
@@ -1979,7 +1984,7 @@
       <h3 id="trackInfoTitle" data-en="Track Info">曲目详情</h3>
       <button type="button" class="icon-btn" data-close title="关闭"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-close"/></svg></button>
     </div>
-    <div class="about-scroll" style="max-height:58vh"><div class="about-meta-card" id="trackInfoRows"></div></div>
+    <div class="about-scroll"><div class="about-meta-card" id="trackInfoRows"></div></div>
     <div class="modal-btns"><button type="button" class="btn btn-secondary" id="btnTrackInfoCopyAll" data-en="Copy All">复制全部</button></div>
   </div>
 </div>
@@ -1994,6 +1999,7 @@
     <div class="pl-pick-list" id="plPickList" style="display:none"></div>
     <input class="modal-input" id="plNameInput" type="text" placeholder="歌单名称">
     <div class="modal-btns">
+      <button type="button" class="btn btn-secondary" data-close data-en="Cancel">取消</button>
       <button type="button" class="btn btn-primary" id="btnPlConfirm">确定</button>
     </div>
   </div>
@@ -4040,7 +4046,7 @@
       rows.forEach(([lbl, val, canCopy]) => {
         const kv = document.createElement('div'); kv.className = 'about-kv';
         const k = document.createElement('span'); k.textContent = lbl;
-        const v = document.createElement('b'); v.textContent = val; v.title = canCopy ? tr('点击复制：', 'Click to copy: ') + val : val;
+        const v = document.createElement('b'); v.textContent = (/[\\/]/.test(val) && val.length > 44) ? (val.slice(0, 26) + '…' + val.slice(-16)) : val; v.title = canCopy ? tr('点击复制：', 'Click to copy: ') + val : val;
         if (canCopy) { v.style.cursor = 'pointer'; v.onclick = () => copyText(val); }
         kv.append(k, v); box.appendChild(kv);
       });
@@ -4062,14 +4068,15 @@
     if (!item) return;
     const isRadio = item.kind === 'radio', key = itemKey(item);
     const isFav = isRadio ? isRadioSubscribed(item) : (item.kind === 'podcast' ? state.podEpKeys.has(key) : state.favKeys.has(key));
+    const favLabel = item.kind === 'podcast' ? tr('收藏节目', 'Favorite') : (isRadio ? tr('收藏电台', 'Favorite') : tr('收藏歌曲', 'Favorite'));
     const items = [['play', tr('立即播放', 'Play Now')]];
-    if (!opts.inQueue && !isRadio) items.push(['next', tr('下一首播放', 'Play Next')]);
-    items.push(['fav', isFav ? tr('取消收藏', 'Unfavorite') : tr('收藏', 'Favorite')]);
-    if (!isRadio) items.push(['pl', tr('加入歌单', 'Add to Playlist')]);
+    if (!opts.inQueue && !isRadio) items.push(['next', tr('下一首播', 'Play Next')]);
+    items.push(['fav', isFav ? tr('取消收藏', 'Unfavorite') : favLabel]);
+    items.push(['pl', tr('加入歌单', 'Playlist')]);
     if (canDownloadTracks() && item.kind === 'online' && item.source && item.rid) items.push(['dl', tr('下载歌曲', 'Download')]);
     items.push(null, ['copy', tr('复制信息', 'Copy Info')], ['info', tr('曲目详情', 'Track Info')]);
-    if (opts.onRemovePl) items.push(null, ['rm_pl', tr('移出歌单', 'Remove from Playlist'), true]);
-    else if (opts.onRemoveQueue) items.push(null, ['rm_q', tr('移出队列', 'Remove from Queue'), true]);
+    if (opts.onRemovePl) items.push(null, ['rm_pl', tr('移出歌单', 'Remove It'), true]);
+    else if (opts.onRemoveQueue) items.push(null, ['rm_q', tr('移出队列', 'Remove'), true]);
     else if (canDownloadTracks() && item.kind === 'library' && item.file) items.push(null, ['del', tr('从曲库删除', 'Delete from Library'), true]);
     openRegionPopover({ x: e.clientX, y: e.clientY }, items, null, (act) => {
       if (act === 'play') opts.onPlay && opts.onPlay();
@@ -4377,16 +4384,11 @@
       e.preventDefault();
       const subbed = isPodcastSubscribed(f.url);
       openRegionPopover({ x: e.clientX, y: e.clientY }, [
-        ['open', tr('查看单集', 'View Episodes')],
-        ['play', tr('直接播放', 'Play Now')],
-        ['fav', subbed ? tr('取消收藏', 'Unfavorite') : tr('收藏频道', 'Favorite Channel')],
-        null,
-        ['copy', tr('复制信息', 'Copy Info')],
+        ['play', tr('立即播放', 'Play Now')],
+        ['fav', subbed ? tr('取消收藏', 'Unfavorite') : tr('收藏频道', 'Favorite')],
       ], null, (act) => {
-        if (act === 'open') enterPodcast(f);
-        else if (act === 'play') enterPodcast(f, true);
+        if (act === 'play') enterPodcast(f, true);
         else if (act === 'fav') togglePodcastSub(f);
-        else if (act === 'copy') copyText(f.name || f.url || '');
       }, true);
     };
     return row;
@@ -5702,7 +5704,12 @@
     const isList = mode === 'list', isQr = mode === 'qr', isManual = mode === 'manual';
     const meta = platform ? (sourceMetaMap[platform] || {}) : {};
     const showTabs = !isList && !!meta.supportsQr;
-    $('vipModal')?.querySelector('.modal-box')?.classList.toggle('is-qr', isQr);
+    const box = $('vipModal')?.querySelector('.modal-box');
+    if (box) {
+      if (isList) box.style.height = '';
+      else if (!box.style.height && $('accList')?.style.display !== 'none' && box.offsetHeight > 0) box.style.height = box.offsetHeight + 'px';
+      box.classList.toggle('is-qr', isQr);
+    }
     show('accAuthTabsWrap', showTabs);
     show('vipModalTitle', !showTabs);
     show('vipModalHint', !isManual);
@@ -6829,6 +6836,8 @@
     }
   }
   const setCoreApiView = (on) => {
+    const box = $('coreModal')?.querySelector('.modal-box');
+    if (box) { if (on && !box.style.height && box.offsetHeight > 0) box.style.height = box.offsetHeight + 'px'; else if (!on) box.style.height = ''; }
     const vis = (id, v) => { if ($(id)) $(id).style.display = v; };
     vis('coreModalTitle', on ? 'none' : ''); vis('btnCoreBack', on ? '' : 'none');
     vis('coreApiTitle', on ? '' : 'none'); vis('aboutSecApis', on ? 'none' : '');
