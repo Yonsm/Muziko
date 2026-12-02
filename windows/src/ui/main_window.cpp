@@ -505,15 +505,6 @@ void MainWindow::on_create() {
   }
 }
 
-void MainWindow::note_remote_error(const std::string& err) {
-  if (!summary_.is_remote() || err.empty()) return;
-  if (err.find("无法连接远程服务") == std::string::npos && err.find("远程服务") == std::string::npos) return;
-  if (remote_offline_err_ == err) return;
-  remote_offline_err_ = err;
-  layout();
-  invalidate();
-}
-
 void MainWindow::clear_remote_caches() {
   boards_.clear();
   active_board_id_.clear();
@@ -551,24 +542,15 @@ void MainWindow::bootstrap_health(bool focus_added) {
       boot_connecting_ = false;
       boot_bar_timer_active_ = false;
       if (!ok) {
-        if (summary_.is_remote()) {
-          remote_offline_err_ = err.empty() ? "连接失败" : err;
-          layout();
-        }
         invalidate();
         return;
       }
       ServiceSummary prev_sum = focus_added ? summary_ : ServiceSummary{};
       summary_ = std::move(sum);
       if (!summary_.remote_error.empty()) {
-        remote_offline_err_ = summary_.remote_error;
-        layout();
         invalidate();
         return;
       }
-      bool was_offline = !remote_offline_err_.empty();
-      remote_offline_err_.clear();
-      if (was_offline) layout();
       vips_ = std::move(vips);
       if (summary_.library_scanning) sync_scan_bar(true);
       enabled_podcast_sources_ = summary_.podcast_sources;
@@ -736,6 +718,7 @@ void MainWindow::invalidate(bool dirty_chips) {
 }
 
 void MainWindow::show_toast(const std::string& msg, bool is_error) {
+  if (msg.empty()) return;
   toast_msg_ = msg;
   toast_err_ = is_error;
   toast_until_ms_ = static_cast<int64_t>(GetTickCount64()) + ((is_error || utf8_to_wide(msg).size() >= 20) ? 3500 : 2000);
@@ -836,7 +819,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
         cli.fetch_board_tracks(bid, 30, 0, items, has_more, err);
         return [this, gen, has_more, items = std::move(items), err]() mutable {
           if (gen != req_gen_) return;
-          if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
+          if (!err.empty()) show_toast(err, true);
           board_offset_ = static_cast<int>(items.size());
           board_has_more_ = has_more && board_offset_ < 500;
           discover_tracks_ = std::move(items);
@@ -1212,13 +1195,13 @@ void MainWindow::on_paint() {
   // 底部合一 Dock
   dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_);
 
-  // Toast 提示条（顶栏正中，按文案自适应宽度）
+  // Toast 提示条（顶栏正中，与顶栏 36px 按钮齐平，按文案自适应宽度）
   if (!toast_msg_.empty()) {
     std::wstring wt = utf8_to_wide(toast_msg_);
     float tw = std::clamp(static_cast<float>(wt.size()) * 14.0f + 44.0f, 120.0f, std::min(520.0f, w - 40.0f));
-    D2D1_RECT_F trc{w * 0.5f - tw * 0.5f, 10.0f, w * 0.5f + tw * 0.5f, 44.0f};
+    D2D1_RECT_F trc{w * 0.5f - tw * 0.5f, 9.0f, w * 0.5f + tw * 0.5f, 45.0f};
     brush->SetColor(toast_err_ ? theme_.danger : theme_.text_primary);
-    dc->FillRoundedRectangle(D2D1::RoundedRect(trc, 16.0f, 16.0f), brush);
+    dc->FillRoundedRectangle(D2D1::RoundedRect(trc, 18.0f, 18.0f), brush);
     brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f));
     dc->DrawText(wt.c_str(), static_cast<UINT32>(wt.size()), btn_fmt, trc, brush);
   }
@@ -1960,7 +1943,7 @@ void MainWindow::load_discover() {
       return [this, gen, tracks = std::move(tracks), err]() mutable {
         if (gen != req_gen_) return;
         set_tab_loading(MainTab::Discover, false);
-        if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
+        if (!err.empty()) show_toast(err, true);
         discover_tracks_ = std::move(tracks);
         tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
         set_list_items(discover_tracks_);
@@ -1989,7 +1972,6 @@ void MainWindow::load_discover() {
       active_board_id_ = bid;
       board_offset_ = static_cast<int>(tracks.size());
       board_has_more_ = has_more && board_offset_ < 500;
-      if (!err.empty()) note_remote_error(err);
       list_.set_error((!err.empty() && tracks.empty()) ? ("加载失败：" + err) : "");
       if (!err.empty() && !tracks.empty()) show_toast(err, true);
       discover_tracks_ = std::move(tracks);
@@ -2066,7 +2048,6 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
         local_scanning_ = false;
         sync_scan_bar(false);
         list_.set_empty_state(L"暂无曲目", L"");
-        note_remote_error(err);
         show_toast(err, true);
         return;
       }
@@ -2229,7 +2210,7 @@ void MainWindow::load_podcast_episodes(const PodcastFeed& feed, bool auto_play) 
     return [this, gen, furl, auto_play, in_feed, eps = std::move(eps), err]() mutable {
       if (gen != req_gen_) return;
       set_tab_loading(MainTab::Podcast, false);
-      if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
+      if (!err.empty()) show_toast(err, true);
       if (eps.empty() && err.empty()) {
         feeds_.erase(std::remove_if(feeds_.begin(), feeds_.end(), [&](const PodcastFeed& f) { return f.url == furl; }), feeds_.end());
         if (in_feed) { active_feed_id_.clear(); podcast_all_episodes_.clear(); tab_loaded(MainTab::Podcast) = true; }
@@ -2309,7 +2290,6 @@ void MainWindow::load_podcasts() {
       active_feed_id_.clear();
       podcast_unheard_only_ = false;
       podcast_all_episodes_.clear();
-      if (!err.empty()) note_remote_error(err);
       list_.set_error((!err.empty() && feeds_.empty()) ? ("加载失败：" + err) : "");
       if (!err.empty() && !feeds_.empty()) show_toast(err, true);
       tab_loaded(MainTab::Podcast) = err.empty() || !feeds_.empty();
@@ -2357,7 +2337,7 @@ void MainWindow::load_radios() {
       return [this, gen, is_region, res = std::move(res), err]() mutable {
         if (gen != req_gen_) return;
         set_tab_loading(MainTab::Radio, false);
-        if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
+        if (!err.empty()) show_toast(err, true);
         if (!res.boards.empty()) {
           radio_boards_ = std::move(res.boards);
           if (active_radio_board_.empty()) {
@@ -2386,7 +2366,7 @@ void MainWindow::load_radios() {
     return [this, gen, items = std::move(items), err]() mutable {
       if (gen != req_gen_) return;
       set_tab_loading(MainTab::Radio, false);
-      if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
+      if (!err.empty()) show_toast(err, true);
       radio_all_stations_ = std::move(items);
       tab_loaded(MainTab::Radio) = err.empty() || !radio_all_stations_.empty();
       apply_radio_filter();
@@ -2492,7 +2472,7 @@ void MainWindow::open_search_dialog() {
       bool ok = cli.resolve_podcast_input(out, 24, country, res, err);
       return [this, gen, ok, res = std::move(res), err]() mutable {
         if (gen != req_gen_) return;
-        if (!ok) { note_remote_error(err); show_toast(err, true); return; }
+        if (!ok) { show_toast(err, true); return; }
         if (res.mode == "list") {
           for (const auto& f : res.list) user_store_.add_podcast_sub(f);
           load_podcasts();
@@ -2551,7 +2531,7 @@ void MainWindow::open_search_dialog() {
         }
         return [this, gen, ok, res = std::move(res), err]() mutable {
           if (gen != req_gen_) return;
-          if (!ok) { note_remote_error(err); show_toast(err, true); return; }
+          if (!ok) { show_toast(err, true); return; }
           if (res.mode == "list") {
             int added = 0;
             for (const auto& st : res.list) {
@@ -2748,7 +2728,7 @@ void MainWindow::on_command(WORD id) {
       if (v.platform == platform) { cur_cookie = v.cookie; break; }
     }
     std::string cookie;
-    std::wstring login_label = meta.login_url.empty() ? L"" : L"打开登录页 ↗";
+    std::wstring login_label = meta.login_url.empty() ? L"" : (L"打开" + label + L" ↗");
     if (dialogs::prompt_text(hwnd_, label, utf8_to_wide(hint), cur_cookie, true, cookie,
                              true, L"", login_label, utf8_to_wide(meta.login_url), L"保存", L"退出")) {
       apply_platform_vip(platform, cookie);
@@ -2852,10 +2832,8 @@ void MainWindow::on_command(WORD id) {
                                   })) {
           break;
         }
-        remote_offline_err_.clear();
         if (url_in.empty()) {
           summary_.remote_url.clear();
-
           summary_.remote_error.clear();
         }
         clear_remote_caches();
