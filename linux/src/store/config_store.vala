@@ -1,7 +1,7 @@
 namespace Muziko {
 
     /**
-     * 客户端配置：跨端偏好通过 Go store 写入 muziko.json，曲库目录写入设备本地 config.json。
+     * 客户端配置：跨端偏好通过 Go store 写入 muziko.json，设备本地配置写入 muziko.cfg。
      */
     public class AppConfig : Object {
         public const double[] SPEED_STEPS = { 1.0, 1.25, 1.5, 2.0 };
@@ -36,7 +36,7 @@ namespace Muziko {
         }
 
         public static string data_file_path () { return Path.build_filename (config_base (), "Muziko", "muziko.json"); }
-        public static string local_config_path () { return Path.build_filename (config_base (), "Muziko", "config.json"); }
+        public static string local_config_path () { return Path.build_filename (config_base (), "Muziko", "muziko.cfg"); }
 
         public static string default_music_dir () {
             var xdg = Environment.get_user_special_dir (UserDirectory.MUSIC);
@@ -81,7 +81,24 @@ namespace Muziko {
             var music_dir = cfg.local_music_dir;
             if (music_dir.length == 0) local.remove_member ("localMusicDir");
             else local.set_string_member ("localMusicDir", music_dir);
+            write_local_json (local);
+        }
 
+        public static bool has_local_dirs () {
+            var local = read_json_file (local_config_path ());
+            return local != null && local.has_member ("hasLocalDirs") && local.get_boolean_member ("hasLocalDirs");
+        }
+
+        public static void set_has_local_dirs (bool has_dirs) {
+            var local = read_json_file (local_config_path ()) ?? new Json.Object ();
+            bool cur = local.has_member ("hasLocalDirs") && local.get_boolean_member ("hasLocalDirs");
+            if (cur == has_dirs) return;
+            if (has_dirs) local.set_boolean_member ("hasLocalDirs", true);
+            else local.remove_member ("hasLocalDirs");
+            write_local_json (local);
+        }
+
+        private static void write_local_json (Json.Object local) {
             var gen = new Json.Generator ();
             gen.pretty = true;
             var node = new Json.Node (Json.NodeType.OBJECT);
