@@ -165,7 +165,7 @@ struct MuzikoApp: App {
 
     init() {
         #if os(macOS)
-        UserDefaults.standard.set("WhenScrolling", forKey: "AppleShowScrollBars")
+        UserDefaults.standard.register(defaults: ["AppleShowScrollBars": "WhenScrolling"])
         #endif
         URLCache.shared.memoryCapacity = 64 * 1024 * 1024
         URLCache.shared.diskCapacity = 256 * 1024 * 1024
