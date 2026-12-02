@@ -36,6 +36,7 @@ public final class UserStore: @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    private let writeQueue = DispatchQueue(label: "com.muziko.userstore.write", qos: .utility)
     private let fileURL: URL
     private var root: [String: Any] = [:] { didSet { cachedPlaylists = nil } }
     private var cachedPlaylists: [PlaylistInfo]? = nil
@@ -72,6 +73,7 @@ public final class UserStore: @unchecked Sendable {
 
     @discardableResult
     public func flush() -> Bool {
+        writeQueue.sync {}
         if EmbeddedCoreManager.shared.isRunning {
             return (try? EmbeddedCoreManager.shared.invoke("store_flush")) != nil
         }
@@ -432,19 +434,24 @@ public final class UserStore: @unchecked Sendable {
 
     public func saveQueue(_ tracks: [TrackItem], index: Int, time: TimeInterval = 0) {
         let t = (time.isFinite && time > 0) ? time : 0
-        if EmbeddedCoreManager.shared.isRunning,
-           let res = try? EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "save_queue", "queue": encodeTracks(tracks), "index": index, "time": t]) {
-            lock.withLock { if let q = res["queue"] { root["queue"] = q } }
-            return
-        }
         let capped = Array(tracks.prefix(Self.maxQueue))
         let idx = capped.isEmpty ? -1 : min(max(0, index), capped.count - 1)
-        setKV(["queue": ["queue": encodeTracks(capped), "index": idx, "time": t]])
+        let encoded = encodeTracks(capped)
+        lock.withLock {
+            loadLocked()
+            root["queue"] = ["queue": encoded, "index": idx, "time": t]
+        }
+        if EmbeddedCoreManager.shared.isRunning {
+            writeQueue.async {
+                _ = try? EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "save_queue", "queue": encoded, "index": idx, "time": t])
+            }
+        }
     }
 
     // MARK: - 导入 / 导出 / 清空
 
     public func exportData() -> Data {
+        writeQueue.sync {}
         if EmbeddedCoreManager.shared.isRunning,
            let res = try? EmbeddedCoreManager.shared.invoke("store_export"),
            let json = res["json"] as? String {
@@ -455,6 +462,7 @@ public final class UserStore: @unchecked Sendable {
 
     @discardableResult
     public func importRoot(_ incoming: [String: Any]) -> Bool {
+        writeQueue.sync {}
         if EmbeddedCoreManager.shared.isRunning,
            let data = try? JSONSerialization.data(withJSONObject: incoming),
            let raw = String(data: data, encoding: .utf8),
@@ -471,6 +479,7 @@ public final class UserStore: @unchecked Sendable {
     }
 
     public func clearPersonalData() {
+        writeQueue.sync {}
         if EmbeddedCoreManager.shared.isRunning,
            let res = try? EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "clear_all"]) {
             lock.withLock { if let r = res["root"] as? [String: Any] { root = r; loaded = true; syncedFromCore = true } }
@@ -499,7 +508,9 @@ public final class UserStore: @unchecked Sendable {
         }
         lock.unlock()
         if EmbeddedCoreManager.shared.isRunning {
-            _ = try? EmbeddedCoreManager.shared.invoke("store_set", kv)
+            writeQueue.async {
+                _ = try? EmbeddedCoreManager.shared.invoke("store_set", kv)
+            }
         }
     }
 

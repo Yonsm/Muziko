@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import MediaPlayer
 import Combine
+import Network
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
@@ -62,6 +63,7 @@ public final class PlaybackManager: ObservableObject {
         }
     }
     @Published public private(set) var isProxied: Bool = false
+    @Published public private(set) var currentPlaybackURL: String = ""
     @Published public var forceProxy: Bool = false {
         didSet { store.forceProxy = forceProxy }
     }
@@ -84,6 +86,40 @@ public final class PlaybackManager: ObservableObject {
 
     private func emitToast(_ text: String, isError: Bool = false) {
         onToast?(text, isError)
+    }
+
+    private func isNetworkTrack(_ track: TrackItem?) -> Bool { track.map { $0.kind != "library" } ?? false }
+
+    private func recoverFromStaleInterruptionIfPossible() -> Bool {
+        guard isAudioSessionInterrupted else { return true }
+        if activateAudioSessionIfNeeded() {
+            isAudioSessionInterrupted = false
+            shouldResumeAfterInterruption = false
+            return true
+        }
+        shouldResumeAfterInterruption = true
+        updateNowPlayingInfo()
+        emitToast(tr("当前音频被系统占用，稍后自动恢复", "Audio is interrupted by the system and will resume shortly"))
+        return false
+    }
+
+    private func prepareUserPlayback(resetFailures: Bool = true) {
+        if resetFailures { consecutiveFailures = 0 }
+        waitingForNetworkRecovery = false
+        userWantsToPlay = true
+        shouldResumeAfterInterruption = false
+        _ = recoverFromStaleInterruptionIfPossible()
+    }
+
+    private func pauseForOffline(_ message: String) {
+        waitingForNetworkRecovery = true
+        cancelStallTask()
+        resolveTask?.cancel()
+        resolveTask = nil
+        isBuffering = false
+        player.pause()
+        updateNowPlayingInfo()
+        emitToast(message, isError: true)
     }
 
     private func ensureAudioSessionActive() -> Bool {
@@ -112,8 +148,15 @@ public final class PlaybackManager: ObservableObject {
     #if os(iOS)
     private var backgroundSaveObservers: [NSObjectProtocol] = []
     #endif
-    private var itemStatusCancellable: AnyCancellable?
+    private var itemCancellables = Set<AnyCancellable>()
     private var timeControlCancellable: AnyCancellable?
+    private let pathMonitor = NWPathMonitor()
+    private var isNetworkSatisfied: Bool = true
+    private var networkSig: Int = 0
+    private var loadedNetworkSig: Int = 0
+    private var waitingForNetworkRecovery: Bool = false
+    private var lastNetRefreshAt: CFAbsoluteTime = 0
+    private var offlineDebounceTask: Task<Void, Never>?
     private var stallTask: Task<Void, Never>?
     private var sleepTimer: Timer?
     private var consecutiveFailures: Int = 0
@@ -152,15 +195,19 @@ public final class PlaybackManager: ObservableObject {
         self.currentIndex = saved.index
         self.currentTime = saved.time
         self.player.volume = store.volume
+        self.player.automaticallyWaitsToMinimizeStalling = true
 
         configureAudioSession()
         configureRemoteCommands()
         installTimeControlObserver()
         installTimeObserver()
+        startNetworkMonitor()
     }
 
     deinit {
+        pathMonitor.cancel()
         volumeSaveTask?.cancel()
+        offlineDebounceTask?.cancel()
         stallTask?.cancel()
         resolveTask?.cancel()
         artworkTask?.cancel()
@@ -186,11 +233,9 @@ public final class PlaybackManager: ObservableObject {
         if isDuplicateRapidTrigger(for: tracks[safeIdx].key) { return }
         queue = tracks
         currentIndex = safeIdx
-        persistQueue()
-        consecutiveFailures = 0
-        userWantsToPlay = true
-        shouldResumeAfterInterruption = false
+        prepareUserPlayback()
         playCurrent(retryStage: 0, resumeAt: resumeAt)
+        persistQueue()
     }
 
     public func playInsertNext(_ track: TrackItem, resumeAt: TimeInterval = 0) {
@@ -210,11 +255,9 @@ public final class PlaybackManager: ObservableObject {
         let insertIdx = min(max(0, currentIndex + 1), queue.count)
         queue.insert(track, at: insertIdx)
         currentIndex = insertIdx
-        persistQueue()
-        consecutiveFailures = 0
-        userWantsToPlay = true
-        shouldResumeAfterInterruption = false
+        prepareUserPlayback()
         playCurrent(retryStage: 0, resumeAt: resumeAt)
+        persistQueue()
     }
 
     public enum EnqueueResult { case queuedEmpty, queuedNext, alreadyPlaying }
@@ -242,11 +285,9 @@ public final class PlaybackManager: ObservableObject {
         guard index >= 0 && index < queue.count else { return }
         if isDuplicateRapidTrigger(for: queue[index].key) { return }
         currentIndex = index
-        persistQueue()
-        consecutiveFailures = 0
-        userWantsToPlay = true
-        shouldResumeAfterInterruption = false
+        prepareUserPlayback()
         playCurrent(retryStage: 0, resumeAt: 0)
+        persistQueue()
     }
 
     public func moveQueueItem(from source: IndexSet, to destination: Int) {
@@ -315,6 +356,8 @@ public final class PlaybackManager: ObservableObject {
         flushActiveProgress()
         userWantsToPlay = false
         shouldResumeAfterInterruption = false
+        waitingForNetworkRecovery = false
+        offlineDebounceTask?.cancel(); offlineDebounceTask = nil
         playSessionID += 1
         cancelStallTask()
         resolveTask?.cancel()
@@ -322,10 +365,11 @@ public final class PlaybackManager: ObservableObject {
         lastPlayRequestKey = ""
         lastPlayRequestAt = 0
         activeMediaTrack = nil
-        itemStatusCancellable?.cancel()
+        itemCancellables.removeAll()
         player.pause()
         player.replaceCurrentItem(with: nil)
         loadedItemTrackKey = ""
+        loadedNetworkSig = 0
         pendingResumeTime = 0
         queue = []
         currentIndex = -1
@@ -370,25 +414,30 @@ public final class PlaybackManager: ObservableObject {
     }
 
     public func resume() {
-        guard currentTrack != nil else { return }
+        guard let track = currentTrack else { return }
         userWantsToPlay = true
-        if isAudioSessionInterrupted {
-            shouldResumeAfterInterruption = true
-            updateNowPlayingInfo()
+        guard recoverFromStaleInterruptionIfPossible(), ensureAudioSessionActive() else { return }
+        if !isNetworkSatisfied && isNetworkTrack(track) {
+            pauseForOffline(tr("当前无网络连接，恢复后将自动续播", "No network connection, will resume when online"))
             return
         }
-        guard ensureAudioSessionActive() else { return }
-        if player.currentItem == nil || player.currentItem?.status == .failed || loadedItemTrackKey != currentTrack?.key {
-            playCurrent(retryStage: 0, resumeAt: currentTime)
+        waitingForNetworkRecovery = false
+        let item = player.currentItem
+        let netSwitched = isNetworkTrack(track) && loadedNetworkSig != 0 && networkSig != 0 && loadedNetworkSig != networkSig
+        let bufferEmpty = (item?.isPlaybackBufferEmpty ?? true) && !(item?.isPlaybackLikelyToKeepUp ?? false)
+        if item == nil || item?.status == .failed || loadedItemTrackKey != track.key || (netSwitched && bufferEmpty) {
+            playCurrent(retryStage: netSwitched ? 1 : 0, resumeAt: currentTime)
             return
         }
-        player.playImmediately(atRate: effectivePlaybackRate)
+        player.rate = effectivePlaybackRate
+        if player.timeControlStatus != .playing { scheduleStallRecovery() }
         updateNowPlayingInfo()
     }
 
     public func pause() {
         userWantsToPlay = false
         shouldResumeAfterInterruption = false
+        waitingForNetworkRecovery = false
         cancelStallTask()
         resolveTask?.cancel()
         resolveTask = nil
@@ -402,8 +451,7 @@ public final class PlaybackManager: ObservableObject {
     public func next(userInitiated: Bool = true) {
         guard !queue.isEmpty else { return }
         if userInitiated {
-            userWantsToPlay = true
-            shouldResumeAfterInterruption = false
+            prepareUserPlayback(resetFailures: false)
         } else if !canStartPlaybackNow {
             // 系统中断或用户已取消播放意图时，自动切歌不得抢播
             isBuffering = false
@@ -434,8 +482,7 @@ public final class PlaybackManager: ObservableObject {
 
     public func previous() {
         guard !queue.isEmpty else { return }
-        userWantsToPlay = true
-        shouldResumeAfterInterruption = false
+        prepareUserPlayback(resetFailures: false)
         if currentTime > 5 && !(currentTrack?.isLive ?? false) {
             seek(to: 0)
             return
@@ -552,9 +599,16 @@ public final class PlaybackManager: ObservableObject {
         itemStalledObserver = nil
     }
 
-    private func scheduleStallRecovery(timeoutSeconds: UInt64 = 12, message: String? = nil) {
+    private func loadedBufferEnd() -> TimeInterval {
+        guard let range = player.currentItem?.loadedTimeRanges.last?.timeRangeValue else { return 0 }
+        let end = CMTimeAdd(range.start, range.duration).seconds
+        return end.isFinite ? end : 0
+    }
+
+    private func scheduleStallRecovery(timeoutSeconds: UInt64 = 9, message: String? = nil, extended: Bool = false) {
         guard stallTask == nil, canStartPlaybackNow, player.timeControlStatus != .playing else { return }
         let seq = playSessionID
+        let startBuffered = loadedBufferEnd()
         let timeoutMsg = message ?? tr("缓冲超时", "Buffering timed out")
         stallTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: timeoutSeconds * 1_000_000_000)
@@ -562,6 +616,10 @@ public final class PlaybackManager: ObservableObject {
             await MainActor.run { [weak self] in
                 guard let self, self.playSessionID == seq, self.canStartPlaybackNow, self.player.timeControlStatus != .playing else { return }
                 self.stallTask = nil
+                if !extended, self.resolveTask == nil, self.loadedBufferEnd() > startBuffered + 0.5 {
+                    self.scheduleStallRecovery(timeoutSeconds: 8, message: timeoutMsg, extended: true)
+                    return
+                }
                 self.resolveTask?.cancel()
                 self.resolveTask = nil
                 self.handlePlaybackFailure(timeoutMsg, sessionID: seq)
@@ -598,11 +656,11 @@ public final class PlaybackManager: ObservableObject {
 
     private func playCurrent(retryStage: Int = 0, resumeAt: TimeInterval) {
         flushActiveProgress()
+        offlineDebounceTask?.cancel(); offlineDebounceTask = nil
         cancelStallTask()
         resolveTask?.cancel()
         resolveTask = nil
-        itemStatusCancellable?.cancel()
-        itemStatusCancellable = nil
+        itemCancellables.removeAll()
         playSessionID += 1
         let seq = playSessionID
         guard let track = currentTrack else { return }
@@ -619,14 +677,20 @@ public final class PlaybackManager: ObservableObject {
         player.pause()
         player.replaceCurrentItem(with: nil)
         loadedItemTrackKey = ""
+        loadedNetworkSig = 0
         guard canStartPlaybackNow else {
             // 系统中断期间或用户已暂停时仅更新目标曲目，不触发网络取链或抢播
             isBuffering = false
             updateNowPlayingInfo()
             return
         }
+        if !isNetworkSatisfied && isNetworkTrack(track) {
+            pauseForOffline(tr("当前无网络连接，恢复后将自动续播", "No network connection, will resume when online"))
+            return
+        }
+        waitingForNetworkRecovery = false
         isBuffering = true
-        scheduleStallRecovery(timeoutSeconds: 12, message: tr("获取播放地址超时", "Timed out resolving playback URL"))
+        scheduleStallRecovery(timeoutSeconds: 10, message: tr("获取播放地址超时", "Timed out resolving playback URL"))
         let quality = self.audioQuality
         let wantFresh = retryStage >= 1
         let useProxy = retryStage >= 2 || self.forceProxy || self.store.forceProxy
@@ -677,6 +741,9 @@ public final class PlaybackManager: ObservableObject {
     }
 
     nonisolated private static func resolvePlaybackURL(for track: TrackItem, quality: AudioQuality, fresh: Bool = false, proxy: Bool = false, next: TrackItem? = nil) async throws -> String {
+        if let local = URL(string: track.directUrl), local.isFileURL, FileManager.default.fileExists(atPath: local.path) {
+            return local.absoluteString
+        }
         var args: [String: Any] = [
             "kind": track.kind,
             "source": track.source,
@@ -710,11 +777,14 @@ public final class PlaybackManager: ObservableObject {
         }
         guard ensureAudioSessionActive() else { return }
         isProxied = url.absoluteString.contains("/net/")
+        currentPlaybackURL = url.absoluteString
+        loadedNetworkSig = networkSig
 
         let item = AVPlayerItem(asset: AVURLAsset(url: url))
+        if !url.isFileURL { item.preferredForwardBufferDuration = track.isLive ? 1.5 : 12.0 }
 
-        itemStatusCancellable?.cancel()
-        itemStatusCancellable = item.publisher(for: \.status)
+        itemCancellables.removeAll()
+        item.publisher(for: \.status)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
                 guard let self, self.playSessionID == seq else { return }
@@ -736,7 +806,8 @@ public final class PlaybackManager: ObservableObject {
                         return
                     }
                     guard self.ensureAudioSessionActive() else { return }
-                    self.player.playImmediately(atRate: self.effectivePlaybackRate)
+                    self.player.rate = self.effectivePlaybackRate
+                    if self.player.timeControlStatus != .playing { self.scheduleStallRecovery() }
                     self.updateNowPlayingInfo()
                     self.onTrackStarted?(track, seq)
                 case .failed:
@@ -747,6 +818,23 @@ public final class PlaybackManager: ObservableObject {
                     break
                 }
             }
+            .store(in: &itemCancellables)
+
+        item.publisher(for: \.isPlaybackBufferEmpty).dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] empty in
+                guard let self, self.playSessionID == seq, empty, self.canStartPlaybackNow, self.player.timeControlStatus != .playing else { return }
+                self.scheduleStallRecovery()
+            }
+            .store(in: &itemCancellables)
+
+        item.publisher(for: \.isPlaybackLikelyToKeepUp).dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] likely in
+                guard let self, self.playSessionID == seq, likely, self.canStartPlaybackNow, self.player.timeControlStatus != .playing else { return }
+                self.player.rate = self.effectivePlaybackRate
+            }
+            .store(in: &itemCancellables)
 
         clearItemObservers()
         itemEndObserver = NotificationCenter.default.addObserver(
@@ -792,7 +880,7 @@ public final class PlaybackManager: ObservableObject {
         player.replaceCurrentItem(with: item)
         loadedItemTrackKey = track.key
         if canStartPlaybackNow {
-            player.play()
+            player.rate = effectivePlaybackRate
             scheduleStallRecovery()
         } else {
             player.pause()
@@ -802,8 +890,58 @@ public final class PlaybackManager: ObservableObject {
         updateNowPlayingInfo()
     }
 
+    private func startNetworkMonitor() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor [weak self] in self?.handleNetworkPathUpdate(path) }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "com.muziko.playback.net", qos: .utility))
+    }
+
+    private func handleNetworkPathUpdate(_ path: NWPath) {
+        let satisfied = (path.status == .satisfied)
+        let sig = (satisfied ? 1 : 0) | (path.usesInterfaceType(.wifi) ? 2 : 0) | (path.usesInterfaceType(.cellular) ? 4 : 0) | (path.usesInterfaceType(.wiredEthernet) ? 8 : 0) | (path.usesInterfaceType(.other) ? 16 : 0) | (path.isExpensive ? 32 : 0)
+        let wasSatisfied = isNetworkSatisfied
+        let prevSig = networkSig
+        isNetworkSatisfied = satisfied
+        networkSig = sig
+        if satisfied { offlineDebounceTask?.cancel(); offlineDebounceTask = nil }
+        guard let track = currentTrack, isNetworkTrack(track), canStartPlaybackNow else { return }
+        if !satisfied {
+            guard offlineDebounceTask == nil else { return }
+            let seq = playSessionID
+            offlineDebounceTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                guard !Task.isCancelled else { return }
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.offlineDebounceTask = nil
+                    guard self.playSessionID == seq, !self.isNetworkSatisfied, self.canStartPlaybackNow, self.player.timeControlStatus != .playing else { return }
+                    self.pauseForOffline(tr("网络连接已断开，恢复后将自动续播", "Network disconnected, will resume when back online"))
+                }
+            }
+            return
+        }
+        let resumePos = track.isLive ? 0 : max(currentTime, pendingResumeTime)
+        if waitingForNetworkRecovery {
+            waitingForNetworkRecovery = false
+            consecutiveFailures = 0
+            emitToast(tr("网络已恢复，正在续播...", "Network restored, resuming playback..."))
+            playCurrent(retryStage: 1, resumeAt: resumePos)
+        } else if wasSatisfied && prevSig != 0 && prevSig != sig && resolveTask == nil {
+            let now = CFAbsoluteTimeGetCurrent()
+            if (player.timeControlStatus != .playing || player.currentItem?.isPlaybackBufferEmpty == true), now - lastNetRefreshAt > 1.5 {
+                lastNetRefreshAt = now
+                playCurrent(retryStage: 1, resumeAt: resumePos)
+            }
+        }
+    }
+
     private func handlePlaybackFailure(_ reason: String, sessionID: Int) {
         guard playSessionID == sessionID, let track = currentTrack else { return }
+        if !isNetworkSatisfied && isNetworkTrack(track) {
+            pauseForOffline(tr("网络连接已断开，恢复后将自动续播", "Network disconnected, will resume when back online"))
+            return
+        }
         if canStartPlaybackNow && track.kind != "library" {
             let resume = track.isLive ? 0 : max(currentTime, pendingResumeTime)
             if retryStage == 0 && track.kind == "online" {
