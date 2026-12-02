@@ -21,6 +21,7 @@ namespace muziko::dialogs {
 namespace {
 
 constexpr UINT kMsgPromptSubmitDone = WM_APP + 55;
+constexpr UINT_PTR kTimerPromptBusy = 702;
 
 struct TextPromptState {
   std::wstring label;
@@ -36,6 +37,7 @@ struct TextPromptState {
   bool accepted = false;
   bool done = false;
   bool busy = false;
+  bool err_is_danger = true;
   UINT dpi = 96;
   HWND hwnd_edit = nullptr;
   HWND hwnd_err = nullptr;
@@ -131,16 +133,15 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
       int btn_y = edit_y + edit_h + scale_px(14, dpi), btn_w = scale_px(82, dpi), btn_h = scale_px(30, dpi);
       if (st->on_submit) {
-        st->hwnd_err = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | SS_NOPREFIX,
-                                       pad, edit_y + edit_h + scale_px(6, dpi), content_w, scale_px(34, dpi),
+        st->hwnd_err = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS,
+                                       pad, btn_y, scale_px(228, dpi), btn_h,
                                        hwnd, nullptr, nullptr, nullptr);
         SendMessageW(st->hwnd_err, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
-        btn_y = edit_y + edit_h + scale_px(44, dpi);
       }
       if (!st->action_label.empty() && !st->action_url.empty()) {
         HWND act_btn = CreateWindowExW(0, L"BUTTON", st->action_label.c_str(),
                                        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                                       pad, btn_y, scale_px(116, dpi), btn_h, hwnd,
+                                       pad, btn_y, scale_px(128, dpi), btn_h, hwnd,
                                        reinterpret_cast<HMENU>(102), nullptr, nullptr);
         SendMessageW(act_btn, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
       }
@@ -171,13 +172,26 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_CTLCOLORSTATIC:
       if (st && st->hwnd_err && reinterpret_cast<HWND>(lp) == st->hwnd_err) {
-        SetTextColor(reinterpret_cast<HDC>(wp), RGB(217, 45, 32));
+        SetTextColor(reinterpret_cast<HDC>(wp), st->err_is_danger ? RGB(217, 45, 32) : GetSysColor(COLOR_GRAYTEXT));
         SetBkMode(reinterpret_cast<HDC>(wp), TRANSPARENT);
         return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
       }
       break;
+    case WM_TIMER:
+      if (wp == kTimerPromptBusy && st) {
+        KillTimer(hwnd, kTimerPromptBusy);
+        if (st->busy && st->hwnd_err) {
+          st->err_is_danger = false;
+          SetWindowTextW(st->hwnd_err, has_non_space(st->value) ? L"正在检查连接…" : L"正在切回内置核心…");
+          ShowWindow(st->hwnd_err, SW_SHOW);
+          InvalidateRect(st->hwnd_err, nullptr, TRUE);
+        }
+        return 0;
+      }
+      break;
     case kMsgPromptSubmitDone:
       if (st) {
+        KillTimer(hwnd, kTimerPromptBusy);
         st->busy = false;
         if (wp) {
           st->accepted = true;
@@ -186,14 +200,12 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         } else {
           std::string err;
           { std::lock_guard<std::mutex> lk(st->err_mu); err = st->pending_err; }
-          EnableWindow(st->hwnd_edit, TRUE);
-          EnableWindow(st->hwnd_cancel, TRUE);
-          EnableWindow(st->hwnd_ok, TRUE);
-          std::wstring lbl = resolve_ok_label(st.get(), read_edit_text(st->hwnd_edit));
-          SetWindowTextW(st->hwnd_ok, lbl.c_str());
+          SendMessageW(st->hwnd_edit, EM_SETREADONLY, FALSE, 0);
           if (st->hwnd_err) {
+            st->err_is_danger = true;
             SetWindowTextW(st->hwnd_err, utf8_to_wide(err.empty() ? "连接失败" : err).c_str());
             ShowWindow(st->hwnd_err, SW_SHOW);
+            InvalidateRect(st->hwnd_err, nullptr, TRUE);
           }
           SetFocus(st->hwnd_edit);
         }
@@ -205,12 +217,14 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
       }
       if (LOWORD(wp) == 101 && HIWORD(wp) == EN_CHANGE && st && st->hwnd_ok) {
-        if (st->hwnd_err) ShowWindow(st->hwnd_err, SW_HIDE);
-        std::wstring cur = read_edit_text(st->hwnd_edit);
-        if (!st->allow_empty) EnableWindow(st->hwnd_ok, has_non_space(cur) ? TRUE : FALSE);
-        if (!st->ok_label.empty() || !st->ok_empty_label.empty()) {
-          std::wstring lbl = resolve_ok_label(st.get(), cur);
-          SetWindowTextW(st->hwnd_ok, lbl.c_str());
+        if (!st->busy) {
+          if (st->hwnd_err) ShowWindow(st->hwnd_err, SW_HIDE);
+          std::wstring cur = read_edit_text(st->hwnd_edit);
+          if (!st->allow_empty) EnableWindow(st->hwnd_ok, has_non_space(cur) ? TRUE : FALSE);
+          if (!st->ok_label.empty() || !st->ok_empty_label.empty()) {
+            std::wstring lbl = resolve_ok_label(st.get(), cur);
+            SetWindowTextW(st->hwnd_ok, lbl.c_str());
+          }
         }
         return 0;
       }
@@ -220,11 +234,8 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         st->value = read_edit_text(st->hwnd_edit);
         if (st->on_submit) {
           st->busy = true;
-          if (st->hwnd_err) ShowWindow(st->hwnd_err, SW_HIDE);
-          EnableWindow(st->hwnd_edit, FALSE);
-          EnableWindow(st->hwnd_ok, FALSE);
-          EnableWindow(st->hwnd_cancel, FALSE);
-          SetWindowTextW(st->hwnd_ok, L"连接中…");
+          SendMessageW(st->hwnd_edit, EM_SETREADONLY, TRUE, 0);
+          SetTimer(hwnd, kTimerPromptBusy, 150, nullptr);
           std::string utf8 = wide_to_utf8(st->value);
           std::thread([hwnd, st, utf8]() {
             std::string err;
@@ -257,6 +268,7 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       DestroyWindow(hwnd);
       return 0;
     case WM_DESTROY:
+      KillTimer(hwnd, kTimerPromptBusy);
       if (st) {
         st->alive.store(false);
         if (st->font) {
@@ -453,7 +465,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
   ss << L"【应用信息】\n"
      << L"程序版本：" << ver << L"\n"
      << L"构建时间：" << bt << L"\n"
-     << L"项目主页：<a href=\"https://Yonsm.github.io/Muziko\">Yonsm.github.io/Muziko ↗</a>\n"
+     << L"产品主页：<a href=\"https://muziko.me\">muziko.me ↗</a>\n"
      << L"代码仓库：<a href=\"https://github.com/Yonsm/Muziko\">github.com/Yonsm/Muziko ↗</a>\n"
      << L"\n【应用设置】\n"
      << L"界面主题："
@@ -473,7 +485,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
     if (!summary.remote_url.empty()) {
       ss << L"<a href=\"" << utf8_to_wide(summary.remote_url) << L"\">" << utf8_to_wide(summary.remote_url) << L" ↗</a>";
     } else {
-      ss << (summary.remote_url.empty() ? L"远程服务" : utf8_to_wide(summary.remote_url));
+      ss << L"远程服务";
     }
     if (!summary.remote_error.empty()) {
       ss << L"（未连接）";
@@ -525,7 +537,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
   cfg.hwndParent = owner;
   cfg.dwFlags = TDF_ENABLE_HYPERLINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
   cfg.dwCommonButtons = TDCBF_CLOSE_BUTTON;
-  cfg.pszWindowTitle = L"关于与设置 · 众乐乐";
+  cfg.pszWindowTitle = L"偏好设置 · 众乐乐";
   cfg.pszMainInstruction = L"Muziko · 众乐乐";
   cfg.pszContent = content.c_str();
   cfg.pButtons = btns;
@@ -611,6 +623,7 @@ constexpr int kIdQrRefresh = 4001, kIdQrManual = 4002;
 
 struct QRDialogState {
   std::string platform, session_id, pending_sid, pending_err;
+  std::wstring platform_name;
   std::vector<uint8_t> pending_png;
   std::vector<VIPStatus> result_vips;
   VIPQRPoll pending_poll;
@@ -672,7 +685,8 @@ LRESULT CALLBACK qr_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
         return c;
       };
-      mk(L"STATIC", L"请使用对应的手机 App 扫描下方二维码并确认登录", SS_CENTER, pad, S(16), cw - pad * 2, S(22), 0);
+      std::wstring qr_hint = L"请使用 " + st->platform_name + L" 相关 App 扫描下方二维码并确认登录";
+      mk(L"STATIC", qr_hint.c_str(), SS_CENTER, pad, S(16), cw - pad * 2, S(22), 0);
       st->hwnd_status = mk(L"STATIC", L"正在获取二维码...", SS_CENTER, pad, qr_y + qr_sz + S(12), cw - pad * 2, S(24), 0);
       int by = qr_y + qr_sz + S(48), bh = S(30);
       mk(L"BUTTON", L"刷新二维码", WS_TABSTOP | BS_PUSHBUTTON, pad, by, S(92), bh, kIdQrRefresh);
@@ -795,7 +809,8 @@ QRLoginOutcome show_qr_login(HWND owner, const SourceMeta& meta, std::vector<VIP
   POINT p = center_dialog_pos(owner, w, h);
   auto st = std::make_shared<QRDialogState>();
   st->platform = meta.id;
-  std::wstring title = L"扫码登录 · " + utf8_to_wide(meta.name.empty() ? provider_short_name(meta.id) : meta.name);
+  st->platform_name = utf8_to_wide(meta.name.empty() ? provider_short_name(meta.id) : meta.name);
+  std::wstring title = L"扫码登录 · " + st->platform_name;
   if (owner) EnableWindow(owner, FALSE);
   HWND dlg = CreateWindowExW(WS_EX_DLGMODALFRAME, L"MuzikoQRLoginDlg", title.c_str(),
                              WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
