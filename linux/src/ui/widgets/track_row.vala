@@ -316,8 +316,7 @@ namespace Muziko {
             foot.halign = Gtk.Align.END;
             var btn_copy_all = new Gtk.Button.with_label ("复制全部");
             btn_copy_all.add_css_class ("mz-btn-soft");
-            string full_text = all_lines.str;
-            btn_copy_all.clicked.connect (() => copy_text (dlg, full_text, controller));
+            btn_copy_all.clicked.connect (() => copy_text (dlg, all_lines.str, controller));
             var btn_close = new Gtk.Button.with_label ("关闭");
             btn_close.add_css_class ("mz-btn-soft");
             btn_close.clicked.connect (() => dlg.close ());
@@ -327,6 +326,29 @@ namespace Muziko {
 
             dlg.child = root;
             dlg.present ();
+
+            if (is_cur && controller.is_proxied && track.kind == "online" && track.source.length > 0 && track.rid.length > 0) {
+                string src = track.source, rid = track.rid, qual = controller.config.audio_quality.to_raw ();
+                string u1 = track.url, u2 = track.direct_url, u3 = track.raw_url;
+                new Thread<void> ("muziko-origin-url", () => {
+                    string origin = "";
+                    try {
+                        var args = new Json.Object ();
+                        args.set_string_member ("kind", "online");
+                        args.set_string_member ("source", src);
+                        args.set_string_member ("rid", rid);
+                        args.set_string_member ("quality", qual);
+                        var obj = EmbeddedService.shared ().invoke ("url", args);
+                        if (obj != null && obj.has_member ("url")) origin = obj.get_string_member ("url") ?? "";
+                    } catch (Error e) {}
+                    if (origin.length > 0) Idle.add (() => {
+                        if (dlg.visible && origin != u1 && origin != u2 && origin != u3) {
+                            append_info_row (list, dlg, all_lines, controller, "原始地址", origin, true);
+                        }
+                        return Source.REMOVE;
+                    });
+                });
+            }
         }
 
         /** 原地更新播放高亮，避免切歌时整页重建 Gtk.Grid。 */
