@@ -138,6 +138,7 @@ class PlaybackController {
   double pending_resume_ = 0.0;
   int consec_errors_ = 0;
   int64_t last_progress_save_ = 0;
+  int64_t volume_dirty_since_ = 0;
   int64_t buffering_since_ = 0;
 
   // 严格记录当前 position_/duration_ 归属的曲目 key 与 kind，防止切歌/替换队列串写进度
