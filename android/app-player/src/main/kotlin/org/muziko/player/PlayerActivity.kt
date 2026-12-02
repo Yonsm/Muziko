@@ -4634,6 +4634,7 @@ class PlayerActivity : Activity() {
             onDownload = if (features.canWriteLibrary) ({ track: TrackItem -> enqueueDownloads(listOf(track)) }) else null,
             onDeleteLocal = if (features.canWriteLibrary) ({ track: TrackItem -> confirmDeleteLocalTrack(track) }) else null,
             onBatchDownloadQueue = if (features.canWriteLibrary) ({ enqueueDownloads(eng.queue) }) else null,
+            onShowTrackInfo = { showTrackInfoDialog(it) },
             initialPanel = initialPanel
         ).also {
             it.setOnDismissListener {
@@ -5912,6 +5913,18 @@ class PlayerActivity : Activity() {
                 showPickOrCreatePlaylistDialog(item)
             })
         }
+        if (features.canWriteLibrary && item.isDownloadable) {
+            entries.add(DropEntry(tr("下载歌曲", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
+                enqueueDownloads(listOf(item))
+            })
+        }
+        entries.add(DropEntry("", isDivider = true))
+        entries.add(DropEntry(tr("复制信息", "Copy Info"), icon = MuzikoIcons.Kind.INFO) {
+            copyToClipboard(if (item.artist.isEmpty()) item.title else "${item.title} - ${item.artist}")
+        })
+        entries.add(DropEntry(tr("曲目详情", "Track Info"), icon = MuzikoIcons.Kind.INFO) {
+            showTrackInfoDialog(item)
+        })
         val plId = activePlaylistIdForRows
         if (plId != null) {
             entries.add(DropEntry("", isDivider = true))
@@ -5924,8 +5937,100 @@ class PlayerActivity : Activity() {
                     }
                 }
             })
+        } else if (features.canWriteLibrary && item.kind == "library" && item.localFile.isNotEmpty()) {
+            entries.add(DropEntry("", isDivider = true))
+            entries.add(DropEntry(tr("从曲库删除", "Delete from library"), icon = MuzikoIcons.Kind.TRASH, destructive = true) {
+                confirmDeleteLocalTrack(item)
+            })
         }
         showDropdownPopup(anchor, entries, alignRight = false, focusable = true)
+    }
+
+    private fun copyToClipboard(text: String) {
+        if (text.isEmpty()) return
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("muziko", text))
+        toast(tr("已复制", "Copied"))
+    }
+
+    private fun showTrackInfoDialog(track: TrackItem) {
+        val th = currentTheme
+        val eng = playerService?.engine
+        val isCur = eng?.currentTrack?.key == track.key
+        val rows = ArrayList<Triple<String, String, Boolean>>()
+        rows.add(Triple(tr("曲目标题", "Title"), track.title, true))
+        if (track.artist.isNotEmpty()) rows.add(Triple(tr("歌手频道", "Artist"), track.artist, true))
+        if (track.album.isNotEmpty()) rows.add(Triple(tr("所属专辑", "Album"), track.album, true))
+        val kindLabel = when (track.kind) {
+            "library" -> tr("曲库", "Library")
+            "online" -> tr("发现", "Discover")
+            "podcast" -> tr("播客", "Podcast")
+            "radio" -> tr("电台", "Radio")
+            else -> track.kind
+        }
+        val srcLabel = if (track.source.isNotEmpty()) "${TrackItem.providerName(track.source)} (${track.source})" else ""
+        rows.add(Triple(tr("来源类型", "Source"), listOf(kindLabel, srcLabel).filter { it.isNotEmpty() }.joinToString(" · "), false))
+        if (track.rid.isNotEmpty()) rows.add(Triple(tr("曲目编号", "Item ID"), track.rid, true))
+        if (track.dir.isNotEmpty()) rows.add(Triple(tr("曲库目录", "Folder"), track.dir, true))
+        if (track.vipTag.isNotEmpty()) rows.add(Triple(tr("会员标识", "Access"), track.vipTag, false))
+        val tech = ArrayList<String>()
+        if (isCur && track.kind == "online") tech.add(eng!!.audioQuality.label)
+        if (track.codec.isNotEmpty()) tech.add(track.codec.uppercase())
+        if (track.bitrate > 0) tech.add("${track.bitrate} kbps")
+        if (isCur && eng?.isProxied == true) tech.add(tr("代理", "Proxy"))
+        if (tech.isNotEmpty()) rows.add(Triple(tr("音频参数", "Audio"), tech.joinToString(" · "), false))
+        if (track.duration.isNotEmpty()) rows.add(Triple(tr("曲目时长", "Length"), track.duration, false))
+        if (track.pubDate.isNotEmpty()) rows.add(Triple(tr("发布时间", "Date"), track.pubDate, false))
+        if (track.country.isNotEmpty()) rows.add(Triple(tr("国家地区", "Region"), track.country.uppercase(), false))
+        if (track.category.isNotEmpty()) rows.add(Triple(tr("所属分类", "Genre"), track.category, false))
+        if (track.tags.isNotEmpty()) rows.add(Triple(tr("曲目标签", "Tags"), track.tags, false))
+        if (track.localFile.isNotEmpty()) rows.add(Triple(tr("本地路径", "File"), track.localFile, true))
+        val seen = HashSet<String>()
+        fun addUrl(lbl: String, u: String) { if (u.isNotEmpty() && seen.add(u)) rows.add(Triple(lbl, u, true)) }
+        addUrl(tr("曲目地址", "Track"), track.url)
+        addUrl(tr("直链地址", "Direct"), track.directUrl)
+        addUrl(tr("来源地址", "Link"), track.rawUrl)
+        addUrl(tr("封面链接", "Cover"), track.pic)
+
+        var dlgRef: Dialog? = null
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBorderBg(th.card, th.line, dp(22))
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+        }
+        card.addView(dialogHeader(tr("曲目详情", "Track Info"), th, bottomPadDp = 10) { dlgRef?.dismiss() })
+        val infoCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBorderBg(th.bg, th.line, dp(16))
+            setPadding(dp(14), dp(3), dp(14), dp(3))
+        }
+        rows.forEachIndexed { idx, (lbl, value, copyable) ->
+            infoCard.addView(aboutCustomRow(lbl, th, first = idx == 0, flexibleValue = true) {
+                TextView(this@PlayerActivity).apply {
+                    text = value
+                    textSize = 12.5f
+                    setTextColor(th.text)
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.MIDDLE
+                    if (copyable) {
+                        isFocusable = true
+                        background = focusableBg(Color.TRANSPARENT, dp(6), th.accent)
+                        setOnClickListener { copyToClipboard(value) }
+                    }
+                }
+            })
+        }
+        card.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(infoCard)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(12) })
+        val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+        foot.addView(dialogActionPill(tr("复制全部", "Copy All"), th.text, focusableBorderBg(th.bg, th.line, dp(18), th.accent)) {
+            copyToClipboard(rows.joinToString("\n") { (l, v, _) -> "$l: $v" })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        card.addView(foot)
+        dlgRef = showCardDialog(card, maxWidthDp = 480)
     }
 
     private fun showPodcastFeedContextMenu(anchor: View, feed: PodcastFeed, dataIdx: Int) {

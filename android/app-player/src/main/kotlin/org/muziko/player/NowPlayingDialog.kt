@@ -43,6 +43,7 @@ class NowPlayingDialog(
     private val onDownload: ((TrackItem) -> Unit)? = null,
     private val onDeleteLocal: ((TrackItem) -> Unit)? = null,
     private val onBatchDownloadQueue: (() -> Unit)? = null,
+    private val onShowTrackInfo: ((TrackItem) -> Unit)? = null,
     private val initialPanel: Int = 0
 ) : Dialog(ctx, android.R.style.Theme_Material_NoActionBar) {
 
@@ -107,6 +108,7 @@ class NowPlayingDialog(
     private lateinit var metaTagsRow: LinearLayout
     private lateinit var downloadBtn: ImageView
     private lateinit var deleteBtn: ImageView
+    private lateinit var infoBtn: ImageView
     private lateinit var favBtn: ImageView
     private lateinit var seekBar: SeekBar
     private lateinit var timeRow: LinearLayout
@@ -414,6 +416,15 @@ class NowPlayingDialog(
                 engine.currentTrack?.takeIf { it.kind == "library" && it.localFile.isNotEmpty() }?.let { onDeleteLocal?.invoke(it) }
             }
         }
+        infoBtn = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = tr("曲目详情", "Track Info")
+            isFocusable = true
+            setOnClickListener {
+                animatePop(this)
+                engine.currentTrack?.let { onShowTrackInfo?.invoke(it) }
+            }
+        }
         favBtn = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = tr("收藏", "Favorite")
@@ -425,6 +436,7 @@ class NowPlayingDialog(
         }
         headRow.addView(downloadBtn, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(4) })
         headRow.addView(deleteBtn, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(4) })
+        headRow.addView(infoBtn, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(4) })
         headRow.addView(favBtn, LinearLayout.LayoutParams(dp(38), dp(38)))
         target.addView(headRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
@@ -1035,6 +1047,8 @@ class NowPlayingDialog(
         downloadBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), t.accent)
         deleteBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.TRASH, t.text3, dp(18)))
         deleteBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), t.accent)
+        infoBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.INFO, t.text3, dp(18)))
+        infoBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), t.accent)
         favBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), t.accent)
 
         seekBar.background = focusRingBg(Color.TRANSPARENT, dp(10), t.accent)
@@ -1131,6 +1145,7 @@ class NowPlayingDialog(
         val delVis = if (canDeleteLocal) View.VISIBLE else View.GONE
         if (downloadBtn.visibility != dlVis) downloadBtn.visibility = dlVis
         if (deleteBtn.visibility != delVis) deleteBtn.visibility = delVis
+        infoBtn.visibility = if (onShowTrackInfo != null && t != null) View.VISIBLE else View.GONE
 
         val live = t?.isLive == true
         if (showLyricsInCover && t?.supportsLyrics != true) toggleCoverLyrics(false)

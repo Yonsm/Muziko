@@ -367,6 +367,7 @@ class PlaybackEngine(context: Context) {
     }
 
     fun clearQueue() {
+        waitingNetworkResume = false
         flushActiveProgress()
         playSeq++
         userPaused = true
@@ -796,13 +797,14 @@ class PlaybackEngine(context: Context) {
         isPrepared = false
         isBuffering = false
         isPlaying = false
+        stopProgressTicker()
         if (track.kind != "library" && !isNetworkOnline()) {
+            releasePlayer()
             waitingNetworkResume = true
             notifyToast(tr("网络已断开，恢复后自动续播", "Network offline — will resume when back online"))
             notifyState()
             return
         }
-        stopProgressTicker()
         // 两级回退：在线曲目先刷新直链（stage 1），再走本地/远程代理（stage 2）；播客/电台直连失败直接走代理（stage 2）。
         if (track.kind != "library") {
             if (retryStage == 0 && track.kind == "online") {
