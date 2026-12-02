@@ -36,7 +36,7 @@ public final class UserStore: @unchecked Sendable {
     }
 
     private let lock = NSLock()
-    private let writeQueue = DispatchQueue(label: "com.muziko.userstore.write", qos: .utility)
+    private let writeQueue = DispatchQueue(label: "me.muziko.store", qos: .utility)
     private let fileURL: URL
     private var root: [String: Any] = [:] { didSet { cachedPlaylists = nil } }
     private var cachedPlaylists: [PlaylistInfo]? = nil

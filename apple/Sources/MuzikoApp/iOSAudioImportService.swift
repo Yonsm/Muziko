@@ -204,7 +204,7 @@ enum iOSAudioImportService {
                 continue
             }
         }
-        throw NSError(domain: "org.muziko.ios.import", code: 2, userInfo: [NSLocalizedDescriptionKey: tr("目标目录同名文件过多，无法分配新文件名", "Too many duplicate filenames in target folder")])
+        throw NSError(domain: "me.muziko.import", code: 2, userInfo: [NSLocalizedDescriptionKey: tr("目标目录同名文件过多，无法分配新文件名", "Too many duplicate filenames in target folder")])
     }
 
     private static func streamCopy(from sourceURL: URL, to stagingURL: URL, fm: FileManager) throws {
@@ -214,7 +214,7 @@ enum iOSAudioImportService {
         let attrs = try fm.attributesOfItem(atPath: stagingURL.path)
         let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
         guard size > 0 else {
-            throw NSError(domain: "org.muziko.ios.import", code: 3, userInfo: [NSLocalizedDescriptionKey: tr("音频文件为空", "Audio file is empty")])
+            throw NSError(domain: "me.muziko.import", code: 3, userInfo: [NSLocalizedDescriptionKey: tr("音频文件为空", "Audio file is empty")])
         }
     }
 }

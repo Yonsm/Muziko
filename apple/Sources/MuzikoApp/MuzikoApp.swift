@@ -4,11 +4,11 @@ import MuzikoCore
 import AppKit
 
 extension Notification.Name {
-    static let muzikoShowAbout = Notification.Name("org.muziko.showAbout")
-    static let muzikoShowCore = Notification.Name("org.muziko.showCore")
-    static let muzikoPickMusicFolder = Notification.Name("org.muziko.pickMusicFolder")
-    static let muzikoRefreshCurrent = Notification.Name("org.muziko.refreshCurrent")
-    static let muzikoPlayFallback = Notification.Name("org.muziko.playFallback")
+    static let muzikoShowAbout = Notification.Name("me.muziko.about")
+    static let muzikoShowCore = Notification.Name("me.muziko.core")
+    static let muzikoPickMusicFolder = Notification.Name("me.muziko.folder")
+    static let muzikoRefreshCurrent = Notification.Name("me.muziko.refresh")
+    static let muzikoPlayFallback = Notification.Name("me.muziko.play")
 }
 
 private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {

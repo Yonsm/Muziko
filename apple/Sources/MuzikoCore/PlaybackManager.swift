@@ -902,7 +902,7 @@ public final class PlaybackManager: ObservableObject {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor [weak self] in self?.handleNetworkPathUpdate(path) }
         }
-        pathMonitor.start(queue: DispatchQueue(label: "com.muziko.playback.net", qos: .utility))
+        pathMonitor.start(queue: DispatchQueue(label: "me.muziko.net", qos: .utility))
     }
 
     private func handleNetworkPathUpdate(_ path: NWPath) {

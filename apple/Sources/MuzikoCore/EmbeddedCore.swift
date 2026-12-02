@@ -36,13 +36,13 @@ public final class EmbeddedCoreManager: @unchecked Sendable {
     private let lock = NSLock()
     private let openLock = NSLock()
     private let ioQueue = DispatchQueue(
-        label: "org.muziko.embeddedcore.io",
+        label: "me.muziko.io",
         qos: .userInitiated,
         attributes: .concurrent
     )
     private let picQueue: OperationQueue = {
         let q = OperationQueue()
-        q.name = "org.muziko.embeddedcore.pic"
+        q.name = "me.muziko.pic"
         q.qualityOfService = .userInitiated
         q.maxConcurrentOperationCount = 4
         return q
