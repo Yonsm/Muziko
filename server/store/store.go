@@ -145,14 +145,21 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		if item == nil {
 			return nil, errors.New("缺少曲目数据")
 		}
+		urgent = false
 		k, u := trackKeyURL(item)
-		next := append(make([]Track, 0, min(len(s.history)+1, MaxHistory)), item)
-		for _, it := range s.history {
-			if !sameTrack(it, k, u) && len(next) < MaxHistory {
-				next = append(next, it)
+		if len(s.history) > 0 && sameTrack(s.history[0], k, u) &&
+			asStr(s.history[0]["pic"]) == asStr(item["pic"]) &&
+			asStr(s.history[0]["title"]) == asStr(item["title"]) {
+			changed = false
+		} else {
+			next := append(make([]Track, 0, min(len(s.history)+1, MaxHistory)), item)
+			for _, it := range s.history {
+				if !sameTrack(it, k, u) && len(next) < MaxHistory {
+					next = append(next, it)
+				}
 			}
+			s.history = next
 		}
-		s.history = next
 		res = map[string]any{"history": slices.Clone(s.history)}
 
 	case "save_progress":
@@ -215,8 +222,9 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		if id == "" || isBuiltin(id) || name == "" {
 			return nil, errors.New("无法重命名该歌单")
 		}
-		if pl := findPlaylist(s.playlists, id); pl != nil {
-			pl.Name, pl.UpdatedAt = name, now
+		changed = false
+		if pl := findPlaylist(s.playlists, id); pl != nil && pl.Name != name {
+			pl.Name, pl.UpdatedAt, changed = name, now, true
 		}
 		res = map[string]any{"playlists": clonePlaylists(s.playlists)}
 
@@ -225,7 +233,9 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		if id == "" || isBuiltin(id) {
 			return nil, errors.New("内置歌单不可删除")
 		}
+		before := len(s.playlists)
 		s.playlists = ensureBuiltins(slices.DeleteFunc(s.playlists, func(p Playlist) bool { return p.ID == id }))
+		changed = len(s.playlists) != before
 		res = map[string]any{"playlists": clonePlaylists(s.playlists)}
 
 	case "add_to_playlist":
@@ -322,7 +332,9 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 				next = append(next, v)
 			}
 		}
-		if b, err := json.Marshal(next); err == nil {
+		if slices.Equal(cur, next) {
+			changed = false
+		} else if b, err := json.Marshal(next); err == nil {
 			s.extra[key] = b
 		}
 		res = map[string]any{"list": next}

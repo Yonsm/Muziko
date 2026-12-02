@@ -1141,7 +1141,7 @@ func (s *Service) CacheStats() (int, int64) {
 	return s.Cache.Stats()
 }
 
-// ReloadSources 从粘贴的 URL 或 JSON 覆盖保存 sources.json 并热重载全部动态音源。
+// ReloadSources 从粘贴的 URL 或 JSON 覆盖保存 muziko.src 并热重载全部动态音源。
 func (s *Service) ReloadSources(ctx context.Context, input, lang string, startedAt time.Time) (Health, error) {
 	s.reloadMu.Lock()
 	defer s.reloadMu.Unlock()

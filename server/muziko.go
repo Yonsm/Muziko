@@ -42,6 +42,7 @@ func buildCore(cfg Config) (*coreDeps, error) {
 	dataDir := ""
 	if cfg.DataFile != "" {
 		dataDir = filepath.Dir(cfg.DataFile)
+		migrateLegacyDataFiles(dataDir)
 	}
 	if lib != nil && dataDir != "" {
 		lib.SetCachePath(filepath.Join(dataDir, "muziko.cache"))
@@ -94,4 +95,17 @@ func OpenService(cfg Config) (*service.Service, func(), error) {
 		_ = d.lib.Stop(ctx)
 	}
 	return svc, cleanup, nil
+}
+
+// migrateLegacyDataFiles 将旧版数据文件名就地迁至新名（兼容已发布的 CLI / Android 升级；后续版本可整体删除）。
+func migrateLegacyDataFiles(dataDir string) {
+	for _, pair := range [][2]string{
+		{"sources.json", "muziko.src"},
+		{"library.cache", "muziko.cache"},
+	} {
+		newPath := filepath.Join(dataDir, pair[1])
+		if _, err := os.Stat(newPath); errors.Is(err, os.ErrNotExist) {
+			_ = os.Rename(filepath.Join(dataDir, pair[0]), newPath)
+		}
+	}
 }

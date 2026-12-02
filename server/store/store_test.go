@@ -293,5 +293,30 @@ func TestStoreDiskWriteReduction(t *testing.T) {
 	if st.dirty {
 		t.Fatalf("进度位移 <2s 不应标记 dirty")
 	}
+
+	histItem := map[string]any{"key": "h:1", "title": "Song", "url": "/lib/1.mp3", "pic": "/pic?file=1.mp3"}
+	_, _ = st.Mutate("record_hist", map[string]any{"item": histItem})
+	if st.urgent {
+		t.Fatalf("record_hist 不应标记 urgent")
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = st.Mutate("record_hist", map[string]any{"item": histItem})
+	if st.dirty {
+		t.Fatalf("队首相同曲目重复 record_hist 不应标记 dirty")
+	}
+
+	_, _ = st.Mutate("create_playlist", map[string]any{"id": "p1", "name": "原名"})
+	_, _ = st.Mutate("record_search", map[string]any{"key": "search_hist", "query": "周杰伦"})
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = st.Mutate("rename_playlist", map[string]any{"id": "p1", "name": "原名"})
+	_, _ = st.Mutate("delete_playlist", map[string]any{"id": "missing_pl"})
+	_, _ = st.Mutate("record_search", map[string]any{"key": "search_hist", "query": "周杰伦"})
+	if st.dirty {
+		t.Fatalf("同名重命名、删除不存在歌单或重复队首搜索不应标记 dirty")
+	}
 	_ = st.Close()
 }
