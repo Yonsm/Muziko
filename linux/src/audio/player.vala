@@ -11,6 +11,7 @@ namespace Muziko {
         public bool is_playing { get; private set; default = false; }
         public bool is_buffering { get; private set; default = false; }
         public bool is_proxied { get; private set; default = false; }
+        private bool waiting_network_resume = false;
         public double position { get; private set; default = 0.0; }
         public double duration { get; private set; default = 0.0; }
         public int speed_idx { get; private set; default = 0; }
@@ -87,6 +88,12 @@ namespace Muziko {
 
             init_gstreamer ();
             progress_timer_id = Timeout.add (250, on_progress_tick);
+            NetworkMonitor.get_default ().network_changed.connect ((avail) => {
+                if (avail && waiting_network_resume && wants_play && user_store.queue_index >= 0) {
+                    waiting_network_resume = false;
+                    play_index (user_store.queue_index);
+                }
+            });
         }
 
         private void clear_stall_timer () {
@@ -447,6 +454,7 @@ namespace Muziko {
         }
 
         public void play_index (int idx) {
+            waiting_network_resume = false;
             if (idx < 0 || idx >= user_store.queue.length) return;
             save_current_progress (true);
             double resume_from_queue = user_store.queue_index == idx ? user_store.queue_time : 0.0;
@@ -608,6 +616,7 @@ namespace Muziko {
         }
 
         public void pause () {
+            waiting_network_resume = false;
             wants_play = false;
             is_playing = false;
             is_buffering = false;
@@ -1022,6 +1031,14 @@ namespace Muziko {
 
             // 两级回退：在线曲目先刷新直链（stage 1），非本地曲目再切代理重试（stage 2）
             if (track.kind != "library") {
+                if (!NetworkMonitor.get_default ().network_available) {
+                    save_current_progress (true);
+                    waiting_network_resume = true;
+                    is_buffering = false;
+                    playback_state_changed ();
+                    toast_requested ("网络已断开，恢复后自动续播", true);
+                    return;
+                }
                 if (retry_stage == 0 && track.kind == "online") {
                     retry_stage = 1;
                     toast_requested ("直连失败，正在刷新播放地址…", false);
