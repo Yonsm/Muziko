@@ -472,43 +472,64 @@ struct ShellHScrollChips<Content: View>: View {
     @ViewBuilder let content: () -> Content
     #if os(macOS)
     @State private var scrollViewRef: NSScrollView? = nil
+    @State private var isHovered: Bool = false
+    #endif
     @State private var canLeft: Bool = false
     @State private var canRight: Bool = false
-    #endif
+
+    private var edgeMask: Int { (canLeft ? 1 : 0) | (canRight ? 2 : 0) }
+
+    private var edgeFadeMask: some View {
+        HStack(spacing: 0) {
+            LinearGradient(colors: [.black.opacity(canLeft ? 0 : 1), .black], startPoint: .leading, endPoint: .trailing)
+                .frame(width: 28)
+            Color.black
+            LinearGradient(colors: [.black, .black.opacity(canRight ? 0 : 1)], startPoint: .leading, endPoint: .trailing)
+                .frame(width: 28)
+        }
+        .animation(.easeOut(duration: 0.15), value: edgeMask)
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
-            #if os(macOS)
             ZStack {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) { content() }
                         .padding(.vertical, 2)
+                        #if os(macOS)
                         .background(MacOSHWheelBridge(scrollViewRef: $scrollViewRef, canLeft: $canLeft, canRight: $canRight))
+                        #endif
                 }
                 .scrollIndicators(.never)
-                if canLeft || canRight {
-                    HStack {
-                        if canLeft { arrowBtn("chevron.left", delta: -220) }
-                        Spacer()
-                        if canRight { arrowBtn("chevron.right", delta: 220) }
-                    }
-                    .animation(.easeOut(duration: 0.15), value: canLeft)
-                    .animation(.easeOut(duration: 0.15), value: canRight)
+                #if os(macOS)
+                .mask(edgeFadeMask)
+                #else
+                .modifier(IOSChipsEdgeFadeModifier(canLeft: $canLeft, canRight: $canRight, mask: edgeFadeMask))
+                #endif
+
+                #if os(macOS)
+                let showLeft = isHovered && canLeft
+                let showRight = isHovered && canRight
+                HStack {
+                    arrowBtn("chevron.left", delta: -220)
+                        .opacity(showLeft ? 1 : 0)
+                        .allowsHitTesting(showLeft)
+                        .accessibilityHidden(!showLeft)
+                    Spacer()
+                    arrowBtn("chevron.right", delta: 220)
+                        .opacity(showRight ? 1 : 0)
+                        .allowsHitTesting(showRight)
+                        .accessibilityHidden(!showRight)
                 }
+                .animation(.easeOut(duration: 0.15), value: (showLeft ? 1 : 0) | (showRight ? 2 : 0))
+                #endif
             }
-            .frame(minHeight: 42)
-            .onAppear { if let id = scrollTarget { DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) } } }
-            .onValueChange(of: scrollTarget) { id in if let id { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) } } }
-            #else
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) { content() }
-                    .padding(.vertical, 2)
-            }
-            .scrollIndicators(.never)
-            .frame(minHeight: 42)
-            .onAppear { if let id = scrollTarget { DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) } } }
-            .onValueChange(of: scrollTarget) { id in if let id { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) } } }
+            #if os(macOS)
+            .onHover { isHovered = $0 }
             #endif
+            .frame(minHeight: 42)
+            .onAppear { if let id = scrollTarget { DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) } } }
+            .onValueChange(of: scrollTarget) { id in if let id { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) } } }
         }
     }
 
@@ -616,6 +637,30 @@ struct MacOSHWheelBridge: NSViewRepresentable {
 #endif
 
 #if os(iOS)
+private struct IOSChipsEdgeFadeModifier<Mask: View>: ViewModifier {
+    @Binding var canLeft: Bool
+    @Binding var canRight: Bool
+    let mask: Mask
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollGeometryChange(for: SIMD2<Int>.self) { geo in
+                    let maxX = geo.contentSize.width - geo.containerSize.width
+                    let x = geo.contentOffset.x + geo.contentInsets.leading
+                    return SIMD2(maxX > 2 && x > 2 ? 1 : 0, maxX > 2 && x < maxX - 2 ? 1 : 0)
+                } action: { _, v in
+                    let l = v.x != 0, r = v.y != 0
+                    if canLeft != l { canLeft = l }
+                    if canRight != r { canRight = r }
+                }
+                .mask(mask)
+        } else {
+            content
+        }
+    }
+}
+
 struct MainScrollOffsetKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {

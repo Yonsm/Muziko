@@ -519,46 +519,49 @@ struct MainShellView: View {
             #endif
         }
         .overlay(alignment: .center) {
-            if state.toastMessage == nil, state.isDownloading || (showSlowHint && activeNetworkLoading) {
-                let isDl = state.isDownloading
-                HStack(spacing: 8) {
-                    if isDl { ProgressView().controlSize(.mini).tint(pal.accent).fixedSize() }
-                    Text(isDl ? state.downloadStatusText : tr("网络较慢", "Slow"))
-                        .font(.system(size: 12.5, weight: isDl ? .medium : .regular))
-                        .monospacedDigit()
-                        .foregroundStyle(isDl ? pal.text : pal.text2)
-                        .lineLimit(1)
-                        .frame(minWidth: isDl ? (MuzikoL10n.isZh ? 82 : 114) : nil, alignment: .leading)
-                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: isDl ? .danger : .secondary, size: .sm) {
-                        if isDl { state.cancelDownloads() } else { state.cancelTabLoading(selectedTab.rawValue) }
+            let showPill = state.toastMessage == nil && (state.isDownloading || (showSlowHint && activeNetworkLoading))
+            ZStack {
+                if showPill {
+                    let isDl = state.isDownloading
+                    HStack(spacing: 8) {
+                        if isDl { ProgressView().controlSize(.mini).tint(pal.accent).fixedSize() }
+                        Text(isDl ? state.downloadStatusText : tr("网络较慢", "Slow"))
+                            .font(.system(size: 12.5, weight: isDl ? .medium : .regular))
+                            .monospacedDigit()
+                            .foregroundStyle(isDl ? pal.text : pal.text2)
+                            .lineLimit(1)
+                            .frame(minWidth: isDl ? (MuzikoL10n.isZh ? 82 : 114) : nil, alignment: .leading)
+                        MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: isDl ? .danger : .secondary, size: .sm) {
+                            if isDl { state.cancelDownloads() } else { state.cancelTabLoading(selectedTab.rawValue) }
+                        }
+                        .fixedSize()
                     }
-                    .fixedSize()
-                }
-                .padding(.leading, isDl ? 12 : 14).padding(.trailing, 8).padding(.vertical, 5)
-                .background(pal.card)
-                .overlay(alignment: .bottomLeading) {
-                    if isDl {
-                        Rectangle()
-                            .fill(pal.accent)
-                            .frame(height: 2.5)
-                            .scaleEffect(x: max(0.06, min(1, state.downloadProgress)), y: 1, anchor: .leading)
-                            .animation(.easeOut(duration: 0.22), value: state.downloadProgress)
-                            .allowsHitTesting(false)
+                    .padding(.leading, isDl ? 12 : 14).padding(.trailing, 8).padding(.vertical, 5)
+                    .background(pal.card)
+                    .overlay(alignment: .bottomLeading) {
+                        if isDl {
+                            Rectangle()
+                                .fill(pal.accent)
+                                .frame(height: 2.5)
+                                .scaleEffect(x: max(0.06, min(1, state.downloadProgress)), y: 1, anchor: .leading)
+                                .animation(.easeOut(duration: 0.22), value: state.downloadProgress)
+                                .allowsHitTesting(false)
+                        }
                     }
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(pal.lineStrong, lineWidth: 1))
+                    .shadow(color: pal.shadowColor, radius: 12, y: 4)
+                    .help(isDl ? state.downloadHoverTitle : "")
+                    .transition(.opacity)
                 }
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(pal.lineStrong, lineWidth: 1))
-                .shadow(color: pal.shadowColor, radius: 12, y: 4)
-                .help(isDl ? state.downloadHoverTitle : "")
-                .transition(.opacity)
             }
+            .animation(.easeInOut(duration: 0.2), value: showPill)
         }
-        .animation(.easeInOut(duration: 0.2), value: state.isDownloading)
         .task(id: "\(selectedTab.rawValue)|\(activeNetworkLoading)") {
             showSlowHint = false
             guard activeNetworkLoading else { return }
             try? await Task.sleep(nanoseconds: 5_000_000_000)
-            if !Task.isCancelled && activeNetworkLoading { withAnimation(.easeOut(duration: 0.16)) { showSlowHint = true } }
+            if !Task.isCancelled && activeNetworkLoading { showSlowHint = true }
         }
         .onValueChange(of: selectedTab) { _ in showSweepBar = false; sweepShownAt = nil }
         .task(id: "\(selectedTab.rawValue)|\(activeTabBusy)") {
