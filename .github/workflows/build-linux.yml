@@ -71,7 +71,7 @@ jobs:
           readelf -d /usr/bin/muziko-desktop | grep -E "NEEDED|RUNPATH|RPATH"
           ldd /usr/bin/muziko-desktop | tee /tmp/muziko-ldd.txt
           grep -q "libmuziko.so => /usr/lib/muziko/libmuziko.so" /tmp/muziko-ldd.txt
-          desktop-file-validate /usr/share/applications/io.github.yonsm.Muziko.desktop
+          desktop-file-validate /usr/share/applications/me.muziko.linux.desktop
 
       - name: Headless Xvfb + D-Bus smoke test
         run: |
