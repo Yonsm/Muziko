@@ -285,6 +285,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (ctrl && !shift) {
         if (wp == VK_UP || wp == VK_DOWN) { player_.set_volume(user_store_.volume + (wp == VK_UP ? 0.05 : -0.05)); return 0; }
         if (wp == 'F' && !rep) { open_search_dialog(); return 0; }
+        if (wp == 'R' && !rep) { refresh_current_tab(); return 0; }
         break;
       }
       if (shift && !ctrl) {
@@ -297,6 +298,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         break;
       }
       if (ctrl || shift || rep) break;
+      if (wp == VK_F5) { refresh_current_tab(); return 0; }
       if (wp == VK_ESCAPE) {
         if (overlay_ != OverlayMode::None) { OverlayMode prev = overlay_; overlay_ = OverlayMode::None; if (prev == OverlayMode::Queue) restore_or_reload_current_tab(); else invalidate(); return 0; }
         if (active_tab_ == MainTab::Podcast && !active_feed_id_.empty()) { active_feed_id_.clear(); podcast_unheard_only_ = false; apply_podcast_filter(); list_.set_scroll_y(podcast_feed_scroll_y_); return 0; }
@@ -1851,10 +1853,7 @@ void MainWindow::switch_tab(MainTab tab) {
       apply_podcast_filter();
       return;
     }
-    if (tab == MainTab::Library) {
-      rescan_library();
-      return;
-    }
+    refresh_current_tab();
     return;
   }
   tab_queries_[static_cast<size_t>(active_tab_)] = search_query_;
@@ -1922,6 +1921,20 @@ void MainWindow::reload_current_tab() {
     case MainTab::Radio: load_radios(); break;
     case MainTab::Mine: load_mine(); break;
   }
+}
+
+void MainWindow::refresh_current_tab() {
+  if (overlay_ != OverlayMode::None) return;
+  if (active_tab_ == MainTab::Library) {
+    rescan_library();
+    return;
+  }
+  if (active_tab_ == MainTab::Podcast && !active_feed_id_.empty()) {
+    for (const auto& f : feeds_) {
+      if (f.id == active_feed_id_) { load_podcast_episodes(f, false); return; }
+    }
+  }
+  reload_current_tab();
 }
 
 void MainWindow::load_discover() {

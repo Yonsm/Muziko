@@ -87,6 +87,7 @@ class MainWindow {
   void rescan_library();
   void restore_or_reload_current_tab();
   void reload_current_tab();
+  void refresh_current_tab();
   void load_discover();
   void sync_list_footer();
   void set_list_items(std::vector<TrackItem> items, bool reset_scroll = true) {
