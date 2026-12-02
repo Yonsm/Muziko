@@ -25,6 +25,7 @@ import android.text.TextWatcher
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsetsController
@@ -586,12 +587,18 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_ESCAPE -> { @Suppress("DEPRECATION") onBackPressed(); return true }
         }
         val meta = event?.metaState ?: 0
-        if ((meta and (KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK)) == 0 && currentFocus !is EditText) {
-            val shift = (meta and KeyEvent.META_SHIFT_MASK) != 0
+        val ctrl = (meta and KeyEvent.META_CTRL_MASK) != 0
+        val altOrMeta = (meta and (KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK)) != 0
+        val shift = (meta and KeyEvent.META_SHIFT_MASK) != 0
+        if (ctrl && !shift && !altOrMeta && (event?.repeatCount ?: 0) == 0 && keyCode == KeyEvent.KEYCODE_R) {
+            refreshCurrentTab(); return true
+        }
+        if (!ctrl && !altOrMeta && currentFocus !is EditText) {
             if (shift && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
                 seekByStep(if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1); return true
             }
             if (!shift && (event?.repeatCount ?: 0) == 0) when (keyCode) {
+                KeyEvent.KEYCODE_F5 -> { refreshCurrentTab(); return true }
                 KeyEvent.KEYCODE_SPACE -> { triggerPlayOrFallback(); return true }
                 KeyEvent.KEYCODE_F -> { eng?.currentTrack?.let { toggleFavorite(it) }; return true }
                 KeyEvent.KEYCODE_L -> { openNowPlaying(2); return true }
@@ -1748,6 +1755,46 @@ class PlayerActivity : Activity() {
                 val idx = pos - headerViewsCount
                 if (idx >= 0) onDataItemClick(idx)
             }
+            var pullStartY = -1f
+            var pullReady = false
+            val pullThreshold = dp(72).toFloat()
+            val maxPullShift = dp(32).toFloat()
+            setOnTouchListener { v, ev ->
+                val atTop = firstVisiblePosition == 0 && (childCount == 0 || getChildAt(0).top >= paddingTop)
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.animate().cancel()
+                        pullStartY = if (atTop) ev.rawY else -1f
+                        pullReady = false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (!atTop) {
+                            if (pullStartY >= 0f) { pullStartY = -1f; pullReady = false; v.translationY = 0f }
+                        } else if (pullStartY < 0f) {
+                            pullStartY = ev.rawY
+                        } else {
+                            val dy = ev.rawY - pullStartY
+                            if (dy > dp(8)) {
+                                v.translationY = ((dy - dp(8)) * 0.35f).coerceAtMost(maxPullShift)
+                                pullReady = dy >= pullThreshold
+                            } else if (v.translationY != 0f) {
+                                v.translationY = 0f
+                                pullReady = false
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        val fire = ev.actionMasked == MotionEvent.ACTION_UP && pullReady
+                        pullStartY = -1f; pullReady = false
+                        if (v.translationY != 0f) v.animate().translationY(0f).setDuration(160L).start()
+                        if (fire) {
+                            v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                            refreshCurrentTab()
+                        }
+                    }
+                }
+                false
+            }
             setOnScrollListener(object : AbsListView.OnScrollListener {
                 override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {
                     if (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) hideKeyboard()
@@ -2504,6 +2551,32 @@ class PlayerActivity : Activity() {
         }
     }
 
+    private fun refreshCurrentTab() {
+        when (activeTab) {
+            "library" -> if (connected) {
+                if (features.canWriteLibrary) rescanLocalLibrary() else loadLocalPage(reset = true)
+            }
+            "online" -> when {
+                onlineSearchMode && searchEt.text.isNotEmpty() -> performSearch()
+                activeBoardId.isNotEmpty() -> loadBoard(activeBoardId)
+                else -> ensureTabLoaded("online", force = true)
+            }
+            "podcast" -> when {
+                podcastInEpisodes && selectedPodcast != null -> enterPodcastChannel(selectedPodcast!!, autoPlay = false, openPage = true)
+                podcastSearchMode && searchEt.text.isNotEmpty() -> performSearch()
+                else -> ensureTabLoaded("podcast", force = true)
+            }
+            "radio" -> when {
+                radioSearchMode && searchEt.text.isNotEmpty() -> performSearch()
+                else -> ensureTabLoaded("radio", force = true)
+            }
+            "mine" -> {
+                refreshPersonalStateFromStore()
+                renderMineTab()
+            }
+        }
+    }
+
     private fun switchTab(tab: String) {
         hideKeyboard()
         activeDropdown?.dismiss()
@@ -2521,8 +2594,8 @@ class PlayerActivity : Activity() {
                 tabScrollPos.remove(tab)
             } else if (tab == "podcast" && podcastInEpisodes) {
                 leavePodcastChannel()
-            } else if (tab == "library" && connected) {
-                if (features.canWriteLibrary) rescanLocalLibrary() else loadLocalPage(reset = true)
+            } else {
+                refreshCurrentTab()
             }
             return
         }
