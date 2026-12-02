@@ -210,6 +210,7 @@ internal fun Activity.dialogHeader(
     th: MuzikoTheme,
     leading: View? = null,
     subtitle: String? = null,
+    centerView: View? = null,
     titleSizeSp: Float = 17.5f,
     bottomPadDp: Int = 8,
     onBack: (() -> Unit)? = null,
@@ -254,15 +255,22 @@ internal fun Activity.dialogHeader(
             if (onBack != null) circleBtn(MuzikoIcons.Kind.BACK, tr("返回", "Back"), 16, onBack) else View(this@dialogHeader),
             LinearLayout.LayoutParams(dp(38), dp(38))
         )
-        addView(TextView(this@dialogHeader).apply {
-            text = title
-            textSize = titleSizeSp
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(th.text)
-            gravity = Gravity.CENTER
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+        val centerSlot: View = if (centerView != null) {
+            FrameLayout(this@dialogHeader).apply {
+                addView(centerView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            }
+        } else {
+            TextView(this@dialogHeader).apply {
+                text = title
+                textSize = titleSizeSp
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(th.text)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+        }
+        addView(centerSlot, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
             leftMargin = dp(6); rightMargin = dp(6)
         })
     }
@@ -506,11 +514,11 @@ internal fun Activity.showInputDialog(
     }
     card.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
     val errTv = TextView(this).apply {
-        textSize = 12.5f; setTextColor(th.danger); visibility = View.GONE
-        setPadding(dp(2), 0, dp(2), dp(12))
+        textSize = 12f; setTextColor(th.danger); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+        gravity = Gravity.CENTER_VERTICAL
     }
-    card.addView(errTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     var submitted = false
+    var delayRunnable: Runnable? = null
     fun canSubmitText(raw: CharSequence?): Boolean {
         val v = raw?.toString().orEmpty()
         return (allowEmpty || v.isNotEmpty()) && (unchangedValue == null || v != unchangedValue)
@@ -519,7 +527,7 @@ internal fun Activity.showInputDialog(
     lateinit var cancelBtn: TextView
     fun syncOkState(raw: CharSequence?) {
         val text = raw?.toString().orEmpty()
-        val enabled = !busy && canSubmitText(text)
+        val enabled = canSubmitText(text)
         okBtn.isEnabled = enabled; okBtn.isFocusable = enabled; okBtn.alpha = if (enabled) 1f else 0.38f
         if (!busy) okBtn.text = confirmTextForInput?.invoke(text) ?: confirmText
     }
@@ -529,22 +537,27 @@ internal fun Activity.showInputDialog(
         if (!canSubmitText(v)) return
         if (onAsyncSubmit != null) {
             busy = true
-            errTv.visibility = View.GONE
-            input.isEnabled = false
-            cancelBtn.isEnabled = false; cancelBtn.alpha = 0.38f
-            okBtn.isEnabled = false; okBtn.alpha = 0.6f; okBtn.text = tr("连接中…", "Connecting…")
             dlgRef?.setCancelable(false)
+            delayRunnable?.let { errTv.removeCallbacks(it) }
+            val r = Runnable {
+                if (!busy) return@Runnable
+                errTv.setTextColor(th.text2)
+                errTv.text = if (v.trim().isEmpty()) tr("正在切回内置核心…", "Switching to built-in…") else tr("正在检查连接…", "Checking connection…")
+            }
+            delayRunnable = r
+            errTv.postDelayed(r, 150L)
             onAsyncSubmit(v) { err ->
+                delayRunnable?.let { errTv.removeCallbacks(it) }
+                delayRunnable = null
                 busy = false
                 if (dlgRef?.isShowing != true) return@onAsyncSubmit
                 if (err == null) {
                     submitted = true
                     dlgRef?.dismiss()
                 } else {
-                    input.isEnabled = true
-                    cancelBtn.isEnabled = true; cancelBtn.alpha = 1f
                     dlgRef?.setCancelable(true)
-                    errTv.text = err; errTv.visibility = View.VISIBLE
+                    errTv.setTextColor(th.danger)
+                    errTv.text = err
                     syncOkState(input.text)
                     input.requestFocus()
                 }
@@ -579,6 +592,9 @@ internal fun Activity.showInputDialog(
         }
     }
     val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+    if (onAsyncSubmit != null) {
+        foot.addView(errTv, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(10) })
+    }
     foot.addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
     foot.addView(okBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
     card.addView(foot)
@@ -587,10 +603,13 @@ internal fun Activity.showInputDialog(
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) { errTv.visibility = View.GONE; syncOkState(s) }
+            override fun afterTextChanged(s: Editable?) { if (!busy) { errTv.text = ""; syncOkState(s) } }
         })
     }
-    dlgRef = showCardDialog(card, maxWidthDp = 420, canceledOnTouchOutside = false, animate = false, initialFocus = input).also { dlg ->
+    dlgRef = showCardDialog(card, maxWidthDp = 420, canceledOnTouchOutside = false, animate = false, initialFocus = input, onDismiss = {
+        delayRunnable?.let { errTv.removeCallbacks(it) }
+        delayRunnable = null
+    }).also { dlg ->
         dlg.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         input.post {
