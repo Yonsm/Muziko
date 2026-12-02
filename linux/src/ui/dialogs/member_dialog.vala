@@ -7,6 +7,7 @@ namespace Muziko {
         private PlaybackController controller;
         private ServiceSummary summary;
         private MuzikoClient client;
+        private Gtk.HeaderBar header_bar;
         private Gtk.Label title_lbl;
         private Gtk.Box q_row;
         private Gtk.Box qual_bar;
@@ -57,7 +58,7 @@ namespace Muziko {
             });
 
             // 原生 GTK4 HeaderBar：居中标题 + 左上返回（子视图显示）+ 系统右上关闭
-            var header_bar = new Gtk.HeaderBar ();
+            header_bar = new Gtk.HeaderBar ();
             header_bar.show_title_buttons = true;
             title_lbl = new Gtk.Label ("会员登录");
             title_lbl.add_css_class ("title");
@@ -70,16 +71,9 @@ namespace Muziko {
             header_bar.pack_start (btn_back);
             set_titlebar (header_bar);
 
-            var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
-            root.margin_top = 16;
-            root.margin_bottom = 20;
-            root.margin_start = 22;
-            root.margin_end = 22;
-
             auth_tab_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             auth_tab_bar.add_css_class ("mz-seg-box");
             auth_tab_bar.halign = Gtk.Align.CENTER;
-            auth_tab_bar.visible = false;
             btn_tab_manual = new Gtk.Button.with_label ("凭据");
             btn_tab_manual.add_css_class ("mz-chip");
             btn_tab_manual.clicked.connect (() => { if (active_platform.length > 0 && !manual_box.visible) show_manual_view (active_platform); });
@@ -88,7 +82,12 @@ namespace Muziko {
             btn_tab_qr.clicked.connect (() => { if (active_platform.length > 0 && !qr_box.visible) show_qr_view (active_platform); });
             auth_tab_bar.append (btn_tab_manual);
             auth_tab_bar.append (btn_tab_qr);
-            root.append (auth_tab_bar);
+
+            var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
+            root.margin_top = 16;
+            root.margin_bottom = 20;
+            root.margin_start = 22;
+            root.margin_end = 22;
 
             list_hint = new Gtk.Label ("支持扫码或输入凭据登录各平台会员；凭据仅保存在本机");
             list_hint.xalign = 0.0f;
@@ -146,7 +145,7 @@ namespace Muziko {
             qr_box.halign = Gtk.Align.CENTER;
             qr_box.valign = Gtk.Align.CENTER;
             qr_picture = new Gtk.Picture ();
-            qr_picture.set_size_request (200, 200);
+            qr_picture.set_size_request (232, 232);
             qr_picture.halign = Gtk.Align.CENTER;
             qr_picture.can_shrink = true;
             qr_status = new Gtk.Label ("");
@@ -195,7 +194,7 @@ namespace Muziko {
             btns_box.append (btn_save);
             root.append (btns_box);
 
-            child = root;
+            child = wrap_dialog_with_toast (this, root, ctrl, 10);
             load_vips ();
         }
 
@@ -334,7 +333,8 @@ namespace Muziko {
         private void set_pane (string mode) {
             bool is_list = (mode == "list"), is_qr = (mode == "qr"), is_manual = (mode == "manual");
             var meta = active_platform.length > 0 ? summary.find_source_meta (active_platform) : null;
-            auth_tab_bar.visible = !is_list && meta != null && meta.supports_qr;
+            bool show_tabs = !is_list && meta != null && meta.supports_qr;
+            header_bar.title_widget = show_tabs ? (Gtk.Widget) auth_tab_bar : (Gtk.Widget) title_lbl;
             if (is_qr) { btn_tab_qr.add_css_class ("active"); btn_tab_manual.remove_css_class ("active"); }
             else { btn_tab_manual.add_css_class ("active"); btn_tab_qr.remove_css_class ("active"); }
             list_hint.visible = is_list;
@@ -389,7 +389,7 @@ namespace Muziko {
                             } catch (Error e) {}
                         }
                         qr_picture.opacity = 1.0;
-                        qr_status.label = "请使用对应的手机 App 扫描下方二维码并确认登录";
+                        qr_status.label = @"请使用 $(platform_display_name (platform)) 相关 App 扫描下方二维码并确认登录";
                         qr_poll_source = Timeout.add_seconds (2, () => {
                             if (!alive || qr_gen != my_gen || !qr_box.visible || qr_session_id.length == 0) {
                                 qr_poll_source = 0;
@@ -460,6 +460,7 @@ namespace Muziko {
             cookie_view.buffer.text = existing;
             var m = summary.find_source_meta (platform);
             active_login_url = (m != null) ? m.login_url : "";
+            btn_open_login.label = @"打开$(platform_display_name (platform)) ↗";
             btn_open_login.visible = active_login_url.length > 0;
             manual_hint.label = (m != null && m.manual_hint.length > 0)
                 ? m.manual_hint
