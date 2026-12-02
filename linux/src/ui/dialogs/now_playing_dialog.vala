@@ -19,6 +19,7 @@ namespace Muziko {
         private Gtk.Button btn_tab_queue;
         private bool is_narrow = false;
         private bool lyrics_in_cover = false;
+        private DialogToastHost toast_host;
         private ulong[] sig_ids = {};
 
         // 正在播放左栏控件
@@ -97,7 +98,12 @@ namespace Muziko {
             stack.add_named (build_now_playing_pane (), "np");
             stack.add_named (build_queue_pane (), "queue");
             sheet.append (stack);
-            append (sheet);
+            toast_host = new DialogToastHost (sheet, ctrl, 14);
+            toast_host.overlay.halign = Gtk.Align.CENTER;
+            toast_host.overlay.valign = Gtk.Align.CENTER;
+            toast_host.overlay.hexpand = true;
+            toast_host.overlay.vexpand = true;
+            append (toast_host.overlay);
 
             sig_ids = {
                 ctrl.track_changed.connect (sync_track),
@@ -112,6 +118,7 @@ namespace Muziko {
         }
 
         public override void dispose () {
+            toast_host.detach ();
             foreach (ulong id in sig_ids) {
                 if (id > 0) controller.disconnect (id);
             }
@@ -125,6 +132,7 @@ namespace Muziko {
         public void open_sheet (bool queue_mode, bool show_lyrics = false) {
             lyrics_in_cover = show_lyrics;
             visible = true;
+            toast_host.set_active (true);
             switch_mode (queue_mode);
             sync_track ();
             sync_state ();
@@ -136,7 +144,7 @@ namespace Muziko {
             apply_responsive_np ();
         }
 
-        public void close_sheet () { visible = false; }
+        public void close_sheet () { toast_host.set_active (false); visible = false; }
 
         public void set_layout_width (int w, int h) {
             if (w <= 0) return;

@@ -1062,6 +1062,7 @@ namespace Muziko {
         }
 
         private void show_toast (string msg, bool is_error) {
+            if (msg.length == 0 || DialogToastHost.has_active_host ()) return;
             toast_lbl.label = msg;
             if (is_error) toast_lbl.add_css_class ("error");
             else toast_lbl.remove_css_class ("error");
