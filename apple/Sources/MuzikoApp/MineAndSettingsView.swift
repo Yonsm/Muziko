@@ -370,6 +370,10 @@ public struct AppleVIPSheet: View {
     @State private var isSaving: Bool = false
     @State private var webManualReadTick: Int = 0
     @FocusState private var isCookieFocused: Bool
+    #if os(macOS)
+    @State private var headerHeight: CGFloat = 68
+    @State private var listHeight: CGFloat = 400
+    #endif
 
     public init(onClose: @escaping () -> Void) {
         self.onClose = onClose
@@ -496,23 +500,31 @@ public struct AppleVIPSheet: View {
 
     public var body: some View {
         let vipMap = Dictionary(uniqueKeysWithValues: state.vips.map { ($0.platform, $0) })
+        let subMeta = subViewPlatform.flatMap { metaFor($0) }
+        let subTabs = subMeta.map { authTabs(for: $0) } ?? []
         VStack(spacing: 0) {
             MuzikoModalHeader(
-                title: modalTitle,
                 pal: pal,
                 onBack: subView == .list ? nil : { switchSubView(.list) },
-                onClose: {
-                    stopQrPoll()
-                    onClose()
+                onClose: { stopQrPoll(); onClose() }
+            ) {
+                if let meta = subMeta, subTabs.count > 1 {
+                    authTabBar(meta: meta, tabs: subTabs)
+                } else {
+                    Text(modalTitle)
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(pal.text)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
                 }
-            )
-            .padding(.horizontal, 22)
-            .padding(.top, 18)
-            .padding(.bottom, 12)
-
-            if let pid = subViewPlatform, let meta = metaFor(pid) {
-                authTabBar(meta: meta)
             }
+            .padding(.horizontal, isCompactWidth ? 16 : 22)
+            .padding(.top, isWebSubView ? 10 : 18)
+            .padding(.bottom, isWebSubView ? 8 : 12)
+            #if os(macOS)
+            .muzikoMeasureHeight($headerHeight)
+            #endif
+            .zIndex(10)
 
             ZStack(alignment: .top) {
                 Group {
@@ -551,8 +563,13 @@ public struct AppleVIPSheet: View {
         .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 440, idealHeight: 480)
+        .muzikoSheetFrame(idealWidth: 500, idealHeight: ceil(headerHeight + max(listHeight, 400)))
         #endif
+    }
+
+    private var isWebSubView: Bool {
+        if case .web = subView { return true }
+        return false
     }
 
     @ViewBuilder
@@ -560,9 +577,9 @@ public struct AppleVIPSheet: View {
         VStack(spacing: 10) {
             Group {
                 #if os(iOS)
-                Text(tr("请使用另一台手机的对应 App 扫码登录", "Scan with the platform app on another phone"))
+                Text(tr("请使用另一台手机的 \(meta.name) 相关 App 扫码登录", "Scan with the \(meta.name) app on another phone"))
                 #else
-                Text(tr("请使用对应的手机 App 扫描下方二维码并确认登录", "Scan the QR code below with the corresponding mobile app and confirm sign-in"))
+                Text(tr("请使用 \(meta.name) 相关 App 扫描下方二维码并确认登录", "Scan the QR code with the \(meta.name) app and confirm"))
                 #endif
             }
             .font(.system(size: 13))
@@ -570,19 +587,25 @@ public struct AppleVIPSheet: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
 
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.white)
-                    .frame(width: 188, height: 188)
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
-                if let data = qrImageData, !data.isEmpty {
-                    qrImageView(data)
-                        .frame(width: 172, height: 172)
-                        .opacity(qrRefreshing ? 0.35 : 1)
-                } else {
-                    ProgressView()
+            GeometryReader { geo in
+                let cardSize = min(256, max(160, floor(min(geo.size.width, geo.size.height))))
+                let imgSize = cardSize - 24
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.white)
+                        .frame(width: cardSize, height: cardSize)
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
+                    if let data = qrImageData, !data.isEmpty {
+                        qrImageView(data)
+                            .frame(width: imgSize, height: imgSize)
+                            .opacity(qrRefreshing ? 0.35 : 1)
+                    } else {
+                        ProgressView()
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(minHeight: 160, maxHeight: 268)
 
             if qrFailed {
                 Label(qrStatusText, systemImage: "exclamationmark.triangle.fill")
@@ -607,15 +630,18 @@ public struct AppleVIPSheet: View {
                     startQrLogin(for: meta)
                 }
             }
+            .padding(.top, 4)
         }
         .padding(.horizontal, 22)
         .padding(.bottom, 20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     #if os(iOS)
     @ViewBuilder
     private func webSubView(meta: SourceMeta) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 0) {
+            Rectangle().fill(pal.line).frame(height: 0.5)
             PlatformWebLoginView(
                 meta: meta,
                 manualReadTick: webManualReadTick,
@@ -629,18 +655,16 @@ public struct AppleVIPSheet: View {
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.line, lineWidth: 1))
-
+            Rectangle().fill(pal.line).frame(height: 0.5)
             HStack {
                 Spacer()
                 MuzikoBtn(tr("我已登录", "Read Cookie"), pal: pal, variant: .primary, size: .md) {
                     webManualReadTick += 1
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
-        .padding(.horizontal, 18)
-        .padding(.bottom, 16)
     }
     #endif
 
@@ -685,7 +709,7 @@ public struct AppleVIPSheet: View {
                     .focused($isCookieFocused)
             }
             #if os(macOS)
-            .frame(minHeight: 100, maxHeight: .infinity)
+            .frame(minHeight: 110, maxHeight: .infinity)
             #else
             .frame(height: 140)
             #endif
@@ -696,7 +720,7 @@ public struct AppleVIPSheet: View {
             HStack(alignment: .center, spacing: 8) {
                 #if !os(tvOS)
                 if let url = URL(string: meta.loginUrl), !meta.loginUrl.isEmpty {
-                    MuzikoBtn(tr("打开登录页 ↗", "Open login ↗"), pal: pal, variant: .secondary, size: .md) {
+                    MuzikoBtn(tr("打开\(meta.name) ↗", "Open \(meta.name) ↗"), pal: pal, variant: .secondary, size: .md) {
                         openURL(url)
                     }
                 }
@@ -783,48 +807,48 @@ public struct AppleVIPSheet: View {
         }
         .padding(.horizontal, 22)
         .padding(.bottom, 20)
+        #if os(macOS)
+        .muzikoMeasureHeight($listHeight)
+        #endif
 
         ScrollView(.vertical, showsIndicators: false) { bodyContent }
     }
 
-    @ViewBuilder
-    private func authTabBar(meta: SourceMeta) -> some View {
-        let tabs: [(title: String, target: SubView)] = {
-            var items: [(String, SubView)] = [(tr("凭据", "Cookie"), .manual(meta.id))]
-            #if os(iOS)
-            if meta.supportsWebLogin { items.append((tr("登录", "Web"), .web(meta.id))) }
-            #endif
-            if meta.supportsQr { items.append((tr("扫码", "QR"), .qr(meta.id))) }
-            return items
-        }()
-        if tabs.count > 1 {
-            HStack(spacing: 4) {
-                ForEach(Array(tabs.enumerated()), id: \.offset) { _, item in
-                    let active = (subView == item.target)
-                    Button {
-                        guard !active else { return }
-                        if case .qr = item.target { startQrLogin(for: meta) } else { switchSubView(item.target) }
-                    } label: {
-                        Text(item.title)
-                            .font(.system(size: 13, weight: active ? .semibold : .medium))
-                            .lineLimit(1)
-                            .foregroundStyle(active ? pal.text : pal.text2)
-                            .padding(.horizontal, 18).frame(height: 30)
-                            .background(active ? pal.card : Color.clear, in: Capsule())
-                            .shadow(color: active ? pal.shadowColor : .clear, radius: 4, y: 1)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.muzikoPlain)
-                    #if os(macOS)
-                    .focusEffectDisabled()
-                    #endif
+    private func authTabs(for meta: SourceMeta) -> [(title: String, target: SubView)] {
+        var items: [(String, SubView)] = [(tr("凭据", "Cookie"), .manual(meta.id))]
+        #if os(iOS)
+        if meta.supportsWebLogin { items.append((tr("登录", "Web"), .web(meta.id))) }
+        #endif
+        if meta.supportsQr { items.append((tr("扫码", "QR"), .qr(meta.id))) }
+        return items
+    }
+
+    private func authTabBar(meta: SourceMeta, tabs: [(title: String, target: SubView)]) -> some View {
+        HStack(spacing: 4) {
+            ForEach(Array(tabs.enumerated()), id: \.offset) { _, item in
+                let active = (subView == item.target)
+                Button {
+                    guard !active else { return }
+                    if case .qr = item.target { startQrLogin(for: meta) } else { switchSubView(item.target) }
+                } label: {
+                    Text(item.title)
+                        .font(.system(size: 13, weight: active ? .semibold : .medium))
+                        .lineLimit(1)
+                        .foregroundStyle(active ? pal.text : pal.text2)
+                        .padding(.horizontal, 16).frame(height: 30)
+                        .background(active ? pal.card : Color.clear, in: Capsule())
+                        .shadow(color: active ? pal.shadowColor : .clear, radius: 4, y: 1)
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.muzikoPlain)
+                #if os(macOS)
+                .focusEffectDisabled()
+                #endif
             }
-            .padding(3)
-            .background(pal.line, in: Capsule())
-            .padding(.bottom, 12)
-            .transaction { $0.animation = nil }
         }
+        .padding(3)
+        .background(pal.line, in: Capsule())
+        .transaction { $0.animation = nil }
     }
 
     @ViewBuilder
