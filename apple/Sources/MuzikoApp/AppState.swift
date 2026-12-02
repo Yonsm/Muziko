@@ -636,16 +636,30 @@ public final class AppState: ObservableObject {
         }
     }
 
-    private func applySourcesReload(_ feat: ServerFeatures) async {
+    private func applySourcesReload(_ feat: ServerFeatures) async -> String {
+        let prev = features
         self.features = feat
         Self.cacheFeatures(feat)
         resetRemoteTabCaches()
         loadedTabs.remove("online"); loadedTabs.remove("podcast"); loadedTabs.remove("radio")
         normalizeActiveSources(for: feat)
+        var targetTab = ""
+        for tab in feat.sources {
+            let added = tab == "online" ? feat.onlineSources.first { !prev.onlineSources.contains($0) }
+                : tab == "podcast" ? feat.podcastSources.first { !prev.podcastSources.contains($0) }
+                : tab == "radio" ? feat.radioSources.first { !prev.radioSources.contains($0) } : nil
+            guard let id = added else { continue }
+            if tab == "online" { setOnlineSource(id) }
+            else if tab == "podcast" { podcastSource = id; userStore.podcastSource = id }
+            else { radioSource = id; userStore.radioSource = id }
+            targetTab = tab
+            break
+        }
         if let fetchedVips = try? await client.fetchVips() {
             vips = fetchedVips
         }
         showToast(tr("音源配置已更新", "Sources updated"))
+        return targetTab
     }
 
     private func isTabEnabled(_ tab: String, in feat: ServerFeatures) -> Bool {
@@ -724,10 +738,10 @@ public final class AppState: ObservableObject {
     }
 
     @discardableResult
-    public func loadLocalPage(reset: Bool, dir: String? = nil, query: String? = nil) async -> Bool {
+    public func loadLocalPage(reset: Bool, dir: String? = nil, query: String? = nil) async -> String? {
         if let dir { selectedLocalDir = dir }
         if let query { localQuery = query }
-        if !reset && (localLoadingMore || localRawOffset >= localTotal) { return false }
+        if !reset && (localLoadingMore || localRawOffset >= localTotal) { return nil }
 
         localQuerySeq += 1
         let seq = localQuerySeq
@@ -746,12 +760,11 @@ public final class AppState: ObservableObject {
                 limit: localPageSize,
                 includeDirs: needDirs
             )
-            guard seq == localQuerySeq, !Task.isCancelled else { return false }
+            guard seq == localQuerySeq, !Task.isCancelled else { return nil }
             localLoadingMore = false
             if let health = res.health {
                 localQuery = ""
-                await applySourcesReload(health)
-                return true
+                return await applySourcesReload(health)
             }
             syncLocalScanning(res.scanning)
             if localTotal != res.total { localTotal = res.total }
@@ -770,15 +783,15 @@ public final class AppState: ObservableObject {
                 if res.tracks.isEmpty { localTotal = localRawOffset }
             }
             if res.scanning { scheduleLocalRefresh() }
-            return false
+            return nil
         } catch {
-            guard seq == localQuerySeq, !Task.isCancelled else { return false }
+            guard seq == localQuerySeq, !Task.isCancelled else { return nil }
             localLoadingMore = false
             syncLocalScanning(false)
             localError = error.localizedDescription
             noteRemoteError(error)
             if !localTracks.isEmpty { showToast(error.localizedDescription, isError: true) }
-            return false
+            return nil
         }
     }
 

@@ -244,7 +244,7 @@ extension MainShellView {
                     maxPopoverHeight: popMaxH,
                     onSubmit: {
                         dismissKeyboard()
-                        Task { if await state.loadLocalPage(reset: true, query: localQueryInput) { localQueryInput = "" } }
+                        Task { if let tab = await state.loadLocalPage(reset: true, query: localQueryInput) { localQueryInput = ""; if let t = MuzikoTab(rawValue: tab) { selectedTab = t } } }
                     },
                     onClear: {
                         localQueryInput = ""
@@ -254,7 +254,7 @@ extension MainShellView {
 
                 webAccentButton(tr("搜索", "Search")) {
                     dismissKeyboard()
-                    Task { if await state.loadLocalPage(reset: true, query: localQueryInput) { localQueryInput = "" } }
+                    Task { if let tab = await state.loadLocalPage(reset: true, query: localQueryInput) { localQueryInput = ""; if let t = MuzikoTab(rawValue: tab) { selectedTab = t } } }
                 }
             }
 

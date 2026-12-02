@@ -805,7 +805,7 @@ private struct LocalLibraryView: View {
         .background(pal.bg.ignoresSafeArea())
         .searchable(text: $query, prompt: tr("歌曲、歌手或音源", "Song, artist, or source"))
         .onSubmit(of: .search) {
-            Task { if await state.loadLocalPage(reset: true, query: query) { query = "" } }
+            Task { if await state.loadLocalPage(reset: true, query: query) != nil { query = "" } }
         }
         .onValueChange(of: query) { newValue in
             if newValue.isEmpty && !state.localQuery.isEmpty {
