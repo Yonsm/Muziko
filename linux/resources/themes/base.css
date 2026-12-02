@@ -147,6 +147,13 @@ window.muziko-window {
   min-height: 40px;
 }
 
+.mz-seg-box .mz-chip {
+  min-height: 30px;
+  font-size: 14px;
+  border: none;
+  background-color: transparent;
+}
+
 .mz-chip:hover {
   background-color: @mz_card_hover;
   border-color: @mz_line_strong;

@@ -188,8 +188,8 @@ namespace Muziko {
             }
         }
 
-        private Gtk.Box build_top_bar () {
-            var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
+        private Gtk.CenterBox build_top_bar () {
+            var bar = new Gtk.CenterBox ();
             bar.margin_top = 12;
             bar.margin_bottom = 4;
             bar.margin_start = 20;
@@ -208,18 +208,14 @@ namespace Muziko {
 
             seg.append (btn_tab_np);
             seg.append (btn_tab_queue);
-            bar.append (seg);
-
-            var spacer = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
-            spacer.hexpand = true;
-            bar.append (spacer);
+            bar.center_widget = seg;
 
             var btn_close = new Gtk.Button.from_icon_name ("mz-close-symbolic");
             btn_close.add_css_class ("mz-icon-btn");
             btn_close.add_css_class ("mz-modal-close");
             btn_close.tooltip_text = "关闭 (Esc)";
             btn_close.clicked.connect (close_sheet);
-            bar.append (btn_close);
+            bar.end_widget = btn_close;
 
             return bar;
         }
