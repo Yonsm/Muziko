@@ -16,6 +16,9 @@ public struct SettingsView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var containerWidth: CGFloat = 0
+    #elseif os(macOS)
+    @State private var headerHeight: CGFloat = 70
+    @State private var contentHeight: CGFloat = 700
     #endif
     @State private var showSwitchCoreSheet: Bool = false
     @State private var showClearDataConfirm: Bool = false
@@ -93,6 +96,17 @@ public struct SettingsView: View {
                 .padding(.horizontal, hPad)
                 .padding(.top, 18)
                 .padding(.bottom, 14)
+                #if os(macOS)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear
+                            .onAppear { headerHeight = geo.size.height }
+                            .onValueChange(of: geo.size.height) { h in
+                                if abs(h - headerHeight) > 0.5 { headerHeight = h }
+                            }
+                    }
+                )
+                #endif
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
@@ -106,6 +120,17 @@ public struct SettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, hPad)
                 .padding(.bottom, 22)
+                #if os(macOS)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear
+                            .onAppear { contentHeight = geo.size.height }
+                            .onValueChange(of: geo.size.height) { h in
+                                if abs(h - contentHeight) > 0.5 { contentHeight = h }
+                            }
+                    }
+                )
+                #endif
             }
             #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
@@ -124,6 +149,7 @@ public struct SettingsView: View {
         )
         #endif
         #if os(macOS)
+        .muzikoSheetFrame(idealWidth: 600, idealHeight: ceil(headerHeight + contentHeight))
         .background(pal.card)
         #else
         .background(pal.card.ignoresSafeArea())
@@ -488,9 +514,12 @@ public struct SettingsView: View {
 }
 
 /// 统一风格的切换核心服务弹窗（支持直连远程服务、带账密地址、连接状态反馈与行内报错，留空即切回内置核心）。
-private struct SwitchRemoteCoreSheet: View {
+struct SwitchRemoteCoreSheet: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var colorScheme
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
 
     let onSuccess: () -> Void
     let onClose: () -> Void
@@ -514,16 +543,12 @@ private struct SwitchRemoteCoreSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(tr("切换核心服务", "Switch Core Service"))
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(pal.text)
-                Spacer()
-                MuzikoModalCloseButton(pal: pal, action: {
-                    if !isConnecting { onClose() }
-                })
-                .disabled(isConnecting)
-            }
+            MuzikoModalHeader(
+                title: tr("切换核心服务", "Switch Core Service"),
+                pal: pal,
+                closeDisabled: isConnecting,
+                onClose: { if !isConnecting { onClose() } }
+            )
 
             Text(tr("输入远程服务地址；留空切回内置核心", "Enter remote server URL; leave blank for built-in core"))
                 .font(.system(size: 13))
@@ -600,7 +625,7 @@ private struct SwitchRemoteCoreSheet: View {
                     .disabled(isConnecting)
             }
             #if os(iOS)
-            if UIDevice.current.userInterfaceIdiom != .pad {
+            if horizontalSizeClass != .regular {
                 Spacer(minLength: 0)
             }
             #endif

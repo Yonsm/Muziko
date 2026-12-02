@@ -484,16 +484,15 @@ public struct AppleVIPSheet: View {
     public var body: some View {
         let vipMap = Dictionary(uniqueKeysWithValues: state.vips.map { ($0.platform, $0) })
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Text(modalTitle)
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(pal.text)
-                Spacer(minLength: 8)
-                MuzikoModalCloseButton(pal: pal) {
+            MuzikoModalHeader(
+                title: modalTitle,
+                pal: pal,
+                onBack: subView == .list ? nil : { switchSubView(.list) },
+                onClose: {
                     stopQrPoll()
                     onClose()
                 }
-            }
+            )
             .padding(.horizontal, 22)
             .padding(.top, 18)
             .padding(.bottom, 14)
@@ -579,12 +578,9 @@ public struct AppleVIPSheet: View {
                 MuzikoBtn(tr("刷新二维码", "Refresh QR"), pal: pal, variant: .secondary, size: .md) {
                     startQrLogin(for: meta)
                 }
+                Spacer(minLength: 4)
                 MuzikoBtn(tr("输入凭据", "Input"), pal: pal, variant: .secondary, size: .md) {
                     switchSubView(.manual(meta.id))
-                }
-                Spacer(minLength: 4)
-                MuzikoBtn(tr("返回", "Back"), pal: pal, variant: .secondary, size: .md) {
-                    switchSubView(.list)
                 }
             }
         }
@@ -617,9 +613,6 @@ public struct AppleVIPSheet: View {
                     switchSubView(.manual(meta.id))
                 }
                 Spacer(minLength: 6)
-                MuzikoBtn(tr("返回", "Back"), pal: pal, variant: .secondary, size: .md) {
-                    switchSubView(.list)
-                }
                 MuzikoBtn(tr("我已登录", "Read Cookie"), pal: pal, variant: .primary, size: .md) {
                     webManualReadTick += 1
                 }
@@ -661,15 +654,12 @@ public struct AppleVIPSheet: View {
                 HStack(alignment: .center, spacing: 8) {
                     #if !os(tvOS)
                     if let url = URL(string: meta.loginUrl), !meta.loginUrl.isEmpty {
-                        MuzikoBtn(tr("打开登录页 ↗", "Open login ↗"), pal: pal, variant: .secondary, size: .md, active: true) {
+                        MuzikoBtn(tr("打开登录页 ↗", "Open login ↗"), pal: pal, variant: .secondary, size: .md) {
                             openURL(url)
                         }
                     }
                     #endif
                     Spacer(minLength: 4)
-                    MuzikoBtn(tr("返回", "Back"), pal: pal, variant: .secondary, size: .md) {
-                        switchSubView(.list)
-                    }
                     MuzikoBtn(isSaving ? tr("保存中...", "Saving...") : tr("保存并生效", "Save and apply"), pal: pal, variant: .primary, size: .md) {
                         let raw = cookieInput
                         guard !raw.isEmpty else { return }

@@ -20,7 +20,8 @@ public struct NowPlayingSheetView: View {
     @State private var showLyricsInCover: Bool
     @State private var isDraggingSlider: Bool = false
     @State private var dragTime: TimeInterval = 0
-    @State private var showAddToPlaylist: Bool = false
+    @State private var addToPlaylistTrack: TrackItem? = nil
+    @State private var trackInfoTarget: TrackItem? = nil
     @State private var deletingTrack: TrackItem? = nil
     @State private var lrcPauseAutoUntil: Date = .distantPast
     @State private var hoveredLyricID: Int? = nil
@@ -103,11 +104,22 @@ public struct NowPlayingSheetView: View {
         }
         .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true) }
         .animation(.easeInOut(duration: 0.2), value: state.toastMessage)
-        .sheet(isPresented: $showAddToPlaylist) {
-            if let track = player.currentTrack {
-                AddToPlaylistModal(pal: pal, track: track, onClose: { showAddToPlaylist = false })
-                    .environmentObject(state)
-            }
+        .sheet(item: $addToPlaylistTrack) { track in
+            AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
+                .environmentObject(state)
+        }
+        .sheet(item: $trackInfoTarget) { track in
+            TrackInfoSheet(
+                pal: pal,
+                track: track,
+                playbackURL: player.currentTrack?.key == track.key ? player.currentPlaybackURL : "",
+                isProxied: player.currentTrack?.key == track.key && player.isProxied,
+                quality: player.currentTrack?.key == track.key ? player.audioQuality : nil,
+                onCopy: { state.showToast(tr("已复制", "Copied")) },
+                onClose: { trackInfoTarget = nil }
+            )
+            .preferredColorScheme(state.resolvedPreferredColorScheme)
+            .tint(pal.accent)
         }
         .alert(tr("删除曲目", "Delete Track"), isPresented: Binding(get: { deletingTrack != nil }, set: { if !$0 { deletingTrack = nil } }), presenting: deletingTrack) { track in
             Button(tr("取消", "Cancel"), role: .cancel) {}
@@ -172,7 +184,7 @@ public struct NowPlayingSheetView: View {
         let heightReserve: CGFloat = isNarrow ? 340 : 380
         #else
         let showVol = false
-        let heightReserve: CGFloat = 340
+        let heightReserve: CGFloat = size.height < 700 ? 305 : 340
         #endif
         let canLyric = player.currentTrack?.supportsLyrics ?? false
         let toggleLyrics: (() -> Void)? = canLyric ? { withAnimation(.easeInOut(duration: 0.16)) { showLyricsInCover.toggle() } } : nil
@@ -190,17 +202,38 @@ public struct NowPlayingSheetView: View {
             .padding(.bottom, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if !isNarrow {
-            let wideCover = min(276, max(160, size.height - heightReserve))
-            HStack(alignment: .center, spacing: 36) {
+            let wideCover = min(276, max(148, size.height - heightReserve))
+            let wideFallback = HStack(alignment: .center, spacing: 28) {
                 npLeftColumn(coverSize: wideCover, showVolume: showVol, lyricsInCover: false)
-                    .frame(width: 340)
+                    .frame(width: min(340, max(270, size.width * 0.44)))
                 lyricsPanel(centered: false)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 24)
             .padding(.top, 8)
             .padding(.bottom, 18)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            #if os(iOS) && compiler(>=6.4)
+            if #available(iOS 27.1, *) {
+                ArrangementView {
+                    npLeftColumn(coverSize: wideCover, showVolume: showVol, lyricsInCover: false)
+                        .frame(maxWidth: 360, maxHeight: .infinity)
+                        .padding(.horizontal, 16)
+                } secondary: {
+                    lyricsPanel(centered: false)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, 12)
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                wideFallback
+            }
+            #else
+            wideFallback
+            #endif
         } else {
             let coverSide = min(304, size.width * 0.76, max(120, size.height - heightReserve))
             npLeftColumn(
@@ -350,6 +383,14 @@ public struct NowPlayingSheetView: View {
                     .help(tr("从曲库删除", "Delete from library"))
                     #endif
                 }
+
+                MuzikoIconBtn("info.circle", pal: pal, size: 38, iconSize: 16, tint: pal.text3) {
+                    if let track { trackInfoTarget = track }
+                }
+                .disabled(track == nil)
+                #if os(macOS)
+                .help(tr("曲目详情与链接", "Track Info & Links"))
+                #endif
 
                 MuzikoIconBtn(isFav ? "heart.fill" : "heart", pal: pal, size: 38, iconSize: 17, active: isFav, tint: pal.text3) {
                     if let track { Task { await state.toggleFavorite(track) } }
@@ -568,8 +609,8 @@ public struct NowPlayingSheetView: View {
                 disabled: player.currentTrack == nil,
                 helpText: tr("添加到自定义歌单", "Add to playlist")
             ) {
-                if player.currentTrack != nil {
-                    showAddToPlaylist = true
+                if let cur = player.currentTrack {
+                    addToPlaylistTrack = cur
                 } else {
                     state.showToast(tr("当前未在播放", "Not playing"))
                 }
@@ -1018,6 +1059,18 @@ public struct NowPlayingSheetView: View {
                     player.playIndex(idx)
                 }
             }
+            #if !os(tvOS)
+            .contextMenu {
+                TrackContextMenu(
+                    track: item,
+                    onPlay: { player.playIndex(idx) },
+                    onShowAddToPlaylist: { addToPlaylistTrack = item },
+                    onShowTrackInfo: { trackInfoTarget = item },
+                    destructiveTitle: tr("移出队列", "Remove"),
+                    onDestructive: { player.removeFromQueue(at: idx) }
+                )
+            }
+            #endif
 
         row
     }
@@ -1095,10 +1148,111 @@ private struct LyricScrollPauseModifier: ViewModifier {
     }
 }
 
+#if !os(tvOS)
+struct TrackContextMenu: View {
+    @EnvironmentObject private var state: AppState
+    let track: TrackItem
+    let onPlay: () -> Void
+    var onPlayNext: (() -> Void)? = nil
+    let onShowAddToPlaylist: () -> Void
+    let onShowTrackInfo: () -> Void
+    var destructiveTitle: String? = nil
+    var onDestructive: (() -> Void)? = nil
+
+    var body: some View {
+        let isFav = state.isFavorite(track)
+        let favLabel = track.kind == "podcast" ? tr("收藏节目", "Favorite") : (track.kind == "radio" ? tr("收藏电台", "Favorite") : tr("收藏歌曲", "Favorite"))
+        Button(action: onPlay) {
+            Label(tr("立即播放", "Play Now"), systemImage: "play.fill")
+        }
+        if let onPlayNext {
+            Button(action: onPlayNext) {
+                Label(tr("下一首播", "Play Next"), systemImage: "text.insert")
+            }
+        }
+        Button {
+            Task { await state.toggleFavorite(track) }
+        } label: {
+            Label(isFav ? tr("取消收藏", "Unfavorite") : favLabel, systemImage: isFav ? "heart.slash" : "heart")
+        }
+        if state.playlists.isEmpty {
+            Button(action: onShowAddToPlaylist) {
+                Label(tr("加入歌单", "Playlist"), systemImage: "text.badge.plus")
+            }
+        } else {
+            Menu {
+                ForEach(state.playlists) { pl in
+                    Button(pl.name) {
+                        Task { await state.addToPlaylist(playlistID: pl.id, track: track) }
+                    }
+                }
+                Divider()
+                Button(action: onShowAddToPlaylist) {
+                    Label(tr("新建歌单", "New Playlist"), systemImage: "plus")
+                }
+            } label: {
+                Label(tr("加入歌单", "Playlist"), systemImage: "text.badge.plus")
+            }
+        }
+        if state.features.canWriteLibrary && track.isDownloadable {
+            Button {
+                state.enqueueDownloads([track])
+            } label: {
+                Label(tr("下载歌曲", "Download"), systemImage: "arrow.down.to.line")
+            }
+        }
+        Divider()
+        Button {
+            let text = track.artist.isEmpty ? track.title : "\(track.title) - \(track.artist)"
+            #if os(macOS)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            #elseif os(iOS)
+            UIPasteboard.general.string = text
+            #endif
+            state.showToast(tr("已复制", "Copied"))
+        } label: {
+            Label(tr("复制信息", "Copy Info"), systemImage: "doc.on.doc")
+        }
+        Button(action: onShowTrackInfo) {
+            Label(tr("曲目详情", "Track Info"), systemImage: "info.circle")
+        }
+        #if os(macOS)
+        if let url = resolvedLocalURL, FileManager.default.fileExists(atPath: url.path) {
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } label: {
+                Label(tr("访达显示", "In Finder"), systemImage: "folder")
+            }
+        }
+        #endif
+        if let destructiveTitle, let onDestructive {
+            Divider()
+            Button(role: .destructive, action: onDestructive) {
+                Label(destructiveTitle, systemImage: "trash")
+            }
+        }
+    }
+
+    #if os(macOS)
+    private var resolvedLocalURL: URL? {
+        if track.key.hasPrefix("localfile:") {
+            return URL(fileURLWithPath: String(track.key.dropFirst(10)))
+        }
+        guard !track.localFile.isEmpty, !state.config.localMusicDir.isEmpty else { return nil }
+        return URL(fileURLWithPath: state.config.localMusicDir).appendingPathComponent(track.localFile)
+    }
+    #endif
+}
+#endif
+
 // MARK: - Add To Playlist Modal (Web #playlistModal add-mode counterpart)
 
 struct AddToPlaylistModal: View {
     @EnvironmentObject private var state: AppState
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
 
     let pal: WebPalette
     let track: TrackItem
@@ -1110,13 +1264,7 @@ struct AddToPlaylistModal: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(tr("加入歌单", "Add to Playlist"))
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(pal.text)
-                Spacer()
-                MuzikoModalCloseButton(pal: pal, action: onClose)
-            }
+            MuzikoModalHeader(title: tr("加入歌单", "Add to Playlist"), pal: pal, onClose: onClose)
 
             Text(state.playlists.isEmpty
                  ? tr("输入新歌单名称，创建并将「\(track.title)」加入", "Enter a playlist name to create and add \"\(track.title)\"")
@@ -1187,7 +1335,7 @@ struct AddToPlaylistModal: View {
                     .disabled(!canCreate)
             }
             #if os(iOS)
-            if UIDevice.current.userInterfaceIdiom != .pad {
+            if horizontalSizeClass != .regular {
                 Spacer(minLength: 0)
             }
             #endif
@@ -1253,3 +1401,144 @@ private struct iOSAirPlayRoutePicker: UIViewRepresentable {
     }
 }
 #endif
+
+struct TrackInfoSheet: View {
+    let pal: WebPalette
+    let track: TrackItem
+    var playbackURL: String = ""
+    var isProxied: Bool = false
+    var quality: AudioQuality? = nil
+    let onCopy: () -> Void
+    let onClose: () -> Void
+
+    @State private var resolvedOriginURL: String = ""
+
+    private var rows: [(label: String, value: String, copyable: Bool, middleTruncate: Bool)] {
+        var out: [(String, String, Bool, Bool)] = [(tr("曲目标题", "Title"), track.title, true, false)]
+        if !track.artist.isEmpty { out.append((tr("歌手频道", "Artist"), track.artist, true, false)) }
+        if !track.album.isEmpty { out.append((tr("所属专辑", "Album"), track.album, true, false)) }
+        let kindLabel: String = {
+            switch track.kind {
+            case "library": return tr("曲库", "Library")
+            case "online": return tr("发现", "Discover")
+            case "podcast": return tr("播客", "Podcast")
+            case "radio": return tr("电台", "Radio")
+            default: return track.kind
+            }
+        }()
+        let srcLabel = track.source.isEmpty ? "" : "\(TrackItem.providerName(track.source)) (\(track.source))"
+        out.append((tr("来源类型", "Source"), srcLabel.isEmpty ? kindLabel : "\(kindLabel) · \(srcLabel)", false, false))
+        if !track.rid.isEmpty { out.append((tr("曲目编号", "Item ID"), track.rid, true, false)) }
+        if !track.dir.isEmpty { out.append((tr("曲库目录", "Folder"), track.dir, true, true)) }
+        if !track.vipTag.isEmpty { out.append((tr("会员标识", "Access"), track.vipTag, false, false)) }
+        var tech: [String] = []
+        if let quality, track.kind == "online" { tech.append(quality.label) }
+        if !track.codec.isEmpty { tech.append(track.codec.uppercased()) }
+        if track.bitrate > 0 { tech.append("\(track.bitrate) kbps") }
+        if isProxied { tech.append(tr("代理", "Proxy")) }
+        if !tech.isEmpty { out.append((tr("音频参数", "Audio"), tech.joined(separator: " · "), false, false)) }
+        if !track.duration.isEmpty { out.append((tr("曲目时长", "Length"), track.duration, false, false)) }
+        if !track.pubDate.isEmpty { out.append((tr("发布时间", "Date"), track.pubDate, false, false)) }
+        if !track.country.isEmpty {
+            let region = TrackItem.regionDisplayName(track.country, isRadio: track.kind == "radio")
+            let display = region == track.country ? region : "\(region) (\(track.country.uppercased()))"
+            out.append((tr("国家地区", "Region"), display, false, false))
+        }
+        if !track.category.isEmpty { out.append((tr("所属分类", "Genre"), track.category, false, false)) }
+        if !track.tags.isEmpty { out.append((tr("曲目标签", "Tags"), track.tags, false, false)) }
+        if !track.localFile.isEmpty { out.append((tr("本地路径", "File"), track.localFile, true, true)) }
+        var seenURLs = Set<String>()
+        if !playbackURL.isEmpty {
+            seenURLs.insert(playbackURL)
+            out.append((isProxied ? tr("代理地址", "Proxy") : tr("播放地址", "Stream"), playbackURL, true, true))
+        }
+        let resolvedOrigin = !resolvedOriginURL.isEmpty ? resolvedOriginURL : track.url
+        if !resolvedOrigin.isEmpty && seenURLs.insert(resolvedOrigin).inserted {
+            out.append((tr("原始地址", "Origin"), resolvedOrigin, true, true))
+        }
+        if !track.url.isEmpty && seenURLs.insert(track.url).inserted {
+            out.append((tr("曲目地址", "Track"), track.url, true, true))
+        }
+        if !track.directUrl.isEmpty && seenURLs.insert(track.directUrl).inserted {
+            out.append((tr("直链地址", "Direct"), track.directUrl, true, true))
+        }
+        if !track.rawUrl.isEmpty && seenURLs.insert(track.rawUrl).inserted {
+            out.append((tr("来源地址", "Link"), track.rawUrl, true, true))
+        }
+        if !track.pic.isEmpty { out.append((tr("封面链接", "Cover"), track.pic, true, true)) }
+        return out
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            MuzikoModalHeader(title: tr("曲目详情", "Track Info"), pal: pal, onClose: onClose)
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        HStack(alignment: .center, spacing: 10) {
+                            Text(row.label)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(pal.text3)
+                                .frame(width: 60, alignment: .leading)
+                            Text(row.value)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(pal.text)
+                                .lineLimit(1)
+                                .truncationMode(row.middleTruncate ? .middle : .tail)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                #if os(macOS)
+                                .help(row.value)
+                                #endif
+                            if row.copyable {
+                                MuzikoIconBtn("doc.on.doc", pal: pal, size: 26, iconSize: 11.5, tint: pal.text3) {
+                                    copyText(row.value)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(height: 40)
+                        .background(pal.bg, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    }
+                }
+            }
+            HStack {
+                Spacer()
+                MuzikoBtn(tr("复制全部", "Copy All"), pal: pal, variant: .secondary, size: .md, icon: "doc.on.doc") {
+                    copyText(rows.map { "\($0.label): \($0.value)" }.joined(separator: "\n"))
+                }
+            }
+        }
+        .padding(20)
+        #if os(macOS)
+        .muzikoSheetFrame(idealWidth: 500, idealHeight: 520)
+        .background(pal.card)
+        #else
+        .background(pal.card.ignoresSafeArea())
+        .presentationDragIndicator(.visible)
+        #endif
+        .task(id: track.key) {
+            guard isProxied, track.kind == "online", !track.source.isEmpty, !track.rid.isEmpty, resolvedOriginURL.isEmpty else { return }
+            let args: [String: Any] = [
+                "kind": "online",
+                "source": track.source,
+                "rid": track.rid,
+                "quality": (quality ?? .high).rawValue
+            ]
+            if let obj = try? await EmbeddedCoreManager.shared.invokeAsync("url", args),
+               let raw = obj["url"] as? String, !raw.isEmpty, raw != playbackURL {
+                resolvedOriginURL = raw
+            }
+        }
+    }
+
+    private func copyText(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #elseif os(iOS)
+        UIPasteboard.general.string = text
+        #endif
+        onCopy()
+    }
+}

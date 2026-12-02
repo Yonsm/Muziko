@@ -42,6 +42,9 @@ public struct ContentView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     @State private var selectedTab: MuzikoTab
     @State private var showNowPlaying: Bool = false
     @State private var nowPlayingInitialPanel: Int = 0
@@ -168,13 +171,13 @@ public struct ContentView: View {
             }
         }
         #if os(iOS)
-        .sheet(isPresented: Binding(get: { showNowPlaying && UIDevice.current.userInterfaceIdiom != .pad }, set: { if !$0 { showNowPlaying = false } })) {
+        .sheet(isPresented: Binding(get: { showNowPlaying && horizontalSizeClass != .regular }, set: { if !$0 { showNowPlaying = false } })) {
             NowPlayingSheetView(initialPanel: nowPlayingInitialPanel)
                 .environmentObject(state)
                 .environmentObject(player)
                 .environmentObject(player.timeState)
         }
-        .fullScreenCover(isPresented: Binding(get: { showNowPlaying && UIDevice.current.userInterfaceIdiom == .pad }, set: { if !$0 { showNowPlaying = false } })) {
+        .fullScreenCover(isPresented: Binding(get: { showNowPlaying && horizontalSizeClass == .regular }, set: { if !$0 { showNowPlaying = false } })) {
             NowPlayingSheetView(initialPanel: nowPlayingInitialPanel)
                 .environmentObject(state)
                 .environmentObject(player)

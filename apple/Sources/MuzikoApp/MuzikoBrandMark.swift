@@ -2,6 +2,8 @@ import SwiftUI
 import MuzikoCore
 #if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
 #endif
 
 /// 网页版同款主题（自动跟随系统暗黑模式 + 5 套精调主题：瓷白 / 流光 / 素笺 / 暗夜 / 暮蓝）
@@ -403,21 +405,73 @@ public struct MuzikoPlayingBarsGlyph: View {
 /// 跨对话框统一圆形关闭按钮（38×38 .icon-btn，支持 Esc 快捷关闭）
 public struct MuzikoModalCloseButton: View {
     public let pal: WebPalette
+    public var enableEscape: Bool = true
     public let action: () -> Void
 
-    public init(pal: WebPalette, action: @escaping () -> Void) {
+    public init(pal: WebPalette, enableEscape: Bool = true, action: @escaping () -> Void) {
         self.pal = pal
+        self.enableEscape = enableEscape
         self.action = action
     }
 
     public var body: some View {
-        MuzikoIconBtn("xmark", pal: pal, size: 38, iconSize: 14, weight: .semibold, bg: pal.cardHover, action: action)
-            #if !os(tvOS)
-            .keyboardShortcut(.escape, modifiers: [])
-            #endif
+        let btn = MuzikoIconBtn("xmark", pal: pal, size: 38, iconSize: 14, weight: .semibold, bg: pal.cardHover, action: action)
             #if os(macOS)
             .help(tr("关闭", "Close"))
             #endif
+        #if !os(tvOS)
+        if enableEscape {
+            btn.keyboardShortcut(.escape, modifiers: [])
+        } else {
+            btn
+        }
+        #else
+        btn
+        #endif
+    }
+}
+
+/// 跨对话框统一顶栏（居中 18pt 粗体标题 + 二级左上角 38×38 返回按钮 + 右上角 38×38 关闭按钮，切换二级页零跳动）
+public struct MuzikoModalHeader: View {
+    public let title: String
+    public let pal: WebPalette
+    public var onBack: (() -> Void)? = nil
+    public var closeDisabled: Bool = false
+    public let onClose: () -> Void
+
+    public init(title: String, pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: @escaping () -> Void) {
+        self.title = title
+        self.pal = pal
+        self.onBack = onBack
+        self.closeDisabled = closeDisabled
+        self.onClose = onClose
+    }
+
+    public var body: some View {
+        ZStack {
+            Text(title)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(pal.text)
+                .lineLimit(1)
+                .padding(.horizontal, 48)
+
+            HStack(spacing: 10) {
+                if let onBack {
+                    MuzikoIconBtn("chevron.left", pal: pal, size: 38, iconSize: 14, weight: .semibold, bg: pal.cardHover, action: onBack)
+                        #if !os(tvOS)
+                        .keyboardShortcut(.escape, modifiers: [])
+                        #endif
+                        #if os(macOS)
+                        .help(tr("返回", "Back"))
+                        #endif
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                }
+                Spacer(minLength: 8)
+                MuzikoModalCloseButton(pal: pal, enableEscape: onBack == nil, action: onClose)
+                    .disabled(closeDisabled)
+            }
+        }
+        .frame(minHeight: 38)
     }
 }
 
@@ -545,7 +599,7 @@ public struct MuzikoIconBtn<Glyph: View>: View {
 
     public var body: some View {
         let fg = active ? pal.accent : (hovered && isEnabled ? pal.text : (tint ?? pal.text2))
-        let fill = hovered && isEnabled ? (bg == .clear ? pal.line : pal.lineStrong) : bg
+        let fill = hovered && isEnabled ? (bg == .clear ? pal.line : pal.cardHover) : bg
         Button(action: action) {
             glyph()
                 .font(font)
@@ -593,6 +647,36 @@ public struct MuzikoSymbolView: View {
             Image(systemName: symbol).font(.system(size: max(11, size - 3), weight: sfWeight))
         }
     }
+
+    #if os(iOS)
+    @MainActor private static var tabBarImageCache: [String: UIImage] = [:]
+
+    /// 为 iOS 原生 TabView 生成与自绘线框风格一致的模板图（避免系统自动切为实心 `.fill` 或丢失手绘 `muziko.music`）
+    @MainActor
+    public static func tabBarTemplateImage(for symbol: String) -> UIImage {
+        if let cached = tabBarImageCache[symbol] { return cached }
+        let canvas = CGSize(width: 26, height: 24)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = false
+        let img = UIGraphicsImageRenderer(size: canvas, format: format).image { r in
+            let ctx = r.cgContext
+            if symbol == "muziko.music" {
+                ctx.addPath(MuzikoGlyphShape(kind: symbol).path(in: CGRect(x: 2, y: 1, width: 22, height: 22)).cgPath)
+                ctx.setStrokeColor(UIColor.black.cgColor)
+                ctx.setLineWidth(1.75)
+                ctx.setLineCap(.round)
+                ctx.setLineJoin(.round)
+                ctx.strokePath()
+            } else if let sf = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17.5, weight: .regular))?.withTintColor(.black, renderingMode: .alwaysOriginal) {
+                let scale = min(24 / max(1, sf.size.width), 21 / max(1, sf.size.height), 1)
+                let w = sf.size.width * scale, h = sf.size.height * scale
+                sf.draw(in: CGRect(x: (canvas.width - w) * 0.5, y: (canvas.height - h) * 0.5, width: w, height: h))
+            }
+        }.withRenderingMode(.alwaysTemplate)
+        tabBarImageCache[symbol] = img
+        return img
+    }
+    #endif
 }
 
 private struct MuzikoGlyphShape: Shape {
@@ -687,3 +771,12 @@ extension View {
     }
 }
 #endif
+
+enum MuzikoHapticStyle { case light, medium }
+
+@MainActor @inline(__always)
+func muzikoHaptic(_ style: MuzikoHapticStyle = .light) {
+    #if os(iOS)
+    UIImpactFeedbackGenerator(style: style == .medium ? .medium : .light).impactOccurred()
+    #endif
+}
