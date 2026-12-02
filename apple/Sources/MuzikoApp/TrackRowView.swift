@@ -207,7 +207,7 @@ actor CoverImageCache {
         cache.object(forKey: key as NSString)
     }
 
-    fileprivate func load(url: URL, maxPixelSize: Int = 256) async -> PlatformCoverImage? {
+    fileprivate func load(url: URL, maxPixelSize: Int = 160) async -> PlatformCoverImage? {
         let rawURL = url.absoluteString
         let key = "\(maxPixelSize)|\(rawURL)"
         if let hit = cache.object(forKey: key as NSString) {
@@ -269,7 +269,7 @@ actor CoverImageCache {
 struct CoverImage<Content: View>: View {
     @State private var phase: AsyncImagePhase = .empty
     let url: URL
-    var maxPixelSize: Int = 256
+    var maxPixelSize: Int = 160
     @ViewBuilder let content: (AsyncImagePhase) -> Content
 
     var body: some View {
