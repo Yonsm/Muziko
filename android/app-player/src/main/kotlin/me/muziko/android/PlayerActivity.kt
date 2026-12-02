@@ -86,7 +86,6 @@ class PlayerActivity : Activity() {
     private var features = ServerFeatures()
     private var connected = false
     private var bootGen = 0
-    private var remoteOfflineError: String? = null
     private var pendingIncomingAudioUris: List<Uri> = emptyList()
 
     private var activeTab = "online"
@@ -1224,7 +1223,6 @@ class PlayerActivity : Activity() {
             try {
                 client.setRemote(trimmed)
                 main.post {
-                    remoteOfflineError = null
                     localTracks.clear(); localDirs = emptyList(); localDirCounts = emptyMap(); localTotal = 0; selectedLocalDir = ""
                     boards = emptyList(); activeBoardId = ""; onlineTracks = emptyList(); onlineSearchMode = false; boardError = null
                     podcastFeeds = emptyList(); podcastListFeeds = emptyList(); podcastSearchResults = emptyList(); selectedPodcast = null; podcastInEpisodes = false; podcastSearchMode = false; podcastEpisodes = emptyList(); podcastError = null
@@ -1346,16 +1344,6 @@ class PlayerActivity : Activity() {
     private fun beginBootConnect() { syncSweepBar(true) }
     private fun endBootConnect() { syncSweepBar(false) }
 
-
-    private fun noteRemoteError(err: Throwable?) {
-        if (!features.isRemote) return
-        val msg = err?.message.orEmpty()
-        if (msg.contains("无法连接远程服务") || msg.contains("远程服务")) {
-            remoteOfflineError = msg
-            renderActiveTab()
-        }
-    }
-
     private fun connectAndLoad() {
         val gen = ++bootGen
         loadedTabs.clear()
@@ -1369,7 +1357,6 @@ class PlayerActivity : Activity() {
                     features = feat
                     if (feat.remoteError.isNotEmpty()) {
                         connected = false
-                        remoteOfflineError = feat.remoteError
                         applyFeatureVisibility()
                         updateHeaderActions()
                         refreshPersonalStateFromStore()
@@ -1377,7 +1364,6 @@ class PlayerActivity : Activity() {
                         if (aboutDialog?.isShowing == true) showAboutDialog(animate = false)
                         return@post
                     }
-                    remoteOfflineError = null
                     localScanning = feat.libraryScanning
                     if (localScanning) syncLocalScanBar(true)
                     connected = true
@@ -1411,12 +1397,7 @@ class PlayerActivity : Activity() {
                     if (gen != bootGen) return@post
                     endBootConnect()
                     connected = false
-                    if (features.isRemote) {
-                        remoteOfflineError = e.message ?: tr("连接失败", "Connection failed")
-                        renderActiveTab()
-                    } else {
-                        toast(tr("音频服务连接异常：${e.message}", "Core connection error: ${e.message}"), isError = true)
-                    }
+                    toast(tr("音频服务连接异常：${e.message}", "Core connection error: ${e.message}"), isError = true)
                 }
             }
         }
@@ -1470,8 +1451,7 @@ class PlayerActivity : Activity() {
                             if (!isOnlineRequestActive(req)) return@post
                             boardLoading = false
                             boardError = e.message ?: tr("网络请求失败", "Network request failed")
-                            if (features.isRemote) noteRemoteError(e)
-                            else if (activeTab == "online") renderActiveTab()
+                            if (activeTab == "online") renderActiveTab()
                         }
                     }
                 }
@@ -1505,7 +1485,8 @@ class PlayerActivity : Activity() {
                         main.post {
                             if (!isPodcastRequestActive(req)) return@post
                             podcastLoading = false
-                            noteRemoteError(e)
+                            podcastError = e.message ?: tr("网络请求失败", "Network request failed")
+                            if (activeTab == "podcast") renderActiveTab()
                         }
                     }
                 }
@@ -1530,7 +1511,8 @@ class PlayerActivity : Activity() {
                     } catch (e: Throwable) {
                         main.post {
                             if (!isRadioRequestActive(req)) return@post
-                            noteRemoteError(e)
+                            radioError = e.message ?: tr("网络请求失败", "Network request failed")
+                            if (activeTab == "radio") renderActiveTab()
                         }
                     }
                 }
@@ -2762,12 +2744,8 @@ class PlayerActivity : Activity() {
                     localScanning = false
                     syncLocalScanBar(false)
                     syncLoadMoreFooter()
-                    if (features.isRemote) {
-                        noteRemoteError(e)
-                    } else {
-                        toast(tr("加载本地曲库失败：${e.message}", "Failed to load library: ${e.message}"), isError = true)
-                        if (activeTab == "library") renderLibraryTab()
-                    }
+                    toast(tr("加载曲库失败：${e.message}", "Failed to load library: ${e.message}"), isError = true)
+                    if (activeTab == "library") renderLibraryTab()
                 }
             }
         }
@@ -3209,18 +3187,9 @@ class PlayerActivity : Activity() {
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
 
-        // 顶栏：左侧三音符品牌标 + 众乐乐（宽屏带标语），右侧圆形关闭钮（对齐 macOS SettingsView.aboutHeader）
-        val brandIcon = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BRAND, th.accent, dp(22)))
-            background = cardBorderBg(th.bg, th.line, dp(10))
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(10) }
-        }
         card.addView(dialogHeader(
-            tr("众乐乐", "Muziko"),
+            tr("偏好设置", "Settings"),
             th,
-            leading = brandIcon,
-            subtitle = if (isCompactDialog) null else tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"),
             titleSizeSp = 18f,
             bottomPadDp = 10
         ) { dialogRef?.dismiss() })
@@ -3263,7 +3232,7 @@ class PlayerActivity : Activity() {
 
         infoCard.addView(aboutInfoRow(tr("程序版本", "Version"), versionStr, th, first = true, mono = true))
         infoCard.addView(aboutInfoRow(tr("构建时间", "Build Time"), buildStr, th, mono = true))
-        infoCard.addView(aboutInfoRow(tr("项目主页", "Homepage"), "Yonsm.github.io/Muziko ↗", th, mono = true, linkUrl = "https://Yonsm.github.io/Muziko"))
+        infoCard.addView(aboutInfoRow(tr("产品主页", "Homepage"), "muziko.me ↗", th, mono = true, linkUrl = "https://muziko.me"))
         infoCard.addView(aboutInfoRow(tr("代码仓库", "Code"), "github.com/Yonsm/Muziko ↗", th, mono = true, linkUrl = "https://github.com/Yonsm/Muziko"))
         card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
@@ -3343,7 +3312,7 @@ class PlayerActivity : Activity() {
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
                         if (webUrl.isNotEmpty()) { isFocusable = true; background = focusableBg(Color.TRANSPARENT, dp(6), th.accent); setOnClickListener { openExternalUrl(webUrl) } }
                     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
-                    if (remoteOfflineError != null || features.remoteError.isNotEmpty()) {
+                    if (features.remoteError.isNotEmpty()) {
                         addView(miniBadge(tr("未连接", "Offline"), th.danger, roundRect(alphaColor(th.danger, 0.12f), dp(11))), gap())
                     } else if (features.readOnly) {
                         addView(miniBadge(tr("只读", "Read-only"), th.text2, cardBorderBg(th.card, th.line, dp(11))), gap())
@@ -3431,20 +3400,6 @@ class PlayerActivity : Activity() {
             addView(c3, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         card.addView(statsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        if (!connected) {
-            card.addView(TextView(this).apply {
-                text = if (features.isRemote) tr("重连远程服务", "Reconnect Remote Server") else tr("重连本地音频服务", "Reconnect Local Core")
-                textSize = 12.5f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(th.accent)
-                gravity = Gravity.CENTER
-                isFocusable = true
-                background = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
-                setPadding(0, dp(12), 0, 0)
-                setOnClickListener { if (features.isRemote) connectAndLoad() else bootstrapCoreAndConnect(); dialogRef?.dismiss() }
-            })
-        }
 
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
@@ -3759,28 +3714,25 @@ class PlayerActivity : Activity() {
             background = cardBorderBg(th.card, th.line, dp(22))
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
-        card.addView(dialogHeader(name, th, titleSizeSp = 17f, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() },
+        card.addView(dialogHeader(name, th, centerView = vipAuthTabs(meta, name, "qr"), titleSizeSp = 17f, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        vipAuthTabs(meta, name, "qr")?.let {
-            card.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(10) })
-        }
         card.addView(TextView(this).apply {
-            text = tr("请使用另一台手机的对应 App 扫码登录", "Scan with the platform app on another phone")
+            text = tr("请使用另一台手机的 $name 相关 App 扫码登录", "Scan with the $name app on another phone")
             textSize = 12.5f
             setTextColor(th.text2)
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
         val qrBox = FrameLayout(this).apply {
-            background = cardBorderBg(Color.WHITE, th.line, dp(14))
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = cardBorderBg(Color.WHITE, th.line, dp(16))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
         }
         val qrIv = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             alpha = 0f
         }
         qrBox.addView(qrIv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        card.addView(qrBox, LinearLayout.LayoutParams(dp(204), dp(204)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(10) })
+        card.addView(qrBox, LinearLayout.LayoutParams(dp(228), dp(228)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(10) })
 
         val statusTv = TextView(this).apply {
             text = tr("正在获取二维码...", "Loading QR code...")
@@ -3899,12 +3851,13 @@ class PlayerActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBorderBg(th.card, th.line, dp(22))
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            clipToOutline = true
+            setPadding(0, dp(10), 0, 0)
         }
-        card.addView(dialogHeader(name, th, titleSizeSp = 17f, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        vipAuthTabs(meta, name, "web")?.let {
-            card.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(8) })
-        }
+        card.addView(dialogHeader(name, th, centerView = vipAuthTabs(meta, name, "web"), titleSizeSp = 17f, bottomPadDp = 8, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() }.apply {
+            setPadding(dp(16), 0, dp(16), dp(8))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        card.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
@@ -4048,9 +4001,13 @@ class PlayerActivity : Activity() {
             }
         }
         val wvHeight = (resources.displayMetrics.heightPixels * 0.68f).toInt().coerceIn(dp(360), dp(620))
-        card.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wvHeight).apply { topMargin = dp(4); bottomMargin = dp(10) })
+        card.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wvHeight))
+        card.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
-        val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+        val foot = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(10))
+        }
         foot.addView(dialogActionPill(tr("我已登录", "Read Cookie"), th.accentFg, focusableBg(th.accent, dp(18), th.text), 15) {
             tryCapture(webViewRef?.url, manual = true)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
@@ -4120,7 +4077,6 @@ class PlayerActivity : Activity() {
                             if (!isOnlineRequestActive(req)) return@post
                             boardLoading = false
                             boardError = e.message ?: tr("搜索失败", "Search failed")
-                            noteRemoteError(e)
                             if (activeTab == "online") {
                                 if (onlineTracks.isNotEmpty()) toast(boardError!!, isError = true)
                                 renderOnlineTab()
@@ -4187,7 +4143,6 @@ class PlayerActivity : Activity() {
                             if (!isPodcastRequestActive(req)) return@post
                             podcastLoading = false
                             podcastError = e.message ?: tr("加载失败", "Load failed")
-                            noteRemoteError(e)
                             if (activeTab == "podcast") renderPodcastTab()
                         }
                     }
@@ -4246,7 +4201,6 @@ class PlayerActivity : Activity() {
                             if (!isRadioRequestActive(req)) return@post
                             radioLoading = false
                             radioError = e.message ?: tr("加载失败", "Load failed")
-                            noteRemoteError(e)
                             if (activeTab == "radio") {
                                 if (displayedTracks.isNotEmpty()) toast(radioError!!, isError = true)
                                 renderRadioTab()
@@ -4304,7 +4258,6 @@ class PlayerActivity : Activity() {
                     boardLoading = false
                     boardHasMore = false
                     boardError = e.message ?: tr("加载失败", "Load failed")
-                    noteRemoteError(e)
                     if (activeTab == "online") {
                         if (onlineTracks.isNotEmpty()) toast(boardError!!, isError = true)
                         renderOnlineTab()
@@ -4464,7 +4417,6 @@ class PlayerActivity : Activity() {
                     podcastLoading = false
                     podcastError = e.message ?: tr("加载失败", "Load failed")
                     if (podcastListFeeds.isEmpty()) loadedTabs.remove("podcast")
-                    noteRemoteError(e)
                     if (activeTab == "podcast" && !podcastInEpisodes) {
                         if (podcastListFeeds.isNotEmpty()) toast(podcastError!!, isError = true)
                         renderPodcastTab()
@@ -4523,7 +4475,6 @@ class PlayerActivity : Activity() {
                     if (!isPodcastRequestActive(req)) return@post
                     podcastLoading = false
                     podcastError = e.message ?: tr("网络请求失败", "Network request failed")
-                    noteRemoteError(e)
                     if (activeTab == "podcast" && podcastInEpisodes) renderPodcastTab() else if (!openPage) toast(podcastError!!, isError = true)
                 }
             }
@@ -5343,10 +5294,7 @@ class PlayerActivity : Activity() {
             background = cardBorderBg(th.card, th.line, dp(22))
             setPadding(dp(20), dp(18), dp(20), dp(18))
         }
-        card.addView(dialogHeader(name, th, bottomPadDp = 8, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() })
-        vipAuthTabs(meta, name, "manual")?.let {
-            card.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(10) })
-        }
+        card.addView(dialogHeader(name, th, centerView = vipAuthTabs(meta, name, "manual"), bottomPadDp = 10, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() })
 
         if (meta != null && meta.manualHint.isNotEmpty()) {
             card.addView(TextView(this).apply {
@@ -5378,7 +5326,7 @@ class PlayerActivity : Activity() {
         val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val loginUrl = meta?.loginUrl.orEmpty()
         if (loginUrl.isNotEmpty()) {
-            btns.addView(dialogActionPill(tr("打开登录页 ↗", "Open login ↗"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
+            btns.addView(dialogActionPill(tr("打开$name ↗", "Open $name ↗"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
                 openExternalUrl(loginUrl)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         }
@@ -5671,7 +5619,6 @@ class PlayerActivity : Activity() {
                     radioLoading = false
                     radioError = e.message ?: tr("加载失败", "Load failed")
                     if (radioPublicStations.isEmpty()) loadedTabs.remove("radio")
-                    noteRemoteError(e)
                     if (activeTab == "radio") {
                         if (radioPublicStations.isNotEmpty()) toast(radioError!!, isError = true)
                         renderRadioTab()
@@ -6185,6 +6132,7 @@ class PlayerActivity : Activity() {
 
 
     private fun toast(msg: String, isError: Boolean = false) {
+        if (msg.isEmpty()) return
         activeToast?.cancel()
         activeToast = Toast.makeText(this, msg, if (isError || msg.length >= 20) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).also { it.show() }
     }
