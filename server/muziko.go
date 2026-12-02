@@ -44,7 +44,7 @@ func buildCore(cfg Config) (*coreDeps, error) {
 		dataDir = filepath.Dir(cfg.DataFile)
 	}
 	if lib != nil && dataDir != "" {
-		lib.SetCachePath(filepath.Join(dataDir, "library.cache"))
+		lib.SetCachePath(filepath.Join(dataDir, "muziko.cache"))
 	}
 
 	radios := source.NewRadioService()
