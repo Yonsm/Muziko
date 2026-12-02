@@ -400,8 +400,6 @@ public struct AppleVIPSheet: View {
         subViewPlatform.map { metaFor($0)?.name ?? $0 } ?? tr("会员登录", "Member login")
     }
 
-
-
     private func stopQrPoll() {
         qrPollTask?.cancel()
         qrPollTask = nil

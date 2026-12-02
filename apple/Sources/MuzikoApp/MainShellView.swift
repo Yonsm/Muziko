@@ -683,7 +683,7 @@ struct MainShellView: View {
     private func installKeyMonitor() {
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                guard !showAboutSheet, !showVIPSheet, playlistDialog == nil, addToPlaylistTrack == nil, trackInfoTarget == nil else { return event }
+                guard event.window?.sheetParent == nil, !showAboutSheet, !showVIPSheet, playlistDialog == nil, addToPlaylistTrack == nil, trackInfoTarget == nil else { return event }
                 let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
                 let canSearch = !showNowPlaying && selectedTab != .mine && !(selectedTab == .podcast && podcastInEpisodes)
                 if mods == .command && !event.isARepeat && event.charactersIgnoringModifiers?.lowercased() == "f" {

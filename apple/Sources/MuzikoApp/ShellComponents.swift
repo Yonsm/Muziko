@@ -712,9 +712,7 @@ extension View {
         self
         #endif
     }
-}
 
-extension View {
     @ViewBuilder
     func muzikoTabScrollMemory(selectedTab: MuzikoTab?, podcastInEpisodes: Bool, isHeaderScrolled: Binding<Bool>) -> some View {
         if #available(iOS 18.0, macOS 15.0, *) {

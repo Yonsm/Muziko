@@ -254,7 +254,11 @@ public final class AppState: ObservableObject {
         tabTasks[tab]?.cancel()
         let task = Task { @MainActor in await work() }
         tabTasks[tab] = task
-        await task.value
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
         if tabTasks[tab] == task { tabTasks[tab] = nil }
     }
 
@@ -999,6 +1003,7 @@ public final class AppState: ObservableObject {
             podcastFeeds = []
         }
         if !features.feedIsRemote(kind: "podcast", id: normalized) {
+            tabTasks["podcast"]?.cancel()
             podcastListSeq += 1
             let seq = podcastListSeq
             podcastLoading = true
@@ -1099,50 +1104,54 @@ public final class AppState: ObservableObject {
         let seq = podcastListSeq
         podcastLoading = true
         podcastError = nil
-        do {
-            let res = try await client.resolvePodcastInput(q, country: podcastCountry)
-            guard seq == podcastListSeq, !Task.isCancelled else { return (false, false) }
-            podcastLoading = false
-            switch res.mode {
-            case "list":
-                var added = 0
-                for f in res.list where !podcastFeeds.contains(where: { $0.url == f.url }) {
-                    podcastFeeds.append(f); added += 1
+        var result: (isURL: Bool, openedFeed: Bool) = (false, false)
+        await runTabTask("podcast") { [weak self] in
+            guard let self else { return }
+            do {
+                let res = try await self.client.resolvePodcastInput(q, country: self.podcastCountry)
+                guard seq == self.podcastListSeq, !Task.isCancelled else { return }
+                self.podcastLoading = false
+                switch res.mode {
+                case "list":
+                    var added = 0
+                    for f in res.list where !self.podcastFeeds.contains(where: { $0.url == f.url }) {
+                        self.podcastFeeds.append(f); added += 1
+                    }
+                    if autoLoadFirst, let first = res.list.first { await self.loadPodcast(first) }
+                    self.showToast(tr("已导入 \(res.list.count) 个播客（新增 \(added) 个）", "Imported \(res.list.count) podcasts (\(added) new)"))
+                    result = (true, false)
+                case "single":
+                    guard let feed = res.feed else { result = (true, false); return }
+                    if !self.podcastFeeds.contains(where: { $0.url == feed.url }) { self.podcastFeeds.insert(feed, at: 0) }
+                    self.selectedPodcastFeed = feed
+                    self.podcastEpisodes = res.episodes
+                    if !self.isPodcastSubscribed(feed) {
+                        _ = self.userStore.togglePodcastSub(feed)
+                        self.podcastSubs = self.userStore.podcastSubs
+                    }
+                    self.showToast(tr("已添加并收藏播客：\(feed.name)", "Added & saved podcast: \(feed.name)"))
+                    result = (true, true)
+                default:
+                    self.recordPodcastHistory(q)
+                    self.podcastSearchMode = true
+                    self.podcastSearchResults = res.list
+                    if res.list.isEmpty {
+                        self.showToast(tr("未发现相关播客", "No matching podcasts found"))
+                    } else {
+                        if autoLoadFirst, let first = res.list.first { await self.loadPodcast(first) }
+                        self.showToast(tr("已发现 \(res.list.count) 个播客频道", "Found \(res.list.count) podcast channels"))
+                    }
+                    result = (false, false)
                 }
-                if autoLoadFirst, let first = res.list.first { await loadPodcast(first) }
-                showToast(tr("已导入 \(res.list.count) 个播客（新增 \(added) 个）", "Imported \(res.list.count) podcasts (\(added) new)"))
-                return (true, false)
-            case "single":
-                guard let feed = res.feed else { return (true, false) }
-                if !podcastFeeds.contains(where: { $0.url == feed.url }) { podcastFeeds.insert(feed, at: 0) }
-                selectedPodcastFeed = feed
-                podcastEpisodes = res.episodes
-                if !isPodcastSubscribed(feed) {
-                    _ = userStore.togglePodcastSub(feed)
-                    podcastSubs = userStore.podcastSubs
-                }
-                showToast(tr("已添加并收藏播客：\(feed.name)", "Added & saved podcast: \(feed.name)"))
-                return (true, true)
-            default:
-                recordPodcastHistory(q)
-                podcastSearchMode = true
-                podcastSearchResults = res.list
-                if res.list.isEmpty {
-                    showToast(tr("未发现相关播客", "No matching podcasts found"))
-                } else {
-                    if autoLoadFirst, let first = res.list.first { await loadPodcast(first) }
-                    showToast(tr("已发现 \(res.list.count) 个播客频道", "Found \(res.list.count) podcast channels"))
-                }
-                return (false, false)
+            } catch {
+                guard seq == self.podcastListSeq, !Task.isCancelled else { return }
+                self.podcastLoading = false
+                self.podcastError = error.localizedDescription
+                self.noteRemoteError(error)
+                self.showToast(tr("操作失败：\(error.localizedDescription)", "Operation failed: \(error.localizedDescription)"), isError: true)
             }
-        } catch {
-            guard seq == podcastListSeq, !Task.isCancelled else { return (false, false) }
-            podcastLoading = false
-            podcastError = error.localizedDescription
-            noteRemoteError(error)
-            showToast(tr("操作失败：\(error.localizedDescription)", "Operation failed: \(error.localizedDescription)"), isError: true)
-            return (false, false)
         }
+        return result
     }
 
     /// 统一电台搜索/粘贴流地址/.json 清单提交（解析逻辑下沉至 Go 核心）
@@ -1153,43 +1162,46 @@ public final class AppState: ObservableObject {
         radioQuerySeq += 1; let seq = radioQuerySeq
         radioLoading = true
         radioError = nil
-        do {
-            let res = try await client.resolveRadioInput(q, country: radioCountry)
-            guard seq == radioQuerySeq, !Task.isCancelled else { return false }
-            radioLoading = false
-            switch res.mode {
-            case "list":
-                var added = 0
-                for s in res.list where !radios.contains(where: { $0.key == s.key || $0.url == s.url }) {
-                    radios.insert(s, at: 0); added += 1
-                }
-                showToast(tr("已导入 \(res.list.count) 个电台（新增 \(added) 个）", "Imported \(res.list.count) stations (\(added) new)"))
-                return true
-            case "single":
-                if let track = res.list.first {
-                    if !radios.contains(where: { $0.key == track.key || $0.url == track.url }) { radios.insert(track, at: 0) }
-                    if !isRadioSubscribed(track) {
-                        _ = userStore.toggleRadioSub(track)
-                        radioSubs = userStore.radioSubs
+        var handledURL = false
+        await runTabTask("radio") { [weak self] in
+            guard let self else { return }
+            do {
+                let res = try await self.client.resolveRadioInput(q, country: self.radioCountry)
+                guard seq == self.radioQuerySeq, !Task.isCancelled else { return }
+                self.radioLoading = false
+                switch res.mode {
+                case "list":
+                    var added = 0
+                    for s in res.list where !self.radios.contains(where: { $0.key == s.key || $0.url == s.url }) {
+                        self.radios.insert(s, at: 0); added += 1
                     }
-                    showToast(tr("已添加并收藏电台：\(track.title)", "Added & saved station: \(track.title)"))
+                    self.showToast(tr("已导入 \(res.list.count) 个电台（新增 \(added) 个）", "Imported \(res.list.count) stations (\(added) new)"))
+                    handledURL = true
+                case "single":
+                    if let track = res.list.first {
+                        if !self.radios.contains(where: { $0.key == track.key || $0.url == track.url }) { self.radios.insert(track, at: 0) }
+                        if !self.isRadioSubscribed(track) {
+                            _ = self.userStore.toggleRadioSub(track)
+                            self.radioSubs = self.userStore.radioSubs
+                        }
+                        self.showToast(tr("已添加并收藏电台：\(track.title)", "Added & saved station: \(track.title)"))
+                    }
+                    handledURL = true
+                default:
+                    self.recordRadioHistory(q)
+                    self.radioSearchMode = true
+                    self.radioSearchResults = res.list
+                    self.showToast(res.list.isEmpty ? tr("未发现新电台", "No stations found") : tr("已发现 \(res.list.count) 个在线电台", "Found \(res.list.count) radio stations"))
                 }
-                return true
-            default:
-                recordRadioHistory(q)
-                radioSearchMode = true
-                radioSearchResults = res.list
-                showToast(res.list.isEmpty ? tr("未发现新电台", "No stations found") : tr("已发现 \(res.list.count) 个在线电台", "Found \(res.list.count) radio stations"))
-                return false
+            } catch {
+                guard seq == self.radioQuerySeq, !Task.isCancelled else { return }
+                self.radioLoading = false
+                self.radioError = error.localizedDescription
+                self.noteRemoteError(error)
+                self.showToast(tr("操作失败：\(error.localizedDescription)", "Operation failed: \(error.localizedDescription)"), isError: true)
             }
-        } catch {
-            guard seq == radioQuerySeq, !Task.isCancelled else { return false }
-            radioLoading = false
-            radioError = error.localizedDescription
-            noteRemoteError(error)
-            showToast(tr("操作失败：\(error.localizedDescription)", "Operation failed: \(error.localizedDescription)"), isError: true)
-            return false
         }
+        return handledURL
     }
 
 
@@ -1209,6 +1221,7 @@ public final class AppState: ObservableObject {
         if switching { radios = [] }
         radioLoading = true
         if !features.feedIsRemote(kind: "radio", id: normalized) {
+            tabTasks["radio"]?.cancel()
             radioQuerySeq += 1; let seq = radioQuerySeq
             radioBoards = []
             do {
