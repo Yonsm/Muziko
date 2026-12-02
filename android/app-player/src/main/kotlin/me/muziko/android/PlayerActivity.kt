@@ -4661,6 +4661,7 @@ class PlayerActivity : Activity() {
             onDeleteLocal = if (features.canWriteLibrary) ({ track: TrackItem -> confirmDeleteLocalTrack(track) }) else null,
             onBatchDownloadQueue = if (features.canWriteLibrary) ({ enqueueDownloads(eng.queue) }) else null,
             onShowTrackInfo = { showTrackInfoDialog(it) },
+            onQueueItemLongClick = { anchor, pos -> showTrackContextMenu(anchor, -1, pos) },
             initialPanel = initialPanel
         ).also {
             it.setOnDismissListener {
@@ -5906,29 +5907,34 @@ class PlayerActivity : Activity() {
     }
 
     /** 列表项上下文操作菜单（遥控器长按确认键或按 MENU 键打开，补齐行内小按钮功能）。 */
-    private fun showTrackContextMenu(anchor: View, dataIdx: Int) {
-        if (showingMinePodcasts && dataIdx >= podcastFavEpisodes.size) {
-            val feed = displayedPodcastFeeds.getOrNull(dataIdx - podcastFavEpisodes.size) ?: return
-            showPodcastFeedContextMenu(anchor, feed, dataIdx)
-            return
+    private fun showTrackContextMenu(anchor: View, dataIdx: Int, queuePos: Int = -1) {
+        if (queuePos < 0) {
+            if (showingMinePodcasts && dataIdx >= podcastFavEpisodes.size) {
+                val feed = displayedPodcastFeeds.getOrNull(dataIdx - podcastFavEpisodes.size) ?: return
+                showPodcastFeedContextMenu(anchor, feed, dataIdx)
+                return
+            }
+            if (showingPodcastChannelList) {
+                val feed = displayedPodcastFeeds.getOrNull(dataIdx) ?: return
+                showPodcastFeedContextMenu(anchor, feed, dataIdx)
+                return
+            }
         }
-        if (showingPodcastChannelList) {
-            val feed = displayedPodcastFeeds.getOrNull(dataIdx) ?: return
-            showPodcastFeedContextMenu(anchor, feed, dataIdx)
-            return
-        }
-        val list = when {
+        val eng = playerService?.engine
+        val item = if (queuePos >= 0) eng?.queue?.getOrNull(queuePos) else when {
             showingMinePodcasts -> podcastFavEpisodes
             activeTab == "library" -> localTracks.toList()
             else -> displayedTracks
-        }
-        val item = list.getOrNull(dataIdx) ?: return
+        }.getOrNull(dataIdx)
+        item ?: return
         val fav = isTrackFavorited(item)
         val entries = ArrayList<DropEntry>()
-        entries.add(DropEntry(tr("立即播放", "Play now"), icon = MuzikoIcons.Kind.PLAY) { onDataItemClick(dataIdx) })
-        if (!item.isLive) {
+        entries.add(DropEntry(tr("立即播放", "Play now"), icon = MuzikoIcons.Kind.PLAY) {
+            if (queuePos >= 0) eng?.playIndex(queuePos) else onDataItemClick(dataIdx)
+        })
+        if (queuePos < 0 && !item.isLive) {
             entries.add(DropEntry(tr("下一首播放", "Play next"), icon = MuzikoIcons.Kind.PLUS) {
-                when (playerService?.engine?.enqueueNext(item)) {
+                when (eng?.enqueueNext(item)) {
                     1 -> toast(tr("已加入队列：${item.title}", "Added to queue: ${item.title}"))
                     2 -> toast(tr("下一首播放：${item.title}", "Playing next: ${item.title}"))
                     0 -> toast(tr("当前正在播放：${item.title}", "Already playing: ${item.title}"))

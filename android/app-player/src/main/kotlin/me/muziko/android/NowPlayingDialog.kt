@@ -44,6 +44,7 @@ class NowPlayingDialog(
     private val onDeleteLocal: ((TrackItem) -> Unit)? = null,
     private val onBatchDownloadQueue: (() -> Unit)? = null,
     private val onShowTrackInfo: ((TrackItem) -> Unit)? = null,
+    private val onQueueItemLongClick: ((View, Int) -> Unit)? = null,
     private val initialPanel: Int = 0
 ) : Dialog(ctx, android.R.style.Theme_Material_NoActionBar) {
 
@@ -688,7 +689,7 @@ class NowPlayingDialog(
                     engine.playIndex(pos)
                 }
             }
-            setOnItemLongClickListener { _, _, pos, _ -> engine.removeFromQueue(pos); true }
+            setOnItemLongClickListener { _, v, pos, _ -> onQueueItemLongClick?.invoke(v, pos) ?: engine.removeFromQueue(pos); true }
         }
         queueEmptyTv = TextView(ctx).apply {
             text = tr("播放队列为空，点击任意曲目即可加入", "Queue is empty — tap any track to play")
