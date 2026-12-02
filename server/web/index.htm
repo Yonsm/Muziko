@@ -3506,8 +3506,7 @@
       const data = await rpc('library', { q: view.q, dir: view.dir, limit: LOCAL_PAGE_SIZE, dirs: all, lang: IS_ZH ? 'zh' : 'en' });
       if (view !== localView) return;
       if (data && data.health) {
-        applySourcesReload(data.health);
-        void refreshLocal();
+        if (!applySourcesReload(data.health)) void refreshLocal();
         return;
       }
       view.list = localTracks(data);
@@ -6201,6 +6200,7 @@
   }
 
   function applySourcesReload(health) {
+    const prev = { online: new Set(state.onlineSources), podcast: new Set(state.podcastSources), radio: new Set(state.radioSources) };
     const filterEl = $('localFilter');
     if (filterEl) filterEl.value = '';
     state.boards = []; state.activeBoard = ''; state.boardTracks = []; state.search = []; state.onlineMode = 'board';
@@ -6211,6 +6211,16 @@
     applyTabVisibility();
     if (hasSource('online') && state.onlineSources.length) void loadVips();
     showToast(tr('音源配置已更新', 'Sources updated'));
+    for (const tab of state.sources) {
+      const id = ({ online: state.onlineSources, podcast: state.podcastSources, radio: state.radioSources }[tab] || []).find((s) => !prev[tab]?.has(s));
+      if (!id) continue;
+      if (tab === 'online') { state.onlineSource = id; try { saveLocalValue('online_source', id); } catch (_) {} renderSourceBar(); }
+      else if (tab === 'podcast') { state.podcastSourceFilter = id; savePodcastSource(id); renderPodcastSources(); }
+      else { state.radioSourceFilter = id; saveRadioSource(id); renderRadioSources(); }
+      switchTab(tab);
+      return true;
+    }
+    return false;
   }
 
   async function loadInitial() {
