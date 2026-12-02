@@ -39,7 +39,7 @@ class ImageCache {
   void shutdown();
 
   /// 查询或异步请求封面；命中 GPU 或 CPU 缓存立即返回，否则后台抓取。
-  ID2D1Bitmap* get_or_request(const std::string& key, bool is_local_file);
+  ID2D1Bitmap* get_or_request(const std::string& key, bool is_local_file, bool high_res = false);
 
   /// 主线程收到 WM_APP_IMAGE_READY 后调用，将已解码像素落入 CPU 缓存并上传到当前 GPU 代际。
   void flush_pending();

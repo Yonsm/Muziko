@@ -81,7 +81,7 @@ bool http_get_bytes(HINTERNET session, const std::string& url_utf8, const std::a
 }
 
 bool decode_bytes_wic_threadlocal(const std::vector<uint8_t>& raw,
-                                  UINT& width_out, UINT& height_out,
+                                  UINT max_dim, UINT& width_out, UINT& height_out,
                                   std::vector<uint8_t>& bgra_out) {
   if (raw.empty()) return false;
   Microsoft::WRL::ComPtr<IWICImagingFactory> wic;
@@ -107,9 +107,9 @@ bool decode_bytes_wic_threadlocal(const std::vector<uint8_t>& raw,
   if (FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0) return false;
 
   Microsoft::WRL::ComPtr<IWICBitmapSource> src = frame;
-  if (w > 256 || h > 256) {
-    UINT nw = w >= h ? 256 : std::max<UINT>(1, w * 256 / h);
-    UINT nh = h > w ? 256 : std::max<UINT>(1, h * 256 / w);
+  if (w > max_dim || h > max_dim) {
+    UINT nw = w >= h ? max_dim : std::max<UINT>(1, w * max_dim / h);
+    UINT nh = h > w ? max_dim : std::max<UINT>(1, h * max_dim / w);
     Microsoft::WRL::ComPtr<IWICBitmapScaler> scaler;
     if (SUCCEEDED(wic->CreateBitmapScaler(scaler.GetAddressOf())) &&
         SUCCEEDED(scaler->Initialize(frame.Get(), nw, nh, WICBitmapInterpolationModeFant))) {
@@ -227,19 +227,20 @@ void ImageCache::put_cpu_lru(DecodedImage img) {
   cpu_cache_[key] = {std::move(img), cpu_lru_.begin()};
 }
 
-ID2D1Bitmap* ImageCache::get_or_request(const std::string& key, bool is_local_file) {
+ID2D1Bitmap* ImageCache::get_or_request(const std::string& key, bool is_local_file, bool high_res) {
   if (key.empty() || !dc_ || !state_->alive.load()) return nullptr;
+  std::string cache_key = high_res ? ("hd:" + key) : key;
 
   // 1. 优先命中当前渲染代际的 GPU 位图
-  if (auto git = gpu_cache_.find(key); git != gpu_cache_.end()) {
-    if (auto cit = cpu_cache_.find(key); cit != cpu_cache_.end()) {
+  if (auto git = gpu_cache_.find(cache_key); git != gpu_cache_.end()) {
+    if (auto cit = cpu_cache_.find(cache_key); cit != cpu_cache_.end()) {
       cpu_lru_.splice(cpu_lru_.begin(), cpu_lru_, cit->second.second);
     }
     return git->second.Get();
   }
 
   // 2. 命中 CPU 解码缓存（如 D2D 设备重建后）：立即懒上传，无需重新下载
-  if (auto cit = cpu_cache_.find(key); cit != cpu_cache_.end()) {
+  if (auto cit = cpu_cache_.find(cache_key); cit != cpu_cache_.end()) {
     cpu_lru_.splice(cpu_lru_.begin(), cpu_lru_, cit->second.second);
     return upload_to_gpu(cit->second.first);
   }
@@ -248,8 +249,8 @@ ID2D1Bitmap* ImageCache::get_or_request(const std::string& key, bool is_local_fi
   bool spawn = false;
   {
     std::lock_guard<std::mutex> lock(state_->mu);
-    if (!state_->alive.load() || state_->inflight.count(key)) return nullptr;
-    if (auto fit = state_->failed_at.find(key); fit != state_->failed_at.end()) {
+    if (!state_->alive.load() || state_->inflight.count(cache_key)) return nullptr;
+    if (auto fit = state_->failed_at.find(cache_key); fit != state_->failed_at.end()) {
       if (now_ms() - fit->second < kFailCooldownMs) return nullptr;
       state_->failed_at.erase(fit);
     }
@@ -257,8 +258,8 @@ ID2D1Bitmap* ImageCache::get_or_request(const std::string& key, bool is_local_fi
       state_->inflight.erase(state_->queue.front().first);
       state_->queue.pop_front();
     }
-    state_->inflight.insert(key);
-    state_->queue.emplace_back(key, is_local_file);
+    state_->inflight.insert(cache_key);
+    state_->queue.emplace_back(cache_key, is_local_file);
     if (state_->active_workers.load() < kMaxWorkers) {
       state_->active_workers.fetch_add(1);
       spawn = true;
@@ -293,28 +294,30 @@ void ImageCache::spawn_worker() {
         st->queue.pop_back();
       }
       const auto& [key, is_local] = task;
+      bool hd = key.rfind("hd:", 0) == 0;
+      std::string fetch_key = hd ? key.substr(3) : key;
 
       std::vector<uint8_t> raw;
       bool ok = false;
       std::string err;
-      if (is_local_cover_uri(key)) {
+      if (is_local_cover_uri(fetch_key)) {
         MuzikoClient client;
-        ok = client.fetch_local_pic_bytes(key, raw, err);
-      } else if (key.rfind("http://", 0) == 0 || key.rfind("https://", 0) == 0) {
+        ok = client.fetch_local_pic_bytes(fetch_key, raw, err);
+      } else if (fetch_key.rfind("http://", 0) == 0 || fetch_key.rfind("https://", 0) == 0) {
         HINTERNET sess = nullptr;
         {
           std::lock_guard<std::mutex> lk(st->mu);
           sess = static_cast<HINTERNET>(st->http_session);
         }
-        ok = http_get_bytes(sess, key, st->alive, raw);
+        ok = http_get_bytes(sess, fetch_key, st->alive, raw);
       } else if (is_local) {
         MuzikoClient client;
-        ok = client.fetch_local_pic_bytes(key, raw, err);
+        ok = client.fetch_local_pic_bytes(fetch_key, raw, err);
       }
 
       DecodedImage decoded;
       if (ok && st->alive.load() &&
-          decode_bytes_wic_threadlocal(raw, decoded.width, decoded.height, decoded.bgra)) {
+          decode_bytes_wic_threadlocal(raw, hd ? 512 : 160, decoded.width, decoded.height, decoded.bgra)) {
         decoded.key = key;
         std::lock_guard<std::mutex> lock(st->mu);
         st->inflight.erase(key);

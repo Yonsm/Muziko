@@ -1112,7 +1112,7 @@ void MainWindow::on_paint() {
         std::string pic_key = !player_.active_cover().empty()
                                   ? player_.active_cover()
                                   : (!cur_tr->pic.empty() ? cur_tr->pic : ((cur_tr->kind == "library" && cur_tr->has_cover) ? cur_tr->rid : std::string()));
-        bmp = img_cache_.get_or_request(pic_key, cur_tr->kind == "library");
+        bmp = img_cache_.get_or_request(pic_key, cur_tr->kind == "library", true);
       }
       if (bmp) {
         dc->DrawBitmap(bmp, cov_rc);
