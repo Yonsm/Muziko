@@ -49,6 +49,7 @@ namespace Muziko {
 
             // 搜索与音源筛选条
             var top_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+            top_row.add_css_class ("mz-search-bar");
             source_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             source_bar.add_css_class ("mz-seg-box");
 

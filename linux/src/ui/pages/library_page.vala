@@ -51,6 +51,7 @@ namespace Muziko {
             this.client = new MuzikoClient ();
 
             var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+            bar.add_css_class ("mz-search-bar");
 
             dir_values.add ("");
             dir_dropdown = new Gtk.DropDown.from_strings ({ "全部" });

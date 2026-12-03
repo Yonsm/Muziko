@@ -63,6 +63,10 @@ window.muziko-window {
   outline: none;
 }
 
+.mz-search-bar .mz-seg-box { border-radius: 16px; }
+.mz-search-bar .mz-seg-box .mz-chip { min-height: 36px; border-radius: 12px; font-size: 14px; }
+.mz-search-bar .mz-btn-primary { min-height: 44px; border-radius: 16px; font-size: 14px; padding: 0 20px; }
+
 .mz-btn-primary {
   background-color: @mz_accent;
   color: @mz_accent_fg;

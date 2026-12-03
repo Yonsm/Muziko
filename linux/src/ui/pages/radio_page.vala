@@ -55,6 +55,7 @@ namespace Muziko {
             this.client = new MuzikoClient ();
 
             var top_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+            top_row.add_css_class ("mz-search-bar");
 
             src_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             src_box.add_css_class ("mz-seg-box");
