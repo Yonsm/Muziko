@@ -310,7 +310,9 @@ class MuzikoClient {
             mode = obj.optString("mode", "search"),
             list = parsePodcastFeeds(obj.optJSONArray("list")),
             feed = feed,
-            episodes = parseTracks(obj.optJSONArray("episodes"), "podcast")
+            episodes = parseTracks(obj.optJSONArray("episodes"), "podcast").map { ep ->
+                if (feed != null) ep.copy(feedUrl = feed.url, feedName = feed.name.ifEmpty { ep.artist }) else ep
+            }
         )
     }
 

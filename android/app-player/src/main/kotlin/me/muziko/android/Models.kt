@@ -53,7 +53,9 @@ data class TrackItem(
     val codec: String = "",
     val bitrate: Int = 0,
     val country: String = "",
-    val tags: String = ""
+    val tags: String = "",
+    val feedUrl: String = "",
+    val feedName: String = ""
 ) {
     val isLive: Boolean get() = kind == "radio"
     val supportsLyrics: Boolean get() = kind != "radio" && kind != "podcast"

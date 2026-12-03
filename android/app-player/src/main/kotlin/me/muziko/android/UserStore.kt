@@ -46,7 +46,7 @@ class UserStore private constructor(private val appContext: Context) {
         private set
     private var playlists: List<PlaylistInfo> = defaultBuiltins()
     private var favKeySet: Set<String> = emptySet()
-    private var podFavKeySet: Set<String> = emptySet()
+
     private var podSubUrlSet: Set<String> = emptySet()
     private var radioSubKeySet: Set<String> = emptySet()
     private var radioSubUrlSet: Set<String> = emptySet()
@@ -105,13 +105,11 @@ class UserStore private constructor(private val appContext: Context) {
 
     private fun updatePlaylistsLocked(next: List<PlaylistInfo>) {
         playlists = next
-        favKeySet = builtinItemsLocked(PL_FAV).mapTo(HashSet()) { it.key }
-        val pFav = HashSet<String>(); val pSub = HashSet<String>()
-        for (it in builtinItemsLocked(PL_PODCAST)) {
-            if (it.kind == "podcast") pFav.add(it.key)
-            else it.url.takeIf { u -> u.isNotEmpty() }?.let(pSub::add)
+        favKeySet = HashSet<String>().apply {
+            for (it in builtinItemsLocked(PL_FAV)) add(it.key)
+            for (it in builtinItemsLocked(PL_PODCAST)) if (it.kind == "podcast") add(it.key)
         }
-        podFavKeySet = pFav; podSubUrlSet = pSub
+        podSubUrlSet = builtinItemsLocked(PL_PODCAST).mapNotNullTo(HashSet()) { it.takeIf { x -> x.kind != "podcast" && x.url.isNotEmpty() }?.url }
         val rKey = HashSet<String>(); val rUrl = HashSet<String>()
         for (it in builtinItemsLocked(PL_RADIO)) {
             rKey.add(it.key)
@@ -159,12 +157,9 @@ class UserStore private constructor(private val appContext: Context) {
     }
     fun getPodcastFavEpisodes(): List<TrackItem> = synchronized(lock) {
         ensureSyncedLocked()
-        builtinItemsLocked(PL_PODCAST).filter { it.kind == "podcast" }
+        builtinItemsLocked(PL_PODCAST).filter { it.kind == "podcast" && it.url.isNotEmpty() }
     }
-    fun isPodcastEpisodeFavorited(key: String): Boolean = synchronized(lock) {
-        ensureSyncedLocked()
-        podFavKeySet.contains(TrackItem.normalizeKey(key))
-    }
+
     fun isPodcastSubscribed(url: String): Boolean = synchronized(lock) {
         ensureSyncedLocked()
         url.isNotEmpty() && podSubUrlSet.contains(url)
@@ -462,6 +457,8 @@ class UserStore private constructor(private val appContext: Context) {
             if (p.bitrate > 0) put("bitrate", p.bitrate)
             if (p.country.isNotEmpty()) put("country", p.country)
             if (p.tags.isNotEmpty()) put("tags", p.tags)
+            if (p.feedUrl.isNotEmpty()) put("feedUrl", p.feedUrl)
+            if (p.feedName.isNotEmpty()) put("feedName", p.feedName)
             if (p.savedAt > 0) put("savedAt", p.savedAt)
         }
     }
@@ -496,6 +493,8 @@ class UserStore private constructor(private val appContext: Context) {
                     bitrate = o.optInt("bitrate", 0),
                     country = o.optString("country"),
                     tags = o.optString("tags"),
+                    feedUrl = o.optString("feedUrl"),
+                    feedName = o.optString("feedName"),
                     savedAt = o.optLong("savedAt", 0L)
                 ))
             }

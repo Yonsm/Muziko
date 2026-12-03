@@ -127,20 +127,16 @@ class PlayerActivity : Activity() {
     private var localLoadingMore = false
     private var localReqRev = 0
     private var activeLocalReq: RequestIdentity? = null
-    private var selectedPodcast: PodcastFeed? = null
     private var podcastSourceMode = ""
     private var podcastCountry = "cn"
     private var podcastBoards: List<PodcastBoard> = emptyList()
     private var activePodcastBoardId = ""
     private var podcastListFeeds: List<PodcastFeed> = emptyList()
     private var podcastSearchResults: List<PodcastFeed> = emptyList()
-    private var podcastInEpisodes = false
-    private var podcastFeedScrollPos: Pair<Int, Int>? = null
+    private var loadingPodcastUrl: String? = null
     private var backInvokedCallback: Any? = null
     private var podcastSearchMode = false
-    private var podcastUnheardOnly = false
     private var podcastLoading = false
-    private var bgPodcastLoading = 0
     private var podcastError: String? = null
     private var podcastReqRev = 0
     private var activePodcastReq: RequestIdentity? = null
@@ -170,10 +166,10 @@ class PlayerActivity : Activity() {
     private var podcastFeeds: List<PodcastFeed> = emptyList()
     private var askedNotifPerm = false
     private var askedAudioPerm = false
-    private var podcastEpisodes: List<TrackItem> = emptyList()
+
     private var radios: List<TrackItem> = emptyList()
     private var favorites: List<TrackItem> = emptyList()
-    private var podcastFavEpisodes: List<TrackItem> = emptyList()
+
     private var history: List<TrackItem> = emptyList()
     private var playlists: List<PlaylistInfo> = emptyList()
     private var progressMap: Map<String, Double> = emptyMap()
@@ -218,6 +214,10 @@ class PlayerActivity : Activity() {
     private lateinit var searchEt: EditText
     private lateinit var searchClearBtn: TextView
     private lateinit var searchActionBtn: TextView
+    private lateinit var searchExpandBtn: ImageView
+    private lateinit var searchCancelBtn: TextView
+    private var expandedSearchTab: String? = null
+    private var hasSearchLeftCapsule: Boolean = false
     private var activeDropdown: PopupWindow? = null
     private var searchHistoryPopupOpen = false
     private var pendingMusicDirPick = false
@@ -275,11 +275,10 @@ class PlayerActivity : Activity() {
     private var displayedTracks: List<TrackItem> = emptyList()
     private var displayedPodcastFeeds: List<PodcastFeed> = emptyList()
     private var showingPodcastChannelList = false
-    private var showingMinePodcasts = false
     private var activePlaylistIdForRows: String? = null
     private var listCols = 1
 
-    private fun activeListCols(): Int = if (showingMinePodcasts) 1 else listCols
+    private fun activeListCols(): Int = listCols
 
     private fun currentListAdapter(): android.widget.ListAdapter? =
         (trackListView.adapter as? android.widget.HeaderViewListAdapter)?.wrappedAdapter ?: trackListView.adapter
@@ -352,38 +351,29 @@ class PlayerActivity : Activity() {
     }
 
     private val podcastFeedAdapter = object : BaseAdapter() {
-        override fun getCount(): Int = (displayedPodcastFeeds.size + listCols - 1) / listCols
-        override fun getItem(p: Int): Any = displayedPodcastFeeds[minOf(p * listCols, displayedPodcastFeeds.lastIndex)]
-        override fun getItemId(p: Int): Long = p.toLong()
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View =
-            wrapGridRow(convertView, position, displayedPodcastFeeds.size, ::createPodcastFeedRowView) { cell, idx ->
-                bindPodcastFeedRow(cell, displayedPodcastFeeds[idx])
-            }
-    }
-
-    private val minePodcastAdapter = object : BaseAdapter() {
-        override fun getCount(): Int = podcastFavEpisodes.size + displayedPodcastFeeds.size
-        override fun getItem(p: Int): Any = if (p < podcastFavEpisodes.size) podcastFavEpisodes[p] else displayedPodcastFeeds[p - podcastFavEpisodes.size]
-        override fun getItemId(p: Int): Long = p.toLong()
+        private fun feedRows(): Int = (displayedPodcastFeeds.size + listCols - 1) / listCols
+        private fun favEpisodes(): List<TrackItem> = if (activeTab == "mine" && mineMode == "podcast") displayedTracks else emptyList()
         override fun getViewTypeCount(): Int = 2
-        override fun getItemViewType(position: Int): Int = if (position < podcastFavEpisodes.size) 0 else 1
+        override fun getItemViewType(position: Int): Int = if (position < feedRows()) 0 else 1
+        override fun getCount(): Int = feedRows() + (favEpisodes().size + listCols - 1) / listCols
+        override fun getItem(p: Int): Any = if (p < feedRows()) displayedPodcastFeeds[minOf(p * listCols, displayedPodcastFeeds.lastIndex)] else favEpisodes()[minOf((p - feedRows()) * listCols, favEpisodes().lastIndex)]
+        override fun getItemId(p: Int): Long = p.toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            val row = if (position < podcastFavEpisodes.size) {
-                val r = (convertView as? LinearLayout) ?: createTrackRowView().also(::attachCellInteraction)
-                bindTrackRow(r, podcastFavEpisodes[position], position)
-                r
+            val fRows = feedRows()
+            return if (position < fRows) {
+                wrapGridRow(convertView, position, displayedPodcastFeeds.size, ::createPodcastFeedRowView) { cell, idx ->
+                    bindPodcastFeedRow(cell, displayedPodcastFeeds[idx])
+                }
             } else {
-                val r = (convertView as? LinearLayout) ?: createPodcastFeedRowView().also(::attachCellInteraction)
-                bindPodcastFeedRow(r, displayedPodcastFeeds[position - podcastFavEpisodes.size])
-                r
+                val eps = favEpisodes()
+                wrapGridRow(convertView, position - fRows, eps.size, ::createTrackRowView) { cell, idx ->
+                    bindTrackRow(cell, eps[idx], idx)
+                }
             }
-            row.setTag(R_GRID_IDX_TAG, position)
-            row.setTag(R_GRID_ROW_TAG, position)
-            row.setTag(R_GRID_COL_TAG, 0)
-            row.isFocusable = true
-            return row
         }
     }
+
+
 
     private val userStoreListener = object : UserStore.Listener {
         override fun onPersonalDataChanged() {
@@ -404,7 +394,7 @@ class PlayerActivity : Activity() {
             if (listSig != lastListEngineSig) {
                 lastListEngineSig = listSig
                 notifyAdapterPreservingFocus(trackAdapter)
-                if (showingMinePodcasts) notifyAdapterPreservingFocus(minePodcastAdapter)
+
             }
             nowPlayingDialog?.takeIf { it.isShowing }?.refresh()
         }
@@ -604,7 +594,7 @@ class PlayerActivity : Activity() {
                 KeyEvent.KEYCODE_F -> { eng?.currentTrack?.let { toggleFavorite(it) }; return true }
                 KeyEvent.KEYCODE_L -> { openNowPlaying(2); return true }
                 KeyEvent.KEYCODE_Q -> { openNowPlaying(1); return true }
-                KeyEvent.KEYCODE_SLASH -> { if (searchBarBox.visibility == View.VISIBLE) { searchEt.requestFocus(); searchEt.post { showSearchHistoryDropdown(allowNonTouch = true) }; return true } }
+                KeyEvent.KEYCODE_SLASH -> { if (searchBarBox.visibility == View.VISIBLE) { expandedSearchTab = activeTab; syncSearchBarChrome(); searchEt.requestFocus(); searchEt.post { showSearchHistoryDropdown(allowNonTouch = true) }; return true } }
             }
         }
         return super.onKeyDown(keyCode, event)
@@ -620,7 +610,7 @@ class PlayerActivity : Activity() {
 
     private fun syncBackCallback(unregister: Boolean = false) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val need = !unregister && (isTv || activeDropdown != null || (activeTab == "podcast" && podcastInEpisodes) || isInSearchMode())
+        val need = !unregister && (isTv || activeDropdown != null || isInSearchMode())
         if (need && backInvokedCallback == null) {
             val cb = android.window.OnBackInvokedCallback { if (!handleBackAction()) finish() }
             onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
@@ -633,11 +623,6 @@ class PlayerActivity : Activity() {
 
     private fun handleBackAction(): Boolean {
         if (activeDropdown != null) { activeDropdown?.dismiss(); activeDropdown = null; syncBackCallback(); return true }
-        if (activeTab == "podcast" && podcastInEpisodes) {
-            leavePodcastChannel()
-            if (!rootLayout.isInTouchMode || isTv) focusFirstContentItemOrDock()
-            return true
-        }
         if (isInSearchMode()) {
             onlineSearchMode = false; podcastSearchMode = false; podcastSearchResults = emptyList(); radioSearchMode = false
             when (activeTab) {
@@ -1201,7 +1186,7 @@ class PlayerActivity : Activity() {
 
     private fun refreshPersonalStateFromStore() {
         favorites = userStore.getFavorites()
-        podcastFavEpisodes = userStore.getPodcastFavEpisodes()
+
         history = userStore.getHistory()
         playlists = userStore.getPlaylists()
         progressMap = userStore.getAllProgressSec()
@@ -1253,7 +1238,7 @@ class PlayerActivity : Activity() {
                 main.post {
                     localTracks.clear(); localDirs = emptyList(); localDirCounts = emptyMap(); localTotal = 0; selectedLocalDir = ""
                     boards = emptyList(); activeBoardId = ""; onlineTracks = emptyList(); onlineSearchMode = false; boardError = null
-                    podcastFeeds = emptyList(); podcastListFeeds = emptyList(); podcastSearchResults = emptyList(); selectedPodcast = null; podcastInEpisodes = false; podcastSearchMode = false; podcastEpisodes = emptyList(); podcastError = null
+                    podcastFeeds = emptyList(); podcastListFeeds = emptyList(); podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastSearchMode = false; podcastError = null
                     radios = emptyList(); radioPublicStations = emptyList(); radioSearchMode = false; radioSearchResults = emptyList(); vips = emptyList()
                     connectAndLoad()
                     toast(if (trimmed.isNotEmpty()) tr("已连接远程服务", "Connected to remote server") else tr("已切回内置核心", "Switched to built-in core"))
@@ -1333,7 +1318,7 @@ class PlayerActivity : Activity() {
         features = feat
         vips = fetchedVips
         boards = emptyList(); activeBoardId = ""; onlineTracks = emptyList(); boardHasMore = false; onlineSearchMode = false; boardError = null
-        podcastFeeds = emptyList(); selectedPodcast = null; podcastEpisodes = emptyList(); podcastBoards = emptyList(); podcastListFeeds = emptyList(); activePodcastBoardId = ""; podcastSearchMode = false; podcastSearchResults = emptyList(); podcastInEpisodes = false; podcastError = null
+        podcastFeeds = emptyList(); podcastBoards = emptyList(); podcastListFeeds = emptyList(); activePodcastBoardId = ""; podcastSearchMode = false; podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastError = null
         radios = emptyList(); radioBoards = emptyList(); radioPublicStations = emptyList(); activeRadioBoardId = "hot"; radioCountries = emptyList(); radioSearchMode = false; radioSearchResults = emptyList()
         loadedTabs.remove("online"); loadedTabs.remove("podcast"); loadedTabs.remove("radio")
         if (feat.onlineSources.size <= 1) {
@@ -1500,7 +1485,7 @@ class PlayerActivity : Activity() {
                             if (!isPodcastRequestActive(req)) return@post
                             podcastFeeds = feeds
                             podcastLoading = false
-                            podcastInEpisodes = false
+
                             podcastSearchMode = false
                             loadedTabs.add("podcast")
                             if (features.feedIsRemote("podcast", podcastSourceMode) && podcastListFeeds.isEmpty()) {
@@ -1647,15 +1632,7 @@ class PlayerActivity : Activity() {
             gravity = Gravity.CENTER
             isFocusable = true
             visibility = View.GONE
-            setOnClickListener {
-                setSearchTextSilently("")
-                when (activeTab) {
-                    "online" -> { onlineQueryText = ""; if (onlineSearchMode) performSearch() }
-                    "library" -> { if (localQueryText.isNotEmpty()) { localQueryText = ""; loadLocalPage(reset = true) } }
-                    "podcast" -> { podcastQueryText = ""; if (podcastSearchMode) performSearch() }
-                    "radio" -> { radioQueryText = ""; if (radioSearchMode) performSearch() else renderRadioTab() }
-                }
-            }
+            setOnClickListener { clearCurrentSearch(collapse = false) }
         }
         searchEt = EditText(this).apply {
             textSize = 14f
@@ -1680,8 +1657,8 @@ class PlayerActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) {
                     val raw = s?.toString().orEmpty()
-                    searchClearBtn.visibility = if (raw.isNotEmpty()) View.VISIBLE else View.GONE
-                    if (raw.isNotEmpty()) activeDropdown?.dismiss()
+                    if (raw.isNotEmpty()) { activeDropdown?.dismiss(); if (hasSearchLeftCapsule) expandedSearchTab = activeTab }
+                    syncSearchBarChrome()
                     if (suppressSearchWatcher) return
                     when (activeTab) {
                         "online" -> onlineQueryText = raw
@@ -1706,13 +1683,40 @@ class PlayerActivity : Activity() {
             typeface = MUZIKO_MEDIUM_TYPEFACE
             gravity = Gravity.CENTER
             isFocusable = true
-            setPadding(dp(15), 0, dp(15), 0)
+            visibility = View.GONE
+            setPadding(dp(14), 0, dp(14), 0)
             setOnClickListener { performSearch() }
+        }
+        searchExpandBtn = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            isFocusable = true
+            visibility = View.GONE
+            setOnClickListener {
+                expandedSearchTab = activeTab
+                syncSearchBarChrome()
+                searchEt.requestFocus()
+                searchEt.post {
+                    (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(searchEt, InputMethodManager.SHOW_IMPLICIT)
+                    showSearchHistoryDropdown(allowNonTouch = !isInTouchMode || isTv)
+                }
+            }
+        }
+        searchCancelBtn = TextView(this).apply {
+            text = tr("取消", "Cancel")
+            textSize = 14f
+            typeface = MUZIKO_MEDIUM_TYPEFACE
+            gravity = Gravity.CENTER
+            isFocusable = true
+            visibility = View.GONE
+            setPadding(dp(10), 0, dp(6), 0)
+            setOnClickListener { clearCurrentSearch(collapse = true) }
         }
         searchBarBox.addView(searchLeftSlot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, searchBarH).apply { rightMargin = dp(8) })
         searchBarBox.addView(searchEt, LinearLayout.LayoutParams(0, searchBarH, 1f).apply { rightMargin = dp(4) })
         searchBarBox.addView(searchClearBtn, LinearLayout.LayoutParams(dp(34), searchBarH).apply { rightMargin = dp(4) })
-        searchBarBox.addView(searchActionBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, searchBarH))
+        searchBarBox.addView(searchActionBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, searchBarH).apply { rightMargin = dp(4) })
+        searchBarBox.addView(searchCancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, searchBarH))
+        searchBarBox.addView(searchExpandBtn, LinearLayout.LayoutParams(searchBarH, searchBarH))
         listHeaderBox.addView(searchBarBox)
 
         // 主胶囊筛选栏（音源 / 合集 / 分类 / 我的胶囊）
@@ -2134,6 +2138,10 @@ class PlayerActivity : Activity() {
         searchClearBtn.background = focusableBg(Color.TRANSPARENT, dp(11), th.accent)
         searchActionBtn.setTextColor(th.accentFg)
         searchActionBtn.background = focusableBg(th.accent, dp(15), th.text)
+        searchExpandBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.SEARCH, th.text2, dp(16)))
+        searchExpandBtn.background = focusableBorderBg(th.card, th.line, dp(15), th.accent)
+        searchCancelBtn.setTextColor(th.text2)
+        searchCancelBtn.background = focusableBg(Color.TRANSPARENT, dp(11), th.accent)
 
         chipsScroll.setBackgroundColor(Color.TRANSPARENT)
         cardsScroll.setBackgroundColor(Color.TRANSPARENT)
@@ -2198,18 +2206,10 @@ class PlayerActivity : Activity() {
 
     private fun updateHeaderBrand() {
         val th = currentTheme
-        val feed = if (activeTab == "podcast" && podcastInEpisodes) selectedPodcast else null
-        if (feed != null) {
-            logoBadge.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BACK, th.accent, dp(18)))
-            headerTitleTv.text = feed.name
-            headerSubTv.visibility = View.GONE
-            brandBox.setOnClickListener { leavePodcastChannel() }
-        } else {
-            logoBadge.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BRAND, th.accent, dp(22)))
-            headerTitleTv.text = tr("众乐乐", "Muziko")
-            headerSubTv.visibility = if (shouldShowHeaderSub()) View.VISIBLE else View.GONE
-            brandBox.setOnClickListener { showAboutDialog() }
-        }
+        logoBadge.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BRAND, th.accent, dp(22)))
+        headerTitleTv.text = tr("众乐乐", "Muziko")
+        headerSubTv.visibility = if (shouldShowHeaderSub()) View.VISIBLE else View.GONE
+        brandBox.setOnClickListener { showAboutDialog() }
     }
 
     private fun applyCompactLayoutForOrientation() {
@@ -2393,24 +2393,7 @@ class PlayerActivity : Activity() {
                     }
                 }
                 "library" -> {}
-                "podcast" -> {
-                    if (podcastInEpisodes) {
-                        val feed = selectedPodcast
-                        if (podcastUnheardOnly || (podcastEpisodes.any { isPodcastEpisodeFinished(it) } && podcastEpisodes.any { !isPodcastEpisodeFinished(it) })) {
-                            addHeaderPill(tr("未听", "Unheard"), icon = MuzikoIcons.Kind.FILTER, active = podcastUnheardOnly) {
-                                podcastUnheardOnly = !podcastUnheardOnly
-                                renderPodcastTab()
-                            }
-                        }
-                        if (feed != null) {
-                            val subbed = isPodcastSubscribed(feed.url)
-                            addHeaderPill(if (subbed) tr("已收藏", "Saved") else tr("收藏", "Save"), icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE, active = subbed) {
-                                togglePodcastSub(feed)
-                                renderPodcastTab()
-                            }
-                        }
-                    }
-                }
+                "podcast" -> {}
                 "radio" -> {}
                 "mine" -> {
                     if (features.canWriteLibrary && mineMode != "podcast" && mineMode != "radio" && displayedTracks.any { it.isDownloadable }) {
@@ -2449,21 +2432,21 @@ class PlayerActivity : Activity() {
         if (list.isNotEmpty()) {
             playTracks(if (list[0].kind == "radio") listOf(list[0]) else list, 0)
         } else {
-            firstVisiblePodcastFeed()?.let { enterPodcastChannel(it, autoPlay = true, openPage = false) }
+            firstVisiblePodcastFeed()?.let { enterPodcastChannel(it, openQueue = false) }
                 ?: toast(tr("暂无可播放内容", "Nothing to play"))
         }
     }
 
     private fun currentTabPlayableTracks(): List<TrackItem> = when (activeTab) {
         "library" -> localTracks
-        "podcast" -> if (podcastInEpisodes) displayedTracks else emptyList()
-        "mine" -> if (showingMinePodcasts) podcastFavEpisodes else displayedTracks
+        "podcast" -> emptyList()
+        "mine" -> if (showingPodcastChannelList) emptyList() else displayedTracks
         else -> displayedTracks
     }
 
     private fun firstVisiblePodcastFeed(): PodcastFeed? = when {
-        activeTab == "podcast" && !podcastInEpisodes -> displayedPodcastFeeds.firstOrNull()
-        activeTab == "mine" && showingMinePodcasts -> displayedPodcastFeeds.firstOrNull()
+        activeTab == "podcast" -> displayedPodcastFeeds.firstOrNull()
+        activeTab == "mine" && showingPodcastChannelList -> displayedPodcastFeeds.firstOrNull()
         else -> null
     }
 
@@ -2504,7 +2487,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun resolveMineTab(): String {
-        val has: (String) -> Boolean = { when (it) { "hist" -> history.isNotEmpty(); "fav" -> favorites.isNotEmpty(); "podcast" -> features.podcast && (userStore.getPodcastSubs().isNotEmpty() || podcastFavEpisodes.isNotEmpty()); "radio" -> features.radio && userStore.getRadioSubs().isNotEmpty(); else -> false } }
+        val has: (String) -> Boolean = { when (it) { "hist" -> history.isNotEmpty(); "fav" -> favorites.isNotEmpty(); "podcast" -> features.podcast && (userStore.getPodcastSubs().isNotEmpty() || userStore.getPodcastFavEpisodes().isNotEmpty()); "radio" -> features.radio && userStore.getRadioSubs().isNotEmpty(); else -> false } }
         val saved = userStore.getMineTab()
         return if (has(saved)) saved else listOf("hist", "fav", "podcast", "radio").firstOrNull(has) ?: "hist"
     }
@@ -2514,10 +2497,44 @@ class PlayerActivity : Activity() {
         try {
             searchEt.setText(text)
             searchEt.setSelection(text.length)
-            searchClearBtn.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
+            syncSearchBarChrome()
         } finally {
             suppressSearchWatcher = false
         }
+    }
+
+    private fun clearCurrentSearch(collapse: Boolean) {
+        setSearchTextSilently("")
+        when (activeTab) {
+            "online" -> { onlineQueryText = ""; if (onlineSearchMode) performSearch() }
+            "library" -> { if (localQueryText.isNotEmpty()) { localQueryText = ""; loadLocalPage(reset = true) } }
+            "podcast" -> { podcastQueryText = ""; if (podcastSearchMode) performSearch() }
+            "radio" -> { radioQueryText = ""; if (radioSearchMode) performSearch() else renderRadioTab() }
+        }
+        if (collapse) {
+            expandedSearchTab = null
+            searchEt.clearFocus()
+            (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(searchEt.windowToken, 0)
+            syncSearchBarChrome()
+        }
+    }
+
+    private fun syncSearchBarChrome() {
+        if (!::searchEt.isInitialized) return
+        val hasText = searchEt.text?.isNotEmpty() == true
+        val narrow = !isTv && resources.configuration.screenWidthDp < 520 && hasSearchLeftCapsule
+        val open = !narrow || expandedSearchTab == activeTab || hasText
+        searchLeftSlot.visibility = if (hasSearchLeftCapsule && (!narrow || !open)) View.VISIBLE else View.GONE
+        (searchLeftSlot.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            val wantW = if (narrow && !open) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
+            val wantWt = if (narrow && !open) 1f else 0f
+            if (lp.width != wantW || lp.weight != wantWt) { lp.width = wantW; lp.weight = wantWt; searchLeftSlot.layoutParams = lp }
+        }
+        searchExpandBtn.visibility = if (narrow && !open) View.VISIBLE else View.GONE
+        searchEt.visibility = if (open) View.VISIBLE else View.GONE
+        searchClearBtn.visibility = if (open && hasText) View.VISIBLE else View.GONE
+        searchActionBtn.visibility = if (open && hasText) View.VISIBLE else View.GONE
+        searchCancelBtn.visibility = if (narrow && open) View.VISIBLE else View.GONE
     }
 
     private fun syncSearchInputForTab(tab: String) {
@@ -2584,7 +2601,6 @@ class PlayerActivity : Activity() {
                 else -> ensureTabLoaded("online", force = true)
             }
             "podcast" -> when {
-                podcastInEpisodes && selectedPodcast != null -> enterPodcastChannel(selectedPodcast!!, autoPlay = false, openPage = true)
                 podcastSearchMode && searchEt.text.isNotEmpty() -> performSearch()
                 else -> ensureTabLoaded("podcast", force = true)
             }
@@ -2614,8 +2630,6 @@ class PlayerActivity : Activity() {
                     trackListView.smoothScrollToPosition(0)
                 }
                 tabScrollPos.remove(tab)
-            } else if (tab == "podcast" && podcastInEpisodes) {
-                leavePodcastChannel()
             } else {
                 refreshCurrentTab()
             }
@@ -2634,6 +2648,7 @@ class PlayerActivity : Activity() {
                 playlists.any { it.id == mineMode.removePrefix("playlist:") }
             if (!keepCustom) mineMode = resolveMineTab()
         }
+        expandedSearchTab = null
         userStore.setTab(tab)
         syncSearchInputForTab(tab)
         updateTabStyles()
@@ -2671,6 +2686,7 @@ class PlayerActivity : Activity() {
         trackListView.animate().cancel()
         trackListView.alpha = 1f
         searchBarBox.visibility = if (isMine) View.GONE else View.VISIBLE
+        hasSearchLeftCapsule = false
         searchLeftSlot.removeAllViews()
         searchLeftSlot.visibility = View.GONE
         chipsScroll.visibility = View.VISIBLE
@@ -2683,6 +2699,7 @@ class PlayerActivity : Activity() {
             "radio" -> renderRadioTab()
             "mine" -> renderMineTab()
         }
+        syncSearchBarChrome()
         syncLoadMoreFooter()
         updateScanBarVisibility()
         updateHeaderActions()
@@ -2927,9 +2944,8 @@ class PlayerActivity : Activity() {
     }
 
     private fun ensureTrackAdapter() {
-        if (showingPodcastChannelList || showingMinePodcasts || currentListAdapter() !== trackAdapter) {
+        if (showingPodcastChannelList || currentListAdapter() !== trackAdapter) {
             showingPodcastChannelList = false
-            showingMinePodcasts = false
             trackListView.adapter = trackAdapter
         }
     }
@@ -2940,21 +2956,6 @@ class PlayerActivity : Activity() {
         chipsContainer.removeAllViews()
         cardsContainer.removeAllViews()
 
-        if (podcastInEpisodes) {
-            ensureTrackAdapter()
-            searchBarBox.visibility = View.GONE
-            chipsScroll.visibility = View.GONE
-            cardsScroll.visibility = View.GONE
-            val filtered = if (podcastUnheardOnly) {
-                podcastEpisodes.filter { ep -> !isPodcastEpisodeFinished(ep) }
-            } else podcastEpisodes
-            displayedTracks = filtered
-            syncListLoadingVisual(podcastLoading, filtered.isNotEmpty(), podcastError != null && filtered.isEmpty())
-            updateHeaderActions()
-            updateEmptyHint(if (podcastLoading) tr("正在加载单集...", "Loading episodes...") else if (podcastError != null) tr("加载单集失败：${podcastError}", "Failed to load episodes: ${podcastError}") else if (podcastUnheardOnly) tr("暂无未听节目", "No unheard episodes") else tr("暂无播客单集", "No episodes available"))
-            trackAdapter.notifyDataSetChanged()
-            return
-        }
 
         // 播客频道列表模式（搜索框左侧固定 [精选 | 地区 ▾]，去重地区芯片与添加按钮）
         searchBarBox.visibility = View.VISIBLE
@@ -3026,7 +3027,7 @@ class PlayerActivity : Activity() {
         }
         cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE
 
-        showingMinePodcasts = false
+
         showingPodcastChannelList = true
         if (currentListAdapter() !== podcastFeedAdapter) {
             trackListView.adapter = podcastFeedAdapter
@@ -3171,10 +3172,14 @@ class PlayerActivity : Activity() {
         chipsContainer.removeAllViews()
 
         val podSubs = userStore.getPodcastSubs()
+        val podFavEps = userStore.getPodcastFavEpisodes()
+        val podCount = podSubs.size + podFavEps.size
         val radSubs = userStore.getRadioSubs()
         val customPls = playlists.filterNot { UserStore.isBuiltinPlaylist(it.id) }
 
-        if ((mineMode == "podcast" && !features.podcast) || (mineMode == "radio" && !features.radio)) mineMode = "hist"
+        if ((mineMode == "podcast" && (!features.podcast || podCount == 0)) || (mineMode == "radio" && (!features.radio || radSubs.isEmpty()))) {
+            mineMode = "hist"; userStore.setMineTab("hist")
+        }
         val activePl = if (mineMode.startsWith("playlist:")) customPls.firstOrNull { it.id == mineMode.removePrefix("playlist:") } else null
         if (activePl == null && mineMode.startsWith("playlist:")) mineMode = "fav"
 
@@ -3198,14 +3203,13 @@ class PlayerActivity : Activity() {
         addMineSeg(if (favorites.isEmpty()) tr("音乐收藏", "Music") else tr("音乐收藏 (${favorites.size})", "Music (${favorites.size})"), mineMode == "fav") {
             mineMode = "fav"; userStore.setMineTab("fav"); renderMineTab()
         }
-        if (features.podcast) {
-            val podCount = podSubs.size + podcastFavEpisodes.size
-            addMineSeg(if (podCount == 0) tr("播客收藏", "Podcast") else tr("播客收藏 ($podCount)", "Podcast ($podCount)"), mineMode == "podcast") {
+        if (features.podcast && podCount > 0) {
+            addMineSeg(tr("播客收藏 ($podCount)", "Podcast ($podCount)"), mineMode == "podcast") {
                 mineMode = "podcast"; userStore.setMineTab("podcast"); renderMineTab()
             }
         }
-        if (features.radio) {
-            addMineSeg(if (radSubs.isEmpty()) tr("电台收藏", "Radio") else tr("电台收藏 (${radSubs.size})", "Radio (${radSubs.size})"), mineMode == "radio") {
+        if (features.radio && radSubs.isNotEmpty()) {
+            addMineSeg(tr("电台收藏 (${radSubs.size})", "Radio (${radSubs.size})"), mineMode == "radio") {
                 mineMode = "radio"; userStore.setMineTab("radio"); renderMineTab()
             }
         }
@@ -3227,19 +3231,25 @@ class PlayerActivity : Activity() {
 
         activePlaylistIdForRows = activePl?.id
         if (mineMode == "podcast") {
-            showingPodcastChannelList = false
-            showingMinePodcasts = true
-            if (currentListAdapter() !== minePodcastAdapter) {
-                trackListView.adapter = minePodcastAdapter
+            if (podSubs.isNotEmpty()) {
+                showingPodcastChannelList = true
+                if (currentListAdapter() !== podcastFeedAdapter) {
+                    trackListView.adapter = podcastFeedAdapter
+                }
+                displayedPodcastFeeds = podSubs
+                displayedTracks = podFavEps
+                updateHeaderActions()
+                emptyHintTv.text = tr("暂无播客收藏，订阅频道或收藏单集后会显示在这里", "No podcasts yet — follow a show or favorite an episode")
+                emptyActionBtn.visibility = View.GONE
+                emptyHintBox.visibility = View.GONE
+                podcastFeedAdapter.notifyDataSetChanged()
+                return
             }
-            displayedPodcastFeeds = podSubs
-            displayedTracks = podcastFavEpisodes
+            ensureTrackAdapter()
+            displayedTracks = podFavEps
             updateHeaderActions()
-            val empty = podSubs.isEmpty() && podcastFavEpisodes.isEmpty()
-            emptyHintTv.text = tr("暂无播客收藏，在播客页或播放条点击爱心即可收藏", "No favorite podcasts yet")
-            emptyActionBtn.visibility = View.GONE
-            emptyHintBox.visibility = if (empty) View.VISIBLE else View.GONE
-            minePodcastAdapter.notifyDataSetChanged()
+            updateEmptyHint(tr("暂无播客收藏，订阅频道或收藏单集后会显示在这里", "No podcasts yet — follow a show or favorite an episode"))
+            trackAdapter.notifyDataSetChanged()
             return
         }
 
@@ -4262,7 +4272,6 @@ class PlayerActivity : Activity() {
                 }
                 val req = beginPodcastRequest("search", q, podcastSourceMode, "")
                 podcastSearchMode = true
-                podcastInEpisodes = false
                 podcastLoading = true
                 podcastSearchResults = emptyList()
                 renderPodcastTab()
@@ -4288,9 +4297,10 @@ class PlayerActivity : Activity() {
                                     setSearchTextSilently("")
                                     podcastSearchMode = false
                                     podcastSearchResults = emptyList()
-                                    selectedPodcast = feed
-                                    podcastInEpisodes = true
-                                    podcastEpisodes = res.episodes
+                                    if (res.episodes.isNotEmpty()) {
+                                        playTracks(res.episodes, pickPodcastResumeIndex(res.episodes))
+                                        openNowPlaying(initialPanel = 1)
+                                    }
                                 }
                                 else -> {
                                     userStore.recordPodcastSearch(q)
@@ -4477,7 +4487,7 @@ class PlayerActivity : Activity() {
 
     private fun currentSearchHistory(): List<String> = when (activeTab) {
         "online" -> userStore.getSearchHistory()
-        "podcast" -> if (podcastInEpisodes) emptyList() else userStore.getPodcastHistory()
+        "podcast" -> userStore.getPodcastHistory()
         "radio" -> userStore.getRadioHistory()
         else -> emptyList()
     }
@@ -4527,35 +4537,15 @@ class PlayerActivity : Activity() {
     private fun togglePodcastSub(feed: PodcastFeed) {
         userStore.togglePodcastSub(feed)
             .onSuccess { nowSubscribed ->
-                toast(if (nowSubscribed) tr("已收藏播客：${feed.name}", "Saved podcast: ${feed.name}") else tr("已取消收藏：${feed.name}", "Removed podcast: ${feed.name}"))
+                toast(if (nowSubscribed) tr("已订阅：${feed.name}", "Followed: ${feed.name}") else tr("已取消订阅：${feed.name}", "Unfollowed: ${feed.name}"))
             }
             .onFailure { e -> toast(tr("保存订阅失败：${e.message}", "Failed to save subscription: ${e.message}"), isError = true) }
-        if (activePodcastBoardId == "mine" && !podcastInEpisodes) {
-            podcastListFeeds = myPodcastFeeds()
-        }
-    }
-
-    private fun myPodcastFeeds(): List<PodcastFeed> {
-        val seen = HashSet<String>()
-        val out = ArrayList<PodcastFeed>()
-        for (f in podcastFeeds + userStore.getPodcastSubs()) {
-            val key = f.url.ifEmpty { f.id }
-            if (seen.add(key)) out.add(f)
-        }
-        return out
     }
 
     private fun loadPodcastBoard(genreId: String) {
         activePodcastBoardId = genreId
         exitSearchMode("podcast")
         podcastSearchResults = emptyList()
-        podcastInEpisodes = false
-        if (genreId == "mine") {
-            invalidatePodcastRequests()
-            podcastListFeeds = myPodcastFeeds()
-            renderPodcastTab()
-            return
-        }
         val req = beginPodcastRequest("board", "", podcastSourceMode, genreId)
         podcastLoading = true
         podcastError = null
@@ -4571,7 +4561,7 @@ class PlayerActivity : Activity() {
                     if (res.boards.isNotEmpty()) podcastBoards = res.boards
                     podcastListFeeds = res.feeds
                     loadedTabs.add("podcast")
-                    if (activeTab == "podcast" && !podcastInEpisodes) renderPodcastTab()
+                    if (activeTab == "podcast") renderPodcastTab()
                 }
             } catch (e: Throwable) {
                 main.post {
@@ -4579,7 +4569,7 @@ class PlayerActivity : Activity() {
                     podcastLoading = false
                     podcastError = e.message ?: tr("加载失败", "Load failed")
                     if (podcastListFeeds.isEmpty()) loadedTabs.remove("podcast")
-                    if (activeTab == "podcast" && !podcastInEpisodes) {
+                    if (activeTab == "podcast") {
                         if (podcastListFeeds.isNotEmpty()) toast(podcastError!!, isError = true)
                         renderPodcastTab()
                     }
@@ -4588,24 +4578,16 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun enterPodcastChannel(feed: PodcastFeed, autoPlay: Boolean = false, openPage: Boolean = true) {
-        val req = beginPodcastRequest("episodes", "", podcastSourceMode, feed.url.ifEmpty { feed.id })
-        selectedPodcast = feed
-        podcastLoading = true
-        podcastError = null
-        podcastEpisodes = emptyList()
-        if (openPage) {
-            if (activeTab == "podcast" && !podcastInEpisodes) podcastFeedScrollPos = trackListView.firstVisiblePosition to (trackListView.getChildAt(0)?.top ?: 0)
-            tabScrollPos.remove("podcast")
-            podcastInEpisodes = true
-            renderPodcastTab()
-            syncBackCallback()
-            trackListView.setSelection(0)
-            animatePanelEnter(listCardWrap, fromRight = true)
-        } else {
-            bgPodcastLoading++
-            syncBreathing(miniPlayBtn, true)
+    private fun enterPodcastChannel(feed: PodcastFeed, openQueue: Boolean = true) {
+        val eng = playerService?.engine
+        val cur = eng?.currentTrack
+        if (cur != null && cur.kind == "podcast" && cur.feedUrl.isNotEmpty() && cur.feedUrl == feed.url && eng.queue.size > 1 && eng.queue.all { it.kind == "podcast" && it.feedUrl == feed.url }) {
+            if (openQueue) openNowPlaying(initialPanel = 1) else eng.togglePlayPause()
+            return
         }
+        val req = beginPodcastRequest("episodes", "", podcastSourceMode, feed.url.ifEmpty { feed.id })
+        loadingPodcastUrl = feed.url
+        podcastFeedAdapter.notifyDataSetChanged()
         val podSrc = if (feed.id == "sub") "my" else podcastSourceMode
         val podCountry = if (podSrc == features.feedRegionId("podcast")) podcastCountry else ""
         runIo {
@@ -4613,47 +4595,34 @@ class PlayerActivity : Activity() {
                 val eps = client.fetchPodcastEpisodes(feed).map { ep ->
                     ep.copy(
                         source = ep.source.ifEmpty { podSrc },
-                        country = ep.country.ifEmpty { podCountry }
+                        country = ep.country.ifEmpty { podCountry },
+                        feedUrl = feed.url,
+                        feedName = feed.name.ifEmpty { ep.artist }
                     )
                 }
                 main.post {
-                    if (!openPage) {
-                        bgPodcastLoading = (bgPodcastLoading - 1).coerceAtLeast(0)
-                        if (bgPodcastLoading == 0 && playerService?.engine?.isBuffering != true) syncBreathing(miniPlayBtn, false)
-                    }
                     if (!isPodcastRequestActive(req)) return@post
-                    podcastLoading = false
-                    podcastError = null
-                    if (eps.isEmpty()) { podcastListFeeds = podcastListFeeds.filterNot { it.url == feed.url }; podcastFeeds = podcastFeeds.filterNot { it.url == feed.url }; if (openPage) leavePodcastChannel() else if (activeTab == "podcast") renderPodcastTab(); toast(tr("该播客暂无内容，已隐藏", "No episodes found, hidden")); return@post }
-                    podcastEpisodes = eps
-                    if (activeTab == "podcast" && podcastInEpisodes) renderPodcastTab()
-                    if (autoPlay) playTracks(eps, pickPodcastResumeIndex(eps))
+                    loadingPodcastUrl = null
+                    podcastFeedAdapter.notifyDataSetChanged()
+                    if (eps.isEmpty()) {
+                        podcastListFeeds = podcastListFeeds.filterNot { it.url == feed.url }
+                        podcastFeeds = podcastFeeds.filterNot { it.url == feed.url }
+                        if (activeTab == "podcast") renderPodcastTab()
+                        toast(tr("该播客暂无内容，已隐藏", "No episodes found, hidden"))
+                        return@post
+                    }
+                    playTracks(eps, pickPodcastResumeIndex(eps))
+                    if (openQueue) openNowPlaying(initialPanel = 1)
                 }
             } catch (e: Throwable) {
                 main.post {
-                    if (!openPage) {
-                        bgPodcastLoading = (bgPodcastLoading - 1).coerceAtLeast(0)
-                        if (bgPodcastLoading == 0 && playerService?.engine?.isBuffering != true) syncBreathing(miniPlayBtn, false)
-                    }
                     if (!isPodcastRequestActive(req)) return@post
-                    podcastLoading = false
-                    podcastError = e.message ?: tr("网络请求失败", "Network request failed")
-                    if (activeTab == "podcast" && podcastInEpisodes) renderPodcastTab() else if (!openPage) toast(podcastError!!, isError = true)
+                    loadingPodcastUrl = null
+                    podcastFeedAdapter.notifyDataSetChanged()
+                    toast(e.message ?: tr("网络请求失败", "Network request failed"), isError = true)
                 }
             }
         }
-    }
-
-    private fun leavePodcastChannel() {
-        invalidatePodcastRequests()
-        podcastInEpisodes = false
-        podcastUnheardOnly = false
-        tabScrollPos.remove("podcast")
-        if (activePodcastBoardId == "mine") podcastListFeeds = myPodcastFeeds()
-        renderPodcastTab()
-        syncBackCallback()
-        podcastFeedScrollPos?.let { (p, t) -> trackListView.setSelectionFromTop(p, t) }
-        animatePanelEnter(listCardWrap, fromRight = false)
     }
 
     private fun isPodcastEpisodeFinished(ep: TrackItem): Boolean = playedKeys.contains(ep.key)
@@ -4700,12 +4669,13 @@ class PlayerActivity : Activity() {
         val rowKey = (th.card.toLong() shl 32) or (th.accent.toLong() and 0xFFFFFFFFL)
         if (row.tag != rowKey) { row.tag = rowKey; row.background = focusableBg(th.card, dp(14), th.accent); cover.background = roundRect(th.cardHover, dp(10)) }
         ImageLoader.loadWithFallback(feed.pic, cover, { MuzikoIcons.drawable(MuzikoIcons.Kind.PODCAST, th.text3, dp(20)) })
+        val isPlayingFeed = playerService?.engine?.currentTrack?.let { it.kind == "podcast" && it.feedUrl.isNotEmpty() && it.feedUrl == feed.url } == true
         titleTv.text = feed.name
-        titleTv.setTextColor(th.text)
+        titleTv.setTextColor(if (isPlayingFeed) th.accent else th.text)
         subTv.text = feed.category.ifEmpty { tr("播客频道", "Podcast") }
         subTv.setTextColor(th.text2)
 
-        val badge = if (activeTab == "mine") features.podcastSourceLabel(feed.source.ifEmpty { podcastSourceMode }) else ""
+        val badge = if (activeTab == "mine") tr("订阅", "Show") else ""
         if (badge.isNotEmpty()) {
             tagTv.visibility = View.VISIBLE
             tagTv.text = badge
@@ -4715,16 +4685,12 @@ class PlayerActivity : Activity() {
             tagTv.visibility = View.GONE
         }
 
-        playBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, th.text3, dp(15)))
+        val isLoadingFeed = feed.url.isNotEmpty() && loadingPodcastUrl == feed.url
+        playBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, if (isPlayingFeed || isLoadingFeed) th.accent else th.text3, dp(15)))
+        syncBreathing(playBtn, isLoadingFeed)
         playBtn.setOnClickListener {
             animatePop(playBtn)
-            if (activeTab != "podcast") {
-                activeTab = "podcast"
-                userStore.setTab("podcast")
-                updateTabStyles()
-                syncSearchInputForTab("podcast")
-            }
-            enterPodcastChannel(feed, autoPlay = true)
+            enterPodcastChannel(feed, openQueue = false)
         }
     }
 
@@ -4739,11 +4705,12 @@ class PlayerActivity : Activity() {
         if (resumeMs > 5000) toast(tr("已自动续播至 ${formatSec(resumeMs / 1000)}", "Resumed at ${formatSec(resumeMs / 1000)}"))
     }
 
-    private fun isTrackFavorited(track: TrackItem): Boolean = when (track.kind) {
-        "radio" -> userStore.isRadioSubscribed(track)
-        "podcast" -> userStore.isPodcastEpisodeFavorited(track.key)
-        else -> userStore.isFavorite(track.key)
-    }
+    private fun podcastFeedOf(track: TrackItem): PodcastFeed? = if (track.kind == "podcast" && track.feedUrl.isNotEmpty()) {
+        PodcastFeed(track.feedUrl, track.feedName.ifEmpty { track.artist.ifEmpty { track.title } }, "", track.feedUrl, track.pic, track.source)
+    } else null
+
+    private fun isTrackFavorited(track: TrackItem): Boolean =
+        if (track.kind == "radio") userStore.isRadioSubscribed(track) else userStore.isFavorite(track.key)
 
     private fun toggleFavorite(track: TrackItem) {
         runIo {
@@ -4871,7 +4838,9 @@ class PlayerActivity : Activity() {
             }
             return
         }
-        val isFav = isTrackFavorited(track)
+        val canFav = track.kind != "podcast" || track.feedUrl.isNotEmpty()
+        miniFavBtn.visibility = if (canFav) View.VISIBLE else View.GONE
+        val isFav = canFav && isTrackFavorited(track)
         val hasLrc = track.supportsLyrics && eng.lyrics.isNotEmpty()
         val visualSig = "${track.key}|${track.pic}|${track.isLive}|${eng.isPlaying}|${eng.isBuffering}|${eng.isProxied}|$isFav|$mode|${eng.playbackSpeed}|$sleepMins|$hasLrc|${th.id}"
         if (visualSig != lastMiniVisualSig) {
@@ -5808,8 +5777,8 @@ class PlayerActivity : Activity() {
     private fun shouldCollapsePlainSources(plainLabels: List<String>, regionLabels: List<String>): Boolean {
         if (plainLabels.size <= 1) return false
         val barW = searchBarBox.width.takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - dp(28))
-        val actionW = searchActionBtn.width.takeIf { it > 0 } ?: dp(60)
-        val avail = barW - actionW - dp(16) - dp(148)
+        val narrow = !isTv && resources.configuration.screenWidthDp < 520
+        val avail = barW - dp(if (narrow) 64 else 160)
         val paint = android.graphics.Paint().apply { textSize = 12.5f * resources.displayMetrics.scaledDensity }
         val plainW = plainLabels.sumOf { paint.measureText(it).toInt() + dp(22) }
         val regionW = regionLabels.sumOf { paint.measureText(it).toInt() + dp(34) }
@@ -5826,6 +5795,7 @@ class PlayerActivity : Activity() {
 
     private fun prepareSearchLeftCapsule(): LinearLayout {
         val th = currentTheme
+        hasSearchLeftCapsule = true
         searchLeftSlot.removeAllViews()
         searchLeftSlot.visibility = View.VISIBLE
         val capsule = LinearLayout(this).apply {
@@ -6030,31 +6000,19 @@ class PlayerActivity : Activity() {
 
     /** 列表项上下文操作菜单（遥控器长按确认键或按 MENU 键打开，补齐行内小按钮功能）。 */
     private fun showTrackContextMenu(anchor: View, dataIdx: Int, queuePos: Int = -1) {
-        if (queuePos < 0) {
-            if (showingMinePodcasts && dataIdx >= podcastFavEpisodes.size) {
-                val feed = displayedPodcastFeeds.getOrNull(dataIdx - podcastFavEpisodes.size) ?: return
-                showPodcastFeedContextMenu(anchor, feed, dataIdx)
-                return
-            }
-            if (showingPodcastChannelList) {
-                val feed = displayedPodcastFeeds.getOrNull(dataIdx) ?: return
-                showPodcastFeedContextMenu(anchor, feed, dataIdx)
-                return
-            }
+        if (queuePos < 0 && showingPodcastChannelList) {
+            val feed = displayedPodcastFeeds.getOrNull(dataIdx) ?: return
+            showPodcastFeedContextMenu(anchor, feed, dataIdx)
+            return
         }
         val eng = playerService?.engine
         val item = if (queuePos >= 0) eng?.queue?.getOrNull(queuePos) else when {
-            showingMinePodcasts -> podcastFavEpisodes
             activeTab == "library" -> localTracks.toList()
             else -> displayedTracks
         }.getOrNull(dataIdx)
         item ?: return
         val fav = isTrackFavorited(item)
-        val favLabel = when (item.kind) {
-            "podcast" -> tr("收藏节目", "Favorite")
-            "radio" -> tr("收藏电台", "Favorite")
-            else -> tr("收藏歌曲", "Favorite")
-        }
+        val favLabel = if (item.kind == "radio") tr("收藏电台", "Favorite") else tr("收藏", "Favorite")
         val entries = ArrayList<DropEntry>()
         entries.add(DropEntry(tr("立即播放", "Play Now"), icon = MuzikoIcons.Kind.PLAY) {
             if (queuePos >= 0) eng?.playIndex(queuePos) else onDataItemClick(dataIdx)
@@ -6072,9 +6030,11 @@ class PlayerActivity : Activity() {
             if (fav) tr("取消收藏", "Unfavorite") else favLabel,
             icon = if (fav) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE
         ) { toggleFavorite(item) })
-        entries.add(DropEntry(tr("加入歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) {
-            showPickOrCreatePlaylistDialog(item)
-        })
+        if (item.kind != "radio") {
+            entries.add(DropEntry(tr("加入歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) {
+                showPickOrCreatePlaylistDialog(item)
+            })
+        }
         if (features.canWriteLibrary && item.isDownloadable) {
             entries.add(DropEntry(tr("下载歌曲", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
                 enqueueDownloads(listOf(item))
@@ -6220,16 +6180,10 @@ class PlayerActivity : Activity() {
         val subbed = isPodcastSubscribed(feed.url)
         val entries = listOf(
             DropEntry(tr("立即播放", "Play Now"), icon = MuzikoIcons.Kind.PLAY) {
-                if (activeTab != "podcast") {
-                    activeTab = "podcast"
-                    userStore.setTab("podcast")
-                    updateTabStyles()
-                    syncSearchInputForTab("podcast")
-                }
-                enterPodcastChannel(feed, autoPlay = true)
+                enterPodcastChannel(feed, openQueue = false)
             },
             DropEntry(
-                if (subbed) tr("取消收藏", "Unfavorite") else tr("收藏频道", "Favorite"),
+                if (subbed) tr("取消订阅", "Unfollow") else tr("订阅频道", "Follow Show"),
                 icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE
             ) { togglePodcastSub(feed); renderActiveTab() }
         )
@@ -6267,25 +6221,9 @@ class PlayerActivity : Activity() {
 
     private fun onDataItemClick(idx: Int) {
         lastFocusedListPos = idx
-        if (showingMinePodcasts) {
-            if (idx < podcastFavEpisodes.size) {
-                val item = podcastFavEpisodes[idx]
-                val eng = playerService?.engine
-                if (eng?.currentTrack?.key == item.key) {
-                    if (eng.isPlaying || eng.isBuffering) openNowPlaying(initialPanel = 0) else eng.resume()
-                } else {
-                    playTracks(podcastFavEpisodes, idx)
-                }
-            } else {
-                val feed = displayedPodcastFeeds.getOrNull(idx - podcastFavEpisodes.size) ?: return
-                activeTab = "podcast"
-                userStore.setTab("podcast")
-                updateTabStyles()
-                syncSearchInputForTab("podcast")
-                enterPodcastChannel(feed)
-            }
-        } else if (showingPodcastChannelList) {
-            displayedPodcastFeeds.getOrNull(idx)?.let { enterPodcastChannel(it) }
+        if (showingPodcastChannelList) {
+            val feed = displayedPodcastFeeds.getOrNull(idx) ?: return
+            enterPodcastChannel(feed, openQueue = true)
         } else {
             val list = if (activeTab == "library") localTracks.toList() else displayedTracks
             val item = list.getOrNull(idx)
@@ -6295,6 +6233,13 @@ class PlayerActivity : Activity() {
             } else if (item != null) {
                 when {
                     item.kind == "radio" -> playTracks(listOf(item), 0)
+                    activeTab == "mine" && mineMode == "hist" -> {
+                        if (item.kind == "podcast") playTracks(listOf(item), 0)
+                        else {
+                            val music = list.filter { it.kind != "radio" && it.kind != "podcast" }
+                            playTracks(music, music.indexOf(item).coerceAtLeast(0))
+                        }
+                    }
                     activeTab == "online" && onlineSearchMode -> {
                         requestNotificationPermOnce()
                         val resumeSec = progressMap[item.key] ?: 0.0

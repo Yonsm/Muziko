@@ -140,10 +140,13 @@ class NowPlayingDialog(
     private lateinit var queuePanel: LinearLayout
     private lateinit var queueHead: LinearLayout
     private lateinit var queueCountTv: TextView
+    private lateinit var queueUnheardBtn: TextView
+    private lateinit var queuePodFavBtn: TextView
     private lateinit var queueLocateBtn: TextView
     private lateinit var queueShuffleBtn: TextView
     private lateinit var queueDownloadBtn: TextView
     private lateinit var queueClearBtn: TextView
+    private var podcastUnheardOnly = false
     private lateinit var queueCard: FrameLayout
     private lateinit var queueList: ListView
     private lateinit var queueDropLine: View
@@ -180,13 +183,27 @@ class NowPlayingDialog(
         }
     }
 
+    private fun queuePodcastFeed(): PodcastFeed? {
+        val cur = engine.currentTrack
+        val item = if (cur?.kind == "podcast" && cur.feedUrl.isNotEmpty()) cur else engine.queue.firstOrNull { it.kind == "podcast" && it.feedUrl.isNotEmpty() }
+        return item?.let { PodcastFeed(it.feedUrl, it.feedName.ifEmpty { it.artist.ifEmpty { it.title } }, "", it.feedUrl, it.pic, it.source) }
+    }
+    private var cachedVisibleQueueIndices: List<Int> = emptyList()
+    private var cachedPlayedKeys: Set<String> = emptySet()
+    private fun rebuildVisibleQueueIndices(podFeed: PodcastFeed?, playedKeys: Set<String>?) {
+        cachedPlayedKeys = playedKeys ?: emptySet()
+        val hidePlayed = podcastUnheardOnly && podFeed != null
+        cachedVisibleQueueIndices = if (!hidePlayed || playedKeys == null) engine.queue.indices.toList()
+        else engine.queue.indices.filter { i -> i == engine.currentIndex || engine.queue[i].kind != "podcast" || !playedKeys.contains(engine.queue[i].key) }
+    }
     private val queueAdapter = object : BaseAdapter() {
-        override fun getCount(): Int = engine.queue.size
-        override fun getItem(p: Int): Any = engine.queue[p]
-        override fun getItemId(p: Int): Long = p.toLong()
+        override fun getCount(): Int = cachedVisibleQueueIndices.size
+        override fun getItem(p: Int): Any = engine.queue[cachedVisibleQueueIndices[p]]
+        override fun getItemId(p: Int): Long = cachedVisibleQueueIndices[p].toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+            val realIdx = cachedVisibleQueueIndices[position]
             val row = (convertView as? LinearLayout) ?: createQueueRow()
-            bindQueueRow(row, position, engine.queue[position])
+            bindQueueRow(row, realIdx, engine.queue[realIdx])
             return row
         }
     }
@@ -646,9 +663,21 @@ class NowPlayingDialog(
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
+        queueUnheardBtn = queuePillBtn(tr("未听", "Unheard")) {
+            podcastUnheardOnly = !podcastUnheardOnly
+            refresh()
+        }
+        queuePodFavBtn = queuePillBtn(tr("订阅", "Follow")) {
+            val f = queuePodcastFeed() ?: return@queuePillBtn
+            UserStore.get(ctx).togglePodcastSub(f).onSuccess { added ->
+                onToast(if (added) tr("已订阅：${f.name}", "Followed: ${f.name}") else tr("已取消订阅：${f.name}", "Unfollowed: ${f.name}"))
+                refresh()
+            }
+        }
         queueLocateBtn = queuePillBtn(tr("定位", "Locate")) {
-            if (engine.currentIndex in engine.queue.indices) {
-                queueList.setSelection(engine.currentIndex)
+            val visPos = cachedVisibleQueueIndices.indexOf(engine.currentIndex)
+            if (visPos >= 0) {
+                queueList.setSelection(visPos)
                 if (!rootView.isInTouchMode || ctx.isTelevision()) queueList.requestFocus()
             }
         }
@@ -667,6 +696,8 @@ class NowPlayingDialog(
         val pillsRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            addView(queueUnheardBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+            addView(queuePodFavBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
             addView(queueDownloadBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
             addView(queueLocateBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
             addView(queueShuffleBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
@@ -693,14 +724,15 @@ class NowPlayingDialog(
             clipToPadding = false
             adapter = queueAdapter
             setOnItemClickListener { _, _, pos, _ ->
-                if (pos == engine.currentIndex) {
+                val realIdx = cachedVisibleQueueIndices.getOrNull(pos) ?: return@setOnItemClickListener
+                if (realIdx == engine.currentIndex) {
                     if (engine.isPlaying || engine.isBuffering) switchPanel(0)
                     else engine.resume()
                 } else {
-                    engine.playIndex(pos)
+                    engine.playIndex(realIdx)
                 }
             }
-            setOnItemLongClickListener { _, v, pos, _ -> onQueueItemLongClick?.invoke(v, pos) ?: engine.removeFromQueue(pos); true }
+            setOnItemLongClickListener { _, v, pos, _ -> val realIdx = cachedVisibleQueueIndices.getOrNull(pos) ?: pos; onQueueItemLongClick?.invoke(v, realIdx) ?: engine.removeFromQueue(realIdx); true }
         }
         queueEmptyTv = TextView(ctx).apply {
             text = tr("播放队列为空，点击任意曲目即可加入", "Queue is empty — tap any track to play")
@@ -893,7 +925,7 @@ class NowPlayingDialog(
 
         h.t1.text = item.title
         h.t1.setTextColor(if (active) th.accent else th.text)
-        h.t2.text = item.artist.ifEmpty { if (item.kind == "radio") tr("网络电台", "Radio") else tr("曲库", "Lib") }
+        h.t2.text = if (item.kind == "podcast") listOfNotNull(item.artist.ifEmpty { null }, item.duration.ifEmpty { null }, if (cachedPlayedKeys.contains(item.key)) tr("已听", "Played") else null).joinToString(" · ") else item.artist.ifEmpty { if (item.kind == "radio") tr("网络电台", "Radio") else tr("曲库", "Lib") }
         h.t2.setTextColor(th.text2)
 
         h.badgeTv.text = item.sourceLabel
@@ -1084,7 +1116,7 @@ class NowPlayingDialog(
         nextBtn.background = focusRingBg(Color.TRANSPARENT, dp(24), t.accent)
 
         queueCountTv.setTextColor(t.text2)
-        listOf(queueDownloadBtn, queueLocateBtn, queueShuffleBtn, queueClearBtn).forEach { btn ->
+        listOf(queueUnheardBtn, queuePodFavBtn, queueDownloadBtn, queueLocateBtn, queueShuffleBtn, queueClearBtn).forEach { btn ->
             btn.setTextColor(if (btn === queueClearBtn) t.danger else t.text2)
             btn.background = ctx.focusableBorderBg(t.card, t.line, dp(14), t.accent)
         }
@@ -1155,8 +1187,10 @@ class NowPlayingDialog(
             ImageLoader.loadWithFallback(t?.pic, coverImg, { MuzikoIcons.drawable(coverFb, th.text3, dp(56)) }, highRes = true)
         }
 
-        val fav = t != null && isFavorite(t)
+        val canFav = t != null
+        val fav = canFav && isFavorite(t!!)
         ctx.bindHeartIcon(favBtn, fav, th, sizeDp = 20)
+        favBtn.visibility = View.VISIBLE
         val canDownload = t?.isDownloadable == true && onDownload != null
         val canDeleteLocal = !canDownload && t?.kind == "library" && t.localFile.isNotEmpty() && onDeleteLocal != null
         val dlVis = if (canDownload) View.VISIBLE else View.GONE
@@ -1201,8 +1235,10 @@ class NowPlayingDialog(
         fun setDim(v: View, enabled: Boolean) { v.isEnabled = enabled; v.alpha = if (enabled) 1f else 0.38f }
         setDim(prevBtn, hasQueue)
         setDim(nextBtn, hasQueue)
-        setDim(favBtn, hasTrack)
-        setDim(tilePlaylist, hasTrack)
+        setDim(favBtn, canFav)
+        val canPl = hasTrack && t!!.kind != "radio"
+        tilePlaylist.visibility = if (!hasTrack || canPl) View.VISIBLE else View.GONE
+        setDim(tilePlaylist, canPl)
         playPauseBtn.isEnabled = hasTrack
         syncBreathing(playPauseBtn, hasTrack && engine.isBuffering, if (hasTrack) 1f else 0.38f)
 
@@ -1245,9 +1281,25 @@ class NowPlayingDialog(
             } else {
                 tr("共 $qSize 首", "$qSize tracks") + suffix
             })
+            val store = UserStore.get(ctx)
+            val podFeed = queuePodcastFeed()
+            if (podFeed == null) podcastUnheardOnly = false
+            val playedKeys = if (podFeed != null) store.getPlayedKeys() else null
+            val showUnheard = podFeed != null && (podcastUnheardOnly || (playedKeys != null && engine.queue.any { it.kind == "podcast" && playedKeys.contains(it.key) } && engine.queue.any { it.kind == "podcast" && !playedKeys.contains(it.key) }))
+            queueUnheardBtn.visibility = if (showUnheard) View.VISIBLE else View.GONE
+            queueUnheardBtn.setTextColor(if (podcastUnheardOnly) th.accent else th.text2)
+            queueUnheardBtn.background = if (podcastUnheardOnly) focusRingBg(th.accentSoft, dp(14), th.accent) else ctx.focusableBorderBg(th.card, th.line, dp(14), th.accent)
+            queuePodFavBtn.visibility = if (podFeed != null) View.VISIBLE else View.GONE
+            val podSub = podFeed != null && store.isPodcastSubscribed(podFeed.url)
+            queuePodFavBtn.text = if (podSub) tr("已订", "Followed") else tr("订阅", "Follow")
+            queuePodFavBtn.setTextColor(if (podSub) th.accent else th.text2)
+            queuePodFavBtn.background = if (podSub) focusRingBg(th.accentSoft, dp(14), th.accent) else ctx.focusableBorderBg(th.card, th.line, dp(14), th.accent)
             setDim(queueLocateBtn, engine.currentIndex in engine.queue.indices)
             setDim(queueShuffleBtn, qSize > 1)
             queueDownloadBtn.visibility = if (onBatchDownloadQueue != null && engine.queue.any { it.isDownloadable }) View.VISIBLE else View.GONE
+            rebuildVisibleQueueIndices(podFeed, playedKeys)
+        } else {
+            cachedVisibleQueueIndices = emptyList()
         }
         queueEmptyTv.visibility = if (qSize == 0) View.VISIBLE else View.GONE
         queueList.visibility = if (qSize == 0) View.GONE else View.VISIBLE
@@ -1262,7 +1314,7 @@ class NowPlayingDialog(
         }
         if (activePanel == 1) {
             val favVer = UserStore.get(ctx).playlistVersion
-            ifChanged("queue", "${engine.queueVersion}|${engine.currentIndex}|${engine.isPlaying}|${engine.isBuffering}|$favVer|${th.accent}|${th.card}|${th.text}") {
+            ifChanged("queue", "${engine.queueVersion}|${engine.currentIndex}|${engine.isPlaying}|${engine.isBuffering}|$podcastUnheardOnly|$favVer|${th.accent}|${th.card}|${th.text}") {
                 queueAdapter.notifyDataSetChanged()
             }
         }
