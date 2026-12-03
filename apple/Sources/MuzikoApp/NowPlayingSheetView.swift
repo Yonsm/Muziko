@@ -458,8 +458,7 @@ public struct NowPlayingSheetView: View {
                 active: modeActive,
                 helpText: tr("切换播放模式", "Switch playback mode")
             ) {
-                let mode = player.cyclePlayMode()
-                state.showToast(mode.label)
+                _ = player.cyclePlayMode()
             }
 
             toolTileButton(
@@ -470,11 +469,7 @@ public struct NowPlayingSheetView: View {
                 helpText: isLive ? tr("直播流不支持倍速", "Speed unavailable for live stream") : tr("切换播放倍速", "Switch playback speed")
             ) {
                 guard !isLive else { return }
-                let rate = player.cyclePlaybackRate()
-                let txt = (rate.truncatingRemainder(dividingBy: 1) == 0)
-                    ? String(format: "%.1fx", rate)
-                    : String(format: "%gx", rate)
-                state.showToast(tr("倍速 \(txt)", "Speed \(txt)"))
+                _ = player.cyclePlaybackRate()
             }
 
             if player.sleepTimerMinutes > 0, let end = player.sleepTimerEndDate {
@@ -504,8 +499,7 @@ public struct NowPlayingSheetView: View {
 
     private func sleepTimerTile(label: String, active: Bool) -> some View {
         toolTileButton(symbol: "moon.zzz", label: label, active: active, helpText: tr("设置睡眠定时", "Sleep timer")) {
-            let mins = player.cycleSleepTimer()
-            state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
+            _ = player.cycleSleepTimer()
         }
     }
 
@@ -847,8 +841,9 @@ public struct NowPlayingSheetView: View {
                 }
             }
             #if !os(tvOS)
-            .contextMenu {
-                TrackContextMenu(
+            .muzikoContextMenu(accent: pal.accent) {
+                trackContextMenuItems(
+                    state: state,
                     track: item,
                     onPlay: { player.playIndex(idx) },
                     onShowAddToPlaylist: { addToPlaylistTrack = item },
@@ -1155,102 +1150,72 @@ private struct LyricScrollPauseModifier: ViewModifier {
 }
 
 #if !os(tvOS)
-struct TrackContextMenu: View {
-    @EnvironmentObject private var state: AppState
-    let track: TrackItem
-    let onPlay: () -> Void
-    var onPlayNext: (() -> Void)? = nil
-    let onShowAddToPlaylist: () -> Void
-    let onShowTrackInfo: () -> Void
-    var destructiveTitle: String? = nil
-    var onDestructive: (() -> Void)? = nil
-
-    var body: some View {
-        let isFav = state.isFavorite(track)
-        let favLabel = track.kind == "radio" ? tr("收藏电台", "Favorite") : tr("收藏", "Favorite")
-        Button(action: onPlay) {
-            Label(tr("立即播放", "Play Now"), systemImage: "play.fill")
-        }
-        if let onPlayNext {
-            Button(action: onPlayNext) {
-                Label(tr("下一首播", "Play Next"), systemImage: "text.insert")
+@MainActor
+func trackContextMenuItems(
+    state: AppState,
+    track: TrackItem,
+    onPlay: @escaping () -> Void,
+    onPlayNext: (() -> Void)? = nil,
+    onShowAddToPlaylist: @escaping () -> Void,
+    onShowTrackInfo: @escaping () -> Void,
+    destructiveTitle: String? = nil,
+    onDestructive: (() -> Void)? = nil
+) -> [MuzikoContextItem] {
+    let isFav = state.isFavorite(track)
+    let favLabel = track.kind == "radio" ? tr("收藏电台", "Favorite") : tr("加入收藏", "Favorite")
+    var items: [MuzikoContextItem] = [
+        MuzikoContextItem(title: tr("立即播放", "Play Now"), symbol: "play.fill", action: onPlay)
+    ]
+    if let onPlayNext {
+        items.append(MuzikoContextItem(title: tr("下一首播", "Play Next"), symbol: "text.insert", action: onPlayNext))
+    }
+    items.append(MuzikoContextItem(title: isFav ? tr("取消收藏", "Unfavorite") : favLabel, symbol: isFav ? "heart.slash" : "heart") {
+        Task { await state.toggleFavorite(track) }
+    })
+    if track.kind != "radio" {
+        if state.playlists.isEmpty {
+            items.append(MuzikoContextItem(title: tr("加入歌单", "Playlist"), symbol: "text.badge.plus", action: onShowAddToPlaylist))
+        } else {
+            var plItems = state.playlists.map { pl in
+                MuzikoContextItem(title: pl.name) { Task { await state.addToPlaylist(playlistID: pl.id, track: track) } }
             }
-        }
-        Button {
-            Task { await state.toggleFavorite(track) }
-        } label: {
-            Label(isFav ? tr("取消收藏", "Unfavorite") : favLabel, systemImage: isFav ? "heart.slash" : "heart")
-        }
-        if track.kind != "radio" {
-            if state.playlists.isEmpty {
-                Button(action: onShowAddToPlaylist) {
-                    Label(tr("加入歌单", "Playlist"), systemImage: "text.badge.plus")
-                }
-            } else {
-                Menu {
-                    ForEach(state.playlists) { pl in
-                        Button(pl.name) {
-                            Task { await state.addToPlaylist(playlistID: pl.id, track: track) }
-                        }
-                    }
-                    Divider()
-                    Button(action: onShowAddToPlaylist) {
-                        Label(tr("新建歌单", "New Playlist"), systemImage: "plus")
-                    }
-                } label: {
-                    Label(tr("加入歌单", "Playlist"), systemImage: "text.badge.plus")
-                }
-            }
-        }
-        if state.features.canWriteLibrary && track.isDownloadable {
-            Button {
-                state.enqueueDownloads([track])
-            } label: {
-                Label(tr("下载歌曲", "Download"), systemImage: "arrow.down.to.line")
-            }
-        }
-        Divider()
-        Button {
-            let text = track.artist.isEmpty ? track.title : "\(track.title) - \(track.artist)"
-            #if os(macOS)
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            #elseif os(iOS)
-            UIPasteboard.general.string = text
-            #endif
-            state.showToast(tr("已复制", "Copied"))
-        } label: {
-            Label(tr("复制信息", "Copy Info"), systemImage: "doc.on.doc")
-        }
-        Button(action: onShowTrackInfo) {
-            Label(tr("曲目详情", "Track Info"), systemImage: "info.circle")
-        }
-        #if os(macOS)
-        if let url = resolvedLocalURL, FileManager.default.fileExists(atPath: url.path) {
-            Button {
-                NSWorkspace.shared.activateFileViewerSelecting([url])
-            } label: {
-                Label(tr("访达显示", "In Finder"), systemImage: "folder")
-            }
-        }
-        #endif
-        if let destructiveTitle, let onDestructive {
-            Divider()
-            Button(role: .destructive, action: onDestructive) {
-                Label(destructiveTitle, systemImage: "trash")
-            }
+            plItems.append(.divider())
+            plItems.append(MuzikoContextItem(title: tr("新建歌单", "New Playlist"), symbol: "plus", action: onShowAddToPlaylist))
+            items.append(MuzikoContextItem(title: tr("加入歌单", "Playlist"), symbol: "text.badge.plus", children: plItems))
         }
     }
-
+    if state.features.canWriteLibrary && track.isDownloadable {
+        items.append(MuzikoContextItem(title: tr("下载歌曲", "Download"), symbol: "arrow.down.to.line") {
+            state.enqueueDownloads([track])
+        })
+    }
+    items.append(.divider())
+    items.append(MuzikoContextItem(title: tr("复制信息", "Copy Info"), symbol: "doc.on.doc") {
+        let text = track.artist.isEmpty ? track.title : "\(track.title) - \(track.artist)"
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #elseif os(iOS)
+        UIPasteboard.general.string = text
+        #endif
+        state.showToast(tr("已复制", "Copied"))
+    })
+    items.append(MuzikoContextItem(title: tr("曲目详情", "Track Info"), symbol: "info.circle", action: onShowTrackInfo))
     #if os(macOS)
-    private var resolvedLocalURL: URL? {
-        if track.key.hasPrefix("localfile:") {
-            return URL(fileURLWithPath: String(track.key.dropFirst(10)))
-        }
-        guard !track.localFile.isEmpty, !state.config.localMusicDir.isEmpty else { return nil }
-        return URL(fileURLWithPath: state.config.localMusicDir).appendingPathComponent(track.localFile)
+    let localURL: URL? = track.key.hasPrefix("localfile:")
+        ? URL(fileURLWithPath: String(track.key.dropFirst(10)))
+        : (!track.localFile.isEmpty && !state.config.localMusicDir.isEmpty ? URL(fileURLWithPath: state.config.localMusicDir).appendingPathComponent(track.localFile) : nil)
+    if let url = localURL, FileManager.default.fileExists(atPath: url.path) {
+        items.append(MuzikoContextItem(title: tr("访达显示", "In Finder"), symbol: "folder") {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        })
     }
     #endif
+    if let destructiveTitle, let onDestructive {
+        items.append(.divider())
+        items.append(MuzikoContextItem(title: destructiveTitle, symbol: "trash", isDestructive: true, action: onDestructive))
+    }
+    return items
 }
 #endif
 
