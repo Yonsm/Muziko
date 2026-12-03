@@ -438,7 +438,7 @@
   .bar .source-seg .src-btn, #mineTabs .src-btn { height: 40px; border-radius: 12px; font-size: 15px; }
   .src-btn .menu-chev { margin-left: 4px; }
   @media (max-width: 719.98px) {
-    .bar .source-seg .src-btn, #mineTabs .src-btn { padding: 0 10px; font-size: 14px; }
+    .bar .source-seg .src-btn, #mineTabs .src-btn { padding: 0 10px; }
   }
   .field-wrap {
     position: relative;
@@ -1596,7 +1596,7 @@
   }
   @media (min-width: 720px) and (max-width: 1023.98px) {
     .bar .source-seg { max-width: none; }
-    .bar .source-seg .src-btn { padding: 0 10px; font-size: 13px; }
+    .bar .source-seg .src-btn { padding: 0 10px; }
   }
   @media (max-width: 559.98px) {
     .header-actions .btn { width: var(--btn-h-md); padding: 0; }
@@ -1611,7 +1611,8 @@
   .header-right > * + * { margin-left: 12px; }
   .theme-dots > * + * { margin-left: 9px; }
   .section-head-right > * + * { margin-left: 12px; }
-  .bar > * + * { margin-left: 12px; }
+  .bar > .source-seg { margin-right: 12px; }
+  .bar > .field-wrap + * { margin-left: 12px; }
   .chips > * + * { margin-left: 10px; }
   .source-seg > * + * { margin-left: 4px; }
   .row > * + * { margin-left: 12px; }
