@@ -858,7 +858,7 @@ struct MainShellView: View {
             }
             .buttonStyle(.muzikoPlain)
         }
-        .font(.system(size: 15, weight: lit ? .semibold : .medium))
+        .font(.system(size: 15, weight: .medium))
         .foregroundStyle(lit ? pal.chipActiveFg : pal.text2)
         .background(lit ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -877,8 +877,9 @@ struct MainShellView: View {
         #endif
         let contentH = items.reduce(CGFloat(12)) { $0 + ($1.isDivider ? 7 : rowH + 2) }
         let targetH = min(contentH, max(minPopH, maxHeight))
+        let needsScroll = contentH > targetH
         return ScrollViewReader { proxy in
-            ScrollView {
+            ScrollView(showsIndicators: needsScroll) {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(items) { item in
                         if item.isDivider {
@@ -887,7 +888,7 @@ struct MainShellView: View {
                             Button(action: item.action) {
                                 HStack(spacing: 8) {
                                     Text(item.title)
-                                        .font(.system(size: 13, weight: item.active ? .semibold : .medium))
+                                        .font(.system(size: 13, weight: .medium))
                                         .foregroundStyle(item.active ? pal.accent : pal.text)
                                         .lineLimit(1)
                                     Spacer(minLength: 8)
@@ -906,8 +907,9 @@ struct MainShellView: View {
                 }
                 .padding(6)
             }
+            .scrollDisabled(!needsScroll)
             .onAppear {
-                if let cur = items.first(where: \.active)?.id {
+                if needsScroll, let cur = items.first(where: \.active)?.id {
                     DispatchQueue.main.async { proxy.scrollTo(cur, anchor: .center) }
                 }
             }
@@ -918,7 +920,6 @@ struct MainShellView: View {
         .frame(minWidth: minWidth, maxWidth: maxWidth)
         .frame(height: targetH)
         #endif
-        .background(pal.card)
         .preferredColorScheme(state.resolvedPreferredColorScheme)
         .muzikoCompactPopover(background: pal.card)
     }
@@ -1107,7 +1108,7 @@ struct MainShellView: View {
     func webChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14, weight: active ? .semibold : .medium))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
                 .padding(.horizontal, 18)
                 .frame(height: 40)

@@ -183,9 +183,9 @@ extension MainShellView {
                     .frame(height: 22)
                 Text(tab.title)
                     #if os(iOS)
-                    .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                    .font(.system(size: 10.5, weight: .medium))
                     #else
-                    .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                    .font(.system(size: 11.5, weight: .medium))
                     #endif
             }
             .foregroundStyle(active ? pal.accent : pal.text3)
@@ -371,7 +371,7 @@ struct DockPlayerConsole: View {
 
                         VStack(alignment: .leading, spacing: 1) {
                             Text(track?.title ?? tr("未在播放", "Not Playing"))
-                                .font(.system(size: dense ? 13.5 : 14.5, weight: .semibold))
+                                .font(.system(size: dense ? 13.5 : 14.5, weight: .medium))
                                 .foregroundStyle(pal.text)
                                 .lineLimit(1)
                                 .frame(height: 18, alignment: .leading)

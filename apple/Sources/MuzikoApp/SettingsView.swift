@@ -223,7 +223,7 @@ public struct SettingsView: View {
                             }
                         } else {
                             Text(tr("内置核心", "Built-in"))
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(pal.text)
                         }
                         settingActionPill(tr("切换", "Switch"), accent: true) {
@@ -246,7 +246,7 @@ public struct SettingsView: View {
                         let curDir = state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir
                         HStack(spacing: 8) {
                             Text(curDir)
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(pal.text)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
@@ -278,33 +278,33 @@ public struct SettingsView: View {
             VStack(spacing: 0) {
                 kvRow(tr("程序版本", "Version"), first: true) {
                     Text(appVersionText)
-                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(pal.text)
                 }
                 kvRow(tr("构建时间", "Build Time")) {
                     Text(buildTimeText)
-                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(pal.text)
                 }
                 kvRow(tr("产品主页", "Homepage")) {
                     #if os(tvOS)
                     Text("muziko.me")
-                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(pal.accent)
                     #else
                     Link("muziko.me ↗", destination: homepageURL)
-                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(pal.accent)
                     #endif
                 }
                 kvRow(tr("代码仓库", "Code")) {
                     #if os(tvOS)
                     Text("github.com/Yonsm/Muziko")
-                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(pal.accent)
                     #else
                     Link("github.com/Yonsm/Muziko ↗", destination: repoURL)
-                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(pal.accent)
                     #endif
                 }
@@ -363,7 +363,7 @@ public struct SettingsView: View {
                             .foregroundStyle(pal.text2)
                         Spacer(minLength: 4)
                         Text(item.key)
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 12, weight: .medium, design: .monospaced))
                             .foregroundStyle(pal.text)
                     }
                     .padding(.vertical, 2)
@@ -386,7 +386,7 @@ public struct SettingsView: View {
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 12.5, weight: .semibold))
+            .font(.system(size: 12.5, weight: .medium))
             .foregroundStyle(pal.text3)
     }
 
@@ -418,7 +418,7 @@ public struct SettingsView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             Text(value)
-                .font(.system(size: isCompactWidth ? 12 : 13, weight: .semibold))
+                .font(.system(size: isCompactWidth ? 12 : 13, weight: .medium))
                 .foregroundStyle(valueColor ?? pal.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -435,14 +435,14 @@ public struct SettingsView: View {
         if let webURL = URL(string: state.features.remoteURL) {
             #if os(tvOS)
             Text(state.features.remoteURL)
-                .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                 .foregroundStyle(pal.accent)
                 .lineLimit(1)
                 .truncationMode(.middle)
             #else
             Link(destination: webURL) {
                 Text("\(state.features.remoteURL) ↗")
-                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(pal.accent)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -450,7 +450,7 @@ public struct SettingsView: View {
             #endif
         } else {
             Text(state.features.remoteURL.isEmpty ? tr("远程服务", "Remote") : state.features.remoteURL)
-                .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                 .foregroundStyle(pal.text)
                 .lineLimit(1)
                 .truncationMode(.middle)

@@ -329,7 +329,7 @@ public struct MineAndSettingsView: View {
     private func mineChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13.5, weight: active ? .semibold : .medium))
+                .font(.system(size: 13.5, weight: .medium))
                 .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
                 .padding(.horizontal, 16)
                 .frame(height: 36)
@@ -808,7 +808,7 @@ public struct AppleVIPSheet: View {
                                 state.showToast(tr("音质已切换：\(q.label)", "Quality: \(q.label)"))
                             } label: {
                                 Text(q.label)
-                                    .font(.system(size: 12.5, weight: active ? .semibold : .medium))
+                                    .font(.system(size: 12.5, weight: .medium))
                                     .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
                                     .lineLimit(1)
                                     .padding(.horizontal, isCompactWidth ? 10 : 12)
@@ -877,7 +877,7 @@ public struct AppleVIPSheet: View {
                     HStack(spacing: 6) {
                         Circle().fill(tint).frame(width: 6, height: 6)
                         Text(statusSummary(for: vip, state: st))
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(tint)
                     }
                 } else {

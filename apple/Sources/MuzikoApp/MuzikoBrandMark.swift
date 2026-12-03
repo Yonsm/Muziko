@@ -508,7 +508,7 @@ public struct MuzikoSegmentBar: View {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 Button(action: item.action) {
                     Text(item.title)
-                        .font(.system(size: 14, weight: item.isActive ? .semibold : .medium))
+                        .font(.system(size: 14, weight: .medium))
                         .lineLimit(1)
                         .foregroundStyle(item.isActive ? pal.text : pal.text2)
                         .padding(.horizontal, 16)
@@ -588,16 +588,15 @@ public struct MuzikoBtnLabel: View {
         }
         let fill: Color = isPrimary ? pal.accent : (active ? pal.accentSoft : (hovered ? pal.cardHover : pal.card))
         let stroke: Color = isPrimary ? .clear : (active ? pal.accent.opacity(0.32) : (hovered ? pal.lineStrong : pal.line))
-        let weight: Font.Weight = (isPrimary || size == .lg) ? .semibold : .medium
         ZStack {
             HStack(spacing: hideLabel ? 0 : 5) {
                 if variant == .proxy {
                     Circle().fill(active ? pal.accent : pal.text3.opacity(0.55)).frame(width: 6, height: 6)
                 } else if let icon {
-                    MuzikoSymbolView(icon, size: isPrimary ? 14 : 15, weight: weight)
+                    MuzikoSymbolView(icon, size: isPrimary ? 14 : 15, weight: .medium)
                 }
                 if !hideLabel {
-                    Text(title).font(.system(size: size.fontSize, weight: weight)).lineLimit(1)
+                    Text(title).font(.system(size: size.fontSize, weight: .medium)).lineLimit(1)
                 }
             }
             .opacity(loading ? 0 : 1)

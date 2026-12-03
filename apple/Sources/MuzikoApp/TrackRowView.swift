@@ -49,7 +49,7 @@ public struct TrackRowView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(isActive ? pal.accent : pal.text)
                     .lineLimit(1)
 

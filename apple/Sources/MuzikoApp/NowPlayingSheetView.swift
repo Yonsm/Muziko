@@ -748,7 +748,7 @@ public struct NowPlayingSheetView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(active ? pal.accent : pal.text)
                     .lineLimit(1)
                 Text(item.artist.isEmpty ? (item.kind == "radio" ? tr("网络电台", "Radio") : tr("曲库", "Lib")) : item.artist)
@@ -1048,7 +1048,7 @@ private struct NowPlayingLyricsPanel: View {
             .frame(width: 56, height: 56)
 
             Text(title)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(pal.text2)
 
             Text(sub)
@@ -1265,7 +1265,7 @@ struct AddToPlaylistModal: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(pl.name)
-                                            .font(.system(size: 13.5, weight: .semibold))
+                                            .font(.system(size: 13.5, weight: .medium))
                                             .foregroundStyle(pal.text)
                                             .lineLimit(1)
                                         Text(tr("\(pl.items.count) 首曲目", "\(pl.items.count) tracks"))
@@ -1274,7 +1274,7 @@ struct AddToPlaylistModal: View {
                                     }
                                     Spacer()
                                     Text(tr("加入", "Add"))
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .font(.system(size: 12, weight: .medium))
                                         .foregroundStyle(pal.accent)
                                 }
                                 .padding(.horizontal, 12)

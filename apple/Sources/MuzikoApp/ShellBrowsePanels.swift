@@ -26,7 +26,7 @@ extension MainShellView {
             Text(title)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .font(.system(size: 15, weight: active ? .semibold : .medium))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
                 .padding(.horizontal, 12)
                 .frame(height: 40)
@@ -78,7 +78,7 @@ extension MainShellView {
                                             showOnlineSourcePop = false
                                             applyOnlineSource(e.id)
                                         }
-                                    }, minWidth: 132, maxHeight: popMaxH)
+                                    }, maxHeight: popMaxH)
                                 }
                         } else {
                             ForEach(entries, id: \.id) { e in
@@ -337,14 +337,17 @@ extension MainShellView {
                                 }
                             }
                     )
+                    .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
                 #else
                 podcastEpisodesView(feed: feed, colCount: colCount, isCompact: isCompact)
+                    .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
                 #endif
             } else {
                 podcastChannelsView(winW: winW, hPad: hPad, colCount: colCount, popMaxH: popMaxH)
+                    .transition(.asymmetric(insertion: .move(edge: .leading).combined(with: .opacity), removal: .opacity))
             }
         }
-        .animation(.easeOut(duration: 0.14), value: inEpisodes)
+        .animation(.easeOut(duration: 0.16), value: inEpisodes)
     }
 
     /// 播客二级结构 · 第一层：频道浏览（源/地区 + 分类胶囊 + 双列频道卡片）
@@ -385,7 +388,7 @@ extension MainShellView {
                                 showPodcastSourcePop = false
                                 selectPodSource(src)
                             }
-                        }, minWidth: 132, maxHeight: popMaxH)
+                        }, maxHeight: popMaxH)
                     }
             } else {
                 ForEach(plainPods, id: \.self) { src in
@@ -548,7 +551,7 @@ extension MainShellView {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(feed.name)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(pal.text)
                     .lineLimit(1)
                 Text(feed.category.isEmpty ? tr("播客", "Podcast") : feed.category)
@@ -624,7 +627,7 @@ extension MainShellView {
                                 showRadioSourcePop = false
                                 selectRadioSource(src)
                             }
-                        }, minWidth: 132, maxHeight: popMaxH)
+                        }, maxHeight: popMaxH)
                     }
             } else {
                 ForEach(plainRadios, id: \.self) { src in
