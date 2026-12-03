@@ -394,6 +394,7 @@ namespace Muziko {
             btns.append (status_lbl); btns.append (btn_c); btns.append (btn_ok);
             box.append (hint); box.append (entry); box.append (btns);
             dlg.child = box; dlg.present ();
+            if (entry.text.length == 0) entry.grab_focus ();
         }
 
         private int64 current_uptime_sec () {

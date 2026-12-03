@@ -460,6 +460,7 @@ namespace Muziko {
                 if (current_vips[i].platform == platform) { existing = current_vips[i].cookie; break; }
             }
             cookie_view.buffer.text = existing;
+            if (existing.length == 0) cookie_view.grab_focus ();
             var m = summary.find_source_meta (platform);
             active_login_url = (m != null) ? m.login_url : "";
             btn_open_login.label = @"打开$(platform_display_name (platform)) ↗";
