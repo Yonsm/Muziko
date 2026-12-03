@@ -830,7 +830,7 @@ struct MainShellView: View {
     func dropTriggerButton(_ title: String, isPresented: Binding<Bool>) -> some View {
         Button { isPresented.wrappedValue.toggle() } label: {
             HStack(spacing: 6) {
-                Text(title).font(.system(size: 13.5, weight: .medium)).foregroundStyle(pal.text).lineLimit(1)
+                Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(pal.text).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(pal.text3)
             }
             .padding(.horizontal, 14).frame(height: 52)
@@ -855,7 +855,7 @@ struct MainShellView: View {
             }
             .buttonStyle(.muzikoPlain)
         }
-        .font(.system(size: 13.5, weight: lit ? .semibold : .medium))
+        .font(.system(size: 15, weight: lit ? .semibold : .medium))
         .foregroundStyle(lit ? pal.chipActiveFg : pal.text2)
         .background(lit ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
