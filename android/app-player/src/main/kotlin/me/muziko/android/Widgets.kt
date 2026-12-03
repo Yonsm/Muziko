@@ -638,6 +638,7 @@ internal data class DropEntry(
     val label: String,
     val selected: Boolean = false,
     val icon: MuzikoIcons.Kind? = null,
+    val leadingText: String? = null,
     val destructive: Boolean = false,
     val muted: Boolean = false,
     val isDivider: Boolean = false,
@@ -706,11 +707,18 @@ internal object DropdownPopup {
                 isFocusable = focusable
                 setPadding(context.dp(10), context.dp(6), context.dp(10), context.dp(6))
                 background = context.focusableBg(if (e.selected) theme.accentSoft else Color.TRANSPARENT, context.dp(10), theme.accent)
-                e.icon?.let { kind ->
+                e.leadingText?.let { txt ->
+                    addView(TextView(context).apply {
+                        text = txt
+                        textSize = 13f
+                        gravity = Gravity.CENTER
+                        includeFontPadding = false
+                    }, LinearLayout.LayoutParams(context.dp(18), context.dp(16)).apply { rightMargin = context.dp(6) })
+                } ?: e.icon?.let { kind ->
                     addView(ImageView(context).apply {
                         scaleType = ImageView.ScaleType.CENTER
                         setImageDrawable(MuzikoIcons.drawable(kind, iconTint, context.dp(14)))
-                    }, LinearLayout.LayoutParams(context.dp(16), context.dp(16)).apply { rightMargin = context.dp(7) })
+                    }, LinearLayout.LayoutParams(context.dp(18), context.dp(16)).apply { rightMargin = context.dp(6) })
                 }
                 addView(TextView(context).apply {
                     text = e.label
@@ -720,14 +728,6 @@ internal object DropdownPopup {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                if (e.selected) {
-                    addView(TextView(context).apply {
-                        text = "✓"
-                        textSize = 12f
-                        setTypeface(null, Typeface.BOLD)
-                        setTextColor(theme.accent)
-                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = context.dp(8) })
-                }
                 setOnClickListener {
                     pickedAction = true
                     notifyDismiss()
@@ -764,13 +764,16 @@ internal object DropdownPopup {
                 }
             }
         }
-        val loc = IntArray(2)
-        anchor.getLocationOnScreen(loc)
-        val gap = context.dp(4)
-        val rawX = if (alignRight) loc[0] + anchor.width - popW else loc[0]
+        val segParent = (anchor.parent as? ViewGroup)?.takeIf { it.tag == "segCapsule" }
+        val hAnchor: View = if (segParent != null && segParent.childCount == 1) segParent else anchor
+        val vAnchor: View = segParent ?: anchor
+        val hLoc = IntArray(2).also { hAnchor.getLocationOnScreen(it) }
+        val vLoc = IntArray(2).also { vAnchor.getLocationOnScreen(it) }
+        val gap = context.dp(6)
+        val rawX = if (alignRight) hLoc[0] + hAnchor.width - popW else hLoc[0]
         val x = rawX.coerceIn(margin, (screenW - popW - margin).coerceAtLeast(margin))
-        val belowY = loc[1] + anchor.height + gap
-        val aboveY = loc[1] - popH - gap
+        val belowY = vLoc[1] + vAnchor.height + gap
+        val aboveY = vLoc[1] - popH - gap
         val openAbove = focusable && belowY + popH > screenH - margin && aboveY >= margin
         val y = if (openAbove) aboveY else belowY.coerceAtMost((screenH - popH - margin).coerceAtLeast(margin))
         pop.showAtLocation(rootView, Gravity.NO_GRAVITY, x, y)

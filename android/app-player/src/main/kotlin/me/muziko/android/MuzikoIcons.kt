@@ -14,7 +14,7 @@ object MuzikoIcons {
         PLAY, PAUSE, PREV, NEXT, HEART_OUTLINE, HEART_FILLED, FILTER, BRAND,
         CROWN, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, CHECK, INFO, BACK,
         CLOSE, PLUS, QUEUE, MODE_LIST, MODE_SINGLE, MODE_SHUFFLE, MODE_ORDER, SPEED, SLEEP,
-        PLAYLIST_ADD, DRAG_HANDLE, CLOCK, LYRICS
+        PLAYLIST_ADD, DRAG_HANDLE, CLOCK, LYRICS, SEARCH, COPY, EDIT
     }
 
     private data class Glyph(val stroke: Path? = null, val fill: Path? = null)
@@ -159,6 +159,9 @@ object MuzikoIcons {
             Kind.DRAG_HANDLE -> stroke { line(4f, 6.5f, 20f, 6.5f); line(4f, 12f, 20f, 12f); line(4f, 17.5f, 20f, 17.5f) }
             Kind.CLOCK -> stroke { addCircle(12f, 12f, 8.5f, Path.Direction.CW); line(12f, 7.5f, 12f, 12.2f); line(12f, 12.2f, 15.2f, 14.2f) }
             Kind.LYRICS -> stroke { addRoundRect(RectF(3f, 4.5f, 21f, 19.5f), 3.2f, 3.2f, Path.Direction.CW); line(7f, 10f, 17f, 10f); line(9f, 14f, 15f, 14f) }
+            Kind.SEARCH -> stroke { addCircle(11f, 11f, 6.5f, Path.Direction.CW); line(15.8f, 15.8f, 20f, 20f) }
+            Kind.COPY -> stroke { addRoundRect(RectF(9f, 9f, 20f, 20f), 2f, 2f, Path.Direction.CW); poly(5f, 15f, 4f, 15f, 4f, 4f, 15f, 4f, 15f, 5f) }
+            Kind.EDIT -> stroke { line(12f, 20f, 21f, 20f); poly(16.5f, 3.5f, 20.5f, 7.5f, 7f, 21f, 3f, 21f, 3f, 17f, close = true) }
         }
     }
 

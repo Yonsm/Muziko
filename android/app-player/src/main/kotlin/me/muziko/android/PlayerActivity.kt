@@ -214,11 +214,7 @@ class PlayerActivity : Activity() {
     private lateinit var searchEt: EditText
     private lateinit var searchClearBtn: TextView
     private lateinit var searchActionBtn: TextView
-    private lateinit var searchExpandBtn: ImageView
-    private lateinit var searchCancelBtn: TextView
-    private var expandedSearchTab: String? = null
     private var hasSearchLeftCapsule: Boolean = false
-    private var searchLeftEstW: Int = 0
     private var searchHintIcon: android.graphics.drawable.Drawable? = null
     private var searchHintIconShown: Boolean = false
     private var activeDropdown: PopupWindow? = null
@@ -597,7 +593,7 @@ class PlayerActivity : Activity() {
                 KeyEvent.KEYCODE_F -> { eng?.currentTrack?.let { toggleFavorite(it) }; return true }
                 KeyEvent.KEYCODE_L -> { openNowPlaying(2); return true }
                 KeyEvent.KEYCODE_Q -> { openNowPlaying(1); return true }
-                KeyEvent.KEYCODE_SLASH -> { if (searchBarBox.visibility == View.VISIBLE) { expandedSearchTab = activeTab; syncSearchBarChrome(); searchEt.requestFocus(); searchEt.post { showSearchHistoryDropdown(allowNonTouch = true) }; return true } }
+                KeyEvent.KEYCODE_SLASH -> { if (searchBarBox.visibility == View.VISIBLE) { searchEt.requestFocus(); searchEt.post { showSearchHistoryDropdown(allowNonTouch = true) }; return true } }
             }
         }
         return super.onKeyDown(keyCode, event)
@@ -1660,7 +1656,7 @@ class PlayerActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) {
                     val raw = s?.toString().orEmpty()
-                    if (raw.isNotEmpty()) { activeDropdown?.dismiss(); if (hasSearchLeftCapsule) expandedSearchTab = activeTab }
+                    if (raw.isNotEmpty()) activeDropdown?.dismiss()
                     syncSearchBarChrome()
                     if (suppressSearchWatcher) return
                     when (activeTab) {
@@ -1690,36 +1686,10 @@ class PlayerActivity : Activity() {
             setPadding(dp(14), 0, dp(14), 0)
             setOnClickListener { performSearch() }
         }
-        searchExpandBtn = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            isFocusable = true
-            visibility = View.GONE
-            setOnClickListener {
-                expandedSearchTab = activeTab
-                syncSearchBarChrome()
-                searchEt.requestFocus()
-                searchEt.post {
-                    (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(searchEt, InputMethodManager.SHOW_IMPLICIT)
-                    showSearchHistoryDropdown(allowNonTouch = !isInTouchMode || isTv)
-                }
-            }
-        }
-        searchCancelBtn = TextView(this).apply {
-            text = tr("取消", "Cancel")
-            textSize = 14f
-            typeface = MUZIKO_MEDIUM_TYPEFACE
-            gravity = Gravity.CENTER
-            isFocusable = true
-            visibility = View.GONE
-            setPadding(dp(10), 0, dp(6), 0)
-            setOnClickListener { clearCurrentSearch(collapse = true) }
-        }
         searchBarBox.addView(searchLeftSlot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, searchBarH).apply { rightMargin = dp(8) })
         searchBarBox.addView(searchEt, LinearLayout.LayoutParams(0, searchBarH, 1f).apply { rightMargin = dp(4) })
         searchBarBox.addView(searchClearBtn, LinearLayout.LayoutParams(dp(34), searchBarH).apply { rightMargin = dp(4) })
-        searchBarBox.addView(searchActionBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, searchBarH).apply { rightMargin = dp(4) })
-        searchBarBox.addView(searchCancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, searchBarH))
-        searchBarBox.addView(searchExpandBtn, LinearLayout.LayoutParams(searchBarH, searchBarH))
+        searchBarBox.addView(searchActionBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, searchBarH))
         listHeaderBox.addView(searchBarBox)
 
         // 主胶囊筛选栏（音源 / 合集 / 分类 / 我的胶囊）
@@ -2141,12 +2111,8 @@ class PlayerActivity : Activity() {
         searchClearBtn.background = focusableBg(Color.TRANSPARENT, dp(11), th.accent)
         searchActionBtn.setTextColor(th.accentFg)
         searchActionBtn.background = focusableBg(th.accent, dp(15), th.text)
-        searchExpandBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.SEARCH, th.text2, dp(16)))
         searchHintIcon = MuzikoIcons.drawable(MuzikoIcons.Kind.SEARCH, th.text3, dp(15))
         if (searchHintIconShown) searchEt.setCompoundDrawablesWithIntrinsicBounds(null, null, searchHintIcon, null)
-        searchExpandBtn.background = focusableBorderBg(th.card, th.line, dp(15), th.accent)
-        searchCancelBtn.setTextColor(th.text2)
-        searchCancelBtn.background = focusableBg(Color.TRANSPARENT, dp(11), th.accent)
 
         chipsScroll.setBackgroundColor(Color.TRANSPARENT)
         cardsScroll.setBackgroundColor(Color.TRANSPARENT)
@@ -2335,7 +2301,6 @@ class PlayerActivity : Activity() {
     private fun addHeaderPill(
         label: String,
         icon: MuzikoIcons.Kind? = null,
-        trailingIcon: MuzikoIcons.Kind? = null,
         accent: Boolean = false,
         active: Boolean = false,
         tinted: Boolean = false,
@@ -2369,9 +2334,8 @@ class PlayerActivity : Activity() {
             background = bg
             compoundDrawablePadding = if (iconOnly) 0 else dp(5)
             val leftD = icon?.let { MuzikoIcons.drawable(it, fg, dp(14)) }
-            val rightD = if (iconOnly) null else trailingIcon?.let { MuzikoIcons.drawable(it, if (accent) fg else th.text3, dp(12)) }
-            setCompoundDrawablesWithIntrinsicBounds(leftD, null, rightD, null)
-            setPadding(dp(if (iconOnly) 11 else 15), 0, dp(if (iconOnly) 11 else if (trailingIcon != null) 11 else 15), 0)
+            setCompoundDrawablesWithIntrinsicBounds(leftD, null, null, null)
+            setPadding(dp(if (iconOnly) 11 else 15), 0, dp(if (iconOnly) 11 else 15), 0)
             if (enabled) setOnClickListener { onClick(it) }
         }
         headerActionsBox.addView(btn, LinearLayout.LayoutParams(if (iconOnly) dp(36) else ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply {
@@ -2406,18 +2370,7 @@ class PlayerActivity : Activity() {
                             enqueueDownloads(displayedTracks)
                         }
                     }
-                    val activePl = activePlaylistIdForRows?.let { pid -> playlists.firstOrNull { it.id == pid } }
-                    if (activePl != null) {
-                        addHeaderPill(tr("歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD, trailingIcon = MuzikoIcons.Kind.CHEVRON_DOWN) { v ->
-                            showDropdownPopup(v, listOf(
-                                DropEntry(tr("新建歌单", "New Playlist")) { showCreatePlaylistDialog() },
-                                DropEntry(tr("重新命名", "Rename")) { showRenamePlaylistDialog(activePl) },
-                                DropEntry(tr("删除歌单", "Delete"), destructive = true) { confirmDeletePlaylist(activePl) }
-                            ), alignRight = true)
-                        }
-                    } else {
-                        addHeaderPill(tr("歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { showCreatePlaylistDialog() }
-                    }
+                    addHeaderPill(tr("歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { showCreatePlaylistDialog() }
                     addHeaderPill(tr("设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) {
                         showAboutDialog()
                     }
@@ -2517,7 +2470,6 @@ class PlayerActivity : Activity() {
             "radio" -> { radioQueryText = ""; if (radioSearchMode) performSearch() else renderRadioTab() }
         }
         if (collapse) {
-            expandedSearchTab = null
             searchEt.clearFocus()
             (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(searchEt.windowToken, 0)
             syncSearchBarChrome()
@@ -2527,27 +2479,15 @@ class PlayerActivity : Activity() {
     private fun syncSearchBarChrome() {
         if (!::searchEt.isInitialized) return
         val hasText = searchEt.text?.isNotEmpty() == true
-        val barW = searchBarBox.width.takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - dp(28))
-        val maxSegW = (barW - dp(60)).coerceAtLeast(0)
-        val avail = if (hasSearchLeftCapsule) barW - searchLeftEstW.coerceAtMost(maxSegW) - dp(8) else barW
-        val compactSearch = !isTv && hasSearchLeftCapsule && avail < dp(156)
-        val open = !compactSearch || expandedSearchTab == activeTab || hasText
-        searchLeftSlot.visibility = if (hasSearchLeftCapsule && (!compactSearch || !open)) View.VISIBLE else View.GONE
-        (searchLeftSlot.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
-            val wantW = if (compactSearch && !open) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
-            val wantWt = if (compactSearch && !open) 1f else 0f
-            if (lp.width != wantW || lp.weight != wantWt) { lp.width = wantW; lp.weight = wantWt; searchLeftSlot.layoutParams = lp }
-        }
-        searchExpandBtn.visibility = if (compactSearch && !open) View.VISIBLE else View.GONE
-        searchEt.visibility = if (open) View.VISIBLE else View.GONE
-        val wantHintIcon = open && !hasText
+        searchLeftSlot.visibility = if (hasSearchLeftCapsule) View.VISIBLE else View.GONE
+        searchEt.visibility = View.VISIBLE
+        val wantHintIcon = !hasText
         if (wantHintIcon != searchHintIconShown) {
             searchHintIconShown = wantHintIcon
             searchEt.setCompoundDrawablesWithIntrinsicBounds(null, null, if (wantHintIcon) searchHintIcon else null, null)
         }
-        searchClearBtn.visibility = if (open && hasText) View.VISIBLE else View.GONE
-        searchActionBtn.visibility = if (open && hasText) View.VISIBLE else View.GONE
-        searchCancelBtn.visibility = if (compactSearch && open) View.VISIBLE else View.GONE
+        searchClearBtn.visibility = if (hasText) View.VISIBLE else View.GONE
+        searchActionBtn.visibility = if (hasText) View.VISIBLE else View.GONE
     }
 
     private fun syncSearchInputForTab(tab: String) {
@@ -2661,7 +2601,6 @@ class PlayerActivity : Activity() {
                 playlists.any { it.id == mineMode.removePrefix("playlist:") }
             if (!keepCustom) mineMode = resolveMineTab()
         }
-        expandedSearchTab = null
         userStore.setTab(tab)
         syncSearchInputForTab(tab)
         updateTabStyles()
@@ -2700,7 +2639,6 @@ class PlayerActivity : Activity() {
         trackListView.alpha = 1f
         searchBarBox.visibility = if (isMine) View.GONE else View.VISIBLE
         hasSearchLeftCapsule = false
-        searchLeftEstW = 0
         searchLeftSlot.removeAllViews()
         searchLeftSlot.visibility = View.GONE
         chipsScroll.visibility = View.VISIBLE
@@ -2752,19 +2690,25 @@ class PlayerActivity : Activity() {
         chipsScroll.visibility = View.GONE
         if (features.onlineSources.size > 1) {
             val entries = listOf("" to tr("全部", "All")) + features.onlineSources.map { it to shortSourceLabel(it) }
-            searchLeftEstW = estimateSearchLeftWidth(entries.map { it.second }, emptyList())
+            val collapse = shouldCollapsePlainSources(entries.map { it.second }, emptyList())
             val applyOnline: (String) -> Unit = { id ->
                 selectedSource = id
                 runIo { userStore.setOnlineSource(id) }
                 if (onlineSearchMode) performSearch() else keepOrLoadFirstBoardForSource()
             }
             renderSearchLeftCapsule { host ->
-                for ((id, label) in entries) {
-                    addSourceBtn(host, label, selectedSource == id, compact = true) { applyOnline(id) }
+                if (collapse) {
+                    val curLabel = entries.firstOrNull { it.first == selectedSource }?.second ?: entries.first().second
+                    addSourceBtn(host, curLabel, active = false, compact = true, hasChevron = true) { anchor ->
+                        showSelectPopupMenu(anchor, entries, selectedSource, onPick = applyOnline)
+                    }
+                } else {
+                    for ((id, label) in entries) {
+                        addSourceBtn(host, label, selectedSource == id, compact = true) { applyOnline(id) }
+                    }
                 }
             }
         } else {
-            searchLeftEstW = 0
             searchLeftSlot.removeAllViews()
             searchLeftSlot.visibility = View.GONE
         }
@@ -2906,7 +2850,6 @@ class PlayerActivity : Activity() {
         val totalCount = if (localTotal > 0) localTotal else localTracks.size
         val curDirLabel = if (selectedLocalDir.isEmpty()) tr("全部", "All") else selectedLocalDir.take(10)
         if (dirs.isNotEmpty() || (!localDirsLoaded && lastHasLocalDirs)) {
-            searchLeftEstW = estimateSearchLeftWidth(emptyList(), listOf(curDirLabel))
             val host = prepareSearchLeftCapsule()
             addSourceBtn(host, curDirLabel, active = false, compact = true, hasChevron = true, enabled = dirs.isNotEmpty()) { anchor ->
                 if (dirs.isEmpty()) return@addSourceBtn
@@ -2932,7 +2875,6 @@ class PlayerActivity : Activity() {
             }
         } else {
             hasSearchLeftCapsule = false
-            searchLeftEstW = 0
             searchLeftSlot.removeAllViews()
             searchLeftSlot.visibility = View.GONE
         }
@@ -2991,11 +2933,20 @@ class PlayerActivity : Activity() {
                 val r = podcastCountryLabel(podcastCountry)
                 if (regionPods.size > 1) "${features.podcastSourceLabel(id)}·$r" else r
             }
-            searchLeftEstW = estimateSearchLeftWidth(plainPods.map { features.podcastSourceLabel(it) }, regionLabels)
-            val multi = plainPods.size + regionPods.size > 1
+            val collapse = shouldCollapsePlainSources(plainPods.map { features.podcastSourceLabel(it) }, regionLabels)
+            val multi = (if (collapse) 1 else plainPods.size) + regionPods.size > 1
             renderSearchLeftCapsule { host ->
-                for (src in plainPods) {
-                    addSourceBtn(host, features.podcastSourceLabel(src), multi && !podcastSearchMode && podcastSourceMode == src, compact = true) { applyPodPlain(src) }
+                if (collapse) {
+                    val activePlain = plainPods.firstOrNull { !podcastSearchMode && podcastSourceMode == it }
+                    val label = features.podcastSourceLabel(activePlain ?: plainPods.first())
+                    addSourceBtn(host, label, multi && activePlain != null, compact = true, hasChevron = true) { anchor ->
+                        if (activePlain != null) showSelectPopupMenu(anchor, plainPods.map { it to features.podcastSourceLabel(it) }, podcastSourceMode, onPick = applyPodPlain)
+                        else applyPodPlain(plainPods.first())
+                    }
+                } else {
+                    for (src in plainPods) {
+                        addSourceBtn(host, features.podcastSourceLabel(src), multi && !podcastSearchMode && podcastSourceMode == src, compact = true) { applyPodPlain(src) }
+                    }
                 }
                 regionPods.forEachIndexed { idx, rid ->
                     val active = multi && !podcastSearchMode && podcastSourceMode == rid
@@ -3080,11 +3031,20 @@ class PlayerActivity : Activity() {
                 val r = radioCountryLabel(radioCountry)
                 if (regionRadios.size > 1) "${features.radioSourceLabel(id)}·$r" else r
             }
-            searchLeftEstW = estimateSearchLeftWidth(plainRadios.map { features.radioSourceLabel(it) }, regionLabels)
-            val multi = plainRadios.size + regionRadios.size > 1
+            val collapse = shouldCollapsePlainSources(plainRadios.map { features.radioSourceLabel(it) }, regionLabels)
+            val multi = (if (collapse) 1 else plainRadios.size) + regionRadios.size > 1
             renderSearchLeftCapsule { host ->
-                for (src in plainRadios) {
-                    addSourceBtn(host, features.radioSourceLabel(src), multi && !radioSearchMode && radioSourceMode == src, compact = true) { applyRadioPlain(src) }
+                if (collapse) {
+                    val activePlain = plainRadios.firstOrNull { !radioSearchMode && radioSourceMode == it }
+                    val label = features.radioSourceLabel(activePlain ?: plainRadios.first())
+                    addSourceBtn(host, label, multi && activePlain != null, compact = true, hasChevron = true) { anchor ->
+                        if (activePlain != null) showSelectPopupMenu(anchor, plainRadios.map { it to features.radioSourceLabel(it) }, radioSourceMode, onPick = applyRadioPlain)
+                        else applyRadioPlain(plainRadios.first())
+                    }
+                } else {
+                    for (src in plainRadios) {
+                        addSourceBtn(host, features.radioSourceLabel(src), multi && !radioSearchMode && radioSourceMode == src, compact = true) { applyRadioPlain(src) }
+                    }
                 }
                 regionRadios.forEachIndexed { idx, rid ->
                     val active = multi && !radioSearchMode && radioSourceMode == rid
@@ -3184,9 +3144,10 @@ class PlayerActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46))
         }
         var activeSegView: View? = null
-        fun addMineSeg(label: String, active: Boolean, onClick: () -> Unit): View? {
+        fun addMineSeg(label: String, active: Boolean, onLongClick: ((View) -> Unit)? = null, onClick: () -> Unit): View? {
             addSourceBtn(segBox, label, active, compact = true) { onClick() }
             val v = segBox.getChildAt(segBox.childCount - 1)
+            if (onLongClick != null) v?.setOnLongClickListener { onLongClick(it); true }
             if (active) activeSegView = v
             return v
         }
@@ -3209,7 +3170,12 @@ class PlayerActivity : Activity() {
         for (pl in customPls) {
             val lbl = if (pl.items.isEmpty()) pl.name else "${pl.name} (${pl.items.size})"
             val key = "playlist:${pl.id}"
-            addMineSeg(lbl, mineMode == key) { mineMode = key; renderMineTab() }
+            addMineSeg(lbl, mineMode == key, onLongClick = { v ->
+                showDropdownPopup(v, listOf(
+                    DropEntry(tr("重新命名", "Rename"), icon = MuzikoIcons.Kind.EDIT) { showRenamePlaylistDialog(pl) },
+                    DropEntry(tr("删除歌单", "Delete"), icon = MuzikoIcons.Kind.TRASH, destructive = true) { confirmDeletePlaylist(pl) }
+                ))
+            }) { mineMode = key; renderMineTab() }
         }
         chipsContainer.addView(segBox)
         chipsScroll.post {
@@ -4784,7 +4750,7 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun formatSpeed(r: Float): String = if (r % 1f == 0f) String.format("%.1fx", r) else String.format("%gx", r)
+    private fun formatSpeed(r: Float): String = "${r}x"
 
     private fun updateMiniPlayer() {
         val th = currentTheme
@@ -4809,7 +4775,7 @@ class PlayerActivity : Activity() {
             val idleSig = "idle|${th.id}|$mode|$sleepMins"
             if (idleSig != lastMiniVisualSig) {
                 lastMiniVisualSig = idleSig; lastMiniPosSec = -1; lastMiniDurSec = -2
-                syncBreathing(miniPlayBtn, bgPodcastLoading > 0)
+                syncBreathing(miniPlayBtn, loadingPodcastUrl != null)
                 miniTitle.text = tr("未在播放", "Not Playing")
                 miniSub.text = tr("独乐乐 · 不如众乐乐", "One World · One Rhythm")
                 miniSub.setTextColor(th.text2)
@@ -4864,7 +4830,7 @@ class PlayerActivity : Activity() {
                     dp(18)
                 )
             )
-            syncBreathing(miniPlayBtn, eng.isBuffering || bgPodcastLoading > 0)
+            syncBreathing(miniPlayBtn, eng.isBuffering || loadingPodcastUrl != null)
             val fallbackKind = when (track.kind) {
                 "podcast" -> MuzikoIcons.Kind.PODCAST
                 "radio" -> MuzikoIcons.Kind.RADIO
@@ -5767,11 +5733,15 @@ class PlayerActivity : Activity() {
 
     private var lastSearchBarW = 0
 
-    private fun estimateSearchLeftWidth(plainLabels: List<String>, regionLabels: List<String>): Int {
+    private fun shouldCollapsePlainSources(plainLabels: List<String>, regionLabels: List<String>): Boolean {
+        if (plainLabels.size <= 1) return false
+        val barW = searchBarBox.width.takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - dp(28))
+        val avail = barW - dp(168)
         val paint = android.graphics.Paint().apply { textSize = 14f * resources.displayMetrics.scaledDensity }
         val plainW = plainLabels.sumOf { paint.measureText(it).toInt() + dp(20) }
         val regionW = regionLabels.sumOf { paint.measureText(it).toInt() + dp(32) }
-        return plainW + regionW + dp(10) + dp(2) * (plainLabels.size + regionLabels.size)
+        val expandedW = plainW + regionW + dp(10) + dp(2) * (plainLabels.size + regionLabels.size)
+        return expandedW > avail
     }
 
     private fun renderSearchLeftCapsule(block: (LinearLayout) -> Unit) {
@@ -5786,18 +5756,14 @@ class PlayerActivity : Activity() {
         hasSearchLeftCapsule = true
         searchLeftSlot.removeAllViews()
         searchLeftSlot.visibility = View.VISIBLE
-        val scroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            background = cardBorderBg(th.card, th.line, dp(15))
-            clipToOutline = true
-        }
         val capsule = LinearLayout(this).apply {
+            tag = "segCapsule"
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = cardBorderBg(th.card, th.line, dp(15))
         }
-        scroll.addView(capsule, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        searchLeftSlot.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        searchLeftSlot.addView(capsule, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         return capsule
     }
 
@@ -5866,16 +5832,64 @@ class PlayerActivity : Activity() {
         syncBackCallback()
     }
 
-    private fun showSelectPopupMenu(anchor: View, options: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
+    private val flagSupportCache = HashMap<String, Boolean>()
+
+    private fun regionFlagIfRenderable(code: String): String? {
+        val c = code.trim().uppercase()
+        if (c.length != 2 || c.any { it !in 'A'..'Z' }) return null
+        val flag = String(intArrayOf(0x1F1E6 + (c[0] - 'A'), 0x1F1E6 + (c[1] - 'A')), 0, 2)
+        val ok = flagSupportCache.getOrPut(c) {
+            val bmp = android.graphics.Bitmap.createBitmap(16, 16, android.graphics.Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = android.graphics.Canvas(bmp)
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = 13f
+                    textAlign = android.graphics.Paint.Align.CENTER
+                }
+                canvas.drawText(flag, 8f, 13f, paint)
+                val pixels = IntArray(256)
+                bmp.getPixels(pixels, 0, 16, 0, 0, 16, 16)
+                var colored = 0
+                for (px in pixels) {
+                    if ((px ushr 24) > 20) {
+                        val r = (px ushr 16) and 0xFF
+                        val g = (px ushr 8) and 0xFF
+                        val b = px and 0xFF
+                        if (kotlin.math.abs(r - g) > 15 || kotlin.math.abs(g - b) > 15) {
+                            if (++colored >= 4) return@getOrPut true
+                        }
+                    }
+                }
+                false
+            } finally {
+                bmp.recycle()
+            }
+        }
+        return if (ok) flag else null
+    }
+
+    private fun showSelectPopupMenu(
+        anchor: View,
+        options: List<Pair<String, String>>,
+        current: String,
+        showFlags: Boolean = false,
+        onPick: (String) -> Unit
+    ) {
         showDropdownPopup(anchor, options.map { (code, label) ->
-            DropEntry(label, selected = code.equals(current, ignoreCase = true)) { onPick(code) }
+            val flag = if (showFlags) regionFlagIfRenderable(code) else null
+            DropEntry(
+                label = label,
+                selected = code.equals(current, ignoreCase = true),
+                icon = if (showFlags && flag == null) MuzikoIcons.Kind.DISCOVER else null,
+                leadingText = flag
+            ) { onPick(code) }
         }, alignRight = false)
     }
 
     private fun showPodcastCountryMenu(anchor: View, srcId: String = "") {
         val options = features.feedRegions("podcast", srcId).map { it to TrackItem.regionDisplayName(it) }
         if (options.isEmpty()) return
-        showSelectPopupMenu(anchor, options, podcastCountry) { code ->
+        showSelectPopupMenu(anchor, options, podcastCountry, showFlags = true) { code ->
             podcastCountry = code
             userStore.setPodcastCountry(code)
             if (podcastSearchMode && searchEt.text.toString().isNotEmpty()) {
@@ -5910,7 +5924,7 @@ class PlayerActivity : Activity() {
         } else {
             listOf("" to tr("全球", "Global"))
         }
-        showSelectPopupMenu(anchor, options, radioCountry) { code ->
+        showSelectPopupMenu(anchor, options, radioCountry, showFlags = true) { code ->
             radioCountry = code
             userStore.setRadioCountry(code)
             if (radioSearchMode && searchEt.text.toString().isNotEmpty()) {
@@ -6005,7 +6019,7 @@ class PlayerActivity : Activity() {
         }.getOrNull(dataIdx)
         item ?: return
         val fav = isTrackFavorited(item)
-        val favLabel = if (item.kind == "radio") tr("收藏电台", "Favorite") else tr("收藏", "Favorite")
+        val favLabel = if (item.kind == "radio") tr("收藏电台", "Favorite") else tr("加入收藏", "Favorite")
         val entries = ArrayList<DropEntry>()
         entries.add(DropEntry(tr("立即播放", "Play Now"), icon = MuzikoIcons.Kind.PLAY) {
             if (queuePos >= 0) eng?.playIndex(queuePos) else onDataItemClick(dataIdx)
@@ -6034,7 +6048,7 @@ class PlayerActivity : Activity() {
             })
         }
         entries.add(DropEntry("", isDivider = true))
-        entries.add(DropEntry(tr("复制信息", "Copy Info"), icon = MuzikoIcons.Kind.INFO) {
+        entries.add(DropEntry(tr("复制信息", "Copy Info"), icon = MuzikoIcons.Kind.COPY) {
             copyToClipboard(if (item.artist.isEmpty()) item.title else "${item.title} - ${item.artist}")
         })
         entries.add(DropEntry(tr("曲目详情", "Track Info"), icon = MuzikoIcons.Kind.INFO) {
@@ -6183,18 +6197,35 @@ class PlayerActivity : Activity() {
         showDropdownPopup(anchor, entries, alignRight = false, focusable = true)
     }
 
+    private fun scrollHIntoView(scroll: HorizontalScrollView, target: View) {
+        scroll.post {
+            val l = target.left - dp(12)
+            val r = target.right + dp(12)
+            val cur = scroll.scrollX
+            val vw = scroll.width
+            if (vw > 0) {
+                if (l < cur) scroll.smoothScrollTo(maxOf(0, l), 0)
+                else if (r > cur + vw) scroll.smoothScrollTo(r - vw, 0)
+            }
+        }
+    }
+
     private fun addChip(label: String, active: Boolean, icon: MuzikoIcons.Kind? = null, onClick: () -> Unit) {
+        val v = chipView(label, active, currentTheme, 16, 12.5f, icon) { onClick() }
         chipsContainer.addView(
-            chipView(label, active, currentTheme, 16, 12.5f, icon) { onClick() },
+            v,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) }
         )
+        if (active) scrollHIntoView(chipsScroll, v)
     }
 
     private fun addSecondaryChip(label: String, active: Boolean, onClick: () -> Unit) {
+        val v = chipView(label, active, currentTheme, 15, 13f) { onClick() }
         cardsContainer.addView(
-            chipView(label, active, currentTheme, 15, 13f) { onClick() },
+            v,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) }
         )
+        if (active) scrollHIntoView(cardsScroll, v)
     }
 
     private fun openExternalUrl(url: String) {
