@@ -823,8 +823,11 @@ namespace Muziko {
                         if (list[i].logged_in && list[i].token_state != "invalid") cnt++;
                     }
                     logged_vip_count = cnt;
-                    if (active_tab == "online") rebuild_header_actions ();
                     controller.update_vips (list);
+                    if (active_tab == "online") {
+                        rebuild_header_actions ();
+                        discover_page.refresh ();
+                    }
                 } else {
                     refresh_vip_count ();
                 }
