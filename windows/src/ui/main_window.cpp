@@ -2711,7 +2711,11 @@ void MainWindow::on_command(WORD id) {
       bool ok = cookie.empty() ? cli.delete_vip(platform, vips, err)
                                : cli.save_vip(platform, cookie, "", vips, err);
       return [this, ok, err, vips = std::move(vips)]() mutable {
-        if (ok) { vips_ = std::move(vips); invalidate(false); }
+        if (ok) {
+          vips_ = std::move(vips);
+          if (active_tab_ == MainTab::Discover) load_discover(); else tab_loaded(MainTab::Discover) = false;
+          invalidate(false);
+        }
         show_toast(ok ? "会员凭据配置已更新" : err, !ok);
       };
     });
@@ -2722,6 +2726,7 @@ void MainWindow::on_command(WORD id) {
       auto outcome = dialogs::show_qr_login(hwnd_, meta, qr_vips);
       if (outcome == dialogs::QRLoginOutcome::Succeeded) {
         if (!qr_vips.empty()) vips_ = std::move(qr_vips);
+        if (active_tab_ == MainTab::Discover) load_discover(); else tab_loaded(MainTab::Discover) = false;
         invalidate(false);
         show_toast("已登录：" + (meta.name.empty() ? provider_short_name(meta.id) : meta.name), false);
         return;
