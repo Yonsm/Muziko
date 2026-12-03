@@ -369,7 +369,20 @@ internal class MuzikoCardDialog(
                     ?: nextList[savedIdx.coerceIn(0, nextList.lastIndex)]
                 match.requestFocus()
             }
+        } else {
+            box.post { if (isShowing) focusEmptyInputIfAny() }
         }
+    }
+
+    private fun focusEmptyInputIfAny(): Boolean {
+        val edit = content.collectFocusables().firstOrNull { it is EditText && it.text.isEmpty() } as? EditText ?: return false
+        window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+        edit.requestFocus()
+        if (box.isInTouchMode && !host.isTelevision()) {
+            (host.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                ?.showSoftInput(edit, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+        return true
     }
 
     fun dismissImmediate() {
@@ -389,6 +402,7 @@ internal class MuzikoCardDialog(
         if (animate) host.animateDialogEnter(content)
         box.post {
             if (!isShowing) return@post
+            if (focusEmptyInputIfAny()) return@post
             if (!box.isInTouchMode || host.isTelevision()) {
                 val preferred = initialFocus?.takeIf { it.isShown && it.isFocusable && it.isEnabled }
                 if (preferred != null) preferred.requestFocus()
@@ -614,16 +628,7 @@ internal fun Activity.showInputDialog(
     dlgRef = showCardDialog(card, maxWidthDp = 420, canceledOnTouchOutside = false, animate = false, initialFocus = input, onDismiss = {
         delayRunnable?.let { errTv.removeCallbacks(it) }
         delayRunnable = null
-    }).also { dlg ->
-        dlg.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
-        dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-        input.post {
-            input.requestFocus()
-            if (initial.isNotEmpty()) input.selectAll()
-            (getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
-                ?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-        }
-    }
+    })
 }
 
 internal data class DropEntry(
