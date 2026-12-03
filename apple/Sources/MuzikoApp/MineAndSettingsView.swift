@@ -768,6 +768,11 @@ public struct AppleVIPSheet: View {
         .padding(.bottom, 20)
         #endif
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .task(id: meta.id) {
+            guard cookieInput.isEmpty else { return }
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            if !Task.isCancelled && cookieInput.isEmpty { isCookieFocused = true }
+        }
     }
 
     @ViewBuilder

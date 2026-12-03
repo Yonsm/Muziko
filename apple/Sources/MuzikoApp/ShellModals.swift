@@ -151,10 +151,10 @@ struct PlaylistDialogSheet: View {
         .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         .task(id: mode.id) {
-            guard !isDeleteMode else { return }
+            guard !isDeleteMode && nameInput.isEmpty else { return }
             isNameFocused = true
             try? await Task.sleep(nanoseconds: 120_000_000)
-            if !Task.isCancelled && !isNameFocused { isNameFocused = true }
+            if !Task.isCancelled && nameInput.isEmpty && !isNameFocused { isNameFocused = true }
         }
     }
 

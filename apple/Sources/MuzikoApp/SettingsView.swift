@@ -610,8 +610,9 @@ struct SwitchRemoteCoreSheet: View {
         .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         .onAppear {
+            guard urlInput.isEmpty else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                isFieldFocused = true
+                if urlInput.isEmpty { isFieldFocused = true }
             }
         }
         .onDisappear {
