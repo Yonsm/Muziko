@@ -426,7 +426,7 @@ build_tvos_icon() {
     printf '{"images":[{"filename":"%s-1x.png","idiom":"tv","scale":"1x"},{"filename":"%s-2x.png","idiom":"tv","scale":"2x"}],"info":{"author":"xcode","version":1}}\n' "$layer" "$layer" > "$dir/Content.imageset/Contents.json"
   done
 
-  "$actool" --compile "$stage_app" --platform appletvos --minimum-deployment-target "$TVOS_MIN" \
+  "$actool" --compile "$stage_app" --platform appletvos --target-device tv --minimum-deployment-target "$TVOS_MIN" \
     --app-icon "App Icon" --output-partial-info-plist "$out/icon-info.plist" "$xc" >/dev/null 2>&1 \
     && [ -f "$stage_app/Assets.car" ]
 }
@@ -477,14 +477,14 @@ build_macos() {
     -o "$vendor/libmuziko.a" ./cmd/muziko-capi)
 
   echo "=== [macOS 2/3] 编译链接单二进制 Muziko (SDK: $mac_sdk) ==="
-  "$SWIFTC" -O -whole-module-optimization -sdk "$mac_sdk" -target "${swift_arch}-apple-macosx${MACOS_MIN}" \
+  "$SWIFTC" -swift-version 6 -O -whole-module-optimization -sdk "$mac_sdk" -target "${swift_arch}-apple-macosx${MACOS_MIN}" \
     ${plugin_args[@]+"${plugin_args[@]}"} \
     -emit-module -emit-module-path "$out/MuzikoCore.swiftmodule" \
     -emit-library -static -module-name MuzikoCore \
     -o "$out/libMuzikoCore.a" \
     "${CORE_SRCS[@]}"
 
-  "$SWIFTC" -O -whole-module-optimization -Xlinker -dead_strip -sdk "$mac_sdk" -target "${swift_arch}-apple-macosx${MACOS_MIN}" \
+  "$SWIFTC" -swift-version 6 -O -whole-module-optimization -Xlinker -dead_strip -sdk "$mac_sdk" -target "${swift_arch}-apple-macosx${MACOS_MIN}" \
     ${plugin_args[@]+"${plugin_args[@]}"} \
     -I "$out" "$out/libMuzikoCore.a" "$vendor/libmuziko.a" \
     -framework Security -framework CoreFoundation -framework AVFoundation -framework MediaPlayer -framework AppKit \
@@ -591,9 +591,9 @@ PY
   <key>CFBundleDisplayName</key><string>众乐乐</string>
   <key>CFBundleExecutable</key><string>Muziko</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundleIdentifier</key><string>org.muziko.apple.macos</string>
+  <key>CFBundleIdentifier</key><string>me.muziko.macos</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>众乐乐</string>
+  <key>CFBundleName</key><string>Muziko</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${APP_VERSION#[vV]}</string>
   <key>CFBundleVersion</key><string>${APP_BUILD}</string>
@@ -613,13 +613,13 @@ PLIST
   local macho_arch
   macho_arch="$(lipo -info "$macho_bin" 2>/dev/null || true)"
   if [[ "$macho_arch" != *"$swift_arch"* ]]; then
-    echo "ERROR: macOS Mach-O 架构校验失败（期望 $swift_arch，实际: $macho_arch）" >&2
+    echo "ERROR: macOS Mach-O 架构校验失败（期望 ${swift_arch}，实际: ${macho_arch}）" >&2
     return 1
   fi
   local macho_minos
   macho_minos="$(otool -l "$macho_bin" 2>/dev/null | awk '/LC_BUILD_VERSION/{f=1} f && /minos/{v=$2; f=0} END{print v}')"
   if [ -n "$macho_minos" ] && [ "$macho_minos" != "$MACOS_MIN" ]; then
-    echo "ERROR: macOS Mach-O minos 校验失败（期望 $MACOS_MIN，实际: $macho_minos）" >&2
+    echo "ERROR: macOS Mach-O minos 校验失败（期望 ${MACOS_MIN}，实际: ${macho_minos}）" >&2
     return 1
   fi
 
@@ -714,7 +714,7 @@ build_ios() {
   local out="$WORK_DIR/ios"
   local stage_app="$WORK_DIR/Muziko-iOS.app"
   mkdir -p "$out" "$stage_app"
-  "$SWIFTC" -O -whole-module-optimization -sdk "$ios_sdk" -target "arm64-apple-ios${IOS_MIN}" \
+  "$SWIFTC" -swift-version 6 -O -whole-module-optimization -sdk "$ios_sdk" -target "arm64-apple-ios${IOS_MIN}" \
     ${plugin_args[@]+"${plugin_args[@]}"} \
     ${lib_args[@]+"${lib_args[@]}"} \
     -emit-module -emit-module-path "$out/MuzikoCore.swiftmodule" \
@@ -722,7 +722,7 @@ build_ios() {
     -o "$out/libMuzikoCore.a" \
     "${CORE_SRCS[@]}"
 
-  "$SWIFTC" -O -whole-module-optimization -Xlinker -dead_strip -sdk "$ios_sdk" -target "arm64-apple-ios${IOS_MIN}" \
+  "$SWIFTC" -swift-version 6 -O -whole-module-optimization -Xlinker -dead_strip -sdk "$ios_sdk" -target "arm64-apple-ios${IOS_MIN}" \
     ${plugin_args[@]+"${plugin_args[@]}"} \
     -I "$out" -L "$out" ${lib_args[@]+"${lib_args[@]}"} \
     "$out/libMuzikoCore.a" "$vendor/libmuziko.a" \
@@ -738,7 +738,7 @@ build_ios() {
     sips -s format png -z 152 152 "$icon_src" --out "$stage_app/AppIcon76x76@2x~ipad.png" >/dev/null
     sips -s format png -z 167 167 "$icon_src" --out "$stage_app/AppIcon83.5x83.5@2x~ipad.png" >/dev/null
   fi
-  local ios_bundle_id="${IOS_BUNDLE_ID:-org.muziko.apple.ios}"
+  local ios_bundle_id="${IOS_BUNDLE_ID:-me.muziko.ios}"
   local ios_export_mode="${IOS_EXPORT_MODE:-auto}"
   local ios_profile="${IOS_PROVISIONING_PROFILE:-}"
   local ios_entitlements="${IOS_ENTITLEMENTS:-}"
@@ -772,7 +772,7 @@ build_ios() {
   </dict>
   <key>CFBundleIdentifier</key><string>${ios_bundle_id}</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>众乐乐</string>
+  <key>CFBundleName</key><string>Muziko</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${APP_VERSION#[vV]}</string>
   <key>CFBundleVersion</key><string>${APP_BUILD}</string>
@@ -819,13 +819,13 @@ PLIST
   local macho_arch
   macho_arch="$(lipo -info "$macho_bin" 2>/dev/null || true)"
   if [[ "$macho_arch" != *"arm64"* ]]; then
-    echo "ERROR: iOS Mach-O 架构校验失败（期望 arm64，实际: $macho_arch）" >&2
+    echo "ERROR: iOS Mach-O 架构校验失败（期望 arm64，实际: ${macho_arch}）" >&2
     return 1
   fi
   local macho_minos
   macho_minos="$(otool -l "$macho_bin" 2>/dev/null | awk '/LC_BUILD_VERSION/{f=1} f && /minos/{v=$2; f=0} END{print v}')"
   if [ -n "$macho_minos" ] && [ "$macho_minos" != "$IOS_MIN" ]; then
-    echo "ERROR: iOS Mach-O minos 校验失败（期望 $IOS_MIN，实际: $macho_minos）" >&2
+    echo "ERROR: iOS Mach-O minos 校验失败（期望 ${IOS_MIN}，实际: ${macho_minos}）" >&2
     return 1
   fi
 
@@ -873,13 +873,13 @@ PLIST
         return 1
       fi
       if [ -n "$ios_expected_team" ] && [ "$profile_team" != "$ios_expected_team" ]; then
-        echo "ERROR: Team ID 不匹配（期望 $ios_expected_team，profile 为 $profile_team）" >&2
+        echo "ERROR: Team ID 不匹配（期望 ${ios_expected_team}，profile 为 ${profile_team}）" >&2
         return 1
       fi
       local expected_app_id="${profile_team}.${ios_bundle_id}"
       local wildcard_app_id="${profile_team}.*"
       if [ "$profile_app_id" != "$expected_app_id" ] && [ "$profile_app_id" != "$wildcard_app_id" ]; then
-        echo "ERROR: Bundle ID 与 Profile 不匹配（应用为 $expected_app_id，profile 为 $profile_app_id）" >&2
+        echo "ERROR: Bundle ID 与 Profile 不匹配（应用为 ${expected_app_id}，profile 为 ${profile_app_id}）" >&2
         return 1
       fi
       if [ "$ios_export_mode" = "distribution" ] && [ "$profile_get_task_allow" = "true" ]; then
@@ -914,7 +914,7 @@ PLIST
       fi
       ;;
     *)
-      echo "ERROR: 无效的 IOS_EXPORT_MODE=$ios_export_mode（仅支持 auto|unsigned|device|distribution）" >&2
+      echo "ERROR: 无效的 IOS_EXPORT_MODE=${ios_export_mode}（仅支持 auto|unsigned|device|distribution）" >&2
       return 1
       ;;
   esac
@@ -965,7 +965,7 @@ build_tvos() {
   local out="$WORK_DIR/tvos"
   local stage_app="$WORK_DIR/Muziko-tvOS.app"
   mkdir -p "$out" "$stage_app"
-  "$SWIFTC" -O -whole-module-optimization -sdk "$tv_sdk" -target "arm64-apple-tvos${TVOS_MIN}" \
+  "$SWIFTC" -swift-version 6 -O -whole-module-optimization -sdk "$tv_sdk" -target "arm64-apple-tvos${TVOS_MIN}" \
     ${plugin_args[@]+"${plugin_args[@]}"} \
     ${lib_args[@]+"${lib_args[@]}"} \
     -emit-module -emit-module-path "$out/MuzikoCore.swiftmodule" \
@@ -973,7 +973,7 @@ build_tvos() {
     -o "$out/libMuzikoCore.a" \
     "${CORE_SRCS[@]}"
 
-  "$SWIFTC" -O -whole-module-optimization -Xlinker -dead_strip -sdk "$tv_sdk" -target "arm64-apple-tvos${TVOS_MIN}" \
+  "$SWIFTC" -swift-version 6 -O -whole-module-optimization -Xlinker -dead_strip -sdk "$tv_sdk" -target "arm64-apple-tvos${TVOS_MIN}" \
     ${plugin_args[@]+"${plugin_args[@]}"} \
     -I "$out" -L "$out" ${lib_args[@]+"${lib_args[@]}"} \
     "$out/libMuzikoCore.a" "$vendor/libmuziko.a" \
@@ -998,9 +998,9 @@ build_tvos() {
   <array><string>zh_CN</string><string>en</string></array>
   <key>CFBundleDisplayName</key><string>众乐乐</string>
   <key>CFBundleExecutable</key><string>MuzikoTV</string>
-  <key>CFBundleIdentifier</key><string>org.muziko.apple.tvos</string>
+  <key>CFBundleIdentifier</key><string>me.muziko.tvos</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>众乐乐</string>
+  <key>CFBundleName</key><string>Muziko</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${APP_VERSION#[vV]}</string>
   <key>CFBundleVersion</key><string>${APP_BUILD}</string>
