@@ -2454,7 +2454,8 @@
     return top;
   }
   function focusOverlay(box, preferred) {
-    const target = kbdNav ? (preferred || box.querySelector('button:not(:disabled), input, textarea, select, [tabindex="0"]')) : (preferred && /^(INPUT|TEXTAREA)$/.test(preferred.tagName) ? preferred : null);
+    const emptyInput = preferred && /^(INPUT|TEXTAREA)$/.test(preferred.tagName) && !preferred.value ? preferred : null;
+    const target = emptyInput || (kbdNav ? (preferred || box.querySelector('button:not(:disabled), input, textarea, select, [tabindex="0"]')) : null);
     if (target) target.focus({ preventScroll: true });
   }
   function openOverlay(box, preferred) {
@@ -5057,7 +5058,6 @@
     inputEl.oninput = syncConfirm;
     syncConfirm();
     openOverlay($('playlistModal'), inputEl.style.display !== 'none' ? inputEl : null);
-    if (mode === 'rename') inputEl.select();
   }
   async function submitPlaylistModal() {
     const btn = $('btnPlConfirm'), name = $('plNameInput').value || '';
@@ -5816,7 +5816,7 @@
     if ($('vipModalTitle')) $('vipModalTitle').textContent = label;
     if ($('vipModalHint')) $('vipModalHint').textContent = '';
     if ($('accManualHint')) $('accManualHint').textContent = (sourceMetaMap[platform] && sourceMetaMap[platform].manualHint) || '';
-    setTimeout(() => $('accCookieInput') && $('accCookieInput').focus(), 50);
+    setTimeout(() => { const el = $('accCookieInput'); if (el && !el.value) el.focus(); }, 50);
   }
 
   async function finishVipChange(vips, msg) {
