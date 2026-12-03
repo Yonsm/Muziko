@@ -424,13 +424,19 @@
     gap: 14px;
     margin-bottom: 14px;
   }
-  .bar > .source-seg { margin-left: 0; }
+  .bar > .source-seg {
+    margin-left: 0;
+    max-width: calc(100% - 64px);
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .bar > .source-seg::-webkit-scrollbar { display: none; }
   .bar .source-seg, #mineTabs {
     flex-shrink: 0; height: 52px; padding: 5px;
     border-radius: 17px; border: 1px solid var(--line);
     background: var(--card); box-shadow: var(--shadow-sm);
   }
-  .bar .source-seg { max-width: none; }
   .bar .source-seg .src-btn, #mineTabs .src-btn { height: 40px; border-radius: 12px; font-size: 15px; }
   .src-btn .menu-chev { margin-left: 4px; }
   @media (max-width: 719.98px) {
@@ -451,19 +457,11 @@
     border-color: var(--accent);
     box-shadow: 0 0 0 3.5px var(--accent-soft);
   }
-  .field-wrap svg {
-    position: absolute;
-    left: 18px;
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--text-3);
-    pointer-events: none;
-  }
   .field-wrap input {
     display: block;
     width: 100%;
     height: 100%;
-    padding: 0 48px 0 46px; /* 18px 左边距 + 17px 图标 + 11px 间距 */
+    padding: 0 74px 0 16px;
     border: none;
     border-radius: inherit;
     background: transparent;
@@ -473,7 +471,21 @@
     font-size: 15px;
     color: var(--text);
   }
+  .field-wrap input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
   .field-wrap input::placeholder { color: var(--text-3); }
+  .field-ico-search {
+    position: absolute; right: 16px; top: 50%; transform: translateY(-50%);
+    color: var(--text-3); pointer-events: none; transition: opacity 0.14s var(--ease);
+  }
+  .field-wrap input:not(:placeholder-shown) ~ .field-ico-search { opacity: 0; }
+  .field-clear {
+    position: absolute; right: 44px; top: 50%; transform: translateY(-50%);
+    width: 24px; height: 24px; border: 0; border-radius: 999px;
+    background: transparent; color: var(--text-3);
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    transition: opacity 0.14s var(--ease), color 0.14s var(--ease);
+  }
+  .field-clear:hover { color: var(--text); }
   .field-go {
     position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
     width: 30px; height: 30px; border: 0; border-radius: 10px;
@@ -481,16 +493,15 @@
     display: flex; align-items: center; justify-content: center; cursor: pointer;
     transition: opacity 0.14s var(--ease), transform 0.14s var(--ease);
   }
+  .field-wrap input:placeholder-shown ~ .field-clear,
   .field-wrap input:placeholder-shown ~ .field-go { opacity: 0; pointer-events: none; transform: translateY(-50%) scale(0.9); }
   .bar-search-trig, .bar-search-cancel { display: none; flex-shrink: 0; cursor: pointer; align-items: center; justify-content: center; }
   .bar-search-trig { width: 52px; height: 52px; border-radius: 17px; border: 1px solid var(--line); background: var(--card); color: var(--text-2); box-shadow: var(--shadow-sm); }
   .bar-search-cancel { height: 52px; padding: 0 6px; border: 0; background: transparent; color: var(--text-2); font-size: 14px; font-weight: 500; }
-  @media (max-width: 519.98px) {
-    .bar:not(.no-seg):not(.search-open) .field-wrap { display: none; }
-    .bar:not(.no-seg):not(.search-open) .bar-search-trig { display: flex; margin-left: auto; }
-    .bar:not(.no-seg).search-open .source-seg { display: none !important; }
-    .bar:not(.no-seg).search-open .bar-search-cancel { display: flex; margin-left: 8px !important; }
-  }
+  .bar.search-compact:not(.search-open) .field-wrap { display: none; }
+  .bar.search-compact:not(.search-open) .bar-search-trig { display: flex; margin-left: auto !important; }
+  .bar.search-compact.search-open .source-seg { display: none !important; }
+  .bar.search-compact.search-open .bar-search-cancel { display: flex; margin-left: 8px !important; }
   .src-btn span { overflow: hidden; text-overflow: ellipsis; }
   /* 统一按钮体系：基础 .btn（默认 md）× 语义变体（primary / secondary / danger）× 尺寸（sm / lg） */
   .btn {
@@ -1603,7 +1614,6 @@
     .row-actions .icon-btn { width: 30px; height: 30px; }
   }
   @media (min-width: 720px) and (max-width: 1023.98px) {
-    .bar .source-seg { max-width: none; }
     .bar .source-seg .src-btn { padding: 0 10px; }
   }
   @media (max-width: 559.98px) {
@@ -1706,7 +1716,6 @@
     <form class="bar" id="localFilterForm">
       <div class="source-seg"><button type="button" class="src-btn" id="localDirBtn" aria-label="目录筛选" data-en-aria="Filter by folder"><span data-en="All">全部</span><svg aria-hidden="true" class="ico ico-sm menu-chev" width="12" height="12"><use href="#i-chev-d"/></svg></button></div>
       <div class="field-wrap">
-        <svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>
         <input type="search" id="localFilter" autocomplete="off" placeholder="歌曲、歌手或音源" data-en-ph="Song, artist, or source">
         <button class="field-go" type="submit" id="btnLocalSearch" aria-label="搜索" data-en-aria="Search"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
@@ -1729,7 +1738,6 @@
     <form class="bar" id="searchForm">
       <div class="source-seg" id="sourceBar" role="tablist" aria-label="音源筛选" data-en-aria="Filter by source"></div>
       <div class="field-wrap">
-        <svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>
         <input type="search" id="searchInput" autocomplete="off" placeholder="歌曲或歌手" data-en-ph="Song or artist">
         <button class="field-go" type="submit" id="btnSearch" aria-label="搜索" data-en-aria="Search"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
@@ -1753,7 +1761,6 @@
     <form class="bar" id="podcastDiscoverForm">
       <div class="source-seg" id="podcastSourceSeg" role="tablist" aria-label="来源筛选" data-en-aria="Filter by source"></div>
       <div class="field-wrap">
-        <svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>
         <input type="search" id="podcastDiscoverInput" autocomplete="off" placeholder="播客或网址" data-en-ph="Podcast or URL">
         <button class="field-go" type="submit" id="btnDiscoverPodcast" title="搜索播客或粘贴地址收藏" data-en-title="Search podcasts or paste URL to subscribe"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
@@ -1777,7 +1784,6 @@
     <form class="bar" id="radioDiscoverForm">
       <div class="source-seg" id="radioSourceSeg" role="tablist" aria-label="电台来源筛选" data-en-aria="Filter by radio source"></div>
       <div class="field-wrap">
-        <svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>
         <input type="search" id="radioFilter" autocomplete="off" placeholder="电台或网址" data-en-ph="Radio or URL">
         <button class="field-go" type="submit" id="btnDiscoverRadio" title="搜索电台或粘贴地址收藏" data-en-title="Search radio or paste URL to save"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
@@ -2680,6 +2686,7 @@
     const activePanel = $('panel-' + tabName);
     syncHeaderBar((tabName === 'library' && libraryScanning) || !!activePanel?.querySelector('[data-loading]'));
     document.querySelectorAll('.bar.search-open').forEach((b) => { if (!b.querySelector('input')?.value) b.classList.remove('search-open'); });
+    syncBarSearchMode(activePanel?.querySelector('.bar'));
     if (document.activeElement?.closest?.('.field-wrap')) document.activeElement.blur();
     window.scrollTo(0, tabScroll[tabName] || 0);
     syncHeaderScroll();
@@ -3519,8 +3526,8 @@
     const bar = document.querySelector('#panel-library .bar'), dirWrap = $('localDirBtn') && $('localDirBtn').parentElement;
     if (bar) bar.style.display = (libraryCount > 0 || !state.readOnly) ? '' : 'none';
     const show = localDirs.length > 0 || (!localDirsReady && hadLocalDirs);
-    if (dirWrap) dirWrap.style.display = show ? '' : 'none';
-    if (bar) bar.classList.toggle('no-seg', !show);
+    if (dirWrap) { dirWrap.style.display = show ? '' : 'none'; if (!show) dirWrap._natW = 0; }
+    syncBarSearchMode(bar);
     const allLabel = tr('全部', 'All') + ' (' + libraryCount + ')';
     const label = localDir ? ((localDirCounts && localDirCounts[localDir]) ? localDir + ' (' + localDirCounts[localDir] + ')' : localDir) : allLabel;
     const opts = [['', allLabel], ...(localDirs.length ? [null] : []), ...localDirs.map((d) => [d, (localDirCounts && localDirCounts[d]) ? d + ' (' + localDirCounts[d] + ')' : d])];
@@ -4106,7 +4113,6 @@
     if (sp) sp.textContent = label;
     btn.onclick = (e) => { e.stopPropagation(); openRegionPopover(btn, options, current, onPick); };
   }
-  const segObservedBars = new WeakSet();
   // 播放条 4→10 自适应：常驻 ♡ ▶ ⏭ 队列，歌名保底 ~165px，其余 6 项按优先级与固有宽度顺次装入。
   const dockRow = document.querySelector('.float-player .player-row');
   const dockCtrls = [[$('btnLyric')], [$('btnPrev')], [$('btnLoop')], [$('btnSpeed'), 48], [$('btnSleep')], [document.querySelector('.dock .vol-box'), 106]];
@@ -4121,84 +4127,54 @@
   if (dockRow) (typeof ResizeObserver === 'function' ? new ResizeObserver(layoutDock).observe(dockRow) : addEventListener('resize', layoutDock));
   layoutDock();
 
-  const segResizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
-    entries.forEach((e) => {
-      const seg = e.target.querySelector('.source-seg[id]');
-      if (seg && seg._segSpec) fitSourceSeg(seg);
-    });
-  }) : null;
-  if (!segResizeObs) window.addEventListener('resize', () => ['sourceBar', 'podcastSourceSeg', 'radioSourceSeg'].forEach((id) => { const s = $(id); if (s && s._segSpec) fitSourceSeg(s); }));
-  function paintSourceSeg(seg, collapsed) {
-    const { items, drops, cur, onPick } = seg._segSpec;
-    seg._collapsed = collapsed;
-    seg.innerHTML = '';
-    const multi = (collapsed && items.length > 1 ? 1 : items.length) + drops.length > 1;
-    if (collapsed && items.length > 1) {
-      const activeItem = items.find(([id]) => id === cur);
-      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'src-btn' + (multi && activeItem ? ' active' : ''), innerHTML: '<span></span>' + SVG_CHEV });
-      b.firstChild.textContent = (activeItem || items[0])[1];
-      b.onclick = (e) => {
-        e.stopPropagation();
-        if (activeItem) openRegionPopover(b, items, cur, (id) => { closeRegionPopover(); onPick(id); });
-        else { closeRegionPopover(); onPick(items[0][0]); }
-      };
-      seg.appendChild(b);
-    } else {
-      items.forEach(([id, label]) => {
-        const b = Object.assign(document.createElement('button'), { type: 'button', className: 'src-btn' + (multi && cur === id ? ' active' : ''), textContent: label });
-        b.onclick = () => { closeRegionPopover(); onPick(id); };
-        seg.appendChild(b);
-      });
-    }
-    drops.forEach((drop) => {
-      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'src-btn' + (multi && drop.active ? ' active' : ''), innerHTML: '<span></span>' + SVG_CHEV });
-      b.firstChild.textContent = drop.label;
-      b.onclick = (e) => {
-        e.stopPropagation();
-        if (drop.active) openRegionPopover(b, drop.opts, drop.cur, drop.onPick);
-        else { closeRegionPopover(); onPick(drop.id); }
-      };
-      seg.appendChild(b);
-    });
-  }
-  function fitSourceSeg(seg) {
-    const spec = seg && seg._segSpec;
-    if (!spec || seg.style.display === 'none') return;
-    const bar = seg.closest('.bar');
-    const barW = bar ? bar.clientWidth : 0;
+  function syncBarSearchMode(bar) {
+    if (!bar || bar.style.display === 'none') return;
+    const barW = bar.clientWidth;
     if (barW <= 0) return;
-    const maxSegW = barW - (window.innerWidth < 520 ? 64 : 180);
-    const compact = window.innerWidth < 720;
-    if (seg._expandedW == null || seg._compactMedia !== compact) {
-      seg._compactMedia = compact;
-      if (seg._collapsed !== false) paintSourceSeg(seg, false);
-      seg._expandedW = seg.scrollWidth + 2;
-    }
-    const needCollapse = spec.items.length > 1 && seg._expandedW > maxSegW;
-    if (seg._collapsed !== needCollapse) paintSourceSeg(seg, needCollapse);
+    const seg = bar.querySelector('.source-seg');
+    const segVis = !!seg && seg.style.display !== 'none';
+    const rawW = segVis ? seg.scrollWidth : 0;
+    if (rawW > 0) seg._natW = rawW + 2;
+    const segW = segVis ? (rawW > 0 ? rawW + 2 : (seg._natW || 0)) : 0;
+    const avail = segVis ? barW - Math.min(segW, barW - 64) - 12 : barW;
+    bar.classList.toggle('search-compact', segVis && avail < 156);
   }
+  const segResizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
+    entries.forEach((e) => syncBarSearchMode(e.target));
+  }) : null;
+  if (!segResizeObs) window.addEventListener('resize', () => document.querySelectorAll('.bar').forEach(syncBarSearchMode));
   function renderSourceSeg(segId, items, drops, cur, onPick) {
     const seg = $(segId);
     if (!seg) return;
     const dropsArr = Array.isArray(drops) ? drops : (drops ? [drops] : []);
     const hide = !dropsArr.length && items.length <= 1;
     seg.style.display = hide ? 'none' : '';
-    seg.closest('.bar')?.classList.toggle('no-seg', hide);
-    if (hide) { seg.innerHTML = ''; seg._segSpec = null; seg._segSig = null; return; }
-    const sig = items.map((x) => x[1]).join('\0') + '\x01' + dropsArr.map((d) => d.label).join('\0');
-    const sameSig = seg._segSig === sig && seg._expandedW != null;
-    seg._segSig = sig;
-    seg._segSpec = { items, drops: dropsArr, cur, onPick };
-    if (!sameSig) { seg._expandedW = null; seg._collapsed = null; }
     const bar = seg.closest('.bar');
-    if (bar && segResizeObs && !segObservedBars.has(bar)) { segObservedBars.add(bar); segResizeObs.observe(bar); }
-    if (sameSig && !seg._collapsed && !dropsArr.length && seg.children.length === items.length) {
-      const multi = items.length > 1;
+    if (hide) { seg.innerHTML = ''; seg._segSig = null; seg._natW = 0; syncBarSearchMode(bar); return; }
+    const sig = items.map((x) => x[1]).join('\0') + '\x01' + dropsArr.map((d) => d.label).join('\0');
+    const multi = items.length + dropsArr.length > 1;
+    if (seg._segSig === sig && !dropsArr.length && seg.children.length === items.length) {
       items.forEach(([id], i) => seg.children[i].classList.toggle('active', multi && cur === id));
     } else {
-      paintSourceSeg(seg, sameSig ? !!seg._collapsed : false);
+      seg._segSig = sig;
+      seg.innerHTML = '';
+      items.forEach(([id, label]) => {
+        const b = Object.assign(document.createElement('button'), { type: 'button', className: 'src-btn' + (multi && cur === id ? ' active' : ''), textContent: label });
+        b.onclick = () => { closeRegionPopover(); onPick(id); };
+        seg.appendChild(b);
+      });
+      dropsArr.forEach((drop) => {
+        const b = Object.assign(document.createElement('button'), { type: 'button', className: 'src-btn' + (multi && drop.active ? ' active' : ''), innerHTML: '<span></span>' + SVG_CHEV });
+        b.firstChild.textContent = drop.label;
+        b.onclick = (e) => {
+          e.stopPropagation();
+          if (drop.active) openRegionPopover(b, drop.opts, drop.cur, drop.onPick);
+          else { closeRegionPopover(); onPick(drop.id); }
+        };
+        seg.appendChild(b);
+      });
     }
-    fitSourceSeg(seg);
+    syncBarSearchMode(bar);
   }
   function renderSubChips(opts) {
     const wrap = $(opts.wrapId), box = $(opts.tabsId);
@@ -7392,17 +7368,25 @@
     }
   });
 
-  // 窄屏自动收起搜索框，点击放大镜展开整行；有输入时自动保持展开。
+  // 音源Bar不折叠可滚动；剩余宽度 < 156px 时搜索框收成正方形按钮，点击全延展到整行。
   document.querySelectorAll('.bar').forEach((bar) => {
-    const input = bar.querySelector('input');
-    if (!input) return;
+    const wrap = bar.querySelector('.field-wrap'), input = wrap && wrap.querySelector('input');
+    if (!wrap || !input) return;
+    const ico = Object.assign(document.createElement('span'), { className: 'field-ico-search', innerHTML: '<svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>' });
+    const clr = Object.assign(document.createElement('button'), { type: 'button', className: 'field-clear', innerHTML: '<svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-close"/></svg>' });
+    clr.setAttribute('aria-label', tr('清空', 'Clear'));
+    clr.onclick = () => { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); };
+    wrap.insertBefore(ico, wrap.querySelector('.field-go'));
+    wrap.insertBefore(clr, wrap.querySelector('.field-go'));
     const trig = Object.assign(document.createElement('button'), { type: 'button', className: 'bar-search-trig', innerHTML: '<svg aria-hidden="true" class="ico" width="17" height="17"><use href="#i-search"/></svg>' });
     const cancel = Object.assign(document.createElement('button'), { type: 'button', className: 'bar-search-cancel', textContent: tr('取消', 'Cancel') });
     trig.setAttribute('aria-label', tr('搜索', 'Search'));
     trig.onclick = () => { bar.classList.add('search-open'); input.focus(); ({ online: searchHist, podcast: podcastHist, radio: radioHist }[state.activeTab]?.show()); };
     cancel.onclick = () => { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); bar.classList.remove('search-open'); input.blur(); };
-    input.addEventListener('input', () => { if (input.value) bar.classList.add('search-open'); });
+    input.addEventListener('input', () => { if (input.value && bar.classList.contains('search-compact')) bar.classList.add('search-open'); });
     bar.append(trig, cancel);
+    if (segResizeObs) segResizeObs.observe(bar);
+    syncBarSearchMode(bar);
   });
 
   // 中文输入法回车选词不应触发搜索；发现与播客清空输入框自动退出搜索。
