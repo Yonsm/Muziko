@@ -1681,7 +1681,7 @@ class PlayerActivity : Activity() {
         }
         searchActionBtn = TextView(this).apply {
             text = tr("搜索", "Search")
-            textSize = 13.5f
+            textSize = 14f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             isFocusable = true
@@ -5770,7 +5770,7 @@ class PlayerActivity : Activity() {
         val radius = dp(if (compact) 11 else 16)
         val btn = TextView(this).apply {
             text = label
-            textSize = 12.5f
+            textSize = if (compact) 14f else 12.5f
             setTextColor(fg)
             setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
             gravity = Gravity.CENTER
