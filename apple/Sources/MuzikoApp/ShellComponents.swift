@@ -142,8 +142,9 @@ struct WebStyleTrackRow: View {
             }
         }
         .onHover { hovering in isHovered = hovering }
-        .contextMenu {
-            TrackContextMenu(
+        .muzikoContextMenu(accent: pal.accent) {
+            trackContextMenuItems(
+                state: state,
                 track: track,
                 onPlay: onPlay,
                 onPlayNext: enqueueNext,
@@ -255,9 +256,9 @@ struct ShellSearchFieldView: View {
                 .padding(.trailing, 10)
             }
         }
-        .frame(height: 52)
-        .background(pal.card, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(pal.line, lineWidth: 1))
+        .frame(height: 46)
+        .background(pal.card, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(pal.line, lineWidth: 1))
         .shadow(color: pal.shadowColor, radius: 8, y: 2)
 
         .onValueChange(of: focusSeq) { _ in
@@ -317,7 +318,7 @@ struct ShellSearchFieldView: View {
                 .background(pal.card, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
                 .shadow(color: pal.shadowColor.opacity(1.5), radius: 14, y: 6)
-                .offset(y: 58)
+                .offset(y: 52)
                 .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
             }
         }
@@ -687,12 +688,77 @@ struct MainScrollOffsetKey: PreferenceKey {
     }
 }
 
+@MainActor private var flagGlyphSupportCache: [String: Bool] = [:]
+
+@MainActor
+private func isFlagEmojiRenderable(_ flag: String, code: String) -> Bool {
+    if let cached = flagGlyphSupportCache[code] { return cached }
+    var ok = false
+    #if os(macOS)
+    if let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 16, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSAttributedString(string: flag, attributes: [.font: NSFont.systemFont(ofSize: 13)]).draw(at: NSPoint(x: 1, y: 1))
+        NSGraphicsContext.restoreGraphicsState()
+        if let p = rep.bitmapData {
+            for i in stride(from: 0, to: 16 * 16 * 4, by: 4) where p[i + 3] > 10 {
+                if abs(Int(p[i]) - Int(p[i + 1])) > 15 || abs(Int(p[i + 1]) - Int(p[i + 2])) > 15 { ok = true; break }
+            }
+        }
+    }
+    #elseif os(iOS)
+    var bytes = [UInt8](repeating: 0, count: 16 * 16 * 4)
+    if let ctx = CGContext(data: &bytes, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 16 * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+        UIGraphicsPushContext(ctx)
+        ctx.translateBy(x: 0, y: 16)
+        ctx.scaleBy(x: 1, y: -1)
+        NSAttributedString(string: flag, attributes: [.font: UIFont.systemFont(ofSize: 13)]).draw(at: CGPoint(x: 1, y: 1))
+        UIGraphicsPopContext()
+        for i in stride(from: 0, to: bytes.count, by: 4) where bytes[i + 3] > 10 {
+            if abs(Int(bytes[i]) - Int(bytes[i + 1])) > 15 || abs(Int(bytes[i + 1]) - Int(bytes[i + 2])) > 15 { ok = true; break }
+        }
+    }
+    #endif
+    flagGlyphSupportCache[code] = ok
+    return ok
+}
+
+@MainActor
+private func regionFlagEmoji(_ code: String) -> String? {
+    let upper = code.uppercased()
+    let scalars = upper.unicodeScalars
+    guard scalars.count == 2, scalars.allSatisfy({ $0.value >= 65 && $0.value <= 90 }) else { return nil }
+    let flag = String(scalars.compactMap { UnicodeScalar(0x1F1E6 + $0.value - 65) }.map(Character.init))
+    return isFlagEmojiRenderable(flag, code: upper) ? flag : nil
+}
+
+struct MuzikoContextItem: Identifiable {
+    let id = UUID()
+    let title: String
+    var symbol: String? = nil
+    var isDivider: Bool = false
+    var isDestructive: Bool = false
+    var children: [MuzikoContextItem] = []
+    var action: () -> Void = {}
+    static func divider() -> MuzikoContextItem { MuzikoContextItem(title: "", isDivider: true) }
+}
+
 #if os(macOS)
 struct MacNativeMenuItem {
     let title: String
     let active: Bool
     let isDivider: Bool
+    var flagCode: String? = nil
+    var symbol: String? = nil
+    var isDestructive: Bool = false
+    var children: [MacNativeMenuItem] = []
     let action: () -> Void
+    init(title: String, active: Bool = false, isDivider: Bool = false, flagCode: String? = nil, symbol: String? = nil, isDestructive: Bool = false, children: [MacNativeMenuItem] = [], action: @escaping () -> Void = {}) {
+        self.title = title; self.active = active; self.isDivider = isDivider; self.flagCode = flagCode; self.symbol = symbol; self.isDestructive = isDestructive; self.children = children; self.action = action
+    }
+    init(_ c: MuzikoContextItem) {
+        self.init(title: c.title, isDivider: c.isDivider, symbol: c.symbol, isDestructive: c.isDestructive, children: c.children.map(MacNativeMenuItem.init), action: c.action)
+    }
 }
 
 private final class MacMenuActionBox: NSObject {
@@ -711,28 +777,109 @@ private struct MacNativeMenuAnchor: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) { ref.view = nsView }
 }
 
-struct MacNativeMenuButton<Label: View>: View {
+private func macMenuSymbolAttachment(_ sym: String, boxW: CGFloat = 16, font: NSFont, tint: NSColor?) -> NSTextAttachment? {
+    let cfg = NSImage.SymbolConfiguration(pointSize: 12.5, weight: .medium)
+    guard let image = NSImage(systemSymbolName: sym, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) else { return nil }
+    let boxH: CGFloat = 14
+    let img = NSImage(size: NSSize(width: boxW, height: boxH), flipped: false) { r in
+        let sz = image.size
+        let scale = min(boxW / max(sz.width, 1), boxH / max(sz.height, 1), 1)
+        let w = sz.width * scale, h = sz.height * scale
+        image.draw(in: NSRect(x: (r.width - w) / 2, y: (r.height - h) / 2, width: w, height: h))
+        if let tint { tint.set(); r.fill(using: .sourceAtop) }
+        return true
+    }
+    img.isTemplate = (tint == nil)
+    let att = NSTextAttachment()
+    att.image = img
+    att.bounds = CGRect(x: 0, y: round((font.capHeight - boxH) / 2), width: boxW, height: boxH)
+    return att
+}
+
+@MainActor
+private func buildMacNSMenu(_ items: [MacNativeMenuItem], accentColor: Color) -> NSMenu {
+    let menu = NSMenu()
+    menu.showsStateColumn = false
+    let showFlags = items.contains { !$0.isDivider && ($0.flagCode.flatMap { regionFlagEmoji($0) } != nil) }
+    let baseFont = NSFont.menuFont(ofSize: 0)
+    let activeFont = NSFont.systemFont(ofSize: baseFont.pointSize, weight: .semibold)
+    for it in items {
+        if it.isDivider {
+            menu.addItem(.separator())
+        } else {
+            let box = MacMenuActionBox(it.action)
+            let mi = NSMenuItem(title: it.title, action: it.children.isEmpty ? #selector(MacMenuActionBox.fire) : nil, keyEquivalent: "")
+            mi.target = box
+            let font = it.active ? activeFont : baseFont
+            let color: NSColor? = it.isDestructive ? .systemRed : (it.active ? NSColor(accentColor) : nil)
+            let ms = NSMutableAttributedString()
+            if showFlags, let code = it.flagCode {
+                if let flag = regionFlagEmoji(code) {
+                    ms.append(NSAttributedString(string: "\(flag)  "))
+                } else if let att = macMenuSymbolAttachment("globe", boxW: 19, font: font, tint: color) {
+                    ms.append(NSAttributedString(attachment: att))
+                    ms.append(NSAttributedString(string: "  "))
+                }
+            } else if let sym = it.symbol, let att = macMenuSymbolAttachment(sym, font: font, tint: color) {
+                ms.append(NSAttributedString(attachment: att))
+                ms.append(NSAttributedString(string: "  "))
+            }
+            if ms.length > 0 || color != nil || it.active {
+                ms.append(NSAttributedString(string: it.title))
+                var attrs: [NSAttributedString.Key: Any] = [.font: font]
+                if let color { attrs[.foregroundColor] = color }
+                ms.addAttributes(attrs, range: NSRange(location: 0, length: ms.length))
+                mi.attributedTitle = ms
+            }
+            if !it.children.isEmpty {
+                mi.submenu = buildMacNSMenu(it.children, accentColor: accentColor)
+            }
+            mi.representedObject = box
+            menu.addItem(mi)
+        }
+    }
+    return menu
+}
+
+private struct MacContextMenuOverlay: NSViewRepresentable {
+    let build: @MainActor () -> NSMenu
+    final class HostView: NSView {
+        var build: (@MainActor () -> NSMenu)?
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let ev = NSApp.currentEvent else { return nil }
+            let isContext = ev.type == .rightMouseDown || (ev.type == .leftMouseDown && ev.modifierFlags.contains(.control))
+            return isContext ? super.hitTest(point) : nil
+        }
+        override func menu(for event: NSEvent) -> NSMenu? { build?() }
+    }
+    func makeNSView(context: Context) -> HostView { HostView() }
+    func updateNSView(_ v: HostView, context: Context) { v.build = build }
+}
+
+struct MacNativeMenuButton<ButtonLabel: View>: View {
     let items: [MacNativeMenuItem]
-    @ViewBuilder let label: () -> Label
+    var accentColor: Color = .accentColor
+    var xOffset: CGFloat = 0
+    var yGap: CGFloat = 6
+    @ViewBuilder let label: () -> ButtonLabel
     @State private var anchorRef = WeakAnchorRef()
 
     var body: some View {
         Button {
-            guard let anchor = anchorRef.view else { return }
-            let menu = NSMenu()
-            for it in items {
-                if it.isDivider {
-                    menu.addItem(.separator())
-                } else {
-                    let box = MacMenuActionBox(it.action)
-                    let mi = NSMenuItem(title: it.title, action: #selector(MacMenuActionBox.fire), keyEquivalent: "")
-                    mi.target = box
-                    mi.state = it.active ? .on : .off
-                    mi.representedObject = box
-                    menu.addItem(mi)
-                }
+            guard let anchor = anchorRef.view, let win = anchor.window else { return }
+            let menu = buildMacNSMenu(items, accentColor: accentColor)
+            let screenRect = win.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+            let menuSize = menu.size
+            let sf = (win.screen ?? NSScreen.main)?.visibleFrame
+            var popX = screenRect.minX + xOffset
+            if let sf {
+                popX = min(max(sf.minX + 8, popX), max(sf.minX + 8, sf.maxX - menuSize.width - 8))
             }
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.isFlipped ? anchor.bounds.height + 4 : -4), in: anchor)
+            var popY = screenRect.minY - yGap
+            if let sf, popY - menuSize.height < sf.minY + 8 {
+                popY = min(sf.maxY - 8, screenRect.maxY + yGap + menuSize.height)
+            }
+            menu.popUp(positioning: nil, at: NSPoint(x: popX, y: popY), in: nil)
         } label: {
             label()
         }
@@ -740,9 +887,205 @@ struct MacNativeMenuButton<Label: View>: View {
         .background(MacNativeMenuAnchor(ref: anchorRef))
     }
 }
+#else
+struct IOSDropdownMenuItem: Identifiable {
+    let id: String
+    let title: String
+    let active: Bool
+    let isDivider: Bool
+    var flagCode: String? = nil
+    let action: () -> Void
+}
+
+private final class WeakUIViewRef { weak var view: UIView? }
+
+private struct IOSDropdownAnchor: UIViewRepresentable {
+    let ref: WeakUIViewRef
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView(); v.isUserInteractionEnabled = false; ref.view = v; return v
+    }
+    func updateUIView(_ uiView: UIView, context: Context) { ref.view = uiView }
+}
+
+@MainActor
+private final class IOSDropdownPresenter {
+    static let shared = IOSDropdownPresenter()
+    private var hostVC: UIHostingController<AnyView>?
+
+    func dismiss() {
+        hostVC?.view.removeFromSuperview()
+        hostVC = nil
+    }
+
+    func show(anchor: UIView, items: [IOSDropdownMenuItem], pal: WebPalette, xOffset: CGFloat, yGap: CGFloat) {
+        dismiss()
+        guard let win = anchor.window else { return }
+        let rect = anchor.convert(anchor.bounds, to: win)
+        let rowCount = items.filter { !$0.isDivider }.count
+        let divCount = items.count - rowCount
+        let estH = CGFloat(rowCount) * 38 + CGFloat(divCount) * 9 + 12
+        let longest = items.filter { !$0.isDivider }.map { $0.title.reduce(CGFloat(0)) { $0 + ($1.isASCII ? 8.2 : 14.5) } }.max() ?? 100
+        let showFlags = items.contains { !$0.isDivider && ($0.flagCode.flatMap { regionFlagEmoji($0) } != nil) }
+        let menuW = min(max(longest + (showFlags ? 62 : 36), 152), min(280, win.bounds.width - 20))
+        let safeTop = win.safeAreaInsets.top + 8
+        let safeBottom = win.bounds.height - win.safeAreaInsets.bottom - 12
+        let belowAvail = safeBottom - (rect.maxY + yGap)
+        let aboveAvail = (rect.minY - yGap) - safeTop
+        let openAbove = belowAvail < min(estH, 180) && aboveAvail > belowAvail
+        let maxH = max(120, openAbove ? aboveAvail : belowAvail)
+        let menuH = min(estH, maxH)
+        let rawX = rect.minX + xOffset
+        let menuX = min(max(10, rawX), max(10, win.bounds.width - menuW - 10))
+        let menuY = openAbove ? max(safeTop, rect.minY - yGap - menuH) : (rect.maxY + yGap)
+        let overlay = IOSDropdownOverlayView(
+            items: items, pal: pal, showFlags: showFlags, menuW: menuW, menuH: menuH, scrollable: estH > menuH,
+            origin: CGPoint(x: menuX, y: menuY), openAbove: openAbove,
+            onDismiss: { [weak self] in self?.dismiss() }
+        )
+        let vc = UIHostingController(rootView: AnyView(overlay))
+        if #available(iOS 16.4, *) { vc.safeAreaRegions = [] }
+        vc.view.backgroundColor = .clear
+        vc.view.frame = win.bounds
+        vc.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        win.addSubview(vc.view)
+        hostVC = vc
+    }
+}
+
+private struct IOSDropdownOverlayView: View {
+    let items: [IOSDropdownMenuItem]
+    let pal: WebPalette
+    let showFlags: Bool
+    let menuW: CGFloat
+    let menuH: CGFloat
+    let scrollable: Bool
+    let origin: CGPoint
+    let openAbove: Bool
+    let onDismiss: () -> Void
+    @State private var shown: Bool = false
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.black.opacity(0.001)
+                .contentShape(Rectangle())
+                .onTapGesture { close() }
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: scrollable) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(items) { it in
+                            if it.isDivider {
+                                Divider().padding(.horizontal, 6).padding(.vertical, 3)
+                            } else {
+                                Button {
+                                    close()
+                                    it.action()
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        if showFlags, let code = it.flagCode {
+                                            Group {
+                                                if let flag = regionFlagEmoji(code) {
+                                                    Text(flag).font(.system(size: 14))
+                                                } else {
+                                                    Image(systemName: "globe").font(.system(size: 13.5)).foregroundStyle(it.active ? pal.accent : pal.text3)
+                                                }
+                                            }
+                                            .frame(width: 18, alignment: .center)
+                                        }
+                                        Text(it.title)
+                                            .font(.system(size: 14.5, weight: it.active ? .semibold : .medium))
+                                            .foregroundStyle(it.active ? pal.accent : pal.text)
+                                            .lineLimit(1)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 36)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .fill(it.active ? pal.accentSoft : Color.clear)
+                                        )
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.muzikoPlain)
+                                .id(it.id)
+                            }
+                        }
+                    }
+                    .padding(6)
+                }
+                .frame(width: menuW, height: menuH)
+                .background(pal.card, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+                .shadow(color: pal.shadowColor.opacity(1.5), radius: 14, y: 6)
+                .scaleEffect(shown ? 1 : 0.96, anchor: openAbove ? .bottom : .top)
+                .opacity(shown ? 1 : 0)
+                .offset(x: origin.x, y: origin.y)
+                .onAppear {
+                    if let active = items.first(where: { !$0.isDivider && $0.active }) {
+                        proxy.scrollTo(active.id, anchor: .center)
+                    }
+                    withAnimation(.easeOut(duration: 0.14)) { shown = true }
+                }
+            }
+        }
+    }
+
+    private func close() {
+        onDismiss()
+    }
+}
+
+struct IOSDropdownMenuButton<ButtonLabel: View>: View {
+    let items: [IOSDropdownMenuItem]
+    let pal: WebPalette
+    var xOffset: CGFloat = 0
+    var yGap: CGFloat = 6
+    @ViewBuilder let label: () -> ButtonLabel
+    @State private var anchorRef = WeakUIViewRef()
+
+    var body: some View {
+        Button {
+            guard let anchor = anchorRef.view else { return }
+            IOSDropdownPresenter.shared.show(anchor: anchor, items: items, pal: pal, xOffset: xOffset, yGap: yGap)
+        } label: {
+            label()
+        }
+        .buttonStyle(.muzikoPlain)
+        .background(IOSDropdownAnchor(ref: anchorRef))
+    }
+}
+#endif
+
+#if !os(macOS)
+private struct MuzikoContextMenuBody: View {
+    let items: [MuzikoContextItem]
+    var body: some View {
+        ForEach(items) { it in
+            if it.isDivider {
+                Divider()
+            } else if !it.children.isEmpty {
+                Menu { MuzikoContextMenuBody(items: it.children) } label: {
+                    if let sym = it.symbol { Label(it.title, systemImage: sym) } else { Text(it.title) }
+                }
+            } else {
+                Button(role: it.isDestructive ? .destructive : nil, action: it.action) {
+                    if let sym = it.symbol { Label(it.title, systemImage: sym) } else { Text(it.title) }
+                }
+            }
+        }
+    }
+}
 #endif
 
 extension View {
+
+    @ViewBuilder
+    func muzikoContextMenu(accent: Color, _ items: @escaping @MainActor () -> [MuzikoContextItem]) -> some View {
+        #if os(macOS)
+        overlay(MacContextMenuOverlay { buildMacNSMenu(items().map(MacNativeMenuItem.init), accentColor: accent) })
+        #else
+        contextMenu { MuzikoContextMenuBody(items: items()) }
+        #endif
+    }
 
     @ViewBuilder
     func muzikoTabScrollMemory(selectedTab: MuzikoTab?, isHeaderScrolled: Binding<Bool>) -> some View {

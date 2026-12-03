@@ -56,7 +56,6 @@ struct MainShellView: View {
     @State private var macEntered: Bool = false
     #endif
     @State private var searchFocusSeq: Int = 0
-    @State var expandedSearchTab: MuzikoTab? = nil
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State var fileImportMode: iOSFileImportMode = .audio
@@ -195,7 +194,7 @@ struct MainShellView: View {
             radioCategory = ""
             localQueryInput = ""
         }
-        .onValueChange(of: selectedTab) { _ in expandedSearchTab = nil }
+
         .onValueChange(of: !state.hasPodcastCollections) { if $0 && mineMode == .podcast { mineMode = .history; state.setMineTab("hist") } }
         .onValueChange(of: state.radioSubs.isEmpty) { if $0 && mineMode == .radio { mineMode = .history; state.setMineTab("hist") } }
         #if os(macOS)
@@ -214,8 +213,7 @@ struct MainShellView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoFocusSearch)) { _ in
             guard !hasBlockingModal, !showNowPlaying, selectedTab != .mine else { return }
-            expandedSearchTab = selectedTab
-            DispatchQueue.main.async { searchFocusSeq += 1 }
+            searchFocusSeq += 1
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoSelectTab)) { note in
             guard !hasBlockingModal, let tab = note.object as? MuzikoTab, activeTabs.contains(tab) else { return }
@@ -606,20 +604,8 @@ struct MainShellView: View {
                         state.enqueueDownloads(activeMineTracks)
                     }
                 }
-                if let pl = activePlaylist {
-                    Menu {
-                        Button(tr("新建歌单", "New Playlist")) { playlistDialog = .create }
-                        Button(tr("重新命名", "Rename")) { playlistDialog = .rename(pl) }
-                        Button(tr("删除歌单", "Delete"), role: .destructive) { playlistDialog = .delete(pl) }
-                    } label: {
-                        softActionLabel(tr("歌单", "Playlist"), leadingSymbol: "playlist.add", iconOnly: iconOnly)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(tr("管理歌单", "Manage Playlist"))
-                } else {
-                    softActionButton(tr("歌单", "Playlist"), leadingSymbol: "playlist.add", iconOnly: iconOnly) {
-                        playlistDialog = .create
-                    }
+                softActionButton(tr("歌单", "Playlist"), leadingSymbol: "playlist.add", iconOnly: iconOnly) {
+                    playlistDialog = .create
                 }
                 softActionButton(tr("设置", "Settings"), leadingSymbol: "gearshape", iconOnly: iconOnly) {
                     showAboutSheet = true
@@ -688,7 +674,7 @@ struct MainShellView: View {
                 case "f": if let cur = player.currentTrack { Task { await state.toggleFavorite(cur) } }; return nil
                 case "l": if showNowPlaying && nowPlayingInitialPanel != 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 2; showNowPlaying = true }; return nil
                 case "q": if showNowPlaying && nowPlayingInitialPanel == 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 1; showNowPlaying = true }; return nil
-                case "/": if canSearch { expandedSearchTab = selectedTab; DispatchQueue.main.async { searchFocusSeq += 1 }; return nil }; return event
+                case "/": if canSearch { searchFocusSeq += 1; return nil }; return event
                 default: return event
                 }
             }
@@ -764,10 +750,6 @@ struct MainShellView: View {
         }
     }
 
-    private func softActionLabel(_ title: String, active: Bool = false, tinted: Bool = false, leadingSymbol: String? = nil, disabled: Bool = false, iconOnly: Bool = false) -> some View {
-        MuzikoBtnLabel(title, pal: pal, variant: .secondary, size: .md, icon: leadingSymbol, iconOnly: iconOnly, active: active, tinted: tinted)
-    }
-
     private func softActionButton(_ title: String, active: Bool = false, tinted: Bool = false, leadingSymbol: String? = nil, disabled: Bool = false, iconOnly: Bool = false, action: @escaping () -> Void) -> some View {
         MuzikoBtn(title, pal: pal, variant: .secondary, size: .md, icon: leadingSymbol, iconOnly: iconOnly, active: active, tinted: tinted, action: action)
             .disabled(disabled)
@@ -778,41 +760,21 @@ struct MainShellView: View {
         let title: String
         let active: Bool
         let isDivider: Bool
+        let flagCode: String?
         let action: () -> Void
-        init(id: String, title: String, active: Bool, action: @escaping () -> Void) {
-            self.id = id; self.title = title; self.active = active; self.isDivider = false; self.action = action
+        init(id: String, title: String, active: Bool, flagCode: String? = nil, action: @escaping () -> Void) {
+            self.id = id; self.title = title; self.active = active; self.isDivider = false; self.flagCode = flagCode; self.action = action
         }
         static func divider(_ id: String = "__sep__") -> DropOption { DropOption(dividerID: id) }
-        private init(dividerID: String) { self.id = dividerID; self.title = ""; self.active = false; self.isDivider = true; self.action = {} }
+        private init(dividerID: String) { self.id = dividerID; self.title = ""; self.active = false; self.isDivider = true; self.flagCode = nil; self.action = {} }
     }
 
-    #if !os(macOS)
     @ViewBuilder
-    private func dropMenuItems(_ items: [DropOption]) -> some View {
-        ForEach(items) { item in
-            if item.isDivider {
-                Divider()
-            } else {
-                Button(action: item.action) {
-                    if item.active {
-                        Label(item.title, systemImage: "checkmark")
-                    } else {
-                        Text(item.title)
-                    }
-                }
-            }
-        }
-    }
-    #endif
-
-    @ViewBuilder
-    private func styledDropMenu<Label: View>(_ options: [DropOption], @ViewBuilder label: () -> Label) -> some View {
+    private func styledDropMenu<ButtonLabel: View>(_ options: [DropOption], xOffset: CGFloat = 0, yGap: CGFloat = 6, @ViewBuilder label: @escaping () -> ButtonLabel) -> some View {
         #if os(macOS)
-        MacNativeMenuButton(items: options.map { MacNativeMenuItem(title: $0.title, active: $0.active, isDivider: $0.isDivider, action: $0.action) }, label: label)
+        MacNativeMenuButton(items: options.map { MacNativeMenuItem(title: $0.title, active: $0.active, isDivider: $0.isDivider, flagCode: $0.flagCode, action: $0.action) }, accentColor: pal.accent, xOffset: xOffset, yGap: yGap, label: label)
         #else
-        Menu { dropMenuItems(options) } label: { label() }
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
+        IOSDropdownMenuButton(items: options.map { IOSDropdownMenuItem(id: $0.id, title: $0.title, active: $0.active, isDivider: $0.isDivider, flagCode: $0.flagCode, action: $0.action) }, pal: pal, xOffset: xOffset, yGap: yGap, label: label)
             .fixedSize(horizontal: true, vertical: false)
         #endif
     }
@@ -820,14 +782,14 @@ struct MainShellView: View {
     func dropMenuButton(_ title: String, options: [DropOption]) -> some View {
         styledDropMenu(options) {
             HStack(spacing: 6) {
-                Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(pal.text).lineLimit(1)
+                Text(title).font(.system(size: 15.5, weight: .medium)).foregroundStyle(pal.text).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(pal.text3)
             }
-            .padding(.horizontal, 14).frame(height: 52)
-            .background(pal.card, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(pal.line, lineWidth: 1))
+            .padding(.horizontal, 14).frame(height: 46)
+            .background(pal.card, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(pal.line, lineWidth: 1))
             .shadow(color: pal.shadowColor, radius: 8, y: 2)
-            .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         }
     }
 
@@ -835,29 +797,29 @@ struct MainShellView: View {
     func regionSegMenu(_ title: String, active: Bool, multi: Bool = true, options: [DropOption], onActivate: @escaping () -> Void) -> some View {
         let lit = active && multi
         if active || !multi {
-            styledDropMenu(options) {
+            styledDropMenu(options, xOffset: multi ? 0 : -4, yGap: 11) {
                 HStack(spacing: 6) {
                     Text(title).lineLimit(1).fixedSize(horizontal: true, vertical: false)
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                 }
-                .padding(.leading, 12).padding(.trailing, 10).frame(height: 40)
-                .font(.system(size: 15, weight: .medium))
+                .padding(.leading, 12).padding(.trailing, 10).frame(height: 36)
+                .font(.system(size: 15.5, weight: .medium))
                 .foregroundStyle(lit ? pal.chipActiveFg : pal.text2)
-                .background(lit ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(lit ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
         } else {
             HStack(spacing: 0) {
                 Button(action: onActivate) {
-                    Text(title).lineLimit(1).fixedSize(horizontal: true, vertical: false).padding(.leading, 12).padding(.trailing, 3).frame(height: 40).contentShape(Rectangle())
+                    Text(title).lineLimit(1).fixedSize(horizontal: true, vertical: false).padding(.leading, 12).padding(.trailing, 3).frame(height: 36).contentShape(Rectangle())
                 }
                 .buttonStyle(.muzikoPlain)
-                styledDropMenu(options) {
+                styledDropMenu(options, yGap: 11) {
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                        .padding(.leading, 3).padding(.trailing, 10).frame(height: 40).contentShape(Rectangle())
+                        .padding(.leading, 3).padding(.trailing, 10).frame(height: 36).contentShape(Rectangle())
                 }
             }
-            .font(.system(size: 15, weight: .medium))
+            .font(.system(size: 15.5, weight: .medium))
             .foregroundStyle(pal.text2)
         }
     }
@@ -963,7 +925,7 @@ struct MainShellView: View {
             VStack(alignment: .leading, spacing: 16) {
                 switch tab {
                 case .online: discoverPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
-                case .library: libraryPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                case .library: libraryPanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 case .podcast: podcastPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 case .radio: radioPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 case .mine: minePanel(colCount: m.colCount, isCompact: m.isCompact)
@@ -1034,62 +996,18 @@ struct MainShellView: View {
 
     @ViewBuilder
     func browseTopBar<Left: View, Search: View>(
-        barW: CGFloat,
-        segEstW: CGFloat,
-        tab: MuzikoTab,
         hasLeft: Bool,
-        query: String,
-        onCancel: @escaping () -> Void,
         @ViewBuilder left: () -> Left,
         @ViewBuilder search: () -> Search
     ) -> some View {
-        let maxSegW = max(0, barW - 64)
-        let avail = hasLeft ? barW - min(segEstW, maxSegW) - 10 : barW
-        let compactSearch = hasLeft && avail < 156
-        let searchOpen = !compactSearch || expandedSearchTab == tab || !query.isEmpty
         HStack(spacing: 10) {
-            if hasLeft && (!compactSearch || !searchOpen) {
+            if hasLeft {
                 left()
                     .transition(.opacity)
             }
-            if searchOpen {
-                search()
-                    .transition(.opacity)
-                if compactSearch {
-                    Button {
-                        onCancel()
-                        expandedSearchTab = nil
-                        dismissKeyboard()
-                    } label: {
-                        Text(tr("取消", "Cancel"))
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(pal.text2)
-                            .frame(height: 52)
-                            .padding(.horizontal, 6)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.muzikoPlain)
-                }
-            } else {
-                Spacer(minLength: 0)
-                Button {
-                    expandedSearchTab = tab
-                    DispatchQueue.main.async { searchFocusSeq += 1 }
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(pal.text2)
-                        .frame(width: 52, height: 52)
-                        .background(pal.card, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(pal.line, lineWidth: 1))
-                        .shadow(color: pal.shadowColor, radius: 8, y: 2)
-                        .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
-                }
-                .buttonStyle(.muzikoPlain)
-            }
+            search()
         }
         .zIndex(20)
-        .animation(.snappy(duration: 0.2), value: searchOpen)
     }
 
     func webChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
