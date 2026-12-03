@@ -1572,10 +1572,20 @@ public final class AppState: ObservableObject {
 
     // MARK: - Multi-Platform VIP
 
+    private func refreshOnlineAfterVipChange() {
+        guard features.online else { return }
+        if onlineSearchMode, let q = searchHistory.first, !q.isEmpty {
+            Task { await searchOnline(query: q) }
+        } else if !activeBoardID.isEmpty {
+            Task { await loadBoard(activeBoardID) }
+        }
+    }
+
     @discardableResult
     public func saveVip(platform: String, cookie: String, nickname: String = "") async -> Bool {
         do {
             vips = try await client.saveVip(platform: platform, cookie: cookie, nickname: nickname)
+            refreshOnlineAfterVipChange()
             let label = features.sourceShortName(platform)
             showToast(tr("\(label) 会员凭据已保存", "Saved VIP Cookie for \(label)"))
             return true
@@ -1588,6 +1598,7 @@ public final class AppState: ObservableObject {
     public func deleteVip(platform: String) async {
         do {
             vips = try await client.deleteVip(platform: platform)
+            refreshOnlineAfterVipChange()
             let label = features.sourceShortName(platform)
             showToast(tr("已清除 \(label) 会员", "Signed out of \(label)"))
         } catch {
@@ -1607,6 +1618,7 @@ public final class AppState: ObservableObject {
             } else if let list = try? await client.fetchVips() {
                 vips = list
             }
+            refreshOnlineAfterVipChange()
             let label = features.sourceShortName(platform)
             showToast(tr("已登录 \(label) 会员", "Signed in to \(label)"))
         }
