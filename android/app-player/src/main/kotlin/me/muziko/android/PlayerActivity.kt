@@ -3758,7 +3758,7 @@ class PlayerActivity : Activity() {
                             try {
                                 val updated = client.deleteVip(pf)
                                 main.post {
-                                    applyVips(updated)
+                                    applyVips(updated, refreshOnline = true)
                                     toast(tr("已退出：$pfName", "Signed out: $pfName"))
                                     if (vipDialog?.isShowing == true) showVipDialog()
                                 }
@@ -3874,7 +3874,7 @@ class PlayerActivity : Activity() {
                                                     }
                                                     "ok" -> {
                                                         sessionId = ""
-                                                        applyVips(pr.vips ?: vips)
+                                                        applyVips(pr.vips ?: vips, refreshOnline = true)
                                                         toast(tr("已登录：$name", "Signed in: $name"))
                                                         vipSubDialog?.dismiss()
                                                         if (vipDialog?.isShowing == true) showVipDialog()
@@ -4009,7 +4009,7 @@ class PlayerActivity : Activity() {
                 try {
                     val updated = client.saveVip(meta.id, cookie)
                     main.post {
-                        applyVips(updated)
+                        applyVips(updated, refreshOnline = true)
                         toast(tr("已登录：$name", "Signed in: $name"))
                         vipSubDialog?.dismiss()
                         if (vipDialog?.isShowing == true) showVipDialog()
@@ -4028,6 +4028,41 @@ class PlayerActivity : Activity() {
             return scheme !in setOf("http", "https", "about", "blob", "data")
         }
 
+        val webWrap = FrameLayout(this)
+        val webSweepBar = View(this).apply {
+            visibility = View.INVISIBLE
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, th.accent, Color.TRANSPARENT))
+        }
+        var webSweepAnim: ValueAnimator? = null
+        fun setWebLoading(on: Boolean) {
+            webSweepBar.visibility = if (on) View.VISIBLE else View.INVISIBLE
+            if (!on) { webSweepAnim?.cancel(); return }
+            val anim = webSweepAnim ?: ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 1150L; repeatCount = ValueAnimator.INFINITE; interpolator = AccelerateDecelerateInterpolator()
+                addUpdateListener {
+                    val cw = webWrap.width; if (cw <= 0) return@addUpdateListener
+                    val w = (cw * 0.38f).toInt().coerceAtLeast(dp(80))
+                    if (webSweepBar.layoutParams.width != w) { webSweepBar.layoutParams.width = w; webSweepBar.requestLayout() }
+                    webSweepBar.translationX = -w + (cw + w) * (it.animatedValue as Float)
+                }
+            }.also { webSweepAnim = it }
+            if (!anim.isStarted) anim.start()
+        }
+        val webErrTv = TextView(this).apply {
+            textSize = 13f; setTextColor(th.text2); gravity = Gravity.CENTER
+            setPadding(dp(24), 0, dp(24), dp(12))
+        }
+        val webErrOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; visibility = View.GONE
+            isClickable = true
+            setBackgroundColor(th.card)
+            addView(webErrTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(dialogActionPill(tr("重试", "Retry"), th.accentFg, focusableBg(th.accent, dp(18), th.text), 18) {
+                visibility = View.GONE
+                setWebLoading(true)
+                webViewRef?.let { wv -> wv.loadUrl(wv.url?.takeIf { it.startsWith("http") } ?: entryUrl) }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        }
         val webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -4053,11 +4088,21 @@ class PlayerActivity : Activity() {
                 }
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     super.onPageStarted(view, url, favicon)
+                    webErrOverlay.visibility = View.GONE
+                    setWebLoading(true)
                     recordOrigin(url)
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    setWebLoading(false)
                     tryCapture(url)
+                }
+                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                    super.onReceivedError(view, request, error)
+                    if (request?.isForMainFrame != true) return
+                    setWebLoading(false)
+                    webErrTv.text = error?.description?.toString()?.takeIf { it.isNotBlank() } ?: tr("页面加载失败", "Failed to load page")
+                    webErrOverlay.visibility = View.VISIBLE
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -4089,11 +4134,15 @@ class PlayerActivity : Activity() {
         cm.removeAllCookies {
             cm.flush()
             if (isUiAlive() && webViewRef === webView) {
+                setWebLoading(true)
                 webView.loadUrl(entryUrl)
             }
         }
         val wvHeight = (resources.displayMetrics.heightPixels * 0.68f).toInt().coerceIn(dp(360), dp(620))
-        card.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wvHeight))
+        webWrap.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        webWrap.addView(webErrOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        webWrap.addView(webSweepBar, FrameLayout.LayoutParams(dp(80), dp(2), Gravity.TOP or Gravity.START))
+        card.addView(webWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wvHeight))
         card.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
         val foot = LinearLayout(this).apply {
@@ -4116,6 +4165,7 @@ class PlayerActivity : Activity() {
 
         showVipSubDialog(card, maxWidthDp = 720, widthRatio = 0.96f, lockHeight = false) {
             captured = true
+            webSweepAnim?.cancel(); webSweepAnim = null
             pollHandler.removeCallbacksAndMessages(null)
             webViewRef?.destroy()
             webViewRef = null
@@ -5367,10 +5417,18 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun applyVips(updated: List<VIPStatus>) {
+    private fun applyVips(updated: List<VIPStatus>, refreshOnline: Boolean = false) {
         vips = updated
         updateHeaderActions()
         notifyAdapterPreservingFocus(trackAdapter)
+        if (refreshOnline && activeTab == "online") {
+            when {
+                onlineSearchMode && searchEt.text.isNotEmpty() -> performSearch()
+                activeBoardId.isNotEmpty() -> loadBoard(activeBoardId)
+            }
+        } else if (refreshOnline) {
+            loadedTabs.remove("online")
+        }
     }
 
     private fun dialogActionPill(label: String, fg: Int, bg: android.graphics.drawable.Drawable, hPadDp: Int = 15, onClick: () -> Unit) = TextView(this).apply {
@@ -5431,7 +5489,7 @@ class PlayerActivity : Activity() {
                 try {
                     val updated = client.saveVip(platform, cookie)
                     main.post {
-                        applyVips(updated)
+                        applyVips(updated, refreshOnline = true)
                         toast(tr("$name 会员凭据已保存", "$name Cookie saved"))
                         vipSubDialog?.dismiss()
                         if (vipDialog?.isShowing == true) showVipDialog()
