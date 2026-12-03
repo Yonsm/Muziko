@@ -324,7 +324,6 @@ struct ShellSearchFieldView: View {
             .frame(minWidth: 220, maxWidth: 340)
             .frame(height: min(CGFloat(history.count) * 34 + 48, max(200, maxPopoverHeight)))
             #endif
-            .background(pal.card)
             .preferredColorScheme(preferredColorScheme)
             .muzikoCompactPopover(background: pal.card)
         }
@@ -706,10 +705,10 @@ extension View {
                 .presentationCompactAdaptation(.popover)
                 .presentationBackground(background)
         } else {
-            self
+            self.background(background)
         }
         #else
-        self
+        self.background(background)
         #endif
     }
 
