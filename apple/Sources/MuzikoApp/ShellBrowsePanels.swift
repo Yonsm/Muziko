@@ -26,7 +26,7 @@ extension MainShellView {
             Text(title)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .font(.system(size: 13.5, weight: active ? .semibold : .medium))
+                .font(.system(size: 15, weight: active ? .semibold : .medium))
                 .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
                 .padding(.horizontal, 12)
                 .frame(height: 40)
