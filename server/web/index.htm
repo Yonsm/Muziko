@@ -279,7 +279,7 @@
   }
   .brand-title {
     font-size: 20px;
-    font-weight: 760;
+    font-weight: 700;
     letter-spacing: -0.45px;
     white-space: nowrap;
     flex-shrink: 0;
@@ -368,7 +368,7 @@
   html[data-boot-tab="library"] .tab-btn[data-tab="library"],
   html[data-boot-tab="podcast"] .tab-btn[data-tab="podcast"],
   html[data-boot-tab="radio"] .tab-btn[data-tab="radio"],
-  html[data-boot-tab="mine"] .tab-btn[data-tab="mine"] { color: var(--accent); font-weight: 650; background: var(--tab-lens); box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06); }
+  html[data-boot-tab="mine"] .tab-btn[data-tab="mine"] { color: var(--accent); background: var(--tab-lens); box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06); }
   /* 原生控件、滚动条与暗色主题保持一致。 */
   html[data-theme="obsidian"], html[data-theme="slate"] { color-scheme: dark; }
   html[data-theme="porcelain"], html[data-theme="glass"], html[data-theme="paper"] { color-scheme: light; }
@@ -398,7 +398,7 @@
     background: transparent;
     color: var(--text-2);
     font-size: 13.5px;
-    font-weight: 550;
+    font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
     flex-shrink: 0;
@@ -408,7 +408,6 @@
   .src-btn.active {
     background: var(--chip-active-bg);
     color: var(--chip-active-fg);
-    font-weight: 600;
   }
   .section-title {
     font-size: 40px;
@@ -482,7 +481,7 @@
   /* 统一按钮体系：基础 .btn（默认 md）× 语义变体（primary / secondary / danger）× 尺寸（sm / lg） */
   .btn {
     height: var(--btn-h-md); padding: 0 15px; border-radius: var(--r-pill);
-    border: 1px solid transparent; font-size: 13.5px; font-weight: 600;
+    border: 1px solid transparent; font-size: 13.5px; font-weight: 500;
     display: inline-flex; align-items: center; justify-content: center; gap: 5px;
     white-space: nowrap; text-decoration: none; flex-shrink: 0; cursor: pointer;
     box-shadow: var(--shadow-sm);
@@ -497,7 +496,7 @@
   .btn-secondary.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
   .btn-secondary.has-vip { color: var(--accent); }
   .btn-danger { color: var(--danger); }
-  .btn-sm { height: var(--btn-h-sm); padding: 0 11px; font-size: 12px; font-weight: 560; box-shadow: none; }
+  .btn-sm { height: var(--btn-h-sm); padding: 0 11px; font-size: 12px; box-shadow: none; }
   .btn-lg { height: var(--btn-h-lg); padding: 0 24px; border-radius: var(--r-lg); font-size: 15px; gap: 6px; }
   .btn-proxy { color: var(--text-2); }
   .btn-proxy::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); opacity: 0.55; }
@@ -558,7 +557,7 @@
     border: 1px solid var(--line);
     background: var(--card);
     color: var(--text-2);
-    font-size: 14.5px;
+    font-size: 14px;
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
@@ -573,7 +572,6 @@
     color: var(--chip-active-fg);
     border-color: transparent;
     box-shadow: none;
-    font-weight: 600;
   }
 
   /* 玻璃/瓷感曲目大容器 */
@@ -695,8 +693,8 @@
 
   .row-info { flex: 1; min-width: 0; }
   .row-title {
-    font-size: 15.5px;
-    font-weight: 600;
+    font-size: 15px;
+    font-weight: 500;
     color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1015,7 +1013,6 @@
   .tab-btn:active { transform: scale(0.95); }
   .tab-btn.active {
     color: var(--accent);
-    font-weight: 650;
     background: var(--tab-lens);
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
   }
