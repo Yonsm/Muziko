@@ -65,6 +65,7 @@ window.muziko-window {
 
 .mz-search-bar .mz-seg-box { border-radius: 16px; }
 .mz-search-bar .mz-seg-box .mz-chip { min-height: 36px; border-radius: 12px; font-size: 14px; }
+.mz-search-bar dropdown > button { min-height: 44px; font-size: 14px; }
 .mz-search-bar .mz-btn-primary { min-height: 44px; border-radius: 16px; font-size: 14px; padding: 0 20px; }
 
 .mz-btn-primary {
