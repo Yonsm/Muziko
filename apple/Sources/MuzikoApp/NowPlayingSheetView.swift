@@ -28,15 +28,13 @@ public struct NowPlayingSheetView: View {
     @State private var dragAutoScrollTask: Task<Void, Never>? = nil
 
     private let initialPanel: Int
-    private let knownSize: CGSize?
     private let onClose: (() -> Void)?
     private let onPanelChange: ((Int) -> Void)?
 
-    public init(initialPanel: Int = 0, knownSize: CGSize? = nil, onClose: (() -> Void)? = nil, onPanelChange: ((Int) -> Void)? = nil) {
+    public init(initialPanel: Int = 0, onClose: (() -> Void)? = nil, onPanelChange: ((Int) -> Void)? = nil) {
         self.initialPanel = initialPanel
         _selectedPanel = State(initialValue: initialPanel == 1 ? 1 : 0)
         _showLyricsInCover = State(initialValue: initialPanel == 2)
-        self.knownSize = knownSize
         self.onClose = onClose
         self.onPanelChange = onPanelChange
     }
@@ -73,14 +71,9 @@ public struct NowPlayingSheetView: View {
 
     public var body: some View {
         ZStack {
-            if let knownSize {
-                sheetBackground
-                sheetContent(size: knownSize)
-            } else {
-                sheetBackground.ignoresSafeArea()
-                GeometryReader { geo in
-                    sheetContent(size: geo.size)
-                }
+            sheetBackground.ignoresSafeArea()
+            GeometryReader { geo in
+                sheetContent(size: geo.size)
             }
         }
         .preferredColorScheme(state.resolvedPreferredColorScheme)

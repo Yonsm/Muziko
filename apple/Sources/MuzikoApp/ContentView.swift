@@ -81,38 +81,6 @@ public struct ContentView: View {
         ZStack(alignment: .bottom) {
             mainShell
 
-            #if os(macOS)
-            if showNowPlaying {
-                GeometryReader { geo in
-                    let isNarrow = geo.size.width < 720
-                    let cardW = min(920, max(320, geo.size.width - (isNarrow ? 20 : 48)))
-                    let cardH = min(680, max(420, geo.size.height - (isNarrow ? 24 : 48)))
-                    let radius: CGFloat = isNarrow ? 18 : 24
-                    ZStack {
-                        Color.black.opacity(pal.theme.isDark ? 0.56 : 0.34)
-                            .ignoresSafeArea()
-                            .onTapGesture { showNowPlaying = false }
-                        NowPlayingSheetView(
-                            initialPanel: nowPlayingInitialPanel,
-                            knownSize: CGSize(width: cardW, height: cardH),
-                            onClose: { showNowPlaying = false },
-                            onPanelChange: { nowPlayingInitialPanel = $0 }
-                        )
-                            .environmentObject(state)
-                            .environmentObject(player)
-                            .environmentObject(player.timeState)
-                            .frame(width: cardW, height: cardH)
-                            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
-                            .shadow(color: pal.dockShadow, radius: 28, y: 12)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .transition(.opacity)
-                .zIndex(10)
-            }
-            #endif
-
             #if os(tvOS)
             if state.isDownloading {
                 HStack(spacing: 10) {
@@ -181,6 +149,18 @@ public struct ContentView: View {
                 .environmentObject(state)
                 .environmentObject(player)
                 .environmentObject(player.timeState)
+        }
+        #elseif os(macOS)
+        .sheet(isPresented: $showNowPlaying) {
+            NowPlayingSheetView(
+                initialPanel: nowPlayingInitialPanel,
+                onClose: { showNowPlaying = false },
+                onPanelChange: { nowPlayingInitialPanel = $0 }
+            )
+            .environmentObject(state)
+            .environmentObject(player)
+            .environmentObject(player.timeState)
+            .muzikoSheetFrame(idealWidth: 920, idealHeight: 680)
         }
         #elseif os(tvOS)
         .sheet(isPresented: $showNowPlaying) {
