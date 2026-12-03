@@ -288,6 +288,24 @@ class NowPlayingDialog(
             setOnClickListener { dismiss() }
         }
         topBar.addView(closeBtn, LinearLayout.LayoutParams(dp(38), dp(38)))
+        var dragY0 = 0f
+        topBar.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { dragY0 = ev.rawY; rootView.animate().cancel(); true }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dy = (ev.rawY - dragY0).coerceAtLeast(0f)
+                    if (dy > dp(6)) rootView.translationY = dy
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    val dy = rootView.translationY
+                    if (dy > dp(56)) dismiss()
+                    else if (dy > 0f) rootView.animate().translationY(0f).setDuration(140L).start()
+                    true
+                }
+                else -> false
+            }
+        }
         rootView.addView(topBar)
 
         // 中间切换容器
@@ -733,7 +751,7 @@ class NowPlayingDialog(
             scaleType = ImageView.ScaleType.CENTER_CROP
             clipToOutline = true
         }
-        val t1 = TextView(ctx).apply { textSize = 14f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        val t1 = TextView(ctx).apply { textSize = 14.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         val t2 = TextView(ctx).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         val info = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -875,7 +893,6 @@ class NowPlayingDialog(
 
         h.t1.text = item.title
         h.t1.setTextColor(if (active) th.accent else th.text)
-        h.t1.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
         h.t2.text = item.artist.ifEmpty { if (item.kind == "radio") tr("网络电台", "Radio") else tr("曲库", "Lib") }
         h.t2.setTextColor(th.text2)
 
@@ -1080,7 +1097,6 @@ class NowPlayingDialog(
     private fun styleSegBtn(btn: TextView, active: Boolean, t: MuzikoTheme) {
         btn.background = focusRingBg(if (active) t.card else Color.TRANSPARENT, dp(16), t.accent)
         btn.setTextColor(if (active) t.text else t.text2)
-        btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
     }
 
     fun refresh() {
@@ -1298,6 +1314,7 @@ class NowPlayingDialog(
     private fun segButton(label: String, onClick: () -> Unit) = TextView(ctx).apply {
         text = label
         textSize = 14f
+        typeface = MUZIKO_MEDIUM_TYPEFACE
         gravity = Gravity.CENTER
         minHeight = dp(32)
         isFocusable = true
