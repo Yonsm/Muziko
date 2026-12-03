@@ -424,20 +424,14 @@
     gap: 14px;
     margin-bottom: 14px;
   }
-  .bar > .source-seg {
-    margin-left: 0;
-    max-width: calc(100% - 64px);
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-  .bar > .source-seg::-webkit-scrollbar { display: none; }
+  .bar > .source-seg { margin-left: 0; }
   .bar .source-seg, #mineTabs {
-    flex-shrink: 0; height: 52px; padding: 5px;
-    border-radius: 17px; border: 1px solid var(--line);
+    flex-shrink: 0; height: 46px; padding: 4px;
+    border-radius: 15px; border: 1px solid var(--line);
     background: var(--card); box-shadow: var(--shadow-sm);
   }
-  .bar .source-seg .src-btn, #mineTabs .src-btn { height: 40px; border-radius: 12px; font-size: 15px; }
+  .bar .source-seg { max-width: none; }
+  .bar .source-seg .src-btn, #mineTabs .src-btn { height: 36px; border-radius: 11px; font-size: 15.5px; }
   .src-btn .menu-chev { margin-left: 4px; }
   @media (max-width: 719.98px) {
     .bar .source-seg .src-btn, #mineTabs .src-btn { padding: 0 10px; }
@@ -448,8 +442,8 @@
     min-width: 0;
     background: var(--card);
     border: 1px solid var(--line);
-    border-radius: 17px;
-    height: 52px;
+    border-radius: 15px;
+    height: 46px;
     box-shadow: var(--shadow-sm);
     transition: border-color 0.15s, box-shadow 0.15s;
   }
@@ -495,13 +489,7 @@
   }
   .field-wrap input:placeholder-shown ~ .field-clear,
   .field-wrap input:placeholder-shown ~ .field-go { opacity: 0; pointer-events: none; transform: translateY(-50%) scale(0.9); }
-  .bar-search-trig, .bar-search-cancel { display: none; flex-shrink: 0; cursor: pointer; align-items: center; justify-content: center; }
-  .bar-search-trig { width: 52px; height: 52px; border-radius: 17px; border: 1px solid var(--line); background: var(--card); color: var(--text-2); box-shadow: var(--shadow-sm); }
-  .bar-search-cancel { height: 52px; padding: 0 6px; border: 0; background: transparent; color: var(--text-2); font-size: 14px; font-weight: 500; }
-  .bar.search-compact:not(.search-open) .field-wrap { display: none; }
-  .bar.search-compact:not(.search-open) .bar-search-trig { display: flex; margin-left: auto !important; }
-  .bar.search-compact.search-open .source-seg { display: none !important; }
-  .bar.search-compact.search-open .bar-search-cancel { display: flex; margin-left: 8px !important; }
+
   .src-btn span { overflow: hidden; text-overflow: ellipsis; }
   /* 统一按钮体系：基础 .btn（默认 md）× 语义变体（primary / secondary / danger）× 尺寸（sm / lg） */
   .btn {
@@ -1451,7 +1439,9 @@
   .menu-pop.open { display: flex; animation: popIn 0.14s var(--ease); }
   .menu-sep { height: 1px; background: var(--divider); margin: 4px 6px; flex-shrink: 0; }
   body.overlay-open .dl-bar { pointer-events: none; }
-  .menu-item { width: 100%; border: 0; background: transparent; border-radius: var(--r-sm); display: block; text-align: left; height: 34px; padding: 0 11px; color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
+  .menu-item { width: 100%; border: 0; background: transparent; border-radius: var(--r-sm); display: flex; align-items: center; gap: 8px; text-align: left; height: 34px; padding: 0 11px; color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; flex-shrink: 0; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
+  .menu-item-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .menu-flag { width: 15px; text-align: center; flex-shrink: 0; font-size: 13.5px; line-height: 1; }
   .menu-item:hover { background: var(--card-hover); }
   .menu-item.active { color: var(--accent); background: var(--accent-soft); }
   .dl-err-list { margin: 0; padding-left: 18px; max-height: 38vh; overflow-y: auto; font-size: 13px; color: var(--text-2); line-height: 1.7; }
@@ -1689,6 +1679,8 @@
   <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><circle cx="12" cy="16" r="0.9" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-ext" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
 </svg>
 <header>
   <div class="header-inner">
@@ -2685,8 +2677,7 @@
     document.querySelector('header .load-hint')?.remove();
     const activePanel = $('panel-' + tabName);
     syncHeaderBar((tabName === 'library' && libraryScanning) || !!activePanel?.querySelector('[data-loading]'));
-    document.querySelectorAll('.bar.search-open').forEach((b) => { if (!b.querySelector('input')?.value) b.classList.remove('search-open'); });
-    syncBarSearchMode(activePanel?.querySelector('.bar'));
+
     if (document.activeElement?.closest?.('.field-wrap')) document.activeElement.blur();
     window.scrollTo(0, tabScroll[tabName] || 0);
     syncHeaderScroll();
@@ -3526,8 +3517,7 @@
     const bar = document.querySelector('#panel-library .bar'), dirWrap = $('localDirBtn') && $('localDirBtn').parentElement;
     if (bar) bar.style.display = (libraryCount > 0 || !state.readOnly) ? '' : 'none';
     const show = localDirs.length > 0 || (!localDirsReady && hadLocalDirs);
-    if (dirWrap) { dirWrap.style.display = show ? '' : 'none'; if (!show) dirWrap._natW = 0; }
-    syncBarSearchMode(bar);
+    if (dirWrap) dirWrap.style.display = show ? '' : 'none';
     const allLabel = tr('全部', 'All') + ' (' + libraryCount + ')';
     const label = localDir ? ((localDirCounts && localDirCounts[localDir]) ? localDir + ' (' + localDirCounts[localDir] + ')' : localDir) : allLabel;
     const opts = [['', allLabel], ...(localDirs.length ? [null] : []), ...localDirs.map((d) => [d, (localDirCounts && localDirCounts[d]) ? d + ' (' + localDirCounts[d] + ')' : d])];
@@ -3960,11 +3950,21 @@
       pop.style.maxHeight = Math.max(120, window.innerHeight - top - 12) + 'px';
       return;
     }
-    const r = (anchor.id === 'localDirBtn' && anchor.parentElement ? anchor.parentElement : anchor).getBoundingClientRect(), top = r.bottom + 6;
+    const seg = anchor.closest && anchor.closest('.source-seg');
+    const r = (seg && seg.children.length === 1 ? seg : anchor).getBoundingClientRect();
+    const vRect = seg ? seg.getBoundingClientRect() : r;
     pop.style.width = anchor.classList.contains('field-wrap') ? Math.min(r.width, window.innerWidth - 16) + 'px' : '';
+    pop.style.maxHeight = '';
+    const popW = pop.offsetWidth || 160, popH = pop.offsetHeight || 200;
+    const belowAvail = window.innerHeight - vRect.bottom - 18;
+    const aboveAvail = vRect.top - 18;
+    const openAbove = belowAvail < Math.min(popH, 180) && aboveAvail > belowAvail;
+    const maxH = Math.max(120, openAbove ? aboveAvail : belowAvail);
+    const actualH = Math.min(popH, maxH);
+    const top = openAbove ? Math.max(8, vRect.top - actualH - 6) : vRect.bottom + 6;
     pop.style.top = top + 'px';
-    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - (pop.offsetWidth || 160) - 8)) + 'px';
-    pop.style.maxHeight = Math.max(120, window.innerHeight - top - 12) + 'px';
+    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - popW - 8)) + 'px';
+    pop.style.maxHeight = maxH + 'px';
   }
   let regionPopEl = null, regionPopAnchor = null;
   const closeRegionPopover = () => { if (regionPopEl) regionPopEl.classList.remove('open'); if (regionPopAnchor && regionPopAnchor.classList) regionPopAnchor.classList.remove('open'); regionPopAnchor = null; };
@@ -3984,11 +3984,34 @@
     const frag = document.createDocumentFragment();
     let activeBtn = null;
     const cur = typeof current === 'function' ? current() : current;
+    const flagCache = openRegionPopover._fc || (openRegionPopover._fc = new Map());
+    const flagOf = (cc) => {
+      const up = String(cc || '').toUpperCase();
+      if (up.length !== 2 || !/^[A-Z]{2}$/.test(up)) return '';
+      if (flagCache.has(up)) return flagCache.get(up);
+      const em = String.fromCodePoint(0x1F1E6 + up.charCodeAt(0) - 65, 0x1F1E6 + up.charCodeAt(1) - 65);
+      let ok = false;
+      try {
+        const c = openRegionPopover._cv || (openRegionPopover._cv = Object.assign(document.createElement('canvas'), { width: 16, height: 16 }));
+        const x = c.getContext('2d'); x.clearRect(0, 0, 16, 16); x.font = '13px sans-serif'; x.fillText(em, 1, 13);
+        const d = x.getImageData(0, 0, 16, 16).data;
+        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 10 && (Math.abs(d[i] - d[i + 1]) > 15 || Math.abs(d[i + 1] - d[i + 2]) > 15)) { ok = true; break; }
+      } catch (_) {}
+      flagCache.set(up, ok ? em : '');
+      return ok ? em : '';
+    };
     options.forEach((item) => {
       if (!item) { frag.appendChild(Object.assign(document.createElement('div'), { className: 'menu-sep' })); return; }
-      const [code, label, danger] = item;
+      const [code, label, danger, icon] = item;
       const isAct = code === cur;
-      const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'menu-item' + (isAct ? ' active' : ''), textContent: label });
+      const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'menu-item' + (isAct ? ' active' : '') });
+      if (icon && icon.startsWith('flag:')) {
+        const em = flagOf(icon.slice(5));
+        btn.insertAdjacentHTML('beforeend', em ? '<span class="menu-flag">' + em + '</span>' : ico('globe', 14));
+      } else if (icon) {
+        btn.insertAdjacentHTML('beforeend', ico(icon, 14));
+      }
+      btn.appendChild(Object.assign(document.createElement('span'), { className: 'menu-item-lbl', textContent: label }));
       if (danger) btn.style.color = 'var(--danger)';
       btn.onclick = (e) => { e.stopPropagation(); closeRegionPopover(); onPick(code); };
       if (isAct) activeBtn = btn;
@@ -4070,16 +4093,16 @@
     if (!item) return;
     const isRadio = item.kind === 'radio', key = itemKey(item);
     const isFav = isRadio ? isRadioSubscribed(item) : state.favKeys.has(key);
-    const favLabel = isRadio ? tr('收藏电台', 'Favorite') : tr('收藏', 'Favorite');
-    const items = [['play', tr('立即播放', 'Play Now')]];
-    if (!opts.inQueue && !isRadio) items.push(['next', tr('下一首播', 'Play Next')]);
-    items.push(['fav', isFav ? tr('取消收藏', 'Unfavorite') : favLabel]);
-    if (!isRadio) items.push(['pl', tr('加入歌单', 'Playlist')]);
-    if (canDownloadTracks() && item.kind === 'online' && item.source && item.rid) items.push(['dl', tr('下载歌曲', 'Download')]);
-    items.push(null, ['copy', tr('复制信息', 'Copy Info')], ['info', tr('曲目详情', 'Track Info')]);
-    if (opts.onRemovePl) items.push(null, ['rm_pl', tr('移出歌单', 'Remove It'), true]);
-    else if (opts.onRemoveQueue) items.push(null, ['rm_q', tr('移出队列', 'Remove'), true]);
-    else if (canDownloadTracks() && item.kind === 'library' && item.file) items.push(null, ['del', tr('从曲库删除', 'Delete from Library'), true]);
+    const favLabel = isRadio ? tr('收藏电台', 'Favorite') : tr('加入收藏', 'Favorite');
+    const items = [['play', tr('立即播放', 'Play Now'), false, 'play']];
+    if (!opts.inQueue && !isRadio) items.push(['next', tr('下一首播', 'Play Next'), false, 'plus']);
+    items.push(['fav', isFav ? tr('取消收藏', 'Unfavorite') : favLabel, false, 'heart']);
+    if (!isRadio) items.push(['pl', tr('加入歌单', 'Playlist'), false, 'playlist-add']);
+    if (canDownloadTracks() && item.kind === 'online' && item.source && item.rid) items.push(['dl', tr('下载歌曲', 'Download'), false, 'download']);
+    items.push(null, ['copy', tr('复制信息', 'Copy Info'), false, 'copy'], ['info', tr('曲目详情', 'Track Info'), false, 'info']);
+    if (opts.onRemovePl) items.push(null, ['rm_pl', tr('移出歌单', 'Remove It'), true, 'trash']);
+    else if (opts.onRemoveQueue) items.push(null, ['rm_q', tr('移出队列', 'Remove'), true, 'trash']);
+    else if (canDownloadTracks() && item.kind === 'library' && item.file) items.push(null, ['del', tr('从曲库删除', 'Delete from Library'), true, 'trash']);
     openRegionPopover({ x: e.clientX, y: e.clientY }, items, null, (act) => {
       if (act === 'play') opts.onPlay && opts.onPlay();
       else if (act === 'next') enqueueNext(item);
@@ -4127,54 +4150,84 @@
   if (dockRow) (typeof ResizeObserver === 'function' ? new ResizeObserver(layoutDock).observe(dockRow) : addEventListener('resize', layoutDock));
   layoutDock();
 
-  function syncBarSearchMode(bar) {
-    if (!bar || bar.style.display === 'none') return;
-    const barW = bar.clientWidth;
-    if (barW <= 0) return;
-    const seg = bar.querySelector('.source-seg');
-    const segVis = !!seg && seg.style.display !== 'none';
-    const rawW = segVis ? seg.scrollWidth : 0;
-    if (rawW > 0) seg._natW = rawW + 2;
-    const segW = segVis ? (rawW > 0 ? rawW + 2 : (seg._natW || 0)) : 0;
-    const avail = segVis ? barW - Math.min(segW, barW - 64) - 12 : barW;
-    bar.classList.toggle('search-compact', segVis && avail < 156);
-  }
+  const segObservedBars = new WeakSet();
   const segResizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
-    entries.forEach((e) => syncBarSearchMode(e.target));
+    entries.forEach((e) => {
+      const seg = e.target.querySelector('.source-seg[id]');
+      if (seg && seg._segSpec) fitSourceSeg(seg);
+    });
   }) : null;
-  if (!segResizeObs) window.addEventListener('resize', () => document.querySelectorAll('.bar').forEach(syncBarSearchMode));
+  if (!segResizeObs) window.addEventListener('resize', () => ['sourceBar', 'podcastSourceSeg', 'radioSourceSeg'].forEach((id) => { const s = $(id); if (s && s._segSpec) fitSourceSeg(s); }));
+  function paintSourceSeg(seg, collapsed) {
+    const { items, drops, cur, onPick } = seg._segSpec;
+    seg._collapsed = collapsed;
+    seg.innerHTML = '';
+    const multi = (collapsed && items.length > 1 ? 1 : items.length) + drops.length > 1;
+    if (collapsed && items.length > 1) {
+      const activeItem = items.find(([id]) => id === cur);
+      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'src-btn' + (multi && activeItem ? ' active' : ''), innerHTML: '<span></span>' + SVG_CHEV });
+      b.firstChild.textContent = (activeItem || items[0])[1];
+      b.onclick = (e) => {
+        e.stopPropagation();
+        if (activeItem) openRegionPopover(b, items, cur, (id) => { closeRegionPopover(); onPick(id); });
+        else { closeRegionPopover(); onPick(items[0][0]); }
+      };
+      seg.appendChild(b);
+    } else {
+      items.forEach(([id, label]) => {
+        const b = Object.assign(document.createElement('button'), { type: 'button', className: 'src-btn' + (multi && cur === id ? ' active' : ''), textContent: label });
+        b.onclick = () => { closeRegionPopover(); onPick(id); };
+        seg.appendChild(b);
+      });
+    }
+    drops.forEach((drop) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'src-btn' + (multi && drop.active ? ' active' : ''), innerHTML: '<span></span>' + SVG_CHEV });
+      b.firstChild.textContent = drop.label;
+      b.onclick = (e) => {
+        e.stopPropagation();
+        if (drop.active) openRegionPopover(b, drop.opts, drop.cur, drop.onPick);
+        else { closeRegionPopover(); onPick(drop.id); }
+      };
+      seg.appendChild(b);
+    });
+  }
+  function fitSourceSeg(seg) {
+    const spec = seg && seg._segSpec;
+    if (!spec || seg.style.display === 'none') return;
+    const bar = seg.closest('.bar');
+    const barW = bar ? bar.clientWidth : 0;
+    if (barW <= 0) return;
+    const maxSegW = barW - 180;
+    const compact = window.innerWidth < 720;
+    if (seg._expandedW == null || seg._compactMedia !== compact) {
+      seg._compactMedia = compact;
+      if (seg._collapsed !== false) paintSourceSeg(seg, false);
+      seg._expandedW = seg.scrollWidth + 2;
+    }
+    const needCollapse = spec.items.length > 1 && seg._expandedW > maxSegW;
+    if (seg._collapsed !== needCollapse) paintSourceSeg(seg, needCollapse);
+  }
   function renderSourceSeg(segId, items, drops, cur, onPick) {
     const seg = $(segId);
     if (!seg) return;
     const dropsArr = Array.isArray(drops) ? drops : (drops ? [drops] : []);
     const hide = !dropsArr.length && items.length <= 1;
     seg.style.display = hide ? 'none' : '';
-    const bar = seg.closest('.bar');
-    if (hide) { seg.innerHTML = ''; seg._segSig = null; seg._natW = 0; syncBarSearchMode(bar); return; }
+    if (hide) { seg.innerHTML = ''; seg._segSpec = null; seg._segSig = null; return; }
     const sig = items.map((x) => x[1]).join('\0') + '\x01' + dropsArr.map((d) => d.label).join('\0');
-    const multi = items.length + dropsArr.length > 1;
-    if (seg._segSig === sig && !dropsArr.length && seg.children.length === items.length) {
+    const sameSig = seg._segSig === sig && seg._expandedW != null;
+    seg._segSig = sig;
+    seg._segSpec = { items, drops: dropsArr, cur, onPick };
+    if (!sameSig) { seg._expandedW = null; seg._collapsed = null; }
+    const bar = seg.closest('.bar');
+    if (bar && segResizeObs && !segObservedBars.has(bar)) { segObservedBars.add(bar); segResizeObs.observe(bar); }
+    if (sameSig && !seg._collapsed && !dropsArr.length && seg.children.length === items.length) {
+      const multi = items.length > 1;
       items.forEach(([id], i) => seg.children[i].classList.toggle('active', multi && cur === id));
     } else {
-      seg._segSig = sig;
-      seg.innerHTML = '';
-      items.forEach(([id, label]) => {
-        const b = Object.assign(document.createElement('button'), { type: 'button', className: 'src-btn' + (multi && cur === id ? ' active' : ''), textContent: label });
-        b.onclick = () => { closeRegionPopover(); onPick(id); };
-        seg.appendChild(b);
-      });
-      dropsArr.forEach((drop) => {
-        const b = Object.assign(document.createElement('button'), { type: 'button', className: 'src-btn' + (multi && drop.active ? ' active' : ''), innerHTML: '<span></span>' + SVG_CHEV });
-        b.firstChild.textContent = drop.label;
-        b.onclick = (e) => {
-          e.stopPropagation();
-          if (drop.active) openRegionPopover(b, drop.opts, drop.cur, drop.onPick);
-          else { closeRegionPopover(); onPick(drop.id); }
-        };
-        seg.appendChild(b);
-      });
+      paintSourceSeg(seg, sameSig ? !!seg._collapsed : false);
     }
-    syncBarSearchMode(bar);
+    fitSourceSeg(seg);
   }
   function renderSubChips(opts) {
     const wrap = $(opts.wrapId), box = $(opts.tabsId);
@@ -4216,7 +4269,7 @@
       btn.type = 'button';
       btn.className = 'chip' + (opts.activeCat === cat ? ' active' : '');
       btn.textContent = label;
-      btn.onclick = () => opts.onCat(cat);
+      btn.onclick = () => { opts.onCat(cat); scrollChipIntoView(box, btn); };
       box.appendChild(btn);
     };
     mk('', tr('全部', 'All') + ' (' + opts.items.length + ')');
@@ -4234,7 +4287,7 @@
     return (v && state.podcastSources.includes(v)) ? v : (state.podcastSources[0] || v || '');
   }
   function savePodcastSource(id) { try { saveLocalValue(PODCAST_SOURCE_KEY, id); } catch (_) {} }
-  const podcastRegionOptions = (id) => feedRegions('podcast', id).map((cc) => [cc, regionLabel(cc, 'podcast')]);
+  const podcastRegionOptions = (id) => feedRegions('podcast', id).map((cc) => [cc, regionLabel(cc, 'podcast'), false, 'flag:' + cc]);
   function selectPodcastCountry(cc, srcId) {
     state.podcastCountry = (cc || 'cn').toLowerCase();
     saveRegion(PODCAST_COUNTRY_KEY, state.podcastCountry);
@@ -4356,8 +4409,8 @@
       e.preventDefault();
       const subbed = isPodcastSubscribed(f.url);
       openRegionPopover({ x: e.clientX, y: e.clientY }, [
-        ['play', tr('立即播放', 'Play Now')],
-        ['fav', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show')],
+        ['play', tr('立即播放', 'Play Now'), false, 'play'],
+        ['fav', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, 'heart'],
       ], null, (act) => {
         if (act === 'play') enterPodcast(f, false, row);
         else if (act === 'fav') togglePodcastSub(f);
@@ -4656,13 +4709,13 @@
   }
   function saveRadioSource(id) { try { saveLocalValue(RADIO_SOURCE_KEY, id); } catch (_) {} }
   function radioRegionOptions(id) {
-    const opts = [['', tr('全球', 'Global')]];
+    const opts = [['', tr('全球', 'Global'), false, 'flag:']];
     const seen = new Set(['']);
     const pushCode = (code) => {
       const up = (code || '').toUpperCase();
       if (up.length !== 2 || seen.has(up)) return;
       seen.add(up);
-      opts.push([up, regionLabel(up, 'radio')]);
+      opts.push([up, regionLabel(up, 'radio'), false, 'flag:' + up]);
     };
     const statics = feedRegions('radio', id);
     (statics.length ? statics : (state.radioCountries.length ? state.radioCountries.map((c) => c.code) : [])).forEach(pushCode);
@@ -5032,9 +5085,17 @@
     }
     const prevScroll = bar.scrollLeft;
     bar.innerHTML = '';
-    const addSeg = (label, active, onClick) => {
+    const addSeg = (label, active, onClick, onCtx) => {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'src-btn' + (active ? ' active' : ''); b.textContent = label; b.onclick = onClick;
+      if (onCtx) {
+        let timer = null, held = false;
+        b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); onCtx(b); };
+        b.addEventListener('touchstart', () => { held = false; timer = setTimeout(() => { held = true; onCtx(b); }, 450); }, { passive: true });
+        b.addEventListener('touchmove', () => clearTimeout(timer), { passive: true });
+        b.addEventListener('touchend', (e) => { clearTimeout(timer); if (held) e.preventDefault(); });
+        b.addEventListener('touchcancel', () => clearTimeout(timer));
+      }
       bar.appendChild(b);
     };
     const pick = (id) => { mineTabUserPicked = true; state.mineId = id; saveMineTab(id); renderFavOrHist(); };
@@ -5045,20 +5106,17 @@
     if (mineBuiltinEnabled('radio') && radioN > 0) addBuiltin('radio', tr('电台收藏', 'Radio'), radioN);
     state.playlists.filter((pl) => !isBuiltinPlaylist(pl.id)).forEach((pl) => {
       const n = (pl.items || []).length;
-      addSeg(pl.name + (n ? ' (' + n + ')' : ''), state.mineId === pl.id, () => pick(pl.id));
+      addSeg(pl.name + (n ? ' (' + n + ')' : ''), state.mineId === pl.id, () => pick(pl.id), (el) => {
+        openRegionPopover(el, [
+          ['rename', tr('重新命名', 'Rename'), false, 'edit'],
+          ['delete', tr('删除歌单', 'Delete'), true, 'trash'],
+        ], '', (act) => openPlaylistModal(act, pl));
+      });
     });
-    const activePl = !isBuiltinMineId(state.mineId) ? state.playlists.find((p) => p.id === state.mineId) : null;
     const plBtn = $('btnMinePlaylist');
     if (plBtn) {
-      plBtn.title = activePl ? tr('管理歌单', 'Manage Playlist') : tr('新建歌单', 'New Playlist');
-      plBtn.onclick = activePl ? (e) => {
-        e.stopPropagation();
-        openRegionPopover(plBtn, [
-          ['create', tr('新建歌单', 'New Playlist')],
-          ['rename', tr('重新命名', 'Rename')],
-          ['delete', tr('删除歌单', 'Delete')],
-        ], '', (act) => openPlaylistModal(act, activePl));
-      } : () => openPlaylistModal('create');
+      plBtn.title = tr('新建歌单', 'New Playlist');
+      plBtn.onclick = () => openPlaylistModal('create');
     }
     bar.scrollLeft = prevScroll;
     requestAnimationFrame(() => {
@@ -7363,12 +7421,11 @@
       if (target) { e.preventDefault(); switchTab(target); }
     } else if (e.key === '/' && !sheetOpen) {
       const el = $({ online: 'searchInput', library: 'localFilter', podcast: 'podcastDiscoverInput', radio: 'radioFilter' }[state.activeTab]);
-      const bar = el && el.closest('.bar');
-      if (el && bar && bar.offsetParent !== null) { e.preventDefault(); bar.classList.add('search-open'); el.focus(); ({ online: searchHist, podcast: podcastHist, radio: radioHist }[state.activeTab]?.show()); }
+      if (el && el.offsetParent !== null) { e.preventDefault(); el.focus(); ({ online: searchHist, podcast: podcastHist, radio: radioHist }[state.activeTab]?.show()); }
     }
   });
 
-  // 音源Bar不折叠可滚动；剩余宽度 < 156px 时搜索框收成正方形按钮，点击全延展到整行。
+  // 搜索框内右置放大镜与清空按钮。
   document.querySelectorAll('.bar').forEach((bar) => {
     const wrap = bar.querySelector('.field-wrap'), input = wrap && wrap.querySelector('input');
     if (!wrap || !input) return;
@@ -7378,15 +7435,6 @@
     clr.onclick = () => { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); };
     wrap.insertBefore(ico, wrap.querySelector('.field-go'));
     wrap.insertBefore(clr, wrap.querySelector('.field-go'));
-    const trig = Object.assign(document.createElement('button'), { type: 'button', className: 'bar-search-trig', innerHTML: '<svg aria-hidden="true" class="ico" width="17" height="17"><use href="#i-search"/></svg>' });
-    const cancel = Object.assign(document.createElement('button'), { type: 'button', className: 'bar-search-cancel', textContent: tr('取消', 'Cancel') });
-    trig.setAttribute('aria-label', tr('搜索', 'Search'));
-    trig.onclick = () => { bar.classList.add('search-open'); input.focus(); ({ online: searchHist, podcast: podcastHist, radio: radioHist }[state.activeTab]?.show()); };
-    cancel.onclick = () => { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); bar.classList.remove('search-open'); input.blur(); };
-    input.addEventListener('input', () => { if (input.value && bar.classList.contains('search-compact')) bar.classList.add('search-open'); });
-    bar.append(trig, cancel);
-    if (segResizeObs) segResizeObs.observe(bar);
-    syncBarSearchMode(bar);
   });
 
   // 中文输入法回车选词不应触发搜索；发现与播客清空输入框自动退出搜索。
