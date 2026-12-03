@@ -180,6 +180,8 @@ internal fun Context.animatePanelEnter(view: View, fromRight: Boolean = true, di
         .start()
 }
 
+internal val MUZIKO_MEDIUM_TYPEFACE: Typeface by lazy { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+
 internal fun Context.chipView(
     label: String,
     active: Boolean,
@@ -197,7 +199,8 @@ internal fun Context.chipView(
         compoundDrawablePadding = dp(4)
         setCompoundDrawablesWithIntrinsicBounds(MuzikoIcons.drawable(it, fg, dp(13)), null, null, null)
     }
-    setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+    isSelected = active
+    typeface = MUZIKO_MEDIUM_TYPEFACE
     isFocusable = true
     background = if (active) focusableBg(th.chipActiveBg, dp(radiusDp), th.accent)
     else focusableBorderBg(th.card, th.line, dp(radiusDp), th.accent)
@@ -460,7 +463,7 @@ internal fun Activity.showCardDialog(
 }
 
 internal fun Context.dialogPill(label: String, th: MuzikoTheme, primary: Boolean = false, onClick: () -> Unit): TextView = TextView(this).apply {
-    text = label; textSize = 13.5f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; isFocusable = true
+    text = label; textSize = 13.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; isFocusable = true
     setTextColor(if (primary) th.accentFg else th.text)
     background = if (primary) focusableBg(th.accent, dp(18), th.text) else focusableBorderBg(th.card, th.line, dp(18), th.accent)
     setPadding(dp(if (primary) 16 else 15), 0, dp(if (primary) 16 else 15), 0)
@@ -713,7 +716,7 @@ internal object DropdownPopup {
                     text = e.label
                     textSize = 13f
                     setTextColor(fg)
-                    setTypeface(null, if (e.selected) Typeface.BOLD else Typeface.NORMAL)
+                    typeface = MUZIKO_MEDIUM_TYPEFACE
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))

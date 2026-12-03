@@ -911,7 +911,7 @@ class PlayerActivity : Activity() {
         if (scroll.visibility != View.VISIBLE || container.childCount == 0) return false
         val items = container.collectFocusables()
         if (items.isEmpty()) return false
-        val active = items.firstOrNull { (it as? TextView)?.typeface?.isBold == true } ?: items.first()
+        val active = items.firstOrNull { it.isSelected || (it as? TextView)?.typeface?.isBold == true } ?: items.first()
         ensureHeaderFullyVisible { active.requestFocus() }
         return true
     }
@@ -1703,7 +1703,7 @@ class PlayerActivity : Activity() {
         searchActionBtn = TextView(this).apply {
             text = tr("搜索", "Search")
             textSize = 14f
-            setTypeface(null, Typeface.BOLD)
+            typeface = MUZIKO_MEDIUM_TYPEFACE
             gravity = Gravity.CENTER
             isFocusable = true
             setPadding(dp(15), 0, dp(15), 0)
@@ -1841,7 +1841,7 @@ class PlayerActivity : Activity() {
         }
         emptyActionBtn = TextView(this).apply {
             textSize = 13.5f
-            setTypeface(null, Typeface.BOLD)
+            typeface = MUZIKO_MEDIUM_TYPEFACE
             gravity = Gravity.CENTER
             minHeight = dp(36)
             isFocusable = true
@@ -1867,7 +1867,7 @@ class PlayerActivity : Activity() {
         // 覆盖式慢加载浮条（零视觉跳动）
         slowNoticeTv = TextView(this).apply { textSize = 12.5f; text = tr("网络较慢", "Slow") }
         slowCancelBtn = TextView(this).apply {
-            text = tr("取消", "Cancel"); textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            text = tr("取消", "Cancel"); textSize = 12f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER
             minHeight = dp(28); setPadding(dp(10), 0, dp(10), 0); isFocusable = true; setOnClickListener { cancelActiveTabLoading() }
         }
         slowNoticeOverlay = LinearLayout(this).apply {
@@ -1911,6 +1911,7 @@ class PlayerActivity : Activity() {
             val labelTv = TextView(this).apply {
                 text = label
                 textSize = 11.5f
+                typeface = MUZIKO_MEDIUM_TYPEFACE
                 gravity = Gravity.CENTER
                 maxLines = 1
             }
@@ -2037,8 +2038,8 @@ class PlayerActivity : Activity() {
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         miniTitle = TextView(this).apply {
-            textSize = 13.5f
-            setTypeface(null, Typeface.BOLD)
+            textSize = 14f
+            typeface = MUZIKO_MEDIUM_TYPEFACE
             includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -2352,7 +2353,7 @@ class PlayerActivity : Activity() {
             text = if (iconOnly) "" else label
             contentDescription = label
             textSize = 13.5f
-            setTypeface(null, if (accent) Typeface.BOLD else Typeface.NORMAL)
+            typeface = MUZIKO_MEDIUM_TYPEFACE
             setTextColor(fg)
             gravity = if (iconOnly) Gravity.CENTER else Gravity.CENTER_VERTICAL
             isEnabled = enabled
@@ -2659,7 +2660,6 @@ class PlayerActivity : Activity() {
             val fg = if (active) th.accent else th.text3
             holder.icon.setImageDrawable(MuzikoIcons.drawable(holder.kind, fg, dp(20)))
             holder.label.setTextColor(fg)
-            holder.label.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
             holder.container.background = focusableBg(if (active) th.accentSoft else Color.TRANSPARENT, dp(16), th.accent)
         }
     }
@@ -3285,7 +3285,6 @@ class PlayerActivity : Activity() {
         card.addView(dialogHeader(
             tr("偏好设置", "Settings"),
             th,
-            titleSizeSp = 18f,
             bottomPadDp = 10
         ) { dialogRef?.dismiss() })
 
@@ -3298,7 +3297,7 @@ class PlayerActivity : Activity() {
             return TextView(this).apply {
                 text = label
                 textSize = 12f
-                setTypeface(null, Typeface.BOLD)
+                typeface = MUZIKO_MEDIUM_TYPEFACE
                 setTextColor(fg)
                 gravity = Gravity.CENTER
                 minHeight = dp(32)
@@ -3313,7 +3312,7 @@ class PlayerActivity : Activity() {
         card.addView(TextView(this).apply {
             text = tr("应用信息", "App Info")
             textSize = 12.5f
-            setTypeface(null, Typeface.BOLD)
+            typeface = MUZIKO_MEDIUM_TYPEFACE
             setTextColor(th.text3)
             setPadding(0, 0, 0, dp(6))
         })
@@ -3335,7 +3334,7 @@ class PlayerActivity : Activity() {
         card.addView(TextView(this).apply {
             text = tr("应用设置", "Settings")
             textSize = 12.5f
-            setTypeface(null, Typeface.BOLD)
+            typeface = MUZIKO_MEDIUM_TYPEFACE
             setTextColor(th.text3)
             setPadding(0, 0, 0, dp(6))
         })
@@ -3396,13 +3395,13 @@ class PlayerActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 if (!features.isRemote) {
                     addView(TextView(this@PlayerActivity).apply {
-                        text = tr("内置核心", "Built-in"); textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(th.text)
+                        text = tr("内置核心", "Built-in"); textSize = 12f; typeface = MUZIKO_MEDIUM_TYPEFACE; setTextColor(th.text)
                     }, gap())
                 } else {
                     val webUrl = features.remoteUrl
                     addView(TextView(this@PlayerActivity).apply {
                         text = when { webUrl.isNotEmpty() -> "${features.remoteUrl} ↗"; features.remoteUrl.isNotEmpty() -> features.remoteUrl; else -> tr("远程服务", "Remote") }
-                        textSize = 12f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
+                        textSize = 12f; typeface = Typeface.MONOSPACE
                         setTextColor(if (webUrl.isNotEmpty()) th.accent else th.text); gravity = Gravity.END or Gravity.CENTER_VERTICAL
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
                         if (webUrl.isNotEmpty()) { isFocusable = true; background = focusableBg(Color.TRANSPARENT, dp(6), th.accent); setOnClickListener { openExternalUrl(webUrl) } }
@@ -3424,7 +3423,7 @@ class PlayerActivity : Activity() {
                     gravity = Gravity.CENTER_VERTICAL or Gravity.END
                     addView(TextView(this@PlayerActivity).apply {
                         text = curPath
-                        textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(th.text)
+                        textSize = 12f; typeface = MUZIKO_MEDIUM_TYPEFACE; setTextColor(th.text)
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE; gravity = Gravity.END
                     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
                     addView(settingPill(tr("切换", "Switch"), accent = true) {
@@ -3450,7 +3449,7 @@ class PlayerActivity : Activity() {
         card.addView(TextView(this).apply {
             text = tr("服务信息", "Service Info")
             textSize = 12.5f
-            setTypeface(null, Typeface.BOLD)
+            typeface = MUZIKO_MEDIUM_TYPEFACE
             setTextColor(th.text3)
             setPadding(0, 0, 0, dp(6))
         })
@@ -3458,7 +3457,7 @@ class PlayerActivity : Activity() {
             val valTv = TextView(this).apply {
                 text = initialValue
                 textSize = if (isCompactDialog) 11.5f else 13f
-                setTypeface(null, Typeface.BOLD)
+                typeface = MUZIKO_MEDIUM_TYPEFACE
                 setTextColor(th.text)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -3538,8 +3537,7 @@ class PlayerActivity : Activity() {
         TextView(this@PlayerActivity).apply {
             text = value
             textSize = 12.5f
-            typeface = if (mono) Typeface.MONOSPACE else Typeface.DEFAULT
-            setTypeface(typeface, Typeface.BOLD)
+            typeface = if (mono) Typeface.MONOSPACE else MUZIKO_MEDIUM_TYPEFACE
             setTextColor(if (linkUrl != null) th.accent else th.text)
             if (linkUrl != null) {
                 isFocusable = true
@@ -3595,7 +3593,7 @@ class PlayerActivity : Activity() {
                 val on = key == active
                 addView(TextView(this@PlayerActivity).apply {
                     text = label; textSize = 14f; gravity = Gravity.CENTER; isFocusable = true
-                    setTypeface(null, if (on) Typeface.BOLD else Typeface.NORMAL)
+                    typeface = MUZIKO_MEDIUM_TYPEFACE
                     setTextColor(if (on) th.text else th.text2)
                     background = focusableBg(if (on) th.card else Color.TRANSPARENT, dp(999), th.accent)
                     setPadding(dp(16), 0, dp(16), 0); setOnClickListener { onClick() }
@@ -3645,7 +3643,6 @@ class PlayerActivity : Activity() {
         fun refreshQualitySeg(selected: AudioQuality) {
             for ((itemQ, tv) in qBtns) {
                 val active = itemQ == selected
-                tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
                 tv.setTextColor(if (active) th.chipActiveFg else th.text2)
                 tv.background = focusableBg(if (active) th.chipActiveBg else Color.TRANSPARENT, dp(999), th.accent)
             }
@@ -3655,6 +3652,7 @@ class PlayerActivity : Activity() {
             val tv = TextView(this).apply {
                 text = q.label
                 textSize = 12.5f
+                typeface = MUZIKO_MEDIUM_TYPEFACE
                 gravity = Gravity.CENTER
                 isFocusable = true
                 setPadding(dp(if (isCompactVip) 10 else 12), 0, dp(if (isCompactVip) 10 else 12), 0)
@@ -3722,7 +3720,7 @@ class PlayerActivity : Activity() {
                     addView(TextView(this@PlayerActivity).apply {
                         text = summary
                         textSize = 12.5f
-                        setTypeface(null, Typeface.BOLD)
+                        typeface = MUZIKO_MEDIUM_TYPEFACE
                         setTextColor(tint)
                         includeFontPadding = false
                         maxLines = 2
@@ -4673,7 +4671,7 @@ class PlayerActivity : Activity() {
         }
         row.addView(cover, LinearLayout.LayoutParams(dp(46), dp(46)).apply { rightMargin = dp(11) })
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(TextView(this).apply { textSize = 14.5f; setTypeface(null, Typeface.BOLD); maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        col.addView(TextView(this).apply { textSize = 14.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         col.addView(TextView(this).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         // 来源标签胶囊（精选 / 播客）
@@ -4954,7 +4952,7 @@ class PlayerActivity : Activity() {
         }
         row.addView(cover, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(11) })
 
-        val titleTv = TextView(this).apply { textSize = 14f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        val titleTv = TextView(this).apply { textSize = 14.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         val subTv = TextView(this).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -5015,7 +5013,6 @@ class PlayerActivity : Activity() {
 
         titleTv.text = item.title
         titleTv.setTextColor(if (active) th.accent else th.text)
-        titleTv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
 
         val resume = progressMap[item.key] ?: 0.0
         val resumeText = when {
@@ -5109,6 +5106,7 @@ class PlayerActivity : Activity() {
             val row = TextView(this).apply {
                 text = "${pl.name} (${pl.items.size})"
                 textSize = 14f
+                typeface = MUZIKO_MEDIUM_TYPEFACE
                 setTextColor(th.text)
                 gravity = Gravity.CENTER_VERTICAL
                 minHeight = dp(44)
@@ -5131,7 +5129,7 @@ class PlayerActivity : Activity() {
         val newRow = TextView(this).apply {
             text = tr("+ 新建歌单并加入", "+ New Playlist & Add")
             textSize = 14f
-            setTypeface(null, Typeface.BOLD)
+            typeface = MUZIKO_MEDIUM_TYPEFACE
             setTextColor(th.accent)
             gravity = Gravity.CENTER
             minHeight = dp(44)
@@ -5208,7 +5206,7 @@ class PlayerActivity : Activity() {
         }
         downloadStatusTv = TextView(this).apply {
             textSize = 12.5f
-            setTypeface(null, Typeface.BOLD)
+            typeface = MUZIKO_MEDIUM_TYPEFACE
             fontFeatureSettings = "tnum"
             maxLines = 1
             minWidth = dp(if (MuzikoL10n.isZh) 86 else 118)
@@ -5216,7 +5214,7 @@ class PlayerActivity : Activity() {
         downloadCancelBtn = TextView(this).apply {
             text = tr("取消", "Cancel")
             textSize = 12f
-            setTypeface(null, Typeface.BOLD)
+            typeface = MUZIKO_MEDIUM_TYPEFACE
             gravity = Gravity.CENTER
             minHeight = dp(28)
             setPadding(dp(10), 0, dp(10), 0)
@@ -5456,7 +5454,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun dialogActionPill(label: String, fg: Int, bg: android.graphics.drawable.Drawable, hPadDp: Int = 15, onClick: () -> Unit) = TextView(this).apply {
-        text = label; textSize = 13.5f; setTypeface(null, Typeface.BOLD); setTextColor(fg); gravity = Gravity.CENTER; isFocusable = true
+        text = label; textSize = 13.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; setTextColor(fg); gravity = Gravity.CENTER; isFocusable = true
         background = bg; setPadding(dp(hPadDp), 0, dp(hPadDp), 0); setOnClickListener { onClick() }
     }
 
@@ -5856,7 +5854,8 @@ class PlayerActivity : Activity() {
             text = label
             textSize = if (compact) 14f else 12.5f
             setTextColor(fg)
-            setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            isSelected = active
+            typeface = MUZIKO_MEDIUM_TYPEFACE
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -6246,7 +6245,7 @@ class PlayerActivity : Activity() {
 
     private fun addSecondaryChip(label: String, active: Boolean, onClick: () -> Unit) {
         cardsContainer.addView(
-            chipView(label, active, currentTheme, 15, 12f) { onClick() },
+            chipView(label, active, currentTheme, 15, 13f) { onClick() },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) }
         )
     }
