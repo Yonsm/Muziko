@@ -136,6 +136,7 @@ class PlayerActivity : Activity() {
     private var podcastSearchResults: List<PodcastFeed> = emptyList()
     private var podcastInEpisodes = false
     private var podcastFeedScrollPos: Pair<Int, Int>? = null
+    private var backInvokedCallback: Any? = null
     private var podcastSearchMode = false
     private var podcastUnheardOnly = false
     private var podcastLoading = false
@@ -609,23 +610,35 @@ class PlayerActivity : Activity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (activeDropdown != null) { activeDropdown?.dismiss(); activeDropdown = null; return }
+    private fun isInSearchMode(): Boolean = when (activeTab) {
+        "online" -> onlineSearchMode
+        "podcast" -> podcastSearchMode
+        "radio" -> radioSearchMode
+        "library" -> localQueryText.isNotEmpty()
+        else -> false
+    }
+
+    private fun syncBackCallback(unregister: Boolean = false) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val need = !unregister && (isTv || activeDropdown != null || (activeTab == "podcast" && podcastInEpisodes) || isInSearchMode())
+        if (need && backInvokedCallback == null) {
+            val cb = android.window.OnBackInvokedCallback { if (!handleBackAction()) finish() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+            backInvokedCallback = cb
+        } else if (!need && backInvokedCallback != null) {
+            runCatching { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backInvokedCallback as android.window.OnBackInvokedCallback) }
+            backInvokedCallback = null
+        }
+    }
+
+    private fun handleBackAction(): Boolean {
+        if (activeDropdown != null) { activeDropdown?.dismiss(); activeDropdown = null; syncBackCallback(); return true }
         if (activeTab == "podcast" && podcastInEpisodes) {
-            podcastInEpisodes = false
-            renderActiveTab()
+            leavePodcastChannel()
             if (!rootLayout.isInTouchMode || isTv) focusFirstContentItemOrDock()
-            return
+            return true
         }
-        val inSearch = when (activeTab) {
-            "online" -> onlineSearchMode
-            "podcast" -> podcastSearchMode
-            "radio" -> radioSearchMode
-            "library" -> localQueryText.isNotEmpty()
-            else -> false
-        }
-        if (inSearch) {
+        if (isInSearchMode()) {
             onlineSearchMode = false; podcastSearchMode = false; podcastSearchResults = emptyList(); radioSearchMode = false
             when (activeTab) {
                 "online" -> onlineQueryText = ""
@@ -636,13 +649,20 @@ class PlayerActivity : Activity() {
             setSearchTextSilently("")
             renderActiveTab()
             if (!rootLayout.isInTouchMode || isTv) focusFirstContentItemOrDock()
-            return
+            return true
         }
         if ((!rootLayout.isInTouchMode || isTv) && !isInBottomNav()) {
-            if (focusActiveTabButton()) return
+            if (focusActiveTabButton()) return true
         }
-        @Suppress("DEPRECATION")
-        super.onBackPressed()
+        return false
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (!handleBackAction()) {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
+        }
     }
 
     /**
@@ -1108,6 +1128,7 @@ class PlayerActivity : Activity() {
             unbindService(serviceConn)
             serviceBound = false
         }
+        syncBackCallback(unregister = true)
         activeDropdown?.dismiss()
         aboutDialog?.dismissImmediate()
         vipSubDialog?.dismissImmediate()
@@ -2665,6 +2686,7 @@ class PlayerActivity : Activity() {
         syncLoadMoreFooter()
         updateScanBarVisibility()
         updateHeaderActions()
+        syncBackCallback()
     }
 
     private fun syncLoadMoreFooter() {
@@ -4579,6 +4601,7 @@ class PlayerActivity : Activity() {
             tabScrollPos.remove("podcast")
             podcastInEpisodes = true
             renderPodcastTab()
+            syncBackCallback()
             trackListView.setSelection(0)
             animatePanelEnter(listCardWrap, fromRight = true)
         } else {
@@ -4630,6 +4653,7 @@ class PlayerActivity : Activity() {
         tabScrollPos.remove("podcast")
         if (activePodcastBoardId == "mine") podcastListFeeds = myPodcastFeeds()
         renderPodcastTab()
+        syncBackCallback()
         podcastFeedScrollPos?.let { (p, t) -> trackListView.setSelectionFromTop(p, t) }
         animatePanelEnter(listCardWrap, fromRight = false)
     }
@@ -5873,9 +5897,11 @@ class PlayerActivity : Activity() {
             if (activeDropdown === created) {
                 activeDropdown = null
                 searchHistoryPopupOpen = false
+                syncBackCallback()
             }
         }
         activeDropdown = created
+        syncBackCallback()
     }
 
     private fun showSelectPopupMenu(anchor: View, options: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
@@ -5941,6 +5967,7 @@ class PlayerActivity : Activity() {
         // 无论成功或取消都复位下拉状态，避免返回键被残留菜单吞掉。
         activeDropdown?.dismiss()
         activeDropdown = null
+        syncBackCallback()
         if (resultCode != RESULT_OK || data == null) return
         val uri = data.data ?: return
         when (requestCode) {
