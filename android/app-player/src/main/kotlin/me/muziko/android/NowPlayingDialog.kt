@@ -215,13 +215,20 @@ class NowPlayingDialog(
     }
 
     override fun show() {
-        window?.setWindowAnimations(android.R.style.Animation_InputMethod)
+        window?.setWindowAnimations(0)
         window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         window?.setDimAmount(0.32f)
+        rootView.alpha = 0f
+        rootView.translationY = dp(56).toFloat()
         super.show()
         uiHandler.removeCallbacks(sleepTick)
         if (engine.sleepTimerMinutes > 0) uiHandler.post(sleepTick)
-        rootView.post { if (isShowing) focusActivePanel() }
+        rootView.post {
+            if (!isShowing) return@post
+            rootView.animate().alpha(1f).translationY(0f).setDuration(220L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).withLayer().start()
+            focusActivePanel()
+        }
     }
 
     private fun clearQueueDrag() {
@@ -568,23 +575,19 @@ class NowPlayingDialog(
             orientation = LinearLayout.HORIZONTAL
         }
         val (mBox, mIcon, mLbl) = createToolTile(PlayMode.LIST.label) {
-            val m = engine.cyclePlayMode()
-            onToast(m.label)
+            engine.cyclePlayMode()
             refresh()
         }
         tileMode = mBox; tileModeIcon = mIcon; tileModeLabel = mLbl
 
         val (sBox, sIcon, sLbl) = createToolTile("1.0x") {
-            val r = engine.cycleSpeed()
-            val txt = if (r % 1f == 0f) String.format("%.1fx", r) else String.format("%gx", r)
-            onToast(tr("倍速 $txt", "Speed $txt"))
+            engine.cycleSpeed()
             refresh()
         }
         tileSpeed = sBox; tileSpeedIcon = sIcon; tileSpeedLabel = sLbl
 
         val (slBox, slIcon, slLbl) = createToolTile(tr("睡眠定时", "Sleep")) {
-            val mins = engine.cycleSleepTimer()
-            onToast(if (mins == 0) tr("已关闭睡眠定时", "Sleep timer off") else tr("${mins} 分钟后自动暂停", "Pause in ${mins}m"))
+            engine.cycleSleepTimer()
             refresh()
         }
         tileSleep = slBox; tileSleepIcon = slIcon; tileSleepLabel = slLbl
@@ -1257,7 +1260,7 @@ class NowPlayingDialog(
         }
 
         val speedActive = !live && kotlin.math.abs(engine.playbackSpeed - 1.0f) > 0.05f
-        val speedTxt = if (live) "1.0x" else if (engine.playbackSpeed % 1f == 0f) String.format("%.1fx", engine.playbackSpeed) else String.format("%gx", engine.playbackSpeed)
+        val speedTxt = if (live) "1.0x" else "${engine.playbackSpeed}x"
         setDim(tileSpeed, !live)
         tileSpeed.isFocusable = !live
         ifChanged("speed", "$speedTxt|$speedActive|$live|$themeSig") {
