@@ -352,10 +352,7 @@
   .panel { display: none; }
   .panel.active { display: flex; flex-direction: column; flex: 1; }
   .panel.panel-anim { animation: panelIn 0.14s var(--ease); }
-  .slide-r { animation: slideInR 0.16s var(--ease); } .slide-l { animation: slideInL 0.16s var(--ease); }
   @keyframes panelIn { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes slideInR { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
-  @keyframes slideInL { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
   @keyframes popIn { from { opacity: 0; transform: translateY(-4px) scale(0.97); } to { opacity: 1; transform: none; } }
   @keyframes toastIn { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
   /* 首帧直接铺出上次页签（脚本挂载前），消除空白首屏；切换页签时由脚本移除该属性。 */
@@ -466,7 +463,7 @@
     display: block;
     width: 100%;
     height: 100%;
-    padding: 0 18px 0 46px; /* 18px 左边距 + 17px 图标 + 11px 间距 */
+    padding: 0 48px 0 46px; /* 18px 左边距 + 17px 图标 + 11px 间距 */
     border: none;
     border-radius: inherit;
     background: transparent;
@@ -477,6 +474,23 @@
     color: var(--text);
   }
   .field-wrap input::placeholder { color: var(--text-3); }
+  .field-go {
+    position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+    width: 30px; height: 30px; border: 0; border-radius: 10px;
+    background: var(--accent); color: var(--accent-fg);
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    transition: opacity 0.14s var(--ease), transform 0.14s var(--ease);
+  }
+  .field-wrap input:placeholder-shown ~ .field-go { opacity: 0; pointer-events: none; transform: translateY(-50%) scale(0.9); }
+  .bar-search-trig, .bar-search-cancel { display: none; flex-shrink: 0; cursor: pointer; align-items: center; justify-content: center; }
+  .bar-search-trig { width: 52px; height: 52px; border-radius: 17px; border: 1px solid var(--line); background: var(--card); color: var(--text-2); box-shadow: var(--shadow-sm); }
+  .bar-search-cancel { height: 52px; padding: 0 6px; border: 0; background: transparent; color: var(--text-2); font-size: 14px; font-weight: 500; }
+  @media (max-width: 519.98px) {
+    .bar:not(.no-seg):not(.search-open) .field-wrap { display: none; }
+    .bar:not(.no-seg):not(.search-open) .bar-search-trig { display: flex; margin-left: auto; }
+    .bar:not(.no-seg).search-open .source-seg { display: none !important; }
+    .bar:not(.no-seg).search-open .bar-search-cancel { display: flex; margin-left: 8px !important; }
+  }
   .src-btn span { overflow: hidden; text-overflow: ellipsis; }
   /* 统一按钮体系：基础 .btn（默认 md）× 语义变体（primary / secondary / danger）× 尺寸（sm / lg） */
   .btn {
@@ -775,11 +789,8 @@
   }
   .row-actions .icon-btn { width: 34px; height: 34px; }
   .row-actions .icon-btn + .icon-btn { margin-left: var(--act-gap); }
-  .podcast-back-bar { display: none; }
-  .podcast-back-bar .brand-title { overflow: hidden; text-overflow: ellipsis; max-width: 52vw; flex-shrink: 1; }
-  body.podcast-detail .brand-main, body.podcast-detail .brand-sub { display: none; }
-  body.podcast-detail .podcast-back-bar { display: flex; }
-  body:not(.podcast-detail) #podcastUnheard, body:not(.podcast-detail) #podcastFav { display: none; }
+  .row.is-loading [data-act="play"] svg { display: none; }
+  .row.is-loading [data-act="play"]::after { content: ""; width: 14px; height: 14px; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: dlSpin 0.7s linear infinite; }
   mark { background: var(--accent-soft); color: inherit; border-radius: 3px; padding: 0 1px; }
   .pl-pick-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; max-height: 220px; overflow-y: auto; }
 
@@ -1378,8 +1389,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    flex-wrap: nowrap;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 6px 10px;
     padding: 2px 4px 12px;
     margin-bottom: 6px;
   }
@@ -1648,6 +1659,7 @@
   <symbol id="i-podcast" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM18.5 10.5V12a6.5 6.5 0 0 1-13 0v-1.5M12 18.5V21"/></symbol>
   <symbol id="i-radio" viewBox="0 0 24 24"><path d="M5.6 18.4a9 9 0 0 1 0-12.8M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8"/><circle cx="12" cy="12" r="1.8"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-return" viewBox="0 0 24 24"><path d="M9 10 4 15l5 5M20 4v7a4 4 0 0 1-4 4H4"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 5.4c0-1.15 1.25-1.85 2.24-1.26l10.2 6.6c.9.58.9 1.94 0 2.52l-10.2 6.6c-.99.59-2.24-.11-2.24-1.26V5.4Z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.6"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.6"/></symbol>
   <symbol id="i-prev" viewBox="0 0 24 24"><rect x="5" y="5.5" width="2.4" height="13" rx="1.2"/><path d="M18.5 6.4c0-1.05-1.16-1.68-2.06-1.12l-7.6 5.6c-.74.54-.74 1.7 0 2.24l7.6 5.6c.9.56 2.06-.07 2.06-1.12V6.4Z"/></symbol>
@@ -1675,10 +1687,6 @@
       <div class="brand-mark" aria-hidden="true"><svg class="ico ico-fill" width="26" height="26"><use href="#i-brand"/></svg></div>
       <span class="brand-title" id="brandTitle" data-en="Muziko">众乐乐</span>
     </div>
-    <div class="brand podcast-back-bar" id="podcastHeaderBack" role="button" tabindex="0" title="返回频道列表" data-en-title="Back to channels">
-      <div class="brand-mark" aria-hidden="true"><svg class="ico" width="20" height="20"><use href="#i-chev-l"/></svg></div>
-      <span class="brand-title" id="podcastHeaderTitle"></span>
-    </div>
     <span class="brand-sub" id="brandSub" data-en="One World · One Rhythm">独乐乐 · 不如众乐乐</span>
     <div class="header-right">
       <div class="header-actions" id="headerActions"></div>
@@ -1700,8 +1708,8 @@
       <div class="field-wrap">
         <svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>
         <input type="search" id="localFilter" autocomplete="off" placeholder="歌曲、歌手或音源" data-en-ph="Song, artist, or source">
+        <button class="field-go" type="submit" id="btnLocalSearch" aria-label="搜索" data-en-aria="Search"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
-      <button class="btn btn-primary btn-lg" type="submit" id="btnLocalSearch" data-en="Search">搜索</button>
     </form>
     <div class="list-surface"><div class="list grid-2" id="localList"></div></div>
     <div class="load-more" id="localLoadMoreWrap" style="display:none">
@@ -1723,8 +1731,8 @@
       <div class="field-wrap">
         <svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>
         <input type="search" id="searchInput" autocomplete="off" placeholder="歌曲或歌手" data-en-ph="Song or artist">
+        <button class="field-go" type="submit" id="btnSearch" aria-label="搜索" data-en-aria="Search"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
-      <button class="btn btn-primary btn-lg" type="submit" id="btnSearch" data-en="Search">搜索</button>
     </form>
     <div class="chips-wrap" id="boardTabsWrap" style="display:none">
       <button type="button" class="chips-arrow left" id="boardScrollLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
@@ -1741,25 +1749,19 @@
   <section class="panel" id="panel-podcast">
     <div class="section-head">
       <h1 class="section-title" data-en="Podcast">播客</h1>
-      <div class="section-head-right">
-        <button type="button" class="btn btn-secondary" id="podcastUnheard" style="display:none" title="只看未听" data-en-title="Unheard only"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-filter"/></svg><span data-en="Unheard">未听</span></button>
-        <button type="button" class="btn btn-secondary" id="podcastFav" style="display:none" title="收藏频道" data-en-title="Favorite channel"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-heart"/></svg><span data-en="Favorite">收藏</span></button>
-      </div>
     </div>
-    <div id="podcastBrowse">
-      <form class="bar" id="podcastDiscoverForm">
-        <div class="source-seg" id="podcastSourceSeg" role="tablist" aria-label="来源筛选" data-en-aria="Filter by source"></div>
-        <div class="field-wrap">
-          <svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>
-          <input type="search" id="podcastDiscoverInput" autocomplete="off" placeholder="播客或网址" data-en-ph="Podcast or URL">
-        </div>
-        <button class="btn btn-primary btn-lg" type="submit" id="btnDiscoverPodcast" title="搜索播客或粘贴地址收藏" data-en-title="Search podcasts or paste URL to subscribe" data-en="Search">搜索</button>
-      </form>
-      <div class="chips-wrap" id="podcastBoardWrap" style="display:none">
-        <button type="button" class="chips-arrow left" id="podcastBoardLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
-        <div class="chips" id="podcastBoardTabs"></div>
-        <button type="button" class="chips-arrow right" id="podcastBoardRight" aria-label="向右滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-r"/></svg></button>
+    <form class="bar" id="podcastDiscoverForm">
+      <div class="source-seg" id="podcastSourceSeg" role="tablist" aria-label="来源筛选" data-en-aria="Filter by source"></div>
+      <div class="field-wrap">
+        <svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>
+        <input type="search" id="podcastDiscoverInput" autocomplete="off" placeholder="播客或网址" data-en-ph="Podcast or URL">
+        <button class="field-go" type="submit" id="btnDiscoverPodcast" title="搜索播客或粘贴地址收藏" data-en-title="Search podcasts or paste URL to subscribe"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
+    </form>
+    <div class="chips-wrap" id="podcastBoardWrap" style="display:none">
+      <button type="button" class="chips-arrow left" id="podcastBoardLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
+      <div class="chips" id="podcastBoardTabs"></div>
+      <button type="button" class="chips-arrow right" id="podcastBoardRight" aria-label="向右滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-r"/></svg></button>
     </div>
     <div class="list-surface"><div class="list grid-2" id="podcastList"><div class="empty" data-en="Loading podcast charts...">正在加载播客榜单...</div></div></div>
   </section>
@@ -1777,8 +1779,8 @@
       <div class="field-wrap">
         <svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>
         <input type="search" id="radioFilter" autocomplete="off" placeholder="电台或网址" data-en-ph="Radio or URL">
+        <button class="field-go" type="submit" id="btnDiscoverRadio" title="搜索电台或粘贴地址收藏" data-en-title="Search radio or paste URL to save"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
-      <button class="btn btn-primary btn-lg" type="submit" id="btnDiscoverRadio" title="搜索电台或粘贴地址收藏" data-en-title="Search radio or paste URL to save" data-en="Search">搜索</button>
     </form>
     <div class="chips-wrap" id="radioBoardWrap" style="display:none">
       <button type="button" class="chips-arrow left" id="radioBoardLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
@@ -1872,6 +1874,8 @@
         <div class="queue-bar" id="queueBar" style="display:none">
           <span class="queue-summary" id="queueSummary" data-en="Queue is empty">播放队列为空</span>
           <div class="queue-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="podcastUnheard" style="display:none" title="只看未听" data-en-title="Unheard only" data-en="Unheard">未听</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="podcastFav" style="display:none" title="订阅频道" data-en-title="Follow show" data-en="Follow">订阅</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadQueue" style="display:none" data-en="Download">下载</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnQueueLocate" data-en="Locate">定位</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnQueueShuffle" data-en="Shuffle">打乱</button>
@@ -2247,9 +2251,6 @@
     radioQuery: '',
     podcastFeeds: [],
     podcastCat: '',
-    podcastEpisodes: [],
-    podcastView: 'feeds',
-    podcastSource: null,
     podcastListMode: 'board',
     podcastBoard: '',
     podcastBoards: [],
@@ -2259,7 +2260,6 @@
     podcastQuery: '',
     podcastUnheardOnly: false,
     favKeys: new Set(),
-    podEpKeys: new Set(),
     history: [],
     playlists: [],
     mineId: 'fav',
@@ -2363,7 +2363,7 @@
   function cancelListLoading(box) {
     if (!box) return;
     if (box.id === 'onlineList') { if (onlineRequest) { onlineRequest.abort(); onlineRequest = null; } }
-    else if (box.id === 'podcastList') { if (podcastRequest) { podcastRequest.abort(); podcastRequest = null; } if (podcastBoardRequest) { podcastBoardRequest.abort(); podcastBoardRequest = null; } beginPodcastSession(); }
+    else if (box.id === 'podcastList') { if (podcastBoardRequest) { podcastBoardRequest.abort(); podcastBoardRequest = null; } beginPodcastSession(); }
     else if (box.id === 'radioList') { if (radioBoardRequest) { radioBoardRequest.abort(); radioBoardRequest = null; } beginRadioSession(); }
     clearListLoading(box);
     if (!box.querySelector('.row')) renderListError(box, tr('已取消加载', 'Loading cancelled'));
@@ -2666,10 +2666,6 @@
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
-      if (tabName === 'podcast' && state.podcastView === 'episodes') {
-        leavePodcast();
-        return;
-      }
       refreshCurrentTab();
       return;
     }
@@ -2683,6 +2679,7 @@
     document.querySelector('header .load-hint')?.remove();
     const activePanel = $('panel-' + tabName);
     syncHeaderBar((tabName === 'library' && libraryScanning) || !!activePanel?.querySelector('[data-loading]'));
+    document.querySelectorAll('.bar.search-open').forEach((b) => { if (!b.querySelector('input')?.value) b.classList.remove('search-open'); });
     if (document.activeElement?.closest?.('.field-wrap')) document.activeElement.blur();
     window.scrollTo(0, tabScroll[tabName] || 0);
     syncHeaderScroll();
@@ -2697,8 +2694,7 @@
       else renderAllHighlights();
     }
     if (tabName === 'podcast') {
-      if (state.podcastView === 'episodes') renderAllHighlights();
-      else if (!feedIsRemote('podcast', state.podcastSourceFilter)) void ensurePodcastFeedsLoaded();
+      if (!feedIsRemote('podcast', state.podcastSourceFilter)) void ensurePodcastFeedsLoaded();
       else if (!state.podcastList.length && !podcastBoardRequest) loadPodcastBoard(state.podcastBoard || '');
       else renderAllHighlights();
     }
@@ -2706,7 +2702,6 @@
       if (isBuiltinMineId(state.mineId)) mineTabUserPicked = false;
       void loadFavoritesAndHistory().then(renderAllHighlights);
     }
-    document.body.classList.toggle('podcast-detail', tabName === 'podcast' && state.podcastView === 'episodes');
     mountHeaderActions(tabName);
     syncTransportStates();
     requestAnimationFrame(() => ({ online: syncBoardArrows, podcast: syncPodcastArrows, radio: syncRadioArrows, mine: syncMineArrows }[tabName]?.()));
@@ -2728,8 +2723,7 @@
       else if (state.activeBoard) void loadBoardTracks(state.activeBoard);
       else void ensureBoardsLoaded();
     } else if (tab === 'podcast') {
-      if (state.podcastView === 'episodes' && state.podcastSource) void loadPodcastEpisodes(state.podcastSource, false, beginPodcastSession(), true);
-      else if (state.podcastListMode === 'search' && $('podcastDiscoverInput')?.value) searchPodcasts($('podcastDiscoverInput').value);
+      if (state.podcastListMode === 'search' && $('podcastDiscoverInput')?.value) searchPodcasts($('podcastDiscoverInput').value);
       else if (!feedIsRemote('podcast', state.podcastSourceFilter)) void ensurePodcastFeedsLoaded();
       else void loadPodcastBoard(state.podcastBoard || '');
     } else if (tab === 'radio') {
@@ -3309,6 +3303,7 @@
   }
 
   function playFromList(list, startIdx) {
+    if (podcastRequest) { podcastRequest.abort(); podcastRequest = null; markPodcastLoading(); }
     markQueueDirty();
     state.queue = list.slice();
     playIndex(startIdx);
@@ -3370,8 +3365,12 @@
     showToast(tr('下一首播放：', 'Playing next: ') + item.title);
   }
 
+  const podcastFeedOf = (item) => (item && item.kind === 'podcast' && item.feedUrl)
+    ? { url: item.feedUrl, name: item.feedName || item.artist || item.title, pic: item.pic || '' } : null;
   async function toggleFavorite(item, ev) {
     if (ev) ev.stopPropagation();
+    if (!item) return;
+    if (item.kind === 'radio') { toggleRadioSub(item); return; }
     try {
       const payload = playlistItemPayload(item);
       payload.savedAt = Math.floor(Date.now() / 1000);
@@ -3391,16 +3390,13 @@
     const tab = state.activeTab;
     if (tab === 'online') return state.onlineMode === 'search' ? state.search : state.boardTracks;
     if (tab === 'library') return (localView && localView.ready) ? localView.list : [];
-    if (tab === 'podcast') return state.podcastView === 'episodes' ? podcastEpisodesView() : [];
+    if (tab === 'podcast') return [];
     if (tab === 'radio') return visibleRadioList();
-    if (tab === 'mine') {
-      const list = currentMineList();
-      return state.mineId === 'podcast' ? list.filter((x) => x && x.kind === 'podcast') : list;
-    }
+    if (tab === 'mine') return state.mineId === 'podcast' ? (podcastSubs().length ? [] : podcastFavEpisodes()) : currentMineList();
     return [];
   }
   function firstVisiblePodcastFeed() {
-    if (state.activeTab === 'podcast' && state.podcastView !== 'episodes') {
+    if (state.activeTab === 'podcast') {
       const feeds = filteredPodcastList();
       return feeds.length ? feeds[0] : null;
     }
@@ -3524,6 +3520,7 @@
     if (bar) bar.style.display = (libraryCount > 0 || !state.readOnly) ? '' : 'none';
     const show = localDirs.length > 0 || (!localDirsReady && hadLocalDirs);
     if (dirWrap) dirWrap.style.display = show ? '' : 'none';
+    if (bar) bar.classList.toggle('no-seg', !show);
     const allLabel = tr('全部', 'All') + ' (' + libraryCount + ')';
     const label = localDir ? ((localDirCounts && localDirCounts[localDir]) ? localDir + ' (' + localDirCounts[localDir] + ')' : localDir) : allLabel;
     const opts = [['', allLabel], ...(localDirs.length ? [null] : []), ...localDirs.map((d) => [d, (localDirCounts && localDirCounts[d]) ? d + ' (' + localDirCounts[d] + ')' : d])];
@@ -3822,8 +3819,6 @@
     const more = $('btnLoadMore');
     more.disabled = false;
     more.textContent = tr('加载更多', 'Load more');
-    const search = $('btnSearch');
-    search.textContent = tr('搜索', 'Search');
     if (mode === 'board' && state.onlineMode !== 'board' && $('searchInput')) $('searchInput').value = '';
     state.onlineMode = mode;
     return onlineRequest = new AbortController();
@@ -3914,6 +3909,7 @@
       id: f.id || '', name: f.name || f.title, category: f.category || '', url: f.url, pic: f.pic || '',
     }));
   }
+  function podcastFavEpisodes() { return builtinPlaylistItems('podcast').filter((x) => x && x.kind === 'podcast' && x.url); }
   function isPodcastSubscribed(url) { return !!url && podcastSubs().some((f) => f.url === url); }
   function togglePodcastSub(f) {
     if (!f || !f.url) return false;
@@ -3921,10 +3917,10 @@
       const name = f.name || f.title || f.url;
       const added = toggleBuiltinPlaylist('podcast', { name, title: name, category: f.category || '', url: f.url, pic: f.pic || '' }, (x) => x.kind !== 'podcast' && x.url === f.url);
       loadFavoritesAndHistory();
-      renderPodcastNav();
-      if (state.podcastView !== 'episodes') renderPodcastFeedList();
+      renderQueue();
+      if (podcastRenderedKey) renderPodcastFeedList();
       renderAllHighlights();
-      showToast((added ? tr('已收藏：', 'Added to favorites: ') : tr('已取消收藏：', 'Removed from favorites: ')) + name);
+      showToast((added ? tr('已订阅：', 'Followed: ') : tr('已取消订阅：', 'Unfollowed: ')) + name);
       return true;
     } catch (err) { showToast(err.message, true); return false; }
   }
@@ -4066,12 +4062,12 @@
   function openTrackContextMenu(e, item, opts = {}) {
     if (!item) return;
     const isRadio = item.kind === 'radio', key = itemKey(item);
-    const isFav = isRadio ? isRadioSubscribed(item) : (item.kind === 'podcast' ? state.podEpKeys.has(key) : state.favKeys.has(key));
-    const favLabel = item.kind === 'podcast' ? tr('收藏节目', 'Favorite') : (isRadio ? tr('收藏电台', 'Favorite') : tr('收藏歌曲', 'Favorite'));
+    const isFav = isRadio ? isRadioSubscribed(item) : state.favKeys.has(key);
+    const favLabel = isRadio ? tr('收藏电台', 'Favorite') : tr('收藏', 'Favorite');
     const items = [['play', tr('立即播放', 'Play Now')]];
     if (!opts.inQueue && !isRadio) items.push(['next', tr('下一首播', 'Play Next')]);
     items.push(['fav', isFav ? tr('取消收藏', 'Unfavorite') : favLabel]);
-    items.push(['pl', tr('加入歌单', 'Playlist')]);
+    if (!isRadio) items.push(['pl', tr('加入歌单', 'Playlist')]);
     if (canDownloadTracks() && item.kind === 'online' && item.source && item.rid) items.push(['dl', tr('下载歌曲', 'Download')]);
     items.push(null, ['copy', tr('复制信息', 'Copy Info')], ['info', tr('曲目详情', 'Track Info')]);
     if (opts.onRemovePl) items.push(null, ['rm_pl', tr('移出歌单', 'Remove It'), true]);
@@ -4080,7 +4076,7 @@
     openRegionPopover({ x: e.clientX, y: e.clientY }, items, null, (act) => {
       if (act === 'play') opts.onPlay && opts.onPlay();
       else if (act === 'next') enqueueNext(item);
-      else if (act === 'fav') { if (isRadio) toggleRadioSub(item); else toggleFavorite(item); }
+      else if (act === 'fav') toggleFavorite(item);
       else if (act === 'pl') addTrackToPlaylistPrompt(item);
       else if (act === 'dl') enqueueDownloads([item]);
       else if (act === 'copy') copyText(item.artist ? (item.title + ' - ' + item.artist) : (item.title || item.file || ''));
@@ -4171,9 +4167,7 @@
     const bar = seg.closest('.bar');
     const barW = bar ? bar.clientWidth : 0;
     if (barW <= 0) return;
-    const btn = bar.querySelector('.btn');
-    const btnW = btn ? btn.offsetWidth : 0;
-    const maxSegW = barW - btnW - (btnW ? 20 : 10) - 160;
+    const maxSegW = barW - (window.innerWidth < 520 ? 64 : 180);
     const compact = window.innerWidth < 720;
     if (seg._expandedW == null || seg._compactMedia !== compact) {
       seg._compactMedia = compact;
@@ -4189,6 +4183,7 @@
     const dropsArr = Array.isArray(drops) ? drops : (drops ? [drops] : []);
     const hide = !dropsArr.length && items.length <= 1;
     seg.style.display = hide ? 'none' : '';
+    seg.closest('.bar')?.classList.toggle('no-seg', hide);
     if (hide) { seg.innerHTML = ''; seg._segSpec = null; seg._segSig = null; return; }
     const sig = items.map((x) => x[1]).join('\0') + '\x01' + dropsArr.map((d) => d.label).join('\0');
     const sameSig = seg._segSig === sig && seg._expandedW != null;
@@ -4312,7 +4307,6 @@
     state.podcastQuery = '';
     savePodcastSource(id);
     renderPodcastSources();
-    if (state.podcastView === 'episodes') return;
     if (!feedIsRemote('podcast', id)) { renderPodcastBoards(); void ensurePodcastFeedsLoaded(); return; }
     loadPodcastBoard('');
   }
@@ -4355,13 +4349,13 @@
   function securePic(url) {
     return (location.protocol === 'https:' && /^http:\/\//i.test(url || '')) ? 'https://' + url.slice(7) : (url || '');
   }
-  function podcastFeedRow(f, showBadge) {
+  function podcastFeedRow(f, badgeText) {
     const row = document.createElement('div');
     row.className = 'row';
     row.dataset.feedUrl = f.url || '';
     row.dataset.kind = 'podcast';
     const pic = resolvedPicUrl(securePic(f.pic));
-    const badge = showBadge ? trackBadge({ kind: 'podcast', source: f.source || state.podcastSourceFilter }) : '';
+    const badge = typeof badgeText === 'string' ? badgeText : (badgeText ? trackBadge({ kind: 'podcast', source: f.source || state.podcastSourceFilter }) : '');
     row.innerHTML =
       '<div class="row-art">' + (pic ? '<img loading="lazy" decoding="async" fetchpriority="low" alt="">' : coverFallbackSVG('podcast')) + '</div>' +
       '<div class="row-info"><div class="row-title"></div><div class="row-sub"></div></div>' +
@@ -4376,17 +4370,20 @@
     row.querySelector('.row-sub').textContent = f.category || tr('播客频道', 'Podcast channel');
     if (badge) row.querySelector('.tag').textContent = badge;
     const playBtn = row.querySelector('[data-act="play"]');
-    if (playBtn) playBtn.onclick = (e) => { e.stopPropagation(); enterPodcast(f, true); };
+    if (playBtn) playBtn.onclick = (e) => {
+      e.stopPropagation();
+      enterPodcast(f, false, row);
+    };
     row.tabIndex = 0;
-    row.onclick = () => enterPodcast(f);
+    row.onclick = () => enterPodcast(f, true, row);
     row.oncontextmenu = (e) => {
       e.preventDefault();
       const subbed = isPodcastSubscribed(f.url);
       openRegionPopover({ x: e.clientX, y: e.clientY }, [
         ['play', tr('立即播放', 'Play Now')],
-        ['fav', subbed ? tr('取消收藏', 'Unfavorite') : tr('收藏频道', 'Favorite')],
+        ['fav', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show')],
       ], null, (act) => {
-        if (act === 'play') enterPodcast(f, true);
+        if (act === 'play') enterPodcast(f, false, row);
         else if (act === 'fav') togglePodcastSub(f);
       }, true);
     };
@@ -4410,29 +4407,6 @@
     }
     list.forEach((f) => box.appendChild(podcastFeedRow(f)));
   }
-  function renderPodcastNav() {
-    const episodes = state.podcastView === 'episodes';
-    const src = episodes ? state.podcastSource : null;
-    if ($('podcastBrowse')) $('podcastBrowse').style.display = episodes ? 'none' : '';
-    document.body.classList.toggle('podcast-detail', state.activeTab === 'podcast' && episodes);
-    if ($('podcastHeaderTitle')) $('podcastHeaderTitle').textContent = src ? src.name : '';
-    const unheard = $('podcastUnheard');
-    if (unheard) {
-      const showUnheard = episodes && (state.podcastUnheardOnly || (state.podcastEpisodes.some(podcastEpisodePlayed) && state.podcastEpisodes.some((ep) => !podcastEpisodePlayed(ep))));
-      unheard.style.display = showUnheard ? '' : 'none';
-      unheard.classList.toggle('active', showUnheard && state.podcastUnheardOnly);
-    }
-    const fav = $('podcastFav');
-    if (fav) {
-      const canFav = !!(episodes && src);
-      const subbed = !!(canFav && isPodcastSubscribed(src.url));
-      fav.style.display = canFav ? '' : 'none';
-      fav.classList.toggle('active', subbed);
-      if (fav.firstElementChild) fav.firstElementChild.classList.toggle('ico-fill', subbed);
-      if (fav.lastElementChild) fav.lastElementChild.textContent = subbed ? tr('已收藏', 'Saved') : tr('收藏', 'Favorite');
-      fav.title = subbed ? tr('取消收藏频道', 'Remove channel from favorites') : tr('收藏频道', 'Favorite channel');
-    }
-  }
   function podcastEpisodeProgress(ep) {
     return state.progressMap[itemKey(ep)] || state.progressMap[ep.url];
   }
@@ -4440,30 +4414,19 @@
     const prog = podcastEpisodeProgress(ep);
     return !!(prog && prog.played);
   }
-  function podcastEpisodesView() {
-    return state.podcastUnheardOnly ? state.podcastEpisodes.filter((ep) => !podcastEpisodePlayed(ep)) : state.podcastEpisodes;
-  }
   function fmtPodcastDate(raw) {
     const d = new Date(raw || '');
     if (isNaN(d.getTime())) return '';
     return IS_ZH ? ((d.getMonth() + 1) + '月' + d.getDate() + '日') : d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
   }
-  function renderPodcastEpisodes() {
-    podcastRenderedKey = state.podcastSourceFilter + ':episodes';
-    renderPodcastNav();
-    const list = podcastEpisodesView();
-    const box = $('podcastList');
-    clearListLoading(box, true);
-    if (!list.length) { box.innerHTML = '<div class="empty">' + (state.podcastUnheardOnly ? tr('暂无未听节目', 'No unheard episodes') : tr('暂无节目', 'No episodes')) + '</div>'; return; }
-    box.innerHTML = '';
-    const frag = document.createDocumentFragment();
-    list.forEach((ep, i) => {
-      const prog = podcastEpisodeProgress(ep);
-      const tip = podcastEpisodePlayed(ep) ? tr('已听', 'Played') : ((prog && prog.position > 5) ? (tr('续播 ', 'Resume ') + fmtTime(prog.position)) : '');
-      ep._sub = [ep.artist, fmtPodcastDate(ep.pubDate), ep.duration, tip].filter(Boolean).join(' · ');
-      frag.appendChild(buildTrackRow(ep, i, list, ''));
-    });
-    box.appendChild(frag);
+  function podcastEpisodeSub(ep) {
+    const prog = podcastEpisodeProgress(ep);
+    const tip = podcastEpisodePlayed(ep) ? tr('已听', 'Played') : ((prog && prog.position > 5) ? (tr('续播 ', 'Resume ') + fmtTime(prog.position)) : '');
+    return [ep.artist, fmtPodcastDate(ep.pubDate), ep.duration, tip].filter(Boolean).join(' · ');
+  }
+  function queuePodcastFeed() {
+    const cur = currentTrack();
+    return podcastFeedOf(cur) || podcastFeedOf(state.queue.find((it) => it && it.kind === 'podcast' && it.feedUrl));
   }
   let podcastRequest = null, podcastBoardRequest = null, podcastSessionSeq = 0;
   function abortPodcastList() {
@@ -4479,74 +4442,56 @@
   function normalizePodcastFeed(f) {
     return { id: f.id || '', name: f.name || '', category: f.category || '', url: f.url || '', pic: f.pic || '', source: f.source || '', country: f.country || '' };
   }
-  let podcastFeedScroll = 0;
-  function animPodcast(cls) { const el = $('panel-podcast'); if (!el) return; el.classList.remove('panel-anim', 'slide-r', 'slide-l'); void el.offsetWidth; el.classList.add(cls); el.addEventListener('animationend', () => el.classList.remove('slide-r', 'slide-l'), { once: true }); }
-  function enterPodcast(feed, autoplay) {
-    if (state.activeTab !== 'podcast') switchTab('podcast');
-    if (state.podcastView !== 'episodes') podcastFeedScroll = window.scrollY;
-    const session = beginPodcastSession();
-    state.podcastView = 'episodes';
-    state.podcastSource = feed;
-    renderPodcastNav();
-    animPodcast('slide-r');
-    window.scrollTo(0, 0);
-    loadPodcastEpisodes(feed, autoplay, session);
+  function markPodcastLoading(feedUrl, rowEl) {
+    document.querySelectorAll('main .row.is-loading').forEach((r) => r.classList.remove('is-loading'));
+    if (rowEl) rowEl.classList.add('is-loading');
+    else if (feedUrl && typeof CSS !== 'undefined' && CSS.escape) {
+      document.querySelectorAll('main .row[data-feed-url="' + CSS.escape(feedUrl) + '"]').forEach((r) => r.classList.add('is-loading'));
+    }
   }
-  function leavePodcast() {
-    beginPodcastSession();
-    state.podcastView = 'feeds';
-    state.podcastSource = null;
-    state.podcastUnheardOnly = false;
-    if (podcastRequest) { podcastRequest.abort(); podcastRequest = null; }
-    renderPodcastNav();
-    renderPodcastBoards();
-    renderPodcastFeedList();
-    animPodcast('slide-l');
-    window.scrollTo(0, podcastFeedScroll);
+  function enterPodcast(feed, openQueue = true, rowEl = null) {
+    const cur = currentTrack();
+    if (cur && cur.kind === 'podcast' && cur.feedUrl && cur.feedUrl === feed.url && state.queue.length > 1 && state.queue.every((it) => it && it.kind === 'podcast' && it.feedUrl === feed.url)) {
+      if (openQueue) openSheet('queue');
+      else togglePlay();
+      return;
+    }
+    void loadPodcastEpisodes(feed, openQueue, rowEl);
   }
-  let bgPodcastLoading = 0;
-  async function loadPodcastEpisodes(feed, autoplay, session, enterPage = true) {
-    const reqSession = typeof session === 'number' ? session : podcastSessionSeq;
+  async function loadPodcastEpisodes(feed, openQueue = true, rowEl = null) {
     if (podcastRequest) podcastRequest.abort();
     const request = podcastRequest = new AbortController();
-    state.podcastEpisodes = [];
-    let handedOff = false;
-    if (enterPage) setListLoading($('podcastList'), true);
-    else { bgPodcastLoading++; setBuffering(true); }
+    markPodcastLoading(feed.url, rowEl);
     try {
       const data = await rpc('podcast', { url: feed.url, name: feed.name || '' }, request.signal, getApiTimeoutMs());
-      if (request !== podcastRequest || reqSession !== podcastSessionSeq || (enterPage && state.podcastView !== 'episodes')) return;
+      if (request !== podcastRequest) return;
       const podSrc = feed && feed.id === 'sub' ? 'my' : (state.podcastSourceFilter || (state.podcastSources && state.podcastSources[0]) || '');
       const podCountry = (podSrc && podSrc === feedRegionId('podcast')) ? (state.podcastCountry || 'cn') : '';
-      state.podcastEpisodes = (data.episodes || []).map((ep) => {
+      const eps = (data.episodes || []).map((ep) => {
         const direct = ep.directUrl || ep.audioUrl || '';
         const enc = direct ? b64url(direct) : '';
         return {
           key: ep.key || (enc ? 'podcast:' + enc : ''), title: ep.title, artist: ep.artist, duration: ep.duration, pubDate: ep.pubDate || '',
           pic: securePic(ep.pic || ''), url: ep.url || (enc ? '/net/' + enc : ''), directUrl: direct, kind: 'podcast',
-          source: ep.source || podSrc, country: ep.country || podCountry,
+          source: ep.source || podSrc, country: ep.country || podCountry, feedUrl: feed.url || '', feedName: feed.name || ep.artist || '',
         };
       });
-      if (!state.podcastEpisodes.length) {
+      if (!eps.length) {
         state.podcastList = state.podcastList.filter((f) => f.url !== feed.url);
         state.podcastFeeds = state.podcastFeeds.filter((f) => f.url !== feed.url);
-        if (enterPage) leavePodcast(); else if (state.activeTab === 'podcast') renderPodcastFeedList();
+        if (podcastRenderedKey) renderPodcastFeedList();
         showToast(tr('该播客暂无内容，已隐藏', 'No episodes — hidden')); return;
       }
-      if (enterPage) renderPodcastEpisodes();
-      if (autoplay) {
-        const list = enterPage ? podcastEpisodesView() : state.podcastEpisodes;
-        if (list.length) { handedOff = true; playFromList(list, pickPodcastResumeIndex(list)); }
-      }
+      podcastRequest = null;
+      markPodcastLoading();
+      state.podcastUnheardOnly = false;
+      playFromList(eps, pickPodcastResumeIndex(eps));
+      if (openQueue) openSheet('queue');
     } catch (err) {
-      if (request !== podcastRequest || reqSession !== podcastSessionSeq || (enterPage && state.podcastView !== 'episodes')) return;
-      if (enterPage) renderListError($('podcastList'), formatApiError(err, tr('节目加载', 'Episodes load')), true);
-      else showToast(formatApiError(err, tr('节目加载', 'Episodes load')), true);
+      if (request !== podcastRequest) return;
+      showToast(formatApiError(err, tr('节目加载', 'Episodes load')), true);
     } finally {
-      if (!enterPage) {
-        bgPodcastLoading = Math.max(0, bgPodcastLoading - 1);
-        if (bgPodcastLoading === 0 && !handedOff) setBuffering(false);
-      }
+      if (request === podcastRequest) { podcastRequest = null; markPodcastLoading(); }
     }
   }
   async function loadPodcastBoard(genre) {
@@ -4562,16 +4507,13 @@
     state.podcastQuery = '';
     state.podcastBoard = genre || '';
     state.podcastListMode = 'board';
-    state.podcastView = 'feeds';
-    state.podcastSource = null;
     renderPodcastBoards();
-    renderPodcastNav();
     state.podcastList = [];
     setListLoading($('podcastList'));
     const request = podcastBoardRequest = new AbortController();
     try {
       const data = await rpc('podcasts_boards', { country: state.podcastCountry || 'cn', genre: state.podcastBoard, limit: 50 }, request.signal, getApiTimeoutMs());
-      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc || state.podcastView !== 'feeds') return;
+      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc) return;
       if (Array.isArray(data.boards) && data.boards.length && (data.boards.length > 1 || state.podcastBoards.length <= 1)) {
         state.podcastBoards = data.boards;
         renderPodcastBoards();
@@ -4579,7 +4521,7 @@
       state.podcastList = (data.list || []).map(normalizePodcastFeed);
       renderPodcastFeedList();
     } catch (err) {
-      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc || state.podcastView !== 'feeds') return;
+      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc) return;
       renderListError($('podcastList'), formatApiError(err, tr('榜单加载', 'Chart load')), true);
     } finally {
       if (request === podcastBoardRequest) podcastBoardRequest = null;
@@ -4620,9 +4562,7 @@
     podcastHist.push(q);
     state.podcastQuery = q;
     state.podcastListMode = 'search';
-    state.podcastView = 'feeds';
-    state.podcastSource = null;
-    if (!hasPublic) { renderPodcastBoards(); renderPodcastNav(); renderPodcastFeedList(); return; }
+    if (!hasPublic) { renderPodcastBoards(); renderPodcastFeedList(); return; }
     const session = beginPodcastSession();
     if (!feedIsRemote('podcast', state.podcastSourceFilter)) {
       state.podcastSourceFilter = remoteId;
@@ -4632,12 +4572,11 @@
     const activeSrc = state.podcastSourceFilter;
     state.podcastList = [];
     renderPodcastBoards();
-    renderPodcastNav();
     setListLoading($('podcastList'));
     const request = podcastBoardRequest = new AbortController();
     try {
       const data = await rpc('podcast_resolve', { country: state.podcastCountry || 'cn', input: q, limit: 15 }, request.signal, getApiTimeoutMs());
-      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc || state.podcastView !== 'feeds') return;
+      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc) return;
       const incomplete = extractIncompleteSources(data);
       state.podcastList = (data.list || []).map(normalizePodcastFeed);
       renderPodcastBoards();
@@ -4654,7 +4593,7 @@
         renderPartialBanner($('podcastList'), tr('部分来源未完成（' + incomplete.join('、') + '），当前结果可正常播放', 'Partial results (incomplete: ' + incomplete.join(', ') + '); playable now'), () => searchPodcasts(q));
       }
     } catch (err) {
-      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc || state.podcastView !== 'feeds') return;
+      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc) return;
       renderListError($('podcastList'), formatApiError(err, tr('搜索', 'Search')), true);
     }
   }
@@ -4854,8 +4793,6 @@
   let radioBoardRequest = null, radioSessionSeq = 0;
   function abortRadioList() {
     if (radioBoardRequest) { radioBoardRequest.abort(); radioBoardRequest = null; }
-    const btn = $('btnDiscoverRadio');
-    if (btn) btn.textContent = tr('搜索', 'Search');
   }
   function beginRadioSession() {
     abortRadioList();
@@ -4953,8 +4890,6 @@
     if ($('radioMeta')) $('radioMeta').textContent = tr('搜索中...', 'Searching...');
     setListLoading($('radioList'));
     const request = radioBoardRequest = new AbortController();
-    const btn = $('btnDiscoverRadio');
-    if (btn) btn.textContent = tr('搜索中', 'Searching');
     try {
       const data = await rpc('radio_resolve', { country: state.radioCountry || '', input: q, lang: IS_ZH ? 'zh' : 'en' }, request.signal, getApiTimeoutMs());
       if (session !== radioSessionSeq || request !== radioBoardRequest || state.radioSourceFilter !== regionId || state.radioListMode !== 'search') return;
@@ -4981,7 +4916,7 @@
   const isBuiltinMineId = (id) => isBuiltinPlaylist(id) || id === 'hist';
   function currentMineList() {
     if (state.mineId === 'hist') return state.history;
-    if (state.mineId === 'podcast') return builtinPlaylistItems('podcast');
+    if (state.mineId === 'podcast') return [...podcastSubs(), ...podcastFavEpisodes()];
     if (state.mineId === 'radio') return radioSubs();
     const pl = state.playlists.find((p) => p.id === state.mineId);
     return pl ? (pl.items || []) : [];
@@ -4996,7 +4931,7 @@
       rid: item.rid || '', pic: item.pic || '', url: item.url,
       file: item.kind === 'library' ? item.file : undefined,
     };
-    for (const k of ['country', 'directUrl', 'rawUrl', 'category', 'codec', 'bitrate', 'tags']) if (item[k]) out[k] = item[k];
+    for (const k of ['country', 'directUrl', 'rawUrl', 'category', 'codec', 'bitrate', 'tags', 'feedUrl', 'feedName', 'pubDate']) if (item[k]) out[k] = item[k];
     return out;
   }
   function openPlaylistModal(mode, payload) {
@@ -5099,18 +5034,26 @@
   function mineBuiltinEnabled(id) {
     return (id !== 'podcast' || hasSource('podcast')) && (id !== 'radio' || hasSource('radio'));
   }
+  function mineBuiltinCount(id) {
+    if (id === 'hist') return state.history.length;
+    if (id === 'podcast') return podcastSubs().length + podcastFavEpisodes().length;
+    if (id === 'radio') return radioSubs().length;
+    return builtinPlaylistItems(id).length;
+  }
   function resolveMineDefaultMode() {
     const saved = loadMineTab();
-    const countOf = (id) => id === 'hist' ? state.history.length : builtinPlaylistItems(id).length;
-    if (mineBuiltinEnabled(saved) && countOf(saved) > 0) return saved;
-    for (const id of ['hist', 'fav', 'podcast', 'radio']) { if (mineBuiltinEnabled(id) && countOf(id) > 0) return id; }
+    if (mineBuiltinEnabled(saved) && mineBuiltinCount(saved) > 0) return saved;
+    for (const id of ['hist', 'fav', 'podcast', 'radio']) { if (mineBuiltinEnabled(id) && mineBuiltinCount(id) > 0) return id; }
     return 'hist';
   }
   const syncMineArrows = arrowsFor('mineTabs', 'mineTabsLeft', 'mineTabsRight');
   function renderMineTabs() {
     const bar = $('mineTabs');
     if (!bar) return;
-    if (!mineBuiltinEnabled(state.mineId)) state.mineId = 'hist';
+    const podN = podcastSubs().length + podcastFavEpisodes().length, radioN = radioSubs().length;
+    if (!mineBuiltinEnabled(state.mineId) || (state.mineId === 'podcast' && !podN) || (state.mineId === 'radio' && !radioN)) {
+      state.mineId = 'hist'; saveMineTab('hist');
+    }
     const prevScroll = bar.scrollLeft;
     bar.innerHTML = '';
     const addSeg = (label, active, onClick) => {
@@ -5119,13 +5062,11 @@
       bar.appendChild(b);
     };
     const pick = (id) => { mineTabUserPicked = true; state.mineId = id; saveMineTab(id); renderFavOrHist(); };
-    const builtins = [
-      ['hist', tr('最近播放', 'Recent'), 0],
-      ['fav', tr('音乐收藏', 'Music'), builtinPlaylistItems('fav').length],
-      ['podcast', tr('播客收藏', 'Podcast'), builtinPlaylistItems('podcast').length],
-      ['radio', tr('电台收藏', 'Radio'), builtinPlaylistItems('radio').length],
-    ].filter(([id]) => mineBuiltinEnabled(id));
-    builtins.forEach(([id, label, n]) => addSeg(label + (n ? ' (' + n + ')' : ''), state.mineId === id, () => pick(id)));
+    const addBuiltin = (id, label, n) => addSeg(label + (n ? ' (' + n + ')' : ''), state.mineId === id, () => pick(id));
+    addBuiltin('hist', tr('最近播放', 'Recent'), 0);
+    addBuiltin('fav', tr('音乐收藏', 'Music'), builtinPlaylistItems('fav').length);
+    if (mineBuiltinEnabled('podcast') && podN > 0) addBuiltin('podcast', tr('播客收藏', 'Podcast'), podN);
+    if (mineBuiltinEnabled('radio') && radioN > 0) addBuiltin('radio', tr('电台收藏', 'Radio'), radioN);
     state.playlists.filter((pl) => !isBuiltinPlaylist(pl.id)).forEach((pl) => {
       const n = (pl.items || []).length;
       addSeg(pl.name + (n ? ' (' + n + ')' : ''), state.mineId === pl.id, () => pick(pl.id));
@@ -5156,22 +5097,22 @@
   }
 
   function addTrackToPlaylistPrompt(item) {
-    if (item) openPlaylistModal('add', item);
+    if (item && item.kind !== 'radio') openPlaylistModal('add', item);
   }
 
   function renderFavOrHist() {
+    renderMineTabs();
     const list = currentMineList();
     const isPod = state.mineId === 'podcast';
     const isRadio = state.mineId === 'radio';
-    const podEps = isPod ? list.filter((x) => x && x.kind === 'podcast') : [];
+    const isHist = state.mineId === 'hist';
     setActionVisible('btnDownloadMine', downloadableTracks(list).length > 0, canDownloadTracks() && !isPod && !isRadio);
-    renderMineTabs();
     const box = $('favList');
     if (!list.length) {
       const emptyMap = {
         fav: tr('暂无音乐收藏，在播放条或播放页点击爱心即可收藏', 'No favorite music yet'),
-        podcasts: tr('暂无播客收藏，在播客页或播放条点击爱心即可收藏', 'No favorite podcasts yet'),
-        radios: tr('暂无电台收藏，在播放条或播放页点击爱心即可收藏', 'No favorite radio stations yet'),
+        podcast: tr('暂无播客收藏，订阅频道或收藏单集后会显示在这里', 'No podcasts yet — follow a show or favorite an episode'),
+        radio: tr('暂无电台收藏，在播放条或播放页点击爱心即可收藏', 'No favorite radio stations yet'),
         hist: tr('暂无最近播放记录', 'No recent plays'),
       };
       box.innerHTML = '<div class="empty">' + (emptyMap[state.mineId] || tr('歌单为空，在正在播放页点「加入歌单」即可添加曲目', 'Playlist is empty — add tracks from Now Playing')) + '</div>';
@@ -5179,27 +5120,27 @@
     }
     box.innerHTML = '';
     if (isPod) {
+      const podEps = podcastFavEpisodes();
       const frag = document.createDocumentFragment();
-      let epIdx = 0;
-      list.forEach((it) => {
-        if (it && it.kind === 'podcast') {
-          it._sub = [it.artist, it.duration].filter(Boolean).join(' · ') || tr('播客', 'Podcast');
-          frag.appendChild(buildTrackRow(it, epIdx++, podEps, trackBadge(it)));
-        } else if (it && it.url) {
-          frag.appendChild(podcastFeedRow({ id: it.id || '', name: it.name || it.title, category: it.category || '', url: it.url, pic: it.pic || '' }, true));
-        }
+      podcastSubs().forEach((it) => { if (it && it.url) frag.appendChild(podcastFeedRow(it, tr('订阅', 'Show'))); });
+      podEps.forEach((it, i) => {
+        it._sub = podcastEpisodeSub(it);
+        frag.appendChild(buildTrackRow(it, i, podEps, trackBadge(it)));
       });
       box.appendChild(frag);
       return;
     }
     const rmOpts = { removeFromPlaylistId: isBuiltinMineId(state.mineId) ? '' : state.mineId };
+    const histMusic = isHist ? list.filter((x) => x && x.kind !== 'radio' && x.kind !== 'podcast') : null;
     const frag = document.createDocumentFragment();
     list.forEach((it, i) => {
       it._sub = it.kind === 'radio'
         ? [it.category, [it.codec, it.bitrate ? (it.bitrate + 'k') : ''].filter(Boolean).join(' '), it.tags].filter(Boolean).join(' · ')
         : ([it.artist, it.album, it.duration].filter(Boolean).join(' · ') || it.kind);
       const badge = trackBadge(it);
-      frag.appendChild(buildTrackRow(it, i, list, badge, rmOpts));
+      const playList = isHist ? (it.kind === 'podcast' || it.kind === 'radio' ? [it] : histMusic) : list;
+      const playIdx = isHist ? (it.kind === 'podcast' || it.kind === 'radio' ? 0 : histMusic.indexOf(it)) : i;
+      frag.appendChild(buildTrackRow(it, playIdx, playList, badge, rmOpts));
     });
     box.appendChild(frag);
   }
@@ -5217,15 +5158,15 @@
     const cur = currentTrack();
     const isRadio = !!(cur && cur.kind === 'radio');
     const key = cur ? itemKey(cur) : '';
-    const isOn = isRadio
-      ? isRadioSubscribed(cur)
-      : !!(cur && (cur.kind === 'podcast' ? state.podEpKeys.has(key) : state.favKeys.has(key)));
+    const isOn = isRadio ? isRadioSubscribed(cur) : !!(cur && state.favKeys.has(key));
     [$('sheetFav'), $('btnDockFav')].forEach((btn) => {
       if (!btn) return;
+      btn.style.display = '';
       btn.classList.toggle('fav-on', isOn);
       if (btn.firstElementChild) btn.firstElementChild.classList.toggle('ico-fill', isOn);
       btn.title = isOn ? tr('取消收藏', 'Remove from favorites') : tr('收藏', 'Favorite');
     });
+    if ($('sheetAddPl')) $('sheetAddPl').style.display = isRadio ? 'none' : '';
     const canWrite = canDownloadTracks();
     const canDl = !!(canWrite && cur && cur.kind === 'online' && cur.source && cur.rid);
     const canDel = !!(canWrite && cur && cur.kind === 'library' && cur.file);
@@ -5349,6 +5290,8 @@
     $('sheetTabQueue').textContent = tr('队列', 'Queue') + ' (' + total + ')';
     syncSheetFav();
     if (!queueVisible()) return;
+    const podFeed = total ? queuePodcastFeed() : null;
+    if (!podFeed) state.podcastUnheardOnly = false;
     const qBar = $('queueBar');
     if (qBar) {
       if (!total && qBar.contains(document.activeElement)) {
@@ -5358,6 +5301,20 @@
       qBar.style.display = total ? '' : 'none';
     }
     if (total) {
+      const unheard = $('podcastUnheard');
+      if (unheard) {
+        const showUnheard = !!podFeed && (state.podcastUnheardOnly || (state.queue.some((it) => it && it.kind === 'podcast' && podcastEpisodePlayed(it)) && state.queue.some((it) => it && it.kind === 'podcast' && !podcastEpisodePlayed(it))));
+        unheard.style.display = showUnheard ? '' : 'none';
+        unheard.classList.toggle('active', showUnheard && state.podcastUnheardOnly);
+      }
+      const fav = $('podcastFav');
+      if (fav) {
+        const subbed = !!(podFeed && isPodcastSubscribed(podFeed.url));
+        fav.style.display = podFeed ? '' : 'none';
+        fav.classList.toggle('active', subbed);
+        fav.textContent = subbed ? tr('已订', 'Followed') : tr('订阅', 'Follow');
+        fav.title = subbed ? tr('取消订阅频道', 'Unfollow show') : tr('订阅频道', 'Follow show');
+      }
       setActionVisible('btnDownloadQueue', canDownloadTracks() && state.queue.some((it) => it && it.kind === 'online' && it.source && it.rid));
       const sum = $('queueSummary');
       if (sum) {
@@ -5378,12 +5335,22 @@
       body.innerHTML = '<div class="empty">' + tr('播放队列为空，点击任意曲目即可加入', 'Queue is empty — pick any track to play') + '</div>';
       return;
     }
+    const applyUnheardFilter = () => {
+      const hidePlayed = !!(podFeed && state.podcastUnheardOnly);
+      for (let i = 0; i < body.children.length; i++) {
+        const it = state.queue[i];
+        body.children[i].style.display = (hidePlayed && i !== state.current && it && it.kind === 'podcast' && podcastEpisodePlayed(it)) ? 'none' : '';
+      }
+    };
     if (renderedQueueVersion === queueVersion && body.children.length === total) {
       if (renderedQueueCurrent !== state.current) {
-        setQueueRowPlaying(body.children[renderedQueueCurrent], false);
+        const prevRow = body.children[renderedQueueCurrent], prevItem = state.queue[renderedQueueCurrent];
+        if (prevRow && prevItem && prevItem.kind === 'podcast') prevRow.querySelector('.row-sub').textContent = podcastEpisodeSub(prevItem);
+        setQueueRowPlaying(prevRow, false);
         setQueueRowPlaying(body.children[state.current], true);
         renderedQueueCurrent = state.current;
       }
+      applyUnheardFilter();
       return;
     }
     clearQueueDrag();
@@ -5415,11 +5382,12 @@
         '<button class="icon-btn" type="button" data-act="rm" title="' + tr('移出队列', 'Remove') + '">' + ico('close', 15, 'ico-sm') + '</button>';
       if (picSrc) row.querySelector('.row-art img').src = picSrc;
       row.querySelector('.row-title').textContent = item.title;
-      row.querySelector('.row-sub').textContent = item.artist || (item.kind === 'radio' ? tr('网络电台', 'Radio') : tr('曲库', 'Library'));
+      row.querySelector('.row-sub').textContent = item.kind === 'podcast' ? podcastEpisodeSub(item) : (item.artist || (item.kind === 'radio' ? tr('网络电台', 'Radio') : tr('曲库', 'Library')));
       row.querySelector('.tag').textContent = badge;
       frag.appendChild(row);
     }
     body.appendChild(frag);
+    applyUnheardFilter();
   }
 
   const queueBodyEl = $('queueBody'), queueBoxEl = queueBodyEl.parentElement;
@@ -5500,7 +5468,7 @@
     const probeX = box.left + box.width / 2;
     const probeY = Math.min(box.bottom - 2, Math.max(box.top + 2, e.clientY));
     let hit = queueIndexAt(document.elementFromPoint(probeX, probeY)) || queueIndexAt(document.elementFromPoint(probeX, Math.max(box.top + 2, probeY - 6)));
-    if (!hit) hit = queueIndexAt(e.clientY <= box.top + 12 ? queueBodyEl.firstElementChild : queueBodyEl.lastElementChild);
+    if (!hit) { const vis = [...queueBodyEl.children].filter((r) => r.style.display !== 'none'); hit = queueIndexAt(e.clientY <= box.top + 12 ? vis[0] : vis[vis.length - 1]); }
     if (dragGhost) {
       const y = Math.min(box.bottom - dragGhostH * 0.75, Math.max(box.top - dragGhostH * 0.25, e.clientY - dragGrabOffsetY));
       dragGhost.style.transform = 'translate3d(0,' + (y - dragGhostBaseY) + 'px,0) scale(1.01)';
@@ -5558,11 +5526,12 @@
   }, true);
 
   function renderPlayingRows() {
-    const cur = currentTrack(), url = cur && cur.url;
-    const matching = url && typeof CSS !== 'undefined' && CSS.escape
-      ? ', main .row[data-url="' + CSS.escape(url) + '"]' : url ? ', main .row[data-url]' : '';
+    const cur = currentTrack(), url = cur && cur.url, feedUrl = cur && cur.kind === 'podcast' ? cur.feedUrl : '';
+    const esc = (s) => (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(s) : '';
+    const matching = (url ? (esc(url) ? ', main .row[data-url="' + esc(url) + '"]' : ', main .row[data-url]') : '')
+      + (feedUrl ? (esc(feedUrl) ? ', main .row[data-feed-url="' + esc(feedUrl) + '"]' : ', main .row[data-feed-url]') : '');
     document.querySelectorAll('main .row.playing' + matching).forEach((row) => {
-      const on = !!url && row.dataset.url === url;
+      const on = (!!url && row.dataset.url === url) || (!!feedUrl && row.dataset.feedUrl === feedUrl);
       if (row.classList.contains('playing') !== on) setQueueRowPlaying(row, on);
     });
   }
@@ -5894,7 +5863,6 @@
     defs.forEach(([id, name]) => {
       const existing = out.find((p) => p.id === id);
       if (!existing) out.push({ id, name, items: [], updatedAt: 0 });
-      else if (id === 'podcast' && existing.name === '播客订阅') existing.name = name;
     });
     return out;
   }
@@ -6349,7 +6317,7 @@
   async function ensurePodcastFeedsLoaded() {
     if (!hasSource('podcast')) return;
     if (!podcastFeedsLoaded && !podcastFeedPromise) {
-      if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter) && state.podcastView !== 'episodes') {
+      if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter)) {
         setListLoading($('podcastList'));
       }
       podcastFeedPromise = rpc('podcasts', undefined, undefined, getApiTimeoutMs()).then((d) => {
@@ -6360,7 +6328,7 @@
     }
     try {
       await podcastFeedPromise;
-      if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter) && state.podcastView !== 'episodes') {
+      if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter)) {
         if (podcastRenderedKey !== state.podcastSourceFilter + ':feeds') {
           renderPodcastBoards();
           renderPodcastFeedList();
@@ -6369,7 +6337,7 @@
         }
       }
     } catch (err) {
-      if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter) && state.podcastView !== 'episodes') {
+      if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter)) {
         renderListError($('podcastList'), formatApiError(err, tr('精选播客加载', 'Featured podcasts load')), true);
       }
     }
@@ -6379,8 +6347,7 @@
     const data = loadPersonal();
     state.history = data.history;
     state.playlists = data.playlists;
-    state.favKeys = new Set(builtinPlaylistItems('fav').map(itemKey));
-    state.podEpKeys = new Set(builtinPlaylistItems('podcast').filter((x) => x && x.kind === 'podcast').map(itemKey));
+    state.favKeys = new Set([...builtinPlaylistItems('fav'), ...podcastFavEpisodes()].map(itemKey));
     state.progressMap = data.progress;
     if (!isBuiltinMineId(state.mineId) && !state.playlists.some((p) => p.id === state.mineId)) {
       mineTabUserPicked = false;
@@ -6550,16 +6517,16 @@
     else if (typeof wideSheetMql.addListener === 'function') wideSheetMql.addListener(onWideSheetChange);
   }
   const closeSheet = () => closeOverlay($('sheetBackdrop'));
-  (() => {
-    const top = document.querySelector('#sheetBackdrop .sheet-top'), card = document.querySelector('#sheetBackdrop .sheet');
+  document.querySelectorAll('.sheet-backdrop').forEach((box) => {
+    const top = box.querySelector('.sheet-top'), card = box.querySelector('.sheet');
     if (!top || !card) return;
     let y0 = null, dy = 0;
     top.addEventListener('touchstart', (e) => { if (e.touches.length === 1) { y0 = e.touches[0].clientY; dy = 0; } }, { passive: true });
     top.addEventListener('touchmove', (e) => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); if (dy > 4) { card.style.transition = 'none'; card.style.transform = 'translateY(' + dy + 'px)'; } }, { passive: true });
-    const end = () => { if (y0 === null) return; const close = dy > 64; y0 = null; dy = 0; card.style.transition = ''; card.style.transform = ''; if (close) closeSheet(); };
+    const end = () => { if (y0 === null) return; const close = dy > 64; y0 = null; dy = 0; card.style.transition = ''; card.style.transform = ''; if (close) closeOverlay(box); };
     top.addEventListener('touchend', end, { passive: true });
     top.addEventListener('touchcancel', end, { passive: true });
-  })();
+  });
   const openNowPlayingFromBar = () => {
     const bigImg = $('bigCoverImg');
     const hasCover = !!(bigImg && bigImg.classList.contains('show') && !(bigImg.complete && bigImg.naturalWidth === 0));
@@ -6573,7 +6540,7 @@
   });
   $('btnLyric').onclick = () => openSheet($('sheetBackdrop').classList.contains('open') && $('sheetNP').classList.contains('is-lyric') ? 'np' : 'lyric');
   $('btnQueue').onclick = () => openSheet('queue');
-  const toggleCurrentFav = () => { const cur = currentTrack(); if (!cur) return; if (cur.kind === 'radio') toggleRadioSub(cur); else toggleFavorite(cur); };
+  const toggleCurrentFav = () => { const cur = currentTrack(); if (cur) toggleFavorite(cur); };
   $('sheetFav').onclick = toggleCurrentFav;
   if ($('btnDockFav')) $('btnDockFav').onclick = toggleCurrentFav;
   $('sheetTabNP').onclick = () => openSheet('np');
@@ -6878,8 +6845,6 @@
     renderBoardTabs();
     updateLoadMore();
     setListLoading($('onlineList'));
-    const btn = $('btnSearch');
-    btn.textContent = tr('搜索中', 'Searching');
     try {
       const data = await rpc('search', { q, source: src || '', limit: 20 }, request.signal, getApiTimeoutMs());
       if (request !== onlineRequest) return;
@@ -6907,14 +6872,8 @@
     searchPodcasts($('podcastDiscoverInput').value);
   });
 
-  $('podcastHeaderBack').onclick = leavePodcast;
-  $('podcastHeaderBack').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); leavePodcast(); } };
-  $('podcastUnheard').onclick = () => {
-    state.podcastUnheardOnly = !state.podcastUnheardOnly;
-    renderPodcastNav();
-    renderPodcastEpisodes();
-  };
-  $('podcastFav').onclick = () => { if (state.podcastSource) togglePodcastSub(state.podcastSource); };
+  $('podcastUnheard').onclick = () => { state.podcastUnheardOnly = !state.podcastUnheardOnly; renderQueue(); };
+  $('podcastFav').onclick = () => { const f = queuePodcastFeed(); if (f) togglePodcastSub(f); };
   bindHScroll($('podcastBoardTabs'), syncPodcastArrows);
   $('podcastBoardLeft').onclick = () => $('podcastBoardTabs').scrollBy({ left: -240, behavior: 'smooth' });
   $('podcastBoardRight').onclick = () => $('podcastBoardTabs').scrollBy({ left: 240, behavior: 'smooth' });
@@ -6959,7 +6918,7 @@
         return;
       }
       const feed = firstVisiblePodcastFeed();
-      if (feed) { loadPodcastEpisodes(feed, true, beginPodcastSession(), false); return; }
+      if (feed) { enterPodcast(feed, false); return; }
       showToast(tr('暂无可播放内容', 'Nothing to play'));
       if (pending()) pausePlayback();
       return;
@@ -7385,7 +7344,6 @@
     const t = e.target || {};
     if (e.key === 'Escape') {
       if (closeTopOverlay()) { e.preventDefault(); return; }
-      if (state.activeTab === 'podcast' && state.podcastView === 'episodes') { leavePodcast(); e.preventDefault(); return; }
       const exits = {
         online: () => state.onlineMode !== 'board' && ($('searchInput').value = '', showCurrentBoard(), true),
         library: () => $('localFilter')?.value && ($('localFilter').value = '', refreshLocal(), true),
@@ -7429,8 +7387,22 @@
       if (target) { e.preventDefault(); switchTab(target); }
     } else if (e.key === '/' && !sheetOpen) {
       const el = $({ online: 'searchInput', library: 'localFilter', podcast: 'podcastDiscoverInput', radio: 'radioFilter' }[state.activeTab]);
-      if (el && el.offsetParent !== null) { e.preventDefault(); el.focus(); ({ online: searchHist, podcast: podcastHist, radio: radioHist }[state.activeTab]?.show()); }
+      const bar = el && el.closest('.bar');
+      if (el && bar && bar.offsetParent !== null) { e.preventDefault(); bar.classList.add('search-open'); el.focus(); ({ online: searchHist, podcast: podcastHist, radio: radioHist }[state.activeTab]?.show()); }
     }
+  });
+
+  // 窄屏自动收起搜索框，点击放大镜展开整行；有输入时自动保持展开。
+  document.querySelectorAll('.bar').forEach((bar) => {
+    const input = bar.querySelector('input');
+    if (!input) return;
+    const trig = Object.assign(document.createElement('button'), { type: 'button', className: 'bar-search-trig', innerHTML: '<svg aria-hidden="true" class="ico" width="17" height="17"><use href="#i-search"/></svg>' });
+    const cancel = Object.assign(document.createElement('button'), { type: 'button', className: 'bar-search-cancel', textContent: tr('取消', 'Cancel') });
+    trig.setAttribute('aria-label', tr('搜索', 'Search'));
+    trig.onclick = () => { bar.classList.add('search-open'); input.focus(); ({ online: searchHist, podcast: podcastHist, radio: radioHist }[state.activeTab]?.show()); };
+    cancel.onclick = () => { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); bar.classList.remove('search-open'); input.blur(); };
+    input.addEventListener('input', () => { if (input.value) bar.classList.add('search-open'); });
+    bar.append(trig, cancel);
   });
 
   // 中文输入法回车选词不应触发搜索；发现与播客清空输入框自动退出搜索。
@@ -7470,12 +7442,7 @@
       else playPrev();
     }, { passive: true });
   }
-  const sheetTop = document.querySelector('.sheet-top');
-  if (sheetTop) {
-    let sy = 0;
-    sheetTop.addEventListener('touchstart', (e) => { if (e.touches.length) sy = e.touches[0].clientY; }, { passive: true });
-    sheetTop.addEventListener('touchend', (e) => { if (sy && e.changedTouches.length && e.changedTouches[0].clientY - sy > 65) closeSheet(); sy = 0; }, { passive: true });
-  }
+
   if ($('boardScrollLeft')) $('boardScrollLeft').onclick = () => { $('boardTabs').scrollBy({ left: -280, behavior: 'smooth' }); };
   if ($('boardScrollRight')) $('boardScrollRight').onclick = () => { $('boardTabs').scrollBy({ left: 280, behavior: 'smooth' }); };
   window.addEventListener('resize', () => { closeRegionPopover(); syncBoardArrows(); syncPodcastArrows(); syncRadioArrows(); syncMineArrows(); }, { passive: true });
