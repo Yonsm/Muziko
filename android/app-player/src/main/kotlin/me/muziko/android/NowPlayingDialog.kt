@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
+import android.transition.Fade
+import android.transition.TransitionManager
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -68,7 +70,7 @@ class NowPlayingDialog(
     private var lastMetaSig = ""
     private var lastPlayBtnKey = ""
     private val renderSigs = HashMap<String, String>()
-    private var dismissing = false
+    private lateinit var bodyFrame: FrameLayout
 
     private inline fun ifChanged(key: String, sig: String, block: () -> Unit) {
         if (renderSigs[key] != sig) {
@@ -192,20 +194,17 @@ class NowPlayingDialog(
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setContentView(buildRootView())
-        switchPanel(activePanel)
+        switchPanel(activePanel, animate = false)
     }
 
     override fun show() {
-        dismissing = false
-        window?.setWindowAnimations(0)
+        window?.setWindowAnimations(android.R.style.Animation_InputMethod)
         window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         window?.setDimAmount(0.32f)
         super.show()
         uiHandler.removeCallbacks(sleepTick)
         if (engine.sleepTimerMinutes > 0) uiHandler.post(sleepTick)
-        ctx.animateDialogEnter(rootView) {
-            if (isShowing && !dismissing) focusActivePanel()
-        }
+        rootView.post { if (isShowing) focusActivePanel() }
     }
 
     private fun clearQueueDrag() {
@@ -225,22 +224,15 @@ class NowPlayingDialog(
 
     fun dismissImmediate() {
         stopEffects()
-        dismissing = false
-        if (::rootView.isInitialized) rootView.animate().cancel()
-        if (isShowing) super.dismiss()
+        if (isShowing) {
+            window?.setWindowAnimations(0)
+            super.dismiss()
+        }
     }
 
     override fun dismiss() {
         stopEffects()
-        if (dismissing || !isShowing) {
-            super.dismiss()
-            return
-        }
-        dismissing = true
-        ctx.animateDialogExit(rootView) {
-            dismissing = false
-            if (isShowing) super.dismiss()
-        }
+        super.dismiss()
     }
 
     fun refreshTheme() {
@@ -250,7 +242,6 @@ class NowPlayingDialog(
     }
 
     fun onConfigChanged(themeChanged: Boolean) {
-        if (dismissing) return
         val key = ctx.resources.configuration.let { (it.screenWidthDp shl 16) or it.screenHeightDp }
         if (key == layoutKey) { if (themeChanged) refreshTheme() else refresh(); return }
         layoutKey = key; if (hasSplitLyrics) showLyricsInCover = false
@@ -259,7 +250,7 @@ class NowPlayingDialog(
         lastMetaSig = ""; lastPlayBtnKey = ""; lastScrolledLyricIdx = -1; renderSigs.clear()
         rootView.animate().cancel()
         setContentView(buildRootView())
-        switchPanel(activePanel)
+        switchPanel(activePanel, animate = false)
     }
 
     private fun buildRootView(): View {
@@ -300,7 +291,7 @@ class NowPlayingDialog(
         rootView.addView(topBar)
 
         // 中间切换容器
-        val bodyFrame = FrameLayout(ctx)
+        bodyFrame = FrameLayout(ctx)
         nowPlayingPanel = buildNowPlayingPanel()
         queuePanel = buildQueuePanel()
         bodyFrame.addView(nowPlayingPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -991,11 +982,19 @@ class NowPlayingDialog(
 
     private fun focusActivePanel() = (if (activePanel == 0) playPauseBtn else if (engine.queue.isNotEmpty()) queueList else tabQueueBtn).requestFocus()
 
-    private fun switchPanel(idx: Int) {
+    private fun switchPanel(idx: Int, animate: Boolean = true) {
         clearQueueDrag()
         val clamped = if (idx == 1) 1 else 0
+        val changed = clamped != activePanel
         val focusInHidden = (clamped == 0 && queuePanel.hasFocus()) || (clamped == 1 && nowPlayingPanel.hasFocus())
         activePanel = clamped
+        if (animate && changed && ::bodyFrame.isInitialized) {
+            TransitionManager.beginDelayedTransition(bodyFrame, Fade().apply {
+                duration = 160L
+                addTarget(nowPlayingPanel)
+                addTarget(queuePanel)
+            })
+        }
         nowPlayingPanel.visibility = if (clamped == 0) View.VISIBLE else View.GONE
         queuePanel.visibility = if (clamped == 1) View.VISIBLE else View.GONE
         if (clamped == 0 && (hasSplitLyrics || showLyricsInCover)) lastScrolledLyricIdx = engine.activeLyricIndex()
