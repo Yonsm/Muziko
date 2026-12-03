@@ -169,7 +169,10 @@ public final class PlaybackManager: ObservableObject {
     private var isAudioSessionInterrupted: Bool = false
     /// 中断开始前是否处于用户希望播放的状态（含慢取链、缓冲与自动切歌中）
     private var shouldResumeAfterInterruption: Bool = false
-    private var audioSessionCategoryConfigured: Bool = false
+    #if os(iOS) || os(tvOS)
+    private let audioSessionQueue = DispatchQueue(label: "me.muziko.audio-session", qos: .userInitiated)
+    private var audioSessionActive: Bool = false
+    #endif
     private let artworkCache: NSCache<NSString, MPMediaItemArtwork> = {
         let c = NSCache<NSString, MPMediaItemArtwork>()
         c.countLimit = 24
@@ -389,7 +392,10 @@ public final class PlaybackManager: ObservableObject {
         persistQueue()
         updateNowPlayingInfo()
         #if os(iOS) || os(tvOS)
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        audioSessionActive = false
+        audioSessionQueue.async {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
         #endif
     }
 
@@ -1032,27 +1038,35 @@ public final class PlaybackManager: ObservableObject {
 
     private func configureAudioSessionCategory() {
         #if os(iOS) || os(tvOS)
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.setCategory(.playback, mode: .default, options: [])
-            audioSessionCategoryConfigured = true
-        } catch {
-            audioSessionCategoryConfigured = false
+        audioSessionQueue.async {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
         }
         #endif
     }
 
     private func activateAudioSessionIfNeeded() -> Bool {
         #if os(iOS) || os(tvOS)
-        if !audioSessionCategoryConfigured {
-            configureAudioSessionCategory()
+        guard !audioSessionActive else { return true }
+        audioSessionActive = true
+        audioSessionQueue.async { [weak self] in
+            let session = AVAudioSession.sharedInstance()
+            do {
+                try session.setCategory(.playback, mode: .default, options: [])
+                try session.setActive(true)
+            } catch {
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.audioSessionActive = false
+                    if self.userWantsToPlay {
+                        self.userWantsToPlay = false
+                        self.isBuffering = false
+                        self.player.pause()
+                        self.updateNowPlayingInfo()
+                    }
+                }
+            }
         }
-        do {
-            try AVAudioSession.sharedInstance().setActive(true)
-            return true
-        } catch {
-            return false
-        }
+        return true
         #else
         return true
         #endif
@@ -1077,6 +1091,7 @@ public final class PlaybackManager: ObservableObject {
                 switch type {
                 case .began:
                     // 记录中断前用户意图（含慢取链/缓冲/自动切歌中），但暂停输出且取消在途取链
+                    self.audioSessionActive = false
                     self.isAudioSessionInterrupted = true
                     self.shouldResumeAfterInterruption = self.userWantsToPlay
                     self.resolveTask?.cancel()
@@ -1122,7 +1137,7 @@ public final class PlaybackManager: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                self.audioSessionCategoryConfigured = false
+                self.audioSessionActive = false
                 self.configureAudioSessionCategory()
                 if self.canStartPlaybackNow {
                     _ = self.activateAudioSessionIfNeeded()
