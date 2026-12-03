@@ -678,33 +678,10 @@ namespace Muziko {
                     header_actions.append (btn_dl);
                 }
 
-                var active_pl = mine_page.active_playlist ();
-                if (active_pl != null) {
-                    var btn_pl = new Gtk.MenuButton ();
-                    btn_pl.label = "歌单";
-                    btn_pl.add_css_class ("mz-btn-soft");
-                    var pop = new Gtk.Popover ();
-                    var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
-                    box.margin_top = 6; box.margin_bottom = 6; box.margin_start = 6; box.margin_end = 6;
-                    var b_new = new Gtk.Button.with_label ("新建歌单");
-                    b_new.add_css_class ("mz-btn-soft");
-                    b_new.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_playlist (pl_id)); });
-                    var b_ren = new Gtk.Button.with_label ("重新命名");
-                    b_ren.add_css_class ("mz-btn-soft");
-                    b_ren.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_rename (this, controller, active_pl); });
-                    var b_del = new Gtk.Button.with_label ("删除歌单");
-                    b_del.add_css_class ("mz-btn-soft");
-                    b_del.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_delete (this, controller, active_pl); });
-                    box.append (b_new); box.append (b_ren); box.append (b_del);
-                    pop.child = box;
-                    btn_pl.popover = pop;
-                    header_actions.append (btn_pl);
-                } else {
-                    var btn_pl = new Gtk.Button.with_label ("+ 歌单");
-                    btn_pl.add_css_class ("mz-btn-soft");
-                    btn_pl.clicked.connect (() => PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_playlist (pl_id)));
-                    header_actions.append (btn_pl);
-                }
+                var btn_pl = new Gtk.Button.with_label ("+ 歌单");
+                btn_pl.add_css_class ("mz-btn-soft");
+                btn_pl.clicked.connect (() => PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_playlist (pl_id)));
+                header_actions.append (btn_pl);
 
                 var btn_settings = new Gtk.Button.with_label ("设置");
                 btn_settings.add_css_class ("mz-btn-soft");

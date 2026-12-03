@@ -365,8 +365,7 @@ namespace Muziko {
             for (uint i = 0; i < countries.length; i++) {
                 var cid = countries[i].id;
                 var cname = (cid.length == 0 || cid.up () == "CN" || cid.up () == "HK" || cid.up () == "MO" || cid.up () == "TW") ? region_display_name (cid, true) : countries[i].name;
-                var b = new Gtk.Button.with_label (cname);
-                b.add_css_class ("flat");
+                var b = TrackRow.make_menu_btn (cname, false, null, cid);
                 if (cid == controller.user_store.radio_country) b.add_css_class ("accent");
                 b.clicked.connect (() => {
                     region_pop.popdown ();

@@ -209,8 +209,7 @@ namespace Muziko {
             for (uint i = 0; i < regions.length; i++) {
                 string cid = regions[i];
                 string cname = region_display_name (cid, false);
-                var b = new Gtk.Button.with_label (cname);
-                b.add_css_class ("flat");
+                var b = TrackRow.make_menu_btn (cname, false, null, cid);
                 if (cid == controller.user_store.podcast_country) b.add_css_class ("accent");
                 b.clicked.connect (() => {
                     region_pop.popdown ();
@@ -465,10 +464,10 @@ namespace Muziko {
                     pop.closed.connect (() => pop.unparent ());
                     var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
                     box.margin_top = 6; box.margin_bottom = 6; box.margin_start = 6; box.margin_end = 6;
-                    var b_play = TrackRow.make_menu_btn ("立即播放");
+                    var b_play = TrackRow.make_menu_btn ("立即播放", false, "mz-play-symbolic");
                     b_play.clicked.connect (() => { pop.popdown (); open_feed (feed_menu, false); });
                     bool subbed = controller.user_store.is_podcast_subscribed (feed_menu.url);
-                    var b_sub = TrackRow.make_menu_btn (subbed ? "取消订阅" : "订阅频道");
+                    var b_sub = TrackRow.make_menu_btn (subbed ? "取消订阅" : "订阅频道", false, subbed ? "mz-heart-fill-symbolic" : "mz-heart-symbolic");
                     b_sub.clicked.connect (() => {
                         pop.popdown ();
                         bool added = controller.user_store.toggle_podcast_sub (feed_menu);

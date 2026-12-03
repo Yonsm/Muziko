@@ -27,6 +27,7 @@ namespace Muziko {
 
             tabs_bar = new ChipsBar (true, true);
             tabs_bar.item_selected.connect (on_chip_clicked);
+            tabs_bar.item_secondary_clicked.connect (on_chip_secondary_clicked);
             append (tabs_bar);
 
             var card = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
@@ -172,6 +173,28 @@ namespace Muziko {
                 active_playlist_id = id.substring (3);
                 refresh ();
             }
+        }
+
+        private void on_chip_secondary_clicked (string id, Gtk.Widget anchor) {
+            if (!id.has_prefix ("pl:")) return;
+            string pid = id.substring (3);
+            PlaylistInfo? pl = null;
+            var pls = controller.user_store.playlists;
+            for (int i = 0; i < pls.length; i++) if (pls[i].id == pid) { pl = pls[i]; break; }
+            if (pl == null) return;
+            var win = get_root () as Gtk.Window;
+            var pop = new Gtk.Popover ();
+            pop.set_parent (anchor);
+            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
+            box.margin_top = 6; box.margin_bottom = 6; box.margin_start = 6; box.margin_end = 6;
+            var b_ren = TrackRow.make_menu_btn ("重新命名", false, "document-edit-symbolic");
+            b_ren.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_rename (win, controller, pl); });
+            var b_del = TrackRow.make_menu_btn ("删除歌单", true, "mz-trash-symbolic");
+            b_del.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_delete (win, controller, pl); });
+            box.append (b_ren); box.append (b_del);
+            pop.child = box;
+            pop.closed.connect (() => pop.unparent ());
+            pop.popup ();
         }
 
         private void render_list () {

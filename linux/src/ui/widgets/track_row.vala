@@ -116,13 +116,76 @@ namespace Muziko {
             add_controller (right_click);
         }
 
-        public static Gtk.Button make_menu_btn (string label, bool danger = false) {
-            var b = new Gtk.Button.with_label (label);
+        private static HashTable<string, string>? flag_cache = null;
+
+        public static string? region_flag_if_renderable (string code, Gtk.Widget ref_widget) {
+            var c = code.strip ().up ();
+            if (c.length != 2) return null;
+            unichar c0 = c[0], c1 = c[1];
+            if (c0 < 'A' || c0 > 'Z' || c1 < 'A' || c1 > 'Z') return null;
+            if (flag_cache == null) flag_cache = new HashTable<string, string> (str_hash, str_equal);
+            if (flag_cache.contains (c)) {
+                var cached = flag_cache.lookup (c);
+                return cached.length > 0 ? cached : null;
+            }
+            var sb = new StringBuilder ();
+            sb.append_unichar ((unichar) (0x1F1E6 + (c0 - 'A')));
+            sb.append_unichar ((unichar) (0x1F1E6 + (c1 - 'A')));
+            string flag = sb.str;
+            bool ok = false;
+            var surf = new Cairo.ImageSurface (Cairo.Format.ARGB32, 16, 16);
+            var cr = new Cairo.Context (surf);
+            var layout = ref_widget.create_pango_layout (flag);
+            layout.set_font_description (Pango.FontDescription.from_string ("Sans 11"));
+            Pango.cairo_show_layout (cr, layout);
+            surf.flush ();
+            unowned uint8[] data = surf.get_data ();
+            int colored = 0;
+            for (int i = 0; i + 3 < data.length; i += 4) {
+                uint8 b = data[i], g = data[i + 1], r = data[i + 2], a = data[i + 3];
+                if (a > 20 && ((r > g ? r - g : g - r) > 15 || (g > b ? g - b : b - g) > 15)) {
+                    if (++colored >= 4) { ok = true; break; }
+                }
+            }
+            flag_cache.insert (c, ok ? flag : "");
+            return ok ? flag : null;
+        }
+
+        public static Gtk.Button make_menu_btn (string label, bool danger = false, string? icon_name = null, string? flag_code = null) {
+            var b = new Gtk.Button ();
             b.add_css_class ("flat");
             b.halign = Gtk.Align.FILL;
-            var lbl = b.get_child () as Gtk.Label;
-            if (lbl != null) lbl.xalign = 0.0f;
             if (danger) b.add_css_class ("destructive-action");
+            if (icon_name != null || flag_code != null) {
+                var box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+                if (flag_code != null) {
+                    string? flag = region_flag_if_renderable (flag_code, b);
+                    if (flag != null) {
+                        var fl = new Gtk.Label (flag);
+                        fl.width_request = 18;
+                        box.append (fl);
+                    } else {
+                        var img = new Gtk.Image.from_icon_name ("mz-globe-symbolic");
+                        img.pixel_size = 14;
+                        img.width_request = 18;
+                        box.append (img);
+                    }
+                } else {
+                    var img = new Gtk.Image.from_icon_name (icon_name);
+                    img.pixel_size = 14;
+                    img.width_request = 18;
+                    box.append (img);
+                }
+                var lbl = new Gtk.Label (label);
+                lbl.xalign = 0.0f;
+                lbl.hexpand = true;
+                box.append (lbl);
+                b.child = box;
+            } else {
+                var lbl = new Gtk.Label (label);
+                lbl.xalign = 0.0f;
+                b.child = lbl;
+            }
             return b;
         }
 
@@ -147,21 +210,21 @@ namespace Muziko {
             box.margin_top = 6; box.margin_bottom = 6; box.margin_start = 6; box.margin_end = 6;
             var parent_win = anchor.get_root () as Gtk.Window;
 
-            var b_play = make_menu_btn ("立即播放");
+            var b_play = make_menu_btn ("立即播放", false, "mz-play-symbolic");
             b_play.clicked.connect (() => { pop.popdown (); on_play (); });
             box.append (b_play);
             if (on_remove_queue == null && track.kind != "radio") {
-                var b_next = make_menu_btn ("下一首播");
+                var b_next = make_menu_btn ("下一首播", false, "mz-plus-symbolic");
                 b_next.clicked.connect (() => { pop.popdown (); controller.enqueue_next (track.copy ()); });
                 box.append (b_next);
             }
             bool fav = controller.is_track_favorite (track);
-            string fav_label = track.kind == "radio" ? "收藏电台" : "收藏";
-            var b_fav = make_menu_btn (fav ? "取消收藏" : fav_label);
+            string fav_label = track.kind == "radio" ? "收藏电台" : "加入收藏";
+            var b_fav = make_menu_btn (fav ? "取消收藏" : fav_label, false, fav ? "mz-heart-fill-symbolic" : "mz-heart-symbolic");
             b_fav.clicked.connect (() => { pop.popdown (); controller.toggle_favorite (track.copy ()); });
             box.append (b_fav);
             if (track.kind != "radio" && (on_add_playlist != null || parent_win != null)) {
-                var b_pl = make_menu_btn ("加入歌单");
+                var b_pl = make_menu_btn ("加入歌单", false, "mz-playlist-add-symbolic");
                 b_pl.clicked.connect (() => {
                     pop.popdown ();
                     if (on_add_playlist != null) on_add_playlist ();
@@ -170,7 +233,7 @@ namespace Muziko {
                 box.append (b_pl);
             }
             if (controller.library_enabled && track.is_downloadable ()) {
-                var b_dl = make_menu_btn ("下载歌曲");
+                var b_dl = make_menu_btn ("下载歌曲", false, "mz-download-symbolic");
                 b_dl.clicked.connect (() => {
                     pop.popdown ();
                     var dl_list = new GenericArray<TrackItem> ();
@@ -180,28 +243,28 @@ namespace Muziko {
                 box.append (b_dl);
             }
             box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-            var b_copy = make_menu_btn ("复制信息");
+            var b_copy = make_menu_btn ("复制信息", false, "edit-copy-symbolic");
             b_copy.clicked.connect (() => {
                 pop.popdown ();
                 copy_text (anchor, track.artist.length > 0 ? @"$(track.title) - $(track.artist)" : track.title, controller);
             });
             box.append (b_copy);
-            var b_info = make_menu_btn ("曲目详情");
+            var b_info = make_menu_btn ("曲目详情", false, "dialog-information-symbolic");
             b_info.clicked.connect (() => { pop.popdown (); show_track_info_dialog (parent_win, track, controller); });
             box.append (b_info);
             if (on_remove_queue != null) {
                 box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                var b_rm = make_menu_btn ("移出队列", true);
+                var b_rm = make_menu_btn ("移出队列", true, "mz-trash-symbolic");
                 b_rm.clicked.connect (() => { pop.popdown (); on_remove_queue (); });
                 box.append (b_rm);
             } else if (on_remove_pl != null) {
                 box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                var b_rm = make_menu_btn ("移出歌单", true);
+                var b_rm = make_menu_btn ("移出歌单", true, "mz-trash-symbolic");
                 b_rm.clicked.connect (() => { pop.popdown (); on_remove_pl (); });
                 box.append (b_rm);
             } else if (controller.library_enabled && track.kind == "library" && track.local_file ().length > 0) {
                 box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                var b_del = make_menu_btn ("从曲库删除", true);
+                var b_del = make_menu_btn ("从曲库删除", true, "mz-trash-symbolic");
                 b_del.clicked.connect (() => { pop.popdown (); controller.delete_local_requested (track.copy ()); });
                 box.append (b_del);
             }
