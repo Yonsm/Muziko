@@ -129,6 +129,21 @@ std::string radio_country_label(const std::string& code,
   return code;
 }
 
+float chip_width(const std::wstring& label) {
+  return (std::min)(150.0f, static_cast<float>(label.size()) * 13.0f + 24.0f);
+}
+
+template <typename Chip>
+int hit_test_chip(const std::vector<Chip>& chips, float scroll_x, float dip_x) {
+  float cx = 18.0f - scroll_x;
+  for (size_t i = 0; i < chips.size(); ++i) {
+    float cw = chip_width(chips[i].label);
+    if (dip_x >= cx && dip_x <= cx + cw) return static_cast<int>(i);
+    cx += cw + 8.0f;
+  }
+  return -1;
+}
+
 }  // namespace
 
 MainWindow::MainWindow()
@@ -795,7 +810,7 @@ const std::vector<MainWindow::ChipItem>& MainWindow::get_chips() {
 std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
   std::vector<ChipItem> chips;
   auto menu_pt = [this](float dip_x) {
-    POINT pt{static_cast<LONG>(dip_x * d2d_.dpi() / 96.0f), static_cast<LONG>(84.0f * d2d_.dpi() / 96.0f)};
+    POINT pt{static_cast<LONG>(dip_x * d2d_.dpi() / 96.0f), static_cast<LONG>(88.0f * d2d_.dpi() / 96.0f)};
     ClientToScreen(hwnd_, &pt);
     return pt;
   };
@@ -1017,7 +1032,7 @@ void MainWindow::on_paint() {
       draw_top_btn(sec_right, 64.0f, L"会员", false, true, has_vip);
       dl_right = sec_right - 64.0f - 8.0f;
     } else if (active_tab_ == MainTab::Mine) {
-      draw_top_btn(sec_right, 82.0f, active_playlist_id_.empty() ? L"新建歌单" : L"歌单 ▾", false);
+      draw_top_btn(sec_right, 82.0f, L"新建歌单", false);
       dl_right = sec_right - 82.0f - 8.0f;
     }
     bool can_batch_dl = summary_.can_write_library() &&
@@ -1037,7 +1052,7 @@ void MainWindow::on_paint() {
   dc->PushAxisAlignedClip(D2D1::RectF(18.0f, 52.0f, w - 18.0f, 84.0f), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
   if (overlay_ == OverlayMode::None) {
     for (const auto& chip : get_chips()) {
-      float cw = std::min(150.0f, static_cast<float>(chip.label.size()) * 13.0f + 24.0f);
+      float cw = chip_width(chip.label);
       if (cx + cw >= 18.0f && cx <= w - 18.0f) {
         D2D1_RECT_F rc{cx, 54.0f, cx + cw, 82.0f};
         brush->SetColor(chip.selected ? theme_.accent_soft : theme_.surface);
@@ -1365,37 +1380,18 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
       return;
     }
     if (dip_x >= sec_right - 82.0f && dip_x <= sec_right && active_tab_ == MainTab::Mine) {
-      if (active_playlist_id_.empty()) {
-        on_command(kCmdNewPlaylist);
-      } else {
-        HMENU menu = CreatePopupMenu();
-        AppendMenuW(menu, MF_STRING, kCmdNewPlaylist, L"新建歌单...");
-        AppendMenuW(menu, MF_STRING, kCmdRenamePlaylist, L"重新命名...");
-        AppendMenuW(menu, MF_STRING, kCmdDeletePlaylist, L"删除歌单...");
-        POINT pt{static_cast<LONG>(dip_x * d2d_.dpi() / 96.0f),
-                 static_cast<LONG>(44.0f * d2d_.dpi() / 96.0f)};
-        ClientToScreen(hwnd_, &pt);
-        int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
-        DestroyMenu(menu);
-        if (cmd > 0) on_command(static_cast<WORD>(cmd));
-      }
+      on_command(kCmdNewPlaylist);
       return;
     }
   }
 
   // 芯片栏点击（与 on_paint 共享缓存的 get_chips）
   if (overlay_ == OverlayMode::None && dip_y >= 54.0f && dip_y <= 82.0f && dip_x >= 18.0f && dip_x <= w - 18.0f) {
-    float cx = 18.0f - chip_scroll_x_;
-    for (const auto& chip : get_chips()) {
-      float cw = std::min(150.0f, static_cast<float>(chip.label.size()) * 13.0f + 24.0f);
-      if (dip_x >= cx && dip_x <= cx + cw) {
-        if (chip.on_click) {
-          auto fn = chip.on_click;
-          fn(dip_x);
-        }
-        return;
-      }
-      cx += cw + 8.0f;
+    const auto& chips = get_chips();
+    int idx = hit_test_chip(chips, chip_scroll_x_, dip_x);
+    if (idx >= 0) {
+      if (auto fn = chips[static_cast<size_t>(idx)].on_click) fn(dip_x);
+      return;
     }
   }
 
@@ -1651,6 +1647,37 @@ void MainWindow::show_track_info(const TrackItem& t) {
 
 void MainWindow::on_rbutton_up(float dip_x, float dip_y) {
   if (overlay_ == OverlayMode::Lyrics) return;
+  if (overlay_ == OverlayMode::None && active_tab_ == MainTab::Mine && dip_y >= 54.0f && dip_y <= 82.0f && dip_x >= 18.0f && dip_x <= d2d_.dip_width() - 18.0f) {
+    const auto& chips = get_chips();
+    int hit = hit_test_chip(chips, chip_scroll_x_, dip_x);
+    if (hit >= 0) {
+      size_t idx = static_cast<size_t>(hit);
+      size_t pl_start = chips.size() >= user_store_.playlists.size() ? chips.size() - user_store_.playlists.size() : chips.size();
+      if (idx >= pl_start) {
+        std::string prev_pl_id = active_playlist_id_;
+        size_t pl_idx = idx - pl_start;
+        size_t prev_cnt = user_store_.playlists.size();
+        std::string prev_name = user_store_.playlists[pl_idx].name;
+        active_playlist_id_ = user_store_.playlists[pl_idx].id;
+        HMENU menu = CreatePopupMenu();
+        AppendMenuW(menu, MF_STRING, kCmdRenamePlaylist, L"重新命名");
+        AppendMenuW(menu, MF_STRING, kCmdDeletePlaylist, L"删除歌单");
+        POINT pt{}; GetCursorPos(&pt);
+        SetForegroundWindow(hwnd_);
+        int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
+        DestroyMenu(menu);
+        if (cmd > 0) {
+          on_command(static_cast<WORD>(cmd));
+          bool committed = (cmd == kCmdDeletePlaylist && user_store_.playlists.size() != prev_cnt) ||
+                           (cmd == kCmdRenamePlaylist && pl_idx < user_store_.playlists.size() && user_store_.playlists[pl_idx].name != prev_name);
+          if (!committed) active_playlist_id_ = std::move(prev_pl_id);
+        } else {
+          active_playlist_id_ = std::move(prev_pl_id);
+        }
+      }
+      return;
+    }
+  }
   auto lhit = list_.hit_test(dip_x, dip_y);
   if (lhit.index < 0 || lhit.index >= static_cast<int>(list_.items().size())) return;
   const TrackItem t = list_.items()[static_cast<size_t>(lhit.index)];
@@ -1676,7 +1703,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y) {
   }
   bool is_radio = (t.kind == "radio");
   bool fav = is_radio ? user_store_.is_radio_subscribed(t.canonical_key(), t.url) : user_store_.is_favorite(t.canonical_key());
-  const wchar_t* fav_label = is_radio ? L"收藏电台" : L"收藏";
+  const wchar_t* fav_label = is_radio ? L"收藏电台" : L"加入收藏";
   AppendMenuW(menu, MF_STRING, 1, L"立即播放");
   if (overlay_ != OverlayMode::Queue && !is_radio) AppendMenuW(menu, MF_STRING, 2, L"下一首播");
   AppendMenuW(menu, MF_STRING, 3, fav ? L"取消收藏" : fav_label);
