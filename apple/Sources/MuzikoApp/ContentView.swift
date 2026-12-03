@@ -35,6 +35,25 @@ public enum MuzikoTab: String, Identifiable, Hashable, CaseIterable {
     }
 }
 
+extension AppState {
+    var activeTabs: [MuzikoTab] {
+        var out: [MuzikoTab] = [.library]
+        for src in features.sources {
+            switch src {
+            case "online":
+                if features.online && !features.onlineSources.isEmpty && !out.contains(.online) { out.append(.online) }
+            case "radio":
+                if features.radio && !out.contains(.radio) { out.append(.radio) }
+            case "podcast":
+                if features.podcast && !out.contains(.podcast) { out.append(.podcast) }
+            default: break
+            }
+        }
+        out.append(.mine)
+        return out
+    }
+}
+
 /// Apple 全系原生自适应主界面：
 /// - macOS / iPadOS / iOS：统一原生主界面壳（MainShellView，宽屏单条合一 Dock，窄屏上下双条 Dock）
 /// - tvOS：原生 TabView + 遥控器焦点导航 + 悬浮迷你播放条
@@ -60,22 +79,7 @@ public struct ContentView: View {
         _selectedTab = State(initialValue: MuzikoTab(rawValue: savedRaw) ?? .library)
     }
 
-    private var activeTabs: [MuzikoTab] {
-        var out: [MuzikoTab] = [.library]
-        for src in state.features.sources {
-            switch src {
-            case "online":
-                if state.features.online && !state.features.onlineSources.isEmpty && !out.contains(.online) { out.append(.online) }
-            case "radio":
-                if state.features.radio && !out.contains(.radio) { out.append(.radio) }
-            case "podcast":
-                if state.features.podcast && !out.contains(.podcast) { out.append(.podcast) }
-            default: break
-            }
-        }
-        out.append(.mine)
-        return out
-    }
+    private var activeTabs: [MuzikoTab] { state.activeTabs }
 
     public var body: some View {
         ZStack(alignment: .bottom) {
