@@ -6826,9 +6826,9 @@
         ['Shift+←/→', tr('快退 / 快进', 'Seek - / +')],
         ['Ctrl/⌘+↑↓ / M', tr('音量 / 静音', 'Volume / Mute')],
         ['L / Q', tr('歌词 / 队列', 'Lyrics / Queue')],
+        ['F / I', tr('收藏 / 曲目信息', 'Favorite / Info')],
+        ['1–5 / /', tr('切页 / 聚焦搜索', 'Tabs / Search')],
         ['Esc', tr('关闭 / 返回', 'Close / Back')],
-        ['F', tr('收藏曲目', 'Favorite')],
-        ['/', tr('聚焦搜索', 'Search')],
       ];
       $('aboutKeyList').innerHTML = keys.map(([k, v]) =>
         '<div class="about-kv"><span>' + htmlText(v) + '</span><b>' + htmlText(k) + '</b></div>').join('');
@@ -7418,10 +7418,15 @@
     else if (e.key === 'ArrowRight') { e.preventDefault(); playNext(false); }
     else if ((e.key === 'm' || e.key === 'M') && !IS_IOS) { setVolumeUI(audio.volume > 0 ? 0 : lastNonZeroVol); }
     else if (e.key === 'f' || e.key === 'F') { toggleCurrentFav(); }
+    else if (e.key === 'i' || e.key === 'I') { const cur = currentTrack(); if (cur) openTrackInfo(cur); }
     else if ((e.key === 'r' || e.key === 'R') && !sheetOpen) { e.preventDefault(); refreshCurrentTab(); }
     else if (e.key === 'l' || e.key === 'L' || e.key === 'q' || e.key === 'Q') {
       const wantQ = e.key === 'q' || e.key === 'Q', inQ = $('sheetTabQueue').classList.contains('active');
       if (sheetOpen && inQ === wantQ) closeSheet(); else openSheet(wantQ ? 'queue' : 'lyric');
+    } else if (e.key >= '1' && e.key <= '5' && !sheetOpen) {
+      const btns = [...document.querySelectorAll('.tab-btn')].filter((b) => b.offsetParent !== null);
+      const target = btns[Number(e.key) - 1]?.dataset?.tab;
+      if (target) { e.preventDefault(); switchTab(target); }
     } else if (e.key === '/' && !sheetOpen) {
       const el = $({ online: 'searchInput', library: 'localFilter', podcast: 'podcastDiscoverInput', radio: 'radioFilter' }[state.activeTab]);
       if (el && el.offsetParent !== null) { e.preventDefault(); el.focus(); ({ online: searchHist, podcast: podcastHist, radio: radioHist }[state.activeTab]?.show()); }
