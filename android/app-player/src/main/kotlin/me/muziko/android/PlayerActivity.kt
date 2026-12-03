@@ -218,6 +218,9 @@ class PlayerActivity : Activity() {
     private lateinit var searchCancelBtn: TextView
     private var expandedSearchTab: String? = null
     private var hasSearchLeftCapsule: Boolean = false
+    private var searchLeftEstW: Int = 0
+    private var searchHintIcon: android.graphics.drawable.Drawable? = null
+    private var searchHintIconShown: Boolean = false
     private var activeDropdown: PopupWindow? = null
     private var searchHistoryPopupOpen = false
     private var pendingMusicDirPick = false
@@ -2139,6 +2142,8 @@ class PlayerActivity : Activity() {
         searchActionBtn.setTextColor(th.accentFg)
         searchActionBtn.background = focusableBg(th.accent, dp(15), th.text)
         searchExpandBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.SEARCH, th.text2, dp(16)))
+        searchHintIcon = MuzikoIcons.drawable(MuzikoIcons.Kind.SEARCH, th.text3, dp(15))
+        if (searchHintIconShown) searchEt.setCompoundDrawablesWithIntrinsicBounds(null, null, searchHintIcon, null)
         searchExpandBtn.background = focusableBorderBg(th.card, th.line, dp(15), th.accent)
         searchCancelBtn.setTextColor(th.text2)
         searchCancelBtn.background = focusableBg(Color.TRANSPARENT, dp(11), th.accent)
@@ -2522,19 +2527,27 @@ class PlayerActivity : Activity() {
     private fun syncSearchBarChrome() {
         if (!::searchEt.isInitialized) return
         val hasText = searchEt.text?.isNotEmpty() == true
-        val narrow = !isTv && resources.configuration.screenWidthDp < 520 && hasSearchLeftCapsule
-        val open = !narrow || expandedSearchTab == activeTab || hasText
-        searchLeftSlot.visibility = if (hasSearchLeftCapsule && (!narrow || !open)) View.VISIBLE else View.GONE
+        val barW = searchBarBox.width.takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - dp(28))
+        val maxSegW = (barW - dp(60)).coerceAtLeast(0)
+        val avail = if (hasSearchLeftCapsule) barW - searchLeftEstW.coerceAtMost(maxSegW) - dp(8) else barW
+        val compactSearch = !isTv && hasSearchLeftCapsule && avail < dp(156)
+        val open = !compactSearch || expandedSearchTab == activeTab || hasText
+        searchLeftSlot.visibility = if (hasSearchLeftCapsule && (!compactSearch || !open)) View.VISIBLE else View.GONE
         (searchLeftSlot.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
-            val wantW = if (narrow && !open) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
-            val wantWt = if (narrow && !open) 1f else 0f
+            val wantW = if (compactSearch && !open) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
+            val wantWt = if (compactSearch && !open) 1f else 0f
             if (lp.width != wantW || lp.weight != wantWt) { lp.width = wantW; lp.weight = wantWt; searchLeftSlot.layoutParams = lp }
         }
-        searchExpandBtn.visibility = if (narrow && !open) View.VISIBLE else View.GONE
+        searchExpandBtn.visibility = if (compactSearch && !open) View.VISIBLE else View.GONE
         searchEt.visibility = if (open) View.VISIBLE else View.GONE
+        val wantHintIcon = open && !hasText
+        if (wantHintIcon != searchHintIconShown) {
+            searchHintIconShown = wantHintIcon
+            searchEt.setCompoundDrawablesWithIntrinsicBounds(null, null, if (wantHintIcon) searchHintIcon else null, null)
+        }
         searchClearBtn.visibility = if (open && hasText) View.VISIBLE else View.GONE
         searchActionBtn.visibility = if (open && hasText) View.VISIBLE else View.GONE
-        searchCancelBtn.visibility = if (narrow && open) View.VISIBLE else View.GONE
+        searchCancelBtn.visibility = if (compactSearch && open) View.VISIBLE else View.GONE
     }
 
     private fun syncSearchInputForTab(tab: String) {
@@ -2687,6 +2700,7 @@ class PlayerActivity : Activity() {
         trackListView.alpha = 1f
         searchBarBox.visibility = if (isMine) View.GONE else View.VISIBLE
         hasSearchLeftCapsule = false
+        searchLeftEstW = 0
         searchLeftSlot.removeAllViews()
         searchLeftSlot.visibility = View.GONE
         chipsScroll.visibility = View.VISIBLE
@@ -2738,25 +2752,19 @@ class PlayerActivity : Activity() {
         chipsScroll.visibility = View.GONE
         if (features.onlineSources.size > 1) {
             val entries = listOf("" to tr("全部", "All")) + features.onlineSources.map { it to shortSourceLabel(it) }
-            val collapse = shouldCollapsePlainSources(entries.map { it.second }, emptyList())
+            searchLeftEstW = estimateSearchLeftWidth(entries.map { it.second }, emptyList())
             val applyOnline: (String) -> Unit = { id ->
                 selectedSource = id
                 runIo { userStore.setOnlineSource(id) }
                 if (onlineSearchMode) performSearch() else keepOrLoadFirstBoardForSource()
             }
             renderSearchLeftCapsule { host ->
-                if (collapse) {
-                    val curLabel = entries.firstOrNull { it.first == selectedSource }?.second ?: entries.first().second
-                    addSourceBtn(host, curLabel, active = false, compact = true, hasChevron = true) { anchor ->
-                        showSelectPopupMenu(anchor, entries, selectedSource, applyOnline)
-                    }
-                } else {
-                    for ((id, label) in entries) {
-                        addSourceBtn(host, label, selectedSource == id, compact = true) { applyOnline(id) }
-                    }
+                for ((id, label) in entries) {
+                    addSourceBtn(host, label, selectedSource == id, compact = true) { applyOnline(id) }
                 }
             }
         } else {
+            searchLeftEstW = 0
             searchLeftSlot.removeAllViews()
             searchLeftSlot.visibility = View.GONE
         }
@@ -2898,6 +2906,7 @@ class PlayerActivity : Activity() {
         val totalCount = if (localTotal > 0) localTotal else localTracks.size
         val curDirLabel = if (selectedLocalDir.isEmpty()) tr("全部", "All") else selectedLocalDir.take(10)
         if (dirs.isNotEmpty() || (!localDirsLoaded && lastHasLocalDirs)) {
+            searchLeftEstW = estimateSearchLeftWidth(emptyList(), listOf(curDirLabel))
             val host = prepareSearchLeftCapsule()
             addSourceBtn(host, curDirLabel, active = false, compact = true, hasChevron = true, enabled = dirs.isNotEmpty()) { anchor ->
                 if (dirs.isEmpty()) return@addSourceBtn
@@ -2922,6 +2931,8 @@ class PlayerActivity : Activity() {
                 showDropdownPopup(anchor, items, alignRight = false)
             }
         } else {
+            hasSearchLeftCapsule = false
+            searchLeftEstW = 0
             searchLeftSlot.removeAllViews()
             searchLeftSlot.visibility = View.GONE
         }
@@ -2980,20 +2991,11 @@ class PlayerActivity : Activity() {
                 val r = podcastCountryLabel(podcastCountry)
                 if (regionPods.size > 1) "${features.podcastSourceLabel(id)}·$r" else r
             }
-            val collapse = shouldCollapsePlainSources(plainPods.map { features.podcastSourceLabel(it) }, regionLabels)
-            val multi = (if (collapse) 1 else plainPods.size) + regionPods.size > 1
+            searchLeftEstW = estimateSearchLeftWidth(plainPods.map { features.podcastSourceLabel(it) }, regionLabels)
+            val multi = plainPods.size + regionPods.size > 1
             renderSearchLeftCapsule { host ->
-                if (collapse) {
-                    val activePlain = plainPods.firstOrNull { !podcastSearchMode && podcastSourceMode == it }
-                    val label = features.podcastSourceLabel(activePlain ?: plainPods.first())
-                    addSourceBtn(host, label, multi && activePlain != null, compact = true, hasChevron = true) { anchor ->
-                        if (activePlain != null) showSelectPopupMenu(anchor, plainPods.map { it to features.podcastSourceLabel(it) }, podcastSourceMode, applyPodPlain)
-                        else applyPodPlain(plainPods.first())
-                    }
-                } else {
-                    for (src in plainPods) {
-                        addSourceBtn(host, features.podcastSourceLabel(src), multi && !podcastSearchMode && podcastSourceMode == src, compact = true) { applyPodPlain(src) }
-                    }
+                for (src in plainPods) {
+                    addSourceBtn(host, features.podcastSourceLabel(src), multi && !podcastSearchMode && podcastSourceMode == src, compact = true) { applyPodPlain(src) }
                 }
                 regionPods.forEachIndexed { idx, rid ->
                     val active = multi && !podcastSearchMode && podcastSourceMode == rid
@@ -3078,20 +3080,11 @@ class PlayerActivity : Activity() {
                 val r = radioCountryLabel(radioCountry)
                 if (regionRadios.size > 1) "${features.radioSourceLabel(id)}·$r" else r
             }
-            val collapse = shouldCollapsePlainSources(plainRadios.map { features.radioSourceLabel(it) }, regionLabels)
-            val multi = (if (collapse) 1 else plainRadios.size) + regionRadios.size > 1
+            searchLeftEstW = estimateSearchLeftWidth(plainRadios.map { features.radioSourceLabel(it) }, regionLabels)
+            val multi = plainRadios.size + regionRadios.size > 1
             renderSearchLeftCapsule { host ->
-                if (collapse) {
-                    val activePlain = plainRadios.firstOrNull { !radioSearchMode && radioSourceMode == it }
-                    val label = features.radioSourceLabel(activePlain ?: plainRadios.first())
-                    addSourceBtn(host, label, multi && activePlain != null, compact = true, hasChevron = true) { anchor ->
-                        if (activePlain != null) showSelectPopupMenu(anchor, plainRadios.map { it to features.radioSourceLabel(it) }, radioSourceMode, applyRadioPlain)
-                        else applyRadioPlain(plainRadios.first())
-                    }
-                } else {
-                    for (src in plainRadios) {
-                        addSourceBtn(host, features.radioSourceLabel(src), multi && !radioSearchMode && radioSourceMode == src, compact = true) { applyRadioPlain(src) }
-                    }
+                for (src in plainRadios) {
+                    addSourceBtn(host, features.radioSourceLabel(src), multi && !radioSearchMode && radioSourceMode == src, compact = true) { applyRadioPlain(src) }
                 }
                 regionRadios.forEachIndexed { idx, rid ->
                     val active = multi && !radioSearchMode && radioSourceMode == rid
@@ -5774,16 +5767,11 @@ class PlayerActivity : Activity() {
 
     private var lastSearchBarW = 0
 
-    private fun shouldCollapsePlainSources(plainLabels: List<String>, regionLabels: List<String>): Boolean {
-        if (plainLabels.size <= 1) return false
-        val barW = searchBarBox.width.takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - dp(28))
-        val narrow = !isTv && resources.configuration.screenWidthDp < 520
-        val avail = barW - dp(if (narrow) 64 else 160)
-        val paint = android.graphics.Paint().apply { textSize = 12.5f * resources.displayMetrics.scaledDensity }
-        val plainW = plainLabels.sumOf { paint.measureText(it).toInt() + dp(22) }
-        val regionW = regionLabels.sumOf { paint.measureText(it).toInt() + dp(34) }
-        val expandedW = plainW + regionW + dp(10) + dp(2) * (plainLabels.size + regionLabels.size)
-        return expandedW > avail
+    private fun estimateSearchLeftWidth(plainLabels: List<String>, regionLabels: List<String>): Int {
+        val paint = android.graphics.Paint().apply { textSize = 14f * resources.displayMetrics.scaledDensity }
+        val plainW = plainLabels.sumOf { paint.measureText(it).toInt() + dp(20) }
+        val regionW = regionLabels.sumOf { paint.measureText(it).toInt() + dp(32) }
+        return plainW + regionW + dp(10) + dp(2) * (plainLabels.size + regionLabels.size)
     }
 
     private fun renderSearchLeftCapsule(block: (LinearLayout) -> Unit) {
@@ -5798,13 +5786,18 @@ class PlayerActivity : Activity() {
         hasSearchLeftCapsule = true
         searchLeftSlot.removeAllViews()
         searchLeftSlot.visibility = View.VISIBLE
+        val scroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            background = cardBorderBg(th.card, th.line, dp(15))
+            clipToOutline = true
+        }
         val capsule = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = cardBorderBg(th.card, th.line, dp(15))
         }
-        searchLeftSlot.addView(capsule, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        scroll.addView(capsule, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        searchLeftSlot.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         return capsule
     }
 
