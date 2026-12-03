@@ -156,6 +156,7 @@ class PlayerActivity : Activity() {
     private var onlineQueryText = ""
     private var podcastQueryText = ""
     private var radioQueryText = ""
+    private var mineQueryText = ""
     private var suppressSearchWatcher = false
     private var lastFocusedListPos = -1
     private var restoreListFocusPending = false
@@ -604,6 +605,7 @@ class PlayerActivity : Activity() {
         "podcast" -> podcastSearchMode
         "radio" -> radioSearchMode
         "library" -> localQueryText.isNotEmpty()
+        "mine" -> mineQueryText.isNotEmpty()
         else -> false
     }
 
@@ -629,6 +631,7 @@ class PlayerActivity : Activity() {
                 "library" -> { localQueryText = ""; loadLocalPage(reset = true) }
                 "podcast" -> podcastQueryText = ""
                 "radio" -> radioQueryText = ""
+                "mine" -> mineQueryText = ""
             }
             setSearchTextSilently("")
             renderActiveTab()
@@ -1672,6 +1675,10 @@ class PlayerActivity : Activity() {
                             radioQueryText = raw
                             if (!radioSearchMode) renderRadioTab()
                         }
+                        "mine" -> {
+                            mineQueryText = raw
+                            renderMineTab(rebuildChips = false)
+                        }
                     }
                 }
             })
@@ -2370,7 +2377,10 @@ class PlayerActivity : Activity() {
                             enqueueDownloads(displayedTracks)
                         }
                     }
-                    addHeaderPill(tr("歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { showCreatePlaylistDialog() }
+                    val activePl = activePlaylistIdForRows?.let { id -> playlists.firstOrNull { it.id == id } }
+                    addHeaderPill(tr("歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { v ->
+                        if (activePl != null) showPlaylistMenu(v, activePl) else showCreatePlaylistDialog()
+                    }
                     addHeaderPill(tr("设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) {
                         showAboutDialog()
                     }
@@ -2468,6 +2478,7 @@ class PlayerActivity : Activity() {
             "library" -> { if (localQueryText.isNotEmpty()) { localQueryText = ""; loadLocalPage(reset = true) } }
             "podcast" -> { podcastQueryText = ""; if (podcastSearchMode) performSearch() }
             "radio" -> { radioQueryText = ""; if (radioSearchMode) performSearch() else renderRadioTab() }
+            "mine" -> { mineQueryText = ""; renderMineTab(rebuildChips = false) }
         }
         if (collapse) {
             searchEt.clearFocus()
@@ -2487,7 +2498,7 @@ class PlayerActivity : Activity() {
             searchEt.setCompoundDrawablesWithIntrinsicBounds(null, null, if (wantHintIcon) searchHintIcon else null, null)
         }
         searchClearBtn.visibility = if (hasText) View.VISIBLE else View.GONE
-        searchActionBtn.visibility = if (hasText) View.VISIBLE else View.GONE
+        searchActionBtn.visibility = if (hasText && activeTab != "mine") View.VISIBLE else View.GONE
     }
 
     private fun syncSearchInputForTab(tab: String) {
@@ -2496,6 +2507,7 @@ class PlayerActivity : Activity() {
             "library" -> localQueryText
             "podcast" -> podcastQueryText
             "radio" -> radioQueryText
+            "mine" -> mineQueryText
             else -> ""
         }
         if (searchEt.text.toString() != q) setSearchTextSilently(q)
@@ -2632,12 +2644,11 @@ class PlayerActivity : Activity() {
     }
 
     private fun renderActiveTab() = preserveBarFocus {
-        val isMine = activeTab == "mine"
         slowLoadRunnable?.let { main.removeCallbacks(it) }; slowLoadRunnable = null; slowNoticeOverlay.visibility = View.GONE
         if (!(activeTab == "library" && localScanning)) sweepBarActive = false
         trackListView.animate().cancel()
         trackListView.alpha = 1f
-        searchBarBox.visibility = if (isMine) View.GONE else View.VISIBLE
+        searchBarBox.visibility = View.VISIBLE
         hasSearchLeftCapsule = false
         searchLeftSlot.removeAllViews()
         searchLeftSlot.visibility = View.GONE
@@ -2699,12 +2710,12 @@ class PlayerActivity : Activity() {
             renderSearchLeftCapsule { host ->
                 if (collapse) {
                     val curLabel = entries.firstOrNull { it.first == selectedSource }?.second ?: entries.first().second
-                    addSourceBtn(host, curLabel, active = false, compact = true, hasChevron = true) { anchor ->
+                    addSourceBtn(host, curLabel, active = false, hasChevron = true) { anchor ->
                         showSelectPopupMenu(anchor, entries, selectedSource, onPick = applyOnline)
                     }
                 } else {
                     for ((id, label) in entries) {
-                        addSourceBtn(host, label, selectedSource == id, compact = true) { applyOnline(id) }
+                        addSourceBtn(host, label, selectedSource == id) { applyOnline(id) }
                     }
                 }
             }
@@ -2851,7 +2862,7 @@ class PlayerActivity : Activity() {
         val curDirLabel = if (selectedLocalDir.isEmpty()) tr("全部", "All") else selectedLocalDir.take(10)
         if (dirs.isNotEmpty() || (!localDirsLoaded && lastHasLocalDirs)) {
             val host = prepareSearchLeftCapsule()
-            addSourceBtn(host, curDirLabel, active = false, compact = true, hasChevron = true, enabled = dirs.isNotEmpty()) { anchor ->
+            addSourceBtn(host, curDirLabel, active = false, hasChevron = true, enabled = dirs.isNotEmpty()) { anchor ->
                 if (dirs.isEmpty()) return@addSourceBtn
                 val items = ArrayList<DropEntry>(dirs.size + 2)
                 items.add(DropEntry(tr("全部 ($totalCount)", "All ($totalCount)"), selected = selectedLocalDir.isEmpty()) {
@@ -2939,18 +2950,18 @@ class PlayerActivity : Activity() {
                 if (collapse) {
                     val activePlain = plainPods.firstOrNull { !podcastSearchMode && podcastSourceMode == it }
                     val label = features.podcastSourceLabel(activePlain ?: plainPods.first())
-                    addSourceBtn(host, label, multi && activePlain != null, compact = true, hasChevron = true) { anchor ->
+                    addSourceBtn(host, label, multi && activePlain != null, hasChevron = true) { anchor ->
                         if (activePlain != null) showSelectPopupMenu(anchor, plainPods.map { it to features.podcastSourceLabel(it) }, podcastSourceMode, onPick = applyPodPlain)
                         else applyPodPlain(plainPods.first())
                     }
                 } else {
                     for (src in plainPods) {
-                        addSourceBtn(host, features.podcastSourceLabel(src), multi && !podcastSearchMode && podcastSourceMode == src, compact = true) { applyPodPlain(src) }
+                        addSourceBtn(host, features.podcastSourceLabel(src), multi && !podcastSearchMode && podcastSourceMode == src) { applyPodPlain(src) }
                     }
                 }
                 regionPods.forEachIndexed { idx, rid ->
                     val active = multi && !podcastSearchMode && podcastSourceMode == rid
-                    addSourceBtn(host, regionLabels[idx], active, compact = true, hasChevron = true) { anchor ->
+                    addSourceBtn(host, regionLabels[idx], active, hasChevron = true) { anchor ->
                         if (podcastSourceMode == rid && !podcastSearchMode) {
                             showPodcastCountryMenu(anchor, rid)
                         } else {
@@ -3037,18 +3048,18 @@ class PlayerActivity : Activity() {
                 if (collapse) {
                     val activePlain = plainRadios.firstOrNull { !radioSearchMode && radioSourceMode == it }
                     val label = features.radioSourceLabel(activePlain ?: plainRadios.first())
-                    addSourceBtn(host, label, multi && activePlain != null, compact = true, hasChevron = true) { anchor ->
+                    addSourceBtn(host, label, multi && activePlain != null, hasChevron = true) { anchor ->
                         if (activePlain != null) showSelectPopupMenu(anchor, plainRadios.map { it to features.radioSourceLabel(it) }, radioSourceMode, onPick = applyRadioPlain)
                         else applyRadioPlain(plainRadios.first())
                     }
                 } else {
                     for (src in plainRadios) {
-                        addSourceBtn(host, features.radioSourceLabel(src), multi && !radioSearchMode && radioSourceMode == src, compact = true) { applyRadioPlain(src) }
+                        addSourceBtn(host, features.radioSourceLabel(src), multi && !radioSearchMode && radioSourceMode == src) { applyRadioPlain(src) }
                     }
                 }
                 regionRadios.forEachIndexed { idx, rid ->
                     val active = multi && !radioSearchMode && radioSourceMode == rid
-                    addSourceBtn(host, regionLabels[idx], active, compact = true, hasChevron = true) { anchor ->
+                    addSourceBtn(host, regionLabels[idx], active, hasChevron = true) { anchor ->
                         if (radioSourceMode == rid && !radioSearchMode) {
                             showRadioCountryMenu(anchor, rid)
                         } else {
@@ -3119,10 +3130,10 @@ class PlayerActivity : Activity() {
         trackAdapter.notifyDataSetChanged()
     }
 
-    private fun renderMineTab() = preserveBarFocus { renderMineTabImpl() }
-    private fun renderMineTabImpl() {
+    private fun renderMineTab(rebuildChips: Boolean = true) = preserveBarFocus { renderMineTabImpl(rebuildChips) }
+    private fun renderMineTabImpl(rebuildChips: Boolean = true) {
+        searchEt.hint = tr("筛选当前列表", "Filter current list")
         cardsScroll.visibility = View.GONE
-        chipsContainer.removeAllViews()
 
         val podSubs = userStore.getPodcastSubs()
         val podFavEps = userStore.getPodcastFavEpisodes()
@@ -3136,92 +3147,75 @@ class PlayerActivity : Activity() {
         val activePl = if (mineMode.startsWith("playlist:")) customPls.firstOrNull { it.id == mineMode.removePrefix("playlist:") } else null
         if (activePl == null && mineMode.startsWith("playlist:")) mineMode = "fav"
 
-        val th = currentTheme
-        val segBox = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = cardBorderBg(th.card, th.line, dp(15))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46))
-        }
-        var activeSegView: View? = null
-        fun addMineSeg(label: String, active: Boolean, onLongClick: ((View) -> Unit)? = null, onClick: () -> Unit): View? {
-            addSourceBtn(segBox, label, active, compact = true) { onClick() }
-            val v = segBox.getChildAt(segBox.childCount - 1)
-            if (onLongClick != null) v?.setOnLongClickListener { onLongClick(it); true }
-            if (active) activeSegView = v
-            return v
-        }
-        addMineSeg(tr("最近播放", "Recent"), mineMode == "hist") {
-            mineMode = "hist"; userStore.setMineTab("hist"); renderMineTab()
-        }
-        addMineSeg(if (favorites.isEmpty()) tr("音乐收藏", "Music") else tr("音乐收藏 (${favorites.size})", "Music (${favorites.size})"), mineMode == "fav") {
-            mineMode = "fav"; userStore.setMineTab("fav"); renderMineTab()
-        }
-        if (features.podcast && podCount > 0) {
-            addMineSeg(tr("播客收藏 ($podCount)", "Podcast ($podCount)"), mineMode == "podcast") {
-                mineMode = "podcast"; userStore.setMineTab("podcast"); renderMineTab()
+        if (rebuildChips) {
+            chipsContainer.removeAllViews()
+            fun addMineChip(label: String, active: Boolean, onClick: () -> Unit) {
+                val v = chipView(label, active, currentTheme, 15, 13f) { onClick() }
+                chipsContainer.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+                if (active) scrollHIntoView(chipsScroll, v)
             }
-        }
-        if (features.radio && radSubs.isNotEmpty()) {
-            addMineSeg(tr("电台收藏 (${radSubs.size})", "Radio (${radSubs.size})"), mineMode == "radio") {
-                mineMode = "radio"; userStore.setMineTab("radio"); renderMineTab()
+            addMineChip(tr("最近播放", "Recent"), mineMode == "hist") {
+                mineMode = "hist"; userStore.setMineTab("hist"); renderMineTab()
             }
-        }
-        for (pl in customPls) {
-            val lbl = if (pl.items.isEmpty()) pl.name else "${pl.name} (${pl.items.size})"
-            val key = "playlist:${pl.id}"
-            addMineSeg(lbl, mineMode == key, onLongClick = { v ->
-                showDropdownPopup(v, listOf(
-                    DropEntry(tr("重新命名", "Rename"), icon = MuzikoIcons.Kind.EDIT) { showRenamePlaylistDialog(pl) },
-                    DropEntry(tr("删除歌单", "Delete"), icon = MuzikoIcons.Kind.TRASH, destructive = true) { confirmDeletePlaylist(pl) }
-                ))
-            }) { mineMode = key; renderMineTab() }
-        }
-        chipsContainer.addView(segBox)
-        chipsScroll.post {
-            val act = activeSegView ?: return@post
-            val l = segBox.left + act.left - dp(12)
-            val r = segBox.left + act.right + dp(12)
-            val cur = chipsScroll.scrollX
-            val vw = chipsScroll.width
-            if (l < cur) chipsScroll.smoothScrollTo(maxOf(0, l), 0)
-            else if (r > cur + vw) chipsScroll.smoothScrollTo(r - vw, 0)
+            addMineChip(if (favorites.isEmpty()) tr("音乐收藏", "Music") else tr("音乐收藏 (${favorites.size})", "Music (${favorites.size})"), mineMode == "fav") {
+                mineMode = "fav"; userStore.setMineTab("fav"); renderMineTab()
+            }
+            if (features.podcast && podCount > 0) {
+                addMineChip(tr("播客收藏 ($podCount)", "Podcast ($podCount)"), mineMode == "podcast") {
+                    mineMode = "podcast"; userStore.setMineTab("podcast"); renderMineTab()
+                }
+            }
+            if (features.radio && radSubs.isNotEmpty()) {
+                addMineChip(tr("电台收藏 (${radSubs.size})", "Radio (${radSubs.size})"), mineMode == "radio") {
+                    mineMode = "radio"; userStore.setMineTab("radio"); renderMineTab()
+                }
+            }
+            for (pl in customPls) {
+                val lbl = if (pl.items.isEmpty()) pl.name else "${pl.name} (${pl.items.size})"
+                val key = "playlist:${pl.id}"
+                addMineChip(lbl, mineMode == key) { mineMode = key; renderMineTab() }
+            }
         }
 
+        val q = mineQueryText.trim().lowercase()
+        fun filterTracks(src: List<TrackItem>): List<TrackItem> = if (q.isEmpty()) src else src.filter {
+            it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) || it.album.lowercase().contains(q)
+        }
         activePlaylistIdForRows = activePl?.id
         if (mineMode == "podcast") {
-            if (podSubs.isNotEmpty()) {
+            val fSubs = if (q.isEmpty()) podSubs else podSubs.filter { it.name.lowercase().contains(q) || it.category.lowercase().contains(q) }
+            val fEps = filterTracks(podFavEps)
+            if (fSubs.isNotEmpty()) {
                 showingPodcastChannelList = true
                 if (currentListAdapter() !== podcastFeedAdapter) {
                     trackListView.adapter = podcastFeedAdapter
                 }
-                displayedPodcastFeeds = podSubs
-                displayedTracks = podFavEps
+                displayedPodcastFeeds = fSubs
+                displayedTracks = fEps
                 updateHeaderActions()
-                emptyHintTv.text = tr("暂无播客收藏，订阅频道或收藏单集后会显示在这里", "No podcasts yet — follow a show or favorite an episode")
                 emptyActionBtn.visibility = View.GONE
                 emptyHintBox.visibility = View.GONE
                 podcastFeedAdapter.notifyDataSetChanged()
                 return
             }
             ensureTrackAdapter()
-            displayedTracks = podFavEps
+            displayedTracks = fEps
             updateHeaderActions()
-            updateEmptyHint(tr("暂无播客收藏，订阅频道或收藏单集后会显示在这里", "No podcasts yet — follow a show or favorite an episode"))
+            updateEmptyHint(if (q.isNotEmpty()) tr("没有匹配的曲目", "No matching tracks") else tr("暂无播客收藏，订阅频道或收藏单集后会显示在这里", "No podcasts yet — follow a show or favorite an episode"))
             trackAdapter.notifyDataSetChanged()
             return
         }
 
         ensureTrackAdapter()
-        val (list, emptyMsg) = when {
+        val (rawList, emptyMsg) = when {
             activePl != null -> activePl.items to tr("歌单还是空的，可在播放页点击「加入歌单」收录曲目", "Playlist is empty — add tracks from Now Playing")
             mineMode == "radio" -> radSubs to tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet")
             mineMode == "hist" -> history to tr("暂无最近播放记录", "No recent plays")
             else -> favorites to tr("暂无音乐收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
         }
-        displayedTracks = list
+        displayedTracks = filterTracks(rawList)
         updateHeaderActions()
-        updateEmptyHint(emptyMsg)
+        updateEmptyHint(if (q.isNotEmpty()) tr("没有匹配的曲目", "No matching tracks") else emptyMsg)
         trackAdapter.notifyDataSetChanged()
     }
 
@@ -5077,6 +5071,12 @@ class PlayerActivity : Activity() {
         dlgRef = showCardDialog(card, maxWidthDp = 420)
     }
 
+    private fun showPlaylistMenu(anchor: View, pl: PlaylistInfo) = showDropdownPopup(anchor, listOf(
+        DropEntry(tr("新建歌单", "New Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { showCreatePlaylistDialog() },
+        DropEntry(tr("重新命名", "Rename"), icon = MuzikoIcons.Kind.EDIT) { showRenamePlaylistDialog(pl) },
+        DropEntry(tr("删除歌单", "Delete"), icon = MuzikoIcons.Kind.TRASH, destructive = true) { confirmDeletePlaylist(pl) }
+    ), alignRight = true)
+
     private fun showCreatePlaylistDialog() = showInputDialog(tr("新建歌单", "New Playlist"), hint = tr("歌单名称", "Playlist name"), confirmText = tr("创建", "Create"), singleLine = true) { name ->
         runIo {
             val res = userStore.createPlaylist(name)
@@ -5771,17 +5771,16 @@ class PlayerActivity : Activity() {
         host: LinearLayout,
         label: String,
         active: Boolean,
-        compact: Boolean = false,
         hasChevron: Boolean = false,
         enabled: Boolean = true,
         onClick: (View) -> Unit
     ) {
         val th = currentTheme
         val fg = if (active) th.chipActiveFg else th.text2
-        val radius = dp(if (compact) 11 else 16)
+        val radius = dp(11)
         val btn = TextView(this).apply {
             text = label
-            textSize = if (compact) 14f else 12.5f
+            textSize = 14f
             setTextColor(fg)
             isSelected = active
             typeface = MUZIKO_MEDIUM_TYPEFACE
@@ -5791,22 +5790,15 @@ class PlayerActivity : Activity() {
             isEnabled = enabled
             isFocusable = enabled
             alpha = if (enabled) 1f else 0.42f
-            background = if (active) {
-                focusableBg(th.chipActiveBg, radius, th.accent)
-            } else if (compact) {
-                focusableBg(Color.TRANSPARENT, radius, th.accent)
-            } else {
-                focusableBorderBg(th.card, th.line, radius, th.accent)
-            }
+            background = focusableBg(if (active) th.chipActiveBg else Color.TRANSPARENT, radius, th.accent)
             if (hasChevron) {
                 compoundDrawablePadding = dp(3)
                 setCompoundDrawablesWithIntrinsicBounds(null, null, MuzikoIcons.drawable(MuzikoIcons.Kind.CHEVRON_DOWN, fg, dp(12)), null)
             }
-            setPadding(dp(if (compact) 10 else 12), if (compact) 0 else dp(6), dp(if (hasChevron) 7 else if (compact) 10 else 12), if (compact) 0 else dp(6))
+            setPadding(dp(10), 0, dp(if (hasChevron) 7 else 10), 0)
             setOnClickListener { onClick(it) }
         }
-        val h = if (compact) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
-        host.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply {
+        host.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
             if (host.childCount > 0) leftMargin = dp(if (compact) 2 else 8)
         })
     }
