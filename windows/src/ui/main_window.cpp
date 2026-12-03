@@ -284,8 +284,16 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (alt) break;
       if (ctrl && !shift) {
         if (wp == VK_UP || wp == VK_DOWN) { player_.set_volume(user_store_.volume + (wp == VK_UP ? 0.05 : -0.05)); return 0; }
+        if (wp == VK_LEFT && !rep) { player_.play_previous(); return 0; }
+        if (wp == VK_RIGHT && !rep) { player_.play_next(false); return 0; }
         if (wp == 'F' && !rep) { open_search_dialog(); return 0; }
         if (wp == 'R' && !rep) { refresh_current_tab(); return 0; }
+        if (wp >= '1' && wp <= '5' && !rep) {
+          size_t idx = static_cast<size_t>(wp - '1');
+          const auto& tabs = dock_.tab_order();
+          if (idx < tabs.size()) { if (overlay_ != OverlayMode::None) overlay_ = OverlayMode::None; switch_tab(tabs[idx]); }
+          return 0;
+        }
         break;
       }
       if (shift && !ctrl) {

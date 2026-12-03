@@ -520,8 +520,8 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
   ss << L"\n【快捷按键】\n"
      << L"播放 / 暂停：Space      上首 / 下首：← / →\n"
      << L"快退 / 快进：Shift+←/→  音量 / 静音：Ctrl+↑↓ / M\n"
-     << L"歌词 / 队列：L / Q      关闭 / 返回：Esc\n"
-     << L"收藏曲目：F             聚焦搜索：/";
+     << L"歌词 / 队列：L / Q      收藏曲目：F\n"
+     << L"切页 / 搜索：Ctrl+1–5 / /  关闭 / 返回：Esc";
 
   std::wstring content = ss.str();
   std::wstring clicked_cmd;
