@@ -369,6 +369,9 @@ public struct AppleVIPSheet: View {
     @State private var cookieInput: String = ""
     @State private var isSaving: Bool = false
     @State private var webManualReadTick: Int = 0
+    @State private var webLoading: Bool = true
+    @State private var webError: String? = nil
+    @State private var webReloadTick: Int = 0
     @FocusState private var isCookieFocused: Bool
     #if os(macOS)
     @State private var headerHeight: CGFloat = 68
@@ -418,6 +421,9 @@ public struct AppleVIPSheet: View {
         if case .qr = next {} else { stopQrPoll() }
         if case .manual(let pid) = next {
             cookieInput = state.vips.first(where: { $0.platform == pid })?.cookie ?? ""
+        } else if case .web = next {
+            webLoading = true
+            webError = nil
         }
         #if os(macOS)
         subView = next
@@ -553,6 +559,9 @@ public struct AppleVIPSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        #if os(iOS)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        #endif
         .interactiveDismissDisabled(subView != .list)
         .onDisappear { stopQrPoll() }
         #if os(macOS)
@@ -637,19 +646,40 @@ public struct AppleVIPSheet: View {
     private func webSubView(meta: SourceMeta) -> some View {
         VStack(spacing: 0) {
             Rectangle().fill(pal.line).frame(height: 0.5)
-            PlatformWebLoginView(
-                meta: meta,
-                manualReadTick: webManualReadTick,
-                onCaptured: { capturedCookie in
-                    guard subView == .web(meta.id) else { return }
-                    switchSubView(.list)
-                    Task { await state.saveVip(platform: meta.id, cookie: capturedCookie, nickname: "") }
-                },
-                onManualNotReady: {
-                    state.showToast(tr("尚未检测到登录凭据，请先完成登录或改用输入凭据", "No Cookie detected yet — finish signing in or input Cookie"))
+            ZStack {
+                PlatformWebLoginView(
+                    meta: meta,
+                    manualReadTick: webManualReadTick,
+                    reloadTick: webReloadTick,
+                    onState: { loading, err in webLoading = loading; webError = err },
+                    onCaptured: { capturedCookie in
+                        guard subView == .web(meta.id) else { return }
+                        switchSubView(.list)
+                        Task { await state.saveVip(platform: meta.id, cookie: capturedCookie, nickname: "") }
+                    },
+                    onManualNotReady: {
+                        state.showToast(tr("尚未检测到登录凭据，请先完成登录或改用输入凭据", "No Cookie detected yet — finish signing in or input Cookie"))
+                    }
+                )
+                if let err = webError {
+                    VStack(spacing: 12) {
+                        Text(err)
+                            .font(.system(size: 13))
+                            .foregroundStyle(pal.text2)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                        MuzikoBtn(tr("重试", "Retry"), pal: pal, variant: .primary, size: .md) {
+                            webError = nil
+                            webLoading = true
+                            webReloadTick += 1
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(pal.card)
                 }
-            )
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) { if webLoading { MuzikoSweepBar(accent: pal.accent) } }
             Rectangle().fill(pal.line).frame(height: 0.5)
             HStack {
                 Spacer()
@@ -665,7 +695,7 @@ public struct AppleVIPSheet: View {
 
     @ViewBuilder
     private func manualSubView(meta: SourceMeta) -> some View {
-        let content = VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             if !meta.manualHint.isEmpty {
                 Text(meta.manualHint)
                     .font(.system(size: 12.5))
@@ -703,11 +733,7 @@ public struct AppleVIPSheet: View {
                     .padding(.vertical, 6)
                     .focused($isCookieFocused)
             }
-            #if os(macOS)
             .frame(minHeight: 110, maxHeight: .infinity)
-            #else
-            .frame(height: 140)
-            #endif
             .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
             #endif
@@ -736,16 +762,12 @@ public struct AppleVIPSheet: View {
             .padding(.top, 4)
         }
         .padding(.horizontal, 22)
-        .padding(.bottom, 20)
-
-        #if os(macOS)
-        content
+        #if os(iOS)
+        .padding(.bottom, (isCompactWidth && UIScreen.main.bounds.height > 560) ? (UIScreen.main.bounds.height < 700 ? 276 : (UIScreen.main.bounds.height > 900 ? 362 : 352)) : 20)
         #else
-        ScrollView(.vertical, showsIndicators: false) { content }
-            #if os(iOS)
-            .scrollDismissesKeyboard(.interactively)
-            #endif
+        .padding(.bottom, 20)
         #endif
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     @ViewBuilder
@@ -913,16 +935,19 @@ private let muzikoDesktopWebUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7
 
 private final class PlatformWebLoginCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     let meta: SourceMeta
+    let onState: (Bool, String?) -> Void
     let onCaptured: (String) -> Void
     let onManualNotReady: () -> Void
     var lastManualTick: Int = 0
+    var lastReloadTick: Int = 0
     private let rootDomain: String
     private var captured = false
     private weak var webView: WKWebView?
     private nonisolated(unsafe) var timer: Timer?
 
-    init(meta: SourceMeta, onCaptured: @escaping (String) -> Void, onManualNotReady: @escaping () -> Void) {
+    init(meta: SourceMeta, onState: @escaping (Bool, String?) -> Void, onCaptured: @escaping (String) -> Void, onManualNotReady: @escaping () -> Void) {
         self.meta = meta
+        self.onState = onState
         self.onCaptured = onCaptured
         self.onManualNotReady = onManualNotReady
         self.rootDomain = Self.extractRootDomain(meta.loginUrl)
@@ -944,8 +969,27 @@ private final class PlatformWebLoginCoordinator: NSObject, WKNavigationDelegate,
         }
     }
 
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        onState(true, nil)
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        onState(false, nil)
         checkCookies(manual: false)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        handleNavError(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        handleNavError(error)
+    }
+
+    private func handleNavError(_ error: Error) {
+        let ns = error as NSError
+        if ns.code == NSURLErrorCancelled || (ns.domain == "WebKitErrorDomain" && ns.code == 102) { return }
+        onState(false, error.localizedDescription)
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
@@ -1060,11 +1104,16 @@ private func makePlatformLoginWebView(meta: SourceMeta, coordinator: PlatformWeb
 private struct PlatformWebLoginView: UIViewRepresentable {
     let meta: SourceMeta
     let manualReadTick: Int
+    let reloadTick: Int
+    let onState: (Bool, String?) -> Void
     let onCaptured: (String) -> Void
     let onManualNotReady: () -> Void
 
     func makeCoordinator() -> PlatformWebLoginCoordinator {
-        PlatformWebLoginCoordinator(meta: meta, onCaptured: onCaptured, onManualNotReady: onManualNotReady)
+        let c = PlatformWebLoginCoordinator(meta: meta, onState: onState, onCaptured: onCaptured, onManualNotReady: onManualNotReady)
+        c.lastManualTick = manualReadTick
+        c.lastReloadTick = reloadTick
+        return c
     }
     func makeUIView(context: Context) -> WKWebView {
         makePlatformLoginWebView(meta: meta, coordinator: context.coordinator)
@@ -1073,6 +1122,11 @@ private struct PlatformWebLoginView: UIViewRepresentable {
         if context.coordinator.lastManualTick != manualReadTick {
             context.coordinator.lastManualTick = manualReadTick
             context.coordinator.checkCookies(manual: true)
+        }
+        if context.coordinator.lastReloadTick != reloadTick {
+            context.coordinator.lastReloadTick = reloadTick
+            if uiView.url != nil { uiView.reload() }
+            else if let url = URL(string: meta.mobileUrl.isEmpty ? meta.loginUrl : meta.mobileUrl) { uiView.load(URLRequest(url: url)) }
         }
     }
     static func dismantleUIView(_ uiView: WKWebView, coordinator: PlatformWebLoginCoordinator) { coordinator.stop() }
