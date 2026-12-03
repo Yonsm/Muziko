@@ -17,7 +17,7 @@ extension MainShellView {
         let regionW = regionLabels.reduce(CGFloat(0)) { $0 + estW($1) + 36 }
         let gaps = CGFloat(max(0, plainLabels.count + regionLabels.count - 1)) * 3
         let expandedW = plainW + regionW + gaps + 12
-        let avail = winW - hPad * 2 - 76 - 20 - 170
+        let avail = winW - hPad * 2 - (winW < 520 ? 150 : 180)
         return expandedW > avail
     }
 
@@ -66,54 +66,35 @@ extension MainShellView {
         let entries: [(id: String, name: String)] = [("", tr("全部", "All"))] + state.features.onlineSources.map { ($0, state.features.sourceShortName($0)) }
         let collapse = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: entries.map(\.name), regionLabels: [])
         return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                if state.features.onlineSources.count > 1 {
-                    segBar {
-                        if collapse {
-                            let curName = entries.first(where: { $0.id == state.selectedOnlineSource })?.name ?? entries[0].name
-                            regionSegButton(curName, active: true, multi: false, onActivate: {}, onToggleDrop: { showOnlineSourcePop.toggle() })
-                                .popover(isPresented: $showOnlineSourcePop, arrowEdge: muzikoPopoverArrowEdge) {
-                                    selectionPopover(entries.map { e in
-                                        DropOption(id: e.id.isEmpty ? "__all__" : e.id, title: e.name, active: state.selectedOnlineSource == e.id) {
-                                            showOnlineSourcePop = false
-                                            applyOnlineSource(e.id)
-                                        }
-                                    }, maxHeight: popMaxH)
-                                }
-                        } else {
-                            ForEach(entries, id: \.id) { e in
-                                segButton(e.name, active: state.selectedOnlineSource == e.id) { applyOnlineSource(e.id) }
+            browseTopBar(winW: winW, tab: .online, hasLeft: state.features.onlineSources.count > 1, query: onlineQuery, onCancel: {
+                onlineQuery = ""
+                state.onlineSearchMode = false
+            }) {
+                segBar {
+                    if collapse {
+                        let curName = entries.first(where: { $0.id == state.selectedOnlineSource })?.name ?? entries[0].name
+                        regionSegMenu(curName, active: true, multi: false, options: entries.map { e in
+                            DropOption(id: e.id.isEmpty ? "__all__" : e.id, title: e.name, active: state.selectedOnlineSource == e.id) {
+                                applyOnlineSource(e.id)
                             }
+                        }, onActivate: {})
+                    } else {
+                        ForEach(entries, id: \.id) { e in
+                            segButton(e.name, active: state.selectedOnlineSource == e.id) { applyOnlineSource(e.id) }
                         }
                     }
-                    .transition(.opacity)
                 }
-
+            } search: {
                 webSearchField(
                     placeholder: tr("歌曲或歌手", "Song or artist"),
                     text: $onlineQuery,
                     history: state.searchHistory,
                     maxPopoverHeight: popMaxH,
-                    onSubmit: {
-                        Task { await state.searchOnline(query: onlineQuery) }
-                    },
-                    onClear: {
-                        onlineQuery = ""
-                        state.onlineSearchMode = false
-                    },
-                    onSelectHistory: { kw in
-                        onlineQuery = kw
-                        Task { await state.searchOnline(query: kw) }
-                    },
-                    onClearHistory: {
-                        state.clearSearchHistory()
-                    }
+                    onSubmit: { Task { await state.searchOnline(query: onlineQuery) } },
+                    onClear: { onlineQuery = ""; state.onlineSearchMode = false },
+                    onSelectHistory: { kw in onlineQuery = kw; Task { await state.searchOnline(query: kw) } },
+                    onClearHistory: { state.clearSearchHistory() }
                 )
-
-                webAccentButton(tr("搜索", "Search")) {
-                    dismissKeyboard()
-                    Task { await state.searchOnline(query: onlineQuery) }
-                }
             }
             .animation(.snappy(duration: 0.2), value: collapse)
 
@@ -200,7 +181,7 @@ extension MainShellView {
 
     // MARK: - Panel 2: 曲库 (Library)
 
-    func libraryPanel(colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
+    func libraryPanel(winW: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             #if os(iOS)
             if isImportingAudio {
@@ -224,20 +205,19 @@ extension MainShellView {
             }
             #endif
 
-            HStack(spacing: 12) {
-                if !state.localDirs.isEmpty || (!state.localDirsLoaded && state.lastHasLocalDirs) {
-                    dropTriggerButton(state.selectedLocalDir.isEmpty ? tr("全部", "All") : state.selectedLocalDir, isPresented: $showLocalDirMenu)
-                        .disabled(state.localDirs.isEmpty)
-                        .popover(isPresented: $showLocalDirMenu, arrowEdge: muzikoPopoverArrowEdge) {
-                            let opts: [DropOption] = [DropOption(id: "", title: tr("全部 (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))", "All (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))"), active: state.selectedLocalDir.isEmpty) { showLocalDirMenu = false; Task { await state.loadLocalPage(reset: true, dir: "") } }]
-                                + [.divider("__dirs__")] + state.localDirs.map { dir in
-                                    let label = state.localDirCounts[dir].map { "\(dir) (\($0))" } ?? dir
-                                    return DropOption(id: dir, title: label, active: state.selectedLocalDir == dir) { showLocalDirMenu = false; Task { await state.loadLocalPage(reset: true, dir: dir) } }
-                                }
-                            selectionPopover(opts, minWidth: 196, maxWidth: 290, maxHeight: popMaxH)
-                        }
-                }
-
+            let hasDirs = !state.localDirs.isEmpty || (!state.localDirsLoaded && state.lastHasLocalDirs)
+            browseTopBar(winW: winW, tab: .library, hasLeft: hasDirs, query: localQueryInput, onCancel: {
+                localQueryInput = ""
+                Task { await state.loadLocalPage(reset: true, query: "") }
+            }) {
+                let opts: [DropOption] = [DropOption(id: "", title: tr("全部 (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))", "All (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))"), active: state.selectedLocalDir.isEmpty) { Task { await state.loadLocalPage(reset: true, dir: "") } }]
+                    + [.divider("__dirs__")] + state.localDirs.map { dir in
+                        let label = state.localDirCounts[dir].map { "\(dir) (\($0))" } ?? dir
+                        return DropOption(id: dir, title: label, active: state.selectedLocalDir == dir) { Task { await state.loadLocalPage(reset: true, dir: dir) } }
+                    }
+                dropMenuButton(state.selectedLocalDir.isEmpty ? tr("全部", "All") : state.selectedLocalDir, options: opts)
+                    .disabled(state.localDirs.isEmpty)
+            } search: {
                 webSearchField(
                     placeholder: tr("歌曲、歌手或音源", "Song, artist, or source"),
                     text: $localQueryInput,
@@ -251,11 +231,6 @@ extension MainShellView {
                         Task { await state.loadLocalPage(reset: true, query: "") }
                     }
                 )
-
-                webAccentButton(tr("搜索", "Search")) {
-                    dismissKeyboard()
-                    Task { if let tab = await state.loadLocalPage(reset: true, query: localQueryInput) { localQueryInput = ""; if let t = MuzikoTab(rawValue: tab) { selectedTab = t } } }
-                }
             }
 
             listSurface(isLoading: (state.localScanning || state.isLoading) && state.localTracks.isEmpty, hasContent: !state.localTracks.isEmpty, colCount: colCount) {
@@ -311,43 +286,7 @@ extension MainShellView {
     // MARK: - Panel 3: 播客 (Podcast)
 
     func podcastPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
-        let inEpisodes = podcastInEpisodes && state.selectedPodcastFeed != nil
-        return VStack(spacing: 0) {
-            if inEpisodes, let feed = state.selectedPodcastFeed {
-                #if os(iOS)
-                podcastEpisodesView(feed: feed, colCount: colCount, isCompact: isCompact)
-                    .offset(x: podcastSwipeOffset)
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 20, coordinateSpace: .global)
-                            .onChanged { v in
-                                if v.translation.width > 12 && v.translation.width > abs(v.translation.height) * 1.5 {
-                                    podcastSwipeOffset = min((v.translation.width - 12) * 0.45, 96)
-                                } else if podcastSwipeOffset != 0 {
-                                    podcastSwipeOffset = 0
-                                }
-                            }
-                            .onEnded { v in
-                                let horizontal = v.translation.width > abs(v.translation.height) * 1.4
-                                let shouldPop = horizontal && (v.translation.width > 72 || (v.predictedEndTranslation.width > 130 && v.translation.width > 36))
-                                if shouldPop {
-                                    podcastSwipeOffset = 0
-                                    withAnimation(.easeOut(duration: 0.18)) { podcastInEpisodes = false }
-                                } else if podcastSwipeOffset != 0 {
-                                    withAnimation(.easeOut(duration: 0.16)) { podcastSwipeOffset = 0 }
-                                }
-                            }
-                    )
-                    .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
-                #else
-                podcastEpisodesView(feed: feed, colCount: colCount, isCompact: isCompact)
-                    .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
-                #endif
-            } else {
-                podcastChannelsView(winW: winW, hPad: hPad, colCount: colCount, popMaxH: popMaxH)
-                    .transition(.asymmetric(insertion: .move(edge: .leading).combined(with: .opacity), removal: .opacity))
-            }
-        }
-        .animation(.easeOut(duration: 0.16), value: inEpisodes)
+        podcastChannelsView(winW: winW, hPad: hPad, colCount: colCount, popMaxH: popMaxH)
     }
 
     /// 播客二级结构 · 第一层：频道浏览（源/地区 + 分类胶囊 + 双列频道卡片）
@@ -379,17 +318,11 @@ extension MainShellView {
         let podcastSourceSegment = segBar {
             if collapsePlain, let firstPlain = plainPods.first {
                 let activePlain = plainPods.first(where: { state.podcastSource == $0 })
-                regionSegButton(state.features.podcastSourceLabel(activePlain ?? firstPlain), active: activePlain != nil, multi: multiPodSeg, onActivate: {
-                    selectPodSource(activePlain ?? firstPlain)
-                }, onToggleDrop: { showPodcastSourcePop.toggle() })
-                    .popover(isPresented: $showPodcastSourcePop, arrowEdge: muzikoPopoverArrowEdge) {
-                        selectionPopover(plainPods.map { src in
-                            DropOption(id: src, title: state.features.podcastSourceLabel(src), active: state.podcastSource == src) {
-                                showPodcastSourcePop = false
-                                selectPodSource(src)
-                            }
-                        }, maxHeight: popMaxH)
+                regionSegMenu(state.features.podcastSourceLabel(activePlain ?? firstPlain), active: activePlain != nil, multi: multiPodSeg, options: plainPods.map { src in
+                    DropOption(id: src, title: state.features.podcastSourceLabel(src), active: state.podcastSource == src) {
+                        selectPodSource(src)
                     }
+                }, onActivate: { selectPodSource(activePlain ?? firstPlain) })
             } else {
                 ForEach(plainPods, id: \.self) { src in
                     segButton(state.features.podcastSourceLabel(src), active: multiPodSeg && state.podcastSource == src) {
@@ -398,53 +331,33 @@ extension MainShellView {
                 }
             }
             ForEach(Array(regionPods.enumerated()), id: \.element) { idx, rid in
-                let popKey = "pod:\(rid)"
-                let isPop = Binding<Bool>(get: { activeRegionPopID == popKey }, set: { activeRegionPopID = $0 ? popKey : nil })
                 let opts = state.features.feedRegions(kind: "podcast", id: rid).map { ($0, TrackItem.regionDisplayName($0, isRadio: false)) }
-                regionSegButton(regionLabels[idx], active: state.podcastSource == rid, multi: multiPodSeg, onActivate: {
-                    selectPodSource(rid)
-                }, onToggleDrop: { activeRegionPopID = (activeRegionPopID == popKey) ? nil : popKey })
-                .popover(isPresented: isPop, arrowEdge: muzikoPopoverArrowEdge) {
-                    selectionPopover(opts.map { c in
-                        DropOption(id: c.0, title: c.1, active: state.podcastSource == rid && state.podcastCountry == c.0) {
-                            activeRegionPopID = nil; podcastPresetCat = ""
-                            Task { if state.podcastSource != rid { await state.loadPodcastSource(rid, country: c.0, autoLoadFirst: false) } else { await state.setPodcastCountry(c.0, autoLoadFirst: false) } }
-                        }
-                    }, minWidth: 148, maxHeight: popMaxH)
-                }
+                regionSegMenu(regionLabels[idx], active: state.podcastSource == rid, multi: multiPodSeg, options: opts.map { c in
+                    DropOption(id: c.0, title: c.1, active: state.podcastSource == rid && state.podcastCountry == c.0) {
+                        podcastPresetCat = ""
+                        Task { if state.podcastSource != rid { await state.loadPodcastSource(rid, country: c.0, autoLoadFirst: false) } else { await state.setPodcastCountry(c.0, autoLoadFirst: false) } }
+                    }
+                }, onActivate: { selectPodSource(rid) })
             }
         }
 
         return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                if showPodSourceSeg {
-                    podcastSourceSegment
-                        .transition(.opacity)
-                }
-
+            browseTopBar(winW: winW, tab: .podcast, hasLeft: showPodSourceSeg, query: podcastQuery, onCancel: {
+                podcastQuery = ""
+                state.exitPodcastSearch()
+            }) {
+                podcastSourceSegment
+            } search: {
                 webSearchField(
                     placeholder: tr("播客或网址", "Podcast or URL"),
                     text: $podcastQuery,
                     history: state.podcastHistory,
                     maxPopoverHeight: popMaxH,
                     onSubmit: { submitPodcastQuery() },
-                    onClear: {
-                        podcastQuery = ""
-                        state.exitPodcastSearch()
-                    },
-                    onSelectHistory: { kw in
-                        podcastQuery = kw
-                        submitPodcastQuery()
-                    },
-                    onClearHistory: {
-                        state.clearPodcastHistory()
-                    }
+                    onClear: { podcastQuery = ""; state.exitPodcastSearch() },
+                    onSelectHistory: { kw in podcastQuery = kw; submitPodcastQuery() },
+                    onClearHistory: { state.clearPodcastHistory() }
                 )
-
-                webAccentButton(tr("搜索", "Search")) {
-                    dismissKeyboard()
-                    submitPodcastQuery()
-                }
             }
             .animation(.snappy(duration: 0.2), value: collapsePlain)
 
@@ -495,9 +408,9 @@ extension MainShellView {
                             podcastFeedRow(
                                 feed: feed,
                                 onOpen: {
-                                    openPodcastFeed(feed)
+                                    playPodcastFeed(feed, openQueue: true)
                                 },
-                                onPlayLatest: { playPodcastFeed(feed) }
+                                onPlayLatest: { playPodcastFeed(feed, openQueue: false) }
                             )
                         }
                     }
@@ -506,28 +419,11 @@ extension MainShellView {
         }
     }
 
-    /// 播客二级结构 · 第二层：单集详情页（返回与操作按钮已收拢至顶栏，对标 Web）
-    func podcastEpisodesView(feed: PodcastFeed, colCount: Int, isCompact: Bool) -> some View {
-        let episodes = visiblePodcastEpisodes
-        return listSurface(isLoading: state.podcastLoading, hasContent: !episodes.isEmpty, colCount: colCount) {
-            if let err = state.podcastError, episodes.isEmpty {
-                errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
-            } else if episodes.isEmpty {
-                emptySurfaceText(podcastUnplayedOnly ? tr("暂无未听节目", "No unheard episodes") : tr("暂无节目", "No episodes"))
-            } else {
-                responsiveTrackGrid(
-                    tracks: episodes,
-                    colCount: colCount,
-                    isCompact: isCompact,
-                    badge: { ep in state.isEpisodeFinished(ep) ? tr("已听", "Played") : "" },
-                    onPlay: { idx in state.playTracks(episodes, startIndex: idx) }
-                )
-            }
-        }
-    }
-
-    func podcastFeedRow(feed: PodcastFeed, onOpen: @escaping () -> Void, onPlayLatest: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
+    func podcastFeedRow(feed: PodcastFeed, badge: String = "", onOpen: @escaping () -> Void, onPlayLatest: @escaping () -> Void) -> some View {
+        let isPlaying = player.currentTrack?.kind == "podcast" && !feed.url.isEmpty && player.currentTrack?.feedUrl == feed.url
+        let isLoading = state.loadingPodcastURL == feed.url
+        let isHovered = hoveredFeedID == feed.id
+        return HStack(spacing: 12) {
             ZStack {
                 pal.artBg
                 if let url = URL(string: feed.pic), !feed.pic.isEmpty {
@@ -548,11 +444,12 @@ extension MainShellView {
             }
             .frame(width: 46, height: 46)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(isPlaying ? pal.accent : Color.clear, lineWidth: isPlaying ? 1.25 : 0))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(feed.name)
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(pal.text)
+                    .foregroundStyle(isPlaying ? pal.accent : pal.text)
                     .lineLimit(1)
                 Text(feed.category.isEmpty ? tr("播客", "Podcast") : feed.category)
                     .font(.system(size: 12.5))
@@ -562,12 +459,30 @@ extension MainShellView {
 
             Spacer(minLength: 8)
 
-            MuzikoIconBtn("play.fill", pal: pal, size: 34, iconSize: 12.5, weight: .semibold, tint: pal.text3, action: onPlayLatest)
-                .help(tr("播放播客", "Play podcast"))
+            if !badge.isEmpty {
+                Text(badge)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(pal.text2)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(pal.cardHover, in: Capsule())
+                    .overlay(Capsule().stroke(pal.line, lineWidth: 0.75))
+            }
+
+            if isLoading {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 34, height: 34)
+            } else {
+                MuzikoIconBtn("play.fill", pal: pal, size: 34, iconSize: 12.5, weight: .semibold, tint: isPlaying ? pal.accent : pal.text3, action: onPlayLatest)
+                    .help(tr("播放播客", "Play podcast"))
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(isPlaying ? pal.accentSoft : (isHovered ? pal.cardHover : Color.clear)))
         .contentShape(Rectangle())
+        .onHover { hoveredFeedID = $0 ? feed.id : (hoveredFeedID == feed.id ? nil : hoveredFeedID) }
         .onTapGesture(perform: onOpen)
         .contextMenu {
             let subbed = state.isPodcastSubscribed(feed)
@@ -577,7 +492,7 @@ extension MainShellView {
             Button {
                 _ = state.togglePodcastSub(feed)
             } label: {
-                Label(subbed ? tr("取消收藏", "Unfavorite") : tr("收藏频道", "Favorite"), systemImage: subbed ? "heart.slash" : "heart")
+                Label(subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow Show"), systemImage: subbed ? "heart.slash" : "heart")
             }
         }
     }
@@ -588,7 +503,12 @@ extension MainShellView {
         Task {
             let res = await state.submitPodcastQuery(raw, autoLoadFirst: false)
             if res.isURL { podcastQuery = "" }
-            if res.openedFeed { podcastInEpisodes = true }
+            if res.openedFeed, !state.podcastEpisodes.isEmpty {
+                let start = state.pickPodcastResumeIndex(state.podcastEpisodes)
+                state.playTracks(state.podcastEpisodes, startIndex: start)
+                nowPlayingInitialPanel = 1
+                showNowPlaying = true
+            }
         }
     }
 
@@ -618,17 +538,11 @@ extension MainShellView {
         let radioSourceSegment = segBar {
             if collapsePlain, let firstPlain = plainRadios.first {
                 let activePlain = plainRadios.first(where: { state.radioSource == $0 })
-                regionSegButton(state.features.radioSourceLabel(activePlain ?? firstPlain), active: activePlain != nil, multi: multiRadioSeg, onActivate: {
-                    selectRadioSource(activePlain ?? firstPlain)
-                }, onToggleDrop: { showRadioSourcePop.toggle() })
-                    .popover(isPresented: $showRadioSourcePop, arrowEdge: muzikoPopoverArrowEdge) {
-                        selectionPopover(plainRadios.map { src in
-                            DropOption(id: src, title: state.features.radioSourceLabel(src), active: state.radioSource == src) {
-                                showRadioSourcePop = false
-                                selectRadioSource(src)
-                            }
-                        }, maxHeight: popMaxH)
+                regionSegMenu(state.features.radioSourceLabel(activePlain ?? firstPlain), active: activePlain != nil, multi: multiRadioSeg, options: plainRadios.map { src in
+                    DropOption(id: src, title: state.features.radioSourceLabel(src), active: state.radioSource == src) {
+                        selectRadioSource(src)
                     }
+                }, onActivate: { selectRadioSource(activePlain ?? firstPlain) })
             } else {
                 ForEach(plainRadios, id: \.self) { src in
                     segButton(state.features.radioSourceLabel(src), active: multiRadioSeg && state.radioSource == src) {
@@ -637,54 +551,33 @@ extension MainShellView {
                 }
             }
             ForEach(Array(regionRadios.enumerated()), id: \.element) { idx, rid in
-                let popKey = "rad:\(rid)"
-                let isPop = Binding<Bool>(get: { activeRegionPopID == popKey }, set: { activeRegionPopID = $0 ? popKey : nil })
                 let statics = state.features.feedRegions(kind: "radio", id: rid)
                 let opts: [(id: String, name: String)] = statics.isEmpty ? state.radioRegionOptions : ([("", tr("全球", "Global"))] + statics.map { ($0.uppercased(), TrackItem.regionDisplayName($0, isRadio: true)) })
-                regionSegButton(regionLabels[idx], active: state.radioSource == rid, multi: multiRadioSeg, onActivate: {
-                    selectRadioSource(rid)
-                }, onToggleDrop: { activeRegionPopID = (activeRegionPopID == popKey) ? nil : popKey })
-                .popover(isPresented: isPop, arrowEdge: muzikoPopoverArrowEdge) {
-                    selectionPopover(opts.map { c in
-                        DropOption(id: c.id, title: c.name, active: state.radioSource == rid && state.radioCountry.uppercased() == c.id) {
-                            activeRegionPopID = nil
-                            Task { if state.radioSource != rid { await state.loadRadioSource(rid, country: c.id) } else { await state.setRadioCountry(c.id) } }
-                        }
-                    }, maxHeight: popMaxH)
-                }
+                regionSegMenu(regionLabels[idx], active: state.radioSource == rid, multi: multiRadioSeg, options: opts.map { c in
+                    DropOption(id: c.id, title: c.name, active: state.radioSource == rid && state.radioCountry.uppercased() == c.id) {
+                        Task { if state.radioSource != rid { await state.loadRadioSource(rid, country: c.id) } else { await state.setRadioCountry(c.id) } }
+                    }
+                }, onActivate: { selectRadioSource(rid) })
             }
         }
 
         return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                if enabledRadio.count > 1 || !regionRadios.isEmpty {
-                    radioSourceSegment
-                        .transition(.opacity)
-                }
-
+            browseTopBar(winW: winW, tab: .radio, hasLeft: enabledRadio.count > 1 || !regionRadios.isEmpty, query: radioQuery, onCancel: {
+                radioQuery = ""
+                state.exitRadioSearch()
+            }) {
+                radioSourceSegment
+            } search: {
                 webSearchField(
                     placeholder: tr("电台或网址", "Radio or URL"),
                     text: $radioQuery,
                     history: state.radioHistory,
                     maxPopoverHeight: popMaxH,
                     onSubmit: { submitRadioQuery() },
-                    onClear: {
-                        radioQuery = ""
-                        state.exitRadioSearch()
-                    },
-                    onSelectHistory: { kw in
-                        radioQuery = kw
-                        submitRadioQuery()
-                    },
-                    onClearHistory: {
-                        state.clearRadioHistory()
-                    }
+                    onClear: { radioQuery = ""; state.exitRadioSearch() },
+                    onSelectHistory: { kw in radioQuery = kw; submitRadioQuery() },
+                    onClearHistory: { state.clearRadioHistory() }
                 )
-
-                webAccentButton(tr("搜索", "Search")) {
-                    dismissKeyboard()
-                    submitRadioQuery()
-                }
             }
             .animation(.snappy(duration: 0.2), value: collapsePlain)
 
@@ -743,52 +636,35 @@ extension MainShellView {
     // MARK: - Panel 5: 我的 (Mine)
 
     func syncMineMode() {
-        if case .playlist(let pid) = mineMode, state.playlists.contains(where: { $0.id == pid }) { return }
-        let t = state.resolvedMineTab()
-        mineMode = t == "hist" ? .history : (t == "podcast" ? .podcast : (t == "radio" ? .radio : .favorites))
-    }
-
-    var activeMineScrollID: String {
-        switch mineMode {
-        case .history: return "hist"
-        case .favorites: return "fav"
-        case .podcast: return "podcast"
-        case .radio: return "radio"
-        case .playlist(let id): return "pl:\(id)"
-        }
+        mineMode = state.resolvedMineMode(preserving: mineMode)
     }
 
     func minePanel(colCount: Int, isCompact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            ShellHScrollChips(pal: pal, scrollTarget: activeMineScrollID) {
+            ShellHScrollChips(pal: pal, scrollTarget: mineMode.scrollID) {
                 segBar {
-                    segButton(tr("最近播放", "Recent"), active: mineMode == .history) {
+                    segButton(state.mineSegmentTitle(for: .history), active: mineMode == .history) {
                         mineMode = .history
                         state.setMineTab("hist")
                     }.id("hist")
-                    let favLabel = state.favorites.isEmpty ? tr("音乐收藏", "Music") : tr("音乐收藏 (\(state.favorites.count))", "Music (\(state.favorites.count))")
-                    segButton(favLabel, active: mineMode == .favorites) {
+                    segButton(state.mineSegmentTitle(for: .favorites), active: mineMode == .favorites) {
                         mineMode = .favorites
                         state.setMineTab("fav")
                     }.id("fav")
-                    if state.features.podcast {
-                        let podCount = state.podcastSubs.count + state.podcastFavEpisodes.count
-                        let podLabel = podCount == 0 ? tr("播客收藏", "Podcast") : tr("播客收藏 (\(podCount))", "Podcast (\(podCount))")
-                        segButton(podLabel, active: mineMode == .podcast) {
+                    if state.features.podcast && state.hasPodcastCollections {
+                        segButton(state.mineSegmentTitle(for: .podcast), active: mineMode == .podcast) {
                             mineMode = .podcast
                             state.setMineTab("podcast")
                         }.id("podcast")
                     }
-                    if state.features.radio {
-                        let radLabel = state.radioSubs.isEmpty ? tr("电台收藏", "Radio") : tr("电台收藏 (\(state.radioSubs.count))", "Radio (\(state.radioSubs.count))")
-                        segButton(radLabel, active: mineMode == .radio) {
+                    if state.features.radio && !state.radioSubs.isEmpty {
+                        segButton(state.mineSegmentTitle(for: .radio), active: mineMode == .radio) {
                             mineMode = .radio
                             state.setMineTab("radio")
                         }.id("radio")
                     }
                     ForEach(state.playlists) { pl in
-                        let lbl = pl.items.isEmpty ? pl.name : "\(pl.name) (\(pl.items.count))"
-                        segButton(lbl, active: mineMode == .playlist(pl.id)) {
+                        segButton(state.mineSegmentTitle(for: .playlist(pl.id)), active: mineMode == .playlist(pl.id)) {
                             mineMode = .playlist(pl.id)
                         }
                         .id("pl:\(pl.id)")
@@ -806,44 +682,36 @@ extension MainShellView {
 
             listSurface {
                 if mineMode == .podcast {
-                    if state.podcastSubs.isEmpty && state.podcastFavEpisodes.isEmpty {
-                        emptySurfaceText(tr("暂无播客收藏，在播客页或播放条点击爱心即可收藏", "No favorite podcasts yet"))
+                    if !state.hasPodcastCollections {
+                        emptySurfaceText(mineMode.emptyMessage)
                     } else {
-                        let columns = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
-                        LazyVGrid(columns: columns, spacing: 4) {
-                            ForEach(Array(state.podcastFavEpisodes.enumerated()), id: \.element.id) { idx, ep in
-                                WebStyleTrackRow(
-                                    pal: pal,
-                                    track: ep,
-                                    badgeText: ep.sourceLabel,
-                                    onPlay: { state.playTracks(state.podcastFavEpisodes, startIndex: idx) },
-                                    onAddToPlaylist: { addToPlaylistTrack = ep },
-                                    onShowTrackInfo: { trackInfoTarget = ep },
-                                    isCompact: isCompact
-                                )
+                        VStack(alignment: .leading, spacing: 6) {
+                            if !state.podcastSubs.isEmpty {
+                                let columns = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
+                                LazyVGrid(columns: columns, spacing: 4) {
+                                    ForEach(state.podcastSubs) { feed in
+                                        podcastFeedRow(
+                                            feed: feed,
+                                            badge: tr("订阅", "Show"),
+                                            onOpen: { playPodcastFeed(feed, openQueue: true) },
+                                            onPlayLatest: { playPodcastFeed(feed, openQueue: false) }
+                                        )
+                                    }
+                                }
                             }
-                            ForEach(state.podcastSubs) { feed in
-                                podcastFeedRow(
-                                    feed: feed,
-                                    onOpen: {
-                                        openPodcastFeed(feed, switchTab: true)
-                                    },
-                                    onPlayLatest: { playPodcastFeed(feed) }
+                            if !state.podcastFavEpisodes.isEmpty {
+                                responsiveTrackGrid(
+                                    tracks: state.podcastFavEpisodes,
+                                    colCount: colCount,
+                                    isCompact: isCompact,
+                                    badge: { $0.sourceLabel },
+                                    onPlay: { idx in state.playTracks(state.podcastFavEpisodes, startIndex: idx) }
                                 )
                             }
                         }
                     }
                 } else if activeMineTracks.isEmpty {
-                    let emptyMsg: String = {
-                        switch mineMode {
-                        case .favorites: return tr("暂无收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
-                        case .radio: return tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet")
-                        case .history: return tr("暂无最近播放记录", "No recent plays")
-                        case .playlist: return tr("歌单为空，在正在播放页点击「加入歌单」即可收录", "Playlist is empty — add tracks from Now Playing")
-                        case .podcast: return ""
-                        }
-                    }()
-                    emptySurfaceText(emptyMsg)
+                    emptySurfaceText(mineMode.emptyMessage)
                 } else {
                     let plID = activePlaylist?.id
                     responsiveTrackGrid(
@@ -851,10 +719,7 @@ extension MainShellView {
                         colCount: colCount,
                         isCompact: isCompact,
                         badge: { $0.sourceLabel },
-                        onPlay: { idx in
-                            if mineMode == .radio { state.playTracks([activeMineTracks[idx]], startIndex: 0) }
-                            else { state.playTracks(activeMineTracks, startIndex: idx) }
-                        },
+                        onPlay: { idx in state.playMineTrack(mode: mineMode, index: idx) },
                         onRemoveFromPlaylist: plID.map { pid in
                             { item in
                                 Task { await state.removeFromPlaylist(playlistID: pid, trackKey: item.key) }

@@ -26,6 +26,8 @@ public struct TrackItem: Identifiable, Codable, Hashable, Sendable {
     public let bitrate: Int
     public let country: String
     public let tags: String
+    public let feedUrl: String
+    public let feedName: String
 
     public var isLive: Bool { kind == "radio" }
     public var supportsLyrics: Bool { kind != "radio" && kind != "podcast" }
@@ -138,7 +140,9 @@ public struct TrackItem: Identifiable, Codable, Hashable, Sendable {
         codec: String = "",
         bitrate: Int = 0,
         country: String = "",
-        tags: String = ""
+        tags: String = "",
+        feedUrl: String = "",
+        feedName: String = ""
     ) {
         self.kind = kind
         self.title = title
@@ -161,6 +165,8 @@ public struct TrackItem: Identifiable, Codable, Hashable, Sendable {
         self.bitrate = bitrate
         self.country = country
         self.tags = tags
+        self.feedUrl = feedUrl
+        self.feedName = feedName
         if !key.isEmpty {
             self.key = key
         } else if !source.isEmpty && !rid.isEmpty {
@@ -175,7 +181,7 @@ public struct TrackItem: Identifiable, Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case key, kind, title, artist, album, dir, duration, source, rid, pic
         case url, directUrl, category, vipTag, vipPlayable, pubDate, savedAt
-        case rawUrl, codec, bitrate, country, tags
+        case rawUrl, codec, bitrate, country, tags, feedUrl, feedName
     }
 
     /// 同源媒体路径（/lib/、/net/、/pic）存相对路径，跨源保留完整 URL。
@@ -231,7 +237,9 @@ public struct TrackItem: Identifiable, Codable, Hashable, Sendable {
             codec: text(.codec),
             bitrate: (try? container.decodeIfPresent(Int.self, forKey: .bitrate)) ?? 0,
             country: text(.country),
-            tags: text(.tags)
+            tags: text(.tags),
+            feedUrl: text(.feedUrl),
+            feedName: text(.feedName)
         )
     }
 
@@ -260,6 +268,8 @@ public struct TrackItem: Identifiable, Codable, Hashable, Sendable {
         try put(codec, .codec)
         try put(country, .country)
         try put(tags, .tags)
+        try put(feedUrl, .feedUrl)
+        try put(feedName, .feedName)
         if bitrate > 0 { try container.encode(bitrate, forKey: .bitrate) }
         if vipPlayable { try container.encode(true, forKey: .vipPlayable) }
         if savedAt > 0 { try container.encode(savedAt, forKey: .savedAt) }

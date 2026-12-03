@@ -299,7 +299,7 @@ public struct ContentView: View {
 
                 Spacer(minLength: 4)
 
-                if let track {
+                if let track, state.canFavorite(track) {
                     Button {
                         Task { await state.toggleFavorite(track) }
                     } label: {

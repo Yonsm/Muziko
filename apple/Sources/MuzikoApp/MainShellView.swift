@@ -19,13 +19,7 @@ private enum iOSPendingAboutAction {
 }
 #endif
 
-enum MineFilterMode: Equatable {
-    case favorites
-    case podcast
-    case radio
-    case history
-    case playlist(String)
-}
+
 
 /// macOS / iPadOS / iOS 统一原生主界面壳。
 struct MainShellView: View {
@@ -48,23 +42,13 @@ struct MainShellView: View {
     @State var podcastQuery: String = ""
     @State var radioQuery: String = ""
     @State var radioCategory: String = ""
-    @State var mineMode: MineFilterMode = .favorites
+    @State var mineMode: MineTabMode = .favorites
 
     @State var playlistDialog: PlaylistDialogMode? = nil
     @State var addToPlaylistTrack: TrackItem? = nil
     @State var trackInfoTarget: TrackItem? = nil
-    @State var showLocalDirMenu: Bool = false
-    @State var showOnlineSourcePop: Bool = false
-    @State var showPodcastSourcePop: Bool = false
-    @State var showRadioSourcePop: Bool = false
-    @State var activeRegionPopID: String? = nil
     @State private var refreshSeq: Int = 0
-    @State var podcastUnplayedOnly: Bool = false
-    @State var podcastInEpisodes: Bool = false
-    #if os(iOS)
-    @State var podcastSwipeOffset: CGFloat = 0
-    #endif
-    @State var dockPodcastLoading: Int = 0
+    @State var hoveredFeedID: String? = nil
     @State var podcastPresetCat: String = ""
     #if os(macOS)
     @State private var keyMonitor: Any? = nil
@@ -72,6 +56,7 @@ struct MainShellView: View {
     @State private var macEntered: Bool = false
     #endif
     @State private var searchFocusSeq: Int = 0
+    @State var expandedSearchTab: MuzikoTab? = nil
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State var fileImportMode: iOSFileImportMode = .audio
@@ -84,10 +69,6 @@ struct MainShellView: View {
     #endif
     @State var isHeaderScrolled: Bool = false
 
-    var visiblePodcastEpisodes: [TrackItem] {
-        if !podcastUnplayedOnly { return state.podcastEpisodes }
-        return state.podcastEpisodes.filter { !state.isEpisodeFinished($0) }
-    }
 
     var visiblePodcastFeeds: [PodcastFeed] {
         if state.podcastSearchMode { return state.podcastSearchResults }
@@ -110,7 +91,7 @@ struct MainShellView: View {
         switch selectedTab {
         case .online: return activeOnlineTracks
         case .library: return state.localTracks
-        case .podcast: return podcastInEpisodes ? visiblePodcastEpisodes : []
+        case .podcast: return []
         case .radio: return filteredRadios
         case .mine: return activeMineTracks
         }
@@ -135,23 +116,8 @@ struct MainShellView: View {
         }
     }
 
-    var activeMineTracks: [TrackItem] {
-        switch mineMode {
-        case .favorites: return state.favorites
-        case .podcast: return state.podcastFavEpisodes
-        case .radio: return state.radioSubs
-        case .history: return state.history
-        case .playlist(let pid):
-            return state.playlists.first(where: { $0.id == pid })?.items ?? []
-        }
-    }
-
-    var activePlaylist: PlaylistInfo? {
-        if case .playlist(let pid) = mineMode {
-            return state.playlists.first(where: { $0.id == pid })
-        }
-        return nil
-    }
+    var activeMineTracks: [TrackItem] { state.mineTracks(for: mineMode) }
+    var activePlaylist: PlaylistInfo? { state.minePlaylist(for: mineMode) }
 
     var body: some View {
         Group {
@@ -222,20 +188,16 @@ struct MainShellView: View {
         .onValueChange(of: state.onlineSearchMode) { if !$0 { onlineQuery = "" } }
         .onValueChange(of: state.podcastSearchMode) { if !$0 { podcastQuery = "" } }
         .onValueChange(of: state.radioSearchMode) { if !$0 { radioQuery = "" } }
-        .onValueChange(of: state.selectedPodcastFeed?.id) { id in
-            if id == nil { podcastInEpisodes = false }
-        }
-        .onValueChange(of: podcastInEpisodes) { inEpisodes in
-            if !inEpisodes { podcastUnplayedOnly = false }
-        }
         .onValueChange(of: state.features.podcast) { if !$0 && mineMode == .podcast { mineMode = .history } }
         .onValueChange(of: state.features.radio) { if !$0 && mineMode == .radio { mineMode = .history } }
         .onValueChange(of: state.features.remoteURL) { _ in
-            podcastInEpisodes = false
             podcastPresetCat = ""
             radioCategory = ""
             localQueryInput = ""
         }
+        .onValueChange(of: selectedTab) { _ in expandedSearchTab = nil }
+        .onValueChange(of: !state.hasPodcastCollections) { if $0 && mineMode == .podcast { mineMode = .history; state.setMineTab("hist") } }
+        .onValueChange(of: state.radioSubs.isEmpty) { if $0 && mineMode == .radio { mineMode = .history; state.setMineTab("hist") } }
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: .muzikoShowAbout)) { _ in
             showAboutSheet = true
@@ -251,8 +213,9 @@ struct MainShellView: View {
             dockFallbackAction?()
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoFocusSearch)) { _ in
-            guard !hasBlockingModal, !showNowPlaying, selectedTab != .mine, !(selectedTab == .podcast && podcastInEpisodes) else { return }
-            searchFocusSeq += 1
+            guard !hasBlockingModal, !showNowPlaying, selectedTab != .mine else { return }
+            expandedSearchTab = selectedTab
+            DispatchQueue.main.async { searchFocusSeq += 1 }
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoSelectTab)) { note in
             guard !hasBlockingModal, let tab = note.object as? MuzikoTab, activeTabs.contains(tab) else { return }
@@ -460,70 +423,40 @@ struct MainShellView: View {
     private func topHeader(winW: CGFloat, hPad: CGFloat) -> some View {
         let showTagline = winW >= 800
         return HStack(spacing: 12) {
-            if selectedTab == .podcast, podcastInEpisodes, let feed = state.selectedPodcastFeed {
-                Button {
-                    podcastInEpisodes = false
-                } label: {
-                    HStack(spacing: 11) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .fill(pal.card)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                        .stroke(pal.line, lineWidth: 1)
-                                )
-                                .shadow(color: pal.shadowColor, radius: 6, y: 2)
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(pal.accent)
-                        }
-                        .frame(width: 38, height: 38)
-
-                        Text(feed.name)
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(pal.text)
-                            .lineLimit(1)
+            Button {
+                showAboutSheet = true
+            } label: {
+                HStack(spacing: 11) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(pal.card)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .stroke(pal.line, lineWidth: 1)
+                            )
+                            .shadow(color: pal.shadowColor, radius: 6, y: 2)
+                        MuzikoBrandGlyph(color: pal.accent, size: 26)
                     }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(tr("返回频道列表", "Back to channels"))
-            } else {
-                Button {
-                    showAboutSheet = true
-                } label: {
-                    HStack(spacing: 11) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .fill(pal.card)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                        .stroke(pal.line, lineWidth: 1)
-                                )
-                                .shadow(color: pal.shadowColor, radius: 6, y: 2)
-                            MuzikoBrandGlyph(color: pal.accent, size: 26)
-                        }
-                        .frame(width: 38, height: 38)
+                    .frame(width: 38, height: 38)
 
-                        Text(tr("众乐乐", "Muziko"))
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(pal.text)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .contentShape(Rectangle())
+                    Text(tr("众乐乐", "Muziko"))
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(pal.text)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                .buttonStyle(.plain)
-                .help(tr("偏好设置", "Settings"))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(tr("偏好设置", "Settings"))
 
-                if showTagline {
-                    Text(tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(pal.text3)
-                        .lineLimit(1)
-                        .layoutPriority(-1)
-                        .allowsHitTesting(false)
-                        .transition(.opacity.combined(with: .move(edge: .leading)))
-                }
+            if showTagline {
+                Text(tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(pal.text3)
+                    .lineLimit(1)
+                    .layoutPriority(-1)
+                    .allowsHitTesting(false)
+                    .transition(.opacity.combined(with: .move(edge: .leading)))
             }
 
             Spacer(minLength: winW <= 430 ? 6 : 12)
@@ -662,20 +595,7 @@ struct MainShellView: View {
                 EmptyView()
 
             case .podcast:
-                if let feed = podcastInEpisodes ? state.selectedPodcastFeed : nil {
-                    let canFilterUnheard = podcastUnplayedOnly || (state.podcastEpisodes.contains(where: state.isEpisodeFinished) && state.podcastEpisodes.contains(where: { !state.isEpisodeFinished($0) }))
-                    let subbed = state.isPodcastSubscribed(feed)
-                    if canFilterUnheard {
-                        softActionButton(tr("未听", "Unheard"), active: podcastUnplayedOnly, leadingSymbol: "line.3.horizontal.decrease", iconOnly: iconOnly) {
-                            podcastUnplayedOnly.toggle()
-                        }
-                        .help(tr("只看未听", "Unheard only"))
-                    }
-                    softActionButton(subbed ? tr("已收藏", "Saved") : tr("收藏", "Favorite"), active: subbed, leadingSymbol: subbed ? "heart.fill" : "heart", iconOnly: iconOnly) {
-                        _ = state.togglePodcastSub(feed)
-                    }
-                    .help(subbed ? tr("取消收藏频道", "Remove channel from favorites") : tr("收藏频道", "Favorite channel"))
-                }
+                EmptyView()
 
             case .radio:
                 EmptyView()
@@ -731,7 +651,7 @@ struct MainShellView: View {
                     event.window?.performClose(nil)
                     return nil
                 }
-                let canSearch = !showNowPlaying && selectedTab != .mine && !(selectedTab == .podcast && podcastInEpisodes)
+                let canSearch = !showNowPlaying && selectedTab != .mine
                 if mods == .shift && !(NSApp.keyWindow?.firstResponder is NSTextView) && (event.keyCode == 123 || event.keyCode == 124) {
                     if let cur = player.currentTrack, !cur.isLive, player.timeState.duration > 0 {
                         let step: TimeInterval = cur.kind == "podcast" ? 15 : 5
@@ -743,7 +663,6 @@ struct MainShellView: View {
                 if event.keyCode == 53 {
                     if let tv = NSApp.keyWindow?.firstResponder as? NSTextView, tv.hasMarkedText() { return event }
                     if showNowPlaying { showNowPlaying = false; return nil }
-                    if selectedTab == .podcast && podcastInEpisodes { podcastInEpisodes = false; return nil }
                     var cleared = false
                     switch selectedTab {
                     case .online where state.onlineSearchMode: onlineQuery = ""; state.onlineSearchMode = false; state.onlineError = nil; cleared = true
@@ -769,7 +688,7 @@ struct MainShellView: View {
                 case "f": if let cur = player.currentTrack { Task { await state.toggleFavorite(cur) } }; return nil
                 case "l": if showNowPlaying && nowPlayingInitialPanel != 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 2; showNowPlaying = true }; return nil
                 case "q": if showNowPlaying && nowPlayingInitialPanel == 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 1; showNowPlaying = true }; return nil
-                case "/": if canSearch { searchFocusSeq += 1; return nil }; return event
+                case "/": if canSearch { expandedSearchTab = selectedTab; DispatchQueue.main.async { searchFocusSeq += 1 }; return nil }; return event
                 default: return event
                 }
             }
@@ -827,9 +746,7 @@ struct MainShellView: View {
             }
 
         case .podcast:
-            if podcastInEpisodes, let feed = state.selectedPodcastFeed {
-                await state.loadPodcast(feed)
-            } else if state.podcastSearchMode && !podcastQuery.isEmpty {
+            if state.podcastSearchMode && !podcastQuery.isEmpty {
                 _ = await state.submitPodcastQuery(podcastQuery, autoLoadFirst: false)
             } else {
                 await state.ensureTabLoaded("podcast", force: true)
@@ -869,8 +786,36 @@ struct MainShellView: View {
         private init(dividerID: String) { self.id = dividerID; self.title = ""; self.active = false; self.isDivider = true; self.action = {} }
     }
 
-    func dropTriggerButton(_ title: String, isPresented: Binding<Bool>) -> some View {
-        Button { isPresented.wrappedValue.toggle() } label: {
+    @ViewBuilder
+    private func dropMenuItems(_ items: [DropOption]) -> some View {
+        ForEach(items) { item in
+            if item.isDivider {
+                Divider()
+            } else {
+                Button(action: item.action) {
+                    if item.active {
+                        Label(item.title, systemImage: "checkmark")
+                    } else {
+                        Text(item.title)
+                    }
+                }
+            }
+        }
+    }
+
+    private func styledDropMenu<Label: View>(_ options: [DropOption], @ViewBuilder label: () -> Label) -> some View {
+        Menu { dropMenuItems(options) } label: { label() }
+            #if os(macOS)
+            .menuStyle(.borderlessButton)
+            #else
+            .buttonStyle(.plain)
+            #endif
+            .menuIndicator(.hidden)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    func dropMenuButton(_ title: String, options: [DropOption]) -> some View {
+        styledDropMenu(options) {
             HStack(spacing: 6) {
                 Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(pal.text).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(pal.text3)
@@ -881,86 +826,37 @@ struct MainShellView: View {
             .shadow(color: pal.shadowColor, radius: 8, y: 2)
             .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
         }
-        .buttonStyle(.muzikoPlain)
     }
 
-    func regionSegButton(_ title: String, active: Bool, multi: Bool = true, onActivate: @escaping () -> Void, onToggleDrop: @escaping () -> Void) -> some View {
+    @ViewBuilder
+    func regionSegMenu(_ title: String, active: Bool, multi: Bool = true, options: [DropOption], onActivate: @escaping () -> Void) -> some View {
         let lit = active && multi
-        return HStack(spacing: 0) {
-            Button { if active { onToggleDrop() } else { onActivate() } } label: {
-                Text(title).lineLimit(1).fixedSize(horizontal: true, vertical: false).padding(.leading, 12).padding(.trailing, 3).frame(height: 40).contentShape(Rectangle())
-            }
-            .buttonStyle(.muzikoPlain)
-            Button(action: onToggleDrop) {
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                    .padding(.leading, 3).padding(.trailing, 10).frame(height: 40).contentShape(Rectangle())
-            }
-            .buttonStyle(.muzikoPlain)
-        }
-        .font(.system(size: 15, weight: .medium))
-        .foregroundStyle(lit ? pal.chipActiveFg : pal.text2)
-        .background(lit ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    func selectionPopover(_ items: [DropOption], minWidth: CGFloat = 152, maxWidth: CGFloat? = nil, maxHeight: CGFloat = 560) -> some View {
-        #if os(iOS)
-        let rowH: CGFloat = 38
-        let minPopH: CGFloat = 160
-        let targetW = min(maxWidth ?? 260, max(minWidth, ceil(items.filter { !$0.isDivider }.map {
-            $0.title.reduce(CGFloat(58)) { $0 + ($1.isASCII ? 8.0 : 14.0) }
-        }.max() ?? minWidth)))
-        #else
-        let rowH: CGFloat = 34
-        let minPopH: CGFloat = 240
-        #endif
-        let contentH = items.reduce(CGFloat(12)) { $0 + ($1.isDivider ? 7 : rowH + 2) }
-        let targetH = min(contentH, max(minPopH, maxHeight))
-        let needsScroll = contentH > targetH
-        return ScrollViewReader { proxy in
-            ScrollView(showsIndicators: needsScroll) {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(items) { item in
-                        if item.isDivider {
-                            Divider().padding(.vertical, 3)
-                        } else {
-                            Button(action: item.action) {
-                                HStack(spacing: 8) {
-                                    Text(item.title)
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(item.active ? pal.accent : pal.text)
-                                        .lineLimit(1)
-                                    Spacer(minLength: 8)
-                                    if item.active {
-                                        Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(pal.accent)
-                                    }
-                                }
-                                .padding(.horizontal, 10).frame(height: rowH)
-                                .background(item.active ? pal.accentSoft : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            }
-                            .buttonStyle(.muzikoPlain)
-                            .id(item.id)
-                        }
-                    }
+        if active || !multi {
+            styledDropMenu(options) {
+                HStack(spacing: 6) {
+                    Text(title).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                 }
-                .padding(6)
+                .padding(.leading, 12).padding(.trailing, 10).frame(height: 40)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(lit ? pal.chipActiveFg : pal.text2)
+                .background(lit ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            .scrollDisabled(!needsScroll)
-            .onAppear {
-                if needsScroll, let cur = items.first(where: \.active)?.id {
-                    DispatchQueue.main.async { proxy.scrollTo(cur, anchor: .center) }
+        } else {
+            HStack(spacing: 0) {
+                Button(action: onActivate) {
+                    Text(title).lineLimit(1).fixedSize(horizontal: true, vertical: false).padding(.leading, 12).padding(.trailing, 3).frame(height: 40).contentShape(Rectangle())
+                }
+                .buttonStyle(.muzikoPlain)
+                styledDropMenu(options) {
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                        .padding(.leading, 3).padding(.trailing, 10).frame(height: 40).contentShape(Rectangle())
                 }
             }
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(pal.text2)
         }
-        #if os(iOS)
-        .frame(width: targetW, height: targetH)
-        #else
-        .frame(minWidth: minWidth, maxWidth: maxWidth)
-        .frame(height: targetH)
-        #endif
-        .preferredColorScheme(state.resolvedPreferredColorScheme)
-        .muzikoCompactPopover(background: pal.card)
     }
 
     #if os(iOS)
@@ -974,7 +870,7 @@ struct MainShellView: View {
                         ZStack {
                             pal.bg.ignoresSafeArea()
                             shellScrollContent(tab: tab, winW: proxy.size.width, winH: proxy.size.height, m: m, bottomPad: 24, sharedScroll: false)
-                                .muzikoTabScrollMemory(selectedTab: nil, podcastInEpisodes: tab == .podcast ? podcastInEpisodes : false, isHeaderScrolled: $isHeaderScrolled)
+                                .muzikoTabScrollMemory(selectedTab: nil, isHeaderScrolled: $isHeaderScrolled)
                         }
                     }
                 } label: {
@@ -991,7 +887,7 @@ struct MainShellView: View {
         .tabViewBottomAccessory {
             IOS26PlayerAccessoryHost(
                 pal: pal,
-                isLoadingFallback: dockPodcastLoading > 0,
+                isLoadingFallback: state.loadingPodcastURL != nil,
                 onPlayFallback: player.currentTrack == nil ? dockFallbackAction : nil,
                 onOpenNowPlaying: { panel in
                     nowPlayingInitialPanel = panel
@@ -1022,15 +918,13 @@ struct MainShellView: View {
                     pal.bg.ignoresSafeArea()
 
                     shellScrollContent(tab: selectedTab, winW: winW, winH: winH, m: m, bottomPad: bottomPad, sharedScroll: true)
-                        .muzikoTabScrollMemory(selectedTab: selectedTab, podcastInEpisodes: podcastInEpisodes, isHeaderScrolled: $isHeaderScrolled)
+                        .muzikoTabScrollMemory(selectedTab: selectedTab, isHeaderScrolled: $isHeaderScrolled)
 
                     floatingDock(winW: winW, isUnified: isUnifiedDock) {
                         if isHeaderScrolled {
                             withAnimation(.easeOut(duration: 0.25)) {
                                 scrollProxy.scrollTo("__top__", anchor: .top)
                             }
-                        } else if selectedTab == .podcast && podcastInEpisodes {
-                            podcastInEpisodes = false
                         } else {
                             refreshCurrentTab()
                         }
@@ -1055,23 +949,18 @@ struct MainShellView: View {
                         isHeaderScrolled = false
                     }
                 }
-                .onValueChange(of: podcastInEpisodes) { inEpisodes in
-                    if #unavailable(iOS 18.0, macOS 15.0), inEpisodes {
-                        scrollProxy.scrollTo("__top__", anchor: .top)
-                    }
-                }
             }
         }
     }
 
     private func shellScrollContent(tab: MuzikoTab, winW: CGFloat, winH: CGFloat, m: (popMaxH: CGFloat, colCount: Int, isCompact: Bool, hPad: CGFloat), bottomPad: CGFloat, sharedScroll: Bool) -> some View {
-        let topChrome: CGFloat = (tab == .podcast && podcastInEpisodes) ? 0 : ((tab == .library || tab == .mine) ? 64 : 112)
+        let topChrome: CGFloat = (tab == .library || tab == .mine) ? 64 : 112
         let surfaceMinH = max(240, winH - 58 - 8 - bottomPad - topChrome)
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 switch tab {
                 case .online: discoverPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
-                case .library: libraryPanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                case .library: libraryPanel(winW: winW, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 case .podcast: podcastPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 case .radio: radioPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 case .mine: minePanel(colCount: m.colCount, isCompact: m.isCompact)
@@ -1140,8 +1029,61 @@ struct MainShellView: View {
         )
     }
 
-    func webAccentButton(_ title: String, action: @escaping () -> Void) -> some View {
-        MuzikoBtn(title, pal: pal, variant: .primary, size: .lg, action: action)
+    @ViewBuilder
+    func browseTopBar<Left: View, Search: View>(
+        winW: CGFloat,
+        tab: MuzikoTab,
+        hasLeft: Bool,
+        query: String,
+        onCancel: @escaping () -> Void,
+        @ViewBuilder left: () -> Left,
+        @ViewBuilder search: () -> Search
+    ) -> some View {
+        let narrow = winW < 520 && hasLeft
+        let searchOpen = !narrow || expandedSearchTab == tab || !query.isEmpty
+        HStack(spacing: 10) {
+            if hasLeft && (!narrow || !searchOpen) {
+                left()
+                    .transition(.opacity)
+            }
+            if searchOpen {
+                search()
+                    .transition(.opacity)
+                if narrow {
+                    Button {
+                        onCancel()
+                        expandedSearchTab = nil
+                        dismissKeyboard()
+                    } label: {
+                        Text(tr("取消", "Cancel"))
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(pal.text2)
+                            .frame(height: 52)
+                            .padding(.horizontal, 6)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.muzikoPlain)
+                }
+            } else {
+                Spacer(minLength: 0)
+                Button {
+                    expandedSearchTab = tab
+                    DispatchQueue.main.async { searchFocusSeq += 1 }
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(pal.text2)
+                        .frame(width: 52, height: 52)
+                        .background(pal.card, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(pal.line, lineWidth: 1))
+                        .shadow(color: pal.shadowColor, radius: 8, y: 2)
+                        .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+                }
+                .buttonStyle(.muzikoPlain)
+            }
+        }
+        .zIndex(20)
+        .animation(.snappy(duration: 0.2), value: searchOpen)
     }
 
     func webChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {

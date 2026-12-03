@@ -10,41 +10,27 @@ import UIKit
 extension MainShellView {
     // MARK: - Bottom Floating Dock（宽窗单条合一并随窗宽伸展，窄窗 <760pt 自动拆为上下同宽双条）
 
-    func preparePodcastFeed(_ feed: PodcastFeed) {
-        let sameFeed = state.selectedPodcastFeed?.id == feed.id && state.selectedPodcastFeed?.url == feed.url
-        state.selectedPodcastFeed = feed
-        if !sameFeed {
-            state.podcastEpisodes = []
-            state.podcastError = nil
-            state.podcastLoading = true
-        } else if state.podcastEpisodes.isEmpty {
-            state.podcastLoading = true
-        }
-    }
-
-    func openPodcastFeed(_ feed: PodcastFeed, switchTab: Bool = false) {
-        preparePodcastFeed(feed)
-        if switchTab { selectedTab = .podcast }
-        podcastInEpisodes = true
-        Task { await state.loadPodcast(feed) }
-    }
-
-    func playPodcastFeed(_ feed: PodcastFeed, enter: Bool = true) {
-        if enter {
-            preparePodcastFeed(feed)
-            selectedTab = .podcast
-            podcastInEpisodes = true
-        } else {
-            dockPodcastLoading += 1
+    func playPodcastFeed(_ feed: PodcastFeed, openQueue: Bool = true) {
+        if player.currentTrack?.kind == "podcast",
+           !feed.url.isEmpty,
+           player.currentTrack?.feedUrl == feed.url,
+           player.queue.count > 1,
+           player.queue.allSatisfy({ $0.kind == "podcast" && $0.feedUrl == feed.url }) {
+            if openQueue {
+                nowPlayingInitialPanel = 1
+                showNowPlaying = true
+            } else {
+                player.togglePlayPause()
+            }
+            return
         }
         Task {
-            defer { if !enter { dockPodcastLoading = max(0, dockPodcastLoading - 1) } }
-            await state.loadPodcast(feed)
-            if !state.podcastEpisodes.isEmpty {
-                let start = state.pickPodcastResumeIndex(state.podcastEpisodes)
-                state.playTracks(state.podcastEpisodes, startIndex: start)
-            } else if !enter, let err = state.podcastError {
-                state.showToast(err, isError: true)
+            guard let eps = await state.fetchPodcastForQueue(feed), !eps.isEmpty else { return }
+            let start = state.pickPodcastResumeIndex(eps)
+            state.playTracks(eps, startIndex: start)
+            if openQueue {
+                nowPlayingInitialPanel = 1
+                showNowPlaying = true
             }
         }
     }
@@ -55,10 +41,11 @@ extension MainShellView {
             if list[0].kind == "radio" { return { state.playTracks([list[0]], startIndex: 0) } }
             return { state.playTracks(list, startIndex: 0) }
         }
-        if selectedTab == .podcast && !podcastInEpisodes {
-            if let first = visiblePodcastFeeds.first { return { playPodcastFeed(first, enter: false) } }
-        } else if selectedTab == .mine && mineMode == .podcast, let first = state.podcastSubs.first {
-            return { playPodcastFeed(first, enter: false) }
+        if selectedTab == .podcast {
+            if let first = visiblePodcastFeeds.first { return { playPodcastFeed(first, openQueue: false) } }
+        } else if selectedTab == .mine && mineMode == .podcast {
+            if let first = state.podcastSubs.first { return { playPodcastFeed(first, openQueue: false) } }
+            if !state.podcastFavEpisodes.isEmpty { return { state.playTracks(state.podcastFavEpisodes, startIndex: 0) } }
         }
         return { state.showToast(tr("暂无可播放内容", "Nothing to play")) }
     }
@@ -99,7 +86,7 @@ extension MainShellView {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
-                    isLoadingFallback: dockPodcastLoading > 0,
+                    isLoadingFallback: state.loadingPodcastURL != nil,
                     onPlayFallback: fallbackPlay,
                     playerWidth: playerW,
                     isCompact: isCompactDock,
@@ -150,7 +137,7 @@ extension MainShellView {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
-                    isLoadingFallback: dockPodcastLoading > 0,
+                    isLoadingFallback: state.loadingPodcastURL != nil,
                     onPlayFallback: fallbackPlay,
                     playerWidth: winW - 32 - tabsW,
                     onOpenNowPlaying: { panel in
@@ -391,7 +378,7 @@ struct DockPlayerConsole: View {
                 .help(tr("展开正在播放与歌词", "Open Now Playing & Lyrics"))
 
                 HStack(spacing: dense ? 1 : 3) {
-                    if !isInlineAccessory {
+                    if !isInlineAccessory, track == nil || state.canFavorite(track!) {
                         let isFav = track.map { state.isFavorite($0) } ?? false
                         dockIconButton(
                             isFav ? "heart.fill" : "heart",

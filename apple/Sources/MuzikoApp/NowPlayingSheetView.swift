@@ -20,6 +20,7 @@ public struct NowPlayingSheetView: View {
     @State private var addToPlaylistTrack: TrackItem? = nil
     @State private var trackInfoTarget: TrackItem? = nil
     @State private var deletingTrack: TrackItem? = nil
+    @State private var podcastUnplayedOnly: Bool = false
     @State private var draggingQueueIndex: Int? = nil
     @State private var dragTargetIndex: Int? = nil
     @State private var dragOffsetY: CGFloat = 0
@@ -355,13 +356,15 @@ public struct NowPlayingSheetView: View {
                 .help(tr("曲目详情与链接", "Track Info & Links"))
                 #endif
 
-                MuzikoIconBtn(isFav ? "heart.fill" : "heart", pal: pal, size: 38, iconSize: 17, active: isFav, tint: pal.text3) {
-                    if let track { Task { await state.toggleFavorite(track) } }
+                if track == nil || state.canFavorite(track!) {
+                    MuzikoIconBtn(isFav ? "heart.fill" : "heart", pal: pal, size: 38, iconSize: 17, active: isFav, tint: pal.text3) {
+                        if let track { Task { await state.toggleFavorite(track) } }
+                    }
+                    .disabled(track == nil)
+                    #if os(macOS)
+                    .help(isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite"))
+                    #endif
                 }
-                .disabled(track == nil)
-                #if os(macOS)
-                .help(isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite"))
-                #endif
             }
         }
     }
@@ -483,17 +486,17 @@ public struct NowPlayingSheetView: View {
                 sleepTimerTile(label: tr("睡眠定时", "Sleep"), active: false)
             }
 
-            toolTileButton(
-                symbol: "playlist.add",
-                label: tr("加入歌单", "Playlist"),
-                active: false,
-                disabled: player.currentTrack == nil,
-                helpText: tr("添加到自定义歌单", "Add to playlist")
-            ) {
-                if let cur = player.currentTrack {
-                    addToPlaylistTrack = cur
-                } else {
-                    state.showToast(tr("当前未在播放", "Not playing"))
+            let canAddPl = player.currentTrack.map { $0.kind != "radio" } ?? false
+            if player.currentTrack == nil || canAddPl {
+                toolTileButton(
+                    symbol: "playlist.add",
+                    label: tr("加入歌单", "Playlist"),
+                    active: false,
+                    disabled: !canAddPl,
+                    helpText: tr("添加到自定义歌单", "Add to playlist")
+                ) {
+                    if let cur = player.currentTrack { addToPlaylistTrack = cur }
+                    else { state.showToast(tr("当前未在播放", "Not playing")) }
                 }
             }
         }
@@ -562,10 +565,33 @@ public struct NowPlayingSheetView: View {
         return tr("共 \(count) 首", "\(count) tracks") + suffix
     }
 
+    private var queuePodcastFeed: PodcastFeed? {
+        let cur = player.currentTrack
+        let item = (cur?.kind == "podcast" && !(cur?.feedUrl.isEmpty ?? true))
+            ? cur
+            : player.queue.first(where: { $0.kind == "podcast" && !$0.feedUrl.isEmpty })
+        guard let item else { return nil }
+        return PodcastFeed(id: item.feedUrl, name: item.feedName.isEmpty ? (item.artist.isEmpty ? item.title : item.artist) : item.feedName, category: item.category, url: item.feedUrl, pic: item.pic, source: item.source)
+    }
+
     private func queueBody(isNarrow: Bool) -> some View {
         let hasDownloadable = !player.queue.isEmpty && state.features.canWriteLibrary && player.queue.contains(where: \.isDownloadable)
+        let podFeed = queuePodcastFeed
+        let playedKeys: Set<String> = podFeed != nil ? state.playedEpisodeKeys() : []
+        let canFilterUnheard = podFeed != nil && (podcastUnplayedOnly || (player.queue.contains(where: { $0.kind == "podcast" && playedKeys.contains($0.key) }) && player.queue.contains(where: { $0.kind == "podcast" && !playedKeys.contains($0.key) })))
+        let subbed = podFeed.map { state.isPodcastSubscribed($0) } ?? false
         return ScrollViewReader { proxy in
             let actionPills = HStack(spacing: 6) {
+                if canFilterUnheard {
+                    queueActionPill(tr("未听", "Unheard"), disabled: false, variant: podcastUnplayedOnly ? .primary : .secondary) {
+                        podcastUnplayedOnly.toggle()
+                    }
+                }
+                if let podFeed {
+                    queueActionPill(subbed ? tr("已订", "Followed") : tr("订阅", "Follow"), disabled: false, variant: subbed ? .primary : .secondary) {
+                        _ = state.togglePodcastSub(podFeed)
+                    }
+                }
                 if hasDownloadable {
                     queueActionPill(tr("下载", "Download"), disabled: false) {
                         state.enqueueDownloads(player.queue)
@@ -619,8 +645,11 @@ public struct NowPlayingSheetView: View {
                         GeometryReader { listGeo in
                             ScrollView {
                                 LazyVStack(spacing: 2) {
+                                    let hidePlayed = podFeed != nil && podcastUnplayedOnly
                                     ForEach(Array(player.queue.enumerated()), id: \.offset) { idx, item in
-                                        queueRow(item: item, idx: idx, isNarrow: isNarrow, proxy: proxy, viewportH: listGeo.size.height)
+                                        if !hidePlayed || idx == player.currentIndex || item.kind != "podcast" || !playedKeys.contains(item.key) {
+                                            queueRow(item: item, idx: idx, isNarrow: isNarrow, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportH: listGeo.size.height)
+                                        }
                                     }
                                 }
                                 .padding(.vertical, 2)
@@ -659,7 +688,7 @@ public struct NowPlayingSheetView: View {
     }
 
     @ViewBuilder
-    private func queueRow(item: TrackItem, idx: Int, isNarrow: Bool, proxy: ScrollViewProxy, viewportH: CGFloat) -> some View {
+    private func queueRow(item: TrackItem, idx: Int, isNarrow: Bool, isPlayed: Bool, proxy: ScrollViewProxy, viewportH: CGFloat) -> some View {
         let active = (idx == player.currentIndex)
         let badge = item.sourceLabel
         let btnSide: CGFloat = isNarrow ? 30 : 34
@@ -751,7 +780,7 @@ public struct NowPlayingSheetView: View {
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(active ? pal.accent : pal.text)
                     .lineLimit(1)
-                Text(item.artist.isEmpty ? (item.kind == "radio" ? tr("网络电台", "Radio") : tr("曲库", "Lib")) : item.artist)
+                Text(item.kind == "podcast" ? ([item.artist, item.duration, isPlayed ? tr("已听", "Played") : ""].filter { !$0.isEmpty }.joined(separator: " · ")) : (item.artist.isEmpty ? (item.kind == "radio" ? tr("网络电台", "Radio") : tr("曲库", "Lib")) : item.artist))
                     .font(.system(size: 12.5))
                     .foregroundStyle(pal.text2)
                     .lineLimit(1)
@@ -1138,7 +1167,7 @@ struct TrackContextMenu: View {
 
     var body: some View {
         let isFav = state.isFavorite(track)
-        let favLabel = track.kind == "podcast" ? tr("收藏节目", "Favorite") : (track.kind == "radio" ? tr("收藏电台", "Favorite") : tr("收藏歌曲", "Favorite"))
+        let favLabel = track.kind == "radio" ? tr("收藏电台", "Favorite") : tr("收藏", "Favorite")
         Button(action: onPlay) {
             Label(tr("立即播放", "Play Now"), systemImage: "play.fill")
         }
@@ -1152,23 +1181,25 @@ struct TrackContextMenu: View {
         } label: {
             Label(isFav ? tr("取消收藏", "Unfavorite") : favLabel, systemImage: isFav ? "heart.slash" : "heart")
         }
-        if state.playlists.isEmpty {
-            Button(action: onShowAddToPlaylist) {
-                Label(tr("加入歌单", "Playlist"), systemImage: "text.badge.plus")
-            }
-        } else {
-            Menu {
-                ForEach(state.playlists) { pl in
-                    Button(pl.name) {
-                        Task { await state.addToPlaylist(playlistID: pl.id, track: track) }
-                    }
-                }
-                Divider()
+        if track.kind != "radio" {
+            if state.playlists.isEmpty {
                 Button(action: onShowAddToPlaylist) {
-                    Label(tr("新建歌单", "New Playlist"), systemImage: "plus")
+                    Label(tr("加入歌单", "Playlist"), systemImage: "text.badge.plus")
                 }
-            } label: {
-                Label(tr("加入歌单", "Playlist"), systemImage: "text.badge.plus")
+            } else {
+                Menu {
+                    ForEach(state.playlists) { pl in
+                        Button(pl.name) {
+                            Task { await state.addToPlaylist(playlistID: pl.id, track: track) }
+                        }
+                    }
+                    Divider()
+                    Button(action: onShowAddToPlaylist) {
+                        Label(tr("新建歌单", "New Playlist"), systemImage: "plus")
+                    }
+                } label: {
+                    Label(tr("加入歌单", "Playlist"), systemImage: "text.badge.plus")
+                }
             }
         }
         if state.features.canWriteLibrary && track.isDownloadable {

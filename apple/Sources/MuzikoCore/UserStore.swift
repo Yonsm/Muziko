@@ -181,15 +181,64 @@ public final class UserStore: @unchecked Sendable {
 
     // MARK: - 收藏 / 历史 / 统一歌单 / 进度 / 队列
 
-    public var favorites: [TrackItem] {
-        get { playlists.first(where: { $0.id == "fav" })?.items ?? [] }
-        set {
-            var list = playlists
-            if let idx = list.firstIndex(where: { $0.id == "fav" }) {
-                list[idx] = PlaylistInfo(id: "fav", name: list[idx].name, items: Array(newValue.prefix(Self.maxPlaylistItems)), updatedAt: Int64(Date().timeIntervalSince1970))
-            }
-            playlists = list
+    private func builtinItems(id: String) -> [TrackItem] {
+        playlists.first(where: { $0.id == id })?.items ?? []
+    }
+
+    private func setBuiltinItems(id: String, _ items: [TrackItem]) {
+        var list = playlists
+        guard let idx = list.firstIndex(where: { $0.id == id }) else { return }
+        list[idx] = PlaylistInfo(id: id, name: list[idx].name, items: Array(items.prefix(Self.maxPlaylistItems)), updatedAt: Int64(Date().timeIntervalSince1970))
+        playlists = list
+    }
+
+    @discardableResult
+    private func toggleBuiltinPlaylist(
+        id: String,
+        ffiAction: String,
+        ffiItem: [String: Any]?,
+        ffiResultKey: String,
+        match: (TrackItem) -> Bool,
+        makeItem: () -> TrackItem
+    ) -> Bool {
+        if EmbeddedCoreManager.shared.isRunning,
+           let item = ffiItem,
+           let res = try? EmbeddedCoreManager.shared.invoke("store_mutate", ["action": ffiAction, "item": item]) {
+            lock.withLock { if let pls = res["playlists"] { root["playlists"] = pls } }
+            return res[ffiResultKey] as? Bool ?? false
         }
+        let cur = builtinItems(id: id)
+        let existed = cur.contains(where: match)
+        setBuiltinItems(id: id, existed ? cur.filter { !match($0) } : [makeItem()] + cur)
+        return !existed
+    }
+
+    private static func podcastFeed(from item: TrackItem) -> PodcastFeed? {
+        guard item.kind != "podcast", !item.url.isEmpty, !item.title.isEmpty else { return nil }
+        return PodcastFeed(
+            id: item.rid.isEmpty ? item.url : item.rid,
+            name: item.title,
+            category: item.category.isEmpty ? tr("播客", "Podcast") : item.category,
+            url: item.url,
+            pic: item.pic
+        )
+    }
+
+    private static func podcastFeedItem(from feed: PodcastFeed, portableURL: String) -> TrackItem {
+        TrackItem(
+            key: "podcast_feed:\(portableURL)",
+            kind: "podcast_feed",
+            title: feed.name.isEmpty ? portableURL : feed.name,
+            rid: feed.id.isEmpty ? portableURL : feed.id,
+            pic: feed.pic,
+            url: portableURL,
+            category: feed.category
+        )
+    }
+
+    public var favorites: [TrackItem] {
+        get { builtinItems(id: "fav") }
+        set { setBuiltinItems(id: "fav", newValue) }
     }
 
     public var history: [TrackItem] {
@@ -216,46 +265,35 @@ public final class UserStore: @unchecked Sendable {
     public var customPlaylists: [PlaylistInfo] { playlists.filter { !Self.isBuiltinPlaylist($0.id) } }
 
     public var podcastSubs: [PodcastFeed] {
-        (playlists.first(where: { $0.id == "podcast" })?.items ?? []).compactMap { it in
-            guard it.kind != "podcast" else { return nil }
-            let u = it.url
-            guard !u.isEmpty, !it.title.isEmpty else { return nil }
-            return PodcastFeed(id: it.rid.isEmpty ? u : it.rid, name: it.title, category: it.category.isEmpty ? tr("播客", "Podcast") : it.category, url: u, pic: it.pic)
-        }
+        builtinItems(id: "podcast").compactMap(Self.podcastFeed(from:))
     }
 
     public var podcastFavEpisodes: [TrackItem] {
-        (playlists.first(where: { $0.id == "podcast" })?.items ?? []).filter { $0.kind == "podcast" }
+        builtinItems(id: "podcast").filter { $0.kind == "podcast" }
     }
 
     public func isPodcastSubscribed(_ url: String) -> Bool {
         let target = TrackItem.portableURL(url)
-        return !target.isEmpty && (playlists.first(where: { $0.id == "podcast" })?.items.contains {
+        return !target.isEmpty && builtinItems(id: "podcast").contains {
             $0.kind != "podcast" && !$0.title.isEmpty && TrackItem.portableURL($0.url) == target
-        } ?? false)
+        }
     }
 
     @discardableResult
     public func togglePodcastSub(_ feed: PodcastFeed) -> Bool {
         let u = TrackItem.portableURL(feed.url)
         guard !u.isEmpty else { return false }
-        if EmbeddedCoreManager.shared.isRunning,
-           let res = try? EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "toggle_podcast_sub", "item": ["url": u, "title": feed.name, "rid": feed.id, "pic": feed.pic, "category": feed.category]]) {
-            lock.withLock { if let pls = res["playlists"] { root["playlists"] = pls } }
-            return res["subscribed"] as? Bool ?? false
-        }
-        var list = playlists
-        guard let idx = list.firstIndex(where: { $0.id == "podcast" }) else { return false }
-        let cur = list[idx].items
-        let existed = cur.contains { $0.kind != "podcast" && TrackItem.portableURL($0.url) == u }
-        let next = existed ? cur.filter { $0.kind == "podcast" || TrackItem.portableURL($0.url) != u }
-            : [TrackItem(key: "podcast_feed:\(u)", kind: "podcast_feed", title: feed.name.isEmpty ? u : feed.name, rid: feed.id.isEmpty ? u : feed.id, pic: feed.pic, url: u, category: feed.category)] + cur
-        list[idx] = PlaylistInfo(id: "podcast", name: list[idx].name, items: Array(next.prefix(Self.maxPlaylistItems)), updatedAt: Int64(Date().timeIntervalSince1970))
-        playlists = list
-        return !existed
+        return toggleBuiltinPlaylist(
+            id: "podcast",
+            ffiAction: "toggle_podcast_sub",
+            ffiItem: ["url": u, "title": feed.name, "rid": feed.id, "pic": feed.pic, "category": feed.category],
+            ffiResultKey: "subscribed",
+            match: { $0.kind != "podcast" && TrackItem.portableURL($0.url) == u },
+            makeItem: { Self.podcastFeedItem(from: feed, portableURL: u) }
+        )
     }
 
-    public var radioSubs: [TrackItem] { playlists.first(where: { $0.id == "radio" })?.items ?? [] }
+    public var radioSubs: [TrackItem] { builtinItems(id: "radio") }
 
     public func isRadioSubscribed(_ track: TrackItem) -> Bool {
         radioSubs.contains { $0.key == track.key || (!track.url.isEmpty && $0.url == track.url) }
@@ -263,20 +301,14 @@ public final class UserStore: @unchecked Sendable {
 
     @discardableResult
     public func toggleRadioSub(_ track: TrackItem) -> Bool {
-        if EmbeddedCoreManager.shared.isRunning,
-           let encoded = encodeTracks([track]).first,
-           let res = try? EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "toggle_radio_sub", "item": encoded]) {
-            lock.withLock { if let pls = res["playlists"] { root["playlists"] = pls } }
-            return res["subscribed"] as? Bool ?? false
-        }
-        var list = playlists
-        guard let idx = list.firstIndex(where: { $0.id == "radio" }) else { return false }
-        let cur = list[idx].items
-        let existed = cur.contains { $0.key == track.key || (!track.url.isEmpty && $0.url == track.url) }
-        let next = existed ? cur.filter { $0.key != track.key && (track.url.isEmpty || $0.url != track.url) } : [track] + cur
-        list[idx] = PlaylistInfo(id: "radio", name: list[idx].name, items: Array(next.prefix(Self.maxPlaylistItems)), updatedAt: Int64(Date().timeIntervalSince1970))
-        playlists = list
-        return !existed
+        toggleBuiltinPlaylist(
+            id: "radio",
+            ffiAction: "toggle_radio_sub",
+            ffiItem: encodeTracks([track]).first,
+            ffiResultKey: "subscribed",
+            match: { $0.key == track.key || (!track.url.isEmpty && $0.url == track.url) },
+            makeItem: { track }
+        )
     }
 
     public func isPlayed(key: String) -> Bool {
@@ -284,6 +316,15 @@ public final class UserStore: @unchecked Sendable {
             guard let raw = root["progress"] as? [String: Any],
                   let e = raw[key] as? [String: Any] else { return false }
             return (e["played"] as? Bool) == true
+        }
+    }
+
+    public func playedKeys() -> Set<String> {
+        locked {
+            guard let raw = root["progress"] as? [String: Any] else { return [] }
+            var out = Set<String>()
+            for (k, v) in raw where ((v as? [String: Any])?["played"] as? Bool) == true { out.insert(k) }
+            return out
         }
     }
 
@@ -302,26 +343,16 @@ public final class UserStore: @unchecked Sendable {
 
     @discardableResult
     public func toggleFavorite(_ track: TrackItem) -> Bool {
-        if EmbeddedCoreManager.shared.isRunning,
-           let encoded = encodeTracks([track]).first,
-           let res = try? EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "toggle_fav", "item": encoded]) {
-            lock.withLock { if let pls = res["playlists"] { root["playlists"] = pls } }
-            return res["added"] as? Bool ?? false
-        }
+        guard track.kind != "radio" else { return false }
         let plID = track.kind == "podcast" ? "podcast" : "fav"
-        var list = playlists
-        guard let pIdx = list.firstIndex(where: { $0.id == plID }) else { return false }
-        var items = list[pIdx].items
-        if let idx = items.firstIndex(where: { (plID != "podcast" || $0.kind == "podcast") && $0.key == track.key }) {
-            items.remove(at: idx)
-            list[pIdx] = PlaylistInfo(id: plID, name: list[pIdx].name, items: items, updatedAt: Int64(Date().timeIntervalSince1970))
-            playlists = list
-            return false
-        }
-        items.insert(track, at: 0)
-        list[pIdx] = PlaylistInfo(id: plID, name: list[pIdx].name, items: Array(items.prefix(Self.maxPlaylistItems)), updatedAt: Int64(Date().timeIntervalSince1970))
-        playlists = list
-        return true
+        return toggleBuiltinPlaylist(
+            id: plID,
+            ffiAction: "toggle_fav",
+            ffiItem: encodeTracks([track]).first,
+            ffiResultKey: "added",
+            match: { (plID != "podcast" || $0.kind == "podcast") && $0.key == track.key },
+            makeItem: { track }
+        )
     }
 
     public func recordHistory(_ track: TrackItem) {

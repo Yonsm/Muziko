@@ -18,6 +18,7 @@ extension Notification.Name {
     static let muzikoDownloadAll = Notification.Name("me.muziko.downloadAll")
 }
 
+@MainActor
 private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
     var isPlayingProvider: (() -> Bool)?
     var onReopenMainWindow: (() -> Void)?
@@ -25,7 +26,7 @@ private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
-        DispatchQueue.main.async { self.pruneMainMenu() }
+        Task { @MainActor in self.pruneMainMenu() }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -34,16 +35,16 @@ private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
 
     func pruneMainMenu() {
         guard let mainMenu = NSApp.mainMenu else { return }
-        let editDrop: Set<Selector> = [
-            Selector(("showGuessPanel:")), Selector(("orderFrontSubstitutionsPanel:")),
-            Selector(("uppercaseWord:")), Selector(("startSpeaking:"))
+        let editDrop: Set<String> = [
+            "showGuessPanel:", "orderFrontSubstitutionsPanel:",
+            "uppercaseWord:", "startSpeaking:"
         ]
         for item in mainMenu.items {
             guard let sub = item.submenu else { continue }
             if sub !== NSApp.windowsMenu && sub.items.contains(where: { $0.action == #selector(NSWindow.performClose(_:)) }) {
                 mainMenu.removeItem(item)
             } else if sub.items.contains(where: { $0.action == #selector(NSText.paste(_:)) }) {
-                sub.items.filter { $0.submenu?.items.contains { $0.action.map(editDrop.contains) ?? false } == true }.forEach(sub.removeItem)
+                sub.items.filter { $0.submenu?.items.contains { $0.action.map { editDrop.contains(NSStringFromSelector($0)) } ?? false } == true }.forEach(sub.removeItem)
                 Self.tidySeparators(in: sub)
             }
         }
@@ -68,7 +69,7 @@ private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         guard isPlayingProvider?() ?? false else { return true }
         if DeviceConfig.shared.showMenuBar {
-            DispatchQueue.main.async { NSApp.setActivationPolicy(.accessory) }
+            Task { @MainActor in NSApp.setActivationPolicy(.accessory) }
         }
         return false
     }

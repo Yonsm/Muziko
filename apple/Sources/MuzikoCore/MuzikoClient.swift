@@ -240,6 +240,7 @@ public actor MuzikoClient {
         let obj = try await invoke("podcast", args)
         return parsePodcastEpisodes(
             obj["episodes"] as? [[String: Any]] ?? [],
+            feedUrl: feed.url,
             feedName: feed.name,
             category: feed.category,
             source: source,
@@ -257,6 +258,7 @@ public actor MuzikoClient {
         let feed = feedObj.flatMap { parsePodcastFeeds([$0]).first }
         let episodes = parsePodcastEpisodes(
             obj["episodes"] as? [[String: Any]] ?? [],
+            feedUrl: feed?.url ?? "",
             feedName: feed?.name ?? "",
             category: feed?.category ?? "",
             source: "my"
@@ -266,6 +268,7 @@ public actor MuzikoClient {
 
     private func parsePodcastEpisodes(
         _ arr: [[String: Any]],
+        feedUrl: String,
         feedName: String,
         category: String,
         source: String,
@@ -291,7 +294,9 @@ public actor MuzikoClient {
                 vipTag: "",
                 vipPlayable: true,
                 pubDate: ep["pubDate"] as? String ?? "",
-                country: country
+                country: country,
+                feedUrl: feedUrl,
+                feedName: feedName
             )
         }
     }

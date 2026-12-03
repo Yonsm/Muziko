@@ -175,9 +175,6 @@ struct WebStyleTrackRow: View {
 
 /// 对标 Web 端 historyStore 的搜索输入框：空内容聚焦或点击时下拉展示最近 8 条搜索历史与清空入口，输入即自动收起。
 struct ShellSearchFieldView: View {
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
     let placeholder: String
     @Binding var text: String
     let history: [String]
@@ -230,17 +227,33 @@ struct ShellSearchFieldView: View {
                 }
             })
             if !text.isEmpty {
-                Button {
-                    onClear()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(pal.text3)
-                        .frame(width: 24, height: 24)
-                        .contentShape(Circle())
+                HStack(spacing: 4) {
+                    Button {
+                        onClear()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundStyle(pal.text3)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.muzikoPlain)
+
+                    Button {
+                        showHistory = false
+                        isFocused = false
+                        onSubmit()
+                    } label: {
+                        Image(systemName: "arrow.return.left")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(pal.accentFg)
+                            .frame(width: 30, height: 30)
+                            .background(pal.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.muzikoPlain)
                 }
-                .buttonStyle(.muzikoPlain)
-                .padding(.trailing, 16)
+                .padding(.trailing, 10)
             }
         }
         .frame(height: 52)
@@ -253,80 +266,63 @@ struct ShellSearchFieldView: View {
             if canShowHistory { showHistory = true }
         }
         .onValueChange(of: text) { newValue in
-            if !newValue.isEmpty {
-                showHistory = false
-            }
+            if !newValue.isEmpty { showHistory = false }
         }
-        .popover(isPresented: $showHistory, attachmentAnchor: .rect(.bounds), arrowEdge: muzikoPopoverArrowEdge) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(history, id: \.self) { kw in
+        .onValueChange(of: isFocused) { focused in
+            if focused && canShowHistory { showHistory = true } else if !focused { showHistory = false }
+        }
+        .overlay(alignment: .top) {
+            if showHistory && canShowHistory {
+                let listH = min(CGFloat(history.count) * 34 + 48, min(280, maxPopoverHeight))
+                ScrollView(showsIndicators: CGFloat(history.count) * 34 + 48 > listH) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(history, id: \.self) { kw in
+                            Button {
+                                text = kw
+                                showHistory = false
+                                isFocused = false
+                                onSelectHistory?(kw)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 12)).foregroundStyle(pal.text3)
+                                    Text(kw).font(.system(size: 13.5, weight: .medium)).foregroundStyle(pal.text).lineLimit(1)
+                                    Spacer(minLength: 8)
+                                }
+                                .padding(.horizontal, 10).frame(height: 32)
+                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hoveredKey == kw ? pal.cardHover : Color.clear))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.muzikoPlain)
+                            .onHover { hoveredKey = $0 ? kw : (hoveredKey == kw ? nil : hoveredKey) }
+                        }
+                        Divider().padding(.vertical, 3)
                         Button {
-                            text = kw
                             showHistory = false
-                            isFocused = false
-                            onSelectHistory?(kw)
+                            onClearHistory?()
                         } label: {
                             HStack(spacing: 8) {
-                                Image(systemName: "clock.arrow.circlepath")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(pal.text3)
-                                Text(kw)
-                                    .font(.system(size: 13.5, weight: .medium))
-                                    .foregroundStyle(pal.text)
-                                    .lineLimit(1)
+                                Image(systemName: "trash").font(.system(size: 12)).foregroundStyle(pal.text3)
+                                Text(tr("清空历史", "Clear history")).font(.system(size: 13)).foregroundStyle(pal.text3)
                                 Spacer(minLength: 8)
                             }
-                            .padding(.horizontal, 10)
-                            .frame(height: 32)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(hoveredKey == kw ? pal.cardHover : Color.clear)
-                            )
+                            .padding(.horizontal, 10).frame(height: 30)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hoveredKey == "__clear__" ? pal.cardHover : Color.clear))
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .onHover { hovering in hoveredKey = hovering ? kw : (hoveredKey == kw ? nil : hoveredKey) }
+                        .buttonStyle(.muzikoPlain)
+                        .onHover { hoveredKey = $0 ? "__clear__" : (hoveredKey == "__clear__" ? nil : hoveredKey) }
                     }
-                    Divider().padding(.vertical, 3)
-                    Button {
-                        showHistory = false
-                        onClearHistory?()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "trash")
-                                .font(.system(size: 12))
-                                .foregroundStyle(pal.text3)
-                            Text(tr("清空历史", "Clear history"))
-                                .font(.system(size: 13))
-                                .foregroundStyle(pal.text3)
-                            Spacer(minLength: 8)
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(height: 30)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(hoveredKey == "__clear__" ? pal.cardHover : Color.clear)
-                        )
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { hovering in hoveredKey = hovering ? "__clear__" : (hoveredKey == "__clear__" ? nil : hoveredKey) }
+                    .padding(6)
                 }
-                .padding(6)
+                .frame(maxWidth: .infinity, maxHeight: listH)
+                .background(pal.card, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+                .shadow(color: pal.shadowColor.opacity(1.5), radius: 14, y: 6)
+                .offset(y: 58)
+                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
             }
-            #if os(iOS)
-            .frame(
-                width: horizontalSizeClass == .regular ? 300 : 240,
-                height: min(CGFloat(history.count) * 34 + 48, min(horizontalSizeClass == .regular ? 320 : 240, maxPopoverHeight))
-            )
-            #else
-            .frame(minWidth: 220, maxWidth: 340)
-            .frame(height: min(CGFloat(history.count) * 34 + 48, max(200, maxPopoverHeight)))
-            #endif
-            .preferredColorScheme(preferredColorScheme)
-            .muzikoCompactPopover(background: pal.card)
         }
+        .zIndex(showHistory && canShowHistory ? 30 : 0)
     }
 }
 
@@ -683,6 +679,7 @@ private struct IOSChipsEdgeFadeModifier<Mask: View>: ViewModifier {
         }
     }
 }
+#endif
 
 struct MainScrollOffsetKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
@@ -691,31 +688,12 @@ struct MainScrollOffsetKey: PreferenceKey {
     }
 }
 
-let muzikoPopoverArrowEdge: Edge = .top
-#else
-let muzikoPopoverArrowEdge: Edge = .bottom
-#endif
-
 extension View {
-    @ViewBuilder
-    func muzikoCompactPopover(background: Color) -> some View {
-        #if os(iOS)
-        if #available(iOS 16.4, *) {
-            self
-                .presentationCompactAdaptation(.popover)
-                .presentationBackground(background)
-        } else {
-            self.background(background)
-        }
-        #else
-        self.background(background)
-        #endif
-    }
 
     @ViewBuilder
-    func muzikoTabScrollMemory(selectedTab: MuzikoTab?, podcastInEpisodes: Bool, isHeaderScrolled: Binding<Bool>) -> some View {
+    func muzikoTabScrollMemory(selectedTab: MuzikoTab?, isHeaderScrolled: Binding<Bool>) -> some View {
         if #available(iOS 18.0, macOS 15.0, *) {
-            modifier(TabScrollPersistence18Modifier(selectedTab: selectedTab, podcastInEpisodes: podcastInEpisodes, isHeaderScrolled: isHeaderScrolled))
+            modifier(TabScrollPersistence18Modifier(selectedTab: selectedTab, isHeaderScrolled: isHeaderScrolled))
         } else {
             self
         }
@@ -725,10 +703,8 @@ extension View {
 @available(iOS 18.0, macOS 15.0, *)
 private struct TabScrollPersistence18Modifier: ViewModifier {
     let selectedTab: MuzikoTab?
-    let podcastInEpisodes: Bool
     @Binding var isHeaderScrolled: Bool
     @State private var tabScrollY: [MuzikoTab: CGFloat] = [:]
-    @State private var podcastChannelsY: CGFloat = 0
     @State private var scrollPos = ScrollPosition(edge: .top)
     @State private var liveY: CGFloat = 0
 
@@ -760,14 +736,6 @@ private struct TabScrollPersistence18Modifier: ViewModifier {
             .onChange(of: selectedTab) { oldTab, newTab in
                 if let oldTab { tabScrollY[oldTab] = liveY }
                 restoreScrollY(newTab.flatMap { tabScrollY[$0] } ?? 0)
-            }
-            .onChange(of: podcastInEpisodes) { _, inEpisodes in
-                if inEpisodes {
-                    podcastChannelsY = liveY
-                    restoreScrollY(0)
-                } else {
-                    restoreScrollY(podcastChannelsY)
-                }
             }
     }
 }

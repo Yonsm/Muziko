@@ -8,6 +8,43 @@ public enum ConnectionStatus: Equatable, Sendable {
     case unreachable(String)
 }
 
+public enum MineTabMode: Equatable, Sendable {
+    case favorites
+    case podcast
+    case radio
+    case history
+    case playlist(String)
+
+    public init(mineTabKey: String) {
+        switch mineTabKey {
+        case "hist": self = .history
+        case "podcast": self = .podcast
+        case "radio": self = .radio
+        default: self = .favorites
+        }
+    }
+
+    public var scrollID: String {
+        switch self {
+        case .history: return "hist"
+        case .favorites: return "fav"
+        case .podcast: return "podcast"
+        case .radio: return "radio"
+        case .playlist(let id): return "pl:\(id)"
+        }
+    }
+
+    public var emptyMessage: String {
+        switch self {
+        case .favorites: return tr("暂无收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
+        case .podcast: return tr("暂无播客收藏，订阅频道或收藏单集后会显示在这里", "No podcasts yet — follow a show or favorite an episode")
+        case .radio: return tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet")
+        case .history: return tr("暂无最近播放记录", "No recent plays")
+        case .playlist: return tr("歌单为空，在正在播放页点击「加入歌单」即可收录", "Playlist is empty — add tracks from Now Playing")
+        }
+    }
+}
+
 /// 应用级状态中心：协调进程内内置 Go 核心与原生 PlaybackManager。
 @MainActor
 public final class AppState: ObservableObject {
@@ -76,10 +113,10 @@ public final class AppState: ObservableObject {
     @Published public var podcastSearchMode: Bool = false
     @Published public var podcastSearchResults: [PodcastFeed] = []
     @Published public var podcastLoading: Bool = false
+    @Published public var loadingPodcastURL: String? = nil
     @Published public var podcastError: String? = nil
     @Published public var podcastSubs: [PodcastFeed] = []
     @Published public var podcastFavEpisodes: [TrackItem] = []
-    @Published public var podcastFavEpisodeKeys: Set<String> = []
 
     @Published public var radios: [TrackItem] = []
     @Published public var radioSource: String = ""
@@ -264,6 +301,9 @@ public final class AppState: ObservableObject {
         }
     }
 
+    public var hasPodcastCollections: Bool { !podcastSubs.isEmpty || !podcastFavEpisodes.isEmpty }
+    public var podcastCollectionCount: Int { podcastSubs.count + podcastFavEpisodes.count }
+
     public func setMineTab(_ value: String) {
         mineTab = ["hist", "fav", "podcast", "radio"].contains(value) ? value : "hist"
         userStore.mineTab = mineTab
@@ -271,9 +311,59 @@ public final class AppState: ObservableObject {
 
     public func resolvedMineTab() -> String {
         let has: (String) -> Bool = { id in
-            id == "hist" ? !self.history.isEmpty : (id == "fav" ? !self.favorites.isEmpty : (id == "podcast" ? self.features.podcast && (!self.podcastSubs.isEmpty || !self.podcastFavEpisodes.isEmpty) : (id == "radio" && self.features.radio && !self.radioSubs.isEmpty)))
+            id == "hist" ? !self.history.isEmpty : (id == "fav" ? !self.favorites.isEmpty : (id == "podcast" ? self.features.podcast && self.hasPodcastCollections : (id == "radio" && self.features.radio && !self.radioSubs.isEmpty)))
         }
         return has(mineTab) ? mineTab : (["hist", "fav", "podcast", "radio"].first(where: has) ?? "hist")
+    }
+
+    public func resolvedMineMode(preserving current: MineTabMode? = nil) -> MineTabMode {
+        if case .playlist(let pid) = current, playlists.contains(where: { $0.id == pid }) { return .playlist(pid) }
+        return MineTabMode(mineTabKey: resolvedMineTab())
+    }
+
+    public func mineTracks(for mode: MineTabMode) -> [TrackItem] {
+        switch mode {
+        case .favorites: return favorites
+        case .podcast: return []
+        case .radio: return radioSubs
+        case .history: return history
+        case .playlist(let pid): return playlists.first(where: { $0.id == pid })?.items ?? []
+        }
+    }
+
+    public func minePlaylist(for mode: MineTabMode) -> PlaylistInfo? {
+        guard case .playlist(let pid) = mode else { return nil }
+        return playlists.first(where: { $0.id == pid })
+    }
+
+    public func mineSegmentTitle(for mode: MineTabMode) -> String {
+        switch mode {
+        case .history: return tr("最近播放", "Recent")
+        case .favorites: return favorites.isEmpty ? tr("音乐收藏", "Music") : tr("音乐收藏 (\(favorites.count))", "Music (\(favorites.count))")
+        case .podcast: return tr("播客收藏 (\(podcastCollectionCount))", "Podcast (\(podcastCollectionCount))")
+        case .radio: return tr("电台收藏 (\(radioSubs.count))", "Radio (\(radioSubs.count))")
+        case .playlist(let pid):
+            guard let pl = playlists.first(where: { $0.id == pid }) else { return "" }
+            return pl.items.isEmpty ? pl.name : "\(pl.name) (\(pl.items.count))"
+        }
+    }
+
+    public func playMineTrack(mode: MineTabMode, index: Int) {
+        let tracks = mineTracks(for: mode)
+        guard tracks.indices.contains(index) else { return }
+        let item = tracks[index]
+        if mode == .radio || item.kind == "radio" {
+            playTracks([item], startIndex: 0)
+        } else if mode == .history {
+            if item.kind == "podcast" {
+                playTracks([item], startIndex: 0)
+            } else {
+                let music = tracks.filter { $0.kind != "radio" && $0.kind != "podcast" }
+                playTracks(music, startIndex: music.firstIndex(of: item) ?? 0)
+            }
+        } else {
+            playTracks(tracks, startIndex: index)
+        }
     }
 
     private func prependHistory(_ query: String, to list: [String]) -> [String]? {
@@ -305,7 +395,7 @@ public final class AppState: ObservableObject {
     public func togglePodcastSub(_ feed: PodcastFeed) -> Bool {
         let added = userStore.togglePodcastSub(feed)
         podcastSubs = userStore.podcastSubs
-        showToast(added ? tr("已收藏播客：\(feed.name)", "Saved podcast: \(feed.name)") : tr("已取消收藏：\(feed.name)", "Removed: \(feed.name)"))
+        showToast(added ? tr("已订阅：\(feed.name)", "Followed: \(feed.name)") : tr("已取消订阅：\(feed.name)", "Unfollowed: \(feed.name)"))
         return added
     }
 
@@ -1069,6 +1159,28 @@ public final class AppState: ObservableObject {
         }
     }
 
+    public func fetchPodcastForQueue(_ feed: PodcastFeed) async -> [TrackItem]? {
+        podcastQuerySeq += 1
+        let seq = podcastQuerySeq
+        loadingPodcastURL = feed.url
+        defer { if seq == podcastQuerySeq { loadingPodcastURL = nil } }
+        do {
+            let regionID = features.feedRegionID(kind: "podcast")
+            let eps = try await client.fetchPodcastEpisodes(feed: feed, source: podcastSource, country: podcastSource == regionID ? podcastCountry : "")
+            guard seq == podcastQuerySeq, !Task.isCancelled else { return nil }
+            if eps.isEmpty {
+                podcastFeeds.removeAll { $0.url == feed.url }
+                showToast(tr("该播客暂无内容，已隐藏", "No episodes — hidden"))
+                return nil
+            }
+            return eps
+        } catch {
+            guard seq == podcastQuerySeq, !Task.isCancelled else { return nil }
+            showToast(tr("加载播客失败：\(error.localizedDescription)", "Failed to load episodes: \(error.localizedDescription)"), isError: true)
+            return nil
+        }
+    }
+
 
     /// 统一播客搜索/粘贴 URL/.json 清单提交（解析逻辑下沉至 Go 核心）
     @discardableResult
@@ -1302,21 +1414,22 @@ public final class AppState: ObservableObject {
 
     private func syncStoreFavorites() {
         let f = userStore.favorites
-        if favorites != f { favorites = f; favoriteKeys = Set(f.map(\.key)) }
+        let pe = userStore.podcastFavEpisodes
+        if favorites != f || podcastFavEpisodes != pe {
+            favorites = f
+            podcastFavEpisodes = pe
+            favoriteKeys = Set(f.map(\.key)).union(pe.map(\.key))
+        }
         let subs = userStore.podcastSubs
         if podcastSubs != subs { podcastSubs = subs }
-        let pe = userStore.podcastFavEpisodes
-        if podcastFavEpisodes != pe { podcastFavEpisodes = pe; podcastFavEpisodeKeys = Set(pe.map(\.key)) }
         let rs = userStore.radioSubs
         if radioSubs != rs { radioSubs = rs }
     }
 
+    public func canFavorite(_ track: TrackItem) -> Bool { true }
+
     public func isFavorite(_ track: TrackItem) -> Bool {
-        switch track.kind {
-        case "radio": return isRadioSubscribed(track)
-        case "podcast": return podcastFavEpisodeKeys.contains(track.key)
-        default: return favoriteKeys.contains(track.key)
-        }
+        track.kind == "radio" ? isRadioSubscribed(track) : favoriteKeys.contains(track.key)
     }
 
     public func toggleFavorite(_ track: TrackItem) async {
@@ -1644,6 +1757,10 @@ public final class AppState: ObservableObject {
 
     public func isEpisodeFinished(_ track: TrackItem) -> Bool {
         userStore.isPlayed(key: track.key)
+    }
+
+    public func playedEpisodeKeys() -> Set<String> {
+        userStore.playedKeys()
     }
 
     #if os(iOS)

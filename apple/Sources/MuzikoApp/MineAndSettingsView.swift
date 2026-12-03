@@ -27,23 +27,13 @@ struct MuzikoBackupDocument: FileDocument {
 #endif
 
 #if os(tvOS)
-private enum MobileMineMode: Equatable {
-    case favorites
-    case podcast
-    case radio
-    case history
-    case playlist(String)
-}
-
-/// iOS / iPadOS / tvOS「我的」页（全面对标 Web / macOS #panel-mine）：
-/// - 接入 5 套 WebPalette 主题，顶栏提供品牌「关于与主题」入口、数据（导出/导入/清除）、下载与播放
-/// - 横向胶囊切换「我的收藏 / 最近播放 / 自建歌单 / + 新建歌单」，曲目直接展示在圆角卡片容器内
+/// tvOS「我的」页（复用 AppState 的 MineTabMode 与播放分发逻辑）
 public struct MineAndSettingsView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var mode: MobileMineMode = .favorites
+    @State private var mode: MineTabMode = .favorites
     @State private var showAboutSheet: Bool = false
     @State private var showNewPlaylistAlert: Bool = false
     @State private var newPlaylistName: String = ""
@@ -55,24 +45,8 @@ public struct MineAndSettingsView: View {
     public init() {}
 
     private var pal: WebPalette { WebPalette(theme: MuzikoWebTheme(rawValue: state.themeRaw) ?? .auto, colorScheme: colorScheme) }
-
-    private var activeTracks: [TrackItem] {
-        switch mode {
-        case .favorites: return state.favorites
-        case .podcast: return state.podcastFavEpisodes
-        case .radio: return state.radioSubs
-        case .history: return state.history
-        case .playlist(let pid):
-            return state.playlists.first(where: { $0.id == pid })?.items ?? []
-        }
-    }
-
-    private var activePlaylist: PlaylistInfo? {
-        if case .playlist(let pid) = mode {
-            return state.playlists.first(where: { $0.id == pid })
-        }
-        return nil
-    }
+    private var activeTracks: [TrackItem] { state.mineTracks(for: mode) }
+    private var activePlaylist: PlaylistInfo? { state.minePlaylist(for: mode) }
 
     public var body: some View {
         ScrollView {
@@ -80,34 +54,28 @@ public struct MineAndSettingsView: View {
                 // 胶囊筛选栏（我的收藏 / 最近播放 / 自建歌单 / + 新建歌单）
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        mineChip(tr("最近播放", "Recent"), active: mode == .history) {
+                        mineChip(state.mineSegmentTitle(for: .history), active: mode == .history) {
                             mode = .history
                             state.setMineTab("hist")
                         }
-                        let favTitle = state.favorites.isEmpty ? tr("音乐收藏", "Music") : tr("音乐收藏 (\(state.favorites.count))", "Music (\(state.favorites.count))")
-                        mineChip(favTitle, active: mode == .favorites) {
+                        mineChip(state.mineSegmentTitle(for: .favorites), active: mode == .favorites) {
                             mode = .favorites
                             state.setMineTab("fav")
                         }
-                        if state.features.podcast {
-                            let podTotal = state.podcastFavEpisodes.count + state.podcastSubs.count
-                            let podTitle = podTotal == 0 ? tr("播客收藏", "Podcast") : tr("播客收藏 (\(podTotal))", "Podcast (\(podTotal))")
-                            mineChip(podTitle, active: mode == .podcast) {
+                        if state.features.podcast && state.hasPodcastCollections {
+                            mineChip(state.mineSegmentTitle(for: .podcast), active: mode == .podcast) {
                                 mode = .podcast
                                 state.setMineTab("podcast")
                             }
                         }
-                        if state.features.radio {
-                            let radTitle = state.radioSubs.isEmpty ? tr("电台收藏", "Radio") : tr("电台收藏 (\(state.radioSubs.count))", "Radio (\(state.radioSubs.count))")
-                            mineChip(radTitle, active: mode == .radio) {
+                        if state.features.radio && !state.radioSubs.isEmpty {
+                            mineChip(state.mineSegmentTitle(for: .radio), active: mode == .radio) {
                                 mode = .radio
                                 state.setMineTab("radio")
                             }
                         }
-
                         ForEach(state.playlists) { pl in
-                            let lbl = pl.items.isEmpty ? pl.name : "\(pl.name) (\(pl.items.count))"
-                            mineChip(lbl, active: mode == .playlist(pl.id)) {
+                            mineChip(state.mineSegmentTitle(for: .playlist(pl.id)), active: mode == .playlist(pl.id)) {
                                 mode = .playlist(pl.id)
                             }
                         }
@@ -134,23 +102,10 @@ public struct MineAndSettingsView: View {
                 // 曲目列表大卡片容器
                 VStack(spacing: 2) {
                     if mode == .podcast {
-                        if state.podcastSubs.isEmpty && state.podcastFavEpisodes.isEmpty {
-                            Text(tr("暂无播客收藏，在播客页或播放条点击爱心即可收录", "No favorite podcasts yet — tap the heart on Now Playing to save"))
-                                .font(.system(size: 14.5))
-                                .foregroundStyle(pal.text3)
-                                .multilineTextAlignment(.center)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 52)
-                                .padding(.horizontal, 16)
+                        if !state.hasPodcastCollections {
+                            emptyMessageView(mode.emptyMessage)
                         } else {
                             LazyVStack(spacing: 2) {
-                                ForEach(Array(state.podcastFavEpisodes.enumerated()), id: \.element.id) { idx, ep in
-                                    TrackRowView(
-                                        track: ep,
-                                        index: idx,
-                                        onPlay: { state.playTracks(state.podcastFavEpisodes, startIndex: idx) }
-                                    )
-                                }
                                 ForEach(state.podcastSubs) { feed in
                                     HStack(spacing: 12) {
                                         NavigationLink {
@@ -189,25 +144,17 @@ public struct MineAndSettingsView: View {
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 8)
                                 }
+                                ForEach(Array(state.podcastFavEpisodes.enumerated()), id: \.element.id) { idx, item in
+                                    TrackRowView(
+                                        track: item,
+                                        index: idx,
+                                        onPlay: { state.playTracks(state.podcastFavEpisodes, startIndex: idx) }
+                                    )
+                                }
                             }
                         }
                     } else if activeTracks.isEmpty {
-                        let emptyMsg: String = {
-                            switch mode {
-                            case .favorites: return tr("暂无收藏，在播放条或播放页点击爱心即可收藏", "No favorites yet — tap the heart on Now Playing")
-                            case .podcast: return tr("暂无播客收藏，在播客页或播放条点击爱心即可收录", "No favorite podcasts yet — tap the heart on Now Playing")
-                            case .radio: return tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet — tap the heart on Now Playing")
-                            case .history: return tr("暂无最近播放记录", "No recent plays")
-                            case .playlist: return tr("歌单为空，在正在播放页点「加入歌单」即可添加曲目", "Playlist is empty — add tracks from Now Playing")
-                            }
-                        }()
-                        Text(emptyMsg)
-                            .font(.system(size: 14.5))
-                            .foregroundStyle(pal.text3)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 52)
-                            .padding(.horizontal, 16)
+                        emptyMessageView(mode.emptyMessage)
                     } else {
                         let plID = activePlaylist?.id
                         LazyVStack(spacing: 2) {
@@ -215,10 +162,7 @@ public struct MineAndSettingsView: View {
                                 TrackRowView(
                                     track: item,
                                     index: idx,
-                                    onPlay: {
-                                        if mode == .radio { state.playTracks([activeTracks[idx]], startIndex: 0) }
-                                        else { state.playTracks(activeTracks, startIndex: idx) }
-                                    },
+                                    onPlay: { state.playMineTrack(mode: mode, index: idx) },
                                     onRemoveFromPlaylist: plID.map { pid in
                                         { Task { await state.removeFromPlaylist(playlistID: pid, trackKey: item.key) } }
                                     }
@@ -250,6 +194,8 @@ public struct MineAndSettingsView: View {
             .padding(.bottom, 150)
         }
         .background(pal.bg.ignoresSafeArea())
+        .onValueChange(of: !state.hasPodcastCollections) { if $0 && mode == .podcast { mode = .history; state.setMineTab("hist") } }
+        .onValueChange(of: state.radioSubs.isEmpty) { if $0 && mode == .radio { mode = .history; state.setMineTab("hist") } }
         .navigationTitle(tr("我的", "Mine"))
         .toolbar {
             ToolbarItemGroup {
@@ -268,10 +214,7 @@ public struct MineAndSettingsView: View {
                 }
             }
         }
-        .onAppear {
-            let t = state.resolvedMineTab()
-            mode = t == "hist" ? .history : (t == "podcast" ? .podcast : (t == "radio" ? .radio : .favorites))
-        }
+        .onAppear { mode = state.resolvedMineMode(preserving: mode) }
         .onValueChange(of: state.features.podcast) { if !$0 && mode == .podcast { mode = .history } }
         .onValueChange(of: state.features.radio) { if !$0 && mode == .radio { mode = .history } }
         .sheet(isPresented: $showAboutSheet) {
@@ -324,6 +267,16 @@ public struct MineAndSettingsView: View {
         } message: {
             Text(tr("确定清空所有收藏、历史、歌单、进度与设置吗？此操作不可撤销。", "Clear all favorites, history, playlists, progress, and settings? This cannot be undone."))
         }
+    }
+
+    private func emptyMessageView(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 14.5))
+            .foregroundStyle(pal.text3)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 52)
+            .padding(.horizontal, 16)
     }
 
     private func mineChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
