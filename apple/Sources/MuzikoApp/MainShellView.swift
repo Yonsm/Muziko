@@ -61,6 +61,9 @@ struct MainShellView: View {
     @State private var refreshSeq: Int = 0
     @State var podcastUnplayedOnly: Bool = false
     @State var podcastInEpisodes: Bool = false
+    #if os(iOS)
+    @State var podcastSwipeOffset: CGFloat = 0
+    #endif
     @State var dockPodcastLoading: Int = 0
     @State var podcastPresetCat: String = ""
     #if os(macOS)

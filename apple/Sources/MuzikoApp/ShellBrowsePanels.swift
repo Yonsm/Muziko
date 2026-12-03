@@ -314,7 +314,32 @@ extension MainShellView {
         let inEpisodes = podcastInEpisodes && state.selectedPodcastFeed != nil
         return VStack(spacing: 0) {
             if inEpisodes, let feed = state.selectedPodcastFeed {
+                #if os(iOS)
                 podcastEpisodesView(feed: feed, colCount: colCount, isCompact: isCompact)
+                    .offset(x: podcastSwipeOffset)
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 20, coordinateSpace: .global)
+                            .onChanged { v in
+                                if v.translation.width > 12 && v.translation.width > abs(v.translation.height) * 1.5 {
+                                    podcastSwipeOffset = min((v.translation.width - 12) * 0.45, 96)
+                                } else if podcastSwipeOffset != 0 {
+                                    podcastSwipeOffset = 0
+                                }
+                            }
+                            .onEnded { v in
+                                let horizontal = v.translation.width > abs(v.translation.height) * 1.4
+                                let shouldPop = horizontal && (v.translation.width > 72 || (v.predictedEndTranslation.width > 130 && v.translation.width > 36))
+                                if shouldPop {
+                                    podcastSwipeOffset = 0
+                                    withAnimation(.easeOut(duration: 0.18)) { podcastInEpisodes = false }
+                                } else if podcastSwipeOffset != 0 {
+                                    withAnimation(.easeOut(duration: 0.16)) { podcastSwipeOffset = 0 }
+                                }
+                            }
+                    )
+                #else
+                podcastEpisodesView(feed: feed, colCount: colCount, isCompact: isCompact)
+                #endif
             } else {
                 podcastChannelsView(winW: winW, hPad: hPad, colCount: colCount, popMaxH: popMaxH)
             }
