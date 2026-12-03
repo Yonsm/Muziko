@@ -33,7 +33,7 @@ class PlaybackEngine(context: Context) {
     private val audioManager = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val connManager = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     @Volatile private var waitingNetworkResume = false
-    private val netCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) object : ConnectivityManager.NetworkCallback() {
+    private val netCallback: ConnectivityManager.NetworkCallback? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             mainHandler.post {
                 if (waitingNetworkResume && !userPaused && currentTrack != null) {
@@ -206,8 +206,8 @@ class PlaybackEngine(context: Context) {
 
     init {
         restoreQueue()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && netCallback != null) {
-            runCatching { connManager?.registerDefaultNetworkCallback(netCallback) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            netCallback?.let { cb -> runCatching { connManager?.registerDefaultNetworkCallback(cb) } }
         }
     }
 
@@ -587,8 +587,8 @@ class PlaybackEngine(context: Context) {
     }
 
     fun release() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && netCallback != null) {
-            runCatching { connManager?.unregisterNetworkCallback(netCallback) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            netCallback?.let { cb -> runCatching { connManager?.unregisterNetworkCallback(cb) } }
         }
         mainHandler.removeCallbacks(tickRunnable)
         mainHandler.removeCallbacks(sleepRunnable)
