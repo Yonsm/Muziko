@@ -3550,6 +3550,8 @@ class PlayerActivity : Activity() {
         val dlg = showCardDialog(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false) {
             vipSubCleanup?.invoke(); vipSubCleanup = null
             if (vipSubDialog === dlgRef) vipSubDialog = null
+        }.apply {
+            window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         dlgRef = dlg
         vipSubDialog = dlg
@@ -3942,10 +3944,10 @@ class PlayerActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             background = cardBorderBg(th.card, th.line, dp(22))
             clipToOutline = true
-            setPadding(0, dp(10), 0, 0)
+            setPadding(0, dp(16), 0, 0)
         }
         card.addView(dialogHeader(name, th, centerView = vipAuthTabs(meta, name, "web"), bottomPadDp = 8, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() }.apply {
-            setPadding(dp(16), 0, dp(16), dp(8))
+            setPadding(dp(18), 0, dp(18), dp(8))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         card.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
@@ -5382,9 +5384,9 @@ class PlayerActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBorderBg(th.card, th.line, dp(22))
-            setPadding(dp(20), dp(18), dp(20), dp(18))
+            setPadding(dp(18), dp(16), dp(18), dp(16))
         }
-        card.addView(dialogHeader(name, th, centerView = vipAuthTabs(meta, name, "manual"), bottomPadDp = 10, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() })
+        card.addView(dialogHeader(name, th, centerView = vipAuthTabs(meta, name, "manual"), onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() })
 
         if (meta != null && meta.manualHint.isNotEmpty()) {
             card.addView(TextView(this).apply {

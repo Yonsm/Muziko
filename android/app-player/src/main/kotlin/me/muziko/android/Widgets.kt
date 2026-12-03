@@ -326,7 +326,12 @@ internal class MuzikoCardDialog(
     private val box = object : FrameLayout(host) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val w = minOf((host.resources.displayMetrics.widthPixels * widthRatio).toInt(), host.dp(maxWidthDp))
+            val lp = content.layoutParams
+            val origH = lp?.height ?: 0
+            val clamped = origH > 0 && MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED && origH > MeasureSpec.getSize(heightMeasureSpec)
+            if (clamped) lp.height = MeasureSpec.getSize(heightMeasureSpec)
             super.onMeasure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), heightMeasureSpec)
+            if (clamped) lp.height = origH
         }
     }.apply { addView(content) }
     val currentContent: View get() = content
