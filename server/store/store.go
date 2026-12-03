@@ -130,14 +130,16 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		}
 		plID := asStr(args["playlistId"])
 		if plID == "" {
-			if asStr(item["kind"]) == "podcast" {
+			switch asStr(item["kind"]) {
+			case "radio":
+				return nil, errors.New("电台请使用频道收藏")
+			case "podcast":
 				plID = "podcast"
-			} else {
+			default:
 				plID = "fav"
 			}
 		}
 		added := toggleTrack(s.playlists, plID, item, now, false)
-		delete(s.extra, "favorites")
 		res = map[string]any{"added": added, "playlists": clonePlaylists(s.playlists)}
 
 	case "record_hist":
@@ -305,7 +307,6 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 			entry["category"] = cat
 		}
 		sub := toggleTrack(s.playlists, "podcast", entry, now, true)
-		delete(s.extra, "podcast_subs")
 		res = map[string]any{"subscribed": sub, "playlists": clonePlaylists(s.playlists)}
 
 	case "toggle_radio_sub":
@@ -314,7 +315,6 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 			return nil, errors.New("缺少电台数据")
 		}
 		sub := toggleTrack(s.playlists, "radio", item, now, false)
-		delete(s.extra, "radio_subs")
 		res = map[string]any{"subscribed": sub, "playlists": clonePlaylists(s.playlists)}
 
 	case "record_search":
@@ -435,7 +435,7 @@ func (s *Store) hydrateFromRawLocked(obj map[string]json.RawMessage) {
 
 func (s *Store) applyRawFieldLocked(k string, v json.RawMessage) bool {
 	switch k {
-	case "", "favorites", "podcast_subs", "radio_subs":
+	case "":
 		return false
 	case "playlists":
 		var pls []Playlist
