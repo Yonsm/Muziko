@@ -106,9 +106,6 @@ public struct SettingsView: View {
                     aboutInfoSection
                     appSettingsSection
                     serviceStatusSection
-                    #if os(macOS)
-                    shortcutsSection
-                    #endif
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, hPad)
@@ -336,46 +333,6 @@ public struct SettingsView: View {
         }
     }
 
-    #if os(macOS)
-    // MARK: - Section 4: 快捷按键 (Web #aboutKeyList counterpart)
-
-    private var shortcutsSection: some View {
-        let items: [(label: String, key: String)] = [
-            (tr("播放 / 暂停", "Play / Pause"), "Space"),
-            (tr("上首 / 下首", "Prev / Next"), "← / →"),
-            (tr("快退 / 快进", "Seek - / +"), "⇧← / ⇧→"),
-            (tr("音量 / 静音", "Volume / Mute"), "⌘↑↓ / M"),
-            (tr("歌词 / 队列", "Lyrics / Queue"), "L / Q"),
-            (tr("关闭 / 返回", "Close / Back"), "Esc"),
-            (tr("收藏曲目", "Favorite"), "F"),
-            (tr("聚焦搜索", "Search"), "/")
-        ]
-        let columns = isCompactWidth
-            ? [GridItem(.flexible())]
-            : [GridItem(.flexible(), spacing: 18), GridItem(.flexible(), spacing: 18)]
-        return VStack(alignment: .leading, spacing: 8) {
-            sectionTitle(tr("快捷按键", "Shortcuts"))
-            LazyVGrid(columns: columns, spacing: 8) {
-                ForEach(items, id: \.key) { item in
-                    HStack(spacing: 8) {
-                        Text(item.label)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(pal.text2)
-                        Spacer(minLength: 4)
-                        Text(item.key)
-                            .font(.system(size: 12, weight: .medium, design: .monospaced))
-                            .foregroundStyle(pal.text)
-                    }
-                    .padding(.vertical, 2)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(pal.bg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
-        }
-    }
-    #endif
 
     // MARK: - Helpers
 

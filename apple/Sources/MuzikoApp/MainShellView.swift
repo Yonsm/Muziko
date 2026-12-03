@@ -70,7 +70,6 @@ struct MainShellView: View {
     @State private var keyMonitor: Any? = nil
     @State private var mouseMonitor: Any? = nil
     @State private var macEntered: Bool = false
-    @State private var showSwitchCoreSheet: Bool = false
     #endif
     @State private var searchFocusSeq: Int = 0
     #if os(iOS)
@@ -241,9 +240,6 @@ struct MainShellView: View {
         .onReceive(NotificationCenter.default.publisher(for: .muzikoShowAbout)) { _ in
             showAboutSheet = true
         }
-        .onReceive(NotificationCenter.default.publisher(for: .muzikoShowCore)) { _ in
-            showSwitchCoreSheet = true
-        }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoPickMusicFolder)) { _ in
             guard !state.features.isRemote else { return }
             pickMusicFolder()
@@ -254,13 +250,52 @@ struct MainShellView: View {
         .onReceive(NotificationCenter.default.publisher(for: .muzikoPlayFallback)) { _ in
             dockFallbackAction?()
         }
-        .sheet(isPresented: $showSwitchCoreSheet) {
-            SwitchRemoteCoreSheet(
-                initialURL: state.features.remoteURL,
-                onSuccess: { showSwitchCoreSheet = false },
-                onClose: { showSwitchCoreSheet = false }
-            )
-            .environmentObject(state)
+        .onReceive(NotificationCenter.default.publisher(for: .muzikoFocusSearch)) { _ in
+            guard !hasBlockingModal, !showNowPlaying, selectedTab != .mine, !(selectedTab == .podcast && podcastInEpisodes) else { return }
+            searchFocusSeq += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .muzikoSelectTab)) { note in
+            guard !hasBlockingModal, let tab = note.object as? MuzikoTab, activeTabs.contains(tab) else { return }
+            if showNowPlaying { showNowPlaying = false }
+            selectedTab = tab
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .muzikoShowTrackInfo)) { _ in
+            guard !hasBlockingModal, let cur = player.currentTrack else { return }
+            trackInfoTarget = cur
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .muzikoToggleFavorite)) { _ in
+            guard !hasBlockingModal, let cur = player.currentTrack else { return }
+            Task { await state.toggleFavorite(cur) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .muzikoToggleLyrics)) { _ in
+            guard !hasBlockingModal else { return }
+            if showNowPlaying && nowPlayingInitialPanel != 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 2; showNowPlaying = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .muzikoToggleQueue)) { _ in
+            guard !hasBlockingModal else { return }
+            if showNowPlaying && nowPlayingInitialPanel == 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 1; showNowPlaying = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .muzikoDownloadCurrent)) { _ in
+            guard !hasBlockingModal, state.features.canWriteLibrary, let cur = player.currentTrack, cur.isDownloadable else { return }
+            state.enqueueDownloads([cur])
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .muzikoDownloadAll)) { _ in
+            guard !hasBlockingModal, state.features.canWriteLibrary else { return }
+            let list: [TrackItem]
+            if showNowPlaying {
+                list = player.queue
+            } else if selectedTab == .online {
+                list = activeOnlineTracks
+            } else if selectedTab == .mine && mineMode != .podcast && mineMode != .radio {
+                list = activeMineTracks
+            } else {
+                list = []
+            }
+            if list.contains(where: \.isDownloadable) {
+                state.enqueueDownloads(list)
+            } else {
+                state.showToast(tr("当前列表无可下载曲目", "No downloadable tracks in current list"))
+            }
         }
         #endif
         .sheet(isPresented: $showAboutSheet, onDismiss: {
@@ -683,16 +718,20 @@ struct MainShellView: View {
         }
     }
 
+    private var hasBlockingModal: Bool {
+        NSApp.keyWindow?.sheetParent != nil || showAboutSheet || showVIPSheet || playlistDialog != nil || addToPlaylistTrack != nil || trackInfoTarget != nil
+    }
+
     private func installKeyMonitor() {
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                guard event.window?.sheetParent == nil, !showAboutSheet, !showVIPSheet, playlistDialog == nil, addToPlaylistTrack == nil, trackInfoTarget == nil else { return event }
+                guard event.window?.sheetParent == nil, !hasBlockingModal else { return event }
                 let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
-                let canSearch = !showNowPlaying && selectedTab != .mine && !(selectedTab == .podcast && podcastInEpisodes)
-                if mods == .command && !event.isARepeat && event.charactersIgnoringModifiers?.lowercased() == "f" {
-                    if canSearch { searchFocusSeq += 1; return nil }
-                    return event
+                if mods == .command && !event.isARepeat && event.charactersIgnoringModifiers?.lowercased() == "w" {
+                    event.window?.performClose(nil)
+                    return nil
                 }
+                let canSearch = !showNowPlaying && selectedTab != .mine && !(selectedTab == .podcast && podcastInEpisodes)
                 if mods == .shift && !(NSApp.keyWindow?.firstResponder is NSTextView) && (event.keyCode == 123 || event.keyCode == 124) {
                     if let cur = player.currentTrack, !cur.isLive, player.timeState.duration > 0 {
                         let step: TimeInterval = cur.kind == "podcast" ? 15 : 5

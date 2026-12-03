@@ -5,16 +5,65 @@ import AppKit
 
 extension Notification.Name {
     static let muzikoShowAbout = Notification.Name("me.muziko.about")
-    static let muzikoShowCore = Notification.Name("me.muziko.core")
     static let muzikoPickMusicFolder = Notification.Name("me.muziko.folder")
     static let muzikoRefreshCurrent = Notification.Name("me.muziko.refresh")
     static let muzikoPlayFallback = Notification.Name("me.muziko.play")
+    static let muzikoFocusSearch = Notification.Name("me.muziko.focusSearch")
+    static let muzikoSelectTab = Notification.Name("me.muziko.selectTab")
+    static let muzikoShowTrackInfo = Notification.Name("me.muziko.trackInfo")
+    static let muzikoToggleFavorite = Notification.Name("me.muziko.favorite")
+    static let muzikoToggleLyrics = Notification.Name("me.muziko.lyrics")
+    static let muzikoToggleQueue = Notification.Name("me.muziko.queue")
+    static let muzikoDownloadCurrent = Notification.Name("me.muziko.downloadCurrent")
+    static let muzikoDownloadAll = Notification.Name("me.muziko.downloadAll")
 }
 
 private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
     var isPlayingProvider: (() -> Bool)?
     var onReopenMainWindow: (() -> Void)?
     var onWillTerminate: (() -> Void)?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSWindow.allowsAutomaticWindowTabbing = false
+        DispatchQueue.main.async { self.pruneMainMenu() }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        pruneMainMenu()
+    }
+
+    func pruneMainMenu() {
+        guard let mainMenu = NSApp.mainMenu else { return }
+        let editDrop: Set<Selector> = [
+            Selector(("showGuessPanel:")), Selector(("orderFrontSubstitutionsPanel:")),
+            Selector(("uppercaseWord:")), Selector(("startSpeaking:"))
+        ]
+        for item in mainMenu.items {
+            guard let sub = item.submenu else { continue }
+            if sub !== NSApp.windowsMenu && sub.items.contains(where: { $0.action == #selector(NSWindow.performClose(_:)) }) {
+                mainMenu.removeItem(item)
+            } else if sub.items.contains(where: { $0.action == #selector(NSText.paste(_:)) }) {
+                sub.items.filter { $0.submenu?.items.contains { $0.action.map(editDrop.contains) ?? false } == true }.forEach(sub.removeItem)
+                Self.tidySeparators(in: sub)
+            }
+        }
+        if let appMenu = mainMenu.items.first?.submenu {
+            appMenu.items.filter {
+                $0.submenu === NSApp.servicesMenu || $0.submenu?.title == "Services" || $0.title == "服务" || $0.title == "Services"
+            }.forEach(appMenu.removeItem)
+            NSApp.servicesMenu = nil
+            Self.tidySeparators(in: appMenu)
+        }
+    }
+
+    private static func tidySeparators(in menu: NSMenu) {
+        var prevSep = true
+        for item in menu.items {
+            if item.isSeparatorItem && prevSep { menu.removeItem(item); continue }
+            prevSep = item.isSeparatorItem
+        }
+        while let last = menu.items.last, last.isSeparatorItem { menu.removeItem(last) }
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         guard isPlayingProvider?() ?? false else { return true }
@@ -61,6 +110,7 @@ private struct MuzikoMainWindowHost: View {
                 appDelegate.onWillTerminate = { [weak playerRef] in
                     playerRef?.flushBeforeTerminate()
                 }
+                DispatchQueue.main.async { appDelegate.pruneMainMenu() }
             }
             .onOpenURL { url in
                 state.handleIncomingAudioURLs([url])
@@ -135,6 +185,12 @@ private struct MuzikoMenuBarContent: View {
 
 private struct MuzikoPlaybackCommands: Commands {
     @ObservedObject var player: PlaybackManager
+    let canWriteLibrary: Bool
+
+    private func seekBy(_ sign: Double) {
+        guard let cur = player.currentTrack, !cur.isLive, player.timeState.duration > 0 else { return }
+        player.seek(to: min(player.timeState.duration, max(0, player.timeState.currentTime + sign * (cur.kind == "podcast" ? 15 : 5))))
+    }
 
     var body: some Commands {
         CommandMenu(tr("播放", "Playback")) {
@@ -146,14 +202,25 @@ private struct MuzikoPlaybackCommands: Commands {
                 }
             }
 
+            let canSeek = player.currentTrack.map { !$0.isLive } ?? false
+            Button(tr("快退", "Seek Backward")) { seekBy(-1) }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                .disabled(!canSeek)
+
+            Button(tr("快进", "Seek Forward")) { seekBy(1) }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                .disabled(!canSeek)
+
             Button(tr("上一首", "Previous")) {
                 player.previous()
             }
+            .keyboardShortcut(.leftArrow, modifiers: .command)
             .disabled(player.queue.isEmpty)
 
             Button(tr("下一首", "Next")) {
                 player.next(userInitiated: true)
             }
+            .keyboardShortcut(.rightArrow, modifiers: .command)
             .disabled(player.queue.isEmpty)
 
             Divider()
@@ -168,12 +235,73 @@ private struct MuzikoPlaybackCommands: Commands {
             }
             .keyboardShortcut(.downArrow, modifiers: .command)
 
+            Button(player.volume <= 0.01 ? tr("取消静音", "Unmute") : tr("开启静音", "Mute")) {
+                player.toggleMute()
+            }
+            .keyboardShortcut("m", modifiers: [.command, .shift])
+
             Divider()
 
-            Button(tr("刷新内容", "Refresh")) {
+            Button(tr("收藏曲目", "Toggle Favorite")) {
+                NotificationCenter.default.post(name: .muzikoToggleFavorite, object: nil)
+            }
+            .keyboardShortcut("d", modifiers: .command)
+            .disabled(player.currentTrack == nil)
+
+            Button(tr("曲目信息", "Track Info")) {
+                NotificationCenter.default.post(name: .muzikoShowTrackInfo, object: nil)
+            }
+            .keyboardShortcut("i", modifiers: .command)
+            .disabled(player.currentTrack == nil)
+
+            Button(tr("下载曲目", "Download Track")) {
+                NotificationCenter.default.post(name: .muzikoDownloadCurrent, object: nil)
+            }
+            .keyboardShortcut("d", modifiers: [.command, .shift])
+            .disabled(!canWriteLibrary || !(player.currentTrack?.isDownloadable ?? false))
+
+            Button(tr("下载全部", "Download All")) {
+                NotificationCenter.default.post(name: .muzikoDownloadAll, object: nil)
+            }
+            .keyboardShortcut("d", modifiers: [.command, .option])
+            .disabled(!canWriteLibrary)
+        }
+    }
+}
+
+private struct MuzikoViewCommands: Commands {
+    let activeTabs: [MuzikoTab]
+    @Binding var showMenuBar: Bool
+
+    var body: some Commands {
+        CommandGroup(replacing: .toolbar) {
+            Button(tr("刷新", "Refresh")) {
                 NotificationCenter.default.post(name: .muzikoRefreshCurrent, object: nil)
             }
             .keyboardShortcut("r", modifiers: .command)
+
+            Button(tr("歌词", "Lyrics")) {
+                NotificationCenter.default.post(name: .muzikoToggleLyrics, object: nil)
+            }
+            .keyboardShortcut("l", modifiers: .command)
+
+            Button(tr("队列", "Queue")) {
+                NotificationCenter.default.post(name: .muzikoToggleQueue, object: nil)
+            }
+            .keyboardShortcut("u", modifiers: .command)
+
+            Divider()
+
+            ForEach(Array(activeTabs.enumerated()), id: \.element.id) { idx, tab in
+                Button(tab.title) {
+                    NotificationCenter.default.post(name: .muzikoSelectTab, object: tab)
+                }
+                .keyboardShortcut(KeyEquivalent(Character("\(idx + 1)")), modifiers: .command)
+            }
+
+            Divider()
+
+            Toggle(tr("菜单栏图标", "Menu Bar Icon"), isOn: $showMenuBar)
         }
     }
 }
@@ -213,7 +341,11 @@ struct MuzikoApp: App {
 
     init() {
         #if os(macOS)
-        UserDefaults.standard.register(defaults: ["AppleShowScrollBars": "WhenScrolling"])
+        UserDefaults.standard.register(defaults: [
+            "AppleShowScrollBars": "WhenScrolling",
+            "NSDisabledDictationMenuItem": true,
+            "NSDisabledCharacterPaletteMenuItem": true,
+        ])
         #endif
         URLCache.shared.memoryCapacity = 64 * 1024 * 1024
         URLCache.shared.diskCapacity = 128 * 1024 * 1024
@@ -237,8 +369,8 @@ struct MuzikoApp: App {
                 }
             }
             CommandGroup(replacing: .appSettings) {
-                Button(tr("核心服务…", "Core Service…")) {
-                    NotificationCenter.default.post(name: .muzikoShowCore, object: nil)
+                Button(tr("偏好设置…", "Settings…")) {
+                    NotificationCenter.default.post(name: .muzikoShowAbout, object: nil)
                 }
                 .keyboardShortcut(",", modifiers: .command)
                 Button(tr("曲库目录…", "Music Folder…")) {
@@ -246,10 +378,22 @@ struct MuzikoApp: App {
                 }
                 .disabled(state.features.isRemote)
             }
-            CommandGroup(after: .toolbar) {
-                Toggle(tr("菜单栏图标", "Menu Bar Icon"), isOn: showMenuBarBinding)
+            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .saveItem) {}
+            CommandGroup(replacing: .importExport) {}
+            CommandGroup(replacing: .printItem) {}
+            CommandGroup(replacing: .sidebar) {}
+            CommandGroup(replacing: .help) {}
+            CommandGroup(replacing: .textEditing) {
+                Button(tr("搜索", "Search")) {
+                    NotificationCenter.default.post(name: .muzikoFocusSearch, object: nil)
+                }
+                .keyboardShortcut("f", modifiers: .command)
             }
-            MuzikoPlaybackCommands(player: state.player)
+        }
+        .commands {
+            MuzikoPlaybackCommands(player: state.player, canWriteLibrary: state.features.canWriteLibrary)
+            MuzikoViewCommands(activeTabs: state.activeTabs, showMenuBar: showMenuBarBinding)
         }
 
         MenuBarExtra(isInserted: showMenuBarBinding) {
