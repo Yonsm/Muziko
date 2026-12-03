@@ -166,8 +166,7 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                      win_rc.right - win_rc.left, (win_rc.bottom - win_rc.top) + extra,
                      SWP_NOZORDER | SWP_NOACTIVATE);
       }
-      SetFocus(st->hwnd_edit);
-      SendMessageW(st->hwnd_edit, EM_SETSEL, 0, -1);
+      if (st->value.empty()) SetFocus(st->hwnd_edit);
       return 0;
     }
     case WM_CTLCOLORSTATIC:
