@@ -786,6 +786,7 @@ struct MainShellView: View {
         private init(dividerID: String) { self.id = dividerID; self.title = ""; self.active = false; self.isDivider = true; self.action = {} }
     }
 
+    #if !os(macOS)
     @ViewBuilder
     private func dropMenuItems(_ items: [DropOption]) -> some View {
         ForEach(items) { item in
@@ -802,16 +803,18 @@ struct MainShellView: View {
             }
         }
     }
+    #endif
 
+    @ViewBuilder
     private func styledDropMenu<Label: View>(_ options: [DropOption], @ViewBuilder label: () -> Label) -> some View {
+        #if os(macOS)
+        MacNativeMenuButton(items: options.map { MacNativeMenuItem(title: $0.title, active: $0.active, isDivider: $0.isDivider, action: $0.action) }, label: label)
+        #else
         Menu { dropMenuItems(options) } label: { label() }
-            #if os(macOS)
-            .menuStyle(.borderlessButton)
-            #else
             .buttonStyle(.plain)
-            #endif
             .menuIndicator(.hidden)
             .fixedSize(horizontal: true, vertical: false)
+        #endif
     }
 
     func dropMenuButton(_ title: String, options: [DropOption]) -> some View {
@@ -960,7 +963,7 @@ struct MainShellView: View {
             VStack(alignment: .leading, spacing: 16) {
                 switch tab {
                 case .online: discoverPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
-                case .library: libraryPanel(winW: winW, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                case .library: libraryPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 case .podcast: podcastPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 case .radio: radioPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 case .mine: minePanel(colCount: m.colCount, isCompact: m.isCompact)
@@ -1031,7 +1034,8 @@ struct MainShellView: View {
 
     @ViewBuilder
     func browseTopBar<Left: View, Search: View>(
-        winW: CGFloat,
+        barW: CGFloat,
+        segEstW: CGFloat,
         tab: MuzikoTab,
         hasLeft: Bool,
         query: String,
@@ -1039,17 +1043,19 @@ struct MainShellView: View {
         @ViewBuilder left: () -> Left,
         @ViewBuilder search: () -> Search
     ) -> some View {
-        let narrow = winW < 520 && hasLeft
-        let searchOpen = !narrow || expandedSearchTab == tab || !query.isEmpty
+        let maxSegW = max(0, barW - 64)
+        let avail = hasLeft ? barW - min(segEstW, maxSegW) - 10 : barW
+        let compactSearch = hasLeft && avail < 156
+        let searchOpen = !compactSearch || expandedSearchTab == tab || !query.isEmpty
         HStack(spacing: 10) {
-            if hasLeft && (!narrow || !searchOpen) {
+            if hasLeft && (!compactSearch || !searchOpen) {
                 left()
                     .transition(.opacity)
             }
             if searchOpen {
                 search()
                     .transition(.opacity)
-                if narrow {
+                if compactSearch {
                     Button {
                         onCancel()
                         expandedSearchTab = nil

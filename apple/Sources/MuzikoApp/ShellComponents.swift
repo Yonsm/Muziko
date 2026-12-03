@@ -197,36 +197,35 @@ struct ShellSearchFieldView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 10) {
+            TextField("", text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 15))
+                .foregroundStyle(pal.text)
+                .focused($isFocused)
+                .background(alignment: .leading) { if text.isEmpty { Text(placeholder).foregroundStyle(pal.text3).lineLimit(1).allowsHitTesting(false) } }
+                #if os(iOS)
+                .submitLabel(.search)
+                #endif
+                .onSubmit {
+                    showHistory = false
+                    isFocused = false
+                    onSubmit()
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 6)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .simultaneousGesture(TapGesture().onEnded {
+                    isFocused = true
+                    if canShowHistory { showHistory = true }
+                })
+            if text.isEmpty {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(pal.text3)
-                TextField("", text: $text)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 15))
-                    .foregroundStyle(pal.text)
-                    .focused($isFocused)
-                    .background(alignment: .leading) { if text.isEmpty { Text(placeholder).foregroundStyle(pal.text3).lineLimit(1).allowsHitTesting(false) } }
-                    #if os(iOS)
-                    .submitLabel(.search)
-                    #endif
-                    .onSubmit {
-                        showHistory = false
-                        isFocused = false
-                        onSubmit()
-                    }
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, text.isEmpty ? 16 : 6)
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .simultaneousGesture(TapGesture().onEnded {
-                isFocused = true
-                if canShowHistory {
-                    showHistory = true
-                }
-            })
-            if !text.isEmpty {
+                    .padding(.trailing, 16)
+                    .allowsHitTesting(false)
+            } else {
                 HStack(spacing: 4) {
                     Button {
                         onClear()
@@ -687,6 +686,61 @@ struct MainScrollOffsetKey: PreferenceKey {
         value = nextValue()
     }
 }
+
+#if os(macOS)
+struct MacNativeMenuItem {
+    let title: String
+    let active: Bool
+    let isDivider: Bool
+    let action: () -> Void
+}
+
+private final class MacMenuActionBox: NSObject {
+    let action: () -> Void
+    init(_ action: @escaping () -> Void) { self.action = action }
+    @objc func fire() { action() }
+}
+
+private final class WeakAnchorRef { weak var view: NSView? }
+
+private struct MacNativeMenuAnchor: NSViewRepresentable {
+    let ref: WeakAnchorRef
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView(); ref.view = v; return v
+    }
+    func updateNSView(_ nsView: NSView, context: Context) { ref.view = nsView }
+}
+
+struct MacNativeMenuButton<Label: View>: View {
+    let items: [MacNativeMenuItem]
+    @ViewBuilder let label: () -> Label
+    @State private var anchorRef = WeakAnchorRef()
+
+    var body: some View {
+        Button {
+            guard let anchor = anchorRef.view else { return }
+            let menu = NSMenu()
+            for it in items {
+                if it.isDivider {
+                    menu.addItem(.separator())
+                } else {
+                    let box = MacMenuActionBox(it.action)
+                    let mi = NSMenuItem(title: it.title, action: #selector(MacMenuActionBox.fire), keyEquivalent: "")
+                    mi.target = box
+                    mi.state = it.active ? .on : .off
+                    mi.representedObject = box
+                    menu.addItem(mi)
+                }
+            }
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.isFlipped ? anchor.bounds.height + 4 : -4), in: anchor)
+        } label: {
+            label()
+        }
+        .buttonStyle(.muzikoPlain)
+        .background(MacNativeMenuAnchor(ref: anchorRef))
+    }
+}
+#endif
 
 extension View {
 

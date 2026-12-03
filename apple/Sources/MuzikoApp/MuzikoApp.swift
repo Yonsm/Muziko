@@ -178,7 +178,7 @@ private struct MuzikoMenuBarContent: View {
         Button(tr("打开窗口", "Open Window")) {
             activateMainWindow(openWindow)
         }
-        Button(tr("退出应用", "Quit Muziko")) {
+        Button(tr("退出众乐乐", "Quit Muziko")) {
             NSApp.terminate(nil)
         }
     }

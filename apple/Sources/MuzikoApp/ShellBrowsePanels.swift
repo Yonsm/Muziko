@@ -10,15 +10,12 @@ import UIKit
 extension MainShellView {
     // MARK: - Panel 1: 发现 (Discover)
 
-    func shouldCollapsePlainSources(winW: CGFloat, hPad: CGFloat, plainLabels: [String], regionLabels: [String]) -> Bool {
-        guard plainLabels.count > 1 else { return false }
-        func estW(_ s: String) -> CGFloat { s.reduce(0) { $0 + ($1.isASCII ? 8.0 : 14.0) } }
+    func estSegBarWidth(plainLabels: [String], regionLabels: [String]) -> CGFloat {
+        func estW(_ s: String) -> CGFloat { s.reduce(0) { $0 + ($1.isASCII ? 8.5 : 15.0) } }
         let plainW = plainLabels.reduce(CGFloat(0)) { $0 + estW($1) + 24 }
-        let regionW = regionLabels.reduce(CGFloat(0)) { $0 + estW($1) + 36 }
+        let regionW = regionLabels.reduce(CGFloat(0)) { $0 + estW($1) + 38 }
         let gaps = CGFloat(max(0, plainLabels.count + regionLabels.count - 1)) * 3
-        let expandedW = plainW + regionW + gaps + 12
-        let avail = winW - hPad * 2 - (winW < 520 ? 150 : 180)
-        return expandedW > avail
+        return plainW + regionW + gaps + 12
     }
 
     func segButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
@@ -36,13 +33,22 @@ extension MainShellView {
         .buttonStyle(.muzikoPlain)
     }
 
-    func segBar<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 3) { content() }
-            .padding(5)
-            .frame(height: 52)
-            .background(pal.card, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(pal.line, lineWidth: 1))
-            .shadow(color: pal.shadowColor, radius: 8, y: 2)
+    @ViewBuilder
+    func segBar<Content: View>(maxWidth: CGFloat? = nil, scrollable: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+        let inner = HStack(spacing: 3) { content() }.padding(5)
+        Group {
+            if scrollable, let maxWidth {
+                ScrollView(.horizontal, showsIndicators: false) { inner }
+                    .frame(maxWidth: maxWidth)
+            } else {
+                inner
+            }
+        }
+        .frame(height: 52)
+        .background(pal.card, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(pal.line, lineWidth: 1))
+        .shadow(color: pal.shadowColor, radius: 8, y: 2)
+        .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
     }
 
     func loadMoreButton(_ title: String, isLoading: Bool, action: @escaping () -> Void) -> some View {
@@ -64,24 +70,17 @@ extension MainShellView {
 
     func discoverPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
         let entries: [(id: String, name: String)] = [("", tr("全部", "All"))] + state.features.onlineSources.map { ($0, state.features.sourceShortName($0)) }
-        let collapse = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: entries.map(\.name), regionLabels: [])
+        let barW = max(0, winW - hPad * 2)
+        let segW = estSegBarWidth(plainLabels: entries.map(\.name), regionLabels: [])
+        let maxSegW = max(0, barW - 64)
         return VStack(alignment: .leading, spacing: 14) {
-            browseTopBar(winW: winW, tab: .online, hasLeft: state.features.onlineSources.count > 1, query: onlineQuery, onCancel: {
+            browseTopBar(barW: barW, segEstW: segW, tab: .online, hasLeft: state.features.onlineSources.count > 1, query: onlineQuery, onCancel: {
                 onlineQuery = ""
                 state.onlineSearchMode = false
             }) {
-                segBar {
-                    if collapse {
-                        let curName = entries.first(where: { $0.id == state.selectedOnlineSource })?.name ?? entries[0].name
-                        regionSegMenu(curName, active: true, multi: false, options: entries.map { e in
-                            DropOption(id: e.id.isEmpty ? "__all__" : e.id, title: e.name, active: state.selectedOnlineSource == e.id) {
-                                applyOnlineSource(e.id)
-                            }
-                        }, onActivate: {})
-                    } else {
-                        ForEach(entries, id: \.id) { e in
-                            segButton(e.name, active: state.selectedOnlineSource == e.id) { applyOnlineSource(e.id) }
-                        }
+                segBar(maxWidth: maxSegW, scrollable: segW > maxSegW) {
+                    ForEach(entries, id: \.id) { e in
+                        segButton(e.name, active: state.selectedOnlineSource == e.id) { applyOnlineSource(e.id) }
                     }
                 }
             } search: {
@@ -96,7 +95,6 @@ extension MainShellView {
                     onClearHistory: { state.clearSearchHistory() }
                 )
             }
-            .animation(.snappy(duration: 0.2), value: collapse)
 
             boardTabsBar
 
@@ -181,7 +179,7 @@ extension MainShellView {
 
     // MARK: - Panel 2: 曲库 (Library)
 
-    func libraryPanel(winW: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
+    func libraryPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             #if os(iOS)
             if isImportingAudio {
@@ -206,7 +204,9 @@ extension MainShellView {
             #endif
 
             let hasDirs = !state.localDirs.isEmpty || (!state.localDirsLoaded && state.lastHasLocalDirs)
-            browseTopBar(winW: winW, tab: .library, hasLeft: hasDirs, query: localQueryInput, onCancel: {
+            let dirLabel = state.selectedLocalDir.isEmpty ? tr("全部", "All") : state.selectedLocalDir
+            let barW = max(0, winW - hPad * 2)
+            browseTopBar(barW: barW, segEstW: estSegBarWidth(plainLabels: [], regionLabels: [dirLabel]), tab: .library, hasLeft: hasDirs, query: localQueryInput, onCancel: {
                 localQueryInput = ""
                 Task { await state.loadLocalPage(reset: true, query: "") }
             }) {
@@ -308,26 +308,19 @@ extension MainShellView {
         let visibleFeeds = visiblePodcastFeeds
         let showPodSourceSeg = enabledPod.count > 1 || !regionPods.isEmpty
         let regionLabels = regionPods.map { rid in regionPods.count > 1 ? "\(state.features.podcastSourceLabel(rid))·\(currentPodRegion)" : currentPodRegion }
-        let collapsePlain = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: plainPods.map { state.features.podcastSourceLabel($0) }, regionLabels: regionLabels)
-        let multiPodSeg = (collapsePlain ? 1 : plainPods.count) + regionPods.count > 1
+        let barW = max(0, winW - hPad * 2)
+        let segW = estSegBarWidth(plainLabels: plainPods.map { state.features.podcastSourceLabel($0) }, regionLabels: regionLabels)
+        let maxSegW = max(0, barW - 64)
+        let multiPodSeg = plainPods.count + regionPods.count > 1
         let selectPodSource: (String) -> Void = { src in
             guard state.podcastSource != src || state.podcastSearchMode || state.podcastFeeds.isEmpty || state.podcastError != nil else { return }
             podcastPresetCat = ""
             Task { await state.loadPodcastSource(src, autoLoadFirst: false) }
         }
-        let podcastSourceSegment = segBar {
-            if collapsePlain, let firstPlain = plainPods.first {
-                let activePlain = plainPods.first(where: { state.podcastSource == $0 })
-                regionSegMenu(state.features.podcastSourceLabel(activePlain ?? firstPlain), active: activePlain != nil, multi: multiPodSeg, options: plainPods.map { src in
-                    DropOption(id: src, title: state.features.podcastSourceLabel(src), active: state.podcastSource == src) {
-                        selectPodSource(src)
-                    }
-                }, onActivate: { selectPodSource(activePlain ?? firstPlain) })
-            } else {
-                ForEach(plainPods, id: \.self) { src in
-                    segButton(state.features.podcastSourceLabel(src), active: multiPodSeg && state.podcastSource == src) {
-                        selectPodSource(src)
-                    }
+        let podcastSourceSegment = segBar(maxWidth: maxSegW, scrollable: segW > maxSegW) {
+            ForEach(plainPods, id: \.self) { src in
+                segButton(state.features.podcastSourceLabel(src), active: multiPodSeg && state.podcastSource == src) {
+                    selectPodSource(src)
                 }
             }
             ForEach(Array(regionPods.enumerated()), id: \.element) { idx, rid in
@@ -342,7 +335,7 @@ extension MainShellView {
         }
 
         return VStack(alignment: .leading, spacing: 14) {
-            browseTopBar(winW: winW, tab: .podcast, hasLeft: showPodSourceSeg, query: podcastQuery, onCancel: {
+            browseTopBar(barW: barW, segEstW: segW, tab: .podcast, hasLeft: showPodSourceSeg, query: podcastQuery, onCancel: {
                 podcastQuery = ""
                 state.exitPodcastSearch()
             }) {
@@ -359,7 +352,6 @@ extension MainShellView {
                     onClearHistory: { state.clearPodcastHistory() }
                 )
             }
-            .animation(.snappy(duration: 0.2), value: collapsePlain)
 
             let podBusy = state.podcastLoading || (state.isLoading && !state.isConnected)
             if state.podcastSearchMode || (isPodRemote && (!state.podcastBoards.isEmpty || podBusy)) {
@@ -529,25 +521,18 @@ extension MainShellView {
         let regionRadios = enabledRadio.filter { state.features.sourceMeta(for: $0, kind: "radio")?.region ?? false }
         let currentRadioRegion = TrackItem.regionDisplayName(state.radioCountry, isRadio: true)
         let regionLabels = regionRadios.map { rid in regionRadios.count > 1 ? "\(state.features.radioSourceLabel(rid))·\(currentRadioRegion)" : currentRadioRegion }
-        let collapsePlain = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: plainRadios.map { state.features.radioSourceLabel($0) }, regionLabels: regionLabels)
-        let multiRadioSeg = (collapsePlain ? 1 : plainRadios.count) + regionRadios.count > 1
+        let barW = max(0, winW - hPad * 2)
+        let segW = estSegBarWidth(plainLabels: plainRadios.map { state.features.radioSourceLabel($0) }, regionLabels: regionLabels)
+        let maxSegW = max(0, barW - 64)
+        let multiRadioSeg = plainRadios.count + regionRadios.count > 1
         let selectRadioSource: (String) -> Void = { src in
             guard state.radioSource != src || state.radioSearchMode || state.radios.isEmpty || state.radioError != nil else { return }
             Task { await state.loadRadioSource(src) }
         }
-        let radioSourceSegment = segBar {
-            if collapsePlain, let firstPlain = plainRadios.first {
-                let activePlain = plainRadios.first(where: { state.radioSource == $0 })
-                regionSegMenu(state.features.radioSourceLabel(activePlain ?? firstPlain), active: activePlain != nil, multi: multiRadioSeg, options: plainRadios.map { src in
-                    DropOption(id: src, title: state.features.radioSourceLabel(src), active: state.radioSource == src) {
-                        selectRadioSource(src)
-                    }
-                }, onActivate: { selectRadioSource(activePlain ?? firstPlain) })
-            } else {
-                ForEach(plainRadios, id: \.self) { src in
-                    segButton(state.features.radioSourceLabel(src), active: multiRadioSeg && state.radioSource == src) {
-                        selectRadioSource(src)
-                    }
+        let radioSourceSegment = segBar(maxWidth: maxSegW, scrollable: segW > maxSegW) {
+            ForEach(plainRadios, id: \.self) { src in
+                segButton(state.features.radioSourceLabel(src), active: multiRadioSeg && state.radioSource == src) {
+                    selectRadioSource(src)
                 }
             }
             ForEach(Array(regionRadios.enumerated()), id: \.element) { idx, rid in
@@ -562,7 +547,7 @@ extension MainShellView {
         }
 
         return VStack(alignment: .leading, spacing: 14) {
-            browseTopBar(winW: winW, tab: .radio, hasLeft: enabledRadio.count > 1 || !regionRadios.isEmpty, query: radioQuery, onCancel: {
+            browseTopBar(barW: barW, segEstW: segW, tab: .radio, hasLeft: enabledRadio.count > 1 || !regionRadios.isEmpty, query: radioQuery, onCancel: {
                 radioQuery = ""
                 state.exitRadioSearch()
             }) {
@@ -579,7 +564,6 @@ extension MainShellView {
                     onClearHistory: { state.clearRadioHistory() }
                 )
             }
-            .animation(.snappy(duration: 0.2), value: collapsePlain)
 
             let isRadioRemote = state.features.feedIsRemote(kind: "radio", id: state.radioSource)
             let radioBusy = state.radioLoading || (state.isLoading && !state.isConnected)
