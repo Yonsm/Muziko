@@ -282,10 +282,8 @@ namespace Muziko {
             });
 
             mine_page.download_tracks_requested.connect (start_batch_download);
-            mine_page.open_podcast_requested.connect ((feed) => {
-                switch_tab ("podcast");
-                podcast_page.open_feed (feed);
-            });
+            mine_page.open_podcast_requested.connect ((feed) => podcast_page.open_feed (feed, true));
+            podcast_page.open_queue_requested.connect (() => open_now_playing (true));
             mine_page.list_actions_changed.connect ((has_t, has_dl) => {
                 if (active_tab == "mine") rebuild_header_actions ();
             });
@@ -295,7 +293,7 @@ namespace Muziko {
             if (now_playing_sheet.is_open ()) return false;
             if (active_tab == "online") { discover_page.focus_search (); return true; }
             if (active_tab == "library") { library_page.focus_search (); return true; }
-            if (active_tab == "podcast" && !podcast_page.is_in_episodes ()) { podcast_page.focus_search (); return true; }
+            if (active_tab == "podcast") { podcast_page.focus_search (); return true; }
             if (active_tab == "radio") { radio_page.focus_search (); return true; }
             return false;
         }
@@ -330,7 +328,6 @@ namespace Muziko {
                 if (keyval == Gdk.Key.F5) { refresh_current_tab (); return true; }
                 if (keyval == Gdk.Key.Escape) {
                     if (now_playing_sheet.is_open ()) { now_playing_sheet.close_sheet (); return true; }
-                    if (active_tab == "podcast" && podcast_page.is_in_episodes ()) { podcast_page.leave_feed (); return true; }
                     bool exited = (active_tab == "online" && discover_page.exit_search ()) ||
                                   (active_tab == "library" && library_page.exit_search ()) ||
                                   (active_tab == "podcast" && podcast_page.exit_search ()) ||
@@ -557,10 +554,6 @@ namespace Muziko {
                     sw.vadjustment.value = 0.0;
                     return;
                 }
-                if (tab_id == "podcast" && podcast_page.is_in_episodes ()) {
-                    podcast_page.leave_feed ();
-                    return;
-                }
                 refresh_current_tab ();
                 return;
             }
@@ -739,7 +732,9 @@ namespace Muziko {
                     controller.play_list (list, 0);
                 }
             } else if (active_tab == "mine" && mine_page.is_podcast_mode () && controller.user_store.podcast_subs.length > 0) {
-                podcast_page.open_feed (controller.user_store.podcast_subs[0], true, false);
+                podcast_page.open_feed (controller.user_store.podcast_subs[0], false);
+            } else if (active_tab == "mine" && mine_page.is_podcast_mode () && controller.user_store.podcast_fav_episodes.length > 0) {
+                controller.play_list (controller.user_store.podcast_fav_episodes, 0);
             } else {
                 show_toast ("暂无可播放内容", false);
             }

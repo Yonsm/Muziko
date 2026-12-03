@@ -872,6 +872,15 @@ namespace Muziko {
             sleep_updated ();
         }
 
+        public bool can_favorite (TrackItem track) {
+            return true;
+        }
+
+        public bool is_track_favorite (TrackItem track) {
+            if (track.kind == "radio") return user_store.is_radio_subscribed (track.canonical_key (), track.url);
+            return user_store.is_favorite (track.canonical_key ());
+        }
+
         public bool toggle_favorite (TrackItem track) {
             bool added = track.kind == "radio"
                 ? user_store.toggle_radio_sub (track)

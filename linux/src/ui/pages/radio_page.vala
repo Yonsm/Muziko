@@ -89,12 +89,7 @@ namespace Muziko {
             });
             filter_entry.activate.connect (discover_radios);
 
-            var btn_discover = new Gtk.Button.with_label ("搜索");
-            btn_discover.add_css_class ("mz-btn-primary");
-            btn_discover.clicked.connect (discover_radios);
-
             top_row.append (filter_entry);
-            top_row.append (btn_discover);
             append (top_row);
 
             hist_chips = new ChipsBar (false);

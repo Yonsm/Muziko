@@ -155,14 +155,12 @@ namespace Muziko {
                 b_next.clicked.connect (() => { pop.popdown (); controller.enqueue_next (track.copy ()); });
                 box.append (b_next);
             }
-            bool fav = track.kind == "radio"
-                ? controller.user_store.is_radio_subscribed (track.canonical_key (), track.url)
-                : controller.user_store.is_favorite (track.canonical_key ());
-            string fav_label = track.kind == "podcast" ? "收藏节目" : (track.kind == "radio" ? "收藏电台" : "收藏歌曲");
+            bool fav = controller.is_track_favorite (track);
+            string fav_label = track.kind == "radio" ? "收藏电台" : "收藏";
             var b_fav = make_menu_btn (fav ? "取消收藏" : fav_label);
             b_fav.clicked.connect (() => { pop.popdown (); controller.toggle_favorite (track.copy ()); });
             box.append (b_fav);
-            if (on_add_playlist != null || parent_win != null) {
+            if (track.kind != "radio" && (on_add_playlist != null || parent_win != null)) {
                 var b_pl = make_menu_btn ("加入歌单");
                 b_pl.clicked.connect (() => {
                     pop.popdown ();

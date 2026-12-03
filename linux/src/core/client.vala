@@ -411,6 +411,10 @@ namespace Muziko {
                 item.pic = json_str (ep, "pic", feed_pic);
                 item.url = audio;
                 item.direct_url = audio;
+                if (feed != null) {
+                    item.feed_url = feed.url;
+                    item.feed_name = feed.name;
+                }
                 item.category = feed_cat;
                 item.vip_playable = true;
                 list.add (item);

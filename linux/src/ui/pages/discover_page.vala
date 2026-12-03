@@ -60,13 +60,8 @@ namespace Muziko {
             search_entry.search_changed.connect (() => { if (search_entry.text.length == 0 && in_search_mode) show_board_for_source (); });
             search_entry.activate.connect (trigger_search);
 
-            var btn_search = new Gtk.Button.with_label ("搜索");
-            btn_search.add_css_class ("mz-btn-primary");
-            btn_search.clicked.connect (trigger_search);
-
             top_row.append (source_bar);
             top_row.append (search_entry);
-            top_row.append (btn_search);
             append (top_row);
 
             // 最近搜索胶囊栏

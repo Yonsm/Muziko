@@ -74,7 +74,7 @@ namespace Muziko {
             if (mode == "fav") return controller.user_store.favorites;
             if (mode == "radio") return controller.user_store.radio_subs;
             if (mode == "hist") return controller.user_store.history;
-            if (mode == "podcast") return controller.user_store.podcast_ep_favs;
+            if (mode == "podcast") return new GenericArray<TrackItem> ();
             var pls = controller.user_store.playlists;
             for (int i = 0; i < pls.length; i++) {
                 if (pls[i].id == active_playlist_id) return pls[i].items;
@@ -117,15 +117,21 @@ namespace Muziko {
             var saved = UserStore.normalize_mine_tab (controller.user_store.mine_tab);
             string[] order = { saved, "hist", "fav", "podcast", "radio" };
             mode = "hist"; active_playlist_id = "";
+            bool has_pod = controller.user_store.podcast_subs.length + controller.user_store.podcast_fav_episodes.length > 0;
             foreach (var id in order) {
-                bool ok = (id == "hist" && controller.user_store.history.length > 0) || (id == "fav" && controller.user_store.favorites.length > 0) || (id == "podcast" && podcast_enabled && (controller.user_store.podcast_subs.length > 0 || controller.user_store.podcast_ep_favs.length > 0)) || (id == "radio" && radio_enabled && controller.user_store.radio_subs.length > 0);
+                bool ok = (id == "hist" && controller.user_store.history.length > 0) || (id == "fav" && controller.user_store.favorites.length > 0) || (id == "podcast" && podcast_enabled && has_pod) || (id == "radio" && radio_enabled && controller.user_store.radio_subs.length > 0);
                 if (ok) { mode = id; break; }
             }
             render_tabs (); render_list ();
         }
 
         public void refresh () {
-            if (mode != "pl" && ((mode == "podcast" && !podcast_enabled) || (mode == "radio" && !radio_enabled))) mode = "hist";
+            bool has_pod = controller.user_store.podcast_subs.length + controller.user_store.podcast_fav_episodes.length > 0;
+            if ((mode == "podcast" && (!podcast_enabled || !has_pod)) ||
+                (mode == "radio" && (!radio_enabled || controller.user_store.radio_subs.length == 0))) {
+                mode = "hist";
+                controller.user_store.mine_tab = "hist";
+            }
             render_tabs ();
             render_list ();
         }
@@ -135,15 +141,14 @@ namespace Muziko {
             items.add (new ChipItem ("hist", "最近播放", mode == "hist"));
             var fav_n = controller.user_store.favorites.length;
             items.add (new ChipItem ("fav", fav_n > 0 ? @"音乐收藏 ($fav_n)" : "音乐收藏", mode == "fav"));
-            if (podcast_enabled) {
-                var pod_n = controller.user_store.podcast_subs.length + controller.user_store.podcast_ep_favs.length;
-                items.add (new ChipItem ("podcast", pod_n > 0 ? @"播客收藏 ($pod_n)" : "播客收藏", mode == "podcast"));
+            var pod_n = controller.user_store.podcast_subs.length + controller.user_store.podcast_fav_episodes.length;
+            if (podcast_enabled && pod_n > 0) {
+                items.add (new ChipItem ("podcast", @"播客收藏 ($pod_n)", mode == "podcast"));
             }
-            if (radio_enabled) {
-                var rad_n = controller.user_store.radio_subs.length;
-                items.add (new ChipItem ("radio", rad_n > 0 ? @"电台收藏 ($rad_n)" : "电台收藏", mode == "radio"));
+            var rad_n = controller.user_store.radio_subs.length;
+            if (radio_enabled && rad_n > 0) {
+                items.add (new ChipItem ("radio", @"电台收藏 ($rad_n)", mode == "radio"));
             }
-
             var pls = controller.user_store.playlists;
             for (int i = 0; i < pls.length; i++) {
                 var pl = pls[i];
@@ -174,17 +179,17 @@ namespace Muziko {
             rendered_rows = new GenericArray<TrackRow> ();
             if (mode == "podcast") {
                 var subs = controller.user_store.podcast_subs;
-                var eps = controller.user_store.podcast_ep_favs;
-                list_actions_changed (eps.length > 0, false);
-                if (subs.length == 0 && eps.length == 0) {
-                    var lbl = new Gtk.Label ("暂无播客收藏，在播客页点击「收藏频道」或单集爱心即可收录");
+                var pod_eps = controller.user_store.podcast_fav_episodes;
+                list_actions_changed (false, false);
+                if (subs.length == 0 && pod_eps.length == 0) {
+                    var lbl = new Gtk.Label ("暂无播客收藏，订阅频道或收藏单集后会显示在这里");
                     lbl.add_css_class ("mz-muted");
                     lbl.margin_top = 48;
                     lbl.margin_bottom = 48;
                     list_box.append (lbl);
                     return;
                 }
-                if (subs.length > 0) {
+                {
                     var grid = new Gtk.Grid ();
                     grid.column_homogeneous = true;
                     grid.column_spacing = 14;
@@ -212,51 +217,45 @@ namespace Muziko {
                         info.append (sub_lbl);
                         row.append (info);
 
+                        var tag = new Gtk.Label ("订阅");
+                        tag.add_css_class ("mz-tag");
+                        tag.valign = Gtk.Align.CENTER;
+                        row.append (tag);
+
                         var unsub_btn = new Gtk.Button.from_icon_name ("mz-heart-fill-symbolic");
                         unsub_btn.add_css_class ("mz-icon-btn");
                         unsub_btn.add_css_class ("fav-on");
-                        unsub_btn.tooltip_text = "取消收藏";
+                        unsub_btn.tooltip_text = "取消订阅";
                         unsub_btn.clicked.connect (() => {
                             controller.user_store.toggle_podcast_sub (feed);
                             controller.personal_updated ();
-                            controller.toast_requested (@"已取消收藏：$(feed.name)", false);
+                            controller.toast_requested (@"已取消订阅：$(feed.name)", false);
                         });
                         row.append (unsub_btn);
 
+                        var cur_tr = controller.current_track ();
+                        if (cur_tr != null && cur_tr.kind == "podcast" && cur_tr.feed_url.length > 0 && cur_tr.feed_url == feed.url) {
+                            row.add_css_class ("playing");
+                        }
                         var click = new Gtk.GestureClick ();
                         click.button = Gdk.BUTTON_PRIMARY;
                         click.released.connect (() => open_podcast_requested (feed));
-                        info.add_controller (click);
+                        row.add_controller (click);
 
                         grid.attach (row, i % col_count, i / col_count, 1, 1);
                     }
-                    list_box.append (grid);
-                }
-                if (eps.length > 0) {
-                    var ep_grid = new Gtk.Grid ();
-                    ep_grid.column_homogeneous = true;
-                    ep_grid.column_spacing = 14;
-                    ep_grid.row_spacing = 4;
-                    var cur = controller.current_track ();
-                    var cur_key = cur != null ? cur.canonical_key () : "";
-                    for (int i = 0; i < eps.length; i++) {
-                        var item = eps[i];
-                        var row = new TrackRow (
-                            item,
-                            cur_key.length > 0 && cur_key == item.canonical_key (),
-                            true,
-                            "播客单集",
-                            controller,
-                            false,
-                            false,
-                            i + 1
+                    for (int j = 0; j < pod_eps.length; j++) {
+                        int ep_idx = j;
+                        var ep = pod_eps[j];
+                        var ep_row = new TrackRow (
+                            ep, controller, ep.source_badge (), true, false,
+                            () => controller.play_list (pod_eps, ep_idx),
+                            null, null, null, null, null, null
                         );
-                        int row_idx = i;
-                        row.play_requested.connect (() => controller.play_list (eps, row_idx));
-                        rendered_rows.add (row);
-                        ep_grid.attach (row, i % col_count, i / col_count, 1, 1);
+                        int pos = (int) subs.length + j;
+                        grid.attach (ep_row, pos % col_count, pos / col_count, 1, 1);
                     }
-                    list_box.append (ep_grid);
+                    list_box.append (grid);
                 }
                 return;
             }
@@ -288,9 +287,7 @@ namespace Muziko {
 
             for (int i = 0; i < list.length; i++) {
                 var item = list[i];
-                bool is_fav = item.kind == "radio"
-                    ? controller.user_store.is_radio_subscribed (item.canonical_key (), item.url)
-                    : controller.user_store.is_favorite (item.canonical_key ());
+                bool is_fav = controller.is_track_favorite (item);
                 var row = new TrackRow (
                     item,
                     cur_key.length > 0 && cur_key == item.canonical_key (),
@@ -303,10 +300,21 @@ namespace Muziko {
                 );
                 int row_idx = i;
                 row.play_requested.connect (() => {
-                    if (list[row_idx].kind == "radio") {
+                    var picked = list[row_idx];
+                    if (picked.kind == "radio" || (mode == "hist" && picked.kind == "podcast")) {
                         var single = new GenericArray<TrackItem> ();
-                        single.add (list[row_idx]);
+                        single.add (picked);
                         controller.play_list (single, 0);
+                    } else if (mode == "hist") {
+                        var music = new GenericArray<TrackItem> ();
+                        int m_idx = 0;
+                        for (int k = 0; k < list.length; k++) {
+                            if (list[k].kind != "radio" && list[k].kind != "podcast") {
+                                if (k == row_idx) m_idx = music.length;
+                                music.add (list[k]);
+                            }
+                        }
+                        controller.play_list (music, m_idx);
                     } else {
                         controller.play_list (list, row_idx);
                     }

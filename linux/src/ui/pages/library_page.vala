@@ -83,14 +83,6 @@ namespace Muziko {
             });
             bar.append (filter_entry);
 
-            var btn_search = new Gtk.Button.with_label ("搜索");
-            btn_search.add_css_class ("mz-btn-primary");
-            btn_search.clicked.connect (() => {
-                active_query = filter_entry.text;
-                refresh (false);
-            });
-            bar.append (btn_search);
-
             lbl_meta = new Gtk.Label ("");
             lbl_meta.add_css_class ("mz-muted");
             bar.append (lbl_meta);

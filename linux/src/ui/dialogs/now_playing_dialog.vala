@@ -43,6 +43,7 @@ namespace Muziko {
         private Gtk.Label lbl_speed;
         private Gtk.Button btn_sleep;
         private Gtk.Label lbl_sleep;
+        private Gtk.Button btn_pl;
         private Gtk.Button btn_mute;
         private Gtk.Scale vol_scale;
 
@@ -56,9 +57,12 @@ namespace Muziko {
         private Gtk.Label lbl_queue_summary;
         private Gtk.ScrolledWindow queue_scroller;
         private Gtk.Box queue_box;
+        private Gtk.ToggleButton btn_unheard_queue;
+        private Gtk.Button btn_pod_fav_queue;
         private Gtk.Button btn_dl_queue;
         private Gtk.Button btn_locate_queue;
         private Gtk.Button btn_shuffle_queue;
+        private bool podcast_unheard_only = false;
         private int drag_from_idx = -1;
 
         private bool updating_seek = false;
@@ -389,11 +393,11 @@ namespace Muziko {
             btn_sleep.clicked.connect (() => controller.cycle_sleep_timer ());
 
             Gtk.Label dummy_pl;
-            var btn_pl = make_tool_card ("mz-playlist-add-symbolic", "加入歌单", out dummy_pl);
+            btn_pl = make_tool_card ("mz-playlist-add-symbolic", "加入歌单", out dummy_pl);
             btn_pl.clicked.connect (() => {
                 var cur = controller.current_track ();
-                if (cur != null) add_to_playlist_requested (cur.copy ());
-                else controller.toast_requested ("当前未在播放", false);
+                if (cur != null && cur.kind != "radio") add_to_playlist_requested (cur.copy ());
+                else if (cur == null) controller.toast_requested ("当前未在播放", false);
             });
 
             tools.attach (btn_loop, 0, 0, 1, 1);
@@ -488,6 +492,32 @@ namespace Muziko {
             lbl_queue_summary.xalign = 0.0f;
             lbl_queue_summary.ellipsize = Pango.EllipsizeMode.END;
             queue_bar.append (lbl_queue_summary);
+
+            btn_unheard_queue = new Gtk.ToggleButton.with_label ("未听");
+            btn_unheard_queue.add_css_class ("mz-btn-soft");
+            btn_unheard_queue.add_css_class ("mz-btn-sm");
+            btn_unheard_queue.visible = false;
+            btn_unheard_queue.toggled.connect (() => {
+                podcast_unheard_only = btn_unheard_queue.active;
+                if (podcast_unheard_only) btn_unheard_queue.add_css_class ("active");
+                else btn_unheard_queue.remove_css_class ("active");
+                sync_queue ();
+            });
+            queue_bar.append (btn_unheard_queue);
+
+            btn_pod_fav_queue = new Gtk.Button.with_label ("订阅");
+            btn_pod_fav_queue.add_css_class ("mz-btn-soft");
+            btn_pod_fav_queue.add_css_class ("mz-btn-sm");
+            btn_pod_fav_queue.visible = false;
+            btn_pod_fav_queue.clicked.connect (() => {
+                var f = queue_podcast_feed ();
+                if (f == null) return;
+                bool added = controller.user_store.toggle_podcast_sub (f);
+                controller.personal_updated ();
+                controller.toast_requested (added ? @"已订阅：$(f.name)" : @"已取消订阅：$(f.name)", false);
+                sync_queue ();
+            });
+            queue_bar.append (btn_pod_fav_queue);
 
             btn_dl_queue = new Gtk.Button.with_label ("下载");
             btn_dl_queue.add_css_class ("mz-btn-soft");
@@ -596,10 +626,11 @@ namespace Muziko {
             btn_download.visible = can_dl;
             btn_delete.visible = can_del;
 
-            bool fav = cur.kind == "radio"
-                ? controller.user_store.is_radio_subscribed (cur.canonical_key (), cur.url)
-                : controller.user_store.is_favorite (cur.canonical_key ());
+            bool can_fav = controller.can_favorite (cur);
+            btn_fav.visible = can_fav;
+            bool fav = can_fav && controller.is_track_favorite (cur);
             btn_fav.icon_name = fav ? "mz-heart-fill-symbolic" : "mz-heart-symbolic";
+            btn_fav.tooltip_text = fav ? "取消收藏" : "收藏";
             if (fav) btn_fav.add_css_class ("fav-on");
             else btn_fav.remove_css_class ("fav-on");
 
@@ -628,6 +659,9 @@ namespace Muziko {
 
             var cur = controller.current_track ();
             bool is_radio = cur != null && cur.kind == "radio";
+            bool can_pl = cur == null || cur.kind != "radio";
+            btn_pl.visible = can_pl;
+            btn_pl.sensitive = cur != null && can_pl;
             btn_play.sensitive = cur != null;
             if (cur != null) {
                 lbl_sub.label = cur.display_subtitle () + (controller.is_proxied ? " · 代理" : "");
@@ -777,17 +811,47 @@ namespace Muziko {
                 : @"共 $(q.length) 首$(suffix)";
         }
 
+        private PodcastFeed? queue_podcast_feed () {
+            TrackItem? src = controller.current_track ();
+            if (src == null || src.kind != "podcast" || src.feed_url.length == 0) {
+                src = null;
+                var q = controller.user_store.queue;
+                for (int i = 0; i < q.length; i++) {
+                    if (q[i].kind == "podcast" && q[i].feed_url.length > 0) { src = q[i]; break; }
+                }
+            }
+            if (src == null) return null;
+            var f = new PodcastFeed ();
+            f.id = src.feed_url;
+            f.name = src.feed_name.length > 0 ? src.feed_name : (src.artist.length > 0 ? src.artist : src.title);
+            f.url = src.feed_url;
+            f.pic = src.pic;
+            f.category = src.category;
+            return f;
+        }
+
         private void sync_queue () {
             var q = controller.user_store.queue;
             int cur_idx = controller.user_store.queue_index;
             btn_tab_queue.label = @"队列 ($(q.length))";
             queue_bar.visible = q.length > 0;
+            var pod_feed = q.length > 0 ? queue_podcast_feed () : null;
+            if (pod_feed == null) { podcast_unheard_only = false; btn_unheard_queue.active = false; }
             if (q.length > 0) {
-                bool has_dl = false;
-                if (controller.library_enabled) {
-                    for (int i = 0; i < q.length; i++) {
-                        if (q[i].is_downloadable ()) { has_dl = true; break; }
+                bool has_dl = false, has_played = false, has_unheard = false;
+                for (int i = 0; i < q.length; i++) {
+                    if (controller.library_enabled && q[i].is_downloadable ()) has_dl = true;
+                    if (q[i].kind == "podcast") {
+                        var prog = controller.user_store.progress.lookup (q[i].canonical_key ());
+                        if (prog != null && prog.played) has_played = true; else has_unheard = true;
                     }
+                }
+                btn_unheard_queue.visible = pod_feed != null && (podcast_unheard_only || (has_played && has_unheard));
+                btn_pod_fav_queue.visible = pod_feed != null;
+                if (pod_feed != null) {
+                    bool sub = controller.user_store.is_podcast_subscribed (pod_feed.url);
+                    btn_pod_fav_queue.label = sub ? "已订" : "订阅";
+                    if (sub) btn_pod_fav_queue.add_css_class ("active"); else btn_pod_fav_queue.remove_css_class ("active");
                 }
                 btn_dl_queue.visible = has_dl;
                 btn_locate_queue.sensitive = cur_idx >= 0;
@@ -805,10 +869,15 @@ namespace Muziko {
                 return;
             }
 
+            bool hide_played = pod_feed != null && podcast_unheard_only;
             for (int i = 0; i < q.length; i++) {
                 var item = q[i];
                 int idx = i;
                 bool is_cur = i == cur_idx;
+                if (hide_played && !is_cur && item.kind == "podcast") {
+                    var prog = controller.user_store.progress.lookup (item.canonical_key ());
+                    if (prog != null && prog.played) continue;
+                }
 
                 var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
                 row.add_css_class ("mz-row");
@@ -830,7 +899,16 @@ namespace Muziko {
                 t_lbl.ellipsize = Pango.EllipsizeMode.END;
                 t_lbl.add_css_class ("mz-row-title");
 
-                var s_lbl = new Gtk.Label (item.artist.length > 0 ? item.artist : item.source_badge ());
+                string sub_text = item.artist.length > 0 ? item.artist : item.source_badge ();
+                if (item.kind == "podcast") {
+                    var parts = new GenericArray<string> ();
+                    if (item.artist.length > 0) parts.add (item.artist);
+                    if (item.duration.length > 0) parts.add (item.duration);
+                    var ep_prog = controller.user_store.progress.lookup (item.canonical_key ());
+                    if (ep_prog != null && ep_prog.played) parts.add ("已听");
+                    if (parts.length > 0) sub_text = string.joinv (" · ", parts.data);
+                }
+                var s_lbl = new Gtk.Label (sub_text);
                 s_lbl.xalign = 0.0f;
                 s_lbl.ellipsize = Pango.EllipsizeMode.END;
                 s_lbl.add_css_class ("mz-row-sub");
