@@ -46,6 +46,7 @@ namespace Muziko {
         private int dl_seq = 0;
         private Gtk.ProgressBar dl_prog;
         private bool alive = true;
+        private GenericArray<string> visible_tabs = new GenericArray<string> ();
 
         public MainWindow (Gtk.Application app, PlaybackController ctrl, int64 launched_at) {
             Object (
@@ -305,14 +306,18 @@ namespace Muziko {
                 bool ctrl = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
                 bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
                 if ((state & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK)) != 0) return false;
-                if (ctrl && !shift) {
-                    if (keyval == Gdk.Key.Up || keyval == Gdk.Key.Down) { controller.set_volume ((controller.user_store.muted ? 0.0 : controller.volume) + (keyval == Gdk.Key.Up ? 0.05 : -0.05)); return true; }
-                    if (keyval == Gdk.Key.f || keyval == Gdk.Key.F) return focus_active_search ();
-                    if (keyval == Gdk.Key.r || keyval == Gdk.Key.R) { refresh_current_tab (); return true; }
-                    return false;
-                }
                 var focus = get_focus ();
                 bool editing = focus is Gtk.Editable || focus is Gtk.TextView;
+                if (ctrl && !shift) {
+                    if (keyval == Gdk.Key.Up || keyval == Gdk.Key.Down) { controller.set_volume ((controller.user_store.muted ? 0.0 : controller.volume) + (keyval == Gdk.Key.Up ? 0.05 : -0.05)); return true; }
+                    if (!editing && keyval == Gdk.Key.Left) { controller.play_previous (); return true; }
+                    if (!editing && keyval == Gdk.Key.Right) { controller.play_next (false); return true; }
+                    if (keyval == Gdk.Key.f || keyval == Gdk.Key.F) return focus_active_search ();
+                    if (keyval == Gdk.Key.r || keyval == Gdk.Key.R) { refresh_current_tab (); return true; }
+                    if (keyval == Gdk.Key.i || keyval == Gdk.Key.I) { var cur = controller.current_track (); if (cur != null) TrackRow.show_track_info_dialog (this, cur.copy (), controller); return true; }
+                    if (keyval >= Gdk.Key.@1 && keyval <= Gdk.Key.@5) { uint idx = keyval - Gdk.Key.@1; if (idx < visible_tabs.length) { if (now_playing_sheet.is_open ()) now_playing_sheet.close_sheet (); switch_tab (visible_tabs[idx]); return true; } }
+                    return false;
+                }
                 if (shift && !ctrl) {
                     if (!editing && (keyval == Gdk.Key.Left || keyval == Gdk.Key.Right)) {
                         var cur = controller.current_track ();
@@ -340,6 +345,7 @@ namespace Muziko {
                     case Gdk.Key.Right: controller.play_next (false); return true;
                     case Gdk.Key.m: case Gdk.Key.M: controller.toggle_mute (); return true;
                     case Gdk.Key.f: case Gdk.Key.F: { var cur = controller.current_track (); if (cur != null) controller.toggle_favorite (cur); return true; }
+                    case Gdk.Key.i: case Gdk.Key.I: { var cur = controller.current_track (); if (cur != null) TrackRow.show_track_info_dialog (this, cur.copy (), controller); return true; }
                     case Gdk.Key.l: case Gdk.Key.L:
                         if (now_playing_sheet.is_open () && !now_playing_sheet.is_queue_open ()) now_playing_sheet.close_sheet ();
                         else open_now_playing_dialog (false, true);
@@ -522,6 +528,7 @@ namespace Muziko {
                 }
             }
             ordered.add ("mine");
+            visible_tabs = ordered;
             dock.set_visible_tabs (ordered);
 
             if (has_online) discover_page.load_summary (sum);

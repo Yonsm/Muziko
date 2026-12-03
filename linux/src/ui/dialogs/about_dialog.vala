@@ -162,8 +162,8 @@ namespace Muziko {
             string[,] keys = {
                 { "播放 / 暂停", "Space" }, { "上首 / 下首", "← / →" },
                 { "快退 / 快进", "Shift+←/→" }, { "音量 / 静音", "Ctrl+↑↓ / M" },
-                { "歌词 / 队列", "L / Q" }, { "关闭 / 返回", "Esc" },
-                { "收藏曲目", "F" }, { "聚焦搜索", "/" }
+                { "歌词 / 队列", "L / Q" }, { "收藏 / 曲目信息", "F / I" },
+                { "切页 / 搜索", "Ctrl+1–5 / /" }, { "关闭 / 返回", "Esc" }
             };
             for (int i = 0; i < keys.length[0]; i++) {
                 var cell = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
