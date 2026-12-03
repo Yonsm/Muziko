@@ -316,7 +316,9 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   }
   if (L.opt >= 1) draw_btn_icon(L.lrc_rc, IconKind::Lyric);
 
-  bool cur_fav = cur && (cur->kind == "radio" ? personal.is_radio_subscribed(cur->canonical_key(), cur->url) : personal.is_favorite(cur->canonical_key()));
+  bool cur_fav = cur && (cur->kind == "radio"
+                             ? personal.is_radio_subscribed(cur->canonical_key(), cur->url)
+                             : personal.is_favorite(cur->canonical_key()));
   D2D1_COLOR_F fav_c = cur_fav ? theme.accent : theme.text_secondary;
   if (!cur) fav_c.a *= 0.38f;
   brush->SetColor(fav_c);

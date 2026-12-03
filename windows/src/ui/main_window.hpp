@@ -102,8 +102,8 @@ class MainWindow {
   void load_library(const std::string& q = "", const std::string& dir = "");
   void load_more_library();
   void load_podcasts();
-  void load_podcast_episodes(const PodcastFeed& feed, bool auto_play = false);
-  void open_podcast_feed(const PodcastFeed& feed, bool auto_play = false);
+  void load_podcast_episodes(const PodcastFeed& feed, bool open_queue = true);
+  void open_podcast_feed(const PodcastFeed& feed, bool open_queue = true);
   void toggle_track_favorite(const TrackItem& t);
   void trigger_play_or_fallback();
   void apply_podcast_filter();
@@ -160,13 +160,9 @@ class MainWindow {
   bool tab_loaded_[5] = {};
   std::string tab_queries_[5];
   float tab_scroll_y_[5] = {};
-  float podcast_feed_scroll_y_ = 0.0f;
   bool& tab_loaded(MainTab tab) { return tab_loaded_[static_cast<size_t>(tab)]; }
   std::vector<VIPStatus> vips_;
   std::vector<PodcastFeed> feeds_;
-  std::string active_feed_id_;
-  std::vector<TrackItem> podcast_all_episodes_;
-  bool podcast_unheard_only_ = false;
   std::vector<PodcastBoard> podcast_boards_;
   std::string active_podcast_genre_;
   std::vector<RadioBoard> radio_boards_;

@@ -332,6 +332,8 @@ bool MuzikoClient::fetch_podcast_episodes(const std::string& id, const std::stri
   parse_tracks_array(res.get("episodes"), "podcast", episodes_out);
   for (auto& t : episodes_out) {
     t.kind = "podcast";
+    t.feed_url = feed_out.url.empty() ? url : feed_out.url;
+    t.feed_name = feed_out.name;
   }
   return true;
 }
@@ -355,7 +357,10 @@ bool MuzikoClient::resolve_podcast_input(const std::string& input, int limit,
   }
   if (auto f = res.get("feed")) out.has_feed = PodcastFeed::from_json(*f, out.feed);
   parse_tracks_array(res.get("episodes"), "podcast", out.episodes);
-  for (auto& t : out.episodes) t.kind = "podcast";
+  for (auto& t : out.episodes) {
+    t.kind = "podcast";
+    if (out.has_feed) { t.feed_url = out.feed.url; t.feed_name = out.feed.name; }
+  }
   return true;
 }
 

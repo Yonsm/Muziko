@@ -49,7 +49,7 @@ class UserStore {
   std::vector<std::string> podcast_history;
   std::vector<std::string> radio_history;
   std::vector<PodcastFeed> podcast_subs;
-  std::vector<TrackItem> podcast_ep_favs;
+  std::vector<TrackItem> podcast_fav_episodes;
   std::vector<TrackItem> radio_subs;
 
   bool muted() const { return volume <= 0.001; }

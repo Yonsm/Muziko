@@ -161,6 +161,8 @@ struct TrackItem {
   int bitrate = 0;
   std::string country;
   std::string tags;
+  std::string feed_url;
+  std::string feed_name;
 
   std::string canonical_key() const {
     if (!key.empty()) return key;
@@ -271,6 +273,8 @@ struct TrackItem {
     if (bitrate > 0) obj["bitrate"] = bitrate;
     if (!country.empty()) obj["country"] = country;
     if (!tags.empty()) obj["tags"] = tags;
+    if (!feed_url.empty()) obj["feedUrl"] = feed_url;
+    if (!feed_name.empty()) obj["feedName"] = feed_name;
     return json::Value(std::move(obj));
   }
 
@@ -324,6 +328,8 @@ struct TrackItem {
     out.bitrate = v.integer("bitrate", 0);
     out.country = v.str("country");
     out.tags = v.str("tags");
+    out.feed_url = v.str("feedUrl");
+    out.feed_name = v.str("feedName");
     std::string raw_key = v.str("key");
     if (!raw_key.empty()) {
       out.key = std::move(raw_key);
