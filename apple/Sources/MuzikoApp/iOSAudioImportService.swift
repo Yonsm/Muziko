@@ -15,7 +15,7 @@ enum iOSAudioImportService {
     ]
 
     static var allowedContentTypes: [UTType] {
-        var types: [UTType] = [.audio, .mp3, .mpeg4Audio, .wav]
+        var types: [UTType] = [.folder, .audio, .mp3, .mpeg4Audio, .wav]
         for ext in ["flac", "aac", "ogg", "opus", "ape", "m4a"] {
             if let ut = UTType(filenameExtension: ext), !types.contains(ut) {
                 types.append(ut)
@@ -81,46 +81,59 @@ enum iOSAudioImportService {
             )
         }
 
+        let targetStdPath = targetDir.resolvingSymlinksInPath().standardizedFileURL.path
         var imported = 0
         var renamed = 0
         var skipped = 0
         var failed = 0
         var cancelled = false
 
-        for url in urls {
-            if Task.isCancelled {
-                cancelled = true
-                break
-            }
+        func isInsideTarget(_ u: URL) -> Bool {
+            let p = u.resolvingSymlinksInPath().standardizedFileURL.path
+            return p == targetStdPath || p.hasPrefix(targetStdPath + "/")
+        }
 
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer {
-                if scoped {
-                    url.stopAccessingSecurityScopedResource()
-                }
-            }
-
-            if let values = try? url.resourceValues(forKeys: [.isDirectoryKey]), values.isDirectory == true {
-                skipped += 1
-                continue
-            }
-
-            let sanitized = sanitizeFilename(url.lastPathComponent)
+        func importOne(_ fileURL: URL, into destDir: URL, countUnsupported: Bool) {
+            if isInsideTarget(fileURL) { return }
+            let sanitized = sanitizeFilename(fileURL.lastPathComponent)
             let ext = (sanitized as NSString).pathExtension.lowercased()
             guard !sanitized.isEmpty, supportedExtensions.contains(ext) else {
-                skipped += 1
-                continue
+                if countUnsupported { skipped += 1 }
+                return
             }
-
             do {
-                let didRename = try copySingleAudioAtomically(from: url, preferredFilename: sanitized, into: targetDir, fm: fm)
+                if destDir != targetDir { try fm.createDirectory(at: destDir, withIntermediateDirectories: true) }
+                let didRename = try copySingleAudioAtomically(from: fileURL, preferredFilename: sanitized, into: destDir, fm: fm)
                 imported += 1
                 if didRename { renamed += 1 }
             } catch is CancellationError {
                 cancelled = true
-                break
             } catch {
                 failed += 1
+            }
+        }
+
+        for url in urls {
+            if Task.isCancelled || cancelled { cancelled = true; break }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if isInsideTarget(url) { continue }
+
+            if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                let rootName = sanitizeFilename(url.lastPathComponent)
+                let baseDest = rootName.isEmpty ? targetDir : targetDir.appendingPathComponent(rootName, isDirectory: true)
+                let rootComps = url.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+                if let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) {
+                    for case let child as URL in enumerator {
+                        if Task.isCancelled || cancelled { cancelled = true; break }
+                        guard (try? child.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+                        let relDirs = child.resolvingSymlinksInPath().standardizedFileURL.pathComponents.dropFirst(rootComps.count).dropLast().map(sanitizeFilename).filter { !$0.isEmpty }
+                        let destDir = relDirs.reduce(baseDest) { $0.appendingPathComponent($1, isDirectory: true) }
+                        importOne(child, into: destDir, countUnsupported: false)
+                    }
+                }
+            } else {
+                importOne(url, into: targetDir, countUnsupported: true)
             }
         }
 
