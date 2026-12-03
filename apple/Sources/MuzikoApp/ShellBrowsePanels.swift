@@ -632,59 +632,70 @@ extension MainShellView {
 
     // MARK: - Panel 5: 我的 (Mine)
 
+    func playlistMenuItems(for pl: PlaylistInfo) -> [MuzikoContextItem] {
+        [
+            MuzikoContextItem(title: tr("新建歌单", "New Playlist"), symbol: "text.badge.plus") { playlistDialog = .create },
+            MuzikoContextItem(title: tr("重新命名", "Rename"), symbol: "pencil") { playlistDialog = .rename(pl) },
+            MuzikoContextItem(title: tr("删除歌单", "Delete"), symbol: "trash", isDestructive: true) { playlistDialog = .delete(pl) }
+        ]
+    }
+
     func syncMineMode() {
         mineMode = state.resolvedMineMode(preserving: mineMode)
     }
 
-    func minePanel(colCount: Int, isCompact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+    func minePanel(colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
+        let q = mineQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return VStack(alignment: .leading, spacing: 14) {
+            webSearchField(
+                placeholder: tr("筛选当前列表", "Filter current list"),
+                text: $mineQuery,
+                maxPopoverHeight: popMaxH,
+                onSubmit: { dismissKeyboard() },
+                onClear: { mineQuery = "" }
+            )
+
             ShellHScrollChips(pal: pal, scrollTarget: mineMode.scrollID) {
-                segBar {
-                    segButton(state.mineSegmentTitle(for: .history), active: mineMode == .history) {
-                        mineMode = .history
-                        state.setMineTab("hist")
-                    }.id("hist")
-                    segButton(state.mineSegmentTitle(for: .favorites), active: mineMode == .favorites) {
-                        mineMode = .favorites
-                        state.setMineTab("fav")
-                    }.id("fav")
-                    if state.features.podcast && state.hasPodcastCollections {
-                        segButton(state.mineSegmentTitle(for: .podcast), active: mineMode == .podcast) {
-                            mineMode = .podcast
-                            state.setMineTab("podcast")
-                        }.id("podcast")
+                webChip(state.mineSegmentTitle(for: .history), active: mineMode == .history) {
+                    mineMode = .history
+                    state.setMineTab("hist")
+                }.id("hist")
+                webChip(state.mineSegmentTitle(for: .favorites), active: mineMode == .favorites) {
+                    mineMode = .favorites
+                    state.setMineTab("fav")
+                }.id("fav")
+                if state.features.podcast && state.hasPodcastCollections {
+                    webChip(state.mineSegmentTitle(for: .podcast), active: mineMode == .podcast) {
+                        mineMode = .podcast
+                        state.setMineTab("podcast")
+                    }.id("podcast")
+                }
+                if state.features.radio && !state.radioSubs.isEmpty {
+                    webChip(state.mineSegmentTitle(for: .radio), active: mineMode == .radio) {
+                        mineMode = .radio
+                        state.setMineTab("radio")
+                    }.id("radio")
+                }
+                ForEach(state.playlists) { pl in
+                    webChip(state.mineSegmentTitle(for: .playlist(pl.id)), active: mineMode == .playlist(pl.id)) {
+                        mineMode = .playlist(pl.id)
                     }
-                    if state.features.radio && !state.radioSubs.isEmpty {
-                        segButton(state.mineSegmentTitle(for: .radio), active: mineMode == .radio) {
-                            mineMode = .radio
-                            state.setMineTab("radio")
-                        }.id("radio")
-                    }
-                    ForEach(state.playlists) { pl in
-                        segButton(state.mineSegmentTitle(for: .playlist(pl.id)), active: mineMode == .playlist(pl.id)) {
-                            mineMode = .playlist(pl.id)
-                        }
-                        .id("pl:\(pl.id)")
-                        .muzikoContextMenu(accent: pal.accent) {
-                            [
-                                MuzikoContextItem(title: tr("重新命名", "Rename"), symbol: "pencil") { playlistDialog = .rename(pl) },
-                                MuzikoContextItem(title: tr("删除歌单", "Delete"), symbol: "trash", isDestructive: true) { playlistDialog = .delete(pl) }
-                            ]
-                        }
-                    }
+                    .id("pl:\(pl.id)")
                 }
             }
 
             listSurface {
                 if mineMode == .podcast {
-                    if !state.hasPodcastCollections {
-                        emptySurfaceText(mineMode.emptyMessage)
+                    let filteredSubs = q.isEmpty ? state.podcastSubs : state.podcastSubs.filter { $0.name.lowercased().contains(q) || $0.category.lowercased().contains(q) }
+                    let filteredEps = q.isEmpty ? state.podcastFavEpisodes : state.podcastFavEpisodes.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.album.lowercased().contains(q) }
+                    if filteredSubs.isEmpty && filteredEps.isEmpty {
+                        emptySurfaceText(q.isEmpty ? mineMode.emptyMessage : tr("没有匹配的曲目", "No matching tracks"))
                     } else {
                         VStack(alignment: .leading, spacing: 6) {
-                            if !state.podcastSubs.isEmpty {
+                            if !filteredSubs.isEmpty {
                                 let columns = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
                                 LazyVGrid(columns: columns, spacing: 4) {
-                                    ForEach(state.podcastSubs) { feed in
+                                    ForEach(filteredSubs) { feed in
                                         podcastFeedRow(
                                             feed: feed,
                                             badge: tr("订阅", "Show"),
@@ -694,33 +705,36 @@ extension MainShellView {
                                     }
                                 }
                             }
-                            if !state.podcastFavEpisodes.isEmpty {
+                            if !filteredEps.isEmpty {
                                 responsiveTrackGrid(
-                                    tracks: state.podcastFavEpisodes,
+                                    tracks: filteredEps,
                                     colCount: colCount,
                                     isCompact: isCompact,
                                     badge: { $0.sourceLabel },
-                                    onPlay: { idx in state.playTracks(state.podcastFavEpisodes, startIndex: idx) }
+                                    onPlay: { idx in state.playTracks(filteredEps, startIndex: idx) }
                                 )
                             }
                         }
                     }
-                } else if activeMineTracks.isEmpty {
-                    emptySurfaceText(mineMode.emptyMessage)
                 } else {
-                    let plID = activePlaylist?.id
-                    responsiveTrackGrid(
-                        tracks: activeMineTracks,
-                        colCount: colCount,
-                        isCompact: isCompact,
-                        badge: { $0.sourceLabel },
-                        onPlay: { idx in state.playMineTrack(mode: mineMode, index: idx) },
-                        onRemoveFromPlaylist: plID.map { pid in
-                            { item in
-                                Task { await state.removeFromPlaylist(playlistID: pid, trackKey: item.key) }
+                    let tracks = activeMineTracks
+                    if tracks.isEmpty {
+                        emptySurfaceText(q.isEmpty ? mineMode.emptyMessage : tr("没有匹配的曲目", "No matching tracks"))
+                    } else {
+                        let plID = activePlaylist?.id
+                        responsiveTrackGrid(
+                            tracks: tracks,
+                            colCount: colCount,
+                            isCompact: isCompact,
+                            badge: { $0.sourceLabel },
+                            onPlay: { idx in state.playMineTrack(mode: mineMode, index: idx, tracks: tracks) },
+                            onRemoveFromPlaylist: plID.map { pid in
+                                { item in
+                                    Task { await state.removeFromPlaylist(playlistID: pid, trackKey: item.key) }
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }

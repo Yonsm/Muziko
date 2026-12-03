@@ -42,6 +42,7 @@ struct MainShellView: View {
     @State var podcastQuery: String = ""
     @State var radioQuery: String = ""
     @State var radioCategory: String = ""
+    @State var mineQuery: String = ""
     @State var mineMode: MineTabMode = .favorites
 
     @State var playlistDialog: PlaylistDialogMode? = nil
@@ -115,7 +116,12 @@ struct MainShellView: View {
         }
     }
 
-    var activeMineTracks: [TrackItem] { state.mineTracks(for: mineMode) }
+    var activeMineTracks: [TrackItem] {
+        let list = state.mineTracks(for: mineMode)
+        let q = mineQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return list }
+        return list.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.album.lowercased().contains(q) }
+    }
     var activePlaylist: PlaylistInfo? { state.minePlaylist(for: mineMode) }
 
     var body: some View {
@@ -212,7 +218,7 @@ struct MainShellView: View {
             dockFallbackAction?()
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoFocusSearch)) { _ in
-            guard !hasBlockingModal, !showNowPlaying, selectedTab != .mine else { return }
+            guard !hasBlockingModal, !showNowPlaying else { return }
             searchFocusSeq += 1
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoSelectTab)) { note in
@@ -604,8 +610,18 @@ struct MainShellView: View {
                         state.enqueueDownloads(activeMineTracks)
                     }
                 }
-                softActionButton(tr("歌单", "Playlist"), leadingSymbol: "playlist.add", iconOnly: iconOnly) {
-                    playlistDialog = .create
+                if let pl = activePlaylist {
+                    let plLabel = MuzikoBtnLabel(tr("歌单", "Playlist"), pal: pal, variant: .secondary, size: .md, icon: "playlist.add", iconOnly: iconOnly)
+                    #if os(macOS)
+                    MacNativeMenuButton(items: playlistMenuItems(for: pl).map(MacNativeMenuItem.init), pal: pal) { plLabel }
+                    #else
+                    Menu { MuzikoContextMenuBody(items: playlistMenuItems(for: pl)) } label: { plLabel }
+                        .buttonStyle(.muzikoPlain)
+                    #endif
+                } else {
+                    softActionButton(tr("歌单", "Playlist"), leadingSymbol: "playlist.add", iconOnly: iconOnly) {
+                        playlistDialog = .create
+                    }
                 }
                 softActionButton(tr("设置", "Settings"), leadingSymbol: "gearshape", iconOnly: iconOnly) {
                     showAboutSheet = true
@@ -637,7 +653,7 @@ struct MainShellView: View {
                     event.window?.performClose(nil)
                     return nil
                 }
-                let canSearch = !showNowPlaying && selectedTab != .mine
+                let canSearch = !showNowPlaying
                 if mods == .shift && !(NSApp.keyWindow?.firstResponder is NSTextView) && (event.keyCode == 123 || event.keyCode == 124) {
                     if let cur = player.currentTrack, !cur.isLive, player.timeState.duration > 0 {
                         let step: TimeInterval = cur.kind == "podcast" ? 15 : 5
@@ -655,6 +671,7 @@ struct MainShellView: View {
                     case .library where !localQueryInput.isEmpty: localQueryInput = ""; cleared = true
                     case .podcast where state.podcastSearchMode: podcastQuery = ""; state.exitPodcastSearch(); cleared = true
                     case .radio where state.radioSearchMode: radioQuery = ""; state.exitRadioSearch(); cleared = true
+                    case .mine where !mineQuery.isEmpty: mineQuery = ""; cleared = true
                     default: break
                     }
                     if cleared { NSApp.keyWindow?.makeFirstResponder(nil); return nil }
@@ -772,7 +789,7 @@ struct MainShellView: View {
     @ViewBuilder
     private func styledDropMenu<ButtonLabel: View>(_ options: [DropOption], xOffset: CGFloat = 0, yGap: CGFloat = 6, @ViewBuilder label: @escaping () -> ButtonLabel) -> some View {
         #if os(macOS)
-        MacNativeMenuButton(items: options.map { MacNativeMenuItem(title: $0.title, active: $0.active, isDivider: $0.isDivider, flagCode: $0.flagCode, action: $0.action) }, accentColor: pal.accent, xOffset: xOffset, yGap: yGap, label: label)
+        MacNativeMenuButton(items: options.map { MacNativeMenuItem(title: $0.title, active: $0.active, isDivider: $0.isDivider, flagCode: $0.flagCode, action: $0.action) }, pal: pal, xOffset: xOffset, yGap: yGap, label: label)
         #else
         IOSDropdownMenuButton(items: options.map { IOSDropdownMenuItem(id: $0.id, title: $0.title, active: $0.active, isDivider: $0.isDivider, flagCode: $0.flagCode, action: $0.action) }, pal: pal, xOffset: xOffset, yGap: yGap, label: label)
             .fixedSize(horizontal: true, vertical: false)
@@ -919,7 +936,7 @@ struct MainShellView: View {
     }
 
     private func shellScrollContent(tab: MuzikoTab, winW: CGFloat, winH: CGFloat, m: (popMaxH: CGFloat, colCount: Int, isCompact: Bool, hPad: CGFloat), bottomPad: CGFloat, sharedScroll: Bool) -> some View {
-        let topChrome: CGFloat = (tab == .library || tab == .mine) ? 64 : 112
+        let topChrome: CGFloat = tab == .library ? 64 : 112
         let surfaceMinH = max(240, winH - 58 - 8 - bottomPad - topChrome)
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -928,7 +945,7 @@ struct MainShellView: View {
                 case .library: libraryPanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 case .podcast: podcastPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 case .radio: radioPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
-                case .mine: minePanel(colCount: m.colCount, isCompact: m.isCompact)
+                case .mine: minePanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 }
             }
             .environment(\.muzikoListSurfaceMinHeight, surfaceMinH)

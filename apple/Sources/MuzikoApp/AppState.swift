@@ -348,8 +348,8 @@ public final class AppState: ObservableObject {
         }
     }
 
-    public func playMineTrack(mode: MineTabMode, index: Int) {
-        let tracks = mineTracks(for: mode)
+    public func playMineTrack(mode: MineTabMode, index: Int, tracks customTracks: [TrackItem]? = nil) {
+        let tracks = customTracks ?? mineTracks(for: mode)
         guard tracks.indices.contains(index) else { return }
         let item = tracks[index]
         if mode == .radio || item.kind == "radio" {

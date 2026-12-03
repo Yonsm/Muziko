@@ -800,7 +800,6 @@ private func macMenuSymbolAttachment(_ sym: String, boxW: CGFloat = 16, font: NS
 private func buildMacNSMenu(_ items: [MacNativeMenuItem], accentColor: Color) -> NSMenu {
     let menu = NSMenu()
     menu.showsStateColumn = false
-    let showFlags = items.contains { !$0.isDivider && ($0.flagCode.flatMap { regionFlagEmoji($0) } != nil) }
     let baseFont = NSFont.menuFont(ofSize: 0)
     let activeFont = NSFont.systemFont(ofSize: baseFont.pointSize, weight: .semibold)
     for it in items {
@@ -813,14 +812,7 @@ private func buildMacNSMenu(_ items: [MacNativeMenuItem], accentColor: Color) ->
             let font = it.active ? activeFont : baseFont
             let color: NSColor? = it.isDestructive ? .systemRed : (it.active ? NSColor(accentColor) : nil)
             let ms = NSMutableAttributedString()
-            if showFlags, let code = it.flagCode {
-                if let flag = regionFlagEmoji(code) {
-                    ms.append(NSAttributedString(string: "\(flag)  "))
-                } else if let att = macMenuSymbolAttachment("globe", boxW: 19, font: font, tint: color) {
-                    ms.append(NSAttributedString(attachment: att))
-                    ms.append(NSAttributedString(string: "  "))
-                }
-            } else if let sym = it.symbol, let att = macMenuSymbolAttachment(sym, font: font, tint: color) {
+            if let sym = it.symbol, let att = macMenuSymbolAttachment(sym, font: font, tint: color) {
                 ms.append(NSAttributedString(attachment: att))
                 ms.append(NSAttributedString(string: "  "))
             }
@@ -858,7 +850,7 @@ private struct MacContextMenuOverlay: NSViewRepresentable {
 
 struct MacNativeMenuButton<ButtonLabel: View>: View {
     let items: [MacNativeMenuItem]
-    var accentColor: Color = .accentColor
+    let pal: WebPalette
     var xOffset: CGFloat = 0
     var yGap: CGFloat = 6
     @ViewBuilder let label: () -> ButtonLabel
@@ -866,25 +858,81 @@ struct MacNativeMenuButton<ButtonLabel: View>: View {
 
     var body: some View {
         Button {
-            guard let anchor = anchorRef.view, let win = anchor.window else { return }
-            let menu = buildMacNSMenu(items, accentColor: accentColor)
-            let screenRect = win.convertToScreen(anchor.convert(anchor.bounds, to: nil))
-            let menuSize = menu.size
-            let sf = (win.screen ?? NSScreen.main)?.visibleFrame
-            var popX = screenRect.minX + xOffset
-            if let sf {
-                popX = min(max(sf.minX + 8, popX), max(sf.minX + 8, sf.maxX - menuSize.width - 8))
-            }
-            var popY = screenRect.minY - yGap
-            if let sf, popY - menuSize.height < sf.minY + 8 {
-                popY = min(sf.maxY - 8, screenRect.maxY + yGap + menuSize.height)
-            }
-            menu.popUp(positioning: nil, at: NSPoint(x: popX, y: popY), in: nil)
+            guard let anchor = anchorRef.view else { return }
+            MacDropdownPresenter.shared.show(anchor: anchor, items: items, pal: pal, xOffset: xOffset, yGap: yGap)
         } label: {
             label()
         }
         .buttonStyle(.muzikoPlain)
         .background(MacNativeMenuAnchor(ref: anchorRef))
+    }
+}
+
+@MainActor
+private final class MacDropdownPresenter {
+    static let shared = MacDropdownPresenter()
+    private var hostView: NSHostingView<AnyView>?
+    private var keyMonitor: Any?
+    private var resizeObserver: NSObjectProtocol?
+
+    func dismiss() {
+        if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
+        if let o = resizeObserver { NotificationCenter.default.removeObserver(o); resizeObserver = nil }
+        hostView?.removeFromSuperview()
+        hostView = nil
+    }
+
+    func show(anchor: NSView, items: [MacNativeMenuItem], pal: WebPalette, xOffset: CGFloat, yGap: CGFloat) {
+        dismiss()
+        guard let win = anchor.window, let container = win.contentView else { return }
+        let rawRect = anchor.convert(anchor.bounds, to: container)
+        let winW = container.bounds.width
+        let winH = container.bounds.height
+        let anchorTopY = container.isFlipped ? rawRect.minY : (winH - rawRect.maxY)
+        let anchorBottomY = container.isFlipped ? rawRect.maxY : (winH - rawRect.minY)
+        let flatItems: [DropdownMenuEntry] = items.enumerated().map { idx, it in
+            DropdownMenuEntry(id: "\(idx)_\(it.title)", title: it.title, active: it.active, isDivider: it.isDivider, flagCode: it.flagCode, symbol: it.symbol, isDestructive: it.isDestructive, action: it.action)
+        }
+        let rowCount = flatItems.filter { !$0.isDivider }.count
+        let divCount = flatItems.count - rowCount
+        let estH = CGFloat(rowCount) * 34 + CGFloat(divCount) * 9 + 12
+        let showFlags = flatItems.contains { !$0.isDivider && ($0.flagCode.flatMap { regionFlagEmoji($0) } != nil) }
+        let showSymbols = !showFlags && flatItems.contains { !$0.isDivider && $0.symbol != nil }
+        let longest = flatItems.filter { !$0.isDivider }.map { $0.title.reduce(CGFloat(0)) { $0 + ($1.isASCII ? 8.0 : 14.0) } }.max() ?? 100
+        let menuW = min(max(longest + (showFlags || showSymbols ? 60 : 34), 152), min(280, winW - 20))
+        let topPad: CGFloat = 8
+        let bottomPad: CGFloat = 12
+        let belowAvail = (winH - bottomPad) - (anchorBottomY + yGap)
+        let aboveAvail = (anchorTopY - yGap) - topPad
+        let openAbove = belowAvail < min(estH, 180) && aboveAvail > belowAvail
+        let maxH = max(120, openAbove ? aboveAvail : belowAvail)
+        let menuH = min(estH, maxH)
+        let rawX = rawRect.minX + xOffset
+        let menuX = min(max(10, rawX), max(10, winW - menuW - 10))
+        let menuY = openAbove ? max(topPad, anchorTopY - yGap - menuH) : (anchorBottomY + yGap)
+
+        let overlay = ShellDropdownOverlayView(
+            items: flatItems, pal: pal, showFlags: showFlags, showSymbols: showSymbols,
+            menuW: menuW, menuH: menuH, scrollable: estH > menuH, rowHeight: 32,
+            origin: CGPoint(x: menuX, y: menuY), openAbove: openAbove,
+            onDismiss: { [weak self] in self?.dismiss() }
+        )
+        let hv = NSHostingView(rootView: AnyView(overlay))
+        hv.frame = container.bounds
+        hv.autoresizingMask = [.width, .height]
+        container.addSubview(hv)
+        hostView = hv
+
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53 {
+                self?.dismiss()
+                return nil
+            }
+            return event
+        }
+        resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: win, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.dismiss() }
+        }
     }
 }
 #else
@@ -921,11 +969,14 @@ private final class IOSDropdownPresenter {
         dismiss()
         guard let win = anchor.window else { return }
         let rect = anchor.convert(anchor.bounds, to: win)
-        let rowCount = items.filter { !$0.isDivider }.count
-        let divCount = items.count - rowCount
+        let flatItems = items.map {
+            DropdownMenuEntry(id: $0.id, title: $0.title, active: $0.active, isDivider: $0.isDivider, flagCode: $0.flagCode, action: $0.action)
+        }
+        let rowCount = flatItems.filter { !$0.isDivider }.count
+        let divCount = flatItems.count - rowCount
         let estH = CGFloat(rowCount) * 38 + CGFloat(divCount) * 9 + 12
-        let longest = items.filter { !$0.isDivider }.map { $0.title.reduce(CGFloat(0)) { $0 + ($1.isASCII ? 8.2 : 14.5) } }.max() ?? 100
-        let showFlags = items.contains { !$0.isDivider && ($0.flagCode.flatMap { regionFlagEmoji($0) } != nil) }
+        let longest = flatItems.filter { !$0.isDivider }.map { $0.title.reduce(CGFloat(0)) { $0 + ($1.isASCII ? 8.2 : 14.5) } }.max() ?? 100
+        let showFlags = flatItems.contains { !$0.isDivider && ($0.flagCode.flatMap { regionFlagEmoji($0) } != nil) }
         let menuW = min(max(longest + (showFlags ? 62 : 36), 152), min(280, win.bounds.width - 20))
         let safeTop = win.safeAreaInsets.top + 8
         let safeBottom = win.bounds.height - win.safeAreaInsets.bottom - 12
@@ -937,8 +988,9 @@ private final class IOSDropdownPresenter {
         let rawX = rect.minX + xOffset
         let menuX = min(max(10, rawX), max(10, win.bounds.width - menuW - 10))
         let menuY = openAbove ? max(safeTop, rect.minY - yGap - menuH) : (rect.maxY + yGap)
-        let overlay = IOSDropdownOverlayView(
-            items: items, pal: pal, showFlags: showFlags, menuW: menuW, menuH: menuH, scrollable: estH > menuH,
+        let overlay = ShellDropdownOverlayView(
+            items: flatItems, pal: pal, showFlags: showFlags, showSymbols: false,
+            menuW: menuW, menuH: menuH, scrollable: estH > menuH, rowHeight: 36,
             origin: CGPoint(x: menuX, y: menuY), openAbove: openAbove,
             onDismiss: { [weak self] in self?.dismiss() }
         )
@@ -949,88 +1001,6 @@ private final class IOSDropdownPresenter {
         vc.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         win.addSubview(vc.view)
         hostVC = vc
-    }
-}
-
-private struct IOSDropdownOverlayView: View {
-    let items: [IOSDropdownMenuItem]
-    let pal: WebPalette
-    let showFlags: Bool
-    let menuW: CGFloat
-    let menuH: CGFloat
-    let scrollable: Bool
-    let origin: CGPoint
-    let openAbove: Bool
-    let onDismiss: () -> Void
-    @State private var shown: Bool = false
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.black.opacity(0.001)
-                .contentShape(Rectangle())
-                .onTapGesture { close() }
-            ScrollViewReader { proxy in
-                ScrollView(showsIndicators: scrollable) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(items) { it in
-                            if it.isDivider {
-                                Divider().padding(.horizontal, 6).padding(.vertical, 3)
-                            } else {
-                                Button {
-                                    close()
-                                    it.action()
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        if showFlags, let code = it.flagCode {
-                                            Group {
-                                                if let flag = regionFlagEmoji(code) {
-                                                    Text(flag).font(.system(size: 14))
-                                                } else {
-                                                    Image(systemName: "globe").font(.system(size: 13.5)).foregroundStyle(it.active ? pal.accent : pal.text3)
-                                                }
-                                            }
-                                            .frame(width: 18, alignment: .center)
-                                        }
-                                        Text(it.title)
-                                            .font(.system(size: 14.5, weight: it.active ? .semibold : .medium))
-                                            .foregroundStyle(it.active ? pal.accent : pal.text)
-                                            .lineLimit(1)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 12)
-                                    .frame(height: 36)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .fill(it.active ? pal.accentSoft : Color.clear)
-                                        )
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.muzikoPlain)
-                                .id(it.id)
-                            }
-                        }
-                    }
-                    .padding(6)
-                }
-                .frame(width: menuW, height: menuH)
-                .background(pal.card, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
-                .shadow(color: pal.shadowColor.opacity(1.5), radius: 14, y: 6)
-                .scaleEffect(shown ? 1 : 0.96, anchor: openAbove ? .bottom : .top)
-                .opacity(shown ? 1 : 0)
-                .offset(x: origin.x, y: origin.y)
-                .onAppear {
-                    if let active = items.first(where: { !$0.isDivider && $0.active }) {
-                        proxy.scrollTo(active.id, anchor: .center)
-                    }
-                    withAnimation(.easeOut(duration: 0.14)) { shown = true }
-                }
-            }
-        }
-    }
-
-    private func close() {
-        onDismiss()
     }
 }
 
@@ -1055,8 +1025,106 @@ struct IOSDropdownMenuButton<ButtonLabel: View>: View {
 }
 #endif
 
+private struct DropdownMenuEntry: Identifiable {
+    let id: String
+    let title: String
+    let active: Bool
+    let isDivider: Bool
+    var flagCode: String? = nil
+    var symbol: String? = nil
+    var isDestructive: Bool = false
+    let action: () -> Void
+}
+
+private struct ShellDropdownOverlayView: View {
+    let items: [DropdownMenuEntry]
+    let pal: WebPalette
+    let showFlags: Bool
+    let showSymbols: Bool
+    let menuW: CGFloat
+    let menuH: CGFloat
+    let scrollable: Bool
+    let rowHeight: CGFloat
+    let origin: CGPoint
+    let openAbove: Bool
+    let onDismiss: () -> Void
+    @State private var shown: Bool = false
+    @State private var hoveredID: String? = nil
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.black.opacity(0.001)
+                .contentShape(Rectangle())
+                .onTapGesture { onDismiss() }
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: scrollable) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(items) { it in
+                            if it.isDivider {
+                                Divider().padding(.horizontal, 6).padding(.vertical, 3)
+                            } else {
+                                let fg = it.isDestructive ? Color.red : (it.active ? pal.accent : pal.text)
+                                Button {
+                                    onDismiss()
+                                    it.action()
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        if showFlags, let code = it.flagCode {
+                                            Group {
+                                                if let flag = regionFlagEmoji(code) {
+                                                    Text(flag).font(.system(size: 14))
+                                                } else {
+                                                    Image(systemName: "globe").font(.system(size: 13.5)).foregroundStyle(it.active ? pal.accent : pal.text3)
+                                                }
+                                            }
+                                            .frame(width: 18, alignment: .center)
+                                        } else if showSymbols, let sym = it.symbol {
+                                            MuzikoSymbolView(sym, size: 13.5, weight: .medium)
+                                                .foregroundStyle(it.isDestructive ? Color.red : (it.active ? pal.accent : pal.text2))
+                                                .frame(width: 18, alignment: .center)
+                                        }
+                                        Text(it.title)
+                                            .font(.system(size: 14, weight: it.active ? .semibold : .medium))
+                                            .foregroundStyle(fg)
+                                            .lineLimit(1)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: rowHeight)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .fill(it.active ? pal.accentSoft : (hoveredID == it.id ? pal.cardHover : Color.clear))
+                                    )
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.muzikoPlain)
+                                .onHover { hoveredID = $0 ? it.id : (hoveredID == it.id ? nil : hoveredID) }
+                                .id(it.id)
+                            }
+                        }
+                    }
+                    .padding(6)
+                }
+                .frame(width: menuW, height: menuH)
+                .background(pal.card, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+                .shadow(color: pal.shadowColor.opacity(1.5), radius: 14, y: 6)
+                .scaleEffect(shown ? 1 : 0.96, anchor: openAbove ? .bottom : .top)
+                .opacity(shown ? 1 : 0)
+                .offset(x: origin.x, y: origin.y)
+                .onAppear {
+                    if let active = items.first(where: { !$0.isDivider && $0.active }) {
+                        proxy.scrollTo(active.id, anchor: .center)
+                    }
+                    withAnimation(.easeOut(duration: 0.14)) { shown = true }
+                }
+            }
+        }
+    }
+}
+
 #if !os(macOS)
-private struct MuzikoContextMenuBody: View {
+struct MuzikoContextMenuBody: View {
     let items: [MuzikoContextItem]
     var body: some View {
         ForEach(items) { it in
