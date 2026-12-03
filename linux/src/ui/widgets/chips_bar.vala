@@ -22,14 +22,12 @@ namespace Muziko {
         private Gtk.Button? btn_r = null;
 
         public signal void item_selected (string id);
-        public signal void item_secondary_clicked (string id, Gtk.Widget anchor);
 
-        public ChipsBar (bool show_arrows = true, bool segmented = false) {
+        public ChipsBar (bool show_arrows = true) {
             Object (orientation: Gtk.Orientation.HORIZONTAL, spacing: 6);
             hexpand = true;
 
-            inner = new Gtk.Box (Gtk.Orientation.HORIZONTAL, segmented ? 4 : 8);
-            if (segmented) inner.add_css_class ("mz-seg-box");
+            inner = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             scroller = new Gtk.ScrolledWindow ();
             scroller.hscrollbar_policy = Gtk.PolicyType.EXTERNAL;
             scroller.vscrollbar_policy = Gtk.PolicyType.NEVER;
@@ -104,12 +102,6 @@ namespace Muziko {
                 btn.clicked.connect (() => {
                     item_selected (target_id);
                 });
-                var rclick = new Gtk.GestureClick ();
-                rclick.button = 3;
-                rclick.pressed.connect (() => {
-                    item_secondary_clicked (target_id, btn);
-                });
-                btn.add_controller (rclick);
                 inner.append (btn);
             }
             if (active_btn != null) {

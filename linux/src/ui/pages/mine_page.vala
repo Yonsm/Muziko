@@ -6,11 +6,13 @@ namespace Muziko {
      */
     public class MinePage : Gtk.Box {
         private PlaybackController controller;
+        private Gtk.SearchEntry filter_entry;
         private ChipsBar tabs_bar;
         private Gtk.Box list_box;
 
         private string mode = "fav"; // "fav" | "podcast" | "radio" | "hist" | "pl"
         private string active_playlist_id = "";
+        private string filter_query = "";
         private int col_count = 1;
         private bool podcast_enabled = true;
         private bool radio_enabled = true;
@@ -25,9 +27,23 @@ namespace Muziko {
             this.controller = ctrl;
             this.mode = UserStore.normalize_mine_tab (controller.user_store.mine_tab);
 
-            tabs_bar = new ChipsBar (true, true);
+            var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+            bar.add_css_class ("mz-search-bar");
+            filter_entry = new Gtk.SearchEntry ();
+            filter_entry.placeholder_text = "筛选当前列表";
+            filter_entry.hexpand = true;
+            filter_entry.add_css_class ("mz-search-entry");
+            filter_entry.search_changed.connect (() => {
+                var next = filter_entry.text.strip ().down ();
+                if (next == filter_query) return;
+                filter_query = next;
+                render_list ();
+            });
+            bar.append (filter_entry);
+            append (bar);
+
+            tabs_bar = new ChipsBar (true);
             tabs_bar.item_selected.connect (on_chip_clicked);
-            tabs_bar.item_secondary_clicked.connect (on_chip_secondary_clicked);
             append (tabs_bar);
 
             var card = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
@@ -71,16 +87,34 @@ namespace Muziko {
             return null;
         }
 
+        private bool matches_track (TrackItem t) {
+            if (filter_query.length == 0) return true;
+            return t.title.down ().contains (filter_query) || t.artist.down ().contains (filter_query) || t.album.down ().contains (filter_query);
+        }
+
         public GenericArray<TrackItem> current_tracks () {
-            if (mode == "fav") return controller.user_store.favorites;
-            if (mode == "radio") return controller.user_store.radio_subs;
-            if (mode == "hist") return controller.user_store.history;
-            if (mode == "podcast") return new GenericArray<TrackItem> ();
-            var pls = controller.user_store.playlists;
-            for (int i = 0; i < pls.length; i++) {
-                if (pls[i].id == active_playlist_id) return pls[i].items;
+            GenericArray<TrackItem> src = new GenericArray<TrackItem> ();
+            if (mode == "fav") src = controller.user_store.favorites;
+            else if (mode == "radio") src = controller.user_store.radio_subs;
+            else if (mode == "hist") src = controller.user_store.history;
+            else if (mode != "podcast") {
+                var pls = controller.user_store.playlists;
+                for (int i = 0; i < pls.length; i++) if (pls[i].id == active_playlist_id) { src = pls[i].items; break; }
             }
-            return new GenericArray<TrackItem> ();
+            if (filter_query.length == 0) return src;
+            var out = new GenericArray<TrackItem> ();
+            for (int i = 0; i < src.length; i++) if (matches_track (src[i])) out.add (src[i]);
+            return out;
+        }
+
+        public void focus_search () { filter_entry.grab_focus (); }
+
+        public bool exit_search () {
+            if (filter_query.length == 0 && filter_entry.text.length == 0) return false;
+            filter_query = "";
+            filter_entry.text = "";
+            render_list ();
+            return true;
         }
 
         public bool has_downloadable () {
@@ -175,37 +209,22 @@ namespace Muziko {
             }
         }
 
-        private void on_chip_secondary_clicked (string id, Gtk.Widget anchor) {
-            if (!id.has_prefix ("pl:")) return;
-            string pid = id.substring (3);
-            PlaylistInfo? pl = null;
-            var pls = controller.user_store.playlists;
-            for (int i = 0; i < pls.length; i++) if (pls[i].id == pid) { pl = pls[i]; break; }
-            if (pl == null) return;
-            var win = get_root () as Gtk.Window;
-            var pop = new Gtk.Popover ();
-            pop.set_parent (anchor);
-            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
-            box.margin_top = 6; box.margin_bottom = 6; box.margin_start = 6; box.margin_end = 6;
-            var b_ren = TrackRow.make_menu_btn ("重新命名", false, "document-edit-symbolic");
-            b_ren.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_rename (win, controller, pl); });
-            var b_del = TrackRow.make_menu_btn ("删除歌单", true, "mz-trash-symbolic");
-            b_del.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_delete (win, controller, pl); });
-            box.append (b_ren); box.append (b_del);
-            pop.child = box;
-            pop.closed.connect (() => pop.unparent ());
-            pop.popup ();
-        }
 
         private void render_list () {
             clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
             if (mode == "podcast") {
-                var subs = controller.user_store.podcast_subs;
-                var pod_eps = controller.user_store.podcast_fav_episodes;
+                var all_subs = controller.user_store.podcast_subs;
+                var all_eps = controller.user_store.podcast_fav_episodes;
+                var subs = new GenericArray<PodcastFeed> ();
+                for (int i = 0; i < all_subs.length; i++) {
+                    if (filter_query.length == 0 || all_subs[i].name.down ().contains (filter_query) || all_subs[i].category.down ().contains (filter_query)) subs.add (all_subs[i]);
+                }
+                var pod_eps = new GenericArray<TrackItem> ();
+                for (int i = 0; i < all_eps.length; i++) if (matches_track (all_eps[i])) pod_eps.add (all_eps[i]);
                 list_actions_changed (false, false);
                 if (subs.length == 0 && pod_eps.length == 0) {
-                    var lbl = new Gtk.Label ("暂无播客收藏，订阅频道或收藏单集后会显示在这里");
+                    var lbl = new Gtk.Label (filter_query.length > 0 ? "没有匹配的曲目" : "暂无播客收藏，订阅频道或收藏单集后会显示在这里");
                     lbl.add_css_class ("mz-muted");
                     lbl.margin_top = 48;
                     lbl.margin_bottom = 48;
@@ -286,11 +305,11 @@ namespace Muziko {
             var list = current_tracks ();
             list_actions_changed (list.length > 0, has_downloadable ());
             if (list.length == 0) {
-                string empty = mode == "fav"
+                string empty = filter_query.length > 0 ? "没有匹配的曲目" : (mode == "fav"
                     ? "暂无收藏，在播放条或播放页点击爱心即可收藏"
                     : (mode == "radio"
                         ? "暂无电台收藏，在播放条或播放页点击爱心即可收藏"
-                        : (mode == "hist" ? "暂无最近播放记录" : "歌单为空，可在正在播放浮层或右键菜单加入曲目"));
+                        : (mode == "hist" ? "暂无最近播放记录" : "歌单为空，可在正在播放浮层或右键菜单加入曲目")));
                 var lbl = new Gtk.Label (empty);
                 lbl.add_css_class ("mz-muted");
                 lbl.margin_top = 48;

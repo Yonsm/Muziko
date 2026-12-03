@@ -295,6 +295,7 @@ namespace Muziko {
             if (active_tab == "library") { library_page.focus_search (); return true; }
             if (active_tab == "podcast") { podcast_page.focus_search (); return true; }
             if (active_tab == "radio") { radio_page.focus_search (); return true; }
+            if (active_tab == "mine") { mine_page.focus_search (); return true; }
             return false;
         }
 
@@ -331,7 +332,8 @@ namespace Muziko {
                     bool exited = (active_tab == "online" && discover_page.exit_search ()) ||
                                   (active_tab == "library" && library_page.exit_search ()) ||
                                   (active_tab == "podcast" && podcast_page.exit_search ()) ||
-                                  (active_tab == "radio" && radio_page.exit_search ());
+                                  (active_tab == "radio" && radio_page.exit_search ()) ||
+                                  (active_tab == "mine" && mine_page.exit_search ());
                     if (exited) { this.set_focus (null); return true; }
                     return false;
                 }
@@ -678,9 +680,29 @@ namespace Muziko {
                     header_actions.append (btn_dl);
                 }
 
-                var btn_pl = new Gtk.Button.with_label ("+ 歌单");
+                var btn_pl = new Gtk.Button.with_label ("歌单");
                 btn_pl.add_css_class ("mz-btn-soft");
-                btn_pl.clicked.connect (() => PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_playlist (pl_id)));
+                btn_pl.clicked.connect (() => {
+                    var pl = mine_page.active_playlist ();
+                    if (pl == null) {
+                        PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_playlist (pl_id));
+                        return;
+                    }
+                    var pop = new Gtk.Popover ();
+                    pop.set_parent (btn_pl);
+                    var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
+                    box.margin_top = 6; box.margin_bottom = 6; box.margin_start = 6; box.margin_end = 6;
+                    var b_new = TrackRow.make_menu_btn ("新建歌单", false, "mz-playlist-add-symbolic");
+                    b_new.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_playlist (pl_id)); });
+                    var b_ren = TrackRow.make_menu_btn ("重新命名", false, "document-edit-symbolic");
+                    b_ren.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_rename (this, controller, pl); });
+                    var b_del = TrackRow.make_menu_btn ("删除歌单", true, "mz-trash-symbolic");
+                    b_del.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_delete (this, controller, pl); });
+                    box.append (b_new); box.append (b_ren); box.append (b_del);
+                    pop.child = box;
+                    pop.closed.connect (() => pop.unparent ());
+                    pop.popup ();
+                });
                 header_actions.append (btn_pl);
 
                 var btn_settings = new Gtk.Button.with_label ("设置");
