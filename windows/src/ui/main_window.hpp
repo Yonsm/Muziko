@@ -134,6 +134,8 @@ class MainWindow {
   Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> title_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> btn_fmt_;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_fmt_;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_active_fmt_;
   uint32_t paint_res_gen_ = 0;
   ImageCache img_cache_;
   AppConfig config_;

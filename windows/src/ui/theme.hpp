@@ -24,6 +24,7 @@ struct ThemePalette {
   D2D1_COLOR_F accent{};
   D2D1_COLOR_F accent_soft{};
   D2D1_COLOR_F danger{};
+  D2D1_COLOR_F lyric_active{};
 };
 
 inline D2D1_COLOR_F rgba(uint32_t rgb, float a = 1.0f) {
@@ -73,45 +74,51 @@ inline ThemePalette resolve_theme(const std::string& name) {
     effective = system_prefers_dark_mode() ? "obsidian" : "porcelain";
   }
 
+  auto finish = [](ThemePalette p) {
+    p.lyric_active = D2D1::ColorF((p.text_primary.r + p.accent.r) * 0.5f,
+                                  (p.text_primary.g + p.accent.g) * 0.5f,
+                                  (p.text_primary.b + p.accent.b) * 0.5f, 1.0f);
+    return p;
+  };
   if (effective == "glass") {
-    return ThemePalette{
+    return finish(ThemePalette{
         "glass", false,
         rgba(0xEEF2F8), rgba(0xFFFFFF, 0.94f), rgba(0xEEF2F9),
         rgba(0xFFFFFF), rgba(0x0F172A, 0.08f),
         rgba(0x111827), rgba(0x4B5563),
-        rgba(0x0071E3), rgba(0x0071E3, 0.10f), rgba(0xDC2626)};
+        rgba(0x0071E3), rgba(0x0071E3, 0.10f), rgba(0xDC2626)});
   }
   if (effective == "paper") {
-    return ThemePalette{
+    return finish(ThemePalette{
         "paper", false,
         rgba(0xF1EBE0), rgba(0xFAF6EE), rgba(0xEEE6D8),
         rgba(0xFAF6EE), rgba(0x2C2218, 0.085f),
         rgba(0x262018), rgba(0x6A5D4F),
-        rgba(0x9A4A1A), rgba(0x9A4A1A, 0.11f), rgba(0xDC2626)};
+        rgba(0x9A4A1A), rgba(0x9A4A1A, 0.11f), rgba(0xDC2626)});
   }
   if (effective == "obsidian") {
-    return ThemePalette{
+    return finish(ThemePalette{
         "obsidian", true,
         rgba(0x0A0A0C), rgba(0x151519), rgba(0x1E1E24),
         rgba(0x151519), rgba(0xFFFFFF, 0.085f),
         rgba(0xF5F5F7), rgba(0x9B9BA6),
-        rgba(0xFA2D48), rgba(0xFA2D48, 0.16f), rgba(0xF87171)};
+        rgba(0xFA2D48), rgba(0xFA2D48, 0.16f), rgba(0xF87171)});
   }
   if (effective == "slate") {
-    return ThemePalette{
+    return finish(ThemePalette{
         "slate", true,
         rgba(0x0B1018), rgba(0x131B26), rgba(0x1C2737),
         rgba(0x131B26), rgba(0xE2ECF8, 0.085f),
         rgba(0xEEF4FB), rgba(0x8FA1B9),
-        rgba(0x5B9BFF), rgba(0x5B9BFF, 0.16f), rgba(0xF87171)};
+        rgba(0x5B9BFF), rgba(0x5B9BFF, 0.16f), rgba(0xF87171)});
   }
   // default: porcelain (瓷白，与 Web / macOS 主色调对齐)
-  return ThemePalette{
+  return finish(ThemePalette{
       "porcelain", false,
       rgba(0xF5F5F7), rgba(0xFFFFFF), rgba(0xF2F3F7),
       rgba(0xFFFFFF), rgba(0x1D1D1F, 0.08f),
       rgba(0x1D1D1F), rgba(0x5C5F6A),
-      rgba(0xFA233B), rgba(0xFA233B, 0.10f), rgba(0xDC2626)};
+      rgba(0xFA233B), rgba(0xFA233B, 0.10f), rgba(0xDC2626)});
 }
 
 /// 无封面时按内容类型绘制统一 24×24 语义图标（播客麦克风 / 电台电波 / 音乐双音符）。

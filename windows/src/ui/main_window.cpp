@@ -680,6 +680,8 @@ void MainWindow::on_destroy() {
   brush_.Reset();
   title_fmt_.Reset();
   btn_fmt_.Reset();
+  lrc_fmt_.Reset();
+  lrc_active_fmt_.Reset();
   list_.reset_device_resources();
   dock_.reset_device_resources();
   d2d_.shutdown();
@@ -785,15 +787,9 @@ bool MainWindow::ensure_paint_resources() {
     }
     title_fmt_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   }
-  if (!btn_fmt_) {
-    if (FAILED(dw->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_MEDIUM,
-                                    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                                    12.5f, L"zh-CN", btn_fmt_.GetAddressOf())) || !btn_fmt_) {
-      return false;
-    }
-    btn_fmt_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-    btn_fmt_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-  }
+  if (!make_text_format(dw, DWRITE_FONT_WEIGHT_MEDIUM, 12.5f, true, false, btn_fmt_)) return false;
+  if (!make_text_format(dw, DWRITE_FONT_WEIGHT_MEDIUM, 19.0f, true, true, lrc_fmt_)) return false;
+  if (!make_text_format(dw, DWRITE_FONT_WEIGHT_SEMI_BOLD, 21.0f, true, true, lrc_active_fmt_)) return false;
   return true;
 }
 
@@ -1149,11 +1145,11 @@ void MainWindow::on_paint() {
         int cur_lrc = player_.active_lyric_idx();
         for (int i = start; i <= end && y + 34.0f <= area.bottom; ++i) {
           bool hl = (i == cur_lrc);
-          D2D1_COLOR_F col = hl ? theme_.accent : theme_.text_secondary;
-          if (!hl) col.a *= (cur_lrc >= 0 && (i == cur_lrc - 1 || i == cur_lrc + 1)) ? 0.78f : 0.44f;
+          D2D1_COLOR_F col = hl ? theme_.lyric_active : theme_.text_secondary;
+          if (!hl) col.a *= (cur_lrc >= 0 && (i == cur_lrc - 1 || i == cur_lrc + 1)) ? 0.7f : 0.4f;
           brush->SetColor(col);
           std::wstring wt = utf8_to_wide(lrc[static_cast<size_t>(i)].text);
-          dc->DrawText(wt.c_str(), static_cast<UINT32>(wt.size()), btn_fmt,
+          dc->DrawText(wt.c_str(), static_cast<UINT32>(wt.size()), hl ? lrc_active_fmt_.Get() : lrc_fmt_.Get(),
                        D2D1::RectF(area.left + 20.0f, y, area.right - 20.0f, y + 34.0f), brush);
           y += 38.0f;
         }
