@@ -633,11 +633,20 @@ extension MainShellView {
     // MARK: - Panel 5: 我的 (Mine)
 
     func playlistMenuItems(for pl: PlaylistInfo) -> [MuzikoContextItem] {
-        [
+        var items: [MuzikoContextItem] = [
             MuzikoContextItem(title: tr("新建歌单", "New Playlist"), symbol: "text.badge.plus") { playlistDialog = .create },
-            MuzikoContextItem(title: tr("重新命名", "Rename"), symbol: "pencil") { playlistDialog = .rename(pl) },
-            MuzikoContextItem(title: tr("删除歌单", "Delete"), symbol: "trash", isDestructive: true) { playlistDialog = .delete(pl) }
+            MuzikoContextItem(title: tr("重新命名", "Rename"), symbol: "pencil") { playlistDialog = .rename(pl) }
         ]
+        let pls = state.playlists
+        if pls.count > 1, let idx = pls.firstIndex(where: { $0.id == pl.id }) {
+            items.append(.divider())
+            if idx > 0 { items.append(MuzikoContextItem(title: tr("向前移动", "Move Left"), symbol: "chevron.left") { Task { await state.movePlaylist(id: pl.id, to: idx - 1) } }) }
+            if idx < pls.count - 1 { items.append(MuzikoContextItem(title: tr("向后移动", "Move Right"), symbol: "chevron.right") { Task { await state.movePlaylist(id: pl.id, to: idx + 1) } }) }
+            if pls.count >= 5 && idx > 1 { items.append(MuzikoContextItem(title: tr("移到最前", "Move to Front"), symbol: "chevron.left.to.line") { Task { await state.movePlaylist(id: pl.id, to: 0) } }) }
+        }
+        items.append(.divider())
+        items.append(MuzikoContextItem(title: tr("删除歌单", "Delete"), symbol: "trash", isDestructive: true) { playlistDialog = .delete(pl) })
+        return items
     }
 
     func syncMineMode() {
@@ -680,6 +689,7 @@ extension MainShellView {
                     webChip(state.mineSegmentTitle(for: .playlist(pl.id)), active: mineMode == .playlist(pl.id)) {
                         mineMode = .playlist(pl.id)
                     }
+                    .muzikoContextMenu(accent: pal.accent) { playlistMenuItems(for: pl) }
                     .id("pl:\(pl.id)")
                 }
             }

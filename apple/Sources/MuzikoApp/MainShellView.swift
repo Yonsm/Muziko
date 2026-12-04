@@ -323,8 +323,10 @@ struct MainShellView: View {
                 onClose: { playlistDialog = nil },
                 onCreated: { created in mineMode = .playlist(created.id) },
                 onDeleted: {
-                    mineMode = .favorites
-                    state.setMineTab("fav")
+                    if case .delete(let pl) = mode, mineMode == .playlist(pl.id) {
+                        mineMode = .favorites
+                        state.setMineTab("fav")
+                    }
                 }
             )
             .environmentObject(state)

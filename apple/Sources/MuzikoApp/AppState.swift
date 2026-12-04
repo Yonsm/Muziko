@@ -1503,6 +1503,11 @@ public final class AppState: ObservableObject {
         }
     }
 
+    public func movePlaylist(id: String, to index: Int) async {
+        await client.movePlaylist(id: id, to: index)
+        playlists = (try? await client.fetchPlaylists()) ?? playlists
+    }
+
     // MARK: - 在线下载入库（单曲 / 批量队列 + 取消）
 
     public func enqueueDownloads(_ tracks: [TrackItem], confirmed: Bool = false) {

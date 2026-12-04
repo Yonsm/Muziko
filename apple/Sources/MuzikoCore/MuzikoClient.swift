@@ -390,6 +390,8 @@ public actor MuzikoClient {
         try store.renamePlaylist(id: id, name: name)
     }
 
+    public func movePlaylist(id: String, to index: Int) async { store.movePlaylist(id: id, to: index) }
+
     // MARK: - 在线下载入库
 
     public struct DownloadResult: Sendable {

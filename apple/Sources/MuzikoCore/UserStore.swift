@@ -435,6 +435,21 @@ public final class UserStore: @unchecked Sendable {
         playlists = list
     }
 
+    public func movePlaylist(id: String, to index: Int) {
+        guard !Self.isBuiltinPlaylist(id) else { return }
+        if EmbeddedCoreManager.shared.isRunning,
+           let res = try? EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "move_playlist", "id": id, "index": index]) {
+            lock.withLock { if let pls = res["playlists"] { root["playlists"] = pls } }
+            return
+        }
+        var custom = customPlaylists
+        guard let from = custom.firstIndex(where: { $0.id == id }), custom.count > 1 else { return }
+        let to = max(0, min(index, custom.count - 1))
+        guard to != from else { return }
+        custom.insert(custom.remove(at: from), at: to)
+        playlists = playlists.filter { Self.isBuiltinPlaylist($0.id) } + custom
+    }
+
     public func saveProgress(key: String, position: TimeInterval, duration: TimeInterval) {
         guard !key.isEmpty, position.isFinite, position >= 0 else { return }
         let dur = (duration.isFinite && duration > 0) ? duration : 0
