@@ -202,13 +202,11 @@ class PlayerActivity : Activity() {
     private lateinit var rootLayout: FrameLayout
     private lateinit var headerWrap: LinearLayout
     private lateinit var headerBar: LinearLayout
-    private lateinit var headerDivider: View
     private lateinit var brandBox: LinearLayout
     private lateinit var logoBadge: ImageView
     private lateinit var headerTitleTv: TextView
     private lateinit var headerSubTv: TextView
     private lateinit var headerActionsBox: LinearLayout
-    private var headerScrolled = false
 
     private lateinit var searchBarBox: LinearLayout
     private lateinit var searchLeftSlot: LinearLayout
@@ -1558,7 +1556,7 @@ class PlayerActivity : Activity() {
         headerBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(8), dp(16), dp(6))
+            setPadding(dp(2), dp(4), dp(2), dp(6))
             setOnClickListener { hideKeyboard() }
             isFocusable = false
             isFocusableInTouchMode = false
@@ -1566,7 +1564,7 @@ class PlayerActivity : Activity() {
         brandBox = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(4), dp(10), dp(4))
+            setPadding(0, dp(4), dp(10), dp(4))
             isFocusable = true
             contentDescription = tr("众乐乐 设置与关于", "Muziko Settings & About")
             setOnClickListener { showAboutDialog() }
@@ -1603,12 +1601,8 @@ class PlayerActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         headerBar.addView(headerActionsBox)
-        headerDivider = View(this).apply { visibility = View.INVISIBLE }
-        val headerRowWrap = FrameLayout(this).apply {
-            addView(headerBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        headerWrap.addView(headerRowWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        headerWrap.addView(headerDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+        headerWrap.addView(headerBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        listHeaderBox.addView(headerWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // 搜索栏（左侧支持自适应源/目录胶囊，三段统一高度 44dp）
         val searchBarH = dp(44)
@@ -1750,7 +1744,7 @@ class PlayerActivity : Activity() {
         trackListView = ListView(this).apply {
             divider = null
             dividerHeight = dp(4)
-            setPadding(dp(12), dp(60), dp(12), dp(148))
+            setPadding(dp(12), dp(4), dp(12), dp(148))
             clipToPadding = false
             itemsCanFocus = true
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -1807,8 +1801,6 @@ class PlayerActivity : Activity() {
                     if (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) hideKeyboard()
                 }
                 override fun onScroll(view: AbsListView?, firstVisibleItem: Int, visibleItemCount: Int, totalItemCount: Int) {
-                    val scrolled = firstVisibleItem > 0 || (getChildAt(0)?.let { it.top < paddingTop - dp(4) } ?: false)
-                    if (scrolled != headerScrolled) syncHeaderScrollVisual(scrolled)
                     val dataTotal = (totalItemCount - headerViewsCount - footerViewsCount) * listCols
                     val dataEnd = (firstVisibleItem + visibleItemCount - headerViewsCount) * listCols
                     if (activeTab == "library" && !localLoadingMore && localRawOffset < localTotal &&
@@ -1846,9 +1838,8 @@ class PlayerActivity : Activity() {
         listCardWrap.addView(emptyHintBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         rootLayout.addView(listCardWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        // 顶部半透明导航栏（叠加在滚动区上方）
-        headerRowWrap.addView(listScanBar, FrameLayout.LayoutParams(dp(120), dp(2), Gravity.BOTTOM))
-        rootLayout.addView(headerWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        // 顶部流光扫描条（固定于安全区最顶边）
+        rootLayout.addView(listScanBar, FrameLayout.LayoutParams(dp(120), dp(2), Gravity.TOP))
 
         // 覆盖式慢加载浮条（零视觉跳动）
         slowNoticeTv = TextView(this).apply { textSize = 12.5f; text = tr("网络较慢", "Slow") }
@@ -1862,9 +1853,9 @@ class PlayerActivity : Activity() {
             addView(slowNoticeTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
             addView(slowCancelBtn)
         }
-        headerRowWrap.addView(slowNoticeOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        rootLayout.addView(slowNoticeOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
         downloadBar = buildDownloadStatusBar()
-        headerRowWrap.addView(downloadBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        rootLayout.addView(downloadBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
 
         // 底部悬浮 Dock（叠加在滚动区上方）
         dockWrap = LinearLayout(this).apply {
@@ -1922,13 +1913,12 @@ class PlayerActivity : Activity() {
         rootLayout.addView(dockWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
         val syncListInsets = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            val topPad = headerWrap.height.coerceAtLeast(dp(56))
+            val topPad = dp(4)
             val botPad = (dockWrap.height + dp(6)).coerceAtLeast(dp(84))
             if (trackListView.paddingTop != topPad || trackListView.paddingBottom != botPad) {
                 trackListView.setPadding(dp(12), topPad, dp(12), botPad)
             }
         }
-        headerWrap.addOnLayoutChangeListener(syncListInsets)
         dockWrap.addOnLayoutChangeListener(syncListInsets)
 
         return rootLayout
@@ -2105,7 +2095,7 @@ class PlayerActivity : Activity() {
         }
 
         rootLayout.setBackgroundColor(th.bg)
-        syncHeaderScrollVisual(headerScrolled)
+        headerBar.setBackgroundColor(Color.TRANSPARENT)
         brandBox.background = focusableBg(Color.TRANSPARENT, dp(14), th.accent)
         logoBadge.background = cardBorderBg(th.card, th.line, dp(11))
         headerTitleTv.setTextColor(th.text)
@@ -2173,13 +2163,6 @@ class PlayerActivity : Activity() {
     private fun alphaColor(color: Int, alpha: Float): Int =
         Color.argb((alpha * 255).toInt().coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
-    private fun syncHeaderScrollVisual(scrolled: Boolean) {
-        headerScrolled = scrolled
-        val th = currentTheme
-        headerBar.setBackgroundColor(if (scrolled) alphaColor(th.bg, 0.70f) else Color.TRANSPARENT)
-        headerDivider.setBackgroundColor(th.line)
-        headerDivider.visibility = if (scrolled) View.VISIBLE else View.INVISIBLE
-    }
 
     private fun shouldShowHeaderSub(): Boolean =
         resources.configuration.screenHeightDp !in 1..480 && resources.configuration.screenWidthDp >= 720
@@ -2194,7 +2177,7 @@ class PlayerActivity : Activity() {
 
     private fun applyCompactLayoutForOrientation() {
         val compact = resources.configuration.screenHeightDp in 1..480
-        headerBar.setPadding(dp(16), dp(if (compact) 4 else 12), dp(16), dp(if (compact) 2 else 8))
+        headerBar.setPadding(dp(2), dp(if (compact) 4 else 12), dp(2), dp(if (compact) 2 else 8))
         updateHeaderBrand()
         searchBarBox.setPadding(dp(2), dp(if (compact) 2 else 4), dp(2), dp(if (compact) 4 else 8))
         chipsScroll.setPadding(dp(2), dp(2), dp(2), dp(if (compact) 4 else 8))
@@ -2587,19 +2570,13 @@ class PlayerActivity : Activity() {
         activeDropdown?.dismiss()
         val sameTab = activeTab == tab
         if (sameTab) {
-            val scrolled = trackListView.firstVisiblePosition > 0 ||
-                (trackListView.getChildAt(0)?.let { it.top < trackListView.paddingTop - dp(4) } ?: false)
-            if (scrolled) {
-                if (trackListView.firstVisiblePosition > 20) {
-                    trackListView.setSelection(15)
-                    trackListView.post { trackListView.smoothScrollToPosition(0) }
-                } else {
-                    trackListView.smoothScrollToPosition(0)
-                }
-                tabScrollPos.remove(tab)
+            if (trackListView.firstVisiblePosition > 20) {
+                trackListView.setSelection(15)
+                trackListView.post { trackListView.smoothScrollToPosition(0) }
             } else {
-                refreshCurrentTab()
+                trackListView.smoothScrollToPosition(0)
             }
+            tabScrollPos.remove(tab)
             return
         }
         val curPos = trackListView.firstVisiblePosition
@@ -2624,10 +2601,8 @@ class PlayerActivity : Activity() {
         val saved = tabScrollPos[tab]
         if (saved != null) {
             trackListView.setSelectionFromTop(saved.first, saved.second)
-            syncHeaderScrollVisual(saved.first > 0 || saved.second < -dp(4))
         } else {
             trackListView.setSelection(0)
-            syncHeaderScrollVisual(false)
         }
         listCardWrap.animate().cancel()
         listCardWrap.alpha = 0.35f
