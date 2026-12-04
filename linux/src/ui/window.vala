@@ -12,6 +12,7 @@ namespace Muziko {
         private ServiceSummary summary = new ServiceSummary ();
         private int64 launched_unix;
 
+        private Gtk.Box header_box;
         private Gtk.Label lbl_slogan;
         private Gtk.Box header_actions;
         private Gtk.ProgressBar boot_progress;
@@ -28,7 +29,7 @@ namespace Muziko {
         private RadioPage radio_page;
         private MinePage mine_page;
 
-        private string active_tab = "online";
+        private string active_tab = "";
         private int logged_vip_count = 0;
         private uint toast_timer_id = 0;
         private bool boot_connecting = false;
@@ -63,14 +64,11 @@ namespace Muziko {
             var overlay = new Gtk.Overlay ();
             var main_vbox = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
 
-            var header_overlay = new Gtk.Overlay ();
-            header_overlay.child = build_header ();
-            main_vbox.append (header_overlay);
+            header_box = build_header ();
 
 
             page_stack = new Gtk.Stack ();
-            page_stack.transition_type = Gtk.StackTransitionType.CROSSFADE;
-            page_stack.transition_duration = 160;
+            page_stack.transition_type = Gtk.StackTransitionType.NONE;
             page_stack.vexpand = true;
             page_stack.hexpand = true;
 
@@ -97,14 +95,14 @@ namespace Muziko {
             boot_progress.can_target = false;
             boot_progress.visible = false;
             page_overlay.add_overlay (boot_progress);
-            slow_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, visible = false };
+            slow_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6) { halign = Gtk.Align.CENTER, valign = Gtk.Align.START, margin_top = 8, visible = false };
             slow_bar.add_css_class ("mz-dock");
             var slow_lbl = new Gtk.Label ("网络较慢"); slow_lbl.add_css_class ("mz-row-sub");
             var btn_slow_cancel = new Gtk.Button.with_label ("取消"); btn_slow_cancel.add_css_class ("mz-btn-soft");
             btn_slow_cancel.clicked.connect (() => { if (active_tab == "online") discover_page.cancel_loading (); else if (active_tab == "podcast") podcast_page.cancel_loading (); else if (active_tab == "radio") radio_page.cancel_loading (); });
             slow_bar.append (slow_lbl); slow_bar.append (btn_slow_cancel);
-            header_overlay.add_overlay (slow_bar);
-            dl_bar = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, visible = false, overflow = Gtk.Overflow.HIDDEN };
+            page_overlay.add_overlay (slow_bar);
+            dl_bar = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { halign = Gtk.Align.CENTER, valign = Gtk.Align.START, margin_top = 8, visible = false, overflow = Gtk.Overflow.HIDDEN };
             dl_bar.add_css_class ("mz-dock");
             var dl_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             dl_lbl = new Gtk.Label ("下载中…") { width_chars = 10, xalign = 0.0f };
@@ -126,7 +124,7 @@ namespace Muziko {
             dl_prog.add_css_class ("mz-scan-bar");
             dl_bar.append (dl_row);
             dl_bar.append (dl_prog);
-            header_overlay.add_overlay (dl_bar);
+            page_overlay.add_overlay (dl_bar);
             main_vbox.append (page_overlay);
 
             dock = new FloatingDock (ctrl);
@@ -553,11 +551,7 @@ namespace Muziko {
             bool same_tab = active_tab == tab_id;
             if (same_tab) {
                 var sw = page_stack.get_visible_child () as Gtk.ScrolledWindow;
-                if (sw != null && sw.vadjustment != null && sw.vadjustment.value > 4.0) {
-                    sw.vadjustment.value = 0.0;
-                    return;
-                }
-                refresh_current_tab ();
+                if (sw != null && sw.vadjustment != null && sw.vadjustment.value > 4.0) sw.vadjustment.value = 0.0;
                 return;
             }
             this.set_focus (null);
@@ -565,6 +559,13 @@ namespace Muziko {
             controller.user_store.active_tab = tab_id;
             controller.user_store.save ();
             page_stack.visible_child_name = tab_id;
+            var sw = page_stack.get_visible_child () as Gtk.ScrolledWindow;
+            var page_box = sw != null ? sw.child as Gtk.Box : null;
+            if (page_box != null && header_box.parent != page_box) {
+                var prev_parent = header_box.parent as Gtk.Box;
+                if (prev_parent != null) prev_parent.remove (header_box);
+                page_box.prepend (header_box);
+            }
             dock.set_active_tab (tab_id);
 
             if (tab_id == "online") discover_page.ensure_loaded ();
