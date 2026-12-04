@@ -2707,7 +2707,8 @@
     }
     mountHeaderActions(tabName);
     syncTransportStates();
-    requestAnimationFrame(() => ({ online: syncBoardArrows, podcast: syncPodcastArrows, radio: syncRadioArrows, mine: syncMineArrows }[tabName]?.()));
+    const tabBar = { online: ['boardTabs', syncBoardArrows], podcast: ['podcastBoardTabs', syncPodcastArrows], radio: ['radioBoardTabs', syncRadioArrows], mine: ['mineTabs', syncMineArrows] }[tabName];
+    if (tabBar) requestAnimationFrame(() => { ensureChipVisible($(tabBar[0]), null, false); tabBar[1](); });
   }
 
   function refreshCurrentTab() {
@@ -3682,6 +3683,10 @@
     el.addEventListener('click', (e) => {
       if (dragged) { e.preventDefault(); e.stopPropagation(); dragged = false; }
     }, true);
+    el.addEventListener('click', (e) => {
+      const chip = e.target.closest('.chip');
+      if (chip && chip.isConnected && el.contains(chip)) ensureChipVisible(el, chip, true);
+    });
     if (onUpdate) el.addEventListener('scroll', onUpdate, { passive: true });
   }
 
@@ -3722,12 +3727,17 @@
   const SEARCH_HIST_KEY = 'search_hist';
   const searchHist = historyStore(SEARCH_HIST_KEY, 'searchInput', () => $('searchForm').dispatchEvent(new Event('submit', { cancelable: true })));
 
-  function scrollChipIntoView(box, btn) {
-    const el = btn?.isConnected ? btn : box?.querySelector('.chip.active');
-    if (!box || !el) return;
-    const br = box.getBoundingClientRect(), r = el.getBoundingClientRect();
-    if (r.left < br.left) box.scrollBy({ left: r.left - br.left - 4, behavior: 'smooth' });
-    else if (r.right > br.right) box.scrollBy({ left: r.right - br.right + 4, behavior: 'smooth' });
+  function ensureChipVisible(box, el, smooth = true) {
+    const target = el?.isConnected ? el : box?.querySelector('.chip.active');
+    if (!box || !target || box.scrollWidth <= box.clientWidth) return;
+    const pad = 44, br = box.getBoundingClientRect(), r = target.getBoundingClientRect();
+    let delta = 0;
+    if (r.left < br.left + pad) delta = r.left - br.left - pad;
+    else if (r.right > br.right - pad) delta = r.right - br.right + pad;
+    if (!delta) return;
+    const next = Math.max(0, Math.min(box.scrollWidth - box.clientWidth, box.scrollLeft + delta));
+    if (Math.abs(next - box.scrollLeft) < 1) return;
+    box.scrollTo({ left: next, behavior: smooth ? 'smooth' : 'auto' });
   }
   function renderBoardTabs() {
     const boards = filteredBoards();
@@ -4238,6 +4248,7 @@
     const wrap = $(opts.wrapId), box = $(opts.tabsId);
     if (!wrap || !box) return;
     const prevScroll = box.scrollLeft;
+    const finish = () => { box.scrollLeft = prevScroll; requestAnimationFrame(() => { ensureChipVisible(box); opts.syncArrows(); }); };
     box.innerHTML = '';
     if (opts.isRemote) {
       if (opts.hideEmpty) { wrap.style.display = 'none'; return; }
@@ -4255,11 +4266,10 @@
         btn.type = 'button';
         btn.className = 'chip' + (!opts.searching && b.id === opts.activeBoard ? ' active' : '');
         btn.textContent = b.name;
-        btn.onclick = () => { opts.onBoard(b.id); scrollChipIntoView(box, btn); };
+        btn.onclick = () => opts.onBoard(b.id);
         box.appendChild(btn);
       });
-      box.scrollLeft = prevScroll;
-      requestAnimationFrame(opts.syncArrows);
+      finish();
       return;
     }
     const counts = new Map();
@@ -4274,15 +4284,14 @@
       btn.type = 'button';
       btn.className = 'chip' + (opts.activeCat === cat ? ' active' : '');
       btn.textContent = label;
-      btn.onclick = () => { opts.onCat(cat); scrollChipIntoView(box, btn); };
+      btn.onclick = () => opts.onCat(cat);
       box.appendChild(btn);
     };
     mk('', tr('全部', 'All') + ' (' + opts.items.length + ')');
     const ordered = opts.catOrder ? opts.catOrder.filter((c) => counts.has(c)) : [];
     counts.forEach((_, c) => { if (!ordered.includes(c)) ordered.push(c); });
     ordered.forEach((c) => mk(c, (opts.catLabel ? opts.catLabel(c) : c) + ' (' + counts.get(c) + ')'));
-    box.scrollLeft = prevScroll;
-    requestAnimationFrame(opts.syncArrows);
+    finish();
   }
   const PODCAST_SOURCE_KEY = 'podcast_source';
   const PODCAST_COUNTRY_KEY = 'podcast_country';
@@ -5133,15 +5142,7 @@
       };
     }
     bar.scrollLeft = prevScroll;
-    requestAnimationFrame(() => {
-      const act = bar.querySelector('.active');
-      if (act) {
-        const pad = 44, l = act.offsetLeft - pad, r = act.offsetLeft + act.offsetWidth + pad;
-        if (l < bar.scrollLeft) bar.scrollLeft = Math.max(0, l);
-        else if (r > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = r - bar.clientWidth;
-      }
-      syncMineArrows();
-    });
+    requestAnimationFrame(() => { ensureChipVisible(bar); syncMineArrows(); });
   }
 
   function addTrackToPlaylistPrompt(item) {
