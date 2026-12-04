@@ -22,6 +22,7 @@ public struct NowPlayingSheetView: View {
     @State private var deletingTrack: TrackItem? = nil
     @State private var podcastUnplayedOnly: Bool = false
     @State private var draggingQueueIndex: Int? = nil
+    @State private var hoveredQueueIndex: Int? = nil
     @State private var dragTargetIndex: Int? = nil
     @State private var dragOffsetY: CGFloat = 0
     @State private var dragScrollDelta: Int = 0
@@ -279,6 +280,7 @@ public struct NowPlayingSheetView: View {
                 .stroke(pal.line, lineWidth: 1)
         )
         .shadow(color: pal.dockShadow, radius: 22, y: 10)
+        .shadow(color: pal.accent.opacity(pal.theme.isDark ? 0.16 : 0.08), radius: 32, y: 6)
     }
 
     private var artworkFallback: some View {
@@ -672,6 +674,7 @@ public struct NowPlayingSheetView: View {
         dragAutoScrollDir = 0
         dragScrollDelta = 0
         draggingQueueIndex = nil
+        hoveredQueueIndex = nil
         dragTargetIndex = nil
         dragOffsetY = 0
     }
@@ -742,55 +745,67 @@ public struct NowPlayingSheetView: View {
                 .highPriorityGesture(dragGesture)
             #endif
 
-            ZStack {
-                if !item.pic.isEmpty, let url = URL(string: item.pic) {
-                    CoverImage(url: url) { phase in
-                        if case .success(let img) = phase {
-                            img.resizable().scaledToFill()
+            Button {
+                guard draggingQueueIndex == nil else { return }
+                if active {
+                    if player.isPlayingOrLoading { selectedPanel = 0 }
+                    else { player.togglePlayPause() }
+                } else {
+                    player.playIndex(idx)
+                }
+            } label: {
+                HStack(spacing: isNarrow ? 8 : 12) {
+                    ZStack {
+                        if !item.pic.isEmpty, let url = URL(string: item.pic) {
+                            CoverImage(url: url) { phase in
+                                if case .success(let img) = phase {
+                                    img.resizable().scaledToFill()
+                                } else {
+                                    queueArtFallback(track: item)
+                                }
+                            }
                         } else {
                             queueArtFallback(track: item)
                         }
+
+                        if active {
+                            Color.black.opacity(0.42)
+                            Image(systemName: player.isPlayingOrLoading ? "waveform" : "pause.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
                     }
-                } else {
-                    queueArtFallback(track: item)
+                    .frame(width: isNarrow ? 40 : 44, height: isNarrow ? 40 : 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .stroke(active ? pal.accent : pal.line, lineWidth: active ? 1.25 : 0.75)
+                    )
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(active ? pal.accent : pal.text)
+                            .lineLimit(1)
+                        Text(item.kind == "podcast" ? ([item.artist, item.duration, isPlayed ? tr("已听", "Played") : ""].filter { !$0.isEmpty }.joined(separator: " · ")) : (item.artist.isEmpty ? (item.kind == "radio" ? tr("网络电台", "Radio") : tr("曲库", "Lib")) : item.artist))
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(pal.text2)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if !isNarrow {
+                        Text(badge)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(pal.text2)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(pal.cardHover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
                 }
-
-                if active {
-                    Color.black.opacity(0.42)
-                    Image(systemName: player.isPlayingOrLoading ? "waveform" : "pause.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                }
+                .contentShape(Rectangle())
             }
-            .frame(width: isNarrow ? 40 : 44, height: isNarrow ? 40 : 44)
-            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .stroke(active ? pal.accent : pal.line, lineWidth: active ? 1.25 : 0.75)
-            )
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(active ? pal.accent : pal.text)
-                    .lineLimit(1)
-                Text(item.kind == "podcast" ? ([item.artist, item.duration, isPlayed ? tr("已听", "Played") : ""].filter { !$0.isEmpty }.joined(separator: " · ")) : (item.artist.isEmpty ? (item.kind == "radio" ? tr("网络电台", "Radio") : tr("曲库", "Lib")) : item.artist))
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(pal.text2)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if !isNarrow {
-                Text(badge)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(pal.text2)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(pal.cardHover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
-
-
+            .buttonStyle(MuzikoPlainButtonStyle(scale: 0.99))
 
             MuzikoIconBtn("xmark", pal: pal, size: btnSide, iconSize: 12, weight: .semibold, tint: pal.text3) {
                 player.removeFromQueue(at: idx)
@@ -802,10 +817,11 @@ public struct NowPlayingSheetView: View {
         .padding(.horizontal, isNarrow ? 8 : 12)
         .padding(.vertical, 8)
 
+        let isHovered = (hoveredQueueIndex == idx && draggingQueueIndex == nil)
         let row = rowContent
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(isDragging ? pal.cardHover : (active ? pal.accentSoft : Color.clear))
+                    .fill(isDragging || (isHovered && !active) ? pal.cardHover : (active ? pal.accentSoft : Color.clear))
             )
             .opacity(isDragging ? 0.28 : 1.0)
             .overlay {
@@ -831,15 +847,9 @@ public struct NowPlayingSheetView: View {
                 if dropEdge != nil { RoundedRectangle(cornerRadius: 1.5).fill(pal.accent).frame(height: 2.5) }
             }
             .contentShape(Rectangle())
-            .onTapGesture {
-                guard draggingQueueIndex == nil else { return }
-                if active {
-                    if player.isPlayingOrLoading { selectedPanel = 0 }
-                    else { player.togglePlayPause() }
-                } else {
-                    player.playIndex(idx)
-                }
-            }
+            #if os(macOS)
+            .onHover { inside in hoveredQueueIndex = inside ? idx : (hoveredQueueIndex == idx ? nil : hoveredQueueIndex) }
+            #endif
             #if !os(tvOS)
             .muzikoContextMenu(accent: pal.accent) {
                 trackContextMenuItems(

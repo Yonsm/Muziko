@@ -379,7 +379,17 @@ struct ShellListSurfaceContainer<Content: View>: View {
         .frame(maxWidth: .infinity, minHeight: surfaceMinHeight, alignment: (!showSkeleton && !hasContent) ? .center : .topLeading)
         .background(pal.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(pal.line, lineWidth: 1))
+        .overlay(
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .stroke(
+                    LinearGradient(
+                        colors: [pal.theme.isDark ? Color.white.opacity(0.14) : pal.line, pal.line],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+        )
         .shadow(color: pal.shadowColor, radius: 14, y: 4)
         .task(id: "\(tabKey)|\(isLoading)") {
             guard isLoading else {
