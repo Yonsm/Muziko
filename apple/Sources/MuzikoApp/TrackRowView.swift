@@ -33,7 +33,7 @@ public struct TrackRowView: View {
         self.onRemoveFromPlaylist = onRemoveFromPlaylist
     }
 
-    private var pal: WebPalette { WebPalette(theme: MuzikoWebTheme(rawValue: state.themeRaw) ?? .auto, colorScheme: colorScheme) }
+    private var pal: WebPalette { state.palette(for: colorScheme) }
     private var isActive: Bool { player.currentTrack?.key == track.key }
     private var resumeSeconds: TimeInterval {
         state.progressMap[track.key] ?? 0

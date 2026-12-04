@@ -9,7 +9,7 @@ import UIKit
 public final class UserStore: @unchecked Sendable {
     public static let shared = UserStore()
 
-    public static let themes = ["auto", "porcelain", "glass", "paper", "obsidian", "slate"]
+    public static let themes = ["auto", "porcelain", "obsidian", "mint-auto", "mint", "forest", "paper"]
     public static let tabs = ["online", "library", "podcast", "radio", "mine"]
     public static let speedSteps: [Float] = [1.0, 1.25, 1.5, 2.0]
     public static let builtinPlaylistIDs = ["fav", "podcast", "radio"]

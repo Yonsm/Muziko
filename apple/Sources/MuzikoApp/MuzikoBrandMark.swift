@@ -6,37 +6,42 @@ import AppKit
 import UIKit
 #endif
 
-/// 网页版同款主题（自动跟随系统暗黑模式 + 5 套精调主题：瓷白 / 流光 / 素笺 / 暗夜 / 暮蓝）
+/// 网页版同款主题（绯红/翠微双系自动跟随系统暗黑 + 5 套精调主题：瓷白 / 翠微 / 素笺 / 暗夜 / 森夜）
 public enum MuzikoWebTheme: String, CaseIterable, Identifiable {
     case auto
     case porcelain
-    case glass
-    case paper
     case obsidian
-    case slate
+    case mintAuto = "mint-auto"
+    case mint
+    case forest
+    case paper
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
-        case .auto: return tr("自动", "Auto")
+        case .auto: return tr("绯红 · 自动", "Crimson · Auto")
         case .porcelain: return tr("瓷白", "Porcelain")
-        case .glass: return tr("流光", "Mist")
-        case .paper: return tr("素笺", "Paper")
         case .obsidian: return tr("暗夜", "Obsidian")
-        case .slate: return tr("暮蓝", "Slate")
+        case .mintAuto: return tr("翠微 · 自动", "Mint · Auto")
+        case .mint: return tr("翠微", "Mint")
+        case .forest: return tr("森夜", "Forest")
+        case .paper: return tr("素笺", "Paper")
         }
     }
 
     public var isDark: Bool {
-        self == .obsidian || self == .slate
+        self == .obsidian || self == .forest
+    }
+    public var isAuto: Bool {
+        self == .auto || self == .mintAuto
     }
 
     public var preferredColorScheme: ColorScheme? {
         switch self {
-        case .auto: return nil
-        case .obsidian, .slate: return .dark
-        case .porcelain, .glass, .paper: return .light
+        case .auto, .mintAuto: return nil
+        case .obsidian, .forest: return .dark
+        case .porcelain, .mint, .paper: return .light
         }
     }
 
@@ -54,9 +59,9 @@ public enum MuzikoWebTheme: String, CaseIterable, Identifiable {
     public func resolvedPreferredColorScheme(system: ColorScheme) -> ColorScheme? {
         #if os(macOS)
         switch self {
-        case .auto: return system
-        case .obsidian, .slate: return .dark
-        case .porcelain, .glass, .paper: return .light
+        case .auto, .mintAuto: return system
+        case .obsidian, .forest: return .dark
+        case .porcelain, .mint, .paper: return .light
         }
         #else
         return preferredColorScheme
@@ -68,13 +73,14 @@ public enum MuzikoWebTheme: String, CaseIterable, Identifiable {
         #if os(macOS)
         let target: NSAppearance?
         switch self {
-        case .auto: target = nil
-        case .obsidian, .slate: target = NSAppearance(named: .darkAqua)
-        case .porcelain, .glass, .paper: target = NSAppearance(named: .aqua)
+        case .auto, .mintAuto: target = nil
+        case .obsidian, .forest: target = NSAppearance(named: .darkAqua)
+        case .porcelain, .mint, .paper: target = NSAppearance(named: .aqua)
         }
         if let app = NSApp {
-            app.appearance = target
-            for window in app.windows {
+            // 保持 NSApp.appearance 为 nil，避免覆写菜单栏 NSStatusBarWindow 导致暗色菜单栏图标变黑
+            app.appearance = nil
+            for window in app.windows where window.level != .statusBar && !String(describing: type(of: window)).contains("StatusBar") {
                 window.appearance = target
             }
         }
@@ -82,22 +88,13 @@ public enum MuzikoWebTheme: String, CaseIterable, Identifiable {
     }
 
     public func resolved(for colorScheme: ColorScheme) -> MuzikoWebTheme {
-        if self == .auto {
-            return colorScheme == .dark ? .obsidian : .porcelain
+        switch self {
+        case .auto: return colorScheme == .dark ? .obsidian : .porcelain
+        case .mintAuto: return colorScheme == .dark ? .forest : .mint
+        default: return self
         }
-        return self
     }
 
-    public var swatchColors: [Color] {
-        switch self {
-        case .auto: return [Color(red: 0.961, green: 0.961, blue: 0.969), Color(red: 0.094, green: 0.094, blue: 0.114)]
-        case .porcelain: return [.white, Color(red: 0.980, green: 0.137, blue: 0.231)]
-        case .glass: return [Color(red: 0.761, green: 0.855, blue: 0.988), .white, Color(red: 0.851, green: 0.816, blue: 0.980)]
-        case .paper: return [Color(red: 0.945, green: 0.922, blue: 0.878), Color(red: 0.604, green: 0.290, blue: 0.102)]
-        case .obsidian: return [Color(red: 0.078, green: 0.078, blue: 0.094), Color(red: 0.980, green: 0.176, blue: 0.282)]
-        case .slate: return [Color(red: 0.075, green: 0.106, blue: 0.149), Color(red: 0.357, green: 0.608, blue: 1.0)]
-        }
-    }
 }
 
 /// 网页版 5 套主题完整色板（与 web/index.htm CSS 变量严格对齐）
@@ -111,75 +108,75 @@ public struct WebPalette {
     public var bg: Color {
         switch theme {
         case .auto, .porcelain: return Color(red: 0.961, green: 0.961, blue: 0.969) // #f5f5f7
-        case .glass:     return Color(red: 0.933, green: 0.949, blue: 0.973) // #eef2f8
+        case .mintAuto, .mint: return Color(red: 0.941, green: 0.969, blue: 0.953) // #f0f7f3
         case .paper:     return Color(red: 0.945, green: 0.922, blue: 0.878) // #f1ebe0
         case .obsidian:  return Color(red: 0.039, green: 0.039, blue: 0.047) // #0a0a0c
-        case .slate:     return Color(red: 0.043, green: 0.063, blue: 0.094) // #0b1018
+        case .forest:    return Color(red: 0.039, green: 0.063, blue: 0.051) // #0a100d
         }
     }
 
     public var card: Color {
         switch theme {
         case .auto, .porcelain: return .white
-        case .glass:     return .white
+        case .mintAuto, .mint: return .white
         case .paper:     return Color(red: 0.980, green: 0.965, blue: 0.933) // #faf6ee
         case .obsidian:  return Color(red: 0.082, green: 0.082, blue: 0.098) // #151519
-        case .slate:     return Color(red: 0.075, green: 0.106, blue: 0.149) // #131b26
+        case .forest:    return Color(red: 0.071, green: 0.106, blue: 0.086) // #121b16
         }
     }
 
     public var cardHover: Color {
         switch theme {
         case .auto, .porcelain: return Color(red: 0.949, green: 0.953, blue: 0.969) // #f2f3f7
-        case .glass:     return Color(red: 0.933, green: 0.949, blue: 0.976) // #eef2f9
+        case .mintAuto, .mint: return Color(red: 0.902, green: 0.953, blue: 0.925) // #e6f3ec
         case .paper:     return Color(red: 0.933, green: 0.902, blue: 0.847) // #eee6d8
         case .obsidian:  return Color(red: 0.118, green: 0.118, blue: 0.141) // #1e1e24
-        case .slate:     return Color(red: 0.110, green: 0.153, blue: 0.216) // #1c2737
+        case .forest:    return Color(red: 0.102, green: 0.157, blue: 0.125) // #1a2820
         }
     }
 
     public var text: Color {
         switch theme {
         case .auto, .porcelain: return Color(red: 0.114, green: 0.114, blue: 0.122) // #1d1d1f
-        case .glass:     return Color(red: 0.067, green: 0.094, blue: 0.153) // #111827
+        case .mintAuto, .mint: return Color(red: 0.063, green: 0.125, blue: 0.094) // #102018
         case .paper:     return Color(red: 0.149, green: 0.125, blue: 0.094) // #262018
         case .obsidian:  return Color(red: 0.961, green: 0.961, blue: 0.969) // #f5f5f7
-        case .slate:     return Color(red: 0.933, green: 0.957, blue: 0.984) // #eef4fb
+        case .forest:    return Color(red: 0.933, green: 0.969, blue: 0.949) // #eef7f2
         }
     }
 
     public var text2: Color {
         switch theme {
         case .auto, .porcelain: return Color(red: 0.361, green: 0.373, blue: 0.416) // #5c5f6a
-        case .glass:     return Color(red: 0.294, green: 0.333, blue: 0.388) // #4b5563
+        case .mintAuto, .mint: return Color(red: 0.278, green: 0.376, blue: 0.325) // #476053
         case .paper:     return Color(red: 0.416, green: 0.365, blue: 0.310) // #6a5d4f
         case .obsidian:  return Color(red: 0.608, green: 0.608, blue: 0.651) // #9b9ba6
-        case .slate:     return Color(red: 0.561, green: 0.631, blue: 0.725) // #8fa1b9
+        case .forest:    return Color(red: 0.561, green: 0.663, blue: 0.604) // #8fa99a
         }
     }
 
     public var text3: Color {
         switch theme {
         case .auto, .porcelain: return Color(red: 0.424, green: 0.435, blue: 0.475) // #6c6f79
-        case .glass:     return Color(red: 0.384, green: 0.427, blue: 0.494) // #626d7e
+        case .mintAuto, .mint: return Color(red: 0.365, green: 0.471, blue: 0.412) // #5d7869
         case .paper:     return Color(red: 0.471, green: 0.416, blue: 0.357) // #786a5b
         case .obsidian:  return Color(red: 0.600, green: 0.600, blue: 0.647) // #9999a5
-        case .slate:     return Color(red: 0.565, green: 0.639, blue: 0.733) // #90a3bb
+        case .forest:    return Color(red: 0.557, green: 0.659, blue: 0.600) // #8ea899
         }
     }
 
     public var accent: Color {
         switch theme {
         case .auto, .porcelain: return Color(red: 0.980, green: 0.137, blue: 0.231) // #fa233b
-        case .glass:     return Color(red: 0.000, green: 0.443, blue: 0.890) // #0071e3
+        case .mintAuto, .mint: return Color(red: 0.094, green: 0.722, blue: 0.416) // #18b86a
         case .paper:     return Color(red: 0.604, green: 0.290, blue: 0.102) // #9a4a1a
         case .obsidian:  return Color(red: 0.980, green: 0.176, blue: 0.282) // #fa2d48
-        case .slate:     return Color(red: 0.357, green: 0.608, blue: 1.000) // #5b9bff
+        case .forest:    return Color(red: 0.114, green: 0.725, blue: 0.329) // #1db954
         }
     }
 
     public var accentFg: Color {
-        theme == .slate ? Color(red: 0.031, green: 0.071, blue: 0.133) : .white
+        theme == .forest ? Color(red: 0.024, green: 0.102, blue: 0.051) : .white
     }
 
     public var accentSoft: Color {
@@ -189,10 +186,10 @@ public struct WebPalette {
     public var lyricActive: Color {
         switch theme {
         case .auto, .porcelain: return Color(red: 0.547, green: 0.126, blue: 0.177) // 50% text + 50% accent
-        case .glass:     return Color(red: 0.034, green: 0.269, blue: 0.522)
+        case .mintAuto, .mint: return Color(red: 0.078, green: 0.424, blue: 0.255)
         case .paper:     return Color(red: 0.377, green: 0.208, blue: 0.098)
         case .obsidian:  return Color(red: 0.971, green: 0.569, blue: 0.626)
-        case .slate:     return Color(red: 0.645, green: 0.783, blue: 0.992)
+        case .forest:    return Color(red: 0.524, green: 0.847, blue: 0.639)
         }
     }
 
@@ -214,10 +211,10 @@ public struct WebPalette {
     public var artBg: Color {
         switch theme {
         case .auto, .porcelain: return Color(red: 0.910, green: 0.922, blue: 0.953)
-        case .glass:     return Color(red: 0.902, green: 0.929, blue: 0.969)
+        case .mintAuto, .mint: return Color(red: 0.871, green: 0.941, blue: 0.902)
         case .paper:     return Color(red: 0.906, green: 0.867, blue: 0.800)
         case .obsidian:  return Color(red: 0.125, green: 0.125, blue: 0.153)
-        case .slate:     return Color(red: 0.106, green: 0.153, blue: 0.216)
+        case .forest:    return Color(red: 0.094, green: 0.149, blue: 0.118)
         }
     }
 
@@ -318,67 +315,69 @@ public struct MuzikoThemeDotsView: View {
         self.palette = palette
     }
 
+    private var curFamily: String {
+        (themeRaw == "mint" || themeRaw == "forest" || themeRaw == "mint-auto") ? "green" : (themeRaw == "paper" ? "paper" : "red")
+    }
+    private var curMode: String {
+        (themeRaw == "porcelain" || themeRaw == "mint") ? "light" : ((themeRaw == "obsidian" || themeRaw == "forest") ? "dark" : "auto")
+    }
+    private static func compose(_ fam: String, _ mode: String) -> String {
+        if fam == "paper" { return "paper" }
+        if fam == "green" { return mode == "light" ? "mint" : (mode == "dark" ? "forest" : "mint-auto") }
+        return mode == "light" ? "porcelain" : (mode == "dark" ? "obsidian" : "auto")
+    }
+
+    @ViewBuilder
+    private func dotButton(colors: (Color, Color), active: Bool, disabled: Bool = false, label: String, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(.easeInOut(duration: 0.18)) { action() } } label: {
+            Circle()
+                .fill(LinearGradient(stops: [
+                    .init(color: colors.0, location: 0.0), .init(color: colors.0, location: 0.5),
+                    .init(color: colors.1, location: 0.5), .init(color: colors.1, location: 1.0)
+                ], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: 18, height: 18)
+                .overlay(Circle().stroke(active ? Color.clear : Color.gray.opacity(0.32), lineWidth: 1.2))
+                .overlay(Circle().stroke(palette.bg, lineWidth: active ? 2 : 0).padding(-2))
+                .overlay(Circle().stroke(palette.accent, lineWidth: active ? 1.8 : 0).padding(-3.8))
+                .scaleEffect(active ? 1.08 : 1.0)
+                .frame(width: 24, height: 24)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.muzikoPlain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.3 : 1.0)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
     public var body: some View {
-        HStack(spacing: 3) {
-            ForEach(MuzikoWebTheme.allCases) { item in
-                let active = (themeRaw == item.rawValue)
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        themeRaw = item.rawValue
-                    }
-                } label: {
-                    Group {
-                        if item == .auto {
-                            Circle()
-                                .fill(
-                                    LinearGradient(
-                                        stops: [
-                                            .init(color: item.swatchColors[0], location: 0.0),
-                                            .init(color: item.swatchColors[0], location: 0.5),
-                                            .init(color: item.swatchColors[1], location: 0.5),
-                                            .init(color: item.swatchColors[1], location: 1.0)
-                                        ],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                        } else {
-                            Circle()
-                                .fill(
-                                    LinearGradient(
-                                        colors: item.swatchColors,
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                        }
-                    }
-                    .frame(width: 18, height: 18)
-                    .overlay(
-                        Circle()
-                            .stroke(active ? Color.clear : Color.gray.opacity(0.32), lineWidth: 1.2)
-                    )
-                    .overlay(
-                        Circle()
-                            .stroke(palette.bg, lineWidth: active ? 2 : 0)
-                            .padding(-2)
-                    )
-                    .overlay(
-                        Circle()
-                            .stroke(palette.accent, lineWidth: active ? 1.8 : 0)
-                            .padding(-3.8)
-                    )
-                    .scaleEffect(active ? 1.08 : 1.0)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Circle())
-                }
-                .buttonStyle(.muzikoPlain)
-                .help(tr("主题：\(item.title)", "Theme: \(item.title)"))
-                .accessibilityLabel(tr("主题：\(item.title)", "Theme: \(item.title)"))
+        let fam = curFamily, mode = curMode, neutral = (fam == "paper")
+        let red = Color(red: 0.980, green: 0.137, blue: 0.231)
+        let green = Color(red: 0.094, green: 0.722, blue: 0.416)
+        let dark = Color(red: 0.094, green: 0.094, blue: 0.114)
+        HStack(spacing: 8) {
+            dotButton(colors: (red, red), active: fam == "red", label: tr("配色：绯红", "Palette: Crimson")) {
+                themeRaw = Self.compose("red", neutral ? "auto" : mode)
+            }
+            dotButton(colors: (green, green), active: fam == "green", label: tr("配色：翠微", "Palette: Mint")) {
+                themeRaw = Self.compose("green", neutral ? "auto" : mode)
+            }
+            dotButton(colors: (Color(red: 0.945, green: 0.922, blue: 0.878), Color(red: 0.604, green: 0.290, blue: 0.102)), active: neutral, label: tr("配色：素笺", "Palette: Paper")) {
+                themeRaw = "paper"
+            }
+            Rectangle().fill(palette.lineStrong).frame(width: 1, height: 14).padding(.horizontal, 2)
+            dotButton(colors: (.white, .white), active: !neutral && mode == "light", disabled: neutral, label: tr("外观：浅色", "Mode: Light")) {
+                themeRaw = Self.compose(fam, "light")
+            }
+            dotButton(colors: (dark, dark), active: !neutral && mode == "dark", disabled: neutral, label: tr("外观：暗色", "Mode: Dark")) {
+                themeRaw = Self.compose(fam, "dark")
+            }
+            dotButton(colors: (Color(red: 0.961, green: 0.961, blue: 0.969), dark), active: !neutral && mode == "auto", disabled: neutral, label: tr("外观：自动", "Mode: Auto")) {
+                themeRaw = Self.compose(fam, "auto")
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 12)
+        .frame(height: MuzikoBtnSize.sm.height)
         .background(palette.card, in: Capsule())
         .overlay(Capsule().stroke(palette.line, lineWidth: 1))
         .shadow(color: palette.shadowColor, radius: 5, y: 1)

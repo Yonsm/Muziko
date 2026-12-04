@@ -44,7 +44,7 @@ public struct MineAndSettingsView: View {
 
     public init() {}
 
-    private var pal: WebPalette { WebPalette(theme: MuzikoWebTheme(rawValue: state.themeRaw) ?? .auto, colorScheme: colorScheme) }
+    private var pal: WebPalette { state.palette(for: colorScheme) }
     private var activeTracks: [TrackItem] { state.mineTracks(for: mode) }
     private var activePlaylist: PlaylistInfo? { state.minePlaylist(for: mode) }
 

@@ -226,7 +226,7 @@ public final class AppState: ObservableObject {
                 if self.systemColorScheme != next {
                     self.systemColorScheme = next
                 }
-                if self.activeTheme == .auto {
+                if self.activeTheme.isAuto {
                     self.activeTheme.applySystemAppearance()
                 }
             }
