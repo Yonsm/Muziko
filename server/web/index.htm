@@ -2666,7 +2666,6 @@
 
     if (document.activeElement?.closest?.('.field-wrap')) document.activeElement.blur();
     window.scrollTo(0, tabScroll[tabName] || 0);
-    syncHeaderScroll();
     if (tabName === 'library') {
       if (dlState.running) void refreshLocal(beginLocalView(true), true);
       else if (!localView || (!localView.ready && !initialLocalRequest)) void ensureLocalView();
@@ -2780,14 +2779,20 @@
   }
 
   const picUrlCache = new Map();
+  const failedPics = new Map();
   function resolvedPicUrl(pic) {
     if (!pic) return '';
-    const cached = picUrlCache.get(pic);
-    if (cached !== undefined) return cached;
-    const resource = coreResource(pic);
-    const out = resource ? resource.target.href : '';
-    if (picUrlCache.size > 800) picUrlCache.clear();
-    picUrlCache.set(pic, out);
+    let out = picUrlCache.get(pic);
+    if (out === undefined) {
+      const resource = coreResource(pic);
+      out = resource ? resource.target.href : '';
+      if (picUrlCache.size > 800) picUrlCache.clear();
+      picUrlCache.set(pic, out);
+    }
+    if (!out) return '';
+    const failTs = failedPics.get(out);
+    if (failTs && Date.now() - failTs < 60000) return '';
+    if (failTs) failedPics.delete(out);
     return out;
   }
 
@@ -2861,7 +2866,7 @@
       return [item.category, codec].filter(Boolean).join(' · ') || tr('网络电台', 'Radio');
     }
     if (item.kind === 'podcast') return [item.artist, item.pubDate].filter(Boolean).join(' · ') || tr('精选播客', 'Featured Podcast');
-    return [item.artist, item.album].filter(Boolean).join(' · ') || (item.kind === 'library' ? tr('本地曲库', 'Local Library') : (sourceBadge(item) || tr('音乐', 'Music')));
+    return [item.artist, item.album].filter(Boolean).join(' · ') || (item.kind === 'library' ? tr('本地曲库', 'Local Library') : (trackBadge(item) || tr('音乐', 'Music')));
   }
 
   function syncTransportStates() {
@@ -5555,6 +5560,11 @@
   document.addEventListener('error', (e) => {
     const img = e.target;
     if (!img || img.tagName !== 'IMG') return;
+    const failSrc = img.currentSrc || img.src;
+    if (failSrc && !failSrc.startsWith('data:')) {
+      if (failedPics.size > 200) failedPics.clear();
+      failedPics.set(failSrc, Date.now());
+    }
     if (img.id === 'coverImg' || img.id === 'bigCoverImg') {
       img.classList.remove('show');
       img.removeAttribute('src');
@@ -7502,10 +7512,18 @@
 
   if ($('boardScrollLeft')) $('boardScrollLeft').onclick = () => { $('boardTabs').scrollBy({ left: -280, behavior: 'smooth' }); };
   if ($('boardScrollRight')) $('boardScrollRight').onclick = () => { $('boardTabs').scrollBy({ left: 280, behavior: 'smooth' }); };
-  window.addEventListener('resize', () => { closeRegionPopover(); syncBoardArrows(); syncPodcastArrows(); syncRadioArrows(); syncMineArrows(); }, { passive: true });
+  let resizeRaf = 0;
+  window.addEventListener('resize', () => {
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      closeRegionPopover(); syncBoardArrows(); syncPodcastArrows(); syncRadioArrows(); syncMineArrows();
+    });
+  }, { passive: true });
 
   window.addEventListener('offline', () => setOffline(true));
   window.addEventListener('online', () => {
+    failedPics.clear();
     if (state.offline) loadInitial();
     if (state.waitOnlineResume && state.wantsPlayback && state.current >= 0) {
       state.waitOnlineResume = false;
