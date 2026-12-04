@@ -52,6 +52,8 @@ class VirtualList {
   ListHitResult hit_test(float x, float y) const;
 
   void set_error(std::string msg) { error_msg_ = std::move(msg); }
+  void set_loading_feed(std::string url) { loading_feed_url_ = std::move(url); }
+  bool has_loading_feed() const { return !loading_feed_url_.empty(); }
   void set_empty_state(std::wstring msg, std::wstring action_label = L"") {
     empty_msg_ = std::move(msg);
     empty_action_label_ = std::move(action_label);
@@ -96,6 +98,7 @@ class VirtualList {
   int hover_idx_ = -1;
   bool hover_action_ = false;
   std::string error_msg_;
+  std::string loading_feed_url_;
   std::wstring empty_msg_ = L"暂无曲目";
   std::wstring empty_action_label_;
   D2D1_RECT_F empty_action_rc_{};

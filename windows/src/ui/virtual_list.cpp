@@ -311,7 +311,19 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                                    cell_r - 2.0f, y0 + 44.0f);
     brush->SetColor(is_hover && hover_action_ ? theme.text_primary : theme.text_secondary);
     if (is_queue_mode) icons_.draw(dc, brush, q_rc, IconKind::Close, 15.0f, 2.0f);
-    else if (t.kind == "podcast_feed") icons_.draw(dc, brush, q_rc, IconKind::Play, 15.0f);
+    else if (t.kind == "podcast_feed" && !loading_feed_url_.empty() && t.url == loading_feed_url_) {
+      D2D1_POINT_2F c{(q_rc.left + q_rc.right) * 0.5f, (q_rc.top + q_rc.bottom) * 0.5f};
+      brush->SetColor(theme.border);
+      dc->DrawEllipse(D2D1::Ellipse(c, 7.0f, 7.0f), brush, 2.0f);
+      D2D1_MATRIX_3X2_F prev;
+      dc->GetTransform(&prev);
+      float deg = static_cast<float>((GetTickCount64() % 700ULL) * 360ULL) / 700.0f;
+      dc->SetTransform(D2D1::Matrix3x2F::Rotation(deg, c) * prev);
+      brush->SetColor(theme.accent);
+      dc->DrawLine(D2D1::Point2F(c.x, c.y - 7.0f), D2D1::Point2F(c.x + 5.0f, c.y - 5.0f), brush, 2.2f);
+      dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(c.x, c.y - 7.0f), 1.6f, 1.6f), brush);
+      dc->SetTransform(prev);
+    } else if (t.kind == "podcast_feed") icons_.draw(dc, brush, q_rc, IconKind::Play, 15.0f);
     else icons_.draw(dc, brush, q_rc, IconKind::Plus, 16.0f, 1.85f);
   }
 

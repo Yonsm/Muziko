@@ -375,10 +375,10 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         }
         np_cover_anim_ = cover_anim;
         bool show_boot = boot_connecting_ && now - boot_started_ms_ >= 2000;
-        bool need_anim = cover_anim || show_boot || (tab_bar_active(now) && ((scan_bar_delay_ms_ > 0 && now >= scan_bar_delay_ms_) || now < scan_bar_hide_ms_ || (tab_loading_since_ms_ > 0 && now - tab_loading_since_ms_ >= 5000)));
+        bool need_anim = cover_anim || list_.has_loading_feed() || show_boot || (tab_bar_active(now) && ((scan_bar_delay_ms_ > 0 && now >= scan_bar_delay_ms_) || now < scan_bar_hide_ms_ || (tab_loading_since_ms_ > 0 && now - tab_loading_since_ms_ >= 5000)));
         if (need_anim) {
           invalidate(false);
-        } else if (!local_scanning_ && !boot_connecting_ && tab_loading_since_ms_ == 0 && scan_bar_delay_ms_ == 0 && now >= scan_bar_hide_ms_) {
+        } else if (!local_scanning_ && !boot_connecting_ && !list_.has_loading_feed() && tab_loading_since_ms_ == 0 && scan_bar_delay_ms_ == 0 && now >= scan_bar_hide_ms_) {
           boot_bar_timer_active_ = false;
           KillTimer(hwnd_, kTimerRescan);
           invalidate(false);
@@ -2234,6 +2234,9 @@ void MainWindow::load_podcast_episodes(const PodcastFeed& feed, bool open_queue)
   set_tab_loading(active_tab_, true);
   std::string fid = feed.id;
   std::string furl = feed.url;
+  list_.set_loading_feed(furl);
+  SetTimer(hwnd_, kTimerRescan, 16, nullptr);
+  invalidate(false);
   run_bg_task([this, gen, fid, furl, open_queue]() -> std::function<void()> {
     MuzikoClient cli;
     PodcastFeed dummy;
@@ -2242,8 +2245,9 @@ void MainWindow::load_podcast_episodes(const PodcastFeed& feed, bool open_queue)
     cli.fetch_podcast_episodes(fid, furl, dummy, eps, err);
     return [this, gen, furl, open_queue, eps = std::move(eps), err]() mutable {
       if (gen != req_gen_) return;
+      list_.set_loading_feed("");
       set_tab_loading(active_tab_, false);
-      if (!err.empty()) { show_toast(err, true); return; }
+      if (!err.empty()) { invalidate(false); show_toast(err, true); return; }
       if (eps.empty()) {
         feeds_.erase(std::remove_if(feeds_.begin(), feeds_.end(), [&](const PodcastFeed& f) { return f.url == furl; }), feeds_.end());
         show_toast("该播客暂无内容，已隐藏", false);
