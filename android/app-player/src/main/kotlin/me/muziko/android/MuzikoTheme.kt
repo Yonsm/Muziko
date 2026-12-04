@@ -176,6 +176,12 @@ enum class MuzikoTheme(
             return Color.argb(if (isDark) 44 else 28, Color.red(c), Color.green(c), Color.blue(c))
         }
 
+    val lyricActive: Int by lazy {
+        val t = text
+        val a = accent
+        Color.rgb((Color.red(t) + Color.red(a)) / 2, (Color.green(t) + Color.green(a)) / 2, (Color.blue(t) + Color.blue(a)) / 2)
+    }
+
     companion object {
         fun isSystemDark(ctx: Context): Boolean =
             (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES

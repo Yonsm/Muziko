@@ -154,6 +154,8 @@ class NowPlayingDialog(
     private lateinit var queueEmptyTv: TextView
 
     private val th: MuzikoTheme get() = themeProvider()
+    private val lyricActiveTf: Typeface = if (android.os.Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 600, false) else Typeface.DEFAULT_BOLD
+    private val lyricNormalTf: Typeface = if (android.os.Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 500, false) else Typeface.DEFAULT
 
     private val lyricAdapter = object : BaseAdapter() {
         override fun getCount(): Int = engine.lyrics.size
@@ -175,10 +177,10 @@ class NowPlayingDialog(
             val tv = row.getChildAt(0) as TextView
             val active = position == activeLyricIdx
             tv.text = engine.lyrics[position].text
-            tv.setTextColor(if (active) th.text else th.text3)
-            tv.alpha = when { active -> 1f; activeLyricIdx >= 0 && kotlin.math.abs(position - activeLyricIdx) == 1 -> 0.72f; else -> 0.42f }
-            tv.textSize = if (active) (if (hasSplitLyrics) 21f else 19f) else 15f
-            tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            tv.setTextColor(if (active) th.lyricActive else th.text3)
+            tv.alpha = when { active -> 1f; activeLyricIdx >= 0 && kotlin.math.abs(position - activeLyricIdx) == 1 -> 0.7f; else -> 0.4f }
+            tv.textSize = if (active) (if (hasSplitLyrics) 21f else 19f) else (if (hasSplitLyrics) 19f else 17f)
+            tv.typeface = if (active) lyricActiveTf else lyricNormalTf
             return row
         }
     }
