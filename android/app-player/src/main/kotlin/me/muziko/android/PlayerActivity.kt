@@ -4615,6 +4615,9 @@ class PlayerActivity : Activity() {
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = tr("播放播客", "Play podcast")
         }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { leftMargin = dp(4) })
+        row.addView(ProgressBar(this, null, android.R.attr.progressBarStyleSmall).apply {
+            setPadding(dp(9), dp(9), dp(9), dp(9)); visibility = View.GONE
+        }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { leftMargin = dp(4) })
         return row
     }
 
@@ -4626,6 +4629,7 @@ class PlayerActivity : Activity() {
         val subTv = col.getChildAt(1) as TextView
         val tagTv = row.getChildAt(2) as TextView
         val playBtn = row.getChildAt(3) as ImageView
+        val spinner = row.getChildAt(4) as ProgressBar
 
         val rowKey = (th.card.toLong() shl 32) or (th.accent.toLong() and 0xFFFFFFFFL)
         if (row.tag != rowKey) { row.tag = rowKey; row.background = focusableBg(th.card, dp(14), th.accent); cover.background = roundRect(th.cardHover, dp(10)) }
@@ -4647,8 +4651,10 @@ class PlayerActivity : Activity() {
         }
 
         val isLoadingFeed = feed.url.isNotEmpty() && loadingPodcastUrl == feed.url
-        playBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, if (isPlayingFeed || isLoadingFeed) th.accent else th.text3, dp(15)))
-        syncBreathing(playBtn, isLoadingFeed)
+        playBtn.visibility = if (isLoadingFeed) View.GONE else View.VISIBLE
+        spinner.visibility = if (isLoadingFeed) View.VISIBLE else View.GONE
+        if (isLoadingFeed) spinner.indeterminateTintList = android.content.res.ColorStateList.valueOf(th.accent)
+        else playBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, if (isPlayingFeed) th.accent else th.text3, dp(15)))
         playBtn.setOnClickListener {
             animatePop(playBtn)
             enterPodcastChannel(feed, openQueue = false)
