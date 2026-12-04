@@ -2562,7 +2562,7 @@
       if (signal && onOuterAbort) signal.removeEventListener('abort', onOuterAbort);
     }
   }
-  const rpc = (op, args, signal, timeoutMs) => apiReq('/rpc/' + encodeURIComponent(op), args === undefined ? 'GET' : 'POST', args, signal, timeoutMs);
+  const rpc = (op, args, signal, timeoutMs = getApiTimeoutMs()) => apiReq('/rpc/' + encodeURIComponent(op), args === undefined ? 'GET' : 'POST', args, signal, timeoutMs);
   function formatApiError(err, action) {
     const act = action || tr('加载', 'Load');
     if (err && err.code === 'TIMEOUT') return act + tr('超时，请检查网络或稍后重试', ' timed out — please retry');
@@ -4929,8 +4929,6 @@
       if (session !== radioSessionSeq || request !== radioBoardRequest || state.radioSourceFilter !== regionId || state.radioListMode !== 'search') return;
       if ($('radioMeta')) $('radioMeta').textContent = tr('0 个电台', '0 stations');
       renderListError($('radioList'), formatApiError(err, tr('搜索', 'Search')), true);
-    } finally {
-      if (session === radioSessionSeq && request === radioBoardRequest && btn) btn.textContent = tr('搜索', 'Search');
     }
   }
   const radioHist = historyStore(RADIO_HIST_KEY, 'radioFilter', (kw) => searchRadios(kw));
@@ -6314,7 +6312,7 @@
         const res = await rpc('download', {
           source: item.source, rid: item.rid, quality: state.quality,
           title: item.title || '', artist: item.artist || '',
-        }, ctrl.signal);
+        }, ctrl.signal, 0);
         if (res && res.skipped) skipped++; else ok++;
       } catch (err) {
         if (dlState.seq === seq && !(err && err.name === 'AbortError')) {
