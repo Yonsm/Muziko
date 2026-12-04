@@ -3149,10 +3149,11 @@ class PlayerActivity : Activity() {
 
         if (rebuildChips) {
             chipsContainer.removeAllViews()
-            fun addMineChip(label: String, active: Boolean, onClick: () -> Unit) {
+            fun addMineChip(label: String, active: Boolean, onClick: () -> Unit): View {
                 val v = chipView(label, active, currentTheme, 15, 13f) { onClick() }
                 chipsContainer.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
                 if (active) scrollHIntoView(chipsScroll, v)
+                return v
             }
             addMineChip(tr("最近播放", "Recent"), mineMode == "hist") {
                 mineMode = "hist"; userStore.setMineTab("hist"); renderMineTab()
@@ -3174,6 +3175,7 @@ class PlayerActivity : Activity() {
                 val lbl = if (pl.items.isEmpty()) pl.name else "${pl.name} (${pl.items.size})"
                 val key = "playlist:${pl.id}"
                 addMineChip(lbl, mineMode == key) { mineMode = key; renderMineTab() }
+                    .setOnLongClickListener { showPlaylistMenu(it, pl); true }
             }
         }
 
@@ -5071,11 +5073,24 @@ class PlayerActivity : Activity() {
         dlgRef = showCardDialog(card, maxWidthDp = 420)
     }
 
-    private fun showPlaylistMenu(anchor: View, pl: PlaylistInfo) = showDropdownPopup(anchor, listOf(
-        DropEntry(tr("新建歌单", "New Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { showCreatePlaylistDialog() },
-        DropEntry(tr("重新命名", "Rename"), icon = MuzikoIcons.Kind.EDIT) { showRenamePlaylistDialog(pl) },
-        DropEntry(tr("删除歌单", "Delete"), icon = MuzikoIcons.Kind.TRASH, destructive = true) { confirmDeletePlaylist(pl) }
-    ), alignRight = true)
+    private fun showPlaylistMenu(anchor: View, pl: PlaylistInfo) {
+        val customPls = playlists.filterNot { UserStore.isBuiltinPlaylist(it.id) }
+        val idx = customPls.indexOfFirst { it.id == pl.id }
+        val move: (Int) -> Unit = { to -> runIo { userStore.movePlaylist(pl.id, to) } }
+        val items = buildList {
+            add(DropEntry(tr("新建歌单", "New Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { showCreatePlaylistDialog() })
+            add(DropEntry(tr("重新命名", "Rename"), icon = MuzikoIcons.Kind.EDIT) { showRenamePlaylistDialog(pl) })
+            if (customPls.size > 1 && idx >= 0) {
+                add(DropEntry("", isDivider = true))
+                if (idx > 0) add(DropEntry(tr("向前移动", "Move Left"), icon = MuzikoIcons.Kind.BACK) { move(idx - 1) })
+                if (idx < customPls.lastIndex) add(DropEntry(tr("向后移动", "Move Right"), icon = MuzikoIcons.Kind.CHEVRON_RIGHT) { move(idx + 1) })
+                if (customPls.size >= 5 && idx > 1) add(DropEntry(tr("移到最前", "Move to Front"), icon = MuzikoIcons.Kind.BACK) { move(0) })
+            }
+            add(DropEntry("", isDivider = true))
+            add(DropEntry(tr("删除歌单", "Delete"), icon = MuzikoIcons.Kind.TRASH, destructive = true) { confirmDeletePlaylist(pl) })
+        }
+        showDropdownPopup(anchor, items, alignRight = true)
+    }
 
     private fun showCreatePlaylistDialog() = showInputDialog(tr("新建歌单", "New Playlist"), hint = tr("歌单名称", "Playlist name"), confirmText = tr("创建", "Create"), singleLine = true) { name ->
         runIo {
@@ -5107,7 +5122,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun confirmDeletePlaylist(pl: PlaylistInfo) = showConfirmDialog(tr("删除歌单", "Delete Playlist"), tr("确定删除歌单「${pl.name}」吗？", "Delete playlist \"${pl.name}\"? This cannot be undone."), tr("删除", "Delete")) {
-        mineMode = "fav"
+        if (mineMode == "playlist:${pl.id}") mineMode = "fav"
         runIo {
             val res = userStore.deletePlaylist(pl.id)
             main.post {

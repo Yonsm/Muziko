@@ -14,7 +14,7 @@ object MuzikoIcons {
         PLAY, PAUSE, PREV, NEXT, HEART_OUTLINE, HEART_FILLED, FILTER, BRAND,
         CROWN, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, CHECK, INFO, BACK,
         CLOSE, PLUS, QUEUE, MODE_LIST, MODE_SINGLE, MODE_SHUFFLE, MODE_ORDER, SPEED, SLEEP,
-        PLAYLIST_ADD, DRAG_HANDLE, CLOCK, LYRICS, SEARCH, COPY, EDIT
+        PLAYLIST_ADD, DRAG_HANDLE, CLOCK, LYRICS, SEARCH, COPY, EDIT, CHEVRON_RIGHT
     }
 
     private data class Glyph(val stroke: Path? = null, val fill: Path? = null)
@@ -126,6 +126,7 @@ object MuzikoIcons {
                 fill = Path().apply { addCircle(12f, 8f, 1f, Path.Direction.CW) }
             )
             Kind.BACK -> stroke { poly(15f, 6f, 9f, 12f, 15f, 18f) }
+            Kind.CHEVRON_RIGHT -> stroke { poly(9f, 6f, 15f, 12f, 9f, 18f) }
             Kind.CLOSE -> stroke { line(5.5f, 5.5f, 18.5f, 18.5f); line(18.5f, 5.5f, 5.5f, 18.5f) }
             Kind.PLUS -> stroke { line(12f, 5f, 12f, 19f); line(5f, 12f, 19f, 12f) }
             Kind.QUEUE -> stroke { line(3.5f, 5.5f, 20.5f, 5.5f); line(3.5f, 12f, 16.5f, 12f); line(3.5f, 18.5f, 12.5f, 18.5f) }

@@ -253,6 +253,15 @@ class UserStore private constructor(private val appContext: Context) {
         name
     }
 
+    fun movePlaylist(playlistId: String, index: Int): Result<Unit> = runCatching {
+        synchronized(lock) {
+            ensureSyncedLocked()
+            val res = mutate("move_playlist", JSONObject().put("id", playlistId).put("index", index))
+            res.optJSONArray("playlists")?.let { updatePlaylistsLocked(parsePlaylists(it)) }
+        }
+        notifyListeners()
+    }
+
     fun deletePlaylist(id: String): Result<Unit> = runCatching {
         synchronized(lock) {
             ensureSyncedLocked()
