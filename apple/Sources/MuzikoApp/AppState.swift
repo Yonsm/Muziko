@@ -158,8 +158,8 @@ public final class AppState: ObservableObject {
     private var localScanHideTask: Task<Void, Never>?
     private var trackStartedTask: Task<Void, Never>?
     private var loadedTabs: Set<String> = []
-    private var loadingTabs: Set<String> = []
     private var loadingTabGen: [String: Int] = [:]
+    private var nextLoadGen: Int = 0
     private var localQuerySeq: Int = 0
     private var onlineQuerySeq: Int = 0
     private var podcastQuerySeq: Int = 0
@@ -284,8 +284,7 @@ public final class AppState: ObservableObject {
     public func cancelTabLoading(_ tab: String) {
         tabTasks[tab]?.cancel()
         tabTasks[tab] = nil
-        loadingTabGen[tab] = (loadingTabGen[tab] ?? 0) + 1
-        loadingTabs.remove(tab)
+        loadingTabGen[tab] = nil
         switch tab {
         case "online": onlineQuerySeq += 1; onlineLoading = false
         case "podcast": podcastListSeq += 1; podcastQuerySeq += 1; podcastLoading = false
@@ -583,7 +582,6 @@ public final class AppState: ObservableObject {
         isLoading = true
         connectionStatus = .connecting
         loadedTabs.removeAll()
-        loadingTabs.removeAll()
         loadingTabGen.removeAll()
         beginSlowConnect()
         defer {
@@ -762,13 +760,11 @@ public final class AppState: ObservableObject {
 
     public func ensureTabLoaded(_ tab: String, force: Bool = false) async {
         guard isConnected else { return }
-        if !force && (loadingTabs.contains(tab) || (loadedTabs.contains(tab) && !(tab == "library" && isDownloading))) { return }
-        let loadGen = (loadingTabGen[tab] ?? 0) + 1
+        if !force && (loadingTabGen[tab] != nil || (loadedTabs.contains(tab) && !(tab == "library" && isDownloading))) { return }
+        nextLoadGen += 1
+        let loadGen = nextLoadGen
         loadingTabGen[tab] = loadGen
-        loadingTabs.insert(tab)
-        defer {
-            if loadingTabGen[tab] == loadGen { loadingTabs.remove(tab) }
-        }
+        defer { if loadingTabGen[tab] == loadGen { loadingTabGen[tab] = nil } }
         switch tab {
         case "library":
             await loadLocalPage(reset: true)

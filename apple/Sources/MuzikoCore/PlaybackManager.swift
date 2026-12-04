@@ -173,6 +173,12 @@ public final class PlaybackManager: ObservableObject {
     private let audioSessionQueue = DispatchQueue(label: "me.muziko.audio-session", qos: .userInitiated)
     private var audioSessionActive: Bool = false
     #endif
+    private static let artworkSession: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 8
+        cfg.timeoutIntervalForResource = 12
+        return URLSession(configuration: cfg)
+    }()
     private let artworkCache: NSCache<NSString, MPMediaItemArtwork> = {
         let c = NSCache<NSString, MPMediaItemArtwork>()
         c.countLimit = 24
@@ -1264,7 +1270,7 @@ public final class PlaybackManager: ObservableObject {
             if isLocal {
                 data = await EmbeddedCoreManager.shared.readLibraryPicAsync(file: pic)
             } else if let url = remoteURL,
-                      let (d, resp) = try? await URLSession.shared.data(from: url),
+                      let (d, resp) = try? await Self.artworkSession.data(from: url),
                       let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
                 data = d
             } else {

@@ -190,6 +190,14 @@ public struct TrackRowView: View {
 
 actor CoverImageCache {
     static let shared = CoverImageCache()
+    private static let failCooldown: TimeInterval = 60
+    private static let session: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 8
+        cfg.timeoutIntervalForResource = 12
+        cfg.httpMaximumConnectionsPerHost = 6
+        return URLSession(configuration: cfg)
+    }()
 
     private nonisolated(unsafe) let cache: NSCache<NSString, PlatformCoverImage> = {
         let c = NSCache<NSString, PlatformCoverImage>()
@@ -198,9 +206,11 @@ actor CoverImageCache {
         return c
     }()
     private var inFlight: [String: Task<PlatformCoverImage?, Never>] = [:]
+    private var failedAt: [String: Date] = [:]
 
     func clearAll() {
         cache.removeAllObjects()
+        failedAt.removeAll()
     }
 
     nonisolated fileprivate func cached(_ key: String) -> PlatformCoverImage? {
@@ -213,15 +223,20 @@ actor CoverImageCache {
         if let hit = cache.object(forKey: key as NSString) {
             return hit
         }
+        if let ts = failedAt[rawURL] {
+            if Date().timeIntervalSince(ts) < Self.failCooldown { return nil }
+            failedAt[rawURL] = nil
+        }
         if let existing = inFlight[key] {
             return await existing.value
         }
+        let session = Self.session
         let task = Task.detached(priority: .utility) { () -> PlatformCoverImage? in
             let rawData: Data?
             if MuzikoClient.isLocalCoverURI(rawURL) {
                 rawData = await EmbeddedCoreManager.shared.readLibraryPicAsync(file: rawURL)
             } else {
-                if let (data, resp) = try? await URLSession.shared.data(from: url),
+                if let (data, resp) = try? await session.data(from: url),
                    let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
                     rawData = data
                 } else {
@@ -235,8 +250,12 @@ actor CoverImageCache {
         let img = await task.value
         inFlight[key] = nil
         if let img {
+            failedAt[rawURL] = nil
             let cost = max(1, maxPixelSize * maxPixelSize * 4)
             cache.setObject(img, forKey: key as NSString, cost: cost)
+        } else {
+            if failedAt.count > 200 { failedAt.removeAll() }
+            failedAt[rawURL] = Date()
         }
         return img
     }
@@ -267,23 +286,18 @@ actor CoverImageCache {
 }
 
 struct CoverImage<Content: View>: View {
-    @State private var phase: AsyncImagePhase = .empty
+    @State private var loaded: (key: String, img: PlatformCoverImage)?
     let url: URL
     var maxPixelSize: Int = 160
     @ViewBuilder let content: (AsyncImagePhase) -> Content
 
     var body: some View {
         let cacheKey = "\(maxPixelSize)|\(url.absoluteString)"
-        let syncHit = CoverImageCache.shared.cached(cacheKey)
-        content(syncHit.map(Self.wrap) ?? phase).task(id: cacheKey) {
-            if syncHit != nil { return }
-            if let hit = CoverImageCache.shared.cached(cacheKey) {
-                phase = Self.wrap(hit)
-                return
-            }
-            phase = .empty
-            if let img = await CoverImageCache.shared.load(url: url, maxPixelSize: maxPixelSize), !Task.isCancelled {
-                phase = Self.wrap(img)
+        let img = CoverImageCache.shared.cached(cacheKey) ?? (loaded?.key == cacheKey ? loaded?.img : nil)
+        content(img.map(Self.wrap) ?? .empty).task(id: cacheKey) {
+            guard img == nil else { return }
+            if let fetched = await CoverImageCache.shared.load(url: url, maxPixelSize: maxPixelSize), !Task.isCancelled {
+                loaded = (cacheKey, fetched)
             }
         }
     }
