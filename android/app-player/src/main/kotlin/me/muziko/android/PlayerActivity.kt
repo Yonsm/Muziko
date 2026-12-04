@@ -2727,10 +2727,10 @@ class PlayerActivity : Activity() {
         val visibleBoards = if (selectedSource.isEmpty()) boards else boards.filter { it.source == selectedSource }
         cardsContainer.removeAllViews()
         if (onlineSearchMode) {
-            addSecondaryChip(tr("搜索结果 · ${onlineTracks.size}", "Results · ${onlineTracks.size}"), true) {}
+            addBarChip(cardsScroll, cardsContainer, tr("搜索结果 · ${onlineTracks.size}", "Results · ${onlineTracks.size}"), true) {}
         }
         for (b in visibleBoards) {
-            addSecondaryChip(b.name, !onlineSearchMode && b.id == activeBoardId) { loadBoard(b.id) }
+            addBarChip(cardsScroll, cardsContainer, b.name, !onlineSearchMode && b.id == activeBoardId) { loadBoard(b.id) }
         }
         cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE
 
@@ -2981,12 +2981,12 @@ class PlayerActivity : Activity() {
         }
 
         if (podcastSearchMode) {
-            addSecondaryChip(tr("搜索结果 · ${podcastSearchResults.size}", "Results · ${podcastSearchResults.size}"), true) {}
+            addBarChip(cardsScroll, cardsContainer, tr("搜索结果 · ${podcastSearchResults.size}", "Results · ${podcastSearchResults.size}"), true) {}
         }
         if (isPodRemote) {
             val boardsToShow = if (podcastBoards.isNotEmpty()) podcastBoards else listOf(PodcastBoard("", tr("总榜", "Top")))
             for (b in boardsToShow) {
-                addSecondaryChip(b.name, !podcastSearchMode && activePodcastBoardId == b.id) { loadPodcastBoard(b.id) }
+                addBarChip(cardsScroll, cardsContainer, b.name, !podcastSearchMode && activePodcastBoardId == b.id) { loadPodcastBoard(b.id) }
             }
         }
         cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE
@@ -3085,7 +3085,7 @@ class PlayerActivity : Activity() {
         displayedTracks = when {
             isRemote || radioSearchMode -> {
                 if (radioSearchMode) {
-                    addSecondaryChip(tr("搜索结果 · ${radioSearchResults.size}", "Results · ${radioSearchResults.size}"), true) {}
+                    addBarChip(cardsScroll, cardsContainer, tr("搜索结果 · ${radioSearchResults.size}", "Results · ${radioSearchResults.size}"), true) {}
                 }
                 val isRegion = isRemote && features.sourceMetaFor(radioSourceMode, "radio")?.region == true
                 if (isRemote) {
@@ -3095,7 +3095,7 @@ class PlayerActivity : Activity() {
                         else -> emptyList()
                     }
                     for (b in boardsToShow) {
-                        addSecondaryChip(b.name, !radioSearchMode && activeRadioBoardId == b.id) { loadRadioBoard(b.id) }
+                        addBarChip(cardsScroll, cardsContainer, b.name, !radioSearchMode && activeRadioBoardId == b.id) { loadRadioBoard(b.id) }
                     }
                 }
                 cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE
@@ -3107,12 +3107,12 @@ class PlayerActivity : Activity() {
             else -> {
                 cardsScroll.visibility = View.VISIBLE
                 val cats = radios.map { it.displayCategory }.distinct().sorted()
-                addSecondaryChip(tr("全部 (${radios.size})", "All (${radios.size})"), selectedRadioCat.isEmpty()) {
+                addBarChip(cardsScroll, cardsContainer, tr("全部 (${radios.size})", "All (${radios.size})"), selectedRadioCat.isEmpty()) {
                     selectedRadioCat = ""
                     renderRadioTab()
                 }
                 for (c in cats) {
-                    addSecondaryChip(c, selectedRadioCat == c) {
+                    addBarChip(cardsScroll, cardsContainer, c, selectedRadioCat == c) {
                         selectedRadioCat = c
                         renderRadioTab()
                     }
@@ -3149,32 +3149,26 @@ class PlayerActivity : Activity() {
 
         if (rebuildChips) {
             chipsContainer.removeAllViews()
-            fun addMineChip(label: String, active: Boolean, onClick: () -> Unit): View {
-                val v = chipView(label, active, currentTheme, 15, 13f) { onClick() }
-                chipsContainer.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
-                if (active) scrollHIntoView(chipsScroll, v)
-                return v
-            }
-            addMineChip(tr("最近播放", "Recent"), mineMode == "hist") {
+            addBarChip(chipsScroll, chipsContainer, tr("最近播放", "Recent"), mineMode == "hist") {
                 mineMode = "hist"; userStore.setMineTab("hist"); renderMineTab()
             }
-            addMineChip(if (favorites.isEmpty()) tr("音乐收藏", "Music") else tr("音乐收藏 (${favorites.size})", "Music (${favorites.size})"), mineMode == "fav") {
+            addBarChip(chipsScroll, chipsContainer, if (favorites.isEmpty()) tr("音乐收藏", "Music") else tr("音乐收藏 (${favorites.size})", "Music (${favorites.size})"), mineMode == "fav") {
                 mineMode = "fav"; userStore.setMineTab("fav"); renderMineTab()
             }
             if (features.podcast && podCount > 0) {
-                addMineChip(tr("播客收藏 ($podCount)", "Podcast ($podCount)"), mineMode == "podcast") {
+                addBarChip(chipsScroll, chipsContainer, tr("播客收藏 ($podCount)", "Podcast ($podCount)"), mineMode == "podcast") {
                     mineMode = "podcast"; userStore.setMineTab("podcast"); renderMineTab()
                 }
             }
             if (features.radio && radSubs.isNotEmpty()) {
-                addMineChip(tr("电台收藏 (${radSubs.size})", "Radio (${radSubs.size})"), mineMode == "radio") {
+                addBarChip(chipsScroll, chipsContainer, tr("电台收藏 (${radSubs.size})", "Radio (${radSubs.size})"), mineMode == "radio") {
                     mineMode = "radio"; userStore.setMineTab("radio"); renderMineTab()
                 }
             }
             for (pl in customPls) {
                 val lbl = if (pl.items.isEmpty()) pl.name else "${pl.name} (${pl.items.size})"
                 val key = "playlist:${pl.id}"
-                addMineChip(lbl, mineMode == key) { mineMode = key; renderMineTab() }
+                addBarChip(chipsScroll, chipsContainer, lbl, mineMode == key) { mineMode = key; renderMineTab() }
                     .setOnLongClickListener { showPlaylistMenu(it, pl); true }
             }
         }
@@ -5814,7 +5808,7 @@ class PlayerActivity : Activity() {
             setOnClickListener { onClick(it) }
         }
         host.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
-            if (host.childCount > 0) leftMargin = dp(if (compact) 2 else 8)
+            if (host.childCount > 0) leftMargin = dp(2)
         })
     }
 
@@ -6206,33 +6200,39 @@ class PlayerActivity : Activity() {
 
     private fun scrollHIntoView(scroll: HorizontalScrollView, target: View) {
         scroll.post {
-            val l = target.left - dp(12)
-            val r = target.right + dp(12)
+            if (!target.isAttachedToWindow) return@post
+            val vw = scroll.width - scroll.paddingLeft - scroll.paddingRight
+            val maxX = maxOf(0, (scroll.getChildAt(0)?.width ?: 0) - vw)
+            if (vw <= 0 || maxX <= 0) return@post
             val cur = scroll.scrollX
-            val vw = scroll.width
-            if (vw > 0) {
-                if (l < cur) scroll.smoothScrollTo(maxOf(0, l), 0)
-                else if (r > cur + vw) scroll.smoothScrollTo(r - vw, 0)
+            val pad = dp(28)
+            val next = when {
+                target.left - pad < cur -> maxOf(0, target.left - pad)
+                target.right + pad > cur + vw -> minOf(maxX, target.right + pad - vw)
+                else -> cur
             }
+            if (next != cur) scroll.smoothScrollTo(next, 0)
         }
     }
 
-    private fun addChip(label: String, active: Boolean, icon: MuzikoIcons.Kind? = null, onClick: () -> Unit) {
-        val v = chipView(label, active, currentTheme, 16, 12.5f, icon) { onClick() }
-        chipsContainer.addView(
+    private fun addBarChip(
+        scroll: HorizontalScrollView,
+        container: LinearLayout,
+        label: String,
+        active: Boolean,
+        onClick: () -> Unit
+    ): View {
+        lateinit var v: View
+        v = chipView(label, active, currentTheme, 15, 13f) {
+            scrollHIntoView(scroll, v)
+            onClick()
+        }
+        container.addView(
             v,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) }
         )
-        if (active) scrollHIntoView(chipsScroll, v)
-    }
-
-    private fun addSecondaryChip(label: String, active: Boolean, onClick: () -> Unit) {
-        val v = chipView(label, active, currentTheme, 15, 13f) { onClick() }
-        cardsContainer.addView(
-            v,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) }
-        )
-        if (active) scrollHIntoView(cardsScroll, v)
+        if (active) scrollHIntoView(scroll, v)
+        return v
     }
 
     private fun openExternalUrl(url: String) {
