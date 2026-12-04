@@ -52,9 +52,7 @@ import android.widget.TextView
 import android.widget.Toast
 import me.muziko.core.MuzikoConfig
 import me.muziko.core.PermissionHelper
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
 
 /**
  * 众乐乐 Android 纯原生 Kotlin 播放器主界面（全面对标 Web Player 与 Apple 端）：
@@ -64,7 +62,7 @@ import java.util.concurrent.TimeUnit
  * - 保留 Android TV 遥控器 D-pad 焦点框、菜单键与媒体快捷键
  */
 class PlayerActivity : Activity() {
-    private val io = ThreadPoolExecutor(4, 4, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()).apply { allowCoreThreadTimeOut(true) }
+    private val io = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
     private fun runIo(block: () -> Unit) {
         if (!io.isShutdown && isUiAlive()) try { io.execute(block) } catch (_: java.util.concurrent.RejectedExecutionException) {}
@@ -1508,12 +1506,15 @@ class PlayerActivity : Activity() {
             }
             "radio" -> {
                 val req = beginRadioRequest("init", "", radioSourceMode, activeRadioBoardId)
+                radioLoading = true
+                radioError = null
                 if (activeTab == "radio") renderActiveTab()
                 runIo {
                     try {
                         val list = client.fetchRadios()
                         main.post {
                             if (!isRadioRequestActive(req)) return@post
+                            radioLoading = false
                             radios = list
                             loadedTabs.add("radio")
                             if (features.feedIsRemote("radio", radioSourceMode) && radioPublicStations.isEmpty()) {
@@ -1526,6 +1527,7 @@ class PlayerActivity : Activity() {
                     } catch (e: Throwable) {
                         main.post {
                             if (!isRadioRequestActive(req)) return@post
+                            radioLoading = false
                             radioError = e.message ?: tr("网络请求失败", "Network request failed")
                             if (activeTab == "radio") renderActiveTab()
                         }
