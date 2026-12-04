@@ -377,18 +377,37 @@ internal class MuzikoCardDialog(
         }
     }
 
+    private var pendingImeTarget: EditText? = null
+
+    private fun showIme(edit: EditText) {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            edit.windowInsetsController?.show(android.view.WindowInsets.Type.ime())
+        }
+        (host.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+            ?.showSoftInput(edit, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+    }
+
     private fun focusEmptyInputIfAny(): Boolean {
         val edit = content.collectFocusables().firstOrNull { it is EditText && it.text.isEmpty() } as? EditText ?: return false
         window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         edit.requestFocus()
-        if (box.isInTouchMode && !host.isTelevision()) {
-            (host.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
-                ?.showSoftInput(edit, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        if (!host.isTelevision()) {
+            if (edit.hasWindowFocus()) showIme(edit) else pendingImeTarget = edit
         }
         return true
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        val edit = if (hasFocus) pendingImeTarget else null
+        if (edit != null) {
+            pendingImeTarget = null
+            if (isShowing && edit.isAttachedToWindow && edit.hasFocus()) edit.post { showIme(edit) }
+        }
+    }
+
     fun dismissImmediate() {
+        pendingImeTarget = null
         animatingOut = false
         content.animate().cancel()
         if (isShowing) super.dismiss()
@@ -396,9 +415,13 @@ internal class MuzikoCardDialog(
 
     override fun show() {
         animatingOut = false
+        pendingImeTarget = null
         window?.setWindowAnimations(0)
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window?.setDimAmount(0.42f)
+        if (!host.isTelevision() && content.collectFocusables().any { it is EditText && it.text.isEmpty() }) {
+            window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        }
         super.show()
         window?.decorView?.setPadding(0, host.dp(8), 0, host.dp(8))
         window?.setLayout(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -427,6 +450,7 @@ internal class MuzikoCardDialog(
     }
 
     override fun dismiss() {
+        pendingImeTarget = null
         val imm = host.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
         val token = currentFocus?.windowToken ?: box.windowToken
         if (token != null) imm?.hideSoftInputFromWindow(token, 0)
