@@ -4,10 +4,12 @@ namespace Muziko {
         private const int MAX_CACHE_ITEMS = 180;
         private const int MAX_DECODE_DIM = 160;
         private const int MAX_DECODE_DIM_HD = 512;
+        private const int64 FAIL_COOLDOWN_US = 60 * 1000 * 1000;
 
         private static Soup.Session? http_session = null;
         private static HashTable<string, Gdk.Texture>? tex_cache = null;
         private static GenericArray<string>? tex_order = null;
+        private static HashTable<string, int64?>? failed_at = null;
         private static HashTable<string, GenericArray<CoverImage>>? local_inflight = null;
         private static GenericArray<string>? local_pending = null;
         private static int local_active = 0;
@@ -133,12 +135,33 @@ namespace Muziko {
             }
         }
 
+        private static void record_failure (string raw_url) {
+            if (failed_at == null) failed_at = new HashTable<string, int64?> (str_hash, str_equal);
+            if (failed_at.size () > 200) failed_at.remove_all ();
+            failed_at.insert (raw_url, get_monotonic_time ());
+        }
+
+        private static bool is_in_cooldown (string raw_url) {
+            var ts = failed_at != null ? failed_at.lookup (raw_url) : null;
+            if (ts == null) return false;
+            if (get_monotonic_time () - ts < FAIL_COOLDOWN_US) return true;
+            failed_at.remove (raw_url);
+            return false;
+        }
+
         private static void pump_http_decode_queue () {
             while (http_decode_active < 4 && http_decode_pending != null && http_decode_pending.length > 0) {
                 var job = http_decode_pending[http_decode_pending.length - 1];
                 http_decode_pending.remove_index (http_decode_pending.length - 1);
-                http_decode_active++;
                 string target = job.key;
+                var pending = http_inflight != null ? http_inflight.lookup (target) : null;
+                uint wi = 0;
+                while (pending != null && wi < pending.length && (pending[wi].loaded_url != target || pending[wi].get_parent () == null)) wi++;
+                if (pending == null || wi >= pending.length) {
+                    if (http_inflight != null) http_inflight.remove (target);
+                    continue;
+                }
+                http_decode_active++;
                 Bytes raw_bytes = job.bytes;
                 new Thread<void> ("muziko-img-decode", () => {
                     var pb = decode_pixbuf_offthread (raw_bytes.get_data (), target.has_prefix ("hd:") ? MAX_DECODE_DIM_HD : MAX_DECODE_DIM);
@@ -218,6 +241,7 @@ namespace Muziko {
             }
 
             if (trimmed.has_prefix ("http://") || trimmed.has_prefix ("https://")) {
+                if (is_in_cooldown (trimmed)) return;
                 if (http_inflight == null) http_inflight = new HashTable<string, GenericArray<CoverImage>> (str_hash, str_equal);
                 var existing = http_inflight.lookup (cache_key);
                 if (existing != null) { if (!existing.find (this, null)) existing.add (this); return; }
@@ -230,8 +254,7 @@ namespace Muziko {
 
         private static void start_http_cover_fetch (string target) {
             var raw_url = target.has_prefix ("hd:") ? target.substring (3) : target;
-            var secure = raw_url.has_prefix ("http://") ? "https://" + raw_url.substring (7) : raw_url;
-            var msg = new Soup.Message ("GET", secure);
+            var msg = new Soup.Message ("GET", raw_url);
             get_session ().send_and_read_async.begin (msg, Priority.LOW, null, (obj, res) => {
                 Bytes? b = null;
                 uint status = 0;
@@ -241,8 +264,10 @@ namespace Muziko {
                 } catch (Error e) {}
                 if (status < 200 || status >= 300 || b == null || b.get_size () == 0) {
                     if (http_inflight != null) http_inflight.remove (target);
+                    record_failure (raw_url);
                     return;
                 }
+                if (failed_at != null) failed_at.remove (raw_url);
                 if (http_decode_pending == null) http_decode_pending = new GenericArray<HttpDecodeJob> ();
                 http_decode_pending.add (new HttpDecodeJob (target, b));
                 pump_http_decode_queue ();

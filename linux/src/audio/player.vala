@@ -45,6 +45,7 @@ namespace Muziko {
         private uint sleep_timer_id = 0;
         private uint bus_watch_id = 0;
         private uint stall_timer_id = 0;
+        private uint retry_next_timer_id = 0;
         private uint volume_save_timer_id = 0;
 
         public signal void track_changed ();
@@ -120,10 +121,15 @@ namespace Muziko {
             }
         }
 
+        private void clear_retry_next_timer () {
+            if (retry_next_timer_id > 0) { Source.remove (retry_next_timer_id); retry_next_timer_id = 0; }
+        }
+
         public void shutdown () {
             wants_play = false;
             play_seq++;
             clear_stall_timer ();
+            clear_retry_next_timer ();
             flush_volume_save ();
             if (progress_timer_id > 0) { Source.remove (progress_timer_id); progress_timer_id = 0; }
             if (sleep_timer_id > 0) { Source.remove (sleep_timer_id); sleep_timer_id = 0; }
@@ -502,6 +508,7 @@ namespace Muziko {
                 }
             }
 
+            clear_retry_next_timer ();
             reset_pipeline ();
 
             track_changed ();
@@ -1126,7 +1133,9 @@ namespace Muziko {
             bool is_radio = cur != null && cur.kind == "radio";
             if (user_store.queue.length > 1 && consec_errors < 3 && !is_radio) {
                 toast_requested (@"播放失败（$err_msg），已自动切换下一首", true);
-                Timeout.add (800, () => {
+                clear_retry_next_timer ();
+                retry_next_timer_id = Timeout.add (800, () => {
+                    retry_next_timer_id = 0;
                     if (seq == play_seq) play_next (false);
                     return Source.REMOVE;
                 });

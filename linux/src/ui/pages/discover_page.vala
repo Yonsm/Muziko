@@ -119,8 +119,7 @@ namespace Muziko {
             render_source_bar ();
             show_empty ("正在加载榜单...");
             loaded = true;
-            req_seq++;
-            uint seq = req_seq;
+            uint seq = ++req_seq;
             loading_changed (true);
 
             new Thread<void> ("muziko-boards", () => {
