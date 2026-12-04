@@ -12,7 +12,9 @@ import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingDeque
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * 轻量原生异步封面加载器（LruCache + 线程池 + in-flight 去重 + WeakReference，零第三方依赖）。
@@ -25,11 +27,17 @@ object ImageLoader {
     private const val MAX_IMAGE_DIM = 160
     private const val MAX_IMAGE_DIM_HD = 640
     private const val MAX_IMAGE_BYTES = 8 * 1024 * 1024
+    private class Waiter(val stillWanted: () -> Boolean, val callback: (Bitmap?) -> Unit)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val executor = Executors.newFixedThreadPool(4)
+    private val executor = ThreadPoolExecutor(
+        4, 4, 30L, TimeUnit.SECONDS,
+        object : LinkedBlockingDeque<Runnable>() {
+            override fun offer(e: Runnable): Boolean = offerFirst(e)
+        }
+    ).apply { allowCoreThreadTimeOut(true) }
     private val failedAt = ConcurrentHashMap<String, Long>()
     private val inFlightLock = Any()
-    private val inFlight = HashMap<String, MutableList<(Bitmap?) -> Unit>>()
+    private val inFlight = HashMap<String, MutableList<Waiter>>()
     private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 16L).toInt().coerceAtLeast(4 * 1024 * 1024)) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
@@ -68,7 +76,7 @@ object ImageLoader {
             mainHandler.post { onLoaded(hit) }
             return
         }
-        enqueueFetch(clean, highRes = true) { bmp -> mainHandler.post { onLoaded(bmp) } }
+        enqueueFetch(clean, highRes = true, stillWanted = { true }) { bmp -> mainHandler.post { onLoaded(bmp) } }
     }
 
     private fun loadInternal(
@@ -102,7 +110,7 @@ object ImageLoader {
             return
         }
         val targetRef = WeakReference(target)
-        enqueueFetch(clean, highRes) { bmp ->
+        enqueueFetch(clean, highRes, stillWanted = { targetRef.get()?.tag == tagKey }) { bmp ->
             mainHandler.post {
                 val view = targetRef.get() ?: return@post
                 if (view.tag == tagKey) {
@@ -116,20 +124,25 @@ object ImageLoader {
         }
     }
 
-    private fun enqueueFetch(clean: String, highRes: Boolean, callback: (Bitmap?) -> Unit) {
+    private fun enqueueFetch(clean: String, highRes: Boolean, stillWanted: () -> Boolean, callback: (Bitmap?) -> Unit) {
         val key = cacheKey(clean, highRes)
+        val waiter = Waiter(stillWanted, callback)
         val shouldStart = synchronized(inFlightLock) {
             val existing = inFlight[key]
             if (existing != null) {
-                existing.add(callback)
+                existing.add(waiter)
                 false
             } else {
-                inFlight[key] = mutableListOf(callback)
+                inFlight[key] = mutableListOf(waiter)
                 true
             }
         }
         if (!shouldStart) return
         executor.execute {
+            if (synchronized(inFlightLock) {
+                    if (inFlight[key]?.any { it.stillWanted() } == true) false
+                    else { inFlight.remove(key); true }
+                }) return@execute
             var bmp: Bitmap? = null
             try {
                 bmp = fetchBitmap(clean, if (highRes) MAX_IMAGE_DIM_HD else MAX_IMAGE_DIM)
@@ -147,7 +160,7 @@ object ImageLoader {
                 }
             } finally {
                 val waiters = synchronized(inFlightLock) { inFlight.remove(key).orEmpty() }
-                for (cb in waiters) cb(bmp)
+                for (w in waiters) w.callback(bmp)
             }
         }
     }
@@ -174,15 +187,17 @@ object ImageLoader {
                 connectTimeout = 6000
                 readTimeout = 8000
                 instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
             }
             var conn = openConn(rawUrl)
             try {
                 var code = conn.responseCode
                 if (code in listOf(301, 302, 303, 307, 308)) {
                     val loc = conn.getHeaderField("Location").orEmpty()
-                    if (loc.startsWith("https://")) {
+                    val resolved = if (loc.isNotEmpty()) try { URL(URL(rawUrl), loc).toString() } catch (_: Throwable) { "" } else ""
+                    if (resolved.startsWith("https://") || resolved.startsWith("http://")) {
                         conn.disconnect()
-                        conn = openConn(loc)
+                        conn = openConn(resolved)
                         code = conn.responseCode
                     }
                 }
