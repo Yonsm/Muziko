@@ -186,6 +186,16 @@ public struct WebPalette {
         accent.opacity(theme.isDark ? 0.16 : 0.10)
     }
 
+    public var lyricActive: Color {
+        switch theme {
+        case .auto, .porcelain: return Color(red: 0.547, green: 0.126, blue: 0.177) // 50% text + 50% accent
+        case .glass:     return Color(red: 0.034, green: 0.269, blue: 0.522)
+        case .paper:     return Color(red: 0.377, green: 0.208, blue: 0.098)
+        case .obsidian:  return Color(red: 0.971, green: 0.569, blue: 0.626)
+        case .slate:     return Color(red: 0.645, green: 0.783, blue: 0.992)
+        }
+    }
+
     public var tabLens: Color {
         theme == .obsidian ? Color.white.opacity(0.11) : accent.opacity(theme.isDark ? 0.17 : 0.11)
     }

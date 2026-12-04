@@ -980,11 +980,12 @@ private struct NowPlayingLyricsPanel: View {
                                 let near = activeIdx.map { abs(idx - $0) == 1 } ?? false
                                 let hovered = (hoveredLyricID == line.id)
                                 Text(line.text)
-                                    .font(.system(size: active ? 23 : 17.5, weight: active ? .bold : .medium))
-                                    .foregroundStyle(active ? pal.text : (hovered ? pal.text2 : pal.text3))
-                                    .opacity(active ? 1.0 : (hovered ? 0.92 : (near ? 0.76 : 0.44)))
+                                    .font(.system(size: 21, weight: active ? .semibold : .medium))
+                                    .foregroundStyle(active ? pal.lyricActive : (hovered ? pal.text2 : pal.text3))
+                                    .opacity(active ? 1.0 : (hovered ? 0.9 : (near ? 0.7 : 0.4)))
                                     .multilineTextAlignment(centered ? .center : .leading)
                                     .frame(maxWidth: onBackgroundTap == nil ? .infinity : nil, alignment: centered ? .center : .leading)
+                                    .scaleEffect(active ? 1.0 : (19.0 / 21.0), anchor: centered ? .center : .leading)
                                     .padding(.vertical, 5)
                                     .padding(.horizontal, 12)
                                     .background(hovered && !active ? pal.line : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -998,7 +999,7 @@ private struct NowPlayingLyricsPanel: View {
                                         hoveredLyricID = inside ? line.id : (hoveredLyricID == line.id ? nil : hoveredLyricID)
                                     }
                                     #endif
-                                    .animation(.easeInOut(duration: 0.2), value: active)
+                                    .animation(.easeInOut(duration: 0.24), value: activeIdx)
                                     .id(line.id)
                             }
                         }
