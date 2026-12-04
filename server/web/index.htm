@@ -426,11 +426,12 @@
   }
   .bar > .source-seg { margin-left: 0; }
   .bar .source-seg {
-    flex-shrink: 0; height: 46px; padding: 4px; max-width: none;
-    border-radius: 15px; border: 1px solid var(--line);
+    flex-shrink: 0; height: 44px; padding: 4px; max-width: none;
+    border-radius: 14px; border: 1px solid var(--line);
     background: var(--card); box-shadow: var(--shadow-sm);
   }
-  .bar .source-seg .src-btn { height: 36px; border-radius: 11px; font-size: 15.5px; }
+  .bar .source-seg .src-btn { height: 34px; border-radius: 10px; font-size: 14.5px; }
+  .bar .source-seg .src-btn:only-child:not(.active) { color: var(--text); }
   .src-btn .menu-chev { margin-left: 4px; }
   @media (max-width: 719.98px) {
     .bar .source-seg .src-btn { padding: 0 10px; }
@@ -441,8 +442,8 @@
     min-width: 0;
     background: var(--card);
     border: 1px solid var(--line);
-    border-radius: 15px;
-    height: 46px;
+    border-radius: 14px;
+    height: 44px;
     box-shadow: var(--shadow-sm);
     transition: border-color 0.15s, box-shadow 0.15s;
   }
@@ -454,14 +455,14 @@
     display: block;
     width: 100%;
     height: 100%;
-    padding: 0 74px 0 16px;
+    padding: 0 70px 0 15px;
     border: none;
     border-radius: inherit;
     background: transparent;
     outline: none;
     -webkit-appearance: none;
     appearance: none;
-    font-size: 15px;
+    font-size: 14.5px;
     color: var(--text);
   }
   .field-wrap input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
@@ -472,7 +473,7 @@
   }
   .field-wrap input:not(:placeholder-shown) ~ .field-ico-search { opacity: 0; }
   .field-clear {
-    position: absolute; right: 44px; top: 50%; transform: translateY(-50%);
+    position: absolute; right: 41px; top: 50%; transform: translateY(-50%);
     width: 24px; height: 24px; border: 0; border-radius: 999px;
     background: transparent; color: var(--text-3);
     display: flex; align-items: center; justify-content: center; cursor: pointer;
@@ -480,8 +481,8 @@
   }
   .field-clear:hover { color: var(--text); }
   .field-go {
-    position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
-    width: 30px; height: 30px; border: 0; border-radius: 10px;
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    width: 28px; height: 28px; border: 0; border-radius: 9px;
     background: var(--accent); color: var(--accent-fg);
     display: flex; align-items: center; justify-content: center; cursor: pointer;
     transition: opacity 0.14s var(--ease), transform 0.14s var(--ease);
@@ -516,7 +517,7 @@
 
   .chips-wrap {
     position: relative;
-    margin-bottom: 14px;
+    margin: -2px 0 12px;
   }
   .chips-wrap .chips { margin-bottom: 0; }
   .chips-wrap.fade-l > .chips { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px); mask-image: linear-gradient(90deg, transparent, #000 28px); }
@@ -553,7 +554,7 @@
   }
   .chips {
     display: flex;
-    gap: 10px; min-height: 44px; box-sizing: border-box;
+    gap: 9px; min-height: 40px; box-sizing: border-box;
     margin-bottom: 14px;
     overflow-x: auto;
     overflow-y: hidden;
@@ -563,13 +564,13 @@
   }
   .chips::-webkit-scrollbar { display: none; }
   .chip {
-    height: 40px;
-    padding: 0 20px;
+    height: 36px;
+    padding: 0 16px;
     border-radius: 999px;
     border: 1px solid var(--line);
     background: var(--card);
     color: var(--text-2);
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
