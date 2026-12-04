@@ -149,6 +149,23 @@ EOF
   fi
   [ "${#devs[@]}" -gt 0 ] || { echo "ERROR: 未找到已连接的 Android 真机" >&2; return 1; }
 
+  # 斐讯 R1 等定制 adbd 会拒绝 pm 子进程，adb install 会卡死在 waiting for device；
+  # 探测到该情况时改为 push + app_process 直调 Pm，行为与原厂 pm install 一致。
+  install_one() {
+    local dev="$1" apk="$2" remote probe
+    probe="$("$adb_bin" -s "$dev" shell pm list packages me.muziko 2>&1)"
+    if [[ "$probe" == *"error: closed"* ]]; then
+      remote="/data/local/tmp/$(basename "$apk")"
+      "$adb_bin" -s "$dev" push "$apk" "$remote" >/dev/null 2>&1 || return 1
+      probe="$("$adb_bin" -s "$dev" shell \
+        "CLASSPATH=/system/framework/pm.jar app_process /system/bin com.android.commands.pm.Pm install -r $remote" 2>&1)"
+      [[ "$probe" == *"Success"* ]]
+      return
+    fi
+    "$adb_bin" -s "$dev" install -r "$apk" >/dev/null 2>&1 \
+      || "$adb_bin" -s "$dev" install -r -d "$apk" >/dev/null 2>&1
+  }
+
   local dev abi app apk total=0
   local -a ok_devs=() bad_devs=()
   for dev in "${devs[@]}"; do
@@ -159,9 +176,7 @@ EOF
     for app in player daemon; do
       apk="$DIST_DIR/muziko-${app}-${abi}.apk"
       [ -f "$apk" ] || { echo "WARN: 缺少 $apk" >&2; dev_ok=0; continue; }
-      "$adb_bin" -s "$dev" install -r "$apk" >/dev/null 2>&1 \
-        || "$adb_bin" -s "$dev" install -r -d "$apk" >/dev/null 2>&1 \
-        || { echo "WARN: 安装 $(basename "$apk") 失败" >&2; dev_ok=0; }
+      install_one "$dev" "$apk" || { echo "WARN: 安装 $(basename "$apk") 失败" >&2; dev_ok=0; }
     done
     # 安装后回读设备上的实际版本与更新时间，避免静默失败被忽略
     local line ver
