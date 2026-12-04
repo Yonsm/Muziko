@@ -849,6 +849,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
       board_loading_more_ = false;
       sync_list_footer();
       tab_loaded(MainTab::Discover) = false;
+      set_tab_loading(MainTab::Discover, true);
       invalidate();
       uint32_t gen = ++req_gen_;
       run_bg_task([this, gen, bid]() -> std::function<void()> {
@@ -859,7 +860,9 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
         cli.fetch_board_tracks(bid, 30, 0, items, has_more, err);
         return [this, gen, has_more, items = std::move(items), err]() mutable {
           if (gen != req_gen_) return;
-          if (!err.empty()) show_toast(err, true);
+          set_tab_loading(MainTab::Discover, false);
+          list_.set_error((!err.empty() && items.empty()) ? ("加载失败：" + err) : "");
+          if (!err.empty() && !items.empty()) show_toast(err, true);
           board_offset_ = static_cast<int>(items.size());
           board_has_more_ = has_more && board_offset_ < 500;
           discover_tracks_ = std::move(items);
@@ -2486,6 +2489,7 @@ void MainWindow::open_search_dialog() {
       return;
     }
     uint32_t gen = ++req_gen_;
+    set_tab_loading(MainTab::Podcast, true);
     std::string country = user_store_.podcast_country;
     run_bg_task([this, gen, out, country]() -> std::function<void()> {
       MuzikoClient cli;
@@ -2494,6 +2498,7 @@ void MainWindow::open_search_dialog() {
       bool ok = cli.resolve_podcast_input(out, 24, country, res, err);
       return [this, gen, ok, res = std::move(res), err]() mutable {
         if (gen != req_gen_) return;
+        set_tab_loading(MainTab::Podcast, false);
         if (!ok) { show_toast(err, true); return; }
         if (res.mode == "list") {
           for (const auto& f : res.list) user_store_.add_podcast_sub(f);
@@ -2536,6 +2541,7 @@ void MainWindow::open_search_dialog() {
       invalidate();
     } else {
       uint32_t gen = ++req_gen_;
+      set_tab_loading(MainTab::Radio, true);
       std::string country = user_store_.radio_country;
       run_bg_task([this, gen, out, country, radio_region_id]() -> std::function<void()> {
         MuzikoClient cli;
@@ -2550,6 +2556,7 @@ void MainWindow::open_search_dialog() {
         }
         return [this, gen, ok, res = std::move(res), err]() mutable {
           if (gen != req_gen_) return;
+          set_tab_loading(MainTab::Radio, false);
           if (!ok) { show_toast(err, true); return; }
           if (res.mode == "list") {
             int added = 0;
