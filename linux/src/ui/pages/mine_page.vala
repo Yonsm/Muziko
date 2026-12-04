@@ -21,6 +21,7 @@ namespace Muziko {
         public signal void download_tracks_requested (GenericArray<TrackItem> tracks);
         public signal void open_podcast_requested (PodcastFeed feed);
         public signal void list_actions_changed (bool has_tracks, bool has_downloadable);
+        public signal void playlist_context_requested (PlaylistInfo pl, Gtk.Widget anchor);
 
         public MinePage (PlaybackController ctrl) {
             Object (orientation: Gtk.Orientation.VERTICAL, spacing: 14);
@@ -44,6 +45,12 @@ namespace Muziko {
 
             tabs_bar = new ChipsBar (true);
             tabs_bar.item_selected.connect (on_chip_clicked);
+            tabs_bar.item_secondary_clicked.connect ((id, anchor) => {
+                if (!id.has_prefix ("pl:")) return;
+                var pid = id.substring (3);
+                var pls = controller.user_store.playlists;
+                for (int i = 0; i < pls.length; i++) if (pls[i].id == pid) { playlist_context_requested (pls[i], anchor); return; }
+            });
             append (tabs_bar);
 
             var card = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
@@ -161,6 +168,7 @@ namespace Muziko {
         }
 
         public void refresh () {
+            if (mode == "pl" && active_playlist () == null) { mode = "fav"; active_playlist_id = ""; }
             bool has_pod = controller.user_store.podcast_subs.length + controller.user_store.podcast_fav_episodes.length > 0;
             if ((mode == "podcast" && (!podcast_enabled || !has_pod)) ||
                 (mode == "radio" && (!radio_enabled || controller.user_store.radio_subs.length == 0))) {

@@ -283,6 +283,7 @@ namespace Muziko {
 
             mine_page.download_tracks_requested.connect (start_batch_download);
             mine_page.open_podcast_requested.connect ((feed) => podcast_page.open_feed (feed, true));
+            mine_page.playlist_context_requested.connect ((pl, anchor) => show_playlist_menu (anchor, pl));
             podcast_page.open_queue_requested.connect (() => open_now_playing (true));
             mine_page.list_actions_changed.connect ((has_t, has_dl) => {
                 if (active_tab == "mine") rebuild_header_actions ();
@@ -684,24 +685,8 @@ namespace Muziko {
                 btn_pl.add_css_class ("mz-btn-soft");
                 btn_pl.clicked.connect (() => {
                     var pl = mine_page.active_playlist ();
-                    if (pl == null) {
-                        PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_playlist (pl_id));
-                        return;
-                    }
-                    var pop = new Gtk.Popover ();
-                    pop.set_parent (btn_pl);
-                    var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
-                    box.margin_top = 6; box.margin_bottom = 6; box.margin_start = 6; box.margin_end = 6;
-                    var b_new = TrackRow.make_menu_btn ("新建歌单", false, "mz-playlist-add-symbolic");
-                    b_new.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_playlist (pl_id)); });
-                    var b_ren = TrackRow.make_menu_btn ("重新命名", false, "document-edit-symbolic");
-                    b_ren.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_rename (this, controller, pl); });
-                    var b_del = TrackRow.make_menu_btn ("删除歌单", true, "mz-trash-symbolic");
-                    b_del.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_delete (this, controller, pl); });
-                    box.append (b_new); box.append (b_ren); box.append (b_del);
-                    pop.child = box;
-                    pop.closed.connect (() => pop.unparent ());
-                    pop.popup ();
+                    if (pl == null) PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_playlist (pl_id));
+                    else show_playlist_menu (btn_pl, pl);
                 });
                 header_actions.append (btn_pl);
 
@@ -710,6 +695,34 @@ namespace Muziko {
                 btn_settings.clicked.connect (open_about_dialog);
                 header_actions.append (btn_settings);
             }
+        }
+
+        private void show_playlist_menu (Gtk.Widget anchor, PlaylistInfo pl) {
+            var pop = new Gtk.Popover ();
+            pop.set_parent (anchor);
+            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
+            box.margin_top = 6; box.margin_bottom = 6; box.margin_start = 6; box.margin_end = 6;
+            var b_new = TrackRow.make_menu_btn ("新建歌单", false, "mz-playlist-add-symbolic");
+            b_new.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_playlist (pl_id)); });
+            var b_ren = TrackRow.make_menu_btn ("重新命名", false, "document-edit-symbolic");
+            b_ren.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_rename (this, controller, pl); });
+            box.append (b_new); box.append (b_ren);
+            var pls = controller.user_store.playlists;
+            int idx = -1;
+            for (int i = 0; i < pls.length; i++) if (pls[i].id == pl.id) { idx = i; break; }
+            if (pls.length > 1 && idx >= 0) {
+                box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+                if (idx > 0) { var b = TrackRow.make_menu_btn ("向前移动", false, "go-previous-symbolic"); b.clicked.connect (() => { pop.popdown (); if (pop.get_parent () != null) pop.unparent (); if (controller.user_store.move_playlist (pl.id, idx - 1)) controller.personal_updated (); }); box.append (b); }
+                if (idx < pls.length - 1) { var b = TrackRow.make_menu_btn ("向后移动", false, "go-next-symbolic"); b.clicked.connect (() => { pop.popdown (); if (pop.get_parent () != null) pop.unparent (); if (controller.user_store.move_playlist (pl.id, idx + 1)) controller.personal_updated (); }); box.append (b); }
+                if (pls.length >= 5 && idx > 1) { var b = TrackRow.make_menu_btn ("移到最前", false, "go-first-symbolic"); b.clicked.connect (() => { pop.popdown (); if (pop.get_parent () != null) pop.unparent (); if (controller.user_store.move_playlist (pl.id, 0)) controller.personal_updated (); }); box.append (b); }
+            }
+            box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+            var b_del = TrackRow.make_menu_btn ("删除歌单", true, "mz-trash-symbolic");
+            b_del.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_delete (this, controller, pl); });
+            box.append (b_del);
+            pop.child = box;
+            pop.closed.connect (() => { if (pop.get_parent () != null) pop.unparent (); });
+            pop.popup ();
         }
 
         private void trigger_play_or_fallback () {
