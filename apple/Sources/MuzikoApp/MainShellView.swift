@@ -857,6 +857,7 @@ struct MainShellView: View {
                                 .muzikoTabScrollMemory(selectedTab: nil, isHeaderScrolled: $isHeaderScrolled)
                         }
                     }
+                    .ignoresSafeArea(.keyboard)
                 } label: {
                     Label {
                         Text(tab.title)
@@ -879,6 +880,7 @@ struct MainShellView: View {
                 }
             )
         }
+        .ignoresSafeArea(.keyboard)
         .onValueChange(of: selectedTab) { _ in dismissKeyboard() }
     }
     #endif
@@ -935,6 +937,9 @@ struct MainShellView: View {
                 }
             }
         }
+        #if os(iOS)
+        .ignoresSafeArea(.keyboard)
+        #endif
     }
 
     private func shellScrollContent(tab: MuzikoTab, winW: CGFloat, winH: CGFloat, m: (popMaxH: CGFloat, colCount: Int, isCompact: Bool, hPad: CGFloat), bottomPad: CGFloat, sharedScroll: Bool) -> some View {
