@@ -117,6 +117,7 @@ class MainWindow {
   void open_podcast_country_menu(POINT screen_pt);
   void open_podcast_board_menu(POINT screen_pt);
   void open_radio_country_menu(POINT screen_pt);
+  void show_playlist_menu(const std::string& pl_id, POINT screen_pt);
   void start_batch_download(std::vector<TrackItem> tracks);
 
   void setup_tray();

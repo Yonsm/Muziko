@@ -196,6 +196,12 @@ void UserStore::rename_playlist(const std::string& id, const std::string& new_na
   if (ok) apply_from_root(res);
 }
 
+void UserStore::move_playlist(const std::string& id, int index) {
+  bool ok = false;
+  json::Value res = invoke_store("store_mutate", {{"action", "move_playlist"}, {"id", id}, {"index", index}}, ok);
+  if (ok) apply_from_root(res);
+}
+
 void UserStore::delete_playlist(const std::string& id) {
   bool ok = false;
   json::Value res = invoke_store("store_mutate", {{"action", "delete_playlist"}, {"id", id}}, ok);

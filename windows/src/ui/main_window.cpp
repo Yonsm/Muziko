@@ -41,8 +41,6 @@ constexpr WORD kCmdExportBackup = 5204;
 constexpr WORD kCmdImportBackup = 5205;
 constexpr WORD kCmdAbout = 5206;
 constexpr WORD kCmdNewPlaylist = 5208;
-constexpr WORD kCmdRenamePlaylist = 5209;
-constexpr WORD kCmdDeletePlaylist = 5210;
 constexpr WORD kCmdClearPersonal = 5213;
 constexpr WORD kCmdClearSearchHist = 5214;
 constexpr WORD kCmdToggleProxy = 5215;
@@ -1383,17 +1381,10 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
       if (active_playlist_id_.empty()) {
         on_command(kCmdNewPlaylist);
       } else {
-        HMENU menu = CreatePopupMenu();
-        AppendMenuW(menu, MF_STRING, kCmdNewPlaylist, L"新建歌单");
-        AppendMenuW(menu, MF_STRING, kCmdRenamePlaylist, L"重新命名");
-        AppendMenuW(menu, MF_STRING, kCmdDeletePlaylist, L"删除歌单");
         POINT pt{static_cast<LONG>((sec_right - 64.0f) * d2d_.dpi() / 96.0f),
                  static_cast<LONG>(46.0f * d2d_.dpi() / 96.0f)};
         ClientToScreen(hwnd_, &pt);
-        SetForegroundWindow(hwnd_);
-        int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
-        DestroyMenu(menu);
-        if (cmd > 0) on_command(static_cast<WORD>(cmd));
+        show_playlist_menu(active_playlist_id_, pt);
       }
       return;
     }
@@ -1662,6 +1653,18 @@ void MainWindow::show_track_info(const TrackItem& t) {
 
 void MainWindow::on_rbutton_up(float dip_x, float dip_y) {
   if (overlay_ == OverlayMode::Lyrics) return;
+  if (overlay_ == OverlayMode::None && active_tab_ == MainTab::Mine && dip_y >= 54.0f && dip_y <= 82.0f && dip_x >= 18.0f && dip_x <= d2d_.dip_width() - 18.0f) {
+    const auto& chips = get_chips();
+    int hit = hit_test_chip(chips, chip_scroll_x_, dip_x);
+    if (hit >= 0 && chips.size() >= user_store_.playlists.size()) {
+      size_t base = chips.size() - user_store_.playlists.size();
+      if (static_cast<size_t>(hit) >= base) {
+        POINT pt{}; GetCursorPos(&pt);
+        show_playlist_menu(user_store_.playlists[static_cast<size_t>(hit) - base].id, pt);
+      }
+    }
+    return;
+  }
   auto lhit = list_.hit_test(dip_x, dip_y);
   if (lhit.index < 0 || lhit.index >= static_cast<int>(list_.items().size())) return;
   const TrackItem t = list_.items()[static_cast<size_t>(lhit.index)];
@@ -2608,6 +2611,46 @@ void MainWindow::open_radio_country_menu(POINT screen_pt) {
   DestroyMenu(menu);
 }
 
+void MainWindow::show_playlist_menu(const std::string& pl_id, POINT screen_pt) {
+  const auto& pls = user_store_.playlists;
+  int idx = -1;
+  for (int i = 0; i < static_cast<int>(pls.size()); ++i) if (pls[static_cast<size_t>(i)].id == pl_id) { idx = i; break; }
+  if (idx < 0) return;
+  std::string pl_name = pls[static_cast<size_t>(idx)].name;
+  HMENU menu = CreatePopupMenu();
+  AppendMenuW(menu, MF_STRING, 1, L"新建歌单");
+  AppendMenuW(menu, MF_STRING, 2, L"重新命名");
+  if (pls.size() > 1) {
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    if (idx > 0) AppendMenuW(menu, MF_STRING, 3, L"向前移动");
+    if (idx < static_cast<int>(pls.size()) - 1) AppendMenuW(menu, MF_STRING, 4, L"向后移动");
+    if (pls.size() >= 5 && idx > 1) AppendMenuW(menu, MF_STRING, 5, L"移到最前");
+  }
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu, MF_STRING, 6, L"删除歌单");
+  SetForegroundWindow(hwnd_);
+  int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen_pt.x, screen_pt.y, 0, hwnd_, nullptr);
+  DestroyMenu(menu);
+  if (cmd == 1) {
+    on_command(kCmdNewPlaylist);
+  } else if (cmd == 2) {
+    std::string new_name;
+    if (dialogs::prompt_text(hwnd_, L"重命名歌单", L"", pl_name, false, new_name, false, L"新歌单名称") && !new_name.empty()) {
+      user_store_.rename_playlist(pl_id, new_name);
+      invalidate();
+      show_toast("歌单已重命名", false);
+    }
+  } else if (cmd == 3 || cmd == 4 || cmd == 5) {
+    user_store_.move_playlist(pl_id, cmd == 5 ? 0 : idx + (cmd == 3 ? -1 : 1));
+    if (cmd == 5) chip_scroll_x_ = 0.0f;
+    invalidate();
+  } else if (cmd == 6 && dialogs::confirm_action(hwnd_, L"删除歌单", L"确定删除歌单「" + utf8_to_wide(pl_name) + L"」？")) {
+    user_store_.delete_playlist(pl_id);
+    if (active_playlist_id_ == pl_id) show_mine_sub(MineSubTab::Favorites); else invalidate();
+    show_toast("歌单已删除", false);
+  }
+}
+
 
 
 void MainWindow::on_command(WORD id) {
@@ -2843,29 +2886,7 @@ void MainWindow::on_command(WORD id) {
       }
       break;
     }
-    case kCmdRenamePlaylist: {
-      if (active_playlist_id_.empty()) break;
-      std::string cur_name;
-      for (const auto& pl : user_store_.playlists) {
-        if (pl.id == active_playlist_id_) { cur_name = pl.name; break; }
-      }
-      std::string new_name;
-      if (dialogs::prompt_text(hwnd_, L"重命名歌单", L"", cur_name, false, new_name, false, L"新歌单名称") &&
-          !new_name.empty()) {
-        user_store_.rename_playlist(active_playlist_id_, new_name);
-        load_mine();
-        show_toast("歌单已重命名", false);
-      }
-      break;
-    }
-    case kCmdDeletePlaylist:
-      if (!active_playlist_id_.empty() &&
-          dialogs::confirm_action(hwnd_, L"删除歌单", L"确定删除当前自建歌单？")) {
-        user_store_.delete_playlist(active_playlist_id_);
-        show_mine_sub(MineSubTab::Favorites);
-        show_toast("歌单已删除", false);
-      }
-      break;
+
     default:
       if (!summary_.read_only) {
         auto vip_sources = summary_.vip_sources();

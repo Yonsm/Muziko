@@ -72,6 +72,7 @@ class UserStore {
 
   std::string create_playlist(const std::string& name);
   void rename_playlist(const std::string& id, const std::string& new_name);
+  void move_playlist(const std::string& id, int index);
   void delete_playlist(const std::string& id);
   void add_to_playlist(const std::string& id, const TrackItem& track);
   void remove_from_playlist(const std::string& id, const std::string& track_key);
