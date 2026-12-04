@@ -653,9 +653,10 @@ namespace Muziko {
         }
 
         private void sync_state () {
-            btn_play.icon_name = (controller.is_playing || controller.is_buffering)
-                ? "mz-pause-symbolic"
-                : "mz-play-symbolic";
+            bool playing = controller.is_playing || controller.is_buffering;
+            btn_play.icon_name = playing ? "mz-pause-symbolic" : "mz-play-symbolic";
+            if (playing) big_cover.remove_css_class ("paused");
+            else big_cover.add_css_class ("paused");
 
             var cur = controller.current_track ();
             bool is_radio = cur != null && cur.kind == "radio";
