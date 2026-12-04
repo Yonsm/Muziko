@@ -329,14 +329,17 @@ struct MuzikoApp: App {
         Binding(get: { showMenuBar }, set: { showMenuBar = $0; DeviceConfig.shared.showMenuBar = $0 })
     }
     private static let menuBarIcon: NSImage = {
-        let img = NSImage(size: NSSize(width: 20, height: 20), flipped: true) { rect in
-            NSColor.black.setFill()
-            if let ctx = NSGraphicsContext.current?.cgContext {
-                ctx.addPath(MuzikoBrandGlyph.path(in: rect).cgPath); ctx.fillPath()
-            }
-            return true
+        let pt = 20, px = pt * 2
+        let img = NSImage(size: NSSize(width: pt, height: pt))
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return img }
+        rep.size = NSSize(width: pt, height: pt)
+        if let cg = NSGraphicsContext(bitmapImageRep: rep)?.cgContext {
+            cg.translateBy(x: 0, y: CGFloat(pt)); cg.scaleBy(x: 1, y: -1)
+            cg.setFillColor(CGColor(gray: 0, alpha: 1))
+            cg.addPath(MuzikoBrandGlyph.path(in: CGRect(x: 0, y: 0, width: pt, height: pt)).cgPath)
+            cg.fillPath()
         }
-        img.isTemplate = true
+        img.addRepresentation(rep); img.isTemplate = true
         return img
     }()
     #endif
@@ -403,6 +406,7 @@ struct MuzikoApp: App {
             MuzikoMenuBarContent(player: state.player)
         } label: {
             Image(nsImage: Self.menuBarIcon)
+                .renderingMode(.template)
                 .accessibilityLabel(tr("众乐乐", "Muziko"))
         }
 
