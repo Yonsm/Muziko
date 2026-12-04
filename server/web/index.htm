@@ -226,21 +226,11 @@
   :is(.tab-btn, .t-btn, .np-tool-btn).active .ico:not(.ico-fill) { stroke-width: 2.05; }
 
   header {
-    position: sticky;
-    top: 0;
-    z-index: 20;
     overflow-x: clip;
     padding-top: var(--safe-t);
-    background: transparent;
-    border-bottom: 1px solid transparent;
-    transition: background-color 0.22s ease, border-color 0.22s ease;
-  }
-  header.scrolled {
-    background: var(--bg);
-    border-bottom-color: var(--line);
   }
   header.is-loading::after {
-    content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: 38%;
+    content: ''; position: fixed; left: 0; top: var(--safe-t); z-index: 30; height: 2px; width: 38%;
     background: linear-gradient(90deg, transparent, var(--accent), transparent);
     animation: loadBar 1.15s ease-in-out infinite; pointer-events: none;
   }
@@ -614,8 +604,8 @@
   .skel-line { height: 12px; border-radius: 6px; width: 58%; }
   .skel-line.sm { height: 10px; width: 34%; opacity: 0.72; }
   @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  .load-hint, .dl-bar { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 6; max-width: calc(100% - 20px); display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); color: var(--text-2); font-size: 12.5px; white-space: nowrap; transition: opacity 0.18s ease; }
-  .dl-bar { z-index: 7; gap: 8px; padding: 5px 8px 5px 12px; background: var(--card); border: 1px solid var(--line-strong); color: var(--text); font-weight: 500; overflow: hidden; }
+  .load-hint, .dl-bar { position: fixed; top: calc(var(--safe-t) + 12px); left: 50%; transform: translateX(-50%); z-index: 30; max-width: calc(100% - 20px); display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); color: var(--text-2); font-size: 12.5px; white-space: nowrap; transition: opacity 0.18s ease; }
+  .dl-bar { z-index: 31; gap: 8px; padding: 5px 8px 5px 12px; background: var(--card); border: 1px solid var(--line-strong); color: var(--text); font-weight: 500; overflow: hidden; }
   .dl-bar::after { content: ''; position: absolute; left: 0; bottom: 0; width: 100%; height: 2.5px; background: var(--accent); transform-origin: left; transform: scaleX(var(--dl-pct, 0.06)); transition: transform 0.22s var(--ease); pointer-events: none; }
   .dl-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: dlSpin 0.75s linear infinite; flex-shrink: 0; }
   @keyframes dlSpin { to { transform: rotate(360deg); } }
@@ -1308,7 +1298,6 @@
   .np-tool-btn:disabled { opacity: 0.38; cursor: not-allowed; }
   .np-tool-btn.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
   @supports (background: color-mix(in srgb, #000 50%, transparent)) {
-    header.scrolled { background: color-mix(in srgb, var(--bg) 92%, transparent); }
     @media (max-width: 719.98px) { .float-player, .tabbar { background: color-mix(in srgb, var(--card) 92%, transparent); } }
     @media (min-width: 720px) { .dock { background: color-mix(in srgb, var(--card) 92%, transparent); } }
     .btn-secondary.active, .np-tool-btn.active { border-color: color-mix(in srgb, var(--accent) 32%, transparent); }
@@ -2655,22 +2644,13 @@
   }
 
   const hdrEl = document.querySelector('header');
-  const syncHeaderScroll = () => { if (hdrEl) hdrEl.classList.toggle('scrolled', window.scrollY > 4); };
-  window.addEventListener('scroll', syncHeaderScroll, { passive: true });
-  syncHeaderScroll();
-
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   const tabScroll = {};
   function switchTab(tabName, persist = true) {
     closeRegionPopover();
     const prevTab = state.activeTab, sameTab = prevTab === tabName;
     if (sameTab) {
-      if (!persist) return;
-      if (window.scrollY > 4) {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        return;
-      }
-      refreshCurrentTab();
+      if (persist && window.scrollY > 4) window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (prevTab) tabScroll[prevTab] = window.scrollY;
