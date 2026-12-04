@@ -1884,9 +1884,7 @@ void MainWindow::switch_tab(MainTab tab) {
       list_.scroll_to_top();
       tab_scroll_y_[static_cast<size_t>(tab)] = 0.0f;
       invalidate(false);
-      return;
     }
-    refresh_current_tab();
     return;
   }
   tab_queries_[static_cast<size_t>(active_tab_)] = search_query_;
