@@ -298,13 +298,15 @@ class PlayerActivity : Activity() {
         rowPos: Int,
         totalCount: Int,
         createCell: () -> LinearLayout,
+        rowOffset: Int = 0,
+        idxOffset: Int = 0,
         bindCell: (LinearLayout, Int) -> Unit
     ): View {
         if (listCols == 1) {
             val cell = (convertView as? LinearLayout)?.takeIf { it.getTag(R_GRID_TAG) == null }
                 ?: createCell().also(::attachCellInteraction)
-            cell.setTag(R_GRID_IDX_TAG, rowPos)
-            cell.setTag(R_GRID_ROW_TAG, rowPos)
+            cell.setTag(R_GRID_IDX_TAG, idxOffset + rowPos)
+            cell.setTag(R_GRID_ROW_TAG, rowOffset + rowPos)
             cell.setTag(R_GRID_COL_TAG, 0)
             cell.isFocusable = true
             bindCell(cell, rowPos)
@@ -323,8 +325,8 @@ class PlayerActivity : Activity() {
             val cell = container.getChildAt(c) as LinearLayout
             val idx = rowPos * cols + c
             if (idx < totalCount) {
-                cell.setTag(R_GRID_IDX_TAG, idx)
-                cell.setTag(R_GRID_ROW_TAG, rowPos)
+                cell.setTag(R_GRID_IDX_TAG, idxOffset + idx)
+                cell.setTag(R_GRID_ROW_TAG, rowOffset + rowPos)
                 cell.setTag(R_GRID_COL_TAG, c)
                 cell.isFocusable = true
                 cell.visibility = View.VISIBLE
@@ -366,7 +368,7 @@ class PlayerActivity : Activity() {
                 }
             } else {
                 val eps = favEpisodes()
-                wrapGridRow(convertView, position - fRows, eps.size, ::createTrackRowView) { cell, idx ->
+                wrapGridRow(convertView, position - fRows, eps.size, ::createTrackRowView, rowOffset = fRows, idxOffset = displayedPodcastFeeds.size) { cell, idx ->
                     bindTrackRow(cell, eps[idx], idx)
                 }
             }
@@ -6000,24 +6002,27 @@ class PlayerActivity : Activity() {
             restoreListFocusPending = false
             val cols = activeListCols().coerceAtLeast(1)
             val idx = lastFocusedListPos.coerceAtLeast(0)
-            val rowPos = idx / cols
-            val colIdx = idx % cols
+            val (rowPos, colIdx) = if (showingPodcastChannelList && idx >= displayedPodcastFeeds.size) {
+                val epIdx = idx - displayedPodcastFeeds.size
+                ((displayedPodcastFeeds.size + cols - 1) / cols + epIdx / cols) to (epIdx % cols)
+            } else (idx / cols) to (idx % cols)
             trackListView.post { if (isUiAlive()) focusListCell(rowPos, colIdx, movingDown = true) }
         }
     }
 
     /** 列表项上下文操作菜单（遥控器长按确认键或按 MENU 键打开，补齐行内小按钮功能）。 */
     private fun showTrackContextMenu(anchor: View, dataIdx: Int, queuePos: Int = -1) {
-        if (queuePos < 0 && showingPodcastChannelList) {
+        if (queuePos < 0 && showingPodcastChannelList && dataIdx < displayedPodcastFeeds.size) {
             val feed = displayedPodcastFeeds.getOrNull(dataIdx) ?: return
             showPodcastFeedContextMenu(anchor, feed, dataIdx)
             return
         }
+        val trackIdx = if (queuePos < 0 && showingPodcastChannelList) dataIdx - displayedPodcastFeeds.size else dataIdx
         val eng = playerService?.engine
         val item = if (queuePos >= 0) eng?.queue?.getOrNull(queuePos) else when {
             activeTab == "library" -> localTracks.toList()
             else -> displayedTracks
-        }.getOrNull(dataIdx)
+        }.getOrNull(trackIdx)
         item ?: return
         val fav = isTrackFavorited(item)
         val favLabel = if (item.kind == "radio") tr("收藏电台", "Favorite") else tr("加入收藏", "Favorite")
@@ -6252,12 +6257,13 @@ class PlayerActivity : Activity() {
 
     private fun onDataItemClick(idx: Int) {
         lastFocusedListPos = idx
-        if (showingPodcastChannelList) {
+        if (showingPodcastChannelList && idx < displayedPodcastFeeds.size) {
             val feed = displayedPodcastFeeds.getOrNull(idx) ?: return
             enterPodcastChannel(feed, openQueue = true)
         } else {
+            val trackIdx = if (showingPodcastChannelList) idx - displayedPodcastFeeds.size else idx
             val list = if (activeTab == "library") localTracks.toList() else displayedTracks
-            val item = list.getOrNull(idx)
+            val item = list.getOrNull(trackIdx)
             val eng = playerService?.engine
             if (item != null && eng?.currentTrack?.key == item.key) {
                 if (eng.isPlaying || eng.isBuffering) openNowPlaying(initialPanel = 0) else eng.resume()
@@ -6276,7 +6282,7 @@ class PlayerActivity : Activity() {
                         val resumeSec = progressMap[item.key] ?: 0.0
                         eng?.playInsertNext(item, if (resumeSec > 5.0) (resumeSec * 1000).toInt() else 0)
                     }
-                    else -> playTracks(list, idx)
+                    else -> playTracks(list, trackIdx)
                 }
             }
         }
