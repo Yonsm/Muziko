@@ -7,6 +7,13 @@ import AppKit
 import UIKit
 #endif
 
+@MainActor
+func dismissMuzikoKeyboard() {
+    #if os(iOS)
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    #endif
+}
+
 // MARK: - Web-Style Track Row (matches Web .row inside .list.grid-2: ♡ + ▶/bars ⋯)
 
 struct WebStyleTrackRow: View {
@@ -131,6 +138,7 @@ struct WebStyleTrackRow: View {
         )
         .contentShape(Rectangle())
         .onTapGesture {
+            dismissMuzikoKeyboard()
             if isActive {
                 if player.isPlayingOrLoading {
                     state.openNowPlaying()
@@ -515,6 +523,7 @@ struct ShellChipButton: View {
 
     var body: some View {
         Button {
+            dismissMuzikoKeyboard()
             chipsScroll?.ensureVisible(chipFrame, animated: true)
             action()
         } label: {

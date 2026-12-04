@@ -948,10 +948,13 @@ struct MainShellView: View {
             .padding(.top, 8)
             #endif
             .padding(.bottom, bottomPad)
+            #if os(iOS)
+            .background(Color.clear.contentShape(Rectangle()).onTapGesture { dismissKeyboard() })
+            #endif
             .id("__top__")
         }
         #if os(iOS)
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)
         .refreshable { await refreshCurrentTabAsync() }
         #endif
         .scrollIndicators(.automatic)
@@ -1060,11 +1063,7 @@ struct MainShellView: View {
         }
     }
 
-    func dismissKeyboard() {
-        #if os(iOS)
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        #endif
-    }
+    func dismissKeyboard() { dismissMuzikoKeyboard() }
 
     // MARK: - File Panels & Backup
 
