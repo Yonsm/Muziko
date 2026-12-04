@@ -655,6 +655,16 @@ class PlayerActivity : Activity() {
      * 1) 修复 ListView 单/多列跨行滚屏与悬浮顶栏/底栏遮挡；
      * 2) 明确 L1 顶栏 ↔ L2 搜索/胶囊 ↔ L3 列表/空态 ↔ L4 统一底部 Dock 的跨区出口。
      */
+    private val searchBarRect = android.graphics.Rect()
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.action == MotionEvent.ACTION_DOWN && searchEt.hasFocus()) {
+            searchBarBox.getGlobalVisibleRect(searchBarRect)
+            if (!searchBarRect.contains(ev.rawX.toInt(), ev.rawY.toInt())) hideKeyboard()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         val code = event.keyCode
