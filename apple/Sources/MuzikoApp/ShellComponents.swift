@@ -478,12 +478,126 @@ struct MacOSVScrollObserver: NSViewRepresentable {
 
 #endif
 
+private let shellChipsCoordSpace = "MuzikoShellHScrollChips"
+
+extension EnvironmentValues {
+    @Entry var shellChipsScroll: ShellChipsScrollController? = nil
+}
+
+@MainActor
+final class ShellChipsScrollController {
+    #if os(macOS)
+    typealias NativeScrollView = NSScrollView
+    #else
+    typealias NativeScrollView = UIScrollView
+    #endif
+
+    weak var scrollView: NativeScrollView?
+    private var pendingRect: CGRect?
+
+    func attach(_ sv: NativeScrollView) {
+        scrollView = sv
+        DispatchQueue.main.async { [weak self] in self?.flushIfNeeded() }
+    }
+
+    func flushIfNeeded() {
+        guard let rect = pendingRect else { return }
+        pendingRect = nil
+        ensureVisible(rect, animated: false)
+    }
+
+    func ensureVisible(_ rect: CGRect, animated: Bool = true) {
+        guard rect.width > 0 else { return }
+        guard let sv = scrollView, let m = metrics(sv) else { pendingRect = rect; return }
+        guard m.maxX - m.minX > 1 else { return }
+        let next = rect.minX - m.pad < m.curX ? max(m.minX, rect.minX - m.pad)
+            : (rect.maxX + m.pad > m.curX + m.vw ? min(m.maxX, rect.maxX + m.pad - m.vw) : m.curX)
+        guard abs(next - m.curX) > 0.5 else { return }
+        scrollToX(sv, next, animated: animated)
+    }
+
+    #if os(macOS)
+    func scrollBy(_ delta: CGFloat) {
+        guard let sv = scrollView, let m = metrics(sv) else { return }
+        scrollToX(sv, min(m.maxX, max(m.minX, m.curX + delta)), animated: true)
+    }
+
+    private func metrics(_ sv: NSScrollView) -> (curX: CGFloat, vw: CGFloat, minX: CGFloat, maxX: CGFloat, pad: CGFloat)? {
+        guard let doc = sv.documentView, doc.frame.width > 0, sv.contentView.bounds.width > 0 else { return nil }
+        let vw = sv.contentView.bounds.width
+        return (sv.contentView.bounds.origin.x, vw, 0, max(0, doc.frame.width - vw), 40)
+    }
+
+    private func scrollToX(_ sv: NSScrollView, _ x: CGFloat, animated: Bool) {
+        let origin = NSPoint(x: x, y: sv.contentView.bounds.origin.y)
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.2
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                sv.contentView.animator().setBoundsOrigin(origin)
+            }
+        } else {
+            sv.contentView.setBoundsOrigin(origin)
+        }
+        sv.reflectScrolledClipView(sv.contentView)
+    }
+    #else
+    private func metrics(_ sv: UIScrollView) -> (curX: CGFloat, vw: CGFloat, minX: CGFloat, maxX: CGFloat, pad: CGFloat)? {
+        guard sv.bounds.width > 0, sv.contentSize.width > 0 else { return nil }
+        let vw = sv.bounds.width, minX = -sv.adjustedContentInset.left
+        return (sv.contentOffset.x, vw, minX, max(minX, sv.contentSize.width - vw + sv.adjustedContentInset.right), 28)
+    }
+
+    private func scrollToX(_ sv: UIScrollView, _ x: CGFloat, animated: Bool) {
+        sv.setContentOffset(CGPoint(x: x, y: sv.contentOffset.y), animated: animated)
+    }
+    #endif
+}
+
+struct ShellChipButton: View {
+    let title: String
+    let active: Bool
+    let pal: WebPalette
+    let action: () -> Void
+    @Environment(\.shellChipsScroll) private var chipsScroll
+    @State private var chipFrame: CGRect = .zero
+
+    var body: some View {
+        Button {
+            chipsScroll?.ensureVisible(chipFrame, animated: true)
+            action()
+        } label: {
+            Text(title)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
+                .padding(.horizontal, 18)
+                .frame(height: 40)
+                .background(active ? pal.chipActiveBg : pal.card, in: Capsule())
+                .overlay(Capsule().stroke(active ? Color.clear : pal.line, lineWidth: 1))
+                .shadow(color: active ? .clear : pal.shadowColor, radius: 5, y: 1)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.muzikoPlain)
+        .background(GeometryReader { geo in
+            let f = geo.frame(in: .named(shellChipsCoordSpace))
+            Color.clear
+                .onAppear { chipFrame = f; if active { chipsScroll?.ensureVisible(f, animated: true) } }
+                .onValueChange(of: f) { next in
+                    let prev = chipFrame; chipFrame = next
+                    if active && (prev.width == 0 || abs(next.minX - prev.minX) > 20) {
+                        chipsScroll?.ensureVisible(next, animated: prev.width > 0)
+                    }
+                }
+        })
+        .onValueChange(of: active) { if $0 { chipsScroll?.ensureVisible(chipFrame, animated: true) } }
+    }
+}
+
 struct ShellHScrollChips<Content: View>: View {
     let pal: WebPalette
-    var scrollTarget: String? = nil
     @ViewBuilder let content: () -> Content
+    @State private var scrollController = ShellChipsScrollController()
     #if os(macOS)
-    @State private var scrollViewRef: NSScrollView? = nil
     @State private var isHovered: Bool = false
     #endif
     @State private var canLeft: Bool = false
@@ -503,59 +617,52 @@ struct ShellHScrollChips<Content: View>: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ZStack {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) { content() }
-                        .padding(.vertical, 2)
-                        #if os(macOS)
-                        .background(MacOSHWheelBridge(scrollViewRef: $scrollViewRef, canLeft: $canLeft, canRight: $canRight))
-                        #endif
-                }
-                .scrollIndicators(.never)
-                #if os(macOS)
-                .mask(edgeFadeMask)
-                #else
-                .modifier(IOSChipsEdgeFadeModifier(canLeft: $canLeft, canRight: $canRight, mask: edgeFadeMask))
-                #endif
-
-                #if os(macOS)
-                let showLeft = isHovered && canLeft
-                let showRight = isHovered && canRight
-                HStack {
-                    arrowBtn("chevron.left", delta: -220)
-                        .opacity(showLeft ? 1 : 0)
-                        .allowsHitTesting(showLeft)
-                        .accessibilityHidden(!showLeft)
-                    Spacer()
-                    arrowBtn("chevron.right", delta: 220)
-                        .opacity(showRight ? 1 : 0)
-                        .allowsHitTesting(showRight)
-                        .accessibilityHidden(!showRight)
-                }
-                .animation(.easeOut(duration: 0.15), value: (showLeft ? 1 : 0) | (showRight ? 2 : 0))
-                #endif
+        ZStack {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) { content() }
+                    .padding(.vertical, 2)
+                    .coordinateSpace(name: shellChipsCoordSpace)
+                    .environment(\.shellChipsScroll, scrollController)
+                    #if os(macOS)
+                    .background(MacOSHWheelBridge(controller: scrollController, canLeft: $canLeft, canRight: $canRight))
+                    #elseif os(iOS)
+                    .background(IOSHScrollBridge(controller: scrollController))
+                    #endif
             }
+            .scrollIndicators(.never)
             #if os(macOS)
-            .onHover { isHovered = $0 }
+            .mask(edgeFadeMask)
+            #else
+            .modifier(IOSChipsEdgeFadeModifier(canLeft: $canLeft, canRight: $canRight, mask: edgeFadeMask))
             #endif
-            .frame(minHeight: 42)
-            .onAppear { if let id = scrollTarget { DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) } } }
-            .onValueChange(of: scrollTarget) { id in if let id { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) } } }
+
+            #if os(macOS)
+            let showLeft = isHovered && canLeft
+            let showRight = isHovered && canRight
+            HStack {
+                arrowBtn("chevron.left", delta: -220)
+                    .opacity(showLeft ? 1 : 0)
+                    .allowsHitTesting(showLeft)
+                    .accessibilityHidden(!showLeft)
+                Spacer()
+                arrowBtn("chevron.right", delta: 220)
+                    .opacity(showRight ? 1 : 0)
+                    .allowsHitTesting(showRight)
+                    .accessibilityHidden(!showRight)
+            }
+            .animation(.easeOut(duration: 0.15), value: (showLeft ? 1 : 0) | (showRight ? 2 : 0))
+            #endif
         }
+        #if os(macOS)
+        .onHover { isHovered = $0 }
+        #endif
+        .frame(minHeight: 42)
     }
 
     #if os(macOS)
     private func arrowBtn(_ sym: String, delta: CGFloat) -> some View {
         MuzikoIconBtn(sym, pal: pal, size: 32, iconSize: 12, weight: .semibold, bg: pal.card, stroke: pal.lineStrong) {
-            guard let sv = scrollViewRef, let doc = sv.documentView else { return }
-            let maxX = max(0, doc.frame.width - sv.contentView.bounds.width)
-            let nextX = min(maxX, max(0, sv.contentView.bounds.origin.x + delta))
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.2
-                sv.contentView.animator().setBoundsOrigin(NSPoint(x: nextX, y: sv.contentView.bounds.origin.y))
-            }
-            sv.reflectScrolledClipView(sv.contentView)
+            scrollController.scrollBy(delta)
         }
         .shadow(color: pal.shadowColor, radius: 4, y: 1)
     }
@@ -565,7 +672,7 @@ struct ShellHScrollChips<Content: View>: View {
 #if os(macOS)
 
 struct MacOSHWheelBridge: NSViewRepresentable {
-    @Binding var scrollViewRef: NSScrollView?
+    let controller: ShellChipsScrollController
     @Binding var canLeft: Bool
     @Binding var canRight: Bool
 
@@ -643,11 +750,15 @@ struct MacOSHWheelBridge: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> NSView { NSView() }
     func updateNSView(_ view: NSView, context: Context) {
-        context.coordinator.onSync = { l, r in if canLeft != l { canLeft = l }; if canRight != r { canRight = r } }
-        guard context.coordinator.sv == nil else { return }
+        context.coordinator.onSync = { l, r in
+            if canLeft != l { canLeft = l }
+            if canRight != r { canRight = r }
+            controller.flushIfNeeded()
+        }
+        guard context.coordinator.sv == nil else { controller.flushIfNeeded(); return }
         DispatchQueue.main.async {
             if let sv = enclosingScrollView(from: view) {
-                if scrollViewRef !== sv { scrollViewRef = sv }
+                controller.attach(sv)
                 context.coordinator.attach(sv)
             }
         }
@@ -656,6 +767,23 @@ struct MacOSHWheelBridge: NSViewRepresentable {
 #endif
 
 #if os(iOS)
+private struct IOSHScrollBridge: UIViewRepresentable {
+    let controller: ShellChipsScrollController
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView(); v.isUserInteractionEnabled = false; v.backgroundColor = .clear; return v
+    }
+    func updateUIView(_ view: UIView, context: Context) {
+        guard controller.scrollView == nil else { controller.flushIfNeeded(); return }
+        DispatchQueue.main.async {
+            var cur = view.superview
+            while let s = cur {
+                if let sv = s as? UIScrollView { controller.attach(sv); break }
+                cur = s.superview
+            }
+        }
+    }
+}
+
 private struct IOSChipsEdgeFadeModifier<Mask: View>: ViewModifier {
     @Binding var canLeft: Bool
     @Binding var canRight: Bool

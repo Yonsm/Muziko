@@ -1030,18 +1030,7 @@ struct MainShellView: View {
     }
 
     func webChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
-                .padding(.horizontal, 18)
-                .frame(height: 40)
-                .background(active ? pal.chipActiveBg : pal.card, in: Capsule())
-                .overlay(Capsule().stroke(active ? Color.clear : pal.line, lineWidth: 1))
-                .shadow(color: active ? .clear : pal.shadowColor, radius: 5, y: 1)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.muzikoPlain)
+        ShellChipButton(title: title, active: active, pal: pal, action: action)
     }
 
     func listSurface<Content: View>(isLoading: Bool = false, hasContent: Bool = true, colCount: Int = 2, @ViewBuilder content: @escaping () -> Content) -> some View {

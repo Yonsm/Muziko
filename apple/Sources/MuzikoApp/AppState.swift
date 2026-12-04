@@ -24,16 +24,6 @@ public enum MineTabMode: Equatable, Sendable {
         }
     }
 
-    public var scrollID: String {
-        switch self {
-        case .history: return "hist"
-        case .favorites: return "fav"
-        case .podcast: return "podcast"
-        case .radio: return "radio"
-        case .playlist(let id): return "pl:\(id)"
-        }
-    }
-
     public var emptyMessage: String {
         switch self {
         case .favorites: return tr("暂无收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")

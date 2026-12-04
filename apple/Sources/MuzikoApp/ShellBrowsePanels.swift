@@ -135,11 +135,9 @@ extension MainShellView {
         let boards = state.filteredBoards
         let busy = state.onlineLoading || (state.isLoading && !state.isConnected)
         if state.onlineSearchMode || !boards.isEmpty || busy {
-            let target: String? = state.onlineSearchMode ? "__search__" : (state.activeBoardID.isEmpty ? nil : state.activeBoardID)
-            ShellHScrollChips(pal: pal, scrollTarget: target) {
+            ShellHScrollChips(pal: pal) {
                 if state.onlineSearchMode {
                     webChip(tr("搜索结果 · \(state.searchTracks.count)", "Results · \(state.searchTracks.count)"), active: true) {}
-                        .id("__search__")
                 }
                 if boards.isEmpty && busy && !state.onlineSearchMode {
                     chipSkeletonRow
@@ -151,7 +149,6 @@ extension MainShellView {
                             state.onlineSearchMode = false
                             Task { await state.loadBoard(board.id) }
                         }
-                        .id(board.id)
                     }
                 }
             }
@@ -356,11 +353,9 @@ extension MainShellView {
 
             let podBusy = state.podcastLoading || (state.isLoading && !state.isConnected)
             if state.podcastSearchMode || (isPodRemote && (!state.podcastBoards.isEmpty || podBusy)) {
-                let podTarget: String? = state.podcastSearchMode ? "__search__" : state.activePodcastGenre
-                ShellHScrollChips(pal: pal, scrollTarget: podTarget) {
+                ShellHScrollChips(pal: pal) {
                     if state.podcastSearchMode {
                         webChip(tr("搜索结果 · \(state.podcastSearchResults.count)", "Results · \(state.podcastSearchResults.count)"), active: true) {}
-                            .id("__search__")
                     }
                     if isPodRemote {
                         if state.podcastBoards.isEmpty && podBusy && !state.podcastSearchMode {
@@ -372,23 +367,20 @@ extension MainShellView {
                                     guard !active || state.podcastFeeds.isEmpty || state.podcastError != nil else { return }
                                     Task { await state.loadPodcastBoard(genre: board.id, autoLoadFirst: false) }
                                 }
-                                .id(board.id)
                             }
                         }
                     }
                 }
             } else if !isPodRemote && presetCats.count >= 2 {
-                ShellHScrollChips(pal: pal, scrollTarget: podcastPresetCat.isEmpty ? "__all__" : podcastPresetCat) {
+                ShellHScrollChips(pal: pal) {
                     webChip(tr("全部 (\(state.podcastFeeds.count))", "All (\(state.podcastFeeds.count))"), active: podcastPresetCat.isEmpty) {
                         podcastPresetCat = ""
                     }
-                    .id("__all__")
                     ForEach(presetCats, id: \.self) { cat in
                         let count = state.podcastFeeds.filter { $0.category == cat }.count
                         webChip("\(cat) (\(count))", active: podcastPresetCat == cat) {
                             podcastPresetCat = cat
                         }
-                        .id(cat)
                     }
                 }
                 .transition(.opacity)
@@ -576,11 +568,9 @@ extension MainShellView {
             let isRadioRemote = state.features.feedIsRemote(kind: "radio", id: state.radioSource)
             let radioBusy = state.radioLoading || (state.isLoading && !state.isConnected)
             if state.radioSearchMode || (isRadioRemote && (!state.radioBoards.isEmpty || radioBusy)) || (!isRadioRemote && !state.radios.isEmpty) {
-                let radioTarget: String? = state.radioSearchMode ? "__search__" : (isRadioRemote ? state.activeRadioBoard : (radioCategory.isEmpty ? "__all__" : radioCategory))
-                ShellHScrollChips(pal: pal, scrollTarget: radioTarget) {
+                ShellHScrollChips(pal: pal) {
                     if state.radioSearchMode {
                         webChip(tr("搜索结果 · \(state.radioSearchResults.count)", "Results · \(state.radioSearchResults.count)"), active: true) {}
-                            .id("__search__")
                     }
                     if isRadioRemote {
                         if state.radioBoards.isEmpty && radioBusy && !state.radioSearchMode {
@@ -592,20 +582,17 @@ extension MainShellView {
                                     guard !active || state.radios.isEmpty || state.radioError != nil else { return }
                                     Task { await state.loadRadioBoard(b.id) }
                                 }
-                                .id(b.id)
                             }
                         }
                     } else if !state.radioSearchMode {
                         webChip(tr("全部 (\(state.radios.count))", "All (\(state.radios.count))"), active: radioCategory.isEmpty) {
                             radioCategory = ""
                         }
-                        .id("__all__")
                         ForEach(state.radioCategories, id: \.self) { cat in
                             let count = state.radios.filter { $0.displayCategory == cat }.count
                             webChip("\(cat) (\(count))", active: radioCategory == cat) {
                                 radioCategory = cat
                             }
-                            .id(cat)
                         }
                     }
                 }
@@ -664,33 +651,32 @@ extension MainShellView {
                 onClear: { mineQuery = "" }
             )
 
-            ShellHScrollChips(pal: pal, scrollTarget: mineMode.scrollID) {
+            ShellHScrollChips(pal: pal) {
                 webChip(state.mineSegmentTitle(for: .history), active: mineMode == .history) {
                     mineMode = .history
                     state.setMineTab("hist")
-                }.id("hist")
+                }
                 webChip(state.mineSegmentTitle(for: .favorites), active: mineMode == .favorites) {
                     mineMode = .favorites
                     state.setMineTab("fav")
-                }.id("fav")
+                }
                 if state.features.podcast && state.hasPodcastCollections {
                     webChip(state.mineSegmentTitle(for: .podcast), active: mineMode == .podcast) {
                         mineMode = .podcast
                         state.setMineTab("podcast")
-                    }.id("podcast")
+                    }
                 }
                 if state.features.radio && !state.radioSubs.isEmpty {
                     webChip(state.mineSegmentTitle(for: .radio), active: mineMode == .radio) {
                         mineMode = .radio
                         state.setMineTab("radio")
-                    }.id("radio")
+                    }
                 }
                 ForEach(state.playlists) { pl in
                     webChip(state.mineSegmentTitle(for: .playlist(pl.id)), active: mineMode == .playlist(pl.id)) {
                         mineMode = .playlist(pl.id)
                     }
                     .muzikoContextMenu(accent: pal.accent) { playlistMenuItems(for: pl) }
-                    .id("pl:\(pl.id)")
                 }
             }
 
