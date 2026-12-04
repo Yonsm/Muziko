@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: '发布标签（如 0.6.0）；留空只构建产物，填写则创建 GitHub Release'
+        description: '发布标签（如 0.7.0）；留空只构建产物，填写则创建 GitHub Release'
         required: false
         type: string
         default: ''
@@ -31,9 +31,14 @@ jobs:
       MUZIKO_KEY_ALIAS: ${{ secrets.MUZIKO_KEY_ALIAS }}
       MUZIKO_KEY_PASSWORD: ${{ secrets.MUZIKO_KEY_PASSWORD }}
 
+  apple:
+    uses: ./.github/workflows/build-apple.yml
+    with:
+      version: ${{ inputs.release_tag }}
+
   publish:
     if: inputs.release_tag != ''
-    needs: [server, android]
+    needs: [server, android, apple]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -76,3 +81,4 @@ jobs:
           files: |
             assets/muziko-server/*
             assets/muziko-android-apks/*
+            assets/muziko-apple/*
