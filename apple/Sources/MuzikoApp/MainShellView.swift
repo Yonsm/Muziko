@@ -67,7 +67,6 @@ struct MainShellView: View {
     @State private var exportBackupDoc: MuzikoBackupDocument = MuzikoBackupDocument()
     @State private var pendingAboutAction: iOSPendingAboutAction? = nil
     #endif
-    @State var isHeaderScrolled: Bool = false
 
 
     var visiblePodcastFeeds: [PodcastFeed] {
@@ -426,7 +425,7 @@ struct MainShellView: View {
 
     // MARK: - Top Brand & Contextual Action Header
 
-    private func topHeader(winW: CGFloat, hPad: CGFloat) -> some View {
+    private func topHeader(winW: CGFloat) -> some View {
         let showTagline = winW >= 800
         return HStack(spacing: 12) {
             Button {
@@ -472,68 +471,74 @@ struct MainShellView: View {
         }
         .animation(.easeInOut(duration: 0.18), value: showTagline)
         .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
-        .padding(.horizontal, hPad)
-        #if os(macOS)
-        .padding(.top, 6)
-        #else
-        .padding(.top, 8)
-        #endif
-        .padding(.bottom, 10)
         .background {
             #if os(macOS)
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .opacity(isHeaderScrolled ? 0.75 : 0)
-                .overlay(pal.bg.opacity(isHeaderScrolled ? 0.55 : 0))
-                .ignoresSafeArea(edges: .top)
             MacOSTitlebarDragZoomView()
-                .ignoresSafeArea(edges: .top)
             #else
-            pal.bg.opacity(0.7)
-                .ignoresSafeArea(edges: .top)
-                .contentShape(Rectangle())
-                .onTapGesture { dismissKeyboard() }
+            Color.clear.contentShape(Rectangle()).onTapGesture { dismissKeyboard() }
             #endif
         }
-        .overlay(alignment: .center) {
-            let showPill = state.toastMessage == nil && (state.isDownloading || (showSlowHint && activeNetworkLoading))
-            ZStack {
-                if showPill {
-                    let isDl = state.isDownloading
-                    HStack(spacing: 8) {
-                        if isDl { ProgressView().controlSize(.mini).tint(pal.accent).fixedSize() }
-                        Text(isDl ? state.downloadStatusText : tr("网络较慢", "Slow"))
-                            .font(.system(size: 12.5, weight: isDl ? .medium : .regular))
-                            .monospacedDigit()
-                            .foregroundStyle(isDl ? pal.text : pal.text2)
-                            .lineLimit(1)
-                            .frame(minWidth: isDl ? (MuzikoL10n.isZh ? 82 : 114) : nil, alignment: .leading)
-                        MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: isDl ? .danger : .secondary, size: .sm) {
-                            if isDl { state.cancelDownloads() } else { state.cancelTabLoading(selectedTab.rawValue) }
-                        }
-                        .fixedSize()
-                    }
-                    .padding(.leading, isDl ? 12 : 14).padding(.trailing, 8).padding(.vertical, 5)
-                    .background(pal.card)
-                    .overlay(alignment: .bottomLeading) {
-                        if isDl {
-                            Rectangle()
-                                .fill(pal.accent)
-                                .frame(height: 2.5)
-                                .scaleEffect(x: max(0.06, min(1, state.downloadProgress)), y: 1, anchor: .leading)
-                                .animation(.easeOut(duration: 0.22), value: state.downloadProgress)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(pal.lineStrong, lineWidth: 1))
-                    .shadow(color: pal.shadowColor, radius: 12, y: 4)
-                    .help(isDl ? state.downloadHoverTitle : "")
-                    .transition(.opacity)
-                }
+    }
+
+    private var topStatusOverlay: some View {
+        let showPill = state.toastMessage == nil && (state.isDownloading || (showSlowHint && activeNetworkLoading))
+        return ZStack(alignment: .top) {
+            #if os(macOS)
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: 0)
+                .background(MacOSTitlebarDragZoomView().ignoresSafeArea(edges: .top))
+            #else
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: 0)
+                .background(pal.bg.opacity(0.92).ignoresSafeArea(edges: .top))
+                .allowsHitTesting(false)
+            #endif
+
+            if showSweepBar {
+                MuzikoSweepBar(accent: pal.accent)
+                    #if os(macOS)
+                    .ignoresSafeArea(edges: .top)
+                    #endif
+                    .allowsHitTesting(false)
             }
-            .animation(.easeInOut(duration: 0.2), value: showPill)
+
+            if showPill {
+                let isDl = state.isDownloading
+                HStack(spacing: 8) {
+                    if isDl { ProgressView().controlSize(.mini).tint(pal.accent).fixedSize() }
+                    Text(isDl ? state.downloadStatusText : tr("网络较慢", "Slow"))
+                        .font(.system(size: 12.5, weight: isDl ? .medium : .regular))
+                        .monospacedDigit()
+                        .foregroundStyle(isDl ? pal.text : pal.text2)
+                        .lineLimit(1)
+                        .frame(minWidth: isDl ? (MuzikoL10n.isZh ? 82 : 114) : nil, alignment: .leading)
+                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: isDl ? .danger : .secondary, size: .sm) {
+                        if isDl { state.cancelDownloads() } else { state.cancelTabLoading(selectedTab.rawValue) }
+                    }
+                    .fixedSize()
+                }
+                .padding(.leading, isDl ? 12 : 14).padding(.trailing, 8).padding(.vertical, 5)
+                .background(pal.card)
+                .overlay(alignment: .bottomLeading) {
+                    if isDl {
+                        Rectangle()
+                            .fill(pal.accent)
+                            .frame(height: 2.5)
+                            .scaleEffect(x: max(0.06, min(1, state.downloadProgress)), y: 1, anchor: .leading)
+                            .animation(.easeOut(duration: 0.22), value: state.downloadProgress)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(pal.lineStrong, lineWidth: 1))
+                .shadow(color: pal.shadowColor, radius: 12, y: 4)
+                .help(isDl ? state.downloadHoverTitle : "")
+                .padding(.top, 8)
+                .transition(.opacity)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .top)
+        .animation(.easeInOut(duration: 0.2), value: showPill)
         .task(id: "\(selectedTab.rawValue)|\(activeNetworkLoading)") {
             showSlowHint = false
             guard activeNetworkLoading else { return }
@@ -550,19 +555,6 @@ struct MainShellView: View {
                 let wait = max(0, 1.0 - Date().timeIntervalSince(sweepShownAt ?? .distantPast))
                 if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
                 if !Task.isCancelled && !activeTabBusy { showSweepBar = false; sweepShownAt = nil }
-            }
-        }
-        .overlay(alignment: .bottom) {
-            ZStack(alignment: .bottom) {
-                Rectangle()
-                    .fill(pal.line)
-                    .frame(height: 0.5)
-                    #if os(macOS)
-                    .opacity(isHeaderScrolled ? 1 : 0)
-                    #else
-                    .opacity(0.65)
-                    #endif
-                if showSweepBar { MuzikoSweepBar(accent: pal.accent) }
             }
         }
     }
@@ -854,7 +846,6 @@ struct MainShellView: View {
                         ZStack {
                             pal.bg.ignoresSafeArea()
                             shellScrollContent(tab: tab, winW: proxy.size.width, winH: proxy.size.height, m: m, bottomPad: 24, sharedScroll: false)
-                                .muzikoTabScrollMemory(selectedTab: nil, isHeaderScrolled: $isHeaderScrolled)
                         }
                     }
                     .ignoresSafeArea(.keyboard)
@@ -904,15 +895,11 @@ struct MainShellView: View {
                     pal.bg.ignoresSafeArea()
 
                     shellScrollContent(tab: selectedTab, winW: winW, winH: winH, m: m, bottomPad: bottomPad, sharedScroll: true)
-                        .muzikoTabScrollMemory(selectedTab: selectedTab, isHeaderScrolled: $isHeaderScrolled)
+                        .muzikoTabScrollMemory(selectedTab: selectedTab)
 
                     floatingDock(winW: winW, isUnified: isUnifiedDock) {
-                        if isHeaderScrolled {
-                            withAnimation(.easeOut(duration: 0.25)) {
-                                scrollProxy.scrollTo("__top__", anchor: .top)
-                            }
-                        } else {
-                            refreshCurrentTab()
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            scrollProxy.scrollTo("__top__", anchor: .top)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -932,7 +919,6 @@ struct MainShellView: View {
                     #endif
                     if #unavailable(iOS 18.0, macOS 15.0) {
                         scrollProxy.scrollTo("__top__", anchor: .top)
-                        isHeaderScrolled = false
                     }
                 }
             }
@@ -946,7 +932,8 @@ struct MainShellView: View {
         let topChrome: CGFloat = tab == .library ? 64 : 112
         let surfaceMinH = max(240, winH - 58 - 8 - bottomPad - topChrome)
         return ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
+                topHeader(winW: winW)
                 switch tab {
                 case .online: discoverPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 case .library: libraryPanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
@@ -959,36 +946,20 @@ struct MainShellView: View {
             .animation(sharedScroll ? .easeOut(duration: 0.14) : nil, value: selectedTab)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, m.hPad)
+            #if os(macOS)
+            .padding(.top, 6)
+            #else
             .padding(.top, 8)
+            #endif
             .padding(.bottom, bottomPad)
             .id("__top__")
-            #if os(macOS)
-            .background(MacOSVScrollObserver(isScrolled: $isHeaderScrolled))
-            #elseif os(iOS)
-            .background {
-                if sharedScroll, #unavailable(iOS 18.0) {
-                    GeometryReader { g in
-                        Color.clear.preference(key: MainScrollOffsetKey.self, value: g.frame(in: .named("mainScroll")).minY)
-                    }
-                }
-            }
-            #endif
         }
         #if os(iOS)
-        .coordinateSpace(name: "mainScroll")
-        .onPreferenceChange(MainScrollOffsetKey.self) { minY in
-            if sharedScroll, #unavailable(iOS 18.0) {
-                let scrolled = minY < -4
-                if scrolled != isHeaderScrolled { isHeaderScrolled = scrolled }
-            }
-        }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await refreshCurrentTabAsync() }
         #endif
         .scrollIndicators(.automatic)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            topHeader(winW: winW, hPad: m.hPad)
-        }
+        .overlay(alignment: .top) { if sharedScroll || tab == selectedTab { topStatusOverlay } }
     }
 
     // MARK: - Shared Web-Style Building Blocks

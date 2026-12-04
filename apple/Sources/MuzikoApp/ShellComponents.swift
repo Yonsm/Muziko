@@ -417,65 +417,6 @@ private func enclosingScrollView(from view: NSView) -> NSScrollView? {
     return nil
 }
 
-struct MacOSVScrollObserver: NSViewRepresentable {
-    @Binding var isScrolled: Bool
-
-    @MainActor
-    final class Coordinator: NSObject {
-        weak var sv: NSScrollView?
-        var onSync: ((Bool) -> Void)?
-        private var lastScrolled: Bool?
-
-        func attach(_ scrollView: NSScrollView) {
-            guard sv !== scrollView else { return }
-            if scrollView.scrollerStyle != .overlay { scrollView.scrollerStyle = .overlay }
-            if !scrollView.autohidesScrollers { scrollView.autohidesScrollers = true }
-            if scrollView.hasHorizontalScroller { scrollView.hasHorizontalScroller = false }
-            NotificationCenter.default.removeObserver(self)
-            sv = scrollView
-            lastScrolled = nil
-            scrollView.contentView.postsBoundsChangedNotifications = true
-            NotificationCenter.default.addObserver(self, selector: #selector(onScrollChange), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
-            sync()
-        }
-
-        @objc private func onScrollChange() { sync() }
-        func sync() {
-            guard let sv else { return }
-            let originY = sv.contentView.bounds.origin.y
-            let scrolled: Bool
-            if sv.contentView.isFlipped {
-                scrolled = (originY + sv.contentInsets.top) > 4
-            } else if let doc = sv.documentView {
-                scrolled = (max(0, doc.frame.height - sv.contentView.bounds.height) - originY) > 4
-            } else {
-                scrolled = false
-            }
-            guard scrolled != lastScrolled else { return }
-            lastScrolled = scrolled
-            Task { @MainActor [weak self] in
-                guard let self, let s = self.lastScrolled else { return }
-                self.onSync?(s)
-            }
-        }
-        deinit { NotificationCenter.default.removeObserver(self) }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ view: NSView, context: Context) {
-        context.coordinator.onSync = { next in
-            if isScrolled != next {
-                withAnimation(.easeOut(duration: 0.18)) { isScrolled = next }
-            }
-        }
-        guard context.coordinator.sv == nil else { return }
-        DispatchQueue.main.async {
-            if let sv = enclosingScrollView(from: view) { context.coordinator.attach(sv) }
-        }
-    }
-}
-
 #endif
 
 private let shellChipsCoordSpace = "MuzikoShellHScrollChips"
@@ -809,13 +750,6 @@ private struct IOSChipsEdgeFadeModifier<Mask: View>: ViewModifier {
     }
 }
 #endif
-
-struct MainScrollOffsetKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
 
 @MainActor private var flagGlyphSupportCache: [String: Bool] = [:]
 
@@ -1259,9 +1193,9 @@ extension View {
     }
 
     @ViewBuilder
-    func muzikoTabScrollMemory(selectedTab: MuzikoTab?, isHeaderScrolled: Binding<Bool>) -> some View {
+    func muzikoTabScrollMemory(selectedTab: MuzikoTab) -> some View {
         if #available(iOS 18.0, macOS 15.0, *) {
-            modifier(TabScrollPersistence18Modifier(selectedTab: selectedTab, isHeaderScrolled: isHeaderScrolled))
+            modifier(TabScrollPersistence18Modifier(selectedTab: selectedTab))
         } else {
             self
         }
@@ -1270,22 +1204,10 @@ extension View {
 
 @available(iOS 18.0, macOS 15.0, *)
 private struct TabScrollPersistence18Modifier: ViewModifier {
-    let selectedTab: MuzikoTab?
-    @Binding var isHeaderScrolled: Bool
+    let selectedTab: MuzikoTab
     @State private var tabScrollY: [MuzikoTab: CGFloat] = [:]
     @State private var scrollPos = ScrollPosition(edge: .top)
     @State private var liveY: CGFloat = 0
-
-    private func restoreScrollY(_ target: CGFloat) {
-        liveY = target
-        let scrolled = target > 4
-        if isHeaderScrolled != scrolled { isHeaderScrolled = scrolled }
-        if target > 0 {
-            DispatchQueue.main.async { scrollPos.scrollTo(y: target) }
-        } else {
-            scrollPos.scrollTo(y: 0)
-        }
-    }
 
     func body(content: Content) -> some View {
         content
@@ -1294,16 +1216,16 @@ private struct TabScrollPersistence18Modifier: ViewModifier {
                 max(0, geo.contentOffset.y + geo.contentInsets.top)
             } action: { _, newY in
                 liveY = newY
-                #if os(iOS)
-                let scrolled = newY > 4
-                if isHeaderScrolled != scrolled {
-                    withAnimation(.easeOut(duration: 0.18)) { isHeaderScrolled = scrolled }
-                }
-                #endif
             }
             .onChange(of: selectedTab) { oldTab, newTab in
-                if let oldTab { tabScrollY[oldTab] = liveY }
-                restoreScrollY(newTab.flatMap { tabScrollY[$0] } ?? 0)
+                tabScrollY[oldTab] = liveY
+                let target = tabScrollY[newTab] ?? 0
+                liveY = target
+                if target > 0 {
+                    DispatchQueue.main.async { scrollPos.scrollTo(y: target) }
+                } else {
+                    scrollPos.scrollTo(y: 0)
+                }
             }
     }
 }
