@@ -230,6 +230,36 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		}
 		res = map[string]any{"playlists": clonePlaylists(s.playlists)}
 
+	case "move_playlist":
+		id := trimStr(args["id"])
+		if id == "" || isBuiltin(id) {
+			return nil, errors.New("无法移动该歌单")
+		}
+		var pos []int
+		from := -1
+		for i, p := range s.playlists {
+			if !isBuiltin(p.ID) {
+				if p.ID == id {
+					from = len(pos)
+				}
+				pos = append(pos, i)
+			}
+		}
+		changed = false
+		if to := max(0, min(int(asFloat(args["index"])), len(pos)-1)); from >= 0 && len(pos) > 1 && to != from {
+			moved := s.playlists[pos[from]]
+			step := 1
+			if to < from {
+				step = -1
+			}
+			for k := from; k != to; k += step {
+				s.playlists[pos[k]] = s.playlists[pos[k+step]]
+			}
+			s.playlists[pos[to]] = moved
+			changed = true
+		}
+		res = map[string]any{"playlists": clonePlaylists(s.playlists)}
+
 	case "delete_playlist":
 		id := trimStr(args["id"])
 		if id == "" || isBuiltin(id) {

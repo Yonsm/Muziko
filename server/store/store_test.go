@@ -168,6 +168,42 @@ func TestStoreMutateActionsAndPersistence(t *testing.T) {
 		t.Fatalf("deleted playlist still present")
 	}
 
+	// move_playlist：仅调整自定义歌单顺序、保持内置槽位不变、越界钳位、拒绝内置 ID
+	for _, id := range []string{"p1", "p2", "p3"} {
+		if _, err := st.Mutate("create_playlist", map[string]any{"id": id, "name": id}); err != nil {
+			t.Fatalf("create %s: %v", id, err)
+		}
+	}
+	if _, err := st.Mutate("move_playlist", map[string]any{"id": "fav", "index": 0}); err == nil {
+		t.Fatalf("builtin move must fail")
+	}
+	customIDs := func() string {
+		var out []string
+		for _, p := range st.Get()["playlists"].([]Playlist) {
+			if !isBuiltin(p.ID) {
+				out = append(out, p.ID)
+			}
+		}
+		return strings.Join(out, ",")
+	}
+	// 初始顺序为 p1,p2,p3
+	_, _ = st.Mutate("move_playlist", map[string]any{"id": "p3", "index": 0})
+	if got := customIDs(); got != "p3,p1,p2" {
+		t.Fatalf("move to front failed: %s", got)
+	}
+	_, _ = st.Mutate("move_playlist", map[string]any{"id": "p3", "index": 99})
+	if got := customIDs(); got != "p1,p2,p3" {
+		t.Fatalf("move clamp right failed: %s", got)
+	}
+	_ = st.Flush()
+	_, _ = st.Mutate("move_playlist", map[string]any{"id": "p3", "index": 2})
+	if st.dirty {
+		t.Fatalf("no-op move_playlist should not mark dirty")
+	}
+	for _, id := range []string{"p1", "p2", "p3"} {
+		_, _ = st.Mutate("delete_playlist", map[string]any{"id": id})
+	}
+
 	// toggle_podcast_sub & toggle_radio_sub
 	ps, err := st.Mutate("toggle_podcast_sub", map[string]any{"url": "https://pod.local/feed.xml", "title": "Tech Pod"})
 	if err != nil || ps["subscribed"] != true {
