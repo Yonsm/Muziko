@@ -413,27 +413,27 @@ scale.mz-scale slider {
   border: none;
   border-radius: 10px;
   color: @mz_text_3;
-  opacity: 0.42;
-  font-size: 17px;
+  opacity: 0.4;
+  font-size: 19px;
   font-weight: 500;
   padding: 6px 10px;
 }
 
 .mz-lyric-line.near {
-  opacity: 0.72;
+  opacity: 0.7;
 }
 
 .mz-lyric-line:not(.active):hover {
   color: @mz_text_2;
-  opacity: 0.88;
+  opacity: 0.9;
   background-color: @mz_line;
 }
 
 .mz-lyric-line.active {
-  color: @mz_text;
+  color: mix(@mz_text, @mz_accent, 0.5);
   opacity: 1;
-  font-size: 22px;
-  font-weight: 700;
+  font-size: 21px;
+  font-weight: 600;
 }
 
 .mz-lrc-fade-top {
