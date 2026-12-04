@@ -487,11 +487,6 @@ struct MainShellView: View {
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: 0)
                 .background(MacOSTitlebarDragZoomView().ignoresSafeArea(edges: .top))
-            #else
-            Color.clear
-                .frame(maxWidth: .infinity, maxHeight: 0)
-                .background(pal.bg.opacity(0.92).ignoresSafeArea(edges: .top))
-                .allowsHitTesting(false)
             #endif
 
             if showSweepBar {
@@ -928,10 +923,11 @@ struct MainShellView: View {
         #endif
     }
 
+    @ViewBuilder
     private func shellScrollContent(tab: MuzikoTab, winW: CGFloat, winH: CGFloat, m: (popMaxH: CGFloat, colCount: Int, isCompact: Bool, hPad: CGFloat), bottomPad: CGFloat, sharedScroll: Bool) -> some View {
         let topChrome: CGFloat = tab == .library ? 64 : 112
         let surfaceMinH = max(240, winH - 58 - 8 - bottomPad - topChrome)
-        return ScrollView {
+        let scroll = ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 topHeader(winW: winW)
                 switch tab {
@@ -960,6 +956,11 @@ struct MainShellView: View {
         #endif
         .scrollIndicators(.automatic)
         .overlay(alignment: .top) { if sharedScroll || tab == selectedTab { topStatusOverlay } }
+        #if os(iOS)
+        if #available(iOS 26.0, *) { scroll.scrollEdgeEffectStyle(.soft, for: .top) } else { scroll }
+        #else
+        scroll
+        #endif
     }
 
     // MARK: - Shared Web-Style Building Blocks
