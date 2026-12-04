@@ -301,16 +301,16 @@ func validateSources[T any](items []T, label string, fields func(int) (en, name 
 	return nil
 }
 
-// SourcesFilePath 返回运行期覆盖文件路径（<dataDir>/sources.json）。
+// SourcesFilePath 返回运行期覆盖文件路径（<dataDir>/muziko.src）。
 func SourcesFilePath(dataDir string) string {
 	dataDir = strings.TrimSpace(dataDir)
 	if dataDir == "" {
 		return ""
 	}
-	return filepath.Join(dataDir, "sources.json")
+	return filepath.Join(dataDir, "muziko.src")
 }
 
-// Load 优先加载 <dataDir>/sources.json（并展开其中的 include/import），不存在时回退内置 sources.json。
+// Load 优先加载 <dataDir>/muziko.src（并展开其中的 include/import），不存在时回退内置 sources.json。
 func Load(dataDir string) (*Config, error) {
 	if p := SourcesFilePath(dataDir); p != "" {
 		if raw, err := os.ReadFile(p); err == nil {
@@ -434,7 +434,7 @@ func mergeConfig(base, overlay *Config) *Config {
 	return out
 }
 
-// Save 原子写入 <dataDir>/sources.json。
+// Save 原子写入 <dataDir>/muziko.src。
 func Save(dataDir string, raw []byte) error {
 	p := SourcesFilePath(dataDir)
 	if p == "" {

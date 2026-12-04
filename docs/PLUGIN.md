@@ -89,7 +89,7 @@ func init() {
 
 | 构建标签 | 剔除内容 | 说明 |
 | --- | --- | --- |
-| `no_sources` | 内置 `sources.json` | 产出纯净无内置源版本，运行期仍可通过 `<dataDir>/sources.json` 或热重载加载音源 |
+| `no_sources` | 内置 `sources.json` | 产出纯净无内置源版本，运行期仍可通过 `<dataDir>/muziko.src` 或热重载加载音源 |
 | `no_store` | 进程内 `server/store` | 服务端模式无需内嵌客户端本地存储，CLI 与 Android Daemon 默认启用 |
 | `no_svr` | HTTP 服务层（含 `web` 与 `r1`） | 仅保留业务内核与 FFI/JNI 接口，四端原生播放器默认启用 |
 | `no_web` | 内嵌 Web PWA（`server/web`） | 仅提供纯 API / 媒体服务时使用 |

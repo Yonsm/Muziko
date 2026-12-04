@@ -4,6 +4,7 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,11 +24,14 @@ const (
 	MaxPlaylists, MaxPlaylistItems, MaxHistory = 50, 500, 100
 	MaxProgress, MaxQueue, MaxSearchHistory    = 200, 500, 8
 	debounceDelay                              = 300 * time.Millisecond
+	lazyDebounceDelay                          = 20 * time.Second
 )
 
 var builtinPlaylists = [][2]string{{"fav", "音乐收藏"}, {"podcast", "播客收藏"}, {"radio", "电台收藏"}}
 
 func isBuiltin(id string) bool { return id == "fav" || id == "podcast" || id == "radio" }
+
+func isVolatileKey(k string) bool { return k == "volume" || k == "tab" || k == "mine_tab" }
 
 type Track map[string]any
 
@@ -63,6 +67,7 @@ type Store struct {
 	extra      map[string]json.RawMessage
 	loaded     bool
 	dirty      bool
+	urgent     bool
 	gen        uint64
 	writtenGen uint64
 	timer      *time.Timer
@@ -85,17 +90,27 @@ func (s *Store) Set(kv map[string]any) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadLocked()
+	changed, urgent := false, false
 	for k, v := range kv {
 		if k == "" {
 			continue
 		}
+		var ok bool
 		if v == nil {
-			s.deleteFieldLocked(k)
+			ok = s.deleteFieldLocked(k)
 		} else if b, err := json.Marshal(v); err == nil {
-			s.applyRawFieldLocked(k, b)
+			ok = s.applyRawFieldLocked(k, b)
+		}
+		if ok {
+			changed = true
+			if !isVolatileKey(k) {
+				urgent = true
+			}
 		}
 	}
-	s.scheduleFlushLocked()
+	if changed {
+		s.scheduleFlushLocked(urgent)
+	}
 	return nil
 }
 
@@ -106,6 +121,7 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 	now := time.Now().Unix()
 
 	var res map[string]any
+	changed, urgent := true, true
 	switch action {
 	case "toggle_fav":
 		item := cleanTrack(asTrack(args["item"]))
@@ -114,14 +130,16 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		}
 		plID := asStr(args["playlistId"])
 		if plID == "" {
-			if asStr(item["kind"]) == "podcast" {
+			switch asStr(item["kind"]) {
+			case "radio":
+				return nil, errors.New("电台请使用频道收藏")
+			case "podcast":
 				plID = "podcast"
-			} else {
+			default:
 				plID = "fav"
 			}
 		}
 		added := toggleTrack(s.playlists, plID, item, now, false)
-		delete(s.extra, "favorites")
 		res = map[string]any{"added": added, "playlists": clonePlaylists(s.playlists)}
 
 	case "record_hist":
@@ -129,14 +147,21 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		if item == nil {
 			return nil, errors.New("缺少曲目数据")
 		}
+		urgent = false
 		k, u := trackKeyURL(item)
-		next := append(make([]Track, 0, min(len(s.history)+1, MaxHistory)), item)
-		for _, it := range s.history {
-			if !sameTrack(it, k, u) && len(next) < MaxHistory {
-				next = append(next, it)
+		if len(s.history) > 0 && sameTrack(s.history[0], k, u) &&
+			asStr(s.history[0]["pic"]) == asStr(item["pic"]) &&
+			asStr(s.history[0]["title"]) == asStr(item["title"]) {
+			changed = false
+		} else {
+			next := append(make([]Track, 0, min(len(s.history)+1, MaxHistory)), item)
+			for _, it := range s.history {
+				if !sameTrack(it, k, u) && len(next) < MaxHistory {
+					next = append(next, it)
+				}
 			}
+			s.history = next
 		}
-		s.history = next
 		res = map[string]any{"history": slices.Clone(s.history)}
 
 	case "save_progress":
@@ -144,24 +169,41 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		if key == "" {
 			return nil, errors.New("缺少进度键")
 		}
+		urgent = false
 		pos, dur := cleanNonNeg(asFloat(args["position"])), cleanNonNeg(asFloat(args["duration"]))
 		isPod := strings.HasPrefix(key, "podcast:")
+		prev, existed := s.progress[key]
 		if dur > 0 && (pos/dur >= 0.97 || dur-pos <= 3 || (!isPod && dur-pos <= 5)) {
 			if isPod {
-				s.progress[key] = ProgressEntry{Position: 0, Duration: dur, Played: true, UpdatedAt: now}
-			} else {
+				if existed && prev.Played && prev.Position == 0 && math.Abs(prev.Duration-dur) < 1 {
+					changed = false
+				} else {
+					s.progress[key] = ProgressEntry{Position: 0, Duration: dur, Played: true, UpdatedAt: now}
+				}
+			} else if existed {
 				delete(s.progress, key)
+			} else {
+				changed = false
 			}
+		} else if existed && !prev.Played && math.Abs(prev.Position-pos) < 2 && math.Abs(prev.Duration-dur) < 1 {
+			changed = false
 		} else {
 			s.progress[key] = ProgressEntry{Position: pos, Duration: dur, UpdatedAt: now}
 		}
-		s.progress = capProgress(s.progress)
+		if changed {
+			s.progress = capProgress(s.progress)
+		}
 		res = map[string]any{"progress": maps.Clone(s.progress)}
 
 	case "save_queue":
+		urgent = false
 		tracks, idx := truncateQueueCentered(cleanTracks(asTracks(args["queue"])), int(asFloat(args["index"])))
 		q := QueueData{Queue: tracks, Index: idx, Time: cleanNonNeg(asFloat(args["time"]))}
-		s.queue = &q
+		if s.queue != nil && sameQueue(*s.queue, q) {
+			changed = false
+		} else {
+			s.queue = &q
+		}
 		res = map[string]any{"queue": q}
 
 	case "create_playlist":
@@ -182,8 +224,39 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		if id == "" || isBuiltin(id) || name == "" {
 			return nil, errors.New("无法重命名该歌单")
 		}
-		if pl := findPlaylist(s.playlists, id); pl != nil {
-			pl.Name, pl.UpdatedAt = name, now
+		changed = false
+		if pl := findPlaylist(s.playlists, id); pl != nil && pl.Name != name {
+			pl.Name, pl.UpdatedAt, changed = name, now, true
+		}
+		res = map[string]any{"playlists": clonePlaylists(s.playlists)}
+
+	case "move_playlist":
+		id := trimStr(args["id"])
+		if id == "" || isBuiltin(id) {
+			return nil, errors.New("无法移动该歌单")
+		}
+		var pos []int
+		from := -1
+		for i, p := range s.playlists {
+			if !isBuiltin(p.ID) {
+				if p.ID == id {
+					from = len(pos)
+				}
+				pos = append(pos, i)
+			}
+		}
+		changed = false
+		if to := max(0, min(int(asFloat(args["index"])), len(pos)-1)); from >= 0 && len(pos) > 1 && to != from {
+			moved := s.playlists[pos[from]]
+			step := 1
+			if to < from {
+				step = -1
+			}
+			for k := from; k != to; k += step {
+				s.playlists[pos[k]] = s.playlists[pos[k+step]]
+			}
+			s.playlists[pos[to]] = moved
+			changed = true
 		}
 		res = map[string]any{"playlists": clonePlaylists(s.playlists)}
 
@@ -192,7 +265,9 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		if id == "" || isBuiltin(id) {
 			return nil, errors.New("内置歌单不可删除")
 		}
+		before := len(s.playlists)
 		s.playlists = ensureBuiltins(slices.DeleteFunc(s.playlists, func(p Playlist) bool { return p.ID == id }))
+		changed = len(s.playlists) != before
 		res = map[string]any{"playlists": clonePlaylists(s.playlists)}
 
 	case "add_to_playlist":
@@ -216,8 +291,11 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 					added = true
 				}
 			}
-			pl.Items, pl.UpdatedAt = trimSlice(pl.Items, MaxPlaylistItems), now
+			if added {
+				pl.Items, pl.UpdatedAt = trimSlice(pl.Items, MaxPlaylistItems), now
+			}
 		}
+		changed = added
 		res = map[string]any{"added": added, "playlists": clonePlaylists(s.playlists)}
 
 	case "remove_from_playlist":
@@ -229,8 +307,11 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		if pl := findPlaylist(s.playlists, id); pl != nil {
 			before := len(pl.Items)
 			pl.Items = slices.DeleteFunc(pl.Items, func(it Track) bool { return sameTrack(it, key, u) })
-			removed, pl.UpdatedAt = len(pl.Items) != before, now
+			if removed = len(pl.Items) != before; removed {
+				pl.UpdatedAt = now
+			}
 		}
+		changed = removed
 		res = map[string]any{"removed": removed, "playlists": clonePlaylists(s.playlists)}
 
 	case "toggle_podcast_sub":
@@ -256,7 +337,6 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 			entry["category"] = cat
 		}
 		sub := toggleTrack(s.playlists, "podcast", entry, now, true)
-		delete(s.extra, "podcast_subs")
 		res = map[string]any{"subscribed": sub, "playlists": clonePlaylists(s.playlists)}
 
 	case "toggle_radio_sub":
@@ -265,7 +345,6 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 			return nil, errors.New("缺少电台数据")
 		}
 		sub := toggleTrack(s.playlists, "radio", item, now, false)
-		delete(s.extra, "radio_subs")
 		res = map[string]any{"subscribed": sub, "playlists": clonePlaylists(s.playlists)}
 
 	case "record_search":
@@ -283,17 +362,25 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 				next = append(next, v)
 			}
 		}
-		if b, err := json.Marshal(next); err == nil {
+		if slices.Equal(cur, next) {
+			changed = false
+		} else if b, err := json.Marshal(next); err == nil {
 			s.extra[key] = b
 		}
 		res = map[string]any{"list": next}
 
 	case "clear_search":
-		delete(s.extra, firstNonEmpty(asStr(args["key"]), "search_hist"))
+		k := firstNonEmpty(asStr(args["key"]), "search_hist")
+		if _, ok := s.extra[k]; ok {
+			delete(s.extra, k)
+		} else {
+			changed = false
+		}
 		res = map[string]any{"list": []string{}}
 
 	case "clear_all":
 		s.hydrateFromRawLocked(nil)
+		s.dirty = true
 		if err := s.flushLocked(); err != nil {
 			return nil, err
 		}
@@ -303,7 +390,9 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		return nil, fmt.Errorf("未知存储操作: %s", action)
 	}
 
-	s.scheduleFlushLocked()
+	if changed {
+		s.scheduleFlushLocked(urgent)
+	}
 	return res, nil
 }
 
@@ -311,7 +400,7 @@ func (s *Store) Export() (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadLocked()
-	b, err := s.marshalLocked()
+	b, err := json.MarshalIndent(s.snapshotMapLocked(), "", "  ")
 	return string(b), err
 }
 
@@ -323,10 +412,11 @@ func (s *Store) Import(raw string) (map[string]any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadLocked()
-	prevPls, prevHist, prevProg, prevQ, prevExtra := s.playlists, s.history, s.progress, s.queue, s.extra
+	prevPls, prevHist, prevProg, prevQ, prevExtra, prevDirty := s.playlists, s.history, s.progress, s.queue, s.extra, s.dirty
 	s.hydrateFromRawLocked(incoming)
+	s.dirty = true
 	if err := s.flushLocked(); err != nil {
-		s.playlists, s.history, s.progress, s.queue, s.extra = prevPls, prevHist, prevProg, prevQ, prevExtra
+		s.playlists, s.history, s.progress, s.queue, s.extra, s.dirty = prevPls, prevHist, prevProg, prevQ, prevExtra, prevDirty
 		return nil, err
 	}
 	qLen := 0
@@ -349,13 +439,6 @@ func (s *Store) Flush() error {
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.timer != nil {
-		s.timer.Stop()
-		s.timer = nil
-	}
-	if !s.dirty {
-		return nil
-	}
 	return s.flushLocked()
 }
 
@@ -380,9 +463,10 @@ func (s *Store) hydrateFromRawLocked(obj map[string]json.RawMessage) {
 	}
 }
 
-func (s *Store) applyRawFieldLocked(k string, v json.RawMessage) {
+func (s *Store) applyRawFieldLocked(k string, v json.RawMessage) bool {
 	switch k {
-	case "", "favorites", "podcast_subs", "radio_subs":
+	case "":
+		return false
 	case "playlists":
 		var pls []Playlist
 		if json.Unmarshal(v, &pls) == nil {
@@ -391,48 +475,81 @@ func (s *Store) applyRawFieldLocked(k string, v json.RawMessage) {
 				pls[i].Items = trimSlice(cleanTracks(pls[i].Items), MaxPlaylistItems)
 			}
 			s.playlists = capPlaylists(pls)
+			return true
 		}
 	case "history":
 		var hist []Track
 		if json.Unmarshal(v, &hist) == nil {
 			s.history = trimSlice(cleanTracks(hist), MaxHistory)
+			return true
 		}
 	case "progress":
 		var pm map[string]ProgressEntry
 		if json.Unmarshal(v, &pm) == nil && pm != nil {
 			s.progress = capProgress(pm)
+			return true
 		}
 	case "queue":
 		var q QueueData
 		if json.Unmarshal(v, &q) == nil {
 			q.Queue, q.Index = truncateQueueCentered(cleanTracks(q.Queue), q.Index)
 			q.Time = cleanNonNeg(q.Time)
+			if s.queue != nil && sameQueue(*s.queue, q) {
+				return false
+			}
 			s.queue = &q
+			return true
 		}
 	case "search_hist", "podcast_hist", "radio_hist":
 		var list []string
 		if json.Unmarshal(v, &list) == nil {
 			if b, err := json.Marshal(trimSlice(list, MaxSearchHistory)); err == nil {
+				if prev, ok := s.extra[k]; ok && bytes.Equal(prev, b) {
+					return false
+				}
 				s.extra[k] = b
+				return true
 			}
 		}
 	default:
+		if prev, ok := s.extra[k]; ok && bytes.Equal(prev, v) {
+			return false
+		}
 		s.extra[k] = v
+		return true
 	}
+	return false
 }
 
-func (s *Store) deleteFieldLocked(k string) {
+func (s *Store) deleteFieldLocked(k string) bool {
 	switch k {
 	case "playlists":
 		s.playlists = ensureBuiltins(nil)
+		return true
 	case "history":
+		if len(s.history) == 0 {
+			return false
+		}
 		s.history = nil
+		return true
 	case "progress":
+		if len(s.progress) == 0 {
+			return false
+		}
 		s.progress = map[string]ProgressEntry{}
+		return true
 	case "queue":
+		if s.queue == nil {
+			return false
+		}
 		s.queue = nil
+		return true
 	default:
+		if _, ok := s.extra[k]; !ok {
+			return false
+		}
 		delete(s.extra, k)
+		return true
 	}
 }
 
@@ -455,20 +572,30 @@ func (s *Store) snapshotMapLocked() map[string]any {
 }
 
 func (s *Store) marshalLocked() ([]byte, error) {
-	return json.MarshalIndent(s.snapshotMapLocked(), "", "  ")
+	return json.Marshal(s.snapshotMapLocked())
 }
 
-func (s *Store) scheduleFlushLocked() {
+func (s *Store) scheduleFlushLocked(urgent bool) {
 	s.gen++
 	s.dirty = true
+	if urgent {
+		s.urgent = true
+	}
 	if s.path == "" {
 		return
 	}
 	if s.timer != nil {
+		if !urgent {
+			return
+		}
 		s.timer.Stop()
 	}
+	delay := lazyDebounceDelay
+	if s.urgent {
+		delay = debounceDelay
+	}
 	var self *time.Timer
-	self = time.AfterFunc(debounceDelay, func() {
+	self = time.AfterFunc(delay, func() {
 		s.mu.Lock()
 		if s.timer != self {
 			s.mu.Unlock()
@@ -479,16 +606,17 @@ func (s *Store) scheduleFlushLocked() {
 			s.mu.Unlock()
 			return
 		}
-		gen := s.gen
+		gen, syncFile := s.gen, s.urgent
 		data, err := s.marshalLocked()
 		s.mu.Unlock()
 		if err != nil {
 			return
 		}
-		if err := s.writeVersioned(gen, data); err == nil {
+		if err := s.writeVersioned(gen, data, syncFile); err == nil {
 			s.mu.Lock()
 			if s.gen == gen {
 				s.dirty = false
+				s.urgent = false
 			}
 			s.mu.Unlock()
 		}
@@ -501,8 +629,12 @@ func (s *Store) flushLocked() error {
 		s.timer.Stop()
 		s.timer = nil
 	}
+	if !s.dirty {
+		return nil
+	}
 	if s.path == "" {
 		s.dirty = false
+		s.urgent = false
 		return nil
 	}
 	s.gen++
@@ -511,27 +643,29 @@ func (s *Store) flushLocked() error {
 	if err != nil {
 		return err
 	}
-	if err := s.writeVersioned(gen, data); err != nil {
+	if err := s.writeVersioned(gen, data, true); err != nil {
 		return err
 	}
 	s.dirty = false
+	s.urgent = false
 	return nil
 }
 
-func (s *Store) writeVersioned(gen uint64, data []byte) error {
+func (s *Store) writeVersioned(gen uint64, data []byte, syncFile ...bool) error {
 	s.diskMu.Lock()
 	defer s.diskMu.Unlock()
 	if gen <= s.writtenGen {
 		return nil
 	}
-	if err := s.writeAtomicLocked(data); err != nil {
+	doSync := len(syncFile) == 0 || syncFile[0]
+	if err := s.writeAtomicLocked(data, doSync); err != nil {
 		return err
 	}
 	s.writtenGen = gen
 	return nil
 }
 
-func (s *Store) writeAtomicLocked(data []byte) error {
+func (s *Store) writeAtomicLocked(data []byte, syncFile bool) error {
 	dir := filepath.Dir(s.path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -542,7 +676,7 @@ func (s *Store) writeAtomicLocked(data []byte) error {
 	}
 	tmpPath := tmp.Name()
 	_ = tmp.Chmod(0o600)
-	if _, err = tmp.Write(data); err == nil {
+	if _, err = tmp.Write(data); err == nil && syncFile {
 		err = tmp.Sync()
 	}
 	if cerr := tmp.Close(); err == nil {
@@ -555,6 +689,19 @@ func (s *Store) writeAtomicLocked(data []byte) error {
 		_ = os.Remove(tmpPath)
 	}
 	return err
+}
+
+func sameQueue(a, b QueueData) bool {
+	if a.Index != b.Index || len(a.Queue) != len(b.Queue) || math.Abs(a.Time-b.Time) >= 2 {
+		return false
+	}
+	for i := range a.Queue {
+		ak, au := trackKeyURL(a.Queue[i])
+		if !sameTrack(b.Queue[i], ak, au) || asStr(a.Queue[i]["pic"]) != asStr(b.Queue[i]["pic"]) {
+			return false
+		}
+	}
+	return true
 }
 
 func clonePlaylists(src []Playlist) []Playlist {

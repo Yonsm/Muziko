@@ -31,7 +31,7 @@ first_dir() { for d in "$@"; do [ -n "$d" ] && [ -d "$d" ] && { echo "$d"; retur
 first_bin() { for b in "$@"; do [ -n "$b" ] && [ -x "$b" ] && { echo "$b"; return 0; }; done; return 1; }
 
 resolve_sdk() {
-  first_dir "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/Library/Android/sdk" "$HOME/Android/Sdk" "/usr/local/share/android-sdk" \
+  first_dir "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/Library/Android/sdk" "$HOME/Downloads/Android/sdk" "$HOME/Android/Sdk" "/usr/local/share/android-sdk" \
     || { echo "ERROR: 未找到 Android SDK，请设置 ANDROID_HOME" >&2; return 1; }
 }
 
@@ -45,29 +45,32 @@ resolve_ndk() {
 
 resolve_jdk() {
   local c
-  for c in "${JAVA_HOME:-}" "$HOME/Library/Java/JavaVirtualMachines"/*/Contents/Home "/Library/Java/JavaVirtualMachines"/*/Contents/Home \
-    "/Applications/Android Studio.app/Contents/jbr/Contents/Home"; do
-    [ -n "$c" ] && [ -x "$c/bin/java" ] && "$c/bin/java" -version 2>&1 | head -n 1 | grep -qE '"(1\.)?(17|18|19|20|21)(\.|")' && { echo "$c"; return 0; }
+  for c in "${JAVA_HOME:-}" \
+    "$HOME/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+    "/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+    "$HOME/Library/Java/JavaVirtualMachines"/*/Contents/Home \
+    "/Library/Java/JavaVirtualMachines"/*/Contents/Home; do
+    [ -n "$c" ] && [ -x "$c/bin/java" ] && "$c/bin/java" -version 2>&1 | head -n 1 | grep -qE '"(1\.)?(1[7-9]|[2-9][0-9])(\.|")' && { echo "$c"; return 0; }
   done
-  echo "ERROR: 未找到 JDK 17~21（AGP 8.5 不支持 JDK 25+）" >&2; return 1
+  echo "ERROR: 未找到 JDK 17+" >&2; return 1
 }
 
-# AGP 8.5 仅兼容 Gradle 8.x，PATH 上的 gradle 可能是 9.x，需按版本号筛选。
-gradle_is_8() {
+# AGP 9.x 需要 Gradle 9.x。
+gradle_is_9() {
   local b="$1"
   [ -n "$b" ] && [ -x "$b" ] || return 1
-  "$b" --version 2>/dev/null | sed -n 's/^Gradle \([0-9]*\)\..*/\1/p' | head -n 1 | grep -qx 8
+  "$b" --version 2>/dev/null | sed -n 's/^Gradle \([0-9]*\)\..*/\1/p' | head -n 1 | grep -qx 9
 }
 
 resolve_gradle() {
-  local c
+  local c gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
   for c in "${GRADLE_BIN:-}" "$(command -v gradle 2>/dev/null || true)" \
-    $(ls -1d "$HOME"/.gradle/wrapper/dists/gradle-8.*/*/gradle-8.*/bin/gradle 2>/dev/null | sort -Vr || true); do
+    $(ls -1d "$gradle_home"/wrapper/dists/gradle-9.*/*/gradle-9.*/bin/gradle 2>/dev/null | sort -Vr || true); do
     [ -n "$c" ] || continue
-    if gradle_is_8 "$c"; then echo "$c"; return 0; fi
-    echo "WARN: 跳过非 Gradle 8.x：$c" >&2
+    if gradle_is_9 "$c"; then echo "$c"; return 0; fi
+    echo "WARN: 跳过非 Gradle 9.x：$c" >&2
   done
-  echo "ERROR: 未找到 Gradle 8.x（请安装 gradle 8 或设置 GRADLE_BIN）" >&2
+  echo "ERROR: 未找到 Gradle 9.x（请安装 gradle 9 或设置 GRADLE_BIN）" >&2
   return 1
 }
 
@@ -162,7 +165,7 @@ EOF
     done
     # 安装后回读设备上的实际版本与更新时间，避免静默失败被忽略
     local line ver
-    line="$("$adb_bin" -s "$dev" shell "dumpsys package org.muziko.player" 2>/dev/null | tr -d '\r')"
+    line="$("$adb_bin" -s "$dev" shell "dumpsys package me.muziko.android" 2>/dev/null | tr -d '\r')"
     ver="$(printf '%s\n' "$line" | sed -n 's/^ *versionName=\(.*\)$/\1/p' | head -n 1)"
     if [ "$ver" = "$APP_VERSION" ]; then
       echo "    player=$ver ✓"

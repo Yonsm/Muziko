@@ -39,10 +39,11 @@ type VIP struct {
 	UpdatedAt int64  `json:"updatedAt"`
 }
 
-// VIPStatus 是基于在线源实时状态与 muziko.vip 脱敏元数据生成的视图（不含 Cookie）。
+// VIPStatus 是基于在线源实时状态与 muziko.vip 元数据生成的视图（只读模式由调用方置空 Cookie）。
 type VIPStatus struct {
 	Platform    string `json:"platform"`
 	LoggedIn    bool   `json:"loggedIn"`
+	Cookie      string `json:"cookie,omitempty"`
 	Nickname    string `json:"nickname,omitempty"`
 	Avatar      string `json:"avatar,omitempty"`
 	VIPLabel    string `json:"vipLabel,omitempty"`
@@ -577,7 +578,7 @@ func (s *Service) Pic(ctx context.Context, src, rid, q string) (string, error) {
 		pic, err = s.Providers.PicByQuery(ctx, q)
 	}
 	if err != nil || pic == "" {
-		if s.Cache != nil && (err == nil || errors.Is(err, source.ErrNotFound)) {
+		if s.Cache != nil && ctx.Err() == nil && (err == nil || errors.Is(err, source.ErrNotFound)) {
 			s.Cache.Set(key, nil, 24*time.Hour)
 		}
 		return "", err
@@ -1010,6 +1011,7 @@ func (s *Service) VIPStatusOf(platform string) VIPStatus {
 		st.TokenState = "untested"
 		s.vipMu.Lock()
 		if meta, ok := s.vipMeta[platform]; ok {
+			st.Cookie = meta.Cookie
 			st.Nickname = meta.Nickname
 			st.Avatar = meta.Avatar
 			st.VIPLabel = meta.VIPLabel
@@ -1139,7 +1141,7 @@ func (s *Service) CacheStats() (int, int64) {
 	return s.Cache.Stats()
 }
 
-// ReloadSources 从粘贴的 URL 或 JSON 覆盖保存 sources.json 并热重载全部动态音源。
+// ReloadSources 从粘贴的 URL 或 JSON 覆盖保存 muziko.src 并热重载全部动态音源。
 func (s *Service) ReloadSources(ctx context.Context, input, lang string, startedAt time.Time) (Health, error) {
 	s.reloadMu.Lock()
 	defer s.reloadMu.Unlock()

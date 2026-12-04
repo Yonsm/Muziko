@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://Yonsm.github.io/Muziko">产品主页</a>
+  <a href="https://muziko.me">产品主页</a>
   · <a href="https://github.com/Yonsm/Muziko/releases/latest">版本下载</a>
   · <a href="#快速开始">快速开始</a>
   · <a href="#启动参数">启动参数</a>
@@ -39,7 +39,7 @@ Muziko 不提供、不托管、不分发任何音视频内容：在线地址由�
 - **动态音源引擎（`sources.json`）**：在线音乐、电台与播客统一由声明式 `sources.json` 驱动（支持 `-tags no_sources` 剔除内置源），默认按 `online → podcast → radio` 排列并支持可选 `order` 自定义页签顺序；支持 `include`/`import` 组合继承、默认追加合并与空壳占位插队，可在「曲库」搜索框粘贴配置链接、JSON 或天书（裸 Base16384 压缩串）实时热重载。
 - **在线音乐、播客与电台**：支持官方榜单、聚合搜索、跨源兜底、扫码 / WebView / Cookie 会员授权，以及粘贴 RSS / 音频流 / 清单链接解析收藏与断点续播。
 - **直连优先 + 自动代理**：音频和封面默认客户端直连，失败自动回退服务端流式转发。
-- **Web PWA 与兼容契约**：跟随系统 + 5 套主题（瓷白 / 流光 / 素笺 / 暗夜 / 暮蓝）、中英双语、离线外壳与键盘快捷键（`Space`、`←/→`、`Shift+←/→`、`Ctrl/⌘+↑/↓`、`M`、`L/Q`、`F`、`/`、`Esc`）；兼容 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) `/index.json` 与 `/online.json`。
+- **Web PWA 与兼容契约**：双色系自动外观 + 5 套主题（瓷白 / 暗夜 / 翠微 / 森夜 / 素笺）、中英双语、离线外壳与键盘快捷键（`Space`、`←/→`、`Shift+←/→`、`Ctrl/⌘+↑/↓`、`M`、`L/Q`、`F`、`/`、`Esc`）；兼容 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) `/index.json` 与 `/online.json`。
 - **五端统一极简交互**：
   - **点击曲目行**：榜单、曲库、歌单、收藏、历史与播客单集直接替换队列从第 N 首连播；在线搜索结果单曲插播（保原队列，插到下一位立即播放）；电台仅播放当前单台；点击正在播放的行进入播放页，暂停态直接恢复播放。
   - **行内 `+`（下一首播放）**：曲目、播客单集与电台行统一仅保留单颗无状态 `+`（自建歌单保留 `×` 移出），不打断当前播放将目标排到下一首（空队列则加入队尾不自动开播）。
@@ -53,7 +53,7 @@ Muziko 不提供、不托管、不分发任何音视频内容：在线地址由�
 - Linux：`muziko-linux-amd64`、`muziko-linux-arm64`、`muziko-linux-armv7`、`muziko-linux-mipsle`（OpenWrt / 小米路由器等软浮点 MIPS）
 - macOS / Windows：`muziko-darwin-arm64`、`muziko-darwin-amd64`、`muziko-windows-amd64.exe`
 
-或从源码编译运行：
+或从源码编译运行（多端统一构建入口为根目录 `bash build.sh`）：
 
 ```sh
 make -C server build
@@ -91,7 +91,7 @@ make -C server cross
 
 默认编入内置 `sources.json` 与全部核心模块，可通过反向标签按需剔除：
 
-- `no_sources`：剔除内置默认 `sources.json`（仅保留本地曲库与热重载能力，运行期仍可通过 `<dataDir>/sources.json` 或粘贴链接加载音源）
+- `no_sources`：剔除内置默认 `sources.json`（仅保留本地曲库与热重载能力，运行期仍可通过 `<dataDir>/muziko.src` 或粘贴链接加载音源）
 - `no_store`：剔除进程内用户存储 `store`（CLI 与 `app-daemon` 默认启用）
 - `no_svr`：剔除 HTTP 服务，自动排除依赖它的 `web` 与 `r1`（四端原生 App 默认启用）
 - `no_web` / `no_r1`：分别剔除内嵌 Web PWA 或 R1 兼容接口
@@ -105,9 +105,11 @@ make -C server cross
 
 - **查找顺序**：`-music` / `-crt` / `-key` 按「参数 → 当前目录 → 家目录 → 程序目录」查找；数据目录按「`-data` → 系统配置目录 `Muziko/` → 程序目录 → 当前目录」解析。
 - **`muziko.json`**：全端通用的扁平个人数据（歌单、收藏、历史、队列、进度、偏好）；多令牌模式下非主令牌存为 `<token>.muziko.json`。Web 端默认存 `localStorage`，可在设置中通过 `/rpc/userdata_get` 与 `/rpc/userdata_put` 同步或导入导出。
+- **`muziko.cfg`**（原生端可选）：各端设备本地配置（本地曲库目录、窗口尺寸、菜单栏图标等，不同步；Android 使用系统 `SharedPreferences`）。
 - **`muziko.vip`**：与 `muziko.json` 同目录（`0600`），由 Go 内核单独存放平台会员凭据，不随个人数据导出。
 - **`muziko.remote`**（原生端可选）：记录远程服务连接地址（`0600`），切换回内置核心时自动清除。
-- **`sources.json`**（可选）：放在配置目录中（`0600`），覆盖或通过 `include`/`import` 组合内置、本地与远程在线音乐、电台和播客配置；支持在「曲库」搜索框粘贴 `http(s)://` 链接、JSON 或天书实时热更新（未声明 `include`/`import` 时默认追加合并）。
+- **`muziko.src`**（可选）：放在配置目录中（`0600`），覆盖或通过 `include`/`import` 组合内置、本地与远程在线音乐、电台和播客配置；支持在「曲库」搜索框粘贴 `http(s)://` 链接、JSON 或天书实时热更新（未声明 `include`/`import` 时默认追加合并）。
+- **`muziko.cache`**（自动生成）：本地曲库增量索引缓存，可随时删除重建。
 
 ## 访问鉴权与接口
 
@@ -139,9 +141,8 @@ bash server/deploy.sh root@host 密码 [音乐目录]
 | 平台 | 状态 | 形态与技术栈 | 核心运行模式 | 文档 |
 | --- | --- | --- | --- | --- |
 | Server | 已验收 | 纯 Go 静态单二进制（CLI + 内嵌 Web PWA） | 独立 HTTP(S) 服务端（`-tags no_store`） | [server/README.md](server/README.md) |
-| Android | 已验收 | `app-daemon`（内嵌服务）+ `app-player`（纯 Kotlin，含 TV） | Daemon 提供 HTTP 服务；Player 内置 JNI + 可连远程 Server | [android/README.md](https://github.com/Yonsm/Muziko/blob/android/android/README.md) |
-| macOS | 已验收 | macOS 14+（SwiftUI） | 内置 FFI 核心 + 可连远程 Server | [apple/README.md](https://github.com/Yonsm/Muziko/blob/apple/apple/README.md) |
-| iOS | 验收中 | iOS 16+ / iPadOS 16+ / tvOS 16+（SwiftUI） | 内置 FFI 核心 + 可连远程 Server | [apple/README.md](https://github.com/Yonsm/Muziko/blob/apple/apple/README.md) |
+| Android | 已验收 | `app-daemon`（内嵌服务）+ `app-player`（纯 Kotlin，含 TV） | Daemon 提供 HTTP 服务；Player 内置 JNI + 可连远程 Server | [android/README.md](android/README.md) |
+| Apple | 已验收 | macOS 14+ / iOS 16+ / iPadOS 16+ / tvOS 16+（Swift 6 + SwiftUI） | 内置 FFI 核心 + 可连远程 Server | [apple/README.md](apple/README.md) |
 | Linux | 仅草稿 | GTK4 + Vala + GStreamer + MPRIS2（`.deb` / AppImage） | 内置 C-ABI 核心 + 可连远程 Server | [linux/README.md](https://github.com/Yonsm/Muziko/blob/linux/linux/README.md) |
 | Windows | 仅草稿 | Win32 + Direct2D + Media Foundation + SMTC（x64 便携包） | 内置 C-ABI 核心 + 可连远程 Server | [windows/README.md](https://github.com/Yonsm/Muziko/blob/windows/windows/README.md) |
 

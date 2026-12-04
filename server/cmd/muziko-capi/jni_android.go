@@ -110,7 +110,7 @@ static jstring jni_invoke(JNIEnv* env, jstring jHandle, jstring jOp, jstring jAr
     return out;
 }
 
-JNIEXPORT jstring JNICALL Java_org_muziko_player_EmbeddedCore_nativeOpenService(
+JNIEXPORT jstring JNICALL Java_me_muziko_android_EmbeddedCore_nativeOpenService(
     JNIEnv* env, jclass cls, jstring jMusic) {
     (void)cls;
     char* music = muziko_jni_to_utf8(env, jMusic);
@@ -121,13 +121,13 @@ JNIEXPORT jstring JNICALL Java_org_muziko_player_EmbeddedCore_nativeOpenService(
     return out;
 }
 
-JNIEXPORT jstring JNICALL Java_org_muziko_player_EmbeddedCore_nativeInvoke(
+JNIEXPORT jstring JNICALL Java_me_muziko_android_EmbeddedCore_nativeInvoke(
     JNIEnv* env, jclass cls, jstring jHandle, jstring jOp, jstring jArgs) {
     (void)cls;
     return jni_invoke(env, jHandle, jOp, jArgs);
 }
 
-JNIEXPORT jbyteArray JNICALL Java_org_muziko_player_EmbeddedCore_nativeReadLibraryPic(
+JNIEXPORT jbyteArray JNICALL Java_me_muziko_android_EmbeddedCore_nativeReadLibraryPic(
     JNIEnv* env, jclass cls, jstring jHandle, jstring jFile) {
     (void)cls;
     char* handle = muziko_jni_to_utf8(env, jHandle);
@@ -148,7 +148,7 @@ JNIEXPORT jbyteArray JNICALL Java_org_muziko_player_EmbeddedCore_nativeReadLibra
     return arr;
 }
 
-JNIEXPORT void JNICALL Java_org_muziko_player_EmbeddedCore_nativeCloseService(
+JNIEXPORT void JNICALL Java_me_muziko_android_EmbeddedCore_nativeCloseService(
     JNIEnv* env, jclass cls, jstring jHandle) {
     (void)cls;
     char* handle = muziko_jni_to_utf8(env, jHandle);

@@ -15,7 +15,8 @@
   var saved = '';
   try { saved = localStorage.getItem('theme') || ''; } catch (e) {}
   var dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  d.setAttribute('data-theme', saved && saved !== 'auto' ? saved : (dark ? 'obsidian' : 'porcelain'));
+  var resolved = (!saved || saved === 'auto') ? (dark ? 'obsidian' : 'porcelain') : (saved === 'mint-auto' ? (dark ? 'forest' : 'mint') : saved);
+  d.setAttribute('data-theme', resolved);
   d.lang = /^zh\b/i.test(q.get('lang') || navigator.language || 'zh') ? 'zh-CN' : 'en';
   try {
     var tab = q.get('tab') || localStorage.getItem('tab') || 'online';
@@ -59,29 +60,29 @@
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* 流光 */
-  [data-theme="glass"] {
-    --bg: #eef2f8;
+  /* 翠微 */
+  [data-theme="mint"] {
+    --bg: #f0f7f3;
     --bg-grad: radial-gradient(ellipse 85% 460px at 50% -140px, rgba(255, 255, 255, 0.9), transparent);
     --card: #ffffff;
-    --card-hover: #eef2f9;
-    --sheet-bg: linear-gradient(180deg, #ffffff 0%, #eef2f8 100%);
-    --line: rgba(15, 23, 42, 0.08);
-    --line-strong: rgba(15, 23, 42, 0.12);
-    --divider: rgba(15, 23, 42, 0.055);
-    --text: #111827;
-    --text-2: #4b5563;
-    --text-3: #626d7e;
-    --accent: #0071e3;
+    --card-hover: #e6f3ec;
+    --sheet-bg: linear-gradient(180deg, #ffffff 0%, #f0f7f3 100%);
+    --line: rgba(16, 32, 24, 0.08);
+    --line-strong: rgba(16, 32, 24, 0.12);
+    --divider: rgba(16, 32, 24, 0.055);
+    --text: #102018;
+    --text-2: #476053;
+    --text-3: #5d7869;
+    --accent: #18b86a;
     --accent-fg: #ffffff;
-    --accent-soft: rgba(0, 113, 227, 0.10);
-    --tab-lens: rgba(0, 113, 227, 0.11);
-    --track: rgba(15, 23, 42, 0.12);
-    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -6px rgba(15, 23, 42, 0.05);
-    --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 18px 46px -8px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.05);
-    --shadow-cover: 0 26px 56px -8px rgba(15, 23, 42, 0.22);
-    --art-bg: linear-gradient(140deg, #eef2f9, #dfe7f4);
-    --chip-active-bg: #111827;
+    --accent-soft: rgba(24, 184, 106, 0.10);
+    --tab-lens: rgba(24, 184, 106, 0.11);
+    --track: rgba(16, 32, 24, 0.12);
+    --shadow-sm: 0 1px 2px rgba(16, 32, 24, 0.04), 0 8px 24px -6px rgba(16, 32, 24, 0.05);
+    --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 18px 46px -8px rgba(16, 32, 24, 0.14), 0 2px 8px rgba(16, 32, 24, 0.05);
+    --shadow-cover: 0 26px 56px -8px rgba(16, 32, 24, 0.22);
+    --art-bg: linear-gradient(140deg, #e6f3ec, #d6ece0);
+    --chip-active-bg: #102018;
     --chip-active-fg: #ffffff;
   }
 
@@ -129,7 +130,7 @@
     --accent-soft: rgba(250, 45, 72, 0.15);
     --tab-lens: rgba(255, 255, 255, 0.11);
     --track: rgba(255, 255, 255, 0.16);
-    --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.34);
+    --shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 16px rgba(0, 0, 0, 0.34);
     --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 22px 54px rgba(0, 0, 0, 0.68);
     --shadow-cover: 0 28px 64px rgba(0, 0, 0, 0.72);
     --art-bg: linear-gradient(140deg, #24242c, #17171d);
@@ -138,30 +139,30 @@
     --danger: #f87171;
   }
 
-  /* 暮蓝 */
-  [data-theme="slate"] {
-    --bg: #0b1018;
-    --bg-grad: radial-gradient(ellipse 85% 420px at 50% -140px, rgba(83, 115, 155, 0.18), transparent);
-    --card: #131b26;
-    --card-hover: #1c2737;
-    --sheet-bg: linear-gradient(180deg, #182332 0%, #0b1018 100%);
-    --line: rgba(226, 236, 248, 0.085);
-    --line-strong: rgba(226, 236, 248, 0.15);
-    --divider: rgba(226, 236, 248, 0.055);
-    --text: #eef4fb;
-    --text-2: #8fa1b9;
-    --text-3: #90a3bb;
-    --accent: #5b9bff;
-    --accent-fg: #081222;
-    --accent-soft: rgba(91, 155, 255, 0.16);
-    --tab-lens: rgba(91, 155, 255, 0.17);
-    --track: rgba(226, 236, 248, 0.16);
-    --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.34);
-    --shadow-float: inset 0 1px 0 rgba(226, 236, 248, 0.11), 0 22px 54px rgba(0, 0, 0, 0.68);
+  /* 森夜 */
+  [data-theme="forest"] {
+    --bg: #0a100d;
+    --bg-grad: radial-gradient(ellipse 85% 420px at 50% -140px, rgba(29, 185, 84, 0.14), transparent);
+    --card: #121b16;
+    --card-hover: #1a2820;
+    --sheet-bg: linear-gradient(180deg, #18261e 0%, #0a100d 100%);
+    --line: rgba(226, 248, 236, 0.085);
+    --line-strong: rgba(226, 248, 236, 0.15);
+    --divider: rgba(226, 248, 236, 0.055);
+    --text: #eef7f2;
+    --text-2: #8fa99a;
+    --text-3: #8ea899;
+    --accent: #1db954;
+    --accent-fg: #061a0d;
+    --accent-soft: rgba(29, 185, 84, 0.16);
+    --tab-lens: rgba(29, 185, 84, 0.17);
+    --track: rgba(226, 248, 236, 0.16);
+    --shadow-sm: inset 0 1px 0 rgba(226, 248, 236, 0.06), 0 4px 16px rgba(0, 0, 0, 0.34);
+    --shadow-float: inset 0 1px 0 rgba(226, 248, 236, 0.11), 0 22px 54px rgba(0, 0, 0, 0.68);
     --shadow-cover: 0 28px 64px rgba(0, 0, 0, 0.72);
-    --art-bg: linear-gradient(140deg, #1f2b3c, #131b26);
-    --chip-active-bg: #eef4fb;
-    --chip-active-fg: #0b1018;
+    --art-bg: linear-gradient(140deg, #1b2b22, #121b16);
+    --chip-active-bg: #eef7f2;
+    --chip-active-fg: #0a100d;
     --danger: #f87171;
   }
 
@@ -226,21 +227,11 @@
   :is(.tab-btn, .t-btn, .np-tool-btn).active .ico:not(.ico-fill) { stroke-width: 2.05; }
 
   header {
-    position: sticky;
-    top: 0;
-    z-index: 20;
     overflow-x: clip;
     padding-top: var(--safe-t);
-    background: transparent;
-    border-bottom: 1px solid transparent;
-    transition: background-color 0.22s ease, border-color 0.22s ease;
-  }
-  header.scrolled {
-    background: var(--bg);
-    border-bottom-color: var(--line);
   }
   header.is-loading::after {
-    content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: 38%;
+    content: ''; position: fixed; left: 0; top: var(--safe-t); z-index: 30; height: 2px; width: 38%;
     background: linear-gradient(90deg, transparent, var(--accent), transparent);
     animation: loadBar 1.15s ease-in-out infinite; pointer-events: none;
   }
@@ -279,7 +270,7 @@
   }
   .brand-title {
     font-size: 20px;
-    font-weight: 760;
+    font-weight: 700;
     letter-spacing: -0.45px;
     white-space: nowrap;
     flex-shrink: 0;
@@ -307,20 +298,21 @@
   }
   .header-right::-webkit-scrollbar { display: none; }
 
-  /* 5 色主题切换胶囊 */
+  /* 双组主题切换胶囊（高度对齐 .btn-sm，宽度对齐 5 钮行） */
   .theme-dots {
     display: inline-flex;
     align-items: center;
-    gap: 9px;
-    padding: 7px 13px;
+    height: var(--btn-h-sm);
+    gap: 13px;
+    padding: 0 14px;
     border-radius: 999px;
     background: var(--card);
     border: 1px solid var(--line);
     box-shadow: var(--shadow-sm);
   }
   .t-dot {
-    width: 19px;
-    height: 19px;
+    width: 18px;
+    height: 18px;
     border-radius: 50%;
     border: 1.5px solid rgba(128, 128, 128, 0.28);
     cursor: pointer;
@@ -332,28 +324,29 @@
     border-color: transparent;
     box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent);
   }
-  .t-dot[data-t="auto"]      { background: linear-gradient(135deg, #f5f5f7 50%, #18181d 50%); }
-  .t-dot[data-t="glass"]     { background: linear-gradient(135deg, #c2dafc 0%, #ffffff 52%, #d9d0fa 100%); }
-  .t-dot[data-t="porcelain"] { background: linear-gradient(135deg, #ffffff 55%, #fa233b 55%); }
-  .t-dot[data-t="paper"]     { background: linear-gradient(135deg, #f1ebe0 55%, #9a4a1a 55%); }
-  .t-dot[data-t="obsidian"]  { background: linear-gradient(135deg, #141418 55%, #fa2d48 55%); }
-  .t-dot[data-t="slate"]     { background: linear-gradient(135deg, #131b26 55%, #5b9bff 55%); }
+  .t-dot[data-fam="red"]    { background: #fa233b; }
+  .t-dot[data-fam="green"]  { background: #18b86a; }
+  .t-dot[data-fam="paper"]  { background: linear-gradient(135deg, #f1ebe0 55%, #9a4a1a 55%); }
+  .t-dot[data-mode="light"] { background: #ffffff; }
+  .t-dot[data-mode="dark"]  { background: #18181d; }
+  .t-dot[data-mode="auto"]  { background: linear-gradient(135deg, #f5f5f7 50%, #18181d 50%); }
+  .t-dot:disabled { opacity: 0.3; pointer-events: none; }
+  .t-sep { width: 1px; height: 14px; background: var(--line-strong); margin: 0 2px; flex-shrink: 0; }
 
 
 
   main {
     flex: 1;
+    display: flex;
+    flex-direction: column;
     width: 100%;
     margin: 0 auto;
     padding: 8px 16px 24px;
   }
   .panel { display: none; }
-  .panel.active { display: block; }
+  .panel.active { display: flex; flex-direction: column; flex: 1; }
   .panel.panel-anim { animation: panelIn 0.14s var(--ease); }
-  .slide-r { animation: slideInR 0.16s var(--ease); } .slide-l { animation: slideInL 0.16s var(--ease); }
   @keyframes panelIn { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes slideInR { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
-  @keyframes slideInL { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
   @keyframes popIn { from { opacity: 0; transform: translateY(-4px) scale(0.97); } to { opacity: 1; transform: none; } }
   @keyframes toastIn { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
   /* 首帧直接铺出上次页签（脚本挂载前），消除空白首屏；切换页签时由脚本移除该属性。 */
@@ -361,15 +354,15 @@
   html[data-boot-tab="library"] #panel-library,
   html[data-boot-tab="podcast"] #panel-podcast,
   html[data-boot-tab="radio"] #panel-radio,
-  html[data-boot-tab="mine"] #panel-mine { display: block; }
+  html[data-boot-tab="mine"] #panel-mine { display: flex; flex-direction: column; flex: 1; }
   html[data-boot-tab="online"] .tab-btn[data-tab="online"],
   html[data-boot-tab="library"] .tab-btn[data-tab="library"],
   html[data-boot-tab="podcast"] .tab-btn[data-tab="podcast"],
   html[data-boot-tab="radio"] .tab-btn[data-tab="radio"],
-  html[data-boot-tab="mine"] .tab-btn[data-tab="mine"] { color: var(--accent); font-weight: 650; background: var(--tab-lens); box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06); }
+  html[data-boot-tab="mine"] .tab-btn[data-tab="mine"] { color: var(--accent); background: var(--tab-lens); box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06); }
   /* 原生控件、滚动条与暗色主题保持一致。 */
-  html[data-theme="obsidian"], html[data-theme="slate"] { color-scheme: dark; }
-  html[data-theme="porcelain"], html[data-theme="glass"], html[data-theme="paper"] { color-scheme: light; }
+  html[data-theme="obsidian"], html[data-theme="forest"] { color-scheme: dark; }
+  html[data-theme="porcelain"], html[data-theme="mint"], html[data-theme="paper"] { color-scheme: light; }
   body.overlay-open { overflow: hidden; }
   .source-seg {
     display: inline-flex;
@@ -396,7 +389,7 @@
     background: transparent;
     color: var(--text-2);
     font-size: 13.5px;
-    font-weight: 550;
+    font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
     flex-shrink: 0;
@@ -406,7 +399,6 @@
   .src-btn.active {
     background: var(--chip-active-bg);
     color: var(--chip-active-fg);
-    font-weight: 600;
   }
   .section-title {
     font-size: 40px;
@@ -427,16 +419,16 @@
     margin-bottom: 14px;
   }
   .bar > .source-seg { margin-left: 0; }
-  .bar .source-seg, #mineTabs {
-    flex-shrink: 0; height: 52px; padding: 5px;
-    border-radius: 17px; border: 1px solid var(--line);
+  .bar .source-seg {
+    flex-shrink: 0; height: 44px; padding: 4px; max-width: none;
+    border-radius: 14px; border: 1px solid var(--line);
     background: var(--card); box-shadow: var(--shadow-sm);
   }
-  .bar .source-seg { max-width: none; }
-  .bar .source-seg .src-btn, #mineTabs .src-btn { height: 40px; border-radius: 12px; }
+  .bar .source-seg .src-btn { height: 34px; border-radius: 10px; font-size: 14.5px; }
+  .bar .source-seg .src-btn:only-child:not(.active) { color: var(--text); }
   .src-btn .menu-chev { margin-left: 4px; }
   @media (max-width: 719.98px) {
-    .bar .source-seg .src-btn, #mineTabs .src-btn { padding: 0 10px; font-size: 13px; }
+    .bar .source-seg .src-btn { padding: 0 10px; }
   }
   .field-wrap {
     position: relative;
@@ -444,8 +436,8 @@
     min-width: 0;
     background: var(--card);
     border: 1px solid var(--line);
-    border-radius: 17px;
-    height: 52px;
+    border-radius: 14px;
+    height: 44px;
     box-shadow: var(--shadow-sm);
     transition: border-color 0.15s, box-shadow 0.15s;
   }
@@ -453,35 +445,50 @@
     border-color: var(--accent);
     box-shadow: 0 0 0 3.5px var(--accent-soft);
   }
-  .field-wrap svg {
-    position: absolute;
-    left: 18px;
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--text-3);
-    pointer-events: none;
-  }
   .field-wrap input {
     display: block;
     width: 100%;
     height: 100%;
-    padding: 0 18px 0 46px; /* 18px 左边距 + 17px 图标 + 11px 间距 */
+    padding: 0 70px 0 15px;
     border: none;
     border-radius: inherit;
     background: transparent;
     outline: none;
     -webkit-appearance: none;
     appearance: none;
-    /* iOS 仅在 ≥16px 时不自动放大页面。 */
-    font-size: 16px;
+    font-size: 14.5px;
     color: var(--text);
   }
+  .field-wrap input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
   .field-wrap input::placeholder { color: var(--text-3); }
+  .field-ico-search {
+    position: absolute; right: 16px; top: 50%; transform: translateY(-50%);
+    color: var(--text-3); pointer-events: none; transition: opacity 0.14s var(--ease);
+  }
+  .field-wrap input:not(:placeholder-shown) ~ .field-ico-search { opacity: 0; }
+  .field-clear {
+    position: absolute; right: 41px; top: 50%; transform: translateY(-50%);
+    width: 24px; height: 24px; border: 0; border-radius: 999px;
+    background: transparent; color: var(--text-3);
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    transition: opacity 0.14s var(--ease), color 0.14s var(--ease);
+  }
+  .field-clear:hover { color: var(--text); }
+  .field-go {
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    width: 28px; height: 28px; border: 0; border-radius: 9px;
+    background: var(--accent); color: var(--accent-fg);
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    transition: opacity 0.14s var(--ease), transform 0.14s var(--ease);
+  }
+  .field-wrap input:placeholder-shown ~ .field-clear,
+  .field-wrap input:placeholder-shown ~ .field-go { opacity: 0; pointer-events: none; transform: translateY(-50%) scale(0.9); }
+
   .src-btn span { overflow: hidden; text-overflow: ellipsis; }
   /* 统一按钮体系：基础 .btn（默认 md）× 语义变体（primary / secondary / danger）× 尺寸（sm / lg） */
   .btn {
     height: var(--btn-h-md); padding: 0 15px; border-radius: var(--r-pill);
-    border: 1px solid transparent; font-size: 13.5px; font-weight: 600;
+    border: 1px solid transparent; font-size: 13.5px; font-weight: 500;
     display: inline-flex; align-items: center; justify-content: center; gap: 5px;
     white-space: nowrap; text-decoration: none; flex-shrink: 0; cursor: pointer;
     box-shadow: var(--shadow-sm);
@@ -496,7 +503,7 @@
   .btn-secondary.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
   .btn-secondary.has-vip { color: var(--accent); }
   .btn-danger { color: var(--danger); }
-  .btn-sm { height: var(--btn-h-sm); padding: 0 11px; font-size: 12px; font-weight: 560; box-shadow: none; }
+  .btn-sm { height: var(--btn-h-sm); padding: 0 11px; font-size: 12px; box-shadow: none; }
   .btn-lg { height: var(--btn-h-lg); padding: 0 24px; border-radius: var(--r-lg); font-size: 15px; gap: 6px; }
   .btn-proxy { color: var(--text-2); }
   .btn-proxy::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); opacity: 0.55; }
@@ -504,9 +511,12 @@
 
   .chips-wrap {
     position: relative;
-    margin-bottom: 14px;
+    margin: -2px 0 12px;
   }
   .chips-wrap .chips { margin-bottom: 0; }
+  .chips-wrap.fade-l > .chips { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px); mask-image: linear-gradient(90deg, transparent, #000 28px); }
+  .chips-wrap.fade-r > .chips { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .chips-wrap.fade-l.fade-r > .chips { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
   .chips-arrow {
     position: absolute;
     top: 50%;
@@ -518,21 +528,27 @@
     border: 1px solid var(--line-strong);
     background: var(--card);
     color: var(--text);
-    display: none;
+    display: inline-flex;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     box-shadow: var(--shadow-sm);
-    transition: opacity 0.15s, background-color 0.15s, transform 0.12s;
+    transition: opacity 0.15s, visibility 0s linear 0.15s, background-color 0.15s, transform 0.12s;
   }
   .chips-arrow:hover { background: var(--card); }
   .chips-arrow:active { transform: translateY(-50%) scale(0.94); }
-  .chips-arrow.show { display: inline-flex; }
+  .chips-arrow.show { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
   .chips-arrow.left { left: 0; }
   .chips-arrow.right { right: 0; }
+  @media (hover: hover) {
+    .chips-wrap:not(:hover):not(:focus-within) .chips-arrow { opacity: 0; visibility: hidden; pointer-events: none; transition-delay: 0s, 0.15s, 0s, 0s; }
+  }
   .chips {
     display: flex;
-    gap: 10px; min-height: 44px; box-sizing: border-box;
+    gap: 9px; min-height: 40px; box-sizing: border-box;
     margin-bottom: 14px;
     overflow-x: auto;
     overflow-y: hidden;
@@ -542,13 +558,13 @@
   }
   .chips::-webkit-scrollbar { display: none; }
   .chip {
-    height: 40px;
-    padding: 0 20px;
+    height: 36px;
+    padding: 0 16px;
     border-radius: 999px;
     border: 1px solid var(--line);
     background: var(--card);
     color: var(--text-2);
-    font-size: 14.5px;
+    font-size: 13.5px;
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
@@ -563,7 +579,6 @@
     color: var(--chip-active-fg);
     border-color: transparent;
     box-shadow: none;
-    font-weight: 600;
   }
 
   /* 玻璃/瓷感曲目大容器 */
@@ -577,6 +592,10 @@
     box-shadow: var(--shadow-sm);
     contain: layout style;
   }
+  .panel > .list-surface { flex: 1; display: flex; flex-direction: column; }
+  .panel > .list-surface > .list { flex: 1; align-content: start; }
+  .panel > .list-surface > .list:has(> .empty) { display: flex; }
+  .panel > .list-surface > .list > .empty { margin: auto; grid-column: 1 / -1; }
   @keyframes loadBar { 0% { transform: translateX(-100%); } 100% { transform: translateX(360%); } }
   .list { display: flex; flex-direction: column; gap: 2px; overflow-anchor: none; }
   .list > .row { transition: opacity 0.16s ease; }
@@ -589,8 +608,8 @@
   .skel-line { height: 12px; border-radius: 6px; width: 58%; }
   .skel-line.sm { height: 10px; width: 34%; opacity: 0.72; }
   @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  .load-hint, .dl-bar { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 6; max-width: calc(100% - 20px); display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); color: var(--text-2); font-size: 12.5px; white-space: nowrap; }
-  .dl-bar { z-index: 7; gap: 8px; padding: 5px 8px 5px 12px; background: var(--card); border: 1px solid var(--line-strong); color: var(--text); font-weight: 500; overflow: hidden; }
+  .load-hint, .dl-bar { position: fixed; top: calc(var(--safe-t) + 12px); left: 50%; transform: translateX(-50%); z-index: 30; max-width: calc(100% - 20px); display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); color: var(--text-2); font-size: 12.5px; white-space: nowrap; transition: opacity 0.18s ease; }
+  .dl-bar { z-index: 31; gap: 8px; padding: 5px 8px 5px 12px; background: var(--card); border: 1px solid var(--line-strong); color: var(--text); font-weight: 500; overflow: hidden; }
   .dl-bar::after { content: ''; position: absolute; left: 0; bottom: 0; width: 100%; height: 2.5px; background: var(--accent); transform-origin: left; transform: scaleX(var(--dl-pct, 0.06)); transition: transform 0.22s var(--ease); pointer-events: none; }
   .dl-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: dlSpin 0.75s linear infinite; flex-shrink: 0; }
   @keyframes dlSpin { to { transform: rotate(360deg); } }
@@ -623,7 +642,7 @@
     position: relative;
     content-visibility: auto;
     contain-intrinsic-size: auto 70px;
-    transition: background 0.15s ease;
+    transition: background 0.15s ease, transform 0.1s ease;
   }
   .row::after {
     content: "";
@@ -636,6 +655,7 @@
   }
   .row:last-of-type::after, .row:hover::after, .row.playing::after { opacity: 0; }
   .row:hover { background: var(--card-hover); }
+  .row:not(.dragging):active { background: var(--card-hover); transform: scale(0.992); }
   .row.playing { background: var(--accent-soft); }
 
   .row-art {
@@ -652,7 +672,7 @@
     flex-shrink: 0;
     color: var(--text-3);
     font-size: 13.5px;
-    font-weight: 650;
+    font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
   .row-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -681,8 +701,8 @@
 
   .row-info { flex: 1; min-width: 0; }
   .row-title {
-    font-size: 15.5px;
-    font-weight: 600;
+    font-size: 15px;
+    font-weight: 500;
     color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -723,7 +743,7 @@
     border-color: rgba(245, 158, 11, 0.38);
   }
   [data-theme="obsidian"] .vip-pill.on,
-  [data-theme="slate"] .vip-pill.on {
+  [data-theme="forest"] .vip-pill.on {
     color: #fbbf24;
     background: rgba(251, 191, 36, 0.16);
     border-color: rgba(251, 191, 36, 0.36);
@@ -763,11 +783,8 @@
   }
   .row-actions .icon-btn { width: 34px; height: 34px; }
   .row-actions .icon-btn + .icon-btn { margin-left: var(--act-gap); }
-  .podcast-back-bar { display: none; }
-  .podcast-back-bar .brand-title { overflow: hidden; text-overflow: ellipsis; max-width: 52vw; flex-shrink: 1; }
-  body.podcast-detail .brand-main, body.podcast-detail .brand-sub { display: none; }
-  body.podcast-detail .podcast-back-bar { display: flex; }
-  body:not(.podcast-detail) #podcastUnheard, body:not(.podcast-detail) #podcastFav { display: none; }
+  .row.is-loading [data-act="play"] svg { display: none; }
+  .row.is-loading [data-act="play"]::after { content: ""; width: 14px; height: 14px; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: dlSpin 0.7s linear infinite; }
   mark { background: var(--accent-soft); color: inherit; border-radius: 3px; padding: 0 1px; }
   .pl-pick-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; max-height: 220px; overflow-y: auto; }
 
@@ -899,7 +916,7 @@
     font-size: 15px;
     line-height: 22px;
     min-height: 22px;
-    font-weight: 650;
+    font-weight: 500;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1001,7 +1018,6 @@
   .tab-btn:active { transform: scale(0.95); }
   .tab-btn.active {
     color: var(--accent);
-    font-weight: 650;
     background: var(--tab-lens);
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
   }
@@ -1081,7 +1097,7 @@
   .sheet {
     width: 100%;
     max-width: 960px;
-    height: min(86vh, 690px);
+    height: min(100%, 690px);
     background: var(--sheet-bg);
     border: 1px solid var(--line-strong);
     border-radius: 28px;
@@ -1094,29 +1110,33 @@
   }
   .sheet-backdrop.open .sheet { transform: none; }
   .sheet-top {
-    display: flex;
+    display: grid;
+    grid-template-columns: 38px 1fr 38px;
     align-items: center;
-    justify-content: space-between;
+    gap: 8px;
     padding: 12px clamp(16px, 3vw, 28px) 6px;
     flex-shrink: 0;
+    touch-action: none;
   }
+  .sheet-top .sheet-seg { grid-column: 2; justify-self: center; }
+  .sheet-top [data-close] { grid-column: 3; justify-self: end; }
   .sheet-seg {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 4px;
+    padding: 3px;
     border-radius: 999px;
     background: var(--divider);
   }
   .sheet-seg-btn {
-    height: 34px;
-    padding: 0 18px;
+    height: 32px;
+    padding: 0 16px;
     border-radius: 999px;
     border: none;
     background: transparent;
     color: var(--text-2);
-    font-size: 13.5px;
-    font-weight: 550;
+    font-size: 14px;
+    font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
     transition: background-color 0.16s, color 0.16s, box-shadow 0.16s;
@@ -1125,7 +1145,6 @@
   .sheet-seg-btn.active {
     background: var(--card-hover);
     color: var(--text);
-    font-weight: 650;
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
   }
   .sheet-body { flex: 1; overflow: hidden; padding: 6px clamp(16px, 3.2vw, 32px) clamp(14px, 2.4vw, 24px); display: flex; flex-direction: column; contain: paint; }
@@ -1178,7 +1197,7 @@
     border-radius: 22px;
     background: var(--art-bg);
     border: 1px solid var(--divider);
-    box-shadow: var(--shadow-cover);
+    box-shadow: var(--shadow-cover), 0 10px 44px -8px var(--accent-soft);
     position: relative;
     overflow: hidden;
     display: flex;
@@ -1204,7 +1223,7 @@
   .np-info { flex: 1; min-width: 0; text-align: left; }
   .np-info h2 {
     font-size: 20px;
-    font-weight: 720;
+    font-weight: 700;
     letter-spacing: -0.35px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1271,7 +1290,7 @@
     justify-content: center;
     gap: 4px;
     font-size: 11.5px;
-    font-weight: 550;
+    font-weight: 500;
     line-height: 1.25;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -1284,7 +1303,6 @@
   .np-tool-btn:disabled { opacity: 0.38; cursor: not-allowed; }
   .np-tool-btn.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
   @supports (background: color-mix(in srgb, #000 50%, transparent)) {
-    header.scrolled { background: color-mix(in srgb, var(--bg) 92%, transparent); }
     @media (max-width: 719.98px) { .float-player, .tabbar { background: color-mix(in srgb, var(--card) 92%, transparent); } }
     @media (min-width: 720px) { .dock { background: color-mix(in srgb, var(--card) 92%, transparent); } }
     .btn-secondary.active, .np-tool-btn.active { border-color: color-mix(in srgb, var(--accent) 32%, transparent); }
@@ -1332,31 +1350,33 @@
     justify-content: center;
     color: var(--text-3);
   }
-  .lrc-empty-title { font-size: 16px; font-weight: 640; color: var(--text-2); }
+  .lrc-empty-title { font-size: 16px; font-weight: 500; color: var(--text-2); }
   .lrc-empty-sub { font-size: 13px; color: var(--text-3); line-height: 1.5; }
   .lrc-line {
     text-align: center;
     padding: 4px 8px;
-    font-size: 18px;
-    line-height: 1.55;
-    font-weight: 550;
+    font-size: 21px;
+    line-height: 1.48;
+    font-weight: 500;
     color: var(--text-3);
-    opacity: 0.36;
+    opacity: 0.4;
     border-radius: 10px;
     cursor: pointer;
-    transition: color 0.22s ease, opacity 0.22s ease, background-color 0.18s ease, transform 0.22s var(--ease);
+    transform: scale(0.905);
     transform-origin: center center;
+    transition: color 0.22s ease, opacity 0.22s ease, background-color 0.18s ease, transform 0.24s var(--ease);
   }
   @media (min-width: 720px) {
     .lrc-line { text-align: left; transform-origin: center left; }
   }
-  .lrc-line.active + .lrc-line, .lrc-line:has(+ .lrc-line.active) { opacity: 0.68; }
-  .lrc-line:not(.active):hover { opacity: 0.88; color: var(--text-2); background: var(--line); }
+  .lrc-line.active + .lrc-line, .lrc-line:has(+ .lrc-line.active) { opacity: 0.7; }
+  .lrc-line:not(.active):hover { opacity: 0.9; color: var(--text-2); background: var(--line); }
   .lrc-line.active {
     color: var(--text);
+    color: color-mix(in srgb, var(--text) 50%, var(--accent));
     opacity: 1;
-    transform: scale(1.06);
-    font-weight: 720;
+    font-weight: 600;
+    transform: scale(1);
     letter-spacing: -0.2px;
   }
   .queue-bar {
@@ -1364,13 +1384,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    flex-wrap: nowrap;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 6px 10px;
     padding: 2px 4px 12px;
     margin-bottom: 6px;
   }
   .queue-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; flex-shrink: 0; margin-left: auto; }
-  .queue-summary { font-size: 14px; color: var(--text-2); font-weight: 580; font-variant-numeric: tabular-nums; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .queue-summary { font-size: 14px; color: var(--text-2); font-weight: 500; font-variant-numeric: tabular-nums; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .queue-box {
     flex: 1;
     min-height: 0;
@@ -1415,24 +1435,26 @@
   .menu-pop.open { display: flex; animation: popIn 0.14s var(--ease); }
   .menu-sep { height: 1px; background: var(--divider); margin: 4px 6px; flex-shrink: 0; }
   body.overlay-open .dl-bar { pointer-events: none; }
-  .menu-item { width: 100%; border: 0; background: transparent; border-radius: var(--r-sm); display: block; text-align: left; height: 34px; padding: 0 11px; color: var(--text); font-size: 13px; font-weight: 550; cursor: pointer; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
+  .menu-item { width: 100%; border: 0; background: transparent; border-radius: var(--r-sm); display: flex; align-items: center; gap: 8px; text-align: left; height: 34px; padding: 0 11px; color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; flex-shrink: 0; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
+  .menu-item-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .menu-flag { width: 15px; text-align: center; flex-shrink: 0; font-size: 13.5px; line-height: 1; }
   .menu-item:hover { background: var(--card-hover); }
   .menu-item.active { color: var(--accent); background: var(--accent-soft); }
   .dl-err-list { margin: 0; padding-left: 18px; max-height: 38vh; overflow-y: auto; font-size: 13px; color: var(--text-2); line-height: 1.7; }
   .dl-text { flex: 0 0 auto; min-width: 82px; font-size: 12.5px; font-variant-numeric: tabular-nums; color: inherit; white-space: nowrap; }
   html[lang="en"] .dl-text { min-width: 114px; }
-  .acc-list { display: flex; flex-direction: column; gap: 8px; max-height: min(60vh, 430px); overflow-y: auto; margin-top: 8px; }
+  .acc-list { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow-y: auto; margin-top: 8px; }
   .acc-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
   .acc-row.st-untested { --st: #1d4ed8; --st-bg: rgba(37, 99, 235, 0.13); }
   .acc-row.st-valid    { --st: #15803d; --st-bg: rgba(22, 163, 74, 0.15); }
   .acc-row.st-invalid  { --st: #dc2626; --st-bg: rgba(220, 38, 38, 0.14); }
-  [data-theme="obsidian"] .acc-row.st-untested, [data-theme="slate"] .acc-row.st-untested { --st: #60a5fa; --st-bg: rgba(96, 165, 250, 0.18); }
-  [data-theme="obsidian"] .acc-row.st-valid,    [data-theme="slate"] .acc-row.st-valid    { --st: #4ade80; --st-bg: rgba(74, 222, 128, 0.18); }
-  [data-theme="obsidian"] .acc-row.st-invalid,  [data-theme="slate"] .acc-row.st-invalid  { --st: #f87171; --st-bg: rgba(248, 113, 113, 0.18); }
-  .vip-dot { width: 42px; height: 42px; border-radius: 12px; background: var(--st-bg, var(--divider)); color: var(--st, var(--text-3)); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 750; line-height: 1.2; text-align: center; white-space: pre-line; flex-shrink: 0; transition: background-color 0.2s, color 0.2s; } .vip-dot.stamp { font-size: 11px; letter-spacing: 0.6px; }
+  [data-theme="obsidian"] .acc-row.st-untested, [data-theme="forest"] .acc-row.st-untested { --st: #60a5fa; --st-bg: rgba(96, 165, 250, 0.18); }
+  [data-theme="obsidian"] .acc-row.st-valid,    [data-theme="forest"] .acc-row.st-valid    { --st: #4ade80; --st-bg: rgba(74, 222, 128, 0.18); }
+  [data-theme="obsidian"] .acc-row.st-invalid,  [data-theme="forest"] .acc-row.st-invalid  { --st: #f87171; --st-bg: rgba(248, 113, 113, 0.18); }
+  .vip-dot { width: 42px; height: 42px; border-radius: 12px; background: var(--st-bg, var(--divider)); color: var(--st, var(--text-3)); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; line-height: 1.2; text-align: center; white-space: pre-line; flex-shrink: 0; transition: background-color 0.2s, color 0.2s; } .vip-dot.stamp { font-size: 11px; letter-spacing: 0.6px; }
   .acc-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
   .acc-row:not(.st-none) .acc-main::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--st); flex-shrink: 0; }
-  .acc-sub { min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.35; color: var(--st, var(--text-3)); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; word-break: break-word; }
+  .acc-sub { min-width: 0; font-size: 12.5px; font-weight: 500; line-height: 1.35; color: var(--st, var(--text-3)); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; word-break: break-word; }
   .acc-row.st-none .acc-sub { font-weight: 400; }
 
   .acc-manual-hint { font-size: 12.5px; color: var(--text-2); line-height: 1.55; margin: 4px 0 2px; }
@@ -1446,38 +1468,54 @@
   }
   .qual-btn {
     height: var(--btn-h-sm); padding: 0 11px; border-radius: var(--r-pill); border: none;
-    background: transparent; color: var(--text-2); font-size: 12px; font-weight: 550; cursor: pointer;
+    background: transparent; color: var(--text-2); font-size: 12px; font-weight: 500; cursor: pointer;
     transition: background-color 0.15s, color 0.15s;
   }
   .qual-btn:not(.active):hover { color: var(--text); background: var(--line); }
   .qual-btn.active { background: var(--chip-active-bg); color: var(--chip-active-fg); }
   .modal-backdrop { z-index: 55; }
   .modal-box {
-    width: 100%; max-width: 440px; background: var(--card); border: 1px solid var(--line-strong);
+    width: 100%; max-width: 440px; max-height: 100%; display: flex; flex-direction: column;
+    background: var(--card); border: 1px solid var(--line-strong);
     border-radius: 24px; padding: 20px 22px; box-shadow: var(--shadow-float);
     transform: translateY(10px) scale(0.98); transition: transform 0.2s var(--ease);
   }
   .modal-backdrop.open .modal-box { transform: translate3d(0, 0, 0); }
-  .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; flex-shrink: 0; }
-  .modal-head h3 { font-size: 18px; font-weight: 700; margin: 0; }
+  .modal-head { display: grid; grid-template-columns: 38px 1fr 38px; align-items: center; gap: 8px; margin-bottom: 10px; flex-shrink: 0; }
+  .modal-head .icon-btn, .sheet-top [data-close] { background: var(--card-hover); color: var(--text-2); }
+  .modal-head .icon-btn:hover, .sheet-top [data-close]:hover { background: var(--line); color: var(--text); }
+  .modal-head .icon-btn .ico, .sheet-top [data-close] .ico { width: 16px; height: 16px; stroke-width: 2.1; }
+  .modal-head h3 { grid-column: 2; text-align: center; font-size: 17px; font-weight: 700; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .modal-head .modal-back { grid-column: 1; justify-self: start; }
+  .modal-head [data-close] { grid-column: 3; justify-self: end; }
+  .modal-head.is-brand { display: flex; justify-content: space-between; gap: 12px; }
+  #vipModal .modal-box, #trackInfoModal .modal-box { max-width: 500px; }
+  #vipModal .modal-box { min-height: min(460px, 100%); }
+  #vipModal .modal-btns { margin-top: auto; }
+  #vipModal .modal-box.is-qr #vipModalHint { text-align: center; }
+  #accAuthTabsWrap { grid-column: 2; justify-self: center; }
+  #accManualPanel, #accQrPanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #accCookieInput { flex: 1; min-height: 120px; max-height: none; resize: none; }
+  #accQrPanel { align-items: center; gap: 10px; padding: 6px 0 4px; }
+  .qr-stage { flex: 1; min-height: 160px; width: 100%; display: flex; align-items: center; justify-content: center; container-type: size; }
+  .qr-box { width: clamp(160px, min(100cqw, 100cqh), 256px); aspect-ratio: 1; border-radius: 16px; background: #fff; padding: 12px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; }
+  #accQrStatus.is-warn { color: var(--danger); font-weight: 600; background: color-mix(in srgb, var(--danger) 10%, transparent); padding: 8px 12px; border-radius: 10px; }
+  #accList, #accQrPanel, #accManualPanel { animation: panelIn 0.16s var(--ease); }
   .modal-box p { font-size: 13px; color: var(--text-2); margin-bottom: 14px; line-height: 1.55; }
   .modal-input {
     width: 100%; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--line-strong);
     background: var(--bg); color: var(--text); font-size: 16px; margin-bottom: 10px; outline: none;
-    transition: border-color 0.15s, box-shadow 0.15s;
+    resize: vertical; max-height: 45vh; transition: border-color 0.15s, box-shadow 0.15s;
   }
   .modal-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-  .modal-btns { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+  .modal-btns { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; flex-shrink: 0; }
   .modal-btns .modal-btn-lead { margin-right: auto; }
   .modal-btns:empty { display: none; }
-  .about-box {
-    width: 100%; max-width: 620px; height: min(600px, 84vh); padding: 18px 16px;
-    display: flex; flex-direction: column; box-sizing: border-box;
-  }
+  .about-box { max-width: 600px; padding: 18px 16px; }
   .about-brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
   .about-mark { width: 34px; height: 34px; border-radius: 10px; }
   .about-title-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-  .about-name { font-size: 18px; font-weight: 720; white-space: nowrap; flex-shrink: 0; }
+  .about-name { font-size: 18px; font-weight: 700; white-space: nowrap; flex-shrink: 0; }
   .about-tagline { font-size: 12.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .about-kv .theme-dots { padding: 4px 10px; box-shadow: none; background: var(--card); }
   .about-kv .t-dot { width: 17px; height: 17px; }
@@ -1490,19 +1528,20 @@
   .section-head { display: none; }
   @media (hover: none) {
     :root { --btn-h-sm: 32px; }
-    #aboutShortcutsSec { display: none; }
+    .field-wrap input { font-size: 16px; }
+    #aboutShortcutsSec, .chips-arrow { display: none; }
     .about-kv .theme-dots { padding: 5px 10px; }
     .about-kv .theme-dots > * + * { margin-left: 7px; }
     .about-kv .t-dot { width: 21px; height: 21px; }
   }
   .about-scroll { overflow-y: auto; flex: 1; min-height: 0; padding-right: 2px; display: flex; flex-direction: column; gap: 14px; contain: paint; }
-  .about-sec-title { font-size: 12.5px; font-weight: 680; color: var(--text-3); margin-bottom: 8px; letter-spacing: 0.3px; }
+  .about-sec-title { font-size: 12.5px; font-weight: 500; color: var(--text-3); margin-bottom: 8px; letter-spacing: 0.3px; }
   .stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   @media (max-width: 559.98px) { .stat-grid .stat-cell:last-child:nth-child(odd) { grid-column: 1 / -1; } }
   @media (min-width: 560px) { .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   .stat-cell { background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
   .stat-k { font-size: 11px; color: var(--text-3); }
-  .stat-v { font-size: 13.5px; font-weight: 650; margin-top: 2px; word-break: break-all; }
+  .stat-v { font-size: 13.5px; font-weight: 500; margin-top: 2px; word-break: break-all; }
   .api-list { display: flex; flex-direction: column; gap: 6px; }
   .api-item {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -1511,7 +1550,7 @@
   }
   a.api-item:hover { background: var(--card-hover); border-color: var(--accent); }
   .api-left { min-width: 0; flex: 1; }
-  .api-name { font-size: 13.5px; font-weight: 620; display: flex; align-items: center; gap: 6px; }
+  .api-name { font-size: 13.5px; font-weight: 500; display: flex; align-items: center; gap: 6px; }
   .api-method { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); }
   .api-path { font-size: 11.5px; color: var(--text-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
   .api-desc { font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
@@ -1525,9 +1564,10 @@
   .about-kv { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); border-top: 1px solid var(--divider); padding-top: 7px; }
   .about-kv:first-child { border-top: 0; padding-top: 0; }
   .about-kv > span:first-child { white-space: nowrap; flex-shrink: 0; }
-  .about-kv b { color: var(--text); font-weight: 620; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; word-break: break-all; }
-  .about-kv a { color: var(--accent); font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-decoration: none; text-align: right; word-break: break-all; }
+  .about-kv b { color: var(--text); font-weight: 500; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; word-break: break-all; }
+  .about-kv a { color: var(--accent); font-weight: 500; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-decoration: none; text-align: right; word-break: break-all; }
   .about-kv a:hover { text-decoration: underline; }
+  #trackInfoRows .about-kv > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal; font-family: inherit; }
 
   .toast {
     position: fixed;
@@ -1536,10 +1576,15 @@
     transform: translateX(-50%);
     background: var(--chip-active-bg);
     color: var(--chip-active-fg);
-    border-radius: 999px;
-    padding: 9px 20px;
+    border-radius: 19px;
+    min-height: 38px;
+    padding: 8px 20px;
     font-size: 13.5px;
     font-weight: 500;
+    line-height: 1.4;
+    text-align: center;
+    align-items: center;
+    justify-content: center;
     z-index: 60;
     display: none;
     pointer-events: none;
@@ -1555,8 +1600,7 @@
     .row-actions .icon-btn { width: 30px; height: 30px; }
   }
   @media (min-width: 720px) and (max-width: 1023.98px) {
-    .bar .source-seg { max-width: none; }
-    .bar .source-seg .src-btn { padding: 0 10px; font-size: 13px; }
+    .bar .source-seg .src-btn { padding: 0 10px; }
   }
   @media (max-width: 559.98px) {
     .header-actions .btn { width: var(--btn-h-md); padding: 0; }
@@ -1571,7 +1615,8 @@
   .header-right > * + * { margin-left: 12px; }
   .theme-dots > * + * { margin-left: 9px; }
   .section-head-right > * + * { margin-left: 12px; }
-  .bar > * + * { margin-left: 12px; }
+  .bar > .source-seg { margin-right: 12px; }
+  .bar > .field-wrap + * { margin-left: 12px; }
   .chips > * + * { margin-left: 10px; }
   .source-seg > * + * { margin-left: 4px; }
   .row > * + * { margin-left: 12px; }
@@ -1610,6 +1655,7 @@
   <symbol id="i-podcast" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM18.5 10.5V12a6.5 6.5 0 0 1-13 0v-1.5M12 18.5V21"/></symbol>
   <symbol id="i-radio" viewBox="0 0 24 24"><path d="M5.6 18.4a9 9 0 0 1 0-12.8M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8"/><circle cx="12" cy="12" r="1.8"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-return" viewBox="0 0 24 24"><path d="M9 10 4 15l5 5M20 4v7a4 4 0 0 1-4 4H4"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 5.4c0-1.15 1.25-1.85 2.24-1.26l10.2 6.6c.9.58.9 1.94 0 2.52l-10.2 6.6c-.99.59-2.24-.11-2.24-1.26V5.4Z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.6"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.6"/></symbol>
   <symbol id="i-prev" viewBox="0 0 24 24"><rect x="5" y="5.5" width="2.4" height="13" rx="1.2"/><path d="M18.5 6.4c0-1.05-1.16-1.68-2.06-1.12l-7.6 5.6c-.74.54-.74 1.7 0 2.24l7.6 5.6c.9.56 2.06-.07 2.06-1.12V6.4Z"/></symbol>
@@ -1627,18 +1673,17 @@
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-grip" viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><circle cx="12" cy="16" r="0.9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-ext" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
 </svg>
 <header>
   <div class="header-inner">
     <div class="dl-bar" id="dlBar" style="display:none"><span class="dl-spin" aria-hidden="true"></span><span class="dl-text" id="dlText" data-en="Downloading…">下载中…</span><button type="button" class="btn btn-secondary btn-sm btn-danger" id="btnDlCancel" data-en="Cancel">取消</button></div>
-    <div class="brand brand-main" role="button" tabindex="0" aria-label="关于" data-en-aria="About" title="关于与设置" data-en-title="About &amp; Settings">
+    <div class="brand brand-main" role="button" tabindex="0" aria-label="偏好设置" data-en-aria="Settings" title="偏好设置" data-en-title="Settings">
       <div class="brand-mark" aria-hidden="true"><svg class="ico ico-fill" width="26" height="26"><use href="#i-brand"/></svg></div>
       <span class="brand-title" id="brandTitle" data-en="Muziko">众乐乐</span>
-    </div>
-    <div class="brand podcast-back-bar" id="podcastHeaderBack" role="button" tabindex="0" title="返回频道列表" data-en-title="Back to channels">
-      <div class="brand-mark" aria-hidden="true"><svg class="ico" width="20" height="20"><use href="#i-chev-l"/></svg></div>
-      <span class="brand-title" id="podcastHeaderTitle"></span>
     </div>
     <span class="brand-sub" id="brandSub" data-en="One World · One Rhythm">独乐乐 · 不如众乐乐</span>
     <div class="header-right">
@@ -1659,10 +1704,9 @@
     <form class="bar" id="localFilterForm">
       <div class="source-seg"><button type="button" class="src-btn" id="localDirBtn" aria-label="目录筛选" data-en-aria="Filter by folder"><span data-en="All">全部</span><svg aria-hidden="true" class="ico ico-sm menu-chev" width="12" height="12"><use href="#i-chev-d"/></svg></button></div>
       <div class="field-wrap">
-        <svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>
-        <input type="search" id="localFilter" autocomplete="off" placeholder="歌曲、歌手或音源" data-en-ph="Song, artist, or source">
+        <input type="search" id="localFilter" autocomplete="off" enterkeyhint="search" placeholder="歌曲、歌手或音源" data-en-ph="Song, artist, or source">
+        <button class="field-go" type="submit" id="btnLocalSearch" aria-label="搜索" data-en-aria="Search"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
-      <button class="btn btn-primary btn-lg" type="submit" id="btnLocalSearch" data-en="Search">搜索</button>
     </form>
     <div class="list-surface"><div class="list grid-2" id="localList"></div></div>
     <div class="load-more" id="localLoadMoreWrap" style="display:none">
@@ -1682,10 +1726,9 @@
     <form class="bar" id="searchForm">
       <div class="source-seg" id="sourceBar" role="tablist" aria-label="音源筛选" data-en-aria="Filter by source"></div>
       <div class="field-wrap">
-        <svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>
-        <input type="search" id="searchInput" autocomplete="off" placeholder="歌曲或歌手" data-en-ph="Song or artist">
+        <input type="search" id="searchInput" autocomplete="off" enterkeyhint="search" placeholder="歌曲或歌手" data-en-ph="Song or artist">
+        <button class="field-go" type="submit" id="btnSearch" aria-label="搜索" data-en-aria="Search"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
-      <button class="btn btn-primary btn-lg" type="submit" id="btnSearch" data-en="Search">搜索</button>
     </form>
     <div class="chips-wrap" id="boardTabsWrap" style="display:none">
       <button type="button" class="chips-arrow left" id="boardScrollLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
@@ -1702,25 +1745,18 @@
   <section class="panel" id="panel-podcast">
     <div class="section-head">
       <h1 class="section-title" data-en="Podcast">播客</h1>
-      <div class="section-head-right">
-        <button type="button" class="btn btn-secondary" id="podcastUnheard" style="display:none" title="只看未听" data-en-title="Unheard only"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-filter"/></svg><span data-en="Unheard">未听</span></button>
-        <button type="button" class="btn btn-secondary" id="podcastFav" style="display:none" title="收藏频道" data-en-title="Favorite channel"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-heart"/></svg><span data-en="Favorite">收藏</span></button>
-      </div>
     </div>
-    <div id="podcastBrowse">
-      <form class="bar" id="podcastDiscoverForm">
-        <div class="source-seg" id="podcastSourceSeg" role="tablist" aria-label="来源筛选" data-en-aria="Filter by source"></div>
-        <div class="field-wrap">
-          <svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>
-          <input type="search" id="podcastDiscoverInput" autocomplete="off" placeholder="播客或网址" data-en-ph="Podcast or URL">
-        </div>
-        <button class="btn btn-primary btn-lg" type="submit" id="btnDiscoverPodcast" title="搜索播客或粘贴地址收藏" data-en-title="Search podcasts or paste URL to subscribe" data-en="Search">搜索</button>
-      </form>
-      <div class="chips-wrap" id="podcastBoardWrap" style="display:none">
-        <button type="button" class="chips-arrow left" id="podcastBoardLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
-        <div class="chips" id="podcastBoardTabs"></div>
-        <button type="button" class="chips-arrow right" id="podcastBoardRight" aria-label="向右滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-r"/></svg></button>
+    <form class="bar" id="podcastDiscoverForm">
+      <div class="source-seg" id="podcastSourceSeg" role="tablist" aria-label="来源筛选" data-en-aria="Filter by source"></div>
+      <div class="field-wrap">
+        <input type="search" id="podcastDiscoverInput" autocomplete="off" enterkeyhint="search" placeholder="播客或网址" data-en-ph="Podcast or URL">
+        <button class="field-go" type="submit" id="btnDiscoverPodcast" title="搜索播客或粘贴地址收藏" data-en-title="Search podcasts or paste URL to subscribe"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
+    </form>
+    <div class="chips-wrap" id="podcastBoardWrap" style="display:none">
+      <button type="button" class="chips-arrow left" id="podcastBoardLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
+      <div class="chips" id="podcastBoardTabs"></div>
+      <button type="button" class="chips-arrow right" id="podcastBoardRight" aria-label="向右滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-r"/></svg></button>
     </div>
     <div class="list-surface"><div class="list grid-2" id="podcastList"><div class="empty" data-en="Loading podcast charts...">正在加载播客榜单...</div></div></div>
   </section>
@@ -1736,10 +1772,9 @@
     <form class="bar" id="radioDiscoverForm">
       <div class="source-seg" id="radioSourceSeg" role="tablist" aria-label="电台来源筛选" data-en-aria="Filter by radio source"></div>
       <div class="field-wrap">
-        <svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>
-        <input type="search" id="radioFilter" autocomplete="off" placeholder="电台或网址" data-en-ph="Radio or URL">
+        <input type="search" id="radioFilter" autocomplete="off" enterkeyhint="search" placeholder="电台或网址" data-en-ph="Radio or URL">
+        <button class="field-go" type="submit" id="btnDiscoverRadio" title="搜索电台或粘贴地址收藏" data-en-title="Search radio or paste URL to save"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
-      <button class="btn btn-primary btn-lg" type="submit" id="btnDiscoverRadio" title="搜索电台或粘贴地址收藏" data-en-title="Search radio or paste URL to save" data-en="Search">搜索</button>
     </form>
     <div class="chips-wrap" id="radioBoardWrap" style="display:none">
       <button type="button" class="chips-arrow left" id="radioBoardLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
@@ -1759,9 +1794,15 @@
         <button type="button" class="btn btn-secondary" id="btnSettings" title="设置" data-en-title="Settings"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-settings"/></svg><span data-en="Settings">设置</span></button>
       </div>
     </div>
+    <form class="bar" id="mineFilterForm">
+      <div class="field-wrap">
+        <input type="search" id="mineFilter" autocomplete="off" enterkeyhint="search" placeholder="筛选当前列表" data-en-ph="Filter current list">
+        <button class="field-go" type="submit" aria-label="筛选" data-en-aria="Filter"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
+      </div>
+    </form>
     <div class="chips-wrap" id="mineTabsWrap">
       <button type="button" class="chips-arrow left" id="mineTabsLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
-      <div class="source-seg" id="mineTabs" role="tablist"></div>
+      <div class="chips" id="mineTabs" role="tablist"></div>
       <button type="button" class="chips-arrow right" id="mineTabsRight" aria-label="向右滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-r"/></svg></button>
     </div>
     <div class="list-surface"><div class="list grid-2" id="favList"></div></div>
@@ -1794,6 +1835,7 @@
             <div class="np-head-actions">
               <button class="icon-btn" id="sheetDownload" type="button" title="下载当前曲目到曲库" data-en-title="Download current track"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-download"/></svg></button>
               <button class="icon-btn" id="sheetDelete" type="button" style="display:none" title="从曲库删除" data-en-title="Delete from library"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-trash"/></svg></button>
+              <button class="icon-btn" id="sheetInfo" type="button" title="曲目详情与链接" data-en-title="Track Info &amp; Links"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-info"/></svg></button>
               <button class="icon-btn" id="sheetFav" type="button" title="收藏" data-en-title="Favorite"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-heart"/></svg></button>
             </div>
           </div>
@@ -1832,6 +1874,8 @@
         <div class="queue-bar" id="queueBar" style="display:none">
           <span class="queue-summary" id="queueSummary" data-en="Queue is empty">播放队列为空</span>
           <div class="queue-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="podcastUnheard" style="display:none" title="只看未听" data-en-title="Unheard only" data-en="Unheard">未听</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="podcastFav" style="display:none" title="订阅频道" data-en-title="Follow show" data-en="Follow">订阅</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadQueue" style="display:none" data-en="Download">下载</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnQueueLocate" data-en="Locate">定位</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnQueueShuffle" data-en="Shuffle">打乱</button>
@@ -1899,7 +1943,14 @@
 <div class="modal-backdrop" id="vipModal" role="dialog" aria-modal="true" aria-labelledby="vipModalTitle">
   <div class="modal-box">
     <div class="modal-head">
+      <button type="button" class="icon-btn modal-back" id="btnAccBack" style="display:none" title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
       <h3 id="vipModalTitle" data-en="Member login">会员登录</h3>
+      <div id="accAuthTabsWrap" style="display:none">
+        <div class="sheet-seg">
+          <button type="button" class="sheet-seg-btn" id="btnAccTabManual" data-en="Cookie">凭据</button>
+          <button type="button" class="sheet-seg-btn" id="btnAccTabQr" data-en="QR">扫码</button>
+        </div>
+      </div>
       <button type="button" class="icon-btn" id="btnVipClose" data-close title="关闭"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-close"/></svg></button>
     </div>
     <p id="vipModalHint" data-en="Sign in with QR or Cookie to unlock VIP tracks and higher audio quality">支持扫码或输入凭据登录各平台会员，解锁 VIP 与高音质</p>
@@ -1917,19 +1968,26 @@
       <p class="acc-manual-hint" id="accManualHint"></p>
       <textarea class="modal-input" id="accCookieInput" rows="4" placeholder="粘贴整段 Cookie 或 Copy as cURL" data-en-ph="Paste full Cookie or Copy as cURL"></textarea>
     </div>
-    <div class="acc-qr" id="accQrPanel" style="display:none;text-align:center;padding:8px 0 4px">
-      <div style="width:196px;height:196px;margin:0 auto;border-radius:12px;background:#fff;padding:6px;border:1px solid var(--line);box-sizing:border-box;display:flex;align-items:center;justify-content:center">
-        <img id="accQrImg" alt="QR" style="width:100%;height:100%;display:block;image-rendering:pixelated;opacity:0;transition:opacity .15s">
-      </div>
-      <p class="acc-manual-hint" id="accQrStatus" style="margin:10px 0 0;min-height:20px;text-align:center"></p>
+    <div class="acc-qr" id="accQrPanel" style="display:none">
+      <div class="qr-stage"><div class="qr-box"><img id="accQrImg" alt="QR" style="width:100%;height:100%;display:block;image-rendering:pixelated;opacity:0;transition:opacity .15s"></div></div>
+      <p class="acc-manual-hint" id="accQrStatus" style="margin:0;min-height:20px;text-align:center;flex-shrink:0"></p>
     </div>
     <div class="modal-btns" id="vipModalBtns" style="display:none">
       <a class="btn btn-secondary modal-btn-lead" id="btnAccLogin" target="_blank" rel="noopener" style="display:none" data-en="Open login ↗">打开登录页 ↗</a>
       <button type="button" class="btn btn-secondary" id="btnAccQrRefresh" style="display:none" data-en="Refresh QR">刷新二维码</button>
-      <button type="button" class="btn btn-secondary modal-btn-lead" id="btnAccQrManual" style="display:none" data-en="Input Cookie">输入凭据</button>
-      <button type="button" class="btn btn-secondary" id="btnAccBack" style="display:none" data-en="Back">返回</button>
-      <button type="button" class="btn btn-primary" id="btnAccSave" style="display:none" data-en="Save and apply">保存并生效</button>
+      <button type="button" class="btn btn-primary" id="btnAccSave" style="display:none" data-en="Save">保存</button>
     </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="trackInfoModal" role="dialog" aria-modal="true" aria-labelledby="trackInfoTitle">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 id="trackInfoTitle" data-en="Track Info">曲目详情</h3>
+      <button type="button" class="icon-btn" data-close title="关闭"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="about-scroll"><div class="about-meta-card" id="trackInfoRows"></div></div>
+    <div class="modal-btns"><button type="button" class="btn btn-secondary" id="btnTrackInfoCopyAll" data-en="Copy All">复制全部</button></div>
   </div>
 </div>
 
@@ -1943,6 +2001,7 @@
     <div class="pl-pick-list" id="plPickList" style="display:none"></div>
     <input class="modal-input" id="plNameInput" type="text" placeholder="歌单名称">
     <div class="modal-btns">
+      <button type="button" class="btn btn-secondary" data-close data-en="Cancel">取消</button>
       <button type="button" class="btn btn-primary" id="btnPlConfirm">确定</button>
     </div>
   </div>
@@ -1952,14 +2011,10 @@
 
 <div class="modal-backdrop" id="coreModal" role="dialog" aria-modal="true" aria-labelledby="coreModalTitle">
   <div class="modal-box about-box">
-    <div class="modal-head">
-      <div class="about-brand">
-        <span class="brand-mark about-mark" aria-hidden="true"><svg class="ico ico-fill" width="22" height="22"><use href="#i-brand"/></svg></span>
-        <div class="about-title-row">
-          <span class="about-name" id="coreModalTitle" data-en="Muziko">众乐乐</span>
-          <span class="about-tagline" id="aboutTagline" data-en="One World · One Rhythm">独乐乐 · 不如众乐乐</span>
-        </div>
-      </div>
+    <div class="modal-head" id="coreModalHead">
+      <button type="button" class="icon-btn modal-back" id="btnCoreBack" style="display:none" title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
+      <h3 id="coreModalTitle" data-en="Settings">偏好设置</h3>
+      <h3 id="coreApiTitle" style="display:none" data-en="Service API">服务接口</h3>
       <button type="button" class="icon-btn" id="btnCoreClose" data-close title="关闭"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-close"/></svg></button>
     </div>
     <div class="about-scroll">
@@ -1974,12 +2029,13 @@
             <div class="about-kv">
               <span id="lblSettingTheme" data-en="Theme">界面主题</span>
               <div class="theme-dots" id="themeDots" title="切换主题" data-en-title="Switch Theme">
-                <button class="t-dot" data-t="auto" title="自动"></button>
-                <button class="t-dot" data-t="porcelain" title="瓷白"></button>
-                <button class="t-dot" data-t="glass" title="流光"></button>
-                <button class="t-dot" data-t="paper" title="素笺"></button>
-                <button class="t-dot" data-t="obsidian" title="暗夜"></button>
-                <button class="t-dot" data-t="slate" title="暮蓝"></button>
+                <button class="t-dot" data-fam="red" title="绯红" data-en-title="Crimson"></button>
+                <button class="t-dot" data-fam="green" title="翠微" data-en-title="Mint"></button>
+                <button class="t-dot" data-fam="paper" title="素笺" data-en-title="Paper"></button>
+                <span class="t-sep" aria-hidden="true"></span>
+                <button class="t-dot" data-mode="light" title="浅色" data-en-title="Light"></button>
+                <button class="t-dot" data-mode="dark" title="暗色" data-en-title="Dark"></button>
+                <button class="t-dot" data-mode="auto" title="自动" data-en-title="Auto"></button>
               </div>
             </div>
             <div class="about-kv">
@@ -2019,7 +2075,6 @@
         <div id="aboutPluginSecs" style="display:contents"></div>
       </div>
     </div>
-    <div class="modal-btns" id="coreModalBtns" style="display:none"><button type="button" class="btn btn-secondary" id="btnCoreBack" data-en="Back">返回</button></div>
   </div>
 </div>
 
@@ -2059,16 +2114,19 @@
   document.title = BRAND_NAME;
 
   const themeNames = IS_ZH
-    ? { auto: '自动', porcelain: '瓷白', glass: '流光', paper: '素笺', obsidian: '暗夜', slate: '暮蓝' }
-    : { auto: 'Auto', porcelain: 'Porcelain', glass: 'Mist', paper: 'Paper', obsidian: 'Obsidian', slate: 'Slate' };
-  const themeMetaColors = { porcelain: '#f5f5f7', glass: '#eef2f8', paper: '#f1ebe0', obsidian: '#0a0a0c', slate: '#0b1018' };
+    ? { auto: '绯红 · 自动', porcelain: '瓷白', 'mint-auto': '翠微 · 自动', mint: '翠微', paper: '素笺', obsidian: '暗夜', forest: '森夜' }
+    : { auto: 'Crimson · Auto', porcelain: 'Porcelain', 'mint-auto': 'Mint · Auto', mint: 'Mint', paper: 'Paper', obsidian: 'Obsidian', forest: 'Forest' };
+  const themeMetaColors = { porcelain: '#f5f5f7', mint: '#f0f7f3', paper: '#f1ebe0', obsidian: '#0a0a0c', forest: '#0a100d' };
   const themeFavPalettes = {
     porcelain: { bg: '#ffffff', bd: '#e5e5ea', fg: '#fa233b' },
-    glass:     { bg: '#ffffff', bd: '#d6dfec', fg: '#0071e3' },
+    mint:      { bg: '#ffffff', bd: '#cce6d8', fg: '#18b86a' },
     paper:     { bg: '#faf6ee', bd: '#e2d7c5', fg: '#9a4a1a' },
     obsidian:  { bg: '#151519', bd: '#2a2a32', fg: '#fa2d48' },
-    slate:     { bg: '#131b26', bd: '#253449', fg: '#5b9bff' },
+    forest:    { bg: '#121b16', bd: '#21362a', fg: '#1db954' },
   };
+  const themeFamily = (t) => (t === 'mint' || t === 'forest' || t === 'mint-auto') ? 'green' : (t === 'paper' ? 'paper' : 'red');
+  const themeMode = (t) => (t === 'porcelain' || t === 'mint') ? 'light' : ((t === 'obsidian' || t === 'forest') ? 'dark' : 'auto');
+  const composeTheme = (f, m) => f === 'paper' ? 'paper' : (f === 'green' ? (m === 'light' ? 'mint' : (m === 'dark' ? 'forest' : 'mint-auto')) : (m === 'light' ? 'porcelain' : (m === 'dark' ? 'obsidian' : 'auto')));
   const systemDarkMql = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   let activeThemePref = 'auto';
   function isSystemDark() {
@@ -2076,6 +2134,7 @@
   }
   function resolveTheme(t) {
     if (t === 'auto') return isSystemDark() ? 'obsidian' : 'porcelain';
+    if (t === 'mint-auto') return isSystemDark() ? 'forest' : 'mint';
     return themeMetaColors[t] ? t : 'porcelain';
   }
   function updateFavicon(t) {
@@ -2093,21 +2152,21 @@
     const meta = document.getElementById('metaThemeColor');
     if (meta) meta.setAttribute('content', themeMetaColors[resolved]);
     updateFavicon(resolved);
+    const fam = themeFamily(t), mode = themeMode(t), neutral = fam === 'paper';
     document.querySelectorAll('.t-dot').forEach((d) => {
-      d.classList.toggle('active', d.dataset.t === t);
-      if (themeNames[d.dataset.t]) d.title = themeNames[d.dataset.t];
+      if (d.dataset.fam) d.classList.toggle('active', d.dataset.fam === fam);
+      else if (d.dataset.mode) { d.classList.toggle('active', !neutral && d.dataset.mode === mode); d.disabled = neutral; }
     });
-    if (notify) showToast(tr('主题：', 'Theme: ') + (t === 'auto' ? (themeNames.auto + ' · ' + themeNames[resolved]) : themeNames[t]));
+    if (notify) showToast(tr('主题：', 'Theme: ') + ((t === 'auto' || t === 'mint-auto') ? (tr('自动 · ', 'Auto · ') + themeNames[resolved]) : themeNames[t]));
   }
-  const onSystemThemeChange = () => { if (activeThemePref === 'auto') applyTheme('auto', false); };
+  const onSystemThemeChange = () => { if (activeThemePref === 'auto' || activeThemePref === 'mint-auto') applyTheme(activeThemePref, false); };
   if (systemDarkMql) {
     if (typeof systemDarkMql.addEventListener === 'function') systemDarkMql.addEventListener('change', onSystemThemeChange);
     else if (typeof systemDarkMql.addListener === 'function') systemDarkMql.addListener(onSystemThemeChange);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) onSystemThemeChange(); });
   window.addEventListener('focus', onSystemThemeChange);
-  const savedTheme = localStorage.getItem('theme');
-  const defaultTheme = savedTheme && themeNames[savedTheme] ? savedTheme : 'auto';
+  const defaultTheme = localStorage.getItem('theme') || 'auto';
 
   let pendingSwWorker = null, swReloading = false, swUpdateAllowed = false, isSwitchingTrack = false;
   function noteSwUpdate(worker) {
@@ -2197,9 +2256,6 @@
     radioQuery: '',
     podcastFeeds: [],
     podcastCat: '',
-    podcastEpisodes: [],
-    podcastView: 'feeds',
-    podcastSource: null,
     podcastListMode: 'board',
     podcastBoard: '',
     podcastBoards: [],
@@ -2209,7 +2265,6 @@
     podcastQuery: '',
     podcastUnheardOnly: false,
     favKeys: new Set(),
-    podEpKeys: new Set(),
     history: [],
     playlists: [],
     mineId: 'fav',
@@ -2229,6 +2284,7 @@
     wantsPlayback: false,
     effectiveQuality: null,
     usedProxyFallback: false,
+    waitOnlineResume: false,
     boardHasMore: false,
     featureCounts: { radio: 0, podcast: 0 },
     historyRecorded: false,
@@ -2244,7 +2300,8 @@
   const audio = $('audio');
   const savedVol = parseFloat(localStorage.getItem('volume'));
   const initVol = Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 1 ? savedVol : 0.85;
-  let lastNonZeroVol = initVol > 0 ? initVol : 0.85;
+  let lastNonZeroVol = initVol > 0 ? initVol : 0.85, volSaveTimer = null, pendingVol = null;
+  const flushVolumeSave = () => { if (volSaveTimer) { clearTimeout(volSaveTimer); volSaveTimer = null; } if (pendingVol !== null) { try { saveLocalValue('volume', String(pendingVol)); } catch (_) {} pendingVol = null; } };
   function setVolumeUI(v, persist = true) {
     const clamped = Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0.85));
     audio.volume = clamped;
@@ -2262,7 +2319,7 @@
       if (use && use.getAttribute('href') !== href) use.setAttribute('href', href);
       btn.title = muted ? tr('取消静音', 'Unmute') : tr('静音', 'Mute');
     });
-    if (persist) { try { saveLocalValue('volume', String(clamped)); } catch (_) {} }
+    if (persist) { pendingVol = clamped; clearTimeout(volSaveTimer); volSaveTimer = setTimeout(flushVolumeSave, 350); }
   }
   setVolumeUI(initVol, false);
 
@@ -2311,8 +2368,8 @@
   function cancelListLoading(box) {
     if (!box) return;
     if (box.id === 'onlineList') { if (onlineRequest) { onlineRequest.abort(); onlineRequest = null; } }
-    else if (box.id === 'podcastList') { if (podcastRequest) { podcastRequest.abort(); podcastRequest = null; } beginPodcastSession(); }
-    else if (box.id === 'radioList') { beginRadioSession(); }
+    else if (box.id === 'podcastList') { if (podcastBoardRequest) { podcastBoardRequest.abort(); podcastBoardRequest = null; } beginPodcastSession(); }
+    else if (box.id === 'radioList') { if (radioBoardRequest) { radioBoardRequest.abort(); radioBoardRequest = null; } beginRadioSession(); }
     clearListLoading(box);
     if (!box.querySelector('.row')) renderListError(box, tr('已取消加载', 'Loading cancelled'));
   }
@@ -2343,11 +2400,34 @@
     box.appendChild(wrap);
   }
 
+  function syncToastPos() {
+    const el = $('toast');
+    if (!el || el.style.display === 'none') return;
+    const top = topOverlay();
+    const head = top && top.querySelector('.modal-head, .sheet-top');
+    const box = head && head.closest('.modal-box, .sheet');
+    if (head && box) {
+      const hr = head.getBoundingClientRect(), br = box.getBoundingClientRect();
+      if (hr.height > 0 && br.width > 0) {
+        el.style.top = Math.max(8, Math.round(hr.top + (hr.height - Math.max(38, el.offsetHeight || 38)) / 2)) + 'px';
+        el.style.minWidth = '120px';
+        el.style.maxWidth = Math.max(160, Math.round(br.width - 32)) + 'px';
+        return;
+      }
+    }
+    el.style.top = '';
+    el.style.minWidth = '';
+    el.style.maxWidth = '';
+  }
+  window.addEventListener('resize', syncToastPos, { passive: true });
+
   function showToast(msg, isErr) {
+    if (!msg) return;
     const el = $('toast');
     el.textContent = msg;
     el.className = 'toast' + (isErr ? ' error' : '');
-    el.style.display = 'block';
+    el.style.display = 'flex';
+    syncToastPos();
     document.body.classList.add('has-toast');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.style.display = 'none'; document.body.classList.remove('has-toast'); }, (isErr || String(msg).length >= 20) ? 3500 : 2000);
@@ -2373,10 +2453,12 @@
     document.body.classList.toggle('overlay-open', locked);
     document.querySelectorAll('header, main, .dock-wrap, .dl-bar').forEach((el) => { el.inert = locked; });
     document.querySelectorAll('.modal-backdrop, .sheet-backdrop').forEach((el) => { el.inert = el !== top; });
+    syncToastPos();
     return top;
   }
   function focusOverlay(box, preferred) {
-    const target = kbdNav ? (preferred || box.querySelector('button:not(:disabled), input, textarea, select, [tabindex="0"]')) : (preferred && /^(INPUT|TEXTAREA)$/.test(preferred.tagName) ? preferred : null);
+    const emptyInput = preferred && /^(INPUT|TEXTAREA)$/.test(preferred.tagName) && !preferred.value ? preferred : null;
+    const target = emptyInput || (kbdNav ? (preferred || box.querySelector('button:not(:disabled), input, textarea, select, [tabindex="0"]')) : null);
     if (target) target.focus({ preventScroll: true });
   }
   function openOverlay(box, preferred) {
@@ -2422,7 +2504,11 @@
   applyI18n();
   applyTheme(defaultTheme, false);
   document.querySelectorAll('.t-dot').forEach((d) => {
-    d.onclick = () => applyTheme(d.dataset.t, true);
+    d.onclick = () => {
+      const curFam = themeFamily(activeThemePref), curMode = themeMode(activeThemePref);
+      if (d.dataset.fam) applyTheme(composeTheme(d.dataset.fam, curFam === 'paper' ? 'auto' : curMode), true);
+      else if (d.dataset.mode && curFam !== 'paper') applyTheme(composeTheme(curFam, d.dataset.mode), true);
+    };
   });
 
   function coreResource(raw) {
@@ -2492,7 +2578,7 @@
       if (signal && onOuterAbort) signal.removeEventListener('abort', onOuterAbort);
     }
   }
-  const rpc = (op, args, signal, timeoutMs) => apiReq('/rpc/' + encodeURIComponent(op), args === undefined ? 'GET' : 'POST', args, signal, timeoutMs);
+  const rpc = (op, args, signal, timeoutMs = getApiTimeoutMs()) => apiReq('/rpc/' + encodeURIComponent(op), args === undefined ? 'GET' : 'POST', args, signal, timeoutMs);
   function formatApiError(err, action) {
     const act = action || tr('加载', 'Load');
     if (err && err.code === 'TIMEOUT') return act + tr('超时，请检查网络或稍后重试', ' timed out — please retry');
@@ -2574,38 +2660,17 @@
   }
 
   const hdrEl = document.querySelector('header');
-  const syncHeaderScroll = () => { if (hdrEl) hdrEl.classList.toggle('scrolled', window.scrollY > 4); };
-  window.addEventListener('scroll', syncHeaderScroll, { passive: true });
-  syncHeaderScroll();
-
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   const tabScroll = {};
   function switchTab(tabName, persist = true) {
     closeRegionPopover();
     const prevTab = state.activeTab, sameTab = prevTab === tabName;
     if (sameTab) {
-      if (!persist) return;
-      if (window.scrollY > 4) {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        return;
-      }
-      if (tabName === 'podcast' && state.podcastView === 'episodes') {
-        leavePodcast();
-        return;
-      }
-      if (tabName === 'library') {
-        if (!localView || (!localView.ready && !initialLocalRequest)) {
-          void ensureLocalView();
-        } else if (canDownloadTracks()) {
-          syncLocalScanBar(true);
-          rpc('rescan', {}).then(() => { if (state.activeTab === 'library') void refreshLocal(beginLocalView(true), true); }).catch(() => syncLocalScanBar(false));
-        } else {
-          void refreshLocal(beginLocalView(true), true);
-        }
-      }
+      if (persist && window.scrollY > 4) window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (prevTab) tabScroll[prevTab] = window.scrollY;
+    document.querySelector('header .load-hint')?.remove();
     state.activeTab = tabName;
     document.documentElement.removeAttribute('data-boot-tab');
     if (persist) { try { saveLocalValue('tab', tabName); } catch (_) {} }
@@ -2614,9 +2679,9 @@
     document.querySelector('header .load-hint')?.remove();
     const activePanel = $('panel-' + tabName);
     syncHeaderBar((tabName === 'library' && libraryScanning) || !!activePanel?.querySelector('[data-loading]'));
+
     if (document.activeElement?.closest?.('.field-wrap')) document.activeElement.blur();
     window.scrollTo(0, tabScroll[tabName] || 0);
-    syncHeaderScroll();
     if (tabName === 'library') {
       if (dlState.running) void refreshLocal(beginLocalView(true), true);
       else if (!localView || (!localView.ready && !initialLocalRequest)) void ensureLocalView();
@@ -2628,8 +2693,7 @@
       else renderAllHighlights();
     }
     if (tabName === 'podcast') {
-      if (state.podcastView === 'episodes') renderAllHighlights();
-      else if (!feedIsRemote('podcast', state.podcastSourceFilter)) void ensurePodcastFeedsLoaded();
+      if (!feedIsRemote('podcast', state.podcastSourceFilter)) void ensurePodcastFeedsLoaded();
       else if (!state.podcastList.length && !podcastBoardRequest) loadPodcastBoard(state.podcastBoard || '');
       else renderAllHighlights();
     }
@@ -2637,9 +2701,38 @@
       if (isBuiltinMineId(state.mineId)) mineTabUserPicked = false;
       void loadFavoritesAndHistory().then(renderAllHighlights);
     }
-    document.body.classList.toggle('podcast-detail', tabName === 'podcast' && state.podcastView === 'episodes');
     mountHeaderActions(tabName);
     syncTransportStates();
+    const tabBar = { online: ['boardTabs', syncBoardArrows], podcast: ['podcastBoardTabs', syncPodcastArrows], radio: ['radioBoardTabs', syncRadioArrows], mine: ['mineTabs', syncMineArrows] }[tabName];
+    if (tabBar) requestAnimationFrame(() => { ensureChipVisible($(tabBar[0]), null, false); tabBar[1](); });
+  }
+
+  function refreshCurrentTab() {
+    const tab = state.activeTab;
+    if (tab === 'library') {
+      if (!localView || (!localView.ready && !initialLocalRequest)) {
+        void ensureLocalView();
+      } else if (canDownloadTracks()) {
+        syncLocalScanBar(true);
+        rpc('rescan', {}).then(() => { if (state.activeTab === 'library') void refreshLocal(beginLocalView(true), true); }).catch(() => syncLocalScanBar(false));
+      } else {
+        void refreshLocal(beginLocalView(true), true);
+      }
+    } else if (tab === 'online') {
+      if (state.onlineMode !== 'board' && $('searchInput')?.value) $('searchForm')?.dispatchEvent(new Event('submit', { cancelable: true }));
+      else if (state.activeBoard) void loadBoardTracks(state.activeBoard);
+      else void ensureBoardsLoaded();
+    } else if (tab === 'podcast') {
+      if (state.podcastListMode === 'search' && $('podcastDiscoverInput')?.value) searchPodcasts($('podcastDiscoverInput').value);
+      else if (!feedIsRemote('podcast', state.podcastSourceFilter)) void ensurePodcastFeedsLoaded();
+      else void loadPodcastBoard(state.podcastBoard || '');
+    } else if (tab === 'radio') {
+      if (state.radioListMode === 'search' && $('radioFilter')?.value) searchRadios($('radioFilter').value);
+      else if (!feedIsRemote('radio', state.radioSourceFilter)) void ensureRadiosLoaded();
+      else void loadRadioBoard(state.radioBoard || '');
+    } else if (tab === 'mine') {
+      void loadFavoritesAndHistory().then(renderAllHighlights);
+    }
   }
 
   function applyOnlineSource(id) {
@@ -2702,14 +2795,20 @@
   }
 
   const picUrlCache = new Map();
+  const failedPics = new Map();
   function resolvedPicUrl(pic) {
     if (!pic) return '';
-    const cached = picUrlCache.get(pic);
-    if (cached !== undefined) return cached;
-    const resource = coreResource(pic);
-    const out = resource ? resource.target.href : '';
-    if (picUrlCache.size > 800) picUrlCache.clear();
-    picUrlCache.set(pic, out);
+    let out = picUrlCache.get(pic);
+    if (out === undefined) {
+      const resource = coreResource(pic);
+      out = resource ? resource.target.href : '';
+      if (picUrlCache.size > 800) picUrlCache.clear();
+      picUrlCache.set(pic, out);
+    }
+    if (!out) return '';
+    const failTs = failedPics.get(out);
+    if (failTs && Date.now() - failTs < 60000) return '';
+    if (failTs) failedPics.delete(out);
     return out;
   }
 
@@ -2783,7 +2882,7 @@
       return [item.category, codec].filter(Boolean).join(' · ') || tr('网络电台', 'Radio');
     }
     if (item.kind === 'podcast') return [item.artist, item.pubDate].filter(Boolean).join(' · ') || tr('精选播客', 'Featured Podcast');
-    return [item.artist, item.album].filter(Boolean).join(' · ') || (item.kind === 'library' ? tr('本地曲库', 'Local Library') : (sourceBadge(item) || tr('音乐', 'Music')));
+    return [item.artist, item.album].filter(Boolean).join(' · ') || (item.kind === 'library' ? tr('本地曲库', 'Local Library') : (trackBadge(item) || tr('音乐', 'Music')));
   }
 
   function syncTransportStates() {
@@ -2794,7 +2893,7 @@
     if ($('dockProg')) $('dockProg').classList.toggle('is-live', isLive);
     if ($('sheetProg')) $('sheetProg').classList.toggle('is-live', isLive);
     if ($('btnPlay')) $('btnPlay').title = hasTrack ? tr('播放 / 暂停', 'Play / Pause') : tr('播放当前列表', 'Play current list');
-    [$('sheetPlay'), $('sheetFav'), $('btnDockFav'), $('sheetAddPl')].forEach((b) => { if (b) b.disabled = !hasTrack; });
+    [$('sheetPlay'), $('sheetInfo'), $('sheetFav'), $('btnDockFav'), $('sheetAddPl')].forEach((b) => { if (b) b.disabled = !hasTrack; });
     [$('btnPrev'), $('btnNext'), $('sheetPrev'), $('sheetNext')].forEach((b) => { if (b) b.disabled = !hasQueue; });
     if ($('btnQueueLocate')) $('btnQueueLocate').disabled = !hasTrack;
     if ($('btnQueueShuffle')) $('btnQueueShuffle').disabled = state.queue.length < 2;
@@ -2949,7 +3048,7 @@
 
   function loadCoverAndLyric(item, seq) {
     const targetSeq = typeof seq === 'number' ? seq : state.playSeq;
-    setCover('');
+    setCover(item.pic || '');
     state.lrcLines = [];
     state.activeLrcIdx = -1;
     renderLyricDrawer();
@@ -2957,7 +3056,6 @@
     if (item.kind === 'radio' || item.kind === 'podcast') return;
     const cacheKey = itemKey(item) || [item.source, item.rid, item.artist, item.title].join(':');
     if (item.pic) {
-      setCover(item.pic);
       cacheSet(picCache, cacheKey, item.pic);
       syncRowPic(cacheKey, item.pic);
     } else if (hasSource('online')) {
@@ -3122,6 +3220,7 @@
     const seq = beginMediaSession(item);
     retriedOnce = false;
     state.usedProxyFallback = false;
+    state.waitOnlineResume = false;
     state.historyRecorded = false;
     state.current = idx;
     const sub = trackSubtitle(item);
@@ -3210,6 +3309,7 @@
   }
 
   function playFromList(list, startIdx) {
+    if (podcastRequest) { podcastRequest.abort(); podcastRequest = null; markPodcastLoading(); }
     markQueueDirty();
     state.queue = list.slice();
     playIndex(startIdx);
@@ -3271,8 +3371,12 @@
     showToast(tr('下一首播放：', 'Playing next: ') + item.title);
   }
 
+  const podcastFeedOf = (item) => (item && item.kind === 'podcast' && item.feedUrl)
+    ? { url: item.feedUrl, name: item.feedName || item.artist || item.title, pic: item.pic || '' } : null;
   async function toggleFavorite(item, ev) {
     if (ev) ev.stopPropagation();
+    if (!item) return;
+    if (item.kind === 'radio') { toggleRadioSub(item); return; }
     try {
       const payload = playlistItemPayload(item);
       payload.savedAt = Math.floor(Date.now() / 1000);
@@ -3292,21 +3396,18 @@
     const tab = state.activeTab;
     if (tab === 'online') return state.onlineMode === 'search' ? state.search : state.boardTracks;
     if (tab === 'library') return (localView && localView.ready) ? localView.list : [];
-    if (tab === 'podcast') return state.podcastView === 'episodes' ? podcastEpisodesView() : [];
+    if (tab === 'podcast') return [];
     if (tab === 'radio') return visibleRadioList();
-    if (tab === 'mine') {
-      const list = currentMineList();
-      return state.mineId === 'podcast' ? list.filter((x) => x && x.kind === 'podcast') : list;
-    }
+    if (tab === 'mine') return state.mineId === 'podcast' ? (filterMineList(podcastSubs()).length ? [] : filterMineList(podcastFavEpisodes())) : filterMineList(currentMineList());
     return [];
   }
   function firstVisiblePodcastFeed() {
-    if (state.activeTab === 'podcast' && state.podcastView !== 'episodes') {
+    if (state.activeTab === 'podcast') {
       const feeds = filteredPodcastList();
       return feeds.length ? feeds[0] : null;
     }
     if (state.activeTab === 'mine' && state.mineId === 'podcast') {
-      const subs = podcastSubs();
+      const subs = filterMineList(podcastSubs());
       return subs.length ? subs[0] : null;
     }
     return null;
@@ -3378,17 +3479,19 @@
     };
     const qBtn = row.querySelector('[data-act="q"]');
     if (qBtn) qBtn.onclick = (e) => enqueueNext(item, e);
+    const rmPl = rmPlId ? () => {
+      try { removeLocalPlaylistItem(rmPlId, itemKey(item)); }
+      catch (err) { showToast(err.message, true); return; }
+      loadFavoritesAndHistory();
+      renderAllHighlights();
+      showToast(tr('已移出歌单', 'Removed from playlist'));
+    } : null;
     const rmPlBtn = row.querySelector('[data-act="rm-pl"]');
-    if (rmPlBtn && rmPlId) {
-      rmPlBtn.onclick = (e) => {
-        e.stopPropagation();
-        try { removeLocalPlaylistItem(rmPlId, itemKey(item)); }
-        catch (err) { showToast(err.message, true); return; }
-        loadFavoritesAndHistory();
-        renderAllHighlights();
-        showToast(tr('已移出歌单', 'Removed from playlist'));
-      };
-    }
+    if (rmPlBtn && rmPl) rmPlBtn.onclick = (e) => { e.stopPropagation(); rmPl(); };
+    row.oncontextmenu = (e) => {
+      e.preventDefault();
+      openTrackContextMenu(e, item, { onPlay: () => row.click(), onRemovePl: rmPl });
+    };
     return row;
   }
 
@@ -3506,8 +3609,7 @@
       const data = await rpc('library', { q: view.q, dir: view.dir, limit: LOCAL_PAGE_SIZE, dirs: all, lang: IS_ZH ? 'zh' : 'en' });
       if (view !== localView) return;
       if (data && data.health) {
-        applySourcesReload(data.health);
-        void refreshLocal();
+        if (!applySourcesReload(data.health)) void refreshLocal();
         return;
       }
       view.list = localTracks(data);
@@ -3541,12 +3643,15 @@
   }
 
   function arrowsFor(boxId, leftId, rightId) {
-    const box = $(boxId), lBtn = $(leftId), rBtn = $(rightId);
+    const box = $(boxId), lBtn = $(leftId), rBtn = $(rightId), wrap = box?.parentElement;
     const sync = () => {
       if (!box || !lBtn || !rBtn) return;
       const maxScroll = box.scrollWidth - box.clientWidth;
-      lBtn.classList.toggle('show', maxScroll > 8 && box.scrollLeft > 6);
-      rBtn.classList.toggle('show', maxScroll > 8 && box.scrollLeft < maxScroll - 6);
+      const l = maxScroll > 8 && box.scrollLeft > 6;
+      const r = maxScroll > 8 && box.scrollLeft < maxScroll - 6;
+      lBtn.classList.toggle('show', l);
+      rBtn.classList.toggle('show', r);
+      if (wrap) { wrap.classList.toggle('fade-l', l); wrap.classList.toggle('fade-r', r); }
     };
     return sync;
   }
@@ -3580,6 +3685,10 @@
     el.addEventListener('click', (e) => {
       if (dragged) { e.preventDefault(); e.stopPropagation(); dragged = false; }
     }, true);
+    el.addEventListener('click', (e) => {
+      const chip = e.target.closest('.chip');
+      if (chip && chip.isConnected && el.contains(chip)) ensureChipVisible(el, chip, true);
+    });
     if (onUpdate) el.addEventListener('scroll', onUpdate, { passive: true });
   }
 
@@ -3620,12 +3729,17 @@
   const SEARCH_HIST_KEY = 'search_hist';
   const searchHist = historyStore(SEARCH_HIST_KEY, 'searchInput', () => $('searchForm').dispatchEvent(new Event('submit', { cancelable: true })));
 
-  function scrollChipIntoView(box, btn) {
-    const el = btn?.isConnected ? btn : box?.querySelector('.chip.active');
-    if (!box || !el) return;
-    const br = box.getBoundingClientRect(), r = el.getBoundingClientRect();
-    if (r.left < br.left) box.scrollBy({ left: r.left - br.left - 4, behavior: 'smooth' });
-    else if (r.right > br.right) box.scrollBy({ left: r.right - br.right + 4, behavior: 'smooth' });
+  function ensureChipVisible(box, el, smooth = true) {
+    const target = el?.isConnected ? el : box?.querySelector('.chip.active');
+    if (!box || !target || box.scrollWidth <= box.clientWidth) return;
+    const pad = 44, br = box.getBoundingClientRect(), r = target.getBoundingClientRect();
+    let delta = 0;
+    if (r.left < br.left + pad) delta = r.left - br.left - pad;
+    else if (r.right > br.right - pad) delta = r.right - br.right + pad;
+    if (!delta) return;
+    const next = Math.max(0, Math.min(box.scrollWidth - box.clientWidth, box.scrollLeft + delta));
+    if (Math.abs(next - box.scrollLeft) < 1) return;
+    box.scrollTo({ left: next, behavior: smooth ? 'smooth' : 'auto' });
   }
   function renderBoardTabs() {
     const boards = filteredBoards();
@@ -3719,8 +3833,6 @@
     const more = $('btnLoadMore');
     more.disabled = false;
     more.textContent = tr('加载更多', 'Load more');
-    const search = $('btnSearch');
-    search.textContent = tr('搜索', 'Search');
     if (mode === 'board' && state.onlineMode !== 'board' && $('searchInput')) $('searchInput').value = '';
     state.onlineMode = mode;
     return onlineRequest = new AbortController();
@@ -3811,6 +3923,7 @@
       id: f.id || '', name: f.name || f.title, category: f.category || '', url: f.url, pic: f.pic || '',
     }));
   }
+  function podcastFavEpisodes() { return builtinPlaylistItems('podcast').filter((x) => x && x.kind === 'podcast' && x.url); }
   function isPodcastSubscribed(url) { return !!url && podcastSubs().some((f) => f.url === url); }
   function togglePodcastSub(f) {
     if (!f || !f.url) return false;
@@ -3818,10 +3931,10 @@
       const name = f.name || f.title || f.url;
       const added = toggleBuiltinPlaylist('podcast', { name, title: name, category: f.category || '', url: f.url, pic: f.pic || '' }, (x) => x.kind !== 'podcast' && x.url === f.url);
       loadFavoritesAndHistory();
-      renderPodcastNav();
-      if (state.podcastView !== 'episodes') renderPodcastFeedList();
+      renderQueue();
+      if (podcastRenderedKey) renderPodcastFeedList();
       renderAllHighlights();
-      showToast((added ? tr('已收藏：', 'Added to favorites: ') : tr('已取消收藏：', 'Removed from favorites: ')) + name);
+      showToast((added ? tr('已订阅：', 'Followed: ') : tr('已取消订阅：', 'Unfollowed: ')) + name);
       return true;
     } catch (err) { showToast(err.message, true); return false; }
   }
@@ -3844,36 +3957,79 @@
   const saveRegion = (k, v) => { try { saveLocalValue(k, v); } catch (_) {} };
 
   function placeMenuPop(pop, anchor) {
-    const r = (anchor.id === 'localDirBtn' && anchor.parentElement ? anchor.parentElement : anchor).getBoundingClientRect(), top = r.bottom + 6;
-    pop.style.width = anchor.classList.contains('field-wrap') ? Math.min(r.width, window.innerWidth - 16) + 'px' : '';
-    pop.style.top = top + 'px';
     pop.style.right = 'auto';
-    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - (pop.offsetWidth || 160) - 8)) + 'px';
-    pop.style.maxHeight = Math.max(120, window.innerHeight - top - 12) + 'px';
+    if (typeof anchor.getBoundingClientRect !== 'function') {
+      pop.style.width = '';
+      const w = pop.offsetWidth || 160, h = pop.offsetHeight || 200;
+      const top = Math.max(8, Math.min(anchor.y, window.innerHeight - h - 8));
+      pop.style.top = top + 'px';
+      pop.style.left = Math.max(8, Math.min(anchor.x, window.innerWidth - w - 8)) + 'px';
+      pop.style.maxHeight = Math.max(120, window.innerHeight - top - 12) + 'px';
+      return;
+    }
+    const seg = anchor.closest && anchor.closest('.source-seg');
+    const r = (seg && seg.children.length === 1 ? seg : anchor).getBoundingClientRect();
+    const vRect = seg ? seg.getBoundingClientRect() : r;
+    pop.style.width = anchor.classList.contains('field-wrap') ? Math.min(r.width, window.innerWidth - 16) + 'px' : '';
+    pop.style.maxHeight = '';
+    const popW = pop.offsetWidth || 160, popH = pop.offsetHeight || 200;
+    const belowAvail = window.innerHeight - vRect.bottom - 18;
+    const aboveAvail = vRect.top - 18;
+    const openAbove = belowAvail < Math.min(popH, 180) && aboveAvail > belowAvail;
+    const maxH = Math.max(120, openAbove ? aboveAvail : belowAvail);
+    const actualH = Math.min(popH, maxH);
+    const top = openAbove ? Math.max(8, vRect.top - actualH - 6) : vRect.bottom + 6;
+    pop.style.top = top + 'px';
+    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - popW - 8)) + 'px';
+    pop.style.maxHeight = maxH + 'px';
   }
   let regionPopEl = null, regionPopAnchor = null;
-  const closeRegionPopover = () => { if (regionPopEl) regionPopEl.classList.remove('open'); if (regionPopAnchor) regionPopAnchor.classList.remove('open'); regionPopAnchor = null; };
+  const closeRegionPopover = () => { if (regionPopEl) regionPopEl.classList.remove('open'); if (regionPopAnchor && regionPopAnchor.classList) regionPopAnchor.classList.remove('open'); regionPopAnchor = null; };
   function openRegionPopover(anchor, options, current, onPick, keepOpen) {
     if (regionPopEl && regionPopEl.classList.contains('open') && regionPopAnchor === anchor) { if (!keepOpen) closeRegionPopover(); return; }
     if (!regionPopEl) {
       regionPopEl = Object.assign(document.createElement('div'), { className: 'menu-pop', id: 'regionPop' });
       document.body.appendChild(regionPopEl);
-      document.addEventListener('click', (e) => { if (regionPopEl.classList.contains('open') && !regionPopEl.contains(e.target) && (!regionPopAnchor || !regionPopAnchor.contains(e.target))) closeRegionPopover(); });
+      document.addEventListener('click', (e) => { if (regionPopEl.classList.contains('open') && !regionPopEl.contains(e.target) && (!regionPopAnchor || !regionPopAnchor.contains || !regionPopAnchor.contains(e.target))) closeRegionPopover(); });
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && regionPopEl.classList.contains('open')) { closeRegionPopover(); e.preventDefault(); e.stopPropagation(); } });
       window.addEventListener('scroll', (e) => { if (regionPopEl.classList.contains('open') && e.target !== regionPopEl) closeRegionPopover(); }, { passive: true });
       window.addEventListener('resize', () => { if (regionPopEl.classList.contains('open')) closeRegionPopover(); }, { passive: true });
     }
-    if (regionPopAnchor && regionPopAnchor !== anchor) regionPopAnchor.classList.remove('open');
+    if (regionPopAnchor && regionPopAnchor !== anchor && regionPopAnchor.classList) regionPopAnchor.classList.remove('open');
     regionPopAnchor = anchor;
-    anchor.classList.add('open');
+    if (anchor.classList) anchor.classList.add('open');
     const frag = document.createDocumentFragment();
     let activeBtn = null;
     const cur = typeof current === 'function' ? current() : current;
+    const flagCache = openRegionPopover._fc || (openRegionPopover._fc = new Map());
+    const flagOf = (cc) => {
+      const up = String(cc || '').toUpperCase();
+      if (up.length !== 2 || !/^[A-Z]{2}$/.test(up)) return '';
+      if (flagCache.has(up)) return flagCache.get(up);
+      const em = String.fromCodePoint(0x1F1E6 + up.charCodeAt(0) - 65, 0x1F1E6 + up.charCodeAt(1) - 65);
+      let ok = false;
+      try {
+        const c = openRegionPopover._cv || (openRegionPopover._cv = Object.assign(document.createElement('canvas'), { width: 16, height: 16 }));
+        const x = c.getContext('2d'); x.clearRect(0, 0, 16, 16); x.font = '13px sans-serif'; x.fillText(em, 1, 13);
+        const d = x.getImageData(0, 0, 16, 16).data;
+        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 10 && (Math.abs(d[i] - d[i + 1]) > 15 || Math.abs(d[i + 1] - d[i + 2]) > 15)) { ok = true; break; }
+      } catch (_) {}
+      flagCache.set(up, ok ? em : '');
+      return ok ? em : '';
+    };
     options.forEach((item) => {
       if (!item) { frag.appendChild(Object.assign(document.createElement('div'), { className: 'menu-sep' })); return; }
-      const [code, label] = item;
+      const [code, label, danger, icon] = item;
       const isAct = code === cur;
-      const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'menu-item' + (isAct ? ' active' : ''), textContent: label });
+      const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'menu-item' + (isAct ? ' active' : '') });
+      if (icon && icon.startsWith('flag:')) {
+        const em = flagOf(icon.slice(5));
+        btn.insertAdjacentHTML('beforeend', em ? '<span class="menu-flag">' + em + '</span>' : ico('globe', 14));
+      } else if (icon) {
+        btn.insertAdjacentHTML('beforeend', ico(icon, 14));
+      }
+      btn.appendChild(Object.assign(document.createElement('span'), { className: 'menu-item-lbl', textContent: label }));
+      if (danger) btn.style.color = 'var(--danger)';
       btn.onclick = (e) => { e.stopPropagation(); closeRegionPopover(); onPick(code); };
       if (isAct) activeBtn = btn;
       frag.appendChild(btn);
@@ -3882,6 +4038,111 @@
     regionPopEl.classList.add('open');
     placeMenuPop(regionPopEl, anchor);
     regionPopEl.scrollTop = activeBtn ? Math.max(0, activeBtn.offsetTop - (regionPopEl.clientHeight - activeBtn.offsetHeight) / 2) : 0;
+  }
+  function copyText(text) {
+    if (!text) return;
+    const done = () => showToast(tr('已复制', 'Copied'));
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done).catch(() => {}); return; }
+    const ta = Object.assign(document.createElement('textarea'), { value: text });
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (_) {} ta.remove();
+  }
+  let trackInfoSeq = 0;
+  function openTrackInfo(item) {
+    if (!item) return;
+    const infoSeq = ++trackInfoSeq;
+    const rows = [[tr('曲目标题', 'Title'), item.title || item.file || '', true]];
+    if (item.artist) rows.push([tr('歌手频道', 'Artist'), item.artist, true]);
+    if (item.album) rows.push([tr('所属专辑', 'Album'), item.album, true]);
+    const kindMap = { library: tr('曲库', 'Library'), online: tr('发现', 'Discover'), podcast: tr('播客', 'Podcast'), radio: tr('电台', 'Radio') };
+    const kindLbl = kindMap[item.kind] || item.kind || '';
+    const srcLbl = item.source ? ((srcNames[item.source] || item.source.toUpperCase()) + ' (' + item.source + ')') : '';
+    if (kindLbl || srcLbl) rows.push([tr('来源类型', 'Source'), [kindLbl, srcLbl].filter(Boolean).join(' · '), false]);
+    if (item.rid) rows.push([tr('曲目编号', 'Item ID'), item.rid, true]);
+    if (item.dir) rows.push([tr('曲库目录', 'Folder'), item.dir, true]);
+    if (item.vipTag) rows.push([tr('会员标识', 'Access'), item.vipTag, false]);
+    const isCur = isCurrentTrackItem(item), proxied = isCur && (state.forceProxy || state.usedProxyFallback);
+    const qMap = IS_ZH ? { '128k': '标准', '320k': '极高', lossless: '无损' } : { '128k': 'Standard', '320k': 'High', lossless: 'Lossless' };
+    const tech = [];
+    if (isCur && item.kind === 'online' && qMap[state.effectiveQuality]) tech.push(qMap[state.effectiveQuality]);
+    if (item.codec) tech.push(String(item.codec).toUpperCase());
+    if (item.bitrate > 0) tech.push(item.bitrate + ' kbps');
+    if (proxied) tech.push(tr('代理', 'Proxy'));
+    if (tech.length) rows.push([tr('音频参数', 'Audio'), tech.join(' · '), false]);
+    if (item.duration) rows.push([tr('曲目时长', 'Length'), item.duration, false]);
+    if (item.pubDate) rows.push([tr('发布时间', 'Date'), item.pubDate, false]);
+    if (item.country) rows.push([tr('国家地区', 'Region'), regionLabel(item.country, item.kind) + ' (' + String(item.country).toUpperCase() + ')', false]);
+    if (item.category) rows.push([tr('所属分类', 'Genre'), item.category, false]);
+    if (item.tags) rows.push([tr('曲目标签', 'Tags'), item.tags, false]);
+    if (item.file) rows.push([tr('本地路径', 'File'), item.file, true]);
+    const seen = new Set();
+    const addUrl = (lbl, u) => { if (u && !seen.has(u)) { seen.add(u); rows.push([lbl, u, true]); } };
+    if (isCur && audio.currentSrc) addUrl(proxied ? tr('代理地址', 'Proxy') : tr('播放地址', 'Stream'), audio.currentSrc);
+    addUrl(tr('曲目地址', 'Track'), item.url);
+    addUrl(tr('直链地址', 'Direct'), item.directUrl);
+    addUrl(tr('来源地址', 'Link'), item.rawUrl);
+    addUrl(tr('封面链接', 'Cover'), item.pic);
+    const box = $('trackInfoRows');
+    const renderRows = () => {
+      box.innerHTML = '';
+      rows.forEach(([lbl, val, canCopy]) => {
+        const kv = document.createElement('div'); kv.className = 'about-kv';
+        const k = document.createElement('span'); k.textContent = lbl;
+        const v = document.createElement('b'); v.textContent = (/[\\/]/.test(val) && val.length > 44) ? (val.slice(0, 26) + '…' + val.slice(-16)) : val; v.title = canCopy ? tr('点击复制：', 'Click to copy: ') + val : val;
+        if (canCopy) { v.style.cursor = 'pointer'; v.onclick = () => copyText(val); }
+        kv.append(k, v); box.appendChild(kv);
+      });
+    };
+    renderRows();
+    $('btnTrackInfoCopyAll').onclick = () => copyText(rows.map(([l, v]) => l + ': ' + v).join('\n'));
+    openOverlay($('trackInfoModal'));
+    if (proxied && item.kind === 'online' && item.source && item.rid) {
+      const modal = $('trackInfoModal');
+      rpc('url', { kind: 'online', source: item.source, rid: item.rid, quality: state.effectiveQuality || state.quality }).then((d) => {
+        if (infoSeq !== trackInfoSeq || !modal.classList.contains('open') || !d || !d.url || seen.has(d.url)) return;
+        seen.add(d.url);
+        rows.push([tr('原始地址', 'Origin'), d.url, true]);
+        renderRows();
+      }).catch(() => {});
+    }
+  }
+  function openTrackContextMenu(e, item, opts = {}) {
+    if (!item) return;
+    const isRadio = item.kind === 'radio', key = itemKey(item);
+    const isFav = isRadio ? isRadioSubscribed(item) : state.favKeys.has(key);
+    const favLabel = isRadio ? tr('收藏电台', 'Favorite') : tr('加入收藏', 'Favorite');
+    const items = [['play', tr('立即播放', 'Play Now'), false, 'play']];
+    if (!opts.inQueue && !isRadio) items.push(['next', tr('下一首播', 'Play Next'), false, 'plus']);
+    items.push(['fav', isFav ? tr('取消收藏', 'Unfavorite') : favLabel, false, 'heart']);
+    if (!isRadio) items.push(['pl', tr('加入歌单', 'Playlist'), false, 'playlist-add']);
+    if (canDownloadTracks() && item.kind === 'online' && item.source && item.rid) items.push(['dl', tr('下载歌曲', 'Download'), false, 'download']);
+    items.push(null, ['copy', tr('复制信息', 'Copy Info'), false, 'copy'], ['info', tr('曲目详情', 'Track Info'), false, 'info']);
+    if (opts.onRemovePl) items.push(null, ['rm_pl', tr('移出歌单', 'Remove It'), true, 'trash']);
+    else if (opts.onRemoveQueue) items.push(null, ['rm_q', tr('移出队列', 'Remove'), true, 'trash']);
+    else if (canDownloadTracks() && item.kind === 'library' && item.file) items.push(null, ['del', tr('从曲库删除', 'Delete from Library'), true, 'trash']);
+    openRegionPopover({ x: e.clientX, y: e.clientY }, items, null, (act) => {
+      if (act === 'play') opts.onPlay && opts.onPlay();
+      else if (act === 'next') enqueueNext(item);
+      else if (act === 'fav') toggleFavorite(item);
+      else if (act === 'pl') addTrackToPlaylistPrompt(item);
+      else if (act === 'dl') enqueueDownloads([item]);
+      else if (act === 'copy') copyText(item.artist ? (item.title + ' - ' + item.artist) : (item.title || item.file || ''));
+      else if (act === 'info') openTrackInfo(item);
+      else if (act === 'rm_pl') opts.onRemovePl();
+      else if (act === 'rm_q') opts.onRemoveQueue();
+      else if (act === 'del') deleteLocalTrackItem(item);
+    }, true);
+  }
+  async function deleteLocalTrackItem(item) {
+    if (!item || item.kind !== 'library' || !item.file) return;
+    if (!window.confirm(tr('确定永久删除曲库文件「' + (item.title || item.file) + '」？此操作不可撤销。', 'Permanently delete "' + (item.title || item.file) + '"?'))) return;
+    try {
+      await rpc('library_delete', { file: item.file });
+      const qIdx = queueIndexOf(item);
+      if (qIdx >= 0) removeFromQueue(qIdx);
+      showToast(tr('已删除曲目', 'Track deleted'));
+      if (localView) refreshLocal();
+    } catch (err) { showToast(formatApiError(err, tr('删除', 'Delete')), true); }
   }
 
   const SVG_CHEV = ico('chev-d', 12, 'ico-sm menu-chev');
@@ -3892,7 +4153,6 @@
     if (sp) sp.textContent = label;
     btn.onclick = (e) => { e.stopPropagation(); openRegionPopover(btn, options, current, onPick); };
   }
-  const segObservedBars = new WeakSet();
   // 播放条 4→10 自适应：常驻 ♡ ▶ ⏭ 队列，歌名保底 ~165px，其余 6 项按优先级与固有宽度顺次装入。
   const dockRow = document.querySelector('.float-player .player-row');
   const dockCtrls = [[$('btnLyric')], [$('btnPrev')], [$('btnLoop')], [$('btnSpeed'), 48], [$('btnSleep')], [document.querySelector('.dock .vol-box'), 106]];
@@ -3907,6 +4167,7 @@
   if (dockRow) (typeof ResizeObserver === 'function' ? new ResizeObserver(layoutDock).observe(dockRow) : addEventListener('resize', layoutDock));
   layoutDock();
 
+  const segObservedBars = new WeakSet();
   const segResizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
     entries.forEach((e) => {
       const seg = e.target.querySelector('.source-seg[id]');
@@ -3953,9 +4214,7 @@
     const bar = seg.closest('.bar');
     const barW = bar ? bar.clientWidth : 0;
     if (barW <= 0) return;
-    const btn = bar.querySelector('.btn');
-    const btnW = btn ? btn.offsetWidth : 0;
-    const maxSegW = barW - btnW - (btnW ? 20 : 10) - 160;
+    const maxSegW = barW - 180;
     const compact = window.innerWidth < 720;
     if (seg._expandedW == null || seg._compactMedia !== compact) {
       seg._compactMedia = compact;
@@ -3991,6 +4250,7 @@
     const wrap = $(opts.wrapId), box = $(opts.tabsId);
     if (!wrap || !box) return;
     const prevScroll = box.scrollLeft;
+    const finish = () => { box.scrollLeft = prevScroll; requestAnimationFrame(() => { ensureChipVisible(box); opts.syncArrows(); }); };
     box.innerHTML = '';
     if (opts.isRemote) {
       if (opts.hideEmpty) { wrap.style.display = 'none'; return; }
@@ -4008,11 +4268,10 @@
         btn.type = 'button';
         btn.className = 'chip' + (!opts.searching && b.id === opts.activeBoard ? ' active' : '');
         btn.textContent = b.name;
-        btn.onclick = () => { opts.onBoard(b.id); scrollChipIntoView(box, btn); };
+        btn.onclick = () => opts.onBoard(b.id);
         box.appendChild(btn);
       });
-      box.scrollLeft = prevScroll;
-      requestAnimationFrame(opts.syncArrows);
+      finish();
       return;
     }
     const counts = new Map();
@@ -4034,8 +4293,7 @@
     const ordered = opts.catOrder ? opts.catOrder.filter((c) => counts.has(c)) : [];
     counts.forEach((_, c) => { if (!ordered.includes(c)) ordered.push(c); });
     ordered.forEach((c) => mk(c, (opts.catLabel ? opts.catLabel(c) : c) + ' (' + counts.get(c) + ')'));
-    box.scrollLeft = prevScroll;
-    requestAnimationFrame(opts.syncArrows);
+    finish();
   }
   const PODCAST_SOURCE_KEY = 'podcast_source';
   const PODCAST_COUNTRY_KEY = 'podcast_country';
@@ -4045,7 +4303,7 @@
     return (v && state.podcastSources.includes(v)) ? v : (state.podcastSources[0] || v || '');
   }
   function savePodcastSource(id) { try { saveLocalValue(PODCAST_SOURCE_KEY, id); } catch (_) {} }
-  const podcastRegionOptions = (id) => feedRegions('podcast', id).map((cc) => [cc, regionLabel(cc, 'podcast')]);
+  const podcastRegionOptions = (id) => feedRegions('podcast', id).map((cc) => [cc, regionLabel(cc, 'podcast'), false, 'flag:' + cc]);
   function selectPodcastCountry(cc, srcId) {
     state.podcastCountry = (cc || 'cn').toLowerCase();
     saveRegion(PODCAST_COUNTRY_KEY, state.podcastCountry);
@@ -4094,7 +4352,6 @@
     state.podcastQuery = '';
     savePodcastSource(id);
     renderPodcastSources();
-    if (state.podcastView === 'episodes') return;
     if (!feedIsRemote('podcast', id)) { renderPodcastBoards(); void ensurePodcastFeedsLoaded(); return; }
     loadPodcastBoard('');
   }
@@ -4137,13 +4394,13 @@
   function securePic(url) {
     return (location.protocol === 'https:' && /^http:\/\//i.test(url || '')) ? 'https://' + url.slice(7) : (url || '');
   }
-  function podcastFeedRow(f, showBadge) {
+  function podcastFeedRow(f, badgeText) {
     const row = document.createElement('div');
     row.className = 'row';
     row.dataset.feedUrl = f.url || '';
     row.dataset.kind = 'podcast';
     const pic = resolvedPicUrl(securePic(f.pic));
-    const badge = showBadge ? trackBadge({ kind: 'podcast', source: f.source || state.podcastSourceFilter }) : '';
+    const badge = typeof badgeText === 'string' ? badgeText : (badgeText ? trackBadge({ kind: 'podcast', source: f.source || state.podcastSourceFilter }) : '');
     row.innerHTML =
       '<div class="row-art">' + (pic ? '<img loading="lazy" decoding="async" fetchpriority="low" alt="">' : coverFallbackSVG('podcast')) + '</div>' +
       '<div class="row-info"><div class="row-title"></div><div class="row-sub"></div></div>' +
@@ -4158,9 +4415,23 @@
     row.querySelector('.row-sub').textContent = f.category || tr('播客频道', 'Podcast channel');
     if (badge) row.querySelector('.tag').textContent = badge;
     const playBtn = row.querySelector('[data-act="play"]');
-    if (playBtn) playBtn.onclick = (e) => { e.stopPropagation(); enterPodcast(f, true); };
+    if (playBtn) playBtn.onclick = (e) => {
+      e.stopPropagation();
+      enterPodcast(f, false, row);
+    };
     row.tabIndex = 0;
-    row.onclick = () => enterPodcast(f);
+    row.onclick = () => enterPodcast(f, true, row);
+    row.oncontextmenu = (e) => {
+      e.preventDefault();
+      const subbed = isPodcastSubscribed(f.url);
+      openRegionPopover({ x: e.clientX, y: e.clientY }, [
+        ['play', tr('立即播放', 'Play Now'), false, 'play'],
+        ['fav', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, 'heart'],
+      ], null, (act) => {
+        if (act === 'play') enterPodcast(f, false, row);
+        else if (act === 'fav') togglePodcastSub(f);
+      }, true);
+    };
     return row;
   }
   let podcastRenderedKey = '';
@@ -4181,29 +4452,6 @@
     }
     list.forEach((f) => box.appendChild(podcastFeedRow(f)));
   }
-  function renderPodcastNav() {
-    const episodes = state.podcastView === 'episodes';
-    const src = episodes ? state.podcastSource : null;
-    if ($('podcastBrowse')) $('podcastBrowse').style.display = episodes ? 'none' : '';
-    document.body.classList.toggle('podcast-detail', state.activeTab === 'podcast' && episodes);
-    if ($('podcastHeaderTitle')) $('podcastHeaderTitle').textContent = src ? src.name : '';
-    const unheard = $('podcastUnheard');
-    if (unheard) {
-      const showUnheard = episodes && (state.podcastUnheardOnly || (state.podcastEpisodes.some(podcastEpisodePlayed) && state.podcastEpisodes.some((ep) => !podcastEpisodePlayed(ep))));
-      unheard.style.display = showUnheard ? '' : 'none';
-      unheard.classList.toggle('active', showUnheard && state.podcastUnheardOnly);
-    }
-    const fav = $('podcastFav');
-    if (fav) {
-      const canFav = !!(episodes && src);
-      const subbed = !!(canFav && isPodcastSubscribed(src.url));
-      fav.style.display = canFav ? '' : 'none';
-      fav.classList.toggle('active', subbed);
-      if (fav.firstElementChild) fav.firstElementChild.classList.toggle('ico-fill', subbed);
-      if (fav.lastElementChild) fav.lastElementChild.textContent = subbed ? tr('已收藏', 'Saved') : tr('收藏', 'Favorite');
-      fav.title = subbed ? tr('取消收藏频道', 'Remove channel from favorites') : tr('收藏频道', 'Favorite channel');
-    }
-  }
   function podcastEpisodeProgress(ep) {
     return state.progressMap[itemKey(ep)] || state.progressMap[ep.url];
   }
@@ -4211,30 +4459,19 @@
     const prog = podcastEpisodeProgress(ep);
     return !!(prog && prog.played);
   }
-  function podcastEpisodesView() {
-    return state.podcastUnheardOnly ? state.podcastEpisodes.filter((ep) => !podcastEpisodePlayed(ep)) : state.podcastEpisodes;
-  }
   function fmtPodcastDate(raw) {
     const d = new Date(raw || '');
     if (isNaN(d.getTime())) return '';
     return IS_ZH ? ((d.getMonth() + 1) + '月' + d.getDate() + '日') : d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
   }
-  function renderPodcastEpisodes() {
-    podcastRenderedKey = state.podcastSourceFilter + ':episodes';
-    renderPodcastNav();
-    const list = podcastEpisodesView();
-    const box = $('podcastList');
-    clearListLoading(box, true);
-    if (!list.length) { box.innerHTML = '<div class="empty">' + (state.podcastUnheardOnly ? tr('暂无未听节目', 'No unheard episodes') : tr('暂无节目', 'No episodes')) + '</div>'; return; }
-    box.innerHTML = '';
-    const frag = document.createDocumentFragment();
-    list.forEach((ep, i) => {
-      const prog = podcastEpisodeProgress(ep);
-      const tip = podcastEpisodePlayed(ep) ? tr('已听', 'Played') : ((prog && prog.position > 5) ? (tr('续播 ', 'Resume ') + fmtTime(prog.position)) : '');
-      ep._sub = [ep.artist, fmtPodcastDate(ep.pubDate), ep.duration, tip].filter(Boolean).join(' · ');
-      frag.appendChild(buildTrackRow(ep, i, list, ''));
-    });
-    box.appendChild(frag);
+  function podcastEpisodeSub(ep) {
+    const prog = podcastEpisodeProgress(ep);
+    const tip = podcastEpisodePlayed(ep) ? tr('已听', 'Played') : ((prog && prog.position > 5) ? (tr('续播 ', 'Resume ') + fmtTime(prog.position)) : '');
+    return [ep.artist, fmtPodcastDate(ep.pubDate), ep.duration, tip].filter(Boolean).join(' · ');
+  }
+  function queuePodcastFeed() {
+    const cur = currentTrack();
+    return podcastFeedOf(cur) || podcastFeedOf(state.queue.find((it) => it && it.kind === 'podcast' && it.feedUrl));
   }
   let podcastRequest = null, podcastBoardRequest = null, podcastSessionSeq = 0;
   function abortPodcastList() {
@@ -4250,72 +4487,56 @@
   function normalizePodcastFeed(f) {
     return { id: f.id || '', name: f.name || '', category: f.category || '', url: f.url || '', pic: f.pic || '', source: f.source || '', country: f.country || '' };
   }
-  function animPodcast(cls) { const el = $('panel-podcast'); if (!el) return; el.classList.remove('panel-anim', 'slide-r', 'slide-l'); void el.offsetWidth; el.classList.add(cls); el.addEventListener('animationend', () => el.classList.remove('slide-r', 'slide-l'), { once: true }); }
-  function enterPodcast(feed, autoplay) {
-    if (state.activeTab !== 'podcast') switchTab('podcast');
-    const session = beginPodcastSession();
-    state.podcastView = 'episodes';
-    state.podcastSource = feed;
-    renderPodcastNav();
-    animPodcast('slide-r');
-    window.scrollTo(0, 0);
-    loadPodcastEpisodes(feed, autoplay, session);
+  function markPodcastLoading(feedUrl, rowEl) {
+    document.querySelectorAll('main .row.is-loading').forEach((r) => r.classList.remove('is-loading'));
+    if (rowEl) rowEl.classList.add('is-loading');
+    else if (feedUrl && typeof CSS !== 'undefined' && CSS.escape) {
+      document.querySelectorAll('main .row[data-feed-url="' + CSS.escape(feedUrl) + '"]').forEach((r) => r.classList.add('is-loading'));
+    }
   }
-  function leavePodcast() {
-    beginPodcastSession();
-    state.podcastView = 'feeds';
-    state.podcastSource = null;
-    state.podcastUnheardOnly = false;
-    if (podcastRequest) { podcastRequest.abort(); podcastRequest = null; }
-    renderPodcastNav();
-    renderPodcastBoards();
-    renderPodcastFeedList();
-    animPodcast('slide-l');
-    window.scrollTo(0, 0);
+  function enterPodcast(feed, openQueue = true, rowEl = null) {
+    const cur = currentTrack();
+    if (cur && cur.kind === 'podcast' && cur.feedUrl && cur.feedUrl === feed.url && state.queue.length > 1 && state.queue.every((it) => it && it.kind === 'podcast' && it.feedUrl === feed.url)) {
+      if (openQueue) openSheet('queue');
+      else togglePlay();
+      return;
+    }
+    void loadPodcastEpisodes(feed, openQueue, rowEl);
   }
-  let bgPodcastLoading = 0;
-  async function loadPodcastEpisodes(feed, autoplay, session, enterPage = true) {
-    const reqSession = typeof session === 'number' ? session : podcastSessionSeq;
+  async function loadPodcastEpisodes(feed, openQueue = true, rowEl = null) {
     if (podcastRequest) podcastRequest.abort();
     const request = podcastRequest = new AbortController();
-    state.podcastEpisodes = [];
-    let handedOff = false;
-    if (enterPage) setListLoading($('podcastList'), true);
-    else { bgPodcastLoading++; setBuffering(true); }
+    markPodcastLoading(feed.url, rowEl);
     try {
       const data = await rpc('podcast', { url: feed.url, name: feed.name || '' }, request.signal, getApiTimeoutMs());
-      if (request !== podcastRequest || reqSession !== podcastSessionSeq || (enterPage && state.podcastView !== 'episodes')) return;
+      if (request !== podcastRequest) return;
       const podSrc = feed && feed.id === 'sub' ? 'my' : (state.podcastSourceFilter || (state.podcastSources && state.podcastSources[0]) || '');
       const podCountry = (podSrc && podSrc === feedRegionId('podcast')) ? (state.podcastCountry || 'cn') : '';
-      state.podcastEpisodes = (data.episodes || []).map((ep) => {
+      const eps = (data.episodes || []).map((ep) => {
         const direct = ep.directUrl || ep.audioUrl || '';
         const enc = direct ? b64url(direct) : '';
         return {
           key: ep.key || (enc ? 'podcast:' + enc : ''), title: ep.title, artist: ep.artist, duration: ep.duration, pubDate: ep.pubDate || '',
           pic: securePic(ep.pic || ''), url: ep.url || (enc ? '/net/' + enc : ''), directUrl: direct, kind: 'podcast',
-          source: ep.source || podSrc, country: ep.country || podCountry,
+          source: ep.source || podSrc, country: ep.country || podCountry, feedUrl: feed.url || '', feedName: feed.name || ep.artist || '',
         };
       });
-      if (!state.podcastEpisodes.length) {
+      if (!eps.length) {
         state.podcastList = state.podcastList.filter((f) => f.url !== feed.url);
         state.podcastFeeds = state.podcastFeeds.filter((f) => f.url !== feed.url);
-        if (enterPage) leavePodcast(); else if (state.activeTab === 'podcast') renderPodcastFeedList();
+        if (podcastRenderedKey) renderPodcastFeedList();
         showToast(tr('该播客暂无内容，已隐藏', 'No episodes — hidden')); return;
       }
-      if (enterPage) renderPodcastEpisodes();
-      if (autoplay) {
-        const list = enterPage ? podcastEpisodesView() : state.podcastEpisodes;
-        if (list.length) { handedOff = true; playFromList(list, pickPodcastResumeIndex(list)); }
-      }
+      podcastRequest = null;
+      markPodcastLoading();
+      state.podcastUnheardOnly = false;
+      playFromList(eps, pickPodcastResumeIndex(eps));
+      if (openQueue) openSheet('queue');
     } catch (err) {
-      if (request !== podcastRequest || reqSession !== podcastSessionSeq || (enterPage && state.podcastView !== 'episodes')) return;
-      if (enterPage) renderListError($('podcastList'), formatApiError(err, tr('节目加载', 'Episodes load')), true);
-      else showToast(formatApiError(err, tr('节目加载', 'Episodes load')), true);
+      if (request !== podcastRequest) return;
+      showToast(formatApiError(err, tr('节目加载', 'Episodes load')), true);
     } finally {
-      if (!enterPage) {
-        bgPodcastLoading = Math.max(0, bgPodcastLoading - 1);
-        if (bgPodcastLoading === 0 && !handedOff) setBuffering(false);
-      }
+      if (request === podcastRequest) { podcastRequest = null; markPodcastLoading(); }
     }
   }
   async function loadPodcastBoard(genre) {
@@ -4331,16 +4552,13 @@
     state.podcastQuery = '';
     state.podcastBoard = genre || '';
     state.podcastListMode = 'board';
-    state.podcastView = 'feeds';
-    state.podcastSource = null;
     renderPodcastBoards();
-    renderPodcastNav();
     state.podcastList = [];
     setListLoading($('podcastList'));
     const request = podcastBoardRequest = new AbortController();
     try {
       const data = await rpc('podcasts_boards', { country: state.podcastCountry || 'cn', genre: state.podcastBoard, limit: 50 }, request.signal, getApiTimeoutMs());
-      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc || state.podcastView !== 'feeds') return;
+      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc) return;
       if (Array.isArray(data.boards) && data.boards.length && (data.boards.length > 1 || state.podcastBoards.length <= 1)) {
         state.podcastBoards = data.boards;
         renderPodcastBoards();
@@ -4348,7 +4566,7 @@
       state.podcastList = (data.list || []).map(normalizePodcastFeed);
       renderPodcastFeedList();
     } catch (err) {
-      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc || state.podcastView !== 'feeds') return;
+      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc) return;
       renderListError($('podcastList'), formatApiError(err, tr('榜单加载', 'Chart load')), true);
     } finally {
       if (request === podcastBoardRequest) podcastBoardRequest = null;
@@ -4389,9 +4607,7 @@
     podcastHist.push(q);
     state.podcastQuery = q;
     state.podcastListMode = 'search';
-    state.podcastView = 'feeds';
-    state.podcastSource = null;
-    if (!hasPublic) { renderPodcastBoards(); renderPodcastNav(); renderPodcastFeedList(); return; }
+    if (!hasPublic) { renderPodcastBoards(); renderPodcastFeedList(); return; }
     const session = beginPodcastSession();
     if (!feedIsRemote('podcast', state.podcastSourceFilter)) {
       state.podcastSourceFilter = remoteId;
@@ -4401,12 +4617,11 @@
     const activeSrc = state.podcastSourceFilter;
     state.podcastList = [];
     renderPodcastBoards();
-    renderPodcastNav();
     setListLoading($('podcastList'));
     const request = podcastBoardRequest = new AbortController();
     try {
       const data = await rpc('podcast_resolve', { country: state.podcastCountry || 'cn', input: q, limit: 15 }, request.signal, getApiTimeoutMs());
-      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc || state.podcastView !== 'feeds') return;
+      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc) return;
       const incomplete = extractIncompleteSources(data);
       state.podcastList = (data.list || []).map(normalizePodcastFeed);
       renderPodcastBoards();
@@ -4423,7 +4638,7 @@
         renderPartialBanner($('podcastList'), tr('部分来源未完成（' + incomplete.join('、') + '），当前结果可正常播放', 'Partial results (incomplete: ' + incomplete.join(', ') + '); playable now'), () => searchPodcasts(q));
       }
     } catch (err) {
-      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc || state.podcastView !== 'feeds') return;
+      if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc) return;
       renderListError($('podcastList'), formatApiError(err, tr('搜索', 'Search')), true);
     }
   }
@@ -4510,13 +4725,13 @@
   }
   function saveRadioSource(id) { try { saveLocalValue(RADIO_SOURCE_KEY, id); } catch (_) {} }
   function radioRegionOptions(id) {
-    const opts = [['', tr('全球', 'Global')]];
+    const opts = [['', tr('全球', 'Global'), false, 'flag:']];
     const seen = new Set(['']);
     const pushCode = (code) => {
       const up = (code || '').toUpperCase();
       if (up.length !== 2 || seen.has(up)) return;
       seen.add(up);
-      opts.push([up, regionLabel(up, 'radio')]);
+      opts.push([up, regionLabel(up, 'radio'), false, 'flag:' + up]);
     };
     const statics = feedRegions('radio', id);
     (statics.length ? statics : (state.radioCountries.length ? state.radioCountries.map((c) => c.code) : [])).forEach(pushCode);
@@ -4623,8 +4838,6 @@
   let radioBoardRequest = null, radioSessionSeq = 0;
   function abortRadioList() {
     if (radioBoardRequest) { radioBoardRequest.abort(); radioBoardRequest = null; }
-    const btn = $('btnDiscoverRadio');
-    if (btn) btn.textContent = tr('搜索', 'Search');
   }
   function beginRadioSession() {
     abortRadioList();
@@ -4722,8 +4935,6 @@
     if ($('radioMeta')) $('radioMeta').textContent = tr('搜索中...', 'Searching...');
     setListLoading($('radioList'));
     const request = radioBoardRequest = new AbortController();
-    const btn = $('btnDiscoverRadio');
-    if (btn) btn.textContent = tr('搜索中', 'Searching');
     try {
       const data = await rpc('radio_resolve', { country: state.radioCountry || '', input: q, lang: IS_ZH ? 'zh' : 'en' }, request.signal, getApiTimeoutMs());
       if (session !== radioSessionSeq || request !== radioBoardRequest || state.radioSourceFilter !== regionId || state.radioListMode !== 'search') return;
@@ -4739,8 +4950,6 @@
       if (session !== radioSessionSeq || request !== radioBoardRequest || state.radioSourceFilter !== regionId || state.radioListMode !== 'search') return;
       if ($('radioMeta')) $('radioMeta').textContent = tr('0 个电台', '0 stations');
       renderListError($('radioList'), formatApiError(err, tr('搜索', 'Search')), true);
-    } finally {
-      if (session === radioSessionSeq && request === radioBoardRequest && btn) btn.textContent = tr('搜索', 'Search');
     }
   }
   const radioHist = historyStore(RADIO_HIST_KEY, 'radioFilter', (kw) => searchRadios(kw));
@@ -4750,7 +4959,7 @@
   const isBuiltinMineId = (id) => isBuiltinPlaylist(id) || id === 'hist';
   function currentMineList() {
     if (state.mineId === 'hist') return state.history;
-    if (state.mineId === 'podcast') return builtinPlaylistItems('podcast');
+    if (state.mineId === 'podcast') return [...podcastSubs(), ...podcastFavEpisodes()];
     if (state.mineId === 'radio') return radioSubs();
     const pl = state.playlists.find((p) => p.id === state.mineId);
     return pl ? (pl.items || []) : [];
@@ -4765,7 +4974,7 @@
       rid: item.rid || '', pic: item.pic || '', url: item.url,
       file: item.kind === 'library' ? item.file : undefined,
     };
-    for (const k of ['country', 'directUrl', 'rawUrl', 'category', 'codec', 'bitrate', 'tags']) if (item[k]) out[k] = item[k];
+    for (const k of ['country', 'directUrl', 'rawUrl', 'category', 'codec', 'bitrate', 'tags', 'feedUrl', 'feedName', 'pubDate']) if (item[k]) out[k] = item[k];
     return out;
   }
   function openPlaylistModal(mode, payload) {
@@ -4825,7 +5034,6 @@
     inputEl.oninput = syncConfirm;
     syncConfirm();
     openOverlay($('playlistModal'), inputEl.style.display !== 'none' ? inputEl : null);
-    if (mode === 'rename') inputEl.select();
   }
   async function submitPlaylistModal() {
     const btn = $('btnPlConfirm'), name = $('plNameInput').value || '';
@@ -4844,7 +5052,7 @@
         showToast(tr('已重命名为：', 'Renamed to: ') + name);
       } else if (plModalState.mode === 'delete' && plModalState.playlist) {
         deleteLocalPlaylist(plModalState.playlist.id);
-        mineTabUserPicked = false; state.mineId = 'fav';
+        if (state.mineId === plModalState.playlist.id) { mineTabUserPicked = false; state.mineId = 'fav'; }
         loadFavoritesAndHistory(); closePlaylistModal();
         showToast(tr('已删除歌单', 'Playlist deleted'));
       } else if (plModalState.mode === 'add' && plModalState.item) {
@@ -4869,107 +5077,133 @@
   function mineBuiltinEnabled(id) {
     return (id !== 'podcast' || hasSource('podcast')) && (id !== 'radio' || hasSource('radio'));
   }
+  function mineBuiltinCount(id) {
+    if (id === 'hist') return state.history.length;
+    if (id === 'podcast') return podcastSubs().length + podcastFavEpisodes().length;
+    if (id === 'radio') return radioSubs().length;
+    return builtinPlaylistItems(id).length;
+  }
   function resolveMineDefaultMode() {
     const saved = loadMineTab();
-    const countOf = (id) => id === 'hist' ? state.history.length : builtinPlaylistItems(id).length;
-    if (mineBuiltinEnabled(saved) && countOf(saved) > 0) return saved;
-    for (const id of ['hist', 'fav', 'podcast', 'radio']) { if (mineBuiltinEnabled(id) && countOf(id) > 0) return id; }
+    if (mineBuiltinEnabled(saved) && mineBuiltinCount(saved) > 0) return saved;
+    for (const id of ['hist', 'fav', 'podcast', 'radio']) { if (mineBuiltinEnabled(id) && mineBuiltinCount(id) > 0) return id; }
     return 'hist';
   }
   const syncMineArrows = arrowsFor('mineTabs', 'mineTabsLeft', 'mineTabsRight');
   function renderMineTabs() {
     const bar = $('mineTabs');
     if (!bar) return;
-    if (!mineBuiltinEnabled(state.mineId)) state.mineId = 'hist';
+    const podN = podcastSubs().length + podcastFavEpisodes().length, radioN = radioSubs().length;
+    if (!mineBuiltinEnabled(state.mineId) || (state.mineId === 'podcast' && !podN) || (state.mineId === 'radio' && !radioN)) {
+      state.mineId = 'hist'; saveMineTab('hist');
+    }
     const prevScroll = bar.scrollLeft;
     bar.innerHTML = '';
-    const addSeg = (label, active, onClick) => {
+    const addChip = (label, active, onClick) => {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'src-btn' + (active ? ' active' : ''); b.textContent = label; b.onclick = onClick;
-      bar.appendChild(b);
+      b.type = 'button'; b.className = 'chip' + (active ? ' active' : ''); b.textContent = label; b.onclick = onClick;
+      bar.appendChild(b); return b;
     };
     const pick = (id) => { mineTabUserPicked = true; state.mineId = id; saveMineTab(id); renderFavOrHist(); };
-    const builtins = [
-      ['hist', tr('最近播放', 'Recent'), 0],
-      ['fav', tr('音乐收藏', 'Music'), builtinPlaylistItems('fav').length],
-      ['podcast', tr('播客收藏', 'Podcast'), builtinPlaylistItems('podcast').length],
-      ['radio', tr('电台收藏', 'Radio'), builtinPlaylistItems('radio').length],
-    ].filter(([id]) => mineBuiltinEnabled(id));
-    builtins.forEach(([id, label, n]) => addSeg(label + (n ? ' (' + n + ')' : ''), state.mineId === id, () => pick(id)));
-    state.playlists.filter((pl) => !isBuiltinPlaylist(pl.id)).forEach((pl) => {
+    const addBuiltin = (id, label, n) => addChip(label + (n ? ' (' + n + ')' : ''), state.mineId === id, () => pick(id));
+    addBuiltin('hist', tr('最近播放', 'Recent'), 0);
+    addBuiltin('fav', tr('音乐收藏', 'Music'), builtinPlaylistItems('fav').length);
+    if (mineBuiltinEnabled('podcast') && podN > 0) addBuiltin('podcast', tr('播客收藏', 'Podcast'), podN);
+    if (mineBuiltinEnabled('radio') && radioN > 0) addBuiltin('radio', tr('电台收藏', 'Radio'), radioN);
+    const customPls = state.playlists.filter((pl) => !isBuiltinPlaylist(pl.id));
+    const openPlMenu = (anchor, pl, idx) => {
+      const items = [['create', tr('新建歌单', 'New Playlist'), false, 'playlist-add'], ['rename', tr('重新命名', 'Rename'), false, 'edit']];
+      if (customPls.length > 1) {
+        items.push(null);
+        if (idx > 0) items.push(['prev', tr('向前移动', 'Move Left'), false, 'chev-l']);
+        if (idx < customPls.length - 1) items.push(['next', tr('向后移动', 'Move Right'), false, 'chev-r']);
+        if (customPls.length >= 5 && idx > 1) items.push(['first', tr('移到最前', 'Move to Front'), false, 'chev-l']);
+      }
+      items.push(null, ['delete', tr('删除歌单', 'Delete'), true, 'trash']);
+      openRegionPopover(anchor, items, '', (act) => {
+        if (act === 'prev' || act === 'next' || act === 'first') {
+          if (moveLocalPlaylist(pl.id, act === 'first' ? 0 : idx + (act === 'prev' ? -1 : 1))) renderMineTabs();
+        } else openPlaylistModal(act, pl);
+      });
+    };
+    customPls.forEach((pl, i) => {
       const n = (pl.items || []).length;
-      addSeg(pl.name + (n ? ' (' + n + ')' : ''), state.mineId === pl.id, () => pick(pl.id));
+      const b = addChip(pl.name + (n ? ' (' + n + ')' : ''), state.mineId === pl.id, () => pick(pl.id));
+      b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); openPlMenu(b, pl, i); };
     });
-    const activePl = !isBuiltinMineId(state.mineId) ? state.playlists.find((p) => p.id === state.mineId) : null;
+    const activeIdx = isBuiltinMineId(state.mineId) ? -1 : customPls.findIndex((p) => p.id === state.mineId);
+    const activePl = activeIdx >= 0 ? customPls[activeIdx] : null;
     const plBtn = $('btnMinePlaylist');
     if (plBtn) {
-      plBtn.title = activePl ? tr('管理歌单', 'Manage Playlist') : tr('新建歌单', 'New Playlist');
-      plBtn.onclick = activePl ? (e) => {
-        e.stopPropagation();
-        openRegionPopover(plBtn, [
-          ['create', tr('新建歌单', 'New Playlist')],
-          ['rename', tr('重新命名', 'Rename')],
-          ['delete', tr('删除歌单', 'Delete')],
-        ], '', (act) => openPlaylistModal(act, activePl));
-      } : () => openPlaylistModal('create');
+      plBtn.title = activePl ? tr('歌单操作', 'Playlist actions') : tr('新建歌单', 'New Playlist');
+      plBtn.onclick = (e) => {
+        if (!activePl) { openPlaylistModal('create'); return; }
+        e.stopPropagation(); openPlMenu(plBtn, activePl, activeIdx);
+      };
     }
     bar.scrollLeft = prevScroll;
-    requestAnimationFrame(() => {
-      const act = bar.querySelector('.active');
-      if (act) {
-        const pad = 44, l = act.offsetLeft - pad, r = act.offsetLeft + act.offsetWidth + pad;
-        if (l < bar.scrollLeft) bar.scrollLeft = Math.max(0, l);
-        else if (r > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = r - bar.clientWidth;
-      }
-      syncMineArrows();
-    });
+    requestAnimationFrame(() => { ensureChipVisible(bar); syncMineArrows(); });
   }
 
   function addTrackToPlaylistPrompt(item) {
-    if (item) openPlaylistModal('add', item);
+    if (item && item.kind !== 'radio') openPlaylistModal('add', item);
   }
 
-  function renderFavOrHist() {
-    const list = currentMineList();
+  const mineFilterTerm = () => ($('mineFilter')?.value || '').trim().toLowerCase();
+  const filterMineList = (arr) => {
+    const q = mineFilterTerm();
+    if (!q) return arr;
+    return arr.filter((it) => it && ((it.title || it.name || '') + ' ' + (it.artist || '') + ' ' + (it.album || '') + ' ' + (it.category || '')).toLowerCase().includes(q));
+  };
+
+  function renderFavOrHist(skipTabs) {
+    if (!skipTabs) renderMineTabs();
+    const q = mineFilterTerm();
     const isPod = state.mineId === 'podcast';
     const isRadio = state.mineId === 'radio';
-    const podEps = isPod ? list.filter((x) => x && x.kind === 'podcast') : [];
+    const isHist = state.mineId === 'hist';
+    const rawList = currentMineList();
+    const list = isPod ? rawList : filterMineList(rawList);
     setActionVisible('btnDownloadMine', downloadableTracks(list).length > 0, canDownloadTracks() && !isPod && !isRadio);
-    renderMineTabs();
     const box = $('favList');
-    if (!list.length) {
-      const emptyMap = {
-        fav: tr('暂无音乐收藏，在播放条或播放页点击爱心即可收藏', 'No favorite music yet'),
-        podcasts: tr('暂无播客收藏，在播客页或播放条点击爱心即可收藏', 'No favorite podcasts yet'),
-        radios: tr('暂无电台收藏，在播放条或播放页点击爱心即可收藏', 'No favorite radio stations yet'),
-        hist: tr('暂无最近播放记录', 'No recent plays'),
-      };
-      box.innerHTML = '<div class="empty">' + (emptyMap[state.mineId] || tr('歌单为空，在正在播放页点「加入歌单」即可添加曲目', 'Playlist is empty — add tracks from Now Playing')) + '</div>';
-      return;
-    }
-    box.innerHTML = '';
     if (isPod) {
+      const subs = filterMineList(podcastSubs()).filter((it) => it && it.url);
+      const podEps = filterMineList(podcastFavEpisodes());
+      if (!subs.length && !podEps.length) {
+        box.innerHTML = '<div class="empty">' + (q ? tr('没有匹配的曲目', 'No matching tracks') : tr('暂无播客收藏，订阅频道或收藏单集后会显示在这里', 'No podcasts yet — follow a show or favorite an episode')) + '</div>';
+        return;
+      }
+      box.innerHTML = '';
       const frag = document.createDocumentFragment();
-      let epIdx = 0;
-      list.forEach((it) => {
-        if (it && it.kind === 'podcast') {
-          it._sub = [it.artist, it.duration].filter(Boolean).join(' · ') || tr('播客', 'Podcast');
-          frag.appendChild(buildTrackRow(it, epIdx++, podEps, trackBadge(it)));
-        } else if (it && it.url) {
-          frag.appendChild(podcastFeedRow({ id: it.id || '', name: it.name || it.title, category: it.category || '', url: it.url, pic: it.pic || '' }, true));
-        }
+      subs.forEach((it) => frag.appendChild(podcastFeedRow(it, tr('订阅', 'Show'))));
+      podEps.forEach((it, i) => {
+        it._sub = podcastEpisodeSub(it);
+        frag.appendChild(buildTrackRow(it, i, podEps, trackBadge(it)));
       });
       box.appendChild(frag);
       return;
     }
+    if (!list.length) {
+      const emptyMap = {
+        fav: tr('暂无音乐收藏，在播放条或播放页点击爱心即可收藏', 'No favorite music yet'),
+        radio: tr('暂无电台收藏，在播放条或播放页点击爱心即可收藏', 'No favorite radio stations yet'),
+        hist: tr('暂无最近播放记录', 'No recent plays'),
+      };
+      box.innerHTML = '<div class="empty">' + (q ? tr('没有匹配的曲目', 'No matching tracks') : (emptyMap[state.mineId] || tr('歌单为空，在正在播放页点「加入歌单」即可添加曲目', 'Playlist is empty — add tracks from Now Playing'))) + '</div>';
+      return;
+    }
+    box.innerHTML = '';
     const rmOpts = { removeFromPlaylistId: isBuiltinMineId(state.mineId) ? '' : state.mineId };
+    const histMusic = isHist ? list.filter((x) => x && x.kind !== 'radio' && x.kind !== 'podcast') : null;
     const frag = document.createDocumentFragment();
     list.forEach((it, i) => {
       it._sub = it.kind === 'radio'
         ? [it.category, [it.codec, it.bitrate ? (it.bitrate + 'k') : ''].filter(Boolean).join(' '), it.tags].filter(Boolean).join(' · ')
         : ([it.artist, it.album, it.duration].filter(Boolean).join(' · ') || it.kind);
       const badge = trackBadge(it);
-      frag.appendChild(buildTrackRow(it, i, list, badge, rmOpts));
+      const playList = isHist ? (it.kind === 'podcast' || it.kind === 'radio' ? [it] : histMusic) : list;
+      const playIdx = isHist ? (it.kind === 'podcast' || it.kind === 'radio' ? 0 : histMusic.indexOf(it)) : i;
+      frag.appendChild(buildTrackRow(it, playIdx, playList, badge, rmOpts));
     });
     box.appendChild(frag);
   }
@@ -4987,15 +5221,15 @@
     const cur = currentTrack();
     const isRadio = !!(cur && cur.kind === 'radio');
     const key = cur ? itemKey(cur) : '';
-    const isOn = isRadio
-      ? isRadioSubscribed(cur)
-      : !!(cur && (cur.kind === 'podcast' ? state.podEpKeys.has(key) : state.favKeys.has(key)));
+    const isOn = isRadio ? isRadioSubscribed(cur) : !!(cur && state.favKeys.has(key));
     [$('sheetFav'), $('btnDockFav')].forEach((btn) => {
       if (!btn) return;
+      btn.style.display = '';
       btn.classList.toggle('fav-on', isOn);
       if (btn.firstElementChild) btn.firstElementChild.classList.toggle('ico-fill', isOn);
       btn.title = isOn ? tr('取消收藏', 'Remove from favorites') : tr('收藏', 'Favorite');
     });
+    if ($('sheetAddPl')) $('sheetAddPl').style.display = isRadio ? 'none' : '';
     const canWrite = canDownloadTracks();
     const canDl = !!(canWrite && cur && cur.kind === 'online' && cur.source && cur.rid);
     const canDel = !!(canWrite && cur && cur.kind === 'library' && cur.file);
@@ -5119,6 +5353,8 @@
     $('sheetTabQueue').textContent = tr('队列', 'Queue') + ' (' + total + ')';
     syncSheetFav();
     if (!queueVisible()) return;
+    const podFeed = total ? queuePodcastFeed() : null;
+    if (!podFeed) state.podcastUnheardOnly = false;
     const qBar = $('queueBar');
     if (qBar) {
       if (!total && qBar.contains(document.activeElement)) {
@@ -5128,6 +5364,20 @@
       qBar.style.display = total ? '' : 'none';
     }
     if (total) {
+      const unheard = $('podcastUnheard');
+      if (unheard) {
+        const showUnheard = !!podFeed && (state.podcastUnheardOnly || (state.queue.some((it) => it && it.kind === 'podcast' && podcastEpisodePlayed(it)) && state.queue.some((it) => it && it.kind === 'podcast' && !podcastEpisodePlayed(it))));
+        unheard.style.display = showUnheard ? '' : 'none';
+        unheard.classList.toggle('active', showUnheard && state.podcastUnheardOnly);
+      }
+      const fav = $('podcastFav');
+      if (fav) {
+        const subbed = !!(podFeed && isPodcastSubscribed(podFeed.url));
+        fav.style.display = podFeed ? '' : 'none';
+        fav.classList.toggle('active', subbed);
+        fav.textContent = subbed ? tr('已订', 'Followed') : tr('订阅', 'Follow');
+        fav.title = subbed ? tr('取消订阅频道', 'Unfollow show') : tr('订阅频道', 'Follow show');
+      }
       setActionVisible('btnDownloadQueue', canDownloadTracks() && state.queue.some((it) => it && it.kind === 'online' && it.source && it.rid));
       const sum = $('queueSummary');
       if (sum) {
@@ -5148,12 +5398,22 @@
       body.innerHTML = '<div class="empty">' + tr('播放队列为空，点击任意曲目即可加入', 'Queue is empty — pick any track to play') + '</div>';
       return;
     }
+    const applyUnheardFilter = () => {
+      const hidePlayed = !!(podFeed && state.podcastUnheardOnly);
+      for (let i = 0; i < body.children.length; i++) {
+        const it = state.queue[i];
+        body.children[i].style.display = (hidePlayed && i !== state.current && it && it.kind === 'podcast' && podcastEpisodePlayed(it)) ? 'none' : '';
+      }
+    };
     if (renderedQueueVersion === queueVersion && body.children.length === total) {
       if (renderedQueueCurrent !== state.current) {
-        setQueueRowPlaying(body.children[renderedQueueCurrent], false);
+        const prevRow = body.children[renderedQueueCurrent], prevItem = state.queue[renderedQueueCurrent];
+        if (prevRow && prevItem && prevItem.kind === 'podcast') prevRow.querySelector('.row-sub').textContent = podcastEpisodeSub(prevItem);
+        setQueueRowPlaying(prevRow, false);
         setQueueRowPlaying(body.children[state.current], true);
         renderedQueueCurrent = state.current;
       }
+      applyUnheardFilter();
       return;
     }
     clearQueueDrag();
@@ -5185,11 +5445,12 @@
         '<button class="icon-btn" type="button" data-act="rm" title="' + tr('移出队列', 'Remove') + '">' + ico('close', 15, 'ico-sm') + '</button>';
       if (picSrc) row.querySelector('.row-art img').src = picSrc;
       row.querySelector('.row-title').textContent = item.title;
-      row.querySelector('.row-sub').textContent = item.artist || (item.kind === 'radio' ? tr('网络电台', 'Radio') : tr('曲库', 'Library'));
+      row.querySelector('.row-sub').textContent = item.kind === 'podcast' ? podcastEpisodeSub(item) : (item.artist || (item.kind === 'radio' ? tr('网络电台', 'Radio') : tr('曲库', 'Library')));
       row.querySelector('.tag').textContent = badge;
       frag.appendChild(row);
     }
     body.appendChild(frag);
+    applyUnheardFilter();
   }
 
   const queueBodyEl = $('queueBody'), queueBoxEl = queueBodyEl.parentElement;
@@ -5211,6 +5472,12 @@
       if (!audio.paused || state.wantsPlayback) openSheet('np');
       else resumePlayback();
     } else playIndex(hit.i);
+  });
+  queueBodyEl.addEventListener('contextmenu', (e) => {
+    const hit = queueIndexAt(e.target);
+    if (!hit) return;
+    e.preventDefault();
+    openTrackContextMenu(e, hit.item, { inQueue: true, onPlay: () => playIndex(hit.i), onRemoveQueue: () => removeFromQueue(hit.i) });
   });
   queueBodyEl.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -5264,7 +5531,7 @@
     const probeX = box.left + box.width / 2;
     const probeY = Math.min(box.bottom - 2, Math.max(box.top + 2, e.clientY));
     let hit = queueIndexAt(document.elementFromPoint(probeX, probeY)) || queueIndexAt(document.elementFromPoint(probeX, Math.max(box.top + 2, probeY - 6)));
-    if (!hit) hit = queueIndexAt(e.clientY <= box.top + 12 ? queueBodyEl.firstElementChild : queueBodyEl.lastElementChild);
+    if (!hit) { const vis = [...queueBodyEl.children].filter((r) => r.style.display !== 'none'); hit = queueIndexAt(e.clientY <= box.top + 12 ? vis[0] : vis[vis.length - 1]); }
     if (dragGhost) {
       const y = Math.min(box.bottom - dragGhostH * 0.75, Math.max(box.top - dragGhostH * 0.25, e.clientY - dragGrabOffsetY));
       dragGhost.style.transform = 'translate3d(0,' + (y - dragGhostBaseY) + 'px,0) scale(1.01)';
@@ -5293,7 +5560,10 @@
   window.addEventListener('pointercancel', clearQueueDrag);
   window.addEventListener('blur', clearQueueDrag);
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dragFromIdx >= 0) { clearQueueDrag(); e.preventDefault(); e.stopImmediatePropagation(); } });
-  document.querySelector('main').addEventListener('submit', () => { if (document.activeElement?.closest?.('.field-wrap')) document.activeElement.blur(); }, true);
+  const blurSearchInput = () => { const ae = document.activeElement; if (ae?.tagName === 'INPUT' && ae.closest('.field-wrap')) ae.blur(); };
+  document.querySelector('main').addEventListener('submit', blurSearchInput, true);
+  document.querySelector('main').addEventListener('touchmove', blurSearchInput, { passive: true });
+  document.addEventListener('pointerdown', (e) => { if (!e.target?.closest?.('.field-wrap, .menu-pop')) blurSearchInput(); }, true);
 
   // 列表行本身可获得焦点：回车/空格与点击等价，键盘和遥控器都能播放。
   document.querySelector('main').addEventListener('keydown', (e) => {
@@ -5309,6 +5579,11 @@
   document.addEventListener('error', (e) => {
     const img = e.target;
     if (!img || img.tagName !== 'IMG') return;
+    const failSrc = img.currentSrc || img.src;
+    if (failSrc && !failSrc.startsWith('data:')) {
+      if (failedPics.size > 200) failedPics.clear();
+      failedPics.set(failSrc, Date.now());
+    }
     if (img.id === 'coverImg' || img.id === 'bigCoverImg') {
       img.classList.remove('show');
       img.removeAttribute('src');
@@ -5322,11 +5597,12 @@
   }, true);
 
   function renderPlayingRows() {
-    const cur = currentTrack(), url = cur && cur.url;
-    const matching = url && typeof CSS !== 'undefined' && CSS.escape
-      ? ', main .row[data-url="' + CSS.escape(url) + '"]' : url ? ', main .row[data-url]' : '';
+    const cur = currentTrack(), url = cur && cur.url, feedUrl = cur && cur.kind === 'podcast' ? cur.feedUrl : '';
+    const esc = (s) => (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(s) : '';
+    const matching = (url ? (esc(url) ? ', main .row[data-url="' + esc(url) + '"]' : ', main .row[data-url]') : '')
+      + (feedUrl ? (esc(feedUrl) ? ', main .row[data-feed-url="' + esc(feedUrl) + '"]' : ', main .row[data-feed-url]') : '');
     document.querySelectorAll('main .row.playing' + matching).forEach((row) => {
-      const on = !!url && row.dataset.url === url;
+      const on = (!!url && row.dataset.url === url) || (!!feedUrl && row.dataset.feedUrl === feedUrl);
       if (row.classList.contains('playing') !== on) setQueueRowPlaying(row, on);
     });
   }
@@ -5453,8 +5729,7 @@
           btn.onclick = onClick;
           actions.appendChild(btn);
         };
-        if (meta.supportsQr) addAct(tr('扫码', 'Scan'), () => showQrPanel(a.platform));
-        else addAct(tr('输入', 'Input'), () => showManualPanel(a.platform));
+        addAct(a.loggedIn ? tr('管理', 'Manage') : tr('登录', 'Sign in'), () => showManualPanel(a.platform));
         if (a.loggedIn) addAct(tr('退出', 'Sign out'), () => logoutVip(a.platform), 'btn-danger');
         row.appendChild(actions);
       }
@@ -5462,13 +5737,26 @@
     });
   }
 
-  function setVipPane(mode) {
+  function setVipPane(mode, platform) {
     const show = (id, on) => { if ($(id)) $(id).style.display = on ? '' : 'none'; };
     const isList = mode === 'list', isQr = mode === 'qr', isManual = mode === 'manual';
+    const meta = platform ? (sourceMetaMap[platform] || {}) : {};
+    const showTabs = !isList && !!meta.supportsQr;
+    const box = $('vipModal')?.querySelector('.modal-box');
+    if (box) {
+      if (isList) box.style.height = '';
+      else if (!box.style.height && $('accList')?.style.display !== 'none' && box.offsetHeight > 0) box.style.height = box.offsetHeight + 'px';
+      box.classList.toggle('is-qr', isQr);
+    }
+    show('accAuthTabsWrap', showTabs);
+    show('vipModalTitle', !showTabs);
+    show('vipModalHint', !isManual);
+    $('btnAccTabQr')?.classList.toggle('active', isQr);
+    $('btnAccTabManual')?.classList.toggle('active', isManual);
     show('vipQualityRow', isList); show('accList', isList);
     show('accQrPanel', isQr); show('accManualPanel', isManual);
     show('vipModalBtns', !isList); show('btnAccBack', !isList);
-    show('btnAccQrRefresh', isQr); show('btnAccQrManual', isQr);
+    show('btnAccQrRefresh', isQr);
     show('btnAccSave', isManual);
     if (!isManual) show('btnAccLogin', false);
   }
@@ -5487,10 +5775,11 @@
   async function showQrPanel(platform) {
     stopQrPoll();
     const myGen = ++qrGen;
-    qrPlatform = platform;
-    setVipPane('qr');
-    if ($('vipModalTitle')) $('vipModalTitle').textContent = tr('扫码登录 · ', 'QR Sign-in · ') + vipLabel(platform);
-    if ($('vipModalHint')) $('vipModalHint').textContent = tr('请使用对应的手机 App 扫描下方二维码并确认登录', 'Scan the QR code below with the corresponding mobile app and confirm sign-in');
+    qrPlatform = platform; manualPlatform = platform;
+    setVipPane('qr', platform);
+    const label = vipLabel(platform);
+    if ($('vipModalTitle')) $('vipModalTitle').textContent = label;
+    if ($('vipModalHint')) $('vipModalHint').textContent = tr('请使用 ' + label + ' 相关 App 扫描下方二维码并确认登录', 'Scan the QR code with the ' + label + ' app and confirm');
     const img = $('accQrImg');
     const st = $('accQrStatus');
     const isRefresh = !!(img && img.getAttribute('src') && $('accQrPanel') && $('accQrPanel').dataset.pf === platform);
@@ -5503,7 +5792,7 @@
         img.removeAttribute('src');
       }
     }
-    if (st) st.textContent = tr('正在获取二维码...', 'Loading QR code...');
+    if (st) { st.classList.remove('is-warn'); st.textContent = tr('正在获取二维码...', 'Loading QR code...'); }
     try {
       const d = await rpc('vip_qr_start', { platform });
       if (myGen !== qrGen || !$('vipModal') || !$('vipModal').classList.contains('open')) return;
@@ -5521,9 +5810,12 @@
             if (st) st.textContent = tr('已扫码，请在手机上确认登录', 'Scanned — confirm on your phone');
           } else if (r.status === 'expired' || r.status === 'failed') {
             stopQrPoll();
-            if (st) st.textContent = r.status === 'failed'
-              ? (r.message || tr('扫码受限，请改用输入凭据', 'QR login blocked — use Input Cookie'))
-              : tr('二维码已过期，请点击刷新二维码', 'QR code expired — tap Refresh QR');
+            if (st) {
+              st.classList.toggle('is-warn', r.status === 'failed');
+              st.textContent = r.status === 'failed'
+                ? (r.message || tr('扫码受限，请切换上方其他登录方式', 'QR login blocked — switch to another tab above'))
+                : tr('二维码已过期，请点击刷新二维码', 'QR code expired — tap Refresh QR');
+            }
           } else if (r.status === 'ok') {
             stopQrPoll();
             await finishVipChange(r.vips, tr('已登录：', 'Signed in: ') + vipLabel(platform));
@@ -5542,19 +5834,27 @@
 
   function showManualPanel(platform) {
     stopQrPoll();
-    manualPlatform = platform;
-    setVipPane('manual');
+    manualPlatform = platform; qrPlatform = platform;
+    setVipPane('manual', platform);
+    const label = vipLabel(platform);
     const url = (sourceMetaMap[platform] && sourceMetaMap[platform].loginUrl) || '';
     const loginBtn = $('btnAccLogin');
     if (loginBtn) {
-      if (url) { loginBtn.href = url; loginBtn.style.display = ''; }
-      else { loginBtn.removeAttribute('href'); loginBtn.style.display = 'none'; }
+      if (url) {
+        loginBtn.href = url;
+        loginBtn.textContent = tr('打开' + label + ' ↗', 'Open ' + label + ' ↗');
+        loginBtn.style.display = '';
+      } else {
+        loginBtn.removeAttribute('href');
+        loginBtn.style.display = 'none';
+      }
     }
-    if ($('accCookieInput')) $('accCookieInput').value = '';
-    if ($('vipModalTitle')) $('vipModalTitle').textContent = tr('输入凭据 · ', 'Input Cookie · ') + vipLabel(platform);
-    if ($('vipModalHint')) $('vipModalHint').textContent = tr('凭据保存在服务端，不随个人数据导出', 'Cookie is stored on the server and excluded from personal exports');
+    const cur = (state.vips || []).find((a) => a.platform === platform);
+    if ($('accCookieInput')) $('accCookieInput').value = (cur && cur.cookie) || '';
+    if ($('vipModalTitle')) $('vipModalTitle').textContent = label;
+    if ($('vipModalHint')) $('vipModalHint').textContent = '';
     if ($('accManualHint')) $('accManualHint').textContent = (sourceMetaMap[platform] && sourceMetaMap[platform].manualHint) || '';
-    setTimeout(() => $('accCookieInput') && $('accCookieInput').focus(), 50);
+    setTimeout(() => { const el = $('accCookieInput'); if (el && !el.value) el.focus(); }, 50);
   }
 
   async function finishVipChange(vips, msg) {
@@ -5634,7 +5934,6 @@
     defs.forEach(([id, name]) => {
       const existing = out.find((p) => p.id === id);
       if (!existing) out.push({ id, name, items: [], updatedAt: 0 });
-      else if (id === 'podcast' && existing.name === '播客订阅') existing.name = name;
     });
     return out;
   }
@@ -5704,6 +6003,19 @@
     pl.name = name;
     pl.updatedAt = Math.floor(Date.now() / 1000);
     writePersonal(data, 'playlists');
+  }
+  function moveLocalPlaylist(id, to) {
+    if (isBuiltinPlaylist(id)) return false;
+    const data = readPersonal(), pos = []; let from = -1;
+    data.playlists.forEach((p, i) => { if (!isBuiltinPlaylist(p.id)) { if (p.id === id) from = pos.length; pos.push(i); } });
+    to = Math.max(0, Math.min(to, pos.length - 1));
+    if (from < 0 || to === from) return false;
+    const moved = data.playlists[pos[from]], step = to < from ? -1 : 1;
+    for (let k = from; k !== to; k += step) data.playlists[pos[k]] = data.playlists[pos[k + step]];
+    data.playlists[pos[to]] = moved;
+    writePersonal(data, 'playlists');
+    state.playlists = data.playlists;
+    return true;
   }
   function deleteLocalPlaylist(id) {
     if (isBuiltinPlaylist(id)) return;
@@ -6029,7 +6341,7 @@
         const res = await rpc('download', {
           source: item.source, rid: item.rid, quality: state.quality,
           title: item.title || '', artist: item.artist || '',
-        }, ctrl.signal);
+        }, ctrl.signal, 0);
         if (res && res.skipped) skipped++; else ok++;
       } catch (err) {
         if (dlState.seq === seq && !(err && err.name === 'AbortError')) {
@@ -6089,7 +6401,7 @@
   async function ensurePodcastFeedsLoaded() {
     if (!hasSource('podcast')) return;
     if (!podcastFeedsLoaded && !podcastFeedPromise) {
-      if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter) && state.podcastView !== 'episodes') {
+      if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter)) {
         setListLoading($('podcastList'));
       }
       podcastFeedPromise = rpc('podcasts', undefined, undefined, getApiTimeoutMs()).then((d) => {
@@ -6100,7 +6412,7 @@
     }
     try {
       await podcastFeedPromise;
-      if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter) && state.podcastView !== 'episodes') {
+      if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter)) {
         if (podcastRenderedKey !== state.podcastSourceFilter + ':feeds') {
           renderPodcastBoards();
           renderPodcastFeedList();
@@ -6109,7 +6421,7 @@
         }
       }
     } catch (err) {
-      if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter) && state.podcastView !== 'episodes') {
+      if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter)) {
         renderListError($('podcastList'), formatApiError(err, tr('精选播客加载', 'Featured podcasts load')), true);
       }
     }
@@ -6119,8 +6431,7 @@
     const data = loadPersonal();
     state.history = data.history;
     state.playlists = data.playlists;
-    state.favKeys = new Set(builtinPlaylistItems('fav').map(itemKey));
-    state.podEpKeys = new Set(builtinPlaylistItems('podcast').filter((x) => x && x.kind === 'podcast').map(itemKey));
+    state.favKeys = new Set([...builtinPlaylistItems('fav'), ...podcastFavEpisodes()].map(itemKey));
     state.progressMap = data.progress;
     if (!isBuiltinMineId(state.mineId) && !state.playlists.some((p) => p.id === state.mineId)) {
       mineTabUserPicked = false;
@@ -6201,6 +6512,7 @@
   }
 
   function applySourcesReload(health) {
+    const prev = { online: new Set(state.onlineSources), podcast: new Set(state.podcastSources), radio: new Set(state.radioSources) };
     const filterEl = $('localFilter');
     if (filterEl) filterEl.value = '';
     state.boards = []; state.activeBoard = ''; state.boardTracks = []; state.search = []; state.onlineMode = 'board';
@@ -6211,6 +6523,16 @@
     applyTabVisibility();
     if (hasSource('online') && state.onlineSources.length) void loadVips();
     showToast(tr('音源配置已更新', 'Sources updated'));
+    for (const tab of state.sources) {
+      const id = ({ online: state.onlineSources, podcast: state.podcastSources, radio: state.radioSources }[tab] || []).find((s) => !prev[tab]?.has(s));
+      if (!id) continue;
+      if (tab === 'online') { state.onlineSource = id; try { saveLocalValue('online_source', id); } catch (_) {} renderSourceBar(); }
+      else if (tab === 'podcast') { state.podcastSourceFilter = id; savePodcastSource(id); renderPodcastSources(); }
+      else { state.radioSourceFilter = id; saveRadioSource(id); renderRadioSources(); }
+      switchTab(tab);
+      return true;
+    }
+    return false;
   }
 
   async function loadInitial() {
@@ -6279,6 +6601,16 @@
     else if (typeof wideSheetMql.addListener === 'function') wideSheetMql.addListener(onWideSheetChange);
   }
   const closeSheet = () => closeOverlay($('sheetBackdrop'));
+  document.querySelectorAll('.sheet-backdrop').forEach((box) => {
+    const top = box.querySelector('.sheet-top'), card = box.querySelector('.sheet');
+    if (!top || !card) return;
+    let y0 = null, dy = 0;
+    top.addEventListener('touchstart', (e) => { if (e.touches.length === 1) { y0 = e.touches[0].clientY; dy = 0; } }, { passive: true });
+    top.addEventListener('touchmove', (e) => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); if (dy > 4) { card.style.transition = 'none'; card.style.transform = 'translateY(' + dy + 'px)'; } }, { passive: true });
+    const end = () => { if (y0 === null) return; const close = dy > 64; y0 = null; dy = 0; card.style.transition = ''; card.style.transform = ''; if (close) closeOverlay(box); };
+    top.addEventListener('touchend', end, { passive: true });
+    top.addEventListener('touchcancel', end, { passive: true });
+  });
   const openNowPlayingFromBar = () => {
     const bigImg = $('bigCoverImg');
     const hasCover = !!(bigImg && bigImg.classList.contains('show') && !(bigImg.complete && bigImg.naturalWidth === 0));
@@ -6292,7 +6624,7 @@
   });
   $('btnLyric').onclick = () => openSheet($('sheetBackdrop').classList.contains('open') && $('sheetNP').classList.contains('is-lyric') ? 'np' : 'lyric');
   $('btnQueue').onclick = () => openSheet('queue');
-  const toggleCurrentFav = () => { const cur = currentTrack(); if (!cur) return; if (cur.kind === 'radio') toggleRadioSub(cur); else toggleFavorite(cur); };
+  const toggleCurrentFav = () => { const cur = currentTrack(); if (cur) toggleFavorite(cur); };
   $('sheetFav').onclick = toggleCurrentFav;
   if ($('btnDockFav')) $('btnDockFav').onclick = toggleCurrentFav;
   $('sheetTabNP').onclick = () => openSheet('np');
@@ -6466,7 +6798,8 @@
   };
   $('btnAccBack').onclick = showVipList;
   if ($('btnAccQrRefresh')) $('btnAccQrRefresh').onclick = () => { if (qrPlatform) showQrPanel(qrPlatform); };
-  if ($('btnAccQrManual')) $('btnAccQrManual').onclick = () => { if (qrPlatform) showManualPanel(qrPlatform); };
+  if ($('btnAccTabQr')) $('btnAccTabQr').onclick = () => { if (manualPlatform && $('accQrPanel').style.display === 'none') showQrPanel(manualPlatform); };
+  if ($('btnAccTabManual')) $('btnAccTabManual').onclick = () => { if (qrPlatform && $('accManualPanel').style.display === 'none') showManualPanel(qrPlatform); };
   $('btnAccSave').onclick = saveManualCookie;
 
   const API_ENDPOINTS = [
@@ -6544,9 +6877,9 @@
         ['Shift+←/→', tr('快退 / 快进', 'Seek - / +')],
         ['Ctrl/⌘+↑↓ / M', tr('音量 / 静音', 'Volume / Mute')],
         ['L / Q', tr('歌词 / 队列', 'Lyrics / Queue')],
+        ['F / I', tr('收藏 / 曲目信息', 'Favorite / Info')],
+        ['1–5 / /', tr('切页 / 聚焦搜索', 'Tabs / Search')],
         ['Esc', tr('关闭 / 返回', 'Close / Back')],
-        ['F', tr('收藏曲目', 'Favorite')],
-        ['/', tr('聚焦搜索', 'Search')],
       ];
       $('aboutKeyList').innerHTML = keys.map(([k, v]) =>
         '<div class="about-kv"><span>' + htmlText(v) + '</span><b>' + htmlText(k) + '</b></div>').join('');
@@ -6557,14 +6890,17 @@
       info.innerHTML =
         '<div class="about-kv"><span>' + tr('程序版本', 'Version') + '</span><b>' + htmlText(ver) + '</b></div>' +
         '<div class="about-kv"><span>' + tr('构建时间', 'Build Time') + '</span><b>' + htmlText(bt) + '</b></div>' +
-        '<div class="about-kv"><span>' + tr('项目主页', 'Homepage') + '</span><a href="https://Yonsm.github.io/Muziko" target="_blank" rel="noopener noreferrer">Yonsm.github.io/Muziko ↗</a></div>' +
+        '<div class="about-kv"><span>' + tr('产品主页', 'Homepage') + '</span><a href="https://muziko.me" target="_blank" rel="noopener noreferrer">muziko.me ↗</a></div>' +
         '<div class="about-kv"><span>' + tr('代码仓库', 'Code') + '</span><a href="https://github.com/Yonsm/Muziko" target="_blank" rel="noopener noreferrer">github.com/Yonsm/Muziko ↗</a></div>';
     }
   }
   const setCoreApiView = (on) => {
-    $('aboutMainView').style.display = on ? 'none' : 'contents';
-    $('aboutApiView').style.display = on ? 'contents' : 'none';
-    $('coreModalBtns').style.display = on ? '' : 'none';
+    const box = $('coreModal')?.querySelector('.modal-box');
+    if (box) { if (on && !box.style.height && box.offsetHeight > 0) box.style.height = box.offsetHeight + 'px'; else if (!on) box.style.height = ''; }
+    const vis = (id, v) => { if ($(id)) $(id).style.display = v; };
+    vis('coreModalTitle', on ? 'none' : ''); vis('btnCoreBack', on ? '' : 'none');
+    vis('coreApiTitle', on ? '' : 'none'); vis('aboutSecApis', on ? 'none' : '');
+    vis('aboutMainView', on ? 'none' : 'contents'); vis('aboutApiView', on ? 'contents' : 'none');
     document.querySelector('#coreModal .about-scroll').scrollTop = 0;
   };
   $('aboutCoreAddr').onclick = () => setCoreApiView(true);
@@ -6593,8 +6929,6 @@
     renderBoardTabs();
     updateLoadMore();
     setListLoading($('onlineList'));
-    const btn = $('btnSearch');
-    btn.textContent = tr('搜索中', 'Searching');
     try {
       const data = await rpc('search', { q, source: src || '', limit: 20 }, request.signal, getApiTimeoutMs());
       if (request !== onlineRequest) return;
@@ -6622,14 +6956,8 @@
     searchPodcasts($('podcastDiscoverInput').value);
   });
 
-  $('podcastHeaderBack').onclick = leavePodcast;
-  $('podcastHeaderBack').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); leavePodcast(); } };
-  $('podcastUnheard').onclick = () => {
-    state.podcastUnheardOnly = !state.podcastUnheardOnly;
-    renderPodcastNav();
-    renderPodcastEpisodes();
-  };
-  $('podcastFav').onclick = () => { if (state.podcastSource) togglePodcastSub(state.podcastSource); };
+  $('podcastUnheard').onclick = () => { state.podcastUnheardOnly = !state.podcastUnheardOnly; renderQueue(); };
+  $('podcastFav').onclick = () => { const f = queuePodcastFeed(); if (f) togglePodcastSub(f); };
   bindHScroll($('podcastBoardTabs'), syncPodcastArrows);
   $('podcastBoardLeft').onclick = () => $('podcastBoardTabs').scrollBy({ left: -240, behavior: 'smooth' });
   $('podcastBoardRight').onclick = () => $('podcastBoardTabs').scrollBy({ left: 240, behavior: 'smooth' });
@@ -6674,7 +7002,7 @@
         return;
       }
       const feed = firstVisiblePodcastFeed();
-      if (feed) { loadPodcastEpisodes(feed, true, beginPodcastSession(), false); return; }
+      if (feed) { enterPodcast(feed, false); return; }
       showToast(tr('暂无可播放内容', 'Nothing to play'));
       if (pending()) pausePlayback();
       return;
@@ -6763,24 +7091,19 @@
   $('sheetNext').onclick = () => playNext(false);
 
   if ($('btnDownloadOnline')) $('btnDownloadOnline').onclick = () => enqueueDownloads(state.onlineMode === 'search' ? state.search : state.boardTracks);
-  if ($('btnDownloadMine')) $('btnDownloadMine').onclick = () => enqueueDownloads(currentMineList());
+  if ($('btnDownloadMine')) $('btnDownloadMine').onclick = () => enqueueDownloads(filterMineList(currentMineList()));
+  if ($('mineFilterForm')) $('mineFilterForm').onsubmit = (e) => { e.preventDefault(); $('mineFilter')?.blur(); };
+  if ($('mineFilter')) $('mineFilter').addEventListener('input', () => renderFavOrHist(true));
   if ($('sheetDownload')) $('sheetDownload').onclick = () => {
     const item = currentTrack();
     if (item) enqueueDownloads([item]);
   };
+  if ($('sheetInfo')) $('sheetInfo').onclick = () => { const item = currentTrack(); if (item) openTrackInfo(item); };
   if ($('sheetDelete')) $('sheetDelete').onclick = async (e) => {
     const btn = e.currentTarget, item = currentTrack();
     if (!item || item.kind !== 'library' || !item.file || btn.disabled) return;
-    if (!window.confirm(tr('确定永久删除曲库文件「' + (item.title || item.file) + '」？此操作不可撤销。', 'Permanently delete "' + (item.title || item.file) + '"?'))) return;
     btn.disabled = true;
-    try {
-      await rpc('library_delete', { file: item.file });
-      const qIdx = queueIndexOf(item);
-      if (qIdx >= 0) removeFromQueue(qIdx);
-      showToast(tr('已删除曲目', 'Track deleted'));
-      if (localView) refreshLocal();
-    } catch (err) { showToast(formatApiError(err, tr('删除', 'Delete')), true); }
-    finally { btn.disabled = false; }
+    try { await deleteLocalTrackItem(item); } finally { btn.disabled = false; }
   };
   if ($('btnDownloadQueue')) $('btnDownloadQueue').onclick = () => enqueueDownloads(state.queue);
   if ($('btnDlCancel')) $('btnDlCancel').onclick = () => { if (!dlState.running) return; ++dlState.seq; dlState.queue = []; resetDlBar(); if (dlState.ctrl) dlState.ctrl.abort(); showToast(tr('已取消下载', 'Download canceled')); };
@@ -6974,6 +7297,11 @@
     const stillFailed = () => seq === state.playSeq && request === playbackRequest && state.wantsPlayback && audio.error === error;
     clearStallTimer();
     setBuffering(false);
+    if (!navigator.onLine && item.kind !== 'library') {
+      state.waitOnlineResume = true;
+      showToast(tr('网络已断开，恢复后自动续播', 'Network offline — will resume when back online'), true);
+      return;
+    }
     const reroute = (url) => {
       if (!stillFailed()) return;
       if (item.kind !== 'radio') armRouteResume(seq, currentRoutePosition(), false);
@@ -6990,9 +7318,11 @@
     }
     const onlineRoute = item.kind === 'online' && item.url && item.url.includes('/net/');
     if (!state.usedProxyFallback && !state.forceProxy && (onlineRoute || (item.directUrl && item.url))) {
-      const url = resolvedPlayUrl(item, true, state.effectiveQuality);
+      const q = (onlineRoute && state.effectiveQuality === 'lossless') ? '320k' : state.effectiveQuality;
+      const url = resolvedPlayUrl(item, true, q);
       if (url) {
         state.usedProxyFallback = true;
+        if (q !== state.effectiveQuality) { state.effectiveQuality = q; renderBigMetaTags(item); }
         reroute(url);
         return;
       }
@@ -7083,7 +7413,7 @@
     syncLyricHighlight(audio.currentTime);
   });
   // 只在关键事件落盘：切后台、关闭/刷新、暂停、播完、切歌。
-  const saveNow = () => { trackRoutePosition(); saveCurrentProgress(); saveQueueState(true); };
+  const saveNow = () => { flushVolumeSave(); trackRoutePosition(); saveCurrentProgress(); saveQueueState(true); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
   window.addEventListener('pagehide', saveNow);
   window.addEventListener('beforeunload', saveNow);
@@ -7100,12 +7430,12 @@
     const t = e.target || {};
     if (e.key === 'Escape') {
       if (closeTopOverlay()) { e.preventDefault(); return; }
-      if (state.activeTab === 'podcast' && state.podcastView === 'episodes') { leavePodcast(); e.preventDefault(); return; }
       const exits = {
         online: () => state.onlineMode !== 'board' && ($('searchInput').value = '', showCurrentBoard(), true),
         library: () => $('localFilter')?.value && ($('localFilter').value = '', refreshLocal(), true),
         podcast: () => state.podcastListMode === 'search' && ($('podcastDiscoverInput').value = '', searchPodcasts(''), true),
         radio: () => state.radioListMode === 'search' && ($('radioFilter').value = '', searchRadios(''), true),
+        mine: () => $('mineFilter')?.value && ($('mineFilter').value = '', renderFavOrHist(true), true),
       };
       if (exits[state.activeTab]?.()) { if (t.blur) t.blur(); e.preventDefault(); }
       return;
@@ -7133,13 +7463,31 @@
     else if (e.key === 'ArrowRight') { e.preventDefault(); playNext(false); }
     else if ((e.key === 'm' || e.key === 'M') && !IS_IOS) { setVolumeUI(audio.volume > 0 ? 0 : lastNonZeroVol); }
     else if (e.key === 'f' || e.key === 'F') { toggleCurrentFav(); }
+    else if (e.key === 'i' || e.key === 'I') { const cur = currentTrack(); if (cur) openTrackInfo(cur); }
+    else if ((e.key === 'r' || e.key === 'R') && !sheetOpen) { e.preventDefault(); refreshCurrentTab(); }
     else if (e.key === 'l' || e.key === 'L' || e.key === 'q' || e.key === 'Q') {
       const wantQ = e.key === 'q' || e.key === 'Q', inQ = $('sheetTabQueue').classList.contains('active');
       if (sheetOpen && inQ === wantQ) closeSheet(); else openSheet(wantQ ? 'queue' : 'lyric');
+    } else if (e.key >= '1' && e.key <= '5' && !sheetOpen) {
+      const btns = [...document.querySelectorAll('.tab-btn')].filter((b) => b.offsetParent !== null);
+      const target = btns[Number(e.key) - 1]?.dataset?.tab;
+      if (target) { e.preventDefault(); switchTab(target); }
     } else if (e.key === '/' && !sheetOpen) {
-      const el = $({ online: 'searchInput', library: 'localFilter', podcast: 'podcastDiscoverInput', radio: 'radioFilter' }[state.activeTab]);
+      const el = $({ online: 'searchInput', library: 'localFilter', podcast: 'podcastDiscoverInput', radio: 'radioFilter', mine: 'mineFilter' }[state.activeTab]);
       if (el && el.offsetParent !== null) { e.preventDefault(); el.focus(); ({ online: searchHist, podcast: podcastHist, radio: radioHist }[state.activeTab]?.show()); }
     }
+  });
+
+  // 搜索框内右置放大镜与清空按钮。
+  document.querySelectorAll('.bar').forEach((bar) => {
+    const wrap = bar.querySelector('.field-wrap'), input = wrap && wrap.querySelector('input');
+    if (!wrap || !input) return;
+    const ico = Object.assign(document.createElement('span'), { className: 'field-ico-search', innerHTML: '<svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-search"/></svg>' });
+    const clr = Object.assign(document.createElement('button'), { type: 'button', className: 'field-clear', innerHTML: '<svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-close"/></svg>' });
+    clr.setAttribute('aria-label', tr('清空', 'Clear'));
+    clr.onclick = () => { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); };
+    wrap.insertBefore(ico, wrap.querySelector('.field-go'));
+    wrap.insertBefore(clr, wrap.querySelector('.field-go'));
   });
 
   // 中文输入法回车选词不应触发搜索；发现与播客清空输入框自动退出搜索。
@@ -7148,6 +7496,7 @@
     ['podcastDiscoverInput', () => state.podcastListMode === 'search' && searchPodcasts('')],
     ['radioFilter'],
     ['localFilter'],
+    ['mineFilter'],
   ].forEach(([id, onClear]) => {
     const el = $(id);
     if (!el) return;
@@ -7179,18 +7528,30 @@
       else playPrev();
     }, { passive: true });
   }
-  const sheetTop = document.querySelector('.sheet-top');
-  if (sheetTop) {
-    let sy = 0;
-    sheetTop.addEventListener('touchstart', (e) => { if (e.touches.length) sy = e.touches[0].clientY; }, { passive: true });
-    sheetTop.addEventListener('touchend', (e) => { if (sy && e.changedTouches.length && e.changedTouches[0].clientY - sy > 65) closeSheet(); sy = 0; }, { passive: true });
-  }
+
   if ($('boardScrollLeft')) $('boardScrollLeft').onclick = () => { $('boardTabs').scrollBy({ left: -280, behavior: 'smooth' }); };
   if ($('boardScrollRight')) $('boardScrollRight').onclick = () => { $('boardTabs').scrollBy({ left: 280, behavior: 'smooth' }); };
-  window.addEventListener('resize', () => { closeRegionPopover(); syncBoardArrows(); syncPodcastArrows(); syncRadioArrows(); syncMineArrows(); }, { passive: true });
+  let resizeRaf = 0;
+  window.addEventListener('resize', () => {
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      closeRegionPopover(); syncBoardArrows(); syncPodcastArrows(); syncRadioArrows(); syncMineArrows();
+    });
+  }, { passive: true });
 
   window.addEventListener('offline', () => setOffline(true));
-  window.addEventListener('online', () => { if (state.offline) loadInitial(); });
+  window.addEventListener('online', () => {
+    failedPics.clear();
+    if (state.offline) loadInitial();
+    if (state.waitOnlineResume && state.wantsPlayback && state.current >= 0) {
+      state.waitOnlineResume = false;
+      const item = currentTrack();
+      const pos = item && item.kind !== 'radio' ? currentRoutePosition() : 0;
+      playIndex(state.current);
+      if (pos > 0) armRouteResume(state.playSeq, pos, false);
+    }
+  });
 
   restoreQueueState();
   void loadFavoritesAndHistory();

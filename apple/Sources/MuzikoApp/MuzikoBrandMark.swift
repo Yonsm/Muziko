@@ -1,0 +1,862 @@
+import SwiftUI
+import MuzikoCore
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
+
+/// 网页版同款主题（绯红/翠微双系自动跟随系统暗黑 + 5 套精调主题：瓷白 / 翠微 / 素笺 / 暗夜 / 森夜）
+public enum MuzikoWebTheme: String, CaseIterable, Identifiable {
+    case auto
+    case porcelain
+    case obsidian
+    case mintAuto = "mint-auto"
+    case mint
+    case forest
+    case paper
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .auto: return tr("绯红 · 自动", "Crimson · Auto")
+        case .porcelain: return tr("瓷白", "Porcelain")
+        case .obsidian: return tr("暗夜", "Obsidian")
+        case .mintAuto: return tr("翠微 · 自动", "Mint · Auto")
+        case .mint: return tr("翠微", "Mint")
+        case .forest: return tr("森夜", "Forest")
+        case .paper: return tr("素笺", "Paper")
+        }
+    }
+
+    public var isDark: Bool {
+        self == .obsidian || self == .forest
+    }
+    public var isAuto: Bool {
+        self == .auto || self == .mintAuto
+    }
+
+    public var preferredColorScheme: ColorScheme? {
+        switch self {
+        case .auto, .mintAuto: return nil
+        case .obsidian, .forest: return .dark
+        case .porcelain, .mint, .paper: return .light
+        }
+    }
+
+    /// 读取系统级深浅色外观（macOS 直接读全局 AppleInterfaceStyle，不受 NSApp.appearance 覆盖影响）。
+    public static var currentSystemColorScheme: ColorScheme {
+        #if os(macOS)
+        return UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" ? .dark : .light
+        #else
+        return .light
+        #endif
+    }
+
+    /// macOS 上 SwiftUI `.preferredColorScheme(nil)` 在曾设过 `.dark`/`.light` 后无法切回系统色，
+    /// 必须显式传入实时系统 ColorScheme，才能在当前窗口与已打开弹窗内立即生效。
+    public func resolvedPreferredColorScheme(system: ColorScheme) -> ColorScheme? {
+        #if os(macOS)
+        switch self {
+        case .auto, .mintAuto: return system
+        case .obsidian, .forest: return .dark
+        case .porcelain, .mint, .paper: return .light
+        }
+        #else
+        return preferredColorScheme
+        #endif
+    }
+
+    @MainActor
+    public func applySystemAppearance() {
+        #if os(macOS)
+        let target: NSAppearance?
+        switch self {
+        case .auto, .mintAuto: target = nil
+        case .obsidian, .forest: target = NSAppearance(named: .darkAqua)
+        case .porcelain, .mint, .paper: target = NSAppearance(named: .aqua)
+        }
+        if let app = NSApp {
+            // 保持 NSApp.appearance 为 nil，避免覆写菜单栏 NSStatusBarWindow 导致暗色菜单栏图标变黑
+            app.appearance = nil
+            for window in app.windows where window.level != .statusBar && !String(describing: type(of: window)).contains("StatusBar") {
+                window.appearance = target
+            }
+        }
+        #endif
+    }
+
+    public func resolved(for colorScheme: ColorScheme) -> MuzikoWebTheme {
+        switch self {
+        case .auto: return colorScheme == .dark ? .obsidian : .porcelain
+        case .mintAuto: return colorScheme == .dark ? .forest : .mint
+        default: return self
+        }
+    }
+
+}
+
+/// 网页版 5 套主题完整色板（与 web/index.htm CSS 变量严格对齐）
+public struct WebPalette {
+    public let theme: MuzikoWebTheme
+
+    public init(theme: MuzikoWebTheme, colorScheme: ColorScheme = .light) {
+        self.theme = theme.resolved(for: colorScheme)
+    }
+
+    public var bg: Color {
+        switch theme {
+        case .auto, .porcelain: return Color(red: 0.961, green: 0.961, blue: 0.969) // #f5f5f7
+        case .mintAuto, .mint: return Color(red: 0.941, green: 0.969, blue: 0.953) // #f0f7f3
+        case .paper:     return Color(red: 0.945, green: 0.922, blue: 0.878) // #f1ebe0
+        case .obsidian:  return Color(red: 0.039, green: 0.039, blue: 0.047) // #0a0a0c
+        case .forest:    return Color(red: 0.039, green: 0.063, blue: 0.051) // #0a100d
+        }
+    }
+
+    public var card: Color {
+        switch theme {
+        case .auto, .porcelain: return .white
+        case .mintAuto, .mint: return .white
+        case .paper:     return Color(red: 0.980, green: 0.965, blue: 0.933) // #faf6ee
+        case .obsidian:  return Color(red: 0.082, green: 0.082, blue: 0.098) // #151519
+        case .forest:    return Color(red: 0.071, green: 0.106, blue: 0.086) // #121b16
+        }
+    }
+
+    public var cardHover: Color {
+        switch theme {
+        case .auto, .porcelain: return Color(red: 0.949, green: 0.953, blue: 0.969) // #f2f3f7
+        case .mintAuto, .mint: return Color(red: 0.902, green: 0.953, blue: 0.925) // #e6f3ec
+        case .paper:     return Color(red: 0.933, green: 0.902, blue: 0.847) // #eee6d8
+        case .obsidian:  return Color(red: 0.118, green: 0.118, blue: 0.141) // #1e1e24
+        case .forest:    return Color(red: 0.102, green: 0.157, blue: 0.125) // #1a2820
+        }
+    }
+
+    public var text: Color {
+        switch theme {
+        case .auto, .porcelain: return Color(red: 0.114, green: 0.114, blue: 0.122) // #1d1d1f
+        case .mintAuto, .mint: return Color(red: 0.063, green: 0.125, blue: 0.094) // #102018
+        case .paper:     return Color(red: 0.149, green: 0.125, blue: 0.094) // #262018
+        case .obsidian:  return Color(red: 0.961, green: 0.961, blue: 0.969) // #f5f5f7
+        case .forest:    return Color(red: 0.933, green: 0.969, blue: 0.949) // #eef7f2
+        }
+    }
+
+    public var text2: Color {
+        switch theme {
+        case .auto, .porcelain: return Color(red: 0.361, green: 0.373, blue: 0.416) // #5c5f6a
+        case .mintAuto, .mint: return Color(red: 0.278, green: 0.376, blue: 0.325) // #476053
+        case .paper:     return Color(red: 0.416, green: 0.365, blue: 0.310) // #6a5d4f
+        case .obsidian:  return Color(red: 0.608, green: 0.608, blue: 0.651) // #9b9ba6
+        case .forest:    return Color(red: 0.561, green: 0.663, blue: 0.604) // #8fa99a
+        }
+    }
+
+    public var text3: Color {
+        switch theme {
+        case .auto, .porcelain: return Color(red: 0.424, green: 0.435, blue: 0.475) // #6c6f79
+        case .mintAuto, .mint: return Color(red: 0.365, green: 0.471, blue: 0.412) // #5d7869
+        case .paper:     return Color(red: 0.471, green: 0.416, blue: 0.357) // #786a5b
+        case .obsidian:  return Color(red: 0.600, green: 0.600, blue: 0.647) // #9999a5
+        case .forest:    return Color(red: 0.557, green: 0.659, blue: 0.600) // #8ea899
+        }
+    }
+
+    public var accent: Color {
+        switch theme {
+        case .auto, .porcelain: return Color(red: 0.980, green: 0.137, blue: 0.231) // #fa233b
+        case .mintAuto, .mint: return Color(red: 0.094, green: 0.722, blue: 0.416) // #18b86a
+        case .paper:     return Color(red: 0.604, green: 0.290, blue: 0.102) // #9a4a1a
+        case .obsidian:  return Color(red: 0.980, green: 0.176, blue: 0.282) // #fa2d48
+        case .forest:    return Color(red: 0.114, green: 0.725, blue: 0.329) // #1db954
+        }
+    }
+
+    public var accentFg: Color {
+        theme == .forest ? Color(red: 0.024, green: 0.102, blue: 0.051) : .white
+    }
+
+    public var accentSoft: Color {
+        accent.opacity(theme.isDark ? 0.16 : 0.10)
+    }
+
+    public var lyricActive: Color {
+        switch theme {
+        case .auto, .porcelain: return Color(red: 0.547, green: 0.126, blue: 0.177) // 50% text + 50% accent
+        case .mintAuto, .mint: return Color(red: 0.078, green: 0.424, blue: 0.255)
+        case .paper:     return Color(red: 0.377, green: 0.208, blue: 0.098)
+        case .obsidian:  return Color(red: 0.971, green: 0.569, blue: 0.626)
+        case .forest:    return Color(red: 0.524, green: 0.847, blue: 0.639)
+        }
+    }
+
+    public var tabLens: Color {
+        theme == .obsidian ? Color.white.opacity(0.11) : accent.opacity(theme.isDark ? 0.17 : 0.11)
+    }
+
+    public var line: Color {
+        theme.isDark ? Color.white.opacity(0.085) : text.opacity(0.08)
+    }
+
+    public var lineStrong: Color {
+        theme.isDark ? Color.white.opacity(0.14) : text.opacity(0.13)
+    }
+
+    public var chipActiveBg: Color { text }
+    public var chipActiveFg: Color { theme == .paper ? card : bg }
+
+    public var artBg: Color {
+        switch theme {
+        case .auto, .porcelain: return Color(red: 0.910, green: 0.922, blue: 0.953)
+        case .mintAuto, .mint: return Color(red: 0.871, green: 0.941, blue: 0.902)
+        case .paper:     return Color(red: 0.906, green: 0.867, blue: 0.800)
+        case .obsidian:  return Color(red: 0.125, green: 0.125, blue: 0.153)
+        case .forest:    return Color(red: 0.094, green: 0.149, blue: 0.118)
+        }
+    }
+
+    public var danger: Color {
+        theme.isDark ? Color(red: 0.973, green: 0.443, blue: 0.443) : Color(red: 0.863, green: 0.149, blue: 0.149) // #f87171 / #dc2626
+    }
+
+    public var shadowColor: Color {
+        theme.isDark ? Color.black.opacity(0.38) : Color.black.opacity(0.055)
+    }
+
+    public var dockShadow: Color {
+        theme.isDark ? Color.black.opacity(0.62) : Color.black.opacity(0.14)
+    }
+}
+
+/// 网页版同款「众乐乐」三音符纯矢量品牌图标（上方独乐单音符 + 下方众乐双连音符，viewBox 64×64）
+public struct MuzikoBrandGlyph: View {
+    public var color: Color
+    public var size: CGFloat
+
+    public init(color: Color, size: CGFloat = 24) {
+        self.color = color
+        self.size = size
+    }
+
+    public nonisolated static func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 64.0
+        let ox = rect.minX + (rect.width - 64.0 * s) * 0.5
+        let oy = rect.minY + (rect.height - 64.0 * s) * 0.5
+
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: ox + x * s, y: oy + y * s)
+        }
+
+        var p = Path()
+
+        // 1. 上方单音符（符干与符头无缝相切 + 收尖弯旗）
+        p.move(to: pt(33.15, 23.1))
+        p.addLine(to: pt(33.15, 10.0))
+        p.addCurve(to: pt(35.2, 8.35), control1: pt(33.15, 8.85), control2: pt(34.1, 8.05))
+        p.addCurve(to: pt(44.5, 16.5), control1: pt(39.45, 9.5), control2: pt(43.35, 12.4))
+        p.addCurve(to: pt(43.28, 17.46), control1: pt(44.72, 17.28), control2: pt(43.98, 17.88))
+        p.addCurve(to: pt(36.35, 14.8), control1: pt(41.13, 16.14), control2: pt(38.63, 15.14))
+        p.addLine(to: pt(36.35, 23.1))
+        p.closeSubpath()
+
+        // 2. 下方双连音符（平行斜连梁 + 内角柔化 + 无缝相切符干）
+        p.move(to: pt(22.55, 48.9))
+        p.addLine(to: pt(22.55, 35.9))
+        p.addCurve(to: pt(24.33, 33.78), control1: pt(22.55, 34.85), control2: pt(23.3, 33.95))
+        p.addLine(to: pt(45.58, 30.63))
+        p.addCurve(to: pt(47.75, 32.57), control1: pt(46.76, 30.45), control2: pt(47.75, 31.37))
+        p.addLine(to: pt(47.75, 45.7))
+        p.addLine(to: pt(44.55, 45.7))
+        p.addLine(to: pt(44.55, 36.9))
+        p.addCurve(to: pt(43.69, 36.15), control1: pt(44.55, 36.44), control2: pt(44.15, 36.08))
+        p.addLine(to: pt(26.45, 38.7))
+        p.addCurve(to: pt(25.75, 39.51), control1: pt(26.05, 38.76), control2: pt(25.75, 39.1))
+        p.addLine(to: pt(25.75, 48.9))
+        p.closeSubpath()
+
+        // 3. 三个倾斜椭圆符头（rotate -19 deg，光学居中）
+        let heads: [(CGFloat, CGFloat)] = [(31.2, 23.6), (20.6, 49.4), (42.6, 46.2)]
+        let rx = 5.3 * s
+        let ry = 3.9 * s
+        let angle = -19.0 * CGFloat.pi / 180.0
+        for (cx, cy) in heads {
+            let center = pt(cx, cy)
+            let t = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: angle)
+            let oval = Path(ellipseIn: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2)).applying(t)
+            p.addPath(oval)
+        }
+        return p
+    }
+
+    public var body: some View {
+        MuzikoBrandShape()
+            .fill(color)
+            .frame(width: size, height: size)
+    }
+}
+
+private struct MuzikoBrandShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        MuzikoBrandGlyph.path(in: rect)
+    }
+}
+
+
+/// 主题切换胶囊（自动 + 5 色主题，与 Web .theme-dots 对齐）
+public struct MuzikoThemeDotsView: View {
+    @Binding public var themeRaw: String
+    public var palette: WebPalette
+
+    public init(themeRaw: Binding<String>, palette: WebPalette) {
+        self._themeRaw = themeRaw
+        self.palette = palette
+    }
+
+    private var curFamily: String {
+        (themeRaw == "mint" || themeRaw == "forest" || themeRaw == "mint-auto") ? "green" : (themeRaw == "paper" ? "paper" : "red")
+    }
+    private var curMode: String {
+        (themeRaw == "porcelain" || themeRaw == "mint") ? "light" : ((themeRaw == "obsidian" || themeRaw == "forest") ? "dark" : "auto")
+    }
+    private static func compose(_ fam: String, _ mode: String) -> String {
+        if fam == "paper" { return "paper" }
+        if fam == "green" { return mode == "light" ? "mint" : (mode == "dark" ? "forest" : "mint-auto") }
+        return mode == "light" ? "porcelain" : (mode == "dark" ? "obsidian" : "auto")
+    }
+
+    @ViewBuilder
+    private func dotButton(colors: (Color, Color), active: Bool, disabled: Bool = false, label: String, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(.easeInOut(duration: 0.18)) { action() } } label: {
+            Circle()
+                .fill(LinearGradient(stops: [
+                    .init(color: colors.0, location: 0.0), .init(color: colors.0, location: 0.5),
+                    .init(color: colors.1, location: 0.5), .init(color: colors.1, location: 1.0)
+                ], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: 18, height: 18)
+                .overlay(Circle().stroke(active ? Color.clear : Color.gray.opacity(0.32), lineWidth: 1.2))
+                .overlay(Circle().stroke(palette.bg, lineWidth: active ? 2 : 0).padding(-2))
+                .overlay(Circle().stroke(palette.accent, lineWidth: active ? 1.8 : 0).padding(-3.8))
+                .scaleEffect(active ? 1.08 : 1.0)
+                .frame(width: 24, height: 24)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.muzikoPlain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.3 : 1.0)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    public var body: some View {
+        let fam = curFamily, mode = curMode, neutral = (fam == "paper")
+        let red = Color(red: 0.980, green: 0.137, blue: 0.231)
+        let green = Color(red: 0.094, green: 0.722, blue: 0.416)
+        let dark = Color(red: 0.094, green: 0.094, blue: 0.114)
+        HStack(spacing: 8) {
+            dotButton(colors: (red, red), active: fam == "red", label: tr("配色：绯红", "Palette: Crimson")) {
+                themeRaw = Self.compose("red", neutral ? "auto" : mode)
+            }
+            dotButton(colors: (green, green), active: fam == "green", label: tr("配色：翠微", "Palette: Mint")) {
+                themeRaw = Self.compose("green", neutral ? "auto" : mode)
+            }
+            dotButton(colors: (Color(red: 0.945, green: 0.922, blue: 0.878), Color(red: 0.604, green: 0.290, blue: 0.102)), active: neutral, label: tr("配色：素笺", "Palette: Paper")) {
+                themeRaw = "paper"
+            }
+            Rectangle().fill(palette.lineStrong).frame(width: 1, height: 14).padding(.horizontal, 2)
+            dotButton(colors: (.white, .white), active: !neutral && mode == "light", disabled: neutral, label: tr("外观：浅色", "Mode: Light")) {
+                themeRaw = Self.compose(fam, "light")
+            }
+            dotButton(colors: (dark, dark), active: !neutral && mode == "dark", disabled: neutral, label: tr("外观：暗色", "Mode: Dark")) {
+                themeRaw = Self.compose(fam, "dark")
+            }
+            dotButton(colors: (Color(red: 0.961, green: 0.961, blue: 0.969), dark), active: !neutral && mode == "auto", disabled: neutral, label: tr("外观：自动", "Mode: Auto")) {
+                themeRaw = Self.compose(fam, "auto")
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: MuzikoBtnSize.sm.height)
+        .background(palette.card, in: Capsule())
+        .overlay(Capsule().stroke(palette.line, lineWidth: 1))
+        .shadow(color: palette.shadowColor, radius: 5, y: 1)
+    }
+}
+
+/// 对标 Web `SVG_PLAYING` 的三根圆角竖柱频谱图标（仅挂载在当前播放行，轻量低开销律动）
+public struct MuzikoPlayingBarsGlyph: View {
+    public var size: CGFloat
+    @State private var pulse: Bool = false
+
+    public init(size: CGFloat = 13) {
+        self.size = size
+    }
+
+    public var body: some View {
+        let w = max(2.2, size * 0.19)
+        let heights: [CGFloat] = [size * 0.56, size * 0.96, size * 0.72]
+        let delays: [Double] = [0.0, 0.22, 0.42]
+        HStack(alignment: .bottom, spacing: max(1.8, size * 0.15)) {
+            ForEach(0..<3, id: \.self) { i in
+                RoundedRectangle(cornerRadius: w * 0.45, style: .continuous)
+                    .fill(Color.primary)
+                    .frame(width: w, height: heights[i])
+                    .scaleEffect(y: pulse ? 1.0 : 0.34, anchor: .bottom)
+                    .animation(.easeInOut(duration: 0.72).repeatForever(autoreverses: true).delay(delays[i]), value: pulse)
+            }
+        }
+        .frame(width: size, height: size, alignment: .bottom)
+        .onAppear { pulse = true }
+    }
+}
+
+/// 跨对话框统一圆形关闭按钮（38×38 .icon-btn，支持 Esc 快捷关闭）
+public struct MuzikoModalCloseButton: View {
+    public let pal: WebPalette
+    public var enableEscape: Bool = true
+    public let action: () -> Void
+
+    public init(pal: WebPalette, enableEscape: Bool = true, action: @escaping () -> Void) {
+        self.pal = pal
+        self.enableEscape = enableEscape
+        self.action = action
+    }
+
+    public var body: some View {
+        let btn = MuzikoIconBtn("xmark", pal: pal, size: 38, iconSize: 14, weight: .semibold, bg: pal.cardHover, action: action)
+            #if os(macOS)
+            .help(tr("关闭", "Close"))
+            #endif
+        #if !os(tvOS)
+        if enableEscape {
+            btn.keyboardShortcut(.escape, modifiers: [])
+        } else {
+            btn
+        }
+        #else
+        btn
+        #endif
+    }
+}
+
+/// 跨对话框统一顶栏（居中标题或自定义居中胶囊 + 二级左上角 38×38 返回按钮 + 右上角 38×38 关闭按钮，切换二级页零跳动）
+public struct MuzikoModalHeader<Center: View>: View {
+    public let title: String
+    public let pal: WebPalette
+    public var onBack: (() -> Void)? = nil
+    public var closeDisabled: Bool = false
+    public var onClose: (() -> Void)? = nil
+    private let center: Center
+
+    public init(title: String = "", pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil, @ViewBuilder center: () -> Center) {
+        self.title = title
+        self.pal = pal
+        self.onBack = onBack
+        self.closeDisabled = closeDisabled
+        self.onClose = onClose
+        self.center = center()
+    }
+
+    public var body: some View {
+        ZStack {
+            if Center.self == EmptyView.self {
+                Text(title)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(pal.text)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 48)
+            } else {
+                center
+                    .padding(.horizontal, 48)
+            }
+
+            HStack(spacing: 10) {
+                if let onBack {
+                    MuzikoIconBtn("chevron.left", pal: pal, size: 38, iconSize: 14, weight: .semibold, bg: pal.cardHover, action: onBack)
+                        #if !os(tvOS)
+                        .keyboardShortcut(.escape, modifiers: [])
+                        #endif
+                        #if os(macOS)
+                        .help(tr("返回", "Back"))
+                        #endif
+                }
+                Spacer(minLength: 8)
+                if let onClose {
+                    MuzikoModalCloseButton(pal: pal, enableEscape: onBack == nil, action: onClose)
+                        .disabled(closeDisabled)
+                }
+            }
+        }
+        .frame(minHeight: 38)
+        .transaction { $0.animation = nil }
+        .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true, topPadding: 0) }
+        .zIndex(10)
+    }
+}
+
+public extension MuzikoModalHeader where Center == EmptyView {
+    init(title: String, pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil) {
+        self.init(title: title, pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose) { EmptyView() }
+    }
+}
+
+/// 跨对话框统一顶栏分段胶囊（32pt 按钮 + 3pt 槽内距 = 38pt 总高，与 38pt 顶栏返回/关闭按钮等高）
+public struct MuzikoSegmentBar: View {
+    public let items: [(title: String, isActive: Bool, action: () -> Void)]
+    public let pal: WebPalette
+
+    public init(items: [(title: String, isActive: Bool, action: () -> Void)], pal: WebPalette) {
+        self.items = items
+        self.pal = pal
+    }
+
+    public var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                Button(action: item.action) {
+                    Text(item.title)
+                        .font(.system(size: 14, weight: .medium))
+                        .lineLimit(1)
+                        .foregroundStyle(item.isActive ? pal.text : pal.text2)
+                        .padding(.horizontal, 16)
+                        .frame(height: 32)
+                        .background(item.isActive ? pal.card : Color.clear, in: Capsule())
+                        .shadow(color: item.isActive ? pal.shadowColor : .clear, radius: 4, y: 1)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.muzikoPlain)
+                #if os(macOS)
+                .focusEffectDisabled()
+                #endif
+            }
+        }
+        .padding(3)
+        .background(pal.line, in: Capsule())
+        .transaction { $0.animation = nil }
+    }
+}
+
+/// 统一按压缩放微交互（文字按钮/四宫格 0.97，图标按钮 0.94，对应 DESIGN.md）
+public struct MuzikoPlainButtonStyle: ButtonStyle {
+    public var scale: CGFloat
+    public init(scale: CGFloat = 0.97) { self.scale = scale }
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+public extension ButtonStyle where Self == MuzikoPlainButtonStyle {
+    static var muzikoPlain: MuzikoPlainButtonStyle { .init(scale: 0.97) }
+    static var muzikoIcon: MuzikoPlainButtonStyle { .init(scale: 0.94) }
+}
+
+/// 统一按钮语义变体与尺寸档位（严格对齐 DESIGN.md：primary/secondary/danger/proxy × sm/md/lg）
+public enum MuzikoBtnVariant { case primary, secondary, danger, proxy }
+
+public enum MuzikoBtnSize {
+    case sm, md, lg
+    public var height: CGFloat {
+        #if os(iOS)
+        switch self { case .sm: return 32; case .md: return 36; case .lg: return 52 }
+        #else
+        switch self { case .sm: return 28; case .md: return 36; case .lg: return 52 }
+        #endif
+    }
+    var hPad: CGFloat { switch self { case .sm: return 11; case .md: return 15; case .lg: return 24 } }
+    var fontSize: CGFloat { switch self { case .sm: return 12; case .md: return 13.5; case .lg: return 15 } }
+    var radius: CGFloat { self == .lg ? 17 : height / 2 }
+}
+
+/// 统一按钮外观标签（同时供 Button 与 Menu label 复用）
+public struct MuzikoBtnLabel: View {
+    public let title: String; public let pal: WebPalette
+    public var variant: MuzikoBtnVariant; public var size: MuzikoBtnSize
+    public var icon: String?; public var iconOnly: Bool; public var active: Bool
+    public var tinted: Bool; public var loading: Bool; public var hovered: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    public init(_ title: String, pal: WebPalette, variant: MuzikoBtnVariant = .secondary, size: MuzikoBtnSize = .md, icon: String? = nil, iconOnly: Bool = false, active: Bool = false, tinted: Bool = false, loading: Bool = false, hovered: Bool = false) {
+        self.title = title; self.pal = pal; self.variant = variant; self.size = size
+        self.icon = icon; self.iconOnly = iconOnly; self.active = active; self.tinted = tinted
+        self.loading = loading; self.hovered = hovered
+    }
+
+    public var body: some View {
+        let hideLabel = iconOnly && icon != nil
+        let shape = RoundedRectangle(cornerRadius: size.radius, style: .continuous)
+        let isPrimary = (variant == .primary)
+        let fg: Color = switch variant {
+        case .primary: pal.accentFg
+        case .danger: pal.danger
+        case .proxy: active ? pal.accent : pal.text2
+        case .secondary: (active || tinted) ? pal.accent : pal.text
+        }
+        let fill: Color = isPrimary ? pal.accent : (active ? pal.accentSoft : (hovered ? pal.cardHover : pal.card))
+        let stroke: Color = isPrimary ? .clear : (active ? pal.accent.opacity(0.32) : (hovered ? pal.lineStrong : pal.line))
+        ZStack {
+            HStack(spacing: hideLabel ? 0 : 5) {
+                if variant == .proxy {
+                    Circle().fill(active ? pal.accent : pal.text3.opacity(0.55)).frame(width: 6, height: 6)
+                } else if let icon {
+                    MuzikoSymbolView(icon, size: isPrimary ? 14 : 15, weight: .medium)
+                }
+                if !hideLabel {
+                    Text(title).font(.system(size: size.fontSize, weight: .medium)).lineLimit(1)
+                }
+            }
+            .opacity(loading ? 0 : 1)
+
+            if loading {
+                ProgressView().controlSize(.small).tint(fg)
+            }
+        }
+        .foregroundStyle(fg)
+        .padding(.horizontal, hideLabel ? 0 : size.hPad)
+        .frame(width: hideLabel ? size.height : nil, height: size.height)
+        .background(fill, in: shape)
+        .overlay(shape.stroke(stroke, lineWidth: stroke == .clear ? 0 : 1))
+        .shadow(color: size == .sm ? .clear : (isPrimary ? pal.accent.opacity(isEnabled ? 0.24 : 0) : pal.shadowColor), radius: isPrimary ? 8 : 5, y: isPrimary ? 3 : 1)
+        .opacity(!isEnabled ? 0.38 : (isPrimary && hovered ? 0.92 : 1.0))
+        .contentShape(shape)
+    }
+}
+
+/// 统一文字/图文按钮（对应 DESIGN.md `.btn`）
+public struct MuzikoBtn: View {
+    public let title: String; public let pal: WebPalette
+    public var variant: MuzikoBtnVariant; public var size: MuzikoBtnSize
+    public var icon: String?; public var iconOnly: Bool; public var active: Bool
+    public var tinted: Bool; public var loading: Bool; public let action: () -> Void
+    @State private var hovered = false
+
+    public init(_ title: String, pal: WebPalette, variant: MuzikoBtnVariant = .secondary, size: MuzikoBtnSize = .md, icon: String? = nil, iconOnly: Bool = false, active: Bool = false, tinted: Bool = false, loading: Bool = false, action: @escaping () -> Void) {
+        self.title = title; self.pal = pal; self.variant = variant; self.size = size
+        self.icon = icon; self.iconOnly = iconOnly; self.active = active; self.tinted = tinted
+        self.loading = loading; self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            MuzikoBtnLabel(title, pal: pal, variant: variant, size: size, icon: icon, iconOnly: iconOnly, active: active, tinted: tinted, loading: loading, hovered: hovered)
+        }
+        .buttonStyle(.muzikoPlain)
+        .accessibilityLabel(title)
+        #if os(macOS)
+        .onHover { hovered = $0 }
+        #endif
+    }
+}
+
+/// 统一圆形图标按钮（含悬停态、按压缩放与 0.38 禁用态）。
+public struct MuzikoIconBtn<Glyph: View>: View {
+    public let pal: WebPalette; public var size: CGFloat; public var font: Font?
+    public var active: Bool; public var tint: Color?; public var bg: Color; public var stroke: Color?
+    public let action: () -> Void; @ViewBuilder public let glyph: () -> Glyph
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    public init(pal: WebPalette, size: CGFloat = 34, font: Font? = nil, active: Bool = false, tint: Color? = nil, bg: Color = .clear, stroke: Color? = nil, action: @escaping () -> Void, @ViewBuilder glyph: @escaping () -> Glyph) {
+        self.pal = pal; self.size = size; self.font = font; self.active = active
+        self.tint = tint; self.bg = bg; self.stroke = stroke; self.action = action; self.glyph = glyph
+    }
+
+    public var body: some View {
+        let fg = active ? pal.accent : (hovered && isEnabled ? pal.text : (tint ?? pal.text2))
+        let fill = hovered && isEnabled ? (bg == .clear ? pal.line : pal.cardHover) : bg
+        Button(action: action) {
+            glyph()
+                .font(font)
+                .foregroundStyle(fg)
+                .frame(width: size, height: size)
+                .background(fill, in: Circle())
+                .overlay(Circle().stroke(stroke ?? .clear, lineWidth: stroke == nil ? 0 : 1))
+                .opacity(isEnabled ? 1.0 : 0.38)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.muzikoIcon)
+        #if os(macOS)
+        .onHover { hovered = $0 }
+        #endif
+    }
+}
+
+/// 统一图标视图：仅对实心媒控（避免 SF Symbols 偏粗矮胖）与 4 枚无等价语义图标自绘 Web 24×24 路径，其余复用原生 SF Symbols（统一 .regular 字重）
+public struct MuzikoSymbolView: View {
+    public let symbol: String
+    public let size: CGFloat
+    public let weight: Font.Weight
+
+    public init(_ symbol: String, size: CGFloat = 18, weight: Font.Weight = .regular) {
+        self.symbol = symbol; self.size = size; self.weight = weight
+    }
+
+    private var strokeWidth: CGFloat {
+        let base: CGFloat = weight == .light ? 1.35 : (weight == .semibold ? 2.05 : 1.85)
+        return max(1.2, base * (size / 24.0))
+    }
+
+    public var body: some View {
+        switch symbol {
+        case "play.fill", "pause.fill", "backward.end.fill", "forward.end.fill":
+            MuzikoGlyphShape(kind: symbol)
+                .fill(.foreground)
+                .frame(width: size, height: size)
+        case "muziko.music", "muziko.lyrics", "muziko.queue", "muziko.order", "playlist.add":
+            MuzikoGlyphShape(kind: symbol)
+                .stroke(style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
+                .frame(width: size, height: size)
+        default:
+            let sfWeight: Font.Weight = weight == .light ? .light : (weight == .semibold ? .medium : .regular)
+            Image(systemName: symbol).font(.system(size: max(11, size - 3), weight: sfWeight))
+        }
+    }
+
+    #if os(iOS)
+    @MainActor private static var tabBarImageCache: [String: UIImage] = [:]
+
+    /// 为 iOS 原生 TabView 生成与自绘线框风格一致的模板图（避免系统自动切为实心 `.fill` 或丢失手绘 `muziko.music`）
+    @MainActor
+    public static func tabBarTemplateImage(for symbol: String) -> UIImage {
+        if let cached = tabBarImageCache[symbol] { return cached }
+        let canvas = CGSize(width: 26, height: 24)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = false
+        let img = UIGraphicsImageRenderer(size: canvas, format: format).image { r in
+            let ctx = r.cgContext
+            if symbol == "muziko.music" {
+                ctx.addPath(MuzikoGlyphShape(kind: symbol).path(in: CGRect(x: 2, y: 1, width: 22, height: 22)).cgPath)
+                ctx.setStrokeColor(UIColor.black.cgColor)
+                ctx.setLineWidth(1.75)
+                ctx.setLineCap(.round)
+                ctx.setLineJoin(.round)
+                ctx.strokePath()
+            } else if let sf = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17.5, weight: .regular))?.withTintColor(.black, renderingMode: .alwaysOriginal) {
+                let scale = min(24 / max(1, sf.size.width), 21 / max(1, sf.size.height), 1)
+                let w = sf.size.width * scale, h = sf.size.height * scale
+                sf.draw(in: CGRect(x: (canvas.width - w) * 0.5, y: (canvas.height - h) * 0.5, width: w, height: h))
+            }
+        }.withRenderingMode(.alwaysTemplate)
+        tabBarImageCache[symbol] = img
+        return img
+    }
+    #endif
+}
+
+private struct MuzikoGlyphShape: Shape {
+    let kind: String
+
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24.0
+        let ox = rect.minX + (rect.width - 24.0 * s) * 0.5
+        let oy = rect.minY + (rect.height - 24.0 * s) * 0.5
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
+        func rc(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
+            CGRect(x: ox + x * s, y: oy + y * s, width: w * s, height: h * s)
+        }
+        var p = Path()
+        switch kind {
+        case "play.fill":
+            p.move(to: pt(7.5, 5.4))
+            p.addCurve(to: pt(9.74, 4.14), control1: pt(7.5, 4.25), control2: pt(8.75, 3.55))
+            p.addLine(to: pt(19.94, 10.74))
+            p.addCurve(to: pt(19.94, 13.26), control1: pt(20.84, 11.32), control2: pt(20.84, 12.68))
+            p.addLine(to: pt(9.74, 19.86))
+            p.addCurve(to: pt(7.5, 18.6), control1: pt(8.75, 20.45), control2: pt(7.5, 19.75))
+            p.closeSubpath()
+        case "pause.fill":
+            p.addRoundedRect(in: rc(6, 4.5, 4.2, 15), cornerSize: CGSize(width: 1.6 * s, height: 1.6 * s))
+            p.addRoundedRect(in: rc(13.8, 4.5, 4.2, 15), cornerSize: CGSize(width: 1.6 * s, height: 1.6 * s))
+        case "backward.end.fill":
+            p.addRoundedRect(in: rc(5, 5.5, 2.4, 13), cornerSize: CGSize(width: 1.2 * s, height: 1.2 * s))
+            p.move(to: pt(18.5, 6.4))
+            p.addCurve(to: pt(16.44, 5.28), control1: pt(18.5, 5.35), control2: pt(17.34, 4.72))
+            p.addLine(to: pt(8.84, 10.88))
+            p.addCurve(to: pt(8.84, 13.12), control1: pt(8.1, 11.42), control2: pt(8.1, 12.58))
+            p.addLine(to: pt(16.44, 18.72))
+            p.addCurve(to: pt(18.5, 17.6), control1: pt(17.34, 19.28), control2: pt(18.5, 18.65))
+            p.closeSubpath()
+        case "forward.end.fill":
+            p.addRoundedRect(in: rc(16.6, 5.5, 2.4, 13), cornerSize: CGSize(width: 1.2 * s, height: 1.2 * s))
+            p.move(to: pt(5.5, 6.4))
+            p.addCurve(to: pt(7.56, 5.28), control1: pt(5.5, 5.35), control2: pt(6.66, 4.72))
+            p.addLine(to: pt(15.16, 10.88))
+            p.addCurve(to: pt(15.16, 13.12), control1: pt(15.9, 11.42), control2: pt(15.9, 12.58))
+            p.addLine(to: pt(7.56, 18.72))
+            p.addCurve(to: pt(5.5, 17.6), control1: pt(6.66, 19.28), control2: pt(5.5, 18.65))
+            p.closeSubpath()
+        case "muziko.lyrics":
+            p.addRoundedRect(in: rc(3, 4.5, 18, 15), cornerSize: CGSize(width: 3.2 * s, height: 3.2 * s))
+            p.move(to: pt(7, 10)); p.addLine(to: pt(17, 10))
+            p.move(to: pt(9, 14)); p.addLine(to: pt(15, 14))
+        case "muziko.queue":
+            p.move(to: pt(3.5, 5.5)); p.addLine(to: pt(20.5, 5.5))
+            p.move(to: pt(3.5, 12)); p.addLine(to: pt(16.5, 12))
+            p.move(to: pt(3.5, 18.5)); p.addLine(to: pt(12.5, 18.5))
+        case "muziko.order":
+            p.move(to: pt(3.5, 6.5)); p.addLine(to: pt(13.5, 6.5))
+            p.move(to: pt(3.5, 12)); p.addLine(to: pt(13.5, 12))
+            p.move(to: pt(3.5, 17.5)); p.addLine(to: pt(10.5, 17.5))
+            p.move(to: pt(17.5, 7)); p.addLine(to: pt(17.5, 17.5))
+            p.move(to: pt(14.5, 14.5)); p.addLine(to: pt(17.5, 17.5)); p.addLine(to: pt(20.5, 14.5))
+        case "muziko.music":
+            p.move(to: pt(9.5, 17.5)); p.addLine(to: pt(9.5, 5.8)); p.addLine(to: pt(20, 3.8)); p.addLine(to: pt(20, 15.8))
+            p.addEllipse(in: rc(4.1, 14.8, 5.4, 5.4))
+            p.addEllipse(in: rc(14.6, 13.1, 5.4, 5.4))
+        case "playlist.add":
+            p.move(to: pt(6.5, 5.5)); p.addLine(to: pt(6.5, 12.5))
+            p.move(to: pt(3, 9)); p.addLine(to: pt(10, 9))
+            p.move(to: pt(14, 6)); p.addLine(to: pt(21, 6))
+            p.move(to: pt(14, 12)); p.addLine(to: pt(21, 12))
+            p.move(to: pt(3, 18)); p.addLine(to: pt(21, 18))
+        default: break
+        }
+        return p
+    }
+}
+
+public extension MuzikoIconBtn where Glyph == MuzikoSymbolView {
+    init(_ symbol: String, pal: WebPalette, size: CGFloat = 34, iconSize: CGFloat = 14, weight: Font.Weight = .regular, active: Bool = false, tint: Color? = nil, bg: Color = .clear, stroke: Color? = nil, action: @escaping () -> Void) {
+        let boxSize: CGFloat = iconSize <= 15 ? (iconSize + 4) : (iconSize + 2)
+        self.init(pal: pal, size: size, font: .system(size: iconSize, weight: weight), active: active, tint: tint, bg: bg, stroke: stroke, action: action) {
+            MuzikoSymbolView(symbol, size: boxSize, weight: active ? .semibold : .regular)
+        }
+    }
+}
+
+#if os(macOS)
+extension View {
+    func muzikoSheetFrame(idealWidth: CGFloat, idealHeight: CGFloat? = nil) -> some View {
+        let host = NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.sheetParent == nil }
+        let win = host?.contentLayoutRect.size ?? CGSize(width: 1180, height: 780)
+        return self.frame(
+            width: min(idealWidth, max(320, win.width - 36)),
+            height: idealHeight.map { min($0, max(360, win.height - 48)) }
+        )
+    }
+
+    func muzikoMeasureHeight(_ height: Binding<CGFloat>) -> some View {
+        self.background(
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { if geo.size.height > 1 { height.wrappedValue = geo.size.height } }
+                    .onValueChange(of: geo.size.height) { h in
+                        if h > 1, abs(h - height.wrappedValue) > 0.5 { height.wrappedValue = h }
+                    }
+            }
+        )
+    }
+}
+#endif
+
+enum MuzikoHapticStyle { case light, medium }
+
+@MainActor @inline(__always)
+func muzikoHaptic(_ style: MuzikoHapticStyle = .light) {
+    #if os(iOS)
+    UIImpactFeedbackGenerator(style: style == .medium ? .medium : .light).impactOccurred()
+    #endif
+}

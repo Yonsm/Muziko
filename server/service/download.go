@@ -227,9 +227,6 @@ func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadRe
 	}
 	name := base + ext
 	track := library.NewTrack(name, written, library.ReadAudioMetaFile(tmp, ext))
-	if err := tmp.Sync(); err != nil {
-		return DownloadResult{}, fmt.Errorf("同步音频失败: %w", err)
-	}
 	if err := tmp.Close(); err != nil {
 		return DownloadResult{}, fmt.Errorf("写入失败: %w", err)
 	}

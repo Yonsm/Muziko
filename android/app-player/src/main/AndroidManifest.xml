@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- 声明不强制要求触屏，同时支持手机、平板与 Android TV / 电视盒子 -->
     <uses-feature
@@ -14,6 +15,7 @@
     <application
         android:allowBackup="false"
         android:banner="@drawable/tv_banner"
+        android:enableOnBackInvokedCallback="true"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -22,8 +24,8 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true">
 
-        <receiver android:name="org.muziko.core.BootReceiver" tools:node="remove" />
-        <service android:name="org.muziko.core.MuzikoService" tools:node="remove" />
+        <receiver android:name="me.muziko.core.BootReceiver" tools:node="remove" />
+        <service android:name="me.muziko.core.MuzikoService" tools:node="remove" />
         <service android:name=".PlayerService" android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
         <activity

@@ -417,7 +417,12 @@ func TestSingletonVIPFile(t *testing.T) {
 		t.Fatalf("bpass GET /rpc/vip 失败: %d", rec.Code)
 	}
 	if strings.Contains(rec.Body.String(), "root_a") || strings.Contains(rec.Body.String(), "root_b") {
-		t.Fatalf("GET /rpc/vip 不得暴露原始 Cookie")
+		t.Fatalf("只读用户 GET /rpc/vip 不得暴露原始 Cookie")
+	}
+	rootVipRec := httptest.NewRecorder()
+	h.ServeHTTP(rootVipRec, httptest.NewRequest(http.MethodGet, "/rootpass/rpc/vip", nil))
+	if rootVipRec.Code != http.StatusOK || !strings.Contains(rootVipRec.Body.String(), `"cookie":"SID=root_a"`) {
+		t.Fatalf("主用户 GET /rpc/vip 应返回 cookie，实际: %d %s", rootVipRec.Code, rootVipRec.Body.String())
 	}
 	var listResp struct {
 		Vips []service.VIPStatus `json:"vips"`

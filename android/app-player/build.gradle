@@ -1,14 +1,13 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 android {
-    namespace = "org.muziko.player"
+    namespace = "me.muziko.android"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "org.muziko.player"
+        applicationId = "me.muziko.android"
         minSdk = 21
         targetSdk = 34
         versionCode = rootProject.ext.muzikoVersionCode
@@ -17,10 +16,10 @@ android {
 
     splits {
         abi {
-            enable true
+            enable = true
             reset()
             include "arm64-v8a", "armeabi-v7a"
-            universalApk false
+            universalApk = false
         }
     }
 
@@ -28,27 +27,27 @@ android {
         release {
             def ksFile = System.getenv("MUZIKO_KEYSTORE_FILE")
             if (ksFile != null && !ksFile.trim().isEmpty()) {
-                storeFile file(ksFile)
-                storePassword System.getenv("MUZIKO_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("MUZIKO_KEY_ALIAS")
-                keyPassword System.getenv("MUZIKO_KEY_PASSWORD")
+                storeFile = file(ksFile)
+                storePassword = System.getenv("MUZIKO_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("MUZIKO_KEY_ALIAS")
+                keyPassword = System.getenv("MUZIKO_KEY_PASSWORD")
             }
         }
     }
 
     buildTypes {
         release {
-            minifyEnabled true
-            shrinkResources true
+            minifyEnabled = true
+            shrinkResources = true
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             def ksFile = System.getenv("MUZIKO_KEYSTORE_FILE")
             def hasReleaseKs = ksFile != null && !ksFile.trim().isEmpty() && file(ksFile).exists()
             if (System.getenv("REQUIRE_RELEASE_SIGN") == "1" && !hasReleaseKs) {
                 throw new GradleException("REQUIRE_RELEASE_SIGN=1 但未提供有效的 MUZIKO_KEYSTORE_FILE，拒绝静默回退到调试签名")
             }
-            signingConfig (hasReleaseKs
+            signingConfig = hasReleaseKs
                     ? signingConfigs.release
-                    : signingConfigs.debug)
+                    : signingConfigs.debug
         }
     }
 
@@ -60,12 +59,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = "17"
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 }
 

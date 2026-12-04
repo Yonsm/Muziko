@@ -39,3 +39,4 @@ android/build/
 linux/builddir/
 windows/build/
 windows/lib/
+apple/build

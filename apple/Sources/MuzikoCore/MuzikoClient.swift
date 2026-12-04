@@ -1,0 +1,643 @@
+import Foundation
+
+public enum MuzikoAPIError: LocalizedError, Sendable {
+    case decodingError(String)
+    case core(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .decodingError(let msg): return tr("数据解析失败: \(msg)", "Data decode failed: \(msg)")
+        case .core(let msg): return msg
+        }
+    }
+}
+
+/// 进程内直调 Go 服务层（不经过 HTTP），收藏/历史/歌单/进度保存在本机。
+public actor MuzikoClient {
+    private let store: UserStore
+
+    public init(store: UserStore = .shared) {
+        self.store = store
+    }
+
+    // MARK: - 基础调用
+
+    private func invoke(_ op: String, _ args: sending [String: Any] = [:]) async throws -> [String: Any] {
+        try await EmbeddedCoreManager.shared.invokeAsync(op, args)
+    }
+
+    public func setRemote(url: String) async throws {
+        _ = try await invoke("set_remote", ["url": url])
+    }
+
+    // MARK: - 状态与曲库
+
+    public func fetchFeatures() async throws -> ServerFeatures {
+        parseFeatures(try await invoke("health", ["lang": MuzikoL10n.langCode]))
+    }
+
+    private func parseFeatures(_ obj: [String: Any]) -> ServerFeatures {
+        let h = obj["health"] as? [String: Any] ?? [:]
+        let onlineSources = h["onlineSources"] as? [String] ?? []
+        let rawMeta = h["sourceMeta"] as? [[String: Any]] ?? []
+        let sourceMeta: [SourceMeta] = rawMeta.compactMap { m in
+            guard let id = m["id"] as? String, !id.isEmpty else { return nil }
+            return SourceMeta(
+                id: id,
+                kind: m["kind"] as? String ?? "",
+                name: m["name"] as? String ?? TrackItem.providerName(id),
+                short: m["short"] as? String ?? "",
+                region: m["region"] as? Bool ?? false,
+                regions: m["regions"] as? [String] ?? [],
+                remote: m["remote"] as? Bool ?? false,
+                loginMode: m["loginMode"] as? String ?? "none",
+                loginUrl: m["loginUrl"] as? String ?? "",
+                mobileUrl: m["mobileUrl"] as? String ?? "",
+                supportsQr: m["supportsQr"] as? Bool ?? false,
+                loginKeys: m["loginKeys"] as? [String] ?? [],
+                loginNeed: m["loginNeed"] as? [String] ?? [],
+                manualHint: m["manualHint"] as? String ?? ""
+            )
+        }
+        TrackItem.updateSourceNames(sourceMeta)
+        let podcastSources = h["podcastSources"] as? [String] ?? []
+        let radioSources = h["radioSources"] as? [String] ?? []
+        let libraryCount = h["libraryCount"] as? Int ?? 0
+        let radioCount = h["radioCount"] as? Int ?? 0
+        let podcastCount = h["podcastCount"] as? Int ?? 0
+        let libraryStatus = h["libraryStatus"] as? String ?? "ready"
+        let activeSources = h["sources"] as? [String] ?? ["library"]
+        return ServerFeatures(
+            sources: activeSources,
+            libraryStatus: libraryStatus,
+            library: true,
+            online: activeSources.contains("online") && !onlineSources.isEmpty,
+            podcast: activeSources.contains("podcast"),
+            radio: activeSources.contains("radio"),
+            onlineSources: onlineSources,
+            sourceMeta: sourceMeta,
+            podcastSources: podcastSources,
+            radioSources: radioSources,
+            libraryCount: libraryCount,
+            radioCount: radioCount,
+            podcastCount: podcastCount,
+            version: h["version"] as? String ?? "",
+            buildTime: h["buildTime"] as? String ?? "",
+            uptimeSec: h["uptimeSec"] as? Int ?? 0,
+            profile: h["profile"] as? String ?? "",
+            goVersion: h["goVersion"] as? String ?? "",
+            libraryScanning: h["libraryScanning"] as? Bool ?? false,
+            remoteURL: h["remoteUrl"] as? String ?? "",
+            readOnly: h["readOnly"] as? Bool ?? false,
+            remoteError: h["remoteError"] as? String ?? ""
+        )
+    }
+
+
+    public func fetchLocalDetailed(
+        dir: String = "",
+        query: String = "",
+        offset: Int = 0,
+        limit: Int = 100,
+        includeDirs: Bool = false
+    ) async throws -> LocalLibraryResult {
+        var args: [String: Any] = [
+            "offset": max(0, offset),
+            "limit": max(1, min(limit, 500)),
+            "dirs": includeDirs,
+            "lang": MuzikoL10n.langCode
+        ]
+        if !dir.isEmpty { args["dir"] = dir }
+        if !query.isEmpty { args["q"] = query }
+        let obj = try await invoke("library", args)
+        if obj["health"] is [String: Any] {
+            return LocalLibraryResult(tracks: [], total: 0, scanning: false, health: parseFeatures(obj))
+        }
+        let arr = obj["tracks"] as? [[String: Any]] ?? []
+        let root = obj["root"] as? String ?? ""
+        let dirs = obj["dirs"] as? [String] ?? []
+        var dirCounts: [String: Int] = [:]
+        if let rawCounts = obj["dirCounts"] as? [String: Any] {
+            for (k, v) in rawCounts {
+                if let n = (v as? NSNumber)?.intValue { dirCounts[k] = n }
+            }
+        }
+        let scanErr = (obj["scanError"] as? String) ?? (obj["libraryError"] as? String)
+        let tracks = arr.compactMap { localTrack($0, root: root) }
+        return LocalLibraryResult(
+            tracks: tracks,
+            total: obj["total"] as? Int ?? tracks.count,
+            scanning: obj["scanning"] as? Bool ?? false,
+            dirs: dirs,
+            dirCounts: dirCounts,
+            error: scanErr?.isEmpty == true ? nil : scanErr
+        )
+    }
+
+    public func rescanLocal() async throws {
+        _ = try await invoke("rescan")
+    }
+
+    public func deleteLocalTrack(file: String) async throws {
+        _ = try await invoke("library_delete", ["file": file])
+    }
+
+    // MARK: - 榜单与搜索
+
+
+    public func fetchBoardsWithFirst(source: String = "", includeFirst: Bool = true, limit: Int = 30) async throws -> BoardsResult {
+        var args: [String: Any] = [:]
+        if !source.isEmpty { args["source"] = source }
+        if includeFirst { args["first"] = true; args["limit"] = limit }
+        let obj = try await invoke("boards", args)
+        let arr = obj["boards"] as? [[String: Any]] ?? []
+        let boards = arr.compactMap { b -> BoardInfo? in
+            guard let id = b["id"] as? String, let name = b["name"] as? String else { return nil }
+            return BoardInfo(id: id, name: name, source: b["source"] as? String ?? "")
+        }
+        let firstID = (obj["board"] as? [String: Any])?["id"] as? String ?? ""
+        let tracks = (obj["tracks"] as? [[String: Any]] ?? []).compactMap { onlineTrack($0) }
+        return BoardsResult(boards: boards, firstBoardID: firstID, tracks: tracks, hasMore: obj["hasMore"] as? Bool ?? false)
+    }
+
+    public func fetchBoardTracksPage(boardID: String, limit: Int = 30, offset: Int = 0) async throws -> BoardTracksPage {
+        var args: [String: Any] = ["id": boardID, "limit": limit]
+        if offset > 0 { args["offset"] = offset }
+        let obj = try await invoke("board", args)
+        let arr = obj["tracks"] as? [[String: Any]] ?? []
+        return BoardTracksPage(tracks: arr.compactMap { onlineTrack($0) }, hasMore: obj["hasMore"] as? Bool ?? false)
+    }
+
+
+    public func searchOnlineDetailed(query: String, source: String = "", limit: Int = 20) async throws -> OnlineSearchResult {
+        let obj = try await invoke("search", ["q": query, "source": source, "limit": limit])
+        let arr = obj["tracks"] as? [[String: Any]] ?? []
+        let incomplete = obj["incomplete"] as? [String] ?? []
+        return OnlineSearchResult(tracks: arr.compactMap { onlineTrack($0) }, incompleteSources: incomplete)
+    }
+
+    public func fetchLyricLines(for track: TrackItem) async throws -> [LrcLine] {
+        var args: [String: Any] = [:]
+        if track.kind == "library", track.key.hasPrefix("library:") {
+            args["file"] = String(track.key.dropFirst("library:".count))
+        } else if !track.source.isEmpty && !track.rid.isEmpty {
+            args["source"] = track.source
+            args["rid"] = track.rid
+        }
+        let q = [track.artist, track.title].filter { !$0.isEmpty }.joined(separator: " ")
+        if !q.isEmpty { args["q"] = q }
+        let obj = try await invoke("lyric", args)
+        let arr = obj["lines"] as? [[String: Any]] ?? []
+        return arr.enumerated().compactMap { idx, item in
+            guard let text = item["text"] as? String, !text.isEmpty else { return nil }
+            let t = (item["t"] as? NSNumber)?.doubleValue ?? 0
+            return LrcLine(id: idx, time: t, text: text)
+        }
+    }
+
+    public func fetchPic(for track: TrackItem) async throws -> String {
+        var args: [String: Any] = [:]
+        if !track.source.isEmpty && !track.rid.isEmpty {
+            args["source"] = track.source
+            args["rid"] = track.rid
+        }
+        let q = [track.artist, track.title].filter { !$0.isEmpty }.joined(separator: " ")
+        if !q.isEmpty { args["q"] = q }
+        guard !args.isEmpty else { return "" }
+        let obj = try await invoke("pic", args)
+        return (obj["pic"] as? String ?? "")
+    }
+
+    // MARK: - 播客与电台
+
+    public func fetchPodcastFeeds() async throws -> [PodcastFeed] {
+        let obj = try await invoke("podcasts")
+        return parsePodcastFeeds(obj["list"] as? [[String: Any]] ?? [])
+    }
+
+    public func fetchPodcastBoards(genre: String = "", limit: Int = 20, country: String = "") async throws -> PodcastBoardsResult {
+        var args: [String: Any] = ["limit": limit]
+        if !genre.isEmpty { args["genre"] = genre }
+        if !country.isEmpty { args["country"] = country }
+        let obj = try await invoke("podcasts_boards", args)
+        let bArr = obj["boards"] as? [[String: Any]] ?? []
+        let boards = bArr.compactMap { b -> PodcastBoard? in
+            guard let name = b["name"] as? String, !name.isEmpty else { return nil }
+            return PodcastBoard(id: b["id"] as? String ?? "", name: name)
+        }
+        let feeds = parsePodcastFeeds(obj["list"] as? [[String: Any]] ?? [])
+        return PodcastBoardsResult(boards: boards, feeds: feeds)
+    }
+
+    public func fetchPodcastEpisodes(feed: PodcastFeed, source: String = "", country: String = "") async throws -> [TrackItem] {
+        var args: [String: Any] = [:]
+        if !feed.url.isEmpty {
+            args["url"] = feed.url
+            args["name"] = feed.name
+        } else {
+            args["id"] = feed.id
+        }
+        let obj = try await invoke("podcast", args)
+        return parsePodcastEpisodes(
+            obj["episodes"] as? [[String: Any]] ?? [],
+            feedUrl: feed.url,
+            feedName: feed.name,
+            category: feed.category,
+            source: source,
+            country: country
+        )
+    }
+
+    public func resolvePodcastInput(_ input: String, country: String = "") async throws -> PodcastResolveResult {
+        var args: [String: Any] = ["input": input, "limit": 15]
+        if !country.isEmpty { args["country"] = country }
+        let obj = try await invoke("podcast_resolve", args)
+        let mode = obj["mode"] as? String ?? "search"
+        let feeds = parsePodcastFeeds(obj["list"] as? [[String: Any]] ?? [])
+        let feedObj = obj["feed"] as? [String: Any]
+        let feed = feedObj.flatMap { parsePodcastFeeds([$0]).first }
+        let episodes = parsePodcastEpisodes(
+            obj["episodes"] as? [[String: Any]] ?? [],
+            feedUrl: feed?.url ?? "",
+            feedName: feed?.name ?? "",
+            category: feed?.category ?? "",
+            source: "my"
+        )
+        return PodcastResolveResult(mode: mode, list: feeds, feed: feed, episodes: episodes)
+    }
+
+    private func parsePodcastEpisodes(
+        _ arr: [[String: Any]],
+        feedUrl: String,
+        feedName: String,
+        category: String,
+        source: String,
+        country: String = ""
+    ) -> [TrackItem] {
+        arr.compactMap { ep -> TrackItem? in
+            guard let title = ep["title"] as? String, let audio = ep["audioUrl"] as? String, !audio.isEmpty else { return nil }
+            let epKey = (ep["key"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? ("podcast:" + audio)
+            return TrackItem(
+                key: epKey,
+                kind: "podcast",
+                title: title,
+                artist: ep["artist"] as? String ?? feedName,
+                album: feedName,
+                dir: "",
+                duration: ep["duration"] as? String ?? "",
+                source: source,
+                rid: "",
+                pic: ep["pic"] as? String ?? "",
+                url: audio,
+                directUrl: audio,
+                category: category,
+                vipTag: "",
+                vipPlayable: true,
+                pubDate: ep["pubDate"] as? String ?? "",
+                country: country,
+                feedUrl: feedUrl,
+                feedName: feedName
+            )
+        }
+    }
+
+    public func resolveRadioInput(_ input: String, country: String = "") async throws -> RadioResolveResult {
+        var args: [String: Any] = ["input": input, "limit": 20, "lang": MuzikoL10n.langCode]
+        if !country.isEmpty { args["country"] = country }
+        let obj = try await invoke("radio_resolve", args)
+        let mode = obj["mode"] as? String ?? "search"
+        let arr = obj["list"] as? [[String: Any]] ?? []
+        return RadioResolveResult(mode: mode, list: arr.compactMap { radioTrack($0) })
+    }
+
+    public func fetchRadios() async throws -> [TrackItem] {
+        let obj = try await invoke("radios", ["lang": MuzikoL10n.langCode])
+        let arr = obj["list"] as? [[String: Any]] ?? []
+        return arr.compactMap { radioTrack($0) }
+    }
+
+    public func fetchRadioBoards(id: String = "hot", limit: Int = 0, country: String = "") async throws -> RadioBoardsResult {
+        var args: [String: Any] = ["lang": MuzikoL10n.langCode]
+        if limit > 0 { args["limit"] = limit }
+        if !id.isEmpty { args["id"] = id }
+        if !country.isEmpty { args["country"] = country }
+        let obj = try await invoke("radios_boards", args)
+        let bArr = obj["boards"] as? [[String: Any]] ?? []
+        let boards = bArr.compactMap { b -> RadioBoard? in
+            guard let name = b["name"] as? String, !name.isEmpty else { return nil }
+            let bid = b["id"] as? String ?? ""
+            return RadioBoard(id: bid, name: name)
+        }
+        let cArr = obj["countries"] as? [[String: Any]] ?? []
+        let countries = cArr.compactMap { c -> CountryOption? in
+            let code = ((c["code"] as? String) ?? (c["id"] as? String) ?? "").uppercased()
+            let rawName = (c["name"] as? String ?? "")
+            let name = rawName.isEmpty ? code : rawName
+            guard !code.isEmpty || !name.isEmpty else { return nil }
+            return CountryOption(id: code, name: name)
+        }
+        let arr = obj["list"] as? [[String: Any]] ?? []
+        return RadioBoardsResult(boards: boards, stations: arr.compactMap { radioTrack($0) }, countries: countries)
+    }
+
+    // MARK: - 本地收藏 / 历史 / 歌单 / 进度
+
+
+    @discardableResult
+    public func toggleFavorite(_ track: TrackItem) async throws -> Bool {
+        var favorite = track
+        favorite.savedAt = Double(Int(Date().timeIntervalSince1970))
+        return store.toggleFavorite(favorite)
+    }
+
+    public func fetchHistory() async throws -> [TrackItem] {
+        store.history
+    }
+
+    public func recordHistory(_ track: TrackItem) async throws {
+        store.recordHistory(track)
+    }
+
+    public func fetchAllProgress() async throws -> [String: TimeInterval] {
+        store.progressPositions()
+    }
+
+    public func saveProgress(key: String, position: TimeInterval, duration: TimeInterval) async throws {
+        store.saveProgress(key: key, position: position, duration: duration)
+    }
+
+    public func fetchPlaylists() async throws -> [PlaylistInfo] {
+        store.customPlaylists
+    }
+
+    public func createPlaylist(name: String) async throws -> PlaylistInfo {
+        store.createPlaylist(name: name)
+    }
+
+    public func deletePlaylist(id: String) async throws {
+        store.deletePlaylist(id: id)
+    }
+
+    public func addToPlaylist(playlistID: String, track: TrackItem) async throws {
+        store.addToPlaylist(playlistID: playlistID, track: track)
+    }
+
+    public func removeFromPlaylist(playlistID: String, trackKey: String) async throws {
+        store.removeFromPlaylist(playlistID: playlistID, trackKey: trackKey)
+    }
+
+    public func renamePlaylist(id: String, name: String) async throws {
+        try store.renamePlaylist(id: id, name: name)
+    }
+
+    public func movePlaylist(id: String, to index: Int) async { store.movePlaylist(id: id, to: index) }
+
+    // MARK: - 在线下载入库
+
+    public struct DownloadResult: Sendable {
+        public let file: String
+        public let size: Int64
+        public let skipped: Bool
+    }
+
+    public func checkDownloaded(_ tracks: [TrackItem]) async -> [Bool] {
+        guard !tracks.isEmpty else { return [] }
+        let items: [[String: Any]] = tracks.map { t in
+            ["source": t.source, "rid": t.rid, "title": t.title, "artist": t.artist]
+        }
+        guard let obj = try? await invoke("download_check", ["items": items]),
+              let arr = obj["exists"] as? [Any], arr.count == tracks.count else {
+            return Array(repeating: false, count: tracks.count)
+        }
+        return arr.map { ($0 as? Bool) ?? (($0 as? NSNumber)?.boolValue ?? false) }
+    }
+
+    public func downloadTrack(_ track: TrackItem, quality: AudioQuality) async throws -> DownloadResult {
+        guard track.isDownloadable else {
+            throw MuzikoAPIError.core(tr("该曲目不支持下载入库", "This track cannot be downloaded"))
+        }
+        let obj = try await invoke("download", [
+            "source": track.source,
+            "rid": track.rid,
+            "quality": quality.rawValue,
+            "title": track.title,
+            "artist": track.artist
+        ])
+        let sizeVal: Int64
+        if let n = obj["size"] as? NSNumber {
+            sizeVal = n.int64Value
+        } else if let i = obj["size"] as? Int {
+            sizeVal = Int64(i)
+        } else {
+            sizeVal = 0
+        }
+        return DownloadResult(
+            file: obj["file"] as? String ?? "",
+            size: sizeVal,
+            skipped: obj["skipped"] as? Bool ?? false
+        )
+    }
+
+    // MARK: - 个人数据导出 / 导入 / 清空
+
+    /// 直接导出当前 muziko.json 内容（与 Web / Android 完全一致）。
+    public func exportBackupData() async throws -> Data {
+        store.exportData()
+    }
+
+    /// 导入另一端的 muziko.json；未知键原样接收，本端已有但导入文件缺失的键保留。
+    public func importBackupData(_ rawData: Data) async throws -> String {
+        guard rawData.count <= 8 * 1024 * 1024 else {
+            throw MuzikoAPIError.core(tr("数据文件超过 8 MiB 上限", "Backup file exceeds 8 MiB limit"))
+        }
+        guard let root = try JSONSerialization.jsonObject(with: rawData) as? [String: Any] else {
+            throw MuzikoAPIError.decodingError(tr("JSON 根节点必须是对象", "JSON root must be an object"))
+        }
+        let known = [
+            "theme", "tab", "volume", "play_mode", "speed_idx", "quality",
+            "history", "playlists", "progress", "queue", "search_hist", "mine_tab",
+            "online_source", "podcast_hist", "podcast_source", "podcast_country",
+            "radio_hist", "radio_source", "radio_country"
+        ]
+        guard known.contains(where: { root[$0] != nil }) else {
+            throw MuzikoAPIError.decodingError(tr("文件中没有可导入的用户数据", "No importable user data found"))
+        }
+        guard store.importRoot(root) else {
+            throw MuzikoAPIError.core(tr("保存失败，原有数据未更改", "Save failed, existing data unchanged"))
+        }
+        return tr("已导入：收藏 \(store.favorites.count) 首、历史 \(store.history.count) 首、歌单 \(store.customPlaylists.count) 个、进度 \(store.progressPositions().count) 条", "Imported: \(store.favorites.count) favs, \(store.history.count) history, \(store.customPlaylists.count) playlists, \(store.progressPositions().count) progress")
+    }
+
+    public func clearAllPersonalData() async throws {
+        store.clearPersonalData()
+    }
+
+    // MARK: - 会员
+
+    private func parseVips(_ obj: [String: Any]) -> [VIPStatus] {
+        let arr = obj["vips"] as? [[String: Any]] ?? []
+        return arr.compactMap { item in
+            guard let platform = item["platform"] as? String, !platform.isEmpty else { return nil }
+            let loggedIn = item["loggedIn"] as? Bool ?? false
+            let rawState = item["tokenState"] as? String ?? ""
+            let parsedState = VIPTokenState(rawValue: rawState) ?? (loggedIn ? .untested : .none)
+            let checkedAt = (item["checkedAt"] as? NSNumber)?.int64Value ?? 0
+            return VIPStatus(
+                platform: platform,
+                name: TrackItem.providerName(platform),
+                loggedIn: loggedIn,
+                cookie: item["cookie"] as? String ?? "",
+                nickname: item["nickname"] as? String ?? "",
+                vipLabel: item["vipLabel"] as? String ?? "",
+                tokenState: loggedIn ? parsedState : .none,
+                tokenSource: item["tokenSource"] as? String ?? "saved",
+                tokenReason: item["tokenReason"] as? String ?? "",
+                checkedAt: checkedAt
+            )
+        }
+    }
+
+    public func fetchVips() async throws -> [VIPStatus] {
+        parseVips(try await invoke("vip"))
+    }
+
+    public func saveVip(platform: String, cookie: String, nickname: String = "") async throws -> [VIPStatus] {
+        parseVips(try await invoke("vip_save", ["platform": platform, "cookie": cookie, "nickname": nickname]))
+    }
+
+    public func deleteVip(platform: String) async throws -> [VIPStatus] {
+        parseVips(try await invoke("vip_delete", ["platform": platform]))
+    }
+
+    public func startVipQr(platform: String) async throws -> VIPQRStart {
+        let d = try await invoke("vip_qr_start", ["platform": platform])
+        let id = d["id"] as? String ?? ""
+        let raw = d["image"] as? String ?? ""
+        let b64 = raw.components(separatedBy: ",").last ?? raw
+        let data = Data(base64Encoded: b64) ?? Data()
+        let url = d["url"] as? String ?? ""
+        return VIPQRStart(id: id, imageData: data, url: url)
+    }
+
+    public func pollVipQr(platform: String, id: String) async throws -> VIPQRPoll {
+        let d = try await invoke("vip_qr_poll", ["platform": platform, "id": id])
+        let status = d["status"] as? String ?? "wait"
+        let msg = d["message"] as? String ?? ""
+        let vips: [VIPStatus]? = d["vips"] != nil ? parseVips(d) : nil
+        return VIPQRPoll(status: status, message: msg, vips: vips)
+    }
+
+
+
+    // MARK: - 映射与存储
+
+    private func onlineTrack(_ d: [String: Any]) -> TrackItem? {
+        let title = d["title"] as? String ?? ""
+        let source = d["source"] as? String ?? ""
+        let rid = d["rid"] as? String ?? ""
+        guard !title.isEmpty, !rid.isEmpty else { return nil }
+        return TrackItem(
+            key: (d["key"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (source + ":" + rid),
+            kind: "online",
+            title: title,
+            artist: d["artist"] as? String ?? "",
+            album: d["album"] as? String ?? "",
+            dir: "",
+            duration: d["duration"] as? String ?? "",
+            source: source,
+            rid: rid,
+            pic: d["pic"] as? String ?? "",
+            url: "",
+            directUrl: "",
+            category: "",
+            vipTag: d["vipTag"] as? String ?? "",
+            vipPlayable: d["vipPlayable"] as? Bool ?? false,
+            pubDate: ""
+        )
+    }
+
+    /// 判断封面地址是否属于服务端相对路径（具体路由解包统一由 Go 核心 NormalizeLocalPicFile 收口）。
+    public static func isLocalCoverURI(_ raw: String) -> Bool {
+        raw.hasPrefix("/") && !raw.hasPrefix("//")
+    }
+
+    private static func encodeMediaPath(_ relFile: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "%?#")
+        return relFile.split(separator: "/", omittingEmptySubsequences: false)
+            .map { String($0).addingPercentEncoding(withAllowedCharacters: allowed) ?? String($0) }
+            .joined(separator: "/")
+    }
+
+    private func localTrack(_ d: [String: Any], root: String) -> TrackItem? {
+        guard let title = d["title"] as? String, let file = d["file"] as? String, !file.isEmpty else { return nil }
+        let dir = (file as NSString).deletingLastPathComponent
+        let hasCover = d["hasCover"] as? Bool ?? false
+        let rawPic = d["pic"] as? String ?? ""
+        return TrackItem(
+            key: (d["key"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? ("library:" + file),
+            kind: "library",
+            title: title,
+            artist: d["artist"] as? String ?? "",
+            album: d["album"] as? String ?? "",
+            dir: dir == "." ? "" : dir,
+            duration: "",
+            source: "",
+            rid: "",
+            pic: !rawPic.isEmpty ? rawPic : (hasCover ? "/pic?file=" + (file.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? file) : ""),
+            url: "/lib/" + Self.encodeMediaPath(file),
+            directUrl: "",
+            category: "",
+            vipTag: "",
+            vipPlayable: true,
+            pubDate: ""
+        )
+    }
+
+    private func radioTrack(_ d: [String: Any]) -> TrackItem? {
+        let name = (d["name"] as? String) ?? (d["title"] as? String) ?? ""
+        let url = (d["url"] as? String) ?? (d["directUrl"] as? String) ?? ""
+        guard !name.isEmpty, !url.isEmpty else { return nil }
+        let direct = (d["directUrl"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? url
+        return TrackItem(
+            key: (d["key"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? ("radio:" + url),
+            kind: "radio",
+            title: name,
+            artist: d["category"] as? String ?? tr("网络电台", "Radio"),
+            album: "",
+            dir: "",
+            duration: "",
+            source: d["source"] as? String ?? "",
+            rid: "",
+            pic: d["pic"] as? String ?? "",
+            url: url,
+            directUrl: direct,
+            category: d["category"] as? String ?? tr("电台", "Radio"),
+            vipTag: "",
+            vipPlayable: true,
+            pubDate: "",
+            rawUrl: d["rawUrl"] as? String ?? "",
+            codec: d["codec"] as? String ?? "",
+            bitrate: d["bitrate"] as? Int ?? 0,
+            country: d["country"] as? String ?? "",
+            tags: d["tags"] as? String ?? ""
+        )
+    }
+
+    private func parsePodcastFeeds(_ arr: [[String: Any]]) -> [PodcastFeed] {
+        arr.compactMap { f in
+            guard let name = f["name"] as? String else { return nil }
+            let url = f["url"] as? String ?? ""
+            let id = (f["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? url
+            guard !id.isEmpty else { return nil }
+            return PodcastFeed(
+                id: id,
+                name: name,
+                category: f["category"] as? String ?? tr("播客", "Podcast"),
+                url: url,
+                pic: f["pic"] as? String ?? "",
+                source: f["source"] as? String ?? ""
+            )
+        }
+    }
+}

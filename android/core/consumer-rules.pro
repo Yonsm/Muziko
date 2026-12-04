@@ -1,2 +1,2 @@
 # Muziko :core 混淆保留规则
--keep class org.muziko.core.** { *; }
+-keep class me.muziko.core.** { *; }

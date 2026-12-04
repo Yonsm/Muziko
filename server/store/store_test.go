@@ -3,9 +3,12 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -165,6 +168,42 @@ func TestStoreMutateActionsAndPersistence(t *testing.T) {
 		t.Fatalf("deleted playlist still present")
 	}
 
+	// move_playlist：仅调整自定义歌单顺序、保持内置槽位不变、越界钳位、拒绝内置 ID
+	for _, id := range []string{"p1", "p2", "p3"} {
+		if _, err := st.Mutate("create_playlist", map[string]any{"id": id, "name": id}); err != nil {
+			t.Fatalf("create %s: %v", id, err)
+		}
+	}
+	if _, err := st.Mutate("move_playlist", map[string]any{"id": "fav", "index": 0}); err == nil {
+		t.Fatalf("builtin move must fail")
+	}
+	customIDs := func() string {
+		var out []string
+		for _, p := range st.Get()["playlists"].([]Playlist) {
+			if !isBuiltin(p.ID) {
+				out = append(out, p.ID)
+			}
+		}
+		return strings.Join(out, ",")
+	}
+	// 初始顺序为 p1,p2,p3
+	_, _ = st.Mutate("move_playlist", map[string]any{"id": "p3", "index": 0})
+	if got := customIDs(); got != "p3,p1,p2" {
+		t.Fatalf("move to front failed: %s", got)
+	}
+	_, _ = st.Mutate("move_playlist", map[string]any{"id": "p3", "index": 99})
+	if got := customIDs(); got != "p1,p2,p3" {
+		t.Fatalf("move clamp right failed: %s", got)
+	}
+	_ = st.Flush()
+	_, _ = st.Mutate("move_playlist", map[string]any{"id": "p3", "index": 2})
+	if st.dirty {
+		t.Fatalf("no-op move_playlist should not mark dirty")
+	}
+	for _, id := range []string{"p1", "p2", "p3"} {
+		_, _ = st.Mutate("delete_playlist", map[string]any{"id": id})
+	}
+
 	// toggle_podcast_sub & toggle_radio_sub
 	ps, err := st.Mutate("toggle_podcast_sub", map[string]any{"url": "https://pod.local/feed.xml", "title": "Tech Pod"})
 	if err != nil || ps["subscribed"] != true {
@@ -238,4 +277,82 @@ func TestVersionedFlushNeverOverwritesNewer(t *testing.T) {
 	if raw, ok := reloaded.Get()["theme"].(json.RawMessage); !ok || string(raw) != `"v2"` {
 		t.Fatalf("旧代际写入不应覆盖最新状态，期望 \"v2\"，实际 %#v", reloaded.Get()["theme"])
 	}
+}
+
+func TestStoreDiskWriteReduction(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "muziko.json")
+	st := New(path)
+
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("空状态 Flush 不应写盘，stat err=%v", err)
+	}
+
+	_ = st.Set(map[string]any{"theme": "obsidian"})
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	genAfterFirst := st.writtenGen
+	_ = st.Set(map[string]any{"theme": "obsidian"})
+	if st.dirty {
+		t.Fatalf("相同值 Set 不应标记 dirty")
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if st.writtenGen != genAfterFirst {
+		t.Fatalf("无变更 Flush 不应增加 writtenGen")
+	}
+
+	rawDisk, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(rawDisk, []byte("\n  ")) {
+		t.Fatalf("磁盘持久化应为紧凑 JSON，实际含缩进")
+	}
+	exported, err := st.Export()
+	if err != nil || !strings.Contains(exported, "\n  ") {
+		t.Fatalf("Export 应保持缩进美化，err=%v", err)
+	}
+
+	_, _ = st.Mutate("save_progress", map[string]any{"key": "podcast:1", "position": 30.0, "duration": 600.0})
+	if st.urgent {
+		t.Fatalf("save_progress 不应标记 urgent")
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = st.Mutate("save_progress", map[string]any{"key": "podcast:1", "position": 31.2, "duration": 600.0})
+	if st.dirty {
+		t.Fatalf("进度位移 <2s 不应标记 dirty")
+	}
+
+	histItem := map[string]any{"key": "h:1", "title": "Song", "url": "/lib/1.mp3", "pic": "/pic?file=1.mp3"}
+	_, _ = st.Mutate("record_hist", map[string]any{"item": histItem})
+	if st.urgent {
+		t.Fatalf("record_hist 不应标记 urgent")
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = st.Mutate("record_hist", map[string]any{"item": histItem})
+	if st.dirty {
+		t.Fatalf("队首相同曲目重复 record_hist 不应标记 dirty")
+	}
+
+	_, _ = st.Mutate("create_playlist", map[string]any{"id": "p1", "name": "原名"})
+	_, _ = st.Mutate("record_search", map[string]any{"key": "search_hist", "query": "周杰伦"})
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = st.Mutate("rename_playlist", map[string]any{"id": "p1", "name": "原名"})
+	_, _ = st.Mutate("delete_playlist", map[string]any{"id": "missing_pl"})
+	_, _ = st.Mutate("record_search", map[string]any{"key": "search_hist", "query": "周杰伦"})
+	if st.dirty {
+		t.Fatalf("同名重命名、删除不存在歌单或重复队首搜索不应标记 dirty")
+	}
+	_ = st.Close()
 }

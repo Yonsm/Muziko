@@ -94,7 +94,7 @@ flowchart TB
   subgraph CONFIG["动态配置源（支持运行期热重载）"]
     direction LR
     CFG_EMBED["内置 sources.json<br>!no_sources 编入 / no_sources 置空"]
-    CFG_DISK["用户覆盖 &lt;dataDir&gt;/sources.json<br>曲库搜索框粘贴 URL / JSON / 天书写入"]
+    CFG_DISK["用户覆盖 &lt;dataDir&gt;/muziko.src<br>曲库搜索框粘贴 URL / JSON / 天书写入"]
   end
 
   subgraph ENGINE["声明式执行引擎（source/）"]
@@ -120,18 +120,19 @@ flowchart TB
 
 - **声明式配置与统一标识**：`sources.json` 顶层包含 `online`、`podcast`、`radio` 三个模块，每个音源直接使用 `en`（推荐 4 字母大写，如在线 `NTES` / `TXQQ` / `KUGO` / `KUWO` / `MIGU` / `BILI`、播客 `PICK` / `CAST`、电台 `PICK` / `QTFM` / `SOMA` / `LIVE`）作为唯一标识、`name` 用于界面展示，并通过 `ops` / `steps` / `map` / `sign` 声明请求参数、多步编排、字段映射、外部签名、音质回退与 `login` Cookie 规则。
 - **页签顺序驱动全端 Tab**：默认按 `online → podcast → radio` 排列，支持顶层可选 `order` 字段自定义顺序，通过 `/rpc/health` 的有序 `sources` 数组下发；Web 与四端原生 App 固定「曲库」首位、「我的」末位，中间动态模块严格按 `sources` 顺序渲染与显隐。
-- **运行期热重载与组合继承**：启动时优先加载 `<dataDir>/sources.json`，不存在时回退内嵌 `sources.json`；支持顶层 `include`（原样落盘、启动动态展开）与 `import`（落盘前展开并入）组合内置、本地与远程分片。运行期在任意端「曲库」搜索框输入 `http(s)://` 配置地址、原始 JSON 或裸 Base16384（Raw Deflate + Base16384）压缩串并提交，即由 `POST /rpc/library`（C-ABI `library`）自动识别（URL/JSON 显式命中，裸 Base16384 在搜索结果为空时兜底解码）并原子校验、落盘，返回最新 `health` 刷新全端界面与缓存。
+- **运行期热重载与组合继承**：启动时优先加载 `<dataDir>/muziko.src`，不存在时回退内嵌 `sources.json`；支持顶层 `include`（原样落盘、启动动态展开）与 `import`（落盘前展开并入）组合内置、本地与远程分片。运行期在任意端「曲库」搜索框输入 `http(s)://` 配置地址、原始 JSON 或裸 Base16384（Raw Deflate + Base16384）压缩串并提交，即由 `POST /rpc/library`（C-ABI `library`）自动识别（URL/JSON 显式命中，裸 Base16384 在搜索结果为空时兜底解码）并原子校验、落盘，返回最新 `health` 刷新全端界面与缓存。
 - **HTTP 协议扩展插件（`api/`）**：`handler.go` 暴露 `registerRoutePlugin(name, register)`，兼容协议端点（如 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) 音箱 `api/r1.go`，`//go:build !no_r1`）单文件自注册。
 
 ### 2. 如何增减音源与编译裁剪
 
-- **零编译增减/定制音源**：直接编辑 `<dataDir>/sources.json`（可通过 `include`/`import` 复用 `"builtin"` 或外部源）或在「曲库」搜索框粘贴自定义配置 URL、JSON 或天书（Base16384），即可增删改音源或调整页签顺序，无需重新编译。
+- **零编译增减/定制音源**：直接编辑 `<dataDir>/muziko.src`（可通过 `include`/`import` 复用 `"builtin"` 或外部源）或在「曲库」搜索框粘贴自定义配置 URL、JSON 或天书（Base16384），即可增删改音源或调整页签顺序，无需重新编译。
 - **编译期裁剪**：仅保留 6 个正交构建标签——`no_sources`（剔除内置 `sources.json`）、`no_store`、`no_svr`、`no_web`、`no_r1`、`no_tls`（默认忽略上游 HTTPS 证书校验，用于老旧 32 位 Android TV 等根证书过期环境）（例如 `(cd server && go build -tags "no_store,no_sources,no_r1" ./cmd/muziko)`）。音源配置语法详见 [音源配置](./SOURCE.md)，外部扩展与路由插件详见 [插件与扩展](./PLUGIN.md)。
 
 ## 三、目录与模块边界
 
 ```text
 Muziko/
+├── build.sh            # 全端统一本地构建入口（server / android / apple / linux / windows）
 ├── version.sh          # 全仓统一版本号脚本（Git Tag 单一来源）
 ├── server/             # 纯 Go 服务端与共享内核模块
 │   ├── go.mod
@@ -224,7 +225,7 @@ flowchart LR
 | `build-apple.yml` | 构建 macOS / iOS / tvOS 应用包 |
 | `build-linux.yml` | 编译 `libmuziko.so`、GTK4 原生客户端并打包 `.deb` |
 | `build-windows.yml` | 编译 `muziko.dll`、Win32/D2D 原生客户端并打包便携压缩包 |
-| `release.yml` | 按 `main` 已合入平台触发构建（0.5.0 为服务端，0.6.0 扩展至服务端与 Android，随各端验收合入逐步启用全平台）；传入 `release_tag` 时校验构建提交 SHA 并创建 GitHub Release |
+| `release.yml` | 按 `main` 已合入平台触发构建（0.5.0 为服务端，0.6.0 扩展至 Android，0.7.0 扩展至 Apple，随各端验收合入逐步启用全平台）；传入 `release_tag` 时校验构建提交 SHA 并创建 GitHub Release |
 
 ### 2. 分支策略
 
@@ -236,7 +237,7 @@ server  ← 基准分支（server/、LICENSE、DISCLAIMER.md、.gitignore、vers
   ├── windows  ← 基于 server，仅包含 windows/ 与 build-windows.yml
   └── meta     ← 基于 server，仅包含 docs/、根 README.md、CHANGELOG.md、根目录辅助脚本与 release.yml（项目元信息与发布编排）
 
-main    ← 稳定发布主线：0.5.0 指向 server + meta，0.6.0 扩展合入 android，后续逐端验收合入并打无 v 标签（0.5.0 → 0.6.0 → …）
+main    ← 稳定发布主线：0.5.0 指向 server + meta，0.6.0 合入 android，0.7.0 合入 apple，后续逐端验收合入并打无 v 标签（0.5.0 → 0.6.0 → 0.7.0 → …）
 dev     ← 日常全端集成开发分支：周期内在线性历史中按功能波次交织开发（允许随时 amend / rebase / 重写），封版时拆回 6 分支并重新五路章鱼合并作为下一周期基线
 page    ← 独立产品主页分支（双语官网 / GitHub Pages）
 ```

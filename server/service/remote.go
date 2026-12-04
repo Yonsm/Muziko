@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -34,7 +35,7 @@ func ParseRemoteConfig(rawURL string) (RemoteConfig, error) {
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return RemoteConfig{}, errors.New("服务器地址无效，请输入合法的 HTTP/HTTPS 地址")
+		return RemoteConfig{}, errors.New("服务地址格式无效")
 	}
 	baseURL := u.Scheme + "://" + u.Host
 	cleanPath := strings.Trim(u.Path, "/")
@@ -116,20 +117,41 @@ func OfflineRemoteHealth(cfg RemoteConfig, err error) []byte {
 	return b
 }
 
+func formatRemoteNetError(err error) error {
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+		return errors.New("连接超时，请检查地址或网络")
+	}
+	var dnsErr *net.DNSError
+	msg := strings.ToLower(err.Error())
+	switch {
+	case errors.As(err, &dnsErr) || strings.Contains(msg, "no such host"):
+		return errors.New("无法解析主机地址")
+	case strings.Contains(msg, "connection refused"):
+		return errors.New("连接被拒绝，服务未启动")
+	case strings.Contains(msg, "tls:") || strings.Contains(msg, "x509:") || strings.Contains(msg, "certificate"):
+		return errors.New("HTTPS 证书校验失败")
+	case strings.Contains(msg, "network is unreachable") || strings.Contains(msg, "no route to host"):
+		return errors.New("网络不可达")
+	default:
+		return errors.New("无法连接远程服务")
+	}
+}
+
 func doRemoteRequest(ctx context.Context, cfg RemoteConfig, cli *http.Client, method, endpoint string, body io.Reader, limit int64) (int, []byte, error) {
 	if cli == nil {
 		cli = netx.SafeHTTPClient(30*time.Second, 8, 0)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, cfg.BaseURL+endpoint, body)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, errors.New("服务地址格式无效")
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := cli.Do(req)
 	if err != nil {
-		return 0, nil, fmt.Errorf("无法连接远程服务: %w", err)
+		return 0, nil, formatRemoteNetError(err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit))
@@ -152,9 +174,9 @@ func InvokeRemote(ctx context.Context, cfg RemoteConfig, cli *http.Client, op st
 	}
 	switch {
 	case code == http.StatusUnauthorized:
-		return nil, errors.New("远程服务认证失败，请检查地址中的访问令牌")
+		return nil, errors.New("认证失败，请检查访问令牌")
 	case code == http.StatusNotFound:
-		return nil, errors.New("远程服务版本过旧，请升级服务端")
+		return nil, errors.New("服务地址有误或版本过旧")
 	case code >= 400:
 		var errBody struct {
 			Error string `json:"error"`
@@ -162,7 +184,7 @@ func InvokeRemote(ctx context.Context, cfg RemoteConfig, cli *http.Client, op st
 		if json.Unmarshal(data, &errBody) == nil && errBody.Error != "" {
 			return nil, errors.New(errBody.Error)
 		}
-		return nil, fmt.Errorf("远程服务返回错误 (%d)", code)
+		return nil, fmt.Errorf("服务异常（%d）", code)
 	}
 	if op == "url" && wrapProxy != nil {
 		var a struct {
