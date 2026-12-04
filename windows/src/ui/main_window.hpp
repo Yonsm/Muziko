@@ -184,6 +184,7 @@ class MainWindow {
   MainTab last_active_chip_tab_ = MainTab::Discover;
   int last_active_chip_idx_ = -1;
   std::wstring last_active_chip_label_;
+  bool track_info_loading_ = false;
   float last_mouse_y_ = 0.0f;
 
   // 分页与扫描状态

@@ -1670,14 +1670,16 @@ void MainWindow::show_track_info(const TrackItem& t) {
     }
   };
   if (is_cur && player_.is_proxied() && t.kind == "online" && !t.source.empty() && !t.rid.empty()) {
+    if (track_info_loading_) return;
+    track_info_loading_ = true;
     std::string src = t.source, rid = t.rid, qual = quality_to_raw(user_store_.quality);
-    run_bg_task([present, src, rid, qual]() -> std::function<void()> {
+    run_bg_task([this, present, src, rid, qual]() -> std::function<void()> {
       json::Value args = json::Value::object();
       args["kind"] = "online"; args["source"] = src; args["rid"] = rid; args["quality"] = qual;
       json::Value res; std::string err;
       std::string origin;
       if (MuzikoBridge::instance().invoke("url", args, res, err)) origin = res["url"].as_string();
-      return [present, origin]() { present(origin); };
+      return [this, present, origin]() { track_info_loading_ = false; present(origin); };
     });
     return;
   }
