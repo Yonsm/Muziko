@@ -1704,7 +1704,7 @@
     <form class="bar" id="localFilterForm">
       <div class="source-seg"><button type="button" class="src-btn" id="localDirBtn" aria-label="目录筛选" data-en-aria="Filter by folder"><span data-en="All">全部</span><svg aria-hidden="true" class="ico ico-sm menu-chev" width="12" height="12"><use href="#i-chev-d"/></svg></button></div>
       <div class="field-wrap">
-        <input type="search" id="localFilter" autocomplete="off" placeholder="歌曲、歌手或音源" data-en-ph="Song, artist, or source">
+        <input type="search" id="localFilter" autocomplete="off" enterkeyhint="search" placeholder="歌曲、歌手或音源" data-en-ph="Song, artist, or source">
         <button class="field-go" type="submit" id="btnLocalSearch" aria-label="搜索" data-en-aria="Search"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
     </form>
@@ -1726,7 +1726,7 @@
     <form class="bar" id="searchForm">
       <div class="source-seg" id="sourceBar" role="tablist" aria-label="音源筛选" data-en-aria="Filter by source"></div>
       <div class="field-wrap">
-        <input type="search" id="searchInput" autocomplete="off" placeholder="歌曲或歌手" data-en-ph="Song or artist">
+        <input type="search" id="searchInput" autocomplete="off" enterkeyhint="search" placeholder="歌曲或歌手" data-en-ph="Song or artist">
         <button class="field-go" type="submit" id="btnSearch" aria-label="搜索" data-en-aria="Search"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
     </form>
@@ -1749,7 +1749,7 @@
     <form class="bar" id="podcastDiscoverForm">
       <div class="source-seg" id="podcastSourceSeg" role="tablist" aria-label="来源筛选" data-en-aria="Filter by source"></div>
       <div class="field-wrap">
-        <input type="search" id="podcastDiscoverInput" autocomplete="off" placeholder="播客或网址" data-en-ph="Podcast or URL">
+        <input type="search" id="podcastDiscoverInput" autocomplete="off" enterkeyhint="search" placeholder="播客或网址" data-en-ph="Podcast or URL">
         <button class="field-go" type="submit" id="btnDiscoverPodcast" title="搜索播客或粘贴地址收藏" data-en-title="Search podcasts or paste URL to subscribe"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
     </form>
@@ -1772,7 +1772,7 @@
     <form class="bar" id="radioDiscoverForm">
       <div class="source-seg" id="radioSourceSeg" role="tablist" aria-label="电台来源筛选" data-en-aria="Filter by radio source"></div>
       <div class="field-wrap">
-        <input type="search" id="radioFilter" autocomplete="off" placeholder="电台或网址" data-en-ph="Radio or URL">
+        <input type="search" id="radioFilter" autocomplete="off" enterkeyhint="search" placeholder="电台或网址" data-en-ph="Radio or URL">
         <button class="field-go" type="submit" id="btnDiscoverRadio" title="搜索电台或粘贴地址收藏" data-en-title="Search radio or paste URL to save"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
     </form>
@@ -1796,7 +1796,7 @@
     </div>
     <form class="bar" id="mineFilterForm">
       <div class="field-wrap">
-        <input type="search" id="mineFilter" autocomplete="off" placeholder="筛选当前列表" data-en-ph="Filter current list">
+        <input type="search" id="mineFilter" autocomplete="off" enterkeyhint="search" placeholder="筛选当前列表" data-en-ph="Filter current list">
         <button class="field-go" type="submit" aria-label="筛选" data-en-aria="Filter"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
     </form>
@@ -5560,7 +5560,10 @@
   window.addEventListener('pointercancel', clearQueueDrag);
   window.addEventListener('blur', clearQueueDrag);
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dragFromIdx >= 0) { clearQueueDrag(); e.preventDefault(); e.stopImmediatePropagation(); } });
-  document.querySelector('main').addEventListener('submit', () => { if (document.activeElement?.closest?.('.field-wrap')) document.activeElement.blur(); }, true);
+  const blurSearchInput = () => { const ae = document.activeElement; if (ae?.tagName === 'INPUT' && ae.closest('.field-wrap')) ae.blur(); };
+  document.querySelector('main').addEventListener('submit', blurSearchInput, true);
+  document.querySelector('main').addEventListener('touchmove', blurSearchInput, { passive: true });
+  document.addEventListener('pointerdown', (e) => { if (!e.target?.closest?.('.field-wrap, .menu-pop')) blurSearchInput(); }, true);
 
   // 列表行本身可获得焦点：回车/空格与点击等价，键盘和遥控器都能播放。
   document.querySelector('main').addEventListener('keydown', (e) => {
