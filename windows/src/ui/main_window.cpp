@@ -366,8 +366,16 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           next_scan_poll_ms_ = now + 800;
           load_library(search_query_, local_dir_filter_);
         }
+        bool cover_anim = false;
+        if (overlay_ == OverlayMode::Lyrics) {
+          float target_s = (player_.is_playing() || player_.is_buffering()) ? 1.0f : 0.94f;
+          float diff = target_s - np_cover_scale_;
+          if (diff > 0.0013f || diff < -0.0013f) { np_cover_scale_ += diff * 0.22f; cover_anim = true; }
+          else if (diff != 0.0f) { np_cover_scale_ = target_s; cover_anim = true; }
+        }
+        np_cover_anim_ = cover_anim;
         bool show_boot = boot_connecting_ && now - boot_started_ms_ >= 2000;
-        bool need_anim = show_boot || (tab_bar_active(now) && ((scan_bar_delay_ms_ > 0 && now >= scan_bar_delay_ms_) || now < scan_bar_hide_ms_ || (tab_loading_since_ms_ > 0 && now - tab_loading_since_ms_ >= 5000)));
+        bool need_anim = cover_anim || show_boot || (tab_bar_active(now) && ((scan_bar_delay_ms_ > 0 && now >= scan_bar_delay_ms_) || now < scan_bar_hide_ms_ || (tab_loading_since_ms_ > 0 && now - tab_loading_since_ms_ >= 5000)));
         if (need_anim) {
           invalidate(false);
         } else if (!local_scanning_ && !boot_connecting_ && tab_loading_since_ms_ == 0 && scan_bar_delay_ms_ == 0 && now >= scan_bar_hide_ms_) {
@@ -1099,7 +1107,10 @@ void MainWindow::on_paint() {
   // 主体内容：播放/歌词覆盖层（宽屏左大封面+右歌词；窄屏点击封面↔歌词切换）或虚拟化曲目列表
   slow_cancel_rc_ = {};
   dl_cancel_rc_ = {};
-  if (overlay_ == OverlayMode::Lyrics) {
+  if (overlay_ != OverlayMode::Lyrics) {
+    np_cover_scale_ = (player_.is_playing() || player_.is_buffering()) ? 1.0f : 0.94f;
+    np_cover_anim_ = false;
+  } else {
     D2D1_RECT_F rc = list_.bounds();
     float rc_w = rc.right - rc.left;
     float rc_h = rc.bottom - rc.top;
@@ -1111,6 +1122,10 @@ void MainWindow::on_paint() {
       float cx = area.left + (aw - side) * 0.5f;
       float cy = area.top + std::max(12.0f, (ah - side - 56.0f) * 0.5f);
       D2D1_RECT_F cov_rc{cx, cy, cx + side, cy + side};
+      float target_s = (player_.is_playing() || player_.is_buffering()) ? 1.0f : 0.94f;
+      if (!np_cover_anim_ && target_s != np_cover_scale_) { np_cover_anim_ = true; SetTimer(hwnd_, kTimerRescan, 16, nullptr); }
+      float inset = side * (1.0f - np_cover_scale_) * 0.5f;
+      D2D1_RECT_F draw_rc{cov_rc.left + inset, cov_rc.top + inset, cov_rc.right - inset, cov_rc.bottom - inset};
       ID2D1Bitmap* bmp = nullptr;
       if (cur_tr) {
         std::string pic_key = !player_.active_cover().empty()
@@ -1119,9 +1134,9 @@ void MainWindow::on_paint() {
         bmp = img_cache_.get_or_request(pic_key, cur_tr->kind == "library", true);
       }
       if (bmp) {
-        dc->DrawBitmap(bmp, cov_rc);
+        dc->DrawBitmap(bmp, draw_rc);
       } else {
-        draw_cover_placeholder(dc, brush, dock_.icons(), cov_rc, 18.0f, cur_tr ? cur_tr->kind : "", theme_, true);
+        draw_cover_placeholder(dc, brush, dock_.icons(), draw_rc, 18.0f * np_cover_scale_, cur_tr ? cur_tr->kind : "", theme_, true);
       }
       std::wstring t_title = cur_tr ? utf8_to_wide(cur_tr->title) : L"未在播放";
       std::wstring t_sub = cur_tr ? (utf8_to_wide(cur_tr->artist) + (player_.is_proxied() ? L" · 代理" : L"")) : L"选择曲目、播客或电台开始聆听";

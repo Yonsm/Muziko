@@ -217,6 +217,8 @@ class MainWindow {
   ServiceSummary summary_;
   bool boot_connecting_ = false;
   bool boot_bar_timer_active_ = false;
+  bool np_cover_anim_ = false;
+  float np_cover_scale_ = 0.94f;
   uint64_t boot_started_ms_ = 0;
   int64_t launched_at_unix_ = 0;
   std::string toast_msg_;
