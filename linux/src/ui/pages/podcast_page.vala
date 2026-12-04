@@ -25,6 +25,7 @@ namespace Muziko {
         private GenericArray<PodcastBoard> boards = new GenericArray<PodcastBoard> ();
         private GenericArray<PodcastFeed> feeds = new GenericArray<PodcastFeed> ();
         private string active_genre = "";
+        private string loading_feed_url = "";
         private bool loaded = false;
         private uint req_seq = 0;
         private int col_count = 1;
@@ -40,8 +41,11 @@ namespace Muziko {
 
         public void cancel_loading () {
             req_seq++;
+            bool was_feed = loading_feed_url.length > 0;
+            loading_feed_url = "";
             loading_changed (false);
             if (feeds.length == 0) show_empty ("已取消加载");
+            else if (was_feed) render_feeds ();
         }
 
         public override void dispose () {
@@ -445,13 +449,22 @@ namespace Muziko {
                 info.add_controller (click);
                 row.append (info);
 
-                var play_btn = new Gtk.Button.from_icon_name ("mz-play-symbolic");
-                play_btn.add_css_class ("mz-icon-btn");
-                play_btn.valign = Gtk.Align.CENTER;
-                play_btn.tooltip_text = "播放播客";
-                var feed_play = f;
-                play_btn.clicked.connect (() => open_feed (feed_play, false));
-                row.append (play_btn);
+                if (f.url.length > 0 && loading_feed_url == f.url) {
+                    var sp = new Gtk.Spinner ();
+                    sp.spinning = true;
+                    sp.set_size_request (34, 34);
+                    sp.valign = Gtk.Align.CENTER;
+                    sp.add_css_class ("mz-accent-spinner");
+                    row.append (sp);
+                } else {
+                    var play_btn = new Gtk.Button.from_icon_name ("mz-play-symbolic");
+                    play_btn.add_css_class ("mz-icon-btn");
+                    play_btn.valign = Gtk.Align.CENTER;
+                    play_btn.tooltip_text = "播放播客";
+                    var feed_play = f;
+                    play_btn.clicked.connect (() => open_feed (feed_play, false));
+                    row.append (play_btn);
+                }
 
                 var feed_menu = f;
                 var rclick = new Gtk.GestureClick ();
@@ -507,6 +520,8 @@ namespace Muziko {
         private void load_feed (PodcastFeed feed, bool open_queue = true) {
             req_seq++;
             uint seq = req_seq;
+            loading_feed_url = feed.url;
+            render_feeds ();
             loading_changed (true);
 
             new Thread<void> ("muziko-pod-ep", () => {
@@ -514,6 +529,7 @@ namespace Muziko {
                     var list = client.fetch_podcast_episodes (feed);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_feed_url = "";
                         loading_changed (false);
                         if (list.length == 0) {
                             for (uint i = 0; i < feeds.length; i++) if (feeds[i].url == feed.url) { feeds.remove_index (i); break; }
@@ -521,6 +537,7 @@ namespace Muziko {
                             render_feeds ();
                             return Source.REMOVE;
                         }
+                        render_feeds ();
                         controller.play_list (list, pick_resume_index (list));
                         if (open_queue) open_queue_requested ();
                         return Source.REMOVE;
@@ -529,7 +546,9 @@ namespace Muziko {
                     var err = e.message;
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_feed_url = "";
                         loading_changed (false);
+                        render_feeds ();
                         controller.toast_requested (@"节目加载失败：$err", true);
                         return Source.REMOVE;
                     });
