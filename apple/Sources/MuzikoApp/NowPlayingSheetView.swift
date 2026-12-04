@@ -281,6 +281,8 @@ public struct NowPlayingSheetView: View {
         )
         .shadow(color: pal.dockShadow, radius: 22, y: 10)
         .shadow(color: pal.accent.opacity(pal.theme.isDark ? 0.16 : 0.08), radius: 32, y: 6)
+        .scaleEffect(player.isPlayingOrLoading ? 1.0 : 0.94)
+        .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.36), value: player.isPlayingOrLoading)
     }
 
     private var artworkFallback: some View {
