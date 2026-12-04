@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/me/muziko/linux">
+    <file>themes/base.css</file>
+    <file>themes/porcelain.css</file>
+    <file>themes/mint.css</file>
+    <file>themes/paper.css</file>
+    <file>themes/obsidian.css</file>
+    <file>themes/forest.css</file>
+    <file>icons/scalable/actions/mz-music-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-globe-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-podcast-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-radio-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-heart-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-heart-fill-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-play-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-pause-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-prev-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-next-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-repeat-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-repeat-1-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-shuffle-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-order-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-speed-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-sleep-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-lyric-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-queue-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-vol-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-vol-mute-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-playlist-add-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-plus-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-grip-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-download-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-trash-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-close-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-filter-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-chev-l-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-chev-r-symbolic.svg</file>
+  </gresource>
+</gresources>

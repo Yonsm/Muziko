@@ -1,0 +1,24 @@
+/* 翠微 mint */
+@define-color mz_bg #f0f7f3;
+@define-color mz_card #ffffff;
+@define-color mz_card_hover #e6f3ec;
+@define-color mz_glass rgba(255, 255, 255, 0.92);
+@define-color mz_sheet_top #ffffff;
+@define-color mz_sheet_bottom #f0f7f3;
+@define-color mz_line rgba(16, 32, 24, 0.08);
+@define-color mz_line_strong rgba(16, 32, 24, 0.12);
+@define-color mz_divider rgba(16, 32, 24, 0.055);
+@define-color mz_text #102018;
+@define-color mz_text_2 #476053;
+@define-color mz_text_3 #5d7869;
+@define-color mz_accent #18b86a;
+@define-color mz_accent_fg #ffffff;
+@define-color mz_accent_soft rgba(24, 184, 106, 0.10);
+@define-color mz_danger #dc2626;
+@define-color mz_tab_lens rgba(24, 184, 106, 0.11);
+@define-color mz_track rgba(16, 32, 24, 0.12);
+@define-color mz_art_a #e6f3ec;
+@define-color mz_art_b #d6ece0;
+@define-color mz_chip_active_bg #102018;
+@define-color mz_chip_active_fg #ffffff;
+@define-color mz_shadow rgba(16, 32, 24, 0.14);

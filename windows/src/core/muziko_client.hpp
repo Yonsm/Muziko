@@ -1,0 +1,63 @@
+#pragma once
+
+#include "core/models.hpp"
+
+#include <string>
+#include <vector>
+
+namespace muziko {
+
+class MuzikoClient {
+ public:
+  bool set_remote(const std::string& url, std::string& err);
+  bool fetch_health(ServiceSummary& out, std::string& err);
+  bool fetch_local(const std::string& q, const std::string& dir,
+                   int offset, int limit, bool with_dirs,
+                   LocalLibraryPage& out, std::string& err);
+  bool search_online(const std::string& source, const std::string& q, int limit,
+                     std::vector<TrackItem>& out, std::string& err);
+  bool fetch_boards_with_first(int limit, BoardsResult& out, std::string& err);
+  bool fetch_board_tracks(const std::string& id, int limit, int offset,
+                          std::vector<TrackItem>& out, bool& has_more_out, std::string& err);
+  bool fetch_radios(std::vector<TrackItem>& out, std::string& err);
+  bool fetch_radio_boards(const std::string& id, int limit, const std::string& country,
+                          RadioBoardsResult& out, std::string& err);
+  bool fetch_podcasts(std::vector<PodcastFeed>& out, std::string& err);
+  bool fetch_podcast_boards(const std::string& genre, int limit, const std::string& country,
+                            PodcastBoardsResult& out, std::string& err);
+  bool fetch_podcast_episodes(const std::string& id, const std::string& url,
+                              PodcastFeed& feed_out,
+                              std::vector<TrackItem>& episodes_out,
+                              std::string& err);
+  bool resolve_podcast_input(const std::string& input, int limit, const std::string& country,
+                             PodcastResolveResult& out, std::string& err);
+  bool resolve_radio_input(const std::string& input, int limit, const std::string& country,
+                           RadioResolveResult& out, std::string& err);
+
+  bool resolve_playback_uri(const TrackItem& track, AudioQuality quality,
+                            std::string& uri_out, std::string& err,
+                            bool fresh = false, bool proxy = false,
+                            const TrackItem* next = nullptr);
+  bool fetch_lyric(const TrackItem& track, std::vector<LyricLine>& lines_out, std::string& err);
+  bool fetch_pic(const TrackItem& track, std::string& pic_url_out, std::string& err);
+  bool fetch_local_pic_bytes(const std::string& file, std::vector<uint8_t>& bytes_out,
+                             std::string& err);
+
+  bool fetch_vips(std::vector<VIPStatus>& out, std::string& err);
+  bool save_vip(const std::string& platform, const std::string& cookie,
+                const std::string& nickname, std::vector<VIPStatus>& out,
+                std::string& err);
+  bool delete_vip(const std::string& platform, std::vector<VIPStatus>& out,
+                  std::string& err);
+  bool start_vip_qr(const std::string& platform, VIPQRStart& out, std::string& err);
+  bool poll_vip_qr(const std::string& platform, const std::string& id,
+                   VIPQRPoll& out, std::string& err);
+
+  std::vector<bool> check_downloaded(const std::vector<TrackItem>& tracks);
+  bool download_track(const TrackItem& track, AudioQuality quality,
+                      std::string& saved_path_out, std::string& err);
+  bool rescan(std::string& err);
+  bool delete_local_track(const std::string& file, std::string& err);
+};
+
+}  // namespace muziko

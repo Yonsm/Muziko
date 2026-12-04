@@ -1,0 +1,9 @@
+#ifndef MUZIKO_CONFIG_H
+#define MUZIKO_CONFIG_H
+
+/* configure_data 的 set_quoted 已带引号，此处不再重复包裹。 */
+#define MUZIKO_APP_ID @APP_ID@
+#define MUZIKO_APP_VERSION @APP_VERSION@
+#define MUZIKO_APP_BUILD_TIME @APP_BUILD_TIME@
+
+#endif

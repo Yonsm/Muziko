@@ -1,0 +1,442 @@
+namespace Muziko {
+
+    /**
+     * 统一曲目行组件：
+     * - 右侧统一为单颗无状态 +（自建歌单保留 ✕），收藏收口到播放条与正在播放页
+     */
+    public class TrackRow : Gtk.Box {
+        public string track_key { get; private set; }
+        private CoverImage cover;
+        private bool is_active_row = false;
+
+        public signal void play_requested ();
+        public signal void remove_playlist_requested (string track_key);
+
+        public TrackRow (
+            TrackItem track,
+            bool is_playing,
+            bool is_fav,
+            string badge,
+            PlaybackController controller,
+            bool show_remove_playlist = false,
+            bool allow_download = false,
+            int display_index = -1
+        ) {
+            Object (orientation: Gtk.Orientation.HORIZONTAL, spacing: 12);
+            this.track_key = track.canonical_key ();
+            this.is_active_row = is_playing;
+            add_css_class ("mz-row");
+            if (is_playing) add_css_class ("playing");
+            hexpand = true;
+
+            cover = new CoverImage (track.pic, 46, false, track.kind);
+            append (cover);
+
+            var info = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
+            info.hexpand = true;
+            info.valign = Gtk.Align.CENTER;
+
+            var title_lbl = new Gtk.Label (track.title);
+            title_lbl.xalign = 0.0f;
+            title_lbl.ellipsize = Pango.EllipsizeMode.END;
+            title_lbl.add_css_class ("mz-row-title");
+
+            var sub_lbl = new Gtk.Label (track.subtitle ());
+            sub_lbl.xalign = 0.0f;
+            sub_lbl.ellipsize = Pango.EllipsizeMode.END;
+            sub_lbl.add_css_class ("mz-row-sub");
+
+            info.append (title_lbl);
+            info.append (sub_lbl);
+            append (info);
+
+            if (track.vip_tag.length > 0) {
+                bool unlocked = controller.is_vip_playable (track);
+                var vip = new Gtk.Label (track.vip_tag);
+                vip.valign = Gtk.Align.CENTER;
+                vip.add_css_class (unlocked ? "mz-vip-on" : "mz-vip-off");
+                vip.tooltip_text = unlocked ? "会员已解锁，可播放" : "需对应平台会员或数字专辑，当前可能无法播放";
+                append (vip);
+            }
+
+            if (badge.length > 0) {
+                var tag = new Gtk.Label (badge);
+                tag.valign = Gtk.Align.CENTER;
+                tag.add_css_class ("mz-tag");
+                append (tag);
+            }
+
+            var actions = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
+            actions.valign = Gtk.Align.CENTER;
+
+            var queue_btn = new Gtk.Button.from_icon_name ("mz-plus-symbolic");
+            queue_btn.add_css_class ("mz-icon-btn");
+            queue_btn.tooltip_text = "下一首播放";
+            var track_for_queue = track.copy ();
+            queue_btn.clicked.connect (() => controller.enqueue_next (track_for_queue));
+            actions.append (queue_btn);
+
+            if (show_remove_playlist) {
+                var rm_btn = new Gtk.Button.from_icon_name ("mz-close-symbolic");
+                rm_btn.add_css_class ("mz-icon-btn");
+                rm_btn.tooltip_text = "移出歌单";
+                var rm_key = track.canonical_key ();
+                rm_btn.clicked.connect (() => {
+                    remove_playlist_requested (rm_key);
+                });
+                actions.append (rm_btn);
+            }
+
+            append (actions);
+
+            // 左键点击曲目信息：正在播放时进入播放页，暂停态直接恢复播放，否则播放
+            var row_key = track.canonical_key ();
+            var left_click = new Gtk.GestureClick ();
+            left_click.button = Gdk.BUTTON_PRIMARY;
+            left_click.pressed.connect (() => set_state_flags (Gtk.StateFlags.ACTIVE, false));
+            left_click.stopped.connect (() => unset_state_flags (Gtk.StateFlags.ACTIVE));
+            left_click.released.connect (() => {
+                var cur = controller.current_track ();
+                if (cur != null && cur.canonical_key () == row_key) {
+                    if (controller.is_playing || controller.is_buffering) {
+                        controller.open_now_playing_requested ();
+                    } else {
+                        controller.play ();
+                    }
+                } else {
+                    play_requested ();
+                }
+            });
+            info.add_controller (left_click);
+
+            var track_for_menu = track.copy ();
+            var right_click = new Gtk.GestureClick ();
+            right_click.button = Gdk.BUTTON_SECONDARY;
+            right_click.pressed.connect ((n_press, x, y) => {
+                show_track_menu (this, x, y, track_for_menu, controller, () => play_requested (), show_remove_playlist ? () => remove_playlist_requested (track_for_menu.canonical_key ()) : null);
+            });
+            add_controller (right_click);
+        }
+
+        private static HashTable<string, string>? flag_cache = null;
+
+        public static string? region_flag_if_renderable (string code, Gtk.Widget ref_widget) {
+            var c = code.strip ().up ();
+            if (c.length != 2) return null;
+            unichar c0 = c[0], c1 = c[1];
+            if (c0 < 'A' || c0 > 'Z' || c1 < 'A' || c1 > 'Z') return null;
+            if (flag_cache == null) flag_cache = new HashTable<string, string> (str_hash, str_equal);
+            if (flag_cache.contains (c)) {
+                var cached = flag_cache.lookup (c);
+                return cached.length > 0 ? cached : null;
+            }
+            var sb = new StringBuilder ();
+            sb.append_unichar ((unichar) (0x1F1E6 + (c0 - 'A')));
+            sb.append_unichar ((unichar) (0x1F1E6 + (c1 - 'A')));
+            string flag = sb.str;
+            bool ok = false;
+            var surf = new Cairo.ImageSurface (Cairo.Format.ARGB32, 16, 16);
+            var cr = new Cairo.Context (surf);
+            var layout = ref_widget.create_pango_layout (flag);
+            layout.set_font_description (Pango.FontDescription.from_string ("Sans 11"));
+            Pango.cairo_show_layout (cr, layout);
+            surf.flush ();
+            unowned uint8[] data = surf.get_data ();
+            int colored = 0;
+            for (int i = 0; i + 3 < data.length; i += 4) {
+                uint8 b = data[i], g = data[i + 1], r = data[i + 2], a = data[i + 3];
+                if (a > 20 && ((r > g ? r - g : g - r) > 15 || (g > b ? g - b : b - g) > 15)) {
+                    if (++colored >= 4) { ok = true; break; }
+                }
+            }
+            flag_cache.insert (c, ok ? flag : "");
+            return ok ? flag : null;
+        }
+
+        public static Gtk.Button make_menu_btn (string label, bool danger = false, string? icon_name = null, string? flag_code = null) {
+            var b = new Gtk.Button ();
+            b.add_css_class ("flat");
+            b.halign = Gtk.Align.FILL;
+            if (danger) b.add_css_class ("destructive-action");
+            if (icon_name != null || flag_code != null) {
+                var box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+                if (flag_code != null) {
+                    string? flag = region_flag_if_renderable (flag_code, b);
+                    if (flag != null) {
+                        var fl = new Gtk.Label (flag);
+                        fl.width_request = 18;
+                        box.append (fl);
+                    } else {
+                        var img = new Gtk.Image.from_icon_name ("mz-globe-symbolic");
+                        img.pixel_size = 14;
+                        img.width_request = 18;
+                        box.append (img);
+                    }
+                } else {
+                    var img = new Gtk.Image.from_icon_name (icon_name);
+                    img.pixel_size = 14;
+                    img.width_request = 18;
+                    box.append (img);
+                }
+                var lbl = new Gtk.Label (label);
+                lbl.xalign = 0.0f;
+                lbl.hexpand = true;
+                box.append (lbl);
+                b.child = box;
+            } else {
+                var lbl = new Gtk.Label (label);
+                lbl.xalign = 0.0f;
+                b.child = lbl;
+            }
+            return b;
+        }
+
+        public delegate void MenuCallback ();
+        public static void show_track_menu (
+            Gtk.Widget anchor,
+            double x,
+            double y,
+            TrackItem track,
+            PlaybackController controller,
+            owned MenuCallback on_play,
+            owned MenuCallback? on_remove_pl = null,
+            owned MenuCallback? on_remove_queue = null,
+            owned MenuCallback? on_add_playlist = null
+        ) {
+            var pop = new Gtk.Popover ();
+            pop.has_arrow = false;
+            pop.set_parent (anchor);
+            pop.pointing_to = { (int) x, (int) y, 1, 1 };
+            pop.closed.connect (() => pop.unparent ());
+            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
+            box.margin_top = 6; box.margin_bottom = 6; box.margin_start = 6; box.margin_end = 6;
+            var parent_win = anchor.get_root () as Gtk.Window;
+
+            var b_play = make_menu_btn ("立即播放", false, "mz-play-symbolic");
+            b_play.clicked.connect (() => { pop.popdown (); on_play (); });
+            box.append (b_play);
+            if (on_remove_queue == null && track.kind != "radio") {
+                var b_next = make_menu_btn ("下一首播", false, "mz-plus-symbolic");
+                b_next.clicked.connect (() => { pop.popdown (); controller.enqueue_next (track.copy ()); });
+                box.append (b_next);
+            }
+            bool fav = controller.is_track_favorite (track);
+            string fav_label = track.kind == "radio" ? "收藏电台" : "加入收藏";
+            var b_fav = make_menu_btn (fav ? "取消收藏" : fav_label, false, fav ? "mz-heart-fill-symbolic" : "mz-heart-symbolic");
+            b_fav.clicked.connect (() => { pop.popdown (); controller.toggle_favorite (track.copy ()); });
+            box.append (b_fav);
+            if (track.kind != "radio" && (on_add_playlist != null || parent_win != null)) {
+                var b_pl = make_menu_btn ("加入歌单", false, "mz-playlist-add-symbolic");
+                b_pl.clicked.connect (() => {
+                    pop.popdown ();
+                    if (on_add_playlist != null) on_add_playlist ();
+                    else PlaylistDialog.show_add_track (parent_win, controller, track.copy ());
+                });
+                box.append (b_pl);
+            }
+            if (controller.library_enabled && track.is_downloadable ()) {
+                var b_dl = make_menu_btn ("下载歌曲", false, "mz-download-symbolic");
+                b_dl.clicked.connect (() => {
+                    pop.popdown ();
+                    var dl_list = new GenericArray<TrackItem> ();
+                    dl_list.add (track.copy ());
+                    controller.download_tracks_requested (dl_list);
+                });
+                box.append (b_dl);
+            }
+            box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+            var b_copy = make_menu_btn ("复制信息", false, "edit-copy-symbolic");
+            b_copy.clicked.connect (() => {
+                pop.popdown ();
+                copy_text (anchor, track.artist.length > 0 ? @"$(track.title) - $(track.artist)" : track.title, controller);
+            });
+            box.append (b_copy);
+            var b_info = make_menu_btn ("曲目详情", false, "dialog-information-symbolic");
+            b_info.clicked.connect (() => { pop.popdown (); show_track_info_dialog (parent_win, track, controller); });
+            box.append (b_info);
+            if (on_remove_queue != null) {
+                box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+                var b_rm = make_menu_btn ("移出队列", true, "mz-trash-symbolic");
+                b_rm.clicked.connect (() => { pop.popdown (); on_remove_queue (); });
+                box.append (b_rm);
+            } else if (on_remove_pl != null) {
+                box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+                var b_rm = make_menu_btn ("移出歌单", true, "mz-trash-symbolic");
+                b_rm.clicked.connect (() => { pop.popdown (); on_remove_pl (); });
+                box.append (b_rm);
+            } else if (controller.library_enabled && track.kind == "library" && track.local_file ().length > 0) {
+                box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+                var b_del = make_menu_btn ("从曲库删除", true, "mz-trash-symbolic");
+                b_del.clicked.connect (() => { pop.popdown (); controller.delete_local_requested (track.copy ()); });
+                box.append (b_del);
+            }
+            pop.child = box;
+            pop.popup ();
+        }
+
+        public static void copy_text (Gtk.Widget anchor, string text, PlaybackController controller) {
+            if (text.length == 0) return;
+            anchor.get_clipboard ().set_text (text);
+            controller.toast_requested ("已复制", false);
+        }
+
+        private static void append_info_row (
+            Gtk.Box list,
+            Gtk.Window dlg,
+            StringBuilder all_lines,
+            PlaybackController controller,
+            string label,
+            string value,
+            bool copyable = false
+        ) {
+            if (value.length == 0) return;
+            if (all_lines.len > 0) {
+                all_lines.append ("\n");
+                list.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+            }
+            all_lines.append (@"$label: $value");
+
+            var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+            row.margin_top = 4; row.margin_bottom = 4;
+
+            var k = new Gtk.Label (label);
+            k.add_css_class ("mz-muted");
+            k.xalign = 0.0f;
+
+            var v = new Gtk.Label (value);
+            v.xalign = 1.0f;
+            v.hexpand = true;
+            v.ellipsize = Pango.EllipsizeMode.MIDDLE;
+            v.tooltip_text = copyable ? @"点击复制：$value" : value;
+
+            row.append (k);
+            row.append (v);
+            if (copyable) {
+                v.cursor = new Gdk.Cursor.from_name ("pointer", null);
+                var click = new Gtk.GestureClick ();
+                string copy_val = value;
+                click.released.connect (() => copy_text (dlg, copy_val, controller));
+                v.add_controller (click);
+            }
+            list.append (row);
+        }
+
+        public static void show_track_info_dialog (Gtk.Window? parent, TrackItem track, PlaybackController controller) {
+            var dlg = new Gtk.Window ();
+            dlg.title = "曲目详情";
+            dlg.modal = true;
+            if (parent != null) dlg.transient_for = parent;
+            clamp_dialog_size (dlg, parent, 500, 480);
+            dlg.add_css_class ("muziko-window");
+
+            var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
+            root.margin_top = 18; root.margin_bottom = 18; root.margin_start = 18; root.margin_end = 18;
+
+            var list = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
+            list.add_css_class ("mz-card");
+            list.valign = Gtk.Align.START;
+            var all_lines = new StringBuilder ();
+
+            append_info_row (list, dlg, all_lines, controller, "曲目标题", track.title, true);
+            append_info_row (list, dlg, all_lines, controller, "歌手频道", track.artist, true);
+            append_info_row (list, dlg, all_lines, controller, "所属专辑", track.album, true);
+            string kind_lbl = track.kind == "library" ? "曲库" : (track.kind == "online" ? "发现" : (track.kind == "podcast" ? "播客" : (track.kind == "radio" ? "电台" : track.kind)));
+            string src_lbl = track.source.length > 0 ? @"$kind_lbl · $(track.source_badge ()) ($(track.source))" : kind_lbl;
+            append_info_row (list, dlg, all_lines, controller, "来源类型", src_lbl);
+            append_info_row (list, dlg, all_lines, controller, "曲目编号", track.rid, true);
+            append_info_row (list, dlg, all_lines, controller, "曲库目录", track.dir, true);
+            append_info_row (list, dlg, all_lines, controller, "会员标识", track.vip_tag);
+            var cur = controller.current_track ();
+            bool is_cur = cur != null && cur.canonical_key () == track.canonical_key ();
+            var tech_parts = new GenericArray<string> ();
+            if (is_cur && track.kind == "online") tech_parts.add (controller.config.audio_quality.label ());
+            if (track.codec.length > 0) tech_parts.add (track.codec.up ());
+            if (track.bitrate > 0) tech_parts.add (@"$(track.bitrate) kbps");
+            if (is_cur && controller.is_proxied) tech_parts.add ("代理");
+            if (tech_parts.length > 0) {
+                var sb = new StringBuilder ();
+                for (int i = 0; i < tech_parts.length; i++) {
+                    if (i > 0) sb.append (" · ");
+                    sb.append (tech_parts[i]);
+                }
+                append_info_row (list, dlg, all_lines, controller, "音频参数", sb.str);
+            }
+            append_info_row (list, dlg, all_lines, controller, "曲目时长", track.duration);
+            append_info_row (list, dlg, all_lines, controller, "发布时间", track.pub_date);
+            if (track.country.length > 0) append_info_row (list, dlg, all_lines, controller, "国家地区", track.country.up ());
+            append_info_row (list, dlg, all_lines, controller, "所属分类", track.category);
+            append_info_row (list, dlg, all_lines, controller, "曲目标签", track.tags);
+            append_info_row (list, dlg, all_lines, controller, "本地路径", track.local_file (), true);
+            append_info_row (list, dlg, all_lines, controller, "曲目地址", track.url, true);
+            if (track.direct_url != track.url) append_info_row (list, dlg, all_lines, controller, "直链地址", track.direct_url, true);
+            if (track.raw_url != track.url && track.raw_url != track.direct_url) append_info_row (list, dlg, all_lines, controller, "来源地址", track.raw_url, true);
+            append_info_row (list, dlg, all_lines, controller, "封面链接", track.pic, true);
+
+            var scroll = new Gtk.ScrolledWindow ();
+            scroll.vexpand = true;
+            scroll.hscrollbar_policy = Gtk.PolicyType.NEVER;
+            scroll.child = list;
+            root.append (scroll);
+
+            var foot = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            foot.halign = Gtk.Align.END;
+            var btn_copy_all = new Gtk.Button.with_label ("复制全部");
+            btn_copy_all.add_css_class ("mz-btn-soft");
+            btn_copy_all.clicked.connect (() => copy_text (dlg, all_lines.str, controller));
+            var btn_close = new Gtk.Button.with_label ("关闭");
+            btn_close.add_css_class ("mz-btn-soft");
+            btn_close.clicked.connect (() => dlg.close ());
+            foot.append (btn_copy_all);
+            foot.append (btn_close);
+            root.append (foot);
+
+            dlg.child = root;
+            dlg.present ();
+
+            if (is_cur && controller.is_proxied && track.kind == "online" && track.source.length > 0 && track.rid.length > 0) {
+                string src = track.source, rid = track.rid, qual = controller.config.audio_quality.to_raw ();
+                string u1 = track.url, u2 = track.direct_url, u3 = track.raw_url;
+                new Thread<void> ("muziko-origin-url", () => {
+                    string origin = "";
+                    try {
+                        var args = new Json.Object ();
+                        args.set_string_member ("kind", "online");
+                        args.set_string_member ("source", src);
+                        args.set_string_member ("rid", rid);
+                        args.set_string_member ("quality", qual);
+                        var obj = EmbeddedService.shared ().invoke ("url", args);
+                        if (obj != null && obj.has_member ("url")) origin = obj.get_string_member ("url") ?? "";
+                    } catch (Error e) {}
+                    if (origin.length > 0) Idle.add (() => {
+                        if (dlg.visible && origin != u1 && origin != u2 && origin != u3) {
+                            append_info_row (list, dlg, all_lines, controller, "原始地址", origin, true);
+                        }
+                        return Source.REMOVE;
+                    });
+                });
+            }
+        }
+
+        /** 原地更新播放高亮，避免切歌时整页重建 Gtk.Grid。 */
+        public void update_playing_state (bool active) {
+            if (active != is_active_row) {
+                is_active_row = active;
+                if (active) add_css_class ("playing");
+                else remove_css_class ("playing");
+            }
+        }
+
+        /** 批量原地同步当前页所有已渲染行的播放态（各页面复用）。 */
+        public static void sync_rows (GenericArray<TrackRow> rows, PlaybackController controller) {
+            if (rows.length == 0) return;
+            var cur = controller.current_track ();
+            var cur_key = cur != null ? cur.canonical_key () : "";
+            for (int i = 0; i < rows.length; i++) {
+                var r = rows[i];
+                bool active = cur_key.length > 0 && r.track_key == cur_key;
+                r.update_playing_state (active);
+                if (active && controller.active_cover.length > 0) r.cover.set_cover_url (controller.active_cover);
+            }
+        }
+    }
+}

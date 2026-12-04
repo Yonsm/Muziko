@@ -1,0 +1,384 @@
+namespace Muziko {
+
+    /**
+     * 曲库页：统一使用「全部合集」筛选，支持后台自动扫描、选择音乐目录、重扫与分页加载。
+     */
+    public class LibraryPage : Gtk.Box {
+        private const int PAGE_SIZE = 100;
+        private int local_offset = 0;
+
+        private PlaybackController controller;
+        private MuzikoClient client;
+        private Gtk.DropDown dir_dropdown;
+        private Gtk.SearchEntry filter_entry;
+        private Gtk.Label lbl_meta;
+        private Gtk.Box list_box;
+        private Gtk.Grid? tracks_grid = null;
+        private Gtk.Button btn_load_more;
+
+        private GenericArray<string> dir_values = new GenericArray<string> ();
+        private GenericArray<TrackItem> tracks = new GenericArray<TrackItem> ();
+        private string active_dir = "";
+        private string active_query = "";
+        private int total_count = 0;
+        private int col_count = 1;
+        private uint req_seq = 0;
+        private uint scan_poll_id = 0;
+        private bool updating_dropdown = false;
+
+        public int total_tracks { get { return total_count; } }
+
+        public signal void library_count_changed (int count);
+        public signal void choose_directory_requested ();
+        public signal void sources_reloaded (ServiceSummary summary);
+        public signal void loading_changed (bool loading);
+        private bool remote_mode = false;
+        private bool is_scanning = false;
+        private bool alive = true;
+        private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
+
+        public void set_remote_mode (bool remote) { remote_mode = remote; }
+
+        public override void dispose () {
+            alive = false;
+            if (scan_poll_id > 0) { Source.remove (scan_poll_id); scan_poll_id = 0; }
+            base.dispose ();
+        }
+
+        public LibraryPage (PlaybackController ctrl) {
+            Object (orientation: Gtk.Orientation.VERTICAL, spacing: 14);
+            this.controller = ctrl;
+            this.client = new MuzikoClient ();
+
+            var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+            bar.add_css_class ("mz-search-bar");
+
+            dir_values.add ("");
+            dir_dropdown = new Gtk.DropDown.from_strings ({ "全部" });
+            dir_dropdown.visible = ConfigStore.has_local_dirs ();
+            dir_dropdown.sensitive = false;
+            dir_dropdown.notify["selected"].connect (() => {
+                if (updating_dropdown) return;
+                uint idx = dir_dropdown.selected;
+                if (idx < dir_values.length) {
+                    active_dir = dir_values[(int) idx];
+                    refresh (false);
+                }
+            });
+            bar.append (dir_dropdown);
+
+            filter_entry = new Gtk.SearchEntry ();
+            filter_entry.placeholder_text = "歌曲、歌手或音源";
+            filter_entry.hexpand = true;
+            filter_entry.add_css_class ("mz-search-entry");
+            filter_entry.activate.connect (() => {
+                active_query = filter_entry.text;
+                refresh (false);
+            });
+            filter_entry.search_changed.connect (() => {
+                if (filter_entry.text.length == 0 && active_query.length > 0) {
+                    active_query = "";
+                    refresh (false);
+                }
+            });
+            bar.append (filter_entry);
+
+            lbl_meta = new Gtk.Label ("");
+            lbl_meta.add_css_class ("mz-muted");
+            bar.append (lbl_meta);
+            append (bar);
+
+            var card = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
+            card.vexpand = true;
+            card.add_css_class ("mz-card");
+            list_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
+            card.append (list_box);
+            append (card);
+
+            btn_load_more = new Gtk.Button.with_label ("加载更多");
+            btn_load_more.add_css_class ("mz-btn-soft");
+            btn_load_more.halign = Gtk.Align.CENTER;
+            btn_load_more.visible = false;
+            btn_load_more.clicked.connect (load_more);
+            append (btn_load_more);
+
+            ctrl.track_changed.connect (sync_playing_rows);
+            ctrl.playback_state_changed.connect (sync_playing_rows);
+            ctrl.personal_updated.connect (render_tracks);
+        }
+
+        public void set_column_count (int cols) {
+            int clamped = cols.clamp (1, 3);
+            if (col_count == clamped) return;
+            col_count = clamped;
+            if (tracks.length > 0) render_tracks ();
+        }
+
+        public GenericArray<TrackItem> current_tracks () {
+            return tracks;
+        }
+
+        public void sync_scan_bar (bool on) {
+            if (!alive) return;
+            if (on) is_scanning = true;
+            loading_changed (on);
+        }
+
+        public void trigger_rescan () {
+            is_scanning = true;
+            sync_scan_bar (true);
+            if (tracks.length == 0) render_tracks ();
+            new Thread<void> ("muziko-rescan", () => {
+                try {
+                    client.rescan_local ();
+                    Idle.add (() => {
+                        if (!alive) return Source.REMOVE;
+                        refresh (true);
+                        return Source.REMOVE;
+                    });
+                } catch (ServiceError e) {
+                    var err = e.message;
+                    Idle.add (() => {
+                        if (!alive) return Source.REMOVE;
+                        is_scanning = false;
+                        sync_scan_bar (false);
+                        if (tracks.length == 0) render_tracks ();
+                        controller.toast_requested (@"重扫失败：$err", true);
+                        return Source.REMOVE;
+                    });
+                }
+            });
+        }
+
+        public void refresh (bool include_dirs) {
+            req_seq++;
+            btn_load_more.sensitive = true;
+            uint seq = req_seq;
+            var dir = active_dir;
+            var q = active_query;
+            if (scan_poll_id > 0) {
+                Source.remove (scan_poll_id);
+                scan_poll_id = 0;
+            }
+
+            new Thread<void> ("muziko-local", () => {
+                try {
+                    var page = client.fetch_local (dir, q, 0, PAGE_SIZE, include_dirs);
+                    Idle.add (() => {
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        if (page.health != null) {
+                            active_query = "";
+                            filter_entry.text = "";
+                            sources_reloaded (page.health);
+                            return Source.REMOVE;
+                        }
+                        tracks = page.tracks;
+                        local_offset = (int) page.tracks.length;
+                        total_count = page.total;
+                        lbl_meta.label = @"$(page.total) 首曲目";
+                        is_scanning = page.scanning;
+                        sync_scan_bar (page.scanning);
+                        if (include_dirs) rebuild_dir_dropdown (page);
+                        update_load_more ();
+                        render_tracks ();
+                        library_count_changed (total_count);
+
+                        if (page.scanning) {
+                            scan_poll_id = Timeout.add (800, () => {
+                                scan_poll_id = 0;
+                                if (!alive) return Source.REMOVE;
+                                refresh (true);
+                                return Source.REMOVE;
+                            });
+                        }
+                        return Source.REMOVE;
+                    });
+                } catch (ServiceError e) {
+                    var err = e.message;
+                    Idle.add (() => {
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        is_scanning = false;
+                        sync_scan_bar (false);
+                        lbl_meta.label = "—";
+                        show_empty (@"加载失败：$err");
+                        return Source.REMOVE;
+                    });
+                }
+            });
+        }
+
+        public void try_load_more () {
+            if (btn_load_more.visible && btn_load_more.sensitive) load_more ();
+        }
+
+        private void load_more () {
+            if (!btn_load_more.sensitive || local_offset >= total_count) return;
+            uint seq = req_seq;
+            var dir = active_dir;
+            var q = active_query;
+            int offset = local_offset;
+            btn_load_more.sensitive = false;
+            btn_load_more.label = "加载中...";
+
+            new Thread<void> ("muziko-local-more", () => {
+                try {
+                    var page = client.fetch_local (dir, q, offset, PAGE_SIZE, false);
+                    Idle.add (() => {
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        btn_load_more.sensitive = true;
+                        int start = (int) tracks.length;
+                        var seen = new GenericSet<string> (str_hash, str_equal);
+                        for (int i = 0; i < tracks.length; i++) seen.add (tracks[i].canonical_key ());
+                        for (int i = 0; i < page.tracks.length; i++) {
+                            var k = page.tracks[i].canonical_key ();
+                            if (!seen.contains (k)) {
+                                seen.add (k);
+                                tracks.add (page.tracks[i]);
+                            }
+                        }
+                        local_offset += (int) page.tracks.length;
+                        total_count = page.tracks.length == 0 ? local_offset : page.total;
+                        update_load_more ();
+                        if (tracks_grid != null && start > 0) append_track_rows (start);
+                        else render_tracks ();
+                        return Source.REMOVE;
+                    });
+                } catch (ServiceError e) {
+                    var err = e.message;
+                    Idle.add (() => {
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        btn_load_more.sensitive = true;
+                        update_load_more ();
+                        controller.toast_requested (@"加载失败：$err", true);
+                        return Source.REMOVE;
+                    });
+                }
+            });
+        }
+
+        private void rebuild_dir_dropdown (LocalLibraryPage page) {
+            updating_dropdown = true;
+            dir_values = new GenericArray<string> ();
+            var labels = new GenericArray<string> ();
+
+            dir_values.add ("");
+            labels.add (@"全部 ($(page.total))");
+            uint selected_idx = 0;
+
+            for (int i = 0; i < page.dirs.length; i++) {
+                var d = page.dirs[i];
+                dir_values.add (d);
+                int cnt = page.dir_counts.lookup (d);
+                labels.add (cnt > 0 ? @"$d ($cnt)" : d);
+                if (d == active_dir) selected_idx = (uint) (i + 1);
+            }
+
+            bool has_dirs = page.dirs.length > 0;
+            dir_dropdown.visible = has_dirs;
+            dir_dropdown.sensitive = has_dirs;
+            if (!page.scanning || has_dirs) ConfigStore.set_has_local_dirs (has_dirs);
+            string[] arr = new string[labels.length];
+            for (int i = 0; i < labels.length; i++) arr[i] = labels[i];
+            dir_dropdown.model = new Gtk.StringList (arr);
+            dir_dropdown.selected = selected_idx;
+            updating_dropdown = false;
+        }
+
+        private void update_load_more () {
+            int rem = total_count - local_offset;
+            btn_load_more.visible = rem > 0;
+            if (rem > 0) {
+                btn_load_more.label = @"加载更多（剩余 $rem 首）";
+            }
+        }
+
+        private void sync_playing_rows () {
+            if (alive) TrackRow.sync_rows (rendered_rows, controller);
+        }
+
+        private void append_track_rows (int start_idx) {
+            if (tracks_grid == null) return;
+            var cur = controller.current_track ();
+            var cur_key = cur != null ? cur.canonical_key () : "";
+            for (int i = start_idx; i < tracks.length; i++) {
+                var item = tracks[i];
+                var row = new TrackRow (
+                    item,
+                    cur_key.length > 0 && cur_key == item.canonical_key (),
+                    controller.user_store.is_favorite (item.canonical_key ()),
+                    "",
+                    controller,
+                    false,
+                    false,
+                    i + 1
+                );
+                int row_idx = i;
+                row.play_requested.connect (() => controller.play_list (tracks, row_idx));
+                rendered_rows.add (row);
+                tracks_grid.attach (row, i % col_count, i / col_count, 1, 1);
+            }
+        }
+
+        private void render_tracks () {
+            clear_box (list_box);
+            tracks_grid = null;
+            rendered_rows = new GenericArray<TrackRow> ();
+            if (tracks.length == 0) {
+                if (is_scanning) {
+                    show_empty ("正在扫描曲库...");
+                } else if (!remote_mode && active_query.length == 0 && filter_entry.text.length == 0 && active_dir.length == 0) {
+                    var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
+                    box.halign = Gtk.Align.CENTER;
+                    box.margin_top = 48; box.margin_bottom = 48;
+                    var lbl = new Gtk.Label ("暂无本地音频");
+                    lbl.add_css_class ("mz-muted");
+                    var btn = new Gtk.Button.with_label ("选择目录");
+                    btn.add_css_class ("mz-btn-primary");
+                    btn.halign = Gtk.Align.CENTER;
+                    btn.clicked.connect (() => choose_directory_requested ());
+                    box.append (lbl); box.append (btn);
+                    list_box.append (box);
+                } else {
+                    show_empty (remote_mode ? "远程曲库暂无音频" : "没有匹配的曲目");
+                }
+                return;
+            }
+            tracks_grid = new Gtk.Grid ();
+            tracks_grid.column_homogeneous = true;
+            tracks_grid.column_spacing = 14;
+            tracks_grid.row_spacing = 4;
+            append_track_rows (0);
+            list_box.append (tracks_grid);
+        }
+
+        private void show_empty (string msg) {
+            clear_box (list_box);
+            tracks_grid = null;
+            rendered_rows = new GenericArray<TrackRow> ();
+            var lbl = new Gtk.Label (msg);
+            lbl.add_css_class ("mz-muted");
+            lbl.margin_top = 48;
+            lbl.margin_bottom = 48;
+            list_box.append (lbl);
+        }
+
+        public void focus_search () { filter_entry.grab_focus (); }
+
+        public bool exit_search () {
+            if (active_query.length == 0 && filter_entry.text.length == 0) return false;
+            active_query = "";
+            filter_entry.text = "";
+            refresh (true);
+            return true;
+        }
+
+        private static void clear_box (Gtk.Box box) {
+            Gtk.Widget? child = box.get_first_child ();
+            while (child != null) {
+                var next = child.get_next_sibling ();
+                box.remove (child);
+                child = next;
+            }
+        }
+    }
+}
