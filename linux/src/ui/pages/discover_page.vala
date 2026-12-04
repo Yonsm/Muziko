@@ -119,12 +119,16 @@ namespace Muziko {
             render_source_bar ();
             show_empty ("正在加载榜单...");
             loaded = true;
+            req_seq++;
+            uint seq = req_seq;
+            loading_changed (true);
 
             new Thread<void> ("muziko-boards", () => {
                 try {
                     var res = client.fetch_boards_with_first ("", true, 30);
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
                         all_boards = res.boards;
                         if (active_source.length == 0 && res.first_board_id.length > 0 && res.boards.length > 0 && res.boards[0].id == res.first_board_id) {
                             in_search_mode = false;
@@ -143,7 +147,8 @@ namespace Muziko {
                 } catch (ServiceError e) {
                     var err = e.message;
                     Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
+                        if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_changed (false);
                         if (current_tracks.length == 0) loaded = false;
                         show_empty (@"榜单加载失败：$err");
                         return Source.REMOVE;
