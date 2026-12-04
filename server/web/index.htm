@@ -5043,7 +5043,7 @@
         showToast(tr('已重命名为：', 'Renamed to: ') + name);
       } else if (plModalState.mode === 'delete' && plModalState.playlist) {
         deleteLocalPlaylist(plModalState.playlist.id);
-        mineTabUserPicked = false; state.mineId = 'fav';
+        if (state.mineId === plModalState.playlist.id) { mineTabUserPicked = false; state.mineId = 'fav'; }
         loadFavoritesAndHistory(); closePlaylistModal();
         showToast(tr('已删除歌单', 'Playlist deleted'));
       } else if (plModalState.mode === 'add' && plModalState.item) {
@@ -5093,7 +5093,7 @@
     const addChip = (label, active, onClick) => {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'chip' + (active ? ' active' : ''); b.textContent = label; b.onclick = onClick;
-      bar.appendChild(b);
+      bar.appendChild(b); return b;
     };
     const pick = (id) => { mineTabUserPicked = true; state.mineId = id; saveMineTab(id); renderFavOrHist(); };
     const addBuiltin = (id, label, n) => addChip(label + (n ? ' (' + n + ')' : ''), state.mineId === id, () => pick(id));
@@ -5101,22 +5101,35 @@
     addBuiltin('fav', tr('音乐收藏', 'Music'), builtinPlaylistItems('fav').length);
     if (mineBuiltinEnabled('podcast') && podN > 0) addBuiltin('podcast', tr('播客收藏', 'Podcast'), podN);
     if (mineBuiltinEnabled('radio') && radioN > 0) addBuiltin('radio', tr('电台收藏', 'Radio'), radioN);
-    state.playlists.filter((pl) => !isBuiltinPlaylist(pl.id)).forEach((pl) => {
+    const customPls = state.playlists.filter((pl) => !isBuiltinPlaylist(pl.id));
+    const openPlMenu = (anchor, pl, idx) => {
+      const items = [['create', tr('新建歌单', 'New Playlist'), false, 'playlist-add'], ['rename', tr('重新命名', 'Rename'), false, 'edit']];
+      if (customPls.length > 1) {
+        items.push(null);
+        if (idx > 0) items.push(['prev', tr('向前移动', 'Move Left'), false, 'chev-l']);
+        if (idx < customPls.length - 1) items.push(['next', tr('向后移动', 'Move Right'), false, 'chev-r']);
+        if (customPls.length >= 5 && idx > 1) items.push(['first', tr('移到最前', 'Move to Front'), false, 'chev-l']);
+      }
+      items.push(null, ['delete', tr('删除歌单', 'Delete'), true, 'trash']);
+      openRegionPopover(anchor, items, '', (act) => {
+        if (act === 'prev' || act === 'next' || act === 'first') {
+          if (moveLocalPlaylist(pl.id, act === 'first' ? 0 : idx + (act === 'prev' ? -1 : 1))) renderMineTabs();
+        } else openPlaylistModal(act, pl);
+      });
+    };
+    customPls.forEach((pl, i) => {
       const n = (pl.items || []).length;
-      addChip(pl.name + (n ? ' (' + n + ')' : ''), state.mineId === pl.id, () => pick(pl.id));
+      const b = addChip(pl.name + (n ? ' (' + n + ')' : ''), state.mineId === pl.id, () => pick(pl.id));
+      b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); openPlMenu(b, pl, i); };
     });
-    const activePl = isBuiltinMineId(state.mineId) ? null : state.playlists.find((p) => p.id === state.mineId);
+    const activeIdx = isBuiltinMineId(state.mineId) ? -1 : customPls.findIndex((p) => p.id === state.mineId);
+    const activePl = activeIdx >= 0 ? customPls[activeIdx] : null;
     const plBtn = $('btnMinePlaylist');
     if (plBtn) {
       plBtn.title = activePl ? tr('歌单操作', 'Playlist actions') : tr('新建歌单', 'New Playlist');
       plBtn.onclick = (e) => {
         if (!activePl) { openPlaylistModal('create'); return; }
-        e.stopPropagation();
-        openRegionPopover(plBtn, [
-          ['create', tr('新建歌单', 'New Playlist'), false, 'playlist-add'],
-          ['rename', tr('重新命名', 'Rename'), false, 'edit'],
-          ['delete', tr('删除歌单', 'Delete'), true, 'trash'],
-        ], '', (act) => openPlaylistModal(act, activePl));
+        e.stopPropagation(); openPlMenu(plBtn, activePl, activeIdx);
       };
     }
     bar.scrollLeft = prevScroll;
@@ -5981,6 +5994,19 @@
     pl.name = name;
     pl.updatedAt = Math.floor(Date.now() / 1000);
     writePersonal(data, 'playlists');
+  }
+  function moveLocalPlaylist(id, to) {
+    if (isBuiltinPlaylist(id)) return false;
+    const data = readPersonal(), pos = []; let from = -1;
+    data.playlists.forEach((p, i) => { if (!isBuiltinPlaylist(p.id)) { if (p.id === id) from = pos.length; pos.push(i); } });
+    to = Math.max(0, Math.min(to, pos.length - 1));
+    if (from < 0 || to === from) return false;
+    const moved = data.playlists[pos[from]], step = to < from ? -1 : 1;
+    for (let k = from; k !== to; k += step) data.playlists[pos[k]] = data.playlists[pos[k + step]];
+    data.playlists[pos[to]] = moved;
+    writePersonal(data, 'playlists');
+    state.playlists = data.playlists;
+    return true;
   }
   function deleteLocalPlaylist(id) {
     if (isBuiltinPlaylist(id)) return;
