@@ -67,11 +67,13 @@ private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        guard isPlayingProvider?() ?? false else { return true }
-        if DeviceConfig.shared.showMenuBar {
-            Task { @MainActor in NSApp.setActivationPolicy(.accessory) }
+        guard NSApp.activationPolicy() != .accessory, !(isPlayingProvider?() ?? false) else {
+            if DeviceConfig.shared.showMenuBar && NSApp.activationPolicy() != .accessory {
+                Task { @MainActor in NSApp.setActivationPolicy(.accessory) }
+            }
+            return false
         }
-        return false
+        return true
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
