@@ -67,11 +67,13 @@ inline bool system_prefers_dark_mode() {
   return false;
 }
 
-/// 主题 id 与 Web/Android/Apple 一致：auto | porcelain | glass | paper | obsidian | slate。
+/// 主题 id 与 Web/Android/Apple 一致：auto | porcelain | obsidian | mint-auto | mint | forest | paper。
 inline ThemePalette resolve_theme(const std::string& name) {
   std::string effective = name;
   if (effective.empty() || effective == "auto") {
     effective = system_prefers_dark_mode() ? "obsidian" : "porcelain";
+  } else if (effective == "mint-auto") {
+    effective = system_prefers_dark_mode() ? "forest" : "mint";
   }
 
   auto finish = [](ThemePalette p) {
@@ -80,13 +82,13 @@ inline ThemePalette resolve_theme(const std::string& name) {
                                   (p.text_primary.b + p.accent.b) * 0.5f, 1.0f);
     return p;
   };
-  if (effective == "glass") {
+  if (effective == "mint") {
     return finish(ThemePalette{
-        "glass", false,
-        rgba(0xEEF2F8), rgba(0xFFFFFF, 0.94f), rgba(0xEEF2F9),
-        rgba(0xFFFFFF), rgba(0x0F172A, 0.08f),
-        rgba(0x111827), rgba(0x4B5563),
-        rgba(0x0071E3), rgba(0x0071E3, 0.10f), rgba(0xDC2626)});
+        "mint", false,
+        rgba(0xF0F7F3), rgba(0xFFFFFF, 0.94f), rgba(0xE6F3EC),
+        rgba(0xFFFFFF), rgba(0x102018, 0.08f),
+        rgba(0x102018), rgba(0x476053),
+        rgba(0x18B86A), rgba(0x18B86A, 0.10f), rgba(0xDC2626)});
   }
   if (effective == "paper") {
     return finish(ThemePalette{
@@ -104,13 +106,13 @@ inline ThemePalette resolve_theme(const std::string& name) {
         rgba(0xF5F5F7), rgba(0x9B9BA6),
         rgba(0xFA2D48), rgba(0xFA2D48, 0.16f), rgba(0xF87171)});
   }
-  if (effective == "slate") {
+  if (effective == "forest") {
     return finish(ThemePalette{
-        "slate", true,
-        rgba(0x0B1018), rgba(0x131B26), rgba(0x1C2737),
-        rgba(0x131B26), rgba(0xE2ECF8, 0.085f),
-        rgba(0xEEF4FB), rgba(0x8FA1B9),
-        rgba(0x5B9BFF), rgba(0x5B9BFF, 0.16f), rgba(0xF87171)});
+        "forest", true,
+        rgba(0x0A100D), rgba(0x121B16), rgba(0x1A2820),
+        rgba(0x121B16), rgba(0xE2F8EC, 0.085f),
+        rgba(0xEEF7F2), rgba(0x8FA99A),
+        rgba(0x1DB954), rgba(0x1DB954, 0.16f), rgba(0xF87171)});
   }
   // default: porcelain (瓷白，与 Web / macOS 主色调对齐)
   return finish(ThemePalette{

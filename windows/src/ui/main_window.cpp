@@ -27,10 +27,11 @@ constexpr WORD kCmdTrayQuit = 5004;
 
 constexpr WORD kCmdThemeAuto = 5100;
 constexpr WORD kCmdThemePorcelain = 5101;
-constexpr WORD kCmdThemeGlass = 5102;
+constexpr WORD kCmdThemeMint = 5102;
 constexpr WORD kCmdThemePaper = 5103;
 constexpr WORD kCmdThemeObsidian = 5104;
-constexpr WORD kCmdThemeSlate = 5105;
+constexpr WORD kCmdThemeForest = 5105;
+constexpr WORD kCmdThemeMintAuto = 5106;
 
 constexpr WORD kCmdQualStandard = 5150;
 constexpr WORD kCmdQualHigh = 5151;
@@ -1388,8 +1389,8 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
                                           (logged ? "（已登录）" : "（未登录）"));
         if (!summary_.read_only && (m.supports_qr || logged)) {
           HMENU sub = CreatePopupMenu();
-          if (m.supports_qr) AppendMenuW(sub, MF_STRING, static_cast<UINT_PTR>(kCmdVipBase + i), L"扫码登录");
           AppendMenuW(sub, MF_STRING, static_cast<UINT_PTR>(kCmdVipManualBase + i), L"输入凭据");
+          if (m.supports_qr) AppendMenuW(sub, MF_STRING, static_cast<UINT_PTR>(kCmdVipBase + i), L"扫码登录");
           if (logged) AppendMenuW(sub, MF_STRING, static_cast<UINT_PTR>(kCmdVipLogoutBase + i), L"退出");
           AppendMenuW(menu, MF_POPUP | (logged ? MF_CHECKED : 0), reinterpret_cast<UINT_PTR>(sub), label.c_str());
         } else {
@@ -2709,8 +2710,8 @@ void MainWindow::on_command(WORD id) {
     else invalidate();
   };
 
-  if (id >= kCmdThemeAuto && id <= kCmdThemeSlate) {
-    const char* names[] = {"auto", "porcelain", "glass", "paper", "obsidian", "slate"};
+  if (id >= kCmdThemeAuto && id <= kCmdThemeMintAuto) {
+    const char* names[] = {"auto", "porcelain", "mint", "paper", "obsidian", "forest", "mint-auto"};
     user_store_.theme = names[id - kCmdThemeAuto];
     user_store_.save();
     apply_theme();
@@ -2871,12 +2872,19 @@ void MainWindow::on_command(WORD id) {
       std::wstring cmd;
       auto act = dialogs::show_about(hwnd_, summary_, user_store_, up, &cmd);
       if (act == dialogs::AboutAction::Command) {
-        if (cmd == L"theme:auto") on_command(kCmdThemeAuto);
-        else if (cmd == L"theme:porcelain") on_command(kCmdThemePorcelain);
-        else if (cmd == L"theme:glass") on_command(kCmdThemeGlass);
+        auto cur_t = user_store_.theme;
+        bool cur_green = (cur_t == "mint" || cur_t == "forest" || cur_t == "mint-auto");
+        bool cur_paper = (cur_t == "paper");
+        int cur_mode = (cur_t == "porcelain" || cur_t == "mint") ? 0 : ((cur_t == "obsidian" || cur_t == "forest") ? 1 : 2);
+        auto apply_pair = [&](bool green, int mode) {
+          on_command(green ? (mode == 0 ? kCmdThemeMint : (mode == 1 ? kCmdThemeForest : kCmdThemeMintAuto)) : (mode == 0 ? kCmdThemePorcelain : (mode == 1 ? kCmdThemeObsidian : kCmdThemeAuto)));
+        };
+        if (cmd == L"theme:fam_red") apply_pair(false, cur_paper ? 2 : cur_mode);
+        else if (cmd == L"theme:fam_green") apply_pair(true, cur_paper ? 2 : cur_mode);
         else if (cmd == L"theme:paper") on_command(kCmdThemePaper);
-        else if (cmd == L"theme:obsidian") on_command(kCmdThemeObsidian);
-        else if (cmd == L"theme:slate") on_command(kCmdThemeSlate);
+        else if (cmd == L"theme:mode_light" && !cur_paper) apply_pair(cur_green, 0);
+        else if (cmd == L"theme:mode_dark" && !cur_paper) apply_pair(cur_green, 1);
+        else if (cmd == L"theme:mode_auto" && !cur_paper) apply_pair(cur_green, 2);
         else if (cmd == L"qual:standard") on_command(kCmdQualStandard);
         else if (cmd == L"qual:high") on_command(kCmdQualHigh);
         else if (cmd == L"qual:lossless") on_command(kCmdQualLossless);
