@@ -59,7 +59,7 @@ namespace Muziko {
             this.client = new MuzikoClient ();
 
             // 目录层工具栏
-            browse_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
+            browse_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
             var top_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             top_row.add_css_class ("mz-search-bar");
 

@@ -50,10 +50,10 @@ window.muziko-window {
 .mz-search-entry {
   background-color: @mz_card;
   border: 1px solid @mz_line;
-  border-radius: 16px;
+  border-radius: 14px;
   box-shadow: none;
   padding: 0 12px;
-  min-height: 44px;
+  min-height: 42px;
   color: @mz_text;
   font-size: 14px;
 }
@@ -63,10 +63,10 @@ window.muziko-window {
   outline: none;
 }
 
-.mz-search-bar .mz-seg-box { border-radius: 16px; }
-.mz-search-bar .mz-seg-box .mz-chip { min-height: 36px; border-radius: 12px; font-size: 14px; }
-.mz-search-bar dropdown > button { min-height: 44px; font-size: 14px; font-weight: 500; }
-.mz-search-bar .mz-btn-primary { min-height: 44px; border-radius: 16px; font-size: 14px; font-weight: 500; padding: 0 20px; }
+.mz-search-bar .mz-seg-box { border-radius: 14px; padding: 4px; }
+.mz-search-bar .mz-seg-box .mz-chip { min-height: 34px; border-radius: 10px; font-size: 14px; }
+.mz-search-bar dropdown > button { min-height: 42px; border-radius: 14px; font-size: 14px; font-weight: 500; }
+.mz-search-bar .mz-btn-primary { min-height: 42px; border-radius: 14px; font-size: 14px; font-weight: 500; padding: 0 20px; }
 
 .mz-btn-primary {
   background-color: @mz_accent;
@@ -149,7 +149,7 @@ window.muziko-window {
   padding: 0 16px;
   font-size: 13.5px;
   font-weight: 500;
-  min-height: 40px;
+  min-height: 36px;
 }
 
 .mz-seg-box .mz-chip {
