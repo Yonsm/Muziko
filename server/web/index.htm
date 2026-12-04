@@ -15,7 +15,8 @@
   var saved = '';
   try { saved = localStorage.getItem('theme') || ''; } catch (e) {}
   var dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  d.setAttribute('data-theme', saved && saved !== 'auto' ? saved : (dark ? 'obsidian' : 'porcelain'));
+  var resolved = (!saved || saved === 'auto') ? (dark ? 'obsidian' : 'porcelain') : (saved === 'mint-auto' ? (dark ? 'forest' : 'mint') : saved);
+  d.setAttribute('data-theme', resolved);
   d.lang = /^zh\b/i.test(q.get('lang') || navigator.language || 'zh') ? 'zh-CN' : 'en';
   try {
     var tab = q.get('tab') || localStorage.getItem('tab') || 'online';
@@ -59,29 +60,29 @@
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* 流光 */
-  [data-theme="glass"] {
-    --bg: #eef2f8;
+  /* 翠微 */
+  [data-theme="mint"] {
+    --bg: #f0f7f3;
     --bg-grad: radial-gradient(ellipse 85% 460px at 50% -140px, rgba(255, 255, 255, 0.9), transparent);
     --card: #ffffff;
-    --card-hover: #eef2f9;
-    --sheet-bg: linear-gradient(180deg, #ffffff 0%, #eef2f8 100%);
-    --line: rgba(15, 23, 42, 0.08);
-    --line-strong: rgba(15, 23, 42, 0.12);
-    --divider: rgba(15, 23, 42, 0.055);
-    --text: #111827;
-    --text-2: #4b5563;
-    --text-3: #626d7e;
-    --accent: #0071e3;
+    --card-hover: #e6f3ec;
+    --sheet-bg: linear-gradient(180deg, #ffffff 0%, #f0f7f3 100%);
+    --line: rgba(16, 32, 24, 0.08);
+    --line-strong: rgba(16, 32, 24, 0.12);
+    --divider: rgba(16, 32, 24, 0.055);
+    --text: #102018;
+    --text-2: #476053;
+    --text-3: #5d7869;
+    --accent: #18b86a;
     --accent-fg: #ffffff;
-    --accent-soft: rgba(0, 113, 227, 0.10);
-    --tab-lens: rgba(0, 113, 227, 0.11);
-    --track: rgba(15, 23, 42, 0.12);
-    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -6px rgba(15, 23, 42, 0.05);
-    --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 18px 46px -8px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.05);
-    --shadow-cover: 0 26px 56px -8px rgba(15, 23, 42, 0.22);
-    --art-bg: linear-gradient(140deg, #eef2f9, #dfe7f4);
-    --chip-active-bg: #111827;
+    --accent-soft: rgba(24, 184, 106, 0.10);
+    --tab-lens: rgba(24, 184, 106, 0.11);
+    --track: rgba(16, 32, 24, 0.12);
+    --shadow-sm: 0 1px 2px rgba(16, 32, 24, 0.04), 0 8px 24px -6px rgba(16, 32, 24, 0.05);
+    --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 18px 46px -8px rgba(16, 32, 24, 0.14), 0 2px 8px rgba(16, 32, 24, 0.05);
+    --shadow-cover: 0 26px 56px -8px rgba(16, 32, 24, 0.22);
+    --art-bg: linear-gradient(140deg, #e6f3ec, #d6ece0);
+    --chip-active-bg: #102018;
     --chip-active-fg: #ffffff;
   }
 
@@ -129,7 +130,7 @@
     --accent-soft: rgba(250, 45, 72, 0.15);
     --tab-lens: rgba(255, 255, 255, 0.11);
     --track: rgba(255, 255, 255, 0.16);
-    --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.34);
+    --shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 16px rgba(0, 0, 0, 0.34);
     --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 22px 54px rgba(0, 0, 0, 0.68);
     --shadow-cover: 0 28px 64px rgba(0, 0, 0, 0.72);
     --art-bg: linear-gradient(140deg, #24242c, #17171d);
@@ -138,30 +139,30 @@
     --danger: #f87171;
   }
 
-  /* 暮蓝 */
-  [data-theme="slate"] {
-    --bg: #0b1018;
-    --bg-grad: radial-gradient(ellipse 85% 420px at 50% -140px, rgba(83, 115, 155, 0.18), transparent);
-    --card: #131b26;
-    --card-hover: #1c2737;
-    --sheet-bg: linear-gradient(180deg, #182332 0%, #0b1018 100%);
-    --line: rgba(226, 236, 248, 0.085);
-    --line-strong: rgba(226, 236, 248, 0.15);
-    --divider: rgba(226, 236, 248, 0.055);
-    --text: #eef4fb;
-    --text-2: #8fa1b9;
-    --text-3: #90a3bb;
-    --accent: #5b9bff;
-    --accent-fg: #081222;
-    --accent-soft: rgba(91, 155, 255, 0.16);
-    --tab-lens: rgba(91, 155, 255, 0.17);
-    --track: rgba(226, 236, 248, 0.16);
-    --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.34);
-    --shadow-float: inset 0 1px 0 rgba(226, 236, 248, 0.11), 0 22px 54px rgba(0, 0, 0, 0.68);
+  /* 森夜 */
+  [data-theme="forest"] {
+    --bg: #0a100d;
+    --bg-grad: radial-gradient(ellipse 85% 420px at 50% -140px, rgba(29, 185, 84, 0.14), transparent);
+    --card: #121b16;
+    --card-hover: #1a2820;
+    --sheet-bg: linear-gradient(180deg, #18261e 0%, #0a100d 100%);
+    --line: rgba(226, 248, 236, 0.085);
+    --line-strong: rgba(226, 248, 236, 0.15);
+    --divider: rgba(226, 248, 236, 0.055);
+    --text: #eef7f2;
+    --text-2: #8fa99a;
+    --text-3: #8ea899;
+    --accent: #1db954;
+    --accent-fg: #061a0d;
+    --accent-soft: rgba(29, 185, 84, 0.16);
+    --tab-lens: rgba(29, 185, 84, 0.17);
+    --track: rgba(226, 248, 236, 0.16);
+    --shadow-sm: inset 0 1px 0 rgba(226, 248, 236, 0.06), 0 4px 16px rgba(0, 0, 0, 0.34);
+    --shadow-float: inset 0 1px 0 rgba(226, 248, 236, 0.11), 0 22px 54px rgba(0, 0, 0, 0.68);
     --shadow-cover: 0 28px 64px rgba(0, 0, 0, 0.72);
-    --art-bg: linear-gradient(140deg, #1f2b3c, #131b26);
-    --chip-active-bg: #eef4fb;
-    --chip-active-fg: #0b1018;
+    --art-bg: linear-gradient(140deg, #1b2b22, #121b16);
+    --chip-active-bg: #eef7f2;
+    --chip-active-fg: #0a100d;
     --danger: #f87171;
   }
 
@@ -297,20 +298,21 @@
   }
   .header-right::-webkit-scrollbar { display: none; }
 
-  /* 5 色主题切换胶囊 */
+  /* 双组主题切换胶囊（高度对齐 .btn-sm，宽度对齐 5 钮行） */
   .theme-dots {
     display: inline-flex;
     align-items: center;
-    gap: 9px;
-    padding: 7px 13px;
+    height: var(--btn-h-sm);
+    gap: 13px;
+    padding: 0 14px;
     border-radius: 999px;
     background: var(--card);
     border: 1px solid var(--line);
     box-shadow: var(--shadow-sm);
   }
   .t-dot {
-    width: 19px;
-    height: 19px;
+    width: 18px;
+    height: 18px;
     border-radius: 50%;
     border: 1.5px solid rgba(128, 128, 128, 0.28);
     cursor: pointer;
@@ -322,12 +324,14 @@
     border-color: transparent;
     box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent);
   }
-  .t-dot[data-t="auto"]      { background: linear-gradient(135deg, #f5f5f7 50%, #18181d 50%); }
-  .t-dot[data-t="glass"]     { background: linear-gradient(135deg, #c2dafc 0%, #ffffff 52%, #d9d0fa 100%); }
-  .t-dot[data-t="porcelain"] { background: linear-gradient(135deg, #ffffff 55%, #fa233b 55%); }
-  .t-dot[data-t="paper"]     { background: linear-gradient(135deg, #f1ebe0 55%, #9a4a1a 55%); }
-  .t-dot[data-t="obsidian"]  { background: linear-gradient(135deg, #141418 55%, #fa2d48 55%); }
-  .t-dot[data-t="slate"]     { background: linear-gradient(135deg, #131b26 55%, #5b9bff 55%); }
+  .t-dot[data-fam="red"]    { background: #fa233b; }
+  .t-dot[data-fam="green"]  { background: #18b86a; }
+  .t-dot[data-fam="paper"]  { background: linear-gradient(135deg, #f1ebe0 55%, #9a4a1a 55%); }
+  .t-dot[data-mode="light"] { background: #ffffff; }
+  .t-dot[data-mode="dark"]  { background: #18181d; }
+  .t-dot[data-mode="auto"]  { background: linear-gradient(135deg, #f5f5f7 50%, #18181d 50%); }
+  .t-dot:disabled { opacity: 0.3; pointer-events: none; }
+  .t-sep { width: 1px; height: 14px; background: var(--line-strong); margin: 0 2px; flex-shrink: 0; }
 
 
 
@@ -357,8 +361,8 @@
   html[data-boot-tab="radio"] .tab-btn[data-tab="radio"],
   html[data-boot-tab="mine"] .tab-btn[data-tab="mine"] { color: var(--accent); background: var(--tab-lens); box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06); }
   /* 原生控件、滚动条与暗色主题保持一致。 */
-  html[data-theme="obsidian"], html[data-theme="slate"] { color-scheme: dark; }
-  html[data-theme="porcelain"], html[data-theme="glass"], html[data-theme="paper"] { color-scheme: light; }
+  html[data-theme="obsidian"], html[data-theme="forest"] { color-scheme: dark; }
+  html[data-theme="porcelain"], html[data-theme="mint"], html[data-theme="paper"] { color-scheme: light; }
   body.overlay-open { overflow: hidden; }
   .source-seg {
     display: inline-flex;
@@ -638,7 +642,7 @@
     position: relative;
     content-visibility: auto;
     contain-intrinsic-size: auto 70px;
-    transition: background 0.15s ease;
+    transition: background 0.15s ease, transform 0.1s ease;
   }
   .row::after {
     content: "";
@@ -651,6 +655,7 @@
   }
   .row:last-of-type::after, .row:hover::after, .row.playing::after { opacity: 0; }
   .row:hover { background: var(--card-hover); }
+  .row:not(.dragging):active { background: var(--card-hover); transform: scale(0.992); }
   .row.playing { background: var(--accent-soft); }
 
   .row-art {
@@ -738,7 +743,7 @@
     border-color: rgba(245, 158, 11, 0.38);
   }
   [data-theme="obsidian"] .vip-pill.on,
-  [data-theme="slate"] .vip-pill.on {
+  [data-theme="forest"] .vip-pill.on {
     color: #fbbf24;
     background: rgba(251, 191, 36, 0.16);
     border-color: rgba(251, 191, 36, 0.36);
@@ -1192,7 +1197,7 @@
     border-radius: 22px;
     background: var(--art-bg);
     border: 1px solid var(--divider);
-    box-shadow: var(--shadow-cover);
+    box-shadow: var(--shadow-cover), 0 10px 44px -8px var(--accent-soft);
     position: relative;
     overflow: hidden;
     display: flex;
@@ -1443,9 +1448,9 @@
   .acc-row.st-untested { --st: #1d4ed8; --st-bg: rgba(37, 99, 235, 0.13); }
   .acc-row.st-valid    { --st: #15803d; --st-bg: rgba(22, 163, 74, 0.15); }
   .acc-row.st-invalid  { --st: #dc2626; --st-bg: rgba(220, 38, 38, 0.14); }
-  [data-theme="obsidian"] .acc-row.st-untested, [data-theme="slate"] .acc-row.st-untested { --st: #60a5fa; --st-bg: rgba(96, 165, 250, 0.18); }
-  [data-theme="obsidian"] .acc-row.st-valid,    [data-theme="slate"] .acc-row.st-valid    { --st: #4ade80; --st-bg: rgba(74, 222, 128, 0.18); }
-  [data-theme="obsidian"] .acc-row.st-invalid,  [data-theme="slate"] .acc-row.st-invalid  { --st: #f87171; --st-bg: rgba(248, 113, 113, 0.18); }
+  [data-theme="obsidian"] .acc-row.st-untested, [data-theme="forest"] .acc-row.st-untested { --st: #60a5fa; --st-bg: rgba(96, 165, 250, 0.18); }
+  [data-theme="obsidian"] .acc-row.st-valid,    [data-theme="forest"] .acc-row.st-valid    { --st: #4ade80; --st-bg: rgba(74, 222, 128, 0.18); }
+  [data-theme="obsidian"] .acc-row.st-invalid,  [data-theme="forest"] .acc-row.st-invalid  { --st: #f87171; --st-bg: rgba(248, 113, 113, 0.18); }
   .vip-dot { width: 42px; height: 42px; border-radius: 12px; background: var(--st-bg, var(--divider)); color: var(--st, var(--text-3)); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; line-height: 1.2; text-align: center; white-space: pre-line; flex-shrink: 0; transition: background-color 0.2s, color 0.2s; } .vip-dot.stamp { font-size: 11px; letter-spacing: 0.6px; }
   .acc-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
   .acc-row:not(.st-none) .acc-main::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--st); flex-shrink: 0; }
@@ -2024,12 +2029,13 @@
             <div class="about-kv">
               <span id="lblSettingTheme" data-en="Theme">界面主题</span>
               <div class="theme-dots" id="themeDots" title="切换主题" data-en-title="Switch Theme">
-                <button class="t-dot" data-t="auto" title="自动"></button>
-                <button class="t-dot" data-t="porcelain" title="瓷白"></button>
-                <button class="t-dot" data-t="glass" title="流光"></button>
-                <button class="t-dot" data-t="paper" title="素笺"></button>
-                <button class="t-dot" data-t="obsidian" title="暗夜"></button>
-                <button class="t-dot" data-t="slate" title="暮蓝"></button>
+                <button class="t-dot" data-fam="red" title="绯红" data-en-title="Crimson"></button>
+                <button class="t-dot" data-fam="green" title="翠微" data-en-title="Mint"></button>
+                <button class="t-dot" data-fam="paper" title="素笺" data-en-title="Paper"></button>
+                <span class="t-sep" aria-hidden="true"></span>
+                <button class="t-dot" data-mode="light" title="浅色" data-en-title="Light"></button>
+                <button class="t-dot" data-mode="dark" title="暗色" data-en-title="Dark"></button>
+                <button class="t-dot" data-mode="auto" title="自动" data-en-title="Auto"></button>
               </div>
             </div>
             <div class="about-kv">
@@ -2108,16 +2114,19 @@
   document.title = BRAND_NAME;
 
   const themeNames = IS_ZH
-    ? { auto: '自动', porcelain: '瓷白', glass: '流光', paper: '素笺', obsidian: '暗夜', slate: '暮蓝' }
-    : { auto: 'Auto', porcelain: 'Porcelain', glass: 'Mist', paper: 'Paper', obsidian: 'Obsidian', slate: 'Slate' };
-  const themeMetaColors = { porcelain: '#f5f5f7', glass: '#eef2f8', paper: '#f1ebe0', obsidian: '#0a0a0c', slate: '#0b1018' };
+    ? { auto: '绯红 · 自动', porcelain: '瓷白', 'mint-auto': '翠微 · 自动', mint: '翠微', paper: '素笺', obsidian: '暗夜', forest: '森夜' }
+    : { auto: 'Crimson · Auto', porcelain: 'Porcelain', 'mint-auto': 'Mint · Auto', mint: 'Mint', paper: 'Paper', obsidian: 'Obsidian', forest: 'Forest' };
+  const themeMetaColors = { porcelain: '#f5f5f7', mint: '#f0f7f3', paper: '#f1ebe0', obsidian: '#0a0a0c', forest: '#0a100d' };
   const themeFavPalettes = {
     porcelain: { bg: '#ffffff', bd: '#e5e5ea', fg: '#fa233b' },
-    glass:     { bg: '#ffffff', bd: '#d6dfec', fg: '#0071e3' },
+    mint:      { bg: '#ffffff', bd: '#cce6d8', fg: '#18b86a' },
     paper:     { bg: '#faf6ee', bd: '#e2d7c5', fg: '#9a4a1a' },
     obsidian:  { bg: '#151519', bd: '#2a2a32', fg: '#fa2d48' },
-    slate:     { bg: '#131b26', bd: '#253449', fg: '#5b9bff' },
+    forest:    { bg: '#121b16', bd: '#21362a', fg: '#1db954' },
   };
+  const themeFamily = (t) => (t === 'mint' || t === 'forest' || t === 'mint-auto') ? 'green' : (t === 'paper' ? 'paper' : 'red');
+  const themeMode = (t) => (t === 'porcelain' || t === 'mint') ? 'light' : ((t === 'obsidian' || t === 'forest') ? 'dark' : 'auto');
+  const composeTheme = (f, m) => f === 'paper' ? 'paper' : (f === 'green' ? (m === 'light' ? 'mint' : (m === 'dark' ? 'forest' : 'mint-auto')) : (m === 'light' ? 'porcelain' : (m === 'dark' ? 'obsidian' : 'auto')));
   const systemDarkMql = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   let activeThemePref = 'auto';
   function isSystemDark() {
@@ -2125,6 +2134,7 @@
   }
   function resolveTheme(t) {
     if (t === 'auto') return isSystemDark() ? 'obsidian' : 'porcelain';
+    if (t === 'mint-auto') return isSystemDark() ? 'forest' : 'mint';
     return themeMetaColors[t] ? t : 'porcelain';
   }
   function updateFavicon(t) {
@@ -2142,21 +2152,21 @@
     const meta = document.getElementById('metaThemeColor');
     if (meta) meta.setAttribute('content', themeMetaColors[resolved]);
     updateFavicon(resolved);
+    const fam = themeFamily(t), mode = themeMode(t), neutral = fam === 'paper';
     document.querySelectorAll('.t-dot').forEach((d) => {
-      d.classList.toggle('active', d.dataset.t === t);
-      if (themeNames[d.dataset.t]) d.title = themeNames[d.dataset.t];
+      if (d.dataset.fam) d.classList.toggle('active', d.dataset.fam === fam);
+      else if (d.dataset.mode) { d.classList.toggle('active', !neutral && d.dataset.mode === mode); d.disabled = neutral; }
     });
-    if (notify) showToast(tr('主题：', 'Theme: ') + (t === 'auto' ? (themeNames.auto + ' · ' + themeNames[resolved]) : themeNames[t]));
+    if (notify) showToast(tr('主题：', 'Theme: ') + ((t === 'auto' || t === 'mint-auto') ? (tr('自动 · ', 'Auto · ') + themeNames[resolved]) : themeNames[t]));
   }
-  const onSystemThemeChange = () => { if (activeThemePref === 'auto') applyTheme('auto', false); };
+  const onSystemThemeChange = () => { if (activeThemePref === 'auto' || activeThemePref === 'mint-auto') applyTheme(activeThemePref, false); };
   if (systemDarkMql) {
     if (typeof systemDarkMql.addEventListener === 'function') systemDarkMql.addEventListener('change', onSystemThemeChange);
     else if (typeof systemDarkMql.addListener === 'function') systemDarkMql.addListener(onSystemThemeChange);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) onSystemThemeChange(); });
   window.addEventListener('focus', onSystemThemeChange);
-  const savedTheme = localStorage.getItem('theme');
-  const defaultTheme = savedTheme && themeNames[savedTheme] ? savedTheme : 'auto';
+  const defaultTheme = localStorage.getItem('theme') || 'auto';
 
   let pendingSwWorker = null, swReloading = false, swUpdateAllowed = false, isSwitchingTrack = false;
   function noteSwUpdate(worker) {
@@ -2494,7 +2504,11 @@
   applyI18n();
   applyTheme(defaultTheme, false);
   document.querySelectorAll('.t-dot').forEach((d) => {
-    d.onclick = () => applyTheme(d.dataset.t, true);
+    d.onclick = () => {
+      const curFam = themeFamily(activeThemePref), curMode = themeMode(activeThemePref);
+      if (d.dataset.fam) applyTheme(composeTheme(d.dataset.fam, curFam === 'paper' ? 'auto' : curMode), true);
+      else if (d.dataset.mode && curFam !== 'paper') applyTheme(composeTheme(curFam, d.dataset.mode), true);
+    };
   });
 
   function coreResource(raw) {
