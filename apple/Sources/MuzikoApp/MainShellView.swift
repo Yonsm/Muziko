@@ -840,7 +840,7 @@ struct MainShellView: View {
                         let m = shellMetrics(proxy.size)
                         ZStack {
                             pal.bg.ignoresSafeArea()
-                            shellScrollContent(tab: tab, winW: proxy.size.width, winH: proxy.size.height, m: m, bottomPad: 24, sharedScroll: false)
+                            shellScrollContent(tab: tab, winW: proxy.size.width, winH: proxy.size.height, m: m, bottomPad: 0, sharedScroll: false)
                         }
                     }
                     .ignoresSafeArea(.keyboard)
