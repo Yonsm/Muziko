@@ -973,19 +973,30 @@ private struct MacContextMenuOverlay: NSViewRepresentable {
     func updateNSView(_ v: HostView, context: Context) { v.build = build }
 }
 
+private final class DropdownPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
 @MainActor
 private final class ShellDropdownPresenter {
     static let shared = ShellDropdownPresenter()
-    private var hostView: NSHostingView<AnyView>?
-    private var keyMonitor: Any?
+    private var panel: DropdownPanel?
+    private weak var parentWin: NSWindow?
+    private var eventMonitor: Any?
     private var winObservers: [NSObjectProtocol] = []
 
     func dismiss() {
-        if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
+        if let m = eventMonitor { NSEvent.removeMonitor(m); eventMonitor = nil }
         for o in winObservers { NotificationCenter.default.removeObserver(o) }
         winObservers.removeAll()
-        hostView?.removeFromSuperview()
-        hostView = nil
+        if let p = panel {
+            parentWin?.removeChildWindow(p)
+            p.orderOut(nil)
+            p.contentView = nil
+            panel = nil
+        }
+        parentWin = nil
     }
 
     func show(anchor: NSView, items: [ShellDropdownItem], pal: WebPalette, xOffset: CGFloat, yGap: CGFloat) {
@@ -1000,16 +1011,36 @@ private final class ShellDropdownPresenter {
             safeTop: 8, safeBottom: winH - 12, rowHeight: 32, xOffset: xOffset, yGap: yGap,
             onDismiss: { [weak self] in self?.dismiss() }
         )
-        let hv = NSHostingView(rootView: AnyView(overlay))
-        hv.frame = container.bounds
+        let screenRect = win.convertToScreen(container.convert(container.bounds, to: nil))
+        let p = DropdownPanel(
+            contentRect: screenRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.isReleasedWhenClosed = false
+        p.level = .popUpMenu
+        let hv = NSHostingView(rootView: AnyView(overlay.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)))
+        hv.frame = NSRect(origin: .zero, size: screenRect.size)
         hv.autoresizingMask = [.width, .height]
-        container.addSubview(hv)
-        hostView = hv
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
-            if ev.keyCode == 53 { self?.dismiss(); return nil }
+        p.contentView = hv
+        win.addChildWindow(p, ordered: .above)
+        p.orderFront(nil)
+        panel = p
+        parentWin = win
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] ev in
+            guard let self else { return ev }
+            if ev.type == .keyDown {
+                if ev.keyCode == 53 { self.dismiss(); return nil }
+                return ev
+            }
+            if ev.window !== self.panel { self.dismiss() }
             return ev
         }
-        for name in [NSWindow.didResizeNotification, NSWindow.didResignKeyNotification] {
+        for name in [NSWindow.didResizeNotification, NSWindow.didMoveNotification, NSWindow.didResignKeyNotification] {
             winObservers.append(NotificationCenter.default.addObserver(forName: name, object: win, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.dismiss() }
             })
