@@ -56,7 +56,7 @@ import java.util.concurrent.Executors
 
 /**
  * 众乐乐 Android 纯原生 Kotlin 播放器主界面（全面对标 Web Player 与 Apple 端）：
- * - 5 套 Web 主题（瓷白 / 流光 / 素笺 / 暗夜 / 暮蓝）全域实时切换
+ * - 5 套 Web 主题（瓷白 / 翠微 / 素笺 / 暗夜 / 森夜）全域实时切换
  * - 顶栏品牌点击打开「关于」弹窗（含 5 色主题切换与「使用概览」实时运行时长）；按当前页展示「会员 / 重扫 / 数据」入口
  * - 完整功能：发现（音源与榜单胶囊 + 失败重试 + 批量下载）、曲库（全部合集筛选 + 重扫）、播客、电台、我的（胶囊切换 + 内联曲目列表）
  * - 保留 Android TV 遥控器 D-pad 焦点框、菜单键与媒体快捷键
@@ -3282,28 +3282,51 @@ class PlayerActivity : Activity() {
             setPadding(dp(14), dp(3), dp(14), dp(3))
         }
         settingsCard.addView(aboutCustomRow(tr("界面主题", "Theme"), th, first = true) {
+            val curFam = currentThemePref.family
+            val curMode = currentThemePref.mode
+            val isNeutral = curFam == "paper"
+            fun pick(next: MuzikoThemePref) {
+                currentThemePref = next
+                MuzikoTheme.savePref(this@PlayerActivity, next)
+                currentTheme = MuzikoTheme.resolve(this@PlayerActivity, next)
+                applyTheme()
+                toast(tr("已切换主题：${next.label}", "Theme: ${next.label}"))
+                showAboutDialog(animate = false)
+            }
+            fun makeDot(top: Int, bot: Int, selected: Boolean, desc: String, enabled: Boolean = true, onClick: () -> Unit) = FrameLayout(this@PlayerActivity).apply {
+                contentDescription = desc
+                isFocusable = enabled
+                isEnabled = enabled
+                alpha = if (enabled) 1f else 0.3f
+                background = focusableBg(Color.TRANSPARENT, dp(14), th.accent)
+                addView(View(this@PlayerActivity).apply {
+                    background = MuzikoTheme.dotDrawable(top, bot, selected, th.accent, th.lineStrong, dp(1).toFloat())
+                }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+                if (enabled) setOnClickListener { onClick() }
+            }
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                for (pref in MuzikoThemePref.entries) {
-                    val selected = pref == currentThemePref
-                    val dotWrap = FrameLayout(this@PlayerActivity).apply {
-                        contentDescription = tr("主题：${pref.label}", "Theme: ${pref.label}")
-                        isFocusable = true
-                        background = focusableBg(Color.TRANSPARENT, dp(14), th.accent)
-                        addView(View(this@PlayerActivity).apply {
-                            background = MuzikoTheme.dotDrawable(pref, selected, th.accent, th.lineStrong, dp(1).toFloat())
-                        }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-                        setOnClickListener {
-                            currentThemePref = pref
-                            MuzikoTheme.savePref(this@PlayerActivity, pref)
-                            currentTheme = MuzikoTheme.resolve(this@PlayerActivity, pref)
-                            applyTheme()
-                            toast(tr("已切换主题：${pref.label}", "Theme: ${pref.label}"))
-                            showAboutDialog(animate = false)
-                        }
-                    }
-                    addView(dotWrap, LinearLayout.LayoutParams(dp(28), dp(28)))
+                val famDots = listOf(
+                    Triple("red", Color.parseColor("#FA233B") to Color.parseColor("#FA233B"), tr("绯红", "Crimson")),
+                    Triple("green", Color.parseColor("#18B86A") to Color.parseColor("#18B86A"), tr("翠微", "Mint")),
+                    Triple("paper", Color.parseColor("#F1EBE0") to Color.parseColor("#9A4A1A"), tr("素笺", "Paper"))
+                )
+                for ((fam, cols, name) in famDots) {
+                    addView(makeDot(cols.first, cols.second, curFam == fam, tr("配色：$name", "Palette: $name")) {
+                        pick(MuzikoThemePref.compose(fam, if (isNeutral) "auto" else curMode))
+                    }, LinearLayout.LayoutParams(dp(28), dp(28)))
+                }
+                addView(View(this@PlayerActivity).apply { setBackgroundColor(th.lineStrong) }, LinearLayout.LayoutParams(dp(1), dp(14)).apply { leftMargin = dp(5); rightMargin = dp(5) })
+                val modeDots = listOf(
+                    Triple("light", Color.WHITE to Color.WHITE, tr("浅色", "Light")),
+                    Triple("dark", Color.parseColor("#18181D") to Color.parseColor("#18181D"), tr("暗色", "Dark")),
+                    Triple("auto", Color.parseColor("#F5F5F7") to Color.parseColor("#18181D"), tr("自动", "Auto"))
+                )
+                for ((m, cols, name) in modeDots) {
+                    addView(makeDot(cols.first, cols.second, !isNeutral && curMode == m, tr("外观：$name", "Mode: $name"), enabled = !isNeutral) {
+                        pick(MuzikoThemePref.compose(curFam, m))
+                    }, LinearLayout.LayoutParams(dp(28), dp(28)))
                 }
             }
         })

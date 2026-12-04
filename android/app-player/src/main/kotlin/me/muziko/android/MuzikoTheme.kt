@@ -19,24 +19,31 @@ enum class MuzikoThemePref(
     private val enLabel: String,
     val fixedTheme: MuzikoTheme?
 ) {
-    AUTO("auto", "自动", "Auto", null),
+    AUTO("auto", "绯红 · 自动", "Crimson · Auto", null),
     PORCELAIN("porcelain", "瓷白", "Porcelain", MuzikoTheme.PORCELAIN),
-    GLASS("glass", "流光", "Glass", MuzikoTheme.GLASS),
+    MINT_AUTO("mint-auto", "翠微 · 自动", "Mint · Auto", null),
+    MINT("mint", "翠微", "Mint", MuzikoTheme.MINT),
     PAPER("paper", "素笺", "Paper", MuzikoTheme.PAPER),
     OBSIDIAN("obsidian", "暗夜", "Obsidian", MuzikoTheme.OBSIDIAN),
-    SLATE("slate", "暮蓝", "Slate", MuzikoTheme.SLATE);
+    FOREST("forest", "森夜", "Forest", MuzikoTheme.FOREST);
 
     val label: String get() = tr(zhLabel, enLabel)
+    val family: String get() = when (this) { MINT_AUTO, MINT, FOREST -> "green"; PAPER -> "paper"; else -> "red" }
+    val mode: String get() = when (this) { PORCELAIN, MINT -> "light"; OBSIDIAN, FOREST -> "dark"; else -> "auto" }
 
     companion object {
-        fun fromId(id: String?): MuzikoThemePref =
-            entries.firstOrNull { it.id == id } ?: AUTO
+        fun fromId(id: String?): MuzikoThemePref = entries.firstOrNull { it.id == id } ?: AUTO
+        fun compose(family: String, mode: String): MuzikoThemePref = when (family) {
+            "paper" -> PAPER
+            "green" -> when (mode) { "light" -> MINT; "dark" -> FOREST; else -> MINT_AUTO }
+            else -> when (mode) { "light" -> PORCELAIN; "dark" -> OBSIDIAN; else -> AUTO }
+        }
     }
 }
 
 /**
  * 与 Web Player (web/index.htm) 及 Apple 端完全一致的 5 套主题色板：
- * porcelain（瓷白）/ glass（流光）/ paper（素笺）/ obsidian（暗夜）/ slate（暮蓝）
+ * porcelain（瓷白）/ mint（翠微）/ paper（素笺）/ obsidian（暗夜）/ forest（森夜）
  */
 enum class MuzikoTheme(
     val id: String,
@@ -76,24 +83,24 @@ enum class MuzikoTheme(
         lineHex = "#141D1D1F",
         lineStrongHex = "#241D1D1F"
     ),
-    GLASS(
-        id = "glass",
-        zhLabel = "流光",
-        enLabel = "Glass",
+    MINT(
+        id = "mint",
+        zhLabel = "翠微",
+        enLabel = "Mint",
         isDark = false,
-        swatchHex = "#0071E3",
-        bgHex = "#EEF2F8",
+        swatchHex = "#18B86A",
+        bgHex = "#F0F7F3",
         cardHex = "#FFFFFF",
-        cardHoverHex = "#EEF2F9",
-        textHex = "#111827",
-        text2Hex = "#4B5563",
-        text3Hex = "#626D7E",
-        accentHex = "#0071E3",
+        cardHoverHex = "#E6F3EC",
+        textHex = "#102018",
+        text2Hex = "#476053",
+        text3Hex = "#5D7869",
+        accentHex = "#18B86A",
         accentFgHex = "#FFFFFF",
-        chipActiveBgHex = "#111827",
+        chipActiveBgHex = "#102018",
         chipActiveFgHex = "#FFFFFF",
-        lineHex = "#16111827",
-        lineStrongHex = "#28111827"
+        lineHex = "#14102018",
+        lineStrongHex = "#24102018"
     ),
     PAPER(
         id = "paper",
@@ -133,24 +140,24 @@ enum class MuzikoTheme(
         lineHex = "#1AFFFFFF",
         lineStrongHex = "#2EFFFFFF"
     ),
-    SLATE(
-        id = "slate",
-        zhLabel = "暮蓝",
-        enLabel = "Slate",
+    FOREST(
+        id = "forest",
+        zhLabel = "森夜",
+        enLabel = "Forest",
         isDark = true,
-        swatchHex = "#1B2E4B",
-        bgHex = "#0B1018",
-        cardHex = "#131B26",
-        cardHoverHex = "#1C2737",
-        textHex = "#EEF4FB",
-        text2Hex = "#8FA1B9",
-        text3Hex = "#90A3BB",
-        accentHex = "#5B9BFF",
-        accentFgHex = "#081222",
-        chipActiveBgHex = "#EEF4FB",
-        chipActiveFgHex = "#0B1018",
-        lineHex = "#1CEEF4FB",
-        lineStrongHex = "#30EEF4FB"
+        swatchHex = "#121B16",
+        bgHex = "#0A100D",
+        cardHex = "#121B16",
+        cardHoverHex = "#1A2820",
+        textHex = "#EEF7F2",
+        text2Hex = "#8FA99A",
+        text3Hex = "#8EA899",
+        accentHex = "#1DB954",
+        accentFgHex = "#061A0D",
+        chipActiveBgHex = "#EEF7F2",
+        chipActiveFgHex = "#0A100D",
+        lineHex = "#1CE2F8EC",
+        lineStrongHex = "#30E2F8EC"
     );
 
     val label: String get() = tr(zhLabel, enLabel)
@@ -186,14 +193,16 @@ enum class MuzikoTheme(
         fun isSystemDark(ctx: Context): Boolean =
             (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-        fun fromId(id: String?): MuzikoTheme =
-            entries.firstOrNull { it.id == id } ?: PORCELAIN
+        fun fromId(id: String?): MuzikoTheme = entries.firstOrNull { it.id == id } ?: PORCELAIN
 
         fun loadPref(ctx: Context): MuzikoThemePref =
             MuzikoThemePref.fromId(UserStore.get(ctx).getTheme())
 
-        fun resolve(ctx: Context, pref: MuzikoThemePref): MuzikoTheme =
-            pref.fixedTheme ?: if (isSystemDark(ctx)) OBSIDIAN else PORCELAIN
+        fun resolve(ctx: Context, pref: MuzikoThemePref): MuzikoTheme = when (pref) {
+            MuzikoThemePref.AUTO -> if (isSystemDark(ctx)) OBSIDIAN else PORCELAIN
+            MuzikoThemePref.MINT_AUTO -> if (isSystemDark(ctx)) FOREST else MINT
+            else -> pref.fixedTheme ?: PORCELAIN
+        }
 
         fun load(ctx: Context): MuzikoTheme =
             resolve(ctx, loadPref(ctx))
@@ -206,24 +215,8 @@ enum class MuzikoTheme(
             UserStore.get(ctx).setTheme(theme.id)
         }
 
-        /** 绘制对半圆点（自动主题为左白右黑，固定主题为双色斜切） */
-        fun dotDrawable(pref: MuzikoThemePref, active: Boolean, activeRingColor: Int, borderColor: Int, strokePx: Float): Drawable {
-            val topColor = when (pref) {
-                MuzikoThemePref.AUTO -> Color.parseColor("#F5F5F7")
-                MuzikoThemePref.PORCELAIN -> Color.WHITE
-                MuzikoThemePref.GLASS -> Color.parseColor("#C2DAFC")
-                MuzikoThemePref.PAPER -> Color.parseColor("#F1EBE0")
-                MuzikoThemePref.OBSIDIAN -> Color.parseColor("#141418")
-                MuzikoThemePref.SLATE -> Color.parseColor("#131B26")
-            }
-            val bottomColor = when (pref) {
-                MuzikoThemePref.AUTO -> Color.parseColor("#18181D")
-                MuzikoThemePref.PORCELAIN -> Color.parseColor("#FA233B")
-                MuzikoThemePref.GLASS -> Color.parseColor("#0071E3")
-                MuzikoThemePref.PAPER -> Color.parseColor("#9A4A1A")
-                MuzikoThemePref.OBSIDIAN -> Color.parseColor("#FA2D48")
-                MuzikoThemePref.SLATE -> Color.parseColor("#5B9BFF")
-            }
+        /** 绘制纯色或斜切双色几何圆点 */
+        fun dotDrawable(topColor: Int, bottomColor: Int, active: Boolean, activeRingColor: Int, borderColor: Int, strokePx: Float): Drawable {
             return object : Drawable() {
                 private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
                 private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
