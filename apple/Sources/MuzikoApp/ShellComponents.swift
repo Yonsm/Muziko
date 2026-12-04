@@ -984,6 +984,7 @@ private final class ShellDropdownPresenter {
     static let shared = ShellDropdownPresenter()
     private var panel: DropdownPanel?
     private weak var parentWin: NSWindow?
+    private weak var activeAnchor: NSView?
     private var eventMonitor: Any?
     private var winObservers: [NSObjectProtocol] = []
 
@@ -997,10 +998,12 @@ private final class ShellDropdownPresenter {
             p.contentView = nil
             panel = nil
         }
+        activeAnchor = nil
         parentWin = nil
     }
 
     func show(anchor: NSView, items: [ShellDropdownItem], pal: WebPalette, xOffset: CGFloat, yGap: CGFloat) {
+        if activeAnchor === anchor { dismiss(); return }
         dismiss()
         guard let win = anchor.window, let container = win.contentView else { return }
         let raw = anchor.convert(anchor.bounds, to: container)
@@ -1032,16 +1035,21 @@ private final class ShellDropdownPresenter {
         p.orderFront(nil)
         panel = p
         parentWin = win
+        activeAnchor = anchor
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] ev in
             guard let self else { return ev }
             if ev.type == .keyDown {
                 if ev.keyCode == 53 { self.dismiss(); return nil }
                 return ev
             }
-            if ev.window !== self.panel { self.dismiss() }
+            if ev.window !== self.panel {
+                let hitAnchor = ev.type == .leftMouseDown && self.activeAnchor.map { $0.bounds.contains($0.convert(ev.locationInWindow, from: nil)) } == true
+                self.dismiss()
+                if hitAnchor { return nil }
+            }
             return ev
         }
-        for name in [NSWindow.didResizeNotification, NSWindow.didMoveNotification, NSWindow.didResignKeyNotification] {
+        for name in [NSWindow.didResizeNotification, NSWindow.didMoveNotification, NSWindow.didResignKeyNotification, NSWindow.willCloseNotification, NSWindow.didMiniaturizeNotification] {
             winObservers.append(NotificationCenter.default.addObserver(forName: name, object: win, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.dismiss() }
             })
