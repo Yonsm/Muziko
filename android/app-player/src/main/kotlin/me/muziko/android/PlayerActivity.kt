@@ -1608,8 +1608,8 @@ class PlayerActivity : Activity() {
         headerWrap.addView(headerRowWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         headerWrap.addView(headerDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
-        // 搜索栏（左侧支持自适应源/目录胶囊，三段统一高度 46dp）
-        val searchBarH = dp(46)
+        // 搜索栏（左侧支持自适应源/目录胶囊，三段统一高度 44dp）
+        val searchBarH = dp(44)
         searchBarBox = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1704,7 +1704,7 @@ class PlayerActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             isHorizontalFadingEdgeEnabled = true
             setFadingEdgeLength(dp(24))
-            setPadding(dp(2), dp(2), dp(2), dp(8))
+            setPadding(dp(2), 0, dp(2), dp(8))
         }
         chipsContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         chipsScroll.addView(chipsContainer)
@@ -2113,11 +2113,11 @@ class PlayerActivity : Activity() {
         searchBarBox.setBackgroundColor(Color.TRANSPARENT)
         searchEt.setTextColor(th.text)
         searchEt.setHintTextColor(th.text3)
-        searchEt.background = focusableBorderBg(th.card, th.line, dp(15), th.accent)
+        searchEt.background = focusableBorderBg(th.card, th.line, dp(14), th.accent)
         searchClearBtn.setTextColor(th.text3)
-        searchClearBtn.background = focusableBg(Color.TRANSPARENT, dp(11), th.accent)
+        searchClearBtn.background = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
         searchActionBtn.setTextColor(th.accentFg)
-        searchActionBtn.background = focusableBg(th.accent, dp(15), th.text)
+        searchActionBtn.background = focusableBg(th.accent, dp(14), th.text)
         searchHintIcon = MuzikoIcons.drawable(MuzikoIcons.Kind.SEARCH, th.text3, dp(15))
         if (searchHintIconShown) searchEt.setCompoundDrawablesWithIntrinsicBounds(null, null, searchHintIcon, null)
 
@@ -5770,7 +5770,7 @@ class PlayerActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = cardBorderBg(th.card, th.line, dp(15))
+            background = cardBorderBg(th.card, th.line, dp(14))
         }
         searchLeftSlot.addView(capsule, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         return capsule
@@ -5786,7 +5786,7 @@ class PlayerActivity : Activity() {
     ) {
         val th = currentTheme
         val fg = if (active) th.chipActiveFg else th.text2
-        val radius = dp(11)
+        val radius = dp(10)
         val btn = TextView(this).apply {
             text = label
             textSize = 14f
@@ -6223,7 +6223,7 @@ class PlayerActivity : Activity() {
         onClick: () -> Unit
     ): View {
         lateinit var v: View
-        v = chipView(label, active, currentTheme, 15, 13f) {
+        v = chipView(label, active, currentTheme, 14, 13f) {
             scrollHIntoView(scroll, v)
             onClick()
         }
