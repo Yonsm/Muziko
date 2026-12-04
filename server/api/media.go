@@ -3,11 +3,14 @@ package api
 import (
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"muziko/netx"
@@ -16,6 +19,8 @@ import (
 )
 
 var audioProxyClient = netx.SafeProxyHTTPClient(12*time.Second, 64, 0)
+
+var proxyCopyBufPool = sync.Pool{New: func() any { b := make([]byte, 32*1024); return &b }}
 
 func onlineErrStatus(err error) int {
 	switch {
@@ -37,8 +42,17 @@ func (s *Handler) handlePic(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", mime)
+	h := fnv.New64a()
+	_, _ = h.Write(img)
+	etag := fmt.Sprintf(`"%x-%d"`, h.Sum64(), len(img))
+	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
+	if strings.Contains(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Content-Length", strconv.Itoa(len(img)))
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(img)
@@ -198,7 +212,9 @@ func (s *Handler) proxyAudioStream(w http.ResponseWriter, r *http.Request, targe
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	w.WriteHeader(resp.StatusCode)
 	if r.Method != http.MethodHead {
-		_, _ = io.Copy(w, resp.Body)
+		bp := proxyCopyBufPool.Get().(*[]byte)
+		_, _ = io.CopyBuffer(w, resp.Body, *bp)
+		proxyCopyBufPool.Put(bp)
 	}
 }
 
