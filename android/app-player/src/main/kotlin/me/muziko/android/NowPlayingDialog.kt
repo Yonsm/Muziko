@@ -70,6 +70,7 @@ class NowPlayingDialog(
     private var lastMetaSig = ""
     private var lastPlayBtnKey = ""
     private val renderSigs = HashMap<String, String>()
+    private val coverEase = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
     private lateinit var bodyFrame: FrameLayout
 
     private inline fun ifChanged(key: String, sig: String, block: () -> Unit) {
@@ -1224,6 +1225,13 @@ class NowPlayingDialog(
         }
 
         val showPause = engine.isPlaying || engine.isBuffering
+        val hadCoverScale = "coverScale" in renderSigs
+        ifChanged("coverScale", "$showPause") {
+            val s = if (showPause) 1f else 0.94f
+            coverBox.animate().cancel()
+            if (hadCoverScale) coverBox.animate().scaleX(s).scaleY(s).setDuration(360L).setInterpolator(coverEase).start()
+            else { coverBox.scaleX = s; coverBox.scaleY = s }
+        }
         val playBtnKey = "$showPause|${th.accentFg}"
         if (playBtnKey != lastPlayBtnKey) {
             lastPlayBtnKey = playBtnKey
