@@ -77,6 +77,7 @@ class MainWindow {
   bool ensure_paint_resources();
   const std::vector<ChipItem>& get_chips();
   std::vector<ChipItem> build_chips();
+  void ensure_chip_visible(int idx);
   int compute_lyric_start(const D2D1_RECT_F& area, const std::vector<LyricLine>& lrc,
                           int* max_start_out = nullptr, int* visible_rows_out = nullptr);
 
@@ -180,6 +181,9 @@ class MainWindow {
   bool chips_cached_ = false;
   float chip_scroll_x_ = 0.0f;
   float chip_max_scroll_ = 0.0f;
+  MainTab last_active_chip_tab_ = MainTab::Discover;
+  int last_active_chip_idx_ = -1;
+  std::wstring last_active_chip_label_;
   float last_mouse_y_ = 0.0f;
 
   // 分页与扫描状态

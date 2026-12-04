@@ -801,8 +801,36 @@ const std::vector<MainWindow::ChipItem>& MainWindow::get_chips() {
   if (!chips_cached_) {
     cached_chips_ = build_chips();
     chips_cached_ = true;
+    int active_idx = -1;
+    for (int i = static_cast<int>(cached_chips_.size()) - 1; i >= 0; --i) {
+      if (cached_chips_[static_cast<size_t>(i)].selected) { active_idx = i; break; }
+    }
+    std::wstring active_label = active_idx >= 0 ? cached_chips_[static_cast<size_t>(active_idx)].label : L"";
+    if (active_tab_ != last_active_chip_tab_ || active_idx != last_active_chip_idx_ || active_label != last_active_chip_label_) {
+      last_active_chip_tab_ = active_tab_;
+      last_active_chip_idx_ = active_idx;
+      last_active_chip_label_ = active_label;
+      if (active_idx >= 0) ensure_chip_visible(active_idx);
+    }
   }
   return cached_chips_;
+}
+
+void MainWindow::ensure_chip_visible(int idx) {
+  const auto& chips = get_chips();
+  float vis_w = d2d_.dip_width() - 36.0f;
+  if (idx < 0 || idx >= static_cast<int>(chips.size()) || vis_w <= 0.0f) return;
+  float total_w = 0.0f, target_l = 0.0f, target_r = 0.0f;
+  for (size_t i = 0; i < chips.size(); ++i) {
+    float cw = chip_width(chips[i].label);
+    if (static_cast<int>(i) == idx) { target_l = total_w; target_r = total_w + cw; }
+    total_w += cw + 8.0f;
+  }
+  chip_max_scroll_ = (std::max)(0.0f, total_w - 8.0f - vis_w);
+  chip_scroll_x_ = std::clamp(chip_scroll_x_, 0.0f, chip_max_scroll_);
+  if (chip_max_scroll_ <= 0.0f) return;
+  if (target_l - 12.0f < chip_scroll_x_) chip_scroll_x_ = std::clamp(target_l - 12.0f, 0.0f, chip_max_scroll_);
+  else if (target_r + 12.0f > chip_scroll_x_ + vis_w) chip_scroll_x_ = std::clamp(target_r + 12.0f - vis_w, 0.0f, chip_max_scroll_);
 }
 
 std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
@@ -1045,11 +1073,12 @@ void MainWindow::on_paint() {
   }
 
   // 芯片栏（与 on_lbutton_down 共享 build_chips，支持小窗滚轮横滑）
+  const std::vector<ChipItem>* paint_chips = overlay_ == OverlayMode::None ? &get_chips() : nullptr;
   float cx = 18.0f - chip_scroll_x_;
   float total_chip_w = 0.0f;
   dc->PushAxisAlignedClip(D2D1::RectF(18.0f, 52.0f, w - 18.0f, 84.0f), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-  if (overlay_ == OverlayMode::None) {
-    for (const auto& chip : get_chips()) {
+  if (paint_chips) {
+    for (const auto& chip : *paint_chips) {
       float cw = chip_width(chip.label);
       if (cx + cw >= 18.0f && cx <= w - 18.0f) {
         D2D1_RECT_F rc{cx, 54.0f, cx + cw, 82.0f};
@@ -1395,7 +1424,11 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     const auto& chips = get_chips();
     int idx = hit_test_chip(chips, chip_scroll_x_, dip_x);
     if (idx >= 0) {
-      if (auto fn = chips[static_cast<size_t>(idx)].on_click) fn(dip_x);
+      float prev_scroll = chip_scroll_x_;
+      ensure_chip_visible(idx);
+      auto fn = chips[static_cast<size_t>(idx)].on_click;
+      if (fn) fn(dip_x);
+      if (chip_scroll_x_ != prev_scroll) invalidate(false);
       return;
     }
   }
@@ -2642,7 +2675,6 @@ void MainWindow::show_playlist_menu(const std::string& pl_id, POINT screen_pt) {
     }
   } else if (cmd == 3 || cmd == 4 || cmd == 5) {
     user_store_.move_playlist(pl_id, cmd == 5 ? 0 : idx + (cmd == 3 ? -1 : 1));
-    if (cmd == 5) chip_scroll_x_ = 0.0f;
     invalidate();
   } else if (cmd == 6 && dialogs::confirm_action(hwnd_, L"删除歌单", L"确定删除歌单「" + utf8_to_wide(pl_name) + L"」？")) {
     user_store_.delete_playlist(pl_id);
