@@ -801,14 +801,14 @@ struct MainShellView: View {
     func dropMenuButton(_ title: String, options: [DropOption]) -> some View {
         styledDropMenu(options) {
             HStack(spacing: 6) {
-                Text(title).font(.system(size: 15.5, weight: .medium)).foregroundStyle(pal.text).lineLimit(1)
+                Text(title).font(.system(size: 14.5, weight: .medium)).foregroundStyle(pal.text).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(pal.text3)
             }
-            .padding(.horizontal, 14).frame(height: 46)
-            .background(pal.card, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(pal.line, lineWidth: 1))
+            .padding(.horizontal, 14).frame(height: 44)
+            .background(pal.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
             .shadow(color: pal.shadowColor, radius: 8, y: 2)
-            .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
 
@@ -821,24 +821,24 @@ struct MainShellView: View {
                     Text(title).lineLimit(1).fixedSize(horizontal: true, vertical: false)
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                 }
-                .padding(.leading, 12).padding(.trailing, 10).frame(height: 36)
-                .font(.system(size: 15.5, weight: .medium))
+                .padding(.leading, 12).padding(.trailing, 10).frame(height: 34)
+                .font(.system(size: 14.5, weight: .medium))
                 .foregroundStyle(lit ? pal.chipActiveFg : pal.text2)
-                .background(lit ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(lit ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
         } else {
             HStack(spacing: 0) {
                 Button(action: onActivate) {
-                    Text(title).lineLimit(1).fixedSize(horizontal: true, vertical: false).padding(.leading, 12).padding(.trailing, 3).frame(height: 36).contentShape(Rectangle())
+                    Text(title).lineLimit(1).fixedSize(horizontal: true, vertical: false).padding(.leading, 12).padding(.trailing, 3).frame(height: 34).contentShape(Rectangle())
                 }
                 .buttonStyle(.muzikoPlain)
                 styledDropMenu(options, yGap: 11) {
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                        .padding(.leading, 3).padding(.trailing, 10).frame(height: 36).contentShape(Rectangle())
+                        .padding(.leading, 3).padding(.trailing, 10).frame(height: 34).contentShape(Rectangle())
                 }
             }
-            .font(.system(size: 15.5, weight: .medium))
+            .font(.system(size: 14.5, weight: .medium))
             .foregroundStyle(pal.text2)
         }
     }

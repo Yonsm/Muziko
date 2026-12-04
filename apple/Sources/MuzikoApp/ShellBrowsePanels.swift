@@ -26,12 +26,12 @@ extension MainShellView {
             Text(title)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .font(.system(size: 15.5, weight: .medium))
+                .font(.system(size: 14.5, weight: .medium))
                 .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
                 .padding(.horizontal, 12)
-                .frame(height: 36)
-                .background(active ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .frame(height: 34)
+                .background(active ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.muzikoPlain)
     }
@@ -39,9 +39,9 @@ extension MainShellView {
     func segBar<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: 3) { content() }
             .padding(4)
-            .frame(height: 46)
-            .background(pal.card, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(pal.line, lineWidth: 1))
+            .frame(height: 44)
+            .background(pal.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
             .shadow(color: pal.shadowColor, radius: 8, y: 2)
     }
 
@@ -58,7 +58,7 @@ extension MainShellView {
             Capsule()
                 .fill(pal.card.opacity(0.65))
                 .overlay(Capsule().stroke(pal.line, lineWidth: 1))
-                .frame(width: CGFloat(w), height: 40)
+                .frame(width: CGFloat(w), height: 36)
         }
     }
 

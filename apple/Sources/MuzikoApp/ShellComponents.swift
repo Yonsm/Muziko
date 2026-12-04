@@ -200,7 +200,7 @@ struct ShellSearchFieldView: View {
         HStack(spacing: 0) {
             TextField("", text: $text)
                 .textFieldStyle(.plain)
-                .font(.system(size: 15))
+                .font(.system(size: 14.5))
                 .foregroundStyle(pal.text)
                 .focused($isFocused)
                 .background(alignment: .leading) { if text.isEmpty { Text(placeholder).foregroundStyle(pal.text3).lineLimit(1).allowsHitTesting(false) } }
@@ -244,21 +244,21 @@ struct ShellSearchFieldView: View {
                         isFocused = false
                         onSubmit()
                     } label: {
-                        Image(systemName: "arrow.return.left")
+                        Image(systemName: "return")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(pal.accentFg)
-                            .frame(width: 30, height: 30)
-                            .background(pal.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .frame(width: 28, height: 28)
+                            .background(pal.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.muzikoPlain)
                 }
-                .padding(.trailing, 10)
+                .padding(.trailing, 8)
             }
         }
-        .frame(height: 46)
-        .background(pal.card, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(pal.line, lineWidth: 1))
+        .frame(height: 44)
+        .background(pal.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
         .shadow(color: pal.shadowColor, radius: 8, y: 2)
 
         .onValueChange(of: focusSeq) { _ in
@@ -568,10 +568,10 @@ struct ShellChipButton: View {
             action()
         } label: {
             Text(title)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 13.5, weight: .medium))
                 .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
-                .padding(.horizontal, 18)
-                .frame(height: 40)
+                .padding(.horizontal, 16)
+                .frame(height: 36)
                 .background(active ? pal.chipActiveBg : pal.card, in: Capsule())
                 .overlay(Capsule().stroke(active ? Color.clear : pal.line, lineWidth: 1))
                 .shadow(color: active ? .clear : pal.shadowColor, radius: 5, y: 1)
@@ -619,7 +619,7 @@ struct ShellHScrollChips<Content: View>: View {
     var body: some View {
         ZStack {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) { content() }
+                HStack(spacing: 9) { content() }
                     .padding(.vertical, 2)
                     .coordinateSpace(name: shellChipsCoordSpace)
                     .environment(\.shellChipsScroll, scrollController)
@@ -656,7 +656,8 @@ struct ShellHScrollChips<Content: View>: View {
         #if os(macOS)
         .onHover { isHovered = $0 }
         #endif
-        .frame(minHeight: 42)
+        .frame(minHeight: 40)
+        .padding(.vertical, -2)
     }
 
     #if os(macOS)
