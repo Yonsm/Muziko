@@ -93,6 +93,8 @@ namespace Muziko {
             var row_key = track.canonical_key ();
             var left_click = new Gtk.GestureClick ();
             left_click.button = Gdk.BUTTON_PRIMARY;
+            left_click.pressed.connect (() => set_state_flags (Gtk.StateFlags.ACTIVE, false));
+            left_click.stopped.connect (() => unset_state_flags (Gtk.StateFlags.ACTIVE));
             left_click.released.connect (() => {
                 var cur = controller.current_track ();
                 if (cur != null && cur.canonical_key () == row_key) {

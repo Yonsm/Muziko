@@ -929,6 +929,9 @@ namespace Muziko {
                 row.append (rm_btn);
 
                 var click = new Gtk.GestureClick ();
+                click.button = Gdk.BUTTON_PRIMARY;
+                click.pressed.connect (() => row.set_state_flags (Gtk.StateFlags.ACTIVE, false));
+                click.stopped.connect (() => row.unset_state_flags (Gtk.StateFlags.ACTIVE));
                 click.released.connect (() => {
                     if (idx == controller.user_store.queue_index) {
                         if (controller.is_playing || controller.is_buffering) switch_mode (false);
