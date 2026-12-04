@@ -425,16 +425,15 @@
     margin-bottom: 14px;
   }
   .bar > .source-seg { margin-left: 0; }
-  .bar .source-seg, #mineTabs {
-    flex-shrink: 0; height: 46px; padding: 4px;
+  .bar .source-seg {
+    flex-shrink: 0; height: 46px; padding: 4px; max-width: none;
     border-radius: 15px; border: 1px solid var(--line);
     background: var(--card); box-shadow: var(--shadow-sm);
   }
-  .bar .source-seg { max-width: none; }
-  .bar .source-seg .src-btn, #mineTabs .src-btn { height: 36px; border-radius: 11px; font-size: 15.5px; }
+  .bar .source-seg .src-btn { height: 36px; border-radius: 11px; font-size: 15.5px; }
   .src-btn .menu-chev { margin-left: 4px; }
   @media (max-width: 719.98px) {
-    .bar .source-seg .src-btn, #mineTabs .src-btn { padding: 0 10px; }
+    .bar .source-seg .src-btn { padding: 0 10px; }
   }
   .field-wrap {
     position: relative;
@@ -520,9 +519,9 @@
     margin-bottom: 14px;
   }
   .chips-wrap .chips { margin-bottom: 0; }
-  .chips-wrap.fade-l > :is(.chips, #mineTabs) { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px); mask-image: linear-gradient(90deg, transparent, #000 28px); }
-  .chips-wrap.fade-r > :is(.chips, #mineTabs) { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
-  .chips-wrap.fade-l.fade-r > :is(.chips, #mineTabs) { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+  .chips-wrap.fade-l > .chips { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px); mask-image: linear-gradient(90deg, transparent, #000 28px); }
+  .chips-wrap.fade-r > .chips { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .chips-wrap.fade-l.fade-r > .chips { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
   .chips-arrow {
     position: absolute;
     top: 50%;
@@ -1798,9 +1797,15 @@
         <button type="button" class="btn btn-secondary" id="btnSettings" title="设置" data-en-title="Settings"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-settings"/></svg><span data-en="Settings">设置</span></button>
       </div>
     </div>
+    <form class="bar" id="mineFilterForm">
+      <div class="field-wrap">
+        <input type="search" id="mineFilter" autocomplete="off" placeholder="筛选当前列表" data-en-ph="Filter current list">
+        <button class="field-go" type="submit" aria-label="筛选" data-en-aria="Filter"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
+      </div>
+    </form>
     <div class="chips-wrap" id="mineTabsWrap">
       <button type="button" class="chips-arrow left" id="mineTabsLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
-      <div class="source-seg" id="mineTabs" role="tablist"></div>
+      <div class="chips" id="mineTabs" role="tablist"></div>
       <button type="button" class="chips-arrow right" id="mineTabsRight" aria-label="向右滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-r"/></svg></button>
     </div>
     <div class="list-surface"><div class="list grid-2" id="favList"></div></div>
@@ -3390,7 +3395,7 @@
     if (tab === 'library') return (localView && localView.ready) ? localView.list : [];
     if (tab === 'podcast') return [];
     if (tab === 'radio') return visibleRadioList();
-    if (tab === 'mine') return state.mineId === 'podcast' ? (podcastSubs().length ? [] : podcastFavEpisodes()) : currentMineList();
+    if (tab === 'mine') return state.mineId === 'podcast' ? (filterMineList(podcastSubs()).length ? [] : filterMineList(podcastFavEpisodes())) : filterMineList(currentMineList());
     return [];
   }
   function firstVisiblePodcastFeed() {
@@ -3399,7 +3404,7 @@
       return feeds.length ? feeds[0] : null;
     }
     if (state.activeTab === 'mine' && state.mineId === 'podcast') {
-      const subs = podcastSubs();
+      const subs = filterMineList(podcastSubs());
       return subs.length ? subs[0] : null;
     }
     return null;
@@ -5085,38 +5090,34 @@
     }
     const prevScroll = bar.scrollLeft;
     bar.innerHTML = '';
-    const addSeg = (label, active, onClick, onCtx) => {
+    const addChip = (label, active, onClick) => {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'src-btn' + (active ? ' active' : ''); b.textContent = label; b.onclick = onClick;
-      if (onCtx) {
-        let timer = null, held = false;
-        b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); onCtx(b); };
-        b.addEventListener('touchstart', () => { held = false; timer = setTimeout(() => { held = true; onCtx(b); }, 450); }, { passive: true });
-        b.addEventListener('touchmove', () => clearTimeout(timer), { passive: true });
-        b.addEventListener('touchend', (e) => { clearTimeout(timer); if (held) e.preventDefault(); });
-        b.addEventListener('touchcancel', () => clearTimeout(timer));
-      }
+      b.type = 'button'; b.className = 'chip' + (active ? ' active' : ''); b.textContent = label; b.onclick = onClick;
       bar.appendChild(b);
     };
     const pick = (id) => { mineTabUserPicked = true; state.mineId = id; saveMineTab(id); renderFavOrHist(); };
-    const addBuiltin = (id, label, n) => addSeg(label + (n ? ' (' + n + ')' : ''), state.mineId === id, () => pick(id));
+    const addBuiltin = (id, label, n) => addChip(label + (n ? ' (' + n + ')' : ''), state.mineId === id, () => pick(id));
     addBuiltin('hist', tr('最近播放', 'Recent'), 0);
     addBuiltin('fav', tr('音乐收藏', 'Music'), builtinPlaylistItems('fav').length);
     if (mineBuiltinEnabled('podcast') && podN > 0) addBuiltin('podcast', tr('播客收藏', 'Podcast'), podN);
     if (mineBuiltinEnabled('radio') && radioN > 0) addBuiltin('radio', tr('电台收藏', 'Radio'), radioN);
     state.playlists.filter((pl) => !isBuiltinPlaylist(pl.id)).forEach((pl) => {
       const n = (pl.items || []).length;
-      addSeg(pl.name + (n ? ' (' + n + ')' : ''), state.mineId === pl.id, () => pick(pl.id), (el) => {
-        openRegionPopover(el, [
-          ['rename', tr('重新命名', 'Rename'), false, 'edit'],
-          ['delete', tr('删除歌单', 'Delete'), true, 'trash'],
-        ], '', (act) => openPlaylistModal(act, pl));
-      });
+      addChip(pl.name + (n ? ' (' + n + ')' : ''), state.mineId === pl.id, () => pick(pl.id));
     });
+    const activePl = isBuiltinMineId(state.mineId) ? null : state.playlists.find((p) => p.id === state.mineId);
     const plBtn = $('btnMinePlaylist');
     if (plBtn) {
-      plBtn.title = tr('新建歌单', 'New Playlist');
-      plBtn.onclick = () => openPlaylistModal('create');
+      plBtn.title = activePl ? tr('歌单操作', 'Playlist actions') : tr('新建歌单', 'New Playlist');
+      plBtn.onclick = (e) => {
+        if (!activePl) { openPlaylistModal('create'); return; }
+        e.stopPropagation();
+        openRegionPopover(plBtn, [
+          ['create', tr('新建歌单', 'New Playlist'), false, 'playlist-add'],
+          ['rename', tr('重新命名', 'Rename'), false, 'edit'],
+          ['delete', tr('删除歌单', 'Delete'), true, 'trash'],
+        ], '', (act) => openPlaylistModal(act, activePl));
+      };
     }
     bar.scrollLeft = prevScroll;
     requestAnimationFrame(() => {
@@ -5134,29 +5135,33 @@
     if (item && item.kind !== 'radio') openPlaylistModal('add', item);
   }
 
-  function renderFavOrHist() {
-    renderMineTabs();
-    const list = currentMineList();
+  const mineFilterTerm = () => ($('mineFilter')?.value || '').trim().toLowerCase();
+  const filterMineList = (arr) => {
+    const q = mineFilterTerm();
+    if (!q) return arr;
+    return arr.filter((it) => it && ((it.title || it.name || '') + ' ' + (it.artist || '') + ' ' + (it.album || '') + ' ' + (it.category || '')).toLowerCase().includes(q));
+  };
+
+  function renderFavOrHist(skipTabs) {
+    if (!skipTabs) renderMineTabs();
+    const q = mineFilterTerm();
     const isPod = state.mineId === 'podcast';
     const isRadio = state.mineId === 'radio';
     const isHist = state.mineId === 'hist';
+    const rawList = currentMineList();
+    const list = isPod ? rawList : filterMineList(rawList);
     setActionVisible('btnDownloadMine', downloadableTracks(list).length > 0, canDownloadTracks() && !isPod && !isRadio);
     const box = $('favList');
-    if (!list.length) {
-      const emptyMap = {
-        fav: tr('暂无音乐收藏，在播放条或播放页点击爱心即可收藏', 'No favorite music yet'),
-        podcast: tr('暂无播客收藏，订阅频道或收藏单集后会显示在这里', 'No podcasts yet — follow a show or favorite an episode'),
-        radio: tr('暂无电台收藏，在播放条或播放页点击爱心即可收藏', 'No favorite radio stations yet'),
-        hist: tr('暂无最近播放记录', 'No recent plays'),
-      };
-      box.innerHTML = '<div class="empty">' + (emptyMap[state.mineId] || tr('歌单为空，在正在播放页点「加入歌单」即可添加曲目', 'Playlist is empty — add tracks from Now Playing')) + '</div>';
-      return;
-    }
-    box.innerHTML = '';
     if (isPod) {
-      const podEps = podcastFavEpisodes();
+      const subs = filterMineList(podcastSubs()).filter((it) => it && it.url);
+      const podEps = filterMineList(podcastFavEpisodes());
+      if (!subs.length && !podEps.length) {
+        box.innerHTML = '<div class="empty">' + (q ? tr('没有匹配的曲目', 'No matching tracks') : tr('暂无播客收藏，订阅频道或收藏单集后会显示在这里', 'No podcasts yet — follow a show or favorite an episode')) + '</div>';
+        return;
+      }
+      box.innerHTML = '';
       const frag = document.createDocumentFragment();
-      podcastSubs().forEach((it) => { if (it && it.url) frag.appendChild(podcastFeedRow(it, tr('订阅', 'Show'))); });
+      subs.forEach((it) => frag.appendChild(podcastFeedRow(it, tr('订阅', 'Show'))));
       podEps.forEach((it, i) => {
         it._sub = podcastEpisodeSub(it);
         frag.appendChild(buildTrackRow(it, i, podEps, trackBadge(it)));
@@ -5164,6 +5169,16 @@
       box.appendChild(frag);
       return;
     }
+    if (!list.length) {
+      const emptyMap = {
+        fav: tr('暂无音乐收藏，在播放条或播放页点击爱心即可收藏', 'No favorite music yet'),
+        radio: tr('暂无电台收藏，在播放条或播放页点击爱心即可收藏', 'No favorite radio stations yet'),
+        hist: tr('暂无最近播放记录', 'No recent plays'),
+      };
+      box.innerHTML = '<div class="empty">' + (q ? tr('没有匹配的曲目', 'No matching tracks') : (emptyMap[state.mineId] || tr('歌单为空，在正在播放页点「加入歌单」即可添加曲目', 'Playlist is empty — add tracks from Now Playing'))) + '</div>';
+      return;
+    }
+    box.innerHTML = '';
     const rmOpts = { removeFromPlaylistId: isBuiltinMineId(state.mineId) ? '' : state.mineId };
     const histMusic = isHist ? list.filter((x) => x && x.kind !== 'radio' && x.kind !== 'podcast') : null;
     const frag = document.createDocumentFragment();
@@ -7041,7 +7056,9 @@
   $('sheetNext').onclick = () => playNext(false);
 
   if ($('btnDownloadOnline')) $('btnDownloadOnline').onclick = () => enqueueDownloads(state.onlineMode === 'search' ? state.search : state.boardTracks);
-  if ($('btnDownloadMine')) $('btnDownloadMine').onclick = () => enqueueDownloads(currentMineList());
+  if ($('btnDownloadMine')) $('btnDownloadMine').onclick = () => enqueueDownloads(filterMineList(currentMineList()));
+  if ($('mineFilterForm')) $('mineFilterForm').onsubmit = (e) => { e.preventDefault(); $('mineFilter')?.blur(); };
+  if ($('mineFilter')) $('mineFilter').addEventListener('input', () => renderFavOrHist(true));
   if ($('sheetDownload')) $('sheetDownload').onclick = () => {
     const item = currentTrack();
     if (item) enqueueDownloads([item]);
@@ -7383,6 +7400,7 @@
         library: () => $('localFilter')?.value && ($('localFilter').value = '', refreshLocal(), true),
         podcast: () => state.podcastListMode === 'search' && ($('podcastDiscoverInput').value = '', searchPodcasts(''), true),
         radio: () => state.radioListMode === 'search' && ($('radioFilter').value = '', searchRadios(''), true),
+        mine: () => $('mineFilter')?.value && ($('mineFilter').value = '', renderFavOrHist(true), true),
       };
       if (exits[state.activeTab]?.()) { if (t.blur) t.blur(); e.preventDefault(); }
       return;
@@ -7420,7 +7438,7 @@
       const target = btns[Number(e.key) - 1]?.dataset?.tab;
       if (target) { e.preventDefault(); switchTab(target); }
     } else if (e.key === '/' && !sheetOpen) {
-      const el = $({ online: 'searchInput', library: 'localFilter', podcast: 'podcastDiscoverInput', radio: 'radioFilter' }[state.activeTab]);
+      const el = $({ online: 'searchInput', library: 'localFilter', podcast: 'podcastDiscoverInput', radio: 'radioFilter', mine: 'mineFilter' }[state.activeTab]);
       if (el && el.offsetParent !== null) { e.preventDefault(); el.focus(); ({ online: searchHist, podcast: podcastHist, radio: radioHist }[state.activeTab]?.show()); }
     }
   });
@@ -7443,6 +7461,7 @@
     ['podcastDiscoverInput', () => state.podcastListMode === 'search' && searchPodcasts('')],
     ['radioFilter'],
     ['localFilter'],
+    ['mineFilter'],
   ].forEach(([id, onClear]) => {
     const el = $(id);
     if (!el) return;
