@@ -743,24 +743,25 @@ struct MuzikoContextItem: Identifiable {
     static func divider() -> MuzikoContextItem { MuzikoContextItem(title: "", isDivider: true) }
 }
 
-#if os(macOS)
-struct MacNativeMenuItem {
+struct ShellDropdownItem: Identifiable {
+    let id: String
     let title: String
     let active: Bool
     let isDivider: Bool
     var flagCode: String? = nil
     var symbol: String? = nil
     var isDestructive: Bool = false
-    var children: [MacNativeMenuItem] = []
     let action: () -> Void
-    init(title: String, active: Bool = false, isDivider: Bool = false, flagCode: String? = nil, symbol: String? = nil, isDestructive: Bool = false, children: [MacNativeMenuItem] = [], action: @escaping () -> Void = {}) {
-        self.title = title; self.active = active; self.isDivider = isDivider; self.flagCode = flagCode; self.symbol = symbol; self.isDestructive = isDestructive; self.children = children; self.action = action
+    init(id: String? = nil, title: String, active: Bool = false, isDivider: Bool = false, flagCode: String? = nil, symbol: String? = nil, isDestructive: Bool = false, action: @escaping () -> Void = {}) {
+        self.id = id ?? UUID().uuidString; self.title = title; self.active = active; self.isDivider = isDivider
+        self.flagCode = flagCode; self.symbol = symbol; self.isDestructive = isDestructive; self.action = action
     }
     init(_ c: MuzikoContextItem) {
-        self.init(title: c.title, isDivider: c.isDivider, symbol: c.symbol, isDestructive: c.isDestructive, children: c.children.map(MacNativeMenuItem.init), action: c.action)
+        self.init(id: c.id.uuidString, title: c.title, isDivider: c.isDivider, symbol: c.symbol, isDestructive: c.isDestructive, action: c.action)
     }
 }
 
+#if os(macOS)
 private final class MacMenuActionBox: NSObject {
     let action: () -> Void
     init(_ action: @escaping () -> Void) { self.action = action }
@@ -769,11 +770,9 @@ private final class MacMenuActionBox: NSObject {
 
 private final class WeakAnchorRef { weak var view: NSView? }
 
-private struct MacNativeMenuAnchor: NSViewRepresentable {
+private struct ShellDropdownAnchor: NSViewRepresentable {
     let ref: WeakAnchorRef
-    func makeNSView(context: Context) -> NSView {
-        let v = NSView(); ref.view = v; return v
-    }
+    func makeNSView(context: Context) -> NSView { let v = NSView(); ref.view = v; return v }
     func updateNSView(_ nsView: NSView, context: Context) { ref.view = nsView }
 }
 
@@ -797,11 +796,10 @@ private func macMenuSymbolAttachment(_ sym: String, boxW: CGFloat = 16, font: NS
 }
 
 @MainActor
-private func buildMacNSMenu(_ items: [MacNativeMenuItem], accentColor: Color) -> NSMenu {
+private func buildMacNSMenu(_ items: [MuzikoContextItem]) -> NSMenu {
     let menu = NSMenu()
     menu.showsStateColumn = false
-    let baseFont = NSFont.menuFont(ofSize: 0)
-    let activeFont = NSFont.systemFont(ofSize: baseFont.pointSize, weight: .semibold)
+    let font = NSFont.menuFont(ofSize: 0)
     for it in items {
         if it.isDivider {
             menu.addItem(.separator())
@@ -809,14 +807,13 @@ private func buildMacNSMenu(_ items: [MacNativeMenuItem], accentColor: Color) ->
             let box = MacMenuActionBox(it.action)
             let mi = NSMenuItem(title: it.title, action: it.children.isEmpty ? #selector(MacMenuActionBox.fire) : nil, keyEquivalent: "")
             mi.target = box
-            let font = it.active ? activeFont : baseFont
-            let color: NSColor? = it.isDestructive ? .systemRed : (it.active ? NSColor(accentColor) : nil)
+            let color: NSColor? = it.isDestructive ? .systemRed : nil
             let ms = NSMutableAttributedString()
             if let sym = it.symbol, let att = macMenuSymbolAttachment(sym, font: font, tint: color) {
                 ms.append(NSAttributedString(attachment: att))
                 ms.append(NSAttributedString(string: "  "))
             }
-            if ms.length > 0 || color != nil || it.active {
+            if ms.length > 0 || color != nil {
                 ms.append(NSAttributedString(string: it.title))
                 var attrs: [NSAttributedString.Key: Any] = [.font: font]
                 if let color { attrs[.foregroundColor] = color }
@@ -824,7 +821,7 @@ private func buildMacNSMenu(_ items: [MacNativeMenuItem], accentColor: Color) ->
                 mi.attributedTitle = ms
             }
             if !it.children.isEmpty {
-                mi.submenu = buildMacNSMenu(it.children, accentColor: accentColor)
+                mi.submenu = buildMacNSMenu(it.children)
             }
             mi.representedObject = box
             menu.addItem(mi)
@@ -848,73 +845,31 @@ private struct MacContextMenuOverlay: NSViewRepresentable {
     func updateNSView(_ v: HostView, context: Context) { v.build = build }
 }
 
-struct MacNativeMenuButton<ButtonLabel: View>: View {
-    let items: [MacNativeMenuItem]
-    let pal: WebPalette
-    var xOffset: CGFloat = 0
-    var yGap: CGFloat = 6
-    @ViewBuilder let label: () -> ButtonLabel
-    @State private var anchorRef = WeakAnchorRef()
-
-    var body: some View {
-        Button {
-            guard let anchor = anchorRef.view else { return }
-            MacDropdownPresenter.shared.show(anchor: anchor, items: items, pal: pal, xOffset: xOffset, yGap: yGap)
-        } label: {
-            label()
-        }
-        .buttonStyle(.muzikoPlain)
-        .background(MacNativeMenuAnchor(ref: anchorRef))
-    }
-}
-
 @MainActor
-private final class MacDropdownPresenter {
-    static let shared = MacDropdownPresenter()
+private final class ShellDropdownPresenter {
+    static let shared = ShellDropdownPresenter()
     private var hostView: NSHostingView<AnyView>?
     private var keyMonitor: Any?
-    private var resizeObserver: NSObjectProtocol?
+    private var winObservers: [NSObjectProtocol] = []
 
     func dismiss() {
         if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
-        if let o = resizeObserver { NotificationCenter.default.removeObserver(o); resizeObserver = nil }
+        for o in winObservers { NotificationCenter.default.removeObserver(o) }
+        winObservers.removeAll()
         hostView?.removeFromSuperview()
         hostView = nil
     }
 
-    func show(anchor: NSView, items: [MacNativeMenuItem], pal: WebPalette, xOffset: CGFloat, yGap: CGFloat) {
+    func show(anchor: NSView, items: [ShellDropdownItem], pal: WebPalette, xOffset: CGFloat, yGap: CGFloat) {
         dismiss()
         guard let win = anchor.window, let container = win.contentView else { return }
-        let rawRect = anchor.convert(anchor.bounds, to: container)
-        let winW = container.bounds.width
+        let raw = anchor.convert(anchor.bounds, to: container)
         let winH = container.bounds.height
-        let anchorTopY = container.isFlipped ? rawRect.minY : (winH - rawRect.maxY)
-        let anchorBottomY = container.isFlipped ? rawRect.maxY : (winH - rawRect.minY)
-        let flatItems: [DropdownMenuEntry] = items.enumerated().map { idx, it in
-            DropdownMenuEntry(id: "\(idx)_\(it.title)", title: it.title, active: it.active, isDivider: it.isDivider, flagCode: it.flagCode, symbol: it.symbol, isDestructive: it.isDestructive, action: it.action)
-        }
-        let rowCount = flatItems.filter { !$0.isDivider }.count
-        let divCount = flatItems.count - rowCount
-        let estH = CGFloat(rowCount) * 34 + CGFloat(divCount) * 9 + 12
-        let showFlags = flatItems.contains { !$0.isDivider && ($0.flagCode.flatMap { regionFlagEmoji($0) } != nil) }
-        let showSymbols = !showFlags && flatItems.contains { !$0.isDivider && $0.symbol != nil }
-        let longest = flatItems.filter { !$0.isDivider }.map { $0.title.reduce(CGFloat(0)) { $0 + ($1.isASCII ? 8.0 : 14.0) } }.max() ?? 100
-        let menuW = min(max(longest + (showFlags || showSymbols ? 60 : 34), 152), min(280, winW - 20))
-        let topPad: CGFloat = 8
-        let bottomPad: CGFloat = 12
-        let belowAvail = (winH - bottomPad) - (anchorBottomY + yGap)
-        let aboveAvail = (anchorTopY - yGap) - topPad
-        let openAbove = belowAvail < min(estH, 180) && aboveAvail > belowAvail
-        let maxH = max(120, openAbove ? aboveAvail : belowAvail)
-        let menuH = min(estH, maxH)
-        let rawX = rawRect.minX + xOffset
-        let menuX = min(max(10, rawX), max(10, winW - menuW - 10))
-        let menuY = openAbove ? max(topPad, anchorTopY - yGap - menuH) : (anchorBottomY + yGap)
-
-        let overlay = ShellDropdownOverlayView(
-            items: flatItems, pal: pal, showFlags: showFlags, showSymbols: showSymbols,
-            menuW: menuW, menuH: menuH, scrollable: estH > menuH, rowHeight: 32,
-            origin: CGPoint(x: menuX, y: menuY), openAbove: openAbove,
+        let topY = container.isFlipped ? raw.minY : (winH - raw.maxY)
+        let rect = CGRect(x: raw.minX, y: topY, width: raw.width, height: raw.height)
+        let overlay = ShellDropdownOverlayView.make(
+            items: items, pal: pal, anchorRect: rect, boundsW: container.bounds.width,
+            safeTop: 8, safeBottom: winH - 12, rowHeight: 32, xOffset: xOffset, yGap: yGap,
             onDismiss: { [weak self] in self?.dismiss() }
         )
         let hv = NSHostingView(rootView: AnyView(overlay))
@@ -922,33 +877,22 @@ private final class MacDropdownPresenter {
         hv.autoresizingMask = [.width, .height]
         container.addSubview(hv)
         hostView = hv
-
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 {
-                self?.dismiss()
-                return nil
-            }
-            return event
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
+            if ev.keyCode == 53 { self?.dismiss(); return nil }
+            return ev
         }
-        resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: win, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.dismiss() }
+        for name in [NSWindow.didResizeNotification, NSWindow.didResignKeyNotification] {
+            winObservers.append(NotificationCenter.default.addObserver(forName: name, object: win, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.dismiss() }
+            })
         }
     }
 }
 #else
-struct IOSDropdownMenuItem: Identifiable {
-    let id: String
-    let title: String
-    let active: Bool
-    let isDivider: Bool
-    var flagCode: String? = nil
-    let action: () -> Void
-}
+private final class WeakAnchorRef { weak var view: UIView? }
 
-private final class WeakUIViewRef { weak var view: UIView? }
-
-private struct IOSDropdownAnchor: UIViewRepresentable {
-    let ref: WeakUIViewRef
+private struct ShellDropdownAnchor: UIViewRepresentable {
+    let ref: WeakAnchorRef
     func makeUIView(context: Context) -> UIView {
         let v = UIView(); v.isUserInteractionEnabled = false; ref.view = v; return v
     }
@@ -956,8 +900,8 @@ private struct IOSDropdownAnchor: UIViewRepresentable {
 }
 
 @MainActor
-private final class IOSDropdownPresenter {
-    static let shared = IOSDropdownPresenter()
+private final class ShellDropdownPresenter {
+    static let shared = ShellDropdownPresenter()
     private var hostVC: UIHostingController<AnyView>?
 
     func dismiss() {
@@ -965,33 +909,14 @@ private final class IOSDropdownPresenter {
         hostVC = nil
     }
 
-    func show(anchor: UIView, items: [IOSDropdownMenuItem], pal: WebPalette, xOffset: CGFloat, yGap: CGFloat) {
+    func show(anchor: UIView, items: [ShellDropdownItem], pal: WebPalette, xOffset: CGFloat, yGap: CGFloat) {
         dismiss()
         guard let win = anchor.window else { return }
         let rect = anchor.convert(anchor.bounds, to: win)
-        let flatItems = items.map {
-            DropdownMenuEntry(id: $0.id, title: $0.title, active: $0.active, isDivider: $0.isDivider, flagCode: $0.flagCode, action: $0.action)
-        }
-        let rowCount = flatItems.filter { !$0.isDivider }.count
-        let divCount = flatItems.count - rowCount
-        let estH = CGFloat(rowCount) * 38 + CGFloat(divCount) * 9 + 12
-        let longest = flatItems.filter { !$0.isDivider }.map { $0.title.reduce(CGFloat(0)) { $0 + ($1.isASCII ? 8.2 : 14.5) } }.max() ?? 100
-        let showFlags = flatItems.contains { !$0.isDivider && ($0.flagCode.flatMap { regionFlagEmoji($0) } != nil) }
-        let menuW = min(max(longest + (showFlags ? 62 : 36), 152), min(280, win.bounds.width - 20))
-        let safeTop = win.safeAreaInsets.top + 8
-        let safeBottom = win.bounds.height - win.safeAreaInsets.bottom - 12
-        let belowAvail = safeBottom - (rect.maxY + yGap)
-        let aboveAvail = (rect.minY - yGap) - safeTop
-        let openAbove = belowAvail < min(estH, 180) && aboveAvail > belowAvail
-        let maxH = max(120, openAbove ? aboveAvail : belowAvail)
-        let menuH = min(estH, maxH)
-        let rawX = rect.minX + xOffset
-        let menuX = min(max(10, rawX), max(10, win.bounds.width - menuW - 10))
-        let menuY = openAbove ? max(safeTop, rect.minY - yGap - menuH) : (rect.maxY + yGap)
-        let overlay = ShellDropdownOverlayView(
-            items: flatItems, pal: pal, showFlags: showFlags, showSymbols: false,
-            menuW: menuW, menuH: menuH, scrollable: estH > menuH, rowHeight: 36,
-            origin: CGPoint(x: menuX, y: menuY), openAbove: openAbove,
+        let overlay = ShellDropdownOverlayView.make(
+            items: items, pal: pal, anchorRect: rect, boundsW: win.bounds.width,
+            safeTop: win.safeAreaInsets.top + 8, safeBottom: win.bounds.height - win.safeAreaInsets.bottom - 12,
+            rowHeight: 36, xOffset: xOffset, yGap: yGap,
             onDismiss: { [weak self] in self?.dismiss() }
         )
         let vc = UIHostingController(rootView: AnyView(overlay))
@@ -1003,41 +928,30 @@ private final class IOSDropdownPresenter {
         hostVC = vc
     }
 }
+#endif
 
-struct IOSDropdownMenuButton<ButtonLabel: View>: View {
-    let items: [IOSDropdownMenuItem]
+struct ShellDropdownButton<ButtonLabel: View>: View {
+    let items: [ShellDropdownItem]
     let pal: WebPalette
     var xOffset: CGFloat = 0
     var yGap: CGFloat = 6
     @ViewBuilder let label: () -> ButtonLabel
-    @State private var anchorRef = WeakUIViewRef()
+    @State private var anchorRef = WeakAnchorRef()
 
     var body: some View {
         Button {
             guard let anchor = anchorRef.view else { return }
-            IOSDropdownPresenter.shared.show(anchor: anchor, items: items, pal: pal, xOffset: xOffset, yGap: yGap)
+            ShellDropdownPresenter.shared.show(anchor: anchor, items: items, pal: pal, xOffset: xOffset, yGap: yGap)
         } label: {
             label()
         }
         .buttonStyle(.muzikoPlain)
-        .background(IOSDropdownAnchor(ref: anchorRef))
+        .background(ShellDropdownAnchor(ref: anchorRef))
     }
-}
-#endif
-
-private struct DropdownMenuEntry: Identifiable {
-    let id: String
-    let title: String
-    let active: Bool
-    let isDivider: Bool
-    var flagCode: String? = nil
-    var symbol: String? = nil
-    var isDestructive: Bool = false
-    let action: () -> Void
 }
 
 private struct ShellDropdownOverlayView: View {
-    let items: [DropdownMenuEntry]
+    let items: [ShellDropdownItem]
     let pal: WebPalette
     let showFlags: Bool
     let showSymbols: Bool
@@ -1049,6 +963,27 @@ private struct ShellDropdownOverlayView: View {
     let openAbove: Bool
     let onDismiss: () -> Void
     @State private var shown: Bool = false
+
+    @MainActor
+    static func make(items: [ShellDropdownItem], pal: WebPalette, anchorRect: CGRect, boundsW: CGFloat, safeTop: CGFloat, safeBottom: CGFloat, rowHeight: CGFloat, xOffset: CGFloat, yGap: CGFloat, onDismiss: @escaping () -> Void) -> ShellDropdownOverlayView {
+        let rows = items.filter { !$0.isDivider }
+        let estH = CGFloat(rows.count) * (rowHeight + 2) + CGFloat(items.count - rows.count) * 9 + 12
+        let showFlags = rows.contains { $0.flagCode.flatMap { regionFlagEmoji($0) } != nil }
+        let showSymbols = !showFlags && rows.contains { $0.symbol != nil }
+        let longest = rows.map { $0.title.reduce(CGFloat(0)) { $0 + ($1.isASCII ? 8.1 : 14.2) } }.max() ?? 100
+        let menuW = min(max(longest + (showFlags || showSymbols ? 60 : 34), 152), min(280, boundsW - 20))
+        let below = safeBottom - (anchorRect.maxY + yGap)
+        let above = (anchorRect.minY - yGap) - safeTop
+        let openAbove = below < min(estH, 180) && above > below
+        let menuH = min(estH, max(120, openAbove ? above : below))
+        let menuX = min(max(10, anchorRect.minX + xOffset), max(10, boundsW - menuW - 10))
+        let menuY = openAbove ? max(safeTop, anchorRect.minY - yGap - menuH) : (anchorRect.maxY + yGap)
+        return ShellDropdownOverlayView(
+            items: items, pal: pal, showFlags: showFlags, showSymbols: showSymbols,
+            menuW: menuW, menuH: menuH, scrollable: estH > menuH, rowHeight: rowHeight,
+            origin: CGPoint(x: menuX, y: menuY), openAbove: openAbove, onDismiss: onDismiss
+        )
+    }
     @State private var hoveredID: String? = nil
 
     var body: some View {
@@ -1149,7 +1084,7 @@ extension View {
     @ViewBuilder
     func muzikoContextMenu(accent: Color, _ items: @escaping @MainActor () -> [MuzikoContextItem]) -> some View {
         #if os(macOS)
-        overlay(MacContextMenuOverlay { buildMacNSMenu(items().map(MacNativeMenuItem.init), accentColor: accent) })
+        overlay(MacContextMenuOverlay { buildMacNSMenu(items()) })
         #else
         contextMenu { MuzikoContextMenuBody(items: items()) }
         #endif

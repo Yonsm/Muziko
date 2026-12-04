@@ -613,7 +613,7 @@ struct MainShellView: View {
                 if let pl = activePlaylist {
                     let plLabel = MuzikoBtnLabel(tr("歌单", "Playlist"), pal: pal, variant: .secondary, size: .md, icon: "playlist.add", iconOnly: iconOnly)
                     #if os(macOS)
-                    MacNativeMenuButton(items: playlistMenuItems(for: pl).map(MacNativeMenuItem.init), pal: pal) { plLabel }
+                    ShellDropdownButton(items: playlistMenuItems(for: pl).map(ShellDropdownItem.init), pal: pal) { plLabel }
                     #else
                     Menu { MuzikoContextMenuBody(items: playlistMenuItems(for: pl)) } label: { plLabel }
                         .buttonStyle(.muzikoPlain)
@@ -786,13 +786,13 @@ struct MainShellView: View {
         private init(dividerID: String) { self.id = dividerID; self.title = ""; self.active = false; self.isDivider = true; self.flagCode = nil; self.action = {} }
     }
 
-    @ViewBuilder
     private func styledDropMenu<ButtonLabel: View>(_ options: [DropOption], xOffset: CGFloat = 0, yGap: CGFloat = 6, @ViewBuilder label: @escaping () -> ButtonLabel) -> some View {
-        #if os(macOS)
-        MacNativeMenuButton(items: options.map { MacNativeMenuItem(title: $0.title, active: $0.active, isDivider: $0.isDivider, flagCode: $0.flagCode, action: $0.action) }, pal: pal, xOffset: xOffset, yGap: yGap, label: label)
-        #else
-        IOSDropdownMenuButton(items: options.map { IOSDropdownMenuItem(id: $0.id, title: $0.title, active: $0.active, isDivider: $0.isDivider, flagCode: $0.flagCode, action: $0.action) }, pal: pal, xOffset: xOffset, yGap: yGap, label: label)
-            .fixedSize(horizontal: true, vertical: false)
+        ShellDropdownButton(
+            items: options.map { ShellDropdownItem(id: $0.id, title: $0.title, active: $0.active, isDivider: $0.isDivider, flagCode: $0.flagCode, action: $0.action) },
+            pal: pal, xOffset: xOffset, yGap: yGap, label: label
+        )
+        #if !os(macOS)
+        .fixedSize(horizontal: true, vertical: false)
         #endif
     }
 
