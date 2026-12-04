@@ -462,6 +462,7 @@ extension MainShellView {
             if isLoading {
                 ProgressView()
                     .controlSize(.small)
+                    .tint(pal.accent)
                     .frame(width: 34, height: 34)
             } else {
                 MuzikoIconBtn("play.fill", pal: pal, size: 34, iconSize: 12.5, weight: .semibold, tint: isPlaying ? pal.accent : pal.text3, action: onPlayLatest)
