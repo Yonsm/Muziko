@@ -59,13 +59,20 @@ func ValidateProxyURL(ctx context.Context, u *url.URL) error {
 	return nil
 }
 
+func dialTimeout(headerTimeout time.Duration) time.Duration {
+	if headerTimeout > 5*time.Second {
+		return 5 * time.Second
+	}
+	return headerTimeout
+}
+
 // SafeProxyHTTPClient 构造用于远端音频/电台/播客流代理的 HTTP 客户端：
 // 借助标准库 net.Dialer.Control 在 connect() 前校验最终解析 IP，兼顾 Happy Eyeballs 与防 DNS Rebinding。
 func SafeProxyHTTPClient(headerTimeout time.Duration, maxIdle int, clientTimeout time.Duration) *http.Client {
 	cli := SafeHTTPClient(headerTimeout, maxIdle, clientTimeout)
 	tr := cli.Transport.(*http.Transport)
 	tr.DialContext = (&net.Dialer{
-		Timeout:   headerTimeout,
+		Timeout:   dialTimeout(headerTimeout),
 		KeepAlive: 30 * time.Second,
 		Control: func(_, address string, _ syscall.RawConn) error {
 			if host, _, err := net.SplitHostPort(address); err == nil && IsBlockedProxyIP(parseHostIP(host)) {
@@ -186,8 +193,9 @@ func ValidatePublicURL(_ context.Context, u *url.URL) error {
 // SafeHTTPClient 构造带超时与 http/https 重定向协议校验的 HTTP 客户端。
 func SafeHTTPClient(headerTimeout time.Duration, maxIdle int, clientTimeout time.Duration) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.DialContext = (&net.Dialer{Timeout: headerTimeout, KeepAlive: 30 * time.Second}).DialContext
-	tr.TLSHandshakeTimeout = headerTimeout
+	dt := dialTimeout(headerTimeout)
+	tr.DialContext = (&net.Dialer{Timeout: dt, KeepAlive: 30 * time.Second}).DialContext
+	tr.TLSHandshakeTimeout = dt
 	tr.ResponseHeaderTimeout = headerTimeout
 	tr.IdleConnTimeout = 60 * time.Second
 	if maxIdle > 0 {

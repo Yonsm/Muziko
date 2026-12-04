@@ -413,11 +413,11 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 		return []byte(`{"ok":true}`), nil
 	}
 
-	parent, timeout := context.Background(), 30*time.Second
+	parent, timeout := context.Background(), 12*time.Second
 	if op == "download" {
 		parent, timeout = h.downloadParent(), 5*time.Minute
 	} else if op == "health" {
-		timeout = 10 * time.Second
+		timeout = 8 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
