@@ -245,12 +245,6 @@ namespace Muziko {
                 box.append (b_dl);
             }
             box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-            var b_copy = make_menu_btn ("复制信息", false, "edit-copy-symbolic");
-            b_copy.clicked.connect (() => {
-                pop.popdown ();
-                copy_text (anchor, track.artist.length > 0 ? @"$(track.title) - $(track.artist)" : track.title, controller);
-            });
-            box.append (b_copy);
             var b_info = make_menu_btn ("曲目详情", false, "dialog-information-symbolic");
             b_info.clicked.connect (() => { pop.popdown (); show_track_info_dialog (parent_win, track, controller); });
             box.append (b_info);
