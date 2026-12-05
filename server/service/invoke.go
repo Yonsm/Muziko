@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -62,7 +63,7 @@ func decodeInvokeArgs[T any](raw []byte) (T, error) {
 // IsWriteOp 报告 RPC 操作是否具备服务端写入副作用（HTTP 层要求 POST，远程转发亦强制 POST）。
 func IsWriteOp(op string) bool {
 	switch op {
-	case "vip_save", "vip_delete", "vip_qr_start", "vip_qr_poll", "download", "rescan", "library_delete", "userdata_put":
+	case "vip_save", "vip_delete", "vip_qr_start", "vip_qr_poll", "download", "rescan", "library_delete", "userdata_put", "playlist_export":
 		return true
 	default:
 		return false
@@ -202,17 +203,96 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 
 	case "board":
 		a, err := decodeInvokeArgs[struct {
-			ID            string
+			ID, Q, Lang   string
 			Limit, Offset int
 		}](raw)
 		if err != nil {
 			return nil, err
+		}
+		for _, b := range s.Boards() {
+			if b.ID == a.ID && b.Kind == "playlists" {
+				list, hasMore, err := s.Playlists(ctx, b.Source, a.Q, false, a.Limit, a.Offset)
+				if err != nil {
+					return nil, err
+				}
+				return json.Marshal(map[string]any{"board": b, "tracks": playlistsAsTracks(list, a.Lang), "hasMore": hasMore})
+			}
 		}
 		info, tracks, err := s.BoardTracks(ctx, a.ID, a.Limit, a.Offset)
 		if err != nil {
 			return nil, err
 		}
 		return json.Marshal(map[string]any{"board": info, "tracks": tracks, "hasMore": s.BoardHasMore(info, len(tracks), a.Limit)})
+
+	case "playlists":
+		a, err := decodeInvokeArgs[struct {
+			Source, Q, Lang string
+			Mine            bool
+			Limit, Offset   int
+		}](raw)
+		if err != nil {
+			return nil, err
+		}
+		if a.Mine && opts.ReadOnly {
+			return nil, ErrForbidden
+		}
+		list, hasMore, err := s.Playlists(ctx, a.Source, a.Q, a.Mine, a.Limit, a.Offset)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"tracks": playlistsAsTracks(list, a.Lang), "hasMore": hasMore})
+
+	case "playlist":
+		a, err := decodeInvokeArgs[struct {
+			Source, ID, Input, Lang string
+			Limit, Offset           int
+		}](raw)
+		if err != nil {
+			return nil, err
+		}
+		src, id := strings.TrimSpace(a.Source), strings.TrimSpace(a.ID)
+		if strings.TrimSpace(a.Input) != "" {
+			src, id, err = s.ResolvePlaylistInput(ctx, a.Input)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if src == "_libdir" && id != "" {
+			localTracks, _, _, _, _, _ := s.LocalPage(0, 0, "", strings.Trim(id, "/"), false)
+			items := makeInvokeLocalTracks(localTracks)
+			pl := source.PlaylistSummary{ID: id, Source: "_libdir", Name: path.Base(id), Count: len(items)}.AsTrack(a.Lang)
+			return json.Marshal(map[string]any{"playlist": pl, "tracks": items, "total": len(items), "hasMore": false})
+		}
+		pl, tracks, total, hasMore, err := s.PlaylistDetail(ctx, src, id, a.Limit, a.Offset)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"playlist": pl.AsTrack(a.Lang), "tracks": tracks, "total": total, "hasMore": hasMore})
+
+	case "playlist_export":
+		if opts.ReadOnly {
+			return nil, ErrForbidden
+		}
+		a, err := decodeInvokeArgs[struct {
+			Source string                    `json:"source"`
+			Name   string                    `json:"name"`
+			Dir    string                    `json:"dir"`
+			Lang   string                    `json:"lang"`
+			Tracks []source.ExportTrackInput `json:"tracks"`
+		}](raw)
+		if err != nil {
+			return nil, err
+		}
+		var res source.ExportPlaylistResult
+		if strings.TrimSpace(a.Dir) != "" {
+			res, err = s.ExportLibraryDir(ctx, a.Source, a.Dir, a.Lang)
+		} else {
+			res, err = s.ExportPlaylist(ctx, a.Source, a.Name, a.Tracks, a.Lang)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(res)
 
 	case "library":
 		a, err := decodeInvokeArgs[struct {
@@ -236,25 +316,71 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		if a.Offset == 0 && source.LooksLikeSources(a.Q) {
 			return reloadSources(a.Q)
 		}
-		tracks, total, updated, scanning, dirs, dirCounts := s.Local(a.Offset, a.Limit, strings.ToLower(a.Q), strings.Trim(a.Dir, "/"), a.Dirs)
+		cleanDir := strings.Trim(a.Dir, "/")
+		wantSub := a.Q == "" && cleanDir != "" && cleanDir != "."
+		qOff, qLim := a.Offset, a.Limit
+		if wantSub {
+			qOff, qLim = 0, 0
+		}
+		tracks, total, updated, scanning, allDirs, dirCounts := s.Local(qOff, qLim, strings.ToLower(a.Q), cleanDir, a.Dirs || wantSub)
 		if a.Offset == 0 && total == 0 && a.Q != "" {
 			if raw, err := source.DecodeCompressedSources(a.Q); err == nil {
 				return reloadSources(string(raw))
 			}
 		}
-		type invokeLocalTrack struct {
-			library.Track
-			Pic   string `json:"pic,omitempty"`
-			PicAt int64  `json:"-"`
-		}
-		items := make([]invokeLocalTrack, len(tracks))
-		now := time.Now().Unix()
-		for i, t := range tracks {
-			items[i].Track = t
-			if t.HasCover {
-				items[i].Pic = "/pic?file=" + url.QueryEscape(t.File)
+		var items []invokeLocalTrack
+		if wantSub {
+			prefix := cleanDir + "/"
+			var subItems []invokeLocalTrack
+			for _, d := range allDirs {
+				if strings.HasPrefix(d, prefix) && !strings.Contains(d[len(prefix):], "/") {
+					pl := source.PlaylistSummary{ID: d, Source: "_libdir", Name: path.Base(d), Count: dirCounts[d]}.AsTrack(a.Lang)
+					subItems = append(subItems, invokeLocalTrack{
+						Track:  library.Track{Key: "pl:_libdir:" + d, Title: pl.Title, Artist: pl.Artist},
+						Kind:   "playlist",
+						Source: "_libdir",
+						RID:    d,
+					})
+				}
+			}
+			var combined []invokeLocalTrack
+			if len(subItems) > 0 {
+				var direct []library.Track
+				for _, t := range tracks {
+					if path.Dir(t.File) == cleanDir {
+						direct = append(direct, t)
+					}
+				}
+				combined = append(subItems, makeInvokeLocalTracks(direct)...)
 			} else {
-				items[i].Pic = t.CachedPic(now)
+				combined = makeInvokeLocalTracks(tracks)
+			}
+			total = len(combined)
+			start := min(max(0, a.Offset), total)
+			end := total
+			if a.Limit > 0 && start+a.Limit < end {
+				end = start + a.Limit
+			}
+			items = combined[start:end]
+		} else {
+			items = makeInvokeLocalTracks(tracks)
+		}
+		var topDirs []string
+		var outCounts map[string]int
+		if a.Dirs {
+			topDirs = make([]string, 0, len(allDirs))
+			outCounts = make(map[string]int, len(allDirs)+2)
+			if c, ok := dirCounts[""]; ok {
+				outCounts[""] = c
+			}
+			if c := dirCounts["."]; c > 0 {
+				outCounts["."] = c
+			}
+			for _, d := range allDirs {
+				if !strings.Contains(d, "/") {
+					topDirs = append(topDirs, d)
+					outCounts[d] = dirCounts[d]
+				}
 			}
 		}
 		root := ""
@@ -266,8 +392,8 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			"total":     total,
 			"revision":  updated.Unix(),
 			"scanning":  scanning,
-			"dirs":      dirs,
-			"dirCounts": dirCounts,
+			"dirs":      topDirs,
+			"dirCounts": outCounts,
 			"root":      root,
 		})
 
@@ -600,4 +726,35 @@ func (s *Service) resolveRemoteLibraryPlay(req PlayRequest, remoteMedia func(rel
 		return PlayResult{}, errors.New("本地音频文件不存在或不可读")
 	}
 	return remoteMedia(relSlash), nil
+}
+
+type invokeLocalTrack struct {
+	library.Track
+	Kind   string `json:"kind,omitempty"`
+	Source string `json:"source,omitempty"`
+	RID    string `json:"rid,omitempty"`
+	Pic    string `json:"pic,omitempty"`
+	PicAt  int64  `json:"-"`
+}
+
+func makeInvokeLocalTracks(tracks []library.Track) []invokeLocalTrack {
+	items := make([]invokeLocalTrack, len(tracks))
+	now := time.Now().Unix()
+	for i, t := range tracks {
+		items[i].Track = t
+		if t.HasCover {
+			items[i].Pic = "/pic?file=" + url.QueryEscape(t.File)
+		} else {
+			items[i].Pic = t.CachedPic(now)
+		}
+	}
+	return items
+}
+
+func playlistsAsTracks(list []source.PlaylistSummary, lang string) []source.Track {
+	items := make([]source.Track, len(list))
+	for i, p := range list {
+		items[i] = p.AsTrack(lang)
+	}
+	return items
 }

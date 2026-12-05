@@ -647,7 +647,17 @@ func (s *Service) BoardsWithFirst(ctx context.Context, src string, first bool, l
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
-	if info, tracks, err := s.BoardTracks(ctx, boards[0].ID, limit, 0); err == nil {
+	firstID := ""
+	for _, b := range boards {
+		if b.Kind != "playlists" {
+			firstID = b.ID
+			break
+		}
+	}
+	if firstID == "" {
+		return boards, nil, nil, false
+	}
+	if info, tracks, err := s.BoardTracks(ctx, firstID, limit, 0); err == nil {
 		return boards, &info, tracks, s.BoardHasMore(info, len(tracks), limit)
 	}
 	return boards, nil, nil, false
@@ -738,7 +748,11 @@ func (s *Service) LocalPage(offset, limit int, q, dirFilter string, withDirs boo
 		match = func(t library.Track) bool {
 			if dirFilter != "" {
 				dir := path.Dir(t.File)
-				if dir != dirFilter && !strings.HasPrefix(dir, dirPrefix) {
+				if dirFilter == "." {
+					if dir != "." {
+						return false
+					}
+				} else if dir != dirFilter && !strings.HasPrefix(dir, dirPrefix) {
 					return false
 				}
 			}
@@ -1046,6 +1060,8 @@ func (s *Service) invalidateVIPCache(platform string) {
 	s.Cache.DeletePrefix("url:" + platform + ":")
 	s.Cache.DeletePrefix("search:")
 	s.Cache.DeletePrefix("board:")
+	s.Cache.DeletePrefix("pl:")
+	s.Cache.DeletePrefix("pldetail:" + platform + ":")
 }
 
 // SaveVIP 先探活校验再将规整后的 Cookie 热更新到在线源，并增量持久化到单例 muziko.vip。
@@ -1074,6 +1090,7 @@ func (s *Service) SaveVIP(ctx context.Context, platform, cookie, nickname string
 		vip.VIPLabel = info.VIPLabel
 		vip.VIPType = info.VIPType
 		if info.UserID != "" {
+			s.Providers.SetVIPUserID(platform, info.UserID)
 			if uid, err := strconv.ParseInt(info.UserID, 10, 64); err == nil {
 				vip.UserID = uid
 			}
@@ -1160,11 +1177,18 @@ func (s *Service) ReloadSources(ctx context.Context, input, lang string, started
 	}
 	s.vipMu.Lock()
 	cookies := make(map[string]string, len(s.vipMeta))
+	uids := make(map[string]string, len(s.vipMeta))
 	for k, v := range s.vipMeta {
 		cookies[k] = v.Cookie
+		if v.UserID > 0 {
+			uids[k] = strconv.FormatInt(v.UserID, 10)
+		}
 	}
 	s.vipMu.Unlock()
 	source.Apply(srcCfg, s.Providers, s.Radios, s.Podcasts, cookies)
+	for k, uid := range uids {
+		s.Providers.SetVIPUserID(k, uid)
+	}
 	if s.Cache != nil {
 		s.Cache.DeletePrefix("")
 	}

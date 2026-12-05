@@ -1,0 +1,242 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"muziko/netx"
+	"muziko/source"
+)
+
+var (
+	playlistURLRe      = regexp.MustCompile(`https?://[^\s<>'"\)\]]+`)
+	playlistRedirectCl = netx.SafeProxyHTTPClient(8*time.Second, 8, 4*time.Second)
+)
+
+func clampPage(limit, offset, defLimit int) (int, int) {
+	if limit <= 0 {
+		limit = defLimit
+	}
+	return min(limit, 100), max(offset, 0)
+}
+
+// Playlists 拉取歌单广场、搜索歌单或已登录用户的个人歌单（带缓存）。
+func (s *Service) Playlists(ctx context.Context, src, q string, mine bool, limit, offset int) ([]source.PlaylistSummary, bool, error) {
+	if s.Providers == nil {
+		return []source.PlaylistSummary{}, false, nil
+	}
+	limit, offset = clampPage(limit, offset, 30)
+	type plListCache struct {
+		List    []source.PlaylistSummary `json:"list"`
+		HasMore bool                     `json:"hasMore"`
+	}
+	qNorm := strings.ToLower(strings.TrimSpace(q))
+	scope, ttl := "pub", 15*time.Minute
+	if mine {
+		scope, ttl = "mine", 5*time.Minute
+	} else if qNorm != "" {
+		scope, ttl = "search", 5*time.Minute
+	}
+	key := fmt.Sprintf("pl:%s:%s:%s:%d:%d", scope, src, qNorm, limit, offset)
+	if c, ok := cacheGetJSON[plListCache](s.Cache, key); ok && c.List != nil {
+		return c.List, c.HasMore, nil
+	}
+	list, hasMore, err := s.Providers.Playlists(ctx, src, q, mine, limit, offset)
+	if err != nil {
+		return nil, false, err
+	}
+	if list == nil {
+		list = []source.PlaylistSummary{}
+	}
+	if len(list) > 0 {
+		cacheSetJSON(s.Cache, key, plListCache{List: list, HasMore: hasMore}, ttl)
+	}
+	return list, hasMore, nil
+}
+
+// PlaylistDetail 拉取在线歌单详情与分页曲目（带 15 分钟缓存并自动补齐封面与 VIP 可播态）。
+func (s *Service) PlaylistDetail(ctx context.Context, src, id string, limit, offset int) (source.PlaylistSummary, []source.Track, int, bool, error) {
+	if s.Providers == nil || strings.TrimSpace(src) == "" || strings.TrimSpace(id) == "" {
+		return source.PlaylistSummary{}, nil, 0, false, source.ErrNotFound
+	}
+	limit, offset = clampPage(limit, offset, 50)
+	type detailCache struct {
+		Playlist source.PlaylistSummary `json:"playlist"`
+		Tracks   []source.Track         `json:"tracks"`
+		Total    int                    `json:"total"`
+		HasMore  bool                   `json:"hasMore"`
+	}
+	key := fmt.Sprintf("pldetail:%s:%s:%d:%d", src, id, limit, offset)
+	if c, ok := cacheGetJSON[detailCache](s.Cache, key); ok && c.Tracks != nil {
+		s.Providers.FillCachedPics(c.Tracks)
+		s.FillOnlineTracks(c.Tracks)
+		return c.Playlist, c.Tracks, c.Total, c.HasMore, nil
+	}
+	pl, tracks, total, hasMore, err := s.Providers.PlaylistDetail(ctx, src, id, limit, offset)
+	if err != nil {
+		return source.PlaylistSummary{}, nil, 0, false, err
+	}
+	if tracks == nil {
+		tracks = []source.Track{}
+	}
+	s.FillOnlineTracks(tracks)
+	if len(tracks) > 0 {
+		cacheSetJSON(s.Cache, key, detailCache{Playlist: pl, Tracks: tracks, Total: total, HasMore: hasMore}, 15*time.Minute)
+	}
+	return pl, tracks, total, hasMore, nil
+}
+
+// ResolvePlaylistInput 从分享链接、短链或复制文案中提取歌单 URL 并匹配到对应音源与歌单 ID。
+func (s *Service) ResolvePlaylistInput(ctx context.Context, input string) (string, string, error) {
+	if s.Providers == nil {
+		return "", "", source.ErrNotFound
+	}
+	raw := strings.TrimSpace(input)
+	if raw == "" {
+		return "", "", errors.New("请输入有效的歌单链接")
+	}
+	uStr := playlistURLRe.FindString(raw)
+	if uStr == "" {
+		uStr = raw
+	}
+	uStr = strings.TrimRight(uStr, ".,;!?，。；！？）】》")
+	if src, id, ok := s.Providers.ResolvePlaylistURL(uStr); ok {
+		return src, id, nil
+	}
+	parsed, err := url.Parse(uStr)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || !s.Providers.IsPlaylistShortHost(parsed.Hostname()) {
+		return "", "", errors.New("未识别到支持的歌单分享链接")
+	}
+	if err := netx.ValidateProxyURL(ctx, parsed); err != nil {
+		return "", "", err
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, parsed.String(), nil)
+	if err != nil {
+		return "", "", err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+	resp, err := playlistRedirectCl.Do(req)
+	if err != nil {
+		return "", "", fmt.Errorf("展开歌单短链失败: %w", err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.Request != nil && resp.Request.URL != nil {
+		if src, id, ok := s.Providers.ResolvePlaylistURL(resp.Request.URL.String()); ok {
+			return src, id, nil
+		}
+	}
+	return "", "", errors.New("未识别到支持的歌单链接")
+}
+
+func (s *Service) sourceLabel(id, lang string) string {
+	if s.Providers != nil {
+		for _, m := range s.Providers.SourceMetas(lang) {
+			if m.ID == id {
+				if m.Short != "" {
+					return m.Short
+				}
+				if m.Name != "" {
+					return m.Name
+				}
+			}
+		}
+	}
+	return strings.ToUpper(id)
+}
+
+func isEnLang(lang string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "en")
+}
+
+func trLang(lang, zh, en string) string {
+	if isEnLang(lang) {
+		return en
+	}
+	return zh
+}
+
+func formatExportMsg(lang, label string, res source.ExportPlaylistResult) string {
+	skip := ""
+	if res.Skipped > 0 {
+		names := res.SkippedTitles[:min(len(res.SkippedTitles), 3)]
+		skip = trLang(lang, fmt.Sprintf("，未匹配 %d 首", res.Skipped), fmt.Sprintf(", %d unmatched", res.Skipped))
+		if len(names) > 0 {
+			skip += trLang(lang, "（"+strings.Join(names, "、")+"）", " ("+strings.Join(names, ", ")+")")
+		}
+	}
+	if res.Synced == 0 {
+		if res.PlaylistID != "" {
+			return trLang(lang, fmt.Sprintf("%s歌单已是最新，无新增曲目%s", label, skip), fmt.Sprintf("%s playlist is up to date (0 new)%s", label, skip))
+		}
+		return trLang(lang, fmt.Sprintf("未在%s匹配到可推送曲目%s", label, skip), fmt.Sprintf("No matching tracks found on %s%s", label, skip))
+	}
+	return trLang(lang, fmt.Sprintf("已推至%s：成功 %d 首%s", label, res.Synced, skip), fmt.Sprintf("Pushed to %s: %d synced%s", label, res.Synced, skip))
+}
+
+// ExportPlaylist 将本地歌单单向推送至目标在线平台，并清理该平台用户歌单缓存。
+func (s *Service) ExportPlaylist(ctx context.Context, targetSource, name string, tracks []source.ExportTrackInput, lang string) (source.ExportPlaylistResult, error) {
+	if s.Providers == nil {
+		return source.ExportPlaylistResult{}, source.ErrNotFound
+	}
+	res, err := s.Providers.ExportPlaylist(ctx, targetSource, name, tracks)
+	if err != nil {
+		return source.ExportPlaylistResult{}, err
+	}
+	res.Message = formatExportMsg(lang, s.sourceLabel(targetSource, lang), res)
+	if s.Cache != nil {
+		s.Cache.DeletePrefix("pl:mine:")
+		s.Cache.DeletePrefix("pldetail:" + targetSource + ":" + res.PlaylistID + ":")
+	}
+	return res, nil
+}
+
+func isPodcastDir(dir string) bool {
+	d := strings.ToLower(strings.Trim(strings.TrimSpace(dir), "/"))
+	return d == "播客" || d == "podcasts" || strings.HasPrefix(d, "播客/") || strings.HasPrefix(d, "podcasts/")
+}
+
+// ExportLibraryDir 将本地曲库指定目录（含 "." 根目录）按目录名一键复刻到目标平台歌单。
+func (s *Service) ExportLibraryDir(ctx context.Context, targetSource, dir, lang string) (source.ExportPlaylistResult, error) {
+	if s.Providers == nil || s.Library == nil {
+		return source.ExportPlaylistResult{}, source.ErrNotFound
+	}
+	dir = strings.Trim(strings.TrimSpace(dir), "/")
+	if dir == "" {
+		dir = "."
+	}
+	if isPodcastDir(dir) {
+		return source.ExportPlaylistResult{}, errors.New(trLang(lang, "播客目录不支持推送到音乐平台", "Podcast folders cannot be pushed to music platforms"))
+	}
+	allTracks, _, _, _, _, _ := s.LocalPage(0, 0, "", "", false)
+	var inputs []source.ExportTrackInput
+	prefix := dir + "/"
+	for _, t := range allTracks {
+		d := path.Dir(t.File)
+		if (dir == "." && d == ".") || (dir != "." && (d == dir || strings.HasPrefix(d, prefix))) {
+			inputs = append(inputs, source.ExportTrackInput{Title: t.Title, Artist: t.Artist})
+		}
+	}
+	if len(inputs) == 0 {
+		return source.ExportPlaylistResult{}, errors.New(trLang(lang, "该目录暂无曲目", "folder is empty"))
+	}
+	plName := path.Base(dir)
+	if dir == "." {
+		plName = strings.TrimSpace(filepath.Base(strings.TrimRight(s.Library.Root(), `/\`)))
+		if plName == "" || plName == "." || plName == "/" {
+			plName = trLang(lang, "本地曲库", "Local Library")
+		}
+	}
+	return s.ExportPlaylist(ctx, targetSource, plName, inputs, lang)
+}
