@@ -1707,28 +1707,19 @@ class PlayerActivity : Activity() {
         searchBarBox.addView(searchActionBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, searchBarH))
         listHeaderBox.addView(searchBarBox)
 
-        // 主胶囊筛选栏（音源 / 合集 / 分类 / 我的胶囊）
-        chipsScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            isHorizontalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(24))
-            setPadding(dp(2), 0, dp(2), dp(8))
+        fun makeChipBar(visible: Boolean): Pair<HorizontalScrollView, LinearLayout> {
+            val container = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val scroll = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false; isHorizontalFadingEdgeEnabled = true
+                setFadingEdgeLength(dp(24)); setPadding(dp(2), 0, dp(2), dp(8))
+                if (!visible) visibility = View.GONE
+                addView(container)
+            }
+            listHeaderBox.addView(scroll)
+            return scroll to container
         }
-        chipsContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        chipsScroll.addView(chipsContainer)
-        listHeaderBox.addView(chipsScroll)
-
-        // 次级横向胶囊栏（官方榜单胶囊 / 播客频道）
-        cardsScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            isHorizontalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(24))
-            setPadding(dp(2), 0, dp(2), dp(8))
-            visibility = View.GONE
-        }
-        cardsContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        cardsScroll.addView(cardsContainer)
-        listHeaderBox.addView(cardsScroll)
+        makeChipBar(true).let { (s, c) -> chipsScroll = s; chipsContainer = c }
+        makeChipBar(false).let { (s, c) -> cardsScroll = s; cardsContainer = c }
 
 
 
@@ -2317,12 +2308,13 @@ class PlayerActivity : Activity() {
             active || tinted -> th.accent
             else -> th.text
         }
-        val bg = when {
-            accent -> focusableBg(th.accent, dp(18), th.text)
-            active -> focusableBg(th.accentSoft, dp(18), th.accent)
-            else -> focusableBorderBg(th.card, th.line, dp(18), th.accent)
-        }
         val iconOnly = resources.configuration.screenWidthDp < 560 && icon != null
+        val pillSizeDp = if (iconOnly) 40 else 36
+        val bg = when {
+            accent -> focusableBg(th.accent, dp(pillSizeDp / 2), th.text)
+            active -> focusableBg(th.accentSoft, dp(pillSizeDp / 2), th.accent)
+            else -> focusableBorderBg(th.card, th.line, dp(pillSizeDp / 2), th.accent)
+        }
         val btn = TextView(this).apply {
             text = if (iconOnly) "" else label
             contentDescription = label
@@ -2337,12 +2329,12 @@ class PlayerActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
             background = bg
             compoundDrawablePadding = if (iconOnly) 0 else dp(5)
-            val leftD = icon?.let { MuzikoIcons.drawable(it, fg, dp(14)) }
+            val leftD = icon?.let { MuzikoIcons.drawable(it, fg, dp(if (iconOnly) 16 else 14)) }
             setCompoundDrawablesWithIntrinsicBounds(leftD, null, null, null)
-            setPadding(dp(if (iconOnly) 11 else 15), 0, dp(if (iconOnly) 11 else 15), 0)
+            setPadding(dp(if (iconOnly) 12 else 15), 0, dp(if (iconOnly) 12 else 15), 0)
             if (enabled) setOnClickListener { onClick(it) }
         }
-        headerActionsBox.addView(btn, LinearLayout.LayoutParams(if (iconOnly) dp(36) else ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply {
+        headerActionsBox.addView(btn, LinearLayout.LayoutParams(if (iconOnly) dp(pillSizeDp) else ViewGroup.LayoutParams.WRAP_CONTENT, dp(pillSizeDp)).apply {
             if (headerActionsBox.childCount > 0) leftMargin = dp(6)
         })
     }
@@ -6070,9 +6062,6 @@ class PlayerActivity : Activity() {
             })
         }
         entries.add(DropEntry("", isDivider = true))
-        entries.add(DropEntry(tr("复制信息", "Copy Info"), icon = MuzikoIcons.Kind.COPY) {
-            copyToClipboard(if (item.artist.isEmpty()) item.title else "${item.title} - ${item.artist}")
-        })
         entries.add(DropEntry(tr("曲目详情", "Track Info"), icon = MuzikoIcons.Kind.INFO) {
             showTrackInfoDialog(item)
         })
