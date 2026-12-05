@@ -610,14 +610,21 @@ func directoryIndex(tracks []Track) func() ([]string, map[string]int) {
 	return sync.OnceValues(func() ([]string, map[string]int) {
 		counts := make(map[string]int)
 		for _, t := range tracks {
-			for dir := path.Dir(t.File); dir != "."; dir = path.Dir(dir) {
+			d := path.Dir(t.File)
+			if d == "." {
+				counts["."]++
+			}
+			for dir := d; dir != "."; dir = path.Dir(dir) {
 				counts[dir]++
 			}
 		}
 		dirs := make([]string, 0, len(counts))
 		for dir := range counts {
-			dirs = append(dirs, dir)
+			if dir != "." {
+				dirs = append(dirs, dir)
+			}
 		}
+		counts[""] = len(tracks)
 		slices.Sort(dirs)
 		return dirs, counts
 	})
