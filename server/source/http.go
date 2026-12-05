@@ -155,6 +155,12 @@ func doRequest(ctx context.Context, cli *http.Client, method, rawURL string, que
 		return nil, "", errors.New("响应体超过大小限制")
 	}
 	if resp.StatusCode >= 400 {
+		var errObj any
+		if json.Unmarshal(rawBytes, &errObj) == nil {
+			if msg := strings.TrimSpace(EvalField("message || msg", vars, errObj)); msg != "" {
+				return nil, "", fmt.Errorf("上游返回状态码 %d（%s）", resp.StatusCode, msg)
+			}
+		}
 		return nil, "", fmt.Errorf("上游返回状态码 %d", resp.StatusCode)
 	}
 	if rawResp {
