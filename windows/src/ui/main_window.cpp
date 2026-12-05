@@ -1099,9 +1099,24 @@ void MainWindow::on_paint() {
       total_chip_w += cw + 8.0f;
     }
   }
-  dc->PopAxisAlignedClip();
   chip_max_scroll_ = std::max(0.0f, total_chip_w - 8.0f - (w - 36.0f));
   if (chip_scroll_x_ > chip_max_scroll_) chip_scroll_x_ = chip_max_scroll_;
+  if (paint_chips && chip_max_scroll_ > 2.0f) {
+    auto draw_fade = [&](float x0, float x1, bool left_opaque) {
+      D2D1_COLOR_F solid = theme_.bg, clear = theme_.bg;
+      clear.a = 0.0f;
+      D2D1_GRADIENT_STOP stops[2] = {{0.0f, left_opaque ? solid : clear}, {1.0f, left_opaque ? clear : solid}};
+      Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> col;
+      Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> gb;
+      if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 2, &col)) &&
+          SUCCEEDED(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({x0, 68.0f}, {x1, 68.0f}), col.Get(), &gb))) {
+        dc->FillRectangle(D2D1::RectF(x0, 52.0f, x1, 84.0f), gb.Get());
+      }
+    };
+    if (chip_scroll_x_ > 2.0f) draw_fade(18.0f, 44.0f, true);
+    if (chip_scroll_x_ < chip_max_scroll_ - 2.0f) draw_fade(w - 44.0f, w - 18.0f, false);
+  }
+  dc->PopAxisAlignedClip();
 
 
   // 主体内容：播放/歌词覆盖层（宽屏左大封面+右歌词；窄屏点击封面↔歌词切换）或虚拟化曲目列表
@@ -1760,7 +1775,6 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y) {
   }
   if (summary_.can_write_library() && t.is_downloadable()) AppendMenuW(menu, MF_STRING, 5, L"下载歌曲");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, 6, L"复制信息");
   AppendMenuW(menu, MF_STRING, 7, L"曲目详情");
   if (overlay_ == OverlayMode::Queue) {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1816,8 +1830,6 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y) {
     }
   } else if (cmd == 5) {
     start_batch_download({t});
-  } else if (cmd == 6) {
-    copy_to_clipboard(t.artist.empty() ? t.title : (t.title + " - " + t.artist));
   } else if (cmd == 7) {
     show_track_info(t);
   } else if (cmd == 8) {
