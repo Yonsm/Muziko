@@ -38,8 +38,9 @@ var (
 	ErrNoCopyright = errors.New("该曲目因版权限制暂无法播放")
 )
 
-// Track 表示在线音乐搜索返回的统一曲目元数据。
+// Track 表示在线音乐搜索或歌单摘要返回的统一条目元数据。
 type Track struct {
+	Kind        string `json:"kind,omitempty"` // ""(=online) | "playlist"
 	Title       string `json:"title"`
 	Artist      string `json:"artist"`
 	Album       string `json:"album"`
@@ -51,12 +52,60 @@ type Track struct {
 	VIPPlayable bool   `json:"vipPlayable,omitempty"`
 }
 
-// BoardInfo 描述一个官方榜单的元信息。
+// BoardInfo 描述一个官方榜单或虚拟歌单入口的元信息。
 type BoardInfo struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Source string `json:"source"`
 	BangID int    `json:"bangId"`
+	Kind   string `json:"kind,omitempty"`
+}
+
+// PlaylistSummary 表示在线歌单的统一摘要元数据。
+type PlaylistSummary struct {
+	ID      string `json:"id"`
+	Source  string `json:"source"`
+	Name    string `json:"name"`
+	Pic     string `json:"pic,omitempty"`
+	Creator string `json:"creator,omitempty"`
+	Count   int    `json:"count,omitempty"`
+	Desc    string `json:"desc,omitempty"`
+}
+
+// AsTrack 将歌单摘要编码为统一的 Track（kind="playlist"），供五端复用同一套列表模型。
+func (p PlaylistSummary) AsTrack(lang string) Track {
+	sub := p.Creator
+	if p.Count > 0 {
+		cnt := fmt.Sprintf("%d 首", p.Count)
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "en") {
+			cnt = fmt.Sprintf("%d tracks", p.Count)
+		}
+		if sub != "" {
+			sub += " · " + cnt
+		} else {
+			sub = cnt
+		}
+	}
+	return Track{Kind: "playlist", Source: p.Source, RID: p.ID, Title: p.Name, Artist: sub, Album: p.Desc, Pic: p.Pic}
+}
+
+// ExportTrackInput 表示导出歌单时的单条曲目输入。
+type ExportTrackInput struct {
+	Source string `json:"source,omitempty"`
+	RID    string `json:"rid,omitempty"`
+	Title  string `json:"title"`
+	Artist string `json:"artist,omitempty"`
+}
+
+// ExportPlaylistResult 表示单向推送本地歌单到在线平台的结果。
+type ExportPlaylistResult struct {
+	PlaylistID    string   `json:"playlistId"`
+	Name          string   `json:"name"`
+	Created       bool     `json:"created"`
+	Synced        int      `json:"synced"`
+	Skipped       int      `json:"skipped"`
+	SkippedTitles []string `json:"skippedTitles,omitempty"`
+	Message       string   `json:"message,omitempty"`
 }
 
 // OnlineRegistry 管理已注册的在线音乐源，支持服务级共享并发预算、超时降级搜索与跨源自动兜底。
@@ -650,6 +699,9 @@ func (r *OnlineRegistry) BoardTracks(ctx context.Context, boardID string, limit 
 	for _, name := range r.order {
 		bp := r.providers[name]
 		for _, b := range bp.Boards() {
+			if b.Kind == "playlists" {
+				continue
+			}
 			if boardID == "" || b.ID == boardID {
 				targetBP = bp
 				targetInfo = b
@@ -673,6 +725,96 @@ func (r *OnlineRegistry) BoardTracks(ctx context.Context, boardID string, limit 
 	tracks, err := targetBP.BoardTracks(ctx, targetInfo.BangID, limit, offset)
 	return targetInfo, tracks, err
 }
+
+// SetVIPUserID 同步指定在线音源的登录用户 ID（供用户歌单等接口使用）。
+func (r *OnlineRegistry) SetVIPUserID(platform, uid string) {
+	if p, ok := r.Get(platform); ok {
+		p.SetUserID(uid)
+	}
+}
+
+func (r *OnlineRegistry) withProvider(ctx context.Context, src string, fn func(*OnlineProvider) error) error {
+	p, ok := r.Get(src)
+	if !ok {
+		return ErrNotFound
+	}
+	sem, err := r.acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { <-sem }()
+	return fn(p)
+}
+
+// Playlists 拉取指定音源的歌单广场、搜索歌单或已登录用户的个人歌单。
+func (r *OnlineRegistry) Playlists(ctx context.Context, source, q string, mine bool, limit, offset int) (out []PlaylistSummary, hasMore bool, err error) {
+	if limit <= 0 {
+		limit = 30
+	}
+	limit, offset, q = min(limit, 100), max(offset, 0), strings.TrimSpace(q)
+	err = r.withProvider(ctx, source, func(p *OnlineProvider) error {
+		var e error
+		if mine {
+			out, hasMore, e = p.UserPlaylists(ctx, limit, offset)
+		} else if q != "" {
+			out, hasMore, e = p.SearchPlaylists(ctx, q, limit, offset)
+		} else {
+			out, hasMore, e = p.Playlists(ctx, limit, offset)
+		}
+		return e
+	})
+	return
+}
+
+// PlaylistDetail 获取指定在线歌单的元信息与分页曲目列表。
+func (r *OnlineRegistry) PlaylistDetail(ctx context.Context, source, id string, limit, offset int) (pl PlaylistSummary, tracks []Track, total int, hasMore bool, err error) {
+	err = r.withProvider(ctx, source, func(p *OnlineProvider) error {
+		var e error
+		pl, tracks, total, hasMore, e = p.PlaylistDetail(ctx, id, limit, offset)
+		return e
+	})
+	return
+}
+
+// ResolvePlaylistURL 按各在线源声明的 resolve.pattern 匹配歌单 URL。
+func (r *OnlineRegistry) ResolvePlaylistURL(rawURL string) (string, string, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, name := range r.order {
+		if p := r.providers[name]; p != nil {
+			if id, ok := p.MatchPlaylistURL(rawURL); ok {
+				return p.Name(), id, true
+			}
+		}
+	}
+	return "", "", false
+}
+
+// IsPlaylistShortHost 判断主机名是否属于任一在线源声明的歌单短链域名。
+func (r *OnlineRegistry) IsPlaylistShortHost(host string) bool {
+	if host = strings.ToLower(strings.TrimSpace(host)); host == "" {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, name := range r.order {
+		if p := r.providers[name]; p != nil && p.MatchPlaylistShortHost(host) {
+			return true
+		}
+	}
+	return false
+}
+
+// ExportPlaylist 将本地歌单曲目单向推送至指定在线平台。
+func (r *OnlineRegistry) ExportPlaylist(ctx context.Context, targetSource, name string, tracks []ExportTrackInput) (res ExportPlaylistResult, err error) {
+	err = r.withProvider(ctx, targetSource, func(p *OnlineProvider) error {
+		var e error
+		res, e = p.ExportPlaylist(ctx, name, tracks)
+		return e
+	})
+	return
+}
+
 
 // Errors 返回各音乐源最近一次错误信息，用于健康检查。
 func (r *OnlineRegistry) Errors() map[string]string {
@@ -776,20 +918,23 @@ func RankTracks(seen map[string]Track, title, artist string) []Track {
 
 // SourceMeta 是暴露给 Web 与原生客户端的轻量音源元数据，随 /rpc/health 按请求语言返回。
 type SourceMeta struct {
-	ID         string   `json:"id"`
-	Kind       string   `json:"kind,omitempty"`
-	Name       string   `json:"name"`
-	Short      string   `json:"short"`
-	Region     bool     `json:"region,omitempty"`
-	Regions    []string `json:"regions,omitempty"`
-	Remote     bool     `json:"remote,omitempty"`
-	LoginMode  string   `json:"loginMode,omitempty"`
-	LoginURL   string   `json:"loginUrl,omitempty"`
-	MobileURL  string   `json:"mobileUrl,omitempty"`
-	SupportsQR bool     `json:"supportsQr,omitempty"`
-	LoginKeys  []string `json:"loginKeys,omitempty"`
-	LoginNeed  []string `json:"loginNeed,omitempty"`
-	ManualHint string   `json:"manualHint,omitempty"`
+	ID                string   `json:"id"`
+	Kind              string   `json:"kind,omitempty"`
+	Name              string   `json:"name"`
+	Short             string   `json:"short"`
+	Region            bool     `json:"region,omitempty"`
+	Regions           []string `json:"regions,omitempty"`
+	Remote            bool     `json:"remote,omitempty"`
+	LoginMode         string   `json:"loginMode,omitempty"`
+	LoginURL          string   `json:"loginUrl,omitempty"`
+	MobileURL         string   `json:"mobileUrl,omitempty"`
+	SupportsQR        bool     `json:"supportsQr,omitempty"`
+	LoginKeys         []string `json:"loginKeys,omitempty"`
+	LoginNeed         []string `json:"loginNeed,omitempty"`
+	ManualHint        string   `json:"manualHint,omitempty"`
+	HasPlaylists      bool     `json:"hasPlaylists,omitempty"`
+	HasUserPlaylists  bool     `json:"hasUserPlaylists,omitempty"`
+	CanExportPlaylist bool     `json:"canExportPlaylist,omitempty"`
 }
 
 // BoardPagination 返回指定音源的官方榜单是否支持分页。

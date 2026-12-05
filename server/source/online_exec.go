@@ -22,6 +22,7 @@ type OnlineProvider struct {
 
 	mu          sync.RWMutex
 	cookie      string
+	userID      string
 	tokenState  string
 	tokenReason string
 	checkedAt   int64
@@ -97,10 +98,13 @@ func (p *OnlineProvider) Meta(lang string) SourceMeta {
 		name, short = en, en
 	}
 	m := SourceMeta{
-		ID:        id,
-		Name:      name,
-		Short:     short,
-		LoginMode: "none",
+		ID:                id,
+		Name:              name,
+		Short:             short,
+		LoginMode:         "none",
+		HasPlaylists:      p.HasPlaylists(),
+		HasUserPlaylists:  p.HasUserPlaylists(),
+		CanExportPlaylist: p.CanExportPlaylist(),
 	}
 	if p.CanLogin() {
 		m.LoginMode = "cookie"
@@ -148,10 +152,36 @@ func (p *OnlineProvider) SetCookie(cookie string) {
 		p.tokenState = "untested"
 	} else {
 		p.tokenState = "none"
+		p.userID = ""
 	}
 	p.tokenReason = ""
 	p.checkedAt = 0
 	p.mu.Unlock()
+}
+
+func (p *OnlineProvider) SetUserID(uid string) {
+	p.mu.Lock()
+	p.userID = strings.TrimSpace(uid)
+	p.mu.Unlock()
+}
+
+func (p *OnlineProvider) UserID() string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.userID
+}
+
+func (p *OnlineProvider) HasPlaylists() bool {
+	return p.src.Ops.Playlists != nil && (p.src.Ops.Playlists.List != nil || p.src.Ops.Playlists.Search != nil)
+}
+
+func (p *OnlineProvider) HasUserPlaylists() bool {
+	return p.src.Ops.Playlists != nil && p.src.Ops.Playlists.User != nil
+}
+
+func (p *OnlineProvider) CanExportPlaylist() bool {
+	pl := p.src.Ops.Playlists
+	return pl != nil && !pl.ReadOnly && pl.Create != nil && pl.Add != nil
 }
 
 func (p *OnlineProvider) HasCookie() bool {
@@ -262,6 +292,9 @@ func (p *OnlineProvider) lookupState(rid string) map[string]any {
 func (p *OnlineProvider) makeVars(rid string) map[string]any {
 	vars := baseVars(p.getCookie())
 	p.mu.RLock()
+	if p.userID != "" {
+		vars["uid"] = p.userID
+	}
 	for k, v := range p.initVars {
 		vars[k] = v
 	}
@@ -768,21 +801,37 @@ func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (
 
 func (p *OnlineProvider) Boards() []BoardInfo {
 	op := p.src.Ops.Boards
-	if op == nil || len(op.Static) == 0 {
-		return nil
-	}
-	out := make([]BoardInfo, 0, len(op.Static))
 	srcID := p.src.ID()
-	for i, b := range op.Static {
-		bangID := i + 1
-		if n, err := strconv.Atoi(b.ID); err == nil && n > 0 {
-			bangID = n
+	var out []BoardInfo
+	if op != nil && len(op.Static) > 0 {
+		out = make([]BoardInfo, 0, len(op.Static)+1)
+		for i, b := range op.Static {
+			bangID := i + 1
+			if n, err := strconv.Atoi(b.ID); err == nil && n > 0 {
+				bangID = n
+			}
+			out = append(out, BoardInfo{
+				ID:     srcID + "-" + b.ID,
+				Name:   b.Name,
+				Source: srcID,
+				BangID: bangID,
+			})
+		}
+	}
+	if p.HasPlaylists() {
+		label := strings.TrimSpace(p.src.Ops.Playlists.Name)
+		if label == "" {
+			name := p.src.Name
+			if name == "" {
+				name = strings.ToUpper(srcID)
+			}
+			label = name + "歌单"
 		}
 		out = append(out, BoardInfo{
-			ID:     srcID + "-" + b.ID,
-			Name:   b.Name,
+			ID:     srcID + "-playlists",
+			Name:   label,
 			Source: srcID,
-			BangID: bangID,
+			Kind:   "playlists",
 		})
 	}
 	return out

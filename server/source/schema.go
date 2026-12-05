@@ -88,20 +88,22 @@ type InitSpec struct {
 
 // StepSpec 描述多步请求中的单个步骤。
 type StepSpec struct {
-	URL     string            `json:"url"`
-	Method  string            `json:"method,omitempty"`
-	Headers map[string]string `json:"headers,omitempty"`
-	Query   map[string]string `json:"query,omitempty"`
-	Body    any               `json:"body,omitempty"`
-	Cookie  bool              `json:"cookie,omitempty"`
-	Raw     bool              `json:"raw,omitempty"`
-	Sign    *SignSpec         `json:"sign,omitempty"`
-	OK      map[string]any    `json:"ok,omitempty"`
-	Save    map[string]string `json:"save,omitempty"`
-	Pick    string            `json:"pick,omitempty"`
-	List    string            `json:"list,omitempty"`
-	JoinIDs string            `json:"joinIds,omitempty"`
-	Map     map[string]string `json:"map,omitempty"`
+	URL        string            `json:"url"`
+	Method     string            `json:"method,omitempty"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	Query      map[string]string `json:"query,omitempty"`
+	Body       any               `json:"body,omitempty"`
+	Cookie     bool              `json:"cookie,omitempty"`
+	Raw        bool              `json:"raw,omitempty"`
+	Sign       *SignSpec         `json:"sign,omitempty"`
+	OK         map[string]any    `json:"ok,omitempty"`
+	Save       map[string]string `json:"save,omitempty"`
+	Pick       string            `json:"pick,omitempty"`
+	List       string            `json:"list,omitempty"`
+	Slice      bool              `json:"slice,omitempty"`
+	JoinIDs    string            `json:"joinIds,omitempty"`
+	JoinFormat string            `json:"joinFormat,omitempty"`
+	Map        map[string]string `json:"map,omitempty"`
 }
 
 // OpSpec 描述单个操作（search / url / lyric / pic / profile）。
@@ -124,6 +126,25 @@ type OpSpec struct {
 	Anon      []string            `json:"anon,omitempty"`
 	Steps     []StepSpec          `json:"steps,omitempty"`
 	Fallback  []StepSpec          `json:"fallback,omitempty"`
+}
+
+// PlaylistResolveSpec 描述歌单分享链接、短链或复制文案的解析规则。
+type PlaylistResolveSpec struct {
+	ShortHosts []string `json:"shortHosts,omitempty"`
+	Pattern    string   `json:"pattern,omitempty"`
+}
+
+// PlaylistSpec 描述在线音源的歌单广场、搜索、用户歌单、详情与克制写回规则。
+type PlaylistSpec struct {
+	Name     string               `json:"name,omitempty"`
+	ReadOnly bool                 `json:"readonly,omitempty"`
+	List     *OpSpec              `json:"list,omitempty"`
+	Search   *OpSpec              `json:"search,omitempty"`
+	User     *OpSpec              `json:"user,omitempty"`
+	Detail   *OpSpec              `json:"detail,omitempty"`
+	Resolve  *PlaylistResolveSpec `json:"resolve,omitempty"`
+	Create   *OpSpec              `json:"create,omitempty"`
+	Add      *OpSpec              `json:"add,omitempty"`
 }
 
 // BoardItem 描述静态榜单条目。
@@ -165,12 +186,13 @@ type OnlineSource struct {
 	Login   *LoginSpec        `json:"login,omitempty"`
 	Init    *InitSpec         `json:"init,omitempty"`
 	Ops     struct {
-		Search  *OpSpec    `json:"search,omitempty"`
-		URL     *OpSpec    `json:"url,omitempty"`
-		Lyric   *OpSpec    `json:"lyric,omitempty"`
-		Pic     *OpSpec    `json:"pic,omitempty"`
-		Profile *OpSpec    `json:"profile,omitempty"`
-		Boards  *BoardSpec `json:"boards,omitempty"`
+		Search    *OpSpec       `json:"search,omitempty"`
+		URL       *OpSpec       `json:"url,omitempty"`
+		Lyric     *OpSpec       `json:"lyric,omitempty"`
+		Pic       *OpSpec       `json:"pic,omitempty"`
+		Profile   *OpSpec       `json:"profile,omitempty"`
+		Boards    *BoardSpec    `json:"boards,omitempty"`
+		Playlists *PlaylistSpec `json:"playlists,omitempty"`
 	} `json:"ops"`
 }
 

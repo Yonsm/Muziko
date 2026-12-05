@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"muziko/config"
@@ -64,6 +65,11 @@ func buildCore(cfg Config) (*coreDeps, error) {
 		fmt.Fprintf(os.Stdout, "%s [WARN] 动态音源加载失败，已回退内置配置: %v\n", time.Now().Format("01-02 15:04:05"), err)
 	}
 	source.Apply(srcCfg, reg, radios, podcasts, cookies)
+	for k, v := range initVIPs {
+		if v.UserID > 0 {
+			reg.SetVIPUserID(k, strconv.FormatInt(v.UserID, 10))
+		}
+	}
 
 	return &coreDeps{cfg: cfg, lib: lib, providers: reg, radios: radios, podcasts: podcasts}, nil
 }
