@@ -1203,16 +1203,6 @@ func trackContextMenuItems(
         })
     }
     items.append(.divider())
-    items.append(MuzikoContextItem(title: tr("复制信息", "Copy Info"), symbol: "doc.on.doc") {
-        let text = track.artist.isEmpty ? track.title : "\(track.title) - \(track.artist)"
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        #elseif os(iOS)
-        UIPasteboard.general.string = text
-        #endif
-        state.showToast(tr("已复制", "Copied"))
-    })
     items.append(MuzikoContextItem(title: tr("曲目详情", "Track Info"), symbol: "info.circle", action: onShowTrackInfo))
     #if os(macOS)
     let localURL: URL? = track.key.hasPrefix("localfile:")

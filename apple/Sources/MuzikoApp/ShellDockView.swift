@@ -304,11 +304,7 @@ struct DockPlayerConsole: View {
 
     // 4→10 通用优先级预算：1=歌词 2=上一首 3=循环 4=倍速 5=定时 6=音量
     private var optLevel: Int {
-        #if os(iOS)
-        var left = playerWidth - 280
-        #else
         var left = playerWidth - 385
-        #endif
         var n = 0
         for c: CGFloat in [38, 38, 38, 48, 38, 106] {
             guard left >= c else { break }

@@ -470,7 +470,11 @@ struct MainShellView: View {
                 .fixedSize(horizontal: true, vertical: false)
         }
         .animation(.easeInOut(duration: 0.18), value: showTagline)
+        #if os(iOS)
+        .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
+        #else
         .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
+        #endif
         .background {
             #if os(macOS)
             MacOSTitlebarDragZoomView()

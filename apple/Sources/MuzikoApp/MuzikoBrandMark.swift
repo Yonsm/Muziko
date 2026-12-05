@@ -561,7 +561,7 @@ public enum MuzikoBtnSize {
     case sm, md, lg
     public var height: CGFloat {
         #if os(iOS)
-        switch self { case .sm: return 32; case .md: return 36; case .lg: return 52 }
+        switch self { case .sm: return 32; case .md: return 40; case .lg: return 52 }
         #else
         switch self { case .sm: return 28; case .md: return 36; case .lg: return 52 }
         #endif
@@ -602,7 +602,7 @@ public struct MuzikoBtnLabel: View {
                 if variant == .proxy {
                     Circle().fill(active ? pal.accent : pal.text3.opacity(0.55)).frame(width: 6, height: 6)
                 } else if let icon {
-                    MuzikoSymbolView(icon, size: isPrimary ? 14 : 15, weight: .medium)
+                    MuzikoSymbolView(icon, size: hideLabel ? 16.5 : (isPrimary ? 14 : 15), weight: .medium)
                 }
                 if !hideLabel {
                     Text(title).font(.system(size: size.fontSize, weight: .medium)).lineLimit(1)
