@@ -21,9 +21,10 @@
         tools:ignore="ScopedStorage" />
 
     <application>
+        <!-- 导出以便 adb 与同机应用经 am startservice 拉起；EXTRA_* 可顺带写入配置 -->
         <service
             android:name="me.muziko.core.MuzikoService"
-            android:exported="false"
+            android:exported="true"
             android:foregroundServiceType="dataSync" />
 
         <receiver
