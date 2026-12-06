@@ -22,13 +22,14 @@ import (
 
 // Config 描述统一的动态音源配置（sources.json）。
 type Config struct {
-	Include []string          `json:"include,omitempty"`
-	Import  []string          `json:"import,omitempty"`
-	Order   []string          `json:"order,omitempty"`
-	Headers map[string]string `json:"headers,omitempty"`
-	Online  []OnlineSource    `json:"online,omitempty"`
-	Radio   []RadioSource     `json:"radio,omitempty"`
-	Podcast []PodcastSource   `json:"podcast,omitempty"`
+	Include  []string          `json:"include,omitempty"`
+	Import   []string          `json:"import,omitempty"`
+	Order    []string          `json:"order,omitempty"`
+	Disabled []string          `json:"disabled,omitempty"`
+	Headers  map[string]string `json:"headers,omitempty"`
+	Online   []OnlineSource    `json:"online,omitempty"`
+	Radio    []RadioSource     `json:"radio,omitempty"`
+	Podcast  []PodcastSource   `json:"podcast,omitempty"`
 }
 
 // SignSpec 描述按参数名排序拼接后再 MD5 的请求签名（酷狗等 Web 接口的 signature 规则）。
@@ -427,8 +428,8 @@ func mergeByID[T interface {
 		if item.isStub() {
 			if b, ok := baseByID[id]; ok {
 				out = append(out, b)
-				continue
 			}
+			continue
 		}
 		out = append(out, item)
 	}
@@ -442,13 +443,17 @@ func mergeByID[T interface {
 
 func mergeConfig(base, overlay *Config) *Config {
 	out := &Config{
-		Order:   slices.Clone(base.Order),
-		Online:  mergeByID(base.Online, overlay.Online),
-		Radio:   mergeByID(base.Radio, overlay.Radio),
-		Podcast: mergeByID(base.Podcast, overlay.Podcast),
+		Order:    slices.Clone(base.Order),
+		Disabled: slices.Clone(base.Disabled),
+		Online:   mergeByID(base.Online, overlay.Online),
+		Radio:    mergeByID(base.Radio, overlay.Radio),
+		Podcast:  mergeByID(base.Podcast, overlay.Podcast),
 	}
 	if len(overlay.Order) > 0 {
 		out.Order = slices.Clone(overlay.Order)
+	}
+	if len(overlay.Disabled) > 0 {
+		out.Disabled = slices.Clone(overlay.Disabled)
 	}
 	if len(base.Headers) > 0 || len(overlay.Headers) > 0 {
 		out.Headers = make(map[string]string, len(base.Headers)+len(overlay.Headers))
@@ -502,6 +507,30 @@ func fetchURLBytes(ctx context.Context, rawURL string) ([]byte, error) {
 	return bytes.TrimSpace(raw), nil
 }
 
+func readSavedConfig(dataDir string) *Config {
+	if p := SourcesFilePath(dataDir); p != "" {
+		if b, err := os.ReadFile(p); err == nil {
+			if cfg, err := Parse(b); err == nil { return cfg }
+		}
+	}
+	return nil
+}
+
+func resolveConfig(ctx context.Context, cfg *Config, dataDir string, strict bool) (*Config, *Config, []byte, error) {
+	visited := map[string]bool{}
+	inc, err := resolveRefs(ctx, cfg.Include, dataDir, strict, 0, visited)
+	if err != nil { return nil, nil, nil, err }
+	imp, err := resolveRefs(ctx, cfg.Import, dataDir, strict, 0, visited)
+	if err != nil { return nil, nil, nil, err }
+	saved := cfg
+	if len(cfg.Import) > 0 {
+		saved = mergeConfig(imp, cfg)
+		saved.Include = cfg.Include
+	}
+	raw, err := json.MarshalIndent(saved, "", "  ")
+	return saved, mergeConfig(inc, saved), raw, err
+}
+
 // FetchFromInput 从 http(s):// URL、原始 JSON 或裸 Base16384 压缩串获取并校验音源配置。
 // 其中 import 会在落盘前展开并入，include 则原样保留到落盘文件并在每次启动时动态展开。
 func FetchFromInput(ctx context.Context, dataDir, input string) ([]byte, *Config, error) {
@@ -527,47 +556,159 @@ func FetchFromInput(ctx context.Context, dataDir, input string) ([]byte, *Config
 	if err != nil {
 		return nil, nil, err
 	}
-	isEmpty := len(cfg.Include) == 0 && len(cfg.Import) == 0 && len(cfg.Order) == 0 && len(cfg.Headers) == 0 && len(cfg.Online) == 0 && len(cfg.Podcast) == 0 && len(cfg.Radio) == 0
-	if isEmpty {
+	if cfg.isEmpty() {
 		return []byte("{}"), &Config{}, nil
 	}
-	savedCfg := cfg
 	if len(cfg.Include) == 0 && len(cfg.Import) == 0 {
-		// 未声明 include/import 的非空配置默认追加合并至当前配置（首次无磁盘文件时叠加 builtin）。
-		var cur *Config
-		if p := SourcesFilePath(dataDir); p != "" {
-			if b, readErr := os.ReadFile(p); readErr == nil {
-				if parsed, parseErr := Parse(b); parseErr == nil {
-					cur = parsed
-				}
+		if cur := readSavedConfig(dataDir); cur != nil {
+			inc := cur.Include
+			cfg = mergeConfig(cur, cfg)
+			cfg.Include = inc
+		} else {
+			cfg.Include = []string{"builtin"}
+		}
+	}
+	_, resolved, out, err := resolveConfig(ctx, cfg, dataDir, true)
+	return out, resolved, err
+}
+
+// SourceRow 描述扁平音源开关列表中的单行（由 Go 按语言渲染层级缩进，供各端直接呈现）。
+type SourceRow struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	On    bool   `json:"on"`
+}
+
+func (c *Config) isEmpty() bool {
+	return len(c.Include) == 0 && len(c.Import) == 0 && len(c.Order) == 0 && len(c.Disabled) == 0 &&
+		len(c.Headers) == 0 && len(c.Online) == 0 && len(c.Podcast) == 0 && len(c.Radio) == 0
+}
+
+// ApplyDisabled 按 cfg.Disabled 非破坏性裁剪音源与高频子能力。
+func ApplyDisabled(cfg *Config) *Config {
+	if cfg == nil || len(cfg.Disabled) == 0 {
+		return cfg
+	}
+	off := func(id string) bool { return slices.Contains(cfg.Disabled, id) }
+	out := *cfg
+	out.Online, out.Podcast, out.Radio = nil, nil, nil
+	for _, s := range cfg.Online {
+		id := "online:" + s.ID()
+		if off(id) { continue }
+		if off(id + ".boards") { s.Ops.Boards = nil }
+		if off(id + ".login") { s.Login, s.Ops.Profile = nil, nil }
+		if pl := s.Ops.Playlists; pl != nil {
+			if off(id + ".playlists") {
+				s.Ops.Playlists = nil
+			} else {
+				cp := *pl
+				if off(id + ".playlists.user") { cp.User = nil }
+				if off(id + ".playlists.push") { cp.Create, cp.Add = nil, nil }
+				s.Ops.Playlists = &cp
 			}
 		}
-		if cur != nil {
-			savedCfg = mergeConfig(cur, cfg)
-			savedCfg.Include = cur.Include
-		} else {
-			savedCfg.Include = []string{"builtin"}
-		}
-		if b, err := json.MarshalIndent(savedCfg, "", "  "); err == nil {
-			raw = b
-		}
+		out.Online = append(out.Online, s)
 	}
-	visited := map[string]bool{}
-	inc, err := resolveRefs(ctx, savedCfg.Include, dataDir, true, 0, visited)
-	if err != nil {
-		return nil, nil, err
-	}
-	imported, err := resolveRefs(ctx, cfg.Import, dataDir, true, 0, visited)
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(cfg.Import) > 0 {
-		savedCfg = mergeConfig(imported, cfg)
-		savedCfg.Include = cfg.Include
-		if b, err := json.MarshalIndent(savedCfg, "", "  "); err == nil {
-			raw = b
+	for _, s := range cfg.Podcast {
+		if id := "podcast:" + s.ID(); !off(id) {
+			if off(id + ".boards") { s.Boards = nil }
+			if off(id + ".search") { s.Search = nil }
+			out.Podcast = append(out.Podcast, s)
 		}
 	}
-	resolved := mergeConfig(inc, savedCfg)
-	return raw, resolved, nil
+	for _, s := range cfg.Radio {
+		if id := "radio:" + s.ID(); !off(id) {
+			if off(id + ".boards") { s.Boards = nil }
+			if off(id + ".search") { s.Search = nil }
+			out.Radio = append(out.Radio, s)
+		}
+	}
+	return &out
+}
+
+// InspectFlat 将原始与展开后的配置整理为扁平开关清单。
+func InspectFlat(rawCfg, resolved *Config, lang string) []SourceRow {
+	if rawCfg == nil { rawCfg = &Config{} }
+	if resolved == nil { resolved = &Config{} }
+	en := strings.HasPrefix(strings.ToLower(lang), "en")
+	tr := func(zh, e string) string { if en { return e }; return zh }
+	rows := []SourceRow{{ID: "_builtin", Label: tr("内置音源（播客 / 电台）", "Built-in Sources (Podcast / Radio)"), On: slices.Contains(rawCfg.Include, "builtin")}}
+	add := func(id, label string) bool { on := !slices.Contains(rawCfg.Disabled, id); rows = append(rows, SourceRow{ID: id, Label: label, On: on}); return on }
+	for _, s := range resolved.Online {
+		id, lbl := "online:"+s.ID(), s.Name
+		if en || lbl == "" { lbl = s.ID() } else if lbl != s.ID() { lbl += " (" + s.ID() + ")" }
+		if !add(id, lbl) { continue }
+		if s.Ops.Boards != nil { add(id+".boards", "  └ "+tr("官方榜单", "Charts")) }
+		if s.Login != nil { add(id+".login", "  └ "+tr("会员登录", "Member Login")) }
+		if pl := s.Ops.Playlists; pl != nil {
+			plLbl := pl.Name; if en || plLbl == "" { plLbl = tr("平台歌单", "Playlists") }
+			if add(id+".playlists", "  └ "+plLbl) {
+				if pl.User != nil { add(id+".playlists.user", "    └ "+tr("云端歌单", "Cloud Playlists")) }
+				if pl.Create != nil || pl.Add != nil { add(id+".playlists.push", "    └ "+tr("推送到平台", "Push to Platform")) }
+			}
+		}
+	}
+	addFeed := func(mod, prefix, sid, name string, hasB, hasS bool) {
+		lbl := name; if en || lbl == "" { lbl = sid }
+		if key := mod + ":" + sid; add(key, prefix+lbl) {
+			if hasB { add(key+".boards", "  └ "+tr("榜单发现", "Charts")) }
+			if hasS { add(key+".search", "  └ "+tr("关键词搜索", "Search")) }
+		}
+	}
+	for _, s := range resolved.Podcast { addFeed("podcast", tr("播客 · ", "Podcast · "), s.ID(), s.Name, s.Boards != nil, s.Search != nil) }
+	for _, s := range resolved.Radio { addFeed("radio", tr("电台 · ", "Radio · "), s.ID(), s.Name, s.Boards != nil, s.Search != nil) }
+	return rows
+}
+
+// ExportTianshu 将配置脱敏（移除手写 Cookie/Authorization 头）并编码为裸 Base16384 天书。
+func ExportTianshu(rawCfg *Config) string {
+	b, err := json.Marshal(rawCfg)
+	if rawCfg == nil || err != nil { return "" }
+	var clean Config
+	if json.Unmarshal(b, &clean) != nil { return "" }
+	strip := func(h map[string]string) {
+		for k := range h { if lk := strings.ToLower(k); lk == "cookie" || lk == "authorization" { delete(h, k) } }
+	}
+	strip(clean.Headers)
+	for i := range clean.Online { strip(clean.Online[i].Headers); strip(clean.Online[i].Play) }
+	if !clean.isEmpty() && len(clean.Include) == 0 && len(clean.Import) == 0 { clean.Import = []string{""} }
+	compact, _ := json.Marshal(&clean)
+	s, _ := EncodeCompressedSources(compact)
+	return s
+}
+
+// Manage 统一处理读取、批量开关保存（off）与整份直编（rawInput），返回序列化配置、展开结果、开关行与脱敏天书。
+func Manage(ctx context.Context, dataDir string, off *string, rawInput, lang string) ([]byte, *Config, []SourceRow, string, error) {
+	rawCfg := readSavedConfig(dataDir)
+	if rawCfg == nil { rawCfg = &Config{Include: []string{"builtin"}} }
+	var (
+		rawBytes []byte
+		resolved *Config
+		err      error
+	)
+	switch {
+	case off != nil:
+		var dis []string
+		noBuiltin := false
+		for _, id := range strings.Split(*off, ",") {
+			if id == "_builtin" { noBuiltin = true } else if id != "" { dis = append(dis, id) }
+		}
+		rawCfg.Include = slices.DeleteFunc(rawCfg.Include, func(s string) bool { return s == "builtin" })
+		if !noBuiltin { rawCfg.Include = append([]string{"builtin"}, rawCfg.Include...) }
+		rawCfg.Disabled = dis
+		rawCfg, resolved, rawBytes, err = resolveConfig(ctx, rawCfg, dataDir, true)
+	case rawInput != "":
+		trimmed := strings.TrimSpace(rawInput)
+		if strings.HasPrefix(trimmed, "{") {
+			if rawCfg, err = Parse([]byte(trimmed)); err == nil {
+				rawCfg, resolved, rawBytes, err = resolveConfig(ctx, rawCfg, dataDir, true)
+			}
+		} else if rawBytes, resolved, err = FetchFromInput(ctx, dataDir, trimmed); err == nil {
+			rawCfg, err = Parse(rawBytes)
+		}
+	default:
+		rawCfg, resolved, rawBytes, err = resolveConfig(ctx, rawCfg, dataDir, false)
+	}
+	if err != nil { return nil, nil, nil, "", err }
+	return rawBytes, resolved, InspectFlat(rawCfg, resolved, lang), ExportTianshu(rawCfg), nil
 }

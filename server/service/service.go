@@ -1158,41 +1158,59 @@ func (s *Service) CacheStats() (int, int64) {
 	return s.Cache.Stats()
 }
 
-// ReloadSources 从粘贴的 URL 或 JSON 覆盖保存 muziko.src 并热重载全部动态音源。
-func (s *Service) ReloadSources(ctx context.Context, input, lang string, startedAt time.Time) (Health, error) {
-	s.reloadMu.Lock()
-	defer s.reloadMu.Unlock()
-	dataDir := ""
-	if s.Cfg.DataFile != "" {
-		dataDir = filepath.Dir(s.Cfg.DataFile)
-	}
-	raw, srcCfg, err := source.FetchFromInput(ctx, dataDir, input)
-	if err != nil {
-		return Health{}, err
-	}
+func (s *Service) saveApplySourcesLocked(dataDir string, raw []byte, srcCfg *source.Config, lang string, startedAt time.Time) (Health, error) {
 	if dataDir != "" {
 		if err := source.Save(dataDir, raw); err != nil {
 			return Health{}, err
 		}
 	}
 	s.vipMu.Lock()
-	cookies := make(map[string]string, len(s.vipMeta))
-	uids := make(map[string]string, len(s.vipMeta))
+	cookies, uids := make(map[string]string, len(s.vipMeta)), make(map[string]string, len(s.vipMeta))
 	for k, v := range s.vipMeta {
 		cookies[k] = v.Cookie
-		if v.UserID > 0 {
-			uids[k] = strconv.FormatInt(v.UserID, 10)
-		}
+		if v.UserID > 0 { uids[k] = strconv.FormatInt(v.UserID, 10) }
 	}
 	s.vipMu.Unlock()
 	source.Apply(srcCfg, s.Providers, s.Radios, s.Podcasts, cookies)
-	for k, uid := range uids {
-		s.Providers.SetVIPUserID(k, uid)
-	}
-	if s.Cache != nil {
-		s.Cache.DeletePrefix("")
-	}
+	for k, uid := range uids { s.Providers.SetVIPUserID(k, uid) }
+	if s.Cache != nil { s.Cache.DeletePrefix("") }
 	return s.Health(config.Version, config.BuildTime, startedAt, lang), nil
+}
+
+// ReloadSources 从粘贴的 URL、JSON 或天书覆盖/合并保存 muziko.src 并热重载全部动态音源。
+func (s *Service) ReloadSources(ctx context.Context, input, lang string, startedAt time.Time) (Health, error) {
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
+	dataDir := ""
+	if s.Cfg.DataFile != "" { dataDir = filepath.Dir(s.Cfg.DataFile) }
+	raw, srcCfg, err := source.FetchFromInput(ctx, dataDir, input)
+	if err != nil { return Health{}, err }
+	return s.saveApplySourcesLocked(dataDir, raw, srcCfg, lang, startedAt)
+}
+
+// SourcesResult 描述动态音源管理 RPC（sources）的统一返回结构。
+type SourcesResult struct {
+	Rows    []source.SourceRow `json:"rows"`
+	JSON    string             `json:"json"`
+	Tianshu string             `json:"tianshu"`
+	Health  *Health            `json:"health,omitempty"`
+}
+
+// ManageSources 统一处理动态音源读取、批量开关保存（off）与整份直编保存（raw）。
+func (s *Service) ManageSources(ctx context.Context, off *string, rawInput, lang string, startedAt time.Time) (SourcesResult, error) {
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
+	dataDir := ""
+	if s.Cfg.DataFile != "" { dataDir = filepath.Dir(s.Cfg.DataFile) }
+	rawBytes, resolved, rows, tianshu, err := source.Manage(ctx, dataDir, off, rawInput, lang)
+	if err != nil { return SourcesResult{}, err }
+	res := SourcesResult{Rows: rows, JSON: string(rawBytes), Tianshu: tianshu}
+	if off != nil || rawInput != "" {
+		h, err := s.saveApplySourcesLocked(dataDir, rawBytes, resolved, lang, startedAt)
+		if err != nil { return SourcesResult{}, err }
+		res.Health = &h
+	}
+	return res, nil
 }
 
 // VIPFilePath 返回与 DataFile 同目录的单例会员凭据文件路径（muziko.vip）。

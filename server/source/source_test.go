@@ -812,3 +812,38 @@ func TestExportPlaylistAntiRiskAndDedup(t *testing.T) {
 		t.Fatalf("期望在 3 首连续风控（6 次请求）后熔断，实际请求 %d 次", riskSearchCalls)
 	}
 }
+
+func TestSourcesManage(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	strp := func(s string) *string { return &s }
+	_, _, rows, _, err := Manage(ctx, dir, nil, "", "zh")
+	if err != nil || len(rows) < 2 || rows[0].ID != "_builtin" || !rows[0].On {
+		t.Fatalf("默认首行应为开启的 _builtin，实际: %+v err=%v", rows, err)
+	}
+	b, resolved, _, _, err := Manage(ctx, dir, strp("radio:SOMA"), "", "zh")
+	if err != nil || Save(dir, b) != nil {
+		t.Fatalf("save off radio:SOMA failed: %v", err)
+	}
+	for _, r := range ApplyDisabled(resolved).Radio {
+		if r.ID() == "SOMA" { t.Fatalf("禁用 radio:SOMA 后不应出现在生效电台列表中") }
+	}
+	ts := ExportTianshu(&Config{Include: []string{"builtin"}, Headers: map[string]string{"Cookie": "secret=1"}})
+	if dec, err := DecodeCompressedSources(ts); err != nil || strings.Contains(string(dec), "secret=1") {
+		t.Fatalf("导出天书应剥离 Cookie 头，实际: %s err=%v", string(dec), err)
+	}
+	// 含 {"en":"PICK"} 占位且关闭 _builtin 时，悬空 stub 应被跳过而非残余幽灵源 PICK
+	if err := Save(dir, []byte(`{"include":["builtin"],"radio":[{"en":"PICK"}]}`)); err != nil { t.Fatal(err) }
+	b2, res2, _, _, err := Manage(ctx, dir, strp("_builtin"), "", "zh")
+	if err != nil || Save(dir, b2) != nil || len(res2.Radio) != 0 || len(res2.Podcast) != 0 {
+		t.Fatalf("关闭 _builtin 后不应残留悬空 PICK，实际 radio=%+v podcast=%+v err=%v", res2.Radio, res2.Podcast, err)
+	}
+	sample := `{"include":["builtin"],"disabled":["online:DEMO.playlists.push"],"online":[{"en":"DEMO","name":"示例","ops":{"boards":{"static":[{"id":"1","name":"榜"}]},"playlists":{"list":{"url":"https://a.invalid"},"create":{"url":"https://a.invalid/c"},"add":{"url":"https://a.invalid/a"}}}}]}`
+	_, res3, r3, _, err := Manage(ctx, dir, nil, sample, "en")
+	if err != nil || len(r3) == 0 || r3[0].Label != "Built-in Sources (Podcast / Radio)" {
+		t.Fatalf("Manage raw 失败: %+v err=%v", r3, err)
+	}
+	eff3 := ApplyDisabled(res3)
+	if len(eff3.Online) != 1 || eff3.Online[0].Ops.Playlists == nil || eff3.Online[0].Ops.Playlists.Create != nil || eff3.Online[0].Ops.Playlists.List == nil {
+		t.Fatalf("禁用 playlists.push 应仅置空 create/add 保留 list，实际: %+v", eff3.Online[0].Ops.Playlists)
+	}
+}

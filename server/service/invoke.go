@@ -63,7 +63,7 @@ func decodeInvokeArgs[T any](raw []byte) (T, error) {
 // IsWriteOp 报告 RPC 操作是否具备服务端写入副作用（HTTP 层要求 POST，远程转发亦强制 POST）。
 func IsWriteOp(op string) bool {
 	switch op {
-	case "vip_save", "vip_delete", "vip_qr_start", "vip_qr_poll", "download", "rescan", "library_delete", "userdata_put", "playlist_export":
+	case "vip_save", "vip_delete", "vip_qr_start", "vip_qr_poll", "download", "rescan", "library_delete", "userdata_put", "playlist_export", "sources":
 		return true
 	default:
 		return false
@@ -406,6 +406,18 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			"dirCounts": outCounts,
 			"root":      root,
 		})
+
+	case "sources":
+		if opts.ReadOnly { return nil, ErrForbidden }
+		a, err := decodeInvokeArgs[struct {
+			Off  *string
+			Raw  string
+			Lang string
+		}](raw)
+		if err != nil { return nil, err }
+		res, err := s.ManageSources(ctx, a.Off, a.Raw, a.Lang, opts.StartedAt)
+		if err != nil { return nil, err }
+		return json.Marshal(res)
 
 	case "vip":
 		var active []string
