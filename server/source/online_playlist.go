@@ -203,7 +203,7 @@ func (p *OnlineProvider) mapPlaylists(data any, listPath string, fieldMap map[st
 	for _, item := range items {
 		id := strings.TrimSpace(EvalField(fieldMap["id"], vars, item))
 		name := strings.TrimSpace(EvalField(fieldMap["name"], vars, item))
-		if id == "" || name == "" || seen[id] {
+		if id == "" || id == "0" || name == "" || seen[id] {
 			continue
 		}
 		seen[id] = true
@@ -216,6 +216,7 @@ func (p *OnlineProvider) mapPlaylists(data any, listPath string, fieldMap map[st
 			ID: id, Source: srcID, Name: name, Pic: pic, Count: cnt,
 			Creator: strings.TrimSpace(EvalField(fieldMap["creator"], vars, item)),
 			Desc:    strings.TrimSpace(EvalField(fieldMap["desc"], vars, item)),
+			DirID:   strings.TrimSpace(EvalField(fieldMap["dirId"], vars, item)),
 		})
 		if limit > 0 && len(out) >= limit {
 			break
@@ -229,14 +230,50 @@ func (p *OnlineProvider) execPlaylistList(ctx context.Context, op *OpSpec, vars 
 		return []PlaylistSummary{}, false, nil
 	}
 	p.ensureInit(ctx)
-	data, err := p.doPlaylistReq(ctx, op.Method, op.URL, op.Query, op.Body, op.Headers, op.Cookie, op.Raw, op.OK, vars, "歌单列表")
-	if err != nil {
-		p.setLastError(err.Error())
-		return nil, false, err
-	}
 	var baseMap map[string]string
 	if p.src.Ops.Playlists != nil {
 		baseMap = p.src.Ops.Playlists.Map
+	}
+	if len(op.Steps) > 0 {
+		out := make([]PlaylistSummary, 0, limit)
+		seen := make(map[string]bool)
+		var lastErr error
+		okAny := false
+		for _, st := range op.Steps {
+			sign := st.Sign
+			if sign == nil {
+				sign = op.Sign
+			}
+			data, err := p.doPlaylistReq(withParamSign(ctx, sign), st.Method, st.URL, st.Query, st.Body, st.Headers, st.Cookie || op.Cookie, st.Raw, st.OK, vars, "歌单列表")
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			okAny = true
+			for _, pl := range p.mapPlaylists(data, st.List, mergeStringMaps(baseMap, op.Map, st.Map), vars, limit) {
+				if !seen[pl.ID] {
+					seen[pl.ID] = true
+					out = append(out, pl)
+					if limit > 0 && len(out) >= limit {
+						break
+					}
+				}
+			}
+			if limit > 0 && len(out) >= limit {
+				break
+			}
+		}
+		if !okAny && lastErr != nil {
+			p.setLastError(lastErr.Error())
+			return nil, false, lastErr
+		}
+		p.setLastError("")
+		return out, len(out) >= limit, nil
+	}
+	data, err := p.doPlaylistReq(withParamSign(ctx, op.Sign), op.Method, op.URL, op.Query, op.Body, op.Headers, op.Cookie, op.Raw, op.OK, vars, "歌单列表")
+	if err != nil {
+		p.setLastError(err.Error())
+		return nil, false, err
 	}
 	list := p.mapPlaylists(data, op.List, mergeStringMaps(baseMap, op.Map), vars, limit)
 	p.setLastError("")
@@ -532,17 +569,29 @@ func (p *OnlineProvider) ExportPlaylist(ctx context.Context, name string, tracks
 	var groups []*searchGroup
 	groupByKey := make(map[string]*searchGroup)
 
+	addOp := p.src.Ops.Playlists.Add
+	needSID := p.src.Ops.Search != nil && p.src.Ops.Search.State["sid"] != "" && (addOp.Item != nil || addOp.Batch == 1)
+	hasSID := func(rid string) bool {
+		if !needSID || rid == "" {
+			return true
+		}
+		st := p.lookupState(rid)
+		return st != nil && strings.TrimSpace(fmt.Sprint(st["sid"])) != ""
+	}
 	for i, tr := range tracks {
 		if strings.EqualFold(strings.TrimSpace(tr.Source), srcID) && strings.TrimSpace(tr.RID) != "" {
-			matched[i] = strings.TrimSpace(tr.RID)
-			continue
+			rid := strings.TrimSpace(tr.RID)
+			if hasSID(rid) || strings.TrimSpace(tr.Title) == "" {
+				matched[i] = rid
+				continue
+			}
 		}
 		title, artist := strings.TrimSpace(tr.Title), strings.TrimSpace(tr.Artist)
 		if title == "" {
 			continue
 		}
 		key := strings.ToLower(artist) + "\x00" + strings.ToLower(title)
-		if rid, ok := p.lookupMatchCache(key); ok {
+		if rid, ok := p.lookupMatchCache(key); ok && hasSID(rid) {
 			matched[i] = rid
 			continue
 		}
@@ -629,6 +678,7 @@ func (p *OnlineProvider) ExportPlaylist(ctx context.Context, name string, tracks
 
 	var playlistID string
 	var confirmedOwned, created bool
+	extraVars := make(map[string]any)
 	setProg("checking", 0, len(rids))
 	if p.HasUserPlaylists() {
 		uid, nick := p.ensureUserProfile(ctx)
@@ -638,7 +688,7 @@ func (p *OnlineProvider) ExportPlaylist(ctx context.Context, name string, tracks
 			existing, _, uerr = p.UserPlaylists(ctx, 100, 0)
 			return uerr
 		})
-		var fallbackID string
+		var fallbackPl PlaylistSummary
 		for _, pl := range existing {
 			if !strings.EqualFold(strings.TrimSpace(pl.Name), name) {
 				continue
@@ -647,17 +697,23 @@ func (p *OnlineProvider) ExportPlaylist(ctx context.Context, name string, tracks
 			if creator != "" && (nick != "" || uid != "") {
 				if (nick != "" && strings.EqualFold(creator, nick)) || (uid != "" && creator == uid) {
 					playlistID, confirmedOwned = pl.ID, true
+					if pl.DirID != "" {
+						extraVars["dirId"] = pl.DirID
+					}
 					break
 				}
 				// 明确属于他人创建的收藏歌单，跳过避免写入触发 403。
 				continue
 			}
-			if fallbackID == "" {
-				fallbackID = pl.ID
+			if fallbackPl.ID == "" {
+				fallbackPl = pl
 			}
 		}
-		if playlistID == "" {
-			playlistID = fallbackID
+		if playlistID == "" && fallbackPl.ID != "" {
+			playlistID = fallbackPl.ID
+			if fallbackPl.DirID != "" {
+				extraVars["dirId"] = fallbackPl.DirID
+			}
 		}
 	}
 	allRIDs := rids
@@ -697,13 +753,18 @@ func (p *OnlineProvider) ExportPlaylist(ctx context.Context, name string, tracks
 			op := p.src.Ops.Playlists.Create
 			vars := p.makeVars("")
 			vars["name"] = name
-			data, err := p.doPlaylistReq(ctx, op.Method, op.URL, op.Query, op.Body, withWriteUA(op.Headers), op.Cookie, op.Raw, op.OK, vars, "创建歌单")
+			data, err := p.doPlaylistReq(withParamSign(ctx, op.Sign), op.Method, op.URL, op.Query, op.Body, withWriteUA(op.Headers), op.Cookie, op.Raw, op.OK, vars, "创建歌单")
 			if err != nil {
 				return err
 			}
 			pid := strings.TrimSpace(EvalField(op.Pick, vars, data))
 			if pid == "" {
 				return fmt.Errorf("%s 创建歌单未返回歌单 ID", p.src.Name)
+			}
+			for k, rule := range op.Save {
+				if val := strings.TrimSpace(EvalField(rule, vars, data)); val != "" {
+					extraVars[k] = val
+				}
 			}
 			playlistID, created, confirmedOwned = pid, true, true
 			return nil
@@ -722,16 +783,40 @@ func (p *OnlineProvider) ExportPlaylist(ctx context.Context, name string, tracks
 		}
 	}
 
-	addOp := p.src.Ops.Playlists.Add
 	addChunk := func(chunk []string) error {
 		ridsJSON, _ := json.Marshal(chunk)
 		vars := p.makeVars("")
+		maps.Copy(vars, extraVars)
 		vars["pid"], vars["rids"], vars["ridsJson"] = playlistID, strings.Join(chunk, ","), string(ridsJSON)
-		_, err := p.doPlaylistReq(ctx, addOp.Method, addOp.URL, addOp.Query, addOp.Body, withWriteUA(addOp.Headers), addOp.Cookie, addOp.Raw, addOp.OK, vars, "写入歌单曲目")
+		if len(chunk) > 0 {
+			vars["rid"] = chunk[0]
+			if st := p.lookupState(chunk[0]); st != nil {
+				maps.Copy(vars, st)
+			}
+		}
+		if addOp.Item != nil {
+			items := make([]any, 0, len(chunk))
+			for _, id := range chunk {
+				iv := maps.Clone(vars)
+				iv["rid"] = id
+				if meta, ok := p.LookupMeta(id); ok {
+					iv["title"], iv["artist"] = meta.Title, meta.Artist
+				}
+				if st := p.lookupState(id); st != nil {
+					maps.Copy(iv, st)
+				}
+				items = append(items, ExpandBody(addOp.Item, iv))
+			}
+			vars["items"] = items
+		}
+		_, err := p.doPlaylistReq(withParamSign(ctx, addOp.Sign), addOp.Method, addOp.URL, addOp.Query, addOp.Body, withWriteUA(addOp.Headers), addOp.Cookie, addOp.Raw, addOp.OK, vars, "写入歌单曲目")
 		return err
 	}
 
 	chunkSize := max(exportChunkSize, 1)
+	if addOp.Batch > 0 && addOp.Batch < chunkSize {
+		chunkSize = addOp.Batch
+	}
 	synced := 0
 	for start := 0; start < len(rids); start += chunkSize {
 		setProg("writing", synced, len(rids))

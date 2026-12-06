@@ -116,6 +116,7 @@ type OpSpec struct {
 	Body      any                 `json:"body,omitempty"`
 	Cookie    bool                `json:"cookie,omitempty"`
 	Raw       bool                `json:"raw,omitempty"`
+	Sign      *SignSpec           `json:"sign,omitempty"`
 	OK        map[string]any      `json:"ok,omitempty"`
 	List      string              `json:"list,omitempty"`
 	Map       map[string]string   `json:"map,omitempty"`
@@ -127,6 +128,9 @@ type OpSpec struct {
 	Anon      []string            `json:"anon,omitempty"`
 	Steps     []StepSpec          `json:"steps,omitempty"`
 	Fallback  []StepSpec          `json:"fallback,omitempty"`
+	Save      map[string]string   `json:"save,omitempty"`
+	Item      any                 `json:"item,omitempty"`
+	Batch     int                 `json:"batch,omitempty"`
 }
 
 // PlaylistResolveSpec 描述歌单分享链接、短链或复制文案的解析规则。
@@ -641,10 +645,11 @@ func InspectFlat(rawCfg, resolved *Config, lang string) []SourceRow {
 		if s.Ops.Boards != nil { add(id+".boards", "  └ "+tr("官方榜单", "Charts")) }
 		if s.Login != nil { add(id+".login", "  └ "+tr("会员登录", "Member Login")) }
 		if pl := s.Ops.Playlists; pl != nil {
+			sn := s.Name; if en || sn == "" { sn = s.ID() }
 			plLbl := pl.Name; if en || plLbl == "" { plLbl = tr("平台歌单", "Playlists") }
 			if add(id+".playlists", "  └ "+plLbl) {
-				if pl.User != nil { add(id+".playlists.user", "    └ "+tr("云端歌单", "Cloud Playlists")) }
-				if pl.Create != nil || pl.Add != nil { add(id+".playlists.push", "    └ "+tr("推送到平台", "Push to Platform")) }
+				if pl.User != nil { add(id+".playlists.user", "    └ "+tr("我的-"+sn+"歌单", "Mine - "+sn)) }
+				if pl.Create != nil || pl.Add != nil { add(id+".playlists.push", "    └ "+tr("推至"+sn, "Push to "+sn)) }
 			}
 		}
 	}

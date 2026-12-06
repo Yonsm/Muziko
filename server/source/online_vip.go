@@ -98,10 +98,35 @@ func isCookieKeyByte(b byte) bool {
 	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-' || b == '.'
 }
 
-// NormalizeCookie 按已注册音源的必需 Cookie 键规范化输入文本。
+// HasRequiredCookieKeys 校验 Cookie 是否满足 login.need 声明的全部必需键（支持 "a|b" 或语法）。
+func HasRequiredCookieKeys(need []string, cookie string) bool {
+	if len(need) == 0 {
+		return strings.TrimSpace(cookie) != ""
+	}
+	pairs := parseCookiePairs(cookie)
+	for _, expr := range need {
+		ok := false
+		for _, part := range strings.Split(expr, "|") {
+			if k := strings.ToLower(strings.TrimSpace(part)); k != "" && pairs[k] != "" {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// NormalizeCookie 按已注册音源的必需 Cookie 键规范化输入文本，不满足 login.need 时返回空串。
 func (r *OnlineRegistry) NormalizeCookie(platform, raw string) string {
 	if p, ok := r.Get(platform); ok {
-		return NormalizeCookieKeys(p.CookieKeys(), raw)
+		norm := NormalizeCookieKeys(p.CookieKeys(), raw)
+		if !HasRequiredCookieKeys(p.CookieNeed(), norm) {
+			return ""
+		}
+		return norm
 	}
 	return raw
 }

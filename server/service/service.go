@@ -1095,9 +1095,7 @@ func (s *Service) SaveVIP(ctx context.Context, platform, cookie, nickname string
 				vip.UserID = uid
 			}
 		}
-		if info.VIPType > 0 || info.VIPLabel != "" {
-			s.Providers.RecordVIPResult(platform, true, "")
-		}
+		s.Providers.RecordVIPResult(platform, true, "")
 	}
 	s.vipMu.Lock()
 	if s.vipMeta == nil {

@@ -24,11 +24,21 @@ const (
 	maxRespBytes       = 4 << 20
 )
 
-type signerCtxKey struct{}
+type (
+	signerCtxKey    struct{}
+	paramSignCtxKey struct{}
+)
 
 func withSigner(ctx context.Context, signURL string) context.Context {
 	if signURL = strings.TrimSpace(signURL); signURL != "" {
 		return context.WithValue(ctx, signerCtxKey{}, signURL)
+	}
+	return ctx
+}
+
+func withParamSign(ctx context.Context, spec *SignSpec) context.Context {
+	if spec != nil && strings.TrimSpace(spec.Salt) != "" {
+		return context.WithValue(ctx, paramSignCtxKey{}, spec)
 	}
 	return ctx
 }
@@ -124,6 +134,16 @@ func doRequest(ctx context.Context, cli *http.Client, method, rawURL string, que
 			}
 		}
 		bodyReader = bytes.NewReader(bodyBytes)
+	}
+	if spec, _ := ctx.Value(paramSignCtxKey{}).(*SignSpec); spec != nil && spec.Salt != "" {
+		q := u.Query()
+		param := spec.Param
+		if param == "" {
+			param = "signature"
+		}
+		q.Del(param)
+		q.Set(param, paramSignBody(q, bodyBytes, spec.Salt))
+		u.RawQuery = q.Encode()
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), bodyReader)

@@ -70,6 +70,7 @@ type PlaylistSummary struct {
 	Creator string `json:"creator,omitempty"`
 	Count   int    `json:"count,omitempty"`
 	Desc    string `json:"desc,omitempty"`
+	DirID   string `json:"dirId,omitempty"`
 }
 
 // AsTrack 将歌单摘要编码为统一的 Track（kind="playlist"），供五端复用同一套列表模型。

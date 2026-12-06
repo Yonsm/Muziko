@@ -75,6 +75,13 @@ func (p *OnlineProvider) CookieKeys() []string {
 	return p.src.Login.Keys
 }
 
+func (p *OnlineProvider) CookieNeed() []string {
+	if p.src.Login == nil {
+		return nil
+	}
+	return p.src.Login.Need
+}
+
 func (p *OnlineProvider) BoardPagination() bool {
 	return p.src.Ops.Boards != nil && p.src.Ops.Boards.Page
 }
@@ -157,6 +164,9 @@ func (p *OnlineProvider) setLastError(msg string) {
 
 func (p *OnlineProvider) SetCookie(cookie string) {
 	norm := NormalizeCookieKeys(p.CookieKeys(), cookie)
+	if norm != "" && !HasRequiredCookieKeys(p.CookieNeed(), norm) {
+		norm = ""
+	}
 	p.mu.Lock()
 	p.cookie = norm
 	if norm != "" {
@@ -852,7 +862,7 @@ func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (
 	vars := p.makeVars("")
 	vars["cookie"] = cookie
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
-	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, cookie, op.Cookie, op.Raw, vars)
+	data, _, err := doWithHosts(withParamSign(withSigner(ctx, p.src.Sign), op.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, cookie, op.Cookie, op.Raw, vars)
 	if err != nil {
 		return VIPInfo{}, err
 	}

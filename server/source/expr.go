@@ -476,10 +476,19 @@ func valStr(v any) string {
 func ExpandBody(tmpl any, vars map[string]any) any {
 	switch v := tmpl.(type) {
 	case string:
-		if strings.HasSuffix(v, "|int}") && strings.HasPrefix(v, "{") && strings.Count(v, "{") == 1 {
-			s := ExpandTemplate(v, vars, nil)
-			if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-				return n
+		if strings.HasPrefix(v, "{") && strings.HasSuffix(v, "}") && strings.Count(v, "{") == 1 {
+			key := strings.TrimSpace(v[1 : len(v)-1])
+			if raw, ok := vars[key]; ok {
+				switch raw.(type) {
+				case []any, map[string]any:
+					return raw
+				}
+			}
+			if strings.HasSuffix(v, "|int}") {
+				s := ExpandTemplate(v, vars, nil)
+				if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+					return n
+				}
 			}
 		}
 		return ExpandTemplate(v, vars, nil)
