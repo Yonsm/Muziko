@@ -109,6 +109,9 @@ func doRequest(ctx context.Context, cli *http.Client, method, rawURL string, que
 		switch b := bodyTmpl.(type) {
 		case string:
 			bodyBytes = []byte(ExpandTemplate(b, vars, nil))
+			if headers.Get("Content-Type") == "" {
+				headers.Set("Content-Type", "application/x-www-form-urlencoded")
+			}
 		default:
 			expanded := ExpandBody(b, vars)
 			rawBody, err := json.Marshal(expanded)

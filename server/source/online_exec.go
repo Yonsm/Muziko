@@ -334,7 +334,7 @@ func (p *OnlineProvider) ensureInit(ctx context.Context) {
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, initSpec.Headers)
 	data, _, err := doRequest(withSigner(ctx, p.src.Sign), p.cli, initSpec.Method, initSpec.URL, initSpec.Query, nil, hdrs, "", false, false, vars)
 	saved := make(map[string]any, len(initSpec.Save))
-	if err == nil && EvalOK(data, initSpec.OK) {
+	if err == nil && EvalOK(data, p.resolveOK(initSpec.OK, false)) {
 		for k, path := range initSpec.Save {
 			if val := EvalField(path, vars, data); val != "" {
 				saved[k] = val
@@ -383,7 +383,7 @@ func (p *OnlineProvider) Search(ctx context.Context, q string, limit int) ([]Tra
 		p.setLastError(err.Error())
 		return nil, err
 	}
-	if !EvalOK(data, op.OK) {
+	if !EvalOK(data, p.resolveOK(op.OK, op.Raw)) {
 		err := fmt.Errorf("%s 搜索返回异常", p.src.Name)
 		p.setLastError(err.Error())
 		return nil, err
@@ -581,7 +581,7 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 	}
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, raw, err := doWithHosts(ctx, p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
-	if err == nil && EvalOK(data, op.OK) {
+	if err == nil && EvalOK(data, p.resolveOK(op.OK, op.Raw)) {
 		picked := raw
 		if !op.Raw {
 			picked = EvalField(op.Pick, vars, data)
@@ -595,7 +595,7 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 		fbHdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, fb.Headers)
 		useCookie := fb.Cookie || op.Cookie
 		fbData, fbRaw, fbErr := doWithHosts(ctx, p.cli, p.src.Hosts, fb.Method, fb.URL, fb.Query, fb.Body, fbHdrs, p.getCookie(), useCookie, fb.Raw, vars)
-		if fbErr != nil || !EvalOK(fbData, fb.OK) {
+		if fbErr != nil || !EvalOK(fbData, p.resolveOK(fb.OK, fb.Raw)) {
 			continue
 		}
 		picked := fbRaw
@@ -618,7 +618,7 @@ func (p *OnlineProvider) execSteps(ctx context.Context, steps []StepSpec, vars m
 	for _, st := range steps {
 		hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, st.Headers)
 		data, raw, err := doWithHosts(ctx, p.cli, p.src.Hosts, st.Method, st.URL, st.Query, st.Body, hdrs, p.getCookie(), st.Cookie, st.Raw, vars)
-		if err != nil || !EvalOK(data, st.OK) {
+		if err != nil || !EvalOK(data, p.resolveOK(st.OK, st.Raw)) {
 			if err != nil {
 				return "", err
 			}
@@ -693,7 +693,7 @@ func (p *OnlineProvider) Lyric(ctx context.Context, rid string) (string, error) 
 	}
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, raw, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
-	if err != nil || !EvalOK(data, op.OK) {
+	if err != nil || !EvalOK(data, p.resolveOK(op.OK, op.Raw)) {
 		return "", ErrNotFound
 	}
 	lrc := raw
@@ -747,7 +747,7 @@ func (p *OnlineProvider) Pic(ctx context.Context, rid string) (string, error) {
 	vars := p.makeVars(rid)
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, raw, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
-	if err != nil || !EvalOK(data, op.OK) {
+	if err != nil || !EvalOK(data, p.resolveOK(op.OK, op.Raw)) {
 		return "", ErrNotFound
 	}
 	pic := raw
@@ -781,7 +781,7 @@ func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (
 	if err != nil {
 		return VIPInfo{}, err
 	}
-	if !EvalOK(data, op.OK) {
+	if !EvalOK(data, p.resolveOK(op.OK, op.Raw)) {
 		return VIPInfo{}, ErrVIPRequired
 	}
 	tierRaw := EvalField(op.Map["tier"], vars, data)
@@ -876,7 +876,7 @@ func (p *OnlineProvider) BoardTracks(ctx context.Context, bangID int, limit int,
 	vars["page0"] = strconv.Itoa(offset / limit)
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), false, false, vars)
-	if err != nil || !EvalOK(data, op.OK) {
+	if err != nil || !EvalOK(data, p.resolveOK(op.OK, false)) {
 		if err != nil {
 			return nil, err
 		}

@@ -51,13 +51,37 @@ func (p *OnlineProvider) makePageVars(limit, offset, defLimit int) (map[string]a
 	return vars, limit, offset
 }
 
+func (p *OnlineProvider) resolveOK(opOK map[string]any, raw bool) map[string]any {
+	if raw {
+		return nil
+	}
+	if len(opOK) > 0 {
+		return opOK
+	}
+	return p.src.OK
+}
+
+func mergeStringMaps(layers ...map[string]string) map[string]string {
+	var out map[string]string
+	for _, m := range layers {
+		if len(m) == 0 {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string, len(m))
+		}
+		maps.Copy(out, m)
+	}
+	return out
+}
+
 func (p *OnlineProvider) doPlaylistReq(ctx context.Context, method, rawURL string, query map[string]string, body any, headers map[string]string, needCookie, raw bool, okSpec map[string]any, vars map[string]any, errAction string) (any, error) {
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, headers)
 	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, method, rawURL, query, body, hdrs, p.getCookie(), needCookie, raw, vars)
 	if err != nil {
 		return nil, err
 	}
-	if !EvalOK(data, okSpec) {
+	if !EvalOK(data, p.resolveOK(okSpec, raw)) {
 		msg, code := strings.TrimSpace(EvalField("message || msg", vars, data)), strings.TrimSpace(EvalField("code", vars, data))
 		detail := msg
 		if code != "" {
@@ -117,7 +141,11 @@ func (p *OnlineProvider) execPlaylistList(ctx context.Context, op *OpSpec, vars 
 		p.setLastError(err.Error())
 		return nil, false, err
 	}
-	list := p.mapPlaylists(data, op.List, op.Map, vars, limit)
+	var baseMap map[string]string
+	if p.src.Ops.Playlists != nil {
+		baseMap = p.src.Ops.Playlists.Map
+	}
+	list := p.mapPlaylists(data, op.List, mergeStringMaps(baseMap, op.Map), vars, limit)
 	p.setLastError("")
 	return list, len(list) >= limit, nil
 }
@@ -158,18 +186,14 @@ func (p *OnlineProvider) UserPlaylists(ctx context.Context, limit, offset int) (
 }
 
 func (p *OnlineProvider) resolveTrackMappings(fieldMap, stateMap, tiers map[string]string) (map[string]string, map[string]string, map[string]string) {
+	var sMap, sState, sTiers, bMap, bState, bTiers map[string]string
 	if p.src.Ops.Search != nil {
-		if len(fieldMap) == 0 {
-			fieldMap = p.src.Ops.Search.Map
-			if len(stateMap) == 0 {
-				stateMap = p.src.Ops.Search.State
-			}
-		}
-		if len(tiers) == 0 {
-			tiers = p.src.Ops.Search.Tiers
-		}
+		sMap, sState, sTiers = p.src.Ops.Search.Map, p.src.Ops.Search.State, p.src.Ops.Search.Tiers
 	}
-	return fieldMap, stateMap, tiers
+	if p.src.Ops.Boards != nil {
+		bMap, bState, bTiers = p.src.Ops.Boards.Map, p.src.Ops.Boards.State, p.src.Ops.Boards.Tiers
+	}
+	return mergeStringMaps(sMap, bMap, fieldMap), mergeStringMaps(sState, bState, stateMap), mergeStringMaps(sTiers, bTiers, tiers)
 }
 
 func summaryFromVars(srcID, id string, vars map[string]any, fallbackTotal int) PlaylistSummary {

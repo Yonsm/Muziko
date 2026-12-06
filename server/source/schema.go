@@ -138,6 +138,7 @@ type PlaylistResolveSpec struct {
 type PlaylistSpec struct {
 	Name     string               `json:"name,omitempty"`
 	ReadOnly bool                 `json:"readonly,omitempty"`
+	Map      map[string]string    `json:"map,omitempty"`
 	List     *OpSpec              `json:"list,omitempty"`
 	Search   *OpSpec              `json:"search,omitempty"`
 	User     *OpSpec              `json:"user,omitempty"`
@@ -182,6 +183,7 @@ type OnlineSource struct {
 	Sign    string            `json:"sign,omitempty"`
 	Hosts   []string          `json:"hosts,omitempty"`
 	Headers map[string]string `json:"headers,omitempty"`
+	OK      map[string]any    `json:"ok,omitempty"`
 	Play    map[string]string `json:"play,omitempty"`
 	Login   *LoginSpec        `json:"login,omitempty"`
 	Init    *InitSpec         `json:"init,omitempty"`

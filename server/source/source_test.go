@@ -554,3 +554,61 @@ func TestOnlineProviderPicRaw(t *testing.T) {
 		t.Fatalf("封面应命中内存缓存: got=%q err=%v hits=%d", got2, err2, hits.Load())
 	}
 }
+
+func TestSourceInheritanceDefaults(t *testing.T) {
+	src := OnlineSource{
+		En:   "demo",
+		Name: "示例",
+		OK:   map[string]any{"code": 200},
+	}
+	src.Ops.Search = &OpSpec{
+		Map:   map[string]string{"title": "s_title", "rid": "s_rid", "artist": "s_artist"},
+		State: map[string]string{"cid": "s_cid"},
+		Tiers: map[string]string{"1": "VIP"},
+	}
+	src.Ops.Boards = &BoardSpec{
+		Map: map[string]string{"title": "b_title", "rid": "b_rid"},
+	}
+	src.Ops.Playlists = &PlaylistSpec{
+		Map: map[string]string{"id": "pid", "name": "pname"},
+		List: &OpSpec{
+			URL:  "https://pl.example.invalid/list",
+			List: "items",
+		},
+		Detail: &OpSpec{
+			URL:  "https://pl.example.invalid/detail",
+			Body: "id={id}",
+			List: "tracks",
+			Map:  map[string]string{"pl_name": "name"},
+		},
+	}
+	p := NewOnlineProvider(src, nil, "")
+	var gotCT string
+	p.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		gotCT = req.Header.Get("Content-Type")
+		body := `{"code":200,"items":[{"pid":"10","pname":"热歌单"}]}`
+		if strings.Contains(req.URL.Path, "detail") {
+			body = `{"code":200,"name":"热歌单","tracks":[{"b_title":"晴天","b_rid":"9","s_artist":"周杰伦","s_cid":"c9"}]}`
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(body)),
+			Header:     make(http.Header),
+		}, nil
+	})}
+
+	pls, _, err := p.Playlists(context.Background(), 10, 0)
+	if err != nil || len(pls) != 1 || pls[0].ID != "10" || pls[0].Name != "热歌单" {
+		t.Fatalf("playlists.map 与默认 ok 继承失败: pls=%+v err=%v", pls, err)
+	}
+	summary, tracks, _, _, err := p.PlaylistDetail(context.Background(), "10", 10, 0)
+	if err != nil || summary.Name != "热歌单" || len(tracks) != 1 || tracks[0].Title != "晴天" || tracks[0].RID != "9" || tracks[0].Artist != "周杰伦" {
+		t.Fatalf("playlists.detail 曲目映射三级继承失败: summary=%+v tracks=%+v err=%v", summary, tracks, err)
+	}
+	if gotCT != "application/x-www-form-urlencoded" {
+		t.Fatalf("字符串 body 应自动补齐表单 Content-Type，实际 %q", gotCT)
+	}
+	if p.resolveOK(nil, true) != nil {
+		t.Fatalf("raw 请求不应继承默认 ok")
+	}
+}
