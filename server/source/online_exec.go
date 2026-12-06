@@ -14,22 +14,31 @@ import (
 	"muziko/netx"
 )
 
+type cachedMatch struct {
+	rid string
+	exp time.Time
+}
+
 // OnlineProvider 基于 sources.json 规则实现在线音乐源的全部可选接口。
 type OnlineProvider struct {
 	src         OnlineSource
 	rootHeaders map[string]string
 	cli         *http.Client
 
-	mu          sync.RWMutex
-	cookie      string
-	userID      string
-	tokenState  string
-	tokenReason string
-	checkedAt   int64
-	lastError   string
+	mu            sync.RWMutex
+	cookie        string
+	userID        string
+	userNickname  string
+	tokenState    string
+	tokenReason   string
+	checkedAt     int64
+	lastError     string
 	metaMap       map[string]Track
 	stateMap      map[string]map[string]any
 	picMap        map[string]string
+	matchCache    map[string]cachedMatch
+	exportProg    ExportProgress
+	exportSem     chan struct{}
 	initMu        sync.Mutex
 	initVars      map[string]any
 	initExp       time.Time
@@ -45,6 +54,8 @@ func NewOnlineProvider(src OnlineSource, rootHeaders map[string]string, cookie s
 		metaMap:     make(map[string]Track),
 		stateMap:    make(map[string]map[string]any),
 		picMap:      make(map[string]string),
+		matchCache:  make(map[string]cachedMatch),
+		exportSem:   make(chan struct{}, 1),
 		initVars:    make(map[string]any),
 	}
 	p.SetCookie(cookie)
@@ -153,6 +164,7 @@ func (p *OnlineProvider) SetCookie(cookie string) {
 	} else {
 		p.tokenState = "none"
 		p.userID = ""
+		p.userNickname = ""
 	}
 	p.tokenReason = ""
 	p.checkedAt = 0
@@ -169,6 +181,65 @@ func (p *OnlineProvider) UserID() string {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return p.userID
+}
+
+func (p *OnlineProvider) SetUserProfile(uid, nickname string) {
+	p.mu.Lock()
+	if uid = strings.TrimSpace(uid); uid != "" {
+		p.userID = uid
+	}
+	if nickname = strings.TrimSpace(nickname); nickname != "" {
+		p.userNickname = nickname
+	}
+	p.mu.Unlock()
+}
+
+func (p *OnlineProvider) UserNickname() string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.userNickname
+}
+
+func (p *OnlineProvider) setExportProgress(prog ExportProgress) {
+	p.mu.Lock()
+	p.exportProg = prog
+	p.mu.Unlock()
+}
+
+func (p *OnlineProvider) ExportProgress() ExportProgress {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.exportProg
+}
+
+func (p *OnlineProvider) lookupMatchCache(key string) (string, bool) {
+	p.mu.RLock()
+	ent, ok := p.matchCache[key]
+	p.mu.RUnlock()
+	if !ok || time.Now().After(ent.exp) {
+		return "", false
+	}
+	return ent.rid, true
+}
+
+func (p *OnlineProvider) rememberMatchCache(key, rid string) {
+	now := time.Now()
+	p.mu.Lock()
+	if p.matchCache == nil {
+		p.matchCache = make(map[string]cachedMatch)
+	}
+	if len(p.matchCache) >= 2000 {
+		for k, v := range p.matchCache {
+			if now.After(v.exp) {
+				delete(p.matchCache, k)
+			}
+		}
+		if len(p.matchCache) >= 2000 {
+			p.matchCache = make(map[string]cachedMatch)
+		}
+	}
+	p.matchCache[key] = cachedMatch{rid: rid, exp: now.Add(30 * time.Minute)}
+	p.mu.Unlock()
 }
 
 func (p *OnlineProvider) HasPlaylists() bool {
@@ -762,7 +833,11 @@ func (p *OnlineProvider) Pic(ctx context.Context, rid string) (string, error) {
 }
 
 func (p *OnlineProvider) Profile(ctx context.Context) (VIPInfo, error) {
-	return p.ProfileWithCookie(ctx, p.getCookie())
+	info, err := p.ProfileWithCookie(ctx, p.getCookie())
+	if err == nil {
+		p.SetUserProfile(info.UserID, info.Nickname)
+	}
+	return info, err
 }
 
 func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (VIPInfo, error) {

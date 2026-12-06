@@ -269,6 +269,16 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		}
 		return json.Marshal(map[string]any{"playlist": pl.AsTrack(a.Lang), "tracks": tracks, "total": total, "hasMore": hasMore})
 
+	case "playlist_export_status":
+		a, err := decodeInvokeArgs[struct {
+			Source string `json:"source"`
+			Lang   string `json:"lang"`
+		}](raw)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(s.ExportProgress(a.Source, a.Lang))
+
 	case "playlist_export":
 		if opts.ReadOnly {
 			return nil, ErrForbidden

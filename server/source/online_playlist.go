@@ -6,11 +6,82 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
+
+var (
+	exportSearchDelayMin   = 150 * time.Millisecond
+	exportSearchDelayMax   = 300 * time.Millisecond
+	exportSearchBurstEvery = 25
+	exportSearchBurstPause = 1200 * time.Millisecond
+	exportWriteDelayMin    = 1000 * time.Millisecond
+	exportWriteDelayMax    = 1600 * time.Millisecond
+	exportRetryBaseDelay   = 2500 * time.Millisecond
+	exportChunkSize        = 20
+)
+
+func sleepJitter(ctx context.Context, minD, maxD time.Duration) error {
+	if minD <= 0 && maxD <= 0 {
+		return ctx.Err()
+	}
+	d := minD
+	if maxD > minD {
+		d += time.Duration(rand.Int64N(int64(maxD - minD)))
+	}
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+func isRiskOrRateLimitErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	for _, kw := range []string{
+		"状态码 403", "状态码 405", "状态码 429", "状态码 460",
+		"code=403", "code=405", "code=429", "code=460", "code=-460",
+		"cheating", "频繁", "风控", "too many", "rate limit", "操作过快", "风险",
+	} {
+		if strings.Contains(s, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func isTransientExportErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if isRiskOrRateLimitErr(err) {
+		return true
+	}
+	s := strings.ToLower(err.Error())
+	for _, kw := range []string{
+		"状态码 500", "状态码 502", "状态码 503", "状态码 504",
+		"timeout", "timed out", "eof", "connection reset",
+	} {
+		if strings.Contains(s, kw) {
+			return true
+		}
+	}
+	return false
+}
 
 var playlistReCache sync.Map // pattern -> *regexp.Regexp
 
@@ -27,17 +98,25 @@ func compilePlaylistPattern(pat string) *regexp.Regexp {
 	return re
 }
 
+func (p *OnlineProvider) ensureUserProfile(ctx context.Context) (string, string) {
+	uid, nick := p.UserID(), p.UserNickname()
+	if uid != "" && nick != "" {
+		return uid, nick
+	}
+	if p.HasCookie() && p.src.Ops.Profile != nil {
+		if _, err := p.Profile(ctx); err == nil {
+			return p.UserID(), p.UserNickname()
+		}
+	}
+	return uid, nick
+}
+
 func (p *OnlineProvider) ensureUserID(ctx context.Context) string {
 	if uid := p.UserID(); uid != "" {
 		return uid
 	}
-	if p.HasCookie() && p.src.Ops.Profile != nil {
-		if info, err := p.Profile(ctx); err == nil && info.UserID != "" {
-			p.SetUserID(info.UserID)
-			return info.UserID
-		}
-	}
-	return ""
+	uid, _ := p.ensureUserProfile(ctx)
+	return uid
 }
 
 func (p *OnlineProvider) makePageVars(limit, offset, defLimit int) (map[string]any, int, int) {
@@ -76,27 +155,41 @@ func mergeStringMaps(layers ...map[string]string) map[string]string {
 }
 
 func (p *OnlineProvider) doPlaylistReq(ctx context.Context, method, rawURL string, query map[string]string, body any, headers map[string]string, needCookie, raw bool, okSpec map[string]any, vars map[string]any, errAction string) (any, error) {
-	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, headers)
-	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, method, rawURL, query, body, hdrs, p.getCookie(), needCookie, raw, vars)
-	if err != nil {
-		return nil, err
-	}
-	if !EvalOK(data, p.resolveOK(okSpec, raw)) {
-		msg, code := strings.TrimSpace(EvalField("message || msg", vars, data)), strings.TrimSpace(EvalField("code", vars, data))
-		detail := msg
-		if code != "" {
-			if detail != "" {
-				detail = fmt.Sprintf("code=%s %s", code, detail)
-			} else {
-				detail = "code=" + code
+	cookie := p.getCookie()
+	run := func(ck string) (any, error) {
+		hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, headers)
+		data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, method, rawURL, query, body, hdrs, ck, needCookie, raw, vars)
+		if err != nil {
+			return nil, err
+		}
+		if !EvalOK(data, p.resolveOK(okSpec, raw)) {
+			msg, code := strings.TrimSpace(EvalField("message || msg", vars, data)), strings.TrimSpace(EvalField("code", vars, data))
+			detail := msg
+			if code != "" {
+				if detail != "" {
+					detail = fmt.Sprintf("code=%s %s", code, detail)
+				} else {
+					detail = "code=" + code
+				}
 			}
+			if detail != "" {
+				return nil, fmt.Errorf("%s %s失败（%s）", p.src.Name, errAction, detail)
+			}
+			return nil, fmt.Errorf("%s %s失败", p.src.Name, errAction)
 		}
-		if detail != "" {
-			return nil, fmt.Errorf("%s %s失败（%s）", p.src.Name, errAction, detail)
-		}
-		return nil, fmt.Errorf("%s %s失败", p.src.Name, errAction)
+		return data, nil
 	}
-	return data, nil
+	data, err := run(cookie)
+	// 部分平台写接口校验 Cookie 中的客户端标识（如 os=pc），缺失时会直接返回 code=403 illegal request!；自动补齐后重试一次。
+	if err != nil && needCookie && cookie != "" &&
+		strings.Contains(strings.ToLower(err.Error()), "illegal request") &&
+		!strings.Contains(strings.ToLower(cookie), "os=") &&
+		!strings.Contains(strings.ToLower(headers["Cookie"]), "os=") {
+		if d2, e2 := run(cookie + "; os=pc"); e2 == nil {
+			return d2, nil
+		}
+	}
+	return data, err
 }
 
 func (p *OnlineProvider) mapPlaylists(data any, listPath string, fieldMap map[string]string, vars map[string]any, limit int) []PlaylistSummary {
@@ -324,7 +417,84 @@ func (p *OnlineProvider) MatchPlaylistShortHost(host string) bool {
 	return false
 }
 
-// ExportPlaylist 将本地歌单单向同步到当前平台（同名歌单追加，否则新建后分批写入）。
+// playlistExistingRIDs 获取目标歌单已有曲目 ID 集合用于去重。
+// 两步歌单（如第一步返回全量 trackIds）仅执行到 ID 列表步骤，单次请求即可全量去重，省去额外详情请求。
+func (p *OnlineProvider) playlistExistingRIDs(ctx context.Context, id string) map[string]bool {
+	if p.src.Ops.Playlists == nil || p.src.Ops.Playlists.Detail == nil || id == "" {
+		return nil
+	}
+	op := p.src.Ops.Playlists.Detail
+	if slices.ContainsFunc(op.Steps, func(st StepSpec) bool { return st.JoinIDs != "" && st.List != "" }) {
+		p.ensureInit(ctx)
+		vars, _, _ := p.makePageVars(100, 0, 50)
+		vars["id"], vars["pid"] = id, id
+		itemVars := maps.Clone(vars)
+		delete(itemVars, "id")
+		for _, st := range op.Steps {
+			data, err := p.doPlaylistReq(ctx, st.Method, st.URL, st.Query, st.Body, st.Headers, st.Cookie || op.Cookie, st.Raw, st.OK, vars, "歌单详情")
+			if err != nil {
+				return nil
+			}
+			for k, rule := range st.Save {
+				if val := EvalField(rule, vars, data); val != "" {
+					vars[k] = val
+				}
+			}
+			if st.JoinIDs != "" && st.List != "" {
+				items, _ := QueryPath(data, st.List).([]any)
+				exist := make(map[string]bool, len(items))
+				for _, it := range items {
+					if val := strings.TrimSpace(EvalField(st.JoinIDs, itemVars, it)); val != "" {
+						exist[val] = true
+					}
+				}
+				return exist
+			}
+		}
+		return nil
+	}
+
+	exist := make(map[string]bool)
+	for page := 0; page < 10; page++ {
+		if page > 0 {
+			if err := sleepJitter(ctx, exportSearchDelayMin, exportSearchDelayMax); err != nil {
+				break
+			}
+		}
+		_, curTracks, _, hasMore, err := p.PlaylistDetail(ctx, id, 100, page*100)
+		if err != nil || len(curTracks) == 0 {
+			break
+		}
+		added := 0
+		for _, ct := range curTracks {
+			if ct.RID != "" && !exist[ct.RID] {
+				exist[ct.RID] = true
+				added++
+			}
+		}
+		if !hasMore || added == 0 {
+			break
+		}
+	}
+	return exist
+}
+
+func (p *OnlineProvider) retryExportOp(ctx context.Context, maxRetries int, fn func() error) error {
+	var err error
+	for attempt := 0; attempt <= maxRetries; attempt++ {
+		err = fn()
+		if err == nil || !isTransientExportErr(err) || attempt == maxRetries {
+			return err
+		}
+		backoff := exportRetryBaseDelay * time.Duration(1<<attempt)
+		if serr := sleepJitter(ctx, backoff, backoff+backoff/2); serr != nil {
+			return serr
+		}
+	}
+	return err
+}
+
+// ExportPlaylist 将本地歌单单向同步到当前平台（串行节流、匹配缓存、全量去重、防风控退避与熔断）。
 func (p *OnlineProvider) ExportPlaylist(ctx context.Context, name string, tracks []ExportTrackInput) (ExportPlaylistResult, error) {
 	if !p.CanExportPlaylist() {
 		return ExportPlaylistResult{}, ErrNotFound
@@ -336,47 +506,107 @@ func (p *OnlineProvider) ExportPlaylist(ctx context.Context, name string, tracks
 		return ExportPlaylistResult{}, errors.New("歌单名称不能为空")
 	}
 
+	// 同源推送串行互斥，防止并发写操作叠加触发风控。
+	if p.exportSem != nil {
+		select {
+		case p.exportSem <- struct{}{}:
+			defer func() { <-p.exportSem }()
+		case <-ctx.Done():
+			return ExportPlaylistResult{}, ctx.Err()
+		}
+	}
+
 	srcID := p.src.ID()
+	setProg := func(phase string, done, total int) {
+		p.setExportProgress(ExportProgress{Active: true, Source: srcID, Name: name, Phase: phase, Done: done, Total: total})
+	}
+	defer p.setExportProgress(ExportProgress{})
+
 	matched := make([]string, len(tracks))
-	var needSearch []int
+	type searchGroup struct {
+		key     string
+		title   string
+		artist  string
+		indices []int
+	}
+	var groups []*searchGroup
+	groupByKey := make(map[string]*searchGroup)
+
 	for i, tr := range tracks {
 		if strings.EqualFold(strings.TrimSpace(tr.Source), srcID) && strings.TrimSpace(tr.RID) != "" {
 			matched[i] = strings.TrimSpace(tr.RID)
-		} else if strings.TrimSpace(tr.Title) != "" {
-			needSearch = append(needSearch, i)
+			continue
+		}
+		title, artist := strings.TrimSpace(tr.Title), strings.TrimSpace(tr.Artist)
+		if title == "" {
+			continue
+		}
+		key := strings.ToLower(artist) + "\x00" + strings.ToLower(title)
+		if rid, ok := p.lookupMatchCache(key); ok {
+			matched[i] = rid
+			continue
+		}
+		if g, ok := groupByKey[key]; ok {
+			g.indices = append(g.indices, i)
+		} else {
+			g = &searchGroup{key: key, title: title, artist: artist, indices: []int{i}}
+			groupByKey[key] = g
+			groups = append(groups, g)
 		}
 	}
-	if len(needSearch) > 0 {
-		sem := make(chan struct{}, 4)
-		var wg sync.WaitGroup
-		for _, idx := range needSearch {
+
+	didNetworkSearch := false
+	if len(groups) > 0 {
+		consecutiveRisk := 0
+		for n, g := range groups {
 			if ctx.Err() != nil {
-				break
+				return ExportPlaylistResult{}, ctx.Err()
 			}
-			wg.Add(1)
-			sem <- struct{}{}
-			go func(i int) {
-				defer func() { <-sem; wg.Done() }()
-				if ctx.Err() != nil {
-					return
+			setProg("matching", n+1, len(groups))
+			if n > 0 {
+				if err := sleepJitter(ctx, exportSearchDelayMin, exportSearchDelayMax); err != nil {
+					return ExportPlaylistResult{}, err
 				}
-				title, artist := strings.TrimSpace(tracks[i].Title), strings.TrimSpace(tracks[i].Artist)
-				if list, err := p.Search(ctx, strings.TrimSpace(artist+" "+title), 8); err == nil && len(list) > 0 {
-					seen := make(map[string]Track, len(list))
-					for _, cand := range list {
-						if cand.RID != "" {
-							seen[cand.RID] = cand
-						}
-					}
-					if ranked := rankMatchedTracks(seen, title, artist, 10, 2, 6); len(ranked) > 0 && ranked[0].score < 10 {
-						matched[i] = ranked[0].track.RID
+				if exportSearchBurstEvery > 0 && n%exportSearchBurstEvery == 0 {
+					if err := sleepJitter(ctx, exportSearchBurstPause, exportSearchBurstPause+exportSearchBurstPause/2); err != nil {
+						return ExportPlaylistResult{}, err
 					}
 				}
-			}(idx)
-		}
-		wg.Wait()
-		if ctx.Err() != nil {
-			return ExportPlaylistResult{}, ctx.Err()
+			}
+			didNetworkSearch = true
+			q := strings.TrimSpace(g.artist + " " + g.title)
+			var list []Track
+			err := p.retryExportOp(ctx, 1, func() error {
+				var serr error
+				list, serr = p.Search(ctx, q, 8)
+				return serr
+			})
+			if err != nil {
+				if isRiskOrRateLimitErr(err) {
+					consecutiveRisk++
+					if consecutiveRisk >= 3 {
+						return ExportPlaylistResult{}, fmt.Errorf("%s 触发频率/风控限制，已暂停推送以保护账号，请稍后再试（已匹配曲目已缓存）", p.src.Name)
+					}
+				}
+				continue
+			}
+			consecutiveRisk = 0
+			var bestRID string
+			if len(list) > 0 {
+				seen := make(map[string]Track, len(list))
+				for _, cand := range list {
+					if cand.RID != "" {
+						seen[cand.RID] = cand
+					}
+				}
+				if ranked := rankMatchedTracks(seen, g.title, g.artist, 10, 2, 6); len(ranked) > 0 && ranked[0].score < 10 {
+					bestRID = ranked[0].track.RID
+				}
+			}
+			p.rememberMatchCache(g.key, bestRID)
+			for _, idx := range g.indices {
+				matched[idx] = bestRID
+			}
 		}
 	}
 
@@ -398,26 +628,42 @@ func (p *OnlineProvider) ExportPlaylist(ctx context.Context, name string, tracks
 	}
 
 	var playlistID string
-	var created bool
+	var confirmedOwned, created bool
+	setProg("checking", 0, len(rids))
 	if p.HasUserPlaylists() {
-		if existing, _, err := p.UserPlaylists(ctx, 100, 0); err == nil {
-			for _, pl := range existing {
-				if strings.EqualFold(strings.TrimSpace(pl.Name), name) {
-					playlistID = pl.ID
+		uid, nick := p.ensureUserProfile(ctx)
+		var existing []PlaylistSummary
+		_ = p.retryExportOp(ctx, 1, func() error {
+			var uerr error
+			existing, _, uerr = p.UserPlaylists(ctx, 100, 0)
+			return uerr
+		})
+		var fallbackID string
+		for _, pl := range existing {
+			if !strings.EqualFold(strings.TrimSpace(pl.Name), name) {
+				continue
+			}
+			creator := strings.TrimSpace(pl.Creator)
+			if creator != "" && (nick != "" || uid != "") {
+				if (nick != "" && strings.EqualFold(creator, nick)) || (uid != "" && creator == uid) {
+					playlistID, confirmedOwned = pl.ID, true
 					break
 				}
+				// 明确属于他人创建的收藏歌单，跳过避免写入触发 403。
+				continue
+			}
+			if fallbackID == "" {
+				fallbackID = pl.ID
 			}
 		}
+		if playlistID == "" {
+			playlistID = fallbackID
+		}
 	}
+	allRIDs := rids
 	if playlistID != "" && p.src.Ops.Playlists.Detail != nil {
-		if _, curTracks, _, _, err := p.PlaylistDetail(ctx, playlistID, 500, 0); err == nil && len(curTracks) > 0 {
-			exist := make(map[string]bool, len(curTracks))
-			for _, ct := range curTracks {
-				if ct.RID != "" {
-					exist[ct.RID] = true
-				}
-			}
-			fresh := rids[:0]
+		if exist := p.playlistExistingRIDs(ctx, playlistID); len(exist) > 0 {
+			fresh := make([]string, 0, len(rids))
 			for _, id := range rids {
 				if !exist[id] {
 					fresh = append(fresh, id)
@@ -429,11 +675,17 @@ func (p *OnlineProvider) ExportPlaylist(ctx context.Context, name string, tracks
 		}
 	}
 
+	if didNetworkSearch {
+		if err := sleepJitter(ctx, exportWriteDelayMin, exportWriteDelayMax); err != nil {
+			return ExportPlaylistResult{}, err
+		}
+	}
+
 	p.ensureInit(ctx)
 	withWriteUA := func(h map[string]string) map[string]string {
-		out := make(map[string]string, len(h)+1)
-		for k, v := range h {
-			out[k] = v
+		out := maps.Clone(h)
+		if out == nil {
+			out = make(map[string]string, 1)
 		}
 		if out["User-Agent"] == "" && p.src.Headers["User-Agent"] == "" && p.rootHeaders["User-Agent"] == "" {
 			out["User-Agent"] = defaultBrowserUA
@@ -441,21 +693,31 @@ func (p *OnlineProvider) ExportPlaylist(ctx context.Context, name string, tracks
 		return out
 	}
 	createPlaylist := func() error {
-		op := p.src.Ops.Playlists.Create
-		vars := p.makeVars("")
-		vars["name"] = name
-		data, err := p.doPlaylistReq(ctx, op.Method, op.URL, op.Query, op.Body, withWriteUA(op.Headers), op.Cookie, op.Raw, op.OK, vars, "创建歌单")
-		if err != nil {
-			return err
-		}
-		if playlistID = strings.TrimSpace(EvalField(op.Pick, vars, data)); playlistID == "" {
-			return fmt.Errorf("%s 创建歌单未返回歌单 ID", p.src.Name)
-		}
-		created = true
-		return nil
+		return p.retryExportOp(ctx, 2, func() error {
+			op := p.src.Ops.Playlists.Create
+			vars := p.makeVars("")
+			vars["name"] = name
+			data, err := p.doPlaylistReq(ctx, op.Method, op.URL, op.Query, op.Body, withWriteUA(op.Headers), op.Cookie, op.Raw, op.OK, vars, "创建歌单")
+			if err != nil {
+				return err
+			}
+			pid := strings.TrimSpace(EvalField(op.Pick, vars, data))
+			if pid == "" {
+				return fmt.Errorf("%s 创建歌单未返回歌单 ID", p.src.Name)
+			}
+			playlistID, created, confirmedOwned = pid, true, true
+			return nil
+		})
 	}
 	if playlistID == "" {
+		setProg("creating", 0, len(rids))
 		if err := createPlaylist(); err != nil {
+			if isRiskOrRateLimitErr(err) {
+				return ExportPlaylistResult{}, fmt.Errorf("%s 创建歌单触发频率/风控限制，请稍后再试（%v）", p.src.Name, err)
+			}
+			return ExportPlaylistResult{}, err
+		}
+		if err := sleepJitter(ctx, exportWriteDelayMin, exportWriteDelayMax); err != nil {
 			return ExportPlaylistResult{}, err
 		}
 	}
@@ -468,21 +730,54 @@ func (p *OnlineProvider) ExportPlaylist(ctx context.Context, name string, tracks
 		_, err := p.doPlaylistReq(ctx, addOp.Method, addOp.URL, addOp.Query, addOp.Body, withWriteUA(addOp.Headers), addOp.Cookie, addOp.Raw, addOp.OK, vars, "写入歌单曲目")
 		return err
 	}
-	for start := 0; start < len(rids); start += 50 {
-		chunk := rids[start:min(start+50, len(rids))]
-		if err := addChunk(chunk); err != nil {
-			// 若复用同名歌单写入失败（如命中了别人创建的收藏歌单返回 403），自动回退新建自建歌单再写入
-			if start == 0 && !created {
-				if cerr := createPlaylist(); cerr == nil {
-					if rerr := addChunk(chunk); rerr == nil {
+
+	chunkSize := max(exportChunkSize, 1)
+	synced := 0
+	for start := 0; start < len(rids); start += chunkSize {
+		setProg("writing", synced, len(rids))
+		if start > 0 {
+			if err := sleepJitter(ctx, exportWriteDelayMin, exportWriteDelayMax); err != nil {
+				if synced > 0 {
+					return ExportPlaylistResult{PlaylistID: playlistID, Name: name, Created: created, Synced: synced, Skipped: len(skippedTitles), SkippedTitles: skippedTitles, Remaining: len(rids) - synced}, nil
+				}
+				return ExportPlaylistResult{}, err
+			}
+		}
+		chunk := rids[start:min(start+chunkSize, len(rids))]
+		err := p.retryExportOp(ctx, 2, func() error { return addChunk(chunk) })
+		if err != nil {
+			// 若未确认是本人自建歌单且首批写入失败（如命中他人同名收藏歌单返回 403），冷却后回退新建自建歌单再写入全量曲目
+			if start == 0 && !created && !confirmedOwned {
+				if sleepJitter(ctx, exportWriteDelayMin, exportWriteDelayMax) == nil && createPlaylist() == nil && sleepJitter(ctx, exportWriteDelayMin, exportWriteDelayMax) == nil {
+					rids = allRIDs
+					chunk = rids[:min(chunkSize, len(rids))]
+					setProg("writing", 0, len(rids))
+					if rerr := p.retryExportOp(ctx, 1, func() error { return addChunk(chunk) }); rerr == nil {
+						synced += len(chunk)
 						continue
 					} else {
 						err = rerr
 					}
 				}
 			}
+			// 已有批次成功写入时保留进度并返回剩余数，避免重推丢失上下文。
+			if synced > 0 {
+				return ExportPlaylistResult{
+					PlaylistID:    playlistID,
+					Name:          name,
+					Created:       created,
+					Synced:        synced,
+					Skipped:       len(skippedTitles),
+					SkippedTitles: skippedTitles,
+					Remaining:     len(rids) - synced,
+				}, nil
+			}
+			if isRiskOrRateLimitErr(err) {
+				return ExportPlaylistResult{}, fmt.Errorf("%s 写入歌单触发频率/风控限制，请稍后再试（%v）", p.src.Name, err)
+			}
 			return ExportPlaylistResult{}, err
 		}
+		synced += len(chunk)
 	}
-	return ExportPlaylistResult{PlaylistID: playlistID, Name: name, Created: created, Synced: len(rids), Skipped: len(skippedTitles), SkippedTitles: skippedTitles}, nil
+	return ExportPlaylistResult{PlaylistID: playlistID, Name: name, Created: created, Synced: synced, Skipped: len(skippedTitles), SkippedTitles: skippedTitles}, nil
 }

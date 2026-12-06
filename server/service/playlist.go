@@ -182,6 +182,11 @@ func formatExportMsg(lang, label string, res source.ExportPlaylistResult) string
 		}
 		return trLang(lang, fmt.Sprintf("未在%s匹配到可推送曲目%s", label, skip), fmt.Sprintf("No matching tracks found on %s%s", label, skip))
 	}
+	if res.Remaining > 0 {
+		return trLang(lang,
+			fmt.Sprintf("已推至%s：成功 %d 首，剩余 %d 首因平台限流暂停，请稍后重试%s", label, res.Synced, res.Remaining, skip),
+			fmt.Sprintf("Pushed to %s: %d synced, %d paused by rate limit — retry later%s", label, res.Synced, res.Remaining, skip))
+	}
 	return trLang(lang, fmt.Sprintf("已推至%s：成功 %d 首%s", label, res.Synced, skip), fmt.Sprintf("Pushed to %s: %d synced%s", label, res.Synced, skip))
 }
 
@@ -239,4 +244,43 @@ func (s *Service) ExportLibraryDir(ctx context.Context, targetSource, dir, lang 
 		}
 	}
 	return s.ExportPlaylist(ctx, targetSource, plName, inputs, lang)
+}
+
+// ExportProgress 返回指定在线平台当前的歌单推送实时进度与本地化文案（非阻塞）。
+func (s *Service) ExportProgress(targetSource, lang string) source.ExportProgress {
+	if s.Providers == nil {
+		return source.ExportProgress{}
+	}
+	p := s.Providers.ExportProgress(targetSource)
+	if !p.Active {
+		return p
+	}
+	label, n := s.sourceLabel(targetSource, lang), ""
+	if p.Total > 0 {
+		n = fmt.Sprintf(" %d/%d", p.Done, p.Total)
+	}
+	var detail string
+	switch p.Phase {
+	case "matching":
+		detail = trLang(lang, "匹配曲目"+ifEmpty(n, "中"), "Matching"+n)
+	case "checking":
+		detail = trLang(lang, "核对已有歌单", "Checking playlist")
+	case "creating":
+		detail = trLang(lang, "创建歌单", "Creating playlist")
+	case "writing":
+		detail = trLang(lang, "写入曲目"+ifEmpty(n, "中"), "Writing"+n)
+	}
+	if detail != "" {
+		p.Message = trLang(lang, fmt.Sprintf("正在推至%s：%s…", label, detail), fmt.Sprintf("Pushing to %s: %s…", label, detail))
+	} else {
+		p.Message = trLang(lang, fmt.Sprintf("正在推至%s…", label), fmt.Sprintf("Pushing to %s…", label))
+	}
+	return p
+}
+
+func ifEmpty(s, fallback string) string {
+	if s == "" {
+		return fallback
+	}
+	return s
 }

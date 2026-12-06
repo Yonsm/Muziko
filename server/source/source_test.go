@@ -3,6 +3,7 @@ package source
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -610,5 +611,204 @@ func TestSourceInheritanceDefaults(t *testing.T) {
 	}
 	if p.resolveOK(nil, true) != nil {
 		t.Fatalf("raw 请求不应继承默认 ok")
+	}
+}
+
+func TestExportPlaylistAntiRiskAndDedup(t *testing.T) {
+	origSearchMin, origSearchMax := exportSearchDelayMin, exportSearchDelayMax
+	origBurstPause := exportSearchBurstPause
+	origWriteMin, origWriteMax := exportWriteDelayMin, exportWriteDelayMax
+	origRetry := exportRetryBaseDelay
+	origChunk := exportChunkSize
+	exportSearchDelayMin, exportSearchDelayMax = 0, 0
+	exportSearchBurstPause = 0
+	exportWriteDelayMin, exportWriteDelayMax = 0, 0
+	exportRetryBaseDelay = 0
+	exportChunkSize = 2
+	t.Cleanup(func() {
+		exportSearchDelayMin, exportSearchDelayMax = origSearchMin, origSearchMax
+		exportSearchBurstPause = origBurstPause
+		exportWriteDelayMin, exportWriteDelayMax = origWriteMin, origWriteMax
+		exportRetryBaseDelay = origRetry
+		exportChunkSize = origChunk
+	})
+
+	src := OnlineSource{
+		En:   "MockNetease",
+		Name: "网易",
+		OK:   map[string]any{"code": 200},
+		Login: &LoginSpec{
+			Keys: []string{"MUSIC_U"},
+		},
+	}
+	src.Ops.Profile = &OpSpec{
+		URL:    "https://mock.invalid/profile",
+		Cookie: true,
+		Map:    map[string]string{"uid": "uid", "name": "nickname"},
+	}
+	src.Ops.Search = &OpSpec{
+		URL:   "https://mock.invalid/search",
+		Query: map[string]string{"q": "{q}"},
+		List:  "songs",
+		Map:   map[string]string{"rid": "id", "title": "name", "artist": "artist"},
+	}
+	src.Ops.Playlists = &PlaylistSpec{
+		Map: map[string]string{"id": "id", "name": "name", "creator": "creator"},
+		User: &OpSpec{
+			URL:    "https://mock.invalid/user/playlists",
+			Cookie: true,
+			List:   "playlists",
+		},
+		Detail: &OpSpec{
+			Steps: []StepSpec{
+				{
+					URL:     "https://mock.invalid/playlist/detail",
+					Query:   map[string]string{"id": "{id}"},
+					List:    "trackIds",
+					JoinIDs: "id",
+					Slice:   true,
+				},
+				{
+					URL:   "https://mock.invalid/song/detail",
+					Query: map[string]string{"ids": "{ids}"},
+					List:  "songs",
+				},
+			},
+		},
+		Create: &OpSpec{
+			URL:    "https://mock.invalid/playlist/create",
+			Method: http.MethodPost,
+			Cookie: true,
+			Pick:   "id",
+		},
+		Add: &OpSpec{
+			URL:    "https://mock.invalid/playlist/add",
+			Method: http.MethodPost,
+			Query:  map[string]string{"pid": "{pid}", "rids": "{rids}"},
+			Cookie: true,
+		},
+	}
+
+	var searchCalls, songDetailCalls, addCalls int
+	var addedPIDs []string
+	var addedChunks []string
+	failFirstAdd := true
+	failSecondChunkAlways := false
+
+	// 构造 120 首已有曲目（超过单页 100 上限），验证两步歌单全量去重且不触发第二步 song/detail
+	var existIDs []string
+	for i := 1; i <= 120; i++ {
+		existIDs = append(existIDs, fmt.Sprintf(`{"id":"%d"}`, i))
+	}
+	existTrackIDsJSON := `{"code":200,"trackIds":[` + strings.Join(existIDs, ",") + `]}`
+
+	p := NewOnlineProvider(src, nil, "MUSIC_U=tok")
+	p.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		resp := func(status int, body string) (*http.Response, error) {
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		}
+		switch req.URL.Path {
+		case "/profile":
+			return resp(200, `{"code":200,"uid":"u1","nickname":"我本人"}`)
+		case "/user/playlists":
+			// 同名歌单中第一个是别人创建的收藏歌单，第二个才是本人自建
+			return resp(200, `{"code":200,"playlists":[{"id":"other_pl","name":"我的曲库","creator":"路人甲"},{"id":"my_pl","name":"我的曲库","creator":"我本人"}]}`)
+		case "/playlist/detail":
+			return resp(200, existTrackIDsJSON)
+		case "/song/detail":
+			songDetailCalls++
+			return resp(200, `{"code":200,"songs":[]}`)
+		case "/search":
+			searchCalls++
+			q := req.URL.Query().Get("q")
+			switch {
+			case strings.Contains(q, "晴天"):
+				return resp(200, `{"code":200,"songs":[{"id":"120","name":"晴天","artist":"周杰伦"}]}`)
+			case strings.Contains(q, "七里香"):
+				return resp(200, `{"code":200,"songs":[{"id":"201","name":"七里香","artist":"周杰伦"}]}`)
+			case strings.Contains(q, "稻香"):
+				return resp(200, `{"code":200,"songs":[{"id":"202","name":"稻香","artist":"周杰伦"}]}`)
+			case strings.Contains(q, "夜曲"):
+				return resp(200, `{"code":200,"songs":[{"id":"203","name":"夜曲","artist":"周杰伦"}]}`)
+			default:
+				return resp(200, `{"code":200,"songs":[]}`)
+			}
+		case "/playlist/add":
+			addCalls++
+			pid := req.URL.Query().Get("pid")
+			rids := req.URL.Query().Get("rids")
+			if failFirstAdd {
+				failFirstAdd = false
+				return resp(403, `{"code":403,"message":"Cheating"}`)
+			}
+			if failSecondChunkAlways && strings.Contains(rids, "203") {
+				return resp(403, `{"code":403,"message":"频繁"}`)
+			}
+			addedPIDs = append(addedPIDs, pid)
+			addedChunks = append(addedChunks, rids)
+			return resp(200, `{"code":200}`)
+		default:
+			return resp(404, `{"code":404}`)
+		}
+	})}
+
+	inputs := []ExportTrackInput{
+		{Title: "晴天", Artist: "周杰伦"},  // 匹配到 120，已在 120 首旧曲中，应被全量去重跳过
+		{Title: "七里香", Artist: "周杰伦"}, // 新曲 201
+		{Title: "稻香", Artist: "周杰伦"},  // 新曲 202
+		{Title: "七里香", Artist: "周杰伦"}, // 重复输入，应只搜索 1 次
+		{Title: "夜曲", Artist: "周杰伦"},  // 新曲 203（第二批）
+	}
+
+	// 场景 1：跳过他人同名歌单 + 全量 120 首去重 + 首批 403 自动退避重试成功
+	res, err := p.ExportPlaylist(context.Background(), "我的曲库", inputs)
+	if err != nil {
+		t.Fatalf("ExportPlaylist 失败: %v", err)
+	}
+	if res.PlaylistID != "my_pl" || res.Synced != 3 || res.Remaining != 0 {
+		t.Fatalf("期望命中本人自建歌单 my_pl 并同步 3 首，实际: %+v", res)
+	}
+	if songDetailCalls != 0 {
+		t.Fatalf("两步歌单去重不应调用第二步 song/detail，实际调用 %d 次", songDetailCalls)
+	}
+	if searchCalls != 4 {
+		t.Fatalf("去重后应只搜索 4 首唯一曲目，实际搜索 %d 次", searchCalls)
+	}
+	if len(addedPIDs) != 2 || addedPIDs[0] != "my_pl" || addedChunks[0] != "201,202" || addedChunks[1] != "203" {
+		t.Fatalf("分批写入不符合预期: pids=%v chunks=%v", addedPIDs, addedChunks)
+	}
+
+	// 场景 2：再次推送相同曲目，应 100% 命中匹配缓存（0 次搜索），且第二批持续 403 时保留第一批已同步进度
+	searchCalls = 0
+	failSecondChunkAlways = true
+	res2, err := p.ExportPlaylist(context.Background(), "我的曲库", inputs)
+	if err != nil {
+		t.Fatalf("部分成功场景不应返回致命错误: %v", err)
+	}
+	if searchCalls != 0 {
+		t.Fatalf("二次导出应命中匹配缓存，实际搜索 %d 次", searchCalls)
+	}
+	if res2.Synced != 2 || res2.Remaining != 1 {
+		t.Fatalf("期望保留部分成功进度 Synced=2 Remaining=1，实际: %+v", res2)
+	}
+
+	// 场景 3：搜索连续 3 次 403 风控应立即熔断，不再继续打完剩余曲目
+	var riskSearchCalls int
+	pRisk := NewOnlineProvider(src, nil, "MUSIC_U=tok")
+	pRisk.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		riskSearchCalls++
+		return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader(`{"code":403,"message":"Cheating"}`)), Header: make(http.Header)}, nil
+	})}
+	many := make([]ExportTrackInput, 10)
+	for i := range many {
+		many[i] = ExportTrackInput{Title: fmt.Sprintf("Song-%d", i), Artist: "Artist"}
+	}
+	_, err = pRisk.ExportPlaylist(context.Background(), "风控测试", many)
+	if err == nil || !strings.Contains(err.Error(), "风控") {
+		t.Fatalf("连续 403 应触发风控熔断错误，实际: %v", err)
+	}
+	// 每首重试 1 次（共 2 次），连续 3 首 = 6 次后立即熔断，远小于 10*2=20
+	if riskSearchCalls != 6 {
+		t.Fatalf("期望在 3 首连续风控（6 次请求）后熔断，实际请求 %d 次", riskSearchCalls)
 	}
 }

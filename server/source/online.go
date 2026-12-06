@@ -105,7 +105,19 @@ type ExportPlaylistResult struct {
 	Synced        int      `json:"synced"`
 	Skipped       int      `json:"skipped"`
 	SkippedTitles []string `json:"skippedTitles,omitempty"`
+	Remaining     int      `json:"remaining,omitempty"`
 	Message       string   `json:"message,omitempty"`
+}
+
+// ExportProgress 描述单向推送歌单/曲库时的实时进度快照。
+type ExportProgress struct {
+	Active  bool   `json:"active"`
+	Source  string `json:"source,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Phase   string `json:"phase,omitempty"` // matching | checking | creating | writing
+	Done    int    `json:"done"`
+	Total   int    `json:"total"`
+	Message string `json:"message,omitempty"`
 }
 
 // OnlineRegistry 管理已注册的在线音乐源，支持服务级共享并发预算、超时降级搜索与跨源自动兜底。
@@ -813,6 +825,14 @@ func (r *OnlineRegistry) ExportPlaylist(ctx context.Context, targetSource, name 
 		return e
 	})
 	return
+}
+
+// ExportProgress 返回指定在线平台当前的歌单推送实时进度（非阻塞）。
+func (r *OnlineRegistry) ExportProgress(targetSource string) ExportProgress {
+	if p, ok := r.Get(targetSource); ok {
+		return p.ExportProgress()
+	}
+	return ExportProgress{}
 }
 
 

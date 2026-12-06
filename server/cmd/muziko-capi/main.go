@@ -417,7 +417,7 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 	if op == "download" {
 		parent, timeout = h.downloadParent(), 5*time.Minute
 	} else if op == "playlist_export" {
-		timeout = 5 * time.Minute
+		timeout = 10 * time.Minute
 	} else if op == "health" {
 		timeout = 8 * time.Second
 	}
