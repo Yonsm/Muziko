@@ -132,6 +132,13 @@ namespace Muziko {
             } catch (ServiceError e) {}
         }
 
+        public void clear_history () {
+            var args = new Json.Object ();
+            args.set_null_member ("history");
+            try { EmbeddedService.shared ().invoke ("store_set", args); } catch (ServiceError e) {}
+            history = new GenericArray<TrackItem> ();
+        }
+
         public void push_search_history (string kw) { search_hist = mutate_search ("search_hist", kw); }
         public void clear_search_history () { search_hist = clear_search ("search_hist"); }
         public void push_podcast_history (string kw) { podcast_hist = mutate_search ("podcast_hist", kw); }
@@ -211,10 +218,19 @@ namespace Muziko {
         }
 
         public bool add_to_playlist (string playlist_id, TrackItem track) {
+            var arr = new GenericArray<TrackItem> ();
+            arr.add (track);
+            return add_tracks_to_playlist (playlist_id, arr);
+        }
+
+        public bool add_tracks_to_playlist (string playlist_id, GenericArray<TrackItem> tracks) {
+            if (tracks.length == 0) return false;
             var args = new Json.Object ();
             args.set_string_member ("action", "add_to_playlist");
             args.set_string_member ("id", playlist_id);
-            args.set_object_member ("item", track.to_json_object (true));
+            var arr = new Json.Array ();
+            for (int i = 0; i < tracks.length; i++) arr.add_object_element (tracks[i].to_json_object (true));
+            args.set_array_member ("items", arr);
             try {
                 var res = EmbeddedService.shared ().invoke ("store_mutate", args);
                 apply_playlists_from (res);
@@ -303,7 +319,7 @@ namespace Muziko {
 
         public static string normalize_mine_tab (string raw) {
             var v = raw.down ();
-            if (v == "fav" || v == "podcast" || v == "radio" || v == "hist") return v;
+            if (v == "fav" || v == "localpls" || v == "podcast" || v == "radio" || v == "hist" || v.has_prefix ("cloud:")) return v;
             return "fav";
         }
 

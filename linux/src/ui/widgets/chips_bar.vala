@@ -24,7 +24,6 @@ namespace Muziko {
         private uint scroll_tick_id = 0;
 
         public signal void item_selected (string id);
-        public signal void item_secondary_clicked (string id, Gtk.Widget anchor);
 
         public ChipsBar (bool show_arrows = true) {
             Object (orientation: Gtk.Orientation.HORIZONTAL, spacing: 6);
@@ -155,10 +154,6 @@ namespace Muziko {
                     ensure_visible (btn, true);
                     item_selected (target_id);
                 });
-                var rclick = new Gtk.GestureClick ();
-                rclick.button = Gdk.BUTTON_SECONDARY;
-                rclick.pressed.connect (() => item_secondary_clicked (target_id, btn));
-                btn.add_controller (rclick);
                 inner.append (btn);
             }
             if (active_btn != null) {

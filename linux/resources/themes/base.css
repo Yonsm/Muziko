@@ -64,7 +64,7 @@ window.muziko-window {
 }
 
 .mz-search-bar .mz-seg-box { border-radius: 14px; padding: 4px; }
-.mz-search-bar .mz-seg-box .mz-chip { min-height: 34px; border-radius: 10px; font-size: 14px; }
+.mz-search-bar .mz-seg-box .mz-chip { min-height: 32px; border-radius: 10px; font-size: 14px; }
 .mz-search-bar dropdown > button { min-height: 42px; border-radius: 14px; font-size: 14px; font-weight: 500; }
 .mz-search-bar .mz-btn-primary { min-height: 42px; border-radius: 14px; font-size: 14px; font-weight: 500; padding: 0 20px; }
 
@@ -113,10 +113,12 @@ window.muziko-window {
   color: @mz_danger;
 }
 
-.mz-btn-sm {
-  min-height: 28px;
-  padding: 0 11px;
-  font-size: 12px;
+.mz-btn-sm,
+.mz-settings-card .mz-btn-soft {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
   box-shadow: none;
 }
 
@@ -153,7 +155,7 @@ window.muziko-window {
 }
 
 .mz-seg-box .mz-chip {
-  min-height: 30px;
+  min-height: 28px;
   font-size: 14px;
   border: none;
   background-color: transparent;
@@ -234,6 +236,18 @@ window.muziko-window {
   border: 1px solid @mz_divider;
 }
 
+.mz-coll-art {
+  box-shadow: 0 -6px 0 -4px @mz_card, 0 -8.5px 0 -4px alpha(@mz_text_2, 0.36), 0 -14px 0 -8px @mz_card, 0 -16px 0 -8px alpha(@mz_text_2, 0.20);
+}
+
+.mz-row:hover .mz-coll-art {
+  box-shadow: 0 -6px 0 -4px @mz_card_hover, 0 -8.5px 0 -4px alpha(@mz_text_2, 0.36), 0 -14px 0 -8px @mz_card_hover, 0 -16px 0 -8px alpha(@mz_text_2, 0.20);
+}
+
+.mz-row.playing .mz-coll-art {
+  box-shadow: 0 -6px 0 -4px mix(@mz_accent, @mz_card, 0.90), 0 -8.5px 0 -4px alpha(@mz_text_2, 0.36), 0 -14px 0 -8px mix(@mz_accent, @mz_card, 0.90), 0 -16px 0 -8px alpha(@mz_text_2, 0.20);
+}
+
 .mz-cover-lg {
   border-radius: 20px;
   background-image: linear-gradient(140deg, @mz_art_a, @mz_art_b);
@@ -288,12 +302,10 @@ window.muziko-window {
   color: @mz_text;
 }
 
-.mz-modal-close {
-  min-width: 38px;
-  min-height: 38px;
-  background-color: @mz_card_hover;
-  color: @mz_text_2;
-}
+.mz-row .mz-icon-btn { min-width: 36px; min-height: 36px; opacity: 0.45; }
+.mz-row:hover .mz-icon-btn, .mz-row .mz-icon-btn:hover { opacity: 1.0; }
+.mz-header-menu, .mz-modal-close { min-width: 36px; min-height: 36px; background-color: alpha(@mz_text, 0.055); border: none; color: @mz_text_2; box-shadow: none; }
+.mz-header-menu:hover, .mz-modal-close:hover { background-color: @mz_line; color: @mz_text; }
 
 .mz-icon-btn.fav-on,
 .mz-icon-btn.active {
@@ -460,18 +472,21 @@ scale.mz-scale slider {
 .mz-theme-dots {
   background-color: @mz_card;
   border: 1px solid @mz_line;
-  border-radius: 999px;
-  min-height: 28px;
-  padding: 0 12px;
+  border-radius: 10px;
+  min-height: 32px;
+  padding: 0 11px;
 }
 
 .mz-t-dot {
-  min-width: 20px;
-  min-height: 20px;
+  min-width: 18px;
+  min-height: 18px;
   border-radius: 999px;
   border: 1.5px solid rgba(128, 128, 128, 0.30);
   padding: 0;
 }
+
+.mz-settings-card .mz-seg-box { min-height: 32px; border-radius: 10px; padding: 3px; }
+.mz-settings-card .mz-seg-box .mz-chip { min-height: 26px; padding: 0 11px; border-radius: 7px; font-size: 12.5px; }
 
 .mz-t-dot.active {
   border: 2.5px solid @mz_accent;

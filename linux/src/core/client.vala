@@ -76,6 +76,10 @@ namespace Muziko {
                         sm.login_url = json_str (m, "loginUrl");
                         sm.supports_qr = json_bool (m, "supportsQr");
                         sm.manual_hint = json_str (m, "manualHint");
+                        sm.has_playlists = json_bool (m, "hasPlaylists");
+                        sm.has_user_playlists = json_bool (m, "hasUserPlaylists");
+                        sm.can_export_playlist = json_bool (m, "canExportPlaylist");
+                        sm.playlist_name = json_str (m, "playlistName");
                         summary.source_meta.add (sm);
                     }
                     update_source_names (summary.source_meta);
@@ -178,9 +182,11 @@ namespace Muziko {
                     var src = json_str (b_obj, "source");
                     if (id.length == 0 || name.length == 0) continue;
                     var info = new BoardInfo ();
+                    var kind = json_str (b_obj, "kind");
                     info.id = id;
                     info.name = name;
                     info.source = src;
+                    info.kind = kind;
                     res.boards.add (info);
                 }
             }
@@ -192,16 +198,95 @@ namespace Muziko {
             return res;
         }
 
-        public BoardTracksPage fetch_board_tracks_page (string board_id, int limit = 30, int offset = 0) throws ServiceError {
+        public BoardTracksPage fetch_board_tracks_page (string board_id, int limit = 30, int offset = 0, string query = "") throws ServiceError {
             var args = new Json.Object ();
             args.set_string_member ("id", board_id);
             args.set_int_member ("limit", limit);
             args.set_int_member ("offset", offset);
+            args.set_string_member ("lang", "zh");
+            if (query.length > 0) args.set_string_member ("q", query);
             var obj = EmbeddedService.shared ().invoke ("board", args);
             var res = new BoardTracksPage ();
             res.tracks = parse_online_tracks (obj);
             res.has_more = json_bool (obj, "hasMore", false);
             return res;
+        }
+
+        public BoardTracksPage fetch_online_playlists (string source = "", string query = "", bool mine = false, int limit = 30, int offset = 0, bool refresh = false) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_int_member ("limit", limit);
+            args.set_int_member ("offset", offset < 0 ? 0 : offset);
+            args.set_boolean_member ("mine", mine);
+            if (refresh) args.set_boolean_member ("refresh", true);
+            args.set_string_member ("lang", "zh");
+            if (source.length > 0) args.set_string_member ("source", source);
+            if (query.length > 0) args.set_string_member ("q", query);
+            var obj = EmbeddedService.shared ().invoke ("playlists", args);
+            var res = new BoardTracksPage ();
+            res.tracks = parse_online_tracks (obj);
+            res.has_more = json_bool (obj, "hasMore", false);
+            return res;
+        }
+
+        public GenericArray<TrackItem> fetch_online_playlist_detail (string source = "", string id = "", string input = "", int limit = 50, int offset = 0, out TrackItem? playlist = null) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_int_member ("limit", limit);
+            args.set_int_member ("offset", offset < 0 ? 0 : offset);
+            args.set_string_member ("lang", "zh");
+            if (source.length > 0) args.set_string_member ("source", source);
+            if (id.length > 0) args.set_string_member ("id", id);
+            if (input.length > 0) args.set_string_member ("input", input);
+            var obj = EmbeddedService.shared ().invoke ("playlist", args);
+            playlist = (obj.has_member ("playlist") && obj.get_member ("playlist").get_node_type () == Json.NodeType.OBJECT) ? parse_online_track (obj.get_object_member ("playlist")) : null;
+            if (obj.has_member ("tracks") && obj.get_member ("tracks").get_node_type () == Json.NodeType.ARRAY) {
+                var arr = obj.get_array_member ("tracks");
+                if (arr.get_length () > 0 && json_str (arr.get_object_element (0), "file").length > 0) {
+                    var local = new GenericArray<TrackItem> ();
+                    for (uint i = 0; i < arr.get_length (); i++) {
+                        var t = parse_local_track (arr.get_object_element (i), "");
+                        if (t != null) local.add (t);
+                    }
+                    return local;
+                }
+            }
+            return parse_online_tracks (obj);
+        }
+
+        public string export_playlist (string target_source, string name = "", GenericArray<TrackItem>? tracks = null, string dir = "", string lang = "zh") throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("source", target_source);
+            args.set_string_member ("lang", lang);
+            if (dir.length > 0) {
+                args.set_string_member ("dir", dir);
+            } else {
+                var arr = new Json.Array ();
+                if (tracks != null) {
+                    for (int i = 0; i < tracks.length; i++) {
+                        var t = tracks[i];
+                        if (t.kind == "podcast" || t.kind == "radio" || t.title.length == 0) continue;
+                        var o = new Json.Object ();
+                        o.set_string_member ("source", t.source);
+                        o.set_string_member ("rid", t.rid);
+                        o.set_string_member ("title", t.title);
+                        o.set_string_member ("artist", t.artist);
+                        arr.add_object_element (o);
+                    }
+                }
+                args.set_string_member ("name", name);
+                args.set_array_member ("tracks", arr);
+            }
+            var obj = EmbeddedService.shared ().invoke ("playlist_export", args);
+            return json_str (obj, "message");
+        }
+
+        public string fetch_export_progress (string target_source, string lang = "zh") {
+            try {
+                var args = new Json.Object ();
+                args.set_string_member ("source", target_source);
+                args.set_string_member ("lang", lang);
+                var obj = EmbeddedService.shared ().invoke ("playlist_export_status", args);
+                return json_bool (obj, "active") ? json_str (obj, "message") : "";
+            } catch (ServiceError e) { return ""; }
         }
 
         public GenericArray<TrackItem> search_online (string query, string source = "", int limit = 20) throws ServiceError {
@@ -510,7 +595,7 @@ namespace Muziko {
         }
 
 
-        public bool[] check_downloaded (GenericArray<TrackItem> tracks) {
+        public bool[] check_downloaded (GenericArray<TrackItem> tracks, string dir = "") {
             bool[] out_arr = new bool[tracks.length];
             if (tracks.length == 0) return out_arr;
             try {
@@ -518,10 +603,14 @@ namespace Muziko {
                 for (int i = 0; i < tracks.length; i++) {
                     var t = tracks[i];
                     var item = new Json.Object ();
+                    item.set_string_member ("kind", t.kind);
                     item.set_string_member ("source", t.source);
                     item.set_string_member ("rid", t.rid);
+                    item.set_string_member ("url", t.direct_url.length > 0 ? t.direct_url : t.url);
+                    if (dir.length > 0) item.set_string_member ("dir", dir);
+                    item.set_string_member ("lang", "zh");
                     item.set_string_member ("title", t.title);
-                    item.set_string_member ("artist", t.artist);
+                    item.set_string_member ("artist", t.artist.length > 0 ? t.artist : t.feed_name);
                     arr.add_object_element (item);
                 }
                 var args = new Json.Object ();
@@ -537,16 +626,20 @@ namespace Muziko {
             return out_arr;
         }
 
-        public bool download_track (TrackItem track, AudioQuality quality) throws ServiceError {
+        public bool download_track (TrackItem track, AudioQuality quality, string dir = "") throws ServiceError {
             if (!track.is_downloadable ()) {
                 throw new ServiceError.FAILED ("该曲目不支持下载入库");
             }
             var args = new Json.Object ();
+            args.set_string_member ("kind", track.kind);
             args.set_string_member ("source", track.source);
             args.set_string_member ("rid", track.rid);
+            args.set_string_member ("url", track.direct_url.length > 0 ? track.direct_url : track.url);
+            if (dir.length > 0) args.set_string_member ("dir", dir);
+            args.set_string_member ("lang", "zh");
             args.set_string_member ("quality", quality.to_raw ());
             args.set_string_member ("title", track.title);
-            args.set_string_member ("artist", track.artist);
+            args.set_string_member ("artist", track.artist.length > 0 ? track.artist : track.feed_name);
             var obj = EmbeddedService.shared ().invoke ("download", args);
             return !json_bool (obj, "skipped");
         }
@@ -557,6 +650,28 @@ namespace Muziko {
             } catch (ServiceError e) {}
         }
 
+        private TrackItem? parse_online_track (Json.Object v) {
+            var title = json_str (v, "title");
+            var source = json_str (v, "source");
+            var rid = json_str (v, "rid");
+            if (title.length == 0 || rid.length == 0) return null;
+            var item = new TrackItem ();
+            var tk = json_str (v, "key");
+            item.key = tk.length > 0 ? tk : @"$source:$rid";
+            var kind = json_str (v, "kind");
+            item.kind = kind.length > 0 ? kind : "online";
+            item.title = title;
+            item.artist = json_str (v, "artist");
+            item.album = json_str (v, "album");
+            item.duration = json_str (v, "duration");
+            item.source = source;
+            item.rid = rid;
+            item.pic = json_str (v, "pic");
+            item.vip_tag = json_str (v, "vipTag");
+            item.vip_playable = json_bool (v, "vipPlayable", false);
+            return item;
+        }
+
         private GenericArray<TrackItem> parse_online_tracks (Json.Object obj) {
             var list = new GenericArray<TrackItem> ();
             if (!obj.has_member ("tracks") || obj.get_member ("tracks").get_node_type () != Json.NodeType.ARRAY) {
@@ -564,31 +679,14 @@ namespace Muziko {
             }
             var arr = obj.get_array_member ("tracks");
             for (uint i = 0; i < arr.get_length (); i++) {
-                var v = arr.get_object_element (i);
-                var title = json_str (v, "title");
-                var source = json_str (v, "source");
-                var rid = json_str (v, "rid");
-                if (title.length == 0 || rid.length == 0) continue;
-                var item = new TrackItem ();
-                var tk = json_str (v, "key");
-                item.key = tk.length > 0 ? tk : @"$source:$rid";
-                item.kind = "online";
-                item.title = title;
-                item.artist = json_str (v, "artist");
-                item.album = json_str (v, "album");
-                item.duration = json_str (v, "duration");
-                item.source = source;
-                item.rid = rid;
-                item.pic = json_str (v, "pic");
-                item.url = json_str (v, "url");
-                item.vip_tag = json_str (v, "vipTag");
-                item.vip_playable = json_bool (v, "vipPlayable");
-                list.add (item);
+                var item = parse_online_track (arr.get_object_element (i));
+                if (item != null) list.add (item);
             }
             return list;
         }
 
         private TrackItem? parse_local_track (Json.Object v, string root) {
+            if (json_str (v, "kind") == "playlist") return parse_online_track (v);
             var title = json_str (v, "title");
             var raw_file = json_str (v, "file");
             if (title.length == 0 || raw_file.length == 0) return null;
@@ -662,5 +760,44 @@ namespace Muziko {
             }
             return list;
         }
+
+        public SourcesResult manage_sources (string? off = null, string raw = "") throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("lang", "zh");
+            if (off != null) args.set_string_member ("off", off);
+            if (raw.length > 0) args.set_string_member ("raw", raw);
+            var obj = EmbeddedService.shared ().invoke ("sources", args);
+            var res = new SourcesResult ();
+            if (obj != null) {
+                if (obj.has_member ("rows") && obj.get_member ("rows").get_node_type () == Json.NodeType.ARRAY) {
+                    var arr = obj.get_array_member ("rows");
+                    for (uint i = 0; i < arr.get_length (); i++) {
+                        var o = arr.get_object_element (i);
+                        res.rows.add (new SourceRow (json_str (o, "id"), json_str (o, "label"), json_bool (o, "on")));
+                    }
+                }
+                res.json = json_str (obj, "json");
+                if (res.json.length == 0) res.json = "{}";
+                res.tianshu = json_str (obj, "tianshu");
+                if (obj.has_member ("health") && obj.get_member ("health").get_node_type () == Json.NodeType.OBJECT) {
+                    res.health = parse_summary (obj);
+                }
+            }
+            return res;
+        }
+    }
+
+    public class SourceRow : Object {
+        public string id;
+        public string label;
+        public bool on;
+        public SourceRow (string id, string label, bool on) { this.id = id; this.label = label; this.on = on; }
+    }
+
+    public class SourcesResult : Object {
+        public GenericArray<SourceRow> rows = new GenericArray<SourceRow> ();
+        public string json = "{}";
+        public string tianshu = "";
+        public ServiceSummary? health = null;
     }
 }

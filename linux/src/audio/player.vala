@@ -23,6 +23,7 @@ namespace Muziko {
         public uint play_generation { get { return play_seq; } }
         public double volume { get { return user_store.volume; } }
         public GenericArray<VIPStatus> vips { get; private set; default = new GenericArray<VIPStatus> (); }
+        public string active_playlist_key { get; set; default = ""; }
 
         private Gst.Element? playbin = null;
         private uint play_seq = 0;
@@ -62,8 +63,37 @@ namespace Muziko {
         public signal void raise_requested ();
         public signal void quit_requested ();
         public signal void open_now_playing_requested ();
-        public signal void download_tracks_requested (GenericArray<TrackItem> tracks);
+        public signal void open_queue_requested ();
+        public signal void download_tracks_requested (GenericArray<TrackItem> tracks, string dir = "");
         public signal void delete_local_requested (TrackItem track);
+
+        public string active_queue_title { get; set; default = ""; }
+
+        public void open_playlist_async (string source, string id, bool open_queue, int limit = 100) {
+            var pl_key = @"$source:$id";
+            if (active_playlist_key == pl_key && user_store.queue.length > 0) {
+                if (open_queue) open_queue_requested (); else toggle_play ();
+                return;
+            }
+            new Thread<void> ("muziko-pl-open", () => {
+                try {
+                    TrackItem? meta;
+                    var tracks = new MuzikoClient ().fetch_online_playlist_detail (source, id, "", limit, 0, out meta);
+                    string pl_title = meta != null ? meta.title : "";
+                    Idle.add (() => {
+                        if (tracks.length == 0) { toast_requested (source == "_libdir" ? "该目录暂无曲目" : "该歌单暂无曲目", false); return Source.REMOVE; }
+                        play_list (tracks, 0);
+                        active_playlist_key = pl_key;
+                        active_queue_title = pl_title;
+                        if (open_queue) open_queue_requested ();
+                        return Source.REMOVE;
+                    });
+                } catch (ServiceError e) {
+                    var err = e.message;
+                    Idle.add (() => { toast_requested (@"加载失败：$err", true); return Source.REMOVE; });
+                }
+            });
+        }
 
         public void update_vips (GenericArray<VIPStatus> list) {
             vips = list;
@@ -223,16 +253,23 @@ namespace Muziko {
         }
 
         public void play_list (GenericArray<TrackItem> tracks, int start_index) {
-            if (tracks.length == 0) {
+            active_queue_title = "";
+            var playable = new GenericArray<TrackItem> ();
+            int target_idx = 0;
+            for (int i = 0; i < tracks.length && playable.length < UserStore.MAX_QUEUE; i++) {
+                var t = tracks[i];
+                if (t.kind == "playlist" || t.kind == "podcast_feed") continue;
+                if (i == start_index) target_idx = (int) playable.length;
+                playable.add (t.copy ());
+            }
+            if (playable.length == 0) {
                 toast_requested ("当前列表为空", false);
                 return;
             }
+            active_playlist_key = "";
             save_current_progress (true);
-            user_store.queue = new GenericArray<TrackItem> ();
-            for (int i = 0; i < tracks.length && i < UserStore.MAX_QUEUE; i++) {
-                user_store.queue.add (tracks[i].copy ());
-            }
-            user_store.queue_index = start_index.clamp (0, (int) user_store.queue.length - 1);
+            user_store.queue = playable;
+            user_store.queue_index = target_idx.clamp (0, (int) user_store.queue.length - 1);
             user_store.queue_time = 0.0;
             queue_updated ();
             play_index (user_store.queue_index);
@@ -250,6 +287,8 @@ namespace Muziko {
             user_store.queue.insert (0, track.copy ());
             user_store.queue_index = 0;
             user_store.queue_time = 0.0;
+            active_playlist_key = "";
+            active_queue_title = "";
             queue_updated ();
             play_index (0);
         }
@@ -382,6 +421,11 @@ namespace Muziko {
 
         public void remove_from_queue (int idx) {
             if (idx < 0 || idx >= user_store.queue.length) return;
+            var removed = user_store.queue[idx];
+            if (active_playlist_key.has_prefix ("local:") && removed != null) {
+                user_store.remove_from_playlist (active_playlist_key.substring (6), removed.canonical_key ());
+                personal_updated ();
+            }
             user_store.queue.remove_index (idx);
             if (user_store.queue.length == 0) {
                 clear_queue ();
@@ -455,6 +499,8 @@ namespace Muziko {
             user_store.save_queue ();
 
             active_track_key = "";
+            active_playlist_key = "";
+            active_queue_title = "";
             is_playing = false;
             is_buffering = false;
             position = 0.0;
@@ -582,8 +628,8 @@ namespace Muziko {
 
         private TrackItem? peek_next_online_track (int idx) {
             int qlen = (int) user_store.queue.length;
-            if (qlen < 2 || user_store.play_mode == PlayMode.SINGLE || user_store.play_mode == PlayMode.SHUFFLE) return null;
-            int nidx = idx + 1 < qlen ? idx + 1 : (user_store.play_mode == PlayMode.LIST ? 0 : -1);
+            if (qlen < 2 || config.play_mode == PlayMode.SINGLE || config.play_mode == PlayMode.SHUFFLE) return null;
+            int nidx = idx + 1 < qlen ? idx + 1 : (config.play_mode == PlayMode.LIST ? 0 : -1);
             if (nidx < 0 || nidx >= qlen) return null;
             var nt = user_store.queue[nidx];
             return (nt.kind == "online" && nt.source.length > 0 && nt.rid.length > 0) ? nt.copy () : null;
@@ -1033,8 +1079,8 @@ namespace Muziko {
                     if (!has_started_playback) break;
                     clear_stall_timer ();
                     var eos_t = current_track ();
-                    if (eos_t != null && eos_t.kind != "radio" && duration > 20.0 && position > 1.0 && position < duration - 10.0 && position < duration * 0.95) {
-                        handle_playback_failure (gen, "音频流提前中断");
+                    if (eos_t != null && (eos_t.kind == "radio" || (duration > 20.0 && position > 1.0 && position < duration - 10.0 && position < duration * 0.95))) {
+                        handle_playback_failure (gen, eos_t.kind == "radio" ? "直播流中断" : "音频流提前中断");
                         break;
                     }
                     save_current_progress (true);

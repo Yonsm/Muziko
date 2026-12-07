@@ -53,15 +53,9 @@ namespace Muziko {
         private int64 lrc_pause_until_us = 0;
 
         // 播放队列面板
-        private Gtk.Box queue_bar;
-        private Gtk.Label lbl_queue_summary;
+        private Gtk.Button btn_queue_more;
         private Gtk.ScrolledWindow queue_scroller;
         private Gtk.Box queue_box;
-        private Gtk.ToggleButton btn_unheard_queue;
-        private Gtk.Button btn_pod_fav_queue;
-        private Gtk.Button btn_dl_queue;
-        private Gtk.Button btn_locate_queue;
-        private Gtk.Button btn_shuffle_queue;
         private bool podcast_unheard_only = false;
         private int drag_from_idx = -1;
 
@@ -70,6 +64,7 @@ namespace Muziko {
 
         public signal void add_to_playlist_requested (TrackItem track);
         public signal void download_tracks_requested (GenericArray<TrackItem> tracks);
+        public signal void save_queue_playlist_requested (GenericArray<TrackItem> tracks);
         public signal void delete_local_requested (TrackItem track);
 
         public NowPlayingDialog (PlaybackController ctrl) {
@@ -161,7 +156,7 @@ namespace Muziko {
             if (next_narrow != is_narrow) {
                 is_narrow = next_narrow;
                 apply_responsive_np ();
-                update_queue_summary ();
+
             }
         }
 
@@ -212,14 +207,22 @@ namespace Muziko {
 
             seg.append (btn_tab_np);
             seg.append (btn_tab_queue);
-            bar.center_widget = seg;
-
-            var btn_close = new Gtk.Button.from_icon_name ("mz-close-symbolic");
+            var btn_close = new Gtk.Button.from_icon_name ("mz-chev-l-symbolic");
             btn_close.add_css_class ("mz-icon-btn");
             btn_close.add_css_class ("mz-modal-close");
-            btn_close.tooltip_text = "关闭 (Esc)";
+            btn_close.tooltip_text = "返回 (Esc)";
             btn_close.clicked.connect (close_sheet);
-            bar.end_widget = btn_close;
+            bar.start_widget = btn_close;
+
+            bar.center_widget = seg;
+
+            btn_queue_more = new Gtk.Button.from_icon_name ("mz-grip-symbolic");
+            btn_queue_more.add_css_class ("mz-icon-btn");
+            btn_queue_more.add_css_class ("mz-modal-close");
+            btn_queue_more.tooltip_text = "队列操作";
+            btn_queue_more.visible = false;
+            btn_queue_more.clicked.connect (() => open_queue_menu (btn_queue_more));
+            bar.end_widget = btn_queue_more;
 
             return bar;
         }
@@ -300,12 +303,12 @@ namespace Muziko {
                 }
             });
 
-            btn_info = new Gtk.Button.from_icon_name ("dialog-information-symbolic");
+            btn_info = new Gtk.Button.from_icon_name ("mz-info-symbolic");
             btn_info.add_css_class ("mz-icon-btn");
             btn_info.tooltip_text = "曲目详情与链接";
             btn_info.clicked.connect (() => {
                 var cur = controller.current_track ();
-                if (cur != null) TrackRow.show_track_info_dialog (this, cur.copy (), controller);
+                if (cur != null) TrackRow.show_track_info_dialog (this.get_root () as Gtk.Window, cur.copy (), controller);
             });
 
             btn_fav = new Gtk.Button.from_icon_name ("mz-heart-symbolic");
@@ -485,68 +488,6 @@ namespace Muziko {
             root.margin_end = 22;
             root.vexpand = true;
 
-            queue_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            lbl_queue_summary = new Gtk.Label ("播放队列为空");
-            lbl_queue_summary.add_css_class ("mz-row-sub");
-            lbl_queue_summary.hexpand = true;
-            lbl_queue_summary.xalign = 0.0f;
-            lbl_queue_summary.ellipsize = Pango.EllipsizeMode.END;
-            queue_bar.append (lbl_queue_summary);
-
-            btn_unheard_queue = new Gtk.ToggleButton.with_label ("未听");
-            btn_unheard_queue.add_css_class ("mz-btn-soft");
-            btn_unheard_queue.add_css_class ("mz-btn-sm");
-            btn_unheard_queue.visible = false;
-            btn_unheard_queue.toggled.connect (() => {
-                podcast_unheard_only = btn_unheard_queue.active;
-                if (podcast_unheard_only) btn_unheard_queue.add_css_class ("active");
-                else btn_unheard_queue.remove_css_class ("active");
-                sync_queue ();
-            });
-            queue_bar.append (btn_unheard_queue);
-
-            btn_pod_fav_queue = new Gtk.Button.with_label ("订阅");
-            btn_pod_fav_queue.add_css_class ("mz-btn-soft");
-            btn_pod_fav_queue.add_css_class ("mz-btn-sm");
-            btn_pod_fav_queue.visible = false;
-            btn_pod_fav_queue.clicked.connect (() => {
-                var f = queue_podcast_feed ();
-                if (f == null) return;
-                bool added = controller.user_store.toggle_podcast_sub (f);
-                controller.personal_updated ();
-                controller.toast_requested (added ? @"已订阅：$(f.name)" : @"已取消订阅：$(f.name)", false);
-                sync_queue ();
-            });
-            queue_bar.append (btn_pod_fav_queue);
-
-            btn_dl_queue = new Gtk.Button.with_label ("下载");
-            btn_dl_queue.add_css_class ("mz-btn-soft");
-            btn_dl_queue.add_css_class ("mz-btn-sm");
-            btn_dl_queue.clicked.connect (() => {
-                download_tracks_requested (controller.user_store.queue);
-            });
-            queue_bar.append (btn_dl_queue);
-
-            btn_locate_queue = new Gtk.Button.with_label ("定位");
-            btn_locate_queue.add_css_class ("mz-btn-soft");
-            btn_locate_queue.add_css_class ("mz-btn-sm");
-            btn_locate_queue.clicked.connect (locate_current_in_queue);
-            queue_bar.append (btn_locate_queue);
-
-            btn_shuffle_queue = new Gtk.Button.with_label ("打乱");
-            btn_shuffle_queue.add_css_class ("mz-btn-soft");
-            btn_shuffle_queue.add_css_class ("mz-btn-sm");
-            btn_shuffle_queue.clicked.connect (() => controller.shuffle_queue ());
-            queue_bar.append (btn_shuffle_queue);
-
-            var btn_clear = new Gtk.Button.with_label ("清空");
-            btn_clear.add_css_class ("mz-btn-soft");
-            btn_clear.add_css_class ("mz-btn-sm");
-            btn_clear.add_css_class ("mz-btn-danger");
-            btn_clear.clicked.connect (() => controller.clear_queue ());
-            queue_bar.append (btn_clear);
-
-            root.append (queue_bar);
 
             queue_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
             queue_scroller = new Gtk.ScrolledWindow ();
@@ -582,6 +523,7 @@ namespace Muziko {
                 apply_responsive_np ();
             }
             stack.visible_child_name = queue_mode ? "queue" : "np";
+            btn_queue_more.visible = queue_mode && controller.user_store.queue.length > 0;
             if (queue_mode) {
                 btn_tab_queue.add_css_class ("active");
                 btn_tab_np.remove_css_class ("active");
@@ -607,7 +549,7 @@ namespace Muziko {
             btn_info.sensitive = cur != null;
             btn_fav.sensitive = cur != null;
 
-            clear_box (meta_tags);
+            TrackRow.clear_box (meta_tags);
             if (cur == null) {
                 lbl_title.label = "未在播放";
                 lbl_sub.label = "选择曲目、播客或电台开始聆听";
@@ -736,7 +678,7 @@ namespace Muziko {
                 return;
             }
 
-            clear_box (lrc_box);
+            TrackRow.clear_box (lrc_box);
             lyric_buttons = new GenericArray<Gtk.Button> ();
             rendered_lyrics = lines;
             rendered_active_lrc = active;
@@ -802,14 +744,70 @@ namespace Muziko {
             });
         }
 
-        private void update_queue_summary () {
+        private void open_queue_menu (Gtk.Widget anchor) {
             var q = controller.user_store.queue;
-            if (lbl_queue_summary == null || q.length == 0) return;
+            if (q.length == 0) return;
             int cur_idx = controller.user_store.queue_index;
-            string suffix = is_narrow ? "" : " · 可拖拽排序";
-            lbl_queue_summary.label = cur_idx >= 0
-                ? @"第 $(cur_idx + 1) / $(q.length) 首$(suffix)"
-                : @"共 $(q.length) 首$(suffix)";
+            var pod_feed = queue_podcast_feed ();
+            bool has_dl = false, has_music = false, has_played = false, has_unheard = false;
+            for (int i = 0; i < q.length; i++) {
+                if (controller.library_enabled && q[i].is_downloadable ()) has_dl = true;
+                if (q[i].kind != "radio" && q[i].kind != "podcast") has_music = true;
+                if (q[i].kind == "podcast") {
+                    var prog = controller.user_store.progress.lookup (q[i].canonical_key ());
+                    if (prog != null && prog.played) has_played = true; else has_unheard = true;
+                }
+            }
+            Gtk.Box box;
+            var pop = TrackRow.make_popover (anchor, out box);
+            bool has_top = false;
+            if (pod_feed != null) {
+                if (podcast_unheard_only || (has_played && has_unheard)) {
+                    var b = TrackRow.make_menu_btn (podcast_unheard_only ? "显示全部" : "只看未听", false, "mz-podcast-symbolic");
+                    b.clicked.connect (() => { pop.popdown (); podcast_unheard_only = !podcast_unheard_only; sync_queue (); });
+                    box.append (b); has_top = true;
+                }
+                bool sub = controller.user_store.is_podcast_subscribed (pod_feed.url);
+                var bf = TrackRow.make_menu_btn (sub ? "取消订阅" : "订阅频道", false, sub ? "mz-heart-fill-symbolic" : "mz-heart-symbolic");
+                bf.clicked.connect (() => {
+                    pop.popdown ();
+                    bool added = controller.user_store.toggle_podcast_sub (pod_feed);
+                    controller.personal_updated ();
+                    controller.toast_requested (added ? @"已订阅：$(pod_feed.name)" : @"已取消订阅：$(pod_feed.name)", false);
+                    sync_queue ();
+                });
+                box.append (bf); has_top = true;
+            } else if (has_music) {
+                var bs = TrackRow.make_menu_btn ("存为歌单", false, "mz-playlist-add-symbolic");
+                bs.clicked.connect (() => {
+                    pop.popdown ();
+                    var music = new GenericArray<TrackItem> ();
+                    for (int i = 0; i < q.length; i++) if (q[i].kind != "radio" && q[i].kind != "podcast") music.add (q[i]);
+                    if (music.length > 0) save_queue_playlist_requested (music);
+                });
+                box.append (bs); has_top = true;
+            }
+            if (has_dl) {
+                var bd = TrackRow.make_menu_btn ("下载全部", false, "mz-download-symbolic");
+                bd.clicked.connect (() => { pop.popdown (); download_tracks_requested (q); });
+                box.append (bd); has_top = true;
+            }
+            if (has_top && (cur_idx >= 0 || q.length >= 2)) box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+            if (cur_idx >= 0) {
+                var bl = TrackRow.make_menu_btn ("定位当前", false, "mz-play-symbolic");
+                bl.clicked.connect (() => { pop.popdown (); locate_current_in_queue (); });
+                box.append (bl);
+            }
+            if (q.length >= 2) {
+                var bsh = TrackRow.make_menu_btn ("打乱队列", false, "mz-shuffle-symbolic");
+                bsh.clicked.connect (() => { pop.popdown (); controller.shuffle_queue (); });
+                box.append (bsh);
+            }
+            box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+            var bc = TrackRow.make_menu_btn ("清空队列", true, "mz-trash-symbolic");
+            bc.clicked.connect (() => { pop.popdown (); controller.clear_queue (); });
+            box.append (bc);
+            pop.popup ();
         }
 
         private PodcastFeed? queue_podcast_feed () {
@@ -834,33 +832,13 @@ namespace Muziko {
         private void sync_queue () {
             var q = controller.user_store.queue;
             int cur_idx = controller.user_store.queue_index;
-            btn_tab_queue.label = @"队列 ($(q.length))";
-            queue_bar.visible = q.length > 0;
+            string cnt = (q.length > 0 && cur_idx >= 0) ? @"$(cur_idx + 1)/$(q.length)" : @"$(q.length)";
+            btn_tab_queue.label = @"队列 ($cnt)";
+            btn_queue_more.visible = stack.visible_child_name == "queue" && q.length > 0;
             var pod_feed = q.length > 0 ? queue_podcast_feed () : null;
-            if (pod_feed == null) { podcast_unheard_only = false; btn_unheard_queue.active = false; }
-            if (q.length > 0) {
-                bool has_dl = false, has_played = false, has_unheard = false;
-                for (int i = 0; i < q.length; i++) {
-                    if (controller.library_enabled && q[i].is_downloadable ()) has_dl = true;
-                    if (q[i].kind == "podcast") {
-                        var prog = controller.user_store.progress.lookup (q[i].canonical_key ());
-                        if (prog != null && prog.played) has_played = true; else has_unheard = true;
-                    }
-                }
-                btn_unheard_queue.visible = pod_feed != null && (podcast_unheard_only || (has_played && has_unheard));
-                btn_pod_fav_queue.visible = pod_feed != null;
-                if (pod_feed != null) {
-                    bool sub = controller.user_store.is_podcast_subscribed (pod_feed.url);
-                    btn_pod_fav_queue.label = sub ? "已订" : "订阅";
-                    if (sub) btn_pod_fav_queue.add_css_class ("active"); else btn_pod_fav_queue.remove_css_class ("active");
-                }
-                btn_dl_queue.visible = has_dl;
-                btn_locate_queue.sensitive = cur_idx >= 0;
-                btn_shuffle_queue.sensitive = q.length >= 2;
-                update_queue_summary ();
-            }
+            if (pod_feed == null) podcast_unheard_only = false;
 
-            clear_box (queue_box);
+            TrackRow.clear_box (queue_box);
             if (q.length == 0) {
                 var empty = new Gtk.Label ("播放队列为空，点击任意曲目即可开始播放");
                 empty.add_css_class ("mz-muted");
@@ -1013,15 +991,6 @@ namespace Muziko {
             double ratio = (double) cur / (double) total;
             double target = (adj.upper * ratio) - (adj.page_size * 0.35);
             adj.value = target.clamp (adj.lower, double.max (adj.lower, adj.upper - adj.page_size));
-        }
-
-        private static void clear_box (Gtk.Box box) {
-            Gtk.Widget? child = box.get_first_child ();
-            while (child != null) {
-                var next = child.get_next_sibling ();
-                box.remove (child);
-                child = next;
-            }
         }
     }
 }

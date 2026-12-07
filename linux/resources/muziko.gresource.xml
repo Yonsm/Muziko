@@ -36,5 +36,8 @@
     <file>icons/scalable/actions/mz-filter-symbolic.svg</file>
     <file>icons/scalable/actions/mz-chev-l-symbolic.svg</file>
     <file>icons/scalable/actions/mz-chev-r-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-ext-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-info-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-edit-symbolic.svg</file>
   </gresource>
 </gresources>

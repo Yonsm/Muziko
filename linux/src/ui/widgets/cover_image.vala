@@ -255,6 +255,11 @@ namespace Muziko {
         private static void start_http_cover_fetch (string target) {
             var raw_url = target.has_prefix ("hd:") ? target.substring (3) : target;
             var msg = new Soup.Message ("GET", raw_url);
+            if (msg == null) {
+                if (http_inflight != null) http_inflight.remove (target);
+                record_failure (raw_url);
+                return;
+            }
             get_session ().send_and_read_async.begin (msg, Priority.LOW, null, (obj, res) => {
                 Bytes? b = null;
                 uint status = 0;

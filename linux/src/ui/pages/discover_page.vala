@@ -23,16 +23,26 @@ namespace Muziko {
         private string active_board_id = "";
         private bool in_search_mode = false;
         private GenericArray<TrackItem> current_tracks = new GenericArray<TrackItem> ();
+        private string board_query = "";
         private int board_offset = 0;
         private uint req_seq = 0;
         private int col_count = 1;
         private bool loaded = false;
         public signal void loading_changed (bool loading);
+        public signal void open_queue_requested ();
         public void cancel_loading () { req_seq++; loading_changed (false); btn_load_more.sensitive = true; btn_load_more.label = "加载更多"; if (current_tracks.length == 0) show_empty ("已取消加载"); }
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
 
-        public signal void download_tracks_requested (GenericArray<TrackItem> tracks);
+        public signal void download_tracks_requested (GenericArray<TrackItem> tracks, string dir);
         public signal void list_actions_changed (bool has_tracks, bool has_downloadable);
+
+        private BoardInfo? active_board_obj () {
+            for (int i = 0; i < all_boards.length; i++) if (all_boards[i].id == active_board_id) return all_boards[i];
+            return null;
+        }
+        public string current_board_name () { var b = active_board_obj (); return (!in_search_mode && b != null) ? b.name : ""; }
+        public string current_search_query () { return in_search_mode ? search_entry.text.strip () : ""; }
+        private bool is_playlist_board () { var b = active_board_obj (); return b != null && b.is_playlists (); }
 
         private bool alive = true;
 
@@ -54,7 +64,7 @@ namespace Muziko {
             source_bar.add_css_class ("mz-seg-box");
 
             search_entry = new Gtk.SearchEntry ();
-            search_entry.placeholder_text = "歌曲或歌手";
+            search_entry.placeholder_text = "歌曲、歌手或链接";
             search_entry.hexpand = true;
             search_entry.add_css_class ("mz-search-entry");
             search_entry.search_changed.connect (() => { if (search_entry.text.length == 0 && in_search_mode) show_board_for_source (); });
@@ -186,7 +196,7 @@ namespace Muziko {
         }
 
         private void render_source_bar () {
-            clear_box (source_bar);
+            TrackRow.clear_box (source_bar);
             if (sources.length <= 1) {
                 source_bar.visible = false;
                 active_source = sources.length == 1 ? sources[0] : "";
@@ -220,7 +230,7 @@ namespace Muziko {
         }
 
         private void render_search_history () {
-            clear_box (hist_bar);
+            TrackRow.clear_box (hist_bar);
             var h = controller.user_store.search_hist;
             hist_bar.visible = h.length > 0;
             if (h.length == 0) return;
@@ -298,24 +308,26 @@ namespace Muziko {
             load_board (target);
         }
 
-        private void load_board (string board_id) {
-            if (in_search_mode) { in_search_mode = false; search_entry.text = ""; }
+        private void load_board (string board_id, string query = "") {
+            if (query.length == 0 && in_search_mode) { in_search_mode = false; search_entry.text = ""; }
+            else if (query.length > 0) { in_search_mode = false; }
+            active_board_id = board_id;
+            board_query = query;
             req_seq++;
             uint seq = req_seq;
-            active_board_id = board_id;
             board_offset = 0;
             current_tracks = new GenericArray<TrackItem> ();
             btn_load_more.visible = false;
             btn_load_more.sensitive = true;
             btn_load_more.label = "加载更多";
             render_board_chips ();
-            show_empty ("正在加载榜单...");
+            show_empty (is_playlist_board () ? "正在加载歌单..." : "正在加载榜单...");
             list_actions_changed (false, false);
             loading_changed (true);
 
             new Thread<void> ("muziko-board-load", () => {
                 try {
-                    var res = client.fetch_board_tracks_page (board_id, 30, 0);
+                    var res = client.fetch_board_tracks_page (board_id, 30, 0, query);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
@@ -338,6 +350,61 @@ namespace Muziko {
             });
         }
 
+        public void show_online_playlist_menu (Gtk.Widget anchor, TrackItem pl, double x = -1, double y = -1) {
+            Gtk.Box box;
+            var pop = TrackRow.make_popover (anchor, out box, x, y);
+            var b_play = TrackRow.make_menu_btn ("立即播放", false, "mz-play-symbolic");
+            b_play.clicked.connect (() => { pop.popdown (); controller.open_playlist_async (pl.source, pl.rid, false); });
+            box.append (b_play);
+            if (controller.library_enabled) {
+                var b_dl = TrackRow.make_menu_btn ("下载歌单", false, "mz-download-symbolic");
+                b_dl.clicked.connect (() => {
+                    pop.popdown ();
+                    new Thread<void> ("muziko-pl-dl", () => {
+                        try {
+                            TrackItem? m;
+                            var ts = client.fetch_online_playlist_detail (pl.source, pl.rid, "", 200, 0, out m);
+                            Idle.add (() => { if (alive) download_tracks_requested (ts, "歌单/" + pl.title); return Source.REMOVE; });
+                        } catch (ServiceError e) {
+                            var err = e.message;
+                            Idle.add (() => { if (alive) controller.toast_requested (@"下载歌单失败：$err", true); return Source.REMOVE; });
+                        }
+                    });
+                });
+                box.append (b_dl);
+            }
+            if (!summary.read_only) {
+                var b_imp = TrackRow.make_menu_btn ("存为歌单", false, "mz-playlist-add-symbolic");
+                b_imp.clicked.connect (() => { pop.popdown (); import_online_playlist (pl); });
+                box.append (b_imp);
+            }
+            pop.popup ();
+        }
+
+        private void import_online_playlist (TrackItem pl) {
+            controller.toast_requested ("正在存为歌单…", false);
+            new Thread<void> ("muziko-pl-import", () => {
+                try {
+                    TrackItem? meta;
+                    var tracks = client.fetch_online_playlist_detail (pl.source, pl.rid, "", 100, 0, out meta);
+                    Idle.add (() => {
+                        if (!alive) return Source.REMOVE;
+                        if (tracks.length == 0) { controller.toast_requested ("该歌单暂无曲目", false); return Source.REMOVE; }
+                        var name = pl.title.length > 0 ? pl.title : (meta != null && meta.title.length > 0 ? meta.title : "自建歌单");
+                        var created = controller.user_store.create_playlist (name);
+                        if (created == null) { controller.toast_requested ("已存在同名歌单", true); return Source.REMOVE; }
+                        controller.user_store.add_tracks_to_playlist (created.id, tracks);
+                        controller.personal_updated ();
+                        controller.toast_requested (@"已存为歌单「$name」（$(tracks.length) 首）", false);
+                        return Source.REMOVE;
+                    });
+                } catch (ServiceError e) {
+                    var err = e.message;
+                    Idle.add (() => { if (alive) controller.toast_requested (@"存为歌单失败：$err", true); return Source.REMOVE; });
+                }
+            });
+        }
+
         public void try_load_more () {
             if (btn_load_more.visible && btn_load_more.sensitive) load_more_board ();
         }
@@ -346,13 +413,14 @@ namespace Muziko {
             if (in_search_mode || active_board_id.length == 0 || board_offset >= 500 || !btn_load_more.sensitive) return;
             uint seq = req_seq;
             string bid = active_board_id;
+            string q = board_query;
             int offset = board_offset;
             btn_load_more.sensitive = false;
             btn_load_more.label = "加载中...";
 
             new Thread<void> ("muziko-board-more", () => {
                 try {
-                    var res = client.fetch_board_tracks_page (bid, 30, offset);
+                    var res = client.fetch_board_tracks_page (bid, 30, offset, q);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
@@ -396,6 +464,34 @@ namespace Muziko {
             var q = search_entry.text;
             if (q.length == 0) {
                 show_board_for_source ();
+                return;
+            }
+            if (q.contains ("http://") || q.contains ("https://")) {
+                controller.toast_requested ("正在解析歌单链接…", false);
+                new Thread<void> ("muziko-pl-resolve", () => {
+                    try {
+                        TrackItem? meta;
+                        var tracks = client.fetch_online_playlist_detail ("", "", q, 100, 0, out meta);
+                        Idle.add (() => {
+                            if (!alive) return Source.REMOVE;
+                            if (tracks.length == 0) { controller.toast_requested ("未解析到可播放曲目", true); return Source.REMOVE; }
+                            search_entry.text = "";
+                            controller.play_list (tracks, 0);
+                            var name = (meta != null && meta.title.length > 0) ? meta.title : "在线歌单";
+                            if (meta != null && meta.title.length > 0) controller.active_queue_title = meta.title;
+                            open_queue_requested ();
+                            controller.toast_requested (@"已加载「$name」（$(tracks.length) 首）", false);
+                            return Source.REMOVE;
+                        });
+                    } catch (ServiceError e) {
+                        var err = e.message;
+                        Idle.add (() => { if (alive) controller.toast_requested (@"解析歌单失败：$err", true); return Source.REMOVE; });
+                    }
+                });
+                return;
+            }
+            if (!in_search_mode && is_playlist_board ()) {
+                load_board (active_board_id, q);
                 return;
             }
             controller.user_store.push_search_history (q);
@@ -445,6 +541,20 @@ namespace Muziko {
             var cur_key = cur != null ? cur.canonical_key () : "";
             for (int i = start_idx; i < current_tracks.length; i++) {
                 var item = current_tracks[i];
+                if (item.kind == "playlist") {
+                    var pl = item;
+                    var pl_key = pl.source + ":" + pl.rid;
+                    var prow = TrackRow.make_collection_row (
+                        pl.pic, "online", pl.title, pl.artist.length > 0 ? pl.artist : "在线歌单",
+                        () => controller.open_playlist_async (pl.source, pl.rid, false),
+                        () => controller.open_playlist_async (pl.source, pl.rid, true),
+                        (anchor, x, y) => show_online_playlist_menu (anchor, pl, x, y),
+                        false, "",
+                        controller.active_playlist_key == pl_key && controller.user_store.queue.length > 0
+                    );
+                    tracks_grid.attach (prow, i % col_count, i / col_count, 1, 1);
+                    continue;
+                }
                 var row = new TrackRow (
                     item,
                     cur_key.length > 0 && cur_key == item.canonical_key (),
@@ -466,7 +576,7 @@ namespace Muziko {
         }
 
         private void render_tracks () {
-            clear_box (list_box);
+            TrackRow.clear_box (list_box);
             tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
             bool has_dl = false;
@@ -479,7 +589,10 @@ namespace Muziko {
             list_actions_changed (current_tracks.length > 0, has_dl);
 
             if (current_tracks.length == 0) {
-                show_empty (in_search_mode ? "未找到匹配结果" : "选择榜单或输入歌名搜索");
+                var msg = in_search_mode ? "未找到匹配结果"
+                    : is_playlist_board () ? (board_query.length > 0 ? @"未找到与「$board_query」匹配的歌单" : "暂无推荐歌单")
+                    : "选择榜单或输入歌名搜索";
+                show_empty (msg);
                 return;
             }
 
@@ -492,7 +605,7 @@ namespace Muziko {
         }
 
         private void show_empty (string text) {
-            clear_box (list_box);
+            TrackRow.clear_box (list_box);
             tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
             var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 10);
@@ -509,20 +622,12 @@ namespace Muziko {
         public void focus_search () { search_entry.grab_focus (); }
 
         public bool exit_search () {
-            if (!in_search_mode && search_entry.text.length == 0) return false;
+            if (!in_search_mode && board_query.length == 0 && search_entry.text.length == 0) return false;
             search_entry.text = "";
             in_search_mode = false;
+            board_query = "";
             show_board_for_source ();
             return true;
-        }
-
-        private static void clear_box (Gtk.Box box) {
-            Gtk.Widget? child = box.get_first_child ();
-            while (child != null) {
-                var next = child.get_next_sibling ();
-                box.remove (child);
-                child = next;
-            }
         }
     }
 }

@@ -6,6 +6,7 @@ namespace Muziko {
         public signal void export_data_requested ();
         public signal void import_data_requested ();
         public signal void clear_data_requested ();
+        public signal void sources_requested (bool edit);
 
         private PlaybackController controller;
         private MuzikoClient client = new MuzikoClient ();
@@ -14,6 +15,7 @@ namespace Muziko {
         private Gtk.Label lbl_uptime;
         private Gtk.Label lbl_counts;
         private Gtk.Box dots_box;
+        private Gtk.Box qual_bar;
         private Gtk.Box remote_slot;
         private bool is_closed = false;
 
@@ -54,12 +56,12 @@ namespace Muziko {
             title_lbl.add_css_class ("mz-brand-title");
             header.center_widget = title_lbl;
 
-            var btn_close = new Gtk.Button.from_icon_name ("mz-close-symbolic");
+            var btn_close = new Gtk.Button.from_icon_name ("mz-chev-l-symbolic");
             btn_close.add_css_class ("mz-icon-btn");
             btn_close.add_css_class ("mz-modal-close");
-            btn_close.tooltip_text = "关闭";
+            btn_close.tooltip_text = "返回";
             btn_close.clicked.connect (() => close ());
-            header.end_widget = btn_close;
+            header.start_widget = btn_close;
             inner.append (header);
 
             var info_sec_lbl = new Gtk.Label ("应用信息");
@@ -87,6 +89,7 @@ namespace Muziko {
 
             var settings_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
             settings_card.add_css_class ("mz-card");
+            settings_card.add_css_class ("mz-settings-card");
 
             var theme_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
             var theme_lbl = new Gtk.Label ("界面主题");
@@ -106,8 +109,7 @@ namespace Muziko {
             data_lbl.hexpand = true;
             data_lbl.add_css_class ("mz-row-sub");
             var btn_clear = new Gtk.Button.with_label ("清除");
-            btn_clear.add_css_class ("mz-btn-soft");
-            btn_clear.add_css_class ("mz-btn-danger");
+            btn_clear.add_css_class ("mz-btn-soft"); btn_clear.add_css_class ("mz-btn-danger");
             btn_clear.clicked.connect (() => { close (); clear_data_requested (); });
             var btn_import = new Gtk.Button.with_label ("导入");
             btn_import.add_css_class ("mz-btn-soft");
@@ -115,11 +117,25 @@ namespace Muziko {
             var btn_export = new Gtk.Button.with_label ("导出");
             btn_export.add_css_class ("mz-btn-soft");
             btn_export.clicked.connect (() => { close (); export_data_requested (); });
-            data_row.append (data_lbl);
-            data_row.append (btn_clear);
-            data_row.append (btn_import);
-            data_row.append (btn_export);
+            data_row.append (data_lbl); data_row.append (btn_clear); data_row.append (btn_import); data_row.append (btn_export);
             settings_card.append (data_row);
+
+            var qual_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+            var qual_lbl = new Gtk.Label ("播放音质"); qual_lbl.xalign = 0.0f; qual_lbl.hexpand = true; qual_lbl.add_css_class ("mz-row-sub");
+            qual_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2); qual_bar.add_css_class ("mz-seg-box");
+            render_quality_bar (); qual_row.append (qual_lbl); qual_row.append (qual_bar);
+            settings_card.append (qual_row);
+
+            if (!summary.read_only) {
+                var src_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+                var src_lbl = new Gtk.Label ("动态音源"); src_lbl.xalign = 0.0f; src_lbl.hexpand = true; src_lbl.add_css_class ("mz-row-sub");
+                var btn_sw = new Gtk.Button.with_label ("开关"); btn_sw.add_css_class ("mz-btn-soft");
+                btn_sw.clicked.connect (() => { close (); sources_requested (false); });
+                var btn_ed = new Gtk.Button.with_label ("编辑"); btn_ed.add_css_class ("mz-btn-soft");
+                btn_ed.clicked.connect (() => { close (); sources_requested (true); });
+                src_row.append (src_lbl); src_row.append (btn_sw); src_row.append (btn_ed);
+                settings_card.append (src_row);
+            }
 
             remote_slot = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
             settings_card.append (remote_slot);
@@ -292,7 +308,7 @@ namespace Muziko {
                     err_lbl.add_css_class ("mz-btn-danger");
                     row.append (err_lbl);
                 } else if (cur_summary.read_only) {
-                    var user_lbl = new Gtk.Label (I18n.tr ("只读", "Read-only"));
+                    var user_lbl = new Gtk.Label ("只读");
                     user_lbl.add_css_class ("mz-row-sub");
                     row.append (user_lbl);
                 }
@@ -320,7 +336,7 @@ namespace Muziko {
                 var pk = new Gtk.Label ("服务代理"); pk.xalign = 0.0f; pk.hexpand = true; pk.add_css_class ("mz-row-sub");
                 bool proxy_on = controller.user_store.force_proxy;
                 var btn_proxy = new Gtk.Button.with_label (proxy_on ? "开启" : "关闭");
-                btn_proxy.add_css_class (proxy_on ? "mz-btn-primary" : "mz-btn-soft");
+                btn_proxy.add_css_class ("mz-btn-soft"); if (proxy_on) btn_proxy.add_css_class ("active");
                 btn_proxy.clicked.connect (() => {
                     bool next = !controller.user_store.force_proxy;
                     controller.user_store.force_proxy = next;
@@ -418,6 +434,22 @@ namespace Muziko {
             box.append (hint); box.append (entry); box.append (btns);
             dlg.child = box; dlg.present ();
             if (entry.text.length == 0) entry.grab_focus ();
+        }
+
+        private void render_quality_bar () {
+            TrackRow.clear_box (qual_bar);
+            AudioQuality[] quals = { AudioQuality.STANDARD, AudioQuality.HIGH, AudioQuality.LOSSLESS };
+            foreach (var q in quals) {
+                var btn = new Gtk.Button.with_label (q.label ());
+                btn.add_css_class ("mz-chip");
+                if (controller.config.audio_quality == q) btn.add_css_class ("active");
+                var target = q;
+                btn.clicked.connect (() => {
+                    controller.set_quality (target);
+                    render_quality_bar ();
+                });
+                qual_bar.append (btn);
+            }
         }
 
         private int64 current_uptime_sec () {

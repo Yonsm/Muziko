@@ -75,7 +75,7 @@ namespace Muziko {
             top_row.append (src_box);
 
             filter_entry = new Gtk.SearchEntry ();
-            filter_entry.placeholder_text = "电台或网址";
+            filter_entry.placeholder_text = "电台或链接";
             filter_entry.hexpand = true;
             filter_entry.add_css_class ("mz-search-entry");
             filter_entry.search_changed.connect (() => {
@@ -164,7 +164,7 @@ namespace Muziko {
             foreach (var s in enabled_sources) {
                 if (s == controller.user_store.radio_source) { cur_ok = true; break; }
             }
-            if (!cur_ok) {
+            if (!cur_ok && enabled_sources.length > 0) {
                 controller.user_store.radio_source = enabled_sources[0];
                 controller.user_store.save ();
             }
@@ -486,7 +486,7 @@ namespace Muziko {
         }
 
         private void render_radios () {
-            clear_box (list_box);
+            TrackRow.clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
             visible_radios = new GenericArray<TrackItem> ();
             if (search_mode) {
@@ -547,7 +547,7 @@ namespace Muziko {
 
 
         private void show_empty (string msg) {
-            clear_box (list_box);
+            TrackRow.clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
             var lbl = new Gtk.Label (msg);
             lbl.add_css_class ("mz-muted");
@@ -574,15 +574,6 @@ namespace Muziko {
             render_cats ();
             render_radios ();
             return true;
-        }
-
-        private static void clear_box (Gtk.Box box) {
-            Gtk.Widget? child = box.get_first_child ();
-            while (child != null) {
-                var next = child.get_next_sibling ();
-                box.remove (child);
-                child = next;
-            }
         }
     }
 }
