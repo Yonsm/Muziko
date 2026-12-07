@@ -45,8 +45,10 @@ class NowPlayingDialog(
     private val onDownload: ((TrackItem) -> Unit)? = null,
     private val onDeleteLocal: ((TrackItem) -> Unit)? = null,
     private val onBatchDownloadQueue: (() -> Unit)? = null,
+    private val onSaveQueuePlaylist: (() -> Unit)? = null,
     private val onShowTrackInfo: ((TrackItem) -> Unit)? = null,
     private val onQueueItemLongClick: ((View, Int) -> Unit)? = null,
+    private val onRemoveFromQueue: ((Int) -> Unit)? = null,
     private val initialPanel: Int = 0
 ) : Dialog(ctx, android.R.style.Theme_Material_NoActionBar) {
 
@@ -97,6 +99,7 @@ class NowPlayingDialog(
     private lateinit var tabNowBtn: TextView
     private lateinit var tabQueueBtn: TextView
     private lateinit var closeBtn: ImageView
+    private lateinit var queueMoreBtn: ImageView
 
     private lateinit var nowPlayingPanel: LinearLayout
     private lateinit var coverBox: FrameLayout
@@ -139,14 +142,6 @@ class NowPlayingDialog(
     private lateinit var tilePlaylistLabel: TextView
 
     private lateinit var queuePanel: LinearLayout
-    private lateinit var queueHead: LinearLayout
-    private lateinit var queueCountTv: TextView
-    private lateinit var queueUnheardBtn: TextView
-    private lateinit var queuePodFavBtn: TextView
-    private lateinit var queueLocateBtn: TextView
-    private lateinit var queueShuffleBtn: TextView
-    private lateinit var queueDownloadBtn: TextView
-    private lateinit var queueClearBtn: TextView
     private var podcastUnheardOnly = false
     private lateinit var queueCard: FrameLayout
     private lateinit var queueList: ListView
@@ -304,17 +299,24 @@ class NowPlayingDialog(
         tabQueueBtn = segButton(tr("队列 (0)", "Queue (0)")) { switchPanel(1) }
         segWrap.addView(tabNowBtn)
         segWrap.addView(tabQueueBtn)
-        topBar.addView(View(ctx), LinearLayout.LayoutParams(dp(38), dp(38)))
-        topBar.addView(FrameLayout(ctx).apply {
-            addView(segWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6); rightMargin = dp(6) })
         closeBtn = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = tr("关闭", "Close")
+            contentDescription = tr("返回", "Back")
             isFocusable = true
             setOnClickListener { dismiss() }
         }
-        topBar.addView(closeBtn, LinearLayout.LayoutParams(dp(38), dp(38)))
+        topBar.addView(closeBtn, LinearLayout.LayoutParams(dp(40), dp(40)))
+        topBar.addView(FrameLayout(ctx).apply {
+            addView(segWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6); rightMargin = dp(6) })
+        queueMoreBtn = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = tr("队列操作", "Queue actions")
+            isFocusable = true
+            visibility = View.INVISIBLE
+            setOnClickListener { openQueueMenu(it) }
+        }
+        topBar.addView(queueMoreBtn, LinearLayout.LayoutParams(dp(40), dp(40)))
         var dragY0 = 0f
         topBar.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
@@ -664,63 +666,6 @@ class NowPlayingDialog(
             visibility = View.GONE
         }
 
-        queueCountTv = TextView(ctx).apply {
-            textSize = 13f
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        queueUnheardBtn = queuePillBtn(tr("未听", "Unheard")) {
-            podcastUnheardOnly = !podcastUnheardOnly
-            refresh()
-        }
-        queuePodFavBtn = queuePillBtn(tr("订阅", "Follow")) {
-            val f = queuePodcastFeed() ?: return@queuePillBtn
-            UserStore.get(ctx).togglePodcastSub(f).onSuccess { added ->
-                onToast(if (added) tr("已订阅：${f.name}", "Followed: ${f.name}") else tr("已取消订阅：${f.name}", "Unfollowed: ${f.name}"))
-                refresh()
-            }
-        }
-        queueLocateBtn = queuePillBtn(tr("定位", "Locate")) {
-            val visPos = cachedVisibleQueueIndices.indexOf(engine.currentIndex)
-            if (visPos >= 0) {
-                queueList.setSelection(visPos)
-                if (!rootView.isInTouchMode || ctx.isTelevision()) queueList.requestFocus()
-            }
-        }
-        queueShuffleBtn = queuePillBtn(tr("打乱", "Shuffle")) {
-            if (engine.shuffleQueue()) {
-                queueList.setSelection(0)
-                onToast(tr("已随机打乱待播队列", "Queue shuffled"))
-            }
-        }
-        queueDownloadBtn = queuePillBtn(tr("下载", "Download")) { onBatchDownloadQueue?.invoke() }
-        queueClearBtn = queuePillBtn(tr("清空", "Clear")) {
-            if (queueClearBtn.isFocused) tabQueueBtn.requestFocus()
-            engine.clearQueue()
-            onToast(tr("已清空播放队列", "Queue cleared"))
-        }
-        val pillsRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            addView(queueUnheardBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
-            addView(queuePodFavBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
-            addView(queueDownloadBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
-            addView(queueLocateBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
-            addView(queueShuffleBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
-            addView(queueClearBtn)
-        }
-        queueHead = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(2), dp(2), dp(10))
-            addView(queueCountTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
-            addView(HorizontalScrollView(ctx).apply {
-                isHorizontalScrollBarEnabled = false
-                isFillViewport = true
-                addView(pillsRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END))
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        panel.addView(queueHead)
 
         queueCard = FrameLayout(ctx)
         queueList = ListView(ctx).apply {
@@ -738,7 +683,7 @@ class NowPlayingDialog(
                     engine.playIndex(realIdx)
                 }
             }
-            setOnItemLongClickListener { _, v, pos, _ -> val realIdx = cachedVisibleQueueIndices.getOrNull(pos) ?: pos; onQueueItemLongClick?.invoke(v, realIdx) ?: engine.removeFromQueue(realIdx); true }
+            setOnItemLongClickListener { _, v, pos, _ -> val realIdx = cachedVisibleQueueIndices.getOrNull(pos) ?: pos; onQueueItemLongClick?.invoke(v, realIdx) ?: (onRemoveFromQueue ?: engine::removeFromQueue)(realIdx); true }
         }
         queueEmptyTv = TextView(ctx).apply {
             text = tr("播放队列为空，点击任意曲目即可加入", "Queue is empty — tap any track to play")
@@ -945,7 +890,7 @@ class NowPlayingDialog(
         }
         h.delBtn.setOnClickListener {
             val keepFocus = h.delBtn.hasFocus() && (!rootView.isInTouchMode || ctx.isTelevision())
-            engine.removeFromQueue(position)
+            (onRemoveFromQueue ?: engine::removeFromQueue)(position)
             if (keepFocus) focusQueueChildBeforeDraw(position.coerceAtMost(engine.queue.lastIndex), 2)
         }
     }
@@ -1088,8 +1033,10 @@ class NowPlayingDialog(
         styleSegBtn(tabNowBtn, activePanel == 0, t)
         styleSegBtn(tabQueueBtn, activePanel == 1, t)
 
-        closeBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.CLOSE, t.text2, dp(18)))
-        closeBtn.background = focusRingBg(t.cardHover, dp(19), t.accent)
+        closeBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BACK, t.text2, dp(18)))
+        closeBtn.background = focusRingBg(t.subtleCircleColor(), dp(20), t.accent)
+        queueMoreBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.MENU, t.text2, dp(18)))
+        queueMoreBtn.background = focusRingBg(t.subtleCircleColor(), dp(20), t.accent)
 
         coverBox.background = ctx.focusableBorderBg(t.cardHover, t.line, dp(22), t.accent)
         coverBox.foreground = if (!hasSplitLyrics) focusRingBg(Color.TRANSPARENT, dp(22), t.accent) else null
@@ -1121,11 +1068,7 @@ class NowPlayingDialog(
         nextBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.NEXT, t.text2, dp(22)))
         nextBtn.background = focusRingBg(Color.TRANSPARENT, dp(24), t.accent)
 
-        queueCountTv.setTextColor(t.text2)
-        listOf(queueUnheardBtn, queuePodFavBtn, queueDownloadBtn, queueLocateBtn, queueShuffleBtn, queueClearBtn).forEach { btn ->
-            btn.setTextColor(if (btn === queueClearBtn) t.danger else t.text2)
-            btn.background = ctx.focusableBorderBg(t.card, t.line, dp(14), t.accent)
-        }
+
         queueList.selector = ctx.focusableBg(Color.TRANSPARENT, dp(12), t.accent)
         lyricList.selector = ctx.focusableBg(Color.TRANSPARENT, dp(12), t.accent)
         queueDropLine.background = roundRect(t.accent, dp(2))
@@ -1145,7 +1088,9 @@ class NowPlayingDialog(
             lastScrolledLyricIdx = -1
             lyricUserScrollUntilMs = 0L
         }
-        tabQueueBtn.setTextIf(tr("队列 (${engine.queue.size})", "Queue (${engine.queue.size})"))
+        val qTot = engine.queue.size
+        val qCnt = if (qTot > 0 && engine.currentIndex in engine.queue.indices) "${engine.currentIndex + 1}/$qTot" else "$qTot"
+        tabQueueBtn.setTextIf(tr("队列 ($qCnt)", "Queue ($qCnt)"))
         titleTv.setTextIf(t?.title ?: tr("未在播放", "Not Playing"))
         subtitleTv.setTextIf(t?.let { it.playerSubtitle + if (engine.isProxied) " · ${tr("代理", "Proxy")}" else "" } ?: tr("选择曲目、播客或电台开始聆听", "Pick a track, podcast, or radio station"))
 
@@ -1286,30 +1231,12 @@ class NowPlayingDialog(
         // 队列栏
         val qSize = engine.queue.size
         if (qSize == 0 && queuePanel.hasFocus()) tabQueueBtn.requestFocus()
-        queueHead.visibility = if (qSize == 0) View.GONE else View.VISIBLE
+        queueMoreBtn.visibility = if (activePanel == 1 && qSize > 0) View.VISIBLE else View.INVISIBLE
         if (qSize > 0) {
-            val suffix = if (isWideLayout) tr(" · 可拖拽排序", " · Drag to reorder") else ""
-            queueCountTv.setTextIf(if (engine.currentIndex in engine.queue.indices) {
-                (if (isWideLayout) tr("第 ", "Track ") else tr("第 ", "")) + "${engine.currentIndex + 1} / $qSize" + tr(" 首", "") + suffix
-            } else {
-                tr("共 $qSize 首", "$qSize tracks") + suffix
-            })
             val store = UserStore.get(ctx)
             val podFeed = queuePodcastFeed()
             if (podFeed == null) podcastUnheardOnly = false
             val playedKeys = if (podFeed != null) store.getPlayedKeys() else null
-            val showUnheard = podFeed != null && (podcastUnheardOnly || (playedKeys != null && engine.queue.any { it.kind == "podcast" && playedKeys.contains(it.key) } && engine.queue.any { it.kind == "podcast" && !playedKeys.contains(it.key) }))
-            queueUnheardBtn.visibility = if (showUnheard) View.VISIBLE else View.GONE
-            queueUnheardBtn.setTextColor(if (podcastUnheardOnly) th.accent else th.text2)
-            queueUnheardBtn.background = if (podcastUnheardOnly) focusRingBg(th.accentSoft, dp(14), th.accent) else ctx.focusableBorderBg(th.card, th.line, dp(14), th.accent)
-            queuePodFavBtn.visibility = if (podFeed != null) View.VISIBLE else View.GONE
-            val podSub = podFeed != null && store.isPodcastSubscribed(podFeed.url)
-            queuePodFavBtn.text = if (podSub) tr("已订", "Followed") else tr("订阅", "Follow")
-            queuePodFavBtn.setTextColor(if (podSub) th.accent else th.text2)
-            queuePodFavBtn.background = if (podSub) focusRingBg(th.accentSoft, dp(14), th.accent) else ctx.focusableBorderBg(th.card, th.line, dp(14), th.accent)
-            setDim(queueLocateBtn, engine.currentIndex in engine.queue.indices)
-            setDim(queueShuffleBtn, qSize > 1)
-            queueDownloadBtn.visibility = if (onBatchDownloadQueue != null && engine.queue.any { it.isDownloadable }) View.VISIBLE else View.GONE
             rebuildVisibleQueueIndices(podFeed, playedKeys)
         } else {
             cachedVisibleQueueIndices = emptyList()
@@ -1381,21 +1308,62 @@ class NowPlayingDialog(
         textSize = 14f
         typeface = MUZIKO_MEDIUM_TYPEFACE
         gravity = Gravity.CENTER
-        minHeight = dp(32)
+        minHeight = dp(34)
         isFocusable = true
         val padH = dp(16)
         setPadding(padH, 0, padH, 0)
         setOnClickListener { onClick() }
     }
 
-    private fun queuePillBtn(label: String, onClick: () -> Unit) = TextView(ctx).apply {
-        text = label
-        textSize = 12f
-        gravity = Gravity.CENTER
-        minHeight = dp(32)
-        isFocusable = true
-        setPadding(dp(11), 0, dp(11), 0)
-        setOnClickListener { onClick() }
+    private fun openQueueMenu(anchor: View) {
+        if (engine.queue.isEmpty()) return
+        val entries = ArrayList<DropEntry>()
+        val store = UserStore.get(ctx)
+        val podFeed = queuePodcastFeed()
+        if (podFeed != null) {
+            val playedKeys = store.getPlayedKeys()
+            val hasMix = podcastUnheardOnly || (engine.queue.any { it.kind == "podcast" && playedKeys.contains(it.key) } && engine.queue.any { it.kind == "podcast" && !playedKeys.contains(it.key) })
+            if (hasMix) entries.add(DropEntry(if (podcastUnheardOnly) tr("显示全部", "Show All") else tr("只看未听", "Unheard Only"), icon = MuzikoIcons.Kind.PODCAST) {
+                podcastUnheardOnly = !podcastUnheardOnly; refresh()
+            })
+            val subbed = store.isPodcastSubscribed(podFeed.url)
+            entries.add(DropEntry(if (subbed) tr("取消订阅", "Unfollow") else tr("订阅频道", "Follow Show"), icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE) {
+                store.togglePodcastSub(podFeed).onSuccess { added ->
+                    onToast(if (added) tr("已订阅：${podFeed.name}", "Followed: ${podFeed.name}") else tr("已取消订阅：${podFeed.name}", "Unfollowed: ${podFeed.name}"))
+                    refresh()
+                }
+            })
+        } else if (onSaveQueuePlaylist != null && engine.queue.any { it.kind != "radio" && it.kind != "podcast" }) {
+            entries.add(DropEntry(tr("存为歌单", "Save Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { onSaveQueuePlaylist.invoke() })
+        }
+        if (onBatchDownloadQueue != null && engine.queue.any { it.isDownloadable }) {
+            entries.add(DropEntry(tr("下载全部", "Download All"), icon = MuzikoIcons.Kind.DOWNLOAD) { onBatchDownloadQueue.invoke() })
+        }
+        if (entries.isNotEmpty() && (engine.currentIndex in engine.queue.indices || engine.queue.size > 1)) entries.add(DropEntry("", isDivider = true))
+        if (engine.currentIndex in engine.queue.indices) {
+            entries.add(DropEntry(tr("定位当前", "Locate Track"), icon = MuzikoIcons.Kind.PLAY) {
+                val visPos = cachedVisibleQueueIndices.indexOf(engine.currentIndex)
+                if (visPos >= 0) {
+                    queueList.setSelection(visPos)
+                    if (!rootView.isInTouchMode || ctx.isTelevision()) queueList.requestFocus()
+                }
+            })
+        }
+        if (engine.queue.size > 1) {
+            entries.add(DropEntry(tr("打乱队列", "Shuffle Queue"), icon = MuzikoIcons.Kind.MODE_SHUFFLE) {
+                if (engine.shuffleQueue()) {
+                    queueList.setSelection(0)
+                    onToast(tr("已随机打乱待播队列", "Queue shuffled"))
+                }
+            })
+        }
+        if (entries.isNotEmpty()) entries.add(DropEntry("", isDivider = true))
+        entries.add(DropEntry(tr("清空队列", "Clear Queue"), destructive = true, icon = MuzikoIcons.Kind.TRASH) {
+            if (queueMoreBtn.isFocused) tabQueueBtn.requestFocus()
+            engine.clearQueue()
+            onToast(tr("已清空播放队列", "Queue cleared"))
+        })
+        DropdownPopup.show(ctx, rootView, anchor, th, entries, alignRight = true)
     }
 
     private fun focusRingBg(color: Int, radius: Int, strokeColor: Int) = ctx.focusableBg(color, radius, strokeColor)
