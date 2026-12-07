@@ -68,13 +68,14 @@ class UserStore {
   bool is_favorite(const std::string& key) const;
   bool toggle_favorite(const TrackItem& track);
   void record_history(const TrackItem& track);
+  void clear_history();
   void save_progress(const std::string& key, double pos, double dur);
 
   std::string create_playlist(const std::string& name);
-  void rename_playlist(const std::string& id, const std::string& new_name);
-  void move_playlist(const std::string& id, int index);
+  bool rename_playlist(const std::string& id, const std::string& new_name);
   void delete_playlist(const std::string& id);
   void add_to_playlist(const std::string& id, const TrackItem& track);
+  void add_tracks_to_playlist(const std::string& id, const std::vector<TrackItem>& tracks);
   void remove_from_playlist(const std::string& id, const std::string& track_key);
 
   void add_podcast_sub(const PodcastFeed& feed);

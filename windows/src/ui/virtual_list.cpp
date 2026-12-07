@@ -46,7 +46,7 @@ int VirtualList::row_count() const {
   return (static_cast<int>(items_.size()) + cols - 1) / cols;
 }
 
-int VirtualList::hit_cell(float x, float y, float& cell_r) const {
+int VirtualList::hit_cell(float x, float y, float& cell_r, float* cell_l_out) const {
   int cols = col_count();
   float inner_l = bounds_.left + 8.0f, inner_r = bounds_.right - 14.0f;
   constexpr float kGap = 12.0f;
@@ -56,6 +56,7 @@ int VirtualList::hit_cell(float x, float y, float& cell_r) const {
   int col = std::clamp(static_cast<int>((x - inner_l) / (cell_w + kGap)), 0, cols - 1);
   float cell_l = inner_l + static_cast<float>(col) * (cell_w + kGap);
   cell_r = cell_l + cell_w;
+  if (cell_l_out) *cell_l_out = cell_l;
   if (x < cell_l || x > cell_r) return -1;
   int idx = row * cols + col;
   return (idx >= 0 && idx < static_cast<int>(items_.size())) ? idx : -1;
@@ -126,7 +127,7 @@ bool VirtualList::on_mouse_move(float x, float y) {
     return prev_idx != hover_idx_ || prev_act != hover_action_;
   }
   hover_idx_ = idx;
-  hover_action_ = x >= cell_r - 34.0f && x <= cell_r - 2.0f;
+  hover_action_ = x >= cell_r - 38.0f && x <= cell_r - 2.0f;
   return prev_idx != hover_idx_ || prev_act != hover_action_;
 }
 
@@ -154,10 +155,11 @@ ListHitResult VirtualList::hit_test(float x, float y) const {
       y >= footer_rc_.top && y <= footer_rc_.bottom) {
     return {ListHitAction::FooterAction, -1};
   }
-  float cell_r = 0.0f;
-  int idx = hit_cell(x, y, cell_r);
+  float cell_r = 0.0f, cell_l = 0.0f;
+  int idx = hit_cell(x, y, cell_r, &cell_l);
   if (idx < 0) return {};
-  if (x >= cell_r - 34.0f && x <= cell_r - 2.0f) return {ListHitAction::RowAction, idx};
+  if (x >= cell_l + 6.0f && x <= cell_l + 52.0f) return {ListHitAction::PlayCover, idx};
+  if (x >= cell_r - 38.0f && x <= cell_r - 2.0f) return {ListHitAction::RowAction, idx};
   return {ListHitAction::PlayRow, idx};
 }
 
@@ -245,15 +247,66 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       dc->FillRoundedRectangle(D2D1::RoundedRect(row_rc, 8.0f, 8.0f), brush);
     }
 
-    // 封面占位或位图
+    // 封面占位或位图（合集行顶部叠层卡边：不透明预混色 + 行底色镂空缝隙，零重叠色阶）
+    bool is_coll = (t.kind == "podcast_feed" || t.kind == "playlist");
     D2D1_RECT_F cover_rc = D2D1::RectF(row_rc.left + 10.0f, y0 + 9.0f,
                                        row_rc.left + 50.0f, y0 + 49.0f);
+    if (is_coll) {
+      auto blend = [](D2D1_COLOR_F b, D2D1_COLOR_F f, float a) {
+        return D2D1::ColorF(b.r * (1.0f - a) + f.r * a, b.g * (1.0f - a) + f.g * a,
+                            b.b * (1.0f - a) + f.b * a, 1.0f);
+      };
+      D2D1_COLOR_F row_bg = is_active ? blend(theme.surface, theme.accent_soft, theme.accent_soft.a)
+                                      : (is_hover ? theme.surface_hover : theme.surface);
+      brush->SetColor(blend(row_bg, theme.text_secondary, 0.20f));
+      dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cover_rc.left + 7.0f, cover_rc.top - 6.5f, cover_rc.right - 7.0f, cover_rc.top + 7.5f), 5.0f, 5.0f), brush);
+      brush->SetColor(row_bg);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cover_rc.left + 7.0f, cover_rc.top - 4.8f, cover_rc.right - 7.0f, cover_rc.top + 9.2f), 5.0f, 5.0f), brush);
+      brush->SetColor(blend(row_bg, theme.text_secondary, 0.36f));
+      dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cover_rc.left + 3.5f, cover_rc.top - 3.8f, cover_rc.right - 3.5f, cover_rc.top + 10.2f), 6.0f, 6.0f), brush);
+      brush->SetColor(row_bg);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cover_rc.left + 3.5f, cover_rc.top - 1.6f, cover_rc.right - 3.5f, cover_rc.top + 12.4f), 6.0f, 6.0f), brush);
+    }
     std::string pic_key = !t.pic.empty() ? t.pic : ((t.kind == "library" && t.has_cover) ? t.rid : std::string());
     ID2D1Bitmap* bmp = img_cache.get_or_request(pic_key, t.kind == "library");
     if (bmp) {
-      dc->DrawBitmap(bmp, cover_rc);
+      brush->SetColor(theme.surface_hover);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(cover_rc, 6.0f, 6.0f), brush);
+      Microsoft::WRL::ComPtr<ID2D1BitmapBrush> bmp_brush;
+      if (SUCCEEDED(dc->CreateBitmapBrush(bmp, bmp_brush.GetAddressOf())) && bmp_brush) {
+        auto bsz = bmp->GetSize();
+        if (bsz.width > 0.0f && bsz.height > 0.0f) {
+          bmp_brush->SetTransform(
+              D2D1::Matrix3x2F::Scale((cover_rc.right - cover_rc.left) / bsz.width,
+                                      (cover_rc.bottom - cover_rc.top) / bsz.height) *
+              D2D1::Matrix3x2F::Translation(cover_rc.left, cover_rc.top));
+          dc->FillRoundedRectangle(D2D1::RoundedRect(cover_rc, 6.0f, 6.0f), bmp_brush.Get());
+        }
+      } else {
+        dc->DrawBitmap(bmp, cover_rc);
+      }
     } else {
       draw_cover_placeholder(dc, brush, icons_, cover_rc, 6.0f, t.kind, theme);
+    }
+    bool is_loading_coll = is_coll && !loading_feed_url_.empty() && t.url == loading_feed_url_;
+    if (is_loading_coll) {
+      brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.44f));
+      dc->FillRoundedRectangle(D2D1::RoundedRect(cover_rc, 6.0f, 6.0f), brush);
+      D2D1_POINT_2F c{(cover_rc.left + cover_rc.right) * 0.5f, (cover_rc.top + cover_rc.bottom) * 0.5f};
+      brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.35f));
+      dc->DrawEllipse(D2D1::Ellipse(c, 8.0f, 8.0f), brush, 2.0f);
+      D2D1_MATRIX_3X2_F prev;
+      dc->GetTransform(&prev);
+      float deg = static_cast<float>((GetTickCount64() % 700ULL) * 360ULL) / 700.0f;
+      dc->SetTransform(D2D1::Matrix3x2F::Rotation(deg, c) * prev);
+      brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.95f));
+      dc->DrawLine(D2D1::Point2F(c.x, c.y - 8.0f), D2D1::Point2F(c.x + 5.5f, c.y - 5.5f), brush, 2.2f);
+      dc->SetTransform(prev);
+    } else if (is_hover && !is_queue_mode) {
+      brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.42f));
+      dc->FillRoundedRectangle(D2D1::RoundedRect(cover_rc, 6.0f, 6.0f), brush);
+      brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.96f));
+      icons_.draw(dc, brush, cover_rc, is_active ? IconKind::Pause : IconKind::Play, 15.0f);
     }
 
     // 标题与副标题（按行懒缓存 UTF-16 宽串，避免惯性滚动每帧重复转换）
@@ -307,24 +360,20 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     dc->DrawText(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()), sub_fmt,
                  D2D1::RectF(text_left, y0 + 31.0f, text_right, y0 + 50.0f), brush);
 
-    D2D1_RECT_F q_rc = D2D1::RectF(cell_r - 34.0f, y0 + 14.0f,
-                                   cell_r - 2.0f, y0 + 44.0f);
-    brush->SetColor(is_hover && hover_action_ ? theme.text_primary : theme.text_secondary);
-    if (is_queue_mode) icons_.draw(dc, brush, q_rc, IconKind::Close, 15.0f, 2.0f);
-    else if (t.kind == "podcast_feed" && !loading_feed_url_.empty() && t.url == loading_feed_url_) {
-      D2D1_POINT_2F c{(q_rc.left + q_rc.right) * 0.5f, (q_rc.top + q_rc.bottom) * 0.5f};
+    D2D1_RECT_F q_rc = D2D1::RectF(cell_r - 38.0f, y0 + 11.0f,
+                                   cell_r - 2.0f, y0 + 47.0f);
+    float mx = (q_rc.left + q_rc.right) * 0.5f, my = (q_rc.top + q_rc.bottom) * 0.5f;
+    if (is_hover && hover_action_) {
       brush->SetColor(theme.border);
-      dc->DrawEllipse(D2D1::Ellipse(c, 7.0f, 7.0f), brush, 2.0f);
-      D2D1_MATRIX_3X2_F prev;
-      dc->GetTransform(&prev);
-      float deg = static_cast<float>((GetTickCount64() % 700ULL) * 360ULL) / 700.0f;
-      dc->SetTransform(D2D1::Matrix3x2F::Rotation(deg, c) * prev);
-      brush->SetColor(theme.accent);
-      dc->DrawLine(D2D1::Point2F(c.x, c.y - 7.0f), D2D1::Point2F(c.x + 5.0f, c.y - 5.0f), brush, 2.2f);
-      dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(c.x, c.y - 7.0f), 1.6f, 1.6f), brush);
-      dc->SetTransform(prev);
-    } else if (t.kind == "podcast_feed") icons_.draw(dc, brush, q_rc, IconKind::Play, 15.0f);
-    else icons_.draw(dc, brush, q_rc, IconKind::Plus, 16.0f, 1.85f);
+      dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(mx, my), 18.0f, 18.0f), brush);
+    }
+    D2D1_COLOR_F act_col = (is_hover && hover_action_) ? theme.text_primary : theme.text_secondary;
+    if (!is_hover) act_col.a *= 0.45f;
+    brush->SetColor(act_col);
+    if (is_queue_mode) icons_.draw(dc, brush, q_rc, IconKind::Close, 16.0f, 1.85f);
+    else {
+      for (float dx : {-5.0f, 0.0f, 5.0f}) dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(mx + dx, my), 1.5f, 1.5f), brush);
+    }
   }
 
   footer_rc_ = {};

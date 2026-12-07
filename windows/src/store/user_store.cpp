@@ -162,6 +162,12 @@ void UserStore::record_history(const TrackItem& track) {
   if (ok) history = parse_tracks(res.get("history"), kMaxHistory);
 }
 
+void UserStore::clear_history() {
+  bool ok = false;
+  invoke_store("store_set", {{"history", json::Value(nullptr)}}, ok);
+  history.clear();
+}
+
 void UserStore::save_progress(const std::string& key, double pos, double dur) {
   bool ok = false;
   json::Value res = invoke_store("store_mutate", {{"action", "save_progress"}, {"key", key}, {"position", pos}, {"duration", dur}}, ok);
@@ -190,16 +196,11 @@ std::string UserStore::create_playlist(const std::string& name) {
   return pl ? pl->str("id") : std::string{};
 }
 
-void UserStore::rename_playlist(const std::string& id, const std::string& new_name) {
+bool UserStore::rename_playlist(const std::string& id, const std::string& new_name) {
   bool ok = false;
   json::Value res = invoke_store("store_mutate", {{"action", "rename_playlist"}, {"id", id}, {"name", new_name}}, ok);
   if (ok) apply_from_root(res);
-}
-
-void UserStore::move_playlist(const std::string& id, int index) {
-  bool ok = false;
-  json::Value res = invoke_store("store_mutate", {{"action", "move_playlist"}, {"id", id}, {"index", index}}, ok);
-  if (ok) apply_from_root(res);
+  return ok;
 }
 
 void UserStore::delete_playlist(const std::string& id) {
@@ -209,8 +210,13 @@ void UserStore::delete_playlist(const std::string& id) {
 }
 
 void UserStore::add_to_playlist(const std::string& id, const TrackItem& track) {
+  add_tracks_to_playlist(id, {track});
+}
+
+void UserStore::add_tracks_to_playlist(const std::string& id, const std::vector<TrackItem>& tracks) {
+  if (tracks.empty()) return;
   bool ok = false;
-  json::Value res = invoke_store("store_mutate", {{"action", "add_to_playlist"}, {"id", id}, {"item", track.to_json()}}, ok);
+  json::Value res = invoke_store("store_mutate", {{"action", "add_to_playlist"}, {"id", id}, {"items", tracks_to_json(tracks, tracks.size())}}, ok);
   if (ok) apply_from_root(res);
 }
 

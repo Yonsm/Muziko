@@ -73,7 +73,6 @@ class PlaybackController {
   void play_insert_next(const TrackItem& track);
   void enqueue_next(const TrackItem& track);
   void remove_from_queue(int idx);
-  void move_queue_item(int from_idx, int to_idx);
   void shuffle_queue();
   void clear_queue();
   void on_queue_replaced();
