@@ -37,16 +37,12 @@ public struct MineAndSettingsView: View {
     @State private var showAboutSheet: Bool = false
     @State private var showNewPlaylistAlert: Bool = false
     @State private var newPlaylistName: String = ""
-    @State private var showRenamePlaylistAlert: Bool = false
-    @State private var renamePlaylistName: String = ""
-    @State private var showDeletePlaylistConfirm: Bool = false
     @State private var showClearConfirm: Bool = false
 
     public init() {}
 
     private var pal: WebPalette { state.palette(for: colorScheme) }
     private var activeTracks: [TrackItem] { state.mineTracks(for: mode) }
-    private var activePlaylist: PlaylistInfo? { state.minePlaylist(for: mode) }
 
     public var body: some View {
         ScrollView {
@@ -74,25 +70,15 @@ public struct MineAndSettingsView: View {
                                 state.setMineTab("radio")
                             }
                         }
-                        ForEach(state.playlists) { pl in
-                            mineChip(state.mineSegmentTitle(for: .playlist(pl.id)), active: mode == .playlist(pl.id)) {
-                                mode = .playlist(pl.id)
+                        if !state.playlists.isEmpty {
+                            mineChip(state.mineSegmentTitle(for: .localPlaylists), active: mode == .localPlaylists) {
+                                mode = .localPlaylists
                             }
                         }
 
                         mineChip(tr("+ 新建歌单", "+ New Playlist"), active: false) {
                             newPlaylistName = ""
                             showNewPlaylistAlert = true
-                        }
-
-                        if let pl = activePlaylist {
-                            mineChip(tr("重新命名", "Rename"), active: false) {
-                                renamePlaylistName = pl.name
-                                showRenamePlaylistAlert = true
-                            }
-                            mineChip(tr("删除歌单", "Delete"), active: false) {
-                                showDeletePlaylistConfirm = true
-                            }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -156,16 +142,12 @@ public struct MineAndSettingsView: View {
                     } else if activeTracks.isEmpty {
                         emptyMessageView(mode.emptyMessage)
                     } else {
-                        let plID = activePlaylist?.id
                         LazyVStack(spacing: 2) {
                             ForEach(Array(activeTracks.enumerated()), id: \.element.id) { idx, item in
                                 TrackRowView(
                                     track: item,
                                     index: idx,
-                                    onPlay: { state.playMineTrack(mode: mode, index: idx) },
-                                    onRemoveFromPlaylist: plID.map { pid in
-                                        { Task { await state.removeFromPlaylist(playlistID: pid, trackKey: item.key) } }
-                                    }
+                                    onPlay: { state.playMineTrack(mode: mode, index: idx) }
                                 )
                             }
                         }
@@ -231,33 +213,9 @@ public struct MineAndSettingsView: View {
                 guard !name.isEmpty else { return }
                 Task {
                     await state.createPlaylist(name: name)
-                    if let created = state.playlists.first(where: { $0.name == name }) {
-                        mode = .playlist(created.id)
-                    }
+                    mode = .localPlaylists
                 }
             }
-        }
-        .alert(tr("重命名歌单", "Rename Playlist"), isPresented: $showRenamePlaylistAlert) {
-            TextField(tr("新歌单名称", "New playlist name"), text: $renamePlaylistName)
-            Button(tr("取消", "Cancel"), role: .cancel) {}
-            Button(tr("保存", "Save")) {
-                if let pl = activePlaylist {
-                    let next = renamePlaylistName
-                    Task { await state.renamePlaylist(id: pl.id, name: next) }
-                }
-            }
-        }
-        .alert(tr("删除歌单", "Delete Playlist"), isPresented: $showDeletePlaylistConfirm) {
-            Button(tr("删除", "Delete"), role: .destructive) {
-                if let pl = activePlaylist {
-                    mode = .favorites
-                    state.setMineTab("fav")
-                    Task { await state.deletePlaylist(pl) }
-                }
-            }
-            Button(tr("取消", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(tr("确定删除歌单「\(activePlaylist?.name ?? "")」？此操作不可撤销。", "Delete playlist \"\(activePlaylist?.name ?? "")\"? This cannot be undone."))
         }
         .alert(tr("清除数据", "Clear Data"), isPresented: $showClearConfirm) {
             Button(tr("清空", "Clear"), role: .destructive) {
@@ -295,10 +253,9 @@ public struct MineAndSettingsView: View {
 }
 #endif
 
-/// 跨 Apple 端（macOS / iOS / iPadOS / tvOS）Web 对齐版会员与音质弹窗（#vipModal 原生对标）
+/// 跨 Apple 端（macOS / iOS / iPadOS / tvOS）平台账号弹窗（#vipModal 原生对标）
 public struct AppleVIPSheet: View {
     @EnvironmentObject private var state: AppState
-    @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
     #if os(iOS)
@@ -357,7 +314,7 @@ public struct AppleVIPSheet: View {
     }
 
     private var modalTitle: String {
-        subViewPlatform.map { metaFor($0)?.name ?? $0 } ?? tr("会员登录", "Member login")
+        subViewPlatform.map { metaFor($0)?.name ?? $0 } ?? tr("平台账号", "Accounts")
     }
 
     private func stopQrPoll() {
@@ -512,9 +469,7 @@ public struct AppleVIPSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        #if os(iOS)
-        .ignoresSafeArea(.keyboard, edges: .bottom)
-        #endif
+
         .interactiveDismissDisabled(subView != .list)
         .onDisappear { stopQrPoll() }
         #if os(macOS)
@@ -686,7 +641,7 @@ public struct AppleVIPSheet: View {
                     .padding(.vertical, 6)
                     .focused($isCookieFocused)
             }
-            .frame(minHeight: 110, maxHeight: .infinity)
+            .frame(minHeight: 80, maxHeight: .infinity)
             .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
             #endif
@@ -715,11 +670,7 @@ public struct AppleVIPSheet: View {
             .padding(.top, 4)
         }
         .padding(.horizontal, 22)
-        #if os(iOS)
-        .padding(.bottom, (isCompactWidth && UIScreen.main.bounds.height > 560) ? (UIScreen.main.bounds.height < 700 ? 276 : (UIScreen.main.bounds.height > 900 ? 362 : 352)) : 20)
-        #else
-        .padding(.bottom, 20)
-        #endif
+        .padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .task(id: meta.id) {
             guard cookieInput.isEmpty else { return }
@@ -737,46 +688,19 @@ public struct AppleVIPSheet: View {
         }
         let bodyContent = VStack(alignment: .leading, spacing: 14) {
             Group {
-                #if os(iOS)
-                Text(tr("支持扫码、网页登录或输入凭据；凭据仅保存在本机", "Sign in with QR, web, or Cookie; Cookie stays local"))
-                #else
-                Text(tr("支持扫码或输入凭据登录各平台会员；凭据仅保存在本机", "Sign in with QR or Cookie; Cookie stays local"))
-                #endif
+                if state.features.readOnly {
+                    Text(tr("平台账号凭据由主用户统一管理，当前可查看登录状态", "Account cookies are managed by the primary user; view status here"))
+                } else {
+                    #if os(iOS)
+                    Text(tr("支持扫码、网页登录或输入凭据，解锁高音质、云歌单与推送", "Sign in with QR, web, or Cookie to unlock higher quality, cloud playlists, and push"))
+                    #else
+                    Text(tr("支持扫码或输入凭据登录各平台账号，解锁高音质、云歌单与推送", "Sign in with QR or Cookie to unlock higher quality, cloud playlists, and push"))
+                    #endif
+                }
             }
             .font(.system(size: 13))
             .foregroundStyle(pal.text2)
             .fixedSize(horizontal: false, vertical: true)
-
-            // 音质分段切换
-            HStack(spacing: 10) {
-                Text(tr("音质", "Quality"))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(pal.text2)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 3) {
-                        ForEach(AudioQuality.allCases) { q in
-                            let active = (player.audioQuality == q)
-                            Button {
-                                player.audioQuality = q
-                                state.showToast(tr("音质已切换：\(q.label)", "Quality: \(q.label)"))
-                            } label: {
-                                Text(q.label)
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
-                                    .lineLimit(1)
-                                    .padding(.horizontal, isCompactWidth ? 10 : 12)
-                                    .frame(height: 28)
-                                    .background(active ? pal.chipActiveBg : Color.clear, in: Capsule())
-                                    .contentShape(Capsule())
-                            }
-                            .buttonStyle(.muzikoPlain)
-                        }
-                    }
-                    .padding(3)
-                    .background(pal.bg, in: Capsule())
-                    .overlay(Capsule().stroke(pal.line, lineWidth: 1))
-                }
-            }
 
             rowsStack
         }
@@ -834,7 +758,7 @@ public struct AppleVIPSheet: View {
                             .foregroundStyle(tint)
                     }
                 } else {
-                    Text(canEditVip ? tr("未登录", "Not signed in") : tr("会员凭据由主用户统一管理", "Managed by primary user"))
+                    Text(canEditVip ? tr("未登录", "Not signed in") : tr("未登录 · 由主用户管理", "Not signed in · Managed by primary user"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(pal.text3)
                 }

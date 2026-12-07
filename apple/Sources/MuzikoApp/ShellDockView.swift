@@ -35,14 +35,60 @@ extension MainShellView {
         }
     }
 
+    func playOnlinePlaylist(_ pl: TrackItem, openQueue: Bool = true) {
+        let plKey = "\(pl.source):\(pl.rid)"
+        if !plKey.isEmpty, state.activePlaylistQueueKey == plKey, !player.queue.isEmpty {
+            if openQueue {
+                nowPlayingInitialPanel = 1
+                showNowPlaying = true
+            } else {
+                player.togglePlayPause()
+            }
+            return
+        }
+        if pl.source == "_local" {
+            guard let localPl = state.playlists.first(where: { $0.id == pl.rid }) else { return }
+            guard !localPl.items.isEmpty else { state.showToast(tr("歌单还是空的", "Playlist is empty")); return }
+            state.playTracks(localPl.items, startIndex: 0)
+            state.activePlaylistQueueKey = plKey
+            state.activeLocalPlaylistID = localPl.id
+            state.activeQueueTitle = localPl.name
+            if openQueue { state.openNowPlayingQueue() }
+            return
+        }
+        state.activeLocalPlaylistID = ""
+        Task {
+            guard let tracks = await state.fetchOnlinePlaylistForQueue(pl), !tracks.isEmpty else { return }
+            state.playTracks(tracks, startIndex: 0)
+            state.activePlaylistQueueKey = plKey
+            state.activeQueueTitle = pl.title
+            if openQueue {
+                nowPlayingInitialPanel = 1
+                showNowPlaying = true
+            }
+        }
+    }
+
     var dockFallbackAction: (() -> Void)? {
         let list = currentTabPlayableTracks
         if !list.isEmpty {
             if list[0].kind == "radio" { return { state.playTracks([list[0]], startIndex: 0) } }
             return { state.playTracks(list, startIndex: 0) }
         }
-        if selectedTab == .podcast {
+        if selectedTab == .online && !state.onlineSearchMode && state.isPlaylistBoardActive {
+            if let first = state.boardTracks.first { return { playOnlinePlaylist(first, openQueue: false) } }
+        } else if selectedTab == .podcast {
             if let first = visiblePodcastFeeds.first { return { playPodcastFeed(first, openQueue: false) } }
+        } else if selectedTab == .mine && mineMode == .localPlaylists {
+            if let first = state.playlists.first(where: { !$0.items.isEmpty }) {
+                return {
+                    state.playTracks(first.items, startIndex: 0)
+                    state.activePlaylistQueueKey = "_local:\(first.id)"
+                    state.activeLocalPlaylistID = first.id
+                }
+            }
+        } else if selectedTab == .mine, case .cloudPlaylists(let src) = mineMode {
+            if let first = state.cloudPlaylists[src]?.first { return { playOnlinePlaylist(first, openQueue: false) } }
         } else if selectedTab == .mine && mineMode == .podcast {
             if let first = state.podcastSubs.first { return { playPodcastFeed(first, openQueue: false) } }
             if !state.podcastFavEpisodes.isEmpty { return { state.playTracks(state.podcastFavEpisodes, startIndex: 0) } }
@@ -86,7 +132,7 @@ extension MainShellView {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
-                    isLoadingFallback: state.loadingPodcastURL != nil,
+                    isLoadingFallback: state.loadingPodcastURL != nil || state.loadingPlaylistKey != nil,
                     onPlayFallback: fallbackPlay,
                     playerWidth: playerW,
                     isCompact: isCompactDock,
@@ -137,7 +183,7 @@ extension MainShellView {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
-                    isLoadingFallback: state.loadingPodcastURL != nil,
+                    isLoadingFallback: state.loadingPodcastURL != nil || state.loadingPlaylistKey != nil,
                     onPlayFallback: fallbackPlay,
                     playerWidth: winW - 32 - tabsW,
                     onOpenNowPlaying: { panel in

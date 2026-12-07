@@ -20,6 +20,8 @@ public struct NowPlayingSheetView: View {
     @State private var addToPlaylistTrack: TrackItem? = nil
     @State private var trackInfoTarget: TrackItem? = nil
     @State private var deletingTrack: TrackItem? = nil
+    @State private var showSaveQueueAlert: Bool = false
+    @State private var saveQueueName: String = ""
     @State private var podcastUnplayedOnly: Bool = false
     @State private var draggingQueueIndex: Int? = nil
     @State private var hoveredQueueIndex: Int? = nil
@@ -30,6 +32,8 @@ public struct NowPlayingSheetView: View {
     @State private var dragAutoScrollTask: Task<Void, Never>? = nil
 
     private let initialPanel: Int
+    @State private var queueLocateToken: Int = 0
+    @State private var queueTopToken: Int = 0
     private let onClose: (() -> Void)?
     private let onPanelChange: ((Int) -> Void)?
 
@@ -116,9 +120,77 @@ public struct NowPlayingSheetView: View {
         } message: { track in
             Text(tr("确定永久删除「\(track.title)」？此操作不可撤销。", "Permanently delete \"\(track.title)\"? This cannot be undone."))
         }
+        .alert(tr("存为歌单", "Save as Playlist"), isPresented: $showSaveQueueAlert) {
+            TextField(tr("歌单名称", "Playlist name"), text: $saveQueueName)
+            Button(tr("取消", "Cancel"), role: .cancel) {}
+            Button(tr("保存", "Save")) {
+                let name = saveQueueName
+                let tracks = player.queue.filter { $0.kind != "radio" && $0.kind != "podcast" }
+                Task { await state.saveTracksAsPlaylist(name: name, tracks: tracks) }
+            }
+        } message: {
+            Text(tr("将当前队列中的音乐曲目存为新歌单", "Save music tracks from the current queue as a new playlist"))
+        }
     }
 
     // MARK: - Top Bar (.sheet-top)
+
+    private var queueTabLabel: String {
+        let total = player.queue.count
+        let count = (total > 0 && player.currentIndex >= 0 && player.currentIndex < total) ? "\(player.currentIndex + 1)/\(total)" : "\(total)"
+        return tr("队列 (\(count))", "Queue (\(count))")
+    }
+
+    #if !os(tvOS)
+    private func queueMenuItems() -> [MuzikoContextItem] {
+        guard !player.queue.isEmpty else { return [] }
+        var items: [MuzikoContextItem] = []
+        let podFeed = queuePodcastFeed
+        if let podFeed {
+            let playedKeys = state.playedEpisodeKeys()
+            let hasMix = podcastUnplayedOnly || (player.queue.contains(where: { $0.kind == "podcast" && playedKeys.contains($0.key) }) && player.queue.contains(where: { $0.kind == "podcast" && !playedKeys.contains($0.key) }))
+            if hasMix {
+                items.append(MuzikoContextItem(title: podcastUnplayedOnly ? tr("显示全部", "Show All") : tr("只看未听", "Unheard Only"), symbol: "mic") {
+                    podcastUnplayedOnly.toggle()
+                })
+            }
+            let subbed = state.isPodcastSubscribed(podFeed)
+            items.append(MuzikoContextItem(title: subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow Show"), symbol: subbed ? "heart.slash" : "heart") {
+                _ = state.togglePodcastSub(podFeed)
+            })
+        } else if !state.features.readOnly && player.queue.contains(where: { $0.kind != "radio" && $0.kind != "podcast" }) {
+            items.append(MuzikoContextItem(title: tr("存为歌单", "Save Playlist"), symbol: "text.badge.plus") {
+                saveQueueName = state.suggestedQueuePlaylistName
+                showSaveQueueAlert = true
+            })
+        }
+        if state.features.canWriteLibrary && player.queue.contains(where: \.isDownloadable) {
+            items.append(MuzikoContextItem(title: tr("下载全部", "Download All"), symbol: "arrow.down.to.line") {
+                state.enqueueDownloads(player.queue)
+            })
+        }
+        if !items.isEmpty && (player.currentIndex >= 0 || player.queue.count >= 2) { items.append(.divider()) }
+        if player.currentIndex >= 0 {
+            items.append(MuzikoContextItem(title: tr("定位当前", "Locate Track"), symbol: "play.fill") {
+                queueLocateToken += 1
+            })
+        }
+        if player.queue.count >= 2 {
+            items.append(MuzikoContextItem(title: tr("打乱队列", "Shuffle Queue"), symbol: "shuffle") {
+                if player.shuffleQueue() {
+                    state.showToast(tr("已随机打乱待播队列", "Queue shuffled"))
+                    queueTopToken += 1
+                }
+            })
+        }
+        if !items.isEmpty { items.append(.divider()) }
+        items.append(MuzikoContextItem(title: tr("清空队列", "Clear Queue"), symbol: "trash", isDestructive: true) {
+            player.clearQueue()
+            state.showToast(tr("已清空播放队列", "Queue cleared"))
+        })
+        return items
+    }
+    #endif
 
     private var sheetTopBar: some View {
         MuzikoModalHeader(pal: pal, onClose: { closeSheet() }) {
@@ -129,10 +201,20 @@ public struct NowPlayingSheetView: View {
                         selectedPanel = 0
                     }
                 }),
-                (tr("队列 (\(player.queue.count))", "Queue (\(player.queue.count))"), selectedPanel == 1, {
+                (queueTabLabel, selectedPanel == 1, {
                     withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 1 }
                 })
             ], pal: pal)
+        } trailing: {
+            if selectedPanel == 1 && !player.queue.isEmpty {
+                #if os(tvOS)
+                MuzikoIconBtn("trash", pal: pal, size: muzikoNavSide, iconSize: muzikoNavIcon, bg: pal.subtleCircle) {
+                    player.clearQueue(); state.showToast(tr("已清空播放队列", "Queue cleared"))
+                }
+                #else
+                MuzikoMenuButton(pal: pal, help: tr("队列操作", "Queue actions")) { queueMenuItems() }
+                #endif
+            }
         }
         .padding(.horizontal, 22)
         .padding(.top, 12)
@@ -547,22 +629,6 @@ public struct NowPlayingSheetView: View {
 
     // MARK: - Tab 1: 播放队列 (#sheetQueue)
 
-    private func queueSummaryText(isNarrow: Bool) -> String {
-        let count = player.queue.count
-        #if os(tvOS)
-        let prefix = tr("第 ", "")
-        let suffix = ""
-        #else
-        let wide = !isNarrow
-        let prefix = wide ? tr("第 ", "Track ") : tr("第 ", "")
-        let suffix = wide ? tr(" · 可拖拽排序", " · Drag to reorder") : ""
-        #endif
-        if player.currentIndex >= 0 && player.currentIndex < count {
-            return prefix + "\(player.currentIndex + 1) / \(count)" + tr(" 首", "") + suffix
-        }
-        return tr("共 \(count) 首", "\(count) tracks") + suffix
-    }
-
     private var queuePodcastFeed: PodcastFeed? {
         let cur = player.currentTrack
         let item = (cur?.kind == "podcast" && !(cur?.feedUrl.isEmpty ?? true))
@@ -573,92 +639,35 @@ public struct NowPlayingSheetView: View {
     }
 
     private func queueBody(isNarrow: Bool) -> some View {
-        let hasDownloadable = !player.queue.isEmpty && state.features.canWriteLibrary && player.queue.contains(where: \.isDownloadable)
         let podFeed = queuePodcastFeed
         let playedKeys: Set<String> = podFeed != nil ? state.playedEpisodeKeys() : []
-        let canFilterUnheard = podFeed != nil && (podcastUnplayedOnly || (player.queue.contains(where: { $0.kind == "podcast" && playedKeys.contains($0.key) }) && player.queue.contains(where: { $0.kind == "podcast" && !playedKeys.contains($0.key) })))
-        let subbed = podFeed.map { state.isPodcastSubscribed($0) } ?? false
         return ScrollViewReader { proxy in
-            let actionPills = HStack(spacing: 6) {
-                if canFilterUnheard {
-                    queueActionPill(tr("未听", "Unheard"), disabled: false, variant: podcastUnplayedOnly ? .primary : .secondary) {
-                        podcastUnplayedOnly.toggle()
-                    }
-                }
-                if let podFeed {
-                    queueActionPill(subbed ? tr("已订", "Followed") : tr("订阅", "Follow"), disabled: false, variant: subbed ? .primary : .secondary) {
-                        _ = state.togglePodcastSub(podFeed)
-                    }
-                }
-                if hasDownloadable {
-                    queueActionPill(tr("下载", "Download"), disabled: false) {
-                        state.enqueueDownloads(player.queue)
-                    }
-                }
-
-                queueActionPill(tr("定位", "Locate"), disabled: player.currentIndex < 0) {
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        proxy.scrollTo(player.currentIndex, anchor: .center)
-                    }
-                }
-
-                queueActionPill(tr("打乱", "Shuffle"), disabled: player.queue.count < 2) {
-                    if player.shuffleQueue() {
-                        state.showToast(tr("已随机打乱待播队列", "Queue shuffled"))
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            proxy.scrollTo(0, anchor: .top)
-                        }
-                    }
-                }
-
-                queueActionPill(tr("清空", "Clear"), disabled: false, variant: .danger) {
-                    player.clearQueue()
-                    state.showToast(tr("已清空播放队列", "Queue cleared"))
-                }
-            }
-            .layoutPriority(1)
-
-            VStack(spacing: 10) {
-                if !player.queue.isEmpty {
-                    HStack(spacing: 10) {
-                        Text(queueSummaryText(isNarrow: isNarrow))
-                            .font(.system(size: 13.5, weight: .medium).monospacedDigit())
-                            .foregroundStyle(pal.text2)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Spacer(minLength: 8)
-                        actionPills
-                    }
-                    .padding(.horizontal, isNarrow ? 2 : 4)
-                }
-
-                Group {
-                    if player.queue.isEmpty {
-                        Text(tr("播放队列为空，点击任意曲目即可加入", "Queue is empty — click any track to play"))
-                            .font(.system(size: 15))
-                            .foregroundStyle(pal.text3)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .padding(.vertical, 60)
-                    } else {
-                        GeometryReader { listGeo in
-                            ScrollView {
-                                LazyVStack(spacing: 2) {
-                                    let hidePlayed = podFeed != nil && podcastUnplayedOnly
-                                    ForEach(Array(player.queue.enumerated()), id: \.offset) { idx, item in
-                                        if !hidePlayed || idx == player.currentIndex || item.kind != "podcast" || !playedKeys.contains(item.key) {
-                                            queueRow(item: item, idx: idx, isNarrow: isNarrow, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportH: listGeo.size.height)
-                                        }
+            Group {
+                if player.queue.isEmpty {
+                    Text(tr("播放队列为空，点击任意曲目即可加入", "Queue is empty — click any track to play"))
+                        .font(.system(size: 15))
+                        .foregroundStyle(pal.text3)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.vertical, 60)
+                } else {
+                    GeometryReader { listGeo in
+                        ScrollView {
+                            LazyVStack(spacing: 2) {
+                                let hidePlayed = podFeed != nil && podcastUnplayedOnly
+                                ForEach(Array(player.queue.enumerated()), id: \.offset) { idx, item in
+                                    if !hidePlayed || idx == player.currentIndex || item.kind != "podcast" || !playedKeys.contains(item.key) {
+                                        queueRow(item: item, idx: idx, isNarrow: isNarrow, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportH: listGeo.size.height)
                                     }
                                 }
-                                .padding(.vertical, 2)
                             }
-                            .coordinateSpace(name: "queueViewport")
+                            .padding(.vertical, 2)
                         }
-                        .onDisappear { resetQueueDrag() }
+                        .coordinateSpace(name: "queueViewport")
                     }
+                    .onDisappear { resetQueueDrag() }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, isNarrow ? 16 : 28)
             .padding(.top, isNarrow ? 6 : 8)
             .padding(.bottom, isNarrow ? 16 : 22)
@@ -666,6 +675,14 @@ public struct NowPlayingSheetView: View {
                 if player.currentIndex >= 0 && player.currentIndex < player.queue.count {
                     proxy.scrollTo(player.currentIndex, anchor: .center)
                 }
+            }
+            .onValueChange(of: queueLocateToken) { _ in
+                if player.currentIndex >= 0 && player.currentIndex < player.queue.count {
+                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(player.currentIndex, anchor: .center) }
+                }
+            }
+            .onValueChange(of: queueTopToken) { _ in
+                withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(0, anchor: .top) }
             }
         }
     }
@@ -679,11 +696,6 @@ public struct NowPlayingSheetView: View {
         hoveredQueueIndex = nil
         dragTargetIndex = nil
         dragOffsetY = 0
-    }
-
-    private func queueActionPill(_ title: String, disabled: Bool, variant: MuzikoBtnVariant = .secondary, action: @escaping () -> Void) -> some View {
-        MuzikoBtn(title, pal: pal, variant: variant, size: .sm, action: action)
-            .disabled(disabled)
     }
 
     @ViewBuilder
@@ -810,7 +822,7 @@ public struct NowPlayingSheetView: View {
             .buttonStyle(MuzikoPlainButtonStyle(scale: 0.99))
 
             MuzikoIconBtn("xmark", pal: pal, size: btnSide, iconSize: 12, weight: .semibold, tint: pal.text3) {
-                player.removeFromQueue(at: idx)
+                state.removeTrackFromQueue(at: idx)
             }
             #if os(macOS)
             .help(tr("移出队列", "Remove from queue"))
@@ -861,7 +873,7 @@ public struct NowPlayingSheetView: View {
                     onShowAddToPlaylist: { addToPlaylistTrack = item },
                     onShowTrackInfo: { trackInfoTarget = item },
                     destructiveTitle: tr("移出队列", "Remove"),
-                    onDestructive: { player.removeFromQueue(at: idx) }
+                    onDestructive: { state.removeTrackFromQueue(at: idx) }
                 )
             }
             #endif
@@ -1186,19 +1198,10 @@ func trackContextMenuItems(
         Task { await state.toggleFavorite(track) }
     })
     if track.kind != "radio" {
-        if state.playlists.isEmpty {
-            items.append(MuzikoContextItem(title: tr("加入歌单", "Playlist"), symbol: "text.badge.plus", action: onShowAddToPlaylist))
-        } else {
-            var plItems = state.playlists.map { pl in
-                MuzikoContextItem(title: pl.name) { Task { await state.addToPlaylist(playlistID: pl.id, track: track) } }
-            }
-            plItems.append(.divider())
-            plItems.append(MuzikoContextItem(title: tr("新建歌单", "New Playlist"), symbol: "plus", action: onShowAddToPlaylist))
-            items.append(MuzikoContextItem(title: tr("加入歌单", "Playlist"), symbol: "text.badge.plus", children: plItems))
-        }
+        items.append(MuzikoContextItem(title: tr("加入歌单", "Playlist"), symbol: "text.badge.plus", action: onShowAddToPlaylist))
     }
     if state.features.canWriteLibrary && track.isDownloadable {
-        items.append(MuzikoContextItem(title: tr("下载歌曲", "Download"), symbol: "arrow.down.to.line") {
+        items.append(MuzikoContextItem(title: track.kind == "podcast" ? tr("下载单集", "Download") : tr("下载歌曲", "Download"), symbol: "arrow.down.to.line") {
             state.enqueueDownloads([track])
         })
     }
@@ -1508,7 +1511,9 @@ struct TrackInfoSheet: View {
         .background(pal.card)
         #else
         .background(pal.card.ignoresSafeArea())
+        #if os(iOS)
         .presentationDragIndicator(.visible)
+        #endif
         #endif
         .task(id: track.key) {
             guard isProxied, track.kind == "online", !track.source.isEmpty, !track.rid.isEmpty, resolvedOriginURL.isEmpty else { return }
@@ -1526,12 +1531,7 @@ struct TrackInfoSheet: View {
     }
 
     private func copyText(_ text: String) {
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        #elseif os(iOS)
-        UIPasteboard.general.string = text
-        #endif
+        copyToClipboard(text)
         onCopy()
     }
 }

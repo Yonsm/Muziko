@@ -126,12 +126,15 @@ public struct ContentView: View {
         .alert(tr("确认下载", "Confirm Download"), isPresented: $state.showBatchDownloadConfirm) {
             Button(tr("继续下载", "Download")) {
                 let pending = state.pendingBatchDownloadTracks
+                let dir = state.pendingBatchDownloadDir
                 state.pendingBatchDownloadTracks = []
+                state.pendingBatchDownloadDir = ""
                 state.pendingBatchDownloadSkipped = 0
-                state.enqueueDownloads(pending, confirmed: true)
+                state.enqueueDownloads(pending, dir: dir, confirmed: true)
             }
             Button(tr("取消", "Cancel"), role: .cancel) {
                 state.pendingBatchDownloadTracks = []
+                state.pendingBatchDownloadDir = ""
                 state.pendingBatchDownloadSkipped = 0
             }
         } message: {
@@ -195,6 +198,10 @@ public struct ContentView: View {
         }
         .onValueChange(of: state.openNowPlayingTick) { _ in
             nowPlayingInitialPanel = 0
+            showNowPlaying = true
+        }
+        .onValueChange(of: state.openNowPlayingQueueTick) { _ in
+            nowPlayingInitialPanel = 1
             showNowPlaying = true
         }
         .onValueChange(of: activeTabs) { tabs in
@@ -616,7 +623,7 @@ private struct OnlineMusicView: View {
                     Button {
                         onOpenVIP()
                     } label: {
-                        Label(tr("会员", "VIP"), systemImage: hasVIP ? "crown.fill" : "crown")
+                        Label(tr("平台账号", "Accounts"), systemImage: "person.crop.circle")
                             .foregroundStyle(hasVIP ? pal.accent : pal.text)
                     }
                     .tint(hasVIP ? pal.accent : nil)
@@ -696,10 +703,11 @@ private struct LocalLibraryView: View {
                 if !state.localDirs.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            dirChip(tr("全部 (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))", "All (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))"), value: "")
+                            let allTotal = state.localDirCounts[""] ?? (state.localTotal > 0 ? state.localTotal : state.localTracks.count)
+                            dirChip(tr("全部 (\(allTotal))", "All (\(allTotal))"), value: "")
                             ForEach(state.localDirs, id: \.self) { dir in
-                                let cnt = state.localDirCounts[dir]
-                                dirChip(cnt.map { "\(dir) (\($0))" } ?? dir, value: dir)
+                                let name = dir == "." ? MuzikoTab.library.title : dir
+                                dirChip(state.localDirCounts[dir].map { "\(name) (\($0))" } ?? name, value: dir)
                             }
                         }
                         .padding(.horizontal, 16)
@@ -728,7 +736,7 @@ private struct LocalLibraryView: View {
                 } else if state.localTracks.isEmpty {
                     VStack(spacing: 14) {
                         EmptyStateView(
-                            icon: state.localScanning ? "hourglass" : "folder.badge.music.note",
+                            icon: state.localScanning ? "hourglass" : "music.note.list",
                             title: state.localScanning ? tr("正在扫描曲库...", "Scanning library...") : (state.features.isRemote ? tr("远程曲库暂无音频", "No tracks in remote library") : tr("暂无本地音频", "No local audio")),
                             subtitle: state.features.isRemote ? tr("当前已连接远程服务", "Connected to remote server") : tr("当前目录：\(state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir)", "Folder: \(state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir)"),
                             pal: pal
@@ -977,7 +985,7 @@ private struct PodcastView: View {
             .padding(.vertical, 12)
         }
         .background(pal.bg.ignoresSafeArea())
-        .searchable(text: $discoverQuery, prompt: tr("播客或网址", "Podcast or URL"))
+        .searchable(text: $discoverQuery, prompt: tr("播客或链接", "Podcast or link"))
         .onSubmit(of: .search) {
             let raw = discoverQuery
             guard !raw.isEmpty else { return }
@@ -1318,7 +1326,7 @@ private struct RadioView: View {
             .padding(.vertical, 12)
         }
         .background(pal.bg.ignoresSafeArea())
-        .searchable(text: $query, prompt: tr("电台或网址", "Radio or URL"))
+        .searchable(text: $query, prompt: tr("电台或链接", "Radio or link"))
         .onSubmit(of: .search) {
             let raw = query
             guard !raw.isEmpty else { return }
@@ -1505,11 +1513,12 @@ struct MuzikoToastOverlay: View {
                         .padding(.horizontal, topPadding == 0 ? 0 : 16)
                         .padding(.top, resolvedTopPadding)
                         .fixedSize(horizontal: false, vertical: true)
+                        .onTapGesture { if !state.libraryPushing { state.toastMessage = nil } }
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: state.toastMessage)
-            .allowsHitTesting(false)
+            .allowsHitTesting(state.toastMessage != nil && !state.libraryPushing)
             .onAppear {
                 if inSheet && !state.toastHostStack.contains(hostID) {
                     state.toastHostStack.append(hostID)

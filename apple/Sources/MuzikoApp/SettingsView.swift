@@ -1,6 +1,8 @@
 import SwiftUI
 import MuzikoCore
-#if os(iOS)
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
 import UIKit
 #endif
 
@@ -23,6 +25,9 @@ public struct SettingsView: View {
     @State private var showSwitchCoreSheet: Bool = false
     @State private var showClearDataConfirm: Bool = false
     @State private var showImportConfirm: Bool = false
+    @State private var showExportConfirm: Bool = false
+    @State private var showSourcesSheet: Bool = false
+    @State private var sourcesEditMode: Bool = false
 
     private let onClose: (() -> Void)?
     private let onExportData: (() -> Void)?
@@ -151,6 +156,10 @@ public struct SettingsView: View {
             )
             .environmentObject(state)
         }
+        .sheet(isPresented: $showSourcesSheet) {
+            SourcesManageSheet(editMode: $sourcesEditMode) { showSourcesSheet = false }
+                .environmentObject(state)
+        }
         .alert(tr("清除数据", "Clear Data"), isPresented: $showClearDataConfirm) {
             Button(tr("清空", "Clear"), role: .destructive) {
                 Task { await state.clearAllPersonalData() }
@@ -160,12 +169,16 @@ public struct SettingsView: View {
             Text(tr("将清空本机的全部收藏、播放历史、自建歌单、播放进度与设置（不影响会员凭据与本地曲库文件）。是否继续？", "This will clear all local favorites, history, playlists, progress, and settings (VIP credentials and local audio files are kept). Continue?"))
         }
         .alert(tr("导入数据", "Import Data"), isPresented: $showImportConfirm) {
-            Button(tr("选择备份文件", "Choose Backup")) {
-                onImportData?()
-            }
+            Button(tr("选择备份文件", "Choose Backup")) { onImportData?() }
             Button(tr("取消", "Cancel"), role: .cancel) {}
         } message: {
-            Text(tr("导入将覆盖本机当前的收藏、历史、自建歌单、播放进度与设置（不影响会员凭据）。是否继续？", "Importing will overwrite local favorites, history, playlists, progress, and settings (VIP credentials are kept). Continue?"))
+            Text(tr("导入将覆盖本机当前的收藏、历史、自建歌单、播放进度与设置，并导入其中的会员登录凭据（如有）。是否继续？", "Importing will overwrite local data and import VIP login credentials if present. Continue?"))
+        }
+        .alert(tr("导出数据", "Export Data"), isPresented: $showExportConfirm) {
+            Button(tr("导出", "Export")) { onExportData?() }
+            Button(tr("取消", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(tr("备份将包含收藏、歌单、历史、设置与会员登录凭据（含登录凭据，请勿分享给他人）。是否继续？", "Export includes VIP login credentials (do not share). Continue?"))
         }
     }
 
@@ -183,14 +196,43 @@ public struct SettingsView: View {
                 }
                 kvRow(tr("用户数据", "User Data")) {
                     HStack(spacing: 6) {
-                        settingActionPill(tr("清除", "Clear"), destructive: true) {
-                            showClearDataConfirm = true
-                        }
-                        settingActionPill(tr("导入", "Import")) {
-                            showImportConfirm = true
-                        }
+                        settingActionPill(tr("清除", "Clear"), destructive: true) { showClearDataConfirm = true }
+                        settingActionPill(tr("导入", "Import")) { showImportConfirm = true }
                         settingActionPill(tr("导出", "Export")) {
-                            onExportData?()
+                            if !state.features.readOnly && state.vips.contains(where: \.loggedIn) { showExportConfirm = true } else { onExportData?() }
+                        }
+                    }
+                }
+                kvRow(tr("播放音质", "Quality")) {
+                    HStack(spacing: 2) {
+                        ForEach(AudioQuality.allCases) { q in
+                            let active = (player.audioQuality == q)
+                            Button {
+                                player.audioQuality = q
+                                state.showToast(tr("音质已切换：\(q.label)", "Quality: \(q.label)"))
+                            } label: {
+                                Text(q.label)
+                                    .font(.system(size: MuzikoBtnSize.sm.fontSize, weight: .medium))
+                                    .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 11)
+                                    .frame(height: MuzikoBtnSize.sm.height - 6)
+                                    .background(active ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            }
+                            .buttonStyle(.muzikoPlain)
+                        }
+                    }
+                    .padding(3)
+                    .frame(height: MuzikoBtnSize.sm.height)
+                    .background(pal.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(pal.line, lineWidth: 1))
+                }
+                if !state.features.readOnly {
+                    kvRow(tr("动态音源", "Sources")) {
+                        HStack(spacing: 6) {
+                            settingActionPill(tr("开关", "Switches")) { sourcesEditMode = false; showSourcesSheet = true }
+                            settingActionPill(tr("编辑", "Edit")) { sourcesEditMode = true; showSourcesSheet = true }
                         }
                     }
                 }
@@ -223,7 +265,7 @@ public struct SettingsView: View {
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(pal.text)
                         }
-                        settingActionPill(tr("切换", "Switch"), accent: true) {
+                        settingActionPill(tr("切换", "Switch")) {
                             showSwitchCoreSheet = true
                         }
                         .fixedSize(horizontal: true, vertical: false)
@@ -253,7 +295,7 @@ public struct SettingsView: View {
                             #else
                             let actionTitle = tr("导入", "Import")
                             #endif
-                            settingActionPill(actionTitle, accent: true, action: onPickMusicFolder)
+                            settingActionPill(actionTitle, action: onPickMusicFolder)
                                 .fixedSize(horizontal: true, vertical: false)
                         }
                     }
@@ -336,8 +378,8 @@ public struct SettingsView: View {
 
     // MARK: - Helpers
 
-    private func settingActionPill(_ title: String, destructive: Bool = false, accent: Bool = false, action: @escaping () -> Void) -> some View {
-        MuzikoBtn(title, pal: pal, variant: destructive ? .danger : .secondary, size: .sm, tinted: accent, action: action)
+    private func settingActionPill(_ title: String, destructive: Bool = false, action: @escaping () -> Void) -> some View {
+        MuzikoBtn(title, pal: pal, variant: destructive ? .danger : .secondary, size: .sm, action: action)
     }
 
 
@@ -602,5 +644,95 @@ struct SwitchRemoteCoreSheet: View {
                 onSuccess()
             }
         }
+    }
+}
+
+private struct SourcesManageSheet: View {
+    @EnvironmentObject private var state: AppState
+    @Environment(\.colorScheme) private var colorScheme
+    @Binding var editMode: Bool
+    let onClose: () -> Void
+    @State private var rows: [MuzikoClient.SourceRow] = []
+    @State private var jsonText = ""
+    @State private var tianshu = ""
+    @State private var errText: String? = nil
+    @State private var isSaving = false
+    private var pal: WebPalette { state.palette(for: colorScheme) }
+    private func load() {
+        Task {
+            do { let r = try await state.manageSources(); rows = r.rows; jsonText = r.json; tianshu = r.tianshu }
+            catch { errText = error.localizedDescription }
+        }
+    }
+    private func save() {
+        guard !isSaving else { return }
+        isSaving = true; errText = nil
+        let off: String? = editMode ? nil : rows.filter { !$0.on }.map(\.id).joined(separator: ",")
+        Task {
+            defer { isSaving = false }
+            let raw = editMode ? (jsonText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "{}" : jsonText) : ""
+            do { _ = try await state.manageSources(off: off, raw: raw); onClose() }
+            catch { errText = error.localizedDescription }
+        }
+    }
+    var body: some View {
+        let offs = rows.filter { !$0.on }.map { $0.id + "." }
+        let visible = rows.indices.filter { i in !offs.contains { rows[i].id.hasPrefix($0) } }
+        VStack(alignment: .leading, spacing: 12) {
+            MuzikoModalHeader(title: tr("动态音源", "Sources"), pal: pal, onClose: onClose)
+            if let errText { Text(errText).font(.system(size: 12)).foregroundStyle(pal.danger) }
+            Group {
+                if editMode {
+                    #if os(tvOS)
+                    TextField("{}", text: $jsonText).textFieldStyle(.plain)
+                    #else
+                    TextEditor(text: $jsonText).font(.system(size: 12, design: .monospaced)).foregroundStyle(pal.text)
+                        .scrollContentBackground(.hidden).padding(6)
+                        .background(pal.bg, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(pal.line, lineWidth: 1))
+                    #endif
+                } else {
+                    ScrollView {
+                        if !visible.isEmpty {
+                            VStack(alignment: .leading, spacing: 0) {
+                                ForEach(Array(visible.enumerated()), id: \.element) { pos, idx in
+                                    if pos > 0 { Rectangle().fill(pal.line).frame(height: 0.75) }
+                                    HStack(spacing: 10) {
+                                        Text(rows[idx].label).font(.system(size: 13)).foregroundStyle(pal.text).lineLimit(1)
+                                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture { rows[idx].on.toggle() }
+                                        #if os(tvOS)
+                                        Toggle(rows[idx].label, isOn: $rows[idx].on)
+                                        #else
+                                        Toggle("", isOn: $rows[idx].on).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                                        #endif
+                                    }.padding(.vertical, 7)
+                                }
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 6)
+                            .background(pal.bg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
+                        }
+                    }
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            HStack(spacing: 8) {
+                #if !os(tvOS)
+                MuzikoBtn(tr("复制天书", "Copy Tianshu"), pal: pal, variant: .secondary, size: .sm) {
+                    copyToClipboard(tianshu.isEmpty ? "{}" : tianshu); state.showToast(tr("已复制", "Copied"))
+                }
+                #endif
+                Spacer()
+                MuzikoBtn(editMode ? tr("开关", "Switches") : tr("编辑", "Edit"), pal: pal, variant: .secondary, size: .sm) { editMode.toggle() }
+                MuzikoBtn(tr("保存", "Save"), pal: pal, variant: .primary, size: .sm, loading: isSaving, action: save)
+            }
+        }
+        .padding(18)
+        #if os(macOS)
+        .muzikoSheetFrame(idealWidth: 580, idealHeight: 560).background(pal.card)
+        #else
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(pal.card.ignoresSafeArea())
+        #endif
+        .preferredColorScheme(state.resolvedPreferredColorScheme).tint(pal.accent)
+        .onAppear(perform: load)
     }
 }
