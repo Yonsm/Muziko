@@ -103,16 +103,25 @@ func formatDownloadName(title, artist string, isPodcast bool, ext string) string
 	return base + ext
 }
 
-// CheckDownloaded 批量检测曲目是否已存在于目标曲库目录（跨目录时返回 false 以便硬链接复用）。
+// CheckDownloaded 批量检测曲目是否已存在于目标曲库目录（跨目录时检查目标硬链接文件，不存在则返回 false 以便复用）。
 func (s *Service) CheckDownloaded(items []DownloadRequest) []bool {
 	out := make([]bool, len(items))
 	if s.Library == nil || s.Cfg.MusicDir == "" {
 		return out
 	}
+	rootDir := s.Library.Root()
 	for i, req := range items {
 		if title, artist := downloadKey(req); title != "" {
-			if existing, ok := s.Library.FindTrack(title, artist); ok && sameRelDir(existing, cleanDownloadDir(req, artist)) {
-				out[i] = true
+			if existing, ok := s.Library.FindTrack(title, artist); ok {
+				relDir := cleanDownloadDir(req, artist)
+				if sameRelDir(existing, relDir) {
+					out[i] = true
+				} else if ext := filepath.Ext(existing); ext != "" {
+					dstPath := filepath.Join(rootDir, filepath.FromSlash(relDir), formatDownloadName(title, artist, req.Kind == "podcast", ext))
+					if _, err := os.Stat(dstPath); err == nil {
+						out[i] = true
+					}
+				}
 			}
 		}
 	}

@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -497,5 +498,58 @@ func TestR1Routes(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET %s 应返回 200，实际 %d: %s", p, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestStoreExportImportVIP(t *testing.T) {
+	mockCfg, err := source.Parse([]byte(`{"online":[{"en":"alpha","name":"甲源","login":{"url":"https://example.invalid/a","keys":["SID"]},"ops":{}}]}`))
+	if err != nil {
+		t.Fatalf("source.Parse: %v", err)
+	}
+	srv := newTestHandler(t)
+	source.Apply(mockCfg, srv.svc.Providers, srv.svc.Radios, srv.svc.Podcasts, nil)
+	ctx := context.Background()
+	if _, err := srv.svc.SaveVIP(ctx, "alpha", "SID=exp_tok", "Tester"); err != nil {
+		t.Fatalf("SaveVIP: %v", err)
+	}
+	// 主权限 store_export 应附带 vip
+	rawExp, err := srv.svc.Invoke(ctx, "store_export", nil, service.InvokeOptions{})
+	if err != nil {
+		t.Fatalf("store_export: %v", err)
+	}
+	var expResp struct {
+		JSON string `json:"json"`
+	}
+	if err := json.Unmarshal(rawExp, &expResp); err != nil || !strings.Contains(expResp.JSON, "exp_tok") {
+		t.Fatalf("主权限 store_export 应包含 vip 凭据，实际: %s", string(rawExp))
+	}
+	// 只读权限 store_export 不应泄露 vip
+	rawRO, err := srv.svc.Invoke(ctx, "store_export", nil, service.InvokeOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatalf("store_export readonly: %v", err)
+	}
+	if strings.Contains(string(rawRO), "exp_tok") {
+		t.Fatalf("只读 store_export 不应包含 vip 凭据: %s", string(rawRO))
+	}
+	// 目标实例导入：只读不写入 vip；主权限写入 muziko.vip 且 muziko.json 不含 vip 键
+	dst := newTestHandler(t)
+	source.Apply(mockCfg, dst.svc.Providers, dst.svc.Radios, dst.svc.Podcasts, nil)
+	impArg, _ := json.Marshal(map[string]string{"json": expResp.JSON})
+	if _, err := dst.svc.Invoke(ctx, "store_import", impArg, service.InvokeOptions{ReadOnly: true}); err != nil {
+		t.Fatalf("store_import readonly: %v", err)
+	}
+	if len(service.LoadVIPs(dst.cfg.DataFile)) != 0 {
+		t.Fatalf("只读 store_import 不应写入 muziko.vip")
+	}
+	if _, err := dst.svc.Invoke(ctx, "store_import", impArg, service.InvokeOptions{}); err != nil {
+		t.Fatalf("store_import: %v", err)
+	}
+	loaded := service.LoadVIPs(dst.cfg.DataFile)
+	if loaded["alpha"].Cookie != "SID=exp_tok" || !dst.svc.Providers.HasVIPCookie("alpha") {
+		t.Fatalf("store_import 后应热生效并落盘 muziko.vip，实际: %+v", loaded)
+	}
+	diskJSON, err := os.ReadFile(dst.cfg.DataFile)
+	if err != nil || strings.Contains(string(diskJSON), "exp_tok") || strings.Contains(string(diskJSON), `"vip"`) {
+		t.Fatalf("muziko.json 磁盘文件不应包含 vip 字段: %s", string(diskJSON))
 	}
 }

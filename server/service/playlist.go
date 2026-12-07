@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -167,7 +166,7 @@ func trLang(lang, zh, en string) string {
 	return zh
 }
 
-func formatExportMsg(lang, label string, res source.ExportPlaylistResult) string {
+func formatExportMsg(lang, label string, res source.ExportPlaylistResult, dirDone, dirTotal int) string {
 	skip := ""
 	if res.Skipped > 0 {
 		names := res.SkippedTitles[:min(len(res.SkippedTitles), 3)]
@@ -176,18 +175,26 @@ func formatExportMsg(lang, label string, res source.ExportPlaylistResult) string
 			skip += trLang(lang, "（"+strings.Join(names, "、")+"）", " ("+strings.Join(names, ", ")+")")
 		}
 	}
-	if res.Synced == 0 {
+	if dirTotal == 0 && res.Synced == 0 {
 		if res.PlaylistID != "" {
 			return trLang(lang, fmt.Sprintf("%s歌单已是最新，无新增曲目%s", label, skip), fmt.Sprintf("%s playlist is up to date (0 new)%s", label, skip))
 		}
 		return trLang(lang, fmt.Sprintf("未在%s匹配到可推送曲目%s", label, skip), fmt.Sprintf("No matching tracks found on %s%s", label, skip))
 	}
+	scope := ""
+	if dirTotal > 0 {
+		if res.Remaining > 0 {
+			scope = trLang(lang, fmt.Sprintf("（%d/%d 个目录）", dirDone, dirTotal), fmt.Sprintf(" (%d/%d folders)", dirDone, dirTotal))
+		} else {
+			scope = trLang(lang, fmt.Sprintf("（%d 个目录）", dirDone), fmt.Sprintf(" (%d folders)", dirDone))
+		}
+	}
 	if res.Remaining > 0 {
 		return trLang(lang,
-			fmt.Sprintf("已推至%s：成功 %d 首，剩余 %d 首因平台限流暂停，请稍后重试%s", label, res.Synced, res.Remaining, skip),
-			fmt.Sprintf("Pushed to %s: %d synced, %d paused by rate limit — retry later%s", label, res.Synced, res.Remaining, skip))
+			fmt.Sprintf("已推至%s%s：成功 %d 首，剩余 %d 首因平台限流暂停，请稍后重试%s", label, scope, res.Synced, res.Remaining, skip),
+			fmt.Sprintf("Pushed to %s%s: %d synced, %d paused by rate limit — retry later%s", label, scope, res.Synced, res.Remaining, skip))
 	}
-	return trLang(lang, fmt.Sprintf("已推至%s：成功 %d 首%s", label, res.Synced, skip), fmt.Sprintf("Pushed to %s: %d synced%s", label, res.Synced, skip))
+	return trLang(lang, fmt.Sprintf("已推至%s%s：成功 %d 首%s", label, scope, res.Synced, skip), fmt.Sprintf("Pushed to %s%s: %d synced%s", label, scope, res.Synced, skip))
 }
 
 // ExportPlaylist 将本地歌单单向推送至目标在线平台，并清理该平台用户歌单缓存。
@@ -199,10 +206,12 @@ func (s *Service) ExportPlaylist(ctx context.Context, targetSource, name string,
 	if err != nil {
 		return source.ExportPlaylistResult{}, err
 	}
-	res.Message = formatExportMsg(lang, s.sourceLabel(targetSource, lang), res)
+	res.Message = formatExportMsg(lang, s.sourceLabel(targetSource, lang), res, 0, 0)
 	if s.Cache != nil {
-		s.Cache.DeletePrefix("pl:mine:")
-		s.Cache.DeletePrefix("pldetail:" + targetSource + ":" + res.PlaylistID + ":")
+		s.Cache.DeletePrefix("pl:mine:" + targetSource + ":")
+		if res.PlaylistID != "" {
+			s.Cache.DeletePrefix("pldetail:" + targetSource + ":" + res.PlaylistID + ":")
+		}
 	}
 	return res, nil
 }
@@ -212,7 +221,7 @@ func isPodcastDir(dir string) bool {
 	return d == "播客" || d == "podcasts" || strings.HasPrefix(d, "播客/") || strings.HasPrefix(d, "podcasts/")
 }
 
-// ExportLibraryDir 将本地曲库指定目录（含 "." 根目录）按目录名一键复刻到目标平台歌单。
+// ExportLibraryDir 将本地曲库指定目录（含 "*" 全部与 "." 根目录）按一/二级子目录复刻到目标平台歌单。
 func (s *Service) ExportLibraryDir(ctx context.Context, targetSource, dir, lang string) (source.ExportPlaylistResult, error) {
 	if s.Providers == nil || s.Library == nil {
 		return source.ExportPlaylistResult{}, source.ErrNotFound
@@ -225,25 +234,64 @@ func (s *Service) ExportLibraryDir(ctx context.Context, targetSource, dir, lang 
 		return source.ExportPlaylistResult{}, errors.New(trLang(lang, "播客目录不支持推送到音乐平台", "Podcast folders cannot be pushed to music platforms"))
 	}
 	allTracks, _, _, _, _, _ := s.LocalPage(0, 0, "", "", false)
-	var inputs []source.ExportTrackInput
+	groups := make(map[string][]source.ExportTrackInput)
+	var order []string
 	prefix := dir + "/"
 	for _, t := range allTracks {
 		d := path.Dir(t.File)
-		if (dir == "." && d == ".") || (dir != "." && (d == dir || strings.HasPrefix(d, prefix))) {
-			inputs = append(inputs, source.ExportTrackInput{Title: t.Title, Artist: t.Artist})
+		if isPodcastDir(d) || (dir != "*" && d != dir && (dir == "." || !strings.HasPrefix(d, prefix))) {
+			continue
 		}
+		if p := strings.SplitN(d, "/", 3); len(p) == 3 {
+			d = p[0] + "/" + p[1]
+		}
+		if _, ok := groups[d]; !ok {
+			order = append(order, d)
+		}
+		groups[d] = append(groups[d], source.ExportTrackInput{Title: t.Title, Artist: t.Artist})
 	}
-	if len(inputs) == 0 {
+	if len(order) == 0 {
 		return source.ExportPlaylistResult{}, errors.New(trLang(lang, "该目录暂无曲目", "folder is empty"))
 	}
-	plName := path.Base(dir)
-	if dir == "." {
-		plName = strings.TrimSpace(filepath.Base(strings.TrimRight(s.Library.Root(), `/\`)))
-		if plName == "" || plName == "." || plName == "/" {
-			plName = trLang(lang, "本地曲库", "Local Library")
+	plName := func(k string) string {
+		if k == "." {
+			return trLang(lang, "曲库", "Library")
+		}
+		return path.Base(k)
+	}
+	if len(order) == 1 {
+		return s.ExportPlaylist(ctx, targetSource, plName(order[0]), groups[order[0]], lang)
+	}
+	var total source.ExportPlaylistResult
+	done, stopErr := 0, error(nil)
+	for _, k := range order {
+		r, err := s.ExportPlaylist(ctx, targetSource, plName(k), groups[k], lang)
+		if err == nil {
+			done++
+			total.Synced, total.Skipped, total.Remaining = total.Synced+r.Synced, total.Skipped+r.Skipped, total.Remaining+r.Remaining
+			for _, st := range r.SkippedTitles {
+				if len(total.SkippedTitles) < 3 {
+					total.SkippedTitles = append(total.SkippedTitles, st)
+				}
+			}
+		} else if done == 0 {
+			return source.ExportPlaylistResult{}, err
+		} else {
+			stopErr = err
+		}
+		if err != nil || r.Remaining > 0 {
+			for _, rem := range order[done:] {
+				total.Remaining += len(groups[rem])
+			}
+			break
 		}
 	}
-	return s.ExportPlaylist(ctx, targetSource, plName, inputs, lang)
+	if stopErr != nil && !strings.Contains(stopErr.Error(), "风控") && !strings.Contains(stopErr.Error(), "频率") && !strings.Contains(stopErr.Error(), "限流") {
+		total.Message = trLang(lang, fmt.Sprintf("已完成 %d/%d 个歌单，因错误中断：%s", done, len(order), stopErr.Error()), fmt.Sprintf("Completed %d/%d playlists, stopped: %s", done, len(order), stopErr.Error()))
+		return total, nil
+	}
+	total.Message = formatExportMsg(lang, s.sourceLabel(targetSource, lang), total, done, len(order))
+	return total, nil
 }
 
 // ExportProgress 返回指定在线平台当前的歌单推送实时进度与本地化文案（非阻塞）。
@@ -256,6 +304,9 @@ func (s *Service) ExportProgress(targetSource, lang string) source.ExportProgres
 		return p
 	}
 	label, n := s.sourceLabel(targetSource, lang), ""
+	if p.Name != "" {
+		label += trLang(lang, "「"+p.Name+"」", " \""+p.Name+"\"")
+	}
 	if p.Total > 0 {
 		n = fmt.Sprintf(" %d/%d", p.Done, p.Total)
 	}

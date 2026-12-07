@@ -142,6 +142,7 @@ type PlaylistResolveSpec struct {
 // PlaylistSpec 描述在线音源的歌单广场、搜索、用户歌单、详情与克制写回规则。
 type PlaylistSpec struct {
 	Name     string               `json:"name,omitempty"`
+	Mine     string               `json:"mine,omitempty"`
 	ReadOnly bool                 `json:"readonly,omitempty"`
 	Map      map[string]string    `json:"map,omitempty"`
 	List     *OpSpec              `json:"list,omitempty"`
@@ -151,6 +152,11 @@ type PlaylistSpec struct {
 	Resolve  *PlaylistResolveSpec `json:"resolve,omitempty"`
 	Create   *OpSpec              `json:"create,omitempty"`
 	Add      *OpSpec              `json:"add,omitempty"`
+}
+
+func (p *PlaylistSpec) mineLabel(short string) string {
+	if p != nil { if s := strings.TrimSpace(p.Mine); s != "" { return s } }
+	return short + "歌单"
 }
 
 // BoardItem 描述静态榜单条目。
@@ -646,9 +652,9 @@ func InspectFlat(rawCfg, resolved *Config, lang string) []SourceRow {
 		if s.Login != nil { add(id+".login", "  └ "+tr("会员登录", "Member Login")) }
 		if pl := s.Ops.Playlists; pl != nil {
 			sn := s.Name; if en || sn == "" { sn = s.ID() }
-			plLbl := pl.Name; if en || plLbl == "" { plLbl = tr("平台歌单", "Playlists") }
+			plLbl := strings.TrimSpace(pl.Name); if en || plLbl == "" { plLbl = tr("平台歌单", "Playlists") }
 			if add(id+".playlists", "  └ "+plLbl) {
-				if pl.User != nil { add(id+".playlists.user", "    └ "+tr("我的-"+sn+"歌单", "Mine - "+sn)) }
+				if pl.User != nil { add(id+".playlists.user", "    └ "+tr("我的-"+pl.mineLabel(sn), "Mine - "+sn)) }
 				if pl.Create != nil || pl.Add != nil { add(id+".playlists.push", "    └ "+tr("推至"+sn, "Push to "+sn)) }
 			}
 		}

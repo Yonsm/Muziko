@@ -148,6 +148,7 @@ type Health struct {
 	CacheMaxMB      int                 `json:"cacheMaxMB"`
 	Providers       map[string]string   `json:"providers"`
 	Sources         []string            `json:"sources"`
+	Vips            []VIPStatus         `json:"vips,omitempty"`
 }
 
 // Health 汇总运行状态；version/buildTime 由调用方注入，lang 决定下发元数据的语言（"zh" / "en"）。
@@ -189,6 +190,10 @@ func (s *Service) Health(version, buildTime string, startedAt time.Time, lang st
 		h.OnlineSources = s.Providers.Names()
 		h.SourceMeta = s.Providers.SourceMetas(lang)
 		h.Providers = s.Providers.Errors()
+		h.Vips = s.VIPList()
+		for i := range h.Vips {
+			h.Vips[i].Cookie = ""
+		}
 	} else {
 		h.OnlineSources = []string{}
 		h.SourceMeta = []source.SourceMeta{}
@@ -1121,6 +1126,62 @@ func (s *Service) DeleteVIP(platform string) error {
 	}
 	s.vipMu.Unlock()
 	return saveErr
+}
+
+// ExportVIPs 返回已保存会员凭据的浅拷贝（用于随备份导出，不写入 muziko.json）。
+func (s *Service) ExportVIPs() map[string]VIP {
+	s.vipMu.Lock()
+	defer s.vipMu.Unlock()
+	out := make(map[string]VIP, len(s.vipMeta))
+	for k, v := range s.vipMeta {
+		if k != "" && v.Cookie != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// ImportVIPs 批量合并导入会员凭据，立即热更新在线源、清缓存并原子落盘 muziko.vip。
+func (s *Service) ImportVIPs(vips map[string]VIP) error {
+	if len(vips) == 0 {
+		return nil
+	}
+	now := time.Now().Unix()
+	var prepared []VIP
+	for k, v := range vips {
+		plat := cmp.Or(v.Platform, k)
+		v.Cookie = strings.TrimSpace(v.Cookie)
+		if plat == "" || v.Cookie == "" {
+			continue
+		}
+		if s.Providers != nil {
+			if v.Cookie = s.Providers.NormalizeCookie(plat, v.Cookie); v.Cookie == "" {
+				continue
+			}
+			s.Providers.SetVIPCookie(plat, v.Cookie)
+			if v.UserID > 0 {
+				s.Providers.SetVIPUserID(plat, strconv.FormatInt(v.UserID, 10))
+			}
+		}
+		v.Platform = plat
+		if v.UpdatedAt == 0 {
+			v.UpdatedAt = now
+		}
+		s.invalidateVIPCache(plat)
+		prepared = append(prepared, v)
+	}
+	if len(prepared) == 0 {
+		return nil
+	}
+	s.vipMu.Lock()
+	defer s.vipMu.Unlock()
+	if s.vipMeta == nil {
+		s.vipMeta = make(map[string]VIP)
+	}
+	for _, v := range prepared {
+		s.vipMeta[v.Platform] = v
+	}
+	return saveVIPFile(s.Cfg.DataFile, s.vipMeta)
 }
 
 // StartVIPQR 为支持声明式扫码的在线源创建扫码会话并返回二维码 PNG。

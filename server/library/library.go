@@ -609,23 +609,20 @@ func (s *Library) PageStatus(offset, limit int, match func(Track) bool, withDirs
 func directoryIndex(tracks []Track) func() ([]string, map[string]int) {
 	return sync.OnceValues(func() ([]string, map[string]int) {
 		counts := make(map[string]int)
+		var dirs []string
 		for _, t := range tracks {
 			d := path.Dir(t.File)
 			if d == "." {
 				counts["."]++
 			}
 			for dir := d; dir != "."; dir = path.Dir(dir) {
+				if counts[dir] == 0 {
+					dirs = append(dirs, dir)
+				}
 				counts[dir]++
 			}
 		}
-		dirs := make([]string, 0, len(counts))
-		for dir := range counts {
-			if dir != "." {
-				dirs = append(dirs, dir)
-			}
-		}
 		counts[""] = len(tracks)
-		slices.Sort(dirs)
 		return dirs, counts
 	})
 }

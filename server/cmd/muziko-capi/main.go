@@ -59,10 +59,12 @@ func main() {}
 // ---- 进程内直调（无 HTTP） ----
 
 type serviceHandle struct {
-	svc       *service.Service
-	cleanup   func()
-	started   time.Time
-	wg        sync.WaitGroup
+	svc         *service.Service
+	cleanup     func()
+	started     time.Time
+	closeCtx    context.Context
+	closeCancel context.CancelFunc
+	wg          sync.WaitGroup
 	closed    bool
 	proxyMu   sync.Mutex
 	proxySrv  *http.Server
@@ -267,7 +269,8 @@ func MuzikoOpenService(musicDirC *C.char) *C.char {
 	if err != nil {
 		return C.CString("ERR:" + err.Error())
 	}
-	h := &serviceHandle{svc: svc, cleanup: cleanup, started: time.Now(), remoteFile: remoteFile}
+	closeCtx, closeCancel := context.WithCancel(context.Background())
+	h := &serviceHandle{svc: svc, cleanup: cleanup, started: time.Now(), closeCtx: closeCtx, closeCancel: closeCancel, remoteFile: remoteFile}
 	if savedRemote.BaseURL != "" {
 		h.setRemote(savedRemote)
 	}
@@ -293,6 +296,7 @@ func MuzikoCloseService(idC *C.char) {
 	}
 	svcMu.Unlock()
 	if h != nil {
+		h.closeCancel()
 		h.cancelDownloads()
 		h.wg.Wait()
 		h.proxyMu.Lock()
@@ -413,7 +417,7 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 		return []byte(`{"ok":true}`), nil
 	}
 
-	parent, timeout := context.Background(), 12*time.Second
+	parent, timeout := h.closeCtx, 12*time.Second
 	if op == "download" {
 		parent, timeout = h.downloadParent(), 5*time.Minute
 	} else if op == "playlist_export" {

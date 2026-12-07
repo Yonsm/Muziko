@@ -227,7 +227,7 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 	case "playlists":
 		a, err := decodeInvokeArgs[struct {
 			Source, Q, Lang string
-			Mine            bool
+			Mine, Refresh   bool
 			Limit, Offset   int
 		}](raw)
 		if err != nil {
@@ -235,6 +235,9 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		}
 		if a.Mine && opts.ReadOnly {
 			return nil, ErrForbidden
+		}
+		if a.Refresh && a.Mine && s.Cache != nil {
+			s.Cache.DeletePrefix("pl:mine:" + a.Source + ":")
 		}
 		list, hasMore, err := s.Playlists(ctx, a.Source, a.Q, a.Mine, a.Limit, a.Offset)
 		if err != nil {
@@ -258,9 +261,17 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			}
 		}
 		if src == "_libdir" && id != "" {
-			localTracks, _, _, _, _, _ := s.LocalPage(0, 0, "", strings.Trim(id, "/"), false)
+			dir := strings.Trim(id, "/")
+			if dir == "*" {
+				dir = ""
+			}
+			localTracks, _, _, _, _, _ := s.LocalPage(0, 0, "", dir, false)
 			items := makeInvokeLocalTracks(localTracks)
-			pl := source.PlaylistSummary{ID: id, Source: "_libdir", Name: path.Base(id), Count: len(items)}.AsTrack(a.Lang)
+			name := path.Base(id)
+			if id == "*" {
+				name = trLang(a.Lang, "全部", "All")
+			}
+			pl := source.PlaylistSummary{ID: id, Source: "_libdir", Name: name, Count: len(items)}.AsTrack(a.Lang)
 			return json.Marshal(map[string]any{"playlist": pl, "tracks": items, "total": len(items), "hasMore": false})
 		}
 		pl, tracks, total, hasMore, err := s.PlaylistDetail(ctx, src, id, a.Limit, a.Offset)
@@ -378,7 +389,8 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		var topDirs []string
 		var outCounts map[string]int
 		if a.Dirs {
-			topDirs = make([]string, 0, len(allDirs))
+			topDirs = make([]string, 0, len(allDirs)+1)
+			var builtinDirs []string
 			outCounts = make(map[string]int, len(allDirs)+2)
 			if c, ok := dirCounts[""]; ok {
 				outCounts[""] = c
@@ -388,10 +400,19 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			}
 			for _, d := range allDirs {
 				if !strings.Contains(d, "/") {
-					topDirs = append(topDirs, d)
+					switch strings.ToLower(d) {
+					case "歌单", "榜单", "播客", "playlists", "charts", "podcasts":
+						builtinDirs = append(builtinDirs, d)
+					default:
+						topDirs = append(topDirs, d)
+					}
 					outCounts[d] = dirCounts[d]
 				}
 			}
+			if outCounts["."] > 0 && len(topDirs)+len(builtinDirs) > 0 {
+				topDirs = append(topDirs, ".")
+			}
+			topDirs = append(topDirs, builtinDirs...)
 		}
 		root := ""
 		if opts.RemoteMedia == nil && s.Library != nil {
@@ -695,6 +716,15 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(out)
 
 	case "store_export":
+		if !opts.ReadOnly {
+			if vips := s.ExportVIPs(); len(vips) > 0 {
+				snap := s.UserStore.Get()
+				snap["vip"] = vips
+				if b, err := json.MarshalIndent(snap, "", "  "); err == nil {
+					return json.Marshal(map[string]string{"json": string(b)})
+				}
+			}
+		}
 		data, err := s.UserStore.Export()
 		if err != nil {
 			return nil, err
@@ -709,9 +739,29 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			return nil, err
 		}
 		src := cmp.Or(a.JSON, string(raw))
+		var incoming map[string]json.RawMessage
+		var importedVIPs map[string]VIP
+		if json.Unmarshal([]byte(src), &incoming) == nil && incoming != nil {
+			if rawVIP, ok := incoming["vip"]; ok {
+				delete(incoming, "vip")
+				if !opts.ReadOnly {
+					if err := json.Unmarshal(rawVIP, &importedVIPs); err != nil {
+						return nil, fmt.Errorf("vip 凭据格式无效: %w", err)
+					}
+				}
+				if cleaned, err := json.Marshal(incoming); err == nil {
+					src = string(cleaned)
+				}
+			}
+		}
 		out, err := s.UserStore.Import(src)
 		if err != nil {
 			return nil, err
+		}
+		if len(importedVIPs) > 0 {
+			if err := s.ImportVIPs(importedVIPs); err != nil {
+				return nil, err
+			}
 		}
 		return json.Marshal(out)
 

@@ -124,6 +124,13 @@ func (p *OnlineProvider) Meta(lang string) SourceMeta {
 		HasUserPlaylists:  p.HasUserPlaylists(),
 		CanExportPlaylist: p.CanExportPlaylist(),
 	}
+	if m.HasUserPlaylists {
+		if lang == "en" {
+			m.PlaylistName = short
+		} else {
+			m.PlaylistName = p.src.Ops.Playlists.mineLabel(short)
+		}
+	}
 	if p.CanLogin() {
 		m.LoginMode = "cookie"
 		m.LoginURL = p.src.Login.URL
@@ -593,19 +600,12 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 			continue
 		}
 		if isHTTPURL(u) {
-			if hasCookie {
-				if isTrial && !isLocked {
-					p.RecordTokenResult(false, "VIP 曲目仅返回试听片段，令牌可能已失效或非会员")
-				} else if isVIPTrack && usedCookie {
-					p.RecordTokenResult(true, "")
-				}
+			if hasCookie && isVIPTrack && usedCookie && !isTrial {
+				p.RecordTokenResult(true, "")
 			}
 			p.setLastError("")
 			return u, nil
 		}
-	}
-	if hasCookie && (isVIPTrack || !hasMeta) && ctx.Err() == nil && (lastErr == nil || lastErr == ErrNoURL) {
-		p.RecordTokenResult(false, "曲目取链失败，令牌可能已失效或非会员")
 	}
 	if lastErr != nil {
 		p.setLastError(lastErr.Error())
@@ -846,6 +846,9 @@ func (p *OnlineProvider) Profile(ctx context.Context) (VIPInfo, error) {
 	info, err := p.ProfileWithCookie(ctx, p.getCookie())
 	if err == nil {
 		p.SetUserProfile(info.UserID, info.Nickname)
+		p.RecordTokenResult(true, "")
+	} else if err == ErrVIPRequired && p.HasCookie() {
+		p.RecordTokenResult(false, "登录态已失效，请重新登录")
 	}
 	return info, err
 }

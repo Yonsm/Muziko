@@ -717,13 +717,22 @@ func TestExportPlaylistAntiRiskAndDedup(t *testing.T) {
 			return resp(200, existTrackIDsJSON)
 		case "/song/detail":
 			songDetailCalls++
-			return resp(200, `{"code":200,"songs":[]}`)
+			ids := strings.Split(req.URL.Query().Get("ids"), ",")
+			var songs []string
+			for _, id := range ids {
+				if id == "120" {
+					songs = append(songs, `{"id":"120","name":"晴天","artist":"周杰伦"}`)
+				} else if id != "" {
+					songs = append(songs, fmt.Sprintf(`{"id":"%s","name":"Old-%s","artist":"A"}`, id, id))
+				}
+			}
+			return resp(200, `{"code":200,"songs":[`+strings.Join(songs, ",")+`]}`)
 		case "/search":
 			searchCalls++
 			q := req.URL.Query().Get("q")
 			switch {
 			case strings.Contains(q, "晴天"):
-				return resp(200, `{"code":200,"songs":[{"id":"120","name":"晴天","artist":"周杰伦"}]}`)
+				return resp(200, `{"code":200,"songs":[{"id":"999","name":"晴天","artist":"周杰伦"}]}`)
 			case strings.Contains(q, "七里香"):
 				return resp(200, `{"code":200,"songs":[{"id":"201","name":"七里香","artist":"周杰伦"}]}`)
 			case strings.Contains(q, "稻香"):
@@ -753,14 +762,14 @@ func TestExportPlaylistAntiRiskAndDedup(t *testing.T) {
 	})}
 
 	inputs := []ExportTrackInput{
-		{Title: "晴天", Artist: "周杰伦"},  // 匹配到 120，已在 120 首旧曲中，应被全量去重跳过
+		{Title: "晴天", Artist: "周杰伦"},  // 已在 120 首旧曲中（哪怕搜索会返回不同 ID 999），应在搜索前按歌名+歌手直接跳过
 		{Title: "七里香", Artist: "周杰伦"}, // 新曲 201
 		{Title: "稻香", Artist: "周杰伦"},  // 新曲 202
 		{Title: "七里香", Artist: "周杰伦"}, // 重复输入，应只搜索 1 次
 		{Title: "夜曲", Artist: "周杰伦"},  // 新曲 203（第二批）
 	}
 
-	// 场景 1：跳过他人同名歌单 + 全量 120 首去重 + 首批 403 自动退避重试成功
+	// 场景 1：跳过他人同名歌单 + 全量 120 首按歌名/ID去重 + 首批 403 自动退避重试成功
 	res, err := p.ExportPlaylist(context.Background(), "我的曲库", inputs)
 	if err != nil {
 		t.Fatalf("ExportPlaylist 失败: %v", err)
@@ -768,11 +777,11 @@ func TestExportPlaylistAntiRiskAndDedup(t *testing.T) {
 	if res.PlaylistID != "my_pl" || res.Synced != 3 || res.Remaining != 0 {
 		t.Fatalf("期望命中本人自建歌单 my_pl 并同步 3 首，实际: %+v", res)
 	}
-	if songDetailCalls != 0 {
-		t.Fatalf("两步歌单去重不应调用第二步 song/detail，实际调用 %d 次", songDetailCalls)
+	if songDetailCalls != 2 {
+		t.Fatalf("120 首两步歌单应分页拉取 2 次 song/detail 以获取歌名去重，实际调用 %d 次", songDetailCalls)
 	}
-	if searchCalls != 4 {
-		t.Fatalf("去重后应只搜索 4 首唯一曲目，实际搜索 %d 次", searchCalls)
+	if searchCalls != 3 {
+		t.Fatalf("已有曲目应在搜索前直接跳过，仅搜索 3 首新曲，实际搜索 %d 次", searchCalls)
 	}
 	if len(addedPIDs) != 2 || addedPIDs[0] != "my_pl" || addedChunks[0] != "201,202" || addedChunks[1] != "203" {
 		t.Fatalf("分批写入不符合预期: pids=%v chunks=%v", addedPIDs, addedChunks)
@@ -796,6 +805,9 @@ func TestExportPlaylistAntiRiskAndDedup(t *testing.T) {
 	var riskSearchCalls int
 	pRisk := NewOnlineProvider(src, nil, "MUSIC_U=tok")
 	pRisk.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/profile" || req.URL.Path == "/user/playlists" {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"code":200,"playlists":[]}`)), Header: make(http.Header)}, nil
+		}
 		riskSearchCalls++
 		return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader(`{"code":403,"message":"Cheating"}`)), Header: make(http.Header)}, nil
 	})}
@@ -845,5 +857,30 @@ func TestSourcesManage(t *testing.T) {
 	eff3 := ApplyDisabled(res3)
 	if len(eff3.Online) != 1 || eff3.Online[0].Ops.Playlists == nil || eff3.Online[0].Ops.Playlists.Create != nil || eff3.Online[0].Ops.Playlists.List == nil {
 		t.Fatalf("禁用 playlists.push 应仅置空 create/add 保留 list，实际: %+v", eff3.Online[0].Ops.Playlists)
+	}
+	lblCfg := &Config{Online: []OnlineSource{
+		{En: "WY", Name: "网易", Ops: struct {
+			Search    *OpSpec       `json:"search,omitempty"`
+			URL       *OpSpec       `json:"url,omitempty"`
+			Lyric     *OpSpec       `json:"lyric,omitempty"`
+			Pic       *OpSpec       `json:"pic,omitempty"`
+			Profile   *OpSpec       `json:"profile,omitempty"`
+			Boards    *BoardSpec    `json:"boards,omitempty"`
+			Playlists *PlaylistSpec `json:"playlists,omitempty"`
+		}{Playlists: &PlaylistSpec{Name: "网易云歌单", List: &OpSpec{URL: "https://a.invalid"}, User: &OpSpec{URL: "https://a.invalid/u"}}}},
+		{En: "BL", Name: "哔哩", Ops: struct {
+			Search    *OpSpec       `json:"search,omitempty"`
+			URL       *OpSpec       `json:"url,omitempty"`
+			Lyric     *OpSpec       `json:"lyric,omitempty"`
+			Pic       *OpSpec       `json:"pic,omitempty"`
+			Profile   *OpSpec       `json:"profile,omitempty"`
+			Boards    *BoardSpec    `json:"boards,omitempty"`
+			Playlists *PlaylistSpec `json:"playlists,omitempty"`
+		}{Playlists: &PlaylistSpec{Mine: "哔哩收藏", User: &OpSpec{URL: "https://b.invalid/u"}}}},
+	}}
+	byID := map[string]string{}
+	for _, r := range InspectFlat(lblCfg, lblCfg, "zh") { byID[r.ID] = r.Label }
+	if byID["online:WY.playlists"] != "  └ 网易云歌单" || byID["online:WY.playlists.user"] != "    └ 我的-网易歌单" || byID["online:BL.playlists.user"] != "    └ 我的-哔哩收藏" {
+		t.Fatalf("歌单开关标签未与 UI 对齐: %+v", byID)
 	}
 }

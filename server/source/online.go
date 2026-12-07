@@ -818,14 +818,13 @@ func (r *OnlineRegistry) IsPlaylistShortHost(host string) bool {
 	return false
 }
 
-// ExportPlaylist 将本地歌单曲目单向推送至指定在线平台。
-func (r *OnlineRegistry) ExportPlaylist(ctx context.Context, targetSource, name string, tracks []ExportTrackInput) (res ExportPlaylistResult, err error) {
-	err = r.withProvider(ctx, targetSource, func(p *OnlineProvider) error {
-		var e error
-		res, e = p.ExportPlaylist(ctx, name, tracks)
-		return e
-	})
-	return
+// ExportPlaylist 将本地歌单曲目单向推送至指定在线平台（内部已有单源串行 exportSem，不长占全局 r.sem）。
+func (r *OnlineRegistry) ExportPlaylist(ctx context.Context, targetSource, name string, tracks []ExportTrackInput) (ExportPlaylistResult, error) {
+	p, ok := r.Get(targetSource)
+	if !ok {
+		return ExportPlaylistResult{}, ErrNotFound
+	}
+	return p.ExportPlaylist(ctx, name, tracks)
 }
 
 // ExportProgress 返回指定在线平台当前的歌单推送实时进度（非阻塞）。
@@ -915,15 +914,17 @@ func rankMatchedTracks(seen map[string]Track, title, artist string, missTitle, p
 			s = partTitle
 		}
 		if targetArtist != "" {
-			na := normCompact(it.Artist)
-			if !strings.Contains(na, targetArtist) && !strings.Contains(targetArtist, na) {
+			na, ntFull := normCompact(it.Artist), normCompact(it.Title)
+			if !strings.Contains(na, targetArtist) && !strings.Contains(targetArtist, na) && !strings.Contains(ntFull, targetArtist) {
 				s += missArtist
 			}
 		}
 		s += verPenalty(it.Title + " " + it.Album)
 		cands = append(cands, scoredTrack{track: it, score: s})
 	}
-	sort.Slice(cands, func(i, j int) bool { return cands[i].score < cands[j].score })
+	sort.Slice(cands, func(i, j int) bool {
+		return cands[i].score < cands[j].score || (cands[i].score == cands[j].score && cands[i].track.RID < cands[j].track.RID)
+	})
 	return cands
 }
 
@@ -956,6 +957,7 @@ type SourceMeta struct {
 	HasPlaylists      bool     `json:"hasPlaylists,omitempty"`
 	HasUserPlaylists  bool     `json:"hasUserPlaylists,omitempty"`
 	CanExportPlaylist bool     `json:"canExportPlaylist,omitempty"`
+	PlaylistName      string   `json:"playlistName,omitempty"`
 }
 
 // BoardPagination 返回指定音源的官方榜单是否支持分页。
