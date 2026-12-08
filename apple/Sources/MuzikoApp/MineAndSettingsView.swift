@@ -713,7 +713,7 @@ public struct AppleVIPSheet: View {
             if canEditVip {
                 HStack(spacing: 6) {
                     vipActionPill(loggedIn ? tr("更新", "Update") : tr("登录", "Sign in")) {
-                        switchSubView(.manual(pf.id))
+                        if !loggedIn && pf.supportsQr { startQrLogin(for: pf) } else { switchSubView(.manual(pf.id)) }
                     }
                     if loggedIn {
                         MuzikoBtn(tr("退出", "Sign out"), pal: pal, variant: .danger, size: .sm) {
