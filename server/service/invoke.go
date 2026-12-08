@@ -459,6 +459,11 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		if s.Providers != nil {
 			active = s.Providers.VIPCapabilities()
 		}
+		if !opts.ReadOnly {
+			pCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+			s.VerifyVIPs(pCtx, 10*time.Minute)
+			cancel()
+		}
 		vips := s.VIPList()
 		if opts.ReadOnly {
 			for i := range vips {

@@ -225,10 +225,12 @@ func (r *OnlineRegistry) PollQRLogin(ctx context.Context, platform, sessionID st
 	case matchAnyValue(statusVal, poll.OK):
 		dropSession()
 		saveQRVars(sess.vars, poll.Save, data)
+		var afterErr error
 		for _, step := range poll.After {
 			sh := mergeHeaders(sess.vars, p.rootHeaders, p.src.Headers, step.Headers)
 			sd, _, sErr := qrDoRequest(ctx, sess, step.Method, step.URL, step.Query, step.Body, sh, step.Raw, step.Sign)
 			if sErr != nil {
+				afterErr = sErr
 				break
 			}
 			saveQRVars(sess.vars, step.Save, sd)
@@ -250,7 +252,11 @@ func (r *OnlineRegistry) PollQRLogin(ctx context.Context, platform, sessionID st
 		}
 		cookie := collectSessionCookie(p, sess, strings.Join(extra, "; "))
 		if cookie == "" {
-			return nil, errors.New("已确认登录但未获取到有效凭据，请切换其他登录方式")
+			reason := "已确认登录但未获取到有效凭据，请切换其他登录方式"
+			if afterErr != nil {
+				reason = fmt.Sprintf("登录后换取凭据失败（%v），请切换其他登录方式", afterErr)
+			}
+			return &QRPollResult{Status: "failed", Message: reason}, nil
 		}
 		return &QRPollResult{Status: "ok", Message: msg, Cookie: cookie}, nil
 	case matchAnyValue(statusVal, poll.Failed):

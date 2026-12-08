@@ -278,6 +278,10 @@ func (p *OnlineProvider) HasCookie() bool {
 	return p.cookie != ""
 }
 
+func (p *OnlineProvider) HasProfile() bool {
+	return p.src.Ops.Profile != nil
+}
+
 func (p *OnlineProvider) getCookie() string {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
@@ -600,8 +604,12 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 			continue
 		}
 		if isHTTPURL(u) {
-			if hasCookie && isVIPTrack && usedCookie && !isTrial {
-				p.RecordTokenResult(true, "")
+			if hasCookie && isVIPTrack && usedCookie {
+				if isTrial {
+					p.RecordTokenResult(false, "仅返回试听片段，登录态或会员可能已失效")
+				} else {
+					p.RecordTokenResult(true, "")
+				}
 			}
 			p.setLastError("")
 			return u, nil
@@ -613,6 +621,44 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 	}
 	p.setLastError(ErrNoURL.Error())
 	return "", ErrNoURL
+}
+
+func usesCookieSpec(cookieFlag bool, headers map[string]string) bool {
+	if cookieFlag {
+		return true
+	}
+	for _, v := range headers {
+		if strings.Contains(v, "{cookie") {
+			return true
+		}
+	}
+	return false
+}
+
+func isTrialHit(rule string, vars map[string]any, data any) bool {
+	if rule = strings.TrimSpace(rule); rule == "" {
+		return false
+	}
+	if strings.Contains(rule, "{") || strings.Contains(rule, "|") {
+		return EvalField(rule, vars, data) != ""
+	}
+	switch x := QueryPath(data, rule).(type) {
+	case nil:
+		return false
+	case bool:
+		return x
+	case float64:
+		return x != 0
+	case string:
+		s := strings.TrimSpace(x)
+		return s != "" && s != "0" && s != "false"
+	case map[string]any:
+		return len(x) > 0
+	case []any:
+		return len(x) > 0
+	default:
+		return true
+	}
 }
 
 func normalizeQualityKey(raw string) string {
@@ -653,7 +699,7 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 		u, err := p.execSteps(ctx, op.Steps, vars)
 		usedCookie := false
 		for _, st := range op.Steps {
-			if st.Cookie {
+			if usesCookieSpec(st.Cookie, st.Headers) {
 				usedCookie = true
 				break
 			}
@@ -668,8 +714,8 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 			picked = EvalField(op.Pick, vars, data)
 		}
 		if isHTTPURL(picked) {
-			isTrial := op.Trial != "" && EvalField(op.Trial, vars, data) != ""
-			return picked, isTrial, op.Cookie, nil
+			isTrial := isTrialHit(op.Trial, vars, data)
+			return picked, isTrial, usesCookieSpec(op.Cookie, op.Headers), nil
 		}
 	}
 	for _, fb := range op.Fallback {
@@ -684,7 +730,7 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 			picked = EvalField(fb.Pick, vars, fbData)
 		}
 		if isHTTPURL(picked) {
-			return picked, false, false, nil
+			return picked, false, usesCookieSpec(fb.Cookie || op.Cookie, fb.Headers), nil
 		}
 	}
 	if err != nil {

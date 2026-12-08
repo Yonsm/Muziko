@@ -884,3 +884,95 @@ func TestSourcesManage(t *testing.T) {
 		t.Fatalf("歌单开关标签未与 UI 对齐: %+v", byID)
 	}
 }
+
+func TestKuwoSecretPipe(t *testing.T) {
+	cases := []struct {
+		t        string
+		d        int64
+		expected string
+	}{
+		{"jbikFazGJzBjt2bhSJGMxGfkM5zNYcis", 0x04eb9a8e, "4932e2c95746126c945fe2fb3f88d3455b85b69a4fbdfa6c44b501d7dfe50cff04eb9a8e"},
+		{"G8B3aXZbcpANpQcciKB7zpXxK268TbTA", 0x03377e61, "6468c991707f3249bd55e1df3bebd24e6184b3e04d8ac47f42b24da1d2e431cd03377e61"},
+	}
+	for _, tc := range cases {
+		if got := kuwoSecretWithRand(tc.t, defaultKuwoSecretKey, tc.d); got != tc.expected {
+			t.Fatalf("kuwoSecretWithRand(%q) = %q，期望 %q", tc.t, got, tc.expected)
+		}
+	}
+	vars := map[string]any{"cookie": defaultKuwoSecretKey + "=jbikFazGJzBjt2bhSJGMxGfkM5zNYcis"}
+	got := ExpandTemplate("{cookie:"+defaultKuwoSecretKey+"|kwsecret}", vars, nil)
+	if len(got) != len("jbikFazGJzBjt2bhSJGMxGfkM5zNYcis")*2+8 {
+		t.Fatalf("kwsecret 管道输出长度异常: len=%d got=%q", len(got), got)
+	}
+	if empty := ExpandTemplate("{cookie:"+defaultKuwoSecretKey+"|kwsecret}", map[string]any{"cookie": ""}, nil); empty != "" {
+		t.Fatalf("空 Cookie 时 kwsecret 应返回空串，实际 %q", empty)
+	}
+}
+
+func TestVIPTokenStateTrialAndStepsCookie(t *testing.T) {
+	// 1. VIP 曲目返回试听片段时应标 invalid，返回完整直链时标 valid
+	src := OnlineSource{
+		En:    "MOCK",
+		Name:  "测试",
+		Login: &LoginSpec{Keys: []string{"SID"}},
+	}
+	src.Ops.Search = &OpSpec{Tiers: map[string]string{"1": "VIP"}}
+	src.Ops.URL = &OpSpec{
+		URL:    "https://mock.invalid/url?id={rid}",
+		Cookie: true,
+		Pick:   "url",
+		Trial:  "trial",
+	}
+	p := NewOnlineProvider(src, nil, "SID=ok")
+	p.rememberTrack("v1", Track{RID: "v1", Title: "VIP曲", VIPTag: "VIP"}, nil)
+	trialMode := true
+	p.cli = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		body := `{"url":"https://cdn.invalid/full.mp3"}`
+		if trialMode {
+			body = `{"url":"https://cdn.invalid/trial.mp3","trial":{"start":0,"end":30}}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+	if _, err := p.URL(context.Background(), "v1", ""); err != nil {
+		t.Fatalf("URL(trial) 失败: %v", err)
+	}
+	if st := p.VIPStatus(); st.State != "invalid" {
+		t.Fatalf("VIP 曲目仅返回试听时应将 tokenState 标为 invalid，实际 %+v", st)
+	}
+	trialMode = false
+	if _, err := p.URL(context.Background(), "v1", ""); err != nil {
+		t.Fatalf("URL(full) 失败: %v", err)
+	}
+	if st := p.VIPStatus(); st.State != "valid" {
+		t.Fatalf("VIP 曲目拿到完整直链后应将 tokenState 标为 valid，实际 %+v", st)
+	}
+
+	// 2. steps 中通过 headers 显式传递 {cookie}（如哔哩）应正确识别 usedCookie=true
+	stepSrc := OnlineSource{
+		En:    "BTEST",
+		Name:  "步测",
+		Login: &LoginSpec{Keys: []string{"SESSDATA"}},
+	}
+	stepSrc.Ops.Search = &OpSpec{Tiers: map[string]string{"1": "VIP"}}
+	stepSrc.Ops.URL = &OpSpec{
+		Steps: []StepSpec{
+			{URL: "https://mock.invalid/step1?id={rid}", Save: map[string]string{"cid": "cid"}},
+			{URL: "https://mock.invalid/step2?cid={cid}", Headers: map[string]string{"Cookie": "{cookie}; extra=1"}, Pick: "url"},
+		},
+	}
+	ps := NewOnlineProvider(stepSrc, nil, "SESSDATA=s1")
+	ps.rememberTrack("b1", Track{RID: "b1", Title: "大会员", VIPTag: "VIP"}, nil)
+	ps.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := `{"cid":"99"}`
+		if strings.Contains(req.URL.Path, "step2") {
+			body = `{"url":"https://cdn.invalid/bili.m4a"}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+	if _, err := ps.URL(context.Background(), "b1", ""); err != nil {
+		t.Fatalf("steps URL 失败: %v", err)
+	}
+	if st := ps.VIPStatus(); st.State != "valid" {
+		t.Fatalf("steps 通过 headers 传 {cookie} 播通 VIP 后应标为 valid，实际 %+v", st)
+	}
+}

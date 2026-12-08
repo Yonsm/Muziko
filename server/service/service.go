@@ -75,6 +75,8 @@ type Service struct {
 	reloadMu       sync.Mutex
 	vipMu          sync.Mutex
 	vipMeta        map[string]VIP
+	vipProbing     map[string]chan struct{}
+	vipProbeFail   map[string]time.Time
 	prefetchMu     sync.Mutex
 	prefetchTimer  *time.Timer
 	prefetchCancel context.CancelFunc
@@ -125,12 +127,15 @@ func New(cfg config.Config, lib *library.Library, providers *source.OnlineRegist
 	if cfg.MaxClients > 0 {
 		budget = min(budget, max(1, cfg.MaxClients-1))
 	}
-	return &Service{
+	s := &Service{
 		Cfg: cfg, Library: lib, UserStore: store.New(cfg.DataFile),
 		Providers: providers, Radios: radios, Podcasts: podcasts,
 		Cache: NewByteLRU(int64(cfg.CacheMB) << 20), downloads: make(chan struct{}, budget),
-		vipMeta: LoadVIPs(cfg.DataFile),
+		vipMeta:    LoadVIPs(cfg.DataFile),
+		vipProbing: make(map[string]chan struct{}),
 	}
+	s.VerifyUntestedVIPsAsync()
+	return s
 }
 
 // Health 描述服务运行状态。
@@ -1067,6 +1072,121 @@ func (s *Service) VIPList() []VIPStatus {
 	return out
 }
 
+// VerifyUntestedVIPs 仅探活仍处于 untested 状态且支持 ops.profile 的已登录平台。
+func (s *Service) VerifyUntestedVIPs(ctx context.Context, platforms ...string) {
+	s.VerifyVIPs(ctx, 0, platforms...)
+}
+
+// VerifyVIPs 并发探活需校验的已登录平台（staleAfter > 0 时额外复检 invalid 与距上次校验超过该时长的平台；同平台单飞复用）。
+func (s *Service) VerifyVIPs(ctx context.Context, staleAfter time.Duration, platforms ...string) {
+	if s == nil || s.Providers == nil {
+		return
+	}
+	if len(platforms) == 0 {
+		platforms = s.Providers.VIPCapabilities()
+	}
+	var waitChs []chan struct{}
+	type probeJob struct {
+		plat       string
+		origCookie string
+		done       chan struct{}
+	}
+	var jobs []probeJob
+	now := time.Now()
+	s.vipMu.Lock()
+	if s.vipProbing == nil {
+		s.vipProbing = make(map[string]chan struct{})
+	}
+	for _, plat := range platforms {
+		if plat == "" || !s.Providers.HasVIPCookie(plat) || !s.Providers.HasVIPProfile(plat) {
+			continue
+		}
+		if ps, ok := s.Providers.VIPStatus(plat); ok {
+			age := now.Sub(time.Unix(ps.CheckedAt, 0))
+			need := ps.State == "untested" || (staleAfter > 0 && (ps.CheckedAt == 0 || age >= staleAfter || (ps.State == "invalid" && age >= 30*time.Second)))
+			if !need {
+				continue
+			}
+		}
+		if ch, busy := s.vipProbing[plat]; busy {
+			waitChs = append(waitChs, ch)
+			continue
+		}
+		if failAt, ok := s.vipProbeFail[plat]; ok && now.Sub(failAt) < time.Minute {
+			continue
+		}
+		ch := make(chan struct{})
+		s.vipProbing[plat] = ch
+		waitChs = append(waitChs, ch)
+		jobs = append(jobs, probeJob{plat: plat, origCookie: s.vipMeta[plat].Cookie, done: ch})
+	}
+	s.vipMu.Unlock()
+	for _, job := range jobs {
+		go func(j probeJob) {
+			defer func() {
+				s.vipMu.Lock()
+				delete(s.vipProbing, j.plat)
+				s.vipMu.Unlock()
+				close(j.done)
+			}()
+			pCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			info, err := s.Providers.ProbeVIP(pCtx, j.plat)
+			s.vipMu.Lock()
+			if err != nil {
+				if s.vipProbeFail == nil {
+					s.vipProbeFail = make(map[string]time.Time)
+				}
+				s.vipProbeFail[j.plat] = time.Now()
+				s.vipMu.Unlock()
+				return
+			}
+			delete(s.vipProbeFail, j.plat)
+			if meta, ok := s.vipMeta[j.plat]; ok && meta.Cookie == j.origCookie {
+				changed := false
+				setStr := func(dst *string, val string) {
+					if val != "" && *dst != val {
+						*dst, changed = val, true
+					}
+				}
+				setStr(&meta.Nickname, info.Nickname)
+				setStr(&meta.Avatar, info.Avatar)
+				setStr(&meta.VIPLabel, info.VIPLabel)
+				if info.VIPType != 0 && meta.VIPType != info.VIPType {
+					meta.VIPType, changed = info.VIPType, true
+				}
+				if uid, parseErr := strconv.ParseInt(info.UserID, 10, 64); parseErr == nil && uid > 0 && meta.UserID != uid {
+					meta.UserID, changed = uid, true
+				}
+				if changed {
+					s.vipMeta[j.plat] = meta
+					_ = saveVIPFile(s.Cfg.DataFile, s.vipMeta)
+				}
+			}
+			s.vipMu.Unlock()
+		}(job)
+	}
+	for _, ch := range waitChs {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// VerifyUntestedVIPsAsync 在后台异步探活未验证的平台账号，不阻塞启动或热重载。
+func (s *Service) VerifyUntestedVIPsAsync(platforms ...string) {
+	if s == nil || s.Providers == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		s.VerifyUntestedVIPs(ctx, platforms...)
+	}()
+}
+
 func (s *Service) invalidateVIPCache(platform string) {
 	if s.Cache == nil {
 		return
@@ -1182,15 +1302,20 @@ func (s *Service) ImportVIPs(vips map[string]VIP) error {
 	if len(prepared) == 0 {
 		return nil
 	}
+	plats := make([]string, 0, len(prepared))
 	s.vipMu.Lock()
-	defer s.vipMu.Unlock()
 	if s.vipMeta == nil {
 		s.vipMeta = make(map[string]VIP)
 	}
 	for _, v := range prepared {
 		s.vipMeta[v.Platform] = v
+		delete(s.vipProbeFail, v.Platform)
+		plats = append(plats, v.Platform)
 	}
-	return saveVIPFile(s.Cfg.DataFile, s.vipMeta)
+	err := saveVIPFile(s.Cfg.DataFile, s.vipMeta)
+	s.vipMu.Unlock()
+	s.VerifyUntestedVIPsAsync(plats...)
+	return err
 }
 
 // StartVIPQR 为支持声明式扫码的在线源创建扫码会话并返回二维码 PNG。
@@ -1212,7 +1337,7 @@ func (s *Service) PollVIPQR(ctx context.Context, platform, id string) (*source.Q
 	}
 	if res.Status == "ok" && res.Cookie != "" {
 		if _, err := s.SaveVIP(ctx, platform, res.Cookie, ""); err != nil {
-			return nil, err
+			return &source.QRPollResult{Status: "failed", Message: err.Error()}, nil
 		}
 	}
 	return res, nil
@@ -1233,6 +1358,7 @@ func (s *Service) saveApplySourcesLocked(dataDir string, raw []byte, srcCfg *sou
 		}
 	}
 	s.vipMu.Lock()
+	clear(s.vipProbeFail)
 	cookies, uids := make(map[string]string, len(s.vipMeta)), make(map[string]string, len(s.vipMeta))
 	for k, v := range s.vipMeta {
 		cookies[k] = v.Cookie
@@ -1242,6 +1368,7 @@ func (s *Service) saveApplySourcesLocked(dataDir string, raw []byte, srcCfg *sou
 	source.Apply(srcCfg, s.Providers, s.Radios, s.Podcasts, cookies)
 	for k, uid := range uids { s.Providers.SetVIPUserID(k, uid) }
 	if s.Cache != nil { s.Cache.DeletePrefix("") }
+	s.VerifyUntestedVIPsAsync()
 	return s.Health(config.Version, config.BuildTime, startedAt, lang), nil
 }
 

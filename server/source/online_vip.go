@@ -178,6 +178,21 @@ func (r *OnlineRegistry) HasVIPCookie(platform string) bool {
 	return ok && p.HasCookie()
 }
 
+// HasVIPProfile 返回指定音源是否配置了资料探活接口（ops.profile）。
+func (r *OnlineRegistry) HasVIPProfile(platform string) bool {
+	p, ok := r.Get(platform)
+	return ok && p.HasProfile()
+}
+
+// ProbeVIP 使用当前已生效 Cookie 探活指定音源并实时更新 tokenState。
+func (r *OnlineRegistry) ProbeVIP(ctx context.Context, platform string) (VIPInfo, error) {
+	p, ok := r.Get(platform)
+	if !ok {
+		return VIPInfo{}, ErrNotFound
+	}
+	return p.Profile(ctx)
+}
+
 // VIPCapabilities 返回支持会话 Cookie 的已注册音源列表。
 func (r *OnlineRegistry) VIPCapabilities() []string {
 	r.mu.RLock()
