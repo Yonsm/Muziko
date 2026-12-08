@@ -2191,6 +2191,8 @@
     { id: 'shuffle', label: tr('随机播放', 'Shuffle'), ico: 'shuffle' },
     { id: 'order', label: tr('顺序播放', 'Sequential'), ico: 'order' },
   ];
+  const SORT_MODES = ['', 'title', 'title_desc', 'artist', 'artist_desc'];
+  const sortLabel = (m) => ({ title: tr('标题升序', 'Title A-Z'), title_desc: tr('标题降序', 'Title Z-A'), artist: tr('歌手升序', 'Artist A-Z'), artist_desc: tr('歌手降序', 'Artist Z-A') }[m] || tr('默认排序', 'Default Sort'));
 
   const state = {
     sources: ['library'],
@@ -2257,6 +2259,7 @@
     offline: false,
     quality: localStorage.getItem('quality') || '320k',
     forceProxy: localStorage.getItem('proxy') === '1',
+    sort: SORT_MODES.includes(localStorage.getItem('sort')) ? localStorage.getItem('sort') : '',
     vips: [],
   };
 
@@ -2655,6 +2658,7 @@
     if (tabName === 'library') {
       if (dlState.running) void refreshLocal(beginLocalView(true), true);
       else if (!localView || (!localView.ready && !initialLocalRequest)) void ensureLocalView();
+      else if (localView.sort !== state.sort) void refreshLocal();
     }
     if (tabName === 'online') void ensureBoardsLoaded();
     if (tabName === 'radio') {
@@ -3372,7 +3376,7 @@
     if (tab === 'library') return (localView && localView.ready) ? localView.list.filter((t) => t.kind !== 'playlist') : [];
     if (tab === 'podcast') return [];
     if (tab === 'radio') return visibleRadioList();
-    if (tab === 'mine') return state.mineId === 'podcast' ? (filterMineList(podcastSubs()).length ? [] : filterMineList(podcastFavEpisodes())) : filterMineList(currentMineList());
+    if (tab === 'mine') return state.mineId === 'podcast' ? (filterMineList(podcastSubs()).length ? [] : sortList(filterMineList(podcastFavEpisodes()))) : sortList(filterMineList(currentMineList()));
     return [];
   }
   function firstVisiblePodcastFeed() {
@@ -3381,7 +3385,7 @@
       return feeds.length ? feeds[0] : null;
     }
     if (state.activeTab === 'mine' && state.mineId === 'podcast') {
-      const subs = filterMineList(podcastSubs());
+      const subs = sortList(filterMineList(podcastSubs()).filter((it) => it && it.url));
       return subs.length ? subs[0] : null;
     }
     return null;
@@ -3593,7 +3597,7 @@
   function beginLocalView() {
     clearTimeout(scanTimer);
     bindLoadMore('localLoadMoreWrap', 'btnLocalLoadMore', false);
-    return localView = { q: $('localFilter').value, dir: localDir, list: [], total: 0, shown: 0, ready: false };
+    return localView = { q: $('localFilter').value, dir: localDir, sort: state.sort, list: [], total: 0, shown: 0, ready: false };
   }
   function renderLocalPage(view, quiet) {
     const box = $('localList');
@@ -3620,12 +3624,13 @@
     bindLoadMore('localLoadMoreWrap', 'btnLocalLoadMore', end < view.total, async () => {
       const btn = $('btnLocalLoadMore');
       if (view !== localView || !btn || btn.disabled) return;
+      if (view.sort !== state.sort) return refreshLocal();
       btn.disabled = true;
       btn.textContent = tr('加载中...', 'Loading...');
       if (loadMoreObs.localLoadMoreWrap) { loadMoreObs.localLoadMoreWrap.disconnect(); delete loadMoreObs.localLoadMoreWrap; }
       try {
         if (end === view.list.length) {
-          const data = await rpc('library', { q: view.q, dir: view.dir, offset: end, limit: LOCAL_PAGE_SIZE });
+          const data = await rpc('library', { q: view.q, dir: view.dir, offset: end, limit: LOCAL_PAGE_SIZE, sort: state.sort });
           if (view !== localView) return;
           const more = localTracks(data);
           if (data.revision !== view.revision || !more.length) return refreshLocal();
@@ -3645,7 +3650,7 @@
     const all = !view.q && !view.dir;
     if (!view.ready && !quiet) setListLoading($('localList'));
     try {
-      const data = await rpc('library', { q: view.q, dir: view.dir, limit: LOCAL_PAGE_SIZE, dirs: all, lang: IS_ZH ? 'zh' : 'en' });
+      const data = await rpc('library', { q: view.q, dir: view.dir, limit: LOCAL_PAGE_SIZE, dirs: all, lang: IS_ZH ? 'zh' : 'en', sort: state.sort });
       if (view !== localView) return;
       if (data && data.health) {
         if (!applySourcesReload(data.health)) void refreshLocal();
@@ -3972,7 +3977,7 @@
     }
   }
   async function fetchOnlinePlaylist(args, signal) {
-    const data = await rpc('playlist', Object.assign({ limit: 100, offset: 0, lang: IS_ZH ? 'zh' : 'en' }, args), signal, getApiTimeoutMs());
+    const data = await rpc('playlist', Object.assign({ limit: 100, offset: 0, lang: IS_ZH ? 'zh' : 'en' }, args.source === '_libdir' && state.sort ? { sort: state.sort } : null, args), signal, getApiTimeoutMs());
     const raw = data.tracks || [];
     return { playlist: data.playlist || {}, tracks: raw.length && raw[0].file ? localTracks({ tracks: raw }) : boardItems(raw) };
   }
@@ -3992,7 +3997,7 @@
       playlistRequest = null;
       markPlaylistLoading();
       if (!tracks.length) { showToast(tr('该歌单暂无曲目', 'Playlist is empty')); return; }
-      playFromList(tracks, 0);
+      playFromList(pl.source === '_libdir' ? tracks : sortList(tracks), 0);
       state.queue._plKey = plKey;
       state.queue._localPlId = '';
       state.queue._title = pl.title || pl.name || '';
@@ -4006,7 +4011,7 @@
     }
   }
   function enterLocalPlaylist(pl, openQueue = true) {
-    const tracks = pl && Array.isArray(pl.items) ? pl.items : [];
+    const tracks = sortList(pl && Array.isArray(pl.items) ? pl.items : []);
     if (!tracks.length) { showToast(tr('歌单还是空的', 'Playlist is empty')); return; }
     const plKey = 'local:' + pl.id;
     if (state.queue._plKey === plKey && state.queue.length) {
@@ -4037,7 +4042,7 @@
       const { playlist, tracks } = await fetchOnlinePlaylist({ input });
       if (!tracks.length) { showToast(tr('未解析到可播放曲目', 'No playable tracks found'), true); return; }
       if ($('searchInput')) $('searchInput').value = '';
-      playFromList(tracks, 0);
+      playFromList(sortList(tracks), 0);
       if (playlist && playlist.source && playlist.rid) state.queue._plKey = playlist.source + ':' + playlist.rid;
       if (playlist && playlist.title) state.queue._title = playlist.title;
       openSheet('queue');
@@ -5207,6 +5212,16 @@
     return arr.filter((it) => it && ((it.title || it.name || '') + ' ' + (it.artist || it.creator || '') + ' ' + (it.album || '') + ' ' + (it.category || '')).toLowerCase().includes(q));
   };
 
+  const sortCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+  function sortList(list, mode = state.sort) {
+    if (!mode || !Array.isArray(list) || list.length < 2) return list;
+    const dir = mode.endsWith('_desc') ? -1 : 1;
+    const cmp = (a, b) => sortCollator.compare(String(a || ''), String(b || ''));
+    const name = (x) => (x && (x.title || x.name)) || '';
+    const art = (x) => (x && (x.artist || x.creator || x.title || x.name)) || '';
+    return list.slice().sort((a, b) => dir * (mode.startsWith('artist') ? (cmp(art(a), art(b)) || cmp(name(a), name(b))) : cmp(name(a), name(b))));
+  }
+
   function renderFavOrHist(skipTabs) {
     if (!skipTabs) renderMineTabs();
     const q = mineFilterTerm();
@@ -5217,7 +5232,7 @@
     const isCloudPl = typeof state.mineId === 'string' && state.mineId.startsWith('cloud:');
     const box = $('favList');
     if (isLocalPls) {
-      const pls = filterMineList(state.playlists.filter((p) => !isBuiltinPlaylist(p.id)));
+      const pls = sortList(filterMineList(state.playlists.filter((p) => !isBuiltinPlaylist(p.id))));
       if (!pls.length) {
         box.innerHTML = '<div class="empty">' + (q ? tr('没有匹配的歌单', 'No matching playlists') : tr('暂无自建歌单，点击右上角菜单「新建歌单」即可创建', 'No playlists yet — create one from the top-right menu')) + '</div>';
         return;
@@ -5236,7 +5251,7 @@
         return;
       }
       clearListLoading(box, true);
-      const pls = filterMineList(state.cloudPlaylists[src] || []);
+      const pls = sortList(filterMineList(state.cloudPlaylists[src] || []));
       if (!pls.length) {
         box.innerHTML = '<div class="empty">' + (q ? tr('没有匹配的歌单', 'No matching playlists') : tr('暂无云端歌单', 'No cloud playlists')) + '</div>';
         return;
@@ -5248,10 +5263,10 @@
       return;
     }
     const rawList = currentMineList();
-    const list = isPod ? filterMineList(podcastFavEpisodes()) : filterMineList(rawList);
+    const list = sortList(isPod ? filterMineList(podcastFavEpisodes()) : filterMineList(rawList));
     if (isPod) {
-      const subs = filterMineList(podcastSubs()).filter((it) => it && it.url);
-      const podEps = filterMineList(podcastFavEpisodes());
+      const subs = sortList(filterMineList(podcastSubs()).filter((it) => it && it.url));
+      const podEps = list;
       if (!subs.length && !podEps.length) {
         box.innerHTML = '<div class="empty">' + (q ? tr('没有匹配的曲目', 'No matching tracks') : tr('暂无播客收藏，订阅频道或收藏单集后会显示在这里', 'No podcasts yet — follow a show or favorite an episode')) + '</div>';
         return;
@@ -6261,7 +6276,7 @@
     const tab = state.activeTab, items = [], isCloud = tab === 'mine' && String(state.mineId).startsWith('cloud:');
     const playable = currentTabPlayableList().filter((t) => t && t.kind !== 'playlist' && t.kind !== 'podcast_feed' && t.kind !== 'radio');
     const dlSrc = tab === 'online' ? (state.onlineMode === 'search' ? state.search : state.boardTracks)
-      : (tab === 'mine' && !['radio', 'localpls'].includes(state.mineId) && !isCloud ? (state.mineId === 'podcast' ? filterMineList(podcastFavEpisodes()) : filterMineList(currentMineList())) : []);
+      : (tab === 'mine' && !['radio', 'localpls'].includes(state.mineId) && !isCloud ? sortList(state.mineId === 'podcast' ? filterMineList(podcastFavEpisodes()) : filterMineList(currentMineList())) : []);
     const curDir = localDir || '*', favItems = builtinPlaylistItems('fav'), hasAllLib = tab === 'library' && curDir === '*' && Math.max(libraryCount, localView ? localView.total : 0) > 0;
     const canPushLib = tab === 'library' && (playable.length || hasAllLib) && !isPodcastDir(curDir);
     const canPushFav = tab === 'mine' && state.mineId === 'fav' && favItems.some((t) => t && t.kind !== 'radio' && t.kind !== 'podcast');
@@ -6270,7 +6285,8 @@
     if (tab === 'library' && canDownloadTracks()) items.push(['rescan', tr('重新扫描', 'Rescan'), false, 'repeat']);
     if (tab === 'mine' && state.mineId === 'localpls') items.push(['newpl', tr('新建歌单', 'New Playlist'), false, 'playlist-add']);
     if (isCloud) items.push(['refcloud', tr('刷新歌单', 'Refresh'), false, 'repeat']);
-    if (tab === 'mine' && state.mineId === 'hist' && state.history.length) items.push(['clrhist', tr('清空历史', 'Clear History'), true, 'trash']);
+    if (tab === 'library' || tab === 'mine') items.push(['sort', sortLabel(state.sort), false, 'order']);
+    if (tab === 'mine' && state.mineId === 'hist' && state.history.length) items.push(null, ['clrhist', tr('清空历史', 'Clear History'), true, 'trash']);
     const expSrcs = !pushingPlatform && (canPushLib || canPushFav) ? exportablePlaylistSources() : [];
     if (expSrcs.length) { if (items.length) items.push(null); expSrcs.forEach((s) => items.push(['push:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push to ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
     if (items.length) items.push(null);
@@ -6283,6 +6299,13 @@
       }
       else if (act === 'dl') enqueueDownloads(dlSrc, tab === 'online' ? (state.onlineMode === 'board' && activeBoardObj() ? tr('榜单', 'Charts') + '/' + activeBoardObj().name : '') : (state.mineId === 'fav' ? tr('歌单', 'Playlists') + '/' + tr('音乐收藏', 'Favorites') : ''));
       else if (act === 'rescan') rescanLibrary();
+      else if (act === 'sort') {
+        state.sort = SORT_MODES[(SORT_MODES.indexOf(state.sort) + 1) % SORT_MODES.length];
+        state.queue._plKey = '';
+        try { saveLocalValue('sort', state.sort || undefined); } catch (_) {}
+        if (tab === 'library') void refreshLocal();
+        else if (tab === 'mine') renderFavOrHist(true);
+      }
       else if (act === 'newpl') openPlaylistModal('create');
       else if (act === 'refcloud') { const s = state.mineId.slice(6); delete state.cloudPlaylists[s]; void loadCloudPlaylists(s, true); }
       else if (act === 'clrhist' && window.confirm(tr('确定清空最近播放记录？此操作不可撤销。', 'Clear play history? This cannot be undone.'))) {
@@ -6555,6 +6578,7 @@
   // 另一个标签页改动本机数据时刷新内存快照，避免相互覆盖。
   const DATA_KEYS = [KEY_HIST, KEY_PLAYLISTS, KEY_PROGRESS];
   window.addEventListener('storage', (e) => {
+    if (e.key === 'sort' || e.key === null) { const s = localStorage.getItem('sort'), ns = SORT_MODES.includes(s) ? s : ''; if (ns !== state.sort) { state.sort = ns; state.queue._plKey = ''; if (state.activeTab === 'library') void refreshLocal(); else if (state.activeTab === 'mine') renderFavOrHist(true); } }
     if (e.key === KEY_INITED || e.key === null) {
       try {
         const q = JSON.parse(localStorage.getItem(KEY_QUEUE) || 'null');
@@ -6756,6 +6780,18 @@
     renderAllHighlights();
     showToast(tr('已随机打乱待播队列', 'Queue shuffled'));
   }
+  function sortQueue(mode) {
+    if (state.queue.length < 2) return;
+    const cur = currentTrack();
+    markQueueDirty();
+    state.queue = sortList(state.queue, mode);
+    state.queue._sort = mode;
+    state.current = cur ? state.queue.indexOf(cur) : -1;
+    saveQueueState(true);
+    renderQueue();
+    renderAllHighlights();
+    showToast(sortLabel(mode));
+  }
   if ($('btnQueueMore')) $('btnQueueMore').onclick = (e) => {
     e.stopPropagation();
     if (!state.queue.length) return;
@@ -6770,7 +6806,10 @@
     if (canDownloadTracks() && state.queue.some(isDownloadableItem)) items.push(['dl', tr('下载全部', 'Download All'), false, 'download']);
     if (items.length && (state.current >= 0 || state.queue.length >= 2)) items.push(null);
     if (state.current >= 0) items.push(['locate', tr('定位当前', 'Locate Track'), false, 'play']);
-    if (state.queue.length >= 2) items.push(['shuffle', tr('打乱队列', 'Shuffle Queue'), false, 'shuffle']);
+    if (state.queue.length >= 2) {
+      items.push(['shuffle', tr('打乱队列', 'Shuffle Queue'), false, 'shuffle']);
+      items.push(['sort', sortLabel(state.queue._sort || ''), false, 'order']);
+    }
     if (items.length) items.push(null);
     items.push(['clear', tr('清空队列', 'Clear Queue'), true, 'trash']);
     openRegionPopover(e.currentTarget, items, null, (act) => {
@@ -6780,6 +6819,7 @@
       else if (act === 'dl') enqueueDownloads(state.queue);
       else if (act === 'locate') locatePlayingInQueue();
       else if (act === 'shuffle') shuffleQueue();
+      else if (act === 'sort') { const qModes = SORT_MODES.slice(1); sortQueue(qModes[(qModes.indexOf(state.queue._sort) + 1) % qModes.length]); }
       else if (act === 'clear') clearQueue();
     });
   };
