@@ -195,6 +195,10 @@ namespace Muziko {
             else controller.toast_requested ("暂无可播放内容", false);
         }
 
+        public void play_random () {
+            if (feeds.length > 0) open_feed (feeds[Random.int_range (0, (int) feeds.length)], false);
+        }
+
         public void set_column_count (int cols) {
             int clamped = cols.clamp (1, 3);
             if (col_count == clamped) return;
