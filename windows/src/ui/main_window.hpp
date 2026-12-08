@@ -188,6 +188,7 @@ class MainWindow {
   std::map<std::string, int> local_dir_counts_;
   std::string active_playlist_key_;
   std::string active_queue_title_;
+  std::string queue_sort_mode_;
   std::string active_cloud_source_;
   std::map<std::string, std::vector<TrackItem>> cloud_playlists_;
   std::vector<std::string> enabled_podcast_sources_;

@@ -35,6 +35,7 @@ class UserStore {
   std::string radio_source;
   std::string podcast_country = "cn";
   std::string radio_country;
+  std::string sort;              // "" | "title" | "artist"
   bool force_proxy = false;
 
   // 用户数据
