@@ -203,10 +203,14 @@ public actor MuzikoClient {
         return msg
     }
 
-    public func exportPlaylist(targetSource: String, name: String = "", tracks: [TrackItem] = [], dir: String = "") async throws -> String {
+    public func exportPlaylist(targetSource: String, name: String = "", tracks: [TrackItem] = [], dir: String = "", fromSource: String = "", fromId: String = "") async throws -> String {
         var args: [String: Any] = ["source": targetSource, "lang": MuzikoL10n.langCode]
         if !dir.isEmpty {
             args["dir"] = dir
+        } else if !fromSource.isEmpty && !fromId.isEmpty {
+            args["fromSource"] = fromSource
+            args["fromId"] = fromId
+            args["name"] = name
         } else {
             let items: [[String: Any]] = tracks.filter { $0.kind != "podcast" && $0.kind != "radio" && !$0.title.isEmpty }.map {
                 ["source": $0.source, "rid": $0.rid, "title": $0.title, "artist": $0.artist]

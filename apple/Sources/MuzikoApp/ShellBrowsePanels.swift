@@ -637,16 +637,19 @@ extension MainShellView {
                 items.append(MuzikoContextItem(title: tr("存为歌单", "Save as Playlist"), symbol: "text.badge.plus") {
                     Task { await state.importOnlinePlaylistAsLocal(pl) }
                 })
+                let push = pushMenuItems(name: pl.title, fromSource: pl.source, fromId: pl.rid)
+                if !push.isEmpty { items.append(.divider()); items.append(contentsOf: push) }
             }
             return items
         })
     }
 
-    func pushMenuItems(dir: String = "", name: String? = nil, items: [TrackItem]? = nil) -> [MuzikoContextItem] {
-        state.exportablePlaylistSources.map { s in
+    func pushMenuItems(dir: String = "", name: String? = nil, items: [TrackItem]? = nil, fromSource: String = "", fromId: String = "") -> [MuzikoContextItem] {
+        guard !state.libraryPushing else { return [] }
+        return state.exportablePlaylistSources.filter { $0 != fromSource }.map { s in
             let sl = state.features.sourceShortName(s)
             return MuzikoContextItem(title: tr("推至\(sl)", "Push to \(sl)"), symbol: "arrow.up.forward.app") {
-                Task { await state.pushPlaylist(source: s, name: name, items: items, dir: dir) }
+                Task { await state.pushPlaylist(source: s, name: name, items: items, dir: dir, fromSource: fromSource, fromId: fromId) }
             }
         }
     }

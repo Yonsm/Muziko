@@ -194,11 +194,7 @@ struct WebStyleTrackRow: View {
 
     private func enqueueNext() {
         muzikoHaptic(.light)
-        switch player.enqueueNext(track) {
-        case .queuedEmpty: state.showToast(tr("已加入队列：\(track.title)", "Queued: \(track.title)"))
-        case .queuedNext: state.showToast(tr("下一首播放：\(track.title)", "Playing next: \(track.title)"))
-        case .alreadyPlaying: state.showToast(tr("当前正在播放：\(track.title)", "Already playing: \(track.title)"))
-        }
+        state.enqueueNext(track)
     }
 
     @ViewBuilder

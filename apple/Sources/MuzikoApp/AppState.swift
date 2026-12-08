@@ -1000,6 +1000,7 @@ public final class AppState: ObservableObject {
         do {
             try await client.deleteLocalTrack(file: rel)
             if let idx = player.queue.firstIndex(where: { $0.key == track.key }) {
+                activeQueueTitle = ""
                 player.removeFromQueue(at: idx)
             }
             localServerDirs = []
@@ -1086,15 +1087,7 @@ public final class AppState: ObservableObject {
         }
     }
 
-    public var suggestedQueuePlaylistName: String {
-        if !activeQueueTitle.isEmpty { return activeQueueTitle }
-        switch lastTab {
-        case "online": return onlineSearchMode ? lastOnlineQuery : (activeBoard?.name ?? "")
-        case "library": return (!selectedLocalDir.isEmpty && selectedLocalDir != ".") ? selectedLocalDir : ""
-        case "mine": return mineTab == "fav" ? tr("音乐收藏", "Favorites") : ""
-        default: return ""
-        }
-    }
+    public var suggestedQueuePlaylistName: String { activeQueueTitle }
 
     public static func isPodcastDir(_ dir: String) -> Bool {
         let seg = dir.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "/").first.map { $0.lowercased() } ?? ""
@@ -1144,7 +1137,7 @@ public final class AppState: ObservableObject {
         }
     }
 
-    public func pushPlaylist(source: String, name: String? = nil, items: [TrackItem]? = nil, dir: String = "") async {
+    public func pushPlaylist(source: String, name: String? = nil, items: [TrackItem]? = nil, dir: String = "", fromSource: String = "", fromId: String = "") async {
         guard !libraryPushing else { return }
         var tracks: [TrackItem] = []
         if dir.isEmpty, let items {
@@ -1167,7 +1160,7 @@ public final class AppState: ObservableObject {
         }
         defer { progressTask.cancel() }
         do {
-            let msg = try await client.exportPlaylist(targetSource: source, name: name ?? "", tracks: tracks, dir: dir)
+            let msg = try await client.exportPlaylist(targetSource: source, name: name ?? "", tracks: tracks, dir: dir, fromSource: fromSource, fromId: fromId)
             progressTask.cancel()
             cloudPlaylists.removeValue(forKey: source)
             showToast(msg.isEmpty ? tr("已推至\(label)", "Pushed to \(label)") : msg, persist: true)
@@ -1180,6 +1173,7 @@ public final class AppState: ObservableObject {
     public func removeTrackFromQueue(at index: Int) {
         guard index >= 0 && index < player.queue.count else { return }
         let removed = player.queue[index]
+        activeQueueTitle = ""
         player.removeFromQueue(at: index)
         if !activeLocalPlaylistID.isEmpty {
             let pid = activeLocalPlaylistID
@@ -1612,7 +1606,16 @@ public final class AppState: ObservableObject {
         }
     }
 
+    public func enqueueNext(_ track: TrackItem) {
+        switch player.enqueueNext(track) {
+        case .queuedEmpty: activeQueueTitle = ""; showToast(tr("已加入队列：\(track.title)", "Queued: \(track.title)"))
+        case .queuedNext: activeQueueTitle = ""; showToast(tr("下一首播放：\(track.title)", "Playing next: \(track.title)"))
+        case .alreadyPlaying: showToast(tr("当前正在播放：\(track.title)", "Already playing: \(track.title)"))
+        }
+    }
+
     public func playInsertNext(_ track: TrackItem) {
+        activeQueueTitle = ""
         let resume = progressMap[track.key] ?? 0
         player.playInsertNext(track, resumeAt: resume > 3 ? resume : 0)
         if resume > 3 {

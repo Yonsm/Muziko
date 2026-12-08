@@ -185,7 +185,7 @@ public struct NowPlayingSheetView: View {
         }
         if !items.isEmpty { items.append(.divider()) }
         items.append(MuzikoContextItem(title: tr("清空队列", "Clear Queue"), symbol: "trash", isDestructive: true) {
-            player.clearQueue()
+            state.activeQueueTitle = ""; player.clearQueue()
             state.showToast(tr("已清空播放队列", "Queue cleared"))
         })
         return items
@@ -209,7 +209,7 @@ public struct NowPlayingSheetView: View {
             if selectedPanel == 1 && !player.queue.isEmpty {
                 #if os(tvOS)
                 MuzikoIconBtn("trash", pal: pal, size: muzikoNavSide, iconSize: muzikoNavIcon, bg: pal.subtleCircle) {
-                    player.clearQueue(); state.showToast(tr("已清空播放队列", "Queue cleared"))
+                    state.activeQueueTitle = ""; player.clearQueue(); state.showToast(tr("已清空播放队列", "Queue cleared"))
                 }
                 #else
                 MuzikoMenuButton(pal: pal, help: tr("队列操作", "Queue actions")) { queueMenuItems() }
