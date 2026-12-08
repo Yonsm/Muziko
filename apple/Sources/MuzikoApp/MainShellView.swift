@@ -6,17 +6,6 @@ import UniformTypeIdentifiers
 import AppKit
 #elseif os(iOS)
 import UIKit
-
-enum iOSFileImportMode {
-    case audio
-    case backup
-}
-
-private enum iOSPendingAboutAction {
-    case exportBackup
-    case importBackup
-    case importAudio
-}
 #endif
 
 
@@ -36,7 +25,6 @@ struct MainShellView: View {
     @Binding var nowPlayingInitialPanel: Int
 
     @State private var showAboutSheet: Bool = false
-    @State private var showVIPSheet: Bool = false
     @State var onlineQuery: String = ""
     @State var localQueryInput: String = ""
     @State var podcastQuery: String = ""
@@ -64,13 +52,10 @@ struct MainShellView: View {
     @State private var searchFocusSeq: Int = 0
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @State var fileImportMode: iOSFileImportMode = .audio
     @State var showFileImporter: Bool = false
     @State var isImportingAudio: Bool = false
     @State var audioImportTask: Task<Void, Never>? = nil
-    @State private var showBackupExporter: Bool = false
-    @State private var exportBackupDoc: MuzikoBackupDocument = MuzikoBackupDocument()
-    @State private var pendingAboutAction: iOSPendingAboutAction? = nil
+    @State private var pendingImportAudio: Bool = false
     #endif
 
 
@@ -272,53 +257,23 @@ struct MainShellView: View {
         #endif
         .sheet(isPresented: $showAboutSheet, onDismiss: {
             #if os(iOS)
-            guard let action = pendingAboutAction else { return }
-            pendingAboutAction = nil
-            switch action {
-            case .exportBackup:
-                exportBackupForiOS()
-            case .importBackup:
-                fileImportMode = .backup
-                showFileImporter = true
-            case .importAudio:
-                guard !isImportingAudio else { return }
-                fileImportMode = .audio
-                showFileImporter = true
-            }
+            guard pendingImportAudio else { return }
+            pendingImportAudio = false
+            guard !isImportingAudio else { return }
+            showFileImporter = true
             #endif
         }) {
             SettingsView(
                 onClose: { showAboutSheet = false },
-                onExportData: {
-                    #if os(macOS)
-                    exportBackupToPanel()
-                    #else
-                    pendingAboutAction = .exportBackup
-                    showAboutSheet = false
-                    #endif
-                },
-                onImportData: {
-                    #if os(macOS)
-                    importBackupFromPanel()
-                    #else
-                    pendingAboutAction = .importBackup
-                    showAboutSheet = false
-                    #endif
-                },
                 onPickMusicFolder: {
                     #if os(macOS)
                     pickMusicFolder()
                     #else
-                    pendingAboutAction = .importAudio
+                    pendingImportAudio = true
                     showAboutSheet = false
                     #endif
                 }
             )
-                .environmentObject(state)
-                .environmentObject(player)
-        }
-        .sheet(isPresented: $showVIPSheet) {
-            AppleVIPSheet(onClose: { showVIPSheet = false })
                 .environmentObject(state)
                 .environmentObject(player)
         }
@@ -383,72 +338,36 @@ struct MainShellView: View {
         #if os(iOS)
         .fileImporter(
             isPresented: $showFileImporter,
-            allowedContentTypes: fileImportMode == .audio ? iOSAudioImportService.allowedContentTypes : [.json],
-            allowsMultipleSelection: fileImportMode == .audio
-        ) { result in
-            switch fileImportMode {
-            case .audio:
-                switch result {
-                case .success(let urls):
-                    guard !urls.isEmpty else { return }
-                    let targetDir = EmbeddedCoreManager.shared.currentMusicDir.isEmpty
-                        ? EmbeddedCoreManager.defaultMusicDir()
-                        : EmbeddedCoreManager.shared.currentMusicDir
-                    selectedTab = .library
-                    isImportingAudio = true
-                    audioImportTask?.cancel()
-                    audioImportTask = Task {
-                        let summary = await iOSAudioImportService.importAudioFiles(urls, into: targetDir)
-                        await MainActor.run {
-                            isImportingAudio = false
-                            audioImportTask = nil
-                        }
-                        if summary.importedCount > 0 {
-                            await state.rescanLocal()
-                        }
-                        await MainActor.run {
-                            state.showToast(summary.toastMessage)
-                        }
-                    }
-                case .failure(let err):
-                    let nsErr = err as NSError
-                    if !(nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError) {
-                        state.showToast(tr("选择音频失败：\(err.localizedDescription)", "Failed to pick audio: \(err.localizedDescription)"), isError: true)
-                    }
-                }
-            case .backup:
-                switch result {
-                case .success(let urls):
-                    guard let url = urls.first else { return }
-                    Task {
-                        let scoped = url.startAccessingSecurityScopedResource()
-                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                        do {
-                            let data = try Data(contentsOf: url)
-                            await state.importBackupData(data)
-                        } catch {
-                            state.showToast(tr("读取备份失败：\(error.localizedDescription)", "Failed to read backup: \(error.localizedDescription)"), isError: true)
-                        }
-                    }
-                case .failure(let err):
-                    let nsErr = err as NSError
-                    if !(nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError) {
-                        state.showToast(tr("选择文件失败：\(err.localizedDescription)", "Failed to pick file: \(err.localizedDescription)"), isError: true)
-                    }
-                }
-            }
-        }
-        .fileExporter(
-            isPresented: $showBackupExporter,
-            document: exportBackupDoc,
-            contentType: .json,
-            defaultFilename: "muziko"
+            allowedContentTypes: iOSAudioImportService.allowedContentTypes,
+            allowsMultipleSelection: true
         ) { result in
             switch result {
-            case .success:
-                state.showToast(tr("已导出 muziko.json", "Exported muziko.json"))
+            case .success(let urls):
+                guard !urls.isEmpty else { return }
+                let targetDir = EmbeddedCoreManager.shared.currentMusicDir.isEmpty
+                    ? EmbeddedCoreManager.defaultMusicDir()
+                    : EmbeddedCoreManager.shared.currentMusicDir
+                selectedTab = .library
+                isImportingAudio = true
+                audioImportTask?.cancel()
+                audioImportTask = Task {
+                    let summary = await iOSAudioImportService.importAudioFiles(urls, into: targetDir)
+                    await MainActor.run {
+                        isImportingAudio = false
+                        audioImportTask = nil
+                    }
+                    if summary.importedCount > 0 {
+                        await state.rescanLocal()
+                    }
+                    await MainActor.run {
+                        state.showToast(summary.toastMessage)
+                    }
+                }
             case .failure(let err):
-                state.showToast(tr("导出失败：\(err.localizedDescription)", "Export failed: \(err.localizedDescription)"), isError: true)
+                let nsErr = err as NSError
+                if !(nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError) {
+                    state.showToast(tr("选择音频失败：\(err.localizedDescription)", "Failed to pick audio: \(err.localizedDescription)"), isError: true)
+                }
             }
         }
         #endif
@@ -714,11 +633,6 @@ struct MainShellView: View {
         }
 
         if !items.isEmpty { items.append(.divider()) }
-        if !state.features.vipSourceMetas.isEmpty {
-            items.append(MuzikoContextItem(title: tr("平台账号", "Accounts"), symbol: "person") {
-                showVIPSheet = true
-            })
-        }
         items.append(MuzikoContextItem(title: tr("偏好设置", "Settings"), symbol: "gearshape") {
             showAboutSheet = true
         })
@@ -735,7 +649,7 @@ struct MainShellView: View {
     }
 
     private var hasBlockingModal: Bool {
-        NSApp.keyWindow?.sheetParent != nil || showAboutSheet || showVIPSheet || showNewPlaylistAlert || renamePlaylistTarget != nil || deletePlaylistTarget != nil || deletingLocalTrack != nil || confirmClearHistory || addToPlaylistTrack != nil || trackInfoTarget != nil
+        NSApp.keyWindow?.sheetParent != nil || showAboutSheet || showNewPlaylistAlert || renamePlaylistTarget != nil || deletePlaylistTarget != nil || deletingLocalTrack != nil || confirmClearHistory || addToPlaylistTrack != nil || trackInfoTarget != nil
     }
 
     private func installKeyMonitor() {
@@ -1194,53 +1108,6 @@ struct MainShellView: View {
         }
         localQueryInput = ""
         Task { await state.updateLocalMusicDir(target) }
-    }
-
-    func exportBackupToPanel() {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "muziko.json"
-        panel.allowedContentTypes = [.json]
-        if panel.runModal() == .OK, let url = panel.url {
-            Task {
-                do {
-                    let data = try await state.exportBackupData()
-                    try data.write(to: url, options: .atomic)
-                    state.showToast(tr("已导出 muziko.json", "Exported muziko.json"))
-                } catch {
-                    state.showToast(tr("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)"), isError: true)
-                }
-            }
-        }
-    }
-
-    func importBackupFromPanel() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.json]
-        if panel.runModal() == .OK, let url = panel.url {
-            Task {
-                do {
-                    let data = try Data(contentsOf: url)
-                    await state.importBackupData(data)
-                } catch {
-                    state.showToast(tr("读取备份失败：\(error.localizedDescription)", "Failed to read backup: \(error.localizedDescription)"), isError: true)
-                }
-            }
-        }
-    }
-    #else
-    func exportBackupForiOS() {
-        Task {
-            do {
-                let data = try await state.exportBackupData()
-                exportBackupDoc = MuzikoBackupDocument(data: data)
-                showBackupExporter = true
-            } catch {
-                state.showToast(tr("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)"), isError: true)
-            }
-        }
     }
     #endif
 }

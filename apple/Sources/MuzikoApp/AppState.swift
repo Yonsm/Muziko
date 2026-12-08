@@ -802,7 +802,14 @@ public final class AppState: ObservableObject {
 
     @discardableResult
     public func applyRemoteServer(url: String) async -> String? {
-        let trimmed = url
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        let norm = { (s: String) -> String in
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if t.isEmpty { return "" }
+            return (t.contains("://") ? t : "http://" + t).lowercased()
+        }
+        let cur = features.isRemote ? norm(features.remoteURL) : ""
+        if norm(trimmed) == cur { return nil }
         beginSlowConnect()
         defer { endSlowConnect() }
         do {
@@ -1929,11 +1936,7 @@ public final class AppState: ObservableObject {
         }
     }
 
-    // MARK: - 个人数据备份导出 / 导入 / 清空
-
-    public func exportBackupData() async throws -> Data {
-        try await client.exportBackupData()
-    }
+    // MARK: - 个人数据清理与统一迁移
 
     private func syncFromUserStore(applyTab: Bool) async {
         syncStoreFavorites()
@@ -1963,15 +1966,47 @@ public final class AppState: ObservableObject {
         player.reloadPersistedState()
     }
 
-    public func importBackupData(_ rawData: Data) async {
-        do {
-            let summary = try await client.importBackupData(rawData)
+    public func transferExport(kind: String) async throws -> MuzikoClient.TransferExportResult {
+        try await client.transferExport(kind: kind)
+    }
+
+    public func transferImport(kind: String, text: String) async throws {
+        let res = try await client.transferImport(kind: kind, text: text)
+        await applyTransferImported(kind: res.kind, health: res.health, vips: res.vips)
+    }
+
+    public func transferStart(kind: String) async throws -> MuzikoClient.TransferStartResult {
+        try await client.transferStart(kind: kind)
+    }
+
+    public func transferPoll(id: String) async throws -> MuzikoClient.TransferPollResult {
+        try await client.transferPoll(id: id)
+    }
+
+    public func transferStop(id: String) async {
+        await client.transferStop(id: id)
+    }
+
+    public func applyTransferImported(kind: String, health: ServerFeatures? = nil, vips newVips: [VIPStatus]? = nil) async {
+        switch kind {
+        case "user":
             await syncFromUserStore(applyTab: true)
+            showToast(tr("已导入用户数据", "User data imported"))
+        case "vip":
+            if let newVips { vips = newVips } else { await refreshVips() }
             cloudPlaylists = [:]
-            await refreshVips()
-            showToast(summary)
-        } catch {
-            showToast(tr("导入失败：\(error.localizedDescription)", "Import failed: \(error.localizedDescription)"), isError: true)
+            refreshOnlineAfterVipChange()
+            showToast(tr("已导入平台账号", "Platform accounts imported"))
+        case "sources":
+            if let h = health {
+                let t = await applySourcesReload(h)
+                let r = t.isEmpty ? (isTabEnabled("online", in: h) ? "online" : "") : t
+                if !r.isEmpty { await ensureTabLoaded(r, force: true) }
+            } else {
+                showToast(tr("音源配置已更新", "Sources updated"))
+            }
+        default:
+            break
         }
     }
 

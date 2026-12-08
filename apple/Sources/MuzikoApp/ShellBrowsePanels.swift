@@ -222,7 +222,7 @@ extension MainShellView {
             #endif
 
             webSearchField(
-                placeholder: tr("歌曲、歌手或音源", "Song, artist, or source"),
+                placeholder: tr("歌曲、歌手或天书", "Song, artist, or Tianshu"),
                 text: $localQueryInput,
                 maxPopoverHeight: popMaxH,
                 onSubmit: {
@@ -268,7 +268,6 @@ extension MainShellView {
                             #else
                             if !isImportingAudio {
                                 MuzikoBtn(tr("导入音频", "Import Audio"), pal: pal, variant: .primary, size: .md) {
-                                    fileImportMode = .audio
                                     showFileImporter = true
                                 }
                             }

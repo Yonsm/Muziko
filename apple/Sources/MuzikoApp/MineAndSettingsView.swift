@@ -1,29 +1,9 @@
 import SwiftUI
 import MuzikoCore
-import UniformTypeIdentifiers
 #if os(iOS)
 import WebKit
 #elseif os(macOS)
 import AppKit
-#endif
-
-#if os(iOS) || os(macOS)
-struct MuzikoBackupDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-    var data: Data
-
-    init(data: Data = Data()) {
-        self.data = data
-    }
-
-    init(configuration: ReadConfiguration) throws {
-        self.data = configuration.file.regularFileContents ?? Data()
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
-    }
-}
 #endif
 
 #if os(tvOS)
@@ -355,17 +335,18 @@ public struct AppleVIPSheet: View {
             qrImageData = nil
             qrRefreshing = false
             switchSubView(.qr(meta.id))
+            qrStatusText = tr("正在获取二维码...", "Loading QR code...")
         } else {
             qrRefreshing = true
         }
         qrFailed = false
-        qrStatusText = tr("正在获取二维码...", "Loading QR code...")
         qrPollTask = Task {
             do {
                 let started = try await state.startVipQr(platform: meta.id)
                 if Task.isCancelled || subView != .qr(meta.id) { return }
                 qrImageData = started.imageData
                 qrRefreshing = false
+                if isRefresh { state.showToast(tr("二维码已刷新", "QR refreshed")) }
                 qrStatusText = tr("等待扫码…", "Waiting for scan…")
                 while !Task.isCancelled && subView == .qr(meta.id) {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -374,9 +355,9 @@ public struct AppleVIPSheet: View {
                     if Task.isCancelled || subView != .qr(meta.id) { return }
                     switch res.status {
                     case "scanned":
-                        qrStatusText = tr("已扫码，请在手机上确认登录", "Scanned — confirm on your phone")
+                        qrStatusText = tr("已扫码，请在其他设备上确认登录", "Scanned — confirm on your device")
                     case "expired":
-                        qrStatusText = tr("二维码已过期，请点击刷新二维码", "QR code expired — tap Refresh QR")
+                        qrStatusText = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh")
                         return
                     case "failed":
                         qrFailed = true
@@ -397,25 +378,6 @@ public struct AppleVIPSheet: View {
                 }
             }
         }
-    }
-
-    @ViewBuilder
-    private func qrImageView(_ data: Data) -> some View {
-        #if os(macOS)
-        if let img = NSImage(data: data) {
-            Image(nsImage: img)
-                .interpolation(.none)
-                .resizable()
-                .scaledToFit()
-        }
-        #else
-        if let img = UIImage(data: data) {
-            Image(uiImage: img)
-                .interpolation(.none)
-                .resizable()
-                .scaledToFit()
-        }
-        #endif
     }
 
     public var body: some View {
@@ -491,16 +453,16 @@ public struct AppleVIPSheet: View {
         .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 500, idealHeight: ceil(headerHeight + max(listHeight, 400)))
+        .muzikoSheetFrame(idealWidth: 500, idealHeight: max(460, ceil(headerHeight + max(listHeight, 390))))
         #endif
     }
 
     @ViewBuilder
     private func qrSubView(meta: SourceMeta) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             Group {
                 #if os(iOS)
-                Text(tr("请使用另一台手机的 \(meta.name) 相关 App 扫码登录", "Scan with the \(meta.name) app on another phone"))
+                Text(tr("请使用其他设备的 \(meta.name) 相关 App 扫码登录", "Scan with the \(meta.name) app on another device"))
                 #else
                 Text(tr("请使用 \(meta.name) 相关 App 扫描下方二维码并确认登录", "Scan the QR code with the \(meta.name) app and confirm"))
                 #endif
@@ -510,53 +472,21 @@ public struct AppleVIPSheet: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
 
-            GeometryReader { geo in
-                let cardSize = min(256, max(160, floor(min(geo.size.width, geo.size.height))))
-                let imgSize = cardSize - 24
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.white)
-                        .frame(width: cardSize, height: cardSize)
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
-                    if let data = qrImageData, !data.isEmpty {
-                        qrImageView(data)
-                            .frame(width: imgSize, height: imgSize)
-                            .opacity(qrRefreshing ? 0.35 : 1)
-                    } else {
-                        ProgressView()
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(minHeight: 160, maxHeight: 268)
-
-            if qrFailed {
-                Label(qrStatusText, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(pal.danger)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity)
-                    .background(pal.danger.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            } else {
-                Text(qrStatusText)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(pal.text2)
-                    .multilineTextAlignment(.center)
+            MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, pal: pal) {
+                startQrLogin(for: meta)
             }
 
             Spacer(minLength: 4)
 
-            HStack {
-                MuzikoBtn(tr("刷新二维码", "Refresh QR"), pal: pal, variant: .secondary, size: .md) {
-                    startQrLogin(for: meta)
-                }
+            #if os(tvOS)
+            MuzikoBtn(tr("刷新", "Refresh"), pal: pal, variant: .secondary, size: .md) {
+                startQrLogin(for: meta)
             }
-            .padding(.top, 4)
+            .padding(.top, 2)
+            #endif
         }
         .padding(.horizontal, 22)
-        .padding(.bottom, 20)
+        .padding(.bottom, 18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
@@ -726,11 +656,12 @@ public struct AppleVIPSheet: View {
     }
 
     private func authTabs(for meta: SourceMeta) -> [(title: String, target: SubView)] {
-        var items: [(String, SubView)] = [(tr("凭据", "Cookie"), .manual(meta.id))]
+        var items: [(String, SubView)] = []
+        if meta.supportsQr { items.append((tr("扫码", "Scan"), .qr(meta.id))) }
         #if os(iOS)
         if meta.supportsWebLogin { items.append((tr("登录", "Web"), .web(meta.id))) }
         #endif
-        if meta.supportsQr { items.append((tr("扫码", "QR"), .qr(meta.id))) }
+        items.append((tr("凭据", "Cookie"), .manual(meta.id)))
         return items
     }
 
@@ -781,7 +712,7 @@ public struct AppleVIPSheet: View {
 
             if canEditVip {
                 HStack(spacing: 6) {
-                    vipActionPill(loggedIn ? tr("管理", "Manage") : tr("登录", "Sign in")) {
+                    vipActionPill(loggedIn ? tr("更新", "Update") : tr("登录", "Sign in")) {
                         switchSubView(.manual(pf.id))
                     }
                     if loggedIn {
