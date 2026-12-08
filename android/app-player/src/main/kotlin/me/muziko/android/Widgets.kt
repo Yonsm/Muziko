@@ -65,7 +65,7 @@ private fun focusFillColor(baseColor: Int, strokeColor: Int): Int =
     else Color.argb(30, Color.red(strokeColor), Color.green(strokeColor), Color.blue(strokeColor))
 
 internal fun MuzikoTheme.subtleCircleColor(): Int =
-    Color.argb(if (isDark) 15 else 13, Color.red(text), Color.green(text), Color.blue(text))
+    Color.argb(if (isDark) 9 else 7, Color.red(text), Color.green(text), Color.blue(text))
 
 internal fun roundRect(color: Int, radius: Int) = GradientDrawable().apply {
     setColor(color)
@@ -328,7 +328,8 @@ internal class MuzikoCardDialog(
     private val animate: Boolean,
     private val initialFocus: View? = null,
     private val fullScreen: Boolean = false,
-    private val sheetBgColor: Int = Color.TRANSPARENT
+    private val sheetBgColor: Int = Color.TRANSPARENT,
+    private var autoFocusEmptyInput: Boolean = true
 ) : Dialog(host) {
     private var animatingOut = false
     private val isFullSheet: Boolean
@@ -371,7 +372,8 @@ internal class MuzikoCardDialog(
         newContent: View,
         maxWidthDp: Int = this.maxWidthDp,
         widthRatio: Float = this.widthRatio,
-        canceledOnTouchOutside: Boolean? = null
+        canceledOnTouchOutside: Boolean? = null,
+        autoFocusEmptyInput: Boolean = true
     ) {
         animatingOut = false
         content.animate().cancel()
@@ -387,6 +389,7 @@ internal class MuzikoCardDialog(
         }
         this.maxWidthDp = maxWidthDp
         this.widthRatio = widthRatio
+        this.autoFocusEmptyInput = autoFocusEmptyInput
         if (canceledOnTouchOutside != null) setCanceledOnTouchOutside(canceledOnTouchOutside)
         content = newContent
         box.removeAllViews()
@@ -420,6 +423,7 @@ internal class MuzikoCardDialog(
     }
 
     private fun focusEmptyInputIfAny(): Boolean {
+        if (!autoFocusEmptyInput) return false
         val edit = content.collectFocusables().firstOrNull { it is EditText && it.text.isEmpty() } as? EditText ?: return false
         window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         edit.requestFocus()
@@ -449,7 +453,7 @@ internal class MuzikoCardDialog(
         animatingOut = false
         pendingImeTarget = null
         val full = isFullSheet
-        val wantIme = !host.isTelevision() && content.collectFocusables().any { it is EditText && it.text.isEmpty() }
+        val wantIme = autoFocusEmptyInput && !host.isTelevision() && content.collectFocusables().any { it is EditText && it.text.isEmpty() }
         window?.setWindowAnimations(0)
         window?.setBackgroundDrawable(ColorDrawable(if (full && sheetBgColor != Color.TRANSPARENT) sheetBgColor else Color.TRANSPARENT))
         window?.setDimAmount(if (full) 0f else 0.42f)
@@ -543,8 +547,9 @@ internal fun Activity.showCardDialog(
     initialFocus: View? = null,
     fullScreen: Boolean = false,
     sheetBgColor: Int = Color.TRANSPARENT,
+    autoFocusEmptyInput: Boolean = true,
     onDismiss: (() -> Unit)? = null
-): MuzikoCardDialog = MuzikoCardDialog(this, content, maxWidthDp, widthRatio, animate, initialFocus, fullScreen, sheetBgColor).apply {
+): MuzikoCardDialog = MuzikoCardDialog(this, content, maxWidthDp, widthRatio, animate, initialFocus, fullScreen, sheetBgColor, autoFocusEmptyInput).apply {
     setCancelable(true)
     setCanceledOnTouchOutside(canceledOnTouchOutside)
     if (onDismiss != null) setOnDismissListener { onDismiss() }
@@ -559,6 +564,11 @@ internal fun Context.dialogPill(label: String, th: MuzikoTheme, primary: Boolean
     setOnClickListener { onClick() }
 }
 
+internal fun Activity.alertBuilder(theme: MuzikoTheme? = null): android.app.AlertDialog.Builder {
+    val dark = (theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))).isDark
+    return android.app.AlertDialog.Builder(this, if (dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+}
+
 internal fun Activity.showConfirmDialog(
     title: String,
     message: String,
@@ -566,22 +576,12 @@ internal fun Activity.showConfirmDialog(
     theme: MuzikoTheme? = null,
     onConfirm: () -> Unit
 ) {
-    val th = theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))
-    var dlgRef: MuzikoCardDialog? = null
-    val card = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = cardBorderBg(th.card, th.line, dp(22))
-        setPadding(dp(20), dp(18), dp(20), dp(18))
-    }
-    card.addView(dialogHeader(title, th, bottomPadDp = 8) { dlgRef?.dismiss() })
-    card.addView(TextView(this).apply { text = message; textSize = 13.5f; setTextColor(th.text2); setPadding(0, 0, 0, dp(16)) })
-    val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-    val cancelBtn = dialogPill(tr("取消", "Cancel"), th) { dlgRef?.dismiss() }
-    val confirmBtn = dialogPill(confirmText, th, primary = true) { dlgRef?.dismiss(); onConfirm() }
-    foot.addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
-    foot.addView(confirmBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
-    card.addView(foot)
-    dlgRef = showCardDialog(card, maxWidthDp = 420, initialFocus = confirmBtn)
+    alertBuilder(theme)
+        .setTitle(title)
+        .setMessage(message)
+        .setNegativeButton(tr("取消", "Cancel"), null)
+        .setPositiveButton(confirmText) { _, _ -> onConfirm() }
+        .show()
 }
 
 internal fun Activity.showInputDialog(
@@ -599,19 +599,10 @@ internal fun Activity.showInputDialog(
     onSubmit: (String) -> Unit = {}
 ) {
     val th = theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))
-    var dlgRef: MuzikoCardDialog? = null
     var busy = false
-    val card = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = cardBorderBg(th.card, th.line, dp(22))
-        setPadding(dp(20), dp(18), dp(20), dp(18))
-    }
-    val header = dialogHeader(title, th, bottomPadDp = if (message.isNotEmpty()) 6 else 12) { if (!busy) dlgRef?.dismiss() }
-    val closeBtn = header.getChildAt(header.childCount - 1)
-    card.addView(header)
-    if (message.isNotEmpty()) {
-        card.addView(TextView(this).apply { text = message; textSize = 13f; setTextColor(th.text2); setPadding(0, 0, 0, dp(12)) })
-    }
+    var submitted = false
+    var delayRunnable: Runnable? = null
+
     val input = EditText(this).apply {
         if (hint.isNotEmpty()) this.hint = hint
         if (initial.isNotEmpty()) { setText(initial); setSelection(0, initial.length) }
@@ -619,27 +610,45 @@ internal fun Activity.showInputDialog(
             setSingleLine(true)
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
         }
-        textSize = 14f; setTextColor(th.text); setHintTextColor(th.text3)
-        background = focusableBorderBg(th.bg, th.lineStrong, dp(13), th.accent)
-        setPadding(dp(12), dp(10), dp(12), dp(10))
     }
-    card.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
     val errTv = TextView(this).apply {
-        textSize = 12f; setTextColor(th.danger); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
-        gravity = Gravity.CENTER_VERTICAL
+        textSize = 12f; setTextColor(th.danger); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+        visibility = View.GONE
     }
-    var submitted = false
-    var delayRunnable: Runnable? = null
+    val box = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(24), dp(8), dp(24), dp(4))
+        if (initial.isNotEmpty()) { isFocusable = true; isFocusableInTouchMode = true }
+        addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        if (onAsyncSubmit != null) {
+            addView(errTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        }
+    }
+
+    val builder = alertBuilder(th)
+        .setTitle(title)
+        .setView(box)
+        .setNegativeButton(tr("取消", "Cancel"), null)
+        .setPositiveButton(confirmTextForInput?.invoke(initial) ?: confirmText, null)
+    if (message.isNotEmpty()) builder.setMessage(message)
+    val dlg = builder.create()
+    dlg.setCanceledOnTouchOutside(false)
+    dlg.setOnDismissListener { delayRunnable?.let { errTv.removeCallbacks(it) }; delayRunnable = null }
+    if (initial.isEmpty() && !isTelevision()) {
+        dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+    }
+    dlg.show()
+
+    val okBtn = dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+    val cancelBtn = dlg.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)
     fun canSubmitText(raw: CharSequence?): Boolean {
         val v = raw?.toString().orEmpty()
         return (allowEmpty || v.isNotEmpty()) && (unchangedValue == null || v != unchangedValue)
     }
-    lateinit var okBtn: TextView
-    lateinit var cancelBtn: TextView
     fun syncOkState(raw: CharSequence?) {
         val text = raw?.toString().orEmpty()
         val enabled = canSubmitText(text)
-        okBtn.isEnabled = enabled; okBtn.isFocusable = enabled; okBtn.alpha = if (enabled) 1f else 0.38f
+        okBtn.isEnabled = enabled; okBtn.alpha = if (enabled) 1f else 0.38f
         if (!busy) okBtn.text = confirmTextForInput?.invoke(text) ?: confirmText
     }
     fun trySubmit() {
@@ -647,80 +656,47 @@ internal fun Activity.showInputDialog(
         val v = input.text.toString()
         if (!canSubmitText(v)) return
         if (onAsyncSubmit != null) {
-            busy = true
-            dlgRef?.setCancelable(false)
+            busy = true; dlg.setCancelable(false); cancelBtn.isEnabled = false; okBtn.isEnabled = false
             delayRunnable?.let { errTv.removeCallbacks(it) }
             val r = Runnable {
                 if (!busy) return@Runnable
-                errTv.setTextColor(th.text2)
+                errTv.setTextColor(th.text2); errTv.visibility = View.VISIBLE
                 errTv.text = if (v.trim().isEmpty()) tr("正在切回内置核心…", "Switching to built-in…") else tr("正在检查连接…", "Checking connection…")
             }
             delayRunnable = r
             errTv.postDelayed(r, 150L)
             onAsyncSubmit(v) { err ->
-                delayRunnable?.let { errTv.removeCallbacks(it) }
-                delayRunnable = null
-                busy = false
-                if (dlgRef?.isShowing != true) return@onAsyncSubmit
-                if (err == null) {
-                    submitted = true
-                    dlgRef?.dismiss()
-                } else {
-                    dlgRef?.setCancelable(true)
-                    errTv.setTextColor(th.danger)
-                    errTv.text = err
-                    syncOkState(input.text)
-                    input.requestFocus()
+                delayRunnable?.let { errTv.removeCallbacks(it) }; delayRunnable = null; busy = false
+                if (!dlg.isShowing) return@onAsyncSubmit
+                if (err == null) { submitted = true; dlg.dismiss() } else {
+                    dlg.setCancelable(true); cancelBtn.isEnabled = true
+                    errTv.setTextColor(th.danger); errTv.text = err; errTv.visibility = View.VISIBLE
+                    syncOkState(input.text); input.requestFocus()
                 }
             }
             return
         }
-        submitted = true; dlgRef?.dismiss(); onSubmit(v)
+        submitted = true; dlg.dismiss(); onSubmit(v)
     }
+
+    cancelBtn.setOnClickListener { if (!busy) dlg.dismiss() }
+    okBtn.setOnClickListener { trySubmit() }
     if (singleLine) {
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { trySubmit(); true } else false
         }
     }
-    cancelBtn = dialogPill(tr("取消", "Cancel"), th) { if (!busy) dlgRef?.dismiss() }
-    okBtn = dialogPill(confirmTextForInput?.invoke(initial) ?: confirmText, th, primary = true) { trySubmit() }
-    closeBtn.id = View.generateViewId()
-    input.id = View.generateViewId()
-    cancelBtn.id = View.generateViewId()
-    okBtn.id = View.generateViewId()
-    closeBtn.nextFocusDownId = input.id
-    input.nextFocusUpId = closeBtn.id
-    input.nextFocusDownId = cancelBtn.id
-    cancelBtn.nextFocusUpId = input.id
-    okBtn.nextFocusUpId = input.id
-    if (singleLine) {
-        input.setOnKeyListener { _, keyCode, ev ->
-            if (ev.action == android.view.KeyEvent.ACTION_DOWN) {
-                if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP) { closeBtn.requestFocus(); return@setOnKeyListener true }
-                if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) { (if (okBtn.isEnabled) okBtn else cancelBtn).requestFocus(); return@setOnKeyListener true }
-            }
-            false
-        }
-    }
-    val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-    if (onAsyncSubmit != null) {
-        foot.addView(errTv, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(10) })
-    }
-    foot.addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
-    foot.addView(okBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
-    card.addView(foot)
     syncOkState(input.text)
     if (!allowEmpty || unchangedValue != null || confirmTextForInput != null || onAsyncSubmit != null) {
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) { if (!busy) { errTv.text = ""; syncOkState(s) } }
+            override fun afterTextChanged(s: Editable?) {
+                if (!busy) { errTv.text = ""; errTv.visibility = View.GONE; syncOkState(s) }
+            }
         })
     }
-    dlgRef = showCardDialog(card, maxWidthDp = 420, canceledOnTouchOutside = false, animate = false, initialFocus = input, onDismiss = {
-        delayRunnable?.let { errTv.removeCallbacks(it) }
-        delayRunnable = null
-    })
+    if (initial.isEmpty()) input.requestFocus() else box.requestFocus()
 }
 
 internal data class DropEntry(

@@ -233,7 +233,7 @@ class PlayerActivity : Activity() {
     private lateinit var slowCancelBtn: TextView
     private lateinit var toastTv: TextView
     private var toastIsError = false
-    private val toastHide = Runnable { if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false } }
+    private val toastHide = Runnable { if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false; syncTopStatusBars() } }
 
     private lateinit var listCardWrap: FrameLayout
     private lateinit var listScanBar: View
@@ -2226,9 +2226,21 @@ class PlayerActivity : Activity() {
         brandBox.setOnClickListener { showAboutDialog() }
     }
 
+    private fun syncTopStatusBars() {
+        val hasToast = ::toastTv.isInitialized && toastTv.visibility == View.VISIBLE
+        if (::downloadBar.isInitialized) downloadBar.visibility = if (downloadRunning && !hasToast) View.VISIBLE else View.GONE
+        if (::slowNoticeOverlay.isInitialized && (hasToast || downloadRunning)) slowNoticeOverlay.visibility = View.GONE
+    }
+
     private fun applyCompactLayoutForOrientation() {
         val compact = resources.configuration.screenHeightDp in 1..480
         headerBar.setPadding(dp(2), dp(if (compact) 4 else 12), dp(2), dp(if (compact) 2 else 8))
+        val barTop = dp(if (compact) 10 else 18)
+        for (v in listOf(slowNoticeOverlay, downloadBar, toastTv)) {
+            (v.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                if (lp.topMargin != barTop) { lp.topMargin = barTop; v.layoutParams = lp }
+            }
+        }
         updateHeaderBrand()
         searchBarBox.setPadding(dp(2), dp(if (compact) 2 else 4), dp(2), dp(if (compact) 4 else 8))
         chipsScroll.setPadding(dp(2), dp(2), dp(2), dp(if (compact) 4 else 8))
@@ -2418,7 +2430,7 @@ class PlayerActivity : Activity() {
         }
         if (entries.isNotEmpty()) entries.add(DropEntry("", isDivider = true))
         if (features.sourceMeta.any { it.supportsVip }) {
-            entries.add(DropEntry(tr("平台账号", "Accounts"), icon = MuzikoIcons.Kind.USER) { showVipDialog() })
+            entries.add(DropEntry(tr("平台账号", "Accounts"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() })
         }
         entries.add(DropEntry(tr("偏好设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) { showAboutDialog() })
         showDropdownPopup(anchor, entries, alignRight = true)
@@ -2503,7 +2515,7 @@ class PlayerActivity : Activity() {
         trackListView.animate().alpha(if (networkTab && loading && hasContent) 0.48f else 1f).setDuration(160).start()
         if (networkTab && loading && !hasError) {
             val scheduledTab = activeTab
-            slowLoadRunnable = Runnable { if (isUiAlive() && activeTab == scheduledTab && !downloadRunning) slowNoticeOverlay.visibility = View.VISIBLE }.also { main.postDelayed(it, 5000) }
+            slowLoadRunnable = Runnable { if (isUiAlive() && activeTab == scheduledTab && !downloadRunning && toastTv.visibility != View.VISIBLE) slowNoticeOverlay.visibility = View.VISIBLE }.also { main.postDelayed(it, 5000) }
         }
     }
 
@@ -3358,7 +3370,7 @@ class PlayerActivity : Activity() {
         fun settingPill(label: String, destructive: Boolean = false, active: Boolean = false, dot: Boolean = false, onClick: () -> Unit): TextView = TextView(this).apply {
             text = label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; minHeight = dp(34); isFocusable = true
             setTextColor(if (destructive) th.danger else if (active) th.accent else if (dot) th.text2 else th.text)
-            background = if (active) focusableBorderBg(th.accentSoft, alphaColor(th.accent, 0.32f), dp(10), th.accent) else focusableBorderBg(th.card, th.line, dp(10), th.accent)
+            background = if (active) focusableBorderBg(th.accentSoft, alphaColor(th.accent, 0.32f), dp(999), th.accent) else focusableBorderBg(th.card, th.line, dp(999), th.accent)
             if (dot) { compoundDrawablePadding = dp(5); setCompoundDrawables(roundRect(if (active) th.accent else alphaColor(th.text3, 0.55f), dp(3)).apply { setBounds(0, 0, dp(6), dp(6)) }, null, null, null) }
             setPadding(dp(12), 0, dp(12), 0); setOnClickListener { onClick() }
         }
@@ -3429,7 +3441,7 @@ class PlayerActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(34)
-                background = cardBorderBg(th.card, th.line, dp(10))
+                background = cardBorderBg(th.card, th.line, dp(999))
                 setPadding(dp(10), 0, dp(10), 0)
                 val famDots = listOf(
                     Triple("red", Color.parseColor("#FA233B") to Color.parseColor("#FA233B"), tr("绯红", "Crimson")),
@@ -3460,14 +3472,14 @@ class PlayerActivity : Activity() {
         settingsCard.addView(aboutCustomRow(tr("播放音质", "Quality"), th) {
             val qSeg = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                background = cardBorderBg(th.card, th.line, dp(10)); setPadding(dp(3), dp(3), dp(3), dp(3))
+                background = cardBorderBg(th.card, th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
             }
             val qBtns = ArrayList<Pair<AudioQuality, TextView>>()
             fun refreshQ(sel: AudioQuality) {
                 for ((itemQ, tv) in qBtns) {
                     val on = itemQ == sel
                     tv.setTextColor(if (on) th.chipActiveFg else th.text2)
-                    tv.background = focusableBg(if (on) th.chipActiveBg else Color.TRANSPARENT, dp(7), th.accent)
+                    tv.background = focusableBg(if (on) th.chipActiveBg else Color.TRANSPARENT, dp(999), th.accent)
                 }
             }
             for (q in AudioQuality.entries) {
@@ -3687,7 +3699,7 @@ class PlayerActivity : Activity() {
             addView(btnBar)
         }
         render()
-        dlgRef = showCardDialog(root, maxWidthDp = 560, fullScreen = true, sheetBgColor = th.card)
+        dlgRef = showCardDialog(root, maxWidthDp = 560, fullScreen = true, sheetBgColor = th.card, autoFocusEmptyInput = false)
         runIo {
             runCatching { client.manageSources() }.onSuccess { res ->
                 main.post { cur = res; states = res.rows.map { it.on }.toBooleanArray(); et.setText(res.json); render() }
@@ -3737,6 +3749,7 @@ class PlayerActivity : Activity() {
         content: View,
         maxWidthDp: Int = 580,
         widthRatio: Float = 0.92f,
+        autoFocusEmptyInput: Boolean = true,
         onCleanup: (() -> Unit)? = null
     ): MuzikoCardDialog {
         val th = currentTheme
@@ -3749,11 +3762,11 @@ class PlayerActivity : Activity() {
         }
         val existing = vipSubDialog?.takeIf { it.isShowing }
         if (existing != null) {
-            existing.replaceContent(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false)
+            existing.replaceContent(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false, autoFocusEmptyInput = autoFocusEmptyInput)
             return existing
         }
         var dlgRef: MuzikoCardDialog? = null
-        val dlg = showCardDialog(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false, fullScreen = true, sheetBgColor = th.card) {
+        val dlg = showCardDialog(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false, fullScreen = true, sheetBgColor = th.card, autoFocusEmptyInput = autoFocusEmptyInput) {
             vipSubCleanup?.invoke(); vipSubCleanup = null
             if (vipSubDialog === dlgRef) vipSubDialog = null
         }
@@ -3892,7 +3905,7 @@ class PlayerActivity : Activity() {
                     val btn = TextView(this).apply {
                         text = label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER
                         setTextColor(if (destructive) th.danger else th.text); setSingleLine(true); isFocusable = true
-                        background = focusableBorderBg(th.card, th.line, dp(10), th.accent)
+                        background = focusableBorderBg(th.card, th.line, dp(999), th.accent)
                         setPadding(pillPadX, 0, pillPadX, 0); setOnClickListener { onClick() }
                     }
                     actions.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)).apply {
@@ -5374,60 +5387,22 @@ class PlayerActivity : Activity() {
             showCreateAndAddPlaylistDialog(track)
             return
         }
-        val th = currentTheme
-        var dlgRef: Dialog? = null
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardBorderBg(th.card, th.line, dp(22))
-            setPadding(dp(20), dp(18), dp(20), dp(16))
-        }
-        card.addView(dialogHeader(tr("加入歌单", "Add to Playlist"), th, bottomPadDp = 10) { dlgRef?.dismiss() })
-        val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for (pl in snapshot) {
-            val row = TextView(this).apply {
-                text = "${pl.name} (${pl.items.size})"
-                textSize = 14f
-                typeface = MUZIKO_MEDIUM_TYPEFACE
-                setTextColor(th.text)
-                gravity = Gravity.CENTER_VERTICAL
-                minHeight = dp(44)
-                isFocusable = true
-                background = focusableBorderBg(th.bg, th.line, dp(12), th.accent)
-                setPadding(dp(14), 0, dp(14), 0)
-                setOnClickListener {
-                    dlgRef?.dismiss()
-                    runIo {
-                        val res = userStore.addToPlaylist(pl.id, track)
-                        main.post {
-                            res.onSuccess { toast(tr("已加入歌单：${pl.name}", "Added to playlist: ${pl.name}")) }
-                                .onFailure { e -> toast(tr("添加到歌单失败：${e.message}", "Failed to add: ${e.message}"), isError = true) }
-                        }
+        val labels = snapshot.map { "${it.name} (${it.items.size})" }.toTypedArray()
+        alertBuilder(currentTheme)
+            .setTitle(tr("加入歌单", "Add to Playlist"))
+            .setItems(labels) { _, which ->
+                val pl = snapshot[which]
+                runIo {
+                    val res = userStore.addToPlaylist(pl.id, track)
+                    main.post {
+                        res.onSuccess { toast(tr("已加入歌单：${pl.name}", "Added to playlist: ${pl.name}")) }
+                            .onFailure { e -> toast(tr("添加到歌单失败：${e.message}", "Failed to add: ${e.message}"), isError = true) }
                     }
                 }
             }
-            listBox.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
-        }
-        val newRow = TextView(this).apply {
-            text = tr("+ 新建歌单并加入", "+ New Playlist & Add")
-            textSize = 14f
-            typeface = MUZIKO_MEDIUM_TYPEFACE
-            setTextColor(th.accent)
-            gravity = Gravity.CENTER
-            minHeight = dp(44)
-            isFocusable = true
-            background = focusableBg(th.accentSoft, dp(12), th.accent)
-            setPadding(dp(14), 0, dp(14), 0)
-            setOnClickListener {
-                dlgRef?.dismiss()
-                showCreateAndAddPlaylistDialog(track)
-            }
-        }
-        listBox.addView(newRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        card.addView(ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            addView(listBox)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        dlgRef = showCardDialog(card, maxWidthDp = 420)
+            .setNeutralButton(tr("+ 新建歌单", "+ New Playlist")) { _, _ -> showCreateAndAddPlaylistDialog(track) }
+            .setNegativeButton(tr("取消", "Cancel"), null)
+            .show()
     }
 
 
@@ -5549,31 +5524,19 @@ class PlayerActivity : Activity() {
             return
         }
         val appDir = MuzikoConfig.getAppMusicDir(this)
-        val th = currentTheme
-        var dlgRef: MuzikoCardDialog? = null
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardBorderBg(th.card, th.line, dp(22))
-            setPadding(dp(20), dp(18), dp(20), dp(18))
-        }
-        card.addView(dialogHeader(tr("曲库目录暂无写入权限", "Music Folder Not Writable"), th, bottomPadDp = 8) { dlgRef?.dismiss() })
-        card.addView(TextView(this).apply {
-            text = tr("当前目录「${currentDir.path}」受 Android 存储限制无法直接保存下载文件。\n\n你可以授予所有文件访问权限以直接保存到公共音乐目录，或切换至应用专属音乐目录（即时可写）。", "Folder \"${currentDir.path}\" is restricted by Android storage rules.\n\nGrant all-files access to save here, or switch to the app's private music folder.")
-            textSize = 13.5f; setTextColor(th.text2); setPadding(0, 0, 0, dp(16))
-        })
-        val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-        foot.addView(dialogPill(tr("改存应用目录", "App Folder"), th) { dlgRef?.dismiss(); applyMusicDir(appDir) { onReady() } },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
         val permLabel = if (Build.VERSION.SDK_INT >= 30) tr("授予存储权限", "Grant Access") else tr("申请存储权限", "Request Permission")
-        foot.addView(dialogPill(permLabel, th, primary = true) {
-            dlgRef?.dismiss()
-            if (Build.VERSION.SDK_INT >= 30) {
-                PermissionHelper.requestAllFilesAccess(this)
-                toast(tr("授权完成后请再次点击下载", "Tap download again after granting access"))
-            } else PermissionHelper.requestIfNeeded(this)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
-        card.addView(foot)
-        dlgRef = showCardDialog(card, maxWidthDp = 440)
+        alertBuilder(currentTheme)
+            .setTitle(tr("曲库目录暂无写入权限", "Music Folder Not Writable"))
+            .setMessage(tr("当前目录「${currentDir.path}」受 Android 存储限制无法直接保存下载文件。\n\n你可以授予所有文件访问权限以直接保存到公共音乐目录，或切换至应用专属音乐目录（即时可写）。", "Folder \"${currentDir.path}\" is restricted by Android storage rules.\n\nGrant all-files access to save here, or switch to the app's private music folder."))
+            .setNegativeButton(tr("取消", "Cancel"), null)
+            .setNeutralButton(tr("改存应用目录", "App Folder")) { _, _ -> applyMusicDir(appDir) { onReady() } }
+            .setPositiveButton(permLabel) { _, _ ->
+                if (Build.VERSION.SDK_INT >= 30) {
+                    PermissionHelper.requestAllFilesAccess(this)
+                    toast(tr("授权完成后请再次点击下载", "Tap download again after granting access"))
+                } else PermissionHelper.requestIfNeeded(this)
+            }
+            .show()
     }
 
     private val downloadDirs = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -5703,9 +5666,8 @@ class PlayerActivity : Activity() {
         val track = downloadQueue.removeFirst()
         activeDownloadKey = track.key
         val quality = playerService?.engine?.audioQuality ?: AudioQuality.HIGH
-        slowNoticeOverlay.visibility = View.GONE
         downloadCancelBtn.visibility = View.VISIBLE; downloadProgressView.visibility = View.VISIBLE
-        downloadBar.visibility = View.VISIBLE
+        syncTopStatusBars()
         syncDownloadBarProgress()
         runIo {
             try {
@@ -5735,11 +5697,11 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun refreshVipsAsync() {
+    private fun refreshVipsAsync(onDone: (() -> Unit)? = null) {
         runIo {
             try {
                 val list = client.fetchVips()
-                main.post { applyVips(list) }
+                main.post { applyVips(list); onDone?.invoke() }
             } catch (_: Throwable) {}
         }
     }
@@ -5837,7 +5799,14 @@ class PlayerActivity : Activity() {
         btns.addView(saveBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         card.addView(btns)
 
-        showVipSubDialog(card) {
+        val waitAsyncCookie = curCookie.isEmpty() && !features.readOnly && (vips.isEmpty() || vips.any { it.platform == platform && it.loggedIn })
+        if (waitAsyncCookie) {
+            refreshVipsAsync {
+                val fresh = vips.firstOrNull { it.platform == platform }?.cookie.orEmpty()
+                if (fresh.isNotEmpty() && input.text.isEmpty() && vipSubDialog?.isShowing == true) input.setText(fresh)
+            }
+        }
+        showVipSubDialog(card, autoFocusEmptyInput = !waitAsyncCookie) {
             input.clearFocus()
             (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(input.windowToken, 0)
         }
@@ -6571,7 +6540,7 @@ class PlayerActivity : Activity() {
             if (subbed) tr("取消订阅", "Unfollow") else tr("订阅频道", "Follow Show"),
             icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE
         ) { togglePodcastSub(feed); renderActiveTab() })
-        if (feed.url.isNotEmpty()) entries.add(DropEntry(tr("复制链接", "Copy Link"), icon = MuzikoIcons.Kind.COPY) { copyToClipboard(feed.url) })
+        if (feed.url.isNotEmpty()) entries.add(DropEntry(tr("复制链接", "Copy Link"), icon = MuzikoIcons.Kind.EXT) { copyToClipboard(feed.url) })
         showDropdownPopup(anchor, entries, alignRight = alignRight, focusable = true)
     }
 
@@ -6675,8 +6644,10 @@ class PlayerActivity : Activity() {
     private fun toast(msg: String, isError: Boolean = false, persist: Boolean = false) {
         if (msg.isEmpty() || !::toastTv.isInitialized) return
         main.removeCallbacks(toastHide)
+        val dismissible = persist && !libPushing
         toastIsError = isError; styleToast()
-        toastTv.text = msg; toastTv.isClickable = persist; toastTv.visibility = View.VISIBLE
+        toastTv.text = if (dismissible) "$msg  ×" else msg; toastTv.isClickable = dismissible; toastTv.visibility = View.VISIBLE
+        syncTopStatusBars()
         if (!persist) main.postDelayed(toastHide, if (isError || msg.length >= 20) 3500L else 2000L)
     }
 

@@ -73,7 +73,7 @@ object MuzikoIcons {
             Kind.RADIO -> stroke { addCircle(12f, 12f, 1.8f, Path.Direction.CW); for (r in floatArrayOf(5f, 9f)) { addArc(RectF(12f - r, 12f - r, 12f + r, 12f + r), 135f, 90f); addArc(RectF(12f - r, 12f - r, 12f + r, 12f + r), -45f, 90f) } }
             Kind.MINE, Kind.HEART_OUTLINE -> stroke { heart() }
             Kind.HEART_FILLED -> fill { heart() }
-            Kind.FILTER -> stroke { line(3f, 6f, 21f, 6f); line(6f, 12f, 18f, 12f); line(10f, 18f, 14f, 18f) }
+            Kind.FILTER -> stroke { line(8f, 19f, 8f, 5f); poly(4.5f, 8.5f, 8f, 5f, 11.5f, 8.5f); line(16f, 5f, 16f, 19f); poly(12.5f, 15.5f, 16f, 19f, 19.5f, 15.5f) }
             Kind.PLAY -> fill { playTri() }
             Kind.PAUSE -> fill { addRoundRect(RectF(6f, 4.5f, 10.2f, 19.5f), 1.6f, 1.6f, Path.Direction.CW); addRoundRect(RectF(13.8f, 4.5f, 18f, 19.5f), 1.6f, 1.6f, Path.Direction.CW) }
             Kind.PREV -> fill { addRoundRect(RectF(5f, 5.5f, 7.4f, 18.5f), 1.2f, 1.2f, Path.Direction.CW); skipTri(false) }
