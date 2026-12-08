@@ -92,7 +92,7 @@ public struct MineAndSettingsView: View {
                             emptyMessageView(mode.emptyMessage)
                         } else {
                             LazyVStack(spacing: 2) {
-                                ForEach(state.podcastSubs) { feed in
+                                ForEach(state.sorted(state.podcastSubs, title: \.name)) { feed in
                                     HStack(spacing: 12) {
                                         NavigationLink {
                                             PodcastEpisodesDetailView(feed: feed)
@@ -130,11 +130,12 @@ public struct MineAndSettingsView: View {
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 8)
                                 }
-                                ForEach(Array(state.podcastFavEpisodes.enumerated()), id: \.element.id) { idx, item in
+                                let eps = state.sorted(state.podcastFavEpisodes)
+                                ForEach(Array(eps.enumerated()), id: \.element.id) { idx, item in
                                     TrackRowView(
                                         track: item,
                                         index: idx,
-                                        onPlay: { state.playTracks(state.podcastFavEpisodes, startIndex: idx) }
+                                        onPlay: { state.playTracks(eps, startIndex: idx) }
                                     )
                                 }
                             }
@@ -181,6 +182,9 @@ public struct MineAndSettingsView: View {
         .navigationTitle(tr("我的", "Mine"))
         .toolbar {
             ToolbarItemGroup {
+                Button { state.cycleSortMode() } label: {
+                    Label(state.sortModeLabel, systemImage: "arrow.up.arrow.down")
+                }
                 if state.features.canWriteLibrary {
                     Button {
                         state.enqueueDownloads(activeTracks)

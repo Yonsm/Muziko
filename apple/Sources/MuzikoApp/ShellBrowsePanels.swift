@@ -713,7 +713,7 @@ extension MainShellView {
 
             listSurface {
                 if mineMode == .localPlaylists {
-                    let filteredPls = q.isEmpty ? state.playlists : state.playlists.filter { $0.name.lowercased().contains(q) }
+                    let filteredPls = state.sorted(q.isEmpty ? state.playlists : state.playlists.filter { $0.name.lowercased().contains(q) }, title: \.name)
                     if filteredPls.isEmpty {
                         emptySurfaceText(q.isEmpty ? mineMode.emptyMessage : tr("没有匹配的歌单", "No matching playlists"))
                     } else {
@@ -728,7 +728,7 @@ extension MainShellView {
                     }
                 } else if case .cloudPlaylists(let src) = mineMode {
                     let allPls = state.cloudPlaylists[src] ?? []
-                    let filteredPls = q.isEmpty ? allPls : allPls.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) }
+                    let filteredPls = state.sorted(q.isEmpty ? allPls : allPls.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) })
                     if filteredPls.isEmpty {
                         emptySurfaceText((state.cloudPlLoading.contains(src) || state.cloudPlaylists[src] == nil) ? tr("正在加载云端歌单…", "Loading cloud playlists…") : (q.isEmpty ? mineMode.emptyMessage : tr("没有匹配的歌单", "No matching playlists")))
                             .task(id: src) { if state.cloudPlaylists[src] == nil { await state.loadCloudPlaylists(source: src) } }
@@ -736,8 +736,8 @@ extension MainShellView {
                         responsiveTrackGrid(tracks: filteredPls, colCount: colCount, isCompact: isCompact)
                     }
                 } else if mineMode == .podcast {
-                    let filteredSubs = q.isEmpty ? state.podcastSubs : state.podcastSubs.filter { $0.name.lowercased().contains(q) || $0.category.lowercased().contains(q) }
-                    let filteredEps = q.isEmpty ? state.podcastFavEpisodes : state.podcastFavEpisodes.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.album.lowercased().contains(q) }
+                    let filteredSubs = state.sorted(q.isEmpty ? state.podcastSubs : state.podcastSubs.filter { $0.name.lowercased().contains(q) || $0.category.lowercased().contains(q) }, title: \.name)
+                    let filteredEps = state.sorted(q.isEmpty ? state.podcastFavEpisodes : state.podcastFavEpisodes.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.album.lowercased().contains(q) })
                     if filteredSubs.isEmpty && filteredEps.isEmpty {
                         emptySurfaceText(q.isEmpty ? mineMode.emptyMessage : tr("没有匹配的曲目", "No matching tracks"))
                     } else {

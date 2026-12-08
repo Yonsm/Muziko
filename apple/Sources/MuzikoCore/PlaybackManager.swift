@@ -423,6 +423,18 @@ public final class PlaybackManager: ObservableObject {
         return true
     }
 
+    public func reorderQueue(_ newQueue: [TrackItem], currentIndex newIndex: Int? = nil) {
+        guard newQueue.count == queue.count else { return }
+        let currentKey = currentTrack?.key
+        queue = newQueue
+        if let newIndex, queue.indices.contains(newIndex) {
+            currentIndex = newIndex
+        } else if let key = currentKey, let idx = queue.firstIndex(where: { $0.key == key }) {
+            currentIndex = idx
+        }
+        persistQueue(time: currentTrack?.isLive == true ? 0 : currentTime)
+    }
+
     public func togglePlayPause() {
         if isPlaying || isBuffering || userWantsToPlay || player.timeControlStatus == .waitingToPlayAtSpecifiedRate {
             pause()

@@ -606,7 +606,10 @@ struct MainShellView: View {
                 switch mineMode {
                 case .favorites: return activeMineTracks
                 case .history: return activeMineTracks
-                case .podcast: return state.podcastSubs.isEmpty ? state.podcastFavEpisodes : []
+                case .podcast:
+                    guard state.podcastSubs.isEmpty else { return [] }
+                    let q = mineQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    return state.sorted(q.isEmpty ? state.podcastFavEpisodes : state.podcastFavEpisodes.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.album.lowercased().contains(q) })
                 default: return []
                 }
             case .podcast, .radio: return []
@@ -677,14 +680,24 @@ struct MainShellView: View {
                     state.cloudPlaylists.removeValue(forKey: src)
                     Task { await state.loadCloudPlaylists(source: src, refresh: true) }
                 })
-            case .history:
-                if !state.history.isEmpty {
-                    items.append(MuzikoContextItem(title: tr("清空历史", "Clear History"), symbol: "trash", isDestructive: true) {
-                        confirmClearHistory = true
-                    })
-                }
             default: break
             }
+        }
+
+        if selectedTab == .library || selectedTab == .mine {
+            items.append(MuzikoContextItem(title: state.sortModeLabel, symbol: "arrow.up.arrow.down") {
+                state.cycleSortMode()
+                if selectedTab == .library {
+                    Task { _ = await state.loadLocalPage(reset: true) }
+                }
+            })
+        }
+
+        if selectedTab == .mine, mineMode == .history, !state.history.isEmpty {
+            if !items.isEmpty { items.append(.divider()) }
+            items.append(MuzikoContextItem(title: tr("清空历史", "Clear History"), symbol: "trash", isDestructive: true) {
+                confirmClearHistory = true
+            })
         }
 
         let pushItems: [MuzikoContextItem]

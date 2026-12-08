@@ -105,6 +105,8 @@ public final class AppState: ObservableObject {
     public var lastOnlineQuery: String = ""
     @Published public var selectedOnlineSource: String = ""
     @Published public var lastTab: String = ""
+    @Published public var sortMode: String = ""
+    @Published public var queueSortMode: String = ""
     @Published public var themeRaw: String = "auto"
     @Published public private(set) var systemColorScheme: ColorScheme = MuzikoWebTheme.currentSystemColorScheme
     @Published public var mineTab: String = "fav"
@@ -204,6 +206,7 @@ public final class AppState: ObservableObject {
         self.client = MuzikoClient(store: userStore)
         self.player = PlaybackManager(store: userStore)
         self.lastTab = userStore.tab
+        self.sortMode = userStore.sort
         self.searchHistory = userStore.searchHistory
         self.themeRaw = userStore.theme
         self.mineTab = userStore.mineTab
@@ -362,12 +365,71 @@ public final class AppState: ObservableObject {
         MineTabMode(mineTabKey: resolvedMineTab())
     }
 
+    public func sortLabel(for mode: String) -> String {
+        switch mode {
+        case "title": return tr("标题升序", "Title ↑")
+        case "title_desc": return tr("标题降序", "Title ↓")
+        case "artist": return tr("歌手升序", "Artist ↑")
+        case "artist_desc": return tr("歌手降序", "Artist ↓")
+        default: return tr("默认排序", "Default")
+        }
+    }
+
+    public var sortModeLabel: String { sortLabel(for: sortMode) }
+
+    public func cycleSortMode() {
+        let modes = UserStore.sortModes
+        let next = modes[((modes.firstIndex(of: sortMode) ?? -1) + 1) % modes.count]
+        sortMode = next
+        userStore.sort = next
+        loadedTabs.remove("library")
+        activePlaylistQueueKey = ""
+    }
+
+    public func sorted<T>(_ items: [T], mode: String? = nil, title: (T) -> String, artist: (T) -> String = { _ in "" }) -> [T] {
+        let m = mode ?? sortMode
+        guard !m.isEmpty, UserStore.sortModes.contains(m), items.count > 1 else { return items }
+        let want: ComparisonResult = m.hasSuffix("_desc") ? .orderedDescending : .orderedAscending
+        return items.sorted {
+            let t0 = title($0), t1 = title($1)
+            if m.hasPrefix("artist") {
+                let a0 = artist($0).trimmingCharacters(in: .whitespacesAndNewlines)
+                let a1 = artist($1).trimmingCharacters(in: .whitespacesAndNewlines)
+                let c = (a0.isEmpty ? t0 : a0).localizedStandardCompare(a1.isEmpty ? t1 : a1)
+                if c != .orderedSame { return c == want }
+            }
+            return t0.localizedStandardCompare(t1) == want
+        }
+    }
+
+    public func sorted(_ tracks: [TrackItem], mode: String? = nil) -> [TrackItem] {
+        sorted(tracks, mode: mode, title: \.title, artist: \.artist)
+    }
+
+    @discardableResult
+    public func sortQueue(mode: String) -> Bool {
+        guard player.queue.count > 1 else { return false }
+        let indexed = sorted(Array(player.queue.enumerated()), mode: mode, title: { $0.element.title }, artist: { $0.element.artist })
+        player.reorderQueue(indexed.map(\.element), currentIndex: indexed.firstIndex { $0.offset == player.currentIndex })
+        queueSortMode = mode
+        activePlaylistQueueKey = ""
+        activeQueueTitle = ""
+        return true
+    }
+
+    @discardableResult
+    public func cycleQueueSort() -> Bool {
+        let modes = UserStore.sortModes.filter { !$0.isEmpty }
+        let next = modes[((modes.firstIndex(of: queueSortMode) ?? -1) + 1) % modes.count]
+        return sortQueue(mode: next)
+    }
+
     public func mineTracks(for mode: MineTabMode) -> [TrackItem] {
         switch mode {
-        case .favorites: return favorites
+        case .favorites: return sorted(favorites)
         case .localPlaylists, .cloudPlaylists, .podcast: return []
-        case .radio: return radioSubs
-        case .history: return history
+        case .radio: return sorted(radioSubs)
+        case .history: return sorted(history)
         }
     }
 
@@ -646,7 +708,7 @@ public final class AppState: ObservableObject {
             let prefetchLocal = !features.isRemote && (requestedTab == "library" || requestedTab.isEmpty)
             async let featTask = client.fetchFeatures()
             async let localTask: LocalLibraryResult? = prefetchLocal
-                ? (try? await client.fetchLocalDetailed(dir: selectedLocalDir, query: localQuery, offset: 0, limit: localPageSize, includeDirs: true))
+                ? (try? await client.fetchLocalDetailed(dir: selectedLocalDir, query: localQuery, offset: 0, limit: localPageSize, includeDirs: true, sort: sortMode))
                 : nil
             let feat = try await featTask
             guard seq == refreshSeq else { return }
@@ -896,7 +958,8 @@ public final class AppState: ObservableObject {
                 query: targetQuery,
                 offset: offset,
                 limit: localPageSize,
-                includeDirs: needDirs
+                includeDirs: needDirs,
+                sort: sortMode
             )
             guard seq == localQuerySeq else { return nil }
             localLoadingMore = false
@@ -1075,12 +1138,12 @@ public final class AppState: ObservableObject {
         loadingPlaylistKey = key
         defer { if loadingPlaylistKey == key { loadingPlaylistKey = nil } }
         do {
-            let detail = try await client.fetchOnlinePlaylistDetail(source: pl.source, id: pl.rid, limit: 100, offset: 0)
+            let detail = try await client.fetchOnlinePlaylistDetail(source: pl.source, id: pl.rid, limit: 100, offset: 0, sort: pl.source == "_libdir" ? sortMode : "")
             if detail.tracks.isEmpty {
                 showToast(tr("该歌单暂无曲目", "Playlist is empty"))
                 return nil
             }
-            return detail.tracks
+            return pl.source == "_libdir" ? detail.tracks : sorted(detail.tracks)
         } catch {
             showToast(tr("歌单加载失败：\(error.localizedDescription)", "Failed to load playlist: \(error.localizedDescription)"), isError: true)
             return nil
@@ -1598,6 +1661,7 @@ public final class AppState: ObservableObject {
         activePlaylistQueueKey = ""
         activeLocalPlaylistID = ""
         activeQueueTitle = ""
+        queueSortMode = ""
         let track = playable[targetIdx]
         let resume = progressMap[track.key] ?? 0
         player.playList(playable, startIndex: targetIdx, resumeAt: resume > 3 ? resume : 0)
@@ -1880,6 +1944,11 @@ public final class AppState: ObservableObject {
         #endif
         activeTheme.applySystemAppearance()
         if applyTab { lastTab = userStore.tab }
+        if sortMode != userStore.sort {
+            sortMode = userStore.sort
+            loadedTabs.remove("library")
+            activePlaylistQueueKey = ""
+        }
         searchHistory = userStore.searchHistory
         podcastHistory = userStore.podcastHistory
         radioHistory = userStore.radioHistory

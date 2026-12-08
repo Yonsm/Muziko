@@ -807,6 +807,10 @@ private struct LocalLibraryView: View {
         .toolbar {
             ToolbarItemGroup {
                 Button {
+                    state.cycleSortMode()
+                    Task { _ = await state.loadLocalPage(reset: true) }
+                } label: { Label(state.sortModeLabel, systemImage: "arrow.up.arrow.down") }
+                Button {
                     onOpenAbout()
                 } label: {
                     Label(tr("关于", "About"), systemImage: "paintpalette")

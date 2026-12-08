@@ -103,7 +103,8 @@ public actor MuzikoClient {
         query: String = "",
         offset: Int = 0,
         limit: Int = 100,
-        includeDirs: Bool = false
+        includeDirs: Bool = false,
+        sort: String = ""
     ) async throws -> LocalLibraryResult {
         var args: [String: Any] = [
             "offset": max(0, offset),
@@ -113,6 +114,7 @@ public actor MuzikoClient {
         ]
         if !dir.isEmpty { args["dir"] = dir }
         if !query.isEmpty { args["q"] = query }
+        if !sort.isEmpty { args["sort"] = sort }
         let obj = try await invoke("library", args)
         if obj["health"] is [String: Any] {
             return LocalLibraryResult(tracks: [], total: 0, scanning: false, health: parseFeatures(obj))
@@ -184,11 +186,12 @@ public actor MuzikoClient {
         return BoardTracksPage(tracks: list, hasMore: obj["hasMore"] as? Bool ?? false)
     }
 
-    public func fetchOnlinePlaylistDetail(source: String = "", id: String = "", input: String = "", limit: Int = 50, offset: Int = 0) async throws -> (playlist: TrackItem, tracks: [TrackItem], total: Int, hasMore: Bool) {
+    public func fetchOnlinePlaylistDetail(source: String = "", id: String = "", input: String = "", limit: Int = 50, offset: Int = 0, sort: String = "") async throws -> (playlist: TrackItem, tracks: [TrackItem], total: Int, hasMore: Bool) {
         var args: [String: Any] = ["limit": limit, "offset": max(0, offset), "lang": MuzikoL10n.langCode]
         if !source.isEmpty { args["source"] = source }
         if !id.isEmpty { args["id"] = id }
         if !input.isEmpty { args["input"] = input }
+        if !sort.isEmpty { args["sort"] = sort }
         let obj = try await invoke("playlist", args)
         let pl = (obj["playlist"] as? [String: Any]).flatMap { onlineTrack($0) }
             ?? TrackItem(key: "\(source):\(id)", kind: "playlist", title: id, source: source, rid: id, url: "")
@@ -531,7 +534,7 @@ public actor MuzikoClient {
             throw MuzikoAPIError.decodingError(tr("JSON 根节点必须是对象", "JSON root must be an object"))
         }
         let known = [
-            "theme", "tab", "volume", "play_mode", "speed_idx", "quality",
+            "theme", "tab", "sort", "volume", "play_mode", "speed_idx", "quality",
             "history", "playlists", "progress", "queue", "search_hist", "mine_tab",
             "online_source", "podcast_hist", "podcast_source", "podcast_country",
             "radio_hist", "radio_source", "radio_country", "vip"

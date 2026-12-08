@@ -178,14 +178,21 @@ public struct NowPlayingSheetView: View {
         if player.queue.count >= 2 {
             items.append(MuzikoContextItem(title: tr("打乱队列", "Shuffle Queue"), symbol: "shuffle") {
                 if player.shuffleQueue() {
+                    state.queueSortMode = ""
                     state.showToast(tr("已随机打乱待播队列", "Queue shuffled"))
                     queueTopToken += 1
+                }
+            })
+            items.append(MuzikoContextItem(title: state.sortLabel(for: state.queueSortMode), symbol: "arrow.up.arrow.down") {
+                if state.cycleQueueSort() {
+                    state.showToast(state.sortLabel(for: state.queueSortMode))
+                    queueLocateToken += 1
                 }
             })
         }
         if !items.isEmpty { items.append(.divider()) }
         items.append(MuzikoContextItem(title: tr("清空队列", "Clear Queue"), symbol: "trash", isDestructive: true) {
-            state.activeQueueTitle = ""; player.clearQueue()
+            state.activeQueueTitle = ""; state.queueSortMode = ""; player.clearQueue()
             state.showToast(tr("已清空播放队列", "Queue cleared"))
         })
         return items
@@ -208,8 +215,18 @@ public struct NowPlayingSheetView: View {
         } trailing: {
             if selectedPanel == 1 && !player.queue.isEmpty {
                 #if os(tvOS)
-                MuzikoIconBtn("trash", pal: pal, size: muzikoNavSide, iconSize: muzikoNavIcon, bg: pal.subtleCircle) {
-                    state.activeQueueTitle = ""; player.clearQueue(); state.showToast(tr("已清空播放队列", "Queue cleared"))
+                HStack(spacing: 8) {
+                    if player.queue.count >= 2 {
+                        Button {
+                            if state.cycleQueueSort() {
+                                state.showToast(state.sortLabel(for: state.queueSortMode))
+                                queueLocateToken += 1
+                            }
+                        } label: { Label(state.sortLabel(for: state.queueSortMode), systemImage: "arrow.up.arrow.down") }
+                    }
+                    MuzikoIconBtn("trash", pal: pal, size: muzikoNavSide, iconSize: muzikoNavIcon, bg: pal.subtleCircle) {
+                        state.activeQueueTitle = ""; state.queueSortMode = ""; player.clearQueue(); state.showToast(tr("已清空播放队列", "Queue cleared"))
+                    }
                 }
                 #else
                 MuzikoMenuButton(pal: pal, help: tr("队列操作", "Queue actions")) { queueMenuItems() }

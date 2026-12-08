@@ -49,7 +49,7 @@ extension MainShellView {
         if pl.source == "_local" {
             guard let localPl = state.playlists.first(where: { $0.id == pl.rid }) else { return }
             guard !localPl.items.isEmpty else { state.showToast(tr("歌单还是空的", "Playlist is empty")); return }
-            state.playTracks(localPl.items, startIndex: 0)
+            state.playTracks(state.sorted(localPl.items), startIndex: 0)
             state.activePlaylistQueueKey = plKey
             state.activeLocalPlaylistID = localPl.id
             state.activeQueueTitle = localPl.name
@@ -80,18 +80,20 @@ extension MainShellView {
         } else if selectedTab == .podcast {
             if let first = visiblePodcastFeeds.first { return { playPodcastFeed(first, openQueue: false) } }
         } else if selectedTab == .mine && mineMode == .localPlaylists {
-            if let first = state.playlists.first(where: { !$0.items.isEmpty }) {
+            if let first = state.sorted(state.playlists, title: \.name).first(where: { !$0.items.isEmpty }) {
                 return {
-                    state.playTracks(first.items, startIndex: 0)
+                    state.playTracks(state.sorted(first.items), startIndex: 0)
                     state.activePlaylistQueueKey = "_local:\(first.id)"
                     state.activeLocalPlaylistID = first.id
+                    state.activeQueueTitle = first.name
                 }
             }
         } else if selectedTab == .mine, case .cloudPlaylists(let src) = mineMode {
-            if let first = state.cloudPlaylists[src]?.first { return { playOnlinePlaylist(first, openQueue: false) } }
+            if let first = state.sorted(state.cloudPlaylists[src] ?? []).first { return { playOnlinePlaylist(first, openQueue: false) } }
         } else if selectedTab == .mine && mineMode == .podcast {
-            if let first = state.podcastSubs.first { return { playPodcastFeed(first, openQueue: false) } }
-            if !state.podcastFavEpisodes.isEmpty { return { state.playTracks(state.podcastFavEpisodes, startIndex: 0) } }
+            if let first = state.sorted(state.podcastSubs, title: \.name).first { return { playPodcastFeed(first, openQueue: false) } }
+            let eps = state.sorted(state.podcastFavEpisodes)
+            if !eps.isEmpty { return { state.playTracks(eps, startIndex: 0) } }
         }
         return { state.showToast(tr("暂无可播放内容", "Nothing to play")) }
     }

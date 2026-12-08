@@ -11,6 +11,7 @@ public final class UserStore: @unchecked Sendable {
 
     public static let themes = ["auto", "porcelain", "obsidian", "mint-auto", "mint", "forest", "paper"]
     public static let tabs = ["online", "library", "podcast", "radio", "mine"]
+    public static let sortModes = ["", "title", "title_desc", "artist", "artist_desc"]
     public static let speedSteps: [Float] = [1.0, 1.25, 1.5, 2.0]
     public static let builtinPlaylistIDs = ["fav", "podcast", "radio"]
     public static func isBuiltinPlaylist(_ id: String) -> Bool { builtinPlaylistIDs.contains(id) }
@@ -94,6 +95,14 @@ public final class UserStore: @unchecked Sendable {
         set {
             let v = Self.tabs.contains(newValue) ? newValue : ""
             setKV(["tab": v.isEmpty ? NSNull() : v])
+        }
+    }
+
+    public var sort: String {
+        get { locked { let v = root["sort"] as? String ?? ""; return Self.sortModes.contains(v) ? v : "" } }
+        set {
+            let v = Self.sortModes.contains(newValue) ? newValue : ""
+            setKV(["sort": v.isEmpty ? NSNull() : v])
         }
     }
 
