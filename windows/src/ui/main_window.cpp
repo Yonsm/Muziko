@@ -1982,9 +1982,9 @@ void MainWindow::reload_current_tab() {
 
 void MainWindow::refresh_current_tab() {
   if (overlay_ != OverlayMode::None) return;
-  if (active_tab_ == MainTab::Library) {
-    rescan_library();
-    return;
+  if (active_tab_ == MainTab::Library && summary_.can_write_library()) { rescan_library(); return; }
+  if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::CloudPlaylists && !active_cloud_source_.empty()) {
+    cloud_playlists_.erase(active_cloud_source_); load_cloud_playlists(active_cloud_source_, true); return;
   }
   reload_current_tab();
 }
@@ -2554,20 +2554,18 @@ void MainWindow::open_header_menu(POINT pt) {
         if (t.kind != "playlist" && t.kind != "podcast_feed" && t.kind != "radio") playable.push_back(t);
       }
     }
+    bool is_cloud = (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::CloudPlaylists && !active_cloud_source_.empty());
     bool has_all_lib = (active_tab_ == MainTab::Library && cur_dir == "*" && !list_.items().empty());
     if (!playable.empty() || has_all_lib) { AppendMenuW(menu, MF_STRING, 100, L"播放全部"); has_top = true; }
+    else if ((active_tab_ == MainTab::Podcast || active_tab_ == MainTab::Radio) && list_.items().size() > 1) { AppendMenuW(menu, MF_STRING, 108, L"随机播放"); has_top = true; }
     bool can_dl = summary_.can_write_library() &&
         ((active_tab_ == MainTab::Discover) ||
          (active_tab_ == MainTab::Mine && mine_sub_ != MineSubTab::Radio && mine_sub_ != MineSubTab::LocalPlaylists && mine_sub_ != MineSubTab::CloudPlaylists)) &&
         list_.has_downloadable();
     if (can_dl) { AppendMenuW(menu, MF_STRING | (batch_dl_running_ ? MF_GRAYED : 0), 101, L"下载全部"); has_top = true; }
-    if (active_tab_ == MainTab::Library) {
-      if (summary_.can_write_library()) { AppendMenuW(menu, MF_STRING, 102, L"重新扫描"); has_top = true; }
-      if (!summary_.is_remote() && !summary_.root_dir.empty()) { AppendMenuW(menu, MF_STRING, 103, L"打开目录"); has_top = true; }
-    } else if (active_tab_ == MainTab::Mine) {
-      if (mine_sub_ == MineSubTab::LocalPlaylists) { AppendMenuW(menu, MF_STRING, 104, L"新建歌单"); has_top = true; }
-      else if (mine_sub_ == MineSubTab::CloudPlaylists && !active_cloud_source_.empty()) { AppendMenuW(menu, MF_STRING, 105, L"刷新歌单"); has_top = true; }
-    }
+    if (active_tab_ != MainTab::Mine || is_cloud) { AppendMenuW(menu, MF_STRING, 102, L"刷新列表"); has_top = true; }
+    if (active_tab_ == MainTab::Library && !summary_.is_remote() && !summary_.root_dir.empty()) { AppendMenuW(menu, MF_STRING, 103, L"打开目录"); has_top = true; }
+    else if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::LocalPlaylists) { AppendMenuW(menu, MF_STRING, 104, L"新建歌单"); has_top = true; }
     if (active_tab_ == MainTab::Library || active_tab_ == MainTab::Mine) {
       AppendMenuW(menu, MF_STRING, 107, sort_label_w(user_store_.sort)); has_top = true;
     }
@@ -2585,7 +2583,7 @@ void MainWindow::open_header_menu(POINT pt) {
       has_top = true;
     }
   }
-  if (has_top) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(kCmdAbout), L"偏好设置");
   SetForegroundWindow(hwnd_);
   int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
@@ -2613,15 +2611,17 @@ void MainWindow::open_header_menu(POINT pt) {
     } else if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Favorites) dir = "歌单/音乐收藏";
     start_batch_download(list_.items(), dir);
   } else if (cmd == 102) {
-    rescan_library();
+    refresh_current_tab();
+  } else if (cmd == 108 && list_.items().size() > 1) {
+    const auto& t = list_.items()[static_cast<size_t>(GetTickCount64()) % list_.items().size()];
+    if (active_tab_ == MainTab::Podcast) open_podcast_feed({t.rid.empty() ? t.url : t.rid, t.title, t.category.empty() ? "播客" : t.category, t.url, t.pic, t.source}, false);
+    else player_.play_list({t}, 0);
   } else if (cmd == 103 && !summary_.root_dir.empty()) {
     std::string p = (local_dir_filter_.empty() || local_dir_filter_ == ".") ? summary_.root_dir : (summary_.root_dir + "\\" + local_dir_filter_);
     std::replace(p.begin(), p.end(), '/', '\\');
     ShellExecuteW(hwnd_, L"open", utf8_to_wide(p).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
   } else if (cmd == 104) {
     on_command(kCmdNewPlaylist);
-  } else if (cmd == 105 && !active_cloud_source_.empty()) {
-    cloud_playlists_.erase(active_cloud_source_); load_cloud_playlists(active_cloud_source_, true);
   } else if (cmd == 106 && MessageBoxW(hwnd_, L"确定清空最近播放记录？此操作不可撤销。", L"清空最近播放", MB_OKCANCEL | MB_ICONWARNING) == IDOK) {
     user_store_.clear_history(); load_mine(); show_toast("已清空最近播放");
   } else if (cmd == 107) {
