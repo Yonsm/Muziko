@@ -231,7 +231,7 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, status, err.Error())
 		return
 	}
-	if op == "userdata_get" {
+	if op == "userdata_get" || op == "vip" {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	writeRawJSON(w, http.StatusOK, out)
