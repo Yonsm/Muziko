@@ -3899,7 +3899,7 @@ class PlayerActivity : Activity() {
                     })
                 }
                 addVipPill(if (logged) tr("更新", "Update") else tr("登录", "Sign in")) {
-                    showVipEditorDialog(pf, pfName)
+                    if (!logged && meta?.supportsQr == true) showQrLoginDialog(meta, pfName) else showVipEditorDialog(pf, pfName)
                 }
                 if (logged) {
                     addVipPill(tr("退出", "Sign out"), destructive = true) {
@@ -4124,6 +4124,7 @@ class PlayerActivity : Activity() {
             return pairs.takeIf { it.isNotEmpty() }?.joinToString("; ")
         }
 
+        var pollTask: Runnable? = null
         fun tryCapture(url: String?, manual: Boolean = false) {
             if (captured) return
             val cookie = extractCapturedCookie(url)
@@ -4137,6 +4138,7 @@ class PlayerActivity : Activity() {
                 try {
                     val updated = client.saveVip(meta.id, cookie)
                     main.post {
+                        if (webViewRef == null) return@post
                         applyVips(updated, refreshOnline = true)
                         toast(tr("已登录：$name", "Signed in: $name"))
                         vipSubDialog?.dismiss()
@@ -4144,8 +4146,10 @@ class PlayerActivity : Activity() {
                     }
                 } catch (e: Throwable) {
                     main.post {
+                        if (webViewRef == null) return@post
                         captured = false
                         toast(tr("保存凭据失败：${e.message}", "Failed to save Cookie: ${e.message}"), isError = true)
+                        pollTask?.let { pollHandler.postDelayed(it, 1500L) }
                     }
                 }
             }
@@ -4281,14 +4285,15 @@ class PlayerActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         card.addView(foot)
 
-        val pollTask = object : Runnable {
+        val task = object : Runnable {
             override fun run() {
                 if (captured || !isUiAlive()) return
                 tryCapture(webViewRef?.url)
                 if (!captured) pollHandler.postDelayed(this, 1500L)
             }
         }
-        pollHandler.postDelayed(pollTask, 1500L)
+        pollTask = task
+        pollHandler.postDelayed(task, 1500L)
 
         showVipSubDialog(card) {
             captured = true
