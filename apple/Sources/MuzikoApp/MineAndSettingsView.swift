@@ -183,7 +183,7 @@ public struct MineAndSettingsView: View {
         .toolbar {
             ToolbarItemGroup {
                 Button { state.cycleSortMode() } label: {
-                    Label(state.sortModeLabel, systemImage: "arrow.up.arrow.down")
+                    Label { Text(state.sortModeLabel) } icon: { MuzikoSymbolView("muziko.order", size: 16) }
                 }
                 if state.features.canWriteLibrary {
                     Button {
@@ -475,6 +475,13 @@ public struct AppleVIPSheet: View {
         }
 
         .interactiveDismissDisabled(subView != .list)
+        .task { await state.refreshVips() }
+        .onValueChange(of: state.vips) { updated in
+            if case .manual(let pid) = subView, cookieInput.isEmpty,
+               let fresh = updated.first(where: { $0.platform == pid })?.cookie, !fresh.isEmpty {
+                cookieInput = fresh
+            }
+        }
         .onDisappear { stopQrPoll() }
         #if os(macOS)
         .background(pal.card)
@@ -677,7 +684,8 @@ public struct AppleVIPSheet: View {
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .task(id: meta.id) {
-            guard cookieInput.isEmpty else { return }
+            let loggedIn = state.vips.first(where: { $0.platform == meta.id })?.loggedIn == true
+            guard cookieInput.isEmpty && !loggedIn else { return }
             try? await Task.sleep(nanoseconds: 120_000_000)
             if !Task.isCancelled && cookieInput.isEmpty { isCookieFocused = true }
         }

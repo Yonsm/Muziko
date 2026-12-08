@@ -623,7 +623,7 @@ private struct OnlineMusicView: View {
                     Button {
                         onOpenVIP()
                     } label: {
-                        Label(tr("平台账号", "Accounts"), systemImage: "person.crop.circle")
+                        Label(tr("平台账号", "Accounts"), systemImage: "person")
                             .foregroundStyle(hasVIP ? pal.accent : pal.text)
                     }
                     .tint(hasVIP ? pal.accent : nil)
@@ -809,7 +809,7 @@ private struct LocalLibraryView: View {
                 Button {
                     state.cycleSortMode()
                     Task { _ = await state.loadLocalPage(reset: true) }
-                } label: { Label(state.sortModeLabel, systemImage: "arrow.up.arrow.down") }
+                } label: { Label { Text(state.sortModeLabel) } icon: { MuzikoSymbolView("muziko.order", size: 16) } }
                 Button {
                     onOpenAbout()
                 } label: {
@@ -1502,7 +1502,7 @@ struct MuzikoToastOverlay: View {
             .frame(maxWidth: .infinity, maxHeight: 0)
             .overlay(alignment: .top) {
                 if isActiveHost, let toast = state.toastMessage {
-                    Text(toast)
+                    Text(state.toastPersist && !state.libraryPushing ? "\(toast)  ×" : toast)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(state.toastIsError ? Color.white : pal.bg)
                         .multilineTextAlignment(.center)

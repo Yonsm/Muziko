@@ -455,9 +455,9 @@ extension MainShellView {
                     Task { if let eps = await state.fetchPodcastForQueue(feed) { state.enqueueDownloads(eps) } }
                 })
             }
-            items.append(MuzikoContextItem(title: subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow Show"), symbol: subbed ? "heart.slash" : "heart") { _ = state.togglePodcastSub(feed) })
+            items.append(MuzikoContextItem(title: subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow Show"), symbol: subbed ? "heart.fill" : "heart") { _ = state.togglePodcastSub(feed) })
             if !feed.url.isEmpty {
-                items.append(MuzikoContextItem(title: tr("复制链接", "Copy Link"), symbol: "doc.on.doc") { copyToClipboard(feed.url); state.showToast(tr("已复制", "Copied")) })
+                items.append(MuzikoContextItem(title: tr("复制链接", "Copy Link"), symbol: "arrow.up.right") { copyToClipboard(feed.url); state.showToast(tr("已复制", "Copied")) })
             }
             return items
         })
@@ -648,7 +648,7 @@ extension MainShellView {
         guard !state.libraryPushing else { return [] }
         return state.exportablePlaylistSources.filter { $0 != fromSource }.map { s in
             let sl = state.features.sourceShortName(s)
-            return MuzikoContextItem(title: tr("推至\(sl)", "Push to \(sl)"), symbol: "arrow.up.forward.app") {
+            return MuzikoContextItem(title: tr("推至\(sl)", "Push to \(sl)"), symbol: "arrow.up.right") {
                 Task { await state.pushPlaylist(source: s, name: name, items: items, dir: dir, fromSource: fromSource, fromId: fromId) }
             }
         }

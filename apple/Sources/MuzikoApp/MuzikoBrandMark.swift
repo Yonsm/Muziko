@@ -190,7 +190,7 @@ public struct WebPalette {
     }
 
     public var subtleCircle: Color {
-        theme.isDark ? Color.white.opacity(0.06) : text.opacity(0.048)
+        theme.isDark ? Color.white.opacity(0.035) : text.opacity(0.028)
     }
 
     public var line: Color {
@@ -376,8 +376,8 @@ public struct MuzikoThemeDotsView: View {
         }
         .padding(.horizontal, 11)
         .frame(height: MuzikoBtnSize.sm.height)
-        .background(palette.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(palette.line, lineWidth: 1))
+        .background(palette.card, in: Capsule())
+        .overlay(Capsule().stroke(palette.line, lineWidth: 1))
     }
 }
 
@@ -555,7 +555,7 @@ public enum MuzikoBtnSize {
     }
     var hPad: CGFloat { switch self { case .sm: return 12; case .md: return 15; case .lg: return 24 } }
     public var fontSize: CGFloat { switch self { case .sm: return muzikoNavSide == 40 ? 13 : 12.5; case .md: return 13.5; case .lg: return 15 } }
-    var radius: CGFloat { self == .lg ? 17 : (self == .sm ? 10 : height / 2) }
+    var radius: CGFloat { self == .lg ? 17 : height / 2 }
 }
 
 /// 统一按钮外观标签（同时供 Button 与 Menu label 复用）

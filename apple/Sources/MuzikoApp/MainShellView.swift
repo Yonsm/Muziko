@@ -653,7 +653,7 @@ struct MainShellView: View {
 
         if selectedTab == .library {
             if state.features.canWriteLibrary {
-                items.append(MuzikoContextItem(title: tr("重新扫描", "Rescan"), symbol: "arrow.clockwise") {
+                items.append(MuzikoContextItem(title: tr("重新扫描", "Rescan"), symbol: "repeat") {
                     Task { await state.rescanLocal() }
                 })
             }
@@ -676,7 +676,7 @@ struct MainShellView: View {
                     newPlaylistName = ""; showNewPlaylistAlert = true
                 })
             case .cloudPlaylists(let src):
-                items.append(MuzikoContextItem(title: tr("刷新歌单", "Refresh"), symbol: "arrow.clockwise") {
+                items.append(MuzikoContextItem(title: tr("刷新歌单", "Refresh"), symbol: "repeat") {
                     state.cloudPlaylists.removeValue(forKey: src)
                     Task { await state.loadCloudPlaylists(source: src, refresh: true) }
                 })
@@ -715,7 +715,7 @@ struct MainShellView: View {
 
         if !items.isEmpty { items.append(.divider()) }
         if !state.features.vipSourceMetas.isEmpty {
-            items.append(MuzikoContextItem(title: tr("平台账号", "Accounts"), symbol: "person.crop.circle") {
+            items.append(MuzikoContextItem(title: tr("平台账号", "Accounts"), symbol: "person") {
                 showVIPSheet = true
             })
         }

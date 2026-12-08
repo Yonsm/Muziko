@@ -60,6 +60,7 @@ public final class AppState: ObservableObject {
     @Published public var localScanning: Bool = false
     @Published public var toastMessage: String? = nil
     @Published public var toastIsError: Bool = false
+    @Published public var toastPersist: Bool = false
     @Published public var toastHostStack: [UUID] = []
     @Published public var openNowPlayingTick: Int = 0
     @Published public var openNowPlayingQueueTick: Int = 0
@@ -624,6 +625,7 @@ public final class AppState: ObservableObject {
         toastTask?.cancel()
         toastTask = nil
         toastIsError = isError
+        toastPersist = persist
         toastMessage = msg
         if persist { return }
         let sec: UInt64 = (isError || msg.count >= 20) ? 3_500_000_000 : 2_000_000_000
@@ -1966,7 +1968,7 @@ public final class AppState: ObservableObject {
             let summary = try await client.importBackupData(rawData)
             await syncFromUserStore(applyTab: true)
             cloudPlaylists = [:]
-            if let fresh = try? await client.fetchVips() { vips = fresh }
+            await refreshVips()
             showToast(summary)
         } catch {
             showToast(tr("导入失败：\(error.localizedDescription)", "Import failed: \(error.localizedDescription)"), isError: true)
@@ -1985,6 +1987,10 @@ public final class AppState: ObservableObject {
     }
 
     // MARK: - Multi-Platform VIP
+
+    public func refreshVips() async {
+        if let fresh = try? await client.fetchVips() { vips = fresh }
+    }
 
     private func refreshOnlineAfterVipChange() {
         guard features.online else { return }

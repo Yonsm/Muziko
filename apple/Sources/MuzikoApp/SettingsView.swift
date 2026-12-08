@@ -217,16 +217,16 @@ public struct SettingsView: View {
                                     .lineLimit(1)
                                     .padding(.horizontal, 11)
                                     .frame(height: MuzikoBtnSize.sm.height - 6)
-                                    .background(active ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                    .background(active ? pal.chipActiveBg : Color.clear, in: Capsule())
+                                    .contentShape(Capsule())
                             }
                             .buttonStyle(.muzikoPlain)
                         }
                     }
                     .padding(3)
                     .frame(height: MuzikoBtnSize.sm.height)
-                    .background(pal.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(pal.line, lineWidth: 1))
+                    .background(pal.card, in: Capsule())
+                    .overlay(Capsule().stroke(pal.line, lineWidth: 1))
                 }
                 if !state.features.readOnly {
                     kvRow(tr("动态音源", "Sources")) {
@@ -490,12 +490,7 @@ struct SwitchRemoteCoreSheet: View {
     var body: some View {
         let isBuiltIn = urlInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 14) {
-            MuzikoModalHeader(
-                title: tr("切换核心服务", "Switch Core Service"),
-                pal: pal,
-                closeDisabled: showSpinner,
-                onClose: { if !isConnecting { onClose() } }
-            )
+            MuzikoModalHeader(title: tr("切换核心服务", "Switch Core Service"), pal: pal)
 
             Text(tr("输入远程服务地址；留空切回内置核心", "Enter remote server URL; leave blank for built-in core"))
                 .font(.system(size: 13))

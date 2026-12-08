@@ -155,7 +155,7 @@ public struct NowPlayingSheetView: View {
                 })
             }
             let subbed = state.isPodcastSubscribed(podFeed)
-            items.append(MuzikoContextItem(title: subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow Show"), symbol: subbed ? "heart.slash" : "heart") {
+            items.append(MuzikoContextItem(title: subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow Show"), symbol: subbed ? "heart.fill" : "heart") {
                 _ = state.togglePodcastSub(podFeed)
             })
         } else if !state.features.readOnly && player.queue.contains(where: { $0.kind != "radio" && $0.kind != "podcast" }) {
@@ -222,7 +222,7 @@ public struct NowPlayingSheetView: View {
                                 state.showToast(state.sortLabel(for: state.queueSortMode))
                                 queueLocateToken += 1
                             }
-                        } label: { Label(state.sortLabel(for: state.queueSortMode), systemImage: "arrow.up.arrow.down") }
+                        } label: { Label { Text(state.sortLabel(for: state.queueSortMode)) } icon: { MuzikoSymbolView("muziko.order", size: 16) } }
                     }
                     MuzikoIconBtn("trash", pal: pal, size: muzikoNavSide, iconSize: muzikoNavIcon, bg: pal.subtleCircle) {
                         state.activeQueueTitle = ""; state.queueSortMode = ""; player.clearQueue(); state.showToast(tr("已清空播放队列", "Queue cleared"))
@@ -1209,9 +1209,9 @@ func trackContextMenuItems(
         MuzikoContextItem(title: tr("立即播放", "Play Now"), symbol: "play.fill", action: onPlay)
     ]
     if let onPlayNext {
-        items.append(MuzikoContextItem(title: tr("下一首播", "Play Next"), symbol: "text.insert", action: onPlayNext))
+        items.append(MuzikoContextItem(title: tr("下一首播", "Play Next"), symbol: "plus", action: onPlayNext))
     }
-    items.append(MuzikoContextItem(title: isFav ? tr("取消收藏", "Unfavorite") : favLabel, symbol: isFav ? "heart.slash" : "heart") {
+    items.append(MuzikoContextItem(title: isFav ? tr("取消收藏", "Unfavorite") : favLabel, symbol: isFav ? "heart.fill" : "heart") {
         Task { await state.toggleFavorite(track) }
     })
     if track.kind != "radio" {
@@ -1260,7 +1260,7 @@ struct AddToPlaylistModal: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            MuzikoModalHeader(title: tr("加入歌单", "Add to Playlist"), pal: pal, onClose: onClose)
+            MuzikoModalHeader(title: tr("加入歌单", "Add to Playlist"), pal: pal)
 
             Text(state.playlists.isEmpty
                  ? tr("输入新歌单名称，创建并将「\(track.title)」加入", "Enter a playlist name to create and add \"\(track.title)\"")
@@ -1353,7 +1353,6 @@ struct AddToPlaylistModal: View {
         .presentationDetents([state.playlists.isEmpty ? .height(250) : .medium, .large])
         .presentationDragIndicator(.visible)
         #endif
-        .interactiveDismissDisabled(true)
         .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         .onAppear {
