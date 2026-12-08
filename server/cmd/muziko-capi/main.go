@@ -298,6 +298,7 @@ func MuzikoCloseService(idC *C.char) {
 	if h != nil {
 		h.closeCancel()
 		h.cancelDownloads()
+		h.svc.CloseTransfers()
 		h.wg.Wait()
 		h.proxyMu.Lock()
 		srv, pcli := h.proxySrv, h.proxyCli
@@ -428,7 +429,22 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
-	if !strings.HasPrefix(op, "store_") {
+	localOnly := strings.HasPrefix(op, "store_")
+	if !localOnly && strings.HasPrefix(op, "transfer_") {
+		var ta struct {
+			Kind string `json:"kind"`
+			ID   string `json:"id"`
+		}
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw, &ta)
+		}
+		if strings.EqualFold(strings.TrimSpace(ta.Kind), "user") ||
+			((op == "transfer_poll" || op == "transfer_stop") && h.svc.HasTransferSession(ta.ID)) {
+			localOnly = true
+		}
+	}
+
+	if !localOnly {
 		if cfg, cli := h.getRemote(); cfg.BaseURL != "" {
 			out, err := service.InvokeRemote(ctx, cfg, cli, op, raw, h.wrapProxyURL)
 			if op == "health" {

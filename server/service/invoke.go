@@ -41,6 +41,7 @@ type PluginSection struct {
 type InvokeOptions struct {
 	StartedAt      time.Time
 	BaseURL        string
+	TransferOrigin string
 	DataFile       string
 	ExtraSources   []string
 	PluginSections []PluginSection
@@ -63,7 +64,7 @@ func decodeInvokeArgs[T any](raw []byte) (T, error) {
 // IsWriteOp 报告 RPC 操作是否具备服务端写入副作用（HTTP 层要求 POST，远程转发亦强制 POST）。
 func IsWriteOp(op string) bool {
 	switch op {
-	case "vip_save", "vip_delete", "vip_qr_start", "vip_qr_poll", "download", "rescan", "library_delete", "userdata_put", "playlist_export", "sources":
+	case "vip_save", "vip_delete", "vip_qr_start", "vip_qr_poll", "download", "rescan", "library_delete", "userdata_put", "playlist_export", "sources", "transfer_import", "transfer_start", "transfer_stop":
 		return true
 	default:
 		return false
@@ -332,13 +333,22 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			if opts.ReadOnly {
 				return nil, ErrForbidden
 			}
+			if vips, isVIP, err := ParseVIPEnvelope([]byte(payload)); isVIP {
+				if err != nil {
+					return nil, err
+				}
+				if err := s.ImportVIPs(vips); err != nil {
+					return nil, err
+				}
+				return json.Marshal(map[string]any{"health": s.Health(config.Version, config.BuildTime, opts.StartedAt, a.Lang)})
+			}
 			h, err := s.ReloadSources(ctx, payload, a.Lang, opts.StartedAt)
 			if err != nil {
 				return nil, err
 			}
 			return json.Marshal(map[string]any{"health": h})
 		}
-		if a.Offset == 0 && source.LooksLikeSources(a.Q) {
+		if a.Offset == 0 && (source.LooksLikeSources(a.Q) || strings.HasPrefix(strings.TrimSpace(a.Q), `{"vip"`)) {
 			return reloadSources(a.Q)
 		}
 		cleanDir := strings.Trim(a.Dir, "/")
@@ -720,15 +730,6 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(out)
 
 	case "store_export":
-		if !opts.ReadOnly {
-			if vips := s.ExportVIPs(); len(vips) > 0 {
-				snap := s.UserStore.Get()
-				snap["vip"] = vips
-				if b, err := json.MarshalIndent(snap, "", "  "); err == nil {
-					return json.Marshal(map[string]string{"json": string(b)})
-				}
-			}
-		}
 		data, err := s.UserStore.Export()
 		if err != nil {
 			return nil, err
@@ -736,36 +737,14 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(map[string]string{"json": data})
 
 	case "store_import":
-		a, err := decodeInvokeArgs[struct {
-			JSON string `json:"json"`
-		}](raw)
+		a, err := decodeInvokeArgs[struct{ JSON string }](raw)
 		if err != nil {
 			return nil, err
 		}
 		src := cmp.Or(a.JSON, string(raw))
-		var incoming map[string]json.RawMessage
-		var importedVIPs map[string]VIP
-		if json.Unmarshal([]byte(src), &incoming) == nil && incoming != nil {
-			if rawVIP, ok := incoming["vip"]; ok {
-				delete(incoming, "vip")
-				if !opts.ReadOnly {
-					if err := json.Unmarshal(rawVIP, &importedVIPs); err != nil {
-						return nil, fmt.Errorf("vip 凭据格式无效: %w", err)
-					}
-				}
-				if cleaned, err := json.Marshal(incoming); err == nil {
-					src = string(cleaned)
-				}
-			}
-		}
 		out, err := s.UserStore.Import(src)
 		if err != nil {
 			return nil, err
-		}
-		if len(importedVIPs) > 0 {
-			if err := s.ImportVIPs(importedVIPs); err != nil {
-				return nil, err
-			}
 		}
 		return json.Marshal(out)
 
@@ -773,6 +752,67 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		if err := s.UserStore.Flush(); err != nil {
 			return nil, err
 		}
+		return json.Marshal(map[string]bool{"ok": true})
+
+	case "transfer_export":
+		a, err := decodeInvokeArgs[struct {
+			Kind string `json:"kind"`
+			Raw  string `json:"raw"`
+			Lang string `json:"lang"`
+		}](raw)
+		if err != nil {
+			return nil, err
+		}
+		res, err := s.ExportTransfer(ctx, a.Kind, a.Raw, opts.DataFile, a.Lang, opts.StartedAt, opts.ReadOnly)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(res)
+
+	case "transfer_import":
+		a, err := decodeInvokeArgs[struct {
+			Kind      string `json:"kind"`
+			Text      string `json:"text"`
+			Lang      string `json:"lang"`
+			ParseOnly bool   `json:"parseOnly"`
+		}](raw)
+		if err != nil {
+			return nil, err
+		}
+		res, err := s.ImportTransfer(ctx, a.Kind, a.Text, opts.DataFile, a.Lang, opts.StartedAt, opts.ReadOnly, a.ParseOnly)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(res)
+
+	case "transfer_start":
+		a, err := decodeInvokeArgs[struct {
+			Kind string `json:"kind"`
+			Lang string `json:"lang"`
+		}](raw)
+		if err != nil {
+			return nil, err
+		}
+		res, err := s.StartTransfer(a.Kind, opts.TransferOrigin, opts.DataFile, a.Lang, opts.StartedAt, opts.ReadOnly)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(res)
+
+	case "transfer_poll":
+		a, err := decodeInvokeArgs[struct {
+			ID string `json:"id"`
+		}](raw)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(s.PollTransfer(a.ID))
+
+	case "transfer_stop":
+		a, _ := decodeInvokeArgs[struct {
+			ID string `json:"id"`
+		}](raw)
+		s.StopTransfer(a.ID)
 		return json.Marshal(map[string]bool{"ok": true})
 	}
 	return nil, fmt.Errorf("unknown op: %s", op)

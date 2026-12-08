@@ -2,11 +2,19 @@
 package service
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
+	"io"
+	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -63,13 +71,14 @@ type Service struct {
 	Podcasts  *source.PodcastService
 	Cache     *ByteLRU
 
-	downloads     chan struct{}
-	reloadMu      sync.Mutex
-	vipMu         sync.Mutex
-	vipMeta       map[string]VIP
+	downloads      chan struct{}
+	reloadMu       sync.Mutex
+	vipMu          sync.Mutex
+	vipMeta        map[string]VIP
 	prefetchMu     sync.Mutex
 	prefetchTimer  *time.Timer
 	prefetchCancel context.CancelFunc
+	transfer       transferManager
 }
 
 // SchedulePrefetch 延时 5 秒预热下一首在线曲目直链缓存，快速切歌自动取消旧任务。
@@ -1323,4 +1332,635 @@ func saveVIPFile(dataFile string, vips map[string]VIP) error {
 		return err
 	}
 	return config.WriteFileAtomic(p, raw, 0o600)
+}
+
+// ---- 统一数据迁移（用户数据 / 平台账号 / 动态音源：天书 + 局域网双向扫码） ----
+
+const transferTTL = 5 * time.Minute
+
+// TransferExportResult 描述统一导出的明文 JSON、天书文本与建议文件名。
+type TransferExportResult struct {
+	Kind     string `json:"kind"`
+	JSON     string `json:"json"`
+	Tianshu  string `json:"tianshu"`
+	Filename string `json:"filename"`
+	Empty    bool   `json:"empty"`
+}
+
+// TransferImportResult 描述统一导入后的刷新结果。
+type TransferImportResult struct {
+	OK     bool           `json:"ok"`
+	Kind   string         `json:"kind"`
+	JSON   string         `json:"json,omitempty"`
+	Health *Health        `json:"health,omitempty"`
+	Vips   []VIPStatus    `json:"vips,omitempty"`
+	Root   map[string]any `json:"root,omitempty"`
+	Count  int            `json:"count,omitempty"`
+}
+
+// TransferStartResult 描述双向二维码迁移会话的访问链接与二维码 PNG。
+type TransferStartResult struct {
+	ID        string `json:"id"`
+	URL       string `json:"url"`
+	LocalURL  string `json:"localUrl"`
+	QRPng     string `json:"qrPng,omitempty"`
+	ExpiresIn int    `json:"expiresIn"`
+	HasLan    bool   `json:"hasLan"`
+}
+
+// TransferPollResult 描述二维码迁移会话的轮询状态。
+type TransferPollResult struct {
+	Status   string      `json:"status"`
+	Kind     string      `json:"kind,omitempty"`
+	Received bool        `json:"received"`
+	Error    string      `json:"error,omitempty"`
+	JSON     string      `json:"json,omitempty"`
+	Health   *Health     `json:"health,omitempty"`
+	Vips     []VIPStatus `json:"vips,omitempty"`
+}
+
+type transferSession struct {
+	id         string
+	kind       string
+	lang       string
+	dataFile   string
+	startedAt  time.Time
+	readOnly   bool
+	expiresAt  time.Time
+	timer      *time.Timer
+	srv        *http.Server
+	received   bool
+	recvErr    string
+	recvJSON   string
+	recvHealth *Health
+	recvVips   []VIPStatus
+}
+
+type transferManager struct {
+	mu  sync.Mutex
+	cur *transferSession
+}
+
+func normalizeTransferKind(kind string) (string, error) {
+	k := strings.ToLower(strings.TrimSpace(kind))
+	switch k {
+	case "user", "vip", "sources":
+		return k, nil
+	default:
+		return "", errors.New("不支持的迁移类型")
+	}
+}
+
+func transferFilename(kind string) string {
+	switch kind {
+	case "vip":
+		return "muziko.vip"
+	case "sources":
+		return "muziko.src"
+	default:
+		return "muziko.json"
+	}
+}
+
+// ParseVIPEnvelope 判断 JSON 是否为纯 {"vip": {...}} 封装（供曲库搜索框直粘天书识别）。
+func ParseVIPEnvelope(raw []byte) (map[string]VIP, bool, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, false, nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &obj); err != nil || len(obj) != 1 {
+		return nil, false, nil
+	}
+	rawVIP, ok := obj["vip"]
+	if !ok {
+		return nil, false, nil
+	}
+	var vips map[string]VIP
+	if err := json.Unmarshal(rawVIP, &vips); err != nil {
+		return nil, true, fmt.Errorf("vip 凭据格式无效: %w", err)
+	}
+	return vips, true, nil
+}
+
+func parseVIPPayload(raw []byte) (map[string]VIP, error) {
+	if vips, isEnv, err := ParseVIPEnvelope(raw); isEnv {
+		if err != nil {
+			return nil, err
+		}
+		if len(vips) == 0 {
+			return nil, errors.New("未包含有效的平台账号凭据")
+		}
+		return vips, nil
+	}
+	var direct map[string]VIP
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &direct); err != nil || len(direct) == 0 {
+		return nil, errors.New("平台账号数据格式无效")
+	}
+	valid := make(map[string]VIP, len(direct))
+	for k, v := range direct {
+		if strings.TrimSpace(v.Cookie) != "" {
+			valid[k] = v
+		}
+	}
+	if len(valid) == 0 {
+		return nil, errors.New("未包含有效的平台账号凭据")
+	}
+	return valid, nil
+}
+
+// ExportTransfer 统一导出用户数据、平台账号或动态音源的明文 JSON 与天书文本。
+func (s *Service) ExportTransfer(ctx context.Context, kind, rawOverride, dataFile, lang string, startedAt time.Time, readOnly bool) (TransferExportResult, error) {
+	kind, err := normalizeTransferKind(kind)
+	if err != nil {
+		return TransferExportResult{}, err
+	}
+	if readOnly && (kind == "vip" || kind == "sources") {
+		return TransferExportResult{}, ErrForbidden
+	}
+	res := TransferExportResult{Kind: kind, Filename: transferFilename(kind)}
+	switch kind {
+	case "user":
+		var rawJSON string
+		if strings.TrimSpace(rawOverride) != "" {
+			trimmed := bytes.TrimSpace([]byte(rawOverride))
+			if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+				return TransferExportResult{}, ErrInvalidInput
+			}
+			rawJSON = string(trimmed)
+		} else if dataFile != "" {
+			b, err := os.ReadFile(dataFile)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return TransferExportResult{}, err
+			}
+			rawJSON = string(bytes.TrimSpace(b))
+		} else {
+			rawJSON, err = s.UserStore.Export()
+			if err != nil {
+				return TransferExportResult{}, err
+			}
+		}
+		if rawJSON == "" || rawJSON == "{}" {
+			res.JSON = "{}"
+			res.Empty = true
+			return res, nil
+		}
+		res.JSON = rawJSON
+		res.Tianshu, err = source.EncodeCompressedSources([]byte(rawJSON))
+		return res, err
+	case "vip":
+		vips := s.ExportVIPs()
+		if len(vips) == 0 {
+			res.JSON = "{}"
+			res.Empty = true
+			return res, nil
+		}
+		b, err := json.MarshalIndent(map[string]any{"vip": vips}, "", "  ")
+		if err != nil {
+			return TransferExportResult{}, err
+		}
+		res.JSON = string(b)
+		res.Tianshu, err = source.EncodeCompressedSources(b)
+		return res, err
+	case "sources":
+		sr, err := s.ManageSources(ctx, nil, "", lang, startedAt)
+		if err != nil {
+			return TransferExportResult{}, err
+		}
+		res.JSON = sr.JSON
+		res.Tianshu = sr.Tianshu
+		res.Empty = strings.TrimSpace(sr.JSON) == "" || strings.TrimSpace(sr.JSON) == "{}"
+		return res, nil
+	}
+	return res, nil
+}
+
+// ImportTransfer 统一解析并导入用户数据、平台账号或动态音源（支持 JSON 与天书，音源亦支持 URL）。
+func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang string, startedAt time.Time, readOnly, parseOnly bool) (TransferImportResult, error) {
+	kind, err := normalizeTransferKind(kind)
+	if err != nil {
+		return TransferImportResult{}, err
+	}
+	if readOnly && (kind == "vip" || kind == "sources") {
+		return TransferImportResult{}, ErrForbidden
+	}
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return TransferImportResult{}, errors.New("内容不能为空")
+	}
+	switch kind {
+	case "sources":
+		h, err := s.ReloadSources(ctx, trimmed, lang, startedAt)
+		if err != nil {
+			return TransferImportResult{}, err
+		}
+		return TransferImportResult{OK: true, Kind: kind, Health: &h}, nil
+	case "vip":
+		raw := []byte(trimmed)
+		if raw[0] != '{' {
+			raw, err = source.DecodeCompressedSources(trimmed)
+			if err != nil {
+				return TransferImportResult{}, errors.New("无法解析平台账号天书或 JSON")
+			}
+		}
+		vips, err := parseVIPPayload(raw)
+		if err != nil {
+			return TransferImportResult{}, err
+		}
+		if err := s.ImportVIPs(vips); err != nil {
+			return TransferImportResult{}, err
+		}
+		return TransferImportResult{OK: true, Kind: kind, Vips: s.VIPList(), Count: len(vips)}, nil
+	case "user":
+		raw := []byte(trimmed)
+		if raw[0] != '{' {
+			raw, err = source.DecodeCompressedSources(trimmed)
+			if err != nil {
+				return TransferImportResult{}, errors.New("无法解析用户数据天书或 JSON")
+			}
+		}
+		raw = bytes.TrimSpace(raw)
+		var incoming map[string]json.RawMessage
+		if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &incoming) != nil || incoming == nil {
+			return TransferImportResult{}, ErrInvalidInput
+		}
+		delete(incoming, "vip")
+		if len(incoming) == 0 {
+			return TransferImportResult{}, ErrInvalidInput
+		}
+		cleaned, err := json.Marshal(incoming)
+		if err != nil {
+			return TransferImportResult{}, err
+		}
+		if parseOnly {
+			return TransferImportResult{OK: true, Kind: kind, JSON: string(cleaned)}, nil
+		}
+		if dataFile != "" {
+			if err := config.WriteFileAtomic(dataFile, cleaned, 0o600); err != nil {
+				return TransferImportResult{}, err
+			}
+			return TransferImportResult{OK: true, Kind: kind, JSON: string(cleaned)}, nil
+		}
+		out, err := s.UserStore.Import(string(cleaned))
+		if err != nil {
+			return TransferImportResult{}, err
+		}
+		root, _ := out["root"].(map[string]any)
+		return TransferImportResult{OK: true, Kind: kind, JSON: string(cleaned), Root: root}, nil
+	}
+	return TransferImportResult{}, ErrInvalidInput
+}
+
+// HasTransferSession 报告给定会话 ID 是否位于本机服务实例（用于远程模式下正确路由本地用户数据轮询/停止）。
+func (s *Service) HasTransferSession(id string) bool {
+	s.transfer.mu.Lock()
+	defer s.transfer.mu.Unlock()
+	return s.transfer.cur != nil && (id == "" || s.transfer.cur.id == id)
+}
+
+// CloseTransfers 停止全部活动迁移会话与临时监听端口。
+func (s *Service) CloseTransfers() {
+	s.StopTransfer("")
+}
+
+func (s *Service) closeSessionLocked(sess *transferSession) {
+	if sess == nil {
+		return
+	}
+	if sess.timer != nil {
+		sess.timer.Stop()
+		sess.timer = nil
+	}
+	if sess.srv != nil {
+		srv := sess.srv
+		sess.srv = nil
+		go func() { _ = srv.Close() }()
+	}
+}
+
+// StopTransfer 立即关闭当前或指定 ID 的双向迁移会话。
+func (s *Service) StopTransfer(id string) {
+	s.transfer.mu.Lock()
+	defer s.transfer.mu.Unlock()
+	if s.transfer.cur == nil {
+		return
+	}
+	if id != "" && s.transfer.cur.id != id {
+		return
+	}
+	s.closeSessionLocked(s.transfer.cur)
+	s.transfer.cur = nil
+}
+
+// PollTransfer 查询二维码迁移会话是否已收到对端提交的数据。
+func (s *Service) PollTransfer(id string) TransferPollResult {
+	s.transfer.mu.Lock()
+	defer s.transfer.mu.Unlock()
+	sess := s.transfer.cur
+	if sess == nil || (id != "" && sess.id != id) || time.Now().After(sess.expiresAt) {
+		return TransferPollResult{Status: "expired"}
+	}
+	if sess.received {
+		return TransferPollResult{
+			Status:   "received",
+			Kind:     sess.kind,
+			Received: true,
+			Error:    sess.recvErr,
+			JSON:     sess.recvJSON,
+			Health:   sess.recvHealth,
+			Vips:     sess.recvVips,
+		}
+	}
+	return TransferPollResult{Status: "waiting", Kind: sess.kind}
+}
+
+func writeTransferJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func isUsableLANIPv4(ip net.IP) bool {
+	ip4 := ip.To4()
+	return ip4 != nil && ip4.IsGlobalUnicast() && !(ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19))
+}
+
+func isVirtualIfaceName(name string) bool {
+	l := strings.ToLower(name)
+	for _, p := range []string{"utun", "tun", "tap", "docker", "bridge", "veth", "awdl", "llw", "anpi", "vmnet", "vboxnet", "tailscale", "wg", "lo"} {
+		if strings.HasPrefix(l, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// detectLANIPv4 探测本机真实局域网 IPv4（过滤 VPN/代理虚拟网卡，优先物理网卡）。
+func detectLANIPv4() string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	fallback := ""
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 || isVirtualIfaceName(iface.Name) {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			var ip net.IP
+			switch v := a.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			if !isUsableLANIPv4(ip) {
+				continue
+			}
+			s := ip.To4().String()
+			l := strings.ToLower(iface.Name)
+			if l == "en0" || l == "en1" || strings.HasPrefix(l, "wlan") || strings.HasPrefix(l, "eth") || strings.HasPrefix(l, "wi-fi") {
+				return s
+			}
+			if fallback == "" {
+				fallback = s
+			}
+		}
+	}
+	return fallback
+}
+
+// ServeTransferHTTP 处理双向迁移临时页面（GET 页面/下载、POST 导入），不暴露永久令牌。
+func (s *Service) ServeTransferHTTP(w http.ResponseWriter, r *http.Request, token string) {
+	s.transfer.mu.Lock()
+	sess := s.transfer.cur
+	if sess == nil || sess.id != token || time.Now().After(sess.expiresAt) {
+		s.transfer.mu.Unlock()
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusGone)
+		_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font:15px system-ui;display:grid;place-items:center;min-height:100vh;margin:0;background:#111;color:#eee"><p>迁移链接已失效，请在设备上重新生成二维码。</p></body>`))
+		return
+	}
+	kind, lang, dataFile, startedAt, readOnly := sess.kind, sess.lang, sess.dataFile, sess.startedAt, sess.readOnly
+	s.transfer.mu.Unlock()
+
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+
+	switch r.Method {
+	case http.MethodGet:
+		exp, err := s.ExportTransfer(r.Context(), kind, "", dataFile, lang, startedAt, readOnly)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if r.URL.Query().Get("dl") == "1" {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, exp.Filename))
+			_, _ = w.Write([]byte(exp.JSON))
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(renderTransferHTML(token, exp, lang)))
+	case http.MethodPost:
+		body, err := io.ReadAll(io.LimitReader(r.Body, 8<<20))
+		if err != nil {
+			writeTransferJSON(w, http.StatusBadRequest, map[string]any{"error": "读取内容失败"})
+			return
+		}
+		res, err := s.ImportTransfer(r.Context(), kind, string(body), dataFile, lang, startedAt, readOnly, false)
+		if err != nil {
+			writeTransferJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		s.transfer.mu.Lock()
+		if s.transfer.cur != nil && s.transfer.cur.id == token {
+			s.transfer.cur.received = true
+			s.transfer.cur.recvJSON = res.JSON
+			s.transfer.cur.recvHealth = res.Health
+			s.transfer.cur.recvVips = res.Vips
+		}
+		s.transfer.mu.Unlock()
+		writeTransferJSON(w, http.StatusOK, map[string]any{"ok": true})
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func renderTransferHTML(token string, exp TransferExportResult, lang string) string {
+	isEn := lang == "en"
+	type uiText struct {
+		app, title, expTitle, dlBtn, copyBtn, emptyHint, impTitle, fileBtn, ph, impBtn, copied, okMsg, emptyErr string
+	}
+	var t uiText
+	if isEn {
+		t = uiText{
+			app: "Muziko", expTitle: "Export from this device", dlBtn: "Download " + exp.Filename,
+			copyBtn: "Copy Tianshu", emptyHint: "No data to export on this device",
+			impTitle: "Import to this device", fileBtn: "Choose File", ph: "Or paste JSON / Tianshu here",
+			impBtn: "Import", copied: "Copied", okMsg: "Imported to device. You can close this page.", emptyErr: "Please paste or choose a file first",
+		}
+		switch exp.Kind {
+		case "vip":
+			t.title = "Platform Accounts"
+		case "sources":
+			t.title = "Dynamic Sources"
+		default:
+			t.title = "User Data"
+		}
+	} else {
+		t = uiText{
+			app: "众乐乐", expTitle: "从当前设备导出", dlBtn: "下载 " + exp.Filename,
+			copyBtn: "复制天书", emptyHint: "当前设备暂无可导出数据",
+			impTitle: "导入到当前设备", fileBtn: "选择文件导入", ph: "或粘贴 JSON / 天书",
+			impBtn: "导入", copied: "已复制", okMsg: "已导入到设备，可关闭此页面", emptyErr: "请先粘贴内容或选择文件",
+		}
+		switch exp.Kind {
+		case "vip":
+			t.title = "平台账号"
+		case "sources":
+			t.title = "动态音源"
+		default:
+			t.title = "用户数据"
+		}
+	}
+	expBlock := fmt.Sprintf(`<div class="row"><a class="btn" href="/t/%s?dl=1" download="%s">%s</a><button class="btn sec" type="button" onclick="copyTS()">%s</button></div><textarea id="ts" style="position:fixed;left:-9999px;top:0" readonly>%s</textarea>`,
+		html.EscapeString(token), html.EscapeString(exp.Filename), html.EscapeString(t.dlBtn), html.EscapeString(t.copyBtn), html.EscapeString(exp.Tianshu))
+	if exp.Empty {
+		expBlock = `<p class="muted">` + html.EscapeString(t.emptyHint) + `</p>`
+	}
+	return fmt.Sprintf(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s · %s</title>`+
+		`<style>:root{color-scheme:light dark;--bg:#f5f5f7;--card:#fff;--fg:#1d1d1f;--muted:#6e6e73;--bd:#d2d2d7;--ac:#fa233b}`+
+		`@media(prefers-color-scheme:dark){:root{--bg:#0f0f11;--card:#1c1c1e;--fg:#f5f5f7;--muted:#98989d;--bd:#333}}`+
+		`*{box-sizing:border-box}body{margin:0;padding:24px 16px;font:15px/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg);display:flex;justify-content:center}`+
+		`.wrap{width:min(440px,100%%)}.hd{font-size:18px;font-weight:700;margin:0 0 16px}.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:14px}`+
+		`.st{font-size:13px;font-weight:600;color:var(--muted);margin:0 0 10px}.row{display:flex;gap:10px;flex-wrap:wrap}`+
+		`.btn{flex:1;min-width:120px;text-align:center;text-decoration:none;padding:10px 14px;border-radius:10px;border:0;background:var(--ac);color:#fff;font:600 14px inherit;cursor:pointer}`+
+		`.btn.sec{background:transparent;color:var(--fg);border:1px solid var(--bd)}.muted{margin:0;font-size:13px;color:var(--muted)}`+
+		`textarea#in{width:100%%;min-height:110px;margin:10px 0;padding:10px 12px;border-radius:10px;border:1px solid var(--bd);background:transparent;color:var(--fg);font:13px/1.45 ui-monospace,monospace;resize:vertical}`+
+		`#msg{min-height:20px;font-size:13px;margin:10px 0 0;color:var(--muted)}#msg.ok{color:#30d158}#msg.err{color:var(--ac)}</style>`+
+		`<div class="wrap"><h1 class="hd">%s · %s</h1>`+
+		`<div class="card"><div class="st">%s</div>%s</div>`+
+		`<div class="card"><div class="st">%s</div>`+
+		`<div class="row"><label class="btn sec">%s<input id="fi" type="file" accept=".json,.vip,.src,.txt" hidden onchange="pickFile(this)"></label></div>`+
+		`<textarea id="in" placeholder="%s"></textarea>`+
+		`<div class="row"><button class="btn" type="button" onclick="sendText()">%s</button></div>`+
+		`<p id="msg"></p></div></div>`+
+		`<script>const U='/t/%s',M=document.getElementById('msg');`+
+		`function say(t,c){M.textContent=t;M.className=c||''}`+
+		`function copyTS(){const e=document.getElementById('ts');if(!e)return;e.focus();e.select();e.setSelectionRange(0,e.value.length);try{document.execCommand('copy');say(%q,'ok')}catch(_){if(navigator.clipboard)navigator.clipboard.writeText(e.value).then(()=>say(%q,'ok'))}}`+
+		`async function submitRaw(v){v=(v||'').trim();if(!v){say(%q,'err');return}try{const r=await fetch(U,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:v});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||('HTTP '+r.status));say(%q,'ok')}catch(e){say(e.message||'Error','err')}}`+
+		`function sendText(){submitRaw(document.getElementById('in').value)}`+
+		`function pickFile(el){const f=el.files&&el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>submitRaw(String(r.result||''));r.readAsText(f);el.value=''}</script>`,
+		html.EscapeString(t.app), html.EscapeString(t.title),
+		html.EscapeString(t.app), html.EscapeString(t.title),
+		html.EscapeString(t.expTitle), expBlock,
+		html.EscapeString(t.impTitle), html.EscapeString(t.fileBtn), html.EscapeString(t.ph), html.EscapeString(t.impBtn),
+		html.EscapeString(token), t.copied, t.copied, t.emptyErr, t.okMsg)
+}
+
+func (s *Service) startLocalTransferServer() (net.Listener, *http.Server, error) {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(context.Background(), "tcp4", ":0")
+	if err != nil {
+		ln, err = lc.Listen(context.Background(), "tcp", ":0")
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	srv := &http.Server{
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       30 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !strings.HasPrefix(r.URL.Path, "/t/") {
+				http.NotFound(w, r)
+				return
+			}
+			s.ServeTransferHTTP(w, r, strings.TrimPrefix(r.URL.Path, "/t/"))
+		}),
+	}
+	go func() { _ = srv.Serve(ln) }()
+	return ln, srv, nil
+}
+
+// StartTransfer 启动一个 5 分钟有效的双向局域网迁移会话，返回二维码与本机直开链接。
+func (s *Service) StartTransfer(kind, origin, dataFile, lang string, startedAt time.Time, readOnly bool) (TransferStartResult, error) {
+	kind, err := normalizeTransferKind(kind)
+	if err != nil {
+		return TransferStartResult{}, err
+	}
+	if readOnly && (kind == "vip" || kind == "sources") {
+		return TransferStartResult{}, ErrForbidden
+	}
+	var tokBytes [16]byte
+	if _, err := rand.Read(tokBytes[:]); err != nil {
+		return TransferStartResult{}, err
+	}
+	id := hex.EncodeToString(tokBytes[:])
+	sess := &transferSession{
+		id:        id,
+		kind:      kind,
+		lang:      NormalizeLang(lang),
+		dataFile:  dataFile,
+		startedAt: startedAt,
+		readOnly:  readOnly,
+		expiresAt: time.Now().Add(transferTTL),
+	}
+	var lanURL, localURL string
+	if origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || u.Host == "" {
+			return TransferStartResult{}, errors.New("无效的服务地址")
+		}
+		localURL = strings.TrimRight(origin, "/") + "/t/" + id
+		hostname := strings.ToLower(u.Hostname())
+		if hostname == "127.0.0.1" || hostname == "localhost" || hostname == "::1" {
+			if ip := detectLANIPv4(); ip != "" {
+				host := ip
+				if port := u.Port(); port != "" {
+					host = net.JoinHostPort(ip, port)
+				}
+				lanURL = (&url.URL{Scheme: u.Scheme, Host: host, Path: "/t/" + id}).String()
+			}
+		} else {
+			lanURL = localURL
+		}
+	} else {
+		ln, srv, err := s.startLocalTransferServer()
+		if err != nil {
+			return TransferStartResult{}, fmt.Errorf("无法启动本地迁移服务: %w", err)
+		}
+		port := strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
+		localURL = (&url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", port), Path: "/t/" + id}).String()
+		if ip := detectLANIPv4(); ip != "" {
+			lanURL = (&url.URL{Scheme: "http", Host: net.JoinHostPort(ip, port), Path: "/t/" + id}).String()
+		}
+		sess.srv = srv
+	}
+	sess.timer = time.AfterFunc(transferTTL, func() {
+		s.StopTransfer(id)
+	})
+	s.transfer.mu.Lock()
+	s.closeSessionLocked(s.transfer.cur)
+	s.transfer.cur = sess
+	s.transfer.mu.Unlock()
+
+	res := TransferStartResult{
+		ID:        id,
+		URL:       lanURL,
+		LocalURL:  localURL,
+		ExpiresIn: int(transferTTL.Seconds()),
+		HasLan:    lanURL != "",
+	}
+	if lanURL != "" {
+		if png, err := source.EncodeQRPNG(lanURL, 6); err == nil {
+			res.QRPng = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+		}
+	}
+	return res, nil
 }

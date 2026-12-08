@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -512,41 +513,54 @@ func TestStoreExportImportVIP(t *testing.T) {
 	if _, err := srv.svc.SaveVIP(ctx, "alpha", "SID=exp_tok", "Tester"); err != nil {
 		t.Fatalf("SaveVIP: %v", err)
 	}
-	// 主权限 store_export 应附带 vip
+	// store_export 与 store_import 不再混入 vip 凭据（无论主权限还是只读）
 	rawExp, err := srv.svc.Invoke(ctx, "store_export", nil, service.InvokeOptions{})
 	if err != nil {
 		t.Fatalf("store_export: %v", err)
 	}
-	var expResp struct {
-		JSON string `json:"json"`
+	if strings.Contains(string(rawExp), "exp_tok") {
+		t.Fatalf("store_export 不应包含 vip 凭据: %s", string(rawExp))
 	}
-	if err := json.Unmarshal(rawExp, &expResp); err != nil || !strings.Contains(expResp.JSON, "exp_tok") {
-		t.Fatalf("主权限 store_export 应包含 vip 凭据，实际: %s", string(rawExp))
-	}
-	// 只读权限 store_export 不应泄露 vip
-	rawRO, err := srv.svc.Invoke(ctx, "store_export", nil, service.InvokeOptions{ReadOnly: true})
+	// 主权限 transfer_export(vip) 应导出凭据天书，只读权限应被拒绝
+	vipExpArg, _ := json.Marshal(map[string]string{"kind": "vip"})
+	rawVipExp, err := srv.svc.Invoke(ctx, "transfer_export", vipExpArg, service.InvokeOptions{})
 	if err != nil {
-		t.Fatalf("store_export readonly: %v", err)
+		t.Fatalf("transfer_export vip: %v", err)
 	}
-	if strings.Contains(string(rawRO), "exp_tok") {
-		t.Fatalf("只读 store_export 不应包含 vip 凭据: %s", string(rawRO))
+	var vipExpResp struct {
+		JSON    string `json:"json"`
+		Tianshu string `json:"tianshu"`
 	}
-	// 目标实例导入：只读不写入 vip；主权限写入 muziko.vip 且 muziko.json 不含 vip 键
+	if err := json.Unmarshal(rawVipExp, &vipExpResp); err != nil || !strings.Contains(vipExpResp.JSON, "exp_tok") || vipExpResp.Tianshu == "" {
+		t.Fatalf("主权限 transfer_export(vip) 应返回凭据与天书，实际: %s", string(rawVipExp))
+	}
+	if _, err := srv.svc.Invoke(ctx, "transfer_export", vipExpArg, service.InvokeOptions{ReadOnly: true}); !errors.Is(err, service.ErrForbidden) {
+		t.Fatalf("只读 transfer_export(vip) 应返回 ErrForbidden，实际: %v", err)
+	}
+	// 目标实例导入：只读拒绝 vip 导入但允许 user 导入；主权限导入 vip 热生效并落盘 muziko.vip
 	dst := newTestHandler(t)
 	source.Apply(mockCfg, dst.svc.Providers, dst.svc.Radios, dst.svc.Podcasts, nil)
-	impArg, _ := json.Marshal(map[string]string{"json": expResp.JSON})
-	if _, err := dst.svc.Invoke(ctx, "store_import", impArg, service.InvokeOptions{ReadOnly: true}); err != nil {
-		t.Fatalf("store_import readonly: %v", err)
+	vipImpArg, _ := json.Marshal(map[string]string{"kind": "vip", "text": vipExpResp.Tianshu})
+	if _, err := dst.svc.Invoke(ctx, "transfer_import", vipImpArg, service.InvokeOptions{ReadOnly: true}); !errors.Is(err, service.ErrForbidden) {
+		t.Fatalf("只读 transfer_import(vip) 应返回 ErrForbidden，实际: %v", err)
 	}
-	if len(service.LoadVIPs(dst.cfg.DataFile)) != 0 {
-		t.Fatalf("只读 store_import 不应写入 muziko.vip")
-	}
-	if _, err := dst.svc.Invoke(ctx, "store_import", impArg, service.InvokeOptions{}); err != nil {
-		t.Fatalf("store_import: %v", err)
+	if _, err := dst.svc.Invoke(ctx, "transfer_import", vipImpArg, service.InvokeOptions{}); err != nil {
+		t.Fatalf("transfer_import vip: %v", err)
 	}
 	loaded := service.LoadVIPs(dst.cfg.DataFile)
 	if loaded["alpha"].Cookie != "SID=exp_tok" || !dst.svc.Providers.HasVIPCookie("alpha") {
-		t.Fatalf("store_import 后应热生效并落盘 muziko.vip，实际: %+v", loaded)
+		t.Fatalf("transfer_import(vip) 后应热生效并落盘 muziko.vip，实际: %+v", loaded)
+	}
+	userExpArg, _ := json.Marshal(map[string]string{"kind": "user"})
+	rawUserExp, err := srv.svc.Invoke(ctx, "transfer_export", userExpArg, service.InvokeOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatalf("只读 transfer_export(user): %v", err)
+	}
+	var userExpResp struct{ JSON string `json:"json"` }
+	_ = json.Unmarshal(rawUserExp, &userExpResp)
+	userImpArg, _ := json.Marshal(map[string]string{"kind": "user", "text": userExpResp.JSON})
+	if _, err := dst.svc.Invoke(ctx, "transfer_import", userImpArg, service.InvokeOptions{ReadOnly: true}); err != nil {
+		t.Fatalf("只读 transfer_import(user): %v", err)
 	}
 	diskJSON, err := os.ReadFile(dst.cfg.DataFile)
 	if err != nil || strings.Contains(string(diskJSON), "exp_tok") || strings.Contains(string(diskJSON), `"vip"`) {
