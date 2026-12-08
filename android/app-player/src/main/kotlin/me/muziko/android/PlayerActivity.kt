@@ -51,6 +51,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import me.muziko.core.MuzikoConfig
 import me.muziko.core.PermissionHelper
+import java.text.Collator
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
@@ -60,6 +62,12 @@ import java.util.concurrent.Executors
  * - 完整功能：发现（音源与榜单胶囊 + 失败重试 + 批量下载）、曲库（全部合集筛选 + 重扫）、播客、电台、我的（胶囊切换 + 内联曲目列表）
  * - 保留 Android TV 遥控器 D-pad 焦点框、菜单键与媒体快捷键
  */
+internal fun sortLabel(mode: String): String = when (mode) {
+    "title" -> tr("标题升序", "Title A-Z"); "title_desc" -> tr("标题降序", "Title Z-A")
+    "artist" -> tr("歌手升序", "Artist A-Z"); "artist_desc" -> tr("歌手降序", "Artist Z-A")
+    else -> tr("默认排序", "Default Sort")
+}
+
 class PlayerActivity : Activity() {
     private val io = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
@@ -276,6 +284,7 @@ class PlayerActivity : Activity() {
     private var loadingPlaylistKey: String? = null
     private var activePlaylistQueueKey: String? = null
     private var activeQueueTitle: String = ""
+    private var queueSortMode: String = ""
     private var activeLocalPlaylistId: String = ""
     private val cloudPlaylists: HashMap<String, List<TrackItem>> = HashMap()
     private val cloudPlLoading: HashSet<String> = HashSet()
@@ -2376,12 +2385,23 @@ class PlayerActivity : Activity() {
                     val src = mineMode.removePrefix("cloud:")
                     entries.add(DropEntry(tr("刷新歌单", "Refresh"), icon = MuzikoIcons.Kind.MODE_LIST) { cloudPlaylists.remove(src); loadCloudPlaylists(src, refresh = true) })
                 }
-                mineMode == "hist" && userStore.getHistory().isNotEmpty() -> entries.add(DropEntry(tr("清空历史", "Clear History"), destructive = true, icon = MuzikoIcons.Kind.TRASH) {
-                    showConfirmDialog(tr("清空最近播放", "Clear History"), tr("确定清空最近播放记录？此操作不可撤销。", "Clear play history? This cannot be undone."), tr("清空", "Clear")) {
-                        userStore.clearHistory(); toast(tr("已清空最近播放", "Play history cleared"))
-                    }
-                })
             }
+        }
+        if (activeTab == "library" || activeTab == "mine") {
+            val curSort = userStore.getSort()
+            entries.add(DropEntry(sortLabel(curSort), icon = MuzikoIcons.Kind.FILTER) {
+                userStore.setSort(when (curSort) { "" -> "title"; "title" -> "title_desc"; "title_desc" -> "artist"; "artist" -> "artist_desc"; else -> "" })
+                activePlaylistQueueKey = null
+                if (activeTab == "library") loadLocalPage(reset = true) else loadedTabs.remove("library")
+            })
+        }
+        if (activeTab == "mine" && mineMode == "hist" && userStore.getHistory().isNotEmpty()) {
+            if (entries.isNotEmpty()) entries.add(DropEntry("", isDivider = true))
+            entries.add(DropEntry(tr("清空历史", "Clear History"), destructive = true, icon = MuzikoIcons.Kind.TRASH) {
+                showConfirmDialog(tr("清空最近播放", "Clear History"), tr("确定清空最近播放记录？此操作不可撤销。", "Clear play history? This cannot be undone."), tr("清空", "Clear")) {
+                    userStore.clearHistory(); toast(tr("已清空最近播放", "Play history cleared"))
+                }
+            })
         }
         val favItems = userStore.getFavorites()
         val canPushLib = activeTab == "library" && (playable.isNotEmpty() || hasAllLib) && !isPodcastDir(curDir)
@@ -2813,7 +2833,7 @@ class PlayerActivity : Activity() {
         val wantDirs = reset && (localDirs.isEmpty() || localScanning)
         runIo {
             try {
-                val res = client.fetchLocalDetailed(dir = dir, query = query, offset = offset, limit = LOCAL_PAGE_SIZE, includeDirs = wantDirs)
+                val res = client.fetchLocalDetailed(dir = dir, query = query, offset = offset, limit = LOCAL_PAGE_SIZE, includeDirs = wantDirs, sort = userStore.getSort())
                 val reloadedVips = if (res.health != null) runCatching { client.fetchVips() }.getOrDefault(emptyList()) else emptyList()
                 main.post {
                     if (!isLocalRequestActive(req)) return@post
@@ -3158,6 +3178,18 @@ class PlayerActivity : Activity() {
         trackAdapter.notifyDataSetChanged()
     }
 
+    private val zhCollator by lazy { Collator.getInstance(Locale.CHINA) }
+
+    private fun <T> sortByPref(list: List<T>, titleFn: (T) -> String, artistFn: (T) -> String = { "" }, mode: String = userStore.getSort()): List<T> {
+        if (mode.isEmpty() || list.size <= 1) return list
+        val byArtist = mode.startsWith("artist")
+        val sign = if (mode.endsWith("_desc")) -1 else 1
+        return list.sortedWith { a, b ->
+            val cmp = if (byArtist) zhCollator.compare(artistFn(a).ifBlank { titleFn(a) }, artistFn(b).ifBlank { titleFn(b) }) else zhCollator.compare(titleFn(a), titleFn(b))
+            sign * (if (cmp == 0 && byArtist) zhCollator.compare(titleFn(a), titleFn(b)) else cmp)
+        }
+    }
+
     private fun renderMineTab(rebuildChips: Boolean = true) = preserveBarFocus { renderMineTabImpl(rebuildChips) }
     private fun renderMineTabImpl(rebuildChips: Boolean = true) {
         searchEt.hint = tr("筛选当前列表", "Filter current list")
@@ -3221,7 +3253,7 @@ class PlayerActivity : Activity() {
                 TrackItem(key = "_local:${pl.id}", kind = "playlist", title = pl.name, artist = if (pl.items.isNotEmpty()) tr("${pl.items.size} 首", "${pl.items.size} tracks") else tr("空歌单", "Empty"), source = "_local", rid = pl.id, pic = pl.items.firstOrNull { it.pic.isNotEmpty() }?.pic.orEmpty(), url = "")
             }
             ensureTrackAdapter()
-            displayedTracks = filtered
+            displayedTracks = sortByPref(filtered, { it.title })
             updateHeaderActions()
             emptyActionBtn.visibility = View.GONE
             if (filtered.isEmpty()) {
@@ -3239,7 +3271,7 @@ class PlayerActivity : Activity() {
             val allPls = cloudPlaylists[src].orEmpty()
             val filtered = if (q.isEmpty()) allPls else allPls.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
             ensureTrackAdapter()
-            displayedTracks = filtered
+            displayedTracks = sortByPref(filtered, { it.title }, { it.artist })
             updateHeaderActions()
             emptyActionBtn.visibility = View.GONE
             if (filtered.isEmpty()) {
@@ -3256,8 +3288,8 @@ class PlayerActivity : Activity() {
             return
         }
         if (mineMode == "podcast") {
-            val fSubs = if (q.isEmpty()) podSubs else podSubs.filter { it.name.lowercase().contains(q) || it.category.lowercase().contains(q) }
-            val fEps = filterTracks(podFavEps)
+            val fSubs = sortByPref(if (q.isEmpty()) podSubs else podSubs.filter { it.name.lowercase().contains(q) || it.category.lowercase().contains(q) }, { it.name })
+            val fEps = sortByPref(filterTracks(podFavEps), { it.title }, { it.artist })
             if (fSubs.isNotEmpty()) {
                 showingPodcastChannelList = true
                 if (currentListAdapter() !== podcastFeedAdapter) {
@@ -3285,7 +3317,7 @@ class PlayerActivity : Activity() {
             mineMode == "hist" -> history to tr("暂无最近播放记录", "No recent plays")
             else -> favorites to tr("暂无音乐收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
         }
-        displayedTracks = filterTracks(rawList)
+        displayedTracks = sortByPref(filterTracks(rawList), { it.title }, { it.artist })
         updateHeaderActions()
         updateEmptyHint(if (q.isNotEmpty()) tr("没有匹配的曲目", "No matching tracks") else emptyMsg)
         trackAdapter.notifyDataSetChanged()
@@ -4737,7 +4769,7 @@ class PlayerActivity : Activity() {
         if (pl.source == "_local") {
             val localPl = playlists.firstOrNull { it.id == pl.rid } ?: return
             if (localPl.items.isEmpty()) { toast(tr("歌单还是空的", "Playlist is empty")); return }
-            playTracks(localPl.items, 0)
+            playTracks(sortByPref(localPl.items, { it.title }, { it.artist }), 0)
             activePlaylistQueueKey = pl.key
             activeLocalPlaylistId = localPl.id
             activeQueueTitle = localPl.name
@@ -4749,10 +4781,11 @@ class PlayerActivity : Activity() {
         trackAdapter.notifyDataSetChanged()
         runIo {
             try {
-                val (detailPl, tracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 100, offset = 0)
+                val (detailPl, rawTracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 100, offset = 0, sort = userStore.getSort())
                 main.post {
                     if (loadingPlaylistKey == pl.key) loadingPlaylistKey = null
                     trackAdapter.notifyDataSetChanged()
+                    val tracks = if (pl.source == "_libdir") rawTracks else sortByPref(rawTracks, { it.title }, { it.artist })
                     if (tracks.isEmpty()) { toast(tr("歌单暂无可播放曲目", "Playlist has no playable tracks")); return@post }
                     playTracks(tracks, 0)
                     activePlaylistQueueKey = pl.key
@@ -4922,6 +4955,7 @@ class PlayerActivity : Activity() {
         activePlaylistQueueKey = null
         activeLocalPlaylistId = ""
         activeQueueTitle = ""
+        queueSortMode = ""
         val savedSec = userStore.getProgressSec(track.key)
         val resumeMs = if (savedSec > 5.0) (savedSec * 1000.0).toInt() else 0
         eng.playList(playable, targetIdx, resumeMs)
@@ -4958,6 +4992,19 @@ class PlayerActivity : Activity() {
         if (pid.isNotEmpty() && removed != null) runIo { userStore.removeFromPlaylist(pid, removed.key) }
     }
 
+    private fun sortQueue(mode: String) {
+        if (mode.isEmpty()) { queueSortMode = ""; return }
+        val eng = playerService?.engine ?: return
+        if (eng.queue.size <= 1) return
+        val sorted = sortByPref(eng.queue, { it.title }, { it.artist }, mode)
+        if (eng.reorderQueue(sorted)) {
+            activePlaylistQueueKey = null
+            activeQueueTitle = ""
+            queueSortMode = mode
+            toast(tr("队列已排序：${sortLabel(mode)}", "Queue: ${sortLabel(mode)}"))
+        }
+    }
+
     private fun openNowPlaying(initialPanel: Int = 0) {
         val eng = playerService?.engine ?: return
         if (eng.currentTrack == null && eng.queue.isEmpty()) return
@@ -4978,7 +5025,9 @@ class PlayerActivity : Activity() {
             onShowTrackInfo = { showTrackInfoDialog(it) },
             onQueueItemLongClick = { anchor, pos -> showTrackContextMenu(anchor, -1, pos) },
             onRemoveFromQueue = { removeFromQueueSync(it) },
-            onQueueCleared = { activeQueueTitle = "" },
+            onQueueCleared = { activeQueueTitle = ""; queueSortMode = "" },
+            queueSortMode = { queueSortMode },
+            onSortQueue = { sortQueue(it) },
             initialPanel = initialPanel
         ).also {
             it.setOnDismissListener {

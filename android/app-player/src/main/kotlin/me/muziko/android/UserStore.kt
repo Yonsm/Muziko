@@ -71,6 +71,7 @@ class UserStore private constructor(private val appContext: Context) {
     private var podcastCountry: String = "cn"
     private var radioCountry: String = ""
     private var forceProxy: Boolean = false
+    private var sort: String = ""
 
     init {
         loadFromDiskFallback()
@@ -184,6 +185,7 @@ class UserStore private constructor(private val appContext: Context) {
     fun getPodcastCountry(): String = synchronized(lock) { ensureSyncedLocked(); podcastCountry }
     fun getRadioCountry(): String = synchronized(lock) { ensureSyncedLocked(); radioCountry }
     fun getForceProxy(): Boolean = synchronized(lock) { ensureSyncedLocked(); forceProxy }
+    fun getSort(): String = synchronized(lock) { ensureSyncedLocked(); sort }
 
     // ---- 写接口（委派 Go store `store_*`） ----
 
@@ -404,6 +406,10 @@ class UserStore private constructor(private val appContext: Context) {
     }
     fun setForceProxy(enabled: Boolean): Result<Unit> =
         setPref("proxy", if (enabled) "1" else JSONObject.NULL) { forceProxy = enabled }
+    fun setSort(raw: String): Result<Unit> {
+        val v = if (SORTS.contains(raw)) raw else ""
+        return setPref("sort", v) { sort = v }
+    }
 
     fun exportBackupJson(): String = synchronized(lock) {
         ensureSyncedLocked()
@@ -461,6 +467,7 @@ class UserStore private constructor(private val appContext: Context) {
         podcastCountry = root.optString("podcast_country").lowercase().ifEmpty { "cn" }
         radioCountry = root.optString("radio_country").uppercase()
         forceProxy = root.optString("proxy") == "1"
+        sort = root.optString("sort").takeIf { SORTS.contains(it) } ?: ""
     }
 
     private fun trackToJson(t: TrackItem): JSONObject {
@@ -574,6 +581,7 @@ class UserStore private constructor(private val appContext: Context) {
         private val THEMES = setOf("auto", "porcelain", "obsidian", "mint-auto", "mint", "forest", "paper")
         private val TABS = setOf("online", "library", "podcast", "radio", "mine")
         private val MINE_TABS = setOf(PL_FAV, PL_PODCAST, PL_RADIO, PL_LOCAL, "hist")
+        private val SORTS = setOf("title", "title_desc", "artist", "artist_desc")
         private val SPEED_STEPS = listOf(1.0f, 1.25f, 1.5f, 2.0f)
 
         @Volatile

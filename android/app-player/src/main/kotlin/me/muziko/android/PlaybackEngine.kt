@@ -411,6 +411,19 @@ class PlaybackEngine(context: Context) {
         return true
     }
 
+    fun reorderQueue(ordered: List<TrackItem>): Boolean {
+        if (queue.size <= 1 || ordered.size != queue.size) return false
+        val current = currentTrack
+        queue.clear()
+        queue.addAll(ordered)
+        currentIndex = if (current != null) {
+            queue.indexOfFirst { it === current }.takeIf { it >= 0 } ?: queue.indexOfFirst { it.key == current.key }.coerceAtLeast(0)
+        } else 0
+        saveQueue(currentPositionMs / 1000.0)
+        notifyState()
+        return true
+    }
+
     fun moveQueueItem(fromIndex: Int, toIndex: Int): Boolean {
         if (fromIndex !in queue.indices || toIndex !in queue.indices || fromIndex == toIndex) return false
         val item = queue.removeAt(fromIndex)

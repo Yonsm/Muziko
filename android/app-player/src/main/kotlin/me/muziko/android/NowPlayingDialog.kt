@@ -50,6 +50,8 @@ class NowPlayingDialog(
     private val onQueueItemLongClick: ((View, Int) -> Unit)? = null,
     private val onRemoveFromQueue: ((Int) -> Unit)? = null,
     private val onQueueCleared: (() -> Unit)? = null,
+    private val queueSortMode: () -> String = { "" },
+    private val onSortQueue: ((String) -> Unit)? = null,
     private val initialPanel: Int = 0
 ) : Dialog(ctx, android.R.style.Theme_Material_NoActionBar) {
 
@@ -1353,10 +1355,17 @@ class NowPlayingDialog(
         if (engine.queue.size > 1) {
             entries.add(DropEntry(tr("打乱队列", "Shuffle Queue"), icon = MuzikoIcons.Kind.MODE_SHUFFLE) {
                 if (engine.shuffleQueue()) {
+                    onSortQueue?.invoke("")
                     queueList.setSelection(0)
                     onToast(tr("已随机打乱待播队列", "Queue shuffled"))
                 }
             })
+            if (onSortQueue != null) {
+                val cur = queueSortMode()
+                entries.add(DropEntry(sortLabel(cur), icon = MuzikoIcons.Kind.FILTER) {
+                    onSortQueue.invoke(when (cur) { "title" -> "title_desc"; "title_desc" -> "artist"; "artist" -> "artist_desc"; else -> "title" })
+                })
+            }
         }
         if (entries.isNotEmpty()) entries.add(DropEntry("", isDivider = true))
         entries.add(DropEntry(tr("清空队列", "Clear Queue"), destructive = true, icon = MuzikoIcons.Kind.TRASH) {
