@@ -1501,13 +1501,14 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
         auto cur = player_.current_track();
         if (cur && cur->canonical_key() == t.canonical_key()) player_.toggle_play();
         else if (t.kind == "radio") player_.play_list({t}, 0);
-        else player_.play_insert_next(t);
+        else if (player_.play_insert_next(t)) active_queue_title_.clear();
       }
     } else if (lhit.action == ListHitAction::RowAction) {
       if (overlay_ == OverlayMode::Queue) {
         if (active_playlist_key_.rfind("_local:", 0) == 0 && lhit.index < static_cast<int>(user_store_.queue.size())) {
           user_store_.remove_from_playlist(active_playlist_key_.substr(7), user_store_.queue[static_cast<size_t>(lhit.index)].canonical_key());
         }
+        active_queue_title_.clear();
         player_.remove_from_queue(lhit.index);
         set_list_items(user_store_.queue, false);
         invalidate();
@@ -1673,10 +1674,13 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
     bool has_dl = !is_libdir && summary_.can_write_library() &&
         (!is_local || (local_pl && std::any_of(local_pl->items.begin(), local_pl->items.end(), [](const TrackItem& x) { return x.is_downloadable(); })));
     if (has_dl) AppendMenuW(menu, MF_STRING, 2, L"下载歌单");
+    bool is_online_pl = !is_local && !is_libdir && !summary_.read_only;
+    if (is_online_pl) AppendMenuW(menu, MF_STRING, 15, L"存为歌单");
     auto exp_srcs = exportable_playlist_sources();
+    if (is_online_pl) exp_srcs.erase(std::remove(exp_srcs.begin(), exp_srcs.end(), t.source), exp_srcs.end());
     bool can_push = !exporting_ && !exp_srcs.empty() &&
         ((local_pl && std::any_of(local_pl->items.begin(), local_pl->items.end(), [](const TrackItem& x) { return x.kind != "radio" && x.kind != "podcast"; })) ||
-         (is_libdir && !is_podcast_dir(t.rid)));
+         (is_libdir && !is_podcast_dir(t.rid)) || is_online_pl);
     if (can_push) {
       AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
       for (size_t i = 0; i < exp_srcs.size(); ++i) {
@@ -1687,8 +1691,6 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
       AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
       AppendMenuW(menu, MF_STRING, 3, L"重新命名");
       AppendMenuW(menu, MF_STRING, 4, L"删除歌单");
-    } else if (!is_local && !is_libdir && !summary_.read_only) {
-      AppendMenuW(menu, MF_STRING, 15, L"存为歌单");
     }
     SetForegroundWindow(hwnd_);
     int cmd = TrackPopupMenu(menu, pop_flags, pt.x, pt.y, 0, hwnd_, nullptr);
@@ -1740,10 +1742,11 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
           show_toast("已存为歌单「" + name + "」（" + std::to_string(tracks.size()) + " 首）");
         };
       });
-    } else if (cmd >= 20 && cmd < 20 + static_cast<int>(exp_srcs.size()) && (local_pl || is_libdir)) {
+    } else if (cmd >= 20 && cmd < 20 + static_cast<int>(exp_srcs.size()) && can_push) {
       const auto& src = exp_srcs[static_cast<size_t>(cmd - 20)];
       if (is_libdir) export_playlist_async(src, "", {}, t.rid);
-      else export_playlist_async(src, local_pl->name, local_pl->items, "");
+      else if (local_pl) export_playlist_async(src, local_pl->name, local_pl->items, "");
+      else export_playlist_async(src, t.title, {}, "", t.source, t.rid);
     }
     return;
   }
@@ -1783,7 +1786,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
   if (cmd == 1) {
     play_list_row(lhit.index);
   } else if (cmd == 2) {
-    player_.enqueue_next(t); invalidate();
+    if (player_.enqueue_next(t)) active_queue_title_.clear(); invalidate();
   } else if (cmd == 3) {
     toggle_track_favorite(t);
   } else if (cmd == 4) {
@@ -1810,7 +1813,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
     if (active_playlist_key_.rfind("_local:", 0) == 0 && lhit.index < static_cast<int>(user_store_.queue.size())) {
       user_store_.remove_from_playlist(active_playlist_key_.substr(7), user_store_.queue[static_cast<size_t>(lhit.index)].canonical_key());
     }
-    player_.remove_from_queue(lhit.index); set_list_items(user_store_.queue, false); invalidate();
+    active_queue_title_.clear(); player_.remove_from_queue(lhit.index); set_list_items(user_store_.queue, false); invalidate();
   } else if (cmd == 10) {
     confirm_delete_local_track(t);
   }
@@ -2598,16 +2601,8 @@ void MainWindow::open_header_menu(POINT pt) {
     std::vector<TrackItem> music;
     for (const auto& x : user_store_.queue) if (x.kind != "radio" && x.kind != "podcast") music.push_back(x);
     if (music.empty()) return;
-    std::string def_name = active_queue_title_;
-    if (def_name.empty()) {
-      if (active_tab_ == MainTab::Discover) {
-        if (!search_query_.empty()) def_name = search_query_;
-        else for (const auto& b : boards_) if (b.id == active_board_id_) { def_name = b.name; break; }
-      } else if (active_tab_ == MainTab::Library && !local_dir_filter_.empty() && local_dir_filter_ != ".") def_name = local_dir_filter_;
-      else if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Favorites) def_name = "音乐收藏";
-    }
     std::string name;
-    if (dialogs::prompt_text(hwnd_, L"存为歌单", L"", def_name, false, name, false, L"歌单名称") && !name.empty()) {
+    if (dialogs::prompt_text(hwnd_, L"存为歌单", L"", active_queue_title_, false, name, false, L"歌单名称") && !name.empty()) {
       std::string pid = user_store_.create_playlist(name);
       if (pid.empty()) { show_toast("已存在同名歌单", true); return; }
       user_store_.add_tracks_to_playlist(pid, music);
@@ -2631,7 +2626,8 @@ void MainWindow::open_header_menu(POINT pt) {
 
 
 void MainWindow::export_playlist_async(const std::string& target_source, const std::string& name,
-                                       const std::vector<TrackItem>& tracks, const std::string& dir) {
+                                       const std::vector<TrackItem>& tracks, const std::string& dir,
+                                       const std::string& from_source, const std::string& from_id) {
   if (exporting_) return;
   exporting_ = true;
   std::string sl = provider_short_name(target_source);
@@ -2656,9 +2652,9 @@ void MainWindow::export_playlist_async(const std::string& target_source, const s
     }
     return {};
   });
-  run_bg_task([this, target_source, sl, name, tracks, dir, done]() -> std::function<void()> {
+  run_bg_task([this, target_source, sl, name, tracks, dir, from_source, from_id, done]() -> std::function<void()> {
     MuzikoClient cli; std::string msg, err;
-    bool ok = cli.export_playlist(target_source, name, tracks, msg, err, dir, "zh");
+    bool ok = cli.export_playlist(target_source, name, tracks, msg, err, dir, "zh", from_source, from_id);
     done->store(true);
     return [this, ok, target_source, sl, msg = std::move(msg), err]() {
       exporting_ = false;
@@ -2961,7 +2957,7 @@ void MainWindow::confirm_delete_local_track(const TrackItem& t) {
     return [this, ok, err, key, title]() {
       if (!ok) { show_toast("删除失败：" + err, true); return; }
       for (int i = 0; i < static_cast<int>(user_store_.queue.size()); ++i) {
-        if (user_store_.queue[static_cast<size_t>(i)].canonical_key() == key) { player_.remove_from_queue(i); break; }
+        if (user_store_.queue[static_cast<size_t>(i)].canonical_key() == key) { active_queue_title_.clear(); player_.remove_from_queue(i); break; }
       }
       show_toast("已删除：" + title, false);
       tab_loaded(MainTab::Library) = false;
@@ -2975,7 +2971,7 @@ void MainWindow::play_list_row(int idx) {
   if (idx < 0 || idx >= static_cast<int>(list_.items().size())) return;
   const TrackItem& t = list_.items()[static_cast<size_t>(idx)];
   if (overlay_ == OverlayMode::Queue) { player_.play_index(idx); return; }
-  if (active_tab_ == MainTab::Discover && !search_query_.empty()) { player_.play_insert_next(t); return; }
+  if (active_tab_ == MainTab::Discover && !search_query_.empty()) { if (player_.play_insert_next(t)) active_queue_title_.clear(); return; }
   active_playlist_key_.clear(); active_queue_title_.clear();
   if (t.kind == "radio" || (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::History && t.kind == "podcast")) {
     player_.play_list({t}, 0);

@@ -287,12 +287,17 @@ bool MuzikoClient::fetch_online_playlist_detail(const std::string& source, const
 bool MuzikoClient::export_playlist(const std::string& target_source, const std::string& name,
                                    const std::vector<TrackItem>& tracks, std::string& msg_out,
                                    std::string& err, const std::string& dir,
-                                   const std::string& lang) {
+                                   const std::string& lang, const std::string& from_source,
+                                   const std::string& from_id) {
   json::Object args;
   args["source"] = target_source;
   args["lang"] = lang;
   if (!dir.empty()) {
     args["dir"] = dir;
+  } else if (!from_source.empty() && !from_id.empty()) {
+    args["fromSource"] = from_source;
+    args["fromId"] = from_id;
+    args["name"] = name;
   } else {
     json::Array arr;
     for (const auto& t : tracks) {

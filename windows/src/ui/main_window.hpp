@@ -117,7 +117,8 @@ class MainWindow {
   void load_cloud_playlists(const std::string& src, bool refresh = false);
   void open_collection_item(const TrackItem& item, bool open_queue);
   void export_playlist_async(const std::string& target_source, const std::string& name,
-                             const std::vector<TrackItem>& tracks, const std::string& dir);
+                             const std::vector<TrackItem>& tracks, const std::string& dir,
+                             const std::string& from_source = "", const std::string& from_id = "");
   void open_header_menu(POINT pt);
   static bool is_podcast_dir(const std::string& dir);
 

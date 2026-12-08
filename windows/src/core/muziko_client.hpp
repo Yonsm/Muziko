@@ -28,7 +28,8 @@ class MuzikoClient {
   bool export_playlist(const std::string& target_source, const std::string& name,
                        const std::vector<TrackItem>& tracks, std::string& msg_out,
                        std::string& err, const std::string& dir = "",
-                       const std::string& lang = "zh");
+                       const std::string& lang = "zh", const std::string& from_source = "",
+                       const std::string& from_id = "");
   std::string fetch_export_progress(const std::string& target_source, const std::string& lang = "zh");
   bool fetch_radios(std::vector<TrackItem>& out, std::string& err);
   bool fetch_radio_boards(const std::string& id, int limit, const std::string& country,
