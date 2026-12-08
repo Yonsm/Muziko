@@ -31,38 +31,18 @@ namespace Muziko {
             Object (
                 transient_for: parent,
                 modal: true,
-                decorated: false
+                title: "偏好设置"
             );
             clamp_dialog_size (this, parent, 540);
             this.controller = ctrl;
             this.launched_unix = launched_at_unix;
             add_css_class ("muziko-window");
 
-            var sheet = new Gtk.Box (Gtk.Orientation.VERTICAL, 16);
-            sheet.add_css_class ("mz-sheet");
-            sheet.margin_top = 8;
-            sheet.margin_bottom = 8;
-            sheet.margin_start = 8;
-            sheet.margin_end = 8;
-
             var inner = new Gtk.Box (Gtk.Orientation.VERTICAL, 16);
             inner.margin_top = 18;
             inner.margin_bottom = 22;
             inner.margin_start = 22;
             inner.margin_end = 22;
-
-            var header = new Gtk.CenterBox ();
-            var title_lbl = new Gtk.Label ("偏好设置");
-            title_lbl.add_css_class ("mz-brand-title");
-            header.center_widget = title_lbl;
-
-            var btn_close = new Gtk.Button.from_icon_name ("mz-chev-l-symbolic");
-            btn_close.add_css_class ("mz-icon-btn");
-            btn_close.add_css_class ("mz-modal-close");
-            btn_close.tooltip_text = "返回";
-            btn_close.clicked.connect (() => close ());
-            header.start_widget = btn_close;
-            inner.append (header);
 
             var info_sec_lbl = new Gtk.Label ("应用信息");
             info_sec_lbl.xalign = 0.0f;
@@ -188,23 +168,12 @@ namespace Muziko {
             }
             inner.append (key_card);
 
-            sheet.append (inner);
-            child = wrap_dialog_with_toast (this, sheet, ctrl, 26);
+            child = wrap_dialog_with_toast (this, inner, ctrl, 12);
 
             close_request.connect (() => {
                 is_closed = true;
                 return false;
             });
-
-            var key_ctrl = new Gtk.EventControllerKey ();
-            key_ctrl.key_pressed.connect ((keyval, keycode, state) => {
-                if (keyval == Gdk.Key.Escape) {
-                    close ();
-                    return true;
-                }
-                return false;
-            });
-            ((Gtk.Widget) this).add_controller (key_ctrl);
         }
 
         private void render_theme_dots () {

@@ -9,28 +9,10 @@ namespace Muziko {
      */
     public class PlaylistDialog : Gtk.Window {
         public static void show_confirm (Gtk.Window parent, string title, string message, string ok_label, owned DialogConfirmCallback on_confirm, bool danger = false) {
-            var dlg = new Gtk.Window () { transient_for = parent, modal = true, title = title };
-            clamp_dialog_size (dlg, parent, 380);
-            dlg.add_css_class ("muziko-window");
-
-            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14) { margin_top = 20, margin_bottom = 20, margin_start = 22, margin_end = 22 };
-            box.append (new Gtk.Label (message) { wrap = true, xalign = 0.0f });
-
-            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { halign = Gtk.Align.END };
-            var btn_cancel = new Gtk.Button.with_label ("取消");
-            btn_cancel.add_css_class ("mz-btn-soft");
-            btn_cancel.clicked.connect (() => dlg.close ());
-
-            var btn_ok = new Gtk.Button.with_label (ok_label);
-            btn_ok.add_css_class (danger ? "mz-btn-soft" : "mz-btn-primary");
-            if (danger) btn_ok.add_css_class ("mz-btn-danger");
-            btn_ok.clicked.connect (() => { dlg.close (); on_confirm (); });
-
-            btns.append (btn_cancel);
-            btns.append (btn_ok);
-            box.append (btns);
-            dlg.child = box;
-            dlg.present ();
+            var dlg = new Gtk.AlertDialog ("%s", title) { detail = message, buttons = { "取消", ok_label }, cancel_button = 0, default_button = danger ? 0 : 1, modal = true };
+            dlg.choose.begin (parent, null, (obj, res) => {
+                try { if (dlg.choose.end (res) == 1) on_confirm (); } catch (Error e) {}
+            });
         }
 
         public static void show_prompt (Gtk.Window parent, string title, string placeholder, string initial, string ok_label, owned DialogPromptCallback on_submit) {
@@ -64,7 +46,7 @@ namespace Muziko {
             box.append (btns);
             dlg.child = box;
             dlg.present ();
-            entry.grab_focus ();
+            if (entry.text.length == 0) entry.grab_focus ();
         }
 
         public static void show_create (Gtk.Window parent, PlaybackController ctrl, owned PlaylistCreatedCallback? on_created = null, GenericArray<TrackItem>? initial_tracks = null, string default_name = "") {

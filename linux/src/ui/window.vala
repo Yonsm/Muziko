@@ -1055,12 +1055,12 @@ namespace Muziko {
             var btn_save = new Gtk.Button.with_label ("保存"); btn_save.add_css_class ("mz-btn-primary");
             bar.append (btn_cp); bar.append (sp); bar.append (btn_sw); bar.append (btn_save);
             root.append (rows_sc); root.append (tv_sc); root.append (bar);
-            win.child = root;
+            win.child = wrap_dialog_with_toast (win, root, controller, 10);
             btn_sw.clicked.connect (() => { edit_mode = !edit_mode; render_sources_rows (rows_box, rows_sc, tv_sc, btn_sw, edit_mode); });
             btn_cp.clicked.connect (() => {
                 if (cur_sources != null) {
                     get_clipboard ().set_text (cur_sources.tianshu.length > 0 ? cur_sources.tianshu : "{}");
-                    show_toast ("已复制", false);
+                    controller.toast_requested ("已复制", false);
                 }
             });
             btn_save.clicked.connect (() => {
@@ -1075,12 +1075,14 @@ namespace Muziko {
                         }
                         cur_sources = client.manage_sources (sb.str);
                     }
-                    if (cur_sources.health != null) { apply_loaded_summary (cur_sources.health, false); show_toast ("音源配置已更新", false); }
+                    var h = cur_sources.health;
                     win.close ();
-                } catch (Error e) { show_toast (e.message, true); }
+                    if (h != null) { apply_loaded_summary (h, false); show_toast ("音源配置已更新", false); }
+                } catch (Error e) { controller.toast_requested (e.message, true); }
             });
             render_sources_rows (rows_box, rows_sc, tv_sc, btn_sw, edit_mode);
             win.present ();
+            if (edit_mode && tv.buffer.text.length > 0) win.set_focus (btn_save);
         }
 
         private void confirm_import_data () {
@@ -1228,10 +1230,11 @@ namespace Muziko {
 
         private void show_toast (string msg, bool is_error, bool persist = false) {
             if (msg.length == 0 || DialogToastHost.has_active_host ()) return;
-            toast_lbl.label = msg;
+            bool dismissible = persist && !exporting;
+            toast_lbl.label = dismissible ? @"$msg  ×" : msg;
             if (is_error) toast_lbl.add_css_class ("error");
             else toast_lbl.remove_css_class ("error");
-            toast_lbl.can_target = persist;
+            toast_lbl.can_target = dismissible;
             toast_lbl.visible = true;
             sync_slow_bar ();
 

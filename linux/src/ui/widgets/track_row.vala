@@ -395,14 +395,10 @@ namespace Muziko {
             var btn_copy_all = new Gtk.Button.with_label ("复制全部");
             btn_copy_all.add_css_class ("mz-btn-soft");
             btn_copy_all.clicked.connect (() => copy_text (dlg, all_lines.str, controller));
-            var btn_close = new Gtk.Button.with_label ("关闭");
-            btn_close.add_css_class ("mz-btn-soft");
-            btn_close.clicked.connect (() => dlg.close ());
             foot.append (btn_copy_all);
-            foot.append (btn_close);
             root.append (foot);
 
-            dlg.child = root;
+            dlg.child = wrap_dialog_with_toast (dlg, root, controller, 10);
             dlg.present ();
 
             if (is_cur && controller.is_proxied && track.kind == "online" && track.source.length > 0 && track.rid.length > 0) {

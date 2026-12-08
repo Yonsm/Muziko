@@ -117,7 +117,7 @@ window.muziko-window {
 .mz-settings-card .mz-btn-soft {
   min-height: 32px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: 999px;
   font-size: 12.5px;
   box-shadow: none;
 }
@@ -304,7 +304,7 @@ window.muziko-window {
 
 .mz-row .mz-icon-btn { min-width: 36px; min-height: 36px; opacity: 0.45; }
 .mz-row:hover .mz-icon-btn, .mz-row .mz-icon-btn:hover { opacity: 1.0; }
-.mz-header-menu, .mz-modal-close { min-width: 36px; min-height: 36px; background-color: alpha(@mz_text, 0.055); border: none; color: @mz_text_2; box-shadow: none; }
+.mz-header-menu, .mz-modal-close { min-width: 36px; min-height: 36px; background-color: alpha(@mz_text, 0.03); border: none; color: @mz_text_2; box-shadow: none; }
 .mz-header-menu:hover, .mz-modal-close:hover { background-color: @mz_line; color: @mz_text; }
 
 .mz-icon-btn.fav-on,
@@ -472,7 +472,7 @@ scale.mz-scale slider {
 .mz-theme-dots {
   background-color: @mz_card;
   border: 1px solid @mz_line;
-  border-radius: 10px;
+  border-radius: 999px;
   min-height: 32px;
   padding: 0 11px;
 }
@@ -485,8 +485,8 @@ scale.mz-scale slider {
   padding: 0;
 }
 
-.mz-settings-card .mz-seg-box { min-height: 32px; border-radius: 10px; padding: 3px; }
-.mz-settings-card .mz-seg-box .mz-chip { min-height: 26px; padding: 0 11px; border-radius: 7px; font-size: 12.5px; }
+.mz-settings-card .mz-seg-box { min-height: 32px; border-radius: 999px; padding: 3px; }
+.mz-settings-card .mz-seg-box .mz-chip { min-height: 26px; padding: 0 11px; border-radius: 999px; font-size: 12.5px; }
 
 .mz-t-dot.active {
   border: 2.5px solid @mz_accent;
