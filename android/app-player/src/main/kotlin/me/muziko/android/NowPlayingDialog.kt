@@ -1340,7 +1340,7 @@ class NowPlayingDialog(
             entries.add(DropEntry(tr("存为歌单", "Save Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { onSaveQueuePlaylist.invoke() })
         }
         if (onBatchDownloadQueue != null && engine.queue.any { it.isDownloadable }) {
-            entries.add(DropEntry(tr("下载全部", "Download All"), icon = MuzikoIcons.Kind.DOWNLOAD) { onBatchDownloadQueue.invoke() })
+            entries.add(DropEntry(tr("下载全部", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) { onBatchDownloadQueue.invoke() })
         }
         if (entries.isNotEmpty() && (engine.currentIndex in engine.queue.indices || engine.queue.size > 1)) entries.add(DropEntry("", isDivider = true))
         if (engine.currentIndex in engine.queue.indices) {

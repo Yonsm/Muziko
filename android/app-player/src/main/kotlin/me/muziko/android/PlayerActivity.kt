@@ -63,9 +63,9 @@ import java.util.concurrent.Executors
  * - 保留 Android TV 遥控器 D-pad 焦点框、菜单键与媒体快捷键
  */
 internal fun sortLabel(mode: String): String = when (mode) {
-    "title" -> tr("标题升序", "Title A-Z"); "title_desc" -> tr("标题降序", "Title Z-A")
-    "artist" -> tr("歌手升序", "Artist A-Z"); "artist_desc" -> tr("歌手降序", "Artist Z-A")
-    else -> tr("默认排序", "Default Sort")
+    "title" -> tr("标题升序", "Title ↑"); "title_desc" -> tr("标题降序", "Title ↓")
+    "artist" -> tr("歌手升序", "Artist ↑"); "artist_desc" -> tr("歌手降序", "Artist ↓")
+    else -> tr("默认排序", "Default")
 }
 
 class PlayerActivity : Activity() {
@@ -2362,10 +2362,12 @@ class PlayerActivity : Activity() {
     private fun openHeaderMenu(anchor: View) {
         val entries = ArrayList<DropEntry>()
         val curDir = selectedLocalDir.ifEmpty { "*" }
+        val isCloud = activeTab == "mine" && mineMode.startsWith("cloud:")
         val hasAllLib = activeTab == "library" && curDir == "*" && localTotal > 0
         val playable = currentTabPlayableTracks().filter { it.kind != "playlist" && it.kind != "podcast_feed" && it.kind != "radio" }
+        val shufCount = if (activeTab == "podcast") displayedPodcastFeeds.size else if (activeTab == "radio") displayedTracks.size else 0
         if (playable.isNotEmpty() || hasAllLib) {
-            entries.add(DropEntry(tr("播放全部", "Play All"), icon = MuzikoIcons.Kind.PLAYLIST_PLAY) {
+            entries.add(DropEntry(tr("播放全部", "Play"), icon = MuzikoIcons.Kind.PLAYLIST_PLAY) {
                 if (playable.isEmpty() && hasAllLib) {
                     enterPlaylist(TrackItem(key = "_libdir:*", kind = "playlist", title = tr("曲库", "Library"), source = "_libdir", rid = "*", url = ""), openQueue = false)
                 } else if (activeTab == "mine" && mineMode == "hist") {
@@ -2375,15 +2377,20 @@ class PlayerActivity : Activity() {
                     playTracks(playable, 0)
                 }
             })
+        } else if (shufCount > 1) {
+            entries.add(DropEntry(tr("随机播放", "Shuffle"), icon = MuzikoIcons.Kind.MODE_SHUFFLE) {
+                if (activeTab == "podcast") enterPodcastChannel(displayedPodcastFeeds.random(), openQueue = false)
+                else playTracks(listOf(displayedTracks.random()), 0)
+            })
         }
         val dlTracks = when {
             activeTab == "online" -> displayedTracks
-            activeTab == "mine" && mineMode != "radio" && mineMode != UserStore.PL_LOCAL && !mineMode.startsWith("cloud:") ->
+            activeTab == "mine" && mineMode != "radio" && mineMode != UserStore.PL_LOCAL && !isCloud ->
                 if (mineMode == "podcast") userStore.getPodcastFavEpisodes() else displayedTracks
             else -> emptyList()
         }
         if (features.canWriteLibrary && dlTracks.any { it.isDownloadable }) {
-            entries.add(DropEntry(tr("下载全部", "Download All"), icon = MuzikoIcons.Kind.DOWNLOAD) {
+            entries.add(DropEntry(tr("下载全部", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
                 val dir = if (activeTab == "online") {
                     val bName = if (!onlineSearchMode) boards.firstOrNull { it.id == activeBoardId }?.name.orEmpty() else ""
                     if (bName.isNotEmpty()) tr("榜单", "Charts") + "/" + bName else ""
@@ -2393,17 +2400,11 @@ class PlayerActivity : Activity() {
                 enqueueDownloads(dlTracks, dir)
             })
         }
-        if (activeTab == "library" && features.canWriteLibrary) {
-            entries.add(DropEntry(tr("重新扫描", "Rescan"), icon = MuzikoIcons.Kind.MODE_LIST) { rescanLocalLibrary() })
+        if (activeTab != "mine" || isCloud) {
+            entries.add(DropEntry(tr("刷新列表", "Refresh"), icon = MuzikoIcons.Kind.MODE_LIST) { refreshCurrentTab() })
         }
-        if (activeTab == "mine") {
-            when {
-                mineMode == UserStore.PL_LOCAL -> entries.add(DropEntry(tr("新建歌单", "New Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { showCreatePlaylistDialog() })
-                mineMode.startsWith("cloud:") -> {
-                    val src = mineMode.removePrefix("cloud:")
-                    entries.add(DropEntry(tr("刷新歌单", "Refresh"), icon = MuzikoIcons.Kind.MODE_LIST) { cloudPlaylists.remove(src); loadCloudPlaylists(src, refresh = true) })
-                }
-            }
+        if (activeTab == "mine" && mineMode == UserStore.PL_LOCAL) {
+            entries.add(DropEntry(tr("新建歌单", "Create"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { showCreatePlaylistDialog() })
         }
         if (activeTab == "library" || activeTab == "mine") {
             val curSort = userStore.getSort()
@@ -2415,7 +2416,7 @@ class PlayerActivity : Activity() {
         }
         if (activeTab == "mine" && mineMode == "hist" && userStore.getHistory().isNotEmpty()) {
             if (entries.isNotEmpty()) entries.add(DropEntry("", isDivider = true))
-            entries.add(DropEntry(tr("清空历史", "Clear History"), destructive = true, icon = MuzikoIcons.Kind.TRASH) {
+            entries.add(DropEntry(tr("清空历史", "Clear"), destructive = true, icon = MuzikoIcons.Kind.TRASH) {
                 showConfirmDialog(tr("清空最近播放", "Clear History"), tr("确定清空最近播放记录？此操作不可撤销。", "Clear play history? This cannot be undone."), tr("清空", "Clear")) {
                     userStore.clearHistory(); toast(tr("已清空最近播放", "Play history cleared"))
                 }
@@ -2429,12 +2430,12 @@ class PlayerActivity : Activity() {
             if (entries.isNotEmpty()) entries.add(DropEntry("", isDivider = true))
             expSrcs.forEach { s ->
                 val sl = features.sourceShortName(s)
-                entries.add(DropEntry(tr("推至$sl", "Push to $sl"), icon = MuzikoIcons.Kind.EXT) {
+                entries.add(DropEntry(tr("推至$sl", "Push $sl"), icon = MuzikoIcons.Kind.EXT) {
                     if (canPushLib) pushPlaylist(s, dir = curDir) else pushPlaylist(s, name = tr("音乐收藏", "Favorites"), rawItems = favItems)
                 })
             }
         }
-        if (entries.isNotEmpty()) entries.add(DropEntry("", isDivider = true))
+        entries.add(DropEntry("", isDivider = true))
         entries.add(DropEntry(tr("偏好设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) { showAboutDialog() })
         showDropdownPopup(anchor, entries, alignRight = true)
     }
@@ -2657,9 +2658,10 @@ class PlayerActivity : Activity() {
                 radioSearchMode && searchEt.text.isNotEmpty() -> performSearch()
                 else -> ensureTabLoaded("radio", force = true)
             }
-            "mine" -> {
-                refreshPersonalStateFromStore()
-                renderMineTab()
+            "mine" -> if (mineMode.startsWith("cloud:")) {
+                val src = mineMode.removePrefix("cloud:"); cloudPlaylists.remove(src); loadCloudPlaylists(src, refresh = true)
+            } else {
+                refreshPersonalStateFromStore(); renderMineTab()
             }
         }
     }
@@ -4900,7 +4902,7 @@ class PlayerActivity : Activity() {
         fun addPush(srcs: List<String>, onPick: (String) -> Unit) {
             if (srcs.isEmpty()) return
             items.add(DropEntry("", isDivider = true))
-            for (s in srcs) items.add(DropEntry(tr("推至${features.sourceShortName(s)}", "Push to ${features.sourceShortName(s)}"), icon = MuzikoIcons.Kind.EXT) { onPick(s) })
+            for (s in srcs) items.add(DropEntry(tr("推至${features.sourceShortName(s)}", "Push ${features.sourceShortName(s)}"), icon = MuzikoIcons.Kind.EXT) { onPick(s) })
         }
         if (localPl != null) {
             if (!libPushing && syncableTracks(localPl.items).isNotEmpty()) addPush(exportablePlaylistSources()) { pushPlaylist(it, name = localPl.name, rawItems = localPl.items) }
