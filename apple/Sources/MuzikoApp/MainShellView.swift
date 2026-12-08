@@ -535,10 +535,11 @@ struct MainShellView: View {
             }
         }().filter { $0.kind != "playlist" && $0.kind != "podcast_feed" && $0.kind != "radio" }
 
+        var isCloud = false; if selectedTab == .mine, case .cloudPlaylists = mineMode { isCloud = true }
         let curDir = state.selectedLocalDir.isEmpty ? "*" : state.selectedLocalDir
         let hasAllLib = selectedTab == .library && curDir == "*" && state.localTotal > 0
         if !playable.isEmpty || hasAllLib {
-            items.append(MuzikoContextItem(title: tr("播放全部", "Play All"), symbol: "play.square.stack") {
+            items.append(MuzikoContextItem(title: tr("播放全部", "Play"), symbol: "play.square.stack") {
                 if playable.isEmpty && hasAllLib {
                     playOnlinePlaylist(TrackItem(key: "_libdir:*", kind: "playlist", title: tr("曲库", "Library"), source: "_libdir", rid: "*", url: ""), openQueue: false)
                 } else if selectedTab == .mine && mineMode == .history {
@@ -548,6 +549,14 @@ struct MainShellView: View {
                 } else {
                     state.playTracks(playable, startIndex: 0)
                 }
+            })
+        } else if selectedTab == .podcast, visiblePodcastFeeds.count > 1 {
+            items.append(MuzikoContextItem(title: tr("随机播放", "Shuffle"), symbol: "shuffle") {
+                if let f = visiblePodcastFeeds.randomElement() { playPodcastFeed(f, openQueue: false) }
+            })
+        } else if selectedTab == .radio, filteredRadios.count > 1 {
+            items.append(MuzikoContextItem(title: tr("随机播放", "Shuffle"), symbol: "shuffle") {
+                if let r = filteredRadios.randomElement() { state.playTracks([r], startIndex: 0) }
             })
         }
 
@@ -559,7 +568,7 @@ struct MainShellView: View {
             return []
         }()
         if state.features.canWriteLibrary && dlTracks.contains(where: \.isDownloadable) {
-            items.append(MuzikoContextItem(title: tr("下载全部", "Download All"), symbol: "arrow.down.to.line") {
+            items.append(MuzikoContextItem(title: tr("下载全部", "Download"), symbol: "arrow.down.to.line") {
                 let dir: String
                 if selectedTab == .online {
                     dir = (!state.onlineSearchMode && state.activeBoard != nil) ? tr("榜单", "Charts") + "/" + (state.activeBoard?.name ?? "") : ""
@@ -570,37 +579,23 @@ struct MainShellView: View {
             })
         }
 
-        if selectedTab == .library {
-            if state.features.canWriteLibrary {
-                items.append(MuzikoContextItem(title: tr("重新扫描", "Rescan"), symbol: "repeat") {
-                    Task { await state.rescanLocal() }
-                })
-            }
-            #if os(macOS)
-            if !state.features.isRemote {
-                items.append(MuzikoContextItem(title: tr("打开目录", "Open Folder"), symbol: "folder") {
-                    let root = state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir
-                    let cur = state.selectedLocalDir
-                    let path = (cur.isEmpty || cur == ".") ? root : (root as NSString).appendingPathComponent(cur)
-                    NSWorkspace.shared.open(URL(fileURLWithPath: path))
-                })
-            }
-            #endif
+        if selectedTab != .mine || isCloud {
+            items.append(MuzikoContextItem(title: tr("刷新列表", "Refresh"), symbol: "repeat") { refreshCurrentTab() })
         }
-
-        if selectedTab == .mine {
-            switch mineMode {
-            case .localPlaylists:
-                items.append(MuzikoContextItem(title: tr("新建歌单", "New Playlist"), symbol: "text.badge.plus") {
-                    newPlaylistName = ""; showNewPlaylistAlert = true
-                })
-            case .cloudPlaylists(let src):
-                items.append(MuzikoContextItem(title: tr("刷新歌单", "Refresh"), symbol: "repeat") {
-                    state.cloudPlaylists.removeValue(forKey: src)
-                    Task { await state.loadCloudPlaylists(source: src, refresh: true) }
-                })
-            default: break
-            }
+        #if os(macOS)
+        if selectedTab == .library && !state.features.isRemote {
+            items.append(MuzikoContextItem(title: tr("打开目录", "Folder"), symbol: "folder") {
+                let root = state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir
+                let cur = state.selectedLocalDir
+                let path = (cur.isEmpty || cur == ".") ? root : (root as NSString).appendingPathComponent(cur)
+                NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            })
+        }
+        #endif
+        if selectedTab == .mine, mineMode == .localPlaylists {
+            items.append(MuzikoContextItem(title: tr("新建歌单", "Create"), symbol: "text.badge.plus") {
+                newPlaylistName = ""; showNewPlaylistAlert = true
+            })
         }
 
         if selectedTab == .library || selectedTab == .mine {
@@ -614,7 +609,7 @@ struct MainShellView: View {
 
         if selectedTab == .mine, mineMode == .history, !state.history.isEmpty {
             if !items.isEmpty { items.append(.divider()) }
-            items.append(MuzikoContextItem(title: tr("清空历史", "Clear History"), symbol: "trash", isDestructive: true) {
+            items.append(MuzikoContextItem(title: tr("清空历史", "Clear"), symbol: "trash", isDestructive: true) {
                 confirmClearHistory = true
             })
         }
@@ -632,7 +627,7 @@ struct MainShellView: View {
             items.append(contentsOf: pushItems)
         }
 
-        if !items.isEmpty { items.append(.divider()) }
+        items.append(.divider())
         items.append(MuzikoContextItem(title: tr("偏好设置", "Settings"), symbol: "gearshape") {
             showAboutSheet = true
         })
@@ -736,7 +731,7 @@ struct MainShellView: View {
         case .library:
             let qSnap = localQueryInput
             if state.localQuery != qSnap { state.localQuery = qSnap }
-            await state.rescanLocal()
+            if state.features.canWriteLibrary { await state.rescanLocal() } else { _ = await state.loadLocalPage(reset: true) }
 
         case .online:
             let inSearch = state.onlineSearchMode
@@ -771,7 +766,12 @@ struct MainShellView: View {
             }
 
         case .mine:
-            await state.ensureTabLoaded("mine", force: true)
+            if case .cloudPlaylists(let src) = mineMode {
+                state.cloudPlaylists.removeValue(forKey: src)
+                await state.loadCloudPlaylists(source: src, refresh: true)
+            } else {
+                await state.ensureTabLoaded("mine", force: true)
+            }
         }
     }
 

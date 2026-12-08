@@ -165,7 +165,7 @@ public struct NowPlayingSheetView: View {
             })
         }
         if state.features.canWriteLibrary && player.queue.contains(where: \.isDownloadable) {
-            items.append(MuzikoContextItem(title: tr("下载全部", "Download All"), symbol: "arrow.down.to.line") {
+            items.append(MuzikoContextItem(title: tr("下载全部", "Download"), symbol: "arrow.down.to.line") {
                 state.enqueueDownloads(player.queue)
             })
         }

@@ -621,7 +621,7 @@ extension MainShellView {
             } else if isLibDir {
                 #if os(macOS)
                 if !state.features.isRemote {
-                    items.append(MuzikoContextItem(title: tr("打开目录", "Open Folder"), symbol: "folder") {
+                    items.append(MuzikoContextItem(title: tr("打开目录", "Folder"), symbol: "folder") {
                         let root = state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir
                         let path = pl.rid == "." ? root : (root as NSString).appendingPathComponent(pl.rid)
                         NSWorkspace.shared.open(URL(fileURLWithPath: path))
@@ -647,7 +647,7 @@ extension MainShellView {
         guard !state.libraryPushing else { return [] }
         return state.exportablePlaylistSources.filter { $0 != fromSource }.map { s in
             let sl = state.features.sourceShortName(s)
-            return MuzikoContextItem(title: tr("推至\(sl)", "Push to \(sl)"), symbol: "arrow.up.right") {
+            return MuzikoContextItem(title: tr("推至\(sl)", "Push \(sl)"), symbol: "arrow.up.right") {
                 Task { await state.pushPlaylist(source: s, name: name, items: items, dir: dir, fromSource: fromSource, fromId: fromId) }
             }
         }
