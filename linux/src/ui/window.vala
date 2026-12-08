@@ -141,18 +141,7 @@ namespace Muziko {
             });
             now_playing_sheet.download_tracks_requested.connect ((ts) => start_batch_download (ts));
             now_playing_sheet.save_queue_playlist_requested.connect ((ts) => {
-                string def_name = controller.active_queue_title;
-                if (def_name.length == 0) {
-                    if (active_tab == "online") {
-                        def_name = discover_page.current_board_name ();
-                        if (def_name.length == 0) def_name = discover_page.current_search_query ();
-                    } else if (active_tab == "library" && library_page.current_dir.length > 0 && library_page.current_dir != ".") {
-                        def_name = library_page.current_dir;
-                    } else if (active_tab == "mine" && mine_page.is_fav_mode ()) {
-                        def_name = "音乐收藏";
-                    }
-                }
-                PlaylistDialog.show_create (this, controller, null, ts, def_name);
+                PlaylistDialog.show_create (this, controller, null, ts, controller.active_queue_title);
             });
             now_playing_sheet.delete_local_requested.connect (confirm_delete_local_track);
             controller.download_tracks_requested.connect ((ts, dir) => start_batch_download (ts, dir));
@@ -273,15 +262,7 @@ namespace Muziko {
                     bo.clicked.connect (() => { pop.popdown (); var t = dir == "." ? summary.root_dir : Path.build_filename (summary.root_dir, dir); try { AppInfo.launch_default_for_uri (File.new_for_path (t).get_uri (), null); } catch (Error e) {} });
                     box.append (bo);
                 }
-                var exp = !is_podcast_dir (dir) ? exportable_playlist_sources () : new GenericArray<string> ();
-                if (exp.length > 0) {
-                    box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                    for (int i = 0; i < exp.length; i++) {
-                        var s = exp[i]; var b = TrackRow.make_menu_btn (@"推至$(source_short_label (s))", false, "mz-ext-symbolic");
-                        b.clicked.connect (() => { pop.popdown (); export_playlist_async (s, "", null, dir); });
-                        box.append (b);
-                    }
-                }
+                if (!is_podcast_dir (dir)) append_push_menu_items (box, pop, "", null, dir);
                 pop.popup ();
             });
             library_page.choose_directory_requested.connect (choose_library_directory);
@@ -315,6 +296,9 @@ namespace Muziko {
             mine_page.open_queue_requested.connect (() => open_now_playing_dialog (true));
             mine_page.playlist_context_requested.connect ((pl, anchor, x, y) => show_playlist_menu (anchor, pl, x, y));
             mine_page.online_playlist_context_requested.connect ((pl, anchor, x, y) => discover_page.show_online_playlist_menu (anchor, pl, x, y));
+            discover_page.populate_online_playlist_menu.connect ((box, pop, pl) => {
+                append_push_menu_items (box, pop, pl.title, null, "", pl.source, pl.rid);
+            });
             podcast_page.open_queue_requested.connect (() => open_now_playing_dialog (true));
         }
 
@@ -764,16 +748,10 @@ namespace Muziko {
                 var favs = controller.user_store.favorites;
                 for (int i = 0; i < favs.length; i++) if (favs[i].kind != "radio" && favs[i].kind != "podcast") { can_push_fav = true; break; }
             }
-            var exp_srcs = (!exporting && (can_push_lib || can_push_fav)) ? exportable_playlist_sources () : new GenericArray<string> ();
-            if (exp_srcs.length > 0) {
-                if (has_top) box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                for (int i = 0; i < exp_srcs.length; i++) {
-                    var s = exp_srcs[i]; var sl = source_short_label (s);
-                    var b = TrackRow.make_menu_btn (@"推至$sl", false, "mz-ext-symbolic");
-                    b.clicked.connect (() => { pop.popdown (); if (can_push_lib) export_playlist_async (s, "", null, cur_dir); else export_playlist_async (s, "音乐收藏", controller.user_store.favorites, ""); });
-                    box.append (b);
+            if (can_push_lib || can_push_fav) {
+                if (append_push_menu_items (box, pop, can_push_lib ? "" : "音乐收藏", can_push_lib ? null : controller.user_store.favorites, can_push_lib ? cur_dir : "", "", "", has_top)) {
+                    has_top = true;
                 }
-                has_top = true;
             }
             if (has_top) box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
             if (summary.has_vip_sources ()) {
@@ -808,9 +786,25 @@ namespace Muziko {
             return id.up ();
         }
 
+        private bool append_push_menu_items (Gtk.Box box, Gtk.Popover pop, string name, GenericArray<TrackItem>? tracks, string dir, string from_source = "", string from_id = "", bool leading_sep = true) {
+            if (exporting) return false;
+            var exp = exportable_playlist_sources ();
+            bool added = false;
+            for (int i = 0; i < exp.length; i++) {
+                var s = exp[i];
+                if (from_source.length > 0 && s == from_source) continue;
+                if (!added && leading_sep) box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+                added = true;
+                var b = TrackRow.make_menu_btn (@"推至$(source_short_label (s))", false, "mz-ext-symbolic");
+                b.clicked.connect (() => { pop.popdown (); export_playlist_async (s, name, tracks, dir, from_source, from_id); });
+                box.append (b);
+            }
+            return added;
+        }
+
         private bool exporting = false;
 
-        private void export_playlist_async (string target_source, string name, GenericArray<TrackItem>? tracks, string dir) {
+        private void export_playlist_async (string target_source, string name, GenericArray<TrackItem>? tracks, string dir, string from_source = "", string from_id = "") {
             if (exporting) return;
             exporting = true;
             var sl = source_short_label (target_source);
@@ -830,12 +824,11 @@ namespace Muziko {
             });
             new Thread<void> ("muziko-export", () => {
                 try {
-                    var msg = new MuzikoClient ().export_playlist (target_source, name, tracks, dir, "zh");
-                    exporting = false;
-                    Idle.add (() => { if (!alive) return Source.REMOVE; show_toast (msg.length > 0 ? msg : @"已推至$sl", false, true); mine_page.invalidate_cloud_cache (target_source); return Source.REMOVE; });
+                    var msg = new MuzikoClient ().export_playlist (target_source, name, tracks, dir, "zh", from_source, from_id);
+                    Idle.add (() => { exporting = false; if (!alive) return Source.REMOVE; show_toast (msg.length > 0 ? msg : @"已推至$sl", false, true); mine_page.invalidate_cloud_cache (target_source); return Source.REMOVE; });
                 } catch (ServiceError e) {
-                    var err = e.message; exporting = false;
-                    Idle.add (() => { if (alive) show_toast (@"推送失败：$err", true, true); return Source.REMOVE; });
+                    var err = e.message;
+                    Idle.add (() => { exporting = false; if (alive) show_toast (@"推送失败：$err", true, true); return Source.REMOVE; });
                 }
             });
         }
@@ -873,16 +866,7 @@ namespace Muziko {
                 b_dl.clicked.connect (() => { pop.popdown (); start_batch_download (pl.items, "歌单/" + pl.name); });
                 box.append (b_dl);
             }
-            var exp_srcs = exportable_playlist_sources ();
-            if (exp_srcs.length > 0 && has_syncable) {
-                box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                for (int i = 0; i < exp_srcs.length; i++) {
-                    var s = exp_srcs[i]; var sl = source_short_label (s);
-                    var b_push = TrackRow.make_menu_btn (@"推至$sl", false, "mz-ext-symbolic");
-                    b_push.clicked.connect (() => { pop.popdown (); export_playlist_async (s, pl.name, pl.items, ""); });
-                    box.append (b_push);
-                }
-            }
+            if (has_syncable) append_push_menu_items (box, pop, pl.name, pl.items, "");
             box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
             var b_ren = TrackRow.make_menu_btn ("重新命名", false, "mz-edit-symbolic");
             b_ren.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_rename (this, controller, pl); });

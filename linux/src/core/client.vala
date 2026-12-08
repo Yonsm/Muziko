@@ -252,12 +252,16 @@ namespace Muziko {
             return parse_online_tracks (obj);
         }
 
-        public string export_playlist (string target_source, string name = "", GenericArray<TrackItem>? tracks = null, string dir = "", string lang = "zh") throws ServiceError {
+        public string export_playlist (string target_source, string name = "", GenericArray<TrackItem>? tracks = null, string dir = "", string lang = "zh", string from_source = "", string from_id = "") throws ServiceError {
             var args = new Json.Object ();
             args.set_string_member ("source", target_source);
             args.set_string_member ("lang", lang);
             if (dir.length > 0) {
                 args.set_string_member ("dir", dir);
+            } else if (from_source.length > 0 && from_id.length > 0) {
+                args.set_string_member ("fromSource", from_source);
+                args.set_string_member ("fromId", from_id);
+                args.set_string_member ("name", name);
             } else {
                 var arr = new Json.Array ();
                 if (tracks != null) {

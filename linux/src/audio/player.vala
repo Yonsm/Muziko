@@ -382,6 +382,7 @@ namespace Muziko {
                 }
             }
             int insert_at = (user_store.queue_index + 1).clamp (0, (int) user_store.queue.length);
+            active_queue_title = "";
             user_store.queue.insert (insert_at, track.copy ());
             user_store.queue_index = insert_at;
             user_store.queue_time = 0.0;
@@ -392,6 +393,7 @@ namespace Muziko {
         public void enqueue_next (TrackItem track) {
             var key = track.canonical_key ();
             if (user_store.queue.length == 0) {
+                active_queue_title = "";
                 user_store.queue.add (track.copy ());
                 user_store.queue_index = 0;
                 user_store.save_queue ();
@@ -405,6 +407,7 @@ namespace Muziko {
                 toast_requested (@"当前正在播放：$(track.title)", false);
                 return;
             }
+            active_queue_title = "";
             for (int i = (int) user_store.queue.length - 1; i >= 0; i--) {
                 if (user_store.queue[i].canonical_key () == key) {
                     user_store.queue.remove_index (i);
@@ -421,6 +424,7 @@ namespace Muziko {
 
         public void remove_from_queue (int idx) {
             if (idx < 0 || idx >= user_store.queue.length) return;
+            active_queue_title = "";
             var removed = user_store.queue[idx];
             if (active_playlist_key.has_prefix ("local:") && removed != null) {
                 user_store.remove_from_playlist (active_playlist_key.substring (6), removed.canonical_key ());
