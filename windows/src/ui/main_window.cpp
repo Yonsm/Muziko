@@ -3313,7 +3313,11 @@ void MainWindow::on_command(WORD id) {
         auto vip_sources = summary_.vip_sources();
         if (id >= kCmdVipBase && id < kCmdVipBase + 32) {
           size_t v_idx = static_cast<size_t>(id - kCmdVipBase);
-          if (v_idx < vip_sources.size()) prompt_platform_vip(vip_sources[v_idx], false);
+          if (v_idx < vip_sources.size()) {
+            const auto& meta = vip_sources[v_idx];
+            bool logged = std::any_of(vips_.begin(), vips_.end(), [&](const VIPStatus& v) { return v.platform == meta.id && v.logged_in; });
+            prompt_platform_vip(meta, logged);
+          }
         } else if (id >= kCmdVipManualBase && id < kCmdVipManualBase + 32) {
           size_t v_idx = static_cast<size_t>(id - kCmdVipManualBase);
           if (v_idx < vip_sources.size()) prompt_platform_vip(vip_sources[v_idx], true);
