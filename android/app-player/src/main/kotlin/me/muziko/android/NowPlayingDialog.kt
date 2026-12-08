@@ -49,6 +49,7 @@ class NowPlayingDialog(
     private val onShowTrackInfo: ((TrackItem) -> Unit)? = null,
     private val onQueueItemLongClick: ((View, Int) -> Unit)? = null,
     private val onRemoveFromQueue: ((Int) -> Unit)? = null,
+    private val onQueueCleared: (() -> Unit)? = null,
     private val initialPanel: Int = 0
 ) : Dialog(ctx, android.R.style.Theme_Material_NoActionBar) {
 
@@ -1361,6 +1362,7 @@ class NowPlayingDialog(
         entries.add(DropEntry(tr("清空队列", "Clear Queue"), destructive = true, icon = MuzikoIcons.Kind.TRASH) {
             if (queueMoreBtn.isFocused) tabQueueBtn.requestFocus()
             engine.clearQueue()
+            onQueueCleared?.invoke()
             onToast(tr("已清空播放队列", "Queue cleared"))
         })
         DropdownPopup.show(ctx, rootView, anchor, th, entries, alignRight = true)

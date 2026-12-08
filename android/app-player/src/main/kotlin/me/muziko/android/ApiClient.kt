@@ -217,11 +217,15 @@ class MuzikoClient {
         name: String = "",
         tracks: List<TrackItem> = emptyList(),
         dir: String = "",
+        fromSource: String = "",
+        fromId: String = "",
         lang: String = MuzikoL10n.langCode
     ): String {
         val args = JSONObject().put("source", targetSource).put("lang", lang)
         if (dir.isNotEmpty()) {
             args.put("dir", dir)
+        } else if (fromSource.isNotEmpty() && fromId.isNotEmpty()) {
+            args.put("fromSource", fromSource).put("fromId", fromId).put("name", name)
         } else {
             val arr = JSONArray()
             for (t in tracks) {

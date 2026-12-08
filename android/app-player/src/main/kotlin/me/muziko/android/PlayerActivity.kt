@@ -4812,7 +4812,7 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun pushPlaylist(targetSource: String, name: String? = null, rawItems: List<TrackItem>? = null, dir: String = "") {
+    private fun pushPlaylist(targetSource: String, name: String? = null, rawItems: List<TrackItem>? = null, dir: String = "", fromSource: String = "", fromId: String = "") {
         if (libPushing) return
         val tracks = rawItems?.let { syncableTracks(it) } ?: emptyList()
         if (rawItems != null && tracks.isEmpty()) {
@@ -4840,7 +4840,7 @@ class PlayerActivity : Activity() {
         main.postDelayed(poll, 800)
         runIo {
             try {
-                val msg = client.exportPlaylist(targetSource, name = name ?: "", tracks = tracks, dir = dir)
+                val msg = client.exportPlaylist(targetSource, name = name ?: "", tracks = tracks, dir = dir, fromSource = fromSource, fromId = fromId)
                 main.post {
                     main.removeCallbacks(poll)
                     libPushing = false
@@ -4851,7 +4851,7 @@ class PlayerActivity : Activity() {
                 main.post {
                     main.removeCallbacks(poll)
                     libPushing = false
-                    toast(tr("${if (rawItems != null) "推送歌单" else "推送曲库"}失败：${e.message}", "Push failed: ${e.message}"), isError = true, persist = true)
+                    toast(tr("${if (rawItems != null || fromId.isNotEmpty()) "推送歌单" else "推送曲库"}失败：${e.message}", "Push failed: ${e.message}"), isError = true, persist = true)
                 }
             }
         }
@@ -4888,29 +4888,21 @@ class PlayerActivity : Activity() {
                 }
             })
         }
+        fun addPush(srcs: List<String>, onPick: (String) -> Unit) {
+            if (srcs.isEmpty()) return
+            items.add(DropEntry("", isDivider = true))
+            for (s in srcs) items.add(DropEntry(tr("推至${features.sourceShortName(s)}", "Push to ${features.sourceShortName(s)}"), icon = MuzikoIcons.Kind.EXT) { onPick(s) })
+        }
         if (localPl != null) {
-            val expSrcs = if (syncableTracks(localPl.items).isNotEmpty()) exportablePlaylistSources() else emptyList()
-            if (expSrcs.isNotEmpty()) {
-                items.add(DropEntry("", isDivider = true))
-                for (s in expSrcs) {
-                    val sl = features.sourceShortName(s)
-                    items.add(DropEntry(tr("推至$sl", "Push to $sl"), icon = MuzikoIcons.Kind.EXT) { pushPlaylist(s, name = localPl.name, rawItems = localPl.items) })
-                }
-            }
+            if (!libPushing && syncableTracks(localPl.items).isNotEmpty()) addPush(exportablePlaylistSources()) { pushPlaylist(it, name = localPl.name, rawItems = localPl.items) }
             items.add(DropEntry("", isDivider = true))
             items.add(DropEntry(tr("重新命名", "Rename"), icon = MuzikoIcons.Kind.EDIT) { showRenamePlaylistDialog(localPl) })
             items.add(DropEntry(tr("删除歌单", "Delete"), destructive = true, icon = MuzikoIcons.Kind.TRASH) { confirmDeletePlaylist(localPl) })
         } else if (isLibDir) {
-            val expSrcs = if (!isPodcastDir(pl.rid) && !libPushing) exportablePlaylistSources() else emptyList()
-            if (expSrcs.isNotEmpty()) {
-                items.add(DropEntry("", isDivider = true))
-                for (s in expSrcs) {
-                    val sl = features.sourceShortName(s)
-                    items.add(DropEntry(tr("推至$sl", "Push to $sl"), icon = MuzikoIcons.Kind.EXT) { pushPlaylist(s, dir = pl.rid) })
-                }
-            }
+            if (!isPodcastDir(pl.rid) && !libPushing) addPush(exportablePlaylistSources()) { pushPlaylist(it, dir = pl.rid) }
         } else if (!features.readOnly) {
             items.add(DropEntry(tr("存为歌单", "Save as Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { importOnlinePlaylistAsLocal(pl) })
+            if (!libPushing) addPush(exportablePlaylistSources().filter { it != pl.source }) { pushPlaylist(it, name = pl.title, fromSource = pl.source, fromId = pl.rid) }
         }
         showDropdownPopup(anchor, items, alignRight = alignRight)
     }
@@ -4960,6 +4952,7 @@ class PlayerActivity : Activity() {
     private fun removeFromQueueSync(index: Int) {
         val eng = playerService?.engine ?: return
         val removed = eng.queue.getOrNull(index)
+        activeQueueTitle = ""
         eng.removeFromQueue(index)
         val pid = activeLocalPlaylistId
         if (pid.isNotEmpty() && removed != null) runIo { userStore.removeFromPlaylist(pid, removed.key) }
@@ -4985,6 +4978,7 @@ class PlayerActivity : Activity() {
             onShowTrackInfo = { showTrackInfoDialog(it) },
             onQueueItemLongClick = { anchor, pos -> showTrackContextMenu(anchor, -1, pos) },
             onRemoveFromQueue = { removeFromQueueSync(it) },
+            onQueueCleared = { activeQueueTitle = "" },
             initialPanel = initialPanel
         ).also {
             it.setOnDismissListener {
@@ -5014,7 +5008,7 @@ class PlayerActivity : Activity() {
                     main.post {
                         playerService?.engine?.let { eng ->
                             val idx = eng.queue.indexOfFirst { it.key == track.key }
-                            if (idx >= 0) eng.removeFromQueue(idx)
+                            if (idx >= 0) { activeQueueTitle = ""; eng.removeFromQueue(idx) }
                         }
                         nowPlayingDialog?.takeIf { it.isShowing }?.refresh()
                         loadedTabs.remove("library")
@@ -5394,14 +5388,7 @@ class PlayerActivity : Activity() {
     }
 
 
-    private fun suggestedQueuePlaylistName(): String = activeQueueTitle.ifEmpty {
-        when (activeTab) {
-            "online" -> if (onlineSearchMode) onlineQueryText.trim() else boards.firstOrNull { it.id == activeBoardId }?.name.orEmpty()
-            "library" -> if (selectedLocalDir.isNotEmpty() && selectedLocalDir != ".") selectedLocalDir else ""
-            "mine" -> if (mineMode == "fav") tr("音乐收藏", "Favorites") else ""
-            else -> ""
-        }
-    }
+    private fun suggestedQueuePlaylistName(): String = activeQueueTitle
 
     private fun showCreatePlaylistDialog(initialTracks: List<TrackItem> = emptyList(), defaultName: String = "") = showInputDialog(
         if (initialTracks.isNotEmpty()) tr("存为歌单", "Save as Playlist") else tr("新建歌单", "New Playlist"),
@@ -6373,7 +6360,9 @@ class PlayerActivity : Activity() {
         })
         if (queuePos < 0 && !item.isLive) {
             entries.add(DropEntry(tr("下一首播", "Play Next"), icon = MuzikoIcons.Kind.PLUS) {
-                when (eng?.enqueueNext(item)) {
+                val r = eng?.enqueueNext(item)
+                if (r == 1 || r == 2) activeQueueTitle = ""
+                when (r) {
                     1 -> toast(tr("已加入队列：${item.title}", "Added to queue: ${item.title}"))
                     2 -> toast(tr("下一首播放：${item.title}", "Playing next: ${item.title}"))
                     0 -> toast(tr("当前正在播放：${item.title}", "Already playing: ${item.title}"))
@@ -6618,6 +6607,7 @@ class PlayerActivity : Activity() {
                     activeTab == "online" && onlineSearchMode -> {
                         requestNotificationPermOnce()
                         val resumeSec = progressMap[item.key] ?: 0.0
+                        activeQueueTitle = ""
                         eng?.playInsertNext(item, if (resumeSec > 5.0) (resumeSec * 1000).toInt() else 0)
                     }
                     else -> {
