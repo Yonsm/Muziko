@@ -362,7 +362,8 @@
   /* 原生控件、滚动条与暗色主题保持一致。 */
   html[data-theme="obsidian"], html[data-theme="forest"] { color-scheme: dark; }
   html[data-theme="porcelain"], html[data-theme="mint"], html[data-theme="paper"] { color-scheme: light; }
-  html.overlay-open, body.overlay-open { overflow: hidden; }
+  html.overlay-open { overflow: hidden; }
+  body.overlay-open { position: fixed; left: 0; right: 0; overflow: hidden; }
   .source-seg {
     display: inline-flex;
     align-items: center;
@@ -1150,7 +1151,7 @@
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
   }
   .sheet-body { flex: 1; overflow: hidden; padding: 6px clamp(16px, 3.2vw, 32px) clamp(14px, 2.4vw, 24px); display: flex; flex-direction: column; contain: paint; }
-  .sheet-body, .np-right, #lrcWrap, .queue-box, .acc-list, .about-scroll, .pl-pick-list, .dl-err-list { overscroll-behavior: contain; }
+  .sheet-body, .np-right, #lrcWrap, .queue-box, .acc-list, .about-scroll, .pl-pick-list, .dl-err-list, #accCookieInput, #srcText, .about-settings-acts { overscroll-behavior: contain; }
   :is(.queue-box, .about-scroll, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop) { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
   :is(.queue-box, .about-scroll, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop)::-webkit-scrollbar { width: 8px; height: 8px; }
   :is(.queue-box, .about-scroll, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop)::-webkit-scrollbar-track { background: transparent; border-radius: 999px; }
@@ -1880,7 +1881,7 @@
   </div>
 </div>
 
-<div class="modal-backdrop" id="vipModal" role="dialog" aria-modal="true" aria-labelledby="vipModalTitle">
+<div class="modal-backdrop" id="vipModal" role="dialog" aria-modal="true" aria-labelledby="vipModalTitle" inert>
   <div class="modal-box">
     <div class="modal-head">
       <button type="button" class="icon-btn modal-back" id="btnAccBack" title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
@@ -1911,7 +1912,7 @@
   </div>
 </div>
 
-<div class="modal-backdrop" id="trackInfoModal" role="dialog" aria-modal="true" aria-labelledby="trackInfoTitle">
+<div class="modal-backdrop" id="trackInfoModal" role="dialog" aria-modal="true" aria-labelledby="trackInfoTitle" inert>
   <div class="modal-box">
     <div class="modal-head">
       <button type="button" class="icon-btn modal-back" data-close title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
@@ -1922,7 +1923,7 @@
   </div>
 </div>
 
-<div class="modal-backdrop" id="playlistModal" role="dialog" aria-modal="true" aria-labelledby="plModalTitle">
+<div class="modal-backdrop" id="playlistModal" role="dialog" aria-modal="true" aria-labelledby="plModalTitle" inert>
   <div class="modal-box">
     <div class="modal-head">
       <button type="button" class="icon-btn modal-back" data-close title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
@@ -1940,7 +1941,7 @@
 
 <input type="file" id="importFile" accept="application/json,.json" style="display:none">
 
-<div class="modal-backdrop" id="coreModal" role="dialog" aria-modal="true" aria-labelledby="coreModalTitle">
+<div class="modal-backdrop" id="coreModal" role="dialog" aria-modal="true" aria-labelledby="coreModalTitle" inert>
   <div class="modal-box about-box">
     <div class="modal-head" id="coreModalHead">
       <button type="button" class="icon-btn modal-back" id="btnCoreBack" title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
@@ -2023,7 +2024,7 @@
   </div>
 </div>
 
-<div class="modal-backdrop" id="srcModal" role="dialog" aria-modal="true" aria-labelledby="srcModalTitle">
+<div class="modal-backdrop" id="srcModal" role="dialog" aria-modal="true" aria-labelledby="srcModalTitle" inert>
   <div class="modal-box about-box" style="height:min(620px,88vh)">
     <div class="modal-head">
       <button type="button" class="icon-btn modal-back" data-close title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
@@ -2412,13 +2413,29 @@
     const modals = document.querySelectorAll('.modal-backdrop.open');
     return modals[modals.length - 1] || document.querySelector('.sheet-backdrop.open');
   }
+  let overlayLocked = false, overlayScrollY = 0, lastOverlayTop;
   function syncOverlayLock() {
     const top = topOverlay();
     const locked = !!top;
-    document.documentElement.classList.toggle('overlay-open', locked);
-    document.body.classList.toggle('overlay-open', locked);
-    document.querySelectorAll('header, main, .dock-wrap, .dl-bar').forEach((el) => { el.inert = locked; });
-    document.querySelectorAll('.modal-backdrop, .sheet-backdrop').forEach((el) => { el.inert = el !== top; });
+    if (locked !== overlayLocked) {
+      overlayLocked = locked;
+      if (locked) {
+        overlayScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        document.body.style.top = -overlayScrollY + 'px';
+        document.documentElement.classList.add('overlay-open');
+        document.body.classList.add('overlay-open');
+      } else {
+        document.documentElement.classList.remove('overlay-open');
+        document.body.classList.remove('overlay-open');
+        document.body.style.top = '';
+        window.scrollTo(0, overlayScrollY);
+      }
+    }
+    if (top !== lastOverlayTop) {
+      lastOverlayTop = top;
+      document.querySelectorAll('header, main, .dock-wrap, .dl-bar').forEach((el) => { el.inert = locked; });
+      document.querySelectorAll('.modal-backdrop, .sheet-backdrop').forEach((el) => { el.inert = el !== top; });
+    }
     syncToastPos();
     return top;
   }
@@ -2622,7 +2639,7 @@
       if (persist && window.scrollY > 4) window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    if (prevTab) tabScroll[prevTab] = window.scrollY;
+    if (prevTab) tabScroll[prevTab] = overlayLocked ? overlayScrollY : window.scrollY;
     document.querySelector('header .load-hint')?.remove();
     state.activeTab = tabName;
     document.documentElement.removeAttribute('data-boot-tab');
@@ -2634,7 +2651,7 @@
     syncHeaderBar((tabName === 'library' && libraryScanning) || !!activePanel?.querySelector('[data-loading]'));
 
     if (document.activeElement?.closest?.('.field-wrap')) document.activeElement.blur();
-    window.scrollTo(0, tabScroll[tabName] || 0);
+    if (overlayLocked) overlayScrollY = tabScroll[tabName] || 0; else window.scrollTo(0, tabScroll[tabName] || 0);
     if (tabName === 'library') {
       if (dlState.running) void refreshLocal(beginLocalView(true), true);
       else if (!localView || (!localView.ready && !initialLocalRequest)) void ensureLocalView();
@@ -3276,7 +3293,7 @@
     if (!state.queue.length) { playFromList([item], 0); return; }
     const existingIdx = queueIndexOf(item);
     if (existingIdx === state.current) { resumePlayback(); return; }
-    markQueueDirty();
+    markQueueDirty(); delete state.queue._title;
     if (existingIdx >= 0) {
       state.queue.splice(existingIdx, 1);
       if (existingIdx < state.current) state.current--;
@@ -3294,7 +3311,7 @@
   function enqueueNext(item, ev) {
     if (ev) ev.stopPropagation();
     if (!state.queue.length) {
-      markQueueDirty();
+      markQueueDirty(); delete state.queue._title;
       state.queue.push(item);
       state.current = 0;
       const sub = trackSubtitle(item);
@@ -3315,7 +3332,7 @@
       showToast(tr('当前正在播放：', 'Already playing: ') + item.title);
       return;
     }
-    markQueueDirty();
+    markQueueDirty(); delete state.queue._title;
     if (existingIdx >= 0) {
       state.queue.splice(existingIdx, 1);
       if (existingIdx < state.current) state.current--;
@@ -3436,20 +3453,22 @@
     const openRowMenu = (anchor) => {
       if (!isColl) { openTrackContextMenu(anchor, item, { onPlay: () => row.click() }); return; }
       const items = [['play', tr('立即播放', 'Play Now'), false, 'play']];
+      const addPush = (srcs) => { if (srcs.length) { items.push(null); srcs.forEach((s) => items.push(['sync:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push to ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); } };
       if (isFeed) {
         if (canDownloadTracks()) items.push(['dlfeed', tr('下载频道', 'Download Show'), false, 'download']);
         items.push(['fav', isPodcastSubscribed(item.url) ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, 'heart']);
         if (item.url) items.push(['copy', tr('复制链接', 'Copy Link'), false, 'ext']);
       } else if (isLibDir) {
-        const expSrcs = !isPodcastDir(plId) && !pushingPlatform ? exportablePlaylistSources() : [];
-        if (expSrcs.length) { items.push(null); expSrcs.forEach((s) => items.push(['sync:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push to ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
+        if (!isPodcastDir(plId) && !pushingPlatform) addPush(exportablePlaylistSources());
       } else {
         if (canDownloadTracks() && (!isLocalPl || downloadableTracks(item._localPl.items).length > 0)) items.push(['dlpl', tr('下载歌单', 'Download Playlist'), false, 'download']);
         if (isLocalPl) {
-          const expSrcs = exportablePlaylistSources();
-          if (expSrcs.length && syncableTracks(item._localPl).length) { items.push(null); expSrcs.forEach((s) => items.push(['sync:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push to ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
+          if (!pushingPlatform && syncableTracks(item._localPl).length) addPush(exportablePlaylistSources());
           items.push(null, ['rename', tr('重新命名', 'Rename'), false, 'edit'], ['delete', tr('删除歌单', 'Delete'), true, 'trash']);
-        } else if (!state.readOnly) items.push(['import', tr('存为歌单', 'Save as Playlist'), false, 'playlist-add']);
+        } else if (!state.readOnly) {
+          items.push(['import', tr('存为歌单', 'Save as Playlist'), false, 'playlist-add']);
+          if (!pushingPlatform) addPush(exportablePlaylistSources().filter((s) => s !== item.source));
+        }
       }
       openRegionPopover(anchor, items, null, (act) => {
         if (act === 'play') openColl(false);
@@ -3462,7 +3481,7 @@
           else void rpc('playlist', { source: item.source, id: plId, limit: 200, offset: 0, lang: IS_ZH ? 'zh' : 'en' }, undefined, getApiTimeoutMs()).then((d) => enqueueDownloads(boardItems(d.tracks || []), dlDir)).catch((err) => showToast(formatApiError(err, tr('下载歌单', 'Download playlist')), true));
         }
         else if (act === 'import') void importOnlinePlaylistAsLocal(item);
-        else if (act.startsWith('sync:')) void pushToPlatform(act.slice(5), isLibDir ? { dir: plId } : { pl: item._localPl });
+        else if (act.startsWith('sync:')) void pushToPlatform(act.slice(5), isLibDir ? { dir: plId } : isLocalPl ? { pl: item._localPl } : { fromSource: item.source, fromId: plId, name: item.title || item.name || '' });
         else if (act === 'rename') openPlaylistModal('rename', item._localPl);
         else if (act === 'delete' && window.confirm(tr('确定删除歌单「' + item._localPl.name + '」？此操作不可撤销。', 'Delete playlist "' + item._localPl.name + '"? This cannot be undone.'))) {
           deleteLocalPlaylist(item._localPl.id);
@@ -4035,9 +4054,11 @@
       const tracks = syncableTracks(opts.pl);
       if (!tracks.length) { showToast(tr('歌单内没有可推送的曲目', 'No pushable tracks in playlist')); return; }
       params.name = opts.pl.name; params.tracks = tracks;
-    } else {
+    } else if (opts.fromSource && opts.fromId) {
+      params.fromSource = opts.fromSource; params.fromId = opts.fromId; params.name = opts.name || '';
+    } else if (opts.dir !== undefined) {
       params.dir = opts.dir || '.';
-    }
+    } else return;
     const label = srcNames[source] || source.toUpperCase();
     pushingPlatform = true;
     showToast(tr('正在推至' + label + '…', 'Pushing to ' + label + '…'), false, true);
@@ -4057,7 +4078,7 @@
       showToast(d.message || tr('已推至' + label, 'Pushed to ' + label), false, true);
     } catch (err) {
       pushingPlatform = false;
-      showToast(formatApiError(err, opts.pl ? tr('推送歌单', 'Push playlist') : tr('推送曲库', 'Push library')), true, true);
+      showToast(formatApiError(err, opts.pl || opts.fromId ? tr('推送歌单', 'Push playlist') : tr('推送曲库', 'Push library')), true, true);
     } finally { clearInterval(progTimer); pushingPlatform = false; }
   }
 
@@ -5308,7 +5329,7 @@
     const localPlId = state.queue._localPlId || '';
     if (localPlId && removed) { try { removeLocalPlaylistItem(localPlId, itemKey(removed)); loadFavoritesAndHistory(); } catch (_) {} }
     if (state.queue.length === 1) { clearQueue(); return; }
-    markQueueDirty();
+    markQueueDirty(); delete state.queue._title;
     state.queue.splice(idx, 1);
     if (idx < state.current) {
       state.current--;
@@ -6241,7 +6262,7 @@
     const playable = currentTabPlayableList().filter((t) => t && t.kind !== 'playlist' && t.kind !== 'podcast_feed' && t.kind !== 'radio');
     const dlSrc = tab === 'online' ? (state.onlineMode === 'search' ? state.search : state.boardTracks)
       : (tab === 'mine' && !['radio', 'localpls'].includes(state.mineId) && !isCloud ? (state.mineId === 'podcast' ? filterMineList(podcastFavEpisodes()) : filterMineList(currentMineList())) : []);
-    const curDir = localDir || '*', favItems = builtinPlaylistItems('fav'), hasAllLib = tab === 'library' && curDir === '*' && (state.localTotal || 0) > 0;
+    const curDir = localDir || '*', favItems = builtinPlaylistItems('fav'), hasAllLib = tab === 'library' && curDir === '*' && Math.max(libraryCount, localView ? localView.total : 0) > 0;
     const canPushLib = tab === 'library' && (playable.length || hasAllLib) && !isPodcastDir(curDir);
     const canPushFav = tab === 'mine' && state.mineId === 'fav' && favItems.some((t) => t && t.kind !== 'radio' && t.kind !== 'podcast');
     if (playable.length || hasAllLib) items.push(['play', tr('播放全部', 'Play All'), false, 'playlist-play']);
@@ -7035,7 +7056,7 @@
       lb.append(sp, cb); box.appendChild(lb);
     });
   };
-  const runSrcRpc = (args, close) => { setSrcBusy(true); return rpc('sources', Object.assign({ lang: IS_ZH ? 'zh' : 'en' }, args)).then((d) => { srcCache = d; srcTextLoaded = false; if (d.health) applySourcesReload(d.health); if (close) closeOverlay($('srcModal')); else renderSrcModal(); }).catch((e) => showToast(e.message, true)).finally(() => setSrcBusy(false)); };
+  const runSrcRpc = (args, close) => { setSrcBusy(true); return rpc('sources', Object.assign({ lang: IS_ZH ? 'zh' : 'en' }, args)).then((d) => { srcCache = d; srcTextLoaded = false; if (close) closeOverlay($('srcModal')); if (d.health) applySourcesReload(d.health); if (!close) renderSrcModal(); }).catch((e) => showToast(e.message, true)).finally(() => setSrcBusy(false)); };
   const openSrcModal = (edit) => { srcCache = null; srcTextLoaded = false; srcEditMode = !!edit; setSrcBusy(true); openOverlay($('srcModal')); void runSrcRpc({}); };
   $('btnManageSources').onclick = () => openSrcModal(false); $('btnEditSources').onclick = () => openSrcModal(true);
   $('btnSrcSwitch').onclick = () => { srcEditMode = !srcEditMode; renderSrcModal(); };
@@ -7230,14 +7251,7 @@
     try { await deleteLocalTrackItem(item); } finally { btn.disabled = false; }
   };
   function suggestedQueuePlaylistName() {
-    if (state.queue && state.queue._title) return state.queue._title;
-    if (state.activeTab === 'online') {
-      if (state.onlineMode === 'search') return ($('searchInput')?.value || '').trim();
-      const b = activeBoardObj(); return b ? (b.name || '') : '';
-    }
-    if (state.activeTab === 'library' && localDir && localDir !== '.') return localDir;
-    if (state.activeTab === 'mine' && state.mineId === 'fav') return tr('音乐收藏', 'Favorites');
-    return '';
+    return (state.queue && state.queue._title) || '';
   }
   if ($('btnDlCancel')) $('btnDlCancel').onclick = () => { if (!dlState.running) return; ++dlState.seq; dlState.queue = []; resetDlBar(); if (dlState.ctrl) dlState.ctrl.abort(); showToast(tr('已取消下载', 'Download canceled')); };
   function clearQueue() {
