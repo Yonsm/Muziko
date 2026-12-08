@@ -428,6 +428,36 @@ namespace Muziko {
         public GenericArray<VIPStatus>? vips { get; set; default = null; }
     }
 
+    public class TransferExportResult : Object {
+        public string kind { get; set; default = ""; }
+        public string json { get; set; default = "{}"; }
+        public string tianshu { get; set; default = ""; }
+        public string filename { get; set; default = ""; }
+        public bool empty { get; set; default = false; }
+    }
+
+    public class TransferImportResult : Object {
+        public string kind { get; set; default = ""; }
+        public ServiceSummary? health { get; set; default = null; }
+        public GenericArray<VIPStatus>? vips { get; set; default = null; }
+    }
+
+    public class TransferStartResult : Object {
+        public string id { get; set; default = ""; }
+        public string url { get; set; default = ""; }
+        public string local_url { get; set; default = ""; }
+        public uint8[] qr_bytes { get; set; default = {}; }
+        public bool has_lan { get; set; default = false; }
+    }
+
+    public class TransferPollResult : Object {
+        public string status { get; set; default = "waiting"; }
+        public string kind { get; set; default = ""; }
+        public bool received { get; set; default = false; }
+        public ServiceSummary? health { get; set; default = null; }
+        public GenericArray<VIPStatus>? vips { get; set; default = null; }
+    }
+
     public class ServiceSummary : Object {
         public string version { get; set; default = ""; }
         public string build_time { get; set; default = ""; }

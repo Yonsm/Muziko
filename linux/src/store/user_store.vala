@@ -87,22 +87,11 @@ namespace Muziko {
             try { EmbeddedService.shared ().invoke ("store_flush"); } catch (ServiceError e) {}
         }
 
-        public void export_to_file (string dest_path) throws Error {
-            var res = EmbeddedService.shared ().invoke ("store_export");
-            var content = json_str (res, "json", "{}");
-            FileUtils.set_contents (dest_path, content);
-        }
-
-        public string import_from_file (string src_path) throws Error {
-            string raw;
-            FileUtils.get_contents (src_path, out raw);
-            var args = new Json.Object ();
-            args.set_string_member ("json", raw);
-            var res = EmbeddedService.shared ().invoke ("store_import", args);
-            if (res.has_member ("root") && res.get_member ("root").get_node_type () == Json.NodeType.OBJECT) {
-                apply_root (res.get_object_member ("root"));
-            }
-            return @"已导入：收藏 $(favorites.length) 首、历史 $(history.length) 首、歌单 $(playlists.length) 个";
+        public void reload_from_core () {
+            try {
+                var res = EmbeddedService.shared ().invoke ("store_get");
+                if (res != null) apply_root (res);
+            } catch (ServiceError e) {}
         }
 
         public bool is_favorite (string key) {
