@@ -66,6 +66,12 @@ class MuzikoClient {
   bool start_vip_qr(const std::string& platform, VIPQRStart& out, std::string& err);
   bool poll_vip_qr(const std::string& platform, const std::string& id,
                    VIPQRPoll& out, std::string& err);
+  bool transfer_export(const std::string& kind, TransferExportResult& out, std::string& err);
+  bool transfer_import(const std::string& kind, const std::string& text,
+                       TransferImportResult& out, std::string& err);
+  bool transfer_start(const std::string& kind, TransferStartResult& out, std::string& err);
+  bool transfer_poll(const std::string& id, TransferPollResult& out, std::string& err);
+  void transfer_stop(const std::string& id);
 
   std::vector<bool> check_downloaded(const std::vector<TrackItem>& tracks, const std::string& dir = "");
   bool download_track(const TrackItem& track, AudioQuality quality,

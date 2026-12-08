@@ -473,6 +473,36 @@ struct VIPQRPoll {
   std::vector<VIPStatus> vips;
 };
 
+struct TransferExportResult {
+  std::string kind;
+  std::string json = "{}";
+  std::string tianshu;
+  std::string filename;
+  bool empty = false;
+};
+
+struct TransferImportResult {
+  std::string kind;
+  bool has_vips = false;
+  std::vector<VIPStatus> vips;
+};
+
+struct TransferStartResult {
+  std::string id;
+  std::string url;
+  std::string local_url;
+  std::string qr_b64;
+  bool has_lan = false;
+};
+
+struct TransferPollResult {
+  std::string status = "waiting";
+  std::string kind;
+  bool received = false;
+  bool has_vips = false;
+  std::vector<VIPStatus> vips;
+};
+
 struct ServiceSummary {
   std::string version;
   std::string build_time;

@@ -263,29 +263,10 @@ bool UserStore::clear_all() {
   return ok && res.boolean("ok") && apply_snapshot(res.get("root"));
 }
 
-bool UserStore::export_backup(const std::wstring& path) const {
+bool UserStore::reload_from_core() {
   bool ok = false;
-  json::Value res = invoke_store("store_export", {}, ok);
-  if (!ok) return false;
-  std::ofstream ofs(std::filesystem::path(path), std::ios::binary | std::ios::trunc);
-  if (!ofs.is_open()) return false;
-  ofs << res.str("json");
-  return ofs.good();
-}
-
-bool UserStore::import_backup(const std::wstring& path, std::string& err_out) {
-  std::ifstream ifs(std::filesystem::path(path), std::ios::binary);
-  if (!ifs.is_open()) {
-    err_out = "无法打开文件";
-    return false;
-  }
-  std::ostringstream oss;
-  oss << ifs.rdbuf();
-  json::Value res;
-  if (!MuzikoBridge::instance().invoke("store_import", {{"json", oss.str()}}, res, err_out)) return false;
-  if (apply_snapshot(res.get("root"))) return true;
-  err_out = "无法读取导入后的个人数据";
-  return false;
+  json::Value res = invoke_store("store_get", {}, ok);
+  return ok && apply_snapshot(&res);
 }
 
 bool UserStore::apply_snapshot(const json::Value* root) {

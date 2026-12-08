@@ -86,8 +86,7 @@ class UserStore {
   bool toggle_radio_sub(const TrackItem& track);
 
   bool clear_all();
-  bool export_backup(const std::wstring& path) const;
-  bool import_backup(const std::wstring& path, std::string& err_out);
+  bool reload_from_core();
 
   static std::string normalize_podcast_source(const std::string& raw);
   static std::string normalize_radio_source(const std::string& raw);

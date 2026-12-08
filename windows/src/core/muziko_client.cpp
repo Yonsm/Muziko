@@ -617,6 +617,76 @@ bool MuzikoClient::poll_vip_qr(const std::string& platform, const std::string& i
   return true;
 }
 
+bool MuzikoClient::transfer_export(const std::string& kind, TransferExportResult& out, std::string& err) {
+  json::Object args;
+  args["kind"] = kind;
+  args["lang"] = "zh";
+  json::Value res;
+  if (!MuzikoBridge::instance().invoke("transfer_export", args, res, err)) return false;
+  out.kind = res.str("kind", kind);
+  out.json = res.str("json", "{}");
+  out.tianshu = res.str("tianshu");
+  out.filename = res.str("filename");
+  out.empty = res.boolean("empty");
+  return true;
+}
+
+bool MuzikoClient::transfer_import(const std::string& kind, const std::string& text,
+                                   TransferImportResult& out, std::string& err) {
+  json::Object args;
+  args["kind"] = kind;
+  args["text"] = text;
+  args["lang"] = "zh";
+  json::Value res;
+  if (!MuzikoBridge::instance().invoke("transfer_import", args, res, err)) return false;
+  out.kind = res.str("kind", kind);
+  if (res.get("vips") != nullptr) {
+    out.has_vips = true;
+    parse_vips(res, out.vips);
+  }
+  return true;
+}
+
+bool MuzikoClient::transfer_start(const std::string& kind, TransferStartResult& out, std::string& err) {
+  json::Object args;
+  args["kind"] = kind;
+  args["lang"] = "zh";
+  json::Value res;
+  if (!MuzikoBridge::instance().invoke("transfer_start", args, res, err)) return false;
+  out.id = res.str("id");
+  out.url = res.str("url");
+  out.local_url = res.str("localUrl");
+  out.has_lan = res.boolean("hasLan");
+  std::string img = res.str("qrPng");
+  auto comma = img.find(',');
+  out.qr_b64 = (comma != std::string::npos) ? img.substr(comma + 1) : img;
+  return !out.id.empty();
+}
+
+bool MuzikoClient::transfer_poll(const std::string& id, TransferPollResult& out, std::string& err) {
+  json::Object args;
+  args["id"] = id;
+  json::Value res;
+  if (!MuzikoBridge::instance().invoke("transfer_poll", args, res, err)) return false;
+  out.status = res.str("status", "waiting");
+  out.kind = res.str("kind");
+  out.received = res.boolean("received");
+  if (res.get("vips") != nullptr) {
+    out.has_vips = true;
+    parse_vips(res, out.vips);
+  }
+  return true;
+}
+
+void MuzikoClient::transfer_stop(const std::string& id) {
+  if (id.empty()) return;
+  json::Object args;
+  args["id"] = id;
+  json::Value res;
+  std::string err;
+  MuzikoBridge::instance().invoke("transfer_stop", args, res, err);
+}
+
 std::vector<bool> MuzikoClient::check_downloaded(const std::vector<TrackItem>& tracks, const std::string& dir) {
   std::vector<bool> out(tracks.size(), false);
   if (tracks.empty()) return out;
