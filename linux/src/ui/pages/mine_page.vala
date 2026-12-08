@@ -136,10 +136,10 @@ namespace Muziko {
             else if (mode == "podcast") src = controller.user_store.podcast_fav_episodes;
             else if (mode == "radio") src = controller.user_store.radio_subs;
             else if (mode == "hist") src = controller.user_store.history;
-            if (filter_query.length == 0) return src;
+            if (filter_query.length == 0) return UserStore.sort_tracks (src, controller.user_store.sort);
             var out = new GenericArray<TrackItem> ();
             for (int i = 0; i < src.length; i++) if (matches_track (src[i])) out.add (src[i]);
-            return out;
+            return UserStore.sort_tracks (out, controller.user_store.sort);
         }
 
         public void focus_search () { filter_entry.grab_focus (); }
@@ -245,12 +245,16 @@ namespace Muziko {
             rendered_rows = new GenericArray<TrackRow> ();
             if (mode == "localpls") {
                 list_actions_changed (false, false);
-                var pls = controller.user_store.playlists;
+                var raw_pls = controller.user_store.playlists;
+                var pls = new GenericArray<PlaylistInfo> ();
+                for (int i = 0; i < raw_pls.length; i++) {
+                    if (filter_query.length == 0 || raw_pls[i].name.down ().contains (filter_query)) pls.add (raw_pls[i]);
+                }
+                if (controller.user_store.sort != "") { bool desc = controller.user_store.sort.has_suffix ("_desc"); pls.sort_with_data ((a, b) => { int c = (a.name ?? "").collate (b.name ?? ""); return desc ? -c : c; }); }
                 var grid = new Gtk.Grid (); grid.column_homogeneous = true; grid.column_spacing = 14; grid.row_spacing = 4;
                 int shown = 0;
                 for (int i = 0; i < pls.length; i++) {
                     var pl = pls[i];
-                    if (filter_query.length > 0 && !pl.name.down ().contains (filter_query)) continue;
                     string pic = "";
                     for (int j = 0; j < pl.items.length; j++) if (pl.items[j].pic.length > 0) { pic = pl.items[j].pic; break; }
                     var pl_key = "local:" + pl.id;
@@ -258,11 +262,11 @@ namespace Muziko {
                         pic, "library", pl.name, pl.items.length > 0 ? @"$(pl.items.length) 首" : "空歌单",
                         () => {
                             if (controller.active_playlist_key == pl_key && controller.user_store.queue.length > 0) { controller.toggle_play (); return; }
-                            if (pl.items.length > 0) { controller.play_list (pl.items, 0); controller.active_playlist_key = pl_key; controller.active_queue_title = pl.name; } else controller.toast_requested ("歌单还是空的", false);
+                            if (pl.items.length > 0) { controller.play_list (UserStore.sort_tracks (pl.items, controller.user_store.sort), 0); controller.active_playlist_key = pl_key; controller.active_queue_title = pl.name; } else controller.toast_requested ("歌单还是空的", false);
                         },
                         () => {
                             if (controller.active_playlist_key == pl_key && controller.user_store.queue.length > 0) { open_queue_requested (); return; }
-                            if (pl.items.length > 0) { controller.play_list (pl.items, 0); controller.active_playlist_key = pl_key; controller.active_queue_title = pl.name; open_queue_requested (); } else controller.toast_requested ("歌单还是空的", false);
+                            if (pl.items.length > 0) { controller.play_list (UserStore.sort_tracks (pl.items, controller.user_store.sort), 0); controller.active_playlist_key = pl_key; controller.active_queue_title = pl.name; open_queue_requested (); } else controller.toast_requested ("歌单还是空的", false);
                         },
                         (anchor, x, y) => playlist_context_requested (pl, anchor, x, y),
                         false, "",
@@ -277,13 +281,17 @@ namespace Muziko {
             if (mode.has_prefix ("cloud:")) {
                 list_actions_changed (false, false);
                 var src = mode.substring (6);
-                var list = cloud_pls.lookup (src);
-                if (list == null) { load_cloud_playlists (src); var lbl = new Gtk.Label ("正在加载云端歌单…"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl); return; }
+                var raw_list = cloud_pls.lookup (src);
+                if (raw_list == null) { load_cloud_playlists (src); var lbl = new Gtk.Label ("正在加载云端歌单…"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl); return; }
+                var filtered = new GenericArray<TrackItem> ();
+                for (int i = 0; i < raw_list.length; i++) {
+                    var pl = raw_list[i];
+                    if (filter_query.length == 0 || pl.title.down ().contains (filter_query) || pl.artist.down ().contains (filter_query)) filtered.add (pl);
+                }
+                var list = controller.user_store.sort != "" ? UserStore.sort_tracks (filtered, controller.user_store.sort.has_suffix ("_desc") ? "title_desc" : "title") : filtered;
                 var grid = new Gtk.Grid (); grid.column_homogeneous = true; grid.column_spacing = 14; grid.row_spacing = 4;
-                int shown = 0;
                 for (int i = 0; i < list.length; i++) {
                     var pl = list[i];
-                    if (filter_query.length > 0 && !pl.title.down ().contains (filter_query) && !pl.artist.down ().contains (filter_query)) continue;
                     var row = TrackRow.make_collection_row (
                         pl.pic, "online", pl.title, pl.artist.length > 0 ? pl.artist : "在线歌单",
                         () => controller.open_playlist_async (pl.source, pl.rid, false),
@@ -292,9 +300,9 @@ namespace Muziko {
                         false, "",
                         controller.active_playlist_key == (pl.source + ":" + pl.rid) && controller.user_store.queue.length > 0
                     );
-                    grid.attach (row, shown % col_count, shown / col_count, 1, 1); shown++;
+                    grid.attach (row, i % col_count, i / col_count, 1, 1);
                 }
-                if (shown == 0) { var lbl = new Gtk.Label (cloud_loading.contains (src) ? "正在加载云端歌单…" : "暂无云端歌单"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl); }
+                if (list.length == 0) { var lbl = new Gtk.Label (cloud_loading.contains (src) ? "正在加载云端歌单…" : "暂无云端歌单"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl); }
                 else list_box.append (grid);
                 return;
             }
@@ -307,6 +315,8 @@ namespace Muziko {
                 }
                 var pod_eps = new GenericArray<TrackItem> ();
                 for (int i = 0; i < all_eps.length; i++) if (matches_track (all_eps[i])) pod_eps.add (all_eps[i]);
+                if (controller.user_store.sort != "") { bool desc = controller.user_store.sort.has_suffix ("_desc"); subs.sort_with_data ((a, b) => { int c = (a.name ?? "").collate (b.name ?? ""); return desc ? -c : c; }); }
+                pod_eps = UserStore.sort_tracks (pod_eps, controller.user_store.sort);
                 list_actions_changed (false, false);
                 if (subs.length == 0 && pod_eps.length == 0) {
                     var lbl = new Gtk.Label (filter_query.length > 0 ? "没有匹配的曲目" : "暂无播客收藏，订阅频道或收藏单集后会显示在这里");

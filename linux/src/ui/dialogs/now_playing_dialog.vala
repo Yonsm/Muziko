@@ -802,6 +802,13 @@ namespace Muziko {
                 var bsh = TrackRow.make_menu_btn ("打乱队列", false, "mz-shuffle-symbolic");
                 bsh.clicked.connect (() => { pop.popdown (); controller.shuffle_queue (); });
                 box.append (bsh);
+                var qs = controller.queue_sort_mode;
+                var bsort = TrackRow.make_menu_btn (UserStore.sort_label (qs), false, "mz-order-symbolic");
+                bsort.clicked.connect (() => {
+                    pop.popdown ();
+                    controller.sort_queue (qs == "title" ? "title_desc" : (qs == "title_desc" ? "artist" : (qs == "artist" ? "artist_desc" : "title")));
+                });
+                box.append (bsort);
             }
             box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
             var bc = TrackRow.make_menu_btn ("清空队列", true, "mz-trash-symbolic");

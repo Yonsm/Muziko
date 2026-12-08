@@ -28,6 +28,7 @@ namespace Muziko {
 
         public int total_tracks { get { int all_n = dir_counts.lookup (""); return all_n > 0 ? all_n : total_count; } }
         public string current_dir { get { return active_dir; } }
+        public string loaded_sort { get; private set; default = ""; }
 
         public signal void choose_directory_requested ();
         public signal void sources_reloaded (ServiceSummary summary);
@@ -150,6 +151,8 @@ namespace Muziko {
             uint seq = req_seq;
             var dir = active_dir;
             var q = active_query;
+            var sort = controller.user_store.sort;
+            loaded_sort = sort;
             if (scan_poll_id > 0) {
                 Source.remove (scan_poll_id);
                 scan_poll_id = 0;
@@ -157,7 +160,7 @@ namespace Muziko {
 
             new Thread<void> ("muziko-local", () => {
                 try {
-                    var page = client.fetch_local (dir, q, 0, PAGE_SIZE, include_dirs);
+                    var page = client.fetch_local (dir, q, 0, PAGE_SIZE, include_dirs, sort);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         if (page.health != null) {
@@ -209,13 +212,14 @@ namespace Muziko {
             uint seq = req_seq;
             var dir = active_dir;
             var q = active_query;
+            var sort = loaded_sort;
             int offset = local_offset;
             btn_load_more.sensitive = false;
             btn_load_more.label = "加载中...";
 
             new Thread<void> ("muziko-local-more", () => {
                 try {
-                    var page = client.fetch_local (dir, q, offset, PAGE_SIZE, false);
+                    var page = client.fetch_local (dir, q, offset, PAGE_SIZE, false, sort);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;

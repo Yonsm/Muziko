@@ -580,7 +580,10 @@ namespace Muziko {
             dock.set_active_tab (tab_id);
 
             if (tab_id == "online") discover_page.ensure_loaded ();
-            else if (tab_id == "library" && dl_running) library_page.refresh (true);
+            else if (tab_id == "library") {
+                if (dl_running) library_page.refresh (true);
+                else if (library_page.loaded_sort != controller.user_store.sort) library_page.refresh (false);
+            }
             else if (tab_id == "podcast") podcast_page.ensure_loaded ();
             else if (tab_id == "radio") radio_page.ensure_loaded ();
             else if (tab_id == "mine") mine_page.activate ();
@@ -731,16 +734,31 @@ namespace Muziko {
                     var br = TrackRow.make_menu_btn ("刷新歌单", false, "mz-repeat-symbolic");
                     br.clicked.connect (() => { pop.popdown (); mine_page.invalidate_cloud_cache (src, true); });
                     box.append (br); has_top = true;
-                } else if (m_mode == "hist" && controller.user_store.history.length > 0) {
-                    var bc = TrackRow.make_menu_btn ("清空历史", true, "mz-trash-symbolic");
-                    bc.clicked.connect (() => {
-                        pop.popdown ();
-                        PlaylistDialog.show_confirm (this, "清空最近播放", "确定清空最近播放记录？此操作不可撤销。", "清空", () => {
-                            controller.user_store.clear_history (); mine_page.refresh (); show_toast ("已清空最近播放", false);
-                        });
-                    });
-                    box.append (bc); has_top = true;
                 }
+            }
+            if (active_tab == "library" || active_tab == "mine") {
+                var s = controller.user_store.sort;
+                var bsort = TrackRow.make_menu_btn (UserStore.sort_label (s), false, "mz-order-symbolic");
+                bsort.clicked.connect (() => {
+                    pop.popdown ();
+                    controller.user_store.sort = s == "" ? "title" : (s == "title" ? "title_desc" : (s == "title_desc" ? "artist" : (s == "artist" ? "artist_desc" : "")));
+                    controller.active_playlist_key = "";
+                    controller.user_store.save ();
+                    if (active_tab == "library") library_page.refresh (false);
+                    else mine_page.refresh ();
+                });
+                box.append (bsort); has_top = true;
+            }
+            if (active_tab == "mine" && m_mode == "hist" && controller.user_store.history.length > 0) {
+                if (has_top) box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+                var bc = TrackRow.make_menu_btn ("清空历史", true, "mz-trash-symbolic");
+                bc.clicked.connect (() => {
+                    pop.popdown ();
+                    PlaylistDialog.show_confirm (this, "清空最近播放", "确定清空最近播放记录？此操作不可撤销。", "清空", () => {
+                        controller.user_store.clear_history (); mine_page.refresh (); show_toast ("已清空最近播放", false);
+                    });
+                });
+                box.append (bc); has_top = true;
             }
             bool can_push_lib = active_tab == "library" && (playable.length > 0 || has_all_lib) && !is_podcast_dir (cur_dir);
             bool can_push_fav = false;
@@ -852,7 +870,7 @@ namespace Muziko {
                 pop.popdown ();
                 var pl_key = "local:" + pl.id;
                 if (controller.active_playlist_key == pl_key && controller.user_store.queue.length > 0) { controller.toggle_play (); return; }
-                if (pl.items.length > 0) { controller.play_list (pl.items, 0); controller.active_playlist_key = pl_key; controller.active_queue_title = pl.name; }
+                if (pl.items.length > 0) { controller.play_list (UserStore.sort_tracks (pl.items, controller.user_store.sort), 0); controller.active_playlist_key = pl_key; controller.active_queue_title = pl.name; }
                 else show_toast ("歌单还是空的", false);
             });
             box.append (b_play);

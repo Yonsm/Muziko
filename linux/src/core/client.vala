@@ -102,7 +102,7 @@ namespace Muziko {
             return summary;
         }
 
-        public LocalLibraryPage fetch_local (string dir = "", string query = "", int offset = 0, int limit = 120, bool include_dirs = false) throws ServiceError {
+        public LocalLibraryPage fetch_local (string dir = "", string query = "", int offset = 0, int limit = 120, bool include_dirs = false, string sort = "") throws ServiceError {
             var args = new Json.Object ();
             args.set_int_member ("offset", offset < 0 ? 0 : offset);
             args.set_int_member ("limit", limit.clamp (1, 500));
@@ -111,6 +111,7 @@ namespace Muziko {
             args.set_string_member ("lang", sys_lang);
             if (dir.length > 0) args.set_string_member ("dir", dir);
             if (query.length > 0) args.set_string_member ("q", query);
+            if (sort.length > 0) args.set_string_member ("sort", sort);
 
             var obj = EmbeddedService.shared ().invoke ("library", args);
             var page = new LocalLibraryPage ();
@@ -228,7 +229,7 @@ namespace Muziko {
             return res;
         }
 
-        public GenericArray<TrackItem> fetch_online_playlist_detail (string source = "", string id = "", string input = "", int limit = 50, int offset = 0, out TrackItem? playlist = null) throws ServiceError {
+        public GenericArray<TrackItem> fetch_online_playlist_detail (string source = "", string id = "", string input = "", int limit = 50, int offset = 0, out TrackItem? playlist = null, string sort = "") throws ServiceError {
             var args = new Json.Object ();
             args.set_int_member ("limit", limit);
             args.set_int_member ("offset", offset < 0 ? 0 : offset);
@@ -236,6 +237,7 @@ namespace Muziko {
             if (source.length > 0) args.set_string_member ("source", source);
             if (id.length > 0) args.set_string_member ("id", id);
             if (input.length > 0) args.set_string_member ("input", input);
+            if (source == "_libdir" && sort.length > 0) args.set_string_member ("sort", sort);
             var obj = EmbeddedService.shared ().invoke ("playlist", args);
             playlist = (obj.has_member ("playlist") && obj.get_member ("playlist").get_node_type () == Json.NodeType.OBJECT) ? parse_online_track (obj.get_object_member ("playlist")) : null;
             if (obj.has_member ("tracks") && obj.get_member ("tracks").get_node_type () == Json.NodeType.ARRAY) {
