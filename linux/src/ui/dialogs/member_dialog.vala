@@ -272,9 +272,11 @@ namespace Muziko {
                     var actions = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
                     actions.valign = Gtk.Align.CENTER;
 
+                    var m = summary.find_source_meta (target_p);
+                    bool open_qr = !logged && m != null && m.supports_qr;
                     var btn_auth = new Gtk.Button.with_label (logged ? "更新" : "登录");
                     btn_auth.add_css_class ("mz-btn-soft"); btn_auth.add_css_class ("mz-btn-sm");
-                    btn_auth.clicked.connect (() => show_manual_view (target_p));
+                    btn_auth.clicked.connect (() => { if (open_qr) show_qr_view (target_p); else show_manual_view (target_p); });
                     actions.append (btn_auth);
 
                     if (logged) {
