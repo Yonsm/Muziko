@@ -559,6 +559,24 @@ public final class UserStore: @unchecked Sendable {
         }
     }
 
+    public func reloadFromCore() {
+        writeQueue.sync {}
+        if EmbeddedCoreManager.shared.isRunning,
+           let obj = try? EmbeddedCoreManager.shared.invoke("store_get") {
+            lock.withLock {
+                root = obj
+                loaded = true
+                syncedFromCore = true
+            }
+            return
+        }
+        lock.withLock {
+            loaded = false
+            syncedFromCore = false
+            loadLocked()
+        }
+    }
+
     public func clearPersonalData() {
         writeQueue.sync {}
         if EmbeddedCoreManager.shared.isRunning,

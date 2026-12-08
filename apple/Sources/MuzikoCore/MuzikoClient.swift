@@ -518,38 +518,94 @@ public actor MuzikoClient {
         )
     }
 
-    // MARK: - 个人数据导出 / 导入 / 清空
-
-    /// 直接导出当前 muziko.json 内容（与 Web / Android 完全一致）。
-    public func exportBackupData() async throws -> Data {
-        store.exportData()
-    }
-
-    /// 导入另一端的 muziko.json；未知键原样接收，本端已有但导入文件缺失的键保留。
-    public func importBackupData(_ rawData: Data) async throws -> String {
-        guard rawData.count <= 8 * 1024 * 1024 else {
-            throw MuzikoAPIError.core(tr("数据文件超过 8 MiB 上限", "Backup file exceeds 8 MiB limit"))
-        }
-        guard let root = try JSONSerialization.jsonObject(with: rawData) as? [String: Any] else {
-            throw MuzikoAPIError.decodingError(tr("JSON 根节点必须是对象", "JSON root must be an object"))
-        }
-        let known = [
-            "theme", "tab", "sort", "volume", "play_mode", "speed_idx", "quality",
-            "history", "playlists", "progress", "queue", "search_hist", "mine_tab",
-            "online_source", "podcast_hist", "podcast_source", "podcast_country",
-            "radio_hist", "radio_source", "radio_country", "vip"
-        ]
-        guard known.contains(where: { root[$0] != nil }) else {
-            throw MuzikoAPIError.decodingError(tr("文件中没有可导入的用户数据", "No importable user data found"))
-        }
-        guard store.importRoot(root) else {
-            throw MuzikoAPIError.core(tr("保存失败，原有数据未更改", "Save failed, existing data unchanged"))
-        }
-        return tr("已导入：收藏 \(store.favorites.count) 首、历史 \(store.history.count) 首、歌单 \(store.customPlaylists.count) 个、进度 \(store.progressPositions().count) 条", "Imported: \(store.favorites.count) favs, \(store.history.count) history, \(store.customPlaylists.count) playlists, \(store.progressPositions().count) progress")
-    }
+    // MARK: - 个人数据清理与统一迁移
 
     public func clearAllPersonalData() async throws {
         store.clearPersonalData()
+    }
+
+    public struct TransferExportResult: Sendable {
+        public let kind: String
+        public let json: String
+        public let tianshu: String
+        public let filename: String
+        public let empty: Bool
+    }
+
+    public struct TransferImportResult: Sendable {
+        public let kind: String
+        public let health: ServerFeatures?
+        public let vips: [VIPStatus]?
+    }
+
+    public struct TransferStartResult: Sendable {
+        public let id: String
+        public let url: String
+        public let localUrl: String
+        public let qrPng: String
+        public let hasLan: Bool
+    }
+
+    public struct TransferPollResult: Sendable {
+        public let status: String
+        public let kind: String
+        public let received: Bool
+        public let error: String
+        public let health: ServerFeatures?
+        public let vips: [VIPStatus]?
+    }
+
+    public func transferExport(kind: String) async throws -> TransferExportResult {
+        if kind == "user" { store.flush() }
+        let d = try await invoke("transfer_export", ["kind": kind, "lang": MuzikoL10n.langCode])
+        return TransferExportResult(
+            kind: d["kind"] as? String ?? kind,
+            json: d["json"] as? String ?? "{}",
+            tianshu: d["tianshu"] as? String ?? "",
+            filename: d["filename"] as? String ?? "muziko.json",
+            empty: d["empty"] as? Bool ?? false
+        )
+    }
+
+    public func transferImport(kind: String, text: String) async throws -> TransferImportResult {
+        let d = try await invoke("transfer_import", ["kind": kind, "text": text, "lang": MuzikoL10n.langCode])
+        if kind == "user" { store.reloadFromCore() }
+        let h = (d["health"] as? [String: Any]).map { parseFeatures(["health": $0]) }
+        let vips: [VIPStatus]? = (d["vips"] != nil) ? parseVips(d) : nil
+        return TransferImportResult(kind: d["kind"] as? String ?? kind, health: h, vips: vips)
+    }
+
+    public func transferStart(kind: String) async throws -> TransferStartResult {
+        if kind == "user" { store.flush() }
+        let d = try await invoke("transfer_start", ["kind": kind, "lang": MuzikoL10n.langCode])
+        return TransferStartResult(
+            id: d["id"] as? String ?? "",
+            url: d["url"] as? String ?? "",
+            localUrl: d["localUrl"] as? String ?? "",
+            qrPng: d["qrPng"] as? String ?? "",
+            hasLan: d["hasLan"] as? Bool ?? false
+        )
+    }
+
+    public func transferPoll(id: String) async throws -> TransferPollResult {
+        let d = try await invoke("transfer_poll", ["id": id])
+        let received = d["received"] as? Bool ?? false
+        let kind = d["kind"] as? String ?? ""
+        if received && kind == "user" { store.reloadFromCore() }
+        let h = (d["health"] as? [String: Any]).map { parseFeatures(["health": $0]) }
+        let vips: [VIPStatus]? = (d["vips"] != nil) ? parseVips(d) : nil
+        return TransferPollResult(
+            status: d["status"] as? String ?? "expired",
+            kind: kind,
+            received: received,
+            error: d["error"] as? String ?? "",
+            health: h,
+            vips: vips
+        )
+    }
+
+    public func transferStop(id: String) async {
+        _ = try? await invoke("transfer_stop", ["id": id])
     }
 
     // MARK: - 会员
