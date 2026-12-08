@@ -5820,7 +5820,7 @@
           btn.onclick = onClick;
           actions.appendChild(btn);
         };
-        addAct(a.loggedIn ? tr('更新', 'Update') : tr('登录', 'Sign in'), () => showManualPanel(a.platform));
+        addAct(a.loggedIn ? tr('更新', 'Update') : tr('登录', 'Sign in'), () => (!a.loggedIn && sourceMetaMap[a.platform]?.supportsQr) ? showQrPanel(a.platform) : showManualPanel(a.platform));
         if (a.loggedIn) addAct(tr('退出', 'Sign out'), () => logoutVip(a.platform), 'btn-danger');
         row.appendChild(actions);
       }
