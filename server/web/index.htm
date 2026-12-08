@@ -2223,7 +2223,7 @@
     { id: 'order', label: tr('顺序播放', 'Sequential'), ico: 'order' },
   ];
   const SORT_MODES = ['', 'title', 'title_desc', 'artist', 'artist_desc'];
-  const sortLabel = (m) => ({ title: tr('标题升序', 'Title A-Z'), title_desc: tr('标题降序', 'Title Z-A'), artist: tr('歌手升序', 'Artist A-Z'), artist_desc: tr('歌手降序', 'Artist Z-A') }[m] || tr('默认排序', 'Default Sort'));
+  const sortLabel = (m) => ({ title: tr('标题升序', 'Title ↑'), title_desc: tr('标题降序', 'Title ↓'), artist: tr('歌手升序', 'Artist ↑'), artist_desc: tr('歌手降序', 'Artist ↓') }[m] || tr('默认排序', 'Default'));
 
   const state = {
     sources: ['library'],
@@ -2735,7 +2735,8 @@
       else if (!feedIsRemote('radio', state.radioSourceFilter)) void ensureRadiosLoaded();
       else void loadRadioBoard(state.radioBoard || '');
     } else if (tab === 'mine') {
-      void loadFavoritesAndHistory().then(renderAllHighlights);
+      if (String(state.mineId).startsWith('cloud:')) { const s = state.mineId.slice(6); if (!state.cloudPlLoading[s]) { delete state.cloudPlaylists[s]; setListLoading($('favList')); void loadCloudPlaylists(s, true); } }
+      else void loadFavoritesAndHistory().then(renderAllHighlights);
     }
   }
 
@@ -3489,7 +3490,7 @@
     const openRowMenu = (anchor) => {
       if (!isColl) { openTrackContextMenu(anchor, item, { onPlay: () => row.click() }); return; }
       const items = [['play', tr('立即播放', 'Play Now'), false, 'play']];
-      const addPush = (srcs) => { if (srcs.length) { items.push(null); srcs.forEach((s) => items.push(['sync:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push to ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); } };
+      const addPush = (srcs) => { if (srcs.length) { items.push(null); srcs.forEach((s) => items.push(['sync:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); } };
       if (isFeed) {
         if (canDownloadTracks()) items.push(['dlfeed', tr('下载频道', 'Download Show'), false, 'download']);
         items.push(['fav', isPodcastSubscribed(item.url) ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, 'heart']);
@@ -5263,6 +5264,7 @@
     const isLocalPls = state.mineId === 'localpls';
     const isCloudPl = typeof state.mineId === 'string' && state.mineId.startsWith('cloud:');
     const box = $('favList');
+    if (!isCloudPl) clearListLoading(box);
     if (isLocalPls) {
       const pls = sortList(filterMineList(state.playlists.filter((p) => !isBuiltinPlaylist(p.id))));
       if (!pls.length) {
@@ -5277,9 +5279,9 @@
     }
     if (isCloudPl) {
       const src = state.mineId.slice(6);
-      if (state.cloudPlaylists[src] === undefined && !state.cloudPlLoading[src]) {
+      if (state.cloudPlaylists[src] === undefined) {
         setListLoading(box);
-        void loadCloudPlaylists(src);
+        if (!state.cloudPlLoading[src]) void loadCloudPlaylists(src);
         return;
       }
       clearListLoading(box, true);
@@ -6403,24 +6405,25 @@
     const curDir = localDir || '*', favItems = builtinPlaylistItems('fav'), hasAllLib = tab === 'library' && curDir === '*' && Math.max(libraryCount, localView ? localView.total : 0) > 0;
     const canPushLib = tab === 'library' && (playable.length || hasAllLib) && !isPodcastDir(curDir);
     const canPushFav = tab === 'mine' && state.mineId === 'fav' && favItems.some((t) => t && t.kind !== 'radio' && t.kind !== 'podcast');
-    if (playable.length || hasAllLib) items.push(['play', tr('播放全部', 'Play All'), false, 'playlist-play']);
-    if (canDownloadTracks() && downloadableTracks(dlSrc).length) items.push(['dl', tr('下载全部', 'Download All'), false, 'download']);
-    if (tab === 'library' && canDownloadTracks()) items.push(['rescan', tr('重新扫描', 'Rescan'), false, 'repeat']);
-    if (tab === 'mine' && state.mineId === 'localpls') items.push(['newpl', tr('新建歌单', 'New Playlist'), false, 'playlist-add']);
-    if (isCloud) items.push(['refcloud', tr('刷新歌单', 'Refresh'), false, 'repeat']);
+    const shufList = tab === 'podcast' ? filteredPodcastList() : (tab === 'radio' ? visibleRadioList() : []);
+    if (playable.length || hasAllLib) items.push(['play', tr('播放全部', 'Play'), false, 'playlist-play']);
+    else if (shufList.length > 1) items.push(['shuf', tr('随机播放', 'Shuffle'), false, 'shuffle']);
+    if (canDownloadTracks() && downloadableTracks(dlSrc).length) items.push(['dl', tr('下载全部', 'Download'), false, 'download']);
+    if (tab !== 'mine' || isCloud) items.push(['refresh', tr('刷新列表', 'Refresh'), false, 'repeat']);
+    if (tab === 'mine' && state.mineId === 'localpls') items.push(['newpl', tr('新建歌单', 'Create'), false, 'playlist-add']);
     if (tab === 'library' || tab === 'mine') items.push(['sort', sortLabel(state.sort), false, 'order']);
-    if (tab === 'mine' && state.mineId === 'hist' && state.history.length) items.push(null, ['clrhist', tr('清空历史', 'Clear History'), true, 'trash']);
+    if (tab === 'mine' && state.mineId === 'hist' && state.history.length) items.push(null, ['clrhist', tr('清空历史', 'Clear'), true, 'trash']);
     const expSrcs = !pushingPlatform && (canPushLib || canPushFav) ? exportablePlaylistSources() : [];
-    if (expSrcs.length) { if (items.length) items.push(null); expSrcs.forEach((s) => items.push(['push:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push to ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
-    if (items.length) items.push(null);
-    items.push(['set', tr('偏好设置', 'Settings'), false, 'settings']);
+    if (expSrcs.length) { if (items.length) items.push(null); expSrcs.forEach((s) => items.push(['push:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
+    items.push(null, ['set', tr('偏好设置', 'Settings'), false, 'settings']);
     openRegionPopover(e.currentTarget, items, null, (act) => {
       if (act === 'play') {
         if (!playable.length && hasAllLib) void enterOnlinePlaylist({ kind: 'playlist', source: '_libdir', rid: '*', title: tr('曲库', 'Library') }, false);
         else playFromList(tab === 'mine' && state.mineId === 'hist' ? (playable[0].kind === 'podcast' ? [playable[0]] : playable.filter((t) => t.kind !== 'podcast')) : playable, 0);
       }
+      else if (act === 'shuf') { const x = shufList[Math.floor(Math.random() * shufList.length)]; if (tab === 'podcast') enterPodcast(x, false); else playFromList([x], 0); }
       else if (act === 'dl') enqueueDownloads(dlSrc, tab === 'online' ? (state.onlineMode === 'board' && activeBoardObj() ? tr('榜单', 'Charts') + '/' + activeBoardObj().name : '') : (state.mineId === 'fav' ? tr('歌单', 'Playlists') + '/' + tr('音乐收藏', 'Favorites') : ''));
-      else if (act === 'rescan') rescanLibrary();
+      else if (act === 'refresh') refreshCurrentTab();
       else if (act === 'sort') {
         state.sort = SORT_MODES[(SORT_MODES.indexOf(state.sort) + 1) % SORT_MODES.length];
         state.queue._plKey = '';
@@ -6429,7 +6432,6 @@
         else if (tab === 'mine') renderFavOrHist(true);
       }
       else if (act === 'newpl') openPlaylistModal('create');
-      else if (act === 'refcloud') { const s = state.mineId.slice(6); delete state.cloudPlaylists[s]; void loadCloudPlaylists(s, true); }
       else if (act === 'clrhist' && window.confirm(tr('确定清空最近播放记录？此操作不可撤销。', 'Clear play history? This cannot be undone.'))) {
         const data = readPersonal(); data.history = []; writePersonal(data, 'history'); state.history = [];
         renderMineTabs(); renderFavOrHist(); showToast(tr('已清空最近播放', 'Play history cleared'));
@@ -6919,7 +6921,7 @@
     } else if (!state.readOnly && state.queue.some((t) => t && t.kind !== 'radio' && t.kind !== 'podcast')) {
       items.push(['savepl', tr('存为歌单', 'Save Playlist'), false, 'playlist-add']);
     }
-    if (canDownloadTracks() && state.queue.some(isDownloadableItem)) items.push(['dl', tr('下载全部', 'Download All'), false, 'download']);
+    if (canDownloadTracks() && state.queue.some(isDownloadableItem)) items.push(['dl', tr('下载全部', 'Download'), false, 'download']);
     if (items.length && (state.current >= 0 || state.queue.length >= 2)) items.push(null);
     if (state.current >= 0) items.push(['locate', tr('定位当前', 'Locate Track'), false, 'play']);
     if (state.queue.length >= 2) {
