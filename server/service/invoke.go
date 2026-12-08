@@ -295,11 +295,13 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			return nil, ErrForbidden
 		}
 		a, err := decodeInvokeArgs[struct {
-			Source string                    `json:"source"`
-			Name   string                    `json:"name"`
-			Dir    string                    `json:"dir"`
-			Lang   string                    `json:"lang"`
-			Tracks []source.ExportTrackInput `json:"tracks"`
+			Source     string                    `json:"source"`
+			Name       string                    `json:"name"`
+			Dir        string                    `json:"dir"`
+			FromSource string                    `json:"fromSource"`
+			FromID     string                    `json:"fromId"`
+			Lang       string                    `json:"lang"`
+			Tracks     []source.ExportTrackInput `json:"tracks"`
 		}](raw)
 		if err != nil {
 			return nil, err
@@ -307,6 +309,8 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		var res source.ExportPlaylistResult
 		if strings.TrimSpace(a.Dir) != "" {
 			res, err = s.ExportLibraryDir(ctx, a.Source, a.Dir, a.Lang)
+		} else if strings.TrimSpace(a.FromSource) != "" && strings.TrimSpace(a.FromID) != "" {
+			res, err = s.ExportOnlinePlaylist(ctx, a.Source, a.FromSource, a.FromID, a.Name, a.Lang)
 		} else {
 			res, err = s.ExportPlaylist(ctx, a.Source, a.Name, a.Tracks, a.Lang)
 		}

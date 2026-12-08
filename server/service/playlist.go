@@ -216,6 +216,63 @@ func (s *Service) ExportPlaylist(ctx context.Context, targetSource, name string,
 	return res, nil
 }
 
+// ExportOnlinePlaylist 拉取在线歌单曲目并单向推送至目标在线平台。
+func (s *Service) ExportOnlinePlaylist(ctx context.Context, targetSource, fromSource, fromID, name, lang string) (source.ExportPlaylistResult, error) {
+	if strings.EqualFold(strings.TrimSpace(fromSource), strings.TrimSpace(targetSource)) {
+		return source.ExportPlaylistResult{}, errors.New(trLang(lang, "来源与目标平台相同", "Source and target platform are identical"))
+	}
+	const maxItems = 500
+	var items []source.ExportTrackInput
+	var plName string
+	seen := make(map[string]struct{})
+	truncated := false
+	for offset := 0; offset < maxItems; {
+		pl, tracks, _, hasMore, err := s.PlaylistDetail(ctx, fromSource, fromID, 100, offset)
+		if err != nil {
+			if len(items) > 0 {
+				truncated = true
+				break
+			}
+			return source.ExportPlaylistResult{}, err
+		}
+		if plName == "" {
+			plName = strings.TrimSpace(pl.Name)
+		}
+		added := 0
+		for _, t := range tracks {
+			key := strings.ToLower(strings.TrimSpace(t.RID))
+			if key == "" || t.Kind == "radio" || t.Kind == "podcast" {
+				continue
+			}
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			items = append(items, source.ExportTrackInput{Source: t.Source, RID: t.RID, Title: t.Title, Artist: t.Artist})
+			added++
+		}
+		if !hasMore || len(tracks) == 0 {
+			break
+		}
+		if added == 0 {
+			truncated = true
+			break
+		}
+		offset += len(tracks)
+		if offset >= maxItems {
+			truncated = true
+		}
+	}
+	if len(items) == 0 {
+		return source.ExportPlaylistResult{}, errors.New(trLang(lang, "该歌单暂无曲目", "Playlist is empty"))
+	}
+	res, err := s.ExportPlaylist(ctx, targetSource, ifEmpty(strings.TrimSpace(name), ifEmpty(plName, trLang(lang, "歌单", "Playlist"))), items, lang)
+	if err == nil && truncated {
+		res.Message += trLang(lang, fmt.Sprintf("（仅前 %d 首）", len(items)), fmt.Sprintf(" (first %d only)", len(items)))
+	}
+	return res, err
+}
+
 func isPodcastDir(dir string) bool {
 	d := strings.ToLower(strings.Trim(strings.TrimSpace(dir), "/"))
 	return d == "播客" || d == "podcasts" || strings.HasPrefix(d, "播客/") || strings.HasPrefix(d, "podcasts/")
