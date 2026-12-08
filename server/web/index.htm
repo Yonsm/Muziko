@@ -1151,7 +1151,7 @@
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
   }
   .sheet-body { flex: 1; overflow: hidden; padding: 6px clamp(16px, 3.2vw, 32px) clamp(14px, 2.4vw, 24px); display: flex; flex-direction: column; contain: paint; }
-  .sheet-body, .np-right, #lrcWrap, .queue-box, .acc-list, .about-scroll, .pl-pick-list, .dl-err-list, #accCookieInput, #srcText, .about-settings-acts { overscroll-behavior: contain; }
+  .sheet-body, .np-right, #lrcWrap, .queue-box, .acc-list, .about-scroll, .pl-pick-list, .dl-err-list, #accCookieInput, #srcText { overscroll-behavior: contain; }
   :is(.queue-box, .about-scroll, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop) { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
   :is(.queue-box, .about-scroll, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop)::-webkit-scrollbar { width: 8px; height: 8px; }
   :is(.queue-box, .about-scroll, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop)::-webkit-scrollbar-track { background: transparent; border-radius: 999px; }
@@ -1469,18 +1469,20 @@
   .header-right .btn-more .ico, .modal-head .icon-btn .ico, .sheet-top .icon-btn .ico { width: 16px; height: 16px; stroke-width: 1.9; }
   .modal-head h3 { grid-column: 2; text-align: center; font-size: 17px; font-weight: 700; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .modal-head .modal-back, .modal-head [data-close] { grid-column: 1; justify-self: start; }
-  #vipModal .modal-box, #trackInfoModal .modal-box { max-width: 500px; }
-  #vipModal .modal-box { min-height: min(460px, 100%); }
-  #vipModal .modal-btns { margin-top: auto; }
+  #vipModal .modal-box, #transferModal .modal-box, #trackInfoModal .modal-box { max-width: 500px; }
+  #vipModal .modal-box, #transferModal .modal-box { min-height: min(460px, 100%); }
+  #vipModal .modal-btns, #transferModal .modal-btns { margin-top: auto; width: 100%; }
   #vipModal .modal-box.is-qr #vipModalHint { text-align: center; }
-  #accAuthTabsWrap { grid-column: 2; justify-self: center; }
-  #accManualPanel, #accQrPanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  #accCookieInput { flex: 1; min-height: 120px; max-height: none; resize: none; }
-  #accQrPanel { align-items: center; gap: 10px; padding: 6px 0 4px; }
-  .qr-stage { flex: 1; min-height: 160px; width: 100%; display: flex; align-items: center; justify-content: center; container-type: size; }
-  .qr-box { width: clamp(160px, min(100cqw, 100cqh), 256px); aspect-ratio: 1; border-radius: 16px; background: #fff; padding: 12px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; }
-  #accQrStatus.is-warn { color: var(--danger); font-weight: 600; background: color-mix(in srgb, var(--danger) 10%, transparent); padding: 8px 12px; border-radius: 10px; }
-  #accList, #accQrPanel, #accManualPanel { animation: panelIn 0.16s var(--ease); }
+  .modal-seg-wrap { grid-column: 2; justify-self: center; }
+  .text-panel, .qr-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .text-panel .modal-input { flex: 1; min-height: 140px; max-height: none; resize: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  .qr-panel { align-items: center; gap: 10px; padding: 6px 0 4px; }
+  .qr-stage { flex: 1; width: 100%; display: flex; align-items: center; justify-content: center; }
+  .qr-box { width: min(256px, 68vw); aspect-ratio: 1; border-radius: 16px; background: #fff; padding: 12px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .qr-box img { width: 100%; height: 100%; display: block; image-rendering: pixelated; opacity: 0; transition: opacity .15s; }
+  .qr-status { margin: 0; min-height: 20px; text-align: center; flex-shrink: 0; }
+  .qr-status.is-warn { color: var(--danger); font-weight: 600; background: color-mix(in srgb, var(--danger) 10%, transparent); padding: 8px 12px; border-radius: 10px; }
+  #accList, .qr-panel, .text-panel { animation: panelIn 0.16s var(--ease); }
   .modal-box p { font-size: 13px; color: var(--text-2); margin-bottom: 14px; line-height: 1.55; }
   .modal-input {
     width: 100%; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--line-strong);
@@ -1494,8 +1496,8 @@
   .about-box { max-width: 600px; padding: 18px 16px; }
   .about-kv .theme-dots { padding: 0 11px; box-shadow: none; background: var(--card); }
   .about-kv .t-dot { width: 18px; height: 18px; }
-  .about-settings-acts { display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  .about-settings-acts::-webkit-scrollbar { display: none; }
+  .about-settings-acts { display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 6px; min-width: 0; }
+  #aboutCoreAddr { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (hover: none) {
     :root { --btn-h-sm: 34px; }
     .bar .source-seg, .field-wrap { height: 44px; }
@@ -1519,12 +1521,6 @@
   }
   .about-scroll { overflow-y: auto; flex: 1; min-height: 0; padding-right: 2px; display: flex; flex-direction: column; gap: 14px; contain: paint; }
   .about-sec-title { font-size: 12.5px; font-weight: 500; color: var(--text-3); margin-bottom: 8px; letter-spacing: 0.3px; }
-  .stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  @media (max-width: 559.98px) { .stat-grid .stat-cell:last-child:nth-child(odd) { grid-column: 1 / -1; } }
-  @media (min-width: 560px) { .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  .stat-cell { background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
-  .stat-k { font-size: 11px; color: var(--text-3); }
-  .stat-v { font-size: 13.5px; font-weight: 500; margin-top: 2px; word-break: break-all; }
   .api-list { display: flex; flex-direction: column; gap: 6px; }
   .api-item {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -1620,6 +1616,7 @@
   <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 18v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 14V4m0 0 4 4m-4-4-4 4M5 18v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1"/></symbol>
   <symbol id="i-heart" viewBox="0 0 24 24"><path d="M18.6 13.8c1.35-1.32 2.4-2.88 2.4-4.95A4.85 4.85 0 0 0 16.15 4c-1.56 0-2.9.66-4.15 2-1.25-1.34-2.59-2-4.15-2A4.85 4.85 0 0 0 3 8.85c0 2.07 1.05 3.63 2.4 4.95L12 20.2Z"/></symbol>
   <symbol id="i-playlist-add" viewBox="0 0 24 24"><path d="M6.5 5.5v7M3 9h7M14 6h7M14 12h7M3 18h18"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10.1 5.7L10.4 3.1L13.6 3.1L13.9 5.7A6.6 6.6 0 0 1 16.5 7.2L18.9 6.2L20.5 8.9L18.4 10.5A6.6 6.6 0 0 1 18.4 13.5L20.5 15.1L18.9 17.8L16.5 16.8A6.6 6.6 0 0 1 13.9 18.3L13.6 20.9L10.4 20.9L10.1 18.3A6.6 6.6 0 0 1 7.5 16.8L5.1 17.8L3.5 15.1L5.6 13.5A6.6 6.6 0 0 1 5.6 10.5L3.5 8.9L5.1 6.2L7.5 7.2A6.6 6.6 0 0 1 10.1 5.7Z"/></symbol>
@@ -1654,6 +1651,7 @@
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.8 19.5a7.2 7.2 0 0 1 14.4 0"/></symbol>
   <symbol id="i-playlist-play" viewBox="0 0 24 24"><path d="M3 6.5h13M3 12h13M3 17.5h8"/><path d="M15 14.5l5.5 3.25L15 21Z" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.2"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1.2"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.2"/><path d="M14 14h2.5v2.5H14ZM18.5 14h2v2h-2ZM14 18.5h2v2h-2ZM18 18h2.5v2.5H18Z" fill="currentColor" stroke="none"/></symbol>
 </svg>
 <header>
   <div class="header-inner">
@@ -1674,7 +1672,7 @@
   <section class="panel" id="panel-library">
     <form class="bar" id="localFilterForm">
       <div class="field-wrap">
-        <input type="search" id="localFilter" autocomplete="off" enterkeyhint="search" placeholder="歌曲、歌手或音源" data-en-ph="Song, artist, or source">
+        <input type="search" id="localFilter" autocomplete="off" enterkeyhint="search" placeholder="歌曲、歌手或天书" data-en-ph="Song, artist, or Tianshu">
         <button class="field-go" type="submit" id="btnLocalSearch" aria-label="搜索" data-en-aria="Search"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
       </div>
     </form>
@@ -1881,37 +1879,6 @@
   </div>
 </div>
 
-<div class="modal-backdrop" id="vipModal" role="dialog" aria-modal="true" aria-labelledby="vipModalTitle" inert>
-  <div class="modal-box">
-    <div class="modal-head">
-      <button type="button" class="icon-btn modal-back" id="btnAccBack" title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
-      <h3 id="vipModalTitle" data-en="Accounts">平台账号</h3>
-      <div id="accAuthTabsWrap" style="display:none">
-        <div class="sheet-seg">
-          <button type="button" class="sheet-seg-btn" id="btnAccTabManual" data-en="Cookie">凭据</button>
-          <button type="button" class="sheet-seg-btn" id="btnAccTabQr" data-en="QR">扫码</button>
-        </div>
-      </div>
-    </div>
-    <p id="vipModalHint" data-en="Sign in with QR or Cookie to unlock higher quality, cloud playlists, and push">支持扫码或输入凭据登录各平台账号，解锁高音质、云歌单与推送</p>
-    <div class="acc-list" id="accList"></div>
-
-    <div class="acc-manual" id="accManualPanel" style="display:none">
-      <p class="acc-manual-hint" id="accManualHint"></p>
-      <textarea class="modal-input" id="accCookieInput" rows="4" placeholder="粘贴整段 Cookie 或 Copy as cURL" data-en-ph="Paste full Cookie or Copy as cURL"></textarea>
-    </div>
-    <div class="acc-qr" id="accQrPanel" style="display:none">
-      <div class="qr-stage"><div class="qr-box"><img id="accQrImg" alt="QR" style="width:100%;height:100%;display:block;image-rendering:pixelated;opacity:0;transition:opacity .15s"></div></div>
-      <p class="acc-manual-hint" id="accQrStatus" style="margin:0;min-height:20px;text-align:center;flex-shrink:0"></p>
-    </div>
-    <div class="modal-btns" id="vipModalBtns" style="display:none">
-      <a class="btn btn-secondary modal-btn-lead" id="btnAccLogin" target="_blank" rel="noopener" style="display:none" data-en="Open login ↗">打开登录页 ↗</a>
-      <button type="button" class="btn btn-secondary" id="btnAccQrRefresh" style="display:none" data-en="Refresh QR">刷新二维码</button>
-      <button type="button" class="btn btn-primary" id="btnAccSave" style="display:none" data-en="Save">保存</button>
-    </div>
-  </div>
-</div>
-
 <div class="modal-backdrop" id="trackInfoModal" role="dialog" aria-modal="true" aria-labelledby="trackInfoTitle" inert>
   <div class="modal-box">
     <div class="modal-head">
@@ -1938,8 +1905,6 @@
   </div>
 </div>
 
-<input type="file" id="importFile" accept="application/json,.json" style="display:none">
-
 <div class="modal-backdrop" id="coreModal" role="dialog" aria-modal="true" aria-labelledby="coreModalTitle" inert>
   <div class="modal-box about-box">
     <div class="modal-head" id="coreModalHead">
@@ -1949,10 +1914,6 @@
     </div>
     <div class="about-scroll">
       <div id="aboutMainView" style="display:contents">
-        <div>
-          <div class="about-sec-title" id="aboutSecInfo" data-en="App Info">应用信息</div>
-          <div class="about-meta-card" id="aboutInfoCard"></div>
-        </div>
         <div>
           <div class="about-sec-title" id="aboutSecSettings" data-en="Settings">应用设置</div>
           <div class="about-meta-card" id="aboutSettingsCard">
@@ -1969,16 +1930,6 @@
               </div>
             </div>
             <div class="about-kv">
-              <span id="lblSettingData" data-en="User Data">用户数据</span>
-              <div class="about-settings-acts">
-                <button type="button" class="btn btn-secondary btn-sm" id="btnUploadData" data-en="Push">推送</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnRestoreData" data-en="Pull">拉取</button>
-                <button type="button" class="btn btn-secondary btn-sm btn-danger" id="btnClearData" data-en="Clear">清除</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnImportData" data-en="Import">导入</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnExportData" data-en="Export">导出</button>
-              </div>
-            </div>
-            <div class="about-kv">
               <span id="lblSettingQuality" data-en="Quality">播放音质</span>
               <div class="qual-seg" id="qualityBar" title="在线播放音质" data-en-title="Online audio quality">
                 <button type="button" class="qual-btn" data-q="128k" data-en="Standard">标准</button>
@@ -1989,13 +1940,30 @@
             <div class="about-kv" id="settingSourcesRow">
               <span id="lblSettingSources" data-en="Sources">动态音源</span>
               <div class="about-settings-acts">
-                <button type="button" class="btn btn-secondary btn-sm" id="btnManageSources" data-en="Switches">开关</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnEditSources" data-en="Edit">编辑</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnManageSources"><svg aria-hidden="true" class="ico" width="13" height="13"><use href="#i-settings"/></svg><span data-en="Manage">管理</span></button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnSrcTransfer"><svg aria-hidden="true" class="ico" width="13" height="13"><use href="#i-qr"/></svg><span data-en="Transfer">迁移</span></button>
+              </div>
+            </div>
+            <div class="about-kv" id="settingVipRow" style="display:none">
+              <span id="lblSettingVip" data-en="Accounts">平台账号</span>
+              <div class="about-settings-acts">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnOpenVip"><svg aria-hidden="true" class="ico" width="13" height="13"><use href="#i-user"/></svg><span id="lblOpenVip" data-en="Manage">管理</span></button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnVipTransfer"><svg aria-hidden="true" class="ico" width="13" height="13"><use href="#i-qr"/></svg><span data-en="Transfer">迁移</span></button>
+              </div>
+            </div>
+            <div class="about-kv">
+              <span id="lblSettingData" data-en="User Data">用户数据</span>
+              <div class="about-settings-acts">
+                <button type="button" class="btn btn-secondary btn-sm btn-danger" id="btnClearData"><svg aria-hidden="true" class="ico" width="13" height="13"><use href="#i-trash"/></svg><span data-en="Clear">清除</span></button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnTransferData"><svg aria-hidden="true" class="ico" width="13" height="13"><use href="#i-qr"/></svg><span data-en="Transfer">迁移</span></button>
               </div>
             </div>
             <div class="about-kv">
               <span id="lblSettingCore" data-en="Core Service">核心服务</span>
-              <b id="aboutCoreAddr" role="button" tabindex="0" style="color:var(--accent);cursor:pointer"></b>
+              <div class="about-settings-acts">
+                <b id="aboutCoreAddr" role="button" tabindex="0" style="color:var(--accent);cursor:pointer" title="点击复制" data-en-title="Click to copy"></b>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnViewApi"><svg aria-hidden="true" class="ico" width="13" height="13"><use href="#i-info"/></svg><span data-en="View">查看</span></button>
+              </div>
             </div>
             <div class="about-kv" id="settingProxyRow">
               <span id="lblSettingProxy" data-en="Server Proxy">服务代理</span>
@@ -2004,8 +1972,8 @@
           </div>
         </div>
         <div>
-          <div class="about-sec-title" id="coreSecStatus" data-en="Service Info">服务信息</div>
-          <div class="stat-grid" id="aboutStatGrid"></div>
+          <div class="about-sec-title" id="aboutSecInfo" data-en="App Info">应用信息</div>
+          <div class="about-meta-card" id="aboutInfoCard"></div>
         </div>
         <div id="aboutShortcutsSec">
           <div class="about-sec-title" id="aboutSecKeys" data-en="Shortcuts">快捷按键</div>
@@ -2023,6 +1991,36 @@
   </div>
 </div>
 
+<div class="modal-backdrop" id="vipModal" role="dialog" aria-modal="true" aria-labelledby="vipModalTitle" inert>
+  <div class="modal-box">
+    <div class="modal-head">
+      <button type="button" class="icon-btn modal-back" id="btnAccBack" title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
+      <h3 id="vipModalTitle" data-en="Accounts">平台账号</h3>
+      <div class="modal-seg-wrap" id="accAuthTabsWrap" style="display:none">
+        <div class="sheet-seg">
+          <button type="button" class="sheet-seg-btn" id="btnAccTabQr" data-en="Scan">扫码</button>
+          <button type="button" class="sheet-seg-btn" id="btnAccTabManual" data-en="Cookie">凭据</button>
+        </div>
+      </div>
+    </div>
+    <p id="vipModalHint" data-en="Sign in with QR or Cookie to unlock higher quality, cloud playlists, and push">支持扫码或输入凭据登录各平台账号，解锁高音质、云歌单与推送</p>
+    <div class="acc-list" id="accList"></div>
+
+    <div class="text-panel" id="accManualPanel" style="display:none">
+      <p class="acc-manual-hint" id="accManualHint"></p>
+      <textarea class="modal-input" id="accCookieInput" rows="5" spellcheck="false" placeholder="粘贴整段 Cookie 或 Copy as cURL" data-en-ph="Paste full Cookie or Copy as cURL"></textarea>
+    </div>
+    <div class="qr-panel" id="accQrPanel" style="display:none">
+      <div class="qr-stage"><div class="qr-box" id="accQrBox" title="点击刷新二维码" data-en-title="Tap to refresh QR"><img id="accQrImg" alt="QR"></div></div>
+      <p class="acc-manual-hint qr-status" id="accQrStatus"></p>
+    </div>
+    <div class="modal-btns" id="vipModalBtns" style="display:none">
+      <a class="btn btn-secondary modal-btn-lead" id="btnAccLogin" target="_blank" rel="noopener" style="display:none" data-en="Open login ↗">打开登录页 ↗</a>
+      <button type="button" class="btn btn-primary" id="btnAccSave" style="display:none" data-en="Save">保存</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="srcModal" role="dialog" aria-modal="true" aria-labelledby="srcModalTitle" inert>
   <div class="modal-box about-box" style="height:min(620px,88vh)">
     <div class="modal-head">
@@ -2035,6 +2033,40 @@
       <button type="button" class="btn btn-secondary modal-btn-lead" id="btnSrcCopy" data-en="Copy Tianshu">复制天书</button>
       <button type="button" class="btn btn-secondary" id="btnSrcSwitch" data-en="Edit">编辑</button>
       <button type="button" class="btn btn-primary" id="btnSrcSave" data-en="Save">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="transferModal" role="dialog" aria-modal="true" aria-labelledby="tfModalTitle" inert>
+  <div class="modal-box">
+    <div class="modal-head">
+      <button type="button" class="icon-btn modal-back" data-close title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
+      <div class="modal-seg-wrap">
+        <div class="sheet-seg">
+          <button type="button" class="sheet-seg-btn" id="btnTfTabQr" data-en="Scan">扫码</button>
+          <button type="button" class="sheet-seg-btn" id="btnTfTabText" data-en="Tianshu">天书</button>
+        </div>
+      </div>
+      <span id="tfModalTitle" style="display:none"></span>
+    </div>
+    <div class="text-panel" id="tfTextPanel">
+      <p id="tfTextHint"></p>
+      <textarea class="modal-input" id="tfTextInput" rows="5" spellcheck="false" placeholder="粘贴天书或 JSON 导入" data-en-ph="Paste Tianshu or JSON to import"></textarea>
+      <div class="modal-btns">
+        <button type="button" class="btn btn-secondary modal-btn-lead" id="btnTfCopy" data-en="Copy Tianshu">复制天书</button>
+        <button type="button" class="btn btn-primary" id="btnTfImport" data-en="Import">导入</button>
+      </div>
+    </div>
+    <div class="qr-panel" id="tfQrPanel" style="display:none">
+      <div class="qr-stage" id="tfQrStage"><div class="qr-box" id="tfQrBox" title="点击刷新二维码" data-en-title="Tap to refresh QR"><img id="tfQrImg" alt="QR"></div></div>
+      <p class="acc-manual-hint qr-status" id="tfQrStatus"></p>
+      <div class="modal-btns">
+        <a class="btn btn-secondary modal-btn-lead" id="btnTfOpen" target="_blank" rel="noopener" style="display:none"><span data-en="Files ↗">文件页 ↗</span></a>
+        <div class="about-settings-acts" id="tfServerBtns" style="display:none">
+          <button type="button" class="btn btn-secondary" id="btnUploadData"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-upload"/></svg><span data-en="Push">推送</span></button>
+          <button type="button" class="btn btn-secondary" id="btnRestoreData"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-download"/></svg><span data-en="Pull">拉取</span></button>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -2458,6 +2490,7 @@
     closeRegionPopover();
     if (box === $('sheetBackdrop')) clearQueueDrag();
     if (box === $('vipModal')) stopQrPoll();
+    if (box === $('transferModal')) stopTransferSession(true);
     const wasTop = topOverlay() === box;
     if (box.contains(document.activeElement)) document.activeElement.blur();
     box.classList.remove('open');
@@ -5785,7 +5818,7 @@
           btn.onclick = onClick;
           actions.appendChild(btn);
         };
-        addAct(a.loggedIn ? tr('管理', 'Manage') : tr('登录', 'Sign in'), () => showManualPanel(a.platform));
+        addAct(a.loggedIn ? tr('更新', 'Update') : tr('登录', 'Sign in'), () => showManualPanel(a.platform));
         if (a.loggedIn) addAct(tr('退出', 'Sign out'), () => logoutVip(a.platform), 'btn-danger');
         row.appendChild(actions);
       }
@@ -5811,8 +5844,7 @@
     $('btnAccTabManual')?.classList.toggle('active', isManual);
     show('accList', isList);
     show('accQrPanel', isQr); show('accManualPanel', isManual);
-    show('vipModalBtns', !isList);
-    show('btnAccQrRefresh', isQr);
+    show('vipModalBtns', isManual);
     show('btnAccSave', isManual);
     if (!isManual) show('btnAccLogin', false);
   }
@@ -5854,6 +5886,7 @@
       if (myGen !== qrGen || !$('vipModal') || !$('vipModal').classList.contains('open')) return;
       qrSessionId = d.id || '';
       if (img && d.image) { img.src = d.image; img.style.opacity = '1'; }
+      if (isRefresh) showToast(tr('二维码已刷新', 'QR refreshed'));
       if (st) st.textContent = tr('等待扫码…', 'Waiting for scan…');
       qrPollTimer = setInterval(async () => {
         if (myGen !== qrGen || !qrSessionId || !$('vipModal') || !$('vipModal').classList.contains('open')) { stopQrPoll(); return; }
@@ -5863,14 +5896,14 @@
           const r = await rpc('vip_qr_poll', { platform, id: qrSessionId });
           if (myGen !== qrGen || !qrPollTimer) return;
           if (r.status === 'scanned') {
-            if (st) st.textContent = tr('已扫码，请在手机上确认登录', 'Scanned — confirm on your phone');
+            if (st) st.textContent = tr('已扫码，请在其他设备上确认登录', 'Scanned — confirm on your device');
           } else if (r.status === 'expired' || r.status === 'failed') {
             stopQrPoll();
             if (st) {
               st.classList.toggle('is-warn', r.status === 'failed');
               st.textContent = r.status === 'failed'
                 ? (r.message || tr('扫码受限，请切换上方其他登录方式', 'QR login blocked — switch to another tab above'))
-                : tr('二维码已过期，请点击刷新二维码', 'QR code expired — tap Refresh QR');
+                : tr('二维码已过期，点击二维码刷新', 'QR expired — tap QR to refresh');
             }
           } else if (r.status === 'ok') {
             stopQrPoll();
@@ -5950,6 +5983,7 @@
   function applyVipsList(list, skipOnlineRender) {
     if (Array.isArray(list)) state.vips = list;
     renderVipCard();
+    if ($('coreModal')?.classList.contains('open')) renderCoreModal();
     if ($('vipModal')?.classList.contains('open')) {
       if ($('accList')?.style.display !== 'none') renderVipRows();
       const el = $('accCookieInput'), cur = manualPlatform && state.vips.find((a) => a.platform === manualPlatform);
@@ -6166,58 +6200,145 @@
     }
   }
 
-  async function exportUserData() {
-    let vipList = state.vips || [];
-    if (!state.readOnly) {
-      try { const d = await rpc('vip'); if (Array.isArray(d.vips)) { applyVipsList(d.vips, true); vipList = d.vips; } } catch (_) {}
-    }
-    const vips = !state.readOnly ? vipList.filter((a) => a.loggedIn && a.cookie) : [];
-    const tip = vips.length
-      ? tr('将本机收藏、歌单、历史、进度、设置与会员登录凭据导出为 JSON 文件备份（含登录凭据，请勿分享给他人），继续？', 'Export local data and VIP login credentials to a JSON file (contains credentials, do not share)?')
-      : tr('将本机收藏、歌单、历史、进度与设置导出为 JSON 文件备份，继续？', 'Export local favorites, playlists, history, progress and settings to a JSON file?');
-    if (!window.confirm(tip)) return;
-    try {
-      const data = buildUserFile();
-      if (vips.length) {
-        const vip = Object.create(null);
-        vips.forEach((a) => { vip[a.platform] = { platform: a.platform, cookie: a.cookie, nickname: a.nickname || '', avatar: a.avatar || '', vipLabel: a.vipLabel || '' }; });
-        data.vip = vip;
-      }
-      const fname = (state.readOnly && authToken ? authToken + '.' : '') + 'muziko.json';
-      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-      Object.assign(document.createElement('a'), { href: url, download: fname }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast(tr('已导出 ' + fname, fname + ' exported'));
-    } catch (err) { showToast(tr('导出失败：', 'Export failed: ') + err.message, true); }
-  }
-
   function normalizeUserFile(root) {
     if (!validProgress(root)) throw backupError();
     return root;
   }
 
-  async function importUserData(file) {
-    if (!file) return;
-    if (file.size > MAX_BACKUP_BYTES) { showToast(tr('文件超过 8 MiB', 'File exceeds 8 MiB'), true); return; }
-    try {
-      const payload = normalizeUserFile(JSON.parse(await file.text()));
-      const vipEntries = !state.readOnly && validProgress(payload.vip)
-        ? Object.entries(payload.vip).filter(([k, v]) => v && typeof v.cookie === 'string' && v.cookie.trim() && typeof (v.platform || k) === 'string') : [];
-      delete payload.vip;
-      const tip = vipEntries.length
-        ? tr('将用所选文件覆盖本浏览器的全部收藏、歌单、历史与设置，并导入其中的会员登录凭据，继续？', 'Overwrite local data and import VIP login credentials from this file?')
-        : tr('将用所选文件覆盖本浏览器的全部收藏、歌单、历史与设置，继续？', 'Overwrite local favorites, playlists, history and settings with this file?');
-      if (!window.confirm(tip)) return;
-      applyUserPayload(payload);
-      let vipFail = 0;
-      if (vipEntries.length) {
-        const res = await Promise.allSettled(vipEntries.map(([k, v]) => rpc('vip_save', { platform: v.platform || k, cookie: v.cookie, nickname: v.nickname || '' })));
-        vipFail = res.filter((r) => r.status === 'rejected').length;
-      }
-      showToast(vipFail ? tr('已导入数据，但 ' + vipFail + ' 个会员凭据保存失败', 'Data imported, but ' + vipFail + ' VIP credential(s) failed') : tr('已导入 muziko.json', 'muziko.json imported'), !!vipFail);
-      setTimeout(() => location.reload(), vipFail ? 1800 : 400);
-    } catch (err) { showToast(tr('导入失败：', 'Import failed: ') + err.message, true); }
+  let tfKind = 'user', tfTab = 'text', tfSessionId = '', tfPollTimer = null, tfPolling = false, tfGen = 0;
+  function stopTransferSession(notifyServer) {
+    tfGen++;
+    if (tfPollTimer) { clearInterval(tfPollTimer); tfPollTimer = null; }
+    tfPolling = false;
+    const id = tfSessionId;
+    tfSessionId = '';
+    if (notifyServer && id) void rpc('transfer_stop', { id }).catch(() => {});
   }
+  const tfKindLabel = (k) => k === 'vip' ? tr('平台账号', 'Platform Accounts') : (k === 'sources' ? tr('动态音源', 'Dynamic Sources') : tr('用户数据', 'User Data'));
+  function setTransferTab(tab) {
+    tfTab = tab === 'qr' ? 'qr' : 'text';
+    $('btnTfTabText')?.classList.toggle('active', tfTab === 'text');
+    $('btnTfTabQr')?.classList.toggle('active', tfTab === 'qr');
+    $('tfTextPanel').style.display = tfTab === 'text' ? 'flex' : 'none';
+    $('tfQrPanel').style.display = tfTab === 'qr' ? 'flex' : 'none';
+    if (tfTab === 'text') {
+      stopTransferSession(true);
+      const hints = {
+        user: tr('复制本机用户数据天书，或粘贴其他设备的天书 / JSON 导入（不含平台账号）', 'Copy user data Tianshu, or paste Tianshu / JSON to import (excludes accounts)'),
+        vip: tr('复制平台账号天书（含登录凭据，请勿分享给他人），或粘贴天书 / JSON 导入', 'Copy account Tianshu (contains credentials — do not share), or paste to import'),
+        sources: tr('复制动态音源天书，或粘贴天书 / JSON / 配置链接导入', 'Copy sources Tianshu, or paste Tianshu / JSON / URL to import'),
+      };
+      $('tfTextHint').textContent = hints[tfKind] || '';
+    } else {
+      void startTransferQR(false);
+    }
+  }
+  async function startTransferQR(refresh = false) {
+    stopTransferSession(true);
+    const myGen = ++tfGen;
+    const img = $('tfQrImg'), st = $('tfQrStatus'), openBtn = $('btnTfOpen');
+    const keepPrev = refresh && !!img?.getAttribute('src');
+    if (!keepPrev) {
+      if (img) { img.style.opacity = '0'; img.removeAttribute('src'); }
+      if (openBtn) { openBtn.style.display = 'none'; openBtn.removeAttribute('href'); }
+      if (st) st.textContent = tr('正在准备迁移链接…', 'Preparing transfer link…');
+    }
+    try {
+      const d = await rpc('transfer_start', { kind: tfKind, lang: IS_ZH ? 'zh' : 'en' });
+      if (myGen !== tfGen || !$('transferModal')?.classList.contains('open')) return;
+      tfSessionId = d.id || '';
+      if (openBtn && d.localUrl) { openBtn.href = d.localUrl; openBtn.style.display = ''; }
+      if ($('tfQrStage')) $('tfQrStage').style.display = d.qrPng ? 'flex' : 'none';
+      if (img && d.qrPng) { img.src = d.qrPng; img.style.opacity = '1'; }
+      if (keepPrev) showToast(tr('二维码已刷新', 'QR refreshed'));
+      if (st) {
+        st.textContent = !d.hasLan
+          ? tr('未检测到局域网，可点击下方文件页备份或导入', 'No LAN detected — open Files below')
+          : tfKind === 'user'
+            ? tr('扫码迁移服务端数据，本机改动请先推送', 'Scans transfer server data — Push local changes first')
+            : tr('扫码迁移「' + tfKindLabel(tfKind) + '」', 'Scan to transfer ' + tfKindLabel(tfKind));
+      }
+      tfPollTimer = setInterval(async () => {
+        if (myGen !== tfGen || !tfSessionId || !$('transferModal')?.classList.contains('open')) { stopTransferSession(false); return; }
+        if (tfPolling) return;
+        tfPolling = true;
+        try {
+          const r = await rpc('transfer_poll', { id: tfSessionId });
+          if (myGen !== tfGen || !tfPollTimer) return;
+          if (r.status === 'expired') {
+            stopTransferSession(false);
+            if (st) st.textContent = tr('链接已过期，点击二维码刷新', 'Link expired — tap QR to refresh');
+          } else if (r.received) {
+            stopTransferSession(true);
+            closeOverlay($('transferModal'));
+            if (tfKind === 'user' && r.json) {
+              applyUserPayload(normalizeUserFile(JSON.parse(r.json)));
+              showToast(tr('已收到其他设备导入的用户数据', 'User data imported from another device'));
+              setTimeout(() => location.reload(), 400);
+            } else if (tfKind === 'vip') {
+              await finishVipChange(r.vips, tr('已导入平台账号', 'Platform accounts imported'));
+            } else if (tfKind === 'sources') {
+              closeOverlay($('srcModal'));
+              if (r.health) applySourcesReload(r.health);
+              showToast(tr('已更新动态音源', 'Dynamic sources updated'));
+            }
+          }
+        } catch (_) {} finally { tfPolling = false; }
+      }, 1500);
+    } catch (err) {
+      if (myGen === tfGen && st) st.textContent = err.message || tr('启动迁移失败', 'Failed to start transfer');
+    }
+  }
+  function openTransferModal(kind, defaultTab = 'qr') {
+    tfKind = kind;
+    $('tfTextInput').value = '';
+    if ($('tfQrImg')) { $('tfQrImg').style.opacity = '0'; $('tfQrImg').removeAttribute('src'); }
+    $('tfModalTitle').textContent = tfKindLabel(kind);
+    const isUser = kind === 'user';
+    if ($('tfServerBtns')) $('tfServerBtns').style.display = isUser ? '' : 'none';
+    if ($('btnTfOpen')) $('btnTfOpen').classList.toggle('modal-btn-lead', isUser);
+    const qrBtns = $('tfQrPanel')?.querySelector('.modal-btns');
+    if (qrBtns) qrBtns.style.justifyContent = isUser ? '' : 'center';
+    openOverlay($('transferModal'));
+    setTransferTab(defaultTab);
+  }
+  $('btnTfTabText').onclick = () => { if (tfTab !== 'text') setTransferTab('text'); };
+  $('btnTfTabQr').onclick = () => { if (tfTab !== 'qr') setTransferTab('qr'); };
+  if ($('tfQrBox')) $('tfQrBox').onclick = () => { if (tfTab === 'qr') void startTransferQR(true); };
+  $('btnTfCopy').onclick = async () => {
+    try {
+      const args = { kind: tfKind, lang: IS_ZH ? 'zh' : 'en' };
+      if (tfKind === 'user') args.raw = JSON.stringify(buildUserFile());
+      const d = await rpc('transfer_export', args);
+      if (d.empty || !d.tianshu) { showToast(tr('当前暂无可导出内容', 'Nothing to export'), true); return; }
+      copyText(d.tianshu);
+    } catch (err) { showToast(tr('导出失败：', 'Export failed: ') + err.message, true); }
+  };
+  $('btnTfImport').onclick = async () => {
+    const text = ($('tfTextInput').value || '').trim();
+    if (!text) { showToast(tr('请先粘贴天书或 JSON', 'Please paste Tianshu or JSON first'), true); return; }
+    try {
+      if (tfKind === 'user') {
+        const d = await rpc('transfer_import', { kind: 'user', text, parseOnly: true, lang: IS_ZH ? 'zh' : 'en' });
+        const payload = normalizeUserFile(JSON.parse(d.json));
+        if (!window.confirm(tr('将用导入内容覆盖本浏览器的全部收藏、歌单、历史与设置，继续？', 'Overwrite local favorites, playlists, history and settings?'))) return;
+        applyUserPayload(payload);
+        closeOverlay($('transferModal'));
+        showToast(tr('已导入用户数据', 'User data imported'));
+        setTimeout(() => location.reload(), 400);
+        return;
+      }
+      const d = await rpc('transfer_import', { kind: tfKind, text, lang: IS_ZH ? 'zh' : 'en' });
+      closeOverlay($('transferModal'));
+      if (tfKind === 'vip') {
+        await finishVipChange(d.vips, tr('已导入平台账号', 'Platform accounts imported'));
+      } else if (tfKind === 'sources') {
+        closeOverlay($('srcModal'));
+        if (d.health) applySourcesReload(d.health);
+        showToast(tr('已更新动态音源', 'Dynamic sources updated'));
+      }
+    } catch (err) { showToast(tr('导入失败：', 'Import failed: ') + err.message, true); }
+  };
 
   async function uploadUserDataToServer() {
     if (!window.confirm(tr('将本浏览器的全部数据（收藏、歌单、历史与设置）推送并覆盖服务端，继续？', 'Push and overwrite the server data with all local data?'))) return;
@@ -6292,7 +6413,6 @@
     const expSrcs = !pushingPlatform && (canPushLib || canPushFav) ? exportablePlaylistSources() : [];
     if (expSrcs.length) { if (items.length) items.push(null); expSrcs.forEach((s) => items.push(['push:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push to ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
     if (items.length) items.push(null);
-    if ((state.vips.length ? state.vips : vipFallbackList()).length) items.push(['acc', tr('平台账号', 'Accounts'), false, 'user']);
     items.push(['set', tr('偏好设置', 'Settings'), false, 'settings']);
     openRegionPopover(e.currentTarget, items, null, (act) => {
       if (act === 'play') {
@@ -6314,7 +6434,6 @@
         const data = readPersonal(); data.history = []; writePersonal(data, 'history'); state.history = [];
         renderMineTabs(); renderFavOrHist(); showToast(tr('已清空最近播放', 'Play history cleared'));
       } else if (act.startsWith('push:')) void pushToPlatform(act.slice(5), canPushLib ? { dir: curDir } : { pl: { name: tr('音乐收藏', 'Favorites'), items: favItems } });
-      else if (act === 'acc') { openOverlay($('vipModal'), $('btnAccBack')); showVipList(); loadVips(); }
       else if (act === 'set') openCoreModal();
     });
   };
@@ -6344,17 +6463,12 @@
   renderProxyToggle();
   if ($('btnProxyToggle')) $('btnProxyToggle').onclick = () => setForceProxy(!state.forceProxy);
   if ($('btnClearData')) $('btnClearData').onclick = () => clearUserData();
-  if ($('btnExportData')) $('btnExportData').onclick = () => exportUserData();
+  if ($('btnTransferData')) $('btnTransferData').onclick = () => openTransferModal('user', 'qr');
+  if ($('btnOpenVip')) $('btnOpenVip').onclick = () => { openOverlay($('vipModal'), $('btnAccBack')); showVipList(); loadVips(); };
+  if ($('btnVipTransfer')) $('btnVipTransfer').onclick = () => openTransferModal('vip', 'qr');
+  if ($('btnSrcTransfer')) $('btnSrcTransfer').onclick = () => openTransferModal('sources', 'qr');
   if ($('btnUploadData')) $('btnUploadData').onclick = () => uploadUserDataToServer();
   if ($('btnRestoreData')) $('btnRestoreData').onclick = () => restoreUserDataFromServer();
-  if ($('btnImportData') && $('importFile')) {
-    $('btnImportData').onclick = () => $('importFile').click();
-    $('importFile').addEventListener('change', (e) => {
-      const file = e.target.files && e.target.files[0];
-      importUserData(file);
-      e.target.value = '';
-    });
-  }
 
   const dlState = { queue: [], activeKey: '', done: 0, total: 0, checking: false, running: false, seq: 0, ctrl: null };
   const isDownloadableItem = (t) => !!(t && ((t.kind === 'online' && t.source && t.rid) || (t.kind === 'podcast' && (t.directUrl || t.url))));
@@ -6969,7 +7083,7 @@
 
   $('btnAccBack').onclick = () => { if ($('accList').style.display === 'none') showVipList(); else closeOverlay($('vipModal')); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('vipModal').classList.contains('open') && $('accList').style.display === 'none') { showVipList(); e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-  if ($('btnAccQrRefresh')) $('btnAccQrRefresh').onclick = () => { if (qrPlatform) showQrPanel(qrPlatform); };
+  if ($('accQrBox')) $('accQrBox').onclick = () => { if (qrPlatform) showQrPanel(qrPlatform); };
   if ($('btnAccTabQr')) $('btnAccTabQr').onclick = () => { if (manualPlatform && $('accQrPanel').style.display === 'none') showQrPanel(manualPlatform); };
   if ($('btnAccTabManual')) $('btnAccTabManual').onclick = () => { if (qrPlatform && $('accManualPanel').style.display === 'none') showManualPanel(qrPlatform); };
   $('btnAccSave').onclick = saveManualCookie;
@@ -7002,23 +7116,17 @@
   }
   function renderCoreModal() {
     renderProxyToggle();
-    if ($('aboutCoreAddr')) $('aboutCoreAddr').textContent = location.origin + apiBase + ' ›';
-    const grid = $('aboutStatGrid');
+    const ro = !!state.readOnly;
+    if ($('btnManageSources')) $('btnManageSources').disabled = ro;
+    if ($('btnSrcTransfer')) $('btnSrcTransfer').disabled = ro;
+    const vipList = state.vips.length ? state.vips : vipFallbackList();
+    if ($('settingVipRow')) $('settingVipRow').style.display = vipList.length ? '' : 'none';
+    if ($('lblOpenVip')) $('lblOpenVip').textContent = ro ? tr('查看', 'View') : tr('管理', 'Manage');
+    if ($('btnVipTransfer')) $('btnVipTransfer').disabled = ro;
+    if ($('aboutCoreAddr')) $('aboutCoreAddr').textContent = location.origin + apiBase;
     const list = $('aboutApiList');
     const info = $('aboutInfoCard');
     const h = state.health || null;
-    if (grid) {
-      const libCnt = Math.max(libraryCount, localView ? localView.total : 0);
-      const uptimeVal = h && Number.isFinite(Number(h.uptimeSec))
-        ? fmtUptime((Number(h.uptimeSec) || 0) + Math.floor((Date.now() - (state.healthAt || Date.now())) / 1000))
-        : '-';
-      const cells = [
-        [tr('曲库 / 播客 / 电台', 'Lib / Pod / Radio'), h ? (libCnt + ' / ' + (h.podcastCount || 0) + ' / ' + (h.radioCount || 0)) : '-'],
-        [tr('收藏 / 歌单 / 历史', 'Fav / List / Hist'), builtinPlaylistItems('fav').length + ' / ' + state.playlists.filter((p) => !isBuiltinPlaylist(p.id)).length + ' / ' + state.history.length],
-        [tr('运行时长', 'Uptime'), uptimeVal],
-      ];
-      grid.innerHTML = cells.map(([k, v]) => '<div class="stat-cell"><div class="stat-k">' + k + '</div><div class="stat-v">' + htmlText(v) + '</div></div>').join('');
-    }
     const renderApiItems = (items) => items.map((ep) => {
       const method = ep.method || 'GET';
       const label = ep.nameEn ? tr(ep.name, ep.nameEn) : ep.name;
@@ -7059,11 +7167,18 @@
     if (info) {
       const ver = (h && h.version) ? h.version : '—';
       const bt = (h && h.buildTime && h.buildTime !== 'dev') ? h.buildTime : '—';
+      const libCnt = Math.max(libraryCount, localView ? localView.total : 0);
+      const uptimeVal = h && Number.isFinite(Number(h.uptimeSec))
+        ? fmtUptime((Number(h.uptimeSec) || 0) + Math.floor((Date.now() - (state.healthAt || Date.now())) / 1000))
+        : '—';
       info.innerHTML =
         '<div class="about-kv"><span>' + tr('程序版本', 'Version') + '</span><b>' + htmlText(ver) + '</b></div>' +
         '<div class="about-kv"><span>' + tr('构建时间', 'Build Time') + '</span><b>' + htmlText(bt) + '</b></div>' +
         '<div class="about-kv"><span>' + tr('产品主页', 'Homepage') + '</span><a href="https://muziko.me" target="_blank" rel="noopener noreferrer">muziko.me ↗</a></div>' +
-        '<div class="about-kv"><span>' + tr('代码仓库', 'Code') + '</span><a href="https://github.com/Yonsm/Muziko" target="_blank" rel="noopener noreferrer">github.com/Yonsm/Muziko ↗</a></div>';
+        '<div class="about-kv"><span>' + tr('代码仓库', 'Code') + '</span><a href="https://github.com/Yonsm/Muziko" target="_blank" rel="noopener noreferrer">github.com/Yonsm/Muziko ↗</a></div>' +
+        '<div class="about-kv"><span>' + tr('曲库 / 播客 / 电台', 'Lib / Pod / Radio') + '</span><b>' + htmlText(h ? (libCnt + ' / ' + (h.podcastCount || 0) + ' / ' + (h.radioCount || 0)) : '—') + '</b></div>' +
+        '<div class="about-kv"><span>' + tr('收藏 / 歌单 / 历史', 'Fav / List / Hist') + '</span><b>' + htmlText(builtinPlaylistItems('fav').length + ' / ' + state.playlists.filter((p) => !isBuiltinPlaylist(p.id)).length + ' / ' + state.history.length) + '</b></div>' +
+        '<div class="about-kv"><span>' + tr('运行时长', 'Uptime') + '</span><b>' + htmlText(uptimeVal) + '</b></div>';
     }
   }
   const setCoreApiView = (on) => {
@@ -7075,11 +7190,14 @@
     vis('aboutMainView', on ? 'none' : 'contents'); vis('aboutApiView', on ? 'contents' : 'none');
     document.querySelector('#coreModal .about-scroll').scrollTop = 0;
   };
-  $('aboutCoreAddr').onclick = () => setCoreApiView(true);
-  $('aboutCoreAddr').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCoreApiView(true); } };
+  if ($('btnViewApi')) $('btnViewApi').onclick = () => setCoreApiView(true);
+  if ($('aboutCoreAddr')) {
+    $('aboutCoreAddr').onclick = () => copyText(location.origin + apiBase);
+    $('aboutCoreAddr').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); copyText(location.origin + apiBase); } };
+  }
   $('btnCoreBack').onclick = () => { if ($('aboutApiView').style.display !== 'none') setCoreApiView(false); else closeOverlay($('coreModal')); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('coreModal').classList.contains('open') && $('aboutApiView').style.display !== 'none') { setCoreApiView(false); e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-  const openCoreModal = () => { setCoreApiView(false); if ($('settingSourcesRow')) $('settingSourcesRow').style.display = state.readOnly ? 'none' : ''; openOverlay($('coreModal'), $('btnCoreBack')); renderCoreModal(); };
+  const openCoreModal = () => { setCoreApiView(false); openOverlay($('coreModal'), $('btnCoreBack')); renderCoreModal(); };
   let srcCache = null, srcEditMode = false, srcBusy = false, srcTextLoaded = false;
   const setSrcBusy = (on) => { srcBusy = on; $('btnSrcSave').disabled = on || !srcCache; $('btnSrcCopy').disabled = on || !srcCache; };
   const renderSrcModal = () => {
@@ -7100,7 +7218,7 @@
   };
   const runSrcRpc = (args, close) => { setSrcBusy(true); return rpc('sources', Object.assign({ lang: IS_ZH ? 'zh' : 'en' }, args)).then((d) => { srcCache = d; srcTextLoaded = false; if (close) closeOverlay($('srcModal')); if (d.health) applySourcesReload(d.health); if (!close) renderSrcModal(); }).catch((e) => showToast(e.message, true)).finally(() => setSrcBusy(false)); };
   const openSrcModal = (edit) => { srcCache = null; srcTextLoaded = false; srcEditMode = !!edit; setSrcBusy(true); openOverlay($('srcModal')); void runSrcRpc({}); };
-  $('btnManageSources').onclick = () => openSrcModal(false); $('btnEditSources').onclick = () => openSrcModal(true);
+  $('btnManageSources').onclick = () => openSrcModal(false);
   $('btnSrcSwitch').onclick = () => { srcEditMode = !srcEditMode; renderSrcModal(); };
   $('btnSrcCopy').onclick = () => srcCache && copyText(srcCache.tianshu || '{}');
   $('btnSrcSave').onclick = () => !srcBusy && srcCache && void runSrcRpc(srcEditMode ? { raw: ($('srcText').value || '').trim() || '{}' } : { off: (srcCache.rows || []).filter((r) => !r.on).map((r) => r.id).join(',') }, true);
