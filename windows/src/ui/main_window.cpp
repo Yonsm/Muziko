@@ -282,7 +282,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: {
       float scale = 96.0f / d2d_.dpi();
       float mx = GET_X_LPARAM(lp) * scale, my = GET_Y_LPARAM(lp) * scale;
-      if (!toast_msg_.empty() && toast_until_ms_ == 0 && my < 64.0f) { toast_msg_.clear(); invalidate(false); return 0; }
+      if (!toast_msg_.empty() && toast_until_ms_ == 0 && !exporting_ && mx >= toast_rc_.left && mx <= toast_rc_.right && my >= toast_rc_.top && my <= toast_rc_.bottom) { toast_msg_.clear(); invalidate(false); return 0; }
       on_lbutton_down(mx, my);
       return 0;
     }
@@ -1104,7 +1104,7 @@ void MainWindow::on_paint() {
   }
   {
     D2D1_RECT_F m_rc{w - 54.0f, 9.0f, w - 18.0f, 45.0f};
-    brush->SetColor(D2D1::ColorF(theme_.text_primary.r, theme_.text_primary.g, theme_.text_primary.b, theme_.is_dark ? 0.06f : 0.05f));
+    brush->SetColor(D2D1::ColorF(theme_.text_primary.r, theme_.text_primary.g, theme_.text_primary.b, theme_.is_dark ? 0.035f : 0.028f));
     dc->FillRoundedRectangle(D2D1::RoundedRect(m_rc, 18.0f, 18.0f), brush);
     brush->SetColor(theme_.text_secondary);
     float mx1 = m_rc.left + 10.0f, mx2 = m_rc.right - 10.0f;
@@ -1285,10 +1285,12 @@ void MainWindow::on_paint() {
   dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_);
 
   // Toast 提示条（顶栏正中，与顶栏 36px 按钮齐平，按文案自适应宽度）
+  toast_rc_ = {};
   if (!toast_msg_.empty()) {
-    std::wstring wt = utf8_to_wide(toast_msg_);
+    std::wstring wt = utf8_to_wide((toast_until_ms_ == 0 && !exporting_) ? (toast_msg_ + "  ×") : toast_msg_);
     float tw = std::clamp(static_cast<float>(wt.size()) * 14.0f + 44.0f, 120.0f, std::min(520.0f, w - 40.0f));
     D2D1_RECT_F trc{w * 0.5f - tw * 0.5f, 9.0f, w * 0.5f + tw * 0.5f, 45.0f};
+    toast_rc_ = trc;
     brush->SetColor(toast_err_ ? theme_.danger : theme_.text_primary);
     dc->FillRoundedRectangle(D2D1::RoundedRect(trc, 18.0f, 18.0f), brush);
     brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f));

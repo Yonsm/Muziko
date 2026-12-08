@@ -239,6 +239,7 @@ class MainWindow {
   std::string toast_msg_;
   bool toast_err_ = false;
   int64_t toast_until_ms_ = 0;
+  D2D1_RECT_F toast_rc_{};
   bool tray_added_ = false;
   bool really_quit_ = false;
   bool exporting_ = false;
