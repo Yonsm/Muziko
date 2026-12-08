@@ -411,22 +411,13 @@ class UserStore private constructor(private val appContext: Context) {
         return setPref("sort", v) { sort = v }
     }
 
-    fun exportBackupJson(): String = synchronized(lock) {
-        ensureSyncedLocked()
-        if (EmbeddedCore.isRunning) EmbeddedCore.invoke("store_export").optString("json", "{}") else "{}"
-    }
-
-    fun importBackupJson(raw: String): Result<String> = runCatching {
-        val summary = synchronized(lock) {
-            val res = EmbeddedCore.invoke("store_import", JSONObject().put("json", raw))
-            res.optJSONObject("root")?.let { applyRootLocked(it); syncedFromCore = true }
-            val st = res.optJSONObject("stats")
-            val pCount = st?.optInt("playlists") ?: 0
-            val hCount = st?.optInt("history") ?: 0
-            tr("已导入 $pCount 个歌单、$hCount 条历史", "Imported $pCount playlists, $hCount history")
+    fun reloadFromCore() {
+        synchronized(lock) {
+            if (EmbeddedCore.isRunning) {
+                runCatching { applyRootLocked(EmbeddedCore.invoke("store_get")); syncedFromCore = true }
+            }
         }
         notifyListeners()
-        summary
     }
 
     fun clearAllData(): Result<Unit> = runCatching {

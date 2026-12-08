@@ -1269,7 +1269,13 @@ class PlayerActivity : Activity() {
     }
 
     private fun applyRemoteServer(url: String, onDone: ((String?) -> Unit)? = null) {
-        val trimmed = url
+        val trimmed = url.trim()
+        fun norm(s: String): String {
+            val t = s.trim().trimEnd('/')
+            return if (t.isEmpty()) "" else (if (t.contains("://")) t else "http://$t").lowercase()
+        }
+        val cur = if (features.isRemote) norm(features.remoteUrl) else ""
+        if (norm(trimmed) == cur) { onDone?.invoke(null); return }
         beginBootConnect()
         runIo {
             try {
@@ -2429,9 +2435,6 @@ class PlayerActivity : Activity() {
             }
         }
         if (entries.isNotEmpty()) entries.add(DropEntry("", isDivider = true))
-        if (features.sourceMeta.any { it.supportsVip }) {
-            entries.add(DropEntry(tr("平台账号", "Accounts"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() })
-        }
         entries.add(DropEntry(tr("偏好设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) { showAboutDialog() })
         showDropdownPopup(anchor, entries, alignRight = true)
     }
@@ -3367,41 +3370,28 @@ class PlayerActivity : Activity() {
             bottomPadDp = 10
         ) { dialogRef?.dismiss() })
 
-        fun settingPill(label: String, destructive: Boolean = false, active: Boolean = false, dot: Boolean = false, onClick: () -> Unit): TextView = TextView(this).apply {
-            text = label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; minHeight = dp(34); isFocusable = true
-            setTextColor(if (destructive) th.danger else if (active) th.accent else if (dot) th.text2 else th.text)
+        fun settingPill(label: String, destructive: Boolean = false, active: Boolean = false, dot: Boolean = false, icon: MuzikoIcons.Kind? = null, enabled: Boolean = true, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; minHeight = dp(34); isFocusable = enabled; isEnabled = enabled; alpha = if (enabled) 1f else 0.38f
+            val fg = if (destructive) th.danger else if (active) th.accent else if (dot) th.text2 else th.text
+            setTextColor(fg)
             background = if (active) focusableBorderBg(th.accentSoft, alphaColor(th.accent, 0.32f), dp(999), th.accent) else focusableBorderBg(th.card, th.line, dp(999), th.accent)
-            if (dot) { compoundDrawablePadding = dp(5); setCompoundDrawables(roundRect(if (active) th.accent else alphaColor(th.text3, 0.55f), dp(3)).apply { setBounds(0, 0, dp(6), dp(6)) }, null, null, null) }
-            setPadding(dp(12), 0, dp(12), 0); setOnClickListener { onClick() }
+            if (dot) {
+                compoundDrawablePadding = dp(5)
+                setCompoundDrawables(roundRect(if (active) th.accent else alphaColor(th.text3, 0.55f), dp(3)).apply { setBounds(0, 0, dp(6), dp(6)) }, null, null, null)
+            } else if (icon != null) {
+                compoundDrawablePadding = dp(5)
+                val sz = dp(13)
+                setCompoundDrawables(MuzikoIcons.drawable(icon, fg, sz).apply { setBounds(0, 0, sz, sz) }, null, null, null)
+            }
+            setPadding(dp(12), 0, dp(12), 0)
+            if (enabled) setOnClickListener { onClick() }
         }
-        fun settingRow(vararg items: Triple<String, Boolean, () -> Unit>) = LinearLayout(this).apply {
+        fun settingBtnRow(vararg views: View) = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            items.forEachIndexed { i, (l, d, fn) -> addView(settingPill(l, destructive = d, onClick = fn), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (i > 0) leftMargin = dp(6) }) }
+            views.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (i > 0) leftMargin = dp(6) }) }
         }
 
-        // Section 1: 应用信息（顺序与命名完全对标 macOS / Web）
-        card.addView(TextView(this).apply {
-            text = tr("应用信息", "App Info")
-            textSize = 12.5f
-            typeface = MUZIKO_MEDIUM_TYPEFACE
-            setTextColor(th.text3)
-            setPadding(0, 0, 0, dp(6))
-        })
-        val infoCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardBorderBg(th.bg, th.line, dp(16))
-            setPadding(dp(14), dp(3), dp(14), dp(3))
-        }
-        val versionStr = features.version.ifEmpty { "—" }
-        val buildStr = if (features.buildTime.isNotEmpty() && features.buildTime != "dev") features.buildTime else "—"
-
-        infoCard.addView(aboutInfoRow(tr("程序版本", "Version"), versionStr, th, first = true, mono = true))
-        infoCard.addView(aboutInfoRow(tr("构建时间", "Build Time"), buildStr, th, mono = true))
-        infoCard.addView(aboutInfoRow(tr("产品主页", "Homepage"), "muziko.me ↗", th, mono = true, linkUrl = "https://muziko.me"))
-        infoCard.addView(aboutInfoRow(tr("代码仓库", "Code"), "github.com/Yonsm/Muziko ↗", th, mono = true, linkUrl = "https://github.com/Yonsm/Muziko"))
-        card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
-
-        // Section 2: 应用设置（界面主题、用户数据、核心服务与远程代理开关，对齐 macOS SettingsView）
+        // Section 1: 应用设置（顺序与命名统一对标 Web / Apple）
         card.addView(TextView(this).apply {
             text = tr("应用设置", "Settings")
             textSize = 12.5f
@@ -3466,9 +3456,6 @@ class PlayerActivity : Activity() {
                 }
             }
         })
-        settingsCard.addView(aboutCustomRow(tr("用户数据", "User Data"), th) {
-            settingRow(Triple(tr("清除", "Clear"), true) { confirmAndClearPersonalData() }, Triple(tr("导入", "Import"), false) { confirmAndStartImportBackup() }, Triple(tr("导出", "Export"), false) { startExportBackup() })
-        })
         settingsCard.addView(aboutCustomRow(tr("播放音质", "Quality"), th) {
             val qSeg = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -3493,8 +3480,26 @@ class PlayerActivity : Activity() {
             refreshQ(playerService?.engine?.audioQuality ?: AudioQuality.HIGH)
             qSeg
         })
-        if (!features.readOnly) settingsCard.addView(aboutCustomRow(tr("动态音源", "Sources"), th) {
-            settingRow(Triple(tr("开关", "Switches"), false) { showSourcesDialog(false) }, Triple(tr("编辑", "Edit"), false) { showSourcesDialog(true) })
+        val ro = features.readOnly
+        settingsCard.addView(aboutCustomRow(tr("动态音源", "Sources"), th) {
+            settingBtnRow(
+                settingPill(tr("管理", "Manage"), icon = MuzikoIcons.Kind.SETTINGS, enabled = !ro) { showSourcesDialog(false) },
+                settingPill(tr("迁移", "Transfer"), icon = MuzikoIcons.Kind.QR, enabled = !ro) { showTransferDialog("sources") }
+            )
+        })
+        if (features.sourceMeta.any { it.supportsVip }) {
+            settingsCard.addView(aboutCustomRow(tr("平台账号", "Accounts"), th) {
+                settingBtnRow(
+                    settingPill(if (ro) tr("查看", "View") else tr("管理", "Manage"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() },
+                    settingPill(tr("迁移", "Transfer"), icon = MuzikoIcons.Kind.QR, enabled = !ro) { showTransferDialog("vip") }
+                )
+            })
+        }
+        settingsCard.addView(aboutCustomRow(tr("用户数据", "User Data"), th) {
+            settingBtnRow(
+                settingPill(tr("清除", "Clear"), destructive = true, icon = MuzikoIcons.Kind.TRASH) { confirmAndClearPersonalData() },
+                settingPill(tr("迁移", "Transfer"), icon = MuzikoIcons.Kind.QR) { showTransferDialog("user") }
+            )
         })
         fun miniBadge(text: String, fg: Int, bg: android.graphics.drawable.Drawable) = TextView(this).apply {
             this.text = text; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(fg)
@@ -3512,19 +3517,19 @@ class PlayerActivity : Activity() {
                 } else {
                     val webUrl = features.remoteUrl
                     addView(TextView(this@PlayerActivity).apply {
-                        text = when { webUrl.isNotEmpty() -> "${features.remoteUrl} ↗"; features.remoteUrl.isNotEmpty() -> features.remoteUrl; else -> tr("远程服务", "Remote") }
+                        text = webUrl.ifEmpty { tr("远程服务", "Remote") }
                         textSize = 12f; typeface = Typeface.MONOSPACE
                         setTextColor(if (webUrl.isNotEmpty()) th.accent else th.text); gravity = Gravity.END or Gravity.CENTER_VERTICAL
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
-                        if (webUrl.isNotEmpty()) { isFocusable = true; background = focusableBg(Color.TRANSPARENT, dp(6), th.accent); setOnClickListener { openExternalUrl(webUrl) } }
+                        if (webUrl.isNotEmpty()) { isFocusable = true; background = focusableBg(Color.TRANSPARENT, dp(6), th.accent); setOnClickListener { copyToClipboard(webUrl) } }
                     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
                     if (features.remoteError.isNotEmpty()) {
                         addView(miniBadge(tr("未连接", "Offline"), th.danger, roundRect(alphaColor(th.danger, 0.12f), dp(11))), gap())
-                    } else if (features.readOnly) {
+                    } else if (ro) {
                         addView(miniBadge(tr("只读", "Read-only"), th.text2, cardBorderBg(th.card, th.line, dp(11))), gap())
                     }
                 }
-                addView(settingPill(tr("切换", "Switch")) { showRemoteServerDialog() })
+                addView(settingPill(tr("切换", "Switch"), icon = MuzikoIcons.Kind.SETTINGS) { showRemoteServerDialog() })
             }
         })
         if (!features.isRemote) {
@@ -3538,7 +3543,7 @@ class PlayerActivity : Activity() {
                         textSize = 12f; typeface = MUZIKO_MEDIUM_TYPEFACE; setTextColor(th.text)
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE; gravity = Gravity.END
                     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
-                    addView(settingPill(tr("切换", "Switch")) {
+                    addView(settingPill(tr("切换", "Switch"), icon = MuzikoIcons.Kind.FOLDER) {
                         openMusicDirPicker()
                     })
                 }
@@ -3557,55 +3562,34 @@ class PlayerActivity : Activity() {
         }
         card.addView(settingsCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
-        // Section 3: 服务信息（窄屏 2+1 布局，宽屏单行 3 卡片，运行时长每 1 分钟刷新）
+        // Section 2: 应用信息（合并原服务信息 3 项指标）
         card.addView(TextView(this).apply {
-            text = tr("服务信息", "Service Info")
+            text = tr("应用信息", "App Info")
             textSize = 12.5f
             typeface = MUZIKO_MEDIUM_TYPEFACE
             setTextColor(th.text3)
             setPadding(0, 0, 0, dp(6))
         })
-        fun statCard(title: String, initialValue: String): Pair<LinearLayout, TextView> {
-            val valTv = TextView(this).apply {
-                text = initialValue
-                textSize = if (isCompactDialog) 11.5f else 13f
-                typeface = MUZIKO_MEDIUM_TYPEFACE
-                setTextColor(th.text)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }
-            val padH = dp(if (isCompactDialog) 7 else 10)
-            val padV = dp(8)
-            val cell = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = cardBorderBg(th.bg, th.line, dp(if (isCompactDialog) 12 else 14))
-                setPadding(padH, padV, padH, padV)
-                addView(TextView(this@PlayerActivity).apply {
-                    text = title
-                    textSize = if (isCompactDialog) 9.5f else 10.5f
-                    setTextColor(th.text3)
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                })
-                addView(valTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
-            }
-            return cell to valTv
+        val infoCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBorderBg(th.bg, th.line, dp(16))
+            setPadding(dp(14), dp(3), dp(14), dp(3))
         }
+        val versionStr = features.version.ifEmpty { "—" }
+        val buildStr = if (features.buildTime.isNotEmpty() && features.buildTime != "dev") features.buildTime else "—"
         val localNum = maxOf(localTotal, features.libraryCount)
         val podNum = maxOf(podcastFeeds.size, features.podcastCount)
         val radioNum = maxOf(radios.size, features.radioCount)
-        val (c1, _) = statCard(tr("曲库 / 播客 / 电台", "Lib / Pod / Radio"), "$localNum / $podNum / $radioNum")
-        val (c2, _) = statCard(tr("收藏 / 歌单 / 历史", "Fav / List / Hist"), "${favorites.size} / ${playlists.count { !UserStore.isBuiltinPlaylist(it.id) }} / ${history.size}")
         val uptimeSec = if (features.isRemote) features.uptimeSec.toLong() else (System.currentTimeMillis() - launchedAtMs) / 1000L
-        val (c3, _) = statCard(tr("运行时长", "Uptime"), formatUptime(uptimeSec))
-        val statGap = dp(if (isCompactDialog) 6 else 8)
-        val statsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(c1, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = statGap })
-            addView(c2, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = statGap })
-            addView(c3, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        card.addView(statsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        infoCard.addView(aboutInfoRow(tr("程序版本", "Version"), versionStr, th, first = true, mono = true))
+        infoCard.addView(aboutInfoRow(tr("构建时间", "Build Time"), buildStr, th, mono = true))
+        infoCard.addView(aboutInfoRow(tr("产品主页", "Homepage"), "muziko.me ↗", th, mono = true, linkUrl = "https://muziko.me"))
+        infoCard.addView(aboutInfoRow(tr("代码仓库", "Code"), "github.com/Yonsm/Muziko ↗", th, mono = true, linkUrl = "https://github.com/Yonsm/Muziko"))
+        infoCard.addView(aboutInfoRow(tr("曲库 / 播客 / 电台", "Lib / Pod / Radio"), "$localNum / $podNum / $radioNum", th, mono = true))
+        infoCard.addView(aboutInfoRow(tr("收藏 / 歌单 / 历史", "Fav / List / Hist"), "${favorites.size} / ${playlists.count { !UserStore.isBuiltinPlaylist(it.id) }} / ${history.size}", th, mono = true))
+        infoCard.addView(aboutInfoRow(tr("运行时长", "Uptime"), formatUptime(uptimeSec), th, mono = true))
+        card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
@@ -3778,9 +3762,9 @@ class PlayerActivity : Activity() {
     private fun vipAuthTabs(meta: SourceMeta?, name: String, active: String): View? {
         val m = meta ?: return null
         val tabs = ArrayList<Triple<String, String, () -> Unit>>(3)
-        tabs.add(Triple("manual", tr("凭据", "Cookie")) { if (active != "manual") showVipEditorDialog(m.id, name) })
+        if (m.supportsQr) tabs.add(Triple("qr", tr("扫码", "Scan")) { if (active != "qr") showQrLoginDialog(m, name) })
         if (m.supportsWebLogin) tabs.add(Triple("web", tr("登录", "Web")) { if (active != "web") showWebLoginDialog(m, name) })
-        if (m.supportsQr) tabs.add(Triple("qr", tr("扫码", "QR")) { if (active != "qr") showQrLoginDialog(m, name) })
+        tabs.add(Triple("manual", tr("凭据", "Cookie")) { if (active != "manual") showVipEditorDialog(m.id, name) })
         if (tabs.size <= 1) return null
         val th = currentTheme
         return LinearLayout(this).apply {
@@ -3912,7 +3896,7 @@ class PlayerActivity : Activity() {
                         if (actions.childCount > 0) leftMargin = pillGap
                     })
                 }
-                addVipPill(if (logged) tr("管理", "Manage") else tr("登录", "Sign in")) {
+                addVipPill(if (logged) tr("更新", "Update") else tr("登录", "Sign in")) {
                     showVipEditorDialog(pf, pfName)
                 }
                 if (logged) {
@@ -3961,32 +3945,14 @@ class PlayerActivity : Activity() {
         card.addView(dialogHeader(name, th, centerView = vipAuthTabs(meta, name, "qr"), onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         card.addView(TextView(this).apply {
-            text = tr("请使用另一台手机的 $name 相关 App 扫码登录", "Scan with the $name app on another phone")
+            text = tr("请使用其他设备的 $name 相关 App 扫码登录", "Scan with the $name app on another device")
             textSize = 12.5f
             setTextColor(th.text2)
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
-        val qrBox = object : FrameLayout(this) {
-            override fun onMeasure(wSpec: Int, hSpec: Int) {
-                val aw = MeasureSpec.getSize(wSpec)
-                val ah = MeasureSpec.getSize(hSpec)
-                val side = (if (MeasureSpec.getMode(hSpec) == MeasureSpec.UNSPECIFIED) aw else minOf(aw, ah)).coerceAtMost(dp(256))
-                val exact = MeasureSpec.makeMeasureSpec(side, MeasureSpec.EXACTLY)
-                super.onMeasure(exact, exact)
-            }
-        }.apply {
-            background = cardBorderBg(Color.WHITE, th.line, dp(16))
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-        }
-        val qrIv = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            alpha = 0f
-        }
-        qrBox.addView(qrIv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val qrStage = FrameLayout(this).apply {
-            addView(qrBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
-        }
+        var startQrRef: (() -> Unit)? = null
+        val (qrStage, qrIv) = makeQrStage(th) { startQrRef?.invoke() }
         card.addView(qrStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
 
         val statusTv = TextView(this).apply {
@@ -4002,9 +3968,9 @@ class PlayerActivity : Activity() {
             val myGen = ++gen
             sessionId = ""
             polling = false
-            if (qrIv.drawable != null) qrIv.alpha = 0.35f
+            val isRefresh = qrIv.drawable != null
             statusTv.setTextColor(th.text2); statusTv.setTypeface(null, Typeface.NORMAL); statusTv.background = null; statusTv.setPadding(0, 0, 0, 0)
-            statusTv.text = tr("正在获取二维码...", "Loading QR code...")
+            if (!isRefresh) statusTv.text = tr("正在获取二维码...", "Loading QR code...")
             runIo {
                 try {
                     val res = client.startVipQr(meta.id)
@@ -4013,6 +3979,7 @@ class PlayerActivity : Activity() {
                         if (!alive || gen != myGen || !isUiAlive()) return@post
                         sessionId = res.id
                         if (bmp != null) { qrIv.setImageBitmap(bmp); qrIv.alpha = 1f }
+                        if (isRefresh) toast(tr("二维码已刷新", "QR refreshed"))
                         statusTv.text = tr("等待扫码…", "Waiting for scan…")
                         val task = object : Runnable {
                             override fun run() {
@@ -4027,8 +3994,8 @@ class PlayerActivity : Activity() {
                                                 polling = false
                                                 if (!alive || gen != myGen || sessionId != sid) return@post
                                                 when (pr.status) {
-                                                    "scanned" -> statusTv.text = tr("已扫码，请在手机上确认登录", "Scanned — confirm on your phone")
-                                                    "expired" -> { sessionId = ""; statusTv.text = tr("二维码已过期，请点击刷新二维码", "QR code expired — tap Refresh QR") }
+                                                    "scanned" -> statusTv.text = tr("已扫码，请在其他设备上确认登录", "Scanned — confirm on your device")
+                                                    "expired" -> { sessionId = ""; statusTv.text = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh") }
                                                     "failed" -> {
                                                         sessionId = ""
                                                         statusTv.setTextColor(th.danger); statusTv.setTypeface(null, Typeface.BOLD)
@@ -4063,11 +4030,7 @@ class PlayerActivity : Activity() {
                 }
             }
         }
-
-        val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        foot.addView(dialogActionPill(tr("刷新二维码", "Refresh QR"), th.text, focusableBorderBg(th.bg, th.line, dp(18), th.accent), 14) { startQr() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
-        card.addView(foot)
+        startQrRef = ::startQr
 
         showVipSubDialog(card) {
             alive = false
@@ -5812,51 +5775,206 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun startExportBackup() {
-        val launch = {
-            val filename = "muziko.json"
-            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/json"
-                putExtra(Intent.EXTRA_TITLE, filename)
+    private fun makeQrStage(th: MuzikoTheme, onRefresh: () -> Unit): Pair<FrameLayout, ImageView> {
+        val qrIv = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; alpha = 0f }
+        val qrBox = FrameLayout(this).apply {
+            background = cardBorderBg(Color.WHITE, th.line, dp(16))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            isFocusable = true
+            contentDescription = tr("点击刷新二维码", "Tap to refresh QR")
+            setOnClickListener { onRefresh() }
+            addView(qrIv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        val stage = FrameLayout(this).apply {
+            val side = minOf(dp(256), (resources.displayMetrics.widthPixels * 0.68f).toInt())
+            addView(qrBox, FrameLayout.LayoutParams(side, side, Gravity.CENTER))
+        }
+        return stage to qrIv
+    }
+
+    private fun applyTransferImported(kind: String, health: ServerFeatures?, newVips: List<VIPStatus>?) {
+        when (kind) {
+            "user" -> {
+                userStore.reloadFromCore()
+                applyImportedState()
+                toast(tr("已导入用户数据", "User data imported"))
             }
-            try {
-                @Suppress("DEPRECATION")
-                startActivityForResult(intent, REQ_EXPORT_BACKUP)
-            } catch (_: Throwable) {
-                runIo {
-                    try {
-                        val dir = getExternalFilesDir(null) ?: filesDir
-                        val outFile = java.io.File(dir, filename)
-                        outFile.writeText(userStore.exportBackupJson(), Charsets.UTF_8)
-                        main.post { toast(tr("已导出到：${outFile.absolutePath}", "Exported to: ${outFile.absolutePath}")) }
-                    } catch (e: Throwable) {
-                        main.post { toast(tr("导出失败：${e.message}", "Export failed: ${e.message}"), isError = true) }
+            "vip" -> {
+                applyVips(newVips ?: vips, refreshOnline = true)
+                toast(tr("已导入平台账号", "Platform accounts imported"))
+                if (vipDialog?.isShowing == true) showVipDialog()
+            }
+            "sources" -> {
+                if (health != null) applySourcesReload(health, newVips ?: vips)
+                toast(tr("已更新动态音源", "Dynamic sources updated"))
+            }
+        }
+    }
+
+    private fun showTransferDialog(kind: String, defaultTab: String = "qr") {
+        val th = currentTheme
+        val kindLabel = when (kind) {
+            "vip" -> tr("平台账号", "Platform Accounts")
+            "sources" -> tr("动态音源", "Dynamic Sources")
+            else -> tr("用户数据", "User Data")
+        }
+        val pollHandler = Handler(Looper.getMainLooper())
+        var alive = true
+        var tab = defaultTab
+        var gen = 0
+        var sessionId = ""
+        var polling = false
+        var localUrl = ""
+        var dlgRef: MuzikoCardDialog? = null
+
+        fun stopSession() {
+            gen++
+            pollHandler.removeCallbacksAndMessages(null)
+            polling = false
+            val sid = sessionId; sessionId = ""
+            if (sid.isNotEmpty()) runIo { client.transferStop(sid) }
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = sheetCardBg(th)
+            setPadding(dp(20), dp(16), dp(20), dp(18))
+        }
+        val qrPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val textPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val segBtns = ArrayList<Pair<String, TextView>>()
+        var startQrRef: (() -> Unit)? = null
+
+        fun syncTab(next: String) {
+            tab = next
+            for ((k, tv) in segBtns) {
+                val on = k == tab
+                tv.setTextColor(if (on) th.text else th.text2)
+                tv.background = focusableBg(if (on) th.card else Color.TRANSPARENT, dp(999), th.accent)
+            }
+            qrPanel.visibility = if (tab == "qr") View.VISIBLE else View.GONE
+            textPanel.visibility = if (tab == "text") View.VISIBLE else View.GONE
+            if (tab == "qr") startQrRef?.invoke() else stopSession()
+        }
+        val seg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = roundRect(th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
+            for ((k, lbl) in listOf("qr" to tr("扫码", "Scan"), "text" to tr("天书", "Tianshu"))) {
+                val tv = TextView(this@PlayerActivity).apply {
+                    text = lbl; textSize = 14f; gravity = Gravity.CENTER; isFocusable = true; typeface = MUZIKO_MEDIUM_TYPEFACE
+                    setPadding(dp(16), 0, dp(16), 0); setOnClickListener { if (tab != k) syncTab(k) }
+                }
+                segBtns.add(k to tv)
+                addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)))
+            }
+        }
+        card.addView(dialogHeader(kindLabel, th, centerView = seg, bottomPadDp = 12) { dlgRef?.dismiss() })
+
+        val (qrStage, qrIv) = makeQrStage(th) { startQrRef?.invoke() }
+        val statusTv = TextView(this).apply { textSize = 12.5f; setTextColor(th.text2); gravity = Gravity.CENTER }
+        val openBtn = dialogActionPill(tr("浏览器打开", "Open in Browser"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
+            if (localUrl.isNotEmpty()) openExternalUrl(localUrl)
+        }.apply { visibility = View.GONE }
+        qrPanel.addView(qrStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
+        qrPanel.addView(statusTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14) })
+        qrPanel.addView(openBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+
+        fun startQr() {
+            stopSession()
+            val myGen = ++gen
+            val isRefresh = qrIv.drawable != null
+            statusTv.setTextColor(th.text2)
+            if (!isRefresh) { statusTv.text = tr("正在准备局域网传输…", "Starting local transfer…"); openBtn.visibility = View.GONE }
+            runIo {
+                try {
+                    val res = client.transferStart(kind)
+                    val bmp = if (res.qrBytes.isNotEmpty()) android.graphics.BitmapFactory.decodeByteArray(res.qrBytes, 0, res.qrBytes.size) else null
+                    main.post {
+                        if (!alive || gen != myGen || !isUiAlive()) return@post
+                        sessionId = res.id; localUrl = res.localUrl
+                        qrStage.visibility = if (res.hasLan && bmp != null) View.VISIBLE else View.GONE
+                        if (bmp != null) { qrIv.setImageBitmap(bmp); qrIv.alpha = 1f }
+                        openBtn.visibility = if (localUrl.isNotEmpty()) View.VISIBLE else View.GONE
+                        if (isRefresh) toast(tr("二维码已刷新", "QR refreshed"))
+                        statusTv.text = if (res.hasLan) tr("扫码迁移「$kindLabel」", "Scan to transfer $kindLabel") else tr("未检测到局域网，可点击下方浏览器打开", "No LAN detected — open in browser below")
+                        val task = object : Runnable {
+                            override fun run() {
+                                if (!alive || gen != myGen || sessionId.isEmpty() || !isUiAlive()) return
+                                if (!polling) {
+                                    polling = true
+                                    val sid = sessionId
+                                    runIo {
+                                        try {
+                                            val pr = client.transferPoll(sid)
+                                            main.post {
+                                                polling = false
+                                                if (!alive || gen != myGen || sessionId != sid) return@post
+                                                if (pr.received) {
+                                                    stopSession()
+                                                    dlgRef?.dismiss()
+                                                    applyTransferImported(pr.kind.ifEmpty { kind }, pr.health, pr.vips)
+                                                } else if (pr.status == "expired") {
+                                                    sessionId = ""
+                                                    statusTv.text = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh")
+                                                }
+                                            }
+                                        } catch (_: Throwable) { main.post { polling = false } }
+                                    }
+                                }
+                                if (alive && gen == myGen && sessionId.isNotEmpty()) pollHandler.postDelayed(this, 1500L)
+                            }
+                        }
+                        pollHandler.postDelayed(task, 1500L)
                     }
+                } catch (e: Throwable) {
+                    main.post { if (alive && gen == myGen) { statusTv.setTextColor(th.danger); statusTv.text = e.message ?: tr("启动迁移失败", "Failed to start transfer") } }
                 }
             }
         }
-        if (!features.readOnly && vips.any { it.loggedIn }) {
-            showConfirmDialog(tr("导出数据", "Export Data"), tr("备份将包含收藏、歌单、历史、设置与会员登录凭据（含登录凭据，请勿分享给他人），继续？", "Export includes VIP login credentials (do not share). Continue?"), tr("导出", "Export")) { launch() }
-        } else launch()
-    }
+        startQrRef = ::startQr
 
-    private fun confirmAndStartImportBackup() = showConfirmDialog(
-        tr("导入数据", "Import Data"),
-        tr("导入 muziko.json 将覆盖本机当前的收藏、历史、歌单、进度、播放队列、订阅与设置，并导入其中的会员登录凭据（如有）。是否继续？", "Importing muziko.json will overwrite local data and import VIP login credentials if present. Continue?"),
-        tr("选择文件", "Choose File")
-    ) {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain"))
+        val textHint = when (kind) {
+            "vip" -> tr("复制平台账号天书到其他设备，或在下方粘贴天书 / JSON 导入（含登录凭据，请勿泄露）", "Copy account Tianshu to another device, or paste below (contains credentials)")
+            "sources" -> tr("复制动态音源天书到其他设备，或在下方粘贴天书 / JSON / 链接导入", "Copy sources Tianshu to another device, or paste Tianshu / JSON / URL below")
+            else -> tr("复制用户数据天书到其他设备，或在下方粘贴天书 / JSON 导入", "Copy user data Tianshu to another device, or paste below")
         }
-        try {
-            @Suppress("DEPRECATION")
-            startActivityForResult(intent, REQ_IMPORT_BACKUP)
-        } catch (_: Throwable) {
-            toast(tr("当前设备不支持系统文件选择器", "System file picker is not available"), isError = true)
+        textPanel.addView(TextView(this).apply { text = textHint; textSize = 12.5f; setTextColor(th.text2) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        val input = EditText(this).apply {
+            hint = tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import")
+            textSize = 12.5f; typeface = Typeface.MONOSPACE; setTextColor(th.text); setHintTextColor(th.text3)
+            gravity = Gravity.TOP or Gravity.START; minLines = 6; background = cardBorderBg(th.bg, th.lineStrong, dp(13))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
+        textPanel.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(12) })
+        val textFoot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        textFoot.addView(dialogActionPill(tr("复制天书", "Copy Tianshu"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
+            runIo {
+                try {
+                    val exp = client.transferExport(kind)
+                    main.post { if (exp.empty || exp.tianshu.isEmpty()) toast(tr("当前暂无可导出内容", "Nothing to export"), isError = true) else copyToClipboard(exp.tianshu) }
+                } catch (e: Throwable) { main.post { toast(e.message ?: tr("导出失败", "Export failed"), isError = true) } }
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        textFoot.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        textFoot.addView(dialogActionPill(tr("导入", "Import"), th.accentFg, focusableBg(th.accent, dp(18), th.accent), 16) {
+            val raw = input.text.toString().trim()
+            if (raw.isEmpty()) { toast(tr("请先粘贴天书或 JSON", "Please paste Tianshu or JSON first"), isError = true); return@dialogActionPill }
+            runIo {
+                try {
+                    val res = client.transferImport(kind, raw)
+                    main.post { dlgRef?.dismiss(); applyTransferImported(res.kind.ifEmpty { kind }, res.health, res.vips) }
+                } catch (e: Throwable) { main.post { toast(e.message ?: tr("导入失败", "Import failed"), isError = true) } }
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        textPanel.addView(textFoot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        card.addView(qrPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        card.addView(textPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        if (!isPhoneSheet()) card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(460))
+        dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card) {
+            alive = false; stopSession()
+        }
+        syncTab(defaultTab)
     }
 
     private fun confirmAndClearPersonalData() = showConfirmDialog(
@@ -6300,42 +6418,7 @@ class PlayerActivity : Activity() {
                 if (path != null) applyMusicDir(path)
                 else toast(tr("无法识别所选目录路径，请在内部存储中选择", "Could not resolve folder path — pick a folder on internal storage"), isError = true)
             }
-            REQ_EXPORT_BACKUP -> runIo {
-                try {
-                    val json = userStore.exportBackupJson()
-                    contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-                        ?: throw java.io.IOException(tr("无法写入所选文件", "Cannot write to selected file"))
-                    main.post { toast(tr("个人数据导出成功", "Data exported")) }
-                } catch (e: Throwable) {
-                    main.post { toast(tr("导出失败：${e.message}", "Export failed: ${e.message}"), isError = true) }
-                }
-            }
-            REQ_IMPORT_BACKUP -> runIo {
-                try {
-                    val raw = contentResolver.openInputStream(uri)?.use { inp ->
-                        val buf = java.io.ByteArrayOutputStream()
-                        val chunk = ByteArray(8192)
-                        var total = 0
-                        while (true) {
-                            val n = inp.read(chunk)
-                            if (n < 0) break
-                            total += n
-                            if (total > 8 * 1024 * 1024) throw IllegalArgumentException(tr("备份文件超过 8 MiB 上限", "Backup file exceeds 8 MiB limit"))
-                            buf.write(chunk, 0, n)
-                        }
-                        buf.toString("UTF-8")
-                    } ?: throw java.io.IOException(tr("无法读取所选文件", "Cannot read selected file"))
-                    val res = userStore.importBackupJson(raw)
-                    main.post {
-                        res.onSuccess { msg ->
-                            applyImportedState()
-                            toast(msg)
-                        }.onFailure { e -> toast(tr("导入失败：${e.message}", "Import failed: ${e.message}"), isError = true) }
-                    }
-                } catch (e: Throwable) {
-                    main.post { toast(tr("导入失败：${e.message}", "Import failed: ${e.message}"), isError = true) }
-                }
-            }
+
         }
     }
 
@@ -6658,8 +6741,7 @@ class PlayerActivity : Activity() {
         private const val R_GRID_COL_TAG = 0x7f0e0004
         private const val LOCAL_PAGE_SIZE = 100
         private const val BOARD_PAGE_SIZE = 30
-        private const val REQ_EXPORT_BACKUP = 4101
-        private const val REQ_IMPORT_BACKUP = 4102
+
         private const val REQ_PICK_MUSIC_DIR = 4103
         private const val REQ_PERM_NOTIF = 4104
         private const val REQ_PERM_AUDIO = 4105

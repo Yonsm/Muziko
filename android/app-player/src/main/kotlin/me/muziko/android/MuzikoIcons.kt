@@ -14,7 +14,7 @@ object MuzikoIcons {
         PLAY, PAUSE, PREV, NEXT, HEART_OUTLINE, HEART_FILLED, FILTER, BRAND,
         MENU, MORE, USER, PLAYLIST_PLAY, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, CHECK, INFO, BACK,
         CLOSE, PLUS, QUEUE, MODE_LIST, MODE_SINGLE, MODE_SHUFFLE, MODE_ORDER, SPEED, SLEEP,
-        PLAYLIST_ADD, DRAG_HANDLE, CLOCK, LYRICS, SEARCH, RETURN, COPY, EDIT, CHEVRON_RIGHT, EXT
+        PLAYLIST_ADD, DRAG_HANDLE, CLOCK, LYRICS, SEARCH, RETURN, COPY, EDIT, CHEVRON_RIGHT, EXT, QR
     }
 
     private data class Glyph(val stroke: Path? = null, val fill: Path? = null)
@@ -171,6 +171,19 @@ object MuzikoIcons {
             Kind.COPY -> stroke { addRoundRect(RectF(9f, 9f, 20f, 20f), 2f, 2f, Path.Direction.CW); poly(5f, 15f, 4f, 15f, 4f, 4f, 15f, 4f, 15f, 5f) }
             Kind.EDIT -> stroke { line(12f, 20f, 21f, 20f); poly(16.5f, 3.5f, 20.5f, 7.5f, 7f, 21f, 3f, 21f, 3f, 17f, close = true) }
             Kind.EXT -> stroke { line(7f, 17f, 17f, 7f); poly(7f, 7f, 17f, 7f, 17f, 17f) }
+            Kind.QR -> Glyph(
+                stroke = Path().apply {
+                    addRoundRect(RectF(3.5f, 3.5f, 10f, 10f), 1.2f, 1.2f, Path.Direction.CW)
+                    addRoundRect(RectF(14f, 3.5f, 20.5f, 10f), 1.2f, 1.2f, Path.Direction.CW)
+                    addRoundRect(RectF(3.5f, 14f, 10f, 20.5f), 1.2f, 1.2f, Path.Direction.CW)
+                },
+                fill = Path().apply {
+                    addRect(14f, 14f, 16.5f, 16.5f, Path.Direction.CW)
+                    addRect(18.5f, 14f, 20.5f, 16f, Path.Direction.CW)
+                    addRect(14f, 18.5f, 16f, 20.5f, Path.Direction.CW)
+                    addRect(18f, 18f, 20.5f, 20.5f, Path.Direction.CW)
+                }
+            )
         }
     }
 
