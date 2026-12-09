@@ -6053,6 +6053,13 @@ class PlayerActivity : Activity() {
     }
 
     private fun importAudioUris(uris: List<Uri>) {
+        uris.firstOrNull { it.scheme.equals("muziko", true) }?.let { uri ->
+            runIo {
+                try { val r = client.transferImport("", uri.toString()); main.post { applyTransferImported(r.kind, r.health, r.vips) } }
+                catch (e: Throwable) { main.post { toast(e.message ?: tr("导入失败", "Import failed"), isError = true) } }
+            }
+            return
+        }
         if (uris.isEmpty()) return
         if (features.isRemote) {
             toast(tr("当前已连接远程服务，无法导入到本地曲库", "Connected to remote server — cannot import locally"), isError = true)
