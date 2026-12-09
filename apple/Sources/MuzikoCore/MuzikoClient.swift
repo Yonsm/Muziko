@@ -103,8 +103,8 @@ public actor MuzikoClient {
         if !dir.isEmpty { args["dir"] = dir }
         if !query.isEmpty { args["q"] = query }
         let obj = try await invoke("library", args)
-        if obj["health"] is [String: Any] {
-            return LocalLibraryResult(tracks: [], total: 0, scanning: false, health: parseFeatures(obj))
+        if let tr = obj["transfer"] as? [String: Any] {
+            return LocalLibraryResult(tracks: [], total: 0, scanning: false, transfer: parseTransferImport(tr))
         }
         let arr = obj["tracks"] as? [[String: Any]] ?? []
         let root = obj["root"] as? String ?? ""
@@ -553,12 +553,16 @@ public actor MuzikoClient {
         )
     }
 
-    public func transferImport(kind: String, text: String) async throws -> TransferImportResult {
-        let d = try await invoke("transfer_import", ["kind": kind, "text": text, "lang": MuzikoL10n.langCode])
-        if kind == "user" { store.reloadFromCore() }
+    private func parseTransferImport(_ d: [String: Any], fallbackKind: String = "") -> TransferImportResult {
+        let resolvedKind = d["kind"] as? String ?? fallbackKind
+        if resolvedKind == "user" { store.reloadFromCore() }
         let h = (d["health"] as? [String: Any]).map { parseFeatures(["health": $0]) }
         let vips: [VIPStatus]? = (d["vips"] != nil) ? parseVips(d) : nil
-        return TransferImportResult(kind: d["kind"] as? String ?? kind, health: h, vips: vips)
+        return TransferImportResult(kind: resolvedKind, health: h, vips: vips)
+    }
+
+    public func transferImport(kind: String, text: String) async throws -> TransferImportResult {
+        parseTransferImport(try await invoke("transfer_import", ["kind": kind, "text": text, "lang": MuzikoL10n.langCode]), fallbackKind: kind)
     }
 
     public func transferStart(kind: String) async throws -> TransferStartResult {
@@ -576,22 +580,15 @@ public actor MuzikoClient {
     public func transferPoll(id: String) async throws -> TransferPollResult {
         let d = try await invoke("transfer_poll", ["id": id])
         let received = d["received"] as? Bool ?? false
-        let kind = d["kind"] as? String ?? ""
-        if received && kind == "user" { store.reloadFromCore() }
-        let h = (d["health"] as? [String: Any]).map { parseFeatures(["health": $0]) }
-        let vips: [VIPStatus]? = (d["vips"] != nil) ? parseVips(d) : nil
+        let imp = received ? parseTransferImport(d) : nil
         return TransferPollResult(
             status: d["status"] as? String ?? "expired",
-            kind: kind,
+            kind: imp?.kind ?? (d["kind"] as? String ?? ""),
             received: received,
             error: d["error"] as? String ?? "",
-            health: h,
-            vips: vips
+            health: imp?.health,
+            vips: imp?.vips
         )
-    }
-
-    public func transferStop(id: String) async {
-        _ = try? await invoke("transfer_stop", ["id": id])
     }
 
     // MARK: - 会员

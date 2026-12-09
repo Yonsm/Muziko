@@ -676,16 +676,16 @@ public struct LocalLibraryResult: Sendable {
     public let dirs: [String]
     public let dirCounts: [String: Int]
     public let error: String?
-    public let health: ServerFeatures?
+    public let transfer: MuzikoClient.TransferImportResult?
 
-    public init(tracks: [TrackItem], total: Int, scanning: Bool, dirs: [String] = [], dirCounts: [String: Int] = [:], error: String? = nil, health: ServerFeatures? = nil) {
+    public init(tracks: [TrackItem], total: Int, scanning: Bool, dirs: [String] = [], dirCounts: [String: Int] = [:], error: String? = nil, transfer: MuzikoClient.TransferImportResult? = nil) {
         self.tracks = tracks
         self.total = total
         self.scanning = scanning
         self.dirs = dirs
         self.dirCounts = dirCounts
         self.error = error
-        self.health = health
+        self.transfer = transfer
     }
 }
 

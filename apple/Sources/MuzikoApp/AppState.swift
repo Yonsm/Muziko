@@ -747,7 +747,7 @@ public final class AppState: ObservableObject {
             normalizeActiveSources(for: feat)
 
             let targetTab = isTabEnabled(requestedTab, in: feat) ? requestedTab : firstVisibleTab(from: feat)
-            if targetTab == "library", !feat.isRemote, let bootLocal = await localTask, bootLocal.health == nil {
+            if targetTab == "library", !feat.isRemote, let bootLocal = await localTask, bootLocal.transfer == nil {
                 rawLocalTracks = bootLocal.tracks
                 localTracks = sortLocalItems(bootLocal.tracks)
                 localTotal = bootLocal.total
@@ -988,9 +988,11 @@ public final class AppState: ObservableObject {
             )
             guard seq == localQuerySeq else { return nil }
             localLoadingMore = false
-            if let health = res.health {
+            if let tr = res.transfer {
                 localQuery = ""
-                return await applySourcesReload(health)
+                let switched = await applyTransferImported(kind: tr.kind, health: tr.health, vips: tr.vips) ?? ""
+                if switched.isEmpty { _ = await loadLocalPage(reset: true) }
+                return switched
             }
             syncLocalScanning(res.scanning)
             if localTotal != res.total { localTotal = res.total }
@@ -2004,11 +2006,9 @@ public final class AppState: ObservableObject {
         try await client.transferPoll(id: id)
     }
 
-    public func transferStop(id: String) async {
-        await client.transferStop(id: id)
-    }
 
-    public func applyTransferImported(kind: String, health: ServerFeatures? = nil, vips newVips: [VIPStatus]? = nil) async {
+    @discardableResult
+    public func applyTransferImported(kind: String, health: ServerFeatures? = nil, vips newVips: [VIPStatus]? = nil) async -> String? {
         switch kind {
         case "user":
             await syncFromUserStore(applyTab: true)
@@ -2023,13 +2023,15 @@ public final class AppState: ObservableObject {
                 let t = await applySourcesReload(h)
                 let r = t.isEmpty ? (isTabEnabled("online", in: h) ? "online" : "") : t
                 if !r.isEmpty { await ensureTabLoaded(r, force: true) }
-            } else {
-                showToast(tr("音源配置已更新", "Sources updated"))
+                return t
             }
+            showToast(tr("音源配置已更新", "Sources updated"))
         default:
             break
         }
+        return nil
     }
+
 
     public func clearAllPersonalData() async {
         do {

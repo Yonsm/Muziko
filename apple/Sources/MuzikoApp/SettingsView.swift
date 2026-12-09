@@ -752,18 +752,13 @@ struct DataTransferSheet: View {
     private func stopQR() {
         pollTask?.cancel()
         pollTask = nil
-        let sid = sessionID
         sessionID = ""
         qrRefreshing = false
-        if !sid.isEmpty {
-            Task { await state.transferStop(id: sid) }
-        }
     }
 
     private func startQR() {
         pollTask?.cancel()
         pollTask = nil
-        let oldID = sessionID
         let isRefresh = (qrImageData != nil)
         qrFailed = false
         if isRefresh {
@@ -772,16 +767,10 @@ struct DataTransferSheet: View {
             qrStatusText = tr("正在准备局域网传输…", "Starting local transfer…")
         }
         pollTask = Task {
-            if !oldID.isEmpty {
-                await state.transferStop(id: oldID)
-            }
             if Task.isCancelled { return }
             do {
                 let res = try await state.transferStart(kind: kind)
-                if Task.isCancelled {
-                    await state.transferStop(id: res.id)
-                    return
-                }
+                if Task.isCancelled { return }
                 sessionID = res.id
                 hasLan = res.hasLan
                 localUrl = res.localUrl
@@ -791,7 +780,7 @@ struct DataTransferSheet: View {
                 if isRefresh { state.showToast(tr("二维码已刷新", "QR refreshed")) }
                 qrStatusText = res.hasLan
                     ? tr("其他设备扫码，可导出或导入「\(kindLabel)」", "Scan on another device to transfer \(kindLabel)")
-                    : tr("未检测到局域网，可点击下方浏览器打开", "No LAN detected — open in browser below")
+                    : tr("未检测到局域网，可点击下方打开迁移页", "No LAN detected — open transfer page below")
 
                 while !Task.isCancelled && tab == .qr && sessionID == res.id {
                     try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -799,12 +788,8 @@ struct DataTransferSheet: View {
                     guard let st = try? await state.transferPoll(id: res.id) else { continue }
                     if Task.isCancelled || tab != .qr || sessionID != res.id { return }
                     if st.received {
-                        sessionID = ""
-                        await state.transferStop(id: res.id)
                         await state.applyTransferImported(kind: st.kind.isEmpty ? kind : st.kind, health: st.health, vips: st.vips)
                         onImported?()
-                        onClose()
-                        return
                     }
                     if st.status == "expired" {
                         sessionID = ""
@@ -970,13 +955,13 @@ struct DataTransferSheet: View {
             HStack(spacing: 8) {
                 #if os(iOS)
                 if let url = URL(string: localUrl), !localUrl.isEmpty {
-                    MuzikoBtn(tr("浏览器打开", "Open in Browser"), pal: pal, variant: .secondary, size: .md, icon: "safari") {
+                    MuzikoBtn(tr("打开迁移页", "Open Transfer Page"), pal: pal, variant: .secondary, size: .md, icon: "safari") {
                         safariItem = IdentifiableURL(url: url)
                     }
                 }
                 #elseif os(macOS)
                 if let url = URL(string: localUrl), !localUrl.isEmpty {
-                    MuzikoBtn(tr("浏览器打开", "Open in Browser"), pal: pal, variant: .secondary, size: .md, icon: "safari") {
+                    MuzikoBtn(tr("打开迁移页", "Open Transfer Page"), pal: pal, variant: .secondary, size: .md, icon: "safari") {
                         NSWorkspace.shared.open(url)
                     }
                 }
