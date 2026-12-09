@@ -1363,7 +1363,7 @@ class NowPlayingDialog(
             if (onSortQueue != null) {
                 val cur = queueSortMode()
                 entries.add(DropEntry(sortLabel(cur), icon = MuzikoIcons.Kind.FILTER) {
-                    onSortQueue.invoke(when (cur) { "title" -> "title_desc"; "title_desc" -> "artist"; "artist" -> "artist_desc"; else -> "title" })
+                    onSortQueue.invoke(nextSortMode(cur, allowDefault = false))
                 })
             }
         }

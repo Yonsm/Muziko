@@ -50,14 +50,6 @@ class MuzikoClient {
             podcastSources = podcastSources,
             radioSources = radioSources,
             sourceMeta = sourceMeta,
-            libraryCount = h.optInt("libraryCount", 0),
-            radioCount = h.optInt("radioCount", 0),
-            podcastCount = h.optInt("podcastCount", 0),
-            version = h.optString("version"),
-            buildTime = h.optString("buildTime"),
-            profile = h.optString("profile", "standard"),
-            goVersion = h.optString("goVersion"),
-            uptimeSec = h.optInt("uptimeSec", 0),
             libraryScanning = h.optBoolean("libraryScanning", false),
             remoteUrl = h.optString("remoteUrl"),
             readOnly = h.optBoolean("readOnly", false),
@@ -104,14 +96,12 @@ class MuzikoClient {
         dir: String = "",
         query: String = "",
         offset: Int = 0,
-        limit: Int = 100,
-        includeDirs: Boolean = false,
-        sort: String = ""
+        limit: Int = 200,
+        includeDirs: Boolean = false
     ): LocalLibraryResult {
         val args = JSONObject().apply {
             if (dir.isNotEmpty()) put("dir", dir)
             if (query.isNotEmpty()) put("q", query)
-            if (sort.isNotEmpty()) put("sort", sort)
             put("offset", offset)
             put("limit", limit.coerceIn(1, 500))
             if (includeDirs) put("dirs", true)
@@ -198,13 +188,12 @@ class MuzikoClient {
         return BoardTracksPage(parseTracks(obj.optJSONArray("tracks"), "playlist"), obj.optBoolean("hasMore", false))
     }
 
-    fun fetchOnlinePlaylistDetail(source: String = "", id: String = "", input: String = "", limit: Int = 50, offset: Int = 0, sort: String = ""): Pair<TrackItem, List<TrackItem>> {
+    fun fetchOnlinePlaylistDetail(source: String = "", id: String = "", input: String = "", limit: Int = 50, offset: Int = 0): Pair<TrackItem, List<TrackItem>> {
         val args = JSONObject().apply {
             put("limit", limit); put("offset", offset.coerceAtLeast(0)); put("lang", MuzikoL10n.langCode)
             if (source.isNotEmpty()) put("source", source)
             if (id.isNotEmpty()) put("id", id)
             if (input.isNotEmpty()) put("input", input)
-            if (source == "_libdir" && sort.isNotEmpty()) put("sort", sort)
         }
         val obj = call("playlist", args)
         val plObj = obj.optJSONObject("playlist")

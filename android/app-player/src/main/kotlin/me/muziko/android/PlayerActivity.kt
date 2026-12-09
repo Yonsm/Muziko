@@ -68,6 +68,11 @@ internal fun sortLabel(mode: String): String = when (mode) {
     else -> tr("默认排序", "Default")
 }
 
+internal fun nextSortMode(mode: String, allowDefault: Boolean = true): String = when (mode) {
+    "title" -> "title_desc"; "title_desc" -> "artist"; "artist" -> "artist_desc"
+    "artist_desc" -> if (allowDefault) "" else "title"; else -> "title"
+}
+
 class PlayerActivity : Activity() {
     private val io = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
@@ -77,7 +82,6 @@ class PlayerActivity : Activity() {
     private val client = MuzikoClient()
     private lateinit var userStore: UserStore
 
-    private val launchedAtMs = System.currentTimeMillis()
     private var currentThemePref: MuzikoThemePref = MuzikoThemePref.AUTO
     private var currentTheme: MuzikoTheme = MuzikoTheme.PORCELAIN
 
@@ -168,6 +172,7 @@ class PlayerActivity : Activity() {
 
     private var boards: List<BoardInfo> = emptyList()
     private var onlineTracks: List<TrackItem> = emptyList()
+    private var rawLocalTracks: MutableList<TrackItem> = mutableListOf()
     private var localTracks: MutableList<TrackItem> = mutableListOf()
     private var podcastFeeds: List<PodcastFeed> = emptyList()
     private var askedNotifPerm = false
@@ -454,6 +459,8 @@ class PlayerActivity : Activity() {
 
     private fun backfillListPic(key: String, pic: String) {
         if (key.startsWith("library:")) {
+            val ri = rawLocalTracks.indexOfFirst { it.key == key && it.pic.isBlank() }
+            if (ri >= 0) rawLocalTracks[ri] = rawLocalTracks[ri].copy(pic = pic)
             val li = localTracks.indexOfFirst { it.key == key && it.pic.isBlank() }
             if (li >= 0) localTracks = localTracks.toMutableList().apply { this[li] = this[li].copy(pic = pic) }
         } else {
@@ -1281,7 +1288,7 @@ class PlayerActivity : Activity() {
             try {
                 client.setRemote(trimmed)
                 main.post {
-                    localTracks.clear(); localDirs = emptyList(); localDirCounts = emptyMap(); localTotal = 0; selectedLocalDir = ""
+                    rawLocalTracks.clear(); localTracks.clear(); localDirs = emptyList(); localDirCounts = emptyMap(); localTotal = 0; selectedLocalDir = ""
                     boards = emptyList(); activeBoardId = ""; onlineTracks = emptyList(); onlineSearchMode = false; boardError = null
                     podcastFeeds = emptyList(); podcastListFeeds = emptyList(); podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastSearchMode = false; podcastError = null
                     radios = emptyList(); radioPublicStations = emptyList(); radioSearchMode = false; radioSearchResults = emptyList(); vips = emptyList()
@@ -2409,9 +2416,10 @@ class PlayerActivity : Activity() {
         if (activeTab == "library" || activeTab == "mine") {
             val curSort = userStore.getSort()
             entries.add(DropEntry(sortLabel(curSort), icon = MuzikoIcons.Kind.FILTER) {
-                userStore.setSort(when (curSort) { "" -> "title"; "title" -> "title_desc"; "title_desc" -> "artist"; "artist" -> "artist_desc"; else -> "" })
+                userStore.setSort(nextSortMode(curSort))
                 activePlaylistQueueKey = null
-                if (activeTab == "library") loadLocalPage(reset = true) else loadedTabs.remove("library")
+                applyLocalSort()
+                if (activeTab == "library") renderLibraryTab()
             })
         }
         if (activeTab == "mine" && mineMode == "hist" && userStore.getHistory().isNotEmpty()) {
@@ -2850,7 +2858,7 @@ class PlayerActivity : Activity() {
         val wantDirs = reset && (localDirs.isEmpty() || localScanning)
         runIo {
             try {
-                val res = client.fetchLocalDetailed(dir = dir, query = query, offset = offset, limit = LOCAL_PAGE_SIZE, includeDirs = wantDirs, sort = userStore.getSort())
+                val res = client.fetchLocalDetailed(dir = dir, query = query, offset = offset, limit = LOCAL_PAGE_SIZE, includeDirs = wantDirs)
                 val reloadedVips = if (res.health != null) runCatching { client.fetchVips() }.getOrDefault(emptyList()) else emptyList()
                 main.post {
                     if (!isLocalRequestActive(req)) return@post
@@ -2873,13 +2881,14 @@ class PlayerActivity : Activity() {
                         }
                     }
                     if (reset) {
+                        rawLocalTracks.clear()
                         localTracks.clear()
                         localRawOffset = 0
                     }
-                    val existing = localTracks.mapTo(HashSet()) { it.key }
-                    for (t in res.tracks) {
-                        if (existing.add(t.key)) localTracks.add(t)
-                    }
+                    val existing = rawLocalTracks.mapTo(HashSet()) { it.key }
+                    val fresh = res.tracks.filter { existing.add(it.key) }
+                    rawLocalTracks.addAll(fresh)
+                    localTracks.addAll(sortLocalItems(fresh))
                     // 服务端翻页偏移严格按原始返回数推进，不按去重后条数
                     localRawOffset += res.tracks.size
                     if (res.tracks.isEmpty()) localTotal = localRawOffset
@@ -3205,6 +3214,17 @@ class PlayerActivity : Activity() {
             val cmp = if (byArtist) zhCollator.compare(artistFn(a).ifBlank { titleFn(a) }, artistFn(b).ifBlank { titleFn(b) }) else zhCollator.compare(titleFn(a), titleFn(b))
             sign * (if (cmp == 0 && byArtist) zhCollator.compare(titleFn(a), titleFn(b)) else cmp)
         }
+    }
+
+    private fun sortLocalItems(list: List<TrackItem>, mode: String = userStore.getSort()): List<TrackItem> {
+        if (mode.isEmpty() || list.size <= 1) return list
+        val (dirs, tracks) = list.partition { it.kind == "playlist" }
+        val dirMode = if (mode.endsWith("_desc")) "title_desc" else "title"
+        return sortByPref(dirs, { it.title }, { it.artist }, dirMode) + sortByPref(tracks, { it.title }, { it.artist }, mode)
+    }
+
+    private fun applyLocalSort() {
+        localTracks = sortLocalItems(rawLocalTracks).toMutableList()
     }
 
     private fun renderMineTab(rebuildChips: Boolean = true) = preserveBarFocus { renderMineTabImpl(rebuildChips) }
@@ -3564,34 +3584,37 @@ class PlayerActivity : Activity() {
         }
         card.addView(settingsCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
-        // Section 2: 应用信息（合并原服务信息 3 项指标）
-        card.addView(TextView(this).apply {
-            text = tr("应用信息", "App Info")
-            textSize = 12.5f
-            typeface = MUZIKO_MEDIUM_TYPEFACE
-            setTextColor(th.text3)
-            setPadding(0, 0, 0, dp(6))
-        })
-        val infoCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardBorderBg(th.bg, th.line, dp(16))
-            setPadding(dp(14), dp(3), dp(14), dp(3))
+        // Section 2: 应用信息（本机同步零闪烁，远程异步避免阻塞主线程）
+        fun appendAboutInfo(arr: org.json.JSONArray?) {
+            if (arr == null || arr.length() == 0) return
+            card.addView(TextView(this).apply {
+                text = tr("应用信息", "App Info")
+                textSize = 12.5f
+                typeface = MUZIKO_MEDIUM_TYPEFACE
+                setTextColor(th.text3)
+                setPadding(0, 0, 0, dp(6))
+            })
+            val infoCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = cardBorderBg(th.bg, th.line, dp(16))
+                setPadding(dp(14), dp(3), dp(14), dp(3))
+            }
+            for (i in 0 until arr.length()) {
+                val r = arr.optJSONArray(i) ?: continue
+                val k = r.optString(0); val v = r.optString(1); val url = r.optString(2)
+                if (k.isNotEmpty()) infoCard.addView(aboutInfoRow(k, if (url.isNotEmpty()) "$v ↗" else v, th, first = i == 0, mono = true, linkUrl = url.ifEmpty { null }))
+            }
+            card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        val versionStr = features.version.ifEmpty { "—" }
-        val buildStr = if (features.buildTime.isNotEmpty() && features.buildTime != "dev") features.buildTime else "—"
-        val localNum = maxOf(localTotal, features.libraryCount)
-        val podNum = maxOf(podcastFeeds.size, features.podcastCount)
-        val radioNum = maxOf(radios.size, features.radioCount)
-        val uptimeSec = if (features.isRemote) features.uptimeSec.toLong() else (System.currentTimeMillis() - launchedAtMs) / 1000L
-
-        infoCard.addView(aboutInfoRow(tr("程序版本", "Version"), versionStr, th, first = true, mono = true))
-        infoCard.addView(aboutInfoRow(tr("构建时间", "Build Time"), buildStr, th, mono = true))
-        infoCard.addView(aboutInfoRow(tr("产品主页", "Homepage"), "muziko.me ↗", th, mono = true, linkUrl = "https://muziko.me"))
-        infoCard.addView(aboutInfoRow(tr("代码仓库", "Code"), "github.com/Yonsm/Muziko ↗", th, mono = true, linkUrl = "https://github.com/Yonsm/Muziko"))
-        infoCard.addView(aboutInfoRow(tr("曲库 / 播客 / 电台", "Lib / Pod / Radio"), "$localNum / $podNum / $radioNum", th, mono = true))
-        infoCard.addView(aboutInfoRow(tr("收藏 / 歌单 / 历史", "Fav / List / Hist"), "${favorites.size} / ${playlists.count { !UserStore.isBuiltinPlaylist(it.id) }} / ${history.size}", th, mono = true))
-        infoCard.addView(aboutInfoRow(tr("运行时长", "Uptime"), formatUptime(uptimeSec), th, mono = true))
-        card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val lang = MuzikoL10n.langCode
+        if (!features.isRemote) {
+            appendAboutInfo(runCatching { EmbeddedCore.invoke("about", org.json.JSONObject().put("lang", lang)).optJSONArray("rows") }.getOrNull())
+        } else if (features.remoteError.isEmpty()) {
+            runIo {
+                val arr = runCatching { EmbeddedCore.invoke("about", org.json.JSONObject().put("lang", lang)).optJSONArray("rows") }.getOrNull()
+                main.post { if (isUiAlive() && dialogRef?.isShowing == true) appendAboutInfo(arr) }
+            }
+        }
 
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
@@ -4764,11 +4787,11 @@ class PlayerActivity : Activity() {
         trackAdapter.notifyDataSetChanged()
         runIo {
             try {
-                val (detailPl, rawTracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 100, offset = 0, sort = userStore.getSort())
+                val (detailPl, rawTracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 100, offset = 0)
                 main.post {
                     if (loadingPlaylistKey == pl.key) loadingPlaylistKey = null
                     trackAdapter.notifyDataSetChanged()
-                    val tracks = if (pl.source == "_libdir") rawTracks else sortByPref(rawTracks, { it.title }, { it.artist })
+                    val tracks = sortByPref(rawTracks, { it.title }, { it.artist })
                     if (tracks.isEmpty()) { toast(tr("歌单暂无可播放曲目", "Playlist has no playable tracks")); return@post }
                     playTracks(tracks, 0)
                     activePlaylistQueueKey = pl.key
@@ -5895,9 +5918,16 @@ class PlayerActivity : Activity() {
             runIo {
                 try {
                     val res = client.transferStart(kind)
+                    if (!alive || gen != myGen || !isUiAlive()) {
+                        if (res.id.isNotEmpty()) runCatching { client.transferStop(res.id) }
+                        return@runIo
+                    }
                     val bmp = if (res.qrBytes.isNotEmpty()) android.graphics.BitmapFactory.decodeByteArray(res.qrBytes, 0, res.qrBytes.size) else null
                     main.post {
-                        if (!alive || gen != myGen || !isUiAlive()) return@post
+                        if (!alive || gen != myGen || !isUiAlive()) {
+                            if (res.id.isNotEmpty()) runIo { runCatching { client.transferStop(res.id) } }
+                            return@post
+                        }
                         sessionId = res.id; localUrl = res.localUrl
                         qrStage.visibility = if (res.hasLan && bmp != null) View.VISIBLE else View.GONE
                         if (bmp != null) { qrIv.setImageBitmap(bmp); qrIv.alpha = 1f }
@@ -5921,7 +5951,7 @@ class PlayerActivity : Activity() {
                                                     dlgRef?.dismiss()
                                                     applyTransferImported(pr.kind.ifEmpty { kind }, pr.health, pr.vips)
                                                 } else if (pr.status == "expired") {
-                                                    sessionId = ""
+                                                    stopSession()
                                                     statusTv.text = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh")
                                                 }
                                             }
@@ -6135,6 +6165,7 @@ class PlayerActivity : Activity() {
 
     private fun applyMusicDir(path: String, onReady: (() -> Unit)? = null) {
         MuzikoConfig.setMusicDir(this, path)
+        rawLocalTracks.clear()
         localTracks.clear()
         localDirs = emptyList()
         localTotal = 0
@@ -6677,15 +6708,6 @@ class PlayerActivity : Activity() {
 
     private fun formatSec(sec: Int): String = String.format("%02d:%02d", sec / 60, sec % 60)
 
-    private fun formatUptime(sec: Long): String {
-        val m = sec.coerceAtLeast(0L) / 60L
-        if (m < 1L) return tr("< 1 分钟", "< 1m")
-        if (m < 60L) return if (MuzikoL10n.isZh) "${m} 分钟" else "${m}m"
-        val h = m / 60L
-        if (h < 24L) return if (MuzikoL10n.isZh) "${h} 小时 ${m % 60L} 分" else "${h}h ${m % 60L}m"
-        return if (MuzikoL10n.isZh) "${h / 24L} 天 ${h % 24L} 小时" else "${h / 24L}d ${h % 24L}h"
-    }
-
     private fun onDataItemClick(idx: Int) {
         lastFocusedListPos = idx
         if (showingPodcastChannelList && idx < displayedPodcastFeeds.size) {
@@ -6746,7 +6768,7 @@ class PlayerActivity : Activity() {
         private const val R_GRID_IDX_TAG = 0x7f0e0002
         private const val R_GRID_ROW_TAG = 0x7f0e0003
         private const val R_GRID_COL_TAG = 0x7f0e0004
-        private const val LOCAL_PAGE_SIZE = 100
+        private const val LOCAL_PAGE_SIZE = 200
         private const val BOARD_PAGE_SIZE = 30
 
         private const val REQ_PICK_MUSIC_DIR = 4103
