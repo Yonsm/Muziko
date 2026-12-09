@@ -495,12 +495,9 @@ struct TransferStartResult {
   bool has_lan = false;
 };
 
-struct TransferPollResult {
+struct TransferPollResult : TransferImportResult {
   std::string status = "waiting";
-  std::string kind;
   bool received = false;
-  bool has_vips = false;
-  std::vector<VIPStatus> vips;
 };
 
 struct ServiceSummary {

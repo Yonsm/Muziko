@@ -657,12 +657,8 @@ bool MuzikoClient::transfer_poll(const std::string& id, TransferPollResult& out,
   json::Value res;
   if (!MuzikoBridge::instance().invoke("transfer_poll", args, res, err)) return false;
   out.status = res.str("status", "waiting");
-  out.kind = res.str("kind");
   out.received = res.boolean("received");
-  if (res.get("vips") != nullptr) {
-    out.has_vips = true;
-    parse_vips(res, out.vips);
-  }
+  parse_transfer_import(res, "", out);
   return true;
 }
 
