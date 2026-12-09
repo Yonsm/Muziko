@@ -517,6 +517,15 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         show_tray_menu();
       }
       return 0;
+    case WM_COPYDATA: {
+      auto* cds = reinterpret_cast<const COPYDATASTRUCT*>(lp);
+      if (cds && cds->dwData == kCopyDataSchemeUrl && cds->lpData && cds->cbData >= sizeof(wchar_t)) {
+        const auto* p = reinterpret_cast<const wchar_t*>(cds->lpData);
+        if (size_t n = wcsnlen(p, cds->cbData / sizeof(wchar_t)); n > 0) handle_scheme_url(std::wstring(p, n));
+        return TRUE;
+      }
+      break;
+    }
     case WM_APP_ACTIVATE_EXISTING:
       ShowWindow(hwnd_, SW_SHOW);
       ShowWindow(hwnd_, SW_RESTORE);
@@ -3213,6 +3222,7 @@ void MainWindow::on_command(WORD id) {
           show_toast("清除数据失败", true);
           break;
         }
+        RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\muziko");
         reload_after_store_reset();
         show_toast("已清除本机数据", false);
       }
@@ -3470,6 +3480,18 @@ void MainWindow::apply_transfer_imported(const std::string& rk, const std::vecto
     show_toast("已导入动态音源", false);
     invalidate();
   }
+}
+
+void MainWindow::handle_scheme_url(const std::wstring& uri) {
+  std::string raw = wide_to_utf8(uri);
+  run_async([this, raw]() -> std::function<void()> {
+    MuzikoClient cli; TransferImportResult res; std::string err;
+    bool ok = cli.transfer_import("", raw, res, err);
+    return [this, res = std::move(res), err = std::move(err), ok]() {
+      if (!ok) { show_toast(err.empty() ? "导入失败" : err, true); return; }
+      apply_transfer_imported(res.kind, res.vips, res.has_vips);
+    };
+  });
 }
 
 }  // namespace muziko
