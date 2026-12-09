@@ -170,6 +170,7 @@ class MainWindow {
   std::vector<BoardInfo> boards_;
   std::string active_board_id_;
   std::vector<TrackItem> discover_tracks_;
+  std::vector<TrackItem> raw_local_tracks_;
   std::vector<TrackItem> local_tracks_;
   bool tab_loaded_[5] = {};
   std::string tab_queries_[5];
@@ -235,7 +236,6 @@ class MainWindow {
   bool np_cover_anim_ = false;
   float np_cover_scale_ = 0.94f;
   uint64_t boot_started_ms_ = 0;
-  int64_t launched_at_unix_ = 0;
   std::string toast_msg_;
   bool toast_err_ = false;
   int64_t toast_until_ms_ = 0;

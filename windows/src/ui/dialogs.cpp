@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -398,18 +400,6 @@ bool prompt_text(HWND owner, const std::wstring& title, const std::wstring& labe
   return true;
 }
 
-namespace {
-
-std::wstring format_uptime_w(int64_t sec) {
-  int64_t m = (sec < 0 ? 0 : sec) / 60;
-  if (m < 1) return L"< 1 分钟";
-  if (m < 60) return std::to_wstring(m) + L" 分钟";
-  int64_t h = m / 60;
-  if (h < 24) return std::to_wstring(h) + L" 小时 " + std::to_wstring(m % 60) + L" 分";
-  return std::to_wstring(h / 24) + L" 天 " + std::to_wstring(h % 24) + L" 小时";
-}
-
-}  // namespace
 
 namespace {
 
@@ -429,14 +419,9 @@ HRESULT CALLBACK about_task_cb(HWND hwnd, UINT msg, WPARAM, LPARAM lp, LONG_PTR 
 }  // namespace
 
 AboutAction show_about(HWND owner, const ServiceSummary& summary,
-                       const UserStore& personal, int64_t uptime_sec,
+                       const UserStore& personal,
                        const std::vector<VIPStatus>& vip_list,
                        std::wstring* out_cmd) {
-  std::wstring ver = summary.version.empty() ? utf8_to_wide(APP_VERSION)
-                                             : utf8_to_wide(summary.version);
-  std::wstring bt = (!summary.build_time.empty() && summary.build_time != "dev")
-                        ? utf8_to_wide(summary.build_time)
-                        : L"—";
   bool is_rem = summary.is_remote();
   std::wstring mode_str = is_rem
                               ? (summary.read_only ? L"远程 · 只读" : L"远程服务")
@@ -471,15 +456,13 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
     for (size_t i = 0; i < vips.size() && i < 32; ++i) {
       if (i > 0) ss << L"  ";
       std::wstring name = utf8_to_wide(vips[i].name.empty() ? vips[i].id : vips[i].name);
-      if (summary.read_only) {
-        bool logged = false;
-        for (const auto& st : vip_list) {
-          if (st.platform == vips[i].id) { logged = st.logged_in; break; }
-        }
-        ss << name << (logged ? L"（已登录）" : L"（未登录）");
-      } else {
-        ss << L"<a href=\"cmd:vip:" << i << L"\">" << name << L"</a>";
+      bool logged = false;
+      for (const auto& st : vip_list) {
+        if (st.platform == vips[i].id) { logged = st.logged_in; break; }
       }
+      std::wstring label = name + (logged ? L"（已登录）" : L"（未登录）");
+      if (summary.read_only) ss << label;
+      else ss << L"<a href=\"cmd:vip:" << i << L"\">" << label << L"</a>";
     }
     if (summary.read_only) ss << L" · 由主用户管理";
     else ss << L"  <a href=\"cmd:tf:vip\">迁移</a>";
@@ -508,16 +491,47 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
   if (is_rem) {
     ss << L"服务代理：<a href=\"cmd:proxy\">" << (personal.force_proxy ? L"开启" : L"关闭") << L"</a>\n";
   }
-  ss << L"\n【应用信息】\n"
-     << L"程序版本：" << ver << L"\n"
-     << L"构建时间：" << bt << L"\n"
-     << L"曲库 / 播客 / 电台：" << summary.library_count << L" / "
-     << summary.podcast_count << L" / " << summary.radio_count << L"\n"
-     << L"收藏 / 歌单 / 历史：" << personal.favorites.size() << L" / "
-     << personal.playlists.size() << L" / " << personal.history.size() << L"\n"
-     << L"运行时长：" << format_uptime_w(is_rem ? summary.uptime_sec : uptime_sec) << L"\n"
-     << L"产品主页：<a href=\"https://muziko.me\">muziko.me ↗</a>\n"
-     << L"代码仓库：<a href=\"https://github.com/Yonsm/Muziko\">github.com/Yonsm/Muziko ↗</a>\n";
+  if (!is_rem || summary.remote_error.empty()) {
+    json::Value about_res;
+    bool about_ok = false;
+    auto fetch_about = [](json::Value& out) {
+      json::Object args;
+      args["lang"] = "zh";
+      std::string err;
+      return MuzikoBridge::instance().invoke("about", args, out, err);
+    };
+    if (!is_rem) {
+      about_ok = fetch_about(about_res);
+    } else {
+      auto prom = std::make_shared<std::promise<std::pair<bool, json::Value>>>();
+      auto fut = prom->get_future();
+      std::thread([prom, fetch_about]() {
+        json::Value res;
+        bool ok = fetch_about(res);
+        prom->set_value({ok, std::move(res)});
+      }).detach();
+      if (fut.wait_for(std::chrono::milliseconds(400)) == std::future_status::ready) {
+        auto [ok, res] = fut.get();
+        about_ok = ok;
+        about_res = std::move(res);
+      }
+    }
+    if (about_ok) {
+      if (auto rows = about_res.get("rows"); rows && rows->as_array() && !rows->as_array()->empty()) {
+        ss << L"\n【应用信息】\n";
+        for (const auto& item : *rows->as_array()) {
+          auto r = item.as_array();
+          if (!r || r->size() < 2) continue;
+          std::string k = (*r)[0].as_string(), v = (*r)[1].as_string();
+          std::string u = r->size() > 2 ? (*r)[2].as_string() : "";
+          if (k.empty()) continue;
+          ss << utf8_to_wide(k) << L"：";
+          if (!u.empty()) ss << L"<a href=\"" << utf8_to_wide(u) << L"\">" << utf8_to_wide(v) << L" ↗</a>\n";
+          else ss << utf8_to_wide(v) << L"\n";
+        }
+      }
+    }
+  }
   ss << L"\n【快捷按键】\n"
      << L"播放 / 暂停：Space      上首 / 下首：← / →\n"
      << L"快退 / 快进：Shift+←/→  音量 / 静音：Ctrl+↑↓ / M\n"

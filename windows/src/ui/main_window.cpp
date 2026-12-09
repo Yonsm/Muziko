@@ -114,6 +114,14 @@ const wchar_t* sort_label_w(const std::string& s) {
   return L"默认排序";
 }
 
+std::string next_sort_mode(const std::string& cur, bool allow_default = true) {
+  if (cur == "title") return "title_desc";
+  if (cur == "title_desc") return "artist";
+  if (cur == "artist") return "artist_desc";
+  if (cur == "artist_desc") return allow_default ? "" : "title";
+  return "title";
+}
+
 void sort_tracks_range(std::vector<TrackItem>::iterator first, std::vector<TrackItem>::iterator last, const std::string& sort, int* cur_idx = nullptr) {
   if ((sort != "title" && sort != "title_desc" && sort != "artist" && sort != "artist_desc") || last - first < 2) return;
   auto cmp = [](const std::string& a, const std::string& b) {
@@ -141,6 +149,13 @@ void sort_tracks_range(std::vector<TrackItem>::iterator first, std::vector<Track
   std::stable_sort(buf.begin(), buf.end(), [&](const Tagged& a, const Tagged& b) { return less(a.item, b.item); });
   auto it = first;
   for (size_t i = 0; i < buf.size(); ++i, ++it) { if (buf[i].cur) *cur_idx = static_cast<int>(i); *it = std::move(buf[i].item); }
+}
+
+void sort_local_items(std::vector<TrackItem>& list, const std::string& sort) {
+  if (sort.empty() || list.size() < 2) return;
+  auto mid = std::stable_partition(list.begin(), list.end(), [](const TrackItem& t) { return t.kind == "playlist"; });
+  sort_tracks_range(list.begin(), mid, sort.ends_with("_desc") ? "title_desc" : "title");
+  sort_tracks_range(mid, list.end(), sort);
 }
 
 std::string podcast_country_label(const std::string& code) {
@@ -515,7 +530,6 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 void MainWindow::on_create() {
-  launched_at_unix_ = now_unix_sec();
   gate_->alive.store(true);
   gate_->hwnd.store(hwnd_);
 
@@ -573,6 +587,7 @@ void MainWindow::clear_remote_caches() {
   local_dir_filter_.clear();
   local_dirs_.clear();
   local_dir_counts_.clear();
+  raw_local_tracks_.clear();
   local_tracks_.clear();
   feeds_.clear();
   podcast_boards_.clear();
@@ -2115,12 +2130,11 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
   sync_list_footer();
   tab_loaded(MainTab::Library) = false;
   uint32_t gen = ++req_gen_;
-  std::string sort = user_store_.sort;
-  run_bg_task([this, gen, q, dir, sort]() -> std::function<void()> {
+  run_bg_task([this, gen, q, dir]() -> std::function<void()> {
     MuzikoClient cli;
     LocalLibraryPage page;
     std::string err;
-    cli.fetch_local(q, dir, 0, 100, true, page, err, sort);
+    cli.fetch_local(q, dir, 0, 200, true, page, err);
     return [this, gen, q, dir, page = std::move(page), err]() mutable {
       if (gen != req_gen_) return;
       if (!err.empty()) {
@@ -2153,7 +2167,9 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
       local_offset_ = static_cast<int>(page.tracks.size());
       local_total_ = page.total;
       local_has_more_ = local_offset_ < local_total_;
-      local_tracks_ = std::move(page.tracks);
+      raw_local_tracks_ = std::move(page.tracks);
+      local_tracks_ = raw_local_tracks_;
+      sort_local_items(local_tracks_, user_store_.sort);
       tab_loaded(MainTab::Library) = !local_scanning_;
       set_list_items(local_tracks_);
       invalidate();
@@ -2170,12 +2186,11 @@ void MainWindow::load_more_library() {
   std::string q = search_query_;
   std::string dir = local_dir_filter_;
   int off = local_offset_;
-  std::string sort = user_store_.sort;
-  run_bg_task([this, gen, q, dir, off, sort]() -> std::function<void()> {
+  run_bg_task([this, gen, q, dir, off]() -> std::function<void()> {
     MuzikoClient cli;
     LocalLibraryPage page;
     std::string err;
-    cli.fetch_local(q, dir, off, 100, false, page, err, sort);
+    cli.fetch_local(q, dir, off, 200, false, page, err);
     return [this, gen, page = std::move(page), err = std::move(err)]() mutable {
       if (gen != req_gen_) return;
       local_loading_more_ = false;
@@ -2183,7 +2198,9 @@ void MainWindow::load_more_library() {
       local_offset_ += static_cast<int>(page.tracks.size());
       local_total_ = page.tracks.empty() ? local_offset_ : page.total;
       local_has_more_ = local_offset_ < local_total_ && !page.tracks.empty();
-      auto fresh = dedup_append(local_tracks_, page.tracks);
+      auto fresh = dedup_append(raw_local_tracks_, page.tracks);
+      sort_local_items(fresh, user_store_.sort);
+      local_tracks_.insert(local_tracks_.end(), fresh.begin(), fresh.end());
       append_list_items(std::move(fresh));
       invalidate();
     };
@@ -2491,11 +2508,11 @@ void MainWindow::open_collection_item(const TrackItem& item, bool open_queue) {
   std::string src = item.source, id = item.rid, fallback_title = item.title, sort = user_store_.sort;
   run_bg_task([this, src, id, pl_key, fallback_title, open_queue, sort]() -> std::function<void()> {
     MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
-    bool ok = cli.fetch_online_playlist_detail(src, id, "", 100, 0, pl, tracks, err, sort);
+    bool ok = cli.fetch_online_playlist_detail(src, id, "", 100, 0, pl, tracks, err);
     std::string q_title = !fallback_title.empty() ? fallback_title : pl.title;
-    return [this, ok, pl_key, q_title, tracks = std::move(tracks), err, open_queue, sort, src]() mutable {
+    return [this, ok, pl_key, q_title, tracks = std::move(tracks), err, open_queue, sort]() mutable {
       if (!ok || tracks.empty()) { show_toast(err.empty() ? "该歌单暂无曲目" : err, !err.empty()); return; }
-      if (src != "_libdir") sort_tracks_range(tracks.begin(), tracks.end(), sort);
+      sort_tracks_range(tracks.begin(), tracks.end(), sort);
       player_.play_list(tracks, 0);
       active_playlist_key_ = pl_key;
       active_queue_title_ = q_title;
@@ -2625,13 +2642,12 @@ void MainWindow::open_header_menu(POINT pt) {
   } else if (cmd == 106 && MessageBoxW(hwnd_, L"确定清空最近播放记录？此操作不可撤销。", L"清空最近播放", MB_OKCANCEL | MB_ICONWARNING) == IDOK) {
     user_store_.clear_history(); load_mine(); show_toast("已清空最近播放");
   } else if (cmd == 107) {
-    user_store_.sort = user_store_.sort == "title" ? "title_desc"
-                     : user_store_.sort == "title_desc" ? "artist"
-                     : user_store_.sort == "artist" ? "artist_desc"
-                     : user_store_.sort == "artist_desc" ? "" : "title";
+    user_store_.sort = next_sort_mode(user_store_.sort);
     user_store_.save();
-    tab_loaded(MainTab::Library) = false; active_playlist_key_.clear();
-    if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
+    active_playlist_key_.clear();
+    local_tracks_ = raw_local_tracks_;
+    sort_local_items(local_tracks_, user_store_.sort);
+    if (active_tab_ == MainTab::Library) { set_list_items(local_tracks_); invalidate(); }
     else if (active_tab_ == MainTab::Mine) load_mine();
   } else if (cmd == 120) {
     if (const auto* t = player_.current_track()) show_track_info(*t);
@@ -2656,9 +2672,7 @@ void MainWindow::open_header_menu(POINT pt) {
   } else if (cmd == 132 && user_store_.queue.size() >= 2) {
     queue_sort_mode_.clear(); player_.shuffle_queue(); set_list_items(user_store_.queue); show_toast("已随机打乱待播队列");
   } else if (cmd == 134 && user_store_.queue.size() >= 2) {
-    queue_sort_mode_ = queue_sort_mode_ == "title" ? "title_desc"
-                     : queue_sort_mode_ == "title_desc" ? "artist"
-                     : queue_sort_mode_ == "artist" ? "artist_desc" : "title";
+    queue_sort_mode_ = next_sort_mode(queue_sort_mode_, false);
     sort_tracks_range(user_store_.queue.begin(), user_store_.queue.end(), queue_sort_mode_, &user_store_.queue_index);
     active_playlist_key_.clear(); active_queue_title_.clear(); user_store_.save_queue(); set_list_items(user_store_.queue);
     show_toast(std::string("队列已按") + (queue_sort_mode_.starts_with("artist") ? "歌手" : "标题") + (queue_sort_mode_.ends_with("_desc") ? "降序" : "升序"));
@@ -3146,6 +3160,7 @@ void MainWindow::on_command(WORD id) {
       auto outcome = dialogs::show_qr_login(hwnd_, meta, qr_vips);
       if (outcome == dialogs::QRLoginOutcome::Succeeded) {
         if (!qr_vips.empty()) vips_ = std::move(qr_vips);
+        cloud_playlists_.clear();
         if (active_tab_ == MainTab::Discover) load_discover(); else tab_loaded(MainTab::Discover) = false;
         invalidate(false);
         show_toast("已登录：" + (meta.name.empty() ? provider_short_name(meta.id) : meta.name), false);
@@ -3205,9 +3220,8 @@ void MainWindow::on_command(WORD id) {
       }
       break;
     case kCmdAbout: {
-      int64_t up = now_unix_sec() - launched_at_unix_;
       std::wstring cmd;
-      auto act = dialogs::show_about(hwnd_, summary_, user_store_, up, vips_, &cmd);
+      auto act = dialogs::show_about(hwnd_, summary_, user_store_, vips_, &cmd);
       if (act == dialogs::AboutAction::Command) {
         auto cur_t = user_store_.theme;
         bool cur_green = (cur_t == "mint" || cur_t == "forest" || cur_t == "mint-auto");
