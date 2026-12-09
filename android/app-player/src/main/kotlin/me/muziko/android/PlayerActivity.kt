@@ -2445,6 +2445,9 @@ class PlayerActivity : Activity() {
             }
         }
         entries.add(DropEntry("", isDivider = true))
+        if (features.sourceMeta.any { it.supportsVip }) {
+            entries.add(DropEntry(tr("平台账号", "Accounts"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() })
+        }
         entries.add(DropEntry(tr("偏好设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) { showAboutDialog() })
         showDropdownPopup(anchor, entries, alignRight = true)
     }
