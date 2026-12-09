@@ -1971,7 +1971,7 @@
             </div>
           </div>
         </div>
-        <div>
+        <div style="display:none">
           <div class="about-sec-title" id="aboutSecInfo" data-en="App Info">应用信息</div>
           <div class="about-meta-card" id="aboutInfoCard"></div>
         </div>
@@ -2283,7 +2283,6 @@
     usedProxyFallback: false,
     waitOnlineResume: false,
     boardHasMore: false,
-    featureCounts: { radio: 0, podcast: 0 },
     historyRecorded: false,
     lrcLines: [],
     activeLrcIdx: -1,
@@ -2690,7 +2689,7 @@
     if (tabName === 'library') {
       if (dlState.running) void refreshLocal(beginLocalView(true), true);
       else if (!localView || (!localView.ready && !initialLocalRequest)) void ensureLocalView();
-      else if (localView.sort !== state.sort) void refreshLocal();
+      else if (localView.sort !== state.sort) applyLocalSort();
     }
     if (tabName === 'online') void ensureBoardsLoaded();
     if (tabName === 'radio') {
@@ -2778,8 +2777,8 @@
     const vis = {
       library: true,
       online: hasSource('online') && state.onlineSources.length > 0,
-      podcast: hasSource('podcast') && (state.podcastSources.length > 0 || state.podcastFeeds.length > 0 || state.featureCounts.podcast > 0),
-      radio: hasSource('radio') && (state.radioSources.length > 0 || state.radios.length > 0 || state.featureCounts.radio > 0),
+      podcast: hasSource('podcast'),
+      radio: hasSource('radio'),
       mine: true,
     };
     const nav = document.querySelector('.tabbar');
@@ -3532,7 +3531,7 @@
     return row;
   }
 
-  const LOCAL_PAGE_SIZE = 100;
+  const LOCAL_PAGE_SIZE = 200;
   let localView, libraryCount = 0, libraryScanning = false, dirsRevision, dirsRequest, scanTimer;
   const loadMoreObs = {};
   function bindLoadMore(wrapId, btnId, show, onTrigger, label) {
@@ -3630,7 +3629,14 @@
   function beginLocalView() {
     clearTimeout(scanTimer);
     bindLoadMore('localLoadMoreWrap', 'btnLocalLoadMore', false);
-    return localView = { q: $('localFilter').value, dir: localDir, sort: state.sort, list: [], total: 0, shown: 0, ready: false };
+    return localView = { q: $('localFilter').value, dir: localDir, sort: state.sort, raw: [], list: [], total: 0, shown: 0, ready: false };
+  }
+  function applyLocalSort() {
+    if (!localView || !localView.ready) return;
+    localView.sort = state.sort;
+    localView.list = sortLocalItems(localView.raw);
+    localView.shown = 0;
+    renderLocalPage(localView, true);
   }
   function renderLocalPage(view, quiet) {
     const box = $('localList');
@@ -3657,17 +3663,17 @@
     bindLoadMore('localLoadMoreWrap', 'btnLocalLoadMore', end < view.total, async () => {
       const btn = $('btnLocalLoadMore');
       if (view !== localView || !btn || btn.disabled) return;
-      if (view.sort !== state.sort) return refreshLocal();
       btn.disabled = true;
       btn.textContent = tr('加载中...', 'Loading...');
       if (loadMoreObs.localLoadMoreWrap) { loadMoreObs.localLoadMoreWrap.disconnect(); delete loadMoreObs.localLoadMoreWrap; }
       try {
         if (end === view.list.length) {
-          const data = await rpc('library', { q: view.q, dir: view.dir, offset: end, limit: LOCAL_PAGE_SIZE, sort: state.sort });
+          const data = await rpc('library', { q: view.q, dir: view.dir, offset: end, limit: LOCAL_PAGE_SIZE });
           if (view !== localView) return;
           const more = localTracks(data);
           if (data.revision !== view.revision || !more.length) return refreshLocal();
-          view.list = view.list.concat(more);
+          view.raw = view.raw.concat(more);
+          view.list = view.list.concat(sortLocalItems(more));
           view.total = data.total;
         }
         renderLocalPage(view);
@@ -3683,13 +3689,14 @@
     const all = !view.q && !view.dir;
     if (!view.ready && !quiet) setListLoading($('localList'));
     try {
-      const data = await rpc('library', { q: view.q, dir: view.dir, limit: LOCAL_PAGE_SIZE, dirs: all, lang: IS_ZH ? 'zh' : 'en', sort: state.sort });
+      const data = await rpc('library', { q: view.q, dir: view.dir, limit: LOCAL_PAGE_SIZE, dirs: all, lang: IS_ZH ? 'zh' : 'en' });
       if (view !== localView) return;
       if (data && data.health) {
         if (!applySourcesReload(data.health)) void refreshLocal();
         return;
       }
-      view.list = localTracks(data);
+      view.raw = localTracks(data);
+      view.list = sortLocalItems(view.raw);
       view.total = typeof data.total === 'number' ? data.total : view.list.length;
       view.revision = data.revision;
       view.ready = true;
@@ -4010,7 +4017,7 @@
     }
   }
   async function fetchOnlinePlaylist(args, signal) {
-    const data = await rpc('playlist', Object.assign({ limit: 100, offset: 0, lang: IS_ZH ? 'zh' : 'en' }, args.source === '_libdir' && state.sort ? { sort: state.sort } : null, args), signal, getApiTimeoutMs());
+    const data = await rpc('playlist', Object.assign({ limit: 100, offset: 0, lang: IS_ZH ? 'zh' : 'en' }, args), signal, getApiTimeoutMs());
     const raw = data.tracks || [];
     return { playlist: data.playlist || {}, tracks: raw.length && raw[0].file ? localTracks({ tracks: raw }) : boardItems(raw) };
   }
@@ -4030,7 +4037,7 @@
       playlistRequest = null;
       markPlaylistLoading();
       if (!tracks.length) { showToast(tr('该歌单暂无曲目', 'Playlist is empty')); return; }
-      playFromList(pl.source === '_libdir' ? tracks : sortList(tracks), 0);
+      playFromList(sortList(tracks), 0);
       state.queue._plKey = plKey;
       state.queue._localPlId = '';
       state.queue._title = pl.title || pl.name || '';
@@ -5254,6 +5261,11 @@
     const art = (x) => (x && (x.artist || x.creator || x.title || x.name)) || '';
     return list.slice().sort((a, b) => dir * (mode.startsWith('artist') ? (cmp(art(a), art(b)) || cmp(name(a), name(b))) : cmp(name(a), name(b))));
   }
+  function sortLocalItems(list, mode = state.sort) {
+    if (!mode || !Array.isArray(list) || list.length < 2) return list;
+    const dirs = list.filter((t) => t && t.kind === 'playlist'), tracks = list.filter((t) => !t || t.kind !== 'playlist');
+    return sortList(dirs, mode.endsWith('_desc') ? 'title_desc' : 'title').concat(sortList(tracks, mode));
+  }
 
   function renderFavOrHist(skipTabs) {
     if (!skipTabs) renderMineTabs();
@@ -6247,7 +6259,10 @@
     }
     try {
       const d = await rpc('transfer_start', { kind: tfKind, lang: IS_ZH ? 'zh' : 'en' });
-      if (myGen !== tfGen || !$('transferModal')?.classList.contains('open')) return;
+      if (myGen !== tfGen || !$('transferModal')?.classList.contains('open')) {
+        if (d.id) void rpc('transfer_stop', { id: d.id }).catch(() => {});
+        return;
+      }
       tfSessionId = d.id || '';
       if (openBtn && d.localUrl) { openBtn.href = d.localUrl; openBtn.style.display = ''; }
       if ($('tfQrStage')) $('tfQrStage').style.display = d.qrPng ? 'flex' : 'none';
@@ -6277,18 +6292,23 @@
               applyUserPayload(normalizeUserFile(JSON.parse(r.json)));
               showToast(tr('已收到其他设备导入的用户数据', 'User data imported from another device'));
               setTimeout(() => location.reload(), 400);
-            } else if (tfKind === 'vip') {
-              await finishVipChange(r.vips, tr('已导入平台账号', 'Platform accounts imported'));
-            } else if (tfKind === 'sources') {
-              closeOverlay($('srcModal'));
-              if (r.health) applySourcesReload(r.health);
-              showToast(tr('已更新动态音源', 'Dynamic sources updated'));
+            } else {
+              await finishTransferImport(tfKind, r);
             }
           }
         } catch (_) {} finally { tfPolling = false; }
       }, 1500);
     } catch (err) {
       if (myGen === tfGen && st) st.textContent = err.message || tr('启动迁移失败', 'Failed to start transfer');
+    }
+  }
+  async function finishTransferImport(kind, res) {
+    if (kind === 'vip') {
+      await finishVipChange(res.vips, tr('已导入平台账号', 'Platform accounts imported'));
+    } else if (kind === 'sources') {
+      closeOverlay($('srcModal'));
+      if (res.health) applySourcesReload(res.health);
+      showToast(tr('已更新动态音源', 'Dynamic sources updated'));
     }
   }
   function openTransferModal(kind, defaultTab = 'qr') {
@@ -6332,13 +6352,7 @@
       }
       const d = await rpc('transfer_import', { kind: tfKind, text, lang: IS_ZH ? 'zh' : 'en' });
       closeOverlay($('transferModal'));
-      if (tfKind === 'vip') {
-        await finishVipChange(d.vips, tr('已导入平台账号', 'Platform accounts imported'));
-      } else if (tfKind === 'sources') {
-        closeOverlay($('srcModal'));
-        if (d.health) applySourcesReload(d.health);
-        showToast(tr('已更新动态音源', 'Dynamic sources updated'));
-      }
+      await finishTransferImport(tfKind, d);
     } catch (err) { showToast(tr('导入失败：', 'Import failed: ') + err.message, true); }
   };
 
@@ -6428,7 +6442,7 @@
         state.sort = SORT_MODES[(SORT_MODES.indexOf(state.sort) + 1) % SORT_MODES.length];
         state.queue._plKey = '';
         try { saveLocalValue('sort', state.sort || undefined); } catch (_) {}
-        if (tab === 'library') void refreshLocal();
+        if (tab === 'library') applyLocalSort();
         else if (tab === 'mine') renderFavOrHist(true);
       }
       else if (act === 'newpl') openPlaylistModal('create');
@@ -6696,7 +6710,7 @@
   // 另一个标签页改动本机数据时刷新内存快照，避免相互覆盖。
   const DATA_KEYS = [KEY_HIST, KEY_PLAYLISTS, KEY_PROGRESS];
   window.addEventListener('storage', (e) => {
-    if (e.key === 'sort' || e.key === null) { const s = localStorage.getItem('sort'), ns = SORT_MODES.includes(s) ? s : ''; if (ns !== state.sort) { state.sort = ns; state.queue._plKey = ''; if (state.activeTab === 'library') void refreshLocal(); else if (state.activeTab === 'mine') renderFavOrHist(true); } }
+    if (e.key === 'sort' || e.key === null) { const s = localStorage.getItem('sort'), ns = SORT_MODES.includes(s) ? s : ''; if (ns !== state.sort) { state.sort = ns; state.queue._plKey = ''; if (state.activeTab === 'library') applyLocalSort(); else if (state.activeTab === 'mine') renderFavOrHist(true); } }
     if (e.key === KEY_INITED || e.key === null) {
       try {
         const q = JSON.parse(localStorage.getItem(KEY_QUEUE) || 'null');
@@ -6729,7 +6743,6 @@
   function applyHealth(health) {
     if (!health) return;
     state.health = health;
-    state.healthAt = Date.now();
     state.readOnly = Boolean(health.readOnly);
     state.sources = Array.isArray(health.sources) ? health.sources : ['library'];
     state.libraryWritable = health.libraryStatus !== 'disabled';
@@ -6752,11 +6765,9 @@
     state.podcastSources = Array.isArray(health.podcastSources) ? health.podcastSources : [];
     state.radioSources = Array.isArray(health.radioSources) ? health.radioSources : [];
     if (state.onlineSource && !state.onlineSources.includes(state.onlineSource)) state.onlineSource = null;
-    libraryCount = health.libraryCount || 0;
     libraryScanning = !!health.libraryScanning;
     if (libraryScanning) syncLocalScanBar(true);
-    state.featureCounts = { radio: health.radioCount || 0, podcast: health.podcastCount || 0 };
-    try { localStorage.setItem(KEY_BOOT, JSON.stringify([state.onlineSources, srcNames, state.podcastSources, state.radioSources, state.sources, state.featureCounts, state.libraryWritable, feedMetaMap])); } catch (_) {}
+    try { localStorage.setItem(KEY_BOOT, JSON.stringify([state.onlineSources, srcNames, state.podcastSources, state.radioSources, state.sources, state.libraryWritable, feedMetaMap])); } catch (_) {}
     renderLocalDirBtn();
     renderSourceBar();
     renderPodcastSources();
@@ -6791,7 +6802,7 @@
     syncHeaderBar(true);
     try {
       const resp = await rpc('health', { lang: IS_ZH ? 'zh' : 'en' }, undefined, 10000);
-      const health = Object.assign({}, resp.health || resp, { readOnly: !!resp.readOnly, tokenProtected: !!resp.tokenProtected, baseUrl: resp.baseUrl || '', plugins: Array.isArray(resp.plugins) ? resp.plugins : [] });
+      const health = Object.assign({}, resp.health || resp, { readOnly: !!resp.readOnly, plugins: Array.isArray(resp.plugins) ? resp.plugins : [] });
       state.readOnly = Boolean(health.readOnly);
       if (await maybeAutoImportFromServer()) return;
       applyHealth(health);
@@ -7065,9 +7076,8 @@
       state.onlineSources = b[0] || []; Object.assign(srcNames, b[1]);
       state.podcastSources = b[2] || state.podcastSources; state.radioSources = b[3] || state.radioSources;
       if (Array.isArray(b[4])) state.sources = b[4];
-      if (b[5]) state.featureCounts = b[5];
-      if (typeof b[6] === 'boolean') state.libraryWritable = b[6];
-      if (b[7]) { Object.assign(feedMetaMap.radio, b[7].radio); Object.assign(feedMetaMap.podcast, b[7].podcast); }
+      if (typeof b[5] === 'boolean') state.libraryWritable = b[5];
+      if (b[6]) { Object.assign(feedMetaMap.radio, b[6].radio); Object.assign(feedMetaMap.podcast, b[6].podcast); }
       applyTabVisibility(true);
     }
   } catch (_) {}
@@ -7101,15 +7111,7 @@
     { name: tr('网络流式代理', 'Stream Proxy'), path: '/net/{src}/{rid}', feature: 'online' },
     { name: tr('统一远程调用', 'Unified RPC'), path: '/rpc/{op}', method: 'POST' },
   ];
-  function fmtUptime(sec) {
-    sec = Math.max(0, Number(sec) || 0);
-    const m = Math.floor(sec / 60);
-    if (m < 1) return tr('< 1 分钟', '< 1m');
-    if (m < 60) return m + tr(' 分钟', 'm');
-    const h = Math.floor(m / 60);
-    if (h < 24) return h + tr(' 小时 ', 'h ') + (m % 60) + tr(' 分', 'm');
-    return Math.floor(h / 24) + tr(' 天 ', 'd ') + (h % 24) + tr(' 小时', 'h');
-  }
+  let aboutSeq = 0;
   function apiHref(p) {
     return resolvedPicUrl(p);
   }
@@ -7167,20 +7169,14 @@
         '<div class="about-kv"><span>' + htmlText(v) + '</span><b>' + htmlText(k) + '</b></div>').join('');
     }
     if (info) {
-      const ver = (h && h.version) ? h.version : '—';
-      const bt = (h && h.buildTime && h.buildTime !== 'dev') ? h.buildTime : '—';
-      const libCnt = Math.max(libraryCount, localView ? localView.total : 0);
-      const uptimeVal = h && Number.isFinite(Number(h.uptimeSec))
-        ? fmtUptime((Number(h.uptimeSec) || 0) + Math.floor((Date.now() - (state.healthAt || Date.now())) / 1000))
-        : '—';
-      info.innerHTML =
-        '<div class="about-kv"><span>' + tr('程序版本', 'Version') + '</span><b>' + htmlText(ver) + '</b></div>' +
-        '<div class="about-kv"><span>' + tr('构建时间', 'Build Time') + '</span><b>' + htmlText(bt) + '</b></div>' +
-        '<div class="about-kv"><span>' + tr('产品主页', 'Homepage') + '</span><a href="https://muziko.me" target="_blank" rel="noopener noreferrer">muziko.me ↗</a></div>' +
-        '<div class="about-kv"><span>' + tr('代码仓库', 'Code') + '</span><a href="https://github.com/Yonsm/Muziko" target="_blank" rel="noopener noreferrer">github.com/Yonsm/Muziko ↗</a></div>' +
-        '<div class="about-kv"><span>' + tr('曲库 / 播客 / 电台', 'Lib / Pod / Radio') + '</span><b>' + htmlText(h ? (libCnt + ' / ' + (h.podcastCount || 0) + ' / ' + (h.radioCount || 0)) : '—') + '</b></div>' +
-        '<div class="about-kv"><span>' + tr('收藏 / 歌单 / 历史', 'Fav / List / Hist') + '</span><b>' + htmlText(builtinPlaylistItems('fav').length + ' / ' + state.playlists.filter((p) => !isBuiltinPlaylist(p.id)).length + ' / ' + state.history.length) + '</b></div>' +
-        '<div class="about-kv"><span>' + tr('运行时长', 'Uptime') + '</span><b>' + htmlText(uptimeVal) + '</b></div>';
+      const seq = ++aboutSeq, sec = info.parentElement;
+      const setRows = (rows) => {
+        if (sec) sec.style.display = rows.length ? '' : 'none';
+        info.innerHTML = rows.map(([k, v, url]) => '<div class="about-kv"><span>' + htmlText(k) + '</span>' + (url ? '<a href="' + htmlText(url) + '" target="_blank" rel="noopener noreferrer">' + htmlText(v) + ' ↗</a>' : '<b>' + htmlText(v) + '</b>') + '</div>').join('');
+      };
+      return rpc('about', { lang: IS_ZH ? 'zh' : 'en', fav: builtinPlaylistItems('fav').length, pl: state.playlists.filter((p) => !isBuiltinPlaylist(p.id)).length, hist: state.history.length })
+        .then((d) => { if (seq === aboutSeq) setRows(Array.isArray(d && d.rows) ? d.rows : []); })
+        .catch(() => { if (seq === aboutSeq) setRows([]); });
     }
   }
   const setCoreApiView = (on) => {
@@ -7199,7 +7195,7 @@
   }
   $('btnCoreBack').onclick = () => { if ($('aboutApiView').style.display !== 'none') setCoreApiView(false); else closeOverlay($('coreModal')); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('coreModal').classList.contains('open') && $('aboutApiView').style.display !== 'none') { setCoreApiView(false); e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-  const openCoreModal = () => { setCoreApiView(false); openOverlay($('coreModal'), $('btnCoreBack')); renderCoreModal(); };
+  const openCoreModal = async () => { setCoreApiView(false); const p = renderCoreModal(), seq = aboutSeq; if (p) await Promise.race([p, new Promise((r) => setTimeout(r, 400))]); if (seq === aboutSeq) openOverlay($('coreModal'), $('btnCoreBack')); };
   let srcCache = null, srcEditMode = false, srcBusy = false, srcTextLoaded = false;
   const setSrcBusy = (on) => { srcBusy = on; $('btnSrcSave').disabled = on || !srcCache; $('btnSrcCopy').disabled = on || !srcCache; };
   const renderSrcModal = () => {
@@ -7223,7 +7219,7 @@
   $('btnManageSources').onclick = () => openSrcModal(false);
   $('btnSrcSwitch').onclick = () => { srcEditMode = !srcEditMode; renderSrcModal(); };
   $('btnSrcCopy').onclick = () => srcCache && copyText(srcCache.tianshu || '{}');
-  $('btnSrcSave').onclick = () => !srcBusy && srcCache && void runSrcRpc(srcEditMode ? { raw: ($('srcText').value || '').trim() || '{}' } : { off: (srcCache.rows || []).filter((r) => !r.on).map((r) => r.id).join(',') }, true);
+  $('btnSrcSave').onclick = () => { if (srcBusy || !srcCache) return; if (srcEditMode) { const raw = ($('srcText').value || '').trim(); if (!raw) { showToast(tr('音源配置不能为空', 'Sources config cannot be empty'), true); return; } void runSrcRpc({ raw }, true); } else void runSrcRpc({ off: (srcCache.rows || []).filter((r) => !r.on).map((r) => r.id).join(',') }, true); };
   const brandEntry = document.querySelector('.brand');
   if (brandEntry) {
     brandEntry.onclick = () => openCoreModal();
