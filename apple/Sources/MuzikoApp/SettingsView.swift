@@ -28,6 +28,8 @@ public struct SettingsView: View {
     @State private var showVIPSheet: Bool = false
     @State private var transferTarget: TransferKindTarget? = nil
     @State private var showSourcesSheet: Bool = false
+    @State private var aboutRows: [[String]] = []
+    @State private var aboutSeq: Int = 0
 
     private let onClose: (() -> Void)?
     private let onPickMusicFolder: (() -> Void)?
@@ -51,42 +53,7 @@ public struct SettingsView: View {
         #endif
     }
 
-    private var appVersionText: String {
-        if !state.features.version.isEmpty {
-            return state.features.version
-        }
-        if let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, !v.isEmpty {
-            return v
-        }
-        return "—"
-    }
 
-    private var buildTimeText: String {
-        if !state.features.buildTime.isEmpty && state.features.buildTime != "dev" {
-            return state.features.buildTime
-        }
-        if let bt = Bundle.main.object(forInfoDictionaryKey: "MuzikoBuildTime") as? String, !bt.isEmpty {
-            return bt
-        }
-        return "—"
-    }
-
-    private func formatUptime(_ sec: Int) -> String {
-        let m = max(0, sec) / 60
-        if m < 1 { return tr("< 1 分钟", "< 1m") }
-        if m < 60 { return "\(m)" + tr(" 分钟", "m") }
-        let h = m / 60
-        if h < 24 { return "\(h)" + tr(" 小时 ", "h ") + "\(m % 60)" + tr(" 分", "m") }
-        return "\(h / 24)" + tr(" 天 ", "d ") + "\(h % 24)" + tr(" 小时", "h")
-    }
-    private var homepageURL: URL {
-        (Bundle.main.object(forInfoDictionaryKey: "MuzikoHomepageURL") as? String).flatMap(URL.init(string:))
-            ?? URL(string: "https://muziko.me")!
-    }
-    private var repoURL: URL {
-        (Bundle.main.object(forInfoDictionaryKey: "MuzikoRepoURL") as? String).flatMap(URL.init(string:))
-            ?? URL(string: "https://github.com/Yonsm/Muziko")!
-    }
 
     public var body: some View {
         let hPad: CGFloat = isCompactWidth ? 16 : 22
@@ -103,7 +70,9 @@ public struct SettingsView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     appSettingsSection
-                    aboutInfoSection
+                    if !aboutRows.isEmpty {
+                        aboutInfoSection
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, hPad)
@@ -138,6 +107,10 @@ public struct SettingsView: View {
         .tint(pal.accent)
         .onAppear {
             state.activeTheme.applySystemAppearance()
+            reloadAbout()
+        }
+        .onValueChange(of: "\(state.features.remoteURL)|\(state.isConnected)|\(state.favorites.count)|\(state.playlists.count)|\(state.history.count)") { _ in
+            reloadAbout()
         }
         .sheet(isPresented: $showSwitchCoreSheet) {
             SwitchRemoteCoreSheet(
@@ -311,62 +284,26 @@ public struct SettingsView: View {
     // MARK: - Section 2: 应用信息 (Web #aboutInfoCard)
 
     private var aboutInfoSection: some View {
-        let localNum = state.localTotal > 0 ? state.localTotal : state.features.libraryCount
-        let podNum = max(state.podcastFeeds.count, state.features.podcastCount)
-        let radioNum = max(state.radios.count, state.features.radioCount)
-        let now = Date()
-        let elapsed = state.features.isRemote
-            ? state.features.uptimeSec + max(0, Int(now.timeIntervalSince(state.featuresFetchedAt)))
-            : max(0, Int(now.timeIntervalSince(state.launchedAt)))
-        return VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             sectionTitle(tr("应用信息", "App Info"))
             VStack(spacing: 0) {
-                kvRow(tr("程序版本", "Version"), first: true) {
-                    Text(appVersionText)
-                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(pal.text)
-                }
-                kvRow(tr("构建时间", "Build Time")) {
-                    Text(buildTimeText)
-                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(pal.text)
-                }
-                kvRow(tr("产品主页", "Homepage")) {
-                    #if os(tvOS)
-                    Text("muziko.me")
-                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(pal.accent)
-                    #else
-                    Link("muziko.me ↗", destination: homepageURL)
-                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(pal.accent)
-                    #endif
-                }
-                kvRow(tr("代码仓库", "Code")) {
-                    #if os(tvOS)
-                    Text("github.com/Yonsm/Muziko")
-                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(pal.accent)
-                    #else
-                    Link("github.com/Yonsm/Muziko ↗", destination: repoURL)
-                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(pal.accent)
-                    #endif
-                }
-                kvRow(tr("曲库 / 播客 / 电台", "Lib / Pod / Radio")) {
-                    Text("\(localNum) / \(podNum) / \(radioNum)")
-                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(pal.text)
-                }
-                kvRow(tr("收藏 / 歌单 / 历史", "Fav / List / Hist")) {
-                    Text("\(state.favorites.count) / \(state.playlists.count) / \(state.history.count)")
-                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(pal.text)
-                }
-                kvRow(tr("运行时长", "Uptime")) {
-                    Text(formatUptime(elapsed))
-                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(pal.text)
+                ForEach(Array(aboutRows.enumerated()), id: \.offset) { idx, row in
+                    if row.count >= 2 {
+                        kvRow(row[0], first: idx == 0) {
+                            Group {
+                                if row.count >= 3, let url = URL(string: row[2]) {
+                                    #if os(tvOS)
+                                    Text(row[1]).foregroundStyle(pal.accent)
+                                    #else
+                                    Link("\(row[1]) ↗", destination: url).foregroundStyle(pal.accent)
+                                    #endif
+                                } else {
+                                    Text(row[1]).foregroundStyle(pal.text)
+                                }
+                            }
+                            .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -377,6 +314,22 @@ public struct SettingsView: View {
     }
 
     // MARK: - Helpers
+
+    private func reloadAbout() {
+        aboutSeq += 1
+        let seq = aboutSeq
+        let lang = MuzikoL10n.langCode
+        if !state.features.isRemote {
+            aboutRows = (try? EmbeddedCoreManager.shared.invoke("about", ["lang": lang]))?["rows"] as? [[String]] ?? []
+            return
+        }
+        aboutRows = []
+        guard state.features.remoteError.isEmpty else { return }
+        Task.detached {
+            let rows = (try? EmbeddedCoreManager.shared.invoke("about", ["lang": lang]))?["rows"] as? [[String]] ?? []
+            await MainActor.run { if seq == aboutSeq { aboutRows = rows } }
+        }
+    }
 
     private struct TransferKindTarget: Identifiable {
         let id: String
@@ -780,7 +733,7 @@ struct DataTransferSheet: View {
         case "vip":
             return tr("复制平台账号天书到其他设备，或在下方粘贴天书 / JSON 导入（含登录凭据，请勿泄露）", "Copy account Tianshu to another device, or paste Tianshu / JSON below (contains login credentials)")
         case "sources":
-            return tr("复制动态音源天书到其他设备，或在下方粘贴天书 / JSON 导入", "Copy sources Tianshu to another device, or paste Tianshu / JSON below")
+            return tr("复制动态音源天书到其他设备，或在下方粘贴天书 / JSON / 链接导入", "Copy sources Tianshu to another device, or paste Tianshu / JSON / URL below")
         default:
             return tr("复制用户数据天书到其他设备，或在下方粘贴天书 / JSON 导入", "Copy user data Tianshu to another device, or paste Tianshu / JSON below")
         }

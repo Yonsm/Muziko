@@ -45,15 +45,11 @@ public enum MineTabMode: Equatable, Sendable {
 /// 应用级状态中心：协调进程内内置 Go 核心与原生 PlaybackManager。
 @MainActor
 public final class AppState: ObservableObject {
-    public let launchedAt: Date = Date()
     @Published public var config: ServerConfig
     @Published public var embeddedCoreURL: String = ""
     @Published public var embeddedCoreError: String? = nil
     @Published public var connectionStatus: ConnectionStatus = .connecting
-    @Published public var features: ServerFeatures = .default {
-        didSet { featuresFetchedAt = Date() }
-    }
-    public private(set) var featuresFetchedAt: Date = Date()
+    @Published public var features: ServerFeatures = .default
     @Published public var isConnected: Bool = false
     @Published public var isLoading: Bool = true
     @Published public var isBootConnecting: Bool = false
@@ -65,6 +61,7 @@ public final class AppState: ObservableObject {
     @Published public var openNowPlayingTick: Int = 0
     @Published public var openNowPlayingQueueTick: Int = 0
 
+    private var rawLocalTracks: [TrackItem] = []
     @Published public var localTracks: [TrackItem] = []
     @Published public var localTotal: Int = 0
     @Published public var localServerDirs: [String] = []
@@ -164,7 +161,7 @@ public final class AppState: ObservableObject {
     private var downloadSeq: Int = 0
     private var downloadTask: Task<Void, Never>? = nil
 
-    public let localPageSize: Int = 100
+    public let localPageSize: Int = 200
     private var boardRawOffset: Int = 0
     private var localRawOffset: Int = 0
     public var localRemaining: Int { max(0, localTotal - localRawOffset) }
@@ -378,33 +375,50 @@ public final class AppState: ObservableObject {
 
     public var sortModeLabel: String { sortLabel(for: sortMode) }
 
+    private static let zhLocale = Locale(identifier: "zh_CN")
+
     public func cycleSortMode() {
         let modes = UserStore.sortModes
         let next = modes[((modes.firstIndex(of: sortMode) ?? -1) + 1) % modes.count]
         sortMode = next
         userStore.sort = next
-        loadedTabs.remove("library")
         activePlaylistQueueKey = ""
+        applyLocalSort()
     }
 
     public func sorted<T>(_ items: [T], mode: String? = nil, title: (T) -> String, artist: (T) -> String = { _ in "" }) -> [T] {
         let m = mode ?? sortMode
         guard !m.isEmpty, UserStore.sortModes.contains(m), items.count > 1 else { return items }
         let want: ComparisonResult = m.hasSuffix("_desc") ? .orderedDescending : .orderedAscending
+        let opts: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .numeric]
         return items.sorted {
             let t0 = title($0), t1 = title($1)
             if m.hasPrefix("artist") {
                 let a0 = artist($0).trimmingCharacters(in: .whitespacesAndNewlines)
                 let a1 = artist($1).trimmingCharacters(in: .whitespacesAndNewlines)
-                let c = (a0.isEmpty ? t0 : a0).localizedStandardCompare(a1.isEmpty ? t1 : a1)
+                let c = (a0.isEmpty ? t0 : a0).compare(a1.isEmpty ? t1 : a1, options: opts, locale: Self.zhLocale)
                 if c != .orderedSame { return c == want }
             }
-            return t0.localizedStandardCompare(t1) == want
+            return t0.compare(t1, options: opts, locale: Self.zhLocale) == want
         }
     }
 
     public func sorted(_ tracks: [TrackItem], mode: String? = nil) -> [TrackItem] {
         sorted(tracks, mode: mode, title: \.title, artist: \.artist)
+    }
+
+    private func sortLocalItems(_ items: [TrackItem], mode: String? = nil) -> [TrackItem] {
+        let m = mode ?? sortMode
+        guard !m.isEmpty, items.count > 1 else { return items }
+        let dirs = items.filter { $0.kind == "playlist" }
+        let tracks = items.filter { $0.kind != "playlist" }
+        let dirMode = m.hasSuffix("_desc") ? "title_desc" : "title"
+        return sorted(dirs, mode: dirMode) + sorted(tracks, mode: m)
+    }
+
+    private func applyLocalSort() {
+        let next = sortLocalItems(rawLocalTracks)
+        if localTracks != next { localTracks = next }
     }
 
     @discardableResult
@@ -543,6 +557,7 @@ public final class AppState: ObservableObject {
     public func updateLocalMusicDir(_ dir: String) async {
         let trimmed = dir
         guard !trimmed.isEmpty else { return }
+        rawLocalTracks = []
         localTracks = []
         localTotal = 0
         localRawOffset = 0
@@ -602,6 +617,7 @@ public final class AppState: ObservableObject {
 
     private func backfillListPic(key: String, pic: String) {
         if key.hasPrefix("library:") {
+            if let i = rawLocalTracks.firstIndex(where: { $0.key == key && $0.pic.isEmpty }) { rawLocalTracks[i].pic = pic }
             if let i = localTracks.firstIndex(where: { $0.key == key && $0.pic.isEmpty }) { localTracks[i].pic = pic }
         } else {
             if let i = boardTracks.firstIndex(where: { $0.key == key && $0.pic.isEmpty }) { boardTracks[i].pic = pic }
@@ -710,7 +726,7 @@ public final class AppState: ObservableObject {
             let prefetchLocal = !features.isRemote && (requestedTab == "library" || requestedTab.isEmpty)
             async let featTask = client.fetchFeatures()
             async let localTask: LocalLibraryResult? = prefetchLocal
-                ? (try? await client.fetchLocalDetailed(dir: selectedLocalDir, query: localQuery, offset: 0, limit: localPageSize, includeDirs: true, sort: sortMode))
+                ? (try? await client.fetchLocalDetailed(dir: selectedLocalDir, query: localQuery, offset: 0, limit: localPageSize, includeDirs: true))
                 : nil
             let feat = try await featTask
             guard seq == refreshSeq else { return }
@@ -732,7 +748,8 @@ public final class AppState: ObservableObject {
 
             let targetTab = isTabEnabled(requestedTab, in: feat) ? requestedTab : firstVisibleTab(from: feat)
             if targetTab == "library", !feat.isRemote, let bootLocal = await localTask, bootLocal.health == nil {
-                localTracks = bootLocal.tracks
+                rawLocalTracks = bootLocal.tracks
+                localTracks = sortLocalItems(bootLocal.tracks)
                 localTotal = bootLocal.total
                 localRawOffset = bootLocal.tracks.count
                 localServerDirs = bootLocal.dirs
@@ -814,7 +831,7 @@ public final class AppState: ObservableObject {
         defer { endSlowConnect() }
         do {
             try await client.setRemote(url: trimmed)
-            localTracks = []; localTotal = 0; localRawOffset = 0; localServerDirs = []; localDirCounts = [:]; selectedLocalDir = ""; localQuery = ""; localLoadingMore = false; localError = nil
+            rawLocalTracks = []; localTracks = []; localTotal = 0; localRawOffset = 0; localServerDirs = []; localDirCounts = [:]; selectedLocalDir = ""; localQuery = ""; localLoadingMore = false; localError = nil
             resetRemoteTabCaches()
             await CoverImageCache.shared.clearAll()
             await refreshAll(initialTab: lastTab)
@@ -967,8 +984,7 @@ public final class AppState: ObservableObject {
                 query: targetQuery,
                 offset: offset,
                 limit: localPageSize,
-                includeDirs: needDirs,
-                sort: sortMode
+                includeDirs: needDirs
             )
             guard seq == localQuerySeq else { return nil }
             localLoadingMore = false
@@ -984,11 +1000,16 @@ public final class AppState: ObservableObject {
             if reset { noteLocalDirsLoaded(scanning: res.scanning) }
             if reset {
                 localRawOffset = res.tracks.count
-                if localTracks != res.tracks { localTracks = res.tracks }
+                rawLocalTracks = res.tracks
+                let next = sortLocalItems(res.tracks)
+                if localTracks != next { localTracks = next }
             } else {
-                let existing = Set(localTracks.map(\.key))
+                let existing = Set(rawLocalTracks.map(\.key))
                 let fresh = res.tracks.filter { !existing.contains($0.key) }
-                if !fresh.isEmpty { localTracks.append(contentsOf: fresh) }
+                if !fresh.isEmpty {
+                    rawLocalTracks.append(contentsOf: fresh)
+                    localTracks.append(contentsOf: sortLocalItems(fresh))
+                }
                 localRawOffset += res.tracks.count
                 if res.tracks.isEmpty { localTotal = localRawOffset }
             }
@@ -1147,12 +1168,12 @@ public final class AppState: ObservableObject {
         loadingPlaylistKey = key
         defer { if loadingPlaylistKey == key { loadingPlaylistKey = nil } }
         do {
-            let detail = try await client.fetchOnlinePlaylistDetail(source: pl.source, id: pl.rid, limit: 100, offset: 0, sort: pl.source == "_libdir" ? sortMode : "")
+            let detail = try await client.fetchOnlinePlaylistDetail(source: pl.source, id: pl.rid, limit: 100, offset: 0)
             if detail.tracks.isEmpty {
                 showToast(tr("该歌单暂无曲目", "Playlist is empty"))
                 return nil
             }
-            return pl.source == "_libdir" ? detail.tracks : sorted(detail.tracks)
+            return sorted(detail.tracks)
         } catch {
             showToast(tr("歌单加载失败：\(error.localizedDescription)", "Failed to load playlist: \(error.localizedDescription)"), isError: true)
             return nil

@@ -66,9 +66,6 @@ public actor MuzikoClient {
         TrackItem.updateSourceNames(sourceMeta)
         let podcastSources = h["podcastSources"] as? [String] ?? []
         let radioSources = h["radioSources"] as? [String] ?? []
-        let libraryCount = h["libraryCount"] as? Int ?? 0
-        let radioCount = h["radioCount"] as? Int ?? 0
-        let podcastCount = h["podcastCount"] as? Int ?? 0
         let libraryStatus = h["libraryStatus"] as? String ?? "ready"
         let activeSources = h["sources"] as? [String] ?? ["library"]
         return ServerFeatures(
@@ -82,14 +79,6 @@ public actor MuzikoClient {
             sourceMeta: sourceMeta,
             podcastSources: podcastSources,
             radioSources: radioSources,
-            libraryCount: libraryCount,
-            radioCount: radioCount,
-            podcastCount: podcastCount,
-            version: h["version"] as? String ?? "",
-            buildTime: h["buildTime"] as? String ?? "",
-            uptimeSec: h["uptimeSec"] as? Int ?? 0,
-            profile: h["profile"] as? String ?? "",
-            goVersion: h["goVersion"] as? String ?? "",
             libraryScanning: h["libraryScanning"] as? Bool ?? false,
             remoteURL: h["remoteUrl"] as? String ?? "",
             readOnly: h["readOnly"] as? Bool ?? false,
@@ -102,9 +91,8 @@ public actor MuzikoClient {
         dir: String = "",
         query: String = "",
         offset: Int = 0,
-        limit: Int = 100,
-        includeDirs: Bool = false,
-        sort: String = ""
+        limit: Int = 200,
+        includeDirs: Bool = false
     ) async throws -> LocalLibraryResult {
         var args: [String: Any] = [
             "offset": max(0, offset),
@@ -114,7 +102,6 @@ public actor MuzikoClient {
         ]
         if !dir.isEmpty { args["dir"] = dir }
         if !query.isEmpty { args["q"] = query }
-        if !sort.isEmpty { args["sort"] = sort }
         let obj = try await invoke("library", args)
         if obj["health"] is [String: Any] {
             return LocalLibraryResult(tracks: [], total: 0, scanning: false, health: parseFeatures(obj))
@@ -186,12 +173,11 @@ public actor MuzikoClient {
         return BoardTracksPage(tracks: list, hasMore: obj["hasMore"] as? Bool ?? false)
     }
 
-    public func fetchOnlinePlaylistDetail(source: String = "", id: String = "", input: String = "", limit: Int = 50, offset: Int = 0, sort: String = "") async throws -> (playlist: TrackItem, tracks: [TrackItem], total: Int, hasMore: Bool) {
+    public func fetchOnlinePlaylistDetail(source: String = "", id: String = "", input: String = "", limit: Int = 50, offset: Int = 0) async throws -> (playlist: TrackItem, tracks: [TrackItem], total: Int, hasMore: Bool) {
         var args: [String: Any] = ["limit": limit, "offset": max(0, offset), "lang": MuzikoL10n.langCode]
         if !source.isEmpty { args["source"] = source }
         if !id.isEmpty { args["id"] = id }
         if !input.isEmpty { args["input"] = input }
-        if !sort.isEmpty { args["sort"] = sort }
         let obj = try await invoke("playlist", args)
         let pl = (obj["playlist"] as? [String: Any]).flatMap { onlineTrack($0) }
             ?? TrackItem(key: "\(source):\(id)", kind: "playlist", title: id, source: source, rid: id, url: "")

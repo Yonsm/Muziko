@@ -601,9 +601,6 @@ struct MainShellView: View {
         if selectedTab == .library || selectedTab == .mine {
             items.append(MuzikoContextItem(title: state.sortModeLabel, symbol: "arrow.up.arrow.down") {
                 state.cycleSortMode()
-                if selectedTab == .library {
-                    Task { _ = await state.loadLocalPage(reset: true) }
-                }
             })
         }
 

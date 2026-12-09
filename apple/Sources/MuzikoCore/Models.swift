@@ -579,14 +579,6 @@ public struct ServerFeatures: Codable, Sendable {
     public let sourceMeta: [SourceMeta]
     public let podcastSources: [String]
     public let radioSources: [String]
-    public let libraryCount: Int
-    public let radioCount: Int
-    public let podcastCount: Int
-    public let version: String
-    public let buildTime: String
-    public let uptimeSec: Int
-    public let profile: String
-    public let goVersion: String
     public let libraryScanning: Bool
     public let remoteURL: String
     public let readOnly: Bool
@@ -605,14 +597,6 @@ public struct ServerFeatures: Codable, Sendable {
         sourceMeta: [SourceMeta] = [],
         podcastSources: [String] = [],
         radioSources: [String] = [],
-        libraryCount: Int,
-        radioCount: Int,
-        podcastCount: Int,
-        version: String = "",
-        buildTime: String = "",
-        uptimeSec: Int = 0,
-        profile: String = "",
-        goVersion: String = "",
         libraryScanning: Bool = false,
         remoteURL: String = "",
         readOnly: Bool = false,
@@ -628,14 +612,6 @@ public struct ServerFeatures: Codable, Sendable {
         self.sourceMeta = sourceMeta
         self.podcastSources = podcastSources
         self.radioSources = radioSources
-        self.libraryCount = libraryCount
-        self.radioCount = radioCount
-        self.podcastCount = podcastCount
-        self.version = version
-        self.buildTime = buildTime
-        self.uptimeSec = uptimeSec
-        self.profile = profile
-        self.goVersion = goVersion
         self.libraryScanning = libraryScanning
         self.remoteURL = remoteURL
         self.readOnly = readOnly
@@ -689,8 +665,7 @@ public struct ServerFeatures: Codable, Sendable {
         onlineSources: [],
         sourceMeta: [],
         podcastSources: [],
-        radioSources: [],
-        libraryCount: 0, radioCount: 0, podcastCount: 0
+        radioSources: []
     )
 }
 

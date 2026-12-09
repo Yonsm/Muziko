@@ -808,7 +808,6 @@ private struct LocalLibraryView: View {
             ToolbarItemGroup {
                 Button {
                     state.cycleSortMode()
-                    Task { _ = await state.loadLocalPage(reset: true) }
                 } label: { Label { Text(state.sortModeLabel) } icon: { MuzikoSymbolView("muziko.order", size: 16) } }
                 Button {
                     onOpenAbout()
