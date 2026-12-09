@@ -627,6 +627,7 @@ namespace Muziko {
                                         polling = false;
                                         if (!alive || gen != my_gen || session_id != sid) return Source.REMOVE;
                                         if (pr.received) {
+                                            qr_status.label = "已接收数据，可继续传输或关闭窗口";
                                             imported (pr.kind.length > 0 ? pr.kind : kind, pr.health, pr.vips);
                                         } else if (pr.status == "expired") {
                                             stop_session ();
