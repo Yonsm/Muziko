@@ -259,7 +259,7 @@ func (p *OnlineProvider) mapPlaylists(data any, listPath string, fieldMap map[st
 	return out
 }
 
-func (p *OnlineProvider) execPlaylistList(ctx context.Context, op *OpSpec, vars map[string]any, limit int) ([]PlaylistSummary, bool, error) {
+func (p *OnlineProvider) execPlaylistList(ctx context.Context, op *OpSpec, vars map[string]any, limit int, forceCookie bool) ([]PlaylistSummary, bool, error) {
 	if op == nil {
 		return []PlaylistSummary{}, false, nil
 	}
@@ -278,7 +278,7 @@ func (p *OnlineProvider) execPlaylistList(ctx context.Context, op *OpSpec, vars 
 			if sign == nil {
 				sign = op.Sign
 			}
-			data, err := p.doPlaylistReq(withParamSign(ctx, sign), st.Method, st.URL, st.Query, st.Body, st.Headers, st.Cookie || op.Cookie, st.Raw, st.OK, vars, "歌单列表")
+			data, err := p.doPlaylistReq(withParamSign(ctx, sign), st.Method, st.URL, st.Query, st.Body, st.Headers, st.Cookie || op.Cookie || forceCookie, st.Raw, st.OK, vars, "歌单列表")
 			if err != nil {
 				lastErr = err
 				continue
@@ -302,7 +302,7 @@ func (p *OnlineProvider) execPlaylistList(ctx context.Context, op *OpSpec, vars 
 		}
 		return out, len(out) >= limit, nil
 	}
-	data, err := p.doPlaylistReq(withParamSign(ctx, op.Sign), op.Method, op.URL, op.Query, op.Body, op.Headers, op.Cookie, op.Raw, op.OK, vars, "歌单列表")
+	data, err := p.doPlaylistReq(withParamSign(ctx, op.Sign), op.Method, op.URL, op.Query, op.Body, op.Headers, op.Cookie || forceCookie, op.Raw, op.OK, vars, "歌单列表")
 	if err != nil {
 		return nil, false, err
 	}
@@ -316,7 +316,7 @@ func (p *OnlineProvider) Playlists(ctx context.Context, limit, offset int) ([]Pl
 		return []PlaylistSummary{}, false, nil
 	}
 	vars, lim, _ := p.makePageVars(limit, offset, 30)
-	return p.execPlaylistList(ctx, p.src.Ops.Playlists.List, vars, lim)
+	return p.execPlaylistList(ctx, p.src.Ops.Playlists.List, vars, lim, false)
 }
 
 // SearchPlaylists 按关键词搜索在线歌单。
@@ -327,7 +327,7 @@ func (p *OnlineProvider) SearchPlaylists(ctx context.Context, q string, limit, o
 	}
 	vars, lim, _ := p.makePageVars(limit, offset, 30)
 	vars["q"] = q
-	return p.execPlaylistList(ctx, p.src.Ops.Playlists.Search, vars, lim)
+	return p.execPlaylistList(ctx, p.src.Ops.Playlists.Search, vars, lim, false)
 }
 
 // UserPlaylists 拉取当前已登录账号的云端歌单。
@@ -342,7 +342,7 @@ func (p *OnlineProvider) UserPlaylists(ctx context.Context, limit, offset int) (
 	if uid := p.ensureUserID(ctx); uid != "" {
 		vars["uid"] = uid
 	}
-	return p.execPlaylistList(ctx, p.src.Ops.Playlists.User, vars, lim)
+	return p.execPlaylistList(ctx, p.src.Ops.Playlists.User, vars, lim, true)
 }
 
 func (p *OnlineProvider) resolveTrackMappings(fieldMap, stateMap, tiers map[string]string) (map[string]string, map[string]string, map[string]string) {
@@ -789,7 +789,7 @@ func (p *OnlineProvider) ExportPlaylist(ctx context.Context, name string, tracks
 			op := p.src.Ops.Playlists.Create
 			vars := p.makeVars("")
 			vars["name"] = name
-			data, err := p.doPlaylistReq(withParamSign(ctx, op.Sign), op.Method, op.URL, op.Query, op.Body, withWriteUA(op.Headers), op.Cookie, op.Raw, op.OK, vars, "创建歌单")
+			data, err := p.doPlaylistReq(withParamSign(ctx, op.Sign), op.Method, op.URL, op.Query, op.Body, withWriteUA(op.Headers), true, op.Raw, op.OK, vars, "创建歌单")
 			if err != nil {
 				return err
 			}
@@ -846,7 +846,7 @@ func (p *OnlineProvider) ExportPlaylist(ctx context.Context, name string, tracks
 			}
 			vars["items"] = items
 		}
-		_, err := p.doPlaylistReq(withParamSign(ctx, addOp.Sign), addOp.Method, addOp.URL, addOp.Query, addOp.Body, withWriteUA(addOp.Headers), addOp.Cookie, addOp.Raw, addOp.OK, vars, "写入歌单曲目")
+		_, err := p.doPlaylistReq(withParamSign(ctx, addOp.Sign), addOp.Method, addOp.URL, addOp.Query, addOp.Body, withWriteUA(addOp.Headers), true, addOp.Raw, addOp.OK, vars, "写入歌单曲目")
 		return err
 	}
 

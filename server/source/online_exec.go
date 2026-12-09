@@ -78,7 +78,13 @@ func (p *OnlineProvider) CookieNeed() []string {
 	if p.src.Login == nil {
 		return nil
 	}
-	return p.src.Login.Need
+	if len(p.src.Login.Need) > 0 {
+		return p.src.Login.Need
+	}
+	if len(p.src.Login.Keys) > 0 {
+		return p.src.Login.Keys[:1]
+	}
+	return nil
 }
 
 func (p *OnlineProvider) BoardPagination() bool {
@@ -136,10 +142,7 @@ func (p *OnlineProvider) Meta(lang string) SourceMeta {
 		m.MobileURL = p.src.Login.MobileURL
 		m.SupportsQR = p.src.Login.QR != nil && p.src.Login.QR.Create.URL != "" && p.src.Login.QR.Poll.URL != ""
 		m.LoginKeys = p.src.Login.Keys
-		m.LoginNeed = p.src.Login.Need
-		if len(m.LoginNeed) == 0 && len(m.LoginKeys) > 0 {
-			m.LoginNeed = m.LoginKeys[:1]
-		}
+		m.LoginNeed = p.CookieNeed()
 		m.ManualHint = p.src.Login.Hint
 		if m.ManualHint == "" && len(m.LoginNeed) > 0 {
 			host := p.src.Login.URL
@@ -890,7 +893,7 @@ func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (
 	vars := p.makeVars("")
 	vars["cookie"] = cookie
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
-	data, _, err := doWithHosts(withParamSign(withSigner(ctx, p.src.Sign), op.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, cookie, op.Cookie, op.Raw, vars)
+	data, _, err := doWithHosts(withParamSign(withSigner(ctx, p.src.Sign), op.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, cookie, true, op.Raw, vars)
 	if err != nil {
 		return VIPInfo{}, err
 	}
@@ -997,11 +1000,9 @@ func (p *OnlineProvider) BoardTracks(ctx context.Context, bangID int, limit int,
 	}
 	fieldMap, stateMap, tiers := op.Map, op.State, op.Tiers
 	if p.src.Ops.Search != nil {
-		if len(fieldMap) == 0 {
-			fieldMap = p.src.Ops.Search.Map
-			if len(stateMap) == 0 {
-				stateMap = p.src.Ops.Search.State
-			}
+		fieldMap = mergeStringMaps(p.src.Ops.Search.Map, fieldMap)
+		if len(stateMap) == 0 {
+			stateMap = p.src.Ops.Search.State
 		}
 		if len(tiers) == 0 {
 			tiers = p.src.Ops.Search.Tiers

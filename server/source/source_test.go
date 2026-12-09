@@ -976,3 +976,105 @@ func TestVIPTokenStateTrialAndStepsCookie(t *testing.T) {
 		t.Fatalf("steps 通过 headers 传 {cookie} 播通 VIP 后应标为 valid，实际 %+v", st)
 	}
 }
+
+func TestTianshuSlimDefaultsAndCodec(t *testing.T) {
+	// 1. BoardItem 支持紧凑 "id:name" 串与传统对象双格式解析，并按边界安全导出
+	var items []BoardItem
+	if err := json.Unmarshal([]byte(`["3778678:热歌榜",{"id":"26","name":"热歌"},"1:A:B",{"id":"x:y","name":"含冒号ID"}]`), &items); err != nil {
+		t.Fatalf("BoardItem 双格式解析失败: %v", err)
+	}
+	if len(items) != 4 || items[0].ID != "3778678" || items[0].Name != "热歌榜" ||
+		items[1].ID != "26" || items[1].Name != "热歌" ||
+		items[2].ID != "1" || items[2].Name != "A:B" ||
+		items[3].ID != "x:y" || items[3].Name != "含冒号ID" {
+		t.Fatalf("BoardItem 解析结果不符: %+v", items)
+	}
+	marshaled, err := json.Marshal(items)
+	if err != nil || string(marshaled) != `["3778678:热歌榜","26:热歌","1:A:B",{"id":"x:y","name":"含冒号ID"}]` {
+		t.Fatalf("BoardItem 序列化不符: got=%s err=%v", marshaled, err)
+	}
+
+	// 2. CookieNeed 缺省回退 login.keys[:1]，profile/user 歌单默认透传 Cookie，boards.map 按键继承 search.map
+	src := OnlineSource{
+		En:    "DEMO",
+		Name:  "演示",
+		Login: &LoginSpec{URL: "https://example.invalid/", Keys: []string{"SID", "EXTRA"}},
+	}
+	src.Ops.Search = &OpSpec{
+		Map:   map[string]string{"rid": "id", "title": "name", "artist": "ar"},
+		State: map[string]string{"cid": "cid"},
+	}
+	src.Ops.Boards = &BoardSpec{
+		Static: []BoardItem{{ID: "1", Name: "热榜"}},
+		URL:    "https://example.invalid/board?id={bid}",
+		List:   "items",
+		Map:    map[string]string{"title": "bname"},
+	}
+	src.Ops.Profile = &OpSpec{
+		URL: "https://example.invalid/profile",
+		Map: map[string]string{"uid": "uid", "name": "nick"},
+	}
+	src.Ops.Playlists = &PlaylistSpec{
+		Map:  map[string]string{"id": "id", "name": "name"},
+		User: &OpSpec{URL: "https://example.invalid/user/pl", List: "list"},
+	}
+	p := NewOnlineProvider(src, nil, "SID=abc")
+	if !slices.Equal(p.CookieNeed(), []string{"SID"}) || !p.HasCookie() {
+		t.Fatalf("CookieNeed 应默认取 keys[:1]，实际 need=%v hasCookie=%v", p.CookieNeed(), p.HasCookie())
+	}
+	var gotProfileCookie, gotUserPLCookie string
+	p.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := `{}`
+		switch req.URL.Path {
+		case "/profile":
+			gotProfileCookie = req.Header.Get("Cookie")
+			body = `{"uid":"u1","nick":"测试用户"}`
+		case "/user/pl":
+			gotUserPLCookie = req.Header.Get("Cookie")
+			body = `{"list":[{"id":"p1","name":"我的歌单"}]}`
+		case "/board":
+			body = `{"items":[{"id":"r1","bname":"晴天","ar":"周杰伦","cid":"c1"}]}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+	if info, err := p.Profile(context.Background()); err != nil || info.UserID != "u1" || gotProfileCookie != "SID=abc" {
+		t.Fatalf("Profile 默认透传 Cookie 失败: info=%+v cookie=%q err=%v", info, gotProfileCookie, err)
+	}
+	if pls, _, err := p.UserPlaylists(context.Background(), 10, 0); err != nil || len(pls) != 1 || gotUserPLCookie != "SID=abc" {
+		t.Fatalf("UserPlaylists 默认透传 Cookie 失败: pls=%+v cookie=%q err=%v", pls, gotUserPLCookie, err)
+	}
+	if tracks, err := p.BoardTracks(context.Background(), 1, 10, 0); err != nil || len(tracks) != 1 || tracks[0].RID != "r1" || tracks[0].Title != "晴天" || tracks[0].Artist != "周杰伦" || p.lookupState("r1")["cid"] != "c1" {
+		t.Fatalf("BoardTracks 按键继承 search.map/state 失败: tracks=%+v st=%+v err=%v", tracks, p.lookupState("r1"), err)
+	}
+
+	// 3. ExportTianshu 不应对 & 做 HTML 转义（\u0026）
+	ts := ExportTianshu(&Config{
+		Online: []OnlineSource{{
+			En: "DEMO", Name: "演示",
+			Ops: struct {
+				Search    *OpSpec       `json:"search,omitempty"`
+				URL       *OpSpec       `json:"url,omitempty"`
+				Lyric     *OpSpec       `json:"lyric,omitempty"`
+				Pic       *OpSpec       `json:"pic,omitempty"`
+				Profile   *OpSpec       `json:"profile,omitempty"`
+				Boards    *BoardSpec    `json:"boards,omitempty"`
+				Playlists *PlaylistSpec `json:"playlists,omitempty"`
+			}{Search: &OpSpec{URL: "https://example.invalid/s?a=1&b=2"}},
+		}},
+	})
+	dec, err := DecodeCompressedSources(ts)
+	if err != nil || strings.Contains(string(dec), `\u0026`) || !strings.Contains(string(dec), "a=1&b=2") {
+		t.Fatalf("ExportTianshu 不应将 & 转义为 \\u0026: dec=%s err=%v", dec, err)
+	}
+
+	// 4. 格式化 JSON（含换行缩进）压缩往返
+	pretty := []byte("{\n\t\"online\": [\n\t\t{\"en\": \"DEMO\", \"ops\": {\"search\": {\"url\": \"https://example.invalid/api/s?a=1&b=2\"}}}\n\t]\n}")
+	encPretty, err := EncodeCompressedSources(pretty)
+	if err != nil {
+		t.Fatalf("EncodeCompressedSources(pretty) 失败: %v", err)
+	}
+	decPretty, err := DecodeCompressedSources(encPretty)
+	if err != nil || string(decPretty) != string(pretty) {
+		t.Fatalf("格式化 JSON 往返失败: err=%v got=%q", err, decPretty)
+	}
+}
