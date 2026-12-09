@@ -788,6 +788,7 @@ struct DataTransferSheet: View {
                     guard let st = try? await state.transferPoll(id: res.id) else { continue }
                     if Task.isCancelled || tab != .qr || sessionID != res.id { return }
                     if st.received {
+                        qrStatusText = tr("已接收数据，可继续传输或关闭窗口", "Data received — continue transferring or close")
                         await state.applyTransferImported(kind: st.kind.isEmpty ? kind : st.kind, health: st.health, vips: st.vips)
                         onImported?()
                     }
