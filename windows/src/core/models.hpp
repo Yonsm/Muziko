@@ -580,8 +580,8 @@ struct LocalLibraryPage {
   std::vector<std::string> dirs;
   std::map<std::string, int> dir_counts;
   std::string root;
-  bool has_health = false;
-  ServiceSummary health;
+  bool has_transfer = false;
+  TransferImportResult transfer;
 };
 
 struct LyricLine {

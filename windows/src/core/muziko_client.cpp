@@ -13,6 +13,32 @@ namespace muziko {
 
 namespace {
 
+void parse_vips(const json::Value& res, std::vector<VIPStatus>& out) {
+  out.clear();
+  if (auto arr = res.get("vips") ? res.get("vips")->as_array() : nullptr) {
+    for (const auto& a : *arr) {
+      VIPStatus st;
+      st.platform = a.str("platform");
+      st.name = a.str("name");
+      st.logged_in = a.boolean("loggedIn");
+      st.nickname = a.str("nickname");
+      st.vip_label = a.str("vipLabel");
+      st.token_state = a.str("tokenState", "none");
+      st.token_reason = a.str("tokenReason");
+      st.cookie = a.str("cookie");
+      out.push_back(std::move(st));
+    }
+  }
+}
+
+void parse_transfer_import(const json::Value& res, const std::string& fallback_kind, TransferImportResult& out) {
+  out.kind = res.str("kind", fallback_kind);
+  if (res.get("vips") != nullptr) {
+    out.has_vips = true;
+    parse_vips(res, out.vips);
+  }
+}
+
 void parse_tracks_array(const json::Value* arr_val, const std::string& default_kind,
                         std::vector<TrackItem>& out) {
   out.clear();
@@ -163,9 +189,9 @@ bool MuzikoClient::fetch_local(const std::string& q, const std::string& dir,
   if (!MuzikoBridge::instance().invoke("library", args, res, err)) return false;
 
   out = LocalLibraryPage{};
-  if (auto h = res.get("health"); h && h->as_object()) {
-    out.has_health = true;
-    parse_health_summary(res, out.health);
+  if (auto tr = res.get("transfer"); tr && tr->as_object()) {
+    out.has_transfer = true;
+    parse_transfer_import(*tr, "", out.transfer);
     return true;
   }
   parse_tracks_array(res.get("tracks"), "library", out.tracks);
@@ -525,28 +551,6 @@ bool MuzikoClient::fetch_local_pic_bytes(const std::string& file,
   return MuzikoBridge::instance().read_library_pic(file, bytes_out, err);
 }
 
-namespace {
-
-void parse_vips(const json::Value& res, std::vector<VIPStatus>& out) {
-  out.clear();
-  if (auto arr = res.get("vips") ? res.get("vips")->as_array() : nullptr) {
-    for (const auto& a : *arr) {
-      VIPStatus st;
-      st.platform = a.str("platform");
-      st.name = a.str("name");
-      st.logged_in = a.boolean("loggedIn");
-      st.nickname = a.str("nickname");
-      st.vip_label = a.str("vipLabel");
-      st.token_state = a.str("tokenState", "none");
-      st.token_reason = a.str("tokenReason");
-      st.cookie = a.str("cookie");
-      out.push_back(std::move(st));
-    }
-  }
-}
-
-}  // namespace
-
 bool MuzikoClient::fetch_vips(std::vector<VIPStatus>& out, std::string& err) {
   json::Value res;
   if (!MuzikoBridge::instance().invoke("vip", {}, res, err)) return false;
@@ -627,11 +631,7 @@ bool MuzikoClient::transfer_import(const std::string& kind, const std::string& t
   args["lang"] = "zh";
   json::Value res;
   if (!MuzikoBridge::instance().invoke("transfer_import", args, res, err)) return false;
-  out.kind = res.str("kind", kind);
-  if (res.get("vips") != nullptr) {
-    out.has_vips = true;
-    parse_vips(res, out.vips);
-  }
+  parse_transfer_import(res, kind, out);
   return true;
 }
 
@@ -664,15 +664,6 @@ bool MuzikoClient::transfer_poll(const std::string& id, TransferPollResult& out,
     parse_vips(res, out.vips);
   }
   return true;
-}
-
-void MuzikoClient::transfer_stop(const std::string& id) {
-  if (id.empty()) return;
-  json::Object args;
-  args["id"] = id;
-  json::Value res;
-  std::string err;
-  MuzikoBridge::instance().invoke("transfer_stop", args, res, err);
 }
 
 std::vector<bool> MuzikoClient::check_downloaded(const std::vector<TrackItem>& tracks, const std::string& dir) {

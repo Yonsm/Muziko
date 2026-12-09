@@ -837,8 +837,7 @@ struct TransferDialogState {
   TransferStartResult pending_start;
   TransferPollResult pending_poll;
   TransferImportResult pending_import;
-  std::vector<VIPStatus> result_vips;
-  bool has_result_vips = false, imported = false, done = false;
+  bool done = false;
   bool is_failed = false, is_refresh = false, has_lan = true, copying = false, importing = false;
   int tab = 0;  // 0 = 扫码, 1 = 天书
   UINT dpi = 96;
@@ -850,6 +849,7 @@ struct TransferDialogState {
   HBITMAP qr_bmp = nullptr;
   int qr_w = 0, qr_h = 0;
   RECT qr_rect{};
+  std::function<void(const std::string&, const std::vector<VIPStatus>&, bool)> on_imported;
   std::function<void(const std::string&)> on_copy;
   std::atomic<bool> alive{true}, polling{false};
   std::atomic<int> gen{0};
@@ -860,9 +860,7 @@ void stop_transfer_session(HWND hwnd, const std::shared_ptr<TransferDialogState>
   ++st->gen;
   KillTimer(hwnd, kTimerTfPoll);
   st->polling.store(false);
-  std::string sid = std::move(st->session_id);
   st->session_id.clear();
-  if (!sid.empty()) std::thread([sid]() { MuzikoClient{}.transfer_stop(sid); }).detach();
 }
 
 void start_transfer_qr(HWND hwnd, const std::shared_ptr<TransferDialogState>& st, bool refresh = false) {
@@ -875,10 +873,7 @@ void start_transfer_qr(HWND hwnd, const std::shared_ptr<TransferDialogState>& st
   std::thread([hwnd, st, kind = st->kind, my_gen]() {
     MuzikoClient cli; TransferStartResult res; std::string err;
     bool ok = cli.transfer_start(kind, res, err);
-    if (!st->alive.load() || st->gen.load() != my_gen) {
-      if (ok && !res.id.empty()) cli.transfer_stop(res.id);
-      return;
-    }
+    if (!st->alive.load() || st->gen.load() != my_gen) return;
     {
       std::lock_guard<std::mutex> lk(st->mu);
       st->pending_start = std::move(res);
@@ -938,7 +933,7 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       st->hwnd_qr_status = mk(L"STATIC", L"正在准备…", SS_CENTER, pad, qr_y + qr_sz + S(10), cw - pad * 2, S(22), 0);
       int bh = S(30), by = ch - S(18) - bh;
       int open_w = S(116);
-      st->btn_open_url = mk(L"BUTTON", L"浏览器打开 ↗", WS_TABSTOP | BS_PUSHBUTTON, (cw - open_w) / 2, by, open_w, bh, kIdTfOpenUrl);
+      st->btn_open_url = mk(L"BUTTON", L"打开迁移页 ↗", WS_TABSTOP | BS_PUSHBUTTON, (cw - open_w) / 2, by, open_w, bh, kIdTfOpenUrl);
       EnableWindow(st->btn_open_url, FALSE);
       st->hwnd_text_hint = mk(L"STATIC", L"复制天书到其他设备，或在下方粘贴天书 / JSON 导入", SS_LEFT, pad, S(52), cw - pad * 2, S(22), 0);
       int edit_y = S(78), edit_h = by - edit_y - S(34);
@@ -989,7 +984,7 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       st->qr_bmp = st->has_lan ? decode_png_hbitmap(png, st->qr_w, st->qr_h) : nullptr;
       SetWindowTextW(st->hwnd_qr_status,
                      st->has_lan ? (st->is_refresh ? L"二维码已刷新，等待扫码…" : L"等待扫码…")
-                                 : L"未检测到局域网，可点击下方浏览器打开");
+                                 : L"未检测到局域网，可点击下方打开迁移页");
       if (st->tab == 0) InvalidateRect(hwnd, &st->qr_rect, TRUE);
       SetTimer(hwnd, kTimerTfPoll, 1500, nullptr);
       return 0;
@@ -1011,10 +1006,8 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       TransferPollResult pr;
       { std::lock_guard<std::mutex> lk(st->mu); pr = std::move(st->pending_poll); }
       if (pr.received) {
-        stop_transfer_session(hwnd, st);
-        st->imported = true;
-        if (pr.has_vips) { st->has_result_vips = true; st->result_vips = std::move(pr.vips); }
-        st->done = true; DestroyWindow(hwnd);
+        if (st->on_imported) st->on_imported(pr.kind.empty() ? st->kind : pr.kind, pr.vips, pr.has_vips);
+        SetWindowTextW(st->hwnd_qr_status, L"已接收数据，可继续传输或关闭窗口");
       } else if (pr.status == "expired") {
         stop_transfer_session(hwnd, st);
         SetWindowTextW(st->hwnd_qr_status, L"二维码已过期，点击二维码刷新");
@@ -1045,8 +1038,7 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       if (lp) {
         TransferImportResult ir;
         { std::lock_guard<std::mutex> lk(st->mu); ir = std::move(st->pending_import); }
-        st->imported = true;
-        if (ir.has_vips) { st->has_result_vips = true; st->result_vips = std::move(ir.vips); }
+        if (st->on_imported) st->on_imported(ir.kind.empty() ? st->kind : ir.kind, ir.vips, ir.has_vips);
         st->done = true; DestroyWindow(hwnd);
       } else {
         std::string err;
@@ -1168,12 +1160,8 @@ QRLoginOutcome show_qr_login(HWND owner, const SourceMeta& meta, std::vector<VIP
 }
 
 bool show_transfer_dialog(HWND owner, const std::string& kind,
-                          bool& imported_out,
-                          std::vector<VIPStatus>& vips_out,
-                          bool& has_vips_out,
+                          std::function<void(const std::string&, const std::vector<VIPStatus>&, bool)> on_imported,
                           std::function<void(const std::string&)> on_copy) {
-  imported_out = false;
-  has_vips_out = false;
   static bool reg = false;
   HINSTANCE hinst = GetModuleHandleW(nullptr);
   if (!reg) {
@@ -1189,6 +1177,7 @@ bool show_transfer_dialog(HWND owner, const std::string& kind,
   POINT p = center_dialog_pos(owner, w, h);
   auto st = std::make_shared<TransferDialogState>();
   st->kind = kind;
+  st->on_imported = std::move(on_imported);
   st->on_copy = std::move(on_copy);
   std::wstring title = (kind == "vip") ? L"平台账号 · 迁移" : ((kind == "sources") ? L"动态音源 · 迁移" : L"用户数据 · 迁移");
   if (owner) EnableWindow(owner, FALSE);
@@ -1202,9 +1191,6 @@ bool show_transfer_dialog(HWND owner, const std::string& kind,
   }
   st->alive.store(false);
   if (owner) { EnableWindow(owner, TRUE); SetForegroundWindow(owner); }
-  imported_out = st->imported;
-  has_vips_out = st->has_result_vips;
-  if (st->has_result_vips) vips_out = std::move(st->result_vips);
   return true;
 }
 

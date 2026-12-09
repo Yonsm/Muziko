@@ -2144,12 +2144,10 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
         show_toast(err, true);
         return;
       }
-      if (page.has_health) {
+      if (page.has_transfer) {
         search_query_.clear();
-        clear_remote_caches();
-        bootstrap_health(true);
-        show_toast("音源配置已更新", false);
-        invalidate();
+        apply_transfer_imported(page.transfer.kind, page.transfer.vips, page.transfer.has_vips);
+        if (page.transfer.kind != "sources") load_library();
         return;
       }
       local_dirs_ = std::move(page.dirs);
@@ -3251,30 +3249,12 @@ void MainWindow::on_command(WORD id) {
         else if (cmd.rfind(L"tf:", 0) == 0) {
           std::string kind = wide_to_utf8(cmd.substr(3));
           if (summary_.read_only && kind != "user") break;
-          bool imported = false, has_vips = false;
-          std::vector<VIPStatus> new_vips;
-          dialogs::show_transfer_dialog(hwnd_, kind, imported, new_vips, has_vips,
-                                        [this](const std::string& s) { copy_to_clipboard(s); });
-          if (imported) {
-            if (kind == "user") {
-              user_store_.reload_from_core();
-              reload_after_store_reset();
-              show_toast("已导入用户数据", false);
-            } else if (kind == "vip") {
-              if (has_vips) vips_ = std::move(new_vips);
-              else bootstrap_health();
-              cloud_playlists_.clear();
-              if (active_tab_ == MainTab::Discover) load_discover();
-              else tab_loaded(MainTab::Discover) = false;
-              invalidate(true);
-              show_toast("已导入平台账号", false);
-            } else if (kind == "sources") {
-              clear_remote_caches();
-              bootstrap_health(true);
-              show_toast("已导入动态音源", false);
-              invalidate();
-            }
-          }
+          dialogs::show_transfer_dialog(
+              hwnd_, kind,
+              [this](const std::string& rk, const std::vector<VIPStatus>& new_vips, bool has_vips) {
+                apply_transfer_imported(rk, new_vips, has_vips);
+              },
+              [this](const std::string& s) { copy_to_clipboard(s); });
         }
         else if (cmd.rfind(L"vip:", 0) == 0) on_command(static_cast<WORD>(kCmdVipBase + std::stoi(cmd.substr(4))));
         break;
@@ -3468,6 +3448,28 @@ void MainWindow::show_tray_menu() {
   SetForegroundWindow(hwnd_);
   TrackPopupMenu(menu, TPM_RIGHTALIGN | TPM_BOTTOMALIGN, pt.x, pt.y, 0, hwnd_, nullptr);
   DestroyMenu(menu);
+}
+
+void MainWindow::apply_transfer_imported(const std::string& rk, const std::vector<VIPStatus>& new_vips, bool has_vips) {
+  if (rk == "user") {
+    user_store_.reload_from_core();
+    reload_after_store_reset();
+    show_toast("已导入用户数据", false);
+  } else if (rk == "vip") {
+    if (has_vips) vips_ = new_vips;
+    else bootstrap_health();
+    cloud_playlists_.clear();
+    if (active_tab_ == MainTab::Discover) load_discover();
+    else tab_loaded(MainTab::Discover) = false;
+    if (active_tab_ == MainTab::Mine) load_mine();
+    invalidate(true);
+    show_toast("已导入平台账号", false);
+  } else if (rk == "sources") {
+    clear_remote_caches();
+    bootstrap_health(true);
+    show_toast("已导入动态音源", false);
+    invalidate();
+  }
 }
 
 }  // namespace muziko
