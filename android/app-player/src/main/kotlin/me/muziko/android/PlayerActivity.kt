@@ -5944,6 +5944,7 @@ class PlayerActivity : Activity() {
                                                 polling = false
                                                 if (!alive || gen != myGen || sessionId != sid) return@post
                                                 if (pr.received) {
+                                                    statusTv.text = tr("已接收数据，可继续传输或关闭窗口", "Data received — continue transferring or close")
                                                     applyTransferImported(pr.kind.ifEmpty { kind }, pr.health, pr.vips)
                                                 } else if (pr.status == "expired") {
                                                     stopSession()
