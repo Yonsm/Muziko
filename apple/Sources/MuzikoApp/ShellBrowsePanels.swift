@@ -632,7 +632,7 @@ extension MainShellView {
                     let push = pushMenuItems(dir: pl.rid)
                     if !push.isEmpty { items.append(.divider()); items.append(contentsOf: push) }
                 }
-            } else if !state.features.readOnly {
+            } else {
                 items.append(MuzikoContextItem(title: tr("存为歌单", "Save as Playlist"), symbol: "text.badge.plus") {
                     Task { await state.importOnlinePlaylistAsLocal(pl) }
                 })

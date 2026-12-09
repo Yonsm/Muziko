@@ -158,7 +158,7 @@ public struct NowPlayingSheetView: View {
             items.append(MuzikoContextItem(title: subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow Show"), symbol: subbed ? "heart.fill" : "heart") {
                 _ = state.togglePodcastSub(podFeed)
             })
-        } else if !state.features.readOnly && player.queue.contains(where: { $0.kind != "radio" && $0.kind != "podcast" }) {
+        } else if player.queue.contains(where: { $0.kind != "radio" && $0.kind != "podcast" }) {
             items.append(MuzikoContextItem(title: tr("存为歌单", "Save Playlist"), symbol: "text.badge.plus") {
                 saveQueueName = state.suggestedQueuePlaylistName
                 showSaveQueueAlert = true
