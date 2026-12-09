@@ -80,11 +80,11 @@ namespace Muziko {
             new Thread<void> ("muziko-pl-open", () => {
                 try {
                     TrackItem? meta;
-                    var tracks = new MuzikoClient ().fetch_online_playlist_detail (source, id, "", limit, 0, out meta, source == "_libdir" ? sort : "");
+                    var tracks = new MuzikoClient ().fetch_online_playlist_detail (source, id, "", limit, 0, out meta);
                     string pl_title = meta != null ? meta.title : "";
                     Idle.add (() => {
                         if (tracks.length == 0) { toast_requested (source == "_libdir" ? "该目录暂无曲目" : "该歌单暂无曲目", false); return Source.REMOVE; }
-                        if (source != "_libdir") tracks = UserStore.sort_tracks (tracks, sort);
+                        tracks = UserStore.sort_tracks (tracks, sort);
                         play_list (tracks, 0);
                         active_playlist_key = pl_key;
                         active_queue_title = pl_title;

@@ -806,7 +806,7 @@ namespace Muziko {
                 var bsort = TrackRow.make_menu_btn (UserStore.sort_label (qs), false, "mz-order-symbolic");
                 bsort.clicked.connect (() => {
                     pop.popdown ();
-                    controller.sort_queue (qs == "title" ? "title_desc" : (qs == "title_desc" ? "artist" : (qs == "artist" ? "artist_desc" : "title")));
+                    controller.sort_queue (UserStore.next_sort (qs, false));
                 });
                 box.append (bsort);
             }

@@ -4,7 +4,7 @@ namespace Muziko {
      * 曲库页：统一使用「全部合集」筛选，支持后台自动扫描、选择音乐目录、重扫与分页加载。
      */
     public class LibraryPage : Gtk.Box {
-        private const int PAGE_SIZE = 100;
+        private const int PAGE_SIZE = 200;
         private int local_offset = 0;
 
         private PlaybackController controller;
@@ -18,6 +18,7 @@ namespace Muziko {
 
         private GenericArray<string> all_dirs = new GenericArray<string> ();
         private HashTable<string, int> dir_counts = new HashTable<string, int> (str_hash, str_equal);
+        private GenericArray<TrackItem> raw_tracks = new GenericArray<TrackItem> ();
         private GenericArray<TrackItem> tracks = new GenericArray<TrackItem> ();
         private string active_dir = "";
         private string active_query = "";
@@ -28,7 +29,6 @@ namespace Muziko {
 
         public int total_tracks { get { int all_n = dir_counts.lookup (""); return all_n > 0 ? all_n : total_count; } }
         public string current_dir { get { return active_dir; } }
-        public string loaded_sort { get; private set; default = ""; }
 
         public signal void choose_directory_requested ();
         public signal void sources_reloaded (ServiceSummary summary);
@@ -145,14 +145,30 @@ namespace Muziko {
             });
         }
 
+        private static GenericArray<TrackItem> sort_local_items (GenericArray<TrackItem> list, string sort) {
+            if (UserStore.normalize_sort (sort) == "" || list.length <= 1) return list;
+            var dirs = new GenericArray<TrackItem> ();
+            var items = new GenericArray<TrackItem> ();
+            for (int i = 0; i < list.length; i++) {
+                if (list[i].kind == "playlist") dirs.add (list[i]); else items.add (list[i]);
+            }
+            var out_list = UserStore.sort_tracks (dirs, sort.has_suffix ("_desc") ? "title_desc" : "title");
+            var sorted_items = UserStore.sort_tracks (items, sort);
+            for (int i = 0; i < sorted_items.length; i++) out_list.add (sorted_items[i]);
+            return out_list;
+        }
+
+        public void apply_sort () {
+            tracks = sort_local_items (raw_tracks, controller.user_store.sort);
+            render_tracks ();
+        }
+
         public void refresh (bool include_dirs) {
             req_seq++;
             btn_load_more.sensitive = true;
             uint seq = req_seq;
             var dir = active_dir;
             var q = active_query;
-            var sort = controller.user_store.sort;
-            loaded_sort = sort;
             if (scan_poll_id > 0) {
                 Source.remove (scan_poll_id);
                 scan_poll_id = 0;
@@ -160,7 +176,7 @@ namespace Muziko {
 
             new Thread<void> ("muziko-local", () => {
                 try {
-                    var page = client.fetch_local (dir, q, 0, PAGE_SIZE, include_dirs, sort);
+                    var page = client.fetch_local (dir, q, 0, PAGE_SIZE, include_dirs);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         if (page.health != null) {
@@ -169,7 +185,8 @@ namespace Muziko {
                             sources_reloaded (page.health);
                             return Source.REMOVE;
                         }
-                        tracks = page.tracks;
+                        raw_tracks = page.tracks;
+                        tracks = sort_local_items (raw_tracks, controller.user_store.sort);
                         local_offset = (int) page.tracks.length;
                         total_count = page.total;
                         lbl_meta.label = @"$(page.total) 首曲目";
@@ -212,27 +229,30 @@ namespace Muziko {
             uint seq = req_seq;
             var dir = active_dir;
             var q = active_query;
-            var sort = loaded_sort;
             int offset = local_offset;
             btn_load_more.sensitive = false;
             btn_load_more.label = "加载中...";
 
             new Thread<void> ("muziko-local-more", () => {
                 try {
-                    var page = client.fetch_local (dir, q, offset, PAGE_SIZE, false, sort);
+                    var page = client.fetch_local (dir, q, offset, PAGE_SIZE, false);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
                         int start = (int) tracks.length;
                         var seen = new GenericSet<string> (str_hash, str_equal);
-                        for (int i = 0; i < tracks.length; i++) seen.add (tracks[i].canonical_key ());
+                        for (int i = 0; i < raw_tracks.length; i++) seen.add (raw_tracks[i].canonical_key ());
+                        var fresh = new GenericArray<TrackItem> ();
                         for (int i = 0; i < page.tracks.length; i++) {
                             var k = page.tracks[i].canonical_key ();
                             if (!seen.contains (k)) {
                                 seen.add (k);
-                                tracks.add (page.tracks[i]);
+                                raw_tracks.add (page.tracks[i]);
+                                fresh.add (page.tracks[i]);
                             }
                         }
+                        var sorted_fresh = sort_local_items (fresh, controller.user_store.sort);
+                        for (int i = 0; i < sorted_fresh.length; i++) tracks.add (sorted_fresh[i]);
                         local_offset += (int) page.tracks.length;
                         total_count = page.tracks.length == 0 ? local_offset : page.total;
                         update_load_more ();

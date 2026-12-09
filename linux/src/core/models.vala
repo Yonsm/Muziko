@@ -459,14 +459,6 @@ namespace Muziko {
     }
 
     public class ServiceSummary : Object {
-        public string version { get; set; default = ""; }
-        public string build_time { get; set; default = ""; }
-        public string go_version { get; set; default = ""; }
-        public string profile { get; set; default = ""; }
-        public int64 uptime_sec { get; set; default = 0; }
-        public int library_count { get; set; default = 0; }
-        public int podcast_count { get; set; default = 0; }
-        public int radio_count { get; set; default = 0; }
         public bool library_scanning { get; set; default = false; }
         public string library_status { get; set; default = "ready"; }
         public bool library { get; set; default = true; }
@@ -639,15 +631,6 @@ namespace Muziko {
         return "%02d:%02d".printf (m, s);
     }
 
-    public string format_uptime (int64 sec) {
-        if (sec < 0) sec = 0;
-        if (sec < 60) return @"$sec 秒";
-        int64 m = sec / 60;
-        if (m < 60) return @"$m 分钟";
-        int64 h = m / 60;
-        if (h < 24) return @"$h 小时 $(m % 60) 分";
-        return @"$(h / 24) 天 $(h % 24) 小时";
-    }
 
     private string join_parts (GenericArray<string> parts, string fallback) {
         if (parts.length == 0) return fallback;

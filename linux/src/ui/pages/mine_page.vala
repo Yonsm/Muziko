@@ -28,7 +28,15 @@ namespace Muziko {
         public signal void online_playlist_context_requested (TrackItem pl, Gtk.Widget anchor, double x, double y);
 
         public void set_summary (ServiceSummary sum) { this.summary = sum; refresh (); }
-        public void invalidate_cloud_cache (string src, bool force = false) { cloud_pls.remove (src); if (force || mode == @"cloud:$src") load_cloud_playlists (src, force); }
+        public void invalidate_cloud_cache (string src = "", bool force = false) {
+            if (src.length == 0) {
+                cloud_pls.remove_all ();
+                if (mode.has_prefix ("cloud:")) load_cloud_playlists (mode.substring (6), force);
+                return;
+            }
+            cloud_pls.remove (src);
+            if (force || mode == @"cloud:$src") load_cloud_playlists (src, force);
+        }
         public string current_mode () { return mode; }
         public bool is_fav_mode () { return mode == "fav"; }
         public void select_local_playlists () { mode = "localpls"; controller.user_store.mine_tab = "localpls"; refresh (); }

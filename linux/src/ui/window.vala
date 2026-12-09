@@ -10,7 +10,6 @@ namespace Muziko {
         private PlaybackController controller;
         private MuzikoClient client;
         private ServiceSummary summary = new ServiceSummary ();
-        private int64 launched_unix;
 
         private Gtk.Box header_box;
         private Gtk.Label lbl_slogan;
@@ -49,7 +48,7 @@ namespace Muziko {
         private bool alive = true;
         private GenericArray<string> visible_tabs = new GenericArray<string> ();
 
-        public MainWindow (Gtk.Application app, PlaybackController ctrl, int64 launched_at) {
+        public MainWindow (Gtk.Application app, PlaybackController ctrl) {
             Object (
                 application: app,
                 title: "众乐乐",
@@ -58,7 +57,6 @@ namespace Muziko {
             );
             this.controller = ctrl;
             this.client = new MuzikoClient ();
-            this.launched_unix = launched_at;
             add_css_class ("muziko-window");
 
             var overlay = new Gtk.Overlay ();
@@ -582,7 +580,6 @@ namespace Muziko {
             if (tab_id == "online") discover_page.ensure_loaded ();
             else if (tab_id == "library") {
                 if (dl_running) library_page.refresh (true);
-                else if (library_page.loaded_sort != controller.user_store.sort) library_page.refresh (false);
             }
             else if (tab_id == "podcast") podcast_page.ensure_loaded ();
             else if (tab_id == "radio") radio_page.ensure_loaded ();
@@ -744,11 +741,11 @@ namespace Muziko {
                 var bsort = TrackRow.make_menu_btn (UserStore.sort_label (s), false, "mz-order-symbolic");
                 bsort.clicked.connect (() => {
                     pop.popdown ();
-                    controller.user_store.sort = s == "" ? "title" : (s == "title" ? "title_desc" : (s == "title_desc" ? "artist" : (s == "artist" ? "artist_desc" : "")));
+                    controller.user_store.sort = UserStore.next_sort (s);
                     controller.active_playlist_key = "";
                     controller.user_store.save ();
-                    if (active_tab == "library") library_page.refresh (false);
-                    else mine_page.refresh ();
+                    library_page.apply_sort ();
+                    if (active_tab == "mine") mine_page.refresh ();
                 });
                 box.append (bsort); has_top = true;
             }
@@ -980,15 +977,7 @@ namespace Muziko {
         }
 
         private void open_about_dialog () {
-            var dlg = new AboutDialog (
-                this,
-                controller,
-                summary,
-                library_page.total_tracks,
-                podcast_page.feed_count,
-                radio_page.radio_count,
-                launched_unix
-            );
+            var dlg = new AboutDialog (this, controller, summary);
             dlg.remote_changed.connect (() => bootstrap_service ());
             dlg.choose_directory_requested.connect (choose_library_directory);
             dlg.vip_requested.connect (open_member_dialog);
@@ -1086,6 +1075,8 @@ namespace Muziko {
                 } else if (imp_kind == "vip") {
                     if (vips != null) controller.vips = vips;
                     refresh_vip_count ();
+                    mine_page.invalidate_cloud_cache ();
+                    if (active_tab == "online") discover_page.refresh ();
                     show_toast ("已导入平台账号", false);
                 } else if (imp_kind == "sources") {
                     bootstrap_service ();

@@ -4,14 +4,12 @@ namespace Muziko {
         private PlaybackController? controller = null;
         private MprisService? mpris = null;
         private MainWindow? main_win = null;
-        private int64 launched_unix = 0;
 
         public MuzikoApp () {
             Object (
                 application_id: BuildInfo.app_id (),
                 flags: ApplicationFlags.HANDLES_OPEN
             );
-            launched_unix = new DateTime.now_utc ().to_unix ();
         }
 
         private void ensure_initialized () {
@@ -37,7 +35,7 @@ namespace Muziko {
             controller = new PlaybackController (cfg, user_store);
             mpris = new MprisService (controller);
 
-            main_win = new MainWindow (this, controller, launched_unix);
+            main_win = new MainWindow (this, controller);
         }
 
         protected override void activate () {

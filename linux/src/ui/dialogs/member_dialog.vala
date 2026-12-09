@@ -608,8 +608,15 @@ namespace Muziko {
             new Thread<void> ("muziko-tf-start", () => {
                 try {
                     var res = client.transfer_start (kind);
+                    if (!alive || gen != my_gen) {
+                        if (res.id.length > 0) client.transfer_stop (res.id);
+                        return;
+                    }
                     Idle.add (() => {
-                        if (!alive || gen != my_gen || !qr_box.visible) return Source.REMOVE;
+                        if (!alive || gen != my_gen || !qr_box.visible) {
+                            if (res.id.length > 0) new Thread<void> ("muziko-tf-stop", () => { client.transfer_stop (res.id); });
+                            return Source.REMOVE;
+                        }
                         session_id = res.id; local_url = res.local_url;
                         qr_card.visible = res.has_lan && res.qr_bytes.length > 0;
                         if (res.qr_bytes.length > 0) { try { qr_picture.set_paintable (Gdk.Texture.from_bytes (new Bytes (res.qr_bytes))); } catch (Error e) {} }

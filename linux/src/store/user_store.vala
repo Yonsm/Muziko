@@ -327,6 +327,14 @@ namespace Muziko {
             return "默认排序";
         }
 
+        public static string next_sort (string cur, bool allow_default = true) {
+            if (cur == "title") return "title_desc";
+            if (cur == "title_desc") return "artist";
+            if (cur == "artist") return "artist_desc";
+            if (cur == "artist_desc") return allow_default ? "" : "title";
+            return "title";
+        }
+
         public static GenericArray<TrackItem> sort_tracks (GenericArray<TrackItem> list, string sort) {
             var s = normalize_sort (sort);
             if (s == "") return list;
