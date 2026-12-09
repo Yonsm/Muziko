@@ -34,8 +34,11 @@ enum class AboutAction {
 /// 系统原生关于与设置对话框（对标 macOS SettingsView，支持内联设置指令、远程网页与切换连接）。
 AboutAction show_about(HWND owner, const ServiceSummary& summary,
                        const UserStore& personal,
-                       const std::vector<VIPStatus>& vip_list,
                        std::wstring* out_cmd = nullptr);
+
+/// 系统原生平台账号对话框（列出各平台状态，支持扫码登录 / 输入凭据 / 退出）。
+std::wstring show_vip_dialog(HWND owner, const ServiceSummary& summary,
+                             const std::vector<VIPStatus>& vip_list);
 
 /// 系统原生确认框。
 bool confirm_action(HWND owner, const std::wstring& title, const std::wstring& message);

@@ -420,7 +420,6 @@ HRESULT CALLBACK about_task_cb(HWND hwnd, UINT msg, WPARAM, LPARAM lp, LONG_PTR 
 
 AboutAction show_about(HWND owner, const ServiceSummary& summary,
                        const UserStore& personal,
-                       const std::vector<VIPStatus>& vip_list,
                        std::wstring* out_cmd) {
   bool is_rem = summary.is_remote();
   std::wstring mode_str = is_rem
@@ -450,22 +449,9 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
   } else {
     ss << L"动态音源：<a href=\"cmd:src_sw\">管理</a>  <a href=\"cmd:tf:sources\">迁移</a>\n";
   }
-  auto vips = summary.vip_sources();
-  if (!vips.empty()) {
-    ss << L"平台账号：";
-    for (size_t i = 0; i < vips.size() && i < 32; ++i) {
-      if (i > 0) ss << L"  ";
-      std::wstring name = utf8_to_wide(vips[i].name.empty() ? vips[i].id : vips[i].name);
-      bool logged = false;
-      for (const auto& st : vip_list) {
-        if (st.platform == vips[i].id) { logged = st.logged_in; break; }
-      }
-      std::wstring label = name + (logged ? L"（已登录）" : L"（未登录）");
-      if (summary.read_only) ss << label;
-      else ss << L"<a href=\"cmd:vip:" << i << L"\">" << label << L"</a>";
-    }
-    if (summary.read_only) ss << L" · 由主用户管理";
-    else ss << L"  <a href=\"cmd:tf:vip\">迁移</a>";
+  if (!summary.vip_sources().empty()) {
+    ss << L"平台账号：<a href=\"cmd:vip\">" << (summary.read_only ? L"查看" : L"管理") << L"</a>";
+    if (!summary.read_only) ss << L"  <a href=\"cmd:tf:vip\">迁移</a>";
     ss << L"\n";
   }
   ss << L"用户数据：<a href=\"cmd:clear\">清除</a>  <a href=\"cmd:tf:user\">迁移</a>\n";
@@ -573,6 +559,42 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
     if (pressed == kBtnSwitch) return AboutAction::SwitchCore;
   }
   return AboutAction::Close;
+}
+
+std::wstring show_vip_dialog(HWND owner, const ServiceSummary& summary,
+                             const std::vector<VIPStatus>& vip_list) {
+  auto vips = summary.vip_sources();
+  std::wostringstream ss;
+  ss << (summary.read_only
+             ? L"当前连接为只读模式，平台账号由主用户统一管理。\n\n"
+             : L"支持扫码或输入凭据登录各平台账号，解锁高音质、云歌单与推送。\n\n");
+  for (size_t i = 0; i < vips.size(); ++i) {
+    if (i > 0) ss << L"\n";
+    const auto& m = vips[i];
+    auto it = std::find_if(vip_list.begin(), vip_list.end(),
+                           [&](const VIPStatus& v) { return v.platform == m.id && v.logged_in; });
+    bool logged = (it != vip_list.end());
+    const wchar_t* st = !logged ? L"未登录"
+                      : (it->token_state == "valid" ? L"有效" : (it->token_state == "invalid" ? L"已失效" : L"待验证"));
+    ss << utf8_to_wide(m.name.empty() ? m.id : m.name) << L"（" << st << L"）";
+    if (!summary.read_only) {
+      if (m.supports_qr) ss << L"  <a href=\"cmd:qr:" << i << L"\">扫码登录</a>";
+      ss << L"  <a href=\"cmd:manual:" << i << L"\">输入凭据</a>";
+      if (logged) ss << L"  <a href=\"cmd:logout:" << i << L"\">退出</a>";
+    }
+  }
+  std::wstring content = ss.str(), clicked;
+  TASKDIALOGCONFIG cfg{};
+  cfg.cbSize = sizeof(cfg);
+  cfg.hwndParent = owner;
+  cfg.dwFlags = TDF_ENABLE_HYPERLINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+  cfg.dwCommonButtons = TDCBF_CLOSE_BUTTON;
+  cfg.pszWindowTitle = L"平台账号 · 众乐乐";
+  cfg.pszContent = content.c_str();
+  cfg.pfCallback = about_task_cb;
+  cfg.lpCallbackData = reinterpret_cast<LONG_PTR>(&clicked);
+  TaskDialogIndirect(&cfg, nullptr, nullptr, nullptr);
+  return clicked;
 }
 
 bool confirm_action(HWND owner, const std::wstring& title, const std::wstring& message) {

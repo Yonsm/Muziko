@@ -42,9 +42,7 @@ constexpr WORD kCmdAbout = 5206;
 constexpr WORD kCmdNewPlaylist = 5208;
 constexpr WORD kCmdClearPersonal = 5213;
 constexpr WORD kCmdToggleProxy = 5215;
-constexpr WORD kCmdVipBase = 5230;
-constexpr WORD kCmdVipManualBase = 5264;
-constexpr WORD kCmdVipLogoutBase = 5296;
+constexpr WORD kCmdVipDialog = 5230;
 
 constexpr WORD kCmdPodCountryBase = 5500;
 constexpr WORD kCmdPodBoardBase = 5550;
@@ -2608,6 +2606,7 @@ void MainWindow::open_header_menu(POINT pt) {
     }
   }
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  if (!summary_.vip_sources().empty()) AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(kCmdVipDialog), L"平台账号");
   AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(kCmdAbout), L"偏好设置");
   SetForegroundWindow(hwnd_);
   int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
@@ -3229,7 +3228,7 @@ void MainWindow::on_command(WORD id) {
       break;
     case kCmdAbout: {
       std::wstring cmd;
-      auto act = dialogs::show_about(hwnd_, summary_, user_store_, vips_, &cmd);
+      auto act = dialogs::show_about(hwnd_, summary_, user_store_, &cmd);
       if (act == dialogs::AboutAction::Command) {
         auto cur_t = user_store_.theme;
         bool cur_green = (cur_t == "mint" || cur_t == "forest" || cur_t == "mint-auto");
@@ -3266,7 +3265,7 @@ void MainWindow::on_command(WORD id) {
               },
               [this](const std::string& s) { copy_to_clipboard(s); });
         }
-        else if (cmd.rfind(L"vip:", 0) == 0) on_command(static_cast<WORD>(kCmdVipBase + std::stoi(cmd.substr(4))));
+        else if (cmd == L"vip") on_command(kCmdVipDialog);
         break;
       }
       if (act == dialogs::AboutAction::SwitchCore) {
@@ -3312,24 +3311,22 @@ void MainWindow::on_command(WORD id) {
       break;
     }
 
+    case kCmdVipDialog: {
+      auto vips = summary_.vip_sources();
+      if (vips.empty()) break;
+      std::wstring act = dialogs::show_vip_dialog(hwnd_, summary_, vips_);
+      if (summary_.read_only || act.empty()) break;
+      size_t sep = act.find(L':');
+      if (sep == std::wstring::npos) break;
+      size_t idx = static_cast<size_t>(std::stoi(act.substr(sep + 1)));
+      if (idx >= vips.size()) break;
+      std::wstring op = act.substr(0, sep);
+      if (op == L"qr") prompt_platform_vip(vips[idx], false);
+      else if (op == L"manual") prompt_platform_vip(vips[idx], true);
+      else if (op == L"logout") apply_platform_vip(vips[idx].id, "");
+      break;
+    }
     default:
-      if (!summary_.read_only) {
-        auto vip_sources = summary_.vip_sources();
-        if (id >= kCmdVipBase && id < kCmdVipBase + 32) {
-          size_t v_idx = static_cast<size_t>(id - kCmdVipBase);
-          if (v_idx < vip_sources.size()) {
-            const auto& meta = vip_sources[v_idx];
-            bool logged = std::any_of(vips_.begin(), vips_.end(), [&](const VIPStatus& v) { return v.platform == meta.id && v.logged_in; });
-            prompt_platform_vip(meta, logged);
-          }
-        } else if (id >= kCmdVipManualBase && id < kCmdVipManualBase + 32) {
-          size_t v_idx = static_cast<size_t>(id - kCmdVipManualBase);
-          if (v_idx < vip_sources.size()) prompt_platform_vip(vip_sources[v_idx], true);
-        } else if (id >= kCmdVipLogoutBase && id < kCmdVipLogoutBase + 32) {
-          size_t v_idx = static_cast<size_t>(id - kCmdVipLogoutBase);
-          if (v_idx < vip_sources.size()) apply_platform_vip(vip_sources[v_idx].id, "");
-        }
-      }
       break;
   }
 }
