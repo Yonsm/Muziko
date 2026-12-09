@@ -1055,6 +1055,18 @@ namespace Muziko {
             }
         }
 
+        public void handle_scheme_uri (string uri) {
+            new Thread<void> ("muziko-scheme-imp", () => {
+                try {
+                    var res = client.transfer_import ("", uri);
+                    Idle.add (() => { if (alive) apply_transfer_imported (res.kind, res.health, res.vips); return Source.REMOVE; });
+                } catch (ServiceError e) {
+                    var msg = e.message;
+                    Idle.add (() => { if (alive) show_toast (msg, true); return Source.REMOVE; });
+                }
+            });
+        }
+
         private void open_transfer_dialog (string kind) {
             var dlg = new TransferDialog (this, controller, kind);
             dlg.imported.connect ((imp_kind, h, vips) => apply_transfer_imported (imp_kind, h, vips));

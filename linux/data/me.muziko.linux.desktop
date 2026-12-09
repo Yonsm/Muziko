@@ -13,4 +13,4 @@ Categories=AudioVideo;Audio;Player;GTK;
 Keywords=music;audio;player;podcast;radio;flac;mp3;muziko;众乐乐;
 StartupNotify=true
 StartupWMClass=me.muziko.linux
-MimeType=audio/mpeg;audio/flac;audio/mp4;audio/aac;audio/ogg;audio/opus;audio/wav;audio/x-ape;
+MimeType=audio/mpeg;audio/flac;audio/mp4;audio/aac;audio/ogg;audio/opus;audio/wav;audio/x-ape;x-scheme-handler/muziko;
