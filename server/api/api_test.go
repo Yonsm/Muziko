@@ -566,4 +566,35 @@ func TestStoreExportImportVIP(t *testing.T) {
 	if err != nil || strings.Contains(string(diskJSON), "exp_tok") || strings.Contains(string(diskJSON), `"vip"`) {
 		t.Fatalf("muziko.json 磁盘文件不应包含 vip 字段: %s", string(diskJSON))
 	}
+
+	// 只读用户不得通过空 ID 或会话 ID 轮询/终止管理员的 vip 迁移会话，亦不得读取 playlist_export_status
+	if _, err := srv.svc.Invoke(ctx, "playlist_export_status", []byte(`{"source":"alpha"}`), service.InvokeOptions{ReadOnly: true}); !errors.Is(err, service.ErrForbidden) {
+		t.Fatalf("只读 playlist_export_status 应返回 ErrForbidden，实际: %v", err)
+	}
+	startRaw, err := srv.svc.Invoke(ctx, "transfer_start", []byte(`{"kind":"vip"}`), service.InvokeOptions{TransferOrigin: "http://127.0.0.1:8100"})
+	if err != nil {
+		t.Fatalf("transfer_start vip: %v", err)
+	}
+	var startResp struct{ ID string `json:"id"` }
+	if err := json.Unmarshal(startRaw, &startResp); err != nil || startResp.ID == "" {
+		t.Fatalf("transfer_start 应返回会话 id: %s", string(startRaw))
+	}
+	defer srv.svc.CloseTransfers()
+	emptyPollRaw, err := srv.svc.Invoke(ctx, "transfer_poll", []byte(`{}`), service.InvokeOptions{ReadOnly: true})
+	if err != nil || !strings.Contains(string(emptyPollRaw), `"status":"expired"`) {
+		t.Fatalf("空 id 轮询应返回 expired，实际: err=%v body=%s", err, string(emptyPollRaw))
+	}
+	if _, err := srv.svc.Invoke(ctx, "transfer_stop", []byte(`{}`), service.InvokeOptions{ReadOnly: true}); err != nil {
+		t.Fatalf("空 id transfer_stop 不应报错: %v", err)
+	}
+	if !srv.svc.HasTransferSession(startResp.ID) {
+		t.Fatalf("空 id transfer_stop 不得关闭管理员迁移会话")
+	}
+	idArg, _ := json.Marshal(map[string]string{"id": startResp.ID})
+	if _, err := srv.svc.Invoke(ctx, "transfer_poll", idArg, service.InvokeOptions{ReadOnly: true}); !errors.Is(err, service.ErrForbidden) {
+		t.Fatalf("只读 transfer_poll(vip) 应返回 ErrForbidden，实际: %v", err)
+	}
+	if _, err := srv.svc.Invoke(ctx, "transfer_stop", idArg, service.InvokeOptions{ReadOnly: true}); !errors.Is(err, service.ErrForbidden) {
+		t.Fatalf("只读 transfer_stop(vip) 应返回 ErrForbidden，实际: %v", err)
+	}
 }

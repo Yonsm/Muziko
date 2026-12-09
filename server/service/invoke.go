@@ -73,6 +73,12 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 	if opts.RemoteMedia != nil && strings.HasPrefix(op, "store_") {
 		return nil, fmt.Errorf("远程模式不支持 %s", op)
 	}
+	if opts.ReadOnly {
+		switch op {
+		case "playlist_export", "playlist_export_status", "sources", "vip_save", "vip_delete", "vip_qr_start", "vip_qr_poll", "download", "download_check", "rescan", "library_delete":
+			return nil, ErrForbidden
+		}
+	}
 	switch op {
 	case "health":
 		a, _ := decodeInvokeArgs[struct {
@@ -288,9 +294,6 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(s.ExportProgress(a.Source, a.Lang))
 
 	case "playlist_export":
-		if opts.ReadOnly {
-			return nil, ErrForbidden
-		}
 		a, err := decodeInvokeArgs[struct {
 			Source     string                    `json:"source"`
 			Name       string                    `json:"name"`
@@ -439,7 +442,6 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		})
 
 	case "sources":
-		if opts.ReadOnly { return nil, ErrForbidden }
 		a, err := decodeInvokeArgs[struct {
 			Off  *string
 			Raw  string
@@ -469,9 +471,6 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(map[string]any{"vips": vips, "active": active})
 
 	case "vip_save":
-		if opts.ReadOnly {
-			return nil, ErrForbidden
-		}
 		a, err := decodeInvokeArgs[struct{ Platform, Cookie, Nickname string }](raw)
 		if err != nil {
 			return nil, err
@@ -482,9 +481,6 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(map[string]any{"vip": s.VIPStatusOf(a.Platform), "vips": s.VIPList()})
 
 	case "vip_delete":
-		if opts.ReadOnly {
-			return nil, ErrForbidden
-		}
 		a, err := decodeInvokeArgs[struct{ Platform string }](raw)
 		if err != nil {
 			return nil, err
@@ -495,9 +491,6 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(map[string]any{"vips": s.VIPList()})
 
 	case "vip_qr_start":
-		if opts.ReadOnly {
-			return nil, ErrForbidden
-		}
 		a, err := decodeInvokeArgs[struct{ Platform string }](raw)
 		if err != nil {
 			return nil, err
@@ -509,9 +502,6 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(res)
 
 	case "vip_qr_poll":
-		if opts.ReadOnly {
-			return nil, ErrForbidden
-		}
 		a, err := decodeInvokeArgs[struct{ Platform, ID string }](raw)
 		if err != nil {
 			return nil, err
@@ -528,9 +518,6 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(out)
 
 	case "download":
-		if opts.ReadOnly {
-			return nil, ErrForbidden
-		}
 		a, err := decodeInvokeArgs[DownloadRequest](raw)
 		if err != nil {
 			return nil, err
@@ -542,9 +529,6 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(res)
 
 	case "download_check":
-		if opts.ReadOnly {
-			return nil, ErrForbidden
-		}
 		a, err := decodeInvokeArgs[struct {
 			Items []DownloadRequest `json:"items"`
 		}](raw)
@@ -557,9 +541,6 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(map[string]any{"exists": s.CheckDownloaded(a.Items)})
 
 	case "rescan":
-		if opts.ReadOnly {
-			return nil, ErrForbidden
-		}
 		a, _ := decodeInvokeArgs[struct {
 			Sync bool `json:"sync"`
 		}](raw)
@@ -583,9 +564,6 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		return json.Marshal(map[string]any{"status": status, "started": started, "scanning": scanning, "libraryCount": count})
 
 	case "library_delete":
-		if opts.ReadOnly {
-			return nil, ErrForbidden
-		}
 		a, err := decodeInvokeArgs[struct{ File string }](raw)
 		if err != nil {
 			return nil, err
@@ -807,13 +785,19 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		if err != nil {
 			return nil, err
 		}
-		return json.Marshal(s.PollTransfer(a.ID))
+		res, err := s.PollTransfer(a.ID, opts.ReadOnly)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(res)
 
 	case "transfer_stop":
 		a, _ := decodeInvokeArgs[struct {
 			ID string `json:"id"`
 		}](raw)
-		s.StopTransfer(a.ID)
+		if err := s.StopTransfer(a.ID, opts.ReadOnly); err != nil {
+			return nil, err
+		}
 		return json.Marshal(map[string]bool{"ok": true})
 	}
 	return nil, fmt.Errorf("unknown op: %s", op)

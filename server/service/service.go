@@ -1527,10 +1527,15 @@ type transferManager struct {
 	cur *transferSession
 }
 
-func normalizeTransferKind(kind string) (string, error) {
+func checkTransferAccess(kind string, readOnly bool) (string, error) {
 	k := strings.ToLower(strings.TrimSpace(kind))
 	switch k {
-	case "user", "vip", "sources":
+	case "user":
+		return k, nil
+	case "vip", "sources":
+		if readOnly {
+			return "", ErrForbidden
+		}
 		return k, nil
 	default:
 		return "", errors.New("不支持的迁移类型")
@@ -1597,12 +1602,9 @@ func parseVIPPayload(raw []byte) (map[string]VIP, error) {
 
 // ExportTransfer 统一导出用户数据、平台账号或动态音源的明文 JSON 与天书文本。
 func (s *Service) ExportTransfer(ctx context.Context, kind, rawOverride, dataFile, lang string, readOnly bool) (TransferExportResult, error) {
-	kind, err := normalizeTransferKind(kind)
+	kind, err := checkTransferAccess(kind, readOnly)
 	if err != nil {
 		return TransferExportResult{}, err
-	}
-	if readOnly && (kind == "vip" || kind == "sources") {
-		return TransferExportResult{}, ErrForbidden
 	}
 	res := TransferExportResult{Kind: kind, Filename: transferFilename(kind)}
 	switch kind {
@@ -1663,12 +1665,9 @@ func (s *Service) ExportTransfer(ctx context.Context, kind, rawOverride, dataFil
 
 // ImportTransfer 统一解析并导入用户数据、平台账号或动态音源（支持 JSON 与天书，音源亦支持 URL）。
 func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang string, readOnly, parseOnly bool) (TransferImportResult, error) {
-	kind, err := normalizeTransferKind(kind)
+	kind, err := checkTransferAccess(kind, readOnly)
 	if err != nil {
 		return TransferImportResult{}, err
-	}
-	if readOnly && (kind == "vip" || kind == "sources") {
-		return TransferImportResult{}, ErrForbidden
 	}
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
@@ -1739,14 +1738,20 @@ func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang
 
 // HasTransferSession 报告给定会话 ID 是否位于本机服务实例（用于远程模式下正确路由本地用户数据轮询/停止）。
 func (s *Service) HasTransferSession(id string) bool {
+	if id == "" {
+		return false
+	}
 	s.transfer.mu.Lock()
 	defer s.transfer.mu.Unlock()
-	return s.transfer.cur != nil && (id == "" || s.transfer.cur.id == id)
+	return s.transfer.cur != nil && s.transfer.cur.id == id
 }
 
 // CloseTransfers 停止全部活动迁移会话与临时监听端口。
 func (s *Service) CloseTransfers() {
-	s.StopTransfer("")
+	s.transfer.mu.Lock()
+	defer s.transfer.mu.Unlock()
+	s.closeSessionLocked(s.transfer.cur)
+	s.transfer.cur = nil
 }
 
 func (s *Service) closeSessionLocked(sess *transferSession) {
@@ -1764,27 +1769,38 @@ func (s *Service) closeSessionLocked(sess *transferSession) {
 	}
 }
 
-// StopTransfer 立即关闭当前或指定 ID 的双向迁移会话。
-func (s *Service) StopTransfer(id string) {
-	s.transfer.mu.Lock()
-	defer s.transfer.mu.Unlock()
-	if s.transfer.cur == nil {
-		return
+// StopTransfer 立即关闭指定 ID 的双向迁移会话。
+func (s *Service) StopTransfer(id string, readOnly bool) error {
+	if id == "" {
+		return nil
 	}
-	if id != "" && s.transfer.cur.id != id {
-		return
-	}
-	s.closeSessionLocked(s.transfer.cur)
-	s.transfer.cur = nil
-}
-
-// PollTransfer 查询二维码迁移会话是否已收到对端提交的数据。
-func (s *Service) PollTransfer(id string) TransferPollResult {
 	s.transfer.mu.Lock()
 	defer s.transfer.mu.Unlock()
 	sess := s.transfer.cur
-	if sess == nil || (id != "" && sess.id != id) || time.Now().After(sess.expiresAt) {
-		return TransferPollResult{Status: "expired"}
+	if sess == nil || sess.id != id {
+		return nil
+	}
+	if _, err := checkTransferAccess(sess.kind, readOnly); err != nil {
+		return err
+	}
+	s.closeSessionLocked(sess)
+	s.transfer.cur = nil
+	return nil
+}
+
+// PollTransfer 查询二维码迁移会话是否已收到对端提交的数据。
+func (s *Service) PollTransfer(id string, readOnly bool) (TransferPollResult, error) {
+	if id == "" {
+		return TransferPollResult{Status: "expired"}, nil
+	}
+	s.transfer.mu.Lock()
+	defer s.transfer.mu.Unlock()
+	sess := s.transfer.cur
+	if sess == nil || sess.id != id || time.Now().After(sess.expiresAt) {
+		return TransferPollResult{Status: "expired"}, nil
+	}
+	if _, err := checkTransferAccess(sess.kind, readOnly); err != nil {
+		return TransferPollResult{}, err
 	}
 	if sess.received {
 		return TransferPollResult{
@@ -1795,9 +1811,9 @@ func (s *Service) PollTransfer(id string) TransferPollResult {
 			JSON:     sess.recvJSON,
 			Health:   sess.recvHealth,
 			Vips:     sess.recvVips,
-		}
+		}, nil
 	}
-	return TransferPollResult{Status: "waiting", Kind: sess.kind}
+	return TransferPollResult{Status: "waiting", Kind: sess.kind}, nil
 }
 
 func writeTransferJSON(w http.ResponseWriter, status int, v any) {
@@ -2000,12 +2016,9 @@ func (s *Service) startLocalTransferServer() (net.Listener, *http.Server, error)
 
 // StartTransfer 启动一个 5 分钟有效的双向局域网迁移会话，返回二维码与本机直开链接。
 func (s *Service) StartTransfer(kind, origin, dataFile, lang string, readOnly bool) (TransferStartResult, error) {
-	kind, err := normalizeTransferKind(kind)
+	kind, err := checkTransferAccess(kind, readOnly)
 	if err != nil {
 		return TransferStartResult{}, err
-	}
-	if readOnly && (kind == "vip" || kind == "sources") {
-		return TransferStartResult{}, ErrForbidden
 	}
 	var tokBytes [16]byte
 	if _, err := rand.Read(tokBytes[:]); err != nil {
@@ -2052,7 +2065,7 @@ func (s *Service) StartTransfer(kind, origin, dataFile, lang string, readOnly bo
 		sess.srv = srv
 	}
 	sess.timer = time.AfterFunc(transferTTL, func() {
-		s.StopTransfer(id)
+		_ = s.StopTransfer(id, false)
 	})
 	s.transfer.mu.Lock()
 	s.closeSessionLocked(s.transfer.cur)

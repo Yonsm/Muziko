@@ -156,20 +156,14 @@ func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadRe
 	}
 	rootDir := s.Library.Root()
 	relDir := cleanDownloadDir(req, artist)
-	dstDir := rootDir
-	if relDir != "" {
-		dstDir = filepath.Join(rootDir, filepath.FromSlash(relDir))
-	}
+	dstDir := filepath.Join(rootDir, filepath.FromSlash(relDir))
 	if existing, ok := s.Library.FindTrack(title, artist); ok {
 		if sameRelDir(existing, relDir) {
 			return DownloadResult{File: existing, Skipped: true}, nil
 		}
 		if ext := filepath.Ext(existing); ext != "" && os.MkdirAll(dstDir, 0o755) == nil {
 			name := formatDownloadName(title, artist, isPodcast, ext)
-			relFile := name
-			if relDir != "" {
-				relFile = relDir + "/" + name
-			}
+			relFile := path.Join(relDir, name)
 			dstPath := filepath.Join(dstDir, name)
 			if _, serr := os.Stat(dstPath); serr == nil {
 				return DownloadResult{File: relFile, Skipped: true}, nil
@@ -313,10 +307,7 @@ func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadRe
 		return DownloadResult{}, fmt.Errorf("读取音频失败: %w", err)
 	}
 	name := formatDownloadName(title, artist, isPodcast, ext)
-	relFile := name
-	if relDir != "" {
-		relFile = relDir + "/" + name
-	}
+	relFile := path.Join(relDir, name)
 	track := library.NewTrack(relFile, written, library.ReadAudioMetaFile(tmp, ext))
 	if isPodcast {
 		if track.Title == "" {
