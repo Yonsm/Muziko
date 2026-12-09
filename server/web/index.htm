@@ -3501,7 +3501,7 @@
         if (isLocalPl) {
           if (!pushingPlatform && syncableTracks(item._localPl).length) addPush(exportablePlaylistSources());
           items.push(null, ['rename', tr('重新命名', 'Rename'), false, 'edit'], ['delete', tr('删除歌单', 'Delete'), true, 'trash']);
-        } else if (!state.readOnly) {
+        } else {
           items.push(['import', tr('存为歌单', 'Save as Playlist'), false, 'playlist-add']);
           if (!pushingPlatform) addPush(exportablePlaylistSources().filter((s) => s !== item.source));
         }
@@ -6276,6 +6276,7 @@
             : tr('扫码迁移「' + tfKindLabel(tfKind) + '」', 'Scan to transfer ' + tfKindLabel(tfKind));
       }
       tfPollTimer = setInterval(async () => {
+        if (document.hidden) return;
         if (myGen !== tfGen || !tfSessionId || !$('transferModal')?.classList.contains('open')) { stopTransferSession(false); return; }
         if (tfPolling) return;
         tfPolling = true;
@@ -6929,7 +6930,7 @@
       const hasMix = state.podcastUnheardOnly || (state.queue.some((it) => it && it.kind === 'podcast' && podcastEpisodePlayed(it)) && state.queue.some((it) => it && it.kind === 'podcast' && !podcastEpisodePlayed(it)));
       if (hasMix) items.push(['unheard', state.podcastUnheardOnly ? tr('显示全部', 'Show All') : tr('只看未听', 'Unheard Only'), false, 'podcast']);
       items.push(['sub', isPodcastSubscribed(podFeed.url) ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, 'heart']);
-    } else if (!state.readOnly && state.queue.some((t) => t && t.kind !== 'radio' && t.kind !== 'podcast')) {
+    } else if (state.queue.some((t) => t && t.kind !== 'radio' && t.kind !== 'podcast')) {
       items.push(['savepl', tr('存为歌单', 'Save Playlist'), false, 'playlist-add']);
     }
     if (canDownloadTracks() && state.queue.some(isDownloadableItem)) items.push(['dl', tr('下载全部', 'Download'), false, 'download']);
