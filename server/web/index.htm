@@ -2061,7 +2061,7 @@
       <div class="qr-stage" id="tfQrStage"><div class="qr-box" id="tfQrBox" title="点击刷新二维码" data-en-title="Tap to refresh QR"><img id="tfQrImg" alt="QR"></div></div>
       <p class="acc-manual-hint qr-status" id="tfQrStatus"></p>
       <div class="modal-btns">
-        <a class="btn btn-secondary modal-btn-lead" id="btnTfOpen" target="_blank" rel="noopener" style="display:none"><span data-en="Files ↗">文件页 ↗</span></a>
+        <a class="btn btn-secondary modal-btn-lead" id="btnTfOpen" target="_blank" rel="noopener" style="display:none"><span data-en="Open Transfer Page ↗">打开迁移页 ↗</span></a>
         <div class="about-settings-acts" id="tfServerBtns" style="display:none">
           <button type="button" class="btn btn-secondary" id="btnUploadData"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-upload"/></svg><span data-en="Push">推送</span></button>
           <button type="button" class="btn btn-secondary" id="btnRestoreData"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-download"/></svg><span data-en="Pull">拉取</span></button>
@@ -2489,7 +2489,7 @@
     closeRegionPopover();
     if (box === $('sheetBackdrop')) clearQueueDrag();
     if (box === $('vipModal')) stopQrPoll();
-    if (box === $('transferModal')) stopTransferSession(true);
+    if (box === $('transferModal')) { stopTransferSession(); if (tfNeedReload) { tfNeedReload = false; setTimeout(() => location.reload(), 120); } }
     const wasTop = topOverlay() === box;
     if (box.contains(document.activeElement)) document.activeElement.blur();
     box.classList.remove('open');
@@ -3691,8 +3691,9 @@
     try {
       const data = await rpc('library', { q: view.q, dir: view.dir, limit: LOCAL_PAGE_SIZE, dirs: all, lang: IS_ZH ? 'zh' : 'en' });
       if (view !== localView) return;
-      if (data && data.health) {
-        if (!applySourcesReload(data.health)) void refreshLocal();
+      if (data && data.transfer) {
+        if ($('localFilter')) $('localFilter').value = '';
+        if (!await finishTransferImport(data.transfer.kind, data.transfer)) void refreshLocal();
         return;
       }
       view.raw = localTracks(data);
@@ -6219,14 +6220,12 @@
     return root;
   }
 
-  let tfKind = 'user', tfTab = 'text', tfSessionId = '', tfPollTimer = null, tfPolling = false, tfGen = 0;
-  function stopTransferSession(notifyServer) {
+  let tfKind = 'user', tfTab = 'text', tfSessionId = '', tfPollTimer = null, tfPolling = false, tfGen = 0, tfNeedReload = false;
+  function stopTransferSession() {
     tfGen++;
     if (tfPollTimer) { clearInterval(tfPollTimer); tfPollTimer = null; }
     tfPolling = false;
-    const id = tfSessionId;
     tfSessionId = '';
-    if (notifyServer && id) void rpc('transfer_stop', { id }).catch(() => {});
   }
   const tfKindLabel = (k) => k === 'vip' ? tr('平台账号', 'Platform Accounts') : (k === 'sources' ? tr('动态音源', 'Dynamic Sources') : tr('用户数据', 'User Data'));
   function setTransferTab(tab) {
@@ -6236,7 +6235,7 @@
     $('tfTextPanel').style.display = tfTab === 'text' ? 'flex' : 'none';
     $('tfQrPanel').style.display = tfTab === 'qr' ? 'flex' : 'none';
     if (tfTab === 'text') {
-      stopTransferSession(true);
+      stopTransferSession();
       const hints = {
         user: tr('复制本机用户数据天书，或粘贴其他设备的天书 / JSON 导入（不含平台账号）', 'Copy user data Tianshu, or paste Tianshu / JSON to import (excludes accounts)'),
         vip: tr('复制平台账号天书（含登录凭据，请勿分享给他人），或粘贴天书 / JSON 导入', 'Copy account Tianshu (contains credentials — do not share), or paste to import'),
@@ -6248,7 +6247,7 @@
     }
   }
   async function startTransferQR(refresh = false) {
-    stopTransferSession(true);
+    stopTransferSession();
     const myGen = ++tfGen;
     const img = $('tfQrImg'), st = $('tfQrStatus'), openBtn = $('btnTfOpen');
     const keepPrev = refresh && !!img?.getAttribute('src');
@@ -6259,10 +6258,7 @@
     }
     try {
       const d = await rpc('transfer_start', { kind: tfKind, lang: IS_ZH ? 'zh' : 'en' });
-      if (myGen !== tfGen || !$('transferModal')?.classList.contains('open')) {
-        if (d.id) void rpc('transfer_stop', { id: d.id }).catch(() => {});
-        return;
-      }
+      if (myGen !== tfGen || !$('transferModal')?.classList.contains('open')) return;
       tfSessionId = d.id || '';
       if (openBtn && d.localUrl) { openBtn.href = d.localUrl; openBtn.style.display = ''; }
       if ($('tfQrStage')) $('tfQrStage').style.display = d.qrPng ? 'flex' : 'none';
@@ -6270,31 +6266,30 @@
       if (keepPrev) showToast(tr('二维码已刷新', 'QR refreshed'));
       if (st) {
         st.textContent = !d.hasLan
-          ? tr('未检测到局域网，可点击下方文件页备份或导入', 'No LAN detected — open Files below')
+          ? tr('未检测到局域网，可点击下方打开迁移页', 'No LAN detected — open transfer page below')
           : tfKind === 'user'
             ? tr('扫码迁移服务端数据，本机改动请先推送', 'Scans transfer server data — Push local changes first')
             : tr('扫码迁移「' + tfKindLabel(tfKind) + '」', 'Scan to transfer ' + tfKindLabel(tfKind));
       }
       tfPollTimer = setInterval(async () => {
         if (document.hidden) return;
-        if (myGen !== tfGen || !tfSessionId || !$('transferModal')?.classList.contains('open')) { stopTransferSession(false); return; }
+        if (myGen !== tfGen || !tfSessionId || !$('transferModal')?.classList.contains('open')) { stopTransferSession(); return; }
         if (tfPolling) return;
         tfPolling = true;
         try {
           const r = await rpc('transfer_poll', { id: tfSessionId });
           if (myGen !== tfGen || !tfPollTimer) return;
           if (r.status === 'expired') {
-            stopTransferSession(false);
+            stopTransferSession();
             if (st) st.textContent = tr('链接已过期，点击二维码刷新', 'Link expired — tap QR to refresh');
           } else if (r.received) {
-            stopTransferSession(true);
-            closeOverlay($('transferModal'));
-            if (tfKind === 'user' && r.json) {
+            const rk = r.kind || tfKind;
+            if (rk === 'user' && r.json) {
               applyUserPayload(normalizeUserFile(JSON.parse(r.json)));
+              tfNeedReload = true;
               showToast(tr('已收到其他设备导入的用户数据', 'User data imported from another device'));
-              setTimeout(() => location.reload(), 400);
             } else {
-              await finishTransferImport(tfKind, r);
+              await finishTransferImport(rk, r);
             }
           }
         } catch (_) {} finally { tfPolling = false; }
@@ -6304,13 +6299,22 @@
     }
   }
   async function finishTransferImport(kind, res) {
+    if (kind === 'user') {
+      const payload = normalizeUserFile(JSON.parse(res.json));
+      if (!window.confirm(tr('将用导入内容覆盖本浏览器的全部收藏、歌单、历史与设置，继续？', 'Overwrite local favorites, playlists, history and settings?'))) return false;
+      applyUserPayload(payload);
+      closeOverlay($('transferModal'));
+      showToast(tr('已导入用户数据', 'User data imported'));
+      setTimeout(() => location.reload(), 400);
+      return true;
+    }
     if (kind === 'vip') {
       await finishVipChange(res.vips, tr('已导入平台账号', 'Platform accounts imported'));
     } else if (kind === 'sources') {
       closeOverlay($('srcModal'));
-      if (res.health) applySourcesReload(res.health);
-      showToast(tr('已更新动态音源', 'Dynamic sources updated'));
+      return !!(res.health && applySourcesReload(res.health));
     }
+    return false;
   }
   function openTransferModal(kind, defaultTab = 'qr') {
     tfKind = kind;
@@ -6341,19 +6345,10 @@
     const text = ($('tfTextInput').value || '').trim();
     if (!text) { showToast(tr('请先粘贴天书或 JSON', 'Please paste Tianshu or JSON first'), true); return; }
     try {
-      if (tfKind === 'user') {
-        const d = await rpc('transfer_import', { kind: 'user', text, parseOnly: true, lang: IS_ZH ? 'zh' : 'en' });
-        const payload = normalizeUserFile(JSON.parse(d.json));
-        if (!window.confirm(tr('将用导入内容覆盖本浏览器的全部收藏、歌单、历史与设置，继续？', 'Overwrite local favorites, playlists, history and settings?'))) return;
-        applyUserPayload(payload);
-        closeOverlay($('transferModal'));
-        showToast(tr('已导入用户数据', 'User data imported'));
-        setTimeout(() => location.reload(), 400);
-        return;
-      }
-      const d = await rpc('transfer_import', { kind: tfKind, text, lang: IS_ZH ? 'zh' : 'en' });
-      closeOverlay($('transferModal'));
-      await finishTransferImport(tfKind, d);
+      const d = await rpc('transfer_import', { kind: tfKind, text, parseOnly: true, lang: IS_ZH ? 'zh' : 'en' });
+      const rk = d.kind || tfKind;
+      if (rk !== 'user') closeOverlay($('transferModal'));
+      await finishTransferImport(rk, d);
     } catch (err) { showToast(tr('导入失败：', 'Import failed: ') + err.message, true); }
   };
 
