@@ -25,6 +25,7 @@ struct MainShellView: View {
     @Binding var nowPlayingInitialPanel: Int
 
     @State private var showAboutSheet: Bool = false
+    @State private var showVIPSheet: Bool = false
     @State var onlineQuery: String = ""
     @State var localQueryInput: String = ""
     @State var podcastQuery: String = ""
@@ -276,6 +277,9 @@ struct MainShellView: View {
             )
                 .environmentObject(state)
                 .environmentObject(player)
+        }
+        .sheet(isPresented: $showVIPSheet) {
+            AppleVIPSheet(onClose: { showVIPSheet = false }).environmentObject(state)
         }
         .alert(tr("新建歌单", "New Playlist"), isPresented: $showNewPlaylistAlert) {
             TextField(tr("歌单名称", "Playlist name"), text: $newPlaylistName)
@@ -625,6 +629,9 @@ struct MainShellView: View {
         }
 
         items.append(.divider())
+        if !state.features.vipSourceMetas.isEmpty {
+            items.append(MuzikoContextItem(title: tr("平台账号", "Accounts"), symbol: "person") { showVIPSheet = true })
+        }
         items.append(MuzikoContextItem(title: tr("偏好设置", "Settings"), symbol: "gearshape") {
             showAboutSheet = true
         })
@@ -641,7 +648,7 @@ struct MainShellView: View {
     }
 
     private var hasBlockingModal: Bool {
-        NSApp.keyWindow?.sheetParent != nil || showAboutSheet || showNewPlaylistAlert || renamePlaylistTarget != nil || deletePlaylistTarget != nil || deletingLocalTrack != nil || confirmClearHistory || addToPlaylistTrack != nil || trackInfoTarget != nil
+        NSApp.keyWindow?.sheetParent != nil || showAboutSheet || showVIPSheet || showNewPlaylistAlert || renamePlaylistTarget != nil || deletePlaylistTarget != nil || deletingLocalTrack != nil || confirmClearHistory || addToPlaylistTrack != nil || trackInfoTarget != nil
     }
 
     private func installKeyMonitor() {
