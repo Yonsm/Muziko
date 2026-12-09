@@ -99,7 +99,7 @@ func TestTokenAuthAndMultiUser(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/secret123/rpc/health", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"tokenProtected":true`) || strings.Contains(rec.Body.String(), `"readOnly":true`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"health":`) || strings.Contains(rec.Body.String(), `"readOnly":true`) {
 		t.Fatalf("/secret123/rpc/health 响应异常: %d %s", rec.Code, rec.Body.String())
 	}
 

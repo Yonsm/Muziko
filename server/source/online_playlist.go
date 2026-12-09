@@ -298,19 +298,15 @@ func (p *OnlineProvider) execPlaylistList(ctx context.Context, op *OpSpec, vars 
 			}
 		}
 		if !okAny && lastErr != nil {
-			p.setLastError(lastErr.Error())
 			return nil, false, lastErr
 		}
-		p.setLastError("")
 		return out, len(out) >= limit, nil
 	}
 	data, err := p.doPlaylistReq(withParamSign(ctx, op.Sign), op.Method, op.URL, op.Query, op.Body, op.Headers, op.Cookie, op.Raw, op.OK, vars, "歌单列表")
 	if err != nil {
-		p.setLastError(err.Error())
 		return nil, false, err
 	}
 	list := p.mapPlaylists(data, op.List, mergeStringMaps(baseMap, op.Map), vars, limit)
-	p.setLastError("")
 	return list, len(list) >= limit, nil
 }
 

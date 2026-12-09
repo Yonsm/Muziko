@@ -32,7 +32,6 @@ type OnlineProvider struct {
 	tokenState    string
 	tokenReason   string
 	checkedAt     int64
-	lastError     string
 	metaMap       map[string]Track
 	stateMap      map[string]map[string]any
 	picMap        map[string]string
@@ -155,18 +154,6 @@ func (p *OnlineProvider) Meta(lang string) SourceMeta {
 		}
 	}
 	return m
-}
-
-func (p *OnlineProvider) LastError() string {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	return p.lastError
-}
-
-func (p *OnlineProvider) setLastError(msg string) {
-	p.mu.Lock()
-	p.lastError = msg
-	p.mu.Unlock()
 }
 
 func (p *OnlineProvider) SetCookie(cookie string) {
@@ -472,17 +459,12 @@ func (p *OnlineProvider) Search(ctx context.Context, q string, limit int) ([]Tra
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
 	if err != nil {
-		p.setLastError(err.Error())
 		return nil, err
 	}
 	if !EvalOK(data, p.resolveOK(op.OK, op.Raw)) {
-		err := fmt.Errorf("%s 搜索返回异常", p.src.Name)
-		p.setLastError(err.Error())
-		return nil, err
+		return nil, fmt.Errorf("%s 搜索返回异常", p.src.Name)
 	}
-	tracks := p.mapTracks(data, op.List, op.Map, op.State, op.Tiers, vars, limit)
-	p.setLastError("")
-	return tracks, nil
+	return p.mapTracks(data, op.List, op.Map, op.State, op.Tiers, vars, limit), nil
 }
 
 func (p *OnlineProvider) mapTracks(data any, listPath string, fieldMap, stateMap, tiers map[string]string, vars map[string]any, limit int) []Track {
@@ -611,15 +593,12 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 					p.RecordTokenResult(true, "")
 				}
 			}
-			p.setLastError("")
 			return u, nil
 		}
 	}
 	if lastErr != nil {
-		p.setLastError(lastErr.Error())
 		return "", lastErr
 	}
-	p.setLastError(ErrNoURL.Error())
 	return "", ErrNoURL
 }
 

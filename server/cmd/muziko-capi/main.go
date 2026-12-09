@@ -419,12 +419,15 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 	}
 
 	parent, timeout := h.closeCtx, 12*time.Second
-	if op == "download" {
+	switch op {
+	case "download":
 		parent, timeout = h.downloadParent(), 5*time.Minute
-	} else if op == "playlist_export" {
+	case "playlist_export":
 		timeout = 10 * time.Minute
-	} else if op == "health" {
+	case "health":
 		timeout = 8 * time.Second
+	case "about":
+		timeout = 2 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
@@ -446,6 +449,13 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 
 	if !localOnly {
 		if cfg, cli := h.getRemote(); cfg.BaseURL != "" {
+			if op == "about" && h.svc.UserStore != nil {
+				m := map[string]any{}
+				if len(raw) > 0 { _ = json.Unmarshal(raw, &m) }
+				fav, pl, hist := h.svc.UserStore.Counts()
+				m["fav"], m["pl"], m["hist"] = fav, pl, hist
+				if b, e := json.Marshal(m); e == nil { raw = b }
+			}
 			out, err := service.InvokeRemote(ctx, cfg, cli, op, raw, h.wrapProxyURL)
 			if op == "health" {
 				if err != nil {

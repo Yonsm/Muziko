@@ -40,13 +40,10 @@ type PluginSection struct {
 // InvokeOptions 控制 Service.Invoke 在本机 FFI 与远程 HTTP 两种传输下的差异行为。
 type InvokeOptions struct {
 	StartedAt      time.Time
-	BaseURL        string
 	TransferOrigin string
 	DataFile       string
 	ExtraSources   []string
 	PluginSections []PluginSection
-	TLS            bool
-	TokenProtected bool
 	ReadOnly       bool
 	WrapProxyURL   func(PlayResult) string
 	RemoteMedia    func(relSlash string) PlayResult
@@ -85,31 +82,30 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		if opts.RemoteMedia == nil && s.Library != nil {
 			root = s.Library.Root()
 		}
-		h := s.Health(config.Version, config.BuildTime, opts.StartedAt, a.Lang)
+		h := s.Health(a.Lang)
 		if len(opts.ExtraSources) > 0 {
 			h.Sources = append(h.Sources, opts.ExtraSources...)
 		}
 		resp := map[string]any{
-			"health":  h,
-			"service": "muziko",
-			"root":    root,
-		}
-		if opts.TLS {
-			resp["tls"] = true
-		}
-		if opts.BaseURL != "" {
-			resp["baseUrl"] = opts.BaseURL
+			"health": h,
+			"root":   root,
 		}
 		if opts.ReadOnly {
 			resp["readOnly"] = true
-		}
-		if opts.TokenProtected {
-			resp["tokenProtected"] = true
 		}
 		if len(opts.PluginSections) > 0 {
 			resp["plugins"] = opts.PluginSections
 		}
 		return json.Marshal(resp)
+
+	case "about":
+		a, _ := decodeInvokeArgs[struct {
+			Lang string `json:"lang"`
+			Fav  *int   `json:"fav"`
+			Pl   *int   `json:"pl"`
+			Hist *int   `json:"hist"`
+		}](raw)
+		return json.Marshal(map[string]any{"rows": s.AboutRows(opts.StartedAt, a.Lang, a.Fav, a.Pl, a.Hist)})
 
 	case "search":
 		a, err := decodeInvokeArgs[struct {
@@ -340,9 +336,9 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 				if err := s.ImportVIPs(vips); err != nil {
 					return nil, err
 				}
-				return json.Marshal(map[string]any{"health": s.Health(config.Version, config.BuildTime, opts.StartedAt, a.Lang)})
+				return json.Marshal(map[string]any{"health": s.Health(a.Lang)})
 			}
-			h, err := s.ReloadSources(ctx, payload, a.Lang, opts.StartedAt)
+			h, err := s.ReloadSources(ctx, payload, a.Lang)
 			if err != nil {
 				return nil, err
 			}
@@ -393,7 +389,7 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			total = len(combined)
 			start := min(max(0, a.Offset), total)
 			end := total
-			if a.Limit > 0 && start+a.Limit < end {
+			if a.Limit > 0 && a.Limit < end-start {
 				end = start + a.Limit
 			}
 			items = combined[start:end]
@@ -450,7 +446,7 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			Lang string
 		}](raw)
 		if err != nil { return nil, err }
-		res, err := s.ManageSources(ctx, a.Off, a.Raw, a.Lang, opts.StartedAt)
+		res, err := s.ManageSources(ctx, a.Off, a.Raw, a.Lang)
 		if err != nil { return nil, err }
 		return json.Marshal(res)
 
@@ -768,7 +764,7 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		if err != nil {
 			return nil, err
 		}
-		res, err := s.ExportTransfer(ctx, a.Kind, a.Raw, opts.DataFile, a.Lang, opts.StartedAt, opts.ReadOnly)
+		res, err := s.ExportTransfer(ctx, a.Kind, a.Raw, opts.DataFile, a.Lang, opts.ReadOnly)
 		if err != nil {
 			return nil, err
 		}
@@ -784,7 +780,7 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		if err != nil {
 			return nil, err
 		}
-		res, err := s.ImportTransfer(ctx, a.Kind, a.Text, opts.DataFile, a.Lang, opts.StartedAt, opts.ReadOnly, a.ParseOnly)
+		res, err := s.ImportTransfer(ctx, a.Kind, a.Text, opts.DataFile, a.Lang, opts.ReadOnly, a.ParseOnly)
 		if err != nil {
 			return nil, err
 		}
@@ -798,7 +794,7 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		if err != nil {
 			return nil, err
 		}
-		res, err := s.StartTransfer(a.Kind, opts.TransferOrigin, opts.DataFile, a.Lang, opts.StartedAt, opts.ReadOnly)
+		res, err := s.StartTransfer(a.Kind, opts.TransferOrigin, opts.DataFile, a.Lang, opts.ReadOnly)
 		if err != nil {
 			return nil, err
 		}

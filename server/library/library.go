@@ -546,13 +546,6 @@ func (s *Library) Scanned() bool {
 	return s.scanned
 }
 
-// LastError 返回最近一次扫描错误（成功时为 nil）。
-func (s *Library) LastError() error {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.lastErr
-}
-
 // Tracks 返回当前曲目列表的浅拷贝快照。
 func (s *Library) Tracks() []Track {
 	s.mu.RLock()

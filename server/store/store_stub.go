@@ -12,6 +12,7 @@ type Store struct{}
 
 func New(string) *Store                                              { return &Store{} }
 func (*Store) Get() map[string]any                                   { return map[string]any{} }
+func (*Store) Counts() (int, int, int)                               { return 0, 0, 0 }
 func (*Store) Set(map[string]any) error                              { return ErrDisabled }
 func (*Store) Mutate(string, map[string]any) (map[string]any, error) { return nil, ErrDisabled }
 func (*Store) Export() (string, error)                               { return "", ErrDisabled }

@@ -19,7 +19,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -138,49 +137,63 @@ func New(cfg config.Config, lib *library.Library, providers *source.OnlineRegist
 	return s
 }
 
-// Health 描述服务运行状态。
+func formatUptime(d time.Duration) string {
+	s := max(0, int(d.Seconds()))
+	days, h, m, sec := s/86400, (s%86400)/3600, (s%3600)/60, s%60
+	if days > 0 {
+		return fmt.Sprintf("%dd %02d:%02d:%02d", days, h, m, sec)
+	}
+	return fmt.Sprintf("%02d:%02d:%02d", h, m, sec)
+}
+
+// AboutRows 返回设置页「应用信息」已格式化的键值行（[label, value] 或 [label, value, url]）。
+func (s *Service) AboutRows(startedAt time.Time, lang string, fav, pl, hist *int) [][]string {
+	t := func(zh, en string) string { return trLang(lang, zh, en) }
+	var libCount, podCount, radioCount int
+	if s.Library != nil { libCount, _, _ = s.Library.Status() }
+	if s.Podcasts != nil { podCount = len(s.Podcasts.Feeds()) }
+	if s.Radios != nil { radioCount = len(s.Radios.Stations()) }
+	var favN, plN, histN int
+	if fav != nil && pl != nil && hist != nil {
+		favN, plN, histN = *fav, *pl, *hist
+	} else if s.UserStore != nil {
+		favN, plN, histN = s.UserStore.Counts()
+	}
+	var up time.Duration
+	if !startedAt.IsZero() { up = time.Since(startedAt) }
+	bt := config.BuildTime
+	if bt == "" || bt == "dev" { bt = "—" }
+	return [][]string{
+		{t("程序版本", "Version"), cmp.Or(config.Version, "—")},
+		{t("构建时间", "Build Time"), bt},
+		{t("产品主页", "Homepage"), "muziko.me", "https://muziko.me"},
+		{t("代码仓库", "Code"), "github.com/Yonsm/Muziko", "https://github.com/Yonsm/Muziko"},
+		{t("运行时长", "Uptime"), formatUptime(up)},
+		{t("曲库 / 播客 / 电台", "Lib / Pod / Radio"), fmt.Sprintf("%d / %d / %d", libCount, podCount, radioCount)},
+		{t("收藏 / 歌单 / 历史", "Fav / List / Hist"), fmt.Sprintf("%d / %d / %d", favN, plN, histN)},
+	}
+}
+
+// Health 描述服务运行状态与客户端能力清单。
 type Health struct {
-	Status          string              `json:"status"`
-	Version         string              `json:"version"`
-	BuildTime       string              `json:"buildTime"`
-	GoVersion       string              `json:"goVersion"`
-	OS              string              `json:"os"`
-	Arch            string              `json:"arch"`
-	Profile         string              `json:"profile"`
-	UptimeSec       int                 `json:"uptimeSec"`
-	LibraryCount    int                 `json:"libraryCount"`
 	LibraryScanning bool                `json:"libraryScanning"`
 	LibraryStatus   string              `json:"libraryStatus"`
-	RadioCount      int                 `json:"radioCount"`
-	PodcastCount    int                 `json:"podcastCount"`
 	OnlineSources   []string            `json:"onlineSources"`
 	PodcastSources  []string            `json:"podcastSources,omitempty"`
 	RadioSources    []string            `json:"radioSources,omitempty"`
 	SourceMeta      []source.SourceMeta `json:"sourceMeta,omitempty"`
-	CacheItems      int                 `json:"cacheItems"`
-	CacheBytes      int64               `json:"cacheBytes"`
-	CacheMaxMB      int                 `json:"cacheMaxMB"`
-	Providers       map[string]string   `json:"providers"`
 	Sources         []string            `json:"sources"`
 	Vips            []VIPStatus         `json:"vips,omitempty"`
 }
 
-// Health 汇总运行状态；version/buildTime 由调用方注入，lang 决定下发元数据的语言（"zh" / "en"）。
-func (s *Service) Health(version, buildTime string, startedAt time.Time, lang string) Health {
+// Health 汇总运行状态，lang 决定下发元数据的语言（"zh" / "en"）。
+func (s *Service) Health(lang string) Health {
 	lang = NormalizeLang(lang)
 	var h Health
-	h.Status = "ok"
-	h.Version = version
-	h.BuildTime = buildTime
-	h.GoVersion = runtime.Version()
-	h.OS = runtime.GOOS
-	h.Arch = runtime.GOARCH
-	h.Profile = s.Cfg.Profile
-	h.UptimeSec = int(time.Since(startedAt).Seconds())
 	h.LibraryStatus = "disabled"
 	if s.Library != nil {
 		count, scanning, err := s.Library.Status()
-		h.LibraryCount, h.LibraryScanning = count, scanning
+		h.LibraryScanning = scanning
 		switch {
 		case scanning:
 			h.LibraryStatus = "scanning"
@@ -193,17 +206,14 @@ func (s *Service) Health(version, buildTime string, startedAt time.Time, lang st
 		}
 	}
 	if s.Podcasts != nil {
-		h.PodcastCount = len(s.Podcasts.Feeds())
 		h.PodcastSources = s.Podcasts.Order()
 	}
 	if s.Radios != nil {
-		h.RadioCount = len(s.Radios.Stations())
 		h.RadioSources = s.Radios.Order()
 	}
 	if s.Providers != nil {
 		h.OnlineSources = s.Providers.Names()
 		h.SourceMeta = s.Providers.SourceMetas(lang)
-		h.Providers = s.Providers.Errors()
 		h.Vips = s.VIPList()
 		for i := range h.Vips {
 			h.Vips[i].Cookie = ""
@@ -249,14 +259,10 @@ func (s *Service) Health(version, buildTime string, startedAt time.Time, lang st
 			})
 		}
 	}
-	if s.Cache != nil {
-		h.CacheItems, h.CacheBytes = s.Cache.Stats()
-	}
-	h.CacheMaxMB = s.Cfg.CacheMB
 	enabled := map[string]bool{
 		"online":  len(h.OnlineSources) > 0,
-		"podcast": s.Podcasts != nil && (h.PodcastCount > 0 || s.Podcasts.HasRemote()),
-		"radio":   s.Radios != nil && (h.RadioCount > 0 || s.Radios.HasRemote()),
+		"podcast": s.Podcasts != nil && (len(s.Podcasts.Feeds()) > 0 || s.Podcasts.HasRemote()),
+		"radio":   s.Radios != nil && (len(s.Radios.Stations()) > 0 || s.Radios.HasRemote()),
 	}
 	var order []string
 	if s.Providers != nil {
@@ -1343,15 +1349,7 @@ func (s *Service) PollVIPQR(ctx context.Context, platform, id string) (*source.Q
 	return res, nil
 }
 
-// CacheStats 返回缓存条目数与字节数。
-func (s *Service) CacheStats() (int, int64) {
-	if s.Cache == nil {
-		return 0, 0
-	}
-	return s.Cache.Stats()
-}
-
-func (s *Service) saveApplySourcesLocked(dataDir string, raw []byte, srcCfg *source.Config, lang string, startedAt time.Time) (Health, error) {
+func (s *Service) saveApplySourcesLocked(dataDir string, raw []byte, srcCfg *source.Config, lang string) (Health, error) {
 	if dataDir != "" {
 		if err := source.Save(dataDir, raw); err != nil {
 			return Health{}, err
@@ -1366,21 +1364,23 @@ func (s *Service) saveApplySourcesLocked(dataDir string, raw []byte, srcCfg *sou
 	}
 	s.vipMu.Unlock()
 	source.Apply(srcCfg, s.Providers, s.Radios, s.Podcasts, cookies)
-	for k, uid := range uids { s.Providers.SetVIPUserID(k, uid) }
+	if s.Providers != nil {
+		for k, uid := range uids { s.Providers.SetVIPUserID(k, uid) }
+	}
 	if s.Cache != nil { s.Cache.DeletePrefix("") }
 	s.VerifyUntestedVIPsAsync()
-	return s.Health(config.Version, config.BuildTime, startedAt, lang), nil
+	return s.Health(lang), nil
 }
 
 // ReloadSources 从粘贴的 URL、JSON 或天书覆盖/合并保存 muziko.src 并热重载全部动态音源。
-func (s *Service) ReloadSources(ctx context.Context, input, lang string, startedAt time.Time) (Health, error) {
+func (s *Service) ReloadSources(ctx context.Context, input, lang string) (Health, error) {
 	s.reloadMu.Lock()
 	defer s.reloadMu.Unlock()
 	dataDir := ""
 	if s.Cfg.DataFile != "" { dataDir = filepath.Dir(s.Cfg.DataFile) }
 	raw, srcCfg, err := source.FetchFromInput(ctx, dataDir, input)
 	if err != nil { return Health{}, err }
-	return s.saveApplySourcesLocked(dataDir, raw, srcCfg, lang, startedAt)
+	return s.saveApplySourcesLocked(dataDir, raw, srcCfg, lang)
 }
 
 // SourcesResult 描述动态音源管理 RPC（sources）的统一返回结构。
@@ -1392,7 +1392,7 @@ type SourcesResult struct {
 }
 
 // ManageSources 统一处理动态音源读取、批量开关保存（off）与整份直编保存（raw）。
-func (s *Service) ManageSources(ctx context.Context, off *string, rawInput, lang string, startedAt time.Time) (SourcesResult, error) {
+func (s *Service) ManageSources(ctx context.Context, off *string, rawInput, lang string) (SourcesResult, error) {
 	s.reloadMu.Lock()
 	defer s.reloadMu.Unlock()
 	dataDir := ""
@@ -1401,7 +1401,7 @@ func (s *Service) ManageSources(ctx context.Context, off *string, rawInput, lang
 	if err != nil { return SourcesResult{}, err }
 	res := SourcesResult{Rows: rows, JSON: string(rawBytes), Tianshu: tianshu}
 	if off != nil || rawInput != "" {
-		h, err := s.saveApplySourcesLocked(dataDir, rawBytes, resolved, lang, startedAt)
+		h, err := s.saveApplySourcesLocked(dataDir, rawBytes, resolved, lang)
 		if err != nil { return SourcesResult{}, err }
 		res.Health = &h
 	}
@@ -1511,7 +1511,6 @@ type transferSession struct {
 	kind       string
 	lang       string
 	dataFile   string
-	startedAt  time.Time
 	readOnly   bool
 	expiresAt  time.Time
 	timer      *time.Timer
@@ -1597,7 +1596,7 @@ func parseVIPPayload(raw []byte) (map[string]VIP, error) {
 }
 
 // ExportTransfer 统一导出用户数据、平台账号或动态音源的明文 JSON 与天书文本。
-func (s *Service) ExportTransfer(ctx context.Context, kind, rawOverride, dataFile, lang string, startedAt time.Time, readOnly bool) (TransferExportResult, error) {
+func (s *Service) ExportTransfer(ctx context.Context, kind, rawOverride, dataFile, lang string, readOnly bool) (TransferExportResult, error) {
 	kind, err := normalizeTransferKind(kind)
 	if err != nil {
 		return TransferExportResult{}, err
@@ -1650,7 +1649,7 @@ func (s *Service) ExportTransfer(ctx context.Context, kind, rawOverride, dataFil
 		res.Tianshu, err = source.EncodeCompressedSources(b)
 		return res, err
 	case "sources":
-		sr, err := s.ManageSources(ctx, nil, "", lang, startedAt)
+		sr, err := s.ManageSources(ctx, nil, "", lang)
 		if err != nil {
 			return TransferExportResult{}, err
 		}
@@ -1663,7 +1662,7 @@ func (s *Service) ExportTransfer(ctx context.Context, kind, rawOverride, dataFil
 }
 
 // ImportTransfer 统一解析并导入用户数据、平台账号或动态音源（支持 JSON 与天书，音源亦支持 URL）。
-func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang string, startedAt time.Time, readOnly, parseOnly bool) (TransferImportResult, error) {
+func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang string, readOnly, parseOnly bool) (TransferImportResult, error) {
 	kind, err := normalizeTransferKind(kind)
 	if err != nil {
 		return TransferImportResult{}, err
@@ -1677,7 +1676,7 @@ func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang
 	}
 	switch kind {
 	case "sources":
-		h, err := s.ReloadSources(ctx, trimmed, lang, startedAt)
+		h, err := s.ReloadSources(ctx, trimmed, lang)
 		if err != nil {
 			return TransferImportResult{}, err
 		}
@@ -1872,7 +1871,7 @@ func (s *Service) ServeTransferHTTP(w http.ResponseWriter, r *http.Request, toke
 		_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font:15px system-ui;display:grid;place-items:center;min-height:100vh;margin:0;background:#111;color:#eee"><p>迁移链接已失效，请在设备上重新生成二维码。</p></body>`))
 		return
 	}
-	kind, lang, dataFile, startedAt, readOnly := sess.kind, sess.lang, sess.dataFile, sess.startedAt, sess.readOnly
+	kind, lang, dataFile, readOnly := sess.kind, sess.lang, sess.dataFile, sess.readOnly
 	s.transfer.mu.Unlock()
 
 	w.Header().Set("Cache-Control", "no-store")
@@ -1880,7 +1879,7 @@ func (s *Service) ServeTransferHTTP(w http.ResponseWriter, r *http.Request, toke
 
 	switch r.Method {
 	case http.MethodGet:
-		exp, err := s.ExportTransfer(r.Context(), kind, "", dataFile, lang, startedAt, readOnly)
+		exp, err := s.ExportTransfer(r.Context(), kind, "", dataFile, lang, readOnly)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -1899,7 +1898,7 @@ func (s *Service) ServeTransferHTTP(w http.ResponseWriter, r *http.Request, toke
 			writeTransferJSON(w, http.StatusBadRequest, map[string]any{"error": "读取内容失败"})
 			return
 		}
-		res, err := s.ImportTransfer(r.Context(), kind, string(body), dataFile, lang, startedAt, readOnly, false)
+		res, err := s.ImportTransfer(r.Context(), kind, string(body), dataFile, lang, readOnly, false)
 		if err != nil {
 			writeTransferJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
@@ -1920,46 +1919,30 @@ func (s *Service) ServeTransferHTTP(w http.ResponseWriter, r *http.Request, toke
 }
 
 func renderTransferHTML(token string, exp TransferExportResult, lang string) string {
-	isEn := lang == "en"
-	type uiText struct {
-		app, title, expTitle, dlBtn, copyBtn, emptyHint, impTitle, fileBtn, ph, impBtn, copied, okMsg, emptyErr string
+	tr := func(zh, en string) string { return trLang(lang, zh, en) }
+	title := tr("用户数据", "User Data")
+	switch exp.Kind {
+	case "vip":
+		title = tr("平台账号", "Platform Accounts")
+	case "sources":
+		title = tr("动态音源", "Dynamic Sources")
 	}
-	var t uiText
-	if isEn {
-		t = uiText{
-			app: "Muziko", expTitle: "Export from this device", dlBtn: "Download " + exp.Filename,
-			copyBtn: "Copy Tianshu", emptyHint: "No data to export on this device",
-			impTitle: "Import to this device", fileBtn: "Choose File", ph: "Or paste JSON / Tianshu here",
-			impBtn: "Import", copied: "Copied", okMsg: "Imported to device. You can close this page.", emptyErr: "Please paste or choose a file first",
-		}
-		switch exp.Kind {
-		case "vip":
-			t.title = "Platform Accounts"
-		case "sources":
-			t.title = "Dynamic Sources"
-		default:
-			t.title = "User Data"
-		}
-	} else {
-		t = uiText{
-			app: "众乐乐", expTitle: "从当前设备导出", dlBtn: "下载 " + exp.Filename,
-			copyBtn: "复制天书", emptyHint: "当前设备暂无可导出数据",
-			impTitle: "导入到当前设备", fileBtn: "选择文件导入", ph: "或粘贴 JSON / 天书",
-			impBtn: "导入", copied: "已复制", okMsg: "已导入到设备，可关闭此页面", emptyErr: "请先粘贴内容或选择文件",
-		}
-		switch exp.Kind {
-		case "vip":
-			t.title = "平台账号"
-		case "sources":
-			t.title = "动态音源"
-		default:
-			t.title = "用户数据"
-		}
-	}
+	app := tr("众乐乐", "Muziko")
+	expTitle := tr("从当前设备导出", "Export from this device")
+	dlBtn := tr("下载 ", "Download ") + exp.Filename
+	copyBtn := tr("复制天书", "Copy Tianshu")
+	emptyHint := tr("当前设备暂无可导出数据", "No data to export on this device")
+	impTitle := tr("导入到当前设备", "Import to this device")
+	fileBtn := tr("选择文件导入", "Choose File")
+	ph := tr("或粘贴 JSON / 天书", "Or paste JSON / Tianshu here")
+	impBtn := tr("导入", "Import")
+	copied := tr("已复制", "Copied")
+	okMsg := tr("已导入到设备，可关闭此页面", "Imported to device. You can close this page.")
+	emptyErr := tr("请先粘贴内容或选择文件", "Please paste or choose a file first")
 	expBlock := fmt.Sprintf(`<div class="row"><a class="btn" href="/t/%s?dl=1" download="%s">%s</a><button class="btn sec" type="button" onclick="copyTS()">%s</button></div><textarea id="ts" style="position:fixed;left:-9999px;top:0" readonly>%s</textarea>`,
-		html.EscapeString(token), html.EscapeString(exp.Filename), html.EscapeString(t.dlBtn), html.EscapeString(t.copyBtn), html.EscapeString(exp.Tianshu))
+		html.EscapeString(token), html.EscapeString(exp.Filename), html.EscapeString(dlBtn), html.EscapeString(copyBtn), html.EscapeString(exp.Tianshu))
 	if exp.Empty {
-		expBlock = `<p class="muted">` + html.EscapeString(t.emptyHint) + `</p>`
+		expBlock = `<p class="muted">` + html.EscapeString(emptyHint) + `</p>`
 	}
 	return fmt.Sprintf(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s · %s</title>`+
 		`<style>:root{color-scheme:light dark;--bg:#f5f5f7;--card:#fff;--fg:#1d1d1f;--muted:#6e6e73;--bd:#d2d2d7;--ac:#fa233b}`+
@@ -1980,15 +1963,15 @@ func renderTransferHTML(token string, exp TransferExportResult, lang string) str
 		`<p id="msg"></p></div></div>`+
 		`<script>const U='/t/%s',M=document.getElementById('msg');`+
 		`function say(t,c){M.textContent=t;M.className=c||''}`+
-		`function copyTS(){const e=document.getElementById('ts');if(!e)return;e.focus();e.select();e.setSelectionRange(0,e.value.length);try{document.execCommand('copy');say(%q,'ok')}catch(_){if(navigator.clipboard)navigator.clipboard.writeText(e.value).then(()=>say(%q,'ok'))}}`+
+		`function copyTS(){const e=document.getElementById('ts');if(!e)return;e.focus();e.select();e.setSelectionRange(0,e.value.length);try{if(!document.execCommand('copy'))throw 0;say(%q,'ok')}catch(_){if(navigator.clipboard)navigator.clipboard.writeText(e.value).then(()=>say(%q,'ok')).catch(()=>{})}}`+
 		`async function submitRaw(v){v=(v||'').trim();if(!v){say(%q,'err');return}try{const r=await fetch(U,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:v});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||('HTTP '+r.status));say(%q,'ok')}catch(e){say(e.message||'Error','err')}}`+
 		`function sendText(){submitRaw(document.getElementById('in').value)}`+
 		`function pickFile(el){const f=el.files&&el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>submitRaw(String(r.result||''));r.readAsText(f);el.value=''}</script>`,
-		html.EscapeString(t.app), html.EscapeString(t.title),
-		html.EscapeString(t.app), html.EscapeString(t.title),
-		html.EscapeString(t.expTitle), expBlock,
-		html.EscapeString(t.impTitle), html.EscapeString(t.fileBtn), html.EscapeString(t.ph), html.EscapeString(t.impBtn),
-		html.EscapeString(token), t.copied, t.copied, t.emptyErr, t.okMsg)
+		html.EscapeString(app), html.EscapeString(title),
+		html.EscapeString(app), html.EscapeString(title),
+		html.EscapeString(expTitle), expBlock,
+		html.EscapeString(impTitle), html.EscapeString(fileBtn), html.EscapeString(ph), html.EscapeString(impBtn),
+		html.EscapeString(token), copied, copied, emptyErr, okMsg)
 }
 
 func (s *Service) startLocalTransferServer() (net.Listener, *http.Server, error) {
@@ -2016,7 +1999,7 @@ func (s *Service) startLocalTransferServer() (net.Listener, *http.Server, error)
 }
 
 // StartTransfer 启动一个 5 分钟有效的双向局域网迁移会话，返回二维码与本机直开链接。
-func (s *Service) StartTransfer(kind, origin, dataFile, lang string, startedAt time.Time, readOnly bool) (TransferStartResult, error) {
+func (s *Service) StartTransfer(kind, origin, dataFile, lang string, readOnly bool) (TransferStartResult, error) {
 	kind, err := normalizeTransferKind(kind)
 	if err != nil {
 		return TransferStartResult{}, err
@@ -2034,7 +2017,6 @@ func (s *Service) StartTransfer(kind, origin, dataFile, lang string, startedAt t
 		kind:      kind,
 		lang:      NormalizeLang(lang),
 		dataFile:  dataFile,
-		startedAt: startedAt,
 		readOnly:  readOnly,
 		expiresAt: time.Now().Add(transferTTL),
 	}

@@ -83,6 +83,16 @@ func (s *Store) Get() map[string]any {
 	return s.snapshotMapLocked()
 }
 
+func (s *Store) Counts() (fav, pl, hist int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	for _, p := range s.playlists {
+		if p.ID == "fav" { fav = len(p.Items) } else if !isBuiltin(p.ID) { pl++ }
+	}
+	return fav, pl, len(s.history)
+}
+
 func (s *Store) Set(kv map[string]any) error {
 	if len(kv) == 0 {
 		return nil

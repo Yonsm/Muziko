@@ -184,11 +184,8 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 	}
 	opts := service.InvokeOptions{
 		StartedAt:      s.startedAt,
-		BaseURL:        baseURL,
 		TransferOrigin: origin,
 		DataFile:       s.userDataFile(r),
-		TLS:            r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
-		TokenProtected: len(s.tokens()) > 0,
 		ReadOnly:       !isAdmin(r),
 		RemoteMedia: func(relSlash string) service.PlayResult {
 			return service.PlayResult{URL: baseURL + "/lib/" + escapePathSegments(relSlash)}

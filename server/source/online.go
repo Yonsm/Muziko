@@ -835,18 +835,6 @@ func (r *OnlineRegistry) ExportProgress(targetSource string) ExportProgress {
 	return ExportProgress{}
 }
 
-
-// Errors 返回各音乐源最近一次错误信息，用于健康检查。
-func (r *OnlineRegistry) Errors() map[string]string {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	out := make(map[string]string, len(r.order))
-	for _, name := range r.order {
-		out[name] = r.providers[name].LastError()
-	}
-	return out
-}
-
 // VIPStatus 表示音源会员的对外状态（不含 Cookie）。
 type VIPStatus struct {
 	State     string `json:"tokenState,omitempty"`

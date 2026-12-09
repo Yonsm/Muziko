@@ -107,13 +107,6 @@ func (c *ByteLRU) DeletePrefix(prefix string) int {
 	return removed
 }
 
-// Stats 返回当前缓存条目数与已占用字节数。
-func (c *ByteLRU) Stats() (items int, bytes int64) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.items), c.curBytes
-}
-
 func (c *ByteLRU) removeElement(ele *list.Element) {
 	ent := ele.Value.(*cacheEntry)
 	c.curBytes -= int64(len(ent.key) + len(ent.value))
