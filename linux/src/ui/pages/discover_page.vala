@@ -374,10 +374,10 @@ namespace Muziko {
                 });
                 box.append (b_dl);
             }
+            var b_imp = TrackRow.make_menu_btn ("存为歌单", false, "mz-playlist-add-symbolic");
+            b_imp.clicked.connect (() => { pop.popdown (); import_online_playlist (pl); });
+            box.append (b_imp);
             if (!summary.read_only) {
-                var b_imp = TrackRow.make_menu_btn ("存为歌单", false, "mz-playlist-add-symbolic");
-                b_imp.clicked.connect (() => { pop.popdown (); import_online_playlist (pl); });
-                box.append (b_imp);
                 populate_online_playlist_menu (box, pop, pl);
             }
             pop.popup ();
