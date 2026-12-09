@@ -340,7 +340,7 @@ data class LocalLibraryResult(
     val scanning: Boolean,
     val dirs: List<String> = emptyList(),
     val dirCounts: Map<String, Int> = emptyMap(),
-    val health: ServerFeatures? = null
+    val transfer: MuzikoClient.TransferImportResult? = null
 )
 
 data class OnlineSearchResult(val tracks: List<TrackItem>, val incompleteSources: List<String>)

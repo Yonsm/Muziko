@@ -108,8 +108,8 @@ class MuzikoClient {
             put("lang", MuzikoL10n.langCode)
         }
         val obj = call("library", args)
-        if (obj.optJSONObject("health") != null) {
-            return LocalLibraryResult(emptyList(), 0, false, health = parseFeatures(obj))
+        obj.optJSONObject("transfer")?.let {
+            return LocalLibraryResult(emptyList(), 0, false, transfer = parseTransferImport(it))
         }
         val tracks = parseTracks(obj.optJSONArray("tracks") ?: obj.optJSONArray("list"), "library")
         val dirCountsObj = obj.optJSONObject("dirCounts")
@@ -558,12 +558,14 @@ class MuzikoClient {
         return TransferExportResult(d.optString("kind", kind), d.optString("json", "{}"), d.optString("tianshu", ""), d.optString("filename", ""), d.optBoolean("empty", false))
     }
 
-    fun transferImport(kind: String, text: String): TransferImportResult {
-        val d = call("transfer_import", JSONObject().put("kind", kind).put("text", text).put("lang", MuzikoL10n.langCode))
+    private fun parseTransferImport(d: JSONObject, fallbackKind: String = ""): TransferImportResult {
         val h = d.optJSONObject("health")?.let { parseFeatures(JSONObject().put("health", it)) }
         val v = if (d.has("vips")) parseVips(d) else null
-        return TransferImportResult(d.optString("kind", kind), h, v)
+        return TransferImportResult(d.optString("kind", fallbackKind), h, v)
     }
+
+    fun transferImport(kind: String, text: String): TransferImportResult =
+        parseTransferImport(call("transfer_import", JSONObject().put("kind", kind).put("text", text).put("lang", MuzikoL10n.langCode)), kind)
 
     fun transferStart(kind: String): TransferStartResult {
         val d = call("transfer_start", JSONObject().put("kind", kind).put("lang", MuzikoL10n.langCode))
@@ -575,13 +577,8 @@ class MuzikoClient {
 
     fun transferPoll(id: String): TransferPollResult {
         val d = call("transfer_poll", JSONObject().put("id", id))
-        val h = d.optJSONObject("health")?.let { parseFeatures(JSONObject().put("health", it)) }
-        val v = if (d.has("vips")) parseVips(d) else null
-        return TransferPollResult(d.optString("status", "waiting"), d.optString("kind", ""), d.optBoolean("received", false), h, v)
-    }
-
-    fun transferStop(id: String) {
-        if (id.isNotEmpty()) runCatching { call("transfer_stop", JSONObject().put("id", id)) }
+        val imp = parseTransferImport(d)
+        return TransferPollResult(d.optString("status", "waiting"), imp.kind, d.optBoolean("received", false), imp.health, imp.vips)
     }
 
     // MARK: - 解析

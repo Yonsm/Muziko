@@ -1363,7 +1363,7 @@ class PlayerActivity : Activity() {
         syncDockLayout()
     }
 
-    private fun applySourcesReload(feat: ServerFeatures, fetchedVips: List<VIPStatus>) {
+    private fun applySourcesReload(feat: ServerFeatures, fetchedVips: List<VIPStatus>): Boolean {
         val prev = features
         setSearchTextSilently("")
         localQueryText = ""
@@ -1406,6 +1406,7 @@ class PlayerActivity : Activity() {
             switched = true; break
         }
         if (!switched && activeTab != "library") ensureTabLoaded(activeTab, force = true)
+        return switched
     }
 
     private fun beginBootConnect() { syncSweepBar(true) }
@@ -2859,12 +2860,14 @@ class PlayerActivity : Activity() {
         runIo {
             try {
                 val res = client.fetchLocalDetailed(dir = dir, query = query, offset = offset, limit = LOCAL_PAGE_SIZE, includeDirs = wantDirs)
-                val reloadedVips = if (res.health != null) runCatching { client.fetchVips() }.getOrDefault(emptyList()) else emptyList()
+                val reloadedVips = if (res.transfer?.health != null) runCatching { client.fetchVips() }.getOrDefault(emptyList()) else null
                 main.post {
                     if (!isLocalRequestActive(req)) return@post
                     localLoadingMore = false
-                    if (res.health != null) {
-                        applySourcesReload(res.health, reloadedVips)
+                    res.transfer?.let { tr ->
+                        setSearchTextSilently("")
+                        localQueryText = ""
+                        if (!applyTransferImported(tr.kind, tr.health, tr.vips ?: reloadedVips)) loadLocalPage(reset = true)
                         return@post
                     }
                     localScanning = res.scanning
@@ -5822,7 +5825,7 @@ class PlayerActivity : Activity() {
         return stage to qrIv
     }
 
-    private fun applyTransferImported(kind: String, health: ServerFeatures?, newVips: List<VIPStatus>?) {
+    private fun applyTransferImported(kind: String, health: ServerFeatures?, newVips: List<VIPStatus>?): Boolean {
         when (kind) {
             "user" -> {
                 userStore.reloadFromCore()
@@ -5835,10 +5838,11 @@ class PlayerActivity : Activity() {
                 if (vipDialog?.isShowing == true) showVipDialog()
             }
             "sources" -> {
-                if (health != null) applySourcesReload(health, newVips ?: vips)
+                if (health != null) return applySourcesReload(health, newVips ?: vips)
                 toast(tr("已更新动态音源", "Dynamic sources updated"))
             }
         }
+        return false
     }
 
     private fun showTransferDialog(kind: String, defaultTab: String = "qr") {
@@ -5861,8 +5865,7 @@ class PlayerActivity : Activity() {
             gen++
             pollHandler.removeCallbacksAndMessages(null)
             polling = false
-            val sid = sessionId; sessionId = ""
-            if (sid.isNotEmpty()) runIo { client.transferStop(sid) }
+            sessionId = ""
         }
 
         val card = LinearLayout(this).apply {
@@ -5902,7 +5905,7 @@ class PlayerActivity : Activity() {
 
         val (qrStage, qrIv) = makeQrStage(th) { startQrRef?.invoke() }
         val statusTv = TextView(this).apply { textSize = 12.5f; setTextColor(th.text2); gravity = Gravity.CENTER }
-        val openBtn = dialogActionPill(tr("浏览器打开", "Open in Browser"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
+        val openBtn = dialogActionPill(tr("打开迁移页", "Open Transfer Page"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
             if (localUrl.isNotEmpty()) openExternalUrl(localUrl)
         }.apply { visibility = View.GONE }
         qrPanel.addView(qrStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
@@ -5918,22 +5921,16 @@ class PlayerActivity : Activity() {
             runIo {
                 try {
                     val res = client.transferStart(kind)
-                    if (!alive || gen != myGen || !isUiAlive()) {
-                        if (res.id.isNotEmpty()) runCatching { client.transferStop(res.id) }
-                        return@runIo
-                    }
+                    if (!alive || gen != myGen || !isUiAlive()) return@runIo
                     val bmp = if (res.qrBytes.isNotEmpty()) android.graphics.BitmapFactory.decodeByteArray(res.qrBytes, 0, res.qrBytes.size) else null
                     main.post {
-                        if (!alive || gen != myGen || !isUiAlive()) {
-                            if (res.id.isNotEmpty()) runIo { runCatching { client.transferStop(res.id) } }
-                            return@post
-                        }
+                        if (!alive || gen != myGen || !isUiAlive()) return@post
                         sessionId = res.id; localUrl = res.localUrl
                         qrStage.visibility = if (res.hasLan && bmp != null) View.VISIBLE else View.GONE
                         if (bmp != null) { qrIv.setImageBitmap(bmp); qrIv.alpha = 1f }
                         openBtn.visibility = if (localUrl.isNotEmpty()) View.VISIBLE else View.GONE
                         if (isRefresh) toast(tr("二维码已刷新", "QR refreshed"))
-                        statusTv.text = if (res.hasLan) tr("扫码迁移「$kindLabel」", "Scan to transfer $kindLabel") else tr("未检测到局域网，可点击下方浏览器打开", "No LAN detected — open in browser below")
+                        statusTv.text = if (res.hasLan) tr("扫码迁移「$kindLabel」", "Scan to transfer $kindLabel") else tr("未检测到局域网，可点击下方打开迁移页", "No LAN detected — open transfer page below")
                         val task = object : Runnable {
                             override fun run() {
                                 if (!alive || gen != myGen || sessionId.isEmpty() || !isUiAlive()) return
@@ -5947,8 +5944,6 @@ class PlayerActivity : Activity() {
                                                 polling = false
                                                 if (!alive || gen != myGen || sessionId != sid) return@post
                                                 if (pr.received) {
-                                                    stopSession()
-                                                    dlgRef?.dismiss()
                                                     applyTransferImported(pr.kind.ifEmpty { kind }, pr.health, pr.vips)
                                                 } else if (pr.status == "expired") {
                                                     stopSession()
@@ -6028,6 +6023,7 @@ class PlayerActivity : Activity() {
             }
         }
     }
+
 
 
     @Suppress("DEPRECATION")
