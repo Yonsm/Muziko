@@ -1727,7 +1727,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
     bool has_dl = !is_libdir && summary_.can_write_library() &&
         (!is_local || (local_pl && std::any_of(local_pl->items.begin(), local_pl->items.end(), [](const TrackItem& x) { return x.is_downloadable(); })));
     if (has_dl) AppendMenuW(menu, MF_STRING, 2, L"下载歌单");
-    bool is_online_pl = !is_local && !is_libdir && !summary_.read_only;
+    bool is_online_pl = !is_local && !is_libdir;
     if (is_online_pl) AppendMenuW(menu, MF_STRING, 15, L"存为歌单");
     auto exp_srcs = exportable_playlist_sources();
     if (is_online_pl) exp_srcs.erase(std::remove(exp_srcs.begin(), exp_srcs.end(), t.source), exp_srcs.end());
@@ -2552,7 +2552,7 @@ void MainWindow::open_header_menu(POINT pt) {
       bool is_pod_q = std::any_of(user_store_.queue.begin(), user_store_.queue.end(), [](const TrackItem& x) { return x.kind == "podcast"; });
       bool has_music = std::any_of(user_store_.queue.begin(), user_store_.queue.end(), [](const TrackItem& x) { return x.kind != "radio" && x.kind != "podcast"; });
       bool has_dl = summary_.can_write_library() && std::any_of(user_store_.queue.begin(), user_store_.queue.end(), [](const TrackItem& x) { return x.is_downloadable(); });
-      if (!summary_.read_only && !is_pod_q && has_music) { AppendMenuW(menu, MF_STRING, 130, L"存为歌单"); has_top = true; }
+      if (!is_pod_q && has_music) { AppendMenuW(menu, MF_STRING, 130, L"存为歌单"); has_top = true; }
       if (has_dl) { AppendMenuW(menu, MF_STRING | (batch_dl_running_ ? MF_GRAYED : 0), 131, L"下载全部"); has_top = true; }
       if (user_store_.queue.size() >= 2) {
         if (has_top) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
