@@ -159,10 +159,32 @@ func (p *PlaylistSpec) mineLabel(short string) string {
 	return short + "歌单"
 }
 
-// BoardItem 描述静态榜单条目。
+// BoardItem 描述静态榜单条目（支持 "id:name" 紧凑串与对象双格式）。
 type BoardItem struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+}
+
+func (b *BoardItem) UnmarshalJSON(data []byte) error {
+	var s string
+	if json.Unmarshal(data, &s) == nil {
+		id, name, ok := strings.Cut(s, ":")
+		if !ok {
+			name = id
+		}
+		b.ID, b.Name = id, name
+		return nil
+	}
+	type alias BoardItem
+	return json.Unmarshal(data, (*alias)(b))
+}
+
+func (b BoardItem) MarshalJSON() ([]byte, error) {
+	if b.ID != "" && b.Name != "" && !strings.Contains(b.ID, ":") {
+		return json.Marshal(b.ID + ":" + b.Name)
+	}
+	type alias BoardItem
+	return json.Marshal(alias(b))
 }
 
 // BoardSpec 描述在线音源的榜单配置。
@@ -683,8 +705,13 @@ func ExportTianshu(rawCfg *Config) string {
 	strip(clean.Headers)
 	for i := range clean.Online { strip(clean.Online[i].Headers); strip(clean.Online[i].Play) }
 	if !clean.isEmpty() && len(clean.Include) == 0 && len(clean.Import) == 0 { clean.Import = []string{""} }
-	compact, _ := json.Marshal(&clean)
-	s, _ := EncodeCompressedSources(compact)
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(&clean); err != nil {
+		return ""
+	}
+	s, _ := EncodeCompressedSources(bytes.TrimRight(buf.Bytes(), "\n"))
 	return s
 }
 
