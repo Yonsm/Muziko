@@ -433,44 +433,91 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 	defer cancel()
 
 	localOnly := strings.HasPrefix(op, "store_")
-	if !localOnly && strings.HasPrefix(op, "transfer_") {
+	if !localOnly && (strings.HasPrefix(op, "transfer_") || op == "library") {
 		var ta struct {
 			Kind string `json:"kind"`
 			ID   string `json:"id"`
+			Text string `json:"text"`
+			Q    string `json:"q"`
 		}
 		if len(raw) > 0 {
 			_ = json.Unmarshal(raw, &ta)
 		}
-		if strings.EqualFold(strings.TrimSpace(ta.Kind), "user") ||
-			((op == "transfer_poll" || op == "transfer_stop") && h.svc.HasTransferSession(ta.ID)) {
+		kind := strings.TrimSpace(ta.Kind)
+		if op == "transfer_import" || op == "library" {
+			t := strings.TrimSpace(ta.Text)
+			if op == "library" {
+				t = strings.TrimSpace(ta.Q)
+			}
+			if strings.HasPrefix(strings.ToLower(t), "muziko://") {
+				if u, err := url.Parse(t); err == nil {
+					if qk := strings.TrimSpace(u.Query().Get("kind")); qk != "" {
+						kind = qk
+					} else if kind == "" {
+						kind = "user"
+					}
+				}
+			}
+		}
+		if strings.EqualFold(kind, "user") || (op == "transfer_poll" && h.svc.HasTransferSession(ta.ID)) {
 			localOnly = true
 		}
 	}
 
-	if !localOnly {
-		if cfg, cli := h.getRemote(); cfg.BaseURL != "" {
-			if op == "about" && h.svc.UserStore != nil {
-				m := map[string]any{}
-				if len(raw) > 0 { _ = json.Unmarshal(raw, &m) }
-				fav, pl, hist := h.svc.UserStore.Counts()
-				m["fav"], m["pl"], m["hist"] = fav, pl, hist
-				if b, e := json.Marshal(m); e == nil { raw = b }
-			}
-			out, err := service.InvokeRemote(ctx, cfg, cli, op, raw, h.wrapProxyURL)
-			if op == "health" {
-				if err != nil {
-					return service.OfflineRemoteHealth(cfg, err), nil
-				}
-				out = service.InjectRemoteHealth(out, cfg)
-			} else if op == "library" && err == nil && bytes.HasPrefix(out, []byte(`{"health":`)) {
-				out = service.InjectRemoteHealth(out, cfg)
-			}
-			return out, err
+	cfg, cli := h.getRemote()
+	if !localOnly && cfg.BaseURL != "" {
+		if op == "about" && h.svc.UserStore != nil {
+			m := map[string]any{}
+			if len(raw) > 0 { _ = json.Unmarshal(raw, &m) }
+			fav, pl, hist := h.svc.UserStore.Counts()
+			m["fav"], m["pl"], m["hist"] = fav, pl, hist
+			if b, e := json.Marshal(m); e == nil { raw = b }
 		}
+		out, err := service.InvokeRemote(ctx, cfg, cli, op, raw, h.wrapProxyURL)
+		if op == "health" && err != nil {
+			return service.OfflineRemoteHealth(cfg, err), nil
+		}
+		if err == nil {
+			switch op {
+			case "health", "sources", "transfer_import":
+				out = service.InjectRemoteHealth(out, cfg)
+			case "library":
+				if bytes.HasPrefix(out, []byte(`{"transfer":`)) {
+					if h.svc.UserStore != nil {
+						var lr struct {
+							Transfer struct {
+								Kind string `json:"kind"`
+								JSON string `json:"json"`
+							} `json:"transfer"`
+						}
+						if json.Unmarshal(out, &lr) == nil && lr.Transfer.Kind == "user" && lr.Transfer.JSON != "" {
+							_, _ = h.svc.UserStore.Import(lr.Transfer.JSON)
+						}
+					}
+					out = service.InjectRemoteHealth(out, cfg)
+				}
+			case "transfer_poll":
+				if bytes.Contains(out, []byte(`"received":true`)) {
+					if h.svc.UserStore != nil {
+						var pr struct {
+							Received bool   `json:"received"`
+							Kind     string `json:"kind"`
+							JSON     string `json:"json"`
+						}
+						if json.Unmarshal(out, &pr) == nil && pr.Received && pr.Kind == "user" && pr.JSON != "" {
+							_, _ = h.svc.UserStore.Import(pr.JSON)
+						}
+					}
+					out = service.InjectRemoteHealth(out, cfg)
+				}
+			}
+		}
+		return out, err
 	}
 
 	return h.svc.Invoke(ctx, op, raw, service.InvokeOptions{
 		StartedAt:    h.started,
+		ReadOnly:     op == "transfer_start" && cfg.BaseURL != "",
 		WrapProxyURL: h.wrapProxyURL,
 	})
 }

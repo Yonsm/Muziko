@@ -79,7 +79,7 @@ func SaveRemoteConfig(path string, cfg RemoteConfig) {
 
 // InjectRemoteHealth 在 health 响应的 health 对象中附带当前远程连接状态，供四端统一读取。
 func InjectRemoteHealth(data []byte, cfg RemoteConfig) []byte {
-	if cfg.BaseURL == "" {
+	if cfg.BaseURL == "" || !bytes.Contains(data, []byte(`"health":`)) {
 		return data
 	}
 	var root map[string]any
@@ -87,6 +87,11 @@ func InjectRemoteHealth(data []byte, cfg RemoteConfig) []byte {
 		return data
 	}
 	h, ok := root["health"].(map[string]any)
+	if !ok {
+		if tr, ok2 := root["transfer"].(map[string]any); ok2 {
+			h, ok = tr["health"].(map[string]any)
+		}
+	}
 	if !ok {
 		return data
 	}

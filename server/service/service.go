@@ -1263,19 +1263,6 @@ func (s *Service) DeleteVIP(platform string) error {
 	return saveErr
 }
 
-// ExportVIPs 返回已保存会员凭据的浅拷贝（用于随备份导出，不写入 muziko.json）。
-func (s *Service) ExportVIPs() map[string]VIP {
-	s.vipMu.Lock()
-	defer s.vipMu.Unlock()
-	out := make(map[string]VIP, len(s.vipMeta))
-	for k, v := range s.vipMeta {
-		if k != "" && v.Cookie != "" {
-			out[k] = v
-		}
-	}
-	return out
-}
-
 // ImportVIPs 批量合并导入会员凭据，立即热更新在线源、清缓存并原子落盘 muziko.vip。
 func (s *Service) ImportVIPs(vips map[string]VIP) error {
 	if len(vips) == 0 {
@@ -1516,6 +1503,7 @@ type transferSession struct {
 	timer      *time.Timer
 	srv        *http.Server
 	received   bool
+	recvKind   string
 	recvErr    string
 	recvJSON   string
 	recvHealth *Health
@@ -1527,63 +1515,30 @@ type transferManager struct {
 	cur *transferSession
 }
 
+type transferSpec struct {
+	filename  string
+	adminOnly bool
+}
+
+var transferSpecs = map[string]transferSpec{
+	"user":    {filename: "muziko.json"},
+	"vip":     {filename: "muziko.vip", adminOnly: true},
+	"sources": {filename: "muziko.src", adminOnly: true},
+}
+
 func checkTransferAccess(kind string, readOnly bool) (string, error) {
 	k := strings.ToLower(strings.TrimSpace(kind))
-	switch k {
-	case "user":
-		return k, nil
-	case "vip", "sources":
-		if readOnly {
-			return "", ErrForbidden
-		}
-		return k, nil
-	default:
+	spec, ok := transferSpecs[k]
+	if !ok {
 		return "", errors.New("不支持的迁移类型")
 	}
-}
-
-func transferFilename(kind string) string {
-	switch kind {
-	case "vip":
-		return "muziko.vip"
-	case "sources":
-		return "muziko.src"
-	default:
-		return "muziko.json"
+	if spec.adminOnly && readOnly {
+		return "", ErrForbidden
 	}
-}
-
-// ParseVIPEnvelope 判断 JSON 是否为纯 {"vip": {...}} 封装（供曲库搜索框直粘天书识别）。
-func ParseVIPEnvelope(raw []byte) (map[string]VIP, bool, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return nil, false, nil
-	}
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &obj); err != nil || len(obj) != 1 {
-		return nil, false, nil
-	}
-	rawVIP, ok := obj["vip"]
-	if !ok {
-		return nil, false, nil
-	}
-	var vips map[string]VIP
-	if err := json.Unmarshal(rawVIP, &vips); err != nil {
-		return nil, true, fmt.Errorf("vip 凭据格式无效: %w", err)
-	}
-	return vips, true, nil
+	return k, nil
 }
 
 func parseVIPPayload(raw []byte) (map[string]VIP, error) {
-	if vips, isEnv, err := ParseVIPEnvelope(raw); isEnv {
-		if err != nil {
-			return nil, err
-		}
-		if len(vips) == 0 {
-			return nil, errors.New("未包含有效的平台账号凭据")
-		}
-		return vips, nil
-	}
 	var direct map[string]VIP
 	if err := json.Unmarshal(bytes.TrimSpace(raw), &direct); err != nil || len(direct) == 0 {
 		return nil, errors.New("平台账号数据格式无效")
@@ -1600,16 +1555,35 @@ func parseVIPPayload(raw []byte) (map[string]VIP, error) {
 	return valid, nil
 }
 
+func detectTransferKind(raw []byte) string {
+	var obj map[string]json.RawMessage
+	if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &obj) != nil || obj == nil {
+		return ""
+	}
+	if len(obj) == 0 {
+		return "sources"
+	}
+	for _, k := range []string{"online", "radio", "podcast", "include", "import", "order", "disabled", "headers"} {
+		if _, ok := obj[k]; ok {
+			return "sources"
+		}
+	}
+	if _, err := parseVIPPayload(raw); err == nil {
+		return "vip"
+	}
+	return "user"
+}
+
 // ExportTransfer 统一导出用户数据、平台账号或动态音源的明文 JSON 与天书文本。
 func (s *Service) ExportTransfer(ctx context.Context, kind, rawOverride, dataFile, lang string, readOnly bool) (TransferExportResult, error) {
 	kind, err := checkTransferAccess(kind, readOnly)
 	if err != nil {
 		return TransferExportResult{}, err
 	}
-	res := TransferExportResult{Kind: kind, Filename: transferFilename(kind)}
+	res := TransferExportResult{Kind: kind, Filename: transferSpecs[kind].filename}
+	var rawJSON string
 	switch kind {
 	case "user":
-		var rawJSON string
 		if strings.TrimSpace(rawOverride) != "" {
 			trimmed := bytes.TrimSpace([]byte(rawOverride))
 			if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
@@ -1622,72 +1596,121 @@ func (s *Service) ExportTransfer(ctx context.Context, kind, rawOverride, dataFil
 				return TransferExportResult{}, err
 			}
 			rawJSON = string(bytes.TrimSpace(b))
-		} else {
-			rawJSON, err = s.UserStore.Export()
+		} else if rawJSON, err = s.UserStore.Export(); err != nil {
+			return TransferExportResult{}, err
+		}
+	case "vip":
+		s.vipMu.Lock()
+		vips := make(map[string]VIP, len(s.vipMeta))
+		for k, v := range s.vipMeta {
+			if k != "" && v.Cookie != "" {
+				vips[k] = v
+			}
+		}
+		s.vipMu.Unlock()
+		if len(vips) > 0 {
+			b, err := json.MarshalIndent(vips, "", "  ")
 			if err != nil {
 				return TransferExportResult{}, err
 			}
+			rawJSON = string(b)
 		}
-		if rawJSON == "" || rawJSON == "{}" {
-			res.JSON = "{}"
-			res.Empty = true
-			return res, nil
-		}
-		res.JSON = rawJSON
-		res.Tianshu, err = source.EncodeCompressedSources([]byte(rawJSON))
-		return res, err
-	case "vip":
-		vips := s.ExportVIPs()
-		if len(vips) == 0 {
-			res.JSON = "{}"
-			res.Empty = true
-			return res, nil
-		}
-		b, err := json.MarshalIndent(map[string]any{"vip": vips}, "", "  ")
-		if err != nil {
-			return TransferExportResult{}, err
-		}
-		res.JSON = string(b)
-		res.Tianshu, err = source.EncodeCompressedSources(b)
-		return res, err
 	case "sources":
 		sr, err := s.ManageSources(ctx, nil, "", lang)
 		if err != nil {
 			return TransferExportResult{}, err
 		}
-		res.JSON = sr.JSON
-		res.Tianshu = sr.Tianshu
-		res.Empty = strings.TrimSpace(sr.JSON) == "" || strings.TrimSpace(sr.JSON) == "{}"
+		rawJSON, res.Tianshu = strings.TrimSpace(sr.JSON), sr.Tianshu
+	}
+	if rawJSON == "" || rawJSON == "{}" {
+		res.JSON = "{}"
+		res.Empty = true
 		return res, nil
 	}
-	return res, nil
+	res.JSON = rawJSON
+	if res.Tianshu == "" {
+		res.Tianshu, err = source.EncodeCompressedSources([]byte(rawJSON))
+	}
+	return res, err
 }
 
-// ImportTransfer 统一解析并导入用户数据、平台账号或动态音源（支持 JSON 与天书，音源亦支持 URL）。
+// ImportTransfer 统一解析并导入用户数据、平台账号或动态音源（支持 JSON、天书、URL、muziko:// 与自动识别类型）。
 func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang string, readOnly, parseOnly bool) (TransferImportResult, error) {
-	kind, err := checkTransferAccess(kind, readOnly)
-	if err != nil {
-		return TransferImportResult{}, err
-	}
 	trimmed := strings.TrimSpace(text)
+	if strings.HasPrefix(strings.ToLower(trimmed), "muziko://") {
+		u, err := url.Parse(trimmed)
+		if err != nil || !strings.EqualFold(u.Host, "transfer") {
+			return TransferImportResult{}, ErrInvalidInput
+		}
+		kind = cmp.Or(u.Query().Get("kind"), kind, "user")
+		trimmed = strings.TrimSpace(u.Query().Get("url"))
+	}
 	if trimmed == "" {
 		return TransferImportResult{}, errors.New("内容不能为空")
 	}
+	var err error
+	low := strings.ToLower(trimmed)
+	if strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") {
+		if kind == "" {
+			if u, parseErr := url.Parse(trimmed); parseErr == nil {
+				kind = strings.TrimSpace(u.Query().Get("kind"))
+			}
+			if kind == "" && !strings.Contains(trimmed, "/t/") {
+				kind = "sources"
+			}
+		}
+		if kind != "" {
+			if kind, err = checkTransferAccess(kind, readOnly); err != nil {
+				return TransferImportResult{}, err
+			}
+		}
+		if kind != "sources" || strings.Contains(trimmed, "/t/") {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, trimmed, nil)
+			if err != nil {
+				return TransferImportResult{}, err
+			}
+			resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+			if err != nil {
+				return TransferImportResult{}, fmt.Errorf("拉取迁移数据失败: %w", err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				return TransferImportResult{}, fmt.Errorf("迁移链接不可用（HTTP %d）", resp.StatusCode)
+			}
+			body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+			if err != nil {
+				return TransferImportResult{}, err
+			}
+			if trimmed = strings.TrimSpace(string(body)); trimmed == "" {
+				return TransferImportResult{}, errors.New("迁移内容为空")
+			}
+		}
+	}
+	var raw []byte
+	if kind != "sources" {
+		raw = []byte(trimmed)
+		if raw[0] != '{' {
+			raw, err = source.DecodeCompressedSources(trimmed)
+			if err != nil {
+				return TransferImportResult{}, ErrInvalidInput
+			}
+		}
+		raw = bytes.TrimSpace(raw)
+		if kind == "" {
+			kind = detectTransferKind(raw)
+		}
+	}
+	if kind, err = checkTransferAccess(kind, readOnly); err != nil {
+		return TransferImportResult{}, err
+	}
 	switch kind {
 	case "sources":
-		h, err := s.ReloadSources(ctx, trimmed, lang)
+		h, err := s.ReloadSources(ctx, cmp.Or(string(raw), trimmed), lang)
 		if err != nil {
 			return TransferImportResult{}, err
 		}
 		return TransferImportResult{OK: true, Kind: kind, Health: &h}, nil
 	case "vip":
-		raw := []byte(trimmed)
-		if raw[0] != '{' {
-			raw, err = source.DecodeCompressedSources(trimmed)
-			if err != nil {
-				return TransferImportResult{}, errors.New("无法解析平台账号天书或 JSON")
-			}
-		}
 		vips, err := parseVIPPayload(raw)
 		if err != nil {
 			return TransferImportResult{}, err
@@ -1697,41 +1720,25 @@ func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang
 		}
 		return TransferImportResult{OK: true, Kind: kind, Vips: s.VIPList(), Count: len(vips)}, nil
 	case "user":
-		raw := []byte(trimmed)
-		if raw[0] != '{' {
-			raw, err = source.DecodeCompressedSources(trimmed)
-			if err != nil {
-				return TransferImportResult{}, errors.New("无法解析用户数据天书或 JSON")
-			}
-		}
-		raw = bytes.TrimSpace(raw)
 		var incoming map[string]json.RawMessage
-		if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &incoming) != nil || incoming == nil {
+		if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &incoming) != nil || len(incoming) == 0 {
 			return TransferImportResult{}, ErrInvalidInput
-		}
-		delete(incoming, "vip")
-		if len(incoming) == 0 {
-			return TransferImportResult{}, ErrInvalidInput
-		}
-		cleaned, err := json.Marshal(incoming)
-		if err != nil {
-			return TransferImportResult{}, err
 		}
 		if parseOnly {
-			return TransferImportResult{OK: true, Kind: kind, JSON: string(cleaned)}, nil
+			return TransferImportResult{OK: true, Kind: kind, JSON: string(raw)}, nil
 		}
 		if dataFile != "" {
-			if err := config.WriteFileAtomic(dataFile, cleaned, 0o600); err != nil {
+			if err := config.WriteFileAtomic(dataFile, raw, 0o600); err != nil {
 				return TransferImportResult{}, err
 			}
-			return TransferImportResult{OK: true, Kind: kind, JSON: string(cleaned)}, nil
+			return TransferImportResult{OK: true, Kind: kind, JSON: string(raw)}, nil
 		}
-		out, err := s.UserStore.Import(string(cleaned))
+		out, err := s.UserStore.Import(string(raw))
 		if err != nil {
 			return TransferImportResult{}, err
 		}
 		root, _ := out["root"].(map[string]any)
-		return TransferImportResult{OK: true, Kind: kind, JSON: string(cleaned), Root: root}, nil
+		return TransferImportResult{OK: true, Kind: kind, JSON: string(raw), Root: root}, nil
 	}
 	return TransferImportResult{}, ErrInvalidInput
 }
@@ -1767,28 +1774,10 @@ func (s *Service) closeSessionLocked(sess *transferSession) {
 		sess.srv = nil
 		go func() { _ = srv.Close() }()
 	}
+	sess.recvJSON, sess.recvHealth, sess.recvVips = "", nil, nil
 }
 
-// StopTransfer 立即关闭指定 ID 的双向迁移会话。
-func (s *Service) StopTransfer(id string, readOnly bool) error {
-	if id == "" {
-		return nil
-	}
-	s.transfer.mu.Lock()
-	defer s.transfer.mu.Unlock()
-	sess := s.transfer.cur
-	if sess == nil || sess.id != id {
-		return nil
-	}
-	if _, err := checkTransferAccess(sess.kind, readOnly); err != nil {
-		return err
-	}
-	s.closeSessionLocked(sess)
-	s.transfer.cur = nil
-	return nil
-}
-
-// PollTransfer 查询二维码迁移会话是否已收到对端提交的数据。
+// PollTransfer 查询二维码迁移会话是否已收到对端提交的数据（读后消费，会话保持存活以便续传）。
 func (s *Service) PollTransfer(id string, readOnly bool) (TransferPollResult, error) {
 	if id == "" {
 		return TransferPollResult{Status: "expired"}, nil
@@ -1803,15 +1792,23 @@ func (s *Service) PollTransfer(id string, readOnly bool) (TransferPollResult, er
 		return TransferPollResult{}, err
 	}
 	if sess.received {
-		return TransferPollResult{
+		rk := sess.recvKind
+		if rk == "" {
+			rk = sess.kind
+		}
+		res := TransferPollResult{
 			Status:   "received",
-			Kind:     sess.kind,
+			Kind:     rk,
 			Received: true,
 			Error:    sess.recvErr,
 			JSON:     sess.recvJSON,
 			Health:   sess.recvHealth,
 			Vips:     sess.recvVips,
-		}, nil
+		}
+		sess.received = false
+		sess.recvKind, sess.recvErr, sess.recvJSON = "", "", ""
+		sess.recvHealth, sess.recvVips = nil, nil
+		return res, nil
 	}
 	return TransferPollResult{Status: "waiting", Kind: sess.kind}, nil
 }
@@ -1876,7 +1873,7 @@ func detectLANIPv4() string {
 	return fallback
 }
 
-// ServeTransferHTTP 处理双向迁移临时页面（GET 页面/下载、POST 导入），不暴露永久令牌。
+// ServeTransferHTTP 处理双向迁移临时页面（GET 聚合页/下载、POST 导入），不暴露永久令牌。
 func (s *Service) ServeTransferHTTP(w http.ResponseWriter, r *http.Request, token string) {
 	s.transfer.mu.Lock()
 	sess := s.transfer.cur
@@ -1892,29 +1889,47 @@ func (s *Service) ServeTransferHTTP(w http.ResponseWriter, r *http.Request, toke
 
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	targetKind := kind
+	if qk := r.URL.Query().Get("kind"); qk != "" {
+		var err error
+		if targetKind, err = checkTransferAccess(qk, readOnly); err != nil {
+			writeTransferJSON(w, http.StatusForbidden, map[string]any{"error": err.Error()})
+			return
+		}
+	}
 
 	switch r.Method {
 	case http.MethodGet:
-		exp, err := s.ExportTransfer(r.Context(), kind, "", dataFile, lang, readOnly)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
 		if r.URL.Query().Get("dl") == "1" {
+			exp, err := s.ExportTransfer(r.Context(), targetKind, "", dataFile, lang, readOnly)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, exp.Filename))
 			_, _ = w.Write([]byte(exp.JSON))
 			return
 		}
+		kinds := []string{"sources", "vip", "user"}
+		if readOnly {
+			kinds = []string{"user"}
+		}
+		items := make(map[string]map[string]any, len(kinds))
+		for _, k := range kinds {
+			if exp, err := s.ExportTransfer(r.Context(), k, "", dataFile, lang, readOnly); err == nil {
+				items[k] = map[string]any{"f": exp.Filename, "t": exp.Tianshu, "e": exp.Empty}
+			}
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(renderTransferHTML(token, exp, lang)))
+		_, _ = w.Write([]byte(renderTransferHTML(token, targetKind, kinds, items, lang)))
 	case http.MethodPost:
 		body, err := io.ReadAll(io.LimitReader(r.Body, 8<<20))
 		if err != nil {
 			writeTransferJSON(w, http.StatusBadRequest, map[string]any{"error": "读取内容失败"})
 			return
 		}
-		res, err := s.ImportTransfer(r.Context(), kind, string(body), dataFile, lang, readOnly, false)
+		res, err := s.ImportTransfer(r.Context(), targetKind, string(body), dataFile, lang, readOnly, false)
 		if err != nil {
 			writeTransferJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
@@ -1922,6 +1937,7 @@ func (s *Service) ServeTransferHTTP(w http.ResponseWriter, r *http.Request, toke
 		s.transfer.mu.Lock()
 		if s.transfer.cur != nil && s.transfer.cur.id == token {
 			s.transfer.cur.received = true
+			s.transfer.cur.recvKind = res.Kind
 			s.transfer.cur.recvJSON = res.JSON
 			s.transfer.cur.recvHealth = res.Health
 			s.transfer.cur.recvVips = res.Vips
@@ -1934,60 +1950,60 @@ func (s *Service) ServeTransferHTTP(w http.ResponseWriter, r *http.Request, toke
 	}
 }
 
-func renderTransferHTML(token string, exp TransferExportResult, lang string) string {
+func renderTransferHTML(token, initKind string, kinds []string, items map[string]map[string]any, lang string) string {
 	tr := func(zh, en string) string { return trLang(lang, zh, en) }
-	title := tr("用户数据", "User Data")
-	switch exp.Kind {
-	case "vip":
-		title = tr("平台账号", "Platform Accounts")
-	case "sources":
-		title = tr("动态音源", "Dynamic Sources")
+	labels := map[string]string{"user": tr("用户数据", "User Data"), "vip": tr("平台账号", "Accounts"), "sources": tr("动态音源", "Sources")}
+	var seg strings.Builder
+	if len(kinds) > 1 {
+		seg.WriteString(`<div class="seg">`)
+		for _, k := range kinds {
+			fmt.Fprintf(&seg, `<button type="button" data-k="%s" onclick="pick('%s')">%s</button>`, k, k, html.EscapeString(labels[k]))
+		}
+		seg.WriteString(`</div>`)
 	}
-	app := tr("众乐乐", "Muziko")
-	expTitle := tr("从当前设备导出", "Export from this device")
-	dlBtn := tr("下载 ", "Download ") + exp.Filename
-	copyBtn := tr("复制天书", "Copy Tianshu")
-	emptyHint := tr("当前设备暂无可导出数据", "No data to export on this device")
-	impTitle := tr("导入到当前设备", "Import to this device")
-	fileBtn := tr("选择文件导入", "Choose File")
-	ph := tr("或粘贴 JSON / 天书", "Or paste JSON / Tianshu here")
-	impBtn := tr("导入", "Import")
-	copied := tr("已复制", "Copied")
-	okMsg := tr("已导入到设备，可关闭此页面", "Imported to device. You can close this page.")
-	emptyErr := tr("请先粘贴内容或选择文件", "Please paste or choose a file first")
-	expBlock := fmt.Sprintf(`<div class="row"><a class="btn" href="/t/%s?dl=1" download="%s">%s</a><button class="btn sec" type="button" onclick="copyTS()">%s</button></div><textarea id="ts" style="position:fixed;left:-9999px;top:0" readonly>%s</textarea>`,
-		html.EscapeString(token), html.EscapeString(exp.Filename), html.EscapeString(dlBtn), html.EscapeString(copyBtn), html.EscapeString(exp.Tianshu))
-	if exp.Empty {
-		expBlock = `<p class="muted">` + html.EscapeString(emptyHint) + `</p>`
-	}
+	dataJSON, _ := json.Marshal(items)
 	return fmt.Sprintf(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s · %s</title>`+
-		`<style>:root{color-scheme:light dark;--bg:#f5f5f7;--card:#fff;--fg:#1d1d1f;--muted:#6e6e73;--bd:#d2d2d7;--ac:#fa233b}`+
-		`@media(prefers-color-scheme:dark){:root{--bg:#0f0f11;--card:#1c1c1e;--fg:#f5f5f7;--muted:#98989d;--bd:#333}}`+
+		`<style>:root{color-scheme:light dark;--bg:#f5f5f7;--card:#fff;--fg:#1d1d1f;--muted:#6e6e73;--bd:rgba(60,60,67,.18);--seg:rgba(120,120,128,.14);--ac:#fa233b}`+
+		`@media(prefers-color-scheme:dark){:root{--bg:#0f0f11;--card:#1c1c1e;--fg:#f5f5f7;--muted:#98989d;--bd:rgba(255,255,255,.14);--seg:rgba(255,255,255,.1)}}`+
 		`*{box-sizing:border-box}body{margin:0;padding:24px 16px;font:15px/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg);display:flex;justify-content:center}`+
-		`.wrap{width:min(440px,100%%)}.hd{font-size:18px;font-weight:700;margin:0 0 16px}.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:14px}`+
-		`.st{font-size:13px;font-weight:600;color:var(--muted);margin:0 0 10px}.row{display:flex;gap:10px;flex-wrap:wrap}`+
-		`.btn{flex:1;min-width:120px;text-align:center;text-decoration:none;padding:10px 14px;border-radius:10px;border:0;background:var(--ac);color:#fff;font:600 14px inherit;cursor:pointer}`+
-		`.btn.sec{background:transparent;color:var(--fg);border:1px solid var(--bd)}.muted{margin:0;font-size:13px;color:var(--muted)}`+
-		`textarea#in{width:100%%;min-height:110px;margin:10px 0;padding:10px 12px;border-radius:10px;border:1px solid var(--bd);background:transparent;color:var(--fg);font:13px/1.45 ui-monospace,monospace;resize:vertical}`+
-		`#msg{min-height:20px;font-size:13px;margin:10px 0 0;color:var(--muted)}#msg.ok{color:#30d158}#msg.err{color:var(--ac)}</style>`+
-		`<div class="wrap"><h1 class="hd">%s · %s</h1>`+
-		`<div class="card"><div class="st">%s</div>%s</div>`+
-		`<div class="card"><div class="st">%s</div>`+
-		`<div class="row"><label class="btn sec">%s<input id="fi" type="file" accept=".json,.vip,.src,.txt" hidden onchange="pickFile(this)"></label></div>`+
-		`<textarea id="in" placeholder="%s"></textarea>`+
-		`<div class="row"><button class="btn" type="button" onclick="sendText()">%s</button></div>`+
-		`<p id="msg"></p></div></div>`+
-		`<script>const U='/t/%s',M=document.getElementById('msg');`+
+		`.wrap{width:min(420px,100%%)}.hd{font-size:20px;font-weight:700;margin:0 0 2px}.sub{font-size:12.5px;color:var(--muted);margin:0 0 16px}`+
+		`.seg{display:flex;gap:4px;padding:4px;border-radius:12px;background:var(--seg);margin-bottom:14px}`+
+		`.seg button{flex:1;border:0;background:transparent;color:var(--muted);font:600 13.5px inherit;padding:8px 6px;border-radius:9px;cursor:pointer}`+
+		`.seg button.on{background:var(--card);color:var(--fg);box-shadow:0 1px 3px rgba(0,0,0,.12)}`+
+		`.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;margin-bottom:12px}`+
+		`.st{font-size:12.5px;font-weight:600;color:var(--muted);margin:0 0 12px}.row{display:flex;gap:8px}`+
+		`.btn{display:block;flex:1;text-align:center;text-decoration:none;padding:11px 12px;border-radius:11px;border:0;background:var(--ac);color:#fff;font:600 14px inherit;cursor:pointer}`+
+		`.btn.sec{background:transparent;color:var(--fg);border:1px solid var(--bd)}.mb{margin-bottom:8px}.muted{margin:0;font-size:13px;color:var(--muted)}`+
+		`details>summary{list-style:none}details>summary::-webkit-details-marker{display:none}`+
+		`textarea#in{width:100%%;min-height:104px;margin:10px 0 8px;padding:10px 12px;border-radius:11px;border:1px solid var(--bd);background:transparent;color:var(--fg);font:13px/1.45 ui-monospace,monospace;resize:vertical}`+
+		`#msg{min-height:18px;font-size:13px;margin:10px 0 0;color:var(--muted)}#msg.ok{color:#30d158}#msg.err{color:var(--ac)}</style>`+
+		`<div class="wrap"><h1 class="hd">%s · %s</h1><p class="sub">%s</p>%s`+
+		`<div class="card"><div class="st">%s</div><div id="exp"><a id="app" class="btn mb">%s</a><div class="row"><button class="btn sec" type="button" onclick="copyTS()">%s</button><a id="dl" class="btn sec"></a></div></div><p id="emp" class="muted" hidden>%s</p><textarea id="ts" style="position:fixed;left:-9999px;top:0" readonly></textarea></div>`+
+		`<div class="card"><div class="st">%s</div><label class="btn sec mb">%s<input id="fi" type="file" accept=".json,.vip,.src,.txt" hidden onchange="pickFile(this)"></label>`+
+		`<details><summary class="btn sec">%s</summary><textarea id="in" placeholder="%s"></textarea><button class="btn" style="width:100%%" type="button" onclick="sendText()">%s</button></details><p id="msg"></p></div></div>`+
+		`<script>const U='/t/%s',D=%s,M=document.getElementById('msg');let K=%q;`+
 		`function say(t,c){M.textContent=t;M.className=c||''}`+
-		`function copyTS(){const e=document.getElementById('ts');if(!e)return;e.focus();e.select();e.setSelectionRange(0,e.value.length);try{if(!document.execCommand('copy'))throw 0;say(%q,'ok')}catch(_){if(navigator.clipboard)navigator.clipboard.writeText(e.value).then(()=>say(%q,'ok')).catch(()=>{})}}`+
-		`async function submitRaw(v){v=(v||'').trim();if(!v){say(%q,'err');return}try{const r=await fetch(U,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:v});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||('HTTP '+r.status));say(%q,'ok')}catch(e){say(e.message||'Error','err')}}`+
+		`function pick(k){if(!D[k])return;K=k;say('');document.querySelectorAll('.seg button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));const x=D[k],u=U+'?kind='+k+'&dl=1';document.getElementById('exp').hidden=!!x.e;document.getElementById('emp').hidden=!x.e;document.getElementById('ts').value=x.t||'';const dl=document.getElementById('dl');dl.href=u;dl.download=x.f;dl.textContent=%q+x.f;document.getElementById('app').href='muziko://transfer?url='+encodeURIComponent(location.origin+u)+'&kind='+k}`+
+		`function copyTS(){const e=document.getElementById('ts');if(!e||!e.value)return;e.focus();e.select();e.setSelectionRange(0,e.value.length);try{if(!document.execCommand('copy'))throw 0;alert(%q)}catch(_){if(navigator.clipboard)navigator.clipboard.writeText(e.value).then(()=>alert(%q)).catch(()=>{})}}`+
+		`async function submitRaw(v){v=(v||'').trim();if(!v){say(%q,'err');return}try{const r=await fetch(U+'?kind='+K,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:v});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||('HTTP '+r.status));document.getElementById('in').value='';say(%q,'ok')}catch(e){say(e.message||'Error','err')}}`+
 		`function sendText(){submitRaw(document.getElementById('in').value)}`+
-		`function pickFile(el){const f=el.files&&el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>submitRaw(String(r.result||''));r.readAsText(f);el.value=''}</script>`,
-		html.EscapeString(app), html.EscapeString(title),
-		html.EscapeString(app), html.EscapeString(title),
-		html.EscapeString(expTitle), expBlock,
-		html.EscapeString(impTitle), html.EscapeString(fileBtn), html.EscapeString(ph), html.EscapeString(impBtn),
-		html.EscapeString(token), copied, copied, emptyErr, okMsg)
+		`function pickFile(el){const f=el.files&&el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>submitRaw(String(r.result||''));r.readAsText(f);el.value=''}pick(K);</script>`,
+		html.EscapeString(tr("众乐乐", "Muziko")), html.EscapeString(tr("数据迁移", "Data Transfer")),
+		html.EscapeString(tr("众乐乐", "Muziko")), html.EscapeString(tr("数据迁移", "Data Transfer")),
+		html.EscapeString(tr("局域网直连 · 5 分钟有效", "Local network · Expires in 5 min")), seg.String(),
+		html.EscapeString(tr("从源设备拿到本机", "Get from source device")),
+		html.EscapeString(tr("在众乐乐中打开并导入", "Open in Muziko & Import")),
+		html.EscapeString(tr("复制天书", "Copy Tianshu")),
+		html.EscapeString(tr("源设备暂无可导出数据", "No data to export on source device")),
+		html.EscapeString(tr("从本机发回源设备", "Send to source device")),
+		html.EscapeString(tr("选择文件发送", "Choose File to Send")),
+		html.EscapeString(tr("粘贴天书 / JSON", "Paste Tianshu / JSON")),
+		html.EscapeString(tr("在此粘贴天书或 JSON", "Paste Tianshu or JSON here")),
+		html.EscapeString(tr("发送到源设备", "Send to Source Device")),
+		html.EscapeString(token), string(dataJSON), initKind,
+		tr("下载 ", "Download "), tr("已复制天书", "Tianshu copied"), tr("已复制天书", "Tianshu copied"),
+		tr("请先粘贴内容或选择文件", "Please paste or choose a file first"),
+		tr("已发送到源设备，可继续切换传输其他项", "Sent to source device — you can continue transferring other items"))
 }
 
 func (s *Service) startLocalTransferServer() (net.Listener, *http.Server, error) {
@@ -2065,7 +2081,11 @@ func (s *Service) StartTransfer(kind, origin, dataFile, lang string, readOnly bo
 		sess.srv = srv
 	}
 	sess.timer = time.AfterFunc(transferTTL, func() {
-		_ = s.StopTransfer(id, false)
+		s.transfer.mu.Lock()
+		if s.transfer.cur != nil && s.transfer.cur.id == id {
+			s.closeSessionLocked(s.transfer.cur)
+		}
+		s.transfer.mu.Unlock()
 	})
 	s.transfer.mu.Lock()
 	s.closeSessionLocked(s.transfer.cur)

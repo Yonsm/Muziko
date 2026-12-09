@@ -61,7 +61,7 @@ func decodeInvokeArgs[T any](raw []byte) (T, error) {
 // IsWriteOp 报告 RPC 操作是否具备服务端写入副作用（HTTP 层要求 POST，远程转发亦强制 POST）。
 func IsWriteOp(op string) bool {
 	switch op {
-	case "vip_save", "vip_delete", "vip_qr_start", "vip_qr_poll", "download", "rescan", "library_delete", "userdata_put", "playlist_export", "sources", "transfer_import", "transfer_start", "transfer_stop":
+	case "vip_save", "vip_delete", "vip_qr_start", "vip_qr_poll", "download", "rescan", "library_delete", "userdata_put", "playlist_export", "sources", "transfer_import", "transfer_start":
 		return true
 	default:
 		return false
@@ -328,27 +328,16 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		if err != nil {
 			return nil, err
 		}
-		reloadSources := func(payload string) ([]byte, error) {
-			if opts.ReadOnly {
-				return nil, ErrForbidden
-			}
-			if vips, isVIP, err := ParseVIPEnvelope([]byte(payload)); isVIP {
-				if err != nil {
-					return nil, err
-				}
-				if err := s.ImportVIPs(vips); err != nil {
-					return nil, err
-				}
-				return json.Marshal(map[string]any{"health": s.Health(a.Lang)})
-			}
-			h, err := s.ReloadSources(ctx, payload, a.Lang)
+		importTransfer := func(payload string) ([]byte, error) {
+			res, err := s.ImportTransfer(ctx, "", payload, opts.DataFile, a.Lang, opts.ReadOnly, opts.RemoteMedia != nil)
 			if err != nil {
 				return nil, err
 			}
-			return json.Marshal(map[string]any{"health": h})
+			return json.Marshal(map[string]any{"transfer": res})
 		}
-		if a.Offset == 0 && (source.LooksLikeSources(a.Q) || strings.HasPrefix(strings.TrimSpace(a.Q), `{"vip"`)) {
-			return reloadSources(a.Q)
+		trimmedQ := strings.TrimSpace(a.Q)
+		if a.Offset == 0 && (source.LooksLikeSources(trimmedQ) || strings.HasPrefix(strings.ToLower(trimmedQ), "muziko://")) {
+			return importTransfer(a.Q)
 		}
 		cleanDir := strings.Trim(a.Dir, "/")
 		wantSub := a.Q == "" && cleanDir != "" && cleanDir != "."
@@ -359,7 +348,7 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 		tracks, total, updated, scanning, allDirs, dirCounts := s.Local(qOff, qLim, strings.ToLower(a.Q), cleanDir, a.Dirs || wantSub)
 		if a.Offset == 0 && total == 0 && a.Q != "" {
 			if raw, err := source.DecodeCompressedSources(a.Q); err == nil {
-				return reloadSources(string(raw))
+				return importTransfer(string(raw))
 			}
 		}
 		var items []invokeLocalTrack
@@ -790,15 +779,6 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			return nil, err
 		}
 		return json.Marshal(res)
-
-	case "transfer_stop":
-		a, _ := decodeInvokeArgs[struct {
-			ID string `json:"id"`
-		}](raw)
-		if err := s.StopTransfer(a.ID, opts.ReadOnly); err != nil {
-			return nil, err
-		}
-		return json.Marshal(map[string]bool{"ok": true})
 	}
 	return nil, fmt.Errorf("unknown op: %s", op)
 }

@@ -454,9 +454,11 @@ func TestSingletonVIPFile(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("主令牌 POST /rpc/library 热重载失败: %d %s", rec.Code, rec.Body.String())
 	}
-	var reloadResp map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &reloadResp); err != nil || len(reloadResp) != 1 || reloadResp["health"] == nil {
-		t.Fatalf("热重载响应应仅包含 health 对象，实际: %s", rec.Body.String())
+	var reloadResp struct {
+		Transfer *service.TransferImportResult `json:"transfer"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &reloadResp); err != nil || reloadResp.Transfer == nil || reloadResp.Transfer.Kind != "sources" || reloadResp.Transfer.Health == nil {
+		t.Fatalf("热重载响应应返回 transfer(sources)，实际: %s", rec.Body.String())
 	}
 	if names := srv.svc.Providers.Names(); len(names) != 1 || names[0] != "TestSrc" {
 		t.Fatalf("热重载后期望 online=[TestSrc]，实际: %v", names)
@@ -531,8 +533,8 @@ func TestStoreExportImportVIP(t *testing.T) {
 		JSON    string `json:"json"`
 		Tianshu string `json:"tianshu"`
 	}
-	if err := json.Unmarshal(rawVipExp, &vipExpResp); err != nil || !strings.Contains(vipExpResp.JSON, "exp_tok") || vipExpResp.Tianshu == "" {
-		t.Fatalf("主权限 transfer_export(vip) 应返回凭据与天书，实际: %s", string(rawVipExp))
+	if err := json.Unmarshal(rawVipExp, &vipExpResp); err != nil || !strings.Contains(vipExpResp.JSON, "exp_tok") || strings.Contains(vipExpResp.JSON, `"vip"`) || vipExpResp.Tianshu == "" {
+		t.Fatalf("主权限 transfer_export(vip) 应返回扁平凭据与天书，实际: %s", string(rawVipExp))
 	}
 	if _, err := srv.svc.Invoke(ctx, "transfer_export", vipExpArg, service.InvokeOptions{ReadOnly: true}); !errors.Is(err, service.ErrForbidden) {
 		t.Fatalf("只读 transfer_export(vip) 应返回 ErrForbidden，实际: %v", err)
@@ -584,17 +586,48 @@ func TestStoreExportImportVIP(t *testing.T) {
 	if err != nil || !strings.Contains(string(emptyPollRaw), `"status":"expired"`) {
 		t.Fatalf("空 id 轮询应返回 expired，实际: err=%v body=%s", err, string(emptyPollRaw))
 	}
-	if _, err := srv.svc.Invoke(ctx, "transfer_stop", []byte(`{}`), service.InvokeOptions{ReadOnly: true}); err != nil {
-		t.Fatalf("空 id transfer_stop 不应报错: %v", err)
-	}
-	if !srv.svc.HasTransferSession(startResp.ID) {
-		t.Fatalf("空 id transfer_stop 不得关闭管理员迁移会话")
-	}
 	idArg, _ := json.Marshal(map[string]string{"id": startResp.ID})
 	if _, err := srv.svc.Invoke(ctx, "transfer_poll", idArg, service.InvokeOptions{ReadOnly: true}); !errors.Is(err, service.ErrForbidden) {
 		t.Fatalf("只读 transfer_poll(vip) 应返回 ErrForbidden，实际: %v", err)
 	}
-	if _, err := srv.svc.Invoke(ctx, "transfer_stop", idArg, service.InvokeOptions{ReadOnly: true}); !errors.Is(err, service.ErrForbidden) {
-		t.Fatalf("只读 transfer_stop(vip) 应返回 ErrForbidden，实际: %v", err)
+	// 3 合 1 聚合落地页：GET 返回 3 项分段，连续 POST 不同 kind 读后消费且会话保活
+	pageRec := httptest.NewRecorder()
+	srv.svc.ServeTransferHTTP(pageRec, httptest.NewRequest(http.MethodGet, "/t/"+startResp.ID, nil), startResp.ID)
+	if pageRec.Code != http.StatusOK || !strings.Contains(pageRec.Body.String(), `data-k="user"`) || !strings.Contains(pageRec.Body.String(), `data-k="vip"`) || !strings.Contains(pageRec.Body.String(), `data-k="sources"`) {
+		t.Fatalf("3 合 1 落地页应包含三项切换按钮，code=%d", pageRec.Code)
+	}
+	postRec := httptest.NewRecorder()
+	srv.svc.ServeTransferHTTP(postRec, httptest.NewRequest(http.MethodPost, "/t/"+startResp.ID+"?kind=user", strings.NewReader(`{"favorites":[]}`)), startResp.ID)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST ?kind=user 失败: %d %s", postRec.Code, postRec.Body.String())
+	}
+	poll1, err := srv.svc.PollTransfer(startResp.ID, false)
+	if err != nil || !poll1.Received || poll1.Kind != "user" {
+		t.Fatalf("首次轮询应返回 received(user)，实际: %+v err=%v", poll1, err)
+	}
+	poll2, err := srv.svc.PollTransfer(startResp.ID, false)
+	if err != nil || poll2.Received || poll2.Status != "waiting" {
+		t.Fatalf("读后消费后会话应保持 waiting，实际: %+v err=%v", poll2, err)
+	}
+	// 曲库搜索框直粘 VIP / 用户数据天书应走统一 transfer 返回
+	libVipArg, _ := json.Marshal(map[string]string{"q": vipExpResp.Tianshu})
+	libVipRaw, err := dst.svc.Invoke(ctx, "library", libVipArg, service.InvokeOptions{})
+	if err != nil || !strings.Contains(string(libVipRaw), `"kind":"vip"`) || !strings.Contains(string(libVipRaw), `"vips":`) {
+		t.Fatalf("曲库导入 VIP 天书应返回 transfer(vip)，实际: err=%v body=%s", err, string(libVipRaw))
+	}
+	userTS, _ := source.EncodeCompressedSources([]byte(`{"theme":"dark"}`))
+	libUserArg, _ := json.Marshal(map[string]string{"q": userTS})
+	libUserRaw, err := dst.svc.Invoke(ctx, "library", libUserArg, service.InvokeOptions{ReadOnly: true})
+	if err != nil || !strings.Contains(string(libUserRaw), `"kind":"user"`) {
+		t.Fatalf("曲库导入用户数据天书应返回 transfer(user)，实际: err=%v body=%s", err, string(libUserRaw))
+	}
+	// GET ?kind=vip&dl=1 应返回下载 JSON，且非法 muziko:// 链接被拦截
+	dlRec := httptest.NewRecorder()
+	srv.svc.ServeTransferHTTP(dlRec, httptest.NewRequest(http.MethodGet, "/t/"+startResp.ID+"?kind=vip&dl=1", nil), startResp.ID)
+	if dlRec.Code != http.StatusOK || !strings.Contains(dlRec.Body.String(), "exp_tok") {
+		t.Fatalf("GET ?kind=vip&dl=1 失败: %d %s", dlRec.Code, dlRec.Body.String())
+	}
+	if _, err := dst.svc.ImportTransfer(ctx, "", "muziko://other?url=x", "", "zh", false, false); !errors.Is(err, service.ErrInvalidInput) {
+		t.Fatalf("非法 muziko:// host 应返回 ErrInvalidInput，实际: %v", err)
 	}
 }
