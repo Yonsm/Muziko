@@ -6427,7 +6427,9 @@
     if (tab === 'mine' && state.mineId === 'hist' && state.history.length) items.push(null, ['clrhist', tr('清空历史', 'Clear'), true, 'trash']);
     const expSrcs = !pushingPlatform && (canPushLib || canPushFav) ? exportablePlaylistSources() : [];
     if (expSrcs.length) { if (items.length) items.push(null); expSrcs.forEach((s) => items.push(['push:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
-    items.push(null, ['set', tr('偏好设置', 'Settings'), false, 'settings']);
+    items.push(null);
+    if ((state.vips.length ? state.vips : vipFallbackList()).length) items.push(['acc', tr('平台账号', 'Accounts'), false, 'user']);
+    items.push(['set', tr('偏好设置', 'Settings'), false, 'settings']);
     openRegionPopover(e.currentTarget, items, null, (act) => {
       if (act === 'play') {
         if (!playable.length && hasAllLib) void enterOnlinePlaylist({ kind: 'playlist', source: '_libdir', rid: '*', title: tr('曲库', 'Library') }, false);
@@ -6448,6 +6450,7 @@
         const data = readPersonal(); data.history = []; writePersonal(data, 'history'); state.history = [];
         renderMineTabs(); renderFavOrHist(); showToast(tr('已清空最近播放', 'Play history cleared'));
       } else if (act.startsWith('push:')) void pushToPlatform(act.slice(5), canPushLib ? { dir: curDir } : { pl: { name: tr('音乐收藏', 'Favorites'), items: favItems } });
+      else if (act === 'acc') { openOverlay($('vipModal'), $('btnAccBack')); showVipList(); loadVips(); }
       else if (act === 'set') openCoreModal();
     });
   };
