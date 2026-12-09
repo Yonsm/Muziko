@@ -1223,13 +1223,16 @@ public final class AppState: ObservableObject {
     public func loadCloudPlaylists(source: String, refresh: Bool = false) async {
         guard !source.isEmpty, !features.readOnly, !cloudPlLoading.contains(source) else { return }
         cloudPlLoading.insert(source)
-        defer { cloudPlLoading.remove(source) }
-        do {
-            cloudPlaylists[source] = try await client.fetchOnlinePlaylists(source: source, mine: true, limit: 50, offset: 0, refresh: refresh).tracks
-        } catch {
-            cloudPlaylists[source] = []
-            showToast(error.localizedDescription, isError: true)
-        }
+        await Task { [weak self] in
+            guard let self else { return }
+            defer { self.cloudPlLoading.remove(source) }
+            do {
+                self.cloudPlaylists[source] = try await self.client.fetchOnlinePlaylists(source: source, mine: true, limit: 50, offset: 0, refresh: refresh).tracks
+            } catch {
+                self.cloudPlaylists.removeValue(forKey: source)
+                self.showToast(error.localizedDescription, isError: true)
+            }
+        }.value
     }
 
     public func pushPlaylist(source: String, name: String? = nil, items: [TrackItem]? = nil, dir: String = "", fromSource: String = "", fromId: String = "") async {
