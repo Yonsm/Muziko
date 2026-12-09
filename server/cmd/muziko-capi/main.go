@@ -481,31 +481,29 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 			switch op {
 			case "health", "sources", "transfer_import":
 				out = service.InjectRemoteHealth(out, cfg)
-			case "library":
-				if bytes.HasPrefix(out, []byte(`{"transfer":`)) {
+			case "library", "transfer_poll":
+				if (op == "library" && bytes.HasPrefix(out, []byte(`{"transfer":`))) ||
+					(op == "transfer_poll" && bytes.Contains(out, []byte(`"received":true`))) {
 					if h.svc.UserStore != nil {
-						var lr struct {
-							Transfer struct {
+						var resp struct {
+							Kind     string `json:"kind"`
+							JSON     string `json:"json"`
+							Received bool   `json:"received"`
+							Transfer *struct {
 								Kind string `json:"kind"`
 								JSON string `json:"json"`
 							} `json:"transfer"`
 						}
-						if json.Unmarshal(out, &lr) == nil && lr.Transfer.Kind == "user" && lr.Transfer.JSON != "" {
-							_, _ = h.svc.UserStore.Import(lr.Transfer.JSON)
-						}
-					}
-					out = service.InjectRemoteHealth(out, cfg)
-				}
-			case "transfer_poll":
-				if bytes.Contains(out, []byte(`"received":true`)) {
-					if h.svc.UserStore != nil {
-						var pr struct {
-							Received bool   `json:"received"`
-							Kind     string `json:"kind"`
-							JSON     string `json:"json"`
-						}
-						if json.Unmarshal(out, &pr) == nil && pr.Received && pr.Kind == "user" && pr.JSON != "" {
-							_, _ = h.svc.UserStore.Import(pr.JSON)
+						if json.Unmarshal(out, &resp) == nil {
+							var kind, rawJSON string
+							if op == "library" && resp.Transfer != nil {
+								kind, rawJSON = resp.Transfer.Kind, resp.Transfer.JSON
+							} else if op == "transfer_poll" && resp.Received {
+								kind, rawJSON = resp.Kind, resp.JSON
+							}
+							if kind == "user" && rawJSON != "" {
+								_, _ = h.svc.UserStore.Import(rawJSON)
+							}
 						}
 					}
 					out = service.InjectRemoteHealth(out, cfg)
