@@ -264,25 +264,7 @@ namespace Muziko {
                 pop.popup ();
             });
             library_page.choose_directory_requested.connect (choose_library_directory);
-            library_page.sources_reloaded.connect ((sum) => {
-                var prev = summary;
-                string target_tab = "";
-                for (int i = 0; i < sum.sources.length && target_tab.length == 0; i++) {
-                    var tab = sum.sources[i];
-                    var added = tab == "online" ? first_new_id (sum.online_sources, prev.online_sources)
-                        : tab == "podcast" ? first_new_id (sum.podcast_sources, prev.podcast_sources)
-                        : tab == "radio" ? first_new_id (sum.radio_sources, prev.radio_sources) : "";
-                    if (added.length == 0) continue;
-                    if (tab == "online") controller.user_store.online_source = added;
-                    else if (tab == "podcast") controller.user_store.podcast_source = added;
-                    else controller.user_store.radio_source = added;
-                    controller.user_store.save ();
-                    target_tab = tab;
-                }
-                apply_loaded_summary (sum, false);
-                show_toast ("音源配置已更新", false);
-                if (target_tab.length > 0) switch_tab (target_tab);
-            });
+            library_page.transfer_imported.connect ((tr) => apply_transfer_imported (tr.kind, tr.health, tr.vips));
 
             library_page.loading_changed.connect ((on) => set_tab_loading ("library", on));
             discover_page.loading_changed.connect ((on) => set_tab_loading ("online", on));
@@ -506,15 +488,6 @@ namespace Muziko {
                     });
                 }
             });
-        }
-
-        private static string first_new_id (GenericArray<string> cur, GenericArray<string> old) {
-            for (int i = 0; i < cur.length; i++) {
-                bool found = false;
-                for (int j = 0; j < old.length; j++) if (old[j] == cur[i]) { found = true; break; }
-                if (!found) return cur[i];
-            }
-            return "";
         }
 
         private void apply_loaded_summary (ServiceSummary sum, bool refresh_lib) {
@@ -1060,29 +1033,31 @@ namespace Muziko {
             if (edit_mode && tv.buffer.text.length > 0) win.set_focus (btn_save);
         }
 
+        private void apply_transfer_imported (string imp_kind, ServiceSummary? h, GenericArray<VIPStatus>? vips) {
+            if (imp_kind == "user") {
+                controller.stop ();
+                controller.user_store.reload_from_core ();
+                ThemeManager.shared ().apply (controller.user_store.theme);
+                controller.reload_settings ();
+                switch_tab (controller.user_store.active_tab);
+                controller.personal_updated ();
+                controller.queue_updated ();
+                show_toast ("已导入用户数据", false);
+            } else if (imp_kind == "vip") {
+                if (vips != null) controller.vips = vips;
+                refresh_vip_count ();
+                mine_page.invalidate_cloud_cache ();
+                if (active_tab == "online") discover_page.refresh ();
+                show_toast ("已导入平台账号", false);
+            } else if (imp_kind == "sources") {
+                bootstrap_service ();
+                show_toast ("已更新动态音源", false);
+            }
+        }
+
         private void open_transfer_dialog (string kind) {
             var dlg = new TransferDialog (this, controller, kind);
-            dlg.imported.connect ((imp_kind, h, vips) => {
-                if (imp_kind == "user") {
-                    controller.stop ();
-                    controller.user_store.reload_from_core ();
-                    ThemeManager.shared ().apply (controller.user_store.theme);
-                    controller.reload_settings ();
-                    switch_tab (controller.user_store.active_tab);
-                    controller.personal_updated ();
-                    controller.queue_updated ();
-                    show_toast ("已导入用户数据", false);
-                } else if (imp_kind == "vip") {
-                    if (vips != null) controller.vips = vips;
-                    refresh_vip_count ();
-                    mine_page.invalidate_cloud_cache ();
-                    if (active_tab == "online") discover_page.refresh ();
-                    show_toast ("已导入平台账号", false);
-                } else if (imp_kind == "sources") {
-                    bootstrap_service ();
-                    show_toast ("已更新动态音源", false);
-                }
-            });
+            dlg.imported.connect ((imp_kind, h, vips) => apply_transfer_imported (imp_kind, h, vips));
             dlg.present ();
         }
 

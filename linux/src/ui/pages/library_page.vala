@@ -31,7 +31,7 @@ namespace Muziko {
         public string current_dir { get { return active_dir; } }
 
         public signal void choose_directory_requested ();
-        public signal void sources_reloaded (ServiceSummary summary);
+        public signal void transfer_imported (TransferImportResult res);
         public signal void loading_changed (bool loading);
         public signal void dir_context_requested (string dir, Gtk.Widget anchor, double x, double y);
         private bool remote_mode = false;
@@ -179,10 +179,11 @@ namespace Muziko {
                     var page = client.fetch_local (dir, q, 0, PAGE_SIZE, include_dirs);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
-                        if (page.health != null) {
+                        if (page.transfer != null) {
                             active_query = "";
                             filter_entry.text = "";
-                            sources_reloaded (page.health);
+                            transfer_imported (page.transfer);
+                            if (page.transfer.kind != "sources") refresh (true);
                             return Source.REMOVE;
                         }
                         raw_tracks = page.tracks;

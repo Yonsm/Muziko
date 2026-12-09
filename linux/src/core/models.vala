@@ -541,7 +541,7 @@ namespace Muziko {
         public GenericArray<string> dirs { get; set; default = new GenericArray<string> (); }
         public HashTable<string, int> dir_counts { get; set; default = new HashTable<string, int> (str_hash, str_equal); }
         public string root { get; set; default = ""; }
-        public ServiceSummary? health { get; set; default = null; }
+        public TransferImportResult? transfer { get; set; default = null; }
     }
 
     public class LyricLine : Object {

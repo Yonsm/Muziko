@@ -106,8 +106,8 @@ namespace Muziko {
 
             var obj = EmbeddedService.shared ().invoke ("library", args);
             var page = new LocalLibraryPage ();
-            if (obj.has_member ("health") && obj.get_member ("health").get_node_type () == Json.NodeType.OBJECT) {
-                page.health = parse_summary (obj);
+            if (obj.has_member ("transfer") && obj.get_member ("transfer").get_node_type () == Json.NodeType.OBJECT) {
+                page.transfer = parse_transfer_import (obj.get_object_member ("transfer"));
                 return page;
             }
             page.root = json_str (obj, "root");
@@ -606,21 +606,24 @@ namespace Muziko {
             return res;
         }
 
-        public TransferImportResult transfer_import (string kind, string text) throws ServiceError {
-            var args = new Json.Object ();
-            args.set_string_member ("kind", kind);
-            args.set_string_member ("text", text);
-            args.set_string_member ("lang", "zh");
-            var obj = EmbeddedService.shared ().invoke ("transfer_import", args);
+        private TransferImportResult parse_transfer_import (Json.Object? obj, string fallback_kind = "") {
             var res = new TransferImportResult ();
             if (obj != null) {
-                res.kind = json_str (obj, "kind", kind);
+                res.kind = json_str (obj, "kind", fallback_kind);
                 if (obj.has_member ("health") && obj.get_member ("health").get_node_type () == Json.NodeType.OBJECT) {
                     res.health = parse_summary (obj);
                 }
                 if (obj.has_member ("vips")) res.vips = parse_vips (obj);
             }
             return res;
+        }
+
+        public TransferImportResult transfer_import (string kind, string text) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("kind", kind);
+            args.set_string_member ("text", text);
+            args.set_string_member ("lang", "zh");
+            return parse_transfer_import (EmbeddedService.shared ().invoke ("transfer_import", args), kind);
         }
 
         public TransferStartResult transfer_start (string kind) throws ServiceError {
@@ -648,22 +651,14 @@ namespace Muziko {
             var obj = EmbeddedService.shared ().invoke ("transfer_poll", args);
             var res = new TransferPollResult ();
             if (obj != null) {
+                var imp = parse_transfer_import (obj);
                 res.status = json_str (obj, "status", "waiting");
-                res.kind = json_str (obj, "kind");
+                res.kind = imp.kind;
                 res.received = json_bool (obj, "received");
-                if (obj.has_member ("health") && obj.get_member ("health").get_node_type () == Json.NodeType.OBJECT) {
-                    res.health = parse_summary (obj);
-                }
-                if (obj.has_member ("vips")) res.vips = parse_vips (obj);
+                res.health = imp.health;
+                res.vips = imp.vips;
             }
             return res;
-        }
-
-        public void transfer_stop (string id) {
-            if (id.length == 0) return;
-            var args = new Json.Object ();
-            args.set_string_member ("id", id);
-            try { EmbeddedService.shared ().invoke ("transfer_stop", args); } catch (ServiceError e) {}
         }
 
 

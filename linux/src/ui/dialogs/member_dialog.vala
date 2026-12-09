@@ -557,7 +557,7 @@ namespace Muziko {
             qr_click.released.connect (() => start_qr ());
             qr_card.add_controller (qr_click);
             qr_status = new Gtk.Label (""); qr_status.halign = Gtk.Align.CENTER; qr_status.wrap = true; qr_status.add_css_class ("mz-row-sub");
-            btn_open = new Gtk.Button.with_label ("浏览器打开"); btn_open.add_css_class ("mz-btn-soft"); btn_open.halign = Gtk.Align.CENTER; btn_open.visible = false;
+            btn_open = new Gtk.Button.with_label ("打开迁移页"); btn_open.add_css_class ("mz-btn-soft"); btn_open.halign = Gtk.Align.CENTER; btn_open.visible = false;
             btn_open.clicked.connect (() => { if (local_url.length > 0) { try { AppInfo.launch_default_for_uri (local_url, null); } catch (Error e) {} } });
             qr_box.append (qr_card); qr_box.append (qr_status); qr_box.append (btn_open);
             root.append (qr_box);
@@ -588,8 +588,7 @@ namespace Muziko {
             gen++;
             if (poll_source != 0) { Source.remove (poll_source); poll_source = 0; }
             polling = false;
-            string sid = session_id; session_id = "";
-            if (sid.length > 0) new Thread<void> ("muziko-tf-stop", () => { client.transfer_stop (sid); });
+            session_id = "";
         }
 
         private void switch_tab (bool is_qr) {
@@ -608,21 +607,15 @@ namespace Muziko {
             new Thread<void> ("muziko-tf-start", () => {
                 try {
                     var res = client.transfer_start (kind);
-                    if (!alive || gen != my_gen) {
-                        if (res.id.length > 0) client.transfer_stop (res.id);
-                        return;
-                    }
+                    if (!alive || gen != my_gen) return;
                     Idle.add (() => {
-                        if (!alive || gen != my_gen || !qr_box.visible) {
-                            if (res.id.length > 0) new Thread<void> ("muziko-tf-stop", () => { client.transfer_stop (res.id); });
-                            return Source.REMOVE;
-                        }
+                        if (!alive || gen != my_gen || !qr_box.visible) return Source.REMOVE;
                         session_id = res.id; local_url = res.local_url;
                         qr_card.visible = res.has_lan && res.qr_bytes.length > 0;
                         if (res.qr_bytes.length > 0) { try { qr_picture.set_paintable (Gdk.Texture.from_bytes (new Bytes (res.qr_bytes))); } catch (Error e) {} }
                         btn_open.visible = local_url.length > 0;
                         if (is_refresh) controller.toast_requested ("二维码已刷新", false);
-                        qr_status.label = res.has_lan ? @"扫码迁移「$kind_label」" : "未检测到局域网，可点击下方浏览器打开";
+                        qr_status.label = res.has_lan ? @"扫码迁移「$kind_label」" : "未检测到局域网，可点击下方打开迁移页";
                         poll_source = Timeout.add (1500, () => {
                             if (!alive || gen != my_gen || !qr_box.visible || session_id.length == 0) { poll_source = 0; return Source.REMOVE; }
                             if (polling) return Source.CONTINUE;
@@ -634,9 +627,7 @@ namespace Muziko {
                                         polling = false;
                                         if (!alive || gen != my_gen || session_id != sid) return Source.REMOVE;
                                         if (pr.received) {
-                                            stop_session ();
                                             imported (pr.kind.length > 0 ? pr.kind : kind, pr.health, pr.vips);
-                                            close ();
                                         } else if (pr.status == "expired") {
                                             stop_session ();
                                             qr_status.label = "二维码已过期，点击二维码刷新";
