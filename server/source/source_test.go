@@ -977,6 +977,99 @@ func TestVIPTokenStateTrialAndStepsCookie(t *testing.T) {
 	}
 }
 
+func TestCrossSourceUsesSelfWhenLoggedIn(t *testing.T) {
+	// cross: true 的音源：未登录时优先跨源；已登录时先走本源并触发被动验证，本源失败再跨源兜底。
+	originSrc := OnlineSource{
+		En:    "CROSS",
+		Name:  "跨源测",
+		Cross: true,
+		Login: &LoginSpec{Keys: []string{"SID"}},
+	}
+	originSrc.Ops.Search = &OpSpec{Tiers: map[string]string{"1": "VIP"}}
+	originSrc.Ops.URL = &OpSpec{URL: "https://origin.invalid/url?id={rid}", Cookie: true, Pick: "url"}
+
+	altSrc := OnlineSource{En: "ALT", Name: "备源"}
+	altSrc.Ops.Search = &OpSpec{
+		URL:  "https://alt.invalid/search?q={q}",
+		List: "list",
+		Map:  map[string]string{"rid": "id", "title": "title", "artist": "artist"},
+	}
+	altSrc.Ops.URL = &OpSpec{URL: "https://alt.invalid/url?id={rid}", Pick: "url"}
+
+	originFail := false
+	origin := NewOnlineProvider(originSrc, nil, "")
+	origin.rememberTrack("v1", Track{RID: "v1", Title: "晴天", Artist: "周杰伦", VIPTag: "VIP"}, nil)
+	origin.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := `{"url":"https://origin-cdn.invalid/v1.mp3"}`
+		if originFail {
+			body = `{"url":""}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+	alt := NewOnlineProvider(altSrc, nil, "")
+	alt.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := `{"url":"https://alt-cdn.invalid/a1.mp3"}`
+		if strings.Contains(req.URL.Path, "search") {
+			body = `{"list":[{"id":"a1","title":"晴天","artist":"周杰伦"}]}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+
+	reg := NewOnlineRegistry()
+	reg.Register(origin)
+	reg.Register(alt)
+	ctx := context.Background()
+
+	// 1. 未登录：cross=true 优先走跨源
+	if u, err := reg.URLWithMeta(ctx, "CROSS", "v1", "", "晴天", "周杰伦"); err != nil || !strings.Contains(u, "alt-cdn.invalid") {
+		t.Fatalf("未登录时 cross 源应优先跨源，实际 u=%q err=%v", u, err)
+	}
+
+	// 2. 已登录：优先走本源并触发被动验证为 valid
+	origin.SetCookie("SID=ok")
+	if u, err := reg.URLWithMeta(ctx, "CROSS", "v1", "", "晴天", "周杰伦"); err != nil || !strings.Contains(u, "origin-cdn.invalid") {
+		t.Fatalf("已登录时 cross 源应优先走本源，实际 u=%q err=%v", u, err)
+	}
+	if st := origin.VIPStatus(); st.State != "valid" {
+		t.Fatalf("已登录走本源播通 VIP 后应标为 valid，实际 %+v", st)
+	}
+
+	// 3. 已登录但本源取链失败：仍应跨源兜底
+	originFail = true
+	if u, err := reg.URLWithMeta(ctx, "CROSS", "v1", "", "晴天", "周杰伦"); err != nil || !strings.Contains(u, "alt-cdn.invalid") {
+		t.Fatalf("已登录但本源失败时应跨源兜底，实际 u=%q err=%v", u, err)
+	}
+
+	// 4. 已登录但令牌已标为 invalid：应跳过本源直接优先跨源
+	originFail = false
+	origin.RecordTokenResult(false, "expired")
+	if u, err := reg.URLWithMeta(ctx, "CROSS", "v1", "", "晴天", "周杰伦"); err != nil || !strings.Contains(u, "alt-cdn.invalid") {
+		t.Fatalf("令牌已失效时 cross 源应直接优先跨源，实际 u=%q err=%v", u, err)
+	}
+
+	// 5. 匿名 fallback（未声明 fb.Cookie）返回直链时不应将未测 Cookie 误标为 valid
+	fbSrc := OnlineSource{En: "FB", Name: "兜底测", Login: &LoginSpec{Keys: []string{"SID"}}}
+	fbSrc.Ops.Search = &OpSpec{Tiers: map[string]string{"1": "VIP"}}
+	fbSrc.Ops.URL = &OpSpec{
+		URL: "https://fb.invalid/main?id={rid}", Cookie: true, Pick: "url",
+		Fallback: []StepSpec{{URL: "https://fb.invalid/anon?id={rid}", Raw: true}},
+	}
+	fb := NewOnlineProvider(fbSrc, nil, "SID=ok")
+	fb.rememberTrack("v1", Track{RID: "v1", Title: "VIP曲", VIPTag: "VIP"}, nil)
+	fb.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.Contains(req.URL.Path, "main") {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"url":""}`)), Header: make(http.Header)}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("https://anon-cdn.invalid/trial.mp3")), Header: make(http.Header)}, nil
+	})}
+	if u, err := fb.URL(ctx, "v1", ""); err != nil || !strings.Contains(u, "anon-cdn.invalid") {
+		t.Fatalf("匿名 fallback 取链失败: u=%q err=%v", u, err)
+	}
+	if st := fb.VIPStatus(); st.State != "untested" {
+		t.Fatalf("匿名 fallback 不应误标 tokenState=valid，实际 %+v", st)
+	}
+}
+
 func TestTianshuSlimDefaultsAndCodec(t *testing.T) {
 	// 1. BoardItem 支持紧凑 "id:name" 串与传统对象双格式解析，并按边界安全导出
 	var items []BoardItem

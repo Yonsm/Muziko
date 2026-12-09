@@ -712,7 +712,7 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 			picked = EvalField(fb.Pick, vars, fbData)
 		}
 		if isHTTPURL(picked) {
-			return picked, false, usesCookieSpec(fb.Cookie || op.Cookie, fb.Headers), nil
+			return picked, false, usesCookieSpec(fb.Cookie, fb.Headers), nil
 		}
 	}
 	if err != nil {

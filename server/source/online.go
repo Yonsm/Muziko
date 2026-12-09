@@ -413,8 +413,9 @@ func (r *OnlineRegistry) URLWithMeta(ctx context.Context, source, rid, quality s
 		return u, nil
 	}
 
-	// 部分音源仅提供试听片段时，优先跨源拿完整曲。
-	if p.src.Cross {
+	// 部分音源未登录或令牌已失效时优先跨源拿完整曲；已登录且令牌有效/未测时先走本源，失败再跨源兜底。
+	preferCross := p.src.Cross && (!p.HasCookie() || p.VIPStatus().State == "invalid")
+	if preferCross {
 		if u := r.crossFallbackWithMeta(ctx, source, rid, p, hintTitle, hintArtist); u != "" {
 			return finalize(u)
 		}
@@ -431,7 +432,7 @@ func (r *OnlineRegistry) URLWithMeta(ctx context.Context, source, rid, quality s
 	}
 
 	// 原源失败（VIP、限流或无链）时，尝试其他已注册的跨源匹配器兜底。
-	if !p.src.Cross {
+	if !preferCross {
 		if fallbackURL := r.crossFallbackWithMeta(ctx, source, rid, p, hintTitle, hintArtist); fallbackURL != "" {
 			return finalize(fallbackURL)
 		}
