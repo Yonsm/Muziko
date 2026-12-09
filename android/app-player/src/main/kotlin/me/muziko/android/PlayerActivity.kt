@@ -4939,7 +4939,7 @@ class PlayerActivity : Activity() {
             items.add(DropEntry(tr("删除歌单", "Delete"), destructive = true, icon = MuzikoIcons.Kind.TRASH) { confirmDeletePlaylist(localPl) })
         } else if (isLibDir) {
             if (!isPodcastDir(pl.rid) && !libPushing) addPush(exportablePlaylistSources()) { pushPlaylist(it, dir = pl.rid) }
-        } else if (!features.readOnly) {
+        } else {
             items.add(DropEntry(tr("存为歌单", "Save as Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { importOnlinePlaylistAsLocal(pl) })
             if (!libPushing) addPush(exportablePlaylistSources().filter { it != pl.source }) { pushPlaylist(it, name = pl.title, fromSource = pl.source, fromId = pl.rid) }
         }
@@ -5027,7 +5027,7 @@ class PlayerActivity : Activity() {
             onDownload = if (features.canWriteLibrary) ({ track: TrackItem -> enqueueDownloads(listOf(track)) }) else null,
             onDeleteLocal = if (features.canWriteLibrary) ({ track: TrackItem -> confirmDeleteLocalTrack(track) }) else null,
             onBatchDownloadQueue = if (features.canWriteLibrary) ({ enqueueDownloads(eng.queue) }) else null,
-            onSaveQueuePlaylist = if (!features.readOnly) ({ showCreatePlaylistDialog(eng.queue.filter { it.kind != "radio" && it.kind != "podcast" }, suggestedQueuePlaylistName()) }) else null,
+            onSaveQueuePlaylist = { showCreatePlaylistDialog(eng.queue.filter { it.kind != "radio" && it.kind != "podcast" }, suggestedQueuePlaylistName()) },
             onShowTrackInfo = { showTrackInfoDialog(it) },
             onQueueItemLongClick = { anchor, pos -> showTrackContextMenu(anchor, -1, pos) },
             onRemoveFromQueue = { removeFromQueueSync(it) },
