@@ -2128,9 +2128,21 @@ public final class AppState: ObservableObject {
         userStore.playedKeys()
     }
 
+    private func importSchemeURL(_ url: URL) async {
+        if !EmbeddedCoreManager.shared.isRunning {
+            let dir = UserStore.shared.musicDir
+            await Task.detached(priority: .userInitiated) {
+                _ = EmbeddedCoreManager.shared.open(musicDir: dir)
+            }.value
+        }
+        do { try await transferImport(kind: "", text: url.absoluteString) }
+        catch { showToast(error.localizedDescription, isError: true) }
+    }
+
     #if os(iOS)
     /// 接收来自「文件」或隔空投送打开的音频文件，安全拷贝入本地曲库并自动重扫。
     public func handleIncomingAudioURL(_ url: URL) async {
+        if url.scheme?.lowercased() == "muziko" { await importSchemeURL(url); return }
         guard url.isFileURL else { return }
         if features.isRemote {
             showToast(tr("当前已连接远程服务，无法导入到本地曲库", "Connected to remote server — cannot import locally"), isError: true)
@@ -2150,6 +2162,7 @@ public final class AppState: ObservableObject {
 
     /// 接收 macOS 双击打开或拖入窗口的本地音频文件/文件夹，直接加入队列播放。
     public func handleIncomingAudioURLs(_ urls: [URL]) {
+        if let u = urls.first(where: { $0.scheme?.lowercased() == "muziko" }) { Task { await importSchemeURL(u) }; return }
         var audioURLs: [URL] = []
         let fm = FileManager.default
         for url in urls where url.isFileURL {

@@ -116,6 +116,7 @@ private struct MuzikoMainWindowHost: View {
                 DispatchQueue.main.async { appDelegate.pruneMainMenu() }
             }
             .onOpenURL { url in
+                if url.scheme?.lowercased() == "muziko" { activateMainWindow(openWindow) }
                 state.handleIncomingAudioURLs([url])
             }
             .onDrop(of: [.fileURL], isTargeted: nil) { providers in
