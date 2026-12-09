@@ -745,6 +745,11 @@ namespace Muziko {
                 }
             }
             box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+            if (summary.has_vip_sources ()) {
+                var ba = TrackRow.make_menu_btn ("平台账号", false, "avatar-default-symbolic");
+                ba.clicked.connect (() => { pop.popdown (); open_member_dialog (); });
+                box.append (ba);
+            }
             var bset = TrackRow.make_menu_btn ("偏好设置", false, "emblem-system-symbolic");
             bset.clicked.connect (() => { pop.popdown (); open_about_dialog (); });
             box.append (bset);
