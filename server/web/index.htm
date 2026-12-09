@@ -6283,6 +6283,7 @@
             stopTransferSession();
             if (st) st.textContent = tr('链接已过期，点击二维码刷新', 'Link expired — tap QR to refresh');
           } else if (r.received) {
+            if (st) st.textContent = tr('已接收数据，可继续传输或关闭窗口', 'Data received — continue transferring or close');
             const rk = r.kind || tfKind;
             if (rk === 'user' && r.json) {
               applyUserPayload(normalizeUserFile(JSON.parse(r.json)));
@@ -6312,7 +6313,8 @@
       await finishVipChange(res.vips, tr('已导入平台账号', 'Platform accounts imported'));
     } else if (kind === 'sources') {
       closeOverlay($('srcModal'));
-      return !!(res.health && applySourcesReload(res.health));
+      if (res.health) return !!applySourcesReload(res.health);
+      showToast(tr('已更新动态音源', 'Dynamic sources updated'));
     }
     return false;
   }
