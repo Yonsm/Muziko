@@ -465,8 +465,10 @@ func (s *Store) loadLocked() {
 	s.loaded = true
 	var obj map[string]json.RawMessage
 	if s.path != "" {
-		if b, err := os.ReadFile(s.path); err == nil {
-			_ = json.Unmarshal(b, &obj)
+		if b, err := os.ReadFile(s.path); err == nil && len(bytes.TrimSpace(b)) > 0 {
+			if json.Unmarshal(b, &obj) != nil {
+				_ = os.Rename(s.path, fmt.Sprintf("%s.corrupt.%d.bak", s.path, time.Now().Unix()))
+			}
 		}
 	}
 	s.hydrateFromRawLocked(obj)
