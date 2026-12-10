@@ -790,11 +790,13 @@ class NowPlayingDialog(
         }
         h.dragIv.setOnKeyListener { _, code, ev ->
             if (ev.action == KeyEvent.ACTION_DOWN && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) {
-                val to = position + (if (code == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1)
-                if (to in engine.queue.indices) {
+                val visIdx = cachedVisibleQueueIndices.indexOf(position)
+                val nextVis = visIdx + (if (code == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1)
+                if (visIdx >= 0 && nextVis in cachedVisibleQueueIndices.indices) {
+                    val to = cachedVisibleQueueIndices[nextVis]
                     engine.moveQueueItem(position, to)
-                    if (to <= queueList.firstVisiblePosition || to >= queueList.lastVisiblePosition) queueList.setSelection(to)
-                    focusQueueChildBeforeDraw(to, 0)
+                    if (nextVis <= queueList.firstVisiblePosition || nextVis >= queueList.lastVisiblePosition) queueList.setSelection(nextVis)
+                    focusQueueChildBeforeDraw(nextVis, 0)
                     return@setOnKeyListener true
                 }
             }
@@ -841,18 +843,19 @@ class NowPlayingDialog(
                     }
                     if (y < dp(36)) queueList.scrollListBy(-dp(8))
                     else if (y > queueList.height - dp(36)) queueList.scrollListBy(dp(8))
-                    var target = queueList.pointToPosition(queueList.width / 2, y.coerceIn(0, (queueList.height - 1).coerceAtLeast(0)))
-                    if (target == android.widget.AdapterView.INVALID_POSITION && engine.queue.isNotEmpty() && queueList.childCount > 0) {
+                    var visTarget = queueList.pointToPosition(queueList.width / 2, y.coerceIn(0, (queueList.height - 1).coerceAtLeast(0)))
+                    if (visTarget == android.widget.AdapterView.INVALID_POSITION && cachedVisibleQueueIndices.isNotEmpty() && queueList.childCount > 0) {
                         val lastChild = queueList.getChildAt(queueList.childCount - 1)
-                        if (y >= lastChild.bottom) target = engine.queue.lastIndex
+                        if (y >= lastChild.bottom) visTarget = cachedVisibleQueueIndices.lastIndex
                     }
-                    if (target in engine.queue.indices) {
-                        dragOverIdx = target
-                        val child = queueList.getChildAt(target - queueList.firstVisiblePosition)
-                        if (target == dragQueueIdx || child == null) {
+                    if (visTarget in cachedVisibleQueueIndices.indices) {
+                        val realTarget = cachedVisibleQueueIndices[visTarget]
+                        dragOverIdx = realTarget
+                        val child = queueList.getChildAt(visTarget - queueList.firstVisiblePosition)
+                        if (realTarget == dragQueueIdx || child == null) {
                             queueDropLine.visibility = View.GONE
                         } else {
-                            val lineY = if (target > dragQueueIdx) child.bottom else child.top
+                            val lineY = if (realTarget > dragQueueIdx) child.bottom else child.top
                             queueDropLine.translationY = lineY.toFloat().coerceIn(0f, (queueList.height - dp(3)).coerceAtLeast(0).toFloat())
                             queueDropLine.visibility = View.VISIBLE
                         }
@@ -893,8 +896,9 @@ class NowPlayingDialog(
         }
         h.delBtn.setOnClickListener {
             val keepFocus = h.delBtn.hasFocus() && (!rootView.isInTouchMode || ctx.isTelevision())
+            val visIdx = cachedVisibleQueueIndices.indexOf(position)
             (onRemoveFromQueue ?: engine::removeFromQueue)(position)
-            if (keepFocus) focusQueueChildBeforeDraw(position.coerceAtMost(engine.queue.lastIndex), 2)
+            if (keepFocus) focusQueueChildBeforeDraw(visIdx.coerceAtMost(cachedVisibleQueueIndices.lastIndex), 2)
         }
     }
 
@@ -906,7 +910,7 @@ class NowPlayingDialog(
             override fun onPreDraw(): Boolean {
                 if (queueList.viewTreeObserver.isAlive) queueList.viewTreeObserver.removeOnPreDrawListener(this)
                 if (pendingQueuePreDraw === this) pendingQueuePreDraw = null
-                val target = if (targetPos in engine.queue.indices) (queueList.getChildAt(targetPos - queueList.firstVisiblePosition) as? ViewGroup)?.getChildAt(childIdx) else tabQueueBtn
+                val target = if (targetPos in cachedVisibleQueueIndices.indices) (queueList.getChildAt(targetPos - queueList.firstVisiblePosition) as? ViewGroup)?.getChildAt(childIdx) else tabQueueBtn
                 if (target != null && target.isAttachedToWindow && !target.hasFocus()) { target.requestFocus(); return false }
                 return true
             }
