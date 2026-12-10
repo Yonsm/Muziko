@@ -1892,8 +1892,11 @@ public final class AppState: ObservableObject {
 
     public func cancelDownloads() {
         guard isDownloading else { return }
+        downloadTask?.cancel()
+        downloadTask = nil
         downloadSeq += 1
         downloadQueue.removeAll()
+        downloadDirs.removeAll()
         activeDownloadKey = nil
         downloadDone = 0
         downloadTotal = 0
