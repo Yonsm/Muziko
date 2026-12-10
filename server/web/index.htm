@@ -6032,7 +6032,6 @@
   const LOCAL_MAX_PL = 50;
   const LOCAL_MAX_PL_ITEMS = 500;
   const LOCAL_MAX_PROG = 200;
-  const MAX_BACKUP_BYTES = 8 * 1024 * 1024;
   const emptyPersonal = () => ({ history: [], playlists: ensureBuiltinPlaylists([]), progress: {} });
   const personalLimitError = () => new Error(tr('已达本机数据数量上限', 'Local data limit reached'));
   const personalStorageError = () => new Error(tr('无法保存本机数据，原有数据未更改', 'Could not save local data; existing data is unchanged'));
@@ -6198,8 +6197,8 @@
     return out;
   }
 
-  function applyUserPayload(payload) {
-    checkDataRevision();
+  function applyUserPayload(payload, allowRepeat = false) {
+    if (!allowRepeat) checkDataRevision();
     const before = new Map();
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
@@ -6208,7 +6207,7 @@
     const next = Object.entries(payload).filter(([key]) => !isInternalKey(key)).map(([key, value]) =>
       [key, typeof value === 'string' ? value : JSON.stringify(value)]);
     try {
-      // 提交前保留代次；失败时原有页面仍可继续保存。
+      // 提交前保留代次；成功后故意不刷新 dataRevision，阻止重载前旧内存状态反写覆盖。
       before.forEach((_, key) => { if (!isInternalKey(key)) localStorage.removeItem(key); });
       next.forEach(([key, value]) => localStorage.setItem(key, value));
       localStorage.setItem(KEY_INITED, Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
@@ -6290,9 +6289,13 @@
             if (st) st.textContent = tr('已接收数据，可继续传输或关闭窗口', 'Data received — continue transferring or close');
             const rk = r.kind || tfKind;
             if (rk === 'user' && r.json) {
-              applyUserPayload(normalizeUserFile(JSON.parse(r.json)));
-              tfNeedReload = true;
-              showToast(tr('已收到其他设备导入的用户数据', 'User data imported from another device'));
+              try {
+                applyUserPayload(normalizeUserFile(JSON.parse(r.json)), tfNeedReload);
+                tfNeedReload = true;
+                showToast(tr('已收到其他设备导入的用户数据', 'User data imported from another device'));
+              } catch (err) {
+                showToast(tr('导入失败：', 'Import failed: ') + (err && err.message ? err.message : err), true);
+              }
             } else {
               await finishTransferImport(rk, r);
             }
@@ -6307,7 +6310,7 @@
     if (kind === 'user') {
       const payload = normalizeUserFile(JSON.parse(res.json));
       if (!window.confirm(tr('将用导入内容覆盖本浏览器的全部收藏、歌单、历史与设置，继续？', 'Overwrite local favorites, playlists, history and settings?'))) return false;
-      applyUserPayload(payload);
+      applyUserPayload(payload, tfNeedReload);
       closeOverlay($('transferModal'));
       showToast(tr('已导入用户数据', 'User data imported'));
       setTimeout(() => location.reload(), 400);
