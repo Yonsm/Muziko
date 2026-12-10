@@ -233,7 +233,12 @@ func acquireHandle(id int) *serviceHandle {
 }
 
 //export MuzikoOpenService
-func MuzikoOpenService(musicDirC *C.char) *C.char {
+func MuzikoOpenService(musicDirC *C.char) (res *C.char) {
+	defer func() {
+		if r := recover(); r != nil {
+			res = C.CString("ERR:internal panic")
+		}
+	}()
 	netOnce.Do(netx.Init)
 	raw := safeGoString(musicDirC)
 	musicDir, dataDir := raw, ""
@@ -284,6 +289,7 @@ func MuzikoOpenService(musicDirC *C.char) *C.char {
 
 //export MuzikoCloseService
 func MuzikoCloseService(idC *C.char) {
+	defer func() { _ = recover() }()
 	id, err := strconv.Atoi(safeGoString(idC))
 	if err != nil {
 		return
@@ -330,7 +336,12 @@ func MuzikoCloseService(idC *C.char) {
 }
 
 //export MuzikoInvoke
-func MuzikoInvoke(idC, opC, argsC *C.char) *C.char {
+func MuzikoInvoke(idC, opC, argsC *C.char) (res *C.char) {
+	defer func() {
+		if r := recover(); r != nil {
+			res = C.CString(`{"error":"internal panic"}`)
+		}
+	}()
 	id, err := strconv.Atoi(safeGoString(idC))
 	if err != nil {
 		return C.CString(`{"error":"invalid handle"}`)
@@ -349,7 +360,15 @@ func MuzikoInvoke(idC, opC, argsC *C.char) *C.char {
 }
 
 //export MuzikoReadLibraryPic
-func MuzikoReadLibraryPic(idC, fileC *C.char, outLen *C.int) *C.char {
+func MuzikoReadLibraryPic(idC, fileC *C.char, outLen *C.int) (res *C.char) {
+	defer func() {
+		if r := recover(); r != nil {
+			if outLen != nil {
+				*outLen = 0
+			}
+			res = nil
+		}
+	}()
 	if outLen != nil {
 		*outLen = 0
 	}
