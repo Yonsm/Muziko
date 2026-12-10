@@ -79,7 +79,11 @@ public class MuzikoService extends Service {
         Intent it = new Intent(ctx, MuzikoService.class);
         it.setAction(restart ? ACTION_RESTART : ACTION_START);
         if (Build.VERSION.SDK_INT >= 26) {
-            ctx.startForegroundService(it);
+            try {
+                ctx.startForegroundService(it);
+            } catch (RuntimeException e) {
+                appendLog("WARN: startForegroundService failed: " + e.getMessage());
+            }
         } else {
             ctx.startService(it);
         }
