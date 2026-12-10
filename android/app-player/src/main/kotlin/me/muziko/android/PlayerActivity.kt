@@ -1799,7 +1799,110 @@ class PlayerActivity : Activity() {
             visibility = View.GONE
             addView(loadMoreFooterBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38), Gravity.CENTER))
         }
-        trackListView = ListView(this).apply {
+        val pullIndicatorTv = TextView(this).apply {
+            textSize = 12f
+            typeface = MUZIKO_MEDIUM_TYPEFACE
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        trackListView = object : ListView(this) {
+            private var pullStartX = 0f
+            private var pullStartY = -1f
+            private var pullReady = false
+            private var pullDragging = false
+            private var pullRejected = false
+            private var pullReboundAnim: android.animation.ObjectAnimator? = null
+            private val pullStartSlop = (android.view.ViewConfiguration.get(this@PlayerActivity).scaledTouchSlop * 0.6f).coerceAtLeast(dp(4).toFloat())
+            private val pullThreshold = dp(64).toFloat()
+            private val maxPullShift = dp(44).toFloat()
+
+            private fun isAtTop(): Boolean = firstVisiblePosition == 0 && (childCount == 0 || getChildAt(0).top >= paddingTop - 2)
+
+            private fun updatePullOffset(dy: Float) {
+                val shift = ((dy - pullStartSlop).coerceAtLeast(0f) * 0.42f).coerceAtMost(maxPullShift)
+                translationY = shift
+                val nowReady = dy >= pullThreshold
+                val vis = if (shift > 1f) View.VISIBLE else View.GONE
+                val stateChanged = nowReady != pullReady || pullIndicatorTv.visibility != vis
+                if (nowReady && !pullReady) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                pullReady = nowReady
+                if (pullIndicatorTv.visibility != vis) pullIndicatorTv.visibility = vis
+                pullIndicatorTv.alpha = (shift / maxPullShift).coerceIn(0f, 1f)
+                if (stateChanged && vis == View.VISIBLE) {
+                    pullIndicatorTv.text = if (nowReady) tr("↑ 松开刷新", "↑ Release to refresh") else tr("↓ 下拉刷新", "↓ Pull to refresh")
+                    pullIndicatorTv.setTextColor(if (nowReady) currentTheme.accent else currentTheme.text3)
+                }
+            }
+
+            private fun resetPull(rebound: Boolean, reject: Boolean = false) {
+                pullStartY = -1f; pullReady = false; pullDragging = false; pullRejected = reject
+                pullReboundAnim?.cancel()
+                if (!rebound || translationY == 0f) {
+                    if (translationY != 0f) translationY = 0f
+                    pullIndicatorTv.visibility = View.GONE
+                    pullIndicatorTv.alpha = 0f
+                } else {
+                    pullReboundAnim = android.animation.ObjectAnimator.ofFloat(this, View.TRANSLATION_Y, translationY, 0f).apply {
+                        duration = 180L
+                        interpolator = android.view.animation.DecelerateInterpolator()
+                        addUpdateListener {
+                            val ratio = (translationY / maxPullShift).coerceIn(0f, 1f)
+                            pullIndicatorTv.alpha = ratio
+                            if (ratio <= 0.02f) pullIndicatorTv.visibility = View.GONE
+                        }
+                        start()
+                    }
+                }
+            }
+
+            override fun onDetachedFromWindow() {
+                pullReboundAnim?.cancel()
+                super.onDetachedFromWindow()
+            }
+
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        val top = isAtTop()
+                        resetPull(rebound = false, reject = !top)
+                        pullStartX = ev.rawX
+                        pullStartY = if (top) ev.rawY else -1f
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        if (pullDragging) { resetPull(rebound = true, reject = true); return true }
+                        pullRejected = true; pullStartY = -1f
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (pullDragging) { updatePullOffset(ev.rawY - pullStartY); return true }
+                        if (!pullRejected && pullStartY >= 0f) {
+                            val dy = ev.rawY - pullStartY
+                            val dx = kotlin.math.abs(ev.rawX - pullStartX)
+                            if ((dx > pullStartSlop && dx >= dy) || dy < -pullStartSlop) {
+                                pullRejected = true
+                            } else if (dy > pullStartSlop && dy > dx * 1.2f && isAtTop()) {
+                                pullDragging = true
+                                val cancelEv = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                                super.dispatchTouchEvent(cancelEv)
+                                cancelEv.recycle()
+                                updatePullOffset(dy)
+                                return true
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        val consumed = pullDragging
+                        val fire = consumed && ev.actionMasked == MotionEvent.ACTION_UP && pullReady
+                        resetPull(rebound = consumed)
+                        if (fire) {
+                            performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                            refreshCurrentTab()
+                        }
+                        if (consumed) return true
+                    }
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
             divider = null
             dividerHeight = dp(4)
             setPadding(dp(12), dp(4), dp(12), dp(148))
@@ -1813,46 +1916,6 @@ class PlayerActivity : Activity() {
                 if (activeListCols() > 1 || view?.isFocusable == true) return@setOnItemClickListener
                 val idx = pos - headerViewsCount
                 if (idx >= 0) onDataItemClick(idx)
-            }
-            var pullStartY = -1f
-            var pullReady = false
-            val pullThreshold = dp(72).toFloat()
-            val maxPullShift = dp(32).toFloat()
-            setOnTouchListener { v, ev ->
-                val atTop = firstVisiblePosition == 0 && (childCount == 0 || getChildAt(0).top >= paddingTop)
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        v.animate().cancel()
-                        pullStartY = if (atTop) ev.rawY else -1f
-                        pullReady = false
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (!atTop) {
-                            if (pullStartY >= 0f) { pullStartY = -1f; pullReady = false; v.translationY = 0f }
-                        } else if (pullStartY < 0f) {
-                            pullStartY = ev.rawY
-                        } else {
-                            val dy = ev.rawY - pullStartY
-                            if (dy > dp(8)) {
-                                v.translationY = ((dy - dp(8)) * 0.35f).coerceAtMost(maxPullShift)
-                                pullReady = dy >= pullThreshold
-                            } else if (v.translationY != 0f) {
-                                v.translationY = 0f
-                                pullReady = false
-                            }
-                        }
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        val fire = ev.actionMasked == MotionEvent.ACTION_UP && pullReady
-                        pullStartY = -1f; pullReady = false
-                        if (v.translationY != 0f) v.animate().translationY(0f).setDuration(160L).start()
-                        if (fire) {
-                            v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                            refreshCurrentTab()
-                        }
-                    }
-                }
-                false
             }
             setOnScrollListener(object : AbsListView.OnScrollListener {
                 override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {
@@ -1892,6 +1955,7 @@ class PlayerActivity : Activity() {
             addView(emptyHintTv)
             addView(emptyActionBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         }
+        listCardWrap.addView(pullIndicatorTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44), Gravity.TOP))
         listCardWrap.addView(trackListView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         listCardWrap.addView(emptyHintBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         rootLayout.addView(listCardWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
