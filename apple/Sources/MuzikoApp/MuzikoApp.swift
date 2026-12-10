@@ -85,7 +85,7 @@ private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         onWillTerminate?()
         UserStore.shared.flush()
-        EmbeddedCoreManager.shared.close()
+        EmbeddedCoreManager.shared.close(timeout: 1.5)
     }
 }
 
@@ -181,9 +181,7 @@ private struct MuzikoMenuBarContent: View {
         Button(tr("打开窗口", "Open Window")) {
             activateMainWindow(openWindow)
         }
-        Button(tr("退出众乐乐", "Quit Muziko")) {
-            NSApp.terminate(nil)
-        }
+        Button(tr("退出众乐乐", "Quit Muziko")) { quitApp() }
     }
 }
 
@@ -311,6 +309,14 @@ private struct MuzikoViewCommands: Commands {
 }
 
 @MainActor
+private func quitApp() {
+    NSApp.hide(nil)
+    if NSApp.modalWindow != nil { NSApp.abortModal() }
+    for w in NSApp.windows.reversed() where w.canBecomeMain || w.sheetParent != nil { w.close() }
+    DispatchQueue.main.async { NSApp.terminate(nil) }
+}
+
+@MainActor
 private func activateMainWindow(_ openWindow: OpenWindowAction) {
     if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
     openWindow(id: "main")
@@ -384,6 +390,10 @@ struct MuzikoApp: App {
                     NotificationCenter.default.post(name: .muzikoPickMusicFolder, object: nil)
                 }
                 .disabled(state.features.isRemote)
+            }
+            CommandGroup(replacing: .appTermination) {
+                Button(tr("退出众乐乐", "Quit Muziko")) { quitApp() }
+                    .keyboardShortcut("q", modifiers: .command)
             }
             CommandGroup(replacing: .newItem) {}
             CommandGroup(replacing: .saveItem) {}

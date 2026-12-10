@@ -1179,6 +1179,11 @@ public final class PlaybackManager: ObservableObject {
         if currentTrack != nil {
             persistQueue(time: currentTrack?.isLive == true ? 0 : currentTime)
         }
+        #if os(macOS)
+        player.pause()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+        #endif
     }
 
     nonisolated private func configureRemoteCommands() {
