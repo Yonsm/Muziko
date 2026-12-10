@@ -3214,6 +3214,10 @@
     setBuffering(false);
   }
 
+  function needsHlsFor(item, playUrl) {
+    const hint = (item && (item.rawUrl || item.directUrl || item.url)) || playUrl || '';
+    return (/\.m3u8($|[?#])/i.test(hint) || /\.m3u8($|[?#])/i.test(playUrl || '')) && !audio.canPlayType('application/vnd.apple.mpegurl');
+  }
   function playIndex(idx) {
     if (idx < 0 || idx >= state.queue.length) return;
     const item = state.queue[idx];
@@ -3236,8 +3240,7 @@
     audio.pause();
     isSwitchingTrack = false;
     const playUrl = resolvedPlayUrl(item, false, state.effectiveQuality);
-    const rawPlayHint = item.rawUrl || item.directUrl || item.url || playUrl || '';
-    const needsHls = (/\.m3u8($|[?#])/i.test(rawPlayHint) || /\.m3u8($|[?#])/i.test(playUrl)) && !audio.canPlayType('application/vnd.apple.mpegurl');
+    const needsHls = needsHlsFor(item, playUrl);
     audio.playbackRate = isLiveTrack(item) ? 1.0 : speedSteps[state.speedIdx];
 
     updateMediaSessionMetadata(item, item.pic || '');
@@ -5453,7 +5456,8 @@
         if ($('sheetCurTime')) $('sheetCurTime').textContent = resumed;
       }
       if (item.pic) setCover(item.pic);
-      audio.src = resolvedPlayUrl(item, false, state.effectiveQuality);
+      const playUrl = resolvedPlayUrl(item, false, state.effectiveQuality);
+      if (!needsHlsFor(item, playUrl)) audio.src = playUrl;
       audio.playbackRate = isLiveTrack(item) ? 1.0 : speedSteps[state.speedIdx];
       if (item === selected && Number.isFinite(saved.time) && saved.time > 1 && item.kind !== 'radio') {
         armRouteResume(seq, saved.time, false);
@@ -7300,7 +7304,13 @@
     const request = ++playbackRequest, seq = state.playSeq;
     const pending = () => request === playbackRequest && seq === state.playSeq && state.wantsPlayback;
     if (!audio.hasAttribute('src')) {
-      if (state.queue.length) { playIndex(state.current >= 0 && state.current < state.queue.length ? state.current : 0); return; }
+      if (state.queue.length) {
+        const idx = state.current >= 0 && state.current < state.queue.length ? state.current : 0;
+        const resumePos = state.queue[idx] === state.mediaItem ? state.pendingResume : null;
+        playIndex(idx);
+        if (resumePos !== null) armRouteResume(state.playSeq, resumePos, false);
+        return;
+      }
       const list = currentTabPlayableList();
       if (list.length) {
         playFromList(list[0].kind === 'radio' ? [list[0]] : list, 0);
@@ -7313,8 +7323,16 @@
       return;
     }
     if (audio.error) {
-      if (state.mediaItem && state.mediaItem.kind !== 'radio') armRouteResume(seq, currentRoutePosition(), false);
-      if (state.mediaItem) audio.src = resolvedPlayUrl(state.mediaItem, false, state.effectiveQuality);
+      const cur = state.mediaItem;
+      const url = cur ? resolvedPlayUrl(cur, false, state.effectiveQuality) : '';
+      if (cur && needsHlsFor(cur, url) && state.current >= 0 && state.current < state.queue.length) {
+        const resumePos = cur.kind !== 'radio' ? currentRoutePosition() : null;
+        playIndex(state.current);
+        if (resumePos !== null) armRouteResume(state.playSeq, resumePos, false);
+        return;
+      }
+      if (cur && cur.kind !== 'radio') armRouteResume(seq, currentRoutePosition(), false);
+      if (url) audio.src = url;
       audio.load();
     }
     try { await audio.play(); }
