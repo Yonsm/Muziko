@@ -211,8 +211,11 @@ func InvokeRemote(ctx context.Context, cfg RemoteConfig, cli *http.Client, op st
 }
 
 // ReadRemoteLibraryPic 从远程 Muziko Server 拉取曲库内嵌封面字节。
-func ReadRemoteLibraryPic(cfg RemoteConfig, cli *http.Client, relFile string) []byte {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+func ReadRemoteLibraryPic(parent context.Context, cfg RemoteConfig, cli *http.Client, relFile string) []byte {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
 	code, img, err := doRemoteRequest(ctx, cfg, cli, http.MethodGet, "/pic?file="+url.QueryEscape(relFile), nil, 8<<20)
 	if err != nil || code != http.StatusOK || len(img) == 0 {

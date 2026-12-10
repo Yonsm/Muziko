@@ -176,6 +176,10 @@ func (s *Server) Stop(ctx context.Context) error {
 	if s.httpSrv != nil {
 		err = s.httpSrv.Shutdown(ctx)
 	}
+	if s.svc != nil {
+		s.svc.CloseTransfers()
+		s.svc.StopPrefetch()
+	}
 	if s.svc != nil && s.svc.UserStore != nil {
 		storeErr = s.svc.UserStore.Close()
 	}

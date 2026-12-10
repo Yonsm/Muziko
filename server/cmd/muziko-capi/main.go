@@ -299,7 +299,7 @@ func MuzikoCloseService(idC *C.char) {
 		h.closeCancel()
 		h.cancelDownloads()
 		h.svc.CloseTransfers()
-		h.wg.Wait()
+		h.svc.StopPrefetch()
 		h.proxyMu.Lock()
 		srv, pcli := h.proxySrv, h.proxyCli
 		h.proxyMu.Unlock()
@@ -311,6 +311,17 @@ func MuzikoCloseService(idC *C.char) {
 		}
 		if _, rcli := h.getRemote(); rcli != nil {
 			rcli.CloseIdleConnections()
+		}
+		done := make(chan struct{})
+		go func() {
+			h.wg.Wait()
+			close(done)
+		}()
+		timer := time.NewTimer(2 * time.Second)
+		select {
+		case <-done:
+			timer.Stop()
+		case <-timer.C:
 		}
 		if h.cleanup != nil {
 			h.cleanup()
@@ -354,7 +365,7 @@ func MuzikoReadLibraryPic(idC, fileC *C.char, outLen *C.int) *C.char {
 	relFile := service.NormalizeLocalPicFile(safeGoString(fileC))
 	var img []byte
 	if cfg, cli := h.getRemote(); cfg.BaseURL != "" {
-		img = service.ReadRemoteLibraryPic(cfg, cli, relFile)
+		img = service.ReadRemoteLibraryPic(h.closeCtx, cfg, cli, relFile)
 	} else {
 		_, img, err = h.svc.LocalPic(relFile)
 		if err != nil {
@@ -390,7 +401,7 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 			return nil, err
 		}
 		if cfg.BaseURL != "" {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(h.closeCtx, 10*time.Second)
 			defer cancel()
 			_, cli := h.getRemote()
 			if cli == nil {
