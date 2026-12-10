@@ -823,7 +823,11 @@ public final class AppState: ObservableObject {
         let norm = { (s: String) -> String in
             let t = s.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             if t.isEmpty { return "" }
-            return (t.contains("://") ? t : "http://" + t).lowercased()
+            let full = t.contains("://") ? t : "http://" + t
+            guard var comps = URLComponents(string: full) else { return full }
+            comps.scheme = comps.scheme?.lowercased()
+            comps.host = comps.host?.lowercased()
+            return comps.string ?? full
         }
         let cur = features.isRemote ? norm(features.remoteURL) : ""
         if norm(trimmed) == cur { return nil }
