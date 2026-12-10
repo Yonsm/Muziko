@@ -754,7 +754,7 @@ func (s *Service) Local(offset, limit int, q, dirFilter string, withDirs bool) (
 		return nil, 0, time.Time{}, false, nil, nil
 	}
 	if limit > 500 {
-		limit = 0
+		limit = 500
 	}
 	if !s.Library.Scanned() {
 		s.Library.ScanAsync(nil)
