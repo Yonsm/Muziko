@@ -281,30 +281,29 @@ public struct ContentView: View {
         let isFav = track.map { state.isFavorite($0) } ?? false
         return VStack(spacing: 0) {
             HStack(spacing: 11) {
-                MiniArtworkView(urlString: track?.pic, size: 42, symbol: track?.placeholderSymbol ?? "muziko.music")
-                    .onTapGesture {
-                        nowPlayingInitialPanel = 0
-                        showNowPlaying = true
-                    }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track?.title ?? tr("未在播放", "Not Playing"))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(pal.text)
-                        .lineLimit(1)
-                    Text(track?.subtitle ?? tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
-                        .font(.caption)
-                        .foregroundStyle(pal.text2)
-                        .lineLimit(1)
-                        .frame(height: 16, alignment: .leading)
-                }
-                .contentShape(Rectangle())
-                .onTapGesture {
+                Button {
                     nowPlayingInitialPanel = 0
                     showNowPlaying = true
-                }
+                } label: {
+                    HStack(spacing: 11) {
+                        MiniArtworkView(urlString: track?.pic, size: 42, symbol: track?.placeholderSymbol ?? "muziko.music")
 
-                Spacer(minLength: 4)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(track?.title ?? tr("未在播放", "Not Playing"))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(pal.text)
+                                .lineLimit(1)
+                            Text(track?.subtitle ?? tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
+                                .font(.caption)
+                                .foregroundStyle(pal.text2)
+                                .lineLimit(1)
+                                .frame(height: 16, alignment: .leading)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
 
                 if let track, state.canFavorite(track) {
                     Button {
@@ -360,10 +359,6 @@ public struct ContentView: View {
                 .stroke(pal.line, lineWidth: 1)
         )
         .shadow(color: pal.dockShadow, radius: 14, y: 5)
-        .onTapGesture {
-            nowPlayingInitialPanel = 0
-            showNowPlaying = true
-        }
     }
     #endif
 }
