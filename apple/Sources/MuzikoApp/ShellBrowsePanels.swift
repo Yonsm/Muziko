@@ -729,8 +729,15 @@ extension MainShellView {
                     let allPls = state.cloudPlaylists[src] ?? []
                     let filteredPls = state.sorted(q.isEmpty ? allPls : allPls.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) })
                     if filteredPls.isEmpty {
-                        emptySurfaceText(state.cloudPlLoading.contains(src) ? tr("正在加载云端歌单…", "Loading cloud playlists…") : (q.isEmpty ? mineMode.emptyMessage : tr("没有匹配的歌单", "No matching playlists")))
-                            .task(id: src) { if state.cloudPlaylists[src] == nil { await state.loadCloudPlaylists(source: src) } }
+                        VStack(spacing: 10) {
+                            emptySurfaceText(state.cloudPlLoading.contains(src) ? tr("正在加载云端歌单…", "Loading cloud playlists…") : (q.isEmpty ? mineMode.emptyMessage : tr("没有匹配的歌单", "No matching playlists")))
+                            if q.isEmpty && !state.cloudPlLoading.contains(src) {
+                                MuzikoBtn(tr("重新加载", "Reload"), pal: pal, variant: .secondary, size: .sm) {
+                                    Task { await state.loadCloudPlaylists(source: src, refresh: true) }
+                                }
+                            }
+                        }
+                        .task(id: src) { if state.cloudPlaylists[src] == nil { await state.loadCloudPlaylists(source: src) } }
                     } else {
                         responsiveTrackGrid(tracks: filteredPls, colCount: colCount, isCompact: isCompact)
                     }
