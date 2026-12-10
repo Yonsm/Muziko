@@ -4,7 +4,6 @@ import (
 	"crypto/md5"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"html"
@@ -241,10 +240,7 @@ func applyPipe(val any, pipe string, vars map[string]any, data any) any {
 			h = (h*33 + uint32(s[i])) & 0x7fffffff
 		}
 		return strconv.FormatUint(uint64(h), 10)
-	case pipe == "kwsecret":
-		return kuwoSecret(s, defaultKuwoSecretKey)
-	case strings.HasPrefix(pipe, "kwsecret:"):
-		return kuwoSecret(s, pipe[9:])
+
 	case strings.HasPrefix(pipe, "qparam:"):
 		if u, err := url.Parse(s); err == nil {
 			return u.Query().Get(pipe[7:])
@@ -563,78 +559,6 @@ func extractCookieVal(cookie, key string) string {
 		}
 	}
 	return ""
-}
-
-const defaultKuwoSecretKey = "Hm_Iuvt_cdb524f42f23cer9b268564v7y735ewrq2324"
-
-func kuwoSecret(t, key string) string {
-	t = strings.TrimSpace(t)
-	if t == "" {
-		return ""
-	}
-	if key == "" {
-		key = defaultKuwoSecretKey
-	}
-	var rb [4]byte
-	_, _ = rand.Read(rb[:])
-	d := int64(binary.BigEndian.Uint32(rb[:])) % 100000000
-	return kuwoSecretWithRand(t, key, d)
-}
-
-func jsParseLeadingInt(s string) float64 {
-	i := 0
-	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
-		i++
-	}
-	if i == 0 {
-		return 0
-	}
-	f, _ := strconv.ParseFloat(s[:i], 64)
-	return f
-}
-
-func kuwoSecretWithRand(t, key string, d int64) string {
-	if t == "" || key == "" {
-		return ""
-	}
-	var nb strings.Builder
-	for i := 0; i < len(key); i++ {
-		nb.WriteString(strconv.Itoa(int(key[i])))
-	}
-	n := nb.String()
-	o := len(n) / 5
-	var rb strings.Builder
-	for k := 1; k <= 5; k++ {
-		if idx := k * o; idx < len(n) {
-			rb.WriteByte(n[idx])
-		}
-	}
-	r, err := strconv.ParseInt(rb.String(), 10, 64)
-	if err != nil || r < 2 {
-		return ""
-	}
-	c := int64((len(key) + 1) / 2)
-	const l int64 = (1 << 31) - 1
-	n += strconv.FormatInt(d, 10)
-	for len(n) > 10 {
-		sum := jsParseLeadingInt(n[:10]) + jsParseLeadingInt(n[10:])
-		if sum >= 1e21 {
-			n = strconv.FormatFloat(sum, 'e', -1, 64)
-		} else {
-			n = strconv.FormatInt(int64(sum), 10)
-		}
-	}
-	nv, _ := strconv.ParseInt(n, 10, 64)
-	nv = (r*nv + c) % l
-	var out strings.Builder
-	out.Grow(len(t)*2 + 8)
-	for i := 0; i < len(t); i++ {
-		f := int(t[i]) ^ int(nv*255/l)
-		fmt.Fprintf(&out, "%02x", f)
-		nv = (r*nv + c) % l
-	}
-	fmt.Fprintf(&out, "%08x", d)
-	return out.String()
 }
 
 func randomUUID() string {

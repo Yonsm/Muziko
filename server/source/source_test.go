@@ -885,30 +885,6 @@ func TestSourcesManage(t *testing.T) {
 	}
 }
 
-func TestKuwoSecretPipe(t *testing.T) {
-	cases := []struct {
-		t        string
-		d        int64
-		expected string
-	}{
-		{"jbikFazGJzBjt2bhSJGMxGfkM5zNYcis", 0x04eb9a8e, "4932e2c95746126c945fe2fb3f88d3455b85b69a4fbdfa6c44b501d7dfe50cff04eb9a8e"},
-		{"G8B3aXZbcpANpQcciKB7zpXxK268TbTA", 0x03377e61, "6468c991707f3249bd55e1df3bebd24e6184b3e04d8ac47f42b24da1d2e431cd03377e61"},
-	}
-	for _, tc := range cases {
-		if got := kuwoSecretWithRand(tc.t, defaultKuwoSecretKey, tc.d); got != tc.expected {
-			t.Fatalf("kuwoSecretWithRand(%q) = %q，期望 %q", tc.t, got, tc.expected)
-		}
-	}
-	vars := map[string]any{"cookie": defaultKuwoSecretKey + "=jbikFazGJzBjt2bhSJGMxGfkM5zNYcis"}
-	got := ExpandTemplate("{cookie:"+defaultKuwoSecretKey+"|kwsecret}", vars, nil)
-	if len(got) != len("jbikFazGJzBjt2bhSJGMxGfkM5zNYcis")*2+8 {
-		t.Fatalf("kwsecret 管道输出长度异常: len=%d got=%q", len(got), got)
-	}
-	if empty := ExpandTemplate("{cookie:"+defaultKuwoSecretKey+"|kwsecret}", map[string]any{"cookie": ""}, nil); empty != "" {
-		t.Fatalf("空 Cookie 时 kwsecret 应返回空串，实际 %q", empty)
-	}
-}
-
 func TestVIPTokenStateTrialAndStepsCookie(t *testing.T) {
 	// 1. VIP 曲目返回试听片段时应标 invalid，返回完整直链时标 valid
 	src := OnlineSource{
