@@ -2,7 +2,7 @@ name: Check Go and Web
 
 on:
   push:
-    branches: [main, server, draft]
+    branches: [main, dev, server, draft]
   pull_request:
   workflow_dispatch:
 
@@ -63,4 +63,4 @@ jobs:
       - name: Compile Android Kotlin & Java
         if: hashFiles('android/settings.gradle') != ''
         working-directory: android
-        run: gradle :app-player:compileReleaseKotlin :app-daemon:compileReleaseJavaWithJavac -x verifyPlayerCoreJniLibs
+        run: gradle :app-player:compileReleaseKotlin :app-daemon:compileReleaseJavaWithJavac
