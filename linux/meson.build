@@ -108,11 +108,19 @@ executable(
     '-fdata-sections',
   ],
   link_args: [
-    '-Wl,-rpath,$ORIGIN:$ORIGIN/../lib:/usr/lib/muziko',
+    '-Wl,-rpath,$ORIGIN:$ORIGIN/../lib:$ORIGIN/../lib/muziko:/usr/lib/muziko',
     '-Wl,--gc-sections',
   ],
   install: true,
 )
+
+if get_option('muziko_lib_dir') == ''
+  install_data(
+    'lib/libmuziko.so',
+    install_dir: join_paths('lib', 'muziko'),
+    install_mode: 'rwxr-xr-x',
+  )
+endif
 
 install_data(
   'data/me.muziko.linux.desktop',
