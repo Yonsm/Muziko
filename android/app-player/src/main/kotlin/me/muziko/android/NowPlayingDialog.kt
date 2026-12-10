@@ -16,7 +16,6 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
-import android.view.WindowInsetsController
 import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
@@ -1015,23 +1014,7 @@ class NowPlayingDialog(
 
     private fun applyTheme() {
         val t = th
-        window?.statusBarColor = t.card
-        window?.navigationBarColor = t.bg
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window?.insetsController?.setSystemBarsAppearance(
-                if (t.isDark) 0 else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-            )
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            @Suppress("DEPRECATION")
-            val flags = window?.decorView?.systemUiVisibility ?: 0
-            @Suppress("DEPRECATION")
-            window?.decorView?.systemUiVisibility = if (t.isDark) {
-                flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-            } else {
-                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-            }
-        }
+        window?.applySystemBars(t.card, t.bg, t.isDark)
         rootView.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(t.card, t.bg)

@@ -320,6 +320,31 @@ internal fun Context.animateDialogExit(target: View, onEnd: () -> Unit) {
         .start()
 }
 
+internal fun android.view.Window.applySystemBars(statusColor: Int, navColor: Int, isDark: Boolean) {
+    addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+    @Suppress("DEPRECATION")
+    statusBarColor = statusColor
+    @Suppress("DEPRECATION")
+    navigationBarColor = navColor
+    if (Build.VERSION.SDK_INT >= 29) isNavigationBarContrastEnforced = false
+    if (Build.VERSION.SDK_INT >= 30) {
+        val mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        insetsController?.setSystemBarsAppearance(if (isDark) 0 else mask, mask)
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        @Suppress("DEPRECATION")
+        val lightMask = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        } else {
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
+        @Suppress("DEPRECATION")
+        val flags = decorView.systemUiVisibility
+        @Suppress("DEPRECATION")
+        decorView.systemUiVisibility = if (isDark) flags and lightMask.inv() else flags or lightMask
+    }
+}
+
 internal class MuzikoCardDialog(
     private val host: Activity,
     private var content: View,
@@ -328,9 +353,9 @@ internal class MuzikoCardDialog(
     private val animate: Boolean,
     private val initialFocus: View? = null,
     private val fullScreen: Boolean = false,
-    private val sheetBgColor: Int = Color.TRANSPARENT,
+    private var sheetBgColor: Int = Color.TRANSPARENT,
     private var autoFocusEmptyInput: Boolean = true
-) : Dialog(host) {
+) : Dialog(host, if (fullScreen && !host.isTelevision() && host.resources.configuration.screenWidthDp < 600) android.R.style.Theme_Material_Light_NoActionBar else 0) {
     private var animatingOut = false
     private val isFullSheet: Boolean
         get() = fullScreen && !host.isTelevision() && host.resources.configuration.screenWidthDp < 600
@@ -350,7 +375,6 @@ internal class MuzikoCardDialog(
         }
     }.apply {
         if (isFullSheet) {
-            if (sheetBgColor != Color.TRANSPARENT) setBackgroundColor(sheetBgColor)
             setOnApplyWindowInsetsListener { v, insets ->
                 if (Build.VERSION.SDK_INT >= 30) {
                     val ins = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
@@ -368,12 +392,23 @@ internal class MuzikoCardDialog(
     }
     val currentContent: View get() = content
 
+    private fun applySheetTheme() {
+        val bg = if (isFullSheet && sheetBgColor != Color.TRANSPARENT) sheetBgColor else Color.TRANSPARENT
+        box.setBackgroundColor(bg)
+        window?.setBackgroundDrawable(ColorDrawable(bg))
+        if (bg != Color.TRANSPARENT) {
+            val isDarkSheet = (0.299 * Color.red(bg) + 0.587 * Color.green(bg) + 0.114 * Color.blue(bg)) < 128.0
+            window?.applySystemBars(bg, bg, isDarkSheet)
+        }
+    }
+
     fun replaceContent(
         newContent: View,
         maxWidthDp: Int = this.maxWidthDp,
         widthRatio: Float = this.widthRatio,
         canceledOnTouchOutside: Boolean? = null,
-        autoFocusEmptyInput: Boolean = true
+        autoFocusEmptyInput: Boolean = true,
+        sheetBgColor: Int = this.sheetBgColor
     ) {
         animatingOut = false
         content.animate().cancel()
@@ -390,6 +425,7 @@ internal class MuzikoCardDialog(
         this.maxWidthDp = maxWidthDp
         this.widthRatio = widthRatio
         this.autoFocusEmptyInput = autoFocusEmptyInput
+        this.sheetBgColor = sheetBgColor
         if (canceledOnTouchOutside != null) setCanceledOnTouchOutside(canceledOnTouchOutside)
         content = newContent
         box.removeAllViews()
@@ -398,6 +434,7 @@ internal class MuzikoCardDialog(
         } else {
             box.addView(newContent)
         }
+        applySheetTheme()
         if (hadFocus && (!box.isInTouchMode || host.isTelevision())) {
             box.post {
                 if (!isShowing) return@post
@@ -465,27 +502,7 @@ internal class MuzikoCardDialog(
         if (full) {
             window?.decorView?.setPadding(0, 0, 0, 0)
             window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            if (sheetBgColor != Color.TRANSPARENT) {
-                @Suppress("DEPRECATION")
-                window?.statusBarColor = sheetBgColor
-                @Suppress("DEPRECATION")
-                window?.navigationBarColor = sheetBgColor
-                val isDarkSheet = (0.299 * Color.red(sheetBgColor) + 0.587 * Color.green(sheetBgColor) + 0.114 * Color.blue(sheetBgColor)) < 128.0
-                if (Build.VERSION.SDK_INT >= 30) {
-                    val mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                        android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                    window?.insetsController?.setSystemBarsAppearance(if (isDarkSheet) 0 else mask, mask)
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    @Suppress("DEPRECATION")
-                    val flags = window?.decorView?.systemUiVisibility ?: 0
-                    @Suppress("DEPRECATION")
-                    window?.decorView?.systemUiVisibility = if (isDarkSheet) {
-                        flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-                    } else {
-                        flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-                    }
-                }
-            }
+            applySheetTheme()
             if (Build.VERSION.SDK_INT >= 30) window?.setDecorFitsSystemWindows(false)
             box.requestApplyInsets()
         } else {

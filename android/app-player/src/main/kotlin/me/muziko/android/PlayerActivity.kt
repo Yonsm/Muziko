@@ -28,7 +28,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsetsController
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -575,6 +574,7 @@ class PlayerActivity : Activity() {
             applyTheme()
         }
         if (aboutDialog?.isShowing == true) showAboutDialog(animate = false)
+        if (themeChanged && vipDialog?.isShowing == true) showVipDialog()
         nowPlayingDialog?.takeIf { it.isShowing }?.onConfigChanged(themeChanged)
         applyCompactLayoutForOrientation()
         renderActiveTab()
@@ -2140,23 +2140,7 @@ class PlayerActivity : Activity() {
 
     private fun applyTheme() {
         val th = currentTheme
-        window.statusBarColor = th.bg
-        window.navigationBarColor = th.bg
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.insetsController?.setSystemBarsAppearance(
-                if (th.isDark) 0 else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-            )
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            @Suppress("DEPRECATION")
-            val flags = window.decorView.systemUiVisibility
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = if (th.isDark) {
-                flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-            } else {
-                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-            }
-        }
+        window.applySystemBars(th.bg, th.bg, th.isDark)
 
         rootLayout.setBackgroundColor(th.bg)
         headerBar.setBackgroundColor(Color.TRANSPARENT)
@@ -3624,13 +3608,14 @@ class PlayerActivity : Activity() {
 
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
+            isFillViewport = true
             addView(card)
         }
 
         val reuse = dialogRef
         if (reuse != null) {
             val prevScrollY = (reuse.currentContent as? ScrollView)?.scrollY ?: 0
-            reuse.replaceContent(scroll)
+            reuse.replaceContent(scroll, sheetBgColor = th.card)
             if (prevScrollY > 0) scroll.post { scroll.scrollTo(0, prevScrollY) }
         } else {
             val dlg = showCardDialog(scroll, animate = animate, fullScreen = true, sheetBgColor = th.card) {
@@ -3777,7 +3762,7 @@ class PlayerActivity : Activity() {
         }
         val existing = vipSubDialog?.takeIf { it.isShowing }
         if (existing != null) {
-            existing.replaceContent(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false, autoFocusEmptyInput = autoFocusEmptyInput)
+            existing.replaceContent(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false, autoFocusEmptyInput = autoFocusEmptyInput, sheetBgColor = th.card)
             return existing
         }
         var dlgRef: MuzikoCardDialog? = null
@@ -3953,10 +3938,11 @@ class PlayerActivity : Activity() {
 
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
+            isFillViewport = true
             addView(card)
         }
         val existing = vipDialog?.takeIf { it.isShowing }
-        if (existing != null) existing.replaceContent(scroll, maxWidthDp = 500)
+        if (existing != null) existing.replaceContent(scroll, maxWidthDp = 500, sheetBgColor = th.card)
         else vipDialog = showCardDialog(scroll, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card) { vipDialog = null }
     }
 
