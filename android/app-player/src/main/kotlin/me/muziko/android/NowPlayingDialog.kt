@@ -324,13 +324,13 @@ class NowPlayingDialog(
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> { dragY0 = ev.rawY; rootView.animate().cancel(); true }
                 android.view.MotionEvent.ACTION_MOVE -> {
-                    val dy = (ev.rawY - dragY0).coerceAtLeast(0f)
-                    if (dy > dp(6)) rootView.translationY = dy
+                    val dy = (ev.rawY - dragY0 - dp(6)).coerceAtLeast(0f)
+                    if (dy > 0f || rootView.translationY > 0f) rootView.translationY = dy
                     true
                 }
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
                     val dy = rootView.translationY
-                    if (dy > dp(56)) dismiss()
+                    if (ev.actionMasked == android.view.MotionEvent.ACTION_UP && dy > dp(56)) dismiss()
                     else if (dy > 0f) rootView.animate().translationY(0f).setDuration(140L).start()
                     true
                 }
