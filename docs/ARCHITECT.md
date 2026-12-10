@@ -120,7 +120,7 @@ flowchart TB
 
 - **声明式配置与统一标识**：`sources.json` 顶层包含 `online`、`podcast`、`radio` 三个模块，每个音源直接使用 `en`（推荐 4 字母大写，如在线 `NTES` / `TXQQ` / `KUGO` / `KUWO` / `MIGU` / `BILI`、播客 `PICK` / `CAST`、电台 `PICK` / `QTFM` / `SOMA` / `LIVE`）作为唯一标识、`name` 用于界面展示，并通过 `ops` / `steps` / `map` / `sign` 声明请求参数、多步编排、字段映射、外部签名、音质回退与 `login` Cookie 规则。
 - **页签顺序驱动全端 Tab**：默认按 `online → podcast → radio` 排列，支持顶层可选 `order` 字段自定义顺序，通过 `/rpc/health` 的有序 `sources` 数组下发；Web 与四端原生 App 固定「曲库」首位、「我的」末位，中间动态模块严格按 `sources` 顺序渲染与显隐。
-- **运行期热重载与组合继承**：启动时优先加载 `<dataDir>/muziko.src`，不存在时回退内嵌 `sources.json`；支持顶层 `include`（原样落盘、启动动态展开）与 `import`（落盘前展开并入）组合内置、本地与远程分片。运行期在任意端「曲库」搜索框输入 `http(s)://` 配置地址、原始 JSON 或裸 Base16384（Raw Deflate + Base16384）压缩串并提交，即由 `POST /rpc/library`（C-ABI `library`）自动识别（URL/JSON 显式命中，裸 Base16384 在搜索结果为空时兜底解码）并原子校验、落盘，返回最新 `health` 刷新全端界面与缓存。
+- **运行期热重载与组合继承**：启动时优先加载 `<dataDir>/muziko.src`，不存在时回退内嵌 `sources.json`；支持顶层 `include`（原样落盘、启动动态展开）与 `import`（落盘前展开并入）组合内置、本地与远程分片。运行期在任意端「曲库」搜索框输入 `http(s)://` / `muziko://` 链接、原始 JSON 或裸 Base16384（Raw Deflate + Base16384）压缩串并提交，即由 `POST /rpc/library`（C-ABI `library`）统一转发至 `ImportTransfer` 自动识别三类数据（URL/JSON/`muziko://` 显式命中，裸 Base16384 在搜索结果为空时兜底解码），返回统一 `transfer` 结果刷新全端状态与缓存。
 - **HTTP 协议扩展插件（`api/`）**：`handler.go` 暴露 `registerRoutePlugin(name, register)`，兼容协议端点（如 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) 音箱 `api/r1.go`，`//go:build !no_r1`）单文件自注册。
 
 ### 2. 如何增减音源与编译裁剪
