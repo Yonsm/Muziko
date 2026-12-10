@@ -1543,7 +1543,7 @@ class PlayerActivity : Activity() {
 
                             podcastSearchMode = false
                             loadedTabs.add("podcast")
-                            if (features.feedIsRemote("podcast", podcastSourceMode) && podcastListFeeds.isEmpty()) {
+                            if (features.feedIsRemote("podcast", podcastSourceMode) && (force || podcastListFeeds.isEmpty())) {
                                 loadPodcastBoard(activePodcastBoardId)
                             } else if (activeTab == "podcast") {
                                 renderActiveTab()
@@ -1572,7 +1572,7 @@ class PlayerActivity : Activity() {
                             radioLoading = false
                             radios = list
                             loadedTabs.add("radio")
-                            if (features.feedIsRemote("radio", radioSourceMode) && radioPublicStations.isEmpty()) {
+                            if (features.feedIsRemote("radio", radioSourceMode) && (force || radioPublicStations.isEmpty())) {
                                 val regionId = features.feedRegionId("radio")
                                 loadRadioBoard(if (regionId.isNotEmpty() && radioSourceMode == regionId) activeRadioBoardId else "")
                             } else if (activeTab == "radio") {
