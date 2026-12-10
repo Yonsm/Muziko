@@ -58,8 +58,12 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, PWSTR, int ncmdshow) {
     return 0;
   }
 
-  CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-  RoInitialize(RO_INIT_SINGLETHREADED);
+  HRESULT hr_com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+  if (FAILED(hr_com) && hr_com != RPC_E_CHANGED_MODE) {
+    if (mutex) CloseHandle(mutex);
+    return 1;
+  }
+  HRESULT hr_ro = RoInitialize(RO_INIT_SINGLETHREADED);
 
   int code = 0;
   {
@@ -70,8 +74,8 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, PWSTR, int ncmdshow) {
     }
   }
 
-  RoUninitialize();
-  CoUninitialize();
+  if (SUCCEEDED(hr_ro)) RoUninitialize();
+  if (SUCCEEDED(hr_com)) CoUninitialize();
   if (mutex) CloseHandle(mutex);
   return code;
 }
