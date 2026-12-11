@@ -20,7 +20,7 @@ GitHub Release 默认产出免 Apple 付费开发者账号的通用安装包，�
 
 ## 构建
 
-通过 `apple/build.sh` 构建（与 GitHub Actions `macos-26` 共用），自动经 `xcrun` 查找 Xcode / SDK，产物输出至 `dist/`：
+通过 `apple/build.sh` 构建（与 GitHub Actions `xcode-27` 共用），自动经 `xcrun` 查找 Xcode / SDK，产物输出至 `dist/`：
 
 ```sh
 bash apple/build.sh macos

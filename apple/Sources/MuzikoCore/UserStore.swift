@@ -11,6 +11,7 @@ public final class UserStore: @unchecked Sendable {
 
     public static let themes = ["auto", "porcelain", "obsidian", "mint-auto", "mint", "forest", "paper"]
     public static let tabs = ["online", "library", "podcast", "radio", "mine"]
+    public static let sortModes = ["", "title", "title_desc", "artist", "artist_desc"]
     public static let speedSteps: [Float] = [1.0, 1.25, 1.5, 2.0]
     public static let builtinPlaylistIDs = ["fav", "podcast", "radio"]
     public static func isBuiltinPlaylist(_ id: String) -> Bool { builtinPlaylistIDs.contains(id) }
@@ -97,6 +98,14 @@ public final class UserStore: @unchecked Sendable {
         }
     }
 
+    public var sort: String {
+        get { locked { let v = root["sort"] as? String ?? ""; return Self.sortModes.contains(v) ? v : "" } }
+        set {
+            let v = Self.sortModes.contains(newValue) ? newValue : ""
+            setKV(["sort": v.isEmpty ? NSNull() : v])
+        }
+    }
+
     public var volume: Float {
         get { locked { Float(min(1, max(0, (root["volume"] as? NSNumber)?.doubleValue ?? 0.85))) } }
         set { setKV(["volume": Double(min(1, max(0, newValue)))]) }
@@ -145,9 +154,13 @@ public final class UserStore: @unchecked Sendable {
         if !kv.isEmpty { setKV(kv) }
     }
 
+    private static func isValidMineTab(_ v: String) -> Bool {
+        ["fav", "localpls", "podcast", "radio", "hist"].contains(v) || v.hasPrefix("cloud:")
+    }
+
     public var mineTab: String {
-        get { locked { let v = root["mine_tab"] as? String ?? ""; return ["fav", "podcast", "radio", "hist"].contains(v) ? v : "fav" } }
-        set { setKV(["mine_tab": ["fav", "podcast", "radio", "hist"].contains(newValue) ? newValue : "fav"]) }
+        get { locked { let v = root["mine_tab"] as? String ?? ""; return Self.isValidMineTab(v) ? v : "fav" } }
+        set { setKV(["mine_tab": Self.isValidMineTab(newValue) ? newValue : "fav"]) }
     }
 
     public var searchHistory: [String] { get { stringList("search_hist") } set { setKV(["search_hist": Array(newValue.prefix(Self.maxSearchHistory))]) } }
@@ -366,16 +379,30 @@ public final class UserStore: @unchecked Sendable {
         list.insert(track, at: 0); history = list
     }
 
-    public func createPlaylist(name: String) -> PlaylistInfo {
-        let trimmed = name
+    public func clearHistory() {
+        if EmbeddedCoreManager.shared.isRunning {
+            _ = try? EmbeddedCoreManager.shared.invoke("store_set", ["history": NSNull()])
+        }
+        lock.withLock { _ = root.removeValue(forKey: "history") }
+        if !EmbeddedCoreManager.shared.isRunning { history = [] }
+    }
+
+    private func hasPlaylistName(_ name: String, excluding id: String = "") -> Bool {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return !n.isEmpty && customPlaylists.contains { $0.id != id && $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == n }
+    }
+
+    public func createPlaylist(name: String) throws -> PlaylistInfo {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalName = trimmed.isEmpty ? tr("未命名歌单", "Untitled Playlist") : trimmed
-        if EmbeddedCoreManager.shared.isRunning,
-           let res = try? EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "create_playlist", "name": finalName]) {
+        if EmbeddedCoreManager.shared.isRunning {
+            let res = try EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "create_playlist", "name": finalName])
             lock.withLock { if let pls = res["playlists"] { root["playlists"] = pls } }
             if let po = res["playlist"] as? [String: Any], let id = po["id"] as? String {
                 return PlaylistInfo(id: id, name: po["name"] as? String ?? finalName, items: [], updatedAt: (po["updatedAt"] as? NSNumber)?.int64Value ?? 0)
             }
         }
+        if hasPlaylistName(finalName) { throw MuzikoAPIError.core(tr("已存在同名歌单", "A playlist with that name already exists")) }
         let pl = PlaylistInfo(id: "pl_\(Int(Date().timeIntervalSince1970))_\(Int.random(in: 100...999))", name: finalName, items: [], updatedAt: Int64(Date().timeIntervalSince1970))
         var list = playlists; list.insert(pl, at: 0); playlists = list
         return pl
@@ -392,17 +419,25 @@ public final class UserStore: @unchecked Sendable {
     }
 
     public func addToPlaylist(playlistID: String, track: TrackItem) {
-        if EmbeddedCoreManager.shared.isRunning,
-           let encoded = encodeTracks([track]).first,
-           let res = try? EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "add_to_playlist", "id": playlistID, "item": encoded]) {
-            lock.withLock { if let pls = res["playlists"] { root["playlists"] = pls } }
-            return
+        addToPlaylist(playlistID: playlistID, tracks: [track])
+    }
+
+    public func addToPlaylist(playlistID: String, tracks: [TrackItem]) {
+        guard !tracks.isEmpty else { return }
+        if EmbeddedCoreManager.shared.isRunning {
+            let encoded = encodeTracks(tracks)
+            if !encoded.isEmpty,
+               let res = try? EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "add_to_playlist", "id": playlistID, "items": encoded]) {
+                lock.withLock { if let pls = res["playlists"] { root["playlists"] = pls } }
+                return
+            }
         }
         var list = playlists
         guard let idx = list.firstIndex(where: { $0.id == playlistID }) else { return }
         let pl = list[idx]
-        let items = [track] + pl.items.filter { $0.key != track.key }
-        list[idx] = PlaylistInfo(id: pl.id, name: pl.name, items: Array(items.prefix(Self.maxPlaylistItems)), updatedAt: Int64(Date().timeIntervalSince1970))
+        var seen = Set<String>()
+        let merged = (tracks + pl.items).filter { seen.insert($0.key).inserted }
+        list[idx] = PlaylistInfo(id: pl.id, name: pl.name, items: Array(merged.prefix(Self.maxPlaylistItems)), updatedAt: Int64(Date().timeIntervalSince1970))
         playlists = list
     }
 
@@ -421,13 +456,14 @@ public final class UserStore: @unchecked Sendable {
 
     public func renamePlaylist(id: String, name: String) throws {
         guard !Self.isBuiltinPlaylist(id) else { return }
-        let trimmed = name
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw MuzikoAPIError.core(tr("歌单名称不能为空", "Playlist name cannot be empty")) }
-        if EmbeddedCoreManager.shared.isRunning,
-           let res = try? EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "rename_playlist", "id": id, "name": trimmed]) {
+        if EmbeddedCoreManager.shared.isRunning {
+            let res = try EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "rename_playlist", "id": id, "name": trimmed])
             lock.withLock { if let pls = res["playlists"] { root["playlists"] = pls } }
             return
         }
+        if hasPlaylistName(trimmed, excluding: id) { throw MuzikoAPIError.core(tr("已存在同名歌单", "A playlist with that name already exists")) }
         var list = playlists
         guard let idx = list.firstIndex(where: { $0.id == id }) else { return }
         let pl = list[idx]
@@ -520,6 +556,24 @@ public final class UserStore: @unchecked Sendable {
         return lock.withLock {
             root = incoming; loaded = true
             return writeFallbackLocked()
+        }
+    }
+
+    public func reloadFromCore() {
+        writeQueue.sync {}
+        if EmbeddedCoreManager.shared.isRunning,
+           let obj = try? EmbeddedCoreManager.shared.invoke("store_get") {
+            lock.withLock {
+                root = obj
+                loaded = true
+                syncedFromCore = true
+            }
+            return
+        }
+        lock.withLock {
+            loaded = false
+            syncedFromCore = false
+            loadLocked()
         }
     }
 

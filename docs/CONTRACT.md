@@ -10,7 +10,7 @@
 | 类别 | 位置 | 内容 | 跨端互通 |
 | --- | --- | --- | --- |
 | **用户存储（`user_store`）** | `<UserConfigDir>/Muziko/muziko.json`（只读成员为 `<token>.muziko.json`） | 歌单与收藏、历史、队列、进度、搜索历史、偏好（不含平台 Cookie）；Go 核心由 `server/store` 维护 | 全端统一扁平 JSON |
-| **会员存储（`vip_store`）** | `<UserConfigDir>/Muziko/muziko.vip`（`0600`） | 各平台会员 Cookie 与昵称/VIP 标识，由 Go 核心独占读写并热刷新在线源 | 服务端主权限管理、全员共享 / 客户端不随 `muziko.json` 导出 |
+| **会员存储（`vip_store`）** | `<UserConfigDir>/Muziko/muziko.vip`（`0600`） | 各平台会员 Cookie 与昵称/VIP 标识，由 Go 核心独占读写并热刷新在线源 | 服务端主权限管理、全员共享；不写入磁盘 `muziko.json`，与用户数据分离独立迁移（仅主权限可用，只读成员返回 `403`） |
 | **音源配置** | `<UserConfigDir>/Muziko/muziko.src`（`0600`，可选） | 覆盖或通过 `include`/`import` 组合内置、本地与远程音源规则，可选 `order` 控制全端页签顺序；支持运行期热重载 | 服务端 / 内置核心生效 |
 | **设备配置（`config_store`）** | `<UserConfigDir>/Muziko/muziko.cfg`（Android 使用 `SharedPreferences`） | 本地曲库目录、窗口尺寸、托盘/菜单栏行为等 | 不同步 |
 | **运行缓存** | 服务端内存 LRU（`--cache`）与 `<dataDir>/muziko.cache`；客户端内存封面缓存 | 搜索、榜单、直链、歌词、封面与曲库增量索引快照 | 内存重启清空；`muziko.cache` 可随时删除重建 |
@@ -33,7 +33,7 @@ Web 端数据存于浏览器 `localStorage`，支持通过 `/rpc/userdata_get` �
 
 | 键 | 类型 | 说明 |
 | --- | --- | --- |
-| `theme` / `tab` / `mine_tab` | string | 主题（`auto/porcelain/obsidian/mint-auto/mint/forest/paper`）、当前页签与「我的」子页 |
+| `theme` / `tab` / `mine_tab` / `sort` | string | 主题（`auto/porcelain/obsidian/mint-auto/mint/forest/paper`）、当前页签、「我的」子页与曲库/歌单排序偏好（`""/title/title_desc/artist/artist_desc`） |
 | `volume` / `play_mode` / `speed_idx` / `quality` / `proxy` | mixed | 音量（`0–1`）、循环模式（`list/single/shuffle/order`）、倍速索引（`0–3`）、音质（`128k/320k/lossless`）、全局服务代理开关（`"1"`） |
 | `playlists` | object[] | **统一收藏与歌单**：内置 `id` 为 `fav`（音乐收藏）、`podcast`（播客频道与分集收藏）、`radio`（电台收藏），以及自定义歌单；每项 `{id, name, updatedAt, items}` |
 | `history` | Track[] | 最近播放（上限 100） |
@@ -47,7 +47,7 @@ Web 端数据存于浏览器 `localStorage`，支持通过 `/rpc/userdata_get` �
 - `Track` 核心字段为 `key`、`kind`（`library/online/podcast/radio`）、`title`、`url`，其余元数据按需填写并省略空值。
 - 同源地址存相对路径（`/lib/...`、`/net/...`），本地曲库封面统一使用 `/pic?file=<urlencoded>`，避免导出文件泄露内网主机地址。
 - 本地曲库校验相对路径禁止 `..` 穿越，但**刻意支持目录与文件软链接**（扫描、播放、封面提取与删除均按软链接语义处理），方便 NAS / 桌面跨目录挂载曲库。
-- 平台会员凭据独立保存在同目录 `muziko.vip`（`0600`），不写入 `muziko.json`，导入/导出个人数据不会泄露 Cookie。多令牌模式下，仅主权限（第 1 个 `-token`）可管理 `muziko.vip`、热更新 `muziko.src`（经 `POST /rpc/library` 自动识别）及修改本地曲库（重扫、下载、删除，只读成员返回 `403`），只读成员共享已解锁播放能力，个人数据按 `<token>.muziko.json` 隔离。
+- 平台会员凭据独立保存在同目录 `muziko.vip`（`0600`），与 `muziko.json`、`muziko.src` 三份文件彻底解耦、互不混写；数据迁移按用户数据（`user`）、平台账号（`vip`）与动态音源（`sources`）三类独立执行，统一支持天书/JSON 文本、局域网三合一双向扫码页（`/t/{token}`，读后消费支持连续传输）、原生端 `muziko://` 一键拉起自动导入，以及经 `POST /rpc/library` 搜索框直粘统一收口导入。多令牌模式下，仅主权限（第 1 个 `-token`）可管理与迁移 `muziko.vip`、热更新与迁移 `muziko.src`（经 `POST /rpc/library`、`POST /rpc/sources` 或 `transfer_*`）及修改本地曲库（重扫、下载、删除，只读成员返回 `403`），只读成员共享已解锁播放能力，个人数据按 `<token>.muziko.json` 隔离。
 - 原生客户端远程服务连接地址单独保存在同目录 `muziko.remote`（`0600`），经 `/rpc/{op}` 透明转发业务调用。
 
 ## 二、命令行参数与模块开关
@@ -110,7 +110,8 @@ Muziko 保持对 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) 客�
 
 | 端点 | 用途 |
 | --- | --- |
-| `GET/POST /rpc/{op}` | 与本机 C-ABI 一致的统一业务 RPC（写操作仅允许 `POST`）：`health`、`library`（含热重载 `sources.json`）、`library_delete`、`rescan`、`search`、`boards`、`board`、`url`（支持可选 `next` 延时 5 秒预取下一首直链）、`lyric`、`pic`、`download`、`download_check`、`radios*`、`podcasts*`、`podcast`、`vip*`、`userdata_get`、`userdata_put`（本机 C-ABI 另提供 `cancel_downloads`） |
+| `GET/POST /rpc/{op}` | 与本机 C-ABI 一致的统一业务 RPC（写操作仅允许 `POST`）：`health`、`about`、`library`（含曲库搜索框直粘三类天书/JSON/URL/`muziko://` 统一迁移）、`library_delete`、`rescan`、`search`、`boards`、`board`、`url`（支持可选 `next` 延时 5 秒预取下一首直链）、`lyric`、`pic`、`download`、`download_check`、`radios*`、`podcasts*`、`podcast`、`sources`、`vip*`、`transfer_*`、`userdata_get`、`userdata_put`（本机 C-ABI 另提供 `cancel_downloads`） |
+| `GET/POST /t/{token}` | 局域网三合一双向数据迁移临时页面（5 分钟有效，读后消费支持连续传输，不暴露永久令牌） |
 | `GET /pic?file=<rel>` | 本地曲库内嵌封面字节提取 |
 | `GET /lib/<rel>` | 本地曲库音频文件流（支持 `Range` 断点续传） |
 | `GET /net/<b64>` / `GET /net/<source>/<rid>` | 电台/播客流代理与在线音乐直链 302 或 `?proxy=1` 同源流式代理 |

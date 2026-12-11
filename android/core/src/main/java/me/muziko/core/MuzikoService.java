@@ -79,7 +79,11 @@ public class MuzikoService extends Service {
         Intent it = new Intent(ctx, MuzikoService.class);
         it.setAction(restart ? ACTION_RESTART : ACTION_START);
         if (Build.VERSION.SDK_INT >= 26) {
-            ctx.startForegroundService(it);
+            try {
+                ctx.startForegroundService(it);
+            } catch (RuntimeException e) {
+                appendLog("WARN: startForegroundService failed: " + e.getMessage());
+            }
         } else {
             ctx.startService(it);
         }
@@ -154,7 +158,21 @@ public class MuzikoService extends Service {
             });
             return START_NOT_STICKY;
         }
-        final boolean restart = ACTION_RESTART.equals(action);
+        // 命令行带参即视为“改配置并重启生效”，省去在界面上逐项输入；
+        // 三个 setter 均忽略 null/空串，无参调用不改动既有配置。
+        boolean configured = false;
+        if (intent != null) {
+            MuzikoConfig.setBindAddr(this, intent.getStringExtra("bind"));
+            MuzikoConfig.setMusicDir(this, intent.getStringExtra("musicDir"));
+            String token = intent.getStringExtra("token");
+            if (token != null) MuzikoConfig.setToken(this, token);
+            if (intent.hasExtra("autoBoot")) {
+                MuzikoConfig.setAutoBootEnabled(this, intent.getBooleanExtra("autoBoot", true));
+            }
+            configured = intent.getExtras() != null && !intent.getExtras().isEmpty();
+            if (configured) appendLog("应用命令行配置并重启核心");
+        }
+        final boolean restart = configured || ACTION_RESTART.equals(action);
         worker.execute(() -> {
             if (restart) {
                 stopCoreLocked();

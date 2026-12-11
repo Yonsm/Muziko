@@ -94,10 +94,13 @@ public class DaemonActivity extends Activity {
         super.onPause();
     }
 
+    @SuppressWarnings("deprecation")
     private void refreshStatus() {
         boolean running = MuzikoService.isRunning();
         btnApply.setText(running ? R.string.daemon_btn_stop : R.string.daemon_btn_start);
-        btnApply.setBackgroundColor(getColor(running ? R.color.daemon_btn_stop : R.color.daemon_btn_start));
+        // Activity.getColor 为 API 23+，R1 等 5.x 设备须走 Resources.getColor
+        btnApply.setBackgroundColor(
+                getResources().getColor(running ? R.color.daemon_btn_stop : R.color.daemon_btn_start));
         tvStatus.setText(running
                 ? getString(R.string.daemon_status_fmt, MuzikoService.getStatusText())
                 : getString(R.string.daemon_status_stopped));

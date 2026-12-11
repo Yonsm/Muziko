@@ -356,3 +356,23 @@ func TestStoreDiskWriteReduction(t *testing.T) {
 	}
 	_ = st.Close()
 }
+
+func TestPlaylistDuplicateName(t *testing.T) {
+	st := New(filepath.Join(t.TempDir(), "muziko.json"))
+	if _, err := st.Mutate("create_playlist", map[string]any{"id": "p1", "name": "MyList"}); err != nil {
+		t.Fatalf("create p1: %v", err)
+	}
+	if _, err := st.Mutate("create_playlist", map[string]any{"name": "mylist"}); err == nil {
+		t.Fatalf("同名（忽略大小写）创建歌单应报错")
+	}
+	if _, err := st.Mutate("create_playlist", map[string]any{"id": "p2", "name": "Other"}); err != nil {
+		t.Fatalf("create p2: %v", err)
+	}
+	if _, err := st.Mutate("rename_playlist", map[string]any{"id": "p2", "name": "MyList"}); err == nil {
+		t.Fatalf("重命名为已有歌单名应报错")
+	}
+	if _, err := st.Mutate("rename_playlist", map[string]any{"id": "p1", "name": "MyList"}); err != nil {
+		t.Fatalf("重命名为自身原名不应报错: %v", err)
+	}
+	_ = st.Close()
+}

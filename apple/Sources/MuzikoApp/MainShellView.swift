@@ -6,17 +6,6 @@ import UniformTypeIdentifiers
 import AppKit
 #elseif os(iOS)
 import UIKit
-
-enum iOSFileImportMode {
-    case audio
-    case backup
-}
-
-private enum iOSPendingAboutAction {
-    case exportBackup
-    case importBackup
-    case importAudio
-}
 #endif
 
 
@@ -45,11 +34,16 @@ struct MainShellView: View {
     @State var mineQuery: String = ""
     @State var mineMode: MineTabMode = .favorites
 
-    @State var playlistDialog: PlaylistDialogMode? = nil
+    @State var showNewPlaylistAlert: Bool = false
+    @State var newPlaylistName: String = ""
+    @State var renamePlaylistTarget: PlaylistInfo? = nil
+    @State var renamePlaylistName: String = ""
+    @State var deletePlaylistTarget: PlaylistInfo? = nil
+    @State var deletingLocalTrack: TrackItem? = nil
+    @State var confirmClearHistory: Bool = false
     @State var addToPlaylistTrack: TrackItem? = nil
     @State var trackInfoTarget: TrackItem? = nil
     @State private var refreshSeq: Int = 0
-    @State var hoveredFeedID: String? = nil
     @State var podcastPresetCat: String = ""
     #if os(macOS)
     @State private var keyMonitor: Any? = nil
@@ -59,13 +53,10 @@ struct MainShellView: View {
     @State private var searchFocusSeq: Int = 0
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @State var fileImportMode: iOSFileImportMode = .audio
     @State var showFileImporter: Bool = false
     @State var isImportingAudio: Bool = false
     @State var audioImportTask: Task<Void, Never>? = nil
-    @State private var showBackupExporter: Bool = false
-    @State private var exportBackupDoc: MuzikoBackupDocument = MuzikoBackupDocument()
-    @State private var pendingAboutAction: iOSPendingAboutAction? = nil
+    @State private var pendingImportAudio: Bool = false
     #endif
 
 
@@ -88,8 +79,8 @@ struct MainShellView: View {
 
     var currentTabPlayableTracks: [TrackItem] {
         switch selectedTab {
-        case .online: return activeOnlineTracks
-        case .library: return state.localTracks
+        case .online: return activeOnlineTracks.filter { $0.kind != "playlist" }
+        case .library: return state.localTracks.filter { $0.kind != "playlist" }
         case .podcast: return []
         case .radio: return filteredRadios
         case .mine: return activeMineTracks
@@ -121,7 +112,6 @@ struct MainShellView: View {
         guard !q.isEmpty else { return list }
         return list.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.album.lowercased().contains(q) }
     }
-    var activePlaylist: PlaylistInfo? { state.minePlaylist(for: mineMode) }
 
     var body: some View {
         Group {
@@ -143,7 +133,9 @@ struct MainShellView: View {
         .tint(pal.accent)
         .onAppear {
             syncMineMode()
-            #if os(macOS)
+            #if os(iOS)
+            state.activeTheme.applySystemAppearance()
+            #elseif os(macOS)
             installKeyMonitor()
             syncMacWindowBackground()
             DispatchQueue.main.async {
@@ -266,44 +258,19 @@ struct MainShellView: View {
         #endif
         .sheet(isPresented: $showAboutSheet, onDismiss: {
             #if os(iOS)
-            guard let action = pendingAboutAction else { return }
-            pendingAboutAction = nil
-            switch action {
-            case .exportBackup:
-                exportBackupForiOS()
-            case .importBackup:
-                fileImportMode = .backup
-                showFileImporter = true
-            case .importAudio:
-                guard !isImportingAudio else { return }
-                fileImportMode = .audio
-                showFileImporter = true
-            }
+            guard pendingImportAudio else { return }
+            pendingImportAudio = false
+            guard !isImportingAudio else { return }
+            showFileImporter = true
             #endif
         }) {
             SettingsView(
                 onClose: { showAboutSheet = false },
-                onExportData: {
-                    #if os(macOS)
-                    exportBackupToPanel()
-                    #else
-                    pendingAboutAction = .exportBackup
-                    showAboutSheet = false
-                    #endif
-                },
-                onImportData: {
-                    #if os(macOS)
-                    importBackupFromPanel()
-                    #else
-                    pendingAboutAction = .importBackup
-                    showAboutSheet = false
-                    #endif
-                },
                 onPickMusicFolder: {
                     #if os(macOS)
                     pickMusicFolder()
                     #else
-                    pendingAboutAction = .importAudio
+                    pendingImportAudio = true
                     showAboutSheet = false
                     #endif
                 }
@@ -312,23 +279,46 @@ struct MainShellView: View {
                 .environmentObject(player)
         }
         .sheet(isPresented: $showVIPSheet) {
-            AppleVIPSheet(onClose: { showVIPSheet = false })
-                .environmentObject(state)
-                .environmentObject(player)
+            AppleVIPSheet(onClose: { showVIPSheet = false }).environmentObject(state)
         }
-        .sheet(item: $playlistDialog) { mode in
-            PlaylistDialogSheet(
-                mode: mode,
-                onClose: { playlistDialog = nil },
-                onCreated: { created in mineMode = .playlist(created.id) },
-                onDeleted: {
-                    if case .delete(let pl) = mode, mineMode == .playlist(pl.id) {
-                        mineMode = .favorites
-                        state.setMineTab("fav")
-                    }
+        .alert(tr("新建歌单", "New Playlist"), isPresented: $showNewPlaylistAlert) {
+            TextField(tr("歌单名称", "Playlist name"), text: $newPlaylistName)
+            Button(tr("取消", "Cancel"), role: .cancel) {}
+            Button(tr("创建", "Create")) {
+                let name = newPlaylistName
+                Task { if await state.createPlaylist(name: name) != nil { mineMode = .localPlaylists; state.setMineTab("localpls") } }
+            }
+        }
+        .alert(tr("重命名歌单", "Rename Playlist"), isPresented: Binding(get: { renamePlaylistTarget != nil }, set: { if !$0 { renamePlaylistTarget = nil } }), presenting: renamePlaylistTarget) { pl in
+            TextField(tr("新歌单名称", "New playlist name"), text: $renamePlaylistName)
+            Button(tr("取消", "Cancel"), role: .cancel) {}
+            Button(tr("保存", "Save")) {
+                let next = renamePlaylistName
+                if !next.isEmpty && next != pl.name { Task { await state.renamePlaylist(id: pl.id, name: next) } }
+            }
+        }
+        .alert(tr("删除歌单", "Delete Playlist"), isPresented: Binding(get: { deletePlaylistTarget != nil }, set: { if !$0 { deletePlaylistTarget = nil } }), presenting: deletePlaylistTarget) { pl in
+            Button(tr("取消", "Cancel"), role: .cancel) {}
+            Button(tr("删除", "Delete"), role: .destructive) {
+                Task {
+                    await state.deletePlaylist(pl)
+                    if state.playlists.isEmpty && mineMode == .localPlaylists { mineMode = .favorites; state.setMineTab("fav") }
                 }
-            )
-            .environmentObject(state)
+            }
+        } message: { pl in
+            Text(tr("确定删除歌单「\(pl.name)」？此操作不可撤销。", "Delete playlist \"\(pl.name)\"? This cannot be undone."))
+        }
+        .alert(tr("删除曲目", "Delete Track"), isPresented: Binding(get: { deletingLocalTrack != nil }, set: { if !$0 { deletingLocalTrack = nil } }), presenting: deletingLocalTrack) { track in
+            Button(tr("取消", "Cancel"), role: .cancel) {}
+            Button(tr("删除", "Delete"), role: .destructive) { Task { await state.deleteLocalTrack(track) } }
+        } message: { track in
+            Text(tr("确定永久删除「\(track.title)」？此操作不可撤销。", "Permanently delete \"\(track.title)\"? This cannot be undone."))
+        }
+        .alert(tr("清空最近播放", "Clear History"), isPresented: $confirmClearHistory) {
+            Button(tr("取消", "Cancel"), role: .cancel) {}
+            Button(tr("清空", "Clear"), role: .destructive) { Task { await state.clearHistory() } }
+        } message: {
+            Text(tr("确定清空最近播放记录？此操作不可撤销。", "Clear play history? This cannot be undone."))
         }
         .sheet(item: $addToPlaylistTrack) { track in
             AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
@@ -352,72 +342,36 @@ struct MainShellView: View {
         #if os(iOS)
         .fileImporter(
             isPresented: $showFileImporter,
-            allowedContentTypes: fileImportMode == .audio ? iOSAudioImportService.allowedContentTypes : [.json],
-            allowsMultipleSelection: fileImportMode == .audio
-        ) { result in
-            switch fileImportMode {
-            case .audio:
-                switch result {
-                case .success(let urls):
-                    guard !urls.isEmpty else { return }
-                    let targetDir = EmbeddedCoreManager.shared.currentMusicDir.isEmpty
-                        ? EmbeddedCoreManager.defaultMusicDir()
-                        : EmbeddedCoreManager.shared.currentMusicDir
-                    selectedTab = .library
-                    isImportingAudio = true
-                    audioImportTask?.cancel()
-                    audioImportTask = Task {
-                        let summary = await iOSAudioImportService.importAudioFiles(urls, into: targetDir)
-                        await MainActor.run {
-                            isImportingAudio = false
-                            audioImportTask = nil
-                        }
-                        if summary.importedCount > 0 {
-                            await state.rescanLocal()
-                        }
-                        await MainActor.run {
-                            state.showToast(summary.toastMessage)
-                        }
-                    }
-                case .failure(let err):
-                    let nsErr = err as NSError
-                    if !(nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError) {
-                        state.showToast(tr("选择音频失败：\(err.localizedDescription)", "Failed to pick audio: \(err.localizedDescription)"), isError: true)
-                    }
-                }
-            case .backup:
-                switch result {
-                case .success(let urls):
-                    guard let url = urls.first else { return }
-                    Task {
-                        let scoped = url.startAccessingSecurityScopedResource()
-                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                        do {
-                            let data = try Data(contentsOf: url)
-                            await state.importBackupData(data)
-                        } catch {
-                            state.showToast(tr("读取备份失败：\(error.localizedDescription)", "Failed to read backup: \(error.localizedDescription)"), isError: true)
-                        }
-                    }
-                case .failure(let err):
-                    let nsErr = err as NSError
-                    if !(nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError) {
-                        state.showToast(tr("选择文件失败：\(err.localizedDescription)", "Failed to pick file: \(err.localizedDescription)"), isError: true)
-                    }
-                }
-            }
-        }
-        .fileExporter(
-            isPresented: $showBackupExporter,
-            document: exportBackupDoc,
-            contentType: .json,
-            defaultFilename: "muziko"
+            allowedContentTypes: iOSAudioImportService.allowedContentTypes,
+            allowsMultipleSelection: true
         ) { result in
             switch result {
-            case .success:
-                state.showToast(tr("已导出 muziko.json", "Exported muziko.json"))
+            case .success(let urls):
+                guard !urls.isEmpty else { return }
+                let targetDir = EmbeddedCoreManager.shared.currentMusicDir.isEmpty
+                    ? EmbeddedCoreManager.defaultMusicDir()
+                    : EmbeddedCoreManager.shared.currentMusicDir
+                selectedTab = .library
+                isImportingAudio = true
+                audioImportTask?.cancel()
+                audioImportTask = Task {
+                    let summary = await iOSAudioImportService.importAudioFiles(urls, into: targetDir)
+                    await MainActor.run {
+                        isImportingAudio = false
+                        audioImportTask = nil
+                    }
+                    if summary.importedCount > 0 {
+                        await state.rescanLocal()
+                    }
+                    await MainActor.run {
+                        state.showToast(summary.toastMessage)
+                    }
+                }
             case .failure(let err):
-                state.showToast(tr("导出失败：\(err.localizedDescription)", "Export failed: \(err.localizedDescription)"), isError: true)
+                let nsErr = err as NSError
+                if !(nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError) {
+                    state.showToast(tr("选择音频失败：\(err.localizedDescription)", "Failed to pick audio: \(err.localizedDescription)"), isError: true)
+                }
             }
         }
         #endif
@@ -440,9 +394,9 @@ struct MainShellView: View {
                                     .stroke(pal.line, lineWidth: 1)
                             )
                             .shadow(color: pal.shadowColor, radius: 6, y: 2)
-                        MuzikoBrandGlyph(color: pal.accent, size: 26)
+                        MuzikoBrandGlyph(color: pal.accent, size: muzikoNavSide == 40 ? 26 : 24)
                     }
-                    .frame(width: 38, height: 38)
+                    .frame(width: muzikoNavSide, height: muzikoNavSide)
 
                     Text(tr("众乐乐", "Muziko"))
                         .font(.system(size: 20, weight: .bold))
@@ -466,11 +420,10 @@ struct MainShellView: View {
 
             Spacer(minLength: winW <= 430 ? 6 : 12)
 
-            headerActions(winW: winW)
-                .fixedSize(horizontal: true, vertical: false)
+            MuzikoMenuButton(pal: pal) { headerMenuItems() }
         }
         .animation(.easeInOut(duration: 0.18), value: showTagline)
-        .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
+        .frame(maxWidth: .infinity, minHeight: muzikoNavSide, maxHeight: muzikoNavSide)
         .background {
             #if os(macOS)
             MacOSTitlebarDragZoomView()
@@ -566,58 +519,123 @@ struct MainShellView: View {
 
 
 
-    @ViewBuilder
-    private func headerActions(winW: CGFloat) -> some View {
-        let iconOnly = winW < 560
-        HStack(spacing: iconOnly ? 6 : 8) {
+    private func headerMenuItems() -> [MuzikoContextItem] {
+        var items: [MuzikoContextItem] = []
+        let playable: [TrackItem] = {
             switch selectedTab {
-            case .online:
-                if state.features.canWriteLibrary && activeOnlineTracks.contains(where: \.isDownloadable) {
-                    softActionButton(tr("下载", "Download"), leadingSymbol: "arrow.down.to.line", iconOnly: iconOnly) {
-                        state.enqueueDownloads(activeOnlineTracks)
-                    }
-                }
-                if !state.features.vipSourceMetas.isEmpty {
-                    let loggedCount = state.vips.filter(\.isUsable).count
-                    softActionButton(tr("会员", "VIP"), tinted: loggedCount > 0, leadingSymbol: "crown", iconOnly: iconOnly) {
-                        showVIPSheet = true
-                    }
-                    .help(loggedCount > 0 ? tr("会员已登录 \(loggedCount)", "VIP signed in (\(loggedCount))") : tr("会员与音质", "VIP & Audio Quality"))
-                }
-            case .library:
-                EmptyView()
-
-            case .podcast:
-                EmptyView()
-
-            case .radio:
-                EmptyView()
-
+            case .online: return activeOnlineTracks
+            case .library: return state.localTracks
             case .mine:
-                if state.features.canWriteLibrary && mineMode != .podcast && mineMode != .radio && activeMineTracks.contains(where: \.isDownloadable) {
-                    softActionButton(tr("下载", "Download"), leadingSymbol: "arrow.down.to.line", iconOnly: iconOnly) {
-                        state.enqueueDownloads(activeMineTracks)
-                    }
+                switch mineMode {
+                case .favorites: return activeMineTracks
+                case .history: return activeMineTracks
+                case .podcast:
+                    guard state.podcastSubs.isEmpty else { return [] }
+                    let q = mineQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    return state.sorted(q.isEmpty ? state.podcastFavEpisodes : state.podcastFavEpisodes.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.album.lowercased().contains(q) })
+                default: return []
                 }
-                if let pl = activePlaylist {
-                    let plLabel = MuzikoBtnLabel(tr("歌单", "Playlist"), pal: pal, variant: .secondary, size: .md, icon: "playlist.add", iconOnly: iconOnly)
-                    #if os(macOS)
-                    ShellDropdownButton(items: playlistMenuItems(for: pl).map(ShellDropdownItem.init), pal: pal) { plLabel }
-                    #else
-                    Menu { MuzikoContextMenuBody(items: playlistMenuItems(for: pl)) } label: { plLabel }
-                        .buttonStyle(.muzikoPlain)
-                    #endif
-                } else {
-                    softActionButton(tr("歌单", "Playlist"), leadingSymbol: "playlist.add", iconOnly: iconOnly) {
-                        playlistDialog = .create
-                    }
-                }
-                softActionButton(tr("设置", "Settings"), leadingSymbol: "gearshape", iconOnly: iconOnly) {
-                    showAboutSheet = true
-                }
+            case .podcast, .radio: return []
             }
+        }().filter { $0.kind != "playlist" && $0.kind != "podcast_feed" && $0.kind != "radio" }
+
+        var isCloud = false; if selectedTab == .mine, case .cloudPlaylists = mineMode { isCloud = true }
+        let curDir = state.selectedLocalDir.isEmpty ? "*" : state.selectedLocalDir
+        let hasAllLib = selectedTab == .library && curDir == "*" && state.localTotal > 0
+        if !playable.isEmpty || hasAllLib {
+            items.append(MuzikoContextItem(title: tr("播放全部", "Play"), symbol: "play.square.stack") {
+                if playable.isEmpty && hasAllLib {
+                    playOnlinePlaylist(TrackItem(key: "_libdir:*", kind: "playlist", title: tr("曲库", "Library"), source: "_libdir", rid: "*", url: ""), openQueue: false)
+                } else if selectedTab == .mine && mineMode == .history {
+                    let first = playable[0]
+                    let list = first.kind == "podcast" ? [first] : playable.filter { $0.kind != "podcast" }
+                    state.playTracks(list, startIndex: 0)
+                } else {
+                    state.playTracks(playable, startIndex: 0)
+                }
+            })
+        } else if selectedTab == .podcast, visiblePodcastFeeds.count > 1 {
+            items.append(MuzikoContextItem(title: tr("随机播放", "Shuffle"), symbol: "shuffle") {
+                if let f = visiblePodcastFeeds.randomElement() { playPodcastFeed(f, openQueue: false) }
+            })
+        } else if selectedTab == .radio, filteredRadios.count > 1 {
+            items.append(MuzikoContextItem(title: tr("随机播放", "Shuffle"), symbol: "shuffle") {
+                if let r = filteredRadios.randomElement() { state.playTracks([r], startIndex: 0) }
+            })
         }
-        .animation(.easeInOut(duration: 0.18), value: iconOnly)
+
+        let dlTracks: [TrackItem] = {
+            if selectedTab == .online { return activeOnlineTracks }
+            if selectedTab == .mine && (mineMode == .favorites || mineMode == .history || mineMode == .podcast) {
+                return mineMode == .podcast ? state.podcastFavEpisodes : activeMineTracks
+            }
+            return []
+        }()
+        if state.features.canWriteLibrary && dlTracks.contains(where: \.isDownloadable) {
+            items.append(MuzikoContextItem(title: tr("下载全部", "Download"), symbol: "arrow.down.to.line") {
+                let dir: String
+                if selectedTab == .online {
+                    dir = (!state.onlineSearchMode && state.activeBoard != nil) ? tr("榜单", "Charts") + "/" + (state.activeBoard?.name ?? "") : ""
+                } else {
+                    dir = mineMode == .favorites ? tr("歌单", "Playlists") + "/" + tr("音乐收藏", "Favorites") : ""
+                }
+                state.enqueueDownloads(dlTracks, dir: dir)
+            })
+        }
+
+        if selectedTab != .mine || isCloud {
+            items.append(MuzikoContextItem(title: tr("刷新列表", "Refresh"), symbol: "repeat") { refreshCurrentTab() })
+        }
+        #if os(macOS)
+        if selectedTab == .library && !state.features.isRemote {
+            items.append(MuzikoContextItem(title: tr("打开目录", "Folder"), symbol: "folder") {
+                let root = state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir
+                let cur = state.selectedLocalDir
+                let path = (cur.isEmpty || cur == ".") ? root : (root as NSString).appendingPathComponent(cur)
+                NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            })
+        }
+        #endif
+        if selectedTab == .mine, mineMode == .localPlaylists {
+            items.append(MuzikoContextItem(title: tr("新建歌单", "Create"), symbol: "text.badge.plus") {
+                newPlaylistName = ""; showNewPlaylistAlert = true
+            })
+        }
+
+        if selectedTab == .library || selectedTab == .mine {
+            items.append(MuzikoContextItem(title: state.sortModeLabel, symbol: "arrow.up.arrow.down") {
+                state.cycleSortMode()
+            })
+        }
+
+        if selectedTab == .mine, mineMode == .history, !state.history.isEmpty {
+            if !items.isEmpty { items.append(.divider()) }
+            items.append(MuzikoContextItem(title: tr("清空历史", "Clear"), symbol: "trash", isDestructive: true) {
+                confirmClearHistory = true
+            })
+        }
+
+        let pushItems: [MuzikoContextItem]
+        if selectedTab == .library && (!playable.isEmpty || hasAllLib) && !AppState.isPodcastDir(curDir) {
+            pushItems = pushMenuItems(dir: curDir)
+        } else if selectedTab == .mine && mineMode == .favorites && state.favorites.contains(where: { $0.kind != "radio" && $0.kind != "podcast" }) {
+            pushItems = pushMenuItems(name: tr("音乐收藏", "Favorites"), items: state.favorites)
+        } else {
+            pushItems = []
+        }
+        if !pushItems.isEmpty {
+            if !items.isEmpty { items.append(.divider()) }
+            items.append(contentsOf: pushItems)
+        }
+
+        items.append(.divider())
+        if !state.features.vipSourceMetas.isEmpty {
+            items.append(MuzikoContextItem(title: tr("平台账号", "Accounts"), symbol: "person") { showVIPSheet = true })
+        }
+        items.append(MuzikoContextItem(title: tr("偏好设置", "Settings"), symbol: "gearshape") {
+            showAboutSheet = true
+        })
+        return items
     }
 
     #if os(macOS)
@@ -630,7 +648,7 @@ struct MainShellView: View {
     }
 
     private var hasBlockingModal: Bool {
-        NSApp.keyWindow?.sheetParent != nil || showAboutSheet || showVIPSheet || playlistDialog != nil || addToPlaylistTrack != nil || trackInfoTarget != nil
+        NSApp.keyWindow?.sheetParent != nil || showAboutSheet || showVIPSheet || showNewPlaylistAlert || renamePlaylistTarget != nil || deletePlaylistTarget != nil || deletingLocalTrack != nil || confirmClearHistory || addToPlaylistTrack != nil || trackInfoTarget != nil
     }
 
     private func installKeyMonitor() {
@@ -717,7 +735,7 @@ struct MainShellView: View {
         case .library:
             let qSnap = localQueryInput
             if state.localQuery != qSnap { state.localQuery = qSnap }
-            await state.rescanLocal()
+            if state.features.canWriteLibrary { await state.rescanLocal() } else { _ = await state.loadLocalPage(reset: true) }
 
         case .online:
             let inSearch = state.onlineSearchMode
@@ -752,14 +770,15 @@ struct MainShellView: View {
             }
 
         case .mine:
-            await state.ensureTabLoaded("mine", force: true)
+            if case .cloudPlaylists(let src) = mineMode {
+                state.cloudPlaylists.removeValue(forKey: src)
+                await state.loadCloudPlaylists(source: src, refresh: true)
+            } else {
+                await state.ensureTabLoaded("mine", force: true)
+            }
         }
     }
 
-    private func softActionButton(_ title: String, active: Bool = false, tinted: Bool = false, leadingSymbol: String? = nil, disabled: Bool = false, iconOnly: Bool = false, action: @escaping () -> Void) -> some View {
-        MuzikoBtn(title, pal: pal, variant: .secondary, size: .md, icon: leadingSymbol, iconOnly: iconOnly, active: active, tinted: tinted, action: action)
-            .disabled(disabled)
-    }
 
     struct DropOption: Identifiable {
         let id: String
@@ -791,7 +810,7 @@ struct MainShellView: View {
                 Text(title).font(.system(size: 14.5, weight: .medium)).foregroundStyle(pal.text).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(pal.text3)
             }
-            .padding(.horizontal, 14).frame(height: 44)
+            .padding(.horizontal, 14).frame(height: muzikoSearchH)
             .background(pal.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
             .shadow(color: pal.shadowColor, radius: 8, y: 2)
@@ -808,7 +827,7 @@ struct MainShellView: View {
                     Text(title).lineLimit(1).fixedSize(horizontal: true, vertical: false)
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                 }
-                .padding(.leading, 12).padding(.trailing, 10).frame(height: 34)
+                .padding(.leading, 12).padding(.trailing, 10).frame(height: muzikoSearchH - 10)
                 .font(.system(size: 14.5, weight: .medium))
                 .foregroundStyle(lit ? pal.chipActiveFg : pal.text2)
                 .background(lit ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -817,12 +836,12 @@ struct MainShellView: View {
         } else {
             HStack(spacing: 0) {
                 Button(action: onActivate) {
-                    Text(title).lineLimit(1).fixedSize(horizontal: true, vertical: false).padding(.leading, 12).padding(.trailing, 3).frame(height: 34).contentShape(Rectangle())
+                    Text(title).lineLimit(1).fixedSize(horizontal: true, vertical: false).padding(.leading, 12).padding(.trailing, 3).frame(height: muzikoSearchH - 10).contentShape(Rectangle())
                 }
                 .buttonStyle(.muzikoPlain)
                 styledDropMenu(options, yGap: 11) {
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                        .padding(.leading, 3).padding(.trailing, 10).frame(height: 34).contentShape(Rectangle())
+                        .padding(.leading, 3).padding(.trailing, 10).frame(height: muzikoSearchH - 10).contentShape(Rectangle())
                 }
             }
             .font(.system(size: 14.5, weight: .medium))
@@ -1040,24 +1059,31 @@ struct MainShellView: View {
         tracks: [TrackItem],
         colCount: Int,
         isCompact: Bool = false,
-        badge: @escaping (TrackItem) -> String,
-        onPlay: @escaping (Int) -> Void,
+        badge: @escaping (TrackItem) -> String = { _ in "" },
+        onPlay: @escaping (Int) -> Void = { _ in },
         onRemoveFromPlaylist: ((TrackItem) -> Void)? = nil,
         onAppearIndex: ((Int) -> Void)? = nil
     ) -> some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
         return LazyVGrid(columns: columns, spacing: 4) {
             ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, item in
-                WebStyleTrackRow(
-                    pal: pal,
-                    track: item,
-                    badgeText: badge(item),
-                    onPlay: { onPlay(idx) },
-                    onRemoveFromPlaylist: onRemoveFromPlaylist.map { fn in { fn(item) } },
-                    onAddToPlaylist: { addToPlaylistTrack = item },
-                    onShowTrackInfo: { trackInfoTarget = item },
-                    isCompact: isCompact
-                )
+                Group {
+                    if item.kind == "playlist" {
+                        onlinePlaylistRow(pl: item, onOpen: { playOnlinePlaylist(item, openQueue: true) }, onPlayNow: { playOnlinePlaylist(item, openQueue: false) })
+                    } else {
+                        WebStyleTrackRow(
+                            pal: pal,
+                            track: item,
+                            badgeText: badge(item),
+                            onPlay: { onPlay(idx) },
+                            onRemoveFromPlaylist: onRemoveFromPlaylist.map { fn in { fn(item) } },
+                            onDeleteLocal: (state.features.canWriteLibrary && item.kind == "library" && !item.localFile.isEmpty) ? { deletingLocalTrack = item } : nil,
+                            onAddToPlaylist: { addToPlaylistTrack = item },
+                            onShowTrackInfo: { trackInfoTarget = item },
+                            isCompact: isCompact
+                        )
+                    }
+                }
                 .onAppear { onAppearIndex?(idx) }
             }
         }
@@ -1086,53 +1112,6 @@ struct MainShellView: View {
         }
         localQueryInput = ""
         Task { await state.updateLocalMusicDir(target) }
-    }
-
-    func exportBackupToPanel() {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "muziko.json"
-        panel.allowedContentTypes = [.json]
-        if panel.runModal() == .OK, let url = panel.url {
-            Task {
-                do {
-                    let data = try await state.exportBackupData()
-                    try data.write(to: url, options: .atomic)
-                    state.showToast(tr("已导出 muziko.json", "Exported muziko.json"))
-                } catch {
-                    state.showToast(tr("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)"), isError: true)
-                }
-            }
-        }
-    }
-
-    func importBackupFromPanel() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.json]
-        if panel.runModal() == .OK, let url = panel.url {
-            Task {
-                do {
-                    let data = try Data(contentsOf: url)
-                    await state.importBackupData(data)
-                } catch {
-                    state.showToast(tr("读取备份失败：\(error.localizedDescription)", "Failed to read backup: \(error.localizedDescription)"), isError: true)
-                }
-            }
-        }
-    }
-    #else
-    func exportBackupForiOS() {
-        Task {
-            do {
-                let data = try await state.exportBackupData()
-                exportBackupDoc = MuzikoBackupDocument(data: data)
-                showBackupExporter = true
-            } catch {
-                state.showToast(tr("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)"), isError: true)
-            }
-        }
     }
     #endif
 }

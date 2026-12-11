@@ -1,11 +1,20 @@
-#if os(macOS) || os(iOS)
-import SwiftUI
-import MuzikoCore
 #if os(macOS)
 import AppKit
 #elseif os(iOS)
 import UIKit
 #endif
+
+func copyToClipboard(_ text: String) {
+    #if os(macOS)
+    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+    #elseif os(iOS)
+    UIPasteboard.general.string = text
+    #endif
+}
+
+#if os(macOS) || os(iOS)
+import SwiftUI
+import MuzikoCore
 
 extension MainShellView {
     // MARK: - Panel 1: 发现 (Discover)
@@ -29,7 +38,7 @@ extension MainShellView {
                 .font(.system(size: 14.5, weight: .medium))
                 .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
                 .padding(.horizontal, 12)
-                .frame(height: 34)
+                .frame(height: muzikoSearchH - 10)
                 .background(active ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -39,7 +48,7 @@ extension MainShellView {
     func segBar<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: 3) { content() }
             .padding(4)
-            .frame(height: 44)
+            .frame(height: muzikoSearchH)
             .background(pal.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
             .shadow(color: pal.shadowColor, radius: 8, y: 2)
@@ -83,12 +92,18 @@ extension MainShellView {
                 }
             } search: {
                 webSearchField(
-                    placeholder: tr("歌曲或歌手", "Song or artist"),
+                    placeholder: tr("歌曲、歌手或链接", "Song, artist, or link"),
                     text: $onlineQuery,
                     history: state.searchHistory,
                     maxPopoverHeight: popMaxH,
                     onSubmit: { Task { await state.searchOnline(query: onlineQuery) } },
-                    onClear: { onlineQuery = ""; state.onlineSearchMode = false },
+                    onClear: {
+                        onlineQuery = ""
+                        state.onlineSearchMode = false
+                        if state.isPlaylistBoardActive && !state.boardQuery.isEmpty, let b = state.activeBoard {
+                            Task { await state.loadBoard(b.id, query: "") }
+                        }
+                    },
                     onSelectHistory: { kw in onlineQuery = kw; Task { await state.searchOnline(query: kw) } },
                     onClearHistory: { state.clearSearchHistory() }
                 )
@@ -97,11 +112,15 @@ extension MainShellView {
 
             boardTabsBar
 
-            listSurface(isLoading: state.onlineLoading || (state.isLoading && !state.isConnected), hasContent: !activeOnlineTracks.isEmpty, colCount: colCount) {
-                if let err = state.onlineError, activeOnlineTracks.isEmpty {
+            let hasOnlineContent = !activeOnlineTracks.isEmpty
+            listSurface(isLoading: state.onlineLoading || (state.isLoading && !state.isConnected), hasContent: hasOnlineContent, colCount: colCount) {
+                if let err = state.onlineError, !hasOnlineContent {
                     errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
                 } else if activeOnlineTracks.isEmpty {
-                    emptySurfaceText(state.onlineSearchMode ? tr("未找到匹配结果", "No matching results") : tr("选择榜单或输入歌名搜索", "Pick a chart or search songs"))
+                    let emptyMsg = state.onlineSearchMode ? tr("未找到匹配结果", "No matching results")
+                        : state.isPlaylistBoardActive ? (state.boardQuery.isEmpty ? tr("暂无推荐歌单", "No playlists available") : tr("未找到匹配的歌单", "No matching playlists"))
+                        : tr("选择榜单或输入歌名搜索", "Pick a chart or search songs")
+                    emptySurfaceText(emptyMsg)
                 } else {
                     responsiveTrackGrid(
                         tracks: activeOnlineTracks,
@@ -202,30 +221,38 @@ extension MainShellView {
             }
             #endif
 
-            let hasDirs = !state.localDirs.isEmpty || (!state.localDirsLoaded && state.lastHasLocalDirs)
-            browseTopBar(hasLeft: hasDirs) {
-                let opts: [DropOption] = [DropOption(id: "", title: tr("全部 (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))", "All (\(state.localTotal > 0 ? state.localTotal : state.localTracks.count))"), active: state.selectedLocalDir.isEmpty) { Task { await state.loadLocalPage(reset: true, dir: "") } }]
-                    + [.divider("__dirs__")] + state.localDirs.map { dir in
-                        let label = state.localDirCounts[dir].map { "\(dir) (\($0))" } ?? dir
-                        return DropOption(id: dir, title: label, active: state.selectedLocalDir == dir) { Task { await state.loadLocalPage(reset: true, dir: dir) } }
+            webSearchField(
+                placeholder: tr("歌曲、歌手或天书", "Song, artist, or Tianshu"),
+                text: $localQueryInput,
+                maxPopoverHeight: popMaxH,
+                onSubmit: {
+                    dismissKeyboard()
+                    Task { if let tab = await state.loadLocalPage(reset: true, query: localQueryInput) { localQueryInput = ""; if let t = MuzikoTab(rawValue: tab) { selectedTab = t } } }
+                },
+                onClear: {
+                    localQueryInput = ""
+                    Task { await state.loadLocalPage(reset: true, query: "") }
+                }
+            )
+
+            if !state.localDirs.isEmpty {
+                let allTotal = state.localDirCounts[""] ?? state.localTotal
+                ShellHScrollChips(pal: pal) {
+                    webChip(tr("全部 (\(allTotal))", "All (\(allTotal))"), active: state.selectedLocalDir.isEmpty) {
+                        if !state.selectedLocalDir.isEmpty { Task { await state.loadLocalPage(reset: true, dir: "") } }
                     }
-                dropMenuButton(state.selectedLocalDir.isEmpty ? tr("全部", "All") : state.selectedLocalDir, options: opts)
-                    .disabled(state.localDirs.isEmpty)
-            } search: {
-                webSearchField(
-                    placeholder: tr("歌曲、歌手或音源", "Song, artist, or source"),
-                    text: $localQueryInput,
-                    maxPopoverHeight: popMaxH,
-                    onSubmit: {
-                        dismissKeyboard()
-                        Task { if let tab = await state.loadLocalPage(reset: true, query: localQueryInput) { localQueryInput = ""; if let t = MuzikoTab(rawValue: tab) { selectedTab = t } } }
-                    },
-                    onClear: {
-                        localQueryInput = ""
-                        Task { await state.loadLocalPage(reset: true, query: "") }
+                    ForEach(state.localDirs, id: \.self) { dir in
+                        let name = dir == "." ? MuzikoTab.library.title : dir
+                        let label = state.localDirCounts[dir].map { "\(name) (\($0))" } ?? name
+                        webChip(label, active: state.selectedLocalDir == dir) {
+                            if state.selectedLocalDir != dir { Task { await state.loadLocalPage(reset: true, dir: dir) } }
+                        }
                     }
-                )
+                }
             }
+
+            let subDirItems = state.localTracks.filter { $0.kind == "playlist" }
+            let playableTracks = state.localTracks.filter { $0.kind != "playlist" }
 
             listSurface(isLoading: (state.localScanning || state.isLoading) && state.localTracks.isEmpty, hasContent: !state.localTracks.isEmpty, colCount: colCount) {
                 if let err = state.localError {
@@ -241,7 +268,6 @@ extension MainShellView {
                             #else
                             if !isImportingAudio {
                                 MuzikoBtn(tr("导入音频", "Import Audio"), pal: pal, variant: .primary, size: .md) {
-                                    fileImportMode = .audio
                                     showFileImporter = true
                                 }
                             }
@@ -253,18 +279,25 @@ extension MainShellView {
                         emptySurfaceText(state.features.isRemote ? tr("远程曲库暂无音频", "No tracks in remote library") : tr("没有匹配的曲目", "No matching tracks"))
                     }
                 } else {
-                    responsiveTrackGrid(
-                        tracks: state.localTracks,
-                        colCount: colCount,
-                        isCompact: isCompact,
-                        badge: { _ in "" },
-                        onPlay: { idx in state.playTracks(state.localTracks, startIndex: idx) },
-                        onAppearIndex: { idx in
-                            if idx >= state.localTracks.count - 15 && state.localTracks.count < state.localTotal {
-                                Task { await state.loadLocalPage(reset: false) }
-                            }
+                    VStack(alignment: .leading, spacing: 6) {
+                        if !subDirItems.isEmpty {
+                            responsiveTrackGrid(tracks: subDirItems, colCount: colCount, isCompact: isCompact)
                         }
-                    )
+                        if !playableTracks.isEmpty {
+                            responsiveTrackGrid(
+                                tracks: playableTracks,
+                                colCount: colCount,
+                                isCompact: isCompact,
+                                badge: { _ in "" },
+                                onPlay: { idx in state.playTracks(playableTracks, startIndex: idx) },
+                                onAppearIndex: { idx in
+                                    if idx >= playableTracks.count - 15 && state.localTracks.count < state.localTotal {
+                                        Task { await state.loadLocalPage(reset: false) }
+                                    }
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -339,7 +372,7 @@ extension MainShellView {
                 podcastSourceSegment
             } search: {
                 webSearchField(
-                    placeholder: tr("播客或网址", "Podcast or URL"),
+                    placeholder: tr("播客或链接", "Podcast or link"),
                     text: $podcastQuery,
                     history: state.podcastHistory,
                     maxPopoverHeight: popMaxH,
@@ -410,80 +443,23 @@ extension MainShellView {
     }
 
     func podcastFeedRow(feed: PodcastFeed, badge: String = "", onOpen: @escaping () -> Void, onPlayLatest: @escaping () -> Void) -> some View {
-        let isPlaying = player.currentTrack?.kind == "podcast" && !feed.url.isEmpty && player.currentTrack?.feedUrl == feed.url
-        let isLoading = state.loadingPodcastURL == feed.url
-        let isHovered = hoveredFeedID == feed.id
-        return HStack(spacing: 12) {
-            ZStack {
-                pal.artBg
-                if let url = URL(string: feed.pic), !feed.pic.isEmpty {
-                    CoverImage(url: url) { phase in
-                        if case .success(let img) = phase {
-                            img.resizable().scaledToFill()
-                        } else {
-                            Image(systemName: "mic")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(pal.text3)
-                        }
-                    }
-                } else {
-                    Image(systemName: "mic")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(pal.text3)
-                }
-            }
-            .frame(width: 46, height: 46)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(isPlaying ? pal.accent : Color.clear, lineWidth: isPlaying ? 1.25 : 0))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(feed.name)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(isPlaying ? pal.accent : pal.text)
-                    .lineLimit(1)
-                Text(feed.category.isEmpty ? tr("播客", "Podcast") : feed.category)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(pal.text2)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 8)
-
-            if !badge.isEmpty {
-                Text(badge)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(pal.text2)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(pal.cardHover, in: Capsule())
-                    .overlay(Capsule().stroke(pal.line, lineWidth: 0.75))
-            }
-
-            if isLoading {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(pal.accent)
-                    .frame(width: 34, height: 34)
-            } else {
-                MuzikoIconBtn("play.fill", pal: pal, size: 34, iconSize: 12.5, weight: .semibold, tint: isPlaying ? pal.accent : pal.text3, action: onPlayLatest)
-                    .help(tr("播放播客", "Play podcast"))
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(isPlaying ? pal.accentSoft : (isHovered ? pal.cardHover : Color.clear)))
-        .contentShape(Rectangle())
-        .onHover { hoveredFeedID = $0 ? feed.id : (hoveredFeedID == feed.id ? nil : hoveredFeedID) }
-        .onTapGesture(perform: onOpen)
-        .muzikoContextMenu(accent: pal.accent) {
+        let item = TrackItem(key: "feed:\(feed.url)", kind: "podcast_feed", title: feed.name, artist: feed.category.isEmpty ? tr("播客频道", "Podcast channel") : feed.category, source: feed.source, rid: feed.id, pic: feed.pic, url: feed.url)
+        return WebStyleTrackRow(pal: pal, track: item, badgeText: badge, onPlay: onOpen, onCoverPlay: onPlayLatest, customMenu: {
             let subbed = state.isPodcastSubscribed(feed)
-            return [
+            var items = [
                 MuzikoContextItem(title: tr("立即播放", "Play Now"), symbol: "play.fill", action: onPlayLatest),
-                MuzikoContextItem(title: subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow Show"), symbol: subbed ? "heart.slash" : "heart") {
-                    _ = state.togglePodcastSub(feed)
-                }
             ]
-        }
+            if state.features.canWriteLibrary {
+                items.append(MuzikoContextItem(title: tr("下载频道", "Download Show"), symbol: "arrow.down.to.line") {
+                    Task { if let eps = await state.fetchPodcastForQueue(feed) { state.enqueueDownloads(eps) } }
+                })
+            }
+            items.append(MuzikoContextItem(title: subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow Show"), symbol: subbed ? "heart.fill" : "heart") { _ = state.togglePodcastSub(feed) })
+            if !feed.url.isEmpty {
+                items.append(MuzikoContextItem(title: tr("复制链接", "Copy Link"), symbol: "arrow.up.right") { copyToClipboard(feed.url); state.showToast(tr("已复制", "Copied")) })
+            }
+            return items
+        })
     }
 
     func submitPodcastQuery() {
@@ -554,7 +530,7 @@ extension MainShellView {
                 radioSourceSegment
             } search: {
                 webSearchField(
-                    placeholder: tr("电台或网址", "Radio or URL"),
+                    placeholder: tr("电台或链接", "Radio or link"),
                     text: $radioQuery,
                     history: state.radioHistory,
                     maxPopoverHeight: popMaxH,
@@ -620,29 +596,73 @@ extension MainShellView {
 
     // MARK: - Panel 5: 我的 (Mine)
 
-    func playlistMenuItems(for pl: PlaylistInfo) -> [MuzikoContextItem] {
-        var items: [MuzikoContextItem] = [
-            MuzikoContextItem(title: tr("新建歌单", "New Playlist"), symbol: "text.badge.plus") { playlistDialog = .create },
-            MuzikoContextItem(title: tr("重新命名", "Rename"), symbol: "pencil") { playlistDialog = .rename(pl) }
-        ]
-        let pls = state.playlists
-        if pls.count > 1, let idx = pls.firstIndex(where: { $0.id == pl.id }) {
-            items.append(.divider())
-            if idx > 0 { items.append(MuzikoContextItem(title: tr("向前移动", "Move Left"), symbol: "chevron.left") { Task { await state.movePlaylist(id: pl.id, to: idx - 1) } }) }
-            if idx < pls.count - 1 { items.append(MuzikoContextItem(title: tr("向后移动", "Move Right"), symbol: "chevron.right") { Task { await state.movePlaylist(id: pl.id, to: idx + 1) } }) }
-            if pls.count >= 5 && idx > 1 { items.append(MuzikoContextItem(title: tr("移到最前", "Move to Front"), symbol: "chevron.left.to.line") { Task { await state.movePlaylist(id: pl.id, to: 0) } }) }
+    func onlinePlaylistRow(pl: TrackItem, badge: String = "", onOpen: @escaping () -> Void, onPlayNow: @escaping () -> Void) -> some View {
+        let isLibDir = pl.source == "_libdir", isLocal = pl.source == "_local"
+        let sub = pl.artist.isEmpty ? (isLibDir ? tr("目录", "Folder") : tr("在线歌单", "Playlist")) : pl.artist
+        let item = TrackItem(key: pl.key, kind: "playlist", title: pl.title, artist: sub, source: pl.source, rid: pl.rid, pic: pl.pic, url: "")
+        return WebStyleTrackRow(pal: pal, track: item, badgeText: badge, onPlay: onOpen, onCoverPlay: onPlayNow, customMenu: {
+            var items = [MuzikoContextItem(title: tr("立即播放", "Play Now"), symbol: "play.fill", action: onPlayNow)]
+            let localPl = isLocal ? state.playlists.first(where: { $0.id == pl.rid }) : nil
+            if !isLibDir && state.features.canWriteLibrary && (!isLocal || (localPl?.items.contains(where: \.isDownloadable) == true)) {
+                items.append(MuzikoContextItem(title: tr("下载歌单", "Download Playlist"), symbol: "arrow.down.to.line") {
+                    let dlDir = tr("歌单", "Playlists") + "/" + (localPl?.name ?? pl.title)
+                    if let localPl { state.enqueueDownloads(localPl.items, dir: dlDir) }
+                    else { Task { if let tracks = await state.fetchOnlinePlaylistForQueue(pl) { state.enqueueDownloads(tracks, dir: dlDir) } } }
+                })
+            }
+            if let localPl {
+                if localPl.items.contains(where: { $0.kind != "radio" && $0.kind != "podcast" }) {
+                    let push = pushMenuItems(name: localPl.name, items: localPl.items)
+                    if !push.isEmpty { items.append(.divider()); items.append(contentsOf: push) }
+                }
+                items.append(.divider())
+                items.append(MuzikoContextItem(title: tr("重新命名", "Rename"), symbol: "pencil") { renamePlaylistName = localPl.name; renamePlaylistTarget = localPl })
+                items.append(MuzikoContextItem(title: tr("删除歌单", "Delete"), symbol: "trash", isDestructive: true) { deletePlaylistTarget = localPl })
+            } else if isLibDir {
+                #if os(macOS)
+                if !state.features.isRemote {
+                    items.append(MuzikoContextItem(title: tr("打开目录", "Folder"), symbol: "folder") {
+                        let root = state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir
+                        let path = pl.rid == "." ? root : (root as NSString).appendingPathComponent(pl.rid)
+                        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                    })
+                }
+                #endif
+                if !AppState.isPodcastDir(pl.rid) {
+                    let push = pushMenuItems(dir: pl.rid)
+                    if !push.isEmpty { items.append(.divider()); items.append(contentsOf: push) }
+                }
+            } else {
+                items.append(MuzikoContextItem(title: tr("存为歌单", "Save as Playlist"), symbol: "text.badge.plus") {
+                    Task { await state.importOnlinePlaylistAsLocal(pl) }
+                })
+                let push = pushMenuItems(name: pl.title, fromSource: pl.source, fromId: pl.rid)
+                if !push.isEmpty { items.append(.divider()); items.append(contentsOf: push) }
+            }
+            return items
+        })
+    }
+
+    func pushMenuItems(dir: String = "", name: String? = nil, items: [TrackItem]? = nil, fromSource: String = "", fromId: String = "") -> [MuzikoContextItem] {
+        guard !state.libraryPushing else { return [] }
+        return state.exportablePlaylistSources.filter { $0 != fromSource }.map { s in
+            let sl = state.features.sourceShortName(s)
+            return MuzikoContextItem(title: tr("推至\(sl)", "Push \(sl)"), symbol: "arrow.up.right") {
+                Task { await state.pushPlaylist(source: s, name: name, items: items, dir: dir, fromSource: fromSource, fromId: fromId) }
+            }
         }
-        items.append(.divider())
-        items.append(MuzikoContextItem(title: tr("删除歌单", "Delete"), symbol: "trash", isDestructive: true) { playlistDialog = .delete(pl) })
-        return items
     }
 
     func syncMineMode() {
         mineMode = state.resolvedMineMode(preserving: mineMode)
+        if case .cloudPlaylists(let src) = mineMode, state.cloudPlaylists[src] == nil {
+            Task { await state.loadCloudPlaylists(source: src) }
+        }
     }
 
     func minePanel(colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
         let q = mineQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cloudSrcs = state.loggedInUserPlaylistSources
         return VStack(alignment: .leading, spacing: 14) {
             webSearchField(
                 placeholder: tr("筛选当前列表", "Filter current list"),
@@ -673,18 +693,57 @@ extension MainShellView {
                         state.setMineTab("radio")
                     }
                 }
-                ForEach(state.playlists) { pl in
-                    webChip(state.mineSegmentTitle(for: .playlist(pl.id)), active: mineMode == .playlist(pl.id)) {
-                        mineMode = .playlist(pl.id)
+                webChip(state.mineSegmentTitle(for: .localPlaylists), active: mineMode == .localPlaylists) {
+                    mineMode = .localPlaylists
+                    state.setMineTab("localpls")
+                }
+                if state.features.online {
+                    ForEach(cloudSrcs, id: \.self) { src in
+                        webChip(state.mineSegmentTitle(for: .cloudPlaylists(src)), active: mineMode == .cloudPlaylists(src)) {
+                            mineMode = .cloudPlaylists(src)
+                            state.setMineTab("cloud:\(src)")
+                            if state.cloudPlaylists[src] == nil {
+                                Task { await state.loadCloudPlaylists(source: src) }
+                            }
+                        }
                     }
-                    .muzikoContextMenu(accent: pal.accent) { playlistMenuItems(for: pl) }
                 }
             }
 
             listSurface {
-                if mineMode == .podcast {
-                    let filteredSubs = q.isEmpty ? state.podcastSubs : state.podcastSubs.filter { $0.name.lowercased().contains(q) || $0.category.lowercased().contains(q) }
-                    let filteredEps = q.isEmpty ? state.podcastFavEpisodes : state.podcastFavEpisodes.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.album.lowercased().contains(q) }
+                if mineMode == .localPlaylists {
+                    let filteredPls = state.sorted(q.isEmpty ? state.playlists : state.playlists.filter { $0.name.lowercased().contains(q) }, title: \.name)
+                    if filteredPls.isEmpty {
+                        emptySurfaceText(q.isEmpty ? mineMode.emptyMessage : tr("没有匹配的歌单", "No matching playlists"))
+                    } else {
+                        let localItems = filteredPls.map { pl in
+                            TrackItem(
+                                key: "_local:\(pl.id)", kind: "playlist", title: pl.name,
+                                artist: pl.items.isEmpty ? tr("空歌单", "Empty") : tr("\(pl.items.count) 首", "\(pl.items.count) tracks"),
+                                source: "_local", rid: pl.id, pic: pl.items.first(where: { !$0.pic.isEmpty })?.pic ?? "", url: ""
+                            )
+                        }
+                        responsiveTrackGrid(tracks: localItems, colCount: colCount, isCompact: isCompact)
+                    }
+                } else if case .cloudPlaylists(let src) = mineMode {
+                    let allPls = state.cloudPlaylists[src] ?? []
+                    let filteredPls = state.sorted(q.isEmpty ? allPls : allPls.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) })
+                    if filteredPls.isEmpty {
+                        VStack(spacing: 10) {
+                            emptySurfaceText(state.cloudPlLoading.contains(src) ? tr("正在加载云端歌单…", "Loading cloud playlists…") : (q.isEmpty ? mineMode.emptyMessage : tr("没有匹配的歌单", "No matching playlists")))
+                            if q.isEmpty && !state.cloudPlLoading.contains(src) {
+                                MuzikoBtn(tr("重新加载", "Reload"), pal: pal, variant: .secondary, size: .sm) {
+                                    Task { await state.loadCloudPlaylists(source: src, refresh: true) }
+                                }
+                            }
+                        }
+                        .task(id: src) { if state.cloudPlaylists[src] == nil { await state.loadCloudPlaylists(source: src) } }
+                    } else {
+                        responsiveTrackGrid(tracks: filteredPls, colCount: colCount, isCompact: isCompact)
+                    }
+                } else if mineMode == .podcast {
+                    let filteredSubs = state.sorted(q.isEmpty ? state.podcastSubs : state.podcastSubs.filter { $0.name.lowercased().contains(q) || $0.category.lowercased().contains(q) }, title: \.name)
+                    let filteredEps = state.sorted(q.isEmpty ? state.podcastFavEpisodes : state.podcastFavEpisodes.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.album.lowercased().contains(q) })
                     if filteredSubs.isEmpty && filteredEps.isEmpty {
                         emptySurfaceText(q.isEmpty ? mineMode.emptyMessage : tr("没有匹配的曲目", "No matching tracks"))
                     } else {
@@ -718,18 +777,12 @@ extension MainShellView {
                     if tracks.isEmpty {
                         emptySurfaceText(q.isEmpty ? mineMode.emptyMessage : tr("没有匹配的曲目", "No matching tracks"))
                     } else {
-                        let plID = activePlaylist?.id
                         responsiveTrackGrid(
                             tracks: tracks,
                             colCount: colCount,
                             isCompact: isCompact,
                             badge: { $0.sourceLabel },
-                            onPlay: { idx in state.playMineTrack(mode: mineMode, index: idx, tracks: tracks) },
-                            onRemoveFromPlaylist: plID.map { pid in
-                                { item in
-                                    Task { await state.removeFromPlaylist(playlistID: pid, trackKey: item.key) }
-                                }
-                            }
+                            onPlay: { idx in state.playMineTrack(mode: mineMode, index: idx, tracks: tracks) }
                         )
                     }
                 }

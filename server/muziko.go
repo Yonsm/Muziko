@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"muziko/config"
@@ -42,7 +43,6 @@ func buildCore(cfg Config) (*coreDeps, error) {
 	dataDir := ""
 	if cfg.DataFile != "" {
 		dataDir = filepath.Dir(cfg.DataFile)
-		migrateLegacyDataFiles(dataDir)
 	}
 	if lib != nil && dataDir != "" {
 		lib.SetCachePath(filepath.Join(dataDir, "muziko.cache"))
@@ -64,6 +64,11 @@ func buildCore(cfg Config) (*coreDeps, error) {
 		fmt.Fprintf(os.Stdout, "%s [WARN] 动态音源加载失败，已回退内置配置: %v\n", time.Now().Format("01-02 15:04:05"), err)
 	}
 	source.Apply(srcCfg, reg, radios, podcasts, cookies)
+	for k, v := range initVIPs {
+		if v.UserID > 0 {
+			reg.SetVIPUserID(k, strconv.FormatInt(v.UserID, 10))
+		}
+	}
 
 	return &coreDeps{cfg: cfg, lib: lib, providers: reg, radios: radios, podcasts: podcasts}, nil
 }
@@ -95,17 +100,4 @@ func OpenService(cfg Config) (*service.Service, func(), error) {
 		_ = d.lib.Stop(ctx)
 	}
 	return svc, cleanup, nil
-}
-
-// migrateLegacyDataFiles 将旧版数据文件名就地迁至新名（兼容已发布的 CLI / Android 升级；后续版本可整体删除）。
-func migrateLegacyDataFiles(dataDir string) {
-	for _, pair := range [][2]string{
-		{"sources.json", "muziko.src"},
-		{"library.cache", "muziko.cache"},
-	} {
-		newPath := filepath.Join(dataDir, pair[1])
-		if _, err := os.Stat(newPath); errors.Is(err, os.ErrNotExist) {
-			_ = os.Rename(filepath.Join(dataDir, pair[0]), newPath)
-		}
-	}
 }

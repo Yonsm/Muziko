@@ -2,6 +2,7 @@ package source
 
 // Apply 将解析后的 Config 原子应用到在线音源、电台与播客服务（支持启动初始化与运行期热重载）。
 func Apply(cfg *Config, reg *OnlineRegistry, radios *RadioService, podcasts *PodcastService, cookies map[string]string) {
+	cfg = ApplyDisabled(cfg)
 	if cfg == nil {
 		cfg = &Config{}
 	}

@@ -1,29 +1,9 @@
 import SwiftUI
 import MuzikoCore
-import UniformTypeIdentifiers
 #if os(iOS)
 import WebKit
 #elseif os(macOS)
 import AppKit
-#endif
-
-#if os(iOS) || os(macOS)
-struct MuzikoBackupDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-    var data: Data
-
-    init(data: Data = Data()) {
-        self.data = data
-    }
-
-    init(configuration: ReadConfiguration) throws {
-        self.data = configuration.file.regularFileContents ?? Data()
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
-    }
-}
 #endif
 
 #if os(tvOS)
@@ -37,16 +17,12 @@ public struct MineAndSettingsView: View {
     @State private var showAboutSheet: Bool = false
     @State private var showNewPlaylistAlert: Bool = false
     @State private var newPlaylistName: String = ""
-    @State private var showRenamePlaylistAlert: Bool = false
-    @State private var renamePlaylistName: String = ""
-    @State private var showDeletePlaylistConfirm: Bool = false
     @State private var showClearConfirm: Bool = false
 
     public init() {}
 
     private var pal: WebPalette { state.palette(for: colorScheme) }
     private var activeTracks: [TrackItem] { state.mineTracks(for: mode) }
-    private var activePlaylist: PlaylistInfo? { state.minePlaylist(for: mode) }
 
     public var body: some View {
         ScrollView {
@@ -74,25 +50,15 @@ public struct MineAndSettingsView: View {
                                 state.setMineTab("radio")
                             }
                         }
-                        ForEach(state.playlists) { pl in
-                            mineChip(state.mineSegmentTitle(for: .playlist(pl.id)), active: mode == .playlist(pl.id)) {
-                                mode = .playlist(pl.id)
+                        if !state.playlists.isEmpty {
+                            mineChip(state.mineSegmentTitle(for: .localPlaylists), active: mode == .localPlaylists) {
+                                mode = .localPlaylists
                             }
                         }
 
                         mineChip(tr("+ 新建歌单", "+ New Playlist"), active: false) {
                             newPlaylistName = ""
                             showNewPlaylistAlert = true
-                        }
-
-                        if let pl = activePlaylist {
-                            mineChip(tr("重新命名", "Rename"), active: false) {
-                                renamePlaylistName = pl.name
-                                showRenamePlaylistAlert = true
-                            }
-                            mineChip(tr("删除歌单", "Delete"), active: false) {
-                                showDeletePlaylistConfirm = true
-                            }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -106,7 +72,7 @@ public struct MineAndSettingsView: View {
                             emptyMessageView(mode.emptyMessage)
                         } else {
                             LazyVStack(spacing: 2) {
-                                ForEach(state.podcastSubs) { feed in
+                                ForEach(state.sorted(state.podcastSubs, title: \.name)) { feed in
                                     HStack(spacing: 12) {
                                         NavigationLink {
                                             PodcastEpisodesDetailView(feed: feed)
@@ -144,11 +110,12 @@ public struct MineAndSettingsView: View {
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 8)
                                 }
-                                ForEach(Array(state.podcastFavEpisodes.enumerated()), id: \.element.id) { idx, item in
+                                let eps = state.sorted(state.podcastFavEpisodes)
+                                ForEach(Array(eps.enumerated()), id: \.element.id) { idx, item in
                                     TrackRowView(
                                         track: item,
                                         index: idx,
-                                        onPlay: { state.playTracks(state.podcastFavEpisodes, startIndex: idx) }
+                                        onPlay: { state.playTracks(eps, startIndex: idx) }
                                     )
                                 }
                             }
@@ -156,16 +123,12 @@ public struct MineAndSettingsView: View {
                     } else if activeTracks.isEmpty {
                         emptyMessageView(mode.emptyMessage)
                     } else {
-                        let plID = activePlaylist?.id
                         LazyVStack(spacing: 2) {
                             ForEach(Array(activeTracks.enumerated()), id: \.element.id) { idx, item in
                                 TrackRowView(
                                     track: item,
                                     index: idx,
-                                    onPlay: { state.playMineTrack(mode: mode, index: idx) },
-                                    onRemoveFromPlaylist: plID.map { pid in
-                                        { Task { await state.removeFromPlaylist(playlistID: pid, trackKey: item.key) } }
-                                    }
+                                    onPlay: { state.playMineTrack(mode: mode, index: idx) }
                                 )
                             }
                         }
@@ -199,6 +162,9 @@ public struct MineAndSettingsView: View {
         .navigationTitle(tr("我的", "Mine"))
         .toolbar {
             ToolbarItemGroup {
+                Button { state.cycleSortMode() } label: {
+                    Label { Text(state.sortModeLabel) } icon: { MuzikoSymbolView("muziko.order", size: 16) }
+                }
                 if state.features.canWriteLibrary {
                     Button {
                         state.enqueueDownloads(activeTracks)
@@ -231,33 +197,9 @@ public struct MineAndSettingsView: View {
                 guard !name.isEmpty else { return }
                 Task {
                     await state.createPlaylist(name: name)
-                    if let created = state.playlists.first(where: { $0.name == name }) {
-                        mode = .playlist(created.id)
-                    }
+                    mode = .localPlaylists
                 }
             }
-        }
-        .alert(tr("重命名歌单", "Rename Playlist"), isPresented: $showRenamePlaylistAlert) {
-            TextField(tr("新歌单名称", "New playlist name"), text: $renamePlaylistName)
-            Button(tr("取消", "Cancel"), role: .cancel) {}
-            Button(tr("保存", "Save")) {
-                if let pl = activePlaylist {
-                    let next = renamePlaylistName
-                    Task { await state.renamePlaylist(id: pl.id, name: next) }
-                }
-            }
-        }
-        .alert(tr("删除歌单", "Delete Playlist"), isPresented: $showDeletePlaylistConfirm) {
-            Button(tr("删除", "Delete"), role: .destructive) {
-                if let pl = activePlaylist {
-                    mode = .favorites
-                    state.setMineTab("fav")
-                    Task { await state.deletePlaylist(pl) }
-                }
-            }
-            Button(tr("取消", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(tr("确定删除歌单「\(activePlaylist?.name ?? "")」？此操作不可撤销。", "Delete playlist \"\(activePlaylist?.name ?? "")\"? This cannot be undone."))
         }
         .alert(tr("清除数据", "Clear Data"), isPresented: $showClearConfirm) {
             Button(tr("清空", "Clear"), role: .destructive) {
@@ -295,10 +237,9 @@ public struct MineAndSettingsView: View {
 }
 #endif
 
-/// 跨 Apple 端（macOS / iOS / iPadOS / tvOS）Web 对齐版会员与音质弹窗（#vipModal 原生对标）
+/// 跨 Apple 端（macOS / iOS / iPadOS / tvOS）平台账号弹窗（#vipModal 原生对标）
 public struct AppleVIPSheet: View {
     @EnvironmentObject private var state: AppState
-    @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
     #if os(iOS)
@@ -326,10 +267,6 @@ public struct AppleVIPSheet: View {
     @State private var webError: String? = nil
     @State private var webReloadTick: Int = 0
     @FocusState private var isCookieFocused: Bool
-    #if os(macOS)
-    @State private var headerHeight: CGFloat = 68
-    @State private var listHeight: CGFloat = 400
-    #endif
 
     public init(onClose: @escaping () -> Void) {
         self.onClose = onClose
@@ -357,7 +294,7 @@ public struct AppleVIPSheet: View {
     }
 
     private var modalTitle: String {
-        subViewPlatform.map { metaFor($0)?.name ?? $0 } ?? tr("会员登录", "Member login")
+        subViewPlatform.map { metaFor($0)?.name ?? $0 } ?? tr("平台账号", "Accounts")
     }
 
     private func stopQrPoll() {
@@ -394,17 +331,18 @@ public struct AppleVIPSheet: View {
             qrImageData = nil
             qrRefreshing = false
             switchSubView(.qr(meta.id))
+            qrStatusText = tr("正在获取二维码...", "Loading QR code...")
         } else {
             qrRefreshing = true
         }
         qrFailed = false
-        qrStatusText = tr("正在获取二维码...", "Loading QR code...")
         qrPollTask = Task {
             do {
                 let started = try await state.startVipQr(platform: meta.id)
                 if Task.isCancelled || subView != .qr(meta.id) { return }
                 qrImageData = started.imageData
                 qrRefreshing = false
+                if isRefresh { state.showToast(tr("二维码已刷新", "QR refreshed")) }
                 qrStatusText = tr("等待扫码…", "Waiting for scan…")
                 while !Task.isCancelled && subView == .qr(meta.id) {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -413,9 +351,9 @@ public struct AppleVIPSheet: View {
                     if Task.isCancelled || subView != .qr(meta.id) { return }
                     switch res.status {
                     case "scanned":
-                        qrStatusText = tr("已扫码，请在手机上确认登录", "Scanned — confirm on your phone")
+                        qrStatusText = tr("已扫码，请在其他设备上确认登录", "Scanned — confirm on your device")
                     case "expired":
-                        qrStatusText = tr("二维码已过期，请点击刷新二维码", "QR code expired — tap Refresh QR")
+                        qrStatusText = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh")
                         return
                     case "failed":
                         qrFailed = true
@@ -436,25 +374,6 @@ public struct AppleVIPSheet: View {
                 }
             }
         }
-    }
-
-    @ViewBuilder
-    private func qrImageView(_ data: Data) -> some View {
-        #if os(macOS)
-        if let img = NSImage(data: data) {
-            Image(nsImage: img)
-                .interpolation(.none)
-                .resizable()
-                .scaledToFit()
-        }
-        #else
-        if let img = UIImage(data: data) {
-            Image(uiImage: img)
-                .interpolation(.none)
-                .resizable()
-                .scaledToFit()
-        }
-        #endif
     }
 
     public var body: some View {
@@ -480,9 +399,6 @@ public struct AppleVIPSheet: View {
             .padding(.horizontal, isCompactWidth ? 16 : 22)
             .padding(.top, 18)
             .padding(.bottom, 12)
-            #if os(macOS)
-            .muzikoMeasureHeight($headerHeight)
-            #endif
             .zIndex(10)
 
             ZStack(alignment: .top) {
@@ -512,10 +428,15 @@ public struct AppleVIPSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        #if os(iOS)
-        .ignoresSafeArea(.keyboard, edges: .bottom)
-        #endif
+
         .interactiveDismissDisabled(subView != .list)
+        .task { await state.refreshVips() }
+        .onValueChange(of: state.vips) { updated in
+            if case .manual(let pid) = subView, cookieInput.isEmpty,
+               let fresh = updated.first(where: { $0.platform == pid })?.cookie, !fresh.isEmpty {
+                cookieInput = fresh
+            }
+        }
         .onDisappear { stopQrPoll() }
         #if os(macOS)
         .background(pal.card)
@@ -525,16 +446,16 @@ public struct AppleVIPSheet: View {
         .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 500, idealHeight: ceil(headerHeight + max(listHeight, 400)))
+        .muzikoSheetFrame(idealWidth: 500, idealHeight: 500)
         #endif
     }
 
     @ViewBuilder
     private func qrSubView(meta: SourceMeta) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             Group {
                 #if os(iOS)
-                Text(tr("请使用另一台手机的 \(meta.name) 相关 App 扫码登录", "Scan with the \(meta.name) app on another phone"))
+                Text(tr("请使用其他设备的 \(meta.name) 相关 App 扫码登录", "Scan with the \(meta.name) app on another device"))
                 #else
                 Text(tr("请使用 \(meta.name) 相关 App 扫描下方二维码并确认登录", "Scan the QR code with the \(meta.name) app and confirm"))
                 #endif
@@ -544,53 +465,21 @@ public struct AppleVIPSheet: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
 
-            GeometryReader { geo in
-                let cardSize = min(256, max(160, floor(min(geo.size.width, geo.size.height))))
-                let imgSize = cardSize - 24
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.white)
-                        .frame(width: cardSize, height: cardSize)
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
-                    if let data = qrImageData, !data.isEmpty {
-                        qrImageView(data)
-                            .frame(width: imgSize, height: imgSize)
-                            .opacity(qrRefreshing ? 0.35 : 1)
-                    } else {
-                        ProgressView()
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(minHeight: 160, maxHeight: 268)
-
-            if qrFailed {
-                Label(qrStatusText, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(pal.danger)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity)
-                    .background(pal.danger.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            } else {
-                Text(qrStatusText)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(pal.text2)
-                    .multilineTextAlignment(.center)
+            MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, pal: pal) {
+                startQrLogin(for: meta)
             }
 
             Spacer(minLength: 4)
 
-            HStack {
-                MuzikoBtn(tr("刷新二维码", "Refresh QR"), pal: pal, variant: .secondary, size: .md) {
-                    startQrLogin(for: meta)
-                }
+            #if os(tvOS)
+            MuzikoBtn(tr("刷新", "Refresh"), pal: pal, variant: .secondary, size: .md) {
+                startQrLogin(for: meta)
             }
-            .padding(.top, 4)
+            .padding(.top, 2)
+            #endif
         }
         .padding(.horizontal, 22)
-        .padding(.bottom, 20)
+        .padding(.bottom, 18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
@@ -686,7 +575,7 @@ public struct AppleVIPSheet: View {
                     .padding(.vertical, 6)
                     .focused($isCookieFocused)
             }
-            .frame(minHeight: 110, maxHeight: .infinity)
+            .frame(minHeight: 80, maxHeight: .infinity)
             .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
             #endif
@@ -715,14 +604,11 @@ public struct AppleVIPSheet: View {
             .padding(.top, 4)
         }
         .padding(.horizontal, 22)
-        #if os(iOS)
-        .padding(.bottom, (isCompactWidth && UIScreen.main.bounds.height > 560) ? (UIScreen.main.bounds.height < 700 ? 276 : (UIScreen.main.bounds.height > 900 ? 362 : 352)) : 20)
-        #else
-        .padding(.bottom, 20)
-        #endif
+        .padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .task(id: meta.id) {
-            guard cookieInput.isEmpty else { return }
+            let loggedIn = state.vips.first(where: { $0.platform == meta.id })?.loggedIn == true
+            guard cookieInput.isEmpty && !loggedIn else { return }
             try? await Task.sleep(nanoseconds: 120_000_000)
             if !Task.isCancelled && cookieInput.isEmpty { isCookieFocused = true }
         }
@@ -730,71 +616,53 @@ public struct AppleVIPSheet: View {
 
     @ViewBuilder
     private func vipListBody(vipMap: [String: VIPStatus]) -> some View {
-        let rowsStack = VStack(spacing: 8) {
-            ForEach(activePlatforms, id: \.id) { pf in
-                vipPlatformRow(pf: pf, vip: vipMap[pf.id])
-            }
-        }
-        let bodyContent = VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             Group {
-                #if os(iOS)
-                Text(tr("支持扫码、网页登录或输入凭据；凭据仅保存在本机", "Sign in with QR, web, or Cookie; Cookie stays local"))
-                #else
-                Text(tr("支持扫码或输入凭据登录各平台会员；凭据仅保存在本机", "Sign in with QR or Cookie; Cookie stays local"))
-                #endif
+                if state.features.readOnly {
+                    Text(tr("平台账号凭据由主用户统一管理，当前可查看登录状态", "Account cookies are managed by the primary user; view status here"))
+                } else {
+                    #if os(iOS)
+                    Text(tr("支持扫码、网页登录或输入凭据，解锁高音质、云歌单与推送", "Sign in with QR, web, or Cookie to unlock higher quality, cloud playlists, and push"))
+                    #else
+                    Text(tr("支持扫码或输入凭据登录各平台账号，解锁高音质、云歌单与推送", "Sign in with QR or Cookie to unlock higher quality, cloud playlists, and push"))
+                    #endif
+                }
             }
             .font(.system(size: 13))
             .foregroundStyle(pal.text2)
             .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 22)
 
-            // 音质分段切换
-            HStack(spacing: 10) {
-                Text(tr("音质", "Quality"))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(pal.text2)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 3) {
-                        ForEach(AudioQuality.allCases) { q in
-                            let active = (player.audioQuality == q)
-                            Button {
-                                player.audioQuality = q
-                                state.showToast(tr("音质已切换：\(q.label)", "Quality: \(q.label)"))
-                            } label: {
-                                Text(q.label)
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
-                                    .lineLimit(1)
-                                    .padding(.horizontal, isCompactWidth ? 10 : 12)
-                                    .frame(height: 28)
-                                    .background(active ? pal.chipActiveBg : Color.clear, in: Capsule())
-                                    .contentShape(Capsule())
-                            }
-                            .buttonStyle(.muzikoPlain)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 10) {
+                    ForEach(activePlatforms, id: \.id) { pf in
+                        vipPlatformRow(pf: pf, vip: vipMap[pf.id])
+                    }
+                    #if os(macOS)
+                    if ((NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.sheetParent == nil })?.contentLayoutRect.height ?? 780) >= 548 {
+                        ForEach(0..<max(0, 5 - activePlatforms.count), id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(pal.text.opacity(0.025))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+                                .frame(height: 64)
                         }
                     }
-                    .padding(3)
-                    .background(pal.bg, in: Capsule())
-                    .overlay(Capsule().stroke(pal.line, lineWidth: 1))
+                    #endif
                 }
+                .padding(.horizontal, 22)
+                .padding(.bottom, 18)
             }
-
-            rowsStack
+            .frame(maxHeight: .infinity)
         }
-        .padding(.horizontal, 22)
-        .padding(.bottom, 20)
-        #if os(macOS)
-        .muzikoMeasureHeight($listHeight)
-        #endif
-
-        ScrollView(.vertical, showsIndicators: false) { bodyContent }
     }
 
     private func authTabs(for meta: SourceMeta) -> [(title: String, target: SubView)] {
-        var items: [(String, SubView)] = [(tr("凭据", "Cookie"), .manual(meta.id))]
+        var items: [(String, SubView)] = []
+        if meta.supportsQr { items.append((tr("扫码", "Scan"), .qr(meta.id))) }
         #if os(iOS)
         if meta.supportsWebLogin { items.append((tr("登录", "Web"), .web(meta.id))) }
         #endif
-        if meta.supportsQr { items.append((tr("扫码", "QR"), .qr(meta.id))) }
+        items.append((tr("凭据", "Cookie"), .manual(meta.id)))
         return items
     }
 
@@ -834,7 +702,7 @@ public struct AppleVIPSheet: View {
                             .foregroundStyle(tint)
                     }
                 } else {
-                    Text(canEditVip ? tr("未登录", "Not signed in") : tr("会员凭据由主用户统一管理", "Managed by primary user"))
+                    Text(canEditVip ? tr("未登录", "Not signed in") : tr("未登录 · 由主用户管理", "Not signed in · Managed by primary user"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(pal.text3)
                 }
@@ -845,8 +713,8 @@ public struct AppleVIPSheet: View {
 
             if canEditVip {
                 HStack(spacing: 6) {
-                    vipActionPill(loggedIn ? tr("管理", "Manage") : tr("登录", "Sign in")) {
-                        switchSubView(.manual(pf.id))
+                    vipActionPill(loggedIn ? tr("更新", "Update") : tr("登录", "Sign in")) {
+                        if !loggedIn && pf.supportsQr { startQrLogin(for: pf) } else { switchSubView(.manual(pf.id)) }
                     }
                     if loggedIn {
                         MuzikoBtn(tr("退出", "Sign out"), pal: pal, variant: .danger, size: .sm) {
@@ -858,7 +726,7 @@ public struct AppleVIPSheet: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 11)
         .background(pal.bg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
     }

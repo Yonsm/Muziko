@@ -12,9 +12,9 @@ object MuzikoIcons {
     enum class Kind {
         DISCOVER, LIBRARY, PODCAST, RADIO, MINE,
         PLAY, PAUSE, PREV, NEXT, HEART_OUTLINE, HEART_FILLED, FILTER, BRAND,
-        CROWN, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, CHECK, INFO, BACK,
+        MENU, MORE, USER, PLAYLIST_PLAY, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, CHECK, INFO, BACK,
         CLOSE, PLUS, QUEUE, MODE_LIST, MODE_SINGLE, MODE_SHUFFLE, MODE_ORDER, SPEED, SLEEP,
-        PLAYLIST_ADD, DRAG_HANDLE, CLOCK, LYRICS, SEARCH, COPY, EDIT, CHEVRON_RIGHT
+        PLAYLIST_ADD, DRAG_HANDLE, CLOCK, LYRICS, SEARCH, RETURN, COPY, EDIT, CHEVRON_RIGHT, EXT, QR
     }
 
     private data class Glyph(val stroke: Path? = null, val fill: Path? = null)
@@ -73,7 +73,7 @@ object MuzikoIcons {
             Kind.RADIO -> stroke { addCircle(12f, 12f, 1.8f, Path.Direction.CW); for (r in floatArrayOf(5f, 9f)) { addArc(RectF(12f - r, 12f - r, 12f + r, 12f + r), 135f, 90f); addArc(RectF(12f - r, 12f - r, 12f + r, 12f + r), -45f, 90f) } }
             Kind.MINE, Kind.HEART_OUTLINE -> stroke { heart() }
             Kind.HEART_FILLED -> fill { heart() }
-            Kind.FILTER -> stroke { line(3f, 6f, 21f, 6f); line(6f, 12f, 18f, 12f); line(10f, 18f, 14f, 18f) }
+            Kind.FILTER -> stroke { line(8f, 19f, 8f, 5f); poly(4.5f, 8.5f, 8f, 5f, 11.5f, 8.5f); line(16f, 5f, 16f, 19f); poly(12.5f, 15.5f, 16f, 19f, 19.5f, 15.5f) }
             Kind.PLAY -> fill { playTri() }
             Kind.PAUSE -> fill { addRoundRect(RectF(6f, 4.5f, 10.2f, 19.5f), 1.6f, 1.6f, Path.Direction.CW); addRoundRect(RectF(13.8f, 4.5f, 18f, 19.5f), 1.6f, 1.6f, Path.Direction.CW) }
             Kind.PREV -> fill { addRoundRect(RectF(5f, 5.5f, 7.4f, 18.5f), 1.2f, 1.2f, Path.Direction.CW); skipTri(false) }
@@ -99,7 +99,13 @@ object MuzikoIcons {
                 }
                 m.setScale(24f / 64f, 24f / 64f); transform(m)
             }
-            Kind.CROWN -> stroke { poly(4.4f, 18.5f, 19.6f, 18.5f, 20.8f, 8.8f, 15.8f, 12.2f, 12f, 6.2f, 8.2f, 12.2f, 3.2f, 8.8f, close = true) }
+            Kind.MENU -> stroke { line(5f, 7f, 19f, 7f); line(5f, 12f, 19f, 12f); line(5f, 17f, 19f, 17f) }
+            Kind.MORE -> fill { addCircle(6f, 12f, 1.5f, Path.Direction.CW); addCircle(12f, 12f, 1.5f, Path.Direction.CW); addCircle(18f, 12f, 1.5f, Path.Direction.CW) }
+            Kind.USER -> stroke { addCircle(12f, 8.5f, 3.8f, Path.Direction.CW); arcTo(RectF(4.8f, 12.3f, 19.2f, 26.7f), 180f, 180f, true) }
+            Kind.PLAYLIST_PLAY -> Glyph(
+                stroke = Path().apply { line(3f, 6.5f, 16f, 6.5f); line(3f, 12f, 16f, 12f); line(3f, 17.5f, 11f, 17.5f) },
+                fill = Path().apply { poly(15f, 14.5f, 20.5f, 17.75f, 15f, 21f, close = true) }
+            )
             Kind.DOWNLOAD -> stroke { line(12f, 4f, 12f, 14f); poly(8f, 10f, 12f, 14f, 16f, 10f); poly(5f, 18f, 5f, 20f, 19f, 20f, 19f, 18f) }
             Kind.SETTINGS -> stroke {
                 addCircle(12f, 12f, 3f, Path.Direction.CW)
@@ -161,8 +167,23 @@ object MuzikoIcons {
             Kind.CLOCK -> stroke { addCircle(12f, 12f, 8.5f, Path.Direction.CW); line(12f, 7.5f, 12f, 12.2f); line(12f, 12.2f, 15.2f, 14.2f) }
             Kind.LYRICS -> stroke { addRoundRect(RectF(3f, 4.5f, 21f, 19.5f), 3.2f, 3.2f, Path.Direction.CW); line(7f, 10f, 17f, 10f); line(9f, 14f, 15f, 14f) }
             Kind.SEARCH -> stroke { addCircle(11f, 11f, 6.5f, Path.Direction.CW); line(15.8f, 15.8f, 20f, 20f) }
+            Kind.RETURN -> stroke { poly(18f, 6.5f, 18f, 13.5f, 6.5f, 13.5f); poly(10.5f, 9.5f, 6.5f, 13.5f, 10.5f, 17.5f) }
             Kind.COPY -> stroke { addRoundRect(RectF(9f, 9f, 20f, 20f), 2f, 2f, Path.Direction.CW); poly(5f, 15f, 4f, 15f, 4f, 4f, 15f, 4f, 15f, 5f) }
             Kind.EDIT -> stroke { line(12f, 20f, 21f, 20f); poly(16.5f, 3.5f, 20.5f, 7.5f, 7f, 21f, 3f, 21f, 3f, 17f, close = true) }
+            Kind.EXT -> stroke { line(7f, 17f, 17f, 7f); poly(7f, 7f, 17f, 7f, 17f, 17f) }
+            Kind.QR -> Glyph(
+                stroke = Path().apply {
+                    addRoundRect(RectF(3.5f, 3.5f, 10f, 10f), 1.2f, 1.2f, Path.Direction.CW)
+                    addRoundRect(RectF(14f, 3.5f, 20.5f, 10f), 1.2f, 1.2f, Path.Direction.CW)
+                    addRoundRect(RectF(3.5f, 14f, 10f, 20.5f), 1.2f, 1.2f, Path.Direction.CW)
+                },
+                fill = Path().apply {
+                    addRect(14f, 14f, 16.5f, 16.5f, Path.Direction.CW)
+                    addRect(18.5f, 14f, 20.5f, 16f, Path.Direction.CW)
+                    addRect(14f, 18.5f, 16f, 20.5f, Path.Direction.CW)
+                    addRect(18f, 18f, 20.5f, 20.5f, Path.Direction.CW)
+                }
+            )
         }
     }
 

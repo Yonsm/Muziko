@@ -35,17 +35,65 @@ extension MainShellView {
         }
     }
 
+    func playOnlinePlaylist(_ pl: TrackItem, openQueue: Bool = true) {
+        let plKey = "\(pl.source):\(pl.rid)"
+        if !plKey.isEmpty, state.activePlaylistQueueKey == plKey, !player.queue.isEmpty {
+            if openQueue {
+                nowPlayingInitialPanel = 1
+                showNowPlaying = true
+            } else {
+                player.togglePlayPause()
+            }
+            return
+        }
+        if pl.source == "_local" {
+            guard let localPl = state.playlists.first(where: { $0.id == pl.rid }) else { return }
+            guard !localPl.items.isEmpty else { state.showToast(tr("歌单还是空的", "Playlist is empty")); return }
+            state.playTracks(state.sorted(localPl.items), startIndex: 0)
+            state.activePlaylistQueueKey = plKey
+            state.activeLocalPlaylistID = localPl.id
+            state.activeQueueTitle = localPl.name
+            if openQueue { state.openNowPlayingQueue() }
+            return
+        }
+        state.activeLocalPlaylistID = ""
+        Task {
+            guard let tracks = await state.fetchOnlinePlaylistForQueue(pl), !tracks.isEmpty else { return }
+            state.playTracks(tracks, startIndex: 0)
+            state.activePlaylistQueueKey = plKey
+            state.activeQueueTitle = pl.title
+            if openQueue {
+                nowPlayingInitialPanel = 1
+                showNowPlaying = true
+            }
+        }
+    }
+
     var dockFallbackAction: (() -> Void)? {
         let list = currentTabPlayableTracks
         if !list.isEmpty {
             if list[0].kind == "radio" { return { state.playTracks([list[0]], startIndex: 0) } }
             return { state.playTracks(list, startIndex: 0) }
         }
-        if selectedTab == .podcast {
+        if selectedTab == .online && !state.onlineSearchMode && state.isPlaylistBoardActive {
+            if let first = state.boardTracks.first { return { playOnlinePlaylist(first, openQueue: false) } }
+        } else if selectedTab == .podcast {
             if let first = visiblePodcastFeeds.first { return { playPodcastFeed(first, openQueue: false) } }
+        } else if selectedTab == .mine && mineMode == .localPlaylists {
+            if let first = state.sorted(state.playlists, title: \.name).first(where: { !$0.items.isEmpty }) {
+                return {
+                    state.playTracks(state.sorted(first.items), startIndex: 0)
+                    state.activePlaylistQueueKey = "_local:\(first.id)"
+                    state.activeLocalPlaylistID = first.id
+                    state.activeQueueTitle = first.name
+                }
+            }
+        } else if selectedTab == .mine, case .cloudPlaylists(let src) = mineMode {
+            if let first = state.sorted(state.cloudPlaylists[src] ?? []).first { return { playOnlinePlaylist(first, openQueue: false) } }
         } else if selectedTab == .mine && mineMode == .podcast {
-            if let first = state.podcastSubs.first { return { playPodcastFeed(first, openQueue: false) } }
-            if !state.podcastFavEpisodes.isEmpty { return { state.playTracks(state.podcastFavEpisodes, startIndex: 0) } }
+            if let first = state.sorted(state.podcastSubs, title: \.name).first { return { playPodcastFeed(first, openQueue: false) } }
+            let eps = state.sorted(state.podcastFavEpisodes)
+            if !eps.isEmpty { return { state.playTracks(eps, startIndex: 0) } }
         }
         return { state.showToast(tr("暂无可播放内容", "Nothing to play")) }
     }
@@ -86,7 +134,7 @@ extension MainShellView {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
-                    isLoadingFallback: state.loadingPodcastURL != nil,
+                    isLoadingFallback: state.loadingPodcastURL != nil || state.loadingPlaylistKey != nil,
                     onPlayFallback: fallbackPlay,
                     playerWidth: playerW,
                     isCompact: isCompactDock,
@@ -137,7 +185,7 @@ extension MainShellView {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
-                    isLoadingFallback: state.loadingPodcastURL != nil,
+                    isLoadingFallback: state.loadingPodcastURL != nil || state.loadingPlaylistKey != nil,
                     onPlayFallback: fallbackPlay,
                     playerWidth: winW - 32 - tabsW,
                     onOpenNowPlaying: { panel in
@@ -304,11 +352,7 @@ struct DockPlayerConsole: View {
 
     // 4→10 通用优先级预算：1=歌词 2=上一首 3=循环 4=倍速 5=定时 6=音量
     private var optLevel: Int {
-        #if os(iOS)
-        var left = playerWidth - 280
-        #else
         var left = playerWidth - 385
-        #endif
         var n = 0
         for c: CGFloat in [38, 38, 38, 48, 38, 106] {
             guard left >= c else { break }

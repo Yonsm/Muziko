@@ -14,21 +14,30 @@ import (
 	"muziko/netx"
 )
 
+type cachedMatch struct {
+	rid string
+	exp time.Time
+}
+
 // OnlineProvider 基于 sources.json 规则实现在线音乐源的全部可选接口。
 type OnlineProvider struct {
 	src         OnlineSource
 	rootHeaders map[string]string
 	cli         *http.Client
 
-	mu          sync.RWMutex
-	cookie      string
-	tokenState  string
-	tokenReason string
-	checkedAt   int64
-	lastError   string
+	mu            sync.RWMutex
+	cookie        string
+	userID        string
+	userNickname  string
+	tokenState    string
+	tokenReason   string
+	checkedAt     int64
 	metaMap       map[string]Track
 	stateMap      map[string]map[string]any
 	picMap        map[string]string
+	matchCache    map[string]cachedMatch
+	exportProg    ExportProgress
+	exportSem     chan struct{}
 	initMu        sync.Mutex
 	initVars      map[string]any
 	initExp       time.Time
@@ -44,6 +53,8 @@ func NewOnlineProvider(src OnlineSource, rootHeaders map[string]string, cookie s
 		metaMap:     make(map[string]Track),
 		stateMap:    make(map[string]map[string]any),
 		picMap:      make(map[string]string),
+		matchCache:  make(map[string]cachedMatch),
+		exportSem:   make(chan struct{}, 1),
 		initVars:    make(map[string]any),
 	}
 	p.SetCookie(cookie)
@@ -61,6 +72,19 @@ func (p *OnlineProvider) CookieKeys() []string {
 		return nil
 	}
 	return p.src.Login.Keys
+}
+
+func (p *OnlineProvider) CookieNeed() []string {
+	if p.src.Login == nil {
+		return nil
+	}
+	if len(p.src.Login.Need) > 0 {
+		return p.src.Login.Need
+	}
+	if len(p.src.Login.Keys) > 0 {
+		return p.src.Login.Keys[:1]
+	}
+	return nil
 }
 
 func (p *OnlineProvider) BoardPagination() bool {
@@ -97,10 +121,20 @@ func (p *OnlineProvider) Meta(lang string) SourceMeta {
 		name, short = en, en
 	}
 	m := SourceMeta{
-		ID:        id,
-		Name:      name,
-		Short:     short,
-		LoginMode: "none",
+		ID:                id,
+		Name:              name,
+		Short:             short,
+		LoginMode:         "none",
+		HasPlaylists:      p.HasPlaylists(),
+		HasUserPlaylists:  p.HasUserPlaylists(),
+		CanExportPlaylist: p.CanExportPlaylist(),
+	}
+	if m.HasUserPlaylists {
+		if lang == "en" {
+			m.PlaylistName = short
+		} else {
+			m.PlaylistName = p.src.Ops.Playlists.mineLabel(short)
+		}
 	}
 	if p.CanLogin() {
 		m.LoginMode = "cookie"
@@ -108,10 +142,7 @@ func (p *OnlineProvider) Meta(lang string) SourceMeta {
 		m.MobileURL = p.src.Login.MobileURL
 		m.SupportsQR = p.src.Login.QR != nil && p.src.Login.QR.Create.URL != "" && p.src.Login.QR.Poll.URL != ""
 		m.LoginKeys = p.src.Login.Keys
-		m.LoginNeed = p.src.Login.Need
-		if len(m.LoginNeed) == 0 && len(m.LoginKeys) > 0 {
-			m.LoginNeed = m.LoginKeys[:1]
-		}
+		m.LoginNeed = p.CookieNeed()
 		m.ManualHint = p.src.Login.Hint
 		if m.ManualHint == "" && len(m.LoginNeed) > 0 {
 			host := p.src.Login.URL
@@ -128,36 +159,117 @@ func (p *OnlineProvider) Meta(lang string) SourceMeta {
 	return m
 }
 
-func (p *OnlineProvider) LastError() string {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	return p.lastError
-}
-
-func (p *OnlineProvider) setLastError(msg string) {
-	p.mu.Lock()
-	p.lastError = msg
-	p.mu.Unlock()
-}
-
 func (p *OnlineProvider) SetCookie(cookie string) {
 	norm := NormalizeCookieKeys(p.CookieKeys(), cookie)
+	if norm != "" && !HasRequiredCookieKeys(p.CookieNeed(), norm) {
+		norm = ""
+	}
 	p.mu.Lock()
 	p.cookie = norm
 	if norm != "" {
 		p.tokenState = "untested"
 	} else {
 		p.tokenState = "none"
+		p.userID = ""
+		p.userNickname = ""
 	}
 	p.tokenReason = ""
 	p.checkedAt = 0
 	p.mu.Unlock()
 }
 
+func (p *OnlineProvider) SetUserID(uid string) {
+	p.mu.Lock()
+	p.userID = strings.TrimSpace(uid)
+	p.mu.Unlock()
+}
+
+func (p *OnlineProvider) UserID() string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.userID
+}
+
+func (p *OnlineProvider) SetUserProfile(uid, nickname string) {
+	p.mu.Lock()
+	if uid = strings.TrimSpace(uid); uid != "" {
+		p.userID = uid
+	}
+	if nickname = strings.TrimSpace(nickname); nickname != "" {
+		p.userNickname = nickname
+	}
+	p.mu.Unlock()
+}
+
+func (p *OnlineProvider) UserNickname() string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.userNickname
+}
+
+func (p *OnlineProvider) setExportProgress(prog ExportProgress) {
+	p.mu.Lock()
+	p.exportProg = prog
+	p.mu.Unlock()
+}
+
+func (p *OnlineProvider) ExportProgress() ExportProgress {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.exportProg
+}
+
+func (p *OnlineProvider) lookupMatchCache(key string) (string, bool) {
+	p.mu.RLock()
+	ent, ok := p.matchCache[key]
+	p.mu.RUnlock()
+	if !ok || time.Now().After(ent.exp) {
+		return "", false
+	}
+	return ent.rid, true
+}
+
+func (p *OnlineProvider) rememberMatchCache(key, rid string) {
+	now := time.Now()
+	p.mu.Lock()
+	if p.matchCache == nil {
+		p.matchCache = make(map[string]cachedMatch)
+	}
+	if len(p.matchCache) >= 2000 {
+		for k, v := range p.matchCache {
+			if now.After(v.exp) {
+				delete(p.matchCache, k)
+			}
+		}
+		if len(p.matchCache) >= 2000 {
+			p.matchCache = make(map[string]cachedMatch)
+		}
+	}
+	p.matchCache[key] = cachedMatch{rid: rid, exp: now.Add(30 * time.Minute)}
+	p.mu.Unlock()
+}
+
+func (p *OnlineProvider) HasPlaylists() bool {
+	return p.src.Ops.Playlists != nil && (p.src.Ops.Playlists.List != nil || p.src.Ops.Playlists.Search != nil)
+}
+
+func (p *OnlineProvider) HasUserPlaylists() bool {
+	return p.src.Ops.Playlists != nil && p.src.Ops.Playlists.User != nil
+}
+
+func (p *OnlineProvider) CanExportPlaylist() bool {
+	pl := p.src.Ops.Playlists
+	return pl != nil && !pl.ReadOnly && pl.Create != nil && pl.Add != nil
+}
+
 func (p *OnlineProvider) HasCookie() bool {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return p.cookie != ""
+}
+
+func (p *OnlineProvider) HasProfile() bool {
+	return p.src.Ops.Profile != nil
 }
 
 func (p *OnlineProvider) getCookie() string {
@@ -262,6 +374,9 @@ func (p *OnlineProvider) lookupState(rid string) map[string]any {
 func (p *OnlineProvider) makeVars(rid string) map[string]any {
 	vars := baseVars(p.getCookie())
 	p.mu.RLock()
+	if p.userID != "" {
+		vars["uid"] = p.userID
+	}
 	for k, v := range p.initVars {
 		vars[k] = v
 	}
@@ -301,7 +416,7 @@ func (p *OnlineProvider) ensureInit(ctx context.Context) {
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, initSpec.Headers)
 	data, _, err := doRequest(withSigner(ctx, p.src.Sign), p.cli, initSpec.Method, initSpec.URL, initSpec.Query, nil, hdrs, "", false, false, vars)
 	saved := make(map[string]any, len(initSpec.Save))
-	if err == nil && EvalOK(data, initSpec.OK) {
+	if err == nil && EvalOK(data, p.resolveOK(initSpec.OK, false)) {
 		for k, path := range initSpec.Save {
 			if val := EvalField(path, vars, data); val != "" {
 				saved[k] = val
@@ -347,17 +462,12 @@ func (p *OnlineProvider) Search(ctx context.Context, q string, limit int) ([]Tra
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
 	if err != nil {
-		p.setLastError(err.Error())
 		return nil, err
 	}
-	if !EvalOK(data, op.OK) {
-		err := fmt.Errorf("%s 搜索返回异常", p.src.Name)
-		p.setLastError(err.Error())
-		return nil, err
+	if !EvalOK(data, p.resolveOK(op.OK, op.Raw)) {
+		return nil, fmt.Errorf("%s 搜索返回异常", p.src.Name)
 	}
-	tracks := p.mapTracks(data, op.List, op.Map, op.State, op.Tiers, vars, limit)
-	p.setLastError("")
-	return tracks, nil
+	return p.mapTracks(data, op.List, op.Map, op.State, op.Tiers, vars, limit), nil
 }
 
 func (p *OnlineProvider) mapTracks(data any, listPath string, fieldMap, stateMap, tiers map[string]string, vars map[string]any, limit int) []Track {
@@ -479,26 +589,58 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 			continue
 		}
 		if isHTTPURL(u) {
-			if hasCookie {
-				if isTrial && !isLocked {
-					p.RecordTokenResult(false, "VIP 曲目仅返回试听片段，令牌可能已失效或非会员")
-				} else if isVIPTrack && usedCookie {
+			if hasCookie && isVIPTrack && usedCookie {
+				if isTrial {
+					p.RecordTokenResult(false, "仅返回试听片段，登录态或会员可能已失效")
+				} else {
 					p.RecordTokenResult(true, "")
 				}
 			}
-			p.setLastError("")
 			return u, nil
 		}
 	}
-	if hasCookie && (isVIPTrack || !hasMeta) && ctx.Err() == nil && (lastErr == nil || lastErr == ErrNoURL) {
-		p.RecordTokenResult(false, "曲目取链失败，令牌可能已失效或非会员")
-	}
 	if lastErr != nil {
-		p.setLastError(lastErr.Error())
 		return "", lastErr
 	}
-	p.setLastError(ErrNoURL.Error())
 	return "", ErrNoURL
+}
+
+func usesCookieSpec(cookieFlag bool, headers map[string]string) bool {
+	if cookieFlag {
+		return true
+	}
+	for _, v := range headers {
+		if strings.Contains(v, "{cookie") {
+			return true
+		}
+	}
+	return false
+}
+
+func isTrialHit(rule string, vars map[string]any, data any) bool {
+	if rule = strings.TrimSpace(rule); rule == "" {
+		return false
+	}
+	if strings.Contains(rule, "{") || strings.Contains(rule, "|") {
+		return EvalField(rule, vars, data) != ""
+	}
+	switch x := QueryPath(data, rule).(type) {
+	case nil:
+		return false
+	case bool:
+		return x
+	case float64:
+		return x != 0
+	case string:
+		s := strings.TrimSpace(x)
+		return s != "" && s != "0" && s != "false"
+	case map[string]any:
+		return len(x) > 0
+	case []any:
+		return len(x) > 0
+	default:
+		return true
+	}
 }
 
 func normalizeQualityKey(raw string) string {
@@ -539,7 +681,7 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 		u, err := p.execSteps(ctx, op.Steps, vars)
 		usedCookie := false
 		for _, st := range op.Steps {
-			if st.Cookie {
+			if usesCookieSpec(st.Cookie, st.Headers) {
 				usedCookie = true
 				break
 			}
@@ -548,21 +690,21 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 	}
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, raw, err := doWithHosts(ctx, p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
-	if err == nil && EvalOK(data, op.OK) {
+	if err == nil && EvalOK(data, p.resolveOK(op.OK, op.Raw)) {
 		picked := raw
 		if !op.Raw {
 			picked = EvalField(op.Pick, vars, data)
 		}
 		if isHTTPURL(picked) {
-			isTrial := op.Trial != "" && EvalField(op.Trial, vars, data) != ""
-			return picked, isTrial, op.Cookie, nil
+			isTrial := isTrialHit(op.Trial, vars, data)
+			return picked, isTrial, usesCookieSpec(op.Cookie, op.Headers), nil
 		}
 	}
 	for _, fb := range op.Fallback {
 		fbHdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, fb.Headers)
 		useCookie := fb.Cookie || op.Cookie
 		fbData, fbRaw, fbErr := doWithHosts(ctx, p.cli, p.src.Hosts, fb.Method, fb.URL, fb.Query, fb.Body, fbHdrs, p.getCookie(), useCookie, fb.Raw, vars)
-		if fbErr != nil || !EvalOK(fbData, fb.OK) {
+		if fbErr != nil || !EvalOK(fbData, p.resolveOK(fb.OK, fb.Raw)) {
 			continue
 		}
 		picked := fbRaw
@@ -570,7 +712,7 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 			picked = EvalField(fb.Pick, vars, fbData)
 		}
 		if isHTTPURL(picked) {
-			return picked, false, false, nil
+			return picked, false, usesCookieSpec(fb.Cookie, fb.Headers), nil
 		}
 	}
 	if err != nil {
@@ -585,7 +727,7 @@ func (p *OnlineProvider) execSteps(ctx context.Context, steps []StepSpec, vars m
 	for _, st := range steps {
 		hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, st.Headers)
 		data, raw, err := doWithHosts(ctx, p.cli, p.src.Hosts, st.Method, st.URL, st.Query, st.Body, hdrs, p.getCookie(), st.Cookie, st.Raw, vars)
-		if err != nil || !EvalOK(data, st.OK) {
+		if err != nil || !EvalOK(data, p.resolveOK(st.OK, st.Raw)) {
 			if err != nil {
 				return "", err
 			}
@@ -660,7 +802,7 @@ func (p *OnlineProvider) Lyric(ctx context.Context, rid string) (string, error) 
 	}
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, raw, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
-	if err != nil || !EvalOK(data, op.OK) {
+	if err != nil || !EvalOK(data, p.resolveOK(op.OK, op.Raw)) {
 		return "", ErrNotFound
 	}
 	lrc := raw
@@ -714,7 +856,7 @@ func (p *OnlineProvider) Pic(ctx context.Context, rid string) (string, error) {
 	vars := p.makeVars(rid)
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, raw, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
-	if err != nil || !EvalOK(data, op.OK) {
+	if err != nil || !EvalOK(data, p.resolveOK(op.OK, op.Raw)) {
 		return "", ErrNotFound
 	}
 	pic := raw
@@ -729,7 +871,14 @@ func (p *OnlineProvider) Pic(ctx context.Context, rid string) (string, error) {
 }
 
 func (p *OnlineProvider) Profile(ctx context.Context) (VIPInfo, error) {
-	return p.ProfileWithCookie(ctx, p.getCookie())
+	info, err := p.ProfileWithCookie(ctx, p.getCookie())
+	if err == nil {
+		p.SetUserProfile(info.UserID, info.Nickname)
+		p.RecordTokenResult(true, "")
+	} else if err == ErrVIPRequired && p.HasCookie() {
+		p.RecordTokenResult(false, "登录态已失效，请重新登录")
+	}
+	return info, err
 }
 
 func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (VIPInfo, error) {
@@ -744,11 +893,11 @@ func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (
 	vars := p.makeVars("")
 	vars["cookie"] = cookie
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
-	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, cookie, op.Cookie, op.Raw, vars)
+	data, _, err := doWithHosts(withParamSign(withSigner(ctx, p.src.Sign), op.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, cookie, true, op.Raw, vars)
 	if err != nil {
 		return VIPInfo{}, err
 	}
-	if !EvalOK(data, op.OK) {
+	if !EvalOK(data, p.resolveOK(op.OK, op.Raw)) {
 		return VIPInfo{}, ErrVIPRequired
 	}
 	tierRaw := EvalField(op.Map["tier"], vars, data)
@@ -768,21 +917,37 @@ func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (
 
 func (p *OnlineProvider) Boards() []BoardInfo {
 	op := p.src.Ops.Boards
-	if op == nil || len(op.Static) == 0 {
-		return nil
-	}
-	out := make([]BoardInfo, 0, len(op.Static))
 	srcID := p.src.ID()
-	for i, b := range op.Static {
-		bangID := i + 1
-		if n, err := strconv.Atoi(b.ID); err == nil && n > 0 {
-			bangID = n
+	var out []BoardInfo
+	if op != nil && len(op.Static) > 0 {
+		out = make([]BoardInfo, 0, len(op.Static)+1)
+		for i, b := range op.Static {
+			bangID := i + 1
+			if n, err := strconv.Atoi(b.ID); err == nil && n > 0 {
+				bangID = n
+			}
+			out = append(out, BoardInfo{
+				ID:     srcID + "-" + b.ID,
+				Name:   b.Name,
+				Source: srcID,
+				BangID: bangID,
+			})
+		}
+	}
+	if p.HasPlaylists() {
+		label := strings.TrimSpace(p.src.Ops.Playlists.Name)
+		if label == "" {
+			name := p.src.Name
+			if name == "" {
+				name = strings.ToUpper(srcID)
+			}
+			label = name + "歌单"
 		}
 		out = append(out, BoardInfo{
-			ID:     srcID + "-" + b.ID,
-			Name:   b.Name,
+			ID:     srcID + "-playlists",
+			Name:   label,
 			Source: srcID,
-			BangID: bangID,
+			Kind:   "playlists",
 		})
 	}
 	return out
@@ -827,7 +992,7 @@ func (p *OnlineProvider) BoardTracks(ctx context.Context, bangID int, limit int,
 	vars["page0"] = strconv.Itoa(offset / limit)
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), false, false, vars)
-	if err != nil || !EvalOK(data, op.OK) {
+	if err != nil || !EvalOK(data, p.resolveOK(op.OK, false)) {
 		if err != nil {
 			return nil, err
 		}
@@ -835,11 +1000,9 @@ func (p *OnlineProvider) BoardTracks(ctx context.Context, bangID int, limit int,
 	}
 	fieldMap, stateMap, tiers := op.Map, op.State, op.Tiers
 	if p.src.Ops.Search != nil {
-		if len(fieldMap) == 0 {
-			fieldMap = p.src.Ops.Search.Map
-			if len(stateMap) == 0 {
-				stateMap = p.src.Ops.Search.State
-			}
+		fieldMap = mergeStringMaps(p.src.Ops.Search.Map, fieldMap)
+		if len(stateMap) == 0 {
+			stateMap = p.src.Ops.Search.State
 		}
 		if len(tiers) == 0 {
 			tiers = p.src.Ops.Search.Tiers

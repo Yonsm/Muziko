@@ -67,6 +67,9 @@ func matchPathToken(p string, tokens []string) (tok string, admin bool, rest str
 
 // isPublicStaticAsset 放行不含敏感数据的 PWA 图标与 Service Worker 脚本（manifest 走 /<token>/manifest.webmanifest）。
 func isPublicStaticAsset(p string) bool {
+	if strings.HasPrefix(p, "/t/") {
+		return true
+	}
 	switch p {
 	case "/sw.js", "/icon.svg", "/apple-touch-icon.png", "/icon-180.png", "/icon-512.png":
 		return true

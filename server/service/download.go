@@ -38,10 +38,14 @@ var (
 
 const maxDownloadSize int64 = 300 << 20
 
-// DownloadRequest 描述一首要下载入库的在线曲目。
+// DownloadRequest 描述一首要下载入库的在线曲目或播客单集。
 type DownloadRequest struct {
+	Kind    string `json:"kind,omitempty"`
 	Source  string `json:"source"`
 	RID     string `json:"rid"`
+	URL     string `json:"url,omitempty"`
+	Dir     string `json:"dir,omitempty"`
+	Lang    string `json:"lang,omitempty"`
 	Quality string `json:"quality"`
 	Title   string `json:"title"`
 	Artist  string `json:"artist"`
@@ -63,38 +67,121 @@ func downloadKey(req DownloadRequest) (title, artist string) {
 	return title, artist
 }
 
-// CheckDownloaded 批量检测曲目是否已存在于本地曲库索引（O(1) 内存查表，无网络/磁盘 I/O）。
+func cleanDownloadDir(req DownloadRequest, artist string) string {
+	var parts []string
+	for _, seg := range strings.Split(strings.ReplaceAll(req.Dir, "\\", "/"), "/") {
+		if s := library.SafeNameSegment(seg); s != "" && s != "." && s != ".." {
+			parts = append(parts, s)
+		}
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, "/")
+	}
+	if req.Kind == "podcast" {
+		base := trLang(req.Lang, "播客", "Podcasts")
+		if artist != "" {
+			return base + "/" + artist
+		}
+		return base
+	}
+	return ""
+}
+
+func sameRelDir(existing, relDir string) bool {
+	d := path.Dir(existing)
+	return (relDir == "" && d == ".") || d == relDir
+}
+
+func formatDownloadName(title, artist string, isPodcast bool, ext string) string {
+	base := title
+	if !isPodcast && artist != "" {
+		base = artist + " - " + title
+	}
+	for r := []rune(base); len(base)+len(ext) > 200 && len(r) > 1; r = r[:len(r)-1] {
+		base = strings.TrimRight(string(r[:len(r)-1]), ". ")
+	}
+	return base + ext
+}
+
+// CheckDownloaded 批量检测曲目是否已存在于目标曲库目录（跨目录时检查目标硬链接文件，不存在则返回 false 以便复用）。
 func (s *Service) CheckDownloaded(items []DownloadRequest) []bool {
 	out := make([]bool, len(items))
 	if s.Library == nil || s.Cfg.MusicDir == "" {
 		return out
 	}
+	rootDir := s.Library.Root()
 	for i, req := range items {
 		if title, artist := downloadKey(req); title != "" {
-			_, out[i] = s.Library.FindTrack(title, artist)
+			if existing, ok := s.Library.FindTrack(title, artist); ok {
+				relDir := cleanDownloadDir(req, artist)
+				if sameRelDir(existing, relDir) {
+					out[i] = true
+				} else if ext := filepath.Ext(existing); ext != "" {
+					dstPath := filepath.Join(rootDir, filepath.FromSlash(relDir), formatDownloadName(title, artist, req.Kind == "podcast", ext))
+					if _, err := os.Stat(dstPath); err == nil {
+						out[i] = true
+					}
+				}
+			}
 		}
 	}
 	return out
 }
 
-// Download 取链并下载到曲库，按「歌手 - 歌名」平铺落盘后增量入库；已存在于曲库内存索引时直接跳过。
+// Download 取链并下载到曲库；在线音乐平铺为「歌手 - 歌名」，播客单集归档到「播客/<节目名>/」；已存在时直接跳过。
 func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadResult, error) {
 	if s.Library == nil || s.Cfg.MusicDir == "" {
 		return DownloadResult{}, ErrLibraryDisabled
 	}
-	if s.Providers == nil {
-		return DownloadResult{}, ErrOnlineDisabled
-	}
+	isPodcast := req.Kind == "podcast"
 	source, rid := req.Source, req.RID
-	if source == "" || rid == "" {
-		return DownloadResult{}, errors.New("缺少曲目来源")
+	var directURL string
+	if isPodcast {
+		directURL = strings.TrimSpace(req.URL)
+		low := strings.ToLower(directURL)
+		if !strings.HasPrefix(low, "http://") && !strings.HasPrefix(low, "https://") {
+			return DownloadResult{}, errors.New("缺少播客音频链接")
+		}
+	} else {
+		if s.Providers == nil {
+			return DownloadResult{}, ErrOnlineDisabled
+		}
+		if source == "" || rid == "" {
+			return DownloadResult{}, errors.New("缺少曲目来源")
+		}
 	}
 	title, artist := downloadKey(req)
 	if title == "" {
 		return DownloadResult{}, errors.New("无法生成文件名")
 	}
+	rootDir := s.Library.Root()
+	relDir := cleanDownloadDir(req, artist)
+	dstDir := filepath.Join(rootDir, filepath.FromSlash(relDir))
 	if existing, ok := s.Library.FindTrack(title, artist); ok {
-		return DownloadResult{File: existing, Skipped: true}, nil
+		if sameRelDir(existing, relDir) {
+			return DownloadResult{File: existing, Skipped: true}, nil
+		}
+		if ext := filepath.Ext(existing); ext != "" && os.MkdirAll(dstDir, 0o755) == nil {
+			name := formatDownloadName(title, artist, isPodcast, ext)
+			relFile := path.Join(relDir, name)
+			dstPath := filepath.Join(dstDir, name)
+			if _, serr := os.Stat(dstPath); serr == nil {
+				return DownloadResult{File: relFile, Skipped: true}, nil
+			}
+			if os.Link(filepath.Join(rootDir, filepath.FromSlash(existing)), dstPath) == nil {
+				if fi, err := os.Stat(dstPath); err == nil {
+					var meta library.AudioMeta
+					if f, err := os.Open(dstPath); err == nil {
+						meta = library.ReadAudioMetaFile(f, ext)
+						f.Close()
+					}
+					tr := library.NewTrack(relFile, fi.Size(), meta)
+					tr.ModTime = fi.ModTime().UnixNano()
+					s.Library.AddPublishedTrack(tr)
+					return DownloadResult{File: tr.File, Size: fi.Size()}, nil
+				}
+			}
+		}
 	}
 	if s.downloads != nil {
 		select {
@@ -109,25 +196,26 @@ func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadRe
 	if err := reqCtx.Err(); err != nil {
 		return DownloadResult{}, err
 	}
-	quality := req.Quality
-	if quality == "" {
-		quality = "320k"
-	}
-	directURL, err := s.URL(reqCtx, source, rid, quality, req.Title, req.Artist)
-	if err != nil && reqCtx.Err() == nil {
-		if fresh, ferr := s.URLFresh(reqCtx, source, rid, quality, req.Title, req.Artist); ferr == nil {
-			directURL, err = fresh, nil
+	if !isPodcast {
+		quality := req.Quality
+		if quality == "" {
+			quality = "320k"
 		}
-	}
-	if err != nil {
-		return DownloadResult{}, err
+		var err error
+		directURL, err = s.URL(reqCtx, source, rid, quality, req.Title, req.Artist)
+		if err != nil && reqCtx.Err() == nil {
+			if fresh, ferr := s.URLFresh(reqCtx, source, rid, quality, req.Title, req.Artist); ferr == nil {
+				directURL, err = fresh, nil
+			}
+		}
+		if err != nil {
+			return DownloadResult{}, err
+		}
 	}
 	if err := reqCtx.Err(); err != nil {
 		return DownloadResult{}, err
 	}
-
-	rootDir := s.Library.Root()
-	if err := os.MkdirAll(rootDir, 0o755); err != nil {
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
 		return DownloadResult{}, fmt.Errorf("创建曲库目录失败: %w", err)
 	}
 
@@ -177,7 +265,7 @@ func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadRe
 		return DownloadResult{}, fmt.Errorf("上游返回非音频内容 (%s)", ctype)
 	}
 
-	tmp, err := os.CreateTemp(rootDir, ".download-*.part")
+	tmp, err := os.CreateTemp(dstDir, ".download-*.part")
 	if err != nil {
 		return DownloadResult{}, fmt.Errorf("创建临时文件失败: %w", err)
 	}
@@ -218,22 +306,24 @@ func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadRe
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		return DownloadResult{}, fmt.Errorf("读取音频失败: %w", err)
 	}
-	base := title
-	if artist != "" {
-		base = artist + " - " + title
+	name := formatDownloadName(title, artist, isPodcast, ext)
+	relFile := path.Join(relDir, name)
+	track := library.NewTrack(relFile, written, library.ReadAudioMetaFile(tmp, ext))
+	if isPodcast {
+		if track.Title == "" {
+			track.Title = title
+		}
+		if track.Artist == "" && artist != "" {
+			track.Artist = artist
+		}
 	}
-	for r := []rune(base); len(base)+len(ext) > 200 && len(r) > 1; r = r[:len(r)-1] {
-		base = strings.TrimRight(string(r[:len(r)-1]), ". ")
-	}
-	name := base + ext
-	track := library.NewTrack(name, written, library.ReadAudioMetaFile(tmp, ext))
 	if err := tmp.Close(); err != nil {
 		return DownloadResult{}, fmt.Errorf("写入失败: %w", err)
 	}
 	if err := reqCtx.Err(); err != nil {
 		return DownloadResult{}, err
 	}
-	dstPath := filepath.Join(rootDir, name)
+	dstPath := filepath.Join(dstDir, name)
 	if _, err := os.Stat(dstPath); err == nil {
 		return DownloadResult{}, ErrDownloadConflict
 	} else if !errors.Is(err, os.ErrNotExist) {

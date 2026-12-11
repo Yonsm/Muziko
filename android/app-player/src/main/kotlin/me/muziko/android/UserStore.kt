@@ -71,6 +71,7 @@ class UserStore private constructor(private val appContext: Context) {
     private var podcastCountry: String = "cn"
     private var radioCountry: String = ""
     private var forceProxy: Boolean = false
+    private var sort: String = ""
 
     init {
         loadFromDiskFallback()
@@ -169,6 +170,7 @@ class UserStore private constructor(private val appContext: Context) {
         ensureSyncedLocked()
         radioSubKeySet.contains(track.key) || (track.url.isNotEmpty() && radioSubUrlSet.contains(track.url))
     }
+
     fun getQueue(): QueueSnapshot = synchronized(lock) { ensureSyncedLocked(); QueueSnapshot(queue, queueIndex, queueTimeSec) }
     fun getTheme(): String = synchronized(lock) { ensureSyncedLocked(); theme }
     fun getTab(): String = synchronized(lock) { ensureSyncedLocked(); tab }
@@ -183,6 +185,7 @@ class UserStore private constructor(private val appContext: Context) {
     fun getPodcastCountry(): String = synchronized(lock) { ensureSyncedLocked(); podcastCountry }
     fun getRadioCountry(): String = synchronized(lock) { ensureSyncedLocked(); radioCountry }
     fun getForceProxy(): Boolean = synchronized(lock) { ensureSyncedLocked(); forceProxy }
+    fun getSort(): String = synchronized(lock) { ensureSyncedLocked(); sort }
 
     // ---- 写接口（委派 Go store `store_*`） ----
 
@@ -217,6 +220,15 @@ class UserStore private constructor(private val appContext: Context) {
             ensureSyncedLocked()
             val res = mutate("record_hist", JSONObject().put("item", trackToJson(track)))
             res.optJSONArray("history")?.let { history = parseTracks(it) }
+        }
+        notifyListeners()
+    }
+
+    fun clearHistory(): Result<Unit> = runCatching {
+        synchronized(lock) {
+            ensureSyncedLocked()
+            EmbeddedCore.invoke("store_set", JSONObject().put("history", JSONObject.NULL))
+            history = emptyList()
         }
         notifyListeners()
     }
@@ -271,10 +283,15 @@ class UserStore private constructor(private val appContext: Context) {
         notifyListeners()
     }
 
-    fun addToPlaylist(playlistId: String, track: TrackItem): Result<Boolean> = runCatching {
+    fun addToPlaylist(playlistId: String, track: TrackItem): Result<Boolean> = addTracksToPlaylist(playlistId, listOf(track))
+
+    fun addTracksToPlaylist(playlistId: String, tracks: List<TrackItem>): Result<Boolean> = runCatching {
+        if (tracks.isEmpty()) return@runCatching false
         val added = synchronized(lock) {
             ensureSyncedLocked()
-            val res = mutate("add_to_playlist", JSONObject().put("id", playlistId).put("item", trackToJson(track)))
+            val arr = org.json.JSONArray()
+            for (t in tracks) arr.put(trackToJson(t))
+            val res = mutate("add_to_playlist", JSONObject().put("id", playlistId).put("items", arr))
             res.optJSONArray("playlists")?.let { updatePlaylistsLocked(parsePlaylists(it)) }
             res.optBoolean("added", false)
         }
@@ -365,7 +382,10 @@ class UserStore private constructor(private val appContext: Context) {
 
     fun setTheme(id: String): Result<Unit> = setPref("theme", if (THEMES.contains(id)) id else "auto") { theme = if (THEMES.contains(id)) id else "auto" }
     fun setTab(id: String): Result<Unit> = setPref("tab", if (TABS.contains(id)) id else "online") { tab = if (TABS.contains(id)) id else "online" }
-    fun setMineTab(id: String): Result<Unit> = setPref("mine_tab", if (MINE_TABS.contains(id)) id else PL_FAV) { mineTab = if (MINE_TABS.contains(id)) id else PL_FAV }
+    fun setMineTab(id: String): Result<Unit> {
+        val v = if (MINE_TABS.contains(id) || id.startsWith("cloud:")) id else PL_FAV
+        return setPref("mine_tab", v) { mineTab = v }
+    }
     fun setPlayMode(mode: PlayMode): Result<Unit> = setPref("play_mode", mode.value) { playMode = mode }
     fun setSpeedIndex(index: Int): Result<Unit> = setPref("speed_idx", index.coerceIn(0, SPEED_STEPS.lastIndex)) { speedIdx = index.coerceIn(0, SPEED_STEPS.lastIndex) }
     fun setQuality(value: AudioQuality): Result<Unit> = setPref("quality", value.value) { quality = value }
@@ -386,23 +406,18 @@ class UserStore private constructor(private val appContext: Context) {
     }
     fun setForceProxy(enabled: Boolean): Result<Unit> =
         setPref("proxy", if (enabled) "1" else JSONObject.NULL) { forceProxy = enabled }
-
-    fun exportBackupJson(): String = synchronized(lock) {
-        ensureSyncedLocked()
-        if (EmbeddedCore.isRunning) EmbeddedCore.invoke("store_export").optString("json", "{}") else "{}"
+    fun setSort(raw: String): Result<Unit> {
+        val v = if (SORTS.contains(raw)) raw else ""
+        return setPref("sort", v) { sort = v }
     }
 
-    fun importBackupJson(raw: String): Result<String> = runCatching {
-        val summary = synchronized(lock) {
-            val res = EmbeddedCore.invoke("store_import", JSONObject().put("json", raw))
-            res.optJSONObject("root")?.let { applyRootLocked(it); syncedFromCore = true }
-            val st = res.optJSONObject("stats")
-            val pCount = st?.optInt("playlists") ?: 0
-            val hCount = st?.optInt("history") ?: 0
-            tr("已导入 $pCount 个歌单、$hCount 条历史", "Imported $pCount playlists, $hCount history")
+    fun reloadFromCore() {
+        synchronized(lock) {
+            if (EmbeddedCore.isRunning) {
+                runCatching { applyRootLocked(EmbeddedCore.invoke("store_get")); syncedFromCore = true }
+            }
         }
         notifyListeners()
-        summary
     }
 
     fun clearAllData(): Result<Unit> = runCatching {
@@ -432,7 +447,7 @@ class UserStore private constructor(private val appContext: Context) {
         queueTimeSec = qObj?.optDouble("time", 0.0)?.takeIf { !it.isNaN() && it >= 0.0 } ?: 0.0
         theme = root.optString("theme").takeIf { THEMES.contains(it) } ?: "auto"
         tab = root.optString("tab").takeIf { TABS.contains(it) } ?: "online"
-        mineTab = root.optString("mine_tab").takeIf { MINE_TABS.contains(it) } ?: PL_FAV
+        mineTab = root.optString("mine_tab").takeIf { MINE_TABS.contains(it) || it.startsWith("cloud:") } ?: PL_FAV
         playMode = PlayMode.fromValue(root.optString("play_mode"))
         speedIdx = root.optInt("speed_idx", 0).coerceIn(0, SPEED_STEPS.lastIndex)
         quality = AudioQuality.fromValue(root.optString("quality"))
@@ -443,6 +458,7 @@ class UserStore private constructor(private val appContext: Context) {
         podcastCountry = root.optString("podcast_country").lowercase().ifEmpty { "cn" }
         radioCountry = root.optString("radio_country").uppercase()
         forceProxy = root.optString("proxy") == "1"
+        sort = root.optString("sort").takeIf { SORTS.contains(it) } ?: ""
     }
 
     private fun trackToJson(t: TrackItem): JSONObject {
@@ -551,10 +567,12 @@ class UserStore private constructor(private val appContext: Context) {
         const val PL_FAV = "fav"
         const val PL_PODCAST = "podcast"
         const val PL_RADIO = "radio"
+        const val PL_LOCAL = "localpls"
         private val BUILTIN_PL_IDS = listOf(PL_FAV, PL_PODCAST, PL_RADIO)
         private val THEMES = setOf("auto", "porcelain", "obsidian", "mint-auto", "mint", "forest", "paper")
         private val TABS = setOf("online", "library", "podcast", "radio", "mine")
-        private val MINE_TABS = setOf(PL_FAV, PL_PODCAST, PL_RADIO, "hist")
+        private val MINE_TABS = setOf(PL_FAV, PL_PODCAST, PL_RADIO, PL_LOCAL, "hist")
+        private val SORTS = setOf("title", "title_desc", "artist", "artist_desc")
         private val SPEED_STEPS = listOf(1.0f, 1.25f, 1.5f, 2.0f)
 
         @Volatile

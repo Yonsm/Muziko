@@ -59,7 +59,7 @@ data class TrackItem(
 ) {
     val isLive: Boolean get() = kind == "radio"
     val supportsLyrics: Boolean get() = kind != "radio" && kind != "podcast"
-    val isDownloadable: Boolean get() = kind == "online" && source.isNotEmpty() && rid.isNotEmpty()
+    val isDownloadable: Boolean get() = (kind == "online" && source.isNotEmpty() && rid.isNotEmpty()) || (kind == "podcast" && (directUrl.isNotEmpty() || url.isNotEmpty()))
     val localFile: String get() = rid.ifEmpty { if (key.startsWith("library:")) key.removePrefix("library:") else "" }
     val displayCategory: String get() = category.ifEmpty { tr("电台", "Radio") }
 
@@ -221,7 +221,9 @@ data class TrackItem(
     }
 }
 
-data class BoardInfo(val id: String, val name: String, val source: String)
+data class BoardInfo(val id: String, val name: String, val source: String, val kind: String = "") {
+    val isPlaylists: Boolean get() = kind == "playlists"
+}
 
 data class PodcastBoard(val id: String, val name: String)
 
@@ -279,7 +281,11 @@ data class SourceMeta(
     val supportsQr: Boolean = false,
     val loginKeys: List<String> = emptyList(),
     val loginNeed: List<String> = emptyList(),
-    val manualHint: String = ""
+    val manualHint: String = "",
+    val hasPlaylists: Boolean = false,
+    val hasUserPlaylists: Boolean = false,
+    val canExportPlaylist: Boolean = false,
+    val playlistName: String = ""
 ) {
     val supportsVip: Boolean get() = kind.isEmpty() && loginMode.isNotEmpty() && loginMode != "none"
     val supportsWebLogin: Boolean get() = supportsVip && loginUrl.isNotEmpty()
@@ -299,14 +305,6 @@ data class ServerFeatures(
     val podcastSources: List<String> = emptyList(),
     val radioSources: List<String> = emptyList(),
     val sourceMeta: List<SourceMeta> = emptyList(),
-    val libraryCount: Int = 0,
-    val radioCount: Int = 0,
-    val podcastCount: Int = 0,
-    val version: String = "",
-    val buildTime: String = "",
-    val profile: String = "standard",
-    val goVersion: String = "",
-    val uptimeSec: Int = 0,
     val libraryScanning: Boolean = false,
     val remoteUrl: String = "",
     val readOnly: Boolean = false,
@@ -342,7 +340,7 @@ data class LocalLibraryResult(
     val scanning: Boolean,
     val dirs: List<String> = emptyList(),
     val dirCounts: Map<String, Int> = emptyMap(),
-    val health: ServerFeatures? = null
+    val transfer: MuzikoClient.TransferImportResult? = null
 )
 
 data class OnlineSearchResult(val tracks: List<TrackItem>, val incompleteSources: List<String>)

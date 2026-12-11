@@ -59,10 +59,12 @@ func main() {}
 // ---- 进程内直调（无 HTTP） ----
 
 type serviceHandle struct {
-	svc       *service.Service
-	cleanup   func()
-	started   time.Time
-	wg        sync.WaitGroup
+	svc         *service.Service
+	cleanup     func()
+	started     time.Time
+	closeCtx    context.Context
+	closeCancel context.CancelFunc
+	wg          sync.WaitGroup
 	closed    bool
 	proxyMu   sync.Mutex
 	proxySrv  *http.Server
@@ -231,7 +233,12 @@ func acquireHandle(id int) *serviceHandle {
 }
 
 //export MuzikoOpenService
-func MuzikoOpenService(musicDirC *C.char) *C.char {
+func MuzikoOpenService(musicDirC *C.char) (res *C.char) {
+	defer func() {
+		if r := recover(); r != nil {
+			res = C.CString("ERR:internal panic")
+		}
+	}()
 	netOnce.Do(netx.Init)
 	raw := safeGoString(musicDirC)
 	musicDir, dataDir := raw, ""
@@ -267,7 +274,8 @@ func MuzikoOpenService(musicDirC *C.char) *C.char {
 	if err != nil {
 		return C.CString("ERR:" + err.Error())
 	}
-	h := &serviceHandle{svc: svc, cleanup: cleanup, started: time.Now(), remoteFile: remoteFile}
+	closeCtx, closeCancel := context.WithCancel(context.Background())
+	h := &serviceHandle{svc: svc, cleanup: cleanup, started: time.Now(), closeCtx: closeCtx, closeCancel: closeCancel, remoteFile: remoteFile}
 	if savedRemote.BaseURL != "" {
 		h.setRemote(savedRemote)
 	}
@@ -281,6 +289,7 @@ func MuzikoOpenService(musicDirC *C.char) *C.char {
 
 //export MuzikoCloseService
 func MuzikoCloseService(idC *C.char) {
+	defer func() { _ = recover() }()
 	id, err := strconv.Atoi(safeGoString(idC))
 	if err != nil {
 		return
@@ -293,8 +302,10 @@ func MuzikoCloseService(idC *C.char) {
 	}
 	svcMu.Unlock()
 	if h != nil {
+		h.closeCancel()
 		h.cancelDownloads()
-		h.wg.Wait()
+		h.svc.CloseTransfers()
+		h.svc.StopPrefetch()
 		h.proxyMu.Lock()
 		srv, pcli := h.proxySrv, h.proxyCli
 		h.proxyMu.Unlock()
@@ -307,6 +318,17 @@ func MuzikoCloseService(idC *C.char) {
 		if _, rcli := h.getRemote(); rcli != nil {
 			rcli.CloseIdleConnections()
 		}
+		done := make(chan struct{})
+		go func() {
+			h.wg.Wait()
+			close(done)
+		}()
+		timer := time.NewTimer(2 * time.Second)
+		select {
+		case <-done:
+			timer.Stop()
+		case <-timer.C:
+		}
 		if h.cleanup != nil {
 			h.cleanup()
 		}
@@ -314,7 +336,12 @@ func MuzikoCloseService(idC *C.char) {
 }
 
 //export MuzikoInvoke
-func MuzikoInvoke(idC, opC, argsC *C.char) *C.char {
+func MuzikoInvoke(idC, opC, argsC *C.char) (res *C.char) {
+	defer func() {
+		if r := recover(); r != nil {
+			res = C.CString(`{"error":"internal panic"}`)
+		}
+	}()
 	id, err := strconv.Atoi(safeGoString(idC))
 	if err != nil {
 		return C.CString(`{"error":"invalid handle"}`)
@@ -333,7 +360,15 @@ func MuzikoInvoke(idC, opC, argsC *C.char) *C.char {
 }
 
 //export MuzikoReadLibraryPic
-func MuzikoReadLibraryPic(idC, fileC *C.char, outLen *C.int) *C.char {
+func MuzikoReadLibraryPic(idC, fileC *C.char, outLen *C.int) (res *C.char) {
+	defer func() {
+		if r := recover(); r != nil {
+			if outLen != nil {
+				*outLen = 0
+			}
+			res = nil
+		}
+	}()
 	if outLen != nil {
 		*outLen = 0
 	}
@@ -349,7 +384,7 @@ func MuzikoReadLibraryPic(idC, fileC *C.char, outLen *C.int) *C.char {
 	relFile := service.NormalizeLocalPicFile(safeGoString(fileC))
 	var img []byte
 	if cfg, cli := h.getRemote(); cfg.BaseURL != "" {
-		img = service.ReadRemoteLibraryPic(cfg, cli, relFile)
+		img = service.ReadRemoteLibraryPic(h.closeCtx, cfg, cli, relFile)
 	} else {
 		_, img, err = h.svc.LocalPic(relFile)
 		if err != nil {
@@ -385,7 +420,7 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 			return nil, err
 		}
 		if cfg.BaseURL != "" {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(h.closeCtx, 10*time.Second)
 			defer cancel()
 			_, cli := h.getRemote()
 			if cli == nil {
@@ -413,32 +448,104 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 		return []byte(`{"ok":true}`), nil
 	}
 
-	parent, timeout := context.Background(), 12*time.Second
-	if op == "download" {
+	parent, timeout := h.closeCtx, 12*time.Second
+	switch op {
+	case "download":
 		parent, timeout = h.downloadParent(), 5*time.Minute
-	} else if op == "health" {
+	case "playlist_export":
+		timeout = 10 * time.Minute
+	case "health":
 		timeout = 8 * time.Second
+	case "about":
+		timeout = 2 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
-	if !strings.HasPrefix(op, "store_") {
-		if cfg, cli := h.getRemote(); cfg.BaseURL != "" {
-			out, err := service.InvokeRemote(ctx, cfg, cli, op, raw, h.wrapProxyURL)
-			if op == "health" {
-				if err != nil {
-					return service.OfflineRemoteHealth(cfg, err), nil
-				}
-				out = service.InjectRemoteHealth(out, cfg)
-			} else if op == "library" && err == nil && bytes.HasPrefix(out, []byte(`{"health":`)) {
-				out = service.InjectRemoteHealth(out, cfg)
-			}
-			return out, err
+	localOnly := strings.HasPrefix(op, "store_")
+	if !localOnly && (strings.HasPrefix(op, "transfer_") || op == "library") {
+		var ta struct {
+			Kind string `json:"kind"`
+			ID   string `json:"id"`
+			Text string `json:"text"`
+			Q    string `json:"q"`
 		}
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw, &ta)
+		}
+		kind := strings.TrimSpace(ta.Kind)
+		if op == "transfer_import" || op == "library" {
+			t := strings.TrimSpace(ta.Text)
+			if op == "library" {
+				t = strings.TrimSpace(ta.Q)
+			}
+			if strings.HasPrefix(strings.ToLower(t), "muziko://") {
+				if u, err := url.Parse(t); err == nil {
+					if qk := strings.TrimSpace(u.Query().Get("kind")); qk != "" {
+						kind = qk
+					} else if kind == "" {
+						kind = "user"
+					}
+				}
+			}
+		}
+		if strings.EqualFold(kind, "user") || (op == "transfer_poll" && h.svc.HasTransferSession(ta.ID)) {
+			localOnly = true
+		}
+	}
+
+	cfg, cli := h.getRemote()
+	if !localOnly && cfg.BaseURL != "" {
+		if op == "about" && h.svc.UserStore != nil {
+			m := map[string]any{}
+			if len(raw) > 0 { _ = json.Unmarshal(raw, &m) }
+			fav, pl, hist := h.svc.UserStore.Counts()
+			m["fav"], m["pl"], m["hist"] = fav, pl, hist
+			if b, e := json.Marshal(m); e == nil { raw = b }
+		}
+		out, err := service.InvokeRemote(ctx, cfg, cli, op, raw, h.wrapProxyURL)
+		if op == "health" && err != nil {
+			return service.OfflineRemoteHealth(cfg, err), nil
+		}
+		if err == nil {
+			switch op {
+			case "health", "sources", "transfer_import":
+				out = service.InjectRemoteHealth(out, cfg)
+			case "library", "transfer_poll":
+				if (op == "library" && bytes.HasPrefix(out, []byte(`{"transfer":`))) ||
+					(op == "transfer_poll" && bytes.Contains(out, []byte(`"received":true`))) {
+					if h.svc.UserStore != nil {
+						var resp struct {
+							Kind     string `json:"kind"`
+							JSON     string `json:"json"`
+							Received bool   `json:"received"`
+							Transfer *struct {
+								Kind string `json:"kind"`
+								JSON string `json:"json"`
+							} `json:"transfer"`
+						}
+						if json.Unmarshal(out, &resp) == nil {
+							var kind, rawJSON string
+							if op == "library" && resp.Transfer != nil {
+								kind, rawJSON = resp.Transfer.Kind, resp.Transfer.JSON
+							} else if op == "transfer_poll" && resp.Received {
+								kind, rawJSON = resp.Kind, resp.JSON
+							}
+							if kind == "user" && rawJSON != "" {
+								_, _ = h.svc.UserStore.Import(rawJSON)
+							}
+						}
+					}
+					out = service.InjectRemoteHealth(out, cfg)
+				}
+			}
+		}
+		return out, err
 	}
 
 	return h.svc.Invoke(ctx, op, raw, service.InvokeOptions{
 		StartedAt:    h.started,
+		ReadOnly:     op == "transfer_start" && cfg.BaseURL != "",
 		WrapProxyURL: h.wrapProxyURL,
 	})
 }

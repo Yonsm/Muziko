@@ -64,6 +64,24 @@ android {
     }
 }
 
+// app-daemon 必须打包 libmuziko_daemon.so。
+tasks.register("verifyDaemonCoreJniLibs") {
+    doLast {
+        ["arm64-v8a", "armeabi-v7a"].each { abi ->
+            def daemonDir = file("src/main/jniLibs/${abi}")
+            if (!new File(daemonDir, "libmuziko_daemon.so").exists()) {
+                throw new GradleException("app-daemon (${abi}) 缺少核心库 libmuziko_daemon.so")
+            }
+        }
+    }
+}
+
+tasks.configureEach { task ->
+    if (task.name.startsWith("merge") && task.name.endsWith("JniLibFolders")) {
+        task.dependsOn("verifyDaemonCoreJniLibs")
+    }
+}
+
 // 壳 APK 零第三方依赖，仅依赖 :core 守护服务模块。
 dependencies {
     implementation project(":core")

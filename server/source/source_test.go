@@ -3,6 +3,7 @@ package source
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -552,5 +553,597 @@ func TestOnlineProviderPicRaw(t *testing.T) {
 	}
 	if got2, err2 := p.Pic(context.Background(), "123"); err2 != nil || got2 != got || hits.Load() != 1 {
 		t.Fatalf("封面应命中内存缓存: got=%q err=%v hits=%d", got2, err2, hits.Load())
+	}
+}
+
+func TestSourceInheritanceDefaults(t *testing.T) {
+	src := OnlineSource{
+		En:   "demo",
+		Name: "示例",
+		OK:   map[string]any{"code": 200},
+	}
+	src.Ops.Search = &OpSpec{
+		Map:   map[string]string{"title": "s_title", "rid": "s_rid", "artist": "s_artist"},
+		State: map[string]string{"cid": "s_cid"},
+		Tiers: map[string]string{"1": "VIP"},
+	}
+	src.Ops.Boards = &BoardSpec{
+		Map: map[string]string{"title": "b_title", "rid": "b_rid"},
+	}
+	src.Ops.Playlists = &PlaylistSpec{
+		Map: map[string]string{"id": "pid", "name": "pname"},
+		List: &OpSpec{
+			URL:  "https://pl.example.invalid/list",
+			List: "items",
+		},
+		Detail: &OpSpec{
+			URL:  "https://pl.example.invalid/detail",
+			Body: "id={id}",
+			List: "tracks",
+			Map:  map[string]string{"pl_name": "name"},
+		},
+	}
+	p := NewOnlineProvider(src, nil, "")
+	var gotCT string
+	p.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		gotCT = req.Header.Get("Content-Type")
+		body := `{"code":200,"items":[{"pid":"10","pname":"热歌单"}]}`
+		if strings.Contains(req.URL.Path, "detail") {
+			body = `{"code":200,"name":"热歌单","tracks":[{"b_title":"晴天","b_rid":"9","s_artist":"周杰伦","s_cid":"c9"}]}`
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(body)),
+			Header:     make(http.Header),
+		}, nil
+	})}
+
+	pls, _, err := p.Playlists(context.Background(), 10, 0)
+	if err != nil || len(pls) != 1 || pls[0].ID != "10" || pls[0].Name != "热歌单" {
+		t.Fatalf("playlists.map 与默认 ok 继承失败: pls=%+v err=%v", pls, err)
+	}
+	summary, tracks, _, _, err := p.PlaylistDetail(context.Background(), "10", 10, 0)
+	if err != nil || summary.Name != "热歌单" || len(tracks) != 1 || tracks[0].Title != "晴天" || tracks[0].RID != "9" || tracks[0].Artist != "周杰伦" {
+		t.Fatalf("playlists.detail 曲目映射三级继承失败: summary=%+v tracks=%+v err=%v", summary, tracks, err)
+	}
+	if gotCT != "application/x-www-form-urlencoded" {
+		t.Fatalf("字符串 body 应自动补齐表单 Content-Type，实际 %q", gotCT)
+	}
+	if p.resolveOK(nil, true) != nil {
+		t.Fatalf("raw 请求不应继承默认 ok")
+	}
+}
+
+func TestExportPlaylistAntiRiskAndDedup(t *testing.T) {
+	origSearchMin, origSearchMax := exportSearchDelayMin, exportSearchDelayMax
+	origBurstPause := exportSearchBurstPause
+	origWriteMin, origWriteMax := exportWriteDelayMin, exportWriteDelayMax
+	origRetry := exportRetryBaseDelay
+	origChunk := exportChunkSize
+	exportSearchDelayMin, exportSearchDelayMax = 0, 0
+	exportSearchBurstPause = 0
+	exportWriteDelayMin, exportWriteDelayMax = 0, 0
+	exportRetryBaseDelay = 0
+	exportChunkSize = 2
+	t.Cleanup(func() {
+		exportSearchDelayMin, exportSearchDelayMax = origSearchMin, origSearchMax
+		exportSearchBurstPause = origBurstPause
+		exportWriteDelayMin, exportWriteDelayMax = origWriteMin, origWriteMax
+		exportRetryBaseDelay = origRetry
+		exportChunkSize = origChunk
+	})
+
+	src := OnlineSource{
+		En:   "MockNetease",
+		Name: "网易",
+		OK:   map[string]any{"code": 200},
+		Login: &LoginSpec{
+			Keys: []string{"MUSIC_U"},
+		},
+	}
+	src.Ops.Profile = &OpSpec{
+		URL:    "https://mock.invalid/profile",
+		Cookie: true,
+		Map:    map[string]string{"uid": "uid", "name": "nickname"},
+	}
+	src.Ops.Search = &OpSpec{
+		URL:   "https://mock.invalid/search",
+		Query: map[string]string{"q": "{q}"},
+		List:  "songs",
+		Map:   map[string]string{"rid": "id", "title": "name", "artist": "artist"},
+	}
+	src.Ops.Playlists = &PlaylistSpec{
+		Map: map[string]string{"id": "id", "name": "name", "creator": "creator"},
+		User: &OpSpec{
+			URL:    "https://mock.invalid/user/playlists",
+			Cookie: true,
+			List:   "playlists",
+		},
+		Detail: &OpSpec{
+			Steps: []StepSpec{
+				{
+					URL:     "https://mock.invalid/playlist/detail",
+					Query:   map[string]string{"id": "{id}"},
+					List:    "trackIds",
+					JoinIDs: "id",
+					Slice:   true,
+				},
+				{
+					URL:   "https://mock.invalid/song/detail",
+					Query: map[string]string{"ids": "{ids}"},
+					List:  "songs",
+				},
+			},
+		},
+		Create: &OpSpec{
+			URL:    "https://mock.invalid/playlist/create",
+			Method: http.MethodPost,
+			Cookie: true,
+			Pick:   "id",
+		},
+		Add: &OpSpec{
+			URL:    "https://mock.invalid/playlist/add",
+			Method: http.MethodPost,
+			Query:  map[string]string{"pid": "{pid}", "rids": "{rids}"},
+			Cookie: true,
+		},
+	}
+
+	var searchCalls, songDetailCalls, addCalls int
+	var addedPIDs []string
+	var addedChunks []string
+	failFirstAdd := true
+	failSecondChunkAlways := false
+
+	// 构造 120 首已有曲目（超过单页 100 上限），验证两步歌单全量去重且不触发第二步 song/detail
+	var existIDs []string
+	for i := 1; i <= 120; i++ {
+		existIDs = append(existIDs, fmt.Sprintf(`{"id":"%d"}`, i))
+	}
+	existTrackIDsJSON := `{"code":200,"trackIds":[` + strings.Join(existIDs, ",") + `]}`
+
+	p := NewOnlineProvider(src, nil, "MUSIC_U=tok")
+	p.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		resp := func(status int, body string) (*http.Response, error) {
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		}
+		switch req.URL.Path {
+		case "/profile":
+			return resp(200, `{"code":200,"uid":"u1","nickname":"我本人"}`)
+		case "/user/playlists":
+			// 同名歌单中第一个是别人创建的收藏歌单，第二个才是本人自建
+			return resp(200, `{"code":200,"playlists":[{"id":"other_pl","name":"我的曲库","creator":"路人甲"},{"id":"my_pl","name":"我的曲库","creator":"我本人"}]}`)
+		case "/playlist/detail":
+			return resp(200, existTrackIDsJSON)
+		case "/song/detail":
+			songDetailCalls++
+			ids := strings.Split(req.URL.Query().Get("ids"), ",")
+			var songs []string
+			for _, id := range ids {
+				if id == "120" {
+					songs = append(songs, `{"id":"120","name":"晴天","artist":"周杰伦"}`)
+				} else if id != "" {
+					songs = append(songs, fmt.Sprintf(`{"id":"%s","name":"Old-%s","artist":"A"}`, id, id))
+				}
+			}
+			return resp(200, `{"code":200,"songs":[`+strings.Join(songs, ",")+`]}`)
+		case "/search":
+			searchCalls++
+			q := req.URL.Query().Get("q")
+			switch {
+			case strings.Contains(q, "晴天"):
+				return resp(200, `{"code":200,"songs":[{"id":"999","name":"晴天","artist":"周杰伦"}]}`)
+			case strings.Contains(q, "七里香"):
+				return resp(200, `{"code":200,"songs":[{"id":"201","name":"七里香","artist":"周杰伦"}]}`)
+			case strings.Contains(q, "稻香"):
+				return resp(200, `{"code":200,"songs":[{"id":"202","name":"稻香","artist":"周杰伦"}]}`)
+			case strings.Contains(q, "夜曲"):
+				return resp(200, `{"code":200,"songs":[{"id":"203","name":"夜曲","artist":"周杰伦"}]}`)
+			default:
+				return resp(200, `{"code":200,"songs":[]}`)
+			}
+		case "/playlist/add":
+			addCalls++
+			pid := req.URL.Query().Get("pid")
+			rids := req.URL.Query().Get("rids")
+			if failFirstAdd {
+				failFirstAdd = false
+				return resp(403, `{"code":403,"message":"Cheating"}`)
+			}
+			if failSecondChunkAlways && strings.Contains(rids, "203") {
+				return resp(403, `{"code":403,"message":"频繁"}`)
+			}
+			addedPIDs = append(addedPIDs, pid)
+			addedChunks = append(addedChunks, rids)
+			return resp(200, `{"code":200}`)
+		default:
+			return resp(404, `{"code":404}`)
+		}
+	})}
+
+	inputs := []ExportTrackInput{
+		{Title: "晴天", Artist: "周杰伦"},  // 已在 120 首旧曲中（哪怕搜索会返回不同 ID 999），应在搜索前按歌名+歌手直接跳过
+		{Title: "七里香", Artist: "周杰伦"}, // 新曲 201
+		{Title: "稻香", Artist: "周杰伦"},  // 新曲 202
+		{Title: "七里香", Artist: "周杰伦"}, // 重复输入，应只搜索 1 次
+		{Title: "夜曲", Artist: "周杰伦"},  // 新曲 203（第二批）
+	}
+
+	// 场景 1：跳过他人同名歌单 + 全量 120 首按歌名/ID去重 + 首批 403 自动退避重试成功
+	res, err := p.ExportPlaylist(context.Background(), "我的曲库", inputs)
+	if err != nil {
+		t.Fatalf("ExportPlaylist 失败: %v", err)
+	}
+	if res.PlaylistID != "my_pl" || res.Synced != 3 || res.Remaining != 0 {
+		t.Fatalf("期望命中本人自建歌单 my_pl 并同步 3 首，实际: %+v", res)
+	}
+	if songDetailCalls != 2 {
+		t.Fatalf("120 首两步歌单应分页拉取 2 次 song/detail 以获取歌名去重，实际调用 %d 次", songDetailCalls)
+	}
+	if searchCalls != 3 {
+		t.Fatalf("已有曲目应在搜索前直接跳过，仅搜索 3 首新曲，实际搜索 %d 次", searchCalls)
+	}
+	if len(addedPIDs) != 2 || addedPIDs[0] != "my_pl" || addedChunks[0] != "201,202" || addedChunks[1] != "203" {
+		t.Fatalf("分批写入不符合预期: pids=%v chunks=%v", addedPIDs, addedChunks)
+	}
+
+	// 场景 2：再次推送相同曲目，应 100% 命中匹配缓存（0 次搜索），且第二批持续 403 时保留第一批已同步进度
+	searchCalls = 0
+	failSecondChunkAlways = true
+	res2, err := p.ExportPlaylist(context.Background(), "我的曲库", inputs)
+	if err != nil {
+		t.Fatalf("部分成功场景不应返回致命错误: %v", err)
+	}
+	if searchCalls != 0 {
+		t.Fatalf("二次导出应命中匹配缓存，实际搜索 %d 次", searchCalls)
+	}
+	if res2.Synced != 2 || res2.Remaining != 1 {
+		t.Fatalf("期望保留部分成功进度 Synced=2 Remaining=1，实际: %+v", res2)
+	}
+
+	// 场景 3：搜索连续 3 次 403 风控应立即熔断，不再继续打完剩余曲目
+	var riskSearchCalls int
+	pRisk := NewOnlineProvider(src, nil, "MUSIC_U=tok")
+	pRisk.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/profile" || req.URL.Path == "/user/playlists" {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"code":200,"playlists":[]}`)), Header: make(http.Header)}, nil
+		}
+		riskSearchCalls++
+		return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader(`{"code":403,"message":"Cheating"}`)), Header: make(http.Header)}, nil
+	})}
+	many := make([]ExportTrackInput, 10)
+	for i := range many {
+		many[i] = ExportTrackInput{Title: fmt.Sprintf("Song-%d", i), Artist: "Artist"}
+	}
+	_, err = pRisk.ExportPlaylist(context.Background(), "风控测试", many)
+	if err == nil || !strings.Contains(err.Error(), "风控") {
+		t.Fatalf("连续 403 应触发风控熔断错误，实际: %v", err)
+	}
+	// 每首重试 1 次（共 2 次），连续 3 首 = 6 次后立即熔断，远小于 10*2=20
+	if riskSearchCalls != 6 {
+		t.Fatalf("期望在 3 首连续风控（6 次请求）后熔断，实际请求 %d 次", riskSearchCalls)
+	}
+}
+
+func TestSourcesManage(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	strp := func(s string) *string { return &s }
+	_, _, rows, _, err := Manage(ctx, dir, nil, "", "zh")
+	if err != nil || len(rows) < 2 || rows[0].ID != "_builtin" || !rows[0].On {
+		t.Fatalf("默认首行应为开启的 _builtin，实际: %+v err=%v", rows, err)
+	}
+	b, resolved, _, _, err := Manage(ctx, dir, strp("radio:SOMA"), "", "zh")
+	if err != nil || Save(dir, b) != nil {
+		t.Fatalf("save off radio:SOMA failed: %v", err)
+	}
+	for _, r := range ApplyDisabled(resolved).Radio {
+		if r.ID() == "SOMA" { t.Fatalf("禁用 radio:SOMA 后不应出现在生效电台列表中") }
+	}
+	ts := ExportTianshu(&Config{Include: []string{"builtin"}, Headers: map[string]string{"Cookie": "secret=1"}})
+	if dec, err := DecodeCompressedSources(ts); err != nil || strings.Contains(string(dec), "secret=1") {
+		t.Fatalf("导出天书应剥离 Cookie 头，实际: %s err=%v", string(dec), err)
+	}
+	// 含 {"en":"PICK"} 占位且关闭 _builtin 时，悬空 stub 应被跳过而非残余幽灵源 PICK
+	if err := Save(dir, []byte(`{"include":["builtin"],"radio":[{"en":"PICK"}]}`)); err != nil { t.Fatal(err) }
+	b2, res2, _, _, err := Manage(ctx, dir, strp("_builtin"), "", "zh")
+	if err != nil || Save(dir, b2) != nil || len(res2.Radio) != 0 || len(res2.Podcast) != 0 {
+		t.Fatalf("关闭 _builtin 后不应残留悬空 PICK，实际 radio=%+v podcast=%+v err=%v", res2.Radio, res2.Podcast, err)
+	}
+	sample := `{"include":["builtin"],"disabled":["online:DEMO.playlists.push"],"online":[{"en":"DEMO","name":"示例","ops":{"boards":{"static":[{"id":"1","name":"榜"}]},"playlists":{"list":{"url":"https://a.invalid"},"create":{"url":"https://a.invalid/c"},"add":{"url":"https://a.invalid/a"}}}}]}`
+	_, res3, r3, _, err := Manage(ctx, dir, nil, sample, "en")
+	if err != nil || len(r3) == 0 || r3[0].Label != "Built-in Sources (Podcast / Radio)" {
+		t.Fatalf("Manage raw 失败: %+v err=%v", r3, err)
+	}
+	eff3 := ApplyDisabled(res3)
+	if len(eff3.Online) != 1 || eff3.Online[0].Ops.Playlists == nil || eff3.Online[0].Ops.Playlists.Create != nil || eff3.Online[0].Ops.Playlists.List == nil {
+		t.Fatalf("禁用 playlists.push 应仅置空 create/add 保留 list，实际: %+v", eff3.Online[0].Ops.Playlists)
+	}
+	lblCfg := &Config{Online: []OnlineSource{
+		{En: "WY", Name: "网易", Ops: struct {
+			Search    *OpSpec       `json:"search,omitempty"`
+			URL       *OpSpec       `json:"url,omitempty"`
+			Lyric     *OpSpec       `json:"lyric,omitempty"`
+			Pic       *OpSpec       `json:"pic,omitempty"`
+			Profile   *OpSpec       `json:"profile,omitempty"`
+			Boards    *BoardSpec    `json:"boards,omitempty"`
+			Playlists *PlaylistSpec `json:"playlists,omitempty"`
+		}{Playlists: &PlaylistSpec{Name: "网易云歌单", List: &OpSpec{URL: "https://a.invalid"}, User: &OpSpec{URL: "https://a.invalid/u"}}}},
+		{En: "BL", Name: "哔哩", Ops: struct {
+			Search    *OpSpec       `json:"search,omitempty"`
+			URL       *OpSpec       `json:"url,omitempty"`
+			Lyric     *OpSpec       `json:"lyric,omitempty"`
+			Pic       *OpSpec       `json:"pic,omitempty"`
+			Profile   *OpSpec       `json:"profile,omitempty"`
+			Boards    *BoardSpec    `json:"boards,omitempty"`
+			Playlists *PlaylistSpec `json:"playlists,omitempty"`
+		}{Playlists: &PlaylistSpec{Mine: "哔哩收藏", User: &OpSpec{URL: "https://b.invalid/u"}}}},
+	}}
+	byID := map[string]string{}
+	for _, r := range InspectFlat(lblCfg, lblCfg, "zh") { byID[r.ID] = r.Label }
+	if byID["online:WY.playlists"] != "  └ 网易云歌单" || byID["online:WY.playlists.user"] != "    └ 我的-网易歌单" || byID["online:BL.playlists.user"] != "    └ 我的-哔哩收藏" {
+		t.Fatalf("歌单开关标签未与 UI 对齐: %+v", byID)
+	}
+}
+
+func TestVIPTokenStateTrialAndStepsCookie(t *testing.T) {
+	// 1. VIP 曲目返回试听片段时应标 invalid，返回完整直链时标 valid
+	src := OnlineSource{
+		En:    "MOCK",
+		Name:  "测试",
+		Login: &LoginSpec{Keys: []string{"SID"}},
+	}
+	src.Ops.Search = &OpSpec{Tiers: map[string]string{"1": "VIP"}}
+	src.Ops.URL = &OpSpec{
+		URL:    "https://mock.invalid/url?id={rid}",
+		Cookie: true,
+		Pick:   "url",
+		Trial:  "trial",
+	}
+	p := NewOnlineProvider(src, nil, "SID=ok")
+	p.rememberTrack("v1", Track{RID: "v1", Title: "VIP曲", VIPTag: "VIP"}, nil)
+	trialMode := true
+	p.cli = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		body := `{"url":"https://cdn.invalid/full.mp3"}`
+		if trialMode {
+			body = `{"url":"https://cdn.invalid/trial.mp3","trial":{"start":0,"end":30}}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+	if _, err := p.URL(context.Background(), "v1", ""); err != nil {
+		t.Fatalf("URL(trial) 失败: %v", err)
+	}
+	if st := p.VIPStatus(); st.State != "invalid" {
+		t.Fatalf("VIP 曲目仅返回试听时应将 tokenState 标为 invalid，实际 %+v", st)
+	}
+	trialMode = false
+	if _, err := p.URL(context.Background(), "v1", ""); err != nil {
+		t.Fatalf("URL(full) 失败: %v", err)
+	}
+	if st := p.VIPStatus(); st.State != "valid" {
+		t.Fatalf("VIP 曲目拿到完整直链后应将 tokenState 标为 valid，实际 %+v", st)
+	}
+
+	// 2. steps 中通过 headers 显式传递 {cookie}（如哔哩）应正确识别 usedCookie=true
+	stepSrc := OnlineSource{
+		En:    "BTEST",
+		Name:  "步测",
+		Login: &LoginSpec{Keys: []string{"SESSDATA"}},
+	}
+	stepSrc.Ops.Search = &OpSpec{Tiers: map[string]string{"1": "VIP"}}
+	stepSrc.Ops.URL = &OpSpec{
+		Steps: []StepSpec{
+			{URL: "https://mock.invalid/step1?id={rid}", Save: map[string]string{"cid": "cid"}},
+			{URL: "https://mock.invalid/step2?cid={cid}", Headers: map[string]string{"Cookie": "{cookie}; extra=1"}, Pick: "url"},
+		},
+	}
+	ps := NewOnlineProvider(stepSrc, nil, "SESSDATA=s1")
+	ps.rememberTrack("b1", Track{RID: "b1", Title: "大会员", VIPTag: "VIP"}, nil)
+	ps.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := `{"cid":"99"}`
+		if strings.Contains(req.URL.Path, "step2") {
+			body = `{"url":"https://cdn.invalid/bili.m4a"}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+	if _, err := ps.URL(context.Background(), "b1", ""); err != nil {
+		t.Fatalf("steps URL 失败: %v", err)
+	}
+	if st := ps.VIPStatus(); st.State != "valid" {
+		t.Fatalf("steps 通过 headers 传 {cookie} 播通 VIP 后应标为 valid，实际 %+v", st)
+	}
+}
+
+func TestCrossSourceUsesSelfWhenLoggedIn(t *testing.T) {
+	// cross: true 的音源：未登录时优先跨源；已登录时先走本源并触发被动验证，本源失败再跨源兜底。
+	originSrc := OnlineSource{
+		En:    "CROSS",
+		Name:  "跨源测",
+		Cross: true,
+		Login: &LoginSpec{Keys: []string{"SID"}},
+	}
+	originSrc.Ops.Search = &OpSpec{Tiers: map[string]string{"1": "VIP"}}
+	originSrc.Ops.URL = &OpSpec{URL: "https://origin.invalid/url?id={rid}", Cookie: true, Pick: "url"}
+
+	altSrc := OnlineSource{En: "ALT", Name: "备源"}
+	altSrc.Ops.Search = &OpSpec{
+		URL:  "https://alt.invalid/search?q={q}",
+		List: "list",
+		Map:  map[string]string{"rid": "id", "title": "title", "artist": "artist"},
+	}
+	altSrc.Ops.URL = &OpSpec{URL: "https://alt.invalid/url?id={rid}", Pick: "url"}
+
+	originFail := false
+	origin := NewOnlineProvider(originSrc, nil, "")
+	origin.rememberTrack("v1", Track{RID: "v1", Title: "晴天", Artist: "周杰伦", VIPTag: "VIP"}, nil)
+	origin.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := `{"url":"https://origin-cdn.invalid/v1.mp3"}`
+		if originFail {
+			body = `{"url":""}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+	alt := NewOnlineProvider(altSrc, nil, "")
+	alt.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := `{"url":"https://alt-cdn.invalid/a1.mp3"}`
+		if strings.Contains(req.URL.Path, "search") {
+			body = `{"list":[{"id":"a1","title":"晴天","artist":"周杰伦"}]}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+
+	reg := NewOnlineRegistry()
+	reg.Register(origin)
+	reg.Register(alt)
+	ctx := context.Background()
+
+	// 1. 未登录：cross=true 优先走跨源
+	if u, err := reg.URLWithMeta(ctx, "CROSS", "v1", "", "晴天", "周杰伦"); err != nil || !strings.Contains(u, "alt-cdn.invalid") {
+		t.Fatalf("未登录时 cross 源应优先跨源，实际 u=%q err=%v", u, err)
+	}
+
+	// 2. 已登录：优先走本源并触发被动验证为 valid
+	origin.SetCookie("SID=ok")
+	if u, err := reg.URLWithMeta(ctx, "CROSS", "v1", "", "晴天", "周杰伦"); err != nil || !strings.Contains(u, "origin-cdn.invalid") {
+		t.Fatalf("已登录时 cross 源应优先走本源，实际 u=%q err=%v", u, err)
+	}
+	if st := origin.VIPStatus(); st.State != "valid" {
+		t.Fatalf("已登录走本源播通 VIP 后应标为 valid，实际 %+v", st)
+	}
+
+	// 3. 已登录但本源取链失败：仍应跨源兜底
+	originFail = true
+	if u, err := reg.URLWithMeta(ctx, "CROSS", "v1", "", "晴天", "周杰伦"); err != nil || !strings.Contains(u, "alt-cdn.invalid") {
+		t.Fatalf("已登录但本源失败时应跨源兜底，实际 u=%q err=%v", u, err)
+	}
+
+	// 4. 已登录但令牌已标为 invalid：应跳过本源直接优先跨源
+	originFail = false
+	origin.RecordTokenResult(false, "expired")
+	if u, err := reg.URLWithMeta(ctx, "CROSS", "v1", "", "晴天", "周杰伦"); err != nil || !strings.Contains(u, "alt-cdn.invalid") {
+		t.Fatalf("令牌已失效时 cross 源应直接优先跨源，实际 u=%q err=%v", u, err)
+	}
+
+	// 5. 匿名 fallback（未声明 fb.Cookie）返回直链时不应将未测 Cookie 误标为 valid
+	fbSrc := OnlineSource{En: "FB", Name: "兜底测", Login: &LoginSpec{Keys: []string{"SID"}}}
+	fbSrc.Ops.Search = &OpSpec{Tiers: map[string]string{"1": "VIP"}}
+	fbSrc.Ops.URL = &OpSpec{
+		URL: "https://fb.invalid/main?id={rid}", Cookie: true, Pick: "url",
+		Fallback: []StepSpec{{URL: "https://fb.invalid/anon?id={rid}", Raw: true}},
+	}
+	fb := NewOnlineProvider(fbSrc, nil, "SID=ok")
+	fb.rememberTrack("v1", Track{RID: "v1", Title: "VIP曲", VIPTag: "VIP"}, nil)
+	fb.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.Contains(req.URL.Path, "main") {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"url":""}`)), Header: make(http.Header)}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("https://anon-cdn.invalid/trial.mp3")), Header: make(http.Header)}, nil
+	})}
+	if u, err := fb.URL(ctx, "v1", ""); err != nil || !strings.Contains(u, "anon-cdn.invalid") {
+		t.Fatalf("匿名 fallback 取链失败: u=%q err=%v", u, err)
+	}
+	if st := fb.VIPStatus(); st.State != "untested" {
+		t.Fatalf("匿名 fallback 不应误标 tokenState=valid，实际 %+v", st)
+	}
+}
+
+func TestTianshuSlimDefaultsAndCodec(t *testing.T) {
+	// 1. BoardItem 支持紧凑 "id:name" 串与传统对象双格式解析，并按边界安全导出
+	var items []BoardItem
+	if err := json.Unmarshal([]byte(`["3778678:热歌榜",{"id":"26","name":"热歌"},"1:A:B",{"id":"x:y","name":"含冒号ID"}]`), &items); err != nil {
+		t.Fatalf("BoardItem 双格式解析失败: %v", err)
+	}
+	if len(items) != 4 || items[0].ID != "3778678" || items[0].Name != "热歌榜" ||
+		items[1].ID != "26" || items[1].Name != "热歌" ||
+		items[2].ID != "1" || items[2].Name != "A:B" ||
+		items[3].ID != "x:y" || items[3].Name != "含冒号ID" {
+		t.Fatalf("BoardItem 解析结果不符: %+v", items)
+	}
+	marshaled, err := json.Marshal(items)
+	if err != nil || string(marshaled) != `["3778678:热歌榜","26:热歌","1:A:B",{"id":"x:y","name":"含冒号ID"}]` {
+		t.Fatalf("BoardItem 序列化不符: got=%s err=%v", marshaled, err)
+	}
+
+	// 2. CookieNeed 缺省回退 login.keys[:1]，profile/user 歌单默认透传 Cookie，boards.map 按键继承 search.map
+	src := OnlineSource{
+		En:    "DEMO",
+		Name:  "演示",
+		Login: &LoginSpec{URL: "https://example.invalid/", Keys: []string{"SID", "EXTRA"}},
+	}
+	src.Ops.Search = &OpSpec{
+		Map:   map[string]string{"rid": "id", "title": "name", "artist": "ar"},
+		State: map[string]string{"cid": "cid"},
+	}
+	src.Ops.Boards = &BoardSpec{
+		Static: []BoardItem{{ID: "1", Name: "热榜"}},
+		URL:    "https://example.invalid/board?id={bid}",
+		List:   "items",
+		Map:    map[string]string{"title": "bname"},
+	}
+	src.Ops.Profile = &OpSpec{
+		URL: "https://example.invalid/profile",
+		Map: map[string]string{"uid": "uid", "name": "nick"},
+	}
+	src.Ops.Playlists = &PlaylistSpec{
+		Map:  map[string]string{"id": "id", "name": "name"},
+		User: &OpSpec{URL: "https://example.invalid/user/pl", List: "list"},
+	}
+	p := NewOnlineProvider(src, nil, "SID=abc")
+	if !slices.Equal(p.CookieNeed(), []string{"SID"}) || !p.HasCookie() {
+		t.Fatalf("CookieNeed 应默认取 keys[:1]，实际 need=%v hasCookie=%v", p.CookieNeed(), p.HasCookie())
+	}
+	var gotProfileCookie, gotUserPLCookie string
+	p.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := `{}`
+		switch req.URL.Path {
+		case "/profile":
+			gotProfileCookie = req.Header.Get("Cookie")
+			body = `{"uid":"u1","nick":"测试用户"}`
+		case "/user/pl":
+			gotUserPLCookie = req.Header.Get("Cookie")
+			body = `{"list":[{"id":"p1","name":"我的歌单"}]}`
+		case "/board":
+			body = `{"items":[{"id":"r1","bname":"晴天","ar":"周杰伦","cid":"c1"}]}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+	if info, err := p.Profile(context.Background()); err != nil || info.UserID != "u1" || gotProfileCookie != "SID=abc" {
+		t.Fatalf("Profile 默认透传 Cookie 失败: info=%+v cookie=%q err=%v", info, gotProfileCookie, err)
+	}
+	if pls, _, err := p.UserPlaylists(context.Background(), 10, 0); err != nil || len(pls) != 1 || gotUserPLCookie != "SID=abc" {
+		t.Fatalf("UserPlaylists 默认透传 Cookie 失败: pls=%+v cookie=%q err=%v", pls, gotUserPLCookie, err)
+	}
+	if tracks, err := p.BoardTracks(context.Background(), 1, 10, 0); err != nil || len(tracks) != 1 || tracks[0].RID != "r1" || tracks[0].Title != "晴天" || tracks[0].Artist != "周杰伦" || p.lookupState("r1")["cid"] != "c1" {
+		t.Fatalf("BoardTracks 按键继承 search.map/state 失败: tracks=%+v st=%+v err=%v", tracks, p.lookupState("r1"), err)
+	}
+
+	// 3. ExportTianshu 不应对 & 做 HTML 转义（\u0026）
+	ts := ExportTianshu(&Config{
+		Online: []OnlineSource{{
+			En: "DEMO", Name: "演示",
+			Ops: struct {
+				Search    *OpSpec       `json:"search,omitempty"`
+				URL       *OpSpec       `json:"url,omitempty"`
+				Lyric     *OpSpec       `json:"lyric,omitempty"`
+				Pic       *OpSpec       `json:"pic,omitempty"`
+				Profile   *OpSpec       `json:"profile,omitempty"`
+				Boards    *BoardSpec    `json:"boards,omitempty"`
+				Playlists *PlaylistSpec `json:"playlists,omitempty"`
+			}{Search: &OpSpec{URL: "https://example.invalid/s?a=1&b=2"}},
+		}},
+	})
+	dec, err := DecodeCompressedSources(ts)
+	if err != nil || strings.Contains(string(dec), `\u0026`) || !strings.Contains(string(dec), "a=1&b=2") {
+		t.Fatalf("ExportTianshu 不应将 & 转义为 \\u0026: dec=%s err=%v", dec, err)
+	}
+
+	// 4. 格式化 JSON（含换行缩进）压缩往返
+	pretty := []byte("{\n\t\"online\": [\n\t\t{\"en\": \"DEMO\", \"ops\": {\"search\": {\"url\": \"https://example.invalid/api/s?a=1&b=2\"}}}\n\t]\n}")
+	encPretty, err := EncodeCompressedSources(pretty)
+	if err != nil {
+		t.Fatalf("EncodeCompressedSources(pretty) 失败: %v", err)
+	}
+	decPretty, err := DecodeCompressedSources(encPretty)
+	if err != nil || string(decPretty) != string(pretty) {
+		t.Fatalf("格式化 JSON 往返失败: err=%v got=%q", err, decPretty)
 	}
 }

@@ -28,7 +28,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsetsController
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -49,9 +48,10 @@ import android.widget.PopupWindow
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import me.muziko.core.MuzikoConfig
 import me.muziko.core.PermissionHelper
+import java.text.Collator
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
@@ -61,6 +61,17 @@ import java.util.concurrent.Executors
  * - 完整功能：发现（音源与榜单胶囊 + 失败重试 + 批量下载）、曲库（全部合集筛选 + 重扫）、播客、电台、我的（胶囊切换 + 内联曲目列表）
  * - 保留 Android TV 遥控器 D-pad 焦点框、菜单键与媒体快捷键
  */
+internal fun sortLabel(mode: String): String = when (mode) {
+    "title" -> tr("标题升序", "Title ↑"); "title_desc" -> tr("标题降序", "Title ↓")
+    "artist" -> tr("歌手升序", "Artist ↑"); "artist_desc" -> tr("歌手降序", "Artist ↓")
+    else -> tr("默认排序", "Default")
+}
+
+internal fun nextSortMode(mode: String, allowDefault: Boolean = true): String = when (mode) {
+    "title" -> "title_desc"; "title_desc" -> "artist"; "artist" -> "artist_desc"
+    "artist_desc" -> if (allowDefault) "" else "title"; else -> "title"
+}
+
 class PlayerActivity : Activity() {
     private val io = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
@@ -70,7 +81,6 @@ class PlayerActivity : Activity() {
     private val client = MuzikoClient()
     private lateinit var userStore: UserStore
 
-    private val launchedAtMs = System.currentTimeMillis()
     private var currentThemePref: MuzikoThemePref = MuzikoThemePref.AUTO
     private var currentTheme: MuzikoTheme = MuzikoTheme.PORCELAIN
 
@@ -161,6 +171,7 @@ class PlayerActivity : Activity() {
 
     private var boards: List<BoardInfo> = emptyList()
     private var onlineTracks: List<TrackItem> = emptyList()
+    private var rawLocalTracks: MutableList<TrackItem> = mutableListOf()
     private var localTracks: MutableList<TrackItem> = mutableListOf()
     private var podcastFeeds: List<PodcastFeed> = emptyList()
     private var askedNotifPerm = false
@@ -208,12 +219,12 @@ class PlayerActivity : Activity() {
 
     private lateinit var searchBarBox: LinearLayout
     private lateinit var searchLeftSlot: LinearLayout
+    private lateinit var searchFieldBox: LinearLayout
     private lateinit var searchEt: EditText
+    private lateinit var searchHintIconView: ImageView
     private lateinit var searchClearBtn: TextView
-    private lateinit var searchActionBtn: TextView
+    private lateinit var searchActionBtn: ImageView
     private var hasSearchLeftCapsule: Boolean = false
-    private var searchHintIcon: android.graphics.drawable.Drawable? = null
-    private var searchHintIconShown: Boolean = false
     private var activeDropdown: PopupWindow? = null
     private var searchHistoryPopupOpen = false
     private var pendingMusicDirPick = false
@@ -224,7 +235,9 @@ class PlayerActivity : Activity() {
     private lateinit var slowNoticeOverlay: LinearLayout
     private lateinit var slowNoticeTv: TextView
     private lateinit var slowCancelBtn: TextView
-    private var activeToast: Toast? = null
+    private lateinit var toastTv: TextView
+    private var toastIsError = false
+    private val toastHide = Runnable { if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false; syncTopStatusBars() } }
 
     private lateinit var listCardWrap: FrameLayout
     private lateinit var listScanBar: View
@@ -271,7 +284,15 @@ class PlayerActivity : Activity() {
     private var displayedTracks: List<TrackItem> = emptyList()
     private var displayedPodcastFeeds: List<PodcastFeed> = emptyList()
     private var showingPodcastChannelList = false
-    private var activePlaylistIdForRows: String? = null
+    private var boardQuery = ""
+    private var loadingPlaylistKey: String? = null
+    private var activePlaylistQueueKey: String? = null
+    private var activeQueueTitle: String = ""
+    private var queueSortMode: String = ""
+    private var activeLocalPlaylistId: String = ""
+    private val cloudPlaylists: HashMap<String, List<TrackItem>> = HashMap()
+    private val cloudPlLoading: HashSet<String> = HashSet()
+    private var libPushing = false
     private var listCols = 1
 
     private fun activeListCols(): Int = listCols
@@ -351,25 +372,37 @@ class PlayerActivity : Activity() {
     private val podcastFeedAdapter = object : BaseAdapter() {
         private fun feedRows(): Int = (displayedPodcastFeeds.size + listCols - 1) / listCols
         private fun favEpisodes(): List<TrackItem> = if (activeTab == "mine" && mineMode == "podcast") displayedTracks else emptyList()
-        override fun getViewTypeCount(): Int = 2
-        override fun getItemViewType(position: Int): Int = if (position < feedRows()) 0 else 1
         override fun getCount(): Int = feedRows() + (favEpisodes().size + listCols - 1) / listCols
         override fun getItem(p: Int): Any = if (p < feedRows()) displayedPodcastFeeds[minOf(p * listCols, displayedPodcastFeeds.lastIndex)] else favEpisodes()[minOf((p - feedRows()) * listCols, favEpisodes().lastIndex)]
         override fun getItemId(p: Int): Long = p.toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val fRows = feedRows()
             return if (position < fRows) {
-                wrapGridRow(convertView, position, displayedPodcastFeeds.size, ::createPodcastFeedRowView) { cell, idx ->
-                    bindPodcastFeedRow(cell, displayedPodcastFeeds[idx])
+                wrapGridRow(convertView, position, displayedPodcastFeeds.size, ::createTrackRowView) { cell, idx ->
+                    val f = displayedPodcastFeeds[idx]
+                    bindTrackRow(cell, TrackItem(key = "feed:${f.url}", title = f.name, artist = f.category.ifEmpty { tr("播客频道", "Podcast channel") }, pic = f.pic, url = f.url, kind = "podcast_feed", source = f.source, rid = f.id), idx, feed = f)
                 }
             } else {
                 val eps = favEpisodes()
                 wrapGridRow(convertView, position - fRows, eps.size, ::createTrackRowView, rowOffset = fRows, idxOffset = displayedPodcastFeeds.size) { cell, idx ->
-                    bindTrackRow(cell, eps[idx], idx)
+                    bindTrackRow(cell, eps[idx], displayedPodcastFeeds.size + idx)
                 }
             }
         }
     }
+
+
+    private fun activeBoardIsPlaylists(): Boolean =
+        boards.firstOrNull { it.id == activeBoardId }?.isPlaylists == true
+
+    private fun loggedInUserPlaylistSources(): List<String> =
+        if (features.readOnly) emptyList() else features.sourceMeta.filter { m -> m.hasUserPlaylists && vips.any { it.platform == m.id && it.loggedIn && it.tokenState != "invalid" } }.map { it.id }
+
+    private fun exportablePlaylistSources(): List<String> =
+        if (features.readOnly) emptyList() else features.sourceMeta.filter { m -> m.canExportPlaylist && vips.any { it.platform == m.id && it.loggedIn && it.tokenState != "invalid" } }.map { it.id }
+
+    private fun syncableTracks(items: List<TrackItem>): List<TrackItem> =
+        items.filter { it.kind != "radio" && it.kind != "podcast" && it.title.isNotEmpty() }
 
 
 
@@ -425,6 +458,8 @@ class PlayerActivity : Activity() {
 
     private fun backfillListPic(key: String, pic: String) {
         if (key.startsWith("library:")) {
+            val ri = rawLocalTracks.indexOfFirst { it.key == key && it.pic.isBlank() }
+            if (ri >= 0) rawLocalTracks[ri] = rawLocalTracks[ri].copy(pic = pic)
             val li = localTracks.indexOfFirst { it.key == key && it.pic.isBlank() }
             if (li >= 0) localTracks = localTracks.toMutableList().apply { this[li] = this[li].copy(pic = pic) }
         } else {
@@ -539,6 +574,7 @@ class PlayerActivity : Activity() {
             applyTheme()
         }
         if (aboutDialog?.isShowing == true) showAboutDialog(animate = false)
+        if (themeChanged && vipDialog?.isShowing == true) showVipDialog()
         nowPlayingDialog?.takeIf { it.isShowing }?.onConfigChanged(themeChanged)
         applyCompactLayoutForOrientation()
         renderActiveTab()
@@ -1111,7 +1147,6 @@ class PlayerActivity : Activity() {
         localScanAnim?.cancel()
         localScanAnim = null
         sweepPending = null
-        activeToast?.cancel(); activeToast = null
         localScanPollRunnable = null
         slowLoadRunnable = null
         main.removeCallbacksAndMessages(null)
@@ -1226,6 +1261,7 @@ class PlayerActivity : Activity() {
         ensureTabLoaded(activeTab)
         playerService?.engine?.reloadFromStore()
         nowPlayingDialog?.takeIf { it.isShowing }?.refreshTheme()
+        cloudPlaylists.clear(); refreshVipsAsync()
     }
 
     private fun bootstrapCoreAndConnect() {
@@ -1240,13 +1276,19 @@ class PlayerActivity : Activity() {
     }
 
     private fun applyRemoteServer(url: String, onDone: ((String?) -> Unit)? = null) {
-        val trimmed = url
+        val trimmed = url.trim()
+        fun norm(s: String): String {
+            val t = s.trim().trimEnd('/')
+            return if (t.isEmpty()) "" else (if (t.contains("://")) t else "http://$t").lowercase()
+        }
+        val cur = if (features.isRemote) norm(features.remoteUrl) else ""
+        if (norm(trimmed) == cur) { onDone?.invoke(null); return }
         beginBootConnect()
         runIo {
             try {
                 client.setRemote(trimmed)
                 main.post {
-                    localTracks.clear(); localDirs = emptyList(); localDirCounts = emptyMap(); localTotal = 0; selectedLocalDir = ""
+                    rawLocalTracks.clear(); localTracks.clear(); localDirs = emptyList(); localDirCounts = emptyMap(); localTotal = 0; selectedLocalDir = ""
                     boards = emptyList(); activeBoardId = ""; onlineTracks = emptyList(); onlineSearchMode = false; boardError = null
                     podcastFeeds = emptyList(); podcastListFeeds = emptyList(); podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastSearchMode = false; podcastError = null
                     radios = emptyList(); radioPublicStations = emptyList(); radioSearchMode = false; radioSearchResults = emptyList(); vips = emptyList()
@@ -1321,7 +1363,7 @@ class PlayerActivity : Activity() {
         syncDockLayout()
     }
 
-    private fun applySourcesReload(feat: ServerFeatures, fetchedVips: List<VIPStatus>) {
+    private fun applySourcesReload(feat: ServerFeatures, fetchedVips: List<VIPStatus>): Boolean {
         val prev = features
         setSearchTextSilently("")
         localQueryText = ""
@@ -1347,6 +1389,7 @@ class PlayerActivity : Activity() {
         }
         applyFeatureVisibility()
         toast(tr("音源配置已更新", "Sources updated"))
+        var switched = false
         for (tab in feat.sources) {
             val id = when (tab) {
                 "online" -> feat.onlineSources.firstOrNull { it !in prev.onlineSources }
@@ -1359,9 +1402,11 @@ class PlayerActivity : Activity() {
                 "podcast" -> { podcastSourceMode = id; userStore.setPodcastSource(id) }
                 "radio" -> { radioSourceMode = id; userStore.setRadioSource(id) }
             }
-            switchTab(tab)
-            break
+            if (activeTab == tab) ensureTabLoaded(tab, force = true) else switchTab(tab)
+            switched = true; break
         }
+        if (!switched && activeTab != "library") ensureTabLoaded(activeTab, force = true)
+        return switched
     }
 
     private fun beginBootConnect() { syncSweepBar(true) }
@@ -1498,7 +1543,7 @@ class PlayerActivity : Activity() {
 
                             podcastSearchMode = false
                             loadedTabs.add("podcast")
-                            if (features.feedIsRemote("podcast", podcastSourceMode) && podcastListFeeds.isEmpty()) {
+                            if (features.feedIsRemote("podcast", podcastSourceMode) && (force || podcastListFeeds.isEmpty())) {
                                 loadPodcastBoard(activePodcastBoardId)
                             } else if (activeTab == "podcast") {
                                 renderActiveTab()
@@ -1527,7 +1572,7 @@ class PlayerActivity : Activity() {
                             radioLoading = false
                             radios = list
                             loadedTabs.add("radio")
-                            if (features.feedIsRemote("radio", radioSourceMode) && radioPublicStations.isEmpty()) {
+                            if (features.feedIsRemote("radio", radioSourceMode) && (force || radioPublicStations.isEmpty())) {
                                 val regionId = features.feedRegionId("radio")
                                 loadRadioBoard(if (regionId.isNotEmpty() && radioSourceMode == regionId) activeRadioBoardId else "")
                             } else if (activeTab == "radio") {
@@ -1585,7 +1630,7 @@ class PlayerActivity : Activity() {
             scaleType = ImageView.ScaleType.CENTER
             elevation = dp(2).toFloat()
         }
-        brandBox.addView(logoBadge, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(10) })
+        brandBox.addView(logoBadge, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(10) })
         headerTitleTv = TextView(this).apply {
             text = tr("众乐乐", "Muziko")
             textSize = 18.5f
@@ -1635,9 +1680,18 @@ class PlayerActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
         }
+        searchFieldBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        searchHintIconView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            isClickable = false
+            isFocusable = false
+        }
         searchClearBtn = TextView(this).apply {
             text = "×"
-            textSize = 16f
+            textSize = 15f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             isFocusable = true
@@ -1645,12 +1699,14 @@ class PlayerActivity : Activity() {
             setOnClickListener { clearCurrentSearch(collapse = false) }
         }
         searchEt = EditText(this).apply {
-            textSize = 14f
+            textSize = 14.5f
             setSingleLine(true)
             gravity = Gravity.CENTER_VERTICAL
             imeOptions = EditorInfo.IME_ACTION_SEARCH
-            setPadding(dp(14), 0, dp(14), 0)
+            background = null
+            setPadding(dp(14), 0, dp(6), 0)
             setOnFocusChangeListener { _, hasFocus ->
+                syncSearchFieldBorder(hasFocus)
                 if (hasFocus) post { if (isUiAlive() && hasFocus()) showSearchHistoryDropdown() }
                 else if (activeDropdown?.isFocusable != true) activeDropdown?.dismiss()
             }
@@ -1691,44 +1747,34 @@ class PlayerActivity : Activity() {
                 }
             })
         }
-        searchActionBtn = TextView(this).apply {
-            text = tr("搜索", "Search")
-            textSize = 14f
-            typeface = MUZIKO_MEDIUM_TYPEFACE
-            gravity = Gravity.CENTER
+        searchActionBtn = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = tr("搜索", "Search")
             isFocusable = true
             visibility = View.GONE
-            setPadding(dp(14), 0, dp(14), 0)
             setOnClickListener { performSearch() }
         }
+        searchFieldBox.addView(searchEt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        searchFieldBox.addView(searchHintIconView, LinearLayout.LayoutParams(dp(16), dp(16)).apply { rightMargin = dp(14) })
+        searchFieldBox.addView(searchClearBtn, LinearLayout.LayoutParams(dp(26), dp(26)).apply { rightMargin = dp(4) })
+        searchFieldBox.addView(searchActionBtn, LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(8) })
         searchBarBox.addView(searchLeftSlot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, searchBarH).apply { rightMargin = dp(8) })
-        searchBarBox.addView(searchEt, LinearLayout.LayoutParams(0, searchBarH, 1f).apply { rightMargin = dp(4) })
-        searchBarBox.addView(searchClearBtn, LinearLayout.LayoutParams(dp(34), searchBarH).apply { rightMargin = dp(4) })
-        searchBarBox.addView(searchActionBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, searchBarH))
+        searchBarBox.addView(searchFieldBox, LinearLayout.LayoutParams(0, searchBarH, 1f))
         listHeaderBox.addView(searchBarBox)
 
-        // 主胶囊筛选栏（音源 / 合集 / 分类 / 我的胶囊）
-        chipsScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            isHorizontalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(24))
-            setPadding(dp(2), 0, dp(2), dp(8))
+        fun makeChipBar(visible: Boolean): Pair<HorizontalScrollView, LinearLayout> {
+            val container = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val scroll = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false; isHorizontalFadingEdgeEnabled = true
+                setFadingEdgeLength(dp(24)); setPadding(dp(2), 0, dp(2), dp(8))
+                if (!visible) visibility = View.GONE
+                addView(container)
+            }
+            listHeaderBox.addView(scroll)
+            return scroll to container
         }
-        chipsContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        chipsScroll.addView(chipsContainer)
-        listHeaderBox.addView(chipsScroll)
-
-        // 次级横向胶囊栏（官方榜单胶囊 / 播客频道）
-        cardsScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            isHorizontalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(24))
-            setPadding(dp(2), 0, dp(2), dp(8))
-            visibility = View.GONE
-        }
-        cardsContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        cardsScroll.addView(cardsContainer)
-        listHeaderBox.addView(cardsScroll)
+        makeChipBar(true).let { (s, c) -> chipsScroll = s; chipsContainer = c }
+        makeChipBar(false).let { (s, c) -> cardsScroll = s; cardsContainer = c }
 
 
 
@@ -1753,7 +1799,110 @@ class PlayerActivity : Activity() {
             visibility = View.GONE
             addView(loadMoreFooterBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38), Gravity.CENTER))
         }
-        trackListView = ListView(this).apply {
+        val pullIndicatorTv = TextView(this).apply {
+            textSize = 12f
+            typeface = MUZIKO_MEDIUM_TYPEFACE
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        trackListView = object : ListView(this) {
+            private var pullStartX = 0f
+            private var pullStartY = -1f
+            private var pullReady = false
+            private var pullDragging = false
+            private var pullRejected = false
+            private var pullReboundAnim: android.animation.ObjectAnimator? = null
+            private val pullStartSlop = (android.view.ViewConfiguration.get(this@PlayerActivity).scaledTouchSlop * 0.6f).coerceAtLeast(dp(4).toFloat())
+            private val pullThreshold = dp(64).toFloat()
+            private val maxPullShift = dp(44).toFloat()
+
+            private fun isAtTop(): Boolean = firstVisiblePosition == 0 && (childCount == 0 || getChildAt(0).top >= paddingTop - 2)
+
+            private fun updatePullOffset(dy: Float) {
+                val shift = ((dy - pullStartSlop).coerceAtLeast(0f) * 0.42f).coerceAtMost(maxPullShift)
+                translationY = shift
+                val nowReady = dy >= pullThreshold
+                val vis = if (shift > 1f) View.VISIBLE else View.GONE
+                val stateChanged = nowReady != pullReady || pullIndicatorTv.visibility != vis
+                if (nowReady && !pullReady) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                pullReady = nowReady
+                if (pullIndicatorTv.visibility != vis) pullIndicatorTv.visibility = vis
+                pullIndicatorTv.alpha = (shift / maxPullShift).coerceIn(0f, 1f)
+                if (stateChanged && vis == View.VISIBLE) {
+                    pullIndicatorTv.text = if (nowReady) tr("↑ 松开刷新", "↑ Release to refresh") else tr("↓ 下拉刷新", "↓ Pull to refresh")
+                    pullIndicatorTv.setTextColor(if (nowReady) currentTheme.accent else currentTheme.text3)
+                }
+            }
+
+            private fun resetPull(rebound: Boolean, reject: Boolean = false) {
+                pullStartY = -1f; pullReady = false; pullDragging = false; pullRejected = reject
+                pullReboundAnim?.cancel()
+                if (!rebound || translationY == 0f) {
+                    if (translationY != 0f) translationY = 0f
+                    pullIndicatorTv.visibility = View.GONE
+                    pullIndicatorTv.alpha = 0f
+                } else {
+                    pullReboundAnim = android.animation.ObjectAnimator.ofFloat(this, View.TRANSLATION_Y, translationY, 0f).apply {
+                        duration = 180L
+                        interpolator = android.view.animation.DecelerateInterpolator()
+                        addUpdateListener {
+                            val ratio = (translationY / maxPullShift).coerceIn(0f, 1f)
+                            pullIndicatorTv.alpha = ratio
+                            if (ratio <= 0.02f) pullIndicatorTv.visibility = View.GONE
+                        }
+                        start()
+                    }
+                }
+            }
+
+            override fun onDetachedFromWindow() {
+                pullReboundAnim?.cancel()
+                super.onDetachedFromWindow()
+            }
+
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        val top = isAtTop()
+                        resetPull(rebound = false, reject = !top)
+                        pullStartX = ev.rawX
+                        pullStartY = if (top) ev.rawY else -1f
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        if (pullDragging) { resetPull(rebound = true, reject = true); return true }
+                        pullRejected = true; pullStartY = -1f
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (pullDragging) { updatePullOffset(ev.rawY - pullStartY); return true }
+                        if (!pullRejected && pullStartY >= 0f) {
+                            val dy = ev.rawY - pullStartY
+                            val dx = kotlin.math.abs(ev.rawX - pullStartX)
+                            if ((dx > pullStartSlop && dx >= dy) || dy < -pullStartSlop) {
+                                pullRejected = true
+                            } else if (dy > pullStartSlop && dy > dx * 1.2f && isAtTop()) {
+                                pullDragging = true
+                                val cancelEv = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                                super.dispatchTouchEvent(cancelEv)
+                                cancelEv.recycle()
+                                updatePullOffset(dy)
+                                return true
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        val consumed = pullDragging
+                        val fire = consumed && ev.actionMasked == MotionEvent.ACTION_UP && pullReady
+                        resetPull(rebound = consumed)
+                        if (fire) {
+                            performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                            refreshCurrentTab()
+                        }
+                        if (consumed) return true
+                    }
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
             divider = null
             dividerHeight = dp(4)
             setPadding(dp(12), dp(4), dp(12), dp(148))
@@ -1767,46 +1916,6 @@ class PlayerActivity : Activity() {
                 if (activeListCols() > 1 || view?.isFocusable == true) return@setOnItemClickListener
                 val idx = pos - headerViewsCount
                 if (idx >= 0) onDataItemClick(idx)
-            }
-            var pullStartY = -1f
-            var pullReady = false
-            val pullThreshold = dp(72).toFloat()
-            val maxPullShift = dp(32).toFloat()
-            setOnTouchListener { v, ev ->
-                val atTop = firstVisiblePosition == 0 && (childCount == 0 || getChildAt(0).top >= paddingTop)
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        v.animate().cancel()
-                        pullStartY = if (atTop) ev.rawY else -1f
-                        pullReady = false
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (!atTop) {
-                            if (pullStartY >= 0f) { pullStartY = -1f; pullReady = false; v.translationY = 0f }
-                        } else if (pullStartY < 0f) {
-                            pullStartY = ev.rawY
-                        } else {
-                            val dy = ev.rawY - pullStartY
-                            if (dy > dp(8)) {
-                                v.translationY = ((dy - dp(8)) * 0.35f).coerceAtMost(maxPullShift)
-                                pullReady = dy >= pullThreshold
-                            } else if (v.translationY != 0f) {
-                                v.translationY = 0f
-                                pullReady = false
-                            }
-                        }
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        val fire = ev.actionMasked == MotionEvent.ACTION_UP && pullReady
-                        pullStartY = -1f; pullReady = false
-                        if (v.translationY != 0f) v.animate().translationY(0f).setDuration(160L).start()
-                        if (fire) {
-                            v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                            refreshCurrentTab()
-                        }
-                    }
-                }
-                false
             }
             setOnScrollListener(object : AbsListView.OnScrollListener {
                 override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {
@@ -1846,6 +1955,7 @@ class PlayerActivity : Activity() {
             addView(emptyHintTv)
             addView(emptyActionBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         }
+        listCardWrap.addView(pullIndicatorTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44), Gravity.TOP))
         listCardWrap.addView(trackListView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         listCardWrap.addView(emptyHintBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         rootLayout.addView(listCardWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -1868,6 +1978,12 @@ class PlayerActivity : Activity() {
         rootLayout.addView(slowNoticeOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
         downloadBar = buildDownloadStatusBar()
         rootLayout.addView(downloadBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
+        toastTv = TextView(this).apply {
+            textSize = 13f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER; minHeight = dp(38); setPadding(dp(18), dp(9), dp(18), dp(9)); elevation = dp(8).toFloat()
+            visibility = View.GONE; setOnClickListener { if (!libPushing) toastHide.run() }
+        }
+        rootLayout.addView(toastTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8); leftMargin = dp(16); rightMargin = dp(16) })
 
         // 底部悬浮 Dock（叠加在滚动区上方）
         dockWrap = LinearLayout(this).apply {
@@ -2088,23 +2204,7 @@ class PlayerActivity : Activity() {
 
     private fun applyTheme() {
         val th = currentTheme
-        window.statusBarColor = th.bg
-        window.navigationBarColor = th.bg
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.insetsController?.setSystemBarsAppearance(
-                if (th.isDark) 0 else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-            )
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            @Suppress("DEPRECATION")
-            val flags = window.decorView.systemUiVisibility
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = if (th.isDark) {
-                flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-            } else {
-                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-            }
-        }
+        window.applySystemBars(th.bg, th.bg, th.isDark)
 
         rootLayout.setBackgroundColor(th.bg)
         headerBar.setBackgroundColor(Color.TRANSPARENT)
@@ -2117,13 +2217,13 @@ class PlayerActivity : Activity() {
         searchBarBox.setBackgroundColor(Color.TRANSPARENT)
         searchEt.setTextColor(th.text)
         searchEt.setHintTextColor(th.text3)
-        searchEt.background = focusableBorderBg(th.card, th.line, dp(14), th.accent)
+        searchEt.background = null
+        syncSearchFieldBorder()
+        searchHintIconView.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.SEARCH, th.text3, dp(15)))
         searchClearBtn.setTextColor(th.text3)
-        searchClearBtn.background = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
-        searchActionBtn.setTextColor(th.accentFg)
-        searchActionBtn.background = focusableBg(th.accent, dp(14), th.text)
-        searchHintIcon = MuzikoIcons.drawable(MuzikoIcons.Kind.SEARCH, th.text3, dp(15))
-        if (searchHintIconShown) searchEt.setCompoundDrawablesWithIntrinsicBounds(null, null, searchHintIcon, null)
+        searchClearBtn.background = focusableBg(Color.TRANSPARENT, dp(13), th.accent)
+        searchActionBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.RETURN, th.accentFg, dp(14)))
+        searchActionBtn.background = focusableBg(th.accent, dp(9), th.text)
 
         chipsScroll.setBackgroundColor(Color.TRANSPARENT)
         cardsScroll.setBackgroundColor(Color.TRANSPARENT)
@@ -2136,6 +2236,7 @@ class PlayerActivity : Activity() {
         downloadProgressView.setBackgroundColor(th.accent)
         downloadStatusTv.setTextColor(th.text)
         downloadCancelBtn.background = focusableBorderBg(th.card, th.line, dp(999), th.accent); downloadCancelBtn.setTextColor(th.danger)
+        if (::toastTv.isInitialized) styleToast()
 
         listCardWrap.setBackgroundColor(Color.TRANSPARENT)
         listScanBar.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, th.accent, Color.TRANSPARENT))
@@ -2181,15 +2282,27 @@ class PlayerActivity : Activity() {
 
     private fun updateHeaderBrand() {
         val th = currentTheme
-        logoBadge.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BRAND, th.accent, dp(22)))
+        logoBadge.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BRAND, th.accent, dp(26)))
         headerTitleTv.text = tr("众乐乐", "Muziko")
         headerSubTv.visibility = if (shouldShowHeaderSub()) View.VISIBLE else View.GONE
         brandBox.setOnClickListener { showAboutDialog() }
     }
 
+    private fun syncTopStatusBars() {
+        val hasToast = ::toastTv.isInitialized && toastTv.visibility == View.VISIBLE
+        if (::downloadBar.isInitialized) downloadBar.visibility = if (downloadRunning && !hasToast) View.VISIBLE else View.GONE
+        if (::slowNoticeOverlay.isInitialized && (hasToast || downloadRunning)) slowNoticeOverlay.visibility = View.GONE
+    }
+
     private fun applyCompactLayoutForOrientation() {
         val compact = resources.configuration.screenHeightDp in 1..480
         headerBar.setPadding(dp(2), dp(if (compact) 4 else 12), dp(2), dp(if (compact) 2 else 8))
+        val barTop = dp(if (compact) 10 else 18)
+        for (v in listOf(slowNoticeOverlay, downloadBar, toastTv)) {
+            (v.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                if (lp.topMargin != barTop) { lp.topMargin = barTop; v.layoutParams = lp }
+            }
+        }
         updateHeaderBrand()
         searchBarBox.setPadding(dp(2), dp(if (compact) 2 else 4), dp(2), dp(if (compact) 4 else 8))
         chipsScroll.setPadding(dp(2), dp(2), dp(2), dp(if (compact) 4 else 8))
@@ -2302,87 +2415,105 @@ class PlayerActivity : Activity() {
 
     private fun isWideScreen(): Boolean = resources.configuration.screenWidthDp >= 720
 
-    private fun addHeaderPill(
-        label: String,
-        icon: MuzikoIcons.Kind? = null,
-        accent: Boolean = false,
-        active: Boolean = false,
-        tinted: Boolean = false,
-        enabled: Boolean = true,
-        onClick: (View) -> Unit
-    ) {
-        val th = currentTheme
-        val fg = when {
-            accent -> th.accentFg
-            active || tinted -> th.accent
-            else -> th.text
+    private fun openHeaderMenu(anchor: View) {
+        val entries = ArrayList<DropEntry>()
+        val curDir = selectedLocalDir.ifEmpty { "*" }
+        val isCloud = activeTab == "mine" && mineMode.startsWith("cloud:")
+        val hasAllLib = activeTab == "library" && curDir == "*" && localTotal > 0
+        val playable = currentTabPlayableTracks().filter { it.kind != "playlist" && it.kind != "podcast_feed" && it.kind != "radio" }
+        val shufCount = if (activeTab == "podcast") displayedPodcastFeeds.size else if (activeTab == "radio") displayedTracks.size else 0
+        if (playable.isNotEmpty() || hasAllLib) {
+            entries.add(DropEntry(tr("播放全部", "Play"), icon = MuzikoIcons.Kind.PLAYLIST_PLAY) {
+                if (playable.isEmpty() && hasAllLib) {
+                    enterPlaylist(TrackItem(key = "_libdir:*", kind = "playlist", title = tr("曲库", "Library"), source = "_libdir", rid = "*", url = ""), openQueue = false)
+                } else if (activeTab == "mine" && mineMode == "hist") {
+                    val h0 = playable[0]
+                    playTracks(if (h0.kind == "podcast") listOf(h0) else playable.filter { it.kind != "podcast" }, 0)
+                } else {
+                    playTracks(playable, 0)
+                }
+            })
+        } else if (shufCount > 1) {
+            entries.add(DropEntry(tr("随机播放", "Shuffle"), icon = MuzikoIcons.Kind.MODE_SHUFFLE) {
+                if (activeTab == "podcast") enterPodcastChannel(displayedPodcastFeeds.random(), openQueue = false)
+                else playTracks(listOf(displayedTracks.random()), 0)
+            })
         }
-        val bg = when {
-            accent -> focusableBg(th.accent, dp(18), th.text)
-            active -> focusableBg(th.accentSoft, dp(18), th.accent)
-            else -> focusableBorderBg(th.card, th.line, dp(18), th.accent)
+        val dlTracks = when {
+            activeTab == "online" -> displayedTracks
+            activeTab == "mine" && mineMode != "radio" && mineMode != UserStore.PL_LOCAL && !isCloud ->
+                if (mineMode == "podcast") userStore.getPodcastFavEpisodes() else displayedTracks
+            else -> emptyList()
         }
-        val iconOnly = resources.configuration.screenWidthDp < 560 && icon != null
-        val btn = TextView(this).apply {
-            text = if (iconOnly) "" else label
-            contentDescription = label
-            textSize = 13.5f
-            typeface = MUZIKO_MEDIUM_TYPEFACE
-            setTextColor(fg)
-            gravity = if (iconOnly) Gravity.CENTER else Gravity.CENTER_VERTICAL
-            isEnabled = enabled
-            isFocusable = enabled
-            alpha = if (enabled) 1f else 0.38f
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            background = bg
-            compoundDrawablePadding = if (iconOnly) 0 else dp(5)
-            val leftD = icon?.let { MuzikoIcons.drawable(it, fg, dp(14)) }
-            setCompoundDrawablesWithIntrinsicBounds(leftD, null, null, null)
-            setPadding(dp(if (iconOnly) 11 else 15), 0, dp(if (iconOnly) 11 else 15), 0)
-            if (enabled) setOnClickListener { onClick(it) }
+        if (features.canWriteLibrary && dlTracks.any { it.isDownloadable }) {
+            entries.add(DropEntry(tr("下载全部", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
+                val dir = if (activeTab == "online") {
+                    val bName = if (!onlineSearchMode) boards.firstOrNull { it.id == activeBoardId }?.name.orEmpty() else ""
+                    if (bName.isNotEmpty()) tr("榜单", "Charts") + "/" + bName else ""
+                } else {
+                    if (mineMode == "fav") tr("歌单", "Playlists") + "/" + tr("音乐收藏", "Favorites") else ""
+                }
+                enqueueDownloads(dlTracks, dir)
+            })
         }
-        headerActionsBox.addView(btn, LinearLayout.LayoutParams(if (iconOnly) dp(36) else ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply {
-            if (headerActionsBox.childCount > 0) leftMargin = dp(6)
-        })
+        if (activeTab != "mine" || isCloud) {
+            entries.add(DropEntry(tr("刷新列表", "Refresh"), icon = MuzikoIcons.Kind.MODE_LIST) { refreshCurrentTab() })
+        }
+        if (activeTab == "mine" && mineMode == UserStore.PL_LOCAL) {
+            entries.add(DropEntry(tr("新建歌单", "Create"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { showCreatePlaylistDialog() })
+        }
+        if (activeTab == "library" || activeTab == "mine") {
+            val curSort = userStore.getSort()
+            entries.add(DropEntry(sortLabel(curSort), icon = MuzikoIcons.Kind.FILTER) {
+                userStore.setSort(nextSortMode(curSort))
+                activePlaylistQueueKey = null
+                applyLocalSort()
+                if (activeTab == "library") renderLibraryTab()
+            })
+        }
+        if (activeTab == "mine" && mineMode == "hist" && userStore.getHistory().isNotEmpty()) {
+            if (entries.isNotEmpty()) entries.add(DropEntry("", isDivider = true))
+            entries.add(DropEntry(tr("清空历史", "Clear"), destructive = true, icon = MuzikoIcons.Kind.TRASH) {
+                showConfirmDialog(tr("清空最近播放", "Clear History"), tr("确定清空最近播放记录？此操作不可撤销。", "Clear play history? This cannot be undone."), tr("清空", "Clear")) {
+                    userStore.clearHistory(); toast(tr("已清空最近播放", "Play history cleared"))
+                }
+            })
+        }
+        val favItems = userStore.getFavorites()
+        val canPushLib = activeTab == "library" && (playable.isNotEmpty() || hasAllLib) && !isPodcastDir(curDir)
+        val canPushFav = activeTab == "mine" && mineMode == "fav" && syncableTracks(favItems).isNotEmpty()
+        val expSrcs = if ((canPushLib || canPushFav) && !libPushing) exportablePlaylistSources() else emptyList()
+        if (expSrcs.isNotEmpty()) {
+            if (entries.isNotEmpty()) entries.add(DropEntry("", isDivider = true))
+            expSrcs.forEach { s ->
+                val sl = features.sourceShortName(s)
+                entries.add(DropEntry(tr("推至$sl", "Push $sl"), icon = MuzikoIcons.Kind.EXT) {
+                    if (canPushLib) pushPlaylist(s, dir = curDir) else pushPlaylist(s, name = tr("音乐收藏", "Favorites"), rawItems = favItems)
+                })
+            }
+        }
+        entries.add(DropEntry("", isDivider = true))
+        if (features.sourceMeta.any { it.supportsVip }) {
+            entries.add(DropEntry(tr("平台账号", "Accounts"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() })
+        }
+        entries.add(DropEntry(tr("偏好设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) { showAboutDialog() })
+        showDropdownPopup(anchor, entries, alignRight = true)
     }
 
     private fun updateHeaderActions() {
         updateHeaderBrand()
         preserveFocusInContainer(headerActionsBox) {
             headerActionsBox.removeAllViews()
-            when (activeTab) {
-                "online" -> {
-                    if (features.canWriteLibrary && displayedTracks.any { it.isDownloadable }) {
-                        addHeaderPill(tr("下载", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
-                            enqueueDownloads(displayedTracks)
-                        }
-                    }
-                    if (features.sourceMeta.any { it.supportsVip }) {
-                        val logged = vips.count { it.loggedIn && it.tokenState != "invalid" }
-                        addHeaderPill(tr("会员", "VIP"), icon = MuzikoIcons.Kind.CROWN, tinted = logged > 0) {
-                            showVipDialog()
-                        }
-                    }
-                }
-                "library" -> {}
-                "podcast" -> {}
-                "radio" -> {}
-                "mine" -> {
-                    if (features.canWriteLibrary && mineMode != "podcast" && mineMode != "radio" && displayedTracks.any { it.isDownloadable }) {
-                        addHeaderPill(tr("下载", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
-                            enqueueDownloads(displayedTracks)
-                        }
-                    }
-                    val activePl = activePlaylistIdForRows?.let { id -> playlists.firstOrNull { it.id == id } }
-                    addHeaderPill(tr("歌单", "Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { v ->
-                        if (activePl != null) showPlaylistMenu(v, activePl) else showCreatePlaylistDialog()
-                    }
-                    addHeaderPill(tr("设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) {
-                        showAboutDialog()
-                    }
-                }
+            val th = currentTheme
+            val btn = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                contentDescription = tr("菜单", "Menu")
+                isFocusable = true
+                setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.MENU, th.text2, dp(18)))
+                background = focusableBg(th.subtleCircleColor(), dp(20), th.accent)
+                setOnClickListener { openHeaderMenu(it) }
             }
+            headerActionsBox.addView(btn, LinearLayout.LayoutParams(dp(40), dp(40)))
         }
         if (::miniPlayBtn.isInitialized) updateMiniPlayer()
     }
@@ -2403,9 +2534,10 @@ class PlayerActivity : Activity() {
     }
 
     private fun currentTabPlayableTracks(): List<TrackItem> = when (activeTab) {
-        "library" -> localTracks
+        "library" -> localTracks.filter { it.kind != "playlist" }
         "podcast" -> emptyList()
-        "mine" -> if (showingPodcastChannelList) emptyList() else displayedTracks
+        "online" -> if (!onlineSearchMode && activeBoardIsPlaylists()) emptyList() else displayedTracks
+        "mine" -> if (showingPodcastChannelList || mineMode == UserStore.PL_LOCAL || mineMode.startsWith("cloud:")) emptyList() else displayedTracks
         else -> displayedTracks
     }
 
@@ -2447,7 +2579,7 @@ class PlayerActivity : Activity() {
         trackListView.animate().alpha(if (networkTab && loading && hasContent) 0.48f else 1f).setDuration(160).start()
         if (networkTab && loading && !hasError) {
             val scheduledTab = activeTab
-            slowLoadRunnable = Runnable { if (isUiAlive() && activeTab == scheduledTab && !downloadRunning) slowNoticeOverlay.visibility = View.VISIBLE }.also { main.postDelayed(it, 5000) }
+            slowLoadRunnable = Runnable { if (isUiAlive() && activeTab == scheduledTab && !downloadRunning && toastTv.visibility != View.VISIBLE) slowNoticeOverlay.visibility = View.VISIBLE }.also { main.postDelayed(it, 5000) }
         }
     }
 
@@ -2484,18 +2616,34 @@ class PlayerActivity : Activity() {
         }
     }
 
+    private fun syncSearchFieldBorder(focused: Boolean = ::searchEt.isInitialized && searchEt.hasFocus()) {
+        if (!::searchFieldBox.isInitialized) return
+        val th = currentTheme
+        val showTvRing = focused && (isTv || !searchFieldBox.isInTouchMode)
+        searchFieldBox.background = if (showTvRing) {
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(th.card)
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(if (isTv) 3 else 2), th.accent)
+            }
+        } else {
+            cardBorderBg(th.card, th.line, dp(14))
+        }
+    }
+
     private fun syncSearchBarChrome() {
         if (!::searchEt.isInitialized) return
         val hasText = searchEt.text?.isNotEmpty() == true
+        val showSubmit = hasText && activeTab != "mine"
         searchLeftSlot.visibility = if (hasSearchLeftCapsule) View.VISIBLE else View.GONE
         searchEt.visibility = View.VISIBLE
-        val wantHintIcon = !hasText
-        if (wantHintIcon != searchHintIconShown) {
-            searchHintIconShown = wantHintIcon
-            searchEt.setCompoundDrawablesWithIntrinsicBounds(null, null, if (wantHintIcon) searchHintIcon else null, null)
-        }
+        searchHintIconView.visibility = if (hasText) View.GONE else View.VISIBLE
         searchClearBtn.visibility = if (hasText) View.VISIBLE else View.GONE
-        searchActionBtn.visibility = if (hasText && activeTab != "mine") View.VISIBLE else View.GONE
+        (searchClearBtn.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            val wantRight = dp(if (showSubmit) 4 else 10)
+            if (lp.rightMargin != wantRight) { lp.rightMargin = wantRight; searchClearBtn.layoutParams = lp }
+        }
+        searchActionBtn.visibility = if (showSubmit) View.VISIBLE else View.GONE
     }
 
     private fun syncSearchInputForTab(tab: String) {
@@ -2570,9 +2718,10 @@ class PlayerActivity : Activity() {
                 radioSearchMode && searchEt.text.isNotEmpty() -> performSearch()
                 else -> ensureTabLoaded("radio", force = true)
             }
-            "mine" -> {
-                refreshPersonalStateFromStore()
-                renderMineTab()
+            "mine" -> if (mineMode.startsWith("cloud:")) {
+                val src = mineMode.removePrefix("cloud:"); cloudPlaylists.remove(src); loadCloudPlaylists(src, refresh = true)
+            } else {
+                refreshPersonalStateFromStore(); renderMineTab()
             }
         }
     }
@@ -2642,7 +2791,6 @@ class PlayerActivity : Activity() {
         searchLeftSlot.removeAllViews()
         searchLeftSlot.visibility = View.GONE
         chipsScroll.visibility = View.VISIBLE
-        activePlaylistIdForRows = null
 
         when (activeTab) {
             "online" -> renderOnlineTab()
@@ -2684,8 +2832,7 @@ class PlayerActivity : Activity() {
     private fun renderOnlineTab() = preserveBarFocus { renderOnlineTabImpl() }
     private fun renderOnlineTabImpl() {
         ensureTrackAdapter()
-        searchEt.hint = tr("歌曲或歌手", "Song or artist")
-        searchActionBtn.text = tr("搜索", "Search")
+        searchEt.hint = tr("歌曲、歌手或链接", "Song, artist, or link")
         chipsContainer.removeAllViews()
         chipsScroll.visibility = View.GONE
         if (features.onlineSources.size > 1) {
@@ -2724,10 +2871,15 @@ class PlayerActivity : Activity() {
         cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE
 
         syncListLoadingVisual(boardLoading, onlineTracks.isNotEmpty(), boardError != null && onlineTracks.isEmpty())
-
         displayedTracks = onlineTracks
         updateHeaderActions()
-        updateEmptyHint(if (boardLoading) tr("正在加载曲目...", "Loading tracks...") else tr("暂无曲目，可输入歌名或歌手搜索", "No tracks — search by title or artist"))
+        val emptyMsg = when {
+            boardLoading && activeBoardIsPlaylists() -> tr("正在加载歌单...", "Loading playlists...")
+            boardLoading -> tr("正在加载曲目...", "Loading tracks...")
+            activeBoardIsPlaylists() -> tr("暂无歌单，可输入关键词搜索或粘贴歌单链接", "No playlists — search or paste a playlist URL")
+            else -> tr("暂无曲目，可输入歌名或歌手搜索", "No tracks — search by title or artist")
+        }
+        updateEmptyHint(emptyMsg)
         trackAdapter.notifyDataSetChanged()
         syncLoadMoreFooter()
     }
@@ -2759,12 +2911,14 @@ class PlayerActivity : Activity() {
         runIo {
             try {
                 val res = client.fetchLocalDetailed(dir = dir, query = query, offset = offset, limit = LOCAL_PAGE_SIZE, includeDirs = wantDirs)
-                val reloadedVips = if (res.health != null) runCatching { client.fetchVips() }.getOrDefault(emptyList()) else emptyList()
+                val reloadedVips = if (res.transfer?.health != null) runCatching { client.fetchVips() }.getOrDefault(emptyList()) else null
                 main.post {
                     if (!isLocalRequestActive(req)) return@post
                     localLoadingMore = false
-                    if (res.health != null) {
-                        applySourcesReload(res.health, reloadedVips)
+                    res.transfer?.let { tr ->
+                        setSearchTextSilently("")
+                        localQueryText = ""
+                        if (!applyTransferImported(tr.kind, tr.health, tr.vips ?: reloadedVips)) loadLocalPage(reset = true)
                         return@post
                     }
                     localScanning = res.scanning
@@ -2781,13 +2935,14 @@ class PlayerActivity : Activity() {
                         }
                     }
                     if (reset) {
+                        rawLocalTracks.clear()
                         localTracks.clear()
                         localRawOffset = 0
                     }
-                    val existing = localTracks.mapTo(HashSet()) { it.key }
-                    for (t in res.tracks) {
-                        if (existing.add(t.key)) localTracks.add(t)
-                    }
+                    val existing = rawLocalTracks.mapTo(HashSet()) { it.key }
+                    val fresh = res.tracks.filter { existing.add(it.key) }
+                    rawLocalTracks.addAll(fresh)
+                    localTracks.addAll(sortLocalItems(fresh))
                     // 服务端翻页偏移严格按原始返回数推进，不按去重后条数
                     localRawOffset += res.tracks.size
                     if (res.tracks.isEmpty()) localTotal = localRawOffset
@@ -2840,45 +2995,32 @@ class PlayerActivity : Activity() {
 
     private fun renderLibraryTab() = preserveBarFocus { renderLibraryTabImpl() }
     private fun renderLibraryTabImpl() {
-        ensureTrackAdapter()
         cardsScroll.visibility = View.GONE
-        chipsScroll.visibility = View.GONE
-        chipsContainer.removeAllViews()
+        hasSearchLeftCapsule = false
+        searchLeftSlot.removeAllViews()
+        searchLeftSlot.visibility = View.GONE
         searchEt.hint = tr("歌曲、歌手或音源", "Song, artist, or source")
-        searchActionBtn.text = tr("搜索", "Search")
-        val dirs = if (localDirs.isNotEmpty()) localDirs else localTracks.map { it.dir }.filter { it.isNotEmpty() }.distinct().sorted()
-        val totalCount = if (localTotal > 0) localTotal else localTracks.size
-        val curDirLabel = if (selectedLocalDir.isEmpty()) tr("全部", "All") else selectedLocalDir.take(10)
-        if (dirs.isNotEmpty() || (!localDirsLoaded && lastHasLocalDirs)) {
-            val host = prepareSearchLeftCapsule()
-            addSourceBtn(host, curDirLabel, active = false, hasChevron = true, enabled = dirs.isNotEmpty()) { anchor ->
-                if (dirs.isEmpty()) return@addSourceBtn
-                val items = ArrayList<DropEntry>(dirs.size + 2)
-                items.add(DropEntry(tr("全部 ($totalCount)", "All ($totalCount)"), selected = selectedLocalDir.isEmpty()) {
-                    if (selectedLocalDir.isNotEmpty()) {
-                        selectedLocalDir = ""
-                        loadLocalPage(reset = true)
-                    }
-                })
-                items.add(DropEntry("", isDivider = true))
-                for (d in dirs) {
-                    val cnt = localDirCounts[d]
-                    val lbl = if (cnt != null && cnt > 0) "$d ($cnt)" else d
-                    items.add(DropEntry(lbl, selected = selectedLocalDir == d) {
-                        if (selectedLocalDir != d) {
-                            selectedLocalDir = d
-                            loadLocalPage(reset = true)
-                        }
-                    })
+        val allTotal = localDirCounts[""] ?: if (localTotal > 0) localTotal else localTracks.size
+        chipsContainer.removeAllViews()
+        if (localDirs.isNotEmpty()) {
+            chipsScroll.visibility = View.VISIBLE
+            addBarChip(chipsScroll, chipsContainer, tr("全部 ($allTotal)", "All ($allTotal)"), selectedLocalDir.isEmpty()) {
+                if (selectedLocalDir.isNotEmpty()) { selectedLocalDir = ""; loadLocalPage(reset = true) }
+            }
+            for (d in localDirs) {
+                val name = if (d == ".") tr("曲库", "Library") else d
+                val cnt = localDirCounts[d]
+                val lbl = if (cnt != null && cnt > 0) "$name ($cnt)" else name
+                addBarChip(chipsScroll, chipsContainer, lbl, selectedLocalDir == d) {
+                    if (selectedLocalDir != d) { selectedLocalDir = d; loadLocalPage(reset = true) }
                 }
-                showDropdownPopup(anchor, items, alignRight = false)
             }
         } else {
-            hasSearchLeftCapsule = false
-            searchLeftSlot.removeAllViews()
-            searchLeftSlot.visibility = View.GONE
+            chipsScroll.visibility = View.GONE
         }
         displayedTracks = localTracks.toList()
+        ensureTrackAdapter()
+        trackAdapter.notifyDataSetChanged()
         updateHeaderActions()
         val showPickDir = !localScanning && !features.isRemote && localTracks.isEmpty() && localQueryText.isEmpty() && selectedLocalDir.isEmpty()
         updateEmptyHint(
@@ -2891,7 +3033,6 @@ class PlayerActivity : Activity() {
             actionLabel = if (showPickDir) tr("选择目录", "Choose Folder") else null,
             onAction = if (showPickDir) ({ openMusicDirPicker() }) else null
         )
-        trackAdapter.notifyDataSetChanged()
         syncLoadMoreFooter()
         restoreFocusAfterRefresh()
     }
@@ -2913,8 +3054,7 @@ class PlayerActivity : Activity() {
         // 播客频道列表模式（搜索框左侧固定 [精选 | 地区 ▾]，去重地区芯片与添加按钮）
         searchBarBox.visibility = View.VISIBLE
         chipsScroll.visibility = View.GONE
-        searchEt.hint = tr("播客或网址", "Podcast or URL")
-        searchActionBtn.text = tr("搜索", "Search")
+        searchEt.hint = tr("播客或链接", "Podcast or link")
         val enabledPod = features.podcastSources
         val isPodRemote = features.feedIsRemote("podcast", podcastSourceMode)
         if (enabledPod.isNotEmpty() && !enabledPod.contains(podcastSourceMode)) podcastSourceMode = enabledPod.first()
@@ -3002,8 +3142,7 @@ class PlayerActivity : Activity() {
     private fun renderRadioTab() = preserveBarFocus { renderRadioTabImpl() }
     private fun renderRadioTabImpl() {
         ensureTrackAdapter()
-        searchEt.hint = tr("电台或网址", "Radio or URL")
-        searchActionBtn.text = tr("搜索", "Search")
+        searchEt.hint = tr("电台或链接", "Radio or link")
         chipsContainer.removeAllViews()
         chipsScroll.visibility = View.GONE
         cardsContainer.removeAllViews()
@@ -3119,6 +3258,29 @@ class PlayerActivity : Activity() {
         trackAdapter.notifyDataSetChanged()
     }
 
+    private val zhCollator by lazy { Collator.getInstance(Locale.CHINA) }
+
+    private fun <T> sortByPref(list: List<T>, titleFn: (T) -> String, artistFn: (T) -> String = { "" }, mode: String = userStore.getSort()): List<T> {
+        if (mode.isEmpty() || list.size <= 1) return list
+        val byArtist = mode.startsWith("artist")
+        val sign = if (mode.endsWith("_desc")) -1 else 1
+        return list.sortedWith { a, b ->
+            val cmp = if (byArtist) zhCollator.compare(artistFn(a).ifBlank { titleFn(a) }, artistFn(b).ifBlank { titleFn(b) }) else zhCollator.compare(titleFn(a), titleFn(b))
+            sign * (if (cmp == 0 && byArtist) zhCollator.compare(titleFn(a), titleFn(b)) else cmp)
+        }
+    }
+
+    private fun sortLocalItems(list: List<TrackItem>, mode: String = userStore.getSort()): List<TrackItem> {
+        if (mode.isEmpty() || list.size <= 1) return list
+        val (dirs, tracks) = list.partition { it.kind == "playlist" }
+        val dirMode = if (mode.endsWith("_desc")) "title_desc" else "title"
+        return sortByPref(dirs, { it.title }, { it.artist }, dirMode) + sortByPref(tracks, { it.title }, { it.artist }, mode)
+    }
+
+    private fun applyLocalSort() {
+        localTracks = sortLocalItems(rawLocalTracks).toMutableList()
+    }
+
     private fun renderMineTab(rebuildChips: Boolean = true) = preserveBarFocus { renderMineTabImpl(rebuildChips) }
     private fun renderMineTabImpl(rebuildChips: Boolean = true) {
         searchEt.hint = tr("筛选当前列表", "Filter current list")
@@ -3128,13 +3290,15 @@ class PlayerActivity : Activity() {
         val podFavEps = userStore.getPodcastFavEpisodes()
         val podCount = podSubs.size + podFavEps.size
         val radSubs = userStore.getRadioSubs()
+        val cloudSrcs = loggedInUserPlaylistSources()
         val customPls = playlists.filterNot { UserStore.isBuiltinPlaylist(it.id) }
 
-        if ((mineMode == "podcast" && (!features.podcast || podCount == 0)) || (mineMode == "radio" && (!features.radio || radSubs.isEmpty()))) {
+        if ((mineMode == "podcast" && (!features.podcast || podCount == 0)) ||
+            (mineMode == "radio" && (!features.radio || radSubs.isEmpty())) ||
+            (mineMode.startsWith("cloud:") && !cloudSrcs.contains(mineMode.removePrefix("cloud:"))) ||
+            mineMode.startsWith("playlist:")) {
             mineMode = "hist"; userStore.setMineTab("hist")
         }
-        val activePl = if (mineMode.startsWith("playlist:")) customPls.firstOrNull { it.id == mineMode.removePrefix("playlist:") } else null
-        if (activePl == null && mineMode.startsWith("playlist:")) mineMode = "fav"
 
         if (rebuildChips) {
             chipsContainer.removeAllViews()
@@ -3154,11 +3318,20 @@ class PlayerActivity : Activity() {
                     mineMode = "radio"; userStore.setMineTab("radio"); renderMineTab()
                 }
             }
-            for (pl in customPls) {
-                val lbl = if (pl.items.isEmpty()) pl.name else "${pl.name} (${pl.items.size})"
-                val key = "playlist:${pl.id}"
-                addBarChip(chipsScroll, chipsContainer, lbl, mineMode == key) { mineMode = key; renderMineTab() }
-                    .setOnLongClickListener { showPlaylistMenu(it, pl); true }
+            val localLbl = if (customPls.isEmpty()) tr("自建歌单", "Playlists") else tr("自建歌单 (${customPls.size})", "Playlists (${customPls.size})")
+            addBarChip(chipsScroll, chipsContainer, localLbl, mineMode == UserStore.PL_LOCAL) {
+                mineMode = UserStore.PL_LOCAL; userStore.setMineTab(UserStore.PL_LOCAL); renderMineTab()
+            }
+            for (s in cloudSrcs) {
+                val base = features.sourceMeta.firstOrNull { it.id == s }?.playlistName.orEmpty().ifEmpty { features.sourceShortName(s) }
+                val cnt = cloudPlaylists[s]?.size ?: 0
+                val lbl = if (cnt > 0) "$base ($cnt)" else base
+                val key = "cloud:$s"
+                addBarChip(chipsScroll, chipsContainer, lbl, mineMode == key) {
+                    mineMode = key; userStore.setMineTab(key)
+                    if (!cloudPlaylists.containsKey(s)) loadCloudPlaylists(s)
+                    renderMineTab()
+                }
             }
         }
 
@@ -3166,10 +3339,48 @@ class PlayerActivity : Activity() {
         fun filterTracks(src: List<TrackItem>): List<TrackItem> = if (q.isEmpty()) src else src.filter {
             it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) || it.album.lowercase().contains(q)
         }
-        activePlaylistIdForRows = activePl?.id
+        if (mineMode == UserStore.PL_LOCAL) {
+            val filtered = (if (q.isEmpty()) customPls else customPls.filter { it.name.lowercase().contains(q) }).map { pl ->
+                TrackItem(key = "_local:${pl.id}", kind = "playlist", title = pl.name, artist = if (pl.items.isNotEmpty()) tr("${pl.items.size} 首", "${pl.items.size} tracks") else tr("空歌单", "Empty"), source = "_local", rid = pl.id, pic = pl.items.firstOrNull { it.pic.isNotEmpty() }?.pic.orEmpty(), url = "")
+            }
+            ensureTrackAdapter()
+            displayedTracks = sortByPref(filtered, { it.title })
+            updateHeaderActions()
+            emptyActionBtn.visibility = View.GONE
+            if (filtered.isEmpty()) {
+                emptyHintTv.text = if (q.isNotEmpty()) tr("没有匹配的歌单", "No matching playlists") else tr("暂无自建歌单，点击右上角菜单「新建歌单」即可创建", "No playlists yet — create one from the top-right menu")
+                emptyHintBox.visibility = View.VISIBLE
+            } else {
+                emptyHintBox.visibility = View.GONE
+            }
+            trackAdapter.notifyDataSetChanged()
+            return
+        }
+        if (mineMode.startsWith("cloud:")) {
+            val src = mineMode.removePrefix("cloud:")
+            if (!cloudPlaylists.containsKey(src) && !cloudPlLoading.contains(src)) loadCloudPlaylists(src)
+            val allPls = cloudPlaylists[src].orEmpty()
+            val filtered = if (q.isEmpty()) allPls else allPls.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
+            ensureTrackAdapter()
+            displayedTracks = sortByPref(filtered, { it.title }, { it.artist })
+            updateHeaderActions()
+            emptyActionBtn.visibility = View.GONE
+            if (filtered.isEmpty()) {
+                emptyHintTv.text = when {
+                    cloudPlLoading.contains(src) -> tr("正在加载云端歌单...", "Loading cloud playlists...")
+                    q.isNotEmpty() -> tr("没有匹配的歌单", "No matching playlists")
+                    else -> tr("暂无云端歌单", "No cloud playlists")
+                }
+                emptyHintBox.visibility = View.VISIBLE
+            } else {
+                emptyHintBox.visibility = View.GONE
+            }
+            trackAdapter.notifyDataSetChanged()
+            return
+        }
         if (mineMode == "podcast") {
-            val fSubs = if (q.isEmpty()) podSubs else podSubs.filter { it.name.lowercase().contains(q) || it.category.lowercase().contains(q) }
-            val fEps = filterTracks(podFavEps)
+            val fSubs = sortByPref(if (q.isEmpty()) podSubs else podSubs.filter { it.name.lowercase().contains(q) || it.category.lowercase().contains(q) }, { it.name })
+            val fEps = sortByPref(filterTracks(podFavEps), { it.title }, { it.artist })
             if (fSubs.isNotEmpty()) {
                 showingPodcastChannelList = true
                 if (currentListAdapter() !== podcastFeedAdapter) {
@@ -3193,12 +3404,11 @@ class PlayerActivity : Activity() {
 
         ensureTrackAdapter()
         val (rawList, emptyMsg) = when {
-            activePl != null -> activePl.items to tr("歌单还是空的，可在播放页点击「加入歌单」收录曲目", "Playlist is empty — add tracks from Now Playing")
             mineMode == "radio" -> radSubs to tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet")
             mineMode == "hist" -> history to tr("暂无最近播放记录", "No recent plays")
             else -> favorites to tr("暂无音乐收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
         }
-        displayedTracks = filterTracks(rawList)
+        displayedTracks = sortByPref(filterTracks(rawList), { it.title }, { it.artist })
         updateHeaderActions()
         updateEmptyHint(if (q.isNotEmpty()) tr("没有匹配的曲目", "No matching tracks") else emptyMsg)
         trackAdapter.notifyDataSetChanged()
@@ -3226,7 +3436,7 @@ class PlayerActivity : Activity() {
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = cardBorderBg(th.card, th.line, dp(22))
+            background = sheetCardBg(th)
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
 
@@ -3236,49 +3446,28 @@ class PlayerActivity : Activity() {
             bottomPadDp = 10
         ) { dialogRef?.dismiss() })
 
-        fun settingPill(label: String, destructive: Boolean = false, accent: Boolean = false, active: Boolean = false, onClick: () -> Unit): TextView {
-            val fg = when {
-                destructive -> th.danger
-                accent || active -> th.accent
-                else -> th.text
+        fun settingPill(label: String, destructive: Boolean = false, active: Boolean = false, dot: Boolean = false, icon: MuzikoIcons.Kind? = null, enabled: Boolean = true, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; minHeight = dp(34); isFocusable = enabled; isEnabled = enabled; alpha = if (enabled) 1f else 0.38f
+            val fg = if (destructive) th.danger else if (active) th.accent else if (dot) th.text2 else th.text
+            setTextColor(fg)
+            background = if (active) focusableBorderBg(th.accentSoft, alphaColor(th.accent, 0.32f), dp(999), th.accent) else focusableBorderBg(th.card, th.line, dp(999), th.accent)
+            if (dot) {
+                compoundDrawablePadding = dp(5)
+                setCompoundDrawables(roundRect(if (active) th.accent else alphaColor(th.text3, 0.55f), dp(3)).apply { setBounds(0, 0, dp(6), dp(6)) }, null, null, null)
+            } else if (icon != null) {
+                compoundDrawablePadding = dp(5)
+                val sz = dp(13)
+                setCompoundDrawables(MuzikoIcons.drawable(icon, fg, sz).apply { setBounds(0, 0, sz, sz) }, null, null, null)
             }
-            return TextView(this).apply {
-                text = label
-                textSize = 12f
-                typeface = MUZIKO_MEDIUM_TYPEFACE
-                setTextColor(fg)
-                gravity = Gravity.CENTER
-                minHeight = dp(32)
-                isFocusable = true
-                background = if (active) focusableBg(th.accentSoft, dp(16), th.accent) else focusableBorderBg(th.card, th.line, dp(16), th.accent)
-                setPadding(dp(11), 0, dp(11), 0)
-                setOnClickListener { onClick() }
-            }
+            setPadding(dp(12), 0, dp(12), 0)
+            if (enabled) setOnClickListener { onClick() }
+        }
+        fun settingBtnRow(vararg views: View) = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            views.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (i > 0) leftMargin = dp(6) }) }
         }
 
-        // Section 1: 应用信息（顺序与命名完全对标 macOS / Web）
-        card.addView(TextView(this).apply {
-            text = tr("应用信息", "App Info")
-            textSize = 12.5f
-            typeface = MUZIKO_MEDIUM_TYPEFACE
-            setTextColor(th.text3)
-            setPadding(0, 0, 0, dp(6))
-        })
-        val infoCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardBorderBg(th.bg, th.line, dp(16))
-            setPadding(dp(14), dp(3), dp(14), dp(3))
-        }
-        val versionStr = features.version.ifEmpty { "—" }
-        val buildStr = if (features.buildTime.isNotEmpty() && features.buildTime != "dev") features.buildTime else "—"
-
-        infoCard.addView(aboutInfoRow(tr("程序版本", "Version"), versionStr, th, first = true, mono = true))
-        infoCard.addView(aboutInfoRow(tr("构建时间", "Build Time"), buildStr, th, mono = true))
-        infoCard.addView(aboutInfoRow(tr("产品主页", "Homepage"), "muziko.me ↗", th, mono = true, linkUrl = "https://muziko.me"))
-        infoCard.addView(aboutInfoRow(tr("代码仓库", "Code"), "github.com/Yonsm/Muziko ↗", th, mono = true, linkUrl = "https://github.com/Yonsm/Muziko"))
-        card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
-
-        // Section 2: 应用设置（界面主题、用户数据、核心服务与远程代理开关，对齐 macOS SettingsView）
+        // Section 1: 应用设置（顺序与命名统一对标 Web / Apple）
         card.addView(TextView(this).apply {
             text = tr("应用设置", "Settings")
             textSize = 12.5f
@@ -3317,6 +3506,9 @@ class PlayerActivity : Activity() {
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(34)
+                background = cardBorderBg(th.card, th.line, dp(999))
+                setPadding(dp(10), 0, dp(10), 0)
                 val famDots = listOf(
                     Triple("red", Color.parseColor("#FA233B") to Color.parseColor("#FA233B"), tr("绯红", "Crimson")),
                     Triple("green", Color.parseColor("#18B86A") to Color.parseColor("#18B86A"), tr("翠微", "Mint")),
@@ -3340,20 +3532,50 @@ class PlayerActivity : Activity() {
                 }
             }
         })
-        settingsCard.addView(aboutCustomRow(tr("用户数据", "User Data"), th) {
-            LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(settingPill(tr("清除", "Clear"), destructive = true) {
-                    confirmAndClearPersonalData()
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
-                addView(settingPill(tr("导入", "Import")) {
-                    confirmAndStartImportBackup()
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
-                addView(settingPill(tr("导出", "Export")) {
-                    startExportBackup()
-                })
+        settingsCard.addView(aboutCustomRow(tr("播放音质", "Quality"), th) {
+            val qSeg = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = cardBorderBg(th.card, th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
             }
+            val qBtns = ArrayList<Pair<AudioQuality, TextView>>()
+            fun refreshQ(sel: AudioQuality) {
+                for ((itemQ, tv) in qBtns) {
+                    val on = itemQ == sel
+                    tv.setTextColor(if (on) th.chipActiveFg else th.text2)
+                    tv.background = focusableBg(if (on) th.chipActiveBg else Color.TRANSPARENT, dp(999), th.accent)
+                }
+            }
+            for (q in AudioQuality.entries) {
+                val tv = TextView(this).apply {
+                    text = q.label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; isFocusable = true
+                    setPadding(dp(11), 0, dp(11), 0)
+                    setOnClickListener { playerService?.engine?.audioQuality = q; refreshQ(q); toast(tr("音质已切换：${q.label}", "Quality: ${q.label}")) }
+                }
+                qBtns.add(q to tv); qSeg.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)))
+            }
+            refreshQ(playerService?.engine?.audioQuality ?: AudioQuality.HIGH)
+            qSeg
+        })
+        val ro = features.readOnly
+        settingsCard.addView(aboutCustomRow(tr("动态音源", "Sources"), th) {
+            settingBtnRow(
+                settingPill(tr("管理", "Manage"), icon = MuzikoIcons.Kind.SETTINGS, enabled = !ro) { showSourcesDialog(false) },
+                settingPill(tr("迁移", "Transfer"), icon = MuzikoIcons.Kind.QR, enabled = !ro) { showTransferDialog("sources") }
+            )
+        })
+        if (features.sourceMeta.any { it.supportsVip }) {
+            settingsCard.addView(aboutCustomRow(tr("平台账号", "Accounts"), th) {
+                settingBtnRow(
+                    settingPill(if (ro) tr("查看", "View") else tr("管理", "Manage"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() },
+                    settingPill(tr("迁移", "Transfer"), icon = MuzikoIcons.Kind.QR, enabled = !ro) { showTransferDialog("vip") }
+                )
+            })
+        }
+        settingsCard.addView(aboutCustomRow(tr("用户数据", "User Data"), th) {
+            settingBtnRow(
+                settingPill(tr("清除", "Clear"), destructive = true, icon = MuzikoIcons.Kind.TRASH) { confirmAndClearPersonalData() },
+                settingPill(tr("迁移", "Transfer"), icon = MuzikoIcons.Kind.QR) { showTransferDialog("user") }
+            )
         })
         fun miniBadge(text: String, fg: Int, bg: android.graphics.drawable.Drawable) = TextView(this).apply {
             this.text = text; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(fg)
@@ -3371,19 +3593,19 @@ class PlayerActivity : Activity() {
                 } else {
                     val webUrl = features.remoteUrl
                     addView(TextView(this@PlayerActivity).apply {
-                        text = when { webUrl.isNotEmpty() -> "${features.remoteUrl} ↗"; features.remoteUrl.isNotEmpty() -> features.remoteUrl; else -> tr("远程服务", "Remote") }
+                        text = webUrl.ifEmpty { tr("远程服务", "Remote") }
                         textSize = 12f; typeface = Typeface.MONOSPACE
                         setTextColor(if (webUrl.isNotEmpty()) th.accent else th.text); gravity = Gravity.END or Gravity.CENTER_VERTICAL
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
-                        if (webUrl.isNotEmpty()) { isFocusable = true; background = focusableBg(Color.TRANSPARENT, dp(6), th.accent); setOnClickListener { openExternalUrl(webUrl) } }
+                        if (webUrl.isNotEmpty()) { isFocusable = true; background = focusableBg(Color.TRANSPARENT, dp(6), th.accent); setOnClickListener { copyToClipboard(webUrl) } }
                     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
                     if (features.remoteError.isNotEmpty()) {
                         addView(miniBadge(tr("未连接", "Offline"), th.danger, roundRect(alphaColor(th.danger, 0.12f), dp(11))), gap())
-                    } else if (features.readOnly) {
+                    } else if (ro) {
                         addView(miniBadge(tr("只读", "Read-only"), th.text2, cardBorderBg(th.card, th.line, dp(11))), gap())
                     }
                 }
-                addView(settingPill(tr("切换", "Switch"), accent = true) { showRemoteServerDialog() })
+                addView(settingPill(tr("切换", "Switch"), icon = MuzikoIcons.Kind.SETTINGS) { showRemoteServerDialog() })
             }
         })
         if (!features.isRemote) {
@@ -3397,7 +3619,7 @@ class PlayerActivity : Activity() {
                         textSize = 12f; typeface = MUZIKO_MEDIUM_TYPEFACE; setTextColor(th.text)
                         maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE; gravity = Gravity.END
                     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
-                    addView(settingPill(tr("切换", "Switch"), accent = true) {
+                    addView(settingPill(tr("切换", "Switch"), icon = MuzikoIcons.Kind.FOLDER) {
                         openMusicDirPicker()
                     })
                 }
@@ -3405,7 +3627,7 @@ class PlayerActivity : Activity() {
         } else {
             val proxyOn = playerService?.engine?.forceProxy ?: userStore.getForceProxy()
             settingsCard.addView(aboutCustomRow(tr("服务代理", "Server Proxy"), th) {
-                settingPill(if (proxyOn) tr("开启", "On") else tr("关闭", "Off"), active = proxyOn) {
+                settingPill(if (proxyOn) tr("开启", "On") else tr("关闭", "Off"), active = proxyOn, dot = true) {
                     val next = !proxyOn
                     playerService?.engine?.forceProxy = next
                     if (playerService == null) userStore.setForceProxy(next)
@@ -3416,72 +3638,136 @@ class PlayerActivity : Activity() {
         }
         card.addView(settingsCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
-        // Section 3: 服务信息（窄屏 2+1 布局，宽屏单行 3 卡片，运行时长每 1 分钟刷新）
-        card.addView(TextView(this).apply {
-            text = tr("服务信息", "Service Info")
-            textSize = 12.5f
-            typeface = MUZIKO_MEDIUM_TYPEFACE
-            setTextColor(th.text3)
-            setPadding(0, 0, 0, dp(6))
-        })
-        fun statCard(title: String, initialValue: String): Pair<LinearLayout, TextView> {
-            val valTv = TextView(this).apply {
-                text = initialValue
-                textSize = if (isCompactDialog) 11.5f else 13f
+        // Section 2: 应用信息（本机同步零闪烁，远程异步避免阻塞主线程）
+        fun appendAboutInfo(arr: org.json.JSONArray?) {
+            if (arr == null || arr.length() == 0) return
+            card.addView(TextView(this).apply {
+                text = tr("应用信息", "App Info")
+                textSize = 12.5f
                 typeface = MUZIKO_MEDIUM_TYPEFACE
-                setTextColor(th.text)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }
-            val padH = dp(if (isCompactDialog) 7 else 10)
-            val padV = dp(8)
-            val cell = LinearLayout(this).apply {
+                setTextColor(th.text3)
+                setPadding(0, 0, 0, dp(6))
+            })
+            val infoCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = cardBorderBg(th.bg, th.line, dp(if (isCompactDialog) 12 else 14))
-                setPadding(padH, padV, padH, padV)
-                addView(TextView(this@PlayerActivity).apply {
-                    text = title
-                    textSize = if (isCompactDialog) 9.5f else 10.5f
-                    setTextColor(th.text3)
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                })
-                addView(valTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
+                background = cardBorderBg(th.bg, th.line, dp(16))
+                setPadding(dp(14), dp(3), dp(14), dp(3))
             }
-            return cell to valTv
+            for (i in 0 until arr.length()) {
+                val r = arr.optJSONArray(i) ?: continue
+                val k = r.optString(0); val v = r.optString(1); val url = r.optString(2)
+                if (k.isNotEmpty()) infoCard.addView(aboutInfoRow(k, if (url.isNotEmpty()) "$v ↗" else v, th, first = i == 0, mono = true, linkUrl = url.ifEmpty { null }))
+            }
+            card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        val localNum = maxOf(localTotal, features.libraryCount)
-        val podNum = maxOf(podcastFeeds.size, features.podcastCount)
-        val radioNum = maxOf(radios.size, features.radioCount)
-        val (c1, _) = statCard(tr("曲库 / 播客 / 电台", "Lib / Pod / Radio"), "$localNum / $podNum / $radioNum")
-        val (c2, _) = statCard(tr("收藏 / 歌单 / 历史", "Fav / List / Hist"), "${favorites.size} / ${playlists.count { !UserStore.isBuiltinPlaylist(it.id) }} / ${history.size}")
-        val uptimeSec = if (features.isRemote) features.uptimeSec.toLong() else (System.currentTimeMillis() - launchedAtMs) / 1000L
-        val (c3, _) = statCard(tr("运行时长", "Uptime"), formatUptime(uptimeSec))
-        val statGap = dp(if (isCompactDialog) 6 else 8)
-        val statsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(c1, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = statGap })
-            addView(c2, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = statGap })
-            addView(c3, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val lang = MuzikoL10n.langCode
+        if (!features.isRemote) {
+            appendAboutInfo(runCatching { EmbeddedCore.invoke("about", org.json.JSONObject().put("lang", lang)).optJSONArray("rows") }.getOrNull())
+        } else if (features.remoteError.isEmpty()) {
+            runIo {
+                val arr = runCatching { EmbeddedCore.invoke("about", org.json.JSONObject().put("lang", lang)).optJSONArray("rows") }.getOrNull()
+                main.post { if (isUiAlive() && dialogRef?.isShowing == true) appendAboutInfo(arr) }
+            }
         }
-        card.addView(statsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
+            isFillViewport = true
             addView(card)
         }
 
         val reuse = dialogRef
         if (reuse != null) {
             val prevScrollY = (reuse.currentContent as? ScrollView)?.scrollY ?: 0
-            reuse.replaceContent(scroll)
+            reuse.replaceContent(scroll, sheetBgColor = th.card)
             if (prevScrollY > 0) scroll.post { scroll.scrollTo(0, prevScrollY) }
         } else {
-            val dlg = showCardDialog(scroll, animate = animate) {
+            val dlg = showCardDialog(scroll, animate = animate, fullScreen = true, sheetBgColor = th.card) {
                 if (aboutDialog === dialogRef) aboutDialog = null
             }
             dialogRef = dlg
             aboutDialog = dlg
+        }
+    }
+
+    private fun showSourcesDialog(initialEdit: Boolean) {
+        val th = currentTheme
+        var editMode = initialEdit
+        var cur: MuzikoClient.SourcesResult? = null
+        var states = BooleanArray(0)
+        var dlgRef: MuzikoCardDialog? = null
+        val rowsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = cardBorderBg(th.bg, th.line, dp(16))
+            setPadding(dp(14), dp(4), dp(14), dp(4))
+        }
+        val rowsScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(rowsBox) }
+        val et = EditText(this).apply {
+            typeface = Typeface.MONOSPACE; textSize = 12.5f; setTextColor(th.text); setHintTextColor(th.text3)
+            gravity = Gravity.TOP or Gravity.START; background = cardBorderBg(th.bg, th.line, dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        lateinit var btnSw: TextView
+        fun render() {
+            rowsScroll.visibility = if (editMode) View.GONE else View.VISIBLE
+            et.visibility = if (editMode) View.VISIBLE else View.GONE
+            btnSw.text = if (editMode) tr("开关", "Switches") else tr("编辑", "Edit")
+            val c = cur ?: return
+            if (editMode) { if (et.text.isNullOrEmpty()) et.setText(c.json); return }
+            rowsBox.removeAllViews()
+            val offs = c.rows.indices.filter { !states[it] }.map { c.rows[it].id + "." }
+            var first = true
+            c.rows.forEachIndexed { idx, r ->
+                if (offs.any { r.id.startsWith(it) }) return@forEachIndexed
+                if (!first) rowsBox.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+                first = false
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
+                val tv = TextView(this).apply { text = r.label; textSize = 13.5f; setTextColor(th.text); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+                val sw = android.widget.Switch(this).apply { isChecked = states[idx]; setOnCheckedChangeListener { _, on -> states[idx] = on; render() } }
+                row.setOnClickListener { sw.toggle() }
+                row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(sw)
+                rowsBox.addView(row)
+            }
+        }
+        btnSw = dialogPill("", th) { editMode = !editMode; render() }
+        val btnBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, 0)
+            addView(dialogPill(tr("复制天书", "Copy Tianshu"), th) { cur?.let { copyToClipboard(it.tianshu.ifEmpty { "{}" }) } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+            addView(View(this@PlayerActivity), LinearLayout.LayoutParams(0, 0, 1f))
+            addView(btnSw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
+            lateinit var btnSave: TextView
+            btnSave = dialogPill(tr("保存", "Save"), th, primary = true) {
+                val c = cur ?: return@dialogPill
+                btnSave.isEnabled = false
+                val off = if (editMode) null else c.rows.indices.filter { !states[it] }.joinToString(",") { c.rows[it].id }
+                val raw = if (editMode) et.text.toString().ifBlank { "{}" } else ""
+                runIo {
+                    runCatching {
+                        val r = client.manageSources(off = off, raw = raw)
+                        val v = if (r.health != null) runCatching { client.fetchVips() }.getOrElse { vips } else vips
+                        r to v
+                    }.onSuccess { (r, v) -> main.post { if (r.health != null) applySourcesReload(r.health, v); dlgRef?.dismiss() } }
+                        .onFailure { e -> main.post { btnSave.isEnabled = true; toast(e.message ?: tr("操作失败", "Failed"), isError = true) } }
+                }
+            }
+            addView(btnSave, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = sheetCardBg(th); setPadding(dp(18), dp(16), dp(18), dp(16))
+            addView(dialogHeader(tr("动态音源", "Sources"), th, bottomPadDp = 10) { dlgRef?.dismiss() })
+            addView(FrameLayout(this@PlayerActivity).apply {
+                minimumHeight = dp(420)
+                addView(rowsScroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                addView(et, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(btnBar)
+        }
+        render()
+        dlgRef = showCardDialog(root, maxWidthDp = 560, fullScreen = true, sheetBgColor = th.card, autoFocusEmptyInput = false)
+        runIo {
+            runCatching { client.manageSources() }.onSuccess { res ->
+                main.post { cur = res; states = res.rows.map { it.on }.toBooleanArray(); et.setText(res.json); render() }
+            }.onFailure { e -> main.post { toast(e.message ?: tr("加载失败", "Load failed")); dlgRef?.dismiss() } }
         }
     }
 
@@ -3518,31 +3804,35 @@ class PlayerActivity : Activity() {
         }
     }
 
+    private fun isPhoneSheet(): Boolean = !isTv && resources.configuration.screenWidthDp < 600
+
+    private fun sheetCardBg(th: MuzikoTheme): android.graphics.drawable.Drawable =
+        if (isPhoneSheet()) android.graphics.drawable.ColorDrawable(th.card) else cardBorderBg(th.card, th.line, dp(22))
+
     private fun showVipSubDialog(
         content: View,
-        maxWidthDp: Int = 500,
+        maxWidthDp: Int = 580,
         widthRatio: Float = 0.92f,
-        lockHeight: Boolean = true,
+        autoFocusEmptyInput: Boolean = true,
         onCleanup: (() -> Unit)? = null
     ): MuzikoCardDialog {
+        val th = currentTheme
         vipSubCleanup?.invoke()
         vipSubCleanup = onCleanup
-        if (lockHeight) {
+        if (!isPhoneSheet()) {
             val maxH = (resources.displayMetrics.heightPixels - dp(48)).coerceAtLeast(dp(260))
-            val lockH = (vipDialog?.currentContent?.height ?: 0).coerceIn(minOf(dp(440), maxH), maxH)
+            val lockH = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceIn(minOf(dp(500), maxH), maxH)
             content.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, lockH)
         }
         val existing = vipSubDialog?.takeIf { it.isShowing }
         if (existing != null) {
-            existing.replaceContent(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false)
+            existing.replaceContent(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false, autoFocusEmptyInput = autoFocusEmptyInput, sheetBgColor = th.card)
             return existing
         }
         var dlgRef: MuzikoCardDialog? = null
-        val dlg = showCardDialog(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false) {
+        val dlg = showCardDialog(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false, fullScreen = true, sheetBgColor = th.card, autoFocusEmptyInput = autoFocusEmptyInput) {
             vipSubCleanup?.invoke(); vipSubCleanup = null
             if (vipSubDialog === dlgRef) vipSubDialog = null
-        }.apply {
-            window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         dlgRef = dlg
         vipSubDialog = dlg
@@ -3552,9 +3842,9 @@ class PlayerActivity : Activity() {
     private fun vipAuthTabs(meta: SourceMeta?, name: String, active: String): View? {
         val m = meta ?: return null
         val tabs = ArrayList<Triple<String, String, () -> Unit>>(3)
-        tabs.add(Triple("manual", tr("凭据", "Cookie")) { if (active != "manual") showVipEditorDialog(m.id, name) })
+        if (m.supportsQr) tabs.add(Triple("qr", tr("扫码", "Scan")) { if (active != "qr") showQrLoginDialog(m, name) })
         if (m.supportsWebLogin) tabs.add(Triple("web", tr("登录", "Web")) { if (active != "web") showWebLoginDialog(m, name) })
-        if (m.supportsQr) tabs.add(Triple("qr", tr("扫码", "QR")) { if (active != "qr") showQrLoginDialog(m, name) })
+        tabs.add(Triple("manual", tr("凭据", "Cookie")) { if (active != "manual") showVipEditorDialog(m.id, name) })
         if (tabs.size <= 1) return null
         val th = currentTheme
         return LinearLayout(this).apply {
@@ -3568,7 +3858,7 @@ class PlayerActivity : Activity() {
                     setTextColor(if (on) th.text else th.text2)
                     background = focusableBg(if (on) th.card else Color.TRANSPARENT, dp(999), th.accent)
                     setPadding(dp(16), 0, dp(16), 0); setOnClickListener { onClick() }
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)))
             }
         }
     }
@@ -3576,76 +3866,34 @@ class PlayerActivity : Activity() {
     private fun showVipDialog() {
         if (features.sourceMeta.none { it.supportsVip }) return
         val th = currentTheme
-        val isCompactVip = resources.configuration.screenWidthDp < 480
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = cardBorderBg(th.card, th.line, dp(22))
+            background = sheetCardBg(th)
             setPadding(dp(20), dp(18), dp(20), dp(18))
         }
+        val phoneSheet = isPhoneSheet()
+        val maxH = (resources.displayMetrics.heightPixels - dp(48)).coerceAtLeast(dp(260))
+        if (!phoneSheet) {
+            card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(dp(500), maxH))
+        }
 
-        card.addView(dialogHeader(tr("会员登录", "Member login"), th, bottomPadDp = 6) { vipDialog?.dismiss() })
-
+        card.addView(dialogHeader(tr("平台账号", "Accounts"), th, bottomPadDp = 6) { vipDialog?.dismiss() })
         card.addView(TextView(this).apply {
-            text = tr("支持扫码、网页登录或输入凭据；凭据仅保存在本机", "Sign in with QR, web, or Cookie; Cookie stays local")
+            text = if (features.readOnly) {
+                tr("平台账号凭据由主用户统一管理，当前可查看登录状态", "Account cookies are managed by the primary user; view status here")
+            } else {
+                tr("支持扫码、网页登录或输入凭据，解锁高音质、云歌单与推送", "Sign in with QR, web, or Cookie to unlock higher quality, cloud playlists, and push")
+            }
             textSize = 12.5f
             setTextColor(th.text2)
             setPadding(0, 0, 0, dp(12))
         })
-
-        // 音质分段切换（对齐 iOS 胶囊分段器，原地切换无闪烁）
-        val qRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(14))
-        }
-        qRow.addView(TextView(this).apply {
-            text = tr("音质", "Quality")
-            textSize = 13f
-            setTextColor(th.text2)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(10) })
-
-        val qSeg = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = cardBorderBg(th.bg, th.line, dp(999))
-            setPadding(dp(3), dp(3), dp(3), dp(3))
-        }
-        val qBtns = ArrayList<Pair<AudioQuality, TextView>>()
-        fun refreshQualitySeg(selected: AudioQuality) {
-            for ((itemQ, tv) in qBtns) {
-                val active = itemQ == selected
-                tv.setTextColor(if (active) th.chipActiveFg else th.text2)
-                tv.background = focusableBg(if (active) th.chipActiveBg else Color.TRANSPARENT, dp(999), th.accent)
-            }
-        }
-        val currentQ = playerService?.engine?.audioQuality ?: AudioQuality.HIGH
-        for (q in AudioQuality.entries) {
-            val tv = TextView(this).apply {
-                text = q.label
-                textSize = 12.5f
-                typeface = MUZIKO_MEDIUM_TYPEFACE
-                gravity = Gravity.CENTER
-                isFocusable = true
-                setPadding(dp(if (isCompactVip) 10 else 12), 0, dp(if (isCompactVip) 10 else 12), 0)
-                setOnClickListener {
-                    playerService?.engine?.audioQuality = q
-                    refreshQualitySeg(q)
-                    toast(tr("音质已切换：${q.label}", "Quality: ${q.label}"))
-                }
-            }
-            qBtns.add(q to tv)
-            qSeg.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)))
-        }
-        refreshQualitySeg(currentQ)
-        qRow.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(qSeg)
-        })
-        card.addView(qRow)
+        val rowsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val canEditVip = !features.readOnly
         val vipMap = vips.associateBy { it.platform }
-        for (meta in features.sourceMeta.filter { it.supportsVip }) {
+        val vipMetas = features.sourceMeta.filter { it.supportsVip }
+        for (meta in vipMetas) {
             val pf = meta.id
             val defaultName = meta.name.ifEmpty { TrackItem.providerName(pf) }
             val vip = vipMap[pf]
@@ -3700,7 +3948,7 @@ class PlayerActivity : Activity() {
                 }
             } else {
                 TextView(this).apply {
-                    text = if (!canEditVip) tr("会员凭据由主用户统一管理", "Managed by primary user") else tr("未登录", "Not signed in")
+                    text = if (!canEditVip) tr("未登录 · 由主用户管理", "Not signed in · Managed by primary user") else tr("未登录", "Not signed in")
                     textSize = 12.5f
                     setTextColor(th.text3)
                     includeFontPadding = false
@@ -3721,27 +3969,21 @@ class PlayerActivity : Activity() {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 }
-                val pillPadX = dp(if (isCompactVip) 9 else 11)
+                val pillPadX = dp(12)
                 val pillGap = dp(6)
                 fun addVipPill(label: String, destructive: Boolean = false, onClick: () -> Unit) {
                     val btn = TextView(this).apply {
-                        text = label
-                        textSize = 12f
-                        setTextColor(if (destructive) th.danger else th.text)
-                        gravity = Gravity.CENTER
-                        includeFontPadding = false
-                        setSingleLine(true)
-                        isFocusable = true
-                        background = focusableBorderBg(th.card, th.line, dp(14), th.accent)
-                        setPadding(pillPadX, 0, pillPadX, 0)
-                        setOnClickListener { onClick() }
+                        text = label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER
+                        setTextColor(if (destructive) th.danger else th.text); setSingleLine(true); isFocusable = true
+                        background = focusableBorderBg(th.card, th.line, dp(999), th.accent)
+                        setPadding(pillPadX, 0, pillPadX, 0); setOnClickListener { onClick() }
                     }
-                    actions.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)).apply {
+                    actions.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)).apply {
                         if (actions.childCount > 0) leftMargin = pillGap
                     })
                 }
-                addVipPill(if (logged) tr("管理", "Manage") else tr("登录", "Sign in")) {
-                    showVipEditorDialog(pf, pfName)
+                addVipPill(if (logged) tr("更新", "Update") else tr("登录", "Sign in")) {
+                    if (!logged && meta?.supportsQr == true) showQrLoginDialog(meta, pfName) else showVipEditorDialog(pf, pfName)
                 }
                 if (logged) {
                     addVipPill(tr("退出", "Sign out"), destructive = true) {
@@ -3761,16 +4003,29 @@ class PlayerActivity : Activity() {
                 }
                 row.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
-            card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+            rowsBox.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        }
+        if (!phoneSheet && maxH >= dp(500) && vipMetas.size < 5) {
+            val fill = Color.argb(if (th.isDark) 10 else 6, Color.red(th.text), Color.green(th.text), Color.blue(th.text))
+            repeat(5 - vipMetas.size) {
+                rowsBox.addView(View(this).apply {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(14).toFloat()
+                        setColor(fill)
+                        setStroke(dp(1), th.line, dp(5).toFloat(), dp(4).toFloat())
+                    }
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(62)).apply { bottomMargin = dp(10) })
+            }
         }
 
-        val scroll = ScrollView(this).apply {
+        card.addView(ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            addView(card)
-        }
+            addView(rowsBox)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
         val existing = vipDialog?.takeIf { it.isShowing }
-        if (existing != null) existing.replaceContent(scroll, maxWidthDp = 500)
-        else vipDialog = showCardDialog(scroll, maxWidthDp = 500) { vipDialog = null }
+        if (existing != null) existing.replaceContent(card, maxWidthDp = 500, sheetBgColor = th.card)
+        else vipDialog = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card) { vipDialog = null }
     }
 
     private fun showQrLoginDialog(meta: SourceMeta, name: String) {
@@ -3783,38 +4038,20 @@ class PlayerActivity : Activity() {
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = cardBorderBg(th.card, th.line, dp(22))
+            background = sheetCardBg(th)
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
         card.addView(dialogHeader(name, th, centerView = vipAuthTabs(meta, name, "qr"), onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         card.addView(TextView(this).apply {
-            text = tr("请使用另一台手机的 $name 相关 App 扫码登录", "Scan with the $name app on another phone")
+            text = tr("请使用其他设备的 $name 相关 App 扫码登录", "Scan with the $name app on another device")
             textSize = 12.5f
             setTextColor(th.text2)
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
-        val qrBox = object : FrameLayout(this) {
-            override fun onMeasure(wSpec: Int, hSpec: Int) {
-                val aw = MeasureSpec.getSize(wSpec)
-                val ah = MeasureSpec.getSize(hSpec)
-                val side = (if (MeasureSpec.getMode(hSpec) == MeasureSpec.UNSPECIFIED) aw else minOf(aw, ah)).coerceAtMost(dp(256))
-                val exact = MeasureSpec.makeMeasureSpec(side, MeasureSpec.EXACTLY)
-                super.onMeasure(exact, exact)
-            }
-        }.apply {
-            background = cardBorderBg(Color.WHITE, th.line, dp(16))
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-        }
-        val qrIv = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            alpha = 0f
-        }
-        qrBox.addView(qrIv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val qrStage = FrameLayout(this).apply {
-            addView(qrBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
-        }
+        var startQrRef: (() -> Unit)? = null
+        val (qrStage, qrIv) = makeQrStage(th) { startQrRef?.invoke() }
         card.addView(qrStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
 
         val statusTv = TextView(this).apply {
@@ -3830,9 +4067,9 @@ class PlayerActivity : Activity() {
             val myGen = ++gen
             sessionId = ""
             polling = false
-            if (qrIv.drawable != null) qrIv.alpha = 0.35f
+            val isRefresh = qrIv.drawable != null
             statusTv.setTextColor(th.text2); statusTv.setTypeface(null, Typeface.NORMAL); statusTv.background = null; statusTv.setPadding(0, 0, 0, 0)
-            statusTv.text = tr("正在获取二维码...", "Loading QR code...")
+            if (!isRefresh) statusTv.text = tr("正在获取二维码...", "Loading QR code...")
             runIo {
                 try {
                     val res = client.startVipQr(meta.id)
@@ -3841,6 +4078,7 @@ class PlayerActivity : Activity() {
                         if (!alive || gen != myGen || !isUiAlive()) return@post
                         sessionId = res.id
                         if (bmp != null) { qrIv.setImageBitmap(bmp); qrIv.alpha = 1f }
+                        if (isRefresh) toast(tr("二维码已刷新", "QR refreshed"))
                         statusTv.text = tr("等待扫码…", "Waiting for scan…")
                         val task = object : Runnable {
                             override fun run() {
@@ -3855,8 +4093,8 @@ class PlayerActivity : Activity() {
                                                 polling = false
                                                 if (!alive || gen != myGen || sessionId != sid) return@post
                                                 when (pr.status) {
-                                                    "scanned" -> statusTv.text = tr("已扫码，请在手机上确认登录", "Scanned — confirm on your phone")
-                                                    "expired" -> { sessionId = ""; statusTv.text = tr("二维码已过期，请点击刷新二维码", "QR code expired — tap Refresh QR") }
+                                                    "scanned" -> statusTv.text = tr("已扫码，请在其他设备上确认登录", "Scanned — confirm on your device")
+                                                    "expired" -> { sessionId = ""; statusTv.text = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh") }
                                                     "failed" -> {
                                                         sessionId = ""
                                                         statusTv.setTextColor(th.danger); statusTv.setTypeface(null, Typeface.BOLD)
@@ -3891,11 +4129,7 @@ class PlayerActivity : Activity() {
                 }
             }
         }
-
-        val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        foot.addView(dialogActionPill(tr("刷新二维码", "Refresh QR"), th.text, focusableBorderBg(th.bg, th.line, dp(18), th.accent), 14) { startQr() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
-        card.addView(foot)
+        startQrRef = ::startQr
 
         showVipSubDialog(card) {
             alive = false
@@ -3933,8 +4167,8 @@ class PlayerActivity : Activity() {
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = cardBorderBg(th.card, th.line, dp(22))
-            clipToOutline = true
+            background = sheetCardBg(th)
+            clipToOutline = !isPhoneSheet()
             setPadding(0, dp(16), 0, 0)
         }
         card.addView(dialogHeader(name, th, centerView = vipAuthTabs(meta, name, "web"), bottomPadDp = 8, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() }.apply {
@@ -3987,6 +4221,7 @@ class PlayerActivity : Activity() {
             return pairs.takeIf { it.isNotEmpty() }?.joinToString("; ")
         }
 
+        var pollTask: Runnable? = null
         fun tryCapture(url: String?, manual: Boolean = false) {
             if (captured) return
             val cookie = extractCapturedCookie(url)
@@ -4000,6 +4235,7 @@ class PlayerActivity : Activity() {
                 try {
                     val updated = client.saveVip(meta.id, cookie)
                     main.post {
+                        if (webViewRef == null) return@post
                         applyVips(updated, refreshOnline = true)
                         toast(tr("已登录：$name", "Signed in: $name"))
                         vipSubDialog?.dismiss()
@@ -4007,8 +4243,10 @@ class PlayerActivity : Activity() {
                     }
                 } catch (e: Throwable) {
                     main.post {
+                        if (webViewRef == null) return@post
                         captured = false
                         toast(tr("保存凭据失败：${e.message}", "Failed to save Cookie: ${e.message}"), isError = true)
+                        pollTask?.let { pollHandler.postDelayed(it, 1500L) }
                     }
                 }
             }
@@ -4129,11 +4367,10 @@ class PlayerActivity : Activity() {
                 webView.loadUrl(entryUrl)
             }
         }
-        val wvHeight = (resources.displayMetrics.heightPixels * 0.68f).toInt().coerceIn(dp(360), dp(620))
         webWrap.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         webWrap.addView(webErrOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         webWrap.addView(webSweepBar, FrameLayout.LayoutParams(dp(80), dp(2), Gravity.TOP or Gravity.START))
-        card.addView(webWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wvHeight))
+        card.addView(webWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         card.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
         val foot = LinearLayout(this).apply {
@@ -4145,16 +4382,17 @@ class PlayerActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         card.addView(foot)
 
-        val pollTask = object : Runnable {
+        val task = object : Runnable {
             override fun run() {
                 if (captured || !isUiAlive()) return
                 tryCapture(webViewRef?.url)
                 if (!captured) pollHandler.postDelayed(this, 1500L)
             }
         }
-        pollHandler.postDelayed(pollTask, 1500L)
+        pollTask = task
+        pollHandler.postDelayed(task, 1500L)
 
-        showVipSubDialog(card, maxWidthDp = 720, widthRatio = 0.96f, lockHeight = false) {
+        showVipSubDialog(card) {
             captured = true
             webSweepAnim?.cancel(); webSweepAnim = null
             pollHandler.removeCallbacksAndMessages(null)
@@ -4171,16 +4409,27 @@ class PlayerActivity : Activity() {
 
     private fun performSearch() {
         hideKeyboard()
-        val q = searchEt.text.toString()
+        val q = searchEt.text.toString().trim()
         when (activeTab) {
             "online" -> {
                 onlineQueryText = q
                 if (q.isEmpty()) {
                     onlineSearchMode = false
+                    boardQuery = ""
                     invalidateOnlineRequests()
                     keepOrLoadFirstBoardForSource()
                     return
                 }
+                if (q.startsWith("http://") || q.startsWith("https://")) {
+                    openOnlinePlaylistFromPaste(q)
+                    return
+                }
+                if (activeBoardIsPlaylists()) {
+                    recordSearchHistory(q)
+                    loadBoard(activeBoardId, q)
+                    return
+                }
+                boardQuery = ""
                 recordSearchHistory(q)
                 val req = beginOnlineRequest("search", q, selectedSource, "")
                 boardLoading = true
@@ -4364,17 +4613,18 @@ class PlayerActivity : Activity() {
         if (was && activeTab == tab) setSearchTextSilently("")
     }
 
-    private fun loadBoard(boardId: String) {
+    private fun loadBoard(boardId: String, query: String = "") {
         activeBoardId = boardId
-        exitSearchMode("online")
+        if (query.isEmpty()) exitSearchMode("online") else onlineSearchMode = false
+        boardQuery = query
         boardLoadingMore = false
         boardLoading = true
         boardError = null
-        val req = beginOnlineRequest("board", "", selectedSource, boardId)
+        val req = beginOnlineRequest("board", query, selectedSource, boardId)
         renderOnlineTab()
         runIo {
             try {
-                val res = client.fetchBoardTracksPage(boardId, BOARD_PAGE_SIZE, 0)
+                val res = client.fetchBoardTracksPage(boardId, BOARD_PAGE_SIZE, 0, query)
                 val rawList = res.tracks
                 main.post {
                     if (!isOnlineRequestActive(req)) return@post
@@ -4406,11 +4656,12 @@ class PlayerActivity : Activity() {
         if (baseReq.mode != "board" || baseReq.targetId != activeBoardId || baseReq.source != selectedSource) return
         val bid = activeBoardId
         val offset = boardRawOffset
+        val q = boardQuery
         boardLoadingMore = true
         syncLoadMoreFooter()
         runIo {
             try {
-                val res = client.fetchBoardTracksPage(bid, BOARD_PAGE_SIZE, offset)
+                val res = client.fetchBoardTracksPage(bid, BOARD_PAGE_SIZE, offset, q)
                 val page = res.tracks
                 main.post {
                     if (!isOnlineRequestActive(baseReq)) return@post
@@ -4473,7 +4724,7 @@ class PlayerActivity : Activity() {
         if (allowNonTouch) {
             entries.add(DropEntry(tr("直接输入关键词", "Type keyword")) {
                 searchEt.requestFocus()
-                val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
                 imm?.showSoftInput(searchEt, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
             })
             entries.add(DropEntry("", isDivider = true))
@@ -4488,7 +4739,7 @@ class PlayerActivity : Activity() {
         entries.add(DropEntry(tr("清空历史", "Clear history"), icon = MuzikoIcons.Kind.TRASH, muted = true) {
             clearActiveSearchHistory()
         })
-        showDropdownPopup(searchEt, entries, alignRight = false, focusable = allowNonTouch, matchAnchorWidth = true)
+        showDropdownPopup(searchFieldBox, entries, alignRight = false, focusable = allowNonTouch, matchAnchorWidth = true)
         searchHistoryPopupOpen = true
     }
 
@@ -4588,87 +4839,206 @@ class PlayerActivity : Activity() {
 
     private fun isPodcastEpisodeFinished(ep: TrackItem): Boolean = playedKeys.contains(ep.key)
 
-    private fun createPodcastFeedRowView(): LinearLayout {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-            setPadding(dp(10), dp(10), dp(8), dp(10))
+
+    private fun enterPlaylist(pl: TrackItem, openQueue: Boolean = true) {
+        val eng = playerService?.engine
+        if (activePlaylistQueueKey == pl.key && eng != null && eng.queue.isNotEmpty()) {
+            if (openQueue) openNowPlaying(initialPanel = 1) else eng.togglePlayPause()
+            return
         }
-        val cover = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            clipToOutline = true
+        if (pl.source == "_local") {
+            val localPl = playlists.firstOrNull { it.id == pl.rid } ?: return
+            if (localPl.items.isEmpty()) { toast(tr("歌单还是空的", "Playlist is empty")); return }
+            playTracks(sortByPref(localPl.items, { it.title }, { it.artist }), 0)
+            activePlaylistQueueKey = pl.key
+            activeLocalPlaylistId = localPl.id
+            activeQueueTitle = localPl.name
+            if (openQueue) openNowPlaying(initialPanel = 1)
+            return
         }
-        row.addView(cover, LinearLayout.LayoutParams(dp(46), dp(46)).apply { rightMargin = dp(11) })
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(TextView(this).apply { textSize = 14.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-        col.addView(TextView(this).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-        row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        // 来源标签胶囊（精选 / 播客）
-        row.addView(TextView(this).apply {
-            textSize = 10.5f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(7), dp(2), dp(7), dp(2))
-            visibility = View.GONE
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) })
-        row.addView(ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            contentDescription = tr("播放播客", "Play podcast")
-        }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { leftMargin = dp(4) })
-        row.addView(ProgressBar(this, null, android.R.attr.progressBarStyleSmall).apply {
-            setPadding(dp(9), dp(9), dp(9), dp(9)); visibility = View.GONE
-        }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { leftMargin = dp(4) })
-        return row
+        if (loadingPlaylistKey == pl.key) return
+        loadingPlaylistKey = pl.key
+        trackAdapter.notifyDataSetChanged()
+        runIo {
+            try {
+                val (detailPl, rawTracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 100, offset = 0)
+                main.post {
+                    if (loadingPlaylistKey == pl.key) loadingPlaylistKey = null
+                    trackAdapter.notifyDataSetChanged()
+                    val tracks = sortByPref(rawTracks, { it.title }, { it.artist })
+                    if (tracks.isEmpty()) { toast(tr("歌单暂无可播放曲目", "Playlist has no playable tracks")); return@post }
+                    playTracks(tracks, 0)
+                    activePlaylistQueueKey = pl.key
+                    activeQueueTitle = pl.title.ifEmpty { detailPl.title }
+                    if (openQueue) openNowPlaying(initialPanel = 1)
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    if (loadingPlaylistKey == pl.key) loadingPlaylistKey = null
+                    trackAdapter.notifyDataSetChanged()
+                    toast(tr("加载歌单失败：${e.message}", "Failed to load playlist: ${e.message}"), isError = true)
+                }
+            }
+        }
     }
 
-    private fun bindPodcastFeedRow(row: LinearLayout, feed: PodcastFeed) {
-        val th = currentTheme
-        val cover = row.getChildAt(0) as ImageView
-        val col = row.getChildAt(1) as LinearLayout
-        val titleTv = col.getChildAt(0) as TextView
-        val subTv = col.getChildAt(1) as TextView
-        val tagTv = row.getChildAt(2) as TextView
-        val playBtn = row.getChildAt(3) as ImageView
-        val spinner = row.getChildAt(4) as ProgressBar
+    private fun openOnlinePlaylistFromPaste(input: String) {
+        toast(tr("正在解析歌单链接...", "Resolving playlist link..."))
+        runIo {
+            try {
+                val (pl, tracks) = client.fetchOnlinePlaylistDetail(input = input, limit = 100, offset = 0)
+                main.post {
+                    if (tracks.isEmpty()) {
+                        toast(tr("未解析到歌单曲目", "No tracks found in playlist"), isError = true)
+                        return@post
+                    }
+                    playTracks(tracks, 0)
+                    activePlaylistQueueKey = pl.key
+                    activeQueueTitle = pl.title
+                    openNowPlaying(initialPanel = 1)
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    toast(tr("解析歌单失败：${e.message}", "Failed to resolve playlist: ${e.message}"), isError = true)
+                }
+            }
+        }
+    }
 
-        val rowKey = (th.card.toLong() shl 32) or (th.accent.toLong() and 0xFFFFFFFFL)
-        if (row.tag != rowKey) { row.tag = rowKey; row.background = focusableBg(th.card, dp(14), th.accent); cover.background = roundRect(th.cardHover, dp(10)) }
-        ImageLoader.loadWithFallback(feed.pic, cover, { MuzikoIcons.drawable(MuzikoIcons.Kind.PODCAST, th.text3, dp(20)) })
-        val isPlayingFeed = playerService?.engine?.currentTrack?.let { it.kind == "podcast" && it.feedUrl.isNotEmpty() && it.feedUrl == feed.url } == true
-        titleTv.text = feed.name
-        titleTv.setTextColor(if (isPlayingFeed) th.accent else th.text)
-        subTv.text = feed.category.ifEmpty { tr("播客频道", "Podcast") }
-        subTv.setTextColor(th.text2)
+    private fun importOnlinePlaylistAsLocal(pl: TrackItem) {
+        toast(tr("正在导入歌单「${pl.title}」...", "Importing \"${pl.title}\"..."))
+        runIo {
+            try {
+                val (_, tracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 200, offset = 0)
+                if (tracks.isEmpty()) {
+                    main.post { toast(tr("歌单暂无可导入曲目", "No tracks to import")) }
+                    return@runIo
+                }
+                val created = userStore.createPlaylist(pl.title).getOrThrow()
+                userStore.addTracksToPlaylist(created.id, tracks)
+                main.post {
+                    toast(tr("已导入「${created.name}」（${tracks.size} 首）", "Imported \"${created.name}\" (${tracks.size} tracks)"))
+                }
+            } catch (e: Throwable) {
+                main.post { toast(tr("导入歌单失败：${e.message}", "Import failed: ${e.message}"), isError = true) }
+            }
+        }
+    }
 
-        val badge = if (activeTab == "mine") tr("订阅", "Show") else ""
-        if (badge.isNotEmpty()) {
-            tagTv.visibility = View.VISIBLE
-            tagTv.text = badge
-            tagTv.setTextColor(th.text2)
-            if (tagTv.tag != th.cardHover) { tagTv.tag = th.cardHover; tagTv.background = roundRect(th.cardHover, dp(7)) }
+    private fun pushPlaylist(targetSource: String, name: String? = null, rawItems: List<TrackItem>? = null, dir: String = "", fromSource: String = "", fromId: String = "") {
+        if (libPushing) return
+        val tracks = rawItems?.let { syncableTracks(it) } ?: emptyList()
+        if (rawItems != null && tracks.isEmpty()) {
+            toast(tr("歌单内没有可推送的曲目", "No pushable tracks in playlist"))
+            return
+        }
+        libPushing = true
+        val label = features.sourceShortName(targetSource)
+        toast(tr("正在推至$label…", "Pushing to $label…"), persist = true)
+        var lastMsg = ""
+        val poll = object : Runnable {
+            override fun run() {
+                if (!libPushing || isFinishing || isDestroyed) return
+                runIo {
+                    val m = client.fetchExportProgress(targetSource)
+                    main.post {
+                        if (libPushing && !isFinishing && !isDestroyed) {
+                            if (m.isNotEmpty() && m != lastMsg) { lastMsg = m; toast(m, persist = true) }
+                            main.postDelayed(this, 800)
+                        }
+                    }
+                }
+            }
+        }
+        main.postDelayed(poll, 800)
+        runIo {
+            try {
+                val msg = client.exportPlaylist(targetSource, name = name ?: "", tracks = tracks, dir = dir, fromSource = fromSource, fromId = fromId)
+                main.post {
+                    main.removeCallbacks(poll)
+                    libPushing = false
+                    cloudPlaylists.remove(targetSource)
+                    toast(msg.ifEmpty { tr("已推至$label", "Pushed to $label") }, persist = true)
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    main.removeCallbacks(poll)
+                    libPushing = false
+                    toast(tr("${if (rawItems != null || fromId.isNotEmpty()) "推送歌单" else "推送曲库"}失败：${e.message}", "Push failed: ${e.message}"), isError = true, persist = true)
+                }
+            }
+        }
+    }
+
+    private fun loadCloudPlaylists(source: String, refresh: Boolean = false) {
+        if (source.isEmpty() || features.readOnly || cloudPlLoading.contains(source)) return
+        cloudPlLoading.add(source)
+        runIo {
+            val res = runCatching { client.fetchOnlinePlaylists(source = source, mine = true, limit = 50, offset = 0, refresh = refresh).tracks }
+            main.post {
+                cloudPlLoading.remove(source)
+                cloudPlaylists[source] = res.getOrDefault(emptyList())
+                res.exceptionOrNull()?.message?.takeIf { it.isNotEmpty() }?.let { toast(it, isError = true) }
+                if (activeTab == "mine" && mineMode == "cloud:$source") renderMineTab()
+            }
+        }
+    }
+
+    private fun showOnlinePlaylistContextMenu(anchor: View, pl: TrackItem, alignRight: Boolean = true) {
+        val isLibDir = pl.source == "_libdir"
+        val items = ArrayList<DropEntry>()
+        items.add(DropEntry(tr("立即播放", "Play Now"), icon = MuzikoIcons.Kind.PLAY) { enterPlaylist(pl, openQueue = false) })
+        val localPl = if (pl.source == "_local") playlists.firstOrNull { it.id == pl.rid } else null
+        if (!isLibDir && features.canWriteLibrary && (localPl == null || localPl.items.any { it.isDownloadable })) {
+            items.add(DropEntry(tr("下载歌单", "Download Playlist"), icon = MuzikoIcons.Kind.DOWNLOAD) {
+                val dlDir = tr("歌单", "Playlists") + "/" + (localPl?.name ?: pl.title)
+                if (localPl != null) enqueueDownloads(localPl.items, dlDir)
+                else runIo {
+                    try {
+                        val (_, tracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 200, offset = 0)
+                        main.post { enqueueDownloads(tracks, dlDir) }
+                    } catch (e: Throwable) { main.post { toast(tr("下载歌单失败：${e.message}", "Download failed: ${e.message}"), isError = true) } }
+                }
+            })
+        }
+        fun addPush(srcs: List<String>, onPick: (String) -> Unit) {
+            if (srcs.isEmpty()) return
+            items.add(DropEntry("", isDivider = true))
+            for (s in srcs) items.add(DropEntry(tr("推至${features.sourceShortName(s)}", "Push ${features.sourceShortName(s)}"), icon = MuzikoIcons.Kind.EXT) { onPick(s) })
+        }
+        if (localPl != null) {
+            if (!libPushing && syncableTracks(localPl.items).isNotEmpty()) addPush(exportablePlaylistSources()) { pushPlaylist(it, name = localPl.name, rawItems = localPl.items) }
+            items.add(DropEntry("", isDivider = true))
+            items.add(DropEntry(tr("重新命名", "Rename"), icon = MuzikoIcons.Kind.EDIT) { showRenamePlaylistDialog(localPl) })
+            items.add(DropEntry(tr("删除歌单", "Delete"), destructive = true, icon = MuzikoIcons.Kind.TRASH) { confirmDeletePlaylist(localPl) })
+        } else if (isLibDir) {
+            if (!isPodcastDir(pl.rid) && !libPushing) addPush(exportablePlaylistSources()) { pushPlaylist(it, dir = pl.rid) }
         } else {
-            tagTv.visibility = View.GONE
+            items.add(DropEntry(tr("存为歌单", "Save as Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { importOnlinePlaylistAsLocal(pl) })
+            if (!libPushing) addPush(exportablePlaylistSources().filter { it != pl.source }) { pushPlaylist(it, name = pl.title, fromSource = pl.source, fromId = pl.rid) }
         }
-
-        val isLoadingFeed = feed.url.isNotEmpty() && loadingPodcastUrl == feed.url
-        playBtn.visibility = if (isLoadingFeed) View.GONE else View.VISIBLE
-        spinner.visibility = if (isLoadingFeed) View.VISIBLE else View.GONE
-        if (isLoadingFeed) spinner.indeterminateTintList = android.content.res.ColorStateList.valueOf(th.accent)
-        else playBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, if (isPlayingFeed) th.accent else th.text3, dp(15)))
-        playBtn.setOnClickListener {
-            animatePop(playBtn)
-            enterPodcastChannel(feed, openQueue = false)
-        }
+        showDropdownPopup(anchor, items, alignRight = alignRight)
     }
 
     private fun playTracks(list: List<TrackItem>, index: Int) {
         requestNotificationPermOnce()
         val eng = playerService?.engine ?: return
-        val rebasedList = list
-        val track = rebasedList.getOrNull(index) ?: return
+        val playable = ArrayList<TrackItem>(list.size)
+        var targetIdx = 0
+        for (i in list.indices) {
+            val item = list[i]
+            if (item.kind == "playlist" || item.kind == "podcast_feed") continue
+            if (i == index) targetIdx = playable.size
+            playable.add(item)
+        }
+        val track = playable.getOrNull(targetIdx) ?: return
+        activePlaylistQueueKey = null
+        activeLocalPlaylistId = ""
+        activeQueueTitle = ""
+        queueSortMode = ""
         val savedSec = userStore.getProgressSec(track.key)
         val resumeMs = if (savedSec > 5.0) (savedSec * 1000.0).toInt() else 0
-        eng.playList(rebasedList, index, resumeMs)
+        eng.playList(playable, targetIdx, resumeMs)
         if (resumeMs > 5000) toast(tr("已自动续播至 ${formatSec(resumeMs / 1000)}", "Resumed at ${formatSec(resumeMs / 1000)}"))
     }
 
@@ -4693,6 +5063,28 @@ class PlayerActivity : Activity() {
         }
     }
 
+    private fun removeFromQueueSync(index: Int) {
+        val eng = playerService?.engine ?: return
+        val removed = eng.queue.getOrNull(index)
+        activeQueueTitle = ""
+        eng.removeFromQueue(index)
+        val pid = activeLocalPlaylistId
+        if (pid.isNotEmpty() && removed != null) runIo { userStore.removeFromPlaylist(pid, removed.key) }
+    }
+
+    private fun sortQueue(mode: String) {
+        if (mode.isEmpty()) { queueSortMode = ""; return }
+        val eng = playerService?.engine ?: return
+        if (eng.queue.size <= 1) return
+        val sorted = sortByPref(eng.queue, { it.title }, { it.artist }, mode)
+        if (eng.reorderQueue(sorted)) {
+            activePlaylistQueueKey = null
+            activeQueueTitle = ""
+            queueSortMode = mode
+            toast(tr("队列已排序：${sortLabel(mode)}", "Queue: ${sortLabel(mode)}"))
+        }
+    }
+
     private fun openNowPlaying(initialPanel: Int = 0) {
         val eng = playerService?.engine ?: return
         if (eng.currentTrack == null && eng.queue.isEmpty()) return
@@ -4709,8 +5101,13 @@ class PlayerActivity : Activity() {
             onDownload = if (features.canWriteLibrary) ({ track: TrackItem -> enqueueDownloads(listOf(track)) }) else null,
             onDeleteLocal = if (features.canWriteLibrary) ({ track: TrackItem -> confirmDeleteLocalTrack(track) }) else null,
             onBatchDownloadQueue = if (features.canWriteLibrary) ({ enqueueDownloads(eng.queue) }) else null,
+            onSaveQueuePlaylist = { showCreatePlaylistDialog(eng.queue.filter { it.kind != "radio" && it.kind != "podcast" }, suggestedQueuePlaylistName()) },
             onShowTrackInfo = { showTrackInfoDialog(it) },
             onQueueItemLongClick = { anchor, pos -> showTrackContextMenu(anchor, -1, pos) },
+            onRemoveFromQueue = { removeFromQueueSync(it) },
+            onQueueCleared = { activeQueueTitle = ""; queueSortMode = "" },
+            queueSortMode = { queueSortMode },
+            onSortQueue = { sortQueue(it) },
             initialPanel = initialPanel
         ).also {
             it.setOnDismissListener {
@@ -4740,7 +5137,7 @@ class PlayerActivity : Activity() {
                     main.post {
                         playerService?.engine?.let { eng ->
                             val idx = eng.queue.indexOfFirst { it.key == track.key }
-                            if (idx >= 0) eng.removeFromQueue(idx)
+                            if (idx >= 0) { activeQueueTitle = ""; eng.removeFromQueue(idx) }
                         }
                         nowPlayingDialog?.takeIf { it.isShowing }?.refresh()
                         loadedTabs.remove("library")
@@ -4860,95 +5257,154 @@ class PlayerActivity : Activity() {
 
     // MARK: - 曲目行（对标 Web / Apple：VIP 胶囊 + 收藏 ♡ + 加队列 ＋/✓ + 播放 ▶，自建歌单保留 ✕）
 
+    private val collStackPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+    private fun blendOpaque(base: Int, fg: Int, alpha: Float): Int {
+        val a = alpha.coerceIn(0f, 1f)
+        val inv = 1f - a
+        val r = (Color.red(base) * inv + Color.red(fg) * a + 0.5f).toInt().coerceIn(0, 255)
+        val g = (Color.green(base) * inv + Color.green(fg) * a + 0.5f).toInt().coerceIn(0, 255)
+        val b = (Color.blue(base) * inv + Color.blue(fg) * a + 0.5f).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
+    }
+
+    private class CoverBoxView(ctx: Context, private val paint: android.graphics.Paint) : FrameLayout(ctx) {
+        private var card1Color = 0
+        private var card2Color = 0
+        private var gapColor = 0
+        fun setStackColors(c1: Int, c2: Int, gap: Int) {
+            if (card1Color == c1 && card2Color == c2 && gapColor == gap) return
+            card1Color = c1; card2Color = c2; gapColor = gap
+            setWillNotDraw(c1 == 0)
+            invalidate()
+        }
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            if (card1Color == 0) return
+            val w = width.toFloat()
+            val d = resources.displayMetrics.density
+            paint.color = card2Color
+            canvas.drawRoundRect(8f * d, 0f, w - 8f * d, 14f * d, 6f * d, 6f * d, paint)
+            paint.color = gapColor
+            canvas.drawRoundRect(8f * d, 1.8f * d, w - 8f * d, 15.8f * d, 6f * d, 6f * d, paint)
+            paint.color = card1Color
+            canvas.drawRoundRect(4f * d, 3.0f * d, w - 4f * d, 18f * d, 8f * d, 8f * d, paint)
+            paint.color = gapColor
+            canvas.drawRoundRect(4f * d, 5.2f * d, w - 4f * d, 20.2f * d, 8f * d, 8f * d, paint)
+        }
+    }
+
     private class TrackRowHolder(
+        val coverBox: CoverBoxView,
         val cover: ImageView,
+        val spinScrim: FrameLayout,
         val titleTv: TextView,
         val subTv: TextView,
         val vipTv: TextView,
         val tagTv: TextView,
-        val qIv: ImageView,
-        val removeTv: TextView,
-        var rowBgKey: Long = Long.MIN_VALUE,
-        var coverBgKey: Int = Int.MIN_VALUE,
-        var vipBgKey: Int = Int.MIN_VALUE,
-        var tagBgKey: Int = Int.MIN_VALUE,
-        var qColorKey: Int = Int.MIN_VALUE
-    )
+        val qIv: ImageView
+    ) {
+        var rowBgKey: Long = 0L
+        var coverBgKey: Int = 0
+        var vipBgKey: Int = 0
+        var tagBgKey: Int = 0
+        var qColorKey: Int = 0
+    }
 
     private fun createTrackRowView(): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-            setPadding(dp(10), dp(9), dp(8), dp(9))
+            setPadding(dp(10), dp(3), dp(8), dp(3))
         }
-        val cover = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            clipToOutline = true
+        val coverBox = CoverBoxView(this, collStackPaint)
+        val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true }
+        coverBox.addView(cover, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER_VERTICAL))
+        val spinScrim = FrameLayout(this).apply {
+            setBackgroundColor(0x70000000)
+            visibility = View.GONE
+            addView(ProgressBar(this@PlayerActivity, null, android.R.attr.progressBarStyleSmall).apply {
+                indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
+            }, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
         }
-        row.addView(cover, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(11) })
+        coverBox.addView(spinScrim, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER_VERTICAL))
+        row.addView(coverBox, LinearLayout.LayoutParams(dp(44), dp(58)).apply { rightMargin = dp(11) })
 
         val titleTv = TextView(this).apply { textSize = 14.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         val subTv = TextView(this).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(titleTv)
-            addView(subTv)
-        }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(titleTv); addView(subTv) }
         row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        // VIP 状态胶囊（默认隐藏）
-        val vipTv = TextView(this).apply {
-            textSize = 10f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(6), dp(2), dp(6), dp(2))
-            visibility = View.GONE
-        }
+        val vipTv = TextView(this).apply { textSize = 10f; setTypeface(null, Typeface.BOLD); setPadding(dp(6), dp(2), dp(6), dp(2)); visibility = View.GONE }
         row.addView(vipTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(4); rightMargin = dp(2) })
-        // 来源标签胶囊（对齐 Web/macOS）
-        val tagTv = TextView(this).apply {
-            textSize = 10.5f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(7), dp(2), dp(7), dp(2))
-            visibility = View.GONE
-        }
+        val tagTv = TextView(this).apply { textSize = 10.5f; setTypeface(null, Typeface.BOLD); setPadding(dp(7), dp(2), dp(7), dp(2)); visibility = View.GONE }
         row.addView(tagTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(4); rightMargin = dp(2) })
-        // 下一首播放无状态 + 矢量图标
-        val qIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER; contentDescription = tr("下一首播放", "Play next") }
-        row.addView(qIv, LinearLayout.LayoutParams(dp(30), dp(30)))
-        // 自建歌单移出 ✕（默认隐藏）
-        val removeTv = TextView(this).apply { text = "✕"; textSize = 13f; gravity = Gravity.CENTER; setPadding(dp(7), dp(6), dp(7), dp(6)); visibility = View.GONE }
-        row.addView(removeTv)
-        row.tag = TrackRowHolder(cover, titleTv, subTv, vipTv, tagTv, qIv, removeTv)
+        val qIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER; alpha = 0.75f; contentDescription = tr("更多操作", "More") }
+        row.addView(qIv, LinearLayout.LayoutParams(dp(36), dp(36)))
+        row.tag = TrackRowHolder(coverBox, cover, spinScrim, titleTv, subTv, vipTv, tagTv, qIv)
         return row
     }
 
-    private fun bindTrackRow(row: LinearLayout, item: TrackItem, position: Int) {
+    private fun bindTrackRow(row: LinearLayout, item: TrackItem, position: Int, feed: PodcastFeed? = null) {
         val th = currentTheme
         val h = row.tag as TrackRowHolder
-        val cover = h.cover
-        val titleTv = h.titleTv
-        val subTv = h.subTv
-        val vipTv = h.vipTv
-        val tagTv = h.tagTv
-        val qIv = h.qIv
-        val removeTv = h.removeTv
-
+        val isPl = item.kind == "playlist"
+        val isFeed = item.kind == "podcast_feed" && feed != null
+        val isColl = isPl || isFeed
         val eng = playerService?.engine
-        val active = eng?.currentTrack?.key == item.key
+        val active = when {
+            isFeed -> eng?.currentTrack?.kind == "podcast" && feed!!.url.isNotEmpty() && eng.currentTrack?.feedUrl == feed.url
+            isPl -> activePlaylistQueueKey == item.key && eng?.currentTrack != null
+            else -> eng?.currentTrack?.key == item.key
+        }
         val rowBg = if (active) th.accentSoft else th.card
         val rowBgKey = (rowBg.toLong() shl 32) or (th.accent.toLong() and 0xFFFFFFFFL)
         if (h.rowBgKey != rowBgKey) { h.rowBgKey = rowBgKey; row.background = focusableBg(rowBg, dp(14), th.accent) }
-        if (h.coverBgKey != th.cardHover) { h.coverBgKey = th.cardHover; cover.background = roundRect(th.cardHover, dp(10)) }
+        if (h.coverBgKey != th.cardHover) {
+            h.coverBgKey = th.cardHover
+            h.cover.background = roundRect(th.cardHover, dp(10))
+        }
+        if (isColl) {
+            val gapBg = if (active) blendOpaque(th.card, th.accentSoft, Color.alpha(th.accentSoft) / 255f) else th.card
+            h.coverBox.setStackColors(blendOpaque(gapBg, th.text2, 0.36f), blendOpaque(gapBg, th.text2, 0.20f), gapBg)
+        } else {
+            h.coverBox.setStackColors(0, 0, 0)
+        }
         val fallbackKind = when (item.kind) {
-            "podcast" -> MuzikoIcons.Kind.PODCAST
+            "podcast", "podcast_feed" -> MuzikoIcons.Kind.PODCAST
             "radio" -> MuzikoIcons.Kind.RADIO
             else -> MuzikoIcons.Kind.LIBRARY
         }
-        ImageLoader.loadWithFallback(item.pic, cover, { MuzikoIcons.drawable(fallbackKind, th.text3, dp(18)) })
+        ImageLoader.loadWithFallback(item.pic, h.cover, { MuzikoIcons.drawable(fallbackKind, th.text3, dp(18)) })
+        h.spinScrim.visibility = if (isFeed && feed!!.url.isNotEmpty() && loadingPodcastUrl == feed.url) View.VISIBLE else View.GONE
+        h.coverBox.setOnClickListener(when {
+            isFeed -> View.OnClickListener { enterPodcastChannel(feed!!, openQueue = false) }
+            isPl -> View.OnClickListener { enterPlaylist(item, openQueue = false) }
+            else -> null
+        })
+        h.coverBox.isClickable = isColl
+        h.titleTv.text = item.title
+        h.titleTv.setTextColor(if (active) th.accent else th.text)
 
-        titleTv.text = item.title
-        titleTv.setTextColor(if (active) th.accent else th.text)
+        val qKey = th.text3 xor (th.accent shl 1)
+        if (h.qColorKey != qKey) {
+            h.qColorKey = qKey
+            h.qIv.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.MORE, th.text3, dp(16)))
+            h.qIv.background = focusableBg(Color.TRANSPARENT, dp(15), th.accent)
+        }
+        if (isColl) {
+            h.subTv.text = if (isPl && loadingPlaylistKey == item.key) tr("正在加载歌单…", "Loading playlist…")
+            else item.artist.ifEmpty { if (item.source == "_libdir") tr("目录", "Folder") else if (isFeed) tr("播客频道", "Podcast channel") else tr("在线歌单", "Playlist") }
+            h.subTv.setTextColor(th.text2)
+            h.vipTv.visibility = View.GONE
+            val showFeedBadge = isFeed && activeTab == "mine" && mineMode == "podcast"
+            if (showFeedBadge) {
+                h.tagTv.visibility = View.VISIBLE; h.tagTv.text = tr("订阅", "Show"); h.tagTv.setTextColor(th.text2)
+                if (h.tagBgKey != th.cardHover) { h.tagBgKey = th.cardHover; h.tagTv.background = roundRect(th.cardHover, dp(7)) }
+            } else h.tagTv.visibility = View.GONE
+            h.qIv.setOnClickListener { if (isFeed) showPodcastFeedContextMenu(it, feed!!, position, alignRight = true) else showOnlinePlaylistContextMenu(it, item, alignRight = true) }
+            return
+        }
 
         val resume = progressMap[item.key] ?: 0.0
         val resumeText = when {
@@ -4956,60 +5412,29 @@ class PlayerActivity : Activity() {
             resume > 3.0 -> tr(" · 续播 ${formatSec(resume.toInt())}", " · Resume ${formatSec(resume.toInt())}")
             else -> ""
         }
-        subTv.text = "${item.subtitle}$resumeText"
-        subTv.setTextColor(th.text2)
+        h.subTv.text = "${item.subtitle}$resumeText"
+        h.subTv.setTextColor(th.text2)
 
         if (item.vipTag.isNotEmpty()) {
             val vipSt = vips.firstOrNull { it.platform.equals(item.source, ignoreCase = true) }
             val unlocked = if (vipSt != null) vipSt.loggedIn && vipSt.tokenState != "invalid" && (item.vipPlayable || item.vipTag.equals("VIP", ignoreCase = true)) else item.vipPlayable
-            vipTv.visibility = View.VISIBLE
-            vipTv.text = item.vipTag
+            h.vipTv.visibility = View.VISIBLE
+            h.vipTv.text = item.vipTag
             val vipBg = if (unlocked) Color.argb(40, 245, 158, 11) else th.line
-            vipTv.setTextColor(if (unlocked) Color.parseColor(if (th.isDark) "#FBBF24" else "#B45309") else th.text3)
-            if (h.vipBgKey != vipBg) { h.vipBgKey = vipBg; vipTv.background = roundRect(vipBg, dp(6)) }
+            h.vipTv.setTextColor(if (unlocked) Color.parseColor(if (th.isDark) "#FBBF24" else "#B45309") else th.text3)
+            if (h.vipBgKey != vipBg) { h.vipBgKey = vipBg; h.vipTv.background = roundRect(vipBg, dp(6)) }
         } else {
-            vipTv.visibility = View.GONE
+            h.vipTv.visibility = View.GONE
         }
 
         val badge = if (activeTab == "mine" || (activeTab == "online" && onlineSearchMode && selectedSource.isEmpty())) item.sourceLabel else ""
         if (badge.isNotEmpty()) {
-            tagTv.visibility = View.VISIBLE
-            tagTv.text = badge
-            tagTv.setTextColor(th.text2)
-            if (h.tagBgKey != th.cardHover) { h.tagBgKey = th.cardHover; tagTv.background = roundRect(th.cardHover, dp(7)) }
+            h.tagTv.visibility = View.VISIBLE; h.tagTv.text = badge; h.tagTv.setTextColor(th.text2)
+            if (h.tagBgKey != th.cardHover) { h.tagBgKey = th.cardHover; h.tagTv.background = roundRect(th.cardHover, dp(7)) }
         } else {
-            tagTv.visibility = View.GONE
+            h.tagTv.visibility = View.GONE
         }
-
-        if (h.qColorKey != th.text3) {
-            h.qColorKey = th.text3
-            qIv.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLUS, th.text3, dp(15)))
-        }
-        qIv.setOnClickListener {
-            animatePop(qIv)
-            when (playerService?.engine?.enqueueNext(item)) {
-                1 -> toast(tr("已加入队列：${item.title}", "Added to queue: ${item.title}"))
-                2 -> toast(tr("下一首播放：${item.title}", "Playing next: ${item.title}"))
-                0 -> toast(tr("当前正在播放：${item.title}", "Already playing: ${item.title}"))
-            }
-        }
-
-        val plId = activePlaylistIdForRows
-        if (plId != null) {
-            removeTv.visibility = View.VISIBLE
-            removeTv.setTextColor(th.text3)
-            removeTv.setOnClickListener {
-                runIo {
-                    val res = userStore.removeFromPlaylist(plId, item.key)
-                    main.post {
-                        res.onSuccess { toast(tr("已从歌单移出：${item.title}", "Removed from playlist: ${item.title}")) }
-                            .onFailure { e -> toast(tr("移出失败：${e.message}", "Remove failed: ${e.message}"), isError = true) }
-                    }
-                }
-            }
-        } else {
-            removeTv.visibility = View.GONE
-        }
+        h.qIv.setOnClickListener { showTrackContextMenu(it, position, alignRight = true) }
     }
 
     private fun showCreateAndAddPlaylistDialog(track: TrackItem) {
@@ -5029,89 +5454,52 @@ class PlayerActivity : Activity() {
             showCreateAndAddPlaylistDialog(track)
             return
         }
-        val th = currentTheme
-        var dlgRef: Dialog? = null
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardBorderBg(th.card, th.line, dp(22))
-            setPadding(dp(20), dp(18), dp(20), dp(16))
-        }
-        card.addView(dialogHeader(tr("加入歌单", "Add to Playlist"), th, bottomPadDp = 10) { dlgRef?.dismiss() })
-        val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for (pl in snapshot) {
-            val row = TextView(this).apply {
-                text = "${pl.name} (${pl.items.size})"
-                textSize = 14f
-                typeface = MUZIKO_MEDIUM_TYPEFACE
-                setTextColor(th.text)
-                gravity = Gravity.CENTER_VERTICAL
-                minHeight = dp(44)
-                isFocusable = true
-                background = focusableBorderBg(th.bg, th.line, dp(12), th.accent)
-                setPadding(dp(14), 0, dp(14), 0)
-                setOnClickListener {
-                    dlgRef?.dismiss()
-                    runIo {
-                        val res = userStore.addToPlaylist(pl.id, track)
-                        main.post {
-                            res.onSuccess { toast(tr("已加入歌单：${pl.name}", "Added to playlist: ${pl.name}")) }
-                                .onFailure { e -> toast(tr("添加到歌单失败：${e.message}", "Failed to add: ${e.message}"), isError = true) }
-                        }
+        val labels = snapshot.map { "${it.name} (${it.items.size})" }.toTypedArray()
+        alertBuilder(currentTheme)
+            .setTitle(tr("加入歌单", "Add to Playlist"))
+            .setItems(labels) { _, which ->
+                val pl = snapshot[which]
+                runIo {
+                    val res = userStore.addToPlaylist(pl.id, track)
+                    main.post {
+                        res.onSuccess { toast(tr("已加入歌单：${pl.name}", "Added to playlist: ${pl.name}")) }
+                            .onFailure { e -> toast(tr("添加到歌单失败：${e.message}", "Failed to add: ${e.message}"), isError = true) }
                     }
                 }
             }
-            listBox.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
-        }
-        val newRow = TextView(this).apply {
-            text = tr("+ 新建歌单并加入", "+ New Playlist & Add")
-            textSize = 14f
-            typeface = MUZIKO_MEDIUM_TYPEFACE
-            setTextColor(th.accent)
-            gravity = Gravity.CENTER
-            minHeight = dp(44)
-            isFocusable = true
-            background = focusableBg(th.accentSoft, dp(12), th.accent)
-            setPadding(dp(14), 0, dp(14), 0)
-            setOnClickListener {
-                dlgRef?.dismiss()
-                showCreateAndAddPlaylistDialog(track)
-            }
-        }
-        listBox.addView(newRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        card.addView(ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            addView(listBox)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        dlgRef = showCardDialog(card, maxWidthDp = 420)
+            .setNeutralButton(tr("+ 新建歌单", "+ New Playlist")) { _, _ -> showCreateAndAddPlaylistDialog(track) }
+            .setNegativeButton(tr("取消", "Cancel"), null)
+            .show()
     }
 
-    private fun showPlaylistMenu(anchor: View, pl: PlaylistInfo) {
-        val customPls = playlists.filterNot { UserStore.isBuiltinPlaylist(it.id) }
-        val idx = customPls.indexOfFirst { it.id == pl.id }
-        val move: (Int) -> Unit = { to -> runIo { userStore.movePlaylist(pl.id, to) } }
-        val items = buildList {
-            add(DropEntry(tr("新建歌单", "New Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { showCreatePlaylistDialog() })
-            add(DropEntry(tr("重新命名", "Rename"), icon = MuzikoIcons.Kind.EDIT) { showRenamePlaylistDialog(pl) })
-            if (customPls.size > 1 && idx >= 0) {
-                add(DropEntry("", isDivider = true))
-                if (idx > 0) add(DropEntry(tr("向前移动", "Move Left"), icon = MuzikoIcons.Kind.BACK) { move(idx - 1) })
-                if (idx < customPls.lastIndex) add(DropEntry(tr("向后移动", "Move Right"), icon = MuzikoIcons.Kind.CHEVRON_RIGHT) { move(idx + 1) })
-                if (customPls.size >= 5 && idx > 1) add(DropEntry(tr("移到最前", "Move to Front"), icon = MuzikoIcons.Kind.BACK) { move(0) })
-            }
-            add(DropEntry("", isDivider = true))
-            add(DropEntry(tr("删除歌单", "Delete"), icon = MuzikoIcons.Kind.TRASH, destructive = true) { confirmDeletePlaylist(pl) })
-        }
-        showDropdownPopup(anchor, items, alignRight = true)
+
+    private fun isPodcastDir(dir: String): Boolean {
+        val seg = dir.trim().split('/').firstOrNull { it.isNotEmpty() }?.lowercase().orEmpty()
+        return seg == "播客" || seg == "podcasts"
     }
 
-    private fun showCreatePlaylistDialog() = showInputDialog(tr("新建歌单", "New Playlist"), hint = tr("歌单名称", "Playlist name"), confirmText = tr("创建", "Create"), singleLine = true) { name ->
+
+    private fun suggestedQueuePlaylistName(): String = activeQueueTitle
+
+    private fun showCreatePlaylistDialog(initialTracks: List<TrackItem> = emptyList(), defaultName: String = "") = showInputDialog(
+        if (initialTracks.isNotEmpty()) tr("存为歌单", "Save as Playlist") else tr("新建歌单", "New Playlist"),
+        hint = tr("歌单名称", "Playlist name"),
+        initial = defaultName,
+        confirmText = if (initialTracks.isNotEmpty()) tr("保存", "Save") else tr("创建", "Create"),
+        singleLine = true
+    ) { name ->
         runIo {
             val res = userStore.createPlaylist(name)
+            res.getOrNull()?.let { pl -> if (initialTracks.isNotEmpty()) userStore.addTracksToPlaylist(pl.id, initialTracks) }
             main.post {
                 res.onSuccess { pl ->
-                    mineMode = "playlist:${pl.id}"
-                    if (activeTab == "mine") renderMineTab()
-                    toast(tr("已创建歌单：${pl.name}", "Created playlist: ${pl.name}"))
+                    if (initialTracks.isEmpty()) {
+                        mineMode = UserStore.PL_LOCAL; userStore.setMineTab(UserStore.PL_LOCAL)
+                        if (activeTab == "mine") renderMineTab()
+                        toast(tr("已创建歌单：${pl.name}", "Created playlist: ${pl.name}"))
+                    } else {
+                        toast(tr("已存为歌单「${pl.name}」（${initialTracks.size} 首）", "Saved \"${pl.name}\" (${initialTracks.size} tracks)"))
+                    }
                 }.onFailure { e -> toast(tr("创建歌单失败：${e.message}", "Failed to create playlist: ${e.message}"), isError = true) }
             }
         }
@@ -5134,7 +5522,6 @@ class PlayerActivity : Activity() {
     }
 
     private fun confirmDeletePlaylist(pl: PlaylistInfo) = showConfirmDialog(tr("删除歌单", "Delete Playlist"), tr("确定删除歌单「${pl.name}」吗？", "Delete playlist \"${pl.name}\"? This cannot be undone."), tr("删除", "Delete")) {
-        if (mineMode == "playlist:${pl.id}") mineMode = "fav"
         runIo {
             val res = userStore.deletePlaylist(pl.id)
             main.post {
@@ -5204,34 +5591,24 @@ class PlayerActivity : Activity() {
             return
         }
         val appDir = MuzikoConfig.getAppMusicDir(this)
-        val th = currentTheme
-        var dlgRef: MuzikoCardDialog? = null
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardBorderBg(th.card, th.line, dp(22))
-            setPadding(dp(20), dp(18), dp(20), dp(18))
-        }
-        card.addView(dialogHeader(tr("曲库目录暂无写入权限", "Music Folder Not Writable"), th, bottomPadDp = 8) { dlgRef?.dismiss() })
-        card.addView(TextView(this).apply {
-            text = tr("当前目录「${currentDir.path}」受 Android 存储限制无法直接保存下载文件。\n\n你可以授予所有文件访问权限以直接保存到公共音乐目录，或切换至应用专属音乐目录（即时可写）。", "Folder \"${currentDir.path}\" is restricted by Android storage rules.\n\nGrant all-files access to save here, or switch to the app's private music folder.")
-            textSize = 13.5f; setTextColor(th.text2); setPadding(0, 0, 0, dp(16))
-        })
-        val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-        foot.addView(dialogPill(tr("改存应用目录", "App Folder"), th) { dlgRef?.dismiss(); applyMusicDir(appDir) { onReady() } },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
         val permLabel = if (Build.VERSION.SDK_INT >= 30) tr("授予存储权限", "Grant Access") else tr("申请存储权限", "Request Permission")
-        foot.addView(dialogPill(permLabel, th, primary = true) {
-            dlgRef?.dismiss()
-            if (Build.VERSION.SDK_INT >= 30) {
-                PermissionHelper.requestAllFilesAccess(this)
-                toast(tr("授权完成后请再次点击下载", "Tap download again after granting access"))
-            } else PermissionHelper.requestIfNeeded(this)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
-        card.addView(foot)
-        dlgRef = showCardDialog(card, maxWidthDp = 440)
+        alertBuilder(currentTheme)
+            .setTitle(tr("曲库目录暂无写入权限", "Music Folder Not Writable"))
+            .setMessage(tr("当前目录「${currentDir.path}」受 Android 存储限制无法直接保存下载文件。\n\n你可以授予所有文件访问权限以直接保存到公共音乐目录，或切换至应用专属音乐目录（即时可写）。", "Folder \"${currentDir.path}\" is restricted by Android storage rules.\n\nGrant all-files access to save here, or switch to the app's private music folder."))
+            .setNegativeButton(tr("取消", "Cancel"), null)
+            .setNeutralButton(tr("改存应用目录", "App Folder")) { _, _ -> applyMusicDir(appDir) { onReady() } }
+            .setPositiveButton(permLabel) { _, _ ->
+                if (Build.VERSION.SDK_INT >= 30) {
+                    PermissionHelper.requestAllFilesAccess(this)
+                    toast(tr("授权完成后请再次点击下载", "Tap download again after granting access"))
+                } else PermissionHelper.requestIfNeeded(this)
+            }
+            .show()
     }
 
-    private fun enqueueDownloads(tracks: List<TrackItem>) {
+    private val downloadDirs = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun enqueueDownloads(tracks: List<TrackItem>, dir: String = "") {
         if (!features.canWriteLibrary) return
         val candidates = tracks.filter { it.isDownloadable }.distinctBy { it.key }
         if (candidates.isEmpty()) {
@@ -5248,7 +5625,7 @@ class PlayerActivity : Activity() {
             if (!checkingDownload) {
                 checkingDownload = true
                 runIo {
-                    val exists = client.checkDownloaded(pending)
+                    val exists = client.checkDownloaded(pending, dir)
                     val toDownload = ArrayList<TrackItem>(pending.size)
                     var skipped = 0
                     for (i in pending.indices) {
@@ -5266,6 +5643,7 @@ class PlayerActivity : Activity() {
                             var added = 0
                             for (t in toDownload) {
                                 if (liveKeys.add(t.key)) {
+                                    if (dir.isNotEmpty()) downloadDirs[t.key] = dir
                                     downloadQueue.addLast(t)
                                     added++
                                 }
@@ -5315,6 +5693,7 @@ class PlayerActivity : Activity() {
         if (!downloadRunning) return
         downloadSeq++
         downloadQueue.clear()
+        downloadDirs.clear()
         resetDownloadBar()
         toast(tr("已取消下载", "Download cancelled"))
         if (downloadOk > 0) {
@@ -5354,12 +5733,12 @@ class PlayerActivity : Activity() {
         val track = downloadQueue.removeFirst()
         activeDownloadKey = track.key
         val quality = playerService?.engine?.audioQuality ?: AudioQuality.HIGH
-        slowNoticeOverlay.visibility = View.GONE
-        downloadBar.visibility = View.VISIBLE
+        downloadCancelBtn.visibility = View.VISIBLE; downloadProgressView.visibility = View.VISIBLE
+        syncTopStatusBars()
         syncDownloadBarProgress()
         runIo {
             try {
-                val res = client.downloadTrack(track, quality)
+                val res = client.downloadTrack(track, quality, downloadDirs.remove(track.key) ?: "")
                 if (!features.isRemote && !res.skipped && res.file.isNotEmpty()) {
                     val absFile = java.io.File(MuzikoConfig.getMusicDir(this), res.file).absolutePath
                     android.media.MediaScannerConnection.scanFile(this, arrayOf(absFile), null, null)
@@ -5385,19 +5764,24 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun refreshVipsAsync() {
+    private fun refreshVipsAsync(onDone: (() -> Unit)? = null) {
         runIo {
             try {
                 val list = client.fetchVips()
-                main.post { applyVips(list) }
+                main.post { applyVips(list); onDone?.invoke() }
             } catch (_: Throwable) {}
         }
     }
 
     private fun applyVips(updated: List<VIPStatus>, refreshOnline: Boolean = false) {
         vips = updated
+        cloudPlaylists.clear()
         updateHeaderActions()
         notifyAdapterPreservingFocus(trackAdapter)
+        if (activeTab == "mine") {
+            if (mineMode.startsWith("cloud:")) loadCloudPlaylists(mineMode.removePrefix("cloud:"))
+            renderMineTab()
+        }
         if (refreshOnline && activeTab == "online") {
             when {
                 onlineSearchMode && searchEt.text.isNotEmpty() -> performSearch()
@@ -5418,7 +5802,7 @@ class PlayerActivity : Activity() {
         val meta = features.sourceMeta.firstOrNull { it.id == platform }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = cardBorderBg(th.card, th.line, dp(22))
+            background = sheetCardBg(th)
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
         card.addView(dialogHeader(name, th, centerView = vipAuthTabs(meta, name, "manual"), onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() })
@@ -5482,52 +5866,220 @@ class PlayerActivity : Activity() {
         btns.addView(saveBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         card.addView(btns)
 
-        showVipSubDialog(card) {
+        val waitAsyncCookie = curCookie.isEmpty() && !features.readOnly && (vips.isEmpty() || vips.any { it.platform == platform && it.loggedIn })
+        if (waitAsyncCookie) {
+            refreshVipsAsync {
+                val fresh = vips.firstOrNull { it.platform == platform }?.cookie.orEmpty()
+                if (fresh.isNotEmpty() && input.text.isEmpty() && vipSubDialog?.isShowing == true) input.setText(fresh)
+            }
+        }
+        showVipSubDialog(card, autoFocusEmptyInput = !waitAsyncCookie) {
             input.clearFocus()
             (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(input.windowToken, 0)
         }
     }
 
-    private fun startExportBackup() {
-        val filename = "muziko.json"
-        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/json"
-            putExtra(Intent.EXTRA_TITLE, filename)
+    private fun makeQrStage(th: MuzikoTheme, onRefresh: () -> Unit): Pair<FrameLayout, ImageView> {
+        val qrIv = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; alpha = 0f }
+        val qrBox = FrameLayout(this).apply {
+            background = cardBorderBg(Color.WHITE, th.line, dp(16))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            isFocusable = true
+            contentDescription = tr("点击刷新二维码", "Tap to refresh QR")
+            setOnClickListener { onRefresh() }
+            addView(qrIv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
-        try {
-            @Suppress("DEPRECATION")
-            startActivityForResult(intent, REQ_EXPORT_BACKUP)
-        } catch (_: Throwable) {
+        val stage = FrameLayout(this).apply {
+            val maxH = (resources.displayMetrics.heightPixels - dp(240)).coerceAtLeast(dp(120))
+            val side = minOf(dp(288), (resources.displayMetrics.widthPixels * 0.68f).toInt(), maxH)
+            addView(qrBox, FrameLayout.LayoutParams(side, side, Gravity.CENTER))
+        }
+        return stage to qrIv
+    }
+
+    private fun applyTransferImported(kind: String, health: ServerFeatures?, newVips: List<VIPStatus>?): Boolean {
+        when (kind) {
+            "user" -> {
+                userStore.reloadFromCore()
+                applyImportedState()
+                toast(tr("已导入用户数据", "User data imported"))
+            }
+            "vip" -> {
+                applyVips(newVips ?: vips, refreshOnline = true)
+                toast(tr("已导入平台账号", "Platform accounts imported"))
+                if (vipDialog?.isShowing == true) showVipDialog()
+            }
+            "sources" -> {
+                if (health != null) return applySourcesReload(health, newVips ?: vips)
+                toast(tr("已更新动态音源", "Dynamic sources updated"))
+            }
+        }
+        return false
+    }
+
+    private fun showTransferDialog(kind: String, defaultTab: String = "qr") {
+        val th = currentTheme
+        val kindLabel = when (kind) {
+            "vip" -> tr("平台账号", "Platform Accounts")
+            "sources" -> tr("动态音源", "Dynamic Sources")
+            else -> tr("用户数据", "User Data")
+        }
+        val pollHandler = Handler(Looper.getMainLooper())
+        var alive = true
+        var tab = defaultTab
+        var gen = 0
+        var sessionId = ""
+        var polling = false
+        var localUrl = ""
+        var dlgRef: MuzikoCardDialog? = null
+
+        fun stopSession() {
+            gen++
+            pollHandler.removeCallbacksAndMessages(null)
+            polling = false
+            sessionId = ""
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = sheetCardBg(th)
+            setPadding(dp(20), dp(16), dp(20), dp(18))
+        }
+        val qrPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val textPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val segBtns = ArrayList<Pair<String, TextView>>()
+        var startQrRef: (() -> Unit)? = null
+
+        fun syncTab(next: String) {
+            tab = next
+            for ((k, tv) in segBtns) {
+                val on = k == tab
+                tv.setTextColor(if (on) th.text else th.text2)
+                tv.background = focusableBg(if (on) th.card else Color.TRANSPARENT, dp(999), th.accent)
+            }
+            qrPanel.visibility = if (tab == "qr") View.VISIBLE else View.GONE
+            textPanel.visibility = if (tab == "text") View.VISIBLE else View.GONE
+            if (tab == "qr") startQrRef?.invoke() else stopSession()
+        }
+        val seg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = roundRect(th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
+            for ((k, lbl) in listOf("qr" to tr("扫码", "Scan"), "text" to tr("天书", "Tianshu"))) {
+                val tv = TextView(this@PlayerActivity).apply {
+                    text = lbl; textSize = 14f; gravity = Gravity.CENTER; isFocusable = true; typeface = MUZIKO_MEDIUM_TYPEFACE
+                    setPadding(dp(16), 0, dp(16), 0); setOnClickListener { if (tab != k) syncTab(k) }
+                }
+                segBtns.add(k to tv)
+                addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)))
+            }
+        }
+        card.addView(dialogHeader(kindLabel, th, centerView = seg, bottomPadDp = 12) { dlgRef?.dismiss() })
+
+        val (qrStage, qrIv) = makeQrStage(th) { startQrRef?.invoke() }
+        val statusTv = TextView(this).apply { textSize = 12.5f; setTextColor(th.text2); gravity = Gravity.CENTER }
+        val openBtn = dialogActionPill(tr("打开迁移页", "Open Transfer Page"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
+            if (localUrl.isNotEmpty()) openExternalUrl(localUrl)
+        }.apply { visibility = View.GONE }
+        qrPanel.addView(qrStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
+        qrPanel.addView(statusTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14) })
+        qrPanel.addView(openBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+
+        fun startQr() {
+            stopSession()
+            val myGen = ++gen
+            val isRefresh = qrIv.drawable != null
+            statusTv.setTextColor(th.text2)
+            if (!isRefresh) { statusTv.text = tr("正在准备局域网传输…", "Starting local transfer…"); openBtn.visibility = View.GONE }
             runIo {
                 try {
-                    val dir = getExternalFilesDir(null) ?: filesDir
-                    val outFile = java.io.File(dir, filename)
-                    outFile.writeText(userStore.exportBackupJson(), Charsets.UTF_8)
-                    main.post { toast(tr("已导出到：${outFile.absolutePath}", "Exported to: ${outFile.absolutePath}")) }
+                    val res = client.transferStart(kind)
+                    if (!alive || gen != myGen || !isUiAlive()) return@runIo
+                    val bmp = if (res.qrBytes.isNotEmpty()) android.graphics.BitmapFactory.decodeByteArray(res.qrBytes, 0, res.qrBytes.size) else null
+                    main.post {
+                        if (!alive || gen != myGen || !isUiAlive()) return@post
+                        sessionId = res.id; localUrl = res.localUrl
+                        qrStage.visibility = if (res.hasLan && bmp != null) View.VISIBLE else View.GONE
+                        if (bmp != null) { qrIv.setImageBitmap(bmp); qrIv.alpha = 1f }
+                        openBtn.visibility = if (localUrl.isNotEmpty()) View.VISIBLE else View.GONE
+                        if (isRefresh) toast(tr("二维码已刷新", "QR refreshed"))
+                        statusTv.text = if (res.hasLan) tr("扫码迁移「$kindLabel」", "Scan to transfer $kindLabel") else tr("未检测到局域网，可点击下方打开迁移页", "No LAN detected — open transfer page below")
+                        val task = object : Runnable {
+                            override fun run() {
+                                if (!alive || gen != myGen || sessionId.isEmpty() || !isUiAlive()) return
+                                if (!polling) {
+                                    polling = true
+                                    val sid = sessionId
+                                    runIo {
+                                        try {
+                                            val pr = client.transferPoll(sid)
+                                            main.post {
+                                                polling = false
+                                                if (!alive || gen != myGen || sessionId != sid) return@post
+                                                if (pr.received) {
+                                                    statusTv.text = tr("已接收数据，可继续传输或关闭窗口", "Data received — continue transferring or close")
+                                                    applyTransferImported(pr.kind.ifEmpty { kind }, pr.health, pr.vips)
+                                                } else if (pr.status == "expired") {
+                                                    stopSession()
+                                                    statusTv.text = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh")
+                                                }
+                                            }
+                                        } catch (_: Throwable) { main.post { polling = false } }
+                                    }
+                                }
+                                if (alive && gen == myGen && sessionId.isNotEmpty()) pollHandler.postDelayed(this, 1500L)
+                            }
+                        }
+                        pollHandler.postDelayed(task, 1500L)
+                    }
                 } catch (e: Throwable) {
-                    main.post { toast(tr("导出失败：${e.message}", "Export failed: ${e.message}"), isError = true) }
+                    main.post { if (alive && gen == myGen) { statusTv.setTextColor(th.danger); statusTv.text = e.message ?: tr("启动迁移失败", "Failed to start transfer") } }
                 }
             }
         }
-    }
+        startQrRef = ::startQr
 
-    private fun confirmAndStartImportBackup() = showConfirmDialog(
-        tr("导入数据", "Import Data"),
-        tr("导入 muziko.json 将覆盖本机当前的收藏、历史、歌单、进度、播放队列、订阅与偏好设置（不影响会员凭据）。是否继续？", "Importing muziko.json will overwrite local favorites, history, playlists, progress, queue, subscriptions, and preferences (VIP credentials are kept). Continue?"),
-        tr("选择文件", "Choose File")
-    ) {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain"))
+        val textHint = when (kind) {
+            "vip" -> tr("复制平台账号天书到其他设备，或在下方粘贴天书 / JSON 导入（含登录凭据，请勿泄露）", "Copy account Tianshu to another device, or paste below (contains credentials)")
+            "sources" -> tr("复制动态音源天书到其他设备，或在下方粘贴天书 / JSON / 链接导入", "Copy sources Tianshu to another device, or paste Tianshu / JSON / URL below")
+            else -> tr("复制用户数据天书到其他设备，或在下方粘贴天书 / JSON 导入", "Copy user data Tianshu to another device, or paste below")
         }
-        try {
-            @Suppress("DEPRECATION")
-            startActivityForResult(intent, REQ_IMPORT_BACKUP)
-        } catch (_: Throwable) {
-            toast(tr("当前设备不支持系统文件选择器", "System file picker is not available"), isError = true)
+        textPanel.addView(TextView(this).apply { text = textHint; textSize = 12.5f; setTextColor(th.text2) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        val input = EditText(this).apply {
+            hint = tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import")
+            textSize = 12.5f; typeface = Typeface.MONOSPACE; setTextColor(th.text); setHintTextColor(th.text3)
+            gravity = Gravity.TOP or Gravity.START; minLines = 6; background = cardBorderBg(th.bg, th.lineStrong, dp(13))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
+        textPanel.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(12) })
+        val textFoot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        textFoot.addView(dialogActionPill(tr("复制天书", "Copy Tianshu"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
+            runIo {
+                try {
+                    val exp = client.transferExport(kind)
+                    main.post { if (exp.empty || exp.tianshu.isEmpty()) toast(tr("当前暂无可导出内容", "Nothing to export"), isError = true) else copyToClipboard(exp.tianshu) }
+                } catch (e: Throwable) { main.post { toast(e.message ?: tr("导出失败", "Export failed"), isError = true) } }
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        textFoot.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        textFoot.addView(dialogActionPill(tr("导入", "Import"), th.accentFg, focusableBg(th.accent, dp(18), th.accent), 16) {
+            val raw = input.text.toString().trim()
+            if (raw.isEmpty()) { toast(tr("请先粘贴天书或 JSON", "Please paste Tianshu or JSON first"), isError = true); return@dialogActionPill }
+            runIo {
+                try {
+                    val res = client.transferImport(kind, raw)
+                    main.post { dlgRef?.dismiss(); applyTransferImported(res.kind.ifEmpty { kind }, res.health, res.vips) }
+                } catch (e: Throwable) { main.post { toast(e.message ?: tr("导入失败", "Import failed"), isError = true) } }
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        textPanel.addView(textFoot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        card.addView(qrPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        card.addView(textPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        if (!isPhoneSheet()) card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(500))
+        dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card) {
+            alive = false; stopSession()
+        }
+        syncTab(defaultTab)
     }
 
     private fun confirmAndClearPersonalData() = showConfirmDialog(
@@ -5544,6 +6096,7 @@ class PlayerActivity : Activity() {
             }
         }
     }
+
 
 
     @Suppress("DEPRECATION")
@@ -5573,6 +6126,13 @@ class PlayerActivity : Activity() {
     }
 
     private fun importAudioUris(uris: List<Uri>) {
+        uris.firstOrNull { it.scheme.equals("muziko", true) }?.let { uri ->
+            runIo {
+                try { val r = client.transferImport("", uri.toString()); main.post { applyTransferImported(r.kind, r.health, r.vips) } }
+                catch (e: Throwable) { main.post { toast(e.message ?: tr("导入失败", "Import failed"), isError = true) } }
+            }
+            return
+        }
         if (uris.isEmpty()) return
         if (features.isRemote) {
             toast(tr("当前已连接远程服务，无法导入到本地曲库", "Connected to remote server — cannot import locally"), isError = true)
@@ -5681,6 +6241,7 @@ class PlayerActivity : Activity() {
 
     private fun applyMusicDir(path: String, onReady: (() -> Unit)? = null) {
         MuzikoConfig.setMusicDir(this, path)
+        rawLocalTracks.clear()
         localTracks.clear()
         localDirs = emptyList()
         localTotal = 0
@@ -5971,42 +6532,7 @@ class PlayerActivity : Activity() {
                 if (path != null) applyMusicDir(path)
                 else toast(tr("无法识别所选目录路径，请在内部存储中选择", "Could not resolve folder path — pick a folder on internal storage"), isError = true)
             }
-            REQ_EXPORT_BACKUP -> runIo {
-                try {
-                    val json = userStore.exportBackupJson()
-                    contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-                        ?: throw java.io.IOException(tr("无法写入所选文件", "Cannot write to selected file"))
-                    main.post { toast(tr("个人数据导出成功", "Data exported")) }
-                } catch (e: Throwable) {
-                    main.post { toast(tr("导出失败：${e.message}", "Export failed: ${e.message}"), isError = true) }
-                }
-            }
-            REQ_IMPORT_BACKUP -> runIo {
-                try {
-                    val raw = contentResolver.openInputStream(uri)?.use { inp ->
-                        val buf = java.io.ByteArrayOutputStream()
-                        val chunk = ByteArray(8192)
-                        var total = 0
-                        while (true) {
-                            val n = inp.read(chunk)
-                            if (n < 0) break
-                            total += n
-                            if (total > 8 * 1024 * 1024) throw IllegalArgumentException(tr("备份文件超过 8 MiB 上限", "Backup file exceeds 8 MiB limit"))
-                            buf.write(chunk, 0, n)
-                        }
-                        buf.toString("UTF-8")
-                    } ?: throw java.io.IOException(tr("无法读取所选文件", "Cannot read selected file"))
-                    val res = userStore.importBackupJson(raw)
-                    main.post {
-                        res.onSuccess { msg ->
-                            applyImportedState()
-                            toast(msg)
-                        }.onFailure { e -> toast(tr("导入失败：${e.message}", "Import failed: ${e.message}"), isError = true) }
-                    }
-                } catch (e: Throwable) {
-                    main.post { toast(tr("导入失败：${e.message}", "Import failed: ${e.message}"), isError = true) }
-                }
-            }
+
         }
     }
 
@@ -6027,19 +6553,20 @@ class PlayerActivity : Activity() {
     }
 
     /** 列表项上下文操作菜单（遥控器长按确认键或按 MENU 键打开，补齐行内小按钮功能）。 */
-    private fun showTrackContextMenu(anchor: View, dataIdx: Int, queuePos: Int = -1) {
+    private fun showTrackContextMenu(anchor: View, dataIdx: Int, queuePos: Int = -1, alignRight: Boolean = false) {
         if (queuePos < 0 && showingPodcastChannelList && dataIdx < displayedPodcastFeeds.size) {
             val feed = displayedPodcastFeeds.getOrNull(dataIdx) ?: return
-            showPodcastFeedContextMenu(anchor, feed, dataIdx)
+            showPodcastFeedContextMenu(anchor, feed, dataIdx, alignRight = alignRight)
             return
         }
         val trackIdx = if (queuePos < 0 && showingPodcastChannelList) dataIdx - displayedPodcastFeeds.size else dataIdx
         val eng = playerService?.engine
-        val item = if (queuePos >= 0) eng?.queue?.getOrNull(queuePos) else when {
-            activeTab == "library" -> localTracks.toList()
-            else -> displayedTracks
-        }.getOrNull(trackIdx)
+        val item = if (queuePos >= 0) eng?.queue?.getOrNull(queuePos) else displayedTracks.getOrNull(trackIdx)
         item ?: return
+        if (queuePos < 0 && item.kind == "playlist") {
+            showOnlinePlaylistContextMenu(anchor, item, alignRight = alignRight)
+            return
+        }
         val fav = isTrackFavorited(item)
         val favLabel = if (item.kind == "radio") tr("收藏电台", "Favorite") else tr("加入收藏", "Favorite")
         val entries = ArrayList<DropEntry>()
@@ -6048,7 +6575,9 @@ class PlayerActivity : Activity() {
         })
         if (queuePos < 0 && !item.isLive) {
             entries.add(DropEntry(tr("下一首播", "Play Next"), icon = MuzikoIcons.Kind.PLUS) {
-                when (eng?.enqueueNext(item)) {
+                val r = eng?.enqueueNext(item)
+                if (r == 1 || r == 2) activeQueueTitle = ""
+                when (r) {
                     1 -> toast(tr("已加入队列：${item.title}", "Added to queue: ${item.title}"))
                     2 -> toast(tr("下一首播放：${item.title}", "Playing next: ${item.title}"))
                     0 -> toast(tr("当前正在播放：${item.title}", "Already playing: ${item.title}"))
@@ -6065,39 +6594,24 @@ class PlayerActivity : Activity() {
             })
         }
         if (features.canWriteLibrary && item.isDownloadable) {
-            entries.add(DropEntry(tr("下载歌曲", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
+            entries.add(DropEntry(if (item.kind == "podcast") tr("下载单集", "Download") else tr("下载歌曲", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
                 enqueueDownloads(listOf(item))
             })
         }
         entries.add(DropEntry("", isDivider = true))
-        entries.add(DropEntry(tr("复制信息", "Copy Info"), icon = MuzikoIcons.Kind.COPY) {
-            copyToClipboard(if (item.artist.isEmpty()) item.title else "${item.title} - ${item.artist}")
-        })
         entries.add(DropEntry(tr("曲目详情", "Track Info"), icon = MuzikoIcons.Kind.INFO) {
             showTrackInfoDialog(item)
         })
-        val plId = if (queuePos >= 0) null else activePlaylistIdForRows
         if (queuePos >= 0) {
             entries.add(DropEntry("", isDivider = true))
-            entries.add(DropEntry(tr("移出队列", "Remove"), icon = MuzikoIcons.Kind.TRASH, destructive = true) { eng?.removeFromQueue(queuePos) })
-        } else if (plId != null) {
-            entries.add(DropEntry("", isDivider = true))
-            entries.add(DropEntry(tr("移出歌单", "Remove It"), icon = MuzikoIcons.Kind.TRASH, destructive = true) {
-                runIo {
-                    val res = userStore.removeFromPlaylist(plId, item.key)
-                    main.post {
-                        res.onSuccess { toast(tr("已从歌单移出：${item.title}", "Removed from playlist: ${item.title}")) }
-                            .onFailure { e -> toast(tr("移出失败：${e.message}", "Remove failed: ${e.message}"), isError = true) }
-                    }
-                }
-            })
+            entries.add(DropEntry(tr("移出队列", "Remove"), icon = MuzikoIcons.Kind.TRASH, destructive = true) { removeFromQueueSync(queuePos) })
         } else if (features.canWriteLibrary && item.kind == "library" && item.localFile.isNotEmpty()) {
             entries.add(DropEntry("", isDivider = true))
             entries.add(DropEntry(tr("从曲库删除", "Delete from library"), icon = MuzikoIcons.Kind.TRASH, destructive = true) {
                 confirmDeleteLocalTrack(item)
             })
         }
-        showDropdownPopup(anchor, entries, alignRight = false, focusable = true)
+        showDropdownPopup(anchor, entries, alignRight = alignRight, focusable = true)
     }
 
     private fun copyToClipboard(text: String) {
@@ -6205,18 +6719,26 @@ class PlayerActivity : Activity() {
     }
 
 
-    private fun showPodcastFeedContextMenu(anchor: View, feed: PodcastFeed, dataIdx: Int) {
+    private fun showPodcastFeedContextMenu(anchor: View, feed: PodcastFeed, dataIdx: Int, alignRight: Boolean = false) {
         val subbed = isPodcastSubscribed(feed.url)
-        val entries = listOf(
+        val entries = mutableListOf(
             DropEntry(tr("立即播放", "Play Now"), icon = MuzikoIcons.Kind.PLAY) {
                 enterPodcastChannel(feed, openQueue = false)
-            },
-            DropEntry(
-                if (subbed) tr("取消订阅", "Unfollow") else tr("订阅频道", "Follow Show"),
-                icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE
-            ) { togglePodcastSub(feed); renderActiveTab() }
+            }
         )
-        showDropdownPopup(anchor, entries, alignRight = false, focusable = true)
+        if (features.canWriteLibrary) entries.add(DropEntry(tr("下载频道", "Download Show"), icon = MuzikoIcons.Kind.DOWNLOAD) {
+            runIo {
+                runCatching { client.fetchPodcastEpisodes(feed) }
+                    .onSuccess { eps -> main.post { enqueueDownloads(eps.map { it.copy(feedUrl = feed.url, feedName = feed.name.ifEmpty { it.artist }) }) } }
+                    .onFailure { e -> main.post { toast(tr("下载频道失败：${e.message}", "Download failed: ${e.message}"), isError = true) } }
+            }
+        })
+        entries.add(DropEntry(
+            if (subbed) tr("取消订阅", "Unfollow") else tr("订阅频道", "Follow Show"),
+            icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE
+        ) { togglePodcastSub(feed); renderActiveTab() })
+        if (feed.url.isNotEmpty()) entries.add(DropEntry(tr("复制链接", "Copy Link"), icon = MuzikoIcons.Kind.EXT) { copyToClipboard(feed.url) })
+        showDropdownPopup(anchor, entries, alignRight = alignRight, focusable = true)
     }
 
     private fun scrollHIntoView(scroll: HorizontalScrollView, target: View) {
@@ -6262,15 +6784,6 @@ class PlayerActivity : Activity() {
 
     private fun formatSec(sec: Int): String = String.format("%02d:%02d", sec / 60, sec % 60)
 
-    private fun formatUptime(sec: Long): String {
-        val m = sec.coerceAtLeast(0L) / 60L
-        if (m < 1L) return tr("< 1 分钟", "< 1m")
-        if (m < 60L) return if (MuzikoL10n.isZh) "${m} 分钟" else "${m}m"
-        val h = m / 60L
-        if (h < 24L) return if (MuzikoL10n.isZh) "${h} 小时 ${m % 60L} 分" else "${h}h ${m % 60L}m"
-        return if (MuzikoL10n.isZh) "${h / 24L} 天 ${h % 24L} 小时" else "${h / 24L}d ${h % 24L}h"
-    }
-
     private fun onDataItemClick(idx: Int) {
         lastFocusedListPos = idx
         if (showingPodcastChannelList && idx < displayedPodcastFeeds.size) {
@@ -6278,8 +6791,12 @@ class PlayerActivity : Activity() {
             enterPodcastChannel(feed, openQueue = true)
         } else {
             val trackIdx = if (showingPodcastChannelList) idx - displayedPodcastFeeds.size else idx
-            val list = if (activeTab == "library") localTracks.toList() else displayedTracks
+            val list = displayedTracks
             val item = list.getOrNull(trackIdx)
+            if (item != null && item.kind == "playlist") {
+                enterPlaylist(item, openQueue = true)
+                return
+            }
             val eng = playerService?.engine
             if (item != null && eng?.currentTrack?.key == item.key) {
                 if (eng.isPlaying || eng.isBuffering) openNowPlaying(initialPanel = 0) else eng.resume()
@@ -6296,9 +6813,13 @@ class PlayerActivity : Activity() {
                     activeTab == "online" && onlineSearchMode -> {
                         requestNotificationPermOnce()
                         val resumeSec = progressMap[item.key] ?: 0.0
+                        activeQueueTitle = ""
                         eng?.playInsertNext(item, if (resumeSec > 5.0) (resumeSec * 1000).toInt() else 0)
                     }
-                    else -> playTracks(list, trackIdx)
+                    else -> {
+                        val playable = list.filter { it.kind != "playlist" }
+                        playTracks(playable, playable.indexOf(item).coerceAtLeast(0))
+                    }
                 }
             }
         }
@@ -6306,10 +6827,16 @@ class PlayerActivity : Activity() {
 
 
 
-    private fun toast(msg: String, isError: Boolean = false) {
-        if (msg.isEmpty()) return
-        activeToast?.cancel()
-        activeToast = Toast.makeText(this, msg, if (isError || msg.length >= 20) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).also { it.show() }
+    private fun styleToast() { toastTv.background = roundRect(if (toastIsError) currentTheme.danger else currentTheme.text, dp(19)); toastTv.setTextColor(if (toastIsError) Color.WHITE else currentTheme.bg) }
+
+    private fun toast(msg: String, isError: Boolean = false, persist: Boolean = false) {
+        if (msg.isEmpty() || !::toastTv.isInitialized) return
+        main.removeCallbacks(toastHide)
+        val dismissible = persist && !libPushing
+        toastIsError = isError; styleToast()
+        toastTv.text = if (dismissible) "$msg  ×" else msg; toastTv.isClickable = dismissible; toastTv.visibility = View.VISIBLE
+        syncTopStatusBars()
+        if (!persist) main.postDelayed(toastHide, if (isError || msg.length >= 20) 3500L else 2000L)
     }
 
     companion object {
@@ -6317,10 +6844,9 @@ class PlayerActivity : Activity() {
         private const val R_GRID_IDX_TAG = 0x7f0e0002
         private const val R_GRID_ROW_TAG = 0x7f0e0003
         private const val R_GRID_COL_TAG = 0x7f0e0004
-        private const val LOCAL_PAGE_SIZE = 100
+        private const val LOCAL_PAGE_SIZE = 200
         private const val BOARD_PAGE_SIZE = 30
-        private const val REQ_EXPORT_BACKUP = 4101
-        private const val REQ_IMPORT_BACKUP = 4102
+
         private const val REQ_PICK_MUSIC_DIR = 4103
         private const val REQ_PERM_NOTIF = 4104
         private const val REQ_PERM_AUDIO = 4105

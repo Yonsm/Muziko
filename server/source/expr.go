@@ -240,6 +240,7 @@ func applyPipe(val any, pipe string, vars map[string]any, data any) any {
 			h = (h*33 + uint32(s[i])) & 0x7fffffff
 		}
 		return strconv.FormatUint(uint64(h), 10)
+
 	case strings.HasPrefix(pipe, "qparam:"):
 		if u, err := url.Parse(s); err == nil {
 			return u.Query().Get(pipe[7:])
@@ -358,7 +359,8 @@ type pathSeg struct {
 	idx     int
 	hasIdx  bool
 	wild    bool
-	flatten bool
+	eqKey   string
+	eqVal   string
 }
 
 func parsePathSegments(path string) []pathSeg {
@@ -377,6 +379,8 @@ func parsePathSegments(path string) []pathSeg {
 			inner := path[i+1 : i+end]
 			if inner == "*" {
 				segs = append(segs, pathSeg{wild: true})
+			} else if ek, ev, ok := strings.Cut(inner, "="); ok {
+				segs = append(segs, pathSeg{eqKey: strings.TrimSpace(ek), eqVal: strings.TrimSpace(ev)})
 			} else if n, err := strconv.Atoi(inner); err == nil {
 				segs = append(segs, pathSeg{idx: n, hasIdx: true})
 			}
@@ -420,6 +424,17 @@ func evalSegments(cur any, segs []pathSeg) any {
 			out = append(out, v)
 		}
 		return out
+	case seg.eqKey != "":
+		arr, ok := cur.([]any)
+		if !ok {
+			return nil
+		}
+		for _, item := range arr {
+			if m, ok := item.(map[string]any); ok && valStr(m[seg.eqKey]) == seg.eqVal {
+				return evalSegments(item, rest)
+			}
+		}
+		return nil
 	case seg.hasIdx:
 		arr, ok := cur.([]any)
 		if !ok || seg.idx < 0 || seg.idx >= len(arr) {
@@ -476,10 +491,19 @@ func valStr(v any) string {
 func ExpandBody(tmpl any, vars map[string]any) any {
 	switch v := tmpl.(type) {
 	case string:
-		if strings.HasSuffix(v, "|int}") && strings.HasPrefix(v, "{") && strings.Count(v, "{") == 1 {
-			s := ExpandTemplate(v, vars, nil)
-			if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-				return n
+		if strings.HasPrefix(v, "{") && strings.HasSuffix(v, "}") && strings.Count(v, "{") == 1 {
+			key := strings.TrimSpace(v[1 : len(v)-1])
+			if raw, ok := vars[key]; ok {
+				switch raw.(type) {
+				case []any, map[string]any:
+					return raw
+				}
+			}
+			if strings.HasSuffix(v, "|int}") {
+				s := ExpandTemplate(v, vars, nil)
+				if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+					return n
+				}
 			}
 		}
 		return ExpandTemplate(v, vars, nil)

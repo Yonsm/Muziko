@@ -10,14 +10,20 @@ public enum ConnectionStatus: Equatable, Sendable {
 
 public enum MineTabMode: Equatable, Sendable {
     case favorites
+    case localPlaylists
+    case cloudPlaylists(String)
     case podcast
     case radio
     case history
-    case playlist(String)
 
     public init(mineTabKey: String) {
+        if mineTabKey.hasPrefix("cloud:") {
+            self = .cloudPlaylists(String(mineTabKey.dropFirst(6)))
+            return
+        }
         switch mineTabKey {
         case "hist": self = .history
+        case "localpls": self = .localPlaylists
         case "podcast": self = .podcast
         case "radio": self = .radio
         default: self = .favorites
@@ -27,10 +33,11 @@ public enum MineTabMode: Equatable, Sendable {
     public var emptyMessage: String {
         switch self {
         case .favorites: return tr("暂无收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
+        case .localPlaylists: return tr("暂无自建歌单，点击右上角菜单「新建歌单」即可创建", "No playlists yet — create one from the top-right menu")
+        case .cloudPlaylists: return tr("暂无云端歌单", "No cloud playlists")
         case .podcast: return tr("暂无播客收藏，订阅频道或收藏单集后会显示在这里", "No podcasts yet — follow a show or favorite an episode")
         case .radio: return tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet")
         case .history: return tr("暂无最近播放记录", "No recent plays")
-        case .playlist: return tr("歌单为空，在正在播放页点击「加入歌单」即可收录", "Playlist is empty — add tracks from Now Playing")
         }
     }
 }
@@ -38,30 +45,30 @@ public enum MineTabMode: Equatable, Sendable {
 /// 应用级状态中心：协调进程内内置 Go 核心与原生 PlaybackManager。
 @MainActor
 public final class AppState: ObservableObject {
-    public let launchedAt: Date = Date()
     @Published public var config: ServerConfig
     @Published public var embeddedCoreURL: String = ""
     @Published public var embeddedCoreError: String? = nil
     @Published public var connectionStatus: ConnectionStatus = .connecting
-    @Published public var features: ServerFeatures = .default {
-        didSet { featuresFetchedAt = Date() }
-    }
-    public private(set) var featuresFetchedAt: Date = Date()
+    @Published public var features: ServerFeatures = .default
     @Published public var isConnected: Bool = false
     @Published public var isLoading: Bool = true
     @Published public var isBootConnecting: Bool = false
     @Published public var localScanning: Bool = false
     @Published public var toastMessage: String? = nil
     @Published public var toastIsError: Bool = false
+    @Published public var toastPersist: Bool = false
     @Published public var toastHostStack: [UUID] = []
     @Published public var openNowPlayingTick: Int = 0
+    @Published public var openNowPlayingQueueTick: Int = 0
 
+    private var rawLocalTracks: [TrackItem] = []
     @Published public var localTracks: [TrackItem] = []
     @Published public var localTotal: Int = 0
     @Published public var localServerDirs: [String] = []
     @Published public var localDirCounts: [String: Int] = [:]
     @Published public var localDirsLoaded: Bool = false
     @Published public var lastHasLocalDirs: Bool = DeviceConfig.shared.hasLocalDirs
+    @Published public var libraryPushing: Bool = false
 
     private func noteLocalDirsLoaded(scanning: Bool) {
         guard !scanning || !localDirs.isEmpty else { return }
@@ -81,13 +88,23 @@ public final class AppState: ObservableObject {
     @Published public var boardTracks: [TrackItem] = []
     @Published public var boardHasMore: Bool = false
     @Published public var boardLoadingMore: Bool = false
+    @Published public var boardQuery: String = ""
+    @Published public var loadingPlaylistKey: String? = nil
+    @Published public var cloudPlaylists: [String: [TrackItem]] = [:]
+    @Published public var cloudPlLoading: Set<String> = []
+    @Published public var activePlaylistQueueKey: String = ""
+    public var activeLocalPlaylistID: String = ""
+    public var activeQueueTitle: String = ""
     @Published public var onlineLoading: Bool = false
     @Published public var onlineError: String? = nil
     @Published public var searchTracks: [TrackItem] = []
     @Published public var searchHistory: [String] = []
     @Published public var onlineSearchMode: Bool = false
+    public var lastOnlineQuery: String = ""
     @Published public var selectedOnlineSource: String = ""
     @Published public var lastTab: String = ""
+    @Published public var sortMode: String = ""
+    @Published public var queueSortMode: String = ""
     @Published public var themeRaw: String = "auto"
     @Published public private(set) var systemColorScheme: ColorScheme = MuzikoWebTheme.currentSystemColorScheme
     @Published public var mineTab: String = "fav"
@@ -131,7 +148,9 @@ public final class AppState: ObservableObject {
     @Published public var downloadProgress: Double = 0
     @Published public var downloadHoverTitle: String = ""
     @Published public var pendingBatchDownloadTracks: [TrackItem] = []
+    @Published public var pendingBatchDownloadDir: String = ""
     @Published public var pendingBatchDownloadSkipped: Int = 0
+    private var downloadDirs: [String: String] = [:]
     @Published public var showBatchDownloadConfirm: Bool = false
 
     private var downloadQueue: [TrackItem] = []
@@ -142,7 +161,7 @@ public final class AppState: ObservableObject {
     private var downloadSeq: Int = 0
     private var downloadTask: Task<Void, Never>? = nil
 
-    public let localPageSize: Int = 100
+    public let localPageSize: Int = 200
     private var boardRawOffset: Int = 0
     private var localRawOffset: Int = 0
     public var localRemaining: Int { max(0, localTotal - localRawOffset) }
@@ -185,6 +204,7 @@ public final class AppState: ObservableObject {
         self.client = MuzikoClient(store: userStore)
         self.player = PlaybackManager(store: userStore)
         self.lastTab = userStore.tab
+        self.sortMode = userStore.sort
         self.searchHistory = userStore.searchHistory
         self.themeRaw = userStore.theme
         self.mineTab = userStore.mineTab
@@ -296,47 +316,150 @@ public final class AppState: ObservableObject {
     public var hasPodcastCollections: Bool { !podcastSubs.isEmpty || !podcastFavEpisodes.isEmpty }
     public var podcastCollectionCount: Int { podcastSubs.count + podcastFavEpisodes.count }
 
+    public var activeBoard: BoardInfo? { boards.first(where: { $0.id == activeBoardID }) }
+    public var isPlaylistBoardActive: Bool { activeBoard?.isPlaylists == true }
+
+    public func isVipLoggedIn(_ src: String) -> Bool {
+        vips.first(where: { $0.platform == src })?.isUsable == true
+    }
+
+    public var loggedInUserPlaylistSources: [String] {
+        if features.readOnly { return [] }
+        return features.onlineSources.filter { (features.sourceMeta(for: $0)?.hasUserPlaylists == true) && isVipLoggedIn($0) }
+    }
+
+    public var exportablePlaylistSources: [String] {
+        if features.readOnly { return [] }
+        return features.onlineSources.filter { (features.sourceMeta(for: $0)?.canExportPlaylist == true) && isVipLoggedIn($0) }
+    }
+
     public func setMineTab(_ value: String) {
-        mineTab = ["hist", "fav", "podcast", "radio"].contains(value) ? value : "hist"
+        let valid = ["hist", "fav", "localpls", "podcast", "radio"].contains(value) || value.hasPrefix("cloud:")
+        mineTab = valid ? value : "hist"
         userStore.mineTab = mineTab
     }
 
     public func resolvedMineTab() -> String {
+        let cloudSrcs = loggedInUserPlaylistSources
         let has: (String) -> Bool = { id in
-            id == "hist" ? !self.history.isEmpty : (id == "fav" ? !self.favorites.isEmpty : (id == "podcast" ? self.features.podcast && self.hasPodcastCollections : (id == "radio" && self.features.radio && !self.radioSubs.isEmpty)))
+            if id.hasPrefix("cloud:") {
+                let src = String(id.dropFirst(6))
+                return self.features.online && cloudSrcs.contains(src)
+            }
+            switch id {
+            case "hist": return !self.history.isEmpty
+            case "fav": return !self.favorites.isEmpty
+            case "localpls": return true
+            case "podcast": return self.features.podcast && self.hasPodcastCollections
+            case "radio": return self.features.radio && !self.radioSubs.isEmpty
+            default: return false
+            }
         }
-        return has(mineTab) ? mineTab : (["hist", "fav", "podcast", "radio"].first(where: has) ?? "hist")
+        let order = ["hist", "fav", "localpls"] + cloudSrcs.map { "cloud:\($0)" } + ["podcast", "radio"]
+        return has(mineTab) ? mineTab : (order.first(where: has) ?? "hist")
     }
 
     public func resolvedMineMode(preserving current: MineTabMode? = nil) -> MineTabMode {
-        if case .playlist(let pid) = current, playlists.contains(where: { $0.id == pid }) { return .playlist(pid) }
-        return MineTabMode(mineTabKey: resolvedMineTab())
+        MineTabMode(mineTabKey: resolvedMineTab())
+    }
+
+    public func sortLabel(for mode: String) -> String {
+        switch mode {
+        case "title": return tr("标题升序", "Title ↑")
+        case "title_desc": return tr("标题降序", "Title ↓")
+        case "artist": return tr("歌手升序", "Artist ↑")
+        case "artist_desc": return tr("歌手降序", "Artist ↓")
+        default: return tr("默认排序", "Default")
+        }
+    }
+
+    public var sortModeLabel: String { sortLabel(for: sortMode) }
+
+    private static let zhLocale = Locale(identifier: "zh_CN")
+
+    public func cycleSortMode() {
+        let modes = UserStore.sortModes
+        let next = modes[((modes.firstIndex(of: sortMode) ?? -1) + 1) % modes.count]
+        sortMode = next
+        userStore.sort = next
+        activePlaylistQueueKey = ""
+        applyLocalSort()
+    }
+
+    public func sorted<T>(_ items: [T], mode: String? = nil, title: (T) -> String, artist: (T) -> String = { _ in "" }) -> [T] {
+        let m = mode ?? sortMode
+        guard !m.isEmpty, UserStore.sortModes.contains(m), items.count > 1 else { return items }
+        let want: ComparisonResult = m.hasSuffix("_desc") ? .orderedDescending : .orderedAscending
+        let opts: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .numeric]
+        return items.sorted {
+            let t0 = title($0), t1 = title($1)
+            if m.hasPrefix("artist") {
+                let a0 = artist($0).trimmingCharacters(in: .whitespacesAndNewlines)
+                let a1 = artist($1).trimmingCharacters(in: .whitespacesAndNewlines)
+                let c = (a0.isEmpty ? t0 : a0).compare(a1.isEmpty ? t1 : a1, options: opts, locale: Self.zhLocale)
+                if c != .orderedSame { return c == want }
+            }
+            return t0.compare(t1, options: opts, locale: Self.zhLocale) == want
+        }
+    }
+
+    public func sorted(_ tracks: [TrackItem], mode: String? = nil) -> [TrackItem] {
+        sorted(tracks, mode: mode, title: \.title, artist: \.artist)
+    }
+
+    private func sortLocalItems(_ items: [TrackItem], mode: String? = nil) -> [TrackItem] {
+        let m = mode ?? sortMode
+        guard !m.isEmpty, items.count > 1 else { return items }
+        let dirs = items.filter { $0.kind == "playlist" }
+        let tracks = items.filter { $0.kind != "playlist" }
+        let dirMode = m.hasSuffix("_desc") ? "title_desc" : "title"
+        return sorted(dirs, mode: dirMode) + sorted(tracks, mode: m)
+    }
+
+    private func applyLocalSort() {
+        let next = sortLocalItems(rawLocalTracks)
+        if localTracks != next { localTracks = next }
+    }
+
+    @discardableResult
+    public func sortQueue(mode: String) -> Bool {
+        guard player.queue.count > 1 else { return false }
+        let indexed = sorted(Array(player.queue.enumerated()), mode: mode, title: { $0.element.title }, artist: { $0.element.artist })
+        player.reorderQueue(indexed.map(\.element), currentIndex: indexed.firstIndex { $0.offset == player.currentIndex })
+        queueSortMode = mode
+        activePlaylistQueueKey = ""
+        activeQueueTitle = ""
+        return true
+    }
+
+    @discardableResult
+    public func cycleQueueSort() -> Bool {
+        let modes = UserStore.sortModes.filter { !$0.isEmpty }
+        let next = modes[((modes.firstIndex(of: queueSortMode) ?? -1) + 1) % modes.count]
+        return sortQueue(mode: next)
     }
 
     public func mineTracks(for mode: MineTabMode) -> [TrackItem] {
         switch mode {
-        case .favorites: return favorites
-        case .podcast: return []
-        case .radio: return radioSubs
-        case .history: return history
-        case .playlist(let pid): return playlists.first(where: { $0.id == pid })?.items ?? []
+        case .favorites: return sorted(favorites)
+        case .localPlaylists, .cloudPlaylists, .podcast: return []
+        case .radio: return sorted(radioSubs)
+        case .history: return sorted(history)
         }
-    }
-
-    public func minePlaylist(for mode: MineTabMode) -> PlaylistInfo? {
-        guard case .playlist(let pid) = mode else { return nil }
-        return playlists.first(where: { $0.id == pid })
     }
 
     public func mineSegmentTitle(for mode: MineTabMode) -> String {
         switch mode {
         case .history: return tr("最近播放", "Recent")
         case .favorites: return favorites.isEmpty ? tr("音乐收藏", "Music") : tr("音乐收藏 (\(favorites.count))", "Music (\(favorites.count))")
+        case .localPlaylists: return playlists.isEmpty ? tr("自建歌单", "Playlists") : tr("自建歌单 (\(playlists.count))", "Playlists (\(playlists.count))")
+        case .cloudPlaylists(let src):
+            let pn = features.sourceMeta(for: src)?.playlistName ?? ""
+            let base = pn.isEmpty ? features.sourceShortName(src) : pn
+            let c = cloudPlaylists[src]?.count ?? 0
+            return c > 0 ? "\(base) (\(c))" : base
         case .podcast: return tr("播客收藏 (\(podcastCollectionCount))", "Podcast (\(podcastCollectionCount))")
         case .radio: return tr("电台收藏 (\(radioSubs.count))", "Radio (\(radioSubs.count))")
-        case .playlist(let pid):
-            guard let pl = playlists.first(where: { $0.id == pid }) else { return "" }
-            return pl.items.isEmpty ? pl.name : "\(pl.name) (\(pl.items.count))"
         }
     }
 
@@ -434,6 +557,7 @@ public final class AppState: ObservableObject {
     public func updateLocalMusicDir(_ dir: String) async {
         let trimmed = dir
         guard !trimmed.isEmpty else { return }
+        rawLocalTracks = []
         localTracks = []
         localTotal = 0
         localRawOffset = 0
@@ -493,6 +617,7 @@ public final class AppState: ObservableObject {
 
     private func backfillListPic(key: String, pic: String) {
         if key.hasPrefix("library:") {
+            if let i = rawLocalTracks.firstIndex(where: { $0.key == key && $0.pic.isEmpty }) { rawLocalTracks[i].pic = pic }
             if let i = localTracks.firstIndex(where: { $0.key == key && $0.pic.isEmpty }) { localTracks[i].pic = pic }
         } else {
             if let i = boardTracks.firstIndex(where: { $0.key == key && $0.pic.isEmpty }) { boardTracks[i].pic = pic }
@@ -507,11 +632,18 @@ public final class AppState: ObservableObject {
         openNowPlayingTick += 1
     }
 
-    public func showToast(_ msg: String, isError: Bool = false) {
+    public func openNowPlayingQueue() {
+        openNowPlayingQueueTick += 1
+    }
+
+    public func showToast(_ msg: String, isError: Bool = false, persist: Bool = false) {
         guard !msg.isEmpty else { return }
         toastTask?.cancel()
+        toastTask = nil
         toastIsError = isError
+        toastPersist = persist
         toastMessage = msg
+        if persist { return }
         let sec: UInt64 = (isError || msg.count >= 20) ? 3_500_000_000 : 2_000_000_000
         toastTask = Task {
             try? await Task.sleep(nanoseconds: sec)
@@ -533,6 +665,7 @@ public final class AppState: ObservableObject {
         if !localServerDirs.isEmpty { return localServerDirs }
         return Array(Set(localTracks.map(\.dir).filter { !$0.isEmpty })).sorted()
     }
+
 
     public var radioCategories: [String] {
         let preferred = MuzikoL10n.isZh
@@ -614,8 +747,9 @@ public final class AppState: ObservableObject {
             normalizeActiveSources(for: feat)
 
             let targetTab = isTabEnabled(requestedTab, in: feat) ? requestedTab : firstVisibleTab(from: feat)
-            if targetTab == "library", !feat.isRemote, let bootLocal = await localTask, bootLocal.health == nil {
-                localTracks = bootLocal.tracks
+            if targetTab == "library", !feat.isRemote, let bootLocal = await localTask, bootLocal.transfer == nil {
+                rawLocalTracks = bootLocal.tracks
+                localTracks = sortLocalItems(bootLocal.tracks)
                 localTotal = bootLocal.total
                 localRawOffset = bootLocal.tracks.count
                 localServerDirs = bootLocal.dirs
@@ -678,19 +812,30 @@ public final class AppState: ObservableObject {
     }
 
     private func resetRemoteTabCaches() {
-        boards = []; activeBoardID = ""; boardTracks = []; boardRawOffset = 0; boardHasMore = false; boardLoadingMore = false; searchTracks = []; onlineSearchMode = false; onlineError = nil
+        boards = []; activeBoardID = ""; boardTracks = []; boardRawOffset = 0; boardHasMore = false; boardLoadingMore = false; boardQuery = ""; cloudPlaylists = [:]; cloudPlLoading = []; activePlaylistQueueKey = ""; activeLocalPlaylistID = ""; searchTracks = []; onlineSearchMode = false; onlineError = nil
         podcastFeeds = []; selectedPodcastFeed = nil; podcastEpisodes = []; podcastBoards = []; activePodcastGenre = ""; podcastSearchMode = false; podcastSearchResults = []; podcastError = nil
         radios = []; radioBoards = []; activeRadioBoard = "hot"; radioCountries = []; radioSearchMode = false; radioSearchResults = []; radioError = nil; vips = []
     }
 
     @discardableResult
     public func applyRemoteServer(url: String) async -> String? {
-        let trimmed = url
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        let norm = { (s: String) -> String in
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if t.isEmpty { return "" }
+            let full = t.contains("://") ? t : "http://" + t
+            guard var comps = URLComponents(string: full) else { return full }
+            comps.scheme = comps.scheme?.lowercased()
+            comps.host = comps.host?.lowercased()
+            return comps.string ?? full
+        }
+        let cur = features.isRemote ? norm(features.remoteURL) : ""
+        if norm(trimmed) == cur { return nil }
         beginSlowConnect()
         defer { endSlowConnect() }
         do {
             try await client.setRemote(url: trimmed)
-            localTracks = []; localTotal = 0; localRawOffset = 0; localServerDirs = []; localDirCounts = [:]; selectedLocalDir = ""; localQuery = ""; localLoadingMore = false; localError = nil
+            rawLocalTracks = []; localTracks = []; localTotal = 0; localRawOffset = 0; localServerDirs = []; localDirCounts = [:]; selectedLocalDir = ""; localQuery = ""; localLoadingMore = false; localError = nil
             resetRemoteTabCaches()
             await CoverImageCache.shared.clearAll()
             await refreshAll(initialTab: lastTab)
@@ -725,6 +870,14 @@ public final class AppState: ObservableObject {
         }
         showToast(tr("音源配置已更新", "Sources updated"))
         return targetTab
+    }
+
+    public func manageSources(off: String? = nil, raw: String = "") async throws -> MuzikoClient.SourcesResult {
+        let res = try await client.manageSources(off: off, raw: raw)
+        if let h = res.health {
+            Task { let t = await applySourcesReload(h); let r = t.isEmpty ? (isTabEnabled("online", in: h) ? "online" : "") : t; if !r.isEmpty { await ensureTabLoaded(r, force: true) } }
+        }
+        return res
     }
 
     private func isTabEnabled(_ tab: String, in feat: ServerFeatures) -> Bool {
@@ -839,9 +992,11 @@ public final class AppState: ObservableObject {
             )
             guard seq == localQuerySeq else { return nil }
             localLoadingMore = false
-            if let health = res.health {
+            if let tr = res.transfer {
                 localQuery = ""
-                return await applySourcesReload(health)
+                let switched = await applyTransferImported(kind: tr.kind, health: tr.health, vips: tr.vips) ?? ""
+                if switched.isEmpty { _ = await loadLocalPage(reset: true) }
+                return switched
             }
             syncLocalScanning(res.scanning)
             if localTotal != res.total { localTotal = res.total }
@@ -851,11 +1006,16 @@ public final class AppState: ObservableObject {
             if reset { noteLocalDirsLoaded(scanning: res.scanning) }
             if reset {
                 localRawOffset = res.tracks.count
-                if localTracks != res.tracks { localTracks = res.tracks }
+                rawLocalTracks = res.tracks
+                let next = sortLocalItems(res.tracks)
+                if localTracks != next { localTracks = next }
             } else {
-                let existing = Set(localTracks.map(\.key))
+                let existing = Set(rawLocalTracks.map(\.key))
                 let fresh = res.tracks.filter { !existing.contains($0.key) }
-                if !fresh.isEmpty { localTracks.append(contentsOf: fresh) }
+                if !fresh.isEmpty {
+                    rawLocalTracks.append(contentsOf: fresh)
+                    localTracks.append(contentsOf: sortLocalItems(fresh))
+                }
                 localRawOffset += res.tracks.count
                 if res.tracks.isEmpty { localTotal = localRawOffset }
             }
@@ -939,6 +1099,7 @@ public final class AppState: ObservableObject {
         do {
             try await client.deleteLocalTrack(file: rel)
             if let idx = player.queue.firstIndex(where: { $0.key == track.key }) {
+                activeQueueTitle = ""
                 player.removeFromQueue(at: idx)
             }
             localServerDirs = []
@@ -956,10 +1117,11 @@ public final class AppState: ObservableObject {
         userStore.onlineSource = source
     }
 
-    public func loadBoard(_ boardID: String) async {
+    public func loadBoard(_ boardID: String, query: String = "") async {
         onlineQuerySeq += 1
         let seq = onlineQuerySeq
         activeBoardID = boardID
+        boardQuery = query
         onlineSearchMode = false
         boardLoadingMore = false
         onlineError = nil
@@ -967,7 +1129,7 @@ public final class AppState: ObservableObject {
         await runTabTask("online") { [weak self] in
             guard let self else { return }
             do {
-                let res = try await self.client.fetchBoardTracksPage(boardID: boardID, limit: 30, offset: 0)
+                let res = try await self.client.fetchBoardTracksPage(boardID: boardID, limit: 30, offset: 0, query: query)
                 guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
                 self.onlineLoading = false
                 self.boardRawOffset = res.tracks.count
@@ -989,9 +1151,10 @@ public final class AppState: ObservableObject {
         let seq = onlineQuerySeq
         let bid = activeBoardID
         let offset = boardRawOffset
+        let q = boardQuery
         boardLoadingMore = true
         do {
-            let res = try await client.fetchBoardTracksPage(boardID: bid, limit: 30, offset: offset)
+            let res = try await client.fetchBoardTracksPage(boardID: bid, limit: 30, offset: offset, query: q)
             guard seq == onlineQuerySeq, !Task.isCancelled else { return }
             boardLoadingMore = false
             let existing = Set(boardTracks.map(\.key))
@@ -1006,13 +1169,165 @@ public final class AppState: ObservableObject {
         }
     }
 
+    public func fetchOnlinePlaylistForQueue(_ pl: TrackItem) async -> [TrackItem]? {
+        let key = "\(pl.source):\(pl.rid)"
+        loadingPlaylistKey = key
+        defer { if loadingPlaylistKey == key { loadingPlaylistKey = nil } }
+        do {
+            let detail = try await client.fetchOnlinePlaylistDetail(source: pl.source, id: pl.rid, limit: 100, offset: 0)
+            if detail.tracks.isEmpty {
+                showToast(tr("该歌单暂无曲目", "Playlist is empty"))
+                return nil
+            }
+            return sorted(detail.tracks)
+        } catch {
+            showToast(tr("歌单加载失败：\(error.localizedDescription)", "Failed to load playlist: \(error.localizedDescription)"), isError: true)
+            return nil
+        }
+    }
+
+    public var suggestedQueuePlaylistName: String { activeQueueTitle }
+
+    public static func isPodcastDir(_ dir: String) -> Bool {
+        let seg = dir.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "/").first.map { $0.lowercased() } ?? ""
+        return seg == "播客" || seg == "podcasts"
+    }
+
+    public func saveTracksAsPlaylist(name: String, tracks: [TrackItem]) async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !tracks.isEmpty else { return }
+        do {
+            let created = try await client.createPlaylist(name: trimmed)
+            try? await client.addToPlaylist(playlistID: created.id, tracks: tracks)
+            playlists = (try? await client.fetchPlaylists()) ?? playlists
+            showToast(tr("已存为歌单「\(trimmed)」（\(tracks.count) 首）", "Saved \"\(trimmed)\" (\(tracks.count) tracks)"))
+        } catch {
+            showToast(tr("保存歌单失败：\(error.localizedDescription)", "Save playlist failed: \(error.localizedDescription)"), isError: true)
+        }
+    }
+
+    public func importOnlinePlaylistAsLocal(_ pl: TrackItem) async {
+        showToast(tr("正在存为歌单…", "Saving playlist…"))
+        do {
+            let detail = try await client.fetchOnlinePlaylistDetail(source: pl.source, id: pl.rid, limit: 100, offset: 0)
+            guard !detail.tracks.isEmpty else { showToast(tr("该歌单暂无曲目", "Playlist is empty")); return }
+            let name = !pl.title.isEmpty ? pl.title : (!detail.playlist.title.isEmpty ? detail.playlist.title : tr("自建歌单", "Playlist"))
+            await saveTracksAsPlaylist(name: name, tracks: detail.tracks)
+        } catch {
+            showToast(tr("存为歌单失败：\(error.localizedDescription)", "Save playlist failed: \(error.localizedDescription)"), isError: true)
+        }
+    }
+
+    public func clearHistory() async {
+        await client.clearHistory()
+        history = []
+        showToast(tr("已清空最近播放", "Play history cleared"))
+    }
+
+    public func loadCloudPlaylists(source: String, refresh: Bool = false) async {
+        guard !source.isEmpty, !features.readOnly, !cloudPlLoading.contains(source) else { return }
+        cloudPlLoading.insert(source)
+        await Task { [weak self] in
+            guard let self else { return }
+            defer { self.cloudPlLoading.remove(source) }
+            do {
+                self.cloudPlaylists[source] = try await self.client.fetchOnlinePlaylists(source: source, mine: true, limit: 50, offset: 0, refresh: refresh).tracks
+            } catch {
+                self.cloudPlaylists.removeValue(forKey: source)
+                self.showToast(error.localizedDescription, isError: true)
+            }
+        }.value
+    }
+
+    public func pushPlaylist(source: String, name: String? = nil, items: [TrackItem]? = nil, dir: String = "", fromSource: String = "", fromId: String = "") async {
+        guard !libraryPushing else { return }
+        var tracks: [TrackItem] = []
+        if dir.isEmpty, let items {
+            tracks = items.filter { $0.kind != "radio" && $0.kind != "podcast" }
+            guard !tracks.isEmpty else { showToast(tr("歌单内没有可推送的曲目", "No pushable tracks in playlist")); return }
+        }
+        libraryPushing = true
+        defer { libraryPushing = false }
+        let label = features.sourceShortName(source)
+        showToast(tr("正在推至\(label)…", "Pushing to \(label)…"), persist: true)
+        let progressTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                guard !Task.isCancelled, let self, self.libraryPushing else { break }
+                if let msg = await self.client.fetchExportProgress(targetSource: source),
+                   !Task.isCancelled, self.libraryPushing, self.toastMessage != msg {
+                    self.showToast(msg, persist: true)
+                }
+            }
+        }
+        defer { progressTask.cancel() }
+        do {
+            let msg = try await client.exportPlaylist(targetSource: source, name: name ?? "", tracks: tracks, dir: dir, fromSource: fromSource, fromId: fromId)
+            progressTask.cancel()
+            cloudPlaylists.removeValue(forKey: source)
+            showToast(msg.isEmpty ? tr("已推至\(label)", "Pushed to \(label)") : msg, persist: true)
+        } catch {
+            progressTask.cancel()
+            showToast(tr("\(dir.isEmpty ? "推送歌单" : "推送曲库")失败：\(error.localizedDescription)", "Push failed: \(error.localizedDescription)"), isError: true, persist: true)
+        }
+    }
+
+    public func removeTrackFromQueue(at index: Int) {
+        guard index >= 0 && index < player.queue.count else { return }
+        let removed = player.queue[index]
+        activeQueueTitle = ""
+        player.removeFromQueue(at: index)
+        if !activeLocalPlaylistID.isEmpty {
+            let pid = activeLocalPlaylistID
+            Task { await removeFromPlaylist(playlistID: pid, trackKey: removed.key) }
+        }
+    }
+
+    @discardableResult
+    public func openOnlinePlaylistFromPaste(_ input: String) async -> [TrackItem]? {
+        showToast(tr("正在解析歌单链接…", "Resolving playlist URL…"))
+        do {
+            let detail = try await client.fetchOnlinePlaylistDetail(input: input, limit: 100, offset: 0)
+            guard !detail.tracks.isEmpty else {
+                showToast(tr("未解析到可播放曲目", "No playable tracks found"), isError: true)
+                return nil
+            }
+            let name = detail.playlist.title.isEmpty ? tr("在线歌单", "Playlist") : detail.playlist.title
+            showToast(tr("已加载「\(name)」（\(detail.tracks.count) 首）", "Loaded \"\(name)\" (\(detail.tracks.count) tracks)"))
+            activeQueueTitle = detail.playlist.title
+            return detail.tracks
+        } catch {
+            showToast(tr("解析歌单失败：\(error.localizedDescription)", "Resolve failed: \(error.localizedDescription)"), isError: true)
+            return nil
+        }
+    }
+
     public func searchOnline(query: String) async {
         let q = query
+        if q.range(of: "https?://", options: .regularExpression) != nil {
+            if let tracks = await openOnlinePlaylistFromPaste(q) {
+                let title = activeQueueTitle
+                playTracks(tracks, startIndex: 0)
+                activeQueueTitle = title
+                openNowPlayingQueue()
+            }
+            return
+        }
+        lastOnlineQuery = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !q.isEmpty, let b = activeBoard, b.isPlaylists {
+            recordSearchHistory(q)
+            onlineSearchMode = false
+            await loadBoard(b.id, query: q)
+            return
+        }
         onlineQuerySeq += 1
         let seq = onlineQuerySeq
         if q.isEmpty {
             onlineSearchMode = false
             onlineError = nil
+            if let b = activeBoard, b.isPlaylists && !boardQuery.isEmpty {
+                await loadBoard(b.id, query: "")
+            }
             return
         }
         recordSearchHistory(q)
@@ -1375,16 +1690,35 @@ public final class AppState: ObservableObject {
     // MARK: - Playback Helpers
 
     public func playTracks(_ list: [TrackItem], startIndex: Int) {
-        guard startIndex >= 0 && startIndex < list.count else { return }
-        let track = list[startIndex]
+        var playable: [TrackItem] = []
+        var targetIdx = 0
+        for (i, item) in list.enumerated() where item.kind != "playlist" && item.kind != "podcast_feed" {
+            if i == startIndex { targetIdx = playable.count }
+            playable.append(item)
+        }
+        guard !playable.isEmpty else { return }
+        activePlaylistQueueKey = ""
+        activeLocalPlaylistID = ""
+        activeQueueTitle = ""
+        queueSortMode = ""
+        let track = playable[targetIdx]
         let resume = progressMap[track.key] ?? 0
-        player.playList(list, startIndex: startIndex, resumeAt: resume > 3 ? resume : 0)
+        player.playList(playable, startIndex: targetIdx, resumeAt: resume > 3 ? resume : 0)
         if resume > 3 {
             showToast(tr("已自动续播至 \(Self.formatTime(resume))", "Resumed at \(Self.formatTime(resume))"))
         }
     }
 
+    public func enqueueNext(_ track: TrackItem) {
+        switch player.enqueueNext(track) {
+        case .queuedEmpty: activeQueueTitle = ""; showToast(tr("已加入队列：\(track.title)", "Queued: \(track.title)"))
+        case .queuedNext: activeQueueTitle = ""; showToast(tr("下一首播放：\(track.title)", "Playing next: \(track.title)"))
+        case .alreadyPlaying: showToast(tr("当前正在播放：\(track.title)", "Already playing: \(track.title)"))
+        }
+    }
+
     public func playInsertNext(_ track: TrackItem) {
+        activeQueueTitle = ""
         let resume = progressMap[track.key] ?? 0
         player.playInsertNext(track, resumeAt: resume > 3 ? resume : 0)
         if resume > 3 {
@@ -1501,7 +1835,7 @@ public final class AppState: ObservableObject {
 
     // MARK: - 在线下载入库（单曲 / 批量队列 + 取消）
 
-    public func enqueueDownloads(_ tracks: [TrackItem], confirmed: Bool = false) {
+    public func enqueueDownloads(_ tracks: [TrackItem], dir: String = "", confirmed: Bool = false) {
         guard features.canWriteLibrary else { return }
         var seen = Set<String>()
         let candidates = tracks.filter { t in
@@ -1524,7 +1858,7 @@ public final class AppState: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 defer { self.checkingDownload = false }
-                let exists = await self.client.checkDownloaded(pending)
+                let exists = await self.client.checkDownloaded(pending, dir: dir)
                 var toDownload: [TrackItem] = []
                 var skipped = 0
                 for (i, t) in pending.enumerated() {
@@ -1536,14 +1870,16 @@ public final class AppState: ObservableObject {
                 }
                 if toDownload.count > 1 {
                     self.pendingBatchDownloadTracks = toDownload
+                    self.pendingBatchDownloadDir = dir
                     self.pendingBatchDownloadSkipped = skipped
                     self.showBatchDownloadConfirm = true
                     return
                 }
-                self.enqueueDownloads(toDownload, confirmed: true)
+                self.enqueueDownloads(toDownload, dir: dir, confirmed: true)
             }
             return
         }
+        if !dir.isEmpty { for t in pending { downloadDirs[t.key] = dir } }
         downloadQueue.append(contentsOf: pending)
         if isDownloading {
             downloadTotal += pending.count
@@ -1556,8 +1892,11 @@ public final class AppState: ObservableObject {
 
     public func cancelDownloads() {
         guard isDownloading else { return }
+        downloadTask?.cancel()
+        downloadTask = nil
         downloadSeq += 1
         downloadQueue.removeAll()
+        downloadDirs.removeAll()
         activeDownloadKey = nil
         downloadDone = 0
         downloadTotal = 0
@@ -1593,7 +1932,8 @@ public final class AppState: ObservableObject {
                 self.downloadHoverTitle = track.title
                 self.syncDownloadProgress()
                 do {
-                    let res = try await self.client.downloadTrack(track, quality: self.player.audioQuality)
+                    let dir = self.downloadDirs.removeValue(forKey: track.key) ?? ""
+                    let res = try await self.client.downloadTrack(track, quality: self.player.audioQuality, dir: dir)
                     if res.skipped { skipped += 1 } else { ok += 1 }
                 } catch {
                     if self.downloadSeq == seq { fail += 1; lastErr = error.localizedDescription }
@@ -1629,11 +1969,7 @@ public final class AppState: ObservableObject {
         }
     }
 
-    // MARK: - 个人数据备份导出 / 导入 / 清空
-
-    public func exportBackupData() async throws -> Data {
-        try await client.exportBackupData()
-    }
+    // MARK: - 个人数据清理与统一迁移
 
     private func syncFromUserStore(applyTab: Bool) async {
         syncStoreFavorites()
@@ -1646,6 +1982,11 @@ public final class AppState: ObservableObject {
         #endif
         activeTheme.applySystemAppearance()
         if applyTab { lastTab = userStore.tab }
+        if sortMode != userStore.sort {
+            sortMode = userStore.sort
+            loadedTabs.remove("library")
+            activePlaylistQueueKey = ""
+        }
         searchHistory = userStore.searchHistory
         podcastHistory = userStore.podcastHistory
         radioHistory = userStore.radioHistory
@@ -1658,15 +1999,49 @@ public final class AppState: ObservableObject {
         player.reloadPersistedState()
     }
 
-    public func importBackupData(_ rawData: Data) async {
-        do {
-            let summary = try await client.importBackupData(rawData)
-            await syncFromUserStore(applyTab: true)
-            showToast(summary)
-        } catch {
-            showToast(tr("导入失败：\(error.localizedDescription)", "Import failed: \(error.localizedDescription)"), isError: true)
-        }
+    public func transferExport(kind: String) async throws -> MuzikoClient.TransferExportResult {
+        try await client.transferExport(kind: kind)
     }
+
+    public func transferImport(kind: String, text: String) async throws {
+        let res = try await client.transferImport(kind: kind, text: text)
+        await applyTransferImported(kind: res.kind, health: res.health, vips: res.vips)
+    }
+
+    public func transferStart(kind: String) async throws -> MuzikoClient.TransferStartResult {
+        try await client.transferStart(kind: kind)
+    }
+
+    public func transferPoll(id: String) async throws -> MuzikoClient.TransferPollResult {
+        try await client.transferPoll(id: id)
+    }
+
+
+    @discardableResult
+    public func applyTransferImported(kind: String, health: ServerFeatures? = nil, vips newVips: [VIPStatus]? = nil) async -> String? {
+        switch kind {
+        case "user":
+            await syncFromUserStore(applyTab: true)
+            showToast(tr("已导入用户数据", "User data imported"))
+        case "vip":
+            if let newVips { vips = newVips } else { await refreshVips() }
+            cloudPlaylists = [:]
+            refreshOnlineAfterVipChange()
+            showToast(tr("已导入平台账号", "Platform accounts imported"))
+        case "sources":
+            if let h = health {
+                let t = await applySourcesReload(h)
+                let r = t.isEmpty ? (isTabEnabled("online", in: h) ? "online" : "") : t
+                if !r.isEmpty { await ensureTabLoaded(r, force: true) }
+                return t
+            }
+            showToast(tr("音源配置已更新", "Sources updated"))
+        default:
+            break
+        }
+        return nil
+    }
+
 
     public func clearAllPersonalData() async {
         do {
@@ -1680,6 +2055,10 @@ public final class AppState: ObservableObject {
     }
 
     // MARK: - Multi-Platform VIP
+
+    public func refreshVips() async {
+        if let fresh = try? await client.fetchVips() { vips = fresh }
+    }
 
     private func refreshOnlineAfterVipChange() {
         guard features.online else { return }
@@ -1759,9 +2138,21 @@ public final class AppState: ObservableObject {
         userStore.playedKeys()
     }
 
+    private func importSchemeURL(_ url: URL) async {
+        if !EmbeddedCoreManager.shared.isRunning {
+            let dir = UserStore.shared.musicDir
+            await Task.detached(priority: .userInitiated) {
+                _ = EmbeddedCoreManager.shared.open(musicDir: dir)
+            }.value
+        }
+        do { try await transferImport(kind: "", text: url.absoluteString) }
+        catch { showToast(error.localizedDescription, isError: true) }
+    }
+
     #if os(iOS)
     /// 接收来自「文件」或隔空投送打开的音频文件，安全拷贝入本地曲库并自动重扫。
     public func handleIncomingAudioURL(_ url: URL) async {
+        if url.scheme?.lowercased() == "muziko" { await importSchemeURL(url); return }
         guard url.isFileURL else { return }
         if features.isRemote {
             showToast(tr("当前已连接远程服务，无法导入到本地曲库", "Connected to remote server — cannot import locally"), isError: true)
@@ -1781,6 +2172,7 @@ public final class AppState: ObservableObject {
 
     /// 接收 macOS 双击打开或拖入窗口的本地音频文件/文件夹，直接加入队列播放。
     public func handleIncomingAudioURLs(_ urls: [URL]) {
+        if let u = urls.first(where: { $0.scheme?.lowercased() == "muziko" }) { Task { await importSchemeURL(u) }; return }
         var audioURLs: [URL] = []
         let fm = FileManager.default
         for url in urls where url.isFileURL {

@@ -221,13 +221,21 @@ public final class EmbeddedCoreManager: @unchecked Sendable {
         }
     }
 
-    public func close() {
+    public func close(timeout: TimeInterval? = nil) {
         lock.lock()
         let current = handle
         handle = ""
         lock.unlock()
-        if !current.isEmpty {
+        guard !current.isEmpty else { return }
+        guard let timeout else {
             current.withCString { c_muziko_close($0) }
+            return
         }
+        let sem = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            current.withCString { c_muziko_close($0) }
+            sem.signal()
+        }
+        _ = sem.wait(timeout: .now() + timeout)
     }
 }

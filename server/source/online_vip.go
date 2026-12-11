@@ -98,10 +98,35 @@ func isCookieKeyByte(b byte) bool {
 	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-' || b == '.'
 }
 
-// NormalizeCookie 按已注册音源的必需 Cookie 键规范化输入文本。
+// HasRequiredCookieKeys 校验 Cookie 是否满足 login.need 声明的全部必需键（支持 "a|b" 或语法）。
+func HasRequiredCookieKeys(need []string, cookie string) bool {
+	if len(need) == 0 {
+		return strings.TrimSpace(cookie) != ""
+	}
+	pairs := parseCookiePairs(cookie)
+	for _, expr := range need {
+		ok := false
+		for _, part := range strings.Split(expr, "|") {
+			if k := strings.ToLower(strings.TrimSpace(part)); k != "" && pairs[k] != "" {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// NormalizeCookie 按已注册音源的必需 Cookie 键规范化输入文本，不满足 login.need 时返回空串。
 func (r *OnlineRegistry) NormalizeCookie(platform, raw string) string {
 	if p, ok := r.Get(platform); ok {
-		return NormalizeCookieKeys(p.CookieKeys(), raw)
+		norm := NormalizeCookieKeys(p.CookieKeys(), raw)
+		if !HasRequiredCookieKeys(p.CookieNeed(), norm) {
+			return ""
+		}
+		return norm
 	}
 	return raw
 }
@@ -151,6 +176,21 @@ func (r *OnlineRegistry) VIPStatus(platform string) (VIPStatus, bool) {
 func (r *OnlineRegistry) HasVIPCookie(platform string) bool {
 	p, ok := r.Get(platform)
 	return ok && p.HasCookie()
+}
+
+// HasVIPProfile 返回指定音源是否配置了资料探活接口（ops.profile）。
+func (r *OnlineRegistry) HasVIPProfile(platform string) bool {
+	p, ok := r.Get(platform)
+	return ok && p.HasProfile()
+}
+
+// ProbeVIP 使用当前已生效 Cookie 探活指定音源并实时更新 tokenState。
+func (r *OnlineRegistry) ProbeVIP(ctx context.Context, platform string) (VIPInfo, error) {
+	p, ok := r.Get(platform)
+	if !ok {
+		return VIPInfo{}, ErrNotFound
+	}
+	return p.Profile(ctx)
 }
 
 // VIPCapabilities 返回支持会话 Cookie 的已注册音源列表。

@@ -31,7 +31,7 @@ public struct TrackItem: Identifiable, Codable, Hashable, Sendable {
 
     public var isLive: Bool { kind == "radio" }
     public var supportsLyrics: Bool { kind != "radio" && kind != "podcast" }
-    public var isDownloadable: Bool { kind == "online" && !source.isEmpty && !rid.isEmpty }
+    public var isDownloadable: Bool { (kind == "online" && !source.isEmpty && !rid.isEmpty) || (kind == "podcast" && (!directUrl.isEmpty || !url.isEmpty)) }
     public var localFile: String { kind == "library" && key.hasPrefix("library:") ? String(key.dropFirst(8)) : "" }
     public var displayCategory: String { category.isEmpty ? tr("电台", "Radio") : category }
     public var placeholderSymbol: String {
@@ -327,6 +327,18 @@ public struct BoardInfo: Identifiable, Codable, Hashable, Sendable {
     public let id: String
     public let name: String
     public let source: String
+    public let kind: String
+    public var isPlaylists: Bool { kind == "playlists" }
+    public init(id: String, name: String, source: String, kind: String = "") {
+        self.id = id; self.name = name; self.source = source; self.kind = kind
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        source = try c.decode(String.self, forKey: .source)
+        kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? ""
+    }
 }
 
 public struct CountryOption: Identifiable, Codable, Hashable, Sendable {
@@ -461,6 +473,10 @@ public struct SourceMeta: Identifiable, Codable, Hashable, Sendable {
     public let loginKeys: [String]
     public let loginNeed: [String]
     public let manualHint: String
+    public let hasPlaylists: Bool
+    public let hasUserPlaylists: Bool
+    public let canExportPlaylist: Bool
+    public let playlistName: String
 
     public var supportsVip: Bool { kind.isEmpty && !loginMode.isEmpty && loginMode != "none" }
     public var supportsWebLogin: Bool { supportsVip && !loginUrl.isEmpty }
@@ -479,7 +495,11 @@ public struct SourceMeta: Identifiable, Codable, Hashable, Sendable {
         supportsQr: Bool = false,
         loginKeys: [String] = [],
         loginNeed: [String] = [],
-        manualHint: String = ""
+        manualHint: String = "",
+        hasPlaylists: Bool = false,
+        hasUserPlaylists: Bool = false,
+        canExportPlaylist: Bool = false,
+        playlistName: String = ""
     ) {
         self.id = id
         self.kind = kind
@@ -495,6 +515,34 @@ public struct SourceMeta: Identifiable, Codable, Hashable, Sendable {
         self.loginKeys = loginKeys
         self.loginNeed = loginNeed
         self.manualHint = manualHint
+        self.hasPlaylists = hasPlaylists
+        self.hasUserPlaylists = hasUserPlaylists
+        self.canExportPlaylist = canExportPlaylist
+        self.playlistName = playlistName
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try c.decode(String.self, forKey: .id),
+            kind: (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? "",
+            name: (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "",
+            short: (try? c.decodeIfPresent(String.self, forKey: .short)) ?? "",
+            region: (try? c.decodeIfPresent(Bool.self, forKey: .region)) ?? false,
+            regions: (try? c.decodeIfPresent([String].self, forKey: .regions)) ?? [],
+            remote: (try? c.decodeIfPresent(Bool.self, forKey: .remote)) ?? false,
+            loginMode: (try? c.decodeIfPresent(String.self, forKey: .loginMode)) ?? "none",
+            loginUrl: (try? c.decodeIfPresent(String.self, forKey: .loginUrl)) ?? "",
+            mobileUrl: (try? c.decodeIfPresent(String.self, forKey: .mobileUrl)) ?? "",
+            supportsQr: (try? c.decodeIfPresent(Bool.self, forKey: .supportsQr)) ?? false,
+            loginKeys: (try? c.decodeIfPresent([String].self, forKey: .loginKeys)) ?? [],
+            loginNeed: (try? c.decodeIfPresent([String].self, forKey: .loginNeed)) ?? [],
+            manualHint: (try? c.decodeIfPresent(String.self, forKey: .manualHint)) ?? "",
+            hasPlaylists: (try? c.decodeIfPresent(Bool.self, forKey: .hasPlaylists)) ?? false,
+            hasUserPlaylists: (try? c.decodeIfPresent(Bool.self, forKey: .hasUserPlaylists)) ?? false,
+            canExportPlaylist: (try? c.decodeIfPresent(Bool.self, forKey: .canExportPlaylist)) ?? false,
+            playlistName: (try? c.decodeIfPresent(String.self, forKey: .playlistName)) ?? ""
+        )
     }
 }
 
@@ -531,14 +579,6 @@ public struct ServerFeatures: Codable, Sendable {
     public let sourceMeta: [SourceMeta]
     public let podcastSources: [String]
     public let radioSources: [String]
-    public let libraryCount: Int
-    public let radioCount: Int
-    public let podcastCount: Int
-    public let version: String
-    public let buildTime: String
-    public let uptimeSec: Int
-    public let profile: String
-    public let goVersion: String
     public let libraryScanning: Bool
     public let remoteURL: String
     public let readOnly: Bool
@@ -557,14 +597,6 @@ public struct ServerFeatures: Codable, Sendable {
         sourceMeta: [SourceMeta] = [],
         podcastSources: [String] = [],
         radioSources: [String] = [],
-        libraryCount: Int,
-        radioCount: Int,
-        podcastCount: Int,
-        version: String = "",
-        buildTime: String = "",
-        uptimeSec: Int = 0,
-        profile: String = "",
-        goVersion: String = "",
         libraryScanning: Bool = false,
         remoteURL: String = "",
         readOnly: Bool = false,
@@ -580,14 +612,6 @@ public struct ServerFeatures: Codable, Sendable {
         self.sourceMeta = sourceMeta
         self.podcastSources = podcastSources
         self.radioSources = radioSources
-        self.libraryCount = libraryCount
-        self.radioCount = radioCount
-        self.podcastCount = podcastCount
-        self.version = version
-        self.buildTime = buildTime
-        self.uptimeSec = uptimeSec
-        self.profile = profile
-        self.goVersion = goVersion
         self.libraryScanning = libraryScanning
         self.remoteURL = remoteURL
         self.readOnly = readOnly
@@ -641,8 +665,7 @@ public struct ServerFeatures: Codable, Sendable {
         onlineSources: [],
         sourceMeta: [],
         podcastSources: [],
-        radioSources: [],
-        libraryCount: 0, radioCount: 0, podcastCount: 0
+        radioSources: []
     )
 }
 
@@ -653,16 +676,16 @@ public struct LocalLibraryResult: Sendable {
     public let dirs: [String]
     public let dirCounts: [String: Int]
     public let error: String?
-    public let health: ServerFeatures?
+    public let transfer: MuzikoClient.TransferImportResult?
 
-    public init(tracks: [TrackItem], total: Int, scanning: Bool, dirs: [String] = [], dirCounts: [String: Int] = [:], error: String? = nil, health: ServerFeatures? = nil) {
+    public init(tracks: [TrackItem], total: Int, scanning: Bool, dirs: [String] = [], dirCounts: [String: Int] = [:], error: String? = nil, transfer: MuzikoClient.TransferImportResult? = nil) {
         self.tracks = tracks
         self.total = total
         self.scanning = scanning
         self.dirs = dirs
         self.dirCounts = dirCounts
         self.error = error
-        self.health = health
+        self.transfer = transfer
     }
 }
 

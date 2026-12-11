@@ -37,13 +37,7 @@ public enum MuzikoWebTheme: String, CaseIterable, Identifiable {
         self == .auto || self == .mintAuto
     }
 
-    public var preferredColorScheme: ColorScheme? {
-        switch self {
-        case .auto, .mintAuto: return nil
-        case .obsidian, .forest: return .dark
-        case .porcelain, .mint, .paper: return .light
-        }
-    }
+    public var preferredColorScheme: ColorScheme? { isAuto ? nil : (isDark ? .dark : .light) }
 
     /// 读取系统级深浅色外观（macOS 直接读全局 AppleInterfaceStyle，不受 NSApp.appearance 覆盖影响）。
     public static var currentSystemColorScheme: ColorScheme {
@@ -54,15 +48,13 @@ public enum MuzikoWebTheme: String, CaseIterable, Identifiable {
         #endif
     }
 
-    /// macOS 上 SwiftUI `.preferredColorScheme(nil)` 在曾设过 `.dark`/`.light` 后无法切回系统色，
-    /// 必须显式传入实时系统 ColorScheme，才能在当前窗口与已打开弹窗内立即生效。
+    /// macOS/iOS 上 SwiftUI `.preferredColorScheme(nil)` 在曾设过 `.dark`/`.light` 后无法重置外观（尤其 iOS 已打开的 `.sheet`），
+    /// macOS 显式传入实时系统色，iOS 改由 `UIWindow.overrideUserInterfaceStyle` 统一驱动。
     public func resolvedPreferredColorScheme(system: ColorScheme) -> ColorScheme? {
         #if os(macOS)
-        switch self {
-        case .auto, .mintAuto: return system
-        case .obsidian, .forest: return .dark
-        case .porcelain, .mint, .paper: return .light
-        }
+        return preferredColorScheme ?? system
+        #elseif os(iOS)
+        return nil
         #else
         return preferredColorScheme
         #endif
@@ -71,18 +63,18 @@ public enum MuzikoWebTheme: String, CaseIterable, Identifiable {
     @MainActor
     public func applySystemAppearance() {
         #if os(macOS)
-        let target: NSAppearance?
-        switch self {
-        case .auto, .mintAuto: target = nil
-        case .obsidian, .forest: target = NSAppearance(named: .darkAqua)
-        case .porcelain, .mint, .paper: target = NSAppearance(named: .aqua)
-        }
+        let target: NSAppearance? = isAuto ? nil : NSAppearance(named: isDark ? .darkAqua : .aqua)
         if let app = NSApp {
             // 保持 NSApp.appearance 为 nil，避免覆写菜单栏 NSStatusBarWindow 导致暗色菜单栏图标变黑
             app.appearance = nil
             for window in app.windows where window.level != .statusBar && !String(describing: type(of: window)).contains("StatusBar") {
                 window.appearance = target
             }
+        }
+        #elseif os(iOS)
+        let style: UIUserInterfaceStyle = isAuto ? .unspecified : (isDark ? .dark : .light)
+        for case let ws as UIWindowScene in UIApplication.shared.connectedScenes {
+            for w in ws.windows where w.overrideUserInterfaceStyle != style { w.overrideUserInterfaceStyle = style }
         }
         #endif
     }
@@ -195,6 +187,10 @@ public struct WebPalette {
 
     public var tabLens: Color {
         theme == .obsidian ? Color.white.opacity(0.11) : accent.opacity(theme.isDark ? 0.17 : 0.11)
+    }
+
+    public var subtleCircle: Color {
+        theme.isDark ? Color.white.opacity(0.035) : text.opacity(0.028)
     }
 
     public var line: Color {
@@ -327,6 +323,8 @@ public struct MuzikoThemeDotsView: View {
         return mode == "light" ? "porcelain" : (mode == "dark" ? "obsidian" : "auto")
     }
 
+    private var dotSide: CGFloat { muzikoNavSide == 40 ? 20 : 18 }
+
     @ViewBuilder
     private func dotButton(colors: (Color, Color), active: Bool, disabled: Bool = false, label: String, action: @escaping () -> Void) -> some View {
         Button { withAnimation(.easeInOut(duration: 0.18)) { action() } } label: {
@@ -335,12 +333,12 @@ public struct MuzikoThemeDotsView: View {
                     .init(color: colors.0, location: 0.0), .init(color: colors.0, location: 0.5),
                     .init(color: colors.1, location: 0.5), .init(color: colors.1, location: 1.0)
                 ], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 18, height: 18)
+                .frame(width: dotSide, height: dotSide)
                 .overlay(Circle().stroke(active ? Color.clear : Color.gray.opacity(0.32), lineWidth: 1.2))
                 .overlay(Circle().stroke(palette.bg, lineWidth: active ? 2 : 0).padding(-2))
                 .overlay(Circle().stroke(palette.accent, lineWidth: active ? 1.8 : 0).padding(-3.8))
                 .scaleEffect(active ? 1.08 : 1.0)
-                .frame(width: 24, height: 24)
+                .frame(width: dotSide + 6, height: dotSide + 6)
                 .contentShape(Circle())
         }
         .buttonStyle(.muzikoPlain)
@@ -355,7 +353,7 @@ public struct MuzikoThemeDotsView: View {
         let red = Color(red: 0.980, green: 0.137, blue: 0.231)
         let green = Color(red: 0.094, green: 0.722, blue: 0.416)
         let dark = Color(red: 0.094, green: 0.094, blue: 0.114)
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             dotButton(colors: (red, red), active: fam == "red", label: tr("配色：绯红", "Palette: Crimson")) {
                 themeRaw = Self.compose("red", neutral ? "auto" : mode)
             }
@@ -376,11 +374,10 @@ public struct MuzikoThemeDotsView: View {
                 themeRaw = Self.compose(fam, "auto")
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 11)
         .frame(height: MuzikoBtnSize.sm.height)
         .background(palette.card, in: Capsule())
         .overlay(Capsule().stroke(palette.line, lineWidth: 1))
-        .shadow(color: palette.shadowColor, radius: 5, y: 1)
     }
 }
 
@@ -411,54 +408,30 @@ public struct MuzikoPlayingBarsGlyph: View {
     }
 }
 
-/// 跨对话框统一圆形关闭按钮（38×38 .icon-btn，支持 Esc 快捷关闭）
-public struct MuzikoModalCloseButton: View {
-    public let pal: WebPalette
-    public var enableEscape: Bool = true
-    public let action: () -> Void
-
-    public init(pal: WebPalette, enableEscape: Bool = true, action: @escaping () -> Void) {
-        self.pal = pal
-        self.enableEscape = enableEscape
-        self.action = action
-    }
-
-    public var body: some View {
-        let btn = MuzikoIconBtn("xmark", pal: pal, size: 38, iconSize: 14, weight: .semibold, bg: pal.cardHover, action: action)
-            #if os(macOS)
-            .help(tr("关闭", "Close"))
-            #endif
-        #if !os(tvOS)
-        if enableEscape {
-            btn.keyboardShortcut(.escape, modifiers: [])
-        } else {
-            btn
-        }
-        #else
-        btn
-        #endif
-    }
-}
-
-/// 跨对话框统一顶栏（居中标题或自定义居中胶囊 + 二级左上角 38×38 返回按钮 + 右上角 38×38 关闭按钮，切换二级页零跳动）
-public struct MuzikoModalHeader<Center: View>: View {
+/// 跨对话框统一顶栏（左上角返回按钮 + 居中标题或胶囊 + 可选右上角操作按钮）
+public struct MuzikoModalHeader<Center: View, Trailing: View>: View {
     public let title: String
     public let pal: WebPalette
     public var onBack: (() -> Void)? = nil
     public var closeDisabled: Bool = false
     public var onClose: (() -> Void)? = nil
     private let center: Center
+    private let trailing: Trailing
 
-    public init(title: String = "", pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil, @ViewBuilder center: () -> Center) {
+    public init(title: String = "", pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil, @ViewBuilder center: () -> Center, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.pal = pal
         self.onBack = onBack
         self.closeDisabled = closeDisabled
         self.onClose = onClose
         self.center = center()
+        self.trailing = trailing()
     }
 
     public var body: some View {
+        let btnSide: CGFloat = muzikoNavSide
+        let icoSize: CGFloat = muzikoNavIcon
+        let backAction = onBack ?? onClose
         ZStack {
             if Center.self == EmptyView.self {
                 Text(title)
@@ -466,15 +439,16 @@ public struct MuzikoModalHeader<Center: View>: View {
                     .foregroundStyle(pal.text)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 48)
+                    .padding(.horizontal, btnSide + 6)
             } else {
                 center
-                    .padding(.horizontal, 48)
+                    .padding(.horizontal, btnSide + 6)
             }
 
             HStack(spacing: 10) {
-                if let onBack {
-                    MuzikoIconBtn("chevron.left", pal: pal, size: 38, iconSize: 14, weight: .semibold, bg: pal.cardHover, action: onBack)
+                if let backAction {
+                    MuzikoIconBtn("chevron.left", pal: pal, size: btnSide, iconSize: icoSize, weight: .semibold, bg: pal.subtleCircle, action: backAction)
+                        .disabled(onBack == nil && closeDisabled)
                         #if !os(tvOS)
                         .keyboardShortcut(.escape, modifiers: [])
                         #endif
@@ -483,26 +457,29 @@ public struct MuzikoModalHeader<Center: View>: View {
                         #endif
                 }
                 Spacer(minLength: 8)
-                if let onClose {
-                    MuzikoModalCloseButton(pal: pal, enableEscape: onBack == nil, action: onClose)
-                        .disabled(closeDisabled)
-                }
+                trailing
             }
         }
-        .frame(minHeight: 38)
+        .frame(minHeight: btnSide)
         .transaction { $0.animation = nil }
         .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true, topPadding: 0) }
         .zIndex(10)
     }
 }
 
-public extension MuzikoModalHeader where Center == EmptyView {
-    init(title: String, pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil) {
-        self.init(title: title, pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose) { EmptyView() }
+public extension MuzikoModalHeader where Trailing == EmptyView {
+    init(title: String = "", pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil, @ViewBuilder center: () -> Center) {
+        self.init(title: title, pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose, center: center) { EmptyView() }
     }
 }
 
-/// 跨对话框统一顶栏分段胶囊（32pt 按钮 + 3pt 槽内距 = 38pt 总高，与 38pt 顶栏返回/关闭按钮等高）
+public extension MuzikoModalHeader where Center == EmptyView, Trailing == EmptyView {
+    init(title: String, pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil) {
+        self.init(title: title, pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose) { EmptyView() } trailing: { EmptyView() }
+    }
+}
+
+/// 跨对话框统一顶栏分段胶囊（桌面 30+6=36pt / iOS 34+6=40pt，与顶栏返回按钮严格等高）
 public struct MuzikoSegmentBar: View {
     public let items: [(title: String, isActive: Bool, action: () -> Void)]
     public let pal: WebPalette
@@ -520,8 +497,8 @@ public struct MuzikoSegmentBar: View {
                         .font(.system(size: 14, weight: .medium))
                         .lineLimit(1)
                         .foregroundStyle(item.isActive ? pal.text : pal.text2)
-                        .padding(.horizontal, 16)
-                        .frame(height: 32)
+                        .padding(.horizontal, items.count >= 3 ? 12 : 16)
+                        .frame(height: muzikoNavSide - 6)
                         .background(item.isActive ? pal.card : Color.clear, in: Capsule())
                         .shadow(color: item.isActive ? pal.shadowColor : .clear, radius: 4, y: 1)
                         .contentShape(Capsule())
@@ -554,6 +531,16 @@ public extension ButtonStyle where Self == MuzikoPlainButtonStyle {
     static var muzikoIcon: MuzikoPlainButtonStyle { .init(scale: 0.94) }
 }
 
+#if os(iOS)
+public let muzikoNavSide: CGFloat = 40
+public let muzikoNavIcon: CGFloat = 18
+public let muzikoSearchH: CGFloat = 44
+#else
+public let muzikoNavSide: CGFloat = 36
+public let muzikoNavIcon: CGFloat = 16
+public let muzikoSearchH: CGFloat = 42
+#endif
+
 /// 统一按钮语义变体与尺寸档位（严格对齐 DESIGN.md：primary/secondary/danger/proxy × sm/md/lg）
 public enum MuzikoBtnVariant { case primary, secondary, danger, proxy }
 
@@ -561,13 +548,13 @@ public enum MuzikoBtnSize {
     case sm, md, lg
     public var height: CGFloat {
         #if os(iOS)
-        switch self { case .sm: return 32; case .md: return 36; case .lg: return 52 }
+        switch self { case .sm: return 34; case .md: return 40; case .lg: return 52 }
         #else
-        switch self { case .sm: return 28; case .md: return 36; case .lg: return 52 }
+        switch self { case .sm: return 32; case .md: return 36; case .lg: return 52 }
         #endif
     }
-    var hPad: CGFloat { switch self { case .sm: return 11; case .md: return 15; case .lg: return 24 } }
-    var fontSize: CGFloat { switch self { case .sm: return 12; case .md: return 13.5; case .lg: return 15 } }
+    var hPad: CGFloat { switch self { case .sm: return 12; case .md: return 15; case .lg: return 24 } }
+    public var fontSize: CGFloat { switch self { case .sm: return muzikoNavSide == 40 ? 13 : 12.5; case .md: return 13.5; case .lg: return 15 } }
     var radius: CGFloat { self == .lg ? 17 : height / 2 }
 }
 
@@ -602,7 +589,7 @@ public struct MuzikoBtnLabel: View {
                 if variant == .proxy {
                     Circle().fill(active ? pal.accent : pal.text3.opacity(0.55)).frame(width: 6, height: 6)
                 } else if let icon {
-                    MuzikoSymbolView(icon, size: isPrimary ? 14 : 15, weight: .medium)
+                    MuzikoSymbolView(icon, size: hideLabel ? 16.5 : (isPrimary ? 14 : 15), weight: .medium)
                 }
                 if !hideLabel {
                     Text(title).font(.system(size: size.fontSize, weight: .medium)).lineLimit(1)
@@ -666,14 +653,15 @@ public struct MuzikoIconBtn<Glyph: View>: View {
 
     public var body: some View {
         let fg = active ? pal.accent : (hovered && isEnabled ? pal.text : (tint ?? pal.text2))
-        let fill = hovered && isEnabled ? (bg == .clear ? pal.line : pal.cardHover) : bg
+        let fill = hovered && isEnabled ? (bg == pal.line ? pal.lineStrong : (bg == .clear || bg == pal.cardHover || bg == pal.subtleCircle ? pal.line : pal.cardHover)) : bg
+        let borderColor: Color? = stroke == nil ? nil : (hovered && isEnabled ? pal.lineStrong : stroke)
         Button(action: action) {
             glyph()
                 .font(font)
                 .foregroundStyle(fg)
                 .frame(width: size, height: size)
                 .background(fill, in: Circle())
-                .overlay(Circle().stroke(stroke ?? .clear, lineWidth: stroke == nil ? 0 : 1))
+                .overlay(Circle().stroke(borderColor ?? .clear, lineWidth: borderColor == nil ? 0 : 1))
                 .opacity(isEnabled ? 1.0 : 0.38)
                 .contentShape(Circle())
         }

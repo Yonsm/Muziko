@@ -83,6 +83,16 @@ func (s *Store) Get() map[string]any {
 	return s.snapshotMapLocked()
 }
 
+func (s *Store) Counts() (fav, pl, hist int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	for _, p := range s.playlists {
+		if p.ID == "fav" { fav = len(p.Items) } else if !isBuiltin(p.ID) { pl++ }
+	}
+	return fav, pl, len(s.history)
+}
+
 func (s *Store) Set(kv map[string]any) error {
 	if len(kv) == 0 {
 		return nil
@@ -211,6 +221,9 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		if name == "" {
 			return nil, errors.New("歌单名称不能为空")
 		}
+		if hasPlaylistName(s.playlists, name, "") {
+			return nil, errors.New("已存在同名歌单")
+		}
 		if id == "" || isBuiltin(id) {
 			s.plSeq++
 			id = fmt.Sprintf("pl_%d_%d", time.Now().UnixMilli(), s.plSeq)
@@ -223,6 +236,9 @@ func (s *Store) Mutate(action string, args map[string]any) (map[string]any, erro
 		id, name := trimStr(args["id"]), trimStr(args["name"])
 		if id == "" || isBuiltin(id) || name == "" {
 			return nil, errors.New("无法重命名该歌单")
+		}
+		if hasPlaylistName(s.playlists, name, id) {
+			return nil, errors.New("已存在同名歌单")
 		}
 		changed = false
 		if pl := findPlaylist(s.playlists, id); pl != nil && pl.Name != name {
@@ -449,8 +465,10 @@ func (s *Store) loadLocked() {
 	s.loaded = true
 	var obj map[string]json.RawMessage
 	if s.path != "" {
-		if b, err := os.ReadFile(s.path); err == nil {
-			_ = json.Unmarshal(b, &obj)
+		if b, err := os.ReadFile(s.path); err == nil && len(bytes.TrimSpace(b)) > 0 {
+			if json.Unmarshal(b, &obj) != nil {
+				_ = os.Rename(s.path, fmt.Sprintf("%s.corrupt.%d.bak", s.path, time.Now().Unix()))
+			}
 		}
 	}
 	s.hydrateFromRawLocked(obj)
@@ -719,6 +737,15 @@ func findPlaylist(pls []Playlist, id string) *Playlist {
 		}
 	}
 	return nil
+}
+
+func hasPlaylistName(pls []Playlist, name, excludeID string) bool {
+	for _, p := range pls {
+		if !isBuiltin(p.ID) && p.ID != excludeID && strings.EqualFold(strings.TrimSpace(p.Name), name) {
+			return true
+		}
+	}
+	return false
 }
 
 func ensureBuiltins(list []Playlist) []Playlist {

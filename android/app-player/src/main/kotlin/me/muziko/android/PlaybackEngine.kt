@@ -8,6 +8,7 @@ import android.media.MediaPlayer
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -33,7 +34,7 @@ class PlaybackEngine(context: Context) {
     private val audioManager = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val connManager = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     @Volatile private var waitingNetworkResume = false
-    private val netCallback: ConnectivityManager.NetworkCallback? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) object : ConnectivityManager.NetworkCallback() {
+    private val netCallback: ConnectivityManager.NetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             mainHandler.post {
                 if (waitingNetworkResume && !userPaused && currentTrack != null) {
@@ -42,7 +43,7 @@ class PlaybackEngine(context: Context) {
                 }
             }
         }
-    } else null
+    }
     private fun isNetworkOnline(): Boolean {
         val cm = connManager ?: return true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -207,7 +208,12 @@ class PlaybackEngine(context: Context) {
     init {
         restoreQueue()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            netCallback?.let { cb -> runCatching { connManager?.registerDefaultNetworkCallback(cb) } }
+            runCatching { connManager?.registerDefaultNetworkCallback(netCallback) }
+        } else {
+            runCatching {
+                val req = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+                connManager?.registerNetworkCallback(req, netCallback)
+            }
         }
     }
 
@@ -411,6 +417,19 @@ class PlaybackEngine(context: Context) {
         return true
     }
 
+    fun reorderQueue(ordered: List<TrackItem>): Boolean {
+        if (queue.size <= 1 || ordered.size != queue.size) return false
+        val current = currentTrack
+        queue.clear()
+        queue.addAll(ordered)
+        currentIndex = if (current != null) {
+            queue.indexOfFirst { it === current }.takeIf { it >= 0 } ?: queue.indexOfFirst { it.key == current.key }.coerceAtLeast(0)
+        } else 0
+        saveQueue(currentPositionMs / 1000.0)
+        notifyState()
+        return true
+    }
+
     fun moveQueueItem(fromIndex: Int, toIndex: Int): Boolean {
         if (fromIndex !in queue.indices || toIndex !in queue.indices || fromIndex == toIndex) return false
         val item = queue.removeAt(fromIndex)
@@ -587,9 +606,7 @@ class PlaybackEngine(context: Context) {
     }
 
     fun release() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            netCallback?.let { cb -> runCatching { connManager?.unregisterNetworkCallback(cb) } }
-        }
+        runCatching { connManager?.unregisterNetworkCallback(netCallback) }
         mainHandler.removeCallbacks(tickRunnable)
         mainHandler.removeCallbacks(sleepRunnable)
         clearStallWatchdog()

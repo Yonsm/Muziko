@@ -188,3 +188,16 @@ func TestQRSessionCapacity(t *testing.T) {
 		t.Fatal("过期会话应被清理")
 	}
 }
+
+func TestHasRequiredCookieKeys(t *testing.T) {
+	need := []string{"uin|wxuin", "qm_keyst|qqmusic_key"}
+	if HasRequiredCookieKeys(need, "p_skey=abc; p_uin=o123; pt2gguin=o123") {
+		t.Fatal("缺少 uin 与 qm_keyst 的半残 Cookie 不应通过校验")
+	}
+	if !HasRequiredCookieKeys(need, "uin=12345; qm_keyst=Q_H_L_xxx") {
+		t.Fatal("完整 uin+qm_keyst 应通过校验")
+	}
+	if !HasRequiredCookieKeys(need, "wxuin=999; qqmusic_key=W_X_xxx") {
+		t.Fatal("wxuin+qqmusic_key 备选键应通过校验")
+	}
+}

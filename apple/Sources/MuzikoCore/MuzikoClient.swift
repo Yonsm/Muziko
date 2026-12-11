@@ -56,15 +56,16 @@ public actor MuzikoClient {
                 supportsQr: m["supportsQr"] as? Bool ?? false,
                 loginKeys: m["loginKeys"] as? [String] ?? [],
                 loginNeed: m["loginNeed"] as? [String] ?? [],
-                manualHint: m["manualHint"] as? String ?? ""
+                manualHint: m["manualHint"] as? String ?? "",
+                hasPlaylists: m["hasPlaylists"] as? Bool ?? false,
+                hasUserPlaylists: m["hasUserPlaylists"] as? Bool ?? false,
+                canExportPlaylist: m["canExportPlaylist"] as? Bool ?? false,
+                playlistName: m["playlistName"] as? String ?? ""
             )
         }
         TrackItem.updateSourceNames(sourceMeta)
         let podcastSources = h["podcastSources"] as? [String] ?? []
         let radioSources = h["radioSources"] as? [String] ?? []
-        let libraryCount = h["libraryCount"] as? Int ?? 0
-        let radioCount = h["radioCount"] as? Int ?? 0
-        let podcastCount = h["podcastCount"] as? Int ?? 0
         let libraryStatus = h["libraryStatus"] as? String ?? "ready"
         let activeSources = h["sources"] as? [String] ?? ["library"]
         return ServerFeatures(
@@ -78,14 +79,6 @@ public actor MuzikoClient {
             sourceMeta: sourceMeta,
             podcastSources: podcastSources,
             radioSources: radioSources,
-            libraryCount: libraryCount,
-            radioCount: radioCount,
-            podcastCount: podcastCount,
-            version: h["version"] as? String ?? "",
-            buildTime: h["buildTime"] as? String ?? "",
-            uptimeSec: h["uptimeSec"] as? Int ?? 0,
-            profile: h["profile"] as? String ?? "",
-            goVersion: h["goVersion"] as? String ?? "",
             libraryScanning: h["libraryScanning"] as? Bool ?? false,
             remoteURL: h["remoteUrl"] as? String ?? "",
             readOnly: h["readOnly"] as? Bool ?? false,
@@ -98,7 +91,7 @@ public actor MuzikoClient {
         dir: String = "",
         query: String = "",
         offset: Int = 0,
-        limit: Int = 100,
+        limit: Int = 200,
         includeDirs: Bool = false
     ) async throws -> LocalLibraryResult {
         var args: [String: Any] = [
@@ -110,8 +103,8 @@ public actor MuzikoClient {
         if !dir.isEmpty { args["dir"] = dir }
         if !query.isEmpty { args["q"] = query }
         let obj = try await invoke("library", args)
-        if obj["health"] is [String: Any] {
-            return LocalLibraryResult(tracks: [], total: 0, scanning: false, health: parseFeatures(obj))
+        if let tr = obj["transfer"] as? [String: Any] {
+            return LocalLibraryResult(tracks: [], total: 0, scanning: false, transfer: parseTransferImport(tr))
         }
         let arr = obj["tracks"] as? [[String: Any]] ?? []
         let root = obj["root"] as? String ?? ""
@@ -153,19 +146,71 @@ public actor MuzikoClient {
         let arr = obj["boards"] as? [[String: Any]] ?? []
         let boards = arr.compactMap { b -> BoardInfo? in
             guard let id = b["id"] as? String, let name = b["name"] as? String else { return nil }
-            return BoardInfo(id: id, name: name, source: b["source"] as? String ?? "")
+            let kind = b["kind"] as? String ?? ""
+            return BoardInfo(id: id, name: name, source: b["source"] as? String ?? "", kind: kind)
         }
         let firstID = (obj["board"] as? [String: Any])?["id"] as? String ?? ""
         let tracks = (obj["tracks"] as? [[String: Any]] ?? []).compactMap { onlineTrack($0) }
         return BoardsResult(boards: boards, firstBoardID: firstID, tracks: tracks, hasMore: obj["hasMore"] as? Bool ?? false)
     }
 
-    public func fetchBoardTracksPage(boardID: String, limit: Int = 30, offset: Int = 0) async throws -> BoardTracksPage {
-        var args: [String: Any] = ["id": boardID, "limit": limit]
+    public func fetchBoardTracksPage(boardID: String, limit: Int = 30, offset: Int = 0, query: String = "") async throws -> BoardTracksPage {
+        var args: [String: Any] = ["id": boardID, "limit": limit, "lang": MuzikoL10n.langCode]
         if offset > 0 { args["offset"] = offset }
+        if !query.isEmpty { args["q"] = query }
         let obj = try await invoke("board", args)
         let arr = obj["tracks"] as? [[String: Any]] ?? []
         return BoardTracksPage(tracks: arr.compactMap { onlineTrack($0) }, hasMore: obj["hasMore"] as? Bool ?? false)
+    }
+
+    public func fetchOnlinePlaylists(source: String = "", query: String = "", mine: Bool = false, limit: Int = 30, offset: Int = 0, refresh: Bool = false) async throws -> BoardTracksPage {
+        var args: [String: Any] = ["limit": limit, "offset": max(0, offset), "mine": mine, "lang": MuzikoL10n.langCode]
+        if refresh { args["refresh"] = true }
+        if !source.isEmpty { args["source"] = source }
+        if !query.isEmpty { args["q"] = query }
+        let obj = try await invoke("playlists", args)
+        let list = (obj["tracks"] as? [[String: Any]] ?? []).compactMap { onlineTrack($0) }
+        return BoardTracksPage(tracks: list, hasMore: obj["hasMore"] as? Bool ?? false)
+    }
+
+    public func fetchOnlinePlaylistDetail(source: String = "", id: String = "", input: String = "", limit: Int = 50, offset: Int = 0) async throws -> (playlist: TrackItem, tracks: [TrackItem], total: Int, hasMore: Bool) {
+        var args: [String: Any] = ["limit": limit, "offset": max(0, offset), "lang": MuzikoL10n.langCode]
+        if !source.isEmpty { args["source"] = source }
+        if !id.isEmpty { args["id"] = id }
+        if !input.isEmpty { args["input"] = input }
+        let obj = try await invoke("playlist", args)
+        let pl = (obj["playlist"] as? [String: Any]).flatMap { onlineTrack($0) }
+            ?? TrackItem(key: "\(source):\(id)", kind: "playlist", title: id, source: source, rid: id, url: "")
+        let tracks = (obj["tracks"] as? [[String: Any]] ?? []).compactMap { ($0["file"] as? String)?.isEmpty == false ? localTrack($0, root: "") : onlineTrack($0) }
+        return (pl, tracks, (obj["total"] as? NSNumber)?.intValue ?? tracks.count, obj["hasMore"] as? Bool ?? false)
+    }
+
+    public func fetchExportProgress(targetSource: String) async -> String? {
+        guard let obj = try? await invoke("playlist_export_status", ["source": targetSource, "lang": MuzikoL10n.langCode]),
+              obj["active"] as? Bool == true,
+              let msg = obj["message"] as? String, !msg.isEmpty else { return nil }
+        return msg
+    }
+
+    public func exportPlaylist(targetSource: String, name: String = "", tracks: [TrackItem] = [], dir: String = "", fromSource: String = "", fromId: String = "") async throws -> String {
+        var args: [String: Any] = ["source": targetSource, "lang": MuzikoL10n.langCode]
+        if !dir.isEmpty {
+            args["dir"] = dir
+        } else if !fromSource.isEmpty && !fromId.isEmpty {
+            args["fromSource"] = fromSource
+            args["fromId"] = fromId
+            args["name"] = name
+        } else {
+            let items: [[String: Any]] = tracks.filter { $0.kind != "podcast" && $0.kind != "radio" && !$0.title.isEmpty }.map {
+                ["source": $0.source, "rid": $0.rid, "title": $0.title, "artist": $0.artist]
+            }
+            args["name"] = name
+            args["tracks"] = items
+        }
+        let obj = try await invoke("playlist_export", args)
+        if let msg = obj["message"] as? String, !msg.isEmpty { return msg }
+        let synced = (obj["synced"] as? NSNumber)?.intValue ?? 0
+        return tr("已推送 \(synced) 首", "Pushed \(synced) tracks")
     }
 
 
@@ -358,6 +403,10 @@ public actor MuzikoClient {
         store.recordHistory(track)
     }
 
+    public func clearHistory() async {
+        store.clearHistory()
+    }
+
     public func fetchAllProgress() async throws -> [String: TimeInterval] {
         store.progressPositions()
     }
@@ -371,7 +420,7 @@ public actor MuzikoClient {
     }
 
     public func createPlaylist(name: String) async throws -> PlaylistInfo {
-        store.createPlaylist(name: name)
+        try store.createPlaylist(name: name)
     }
 
     public func deletePlaylist(id: String) async throws {
@@ -380,6 +429,10 @@ public actor MuzikoClient {
 
     public func addToPlaylist(playlistID: String, track: TrackItem) async throws {
         store.addToPlaylist(playlistID: playlistID, track: track)
+    }
+
+    public func addToPlaylist(playlistID: String, tracks: [TrackItem]) async throws {
+        store.addToPlaylist(playlistID: playlistID, tracks: tracks)
     }
 
     public func removeFromPlaylist(playlistID: String, trackKey: String) async throws {
@@ -400,10 +453,19 @@ public actor MuzikoClient {
         public let skipped: Bool
     }
 
-    public func checkDownloaded(_ tracks: [TrackItem]) async -> [Bool] {
+    public func checkDownloaded(_ tracks: [TrackItem], dir: String = "") async -> [Bool] {
         guard !tracks.isEmpty else { return [] }
         let items: [[String: Any]] = tracks.map { t in
-            ["source": t.source, "rid": t.rid, "title": t.title, "artist": t.artist]
+            [
+                "kind": t.kind,
+                "source": t.source,
+                "rid": t.rid,
+                "url": t.directUrl.isEmpty ? t.url : t.directUrl,
+                "dir": dir,
+                "lang": MuzikoL10n.langCode,
+                "title": t.title,
+                "artist": t.artist.isEmpty ? t.feedName : t.artist
+            ]
         }
         guard let obj = try? await invoke("download_check", ["items": items]),
               let arr = obj["exists"] as? [Any], arr.count == tracks.count else {
@@ -412,16 +474,20 @@ public actor MuzikoClient {
         return arr.map { ($0 as? Bool) ?? (($0 as? NSNumber)?.boolValue ?? false) }
     }
 
-    public func downloadTrack(_ track: TrackItem, quality: AudioQuality) async throws -> DownloadResult {
+    public func downloadTrack(_ track: TrackItem, quality: AudioQuality, dir: String = "") async throws -> DownloadResult {
         guard track.isDownloadable else {
             throw MuzikoAPIError.core(tr("该曲目不支持下载入库", "This track cannot be downloaded"))
         }
         let obj = try await invoke("download", [
+            "kind": track.kind,
             "source": track.source,
             "rid": track.rid,
+            "url": track.directUrl.isEmpty ? track.url : track.directUrl,
+            "dir": dir,
+            "lang": MuzikoL10n.langCode,
             "quality": quality.rawValue,
             "title": track.title,
-            "artist": track.artist
+            "artist": track.artist.isEmpty ? track.feedName : track.artist
         ])
         let sizeVal: Int64
         if let n = obj["size"] as? NSNumber {
@@ -438,38 +504,91 @@ public actor MuzikoClient {
         )
     }
 
-    // MARK: - 个人数据导出 / 导入 / 清空
-
-    /// 直接导出当前 muziko.json 内容（与 Web / Android 完全一致）。
-    public func exportBackupData() async throws -> Data {
-        store.exportData()
-    }
-
-    /// 导入另一端的 muziko.json；未知键原样接收，本端已有但导入文件缺失的键保留。
-    public func importBackupData(_ rawData: Data) async throws -> String {
-        guard rawData.count <= 8 * 1024 * 1024 else {
-            throw MuzikoAPIError.core(tr("数据文件超过 8 MiB 上限", "Backup file exceeds 8 MiB limit"))
-        }
-        guard let root = try JSONSerialization.jsonObject(with: rawData) as? [String: Any] else {
-            throw MuzikoAPIError.decodingError(tr("JSON 根节点必须是对象", "JSON root must be an object"))
-        }
-        let known = [
-            "theme", "tab", "volume", "play_mode", "speed_idx", "quality",
-            "history", "playlists", "progress", "queue", "search_hist", "mine_tab",
-            "online_source", "podcast_hist", "podcast_source", "podcast_country",
-            "radio_hist", "radio_source", "radio_country"
-        ]
-        guard known.contains(where: { root[$0] != nil }) else {
-            throw MuzikoAPIError.decodingError(tr("文件中没有可导入的用户数据", "No importable user data found"))
-        }
-        guard store.importRoot(root) else {
-            throw MuzikoAPIError.core(tr("保存失败，原有数据未更改", "Save failed, existing data unchanged"))
-        }
-        return tr("已导入：收藏 \(store.favorites.count) 首、历史 \(store.history.count) 首、歌单 \(store.customPlaylists.count) 个、进度 \(store.progressPositions().count) 条", "Imported: \(store.favorites.count) favs, \(store.history.count) history, \(store.customPlaylists.count) playlists, \(store.progressPositions().count) progress")
-    }
+    // MARK: - 个人数据清理与统一迁移
 
     public func clearAllPersonalData() async throws {
         store.clearPersonalData()
+    }
+
+    public struct TransferExportResult: Sendable {
+        public let kind: String
+        public let json: String
+        public let tianshu: String
+        public let filename: String
+        public let empty: Bool
+    }
+
+    public struct TransferImportResult: Sendable {
+        public let kind: String
+        public let health: ServerFeatures?
+        public let vips: [VIPStatus]?
+    }
+
+    public struct TransferStartResult: Sendable {
+        public let id: String
+        public let url: String
+        public let localUrl: String
+        public let qrPng: String
+        public let hasLan: Bool
+    }
+
+    public struct TransferPollResult: Sendable {
+        public let status: String
+        public let kind: String
+        public let received: Bool
+        public let error: String
+        public let health: ServerFeatures?
+        public let vips: [VIPStatus]?
+    }
+
+    public func transferExport(kind: String) async throws -> TransferExportResult {
+        if kind == "user" { store.flush() }
+        let d = try await invoke("transfer_export", ["kind": kind, "lang": MuzikoL10n.langCode])
+        return TransferExportResult(
+            kind: d["kind"] as? String ?? kind,
+            json: d["json"] as? String ?? "{}",
+            tianshu: d["tianshu"] as? String ?? "",
+            filename: d["filename"] as? String ?? "muziko.json",
+            empty: d["empty"] as? Bool ?? false
+        )
+    }
+
+    private func parseTransferImport(_ d: [String: Any], fallbackKind: String = "") -> TransferImportResult {
+        let resolvedKind = d["kind"] as? String ?? fallbackKind
+        if resolvedKind == "user" { store.reloadFromCore() }
+        let h = (d["health"] as? [String: Any]).map { parseFeatures(["health": $0]) }
+        let vips: [VIPStatus]? = (d["vips"] != nil) ? parseVips(d) : nil
+        return TransferImportResult(kind: resolvedKind, health: h, vips: vips)
+    }
+
+    public func transferImport(kind: String, text: String) async throws -> TransferImportResult {
+        parseTransferImport(try await invoke("transfer_import", ["kind": kind, "text": text, "lang": MuzikoL10n.langCode]), fallbackKind: kind)
+    }
+
+    public func transferStart(kind: String) async throws -> TransferStartResult {
+        if kind == "user" { store.flush() }
+        let d = try await invoke("transfer_start", ["kind": kind, "lang": MuzikoL10n.langCode])
+        return TransferStartResult(
+            id: d["id"] as? String ?? "",
+            url: d["url"] as? String ?? "",
+            localUrl: d["localUrl"] as? String ?? "",
+            qrPng: d["qrPng"] as? String ?? "",
+            hasLan: d["hasLan"] as? Bool ?? false
+        )
+    }
+
+    public func transferPoll(id: String) async throws -> TransferPollResult {
+        let d = try await invoke("transfer_poll", ["id": id])
+        let received = d["received"] as? Bool ?? false
+        let imp = received ? parseTransferImport(d) : nil
+        return TransferPollResult(
+            status: d["status"] as? String ?? "expired",
+            kind: imp?.kind ?? (d["kind"] as? String ?? ""),
+            received: received,
+            error: d["error"] as? String ?? "",
+            health: imp?.health,
+            vips: imp?.vips
+        )
     }
 
     // MARK: - 会员
@@ -527,6 +646,31 @@ public actor MuzikoClient {
         return VIPQRPoll(status: status, message: msg, vips: vips)
     }
 
+    public struct SourceRow: Identifiable, Sendable {
+        public let id: String
+        public let label: String
+        public var on: Bool
+    }
+
+    public struct SourcesResult: Sendable {
+        public let rows: [SourceRow]
+        public let json: String
+        public let tianshu: String
+        public let health: ServerFeatures?
+    }
+
+    public func manageSources(off: String? = nil, raw: String = "") async throws -> SourcesResult {
+        var args: [String: Any] = ["lang": MuzikoL10n.langCode]
+        if let off { args["off"] = off }
+        if !raw.isEmpty { args["raw"] = raw }
+        let d = try await invoke("sources", args)
+        let rows = (d["rows"] as? [[String: Any]] ?? []).map {
+            SourceRow(id: $0["id"] as? String ?? "", label: $0["label"] as? String ?? "", on: $0["on"] as? Bool ?? false)
+        }
+        let h = (d["health"] as? [String: Any]).map { parseFeatures(["health": $0]) }
+        return SourcesResult(rows: rows, json: d["json"] as? String ?? "{}", tianshu: d["tianshu"] as? String ?? "", health: h)
+    }
+
 
 
     // MARK: - 映射与存储
@@ -536,9 +680,10 @@ public actor MuzikoClient {
         let source = d["source"] as? String ?? ""
         let rid = d["rid"] as? String ?? ""
         guard !title.isEmpty, !rid.isEmpty else { return nil }
+        let kind = (d["kind"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "online"
         return TrackItem(
             key: (d["key"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (source + ":" + rid),
-            kind: "online",
+            kind: kind,
             title: title,
             artist: d["artist"] as? String ?? "",
             album: d["album"] as? String ?? "",
@@ -570,6 +715,7 @@ public actor MuzikoClient {
     }
 
     private func localTrack(_ d: [String: Any], root: String) -> TrackItem? {
+        if (d["kind"] as? String) == "playlist" { return onlineTrack(d) }
         guard let title = d["title"] as? String, let file = d["file"] as? String, !file.isEmpty else { return nil }
         let dir = (file as NSString).deletingLastPathComponent
         let hasCover = d["hasCover"] as? Bool ?? false

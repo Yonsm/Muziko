@@ -24,26 +24,36 @@ struct WebStyleTrackRow: View {
     let track: TrackItem
     let badgeText: String
     let onPlay: () -> Void
+    var onCoverPlay: (() -> Void)? = nil
     var onRemoveFromPlaylist: (() -> Void)? = nil
-    let onAddToPlaylist: () -> Void
-    let onShowTrackInfo: () -> Void
+    var onDeleteLocal: (() -> Void)? = nil
+    var onAddToPlaylist: () -> Void = {}
+    var onShowTrackInfo: () -> Void = {}
+    var customMenu: (() -> [MuzikoContextItem])? = nil
     var isCompact: Bool = false
 
     @State private var isHovered: Bool = false
 
-    private var isActive: Bool { player.currentTrack?.key == track.key }
-    private var resumeSeconds: TimeInterval {
-        state.progressMap[track.key] ?? 0
+    private var isPl: Bool { track.kind == "playlist" }
+    private var isFeed: Bool { track.kind == "podcast_feed" }
+    private var isColl: Bool { isPl || isFeed }
+    private var plKey: String { "\(track.source):\(track.rid)" }
+    private var isActive: Bool {
+        if isFeed { return player.currentTrack?.kind == "podcast" && !track.url.isEmpty && player.currentTrack?.feedUrl == track.url }
+        return isPl ? (!plKey.isEmpty && state.activePlaylistQueueKey == plKey && !player.queue.isEmpty) : (player.currentTrack?.key == track.key)
     }
+    private var isLoadingColl: Bool { (isPl && state.loadingPlaylistKey == plKey) || (isFeed && !track.url.isEmpty && state.loadingPodcastURL == track.url) }
+    private var resumeSeconds: TimeInterval { isColl ? 0 : (state.progressMap[track.key] ?? 0) }
 
     var body: some View {
-        let actionSide: CGFloat = isCompact ? 30 : 34
+        let actionSide: CGFloat = 36
         HStack(spacing: isCompact ? 10 : 12) {
             Button {
                 muzikoHaptic(.light)
-                if isActive { player.togglePlayPause() } else { state.playInsertNext(track) }
+                if let onCoverPlay { onCoverPlay() } else if isActive { player.togglePlayPause() } else { state.playInsertNext(track) }
             } label: {
                 ZStack {
+                    pal.artBg
                     if !track.pic.isEmpty, let url = URL(string: track.pic) {
                         CoverImage(url: url) { phase in
                             if case .success(let img) = phase {
@@ -56,7 +66,10 @@ struct WebStyleTrackRow: View {
                         artNumberFallback
                     }
 
-                    if isActive || isHovered {
+                    if isLoadingColl {
+                        Color.black.opacity(0.44)
+                        ProgressView().controlSize(.small).tint(.white)
+                    } else if isActive || isHovered {
                         let icon = isHovered
                             ? (isActive && player.isPlayingOrLoading ? "pause.fill" : "play.fill")
                             : (player.isPlayingOrLoading ? "waveform" : "pause.fill")
@@ -72,6 +85,28 @@ struct WebStyleTrackRow: View {
                     RoundedRectangle(cornerRadius: 13, style: .continuous)
                         .stroke(isActive ? pal.accent : pal.line, lineWidth: isActive ? 1.25 : 0.75)
                 )
+                .background(alignment: .top) {
+                    if isColl {
+                        ZStack(alignment: .top) {
+                            ZStack { rowBaseFill; pal.text2.opacity(0.20) }
+                                .frame(width: 34, height: 14)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .offset(y: -7.5)
+                            rowBaseFill
+                                .frame(width: 34, height: 14)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .offset(y: -5.5)
+                            ZStack { rowBaseFill; pal.text2.opacity(0.36) }
+                                .frame(width: 42, height: 16)
+                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                .offset(y: -4.2)
+                            rowBaseFill
+                                .frame(width: 42, height: 16)
+                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                .offset(y: -1.8)
+                        }
+                    }
+                }
             }
             .buttonStyle(.muzikoIcon)
             .help(isActive && player.isPlayingOrLoading ? tr("暂停", "Pause") : (isActive ? tr("播放", "Play") : tr("插播播放", "Play Next Now")))
@@ -120,15 +155,7 @@ struct WebStyleTrackRow: View {
                     .background(pal.cardHover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
-            HStack(spacing: isCompact ? 2 : 4) {
-                MuzikoIconBtn("plus", pal: pal, size: actionSide, iconSize: 13.5, weight: .semibold, tint: pal.text3, action: enqueueNext)
-                    .help(tr("下一首播放", "Play next"))
-
-                if let onRemoveFromPlaylist {
-                    MuzikoIconBtn("xmark", pal: pal, size: actionSide, iconSize: 12, weight: .semibold, tint: pal.text3, action: onRemoveFromPlaylist)
-                        .help(tr("移出歌单", "Remove from playlist"))
-                }
-            }
+            MuzikoRowMoreButton(pal: pal, size: actionSide, rowHovered: isHovered) { rowMenuItems() }
         }
         .padding(.horizontal, isCompact ? 8 : 12)
         .padding(.vertical, 10)
@@ -139,44 +166,52 @@ struct WebStyleTrackRow: View {
         .contentShape(Rectangle())
         .onTapGesture {
             dismissMuzikoKeyboard()
+            if isColl { onPlay(); return }
             if isActive {
-                if player.isPlayingOrLoading {
-                    state.openNowPlaying()
-                } else {
-                    player.togglePlayPause()
-                }
+                if player.isPlayingOrLoading { state.openNowPlaying() } else { player.togglePlayPause() }
             } else {
                 onPlay()
             }
         }
         .onHover { hovering in isHovered = hovering }
-        .muzikoContextMenu(accent: pal.accent) {
-            trackContextMenuItems(
-                state: state,
-                track: track,
-                onPlay: onPlay,
-                onPlayNext: enqueueNext,
-                onShowAddToPlaylist: onAddToPlaylist,
-                onShowTrackInfo: onShowTrackInfo,
-                destructiveTitle: onRemoveFromPlaylist != nil ? tr("移出歌单", "Remove It") : nil,
-                onDestructive: onRemoveFromPlaylist
-            )
-        }
+        .muzikoContextMenu(accent: pal.accent) { rowMenuItems() }
+    }
+
+    @MainActor
+    private func rowMenuItems() -> [MuzikoContextItem] {
+        if let customMenu { return customMenu() }
+        return trackContextMenuItems(
+            state: state,
+            track: track,
+            onPlay: onPlay,
+            onPlayNext: enqueueNext,
+            onShowAddToPlaylist: onAddToPlaylist,
+            onShowTrackInfo: onShowTrackInfo,
+            destructiveTitle: onRemoveFromPlaylist != nil ? tr("移出歌单", "Remove It") : (onDeleteLocal != nil ? tr("从曲库删除", "Delete from Library") : nil),
+            onDestructive: onRemoveFromPlaylist ?? onDeleteLocal
+        )
     }
 
     private func enqueueNext() {
         muzikoHaptic(.light)
-        switch player.enqueueNext(track) {
-        case .queuedEmpty: state.showToast(tr("已加入队列：\(track.title)", "Queued: \(track.title)"))
-        case .queuedNext: state.showToast(tr("下一首播放：\(track.title)", "Playing next: \(track.title)"))
-        case .alreadyPlaying: state.showToast(tr("当前正在播放：\(track.title)", "Already playing: \(track.title)"))
+        state.enqueueNext(track)
+    }
+
+    @ViewBuilder
+    private var rowBaseFill: some View {
+        if isActive {
+            ZStack { pal.card; pal.accentSoft }
+        } else if isHovered {
+            pal.cardHover
+        } else {
+            pal.card
         }
     }
 
     private var artNumberFallback: some View {
         ZStack {
             pal.artBg
-            MuzikoSymbolView(track.placeholderSymbol, size: 17, weight: .medium)
+            MuzikoSymbolView(isFeed ? "mic" : track.placeholderSymbol, size: 17, weight: .medium)
                 .foregroundStyle(pal.text3)
         }
     }
@@ -264,7 +299,7 @@ struct ShellSearchFieldView: View {
                 .padding(.trailing, 8)
             }
         }
-        .frame(height: 44)
+        .frame(height: muzikoSearchH)
         .background(pal.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
         .shadow(color: pal.shadowColor, radius: 8, y: 2)
@@ -820,7 +855,6 @@ struct MuzikoContextItem: Identifiable {
     var symbol: String? = nil
     var isDivider: Bool = false
     var isDestructive: Bool = false
-    var children: [MuzikoContextItem] = []
     var action: () -> Void = {}
     static func divider() -> MuzikoContextItem { MuzikoContextItem(title: "", isDivider: true) }
 }
@@ -878,7 +912,8 @@ private func macMenuSymbolAttachment(_ sym: String, boxW: CGFloat = 16, font: NS
 }
 
 @MainActor
-private func buildMacNSMenu(_ items: [MuzikoContextItem]) -> NSMenu {
+private func buildMacNSMenu(_ items: [MuzikoContextItem]) -> NSMenu? {
+    guard !items.isEmpty else { return nil }
     let menu = NSMenu()
     menu.showsStateColumn = false
     let font = NSFont.menuFont(ofSize: 0)
@@ -887,7 +922,7 @@ private func buildMacNSMenu(_ items: [MuzikoContextItem]) -> NSMenu {
             menu.addItem(.separator())
         } else {
             let box = MacMenuActionBox(it.action)
-            let mi = NSMenuItem(title: it.title, action: it.children.isEmpty ? #selector(MacMenuActionBox.fire) : nil, keyEquivalent: "")
+            let mi = NSMenuItem(title: it.title, action: #selector(MacMenuActionBox.fire), keyEquivalent: "")
             mi.target = box
             let color: NSColor? = it.isDestructive ? .systemRed : nil
             let ms = NSMutableAttributedString()
@@ -902,9 +937,6 @@ private func buildMacNSMenu(_ items: [MuzikoContextItem]) -> NSMenu {
                 ms.addAttributes(attrs, range: NSRange(location: 0, length: ms.length))
                 mi.attributedTitle = ms
             }
-            if !it.children.isEmpty {
-                mi.submenu = buildMacNSMenu(it.children)
-            }
             mi.representedObject = box
             menu.addItem(mi)
         }
@@ -913,9 +945,9 @@ private func buildMacNSMenu(_ items: [MuzikoContextItem]) -> NSMenu {
 }
 
 private struct MacContextMenuOverlay: NSViewRepresentable {
-    let build: @MainActor () -> NSMenu
+    let build: @MainActor () -> NSMenu?
     final class HostView: NSView {
-        var build: (@MainActor () -> NSMenu)?
+        var build: (@MainActor () -> NSMenu?)?
         override func hitTest(_ point: NSPoint) -> NSView? {
             guard let ev = NSApp.currentEvent else { return nil }
             let isContext = ev.type == .rightMouseDown || (ev.type == .leftMouseDown && ev.modifierFlags.contains(.control))
@@ -1179,17 +1211,12 @@ private struct ShellDropdownOverlayView: View {
     }
 }
 
-#if !os(macOS)
 struct MuzikoContextMenuBody: View {
     let items: [MuzikoContextItem]
     var body: some View {
         ForEach(items) { it in
             if it.isDivider {
                 Divider()
-            } else if !it.children.isEmpty {
-                Menu { MuzikoContextMenuBody(items: it.children) } label: {
-                    if let sym = it.symbol { Label(it.title, systemImage: sym) } else { Text(it.title) }
-                }
             } else {
                 Button(role: it.isDestructive ? .destructive : nil, action: it.action) {
                     if let sym = it.symbol { Label(it.title, systemImage: sym) } else { Text(it.title) }
@@ -1198,7 +1225,91 @@ struct MuzikoContextMenuBody: View {
         }
     }
 }
+
+#if os(macOS)
+@MainActor
+private func popUpMacMenuRightAligned(_ items: [MuzikoContextItem], from anchor: NSView?) {
+    guard let anchor, let menu = buildMacNSMenu(items) else { return }
+    menu.update()
+    let x = anchor.bounds.maxX - (menu.size.width > 1 ? menu.size.width : 140)
+    let y = anchor.isFlipped ? (anchor.bounds.maxY + 4) : (anchor.bounds.minY - 4)
+    menu.popUp(positioning: nil, at: NSPoint(x: x, y: y), in: anchor)
+}
 #endif
+
+/// 顶栏与队列通用的三横（☰）圆钮弹出菜单，与左上角返回按钮视觉完全一致
+struct MuzikoMenuButton: View {
+    let pal: WebPalette
+    let help: String
+    let items: @MainActor () -> [MuzikoContextItem]
+    #if os(macOS)
+    @State private var anchorRef = WeakAnchorRef()
+    #endif
+
+    init(pal: WebPalette, help: String = tr("菜单", "Menu"), items: @escaping @MainActor () -> [MuzikoContextItem]) {
+        self.pal = pal; self.help = help; self.items = items
+    }
+
+    var body: some View {
+        #if os(macOS)
+        MuzikoIconBtn("line.3.horizontal", pal: pal, size: muzikoNavSide, iconSize: muzikoNavIcon, weight: .semibold, tint: pal.text2, bg: pal.subtleCircle) {
+            popUpMacMenuRightAligned(items(), from: anchorRef.view)
+        }
+        .background(ShellDropdownAnchor(ref: anchorRef))
+        .help(help)
+        #else
+        Menu {
+            MuzikoContextMenuBody(items: items())
+        } label: {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: muzikoNavIcon, weight: .semibold))
+                .foregroundStyle(pal.text2)
+                .frame(width: muzikoNavSide, height: muzikoNavSide)
+                .background(pal.subtleCircle, in: Circle())
+                .contentShape(Circle())
+        }
+        .tint(pal.text2)
+        .fixedSize()
+        #endif
+    }
+}
+
+/// 列表内容行尾通用更多（…）圆钮，与行右键/长按共用同一份菜单
+struct MuzikoRowMoreButton: View {
+    let pal: WebPalette
+    var size: CGFloat = 36
+    var rowHovered: Bool = false
+    let items: @MainActor () -> [MuzikoContextItem]
+    #if os(macOS)
+    @State private var anchorRef = WeakAnchorRef()
+    @State private var btnHovered = false
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        MuzikoIconBtn("ellipsis", pal: pal, size: size, iconSize: 16, weight: .medium, tint: pal.text3, bg: .clear) {
+            popUpMacMenuRightAligned(items(), from: anchorRef.view)
+        }
+        .opacity((rowHovered || btnHovered) ? 1.0 : 0.45)
+        .onHover { btnHovered = $0 }
+        .background(ShellDropdownAnchor(ref: anchorRef))
+        .help(tr("更多操作", "More"))
+        #else
+        Menu {
+            MuzikoContextMenuBody(items: items())
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(pal.text3)
+                .opacity(0.75)
+                .frame(width: size, height: size)
+                .contentShape(Circle())
+        }
+        .tint(pal.text3)
+        .fixedSize()
+        #endif
+    }
+}
 
 extension View {
 

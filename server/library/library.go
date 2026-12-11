@@ -546,13 +546,6 @@ func (s *Library) Scanned() bool {
 	return s.scanned
 }
 
-// LastError 返回最近一次扫描错误（成功时为 nil）。
-func (s *Library) LastError() error {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.lastErr
-}
-
 // Tracks 返回当前曲目列表的浅拷贝快照。
 func (s *Library) Tracks() []Track {
 	s.mu.RLock()
@@ -609,16 +602,20 @@ func (s *Library) PageStatus(offset, limit int, match func(Track) bool, withDirs
 func directoryIndex(tracks []Track) func() ([]string, map[string]int) {
 	return sync.OnceValues(func() ([]string, map[string]int) {
 		counts := make(map[string]int)
+		var dirs []string
 		for _, t := range tracks {
-			for dir := path.Dir(t.File); dir != "."; dir = path.Dir(dir) {
+			d := path.Dir(t.File)
+			if d == "." {
+				counts["."]++
+			}
+			for dir := d; dir != "."; dir = path.Dir(dir) {
+				if counts[dir] == 0 {
+					dirs = append(dirs, dir)
+				}
 				counts[dir]++
 			}
 		}
-		dirs := make([]string, 0, len(counts))
-		for dir := range counts {
-			dirs = append(dirs, dir)
-		}
-		slices.Sort(dirs)
+		counts[""] = len(tracks)
 		return dirs, counts
 	})
 }

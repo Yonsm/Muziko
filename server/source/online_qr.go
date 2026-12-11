@@ -225,10 +225,12 @@ func (r *OnlineRegistry) PollQRLogin(ctx context.Context, platform, sessionID st
 	case matchAnyValue(statusVal, poll.OK):
 		dropSession()
 		saveQRVars(sess.vars, poll.Save, data)
+		var afterErr error
 		for _, step := range poll.After {
 			sh := mergeHeaders(sess.vars, p.rootHeaders, p.src.Headers, step.Headers)
 			sd, _, sErr := qrDoRequest(ctx, sess, step.Method, step.URL, step.Query, step.Body, sh, step.Raw, step.Sign)
 			if sErr != nil {
+				afterErr = sErr
 				break
 			}
 			saveQRVars(sess.vars, step.Save, sd)
@@ -250,7 +252,11 @@ func (r *OnlineRegistry) PollQRLogin(ctx context.Context, platform, sessionID st
 		}
 		cookie := collectSessionCookie(p, sess, strings.Join(extra, "; "))
 		if cookie == "" {
-			return nil, errors.New("已确认登录但未获取到有效凭据，请切换其他登录方式")
+			reason := "已确认登录但未获取到有效凭据，请切换其他登录方式"
+			if afterErr != nil {
+				reason = fmt.Sprintf("登录后换取凭据失败（%v），请切换其他登录方式", afterErr)
+			}
+			return &QRPollResult{Status: "failed", Message: reason}, nil
 		}
 		return &QRPollResult{Status: "ok", Message: msg, Cookie: cookie}, nil
 	case matchAnyValue(statusVal, poll.Failed):
@@ -297,7 +303,11 @@ func collectSessionCookie(p *OnlineProvider, sess *qrSession, bodyCookie string)
 	if bodyCookie = strings.TrimSpace(bodyCookie); bodyCookie != "" {
 		parts = append(parts, bodyCookie)
 	}
-	return NormalizeCookieKeys(p.CookieKeys(), strings.Join(parts, "; "))
+	norm := NormalizeCookieKeys(p.CookieKeys(), strings.Join(parts, "; "))
+	if !HasRequiredCookieKeys(p.CookieNeed(), norm) {
+		return ""
+	}
+	return norm
 }
 
 func saveQRVars(vars map[string]any, rules map[string]string, data any) {
@@ -310,18 +320,26 @@ func saveQRVars(vars map[string]any, rules map[string]string, data any) {
 
 // paramSign 按参数名升序拼成 k=v 串后取 MD5(salt+串+salt)，即酷狗 Web 接口的 signature 规则。
 func paramSign(q url.Values, salt string) string {
+	return paramSignBody(q, nil, salt)
+}
+
+// paramSignBody 按参数名升序拼成 k=v 串并附加请求体后取 MD5(salt+串+body+salt)。
+func paramSignBody(q url.Values, body []byte, salt string) string {
 	keys := make([]string, 0, len(q))
 	for k := range q {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	var b strings.Builder
-	b.Grow(len(salt)*2 + len(keys)*24)
+	b.Grow(len(salt)*2 + len(keys)*24 + len(body))
 	b.WriteString(salt)
 	for _, k := range keys {
 		b.WriteString(k)
 		b.WriteByte('=')
 		b.WriteString(q.Get(k))
+	}
+	if len(body) > 0 {
+		b.Write(body)
 	}
 	b.WriteString(salt)
 	sum := md5.Sum([]byte(b.String()))
@@ -330,7 +348,11 @@ func paramSign(q url.Values, salt string) string {
 
 func qrDoRequest(ctx context.Context, sess *qrSession, method, rawURL string, query map[string]string, bodyTmpl any, headers http.Header, noRedirect bool, sign *SignSpec) (any, []byte, error) {
 	if method == "" {
-		method = http.MethodGet
+		if bodyTmpl != nil {
+			method = http.MethodPost
+		} else {
+			method = http.MethodGet
+		}
 	}
 	u, err := url.Parse(ExpandTemplate(rawURL, sess.vars, nil))
 	if err != nil {
@@ -365,6 +387,9 @@ func qrDoRequest(ctx context.Context, sess *qrSession, method, rawURL string, qu
 		switch v := ExpandBody(bodyTmpl, sess.vars).(type) {
 		case string:
 			bodyReader = strings.NewReader(v)
+			if headers.Get("Content-Type") == "" {
+				headers.Set("Content-Type", "application/x-www-form-urlencoded")
+			}
 		default:
 			if b, err := json.Marshal(v); err == nil {
 				bodyReader = strings.NewReader(string(b))

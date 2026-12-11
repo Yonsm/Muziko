@@ -79,7 +79,7 @@ func SaveRemoteConfig(path string, cfg RemoteConfig) {
 
 // InjectRemoteHealth 在 health 响应的 health 对象中附带当前远程连接状态，供四端统一读取。
 func InjectRemoteHealth(data []byte, cfg RemoteConfig) []byte {
-	if cfg.BaseURL == "" {
+	if cfg.BaseURL == "" || !bytes.Contains(data, []byte(`"health":`)) {
 		return data
 	}
 	var root map[string]any
@@ -87,6 +87,11 @@ func InjectRemoteHealth(data []byte, cfg RemoteConfig) []byte {
 		return data
 	}
 	h, ok := root["health"].(map[string]any)
+	if !ok {
+		if tr, ok2 := root["transfer"].(map[string]any); ok2 {
+			h, ok = tr["health"].(map[string]any)
+		}
+	}
 	if !ok {
 		return data
 	}
@@ -206,8 +211,11 @@ func InvokeRemote(ctx context.Context, cfg RemoteConfig, cli *http.Client, op st
 }
 
 // ReadRemoteLibraryPic 从远程 Muziko Server 拉取曲库内嵌封面字节。
-func ReadRemoteLibraryPic(cfg RemoteConfig, cli *http.Client, relFile string) []byte {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+func ReadRemoteLibraryPic(parent context.Context, cfg RemoteConfig, cli *http.Client, relFile string) []byte {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
 	code, img, err := doRemoteRequest(ctx, cfg, cli, http.MethodGet, "/pic?file="+url.QueryEscape(relFile), nil, 8<<20)
 	if err != nil || code != http.StatusOK || len(img) == 0 {

@@ -88,7 +88,7 @@ func (r *radioRunner) fetchGroups(ctx context.Context, vars map[string]any) []Fe
 	}
 	r.mu.RLock()
 	if len(r.groups) > 0 && time.Now().Before(r.groupsExp) {
-		out := append([]FeedBoard(nil), r.groups...)
+		out := slices.Clone(r.groups)
 		r.mu.RUnlock()
 		return out
 	}
@@ -117,7 +117,7 @@ func (r *radioRunner) fetchGroups(ctx context.Context, vars map[string]any) []Fe
 	}
 	if len(out) > 0 {
 		r.mu.Lock()
-		r.groups = out
+		r.groups = slices.Clone(out)
 		r.groupsExp = time.Now().Add(12 * time.Hour)
 		r.mu.Unlock()
 	}
@@ -130,7 +130,7 @@ func (r *radioRunner) fetchCountries(ctx context.Context, vars map[string]any) [
 	}
 	r.mu.RLock()
 	if len(r.countries) > 0 && time.Now().Before(r.countriesExp) {
-		out := append([]Country(nil), r.countries...)
+		out := slices.Clone(r.countries)
 		r.mu.RUnlock()
 		return out
 	}
@@ -157,7 +157,7 @@ func (r *radioRunner) fetchCountries(ctx context.Context, vars map[string]any) [
 	}
 	if len(out) > 0 {
 		r.mu.Lock()
-		r.countries = out
+		r.countries = slices.Clone(out)
 		r.countriesExp = time.Now().Add(24 * time.Hour)
 		r.mu.Unlock()
 	}
@@ -232,7 +232,7 @@ func (r *radioRunner) boards(svc *RadioService, ctx context.Context, country, ta
 func (r *radioRunner) fetchAllGrouped(ctx context.Context, op *FeedOpSpec, vars map[string]any) ([]Station, error) {
 	r.mu.RLock()
 	if len(r.allStations) > 0 && time.Now().Before(r.allExp) {
-		out := append([]Station(nil), r.allStations...)
+		out := slices.Clone(r.allStations)
 		r.mu.RUnlock()
 		return out, nil
 	}
@@ -246,7 +246,7 @@ func (r *radioRunner) fetchAllGrouped(ctx context.Context, op *FeedOpSpec, vars 
 	out := r.mapStations(data, op, vars, 0)
 	if len(out) > 0 {
 		r.mu.Lock()
-		r.allStations = out
+		r.allStations = slices.Clone(out)
 		r.allExp = time.Now().Add(time.Hour)
 		r.mu.Unlock()
 	}

@@ -116,6 +116,12 @@ func (s *Handler) registerRoutes() {
 	}
 	s.mux.HandleFunc("GET /rpc/{op}", s.handleRPC)
 	s.mux.HandleFunc("POST /rpc/{op}", s.handleRPC)
+	s.mux.HandleFunc("GET /t/{token}", func(w http.ResponseWriter, r *http.Request) {
+		s.svc.ServeTransferHTTP(w, r, r.PathValue("token"))
+	})
+	s.mux.HandleFunc("POST /t/{token}", func(w http.ResponseWriter, r *http.Request) {
+		s.svc.ServeTransferHTTP(w, r, r.PathValue("token"))
+	})
 	if s.svc.Library != nil {
 		s.mux.HandleFunc("GET /pic", s.handlePic)
 		s.mux.HandleFunc("GET /lib/", s.handleLib)
@@ -161,7 +167,7 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 	var raw []byte
 	if r.Method == http.MethodPost {
 		var limit int64 = 1 << 20
-		if op == "userdata_put" {
+		if op == "userdata_put" || op == "transfer_import" || op == "transfer_export" {
 			limit = 8 << 20
 		}
 		var err error
@@ -171,13 +177,15 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	baseURL := requestBaseURL(r)
+	origin := requestOrigin(r)
+	baseURL := origin
+	if tok := authToken(r); tok != "" {
+		baseURL += "/" + url.PathEscape(tok)
+	}
 	opts := service.InvokeOptions{
 		StartedAt:      s.startedAt,
-		BaseURL:        baseURL,
+		TransferOrigin: origin,
 		DataFile:       s.userDataFile(r),
-		TLS:            r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
-		TokenProtected: len(s.tokens()) > 0,
 		ReadOnly:       !isAdmin(r),
 		RemoteMedia: func(relSlash string) service.PlayResult {
 			return service.PlayResult{URL: baseURL + "/lib/" + escapePathSegments(relSlash)}
@@ -231,7 +239,7 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, status, err.Error())
 		return
 	}
-	if op == "userdata_get" {
+	if op == "userdata_get" || op == "vip" || op == "transfer_export" || op == "transfer_start" || op == "transfer_poll" {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	writeRawJSON(w, http.StatusOK, out)
@@ -242,7 +250,7 @@ func (s *Handler) logRequest(r *http.Request, status int, dur time.Duration) {
 		time.Now().Format("01-02 15:04:05"), status, r.Method, r.URL.Path, dur.Milliseconds())
 }
 
-func requestBaseURL(r *http.Request) string {
+func requestOrigin(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
@@ -254,7 +262,11 @@ func requestBaseURL(r *http.Request) string {
 	if host == "" {
 		host = "127.0.0.1:8100"
 	}
-	base := scheme + "://" + host
+	return scheme + "://" + host
+}
+
+func requestBaseURL(r *http.Request) string {
+	base := requestOrigin(r)
 	if tok := authToken(r); tok != "" {
 		base += "/" + url.PathEscape(tok)
 	}
