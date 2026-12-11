@@ -489,7 +489,7 @@ private fun PlayerActivity.renderLibraryTabImpl() {
     hasSearchLeftCapsule = false
     searchLeftSlot.removeAllViews()
     searchLeftSlot.visibility = View.GONE
-    searchEt.hint = tr("歌曲、歌手或音源", "Song, artist, or source")
+    searchEt.hint = tr("歌曲、歌手或天书", "Song, artist, or Tianshu")
     val allTotal = localDirCounts[""] ?: if (localTotal > 0) localTotal else localTracks.size
     chipsContainer.removeAllViews()
     if (localDirs.isNotEmpty()) {
