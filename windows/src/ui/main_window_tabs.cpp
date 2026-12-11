@@ -631,7 +631,7 @@ void MainWindow::open_collection_item(const TrackItem& item, bool open_queue) {
   std::string src = item.source, id = item.rid, fallback_title = item.title, sort = user_store_.sort;
   run_bg_task([this, src, id, pl_key, fallback_title, open_queue, sort]() -> std::function<void()> {
     MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
-    bool ok = cli.fetch_online_playlist_detail(src, id, "", 100, 0, pl, tracks, err);
+    bool ok = cli.fetch_online_playlist_detail(src, id, "", 500, 0, pl, tracks, err);
     std::string q_title = !fallback_title.empty() ? fallback_title : pl.title;
     return [this, ok, pl_key, q_title, tracks = std::move(tracks), err, open_queue, sort]() mutable {
       if (!ok || tracks.empty()) { show_toast(err.empty() ? "该歌单暂无曲目" : err, !err.empty()); return; }

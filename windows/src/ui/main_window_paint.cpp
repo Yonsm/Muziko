@@ -936,7 +936,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
         std::string src = t.source, id = t.rid;
         run_bg_task([this, src, id, dl_dir]() -> std::function<void()> {
           MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
-          bool ok = cli.fetch_online_playlist_detail(src, id, "", 200, 0, pl, tracks, err);
+          bool ok = cli.fetch_online_playlist_detail(src, id, "", 500, 0, pl, tracks, err);
           return [this, ok, tracks = std::move(tracks), err, dl_dir]() mutable {
             if (!ok || tracks.empty()) show_toast(err.empty() ? "该歌单暂无曲目" : err, !err.empty());
             else start_batch_download(tracks, dl_dir);
@@ -959,7 +959,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
       show_toast("正在存为歌单…");
       run_bg_task([this, src, id, fb]() -> std::function<void()> {
         MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
-        bool ok = cli.fetch_online_playlist_detail(src, id, "", 100, 0, pl, tracks, err);
+        bool ok = cli.fetch_online_playlist_detail(src, id, "", 500, 0, pl, tracks, err);
         std::string name = !fb.empty() ? fb : (!pl.title.empty() ? pl.title : "自建歌单");
         return [this, ok, name, tracks = std::move(tracks), err]() mutable {
           if (!ok || tracks.empty()) { show_toast(err.empty() ? "该歌单暂无曲目" : err, !err.empty()); return; }

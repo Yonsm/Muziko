@@ -315,7 +315,7 @@ void MainWindow::open_search_dialog() {
     show_toast("正在解析歌单链接…");
     run_bg_task([this, out]() -> std::function<void()> {
       MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
-      bool ok = cli.fetch_online_playlist_detail("", "", out, 100, 0, pl, tracks, err);
+      bool ok = cli.fetch_online_playlist_detail("", "", out, 500, 0, pl, tracks, err);
       return [this, ok, pl, tracks = std::move(tracks), err]() mutable {
         if (!ok || tracks.empty()) { show_toast(err.empty() ? "未解析到可播放曲目" : err, true); return; }
         player_.play_list(tracks, 0);
