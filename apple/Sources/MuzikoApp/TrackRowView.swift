@@ -49,19 +49,19 @@ public struct TrackRowView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.subheadline.weight(isActive ? .medium : .regular))
                     .foregroundStyle(isActive ? pal.accent : pal.text)
                     .lineLimit(1)
 
                 HStack(spacing: 5) {
                     Text(track.subtitle)
-                        .font(.system(size: 12.5))
+                        .font(.caption)
                         .foregroundStyle(pal.text2)
                         .lineLimit(1)
 
                     if resumeSeconds > 5 {
                         Text(tr("· 续播 \(AppState.formatTime(resumeSeconds))", "· Resume \(AppState.formatTime(resumeSeconds))"))
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.caption2.weight(.medium))
                             .foregroundStyle(pal.accent)
                             .lineLimit(1)
                     }
@@ -72,7 +72,7 @@ public struct TrackRowView: View {
             if !track.vipTag.isEmpty {
                 let playable = state.isVIPPlayable(for: track)
                 Text(track.vipTag)
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.caption2.weight(.bold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
@@ -84,7 +84,7 @@ public struct TrackRowView: View {
 
             if !badgeText.isEmpty {
                 Text(badgeText)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(pal.text2)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2.5)

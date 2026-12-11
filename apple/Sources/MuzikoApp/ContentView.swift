@@ -1041,7 +1041,7 @@ private struct PodcastView: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(feed.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline)
                     .foregroundStyle(pal.text)
                     .lineLimit(1)
                 Text(feed.category.isEmpty ? tr("播客", "Podcast") : feed.category)
@@ -1379,7 +1379,7 @@ private struct RadioView: View {
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(station.title)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.subheadline.weight(active ? .medium : .regular))
                             .foregroundStyle(active ? pal.accent : pal.text)
                             .lineLimit(1)
                         Text(station.subtitle)

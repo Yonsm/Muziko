@@ -113,7 +113,7 @@ struct WebStyleTrackRow: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 15, weight: isActive ? .medium : .regular))
                     .foregroundStyle(isActive ? pal.accent : pal.text)
                     .lineLimit(1)
 

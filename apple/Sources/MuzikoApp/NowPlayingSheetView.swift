@@ -719,6 +719,15 @@ public struct NowPlayingSheetView: View {
     private func queueRow(item: TrackItem, idx: Int, isNarrow: Bool, isPlayed: Bool, proxy: ScrollViewProxy, viewportH: CGFloat) -> some View {
         let active = (idx == player.currentIndex)
         let badge = item.sourceLabel
+        #if os(tvOS)
+        let titleFont: Font = .subheadline.weight(active ? .medium : .regular)
+        let subFont: Font = .caption
+        let badgeFont: Font = .caption2.weight(.semibold)
+        #else
+        let titleFont: Font = .system(size: 15, weight: active ? .medium : .regular)
+        let subFont: Font = .system(size: 12.5)
+        let badgeFont: Font = .system(size: 11.5, weight: .semibold)
+        #endif
         let btnSide: CGFloat = isNarrow ? 30 : 34
         let isDragging = (draggingQueueIndex == idx)
         let dropEdge: Alignment? = dragTargetIndex == idx ? draggingQueueIndex.flatMap { $0 > idx ? .top : ($0 < idx ? .bottom : nil) } : nil
@@ -815,11 +824,11 @@ public struct NowPlayingSheetView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title)
-                            .font(.system(size: 15, weight: .medium))
+                            .font(titleFont)
                             .foregroundStyle(active ? pal.accent : pal.text)
                             .lineLimit(1)
                         Text(item.kind == "podcast" ? ([item.artist, item.duration, isPlayed ? tr("已听", "Played") : ""].filter { !$0.isEmpty }.joined(separator: " · ")) : (item.artist.isEmpty ? (item.kind == "radio" ? tr("网络电台", "Radio") : tr("曲库", "Lib")) : item.artist))
-                            .font(.system(size: 12.5))
+                            .font(subFont)
                             .foregroundStyle(pal.text2)
                             .lineLimit(1)
                     }
@@ -827,7 +836,7 @@ public struct NowPlayingSheetView: View {
 
                     if !isNarrow {
                         Text(badge)
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(badgeFont)
                             .foregroundStyle(pal.text2)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
