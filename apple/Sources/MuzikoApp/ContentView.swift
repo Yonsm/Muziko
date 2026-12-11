@@ -595,7 +595,7 @@ private struct OnlineMusicView: View {
             .padding(.vertical, 12)
         }
         .background(pal.bg.ignoresSafeArea())
-        .searchable(text: $query, prompt: tr("歌曲或歌手", "Song or artist"))
+        .searchable(text: $query, prompt: tr("歌曲、歌手或链接", "Song, artist, or link"))
         .onSubmit(of: .search) {
             Task { await state.searchOnline(query: query) }
         }
