@@ -479,7 +479,7 @@ internal fun PlayerActivity.enterPlaylist(pl: TrackItem, openQueue: Boolean = tr
     trackAdapter.notifyDataSetChanged()
     runIo {
         try {
-            val (detailPl, rawTracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 100, offset = 0)
+            val (detailPl, rawTracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 500, offset = 0)
             main.post {
                 if (loadingPlaylistKey == pl.key) loadingPlaylistKey = null
                 trackAdapter.notifyDataSetChanged()
@@ -504,7 +504,7 @@ private fun PlayerActivity.openOnlinePlaylistFromPaste(input: String) {
     toast(tr("正在解析歌单链接...", "Resolving playlist link..."))
     runIo {
         try {
-            val (pl, tracks) = client.fetchOnlinePlaylistDetail(input = input, limit = 100, offset = 0)
+            val (pl, tracks) = client.fetchOnlinePlaylistDetail(input = input, limit = 500, offset = 0)
             main.post {
                 if (tracks.isEmpty()) {
                     toast(tr("未解析到歌单曲目", "No tracks found in playlist"), isError = true)
@@ -527,7 +527,7 @@ private fun PlayerActivity.importOnlinePlaylistAsLocal(pl: TrackItem) {
     toast(tr("正在导入歌单「${pl.title}」...", "Importing \"${pl.title}\"..."))
     runIo {
         try {
-            val (_, tracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 200, offset = 0)
+            val (_, tracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 500, offset = 0)
             if (tracks.isEmpty()) {
                 main.post { toast(tr("歌单暂无可导入曲目", "No tracks to import")) }
                 return@runIo
@@ -613,7 +613,7 @@ internal fun PlayerActivity.showOnlinePlaylistContextMenu(anchor: View, pl: Trac
             if (localPl != null) enqueueDownloads(localPl.items, dlDir)
             else runIo {
                 try {
-                    val (_, tracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 200, offset = 0)
+                    val (_, tracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 500, offset = 0)
                     main.post { enqueueDownloads(tracks, dlDir) }
                 } catch (e: Throwable) { main.post { toast(tr("下载歌单失败：${e.message}", "Download failed: ${e.message}"), isError = true) } }
             }
