@@ -126,13 +126,15 @@ func TestHandlerGzipPlainHeadAnd304(t *testing.T) {
 		t.Fatal("gzip response body does not match IndexHTMLGzip")
 	}
 
-	// 2. ETag 命中返回 304
-	req304 := httptest.NewRequest(http.MethodGet, "/index.htm", nil)
-	req304.Header.Set("If-None-Match", indexETag)
-	rec304 := httptest.NewRecorder()
-	h.ServeHTTP(rec304, req304)
-	if rec304.Code != http.StatusNotModified {
-		t.Fatalf("304 status = %d, want 304", rec304.Code)
+	// 2. ETag 命中返回 304（含强 ETag 与多值列表兼容）
+	for _, inm := range []string{indexETag, strings.TrimPrefix(indexETag, "W/"), `"other", ` + strings.TrimPrefix(indexETag, "W/"), "*"} {
+		req304 := httptest.NewRequest(http.MethodGet, "/index.htm", nil)
+		req304.Header.Set("If-None-Match", inm)
+		rec304 := httptest.NewRecorder()
+		h.ServeHTTP(rec304, req304)
+		if rec304.Code != http.StatusNotModified {
+			t.Fatalf("If-None-Match=%q status = %d, want 304", inm, rec304.Code)
+		}
 	}
 
 	// 3. 不支持 gzip 的客户端按需流式解压

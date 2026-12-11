@@ -114,7 +114,7 @@ func serveStatic(w http.ResponseWriter, r *http.Request) {
 	if a.gz != nil {
 		w.Header().Add("Vary", "Accept-Encoding")
 	}
-	if inm := r.Header.Get("If-None-Match"); inm != "" && (inm == "*" || strings.Contains(inm, a.etag)) {
+	if etagMatch(r.Header.Get("If-None-Match"), a.etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -140,6 +140,20 @@ func serveStatic(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(w, gr)
 		_ = gr.Close()
 	}
+}
+
+func etagMatch(inm, etag string) bool {
+	if inm == "" || etag == "" {
+		return false
+	}
+	want := strings.TrimPrefix(etag, "W/")
+	for _, tag := range strings.Split(inm, ",") {
+		t := strings.TrimSpace(tag)
+		if t == "*" || strings.TrimPrefix(t, "W/") == want {
+			return true
+		}
+	}
+	return false
 }
 
 // ServeManifest 返回 PWA 清单；当携带路径令牌前缀（如 "/secret"）时，动态替换 id/start_url/shortcuts，
