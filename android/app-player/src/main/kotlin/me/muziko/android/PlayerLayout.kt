@@ -1195,7 +1195,7 @@ internal fun PlayerActivity.createTrackRowView(): LinearLayout {
     coverBox.addView(spinScrim, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER_VERTICAL))
     row.addView(coverBox, LinearLayout.LayoutParams(dp(44), dp(58)).apply { rightMargin = dp(11) })
 
-    val titleTv = TextView(this).apply { textSize = 14.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+    val titleTv = TextView(this).apply { textSize = 14.5f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     val subTv = TextView(this).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(titleTv); addView(subTv) }
     row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -1250,6 +1250,7 @@ internal fun PlayerActivity.bindTrackRow(row: LinearLayout, item: TrackItem, pos
     h.coverBox.isClickable = isColl
     h.titleTv.text = item.title
     h.titleTv.setTextColor(if (active) th.accent else th.text)
+    h.titleTv.typeface = if (active) MUZIKO_MEDIUM_TYPEFACE else Typeface.DEFAULT
 
     val qKey = th.text3 xor (th.accent shl 1)
     if (h.qColorKey != qKey) {
