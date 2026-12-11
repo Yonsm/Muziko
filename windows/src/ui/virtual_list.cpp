@@ -172,7 +172,8 @@ bool VirtualList::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwri
       return false;
     }
   }
-  return make_text_format(dwrite, DWRITE_FONT_WEIGHT_SEMI_BOLD, 13.5f, false, true, title_fmt_) &&
+  return make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 13.5f, false, true, title_fmt_) &&
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 13.5f, false, true, title_active_fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_SEMI_BOLD, 13.5f, true, false, empty_fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 11.5f, false, true, sub_fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 10.5f, true, false, badge_fmt_);
@@ -192,6 +193,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
 
   auto* brush = brush_.Get();
   auto* title_fmt = title_fmt_.Get();
+  auto* title_active_fmt = title_active_fmt_.Get();
   auto* sub_fmt = sub_fmt_.Get();
   auto* badge_fmt = badge_fmt_.Get();
 
@@ -353,7 +355,8 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     float text_left = cover_rc.right + 12.0f;
     float text_right = std::max(text_left, right_x - 4.0f);
     brush->SetColor(is_active ? theme.accent : theme.text_primary);
-    dc->DrawText(tc.title.c_str(), static_cast<UINT32>(tc.title.size()), title_fmt,
+    dc->DrawText(tc.title.c_str(), static_cast<UINT32>(tc.title.size()),
+                 is_active ? title_active_fmt : title_fmt,
                  D2D1::RectF(text_left, y0 + 9.0f, text_right, y0 + 30.0f), brush);
 
     brush->SetColor(theme.text_secondary);

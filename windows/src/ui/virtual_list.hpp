@@ -109,6 +109,7 @@ class VirtualList {
   ID2D1DeviceContext* cached_dc_ = nullptr;
   Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> title_fmt_;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> title_active_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> empty_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> sub_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> badge_fmt_;
