@@ -715,7 +715,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   }
   if (lhit.action == ListHitAction::FooterAction && overlay_ == OverlayMode::None) {
     if (active_tab_ == MainTab::Library) load_more_library();
-    else if (active_tab_ == MainTab::Discover && search_query_.empty()) load_more_board();
+    else if (active_tab_ == MainTab::Discover) load_more_board();
     return;
   }
   if (lhit.index >= 0 && lhit.index < static_cast<int>(list_.items().size())) {

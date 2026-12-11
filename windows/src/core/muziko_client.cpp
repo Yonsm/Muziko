@@ -213,14 +213,17 @@ bool MuzikoClient::fetch_local(const std::string& q, const std::string& dir,
 }
 
 bool MuzikoClient::search_online(const std::string& source, const std::string& q,
-                                 int limit, std::vector<TrackItem>& out, std::string& err) {
+                                 int limit, int offset, std::vector<TrackItem>& out,
+                                 bool& has_more_out, std::string& err) {
   json::Object args;
   args["source"] = source;
   args["q"] = q;
   args["limit"] = limit;
+  if (offset > 0) args["offset"] = offset;
   json::Value res;
   if (!MuzikoBridge::instance().invoke("search", args, res, err)) return false;
   parse_tracks_array(res.get("tracks"), "online", out);
+  has_more_out = res.boolean("hasMore", false);
   return true;
 }
 

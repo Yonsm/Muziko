@@ -164,14 +164,16 @@ void MainWindow::load_discover() {
       if (!pl_bid.empty()) {
         cli.fetch_board_tracks(pl_bid, 30, 0, tracks, has_more, err, q);
       } else {
-        cli.search_online(src, q, 60, tracks, err);
+        cli.search_online(src, q, 30, 0, tracks, has_more, err);
       }
-      return [this, gen, tracks = std::move(tracks), has_more, err]() mutable {
+      bool is_search = pl_bid.empty();
+      int max_off = is_search ? 300 : 500;
+      return [this, gen, is_search, max_off, tracks = std::move(tracks), has_more, err]() mutable {
         if (gen != req_gen_) return;
         set_tab_loading(MainTab::Discover, false);
         if (!err.empty()) show_toast(err, true);
-        board_offset_ = static_cast<int>(tracks.size());
-        board_has_more_ = has_more && board_offset_ < 500;
+        board_offset_ = is_search ? 30 : static_cast<int>(tracks.size());
+        board_has_more_ = has_more && !tracks.empty() && board_offset_ < max_off;
         discover_tracks_ = std::move(tracks);
         tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
         set_list_items(discover_tracks_);
@@ -212,7 +214,7 @@ void MainWindow::load_discover() {
 
 void MainWindow::sync_list_footer() {
   bool is_queue = (overlay_ == OverlayMode::Queue);
-  if (!is_queue && active_tab_ == MainTab::Discover && search_query_.empty() && board_has_more_ && !discover_tracks_.empty()) {
+  if (!is_queue && active_tab_ == MainTab::Discover && board_has_more_ && !discover_tracks_.empty()) {
     list_.set_footer(board_loading_more_ ? L"加载中..." : L"加载更多", board_loading_more_);
   } else if (!is_queue && active_tab_ == MainTab::Library && local_has_more_ && !local_tracks_.empty()) {
     int rem = (std::max)(1, local_total_ - local_offset_);
@@ -223,28 +225,38 @@ void MainWindow::sync_list_footer() {
 }
 
 void MainWindow::load_more_board() {
-  if (active_board_id_.empty() || board_loading_more_ || !board_has_more_ || board_offset_ >= 500) return;
+  bool is_pl = false;
+  for (const auto& b : boards_) {
+    if (b.id == active_board_id_ && b.is_playlists()) { is_pl = true; break; }
+  }
+  bool is_search = !search_query_.empty() && !is_pl;
+  int max_off = is_search ? 300 : 500;
+  if ((!is_search && active_board_id_.empty()) || board_loading_more_ || !board_has_more_ || board_offset_ >= max_off) return;
   board_loading_more_ = true;
   sync_list_footer();
   invalidate();
   uint32_t gen = req_gen_.load();
   std::string bid = active_board_id_;
+  std::string q = search_query_;
+  std::string src = active_online_source_;
   int off = board_offset_;
-  run_bg_task([this, gen, bid, off]() -> std::function<void()> {
+  run_bg_task([this, gen, is_search, max_off, bid, q, src, off]() -> std::function<void()> {
     MuzikoClient cli;
     std::vector<TrackItem> more;
     bool has_more = false;
     std::string err;
-    cli.fetch_board_tracks(bid, 30, off, more, has_more, err);
-    return [this, gen, has_more, more = std::move(more), err = std::move(err)]() mutable {
+    if (is_search) cli.search_online(src, q, 30, off, more, has_more, err);
+    else cli.fetch_board_tracks(bid, 30, off, more, has_more, err, q);
+    return [this, gen, is_search, max_off, has_more, more = std::move(more), err = std::move(err)]() mutable {
       if (gen != req_gen_) return;
       board_loading_more_ = false;
       if (!err.empty()) { sync_list_footer(); show_toast("加载失败：" + err, true); invalidate(); return; }
-      board_offset_ += static_cast<int>(more.size());
-      board_has_more_ = has_more && !more.empty() && board_offset_ < 500;
+      board_offset_ += is_search ? 30 : static_cast<int>(more.size());
       auto fresh = dedup_append(discover_tracks_, more);
+      bool added = !fresh.empty();
+      board_has_more_ = has_more && (is_search ? added : !more.empty()) && board_offset_ < max_off;
       append_list_items(std::move(fresh));
-      invalidate();
+      invalidate(is_search && added);
     };
   });
 }

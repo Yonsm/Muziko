@@ -222,7 +222,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         if (overlay_ == OverlayMode::None && list_.is_near_bottom()) {
           if (active_tab_ == MainTab::Library && local_has_more_ && !local_loading_more_) {
             load_more_library();
-          } else if (active_tab_ == MainTab::Discover && search_query_.empty() &&
+          } else if (active_tab_ == MainTab::Discover &&
                      board_has_more_ && !board_loading_more_) {
             load_more_board();
           }

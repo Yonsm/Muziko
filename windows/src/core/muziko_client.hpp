@@ -14,8 +14,8 @@ class MuzikoClient {
   bool fetch_local(const std::string& q, const std::string& dir,
                    int offset, int limit, bool with_dirs,
                    LocalLibraryPage& out, std::string& err);
-  bool search_online(const std::string& source, const std::string& q, int limit,
-                     std::vector<TrackItem>& out, std::string& err);
+  bool search_online(const std::string& source, const std::string& q, int limit, int offset,
+                     std::vector<TrackItem>& out, bool& has_more_out, std::string& err);
   bool fetch_boards_with_first(int limit, BoardsResult& out, std::string& err);
   bool fetch_board_tracks(const std::string& id, int limit, int offset,
                           std::vector<TrackItem>& out, bool& has_more_out, std::string& err,
