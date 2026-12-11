@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" id="metaThemeColor" content="#f5f5f7">
+<meta name="mobile-web-app-capable" content="yes">
+<script>
+// 首帧前同步主题、语言与页签：避免暗色主题闪白、空面板和首屏跳动。
+(function () {
+  var d = document.documentElement, q;
+  try { q = new URLSearchParams(location.search); } catch (e) { q = { get: function () { return ''; } }; }
+  var saved = '';
+  try { saved = localStorage.getItem('theme') || ''; } catch (e) {}
+  var dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  var resolved = (!saved || saved === 'auto') ? (dark ? 'obsidian' : 'porcelain') : (saved === 'mint-auto' ? (dark ? 'forest' : 'mint') : saved);
+  d.setAttribute('data-theme', resolved);
+  d.lang = /^zh\b/i.test(q.get('lang') || navigator.language || 'zh') ? 'zh-CN' : 'en';
+  try {
+    var tab = q.get('tab') || localStorage.getItem('tab') || 'online';
+    if (/^(online|library|podcast|radio|mine)$/.test(tab)) d.setAttribute('data-boot-tab', tab);
+  } catch (e) {}
+})();
+</script>
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="众乐乐">
+<link rel="manifest" id="manifestLink">
+<script>(function(){var seg=(location.pathname==='/index.htm'?'':location.pathname).replace(/^\/+|\/+$/g,'').split('/')[0]||'';var l=document.getElementById('manifestLink');if(l)l.href=(seg?'/'+encodeURIComponent(seg):'')+'/manifest.webmanifest?v=14';})();</script>
+<link rel="icon" id="faviconLink" href="/icon.svg?v=13" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=13">
+<title>众乐乐</title>
+<style>
+/* @MUZIKO_CSS */
+</style>
+</head>
+<body>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden">
+  <symbol id="i-brand" viewBox="0 0 64 64"><g transform="translate(2.4 0.4)"><path d="M32.4 23.6V9.8c0-.9.8-1.5 1.7-1.2 4.1 1.2 7.3 3.6 7.8 7.5.1.7-.7 1.1-1.2.7-1.8-1.5-3.8-2.3-5.3-2.6v9.4c0 .5-.4 1-1 1h-1c-.6 0-1-.5-1-1z"/><ellipse cx="29.4" cy="23.8" rx="5.1" ry="3.8" transform="rotate(-18 29.4 23.8)"/><path d="M21.4 48.8V34.8c0-.9.6-1.6 1.5-1.8l19.8-3.3c1.1-.2 2 .7 2 1.8v14.7c0 .5-.4 1-1 1h-1.1c-.5 0-1-.5-1-1V34.7l-17 2.8v11.3c0 .5-.4 1-1 1h-1.2c-.5 0-1-.5-1-1z"/><ellipse cx="18.6" cy="49.1" rx="5.1" ry="3.8" transform="rotate(-18 18.6 49.1)"/><ellipse cx="39.8" cy="46.4" rx="5.1" ry="3.8" transform="rotate(-18 39.8 46.4)"/></g></symbol>
+  <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 18v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 14V4m0 0 4 4m-4-4-4 4M5 18v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M18.6 13.8c1.35-1.32 2.4-2.88 2.4-4.95A4.85 4.85 0 0 0 16.15 4c-1.56 0-2.9.66-4.15 2-1.25-1.34-2.59-2-4.15-2A4.85 4.85 0 0 0 3 8.85c0 2.07 1.05 3.63 2.4 4.95L12 20.2Z"/></symbol>
+  <symbol id="i-playlist-add" viewBox="0 0 24 24"><path d="M6.5 5.5v7M3 9h7M14 6h7M14 12h7M3 18h18"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10.1 5.7L10.4 3.1L13.6 3.1L13.9 5.7A6.6 6.6 0 0 1 16.5 7.2L18.9 6.2L20.5 8.9L18.4 10.5A6.6 6.6 0 0 1 18.4 13.5L20.5 15.1L18.9 17.8L16.5 16.8A6.6 6.6 0 0 1 13.9 18.3L13.6 20.9L10.4 20.9L10.1 18.3A6.6 6.6 0 0 1 7.5 16.8L5.1 17.8L3.5 15.1L5.6 13.5A6.6 6.6 0 0 1 5.6 10.5L3.5 8.9L5.1 6.2L7.5 7.2A6.6 6.6 0 0 1 10.1 5.7Z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M18.5 5.5 5.5 18.5M5.5 5.5l13 13"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9.5 17.5V5.8l10.5-2v12"/><circle cx="6.8" cy="17.5" r="2.7"/><circle cx="17.3" cy="15.8" r="2.7"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a13 13 0 0 0 0 18 13 13 0 0 0 0-18Z"/></symbol>
+  <symbol id="i-podcast" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM18.5 10.5V12a6.5 6.5 0 0 1-13 0v-1.5M12 18.5V21"/></symbol>
+  <symbol id="i-radio" viewBox="0 0 24 24"><path d="M5.6 18.4a9 9 0 0 1 0-12.8M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8"/><circle cx="12" cy="12" r="1.8"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-return" viewBox="0 0 24 24"><path d="M9 10 4 15l5 5M20 4v7a4 4 0 0 1-4 4H4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 5.4c0-1.15 1.25-1.85 2.24-1.26l10.2 6.6c.9.58.9 1.94 0 2.52l-10.2 6.6c-.99.59-2.24-.11-2.24-1.26V5.4Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.6"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.6"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><rect x="5" y="5.5" width="2.4" height="13" rx="1.2"/><path d="M18.5 6.4c0-1.05-1.16-1.68-2.06-1.12l-7.6 5.6c-.74.54-.74 1.7 0 2.24l7.6 5.6c.9.56 2.06-.07 2.06-1.12V6.4Z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><rect x="16.6" y="5.5" width="2.4" height="13" rx="1.2"/><path d="M5.5 6.4c0-1.05 1.16-1.68 2.06-1.12l7.6 5.6c.74.54.74 1.7 0 2.24l-7.6 5.6c-.9.56-2.06-.07-2.06-1.12V6.4Z"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 3 3.5 3.5L17 10M3.5 11v-1a3.5 3.5 0 0 1 3.5-3.5h13.5M7 21l-3.5-3.5L7 14M20.5 13v1a3.5 3.5 0 0 1-3.5 3.5H3.5"/></symbol>
+  <symbol id="i-repeat-1" viewBox="0 0 24 24"><path d="m17 3 3.5 3.5L17 10M3.5 11v-1a3.5 3.5 0 0 1 3.5-3.5h13.5M7 21l-3.5-3.5L7 14M20.5 13v1a3.5 3.5 0 0 1-3.5 3.5H3.5M11 10.3 12.2 9.4v5.2"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3 17.5h1.5c1.2 0 2.3-.6 3-1.6l5.6-7.8c.7-1 1.8-1.6 3-1.6H21M17.5 3 21 6.5 17.5 10M3 6.5h1.8c1.3 0 2.5.7 3.2 1.8M21 17.5h-4.9c-1.2 0-2.3-.6-3-1.6l-.6-.9M17.5 14 21 17.5 17.5 21"/></symbol>
+  <symbol id="i-order" viewBox="0 0 24 24"><path d="M3.5 6.5h10M3.5 12h10M3.5 17.5h7M17.5 7v10.5M14.5 14.5l3 3 3-3"/></symbol>
+  <symbol id="i-speed" viewBox="0 0 24 24"><path d="M12 14l4-4M3.8 18.5a9.2 9.2 0 1 1 16.4 0"/><circle cx="12" cy="14" r="1.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-sleep" viewBox="0 0 24 24"><path d="M17.2 16.4A7.2 7.2 0 1 1 8.4 6.2a5.8 5.8 0 0 0 8.8 10.2ZM12.5 9.5h3.2l-3.2 3.4h3.2M16.5 3.2h4.5l-4.5 4.6h4.5"/></symbol>
+  <symbol id="i-lyric" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3.2"/><path d="M7 10h10M9 14h6"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><path d="M3.5 5.5h17M3.5 12h13M3.5 18.5h9"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M11 5.8 6.4 9.2H3.5A1.5 1.5 0 0 0 2 10.7v2.6a1.5 1.5 0 0 0 1.5 1.5h2.9l4.6 3.4V5.8ZM15.2 9.1a4.2 4.2 0 0 1 0 5.8M18.4 6.3a8.2 8.2 0 0 1 0 11.4"/></symbol>
+  <symbol id="i-vol-mute" viewBox="0 0 24 24"><path d="M9.4 7 11 5.8v2.9M11 13.4v4.8l-4.6-3.4H3.5A1.5 1.5 0 0 1 2 13.3v-2.6A1.5 1.5 0 0 1 3.5 9.2h2.9M15.2 9.1a4.2 4.2 0 0 1 1 3.9M3 3l18 18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><circle cx="12" cy="16" r="0.9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.8 19.5a7.2 7.2 0 0 1 14.4 0"/></symbol>
+  <symbol id="i-playlist-play" viewBox="0 0 24 24"><path d="M3 6.5h13M3 12h13M3 17.5h8"/><path d="M15 14.5l5.5 3.25L15 21Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.2"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1.2"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.2"/><path d="M14 14h2.5v2.5H14ZM18.5 14h2v2h-2ZM14 18.5h2v2h-2ZM18 18h2.5v2.5H18Z" fill="currentColor" stroke="none"/></symbol>
+</svg>
+<header>
+  <div class="header-inner">
+    <div class="dl-bar" id="dlBar" style="display:none"><span class="dl-spin" aria-hidden="true"></span><span class="dl-text" id="dlText" data-en="Downloading…">下载中…</span><button type="button" class="btn btn-secondary btn-sm btn-danger" id="btnDlCancel" data-en="Cancel">取消</button></div>
+    <div class="brand brand-main" role="button" tabindex="0" aria-label="偏好设置" data-en-aria="Settings" title="偏好设置" data-en-title="Settings">
+      <div class="brand-mark" aria-hidden="true"><svg class="ico ico-fill" width="24" height="24"><use href="#i-brand"/></svg></div>
+      <span class="brand-title" id="brandTitle" data-en="Muziko">众乐乐</span>
+    </div>
+    <span class="brand-sub" id="brandSub" data-en="One World · One Rhythm">独乐乐 · 不如众乐乐</span>
+    <div class="header-right">
+      <button type="button" class="icon-btn btn-more" id="btnMore" title="菜单" data-en-title="Menu"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-menu"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- 1. 曲库 -->
+  <section class="panel" id="panel-library">
+    <form class="bar" id="localFilterForm">
+      <div class="field-wrap">
+        <input type="search" id="localFilter" autocomplete="off" enterkeyhint="search" placeholder="歌曲、歌手或天书" data-en-ph="Song, artist, or Tianshu">
+        <button class="field-go" type="submit" id="btnLocalSearch" aria-label="搜索" data-en-aria="Search"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
+      </div>
+    </form>
+    <div class="chips-wrap" id="localDirTabsWrap" style="display:none">
+      <button type="button" class="chips-arrow left" id="localDirScrollLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
+      <div class="chips" id="localDirTabs"></div>
+      <button type="button" class="chips-arrow right" id="localDirScrollRight" aria-label="向右滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-r"/></svg></button>
+    </div>
+    <div class="list-surface"><div class="list grid-2" id="localList"></div></div>
+    <div class="load-more" id="localLoadMoreWrap" style="display:none">
+      <button type="button" class="btn btn-secondary btn-lg" id="btnLocalLoadMore" data-en="Load more">加载更多</button>
+    </div>
+  </section>
+
+  <!-- 2. 发现 -->
+  <section class="panel" id="panel-online">
+    <form class="bar" id="searchForm">
+      <div class="source-seg" id="sourceBar" role="tablist" aria-label="音源筛选" data-en-aria="Filter by source"></div>
+      <div class="field-wrap">
+        <input type="search" id="searchInput" autocomplete="off" enterkeyhint="search" placeholder="歌曲、歌手或链接" data-en-ph="Song, artist, or link">
+        <button class="field-go" type="submit" id="btnSearch" aria-label="搜索" data-en-aria="Search"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
+      </div>
+    </form>
+    <div class="chips-wrap" id="boardTabsWrap" style="display:none">
+      <button type="button" class="chips-arrow left" id="boardScrollLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
+      <div class="chips" id="boardTabs"></div>
+      <button type="button" class="chips-arrow right" id="boardScrollRight" aria-label="向右滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-r"/></svg></button>
+    </div>
+    <div class="list-surface"><div class="list grid-2" id="onlineList"><div class="empty" data-en="Loading charts...">正在加载榜单...</div></div></div>
+    <div class="load-more" id="loadMoreWrap" style="display:none">
+      <button type="button" class="btn btn-secondary btn-lg" id="btnLoadMore" data-en="Load more">加载更多</button>
+    </div>
+  </section>
+
+  <!-- 3. 播客 -->
+  <section class="panel" id="panel-podcast">
+    <form class="bar" id="podcastDiscoverForm">
+      <div class="source-seg" id="podcastSourceSeg" role="tablist" aria-label="来源筛选" data-en-aria="Filter by source"></div>
+      <div class="field-wrap">
+        <input type="search" id="podcastDiscoverInput" autocomplete="off" enterkeyhint="search" placeholder="播客或链接" data-en-ph="Podcast or link">
+        <button class="field-go" type="submit" id="btnDiscoverPodcast" title="搜索播客或粘贴地址收藏" data-en-title="Search podcasts or paste URL to subscribe"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
+      </div>
+    </form>
+    <div class="chips-wrap" id="podcastBoardWrap" style="display:none">
+      <button type="button" class="chips-arrow left" id="podcastBoardLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
+      <div class="chips" id="podcastBoardTabs"></div>
+      <button type="button" class="chips-arrow right" id="podcastBoardRight" aria-label="向右滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-r"/></svg></button>
+    </div>
+    <div class="list-surface"><div class="list grid-2" id="podcastList"><div class="empty" data-en="Loading podcast charts...">正在加载播客榜单...</div></div></div>
+  </section>
+
+  <!-- 4. 电台 -->
+  <section class="panel" id="panel-radio">
+    <form class="bar" id="radioDiscoverForm">
+      <div class="source-seg" id="radioSourceSeg" role="tablist" aria-label="电台来源筛选" data-en-aria="Filter by radio source"></div>
+      <div class="field-wrap">
+        <input type="search" id="radioFilter" autocomplete="off" enterkeyhint="search" placeholder="电台或链接" data-en-ph="Radio or link">
+        <button class="field-go" type="submit" id="btnDiscoverRadio" title="搜索电台或粘贴地址收藏" data-en-title="Search radio or paste URL to save"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
+      </div>
+    </form>
+    <div class="chips-wrap" id="radioBoardWrap" style="display:none">
+      <button type="button" class="chips-arrow left" id="radioBoardLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
+      <div class="chips" id="radioBoardTabs"></div>
+      <button type="button" class="chips-arrow right" id="radioBoardRight" aria-label="向右滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-r"/></svg></button>
+    </div>
+    <div class="list-surface"><div class="list grid-2" id="radioList"><div class="empty" data-en="Loading radio stations...">正在加载电台...</div></div></div>
+  </section>
+
+  <!-- 5. 我的 -->
+  <section class="panel" id="panel-mine">
+    <form class="bar" id="mineFilterForm">
+      <div class="field-wrap">
+        <input type="search" id="mineFilter" autocomplete="off" enterkeyhint="search" placeholder="筛选当前列表" data-en-ph="Filter current list">
+        <button class="field-go" type="submit" aria-label="筛选" data-en-aria="Filter"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-return"/></svg></button>
+      </div>
+    </form>
+    <div class="chips-wrap" id="mineTabsWrap">
+      <button type="button" class="chips-arrow left" id="mineTabsLeft" aria-label="向左滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-l"/></svg></button>
+      <div class="chips" id="mineTabs" role="tablist"></div>
+      <button type="button" class="chips-arrow right" id="mineTabsRight" aria-label="向右滚动"><svg aria-hidden="true" class="ico ico-sm" width="14" height="14"><use href="#i-chev-r"/></svg></button>
+    </div>
+    <div class="list-surface"><div class="list grid-2" id="favList"></div></div>
+  </section>
+</main>
+
+<!-- 沉浸式正在播放 / 歌词 / 队列 浮层 -->
+<div class="sheet-backdrop" id="sheetBackdrop" inert role="dialog" aria-modal="true" aria-labelledby="sheetTabNP">
+  <div class="sheet">
+    <div class="sheet-top">
+      <button type="button" class="icon-btn" id="btnCloseSheet" data-close title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
+      <div class="sheet-seg">
+        <button class="sheet-seg-btn active" id="sheetTabNP" data-en="Playing">播放中</button>
+        <button class="sheet-seg-btn" id="sheetTabQueue" data-en="Queue (0)">队列 (0)</button>
+      </div>
+      <button type="button" class="icon-btn" id="btnQueueMore" style="display:none" title="队列操作" data-en-title="Queue actions"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-menu"/></svg></button>
+    </div>
+    <div class="sheet-body">
+      <div class="np-grid" id="sheetNP">
+        <div class="np-cover">
+          <img id="bigCoverImg" alt="">
+          <svg aria-hidden="true" class="ico" width="60" height="60"><use href="#i-music"/></svg>
+        </div>
+        <div class="np-bottom">
+          <div class="np-head">
+            <div class="np-info">
+              <h2 id="bigTitle" data-en="Not Playing">未在播放</h2>
+              <p id="bigSub" data-en="Pick a track, podcast, or radio station">选择曲目、播客或电台开始聆听</p>
+              <div class="np-meta-tags" id="bigMetaTags"></div>
+            </div>
+            <div class="np-head-actions">
+              <button class="icon-btn" id="sheetDownload" type="button" title="下载当前曲目到曲库" data-en-title="Download current track"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-download"/></svg></button>
+              <button class="icon-btn" id="sheetDelete" type="button" style="display:none" title="从曲库删除" data-en-title="Delete from library"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-trash"/></svg></button>
+              <button class="icon-btn" id="sheetInfo" type="button" title="曲目详情与链接" data-en-title="Track Info &amp; Links"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-info"/></svg></button>
+              <button class="icon-btn" id="sheetFav" type="button" title="收藏" data-en-title="Favorite"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-heart"/></svg></button>
+            </div>
+          </div>
+          <div class="np-prog" id="sheetProg">
+            <div class="live-badge"><svg aria-hidden="true" class="ico ico-sm" width="13" height="13"><use href="#i-radio"/></svg><span data-en="LIVE">LIVE 实时直播</span></div>
+            <input class="muz-range" type="range" id="sheetSeekBar" min="0" max="1000" value="0">
+            <div class="np-prog-times">
+              <span id="sheetCurTime">00:00</span>
+              <span id="sheetTotTime">00:00</span>
+            </div>
+          </div>
+          <div class="np-controls">
+            <button class="t-btn" id="sheetPrev" title="上一首" data-en-title="Previous"><svg aria-hidden="true" class="ico ico-fill" width="22" height="22"><use href="#i-prev"/></svg></button>
+            <button class="t-btn play-main play-main-lg" id="sheetPlay" title="播放/暂停" data-en-title="Play / Pause">
+              <svg aria-hidden="true" id="icoPlayBig" class="ico ico-fill" width="24" height="24"><use href="#i-play"/></svg>
+              <svg aria-hidden="true" id="icoPauseBig" class="ico ico-fill" width="24" height="24" style="display:none"><use href="#i-pause"/></svg>
+            </button>
+            <button class="t-btn" id="sheetNext" title="下一首" data-en-title="Next"><svg aria-hidden="true" class="ico ico-fill" width="22" height="22"><use href="#i-next"/></svg></button>
+          </div>
+          <div class="np-tools">
+            <button type="button" class="np-tool-btn" id="sheetLoop" title="切换播放模式" data-en-title="Switch playback mode"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-repeat"/></svg></span><span class="np-tool-lbl" data-en="Repeat All">列表循环</span></button>
+            <button type="button" class="np-tool-btn" id="sheetSpeed" title="切换播放倍速" data-en-title="Switch playback speed"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-speed"/></svg></span><span class="np-tool-lbl">1.0x</span></button>
+            <button type="button" class="np-tool-btn" id="sheetSleep" title="设置睡眠定时" data-en-title="Sleep timer"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-sleep"/></svg></span><span class="np-tool-lbl" data-en="Sleep">睡眠定时</span></button>
+            <button type="button" class="np-tool-btn" id="sheetAddPl" title="添加到自定义歌单" data-en-title="Add to playlist"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-playlist-add"/></svg></span><span class="np-tool-lbl" data-en="Playlist">加入歌单</span></button>
+          </div>
+          <div class="np-vol hide-sm">
+            <button class="t-btn t-btn-sm" id="sheetMute" type="button" title="静音 / 取消静音" data-en-title="Mute / Unmute"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-vol"/></svg></button>
+            <input class="muz-range" type="range" id="sheetVolBar" min="0" max="1" step="0.02" value="0.85" style="--pct:85%">
+          </div>
+        </div>
+        <div class="np-right lrc-wrap" id="lrcWrap">
+          <div class="lrc-list" id="lyricBody"></div>
+        </div>
+      </div>
+      <div id="sheetQueue" style="display:none">
+        <div class="queue-box"><div class="list" id="queueBody"></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 底部悬浮统一 Dock（宽屏单条合一，窄屏上下两条同形同宽） -->
+<div class="dock-wrap">
+  <div class="dock">
+    <div class="float-player">
+      <div class="prog-track" id="dockProg">
+        <div class="live-badge"><svg aria-hidden="true" class="ico ico-sm" width="12" height="12"><use href="#i-radio"/></svg><span data-en="LIVE">LIVE 实时直播</span></div>
+        <span class="time-lbl" id="curTime">00:00</span>
+        <input class="muz-range" type="range" id="seekBar" min="0" max="1000" value="0">
+        <span class="time-lbl" id="totTime">00:00</span>
+      </div>
+      <div class="player-row">
+        <div class="now-box" id="nowBox" tabindex="0" role="button" title="展开正在播放与歌词" data-en-title="Open Now Playing &amp; Lyrics">
+          <div class="cover-wrap">
+            <img id="coverImg" alt="">
+            <svg aria-hidden="true" class="ico" width="20" height="20"><use href="#i-music"/></svg>
+          </div>
+          <div class="now-meta">
+            <div class="now-title" id="nowTitle" data-en="Not Playing">未在播放</div>
+            <div class="now-sub" id="nowSub" data-en="One World · One Rhythm">独乐乐 · 不如众乐乐</div>
+          </div>
+        </div>
+        <div class="transport">
+          <button class="t-btn" id="btnDockFav" title="收藏" data-en-title="Favorite" disabled><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-heart"/></svg></button>
+          <button class="t-btn" id="btnLoop" title="循环模式：列表循环" data-en-title="Loop mode: Repeat All"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-repeat"/></svg></button>
+          <button class="t-btn" id="btnPrev" title="上一首" data-en-title="Previous"><svg aria-hidden="true" class="ico ico-fill" width="18" height="18"><use href="#i-prev"/></svg></button>
+          <button class="t-btn play-main" id="btnPlay" title="播放 / 暂停" data-en-title="Play / Pause">
+            <svg aria-hidden="true" id="icoPlay" class="ico ico-fill" width="20" height="20"><use href="#i-play"/></svg>
+            <svg aria-hidden="true" id="icoPause" class="ico ico-fill" width="20" height="20" style="display:none"><use href="#i-pause"/></svg>
+          </button>
+          <button class="t-btn" id="btnNext" title="下一首" data-en-title="Next"><svg aria-hidden="true" class="ico ico-fill" width="18" height="18"><use href="#i-next"/></svg></button>
+          <button class="t-btn text-pill" id="btnSpeed" title="播放倍速" data-en-title="Playback speed">1.0x</button>
+          <button class="t-btn" id="btnSleep" title="睡眠定时" data-en-title="Sleep timer"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-sleep"/></svg></button>
+          <button class="t-btn" id="btnLyric" title="同步歌词" data-en-title="Lyrics"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-lyric"/></svg></button>
+          <button class="t-btn" id="btnQueue" title="播放队列" data-en-title="Playback queue"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-queue"/></svg></button>
+          <div class="vol-box">
+            <button class="t-btn t-btn-sm" id="btnMute" type="button" title="静音 / 取消静音" data-en-title="Mute / Unmute"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-vol"/></svg></button>
+            <input class="muz-range" type="range" id="volBar" min="0" max="1" step="0.02" value="0.85" style="--pct:85%">
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="dock-sep" aria-hidden="true"></div>
+    <nav class="tabbar" aria-label="主导航" data-en-aria="Main navigation">
+      <button class="tab-btn" data-tab="library"><svg aria-hidden="true" class="ico" width="20" height="20"><use href="#i-music"/></svg><span data-en="Library">曲库</span></button>
+      <button class="tab-btn" data-tab="online"><svg aria-hidden="true" class="ico" width="20" height="20"><use href="#i-globe"/></svg><span data-en="Discover">发现</span></button>
+      <button class="tab-btn" data-tab="podcast"><svg aria-hidden="true" class="ico" width="20" height="20"><use href="#i-podcast"/></svg><span data-en="Podcast">播客</span></button>
+      <button class="tab-btn" data-tab="radio"><svg aria-hidden="true" class="ico" width="20" height="20"><use href="#i-radio"/></svg><span data-en="Radio">电台</span></button>
+      <button class="tab-btn" data-tab="mine"><svg aria-hidden="true" class="ico" width="20" height="20"><use href="#i-heart"/></svg><span data-en="Mine">我的</span></button>
+    </nav>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="trackInfoModal" role="dialog" aria-modal="true" aria-labelledby="trackInfoTitle" inert>
+  <div class="modal-box">
+    <div class="modal-head">
+      <button type="button" class="icon-btn modal-back" data-close title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
+      <h3 id="trackInfoTitle" data-en="Track Info">曲目详情</h3>
+    </div>
+    <div class="about-scroll"><div class="about-meta-card" id="trackInfoRows"></div></div>
+    <div class="modal-btns"><button type="button" class="btn btn-secondary" id="btnTrackInfoCopyAll" data-en="Copy All">复制全部</button></div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="playlistModal" role="dialog" aria-modal="true" aria-labelledby="plModalTitle" inert>
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 id="plModalTitle">新建歌单</h3>
+    </div>
+    <p id="plModalHint"></p>
+    <div class="pl-pick-list" id="plPickList" style="display:none"></div>
+    <input class="modal-input" id="plNameInput" type="text" placeholder="歌单名称">
+    <div class="modal-btns">
+      <button type="button" class="btn btn-secondary" data-close data-en="Cancel">取消</button>
+      <button type="button" class="btn btn-primary" id="btnPlConfirm">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="coreModal" role="dialog" aria-modal="true" aria-labelledby="coreModalTitle" inert>
+  <div class="modal-box about-box">
+    <div class="modal-head" id="coreModalHead">
+      <button type="button" class="icon-btn modal-back" id="btnCoreBack" title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
+      <h3 id="coreModalTitle" data-en="Settings">偏好设置</h3>
+      <h3 id="coreApiTitle" style="display:none" data-en="Service API">服务接口</h3>
+    </div>
+    <div class="about-scroll">
+      <div id="aboutMainView" style="display:contents">
+        <div>
+          <div class="about-sec-title" id="aboutSecSettings" data-en="Settings">应用设置</div>
+          <div class="about-meta-card" id="aboutSettingsCard">
+            <div class="about-kv">
+              <span id="lblSettingTheme" data-en="Theme">界面主题</span>
+              <div class="theme-dots" id="themeDots" title="切换主题" data-en-title="Switch Theme">
+                <button class="t-dot" data-fam="red" title="绯红" data-en-title="Crimson"></button>
+                <button class="t-dot" data-fam="green" title="翠微" data-en-title="Mint"></button>
+                <button class="t-dot" data-fam="paper" title="素笺" data-en-title="Paper"></button>
+                <span class="t-sep" aria-hidden="true"></span>
+                <button class="t-dot" data-mode="light" title="浅色" data-en-title="Light"></button>
+                <button class="t-dot" data-mode="dark" title="暗色" data-en-title="Dark"></button>
+                <button class="t-dot" data-mode="auto" title="自动" data-en-title="Auto"></button>
+              </div>
+            </div>
+            <div class="about-kv">
+              <span id="lblSettingQuality" data-en="Quality">播放音质</span>
+              <div class="qual-seg" id="qualityBar" title="在线播放音质" data-en-title="Online audio quality">
+                <button type="button" class="qual-btn" data-q="128k" data-en="Standard">标准</button>
+                <button type="button" class="qual-btn" data-q="320k" data-en="High">极高</button>
+                <button type="button" class="qual-btn" data-q="lossless" data-en="Lossless">无损</button>
+              </div>
+            </div>
+            <div class="about-kv" id="settingSourcesRow">
+              <span id="lblSettingSources" data-en="Sources">动态音源</span>
+              <div class="about-settings-acts">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnManageSources"><svg aria-hidden="true" class="ico" width="13" height="13"><use href="#i-settings"/></svg><span data-en="Manage">管理</span></button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnSrcTransfer"><svg aria-hidden="true" class="ico" width="13" height="13"><use href="#i-qr"/></svg><span data-en="Transfer">迁移</span></button>
+              </div>
+            </div>
+            <div class="about-kv" id="settingVipRow" style="display:none">
+              <span id="lblSettingVip" data-en="Accounts">平台账号</span>
+              <div class="about-settings-acts">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnOpenVip"><svg aria-hidden="true" class="ico" width="13" height="13"><use href="#i-user"/></svg><span id="lblOpenVip" data-en="Manage">管理</span></button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnVipTransfer"><svg aria-hidden="true" class="ico" width="13" height="13"><use href="#i-qr"/></svg><span data-en="Transfer">迁移</span></button>
+              </div>
+            </div>
+            <div class="about-kv">
+              <span id="lblSettingData" data-en="User Data">用户数据</span>
+              <div class="about-settings-acts">
+                <button type="button" class="btn btn-secondary btn-sm btn-danger" id="btnClearData"><svg aria-hidden="true" class="ico" width="13" height="13"><use href="#i-trash"/></svg><span data-en="Clear">清除</span></button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnTransferData"><svg aria-hidden="true" class="ico" width="13" height="13"><use href="#i-qr"/></svg><span data-en="Transfer">迁移</span></button>
+              </div>
+            </div>
+            <div class="about-kv">
+              <span id="lblSettingCore" data-en="Core Service">核心服务</span>
+              <div class="about-settings-acts">
+                <b id="aboutCoreAddr" role="button" tabindex="0" style="color:var(--accent);cursor:pointer" title="点击复制" data-en-title="Click to copy"></b>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnViewApi"><svg aria-hidden="true" class="ico" width="13" height="13"><use href="#i-info"/></svg><span data-en="View">查看</span></button>
+              </div>
+            </div>
+            <div class="about-kv" id="settingProxyRow">
+              <span id="lblSettingProxy" data-en="Server Proxy">服务代理</span>
+              <button type="button" class="btn btn-secondary btn-sm btn-proxy" id="btnProxyToggle">关闭</button>
+            </div>
+          </div>
+        </div>
+        <div style="display:none">
+          <div class="about-sec-title" id="aboutSecInfo" data-en="App Info">应用信息</div>
+          <div class="about-meta-card" id="aboutInfoCard"></div>
+        </div>
+        <div id="aboutShortcutsSec">
+          <div class="about-sec-title" id="aboutSecKeys" data-en="Shortcuts">快捷按键</div>
+          <div class="about-meta-card" id="aboutKeyList"></div>
+        </div>
+      </div>
+      <div id="aboutApiView" style="display:none">
+        <div>
+          <div class="about-sec-title" id="aboutSecApis" data-en="Service API">服务接口</div>
+          <div class="api-list" id="aboutApiList"></div>
+        </div>
+        <div id="aboutPluginSecs" style="display:contents"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="vipModal" role="dialog" aria-modal="true" aria-labelledby="vipModalTitle" inert>
+  <div class="modal-box">
+    <div class="modal-head">
+      <button type="button" class="icon-btn modal-back" id="btnAccBack" title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
+      <h3 id="vipModalTitle" data-en="Accounts">平台账号</h3>
+      <div class="modal-seg-wrap" id="accAuthTabsWrap" style="display:none">
+        <div class="sheet-seg">
+          <button type="button" class="sheet-seg-btn" id="btnAccTabQr" data-en="Scan">扫码</button>
+          <button type="button" class="sheet-seg-btn" id="btnAccTabManual" data-en="Cookie">凭据</button>
+        </div>
+      </div>
+    </div>
+    <p id="vipModalHint" data-en="Sign in with QR or Cookie to unlock higher quality, cloud playlists, and push">支持扫码或输入凭据登录各平台账号，解锁高音质、云歌单与推送</p>
+    <div class="acc-list" id="accList"></div>
+
+    <div class="text-panel" id="accManualPanel" style="display:none">
+      <p class="acc-manual-hint" id="accManualHint"></p>
+      <textarea class="modal-input" id="accCookieInput" rows="5" spellcheck="false" placeholder="粘贴整段 Cookie 或 Copy as cURL" data-en-ph="Paste full Cookie or Copy as cURL"></textarea>
+    </div>
+    <div class="qr-panel" id="accQrPanel" style="display:none">
+      <div class="qr-stage"><div class="qr-box" id="accQrBox" title="点击刷新二维码" data-en-title="Tap to refresh QR"><img id="accQrImg" alt="QR"></div></div>
+      <p class="acc-manual-hint qr-status" id="accQrStatus"></p>
+    </div>
+    <div class="modal-btns" id="vipModalBtns" style="display:none">
+      <a class="btn btn-secondary modal-btn-lead" id="btnAccLogin" target="_blank" rel="noopener" style="display:none" data-en="Open login ↗">打开登录页 ↗</a>
+      <button type="button" class="btn btn-primary" id="btnAccSave" style="display:none" data-en="Save">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="srcModal" role="dialog" aria-modal="true" aria-labelledby="srcModalTitle" inert>
+  <div class="modal-box about-box" style="height:min(620px,88vh)">
+    <div class="modal-head">
+      <button type="button" class="icon-btn modal-back" data-close title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
+      <h3 id="srcModalTitle" data-en="Sources">动态音源</h3>
+    </div>
+    <div class="about-scroll" id="srcRowsWrap"><div class="about-meta-card" id="srcRows"></div></div>
+    <textarea class="modal-input" id="srcText" spellcheck="false" style="display:none;flex:1;min-height:0;max-height:none;resize:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px" placeholder="编辑 muziko.src JSON，或直接粘贴天书 / 配置链接" data-en-ph="Edit muziko.src JSON, or paste Tianshu / URL"></textarea>
+    <div class="modal-btns">
+      <button type="button" class="btn btn-secondary modal-btn-lead" id="btnSrcCopy" data-en="Copy Tianshu">复制天书</button>
+      <button type="button" class="btn btn-secondary" id="btnSrcSwitch" data-en="Edit">编辑</button>
+      <button type="button" class="btn btn-primary" id="btnSrcSave" data-en="Save">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="transferModal" role="dialog" aria-modal="true" aria-labelledby="tfModalTitle" inert>
+  <div class="modal-box">
+    <div class="modal-head">
+      <button type="button" class="icon-btn modal-back" data-close title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
+      <div class="modal-seg-wrap">
+        <div class="sheet-seg">
+          <button type="button" class="sheet-seg-btn" id="btnTfTabQr" data-en="Scan">扫码</button>
+          <button type="button" class="sheet-seg-btn" id="btnTfTabText" data-en="Tianshu">天书</button>
+        </div>
+      </div>
+      <span id="tfModalTitle" style="display:none"></span>
+    </div>
+    <div class="text-panel" id="tfTextPanel">
+      <p id="tfTextHint"></p>
+      <textarea class="modal-input" id="tfTextInput" rows="5" spellcheck="false" placeholder="粘贴天书或 JSON 导入" data-en-ph="Paste Tianshu or JSON to import"></textarea>
+      <div class="modal-btns">
+        <button type="button" class="btn btn-secondary modal-btn-lead" id="btnTfCopy" data-en="Copy Tianshu">复制天书</button>
+        <button type="button" class="btn btn-primary" id="btnTfImport" data-en="Import">导入</button>
+      </div>
+    </div>
+    <div class="qr-panel" id="tfQrPanel" style="display:none">
+      <div class="qr-stage" id="tfQrStage"><div class="qr-box" id="tfQrBox" title="点击刷新二维码" data-en-title="Tap to refresh QR"><img id="tfQrImg" alt="QR"></div></div>
+      <p class="acc-manual-hint qr-status" id="tfQrStatus"></p>
+      <div class="modal-btns">
+        <a class="btn btn-secondary modal-btn-lead" id="btnTfOpen" target="_blank" rel="noopener" style="display:none"><span data-en="Open Transfer Page ↗">打开迁移页 ↗</span></a>
+        <div class="about-settings-acts" id="tfServerBtns" style="display:none">
+          <button type="button" class="btn btn-secondary" id="btnUploadData"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-upload"/></svg><span data-en="Push">推送</span></button>
+          <button type="button" class="btn btn-secondary" id="btnRestoreData"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-download"/></svg><span data-en="Pull">拉取</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<audio id="audio" preload="metadata"></audio>
+
+<script>
+(() => {
+  'use strict';
+/* @MUZIKO_JS */
+})();
+</script>
+</body>
+</html>
