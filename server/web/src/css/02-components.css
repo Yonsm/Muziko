@@ -394,14 +394,13 @@
   .row-info { flex: 1; min-width: 0; }
   .row-title {
     font-size: 15px;
-    font-weight: 500;
     color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     letter-spacing: -0.15px;
   }
-  .row.playing .row-title { color: var(--accent); }
+  .row.playing .row-title { color: var(--accent); font-weight: 500; }
   .row-sub {
     font-size: 13px;
     color: var(--text-2);
