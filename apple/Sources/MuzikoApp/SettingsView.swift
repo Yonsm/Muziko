@@ -835,7 +835,7 @@ struct DataTransferSheet: View {
             }
         }
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 500, idealHeight: 460)
+        .muzikoSheetFrame(idealWidth: 500, idealHeight: 500)
         .background(pal.card)
         #else
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -996,19 +996,19 @@ struct MuzikoQRStageView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(Color.white)
-                        .frame(width: 256, height: 256)
+                        .frame(width: 288, height: 288)
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
                     if let data = imageData, !data.isEmpty {
                         #if os(macOS)
                         if let img = NSImage(data: data) {
                             Image(nsImage: img).interpolation(.none).resizable().scaledToFit()
-                                .frame(width: 232, height: 232)
+                                .frame(width: 264, height: 264)
                                 .opacity(refreshing ? 0.35 : 1)
                         }
                         #else
                         if let img = UIImage(data: data) {
                             Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
-                                .frame(width: 232, height: 232)
+                                .frame(width: 264, height: 264)
                                 .opacity(refreshing ? 0.35 : 1)
                         }
                         #endif

@@ -267,10 +267,6 @@ public struct AppleVIPSheet: View {
     @State private var webError: String? = nil
     @State private var webReloadTick: Int = 0
     @FocusState private var isCookieFocused: Bool
-    #if os(macOS)
-    @State private var headerHeight: CGFloat = 68
-    @State private var listHeight: CGFloat = 400
-    #endif
 
     public init(onClose: @escaping () -> Void) {
         self.onClose = onClose
@@ -403,9 +399,6 @@ public struct AppleVIPSheet: View {
             .padding(.horizontal, isCompactWidth ? 16 : 22)
             .padding(.top, 18)
             .padding(.bottom, 12)
-            #if os(macOS)
-            .muzikoMeasureHeight($headerHeight)
-            #endif
             .zIndex(10)
 
             ZStack(alignment: .top) {
@@ -453,7 +446,7 @@ public struct AppleVIPSheet: View {
         .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 500, idealHeight: max(460, ceil(headerHeight + max(listHeight, 390))))
+        .muzikoSheetFrame(idealWidth: 500, idealHeight: 500)
         #endif
     }
 
@@ -623,12 +616,7 @@ public struct AppleVIPSheet: View {
 
     @ViewBuilder
     private func vipListBody(vipMap: [String: VIPStatus]) -> some View {
-        let rowsStack = VStack(spacing: 8) {
-            ForEach(activePlatforms, id: \.id) { pf in
-                vipPlatformRow(pf: pf, vip: vipMap[pf.id])
-            }
-        }
-        let bodyContent = VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             Group {
                 if state.features.readOnly {
                     Text(tr("平台账号凭据由主用户统一管理，当前可查看登录状态", "Account cookies are managed by the primary user; view status here"))
@@ -643,16 +631,29 @@ public struct AppleVIPSheet: View {
             .font(.system(size: 13))
             .foregroundStyle(pal.text2)
             .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 22)
 
-            rowsStack
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 10) {
+                    ForEach(activePlatforms, id: \.id) { pf in
+                        vipPlatformRow(pf: pf, vip: vipMap[pf.id])
+                    }
+                    #if os(macOS)
+                    if ((NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.sheetParent == nil })?.contentLayoutRect.height ?? 780) >= 548 {
+                        ForEach(0..<max(0, 5 - activePlatforms.count), id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(pal.text.opacity(0.025))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+                                .frame(height: 64)
+                        }
+                    }
+                    #endif
+                }
+                .padding(.horizontal, 22)
+                .padding(.bottom, 18)
+            }
+            .frame(maxHeight: .infinity)
         }
-        .padding(.horizontal, 22)
-        .padding(.bottom, 20)
-        #if os(macOS)
-        .muzikoMeasureHeight($listHeight)
-        #endif
-
-        ScrollView(.vertical, showsIndicators: false) { bodyContent }
     }
 
     private func authTabs(for meta: SourceMeta) -> [(title: String, target: SubView)] {
@@ -725,7 +726,7 @@ public struct AppleVIPSheet: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 11)
         .background(pal.bg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
     }
