@@ -728,7 +728,7 @@ LRESULT CALLBACK qr_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       ncm.lfMessageFont.lfHeight = -S(13);
       st->font = CreateFontIndirectW(&ncm.lfMessageFont);
       RECT rc{}; GetClientRect(hwnd, &rc);
-      int cw = rc.right - rc.left, ch = rc.bottom - rc.top, pad = S(22), qr_sz = S(256);
+      int cw = rc.right - rc.left, ch = rc.bottom - rc.top, pad = S(22), qr_sz = S(288);
       int qr_x = (cw - qr_sz) / 2, qr_y = S(48);
       st->qr_rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
       auto mk = [&](const wchar_t* cls, const wchar_t* txt, DWORD style, int x, int y, int w, int h, int id) {
@@ -949,7 +949,7 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       int tab_w = S(84), tab_h = S(28), tab_gap = S(8), tab_x = (cw - tab_w * 2 - tab_gap) / 2;
       st->btn_tab_qr = mk(L"BUTTON", L"扫码 ✓", WS_TABSTOP | BS_PUSHBUTTON, tab_x, S(14), tab_w, tab_h, kIdTfTabQr);
       st->btn_tab_text = mk(L"BUTTON", L"天书", WS_TABSTOP | BS_PUSHBUTTON, tab_x + tab_w + tab_gap, S(14), tab_w, tab_h, kIdTfTabText);
-      int qr_sz = S(256), qr_x = (cw - qr_sz) / 2, qr_y = S(78);
+      int qr_sz = S(288), qr_x = (cw - qr_sz) / 2, qr_y = S(78);
       st->qr_rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
       st->hwnd_qr_hint = mk(L"STATIC", L"其他设备扫码导出或导入数据（点击二维码刷新）", SS_CENTER, pad, S(50), cw - pad * 2, S(22), 0);
       st->hwnd_qr_status = mk(L"STATIC", L"正在准备…", SS_CENTER, pad, qr_y + qr_sz + S(10), cw - pad * 2, S(22), 0);
@@ -1160,7 +1160,7 @@ QRLoginOutcome show_qr_login(HWND owner, const SourceMeta& meta, std::vector<VIP
     RegisterClassExW(&wc); reg = true;
   }
   UINT dpi = owner ? GetDpiForWindow(owner) : 96;
-  int w = scale_px(500, dpi), h = scale_px(460, dpi);
+  int w = scale_px(500, dpi), h = scale_px(500, dpi);
   POINT p = center_dialog_pos(owner, w, h);
   auto st = std::make_shared<QRDialogState>();
   st->platform = meta.id;
@@ -1195,7 +1195,7 @@ bool show_transfer_dialog(HWND owner, const std::string& kind,
     RegisterClassExW(&wc); reg = true;
   }
   UINT dpi = owner ? GetDpiForWindow(owner) : 96;
-  int w = scale_px(500, dpi), h = scale_px(460, dpi);
+  int w = scale_px(500, dpi), h = scale_px(500, dpi);
   POINT p = center_dialog_pos(owner, w, h);
   auto st = std::make_shared<TransferDialogState>();
   st->kind = kind;
