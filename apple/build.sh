@@ -470,6 +470,7 @@ build_macos() {
 
   local build_time
   build_time="$(date '+%Y-%m-%d %H:%M:%S')"
+  (cd "$SERVER_DIR" && go generate ./web)
   (cd "$SERVER_DIR" && CGO_ENABLED=1 GOOS=darwin GOARCH="$go_arch" \
     CC="clang -isysroot $mac_sdk -arch $swift_arch -mmacosx-version-min=$MACOS_MIN" \
     go build -tags no_svr -trimpath -buildmode=c-archive \
@@ -705,6 +706,7 @@ build_ios() {
   mkdir -p "$vendor"
   local build_time
   build_time="$(date '+%Y-%m-%d %H:%M:%S')"
+  (cd "$SERVER_DIR" && go generate ./web)
   (cd "$SERVER_DIR" && CGO_ENABLED=1 GOOS=ios GOARCH=arm64 \
     CC="clang -isysroot $ios_sdk -arch arm64 -miphoneos-version-min=$IOS_MIN" \
     go build -tags no_svr -trimpath -buildmode=c-archive \
@@ -957,6 +959,7 @@ build_tvos() {
   mkdir -p "$vendor"
   local build_time
   build_time="$(date '+%Y-%m-%d %H:%M:%S')"
+  (cd "$SERVER_DIR" && go generate ./web)
   (cd "$SERVER_DIR" && CGO_ENABLED=1 GOOS=ios GOARCH=arm64 \
     CC="clang -isysroot $tv_sdk -arch arm64 -mtvos-version-min=$TVOS_MIN" \
     go build -tags no_svr -trimpath -buildmode=c-archive \

@@ -63,12 +63,14 @@ if [ -n "${RES_DIR}" ] && [ -f "${ICON_SRC}" ]; then
   esac
 fi
 
-# 增量跳过：配置与 SDK 未变且 server 下无更新的 Go 源文件/依赖清单时直接复用现有静态库
+# 增量跳过：配置与 SDK 未变且 server 下无更新的 Go/Web 源文件/依赖清单时直接复用现有静态库
 STAMP="${PLATFORM}|${SDKROOT}|${ARCHS:-arm64}|${MIN_FLAG}|${APP_VERSION}"
-if [ -f "${OUT_LIB}" ] && [ -f "${STAMP_FILE}" ] && [ "$(cat "${STAMP_FILE}")" = "${STAMP}" ] \
-   && [ -z "$(find "${SERVER_DIR}" \( -name '*.go' -o -name 'go.mod' -o -name 'go.sum' \) -newer "${OUT_LIB}" -print -quit)" ]; then
+if [ -f "${OUT_LIB}" ] && [ -f "${STAMP_FILE}" ] && [ -f "${SERVER_DIR}/web/index.htm.gz" ] && [ -f "${SERVER_DIR}/web/index_meta_gen.go" ] && [ "$(cat "${STAMP_FILE}")" = "${STAMP}" ] \
+   && [ -z "$(find "${SERVER_DIR}" \( -name '*.go' -o -name 'go.mod' -o -name 'go.sum' -o -path "${SERVER_DIR}/web/src/*" \) -newer "${OUT_LIB}" -print -quit)" ]; then
   exit 0
 fi
+
+(cd "${SERVER_DIR}" && go generate ./web)
 
 CLANG_BIN="$(xcrun --find clang)"
 BUILD_TIME="$(date '+%Y-%m-%d %H:%M:%S')"
