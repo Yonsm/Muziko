@@ -228,8 +228,13 @@ window.muziko-window {
   color: @mz_text;
 }
 
+.mz-row .mz-row-title {
+  font-weight: inherit;
+}
+
 .mz-row.playing .mz-row-title {
   color: @mz_accent;
+  font-weight: 500;
 }
 
 .mz-row-sub {
