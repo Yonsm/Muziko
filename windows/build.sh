@@ -22,6 +22,7 @@ BUILD_TIME="$(date '+%Y-%m-%d %H:%M:%S')"
 
 echo "=== [Windows 1/3] 编译 Go C-ABI 动态库 (muziko.dll, v${VERSION}) ==="
 mkdir -p "$ROOT_DIR/windows/lib"
+(cd "$ROOT_DIR/server" && go generate ./web)
 (cd "$ROOT_DIR/server" && CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC="${CC:-gcc}" \
   go build -trimpath -tags no_svr \
   -ldflags="-s -w -buildid= -X 'muziko/config.Version=${VERSION}' -X 'muziko/config.BuildTime=${BUILD_TIME}'" \
