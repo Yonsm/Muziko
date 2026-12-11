@@ -277,7 +277,17 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			pl := source.PlaylistSummary{ID: id, Source: "_libdir", Name: name, Count: len(items)}.AsTrack(a.Lang)
 			return json.Marshal(map[string]any{"playlist": pl, "tracks": items, "total": len(items), "hasMore": false})
 		}
-		pl, tracks, total, hasMore, err := s.PlaylistDetail(ctx, src, id, a.Limit, a.Offset)
+		var (
+			pl      source.PlaylistSummary
+			tracks  []source.Track
+			total   int
+			hasMore bool
+		)
+		if a.Offset == 0 && a.Limit > 100 {
+			pl, tracks, total, hasMore, err = s.PlaylistDetailAll(ctx, src, id, a.Limit)
+		} else {
+			pl, tracks, total, hasMore, err = s.PlaylistDetail(ctx, src, id, a.Limit, a.Offset)
+		}
 		if err != nil {
 			return nil, err
 		}

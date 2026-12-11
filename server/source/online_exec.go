@@ -61,6 +61,13 @@ func NewOnlineProvider(src OnlineSource, rootHeaders map[string]string, cookie s
 	return p
 }
 
+// SetHTTPClient 替换底层 HTTP 客户端（供测试注入离线 RoundTripper）。
+func (p *OnlineProvider) SetHTTPClient(c *http.Client) {
+	if c != nil {
+		p.cli = c
+	}
+}
+
 func (p *OnlineProvider) Name() string { return p.src.ID() }
 
 func (p *OnlineProvider) CanLogin() bool {
