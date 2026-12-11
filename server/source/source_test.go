@@ -1147,3 +1147,86 @@ func TestTianshuSlimDefaultsAndCodec(t *testing.T) {
 		t.Fatalf("格式化 JSON 往返失败: err=%v got=%q", err, decPretty)
 	}
 }
+
+func TestSearchPagination(t *testing.T) {
+	mkSrc := func(en string) OnlineSource {
+		s := OnlineSource{En: en, Name: en}
+		s.Ops.Search = &OpSpec{
+			URL:  "https://search.example.invalid/" + en + "?limit={limit}&offset={offset}&page={page}&page0={page0}",
+			List: "list",
+			Map:  map[string]string{"rid": "id", "title": "title"},
+		}
+		return s
+	}
+	var gotQueries []string
+	var mu sync.Mutex
+	mkProv := func(en string, page1Count, page2Count int) *OnlineProvider {
+		p := NewOnlineProvider(mkSrc(en), nil, "")
+		p.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			mu.Lock()
+			gotQueries = append(gotQueries, en+":"+req.URL.RawQuery)
+			mu.Unlock()
+			n := page1Count
+			if req.URL.Query().Get("page") == "2" {
+				n = page2Count
+			}
+			var items []string
+			for i := 0; i < n; i++ {
+				items = append(items, fmt.Sprintf(`{"id":"%s-%s-%d","title":"Song %d"}`, en, req.URL.Query().Get("page"), i, i))
+			}
+			body := `{"list":[` + strings.Join(items, ",") + `]}`
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		})}
+		return p
+	}
+
+	reg := NewOnlineRegistry()
+	reg.Register(mkProv("A", 30, 5))
+	reg.Register(mkProv("B", 15, 15))
+	ctx := context.Background()
+
+	// 1. 单源分页：第 1 页满 30 条 hasMore=true，第 2 页仅 5 条 hasMore=false
+	tr1, _, _, more1 := reg.SearchDetailedPage(ctx, "A", "test", 30, 0)
+	if len(tr1) != 30 || !more1 {
+		t.Fatalf("单源第 1 页期望 30 条且 hasMore=true，实际 len=%d hasMore=%v", len(tr1), more1)
+	}
+	tr2, _, _, more2 := reg.SearchDetailedPage(ctx, "A", "test", 30, 30)
+	if len(tr2) != 5 || more2 {
+		t.Fatalf("单源第 2 页期望 5 条且 hasMore=false，实际 len=%d hasMore=%v", len(tr2), more2)
+	}
+
+	// 2. 聚合分页：offset=30, limit=30 时每源应推进到 page=2, page0=1, offset=15
+	gotQueries = nil
+	trAll, _, _, moreAll := reg.SearchDetailedPage(ctx, "", "test", 30, 30)
+	if len(trAll) != 20 || !moreAll {
+		t.Fatalf("聚合第 2 页期望 20 条(A=5+B=15)且 hasMore=true，实际 len=%d hasMore=%v", len(trAll), moreAll)
+	}
+	for _, q := range gotQueries {
+		if !strings.Contains(q, "limit=15&offset=15&page=2&page0=1") {
+			t.Fatalf("聚合第 2 页上游分页参数异常: %s", q)
+		}
+	}
+
+	// 3. 未声明分页变量的旧配置源：第 1 页返回 hasMore=false，第 2 页不发起重复请求
+	staticSrc := OnlineSource{En: "OLD", Name: "OLD"}
+	staticSrc.Ops.Search = &OpSpec{
+		URL:  "https://search.example.invalid/OLD?page=1&limit={limit}",
+		List: "list",
+		Map:  map[string]string{"rid": "id", "title": "title"},
+	}
+	var oldHits atomic.Int32
+	oldProv := NewOnlineProvider(staticSrc, nil, "")
+	oldProv.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		oldHits.Add(1)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"list":[{"id":"1","title":"A"}]}`)), Header: make(http.Header)}, nil
+	})}
+	regOld := NewOnlineRegistry()
+	regOld.Register(oldProv)
+	if _, _, _, moreOld := regOld.SearchDetailedPage(ctx, "OLD", "test", 1, 0); moreOld {
+		t.Fatalf("无分页占位符的旧源不应返回 hasMore=true")
+	}
+	if trOld2, _, _, _ := regOld.SearchDetailedPage(ctx, "OLD", "test", 1, 1); len(trOld2) != 0 || oldHits.Load() != 1 {
+		t.Fatalf("无分页占位符的旧源 offset>0 应直接返回空且不再请求上游，实际 len=%d hits=%d", len(trOld2), oldHits.Load())
+	}
+}
+

@@ -115,20 +115,20 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 
 	case "search":
 		a, err := decodeInvokeArgs[struct {
-			Source, Q string
-			Limit     int
+			Source, Q     string
+			Limit, Offset int
 		}](raw)
 		if err != nil {
 			return nil, err
 		}
-		tracks, errs, incomplete := s.Search(ctx, a.Source, a.Q, a.Limit)
+		tracks, errs, incomplete, hasMore := s.SearchPage(ctx, a.Source, a.Q, a.Limit, a.Offset)
 		if errs == nil {
 			errs = map[string]string{}
 		}
 		if incomplete == nil {
 			incomplete = []string{}
 		}
-		return json.Marshal(map[string]any{"tracks": tracks, "errors": errs, "incomplete": incomplete})
+		return json.Marshal(map[string]any{"tracks": tracks, "errors": errs, "incomplete": incomplete, "hasMore": hasMore})
 
 	case "url":
 		a, err := decodeInvokeArgs[struct {

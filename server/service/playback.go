@@ -51,31 +51,38 @@ func (s *Service) FillOnlineTracks(tracks []source.Track) {
 
 // Search 带缓存的聚合搜索（全源搜索自动去重并按可播优先排序）。
 func (s *Service) Search(ctx context.Context, src, q string, limit int) ([]source.Track, map[string]string, []string) {
+	tracks, errs, incomplete, _ := s.SearchPage(ctx, src, q, limit, 0)
+	return tracks, errs, incomplete
+}
+
+// SearchPage 带缓存的分页聚合搜索，返回曲目、错误、未完成音源与是否还有下一页。
+func (s *Service) SearchPage(ctx context.Context, src, q string, limit, offset int) ([]source.Track, map[string]string, []string, bool) {
 	if s.Providers == nil {
-		return []source.Track{}, map[string]string{}, nil
+		return []source.Track{}, map[string]string{}, nil, false
 	}
 	if limit <= 0 {
-		limit = 20
+		limit = 30
 	}
 	limit = min(limit, 50)
-	key := fmt.Sprintf("search:%s:%d:%s", src, limit, strings.ToLower(q))
-	if tracks, ok := cacheGetJSON[[]source.Track](s.Cache, key); ok && tracks != nil {
-		s.Providers.FillCachedPics(tracks)
-		return tracks, map[string]string{}, []string{}
+	offset = max(offset, 0)
+	type searchCache struct {
+		Tracks  []source.Track `json:"tracks"`
+		HasMore bool           `json:"hasMore"`
 	}
-	fetchLimit := limit
-	if src == "" {
-		fetchLimit = min(limit*2, 50)
+	key := fmt.Sprintf("search:%s:%d:%d:%s", src, limit, offset, strings.ToLower(q))
+	if cached, ok := cacheGetJSON[searchCache](s.Cache, key); ok && cached.Tracks != nil {
+		s.Providers.FillCachedPics(cached.Tracks)
+		return cached.Tracks, map[string]string{}, []string{}, cached.HasMore
 	}
-	tracks, errs, incomplete := s.Providers.SearchDetailed(ctx, src, q, fetchLimit)
+	tracks, errs, incomplete, hasMore := s.Providers.SearchDetailedPage(ctx, src, q, limit, offset)
 	s.FillOnlineTracks(tracks)
 	if src == "" && len(tracks) > 1 {
 		tracks = RankAndDedupOnline(tracks, limit)
 	}
 	if len(tracks) > 0 && len(errs) == 0 && len(incomplete) == 0 {
-		cacheSetJSON(s.Cache, key, tracks, 5*time.Minute)
+		cacheSetJSON(s.Cache, key, searchCache{Tracks: tracks, HasMore: hasMore}, 5*time.Minute)
 	}
-	return tracks, errs, incomplete
+	return tracks, errs, incomplete, hasMore
 }
 
 // URL 带缓存的取链。
