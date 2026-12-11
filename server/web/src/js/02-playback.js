@@ -852,7 +852,7 @@
         else if (act === 'dlpl') {
           const dlDir = tr('歌单', 'Playlists') + '/' + (isLocalPl ? item._localPl.name : item.title);
           if (isLocalPl) void enqueueDownloads(item._localPl.items, dlDir);
-          else void rpc('playlist', { source: item.source, id: plId, limit: 200, offset: 0, lang: IS_ZH ? 'zh' : 'en' }, undefined, getApiTimeoutMs()).then((d) => enqueueDownloads(boardItems(d.tracks || []), dlDir)).catch((err) => showToast(formatApiError(err, tr('下载歌单', 'Download playlist')), true));
+          else void fetchOnlinePlaylist({ source: item.source, id: plId }).then(({ tracks }) => enqueueDownloads(tracks, dlDir)).catch((err) => showToast(formatApiError(err, tr('下载歌单', 'Download playlist')), true));
         }
         else if (act === 'import') void importOnlinePlaylistAsLocal(item);
         else if (act.startsWith('sync:')) void pushToPlatform(act.slice(5), isLibDir ? { dir: plId } : isLocalPl ? { pl: item._localPl } : { fromSource: item.source, fromId: plId, name: item.title || item.name || '' });

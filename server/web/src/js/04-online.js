@@ -295,7 +295,7 @@
     }
   }
   async function fetchOnlinePlaylist(args, signal) {
-    const data = await rpc('playlist', Object.assign({ limit: 100, offset: 0, lang: IS_ZH ? 'zh' : 'en' }, args), signal, getApiTimeoutMs());
+    const data = await rpc('playlist', Object.assign({ limit: 500, offset: 0, lang: IS_ZH ? 'zh' : 'en' }, args), signal, getApiTimeoutMs() * 2);
     const raw = data.tracks || [];
     return { playlist: data.playlist || {}, tracks: raw.length && raw[0].file ? localTracks({ tracks: raw }) : boardItems(raw) };
   }
