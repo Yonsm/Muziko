@@ -49,6 +49,13 @@ func (s *Service) FillOnlineTracks(tracks []source.Track) {
 	}
 }
 
+func (s *Service) hydrateCachedTracks(tracks []source.Track) {
+	if s.Providers != nil {
+		s.Providers.FillCachedPics(tracks)
+	}
+	s.FillOnlineTracks(tracks)
+}
+
 // Search 带缓存的聚合搜索（全源搜索自动去重并按可播优先排序）。
 func (s *Service) Search(ctx context.Context, src, q string, limit int) ([]source.Track, map[string]string, []string) {
 	tracks, errs, incomplete, _ := s.SearchPage(ctx, src, q, limit, 0)
@@ -77,7 +84,7 @@ func (s *Service) SearchPage(ctx context.Context, src, q string, limit, offset i
 	}
 	key := fmt.Sprintf("search:%s:%d:%d:%s", src, limit, offset, strings.ToLower(q))
 	if cached, ok := cacheGetJSON[searchCache](s.Cache, key); ok && cached.Tracks != nil {
-		s.Providers.FillCachedPics(cached.Tracks)
+		s.hydrateCachedTracks(cached.Tracks)
 		return cached.Tracks, map[string]error{}, []string{}, cached.HasMore
 	}
 	tracks, errs, incomplete, hasMore := s.Providers.SearchDetailedPage(ctx, src, q, limit, offset)
@@ -319,7 +326,7 @@ func (s *Service) BoardTracks(ctx context.Context, boardID string, limit, offset
 	}
 	key := fmt.Sprintf("board:%s:%d:%d", boardID, limit, offset)
 	if cached, ok := cacheGetJSON[boardCache](s.Cache, key); ok && cached.Tracks != nil {
-		s.Providers.FillCachedPics(cached.Tracks)
+		s.hydrateCachedTracks(cached.Tracks)
 		return cached.Board, cached.Tracks, nil
 	}
 	board, tracks, err := s.Providers.BoardTracks(ctx, boardID, limit, offset)

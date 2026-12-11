@@ -81,8 +81,7 @@ func (s *Service) PlaylistDetail(ctx context.Context, src, id string, limit, off
 	}
 	key := fmt.Sprintf("pldetail:%s:%s:%d:%d", src, id, limit, offset)
 	if c, ok := cacheGetJSON[detailCache](s.Cache, key); ok && c.Tracks != nil {
-		s.Providers.FillCachedPics(c.Tracks)
-		s.FillOnlineTracks(c.Tracks)
+		s.hydrateCachedTracks(c.Tracks)
 		return c.Playlist, c.Tracks, c.Total, c.HasMore, nil
 	}
 	pl, tracks, total, hasMore, err := s.Providers.PlaylistDetail(ctx, src, id, limit, offset)
