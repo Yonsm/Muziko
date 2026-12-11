@@ -24,6 +24,8 @@ namespace Muziko {
         private bool in_search_mode = false;
         private GenericArray<TrackItem> current_tracks = new GenericArray<TrackItem> ();
         private string board_query = "";
+        private string search_query = "";
+        private string search_source = "";
         private int board_offset = 0;
         private uint req_seq = 0;
         private int col_count = 1;
@@ -288,8 +290,12 @@ namespace Muziko {
             in_search_mode = false;
             var boards = filtered_boards ();
             if (boards.length == 0) {
+                req_seq++;
                 active_board_id = "";
                 current_tracks = new GenericArray<TrackItem> ();
+                btn_load_more.visible = false;
+                btn_load_more.sensitive = true;
+                btn_load_more.label = "加载更多";
                 render_board_chips ();
                 show_empty ("暂无可用榜单");
                 return;
@@ -412,17 +418,20 @@ namespace Muziko {
         }
 
         private void load_more_board () {
-            if (in_search_mode || active_board_id.length == 0 || board_offset >= 500 || !btn_load_more.sensitive) return;
+            bool is_search = in_search_mode;
+            int max_off = is_search ? 300 : 500;
+            if ((is_search ? search_query.length == 0 : active_board_id.length == 0) || board_offset >= max_off || !btn_load_more.sensitive) return;
             uint seq = req_seq;
             string bid = active_board_id;
-            string q = board_query;
+            string q = is_search ? search_query : board_query;
+            string src = search_source;
             int offset = board_offset;
             btn_load_more.sensitive = false;
             btn_load_more.label = "加载中...";
 
             new Thread<void> ("muziko-board-more", () => {
                 try {
-                    var res = client.fetch_board_tracks_page (bid, 30, offset, q);
+                    var res = is_search ? client.search_online (q, src, 30, offset) : client.fetch_board_tracks_page (bid, 30, offset, q);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
@@ -437,14 +446,20 @@ namespace Muziko {
                                 current_tracks.add (res.tracks[i]);
                             }
                         }
-                        board_offset += (int) res.tracks.length;
-                        btn_load_more.visible = res.has_more && res.tracks.length > 0 && board_offset < 500;
-                        if (tracks_grid != null && start > 0) {
-                            append_track_rows (start);
-                            bool has_dl = false;
-                            for (int i = 0; i < current_tracks.length; i++) { if (current_tracks[i].is_downloadable ()) { has_dl = true; break; } }
-                            list_actions_changed (current_tracks.length > 0, has_dl);
-                        } else {
+                        int added = (int) current_tracks.length - start;
+                        board_offset += is_search ? 30 : (int) res.tracks.length;
+                        btn_load_more.visible = res.has_more && (is_search ? added > 0 : res.tracks.length > 0) && board_offset < max_off;
+                        if (added > 0) {
+                            if (is_search) render_board_chips ();
+                            if (tracks_grid != null && start > 0) {
+                                append_track_rows (start);
+                                bool has_dl = false;
+                                for (int i = 0; i < current_tracks.length; i++) { if (current_tracks[i].is_downloadable ()) { has_dl = true; break; } }
+                                list_actions_changed (current_tracks.length > 0, has_dl);
+                            } else {
+                                render_tracks ();
+                            }
+                        } else if (tracks_grid == null) {
                             render_tracks ();
                         }
                         return Source.REMOVE;
@@ -502,7 +517,12 @@ namespace Muziko {
             req_seq++;
             uint seq = req_seq;
             in_search_mode = true;
+            board_offset = 0;
+            search_query = q;
+            search_source = active_source;
             btn_load_more.visible = false;
+            btn_load_more.sensitive = true;
+            btn_load_more.label = "加载更多";
             current_tracks = new GenericArray<TrackItem> ();
             render_board_chips ();
             show_empty ("正在搜索...");
@@ -512,11 +532,13 @@ namespace Muziko {
             var src = active_source;
             new Thread<void> ("muziko-search", () => {
                 try {
-                    var tracks = client.search_online (q, src, 25);
+                    var res = client.search_online (q, src, 30, 0);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
-                        current_tracks = tracks;
+                        current_tracks = res.tracks;
+                        board_offset = 30;
+                        btn_load_more.visible = res.has_more && res.tracks.length > 0 && board_offset < 300;
                         render_board_chips ();
                         render_tracks ();
                         return Source.REMOVE;

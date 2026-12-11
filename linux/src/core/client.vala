@@ -285,13 +285,17 @@ namespace Muziko {
             } catch (ServiceError e) { return ""; }
         }
 
-        public GenericArray<TrackItem> search_online (string query, string source = "", int limit = 20) throws ServiceError {
+        public BoardTracksPage search_online (string query, string source = "", int limit = 30, int offset = 0) throws ServiceError {
             var args = new Json.Object ();
             args.set_string_member ("q", query);
             args.set_string_member ("source", source);
             args.set_int_member ("limit", limit);
+            if (offset > 0) args.set_int_member ("offset", offset);
             var obj = EmbeddedService.shared ().invoke ("search", args);
-            return parse_online_tracks (obj);
+            var res = new BoardTracksPage ();
+            res.tracks = parse_online_tracks (obj);
+            res.has_more = json_bool (obj, "hasMore", false);
+            return res;
         }
 
         public string resolve_playback_uri (TrackItem track, AudioQuality quality, out HashTable<string, string>? headers_out = null, bool fresh = false, bool proxy = false, TrackItem? next = null) throws ServiceError {
