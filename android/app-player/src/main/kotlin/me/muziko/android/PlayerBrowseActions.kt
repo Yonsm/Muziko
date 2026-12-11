@@ -34,6 +34,7 @@ internal fun PlayerActivity.performSearch() {
             if (q.isEmpty()) {
                 onlineSearchMode = false
                 boardQuery = ""
+                boardHasMore = false
                 invalidateOnlineRequests()
                 keepOrLoadFirstBoardForSource()
                 return
@@ -58,14 +59,15 @@ internal fun PlayerActivity.performSearch() {
             renderOnlineTab()
             runIo {
                 try {
-                    val res = client.searchOnlineDetailed(q, req.source, 25)
+                    val res = client.searchOnlineDetailed(q, req.source, BOARD_PAGE_SIZE, 0)
                     main.post {
                         if (!isOnlineRequestActive(req)) return@post
                         boardLoading = false
                         boardError = null
                         onlineSearchMode = true
-                        onlineTracks = res.tracks
-                        boardRawOffset = res.tracks.size
+                        onlineTracks = res.tracks.distinctBy { it.key }
+                        boardRawOffset = BOARD_PAGE_SIZE
+                        boardHasMore = res.hasMore && res.tracks.isNotEmpty() && boardRawOffset < 300
                         if (activeTab == "online") renderOnlineTab()
                         if (res.incompleteSources.isNotEmpty()) {
                             val names = res.incompleteSources.joinToString(tr("、", ", ")) { features.sourceShortName(it) }
@@ -268,32 +270,44 @@ internal fun PlayerActivity.loadBoard(boardId: String, query: String = "") {
     }
 }
 
-internal fun PlayerActivity.loadMoreBoard() {
-    if (onlineSearchMode || !boardHasMore || boardLoadingMore || activeBoardId.isEmpty() || boardRawOffset >= 500) return
+internal fun PlayerActivity.loadMoreOnline() {
+    val isSearch = onlineSearchMode
+    val maxOff = if (isSearch) 300 else 500
+    if (!boardHasMore || boardLoadingMore || boardRawOffset >= maxOff || (!isSearch && activeBoardId.isEmpty())) return
     val baseReq = activeOnlineReq ?: return
-    if (baseReq.mode != "board" || baseReq.targetId != activeBoardId || baseReq.source != selectedSource) return
+    if (baseReq.source != selectedSource) return
+    if (isSearch) { if (baseReq.mode != "search" || baseReq.query.isEmpty()) return }
+    else { if (baseReq.mode != "board" || baseReq.targetId != activeBoardId) return }
     val bid = activeBoardId
     val offset = boardRawOffset
-    val q = boardQuery
+    val q = if (isSearch) baseReq.query else boardQuery
     boardLoadingMore = true
     syncLoadMoreFooter()
     runIo {
         try {
-            val res = client.fetchBoardTracksPage(bid, BOARD_PAGE_SIZE, offset, q)
-            val page = res.tracks
+            val (page, hasMore) = if (isSearch) {
+                client.searchOnlineDetailed(q, baseReq.source, BOARD_PAGE_SIZE, offset).let { it.tracks to it.hasMore }
+            } else {
+                client.fetchBoardTracksPage(bid, BOARD_PAGE_SIZE, offset, q).let { it.tracks to it.hasMore }
+            }
             main.post {
                 if (!isOnlineRequestActive(baseReq)) return@post
                 boardLoadingMore = false
                 val existing = onlineTracks.mapTo(HashSet()) { it.key }
                 val fresh = page.filter { existing.add(it.key) }
-                onlineTracks = onlineTracks + fresh
-                // 服务端翻页偏移记原始返回数，不按去重后条数
-                boardRawOffset += page.size
-                boardHasMore = res.hasMore && page.isNotEmpty() && boardRawOffset < 500
+                if (fresh.isNotEmpty()) onlineTracks = onlineTracks + fresh
+                // 搜索按页大小步进对齐后端 offset/limit，榜单按原始返回数推进
+                boardRawOffset += if (isSearch) BOARD_PAGE_SIZE else page.size
+                boardHasMore = hasMore && (if (isSearch) fresh.isNotEmpty() else page.isNotEmpty()) && boardRawOffset < maxOff
                 if (activeTab == "online") {
-                    displayedTracks = onlineTracks
-                    updateHeaderActions()
-                    notifyAdapterPreservingFocus(trackAdapter)
+                    if (fresh.isNotEmpty()) {
+                        displayedTracks = onlineTracks
+                        if (isSearch) {
+                            (cardsContainer.getChildAt(0) as? TextView)?.text = tr("搜索结果 · ${onlineTracks.size}", "Results · ${onlineTracks.size}")
+                        }
+                        updateHeaderActions()
+                        notifyAdapterPreservingFocus(trackAdapter)
+                    }
                     syncLoadMoreFooter()
                 }
             }
@@ -302,7 +316,9 @@ internal fun PlayerActivity.loadMoreBoard() {
                 if (!isOnlineRequestActive(baseReq)) return@post
                 boardLoadingMore = false
                 syncLoadMoreFooter()
-                toast(tr("加载更多榜单失败：${e.message}", "Failed to load more: ${e.message}"), isError = true)
+                val msg = if (isSearch) tr("加载更多搜索结果失败：${e.message}", "Failed to load more: ${e.message}")
+                    else tr("加载更多榜单失败：${e.message}", "Failed to load more: ${e.message}")
+                toast(msg, isError = true)
             }
         }
     }

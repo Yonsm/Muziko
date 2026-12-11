@@ -299,7 +299,7 @@ internal fun PlayerActivity.renderActiveTab() = preserveBarFocus {
 internal fun PlayerActivity.syncLoadMoreFooter() {
     if (!isLoadMoreFooterReady) return
     val (show, loading, label) = when {
-        activeTab == "online" && !onlineSearchMode && boardHasMore && onlineTracks.isNotEmpty() ->
+        activeTab == "online" && boardHasMore && onlineTracks.isNotEmpty() ->
             Triple(true, boardLoadingMore, if (boardLoadingMore) tr("加载中...", "Loading...") else tr("加载更多", "Load more"))
         activeTab == "library" && localRawOffset < localTotal && localTracks.isNotEmpty() -> {
             val rem = (localTotal - localRawOffset).coerceAtLeast(1)

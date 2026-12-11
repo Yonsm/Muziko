@@ -236,16 +236,18 @@ class MuzikoClient {
             if (obj.optBoolean("active")) obj.optString("message") else ""
         }.getOrDefault("")
 
-    fun searchOnlineDetailed(query: String, source: String = "", limit: Int = 25): OnlineSearchResult {
+    fun searchOnlineDetailed(query: String, source: String = "", limit: Int = 30, offset: Int = 0): OnlineSearchResult {
         val args = JSONObject().apply {
             put("q", query)
             put("limit", limit)
+            if (offset > 0) put("offset", offset)
             if (source.isNotEmpty()) put("source", source)
         }
         val obj = call("search", args)
         return OnlineSearchResult(
             parseTracks(obj.optJSONArray("tracks") ?: obj.optJSONArray("list"), "online"),
-            jsonStringList(obj.optJSONArray("incomplete") ?: obj.optJSONArray("incompleteSources"))
+            jsonStringList(obj.optJSONArray("incomplete") ?: obj.optJSONArray("incompleteSources")),
+            obj.optBoolean("hasMore", false)
         )
     }
 

@@ -295,7 +295,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
         setPadding(dp(20), 0, dp(20), 0)
         setOnClickListener {
             if (activeTab == "library") loadLocalPage(reset = false)
-            else if (activeTab == "online" && !onlineSearchMode) loadMoreBoard()
+            else if (activeTab == "online") loadMoreOnline()
         }
     }
     loadMoreFooterWrap = FrameLayout(this).apply {
@@ -431,9 +431,9 @@ internal fun PlayerActivity.buildMainLayout(): View {
                 if (activeTab == "library" && !localLoadingMore && localRawOffset < localTotal &&
                     dataEnd >= dataTotal - 15) {
                     loadLocalPage(reset = false)
-                } else if (activeTab == "online" && !onlineSearchMode && boardHasMore && !boardLoadingMore &&
+                } else if (activeTab == "online" && boardHasMore && !boardLoadingMore &&
                     dataTotal > 0 && dataEnd >= dataTotal - 5) {
-                    loadMoreBoard()
+                    loadMoreOnline()
                 }
             }
         })

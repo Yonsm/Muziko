@@ -343,7 +343,7 @@ data class LocalLibraryResult(
     val transfer: MuzikoClient.TransferImportResult? = null
 )
 
-data class OnlineSearchResult(val tracks: List<TrackItem>, val incompleteSources: List<String>)
+data class OnlineSearchResult(val tracks: List<TrackItem>, val incompleteSources: List<String>, val hasMore: Boolean = false)
 
 data class DownloadResult(val file: String, val size: Long, val skipped: Boolean)
 
