@@ -176,8 +176,8 @@ void MainWindow::open_search_dialog() {
                                  : (active_tab_ == MainTab::Radio
                                         ? L"电台或链接"
                                         : (active_tab_ == MainTab::Library
-                                               ? L"歌曲、歌手或音源"
-                                               : (active_tab_ == MainTab::Mine ? L"筛选当前列表" : L"歌曲或歌手")));
+                                               ? L"歌曲、歌手或天书"
+                                               : (active_tab_ == MainTab::Mine ? L"筛选当前列表" : L"歌曲、歌手或链接")));
   const auto& hist = (active_tab_ == MainTab::Podcast)
                          ? user_store_.podcast_history
                          : (active_tab_ == MainTab::Radio ? user_store_.radio_history
