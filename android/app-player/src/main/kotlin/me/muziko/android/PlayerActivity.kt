@@ -3821,7 +3821,7 @@ class PlayerActivity : Activity() {
         vipSubCleanup = onCleanup
         if (!isPhoneSheet()) {
             val maxH = (resources.displayMetrics.heightPixels - dp(48)).coerceAtLeast(dp(260))
-            val lockH = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceIn(minOf(dp(460), maxH), maxH)
+            val lockH = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceIn(minOf(dp(500), maxH), maxH)
             content.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, lockH)
         }
         val existing = vipSubDialog?.takeIf { it.isShowing }
@@ -3871,9 +3871,13 @@ class PlayerActivity : Activity() {
             background = sheetCardBg(th)
             setPadding(dp(20), dp(18), dp(20), dp(18))
         }
+        val phoneSheet = isPhoneSheet()
+        val maxH = (resources.displayMetrics.heightPixels - dp(48)).coerceAtLeast(dp(260))
+        if (!phoneSheet) {
+            card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(dp(500), maxH))
+        }
 
         card.addView(dialogHeader(tr("平台账号", "Accounts"), th, bottomPadDp = 6) { vipDialog?.dismiss() })
-
         card.addView(TextView(this).apply {
             text = if (features.readOnly) {
                 tr("平台账号凭据由主用户统一管理，当前可查看登录状态", "Account cookies are managed by the primary user; view status here")
@@ -3884,10 +3888,12 @@ class PlayerActivity : Activity() {
             setTextColor(th.text2)
             setPadding(0, 0, 0, dp(12))
         })
+        val rowsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val canEditVip = !features.readOnly
         val vipMap = vips.associateBy { it.platform }
-        for (meta in features.sourceMeta.filter { it.supportsVip }) {
+        val vipMetas = features.sourceMeta.filter { it.supportsVip }
+        for (meta in vipMetas) {
             val pf = meta.id
             val defaultName = meta.name.ifEmpty { TrackItem.providerName(pf) }
             val vip = vipMap[pf]
@@ -3997,17 +4003,29 @@ class PlayerActivity : Activity() {
                 }
                 row.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
-            card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+            rowsBox.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        }
+        if (!phoneSheet && maxH >= dp(500) && vipMetas.size < 5) {
+            val fill = Color.argb(if (th.isDark) 10 else 6, Color.red(th.text), Color.green(th.text), Color.blue(th.text))
+            repeat(5 - vipMetas.size) {
+                rowsBox.addView(View(this).apply {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(14).toFloat()
+                        setColor(fill)
+                        setStroke(dp(1), th.line, dp(5).toFloat(), dp(4).toFloat())
+                    }
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(62)).apply { bottomMargin = dp(10) })
+            }
         }
 
-        val scroll = ScrollView(this).apply {
+        card.addView(ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            isFillViewport = true
-            addView(card)
-        }
+            addView(rowsBox)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
         val existing = vipDialog?.takeIf { it.isShowing }
-        if (existing != null) existing.replaceContent(scroll, maxWidthDp = 500, sheetBgColor = th.card)
-        else vipDialog = showCardDialog(scroll, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card) { vipDialog = null }
+        if (existing != null) existing.replaceContent(card, maxWidthDp = 500, sheetBgColor = th.card)
+        else vipDialog = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card) { vipDialog = null }
     }
 
     private fun showQrLoginDialog(meta: SourceMeta, name: String) {
@@ -5872,7 +5890,8 @@ class PlayerActivity : Activity() {
             addView(qrIv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         val stage = FrameLayout(this).apply {
-            val side = minOf(dp(256), (resources.displayMetrics.widthPixels * 0.68f).toInt())
+            val maxH = (resources.displayMetrics.heightPixels - dp(240)).coerceAtLeast(dp(120))
+            val side = minOf(dp(288), (resources.displayMetrics.widthPixels * 0.68f).toInt(), maxH)
             addView(qrBox, FrameLayout.LayoutParams(side, side, Gravity.CENTER))
         }
         return stage to qrIv
@@ -6056,7 +6075,7 @@ class PlayerActivity : Activity() {
 
         card.addView(qrPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         card.addView(textPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        if (!isPhoneSheet()) card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(460))
+        if (!isPhoneSheet()) card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(500))
         dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card) {
             alive = false; stopSession()
         }
