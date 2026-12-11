@@ -37,7 +37,7 @@ func withSigner(ctx context.Context, signURL string) context.Context {
 }
 
 func withParamSign(ctx context.Context, spec *SignSpec) context.Context {
-	if spec != nil && strings.TrimSpace(spec.Salt) != "" {
+	if spec != nil && (strings.TrimSpace(spec.Salt) != "" || strings.TrimSpace(spec.Type) != "") {
 		return context.WithValue(ctx, paramSignCtxKey{}, spec)
 	}
 	return ctx
@@ -135,15 +135,22 @@ func doRequest(ctx context.Context, cli *http.Client, method, rawURL string, que
 		}
 		bodyReader = bytes.NewReader(bodyBytes)
 	}
-	if spec, _ := ctx.Value(paramSignCtxKey{}).(*SignSpec); spec != nil && spec.Salt != "" {
-		q := u.Query()
-		param := spec.Param
-		if param == "" {
-			param = "signature"
+	if spec, _ := ctx.Value(paramSignCtxKey{}).(*SignSpec); spec != nil {
+		switch {
+		case strings.EqualFold(strings.TrimSpace(spec.Type), "wbi"):
+			if err := signWBIURL(ctx, cli, u); err != nil {
+				return nil, "", err
+			}
+		case spec.Salt != "":
+			q := u.Query()
+			param := spec.Param
+			if param == "" {
+				param = "signature"
+			}
+			q.Del(param)
+			q.Set(param, paramSignBody(q, bodyBytes, spec.Salt))
+			u.RawQuery = q.Encode()
 		}
-		q.Del(param)
-		q.Set(param, paramSignBody(q, bodyBytes, spec.Salt))
-		u.RawQuery = q.Encode()
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), bodyReader)
@@ -154,6 +161,9 @@ func doRequest(ctx context.Context, cli *http.Client, method, rawURL string, que
 		for _, v := range vals {
 			req.Header.Set(k, v)
 		}
+	}
+	if req.Header.Get("User-Agent") == "" {
+		req.Header.Set("User-Agent", defaultBrowserUA)
 	}
 	if injectCookie && cookie != "" && req.Header.Get("Cookie") == "" {
 		req.Header.Set("Cookie", cookie)
@@ -312,5 +322,197 @@ func signRequest(ctx context.Context, signURL string, req *http.Request, bodyByt
 		}
 		req.Header.Set(k, v)
 	}
+	return nil
+}
+
+var (
+	wbiMixinTab = [64]int{
+		46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35,
+		27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13,
+		37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4,
+		22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52,
+	}
+	wbiNavURL = "https://api.bilibili.com/x/web-interface/nav"
+	wbiCache  struct {
+		mu        sync.Mutex
+		key       string
+		exp       time.Time
+		failUntil time.Time
+		inflight  *wbiFetch
+	}
+)
+
+type wbiFetch struct {
+	done chan struct{}
+	key  string
+	err  error
+}
+
+func wbiKeyStem(rawURL string) string {
+	if i := strings.LastIndexByte(rawURL, '/'); i >= 0 {
+		rawURL = rawURL[i+1:]
+	}
+	if i := strings.IndexByte(rawURL, '.'); i >= 0 {
+		rawURL = rawURL[:i]
+	}
+	return rawURL
+}
+
+func wbiMixinKey(imgURL, subURL string) string {
+	orig := wbiKeyStem(imgURL) + wbiKeyStem(subURL)
+	if len(orig) < 64 {
+		return ""
+	}
+	var out [32]byte
+	for i := 0; i < 32; i++ {
+		out[i] = orig[wbiMixinTab[i]]
+	}
+	return string(out[:])
+}
+
+// WBIError 表示 B 站 WBI 密钥获取阶段的上游异常或冷却错误，供上层按语言本地化展示。
+type WBIError struct {
+	Kind       string // "cooldown" | "status" | "parse" | "missing"
+	StatusCode int
+	Err        error
+}
+
+func (e *WBIError) Error() string {
+	switch e.Kind {
+	case "cooldown":
+		return "获取 WBI 密钥失败（冷却中）"
+	case "status":
+		return fmt.Sprintf("获取 WBI 密钥返回状态码 %d", e.StatusCode)
+	case "parse":
+		if e.Err != nil {
+			return fmt.Sprintf("解析 WBI 密钥失败: %v", e.Err)
+		}
+		return "解析 WBI 密钥失败"
+	default:
+		return "WBI 密钥缺失"
+	}
+}
+
+func (e *WBIError) Unwrap() error { return e.Err }
+
+func fetchWBIMixinKey(ctx context.Context, cli *http.Client) (string, error, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, wbiNavURL, nil)
+	if err != nil {
+		return "", err, false
+	}
+	req.Header.Set("User-Agent", defaultBrowserUA)
+	req.Header.Set("Referer", "https://www.bilibili.com/")
+	resp, err := cli.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("获取 WBI 密钥失败: %w", err), false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return "", &WBIError{Kind: "status", StatusCode: resp.StatusCode}, true
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", err, false
+	}
+	var nav struct {
+		Data struct {
+			WbiImg struct {
+				ImgURL string `json:"img_url"`
+				SubURL string `json:"sub_url"`
+			} `json:"wbi_img"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &nav); err != nil {
+		return "", &WBIError{Kind: "parse", Err: err}, true
+	}
+	key := wbiMixinKey(nav.Data.WbiImg.ImgURL, nav.Data.WbiImg.SubURL)
+	if key == "" {
+		return "", &WBIError{Kind: "missing"}, true
+	}
+	return key, nil, false
+}
+
+func getWBIMixinKey(ctx context.Context, cli *http.Client) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	wbiCache.mu.Lock()
+	now := time.Now()
+	if wbiCache.key != "" && now.Before(wbiCache.exp) {
+		key := wbiCache.key
+		wbiCache.mu.Unlock()
+		return key, nil
+	}
+	if now.Before(wbiCache.failUntil) {
+		wbiCache.mu.Unlock()
+		return "", &WBIError{Kind: "cooldown"}
+	}
+	if call := wbiCache.inflight; call != nil {
+		wbiCache.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.key, call.err
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	call := &wbiFetch{done: make(chan struct{})}
+	wbiCache.inflight = call
+	wbiCache.mu.Unlock()
+
+	go func() {
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultHTTPTimeout)
+		defer cancel()
+		key, err, cooldown := fetchWBIMixinKey(fetchCtx, cli)
+		wbiCache.mu.Lock()
+		if err == nil {
+			wbiCache.key = key
+			wbiCache.exp = time.Now().Add(time.Hour)
+			wbiCache.failUntil = time.Time{}
+		} else if cooldown {
+			wbiCache.failUntil = time.Now().Add(3 * time.Second)
+		}
+		if wbiCache.inflight == call {
+			wbiCache.inflight = nil
+		}
+		wbiCache.mu.Unlock()
+		call.key, call.err = key, err
+		close(call.done)
+	}()
+
+	select {
+	case <-call.done:
+		return call.key, call.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func signWBIURL(ctx context.Context, cli *http.Client, u *url.URL) error {
+	if strings.HasPrefix(u.Path, "/x/web-interface/search/") {
+		u.Path = "/x/web-interface/wbi/search/" + strings.TrimPrefix(u.Path, "/x/web-interface/search/")
+	}
+	mixinKey, err := getWBIMixinKey(ctx, cli)
+	if err != nil {
+		return err
+	}
+	q := u.Query()
+	q.Del("w_rid")
+	q.Del("wts")
+	clean := make(url.Values, len(q)+1)
+	for k, vals := range q {
+		for _, v := range vals {
+			clean.Add(k, strings.Map(func(r rune) rune {
+				if strings.ContainsRune("!'()*", r) {
+					return -1
+				}
+				return r
+			}, v))
+		}
+	}
+	clean.Set("wts", strconv.FormatInt(time.Now().Unix(), 10))
+	encoded := strings.ReplaceAll(clean.Encode(), "+", "%20")
+	sum := md5.Sum([]byte(encoded + mixinKey))
+	u.RawQuery = encoded + "&w_rid=" + hex.EncodeToString(sum[:])
 	return nil
 }

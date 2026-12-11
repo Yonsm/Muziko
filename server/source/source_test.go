@@ -1230,3 +1230,70 @@ func TestSearchPagination(t *testing.T) {
 	}
 }
 
+func TestWBISignSearchAndBoard(t *testing.T) {
+	resetWBI := func() {
+		wbiCache.mu.Lock()
+		wbiCache.key, wbiCache.exp, wbiCache.failUntil = "", time.Time{}, time.Time{}
+		wbiCache.mu.Unlock()
+	}
+	resetWBI()
+	t.Cleanup(resetWBI)
+
+	imgKey := "7cd084941338484aae1ad9425b84077c"
+	subKey := "4932caff0ff746eab6f01bf08b70ac45"
+	if got := wbiMixinKey("https://wbi.example.invalid/"+imgKey+".png", "https://wbi.example.invalid/"+subKey+".png"); got != "ea1db124af3c7062474693fa704f4ff8" {
+		t.Fatalf("wbiMixinKey 算法结果不符: got=%q", got)
+	}
+
+	src := OnlineSource{En: "BILI", Name: "哔哩", OK: map[string]any{"code": 0}}
+	src.Ops.Search = &OpSpec{
+		URL:   "https://api.bilibili.com/x/web-interface/search/type?search_type=video&tids=3&page={page}&page_size={limit}",
+		Query: map[string]string{"keyword": "{q}"},
+		Sign:  &SignSpec{Type: "wbi"},
+		List:  "data.result",
+		Map:   map[string]string{"rid": "bvid", "title": "title"},
+	}
+	src.Ops.Boards = &BoardSpec{
+		Static: []BoardItem{{ID: "3", Name: "哔哩音乐榜"}},
+		URL:    "https://api.bilibili.com/x/web-interface/search/type?search_type=video&order=click&page=1&page_size={limit}",
+		Query:  map[string]string{"keyword": "音乐", "tids": "{bid}"},
+		Sign:   &SignSpec{Type: "wbi"},
+		List:   "data.result",
+	}
+
+	var navHits atomic.Int32
+	var gotPaths, gotQueries []string
+	p := NewOnlineProvider(src, nil, "")
+	p.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/x/web-interface/nav" {
+			navHits.Add(1)
+			body := fmt.Sprintf(`{"code":-101,"data":{"wbi_img":{"img_url":"https://wbi.example.invalid/%s.png","sub_url":"https://wbi.example.invalid/%s.png"}}}`, imgKey, subKey)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		}
+		gotPaths = append(gotPaths, req.URL.Path)
+		gotQueries = append(gotQueries, req.URL.RawQuery)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"code":0,"data":{"result":[{"bvid":"BV1xx","title":"晴天"}]}}`)), Header: make(http.Header)}, nil
+	})}
+
+	ctx := context.Background()
+	if trs, err := p.SearchPage(ctx, "周杰伦!(测试)", 30, 0); err != nil || len(trs) != 1 || trs[0].RID != "BV1xx" {
+		t.Fatalf("WBI 搜索失败: trs=%+v err=%v", trs, err)
+	}
+	if trs, err := p.BoardTracks(ctx, 3, 30, 0); err != nil || len(trs) != 1 || trs[0].RID != "BV1xx" {
+		t.Fatalf("WBI 榜单失败: trs=%+v err=%v", trs, err)
+	}
+	if navHits.Load() != 1 {
+		t.Fatalf("WBI 密钥应命中缓存仅请求 1 次 nav，实际 %d 次", navHits.Load())
+	}
+	if len(gotPaths) != 2 || gotPaths[0] != "/x/web-interface/wbi/search/type" || gotPaths[1] != "/x/web-interface/wbi/search/type" {
+		t.Fatalf("WBI 签名应自动升级路径至 /wbi/search/type，实际 %v", gotPaths)
+	}
+	for i, rawQ := range gotQueries {
+		if !strings.Contains(rawQ, "wts=") || !strings.Contains(rawQ, "&w_rid=") {
+			t.Fatalf("第 %d 次请求缺少 wts/w_rid: %s", i, rawQ)
+		}
+		if i == 0 && (strings.Contains(rawQ, "!") || strings.Contains(rawQ, "(") || strings.Contains(rawQ, ")")) {
+			t.Fatalf("WBI 应过滤参数值中的 !'()* 字符，实际 %s", rawQ)
+		}
+	}
+}

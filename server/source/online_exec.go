@@ -507,7 +507,7 @@ func (p *OnlineProvider) SearchPage(ctx context.Context, q string, limit, offset
 	vars["page"] = strconv.Itoa(offset/limit + 1)
 	vars["page0"] = strconv.Itoa(offset / limit)
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
-	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
+	data, _, err := doWithHosts(withParamSign(withSigner(ctx, p.src.Sign), op.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
 	if err != nil {
 		return nil, err
 	}
@@ -940,7 +940,7 @@ func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (
 	vars := p.makeVars("")
 	vars["cookie"] = cookie
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
-	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, cookie, true, op.Raw, vars)
+	data, _, err := doWithHosts(withParamSign(withSigner(ctx, p.src.Sign), op.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, cookie, true, op.Raw, vars)
 	if err != nil {
 		return VIPInfo{}, err
 	}
@@ -1038,7 +1038,7 @@ func (p *OnlineProvider) BoardTracks(ctx context.Context, bangID int, limit int,
 	vars["page"] = strconv.Itoa(offset/limit + 1)
 	vars["page0"] = strconv.Itoa(offset / limit)
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
-	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), false, false, vars)
+	data, _, err := doWithHosts(withParamSign(withSigner(ctx, p.src.Sign), op.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), false, false, vars)
 	if err != nil || !EvalOK(data, p.resolveOK(op.OK, false)) {
 		if err != nil {
 			return nil, err

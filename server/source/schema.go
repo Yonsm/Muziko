@@ -32,9 +32,10 @@ type Config struct {
 	Podcast  []PodcastSource   `json:"podcast,omitempty"`
 }
 
-// SignSpec 描述按参数名排序拼接后再 MD5 的请求签名（酷狗等 Web 接口的 signature 规则）。
+// SignSpec 描述内置请求签名（如酷狗 MD5 参数签名与 B 站 WBI 签名）。
 type SignSpec struct {
-	Salt  string `json:"salt"`
+	Type  string `json:"type,omitempty"`
+	Salt  string `json:"salt,omitempty"`
 	Param string `json:"param,omitempty"`
 }
 
@@ -198,6 +199,7 @@ type BoardSpec struct {
 	Headers map[string]string `json:"headers,omitempty"`
 	Query   map[string]string `json:"query,omitempty"`
 	Body    any               `json:"body,omitempty"`
+	Sign    *SignSpec         `json:"sign,omitempty"`
 	OK      map[string]any    `json:"ok,omitempty"`
 	List    string            `json:"list,omitempty"`
 	Map     map[string]string `json:"map,omitempty"`
