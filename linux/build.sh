@@ -28,6 +28,7 @@ build_core() {
   local ldflags="-s -w -buildid= -X 'muziko/config.Version=${VERSION}' -X 'muziko/config.BuildTime=${BUILD_TIME}' -extldflags '-Wl,-soname,libmuziko.so'"
   mkdir -p "$out_dir"
   echo "==> 编译进程内 Go 服务库: $out_file"
+  (cd "$ROOT_DIR/server" && go generate ./web)
   (cd "$ROOT_DIR/server" && CGO_ENABLED=1 go build -tags no_svr -trimpath -buildmode=c-shared -ldflags="$ldflags" -o "$out_file" ./cmd/muziko-capi)
   echo "==> 已生成: $out_file"
 }
