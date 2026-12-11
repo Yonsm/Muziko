@@ -16,6 +16,8 @@ extension AppState {
         boardQuery = query
         onlineSearchMode = false
         boardLoadingMore = false
+        searchHasMore = false
+        searchLoadingMore = false
         onlineError = nil
         onlineLoading = true
         await runTabTask("online") { [weak self] in
@@ -216,6 +218,9 @@ extension AppState {
         let seq = onlineQuerySeq
         if q.isEmpty {
             onlineSearchMode = false
+            searchHasMore = false
+            searchLoadingMore = false
+            searchRawOffset = 0
             onlineError = nil
             if let b = activeBoard, b.isPlaylists && !boardQuery.isEmpty {
                 await loadBoard(b.id, query: "")
@@ -226,15 +231,25 @@ extension AppState {
         let wasSearch = onlineSearchMode
         onlineSearchMode = true
         if !wasSearch { searchTracks = [] }
+        searchHasMore = false
+        searchLoadingMore = false
+        searchRawOffset = 0
+        let src = selectedOnlineSource
+        searchActiveQuery = q
+        searchActiveSource = src
         onlineError = nil
         onlineLoading = true
         await runTabTask("online") { [weak self] in
             guard let self else { return }
             do {
-                let res = try await self.client.searchOnlineDetailed(query: q, source: self.selectedOnlineSource, limit: 25)
+                let res = try await self.client.searchOnlineDetailed(query: q, source: src, limit: 30, offset: 0)
                 guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
                 self.onlineLoading = false
-                if self.searchTracks != res.tracks { self.searchTracks = res.tracks }
+                var seen = Set<String>()
+                let tracks = res.tracks.filter { seen.insert($0.key).inserted }
+                self.searchRawOffset = 30
+                if self.searchTracks != tracks { self.searchTracks = tracks }
+                self.searchHasMore = res.hasMore && !tracks.isEmpty && self.searchRawOffset < 300
                 if !res.incompleteSources.isEmpty {
                     let names = res.incompleteSources.map { self.features.sourceShortName($0) }.joined(separator: "、")
                     self.showToast(tr("部分音源响应较慢，已展示其余结果（超时：\(names)）", "Some sources timed out (\(names)); showing remaining results"))
@@ -242,9 +257,37 @@ extension AppState {
             } catch {
                 guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
                 self.onlineLoading = false
+                self.searchHasMore = false
                 self.onlineError = error.localizedDescription
                 if !self.searchTracks.isEmpty { self.showToast(tr("在线搜索失败：\(error.localizedDescription)", "Search failed: \(error.localizedDescription)"), isError: true) }
             }
+        }
+    }
+
+    public func loadMoreOnline() async {
+        if onlineSearchMode { await loadMoreSearch() } else { await loadMoreBoard() }
+    }
+
+    public func loadMoreSearch() async {
+        guard onlineSearchMode, searchHasMore, !searchLoadingMore, !searchActiveQuery.isEmpty, searchRawOffset < 300 else { return }
+        let seq = onlineQuerySeq
+        let q = searchActiveQuery
+        let src = searchActiveSource
+        let offset = searchRawOffset
+        searchLoadingMore = true
+        do {
+            let res = try await client.searchOnlineDetailed(query: q, source: src, limit: 30, offset: offset)
+            guard seq == onlineQuerySeq, !Task.isCancelled else { return }
+            searchLoadingMore = false
+            var existing = Set(searchTracks.map(\.key))
+            let fresh = res.tracks.filter { existing.insert($0.key).inserted }
+            if !fresh.isEmpty { searchTracks.append(contentsOf: fresh) }
+            searchRawOffset += 30
+            searchHasMore = res.hasMore && !fresh.isEmpty && searchRawOffset < 300
+        } catch {
+            guard seq == onlineQuerySeq, !Task.isCancelled else { return }
+            searchLoadingMore = false
+            showToast(tr("加载更多搜索结果失败：\(error.localizedDescription)", "Failed to load more: \(error.localizedDescription)"), isError: true)
         }
     }
 

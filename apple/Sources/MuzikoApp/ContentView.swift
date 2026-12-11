@@ -553,8 +553,8 @@ private struct OnlineMusicView: View {
                                     state.playTracks(activeTracks, startIndex: idx)
                                 }
                                 .onAppear {
-                                    if !state.onlineSearchMode && state.boardHasMore && idx >= activeTracks.count - 5 {
-                                        Task { await state.loadMoreBoard() }
+                                    if state.onlineHasMore && !state.onlineLoadingMore && idx >= activeTracks.count - 5 {
+                                        Task { await state.loadMoreOnline() }
                                     }
                                 }
                                 if idx < activeTracks.count - 1 {
@@ -566,13 +566,13 @@ private struct OnlineMusicView: View {
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
                         .padding(.horizontal, 16)
 
-                        if !state.onlineSearchMode && state.boardHasMore {
+                        if state.onlineHasMore {
                             HStack {
                                 Spacer()
                                 Button {
-                                    Task { await state.loadMoreBoard() }
+                                    Task { await state.loadMoreOnline() }
                                 } label: {
-                                    if state.boardLoadingMore {
+                                    if state.onlineLoadingMore {
                                         ProgressView().controlSize(.small)
                                     } else {
                                         Text(tr("加载更多", "Load more"))

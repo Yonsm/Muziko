@@ -692,6 +692,12 @@ public struct LocalLibraryResult: Sendable {
 public struct OnlineSearchResult: Sendable {
     public let tracks: [TrackItem]
     public let incompleteSources: [String]
+    public let hasMore: Bool
+    public init(tracks: [TrackItem], incompleteSources: [String] = [], hasMore: Bool = false) {
+        self.tracks = tracks
+        self.incompleteSources = incompleteSources
+        self.hasMore = hasMore
+    }
 }
 
 /// 音乐平台 VIP 令牌四态被动观测状态（无令牌 / 待验证 / 有效 / 失效）。

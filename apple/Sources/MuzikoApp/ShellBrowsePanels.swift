@@ -99,10 +99,7 @@ extension MainShellView {
                     onSubmit: { Task { await state.searchOnline(query: onlineQuery) } },
                     onClear: {
                         onlineQuery = ""
-                        state.onlineSearchMode = false
-                        if state.isPlaylistBoardActive && !state.boardQuery.isEmpty, let b = state.activeBoard {
-                            Task { await state.loadBoard(b.id, query: "") }
-                        }
+                        Task { await state.searchOnline(query: "") }
                     },
                     onSelectHistory: { kw in onlineQuery = kw; Task { await state.searchOnline(query: kw) } },
                     onClearHistory: { state.clearSearchHistory() }
@@ -132,17 +129,17 @@ extension MainShellView {
                             else { state.playTracks(activeOnlineTracks, startIndex: idx) }
                         },
                         onAppearIndex: { idx in
-                            if !state.onlineSearchMode && state.boardHasMore && idx >= activeOnlineTracks.count - 6 {
-                                Task { await state.loadMoreBoard() }
+                            if state.onlineHasMore && !state.onlineLoadingMore && idx >= activeOnlineTracks.count - 6 {
+                                Task { await state.loadMoreOnline() }
                             }
                         }
                     )
                 }
             }
 
-            if !state.onlineSearchMode && state.boardHasMore {
-                loadMoreButton(tr("加载更多", "Load more"), isLoading: state.boardLoadingMore) {
-                    Task { await state.loadMoreBoard() }
+            if state.onlineHasMore {
+                loadMoreButton(tr("加载更多", "Load more"), isLoading: state.onlineLoadingMore) {
+                    Task { await state.loadMoreOnline() }
                 }
                 .padding(.top, 2)
             }

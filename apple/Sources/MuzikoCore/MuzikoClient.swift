@@ -214,11 +214,13 @@ public actor MuzikoClient {
     }
 
 
-    public func searchOnlineDetailed(query: String, source: String = "", limit: Int = 20) async throws -> OnlineSearchResult {
-        let obj = try await invoke("search", ["q": query, "source": source, "limit": limit])
+    public func searchOnlineDetailed(query: String, source: String = "", limit: Int = 30, offset: Int = 0) async throws -> OnlineSearchResult {
+        var args: [String: Any] = ["q": query, "source": source, "limit": limit]
+        if offset > 0 { args["offset"] = offset }
+        let obj = try await invoke("search", args)
         let arr = obj["tracks"] as? [[String: Any]] ?? []
         let incomplete = obj["incomplete"] as? [String] ?? []
-        return OnlineSearchResult(tracks: arr.compactMap { onlineTrack($0) }, incompleteSources: incomplete)
+        return OnlineSearchResult(tracks: arr.compactMap { onlineTrack($0) }, incompleteSources: incomplete, hasMore: obj["hasMore"] as? Bool ?? false)
     }
 
     public func fetchLyricLines(for track: TrackItem) async throws -> [LrcLine] {

@@ -98,6 +98,10 @@ public final class AppState: ObservableObject {
     @Published public var onlineLoading: Bool = false
     @Published public var onlineError: String? = nil
     @Published public var searchTracks: [TrackItem] = []
+    @Published public var searchHasMore: Bool = false
+    @Published public var searchLoadingMore: Bool = false
+    public var onlineHasMore: Bool { onlineSearchMode ? searchHasMore : boardHasMore }
+    public var onlineLoadingMore: Bool { onlineSearchMode ? searchLoadingMore : boardLoadingMore }
     @Published public var searchHistory: [String] = []
     @Published public var onlineSearchMode: Bool = false
     public var lastOnlineQuery: String = ""
@@ -163,6 +167,9 @@ public final class AppState: ObservableObject {
 
     public let localPageSize: Int = 200
     var boardRawOffset: Int = 0
+    var searchRawOffset: Int = 0
+    var searchActiveQuery: String = ""
+    var searchActiveSource: String = ""
     var localRawOffset: Int = 0
     public var localRemaining: Int { max(0, localTotal - localRawOffset) }
     public let player: PlaybackManager
@@ -306,7 +313,7 @@ public final class AppState: ObservableObject {
         tabTasks[tab] = nil
         loadingTabGen[tab] = nil
         switch tab {
-        case "online": onlineQuerySeq += 1; onlineLoading = false
+        case "online": onlineQuerySeq += 1; onlineLoading = false; boardLoadingMore = false; searchLoadingMore = false
         case "podcast": podcastListSeq += 1; podcastQuerySeq += 1; podcastLoading = false
         case "radio": radioQuerySeq += 1; radioLoading = false
         default: break
