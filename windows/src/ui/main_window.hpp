@@ -75,6 +75,7 @@ class MainWindow {
   void layout();
   void invalidate(bool dirty_chips = true);
   void show_toast(const std::string& msg, bool is_error = false, bool persist = false);
+  void reload_after_store_reset();
   void apply_transfer_imported(const std::string& rk, const std::vector<VIPStatus>& new_vips, bool has_vips);
   void drain_app_messages();
   bool ensure_paint_resources();
