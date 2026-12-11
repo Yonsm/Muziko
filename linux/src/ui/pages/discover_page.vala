@@ -364,7 +364,7 @@ namespace Muziko {
                     new Thread<void> ("muziko-pl-dl", () => {
                         try {
                             TrackItem? m;
-                            var ts = client.fetch_online_playlist_detail (pl.source, pl.rid, "", 200, 0, out m);
+                            var ts = client.fetch_online_playlist_detail (pl.source, pl.rid, "", 500, 0, out m);
                             Idle.add (() => { if (alive) download_tracks_requested (ts, "歌单/" + pl.title); return Source.REMOVE; });
                         } catch (ServiceError e) {
                             var err = e.message;
@@ -388,7 +388,7 @@ namespace Muziko {
             new Thread<void> ("muziko-pl-import", () => {
                 try {
                     TrackItem? meta;
-                    var tracks = client.fetch_online_playlist_detail (pl.source, pl.rid, "", 100, 0, out meta);
+                    var tracks = client.fetch_online_playlist_detail (pl.source, pl.rid, "", 500, 0, out meta);
                     Idle.add (() => {
                         if (!alive) return Source.REMOVE;
                         if (tracks.length == 0) { controller.toast_requested ("该歌单暂无曲目", false); return Source.REMOVE; }
@@ -473,7 +473,7 @@ namespace Muziko {
                 new Thread<void> ("muziko-pl-resolve", () => {
                     try {
                         TrackItem? meta;
-                        var tracks = client.fetch_online_playlist_detail ("", "", q, 100, 0, out meta);
+                        var tracks = client.fetch_online_playlist_detail ("", "", q, 500, 0, out meta);
                         Idle.add (() => {
                             if (!alive) return Source.REMOVE;
                             if (tracks.length == 0) { controller.toast_requested ("未解析到可播放曲目", true); return Source.REMOVE; }
