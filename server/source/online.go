@@ -248,11 +248,17 @@ func (r *OnlineRegistry) Search(ctx context.Context, source, q string, limit int
 // SearchDetailed 在服务级共享并发预算与总截止时间下执行搜索，超时时立即返回已有结果及未完成音源列表。
 func (r *OnlineRegistry) SearchDetailed(ctx context.Context, source, q string, limit int) ([]Track, map[string]string, []string) {
 	tracks, errs, incomplete, _ := r.SearchDetailedPage(ctx, source, q, limit, 0)
-	return tracks, errs, incomplete
+	strErrs := make(map[string]string, len(errs))
+	for k, v := range errs {
+		if v != nil {
+			strErrs[k] = v.Error()
+		}
+	}
+	return tracks, strErrs, incomplete
 }
 
-// SearchDetailedPage 在服务级共享并发预算与总截止时间下执行分页搜索，返回结果、错误、未完成音源及是否还有下一页。
-func (r *OnlineRegistry) SearchDetailedPage(ctx context.Context, source, q string, limit, offset int) ([]Track, map[string]string, []string, bool) {
+// SearchDetailedPage 在服务级共享并发预算与总截止时间下执行分页搜索，返回结果、原始错误、未完成音源及是否还有下一页。
+func (r *OnlineRegistry) SearchDetailedPage(ctx context.Context, source, q string, limit, offset int) ([]Track, map[string]error, []string, bool) {
 	if limit <= 0 {
 		limit = 30
 	}
@@ -282,10 +288,10 @@ func (r *OnlineRegistry) SearchDetailedPage(ctx context.Context, source, q strin
 	totalTimeout := r.searchTimeout
 	r.mu.RUnlock()
 
-	errs := make(map[string]string)
+	errs := make(map[string]error)
 	if len(targets) == 0 {
 		if source != "" {
-			errs[source] = fmt.Sprintf("未知音乐源: %s", source)
+			errs[source] = fmt.Errorf("未知音乐源: %s", source)
 		}
 		return []Track{}, errs, nil, false
 	}
@@ -364,12 +370,12 @@ collect:
 		if results[i].name == "" {
 			name := p.Name()
 			incomplete = append(incomplete, name)
-			errs[name] = "搜索超时"
+			errs[name] = context.DeadlineExceeded
 			continue
 		}
 		res := results[i]
 		if res.err != nil {
-			errs[res.name] = res.err.Error()
+			errs[res.name] = res.err
 			if errors.Is(res.err, context.DeadlineExceeded) || errors.Is(res.err, context.Canceled) {
 				incomplete = append(incomplete, res.name)
 			}

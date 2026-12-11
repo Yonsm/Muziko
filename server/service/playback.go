@@ -52,13 +52,19 @@ func (s *Service) FillOnlineTracks(tracks []source.Track) {
 // Search 带缓存的聚合搜索（全源搜索自动去重并按可播优先排序）。
 func (s *Service) Search(ctx context.Context, src, q string, limit int) ([]source.Track, map[string]string, []string) {
 	tracks, errs, incomplete, _ := s.SearchPage(ctx, src, q, limit, 0)
-	return tracks, errs, incomplete
+	strErrs := make(map[string]string, len(errs))
+	for k, v := range errs {
+		if v != nil {
+			strErrs[k] = v.Error()
+		}
+	}
+	return tracks, strErrs, incomplete
 }
 
-// SearchPage 带缓存的分页聚合搜索，返回曲目、错误、未完成音源与是否还有下一页。
-func (s *Service) SearchPage(ctx context.Context, src, q string, limit, offset int) ([]source.Track, map[string]string, []string, bool) {
+// SearchPage 带缓存的分页聚合搜索，返回曲目、原始错误、未完成音源与是否还有下一页。
+func (s *Service) SearchPage(ctx context.Context, src, q string, limit, offset int) ([]source.Track, map[string]error, []string, bool) {
 	if s.Providers == nil {
-		return []source.Track{}, map[string]string{}, nil, false
+		return []source.Track{}, map[string]error{}, nil, false
 	}
 	if limit <= 0 {
 		limit = 30
@@ -72,7 +78,7 @@ func (s *Service) SearchPage(ctx context.Context, src, q string, limit, offset i
 	key := fmt.Sprintf("search:%s:%d:%d:%s", src, limit, offset, strings.ToLower(q))
 	if cached, ok := cacheGetJSON[searchCache](s.Cache, key); ok && cached.Tracks != nil {
 		s.Providers.FillCachedPics(cached.Tracks)
-		return cached.Tracks, map[string]string{}, []string{}, cached.HasMore
+		return cached.Tracks, map[string]error{}, []string{}, cached.HasMore
 	}
 	tracks, errs, incomplete, hasMore := s.Providers.SearchDetailedPage(ctx, src, q, limit, offset)
 	s.FillOnlineTracks(tracks)
@@ -327,8 +333,8 @@ func (s *Service) BoardTracks(ctx context.Context, boardID string, limit, offset
 	return board, tracks, nil
 }
 
-// BoardsWithFirst 返回按音源过滤后的榜单列表，并在 first=true 时附带首榜曲目。
-func (s *Service) BoardsWithFirst(ctx context.Context, src string, first bool, limit int) ([]source.BoardInfo, *source.BoardInfo, []source.Track, bool) {
+// BoardsWithFirst 返回按音源过滤后的榜单列表，并在 first=true 时附带首榜曲目及首榜拉取错误。
+func (s *Service) BoardsWithFirst(ctx context.Context, src string, first bool, limit int) ([]source.BoardInfo, *source.BoardInfo, []source.Track, bool, error) {
 	boards := s.Boards()
 	if src != "" {
 		filtered := make([]source.BoardInfo, 0, len(boards))
@@ -340,7 +346,7 @@ func (s *Service) BoardsWithFirst(ctx context.Context, src string, first bool, l
 		boards = filtered
 	}
 	if !first || len(boards) == 0 {
-		return boards, nil, nil, false
+		return boards, nil, nil, false, nil
 	}
 	if limit <= 0 || limit > 100 {
 		limit = 30
@@ -353,12 +359,16 @@ func (s *Service) BoardsWithFirst(ctx context.Context, src string, first bool, l
 		}
 	}
 	if firstID == "" {
-		return boards, nil, nil, false
+		return boards, nil, nil, false, nil
 	}
-	if info, tracks, err := s.BoardTracks(ctx, firstID, limit, 0); err == nil {
-		return boards, &info, tracks, s.BoardHasMore(info, len(tracks), limit)
+	info, tracks, err := s.BoardTracks(ctx, firstID, limit, 0)
+	if err != nil {
+		if info.ID != "" {
+			return boards, &info, nil, false, err
+		}
+		return boards, nil, nil, false, err
 	}
-	return boards, nil, nil, false
+	return boards, &info, tracks, s.BoardHasMore(info, len(tracks), limit), nil
 }
 
 // LyricLines 统一查询并解析结构化歌词行（保证永不返回 nil 切片）。

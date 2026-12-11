@@ -122,41 +122,43 @@ func OfflineRemoteHealth(cfg RemoteConfig, err error) []byte {
 	return b
 }
 
-func formatRemoteNetError(err error) error {
+func formatRemoteNetError(err error, lang string) error {
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
 	var netErr net.Error
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
-		return errors.New("连接超时，请检查地址或网络")
+		return errors.New(trLang(lang, "连接超时，请检查地址或网络", "Connection timed out. Check the server address or network"))
 	}
 	var dnsErr *net.DNSError
-	msg := strings.ToLower(err.Error())
 	switch {
-	case errors.As(err, &dnsErr) || strings.Contains(msg, "no such host"):
-		return errors.New("无法解析主机地址")
-	case strings.Contains(msg, "connection refused"):
-		return errors.New("连接被拒绝，服务未启动")
-	case strings.Contains(msg, "tls:") || strings.Contains(msg, "x509:") || strings.Contains(msg, "certificate"):
-		return errors.New("HTTPS 证书校验失败")
-	case strings.Contains(msg, "network is unreachable") || strings.Contains(msg, "no route to host"):
-		return errors.New("网络不可达")
+	case errors.As(err, &dnsErr):
+		return errors.New(trLang(lang, "无法解析主机地址", "Unable to resolve server host"))
+	case isConnRefused(err):
+		return errors.New(trLang(lang, "连接被拒绝，服务未启动", "Connection refused; server is not running"))
+	case isTLSError(err):
+		return errors.New(trLang(lang, "HTTPS 证书校验失败", "HTTPS certificate verification failed"))
+	case isOfflineErrno(err):
+		return errors.New(trLang(lang, "网络不可达", "Network is unreachable"))
 	default:
-		return errors.New("无法连接远程服务")
+		return errors.New(trLang(lang, "无法连接远程服务", "Unable to reach remote server"))
 	}
 }
 
-func doRemoteRequest(ctx context.Context, cfg RemoteConfig, cli *http.Client, method, endpoint string, body io.Reader, limit int64) (int, []byte, error) {
+func doRemoteRequest(ctx context.Context, cfg RemoteConfig, cli *http.Client, method, endpoint string, body io.Reader, limit int64, lang string) (int, []byte, error) {
 	if cli == nil {
 		cli = netx.SafeHTTPClient(30*time.Second, 8, 0)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, cfg.BaseURL+endpoint, body)
 	if err != nil {
-		return 0, nil, errors.New("服务地址格式无效")
+		return 0, nil, errors.New(trLang(lang, "服务地址格式无效", "Invalid server URL"))
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := cli.Do(req)
 	if err != nil {
-		return 0, nil, formatRemoteNetError(err)
+		return 0, nil, formatRemoteNetError(err, lang)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit))
@@ -165,6 +167,7 @@ func doRemoteRequest(ctx context.Context, cfg RemoteConfig, cli *http.Client, me
 
 // InvokeRemote 通过 GET/POST /rpc/{op} 向远程 Muziko Server 转发单次调用。
 func InvokeRemote(ctx context.Context, cfg RemoteConfig, cli *http.Client, op string, raw []byte, wrapProxy func(PlayResult) string) ([]byte, error) {
+	lang := invokeLang(raw)
 	trimmed := bytes.TrimSpace(raw)
 	method := http.MethodPost
 	var body io.Reader
@@ -173,15 +176,15 @@ func InvokeRemote(ctx context.Context, cfg RemoteConfig, cli *http.Client, op st
 	} else if len(trimmed) > 0 {
 		body = bytes.NewReader(trimmed)
 	}
-	code, data, err := doRemoteRequest(ctx, cfg, cli, method, "/rpc/"+url.PathEscape(op), body, 16<<20)
+	code, data, err := doRemoteRequest(ctx, cfg, cli, method, "/rpc/"+url.PathEscape(op), body, 16<<20, lang)
 	if err != nil {
 		return nil, err
 	}
 	switch {
 	case code == http.StatusUnauthorized:
-		return nil, errors.New("认证失败，请检查访问令牌")
+		return nil, errors.New(trLang(lang, "认证失败，请检查访问令牌", "Authentication failed; check your access token"))
 	case code == http.StatusNotFound:
-		return nil, errors.New("服务地址有误或版本过旧")
+		return nil, errors.New(trLang(lang, "服务地址有误或版本过旧", "Server URL is invalid or server version is outdated"))
 	case code >= 400:
 		var errBody struct {
 			Error string `json:"error"`
@@ -189,7 +192,7 @@ func InvokeRemote(ctx context.Context, cfg RemoteConfig, cli *http.Client, op st
 		if json.Unmarshal(data, &errBody) == nil && errBody.Error != "" {
 			return nil, errors.New(errBody.Error)
 		}
-		return nil, fmt.Errorf("服务异常（%d）", code)
+		return nil, fmt.Errorf(trLang(lang, "服务异常（%d）", "Server error (%d)"), code)
 	}
 	if op == "url" && wrapProxy != nil {
 		var a struct {
@@ -217,7 +220,7 @@ func ReadRemoteLibraryPic(parent context.Context, cfg RemoteConfig, cli *http.Cl
 	}
 	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
-	code, img, err := doRemoteRequest(ctx, cfg, cli, http.MethodGet, "/pic?file="+url.QueryEscape(relFile), nil, 8<<20)
+	code, img, err := doRemoteRequest(ctx, cfg, cli, http.MethodGet, "/pic?file="+url.QueryEscape(relFile), nil, 8<<20, "")
 	if err != nil || code != http.StatusOK || len(img) == 0 {
 		return nil
 	}
