@@ -66,7 +66,7 @@ extension AppState {
         loadingPlaylistKey = key
         defer { if loadingPlaylistKey == key { loadingPlaylistKey = nil } }
         do {
-            let detail = try await client.fetchOnlinePlaylistDetail(source: pl.source, id: pl.rid, limit: 100, offset: 0)
+            let detail = try await client.fetchOnlinePlaylistDetail(source: pl.source, id: pl.rid, limit: 500, offset: 0)
             if detail.tracks.isEmpty {
                 showToast(tr("该歌单暂无曲目", "Playlist is empty"))
                 return nil
@@ -101,7 +101,7 @@ extension AppState {
     public func importOnlinePlaylistAsLocal(_ pl: TrackItem) async {
         showToast(tr("正在存为歌单…", "Saving playlist…"))
         do {
-            let detail = try await client.fetchOnlinePlaylistDetail(source: pl.source, id: pl.rid, limit: 100, offset: 0)
+            let detail = try await client.fetchOnlinePlaylistDetail(source: pl.source, id: pl.rid, limit: 500, offset: 0)
             guard !detail.tracks.isEmpty else { showToast(tr("该歌单暂无曲目", "Playlist is empty")); return }
             let name = !pl.title.isEmpty ? pl.title : (!detail.playlist.title.isEmpty ? detail.playlist.title : tr("自建歌单", "Playlist"))
             await saveTracksAsPlaylist(name: name, tracks: detail.tracks)
@@ -179,7 +179,7 @@ extension AppState {
     public func openOnlinePlaylistFromPaste(_ input: String) async -> [TrackItem]? {
         showToast(tr("正在解析歌单链接…", "Resolving playlist URL…"))
         do {
-            let detail = try await client.fetchOnlinePlaylistDetail(input: input, limit: 100, offset: 0)
+            let detail = try await client.fetchOnlinePlaylistDetail(input: input, limit: 500, offset: 0)
             guard !detail.tracks.isEmpty else {
                 showToast(tr("未解析到可播放曲目", "No playable tracks found"), isError: true)
                 return nil
