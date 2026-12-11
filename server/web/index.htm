@@ -1427,8 +1427,10 @@
   .dl-err-list { margin: 0; padding-left: 18px; max-height: 38vh; overflow-y: auto; font-size: 13px; color: var(--text-2); line-height: 1.7; }
   .dl-text { flex: 0 0 auto; min-width: 82px; font-size: 12.5px; font-variant-numeric: tabular-nums; color: inherit; white-space: nowrap; }
   html[lang="en"] .dl-text { min-width: 114px; }
-  .acc-list { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow-y: auto; margin-top: 8px; }
-  .acc-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+  .acc-list { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; overflow-y: auto; }
+  .acc-row { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); flex-shrink: 0; }
+  .acc-slot { height: 66px; flex-shrink: 0; border-radius: 14px; border: 1px dashed var(--line); background: color-mix(in srgb, var(--text) 2%, transparent); }
+  @media (max-height: 540px) { .acc-slot { display: none; } }
   .acc-row.st-untested { --st: #1d4ed8; --st-bg: rgba(37, 99, 235, 0.13); }
   .acc-row.st-valid    { --st: #15803d; --st-bg: rgba(22, 163, 74, 0.15); }
   .acc-row.st-invalid  { --st: #dc2626; --st-bg: rgba(220, 38, 38, 0.14); }
@@ -1470,15 +1472,15 @@
   .modal-head h3 { grid-column: 2; text-align: center; font-size: 17px; font-weight: 700; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .modal-head .modal-back, .modal-head [data-close] { grid-column: 1; justify-self: start; }
   #vipModal .modal-box, #transferModal .modal-box, #trackInfoModal .modal-box { max-width: 500px; }
-  #vipModal .modal-box, #transferModal .modal-box { min-height: min(460px, 100%); }
+  #vipModal .modal-box, #transferModal .modal-box { height: min(500px, 100%); }
   #vipModal .modal-btns, #transferModal .modal-btns { margin-top: auto; width: 100%; }
   #vipModal .modal-box.is-qr #vipModalHint { text-align: center; }
   .modal-seg-wrap { grid-column: 2; justify-self: center; }
   .text-panel, .qr-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .text-panel .modal-input { flex: 1; min-height: 140px; max-height: none; resize: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  .text-panel .modal-input { flex: 1; min-height: 0; max-height: none; resize: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
   .qr-panel { align-items: center; gap: 10px; padding: 6px 0 4px; }
-  .qr-stage { flex: 1; width: 100%; display: flex; align-items: center; justify-content: center; }
-  .qr-box { width: min(256px, 68vw); aspect-ratio: 1; border-radius: 16px; background: #fff; padding: 12px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .qr-stage { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+  .qr-box { width: max(0px, min(288px, 68vw, calc(100dvh - 240px))); aspect-ratio: 1; border-radius: 16px; background: #fff; padding: 12px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .qr-box img { width: 100%; height: 100%; display: block; image-rendering: pixelated; opacity: 0; transition: opacity .15s; }
   .qr-status { margin: 0; min-height: 20px; text-align: center; flex-shrink: 0; }
   .qr-status.is-warn { color: var(--danger); font-weight: 600; background: color-mix(in srgb, var(--danger) 10%, transparent); padding: 8px 12px; border-radius: 10px; }
@@ -5843,6 +5845,12 @@
       }
       box.appendChild(row);
     });
+    for (let i = list.length; i < 5; i++) {
+      const slot = document.createElement('div');
+      slot.className = 'acc-slot';
+      slot.setAttribute('aria-hidden', 'true');
+      box.appendChild(slot);
+    }
   }
 
   function setVipPane(mode, platform) {
@@ -5850,12 +5858,7 @@
     const isList = mode === 'list', isQr = mode === 'qr', isManual = mode === 'manual';
     const meta = platform ? (sourceMetaMap[platform] || {}) : {};
     const showTabs = !isList && !!meta.supportsQr;
-    const box = $('vipModal')?.querySelector('.modal-box');
-    if (box) {
-      if (isList) box.style.height = '';
-      else if (!box.style.height && $('accList')?.style.display !== 'none' && box.offsetHeight > 0) box.style.height = box.offsetHeight + 'px';
-      box.classList.toggle('is-qr', isQr);
-    }
+    $('vipModal')?.querySelector('.modal-box')?.classList.toggle('is-qr', isQr);
     show('accAuthTabsWrap', showTabs);
     show('vipModalTitle', !showTabs);
     show('vipModalHint', !isManual);
