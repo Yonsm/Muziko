@@ -450,14 +450,38 @@ func mergeByID[T interface {
 	if len(overlay) == 0 {
 		return slices.Clone(base)
 	}
+	normID := func(item T) string { return strings.ToLower(item.ID()) }
+	if !slices.ContainsFunc(overlay, func(item T) bool { return item.isStub() }) {
+		overByID := make(map[string]T, len(overlay))
+		for _, item := range overlay {
+			overByID[normID(item)] = item
+		}
+		used := make(map[string]bool, len(overlay))
+		out := make([]T, 0, len(base)+len(overlay))
+		for _, b := range base {
+			id := normID(b)
+			if item, ok := overByID[id]; ok {
+				out = append(out, item)
+				used[id] = true
+			} else {
+				out = append(out, b)
+			}
+		}
+		for _, item := range overlay {
+			if !used[normID(item)] {
+				out = append(out, item)
+			}
+		}
+		return out
+	}
 	baseByID := make(map[string]T, len(base))
 	for _, b := range base {
-		baseByID[b.ID()] = b
+		baseByID[normID(b)] = b
 	}
 	seen := make(map[string]bool, len(overlay))
 	out := make([]T, 0, len(base)+len(overlay))
 	for _, item := range overlay {
-		id := item.ID()
+		id := normID(item)
 		seen[id] = true
 		if item.isStub() {
 			if b, ok := baseByID[id]; ok {
@@ -468,7 +492,7 @@ func mergeByID[T interface {
 		out = append(out, item)
 	}
 	for _, b := range base {
-		if !seen[b.ID()] {
+		if !seen[normID(b)] {
 			out = append(out, b)
 		}
 	}

@@ -244,8 +244,8 @@ func TestIncludeMergeAndRawSave(t *testing.T) {
 	if cfg.Headers["X-Extra"] != "1" || cfg.Headers["X-Shared"] != "override" {
 		t.Fatalf("headers 合并异常: %+v", cfg.Headers)
 	}
-	if len(cfg.Online) != 3 || cfg.Online[0].Name != "新名" || cfg.Online[1].ID() != "ADD1" || cfg.Online[2].ID() != "KEEP" {
-		t.Fatalf("online 应按 overlay 顺序优先合并，实际: %+v", cfg.Online)
+	if len(cfg.Online) != 3 || cfg.Online[0].ID() != "DEMO" || cfg.Online[0].Name != "新名" || cfg.Online[1].ID() != "KEEP" || cfg.Online[2].ID() != "ADD1" {
+		t.Fatalf("online 无占位时应原地替换既有源并追加新源，实际: %+v", cfg.Online)
 	}
 	if !slices.Equal(cfg.Order, []string{"radio", "online"}) {
 		t.Fatalf("order 应以当前文件优先，实际 %v", cfg.Order)
@@ -525,6 +525,28 @@ func TestAppendMergeAndStubReorder(t *testing.T) {
 	}
 	if !slices.Equal(cfg2.Order, []string{"radio", "podcast"}) {
 		t.Fatalf("未声明 order 的追加应保持既有页签顺序 [radio podcast]，实际: %v", cfg2.Order)
+	}
+
+	// 3b. 追加第二个在线源 ADD2，再单独更新 ADD2：应原地替换并保持 [ADD1, ADD2] 顺序
+	raw2b, cfg2b, err := FetchFromInput(context.Background(), dir, `{"online":[{"en":"ADD2","name":"源二"}]}`)
+	if err != nil {
+		t.Fatalf("追加 ADD2 失败: %v", err)
+	}
+	if err := Save(dir, raw2b); err != nil {
+		t.Fatalf("Save2b 失败: %v", err)
+	}
+	if len(cfg2b.Online) != 2 || cfg2b.Online[0].ID() != "ADD1" || cfg2b.Online[1].ID() != "ADD2" {
+		t.Fatalf("追加 ADD2 应排在末尾 [ADD1 ADD2]，实际: %+v", cfg2b.Online)
+	}
+	raw2c, cfg2c, err := FetchFromInput(context.Background(), dir, `{"online":[{"en":"ADD2","name":"源二改"}]}`)
+	if err != nil {
+		t.Fatalf("原地更新 ADD2 失败: %v", err)
+	}
+	if err := Save(dir, raw2c); err != nil {
+		t.Fatalf("Save2c 失败: %v", err)
+	}
+	if len(cfg2c.Online) != 2 || cfg2c.Online[0].ID() != "ADD1" || cfg2c.Online[1].ID() != "ADD2" || cfg2c.Online[1].Name != "源二改" {
+		t.Fatalf("更新已有源 ADD2 应原地替换保持顺序 [ADD1 ADD2]，实际: %+v", cfg2c.Online)
 	}
 
 	// 4. 贴 {} 彻底清空
@@ -1295,5 +1317,22 @@ func TestWBISignSearchAndBoard(t *testing.T) {
 		if i == 0 && (strings.Contains(rawQ, "!") || strings.Contains(rawQ, "(") || strings.Contains(rawQ, ")")) {
 			t.Fatalf("WBI 应过滤参数值中的 !'()* 字符，实际 %s", rawQ)
 		}
+	}
+}
+
+func TestMergeByIDCaseInsensitive(t *testing.T) {
+	base := []OnlineSource{
+		{En: "kuwo", Name: "酷我"},
+		{En: "qq", Name: "QQ"},
+	}
+	overlay := []OnlineSource{
+		{En: "KuWo", Name: "酷我覆盖"},
+	}
+	merged := mergeByID(base, overlay)
+	if len(merged) != 2 {
+		t.Fatalf("expected 2 merged sources without duplicate, got %d: %+v", len(merged), merged)
+	}
+	if merged[0].Name != "酷我覆盖" || merged[1].En != "qq" {
+		t.Fatalf("unexpected merge order/result: %+v", merged)
 	}
 }
