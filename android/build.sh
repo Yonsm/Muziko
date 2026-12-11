@@ -79,6 +79,7 @@ build_jni() {
   ndk="$(resolve_ndk "$1")"
   prebuilt="$(ls -1d "$ndk/toolchains/llvm/prebuilt"/* 2>/dev/null | head -n 1 || true)"
   echo "=== [Android JNI] 版本: $APP_VERSION | NDK: $ndk ==="
+  (cd "$SERVER_DIR" && go generate ./web)
   rm -rf "$ANDROID_DIR/core/src/main/jniLibs" "$ANDROID_DIR/app-daemon/src/main/jniLibs" "$ANDROID_DIR/app-player/src/main/jniLibs"
 
   for abi in "${ABIS[@]}"; do
