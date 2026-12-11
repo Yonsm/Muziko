@@ -152,7 +152,7 @@
   function applySourcesReload(health) {
     const prev = { online: new Set(state.onlineSources), podcast: new Set(state.podcastSources), radio: new Set(state.radioSources) };
     if ($('localFilter')) $('localFilter').value = '';
-    boardsRequest = null; state.boards = []; state.activeBoard = ''; state.boardTracks = []; state.boardQuery = ''; state.cloudPlaylists = {}; state.cloudPlLoading = {}; state.search = []; state.onlineMode = 'board';
+    boardsRequest = null; state.boards = []; state.activeBoard = ''; state.boardTracks = []; state.boardQuery = ''; state.cloudPlaylists = {}; state.cloudPlLoading = {}; state.search = []; state.searchHasMore = false; searchOffset = 0; state.onlineMode = 'board';
     beginRadioSession(); radioRenderedSrc = ''; clearListLoading($('radioList')); state.radios = []; radiosLoaded = false; state.radioBoards = []; state.radioBoard = ''; state.radioList = [];
     beginPodcastSession(); podcastRenderedKey = ''; clearListLoading($('podcastList')); state.podcastFeeds = []; podcastFeedsLoaded = false; state.podcastBoards = []; state.podcastBoard = ''; state.podcastList = [];
     state.vips = [];
@@ -613,15 +613,19 @@
     state.search = [];
     state.searchQuery = q;
     state.searchIncomplete = [];
+    state.searchHasMore = false;
+    searchOffset = 0;
     renderBoardTabs();
     updateLoadMore();
     setListLoading($('onlineList'));
     try {
-      const data = await rpc('search', { q, source: src || '', limit: 20 }, request.signal, getApiTimeoutMs());
+      const data = await rpc('search', { q, source: src || '', limit: SEARCH_PAGE_SIZE, offset: 0 }, request.signal, getApiTimeoutMs());
       if (request !== onlineRequest) return;
       const incomplete = extractIncompleteSources(data);
       state.search = boardItems(data.tracks || []);
       state.searchIncomplete = incomplete;
+      searchOffset = SEARCH_PAGE_SIZE;
+      state.searchHasMore = !!data.hasMore && state.search.length > 0;
       renderBoardTabs();
       if (!state.search.length && incomplete.length) {
         const names = incomplete.map((s) => srcNames[s] || s).join('、');

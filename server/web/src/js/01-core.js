@@ -204,6 +204,7 @@
     usedProxyFallback: false,
     waitOnlineResume: false,
     boardHasMore: false,
+    searchHasMore: false,
     historyRecorded: false,
     lrcLines: [],
     activeLrcIdx: -1,

@@ -103,7 +103,8 @@
   function isPlaylistBoardActive() { const b = activeBoardObj(); return !!(b && b.kind === 'playlists'); }
 
   function updateLoadMore() {
-    bindLoadMore('loadMoreWrap', 'btnLoadMore', state.onlineMode === 'board' && state.boardHasMore, () => loadMoreBoard());
+    const isSearch = state.onlineMode === 'search';
+    bindLoadMore('loadMoreWrap', 'btnLoadMore', isSearch ? state.searchHasMore : state.boardHasMore, () => isSearch ? loadMoreSearch() : loadMoreBoard());
   }
 
   const canDownloadTracks = () => !!(state.libraryWritable && !state.readOnly);
@@ -139,7 +140,7 @@
     }
   }
 
-  let onlineRequest = null, boardOffset = 0, boardPage = null, boardsRequest;
+  let onlineRequest = null, boardOffset = 0, boardPage = null, searchOffset = 0, searchPage = null, boardsRequest;
   async function ensureBoardsLoaded() {
     const wasLoading = !!$('onlineList')?.dataset.loading;
     if (!boardsRequest && !state.boardTracks.length) setListLoading($('onlineList'));
@@ -174,7 +175,9 @@
   function beginOnline(mode) {
     if (onlineRequest) onlineRequest.abort();
     if (boardPage) boardPage.abort();
+    if (searchPage) searchPage.abort();
     boardPage = null;
+    searchPage = null;
     const more = $('btnLoadMore');
     more.disabled = false;
     more.textContent = tr('加载更多', 'Load more');
@@ -221,6 +224,25 @@
       renderListError($('onlineList'), formatApiError(err, tr('榜单加载', 'Chart load')), true);
     }
   }
+  function appendOnlineTracks(list, page, opts = {}) {
+    const seen = new Set(list.map(itemKey));
+    const added = page.filter((t) => { const k = itemKey(t); if (seen.has(k)) return false; seen.add(k); return true; });
+    if (!added.length) return 0;
+    const startIdx = list.length;
+    list.push(...added);
+    const box = $('onlineList');
+    if (startIdx === 0) box.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    added.forEach((t, j) => {
+      if (t.kind !== 'playlist') t._sub = [t.artist, t.album, t.duration].filter(Boolean).join(' · ') || tr('音乐', 'Music');
+      const badge = opts.showBadge ? (srcNames[t.source] || (t.source ? t.source.toUpperCase() : '')) : '';
+      frag.appendChild(buildTrackRow(t, startIdx + j, list, badge, opts.rowOpts));
+    });
+    const banner = box.querySelector('.partial-banner');
+    if (banner) box.insertBefore(frag, banner);
+    else box.appendChild(frag);
+    return added.length;
+  }
   async function loadMoreBoard() {
     if (state.onlineMode !== 'board' || !state.boardHasMore || !state.activeBoard || boardPage || boardOffset >= 500) return;
     const request = boardPage = new AbortController();
@@ -234,32 +256,41 @@
       if (request !== boardPage) return;
       const page = boardItems(data.tracks || []);
       boardOffset += page.length;
-      const seen = new Set(state.boardTracks.map(itemKey));
-      const added = page.filter((t) => {
-        const key = itemKey(t);
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-      const startIdx = state.boardTracks.length;
-      state.boardTracks.push(...added);
-      state.boardHasMore = !!data.hasMore && page.length > 0 && boardOffset < 500;
-      if (added.length) {
-        const box = $('onlineList');
-        if (startIdx === 0) box.innerHTML = '';
-        const frag = document.createDocumentFragment();
-        added.forEach((t, j) => {
-          if (t.kind !== 'playlist') t._sub = [t.artist, t.album, t.duration].filter(Boolean).join(' · ') || tr('音乐', 'Music');
-          frag.appendChild(buildTrackRow(t, startIdx + j, state.boardTracks, ''));
-        });
-        box.appendChild(frag);
-      }
+      const added = appendOnlineTracks(state.boardTracks, page);
+      state.boardHasMore = !!data.hasMore && added > 0 && boardOffset < 500;
       updateLoadMore();
     } catch (err) {
       if (request === boardPage) showToast(tr('加载失败：', 'Load failed: ') + err.message, true);
     } finally {
       if (request === boardPage) {
         boardPage = null;
+        btn.disabled = false;
+        btn.textContent = tr('加载更多', 'Load more');
+      }
+    }
+  }
+  const SEARCH_PAGE_SIZE = 30;
+  async function loadMoreSearch() {
+    if (state.onlineMode !== 'search' || !state.searchHasMore || !state.searchQuery || searchPage || searchOffset >= 300) return;
+    const request = searchPage = new AbortController();
+    const btn = $('btnLoadMore');
+    btn.disabled = true;
+    btn.textContent = tr('加载中...', 'Loading...');
+    try {
+      const src = state.onlineSource || '';
+      const data = await rpc('search', { q: state.searchQuery, source: src, limit: SEARCH_PAGE_SIZE, offset: searchOffset }, request.signal, getApiTimeoutMs());
+      if (request !== searchPage) return;
+      const page = boardItems(data.tracks || []);
+      searchOffset += SEARCH_PAGE_SIZE;
+      const added = appendOnlineTracks(state.search, page, { showBadge: !state.onlineSource, rowOpts: { insertNext: true } });
+      state.searchHasMore = !!data.hasMore && added > 0 && searchOffset < 300;
+      renderBoardTabs();
+      updateLoadMore();
+    } catch (err) {
+      if (request === searchPage) showToast(tr('加载失败：', 'Load failed: ') + err.message, true);
+    } finally {
+      if (request === searchPage) {
+        searchPage = null;
         btn.disabled = false;
         btn.textContent = tr('加载更多', 'Load more');
       }
