@@ -5,21 +5,32 @@ VERSION := $(shell bash ../version.sh "$(MUZIKO_VERSION)")
 BUILD_TIME := $(shell date "+%Y-%m-%d %H:%M:%S")
 LDFLAGS := -s -w -buildid= -X 'muziko/config.Version=$(VERSION)' -X 'muziko/config.BuildTime=$(BUILD_TIME)'
 
-.PHONY: run build vet test cross clean version
+WEB_GEN := web/index.htm.gz web/index_meta_gen.go
+WEB_SRC := web/gen.go $(wildcard web/src/*.htm web/src/css/*.css web/src/js/*.js)
 
-vet:
+.PHONY: web run build vet test cross clean version
+
+web: $(WEB_GEN)
+
+web/index.htm.gz: $(WEB_SRC)
+	go generate ./web
+
+web/index_meta_gen.go: web/index.htm.gz
+	@test -f $@ || go generate ./web
+
+vet: web
 	go vet ./...
 
-test:
+test: web
 	go test -race ./...
 
-build:
+build: web
 	CGO_ENABLED=0 go build -trimpath -tags no_store -ldflags="$(LDFLAGS)" -o $(BINARY) $(CMD)
 
-run:
+run: web
 	go run -tags no_store $(CMD) $(ARGS)
 
-cross:
+cross: web
 	@mkdir -p $(DIST)
 	CGO_ENABLED=0 GOOS=linux   GOARCH=arm    GOARM=7          go build -trimpath -tags no_store -ldflags="$(LDFLAGS)" -o $(DIST)/$(BINARY)-linux-armv7        $(CMD)
 	CGO_ENABLED=0 GOOS=linux   GOARCH=arm64                   go build -trimpath -tags no_store -ldflags="$(LDFLAGS)" -o $(DIST)/$(BINARY)-linux-arm64        $(CMD)
@@ -34,4 +45,4 @@ version:
 	@echo $(VERSION)
 
 clean:
-	rm -rf $(BINARY) $(DIST)
+	rm -rf $(BINARY) $(DIST) $(WEB_GEN)
