@@ -708,7 +708,7 @@ struct MainShellView: View {
                 if let win = event.window, win.sheetParent == nil, let editor = win.firstResponder as? NSTextView {
                     let fieldView: NSView = (editor.delegate as? NSView) ?? editor
                     let fieldRect = fieldView.convert(fieldView.bounds, to: nil).insetBy(dx: -36, dy: -16)
-                    if !fieldRect.contains(event.locationInWindow) {
+                    if !fieldRect.contains(event.locationInWindow) && !isClickInSearchHistory(event) {
                         win.makeFirstResponder(nil)
                     }
                 }
