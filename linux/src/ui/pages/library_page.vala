@@ -56,7 +56,7 @@ namespace Muziko {
             bar.add_css_class ("mz-search-bar");
 
             filter_entry = new Gtk.SearchEntry ();
-            filter_entry.placeholder_text = "歌曲、歌手或音源";
+            filter_entry.placeholder_text = "歌曲、歌手或天书";
             filter_entry.hexpand = true;
             filter_entry.add_css_class ("mz-search-entry");
             filter_entry.activate.connect (() => {
