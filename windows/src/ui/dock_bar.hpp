@@ -57,6 +57,7 @@ class DockBar {
   void set_tab_order(std::vector<MainTab> order) {
     if (!order.empty()) tab_order_ = std::move(order);
   }
+  const std::vector<MainTab>& tab_order() const { return tab_order_; }
 
   DockHitResult hit_test(float x, float y) const;
   void reset_device_resources() { brush_.Reset(); cached_dc_ = nullptr; icons_.reset(); }

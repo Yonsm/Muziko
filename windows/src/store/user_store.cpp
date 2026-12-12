@@ -145,10 +145,8 @@ void UserStore::clear_radio_history() {
 }
 
 bool UserStore::is_favorite(const std::string& key) const {
-  return std::any_of(favorites.begin(), favorites.end(),
-                     [&](const TrackItem& t) { return t.canonical_key() == key; }) ||
-         std::any_of(podcast_ep_favs.begin(), podcast_ep_favs.end(),
-                     [&](const TrackItem& t) { return t.canonical_key() == key; });
+  return std::any_of(favorites.begin(), favorites.end(), [&](const TrackItem& t) { return t.canonical_key() == key; }) ||
+         std::any_of(podcast_fav_episodes.begin(), podcast_fav_episodes.end(), [&](const TrackItem& t) { return t.canonical_key() == key; });
 }
 
 bool UserStore::toggle_favorite(const TrackItem& track) {
@@ -288,7 +286,7 @@ void UserStore::apply_from_root(const json::Value& root) {
   if (const auto* pls = root.get("playlists") ? root.get("playlists")->as_array() : nullptr) {
     favorites.clear();
     podcast_subs.clear();
-    podcast_ep_favs.clear();
+    podcast_fav_episodes.clear();
     radio_subs.clear();
     playlists.clear();
     for (const auto& po : *pls) {
@@ -299,17 +297,15 @@ void UserStore::apply_from_root(const json::Value& root) {
         favorites = std::move(items);
       } else if (id == "podcast") {
         for (const auto& it : items) {
-          if (it.kind == "podcast") {
-            podcast_ep_favs.push_back(it);
-          } else {
-            PodcastFeed f;
-            f.id = it.rid.empty() ? it.url : it.rid;
-            f.name = it.title;
-            f.url = it.url;
-            f.pic = it.pic;
-            f.category = it.category.empty() ? "播客" : it.category;
-            podcast_subs.push_back(std::move(f));
-          }
+          if (it.url.empty()) continue;
+          if (it.kind == "podcast") { podcast_fav_episodes.push_back(it); continue; }
+          PodcastFeed f;
+          f.id = it.rid.empty() ? it.url : it.rid;
+          f.name = it.title;
+          f.url = it.url;
+          f.pic = it.pic;
+          f.category = it.category.empty() ? "播客" : it.category;
+          podcast_subs.push_back(std::move(f));
         }
       } else if (id == "radio") {
         radio_subs = std::move(items);
