@@ -79,6 +79,7 @@ ARCH_LIST=(${ARCHS:-arm64})
 build_arch() {
   local arch="$1" dest="$2" go_arch="$1"
   [ "${arch}" = "x86_64" ] && go_arch="amd64"
+  rm -f "${dest}"
   (cd "${SERVER_DIR}" && CGO_ENABLED=1 GOOS="${GOOS_VAL}" GOARCH="${go_arch}" \
     CC="${CLANG_BIN} -isysroot ${SDKROOT} -arch ${arch} ${MIN_FLAG}" \
     go build -buildvcs=false -tags no_svr -trimpath -buildmode=c-archive \
