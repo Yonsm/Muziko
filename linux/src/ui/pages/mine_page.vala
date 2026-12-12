@@ -192,7 +192,7 @@ namespace Muziko {
                         row.add_css_class ("mz-row");
                         row.hexpand = true;
 
-                        var cover = new CoverImage (feed.pic, 46, false, "%02d".printf (i + 1));
+                        var cover = new CoverImage (feed.pic, 46, false, "podcast");
                         row.append (cover);
 
                         var info = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);

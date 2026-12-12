@@ -70,7 +70,7 @@ namespace Muziko {
 
             // 音质分段：标准 / 极高 / 无损
             var q_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
-            var q_lbl = new Gtk.Label ("在线音质");
+            var q_lbl = new Gtk.Label ("音质");
             q_lbl.add_css_class ("mz-row-sub");
             qual_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             qual_bar.add_css_class ("mz-seg-box");

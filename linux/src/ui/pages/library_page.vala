@@ -11,7 +11,6 @@ namespace Muziko {
         private Gtk.DropDown dir_dropdown;
         private Gtk.SearchEntry filter_entry;
         private Gtk.Label lbl_meta;
-        private Gtk.ProgressBar scan_bar;
         private Gtk.Box list_box;
         private Gtk.Button btn_load_more;
 
@@ -23,9 +22,6 @@ namespace Muziko {
         private int col_count = 1;
         private uint req_seq = 0;
         private uint scan_poll_id = 0;
-        private uint scan_anim_id = 0;
-        private uint scan_hide_id = 0;
-        private int64 scan_bar_since = 0;
         private bool updating_dropdown = false;
 
         public int total_tracks { get { return total_count; } }
@@ -34,6 +30,7 @@ namespace Muziko {
         public signal void library_count_changed (int count);
         public signal void choose_directory_requested ();
         public signal void sources_reloaded (ServiceSummary summary);
+        public signal void loading_changed (bool loading);
         private bool remote_mode = false;
         private bool is_scanning = false;
         private bool alive = true;
@@ -44,8 +41,6 @@ namespace Muziko {
         public override void dispose () {
             alive = false;
             if (scan_poll_id > 0) { Source.remove (scan_poll_id); scan_poll_id = 0; }
-            if (scan_anim_id > 0) { Source.remove (scan_anim_id); scan_anim_id = 0; }
-            if (scan_hide_id > 0) { Source.remove (scan_hide_id); scan_hide_id = 0; }
             base.dispose ();
         }
 
@@ -74,7 +69,7 @@ namespace Muziko {
             search_wrap.hexpand = true;
 
             filter_entry = new Gtk.SearchEntry ();
-            filter_entry.placeholder_text = "筛选歌曲或歌手";
+            filter_entry.placeholder_text = "歌曲或歌手，音源或天书";
             filter_entry.hexpand = true;
             filter_entry.add_css_class ("mz-search-entry");
             filter_entry.activate.connect (() => {
@@ -105,20 +100,11 @@ namespace Muziko {
 
             var card = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
             card.add_css_class ("mz-card");
-            var list_overlay = new Gtk.Overlay ();
             list_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
-            list_overlay.child = list_box;
-            scan_bar = new Gtk.ProgressBar ();
-            scan_bar.add_css_class ("mz-scan-bar");
-            scan_bar.pulse_step = 0.28;
-            scan_bar.valign = Gtk.Align.START;
-            scan_bar.can_target = false;
-            scan_bar.visible = false;
-            list_overlay.add_overlay (scan_bar);
-            card.append (list_overlay);
+            card.append (list_box);
             append (card);
 
-            btn_load_more = new Gtk.Button.with_label ("继续加载");
+            btn_load_more = new Gtk.Button.with_label ("加载更多");
             btn_load_more.add_css_class ("mz-btn-soft");
             btn_load_more.halign = Gtk.Align.CENTER;
             btn_load_more.visible = false;
@@ -148,31 +134,8 @@ namespace Muziko {
 
         public void sync_scan_bar (bool on) {
             if (!alive) return;
-            if (on) {
-                is_scanning = true;
-                if (scan_hide_id > 0) { Source.remove (scan_hide_id); scan_hide_id = 0; }
-                if (scan_bar_since == 0) scan_bar_since = GLib.get_monotonic_time ();
-                scan_bar.visible = true;
-                if (scan_anim_id == 0) {
-                    scan_anim_id = Timeout.add (90, () => {
-                        if (!alive || !scan_bar.visible) { scan_anim_id = 0; return Source.REMOVE; }
-                        scan_bar.pulse ();
-                        return Source.CONTINUE;
-                    });
-                }
-                return;
-            }
-            if (scan_bar_since == 0) return;
-            int elapsed_ms = (int) ((GLib.get_monotonic_time () - scan_bar_since) / 1000);
-            scan_bar_since = 0;
-            uint wait_ms = elapsed_ms < 1000 ? (uint) (1000 - elapsed_ms) : 0;
-            if (scan_hide_id > 0) Source.remove (scan_hide_id);
-            scan_hide_id = Timeout.add (wait_ms, () => {
-                scan_hide_id = 0;
-                if (alive) scan_bar.visible = false;
-                if (scan_anim_id > 0) { Source.remove (scan_anim_id); scan_anim_id = 0; }
-                return Source.REMOVE;
-            });
+            if (on) is_scanning = true;
+            loading_changed (on);
         }
 
         public void trigger_rescan () {
@@ -320,7 +283,7 @@ namespace Muziko {
             int rem = total_count - (int) tracks.length;
             btn_load_more.visible = rem > 0;
             if (rem > 0) {
-                btn_load_more.label = @"继续加载（剩余 $rem 首）";
+                btn_load_more.label = @"加载更多（剩余 $rem 首）";
             }
         }
 

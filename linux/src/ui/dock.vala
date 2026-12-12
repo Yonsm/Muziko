@@ -83,8 +83,8 @@ namespace Muziko {
             string[,] tabs = {
                 { "library", "曲库", "audio-x-generic-symbolic" },
                 { "online", "发现", "globe-symbolic" },
-                { "radio", "电台", "network-wireless-symbolic" },
                 { "podcast", "播客", "audio-input-microphone-symbolic" },
+                { "radio", "电台", "network-wireless-symbolic" },
                 { "mine", "我的", "emblem-favorite-symbolic" }
             };
 
@@ -358,10 +358,10 @@ namespace Muziko {
             if (cur == null) {
                 lbl_title.label = "未在播放";
                 lbl_sub.label = "独乐乐 · 不如众乐乐";
-                mini_cover.set_cover_url ("");
+                mini_cover.set_cover_url ("", "");
             } else {
                 lbl_title.label = cur.title;
-                mini_cover.set_cover_url (controller.active_cover.length > 0 ? controller.active_cover : cur.pic);
+                mini_cover.set_cover_url (controller.active_cover.length > 0 ? controller.active_cover : cur.pic, cur.kind);
             }
             sync_state ();
         }

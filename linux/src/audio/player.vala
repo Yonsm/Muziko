@@ -593,6 +593,8 @@ namespace Muziko {
 
         public void play_previous () {
             if (user_store.queue.length == 0) return;
+            var ct = current_track ();
+            if (ct != null && ct.kind != "radio" && position > 5.0) { seek (0.0); return; }
             int len = (int) user_store.queue.length;
             int cur = user_store.queue_index.clamp (0, len - 1);
             if (config.play_mode == PlayMode.SHUFFLE && len > 1) {

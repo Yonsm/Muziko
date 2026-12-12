@@ -1,7 +1,7 @@
 namespace Muziko {
 
     public class ThemeManager : Object {
-        public const string[] THEME_IDS = { "porcelain", "glass", "paper", "obsidian", "slate" };
+        public const string[] THEME_IDS = { "auto", "porcelain", "glass", "paper", "obsidian", "slate" };
 
         private static ThemeManager? instance;
         private Gtk.CssProvider? provider = null;
@@ -22,6 +22,7 @@ namespace Muziko {
 
         public static string label_for (string id) {
             switch (id) {
+                case "auto": return "自动";
                 case "glass": return "流光";
                 case "paper": return "素笺";
                 case "obsidian": return "暗夜";

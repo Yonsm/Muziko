@@ -11,12 +11,10 @@ namespace Muziko {
         private MuzikoClient client = new MuzikoClient ();
         private ServiceSummary cur_summary;
         private int64 launched_unix;
-        private int64 uptime_anchor_unix;
         private Gtk.Label lbl_uptime;
         private Gtk.Label lbl_counts;
         private Gtk.Box dots_box;
         private Gtk.Box remote_slot;
-        private uint timer_id = 0;
         private bool is_closed = false;
 
         public AboutDialog (
@@ -135,7 +133,6 @@ namespace Muziko {
                 @"$(ctrl.user_store.favorites.length) / $(ctrl.user_store.playlists.length) / $(ctrl.user_store.history.length)",
                 out lbl2
             );
-            uptime_anchor_unix = new DateTime.now_utc ().to_unix ();
             var cell3 = build_stat_cell ("运行时长", format_uptime (current_uptime_sec ()), out lbl_uptime);
 
             stat_grid.attach (cell1, 0, 0, 1, 1);
@@ -154,25 +151,17 @@ namespace Muziko {
             add_kv (key_card, "后退 / 前进 5 秒", "← / →");
             add_kv (key_card, "音量 ±5%", "↑ / ↓");
             add_kv (key_card, "静音", "M");
-            add_kv (key_card, "下一首 / 上一首", "N / P");
+            add_kv (key_card, "下一首 / 上一首", "N / P · Ctrl+← / →");
             add_kv (key_card, "歌词 / 队列", "L / Q");
+            add_kv (key_card, "刷新当前内容", "Ctrl+R");
             add_kv (key_card, "关闭浮层", "Esc");
             inner.append (key_card);
 
             sheet.append (inner);
             child = sheet;
 
-            timer_id = Timeout.add_seconds (60, () => {
-                lbl_uptime.label = format_uptime (current_uptime_sec ());
-                return Source.CONTINUE;
-            });
-
             close_request.connect (() => {
                 is_closed = true;
-                if (timer_id > 0) {
-                    Source.remove (timer_id);
-                    timer_id = 0;
-                }
                 return false;
             });
 
@@ -194,7 +183,7 @@ namespace Muziko {
                 dots_box.remove (c);
                 c = next;
             }
-            var cur = ThemeManager.shared ().current_id;
+            var cur = controller.user_store.theme.length > 0 ? controller.user_store.theme : "auto";
             foreach (var id in ThemeManager.THEME_IDS) {
                 var dot = new Gtk.Button ();
                 dot.add_css_class ("mz-t-dot");
@@ -247,37 +236,35 @@ namespace Muziko {
             var k = new Gtk.Label ("核心服务"); k.xalign = 0.0f; k.hexpand = true; k.add_css_class ("mz-row-sub");
             row.append (k);
             bool is_rem = cur_summary.is_remote ();
-            string mode_txt = is_rem
-                ? (cur_summary.remote_user.length > 0 ? @"远程 · $(cur_summary.remote_user)" : "远程服务")
-                : "内置核心";
-            if (is_rem && cur_summary.remote_error.length > 0) mode_txt += "（未连接）";
-            var mode_lbl = new Gtk.Label (mode_txt);
-            mode_lbl.add_css_class ("mz-stat-val"); row.append (mode_lbl);
             if (is_rem) {
-                bool proxy_on = controller.user_store.force_proxy;
-                var btn_proxy = new Gtk.Button.with_label (proxy_on ? "代理 开" : "代理 关");
-                btn_proxy.add_css_class (proxy_on ? "mz-btn-primary" : "mz-btn-soft");
-                btn_proxy.clicked.connect (() => {
-                    bool next = !controller.user_store.force_proxy;
-                    controller.user_store.force_proxy = next;
-                    controller.user_store.save ();
-                    controller.toast_requested (next ? "已开启服务端代理" : "已关闭服务端代理，恢复直连", false);
-                    render_remote_rows ();
-                });
-                row.append (btn_proxy);
+                if (cur_summary.remote_web_url.length > 0) {
+                    var link = new Gtk.LinkButton.with_label (cur_summary.remote_web_url, @"$(cur_summary.remote_url) ↗");
+                    row.append (link);
+                } else {
+                    var addr_lbl = new Gtk.Label (cur_summary.remote_url.length > 0 ? cur_summary.remote_url : "远程服务");
+                    addr_lbl.add_css_class ("mz-stat-val");
+                    row.append (addr_lbl);
+                }
+                if (cur_summary.remote_error.length > 0) {
+                    var err_lbl = new Gtk.Label ("未连接");
+                    err_lbl.add_css_class ("mz-btn-danger");
+                    row.append (err_lbl);
+                } else if (cur_summary.remote_user.length > 0) {
+                    var user_lbl = new Gtk.Label (cur_summary.remote_user);
+                    user_lbl.add_css_class ("mz-row-sub");
+                    row.append (user_lbl);
+                }
+            } else {
+                var mode_lbl = new Gtk.Label ("内置核心");
+                mode_lbl.add_css_class ("mz-stat-val");
+                row.append (mode_lbl);
             }
             var btn_switch = new Gtk.Button.with_label ("切换");
             btn_switch.add_css_class ("mz-btn-soft");
             btn_switch.clicked.connect (open_switch_core_dialog);
             row.append (btn_switch);
             remote_slot.append (row);
-            if (is_rem && cur_summary.remote_web_url.length > 0) {
-                var wrow = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-                var wk = new Gtk.Label ("远程网页"); wk.xalign = 0.0f; wk.hexpand = true; wk.add_css_class ("mz-row-sub");
-                wrow.append (wk);
-                wrow.append (new Gtk.LinkButton.with_label (cur_summary.remote_web_url, @"$(cur_summary.remote_url) ↗"));
-                remote_slot.append (wrow);
-            } else if (!is_rem) {
+            if (!is_rem) {
                 var dir_path = ConfigStore.resolve_music_dir (controller.config.local_music_dir);
                 var folder_name = Path.get_basename (dir_path);
                 if (folder_name.length == 0 || folder_name == ".") folder_name = dir_path;
@@ -288,6 +275,21 @@ namespace Muziko {
                 btn_dir.clicked.connect (() => { close (); choose_directory_requested (); });
                 drow.append (dk); drow.append (dv); drow.append (btn_dir);
                 remote_slot.append (drow);
+            } else {
+                var prow = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+                var pk = new Gtk.Label ("服务代理"); pk.xalign = 0.0f; pk.hexpand = true; pk.add_css_class ("mz-row-sub");
+                bool proxy_on = controller.user_store.force_proxy;
+                var btn_proxy = new Gtk.Button.with_label (proxy_on ? "开启" : "关闭");
+                btn_proxy.add_css_class (proxy_on ? "mz-btn-primary" : "mz-btn-soft");
+                btn_proxy.clicked.connect (() => {
+                    bool next = !controller.user_store.force_proxy;
+                    controller.user_store.force_proxy = next;
+                    controller.user_store.save ();
+                    controller.toast_requested (next ? "已开启服务端代理" : "已关闭服务端代理，恢复直连", false);
+                    render_remote_rows ();
+                });
+                prow.append (pk); prow.append (btn_proxy);
+                remote_slot.append (prow);
             }
         }
 
@@ -298,47 +300,67 @@ namespace Muziko {
             var hint = new Gtk.Label ("输入远程服务地址；留空切回内置核心") { xalign = 0.0f, wrap = true };
             hint.add_css_class ("mz-row-sub");
             var entry = new Gtk.Entry ();
-            entry.placeholder_text = "http://host:8100/user?pass";
+            entry.placeholder_text = "[http://]host:port[/user?pass]";
             entry.text = cur_summary.remote_web_url.length > 0 ? cur_summary.remote_web_url : cur_summary.remote_url;
+            var err_lbl = new Gtk.Label ("") { xalign = 0.0f, wrap = true, visible = false };
+            err_lbl.add_css_class ("mz-btn-danger");
             var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { halign = Gtk.Align.END };
-            var btn_c = new Gtk.Button.with_label ("取消"); btn_c.add_css_class ("mz-btn-soft"); btn_c.clicked.connect (() => dlg.close ());
-            var btn_ok = new Gtk.Button.with_label ("确定"); btn_ok.add_css_class ("mz-btn-primary");
-            btn_ok.clicked.connect (() => { var u = entry.text; dlg.close (); submit_remote (u); });
-            entry.activate.connect (() => { var u = entry.text; dlg.close (); submit_remote (u); });
+            var btn_c = new Gtk.Button.with_label ("取消"); btn_c.add_css_class ("mz-btn-soft");
+            var btn_ok = new Gtk.Button.with_label (entry.text.strip ().length == 0 ? "使用内置" : "连接远程");
+            btn_ok.add_css_class ("mz-btn-primary");
+            bool connecting = false;
+            dlg.close_request.connect (() => connecting);
+            btn_c.clicked.connect (() => { if (!connecting) dlg.close (); });
+            entry.changed.connect (() => {
+                err_lbl.visible = false;
+                if (!connecting) btn_ok.label = entry.text.strip ().length == 0 ? "使用内置" : "连接远程";
+            });
+            var do_submit = () => {
+                if (connecting) return;
+                connecting = true;
+                err_lbl.visible = false;
+                entry.sensitive = false; btn_c.sensitive = false; btn_ok.sensitive = false;
+                btn_ok.label = "连接中…";
+                var u = entry.text;
+                new Thread<void> ("muziko-remote", () => {
+                    ServiceSummary? sum = null;
+                    string err_msg = "";
+                    try {
+                        client.set_remote (u);
+                        sum = client.fetch_summary ();
+                    } catch (ServiceError e) {
+                        err_msg = e.message;
+                    }
+                    Idle.add (() => {
+                        connecting = false;
+                        if (sum == null) {
+                            entry.sensitive = true; btn_c.sensitive = true; btn_ok.sensitive = true;
+                            btn_ok.label = entry.text.strip ().length == 0 ? "使用内置" : "连接远程";
+                            err_lbl.label = err_msg; err_lbl.visible = true;
+                            entry.grab_focus ();
+                            return Source.REMOVE;
+                        }
+                        dlg.close ();
+                        if (is_closed) { remote_changed (); return Source.REMOVE; }
+                        cur_summary = sum;
+                        lbl_counts.label = @"$(sum.library_count) / $(sum.podcast_count) / $(sum.radio_count)";
+                        lbl_uptime.label = format_uptime (current_uptime_sec ());
+                        render_remote_rows ();
+                        controller.toast_requested (cur_summary.is_remote () ? @"已连接远程服务：$(cur_summary.remote_url)" : "已切回内置核心", false);
+                        remote_changed ();
+                        return Source.REMOVE;
+                    });
+                });
+            };
+            btn_ok.clicked.connect (() => do_submit ());
+            entry.activate.connect (() => do_submit ());
             btns.append (btn_c); btns.append (btn_ok);
-            box.append (hint); box.append (entry); box.append (btns);
+            box.append (hint); box.append (entry); box.append (err_lbl); box.append (btns);
             dlg.child = box; dlg.present ();
         }
 
-        private void submit_remote (string raw_url) {
-            var u = raw_url;
-            new Thread<void> ("muziko-remote", () => {
-                ServiceSummary? sum = null;
-                string err_msg = "";
-                try {
-                    client.set_remote (u);
-                    sum = client.fetch_summary ();
-                } catch (ServiceError e) {
-                    err_msg = e.message;
-                }
-                Idle.add (() => {
-                    if (sum == null) { controller.toast_requested (err_msg, true); return Source.REMOVE; }
-                    if (is_closed) { remote_changed (); return Source.REMOVE; }
-                    cur_summary = sum;
-                    uptime_anchor_unix = new DateTime.now_utc ().to_unix ();
-                    lbl_counts.label = @"$(sum.library_count) / $(sum.podcast_count) / $(sum.radio_count)";
-                    lbl_uptime.label = format_uptime (current_uptime_sec ());
-                    render_remote_rows ();
-                    controller.toast_requested (cur_summary.is_remote () ? @"已连接远程服务：$(cur_summary.remote_url)" : "已切回内置核心", false);
-                    remote_changed ();
-                    return Source.REMOVE;
-                });
-            });
-        }
-
         private int64 current_uptime_sec () {
-            var now = new DateTime.now_utc ().to_unix ();
-            return cur_summary.is_remote () ? cur_summary.uptime_sec + (now - uptime_anchor_unix) : (now - launched_unix);
+            return cur_summary.is_remote () ? cur_summary.uptime_sec : (new DateTime.now_utc ().to_unix () - launched_unix);
         }
 
         private Gtk.Box build_stat_cell (string key, string val, out Gtk.Label out_val) {

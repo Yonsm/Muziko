@@ -21,12 +21,12 @@ namespace Muziko {
         }
         private int box_size;
         private string loaded_url = "";
-        private string fallback_text = "";
+        private string fallback_kind = "";
 
-        public CoverImage (string pic_url, int size, bool large = false, string fallback_text = "") {
+        public CoverImage (string pic_url, int size, bool large = false, string fallback_kind = "") {
             Object (orientation: Gtk.Orientation.VERTICAL, spacing: 0);
             this.box_size = size;
-            this.fallback_text = fallback_text;
+            this.fallback_kind = fallback_kind;
             set_size_request (size, size);
             halign = Gtk.Align.CENTER;
             valign = Gtk.Align.CENTER;
@@ -158,17 +158,10 @@ namespace Muziko {
 
         private void show_placeholder () {
             clear_children ();
-            if (fallback_text.length > 0) {
-                var lbl = new Gtk.Label (fallback_text);
-                lbl.hexpand = true;
-                lbl.vexpand = true;
-                lbl.halign = Gtk.Align.CENTER;
-                lbl.valign = Gtk.Align.CENTER;
-                lbl.add_css_class ("mz-cover-index");
-                append (lbl);
-                return;
-            }
-            var icon = new Gtk.Image.from_icon_name ("audio-x-generic-symbolic");
+            string icon_name = fallback_kind == "podcast"
+                ? "audio-input-microphone-symbolic"
+                : (fallback_kind == "radio" ? "network-wireless-symbolic" : "audio-x-generic-symbolic");
+            var icon = new Gtk.Image.from_icon_name (icon_name);
             icon.pixel_size = (box_size / 2).clamp (18, 56);
             icon.hexpand = true;
             icon.vexpand = true;
@@ -185,9 +178,14 @@ namespace Muziko {
             }
         }
 
-        public void set_cover_url (string pic_url) {
+        public void set_cover_url (string pic_url, string? kind = null) {
+            bool kind_changed = kind != null && kind != fallback_kind;
+            if (kind != null) fallback_kind = kind;
             var trimmed = pic_url;
-            if (trimmed == loaded_url) return;
+            if (trimmed == loaded_url) {
+                if (kind_changed && trimmed.length == 0) show_placeholder ();
+                return;
+            }
             loaded_url = trimmed;
             if (trimmed.length == 0) {
                 show_placeholder ();
