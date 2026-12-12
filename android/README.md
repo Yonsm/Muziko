@@ -26,8 +26,8 @@ MUZIKO_VERSION=0.7.0 bash android/build.sh daemon
 ## 安装与数据路径
 
 ```sh
-adb install -r dist/muziko-player-arm64-v8a.apk
-adb install -r dist/muziko-daemon-arm64-v8a.apk
+adb install -r dist/muziko-android-arm64-v8a.apk
+adb install -r dist/muziko-server-android-arm64-v8a.apk
 ```
 
 - 数据目录：`context.filesDir/Muziko/`，设备本地设置存 `SharedPreferences`。
