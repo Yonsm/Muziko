@@ -297,7 +297,7 @@ void UserStore::apply_from_root(const json::Value& root) {
       auto items = parse_tracks(po.get("items"), kMaxPlaylistItems);
       if (id == "fav") {
         favorites = std::move(items);
-      } else if (id == "podcasts") {
+      } else if (id == "podcast") {
         for (const auto& it : items) {
           if (it.kind == "podcast") {
             podcast_ep_favs.push_back(it);
@@ -311,7 +311,7 @@ void UserStore::apply_from_root(const json::Value& root) {
             podcast_subs.push_back(std::move(f));
           }
         }
-      } else if (id == "radios") {
+      } else if (id == "radio") {
         radio_subs = std::move(items);
       } else if (!id.empty() && !name.empty()) {
         PlaylistInfo pl;

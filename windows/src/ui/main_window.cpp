@@ -486,8 +486,8 @@ void MainWindow::on_create() {
   setup_tray();
   layout();
   SetTimer(hwnd_, kTimerPlayback, 250, nullptr);
-  if (user_store_.mine_tab == "podcasts") mine_sub_ = MineSubTab::Podcasts;
-  else if (user_store_.mine_tab == "radios") mine_sub_ = MineSubTab::Radios;
+  if (user_store_.mine_tab == "podcast") mine_sub_ = MineSubTab::Podcast;
+  else if (user_store_.mine_tab == "radio") mine_sub_ = MineSubTab::Radio;
   else if (user_store_.mine_tab == "hist") mine_sub_ = MineSubTab::History;
   else mine_sub_ = MineSubTab::Favorites;
 
@@ -950,8 +950,8 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
   } else if (active_tab_ == MainTab::Mine) {
     chips.push_back({L"最近播放", mine_sub_ == MineSubTab::History && active_playlist_id_.empty(), [this](float) { show_mine_sub(MineSubTab::History); }});
     chips.push_back({L"音乐收藏", mine_sub_ == MineSubTab::Favorites && active_playlist_id_.empty(), [this](float) { show_mine_sub(MineSubTab::Favorites); }});
-    if (!enabled_podcast_sources_.empty()) chips.push_back({L"播客收藏", mine_sub_ == MineSubTab::Podcasts && active_playlist_id_.empty(), [this](float) { show_mine_sub(MineSubTab::Podcasts); }});
-    if (!enabled_radio_sources_.empty()) chips.push_back({L"电台收藏", mine_sub_ == MineSubTab::Radios && active_playlist_id_.empty(), [this](float) { show_mine_sub(MineSubTab::Radios); }});
+    if (!enabled_podcast_sources_.empty()) chips.push_back({L"播客收藏", mine_sub_ == MineSubTab::Podcast && active_playlist_id_.empty(), [this](float) { show_mine_sub(MineSubTab::Podcast); }});
+    if (!enabled_radio_sources_.empty()) chips.push_back({L"电台收藏", mine_sub_ == MineSubTab::Radio && active_playlist_id_.empty(), [this](float) { show_mine_sub(MineSubTab::Radio); }});
     for (const auto& pl : user_store_.playlists) {
       std::string pid = pl.id;
       chips.push_back({utf8_to_wide(pl.name), active_playlist_id_ == pid, [this, pid](float) { mine_sub_ = MineSubTab::Playlists; active_playlist_id_ = pid; load_mine(); }});
@@ -1025,7 +1025,7 @@ void MainWindow::on_paint() {
   } else if (overlay_ == OverlayMode::None) {
     float dl_right = sec_right;
     if (active_tab_ == MainTab::Discover && !summary_.vip_sources().empty()) {
-      bool has_vip = std::any_of(vips_.begin(), vips_.end(), [](const VIPStatus& v) { return v.logged_in; });
+      bool has_vip = std::any_of(vips_.begin(), vips_.end(), [](const VIPStatus& v) { return v.logged_in && v.token_state != "invalid"; });
       draw_top_btn(sec_right, 64.0f, L"会员", false, true, has_vip);
       dl_right = sec_right - 64.0f - 8.0f;
     } else if (active_tab_ == MainTab::Mine) {
@@ -1034,7 +1034,7 @@ void MainWindow::on_paint() {
     }
     bool can_batch_dl = summary_.can_write_library() &&
         ((active_tab_ == MainTab::Discover) ||
-         (active_tab_ == MainTab::Mine && mine_sub_ != MineSubTab::Podcasts && mine_sub_ != MineSubTab::Radios)) &&
+         (active_tab_ == MainTab::Mine && mine_sub_ != MineSubTab::Podcast && mine_sub_ != MineSubTab::Radio)) &&
         (batch_dl_running_ || list_.has_downloadable());
     if (can_batch_dl && dl_right > 180.0f) {
       float dl_w = batch_dl_running_ ? 76.0f : 64.0f;
@@ -1170,15 +1170,7 @@ void MainWindow::on_paint() {
   }
 
   // 底部合一 Dock
-  bool can_play_cur = false;
-  if (overlay_ == OverlayMode::None) {
-    if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcasts) {
-      can_play_cur = !user_store_.podcast_ep_favs.empty() || !user_store_.podcast_subs.empty();
-    } else {
-      can_play_cur = !list_.items().empty();
-    }
-  }
-  dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_, can_play_cur);
+  dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_);
 
   // Toast 提示条（顶栏正中，按文案自适应宽度）
   if (!toast_msg_.empty()) {
@@ -1538,7 +1530,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
           player_.play_list({t}, 0);
         } else if (active_tab_ == MainTab::Discover && !search_query_.empty()) {
           player_.play_insert_next(t);
-        } else if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcasts) {
+        } else if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcast) {
           const auto& eps = user_store_.podcast_ep_favs;
           int offset = lhit.index - static_cast<int>(user_store_.podcast_subs.size());
           int ep_idx = (offset >= 0 && offset < static_cast<int>(eps.size())) ? offset : 0;
@@ -1632,11 +1624,11 @@ void MainWindow::switch_tab(MainTab tab) {
         std::any_of(user_store_.playlists.begin(), user_store_.playlists.end(),
                     [&](const PlaylistInfo& p) { return p.id == active_playlist_id_; });
     if (!keep_custom) {
-      auto has = [&](const std::string& k) { return k == "hist" ? !user_store_.history.empty() : (k == "fav" ? !user_store_.favorites.empty() : (k == "podcasts" ? !enabled_podcast_sources_.empty() && (!user_store_.podcast_subs.empty() || !user_store_.podcast_ep_favs.empty()) : (k == "radios" && !enabled_radio_sources_.empty() && !user_store_.radio_subs.empty()))); };
+      auto has = [&](const std::string& k) { return k == "hist" ? !user_store_.history.empty() : (k == "fav" ? !user_store_.favorites.empty() : (k == "podcast" ? !enabled_podcast_sources_.empty() && (!user_store_.podcast_subs.empty() || !user_store_.podcast_ep_favs.empty()) : (k == "radio" && !enabled_radio_sources_.empty() && !user_store_.radio_subs.empty()))); };
       std::string pick = has(user_store_.mine_tab) ? user_store_.mine_tab : "hist";
-      if (!has(pick)) for (const char* k : {"hist", "fav", "podcasts", "radios"}) if (has(k)) { pick = k; break; }
+      if (!has(pick)) for (const char* k : {"hist", "fav", "podcast", "radio"}) if (has(k)) { pick = k; break; }
       active_playlist_id_.clear();
-      mine_sub_ = pick == "fav" ? MineSubTab::Favorites : (pick == "podcasts" ? MineSubTab::Podcasts : (pick == "radios" ? MineSubTab::Radios : MineSubTab::History));
+      mine_sub_ = pick == "fav" ? MineSubTab::Favorites : (pick == "podcast" ? MineSubTab::Podcast : (pick == "radio" ? MineSubTab::Radio : MineSubTab::History));
     }
   }
   if (user_store_.tab != tab_key(tab)) {
@@ -1662,7 +1654,7 @@ void MainWindow::restore_or_reload_current_tab() {
     case MainTab::Discover: set_list_items(discover_tracks_); break;
     case MainTab::Library:
       if (!summary_.is_remote() && search_query_.empty() && local_dir_filter_.empty())
-        list_.set_empty_state(L"暂无本地音频", L"切换曲库目录");
+        list_.set_empty_state(L"暂无本地音频", L"选择目录");
       else
         list_.set_empty_state(summary_.is_remote() ? L"远程曲库暂无音频" : L"没有匹配的曲目", L"");
       set_list_items(local_tracks_);
@@ -1831,7 +1823,7 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
       if (local_scanning_) {
         list_.set_empty_state(L"正在扫描曲库...", L"");
       } else if (!summary_.is_remote() && q.empty() && dir.empty()) {
-        list_.set_empty_state(L"暂无本地音频", L"切换曲库目录");
+        list_.set_empty_state(L"暂无本地音频", L"选择目录");
       } else {
         list_.set_empty_state(summary_.is_remote() ? L"远程曲库暂无音频" : L"没有匹配的曲目", L"");
       }
@@ -1922,17 +1914,18 @@ void MainWindow::trigger_play_or_fallback() {
     return;
   }
   if (overlay_ != OverlayMode::None) return;
-  if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcasts) {
+  if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcast) {
     if (!user_store_.podcast_ep_favs.empty()) player_.play_list(user_store_.podcast_ep_favs, 0);
-    else if (!user_store_.podcast_subs.empty()) open_podcast_feed(user_store_.podcast_subs[0], true);
+    else if (!user_store_.podcast_subs.empty()) load_podcast_episodes(user_store_.podcast_subs[0], true);
+    else show_toast("暂无可播放内容", false);
     return;
   }
-  if (list_.items().empty()) return;
+  if (list_.items().empty()) { show_toast("暂无可播放内容", false); return; }
   const auto& first = list_.items()[0];
   if (first.kind == "podcast_feed") {
-    open_podcast_feed({first.rid.empty() ? first.url : first.rid, first.title,
-                       first.category.empty() ? "播客" : first.category, first.url, first.pic, first.source},
-                      true);
+    load_podcast_episodes({first.rid.empty() ? first.url : first.rid, first.title,
+                           first.category.empty() ? "播客" : first.category, first.url, first.pic, first.source},
+                          true);
   } else if (first.kind == "radio") {
     player_.play_list({first}, 0);
   } else {
@@ -1944,12 +1937,12 @@ void MainWindow::toggle_track_favorite(const TrackItem& t) {
   if (t.kind == "radio") {
     bool added = user_store_.toggle_radio_sub(t);
     show_toast(added ? "已收藏电台" : "已取消电台收藏", false);
-    if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Radios) load_mine();
+    if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Radio) load_mine();
     else invalidate();
   } else {
     player_.toggle_favorite(t);
     if (active_tab_ == MainTab::Mine &&
-        (mine_sub_ == MineSubTab::Favorites || (t.kind == "podcast" && mine_sub_ == MineSubTab::Podcasts))) {
+        (mine_sub_ == MineSubTab::Favorites || (t.kind == "podcast" && mine_sub_ == MineSubTab::Podcast))) {
       load_mine();
     }
   }
@@ -1957,32 +1950,34 @@ void MainWindow::toggle_track_favorite(const TrackItem& t) {
 
 void MainWindow::load_podcast_episodes(const PodcastFeed& feed, bool auto_play) {
   uint32_t gen = ++req_gen_;
-  tab_loaded(MainTab::Podcast) = false;
+  bool in_feed = !active_feed_id_.empty();
+  if (in_feed) tab_loaded(MainTab::Podcast) = false;
   set_tab_loading(MainTab::Podcast, true);
   std::string fid = feed.id;
   std::string furl = feed.url;
-  run_bg_task([this, gen, fid, furl, auto_play]() -> std::function<void()> {
+  run_bg_task([this, gen, fid, furl, auto_play, in_feed]() -> std::function<void()> {
     MuzikoClient cli;
     PodcastFeed dummy;
     std::vector<TrackItem> eps;
     std::string err;
     cli.fetch_podcast_episodes(fid, furl, dummy, eps, err);
-    return [this, gen, furl, auto_play, eps = std::move(eps), err]() mutable {
+    return [this, gen, furl, auto_play, in_feed, eps = std::move(eps), err]() mutable {
       if (gen != req_gen_) return;
       set_tab_loading(MainTab::Podcast, false);
       if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
       if (eps.empty() && err.empty()) {
         feeds_.erase(std::remove_if(feeds_.begin(), feeds_.end(), [&](const PodcastFeed& f) { return f.url == furl; }), feeds_.end());
-        active_feed_id_.clear();
-        podcast_all_episodes_.clear();
-        tab_loaded(MainTab::Podcast) = true;
+        if (in_feed) { active_feed_id_.clear(); podcast_all_episodes_.clear(); tab_loaded(MainTab::Podcast) = true; }
         show_toast("该播客暂无内容，已隐藏", false);
-        apply_podcast_filter();
+        if (active_tab_ == MainTab::Podcast) apply_podcast_filter();
         return;
       }
+      for (auto& ep : eps) {
+        if (ep.source.empty()) ep.source = user_store_.podcast_source;
+        if (ep.source == summary_.feed_region_id("podcast") && ep.country.empty()) ep.country = user_store_.podcast_country;
+      }
       podcast_all_episodes_ = std::move(eps);
-      tab_loaded(MainTab::Podcast) = err.empty() || !podcast_all_episodes_.empty();
-      apply_podcast_filter();
+      if (in_feed) { tab_loaded(MainTab::Podcast) = err.empty() || !podcast_all_episodes_.empty(); apply_podcast_filter(); }
       if (auto_play && !podcast_all_episodes_.empty()) {
         int start_idx = -1;
         for (const auto& h : user_store_.history) {
@@ -2144,11 +2139,15 @@ void MainWindow::load_mine() {
       }
     }
   }
+  if ((mine_sub_ == MineSubTab::Podcast && enabled_podcast_sources_.empty()) ||
+      (mine_sub_ == MineSubTab::Radio && enabled_radio_sources_.empty())) {
+    mine_sub_ = MineSubTab::History;
+  }
   if (mine_sub_ == MineSubTab::History) {
     set_list_items(user_store_.history);
-  } else if (mine_sub_ == MineSubTab::Radios) {
+  } else if (mine_sub_ == MineSubTab::Radio) {
     set_list_items(user_store_.radio_subs);
-  } else if (mine_sub_ == MineSubTab::Podcasts) {
+  } else if (mine_sub_ == MineSubTab::Podcast) {
     std::vector<TrackItem> rows;
     rows.reserve(user_store_.podcast_subs.size() + user_store_.podcast_ep_favs.size());
     for (const auto& f : user_store_.podcast_subs) {
@@ -2168,8 +2167,8 @@ void MainWindow::show_mine_sub(MineSubTab sub) {
   mine_sub_ = sub;
   active_playlist_id_.clear();
   std::string key = "fav";
-  if (sub == MineSubTab::Podcasts) key = "podcasts";
-  else if (sub == MineSubTab::Radios) key = "radios";
+  if (sub == MineSubTab::Podcast) key = "podcast";
+  else if (sub == MineSubTab::Radio) key = "radio";
   else if (sub == MineSubTab::History) key = "hist";
   if (user_store_.mine_tab != key) {
     user_store_.mine_tab = key;
@@ -2185,7 +2184,7 @@ void MainWindow::open_search_dialog() {
                                  : (active_tab_ == MainTab::Radio
                                         ? L"电台或网址"
                                         : (active_tab_ == MainTab::Library
-                                               ? L"歌曲或歌手，音源或天书"
+                                               ? L"歌曲、歌手或音源"
                                                : L"歌曲或歌手"));
   const auto& hist = (active_tab_ == MainTab::Podcast)
                          ? user_store_.podcast_history

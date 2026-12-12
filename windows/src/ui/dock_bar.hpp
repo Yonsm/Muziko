@@ -65,7 +65,7 @@ class DockBar {
   void render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
               ImageCache& img_cache, const ThemePalette& theme,
               MainTab active_tab, const PlaybackController& player,
-              const UserStore& personal, bool can_play_current = false) const;
+              const UserStore& personal) const;
 
  private:
   bool ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite) const;
