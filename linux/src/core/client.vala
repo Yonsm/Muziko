@@ -447,6 +447,7 @@ namespace Muziko {
                     var raw_state = json_str (a, "tokenState");
                     st.token_state = raw_state.length > 0 ? raw_state : (st.logged_in ? "untested" : "none");
                     st.token_reason = json_str (a, "tokenReason");
+                    st.cookie = json_str (a, "cookie");
                     list.add (st);
                 }
             }

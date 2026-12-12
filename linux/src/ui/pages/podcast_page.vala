@@ -30,6 +30,7 @@ namespace Muziko {
         private GenericArray<PodcastFeed> feeds = new GenericArray<PodcastFeed> ();
         private PodcastFeed? active_feed = null;
         private bool in_episodes = false;
+        private double feed_scroll_y = 0.0;
         private GenericArray<TrackItem> episodes = new GenericArray<TrackItem> ();
         private string active_genre = "";
         private bool unheard_only = false;
@@ -252,6 +253,8 @@ namespace Muziko {
             browse_box.visible = true;
             detail_bar.visible = false;
             render_feeds ();
+            var sc = get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
+            if (sc != null) Idle.add (() => { if (alive && !in_episodes) sc.vadjustment.value = feed_scroll_y; return Source.REMOVE; });
         }
 
         public bool has_tracks () {
@@ -594,6 +597,8 @@ namespace Muziko {
             req_seq++;
             uint seq = req_seq;
             if (open_page) {
+                var sc = get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
+                if (sc != null) { if (!in_episodes) feed_scroll_y = sc.vadjustment.value; sc.vadjustment.value = 0.0; }
                 in_episodes = true;
                 active_feed = feed;
                 episodes = new GenericArray<TrackItem> ();

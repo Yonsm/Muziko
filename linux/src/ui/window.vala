@@ -247,8 +247,23 @@ namespace Muziko {
             });
             library_page.choose_directory_requested.connect (choose_library_directory);
             library_page.sources_reloaded.connect ((sum) => {
+                var prev = summary;
+                string target_tab = "";
+                for (int i = 0; i < sum.sources.length && target_tab.length == 0; i++) {
+                    var tab = sum.sources[i];
+                    var added = tab == "online" ? first_new_id (sum.online_sources, prev.online_sources)
+                        : tab == "podcast" ? first_new_id (sum.podcast_sources, prev.podcast_sources)
+                        : tab == "radio" ? first_new_id (sum.radio_sources, prev.radio_sources) : "";
+                    if (added.length == 0) continue;
+                    if (tab == "online") controller.user_store.online_source = added;
+                    else if (tab == "podcast") controller.user_store.podcast_source = added;
+                    else controller.user_store.radio_source = added;
+                    controller.user_store.save ();
+                    target_tab = tab;
+                }
                 apply_loaded_summary (sum, false);
                 show_toast ("音源配置已更新", false);
+                if (target_tab.length > 0) switch_tab (target_tab);
             });
 
             library_page.loading_changed.connect ((on) => set_tab_loading ("library", on));
@@ -474,6 +489,15 @@ namespace Muziko {
                     });
                 }
             });
+        }
+
+        private static string first_new_id (GenericArray<string> cur, GenericArray<string> old) {
+            for (int i = 0; i < cur.length; i++) {
+                bool found = false;
+                for (int j = 0; j < old.length; j++) if (old[j] == cur[i]) { found = true; break; }
+                if (!found) return cur[i];
+            }
+            return "";
         }
 
         private void apply_loaded_summary (ServiceSummary sum, bool refresh_lib) {

@@ -11,6 +11,7 @@ namespace Muziko {
         public bool is_playing { get; private set; default = false; }
         public bool is_buffering { get; private set; default = false; }
         public bool is_proxied { get; private set; default = false; }
+        private bool waiting_network_resume = false;
         public double position { get; private set; default = 0.0; }
         public double duration { get; private set; default = 0.0; }
         public int speed_idx { get; private set; default = 0; }
@@ -87,6 +88,12 @@ namespace Muziko {
 
             init_gstreamer ();
             progress_timer_id = Timeout.add (250, on_progress_tick);
+            NetworkMonitor.get_default ().network_changed.connect ((avail) => {
+                if (avail && waiting_network_resume && wants_play && user_store.queue_index >= 0) {
+                    waiting_network_resume = false;
+                    play_index (user_store.queue_index);
+                }
+            });
         }
 
         private void clear_stall_timer () {
@@ -447,6 +454,7 @@ namespace Muziko {
         }
 
         public void play_index (int idx) {
+            waiting_network_resume = false;
             if (idx < 0 || idx >= user_store.queue.length) return;
             save_current_progress (true);
             double resume_from_queue = user_store.queue_index == idx ? user_store.queue_time : 0.0;
@@ -608,6 +616,7 @@ namespace Muziko {
         }
 
         public void pause () {
+            waiting_network_resume = false;
             wants_play = false;
             is_playing = false;
             is_buffering = false;
@@ -1017,6 +1026,18 @@ namespace Muziko {
                 pending_resume = position;
             }
 
+            // 断网时先保存进度再重置管线（reset_pipeline 会清零 has_started_playback）
+            if (track.kind != "library" && !NetworkMonitor.get_default ().network_available) {
+                save_current_progress (true);
+                reset_pipeline ();
+                is_playing = false;
+                waiting_network_resume = true;
+                is_buffering = false;
+                playback_state_changed ();
+                toast_requested ("网络已断开，恢复后自动续播", true);
+                return;
+            }
+
             reset_pipeline ();
             is_playing = false;
 
@@ -1030,8 +1051,9 @@ namespace Muziko {
                 }
                 if (retry_stage < 2 && !user_store.force_proxy) {
                     retry_stage = 2;
-                    toast_requested ("直连失败，正在切换代理回退…", false);
-                    dispatch_retry (track, config.audio_quality, true, true, "代理回退失败");
+                    var q = config.audio_quality == AudioQuality.LOSSLESS ? AudioQuality.HIGH : config.audio_quality;
+                    toast_requested (q != config.audio_quality ? "直连失败，正在切换代理并临时降为高品…" : "直连失败，正在切换代理回退…", false);
+                    dispatch_retry (track, q, true, true, "代理回退失败");
                     return;
                 }
             }
