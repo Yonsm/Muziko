@@ -17,8 +17,15 @@ namespace Muziko {
         private bool radio_enabled = true;
         private ServiceSummary summary = new ServiceSummary ();
         private HashTable<string, GenericArray<TrackItem>> cloud_pls = new HashTable<string, GenericArray<TrackItem>> (str_hash, str_equal);
+        private HashTable<string, string> cloud_errors = new HashTable<string, string> (str_hash, str_equal);
         private GenericSet<string> cloud_loading = new GenericSet<string> (str_hash, str_equal);
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
+        private bool alive = true;
+
+        public override void dispose () {
+            alive = false;
+            base.dispose ();
+        }
 
         public signal void download_tracks_requested (GenericArray<TrackItem> tracks);
         public signal void open_podcast_requested (PodcastFeed feed);
@@ -31,10 +38,12 @@ namespace Muziko {
         public void invalidate_cloud_cache (string src = "", bool force = false) {
             if (src.length == 0) {
                 cloud_pls.remove_all ();
+                cloud_errors.remove_all ();
                 if (mode.has_prefix ("cloud:")) load_cloud_playlists (mode.substring (6), force);
                 return;
             }
             cloud_pls.remove (src);
+            cloud_errors.remove (src);
             if (force || mode == @"cloud:$src") load_cloud_playlists (src, force);
         }
         public string current_mode () { return mode; }
@@ -80,7 +89,7 @@ namespace Muziko {
         }
 
         private void sync_playing_rows () {
-            TrackRow.sync_rows (rendered_rows, controller);
+            if (alive) TrackRow.sync_rows (rendered_rows, controller);
         }
 
         public void set_enabled_modules (bool podcast, bool radio) {
@@ -114,9 +123,12 @@ namespace Muziko {
             return src.up ();
         }
 
-        private void load_cloud_playlists (string src, bool refresh = false) {
+        public void load_cloud_playlists (string src, bool refresh = false) {
             if (src.length == 0 || summary.read_only || cloud_loading.contains (src)) return;
             cloud_loading.add (src);
+            cloud_errors.remove (src);
+            var cur = cloud_pls.lookup (src);
+            if ((cur == null || cur.length == 0) && mode == @"cloud:$src") render_list ();
             new Thread<void> ("muziko-cloud-pls", () => {
                 var list = new GenericArray<TrackItem> ();
                 string err_msg = "";
@@ -124,9 +136,16 @@ namespace Muziko {
                     list = new MuzikoClient ().fetch_online_playlists (src, "", true, 50, 0, refresh).tracks;
                 } catch (ServiceError e) { err_msg = e.message; }
                 Idle.add (() => {
+                    if (!alive) return Source.REMOVE;
                     cloud_loading.remove (src);
-                    cloud_pls.insert (src, list);
-                    if (err_msg.length > 0) controller.toast_requested (err_msg, true);
+                    if (err_msg.length > 0) {
+                        cloud_errors.insert (src, err_msg);
+                        var existing = cloud_pls.lookup (src);
+                        if (existing != null && existing.length > 0) controller.toast_requested (err_msg, true);
+                    } else {
+                        cloud_errors.remove (src);
+                        cloud_pls.insert (src, list);
+                    }
                     if (mode == @"cloud:$src") { render_tabs (); render_list (); }
                     return Source.REMOVE;
                 });
@@ -241,10 +260,6 @@ namespace Muziko {
             mode = id;
             controller.user_store.mine_tab = id;
             controller.user_store.save ();
-            if (id.has_prefix ("cloud:")) {
-                var s = id.substring (6);
-                if (cloud_pls.lookup (s) == null) load_cloud_playlists (s);
-            }
             refresh ();
         }
 
@@ -290,7 +305,16 @@ namespace Muziko {
                 list_actions_changed (false, false);
                 var src = mode.substring (6);
                 var raw_list = cloud_pls.lookup (src);
-                if (raw_list == null) { load_cloud_playlists (src); var lbl = new Gtk.Label ("正在加载云端歌单…"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl); return; }
+                if (raw_list == null) {
+                    string? cerr = cloud_errors.lookup (src);
+                    if (cerr != null && cerr.length > 0 && !cloud_loading.contains (src)) {
+                        list_box.append (TrackRow.make_error_box (cerr, () => load_cloud_playlists (src, true)));
+                        return;
+                    }
+                    if (!cloud_loading.contains (src)) { load_cloud_playlists (src); return; }
+                    var lbl = new Gtk.Label ("正在加载云端歌单…"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl);
+                    return;
+                }
                 var filtered = new GenericArray<TrackItem> ();
                 for (int i = 0; i < raw_list.length; i++) {
                     var pl = raw_list[i];
@@ -310,8 +334,14 @@ namespace Muziko {
                     );
                     grid.attach (row, i % col_count, i / col_count, 1, 1);
                 }
-                if (list.length == 0) { var lbl = new Gtk.Label (cloud_loading.contains (src) ? "正在加载云端歌单…" : "暂无云端歌单"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl); }
-                else list_box.append (grid);
+                if (list.length == 0) {
+                    string? cerr = cloud_errors.lookup (src);
+                    if (cerr != null && cerr.length > 0 && !cloud_loading.contains (src)) {
+                        list_box.append (TrackRow.make_error_box (cerr, () => load_cloud_playlists (src, true)));
+                    } else {
+                        var lbl = new Gtk.Label (cloud_loading.contains (src) ? "正在加载云端歌单…" : "暂无云端歌单"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl);
+                    }
+                } else list_box.append (grid);
                 return;
             }
             if (mode == "podcast") {
@@ -353,7 +383,7 @@ namespace Muziko {
                                 box.append (b_play);
                                 if (controller.library_enabled) {
                                     var b_dl = TrackRow.make_menu_btn ("下载频道", false, "mz-download-symbolic");
-                                    b_dl.clicked.connect (() => { pop.popdown (); new Thread<void> ("muziko-pod-dl", () => { try { var list = new MuzikoClient ().fetch_podcast_episodes (feed); Idle.add (() => { controller.download_tracks_requested (list, "播客/" + feed.name); return Source.REMOVE; }); } catch (ServiceError e) { var err = e.message; Idle.add (() => { controller.toast_requested (@"下载频道失败：$err", true); return Source.REMOVE; }); } }); });
+                                    b_dl.clicked.connect (() => { pop.popdown (); new Thread<void> ("muziko-pod-dl", () => { try { var list = new MuzikoClient ().fetch_podcast_episodes (feed); Idle.add (() => { if (alive) controller.download_tracks_requested (list, "播客/" + feed.name); return Source.REMOVE; }); } catch (ServiceError e) { var err = e.message; Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "下载频道失败", true); return Source.REMOVE; }); } }); });
                                     box.append (b_dl);
                                 }
                                 var b_unsub = TrackRow.make_menu_btn ("取消订阅", false, "mz-heart-fill-symbolic");

@@ -24,6 +24,8 @@ namespace Muziko {
         private bool in_search_mode = false;
         private GenericArray<TrackItem> current_tracks = new GenericArray<TrackItem> ();
         private string board_query = "";
+        private string search_query = "";
+        private string search_source = "";
         private int board_offset = 0;
         private uint req_seq = 0;
         private int col_count = 1;
@@ -148,7 +150,12 @@ namespace Muziko {
                             board_offset = (int) res.tracks.length;
                             btn_load_more.visible = res.has_more && board_offset < 500;
                             render_board_chips ();
-                            render_tracks ();
+                            if (res.tracks.length == 0 && res.first_error.length > 0) {
+                                loaded = false;
+                                show_error (res.first_error, () => load_board (active_board_id));
+                            } else {
+                                render_tracks ();
+                            }
                         } else {
                             show_board_for_source ();
                         }
@@ -160,7 +167,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
                         if (current_tracks.length == 0) loaded = false;
-                        show_empty (@"榜单加载失败：$err");
+                        show_error (err, () => load_initial (sources));
                         return Source.REMOVE;
                     });
                 }
@@ -288,8 +295,12 @@ namespace Muziko {
             in_search_mode = false;
             var boards = filtered_boards ();
             if (boards.length == 0) {
+                req_seq++;
                 active_board_id = "";
                 current_tracks = new GenericArray<TrackItem> ();
+                btn_load_more.visible = false;
+                btn_load_more.sensitive = true;
+                btn_load_more.label = "加载更多";
                 render_board_chips ();
                 show_empty ("暂无可用榜单");
                 return;
@@ -344,7 +355,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
                         if (current_tracks.length == 0) loaded = false;
-                        show_empty (@"加载失败：$err");
+                        show_error (err, () => load_board (board_id, query));
                         return Source.REMOVE;
                     });
                 }
@@ -364,11 +375,11 @@ namespace Muziko {
                     new Thread<void> ("muziko-pl-dl", () => {
                         try {
                             TrackItem? m;
-                            var ts = client.fetch_online_playlist_detail (pl.source, pl.rid, "", 200, 0, out m);
+                            var ts = client.fetch_online_playlist_detail (pl.source, pl.rid, "", 500, 0, out m);
                             Idle.add (() => { if (alive) download_tracks_requested (ts, "歌单/" + pl.title); return Source.REMOVE; });
                         } catch (ServiceError e) {
                             var err = e.message;
-                            Idle.add (() => { if (alive) controller.toast_requested (@"下载歌单失败：$err", true); return Source.REMOVE; });
+                            Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "下载歌单失败", true); return Source.REMOVE; });
                         }
                     });
                 });
@@ -388,7 +399,7 @@ namespace Muziko {
             new Thread<void> ("muziko-pl-import", () => {
                 try {
                     TrackItem? meta;
-                    var tracks = client.fetch_online_playlist_detail (pl.source, pl.rid, "", 100, 0, out meta);
+                    var tracks = client.fetch_online_playlist_detail (pl.source, pl.rid, "", 500, 0, out meta);
                     Idle.add (() => {
                         if (!alive) return Source.REMOVE;
                         if (tracks.length == 0) { controller.toast_requested ("该歌单暂无曲目", false); return Source.REMOVE; }
@@ -402,7 +413,7 @@ namespace Muziko {
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
-                    Idle.add (() => { if (alive) controller.toast_requested (@"存为歌单失败：$err", true); return Source.REMOVE; });
+                    Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "存为歌单失败", true); return Source.REMOVE; });
                 }
             });
         }
@@ -412,17 +423,20 @@ namespace Muziko {
         }
 
         private void load_more_board () {
-            if (in_search_mode || active_board_id.length == 0 || board_offset >= 500 || !btn_load_more.sensitive) return;
+            bool is_search = in_search_mode;
+            int max_off = is_search ? 300 : 500;
+            if ((is_search ? search_query.length == 0 : active_board_id.length == 0) || board_offset >= max_off || !btn_load_more.sensitive) return;
             uint seq = req_seq;
             string bid = active_board_id;
-            string q = board_query;
+            string q = is_search ? search_query : board_query;
+            string src = search_source;
             int offset = board_offset;
             btn_load_more.sensitive = false;
             btn_load_more.label = "加载中...";
 
             new Thread<void> ("muziko-board-more", () => {
                 try {
-                    var res = client.fetch_board_tracks_page (bid, 30, offset, q);
+                    var res = is_search ? client.search_online (q, src, 30, offset) : client.fetch_board_tracks_page (bid, 30, offset, q);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
@@ -437,14 +451,20 @@ namespace Muziko {
                                 current_tracks.add (res.tracks[i]);
                             }
                         }
-                        board_offset += (int) res.tracks.length;
-                        btn_load_more.visible = res.has_more && res.tracks.length > 0 && board_offset < 500;
-                        if (tracks_grid != null && start > 0) {
-                            append_track_rows (start);
-                            bool has_dl = false;
-                            for (int i = 0; i < current_tracks.length; i++) { if (current_tracks[i].is_downloadable ()) { has_dl = true; break; } }
-                            list_actions_changed (current_tracks.length > 0, has_dl);
-                        } else {
+                        int added = (int) current_tracks.length - start;
+                        board_offset += is_search ? 30 : (int) res.tracks.length;
+                        btn_load_more.visible = res.has_more && (is_search ? added > 0 : res.tracks.length > 0) && board_offset < max_off;
+                        if (added > 0) {
+                            if (is_search) render_board_chips ();
+                            if (tracks_grid != null && start > 0) {
+                                append_track_rows (start);
+                                bool has_dl = false;
+                                for (int i = 0; i < current_tracks.length; i++) { if (current_tracks[i].is_downloadable ()) { has_dl = true; break; } }
+                                list_actions_changed (current_tracks.length > 0, has_dl);
+                            } else {
+                                render_tracks ();
+                            }
+                        } else if (tracks_grid == null) {
                             render_tracks ();
                         }
                         return Source.REMOVE;
@@ -455,7 +475,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
                         btn_load_more.label = "加载更多";
-                        controller.toast_requested (@"加载失败：$err", true);
+                        controller.toast_requested (err, true);
                         return Source.REMOVE;
                     });
                 }
@@ -473,7 +493,7 @@ namespace Muziko {
                 new Thread<void> ("muziko-pl-resolve", () => {
                     try {
                         TrackItem? meta;
-                        var tracks = client.fetch_online_playlist_detail ("", "", q, 100, 0, out meta);
+                        var tracks = client.fetch_online_playlist_detail ("", "", q, 500, 0, out meta);
                         Idle.add (() => {
                             if (!alive) return Source.REMOVE;
                             if (tracks.length == 0) { controller.toast_requested ("未解析到可播放曲目", true); return Source.REMOVE; }
@@ -487,7 +507,7 @@ namespace Muziko {
                         });
                     } catch (ServiceError e) {
                         var err = e.message;
-                        Idle.add (() => { if (alive) controller.toast_requested (@"解析歌单失败：$err", true); return Source.REMOVE; });
+                        Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "解析歌单失败", true); return Source.REMOVE; });
                     }
                 });
                 return;
@@ -502,7 +522,12 @@ namespace Muziko {
             req_seq++;
             uint seq = req_seq;
             in_search_mode = true;
+            board_offset = 0;
+            search_query = q;
+            search_source = active_source;
             btn_load_more.visible = false;
+            btn_load_more.sensitive = true;
+            btn_load_more.label = "加载更多";
             current_tracks = new GenericArray<TrackItem> ();
             render_board_chips ();
             show_empty ("正在搜索...");
@@ -512,13 +537,27 @@ namespace Muziko {
             var src = active_source;
             new Thread<void> ("muziko-search", () => {
                 try {
-                    var tracks = client.search_online (q, src, 25);
+                    var res = client.search_online (q, src, 30, 0);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
-                        current_tracks = tracks;
+                        current_tracks = res.tracks;
+                        board_offset = 30;
+                        btn_load_more.visible = res.has_more && res.tracks.length > 0 && board_offset < 300;
                         render_board_chips ();
-                        render_tracks ();
+                        if (res.tracks.length == 0 && res.error.length > 0) {
+                            show_error (res.error, () => trigger_search ());
+                        } else {
+                            render_tracks ();
+                            if (res.tracks.length > 0 && res.incomplete.length > 0) {
+                                var sb = new StringBuilder ();
+                                for (int i = 0; i < res.incomplete.length; i++) {
+                                    if (i > 0) sb.append ("、");
+                                    sb.append (summary.source_short_name (res.incomplete[i]));
+                                }
+                                controller.toast_requested (@"部分音源超时，已展示其余结果（$(sb.str)）", false);
+                            }
+                        }
                         return Source.REMOVE;
                     });
                 } catch (ServiceError e) {
@@ -526,7 +565,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
-                        show_empty (@"搜索失败：$err");
+                        show_error (err, () => trigger_search ());
                         return Source.REMOVE;
                     });
                 }
@@ -619,6 +658,14 @@ namespace Muziko {
             lbl.add_css_class ("mz-muted");
             wrap.append (lbl);
             list_box.append (wrap);
+        }
+
+        private void show_error (string text, owned TrackRow.RowAction? on_retry = null) {
+            TrackRow.clear_box (list_box);
+            tracks_grid = null;
+            rendered_rows = new GenericArray<TrackRow> ();
+            list_actions_changed (false, false);
+            list_box.append (TrackRow.make_error_box (text, (owned) on_retry));
         }
 
         public void focus_search () { search_entry.grab_focus (); }

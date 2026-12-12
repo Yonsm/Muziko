@@ -293,7 +293,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
                         loaded = false;
-                        show_empty (@"加载播客失败：$err");
+                        show_error (err, () => load_builtin_feeds ());
                         return Source.REMOVE;
                     });
                 }
@@ -324,7 +324,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
                         if (feeds.length == 0) loaded = false;
-                        show_empty (@"加载播客榜失败：$err");
+                        show_error (err, () => load_public_board (genre));
                         return Source.REMOVE;
                     });
                 }
@@ -338,6 +338,8 @@ namespace Muziko {
                 return;
             }
             string country = controller.user_store.podcast_country;
+            bool has_url = q.contains ("http://") || q.contains ("https://");
+            if (!has_url) feeds = new GenericArray<PodcastFeed> ();
             uint seq = ++req_seq;
             show_empty ("正在解析播客...");
             loading_changed (true);
@@ -377,8 +379,12 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
-                        controller.toast_requested (@"操作失败：$err", true);
-                        render_feeds ();
+                        if (feeds.length == 0) {
+                            show_error (err, () => discover_podcasts ());
+                        } else {
+                            controller.toast_requested (err.length > 0 ? err : "操作失败", true);
+                            render_feeds ();
+                        }
                         return Source.REMOVE;
                     });
                 }
@@ -440,7 +446,7 @@ namespace Muziko {
                         box.append (b_play);
                         if (controller.library_enabled) {
                             var b_dl = TrackRow.make_menu_btn ("下载频道", false, "mz-download-symbolic");
-                            b_dl.clicked.connect (() => { pop.popdown (); new Thread<void> ("muziko-pod-dl", () => { try { var list = client.fetch_podcast_episodes (f); Idle.add (() => { if (alive) controller.download_tracks_requested (list, "播客/" + f.name); return Source.REMOVE; }); } catch (ServiceError e) { var err = e.message; Idle.add (() => { if (alive) controller.toast_requested (@"下载频道失败：$err", true); return Source.REMOVE; }); } }); });
+                            b_dl.clicked.connect (() => { pop.popdown (); new Thread<void> ("muziko-pod-dl", () => { try { var list = client.fetch_podcast_episodes (f); Idle.add (() => { if (alive) controller.download_tracks_requested (list, "播客/" + f.name); return Source.REMOVE; }); } catch (ServiceError e) { var err = e.message; Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "下载频道失败", true); return Source.REMOVE; }); } }); });
                             box.append (b_dl);
                         }
                         bool subbed = controller.user_store.is_podcast_subscribed (f.url);
@@ -519,11 +525,18 @@ namespace Muziko {
                         loading_feed_url = "";
                         loading_changed (false);
                         render_feeds ();
-                        controller.toast_requested (@"节目加载失败：$err", true);
+                        controller.toast_requested (err.length > 0 ? err : "节目加载失败", true);
                         return Source.REMOVE;
                     });
                 }
             });
+        }
+
+        private void show_error (string msg, owned TrackRow.RowAction? on_retry = null) {
+            TrackRow.clear_box (list_box);
+            rendered_rows = new GenericArray<TrackRow> ();
+            list_actions_changed (false);
+            list_box.append (TrackRow.make_error_box (msg, (owned) on_retry));
         }
 
         private void show_empty (string msg) {

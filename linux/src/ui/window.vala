@@ -472,6 +472,7 @@ namespace Muziko {
                         summary = sum;
                         if (sum.remote_error.length > 0) {
                             library_page.set_remote_mode (sum.is_remote ());
+                            library_page.show_error (@"无法连接远程服务：$(sum.remote_error)", () => bootstrap_service ());
                             show_toast (@"无法连接远程服务：$(sum.remote_error)", true);
                             return Source.REMOVE;
                         }
@@ -483,7 +484,9 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || gen != boot_gen) return Source.REMOVE;
                         end_boot_connect ();
-                        show_toast (summary.is_remote () ? @"无法连接远程服务：$err" : @"初始化失败：$err", true);
+                        var msg = summary.is_remote () ? @"无法连接远程服务：$err" : @"初始化失败：$err";
+                        library_page.show_error (msg, () => bootstrap_service ());
+                        show_toast (msg, true);
                         return Source.REMOVE;
                     });
                 }
@@ -579,7 +582,7 @@ namespace Muziko {
                     break;
                 case "mine":
                     var m = mine_page.current_mode ();
-                    if (m.has_prefix ("cloud:")) mine_page.invalidate_cloud_cache (m.substring (6), true);
+                    if (m.has_prefix ("cloud:")) mine_page.load_cloud_playlists (m.substring (6), true);
                     else mine_page.refresh ();
                     break;
             }
@@ -819,7 +822,7 @@ namespace Muziko {
                     Idle.add (() => { exporting = false; if (!alive) return Source.REMOVE; show_toast (msg.length > 0 ? msg : @"已推至$sl", false, true); mine_page.invalidate_cloud_cache (target_source); return Source.REMOVE; });
                 } catch (ServiceError e) {
                     var err = e.message;
-                    Idle.add (() => { exporting = false; if (alive) show_toast (@"推送失败：$err", true, true); return Source.REMOVE; });
+                    Idle.add (() => { exporting = false; if (alive) show_toast (err.length > 0 ? err : "推送失败", true, true); return Source.REMOVE; });
                 }
             });
         }
@@ -923,7 +926,7 @@ namespace Muziko {
                     show_toast (@"已切换音乐目录：$dir_path", false);
                     library_page.refresh (true);
                 } catch (ServiceError e) {
-                    show_toast (@"切换目录失败：$(e.message)", true);
+                    show_toast (e.message.length > 0 ? e.message : "切换目录失败", true);
                 }
             });
         }
@@ -992,7 +995,7 @@ namespace Muziko {
         }
 
         private void open_sources_dialog (bool initial_edit) {
-            try { cur_sources = client.manage_sources (); } catch (Error e) { show_toast (@"加载失败：$(e.message)", true); return; }
+            try { cur_sources = client.manage_sources (); } catch (Error e) { show_toast (e.message.length > 0 ? e.message : "加载失败", true); return; }
             bool edit_mode = initial_edit;
             var win = new Gtk.Window () { transient_for = this, modal = true, title = "动态音源", default_width = 580, default_height = 560 };
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) { margin_top = 14, margin_bottom = 14, margin_start = 16, margin_end = 16 };
@@ -1195,7 +1198,7 @@ namespace Muziko {
                         });
                     } catch (ServiceError e) {
                         var err = e.message;
-                        Idle.add (() => { if (alive) show_toast (@"删除失败：$err", true); return Source.REMOVE; });
+                        Idle.add (() => { if (alive) show_toast (err.length > 0 ? err : "删除失败", true); return Source.REMOVE; });
                     }
                 });
             }, true);

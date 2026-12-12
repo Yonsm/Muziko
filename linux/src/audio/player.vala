@@ -70,7 +70,7 @@ namespace Muziko {
 
         public string active_queue_title { get; set; default = ""; }
 
-        public void open_playlist_async (string source, string id, bool open_queue, int limit = 100) {
+        public void open_playlist_async (string source, string id, bool open_queue, int limit = 500) {
             var pl_key = @"$source:$id";
             if (active_playlist_key == pl_key && user_store.queue.length > 0) {
                 if (open_queue) open_queue_requested (); else toggle_play ();
@@ -93,7 +93,7 @@ namespace Muziko {
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
-                    Idle.add (() => { toast_requested (@"加载失败：$err", true); return Source.REMOVE; });
+                    Idle.add (() => { toast_requested (err.length > 0 ? err : "加载失败", true); return Source.REMOVE; });
                 }
             });
         }
