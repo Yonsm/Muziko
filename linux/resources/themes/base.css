@@ -632,6 +632,7 @@ progressbar.mz-scan-bar > trough > progress {
 }
 
 .mz-loading-cached { opacity: 0.48; transition: opacity 160ms ease-out; }
+.mz-err-icon { color: @mz_danger; }
 .mz-err-retry { background-color: @mz_accent; color: @mz_accent_fg; border-radius: 999px; padding: 5px 16px; font-weight: 500; }
 .mz-eq { min-width: 15px; min-height: 15px; }
 .mz-eq-bar { min-width: 3px; border-radius: 2px; background-color: @mz_accent; animation: mzEqBar 780ms ease-in-out infinite alternate; }

@@ -138,7 +138,7 @@ namespace Muziko {
                         is_scanning = false;
                         sync_scan_bar (false);
                         if (tracks.length == 0) render_tracks ();
-                        controller.toast_requested (@"重扫失败：$err", true);
+                        controller.toast_requested (err.length > 0 ? err : "重扫失败", true);
                         return Source.REMOVE;
                     });
                 }
@@ -214,7 +214,7 @@ namespace Muziko {
                         is_scanning = false;
                         sync_scan_bar (false);
                         lbl_meta.label = "—";
-                        show_empty (@"加载失败：$err");
+                        show_error (err, () => refresh (include_dirs));
                         return Source.REMOVE;
                     });
                 }
@@ -267,7 +267,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
                         update_load_more ();
-                        controller.toast_requested (@"加载失败：$err", true);
+                        controller.toast_requested (err.length > 0 ? err : "加载失败", true);
                         return Source.REMOVE;
                     });
                 }
@@ -389,6 +389,13 @@ namespace Muziko {
             tracks_grid.row_spacing = 4;
             append_track_rows (0);
             list_box.append (tracks_grid);
+        }
+
+        public void show_error (string msg, owned TrackRow.RowAction? on_retry = null) {
+            TrackRow.clear_box (list_box);
+            tracks_grid = null;
+            rendered_rows = new GenericArray<TrackRow> ();
+            list_box.append (TrackRow.make_error_box (msg, (owned) on_retry));
         }
 
         private void show_empty (string msg) {

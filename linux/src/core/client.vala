@@ -2,6 +2,14 @@ namespace Muziko {
 
     public class MuzikoClient : Object {
 
+        private static string default_lang () {
+            foreach (unowned string k in new string[] { "LC_ALL", "LC_MESSAGES", "LANG" }) {
+                var v = Environment.get_variable (k);
+                if (v != null && v.length > 0) return v;
+            }
+            return "zh";
+        }
+
         public void set_remote (string url) throws ServiceError {
             var args = new Json.Object ();
             args.set_string_member ("url", url);
@@ -10,8 +18,7 @@ namespace Muziko {
 
         public ServiceSummary fetch_summary () throws ServiceError {
             var h_args = new Json.Object ();
-            var sys_lang = Environment.get_variable ("LC_ALL") ?? Environment.get_variable ("LANG") ?? "zh";
-            h_args.set_string_member ("lang", sys_lang);
+            h_args.set_string_member ("lang", default_lang ());
             return parse_summary (EmbeddedService.shared ().invoke ("health", h_args));
         }
 
@@ -99,8 +106,7 @@ namespace Muziko {
             args.set_int_member ("offset", offset < 0 ? 0 : offset);
             args.set_int_member ("limit", limit.clamp (1, 500));
             args.set_boolean_member ("dirs", include_dirs);
-            var sys_lang = Environment.get_variable ("LC_ALL") ?? Environment.get_variable ("LANG") ?? "zh";
-            args.set_string_member ("lang", sys_lang);
+            args.set_string_member ("lang", default_lang ());
             if (dir.length > 0) args.set_string_member ("dir", dir);
             if (query.length > 0) args.set_string_member ("q", query);
 
@@ -158,6 +164,7 @@ namespace Muziko {
 
         public BoardsResult fetch_boards_with_first (string source = "", bool include_first = true, int limit = 30) throws ServiceError {
             var args = new Json.Object ();
+            args.set_string_member ("lang", default_lang ());
             if (source.length > 0) args.set_string_member ("source", source);
             if (include_first) {
                 args.set_boolean_member ("first", true);
@@ -187,6 +194,7 @@ namespace Muziko {
             }
             res.tracks = parse_online_tracks (obj);
             res.has_more = json_bool (obj, "hasMore", false);
+            res.first_error = json_str (obj, "firstError");
             return res;
         }
 
@@ -195,7 +203,7 @@ namespace Muziko {
             args.set_string_member ("id", board_id);
             args.set_int_member ("limit", limit);
             args.set_int_member ("offset", offset);
-            args.set_string_member ("lang", "zh");
+            args.set_string_member ("lang", default_lang ());
             if (query.length > 0) args.set_string_member ("q", query);
             var obj = EmbeddedService.shared ().invoke ("board", args);
             var res = new BoardTracksPage ();
@@ -210,7 +218,7 @@ namespace Muziko {
             args.set_int_member ("offset", offset < 0 ? 0 : offset);
             args.set_boolean_member ("mine", mine);
             if (refresh) args.set_boolean_member ("refresh", true);
-            args.set_string_member ("lang", "zh");
+            args.set_string_member ("lang", default_lang ());
             if (source.length > 0) args.set_string_member ("source", source);
             if (query.length > 0) args.set_string_member ("q", query);
             var obj = EmbeddedService.shared ().invoke ("playlists", args);
@@ -224,7 +232,7 @@ namespace Muziko {
             var args = new Json.Object ();
             args.set_int_member ("limit", limit);
             args.set_int_member ("offset", offset < 0 ? 0 : offset);
-            args.set_string_member ("lang", "zh");
+            args.set_string_member ("lang", default_lang ());
             if (source.length > 0) args.set_string_member ("source", source);
             if (id.length > 0) args.set_string_member ("id", id);
             if (input.length > 0) args.set_string_member ("input", input);
@@ -290,11 +298,28 @@ namespace Muziko {
             args.set_string_member ("q", query);
             args.set_string_member ("source", source);
             args.set_int_member ("limit", limit);
+            args.set_string_member ("lang", default_lang ());
             if (offset > 0) args.set_int_member ("offset", offset);
             var obj = EmbeddedService.shared ().invoke ("search", args);
             var res = new BoardTracksPage ();
             res.tracks = parse_online_tracks (obj);
             res.has_more = json_bool (obj, "hasMore", false);
+            if (obj.has_member ("incomplete") && obj.get_member ("incomplete").get_node_type () == Json.NodeType.ARRAY) {
+                var inc = obj.get_array_member ("incomplete");
+                for (uint i = 0; i < inc.get_length (); i++) {
+                    var s = inc.get_string_element (i);
+                    if (s != null && s.length > 0) res.incomplete.add (s);
+                }
+            }
+            var top_err = json_str (obj, "error");
+            if (top_err.length == 0 && res.tracks.length == 0 && obj.has_member ("errors") && obj.get_member ("errors").get_node_type () == Json.NodeType.OBJECT) {
+                var errs = obj.get_object_member ("errors");
+                foreach (var k in errs.get_members ()) {
+                    var v = json_str (errs, k);
+                    if (v.length > 0) { top_err = v; break; }
+                }
+            }
+            res.error = top_err;
             return res;
         }
 
@@ -380,13 +405,16 @@ namespace Muziko {
         }
 
         public GenericArray<PodcastFeed> fetch_podcasts () throws ServiceError {
-            var obj = EmbeddedService.shared ().invoke ("podcasts");
+            var args = new Json.Object ();
+            args.set_string_member ("lang", default_lang ());
+            var obj = EmbeddedService.shared ().invoke ("podcasts", args);
             return parse_podcast_feeds (obj);
         }
 
         public PodcastBoardsResult fetch_podcast_boards (string genre = "", int limit = 20, string country = "") throws ServiceError {
             var args = new Json.Object ();
             args.set_int_member ("limit", limit);
+            args.set_string_member ("lang", default_lang ());
             if (genre.length > 0) args.set_string_member ("genre", genre);
             if (country.length > 0) args.set_string_member ("country", country);
             var obj = EmbeddedService.shared ().invoke ("podcasts_boards", args);
@@ -411,18 +439,22 @@ namespace Muziko {
             var args = new Json.Object ();
             args.set_string_member ("id", feed.id);
             args.set_string_member ("url", feed.url);
+            args.set_string_member ("lang", default_lang ());
             if (feed.name.length > 0) args.set_string_member ("name", feed.name);
             var obj = EmbeddedService.shared ().invoke ("podcast", args);
             return parse_podcast_episodes (obj, feed, feed.category);
         }
 
         public GenericArray<TrackItem> fetch_radios () throws ServiceError {
-            var obj = EmbeddedService.shared ().invoke ("radios");
+            var args = new Json.Object ();
+            args.set_string_member ("lang", default_lang ());
+            var obj = EmbeddedService.shared ().invoke ("radios", args);
             return parse_radios (obj);
         }
 
         public RadioBoardsResult fetch_radio_boards (string id = "hot", int limit = 0, string country = "") throws ServiceError {
             var args = new Json.Object ();
+            args.set_string_member ("lang", default_lang ());
             if (id.length > 0) args.set_string_member ("id", id);
             if (limit > 0) args.set_int_member ("limit", limit);
             if (country.length > 0) args.set_string_member ("country", country);
@@ -458,6 +490,7 @@ namespace Muziko {
             var args = new Json.Object ();
             args.set_string_member ("input", input);
             args.set_int_member ("limit", 20);
+            args.set_string_member ("lang", default_lang ());
             if (country.length > 0) args.set_string_member ("country", country);
             var obj = EmbeddedService.shared ().invoke ("podcast_resolve", args);
             var res = new PodcastResolveResult ();
@@ -511,6 +544,7 @@ namespace Muziko {
             var args = new Json.Object ();
             args.set_string_member ("input", input);
             args.set_int_member ("limit", 20);
+            args.set_string_member ("lang", default_lang ());
             if (country.length > 0) args.set_string_member ("country", country);
             var obj = EmbeddedService.shared ().invoke ("radio_resolve", args);
             var res = new RadioResolveResult ();
@@ -597,7 +631,7 @@ namespace Muziko {
         public TransferExportResult transfer_export (string kind) throws ServiceError {
             var args = new Json.Object ();
             args.set_string_member ("kind", kind);
-            args.set_string_member ("lang", "zh");
+            args.set_string_member ("lang", default_lang ());
             var obj = EmbeddedService.shared ().invoke ("transfer_export", args);
             var res = new TransferExportResult ();
             if (obj != null) {
@@ -626,14 +660,14 @@ namespace Muziko {
             var args = new Json.Object ();
             args.set_string_member ("kind", kind);
             args.set_string_member ("text", text);
-            args.set_string_member ("lang", "zh");
+            args.set_string_member ("lang", default_lang ());
             return parse_transfer_import (EmbeddedService.shared ().invoke ("transfer_import", args), kind);
         }
 
         public TransferStartResult transfer_start (string kind) throws ServiceError {
             var args = new Json.Object ();
             args.set_string_member ("kind", kind);
-            args.set_string_member ("lang", "zh");
+            args.set_string_member ("lang", default_lang ());
             var obj = EmbeddedService.shared ().invoke ("transfer_start", args);
             var res = new TransferStartResult ();
             if (obj != null) {
@@ -679,7 +713,7 @@ namespace Muziko {
                     item.set_string_member ("rid", t.rid);
                     item.set_string_member ("url", t.direct_url.length > 0 ? t.direct_url : t.url);
                     if (dir.length > 0) item.set_string_member ("dir", dir);
-                    item.set_string_member ("lang", "zh");
+                    item.set_string_member ("lang", default_lang ());
                     item.set_string_member ("title", t.title);
                     item.set_string_member ("artist", t.artist.length > 0 ? t.artist : t.feed_name);
                     arr.add_object_element (item);
@@ -707,7 +741,7 @@ namespace Muziko {
             args.set_string_member ("rid", track.rid);
             args.set_string_member ("url", track.direct_url.length > 0 ? track.direct_url : track.url);
             if (dir.length > 0) args.set_string_member ("dir", dir);
-            args.set_string_member ("lang", "zh");
+            args.set_string_member ("lang", default_lang ());
             args.set_string_member ("quality", quality.to_raw ());
             args.set_string_member ("title", track.title);
             args.set_string_member ("artist", track.artist.length > 0 ? track.artist : track.feed_name);
@@ -834,7 +868,7 @@ namespace Muziko {
 
         public SourcesResult manage_sources (string? off = null, string raw = "") throws ServiceError {
             var args = new Json.Object ();
-            args.set_string_member ("lang", "zh");
+            args.set_string_member ("lang", default_lang ());
             if (off != null) args.set_string_member ("off", off);
             if (raw.length > 0) args.set_string_member ("raw", raw);
             var obj = EmbeddedService.shared ().invoke ("sources", args);

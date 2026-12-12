@@ -306,6 +306,8 @@ namespace Muziko {
     public class BoardTracksPage : Object {
         public GenericArray<TrackItem> tracks { get; set; default = new GenericArray<TrackItem> (); }
         public bool has_more { get; set; default = false; }
+        public string error { get; set; default = ""; }
+        public GenericArray<string> incomplete { get; set; default = new GenericArray<string> (); }
     }
 
     public class BoardsResult : Object {
@@ -313,6 +315,7 @@ namespace Muziko {
         public string first_board_id { get; set; default = ""; }
         public GenericArray<TrackItem> tracks { get; set; default = new GenericArray<TrackItem> (); }
         public bool has_more { get; set; default = false; }
+        public string first_error { get; set; default = ""; }
     }
 
     public class RadioBoardsResult : Object {

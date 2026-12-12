@@ -208,7 +208,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive) return Source.REMOVE;
                         TrackRow.clear_box (list_box);
-                        var lbl = new Gtk.Label (@"加载失败：$err");
+                        var lbl = new Gtk.Label (err.length > 0 ? err : "加载失败");
                         lbl.add_css_class ("mz-muted");
                         list_box.append (lbl);
                         return Source.REMOVE;
@@ -420,7 +420,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || qr_gen != my_gen) return Source.REMOVE;
                         qr_picture.opacity = 1.0;
-                        qr_status.label = @"获取二维码失败：$err";
+                        qr_status.label = err.length > 0 ? err : "获取二维码失败";
                         return Source.REMOVE;
                     });
                 }
@@ -478,7 +478,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive) return Source.REMOVE;
                         btn_save.sensitive = true;
-                        controller.toast_requested (@"保存失败：$err", true);
+                        controller.toast_requested (err.length > 0 ? err : "保存失败", true);
                         return Source.REMOVE;
                     });
                 }
@@ -500,7 +500,7 @@ namespace Muziko {
                     var err = e.message;
                     Idle.add (() => {
                         if (!alive) return Source.REMOVE;
-                        controller.toast_requested (@"退出失败：$err", true);
+                        controller.toast_requested (err.length > 0 ? err : "退出失败", true);
                         return Source.REMOVE;
                     });
                 }
@@ -670,7 +670,7 @@ namespace Muziko {
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
-                    Idle.add (() => { if (alive) controller.toast_requested (@"导出失败：$err", true); return Source.REMOVE; });
+                    Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "导出失败", true); return Source.REMOVE; });
                 }
             });
         }
@@ -689,7 +689,7 @@ namespace Muziko {
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
-                    Idle.add (() => { if (alive) controller.toast_requested (@"导入失败：$err", true); return Source.REMOVE; });
+                    Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "导入失败", true); return Source.REMOVE; });
                 }
             });
         }

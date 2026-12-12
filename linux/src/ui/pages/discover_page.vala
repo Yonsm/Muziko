@@ -150,7 +150,12 @@ namespace Muziko {
                             board_offset = (int) res.tracks.length;
                             btn_load_more.visible = res.has_more && board_offset < 500;
                             render_board_chips ();
-                            render_tracks ();
+                            if (res.tracks.length == 0 && res.first_error.length > 0) {
+                                loaded = false;
+                                show_error (res.first_error, () => load_board (active_board_id));
+                            } else {
+                                render_tracks ();
+                            }
                         } else {
                             show_board_for_source ();
                         }
@@ -162,7 +167,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
                         if (current_tracks.length == 0) loaded = false;
-                        show_empty (@"榜单加载失败：$err");
+                        show_error (err, () => load_initial (sources));
                         return Source.REMOVE;
                     });
                 }
@@ -350,7 +355,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
                         if (current_tracks.length == 0) loaded = false;
-                        show_empty (@"加载失败：$err");
+                        show_error (err, () => load_board (board_id, query));
                         return Source.REMOVE;
                     });
                 }
@@ -374,7 +379,7 @@ namespace Muziko {
                             Idle.add (() => { if (alive) download_tracks_requested (ts, "歌单/" + pl.title); return Source.REMOVE; });
                         } catch (ServiceError e) {
                             var err = e.message;
-                            Idle.add (() => { if (alive) controller.toast_requested (@"下载歌单失败：$err", true); return Source.REMOVE; });
+                            Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "下载歌单失败", true); return Source.REMOVE; });
                         }
                     });
                 });
@@ -408,7 +413,7 @@ namespace Muziko {
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
-                    Idle.add (() => { if (alive) controller.toast_requested (@"存为歌单失败：$err", true); return Source.REMOVE; });
+                    Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "存为歌单失败", true); return Source.REMOVE; });
                 }
             });
         }
@@ -470,7 +475,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
                         btn_load_more.label = "加载更多";
-                        controller.toast_requested (@"加载失败：$err", true);
+                        controller.toast_requested (err, true);
                         return Source.REMOVE;
                     });
                 }
@@ -502,7 +507,7 @@ namespace Muziko {
                         });
                     } catch (ServiceError e) {
                         var err = e.message;
-                        Idle.add (() => { if (alive) controller.toast_requested (@"解析歌单失败：$err", true); return Source.REMOVE; });
+                        Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "解析歌单失败", true); return Source.REMOVE; });
                     }
                 });
                 return;
@@ -540,7 +545,19 @@ namespace Muziko {
                         board_offset = 30;
                         btn_load_more.visible = res.has_more && res.tracks.length > 0 && board_offset < 300;
                         render_board_chips ();
-                        render_tracks ();
+                        if (res.tracks.length == 0 && res.error.length > 0) {
+                            show_error (res.error, () => trigger_search ());
+                        } else {
+                            render_tracks ();
+                            if (res.tracks.length > 0 && res.incomplete.length > 0) {
+                                var sb = new StringBuilder ();
+                                for (int i = 0; i < res.incomplete.length; i++) {
+                                    if (i > 0) sb.append ("、");
+                                    sb.append (summary.source_short_name (res.incomplete[i]));
+                                }
+                                controller.toast_requested (@"部分音源超时，已展示其余结果（$(sb.str)）", false);
+                            }
+                        }
                         return Source.REMOVE;
                     });
                 } catch (ServiceError e) {
@@ -548,7 +565,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
-                        show_empty (@"搜索失败：$err");
+                        show_error (err, () => trigger_search ());
                         return Source.REMOVE;
                     });
                 }
@@ -641,6 +658,14 @@ namespace Muziko {
             lbl.add_css_class ("mz-muted");
             wrap.append (lbl);
             list_box.append (wrap);
+        }
+
+        private void show_error (string text, owned TrackRow.RowAction? on_retry = null) {
+            TrackRow.clear_box (list_box);
+            tracks_grid = null;
+            rendered_rows = new GenericArray<TrackRow> ();
+            list_actions_changed (false, false);
+            list_box.append (TrackRow.make_error_box (text, (owned) on_retry));
         }
 
         public void focus_search () { search_entry.grab_focus (); }

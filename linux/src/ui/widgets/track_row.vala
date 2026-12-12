@@ -497,5 +497,34 @@ namespace Muziko {
             }
             return row;
         }
+
+        /** 构建统一的列表错误占位视图（图标 + 文案 + 可选重试按钮），供发现/曲库/播客/电台四页复用。 */
+        public static Gtk.Box make_error_box (string msg, owned RowAction? on_retry = null) {
+            var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
+            wrap.halign = Gtk.Align.CENTER;
+            wrap.margin_top = 48;
+            wrap.margin_bottom = 48;
+
+            var icon = new Gtk.Image.from_icon_name ("dialog-warning-symbolic");
+            icon.pixel_size = 32;
+            icon.add_css_class ("mz-err-icon");
+            wrap.append (icon);
+
+            var lbl = new Gtk.Label (msg);
+            lbl.add_css_class ("mz-muted");
+            lbl.wrap = true;
+            lbl.justify = Gtk.Justification.CENTER;
+            wrap.append (lbl);
+
+            if (on_retry != null) {
+                var btn = new Gtk.Button.with_label ("重试");
+                btn.add_css_class ("mz-btn-primary");
+                btn.add_css_class ("mz-err-retry");
+                btn.halign = Gtk.Align.CENTER;
+                btn.clicked.connect (() => on_retry ());
+                wrap.append (btn);
+            }
+            return wrap;
+        }
     }
 }

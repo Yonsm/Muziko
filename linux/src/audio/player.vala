@@ -93,7 +93,7 @@ namespace Muziko {
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
-                    Idle.add (() => { toast_requested (@"加载失败：$err", true); return Source.REMOVE; });
+                    Idle.add (() => { toast_requested (err.length > 0 ? err : "加载失败", true); return Source.REMOVE; });
                 }
             });
         }

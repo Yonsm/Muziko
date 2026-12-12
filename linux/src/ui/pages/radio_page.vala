@@ -300,7 +300,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
                         loaded = false;
-                        show_empty (@"加载电台失败：$err");
+                        show_error (err, () => load_builtin_radios ());
                         return Source.REMOVE;
                     });
                 }
@@ -352,7 +352,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
                         if (all_radios.length == 0) loaded = false;
-                        show_empty (@"加载电台榜失败：$err");
+                        show_error (err, () => load_public_board (board_id));
                         return Source.REMOVE;
                     });
                 }
@@ -389,9 +389,17 @@ namespace Muziko {
                 return;
             }
             string country = controller.user_store.radio_country;
+            bool has_url = q.contains ("http://") || q.contains ("https://");
             uint seq = ++req_seq;
             loading_changed (true);
-            controller.toast_requested ("正在解析电台…", false);
+            if (!has_url) {
+                search_mode = true;
+                search_results = new GenericArray<TrackItem> ();
+                render_cats ();
+                show_empty ("正在搜索...");
+            } else {
+                controller.toast_requested ("正在解析电台…", false);
+            }
             new Thread<void> ("muziko-radio-resolve", () => {
                 try {
                     var res = client.resolve_radio_input (q, country);
@@ -399,6 +407,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
                         if (res.mode == "list" || res.mode == "single") {
+                            search_mode = false;
                             filter_entry.text = "";
                             for (int i = (int) res.list.length - 1; i >= 0; i--) {
                                 var st = res.list[i];
@@ -433,7 +442,11 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
-                        controller.toast_requested (@"操作失败：$err", true);
+                        if (search_mode || (all_radios.length == 0 && search_results.length == 0)) {
+                            show_error (err, () => discover_radios ());
+                        } else {
+                            controller.toast_requested (err.length > 0 ? err : "操作失败", true);
+                        }
                         return Source.REMOVE;
                     });
                 }
@@ -545,6 +558,13 @@ namespace Muziko {
             list_box.append (grid);
         }
 
+
+        private void show_error (string msg, owned TrackRow.RowAction? on_retry = null) {
+            TrackRow.clear_box (list_box);
+            rendered_rows = new GenericArray<TrackRow> ();
+            list_actions_changed (false);
+            list_box.append (TrackRow.make_error_box (msg, (owned) on_retry));
+        }
 
         private void show_empty (string msg) {
             TrackRow.clear_box (list_box);
