@@ -1310,7 +1310,25 @@ private struct RadioView: View {
                     .padding(.horizontal, 16)
                 }
 
-                if filtered.isEmpty {
+                if let err = state.radioError, filtered.isEmpty {
+                    VStack(spacing: 12) {
+                        EmptyStateView(icon: "exclamationmark.triangle", title: tr("加载失败", "Load Failed"), subtitle: err, pal: pal)
+                        Button(tr("重试", "Retry")) {
+                            if state.radioSearchMode && !query.isEmpty {
+                                Task { await state.submitRadioQuery(query) }
+                            } else {
+                                Task { await state.loadRadioSource(state.radioSource) }
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(pal.accentFg)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(pal.accent, in: Capsule())
+                        .buttonStyle(.plain)
+                    }
+                    .frame(maxWidth: .infinity)
+                } else if filtered.isEmpty {
                     EmptyStateView(icon: "dot.radiowaves.left.and.right", title: tr("暂无电台", "No radio stations"), subtitle: tr("输入关键词回车可在线发现全球网络电台", "Search by keyword to discover online radio stations"), pal: pal)
                 } else {
                     LazyVGrid(columns: columns, spacing: 12) {

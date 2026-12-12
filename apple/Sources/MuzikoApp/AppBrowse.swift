@@ -9,6 +9,13 @@ extension AppState {
         userStore.onlineSource = source
     }
 
+    private func finishBrowseError(_ error: Error, stopLoading: () -> Void, setError: (String) -> Void, hasContent: Bool) {
+        let msg = error.localizedDescription
+        stopLoading()
+        setError(msg)
+        if hasContent { showToast(msg, isError: true) }
+    }
+
     public func loadBoard(_ boardID: String, query: String = "") async {
         onlineQuerySeq += 1
         let seq = onlineQuerySeq
@@ -32,10 +39,8 @@ extension AppState {
                 if self.boardHasMore != hasMore { self.boardHasMore = hasMore }
             } catch {
                 guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
-                self.onlineLoading = false
                 self.boardHasMore = false
-                self.onlineError = error.localizedDescription
-                if !self.boardTracks.isEmpty { self.showToast(tr("加载榜单失败：\(error.localizedDescription)", "Failed to load chart: \(error.localizedDescription)"), isError: true) }
+                self.finishBrowseError(error, stopLoading: { self.onlineLoading = false }, setError: { self.onlineError = $0 }, hasContent: !self.boardTracks.isEmpty)
             }
         }
     }
@@ -59,7 +64,7 @@ extension AppState {
         } catch {
             guard seq == onlineQuerySeq, !Task.isCancelled else { return }
             boardLoadingMore = false
-            showToast(tr("加载更多榜单失败：\(error.localizedDescription)", "Failed to load more: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription, isError: true)
         }
     }
 
@@ -120,15 +125,20 @@ extension AppState {
 
     public func loadCloudPlaylists(source: String, refresh: Bool = false) async {
         guard !source.isEmpty, !features.readOnly, !cloudPlLoading.contains(source) else { return }
+        cloudPlErrors.removeValue(forKey: source)
         cloudPlLoading.insert(source)
         await Task { [weak self] in
             guard let self else { return }
             defer { self.cloudPlLoading.remove(source) }
             do {
                 self.cloudPlaylists[source] = try await self.client.fetchOnlinePlaylists(source: source, mine: true, limit: 50, offset: 0, refresh: refresh).tracks
+                self.cloudPlErrors.removeValue(forKey: source)
             } catch {
-                self.cloudPlaylists.removeValue(forKey: source)
-                self.showToast(error.localizedDescription, isError: true)
+                let msg = error.localizedDescription
+                self.cloudPlErrors[source] = msg
+                if !(self.cloudPlaylists[source] ?? []).isEmpty {
+                    self.showToast(msg, isError: true)
+                }
             }
         }.value
     }
@@ -228,9 +238,8 @@ extension AppState {
             return
         }
         recordSearchHistory(q)
-        let wasSearch = onlineSearchMode
         onlineSearchMode = true
-        if !wasSearch { searchTracks = [] }
+        searchTracks = []
         searchHasMore = false
         searchLoadingMore = false
         searchRawOffset = 0
@@ -250,16 +259,16 @@ extension AppState {
                 self.searchRawOffset = 30
                 if self.searchTracks != tracks { self.searchTracks = tracks }
                 self.searchHasMore = res.hasMore && !tracks.isEmpty && self.searchRawOffset < 300
-                if !res.incompleteSources.isEmpty {
+                if tracks.isEmpty && !res.error.isEmpty {
+                    self.onlineError = res.error
+                } else if !res.incompleteSources.isEmpty {
                     let names = res.incompleteSources.map { self.features.sourceShortName($0) }.joined(separator: "、")
                     self.showToast(tr("部分音源响应较慢，已展示其余结果（超时：\(names)）", "Some sources timed out (\(names)); showing remaining results"))
                 }
             } catch {
                 guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
-                self.onlineLoading = false
                 self.searchHasMore = false
-                self.onlineError = error.localizedDescription
-                if !self.searchTracks.isEmpty { self.showToast(tr("在线搜索失败：\(error.localizedDescription)", "Search failed: \(error.localizedDescription)"), isError: true) }
+                self.finishBrowseError(error, stopLoading: { self.onlineLoading = false }, setError: { self.onlineError = $0 }, hasContent: !self.searchTracks.isEmpty)
             }
         }
     }
@@ -287,7 +296,7 @@ extension AppState {
         } catch {
             guard seq == onlineQuerySeq, !Task.isCancelled else { return }
             searchLoadingMore = false
-            showToast(tr("加载更多搜索结果失败：\(error.localizedDescription)", "Failed to load more: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription, isError: true)
         }
     }
 
@@ -326,9 +335,7 @@ extension AppState {
                 }
             } catch {
                 guard seq == podcastListSeq, !Task.isCancelled else { return }
-                podcastLoading = false
-                podcastError = error.localizedDescription
-                if !podcastFeeds.isEmpty { showToast(tr("加载播客失败：\(error.localizedDescription)", "Failed to load podcasts: \(error.localizedDescription)"), isError: true) }
+                finishBrowseError(error, stopLoading: { podcastLoading = false }, setError: { podcastError = $0 }, hasContent: !podcastFeeds.isEmpty)
             }
         } else {
             await loadPodcastBoard(genre: activePodcastGenre, autoLoadFirst: autoLoadFirst)
@@ -370,9 +377,7 @@ extension AppState {
                 }
             } catch {
                 guard seq == self.podcastListSeq, !Task.isCancelled else { return }
-                self.podcastLoading = false
-                self.podcastError = error.localizedDescription
-                if !self.podcastFeeds.isEmpty { self.showToast(tr("加载播客榜失败：\(error.localizedDescription)", "Failed to load podcast chart: \(error.localizedDescription)"), isError: true) }
+                self.finishBrowseError(error, stopLoading: { self.podcastLoading = false }, setError: { self.podcastError = $0 }, hasContent: !self.podcastFeeds.isEmpty)
             }
         }
     }
@@ -394,9 +399,7 @@ extension AppState {
             if podcastEpisodes != eps { podcastEpisodes = eps }
         } catch {
             guard seq == podcastQuerySeq, !Task.isCancelled else { return }
-            podcastLoading = false
-            podcastError = error.localizedDescription
-            if !podcastEpisodes.isEmpty { showToast(tr("加载播客失败：\(error.localizedDescription)", "Failed to load episodes: \(error.localizedDescription)"), isError: true) }
+            finishBrowseError(error, stopLoading: { podcastLoading = false }, setError: { podcastError = $0 }, hasContent: !podcastEpisodes.isEmpty)
         }
     }
 
@@ -417,7 +420,7 @@ extension AppState {
             return eps
         } catch {
             guard seq == podcastQuerySeq, !Task.isCancelled else { return nil }
-            showToast(tr("加载播客失败：\(error.localizedDescription)", "Failed to load episodes: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription, isError: true)
             return nil
         }
     }
@@ -473,9 +476,8 @@ extension AppState {
                 }
             } catch {
                 guard seq == self.podcastListSeq, !Task.isCancelled else { return }
-                self.podcastLoading = false
-                self.podcastError = error.localizedDescription
-                self.showToast(tr("操作失败：\(error.localizedDescription)", "Operation failed: \(error.localizedDescription)"), isError: true)
+                let hasContent = self.podcastSearchMode ? !self.podcastSearchResults.isEmpty : !self.podcastFeeds.isEmpty
+                self.finishBrowseError(error, stopLoading: { self.podcastLoading = false }, setError: { self.podcastError = $0 }, hasContent: hasContent)
             }
         }
         return result
@@ -522,9 +524,8 @@ extension AppState {
                 }
             } catch {
                 guard seq == self.radioQuerySeq, !Task.isCancelled else { return }
-                self.radioLoading = false
-                self.radioError = error.localizedDescription
-                self.showToast(tr("操作失败：\(error.localizedDescription)", "Operation failed: \(error.localizedDescription)"), isError: true)
+                let hasContent = self.radioSearchMode ? !self.radioSearchResults.isEmpty : !self.radios.isEmpty
+                self.finishBrowseError(error, stopLoading: { self.radioLoading = false }, setError: { self.radioError = $0 }, hasContent: hasContent)
             }
         }
         return handledURL
@@ -557,9 +558,7 @@ extension AppState {
                 if radios != list { radios = list }
             } catch {
                 guard seq == radioQuerySeq, !Task.isCancelled else { return }
-                radioLoading = false
-                radioError = error.localizedDescription
-                if !radios.isEmpty { showToast(tr("加载电台失败：\(error.localizedDescription)", "Failed to load radio: \(error.localizedDescription)"), isError: true) }
+                finishBrowseError(error, stopLoading: { radioLoading = false }, setError: { radioError = $0 }, hasContent: !radios.isEmpty)
             }
         } else {
             radioBoards = []
@@ -605,9 +604,7 @@ extension AppState {
                 if self.radios != res.stations { self.radios = res.stations }
             } catch {
                 guard seq == self.radioQuerySeq, !Task.isCancelled else { return }
-                self.radioLoading = false
-                self.radioError = error.localizedDescription
-                if !self.radios.isEmpty { self.showToast(tr("加载电台榜单失败：\(error.localizedDescription)", "Failed to load radio chart: \(error.localizedDescription)"), isError: true) }
+                self.finishBrowseError(error, stopLoading: { self.radioLoading = false }, setError: { self.radioError = $0 }, hasContent: !self.radios.isEmpty)
             }
         }
     }

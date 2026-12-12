@@ -130,7 +130,7 @@ extension AppState {
     }
 
     private func resetRemoteTabCaches() {
-        boards = []; activeBoardID = ""; boardTracks = []; boardRawOffset = 0; boardHasMore = false; boardLoadingMore = false; boardQuery = ""; cloudPlaylists = [:]; cloudPlLoading = []; activePlaylistQueueKey = ""; activeLocalPlaylistID = ""; searchTracks = []; searchRawOffset = 0; searchHasMore = false; searchLoadingMore = false; searchActiveQuery = ""; searchActiveSource = ""; onlineSearchMode = false; onlineError = nil
+        boards = []; activeBoardID = ""; boardTracks = []; boardRawOffset = 0; boardHasMore = false; boardLoadingMore = false; boardQuery = ""; cloudPlaylists = [:]; cloudPlLoading = []; cloudPlErrors = [:]; activePlaylistQueueKey = ""; activeLocalPlaylistID = ""; searchTracks = []; searchRawOffset = 0; searchHasMore = false; searchLoadingMore = false; searchActiveQuery = ""; searchActiveSource = ""; onlineSearchMode = false; onlineError = nil
         podcastFeeds = []; selectedPodcastFeed = nil; podcastEpisodes = []; podcastBoards = []; activePodcastGenre = ""; podcastSearchMode = false; podcastSearchResults = []; podcastError = nil
         radios = []; radioBoards = []; activeRadioBoard = "hot"; radioCountries = []; radioSearchMode = false; radioSearchResults = []; radioError = nil; vips = []
     }
@@ -219,10 +219,17 @@ extension AppState {
             if !res.firstBoardID.isEmpty && res.firstBoardID == targetBoard.id {
                 activeBoardID = targetBoard.id
                 onlineSearchMode = false
-                boardTracks = res.tracks
-                boardRawOffset = res.tracks.count
-                boardHasMore = res.hasMore && boardRawOffset < 500
-                onlineError = nil
+                if res.tracks.isEmpty && !res.firstError.isEmpty {
+                    boardTracks = []
+                    boardRawOffset = 0
+                    boardHasMore = false
+                    onlineError = res.firstError
+                } else {
+                    boardTracks = res.tracks
+                    boardRawOffset = res.tracks.count
+                    boardHasMore = res.hasMore && boardRawOffset < 500
+                    onlineError = nil
+                }
             } else if boardTracks.isEmpty || activeBoardID != targetBoard.id {
                 await loadBoard(targetBoard.id)
             }

@@ -92,6 +92,7 @@ public final class AppState: ObservableObject {
     @Published public var loadingPlaylistKey: String? = nil
     @Published public var cloudPlaylists: [String: [TrackItem]] = [:]
     @Published public var cloudPlLoading: Set<String> = []
+    @Published public var cloudPlErrors: [String: String] = [:]
     @Published public var activePlaylistQueueKey: String = ""
     public var activeLocalPlaylistID: String = ""
     public var activeQueueTitle: String = ""
