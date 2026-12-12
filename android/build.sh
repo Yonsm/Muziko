@@ -128,13 +128,13 @@ build_apks() {
 
   mkdir -p "$DIST_DIR"
   for abi in "${ABIS[@]}"; do
-    cp "$ANDROID_DIR/app-daemon/build/outputs/apk/release/app-daemon-${abi}-release.apk" "$DIST_DIR/muziko-daemon-${abi}.apk"
-    cp "$ANDROID_DIR/app-player/build/outputs/apk/release/app-player-${abi}-release.apk" "$DIST_DIR/muziko-player-${abi}.apk"
+    cp "$ANDROID_DIR/app-daemon/build/outputs/apk/release/app-daemon-${abi}-release.apk" "$DIST_DIR/muziko-server-android-${abi}.apk"
+    cp "$ANDROID_DIR/app-player/build/outputs/apk/release/app-player-${abi}-release.apk" "$DIST_DIR/muziko-android-${abi}.apk"
   done
 
   bash "$ANDROID_DIR/verify-apks.sh" --expect-player-core "${PLAYER_CORE_MODE:-jni}" --require-release-sign "$REQUIRE_RELEASE_SIGN" \
-    "$DIST_DIR"/muziko-daemon-*.apk "$DIST_DIR"/muziko-player-*.apk
-  ls -lh "$DIST_DIR"/muziko-daemon-*.apk "$DIST_DIR"/muziko-player-*.apk
+    "$DIST_DIR"/muziko-android-*.apk "$DIST_DIR"/muziko-server-android-*.apk
+  ls -lh "$DIST_DIR"/muziko-android-*.apk "$DIST_DIR"/muziko-server-android-*.apk
 }
 
 install_apks() {
@@ -174,7 +174,7 @@ EOF
     abi="$("$adb_bin" -s "$dev" shell getprop ro.product.cpu.abi | tr -d '\r')"
     echo "=== 安装到 $dev (ABI=$abi) ==="
     local dev_ok=1
-    for app in player daemon; do
+    for app in android server-android; do
       apk="$DIST_DIR/muziko-${app}-${abi}.apk"
       [ -f "$apk" ] || { echo "WARN: 缺少 $apk" >&2; dev_ok=0; continue; }
       install_one "$dev" "$apk" || { echo "WARN: 安装 $(basename "$apk") 失败" >&2; dev_ok=0; }
@@ -184,10 +184,10 @@ EOF
     line="$("$adb_bin" -s "$dev" shell "dumpsys package me.muziko.android" 2>/dev/null | tr -d '\r')"
     ver="$(printf '%s\n' "$line" | sed -n 's/^ *versionName=\(.*\)$/\1/p' | head -n 1)"
     if [ "$ver" = "$APP_VERSION" ]; then
-      echo "    player=$ver ✓"
+      echo "    android=$ver ✓"
       [ "$dev_ok" = 1 ] && ok_devs+=("$dev") || bad_devs+=("$dev")
     else
-      echo "    player=${ver:-未安装} ✗（期望 $APP_VERSION）" >&2
+      echo "    android=${ver:-未安装} ✗（期望 $APP_VERSION）" >&2
       bad_devs+=("$dev")
       dev_ok=0
     fi
