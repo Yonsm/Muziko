@@ -600,6 +600,82 @@ namespace Muziko {
             return res;
         }
 
+        public TransferExportResult transfer_export (string kind) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("kind", kind);
+            args.set_string_member ("lang", "zh");
+            var obj = EmbeddedService.shared ().invoke ("transfer_export", args);
+            var res = new TransferExportResult ();
+            if (obj != null) {
+                res.kind = json_str (obj, "kind", kind);
+                res.json = json_str (obj, "json", "{}");
+                res.tianshu = json_str (obj, "tianshu");
+                res.filename = json_str (obj, "filename");
+                res.empty = json_bool (obj, "empty");
+            }
+            return res;
+        }
+
+        public TransferImportResult transfer_import (string kind, string text) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("kind", kind);
+            args.set_string_member ("text", text);
+            args.set_string_member ("lang", "zh");
+            var obj = EmbeddedService.shared ().invoke ("transfer_import", args);
+            var res = new TransferImportResult ();
+            if (obj != null) {
+                res.kind = json_str (obj, "kind", kind);
+                if (obj.has_member ("health") && obj.get_member ("health").get_node_type () == Json.NodeType.OBJECT) {
+                    res.health = parse_summary (obj);
+                }
+                if (obj.has_member ("vips")) res.vips = parse_vips (obj);
+            }
+            return res;
+        }
+
+        public TransferStartResult transfer_start (string kind) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("kind", kind);
+            args.set_string_member ("lang", "zh");
+            var obj = EmbeddedService.shared ().invoke ("transfer_start", args);
+            var res = new TransferStartResult ();
+            if (obj != null) {
+                res.id = json_str (obj, "id");
+                res.url = json_str (obj, "url");
+                res.local_url = json_str (obj, "localUrl");
+                res.has_lan = json_bool (obj, "hasLan");
+                var raw = json_str (obj, "qrPng");
+                int comma = raw.index_of (",");
+                var b64 = (comma >= 0) ? raw.substring (comma + 1) : raw;
+                if (b64.length > 0) res.qr_bytes = Base64.decode (b64);
+            }
+            return res;
+        }
+
+        public TransferPollResult transfer_poll (string id) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("id", id);
+            var obj = EmbeddedService.shared ().invoke ("transfer_poll", args);
+            var res = new TransferPollResult ();
+            if (obj != null) {
+                res.status = json_str (obj, "status", "waiting");
+                res.kind = json_str (obj, "kind");
+                res.received = json_bool (obj, "received");
+                if (obj.has_member ("health") && obj.get_member ("health").get_node_type () == Json.NodeType.OBJECT) {
+                    res.health = parse_summary (obj);
+                }
+                if (obj.has_member ("vips")) res.vips = parse_vips (obj);
+            }
+            return res;
+        }
+
+        public void transfer_stop (string id) {
+            if (id.length == 0) return;
+            var args = new Json.Object ();
+            args.set_string_member ("id", id);
+            try { EmbeddedService.shared ().invoke ("transfer_stop", args); } catch (ServiceError e) {}
+        }
+
 
         public bool[] check_downloaded (GenericArray<TrackItem> tracks, string dir = "") {
             bool[] out_arr = new bool[tracks.length];

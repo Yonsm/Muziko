@@ -3,8 +3,8 @@ namespace Muziko {
     public class AboutDialog : Gtk.Window {
         public signal void remote_changed ();
         public signal void choose_directory_requested ();
-        public signal void export_data_requested ();
-        public signal void import_data_requested ();
+        public signal void transfer_requested (string kind);
+        public signal void vip_requested ();
         public signal void clear_data_requested ();
         public signal void sources_requested (bool edit);
 
@@ -31,19 +31,12 @@ namespace Muziko {
             Object (
                 transient_for: parent,
                 modal: true,
-                decorated: false
+                title: "偏好设置"
             );
             clamp_dialog_size (this, parent, 540);
             this.controller = ctrl;
             this.launched_unix = launched_at_unix;
             add_css_class ("muziko-window");
-
-            var sheet = new Gtk.Box (Gtk.Orientation.VERTICAL, 16);
-            sheet.add_css_class ("mz-sheet");
-            sheet.margin_top = 8;
-            sheet.margin_bottom = 8;
-            sheet.margin_start = 8;
-            sheet.margin_end = 8;
 
             var inner = new Gtk.Box (Gtk.Orientation.VERTICAL, 16);
             inner.margin_top = 18;
@@ -51,36 +44,8 @@ namespace Muziko {
             inner.margin_start = 22;
             inner.margin_end = 22;
 
-            var header = new Gtk.CenterBox ();
-            var title_lbl = new Gtk.Label ("偏好设置");
-            title_lbl.add_css_class ("mz-brand-title");
-            header.center_widget = title_lbl;
-
-            var btn_close = new Gtk.Button.from_icon_name ("mz-chev-l-symbolic");
-            btn_close.add_css_class ("mz-icon-btn");
-            btn_close.add_css_class ("mz-modal-close");
-            btn_close.tooltip_text = "返回";
-            btn_close.clicked.connect (() => close ());
-            header.start_widget = btn_close;
-            inner.append (header);
-
-            var info_sec_lbl = new Gtk.Label ("应用信息");
-            info_sec_lbl.xalign = 0.0f;
-            info_sec_lbl.add_css_class ("mz-muted");
-            inner.append (info_sec_lbl);
-
-            var info_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
-            info_card.add_css_class ("mz-card");
-
-            var ver = summary.version.length > 0 ? summary.version : BuildInfo.version ();
-            var bt = (summary.build_time.length > 0 && summary.build_time != "dev") ? summary.build_time : BuildInfo.build_time ();
-
             cur_summary = summary;
-            add_kv (info_card, "程序版本", ver);
-            add_kv (info_card, "构建时间", bt);
-            add_link_kv (info_card, "产品主页", "https://muziko.me", "muziko.me ↗");
-            add_link_kv (info_card, "代码仓库", "https://github.com/Yonsm/Muziko", "github.com/Yonsm/Muziko ↗");
-            inner.append (info_card);
+            bool ro = summary.read_only;
 
             var settings_sec_lbl = new Gtk.Label ("应用设置");
             settings_sec_lbl.xalign = 0.0f;
@@ -103,6 +68,32 @@ namespace Muziko {
             theme_row.append (dots_box);
             settings_card.append (theme_row);
 
+            var qual_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+            var qual_lbl = new Gtk.Label ("播放音质"); qual_lbl.xalign = 0.0f; qual_lbl.hexpand = true; qual_lbl.add_css_class ("mz-row-sub");
+            qual_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2); qual_bar.add_css_class ("mz-seg-box");
+            render_quality_bar (); qual_row.append (qual_lbl); qual_row.append (qual_bar);
+            settings_card.append (qual_row);
+
+            var src_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+            var src_lbl = new Gtk.Label ("动态音源"); src_lbl.xalign = 0.0f; src_lbl.hexpand = true; src_lbl.add_css_class ("mz-row-sub");
+            var btn_src_mgr = new Gtk.Button.with_label ("管理"); btn_src_mgr.add_css_class ("mz-btn-soft"); btn_src_mgr.sensitive = !ro;
+            btn_src_mgr.clicked.connect (() => { close (); sources_requested (false); });
+            var btn_src_tf = new Gtk.Button.with_label ("迁移"); btn_src_tf.add_css_class ("mz-btn-soft"); btn_src_tf.sensitive = !ro;
+            btn_src_tf.clicked.connect (() => { close (); transfer_requested ("sources"); });
+            src_row.append (src_lbl); src_row.append (btn_src_mgr); src_row.append (btn_src_tf);
+            settings_card.append (src_row);
+
+            if (summary.has_vip_sources ()) {
+                var vip_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+                var vip_lbl = new Gtk.Label ("平台账号"); vip_lbl.xalign = 0.0f; vip_lbl.hexpand = true; vip_lbl.add_css_class ("mz-row-sub");
+                var btn_vip_mgr = new Gtk.Button.with_label (ro ? "查看" : "管理"); btn_vip_mgr.add_css_class ("mz-btn-soft");
+                btn_vip_mgr.clicked.connect (() => { close (); vip_requested (); });
+                var btn_vip_tf = new Gtk.Button.with_label ("迁移"); btn_vip_tf.add_css_class ("mz-btn-soft"); btn_vip_tf.sensitive = !ro;
+                btn_vip_tf.clicked.connect (() => { close (); transfer_requested ("vip"); });
+                vip_row.append (vip_lbl); vip_row.append (btn_vip_mgr); vip_row.append (btn_vip_tf);
+                settings_card.append (vip_row);
+            }
+
             var data_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
             var data_lbl = new Gtk.Label ("用户数据");
             data_lbl.xalign = 0.0f;
@@ -111,62 +102,39 @@ namespace Muziko {
             var btn_clear = new Gtk.Button.with_label ("清除");
             btn_clear.add_css_class ("mz-btn-soft"); btn_clear.add_css_class ("mz-btn-danger");
             btn_clear.clicked.connect (() => { close (); clear_data_requested (); });
-            var btn_import = new Gtk.Button.with_label ("导入");
-            btn_import.add_css_class ("mz-btn-soft");
-            btn_import.clicked.connect (() => { close (); import_data_requested (); });
-            var btn_export = new Gtk.Button.with_label ("导出");
-            btn_export.add_css_class ("mz-btn-soft");
-            btn_export.clicked.connect (() => { close (); export_data_requested (); });
-            data_row.append (data_lbl); data_row.append (btn_clear); data_row.append (btn_import); data_row.append (btn_export);
+            var btn_data_tf = new Gtk.Button.with_label ("迁移");
+            btn_data_tf.add_css_class ("mz-btn-soft");
+            btn_data_tf.clicked.connect (() => { close (); transfer_requested ("user"); });
+            data_row.append (data_lbl); data_row.append (btn_clear); data_row.append (btn_data_tf);
             settings_card.append (data_row);
-
-            var qual_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-            var qual_lbl = new Gtk.Label ("播放音质"); qual_lbl.xalign = 0.0f; qual_lbl.hexpand = true; qual_lbl.add_css_class ("mz-row-sub");
-            qual_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2); qual_bar.add_css_class ("mz-seg-box");
-            render_quality_bar (); qual_row.append (qual_lbl); qual_row.append (qual_bar);
-            settings_card.append (qual_row);
-
-            if (!summary.read_only) {
-                var src_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-                var src_lbl = new Gtk.Label ("动态音源"); src_lbl.xalign = 0.0f; src_lbl.hexpand = true; src_lbl.add_css_class ("mz-row-sub");
-                var btn_sw = new Gtk.Button.with_label ("开关"); btn_sw.add_css_class ("mz-btn-soft");
-                btn_sw.clicked.connect (() => { close (); sources_requested (false); });
-                var btn_ed = new Gtk.Button.with_label ("编辑"); btn_ed.add_css_class ("mz-btn-soft");
-                btn_ed.clicked.connect (() => { close (); sources_requested (true); });
-                src_row.append (src_lbl); src_row.append (btn_sw); src_row.append (btn_ed);
-                settings_card.append (src_row);
-            }
 
             remote_slot = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
             settings_card.append (remote_slot);
             render_remote_rows ();
             inner.append (settings_card);
 
-            var stat_sec_lbl = new Gtk.Label ("服务信息");
-            stat_sec_lbl.xalign = 0.0f;
-            stat_sec_lbl.add_css_class ("mz-muted");
-            inner.append (stat_sec_lbl);
+            var info_sec_lbl = new Gtk.Label ("应用信息");
+            info_sec_lbl.xalign = 0.0f;
+            info_sec_lbl.add_css_class ("mz-muted");
+            inner.append (info_sec_lbl);
 
-            var stat_grid = new Gtk.Grid ();
-            stat_grid.column_homogeneous = true;
-            stat_grid.column_spacing = 8;
+            var info_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
+            info_card.add_css_class ("mz-card");
 
+            var ver = summary.version.length > 0 ? summary.version : BuildInfo.version ();
+            var bt = (summary.build_time.length > 0 && summary.build_time != "dev") ? summary.build_time : BuildInfo.build_time ();
             int loc = library_count > 0 ? library_count : summary.library_count;
             int pod = int.max (podcast_count, summary.podcast_count);
             int rad = int.max (radio_count, summary.radio_count);
-            Gtk.Label lbl2;
-            var cell1 = build_stat_cell ("曲库 / 播客 / 电台", @"$loc / $pod / $rad", out lbl_counts);
-            var cell2 = build_stat_cell (
-                "收藏 / 歌单 / 历史",
-                @"$(ctrl.user_store.favorites.length) / $(ctrl.user_store.playlists.length) / $(ctrl.user_store.history.length)",
-                out lbl2
-            );
-            var cell3 = build_stat_cell ("运行时长", format_uptime (current_uptime_sec ()), out lbl_uptime);
 
-            stat_grid.attach (cell1, 0, 0, 1, 1);
-            stat_grid.attach (cell2, 1, 0, 1, 1);
-            stat_grid.attach (cell3, 2, 0, 1, 1);
-            inner.append (stat_grid);
+            add_kv (info_card, "程序版本", ver);
+            add_kv (info_card, "构建时间", bt);
+            add_link_kv (info_card, "产品主页", "https://muziko.me", "muziko.me ↗");
+            add_link_kv (info_card, "代码仓库", "https://github.com/Yonsm/Muziko", "github.com/Yonsm/Muziko ↗");
+            lbl_counts = add_kv (info_card, "曲库 / 播客 / 电台", @"$loc / $pod / $rad");
+            add_kv (info_card, "收藏 / 歌单 / 历史", @"$(ctrl.user_store.favorites.length) / $(ctrl.user_store.playlists.length) / $(ctrl.user_store.history.length)");
+            lbl_uptime = add_kv (info_card, "运行时长", format_uptime (current_uptime_sec ()));
+            inner.append (info_card);
 
             var key_sec_lbl = new Gtk.Label ("快捷按键");
             key_sec_lbl.xalign = 0.0f;
@@ -188,23 +156,12 @@ namespace Muziko {
             }
             inner.append (key_card);
 
-            sheet.append (inner);
-            child = wrap_dialog_with_toast (this, sheet, ctrl, 26);
+            child = wrap_dialog_with_toast (this, inner, ctrl, 12);
 
             close_request.connect (() => {
                 is_closed = true;
                 return false;
             });
-
-            var key_ctrl = new Gtk.EventControllerKey ();
-            key_ctrl.key_pressed.connect ((keyval, keycode, state) => {
-                if (keyval == Gdk.Key.Escape) {
-                    close ();
-                    return true;
-                }
-                return false;
-            });
-            ((Gtk.Widget) this).add_controller (key_ctrl);
         }
 
         private void render_theme_dots () {
@@ -293,11 +250,19 @@ namespace Muziko {
             row.append (k);
             if (is_rem) {
                 if (has_url) {
-                    var link = new Gtk.LinkButton (cur_summary.remote_url);
-                    var lbl = new Gtk.Label (@"$(cur_summary.remote_url) ↗");
-                    lbl.xalign = 1.0f; lbl.ellipsize = Pango.EllipsizeMode.MIDDLE;
-                    link.hexpand = true; link.child = lbl;
-                    row.append (link);
+                    var copy_btn = new Gtk.Button ();
+                    copy_btn.add_css_class ("flat");
+                    copy_btn.tooltip_text = "点击复制";
+                    var lbl = new Gtk.Label (cur_summary.remote_url);
+                    lbl.xalign = 1.0f; lbl.ellipsize = Pango.EllipsizeMode.MIDDLE; lbl.add_css_class ("mz-accent");
+                    copy_btn.hexpand = true; copy_btn.child = lbl;
+                    string addr = cur_summary.remote_url;
+                    copy_btn.clicked.connect (() => {
+                        var disp = Gdk.Display.get_default ();
+                        if (disp != null) disp.get_clipboard ().set_text (addr);
+                        controller.toast_requested ("已复制", false);
+                    });
+                    row.append (copy_btn);
                 } else {
                     var addr_lbl = new Gtk.Label ("远程服务");
                     addr_lbl.add_css_class ("mz-stat-val");
@@ -384,9 +349,14 @@ namespace Muziko {
             });
             var do_submit = () => {
                 if (connecting) return;
+                var u = entry.text.strip ();
+                var norm_u = u.length == 0 ? "" : ((u.contains ("://") ? u : "http://" + u).down ());
+                while (norm_u.has_suffix ("/")) norm_u = norm_u.substring (0, norm_u.length - 1);
+                var cur_u = cur_summary.is_remote () ? cur_summary.remote_url.strip ().down () : "";
+                while (cur_u.has_suffix ("/")) cur_u = cur_u.substring (0, cur_u.length - 1);
+                if (norm_u == cur_u) { dlg.close (); return; }
                 connecting = true;
                 entry.editable = false;
-                var u = entry.text;
                 bool is_built_in = u.strip ().length == 0;
                 if (delay_src != 0) { Source.remove (delay_src); delay_src = 0; }
                 delay_src = Timeout.add (150, () => {
@@ -454,25 +424,6 @@ namespace Muziko {
 
         private int64 current_uptime_sec () {
             return cur_summary.is_remote () ? cur_summary.uptime_sec : (new DateTime.now_utc ().to_unix () - launched_unix);
-        }
-
-        private Gtk.Box build_stat_cell (string key, string val, out Gtk.Label out_val) {
-            var card = new Gtk.Box (Gtk.Orientation.VERTICAL, 3);
-            card.add_css_class ("mz-stat-card");
-
-            var k = new Gtk.Label (key);
-            k.xalign = 0.0f;
-            k.add_css_class ("mz-stat-key");
-
-            var v = new Gtk.Label (val);
-            v.xalign = 0.0f;
-            v.ellipsize = Pango.EllipsizeMode.END;
-            v.add_css_class ("mz-stat-val");
-
-            card.append (k);
-            card.append (v);
-            out_val = v;
-            return card;
         }
     }
 }

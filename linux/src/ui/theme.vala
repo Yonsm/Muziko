@@ -204,11 +204,14 @@ namespace Muziko {
         }
     }
 
-    /// 为独立 Gtk.Window 弹窗统一挂载顶栏 Toast 宿主，随窗口销毁自动摘除。
+    /// 为独立 Gtk.Window 弹窗统一挂载顶栏 Toast 宿主与 Esc 关闭快捷键，随窗口销毁自动摘除。
     public Gtk.Overlay wrap_dialog_with_toast (Gtk.Window dlg, Gtk.Widget content, PlaybackController ctrl, int top_margin) {
         var host = new DialogToastHost (content, ctrl, top_margin);
         host.set_active (true);
         dlg.destroy.connect (() => { host.detach (); });
+        var kc = new Gtk.EventControllerKey ();
+        kc.key_pressed.connect ((kv, kc2, st) => { if (kv == Gdk.Key.Escape) { dlg.close (); return true; } return false; });
+        ((Gtk.Widget) dlg).add_controller (kc);
         return host.overlay;
     }
 }

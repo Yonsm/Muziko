@@ -772,11 +772,6 @@ namespace Muziko {
                 }
             }
             if (has_top) box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-            if (summary.has_vip_sources ()) {
-                var ba = TrackRow.make_menu_btn ("平台账号", false, "avatar-default-symbolic");
-                ba.clicked.connect (() => { pop.popdown (); open_member_dialog (); });
-                box.append (ba);
-            }
             var bset = TrackRow.make_menu_btn ("偏好设置", false, "emblem-system-symbolic");
             bset.clicked.connect (() => { pop.popdown (); open_about_dialog (); });
             box.append (bset);
@@ -993,20 +988,8 @@ namespace Muziko {
             );
             dlg.remote_changed.connect (() => bootstrap_service ());
             dlg.choose_directory_requested.connect (choose_library_directory);
-            dlg.export_data_requested.connect (() => {
-                var do_export = () => PortalDialogs.choose_export_path (this, "muziko.json", (path) => {
-                    try {
-                        controller.user_store.export_to_file (path);
-                        show_toast ("已导出数据", false);
-                    } catch (Error e) {
-                        show_toast (@"导出失败：$(e.message)", true);
-                    }
-                });
-                if (!summary.read_only && logged_vip_count > 0) {
-                    PlaylistDialog.show_confirm (this, "导出数据", "备份将包含收藏、歌单、历史、设置与会员登录凭据（含登录凭据，请勿分享给他人）。是否继续？", "导出", () => do_export ());
-                } else do_export ();
-            });
-            dlg.import_data_requested.connect (confirm_import_data);
+            dlg.vip_requested.connect (open_member_dialog);
+            dlg.transfer_requested.connect (open_transfer_dialog);
             dlg.clear_data_requested.connect (confirm_clear_data);
             dlg.sources_requested.connect (open_sources_dialog);
             dlg.present ();
@@ -1055,12 +1038,12 @@ namespace Muziko {
             var btn_save = new Gtk.Button.with_label ("保存"); btn_save.add_css_class ("mz-btn-primary");
             bar.append (btn_cp); bar.append (sp); bar.append (btn_sw); bar.append (btn_save);
             root.append (rows_sc); root.append (tv_sc); root.append (bar);
-            win.child = root;
+            win.child = wrap_dialog_with_toast (win, root, controller, 10);
             btn_sw.clicked.connect (() => { edit_mode = !edit_mode; render_sources_rows (rows_box, rows_sc, tv_sc, btn_sw, edit_mode); });
             btn_cp.clicked.connect (() => {
                 if (cur_sources != null) {
                     get_clipboard ().set_text (cur_sources.tianshu.length > 0 ? cur_sources.tianshu : "{}");
-                    show_toast ("已复制", false);
+                    controller.toast_requested ("已复制", false);
                 }
             });
             btn_save.clicked.connect (() => {
@@ -1075,32 +1058,38 @@ namespace Muziko {
                         }
                         cur_sources = client.manage_sources (sb.str);
                     }
-                    if (cur_sources.health != null) { apply_loaded_summary (cur_sources.health, false); show_toast ("音源配置已更新", false); }
+                    var h = cur_sources.health;
                     win.close ();
-                } catch (Error e) { show_toast (e.message, true); }
+                    if (h != null) { apply_loaded_summary (h, false); show_toast ("音源配置已更新", false); }
+                } catch (Error e) { controller.toast_requested (e.message, true); }
             });
             render_sources_rows (rows_box, rows_sc, tv_sc, btn_sw, edit_mode);
             win.present ();
+            if (edit_mode && tv.buffer.text.length > 0) win.set_focus (btn_save);
         }
 
-        private void confirm_import_data () {
-            PlaylistDialog.show_confirm (this, "导入数据", "导入将覆盖本机当前的收藏、历史、歌单、进度、订阅与设置，并导入其中的会员登录凭据（如有）。是否继续？", "选择文件", () => {
-                PortalDialogs.choose_import_path (this, (path) => {
+        private void open_transfer_dialog (string kind) {
+            var dlg = new TransferDialog (this, controller, kind);
+            dlg.imported.connect ((imp_kind, h, vips) => {
+                if (imp_kind == "user") {
                     controller.stop ();
-                    try {
-                        var msg = controller.user_store.import_from_file (path);
-                        ThemeManager.shared ().apply (controller.user_store.theme);
-                        controller.reload_settings ();
-                        switch_tab (controller.user_store.active_tab);
-                        controller.personal_updated ();
-                        controller.queue_updated ();
-                        refresh_vip_count ();
-                        show_toast (msg, false);
-                    } catch (Error e) {
-                        show_toast (@"导入失败：$(e.message)", true);
-                    }
-                });
+                    controller.user_store.reload_from_core ();
+                    ThemeManager.shared ().apply (controller.user_store.theme);
+                    controller.reload_settings ();
+                    switch_tab (controller.user_store.active_tab);
+                    controller.personal_updated ();
+                    controller.queue_updated ();
+                    show_toast ("已导入用户数据", false);
+                } else if (imp_kind == "vip") {
+                    if (vips != null) controller.vips = vips;
+                    refresh_vip_count ();
+                    show_toast ("已导入平台账号", false);
+                } else if (imp_kind == "sources") {
+                    bootstrap_service ();
+                    show_toast ("已更新动态音源", false);
+                }
             });
+            dlg.present ();
         }
 
         private void start_batch_download (GenericArray<TrackItem> raw_list, string dir = "") {
@@ -1228,10 +1217,11 @@ namespace Muziko {
 
         private void show_toast (string msg, bool is_error, bool persist = false) {
             if (msg.length == 0 || DialogToastHost.has_active_host ()) return;
-            toast_lbl.label = msg;
+            bool dismissible = persist && !exporting;
+            toast_lbl.label = dismissible ? @"$msg  ×" : msg;
             if (is_error) toast_lbl.add_css_class ("error");
             else toast_lbl.remove_css_class ("error");
-            toast_lbl.can_target = persist;
+            toast_lbl.can_target = dismissible;
             toast_lbl.visible = true;
             sync_slow_bar ();
 
