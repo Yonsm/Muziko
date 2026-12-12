@@ -55,8 +55,7 @@ void parse_health_summary(const json::Value& res, ServiceSummary& out) {
     out.library_scanning = h->boolean("libraryScanning");
     out.library_status = h->str("libraryStatus", "ready");
     out.remote_url = h->str("remoteUrl");
-    out.remote_web_url = h->str("remoteWebUrl");
-    out.remote_user = h->str("remoteUser");
+    out.read_only = h->boolean("readOnly", false);
     out.remote_error = h->str("remoteError");
     if (auto srcs = h->get("sources")) {
       if (auto arr = srcs->as_array()) {

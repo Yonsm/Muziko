@@ -102,45 +102,10 @@ inline std::string format_speed_label(double spd) {
   return buf;
 }
 
-/// 同源 URL 只保留路径：去掉 http(s)://127.0.0.1|localhost|::1[:port] 前缀，
-/// 与 Web / Android / Linux 的相对路径规则一致。
-inline std::string strip_loopback_origin(const std::string& raw) {
-  if (raw.empty()) return "";
-  size_t scheme_end = raw.find("://");
-  if (scheme_end == std::string::npos) return raw;
-  std::string scheme;
-  for (size_t i = 0; i < scheme_end; ++i) {
-    scheme.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(raw[i]))));
-  }
-  if (scheme != "http" && scheme != "https") return raw;
 
-  size_t host_start = scheme_end + 3;
-  size_t host_end = raw.find_first_of("/?#", host_start);
-  if (host_end == std::string::npos) host_end = raw.size();
-  std::string host = raw.substr(host_start, host_end - host_start);
-  size_t userinfo = host.rfind('@');
-  if (userinfo != std::string::npos) host = host.substr(userinfo + 1);
-  std::string hostname = host;
-  if (!hostname.empty() && hostname.front() == '[') {
-    size_t close = hostname.find(']');
-    if (close != std::string::npos) hostname = hostname.substr(1, close - 1);
-  } else {
-    size_t colon = hostname.find(':');
-    if (colon != std::string::npos) hostname = hostname.substr(0, colon);
-  }
-  std::string lowered;
-  for (char ch : hostname) {
-    lowered.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
-  }
-  if (lowered != "127.0.0.1" && lowered != "localhost" && lowered != "::1") return raw;
-  if (host_end >= raw.size()) return "/";
-  if (raw[host_end] != '/') return "/" + raw.substr(host_end);
-  return raw.substr(host_end);
-}
 
 inline bool is_local_cover_uri(const std::string& raw) {
-  std::string s = strip_loopback_origin(raw);
-  return s.rfind("/api/library/pic?", 0) == 0;
+  return raw.size() > 1 && raw[0] == '/' && raw[1] != '/';
 }
 
 inline std::string strip_sensitive_query(const std::string& raw) {
@@ -281,7 +246,7 @@ struct TrackItem {
 
   json::Value to_json(bool sanitize_urls = false) const {
     auto stored_url = [sanitize_urls](const std::string& value) {
-      return strip_loopback_origin(sanitize_urls ? strip_sensitive_query(value) : value);
+      return sanitize_urls ? strip_sensitive_query(value) : value;
     };
     json::Object obj;
     obj["key"] = canonical_key();
@@ -326,12 +291,12 @@ struct TrackItem {
     out.rid = v.str("rid");
     out.url = v.str("url");
     if (out.rid.empty() && out.url.empty()) {
-      // 本地曲库回传相对曲库根的纯相对路径；持久化用同源媒体路径（/m/<相对路径>）。
+      // 本地曲库回传相对曲库根的纯相对路径；持久化用同源媒体路径（/lib/<相对路径>）。
       std::string file = v.str("file");
-      if (file.rfind("/m/", 0) == 0) file.erase(0, 3);
+      if (file.rfind("/lib/", 0) == 0) file.erase(0, 5);
       if (!file.empty()) {
         out.rid = file;
-        out.url = "/m/" + file;
+        out.url = "/lib/" + file;
         if (out.dir.empty()) {
           auto slash = file.rfind('/');
           if (slash != std::string::npos) out.dir = file.substr(0, slash);
@@ -343,7 +308,7 @@ struct TrackItem {
     }
     out.pic = v.str("pic");
     if (out.pic.empty() && out.kind == "library" && out.has_cover && !out.rid.empty()) {
-      out.pic = "/api/library/pic?file=" + out.rid;
+      out.pic = "/pic?file=" + out.rid;
     }
     if (out.url.empty()) out.url = v.str("audioUrl");
     out.direct_url = v.str("directUrl");
@@ -507,8 +472,7 @@ struct ServiceSummary {
   std::string library_status = "ready";
   std::string root_dir;
   std::string remote_url;
-  std::string remote_web_url;
-  std::string remote_user;
+  bool read_only = false;
   std::string remote_error;
   std::vector<std::string> sources;
   std::vector<std::string> online_sources;
@@ -517,7 +481,7 @@ struct ServiceSummary {
   std::vector<std::string> radio_sources;
 
   bool is_remote() const { return !remote_url.empty(); }
-  bool can_write_library() const { return library_status != "disabled" && remote_user.empty(); }
+  bool can_write_library() const { return library_status != "disabled" && !read_only; }
 
   bool has_source_tab(const std::string& tab) const {
     for (const auto& s : sources) if (s == tab) return true;

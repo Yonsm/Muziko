@@ -2,6 +2,7 @@
 
 #include "audio/player.hpp"
 #include "gfx/image_cache.hpp"
+#include "ui/icons.hpp"
 #include "ui/theme.hpp"
 
 #include <d2d1_1.h>
@@ -29,7 +30,6 @@ enum class DockHitAction {
   OpenNowPlaying,
   ToggleLyrics,
   CycleMode,
-  CycleQuality,
   CycleSpeed,
   CycleSleep,
   ToggleMute,
@@ -59,7 +59,8 @@ class DockBar {
   }
 
   DockHitResult hit_test(float x, float y) const;
-  void reset_device_resources() { brush_.Reset(); cached_dc_ = nullptr; }
+  void reset_device_resources() { brush_.Reset(); cached_dc_ = nullptr; icons_.reset(); }
+  const IconRenderer& icons() const { return icons_; }
 
   void render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
               ImageCache& img_cache, const ThemePalette& theme,
@@ -76,6 +77,7 @@ class DockBar {
   mutable Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
   mutable Microsoft::WRL::ComPtr<IDWriteTextFormat> fmt_;
   mutable Microsoft::WRL::ComPtr<IDWriteTextFormat> left_fmt_;
+  mutable IconRenderer icons_;
 };
 
 }  // namespace muziko

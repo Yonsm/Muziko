@@ -441,7 +441,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
                         : L"—";
   bool is_rem = summary.is_remote();
   std::wstring mode_str = is_rem
-                              ? (summary.remote_user.empty() ? L"远程服务" : (L"远程 · " + utf8_to_wide(summary.remote_user)))
+                              ? (summary.read_only ? L"远程 · 只读" : L"远程服务")
                               : L"内置核心";
   if (is_rem && !summary.remote_error.empty()) mode_str += L"（未连接）";
   auto link_opt = [](const wchar_t* cmd, const std::wstring& label, bool active) {
@@ -468,15 +468,15 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
      << L"用户数据：<a href=\"cmd:clear\">清除</a>  <a href=\"cmd:import\">导入</a>  <a href=\"cmd:export\">导出</a>\n"
      << L"核心服务：";
   if (is_rem) {
-    if (!summary.remote_web_url.empty()) {
-      ss << L"<a href=\"" << utf8_to_wide(summary.remote_web_url) << L"\">" << utf8_to_wide(summary.remote_url) << L" ↗</a>";
+    if (!summary.remote_url.empty()) {
+      ss << L"<a href=\"" << utf8_to_wide(summary.remote_url) << L"\">" << utf8_to_wide(summary.remote_url) << L" ↗</a>";
     } else {
       ss << (summary.remote_url.empty() ? L"远程服务" : utf8_to_wide(summary.remote_url));
     }
     if (!summary.remote_error.empty()) {
       ss << L"（未连接）";
-    } else if (!summary.remote_user.empty()) {
-      ss << L" · " << utf8_to_wide(summary.remote_user);
+    } else if (summary.read_only) {
+      ss << L" · 只读";
     }
   } else {
     ss << mode_str << L"  <a href=\"cmd:pick_dir\">切换曲库目录</a>";
@@ -486,7 +486,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
     ss << L"服务代理：<a href=\"cmd:proxy\">" << (personal.force_proxy ? L"开启" : L"关闭") << L"</a>\n";
   }
   auto vips = summary.vip_sources();
-  if (!vips.empty() && summary.remote_user.empty()) {
+  if (!vips.empty() && !summary.read_only) {
     ss << L"会员凭据：";
     for (size_t i = 0; i < vips.size() && i < 32; ++i) {
       if (i > 0) ss << L"  ";
@@ -538,8 +538,8 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
       if (out_cmd) *out_cmd = clicked_cmd;
       return AboutAction::Command;
     }
-    if (pressed == kBtnOpenWeb && !summary.remote_web_url.empty()) {
-      ShellExecuteW(owner, L"open", utf8_to_wide(summary.remote_web_url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (pressed == kBtnOpenWeb && !summary.remote_url.empty()) {
+      ShellExecuteW(owner, L"open", utf8_to_wide(summary.remote_url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
       return AboutAction::Close;
     }
     if (pressed == kBtnSwitch) return AboutAction::SwitchCore;

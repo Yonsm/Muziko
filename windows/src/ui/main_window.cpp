@@ -851,12 +851,15 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
                          [select_source, src](float) { select_source(src); }});
       }
     }
+    if (!search_query_.empty()) {
+      chips.push_back({L"搜索结果 · " + std::to_wstring(list_.items().size()), true, [](float) {}});
+    }
     size_t added_boards = 0;
     for (size_t i = 0; i < boards_.size() && added_boards < 12; ++i) {
       if (!active_online_source_.empty() && boards_[i].source != active_online_source_) continue;
       ++added_boards;
       std::string bid = boards_[i].id;
-      chips.push_back({utf8_to_wide(boards_[i].name), bid == active_board_id_, [load_board, bid](float) { load_board(bid, true); }});
+      chips.push_back({utf8_to_wide(boards_[i].name), search_query_.empty() && bid == active_board_id_, [load_board, bid](float) { load_board(bid, true); }});
     }
   } else if (active_tab_ == MainTab::Library) {
     chips.push_back({L"全部曲目", local_dir_filter_.empty(), [this](float) { load_library(search_query_, ""); }});
@@ -905,6 +908,9 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
       if (!pod_region_id.empty() && user_store_.podcast_source == pod_region_id) {
         chips.push_back({utf8_to_wide(podcast_country_label(user_store_.podcast_country) + " ▾"), false, [this, menu_pt](float x) { open_podcast_country_menu(menu_pt(x)); }});
       }
+      if (!search_query_.empty()) {
+        chips.push_back({L"搜索结果 · " + std::to_wstring(feeds_.size()), true, [](float) {}});
+      }
       if (is_remote && !podcast_boards_.empty()) {
         chips.push_back({utf8_to_wide(podcast_board_label(active_podcast_genre_, podcast_boards_) + " ▾"), false, [this, menu_pt](float x) { open_podcast_board_menu(menu_pt(x)); }});
       }
@@ -927,15 +933,18 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
     if (!radio_region_id.empty() && user_store_.radio_source == radio_region_id) {
       chips.push_back({utf8_to_wide(radio_country_label(user_store_.radio_country, radio_countries_) + " ▾"), false, [this, menu_pt](float x) { open_radio_country_menu(menu_pt(x)); }});
     }
+    if (!search_query_.empty()) {
+      chips.push_back({L"搜索结果 · " + std::to_wstring(list_.items().size()), true, [](float) {}});
+    }
     if (summary_.feed_is_remote("radio", user_store_.radio_source)) {
       for (size_t i = 0; i < radio_boards_.size() && i < 12; ++i) {
         std::string bid = radio_boards_[i].id;
-        chips.push_back({utf8_to_wide(radio_boards_[i].name), bid == active_radio_board_, [this, bid](float) { active_radio_board_ = bid; load_radios(); }});
+        chips.push_back({utf8_to_wide(radio_boards_[i].name), search_query_.empty() && bid == active_radio_board_, [this, bid](float) { active_radio_board_ = bid; load_radios(); }});
       }
     } else {
       for (const char* cat : kRadioCategories) {
         std::string c(cat);
-        chips.push_back({utf8_to_wide(c.empty() ? "全部" : c), active_radio_cat_ == c, [this, c](float) { active_radio_cat_ = c; apply_radio_filter(); }});
+        chips.push_back({utf8_to_wide(c.empty() ? "全部" : c), search_query_.empty() && active_radio_cat_ == c, [this, c](float) { search_query_.clear(); active_radio_cat_ = c; apply_radio_filter(); }});
       }
     }
   } else if (active_tab_ == MainTab::Mine) {
@@ -1081,7 +1090,7 @@ void MainWindow::on_paint() {
       if (bmp) {
         dc->DrawBitmap(bmp, cov_rc);
       } else {
-        draw_cover_placeholder(dc, brush, cov_rc, 18.0f, cur_tr ? cur_tr->kind : "", theme_, true);
+        draw_cover_placeholder(dc, brush, dock_.icons(), cov_rc, 18.0f, cur_tr ? cur_tr->kind : "", theme_, true);
       }
       std::wstring t_title = cur_tr ? utf8_to_wide(cur_tr->title) : L"未在播放";
       std::wstring t_sub = cur_tr ? utf8_to_wide(cur_tr->artist) : L"选择曲目、播客或电台开始聆听";
@@ -1341,7 +1350,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
         std::wstring label = utf8_to_wide((m.name.empty() ? provider_short_name(m.id) : m.name) +
                                           (logged ? "（已登录）" : "（未登录）"));
         UINT flags = MF_STRING | (logged ? MF_CHECKED : 0);
-        if (!summary_.remote_user.empty()) flags |= MF_GRAYED;
+        if (summary_.read_only) flags |= MF_GRAYED;
         AppendMenuW(menu, flags, static_cast<UINT_PTR>(kCmdVipBase + i), label.c_str());
       }
       POINT pt{static_cast<LONG>(dip_x * d2d_.dpi() / 96.0f),
@@ -1445,14 +1454,6 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
       }
       return;
     case DockHitAction::CycleMode: player_.cycle_play_mode(); return;
-    case DockHitAction::CycleQuality: {
-      AudioQuality next_q = AudioQuality::High;
-      if (user_store_.quality == AudioQuality::Standard) next_q = AudioQuality::High;
-      else if (user_store_.quality == AudioQuality::High) next_q = AudioQuality::Lossless;
-      else next_q = AudioQuality::Standard;
-      player_.set_quality(next_q);
-      return;
-    }
     case DockHitAction::CycleSpeed: player_.cycle_speed(); return;
     case DockHitAction::CycleSleep: player_.cycle_sleep_timer(); return;
     case DockHitAction::ToggleMute: player_.toggle_mute(); return;
@@ -2009,6 +2010,7 @@ void MainWindow::load_podcast_episodes(const PodcastFeed& feed, bool auto_play) 
 }
 
 void MainWindow::load_podcasts() {
+  if (active_tab_ == MainTab::Podcast) search_query_.clear();
   uint32_t gen = ++req_gen_;
   tab_loaded(MainTab::Podcast) = false;
   set_tab_loading(MainTab::Podcast, true);
@@ -2071,6 +2073,7 @@ void MainWindow::apply_radio_filter() {
 }
 
 void MainWindow::load_radios() {
+  if (active_tab_ == MainTab::Radio) search_query_.clear();
   uint32_t gen = ++req_gen_;
   tab_loaded(MainTab::Radio) = false;
   set_tab_loading(MainTab::Radio, true);
@@ -2570,11 +2573,11 @@ void MainWindow::on_command(WORD id) {
         break;
       }
       if (act == dialogs::AboutAction::SwitchCore) {
-        std::string url_in = summary_.remote_web_url.empty() ? summary_.remote_url : summary_.remote_web_url;
+        std::string url_in = summary_.remote_url;
         if (!dialogs::prompt_text(hwnd_, L"切换核心服务",
                                   L"输入远程服务地址；留空切回内置核心",
                                   url_in, false, url_in, true,
-                                  L"[http://]host:port[/user?pass]",
+                                  L"[http://]host:port[/token]",
                                   L"", L"", L"连接远程", L"使用内置",
                                   [](const std::string& url, std::string& err) {
                                     return MuzikoClient{}.set_remote(url, err);
@@ -2584,7 +2587,7 @@ void MainWindow::on_command(WORD id) {
         remote_offline_err_.clear();
         if (url_in.empty()) {
           summary_.remote_url.clear();
-          summary_.remote_web_url.clear();
+
           summary_.remote_error.clear();
         }
         clear_remote_caches();
@@ -2628,7 +2631,7 @@ void MainWindow::on_command(WORD id) {
       }
       break;
     default:
-      if (summary_.remote_user.empty() && id >= kCmdVipBase && id < kCmdVipBase + 32) {
+      if (!summary_.read_only && id >= kCmdVipBase && id < kCmdVipBase + 32) {
         auto vip_sources = summary_.vip_sources();
         size_t v_idx = static_cast<size_t>(id - kCmdVipBase);
         if (v_idx < vip_sources.size()) prompt_platform_vip(vip_sources[v_idx]);

@@ -253,7 +253,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     if (bmp) {
       dc->DrawBitmap(bmp, cover_rc);
     } else {
-      draw_cover_placeholder(dc, brush, cover_rc, 6.0f, t.kind, theme);
+      draw_cover_placeholder(dc, brush, icons_, cover_rc, 6.0f, t.kind, theme);
     }
 
     // 标题与副标题（按行懒缓存 UTF-16 宽串，避免惯性滚动每帧重复转换）
@@ -310,8 +310,9 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     D2D1_RECT_F q_rc = D2D1::RectF(cell_r - 34.0f, y0 + 14.0f,
                                    cell_r - 2.0f, y0 + 44.0f);
     brush->SetColor(is_hover && hover_action_ ? theme.text_primary : theme.text_secondary);
-    const wchar_t* q_txt = is_queue_mode ? L"×" : ((t.kind == "podcast_feed") ? L"▶" : L"+");
-    dc->DrawText(q_txt, 1, badge_fmt, q_rc, brush);
+    if (is_queue_mode) icons_.draw(dc, brush, q_rc, IconKind::Close, 15.0f, 2.0f);
+    else if (t.kind == "podcast_feed") icons_.draw(dc, brush, q_rc, IconKind::Play, 15.0f);
+    else icons_.draw(dc, brush, q_rc, IconKind::Plus, 16.0f, 1.85f);
   }
 
   footer_rc_ = {};
