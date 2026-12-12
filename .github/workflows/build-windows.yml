@@ -1,0 +1,78 @@
+name: Build Windows Desktop
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（如 0.6.0，可带 v）；留空取最新 Git Tag'
+        required: false
+        type: string
+        default: ''
+  workflow_call:
+    inputs:
+      version:
+        required: false
+        type: string
+        default: ''
+
+run-name: Build Windows ${{ inputs.version || 'snapshot' }}
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
+
+      - name: Record environment
+        run: |
+          Write-Host "Commit: $(git rev-parse HEAD)"
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture | Format-List
+          go version
+          gcc --version | Select-Object -First 1
+          cmake --version | Select-Object -First 1
+
+      - name: Build & package Windows desktop
+        shell: bash
+        env:
+          MUZIKO_VERSION: ${{ inputs.version }}
+        run: bash windows/build.sh
+
+      - name: Verify PE architecture & C-ABI exports
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          echo === Checking muziko-desktop.exe PE headers ===
+          dumpbin /headers windows\build\Release\muziko-desktop.exe | findstr /C:"machine (x64)" || exit /b 1
+          echo === Checking muziko.dll PE headers ===
+          dumpbin /headers windows\lib\muziko.dll | findstr /C:"machine (x64)" || exit /b 1
+          echo === Checking muziko.dll C-ABI exports ===
+          dumpbin /exports windows\lib\muziko.dll > windows\build\exports.txt
+          findstr /C:"MuzikoOpenService" windows\build\exports.txt || exit /b 1
+          findstr /C:"MuzikoCloseService" windows\build\exports.txt || exit /b 1
+          findstr /C:"MuzikoInvoke" windows\build\exports.txt || exit /b 1
+          findstr /C:"MuzikoReadLibraryPic" windows\build\exports.txt || exit /b 1
+          findstr /C:"MuzikoFreeString" windows\build\exports.txt || exit /b 1
+          echo PE architecture and required C exports verified.
+
+      - name: Upload portable package
+        uses: actions/upload-artifact@v7
+        with:
+          name: muziko-windows-amd64
+          path: |
+            dist/muziko-windows-amd64-*.zip
+            dist/muziko-windows-amd64/SHA256SUMS.txt
+            windows/build/exports.txt
