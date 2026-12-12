@@ -29,6 +29,7 @@ enum class IconKind : size_t {
   Music,
   Podcast,
   Radio,
+  Alert,
   Count
 };
 
@@ -279,6 +280,13 @@ inline IconGlyph create_glyph(ID2D1Factory* f, IconKind k) {
           s->AddArc({{12.0f + d, 12.0f + d}, {r, r}, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
           s->EndFigure(D2D1_FIGURE_END_OPEN);
         }
+      });
+      break;
+    case IconKind::Alert:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_circle(s, 12.0f, 12.0f, 9.0f);
+        add_line(s, 12.0f, 8.0f, 12.0f, 12.8f);
+        add_line(s, 12.0f, 16.0f, 12.0f, 16.2f);
       });
       break;
     default: break;

@@ -749,7 +749,11 @@ void PlaybackController::on_media_event(DWORD mf_event) {
       break;
     case MF_MEDIA_ENGINE_EVENT_ENDED:
       buffering_since_ = 0;
-      if (playing_track_kind_ != "radio" && duration_ > 20.0 && position_ > 1.0 &&
+      if (playing_track_kind_ == "radio") {
+        handle_failure(play_seq_, "直播流中断");
+        break;
+      }
+      if (duration_ > 20.0 && position_ > 1.0 &&
           position_ < duration_ - 10.0 && position_ < duration_ * 0.95) {
         handle_failure(play_seq_, "音频流提前中断");
         break;

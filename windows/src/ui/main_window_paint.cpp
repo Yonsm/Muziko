@@ -101,7 +101,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
         return [this, gen, has_more, items = std::move(items), err]() mutable {
           if (gen != req_gen_) return;
           set_tab_loading(MainTab::Discover, false);
-          list_.set_error((!err.empty() && items.empty()) ? ("加载失败：" + err) : "");
+          list_.set_error((!err.empty() && items.empty()) ? err : "");
           if (!err.empty() && !items.empty()) show_toast(err, true);
           board_offset_ = static_cast<int>(items.size());
           board_has_more_ = has_more && board_offset_ < 500;
@@ -708,14 +708,24 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   // 列表点击
   auto lhit = list_.hit_test(dip_x, dip_y);
   if (lhit.action == ListHitAction::EmptyAction) {
-    if (active_tab_ == MainTab::Library && overlay_ == OverlayMode::None) {
+    if (list_.has_error()) {
+      if (!summary_.remote_error.empty() || summary_.sources.empty()) {
+        bootstrap_health();
+      } else if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::CloudPlaylists && !active_cloud_source_.empty()) {
+        cloud_playlists_.erase(active_cloud_source_);
+        cloud_errors_.erase(active_cloud_source_);
+        load_cloud_playlists(active_cloud_source_, true);
+      } else {
+        reload_current_tab();
+      }
+    } else if (active_tab_ == MainTab::Library && overlay_ == OverlayMode::None) {
       on_command(kCmdPickMusicDir);
     }
     return;
   }
   if (lhit.action == ListHitAction::FooterAction && overlay_ == OverlayMode::None) {
     if (active_tab_ == MainTab::Library) load_more_library();
-    else if (active_tab_ == MainTab::Discover && search_query_.empty()) load_more_board();
+    else if (active_tab_ == MainTab::Discover) load_more_board();
     return;
   }
   if (lhit.index >= 0 && lhit.index < static_cast<int>(list_.items().size())) {
@@ -936,7 +946,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
         std::string src = t.source, id = t.rid;
         run_bg_task([this, src, id, dl_dir]() -> std::function<void()> {
           MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
-          bool ok = cli.fetch_online_playlist_detail(src, id, "", 200, 0, pl, tracks, err);
+          bool ok = cli.fetch_online_playlist_detail(src, id, "", 500, 0, pl, tracks, err);
           return [this, ok, tracks = std::move(tracks), err, dl_dir]() mutable {
             if (!ok || tracks.empty()) show_toast(err.empty() ? "该歌单暂无曲目" : err, !err.empty());
             else start_batch_download(tracks, dl_dir);
@@ -959,7 +969,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
       show_toast("正在存为歌单…");
       run_bg_task([this, src, id, fb]() -> std::function<void()> {
         MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
-        bool ok = cli.fetch_online_playlist_detail(src, id, "", 100, 0, pl, tracks, err);
+        bool ok = cli.fetch_online_playlist_detail(src, id, "", 500, 0, pl, tracks, err);
         std::string name = !fb.empty() ? fb : (!pl.title.empty() ? pl.title : "自建歌单");
         return [this, ok, name, tracks = std::move(tracks), err]() mutable {
           if (!ok || tracks.empty()) { show_toast(err.empty() ? "该歌单暂无曲目" : err, !err.empty()); return; }

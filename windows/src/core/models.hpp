@@ -421,6 +421,7 @@ struct BoardsResult {
   std::string first_board_id;
   std::vector<TrackItem> tracks;
   bool has_more = false;
+  std::string first_error;
 };
 
 struct PlaylistInfo {
