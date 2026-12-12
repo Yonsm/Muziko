@@ -23,7 +23,7 @@ class UserStore {
   static constexpr size_t kMaxSearchHistory = 8;
 
   // 偏好
-  std::string theme = "auto";    // auto | porcelain | glass | paper | obsidian | slate
+  std::string theme = "auto";    // auto | porcelain | obsidian | mint-auto | mint | forest | paper
   std::string tab = "online";    // online | library | podcast | radio | mine
   double volume = 0.85;          // 0..1，0 即静音
   PlayMode play_mode = PlayMode::List;
@@ -72,6 +72,7 @@ class UserStore {
 
   std::string create_playlist(const std::string& name);
   void rename_playlist(const std::string& id, const std::string& new_name);
+  void move_playlist(const std::string& id, int index);
   void delete_playlist(const std::string& id);
   void add_to_playlist(const std::string& id, const TrackItem& track);
   void remove_from_playlist(const std::string& id, const std::string& track_key);

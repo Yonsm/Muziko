@@ -468,12 +468,14 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
      << L"代码仓库：<a href=\"https://github.com/Yonsm/Muziko\">github.com/Yonsm/Muziko ↗</a>\n"
      << L"\n【应用设置】\n"
      << L"界面主题："
-     << link_opt(L"theme:auto", L"自动", personal.theme == "auto") << L"  "
-     << link_opt(L"theme:porcelain", L"瓷白", personal.theme == "porcelain") << L"  "
-     << link_opt(L"theme:glass", L"流光", personal.theme == "glass") << L"  "
-     << link_opt(L"theme:paper", L"素笺", personal.theme == "paper") << L"  "
-     << link_opt(L"theme:obsidian", L"暗夜", personal.theme == "obsidian") << L"  "
-     << link_opt(L"theme:slate", L"暮蓝", personal.theme == "slate") << L"\n"
+     << link_opt(L"theme:fam_red", L"绯红", personal.theme == "auto" || personal.theme == "porcelain" || personal.theme == "obsidian" || personal.theme.empty()) << L"  "
+     << link_opt(L"theme:fam_green", L"翠微", personal.theme == "mint-auto" || personal.theme == "mint" || personal.theme == "forest") << L"  "
+     << link_opt(L"theme:paper", L"素笺", personal.theme == "paper") << L"  |  "
+     << (personal.theme == "paper"
+             ? L"浅色  暗色  自动\n"
+             : (link_opt(L"theme:mode_light", L"浅色", personal.theme == "porcelain" || personal.theme == "mint") + L"  " +
+                link_opt(L"theme:mode_dark", L"暗色", personal.theme == "obsidian" || personal.theme == "forest") + L"  " +
+                link_opt(L"theme:mode_auto", L"自动", personal.theme == "auto" || personal.theme == "mint-auto" || personal.theme.empty()) + L"\n"))
      << L"音质："
      << link_opt(L"qual:standard", L"标准", personal.quality == AudioQuality::Standard) << L"  "
      << link_opt(L"qual:high", L"极高", personal.quality == AudioQuality::High) << L"  "
