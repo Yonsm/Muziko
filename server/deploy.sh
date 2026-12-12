@@ -19,10 +19,10 @@ make cross >/dev/null
 
 ARCH=$(ssh "$HOST" 'uname -m')
 case "$ARCH" in
-  x86_64|amd64) BIN=../dist/muziko-linux-amd64 ;;
-  aarch64|arm64) BIN=../dist/muziko-linux-arm64 ;;
-  armv7l|armv7) BIN=../dist/muziko-linux-armv7 ;;
-  mips|mipsel|mipsle) BIN=../dist/muziko-linux-mipsle ;;
+  x86_64|amd64) BIN=../dist/muziko-server-linux-amd64 ;;
+  aarch64|arm64) BIN=../dist/muziko-server-linux-arm64 ;;
+  armv7l|armv7) BIN=../dist/muziko-server-linux-armv7 ;;
+  mips|mipsel|mipsle) BIN=../dist/muziko-server-linux-mipsle ;;
   *) echo "不支持的架构: $ARCH"; exit 1 ;;
 esac
 
