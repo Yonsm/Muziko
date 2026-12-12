@@ -607,9 +607,10 @@ void PlaybackController::set_quality(AudioQuality q) {
 
 void PlaybackController::set_volume(double vol) {
   double clamped = std::clamp(vol, 0.0, 1.0);
+  if (std::abs(user_store_.volume - clamped) < 0.001) return;
   user_store_.volume = clamped;
   if (clamped > 0.001) last_non_zero_vol_ = clamped;
-  user_store_.save();
+  volume_dirty_since_ = unix_now();
   if (engine_) {
     engine_->SetVolume(user_store_.volume);
     engine_->SetMuted(user_store_.muted() ? TRUE : FALSE);
@@ -624,6 +625,7 @@ void PlaybackController::toggle_mute() {
     last_non_zero_vol_ = user_store_.volume;
     user_store_.volume = 0.0;
   }
+  volume_dirty_since_ = 0;
   user_store_.save();
   if (engine_) {
     engine_->SetVolume(user_store_.volume);
@@ -662,6 +664,10 @@ bool PlaybackController::toggle_favorite(const TrackItem& track) {
 }
 
 void PlaybackController::save_current_progress(bool force) {
+  if (force && volume_dirty_since_ > 0) {
+    volume_dirty_since_ = 0;
+    user_store_.save();
+  }
   // 严格按 playing_track_key_ 归属保存，绝不写入新切换的曲目
   if (playing_track_key_.empty() || playing_track_kind_ == "radio" || position_ < 0.0) return;
   int64_t now = unix_now();
@@ -675,6 +681,10 @@ void PlaybackController::save_current_progress(bool force) {
 }
 
 void PlaybackController::tick() {
+  if (volume_dirty_since_ > 0 && unix_now() - volume_dirty_since_ >= 1) {
+    volume_dirty_since_ = 0;
+    user_store_.save();
+  }
   if (sleep_minutes_ > 0 && sleep_remaining_secs() <= 0) {
     sleep_minutes_ = 0;
     sleep_end_unix_ = 0;

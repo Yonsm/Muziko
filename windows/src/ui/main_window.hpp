@@ -82,7 +82,6 @@ class MainWindow {
 
   void bootstrap_health(bool focus_added = false);
   void clear_remote_caches();
-  void note_remote_error(const std::string& err);
   void switch_tab(MainTab tab);
   void sync_scan_bar(bool scanning);
   void rescan_library();
@@ -214,7 +213,6 @@ class MainWindow {
   bool boot_connecting_ = false;
   bool boot_bar_timer_active_ = false;
   uint64_t boot_started_ms_ = 0;
-  std::string remote_offline_err_;
   int64_t launched_at_unix_ = 0;
   std::string toast_msg_;
   bool toast_err_ = false;
