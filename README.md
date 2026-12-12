@@ -51,8 +51,8 @@ Muziko 不提供、不托管、不分发任何音视频内容：在线地址由�
 
 在 **[最新版下载页](https://github.com/Yonsm/Muziko/releases/latest)** 的 **Assets** 中直接下载对应平台单二进制（附 `SHA256SUMS.txt` 校验）：
 
-- Linux：`muziko-linux-amd64`、`muziko-linux-arm64`、`muziko-linux-armv7`、`muziko-linux-mipsle`（OpenWrt / 小米路由器等软浮点 MIPS）
-- macOS / Windows：`muziko-darwin-arm64`、`muziko-darwin-amd64`、`muziko-windows-amd64.exe`
+- Linux：`muziko-server-linux-amd64`、`muziko-server-linux-arm64`、`muziko-server-linux-armv7`、`muziko-server-linux-mipsle`（OpenWrt / 小米路由器等软浮点 MIPS）
+- macOS / Windows：`muziko-server-macos-arm64`、`muziko-server-macos-amd64`、`muziko-server-windows-amd64.exe`
 
 或从源码编译运行（多端统一构建入口为根目录 `bash build.sh`）：
 
