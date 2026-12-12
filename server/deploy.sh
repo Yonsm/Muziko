@@ -8,79 +8,70 @@ set -euo pipefail
 # miwifi 文件放 /data/other/：优先追加到 /data/root/other.sh；没有则创建
 # /data/other/muziko.sh，并通过 firewall.muziko 的 UCI include 加载。
 
-[ $# -ge 1 ] || { echo "用法: $0 root@host 密码 [音乐目录] | $0 adb[:序列号或IP[:端口]] [密码] [音乐目录]"; exit 1; }
+die() { echo "$*" >&2; exit 1; }
+
+[ $# -ge 1 ] || die "用法: $0 root@host 密码 [音乐目录] | $0 adb[:序列号或IP[:端口]] [密码] [音乐目录]"
 HOST="$1"
 TOKEN="${2:-}"
 MUSIC_ARG="${3:-}"
 
-[ -z "$TOKEN" ] || [[ "$TOKEN" =~ ^[A-Za-z0-9._,:+-]+$ ]] || { echo "密码只支持字母、数字及 . _ - : , +（多用户用冒号与逗号分隔）"; exit 1; }
-[ -z "$MUSIC_ARG" ] || [[ "$MUSIC_ARG" =~ ^[A-Za-z0-9/._-]+$ ]] || { echo "音乐目录只支持字母、数字、/、点、下划线、横线"; exit 1; }
+[ -z "$TOKEN" ] || [[ "$TOKEN" =~ ^[A-Za-z0-9._,:+-]+$ ]] || die "密码只支持字母、数字及 . _ - : , +（多用户用冒号与逗号分隔）"
+[ -z "$MUSIC_ARG" ] || [[ "$MUSIC_ARG" =~ ^[A-Za-z0-9/._-]+$ ]] || die "音乐目录只支持字母、数字、/、点、下划线、横线"
 
 cd "$(dirname "$0")"
 
 if [ "$HOST" = "adb" ] || [[ "$HOST" == adb:* ]]; then
   ADB_BIN="${ADB:-$(command -v adb 2>/dev/null || true)}"
-  [ -n "$ADB_BIN" ] || { echo "未找到 adb，请安装 Android platform-tools 或设置 ADB 环境变量"; exit 1; }
+  [ -n "$ADB_BIN" ] || die "未找到 adb，请安装 Android platform-tools 或设置 ADB 环境变量"
+  adb_s() { "$ADB_BIN" -s "$DEV" "$@"; }
 
-  DEV="${HOST#adb}"
-  DEV="${DEV#:}"
-  if [ -n "$DEV" ] && [[ "$DEV" =~ ^[0-9.]+(:[0-9]+)?$ ]]; then
-    [[ "$DEV" == *:* ]] || DEV="${DEV}:5555"
-    "$ADB_BIN" connect "$DEV" >/dev/null
+  DEV="${HOST#adb}"; DEV="${DEV#:}"
+  if [[ "$DEV" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}(:[0-9]+)?$ ]]; then
+    [[ "$DEV" == *:* ]] || DEV+=":5555"
+    OUT="$("$ADB_BIN" connect "$DEV" 2>&1 || true)"
+    [[ "$OUT" == *"connected to"* ]] || die "ADB 连接失败: ${OUT:-$DEV}"
   elif [ -z "$DEV" ]; then
     DEV="$("$ADB_BIN" devices | awk 'NF>=2 && $NF=="device" {print $1; exit}')"
   fi
-  [ -n "$DEV" ] || { echo "未找到已连接的 ADB 设备，请传入 adb:<序列号或IP[:端口]>"; exit 1; }
+  [ -n "$DEV" ] || die "未找到已连接的 ADB 设备，请传入 adb:<序列号或IP[:端口]>"
 
-  RAW_ABI="$("$ADB_BIN" -s "$DEV" shell getprop ro.product.cpu.abi | tr -d '\r')"
-  case "$RAW_ABI" in
-    arm64-v8a) ABI="arm64-v8a" ;;
-    armeabi-v7a|armeabi) ABI="armeabi-v7a" ;;
-    *) echo "不支持的 Android ABI: ${RAW_ABI:-未知}"; exit 1 ;;
+  PROPS="$(adb_s shell 'echo "$(getprop ro.product.cpu.abi) $(getprop ro.build.version.sdk)"' | tr -d '\r')"
+  read -r RAW_ABI SDK <<< "$PROPS"
+  case "${RAW_ABI:-}" in
+    arm64-v8a) ABI=arm64-v8a ;;
+    armeabi-v7a|armeabi) ABI=armeabi-v7a ;;
+    *) die "不支持的 Android ABI: ${RAW_ABI:-未知}" ;;
   esac
 
   APK_NAME="muziko-server-android-${ABI}.apk"
-  LOCAL_APK="../dist/${APK_NAME}"
-  TMP_APK=""
-  trap '[ -n "$TMP_APK" ] && rm -f "$TMP_APK"' EXIT
-
-  if [ "${DEPLOY_DOWNLOAD:-0}" != "1" ] && [ -f "$LOCAL_APK" ]; then
-    APK_PATH="$LOCAL_APK"
-  else
-    TMP_APK="$(mktemp "${TMPDIR:-/tmp}/${APK_NAME}.XXXXXX")"
-    URL="https://github.com/Yonsm/Muziko/releases/latest/download/${APK_NAME}"
+  APK="../dist/$APK_NAME"
+  if [ "${DEPLOY_DOWNLOAD:-0}" = "1" ] || [ ! -f "$APK" ]; then
+    TMP="$(mktemp "${TMPDIR:-/tmp}/${APK_NAME}.XXXXXX")"
+    trap 'rm -f "$TMP"' EXIT
+    URL="https://github.com/Yonsm/Muziko/releases/latest/download/$APK_NAME"
     echo "下载最新安装包: $URL"
-    curl -fSL -o "$TMP_APK" "$URL"
-    APK_PATH="$TMP_APK"
+    curl -fSL -o "$TMP" "$URL"
+    APK="$TMP"
   fi
 
-  REMOTE_APK="/data/local/tmp/${APK_NAME}"
-  "$ADB_BIN" -s "$DEV" push "$APK_PATH" "$REMOTE_APK" >/dev/null
-
+  REMOTE="/data/local/tmp/$APK_NAME"
+  adb_s push "$APK" "$REMOTE" >/dev/null
   # 斐讯 R1 等定制 adbd 可能拦截 /system/bin/pm，失败时回退 app_process 直调 Pm
-  install_apk() {
-    local flag="$1" out
-    out="$("$ADB_BIN" -s "$DEV" shell /system/bin/pm install $flag "$REMOTE_APK" 2>&1 || true)"
-    if [[ "$out" != *"Success"* ]]; then
-      out="$("$ADB_BIN" -s "$DEV" shell "CLASSPATH=/system/framework/pm.jar app_process /system/bin com.android.commands.pm.Pm install $flag $REMOTE_APK" 2>&1 || true)"
-    fi
-    printf '%s\n' "$out"
+  pm_install() {
+    local o
+    o="$(adb_s shell /system/bin/pm install "$@" "$REMOTE" 2>&1 || true)"
+    [[ "$o" == *"Success"* ]] || o="$(adb_s shell "CLASSPATH=/system/framework/pm.jar app_process /system/bin com.android.commands.pm.Pm install $* $REMOTE" 2>&1 || true)"
+    printf '%s\n' "$o"
   }
-  OUT="$(install_apk "-r")"
-  if [[ "$OUT" == *"INSTALL_FAILED_VERSION_DOWNGRADE"* ]]; then
-    OUT="$(install_apk "-r -d")"
-  fi
-  "$ADB_BIN" -s "$DEV" shell rm -f "$REMOTE_APK" >/dev/null 2>&1 || true
-  [[ "$OUT" == *"Success"* ]] || { echo "APK 安装失败: $OUT"; exit 1; }
+  OUT="$(pm_install -r)"
+  [[ "$OUT" == *"INSTALL_FAILED_VERSION_DOWNGRADE"* ]] && OUT="$(pm_install -r -d)"
+  adb_s shell rm -f "$REMOTE" >/dev/null 2>&1 || true
+  [[ "$OUT" == *"Success"* ]] || die "APK 安装失败: $OUT"
 
-  SDK="$("$ADB_BIN" -s "$DEV" shell getprop ro.build.version.sdk | tr -d '\r')"
-  AM_CMD="startservice"
-  [ "${SDK:-0}" -ge 26 ] 2>/dev/null && AM_CMD="start-foreground-service"
-
-  EXTRAS=""
-  [ -n "$TOKEN" ] && EXTRAS="$EXTRAS --es token '$TOKEN'"
-  [ -n "$MUSIC_ARG" ] && EXTRAS="$EXTRAS --es musicDir '$MUSIC_ARG'"
-  "$ADB_BIN" -s "$DEV" shell "/system/bin/am $AM_CMD -n me.muziko.daemon/me.muziko.core.MuzikoService$EXTRAS" >/dev/null
+  AM_CMD=startservice; [ "${SDK:-0}" -ge 26 ] 2>/dev/null && AM_CMD=start-foreground-service
+  EXTRAS="${TOKEN:+ --es token '$TOKEN'}${MUSIC_ARG:+ --es musicDir '$MUSIC_ARG'}"
+  OUT="$(adb_s shell "/system/bin/am $AM_CMD -n me.muziko.daemon/me.muziko.core.MuzikoService$EXTRAS" 2>&1)" || die "服务启动失败: $OUT"
+  [[ "$OUT" != *"Error"* && "$OUT" != *"Exception"* ]] || die "服务启动失败: $OUT"
 
   echo "部署完成: adb:$DEV (android, $ABI) -> me.muziko.daemon${MUSIC_ARG:+, $MUSIC_ARG}"
   exit 0
