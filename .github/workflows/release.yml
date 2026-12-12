@@ -14,6 +14,9 @@ run-name: Release ${{ inputs.release_tag || 'snapshot' }}
 permissions:
   contents: read
 
+env:
+  TZ: Asia/Shanghai
+
 jobs:
   server:
     uses: ./.github/workflows/build-server.yml

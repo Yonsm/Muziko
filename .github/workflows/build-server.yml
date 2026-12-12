@@ -20,6 +20,9 @@ run-name: Build server ${{ inputs.version || 'snapshot' }}
 permissions:
   contents: read
 
+env:
+  TZ: Asia/Shanghai
+
 jobs:
   server:
     runs-on: ubuntu-latest

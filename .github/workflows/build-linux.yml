@@ -20,6 +20,9 @@ run-name: Build Linux ${{ inputs.version || 'snapshot' }}
 permissions:
   contents: read
 
+env:
+  TZ: Asia/Shanghai
+
 jobs:
   linux:
     runs-on: ubuntu-24.04

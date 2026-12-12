@@ -20,6 +20,9 @@ run-name: Build Apple ${{ inputs.version || 'snapshot' }}
 permissions:
   contents: read
 
+env:
+  TZ: Asia/Shanghai
+
 jobs:
   apple:
     runs-on: xcode-27

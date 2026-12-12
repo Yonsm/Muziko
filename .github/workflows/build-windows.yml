@@ -20,6 +20,9 @@ run-name: Build Windows ${{ inputs.version || 'snapshot' }}
 permissions:
   contents: read
 
+env:
+  TZ: Asia/Shanghai
+
 jobs:
   windows:
     runs-on: windows-2022
@@ -27,6 +30,9 @@ jobs:
       run:
         shell: pwsh
     steps:
+      - name: Set timezone to GMT+8
+        run: tzutil /s "China Standard Time"
+
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
