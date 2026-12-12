@@ -251,7 +251,7 @@ namespace Muziko {
                 info.hexpand = true;
                 info.valign = Gtk.Align.CENTER;
 
-                bool can_edit = summary.remote_user.length == 0;
+                bool can_edit = !summary.read_only;
                 string status_text;
                 if (logged) {
                     var sb = new StringBuilder ("● ");

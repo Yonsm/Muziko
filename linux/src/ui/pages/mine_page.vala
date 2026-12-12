@@ -210,7 +210,7 @@ namespace Muziko {
                         info.append (sub_lbl);
                         row.append (info);
 
-                        var unsub_btn = new Gtk.Button.from_icon_name ("emblem-favorite-symbolic");
+                        var unsub_btn = new Gtk.Button.from_icon_name ("mz-heart-fill-symbolic");
                         unsub_btn.add_css_class ("mz-icon-btn");
                         unsub_btn.add_css_class ("fav-on");
                         unsub_btn.tooltip_text = "取消收藏";

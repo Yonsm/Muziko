@@ -146,7 +146,7 @@ namespace Muziko {
 
             btn_unheard = new Gtk.ToggleButton ();
             var unheard_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 5);
-            unheard_box.append (new Gtk.Image.from_icon_name ("view-filter-symbolic"));
+            unheard_box.append (new Gtk.Image.from_icon_name ("mz-filter-symbolic"));
             unheard_box.append (new Gtk.Label ("未听"));
             btn_unheard.child = unheard_box;
             btn_unheard.add_css_class ("mz-btn-soft");
@@ -547,7 +547,7 @@ namespace Muziko {
                 info.add_controller (click);
                 row.append (info);
 
-                var play_btn = new Gtk.Button.from_icon_name ("media-playback-start-symbolic");
+                var play_btn = new Gtk.Button.from_icon_name ("mz-play-symbolic");
                 play_btn.add_css_class ("mz-icon-btn");
                 play_btn.valign = Gtk.Align.CENTER;
                 play_btn.tooltip_text = "播放播客";

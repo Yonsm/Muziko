@@ -26,6 +26,7 @@ namespace Muziko {
         private string active_cat = "";
         private string active_board = "hot";
         private bool search_mode = false;
+        private bool suppress_filter_change = false;
         private bool loaded = false;
         private uint req_seq = 0;
         private int col_count = 1;
@@ -77,6 +78,7 @@ namespace Muziko {
             filter_entry.hexpand = true;
             filter_entry.add_css_class ("mz-search-entry");
             filter_entry.search_changed.connect (() => {
+                if (suppress_filter_change) return;
                 if (filter_entry.text.length == 0 && search_mode) {
                     search_mode = false;
                     search_results = new GenericArray<TrackItem> ();
@@ -109,15 +111,8 @@ namespace Muziko {
 
             cat_chips = new ChipsBar (true);
             cat_chips.item_selected.connect ((id) => {
-                if (id == "__back__") {
-                    search_mode = false;
-                    search_results = new GenericArray<TrackItem> ();
-                    filter_entry.text = "";
-                    render_cats ();
-                    render_radios ();
-                    return;
-                }
                 if (id == "__search_res__") return;
+                leave_search ();
                 if (summary.feed_is_remote ("radio", controller.user_store.radio_source)) {
                     load_public_board (id);
                 } else {
@@ -263,7 +258,7 @@ namespace Muziko {
             string rid = summary.feed_region_id ("radio");
             controller.user_store.radio_source = src;
             controller.user_store.save ();
-            search_mode = false;
+            leave_search ();
             search_results = new GenericArray<TrackItem> ();
             boards = new GenericArray<RadioBoard> ();
             active_board = (rid.length > 0 && src == rid) ? "hot" : "";
@@ -320,7 +315,7 @@ namespace Muziko {
             string rid = summary.feed_region_id ("radio");
             bool is_region = rid.length > 0 && src == rid;
             active_board = is_region ? (board_id.length > 0 ? board_id : "hot") : board_id;
-            search_mode = false;
+            leave_search ();
             search_results = new GenericArray<TrackItem> ();
             string req_board = active_board;
             string country = is_region ? controller.user_store.radio_country : src;
@@ -467,14 +462,11 @@ namespace Muziko {
         private void render_cats () {
             var items = new GenericArray<ChipItem> ();
             if (search_mode) {
-                items.add (new ChipItem ("__back__", "← 返回", false));
                 items.add (new ChipItem ("__search_res__", @"搜索结果 · $(search_results.length)", true));
-                cat_chips.set_items (items);
-                return;
             }
             if (summary.feed_is_remote ("radio", controller.user_store.radio_source)) {
                 for (int i = 0; i < boards.length; i++) {
-                    items.add (new ChipItem (boards[i].id, boards[i].name, boards[i].id == active_board));
+                    items.add (new ChipItem (boards[i].id, boards[i].name, !search_mode && boards[i].id == active_board));
                 }
                 cat_chips.set_items (items);
                 return;
@@ -485,10 +477,10 @@ namespace Muziko {
                 var c = all_radios[i].category.length > 0 ? all_radios[i].category : "综合";
                 counts.insert (c, counts.lookup (c) + 1);
             }
-            items.add (new ChipItem ("", @"全部 ($(all_radios.length))", active_cat == ""));
+            items.add (new ChipItem ("", @"全部 ($(all_radios.length))", !search_mode && active_cat == ""));
             foreach (var c in order) {
                 int n = counts.lookup (c);
-                if (n > 0) items.add (new ChipItem (c, @"$c ($n)", active_cat == c));
+                if (n > 0) items.add (new ChipItem (c, @"$c ($n)", !search_mode && active_cat == c));
             }
             cat_chips.set_items (items);
         }
@@ -569,6 +561,14 @@ namespace Muziko {
         }
 
         public void focus_search () { filter_entry.grab_focus (); }
+
+        private void leave_search () {
+            if (!search_mode) return;
+            search_mode = false;
+            suppress_filter_change = true;
+            filter_entry.text = "";
+            suppress_filter_change = false;
+        }
 
         public bool exit_search () {
             if (!search_mode && filter_entry.text.length == 0) return false;

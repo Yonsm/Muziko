@@ -40,8 +40,7 @@ namespace Muziko {
         }
 
         public static bool is_local_cover_uri (string raw_url) {
-            var s = raw_url;
-            return s.has_prefix ("/api/library/pic?");
+            return raw_url.has_prefix ("/") && !raw_url.has_prefix ("//");
         }
 
         private static HashTable<string, Gdk.Texture> get_cache () {
@@ -159,8 +158,8 @@ namespace Muziko {
         private void show_placeholder () {
             clear_children ();
             string icon_name = fallback_kind == "podcast"
-                ? "audio-input-microphone-symbolic"
-                : (fallback_kind == "radio" ? "network-wireless-symbolic" : "audio-x-generic-symbolic");
+                ? "mz-podcast-symbolic"
+                : (fallback_kind == "radio" ? "mz-radio-symbolic" : "mz-music-symbolic");
             var icon = new Gtk.Image.from_icon_name (icon_name);
             icon.pixel_size = (box_size / 2).clamp (18, 56);
             icon.hexpand = true;
