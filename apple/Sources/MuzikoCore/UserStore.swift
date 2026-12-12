@@ -57,11 +57,7 @@ public final class UserStore: @unchecked Sendable {
 
     public static func defaultFileURL() -> URL {
         let fm = FileManager.default
-        #if os(tvOS)
-        let base = fm.urls(for: .cachesDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
-        #else
         let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
-        #endif
         let dir = base.appendingPathComponent("Muziko", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("muziko.json", isDirectory: false)
