@@ -168,7 +168,15 @@ int PlaybackController::sleep_remaining_secs() const {
 }
 
 void PlaybackController::play_list(const std::vector<TrackItem>& tracks, int start_index) {
-  if (tracks.empty()) {
+  std::vector<TrackItem> playable;
+  playable.reserve(std::min(tracks.size(), UserStore::kMaxQueue));
+  int target_idx = 0;
+  for (size_t i = 0; i < tracks.size() && playable.size() < UserStore::kMaxQueue; ++i) {
+    if (tracks[i].kind == "playlist" || tracks[i].kind == "podcast_feed") continue;
+    if (static_cast<int>(i) == start_index) target_idx = static_cast<int>(playable.size());
+    playable.push_back(tracks[i]);
+  }
+  if (playable.empty()) {
     if (on_toast_) on_toast_("当前列表为空", false);
     return;
   }
@@ -176,10 +184,8 @@ void PlaybackController::play_list(const std::vector<TrackItem>& tracks, int sta
   save_current_progress(true);
   stop_engine_audio();
 
-  user_store_.queue.clear();
-  size_t cap = std::min(tracks.size(), UserStore::kMaxQueue);
-  user_store_.queue.assign(tracks.begin(), tracks.begin() + static_cast<ptrdiff_t>(cap));
-  user_store_.queue_index = std::clamp(start_index, 0, static_cast<int>(user_store_.queue.size()) - 1);
+  user_store_.queue = std::move(playable);
+  user_store_.queue_index = std::clamp(target_idx, 0, static_cast<int>(user_store_.queue.size()) - 1);
   user_store_.queue_time = 0.0;
   play_index(user_store_.queue_index);
 }
@@ -262,23 +268,6 @@ void PlaybackController::remove_from_queue(int idx) {
     user_store_.save_queue();
     if (on_change_) on_change_();
   }
-}
-
-void PlaybackController::move_queue_item(int from_idx, int to_idx) {
-  int n = static_cast<int>(user_store_.queue.size());
-  if (from_idx == to_idx || from_idx < 0 || to_idx < 0 || from_idx >= n || to_idx >= n) return;
-  TrackItem moved = std::move(user_store_.queue[static_cast<size_t>(from_idx)]);
-  user_store_.queue.erase(user_store_.queue.begin() + from_idx);
-  user_store_.queue.insert(user_store_.queue.begin() + to_idx, std::move(moved));
-  if (user_store_.queue_index == from_idx) {
-    user_store_.queue_index = to_idx;
-  } else if (from_idx < user_store_.queue_index && to_idx >= user_store_.queue_index) {
-    user_store_.queue_index--;
-  } else if (from_idx > user_store_.queue_index && to_idx <= user_store_.queue_index) {
-    user_store_.queue_index++;
-  }
-  user_store_.save_queue();
-  if (on_change_) on_change_();
 }
 
 void PlaybackController::shuffle_queue() {

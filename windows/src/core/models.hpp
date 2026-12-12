@@ -171,7 +171,8 @@ struct TrackItem {
   }
 
   bool is_downloadable() const {
-    return kind == "online" && !source.empty() && !rid.empty();
+    return (kind == "online" && !source.empty() && !rid.empty()) ||
+           (kind == "podcast" && (!direct_url.empty() || !url.empty()));
   }
 
   std::string local_file() const {
@@ -411,6 +412,8 @@ struct BoardInfo {
   std::string id;
   std::string name;
   std::string source;
+  std::string kind;
+  bool is_playlists() const { return kind == "playlists"; }
 };
 
 struct BoardsResult {
@@ -450,6 +453,10 @@ struct SourceMeta {
   std::string login_url;
   bool supports_qr = false;
   std::string manual_hint;
+  bool has_playlists = false;
+  bool has_user_playlists = false;
+  bool can_export_playlist = false;
+  std::string playlist_name;
 
   bool supports_vip() const { return kind.empty() && !login_mode.empty() && login_mode != "none"; }
 };

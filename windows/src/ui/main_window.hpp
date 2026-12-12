@@ -37,7 +37,7 @@ class MainWindow {
 
  private:
   enum class OverlayMode { None, Lyrics, Queue };
-  enum class MineSubTab { Favorites, Podcast, Radio, History, Playlists };
+  enum class MineSubTab { Favorites, LocalPlaylists, CloudPlaylists, Podcast, Radio, History };
   struct ChipItem {
     std::wstring label;
     bool selected = false;
@@ -63,7 +63,7 @@ class MainWindow {
   void on_resize(UINT w_px, UINT h_px);
   void on_dpi_changed(UINT new_dpi, const RECT* suggested);
   void on_lbutton_down(float dip_x, float dip_y);
-  void on_rbutton_up(float dip_x, float dip_y);
+  void on_rbutton_up(float dip_x, float dip_y, bool align_right = false);
   void on_mouse_move(float dip_x, float dip_y);
   void on_mouse_wheel(short delta);
   void on_command(WORD id);
@@ -72,11 +72,12 @@ class MainWindow {
 
   void layout();
   void invalidate(bool dirty_chips = true);
-  void show_toast(const std::string& msg, bool is_error);
+  void show_toast(const std::string& msg, bool is_error = false, bool persist = false);
   void drain_app_messages();
   bool ensure_paint_resources();
   const std::vector<ChipItem>& get_chips();
   std::vector<ChipItem> build_chips();
+  void ensure_chip_visible(int idx);
   int compute_lyric_start(const D2D1_RECT_F& area, const std::vector<LyricLine>& lrc,
                           int* max_start_out = nullptr, int* visible_rows_out = nullptr);
 
@@ -111,13 +112,23 @@ class MainWindow {
   void apply_radio_filter();
   void load_mine();
   void show_mine_sub(MineSubTab sub);
+  std::vector<std::string> logged_in_cloud_playlist_sources() const;
+  std::vector<std::string> exportable_playlist_sources() const;
+  void load_cloud_playlists(const std::string& src, bool refresh = false);
+  void open_collection_item(const TrackItem& item, bool open_queue);
+  void export_playlist_async(const std::string& target_source, const std::string& name,
+                             const std::vector<TrackItem>& tracks, const std::string& dir);
+  void open_header_menu(POINT pt);
+  static bool is_podcast_dir(const std::string& dir);
 
   void open_search_dialog();
   void open_music_folder_picker();
   void open_podcast_country_menu(POINT screen_pt);
   void open_podcast_board_menu(POINT screen_pt);
   void open_radio_country_menu(POINT screen_pt);
-  void start_batch_download(std::vector<TrackItem> tracks);
+  void confirm_delete_local_track(const TrackItem& t);
+  void play_list_row(int idx);
+  void start_batch_download(std::vector<TrackItem> tracks, const std::string& dir = "");
 
   void setup_tray();
   void remove_tray();
@@ -132,6 +143,8 @@ class MainWindow {
   Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> title_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> btn_fmt_;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_fmt_;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_active_fmt_;
   uint32_t paint_res_gen_ = 0;
   ImageCache img_cache_;
   AppConfig config_;
@@ -172,13 +185,20 @@ class MainWindow {
   std::string active_radio_cat_;
   std::vector<std::string> local_dirs_;
   std::map<std::string, int> local_dir_counts_;
-  std::string active_playlist_id_;
+  std::string active_playlist_key_;
+  std::string active_queue_title_;
+  std::string active_cloud_source_;
+  std::map<std::string, std::vector<TrackItem>> cloud_playlists_;
   std::vector<std::string> enabled_podcast_sources_;
   std::vector<std::string> enabled_radio_sources_;
   std::vector<ChipItem> cached_chips_;
   bool chips_cached_ = false;
   float chip_scroll_x_ = 0.0f;
   float chip_max_scroll_ = 0.0f;
+  MainTab last_active_chip_tab_ = MainTab::Discover;
+  int last_active_chip_idx_ = -1;
+  std::wstring last_active_chip_label_;
+  bool track_info_loading_ = false;
   float last_mouse_y_ = 0.0f;
 
   // 分页与扫描状态
@@ -194,7 +214,8 @@ class MainWindow {
   MainTab tab_loading_tab_ = MainTab::Mine;
   uint64_t tab_loading_since_ms_ = 0;
   D2D1_RECT_F slow_cancel_rc_{};
-  Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> sweep_brush_;
+  Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> sweep_brush_, chip_fade_l_, chip_fade_r_;
+  void reset_gradient_brushes() { sweep_brush_.Reset(); chip_fade_l_.Reset(); chip_fade_r_.Reset(); }
   bool tab_bar_active(uint64_t now) const { return (active_tab_ == MainTab::Library && local_scanning_) || (tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_) || now < scan_bar_hide_ms_; }
   void set_tab_loading(MainTab tab, bool on) {
     if (on) { tab_loading_tab_ = tab; tab_loading_since_ms_ = GetTickCount64(); sync_scan_bar(true); }
@@ -209,6 +230,8 @@ class MainWindow {
   ServiceSummary summary_;
   bool boot_connecting_ = false;
   bool boot_bar_timer_active_ = false;
+  bool np_cover_anim_ = false;
+  float np_cover_scale_ = 0.94f;
   uint64_t boot_started_ms_ = 0;
   int64_t launched_at_unix_ = 0;
   std::string toast_msg_;
@@ -216,13 +239,13 @@ class MainWindow {
   int64_t toast_until_ms_ = 0;
   bool tray_added_ = false;
   bool really_quit_ = false;
+  bool exporting_ = false;
   bool batch_dl_running_ = false;
   bool batch_dl_checking_ = false;
   uint32_t batch_dl_seq_ = 0;
   float batch_dl_progress_ = 0.0f;
   std::string batch_dl_status_;
   std::shared_ptr<std::atomic<bool>> batch_dl_cancel_ = std::make_shared<std::atomic<bool>>(false);
-  D2D1_RECT_F batch_dl_rc_{};
   D2D1_RECT_F dl_cancel_rc_{};
 };
 

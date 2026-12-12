@@ -18,7 +18,18 @@ class MuzikoClient {
                      std::vector<TrackItem>& out, std::string& err);
   bool fetch_boards_with_first(int limit, BoardsResult& out, std::string& err);
   bool fetch_board_tracks(const std::string& id, int limit, int offset,
-                          std::vector<TrackItem>& out, bool& has_more_out, std::string& err);
+                          std::vector<TrackItem>& out, bool& has_more_out, std::string& err,
+                          const std::string& query = "");
+  bool fetch_online_playlists(const std::string& source, const std::string& query, bool mine,
+                              int limit, int offset, std::vector<TrackItem>& out, bool& has_more_out, std::string& err, bool refresh = false);
+  bool fetch_online_playlist_detail(const std::string& source, const std::string& id,
+                                    const std::string& input, int limit, int offset,
+                                    TrackItem& playlist_out, std::vector<TrackItem>& tracks_out, std::string& err);
+  bool export_playlist(const std::string& target_source, const std::string& name,
+                       const std::vector<TrackItem>& tracks, std::string& msg_out,
+                       std::string& err, const std::string& dir = "",
+                       const std::string& lang = "zh");
+  std::string fetch_export_progress(const std::string& target_source, const std::string& lang = "zh");
   bool fetch_radios(std::vector<TrackItem>& out, std::string& err);
   bool fetch_radio_boards(const std::string& id, int limit, const std::string& country,
                           RadioBoardsResult& out, std::string& err);
@@ -53,11 +64,15 @@ class MuzikoClient {
   bool poll_vip_qr(const std::string& platform, const std::string& id,
                    VIPQRPoll& out, std::string& err);
 
-  std::vector<bool> check_downloaded(const std::vector<TrackItem>& tracks);
+  std::vector<bool> check_downloaded(const std::vector<TrackItem>& tracks, const std::string& dir = "");
   bool download_track(const TrackItem& track, AudioQuality quality,
-                      std::string& saved_path_out, std::string& err);
+                      std::string& saved_path_out, std::string& err, const std::string& dir = "");
   bool rescan(std::string& err);
   bool delete_local_track(const std::string& file, std::string& err);
+
+  struct SourceRow { std::string id, label; bool on = false; };
+  struct SourcesResult { std::vector<SourceRow> rows; std::string json, tianshu; bool has_health = false; };
+  bool manage_sources(const std::string* off, const std::string& raw, SourcesResult& out, std::string& err);
 };
 
 }  // namespace muziko

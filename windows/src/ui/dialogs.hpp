@@ -39,6 +39,7 @@ enum class AboutAction {
 /// 系统原生关于与设置对话框（对标 macOS SettingsView，支持内联设置指令、远程网页与切换连接）。
 AboutAction show_about(HWND owner, const ServiceSummary& summary,
                        const UserStore& personal, int64_t uptime_sec,
+                       const std::vector<VIPStatus>& vip_list,
                        std::wstring* out_cmd = nullptr);
 
 /// 系统原生确认框。
@@ -53,5 +54,8 @@ enum class QRLoginOutcome {
 /// 系统原生扫码登录对话框（显示服务端生成的二维码 PNG 并每 2 秒轮询登录状态）。
 QRLoginOutcome show_qr_login(HWND owner, const SourceMeta& meta,
                              std::vector<VIPStatus>& vips_out);
+
+bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out,
+                         std::function<void(const std::string&)> on_copy = nullptr);
 
 }  // namespace muziko::dialogs

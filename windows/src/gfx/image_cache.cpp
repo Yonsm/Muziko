@@ -43,6 +43,8 @@ bool http_get_bytes(HINTERNET session, const std::string& url_utf8, const std::a
     return false;
   }
 
+  DWORD redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+  WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redirect_policy, sizeof(redirect_policy));
   bool ok = alive.load() &&
             WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                                WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
@@ -146,8 +148,9 @@ void ImageCache::init(HWND notify_hwnd, ID2D1DeviceContext* dc, uint64_t device_
   {
     std::lock_guard<std::mutex> lock(state_->mu);
     if (!state_->http_session) {
-      HINTERNET sess = WinHttpOpen(L"Muziko", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                                   WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+      HINTERNET sess = WinHttpOpen(
+          L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+          WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
       if (sess) WinHttpSetTimeouts(sess, 3000, 3000, 3000, 5000);
       state_->http_session = sess;
     }
