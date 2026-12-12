@@ -209,7 +209,7 @@ internal fun PlayerActivity.refreshCurrentTab() {
             else -> ensureTabLoaded("radio", force = true)
         }
         "mine" -> if (mineMode.startsWith("cloud:")) {
-            val src = mineMode.removePrefix("cloud:"); cloudPlaylists.remove(src); loadCloudPlaylists(src, refresh = true)
+            loadCloudPlaylists(mineMode.removePrefix("cloud:"), refresh = true)
         } else {
             refreshPersonalStateFromStore(); renderMineTab()
         }
@@ -360,16 +360,27 @@ private fun PlayerActivity.renderOnlineTabImpl() {
     }
     cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE
 
-    syncListLoadingVisual(boardLoading, onlineTracks.isNotEmpty(), boardError != null && onlineTracks.isEmpty())
+    val errMsg = features.remoteError.ifEmpty { boardError.orEmpty() }
+    val showErr = !boardLoading && errMsg.isNotEmpty() && onlineTracks.isEmpty()
+    syncListLoadingVisual(boardLoading, onlineTracks.isNotEmpty(), showErr)
     displayedTracks = onlineTracks
     updateHeaderActions()
-    val emptyMsg = when {
-        boardLoading && activeBoardIsPlaylists() -> tr("正在加载歌单...", "Loading playlists...")
-        boardLoading -> tr("正在加载曲目...", "Loading tracks...")
-        activeBoardIsPlaylists() -> tr("暂无歌单，可输入关键词搜索或粘贴歌单链接", "No playlists — search or paste a playlist URL")
-        else -> tr("暂无曲目，可输入歌名或歌手搜索", "No tracks — search by title or artist")
+    if (showErr) {
+        updateEmptyHint(
+            errMsg,
+            actionLabel = tr("重试", "Retry"),
+            onAction = { if (features.remoteError.isNotEmpty()) connectAndLoad() else refreshCurrentTab() },
+            isError = true
+        )
+    } else {
+        val emptyMsg = when {
+            boardLoading && activeBoardIsPlaylists() -> tr("正在加载歌单...", "Loading playlists...")
+            boardLoading -> tr("正在加载曲目...", "Loading tracks...")
+            activeBoardIsPlaylists() -> tr("暂无歌单，可输入关键词搜索或粘贴歌单链接", "No playlists — search or paste a playlist URL")
+            else -> tr("暂无曲目，可输入歌名或歌手搜索", "No tracks — search by title or artist")
+        }
+        updateEmptyHint(emptyMsg)
     }
-    updateEmptyHint(emptyMsg)
     trackAdapter.notifyDataSetChanged()
     syncLoadMoreFooter()
 }
@@ -396,6 +407,7 @@ internal fun PlayerActivity.loadLocalPage(reset: Boolean) {
     val query = localQueryText
     val req = beginLocalRequest(if (reset) "reset" else "more", query, dir)
     localLoadingMore = true
+    if (reset) localError = null
     if (!reset) syncLoadMoreFooter()
     val wantDirs = reset && (localDirs.isEmpty() || localScanning)
     runIo {
@@ -405,6 +417,7 @@ internal fun PlayerActivity.loadLocalPage(reset: Boolean) {
             main.post {
                 if (!isLocalRequestActive(req)) return@post
                 localLoadingMore = false
+                localError = null
                 res.transfer?.let { tr ->
                     setSearchTextSilently("")
                     localQueryText = ""
@@ -453,7 +466,9 @@ internal fun PlayerActivity.loadLocalPage(reset: Boolean) {
                 localScanning = false
                 syncLocalScanBar(false)
                 syncLoadMoreFooter()
-                toast(tr("加载曲库失败：${e.message}", "Failed to load library: ${e.message}"), isError = true)
+                val msg = e.message?.takeIf { it.isNotEmpty() } ?: tr("加载曲库失败", "Failed to load library")
+                localError = msg
+                if (localTracks.isNotEmpty()) toast(msg, isError = true)
                 if (activeTab == "library") renderLibraryTab()
             }
         }
@@ -512,17 +527,28 @@ private fun PlayerActivity.renderLibraryTabImpl() {
     ensureTrackAdapter()
     trackAdapter.notifyDataSetChanged()
     updateHeaderActions()
-    val showPickDir = !localScanning && !features.isRemote && localTracks.isEmpty() && localQueryText.isEmpty() && selectedLocalDir.isEmpty()
-    updateEmptyHint(
-        when {
-            localScanning -> tr("正在扫描曲库...", "Scanning library...")
-            features.isRemote -> tr("远程曲库暂无音频", "No tracks in remote library")
-            showPickDir -> tr("暂无本地音频", "No local audio")
-            else -> tr("没有匹配的曲目", "No matching tracks")
-        },
-        actionLabel = if (showPickDir) tr("选择目录", "Choose Folder") else null,
-        onAction = if (showPickDir) ({ openMusicDirPicker() }) else null
-    )
+    val libErr = features.remoteError.ifEmpty { localError.orEmpty() }
+    val showErr = !localScanning && libErr.isNotEmpty() && localTracks.isEmpty()
+    if (showErr) {
+        updateEmptyHint(
+            libErr,
+            actionLabel = tr("重试", "Retry"),
+            onAction = { if (features.remoteError.isNotEmpty()) connectAndLoad() else loadLocalPage(reset = true) },
+            isError = true
+        )
+    } else {
+        val showPickDir = !localScanning && !features.isRemote && localTracks.isEmpty() && localQueryText.isEmpty() && selectedLocalDir.isEmpty()
+        updateEmptyHint(
+            when {
+                localScanning -> tr("正在扫描曲库...", "Scanning library...")
+                features.isRemote -> tr("远程曲库暂无音频", "No tracks in remote library")
+                showPickDir -> tr("暂无本地音频", "No local audio")
+                else -> tr("没有匹配的曲目", "No matching tracks")
+            },
+            actionLabel = if (showPickDir) tr("选择目录", "Choose Folder") else null,
+            onAction = if (showPickDir) ({ openMusicDirPicker() }) else null
+        )
+    }
     syncLoadMoreFooter()
     restoreFocusAfterRefresh()
 }
@@ -622,10 +648,23 @@ private fun PlayerActivity.renderPodcastTabImpl() {
     }
     updateHeaderActions()
     val empty = displayedPodcastFeeds.isEmpty()
-    syncListLoadingVisual(podcastLoading, !empty, podcastError != null && empty)
-    emptyHintTv.text = if (podcastLoading) tr("正在加载播客榜单...", "Loading podcasts...") else tr("暂无播客频道，可输入关键词搜索", "No podcasts — search by keyword")
-    emptyActionBtn.visibility = View.GONE
-    emptyHintBox.visibility = if (empty) View.VISIBLE else View.GONE
+    val podErr = features.remoteError.ifEmpty { podcastError.orEmpty() }
+    val showErr = !podcastLoading && podErr.isNotEmpty() && empty
+    syncListLoadingVisual(podcastLoading, !empty, showErr)
+    if (showErr) {
+        updateEmptyHint(
+            podErr,
+            actionLabel = tr("重试", "Retry"),
+            onAction = { if (features.remoteError.isNotEmpty()) connectAndLoad() else refreshCurrentTab() },
+            isError = true,
+            empty = true
+        )
+    } else {
+        updateEmptyHint(
+            if (podcastLoading) tr("正在加载播客榜单...", "Loading podcasts...") else tr("暂无播客频道，可输入关键词搜索", "No podcasts — search by keyword"),
+            empty = empty
+        )
+    }
     podcastFeedAdapter.notifyDataSetChanged()
 }
 
@@ -743,8 +782,19 @@ private fun PlayerActivity.renderRadioTabImpl() {
         }
     }
     updateHeaderActions()
-    syncListLoadingVisual(radioLoading, displayedTracks.isNotEmpty(), radioError != null && displayedTracks.isEmpty())
-    updateEmptyHint(if (radioLoading) tr("正在加载电台榜单...", "Loading radio stations...") else tr("暂无匹配电台，输入关键词点击「搜索」可在线发现", "No matching stations — search to discover online"))
+    val radErr = features.remoteError.ifEmpty { radioError.orEmpty() }
+    val showErr = !radioLoading && radErr.isNotEmpty() && displayedTracks.isEmpty()
+    syncListLoadingVisual(radioLoading, displayedTracks.isNotEmpty(), showErr)
+    if (showErr) {
+        updateEmptyHint(
+            radErr,
+            actionLabel = tr("重试", "Retry"),
+            onAction = { if (features.remoteError.isNotEmpty()) connectAndLoad() else refreshCurrentTab() },
+            isError = true
+        )
+    } else {
+        updateEmptyHint(if (radioLoading) tr("正在加载电台榜单...", "Loading radio stations...") else tr("暂无匹配电台，输入关键词点击「搜索」可在线发现", "No matching stations — search to discover online"))
+    }
     trackAdapter.notifyDataSetChanged()
 }
 
@@ -834,34 +884,39 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
         ensureTrackAdapter()
         displayedTracks = sortByPref(filtered, { it.title })
         updateHeaderActions()
-        emptyActionBtn.visibility = View.GONE
-        if (filtered.isEmpty()) {
-            emptyHintTv.text = if (q.isNotEmpty()) tr("没有匹配的歌单", "No matching playlists") else tr("暂无自建歌单，点击右上角菜单「新建歌单」即可创建", "No playlists yet — create one from the top-right menu")
-            emptyHintBox.visibility = View.VISIBLE
-        } else {
-            emptyHintBox.visibility = View.GONE
-        }
+        updateEmptyHint(
+            if (q.isNotEmpty()) tr("没有匹配的歌单", "No matching playlists") else tr("暂无自建歌单，点击右上角菜单「新建歌单」即可创建", "No playlists yet — create one from the top-right menu"),
+            empty = filtered.isEmpty()
+        )
         trackAdapter.notifyDataSetChanged()
         return
     }
     if (mineMode.startsWith("cloud:")) {
         val src = mineMode.removePrefix("cloud:")
-        if (!cloudPlaylists.containsKey(src) && !cloudPlLoading.contains(src)) loadCloudPlaylists(src)
+        if (!cloudPlaylists.containsKey(src) && !cloudPlLoading.contains(src) && !cloudPlErrors.containsKey(src)) loadCloudPlaylists(src)
         val allPls = cloudPlaylists[src].orEmpty()
         val filtered = if (q.isEmpty()) allPls else allPls.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
         ensureTrackAdapter()
         displayedTracks = sortByPref(filtered, { it.title }, { it.artist })
         updateHeaderActions()
-        emptyActionBtn.visibility = View.GONE
-        if (filtered.isEmpty()) {
-            emptyHintTv.text = when {
-                cloudPlLoading.contains(src) -> tr("正在加载云端歌单...", "Loading cloud playlists...")
-                q.isNotEmpty() -> tr("没有匹配的歌单", "No matching playlists")
-                else -> tr("暂无云端歌单", "No cloud playlists")
-            }
-            emptyHintBox.visibility = View.VISIBLE
+        val cloudErr = cloudPlErrors[src].orEmpty()
+        if (!cloudPlLoading.contains(src) && cloudErr.isNotEmpty() && filtered.isEmpty()) {
+            updateEmptyHint(
+                cloudErr,
+                actionLabel = tr("重试", "Retry"),
+                onAction = { loadCloudPlaylists(src, refresh = true) },
+                isError = true,
+                empty = true
+            )
         } else {
-            emptyHintBox.visibility = View.GONE
+            updateEmptyHint(
+                when {
+                    cloudPlLoading.contains(src) -> tr("正在加载云端歌单...", "Loading cloud playlists...")
+                    q.isNotEmpty() -> tr("没有匹配的歌单", "No matching playlists")
+                    else -> tr("暂无云端歌单", "No cloud playlists")
+                },
+                empty = filtered.isEmpty()
+            )
         }
         trackAdapter.notifyDataSetChanged()
         return
@@ -877,6 +932,7 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
             displayedPodcastFeeds = fSubs
             displayedTracks = fEps
             updateHeaderActions()
+            emptyHintIcon.visibility = View.GONE
             emptyActionBtn.visibility = View.GONE
             emptyHintBox.visibility = View.GONE
             podcastFeedAdapter.notifyDataSetChanged()
@@ -902,8 +958,21 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
     trackAdapter.notifyDataSetChanged()
 }
 
-private fun PlayerActivity.updateEmptyHint(msg: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
-    val empty = displayedTracks.isEmpty()
+private fun PlayerActivity.updateEmptyHint(
+    msg: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    isError: Boolean = false,
+    empty: Boolean = displayedTracks.isEmpty()
+) {
+    val th = currentTheme
+    emptyHintIcon.visibility = if (empty && isError) View.VISIBLE else View.GONE
+    if (empty && isError) {
+        emptyHintIcon.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.ALERT, th.danger, dp(32)))
+        emptyHintTv.setTextColor(th.text2)
+    } else {
+        emptyHintTv.setTextColor(th.text3)
+    }
     emptyHintTv.text = msg
     if (empty && actionLabel != null && onAction != null) {
         emptyActionBtn.text = actionLabel

@@ -55,6 +55,7 @@ internal fun PlayerActivity.performSearch() {
             boardLoadingMore = false
             boardHasMore = false
             boardError = null
+            onlineTracks = emptyList()
             onlineSearchMode = true
             renderOnlineTab()
             runIo {
@@ -63,13 +64,13 @@ internal fun PlayerActivity.performSearch() {
                     main.post {
                         if (!isOnlineRequestActive(req)) return@post
                         boardLoading = false
-                        boardError = null
                         onlineSearchMode = true
                         onlineTracks = res.tracks.distinctBy { it.key }
+                        boardError = if (onlineTracks.isEmpty() && res.error.isNotEmpty()) res.error else null
                         boardRawOffset = BOARD_PAGE_SIZE
                         boardHasMore = res.hasMore && res.tracks.isNotEmpty() && boardRawOffset < 300
                         if (activeTab == "online") renderOnlineTab()
-                        if (res.incompleteSources.isNotEmpty()) {
+                        if (boardError == null && res.incompleteSources.isNotEmpty()) {
                             val names = res.incompleteSources.joinToString(tr("、", ", ")) { features.sourceShortName(it) }
                             toast(tr("部分音源超时，已展示其余结果（$names）", "Some sources timed out ($names)"))
                         }
@@ -79,10 +80,7 @@ internal fun PlayerActivity.performSearch() {
                         if (!isOnlineRequestActive(req)) return@post
                         boardLoading = false
                         boardError = e.message ?: tr("搜索失败", "Search failed")
-                        if (activeTab == "online") {
-                            if (onlineTracks.isNotEmpty()) toast(boardError!!, isError = true)
-                            renderOnlineTab()
-                        }
+                        if (activeTab == "online") renderOnlineTab()
                     }
                 }
             }
@@ -103,6 +101,7 @@ internal fun PlayerActivity.performSearch() {
             val req = beginPodcastRequest("search", q, podcastSourceMode, "")
             podcastSearchMode = true
             podcastLoading = true
+            podcastError = null
             podcastSearchResults = emptyList()
             renderPodcastTab()
             runIo {
@@ -161,6 +160,7 @@ internal fun PlayerActivity.performSearch() {
             val req = beginRadioRequest("search", q, radioSourceMode, "")
             radioSearchMode = true
             radioLoading = true
+            radioError = null
             radioSearchResults = emptyList()
             renderRadioTab()
             runIo {
@@ -607,12 +607,21 @@ internal fun PlayerActivity.pushPlaylist(targetSource: String, name: String? = n
 internal fun PlayerActivity.loadCloudPlaylists(source: String, refresh: Boolean = false) {
     if (source.isEmpty() || features.readOnly || cloudPlLoading.contains(source)) return
     cloudPlLoading.add(source)
+    cloudPlErrors.remove(source)
+    if (activeTab == "mine" && mineMode == "cloud:$source") renderMineTab(rebuildChips = false)
     runIo {
         val res = runCatching { client.fetchOnlinePlaylists(source = source, mine = true, limit = 50, offset = 0, refresh = refresh).tracks }
         main.post {
             cloudPlLoading.remove(source)
-            cloudPlaylists[source] = res.getOrDefault(emptyList())
-            res.exceptionOrNull()?.message?.takeIf { it.isNotEmpty() }?.let { toast(it, isError = true) }
+            val err = res.exceptionOrNull()
+            if (err != null) {
+                val msg = err.message?.takeIf { it.isNotEmpty() } ?: tr("加载云端歌单失败", "Failed to load cloud playlists")
+                cloudPlErrors[source] = msg
+                if (cloudPlaylists[source].orEmpty().isNotEmpty()) toast(msg, isError = true)
+            } else {
+                cloudPlErrors.remove(source)
+                cloudPlaylists[source] = res.getOrDefault(emptyList())
+            }
             if (activeTab == "mine" && mineMode == "cloud:$source") renderMineTab()
         }
     }

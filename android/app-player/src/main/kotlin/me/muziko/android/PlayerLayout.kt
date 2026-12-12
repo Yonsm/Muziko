@@ -438,6 +438,10 @@ internal fun PlayerActivity.buildMainLayout(): View {
             }
         })
     }
+    emptyHintIcon = ImageView(this).apply {
+        scaleType = ImageView.ScaleType.CENTER
+        visibility = View.GONE
+    }
     emptyHintTv = TextView(this).apply {
         textSize = 14f
         gravity = Gravity.CENTER
@@ -456,6 +460,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(dp(20), dp(44), dp(20), dp(44))
         visibility = View.GONE
+        addView(emptyHintIcon, LinearLayout.LayoutParams(dp(34), dp(34)).apply { bottomMargin = dp(10) })
         addView(emptyHintTv)
         addView(emptyActionBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
     }
@@ -745,6 +750,7 @@ internal fun PlayerActivity.applyTheme() {
     listCardWrap.setBackgroundColor(Color.TRANSPARENT)
     listScanBar.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, th.accent, Color.TRANSPARENT))
     trackListView.selector = focusableBg(Color.TRANSPARENT, dp(12), th.accent)
+    emptyHintIcon.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.ALERT, th.danger, dp(32)))
     emptyHintTv.setTextColor(th.text3)
     emptyActionBtn.setTextColor(th.accentFg)
     emptyActionBtn.background = focusableBg(th.accent, dp(18), th.text)

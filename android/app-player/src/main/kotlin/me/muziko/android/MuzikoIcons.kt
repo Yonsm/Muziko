@@ -12,7 +12,7 @@ object MuzikoIcons {
     enum class Kind {
         DISCOVER, LIBRARY, PODCAST, RADIO, MINE,
         PLAY, PAUSE, PREV, NEXT, HEART_OUTLINE, HEART_FILLED, FILTER, BRAND,
-        MENU, MORE, USER, PLAYLIST_PLAY, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, CHECK, INFO, BACK,
+        MENU, MORE, USER, PLAYLIST_PLAY, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, CHECK, INFO, ALERT, BACK,
         CLOSE, PLUS, QUEUE, MODE_LIST, MODE_SINGLE, MODE_SHUFFLE, MODE_ORDER, SPEED, SLEEP,
         PLAYLIST_ADD, DRAG_HANDLE, CLOCK, LYRICS, SEARCH, RETURN, COPY, EDIT, CHEVRON_RIGHT, EXT, QR
     }
@@ -130,6 +130,10 @@ object MuzikoIcons {
             Kind.INFO -> Glyph(
                 stroke = Path().apply { addCircle(12f, 12f, 9f, Path.Direction.CW); line(12f, 11f, 12f, 16f) },
                 fill = Path().apply { addCircle(12f, 8f, 1f, Path.Direction.CW) }
+            )
+            Kind.ALERT -> Glyph(
+                stroke = Path().apply { addCircle(12f, 12f, 9f, Path.Direction.CW); line(12f, 7.6f, 12f, 12.8f) },
+                fill = Path().apply { addCircle(12f, 16.1f, 1.05f, Path.Direction.CW) }
             )
             Kind.BACK -> stroke { poly(15f, 6f, 9f, 12f, 15f, 18f) }
             Kind.CHEVRON_RIGHT -> stroke { poly(9f, 6f, 15f, 12f, 9f, 18f) }

@@ -120,6 +120,7 @@ class PlayerActivity : Activity() {
     internal var selectedLocalDir = ""
     internal var localQueryText = ""
     internal var localScanning = false
+    internal var localError: String? = null
     internal var sweepBarActive = false
     internal var sweepPending: Runnable? = null
     internal var sweepShownAt = 0L
@@ -242,6 +243,7 @@ class PlayerActivity : Activity() {
     internal lateinit var listScanBar: View
     internal lateinit var trackListView: ListView
     internal lateinit var emptyHintBox: LinearLayout
+    internal lateinit var emptyHintIcon: ImageView
     internal lateinit var emptyHintTv: TextView
     internal lateinit var emptyActionBtn: TextView
     internal lateinit var loadMoreFooterWrap: FrameLayout
@@ -291,6 +293,7 @@ class PlayerActivity : Activity() {
     internal var activeLocalPlaylistId: String = ""
     internal val cloudPlaylists: HashMap<String, List<TrackItem>> = HashMap()
     internal val cloudPlLoading: HashSet<String> = HashSet()
+    internal val cloudPlErrors: HashMap<String, String> = HashMap()
     internal var libPushing = false
     internal var listCols = 1
 
@@ -1087,6 +1090,7 @@ class PlayerActivity : Activity() {
                         val b = boot.boards
                         val visible = if (req.source.isEmpty()) b else b.filter { it.source == req.source }
                         val target = visible.firstOrNull { it.id == req.targetId } ?: visible.firstOrNull() ?: b.firstOrNull()
+                        val firstErr = if (target != null && boot.firstBoardId == target.id && boot.tracks.isEmpty()) boot.firstError else ""
                         val res = when {
                             target == null -> BoardTracksPage(emptyList(), false)
                             boot.firstBoardId == target.id -> BoardTracksPage(boot.tracks, boot.hasMore)
@@ -1097,15 +1101,25 @@ class PlayerActivity : Activity() {
                             if (!isOnlineRequestActive(req)) return@post
                             boards = b
                             boardLoading = false
-                            boardError = null
                             if (target != null) activeBoardId = target.id
-                            if (!onlineSearchMode) {
-                                activeOnlineReq = req.copy(mode = "board", targetId = activeBoardId)
-                                onlineTracks = rawTracks.distinctBy { it.key }
-                                boardRawOffset = rawTracks.size
-                                boardHasMore = res.hasMore && boardRawOffset < 500
+                            if (firstErr.isNotEmpty()) {
+                                boardError = firstErr
+                                if (!onlineSearchMode) {
+                                    activeOnlineReq = req.copy(mode = "board", targetId = activeBoardId)
+                                    onlineTracks = emptyList()
+                                    boardRawOffset = 0
+                                    boardHasMore = false
+                                }
+                            } else {
+                                boardError = null
+                                if (!onlineSearchMode) {
+                                    activeOnlineReq = req.copy(mode = "board", targetId = activeBoardId)
+                                    onlineTracks = rawTracks.distinctBy { it.key }
+                                    boardRawOffset = rawTracks.size
+                                    boardHasMore = res.hasMore && boardRawOffset < 500
+                                }
+                                loadedTabs.add("online")
                             }
-                            loadedTabs.add("online")
                             if (activeTab == "online") renderActiveTab()
                         }
                     } catch (e: Throwable) {
@@ -1126,6 +1140,7 @@ class PlayerActivity : Activity() {
             "podcast" -> {
                 val req = beginPodcastRequest("init", "", podcastSourceMode, activePodcastBoardId)
                 podcastLoading = true
+                podcastError = null
                 if (activeTab == "podcast") renderActiveTab()
                 runIo {
                     try {
