@@ -316,9 +316,7 @@ internal fun PlayerActivity.loadMoreOnline() {
                 if (!isOnlineRequestActive(baseReq)) return@post
                 boardLoadingMore = false
                 syncLoadMoreFooter()
-                val msg = if (isSearch) tr("加载更多搜索结果失败：${e.message}", "Failed to load more: ${e.message}")
-                    else tr("加载更多榜单失败：${e.message}", "Failed to load more: ${e.message}")
-                toast(msg, isError = true)
+                toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("加载失败", "Load failed"), isError = true)
             }
         }
     }
@@ -327,7 +325,7 @@ internal fun PlayerActivity.loadMoreOnline() {
 
 private fun PlayerActivity.recordSearchHistory(query: String) {
     userStore.recordSearch(query).onFailure {
-        toast(tr("保存搜索历史失败：${it.message}", "Failed to save search history: ${it.message}"), isError = true)
+        toast(it.message?.takeIf { s -> s.isNotEmpty() } ?: tr("保存搜索历史失败", "Failed to save search history"), isError = true)
     }
 }
 
@@ -343,7 +341,7 @@ private fun PlayerActivity.clearActiveSearchHistory() {
         "podcast" -> userStore.clearPodcastHistory()
         "radio" -> userStore.clearRadioHistory()
         "online" -> userStore.clearSearchHistory().onFailure {
-            toast(tr("清空搜索历史失败：${it.message}", "Failed to clear search history: ${it.message}"), isError = true)
+            toast(it.message?.takeIf { s -> s.isNotEmpty() } ?: tr("清空搜索历史失败", "Failed to clear search history"), isError = true)
         }
     }
 }
@@ -385,7 +383,7 @@ internal fun PlayerActivity.togglePodcastSub(feed: PodcastFeed) {
         .onSuccess { nowSubscribed ->
             toast(if (nowSubscribed) tr("已订阅：${feed.name}", "Followed: ${feed.name}") else tr("已取消订阅：${feed.name}", "Unfollowed: ${feed.name}"))
         }
-        .onFailure { e -> toast(tr("保存订阅失败：${e.message}", "Failed to save subscription: ${e.message}"), isError = true) }
+        .onFailure { e -> toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("保存订阅失败", "Failed to save subscription"), isError = true) }
 }
 
 internal fun PlayerActivity.loadPodcastBoard(genreId: String) {
@@ -510,7 +508,7 @@ internal fun PlayerActivity.enterPlaylist(pl: TrackItem, openQueue: Boolean = tr
             main.post {
                 if (loadingPlaylistKey == pl.key) loadingPlaylistKey = null
                 trackAdapter.notifyDataSetChanged()
-                toast(tr("加载歌单失败：${e.message}", "Failed to load playlist: ${e.message}"), isError = true)
+                toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("加载歌单失败", "Failed to load playlist"), isError = true)
             }
         }
     }
@@ -533,7 +531,7 @@ private fun PlayerActivity.openOnlinePlaylistFromPaste(input: String) {
             }
         } catch (e: Throwable) {
             main.post {
-                toast(tr("解析歌单失败：${e.message}", "Failed to resolve playlist: ${e.message}"), isError = true)
+                toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("解析歌单失败", "Failed to resolve playlist"), isError = true)
             }
         }
     }
@@ -554,7 +552,7 @@ private fun PlayerActivity.importOnlinePlaylistAsLocal(pl: TrackItem) {
                 toast(tr("已导入「${created.name}」（${tracks.size} 首）", "Imported \"${created.name}\" (${tracks.size} tracks)"))
             }
         } catch (e: Throwable) {
-            main.post { toast(tr("导入歌单失败：${e.message}", "Import failed: ${e.message}"), isError = true) }
+            main.post { toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("导入歌单失败", "Import failed"), isError = true) }
         }
     }
 }
@@ -598,7 +596,7 @@ internal fun PlayerActivity.pushPlaylist(targetSource: String, name: String? = n
             main.post {
                 main.removeCallbacks(poll)
                 libPushing = false
-                toast(tr("${if (rawItems != null || fromId.isNotEmpty()) "推送歌单" else "推送曲库"}失败：${e.message}", "Push failed: ${e.message}"), isError = true, persist = true)
+                toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("推送失败", "Push failed"), isError = true, persist = true)
             }
         }
     }
@@ -640,7 +638,7 @@ internal fun PlayerActivity.showOnlinePlaylistContextMenu(anchor: View, pl: Trac
                 try {
                     val (_, tracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 500, offset = 0)
                     main.post { enqueueDownloads(tracks, dlDir) }
-                } catch (e: Throwable) { main.post { toast(tr("下载歌单失败：${e.message}", "Download failed: ${e.message}"), isError = true) } }
+                } catch (e: Throwable) { main.post { toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("下载歌单失败", "Download failed"), isError = true) } }
             }
         })
     }
@@ -700,7 +698,7 @@ internal fun PlayerActivity.toggleFavorite(track: TrackItem) {
                 val label = if (track.kind == "radio") tr("电台", " radio") else ""
                 toast(if (nowFav) tr("已收藏${label}：${track.title}", "Favorited${label}: ${track.title}") else tr("已取消收藏${label}：${track.title}", "Removed favorite${label}: ${track.title}"))
             }.onFailure { e ->
-                toast(tr("保存收藏失败：${e.message}", "Favorite failed: ${e.message}"), isError = true)
+                toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("保存收藏失败", "Favorite failed"), isError = true)
             }
         }
     }
@@ -791,7 +789,7 @@ private fun PlayerActivity.confirmDeleteLocalTrack(track: TrackItem) {
                 }
             } catch (e: Throwable) {
                 main.post {
-                    toast(tr("删除失败：${e.message}", "Delete failed: ${e.message}"), isError = true)
+                    toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("删除失败", "Delete failed"), isError = true)
                 }
             }
         }
@@ -1213,7 +1211,7 @@ internal fun PlayerActivity.showPodcastFeedContextMenu(anchor: View, feed: Podca
         runIo {
             runCatching { client.fetchPodcastEpisodes(feed) }
                 .onSuccess { eps -> main.post { enqueueDownloads(eps.map { it.copy(feedUrl = feed.url, feedName = feed.name.ifEmpty { it.artist }) }) } }
-                .onFailure { e -> main.post { toast(tr("下载频道失败：${e.message}", "Download failed: ${e.message}"), isError = true) } }
+                .onFailure { e -> main.post { toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("下载频道失败", "Download failed"), isError = true) } }
         }
     })
     entries.add(DropEntry(

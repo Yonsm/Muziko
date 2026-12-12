@@ -892,7 +892,7 @@ private fun PlayerActivity.showWebLoginDialog(meta: SourceMeta, name: String) {
                 main.post {
                     if (webViewRef == null) return@post
                     captured = false
-                    toast(tr("保存凭据失败：${e.message}", "Failed to save Cookie: ${e.message}"), isError = true)
+                    toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("保存凭据失败", "Failed to save Cookie"), isError = true)
                     pollTask?.let { pollHandler.postDelayed(it, 1500L) }
                 }
             }
@@ -1144,7 +1144,7 @@ private fun PlayerActivity.showVipEditorDialog(platform: String, name: String) {
             } catch (e: Throwable) {
                 main.post {
                     saveBtn?.isEnabled = true
-                    toast(tr("保存失败：${e.message}", "Save failed: ${e.message}"), isError = true)
+                    toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("保存失败", "Save failed"), isError = true)
                 }
             }
         }
@@ -1378,7 +1378,7 @@ private fun PlayerActivity.confirmAndClearPersonalData() = showConfirmDialog(
             res.onSuccess {
                 applyImportedState(keepTab = true)
                 toast(tr("已清空本机数据", "Local data cleared"))
-            }.onFailure { e -> toast(tr("清空失败：${e.message}", "Clear failed: ${e.message}"), isError = true) }
+            }.onFailure { e -> toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("清空失败", "Clear failed"), isError = true) }
         }
     }
 }

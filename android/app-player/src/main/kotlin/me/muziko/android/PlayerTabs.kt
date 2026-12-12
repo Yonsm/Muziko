@@ -491,7 +491,7 @@ internal fun PlayerActivity.rescanLocalLibrary(silent: Boolean = false) {
                 if (!isUiAlive()) return@post
                 localScanning = false
                 syncLocalScanBar(false)
-                toast(tr("重扫失败：${e.message}", "Rescan failed: ${e.message}"), isError = true)
+                toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("重扫失败", "Rescan failed"), isError = true)
                 renderLibraryTab()
             }
         }

@@ -19,7 +19,7 @@ private fun PlayerActivity.showCreateAndAddPlaylistDialog(track: TrackItem) {
             userStore.createPlaylist(name).onSuccess { pl ->
                 userStore.addToPlaylist(pl.id, track)
                 main.post { toast(tr("已加入歌单：${pl.name}", "Added to playlist: ${pl.name}")) }
-            }.onFailure { e -> main.post { toast(tr("创建歌单失败：${e.message}", "Failed to create playlist: ${e.message}"), isError = true) } }
+            }.onFailure { e -> main.post { toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("创建歌单失败", "Failed to create playlist"), isError = true) } }
         }
     }
 }
@@ -39,7 +39,7 @@ internal fun PlayerActivity.showPickOrCreatePlaylistDialog(track: TrackItem) {
                 val res = userStore.addToPlaylist(pl.id, track)
                 main.post {
                     res.onSuccess { toast(tr("已加入歌单：${pl.name}", "Added to playlist: ${pl.name}")) }
-                        .onFailure { e -> toast(tr("添加到歌单失败：${e.message}", "Failed to add: ${e.message}"), isError = true) }
+                        .onFailure { e -> toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("添加到歌单失败", "Failed to add"), isError = true) }
                 }
             }
         }
@@ -76,7 +76,7 @@ internal fun PlayerActivity.showCreatePlaylistDialog(initialTracks: List<TrackIt
                 } else {
                     toast(tr("已存为歌单「${pl.name}」（${initialTracks.size} 首）", "Saved \"${pl.name}\" (${initialTracks.size} tracks)"))
                 }
-            }.onFailure { e -> toast(tr("创建歌单失败：${e.message}", "Failed to create playlist: ${e.message}"), isError = true) }
+            }.onFailure { e -> toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("创建歌单失败", "Failed to create playlist"), isError = true) }
         }
     }
 }
@@ -92,7 +92,7 @@ internal fun PlayerActivity.showRenamePlaylistDialog(pl: PlaylistInfo) = showInp
     runIo {
         val res = userStore.renamePlaylist(pl.id, next)
         main.post {
-            res.onSuccess { toast(tr("已重命名为：$it", "Renamed to: $it")) }.onFailure { e -> toast(tr("重命名失败：${e.message}", "Rename failed: ${e.message}"), isError = true) }
+            res.onSuccess { toast(tr("已重命名为：$it", "Renamed to: $it")) }.onFailure { e -> toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("重命名失败", "Rename failed"), isError = true) }
         }
     }
 }
@@ -101,7 +101,7 @@ internal fun PlayerActivity.confirmDeletePlaylist(pl: PlaylistInfo) = showConfir
     runIo {
         val res = userStore.deletePlaylist(pl.id)
         main.post {
-            res.onSuccess { toast(tr("已删除歌单", "Playlist deleted")) }.onFailure { e -> toast(tr("删除歌单失败：${e.message}", "Delete failed: ${e.message}"), isError = true) }
+            res.onSuccess { toast(tr("已删除歌单", "Playlist deleted")) }.onFailure { e -> toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("删除歌单失败", "Delete failed"), isError = true) }
         }
     }
 }
