@@ -10,7 +10,6 @@ namespace Muziko {
         private PlaybackController controller;
         private MuzikoClient client;
         private ServiceSummary summary = new ServiceSummary ();
-        private int64 launched_unix;
 
         private Gtk.Box header_box;
         private Gtk.Label lbl_slogan;
@@ -49,7 +48,7 @@ namespace Muziko {
         private bool alive = true;
         private GenericArray<string> visible_tabs = new GenericArray<string> ();
 
-        public MainWindow (Gtk.Application app, PlaybackController ctrl, int64 launched_at) {
+        public MainWindow (Gtk.Application app, PlaybackController ctrl) {
             Object (
                 application: app,
                 title: "众乐乐",
@@ -58,7 +57,6 @@ namespace Muziko {
             );
             this.controller = ctrl;
             this.client = new MuzikoClient ();
-            this.launched_unix = launched_at;
             add_css_class ("muziko-window");
 
             var overlay = new Gtk.Overlay ();
@@ -582,7 +580,6 @@ namespace Muziko {
             if (tab_id == "online") discover_page.ensure_loaded ();
             else if (tab_id == "library") {
                 if (dl_running) library_page.refresh (true);
-                else if (library_page.loaded_sort != controller.user_store.sort) library_page.refresh (false);
             }
             else if (tab_id == "podcast") podcast_page.ensure_loaded ();
             else if (tab_id == "radio") radio_page.ensure_loaded ();
@@ -608,7 +605,9 @@ namespace Muziko {
                     radio_page.ensure_loaded (true);
                     break;
                 case "mine":
-                    mine_page.refresh ();
+                    var m = mine_page.current_mode ();
+                    if (m.has_prefix ("cloud:")) mine_page.invalidate_cloud_cache (m.substring (6), true);
+                    else mine_page.refresh ();
                     break;
             }
         }
@@ -679,8 +678,10 @@ namespace Muziko {
                     if (t.kind != "playlist" && t.kind != "podcast_feed" && t.kind != "radio") playable.add (t);
                 }
             }
+            bool is_cloud = active_tab == "mine" && m_mode.has_prefix ("cloud:");
             var cur_dir = library_page.current_dir; if (cur_dir.length == 0) cur_dir = "*";
             bool has_all_lib = active_tab == "library" && cur_dir == "*" && library_page.total_tracks > 0;
+            int shuf_count = active_tab == "podcast" ? podcast_page.feed_count : (active_tab == "radio" ? (int) radio_page.current_tracks ().length : 0);
             if (playable.length > 0 || has_all_lib) {
                 var bp = TrackRow.make_menu_btn ("播放全部", false, "mz-queue-symbolic");
                 bp.clicked.connect (() => {
@@ -696,6 +697,14 @@ namespace Muziko {
                     } else controller.play_list (playable, 0);
                 });
                 box.append (bp); has_top = true;
+            } else if (shuf_count > 1) {
+                var bs = TrackRow.make_menu_btn ("随机播放", false, "mz-shuffle-symbolic");
+                bs.clicked.connect (() => {
+                    pop.popdown ();
+                    if (active_tab == "podcast") podcast_page.play_random ();
+                    else { var rs = radio_page.current_tracks (); if (rs.length > 0) { var list = new GenericArray<TrackItem> (); list.add (rs[Random.int_range (0, (int) rs.length)]); controller.play_list (list, 0); } }
+                });
+                box.append (bs); has_top = true;
             }
             if (controller.library_enabled) {
                 if (active_tab == "online" && discover_page.has_downloadable ()) {
@@ -708,44 +717,35 @@ namespace Muziko {
                     box.append (bd); has_top = true;
                 }
             }
-            if (active_tab == "library") {
-                if (controller.library_enabled) {
-                    var bs = TrackRow.make_menu_btn ("重新扫描", false, "mz-repeat-symbolic");
-                    bs.clicked.connect (() => { pop.popdown (); library_page.trigger_rescan (); });
-                    box.append (bs); has_top = true;
-                }
-                if (!summary.is_remote () && summary.root_dir.length > 0) {
-                    var bo = TrackRow.make_menu_btn ("打开目录", false, "mz-ext-symbolic");
-                    bo.clicked.connect (() => {
-                        pop.popdown ();
-                        var cur = library_page.current_dir;
-                        var target = (cur.length == 0 || cur == ".") ? summary.root_dir : Path.build_filename (summary.root_dir, cur);
-                        try { AppInfo.launch_default_for_uri (File.new_for_path (target).get_uri (), null); } catch (Error e) {}
-                    });
-                    box.append (bo); has_top = true;
-                }
-            } else if (active_tab == "mine") {
-                if (m_mode == "localpls") {
-                    var bn = TrackRow.make_menu_btn ("新建歌单", false, "mz-playlist-add-symbolic");
-                    bn.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_local_playlists ()); });
-                    box.append (bn); has_top = true;
-                } else if (m_mode.has_prefix ("cloud:")) {
-                    var src = m_mode.substring (6);
-                    var br = TrackRow.make_menu_btn ("刷新歌单", false, "mz-repeat-symbolic");
-                    br.clicked.connect (() => { pop.popdown (); mine_page.invalidate_cloud_cache (src, true); });
-                    box.append (br); has_top = true;
-                }
+            if (active_tab != "mine" || is_cloud) {
+                var br = TrackRow.make_menu_btn ("刷新列表", false, "mz-repeat-symbolic");
+                br.clicked.connect (() => { pop.popdown (); refresh_current_tab (); });
+                box.append (br); has_top = true;
+            }
+            if (active_tab == "library" && !summary.is_remote () && summary.root_dir.length > 0) {
+                var bo = TrackRow.make_menu_btn ("打开目录", false, "mz-ext-symbolic");
+                bo.clicked.connect (() => {
+                    pop.popdown ();
+                    var cur = library_page.current_dir;
+                    var target = (cur.length == 0 || cur == ".") ? summary.root_dir : Path.build_filename (summary.root_dir, cur);
+                    try { AppInfo.launch_default_for_uri (File.new_for_path (target).get_uri (), null); } catch (Error e) {}
+                });
+                box.append (bo); has_top = true;
+            } else if (active_tab == "mine" && m_mode == "localpls") {
+                var bn = TrackRow.make_menu_btn ("新建歌单", false, "mz-playlist-add-symbolic");
+                bn.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_local_playlists ()); });
+                box.append (bn); has_top = true;
             }
             if (active_tab == "library" || active_tab == "mine") {
                 var s = controller.user_store.sort;
                 var bsort = TrackRow.make_menu_btn (UserStore.sort_label (s), false, "mz-order-symbolic");
                 bsort.clicked.connect (() => {
                     pop.popdown ();
-                    controller.user_store.sort = s == "" ? "title" : (s == "title" ? "title_desc" : (s == "title_desc" ? "artist" : (s == "artist" ? "artist_desc" : "")));
+                    controller.user_store.sort = UserStore.next_sort (s);
                     controller.active_playlist_key = "";
                     controller.user_store.save ();
-                    if (active_tab == "library") library_page.refresh (false);
-                    else mine_page.refresh ();
+                    library_page.apply_sort ();
+                    if (active_tab == "mine") mine_page.refresh ();
                 });
                 box.append (bsort); has_top = true;
             }
@@ -771,7 +771,7 @@ namespace Muziko {
                     has_top = true;
                 }
             }
-            if (has_top) box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+            box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
             var bset = TrackRow.make_menu_btn ("偏好设置", false, "emblem-system-symbolic");
             bset.clicked.connect (() => { pop.popdown (); open_about_dialog (); });
             box.append (bset);
@@ -977,15 +977,7 @@ namespace Muziko {
         }
 
         private void open_about_dialog () {
-            var dlg = new AboutDialog (
-                this,
-                controller,
-                summary,
-                library_page.total_tracks,
-                podcast_page.feed_count,
-                radio_page.radio_count,
-                launched_unix
-            );
+            var dlg = new AboutDialog (this, controller, summary);
             dlg.remote_changed.connect (() => bootstrap_service ());
             dlg.choose_directory_requested.connect (choose_library_directory);
             dlg.vip_requested.connect (open_member_dialog);
@@ -1083,6 +1075,8 @@ namespace Muziko {
                 } else if (imp_kind == "vip") {
                     if (vips != null) controller.vips = vips;
                     refresh_vip_count ();
+                    mine_page.invalidate_cloud_cache ();
+                    if (active_tab == "online") discover_page.refresh ();
                     show_toast ("已导入平台账号", false);
                 } else if (imp_kind == "sources") {
                     bootstrap_service ();

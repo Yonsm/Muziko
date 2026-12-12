@@ -272,9 +272,11 @@ namespace Muziko {
                     var actions = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
                     actions.valign = Gtk.Align.CENTER;
 
+                    var m = summary.find_source_meta (target_p);
+                    bool open_qr = !logged && m != null && m.supports_qr;
                     var btn_auth = new Gtk.Button.with_label (logged ? "更新" : "登录");
                     btn_auth.add_css_class ("mz-btn-soft"); btn_auth.add_css_class ("mz-btn-sm");
-                    btn_auth.clicked.connect (() => show_manual_view (target_p));
+                    btn_auth.clicked.connect (() => { if (open_qr) show_qr_view (target_p); else show_manual_view (target_p); });
                     actions.append (btn_auth);
 
                     if (logged) {
@@ -606,8 +608,15 @@ namespace Muziko {
             new Thread<void> ("muziko-tf-start", () => {
                 try {
                     var res = client.transfer_start (kind);
+                    if (!alive || gen != my_gen) {
+                        if (res.id.length > 0) client.transfer_stop (res.id);
+                        return;
+                    }
                     Idle.add (() => {
-                        if (!alive || gen != my_gen || !qr_box.visible) return Source.REMOVE;
+                        if (!alive || gen != my_gen || !qr_box.visible) {
+                            if (res.id.length > 0) new Thread<void> ("muziko-tf-stop", () => { client.transfer_stop (res.id); });
+                            return Source.REMOVE;
+                        }
                         session_id = res.id; local_url = res.local_url;
                         qr_card.visible = res.has_lan && res.qr_bytes.length > 0;
                         if (res.qr_bytes.length > 0) { try { qr_picture.set_paintable (Gdk.Texture.from_bytes (new Bytes (res.qr_bytes))); } catch (Error e) {} }

@@ -11,22 +11,18 @@ namespace Muziko {
         private PlaybackController controller;
         private MuzikoClient client = new MuzikoClient ();
         private ServiceSummary cur_summary;
-        private int64 launched_unix;
-        private Gtk.Label lbl_uptime;
-        private Gtk.Label lbl_counts;
+        private Gtk.Label info_sec_lbl;
+        private Gtk.Box info_card;
         private Gtk.Box dots_box;
         private Gtk.Box qual_bar;
         private Gtk.Box remote_slot;
         private bool is_closed = false;
+        private uint about_seq = 0;
 
         public AboutDialog (
             Gtk.Window parent,
             PlaybackController ctrl,
-            ServiceSummary summary,
-            int library_count,
-            int podcast_count,
-            int radio_count,
-            int64 launched_at_unix
+            ServiceSummary summary
         ) {
             Object (
                 transient_for: parent,
@@ -35,7 +31,6 @@ namespace Muziko {
             );
             clamp_dialog_size (this, parent, 540);
             this.controller = ctrl;
-            this.launched_unix = launched_at_unix;
             add_css_class ("muziko-window");
 
             var inner = new Gtk.Box (Gtk.Orientation.VERTICAL, 16);
@@ -113,27 +108,15 @@ namespace Muziko {
             render_remote_rows ();
             inner.append (settings_card);
 
-            var info_sec_lbl = new Gtk.Label ("应用信息");
+            info_sec_lbl = new Gtk.Label ("应用信息");
             info_sec_lbl.xalign = 0.0f;
             info_sec_lbl.add_css_class ("mz-muted");
+            info_sec_lbl.visible = false;
             inner.append (info_sec_lbl);
 
-            var info_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
+            info_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
             info_card.add_css_class ("mz-card");
-
-            var ver = summary.version.length > 0 ? summary.version : BuildInfo.version ();
-            var bt = (summary.build_time.length > 0 && summary.build_time != "dev") ? summary.build_time : BuildInfo.build_time ();
-            int loc = library_count > 0 ? library_count : summary.library_count;
-            int pod = int.max (podcast_count, summary.podcast_count);
-            int rad = int.max (radio_count, summary.radio_count);
-
-            add_kv (info_card, "程序版本", ver);
-            add_kv (info_card, "构建时间", bt);
-            add_link_kv (info_card, "产品主页", "https://muziko.me", "muziko.me ↗");
-            add_link_kv (info_card, "代码仓库", "https://github.com/Yonsm/Muziko", "github.com/Yonsm/Muziko ↗");
-            lbl_counts = add_kv (info_card, "曲库 / 播客 / 电台", @"$loc / $pod / $rad");
-            add_kv (info_card, "收藏 / 歌单 / 历史", @"$(ctrl.user_store.favorites.length) / $(ctrl.user_store.playlists.length) / $(ctrl.user_store.history.length)");
-            lbl_uptime = add_kv (info_card, "运行时长", format_uptime (current_uptime_sec ()));
+            info_card.visible = false;
             inner.append (info_card);
 
             var key_sec_lbl = new Gtk.Label ("快捷按键");
@@ -162,6 +145,7 @@ namespace Muziko {
                 is_closed = true;
                 return false;
             });
+            load_about ();
         }
 
         private void render_theme_dots () {
@@ -389,8 +373,7 @@ namespace Muziko {
                         dlg.close ();
                         if (is_closed) { remote_changed (); return Source.REMOVE; }
                         cur_summary = sum;
-                        lbl_counts.label = @"$(sum.library_count) / $(sum.podcast_count) / $(sum.radio_count)";
-                        lbl_uptime.label = format_uptime (current_uptime_sec ());
+                        load_about ();
                         render_remote_rows ();
                         controller.toast_requested (cur_summary.is_remote () ? @"已连接远程服务：$(cur_summary.remote_url)" : "已切回内置核心", false);
                         remote_changed ();
@@ -422,8 +405,50 @@ namespace Muziko {
             }
         }
 
-        private int64 current_uptime_sec () {
-            return cur_summary.is_remote () ? cur_summary.uptime_sec : (new DateTime.now_utc ().to_unix () - launched_unix);
+        private void render_about_rows (Json.Object? obj) {
+            TrackRow.clear_box (info_card);
+            if (obj != null && obj.has_member ("rows") && obj.get_member ("rows").get_node_type () == Json.NodeType.ARRAY) {
+                var rows = obj.get_array_member ("rows");
+                for (uint i = 0; i < rows.get_length (); i++) {
+                    if (rows.get_element (i).get_node_type () != Json.NodeType.ARRAY) continue;
+                    var r = rows.get_array_element (i);
+                    if (r.get_length () < 2) continue;
+                    string k = r.get_string_element (0) ?? "";
+                    string v = r.get_string_element (1) ?? "";
+                    string u = r.get_length () > 2 ? (r.get_string_element (2) ?? "") : "";
+                    if (k.length == 0) continue;
+                    if (u.length > 0) add_link_kv (info_card, k, u, @"$v ↗");
+                    else add_kv (info_card, k, v);
+                }
+            }
+            bool show = info_card.get_first_child () != null;
+            info_sec_lbl.visible = show;
+            info_card.visible = show;
+        }
+
+        private void load_about () {
+            uint seq = ++about_seq;
+            if (!cur_summary.is_remote ()) {
+                Json.Object? obj = null;
+                try {
+                    var args = new Json.Object ();
+                    args.set_string_member ("lang", "zh");
+                    obj = EmbeddedService.shared ().invoke ("about", args);
+                } catch (ServiceError e) {}
+                render_about_rows (obj);
+                return;
+            }
+            render_about_rows (null);
+            if (cur_summary.remote_error.length > 0) return;
+            new Thread<void> ("muziko-about", () => {
+                Json.Object? obj = null;
+                try {
+                    var args = new Json.Object ();
+                    args.set_string_member ("lang", "zh");
+                    obj = EmbeddedService.shared ().invoke ("about", args);
+                } catch (ServiceError e) {}
+                Idle.add (() => { if (!is_closed && seq == about_seq) render_about_rows (obj); return Source.REMOVE; });
+            });
         }
     }
 }
