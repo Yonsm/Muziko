@@ -1,4 +1,3 @@
-#if os(macOS) || os(iOS)
 import SwiftUI
 import MuzikoCore
 #if os(macOS)
@@ -1373,4 +1372,3 @@ private struct TabScrollPersistence18Modifier: ViewModifier {
             }
     }
 }
-#endif

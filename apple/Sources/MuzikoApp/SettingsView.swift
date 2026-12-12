@@ -249,7 +249,6 @@ public struct SettingsView: View {
                         }
                     }
                 }
-                #if os(macOS) || os(iOS)
                 if !state.features.isRemote, let onPickMusicFolder {
                     kvRow(tr("曲库目录", "Music Folder")) {
                         let curDir = state.config.localMusicDir.isEmpty ? EmbeddedCoreManager.defaultMusicDir() : state.config.localMusicDir
@@ -272,7 +271,6 @@ public struct SettingsView: View {
                         }
                     }
                 }
-                #endif
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -292,11 +290,7 @@ public struct SettingsView: View {
                         kvRow(row[0], first: idx == 0) {
                             Group {
                                 if row.count >= 3, let url = URL(string: row[2]) {
-                                    #if os(tvOS)
-                                    Text(row[1]).foregroundStyle(pal.accent)
-                                    #else
                                     Link("\(row[1]) ↗", destination: url).foregroundStyle(pal.accent)
-                                    #endif
                                 } else {
                                     Text(row[1]).foregroundStyle(pal.text)
                                 }
@@ -370,13 +364,6 @@ public struct SettingsView: View {
     @ViewBuilder
     private var remoteAddressLabel: some View {
         let addr = state.features.remoteURL
-        #if os(tvOS)
-        Text(addr.isEmpty ? tr("远程服务", "Remote") : addr)
-            .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-            .foregroundStyle(pal.accent)
-            .lineLimit(1)
-            .truncationMode(.middle)
-        #else
         if !addr.isEmpty {
             Button {
                 copyToClipboard(addr)
@@ -399,7 +386,6 @@ public struct SettingsView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
-        #endif
     }
 }
 
@@ -624,13 +610,9 @@ private struct SourcesManageSheet: View {
             if let errText { Text(errText).font(.system(size: 12)).foregroundStyle(pal.danger) }
             Group {
                 if editMode {
-                    #if os(tvOS)
-                    TextField("{}", text: $jsonText).textFieldStyle(.plain)
-                    #else
                     TextEditor(text: $jsonText).font(.system(size: 12, design: .monospaced)).foregroundStyle(pal.text)
                         .scrollContentBackground(.hidden).padding(6)
                         .background(pal.bg, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(pal.line, lineWidth: 1))
-                    #endif
                 } else {
                     ScrollView {
                         if !visible.isEmpty {
@@ -640,11 +622,7 @@ private struct SourcesManageSheet: View {
                                     HStack(spacing: 10) {
                                         Text(rows[idx].label).font(.system(size: 13)).foregroundStyle(pal.text).lineLimit(1)
                                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture { rows[idx].on.toggle() }
-                                        #if os(tvOS)
-                                        Toggle(rows[idx].label, isOn: $rows[idx].on)
-                                        #else
                                         Toggle("", isOn: $rows[idx].on).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                                        #endif
                                     }.padding(.vertical, 7)
                                 }
                             }
@@ -656,11 +634,9 @@ private struct SourcesManageSheet: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             HStack(spacing: 8) {
-                #if !os(tvOS)
                 MuzikoBtn(tr("复制天书", "Copy Tianshu"), pal: pal, variant: .secondary, size: .sm) {
                     copyToClipboard(tianshu.isEmpty ? "{}" : tianshu); state.showToast(tr("已复制", "Copied"))
                 }
-                #endif
                 Spacer()
                 MuzikoBtn(editMode ? tr("开关", "Switches") : tr("编辑", "Edit"), pal: pal, variant: .secondary, size: .sm) { editMode.toggle() }
                 MuzikoBtn(tr("保存", "Save"), pal: pal, variant: .primary, size: .sm, loading: isSaving, action: save)
@@ -711,11 +687,7 @@ struct DataTransferSheet: View {
         self.kind = kind
         self.onImported = onImported
         self.onClose = onClose
-        #if os(tvOS)
-        _tab = State(initialValue: .qr)
-        #else
         _tab = State(initialValue: initialTab)
-        #endif
     }
 
     private var pal: WebPalette { state.palette(for: colorScheme) }
@@ -811,18 +783,10 @@ struct DataTransferSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             MuzikoModalHeader(pal: pal, onClose: onClose) {
-                #if os(tvOS)
-                Text(tr("数据迁移", "Data Transfer"))
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(pal.text)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-                #else
                 MuzikoSegmentBar(items: [
                     (tr("扫码", "Scan"), tab == .qr, { switchTab(.qr) }),
                     (tr("天书", "Tianshu"), tab == .text, { switchTab(.text) })
                 ], pal: pal)
-                #endif
             }
             .padding(.horizontal, 22)
             .padding(.top, 18)
@@ -868,16 +832,6 @@ struct DataTransferSheet: View {
                     .foregroundStyle(pal.danger)
             }
 
-            #if os(tvOS)
-            TextField(tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import"), text: $inputText, axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(4...7)
-                .font(.system(size: 13, design: .monospaced))
-                .foregroundStyle(pal.text)
-                .padding(12)
-                .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
-            #else
             ZStack(alignment: .topLeading) {
                 if inputText.isEmpty {
                     Text(tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import"))
@@ -897,10 +851,8 @@ struct DataTransferSheet: View {
             .frame(minHeight: 120, maxHeight: .infinity)
             .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
-            #endif
 
             HStack(spacing: 8) {
-                #if !os(tvOS)
                 MuzikoBtn(tr("复制天书", "Copy Tianshu"), pal: pal, variant: .secondary, size: .md, loading: isCopying) {
                     guard !isCopying else { return }
                     isCopying = true
@@ -920,7 +872,6 @@ struct DataTransferSheet: View {
                         }
                     }
                 }
-                #endif
                 Spacer(minLength: 4)
                 MuzikoBtn(tr("导入", "Import"), pal: pal, variant: .primary, size: .md, loading: isImporting) {
                     let raw = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -965,10 +916,6 @@ struct DataTransferSheet: View {
                     MuzikoBtn(tr("打开迁移页", "Open Transfer Page"), pal: pal, variant: .secondary, size: .md, icon: "safari") {
                         NSWorkspace.shared.open(url)
                     }
-                }
-                #elseif os(tvOS)
-                MuzikoBtn(tr("刷新", "Refresh"), pal: pal, variant: .secondary, size: .md) {
-                    startQR()
                 }
                 #endif
             }

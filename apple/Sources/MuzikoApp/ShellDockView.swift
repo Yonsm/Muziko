@@ -1,4 +1,3 @@
-#if os(macOS) || os(iOS)
 import SwiftUI
 import MuzikoCore
 #if os(macOS)
@@ -669,4 +668,3 @@ struct DockGlassSurfaceModifier: ViewModifier {
         #endif
     }
 }
-#endif

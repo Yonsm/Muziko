@@ -1,4 +1,3 @@
-#if os(macOS) || os(iOS)
 import SwiftUI
 import MuzikoCore
 import UniformTypeIdentifiers
@@ -1128,4 +1127,3 @@ struct MainShellView: View {
     }
     #endif
 }
-#endif

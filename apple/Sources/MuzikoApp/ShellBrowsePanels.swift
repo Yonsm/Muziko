@@ -12,7 +12,6 @@ func copyToClipboard(_ text: String) {
     #endif
 }
 
-#if os(macOS) || os(iOS)
 import SwiftUI
 import MuzikoCore
 
@@ -789,4 +788,3 @@ extension MainShellView {
         }
     }
 }
-#endif
