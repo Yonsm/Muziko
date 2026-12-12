@@ -9,14 +9,15 @@ namespace Muziko {
 
         private PlaybackController controller;
         private MuzikoClient client;
-        private Gtk.DropDown dir_dropdown;
+        private ChipsBar dir_chips;
         private Gtk.SearchEntry filter_entry;
         private Gtk.Label lbl_meta;
         private Gtk.Box list_box;
         private Gtk.Grid? tracks_grid = null;
         private Gtk.Button btn_load_more;
 
-        private GenericArray<string> dir_values = new GenericArray<string> ();
+        private GenericArray<string> all_dirs = new GenericArray<string> ();
+        private HashTable<string, int> dir_counts = new HashTable<string, int> (str_hash, str_equal);
         private GenericArray<TrackItem> tracks = new GenericArray<TrackItem> ();
         private string active_dir = "";
         private string active_query = "";
@@ -24,14 +25,14 @@ namespace Muziko {
         private int col_count = 1;
         private uint req_seq = 0;
         private uint scan_poll_id = 0;
-        private bool updating_dropdown = false;
 
-        public int total_tracks { get { return total_count; } }
+        public int total_tracks { get { int all_n = dir_counts.lookup (""); return all_n > 0 ? all_n : total_count; } }
+        public string current_dir { get { return active_dir; } }
 
-        public signal void library_count_changed (int count);
         public signal void choose_directory_requested ();
         public signal void sources_reloaded (ServiceSummary summary);
         public signal void loading_changed (bool loading);
+        public signal void dir_context_requested (string dir, Gtk.Widget anchor, double x, double y);
         private bool remote_mode = false;
         private bool is_scanning = false;
         private bool alive = true;
@@ -53,20 +54,6 @@ namespace Muziko {
             var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             bar.add_css_class ("mz-search-bar");
 
-            dir_values.add ("");
-            dir_dropdown = new Gtk.DropDown.from_strings ({ "全部" });
-            dir_dropdown.visible = ConfigStore.has_local_dirs ();
-            dir_dropdown.sensitive = false;
-            dir_dropdown.notify["selected"].connect (() => {
-                if (updating_dropdown) return;
-                uint idx = dir_dropdown.selected;
-                if (idx < dir_values.length) {
-                    active_dir = dir_values[(int) idx];
-                    refresh (false);
-                }
-            });
-            bar.append (dir_dropdown);
-
             filter_entry = new Gtk.SearchEntry ();
             filter_entry.placeholder_text = "歌曲、歌手或音源";
             filter_entry.hexpand = true;
@@ -87,6 +74,13 @@ namespace Muziko {
             lbl_meta.add_css_class ("mz-muted");
             bar.append (lbl_meta);
             append (bar);
+
+            dir_chips = new ChipsBar (true);
+            dir_chips.visible = false;
+            dir_chips.item_selected.connect ((id) => {
+                if (id != active_dir) { active_dir = id; render_dir_chips (); refresh (false); }
+            });
+            append (dir_chips);
 
             var card = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
             card.vexpand = true;
@@ -181,7 +175,6 @@ namespace Muziko {
                         if (include_dirs) rebuild_dir_dropdown (page);
                         update_load_more ();
                         render_tracks ();
-                        library_count_changed (total_count);
 
                         if (page.scanning) {
                             scan_poll_id = Timeout.add (800, () => {
@@ -257,32 +250,29 @@ namespace Muziko {
         }
 
         private void rebuild_dir_dropdown (LocalLibraryPage page) {
-            updating_dropdown = true;
-            dir_values = new GenericArray<string> ();
-            var labels = new GenericArray<string> ();
-
-            dir_values.add ("");
-            labels.add (@"全部 ($(page.total))");
-            uint selected_idx = 0;
-
-            for (int i = 0; i < page.dirs.length; i++) {
-                var d = page.dirs[i];
-                dir_values.add (d);
-                int cnt = page.dir_counts.lookup (d);
-                labels.add (cnt > 0 ? @"$d ($cnt)" : d);
-                if (d == active_dir) selected_idx = (uint) (i + 1);
-            }
-
+            all_dirs = page.dirs;
+            dir_counts = page.dir_counts;
             bool has_dirs = page.dirs.length > 0;
-            dir_dropdown.visible = has_dirs;
-            dir_dropdown.sensitive = has_dirs;
             if (!page.scanning || has_dirs) ConfigStore.set_has_local_dirs (has_dirs);
-            string[] arr = new string[labels.length];
-            for (int i = 0; i < labels.length; i++) arr[i] = labels[i];
-            dir_dropdown.model = new Gtk.StringList (arr);
-            dir_dropdown.selected = selected_idx;
-            updating_dropdown = false;
+            render_dir_chips ();
         }
+
+        private void render_dir_chips () {
+            if (all_dirs.length == 0) { dir_chips.visible = false; return; }
+            int all_n = total_tracks;
+            var items = new GenericArray<ChipItem> ();
+            items.add (new ChipItem ("", @"全部 ($all_n)", active_dir == ""));
+            for (int i = 0; i < all_dirs.length; i++) {
+                var d = all_dirs[i];
+                var name = d == "." ? "曲库" : d;
+                int cnt = dir_counts.lookup (d);
+                items.add (new ChipItem (d, cnt > 0 ? @"$name ($cnt)" : name, active_dir == d));
+            }
+            dir_chips.set_items (items);
+            dir_chips.visible = true;
+        }
+
+
 
         private void update_load_more () {
             int rem = total_count - local_offset;
@@ -300,8 +290,12 @@ namespace Muziko {
             if (tracks_grid == null) return;
             var cur = controller.current_track ();
             var cur_key = cur != null ? cur.canonical_key () : "";
+            var playable = new GenericArray<TrackItem> ();
+            for (int k = 0; k < tracks.length; k++) if (tracks[k].kind != "playlist") playable.add (tracks[k]);
+            int grid_pos = rendered_rows.length;
             for (int i = start_idx; i < tracks.length; i++) {
                 var item = tracks[i];
+                if (item.kind == "playlist") continue;
                 var row = new TrackRow (
                     item,
                     cur_key.length > 0 && cur_key == item.canonical_key (),
@@ -310,19 +304,40 @@ namespace Muziko {
                     controller,
                     false,
                     false,
-                    i + 1
+                    grid_pos + 1
                 );
-                int row_idx = i;
-                row.play_requested.connect (() => controller.play_list (tracks, row_idx));
+                int row_idx = grid_pos;
+                row.play_requested.connect (() => controller.play_list (playable, row_idx));
                 rendered_rows.add (row);
-                tracks_grid.attach (row, i % col_count, i / col_count, 1, 1);
+                tracks_grid.attach (row, grid_pos % col_count, grid_pos / col_count, 1, 1);
+                grid_pos++;
             }
         }
 
         private void render_tracks () {
-            clear_box (list_box);
+            TrackRow.clear_box (list_box);
             tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
+            var sub_items = new GenericArray<TrackItem> ();
+            for (int i = 0; i < tracks.length; i++) if (tracks[i].kind == "playlist") sub_items.add (tracks[i]);
+            if (sub_items.length > 0) {
+                var sgrid = new Gtk.Grid ();
+                sgrid.column_homogeneous = true; sgrid.column_spacing = 14; sgrid.row_spacing = 4;
+                for (int i = 0; i < sub_items.length; i++) {
+                    var sd = sub_items[i];
+                    var sd_dir = sd.rid;
+                    var row = TrackRow.make_collection_row (
+                        "", "library", sd.title, sd.artist.length > 0 ? sd.artist : "目录",
+                        () => controller.open_playlist_async ("_libdir", sd_dir, false, 500),
+                        () => controller.open_playlist_async ("_libdir", sd_dir, true, 500),
+                        (anchor, x, y) => dir_context_requested (sd_dir, anchor, x, y),
+                        false, "",
+                        controller.active_playlist_key == ("_libdir:" + sd_dir) && controller.user_store.queue.length > 0
+                    );
+                    sgrid.attach (row, i % col_count, i / col_count, 1, 1);
+                }
+                list_box.append (sgrid);
+            }
             if (tracks.length == 0) {
                 if (is_scanning) {
                     show_empty ("正在扫描曲库...");
@@ -352,7 +367,7 @@ namespace Muziko {
         }
 
         private void show_empty (string msg) {
-            clear_box (list_box);
+            TrackRow.clear_box (list_box);
             tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
             var lbl = new Gtk.Label (msg);
@@ -370,15 +385,6 @@ namespace Muziko {
             filter_entry.text = "";
             refresh (true);
             return true;
-        }
-
-        private static void clear_box (Gtk.Box box) {
-            Gtk.Widget? child = box.get_first_child ();
-            while (child != null) {
-                var next = child.get_next_sibling ();
-                box.remove (child);
-                child = next;
-            }
         }
     }
 }

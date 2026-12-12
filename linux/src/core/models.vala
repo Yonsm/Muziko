@@ -117,7 +117,7 @@ namespace Muziko {
         }
 
         public bool is_downloadable () {
-            return kind == "online" && source.length > 0 && rid.length > 0;
+            return (kind == "online" && source.length > 0 && rid.length > 0) || (kind == "podcast" && (direct_url.length > 0 || url.length > 0));
         }
 
         public bool supports_lyrics () {
@@ -338,6 +338,8 @@ namespace Muziko {
         public string id { get; set; default = ""; }
         public string name { get; set; default = ""; }
         public string source { get; set; default = ""; }
+        public string kind { get; set; default = ""; }
+        public bool is_playlists () { return kind == "playlists"; }
     }
 
     public class PodcastFeed : Object {
@@ -405,6 +407,10 @@ namespace Muziko {
         public string login_url { get; set; default = ""; }
         public bool supports_qr { get; set; default = false; }
         public string manual_hint { get; set; default = ""; }
+        public bool has_playlists { get; set; default = false; }
+        public bool has_user_playlists { get; set; default = false; }
+        public bool can_export_playlist { get; set; default = false; }
+        public string playlist_name { get; set; default = ""; }
 
         public bool supports_vip () {
             return kind.length == 0 && login_mode.length > 0 && login_mode != "none";

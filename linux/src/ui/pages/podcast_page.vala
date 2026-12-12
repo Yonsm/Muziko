@@ -25,6 +25,7 @@ namespace Muziko {
         private GenericArray<PodcastBoard> boards = new GenericArray<PodcastBoard> ();
         private GenericArray<PodcastFeed> feeds = new GenericArray<PodcastFeed> ();
         private string active_genre = "";
+        private string loading_feed_url = "";
         private bool loaded = false;
         private uint req_seq = 0;
         private int col_count = 1;
@@ -40,8 +41,11 @@ namespace Muziko {
 
         public void cancel_loading () {
             req_seq++;
+            bool was_feed = loading_feed_url.length > 0;
+            loading_feed_url = "";
             loading_changed (false);
             if (feeds.length == 0) show_empty ("已取消加载");
+            else if (was_feed) render_feeds ();
         }
 
         public override void dispose () {
@@ -59,7 +63,7 @@ namespace Muziko {
             this.client = new MuzikoClient ();
 
             // 目录层工具栏
-            browse_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
+            browse_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
             var top_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             top_row.add_css_class ("mz-search-bar");
 
@@ -93,7 +97,7 @@ namespace Muziko {
             top_row.append (src_box);
 
             search_entry = new Gtk.SearchEntry ();
-            search_entry.placeholder_text = "播客或网址";
+            search_entry.placeholder_text = "播客或链接";
             search_entry.hexpand = true;
             search_entry.add_css_class ("mz-search-entry");
             search_entry.activate.connect (discover_podcasts);
@@ -209,8 +213,7 @@ namespace Muziko {
             for (uint i = 0; i < regions.length; i++) {
                 string cid = regions[i];
                 string cname = region_display_name (cid, false);
-                var b = new Gtk.Button.with_label (cname);
-                b.add_css_class ("flat");
+                var b = TrackRow.make_menu_btn (cname, false, null, cid);
                 if (cid == controller.user_store.podcast_country) b.add_css_class ("accent");
                 b.clicked.connect (() => {
                     region_pop.popdown ();
@@ -407,7 +410,7 @@ namespace Muziko {
         }
 
         private void render_feeds () {
-            clear_box (list_box);
+            TrackRow.clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
             list_actions_changed (feeds.length > 0);
             if (feeds.length == 0) {
@@ -418,69 +421,44 @@ namespace Muziko {
             grid.column_homogeneous = true;
             grid.column_spacing = 14;
             grid.row_spacing = 4;
+            var cur_tr = controller.current_track ();
             for (int i = 0; i < feeds.length; i++) {
                 var f = feeds[i];
-                var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
-                row.add_css_class ("mz-row");
-                row.hexpand = true;
-
-                row.append (new CoverImage (f.pic, 46, false, "podcast"));
-
-                var info = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
-                info.hexpand = true;
-                info.valign = Gtk.Align.CENTER;
-                var title_lbl = new Gtk.Label (f.name);
-                title_lbl.xalign = 0.0f;
-                title_lbl.ellipsize = Pango.EllipsizeMode.END;
-                title_lbl.add_css_class ("mz-row-title");
-                var sub_lbl = new Gtk.Label (f.category.length > 0 ? f.category : "播客频道");
-                sub_lbl.xalign = 0.0f;
-                sub_lbl.ellipsize = Pango.EllipsizeMode.END;
-                sub_lbl.add_css_class ("mz-row-sub");
-                info.append (title_lbl);
-                info.append (sub_lbl);
-                var click = new Gtk.GestureClick ();
-                click.button = Gdk.BUTTON_PRIMARY;
-                var feed_open = f;
-                click.released.connect (() => open_feed (feed_open, true));
-                info.add_controller (click);
-                row.append (info);
-
-                var play_btn = new Gtk.Button.from_icon_name ("mz-play-symbolic");
-                play_btn.add_css_class ("mz-icon-btn");
-                play_btn.valign = Gtk.Align.CENTER;
-                play_btn.tooltip_text = "播放播客";
-                var feed_play = f;
-                play_btn.clicked.connect (() => open_feed (feed_play, false));
-                row.append (play_btn);
-
-                var feed_menu = f;
-                var rclick = new Gtk.GestureClick ();
-                rclick.button = Gdk.BUTTON_SECONDARY;
-                rclick.pressed.connect ((n_press, x, y) => {
-                    var pop = new Gtk.Popover ();
-                    pop.has_arrow = false;
-                    pop.set_parent (row);
-                    pop.pointing_to = { (int) x, (int) y, 1, 1 };
-                    pop.closed.connect (() => pop.unparent ());
-                    var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
-                    box.margin_top = 6; box.margin_bottom = 6; box.margin_start = 6; box.margin_end = 6;
-                    var b_play = TrackRow.make_menu_btn ("立即播放");
-                    b_play.clicked.connect (() => { pop.popdown (); open_feed (feed_menu, false); });
-                    bool subbed = controller.user_store.is_podcast_subscribed (feed_menu.url);
-                    var b_sub = TrackRow.make_menu_btn (subbed ? "取消订阅" : "订阅频道");
-                    b_sub.clicked.connect (() => {
-                        pop.popdown ();
-                        bool added = controller.user_store.toggle_podcast_sub (feed_menu);
-                        controller.toast_requested (added ? @"已订阅：$(feed_menu.name)" : @"已取消订阅：$(feed_menu.name)", false);
-                        controller.personal_updated ();
-                    });
-                    box.append (b_play); box.append (b_sub);
-                    pop.child = box;
-                    pop.popup ();
-                });
-                row.add_controller (rclick);
-
+                var row = TrackRow.make_collection_row (
+                    f.pic, "podcast", f.name, f.category.length > 0 ? f.category : "播客频道",
+                    () => open_feed (f, false),
+                    () => open_feed (f, true),
+                    (anchor, x, y) => {
+                        Gtk.Box box;
+                        var pop = TrackRow.make_popover (anchor, out box, x, y);
+                        var b_play = TrackRow.make_menu_btn ("立即播放", false, "mz-play-symbolic");
+                        b_play.clicked.connect (() => { pop.popdown (); open_feed (f, false); });
+                        box.append (b_play);
+                        if (controller.library_enabled) {
+                            var b_dl = TrackRow.make_menu_btn ("下载频道", false, "mz-download-symbolic");
+                            b_dl.clicked.connect (() => { pop.popdown (); new Thread<void> ("muziko-pod-dl", () => { try { var list = client.fetch_podcast_episodes (f); Idle.add (() => { if (alive) controller.download_tracks_requested (list, "播客/" + f.name); return Source.REMOVE; }); } catch (ServiceError e) { var err = e.message; Idle.add (() => { if (alive) controller.toast_requested (@"下载频道失败：$err", true); return Source.REMOVE; }); } }); });
+                            box.append (b_dl);
+                        }
+                        bool subbed = controller.user_store.is_podcast_subscribed (f.url);
+                        var b_sub = TrackRow.make_menu_btn (subbed ? "取消订阅" : "订阅频道", false, subbed ? "mz-heart-fill-symbolic" : "mz-heart-symbolic");
+                        b_sub.clicked.connect (() => {
+                            pop.popdown ();
+                            bool added = controller.user_store.toggle_podcast_sub (f);
+                            controller.toast_requested (added ? @"已订阅：$(f.name)" : @"已取消订阅：$(f.name)", false);
+                            controller.personal_updated ();
+                        });
+                        box.append (b_sub);
+                        if (f.url.length > 0) {
+                            var b_copy = TrackRow.make_menu_btn ("复制链接", false, "mz-ext-symbolic");
+                            b_copy.clicked.connect (() => { pop.popdown (); get_clipboard ().set_text (f.url); controller.toast_requested ("已复制", false); });
+                            box.append (b_copy);
+                        }
+                        pop.popup ();
+                    },
+                    f.url.length > 0 && loading_feed_url == f.url,
+                    "",
+                    cur_tr != null && cur_tr.kind == "podcast" && f.url.length > 0 && cur_tr.feed_url == f.url
+                );
                 grid.attach (row, i % col_count, i / col_count, 1, 1);
             }
             list_box.append (grid);
@@ -508,6 +486,8 @@ namespace Muziko {
         private void load_feed (PodcastFeed feed, bool open_queue = true) {
             req_seq++;
             uint seq = req_seq;
+            loading_feed_url = feed.url;
+            render_feeds ();
             loading_changed (true);
 
             new Thread<void> ("muziko-pod-ep", () => {
@@ -515,6 +495,7 @@ namespace Muziko {
                     var list = client.fetch_podcast_episodes (feed);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_feed_url = "";
                         loading_changed (false);
                         if (list.length == 0) {
                             for (uint i = 0; i < feeds.length; i++) if (feeds[i].url == feed.url) { feeds.remove_index (i); break; }
@@ -522,6 +503,7 @@ namespace Muziko {
                             render_feeds ();
                             return Source.REMOVE;
                         }
+                        render_feeds ();
                         controller.play_list (list, pick_resume_index (list));
                         if (open_queue) open_queue_requested ();
                         return Source.REMOVE;
@@ -530,41 +512,18 @@ namespace Muziko {
                     var err = e.message;
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
+                        loading_feed_url = "";
                         loading_changed (false);
+                        render_feeds ();
                         controller.toast_requested (@"节目加载失败：$err", true);
                         return Source.REMOVE;
                     });
                 }
             });
         }
-            var cur_key = cur != null ? cur.canonical_key () : "";
-            for (int i = 0; i < list.length; i++) {
-                var ep = list[i];
-                var prog = controller.user_store.progress.lookup (ep.canonical_key ());
-                bool finished = prog != null && prog.played;
-                string badge = finished ? "已听" : ((prog != null && prog.position > 5.0)
-                    ? @"续播 $(format_time (prog.position))"
-                    : "播客");
-                var row = new TrackRow (
-                    ep,
-                    cur_key.length > 0 && cur_key == ep.canonical_key (),
-                    controller.is_track_favorite (ep),
-                    badge,
-                    controller,
-                    false,
-                    false,
-                    i + 1
-                );
-                int row_idx = i;
-                row.play_requested.connect (() => controller.play_list (list, row_idx));
-                rendered_rows.add (row);
-                grid.attach (row, i % col_count, i / col_count, 1, 1);
-            }
-            list_box.append (grid);
-        }
 
         private void show_empty (string msg) {
-            clear_box (list_box);
+            TrackRow.clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
             var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) { halign = Gtk.Align.CENTER, margin_top = 48, margin_bottom = 48 };
             var lbl = new Gtk.Label (msg); lbl.add_css_class ("mz-muted"); wrap.append (lbl);
@@ -578,15 +537,6 @@ namespace Muziko {
             search_entry.text = "";
             ensure_loaded (true);
             return true;
-        }
-
-        private static void clear_box (Gtk.Box box) {
-            Gtk.Widget? child = box.get_first_child ();
-            while (child != null) {
-                var next = child.get_next_sibling ();
-                box.remove (child);
-                child = next;
-            }
         }
     }
 }

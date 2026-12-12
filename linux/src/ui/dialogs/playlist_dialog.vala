@@ -1,52 +1,62 @@
 namespace Muziko {
 
+    public delegate void PlaylistCreatedCallback (string playlist_id);
+    public delegate void DialogConfirmCallback ();
+    public delegate bool DialogPromptCallback (string text);
+
     /**
-     * 歌单管理弹窗：支持「新建歌单」「加入歌单」「删除歌单」。
+     * 歌单管理与通用确认/输入弹窗（统一窗口样式，消除重复骨架代码）。
      */
     public class PlaylistDialog : Gtk.Window {
-        public signal void playlist_created (string playlist_id);
-
-        public static void show_create (Gtk.Window parent, PlaybackController ctrl, owned PlaylistCreatedCallback? on_created = null) {
-            var dlg = new Gtk.Window ();
-            dlg.transient_for = parent;
-            dlg.modal = true;
-            dlg.title = "新建歌单";
+        public static void show_confirm (Gtk.Window parent, string title, string message, string ok_label, owned DialogConfirmCallback on_confirm, bool danger = false) {
+            var dlg = new Gtk.Window () { transient_for = parent, modal = true, title = title };
             clamp_dialog_size (dlg, parent, 380);
             dlg.add_css_class ("muziko-window");
 
-            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
-            box.margin_top = 20;
-            box.margin_bottom = 20;
-            box.margin_start = 22;
-            box.margin_end = 22;
+            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14) { margin_top = 20, margin_bottom = 20, margin_start = 22, margin_end = 22 };
+            box.append (new Gtk.Label (message) { wrap = true, xalign = 0.0f });
 
-            var lbl = new Gtk.Label ("新建歌单");
-            lbl.xalign = 0.0f;
-            lbl.add_css_class ("mz-brand-title");
-            box.append (lbl);
-
-            var entry = new Gtk.Entry ();
-            entry.placeholder_text = "歌单名称";
-            box.append (entry);
-
-            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            btns.halign = Gtk.Align.END;
+            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { halign = Gtk.Align.END };
             var btn_cancel = new Gtk.Button.with_label ("取消");
             btn_cancel.add_css_class ("mz-btn-soft");
             btn_cancel.clicked.connect (() => dlg.close ());
 
-            var btn_ok = new Gtk.Button.with_label ("创建");
+            var btn_ok = new Gtk.Button.with_label (ok_label);
+            btn_ok.add_css_class (danger ? "mz-btn-soft" : "mz-btn-primary");
+            if (danger) btn_ok.add_css_class ("mz-btn-danger");
+            btn_ok.clicked.connect (() => { dlg.close (); on_confirm (); });
+
+            btns.append (btn_cancel);
+            btns.append (btn_ok);
+            box.append (btns);
+            dlg.child = box;
+            dlg.present ();
+        }
+
+        public static void show_prompt (Gtk.Window parent, string title, string placeholder, string initial, string ok_label, owned DialogPromptCallback on_submit) {
+            var dlg = new Gtk.Window () { transient_for = parent, modal = true, title = title };
+            clamp_dialog_size (dlg, parent, 380);
+            dlg.add_css_class ("muziko-window");
+
+            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 20, margin_bottom = 20, margin_start = 22, margin_end = 22 };
+            var lbl = new Gtk.Label (title) { xalign = 0.0f };
+            lbl.add_css_class ("mz-brand-title");
+            box.append (lbl);
+
+            var entry = new Gtk.Entry () { placeholder_text = placeholder };
+            if (initial.length > 0) entry.text = initial;
+            box.append (entry);
+
+            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { halign = Gtk.Align.END };
+            var btn_cancel = new Gtk.Button.with_label ("取消");
+            btn_cancel.add_css_class ("mz-btn-soft");
+            btn_cancel.clicked.connect (() => dlg.close ());
+
+            var btn_ok = new Gtk.Button.with_label (ok_label);
             btn_ok.add_css_class ("mz-btn-primary");
-            btn_ok.sensitive = false;
+            btn_ok.sensitive = entry.text.length > 0;
             entry.changed.connect (() => { btn_ok.sensitive = entry.text.length > 0; });
-            btn_ok.clicked.connect (() => {
-                var pl = ctrl.user_store.create_playlist (entry.text);
-                if (pl == null) return;
-                ctrl.personal_updated ();
-                ctrl.toast_requested (@"已创建歌单：$(pl.name)", false);
-                if (on_created != null) on_created (pl.id);
-                dlg.close ();
-            });
+            btn_ok.clicked.connect (() => { if (on_submit (entry.text)) dlg.close (); });
             entry.activate.connect (() => { if (btn_ok.sensitive) btn_ok.clicked (); });
 
             btns.append (btn_cancel);
@@ -57,28 +67,35 @@ namespace Muziko {
             entry.grab_focus ();
         }
 
+        public static void show_create (Gtk.Window parent, PlaybackController ctrl, owned PlaylistCreatedCallback? on_created = null, GenericArray<TrackItem>? initial_tracks = null, string default_name = "") {
+            show_prompt (parent, initial_tracks != null ? "存为歌单" : "新建歌单", "歌单名称", default_name, initial_tracks != null ? "保存" : "创建", (text) => {
+                var pl = ctrl.user_store.create_playlist (text);
+                if (pl == null) { ctrl.toast_requested ("已存在同名歌单", true); return false; }
+                if (initial_tracks != null) {
+                    ctrl.user_store.add_tracks_to_playlist (pl.id, initial_tracks);
+                    ctrl.personal_updated ();
+                    ctrl.toast_requested (@"已存为歌单「$(pl.name)」（$(initial_tracks.length) 首）", false);
+                } else {
+                    ctrl.personal_updated ();
+                    ctrl.toast_requested (@"已创建歌单：$(pl.name)", false);
+                }
+                if (on_created != null) on_created (pl.id);
+                return true;
+            });
+        }
+
         public static void show_add_track (Gtk.Window parent, PlaybackController ctrl, TrackItem track) {
-            var dlg = new Gtk.Window ();
-            dlg.transient_for = parent;
-            dlg.modal = true;
-            dlg.title = "加入歌单";
+            var dlg = new Gtk.Window () { transient_for = parent, modal = true, title = "加入歌单" };
             clamp_dialog_size (dlg, parent, 400);
             dlg.add_css_class ("muziko-window");
 
-            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
-            box.margin_top = 20;
-            box.margin_bottom = 20;
-            box.margin_start = 22;
-            box.margin_end = 22;
-
+            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 20, margin_bottom = 20, margin_start = 22, margin_end = 22 };
             var pls = ctrl.user_store.playlists;
             bool has_pls = pls.length > 0;
 
             var lbl = new Gtk.Label (has_pls
                 ? @"选择已有歌单，或输入新名称创建并将「$(track.title)」加入"
-                : @"输入新歌单名称，创建并将「$(track.title)」加入");
-            lbl.xalign = 0.0f;
-            lbl.wrap = true;
+                : @"输入新歌单名称，创建并将「$(track.title)」加入") { xalign = 0.0f, wrap = true };
             lbl.add_css_class ("mz-row-sub");
             box.append (lbl);
 
@@ -88,8 +105,7 @@ namespace Muziko {
                     var pl = pls[i];
                     var btn = new Gtk.Button.with_label (@"$(pl.name)  ($(pl.items.length) 首)");
                     btn.add_css_class ("mz-btn-soft");
-                    string target_id = pl.id;
-                    string target_name = pl.name;
+                    string target_id = pl.id, target_name = pl.name;
                     btn.clicked.connect (() => {
                         if (ctrl.user_store.add_to_playlist (target_id, track)) {
                             ctrl.personal_updated ();
@@ -104,12 +120,10 @@ namespace Muziko {
                 box.append (list);
             }
 
-            var entry = new Gtk.Entry ();
-            entry.placeholder_text = "新歌单名称";
+            var entry = new Gtk.Entry () { placeholder_text = "新歌单名称" };
             box.append (entry);
 
-            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            btns.halign = Gtk.Align.END;
+            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { halign = Gtk.Align.END };
             var btn_cancel = new Gtk.Button.with_label ("取消");
             btn_cancel.add_css_class ("mz-btn-soft");
             btn_cancel.clicked.connect (() => dlg.close ());
@@ -120,7 +134,7 @@ namespace Muziko {
             entry.changed.connect (() => { btn_ok.sensitive = entry.text.length > 0; });
             btn_ok.clicked.connect (() => {
                 var pl = ctrl.user_store.create_playlist (entry.text, track);
-                if (pl == null) return;
+                if (pl == null) { ctrl.toast_requested ("已存在同名歌单", true); return; }
                 ctrl.personal_updated ();
                 ctrl.toast_requested (@"已加入歌单：$(pl.name)", false);
                 dlg.close ();
@@ -136,98 +150,22 @@ namespace Muziko {
         }
 
         public static void show_delete (Gtk.Window parent, PlaybackController ctrl, PlaylistInfo pl) {
-            var dlg = new Gtk.Window ();
-            dlg.transient_for = parent;
-            dlg.modal = true;
-            dlg.title = "删除歌单";
-            clamp_dialog_size (dlg, parent, 360);
-            dlg.add_css_class ("muziko-window");
-
-            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
-            box.margin_top = 20;
-            box.margin_bottom = 20;
-            box.margin_start = 22;
-            box.margin_end = 22;
-
-            var lbl = new Gtk.Label (@"确定删除歌单「$(pl.name)」？此操作不可撤销。");
-            lbl.wrap = true;
-            lbl.xalign = 0.0f;
-            box.append (lbl);
-
-            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            btns.halign = Gtk.Align.END;
-            var btn_cancel = new Gtk.Button.with_label ("取消");
-            btn_cancel.add_css_class ("mz-btn-soft");
-            btn_cancel.clicked.connect (() => dlg.close ());
-
-            var btn_del = new Gtk.Button.with_label ("确认删除");
-            btn_del.add_css_class ("mz-btn-primary");
             string target_id = pl.id;
-            btn_del.clicked.connect (() => {
+            show_confirm (parent, "删除歌单", @"确定删除歌单「$(pl.name)」？此操作不可撤销。", "确认删除", () => {
                 ctrl.user_store.delete_playlist (target_id);
                 ctrl.personal_updated ();
                 ctrl.toast_requested ("已删除歌单", false);
-                dlg.close ();
-            });
-
-            btns.append (btn_cancel);
-            btns.append (btn_del);
-            box.append (btns);
-            dlg.child = box;
-            dlg.present ();
+            }, true);
         }
 
         public static void show_rename (Gtk.Window parent, PlaybackController ctrl, PlaylistInfo pl) {
-            var dlg = new Gtk.Window ();
-            dlg.transient_for = parent;
-            dlg.modal = true;
-            dlg.title = "重命名歌单";
-            clamp_dialog_size (dlg, parent, 380);
-            dlg.add_css_class ("muziko-window");
-
-            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
-            box.margin_top = 20;
-            box.margin_bottom = 20;
-            box.margin_start = 22;
-            box.margin_end = 22;
-
-            var lbl = new Gtk.Label ("重命名歌单");
-            lbl.xalign = 0.0f;
-            lbl.add_css_class ("mz-brand-title");
-            box.append (lbl);
-
-            var entry = new Gtk.Entry ();
-            entry.text = pl.name;
-            entry.placeholder_text = "新歌单名称";
-            box.append (entry);
-
-            var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            btns.halign = Gtk.Align.END;
-            var btn_cancel = new Gtk.Button.with_label ("取消");
-            btn_cancel.add_css_class ("mz-btn-soft");
-            btn_cancel.clicked.connect (() => dlg.close ());
-
-            var btn_ok = new Gtk.Button.with_label ("保存");
-            btn_ok.add_css_class ("mz-btn-primary");
-            btn_ok.sensitive = entry.text.length > 0;
-            entry.changed.connect (() => { btn_ok.sensitive = entry.text.length > 0; });
             string target_id = pl.id;
-            btn_ok.clicked.connect (() => {
-                if (!ctrl.user_store.rename_playlist (target_id, entry.text)) return;
+            show_prompt (parent, "重命名歌单", "新歌单名称", pl.name, "保存", (text) => {
+                if (!ctrl.user_store.rename_playlist (target_id, text)) { ctrl.toast_requested ("已存在同名歌单", true); return false; }
                 ctrl.personal_updated ();
                 ctrl.toast_requested ("歌单已重命名", false);
-                dlg.close ();
+                return true;
             });
-            entry.activate.connect (() => { if (btn_ok.sensitive) btn_ok.clicked (); });
-
-            btns.append (btn_cancel);
-            btns.append (btn_ok);
-            box.append (btns);
-            dlg.child = box;
-            dlg.present ();
-            if (entry.text.length == 0) entry.grab_focus ();
         }
     }
-
-    public delegate void PlaylistCreatedCallback (string playlist_id);
 }

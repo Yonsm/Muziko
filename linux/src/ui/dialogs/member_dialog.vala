@@ -9,8 +9,7 @@ namespace Muziko {
         private MuzikoClient client;
         private Gtk.HeaderBar header_bar;
         private Gtk.Label title_lbl;
-        private Gtk.Box q_row;
-        private Gtk.Box qual_bar;
+
         private Gtk.ScrolledWindow list_scroller;
         private Gtk.Box list_box;
         private Gtk.Box manual_box;
@@ -44,7 +43,7 @@ namespace Muziko {
             Object (
                 transient_for: parent,
                 modal: true,
-                title: "会员登录"
+                title: "平台账号"
             );
             clamp_dialog_size (this, parent, 500, 480);
             this.controller = ctrl;
@@ -60,11 +59,11 @@ namespace Muziko {
             // 原生 GTK4 HeaderBar：居中标题 + 左上返回（子视图显示）+ 系统右上关闭
             header_bar = new Gtk.HeaderBar ();
             header_bar.show_title_buttons = true;
-            title_lbl = new Gtk.Label ("会员登录");
+            title_lbl = new Gtk.Label ("平台账号");
             title_lbl.add_css_class ("title");
             header_bar.title_widget = title_lbl;
 
-            btn_back = new Gtk.Button.from_icon_name ("go-previous-symbolic");
+            btn_back = new Gtk.Button.from_icon_name ("mz-chev-l-symbolic");
             btn_back.tooltip_text = "返回";
             btn_back.visible = false;
             btn_back.clicked.connect (show_list_view);
@@ -89,22 +88,11 @@ namespace Muziko {
             root.margin_start = 22;
             root.margin_end = 22;
 
-            list_hint = new Gtk.Label ("支持扫码或输入凭据登录各平台会员；凭据仅保存在本机");
+            list_hint = new Gtk.Label (summary.read_only ? "平台账号凭据由主用户统一管理，当前可查看登录状态" : "支持扫码或输入凭据登录各平台账号，解锁高音质、云歌单与推送");
             list_hint.xalign = 0.0f;
             list_hint.wrap = true;
             list_hint.add_css_class ("mz-row-sub");
             root.append (list_hint);
-
-            // 音质分段：标准 / 极高 / 无损
-            q_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
-            var q_lbl = new Gtk.Label ("音质");
-            q_lbl.add_css_class ("mz-row-sub");
-            qual_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
-            qual_bar.add_css_class ("mz-seg-box");
-            q_row.append (q_lbl);
-            q_row.append (qual_bar);
-            root.append (q_row);
-            render_quality_bar ();
 
             // 平台列表
             list_scroller = new Gtk.ScrolledWindow ();
@@ -205,24 +193,8 @@ namespace Muziko {
             return (m != null && m.name.length > 0) ? m.name : provider_full_name (code);
         }
 
-        private void render_quality_bar () {
-            clear_box (qual_bar);
-            AudioQuality[] quals = { AudioQuality.STANDARD, AudioQuality.HIGH, AudioQuality.LOSSLESS };
-            foreach (var q in quals) {
-                var btn = new Gtk.Button.with_label (q.label ());
-                btn.add_css_class ("mz-chip");
-                if (controller.config.audio_quality == q) btn.add_css_class ("active");
-                var target = q;
-                btn.clicked.connect (() => {
-                    controller.set_quality (target);
-                    render_quality_bar ();
-                });
-                qual_bar.append (btn);
-            }
-        }
-
         private void load_vips () {
-            clear_box (list_box);
+            TrackRow.clear_box (list_box);
             var loading = new Gtk.Label ("正在加载会员状态...");
             loading.add_css_class ("mz-muted");
             list_box.append (loading);
@@ -239,7 +211,7 @@ namespace Muziko {
                     var err = e.message;
                     Idle.add (() => {
                         if (!alive) return Source.REMOVE;
-                        clear_box (list_box);
+                        TrackRow.clear_box (list_box);
                         var lbl = new Gtk.Label (@"加载失败：$err");
                         lbl.add_css_class ("mz-muted");
                         list_box.append (lbl);
@@ -251,7 +223,7 @@ namespace Muziko {
 
         private void render_vips (GenericArray<VIPStatus> vips) {
             current_vips = vips;
-            clear_box (list_box);
+            TrackRow.clear_box (list_box);
             for (int idx = 0; idx < summary.source_meta.length; idx++) {
                 var sm = summary.source_meta[idx];
                 if (!sm.supports_vip ()) continue;
@@ -284,7 +256,7 @@ namespace Muziko {
                     if (found.token_reason.length > 0) sb.append (" · ").append (found.token_reason);
                     status_text = sb.str;
                 } else {
-                    status_text = can_edit ? "未登录" : "会员凭据由主用户统一管理";
+                    status_text = can_edit ? "未登录" : "未登录 · 由主用户管理";
                 }
                 var sub = new Gtk.Label (status_text);
                 sub.xalign = 0.0f;
@@ -304,13 +276,13 @@ namespace Muziko {
                     actions.valign = Gtk.Align.CENTER;
 
                     var btn_auth = new Gtk.Button.with_label (logged ? "管理" : "登录");
-                    btn_auth.add_css_class ("mz-btn-soft");
+                    btn_auth.add_css_class ("mz-btn-soft"); btn_auth.add_css_class ("mz-btn-sm");
                     btn_auth.clicked.connect (() => show_manual_view (target_p));
                     actions.append (btn_auth);
 
                     if (logged) {
                         var btn_out = new Gtk.Button.with_label ("退出");
-                        btn_out.add_css_class ("mz-btn-soft");
+                        btn_out.add_css_class ("mz-btn-soft"); btn_out.add_css_class ("mz-btn-sm"); btn_out.add_css_class ("mz-btn-danger");
                         btn_out.clicked.connect (() => logout_platform (target_p));
                         actions.append (btn_out);
                     }
@@ -340,7 +312,7 @@ namespace Muziko {
             if (is_qr) { btn_tab_qr.add_css_class ("active"); btn_tab_manual.remove_css_class ("active"); }
             else { btn_tab_manual.add_css_class ("active"); btn_tab_qr.remove_css_class ("active"); }
             list_hint.visible = is_list;
-            q_row.visible = is_list; list_scroller.visible = is_list;
+            list_scroller.visible = is_list;
             qr_box.visible = is_qr; manual_box.visible = is_manual;
             btn_back.visible = !is_list; btns_box.visible = !is_list;
             btn_qr_refresh.visible = is_qr;
@@ -357,7 +329,7 @@ namespace Muziko {
             stop_qr_poll ();
             active_platform = "";
             active_login_url = "";
-            set_dialog_title ("会员登录");
+            set_dialog_title ("平台账号");
             set_pane ("list");
         }
 
@@ -528,15 +500,6 @@ namespace Muziko {
                     });
                 }
             });
-        }
-
-        private static void clear_box (Gtk.Box box) {
-            Gtk.Widget? child = box.get_first_child ();
-            while (child != null) {
-                var next = child.get_next_sibling ();
-                box.remove (child);
-                child = next;
-            }
         }
     }
 }
