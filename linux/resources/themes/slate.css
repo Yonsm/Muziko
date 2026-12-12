@@ -1,0 +1,24 @@
+/* 暮蓝 slate（北欧深岩蓝灰，色板对齐 web/index.htm） */
+@define-color mz_bg #0b1018;
+@define-color mz_card #131b26;
+@define-color mz_card_hover #1c2737;
+@define-color mz_glass rgba(19, 27, 38, 0.93);
+@define-color mz_sheet_top #182332;
+@define-color mz_sheet_bottom #0b1018;
+@define-color mz_line rgba(226, 236, 248, 0.085);
+@define-color mz_line_strong rgba(226, 236, 248, 0.15);
+@define-color mz_divider rgba(226, 236, 248, 0.055);
+@define-color mz_text #eef4fb;
+@define-color mz_text_2 #8fa1b9;
+@define-color mz_text_3 #5d7089;
+@define-color mz_accent #5b9bff;
+@define-color mz_accent_fg #081222;
+@define-color mz_accent_soft rgba(91, 155, 255, 0.16);
+@define-color mz_danger #f87171;
+@define-color mz_tab_lens rgba(91, 155, 255, 0.17);
+@define-color mz_track rgba(226, 236, 248, 0.16);
+@define-color mz_art_a #1f2b3c;
+@define-color mz_art_b #131b26;
+@define-color mz_chip_active_bg #eef4fb;
+@define-color mz_chip_active_fg #0b1018;
+@define-color mz_shadow rgba(0, 0, 0, 0.55);

@@ -1,0 +1,24 @@
+/* 瓷白 porcelain（默认主题：浅色建筑极简，色板对齐 web/index.htm） */
+@define-color mz_bg #f5f5f7;
+@define-color mz_card #ffffff;
+@define-color mz_card_hover #f2f3f7;
+@define-color mz_glass rgba(255, 255, 255, 0.94);
+@define-color mz_sheet_top #ffffff;
+@define-color mz_sheet_bottom #f5f5f7;
+@define-color mz_line rgba(29, 29, 31, 0.08);
+@define-color mz_line_strong rgba(29, 29, 31, 0.13);
+@define-color mz_divider rgba(29, 29, 31, 0.06);
+@define-color mz_text #1d1d1f;
+@define-color mz_text_2 #5c5f6a;
+@define-color mz_text_3 #8e929e;
+@define-color mz_accent #fa233b;
+@define-color mz_accent_fg #ffffff;
+@define-color mz_accent_soft rgba(250, 35, 59, 0.10);
+@define-color mz_danger #dc2626;
+@define-color mz_tab_lens rgba(250, 35, 59, 0.11);
+@define-color mz_track rgba(29, 29, 31, 0.12);
+@define-color mz_art_a #eef0f5;
+@define-color mz_art_b #e2e5ee;
+@define-color mz_chip_active_bg #1d1d1f;
+@define-color mz_chip_active_fg #ffffff;
+@define-color mz_shadow rgba(29, 29, 31, 0.12);

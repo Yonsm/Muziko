@@ -1,0 +1,619 @@
+namespace Muziko {
+
+    public class MuzikoClient : Object {
+
+        public void set_remote (string url) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("url", url);
+            EmbeddedService.shared ().invoke ("set_remote", args);
+        }
+
+        public ServiceSummary fetch_summary () throws ServiceError {
+            var h_args = new Json.Object ();
+            var sys_lang = Environment.get_variable ("LC_ALL") ?? Environment.get_variable ("LANG") ?? "zh";
+            h_args.set_string_member ("lang", sys_lang);
+            return parse_summary (EmbeddedService.shared ().invoke ("health", h_args));
+        }
+
+        private ServiceSummary parse_summary (Json.Object obj) {
+            var summary = new ServiceSummary ();
+            summary.root_dir = json_str (obj, "root");
+            if (obj.has_member ("health") && obj.get_member ("health").get_node_type () == Json.NodeType.OBJECT) {
+                var h = obj.get_object_member ("health");
+                summary.version = json_str (h, "version");
+                summary.build_time = json_str (h, "buildTime");
+                summary.go_version = json_str (h, "goVersion");
+                summary.profile = json_str (h, "profile");
+                summary.uptime_sec = json_int (h, "uptimeSec");
+                summary.library_count = (int) json_int (h, "libraryCount");
+                summary.podcast_count = (int) json_int (h, "podcastCount");
+                summary.radio_count = (int) json_int (h, "radioCount");
+                summary.library_scanning = json_bool (h, "libraryScanning");
+                summary.library_status = json_str (h, "libraryStatus", "ready");
+                summary.library = true;
+                summary.remote_url = json_str (h, "remoteUrl");
+                summary.remote_web_url = json_str (h, "remoteWebUrl");
+                summary.remote_user = json_str (h, "remoteUser");
+                summary.remote_error = json_str (h, "remoteError");
+                if (h.has_member ("sources") && h.get_member ("sources").get_node_type () == Json.NodeType.ARRAY) {
+                    var arr = h.get_array_member ("sources");
+                    for (uint i = 0; i < arr.get_length (); i++) {
+                        var s = arr.get_string_element (i);
+                        if (s != null && s.length > 0) summary.sources.add (s);
+                    }
+                }
+                if (summary.sources.length == 0) summary.sources.add ("library");
+                bool feat_online = summary.has_source_tab ("online");
+                bool feat_podcast = summary.has_source_tab ("podcast");
+                bool feat_radio = summary.has_source_tab ("radio");
+                if (feat_online && h.has_member ("onlineSources") && h.get_member ("onlineSources").get_node_type () == Json.NodeType.ARRAY) {
+                    var arr = h.get_array_member ("onlineSources");
+                    for (uint i = 0; i < arr.get_length (); i++) {
+                        var s = arr.get_string_element (i);
+                        if (s != null && s.length > 0) summary.online_sources.add (s);
+                    }
+                }
+                if (h.has_member ("sourceMeta") && h.get_member ("sourceMeta").get_node_type () == Json.NodeType.ARRAY) {
+                    var arr = h.get_array_member ("sourceMeta");
+                    for (uint i = 0; i < arr.get_length (); i++) {
+                        var m = arr.get_object_element (i);
+                        var id = json_str (m, "id");
+                        if (id.length == 0) continue;
+                        var sm = new SourceMeta ();
+                        sm.id = id;
+                        sm.kind = json_str (m, "kind");
+                        sm.name = json_str (m, "name", provider_full_name (id));
+                        sm.short_name = json_str (m, "short", provider_short_name (id));
+                        sm.region = json_bool (m, "region");
+                        if (m.has_member ("regions") && m.get_member ("regions").get_node_type () == Json.NodeType.ARRAY) {
+                            var rarr = m.get_array_member ("regions");
+                            for (uint j = 0; j < rarr.get_length (); j++) {
+                                var rs = rarr.get_string_element (j);
+                                if (rs != null && rs.length > 0) sm.regions.add (rs);
+                            }
+                        }
+                        sm.remote = json_bool (m, "remote");
+                        sm.login_mode = json_str (m, "loginMode", "none");
+                        sm.login_url = json_str (m, "loginUrl");
+                        sm.supports_qr = json_bool (m, "supportsQr");
+                        sm.manual_hint = json_str (m, "manualHint");
+                        summary.source_meta.add (sm);
+                    }
+                    update_source_names (summary.source_meta);
+                }
+                if (feat_podcast && h.has_member ("podcastSources") && h.get_member ("podcastSources").get_node_type () == Json.NodeType.ARRAY) {
+                    var arr = h.get_array_member ("podcastSources");
+                    for (uint i = 0; i < arr.get_length (); i++) {
+                        var s = arr.get_string_element (i);
+                        if (s != null && s.length > 0) summary.podcast_sources.add (s);
+                    }
+                }
+                if (feat_radio && h.has_member ("radioSources") && h.get_member ("radioSources").get_node_type () == Json.NodeType.ARRAY) {
+                    var arr = h.get_array_member ("radioSources");
+                    for (uint i = 0; i < arr.get_length (); i++) {
+                        var s = arr.get_string_element (i);
+                        if (s != null && s.length > 0) summary.radio_sources.add (s);
+                    }
+                }
+            }
+            return summary;
+        }
+
+        public LocalLibraryPage fetch_local (string dir = "", string query = "", int offset = 0, int limit = 120, bool include_dirs = false) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_int_member ("offset", offset < 0 ? 0 : offset);
+            args.set_int_member ("limit", limit.clamp (1, 500));
+            args.set_boolean_member ("dirs", include_dirs);
+            var sys_lang = Environment.get_variable ("LC_ALL") ?? Environment.get_variable ("LANG") ?? "zh";
+            args.set_string_member ("lang", sys_lang);
+            if (dir.length > 0) args.set_string_member ("dir", dir);
+            if (query.length > 0) args.set_string_member ("q", query);
+
+            var obj = EmbeddedService.shared ().invoke ("library", args);
+            var page = new LocalLibraryPage ();
+            if (obj.has_member ("health") && obj.get_member ("health").get_node_type () == Json.NodeType.OBJECT) {
+                page.health = parse_summary (obj);
+                return page;
+            }
+            page.root = json_str (obj, "root");
+            page.total = (int) json_int (obj, "total");
+            page.scanning = json_bool (obj, "scanning");
+
+            if (obj.has_member ("tracks") && obj.get_member ("tracks").get_node_type () == Json.NodeType.ARRAY) {
+                var arr = obj.get_array_member ("tracks");
+                for (uint i = 0; i < arr.get_length (); i++) {
+                    var t = parse_local_track (arr.get_object_element (i), page.root);
+                    if (t != null) page.tracks.add (t);
+                }
+            }
+            if (page.total < page.tracks.length) page.total = (int) page.tracks.length;
+
+            if (obj.has_member ("dirs") && obj.get_member ("dirs").get_node_type () == Json.NodeType.ARRAY) {
+                var arr = obj.get_array_member ("dirs");
+                for (uint i = 0; i < arr.get_length (); i++) {
+                    var d = arr.get_string_element (i);
+                    if (d != null && d.length > 0) page.dirs.add (d);
+                }
+            }
+            if (obj.has_member ("dirCounts") && obj.get_member ("dirCounts").get_node_type () == Json.NodeType.OBJECT) {
+                var counts = obj.get_object_member ("dirCounts");
+                counts.foreach_member ((o, name, node) => {
+                    if (node != null && node.get_node_type () == Json.NodeType.VALUE) {
+                        page.dir_counts.insert (name, (int) node.get_int ());
+                    }
+                });
+            }
+            return page;
+        }
+
+        public bool rescan_local () throws ServiceError {
+            var obj = EmbeddedService.shared ().invoke ("rescan", null);
+            return json_bool (obj, "started");
+        }
+
+        public void delete_local_track (string file) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("file", file);
+            EmbeddedService.shared ().invoke ("library_delete", args);
+        }
+
+        public uint8[]? fetch_local_pic (string rel_file) throws ServiceError {
+            return EmbeddedService.shared ().read_library_pic (rel_file);
+        }
+
+        public BoardsResult fetch_boards_with_first (string source = "", bool include_first = true, int limit = 30) throws ServiceError {
+            var args = new Json.Object ();
+            if (source.length > 0) args.set_string_member ("source", source);
+            if (include_first) {
+                args.set_boolean_member ("first", true);
+                args.set_int_member ("limit", limit);
+            }
+            var obj = EmbeddedService.shared ().invoke ("boards", args);
+            var res = new BoardsResult ();
+            if (obj.has_member ("boards") && obj.get_member ("boards").get_node_type () == Json.NodeType.ARRAY) {
+                var arr = obj.get_array_member ("boards");
+                for (uint i = 0; i < arr.get_length (); i++) {
+                    var b_obj = arr.get_object_element (i);
+                    var id = json_str (b_obj, "id");
+                    var name = json_str (b_obj, "name");
+                    var src = json_str (b_obj, "source");
+                    if (id.length == 0 || name.length == 0) continue;
+                    var info = new BoardInfo ();
+                    info.id = id;
+                    info.name = name;
+                    info.source = src;
+                    res.boards.add (info);
+                }
+            }
+            if (obj.has_member ("board") && obj.get_member ("board").get_node_type () == Json.NodeType.OBJECT) {
+                res.first_board_id = json_str (obj.get_object_member ("board"), "id");
+            }
+            res.tracks = parse_online_tracks (obj);
+            res.has_more = json_bool (obj, "hasMore", false);
+            return res;
+        }
+
+        public BoardTracksPage fetch_board_tracks_page (string board_id, int limit = 30, int offset = 0) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("id", board_id);
+            args.set_int_member ("limit", limit);
+            args.set_int_member ("offset", offset);
+            var obj = EmbeddedService.shared ().invoke ("board", args);
+            var res = new BoardTracksPage ();
+            res.tracks = parse_online_tracks (obj);
+            res.has_more = json_bool (obj, "hasMore", false);
+            return res;
+        }
+
+        public GenericArray<TrackItem> search_online (string query, string source = "", int limit = 20) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("q", query);
+            args.set_string_member ("source", source);
+            args.set_int_member ("limit", limit);
+            var obj = EmbeddedService.shared ().invoke ("search", args);
+            return parse_online_tracks (obj);
+        }
+
+        public string resolve_playback_uri (TrackItem track, AudioQuality quality, out HashTable<string, string>? headers_out = null, bool fresh = false, bool proxy = false) throws ServiceError {
+            headers_out = null;
+            var args = new Json.Object ();
+            args.set_string_member ("kind", track.kind);
+            args.set_string_member ("source", track.source);
+            args.set_string_member ("rid", track.rid);
+            args.set_string_member ("quality", quality.to_raw ());
+            args.set_string_member ("title", track.title);
+            args.set_string_member ("artist", track.artist);
+            args.set_string_member ("url", track.url);
+            args.set_string_member ("directUrl", track.direct_url);
+            args.set_boolean_member ("proxyHeaders", true);
+            if (fresh) args.set_boolean_member ("fresh", true);
+            if (proxy) args.set_boolean_member ("proxy", true);
+            var obj = EmbeddedService.shared ().invoke ("url", args);
+            var u = json_str (obj, "url");
+            if (u.length == 0) throw new ServiceError.FAILED ("未获取到播放地址");
+            if (obj.has_member ("headers") && obj.get_member ("headers").get_node_type () == Json.NodeType.OBJECT) {
+                var h_obj = obj.get_object_member ("headers");
+                var tbl = new HashTable<string, string> (str_hash, str_equal);
+                foreach (var k in h_obj.get_members ()) {
+                    var v = json_str (h_obj, k);
+                    if (v.length > 0) tbl.insert (k, v);
+                }
+                if (tbl.size () > 0) headers_out = tbl;
+            }
+            return u;
+        }
+
+        public GenericArray<LyricLine> fetch_lyric_lines (TrackItem track) throws ServiceError {
+            var args = new Json.Object ();
+            if (track.kind == "library" && track.key.has_prefix ("library:")) {
+                args.set_string_member ("file", track.key.substring (8));
+            } else if (track.source.length > 0 && track.rid.length > 0) {
+                args.set_string_member ("source", track.source);
+                args.set_string_member ("rid", track.rid);
+            }
+            var q = (track.artist.length > 0 ? @"$(track.artist) $(track.title)" : track.title);
+            if (q.length > 0) args.set_string_member ("q", q);
+            var obj = EmbeddedService.shared ().invoke ("lyric", args);
+            var lines = new GenericArray<LyricLine> ();
+            if (obj.has_member ("lines") && obj.get_member ("lines").get_node_type () == Json.NodeType.ARRAY) {
+                var arr = obj.get_array_member ("lines");
+                for (uint i = 0; i < arr.get_length (); i++) {
+                    var lo = arr.get_object_element (i);
+                    var txt = json_str (lo, "text");
+                    if (txt.length == 0) continue;
+                    var item = new LyricLine ();
+                    item.time_sec = json_double (lo, "t", 0.0);
+                    item.text = txt;
+                    lines.add (item);
+                }
+            }
+            return lines;
+        }
+
+        public string fetch_pic (TrackItem track) throws ServiceError {
+            if (track.pic.length > 0) return track.pic;
+            var args = new Json.Object ();
+            if (track.source.length > 0 && track.rid.length > 0) {
+                args.set_string_member ("source", track.source);
+                args.set_string_member ("rid", track.rid);
+            } else {
+                var q = (track.artist.length > 0 ? @"$(track.artist) $(track.title)" : track.title);
+                if (q.length == 0) return "";
+                args.set_string_member ("q", q);
+            }
+            var obj = EmbeddedService.shared ().invoke ("pic", args);
+            return json_str (obj, "pic");
+        }
+
+        public GenericArray<PodcastFeed> fetch_podcasts () throws ServiceError {
+            var obj = EmbeddedService.shared ().invoke ("podcasts");
+            return parse_podcast_feeds (obj);
+        }
+
+        public PodcastBoardsResult fetch_podcast_boards (string genre = "", int limit = 20, string country = "") throws ServiceError {
+            var args = new Json.Object ();
+            args.set_int_member ("limit", limit);
+            if (genre.length > 0) args.set_string_member ("genre", genre);
+            if (country.length > 0) args.set_string_member ("country", country);
+            var obj = EmbeddedService.shared ().invoke ("podcasts_boards", args);
+            var res = new PodcastBoardsResult ();
+            if (obj.has_member ("boards") && obj.get_member ("boards").get_node_type () == Json.NodeType.ARRAY) {
+                var arr = obj.get_array_member ("boards");
+                for (uint i = 0; i < arr.get_length (); i++) {
+                    var b = arr.get_object_element (i);
+                    var name = json_str (b, "name");
+                    if (name.length == 0) continue;
+                    var pb = new PodcastBoard ();
+                    pb.id = json_str (b, "id");
+                    pb.name = name;
+                    res.boards.add (pb);
+                }
+            }
+            res.feeds = parse_podcast_feeds (obj);
+            return res;
+        }
+
+        public GenericArray<TrackItem> fetch_podcast_episodes (PodcastFeed feed) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("id", feed.id);
+            args.set_string_member ("url", feed.url);
+            if (feed.name.length > 0) args.set_string_member ("name", feed.name);
+            var obj = EmbeddedService.shared ().invoke ("podcast", args);
+            return parse_podcast_episodes (obj, feed, feed.category);
+        }
+
+        public GenericArray<TrackItem> fetch_radios () throws ServiceError {
+            var obj = EmbeddedService.shared ().invoke ("radios");
+            return parse_radios (obj);
+        }
+
+        public RadioBoardsResult fetch_radio_boards (string id = "hot", int limit = 0, string country = "") throws ServiceError {
+            var args = new Json.Object ();
+            if (id.length > 0) args.set_string_member ("id", id);
+            if (limit > 0) args.set_int_member ("limit", limit);
+            if (country.length > 0) args.set_string_member ("country", country);
+            var obj = EmbeddedService.shared ().invoke ("radios_boards", args);
+            var res = new RadioBoardsResult ();
+            if (obj.has_member ("boards") && obj.get_member ("boards").get_node_type () == Json.NodeType.ARRAY) {
+                var arr = obj.get_array_member ("boards");
+                for (uint i = 0; i < arr.get_length (); i++) {
+                    var b = arr.get_object_element (i);
+                    var bid = json_str (b, "id");
+                    var name = json_str (b, "name");
+                    if (name.length == 0) continue;
+                    var rb = new RadioBoard ();
+                    rb.id = bid;
+                    rb.name = name;
+                    res.boards.add (rb);
+                }
+            }
+            if (obj.has_member ("countries") && obj.get_member ("countries").get_node_type () == Json.NodeType.ARRAY) {
+                var carr = obj.get_array_member ("countries");
+                for (uint i = 0; i < carr.get_length (); i++) {
+                    var c = carr.get_object_element (i);
+                    var cname = json_str (c, "name");
+                    if (cname.length == 0) continue;
+                    res.countries.add (new CountryOption (json_str (c, "id"), cname));
+                }
+            }
+            res.stations = parse_radios (obj);
+            return res;
+        }
+
+        public PodcastResolveResult resolve_podcast_input (string input, string country = "") throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("input", input);
+            args.set_int_member ("limit", 20);
+            if (country.length > 0) args.set_string_member ("country", country);
+            var obj = EmbeddedService.shared ().invoke ("podcast_resolve", args);
+            var res = new PodcastResolveResult ();
+            res.mode = json_str (obj, "mode", "search");
+            res.list = parse_podcast_feeds (obj);
+            if (obj.has_member ("feed") && obj.get_member ("feed").get_node_type () == Json.NodeType.OBJECT) {
+                res.feed = PodcastFeed.from_json_object (obj.get_object_member ("feed"));
+            }
+            res.episodes = parse_podcast_episodes (obj, res.feed, "");
+            return res;
+        }
+
+        private GenericArray<TrackItem> parse_podcast_episodes (Json.Object obj, PodcastFeed? feed, string default_category) {
+            var list = new GenericArray<TrackItem> ();
+            if (!obj.has_member ("episodes") || obj.get_member ("episodes").get_node_type () != Json.NodeType.ARRAY) {
+                return list;
+            }
+            var arr = obj.get_array_member ("episodes");
+            var feed_name = feed != null ? feed.name : "";
+            var feed_pic = feed != null ? feed.pic : "";
+            var feed_cat = feed != null && feed.category.length > 0 ? feed.category : default_category;
+            for (uint i = 0; i < arr.get_length (); i++) {
+                var ep = arr.get_object_element (i);
+                var title = json_str (ep, "title");
+                var audio = json_str (ep, "audioUrl");
+                if (title.length == 0 || audio.length == 0) continue;
+                var item = new TrackItem ();
+                var ep_key = json_str (ep, "key");
+                item.key = ep_key.length > 0 ? ep_key : @"podcast:$audio";
+                item.kind = "podcast";
+                item.title = title;
+                item.artist = json_str (ep, "artist", feed_name);
+                item.album = feed_name;
+                item.duration = json_str (ep, "duration");
+                item.pub_date = json_str (ep, "pubDate");
+                item.pic = json_str (ep, "pic", feed_pic);
+                item.url = audio;
+                item.direct_url = audio;
+                item.category = feed_cat;
+                item.vip_playable = true;
+                list.add (item);
+            }
+            return list;
+        }
+
+        public RadioResolveResult resolve_radio_input (string input, string country = "") throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("input", input);
+            args.set_int_member ("limit", 20);
+            if (country.length > 0) args.set_string_member ("country", country);
+            var obj = EmbeddedService.shared ().invoke ("radio_resolve", args);
+            var res = new RadioResolveResult ();
+            res.mode = json_str (obj, "mode", "search");
+            res.list = parse_radios (obj);
+            return res;
+        }
+
+        private GenericArray<VIPStatus> parse_vips (Json.Object obj) {
+            var list = new GenericArray<VIPStatus> ();
+            if (obj.has_member ("vips") && obj.get_member ("vips").get_node_type () == Json.NodeType.ARRAY) {
+                var arr = obj.get_array_member ("vips");
+                for (uint i = 0; i < arr.get_length (); i++) {
+                    var a = arr.get_object_element (i);
+                    var platform = json_str (a, "platform");
+                    if (platform.length == 0) continue;
+                    var st = new VIPStatus ();
+                    st.platform = platform;
+                    st.name = provider_full_name (platform);
+                    st.logged_in = json_bool (a, "loggedIn");
+                    st.nickname = json_str (a, "nickname");
+                    st.vip_label = json_str (a, "vipLabel");
+                    var raw_state = json_str (a, "tokenState");
+                    st.token_state = raw_state.length > 0 ? raw_state : (st.logged_in ? "untested" : "none");
+                    st.token_reason = json_str (a, "tokenReason");
+                    list.add (st);
+                }
+            }
+            return list;
+        }
+
+        public GenericArray<VIPStatus> fetch_vips () throws ServiceError {
+            return parse_vips (EmbeddedService.shared ().invoke ("vip"));
+        }
+
+        public GenericArray<VIPStatus> save_vip (string platform, string cookie, string nickname = "") throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("platform", platform);
+            args.set_string_member ("cookie", cookie);
+            args.set_string_member ("nickname", nickname);
+            return parse_vips (EmbeddedService.shared ().invoke ("vip_save", args));
+        }
+
+        public GenericArray<VIPStatus> delete_vip (string platform) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("platform", platform);
+            return parse_vips (EmbeddedService.shared ().invoke ("vip_delete", args));
+        }
+
+        public VIPQRStart start_vip_qr (string platform) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("platform", platform);
+            var obj = EmbeddedService.shared ().invoke ("vip_qr_start", args);
+            var res = new VIPQRStart ();
+            if (obj != null) {
+                res.id = json_str (obj, "id");
+                var raw = json_str (obj, "image");
+                int comma = raw.index_of (",");
+                var b64 = (comma >= 0) ? raw.substring (comma + 1) : raw;
+                if (b64.length > 0) {
+                    res.image_bytes = Base64.decode (b64);
+                }
+            }
+            return res;
+        }
+
+        public VIPQRPoll poll_vip_qr (string platform, string id) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("platform", platform);
+            args.set_string_member ("id", id);
+            var obj = EmbeddedService.shared ().invoke ("vip_qr_poll", args);
+            var res = new VIPQRPoll ();
+            if (obj != null) {
+                res.status = json_str (obj, "status", "wait");
+                res.message = json_str (obj, "message");
+                if (obj.has_member ("vips")) {
+                    res.vips = parse_vips (obj);
+                }
+            }
+            return res;
+        }
+
+
+        public bool download_track (TrackItem track, AudioQuality quality) throws ServiceError {
+            if (!track.is_downloadable ()) {
+                throw new ServiceError.FAILED ("该曲目不支持下载入库");
+            }
+            var args = new Json.Object ();
+            args.set_string_member ("source", track.source);
+            args.set_string_member ("rid", track.rid);
+            args.set_string_member ("quality", quality.to_raw ());
+            args.set_string_member ("title", track.title);
+            args.set_string_member ("artist", track.artist);
+            var obj = EmbeddedService.shared ().invoke ("download", args);
+            return !json_bool (obj, "skipped");
+        }
+
+        private GenericArray<TrackItem> parse_online_tracks (Json.Object obj) {
+            var list = new GenericArray<TrackItem> ();
+            if (!obj.has_member ("tracks") || obj.get_member ("tracks").get_node_type () != Json.NodeType.ARRAY) {
+                return list;
+            }
+            var arr = obj.get_array_member ("tracks");
+            for (uint i = 0; i < arr.get_length (); i++) {
+                var v = arr.get_object_element (i);
+                var title = json_str (v, "title");
+                var source = json_str (v, "source");
+                var rid = json_str (v, "rid");
+                if (title.length == 0 || rid.length == 0) continue;
+                var item = new TrackItem ();
+                var tk = json_str (v, "key");
+                item.key = tk.length > 0 ? tk : @"$source:$rid";
+                item.kind = "online";
+                item.title = title;
+                item.artist = json_str (v, "artist");
+                item.album = json_str (v, "album");
+                item.duration = json_str (v, "duration");
+                item.source = source;
+                item.rid = rid;
+                item.pic = json_str (v, "pic");
+                item.url = json_str (v, "url");
+                item.vip_tag = json_str (v, "vipTag");
+                item.vip_playable = json_bool (v, "vipPlayable");
+                list.add (item);
+            }
+            return list;
+        }
+
+        private TrackItem? parse_local_track (Json.Object v, string root) {
+            var title = json_str (v, "title");
+            var raw_file = json_str (v, "file");
+            if (title.length == 0 || raw_file.length == 0) return null;
+            var full_path = Path.build_filename (root, raw_file);
+            var dir = Path.get_dirname (raw_file);
+            if (dir == ".") dir = "";
+
+            var item = new TrackItem ();
+            var tk = json_str (v, "key");
+            item.key = tk.length > 0 ? tk : @"library:$raw_file";
+            item.kind = "library";
+            item.title = title;
+            item.artist = json_str (v, "artist");
+            item.album = json_str (v, "album");
+            item.dir = dir;
+            var raw_pic = json_str (v, "pic");
+            item.pic = raw_pic.length > 0 ? raw_pic : (json_bool (v, "hasCover") ? "/api/library/pic?file=" + Uri.escape_string (raw_file, null, true) : "");
+            item.url = full_path;
+            item.vip_playable = true;
+            return item;
+        }
+
+        private GenericArray<PodcastFeed> parse_podcast_feeds (Json.Object obj) {
+            var list = new GenericArray<PodcastFeed> ();
+            string key = obj.has_member ("list") ? "list" : "feeds";
+            if (!obj.has_member (key) || obj.get_member (key).get_node_type () != Json.NodeType.ARRAY) {
+                return list;
+            }
+            var arr = obj.get_array_member (key);
+            for (uint i = 0; i < arr.get_length (); i++) {
+                var f = PodcastFeed.from_json_object (arr.get_object_element (i));
+                if (f != null) list.add (f);
+            }
+            return list;
+        }
+
+        private GenericArray<TrackItem> parse_radios (Json.Object obj) {
+            var list = new GenericArray<TrackItem> ();
+            string key = obj.has_member ("list") ? "list" : "stations";
+            if (!obj.has_member (key) || obj.get_member (key).get_node_type () != Json.NodeType.ARRAY) {
+                return list;
+            }
+            var arr = obj.get_array_member (key);
+            for (uint i = 0; i < arr.get_length (); i++) {
+                var r = arr.get_object_element (i);
+                var name = json_str (r, "name");
+                if (name.length == 0) name = json_str (r, "title");
+                var url = json_str (r, "url");
+                var direct = json_str (r, "directUrl");
+                if (url.length == 0) url = direct;
+                if (name.length == 0 || url.length == 0) continue;
+                var cat = json_str (r, "category", "综合");
+                var item = new TrackItem ();
+                var rk = json_str (r, "key");
+                item.key = rk.length > 0 ? rk : @"radio:$url";
+                item.kind = "radio";
+                item.title = name;
+                item.artist = cat;
+                item.category = cat;
+                item.source = json_str (r, "source");
+                item.pic = json_str (r, "pic");
+                item.url = url;
+                item.direct_url = direct.length > 0 ? direct : url;
+                item.raw_url = json_str (r, "rawUrl");
+                item.codec = json_str (r, "codec");
+                item.bitrate = (int) json_int (r, "bitrate", 0);
+                item.country = json_str (r, "country");
+                item.tags = json_str (r, "tags");
+                item.vip_playable = true;
+                list.add (item);
+            }
+            return list;
+        }
+    }
+}
