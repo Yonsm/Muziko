@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace muziko::dialogs {
@@ -24,7 +25,10 @@ bool prompt_text(HWND owner, const std::wstring& title, const std::wstring& labe
                  std::string& value_utf8_out, bool allow_empty = true,
                  const std::wstring& placeholder = L"",
                  const std::wstring& action_label = L"",
-                 const std::wstring& action_url = L"");
+                 const std::wstring& action_url = L"",
+                 const std::wstring& ok_label = L"",
+                 const std::wstring& ok_empty_label = L"",
+                 std::function<bool(const std::string&, std::string&)> on_submit = nullptr);
 
 enum class AboutAction {
   Close = 0,

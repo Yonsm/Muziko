@@ -27,7 +27,13 @@ class VirtualList {
 
   void set_items(std::vector<TrackItem> items, bool reset_scroll = true);
   void append_items(std::vector<TrackItem> more_items);
+  bool update_item_pic(const std::string& key, const std::string& pic) {
+    bool hit = false;
+    for (auto& t : items_) if (t.pic.empty() && t.canonical_key() == key) { t.pic = pic; hit = true; }
+    return hit;
+  }
   const std::vector<TrackItem>& items() const { return items_; }
+  bool has_downloadable() const { return has_downloadable_; }
 
   void set_bounds(D2D1_RECT_F bounds);
   D2D1_RECT_F bounds() const { return bounds_; }
@@ -41,7 +47,6 @@ class VirtualList {
   bool on_mouse_leave();
   ListHitResult hit_test(float x, float y) const;
 
-  void set_scanning(bool scanning) { is_scanning_ = scanning; }
   void set_error(std::string msg) { error_msg_ = std::move(msg); }
   void set_empty_state(std::wstring msg, std::wstring action_label = L"") {
     empty_msg_ = std::move(msg);
@@ -63,11 +68,15 @@ class VirtualList {
     bool ready = false;
   };
 
+  int col_count() const;
+  int row_count() const;
+  int hit_cell(float x, float y, float& cell_r) const;
   float max_scroll() const;
   void clamp_scroll();
   bool ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite);
 
   std::vector<TrackItem> items_;
+  bool has_downloadable_ = false;
   std::vector<CachedRowText> text_cache_;
   D2D1_RECT_F bounds_{};
   float scroll_y_ = 0.0f;
@@ -75,7 +84,6 @@ class VirtualList {
   int hover_idx_ = -1;
   bool hover_fav_ = false;
   bool hover_more_ = false;
-  bool is_scanning_ = false;
   std::string error_msg_;
   std::wstring empty_msg_ = L"暂无曲目";
   std::wstring empty_action_label_;

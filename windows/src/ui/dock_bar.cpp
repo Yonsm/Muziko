@@ -207,12 +207,10 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       if (bmp) {
         dc->DrawBitmap(bmp, cov_rc);
       } else {
-        brush->SetColor(theme.border);
-        dc->FillRoundedRectangle(D2D1::RoundedRect(cov_rc, 6.0f, 6.0f), brush);
+        draw_cover_placeholder(dc, brush, cov_rc, 6.0f, cur->kind, theme);
       }
     } else {
-      brush->SetColor(theme.border);
-      dc->FillRoundedRectangle(D2D1::RoundedRect(cov_rc, 6.0f, 6.0f), brush);
+      draw_cover_placeholder(dc, brush, cov_rc, 6.0f, "", theme);
     }
 
     float text_left = cov_rc.right + (is_narrow ? 8.0f : 10.0f);
