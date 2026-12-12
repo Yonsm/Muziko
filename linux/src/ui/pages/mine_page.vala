@@ -16,7 +16,6 @@ namespace Muziko {
         private bool radio_enabled = true;
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
 
-        public signal void add_to_playlist_requested (TrackItem track);
         public signal void download_tracks_requested (GenericArray<TrackItem> tracks);
         public signal void open_podcast_requested (PodcastFeed feed);
         public signal void list_actions_changed (bool has_tracks, bool has_downloadable);
@@ -93,21 +92,19 @@ namespace Muziko {
             return mode != "podcasts" && mode != "radios";
         }
 
+        public bool is_radio_mode () {
+            return mode == "radios";
+        }
+
+        public bool is_podcast_mode () {
+            return mode == "podcasts";
+        }
+
         public void set_column_count (int cols) {
             int clamped = cols.clamp (1, 3);
             if (col_count == clamped) return;
             col_count = clamped;
             render_list ();
-        }
-
-        public void play_all () {
-            var list = current_tracks ();
-            if (list.length == 0) {
-                controller.toast_requested ("当前列表为空", false);
-                return;
-            }
-            controller.play_list (list, 0);
-            controller.toast_requested (@"正在播放全部 · 共 $(list.length) 首", false);
         }
 
         public void activate () {
@@ -248,8 +245,8 @@ namespace Muziko {
                             false,
                             i + 1
                         );
-                        row.play_requested.connect (() => controller.play_now_top (item));
-                        row.add_playlist_requested.connect ((t) => add_to_playlist_requested (t));
+                        int row_idx = i;
+                        row.play_requested.connect (() => controller.play_list (eps, row_idx));
                         rendered_rows.add (row);
                         ep_grid.attach (row, i % col_count, i / col_count, 1, 1);
                     }
@@ -262,9 +259,9 @@ namespace Muziko {
             list_actions_changed (list.length > 0, has_downloadable ());
             if (list.length == 0) {
                 string empty = mode == "fav"
-                    ? "暂无收藏，点击曲目右侧爱心即可收藏"
+                    ? "暂无收藏，在播放条或播放页点击爱心即可收藏"
                     : (mode == "radios"
-                        ? "暂无电台收藏，点击任意电台右侧爱心即可收藏"
+                        ? "暂无电台收藏，在播放条或播放页点击爱心即可收藏"
                         : (mode == "hist" ? "暂无最近播放记录" : "歌单为空，可在正在播放浮层或右键菜单加入曲目"));
                 var lbl = new Gtk.Label (empty);
                 lbl.add_css_class ("mz-muted");
@@ -298,12 +295,15 @@ namespace Muziko {
                     true,
                     i + 1
                 );
-                row.play_requested.connect (() => controller.play_now_top (item));
-                row.add_playlist_requested.connect ((t) => add_to_playlist_requested (t));
-                row.download_requested.connect ((t) => {
-                    var single = new GenericArray<TrackItem> ();
-                    single.add (t);
-                    download_tracks_requested (single);
+                int row_idx = i;
+                row.play_requested.connect (() => {
+                    if (list[row_idx].kind == "radio") {
+                        var single = new GenericArray<TrackItem> ();
+                        single.add (list[row_idx]);
+                        controller.play_list (single, 0);
+                    } else {
+                        controller.play_list (list, row_idx);
+                    }
                 });
                 if (pl_id.length > 0) {
                     string target_pl = pl_id;

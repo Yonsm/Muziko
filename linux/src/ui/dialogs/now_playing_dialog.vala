@@ -104,7 +104,7 @@ namespace Muziko {
                 ctrl.progress_updated.connect (sync_progress),
                 ctrl.lyrics_updated.connect (sync_lyrics),
                 ctrl.queue_updated.connect (sync_queue),
-                ctrl.personal_updated.connect (() => { sync_track (); sync_queue (); }),
+                ctrl.personal_updated.connect (sync_track),
                 ctrl.volume_updated.connect (sync_volume),
                 ctrl.sleep_updated.connect (sync_sleep)
             };
@@ -790,9 +790,6 @@ namespace Muziko {
                 var item = q[i];
                 int idx = i;
                 bool is_cur = i == cur_idx;
-                bool is_fav = item.kind == "radio"
-                    ? controller.user_store.is_radio_subscribed (item.canonical_key (), item.url)
-                    : controller.user_store.is_favorite (item.canonical_key ());
 
                 var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
                 row.add_css_class ("mz-row");
@@ -828,13 +825,6 @@ namespace Muziko {
                 tag.add_css_class ("mz-tag");
                 row.append (tag);
 
-                var fav_btn = new Gtk.Button.from_icon_name (is_fav ? "emblem-favorite-symbolic" : "starred-symbolic");
-                fav_btn.add_css_class ("mz-icon-btn");
-                if (is_fav) fav_btn.add_css_class ("fav-on");
-                var item_fav = item.copy ();
-                fav_btn.clicked.connect (() => controller.toggle_favorite (item_fav));
-                row.append (fav_btn);
-
                 var rm_btn = new Gtk.Button.from_icon_name ("window-close-symbolic");
                 rm_btn.add_css_class ("mz-icon-btn");
                 rm_btn.tooltip_text = "移出队列";
@@ -842,7 +832,14 @@ namespace Muziko {
                 row.append (rm_btn);
 
                 var click = new Gtk.GestureClick ();
-                click.released.connect (() => controller.play_index (idx));
+                click.released.connect (() => {
+                    if (idx == controller.user_store.queue_index) {
+                        if (controller.is_playing || controller.is_buffering) switch_mode (false);
+                        else controller.play ();
+                    } else {
+                        controller.play_index (idx);
+                    }
+                });
                 info.add_controller (click);
 
                 // GTK4 原生拖拽排序（带行快照浮层与插入指示线）
