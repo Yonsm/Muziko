@@ -412,7 +412,7 @@ extension AppState {
                 await self.loadLocalPage(reset: true)
             } catch {
                 self.syncLocalScanning(false)
-                self.localError = tr("重扫失败：\(error.localizedDescription)", "Rescan failed: \(error.localizedDescription)")
+                self.localError = error.localizedDescription.isEmpty ? tr("重扫失败", "Rescan failed") : error.localizedDescription
                 self.showToast(self.localError ?? "", isError: true)
             }
         }.value
@@ -431,7 +431,7 @@ extension AppState {
             showToast(tr("已删除：\(track.title)", "Deleted: \(track.title)"))
             await loadLocalPage(reset: true)
         } catch {
-            showToast(tr("删除失败：\(error.localizedDescription)", "Delete failed: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("删除失败", "Delete failed") : error.localizedDescription, isError: true)
         }
     }
 }

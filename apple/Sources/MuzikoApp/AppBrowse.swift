@@ -80,7 +80,7 @@ extension AppState {
             }
             return sorted(detail.tracks)
         } catch {
-            showToast(tr("歌单加载失败：\(error.localizedDescription)", "Failed to load playlist: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("加载歌单失败", "Failed to load playlist") : error.localizedDescription, isError: true)
             return nil
         }
     }
@@ -101,7 +101,7 @@ extension AppState {
             playlists = (try? await client.fetchPlaylists()) ?? playlists
             showToast(tr("已存为歌单「\(trimmed)」（\(tracks.count) 首）", "Saved \"\(trimmed)\" (\(tracks.count) tracks)"))
         } catch {
-            showToast(tr("保存歌单失败：\(error.localizedDescription)", "Save playlist failed: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("保存歌单失败", "Save playlist failed") : error.localizedDescription, isError: true)
         }
     }
 
@@ -113,7 +113,7 @@ extension AppState {
             let name = !pl.title.isEmpty ? pl.title : (!detail.playlist.title.isEmpty ? detail.playlist.title : tr("自建歌单", "Playlist"))
             await saveTracksAsPlaylist(name: name, tracks: detail.tracks)
         } catch {
-            showToast(tr("存为歌单失败：\(error.localizedDescription)", "Save playlist failed: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("存为歌单失败", "Save playlist failed") : error.localizedDescription, isError: true)
         }
     }
 
@@ -172,7 +172,7 @@ extension AppState {
             showToast(msg.isEmpty ? tr("已推至\(label)", "Pushed to \(label)") : msg, persist: true)
         } catch {
             progressTask.cancel()
-            showToast(tr("\(dir.isEmpty ? "推送歌单" : "推送曲库")失败：\(error.localizedDescription)", "Push failed: \(error.localizedDescription)"), isError: true, persist: true)
+            showToast(error.localizedDescription.isEmpty ? tr("推送失败", "Push failed") : error.localizedDescription, isError: true, persist: true)
         }
     }
 
@@ -201,7 +201,7 @@ extension AppState {
             activeQueueTitle = detail.playlist.title
             return detail.tracks
         } catch {
-            showToast(tr("解析歌单失败：\(error.localizedDescription)", "Resolve failed: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("解析歌单失败", "Resolve failed") : error.localizedDescription, isError: true)
             return nil
         }
     }

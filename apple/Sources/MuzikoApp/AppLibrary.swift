@@ -82,7 +82,7 @@ extension AppState {
             syncStoreFavorites()
             showToast(added ? tr("已收藏：\(track.title)", "Favorited: \(track.title)") : tr("已取消收藏：\(track.title)", "Removed favorite: \(track.title)"))
         } catch {
-            showToast(tr("收藏操作失败：\(error.localizedDescription)", "Favorite failed: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("收藏操作失败", "Favorite failed") : error.localizedDescription, isError: true)
         }
     }
 
@@ -96,7 +96,7 @@ extension AppState {
             showToast(tr("已创建歌单：\(trimmed)", "Created playlist: \(trimmed)"))
             return created
         } catch {
-            showToast(tr("创建歌单失败：\(error.localizedDescription)", "Create playlist failed: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("创建歌单失败", "Create playlist failed") : error.localizedDescription, isError: true)
             return nil
         }
     }
@@ -107,7 +107,7 @@ extension AppState {
             playlists.removeAll { $0.id == playlist.id }
             showToast(tr("已删除歌单：\(playlist.name)", "Deleted playlist: \(playlist.name)"))
         } catch {
-            showToast(tr("删除歌单失败：\(error.localizedDescription)", "Delete playlist failed: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("删除歌单失败", "Delete playlist failed") : error.localizedDescription, isError: true)
         }
     }
 
@@ -117,7 +117,7 @@ extension AppState {
             playlists = (try? await client.fetchPlaylists()) ?? playlists
             showToast(tr("已加入歌单", "Added to playlist"))
         } catch {
-            showToast(tr("加入歌单失败：\(error.localizedDescription)", "Add to playlist failed: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("加入歌单失败", "Add to playlist failed") : error.localizedDescription, isError: true)
         }
     }
 
@@ -127,7 +127,7 @@ extension AppState {
             playlists = (try? await client.fetchPlaylists()) ?? playlists
             showToast(tr("已从歌单移除", "Removed from playlist"))
         } catch {
-            showToast(tr("移除失败：\(error.localizedDescription)", "Remove failed: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("移除失败", "Remove failed") : error.localizedDescription, isError: true)
         }
     }
 
@@ -139,7 +139,7 @@ extension AppState {
             playlists = (try? await client.fetchPlaylists()) ?? playlists
             showToast(tr("已重命名歌单为：\(trimmed)", "Renamed to: \(trimmed)"))
         } catch {
-            showToast(tr("重命名失败：\(error.localizedDescription)", "Rename failed: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("重命名失败", "Rename failed") : error.localizedDescription, isError: true)
         }
     }
 

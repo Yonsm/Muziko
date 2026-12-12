@@ -370,7 +370,7 @@ struct MainShellView: View {
             case .failure(let err):
                 let nsErr = err as NSError
                 if !(nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError) {
-                    state.showToast(tr("选择音频失败：\(err.localizedDescription)", "Failed to pick audio: \(err.localizedDescription)"), isError: true)
+                    state.showToast(err.localizedDescription.isEmpty ? tr("选择音频失败", "Failed to pick audio") : err.localizedDescription, isError: true)
                 }
             }
         }

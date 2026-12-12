@@ -83,7 +83,7 @@ extension AppState {
             await syncFromUserStore(applyTab: false)
             showToast(tr("已清空本机数据", "Local data cleared"))
         } catch {
-            showToast(tr("清空失败：\(error.localizedDescription)", "Clear failed: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("清空失败", "Clear failed") : error.localizedDescription, isError: true)
         }
     }
 
@@ -111,7 +111,7 @@ extension AppState {
             showToast(tr("\(label) 会员凭据已保存", "Saved VIP Cookie for \(label)"))
             return true
         } catch {
-            showToast(tr("保存失败：\(error.localizedDescription)", "Save failed: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("保存失败", "Save failed") : error.localizedDescription, isError: true)
             return false
         }
     }
@@ -123,7 +123,7 @@ extension AppState {
             let label = features.sourceShortName(platform)
             showToast(tr("已清除 \(label) 会员", "Signed out of \(label)"))
         } catch {
-            showToast(tr("退出失败：\(error.localizedDescription)", "Sign out failed: \(error.localizedDescription)"), isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("退出失败", "Sign out failed") : error.localizedDescription, isError: true)
         }
     }
 
