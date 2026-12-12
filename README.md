@@ -99,7 +99,7 @@ make -C server cross
 - `no_tls`：默认忽略上游 HTTPS 证书校验（用于根证书过期的老旧 32 位 Android TV 等环境）
 
 ```sh
-(cd server && go build -tags "no_store,no_sources,no_r1" -o muziko ./cmd/muziko)
+(cd server && go generate ./web && go build -tags "no_store,no_sources,no_r1" -o muziko ./cmd/muziko)
 ```
 
 ## 目录数据
@@ -144,7 +144,7 @@ bash server/deploy.sh root@host 密码 [音乐目录]
 | --- | --- | --- | --- | --- |
 | Server | 已验收 | 纯 Go 静态单二进制（CLI + 内嵌 Web PWA） | 独立 HTTP(S) 服务端（`-tags no_store`） | [server/README.md](server/README.md) |
 | Android | 已验收 | `app-daemon`（内嵌服务）+ `app-player`（纯 Kotlin，含 TV） | Daemon 提供 HTTP 服务；Player 内置 JNI + 可连远程 Server | [android/README.md](android/README.md) |
-| Apple | 已验收 | macOS 14+ / iOS 16+ / iPadOS 16+ / tvOS 16+（Swift 6 + SwiftUI） | 内置 FFI 核心 + 可连远程 Server | [apple/README.md](apple/README.md) |
+| Apple | 已验收 | macOS 14+ / iOS 16+ / iPadOS 16+（Swift 6 + SwiftUI） | 内置 FFI 核心 + 可连远程 Server | [apple/README.md](apple/README.md) |
 | Linux | 仅草稿 | GTK4 + Vala + GStreamer + MPRIS2（`.deb` / AppImage） | 内置 C-ABI 核心 + 可连远程 Server | [linux/README.md](https://github.com/Yonsm/Muziko/blob/linux/linux/README.md) |
 | Windows | 仅草稿 | Win32 + Direct2D + Media Foundation + SMTC（x64 便携包） | 内置 C-ABI 核心 + 可连远程 Server | [windows/README.md](https://github.com/Yonsm/Muziko/blob/windows/windows/README.md) |
 

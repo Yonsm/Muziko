@@ -3,6 +3,8 @@
 /muziko-*
 /server/muziko
 /server/muziko-*
+/server/web/index.htm.gz
+/server/web/index_meta_gen.go
 /bin/
 /dist/
 .cache/

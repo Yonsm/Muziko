@@ -449,9 +449,7 @@ public struct MuzikoModalHeader<Center: View, Trailing: View>: View {
                 if let backAction {
                     MuzikoIconBtn("chevron.left", pal: pal, size: btnSide, iconSize: icoSize, weight: .semibold, bg: pal.subtleCircle, action: backAction)
                         .disabled(onBack == nil && closeDisabled)
-                        #if !os(tvOS)
                         .keyboardShortcut(.escape, modifiers: [])
-                        #endif
                         #if os(macOS)
                         .help(tr("返回", "Back"))
                         #endif

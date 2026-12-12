@@ -21,9 +21,10 @@ type cachedMatch struct {
 
 // OnlineProvider 基于 sources.json 规则实现在线音乐源的全部可选接口。
 type OnlineProvider struct {
-	src         OnlineSource
-	rootHeaders map[string]string
-	cli         *http.Client
+	src           OnlineSource
+	rootHeaders   map[string]string
+	cli           *http.Client
+	canPageSearch bool
 
 	mu            sync.RWMutex
 	cookie        string
@@ -47,18 +48,26 @@ type OnlineProvider struct {
 // NewOnlineProvider 根据配置创建一个动态在线音乐源实例。
 func NewOnlineProvider(src OnlineSource, rootHeaders map[string]string, cookie string) *OnlineProvider {
 	p := &OnlineProvider{
-		src:         src,
-		rootHeaders: rootHeaders,
-		cli:         newSafeClient(),
-		metaMap:     make(map[string]Track),
-		stateMap:    make(map[string]map[string]any),
-		picMap:      make(map[string]string),
-		matchCache:  make(map[string]cachedMatch),
-		exportSem:   make(chan struct{}, 1),
-		initVars:    make(map[string]any),
+		src:           src,
+		rootHeaders:   rootHeaders,
+		cli:           newSafeClient(),
+		canPageSearch: detectSearchPagination(src),
+		metaMap:       make(map[string]Track),
+		stateMap:      make(map[string]map[string]any),
+		picMap:        make(map[string]string),
+		matchCache:    make(map[string]cachedMatch),
+		exportSem:     make(chan struct{}, 1),
+		initVars:      make(map[string]any),
 	}
 	p.SetCookie(cookie)
 	return p
+}
+
+// SetHTTPClient 替换底层 HTTP 客户端（供测试注入离线 RoundTripper）。
+func (p *OnlineProvider) SetHTTPClient(c *http.Client) {
+	if c != nil {
+		p.cli = c
+	}
 }
 
 func (p *OnlineProvider) Name() string { return p.src.ID() }
@@ -89,6 +98,33 @@ func (p *OnlineProvider) CookieNeed() []string {
 
 func (p *OnlineProvider) BoardPagination() bool {
 	return p.src.Ops.Boards != nil && p.src.Ops.Boards.Page
+}
+
+func (p *OnlineProvider) SearchPagination() bool { return p.canPageSearch }
+
+func detectSearchPagination(src OnlineSource) bool {
+	if src.Remote != "" {
+		return true
+	}
+	op := src.Ops.Search
+	if op == nil {
+		return false
+	}
+	hasPageVar := func(s string) bool { return strings.Contains(s, "{offset") || strings.Contains(s, "{page") }
+	if hasPageVar(op.URL) {
+		return true
+	}
+	for _, v := range op.Query {
+		if hasPageVar(v) {
+			return true
+		}
+	}
+	if op.Body != nil {
+		if b, err := json.Marshal(op.Body); err == nil && hasPageVar(string(b)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *OnlineProvider) PlaybackHeaders(source, targetURL string) map[string]string {
@@ -437,17 +473,27 @@ func (p *OnlineProvider) ensureInit(ctx context.Context) {
 }
 
 func (p *OnlineProvider) Search(ctx context.Context, q string, limit int) ([]Track, error) {
+	return p.SearchPage(ctx, q, limit, 0)
+}
+
+func (p *OnlineProvider) SearchPage(ctx context.Context, q string, limit, offset int) ([]Track, error) {
 	if q == "" {
 		return []Track{}, nil
 	}
 	if limit <= 0 {
-		limit = 20
+		limit = 30
 	}
 	if limit > 30 {
 		limit = 30
 	}
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > 0 && !p.SearchPagination() {
+		return []Track{}, nil
+	}
 	if p.src.Remote != "" {
-		return p.remoteSearch(ctx, q, limit)
+		return p.remoteSearch(ctx, q, limit, offset)
 	}
 	op := p.src.Ops.Search
 	if op == nil {
@@ -457,10 +503,11 @@ func (p *OnlineProvider) Search(ctx context.Context, q string, limit int) ([]Tra
 	vars := p.makeVars("")
 	vars["q"] = q
 	vars["limit"] = strconv.Itoa(limit)
-	vars["offset"] = "0"
-	vars["page"] = "1"
+	vars["offset"] = strconv.Itoa(offset)
+	vars["page"] = strconv.Itoa(offset/limit + 1)
+	vars["page0"] = strconv.Itoa(offset / limit)
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
-	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
+	data, _, err := doWithHosts(withParamSign(withSigner(ctx, p.src.Sign), op.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
 	if err != nil {
 		return nil, err
 	}
@@ -991,7 +1038,7 @@ func (p *OnlineProvider) BoardTracks(ctx context.Context, bangID int, limit int,
 	vars["page"] = strconv.Itoa(offset/limit + 1)
 	vars["page0"] = strconv.Itoa(offset / limit)
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
-	data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), false, false, vars)
+	data, _, err := doWithHosts(withParamSign(withSigner(ctx, p.src.Sign), op.Sign), p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), false, false, vars)
 	if err != nil || !EvalOK(data, p.resolveOK(op.OK, false)) {
 		if err != nil {
 			return nil, err
@@ -1020,7 +1067,7 @@ func (p *OnlineProvider) BoardTracks(ctx context.Context, bangID int, limit int,
 }
 
 // remoteSearch 与 remoteURL 为复杂三方 HTTP 源（remote 字段）提供逃生通道。
-func (p *OnlineProvider) remoteSearch(ctx context.Context, q string, limit int) ([]Track, error) {
+func (p *OnlineProvider) remoteSearch(ctx context.Context, q string, limit, offset int) ([]Track, error) {
 	u, err := url.Parse(strings.TrimRight(p.src.Remote, "/") + "/search")
 	if err != nil || netx.ValidateProxyURL(ctx, u) != nil {
 		return nil, ErrNotFound
@@ -1028,6 +1075,9 @@ func (p *OnlineProvider) remoteSearch(ctx context.Context, q string, limit int) 
 	params := u.Query()
 	params.Set("q", q)
 	params.Set("limit", strconv.Itoa(limit))
+	if offset > 0 {
+		params.Set("offset", strconv.Itoa(offset))
+	}
 	params.Set("source", p.src.ID())
 	u.RawQuery = params.Encode()
 	data, _, err := doRequest(ctx, p.cli, http.MethodGet, u.String(), nil, nil, mergeHeaders(nil, p.rootHeaders, p.src.Headers), "", false, false, nil)

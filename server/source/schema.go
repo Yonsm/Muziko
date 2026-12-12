@@ -32,9 +32,10 @@ type Config struct {
 	Podcast  []PodcastSource   `json:"podcast,omitempty"`
 }
 
-// SignSpec 描述按参数名排序拼接后再 MD5 的请求签名（酷狗等 Web 接口的 signature 规则）。
+// SignSpec 描述内置请求签名（如酷狗 MD5 参数签名与 B 站 WBI 签名）。
 type SignSpec struct {
-	Salt  string `json:"salt"`
+	Type  string `json:"type,omitempty"`
+	Salt  string `json:"salt,omitempty"`
 	Param string `json:"param,omitempty"`
 }
 
@@ -198,6 +199,7 @@ type BoardSpec struct {
 	Headers map[string]string `json:"headers,omitempty"`
 	Query   map[string]string `json:"query,omitempty"`
 	Body    any               `json:"body,omitempty"`
+	Sign    *SignSpec         `json:"sign,omitempty"`
 	OK      map[string]any    `json:"ok,omitempty"`
 	List    string            `json:"list,omitempty"`
 	Map     map[string]string `json:"map,omitempty"`
@@ -448,14 +450,38 @@ func mergeByID[T interface {
 	if len(overlay) == 0 {
 		return slices.Clone(base)
 	}
+	normID := func(item T) string { return strings.ToLower(item.ID()) }
+	if !slices.ContainsFunc(overlay, func(item T) bool { return item.isStub() }) {
+		overByID := make(map[string]T, len(overlay))
+		for _, item := range overlay {
+			overByID[normID(item)] = item
+		}
+		used := make(map[string]bool, len(overlay))
+		out := make([]T, 0, len(base)+len(overlay))
+		for _, b := range base {
+			id := normID(b)
+			if item, ok := overByID[id]; ok {
+				out = append(out, item)
+				used[id] = true
+			} else {
+				out = append(out, b)
+			}
+		}
+		for _, item := range overlay {
+			if !used[normID(item)] {
+				out = append(out, item)
+			}
+		}
+		return out
+	}
 	baseByID := make(map[string]T, len(base))
 	for _, b := range base {
-		baseByID[b.ID()] = b
+		baseByID[normID(b)] = b
 	}
 	seen := make(map[string]bool, len(overlay))
 	out := make([]T, 0, len(base)+len(overlay))
 	for _, item := range overlay {
-		id := item.ID()
+		id := normID(item)
 		seen[id] = true
 		if item.isStub() {
 			if b, ok := baseByID[id]; ok {
@@ -466,7 +492,7 @@ func mergeByID[T interface {
 		out = append(out, item)
 	}
 	for _, b := range base {
-		if !seen[b.ID()] {
+		if !seen[normID(b)] {
 			out = append(out, b)
 		}
 	}

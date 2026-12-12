@@ -23,6 +23,7 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache: false
+      - run: go generate ./web
       - run: go vet ./...
       - run: go vet -tags "no_web no_r1" ./...
       - run: go test -race ./...
@@ -38,7 +39,8 @@ jobs:
           node <<'JS'
           const fs = require('node:fs');
           const vm = require('node:vm');
-          const html = fs.readFileSync('web/index.htm', 'utf8');
+          const zlib = require('node:zlib');
+          const html = zlib.gunzipSync(fs.readFileSync('web/index.htm.gz')).toString('utf8');
           const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
           if (!scripts.length) throw Error('No inline player script found');
           for (const [, source] of scripts) new vm.Script(source);

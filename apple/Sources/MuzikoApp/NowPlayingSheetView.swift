@@ -141,7 +141,6 @@ public struct NowPlayingSheetView: View {
         return tr("队列 (\(count))", "Queue (\(count))")
     }
 
-    #if !os(tvOS)
     private func queueMenuItems() -> [MuzikoContextItem] {
         guard !player.queue.isEmpty else { return [] }
         var items: [MuzikoContextItem] = []
@@ -197,7 +196,6 @@ public struct NowPlayingSheetView: View {
         })
         return items
     }
-    #endif
 
     private var sheetTopBar: some View {
         MuzikoModalHeader(pal: pal, onClose: { closeSheet() }) {
@@ -214,23 +212,7 @@ public struct NowPlayingSheetView: View {
             ], pal: pal)
         } trailing: {
             if selectedPanel == 1 && !player.queue.isEmpty {
-                #if os(tvOS)
-                HStack(spacing: 8) {
-                    if player.queue.count >= 2 {
-                        Button {
-                            if state.cycleQueueSort() {
-                                state.showToast(state.sortLabel(for: state.queueSortMode))
-                                queueLocateToken += 1
-                            }
-                        } label: { Label { Text(state.sortLabel(for: state.queueSortMode)) } icon: { MuzikoSymbolView("muziko.order", size: 16) } }
-                    }
-                    MuzikoIconBtn("trash", pal: pal, size: muzikoNavSide, iconSize: muzikoNavIcon, bg: pal.subtleCircle) {
-                        state.activeQueueTitle = ""; state.queueSortMode = ""; player.clearQueue(); state.showToast(tr("已清空播放队列", "Queue cleared"))
-                    }
-                }
-                #else
                 MuzikoMenuButton(pal: pal, help: tr("队列操作", "Queue actions")) { queueMenuItems() }
-                #endif
             }
         }
         .padding(.horizontal, 22)
@@ -320,15 +302,11 @@ public struct NowPlayingSheetView: View {
                 NowPlayingLyricsPanel(pal: pal, centered: true, onBackgroundTap: onToggleLyrics)
             } else {
                 let art = largeArtwork(size: coverSize)
-                #if !os(tvOS)
                 if let onToggleLyrics {
                     art.onTapGesture(perform: onToggleLyrics)
                 } else {
                     art
                 }
-                #else
-                art
-                #endif
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -634,11 +612,9 @@ public struct NowPlayingSheetView: View {
             .help(muted ? tr("取消静音", "Unmute") : tr("静音", "Mute"))
             #endif
 
-            #if !os(tvOS)
             Slider(value: $player.volume, in: 0...1)
                 .controlSize(.mini)
                 .tint(pal.accent)
-            #endif
         }
         .padding(.horizontal, 2)
     }
@@ -719,10 +695,12 @@ public struct NowPlayingSheetView: View {
     private func queueRow(item: TrackItem, idx: Int, isNarrow: Bool, isPlayed: Bool, proxy: ScrollViewProxy, viewportH: CGFloat) -> some View {
         let active = (idx == player.currentIndex)
         let badge = item.sourceLabel
+        let titleFont: Font = .system(size: 15, weight: active ? .medium : .regular)
+        let subFont: Font = .system(size: 12.5)
+        let badgeFont: Font = .system(size: 11.5, weight: .semibold)
         let btnSide: CGFloat = isNarrow ? 30 : 34
         let isDragging = (draggingQueueIndex == idx)
         let dropEdge: Alignment? = dragTargetIndex == idx ? draggingQueueIndex.flatMap { $0 > idx ? .top : ($0 < idx ? .bottom : nil) } : nil
-        #if !os(tvOS)
         let rowStep: CGFloat = (isNarrow ? 40 : 44) + 18
         let dragGesture = DragGesture(minimumDistance: 5, coordinateSpace: .named("queueViewport"))
             .onChanged { val in
@@ -763,10 +741,8 @@ public struct NowPlayingSheetView: View {
                     withAnimation(.easeInOut(duration: 0.16)) { player.moveQueueItem(fromIndex: from, toIndex: to) }
                 }
             }
-        #endif
 
         let rowContent = HStack(spacing: isNarrow ? 8 : 12) {
-            #if !os(tvOS)
             MuzikoSymbolView("line.3.horizontal", size: 16)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(pal.text3)
@@ -774,7 +750,6 @@ public struct NowPlayingSheetView: View {
                 .contentShape(Rectangle())
                 .help(tr("拖拽排序", "Drag to reorder"))
                 .highPriorityGesture(dragGesture)
-            #endif
 
             Button {
                 guard draggingQueueIndex == nil else { return }
@@ -815,11 +790,11 @@ public struct NowPlayingSheetView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title)
-                            .font(.system(size: 15, weight: .medium))
+                            .font(titleFont)
                             .foregroundStyle(active ? pal.accent : pal.text)
                             .lineLimit(1)
                         Text(item.kind == "podcast" ? ([item.artist, item.duration, isPlayed ? tr("已听", "Played") : ""].filter { !$0.isEmpty }.joined(separator: " · ")) : (item.artist.isEmpty ? (item.kind == "radio" ? tr("网络电台", "Radio") : tr("曲库", "Lib")) : item.artist))
-                            .font(.system(size: 12.5))
+                            .font(subFont)
                             .foregroundStyle(pal.text2)
                             .lineLimit(1)
                     }
@@ -827,7 +802,7 @@ public struct NowPlayingSheetView: View {
 
                     if !isNarrow {
                         Text(badge)
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(badgeFont)
                             .foregroundStyle(pal.text2)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
@@ -881,7 +856,6 @@ public struct NowPlayingSheetView: View {
             #if os(macOS)
             .onHover { inside in hoveredQueueIndex = inside ? idx : (hoveredQueueIndex == idx ? nil : hoveredQueueIndex) }
             #endif
-            #if !os(tvOS)
             .muzikoContextMenu(accent: pal.accent) {
                 trackContextMenuItems(
                     state: state,
@@ -893,7 +867,6 @@ public struct NowPlayingSheetView: View {
                     onDestructive: { state.removeTrackFromQueue(at: idx) }
                 )
             }
-            #endif
 
         row
     }
@@ -933,26 +906,6 @@ private struct NowPlayingProgressSection: View {
                 .foregroundStyle(pal.accent)
                 .frame(height: 28)
             } else {
-                #if os(tvOS)
-                ProgressView(value: sliderValue, total: maxDur)
-                    .tint(pal.accent)
-                HStack(spacing: 20) {
-                    Text(AppState.formatTime(shownTime))
-                    Spacer()
-                    Button { player.seek(to: max(0, timeState.currentTime - 15)) } label: {
-                        Label(tr("后退 15s", "-15s"), systemImage: "gobackward.15")
-                            .font(.caption)
-                    }
-                    Button { player.seek(to: min(maxDur, timeState.currentTime + 15)) } label: {
-                        Label(tr("快进 15s", "+15s"), systemImage: "goforward.15")
-                            .font(.caption)
-                    }
-                    Spacer()
-                    Text(AppState.formatTime(timeState.duration))
-                }
-                .font(.system(size: 11.5).monospacedDigit())
-                .foregroundStyle(pal.text3)
-                #else
                 Slider(
                     value: Binding(
                         get: { sliderValue },
@@ -981,7 +934,6 @@ private struct NowPlayingProgressSection: View {
                 }
                 .font(.system(size: 11.5).monospacedDigit())
                 .foregroundStyle(pal.text3)
-                #endif
             }
         }
     }
@@ -1000,7 +952,6 @@ private struct NowPlayingLyricsPanel: View {
         let activeIdx = player.activeLyricIndex(at: timeState.currentTime)
         Group {
             if player.lyrics.isEmpty {
-                #if !os(tvOS)
                 if let onBackgroundTap {
                     lyricEmptyState
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1009,9 +960,6 @@ private struct NowPlayingLyricsPanel: View {
                 } else {
                     lyricEmptyState
                 }
-                #else
-                lyricEmptyState
-                #endif
             } else {
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
@@ -1048,9 +996,7 @@ private struct NowPlayingLyricsPanel: View {
                         .padding(.bottom, centered ? 90 : 180)
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
-                        #if !os(tvOS)
                         .onTapGesture { onBackgroundTap?() }
-                        #endif
                     }
                     .modifier(LyricScrollPauseModifier {
                         lrcPauseAutoUntil = Date().addingTimeInterval(4.5)
@@ -1181,17 +1127,12 @@ private struct LyricScrollPauseModifier: ViewModifier {
     let onManualScroll: () -> Void
 
     func body(content: Content) -> some View {
-        #if os(tvOS)
-        content
-        #else
         content.simultaneousGesture(
             DragGesture(minimumDistance: 4).onChanged { _ in onManualScroll() }
         )
-        #endif
     }
 }
 
-#if !os(tvOS)
 @MainActor
 func trackContextMenuItems(
     state: AppState,
@@ -1240,7 +1181,6 @@ func trackContextMenuItems(
     }
     return items
 }
-#endif
 
 // MARK: - Add To Playlist Modal (Web #playlistModal add-mode counterpart)
 

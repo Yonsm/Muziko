@@ -2,11 +2,10 @@
 
 通用功能与数据说明见 [根目录 README](../README.md)。
 
-纯 Swift 6 + SwiftUI + AVFoundation + MediaPlayer，零第三方依赖（支持扫码登录，iOS 另支持 `WKWebView` 可选会员网页授权），静态链接 Go C-ABI（`-tags no_svr -buildmode=c-archive`），统一包名标识为 `me.muziko.apple.{macos,ios,tvos}`：
+纯 Swift 6 + SwiftUI + AVFoundation + MediaPlayer，零第三方依赖（支持扫码登录，iOS 另支持 `WKWebView` 可选会员网页授权），静态链接 Go C-ABI（`-tags no_svr -buildmode=c-archive`），统一包名标识为 `me.muziko.{macos,ios}`：
 
 - **macOS 14.0+**：单窗口隐藏标题栏原生界面、中英双语（跟随系统语言，支持 `MUZIKO_LANG=en|zh`）、播放中关闭窗口后台驻留（点击 Dock 唤回，未播放时关闭即退出）、统一 8 组快捷键与菜单栏实时播控（`⌘,`、`⌘↑/↓`、`⌘F`、`⌘R`）
 - **iOS / iPadOS 16.0+**：iOS 26 原生 `TabView` 与玻璃播放条、后台音频播放、从「文件」导入本地音频（`iOSAudioImportService`）与弱网恢复自动续播
-- **tvOS 16.0+**：瓷白唱片分层视差图标、焦点导航与 Siri Remote 遥控切歌
 
 ## 安装与分发
 
@@ -16,7 +15,7 @@ GitHub Release 默认产出免 Apple 付费开发者账号的通用安装包，�
   ```sh
   xattr -cr /Applications/Muziko.app
   ```
-- **iOS / tvOS（`Muziko-iOS-*.ipa` / `Muziko-tvOS-*.ipa`，未签名）**：可使用 AltStore、SideStore、Sideloadly、TrollStore 等工具自签安装，或使用免费 Apple ID 在 Xcode 中打开 `apple/Muziko.xcodeproj` 直接编译安装到真机。
+- **iOS / iPadOS（`Muziko-iOS-*.ipa`，未签名）**：可使用 AltStore、SideStore、Sideloadly、TrollStore 等工具自签安装，或使用免费 Apple ID 在 Xcode 中打开 `apple/Muziko.xcodeproj` 直接编译安装到真机。
 
 ## 构建
 
@@ -25,10 +24,9 @@ GitHub Release 默认产出免 Apple 付费开发者账号的通用安装包，�
 ```sh
 bash apple/build.sh macos
 bash apple/build.sh ios
-bash apple/build.sh tvos
 bash apple/build.sh all
 
-# 指定版本号或签名证书（未传时 macOS 为 ad-hoc，iOS/tvOS 产出 *-unsigned.ipa）
+# 指定版本号或签名证书（未传时 macOS 为 ad-hoc，iOS 产出 *-unsigned.ipa）
 MUZIKO_VERSION=0.7.0 CODESIGN_IDENTITY="Apple Development: ..." bash apple/build.sh ios
 ```
 
@@ -39,5 +37,5 @@ MUZIKO_VERSION=0.7.0 CODESIGN_IDENTITY="Apple Development: ..." bash apple/build
 ## 数据路径
 
 - 数据目录：`~/Library/Application Support/Muziko/`，设备本地配置统一收口至同目录 `muziko.cfg`（按编码字节去重写盘，不再写入 `UserDefaults`）；网络封面缓存上限 `128MB`，列表封面降采样 `160px`、锁屏封面 `512px`。
-- 工程清单：统一三端 Xcode 工程 `Muziko.xcodeproj` 与 SwiftPM 清单 `Package.swift`。
+- 工程清单：统一双端 Xcode 工程 `Muziko.xcodeproj` 与 SwiftPM 清单 `Package.swift`。
 - CI：[`.github/workflows/build-apple.yml`](../.github/workflows/build-apple.yml)

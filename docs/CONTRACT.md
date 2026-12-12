@@ -110,7 +110,7 @@ Muziko 保持对 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) 客�
 
 | 端点 | 用途 |
 | --- | --- |
-| `GET/POST /rpc/{op}` | 与本机 C-ABI 一致的统一业务 RPC（写操作仅允许 `POST`）：`health`、`about`、`library`（含曲库搜索框直粘三类天书/JSON/URL/`muziko://` 统一迁移）、`library_delete`、`rescan`、`search`、`boards`、`board`、`url`（支持可选 `next` 延时 5 秒预取下一首直链）、`lyric`、`pic`、`download`、`download_check`、`radios*`、`podcasts*`、`podcast`、`sources`、`vip*`、`transfer_*`、`userdata_get`、`userdata_put`（本机 C-ABI 另提供 `cancel_downloads`） |
+| `GET/POST /rpc/{op}` | 与本机 C-ABI 一致的统一业务 RPC（写操作仅允许 `POST`）：`health`、`about`、`library`（含曲库搜索框直粘三类天书/JSON/URL/`muziko://` 统一迁移）、`library_delete`、`rescan`、`search`（支持 `offset` 分页与 `hasMore`）、`boards`、`board`、`playlists`、`playlist`（`offset=0 && limit>100` 自动翻页至 500 首上限）、`playlist_export*`、`url`（支持可选 `next` 延时 5 秒预取下一首直链）、`lyric`、`pic`、`download`、`download_check`、`radios*`、`podcasts*`、`podcast`、`sources`、`vip*`、`transfer_*`、`userdata_get`、`userdata_put`（本机 C-ABI 另提供 `cancel_downloads`） |
 | `GET/POST /t/{token}` | 局域网三合一双向数据迁移临时页面（5 分钟有效，读后消费支持连续传输，不暴露永久令牌） |
 | `GET /pic?file=<rel>` | 本地曲库内嵌封面字节提取 |
 | `GET /lib/<rel>` | 本地曲库音频文件流（支持 `Range` 断点续传） |

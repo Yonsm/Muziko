@@ -12,7 +12,7 @@
 | **CLI Server** | `server/cmd/muziko` | 纯 Go 静态单二进制（`CGO_ENABLED=0`） | 直调 `muziko`（`-tags no_store`） | 是（HTTP(S) + Web PWA + R1） | — | Linux / macOS / Windows / NAS / 路由器 |
 | **Android Daemon** | `android/app-daemon` | Android 保活壳（`MuzikoService` + 开机自启） | JNI `libmuziko_daemon.so`（`-tags no_store`） | 是（HTTP(S) + Web PWA + R1） | — | Android 5.0+（旧机 / 电视盒子作家庭服务） |
 | **Web PWA** | `server/web` | 零框架单页 HTML/CSS/JS + SW + 按需 `hls.js` | 内嵌于 Server / Daemon（`!no_web`） | 否（消费方） | 直连宿主 Server | 桌面 / 移动浏览器 & PWA |
-| **Apple App** | `apple/` | SwiftUI + `AVPlayer` + `MediaPlayer` | 静态库 `libmuziko.a`（`-tags no_svr`） | 否 | 支持（`set_remote`） | macOS 14+ / iOS 16+ / iPadOS 16+ / tvOS 16+ |
+| **Apple App** | `apple/` | SwiftUI + `AVPlayer` + `MediaPlayer` | 静态库 `libmuziko.a`（`-tags no_svr`） | 否 | 支持（`set_remote`） | macOS 14+ / iOS 16+ / iPadOS 16+ |
 | **Android Player** | `android/app-player` | 纯 Kotlin + `MediaPlayer` + `MediaSession` | JNI `libmuziko_jni.so`（`-tags no_svr`） | 否 | 支持（`set_remote`） | Android 5.0+（手机 / 平板 / Android TV） |
 | **Linux App** | `linux/` | GTK4 + Vala + GStreamer + MPRIS2 | 动态库 `libmuziko.so`（`-tags no_svr`） | 否 | 支持（`set_remote`） | Linux 桌面（`.deb` / AppImage） |
 | **Windows App** | `windows/` | Win32 + Direct2D + Media Foundation + SMTC | 动态库 `muziko.dll`（`-tags no_svr`） | 否 | 支持（`set_remote`） | Windows x64（便携包） |
@@ -35,7 +35,7 @@
 flowchart TB
   subgraph NATIVE_APPS["四端原生播放器（-tags no_svr · 零本地端口）"]
     direction LR
-    A_APPLE["Apple App<br>macOS · iOS · iPadOS · tvOS<br>SwiftUI + AVPlayer"]
+    A_APPLE["Apple App<br>macOS · iOS · iPadOS<br>SwiftUI + AVPlayer"]
     A_ANDROID["Android Player<br>Phone · Tablet · Android TV<br>Kotlin + MediaPlayer"]
     A_LINUX["Linux App<br>GTK4 + Vala + GStreamer"]
     A_WIN["Windows App<br>Win32 + D2D + Media Foundation"]
@@ -126,7 +126,7 @@ flowchart TB
 ### 2. 如何增减音源与编译裁剪
 
 - **零编译增减/定制音源**：直接编辑 `<dataDir>/muziko.src`（可通过 `include`/`import` 复用 `"builtin"` 或外部源）或在「曲库」搜索框粘贴自定义配置 URL、JSON 或天书（Base16384），即可增删改音源或调整页签顺序，无需重新编译。
-- **编译期裁剪**：仅保留 6 个正交构建标签——`no_sources`（剔除内置 `sources.json`）、`no_store`、`no_svr`、`no_web`、`no_r1`、`no_tls`（默认忽略上游 HTTPS 证书校验，用于老旧 32 位 Android TV 等根证书过期环境）（例如 `(cd server && go build -tags "no_store,no_sources,no_r1" ./cmd/muziko)`）。音源配置语法详见 [音源配置](./SOURCE.md)，外部扩展与路由插件详见 [插件与扩展](./PLUGIN.md)。
+- **编译期裁剪**：仅保留 6 个正交构建标签——`no_sources`（剔除内置 `sources.json`）、`no_store`、`no_svr`、`no_web`、`no_r1`、`no_tls`（默认忽略上游 HTTPS 证书校验，用于老旧 32 位 Android TV 等根证书过期环境）（例如 `(cd server && go generate ./web && go build -tags "no_store,no_sources,no_r1" ./cmd/muziko)`；若同时传入 `no_web` 可省略 `go generate`）。音源配置语法详见 [音源配置](./SOURCE.md)，外部扩展与路由插件详见 [插件与扩展](./PLUGIN.md)。
 
 ## 三、目录与模块边界
 
@@ -146,10 +146,10 @@ Muziko/
 │   ├── config/         # 版本注入、CLI 参数、自动资源上限、默认目录发现、原子落盘
 │   ├── library/        # 本地曲库内存索引（library.go）、音频标签与封面提取（tags.go）
 │   ├── netx/           # SafeHTTPClient（http/https 协议与重定向校验、流媒体 MIME 纠偏、Android 证书兜底）
-│   ├── service/        # 传输无关业务门面（invoke.go / remote.go / URL / 搜索 / 下载 / ByteLRU / VIP）
+│   ├── service/        # 传输无关业务门面（invoke/remote/feeds/playback/playlist/library/format / ByteLRU / VIP）
 │   ├── source/         # 统一音源引擎（schema/expr/http/apply/cache/online*/radio*/podcast* + sources.json）
 │   ├── store/          # 跨端统一用户存储（muziko.json，!no_store）
-│   └── web/            # 内嵌 Web PWA（index.htm、sw.js、manifest、图标，!no_web）
+│   └── web/            # 内嵌 Web PWA（src/ 分片经 go generate ./web 编译期预压缩为 index.htm.gz，含 sw.js / manifest / 图标，!no_web）
 ├── android/            # Android 工程（core + app-daemon + app-player）
 ├── apple/ linux/ windows/  # Apple / Linux / Windows 原生客户端工程
 ├── docs/               # 产品、架构、规范、音源、插件与安全文档
@@ -178,7 +178,7 @@ flowchart LR
   HTTPS -->|"下载入库"| DL
 ```
 
-- **搜索聚合**：`OnlineRegistry.SearchDetailed` 在服务级共享并发预算与单源/总超时下并发查询，超时即返回已完成结果并标注 `incompleteSources`；聚合「全部」搜索自动跳过配置了 `solo: true` 的音源，按规范化「歌名 + 歌手」去重并将可播曲目排在未解锁 VIP 之前。
+- **搜索聚合**：`OnlineRegistry.SearchDetailedPage` 支持按 `offset` 分页查询（多源聚合按音源数对齐每源步长以减少跨页丢曲），在服务级共享并发预算与单源/总超时下并发执行，超时即返回已完成结果并标注 `incompleteSources`；聚合「全部」搜索自动跳过配置了 `solo: true` 的音源，按规范化「歌名 + 歌手」去重并将可播曲目排在未解锁 VIP 之前。
 - **播放请求头**：`OnlineRegistry.PlaybackHeaders` 根据 `sources.json` 中的 `play` 与 `hosts` 自动下发防盗链头（如 `Referer` / `Origin`），同时服务于 HTTP 代理、下载入库与原生端直连播放。
 
 ### 2. 无状态路径令牌鉴权
@@ -219,10 +219,10 @@ flowchart LR
 
 | 工作流 | 职责 |
 | --- | --- |
-| `check.yml` | Go 静态检查（`go vet`）、竞态测试（`go test -race`）、`sources.json` 与前端语法校验、Android Kotlin/Java 编译检查 |
+| `check.yml` | `go generate ./web` 生成校验、Go 静态检查（`go vet`）、竞态测试（`go test -race`）、`sources.json` 与前端语法校验、Android Kotlin/Java 编译检查 |
 | `build-server.yml` | 交叉编译多架构单二进制 Server |
 | `build-android.yml` | 构建 `app-daemon` / `app-player` 分架构 APK（支持正式签名） |
-| `build-apple.yml` | 构建 macOS / iOS / tvOS 应用包 |
+| `build-apple.yml` | 构建 macOS / iOS 应用包 |
 | `build-linux.yml` | 编译 `libmuziko.so`、GTK4 原生客户端并打包 `.deb` |
 | `build-windows.yml` | 编译 `muziko.dll`、Win32/D2D 原生客户端并打包便携压缩包 |
 | `release.yml` | 按 `main` 已合入平台触发构建（0.5.0 为服务端，0.6.0 扩展至 Android，0.7.0 扩展至 Apple，随各端验收合入逐步启用全平台）；传入 `release_tag` 时校验构建提交 SHA 并创建 GitHub Release |

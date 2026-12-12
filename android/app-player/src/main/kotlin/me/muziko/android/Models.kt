@@ -244,7 +244,8 @@ data class BoardsResult(
     val boards: List<BoardInfo>,
     val firstBoardId: String = "",
     val tracks: List<TrackItem> = emptyList(),
-    val hasMore: Boolean = false
+    val hasMore: Boolean = false,
+    val firstError: String = ""
 )
 
 data class RadioBoardsResult(
@@ -343,7 +344,7 @@ data class LocalLibraryResult(
     val transfer: MuzikoClient.TransferImportResult? = null
 )
 
-data class OnlineSearchResult(val tracks: List<TrackItem>, val incompleteSources: List<String>)
+data class OnlineSearchResult(val tracks: List<TrackItem>, val incompleteSources: List<String>, val hasMore: Boolean = false, val error: String = "")
 
 data class DownloadResult(val file: String, val size: Long, val skipped: Boolean)
 

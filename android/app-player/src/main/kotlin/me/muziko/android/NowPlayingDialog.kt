@@ -736,7 +736,7 @@ class NowPlayingDialog(
             scaleType = ImageView.ScaleType.CENTER_CROP
             clipToOutline = true
         }
-        val t1 = TextView(ctx).apply { textSize = 14.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        val t1 = TextView(ctx).apply { textSize = 14.5f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         val t2 = TextView(ctx).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         val info = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -881,6 +881,7 @@ class NowPlayingDialog(
 
         h.t1.text = item.title
         h.t1.setTextColor(if (active) th.accent else th.text)
+        h.t1.typeface = if (active) MUZIKO_MEDIUM_TYPEFACE else Typeface.DEFAULT
         h.t2.text = if (item.kind == "podcast") listOfNotNull(item.artist.ifEmpty { null }, item.duration.ifEmpty { null }, if (cachedPlayedKeys.contains(item.key)) tr("已听", "Played") else null).joinToString(" · ") else item.artist.ifEmpty { if (item.kind == "radio") tr("网络电台", "Radio") else tr("曲库", "Lib") }
         h.t2.setTextColor(th.text2)
 

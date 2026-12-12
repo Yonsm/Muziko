@@ -394,8 +394,9 @@ public struct BoardsResult: Sendable {
     public let firstBoardID: String
     public let tracks: [TrackItem]
     public let hasMore: Bool
-    public init(boards: [BoardInfo], firstBoardID: String = "", tracks: [TrackItem] = [], hasMore: Bool = false) {
-        self.boards = boards; self.firstBoardID = firstBoardID; self.tracks = tracks; self.hasMore = hasMore
+    public let firstError: String
+    public init(boards: [BoardInfo], firstBoardID: String = "", tracks: [TrackItem] = [], hasMore: Bool = false, firstError: String = "") {
+        self.boards = boards; self.firstBoardID = firstBoardID; self.tracks = tracks; self.hasMore = hasMore; self.firstError = firstError
     }
 }
 
@@ -692,6 +693,14 @@ public struct LocalLibraryResult: Sendable {
 public struct OnlineSearchResult: Sendable {
     public let tracks: [TrackItem]
     public let incompleteSources: [String]
+    public let hasMore: Bool
+    public let error: String
+    public init(tracks: [TrackItem], incompleteSources: [String] = [], hasMore: Bool = false, error: String = "") {
+        self.tracks = tracks
+        self.incompleteSources = incompleteSources
+        self.hasMore = hasMore
+        self.error = error
+    }
 }
 
 /// 音乐平台 VIP 令牌四态被动观测状态（无令牌 / 待验证 / 有效 / 失效）。

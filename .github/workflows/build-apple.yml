@@ -32,7 +32,7 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache: false
-      - name: Build macOS, iOS, and tvOS bundles
+      - name: Build macOS and iOS bundles
         env:
           MUZIKO_VERSION: ${{ inputs.version }}
         run: bash apple/build.sh all
@@ -43,5 +43,4 @@ jobs:
           path: |
             dist/Muziko-macOS*.zip
             dist/Muziko-iOS*.ipa
-            dist/Muziko-tvOS*.ipa
           if-no-files-found: error

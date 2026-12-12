@@ -2,7 +2,15 @@ package service
 
 import (
 	"cmp"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"math"
+	"net"
 	"net/url"
 	"slices"
 	"strconv"
@@ -216,4 +224,74 @@ func ParseLRC(raw string) []LyricLine {
 	}
 	slices.SortStableFunc(out, func(a, b LyricLine) int { return cmp.Compare(a.Time, b.Time) })
 	return out
+}
+
+// invokeLang 从原始 JSON 入参中提取可选的 lang 字段，供错误消息本地化使用。
+func invokeLang(raw []byte) string {
+	if len(raw) == 0 {
+		return "zh"
+	}
+	var a struct {
+		Lang string `json:"lang"`
+	}
+	if json.Unmarshal(raw, &a) != nil {
+		return "zh"
+	}
+	return NormalizeLang(a.Lang)
+}
+
+func isTLSError(err error) bool {
+	var (
+		certInvalid x509.CertificateInvalidError
+		unknownAuth x509.UnknownAuthorityError
+		hostErr     x509.HostnameError
+		sysRoots    x509.SystemRootsError
+		recHdr      tls.RecordHeaderError
+		verifyErr   *tls.CertificateVerificationError
+		alertErr    tls.AlertError
+	)
+	return errors.As(err, &certInvalid) ||
+		errors.As(err, &unknownAuth) ||
+		errors.As(err, &hostErr) ||
+		errors.As(err, &sysRoots) ||
+		errors.As(err, &recHdr) ||
+		errors.As(err, &verifyErr) ||
+		errors.As(err, &alertErr)
+}
+
+// FormatUserError 按标准库错误类型将底层网络/传输与 WBI 签名错误归类为双语友好文案；非网络业务错误与 context.Canceled 原样透传。
+func FormatUserError(err error, lang string) error {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return err
+	}
+	var wbiErr *source.WBIError
+	if errors.As(err, &wbiErr) {
+		switch wbiErr.Kind {
+		case "cooldown":
+			return errors.New(trLang(lang, "获取 WBI 密钥失败（冷却中），请稍后重试", "WBI key temporarily unavailable (cooling down). Please try again later."))
+		case "status":
+			return fmt.Errorf(trLang(lang, "获取 WBI 密钥失败（状态码 %d）", "Failed to fetch WBI key (HTTP %d)"), wbiErr.StatusCode)
+		default:
+			return errors.New(trLang(lang, "获取 WBI 密钥失败，上游返回异常", "Failed to fetch WBI key: unexpected upstream response."))
+		}
+	}
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+		return errors.New(trLang(lang, "请求超时，请检查网络或稍后重试", "Request timed out. Check your network and try again."))
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) || isOfflineErrno(err) {
+		return errors.New(trLang(lang, "网络未连接，请检查网络后重试", "No network connection. Check your network and try again."))
+	}
+	if isTLSError(err) {
+		return errors.New(trLang(lang, "安全连接校验失败，请检查网络或系统时间", "TLS verification failed. Check your network or system clock."))
+	}
+	var (
+		opErr  *net.OpError
+		urlErr *url.Error
+	)
+	if errors.As(err, &opErr) || errors.As(err, &urlErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return errors.New(trLang(lang, "无法连接上游服务，请稍后重试", "Unable to reach upstream service. Please try again later."))
+	}
+	return err
 }

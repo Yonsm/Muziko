@@ -1,5 +1,7 @@
 //go:build !no_web
 
+//go:generate go run gen.go
+
 package web
 
 import (
@@ -8,15 +10,17 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
 )
 
-// IndexHTML 是浏览器收到的内嵌页面原文；HTTP 层提供预压缩 gzip。
+// IndexHTMLGzip 是编译期拼装并预压缩（BestCompression）后的内嵌页面。
+// 仅嵌入压缩包以降低常驻内存与二进制体积；不支持 gzip 的极少数客户端按需流式解压。
 //
-//go:embed index.htm
-var IndexHTML []byte
+//go:embed index.htm.gz
+var IndexHTMLGzip []byte
 
 //go:embed manifest.webmanifest
 var ManifestJSON []byte
@@ -35,6 +39,7 @@ var Icon512PNG []byte
 
 type staticAsset struct {
 	raw          []byte
+	rawLen       int
 	gz           []byte
 	etag         string
 	contentType  string
@@ -45,7 +50,13 @@ var assets map[string]*staticAsset
 
 func init() {
 	assets = map[string]*staticAsset{
-		"/":                     newStaticAsset(IndexHTML, "text/html; charset=utf-8", "no-cache", true),
+		"/": {
+			rawLen:       indexRawLen,
+			gz:           IndexHTMLGzip,
+			etag:         indexETag,
+			contentType:  "text/html; charset=utf-8",
+			cacheControl: "no-cache",
+		},
 		"/manifest.webmanifest": newStaticAsset(ManifestJSON, "application/manifest+json; charset=utf-8", "no-cache", true),
 		"/sw.js":                newStaticAsset(ServiceWorkerJS, "application/javascript; charset=utf-8", "no-cache", true),
 		"/icon.svg":             newStaticAsset(IconSVG, "image/svg+xml; charset=utf-8", "public, max-age=86400", true),
@@ -72,6 +83,7 @@ func newStaticAsset(raw []byte, contentType, cacheControl string, compress bool)
 	}
 	return &staticAsset{
 		raw:          raw,
+		rawLen:       len(raw),
 		gz:           gzBytes,
 		etag:         etag,
 		contentType:  contentType,
@@ -84,43 +96,71 @@ const Enabled = true
 
 // Handler 返回提供内嵌 PWA 网页播放器的 HTTP 处理器（支持预压缩 gzip 与 ETag 304）。
 func Handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		a, ok := assets[r.URL.Path]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", a.contentType)
-		w.Header().Set("Cache-Control", a.cacheControl)
-		w.Header().Set("ETag", a.etag)
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
-		if a.gz != nil {
-			w.Header().Add("Vary", "Accept-Encoding")
-		}
-		if inm := r.Header.Get("If-None-Match"); inm != "" && strings.Contains(inm, a.etag) {
-			w.WriteHeader(http.StatusNotModified)
-			return
-		}
-		body := a.raw
-		if a.gz != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-			w.Header().Set("Content-Encoding", "gzip")
-			body = a.gz
-		}
-		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	return http.HandlerFunc(serveStatic)
+}
+
+func serveStatic(w http.ResponseWriter, r *http.Request) {
+	a, ok := assets[r.URL.Path]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", a.contentType)
+	w.Header().Set("Cache-Control", a.cacheControl)
+	w.Header().Set("ETag", a.etag)
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+	if a.gz != nil {
+		w.Header().Add("Vary", "Accept-Encoding")
+	}
+	if etagMatch(r.Header.Get("If-None-Match"), a.etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	if a.gz != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(len(a.gz)))
 		w.WriteHeader(http.StatusOK)
 		if r.Method != http.MethodHead {
-			_, _ = w.Write(body)
+			_, _ = w.Write(a.gz)
 		}
-	})
+		return
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(a.rawLen))
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodHead {
+		return
+	}
+	if a.raw != nil {
+		_, _ = w.Write(a.raw)
+		return
+	}
+	if gr, err := gzip.NewReader(bytes.NewReader(a.gz)); err == nil {
+		_, _ = io.Copy(w, gr)
+		_ = gr.Close()
+	}
+}
+
+func etagMatch(inm, etag string) bool {
+	if inm == "" || etag == "" {
+		return false
+	}
+	want := strings.TrimPrefix(etag, "W/")
+	for _, tag := range strings.Split(inm, ",") {
+		t := strings.TrimSpace(tag)
+		if t == "*" || strings.TrimPrefix(t, "W/") == want {
+			return true
+		}
+	}
+	return false
 }
 
 // ServeManifest 返回 PWA 清单；当携带路径令牌前缀（如 "/secret"）时，动态替换 id/start_url/shortcuts，
 // 确保 iOS/Android 添加到主屏幕后直接从 /<token> 启动而非跳回根路径。
 func ServeManifest(w http.ResponseWriter, r *http.Request, prefix string) {
 	if prefix == "" {
-		Handler().ServeHTTP(w, r)
+		serveStatic(w, r)
 		return
 	}
 	raw := string(ManifestJSON)

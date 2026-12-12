@@ -16,6 +16,11 @@ import (
 	"muziko/source"
 )
 
+const (
+	maxPlaylistDetailItems = 500
+	maxPlaylistDetailPages = 10
+)
+
 var (
 	playlistURLRe      = regexp.MustCompile(`https?://[^\s<>'"\)\]]+`)
 	playlistRedirectCl = netx.SafeProxyHTTPClient(8*time.Second, 8, 4*time.Second)
@@ -76,8 +81,7 @@ func (s *Service) PlaylistDetail(ctx context.Context, src, id string, limit, off
 	}
 	key := fmt.Sprintf("pldetail:%s:%s:%d:%d", src, id, limit, offset)
 	if c, ok := cacheGetJSON[detailCache](s.Cache, key); ok && c.Tracks != nil {
-		s.Providers.FillCachedPics(c.Tracks)
-		s.FillOnlineTracks(c.Tracks)
+		s.hydrateCachedTracks(c.Tracks)
 		return c.Playlist, c.Tracks, c.Total, c.HasMore, nil
 	}
 	pl, tracks, total, hasMore, err := s.Providers.PlaylistDetail(ctx, src, id, limit, offset)
@@ -92,6 +96,78 @@ func (s *Service) PlaylistDetail(ctx context.Context, src, id string, limit, off
 		cacheSetJSON(s.Cache, key, detailCache{Playlist: pl, Tracks: tracks, Total: total, HasMore: hasMore}, 15*time.Minute)
 	}
 	return pl, tracks, total, hasMore, nil
+}
+
+// PlaylistDetailAll 自动按每页 100 首翻页拉取在线歌单曲目并按 RID 去重，上限与本地歌单（500 首）对齐。
+func (s *Service) PlaylistDetailAll(ctx context.Context, src, id string, limit int) (source.PlaylistSummary, []source.Track, int, bool, error) {
+	maxItems := min(max(limit, 1), maxPlaylistDetailItems)
+	if maxItems <= 100 {
+		return s.PlaylistDetail(ctx, src, id, maxItems, 0)
+	}
+	var (
+		pl      source.PlaylistSummary
+		all     []source.Track
+		total   int
+		hasMore bool
+	)
+	seen := make(map[string]struct{}, maxItems)
+loop:
+	for offset, pages := 0, 0; len(all) < maxItems && pages < maxPlaylistDetailPages; pages++ {
+		pagePl, tracks, pageTotal, pageMore, err := s.PlaylistDetail(ctx, src, id, 100, offset)
+		if err != nil {
+			if len(all) > 0 && !errors.Is(err, context.Canceled) {
+				hasMore = true
+				break
+			}
+			return source.PlaylistSummary{}, nil, 0, false, err
+		}
+		if pl.ID == "" && pl.Name == "" {
+			pl = pagePl
+		} else if pl.Name == "" {
+			pl.Name = pagePl.Name
+		}
+		total = max(total, pageTotal)
+		added := 0
+		for i, t := range tracks {
+			if key := strings.ToLower(strings.TrimSpace(t.RID)); key != "" {
+				if _, dup := seen[key]; dup {
+					continue
+				}
+				seen[key] = struct{}{}
+			}
+			all = append(all, t)
+			added++
+			if len(all) >= maxItems {
+				hasMore = pageMore || i+1 < len(tracks) || total > len(all)
+				break loop
+			}
+		}
+		if !pageMore || len(tracks) == 0 {
+			break
+		}
+		if added == 0 {
+			// {page} 分页源若上一页因过滤返回不足 100 首，非百对齐 offset 会重拉旧页；对齐到下一页再试一次。
+			if offset%100 != 0 {
+				offset = (offset/100 + 1) * 100
+			} else {
+				break
+			}
+		} else {
+			offset += len(tracks)
+		}
+		if pages+1 >= maxPlaylistDetailPages {
+			hasMore = true
+			break
+		}
+	}
+	total = max(total, len(all))
+	if pl.Count < total {
+		pl.Count = total
+	}
+	if all == nil {
+		all = []source.Track{}
+	}
+	return pl, all, total, hasMore, nil
 }
 
 // ResolvePlaylistInput 从分享链接、短链或复制文案中提取歌单 URL 并匹配到对应音源与歌单 ID。
@@ -221,52 +297,21 @@ func (s *Service) ExportOnlinePlaylist(ctx context.Context, targetSource, fromSo
 	if strings.EqualFold(strings.TrimSpace(fromSource), strings.TrimSpace(targetSource)) {
 		return source.ExportPlaylistResult{}, errors.New(trLang(lang, "来源与目标平台相同", "Source and target platform are identical"))
 	}
-	const maxItems = 500
-	var items []source.ExportTrackInput
-	var plName string
-	seen := make(map[string]struct{})
-	truncated := false
-	for offset := 0; offset < maxItems; {
-		pl, tracks, _, hasMore, err := s.PlaylistDetail(ctx, fromSource, fromID, 100, offset)
-		if err != nil {
-			if len(items) > 0 {
-				truncated = true
-				break
-			}
-			return source.ExportPlaylistResult{}, err
+	pl, tracks, _, truncated, err := s.PlaylistDetailAll(ctx, fromSource, fromID, maxPlaylistDetailItems)
+	if err != nil {
+		return source.ExportPlaylistResult{}, err
+	}
+	items := make([]source.ExportTrackInput, 0, len(tracks))
+	for _, t := range tracks {
+		if strings.TrimSpace(t.RID) == "" || t.Kind == "radio" || t.Kind == "podcast" {
+			continue
 		}
-		if plName == "" {
-			plName = strings.TrimSpace(pl.Name)
-		}
-		added := 0
-		for _, t := range tracks {
-			key := strings.ToLower(strings.TrimSpace(t.RID))
-			if key == "" || t.Kind == "radio" || t.Kind == "podcast" {
-				continue
-			}
-			if _, dup := seen[key]; dup {
-				continue
-			}
-			seen[key] = struct{}{}
-			items = append(items, source.ExportTrackInput{Source: t.Source, RID: t.RID, Title: t.Title, Artist: t.Artist})
-			added++
-		}
-		if !hasMore || len(tracks) == 0 {
-			break
-		}
-		if added == 0 {
-			truncated = true
-			break
-		}
-		offset += len(tracks)
-		if offset >= maxItems {
-			truncated = true
-		}
+		items = append(items, source.ExportTrackInput{Source: t.Source, RID: t.RID, Title: t.Title, Artist: t.Artist})
 	}
 	if len(items) == 0 {
 		return source.ExportPlaylistResult{}, errors.New(trLang(lang, "该歌单暂无曲目", "Playlist is empty"))
 	}
-	res, err := s.ExportPlaylist(ctx, targetSource, ifEmpty(strings.TrimSpace(name), ifEmpty(plName, trLang(lang, "歌单", "Playlist"))), items, lang)
+	res, err := s.ExportPlaylist(ctx, targetSource, ifEmpty(strings.TrimSpace(name), ifEmpty(strings.TrimSpace(pl.Name), trLang(lang, "歌单", "Playlist"))), items, lang)
 	if err == nil && truncated {
 		res.Message += trLang(lang, fmt.Sprintf("（仅前 %d 首）", len(items)), fmt.Sprintf(" (first %d only)", len(items)))
 	}

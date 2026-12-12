@@ -6,238 +6,7 @@ import WebKit
 import AppKit
 #endif
 
-#if os(tvOS)
-/// tvOS「我的」页（复用 AppState 的 MineTabMode 与播放分发逻辑）
-public struct MineAndSettingsView: View {
-    @EnvironmentObject private var state: AppState
-    @EnvironmentObject private var player: PlaybackManager
-    @Environment(\.colorScheme) private var colorScheme
-
-    @State private var mode: MineTabMode = .favorites
-    @State private var showAboutSheet: Bool = false
-    @State private var showNewPlaylistAlert: Bool = false
-    @State private var newPlaylistName: String = ""
-    @State private var showClearConfirm: Bool = false
-
-    public init() {}
-
-    private var pal: WebPalette { state.palette(for: colorScheme) }
-    private var activeTracks: [TrackItem] { state.mineTracks(for: mode) }
-
-    public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                // 胶囊筛选栏（我的收藏 / 最近播放 / 自建歌单 / + 新建歌单）
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        mineChip(state.mineSegmentTitle(for: .history), active: mode == .history) {
-                            mode = .history
-                            state.setMineTab("hist")
-                        }
-                        mineChip(state.mineSegmentTitle(for: .favorites), active: mode == .favorites) {
-                            mode = .favorites
-                            state.setMineTab("fav")
-                        }
-                        if state.features.podcast && state.hasPodcastCollections {
-                            mineChip(state.mineSegmentTitle(for: .podcast), active: mode == .podcast) {
-                                mode = .podcast
-                                state.setMineTab("podcast")
-                            }
-                        }
-                        if state.features.radio && !state.radioSubs.isEmpty {
-                            mineChip(state.mineSegmentTitle(for: .radio), active: mode == .radio) {
-                                mode = .radio
-                                state.setMineTab("radio")
-                            }
-                        }
-                        if !state.playlists.isEmpty {
-                            mineChip(state.mineSegmentTitle(for: .localPlaylists), active: mode == .localPlaylists) {
-                                mode = .localPlaylists
-                            }
-                        }
-
-                        mineChip(tr("+ 新建歌单", "+ New Playlist"), active: false) {
-                            newPlaylistName = ""
-                            showNewPlaylistAlert = true
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 2)
-                }
-
-                // 曲目列表大卡片容器
-                VStack(spacing: 2) {
-                    if mode == .podcast {
-                        if !state.hasPodcastCollections {
-                            emptyMessageView(mode.emptyMessage)
-                        } else {
-                            LazyVStack(spacing: 2) {
-                                ForEach(state.sorted(state.podcastSubs, title: \.name)) { feed in
-                                    HStack(spacing: 12) {
-                                        NavigationLink {
-                                            PodcastEpisodesDetailView(feed: feed)
-                                        } label: {
-                                            HStack(spacing: 12) {
-                                                Image(systemName: "mic")
-                                                    .foregroundStyle(pal.accent)
-                                                    .frame(width: 36, height: 36)
-                                                    .background(pal.accentSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                                VStack(alignment: .leading, spacing: 2) {
-                                                    Text(feed.name)
-                                                        .font(.subheadline.weight(.semibold))
-                                                        .foregroundStyle(pal.text)
-                                                        .lineLimit(1)
-                                                    Text(feed.category.isEmpty ? tr("播客", "Podcast") : feed.category)
-                                                        .font(.caption)
-                                                        .foregroundStyle(pal.text2)
-                                                }
-                                                Spacer()
-                                            }
-                                            .contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.plain)
-                                        Button {
-                                            _ = state.togglePodcastSub(feed)
-                                        } label: {
-                                            Image(systemName: "heart.fill")
-                                                .foregroundStyle(pal.accent)
-                                        }
-                                        .buttonStyle(.plain)
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(pal.text3)
-                                    }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 8)
-                                }
-                                let eps = state.sorted(state.podcastFavEpisodes)
-                                ForEach(Array(eps.enumerated()), id: \.element.id) { idx, item in
-                                    TrackRowView(
-                                        track: item,
-                                        index: idx,
-                                        onPlay: { state.playTracks(eps, startIndex: idx) }
-                                    )
-                                }
-                            }
-                        }
-                    } else if activeTracks.isEmpty {
-                        emptyMessageView(mode.emptyMessage)
-                    } else {
-                        LazyVStack(spacing: 2) {
-                            ForEach(Array(activeTracks.enumerated()), id: \.element.id) { idx, item in
-                                TrackRowView(
-                                    track: item,
-                                    index: idx,
-                                    onPlay: { state.playMineTrack(mode: mode, index: idx) }
-                                )
-                            }
-                        }
-                    }
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity)
-                .background(pal.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(pal.line, lineWidth: 1))
-                .shadow(color: pal.shadowColor, radius: 10, y: 3)
-                .padding(.horizontal, 14)
-
-                // tvOS 遥控器便捷区：5 色主题切换与关于入口
-                HStack(spacing: 16) {
-                    MuzikoThemeDotsView(
-                        themeRaw: Binding(get: { state.themeRaw }, set: { state.setTheme($0) }),
-                        palette: pal
-                    )
-                    Spacer()
-                    Button(tr("关于众乐乐", "About Muziko")) { showAboutSheet = true }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-            }
-            .padding(.top, 10)
-            .padding(.bottom, 150)
-        }
-        .background(pal.bg.ignoresSafeArea())
-        .onValueChange(of: !state.hasPodcastCollections) { if $0 && mode == .podcast { mode = .history; state.setMineTab("hist") } }
-        .onValueChange(of: state.radioSubs.isEmpty) { if $0 && mode == .radio { mode = .history; state.setMineTab("hist") } }
-        .navigationTitle(tr("我的", "Mine"))
-        .toolbar {
-            ToolbarItemGroup {
-                Button { state.cycleSortMode() } label: {
-                    Label { Text(state.sortModeLabel) } icon: { MuzikoSymbolView("muziko.order", size: 16) }
-                }
-                if state.features.canWriteLibrary {
-                    Button {
-                        state.enqueueDownloads(activeTracks)
-                    } label: {
-                        Label(tr("下载", "Download"), systemImage: "arrow.down.circle")
-                    }
-                    .disabled(!activeTracks.contains(where: \.isDownloadable))
-                }
-                Button {
-                    showClearConfirm = true
-                } label: {
-                    Label(tr("清除数据", "Clear Data"), systemImage: "trash")
-                }
-            }
-        }
-        .onAppear { mode = state.resolvedMineMode(preserving: mode) }
-        .onValueChange(of: state.features.podcast) { if !$0 && mode == .podcast { mode = .history } }
-        .onValueChange(of: state.features.radio) { if !$0 && mode == .radio { mode = .history } }
-        .sheet(isPresented: $showAboutSheet) {
-            SettingsView(onClose: { showAboutSheet = false })
-                .environmentObject(state)
-                .environmentObject(player)
-        }
-        .alert(tr("新建歌单", "New Playlist"), isPresented: $showNewPlaylistAlert) {
-            TextField(tr("歌单名称", "Playlist name"), text: $newPlaylistName)
-            Button(tr("取消", "Cancel"), role: .cancel) { newPlaylistName = "" }
-            Button(tr("创建", "Create")) {
-                let name = newPlaylistName
-                newPlaylistName = ""
-                guard !name.isEmpty else { return }
-                Task {
-                    await state.createPlaylist(name: name)
-                    mode = .localPlaylists
-                }
-            }
-        }
-        .alert(tr("清除数据", "Clear Data"), isPresented: $showClearConfirm) {
-            Button(tr("清空", "Clear"), role: .destructive) {
-                Task { await state.clearAllPersonalData() }
-            }
-            Button(tr("取消", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(tr("确定清空所有收藏、历史、歌单、进度与设置吗？此操作不可撤销。", "Clear all favorites, history, playlists, progress, and settings? This cannot be undone."))
-        }
-    }
-
-    private func emptyMessageView(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 14.5))
-            .foregroundStyle(pal.text3)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 52)
-            .padding(.horizontal, 16)
-    }
-
-    private func mineChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
-                .padding(.horizontal, 16)
-                .frame(height: 36)
-                .background(active ? pal.chipActiveBg : pal.card, in: Capsule())
-                .overlay(Capsule().stroke(active ? Color.clear : pal.line, lineWidth: 1))
-                .shadow(color: active ? .clear : pal.shadowColor, radius: 4, y: 1)
-        }
-        .buttonStyle(.plain)
-    }
-}
-#endif
-
-/// 跨 Apple 端（macOS / iOS / iPadOS / tvOS）平台账号弹窗（#vipModal 原生对标）
+/// 跨 Apple 端（macOS / iOS / iPadOS）平台账号弹窗（#vipModal 原生对标）
 public struct AppleVIPSheet: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var colorScheme
@@ -470,13 +239,6 @@ public struct AppleVIPSheet: View {
             }
 
             Spacer(minLength: 4)
-
-            #if os(tvOS)
-            MuzikoBtn(tr("刷新", "Refresh"), pal: pal, variant: .secondary, size: .md) {
-                startQrLogin(for: meta)
-            }
-            .padding(.top, 2)
-            #endif
         }
         .padding(.horizontal, 22)
         .padding(.bottom, 18)
@@ -545,19 +307,6 @@ public struct AppleVIPSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            #if os(tvOS)
-            TextField(tr("粘贴整段 Cookie 或 Copy as cURL", "Paste full Cookie or Copy as cURL"), text: $cookieInput, axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(4...7)
-                .font(.system(size: 13, design: .monospaced))
-                .foregroundStyle(pal.text)
-                .padding(12)
-                .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
-                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .simultaneousGesture(TapGesture().onEnded { isCookieFocused = true })
-                .focused($isCookieFocused)
-            #else
             ZStack(alignment: .topLeading) {
                 if cookieInput.isEmpty {
                     Text(tr("粘贴整段 Cookie 或 Copy as cURL", "Paste full Cookie or Copy as cURL"))
@@ -578,16 +327,13 @@ public struct AppleVIPSheet: View {
             .frame(minHeight: 80, maxHeight: .infinity)
             .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
-            #endif
 
             HStack(alignment: .center, spacing: 8) {
-                #if !os(tvOS)
                 if let url = URL(string: meta.loginUrl), !meta.loginUrl.isEmpty {
                     MuzikoBtn(tr("打开\(meta.name) ↗", "Open \(meta.name) ↗"), pal: pal, variant: .secondary, size: .md) {
                         openURL(url)
                     }
                 }
-                #endif
                 Spacer(minLength: 4)
                 MuzikoBtn(isSaving ? tr("保存中...", "Saving...") : tr("保存", "Save"), pal: pal, variant: .primary, size: .md) {
                     let raw = cookieInput

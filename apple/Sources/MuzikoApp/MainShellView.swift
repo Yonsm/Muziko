@@ -1,4 +1,3 @@
-#if os(macOS) || os(iOS)
 import SwiftUI
 import MuzikoCore
 import UniformTypeIdentifiers
@@ -370,7 +369,7 @@ struct MainShellView: View {
             case .failure(let err):
                 let nsErr = err as NSError
                 if !(nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError) {
-                    state.showToast(tr("选择音频失败：\(err.localizedDescription)", "Failed to pick audio: \(err.localizedDescription)"), isError: true)
+                    state.showToast(err.localizedDescription.isEmpty ? tr("选择音频失败", "Failed to pick audio") : err.localizedDescription, isError: true)
                 }
             }
         }
@@ -708,7 +707,7 @@ struct MainShellView: View {
                 if let win = event.window, win.sheetParent == nil, let editor = win.firstResponder as? NSTextView {
                     let fieldView: NSView = (editor.delegate as? NSView) ?? editor
                     let fieldRect = fieldView.convert(fieldView.bounds, to: nil).insetBy(dx: -36, dy: -16)
-                    if !fieldRect.contains(event.locationInWindow) {
+                    if !fieldRect.contains(event.locationInWindow) && !isClickInSearchHistory(event) {
                         win.makeFirstResponder(nil)
                     }
                 }
@@ -771,7 +770,6 @@ struct MainShellView: View {
 
         case .mine:
             if case .cloudPlaylists(let src) = mineMode {
-                state.cloudPlaylists.removeValue(forKey: src)
                 await state.loadCloudPlaylists(source: src, refresh: true)
             } else {
                 await state.ensureTabLoaded("mine", force: true)
@@ -1036,13 +1034,27 @@ struct MainShellView: View {
         ShellListSurfaceContainer(pal: pal, tabKey: selectedTab.rawValue, isLoading: isLoading, hasContent: hasContent, colCount: colCount, content: content)
     }
 
-    func errorSurfaceView(_ message: String) -> some View {
-        VStack(spacing: 10) {
+    func resolvedTabError(_ tabError: String?) -> String? {
+        !state.features.remoteError.isEmpty ? state.features.remoteError : tabError
+    }
+
+    func tabErrorSurface(_ message: String, retry: @escaping () -> Void) -> some View {
+        errorSurfaceView(message) {
+            if !state.features.remoteError.isEmpty { Task { await state.refreshAll() } } else { retry() }
+        }
+    }
+
+    func errorSurfaceView(_ message: String, onRetry: (() -> Void)? = nil) -> some View {
+        VStack(spacing: 12) {
             ZStack {
-                Circle().fill(pal.accentSoft).frame(width: 38, height: 38)
-                Image(systemName: "exclamationmark.circle").font(.system(size: 17, weight: .semibold)).foregroundStyle(pal.accent)
+                Circle().fill(pal.accentSoft).frame(width: 40, height: 40)
+                Image(systemName: "exclamationmark.circle").font(.system(size: 18, weight: .semibold)).foregroundStyle(pal.danger)
             }
-            Text(message).font(.system(size: 14.5)).foregroundStyle(pal.text3).multilineTextAlignment(.center)
+            Text(message).font(.system(size: 14.5)).foregroundStyle(pal.text2).multilineTextAlignment(.center)
+            if let onRetry {
+                MuzikoBtn(tr("重试", "Retry"), pal: pal, variant: .primary, size: .md, action: onRetry)
+                    .padding(.top, 2)
+            }
         }
         .frame(maxWidth: .infinity).padding(.vertical, 52)
     }
@@ -1115,4 +1127,3 @@ struct MainShellView: View {
     }
     #endif
 }
-#endif

@@ -16,7 +16,7 @@
 | `server` | `server/`（不含 `server/web/`） | Go 服务端、共享内核与 C-ABI |
 | `web` | `server/web/` | 内嵌 Web PWA（与 `server` 严格隔离） |
 | `android` | `android/` | Android 播放器与 Daemon（含 `android/README.md`） |
-| `apple` | `apple/` | macOS / iOS / tvOS 客户端（含 `apple/README.md`） |
+| `apple` | `apple/` | macOS / iOS 客户端（含 `apple/README.md`） |
 | `linux` | `linux/` | GTK4 / Vala 客户端（含 `linux/README.md`） |
 | `windows` | `windows/` | Win32 / Direct2D 客户端（含 `windows/README.md`） |
 | `meta` | 根目录构建/配置脚本、`.gitignore`、`AGENTS.md`、`.github/workflows/` | 工程与 CI 配置 |

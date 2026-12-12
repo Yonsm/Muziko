@@ -4,7 +4,7 @@ set -euo pipefail
 # Muziko 全端统一本地构建入口：
 #   bash build.sh                          # 自动构建当前系统支持的全部端（server + 其余端按字母序）
 #   bash build.sh server android apple     # 指定构建目标（支持 --clean）
-#   目标: all | server | server-cross | android | android-jni | android-install | apple | macos | ios | tvos | linux | windows
+#   目标: all | server | server-cross | android | android-jni | android-install | apple | macos | ios | linux | windows
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DIST_DIR="${DIST_DIR:-$ROOT_DIR/dist}"
@@ -57,7 +57,7 @@ for t in "${TARGETS[@]}"; do
     android-jni) bash "$ROOT_DIR/android/build.sh" jni ;;
     android-install) bash "$ROOT_DIR/android/build.sh" install ;;
     apple) bash "$ROOT_DIR/apple/build.sh" all ;;
-    macos|ios|tvos) bash "$ROOT_DIR/apple/build.sh" "$t" ;;
+    macos|ios) bash "$ROOT_DIR/apple/build.sh" "$t" ;;
     linux) bash "$ROOT_DIR/linux/build.sh" all ;;
     windows) bash "$ROOT_DIR/windows/build.sh" ;;
     *) echo "ERROR: 未知构建目标: $t" >&2; exit 2 ;;

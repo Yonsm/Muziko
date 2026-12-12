@@ -27,8 +27,8 @@ make -C server build
 # 交叉编译多架构（输出至 dist/，含 Linux/macOS/Windows）
 make -C server cross
 
-# 按需裁剪模块（支持 no_sources / no_store / no_svr / no_web / no_r1 / no_tls）
-(cd server && go build -tags "no_store,no_sources,no_r1" -o muziko ./cmd/muziko)
+# 按需裁剪模块（支持 no_sources / no_store / no_svr / no_web / no_r1 / no_tls；未禁用 no_web 时需先执行 go generate ./web）
+(cd server && go generate ./web && go build -tags "no_store,no_sources,no_r1" -o muziko ./cmd/muziko)
 ```
 
 ## 部署

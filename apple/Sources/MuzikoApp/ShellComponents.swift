@@ -1,4 +1,3 @@
-#if os(macOS) || os(iOS)
 import SwiftUI
 import MuzikoCore
 #if os(macOS)
@@ -113,7 +112,7 @@ struct WebStyleTrackRow: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 15, weight: isActive ? .medium : .regular))
                     .foregroundStyle(isActive ? pal.accent : pal.text)
                     .lineLimit(1)
 
@@ -359,6 +358,9 @@ struct ShellSearchFieldView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: listH)
                 .background(pal.card, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                #if os(macOS)
+                .background(ShellDropdownAnchor(ref: searchHistoryHitRef))
+                #endif
                 .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
                 .shadow(color: pal.shadowColor.opacity(1.5), radius: 14, y: 6)
                 .offset(y: 52)
@@ -368,6 +370,17 @@ struct ShellSearchFieldView: View {
         .zIndex(showHistory && canShowHistory ? 30 : 0)
     }
 }
+
+#if os(macOS)
+@MainActor private let searchHistoryHitRef = WeakAnchorRef()
+
+@MainActor
+func isClickInSearchHistory(_ event: NSEvent) -> Bool {
+    guard let v = searchHistoryHitRef.view, !v.isHiddenOrHasHiddenAncestor,
+          let win = v.window, event.window === win else { return false }
+    return v.bounds.contains(v.convert(event.locationInWindow, from: nil))
+}
+#endif
 
 private struct MuzikoListSurfaceMinHeightKey: EnvironmentKey {
     static let defaultValue: CGFloat? = nil
@@ -1359,4 +1372,3 @@ private struct TabScrollPersistence18Modifier: ViewModifier {
             }
     }
 }
-#endif

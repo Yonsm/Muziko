@@ -72,11 +72,7 @@ public final class EmbeddedCoreManager: @unchecked Sendable {
             return music.path
         }
         #endif
-        #if os(tvOS)
-        let base = fm.urls(for: .cachesDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
-        #else
         let base = fm.urls(for: .documentDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
-        #endif
         let dir = base.appendingPathComponent("Music", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.path

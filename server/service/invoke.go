@@ -68,8 +68,16 @@ func IsWriteOp(op string) bool {
 	}
 }
 
-// Invoke 统一分发客户端操作（本机 FFI、Web 与远程 /rpc/{op} 共用）。
+// Invoke 统一分发客户端操作（本机 FFI、Web 与远程 /rpc/{op} 共用），并对底层网络错误做统一双语归类。
 func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts InvokeOptions) ([]byte, error) {
+	out, err := s.invokeDispatch(ctx, op, raw, opts)
+	if err != nil {
+		return nil, FormatUserError(err, invokeLang(raw))
+	}
+	return out, nil
+}
+
+func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opts InvokeOptions) ([]byte, error) {
 	if opts.RemoteMedia != nil && strings.HasPrefix(op, "store_") {
 		return nil, fmt.Errorf("远程模式不支持 %s", op)
 	}
@@ -115,20 +123,34 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 
 	case "search":
 		a, err := decodeInvokeArgs[struct {
-			Source, Q string
-			Limit     int
+			Source, Q, Lang string
+			Limit, Offset   int
 		}](raw)
 		if err != nil {
 			return nil, err
 		}
-		tracks, errs, incomplete := s.Search(ctx, a.Source, a.Q, a.Limit)
-		if errs == nil {
-			errs = map[string]string{}
+		tracks, errs, incomplete, hasMore := s.SearchPage(ctx, a.Source, a.Q, a.Limit, a.Offset)
+		lang := NormalizeLang(a.Lang)
+		normErrs := make(map[string]string, len(errs))
+		firstErrKey, firstErrMsg := "", ""
+		for k, v := range errs {
+			if v == nil {
+				continue
+			}
+			msg := FormatUserError(v, lang).Error()
+			normErrs[k] = msg
+			if msg != "" && (firstErrMsg == "" || k < firstErrKey) {
+				firstErrKey, firstErrMsg = k, msg
+			}
 		}
 		if incomplete == nil {
 			incomplete = []string{}
 		}
-		return json.Marshal(map[string]any{"tracks": tracks, "errors": errs, "incomplete": incomplete})
+		resp := map[string]any{"tracks": tracks, "errors": normErrs, "incomplete": incomplete, "hasMore": hasMore}
+		if len(tracks) == 0 && firstErrMsg != "" {
+			resp["error"] = firstErrMsg
+		}
+		return json.Marshal(resp)
 
 	case "url":
 		a, err := decodeInvokeArgs[struct {
@@ -192,15 +214,21 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 	case "boards":
 		a, _ := decodeInvokeArgs[struct {
 			Source string
+			Lang   string
 			First  bool
 			Limit  int
 		}](raw)
-		boards, firstBoard, tracks, hasMore := s.BoardsWithFirst(ctx, a.Source, a.First, a.Limit)
+		boards, firstBoard, tracks, hasMore, firstErr := s.BoardsWithFirst(ctx, a.Source, a.First, a.Limit)
 		resp := map[string]any{"boards": boards}
 		if firstBoard != nil {
 			resp["board"] = *firstBoard
-			resp["tracks"] = tracks
-			resp["hasMore"] = hasMore
+			if firstErr == nil {
+				resp["tracks"] = tracks
+				resp["hasMore"] = hasMore
+			}
+		}
+		if firstErr != nil {
+			resp["firstError"] = FormatUserError(firstErr, NormalizeLang(a.Lang)).Error()
 		}
 		return json.Marshal(resp)
 
@@ -277,7 +305,17 @@ func (s *Service) Invoke(ctx context.Context, op string, raw []byte, opts Invoke
 			pl := source.PlaylistSummary{ID: id, Source: "_libdir", Name: name, Count: len(items)}.AsTrack(a.Lang)
 			return json.Marshal(map[string]any{"playlist": pl, "tracks": items, "total": len(items), "hasMore": false})
 		}
-		pl, tracks, total, hasMore, err := s.PlaylistDetail(ctx, src, id, a.Limit, a.Offset)
+		var (
+			pl      source.PlaylistSummary
+			tracks  []source.Track
+			total   int
+			hasMore bool
+		)
+		if a.Offset == 0 && a.Limit > 100 {
+			pl, tracks, total, hasMore, err = s.PlaylistDetailAll(ctx, src, id, a.Limit)
+		} else {
+			pl, tracks, total, hasMore, err = s.PlaylistDetail(ctx, src, id, a.Limit, a.Offset)
+		}
 		if err != nil {
 			return nil, err
 		}

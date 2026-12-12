@@ -139,7 +139,7 @@ public actor MuzikoClient {
 
 
     public func fetchBoardsWithFirst(source: String = "", includeFirst: Bool = true, limit: Int = 30) async throws -> BoardsResult {
-        var args: [String: Any] = [:]
+        var args: [String: Any] = ["lang": MuzikoL10n.langCode]
         if !source.isEmpty { args["source"] = source }
         if includeFirst { args["first"] = true; args["limit"] = limit }
         let obj = try await invoke("boards", args)
@@ -151,7 +151,8 @@ public actor MuzikoClient {
         }
         let firstID = (obj["board"] as? [String: Any])?["id"] as? String ?? ""
         let tracks = (obj["tracks"] as? [[String: Any]] ?? []).compactMap { onlineTrack($0) }
-        return BoardsResult(boards: boards, firstBoardID: firstID, tracks: tracks, hasMore: obj["hasMore"] as? Bool ?? false)
+        let firstErr = obj["firstError"] as? String ?? ""
+        return BoardsResult(boards: boards, firstBoardID: firstID, tracks: tracks, hasMore: obj["hasMore"] as? Bool ?? false, firstError: firstErr)
     }
 
     public func fetchBoardTracksPage(boardID: String, limit: Int = 30, offset: Int = 0, query: String = "") async throws -> BoardTracksPage {
@@ -214,11 +215,18 @@ public actor MuzikoClient {
     }
 
 
-    public func searchOnlineDetailed(query: String, source: String = "", limit: Int = 20) async throws -> OnlineSearchResult {
-        let obj = try await invoke("search", ["q": query, "source": source, "limit": limit])
+    public func searchOnlineDetailed(query: String, source: String = "", limit: Int = 30, offset: Int = 0) async throws -> OnlineSearchResult {
+        var args: [String: Any] = ["q": query, "source": source, "limit": limit, "lang": MuzikoL10n.langCode]
+        if offset > 0 { args["offset"] = offset }
+        let obj = try await invoke("search", args)
         let arr = obj["tracks"] as? [[String: Any]] ?? []
+        let tracks = arr.compactMap { onlineTrack($0) }
         let incomplete = obj["incomplete"] as? [String] ?? []
-        return OnlineSearchResult(tracks: arr.compactMap { onlineTrack($0) }, incompleteSources: incomplete)
+        var errMsg = obj["error"] as? String ?? ""
+        if errMsg.isEmpty && tracks.isEmpty, let errs = obj["errors"] as? [String: String] {
+            errMsg = errs.values.first(where: { !$0.isEmpty }) ?? ""
+        }
+        return OnlineSearchResult(tracks: tracks, incompleteSources: incomplete, hasMore: obj["hasMore"] as? Bool ?? false, error: errMsg)
     }
 
     public func fetchLyricLines(for track: TrackItem) async throws -> [LrcLine] {
@@ -256,12 +264,12 @@ public actor MuzikoClient {
     // MARK: - 播客与电台
 
     public func fetchPodcastFeeds() async throws -> [PodcastFeed] {
-        let obj = try await invoke("podcasts")
+        let obj = try await invoke("podcasts", ["lang": MuzikoL10n.langCode])
         return parsePodcastFeeds(obj["list"] as? [[String: Any]] ?? [])
     }
 
     public func fetchPodcastBoards(genre: String = "", limit: Int = 20, country: String = "") async throws -> PodcastBoardsResult {
-        var args: [String: Any] = ["limit": limit]
+        var args: [String: Any] = ["limit": limit, "lang": MuzikoL10n.langCode]
         if !genre.isEmpty { args["genre"] = genre }
         if !country.isEmpty { args["country"] = country }
         let obj = try await invoke("podcasts_boards", args)
@@ -275,7 +283,7 @@ public actor MuzikoClient {
     }
 
     public func fetchPodcastEpisodes(feed: PodcastFeed, source: String = "", country: String = "") async throws -> [TrackItem] {
-        var args: [String: Any] = [:]
+        var args: [String: Any] = ["lang": MuzikoL10n.langCode]
         if !feed.url.isEmpty {
             args["url"] = feed.url
             args["name"] = feed.name
@@ -294,7 +302,7 @@ public actor MuzikoClient {
     }
 
     public func resolvePodcastInput(_ input: String, country: String = "") async throws -> PodcastResolveResult {
-        var args: [String: Any] = ["input": input, "limit": 15]
+        var args: [String: Any] = ["input": input, "limit": 15, "lang": MuzikoL10n.langCode]
         if !country.isEmpty { args["country"] = country }
         let obj = try await invoke("podcast_resolve", args)
         let mode = obj["mode"] as? String ?? "search"

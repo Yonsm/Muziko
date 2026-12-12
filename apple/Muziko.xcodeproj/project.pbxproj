@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		47439722B748DF48799AF057 /* libMuzikoCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = CB2A09ED6E2AF1E27894A531 /* libMuzikoCore.a */; };
 		6F01FBE08A0D527CAD323AFF /* libMuzikoCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = CB2A09ED6E2AF1E27894A531 /* libMuzikoCore.a */; };
 		B7DE7627BEFCA6AEB25DEA4A /* libMuzikoCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = CB2A09ED6E2AF1E27894A531 /* libMuzikoCore.a */; };
 /* End PBXBuildFile section */
@@ -27,23 +26,14 @@
 			remoteGlobalIDString = ED24A80F38C1C994608F4D7B;
 			remoteInfo = MuzikoCore;
 		};
-		DB600F5ADBF5BF8294565138 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 16EEAF57BAFC2A41CAB7C99A /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = ED24A80F38C1C994608F4D7B;
-			remoteInfo = MuzikoCore;
-		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		2CCCEB24F4B4527F95CED5EA /* Muziko.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Muziko.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4BB12529394CB8BABC4E01B4 /* Muziko.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Muziko.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		76440DB3245B8B5E556C6FE1 /* Info-tvOS.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-tvOS.plist"; sourceTree = "<group>"; };
 		7ED63BBB30671107EBFB1BF9 /* build-go-core.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "build-go-core.sh"; sourceTree = "<group>"; };
 		AE74EF848B3BD1354C89AF62 /* Info-macOS.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-macOS.plist"; sourceTree = "<group>"; };
 		CB2A09ED6E2AF1E27894A531 /* libMuzikoCore.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libMuzikoCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
-		E234EE572656A8F8C399DC3E /* MuzikoTV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MuzikoTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FAF93173C82C06669C7D4889 /* Info-iOS.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-iOS.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -53,14 +43,6 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		BB5DA92861C7FC7ED4E42726 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				47439722B748DF48799AF057 /* libMuzikoCore.a in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		EA010A13623372276AE3D693 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -86,7 +68,6 @@
 				7ED63BBB30671107EBFB1BF9 /* build-go-core.sh */,
 				AE74EF848B3BD1354C89AF62 /* Info-macOS.plist */,
 				FAF93173C82C06669C7D4889 /* Info-iOS.plist */,
-				76440DB3245B8B5E556C6FE1 /* Info-tvOS.plist */,
 			);
 			path = Xcode;
 			sourceTree = "<group>";
@@ -107,7 +88,6 @@
 				CB2A09ED6E2AF1E27894A531 /* libMuzikoCore.a */,
 				4BB12529394CB8BABC4E01B4 /* Muziko.app */,
 				2CCCEB24F4B4527F95CED5EA /* Muziko.app */,
-				E234EE572656A8F8C399DC3E /* MuzikoTV.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -134,27 +114,6 @@
 			name = "Muziko-macOS";
 			productName = Muziko;
 			productReference = 4BB12529394CB8BABC4E01B4 /* Muziko.app */;
-			productType = "com.apple.product-type.application";
-		};
-		8E65684E6F05A686DE215DCC /* Muziko-tvOS */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 833B2FD1E791B487207ECC37 /* Build configuration list for PBXNativeTarget "Muziko-tvOS" */;
-			buildPhases = (
-				90731C865DBDEB9037DE38AD /* Build Go Core */,
-				F79BB5D976E2D0FC6B8FE2C6 /* Sources */,
-				BB5DA92861C7FC7ED4E42726 /* Frameworks */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				3FBA493A5E42754B025DD939 /* PBXTargetDependency */,
-			);
-			fileSystemSynchronizedGroups = (
-				E2817E2903D4460540158309 /* MuzikoApp */,
-			);
-			name = "Muziko-tvOS";
-			productName = MuzikoTV;
-			productReference = E234EE572656A8F8C399DC3E /* MuzikoTV.app */;
 			productType = "com.apple.product-type.application";
 		};
 		A3D80C4C5151EA086FBB46AD /* Muziko-iOS */ = {
@@ -224,32 +183,11 @@
 				ED24A80F38C1C994608F4D7B /* MuzikoCore */,
 				7CBE2B1AFB2DC6A36CD5ADB9 /* Muziko-macOS */,
 				A3D80C4C5151EA086FBB46AD /* Muziko-iOS */,
-				8E65684E6F05A686DE215DCC /* Muziko-tvOS */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		90731C865DBDEB9037DE38AD /* Build Go Core */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-			);
-			name = "Build Go Core";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-				"$(TARGET_TEMP_DIR)/libmuziko.a",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/bash;
-			shellScript = "bash \"${SRCROOT}/Xcode/build-go-core.sh\"\n";
-		};
 		B55D9969A025D99ABDE9CDBF /* Build Go Core */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -314,21 +252,9 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		F79BB5D976E2D0FC6B8FE2C6 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		3FBA493A5E42754B025DD939 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = ED24A80F38C1C994608F4D7B /* MuzikoCore */;
-			targetProxy = DB600F5ADBF5BF8294565138 /* PBXContainerItemProxy */;
-		};
 		79C5C9C819FF60F2D71D7831 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = ED24A80F38C1C994608F4D7B /* MuzikoCore */;
@@ -342,37 +268,13 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		1FE11BE1EB5444C184027D7D /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = "Xcode/Info-tvOS.plist";
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"$(TARGET_TEMP_DIR)/libmuziko.a",
-					"-framework",
-					Security,
-					"-framework",
-					CoreFoundation,
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = me.muziko.tvos;
-				PRODUCT_MODULE_NAME = MuzikoApp;
-				PRODUCT_NAME = MuzikoTV;
-				SDKROOT = appletvos;
-				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
-				SUPPORTS_MACCATALYST = NO;
-				TARGETED_DEVICE_FAMILY = 3;
-			};
-			name = Debug;
-		};
 		246C4A82D7558BDFCE6F57D4 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_MODULE_NAME = MuzikoCore;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator appletvos appletvsimulator";
+				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 			};
 			name = Release;
@@ -421,7 +323,6 @@
 				SWIFT_COMPILATION_MODE = singlefile;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 6.0;
-				TVOS_DEPLOYMENT_TARGET = 16.0;
 			};
 			name = Debug;
 		};
@@ -442,7 +343,6 @@
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 6.0;
-				TVOS_DEPLOYMENT_TARGET = 16.0;
 			};
 			name = Release;
 		};
@@ -452,7 +352,7 @@
 				PRODUCT_MODULE_NAME = MuzikoCore;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator appletvos appletvsimulator";
+				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 			};
 			name = Debug;
@@ -504,30 +404,6 @@
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Release;
-		};
-		D3ABFBC0F08DD8105DDC122F /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = "Xcode/Info-tvOS.plist";
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"$(TARGET_TEMP_DIR)/libmuziko.a",
-					"-framework",
-					Security,
-					"-framework",
-					CoreFoundation,
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = me.muziko.tvos;
-				PRODUCT_MODULE_NAME = MuzikoApp;
-				PRODUCT_NAME = MuzikoTV;
-				SDKROOT = appletvos;
-				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
-				SUPPORTS_MACCATALYST = NO;
-				TARGETED_DEVICE_FAMILY = 3;
 			};
 			name = Release;
 		};
@@ -583,15 +459,6 @@
 			buildConfigurations = (
 				2598F2C506D3861015921FBA /* Debug */,
 				8440424AFA6368314D3731AA /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		833B2FD1E791B487207ECC37 /* Build configuration list for PBXNativeTarget "Muziko-tvOS" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				1FE11BE1EB5444C184027D7D /* Debug */,
-				D3ABFBC0F08DD8105DDC122F /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

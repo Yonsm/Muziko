@@ -473,8 +473,8 @@ func TestSingletonVIPFile(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("主令牌 POST /rpc/library Base16384 热重载失败: %d %s", rec.Code, rec.Body.String())
 	}
-	if names := srv.svc.Providers.Names(); len(names) != 2 || names[0] != "B16Src" || names[1] != "TestSrc" {
-		t.Fatalf("Base16384 默认追加合并后期望 online=[B16Src TestSrc]，实际: %v", names)
+	if names := srv.svc.Providers.Names(); len(names) != 2 || names[0] != "TestSrc" || names[1] != "B16Src" {
+		t.Fatalf("Base16384 默认追加合并后期望 online=[TestSrc B16Src]，实际: %v", names)
 	}
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/rootpass/rpc/library", strings.NewReader(`{"q":"晴天","limit":20}`)))

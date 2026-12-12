@@ -244,8 +244,8 @@ func TestIncludeMergeAndRawSave(t *testing.T) {
 	if cfg.Headers["X-Extra"] != "1" || cfg.Headers["X-Shared"] != "override" {
 		t.Fatalf("headers 合并异常: %+v", cfg.Headers)
 	}
-	if len(cfg.Online) != 3 || cfg.Online[0].Name != "新名" || cfg.Online[1].ID() != "ADD1" || cfg.Online[2].ID() != "KEEP" {
-		t.Fatalf("online 应按 overlay 顺序优先合并，实际: %+v", cfg.Online)
+	if len(cfg.Online) != 3 || cfg.Online[0].ID() != "DEMO" || cfg.Online[0].Name != "新名" || cfg.Online[1].ID() != "KEEP" || cfg.Online[2].ID() != "ADD1" {
+		t.Fatalf("online 无占位时应原地替换既有源并追加新源，实际: %+v", cfg.Online)
 	}
 	if !slices.Equal(cfg.Order, []string{"radio", "online"}) {
 		t.Fatalf("order 应以当前文件优先，实际 %v", cfg.Order)
@@ -525,6 +525,28 @@ func TestAppendMergeAndStubReorder(t *testing.T) {
 	}
 	if !slices.Equal(cfg2.Order, []string{"radio", "podcast"}) {
 		t.Fatalf("未声明 order 的追加应保持既有页签顺序 [radio podcast]，实际: %v", cfg2.Order)
+	}
+
+	// 3b. 追加第二个在线源 ADD2，再单独更新 ADD2：应原地替换并保持 [ADD1, ADD2] 顺序
+	raw2b, cfg2b, err := FetchFromInput(context.Background(), dir, `{"online":[{"en":"ADD2","name":"源二"}]}`)
+	if err != nil {
+		t.Fatalf("追加 ADD2 失败: %v", err)
+	}
+	if err := Save(dir, raw2b); err != nil {
+		t.Fatalf("Save2b 失败: %v", err)
+	}
+	if len(cfg2b.Online) != 2 || cfg2b.Online[0].ID() != "ADD1" || cfg2b.Online[1].ID() != "ADD2" {
+		t.Fatalf("追加 ADD2 应排在末尾 [ADD1 ADD2]，实际: %+v", cfg2b.Online)
+	}
+	raw2c, cfg2c, err := FetchFromInput(context.Background(), dir, `{"online":[{"en":"ADD2","name":"源二改"}]}`)
+	if err != nil {
+		t.Fatalf("原地更新 ADD2 失败: %v", err)
+	}
+	if err := Save(dir, raw2c); err != nil {
+		t.Fatalf("Save2c 失败: %v", err)
+	}
+	if len(cfg2c.Online) != 2 || cfg2c.Online[0].ID() != "ADD1" || cfg2c.Online[1].ID() != "ADD2" || cfg2c.Online[1].Name != "源二改" {
+		t.Fatalf("更新已有源 ADD2 应原地替换保持顺序 [ADD1 ADD2]，实际: %+v", cfg2c.Online)
 	}
 
 	// 4. 贴 {} 彻底清空
@@ -1145,5 +1167,172 @@ func TestTianshuSlimDefaultsAndCodec(t *testing.T) {
 	decPretty, err := DecodeCompressedSources(encPretty)
 	if err != nil || string(decPretty) != string(pretty) {
 		t.Fatalf("格式化 JSON 往返失败: err=%v got=%q", err, decPretty)
+	}
+}
+
+func TestSearchPagination(t *testing.T) {
+	mkSrc := func(en string) OnlineSource {
+		s := OnlineSource{En: en, Name: en}
+		s.Ops.Search = &OpSpec{
+			URL:  "https://search.example.invalid/" + en + "?limit={limit}&offset={offset}&page={page}&page0={page0}",
+			List: "list",
+			Map:  map[string]string{"rid": "id", "title": "title"},
+		}
+		return s
+	}
+	var gotQueries []string
+	var mu sync.Mutex
+	mkProv := func(en string, page1Count, page2Count int) *OnlineProvider {
+		p := NewOnlineProvider(mkSrc(en), nil, "")
+		p.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			mu.Lock()
+			gotQueries = append(gotQueries, en+":"+req.URL.RawQuery)
+			mu.Unlock()
+			n := page1Count
+			if req.URL.Query().Get("page") == "2" {
+				n = page2Count
+			}
+			var items []string
+			for i := 0; i < n; i++ {
+				items = append(items, fmt.Sprintf(`{"id":"%s-%s-%d","title":"Song %d"}`, en, req.URL.Query().Get("page"), i, i))
+			}
+			body := `{"list":[` + strings.Join(items, ",") + `]}`
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		})}
+		return p
+	}
+
+	reg := NewOnlineRegistry()
+	reg.Register(mkProv("A", 30, 5))
+	reg.Register(mkProv("B", 15, 15))
+	ctx := context.Background()
+
+	// 1. 单源分页：第 1 页满 30 条 hasMore=true，第 2 页仅 5 条 hasMore=false
+	tr1, _, _, more1 := reg.SearchDetailedPage(ctx, "A", "test", 30, 0)
+	if len(tr1) != 30 || !more1 {
+		t.Fatalf("单源第 1 页期望 30 条且 hasMore=true，实际 len=%d hasMore=%v", len(tr1), more1)
+	}
+	tr2, _, _, more2 := reg.SearchDetailedPage(ctx, "A", "test", 30, 30)
+	if len(tr2) != 5 || more2 {
+		t.Fatalf("单源第 2 页期望 5 条且 hasMore=false，实际 len=%d hasMore=%v", len(tr2), more2)
+	}
+
+	// 2. 聚合分页：offset=30, limit=30 时每源应推进到 page=2, page0=1, offset=15
+	gotQueries = nil
+	trAll, _, _, moreAll := reg.SearchDetailedPage(ctx, "", "test", 30, 30)
+	if len(trAll) != 20 || !moreAll {
+		t.Fatalf("聚合第 2 页期望 20 条(A=5+B=15)且 hasMore=true，实际 len=%d hasMore=%v", len(trAll), moreAll)
+	}
+	for _, q := range gotQueries {
+		if !strings.Contains(q, "limit=15&offset=15&page=2&page0=1") {
+			t.Fatalf("聚合第 2 页上游分页参数异常: %s", q)
+		}
+	}
+
+	// 3. 未声明分页变量的旧配置源：第 1 页返回 hasMore=false，第 2 页不发起重复请求
+	staticSrc := OnlineSource{En: "OLD", Name: "OLD"}
+	staticSrc.Ops.Search = &OpSpec{
+		URL:  "https://search.example.invalid/OLD?page=1&limit={limit}",
+		List: "list",
+		Map:  map[string]string{"rid": "id", "title": "title"},
+	}
+	var oldHits atomic.Int32
+	oldProv := NewOnlineProvider(staticSrc, nil, "")
+	oldProv.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		oldHits.Add(1)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"list":[{"id":"1","title":"A"}]}`)), Header: make(http.Header)}, nil
+	})}
+	regOld := NewOnlineRegistry()
+	regOld.Register(oldProv)
+	if _, _, _, moreOld := regOld.SearchDetailedPage(ctx, "OLD", "test", 1, 0); moreOld {
+		t.Fatalf("无分页占位符的旧源不应返回 hasMore=true")
+	}
+	if trOld2, _, _, _ := regOld.SearchDetailedPage(ctx, "OLD", "test", 1, 1); len(trOld2) != 0 || oldHits.Load() != 1 {
+		t.Fatalf("无分页占位符的旧源 offset>0 应直接返回空且不再请求上游，实际 len=%d hits=%d", len(trOld2), oldHits.Load())
+	}
+}
+
+func TestWBISignSearchAndBoard(t *testing.T) {
+	resetWBI := func() {
+		wbiCache.mu.Lock()
+		wbiCache.key, wbiCache.exp, wbiCache.failUntil = "", time.Time{}, time.Time{}
+		wbiCache.mu.Unlock()
+	}
+	resetWBI()
+	t.Cleanup(resetWBI)
+
+	imgKey := "7cd084941338484aae1ad9425b84077c"
+	subKey := "4932caff0ff746eab6f01bf08b70ac45"
+	if got := wbiMixinKey("https://wbi.example.invalid/"+imgKey+".png", "https://wbi.example.invalid/"+subKey+".png"); got != "ea1db124af3c7062474693fa704f4ff8" {
+		t.Fatalf("wbiMixinKey 算法结果不符: got=%q", got)
+	}
+
+	src := OnlineSource{En: "BILI", Name: "哔哩", OK: map[string]any{"code": 0}}
+	src.Ops.Search = &OpSpec{
+		URL:   "https://api.bilibili.com/x/web-interface/search/type?search_type=video&tids=3&page={page}&page_size={limit}",
+		Query: map[string]string{"keyword": "{q}"},
+		Sign:  &SignSpec{Type: "wbi"},
+		List:  "data.result",
+		Map:   map[string]string{"rid": "bvid", "title": "title"},
+	}
+	src.Ops.Boards = &BoardSpec{
+		Static: []BoardItem{{ID: "3", Name: "哔哩音乐榜"}},
+		URL:    "https://api.bilibili.com/x/web-interface/search/type?search_type=video&order=click&page=1&page_size={limit}",
+		Query:  map[string]string{"keyword": "音乐", "tids": "{bid}"},
+		Sign:   &SignSpec{Type: "wbi"},
+		List:   "data.result",
+	}
+
+	var navHits atomic.Int32
+	var gotPaths, gotQueries []string
+	p := NewOnlineProvider(src, nil, "")
+	p.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/x/web-interface/nav" {
+			navHits.Add(1)
+			body := fmt.Sprintf(`{"code":-101,"data":{"wbi_img":{"img_url":"https://wbi.example.invalid/%s.png","sub_url":"https://wbi.example.invalid/%s.png"}}}`, imgKey, subKey)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		}
+		gotPaths = append(gotPaths, req.URL.Path)
+		gotQueries = append(gotQueries, req.URL.RawQuery)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"code":0,"data":{"result":[{"bvid":"BV1xx","title":"晴天"}]}}`)), Header: make(http.Header)}, nil
+	})}
+
+	ctx := context.Background()
+	if trs, err := p.SearchPage(ctx, "周杰伦!(测试)", 30, 0); err != nil || len(trs) != 1 || trs[0].RID != "BV1xx" {
+		t.Fatalf("WBI 搜索失败: trs=%+v err=%v", trs, err)
+	}
+	if trs, err := p.BoardTracks(ctx, 3, 30, 0); err != nil || len(trs) != 1 || trs[0].RID != "BV1xx" {
+		t.Fatalf("WBI 榜单失败: trs=%+v err=%v", trs, err)
+	}
+	if navHits.Load() != 1 {
+		t.Fatalf("WBI 密钥应命中缓存仅请求 1 次 nav，实际 %d 次", navHits.Load())
+	}
+	if len(gotPaths) != 2 || gotPaths[0] != "/x/web-interface/wbi/search/type" || gotPaths[1] != "/x/web-interface/wbi/search/type" {
+		t.Fatalf("WBI 签名应自动升级路径至 /wbi/search/type，实际 %v", gotPaths)
+	}
+	for i, rawQ := range gotQueries {
+		if !strings.Contains(rawQ, "wts=") || !strings.Contains(rawQ, "&w_rid=") {
+			t.Fatalf("第 %d 次请求缺少 wts/w_rid: %s", i, rawQ)
+		}
+		if i == 0 && (strings.Contains(rawQ, "!") || strings.Contains(rawQ, "(") || strings.Contains(rawQ, ")")) {
+			t.Fatalf("WBI 应过滤参数值中的 !'()* 字符，实际 %s", rawQ)
+		}
+	}
+}
+
+func TestMergeByIDCaseInsensitive(t *testing.T) {
+	base := []OnlineSource{
+		{En: "kuwo", Name: "酷我"},
+		{En: "qq", Name: "QQ"},
+	}
+	overlay := []OnlineSource{
+		{En: "KuWo", Name: "酷我覆盖"},
+	}
+	merged := mergeByID(base, overlay)
+	if len(merged) != 2 {
+		t.Fatalf("expected 2 merged sources without duplicate, got %d: %+v", len(merged), merged)
+	}
+	if merged[0].Name != "酷我覆盖" || merged[1].En != "qq" {
+		t.Fatalf("unexpected merge order/result: %+v", merged)
 	}
 }

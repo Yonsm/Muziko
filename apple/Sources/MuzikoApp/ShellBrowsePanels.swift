@@ -12,7 +12,6 @@ func copyToClipboard(_ text: String) {
     #endif
 }
 
-#if os(macOS) || os(iOS)
 import SwiftUI
 import MuzikoCore
 
@@ -99,10 +98,7 @@ extension MainShellView {
                     onSubmit: { Task { await state.searchOnline(query: onlineQuery) } },
                     onClear: {
                         onlineQuery = ""
-                        state.onlineSearchMode = false
-                        if state.isPlaylistBoardActive && !state.boardQuery.isEmpty, let b = state.activeBoard {
-                            Task { await state.loadBoard(b.id, query: "") }
-                        }
+                        Task { await state.searchOnline(query: "") }
                     },
                     onSelectHistory: { kw in onlineQuery = kw; Task { await state.searchOnline(query: kw) } },
                     onClearHistory: { state.clearSearchHistory() }
@@ -114,8 +110,8 @@ extension MainShellView {
 
             let hasOnlineContent = !activeOnlineTracks.isEmpty
             listSurface(isLoading: state.onlineLoading || (state.isLoading && !state.isConnected), hasContent: hasOnlineContent, colCount: colCount) {
-                if let err = state.onlineError, !hasOnlineContent {
-                    errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
+                if let err = resolvedTabError(state.onlineError), !hasOnlineContent {
+                    tabErrorSurface(err) { refreshCurrentTab() }
                 } else if activeOnlineTracks.isEmpty {
                     let emptyMsg = state.onlineSearchMode ? tr("未找到匹配结果", "No matching results")
                         : state.isPlaylistBoardActive ? (state.boardQuery.isEmpty ? tr("暂无推荐歌单", "No playlists available") : tr("未找到匹配的歌单", "No matching playlists"))
@@ -132,17 +128,17 @@ extension MainShellView {
                             else { state.playTracks(activeOnlineTracks, startIndex: idx) }
                         },
                         onAppearIndex: { idx in
-                            if !state.onlineSearchMode && state.boardHasMore && idx >= activeOnlineTracks.count - 6 {
-                                Task { await state.loadMoreBoard() }
+                            if state.onlineHasMore && !state.onlineLoadingMore && idx >= activeOnlineTracks.count - 6 {
+                                Task { await state.loadMoreOnline() }
                             }
                         }
                     )
                 }
             }
 
-            if !state.onlineSearchMode && state.boardHasMore {
-                loadMoreButton(tr("加载更多", "Load more"), isLoading: state.boardLoadingMore) {
-                    Task { await state.loadMoreBoard() }
+            if state.onlineHasMore {
+                loadMoreButton(tr("加载更多", "Load more"), isLoading: state.onlineLoadingMore) {
+                    Task { await state.loadMoreOnline() }
                 }
                 .padding(.top, 2)
             }
@@ -255,8 +251,8 @@ extension MainShellView {
             let playableTracks = state.localTracks.filter { $0.kind != "playlist" }
 
             listSurface(isLoading: (state.localScanning || state.isLoading) && state.localTracks.isEmpty, hasContent: !state.localTracks.isEmpty, colCount: colCount) {
-                if let err = state.localError {
-                    errorSurfaceView(tr("本地曲库加载失败：\(err)", "Failed to load library: \(err)"))
+                if let err = resolvedTabError(state.localError), state.localTracks.isEmpty {
+                    tabErrorSurface(err) { Task { await state.loadLocalPage(reset: true) } }
                 } else if state.localTracks.isEmpty {
                     if !state.features.isRemote && state.localQuery.isEmpty && state.selectedLocalDir.isEmpty {
                         VStack(spacing: 12) {
@@ -420,8 +416,8 @@ extension MainShellView {
             }
 
             listSurface(isLoading: state.podcastLoading || (state.isLoading && !state.isConnected), hasContent: !visibleFeeds.isEmpty, colCount: colCount) {
-                if let err = state.podcastError, visibleFeeds.isEmpty {
-                    errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
+                if let err = resolvedTabError(state.podcastError), visibleFeeds.isEmpty {
+                    tabErrorSurface(err) { refreshCurrentTab() }
                 } else if visibleFeeds.isEmpty {
                     emptySurfaceText(tr("暂无播客频道，试试搜索或在搜索框粘贴订阅地址", "No podcast channels — search or paste feed URL"))
                 } else {
@@ -577,8 +573,8 @@ extension MainShellView {
             }
 
             listSurface(isLoading: state.radioLoading || (state.isLoading && !state.isConnected), hasContent: !filteredRadios.isEmpty, colCount: colCount) {
-                if let err = state.radioError, filteredRadios.isEmpty {
-                    errorSurfaceView(tr("加载失败：\(err)", "Failed to load: \(err)"))
+                if let err = resolvedTabError(state.radioError), filteredRadios.isEmpty {
+                    tabErrorSurface(err) { refreshCurrentTab() }
                 } else if filteredRadios.isEmpty {
                     emptySurfaceText(state.radioSearchMode ? tr("未找到匹配电台", "No matching stations") : tr("没有匹配的电台", "No matching stations"))
                 } else {
@@ -728,7 +724,9 @@ extension MainShellView {
                 } else if case .cloudPlaylists(let src) = mineMode {
                     let allPls = state.cloudPlaylists[src] ?? []
                     let filteredPls = state.sorted(q.isEmpty ? allPls : allPls.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) })
-                    if filteredPls.isEmpty {
+                    if let err = resolvedTabError(state.cloudPlErrors[src]), allPls.isEmpty, !state.cloudPlLoading.contains(src) {
+                        tabErrorSurface(err) { Task { await state.loadCloudPlaylists(source: src, refresh: true) } }
+                    } else if filteredPls.isEmpty {
                         VStack(spacing: 10) {
                             emptySurfaceText(state.cloudPlLoading.contains(src) ? tr("正在加载云端歌单…", "Loading cloud playlists…") : (q.isEmpty ? mineMode.emptyMessage : tr("没有匹配的歌单", "No matching playlists")))
                             if q.isEmpty && !state.cloudPlLoading.contains(src) {
@@ -737,7 +735,7 @@ extension MainShellView {
                                 }
                             }
                         }
-                        .task(id: src) { if state.cloudPlaylists[src] == nil { await state.loadCloudPlaylists(source: src) } }
+                        .task(id: src) { if state.cloudPlaylists[src] == nil && state.cloudPlErrors[src] == nil { await state.loadCloudPlaylists(source: src) } }
                     } else {
                         responsiveTrackGrid(tracks: filteredPls, colCount: colCount, isCompact: isCompact)
                     }
@@ -790,4 +788,3 @@ extension MainShellView {
         }
     }
 }
-#endif

@@ -247,11 +247,26 @@ func (r *OnlineRegistry) Search(ctx context.Context, source, q string, limit int
 
 // SearchDetailed 在服务级共享并发预算与总截止时间下执行搜索，超时时立即返回已有结果及未完成音源列表。
 func (r *OnlineRegistry) SearchDetailed(ctx context.Context, source, q string, limit int) ([]Track, map[string]string, []string) {
+	tracks, errs, incomplete, _ := r.SearchDetailedPage(ctx, source, q, limit, 0)
+	strErrs := make(map[string]string, len(errs))
+	for k, v := range errs {
+		if v != nil {
+			strErrs[k] = v.Error()
+		}
+	}
+	return tracks, strErrs, incomplete
+}
+
+// SearchDetailedPage 在服务级共享并发预算与总截止时间下执行分页搜索，返回结果、原始错误、未完成音源及是否还有下一页。
+func (r *OnlineRegistry) SearchDetailedPage(ctx context.Context, source, q string, limit, offset int) ([]Track, map[string]error, []string, bool) {
 	if limit <= 0 {
-		limit = 20
+		limit = 30
 	}
 	if limit > 50 {
 		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
 	}
 
 	r.mu.RLock()
@@ -273,12 +288,12 @@ func (r *OnlineRegistry) SearchDetailed(ctx context.Context, source, q string, l
 	totalTimeout := r.searchTimeout
 	r.mu.RUnlock()
 
-	errs := make(map[string]string)
+	errs := make(map[string]error)
 	if len(targets) == 0 {
 		if source != "" {
-			errs[source] = fmt.Sprintf("未知音乐源: %s", source)
+			errs[source] = fmt.Errorf("未知音乐源: %s", source)
 		}
-		return []Track{}, errs, nil
+		return []Track{}, errs, nil, false
 	}
 
 	if perTimeout <= 0 {
@@ -291,9 +306,13 @@ func (r *OnlineRegistry) SearchDetailed(ctx context.Context, source, q string, l
 	searchCtx, cancel := context.WithTimeout(ctx, totalTimeout)
 	defer cancel()
 
-	perLimit := limit
-	if len(targets) > 1 && perLimit > 15 {
-		perLimit = 15
+	perLimit := min(limit, 30)
+	perOffset := offset
+	capTotal := limit
+	if len(targets) > 1 {
+		perLimit = min(max((limit+len(targets)-1)/len(targets), 1), 15)
+		perOffset = (offset / limit) * perLimit
+		capTotal = max(limit, perLimit*len(targets))
 	}
 
 	type result struct {
@@ -316,7 +335,7 @@ func (r *OnlineRegistry) SearchDetailed(ctx context.Context, source, q string, l
 			defer pCancel()
 			// 即使源忽略取消也按时结束等待，但直到上游实际返回才归还名额。
 			stop := context.AfterFunc(pCtx, func() { ch <- result{idx: idx, name: name, err: pCtx.Err()} })
-			tr, err := prov.Search(pCtx, q, perLimit)
+			tr, err := prov.SearchPage(pCtx, q, perLimit, perOffset)
 			if stop() {
 				if pCtx.Err() != nil {
 					err = pCtx.Err()
@@ -345,31 +364,35 @@ collect:
 	}
 
 	var incomplete []string
+	hasMore := false
+	moreThreshold := max(perLimit*2/3, 1)
 	for i, p := range targets {
 		if results[i].name == "" {
 			name := p.Name()
 			incomplete = append(incomplete, name)
-			errs[name] = "搜索超时"
+			errs[name] = context.DeadlineExceeded
 			continue
 		}
 		res := results[i]
 		if res.err != nil {
-			errs[res.name] = res.err.Error()
+			errs[res.name] = res.err
 			if errors.Is(res.err, context.DeadlineExceeded) || errors.Is(res.err, context.Canceled) {
 				incomplete = append(incomplete, res.name)
 			}
+		} else if p.SearchPagination() && len(res.tracks) >= moreThreshold {
+			hasMore = true
 		}
 	}
 
 	// 交错合并已完成音源结果，避免单个源霸占前排。
-	all := make([]Track, 0, limit)
-	for pos := 0; len(all) < limit; pos++ {
+	all := make([]Track, 0, capTotal)
+	for pos := 0; len(all) < capTotal; pos++ {
 		progressed := false
 		for _, res := range results {
 			if pos < len(res.tracks) {
 				all = append(all, res.tracks[pos])
 				progressed = true
-				if len(all) >= limit {
+				if len(all) >= capTotal {
 					break
 				}
 			}
@@ -378,7 +401,7 @@ collect:
 			break
 		}
 	}
-	return all, errs, incomplete
+	return all, errs, incomplete, hasMore
 }
 
 // URL 调用指定源获取播放直链；失败时依次尝试外部音源与跨源自动兜底。

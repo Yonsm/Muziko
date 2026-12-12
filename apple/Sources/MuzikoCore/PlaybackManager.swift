@@ -18,7 +18,7 @@ public final class PlaybackTimeState: ObservableObject {
     public init() {}
 }
 
-/// Apple 全系生态（iOS / iPadOS / macOS / tvOS）统一原生播放引擎。
+/// Apple 生态（iOS / iPadOS / macOS）统一原生播放引擎。
 /// - 受保护媒体按同源范围加载，直连音源不附带服务凭据
 /// - 完整接入 MPNowPlayingInfoCenter（含异步专辑封面 MPMediaItemArtwork）与 MPRemoteCommandCenter
 /// - 支持来电中断与耳机/蓝牙断开自动暂停、队列持久化、置顶插播、4 种循环模式、1.0x~2.0x 倍速、睡眠定时、失败代理重试与自动跳歌
@@ -169,7 +169,7 @@ public final class PlaybackManager: ObservableObject {
     private var isAudioSessionInterrupted: Bool = false
     /// 中断开始前是否处于用户希望播放的状态（含慢取链、缓冲与自动切歌中）
     private var shouldResumeAfterInterruption: Bool = false
-    #if os(iOS) || os(tvOS)
+    #if os(iOS)
     private let audioSessionQueue = DispatchQueue(label: "me.muziko.audio-session", qos: .userInitiated)
     private var audioSessionActive: Bool = false
     #endif
@@ -397,7 +397,7 @@ public final class PlaybackManager: ObservableObject {
         artworkTask?.cancel()
         persistQueue()
         updateNowPlayingInfo()
-        #if os(iOS) || os(tvOS)
+        #if os(iOS)
         audioSessionActive = false
         audioSessionQueue.async {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -1055,7 +1055,7 @@ public final class PlaybackManager: ObservableObject {
     }
 
     private func configureAudioSessionCategory() {
-        #if os(iOS) || os(tvOS)
+        #if os(iOS)
         audioSessionQueue.async {
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
         }
@@ -1063,7 +1063,7 @@ public final class PlaybackManager: ObservableObject {
     }
 
     private func activateAudioSessionIfNeeded() -> Bool {
-        #if os(iOS) || os(tvOS)
+        #if os(iOS)
         guard !audioSessionActive else { return true }
         audioSessionActive = true
         audioSessionQueue.async { [weak self] in
@@ -1091,7 +1091,7 @@ public final class PlaybackManager: ObservableObject {
     }
 
     private func configureAudioSession() {
-        #if os(iOS) || os(tvOS)
+        #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         configureAudioSessionCategory()
         interruptionObserver = NotificationCenter.default.addObserver(
