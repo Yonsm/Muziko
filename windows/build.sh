@@ -42,7 +42,7 @@ cp "$ROOT_DIR/windows/README.md" "$STAGE/README.txt"
 
 (cd "$STAGE" && sha256sum muziko-desktop.exe muziko.dll > SHA256SUMS.txt)
 
-ZIP_NAME="muziko-windows-amd64-${VERSION}.zip"
+ZIP_NAME="muziko-windows-amd64.zip"
 ZIP_PATH="$DIST_DIR/$ZIP_NAME"
 rm -f "$ZIP_PATH"
 if command -v zip >/dev/null 2>&1; then
