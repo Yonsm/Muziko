@@ -111,12 +111,12 @@ namespace Muziko {
             var right_click = new Gtk.GestureClick ();
             right_click.button = Gdk.BUTTON_SECONDARY;
             right_click.pressed.connect ((n_press, x, y) => {
-                show_context_menu (x, y, track_for_menu, controller, show_remove_playlist);
+                show_track_menu (this, x, y, track_for_menu, controller, () => play_requested (), show_remove_playlist ? () => remove_playlist_requested (track_for_menu.canonical_key ()) : null);
             });
             add_controller (right_click);
         }
 
-        private static Gtk.Button make_menu_btn (string label, bool danger = false) {
+        public static Gtk.Button make_menu_btn (string label, bool danger = false) {
             var b = new Gtk.Button.with_label (label);
             b.add_css_class ("flat");
             b.halign = Gtk.Align.FILL;
@@ -126,66 +126,86 @@ namespace Muziko {
             return b;
         }
 
-        private void show_context_menu (double x, double y, TrackItem track, PlaybackController controller, bool show_remove_playlist) {
+        public delegate void MenuCallback ();
+        public static void show_track_menu (
+            Gtk.Widget anchor,
+            double x,
+            double y,
+            TrackItem track,
+            PlaybackController controller,
+            owned MenuCallback on_play,
+            owned MenuCallback? on_remove_pl = null,
+            owned MenuCallback? on_remove_queue = null,
+            owned MenuCallback? on_add_playlist = null
+        ) {
             var pop = new Gtk.Popover ();
             pop.has_arrow = false;
-            pop.set_parent (this);
+            pop.set_parent (anchor);
             pop.pointing_to = { (int) x, (int) y, 1, 1 };
             pop.closed.connect (() => pop.unparent ());
-
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
             box.margin_top = 6; box.margin_bottom = 6; box.margin_start = 6; box.margin_end = 6;
-
-            var parent_win = get_root () as Gtk.Window;
+            var parent_win = anchor.get_root () as Gtk.Window;
 
             var b_play = make_menu_btn ("立即播放");
-            b_play.clicked.connect (() => { pop.popdown (); play_requested (); });
+            b_play.clicked.connect (() => { pop.popdown (); on_play (); });
             box.append (b_play);
-
-            if (track.kind != "radio") {
+            if (on_remove_queue == null && track.kind != "radio") {
                 var b_next = make_menu_btn ("下一首播放");
                 b_next.clicked.connect (() => { pop.popdown (); controller.enqueue_next (track.copy ()); });
                 box.append (b_next);
             }
-
             bool fav = track.kind == "radio"
                 ? controller.user_store.is_radio_subscribed (track.canonical_key (), track.url)
                 : controller.user_store.is_favorite (track.canonical_key ());
             var b_fav = make_menu_btn (fav ? "取消收藏" : "收藏");
             b_fav.clicked.connect (() => { pop.popdown (); controller.toggle_favorite (track.copy ()); });
             box.append (b_fav);
-
-            if (track.kind != "radio" && parent_win != null) {
+            if (track.kind != "radio" && (on_add_playlist != null || parent_win != null)) {
                 var b_pl = make_menu_btn ("加入歌单");
-                b_pl.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_add_track (parent_win, controller, track.copy ()); });
+                b_pl.clicked.connect (() => {
+                    pop.popdown ();
+                    if (on_add_playlist != null) on_add_playlist ();
+                    else PlaylistDialog.show_add_track (parent_win, controller, track.copy ());
+                });
                 box.append (b_pl);
             }
-
+            if (controller.library_enabled && track.is_downloadable ()) {
+                var b_dl = make_menu_btn ("下载歌曲");
+                b_dl.clicked.connect (() => {
+                    pop.popdown ();
+                    var dl_list = new GenericArray<TrackItem> ();
+                    dl_list.add (track.copy ());
+                    controller.download_tracks_requested (dl_list);
+                });
+                box.append (b_dl);
+            }
             box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-
             var b_copy = make_menu_btn ("复制信息");
             b_copy.clicked.connect (() => {
                 pop.popdown ();
-                string txt = track.artist.length > 0 ? @"$(track.title) - $(track.artist)" : track.title;
-                copy_text (this, txt, controller);
+                copy_text (anchor, track.artist.length > 0 ? @"$(track.title) - $(track.artist)" : track.title, controller);
             });
             box.append (b_copy);
-
             var b_info = make_menu_btn ("曲目详情");
-            b_info.clicked.connect (() => {
-                pop.popdown ();
-                show_track_info_dialog (parent_win, track, controller);
-            });
+            b_info.clicked.connect (() => { pop.popdown (); show_track_info_dialog (parent_win, track, controller); });
             box.append (b_info);
-
-            if (show_remove_playlist) {
+            if (on_remove_queue != null) {
                 box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                var rm_key = track.canonical_key ();
-                var b_rm = make_menu_btn ("移出歌单", true);
-                b_rm.clicked.connect (() => { pop.popdown (); remove_playlist_requested (rm_key); });
+                var b_rm = make_menu_btn ("移出队列", true);
+                b_rm.clicked.connect (() => { pop.popdown (); on_remove_queue (); });
                 box.append (b_rm);
+            } else if (on_remove_pl != null) {
+                box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+                var b_rm = make_menu_btn ("移出歌单", true);
+                b_rm.clicked.connect (() => { pop.popdown (); on_remove_pl (); });
+                box.append (b_rm);
+            } else if (controller.library_enabled && track.kind == "library" && track.local_file ().length > 0) {
+                box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+                var b_del = make_menu_btn ("从曲库删除", true);
+                b_del.clicked.connect (() => { pop.popdown (); controller.delete_local_requested (track.copy ()); });
+                box.append (b_del);
             }
-
             pop.child = box;
             pop.popup ();
         }
@@ -296,8 +316,7 @@ namespace Muziko {
             foot.halign = Gtk.Align.END;
             var btn_copy_all = new Gtk.Button.with_label ("复制全部");
             btn_copy_all.add_css_class ("mz-btn-soft");
-            string full_text = all_lines.str;
-            btn_copy_all.clicked.connect (() => copy_text (dlg, full_text, controller));
+            btn_copy_all.clicked.connect (() => copy_text (dlg, all_lines.str, controller));
             var btn_close = new Gtk.Button.with_label ("关闭");
             btn_close.add_css_class ("mz-btn-soft");
             btn_close.clicked.connect (() => dlg.close ());
@@ -307,6 +326,29 @@ namespace Muziko {
 
             dlg.child = root;
             dlg.present ();
+
+            if (is_cur && controller.is_proxied && track.kind == "online" && track.source.length > 0 && track.rid.length > 0) {
+                string src = track.source, rid = track.rid, qual = controller.config.audio_quality.to_raw ();
+                string u1 = track.url, u2 = track.direct_url, u3 = track.raw_url;
+                new Thread<void> ("muziko-origin-url", () => {
+                    string origin = "";
+                    try {
+                        var args = new Json.Object ();
+                        args.set_string_member ("kind", "online");
+                        args.set_string_member ("source", src);
+                        args.set_string_member ("rid", rid);
+                        args.set_string_member ("quality", qual);
+                        var obj = EmbeddedService.shared ().invoke ("url", args);
+                        if (obj != null && obj.has_member ("url")) origin = obj.get_string_member ("url") ?? "";
+                    } catch (Error e) {}
+                    if (origin.length > 0) Idle.add (() => {
+                        if (dlg.visible && origin != u1 && origin != u2 && origin != u3) {
+                            append_info_row (list, dlg, all_lines, controller, "原始地址", origin, true);
+                        }
+                        return Source.REMOVE;
+                    });
+                });
+            }
         }
 
         /** 原地更新播放高亮，避免切歌时整页重建 Gtk.Grid。 */

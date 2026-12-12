@@ -142,6 +142,8 @@ namespace Muziko {
             });
             now_playing_sheet.download_tracks_requested.connect (start_batch_download);
             now_playing_sheet.delete_local_requested.connect (confirm_delete_local_track);
+            controller.download_tracks_requested.connect (start_batch_download);
+            controller.delete_local_requested.connect (confirm_delete_local_track);
             overlay.add_overlay (now_playing_sheet);
 
             // 顶部居中 Toast
@@ -1060,6 +1062,7 @@ namespace Muziko {
         }
 
         private void show_toast (string msg, bool is_error) {
+            if (msg.length == 0 || DialogToastHost.has_active_host ()) return;
             toast_lbl.label = msg;
             if (is_error) toast_lbl.add_css_class ("error");
             else toast_lbl.remove_css_class ("error");

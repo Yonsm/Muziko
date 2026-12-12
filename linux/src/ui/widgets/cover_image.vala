@@ -2,7 +2,8 @@ namespace Muziko {
 
     public class CoverImage : Gtk.Box {
         private const int MAX_CACHE_ITEMS = 180;
-        private const int MAX_DECODE_DIM = 256;
+        private const int MAX_DECODE_DIM = 160;
+        private const int MAX_DECODE_DIM_HD = 512;
 
         private static Soup.Session? http_session = null;
         private static HashTable<string, Gdk.Texture>? tex_cache = null;
@@ -20,12 +21,14 @@ namespace Muziko {
             public HttpDecodeJob (string k, Bytes b) { key = k; bytes = b; }
         }
         private int box_size;
+        private bool is_large = false;
         private string loaded_url = "";
         private string fallback_kind = "";
 
         public CoverImage (string pic_url, int size, bool large = false, string fallback_kind = "") {
             Object (orientation: Gtk.Orientation.VERTICAL, spacing: 0);
             this.box_size = size;
+            this.is_large = large;
             this.fallback_kind = fallback_kind;
             set_size_request (size, size);
             halign = Gtk.Align.CENTER;
@@ -67,13 +70,13 @@ namespace Muziko {
             c.insert (key, tex);
         }
 
-        private static Gdk.Pixbuf? decode_pixbuf_offthread (uint8[] data) {
+        private static Gdk.Pixbuf? decode_pixbuf_offthread (uint8[] data, int max_dim) {
             if (data.length == 0) return null;
             try {
                 var loader = new Gdk.PixbufLoader ();
                 loader.size_prepared.connect ((w, h) => {
-                    if (w > MAX_DECODE_DIM || h > MAX_DECODE_DIM) {
-                        double scale = (double) MAX_DECODE_DIM / (double) int.max (w, h);
+                    if (w > max_dim || h > max_dim) {
+                        double scale = (double) max_dim / (double) int.max (w, h);
                         loader.set_size (int.max (1, (int) Math.round (w * scale)), int.max (1, (int) Math.round (h * scale)));
                     }
                 });
@@ -114,9 +117,11 @@ namespace Muziko {
                 local_active++;
                 new Thread<void> ("muziko-local-pic", () => {
                     Gdk.Pixbuf? pb = null;
+                    bool hd = target.has_prefix ("hd:");
+                    string fetch_url = hd ? target.substring (3) : target;
                     try {
-                        var raw = new MuzikoClient ().fetch_local_pic (target);
-                        if (raw != null && raw.length > 0) pb = decode_pixbuf_offthread (raw);
+                        var raw = new MuzikoClient ().fetch_local_pic (fetch_url);
+                        if (raw != null && raw.length > 0) pb = decode_pixbuf_offthread (raw, hd ? MAX_DECODE_DIM_HD : MAX_DECODE_DIM);
                     } catch (ServiceError e) {}
                     Idle.add (() => {
                         local_active--;
@@ -136,7 +141,7 @@ namespace Muziko {
                 string target = job.key;
                 Bytes raw_bytes = job.bytes;
                 new Thread<void> ("muziko-img-decode", () => {
-                    var pb = decode_pixbuf_offthread (raw_bytes.get_data ());
+                    var pb = decode_pixbuf_offthread (raw_bytes.get_data (), target.has_prefix ("hd:") ? MAX_DECODE_DIM_HD : MAX_DECODE_DIM);
                     Idle.add (() => {
                         http_decode_active--;
                         deliver_decoded_texture (http_inflight, target, pb);
@@ -181,17 +186,18 @@ namespace Muziko {
             bool kind_changed = kind != null && kind != fallback_kind;
             if (kind != null) fallback_kind = kind;
             var trimmed = pic_url;
-            if (trimmed == loaded_url) {
+            var cache_key = (trimmed.length > 0 && is_large) ? ("hd:" + trimmed) : trimmed;
+            if (cache_key == loaded_url) {
                 if (kind_changed && trimmed.length == 0) show_placeholder ();
                 return;
             }
-            loaded_url = trimmed;
+            loaded_url = cache_key;
             if (trimmed.length == 0) {
                 show_placeholder ();
                 return;
             }
 
-            var cached = get_cache ().lookup (trimmed);
+            var cached = get_cache ().lookup (cache_key);
             if (cached != null) {
                 apply_texture (cached);
                 return;
@@ -201,29 +207,30 @@ namespace Muziko {
             if (is_local_cover_uri (trimmed)) {
                 if (local_inflight == null) local_inflight = new HashTable<string, GenericArray<CoverImage>> (str_hash, str_equal);
                 if (local_pending == null) local_pending = new GenericArray<string> ();
-                var waiters = local_inflight.lookup (trimmed);
+                var waiters = local_inflight.lookup (cache_key);
                 if (waiters != null) { if (!waiters.find (this, null)) waiters.add (this); return; }
                 var list = new GenericArray<CoverImage> ();
                 list.add (this);
-                local_inflight.insert (trimmed, list);
-                local_pending.add (trimmed);
+                local_inflight.insert (cache_key, list);
+                local_pending.add (cache_key);
                 pump_local_pic_queue ();
                 return;
             }
 
             if (trimmed.has_prefix ("http://") || trimmed.has_prefix ("https://")) {
                 if (http_inflight == null) http_inflight = new HashTable<string, GenericArray<CoverImage>> (str_hash, str_equal);
-                var existing = http_inflight.lookup (trimmed);
+                var existing = http_inflight.lookup (cache_key);
                 if (existing != null) { if (!existing.find (this, null)) existing.add (this); return; }
                 var waiters = new GenericArray<CoverImage> ();
                 waiters.add (this);
-                http_inflight.insert (trimmed, waiters);
-                start_http_cover_fetch (trimmed);
+                http_inflight.insert (cache_key, waiters);
+                start_http_cover_fetch (cache_key);
             }
         }
 
         private static void start_http_cover_fetch (string target) {
-            var secure = target.has_prefix ("http://") ? "https://" + target.substring (7) : target;
+            var raw_url = target.has_prefix ("hd:") ? target.substring (3) : target;
+            var secure = raw_url.has_prefix ("http://") ? "https://" + raw_url.substring (7) : raw_url;
             var msg = new Soup.Message ("GET", secure);
             get_session ().send_and_read_async.begin (msg, Priority.LOW, null, (obj, res) => {
                 Bytes? b = null;

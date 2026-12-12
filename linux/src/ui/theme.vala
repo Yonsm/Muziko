@@ -116,4 +116,96 @@ namespace Muziko {
             dlg.default_height = int.min (ideal_h, int.max (360, ph - 48));
         }
     }
+
+    /// 统一收口弹窗 Toast 宿主栈：任意层弹窗打开时仅由最顶层宿主承接 Toast，主窗口自动避让。
+    public class DialogToastHost : Object {
+        private static GenericArray<DialogToastHost>? stack = null;
+
+        private PlaybackController controller;
+        private Gtk.Label toast_lbl;
+        private ulong sig_id = 0;
+        private uint timer_id = 0;
+        private bool active = false;
+
+        public Gtk.Overlay overlay { get; private set; }
+
+        public static bool has_active_host () {
+            return stack != null && stack.length > 0;
+        }
+
+        public DialogToastHost (Gtk.Widget content, PlaybackController ctrl, int top_margin) {
+            this.controller = ctrl;
+            overlay = new Gtk.Overlay ();
+            overlay.child = content;
+
+            toast_lbl = new Gtk.Label ("");
+            toast_lbl.add_css_class ("mz-toast");
+            toast_lbl.add_css_class ("mz-toast-dialog");
+            toast_lbl.halign = Gtk.Align.CENTER;
+            toast_lbl.valign = Gtk.Align.START;
+            toast_lbl.margin_top = top_margin;
+            toast_lbl.margin_start = 16;
+            toast_lbl.margin_end = 16;
+            toast_lbl.wrap = true;
+            toast_lbl.justify = Gtk.Justification.CENTER;
+            toast_lbl.can_target = false;
+            toast_lbl.visible = false;
+            overlay.add_overlay (toast_lbl);
+
+            sig_id = ctrl.toast_requested.connect (on_toast);
+        }
+
+        public void set_active (bool on) {
+            if (active == on) return;
+            active = on;
+            if (stack == null) stack = new GenericArray<DialogToastHost> ();
+            if (on) {
+                stack.add (this);
+            } else {
+                for (int i = (int) stack.length - 1; i >= 0; i--) {
+                    if (stack[i] == this) { stack.remove_index (i); break; }
+                }
+                hide_now ();
+            }
+        }
+
+        public void detach () {
+            set_active (false);
+            if (sig_id > 0) {
+                controller.disconnect (sig_id);
+                sig_id = 0;
+            }
+        }
+
+        private void hide_now () {
+            if (timer_id > 0) {
+                Source.remove (timer_id);
+                timer_id = 0;
+            }
+            toast_lbl.visible = false;
+        }
+
+        private void on_toast (string msg, bool is_error) {
+            if (!active || msg.length == 0 || stack == null || stack.length == 0 || stack[stack.length - 1] != this) return;
+            toast_lbl.label = msg;
+            if (is_error) toast_lbl.add_css_class ("error");
+            else toast_lbl.remove_css_class ("error");
+            toast_lbl.visible = true;
+            if (timer_id > 0) Source.remove (timer_id);
+            uint dur = (is_error || msg.char_count () >= 20) ? 3500 : 2000;
+            timer_id = Timeout.add (dur, () => {
+                timer_id = 0;
+                toast_lbl.visible = false;
+                return Source.REMOVE;
+            });
+        }
+    }
+
+    /// 为独立 Gtk.Window 弹窗统一挂载顶栏 Toast 宿主，随窗口销毁自动摘除。
+    public Gtk.Overlay wrap_dialog_with_toast (Gtk.Window dlg, Gtk.Widget content, PlaybackController ctrl, int top_margin) {
+        var host = new DialogToastHost (content, ctrl, top_margin);
+        host.set_active (true);
+        dlg.destroy.connect (() => { host.detach (); });
+        return host.overlay;
+    }
 }
