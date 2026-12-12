@@ -586,7 +586,7 @@ PLIST
     ls_label="registered"
   fi
 
-  local mac_zip="$DIST_DIR/Muziko-macOS-${MACOS_ARCH}.zip"
+  local mac_zip="$DIST_DIR/muziko-macos-${MACOS_ARCH}.zip"
   rm -f "$mac_zip"
   ditto -c -k --keepParent "$final_app" "$mac_zip"
 
@@ -758,7 +758,7 @@ PLIST
   fi
 
   local sign_label="unsigned-analysis(不可真机安装/不可上架)"
-  local ipa_name="Muziko-iOS-unsigned.ipa"
+  local ipa_name="muziko-ios-unsigned.ipa"
   local verified_team="none"
   local verified_profile="none"
 
@@ -822,10 +822,10 @@ PLIST
       verified_profile="$(basename "$ios_profile")"
       if [ "$ios_export_mode" = "distribution" ]; then
         sign_label="distribution(team=$verified_team)"
-        ipa_name="Muziko-iOS-distribution.ipa"
+        ipa_name="muziko-ios-distribution.ipa"
       else
         sign_label="device-install(team=$verified_team)"
-        ipa_name="Muziko-iOS-device.ipa"
+        ipa_name="muziko-ios-device.ipa"
       fi
       ;;
     *)
