@@ -48,19 +48,6 @@ constexpr WORD kCmdClearSearchHist = 5214;
 constexpr WORD kCmdToggleProxy = 5215;
 constexpr WORD kCmdVipBase = 5230;
 
-constexpr WORD kCmdCtxPlayNow = 5301;
-constexpr WORD kCmdCtxPlayNext = 5302;
-constexpr WORD kCmdCtxAppendQueue = 5303;
-constexpr WORD kCmdCtxFav = 5305;
-constexpr WORD kCmdCtxRemoveFromPl = 5306;
-constexpr WORD kCmdCtxQueueRemove = 5308;
-constexpr WORD kCmdCtxQueueShuffle = 5309;
-constexpr WORD kCmdCtxQueueClear = 5310;
-constexpr WORD kCmdCtxNewPlAdd = 5311;
-constexpr WORD kCmdCtxDownload = 5313;
-constexpr WORD kCmdCtxQueueMoveUp = 5314;
-constexpr WORD kCmdCtxQueueMoveDown = 5315;
-constexpr WORD kCmdCtxAddPlBase = 5400;
 constexpr WORD kCmdPodCountryBase = 5500;
 constexpr WORD kCmdPodBoardBase = 5550;
 constexpr WORD kCmdRadioCountryBase = 5600;
@@ -113,6 +100,20 @@ bool has_mixed_podcast_progress(const UserStore& personal, const std::vector<Tra
     if (has_fin && has_unfin) return true;
   }
   return false;
+}
+
+TrackItem feed_to_row(const PodcastFeed& f) {
+  TrackItem row;
+  row.kind = "podcast_feed";
+  row.rid = f.id;
+  row.title = f.name;
+  row.artist = f.category.empty() ? "播客频道" : f.category;
+  row.category = f.category;
+  row.url = f.url;
+  row.pic = f.pic;
+  row.source = f.source;
+  row.key = "podcast_feed:" + (f.url.empty() ? f.id : f.url);
+  return row;
 }
 
 std::string podcast_country_label(const std::string& code) {
@@ -239,30 +240,17 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       on_lbutton_down(GET_X_LPARAM(lp) * scale, GET_Y_LPARAM(lp) * scale);
       return 0;
     }
-    case WM_RBUTTONUP: {
-      if (overlay_ == OverlayMode::Queue) {
-        float scale = 96.0f / d2d_.dpi();
-        float dx = GET_X_LPARAM(lp) * scale;
-        float dy = GET_Y_LPARAM(lp) * scale;
-        auto hit = list_.hit_test(dx, dy);
-        if (hit.index >= 0) {
-          POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-          ClientToScreen(hwnd_, &pt);
-          open_track_context_menu(hit.index, pt);
-        }
-      }
-      return 0;
-    }
     case WM_MOUSEWHEEL:
       on_mouse_wheel(GET_WHEEL_DELTA_WPARAM(wp));
       return 0;
     case WM_APPCOMMAND: {
       switch (GET_APPCOMMAND_LPARAM(lp)) {
         case APPCOMMAND_MEDIA_PLAY_PAUSE:
-          player_.toggle_play();
+          trigger_play_or_fallback();
           return TRUE;
         case APPCOMMAND_MEDIA_PLAY:
-          player_.play();
+          if (player_.current_track() != nullptr) player_.play();
+          else trigger_play_or_fallback();
           return TRUE;
         case APPCOMMAND_MEDIA_PAUSE:
           player_.pause();
@@ -290,8 +278,11 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       }
       if (ctrl && wp == VK_LEFT) { player_.play_previous(); return 0; }
       if (ctrl && wp == VK_RIGHT) { player_.play_next(false); return 0; }
-      if (wp == VK_SPACE) { player_.toggle_play(); return 0; }
-      if (wp == VK_ESCAPE && overlay_ != OverlayMode::None) { OverlayMode prev = overlay_; overlay_ = OverlayMode::None; if (prev == OverlayMode::Queue) restore_or_reload_current_tab(); else invalidate(); return 0; }
+      if (wp == VK_SPACE) { trigger_play_or_fallback(); return 0; }
+      if (wp == VK_ESCAPE) {
+        if (overlay_ != OverlayMode::None) { OverlayMode prev = overlay_; overlay_ = OverlayMode::None; if (prev == OverlayMode::Queue) restore_or_reload_current_tab(); else invalidate(); return 0; }
+        if (active_tab_ == MainTab::Podcast && !active_feed_id_.empty()) { active_feed_id_.clear(); podcast_unheard_only_ = false; apply_podcast_filter(); return 0; }
+      }
       if (!ctrl) {
         if (wp == VK_LEFT || wp == VK_RIGHT) {
           const auto* ct = player_.current_track();
@@ -870,42 +861,46 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
       chips.push_back({utf8_to_wide(label), dir == local_dir_filter_, [this, dir](float) { load_library(search_query_, dir); }});
     }
   } else if (active_tab_ == MainTab::Podcast) {
-    bool is_remote = summary_.feed_is_remote("podcast", user_store_.podcast_source);
-    std::string pod_region_id = summary_.feed_region_id("podcast");
-    if (enabled_podcast_sources_.size() > 1) {
-      for (const auto& src : enabled_podcast_sources_) {
-        chips.push_back({utf8_to_wide(summary_.podcast_source_label(src)), user_store_.podcast_source == src, [this, src](float) {
-          if (user_store_.podcast_source != src) {
-            user_store_.podcast_source = src;
-            user_store_.save();
-            load_podcasts();
-          }
-        }});
+    if (!active_feed_id_.empty()) {
+      chips.push_back({L"← 返回频道", false, [this](float) {
+        active_feed_id_.clear();
+        podcast_unheard_only_ = false;
+        apply_podcast_filter();
+      }});
+      if (podcast_unheard_only_ || has_mixed_podcast_progress(user_store_, podcast_all_episodes_)) {
+        chips.push_back({L"▽ 未听", podcast_unheard_only_, [this](float) { podcast_unheard_only_ = !podcast_unheard_only_; apply_podcast_filter(); }});
       }
-    }
-    if (!pod_region_id.empty() && user_store_.podcast_source == pod_region_id) {
-      chips.push_back({utf8_to_wide(podcast_country_label(user_store_.podcast_country) + " ▾"), false, [this, menu_pt](float x) { open_podcast_country_menu(menu_pt(x)); }});
-    }
-    if (is_remote && !podcast_boards_.empty()) {
-      chips.push_back({utf8_to_wide(podcast_board_label(active_podcast_genre_, podcast_boards_) + " ▾"), false, [this, menu_pt](float x) { open_podcast_board_menu(menu_pt(x)); }});
-    }
-    if (podcast_unheard_only_ || has_mixed_podcast_progress(user_store_, podcast_all_episodes_)) {
-      chips.push_back({L"▽ 未听", podcast_unheard_only_, [this](float) { podcast_unheard_only_ = !podcast_unheard_only_; apply_podcast_filter(); }});
-    }
-    for (const auto& f : feeds_) {
-      if (f.id == active_feed_id_ && !f.url.empty()) {
-        bool sub = user_store_.is_podcast_subscribed(f.url);
-        chips.push_back({sub ? L"已收藏" : L"收藏频道", sub, [this, f](float) {
-          bool added = user_store_.toggle_podcast_sub(f);
-          show_toast(added ? ("已收藏频道：" + f.name) : ("已取消收藏：" + f.name), false);
-          invalidate();
-        }});
-        break;
+      for (const auto& f : feeds_) {
+        if (f.id == active_feed_id_ && !f.url.empty()) {
+          bool sub = user_store_.is_podcast_subscribed(f.url);
+          chips.push_back({sub ? L"已收藏" : L"收藏频道", sub, [this, f](float) {
+            bool added = user_store_.toggle_podcast_sub(f);
+            show_toast(added ? ("已收藏频道：" + f.name) : ("已取消收藏：" + f.name), false);
+            invalidate();
+          }});
+          break;
+        }
       }
-    }
-    for (size_t i = 0; i < feeds_.size() && i < 6; ++i) {
-      PodcastFeed f = feeds_[i];
-      chips.push_back({utf8_to_wide(f.name), f.id == active_feed_id_, [this, f](float) { active_feed_id_ = f.id; load_podcast_episodes(f); }});
+    } else {
+      bool is_remote = summary_.feed_is_remote("podcast", user_store_.podcast_source);
+      std::string pod_region_id = summary_.feed_region_id("podcast");
+      if (enabled_podcast_sources_.size() > 1) {
+        for (const auto& src : enabled_podcast_sources_) {
+          chips.push_back({utf8_to_wide(summary_.podcast_source_label(src)), user_store_.podcast_source == src, [this, src](float) {
+            if (user_store_.podcast_source != src) {
+              user_store_.podcast_source = src;
+              user_store_.save();
+              load_podcasts();
+            }
+          }});
+        }
+      }
+      if (!pod_region_id.empty() && user_store_.podcast_source == pod_region_id) {
+        chips.push_back({utf8_to_wide(podcast_country_label(user_store_.podcast_country) + " ▾"), false, [this, menu_pt](float x) { open_podcast_country_menu(menu_pt(x)); }});
+      }
+      if (is_remote && !podcast_boards_.empty()) {
+        chips.push_back({utf8_to_wide(podcast_board_label(active_podcast_genre_, podcast_boards_) + " ▾"), false, [this, menu_pt](float x) { open_podcast_board_menu(menu_pt(x)); }});
+      }
     }
   } else if (active_tab_ == MainTab::Radio) {
     std::string radio_region_id = summary_.feed_region_id("radio");
@@ -970,6 +965,9 @@ void MainWindow::on_paint() {
   std::wstring hdr = page_titles[static_cast<int>(active_tab_)];
   if (overlay_ == OverlayMode::Lyrics) hdr = L"播放中";
   else if (overlay_ == OverlayMode::Queue) hdr = L"队列 (" + std::to_wstring(user_store_.queue.size()) + L")";
+  else if (active_tab_ == MainTab::Podcast && !active_feed_id_.empty()) {
+    for (const auto& f : feeds_) if (f.id == active_feed_id_) { hdr = utf8_to_wide(f.name); break; }
+  }
 
   brush->SetColor(theme_.text_primary);
   dc->DrawText(hdr.c_str(), static_cast<UINT32>(hdr.size()),
@@ -994,13 +992,10 @@ void MainWindow::on_paint() {
 
   bool is_narrow = (w < 720.0f);
   float search_w = is_narrow ? 56.0f : 88.0f;
-  float sec_right = w - 186.0f - search_w - 8.0f;
-  bool can_play_all = (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcasts)
-                          ? (!user_store_.podcast_ep_favs.empty() || !user_store_.podcast_subs.empty())
-                          : !list_.items().empty();
+  float search_right = w - 96.0f;
+  float sec_right = search_right - search_w - 8.0f;
   draw_top_btn(w - 18.0f, 70.0f, L"设置", false);
-  draw_top_btn(w - 96.0f, 82.0f, L"播放全部", true, can_play_all);
-  draw_top_btn(w - 186.0f, search_w, is_narrow ? L"搜索" : L"搜索 (Ctrl+F)", false);
+  draw_top_btn(search_right, search_w, is_narrow ? L"搜索" : L"搜索 (Ctrl+F)", false);
   batch_dl_rc_ = D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
   if (overlay_ == OverlayMode::Lyrics) {
     const TrackItem* cur_tr = player_.current_track();
@@ -1128,7 +1123,7 @@ void MainWindow::on_paint() {
     bool show_boot_bar = boot_connecting_ && (now_ms - boot_started_ms_ >= 1000);
     bool show_sweep = (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_) || (now_ms < scan_bar_hide_ms_);
     if (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_ && !scan_bar_since_ms_) scan_bar_since_ms_ = now_ms;
-    list_.render(dc, dw, img_cache_, theme_, user_store_, active_key, &vips_);
+    list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, overlay_ == OverlayMode::Queue);
     if (show_boot_bar || (show_sweep && tab_bar_active(now_ms))) {
       float bar_w = (std::max)(80.0f, w * 0.38f), eased = 0.5f - 0.5f * std::cos((static_cast<float>(now_ms % 1150) / 1150.0f) * 3.14159265f);
       float x0 = -bar_w + (w + bar_w) * eased;
@@ -1155,7 +1150,15 @@ void MainWindow::on_paint() {
   }
 
   // 底部合一 Dock
-  dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_);
+  bool can_play_cur = false;
+  if (overlay_ == OverlayMode::None) {
+    if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcasts) {
+      can_play_cur = !user_store_.podcast_ep_favs.empty() || !user_store_.podcast_subs.empty();
+    } else {
+      can_play_cur = !list_.items().empty();
+    }
+  }
+  dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_, can_play_cur);
 
   // Toast 提示条（顶栏正中，按文案自适应宽度）
   if (!toast_msg_.empty()) {
@@ -1250,22 +1253,12 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
       on_command(kCmdAbout);
       return;
     }
-    if (dip_x >= w - 178.0f && dip_x <= w - 96.0f) {
-      overlay_ = OverlayMode::None;
-      if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcasts) {
-        if (!user_store_.podcast_ep_favs.empty()) player_.play_list(user_store_.podcast_ep_favs, 0);
-        else if (!user_store_.podcast_subs.empty()) open_podcast_feed(user_store_.podcast_subs[0]);
-        return;
-      }
-      if (list_.items().empty()) return;
-      player_.play_list(list_.items(), 0);
-      return;
-    }
     bool is_narrow = (w < 720.0f);
     float search_w = is_narrow ? 56.0f : 88.0f;
-    float search_left = w - 186.0f - search_w;
+    float search_right = w - 96.0f;
+    float search_left = search_right - search_w;
     float sec_right = search_left - 8.0f;
-    if (dip_x >= search_left && dip_x <= w - 186.0f) {
+    if (dip_x >= search_left && dip_x <= search_right) {
       open_search_dialog();
       return;
     }
@@ -1391,8 +1384,13 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     case DockHitAction::TabPodcast: switch_tab(MainTab::Podcast); return;
     case DockHitAction::TabRadio: switch_tab(MainTab::Radio); return;
     case DockHitAction::TabMine: switch_tab(MainTab::Mine); return;
+    case DockHitAction::ToggleFav:
+      if (const auto* cur = player_.current_track()) toggle_track_favorite(*cur);
+      return;
     case DockHitAction::Prev: player_.play_previous(); return;
-    case DockHitAction::PlayPause: player_.toggle_play(); return;
+    case DockHitAction::PlayPause:
+      trigger_play_or_fallback();
+      return;
     case DockHitAction::Next: player_.play_next(false); return;
     case DockHitAction::Seek:
       if (player_.duration() > 0.1) player_.seek(dhit.seek_ratio * player_.duration());
@@ -1493,25 +1491,43 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   }
   if (lhit.index >= 0 && lhit.index < static_cast<int>(list_.items().size())) {
     const TrackItem& t = list_.items()[static_cast<size_t>(lhit.index)];
-    if (lhit.action == ListHitAction::ToggleFav) {
-      toggle_track_favorite(t);
-    } else if (lhit.action == ListHitAction::MoreAction && overlay_ == OverlayMode::Queue) {
-      POINT pt{static_cast<LONG>(dip_x * d2d_.dpi() / 96.0f),
-               static_cast<LONG>(dip_y * d2d_.dpi() / 96.0f)};
-      ClientToScreen(hwnd_, &pt);
-      open_track_context_menu(lhit.index, pt);
-    } else if (lhit.action == ListHitAction::PlayRow || lhit.action == ListHitAction::MoreAction) {
+    if (lhit.action == ListHitAction::RowAction) {
+      if (overlay_ == OverlayMode::Queue) {
+        player_.remove_from_queue(lhit.index);
+        list_.set_items(user_store_.queue, false);
+        invalidate();
+      } else if (t.kind == "podcast_feed") {
+        open_podcast_feed({t.rid.empty() ? t.url : t.rid, t.title, t.category.empty() ? "播客" : t.category, t.url, t.pic, t.source}, true);
+      } else {
+        player_.enqueue_next(t);
+        invalidate();
+      }
+    } else if (lhit.action == ListHitAction::PlayRow) {
       if (t.kind == "podcast_feed") {
-        open_podcast_feed({t.rid.empty() ? t.url : t.rid, t.title, t.category.empty() ? "播客" : t.category, t.url, t.pic, t.source});
+        open_podcast_feed({t.rid.empty() ? t.url : t.rid, t.title, t.category.empty() ? "播客" : t.category, t.url, t.pic, t.source}, false);
       } else {
         auto cur = player_.current_track();
-        if (cur && cur->canonical_key() == t.canonical_key() && player_.is_playing()) {
-          overlay_ = OverlayMode::Lyrics;
-          invalidate();
+        if (cur && cur->canonical_key() == t.canonical_key()) {
+          if (player_.is_playing() || player_.is_buffering()) {
+            overlay_ = OverlayMode::Lyrics;
+            invalidate();
+          } else {
+            player_.play();
+          }
         } else if (overlay_ == OverlayMode::Queue) {
           player_.play_index(lhit.index);
+        } else if (t.kind == "radio") {
+          player_.play_list({t}, 0);
+        } else if (active_tab_ == MainTab::Discover && !search_query_.empty()) {
+          player_.play_insert_next(t);
+        } else if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcasts) {
+          const auto& eps = user_store_.podcast_ep_favs;
+          int offset = lhit.index - static_cast<int>(user_store_.podcast_subs.size());
+          int ep_idx = (offset >= 0 && offset < static_cast<int>(eps.size())) ? offset : 0;
+          if (!eps.empty()) player_.play_list(eps, ep_idx);
+          else player_.play_list({t}, 0);
         } else {
-          player_.play_now_top(t);
+          player_.play_list(list_.items(), lhit.index);
         }
       }
     }
@@ -1777,6 +1793,14 @@ void MainWindow::load_more_library() {
 }
 
 void MainWindow::apply_podcast_filter() {
+  if (active_feed_id_.empty()) {
+    std::vector<TrackItem> rows;
+    rows.reserve(feeds_.size());
+    for (const auto& f : feeds_) rows.push_back(feed_to_row(f));
+    list_.set_items(std::move(rows));
+    invalidate();
+    return;
+  }
   for (auto& ep : podcast_all_episodes_) {
     if (ep.source.empty()) ep.source = user_store_.podcast_source;
     if (ep.source == summary_.feed_region_id("podcast") && ep.country.empty()) ep.country = user_store_.podcast_country;
@@ -1793,7 +1817,7 @@ void MainWindow::apply_podcast_filter() {
   invalidate();
 }
 
-void MainWindow::open_podcast_feed(const PodcastFeed& f) {
+void MainWindow::open_podcast_feed(const PodcastFeed& f, bool auto_play) {
   active_tab_ = MainTab::Podcast;
   overlay_ = OverlayMode::None;
   user_store_.tab = "podcast";
@@ -1802,9 +1826,34 @@ void MainWindow::open_podcast_feed(const PodcastFeed& f) {
     return ef.id == f.id || (!f.url.empty() && ef.url == f.url);
   });
   if (!found) feeds_.insert(feeds_.begin(), f);
+  if (active_feed_id_ != f.id) podcast_unheard_only_ = false;
   active_feed_id_ = f.id;
   invalidate();
-  load_podcast_episodes(f);
+  load_podcast_episodes(f, auto_play);
+}
+
+void MainWindow::trigger_play_or_fallback() {
+  if (player_.current_track() != nullptr) {
+    player_.toggle_play();
+    return;
+  }
+  if (overlay_ != OverlayMode::None) return;
+  if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcasts) {
+    if (!user_store_.podcast_ep_favs.empty()) player_.play_list(user_store_.podcast_ep_favs, 0);
+    else if (!user_store_.podcast_subs.empty()) open_podcast_feed(user_store_.podcast_subs[0], true);
+    return;
+  }
+  if (list_.items().empty()) return;
+  const auto& first = list_.items()[0];
+  if (first.kind == "podcast_feed") {
+    open_podcast_feed({first.rid.empty() ? first.url : first.rid, first.title,
+                       first.category.empty() ? "播客" : first.category, first.url, first.pic, first.source},
+                      true);
+  } else if (first.kind == "radio") {
+    player_.play_list({first}, 0);
+  } else {
+    player_.play_list(list_.items(), 0);
+  }
 }
 
 void MainWindow::toggle_track_favorite(const TrackItem& t) {
@@ -1812,12 +1861,6 @@ void MainWindow::toggle_track_favorite(const TrackItem& t) {
     bool added = user_store_.toggle_radio_sub(t);
     show_toast(added ? "已收藏电台" : "已取消电台收藏", false);
     if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Radios) load_mine();
-    else invalidate();
-  } else if (t.kind == "podcast_feed") {
-    bool added = user_store_.toggle_podcast_sub({t.rid.empty() ? t.url : t.rid, t.title,
-                                               t.category.empty() ? "播客" : t.category, t.url, t.pic, t.source});
-    show_toast(added ? "已收藏播客频道" : "已取消播客收藏", false);
-    if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcasts) load_mine();
     else invalidate();
   } else {
     player_.toggle_favorite(t);
@@ -1828,30 +1871,56 @@ void MainWindow::toggle_track_favorite(const TrackItem& t) {
   }
 }
 
-void MainWindow::load_podcast_episodes(const PodcastFeed& feed) {
+void MainWindow::load_podcast_episodes(const PodcastFeed& feed, bool auto_play) {
   uint32_t gen = ++req_gen_;
   tab_loaded(MainTab::Podcast) = false;
   set_tab_loading(MainTab::Podcast, true);
   std::string fid = feed.id;
   std::string furl = feed.url;
-  run_bg_task([this, gen, fid, furl]() -> std::function<void()> {
+  run_bg_task([this, gen, fid, furl, auto_play]() -> std::function<void()> {
     MuzikoClient cli;
     PodcastFeed dummy;
     std::vector<TrackItem> eps;
     std::string err;
     cli.fetch_podcast_episodes(fid, furl, dummy, eps, err);
-    return [this, gen, furl, eps = std::move(eps), err]() mutable {
+    return [this, gen, furl, auto_play, eps = std::move(eps), err]() mutable {
       if (gen != req_gen_) return;
       set_tab_loading(MainTab::Podcast, false);
       if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
       if (eps.empty() && err.empty()) {
         feeds_.erase(std::remove_if(feeds_.begin(), feeds_.end(), [&](const PodcastFeed& f) { return f.url == furl; }), feeds_.end());
-        active_feed_id_.clear(); show_toast("该播客暂无内容，已隐藏", false);
-        if (!feeds_.empty()) { active_feed_id_ = feeds_[0].id; load_podcast_episodes(feeds_[0]); } else { podcast_all_episodes_.clear(); tab_loaded(MainTab::Podcast) = true; apply_podcast_filter(); } return;
+        active_feed_id_.clear();
+        podcast_all_episodes_.clear();
+        tab_loaded(MainTab::Podcast) = true;
+        show_toast("该播客暂无内容，已隐藏", false);
+        apply_podcast_filter();
+        return;
       }
       podcast_all_episodes_ = std::move(eps);
       tab_loaded(MainTab::Podcast) = err.empty() || !podcast_all_episodes_.empty();
       apply_podcast_filter();
+      if (auto_play && !podcast_all_episodes_.empty()) {
+        int start_idx = -1;
+        for (const auto& h : user_store_.history) {
+          for (int i = 0; i < static_cast<int>(podcast_all_episodes_.size()); ++i) {
+            const auto& ep = podcast_all_episodes_[static_cast<size_t>(i)];
+            if (ep.canonical_key() == h.canonical_key() && !is_episode_finished(user_store_, ep)) {
+              start_idx = i;
+              break;
+            }
+          }
+          if (start_idx >= 0) break;
+        }
+        if (start_idx < 0) {
+          for (int i = 0; i < static_cast<int>(podcast_all_episodes_.size()); ++i) {
+            if (!is_episode_finished(user_store_, podcast_all_episodes_[static_cast<size_t>(i)])) {
+              start_idx = i;
+              break;
+            }
+          }
+        }
+        player_.play_list(podcast_all_episodes_, start_idx >= 0 ? start_idx : 0);
+      }
     };
   });
 }
@@ -1884,17 +1953,7 @@ void MainWindow::load_podcasts() {
         if (!exists) fds.push_back(cf);
       }
     }
-    std::vector<TrackItem> eps;
-    std::string fid;
-    if (!fds.empty()) {
-      fid = fds[0].id;
-      PodcastFeed dummy;
-      std::string ep_err;
-      cli.fetch_podcast_episodes(fid, fds[0].url, dummy, eps, ep_err);
-      if (err.empty() && !ep_err.empty()) err = ep_err;
-    }
-    return [this, gen, is_public, bds = std::move(bds), fds = std::move(fds), fid,
-            eps = std::move(eps), err]() mutable {
+    return [this, gen, is_public, bds = std::move(bds), fds = std::move(fds), err]() mutable {
       if (gen != req_gen_) return;
       if (is_public && !bds.empty()) {
         podcast_boards_ = std::move(bds);
@@ -1902,12 +1961,13 @@ void MainWindow::load_podcasts() {
       }
       set_tab_loading(MainTab::Podcast, false);
       feeds_ = std::move(fds);
-      active_feed_id_ = fid;
+      active_feed_id_.clear();
+      podcast_unheard_only_ = false;
+      podcast_all_episodes_.clear();
       if (!err.empty()) note_remote_error(err);
-      list_.set_error((!err.empty() && eps.empty()) ? ("加载失败：" + err + "（按 F5 重试）") : "");
-      if (!err.empty() && !eps.empty()) show_toast(err, true);
-      podcast_all_episodes_ = std::move(eps);
-      tab_loaded(MainTab::Podcast) = err.empty() || !podcast_all_episodes_.empty();
+      list_.set_error((!err.empty() && feeds_.empty()) ? ("加载失败：" + err + "（按 F5 重试）") : "");
+      if (!err.empty() && !feeds_.empty()) show_toast(err, true);
+      tab_loaded(MainTab::Podcast) = err.empty() || !feeds_.empty();
       apply_podcast_filter();
     };
   });
@@ -2006,16 +2066,7 @@ void MainWindow::load_mine() {
     std::vector<TrackItem> rows;
     rows.reserve(user_store_.podcast_subs.size() + user_store_.podcast_ep_favs.size());
     for (const auto& f : user_store_.podcast_subs) {
-      TrackItem row;
-      row.kind = "podcast_feed";
-      row.rid = f.id;
-      row.title = f.name;
-      row.artist = f.category.empty() ? "播客频道" : f.category;
-      row.category = f.category;
-      row.url = f.url;
-      row.pic = f.pic;
-      row.key = "podcast_feed:" + (f.url.empty() ? f.id : f.url);
-      rows.push_back(std::move(row));
+      rows.push_back(feed_to_row(f));
     }
     for (const auto& ep : user_store_.podcast_ep_favs) {
       rows.push_back(ep);
@@ -2089,13 +2140,7 @@ void MainWindow::open_search_dialog() {
       PodcastResolveResult res;
       std::string err;
       bool ok = cli.resolve_podcast_input(out, 24, country, res, err);
-      std::vector<TrackItem> eps = std::move(res.episodes);
-      if (ok && res.mode == "search" && !res.list.empty()) {
-        PodcastFeed dummy;
-        std::string ep_err;
-        cli.fetch_podcast_episodes(res.list[0].id, res.list[0].url, dummy, eps, ep_err);
-      }
-      return [this, gen, ok, res = std::move(res), eps = std::move(eps), err]() mutable {
+      return [this, gen, ok, res = std::move(res), err]() mutable {
         if (gen != req_gen_) return;
         if (!ok) { note_remote_error(err); show_toast(err, true); return; }
         if (res.mode == "list") {
@@ -2106,14 +2151,15 @@ void MainWindow::open_search_dialog() {
         }
         if (res.mode == "single" && res.has_feed) {
           user_store_.add_podcast_sub(res.feed);
-          load_podcasts();
           show_toast("已收藏：" + res.feed.name, false);
+          open_podcast_feed(res.feed, false);
           return;
         }
         if (res.list.empty()) { show_toast("未找到匹配的播客节目", false); return; }
         feeds_ = std::move(res.list);
-        active_feed_id_ = feeds_[0].id;
-        podcast_all_episodes_ = std::move(eps);
+        active_feed_id_.clear();
+        podcast_unheard_only_ = false;
+        podcast_all_episodes_.clear();
         tab_loaded(MainTab::Podcast) = true;
         apply_podcast_filter();
       };
@@ -2249,22 +2295,6 @@ void MainWindow::open_radio_country_menu(POINT screen_pt) {
 
 
 
-void MainWindow::open_track_context_menu(int idx, POINT screen_pt) {
-  if (overlay_ != OverlayMode::Queue || idx < 0 || idx >= static_cast<int>(list_.items().size())) return;
-  ctx_track_index_ = idx;
-  HMENU menu = CreatePopupMenu();
-  AppendMenuW(menu, MF_STRING, kCmdCtxPlayNow, L"立即播放");
-  if (idx > 0) AppendMenuW(menu, MF_STRING, kCmdCtxQueueMoveUp, L"上移一位");
-  if (idx + 1 < static_cast<int>(list_.items().size())) AppendMenuW(menu, MF_STRING, kCmdCtxQueueMoveDown, L"下移一位");
-  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, kCmdCtxQueueRemove, L"从队列移除");
-  AppendMenuW(menu, MF_STRING, kCmdCtxQueueShuffle, L"打乱");
-  AppendMenuW(menu, MF_STRING, kCmdCtxQueueClear, L"清空");
-  SetForegroundWindow(hwnd_);
-  TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_TOPALIGN, screen_pt.x, screen_pt.y, 0, hwnd_, nullptr);
-  DestroyMenu(menu);
-}
-
 void MainWindow::on_command(WORD id) {
   if (id == 4001) { player_.play(); return; }
   if (id == 4002) { player_.pause(); return; }
@@ -2368,7 +2398,7 @@ void MainWindow::on_command(WORD id) {
       SetFocus(hwnd_);
       break;
     case kCmdTrayPlayPause:
-      player_.toggle_play();
+      trigger_play_or_fallback();
       break;
     case kCmdTrayNext:
       player_.play_next(false);
@@ -2511,124 +2541,11 @@ void MainWindow::on_command(WORD id) {
         show_toast("歌单已删除", false);
       }
       break;
-    case kCmdCtxPlayNow:
-      if (ctx_track_index_ >= 0 && ctx_track_index_ < static_cast<int>(list_.items().size())) {
-        const TrackItem& t = list_.items()[static_cast<size_t>(ctx_track_index_)];
-        if (t.kind == "podcast_feed") {
-          open_podcast_feed({t.rid.empty() ? t.url : t.rid, t.title, t.category.empty() ? "播客" : t.category, t.url, t.pic, t.source});
-        } else if (overlay_ == OverlayMode::Queue) {
-          player_.play_index(ctx_track_index_);
-        } else {
-          player_.play_now_top(t);
-        }
-      }
-      break;
-    case kCmdCtxPlayNext:
-      if (ctx_track_index_ >= 0 && ctx_track_index_ < static_cast<int>(list_.items().size()))
-        player_.play_next_in_queue(list_.items()[static_cast<size_t>(ctx_track_index_)]);
-      break;
-    case kCmdCtxAppendQueue:
-      if (ctx_track_index_ >= 0 && ctx_track_index_ < static_cast<int>(list_.items().size()))
-        player_.append_to_queue(list_.items()[static_cast<size_t>(ctx_track_index_)]);
-      break;
-    case kCmdCtxFav:
-      if (ctx_track_index_ >= 0 && ctx_track_index_ < static_cast<int>(list_.items().size())) {
-        toggle_track_favorite(list_.items()[static_cast<size_t>(ctx_track_index_)]);
-      }
-      break;
-    case kCmdCtxRemoveFromPl:
-      if (!active_playlist_id_.empty() && ctx_track_index_ >= 0 &&
-          ctx_track_index_ < static_cast<int>(list_.items().size())) {
-        user_store_.remove_from_playlist(
-            active_playlist_id_,
-            list_.items()[static_cast<size_t>(ctx_track_index_)].canonical_key());
-        load_mine();
-        show_toast("已从歌单移除", false);
-      }
-      break;
-    case kCmdCtxQueueRemove:
-      if (overlay_ == OverlayMode::Queue && ctx_track_index_ >= 0) {
-        player_.remove_from_queue(ctx_track_index_);
-        list_.set_items(user_store_.queue, false);
-        invalidate();
-      }
-      break;
-    case kCmdCtxQueueMoveUp:
-      if (overlay_ == OverlayMode::Queue && ctx_track_index_ > 0) {
-        player_.move_queue_item(ctx_track_index_, ctx_track_index_ - 1);
-        list_.set_items(user_store_.queue, false);
-        invalidate();
-      }
-      break;
-    case kCmdCtxQueueMoveDown:
-      if (overlay_ == OverlayMode::Queue && ctx_track_index_ >= 0 &&
-          ctx_track_index_ + 1 < static_cast<int>(user_store_.queue.size())) {
-        player_.move_queue_item(ctx_track_index_, ctx_track_index_ + 1);
-        list_.set_items(user_store_.queue, false);
-        invalidate();
-      }
-      break;
-    case kCmdCtxDownload:
-      if (summary_.can_write_library() && ctx_track_index_ >= 0 && ctx_track_index_ < static_cast<int>(list_.items().size())) {
-        TrackItem t = list_.items()[static_cast<size_t>(ctx_track_index_)];
-        if (t.is_downloadable()) {
-          AudioQuality q = user_store_.quality;
-          show_toast("开始下载：" + t.title, false);
-          run_bg_task([this, t, q]() -> std::function<void()> {
-            MuzikoClient cli;
-            std::string saved, err;
-            bool ok = cli.download_track(t, q, saved, err);
-            return [this, ok, err, title = t.title]() {
-              show_toast(ok ? ("下载完成：" + title) : ("下载失败：" + err), !ok);
-              if (ok) {
-                tab_loaded(MainTab::Library) = false;
-                if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
-              }
-            };
-          });
-        }
-      }
-      break;
-    case kCmdCtxQueueShuffle:
-      player_.shuffle_queue();
-      if (overlay_ == OverlayMode::Queue) {
-        list_.set_items(user_store_.queue, false);
-        invalidate();
-      }
-      break;
-    case kCmdCtxQueueClear:
-      player_.clear_queue();
-      if (overlay_ == OverlayMode::Queue) {
-        list_.set_items(user_store_.queue);
-        invalidate();
-      }
-      break;
-    case kCmdCtxNewPlAdd:
-      if (ctx_track_index_ >= 0 && ctx_track_index_ < static_cast<int>(list_.items().size())) {
-        TrackItem target = list_.items()[static_cast<size_t>(ctx_track_index_)];
-        std::string name;
-        if (dialogs::prompt_text(hwnd_, L"加入歌单", L"输入新歌单名称，创建并将「" + utf8_to_wide(target.title) + L"」加入", "", false, name, false, L"新歌单名称") && !name.empty()) {
-          std::string pid = user_store_.create_playlist(name);
-          if (!pid.empty()) {
-            user_store_.add_to_playlist(pid, target);
-            show_toast("已加入歌单：" + name, false);
-          }
-        }
-      }
-      break;
     default:
       if (summary_.remote_user.empty() && id >= kCmdVipBase && id < kCmdVipBase + 32) {
         auto vip_sources = summary_.vip_sources();
         size_t v_idx = static_cast<size_t>(id - kCmdVipBase);
         if (v_idx < vip_sources.size()) prompt_platform_vip(vip_sources[v_idx]);
-      } else if (id >= kCmdCtxAddPlBase && id < kCmdCtxAddPlBase + 20 &&
-                 ctx_track_index_ >= 0 && ctx_track_index_ < static_cast<int>(list_.items().size())) {
-        size_t p_idx = static_cast<size_t>(id - kCmdCtxAddPlBase);
-        if (p_idx < user_store_.playlists.size()) {
-          user_store_.add_to_playlist(user_store_.playlists[p_idx].id,
-                                    list_.items()[static_cast<size_t>(ctx_track_index_)]);
-          show_toast("已加入歌单：" + user_store_.playlists[p_idx].name, false);
-        }
       }
       break;
   }

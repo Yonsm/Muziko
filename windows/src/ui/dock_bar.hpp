@@ -21,6 +21,7 @@ enum class DockHitAction {
   TabPodcast,
   TabRadio,
   TabMine,
+  ToggleFav,
   Prev,
   PlayPause,
   Next,
@@ -63,7 +64,7 @@ class DockBar {
   void render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
               ImageCache& img_cache, const ThemePalette& theme,
               MainTab active_tab, const PlaybackController& player,
-              const UserStore& personal) const;
+              const UserStore& personal, bool can_play_current = false) const;
 
  private:
   bool ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite) const;

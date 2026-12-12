@@ -111,33 +111,28 @@ bool VirtualList::is_near_bottom(float threshold_px) const {
 
 bool VirtualList::on_mouse_move(float x, float y) {
   int prev_idx = hover_idx_;
-  bool prev_fav = hover_fav_;
-  bool prev_more = hover_more_;
+  bool prev_act = hover_action_;
   if (x < bounds_.left || x > bounds_.right || y < bounds_.top || y > bounds_.bottom) {
     hover_idx_ = -1;
-    hover_fav_ = false;
-    hover_more_ = false;
-    return prev_idx != hover_idx_ || prev_fav != hover_fav_ || prev_more != hover_more_;
+    hover_action_ = false;
+    return prev_idx != hover_idx_ || prev_act != hover_action_;
   }
   float cell_r = 0.0f;
   int idx = hit_cell(x, y, cell_r);
   if (idx < 0) {
     hover_idx_ = -1;
-    hover_fav_ = false;
-    hover_more_ = false;
-    return prev_idx != hover_idx_ || prev_fav != hover_fav_ || prev_more != hover_more_;
+    hover_action_ = false;
+    return prev_idx != hover_idx_ || prev_act != hover_action_;
   }
   hover_idx_ = idx;
-  hover_more_ = x >= cell_r - 34.0f && x <= cell_r - 2.0f;
-  hover_fav_ = x >= cell_r - 70.0f && x < cell_r - 34.0f;
-  return prev_idx != hover_idx_ || prev_fav != hover_fav_ || prev_more != hover_more_;
+  hover_action_ = x >= cell_r - 34.0f && x <= cell_r - 2.0f;
+  return prev_idx != hover_idx_ || prev_act != hover_action_;
 }
 
 bool VirtualList::on_mouse_leave() {
-  bool changed = (hover_idx_ != -1 || hover_fav_ || hover_more_);
+  bool changed = (hover_idx_ != -1 || hover_action_);
   hover_idx_ = -1;
-  hover_fav_ = false;
-  hover_more_ = false;
+  hover_action_ = false;
   return changed;
 }
 
@@ -156,8 +151,7 @@ ListHitResult VirtualList::hit_test(float x, float y) const {
   float cell_r = 0.0f;
   int idx = hit_cell(x, y, cell_r);
   if (idx < 0) return {};
-  if (x >= cell_r - 34.0f && x <= cell_r - 2.0f) return {ListHitAction::MoreAction, idx};
-  if (x >= cell_r - 70.0f && x < cell_r - 34.0f) return {ListHitAction::ToggleFav, idx};
+  if (x >= cell_r - 34.0f && x <= cell_r - 2.0f) return {ListHitAction::RowAction, idx};
   return {ListHitAction::PlayRow, idx};
 }
 
@@ -178,8 +172,9 @@ bool VirtualList::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwri
 
 void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                          ImageCache& img_cache, const ThemePalette& theme,
-                         const UserStore& personal, const std::string& active_key,
-                         const std::vector<VIPStatus>* vips) {
+                         const std::string& active_key,
+                         const std::vector<VIPStatus>* vips,
+                         bool is_queue_mode) {
   if (!dc || !dwrite) return;
   float view_w = bounds_.right - bounds_.left;
   float view_h = bounds_.bottom - bounds_.top;
@@ -306,32 +301,11 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     dc->DrawText(tc.badge.c_str(), static_cast<UINT32>(tc.badge.size()), badge_fmt,
                  badge_rc, brush);
 
-    // 收藏按钮与更多按钮
-    bool fav = (t.kind == "radio")
-                   ? personal.is_radio_subscribed(t.canonical_key(), t.url)
-                   : (t.kind == "podcast_feed"
-                          ? personal.is_podcast_subscribed(t.url)
-                          : personal.is_favorite(t.canonical_key()));
-    D2D1_RECT_F fav_rc = D2D1::RectF(cell_r - 70.0f, y0 + 14.0f,
-                                     cell_r - 34.0f, y0 + 44.0f);
-    brush->SetColor(fav ? theme.danger : (is_hover && hover_fav_ ? theme.text_primary : theme.text_secondary));
-    const wchar_t* fav_txt = fav ? L"♥" : L"♡";
-    dc->DrawText(fav_txt, 1, badge_fmt, fav_rc, brush);
-
-    D2D1_RECT_F more_rc = D2D1::RectF(cell_r - 34.0f, y0 + 14.0f,
-                                      cell_r - 2.0f, y0 + 44.0f);
-    if (is_active) {
-      // 对标 Web SVG_PLAYING 三根圆角竖柱频谱
-      brush->SetColor(theme.accent);
-      float bx = cell_r - 23.0f, by = y0 + 36.0f;
-      dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bx, by - 7.0f, bx + 3.0f, by), 1.2f, 1.2f), brush);
-      dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bx + 5.0f, by - 12.0f, bx + 8.0f, by), 1.2f, 1.2f), brush);
-      dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bx + 10.0f, by - 9.0f, bx + 13.0f, by), 1.2f, 1.2f), brush);
-    } else {
-      brush->SetColor(is_hover && hover_more_ ? theme.text_primary : theme.text_secondary);
-      const wchar_t* more_txt = L"···";
-      dc->DrawText(more_txt, 3, badge_fmt, more_rc, brush);
-    }
+    D2D1_RECT_F q_rc = D2D1::RectF(cell_r - 34.0f, y0 + 14.0f,
+                                   cell_r - 2.0f, y0 + 44.0f);
+    brush->SetColor(is_hover && hover_action_ ? theme.text_primary : theme.text_secondary);
+    const wchar_t* q_txt = is_queue_mode ? L"×" : ((t.kind == "podcast_feed") ? L"▶" : L"+");
+    dc->DrawText(q_txt, 1, badge_fmt, q_rc, brush);
   }
 
   // 极简滚动条指示

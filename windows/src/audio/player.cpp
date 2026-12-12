@@ -183,58 +183,58 @@ void PlaybackController::play_list(const std::vector<TrackItem>& tracks, int sta
   play_index(user_store_.queue_index);
 }
 
-void PlaybackController::play_now_top(const TrackItem& track) {
+void PlaybackController::play_insert_next(const TrackItem& track) {
+  if (user_store_.queue.empty()) {
+    play_list({track}, 0);
+    return;
+  }
   save_current_progress(true);
+  std::string key = track.canonical_key();
+  if (const auto* cur = current_track(); cur && cur->canonical_key() == key) {
+    if (!is_playing()) play();
+    return;
+  }
   stop_engine_audio();
-
-  std::string key = track.canonical_key();
   for (int i = static_cast<int>(user_store_.queue.size()) - 1; i >= 0; --i) {
     if (user_store_.queue[static_cast<size_t>(i)].canonical_key() == key) {
       user_store_.queue.erase(user_store_.queue.begin() + i);
       if (i < user_store_.queue_index) user_store_.queue_index--;
     }
   }
-  user_store_.queue.insert(user_store_.queue.begin(), track);
-  user_store_.queue_index = 0;
-  user_store_.queue_time = 0.0;
-  play_index(0);
-}
-
-void PlaybackController::play_next_in_queue(const TrackItem& track) {
-  std::string key = track.canonical_key();
-  if (const auto* current = current_track(); current && current->canonical_key() == key) return;
-  for (int i = static_cast<int>(user_store_.queue.size()) - 1; i >= 0; --i) {
-    if (user_store_.queue[static_cast<size_t>(i)].canonical_key() == key) {
-      user_store_.queue.erase(user_store_.queue.begin() + i);
-      if (i < user_store_.queue_index) user_store_.queue_index--;
-    }
-  }
-  bool was_empty = user_store_.queue_index < 0;
-  int insert_at = was_empty ? 0 : std::clamp(user_store_.queue_index + 1, 0,
-                                             static_cast<int>(user_store_.queue.size()));
+  int insert_at = std::clamp(user_store_.queue_index + 1, 0,
+                             static_cast<int>(user_store_.queue.size()));
   user_store_.queue.insert(user_store_.queue.begin() + insert_at, track);
-  if (was_empty) user_store_.queue_index = 0;
-  user_store_.save_queue();
-  if (on_toast_) on_toast_("已设为下一首播放：" + track.title, false);
-  if (was_empty) play_index(0);
-  else if (on_change_) on_change_();
+  user_store_.queue_index = insert_at;
+  user_store_.queue_time = 0.0;
+  play_index(insert_at);
 }
 
-void PlaybackController::append_to_queue(const TrackItem& track) {
+void PlaybackController::enqueue_next(const TrackItem& track) {
   std::string key = track.canonical_key();
-  for (const auto& item : user_store_.queue) {
-    if (item.canonical_key() == key) {
-      if (on_toast_) on_toast_("已在播放队列：" + track.title, false);
-      return;
+  if (user_store_.queue.empty()) {
+    user_store_.queue.push_back(track);
+    user_store_.queue_index = 0;
+    user_store_.save_queue();
+    if (on_toast_) on_toast_("已加入队列：" + track.title, false);
+    if (on_change_) on_change_();
+    return;
+  }
+  if (const auto* cur = current_track(); cur && cur->canonical_key() == key) {
+    if (on_toast_) on_toast_("当前正在播放：" + track.title, false);
+    return;
+  }
+  for (int i = static_cast<int>(user_store_.queue.size()) - 1; i >= 0; --i) {
+    if (user_store_.queue[static_cast<size_t>(i)].canonical_key() == key) {
+      user_store_.queue.erase(user_store_.queue.begin() + i);
+      if (i < user_store_.queue_index) user_store_.queue_index--;
     }
   }
-  bool was_empty = user_store_.queue_index < 0;
-  user_store_.queue.push_back(track);
-  if (was_empty) user_store_.queue_index = 0;
+  int insert_at = std::clamp(user_store_.queue_index + 1, 0,
+                             static_cast<int>(user_store_.queue.size()));
+  user_store_.queue.insert(user_store_.queue.begin() + insert_at, track);
   user_store_.save_queue();
-  if (on_toast_) on_toast_("已加入播放队列：" + track.title, false);
-  if (was_empty) play_index(0);
-  else if (on_change_) on_change_();
+  if (on_toast_) on_toast_("下一首播放：" + track.title, false);
+  if (on_change_) on_change_();
 }
 
 void PlaybackController::remove_from_queue(int idx) {

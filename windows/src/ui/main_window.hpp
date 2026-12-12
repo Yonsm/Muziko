@@ -90,9 +90,10 @@ class MainWindow {
   void load_library(const std::string& q = "", const std::string& dir = "");
   void load_more_library();
   void load_podcasts();
-  void load_podcast_episodes(const PodcastFeed& feed);
-  void open_podcast_feed(const PodcastFeed& feed);
+  void load_podcast_episodes(const PodcastFeed& feed, bool auto_play = false);
+  void open_podcast_feed(const PodcastFeed& feed, bool auto_play = false);
   void toggle_track_favorite(const TrackItem& t);
+  void trigger_play_or_fallback();
   void apply_podcast_filter();
   void load_radios();
   void apply_radio_filter();
@@ -104,7 +105,6 @@ class MainWindow {
   void open_podcast_country_menu(POINT screen_pt);
   void open_podcast_board_menu(POINT screen_pt);
   void open_radio_country_menu(POINT screen_pt);
-  void open_track_context_menu(int idx, POINT screen_pt);
   void start_batch_download(std::vector<TrackItem> tracks);
 
   void setup_tray();
@@ -206,7 +206,6 @@ class MainWindow {
   int64_t toast_until_ms_ = 0;
   bool tray_added_ = false;
   bool really_quit_ = false;
-  int ctx_track_index_ = -1;
   bool batch_dl_running_ = false;
   std::shared_ptr<std::atomic<bool>> batch_dl_cancel_ = std::make_shared<std::atomic<bool>>(false);
   D2D1_RECT_F batch_dl_rc_{};
