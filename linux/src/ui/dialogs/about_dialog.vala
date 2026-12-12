@@ -93,7 +93,7 @@ namespace Muziko {
             theme_lbl.xalign = 0.0f;
             theme_lbl.hexpand = true;
             theme_lbl.add_css_class ("mz-row-sub");
-            dots_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            dots_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             dots_box.add_css_class ("mz-theme-dots");
             render_theme_dots ();
             theme_row.append (theme_lbl);
@@ -198,23 +198,46 @@ namespace Muziko {
                 dots_box.remove (c);
                 c = next;
             }
-            var cur = controller.user_store.theme.length > 0 ? controller.user_store.theme : "auto";
-            foreach (var id in ThemeManager.THEME_IDS) {
+            var cur = UserStore.normalize_theme (controller.user_store.theme);
+            string cur_fam = (cur == "mint" || cur == "forest" || cur == "mint-auto") ? "green" : (cur == "paper" ? "paper" : "red");
+            string cur_mode = (cur == "porcelain" || cur == "mint") ? "light" : ((cur == "obsidian" || cur == "forest") ? "dark" : "auto");
+            bool neutral = cur_fam == "paper";
+            string[,] fam_dots = { { "red", "绯红" }, { "green", "翠微" }, { "paper", "素笺" } };
+            for (int i = 0; i < 3; i++) {
+                string f = fam_dots[i, 0];
                 var dot = new Gtk.Button ();
                 dot.add_css_class ("mz-t-dot");
-                dot.add_css_class (@"mz-t-dot-$id");
-                if (id == cur) dot.add_css_class ("active");
-                dot.tooltip_text = ThemeManager.label_for (id);
-                string target = id;
-                dot.clicked.connect (() => {
-                    ThemeManager.shared ().apply (target);
-                    controller.user_store.theme = target;
-                    controller.user_store.save ();
-                    controller.toast_requested (@"主题：$(ThemeManager.label_for (target))", false);
-                    render_theme_dots ();
-                });
+                dot.add_css_class (@"mz-t-dot-$f");
+                if (cur_fam == f) dot.add_css_class ("active");
+                dot.tooltip_text = fam_dots[i, 1];
+                dot.clicked.connect (() => apply_theme_choice (f, neutral ? "auto" : cur_mode));
                 dots_box.append (dot);
             }
+            var sep = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            sep.add_css_class ("mz-t-sep");
+            sep.valign = Gtk.Align.CENTER;
+            dots_box.append (sep);
+            string[,] mode_dots = { { "light", "浅色" }, { "dark", "暗色" }, { "auto", "自动" } };
+            for (int i = 0; i < 3; i++) {
+                string m = mode_dots[i, 0];
+                var dot = new Gtk.Button ();
+                dot.add_css_class ("mz-t-dot");
+                dot.add_css_class (@"mz-t-dot-$m");
+                if (!neutral && cur_mode == m) dot.add_css_class ("active");
+                dot.sensitive = !neutral;
+                dot.tooltip_text = mode_dots[i, 1];
+                dot.clicked.connect (() => apply_theme_choice (cur_fam, m));
+                dots_box.append (dot);
+            }
+        }
+
+        private void apply_theme_choice (string f, string m) {
+            string target = f == "paper" ? "paper" : (f == "green" ? (m == "light" ? "mint" : (m == "dark" ? "forest" : "mint-auto")) : (m == "light" ? "porcelain" : (m == "dark" ? "obsidian" : "auto")));
+            ThemeManager.shared ().apply (target);
+            controller.user_store.theme = target;
+            controller.user_store.save ();
+            controller.toast_requested (@"主题：$(ThemeManager.label_for (target))", false);
+            render_theme_dots ();
         }
 
         private Gtk.Label add_kv (Gtk.Box parent, string label, string val) {

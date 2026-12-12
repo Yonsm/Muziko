@@ -202,6 +202,14 @@ namespace Muziko {
             try { apply_playlists_from (EmbeddedService.shared ().invoke ("store_mutate", args)); return true; } catch (ServiceError e) { return false; }
         }
 
+        public bool move_playlist (string id, int index) {
+            var args = new Json.Object ();
+            args.set_string_member ("action", "move_playlist");
+            args.set_string_member ("id", id);
+            args.set_int_member ("index", index);
+            try { apply_playlists_from (EmbeddedService.shared ().invoke ("store_mutate", args)); return true; } catch (ServiceError e) { return false; }
+        }
+
         public bool add_to_playlist (string playlist_id, TrackItem track) {
             var args = new Json.Object ();
             args.set_string_member ("action", "add_to_playlist");
@@ -283,7 +291,7 @@ namespace Muziko {
 
         public static string normalize_theme (string raw) {
             var v = raw.down ();
-            if (v == "porcelain" || v == "glass" || v == "paper" || v == "obsidian" || v == "slate") return v;
+            if (v == "porcelain" || v == "mint" || v == "mint-auto" || v == "paper" || v == "obsidian" || v == "forest") return v;
             return "auto";
         }
 

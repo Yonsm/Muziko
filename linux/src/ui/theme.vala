@@ -1,7 +1,7 @@
 namespace Muziko {
 
     public class ThemeManager : Object {
-        public const string[] THEME_IDS = { "auto", "porcelain", "glass", "paper", "obsidian", "slate" };
+        public const string[] THEME_IDS = { "auto", "porcelain", "obsidian", "mint-auto", "mint", "forest", "paper" };
 
         private static ThemeManager? instance;
         private Gtk.CssProvider? provider = null;
@@ -22,23 +22,24 @@ namespace Muziko {
 
         public static string label_for (string id) {
             switch (id) {
-                case "auto": return "自动";
-                case "glass": return "流光";
+                case "auto": return "绯红 · 自动";
+                case "mint-auto": return "翠微 · 自动";
+                case "mint": return "翠微";
                 case "paper": return "素笺";
                 case "obsidian": return "暗夜";
-                case "slate": return "暮蓝";
+                case "forest": return "森夜";
                 default: return "瓷白";
             }
         }
 
         public static bool is_dark (string id) {
-            return id == "obsidian" || id == "slate";
+            return id == "obsidian" || id == "forest";
         }
 
         public void accent_rgb (out double r, out double g, out double b) {
             switch (current_id) {
-                case "glass":
-                    r = 0.0; g = 113.0 / 255.0; b = 227.0 / 255.0;
+                case "mint":
+                    r = 24.0 / 255.0; g = 184.0 / 255.0; b = 106.0 / 255.0;
                     break;
                 case "paper":
                     r = 154.0 / 255.0; g = 74.0 / 255.0; b = 26.0 / 255.0;
@@ -46,8 +47,8 @@ namespace Muziko {
                 case "obsidian":
                     r = 250.0 / 255.0; g = 45.0 / 255.0; b = 72.0 / 255.0;
                     break;
-                case "slate":
-                    r = 91.0 / 255.0; g = 155.0 / 255.0; b = 1.0;
+                case "forest":
+                    r = 29.0 / 255.0; g = 185.0 / 255.0; b = 84.0 / 255.0;
                     break;
                 default:
                     r = 250.0 / 255.0; g = 35.0 / 255.0; b = 59.0 / 255.0;
@@ -59,6 +60,8 @@ namespace Muziko {
             string id = "";
             if (raw_id == "" || raw_id == "auto") {
                 id = initial_prefer_dark ? "obsidian" : "porcelain";
+            } else if (raw_id == "mint-auto") {
+                id = initial_prefer_dark ? "forest" : "mint";
             } else {
                 id = "porcelain";
                 foreach (var candidate in THEME_IDS) {

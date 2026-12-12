@@ -1,0 +1,28 @@
+/* 森夜 forest */
+@define-color mz_bg #0a100d;
+@define-color mz_card #121b16;
+@define-color mz_card_hover #1a2820;
+@define-color mz_glass rgba(18, 27, 22, 0.92);
+@define-color mz_sheet_top #18261e;
+@define-color mz_sheet_bottom #0a100d;
+@define-color mz_line rgba(226, 248, 236, 0.085);
+@define-color mz_line_strong rgba(226, 248, 236, 0.15);
+@define-color mz_divider rgba(226, 248, 236, 0.055);
+@define-color mz_text #eef7f2;
+@define-color mz_text_2 #8fa99a;
+@define-color mz_text_3 #8ea899;
+@define-color mz_accent #1db954;
+@define-color mz_accent_fg #061a0d;
+@define-color mz_accent_soft rgba(29, 185, 84, 0.16);
+@define-color mz_danger #f87171;
+@define-color mz_tab_lens rgba(29, 185, 84, 0.17);
+@define-color mz_track rgba(226, 248, 236, 0.16);
+@define-color mz_art_a #1b2b22;
+@define-color mz_art_b #121b16;
+@define-color mz_chip_active_bg #eef7f2;
+@define-color mz_chip_active_fg #0a100d;
+@define-color mz_shadow rgba(0, 0, 0, 0.55);
+
+.mz-card {
+  box-shadow: inset 0 1px 0 rgba(226, 248, 236, 0.06);
+}
