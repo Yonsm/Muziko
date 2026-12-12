@@ -66,7 +66,7 @@ namespace Muziko {
             bar.append (dir_dropdown);
 
             filter_entry = new Gtk.SearchEntry ();
-            filter_entry.placeholder_text = "歌曲或歌手，音源或天书";
+            filter_entry.placeholder_text = "歌曲、歌手或音源";
             filter_entry.hexpand = true;
             filter_entry.add_css_class ("mz-search-entry");
             filter_entry.activate.connect (() => {
@@ -334,7 +334,7 @@ namespace Muziko {
                     box.margin_top = 48; box.margin_bottom = 48;
                     var lbl = new Gtk.Label ("暂无本地音频");
                     lbl.add_css_class ("mz-muted");
-                    var btn = new Gtk.Button.with_label ("切换曲库目录");
+                    var btn = new Gtk.Button.with_label ("选择目录");
                     btn.add_css_class ("mz-btn-primary");
                     btn.halign = Gtk.Align.CENTER;
                     btn.clicked.connect (() => choose_directory_requested ());

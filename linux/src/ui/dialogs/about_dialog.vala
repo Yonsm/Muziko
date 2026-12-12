@@ -29,9 +29,9 @@ namespace Muziko {
             Object (
                 transient_for: parent,
                 modal: true,
-                decorated: false,
-                default_width: 540
+                decorated: false
             );
+            clamp_dialog_size (this, parent, 540);
             this.controller = ctrl;
             this.launched_unix = launched_at_unix;
             add_css_class ("muziko-window");
@@ -286,11 +286,9 @@ namespace Muziko {
             remote_slot.append (row);
             if (!is_rem) {
                 var dir_path = ConfigStore.resolve_music_dir (controller.config.local_music_dir);
-                var folder_name = Path.get_basename (dir_path);
-                if (folder_name.length == 0 || folder_name == ".") folder_name = dir_path;
                 var drow = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-                var dk = new Gtk.Label ("曲库目录"); dk.xalign = 0.0f; dk.hexpand = true; dk.add_css_class ("mz-row-sub");
-                var dv = new Gtk.Label (folder_name); dv.add_css_class ("mz-stat-val"); dv.tooltip_text = dir_path;
+                var dk = new Gtk.Label ("曲库目录"); dk.xalign = 0.0f; dk.add_css_class ("mz-row-sub");
+                var dv = new Gtk.Label (dir_path); dv.xalign = 1.0f; dv.hexpand = true; dv.ellipsize = Pango.EllipsizeMode.MIDDLE; dv.add_css_class ("mz-stat-val");
                 var btn_dir = new Gtk.Button.with_label ("切换"); btn_dir.add_css_class ("mz-btn-soft");
                 btn_dir.clicked.connect (() => { close (); choose_directory_requested (); });
                 drow.append (dk); drow.append (dv); drow.append (btn_dir);
@@ -314,7 +312,8 @@ namespace Muziko {
         }
 
         private void open_switch_core_dialog () {
-            var dlg = new Gtk.Window () { transient_for = this, modal = true, title = "切换核心服务", default_width = 420 };
+            var dlg = new Gtk.Window () { transient_for = this, modal = true, title = "切换核心服务" };
+            clamp_dialog_size (dlg, this.transient_for ?? this, 420);
             dlg.add_css_class ("muziko-window");
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 18, margin_bottom = 18, margin_start = 20, margin_end = 20 };
             var hint = new Gtk.Label ("输入远程服务地址；留空切回内置核心") { xalign = 0.0f, wrap = true };

@@ -106,4 +106,14 @@ namespace Muziko {
             return sb.str;
         }
     }
+
+    /// 统一桌面端弹窗尺寸：弹出时按主窗口宽高夹紧，避免窄/矮窗口下弹窗撑出主窗。
+    public void clamp_dialog_size (Gtk.Window dlg, Gtk.Window? parent, int ideal_w, int ideal_h = -1) {
+        int pw = (parent != null && parent.get_width () > 0) ? parent.get_width () : 1180;
+        int ph = (parent != null && parent.get_height () > 0) ? parent.get_height () : 780;
+        dlg.default_width = int.min (ideal_w, int.max (320, pw - 36));
+        if (ideal_h > 0) {
+            dlg.default_height = int.min (ideal_h, int.max (360, ph - 48));
+        }
+    }
 }

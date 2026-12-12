@@ -389,15 +389,17 @@ namespace Muziko {
 
         private void refresh_vip_count () {
             new Thread<void> ("muziko-vip-count", () => {
+                GenericArray<VIPStatus>? vips = null;
                 int cnt = 0;
                 try {
-                    var vips = client.fetch_vips ();
+                    vips = client.fetch_vips ();
                     for (int i = 0; i < vips.length; i++) {
-                        if (vips[i].logged_in) cnt++;
+                        if (vips[i].logged_in && vips[i].token_state != "invalid") cnt++;
                     }
                 } catch (ServiceError e) {}
                 Idle.add (() => {
                     if (!alive) return Source.REMOVE;
+                    if (vips != null) controller.update_vips (vips);
                     if (logged_vip_count != cnt) {
                         logged_vip_count = cnt;
                         if (active_tab == "online") rebuild_header_actions ();
@@ -652,10 +654,6 @@ namespace Muziko {
                 btn_settings.clicked.connect (open_about_dialog);
                 header_actions.append (btn_settings);
             }
-            bool can_play_cur = active_tab == "podcast"
-                ? podcast_page.has_playable_content ()
-                : (current_tab_playable_tracks ().length > 0 || (active_tab == "mine" && mine_page.is_podcast_mode () && controller.user_store.podcast_subs.length > 0));
-            dock.set_can_play_current (can_play_cur);
         }
 
         private void trigger_play_or_fallback () {
@@ -677,8 +675,9 @@ namespace Muziko {
                     controller.play_list (list, 0);
                 }
             } else if (active_tab == "mine" && mine_page.is_podcast_mode () && controller.user_store.podcast_subs.length > 0) {
-                switch_tab ("podcast");
-                podcast_page.open_feed (controller.user_store.podcast_subs[0], true);
+                podcast_page.open_feed (controller.user_store.podcast_subs[0], true, false);
+            } else {
+                show_toast ("暂无可播放内容", false);
             }
         }
 
@@ -696,7 +695,7 @@ namespace Muziko {
             dlg.transient_for = this;
             dlg.modal = true;
             dlg.title = "清除数据";
-            dlg.default_width = 380;
+            clamp_dialog_size (dlg, this, 380);
             dlg.add_css_class ("muziko-window");
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
@@ -764,14 +763,14 @@ namespace Muziko {
                 if (list != null) {
                     int cnt = 0;
                     for (int i = 0; i < list.length; i++) {
-                        if (list[i].logged_in) cnt++;
+                        if (list[i].logged_in && list[i].token_state != "invalid") cnt++;
                     }
                     logged_vip_count = cnt;
                     if (active_tab == "online") rebuild_header_actions ();
+                    controller.update_vips (list);
                 } else {
                     refresh_vip_count ();
                 }
-                discover_page.load_summary (summary);
             });
             dlg.present ();
         }
@@ -808,7 +807,7 @@ namespace Muziko {
             dlg.transient_for = this;
             dlg.modal = true;
             dlg.title = "导入数据";
-            dlg.default_width = 380;
+            clamp_dialog_size (dlg, this, 380);
             dlg.add_css_class ("muziko-window");
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
@@ -880,7 +879,7 @@ namespace Muziko {
             dlg.transient_for = this;
             dlg.modal = true;
             dlg.title = "确认批量下载";
-            dlg.default_width = 380;
+            clamp_dialog_size (dlg, this, 380);
             dlg.add_css_class ("muziko-window");
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
@@ -966,8 +965,9 @@ namespace Muziko {
             var f = track.local_file ();
             if (f.length == 0) return;
             var dlg = new Gtk.Window () {
-                transient_for = this, modal = true, title = "删除曲目", default_width = 360
+                transient_for = this, modal = true, title = "删除曲目"
             };
+            clamp_dialog_size (dlg, this, 360);
             dlg.add_css_class ("muziko-window");
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 14) { margin_top = 20, margin_bottom = 20, margin_start = 22, margin_end = 22 };
             var lbl = new Gtk.Label (@"确定永久删除「$(track.title)」？此操作不可撤销。") { wrap = true, xalign = 0.0f };

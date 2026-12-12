@@ -522,6 +522,11 @@ scale.mz-scale slider {
   color: @mz_accent;
 }
 
+.mz-vip-dot.stamp {
+  font-size: 11px;
+  letter-spacing: 0.6px;
+}
+
 .mz-cover-index {
   font-size: 13px;
   font-weight: 700;
