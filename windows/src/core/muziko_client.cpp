@@ -44,14 +44,6 @@ void parse_health_summary(const json::Value& res, ServiceSummary& out) {
   out = ServiceSummary{};
   out.root_dir = res.str("root");
   if (auto h = res.get("health")) {
-    out.version = h->str("version");
-    out.build_time = h->str("buildTime");
-    out.go_version = h->str("goVersion");
-    out.profile = h->str("profile");
-    out.uptime_sec = h->int64("uptimeSec");
-    out.library_count = h->integer("libraryCount");
-    out.podcast_count = h->integer("podcastCount");
-    out.radio_count = h->integer("radioCount");
     out.library_scanning = h->boolean("libraryScanning");
     out.library_status = h->str("libraryStatus", "ready");
     out.remote_url = h->str("remoteUrl");
@@ -159,8 +151,7 @@ bool MuzikoClient::fetch_health(ServiceSummary& out, std::string& err) {
 
 bool MuzikoClient::fetch_local(const std::string& q, const std::string& dir,
                                int offset, int limit, bool with_dirs,
-                               LocalLibraryPage& out, std::string& err,
-                               const std::string& sort) {
+                               LocalLibraryPage& out, std::string& err) {
   json::Object args;
   args["q"] = q;
   args["dir"] = dir;
@@ -168,7 +159,6 @@ bool MuzikoClient::fetch_local(const std::string& q, const std::string& dir,
   args["limit"] = limit;
   args["dirs"] = with_dirs;
   args["lang"] = default_lang_code();
-  if (!sort.empty()) args["sort"] = sort;
   json::Value res;
   if (!MuzikoBridge::instance().invoke("library", args, res, err)) return false;
 
@@ -268,8 +258,7 @@ bool MuzikoClient::fetch_online_playlists(const std::string& source, const std::
 
 bool MuzikoClient::fetch_online_playlist_detail(const std::string& source, const std::string& id,
                                                 const std::string& input, int limit, int offset,
-                                                TrackItem& playlist_out, std::vector<TrackItem>& tracks_out, std::string& err,
-                                                const std::string& sort) {
+                                                TrackItem& playlist_out, std::vector<TrackItem>& tracks_out, std::string& err) {
   json::Object args;
   args["limit"] = limit;
   args["offset"] = offset < 0 ? 0 : offset;
@@ -277,7 +266,6 @@ bool MuzikoClient::fetch_online_playlist_detail(const std::string& source, const
   if (!source.empty()) args["source"] = source;
   if (!id.empty()) args["id"] = id;
   if (!input.empty()) args["input"] = input;
-  if (!sort.empty()) args["sort"] = sort;
   json::Value res;
   if (!MuzikoBridge::instance().invoke("playlist", args, res, err)) return false;
   playlist_out = TrackItem{};

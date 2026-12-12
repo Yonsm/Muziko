@@ -504,14 +504,6 @@ struct TransferPollResult {
 };
 
 struct ServiceSummary {
-  std::string version;
-  std::string build_time;
-  std::string go_version;
-  std::string profile;
-  int64_t uptime_sec = 0;
-  int library_count = 0;
-  int podcast_count = 0;
-  int radio_count = 0;
   bool library_scanning = false;
   std::string library_status = "ready";
   std::string root_dir;
