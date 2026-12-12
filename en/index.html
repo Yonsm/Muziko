@@ -1,445 +1,626 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="porcelain">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Muziko: your own music, podcasts and live radio in one page, picking up where you left off on any device. Self-hosted, your data stays yours.">
-<meta name="theme-color" content="#f7f4ef" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0a090c" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Muziko: native music player for macOS, iOS, Android, and Web PWA. Dynamic sources, cross-platform playlist push, lossless library, offline podcasts, and global radio — MIT open-source.">
+<meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#070709" media="(prefers-color-scheme: dark)">
 <title>Muziko — One World One Rhythm</title>
 <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
 <link rel="icon" type="image/png" href="../assets/logo.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Muziko">
-<meta property="og:url" content="https://yonsm.github.io/Muziko/en/">
+<meta property="og:url" content="https://muziko.me/en/">
 <meta property="og:title" content="Muziko — One World One Rhythm">
-<meta property="og:description" content="Your own music, podcasts and live radio in one page, picking up where you left off on any device.">
-<meta property="og:image" content="https://yonsm.github.io/Muziko/assets/og.jpg">
+<meta property="og:description" content="Native music player for macOS, iOS, Android, and Web PWA. Dynamic sources, playlist push, lossless library, podcasts, and radio — MIT open-source.">
+<meta property="og:image" content="https://muziko.me/assets/og.jpg">
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="zh_CN">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://yonsm.github.io/Muziko/assets/og.jpg">
-<link rel="canonical" href="https://yonsm.github.io/Muziko/en/">
-<link rel="alternate" hreflang="en" href="https://yonsm.github.io/Muziko/">
-<link rel="alternate" hreflang="en" href="https://yonsm.github.io/Muziko/en/">
-<link rel="alternate" hreflang="x-default" href="https://yonsm.github.io/Muziko/">
-<link rel="preload" as="image" href="../assets/shots/web-porcelain.webp">
-<link rel="stylesheet" href="../style.css">
-<script src="../script.js" defer></script>
+<meta name="twitter:image" content="https://muziko.me/assets/og.jpg">
+<link rel="canonical" href="https://muziko.me/en/">
+<link rel="alternate" hreflang="en" href="https://muziko.me/en/">
+<link rel="alternate" hreflang="zh-CN" href="https://muziko.me/">
+<link rel="alternate" hreflang="x-default" href="https://muziko.me/">
+<link rel="preload" as="image" href="../assets/shots/web-now.webp">
+<link rel="stylesheet" href="../style.css?v=20261212g">
+<script src="../script.js?v=20261212g" defer></script>
 </head>
 <body>
-<header class="site-header">
-  <div class="wrap top">
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
     <a class="brand" href="./">
-      <img src="../assets/logo.png" alt="" width="34" height="34">
-      <span class="brand-text">
-        <span class="brand-name">Muziko</span>
-        <span class="brand-sub">Music Hub</span>
-      </span>
+      <span class="brand-mark"><img src="../assets/icon.svg" alt="" width="20" height="20"></span>
+      <span class="brand-name">Muziko</span>
+      <span class="brand-sub">众乐乐</span>
     </a>
-    <nav class="nav" aria-label="Main navigation">
-      <a href="#features">Features</a>
+
+    <nav class="nav" data-nav aria-label="Main navigation">
+      <a href="#native">Native</a>
+      <a href="#workflow">Features</a>
+      <a href="#themes">Themes</a>
       <a href="#screens">Screens</a>
-      <a href="#tanshu">Tianshu</a>
-      <a href="#platforms">Platforms</a>
-      <a href="#start">Start</a>
-      <a class="language" href="../" lang="zh-CN">中文</a>
-      <button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg></button>
-      <a class="nav-cta" href="https://github.com/Yonsm/Muziko/releases/latest">Download ↗</a>
+      <a href="#tanshu">Sources</a>
+      <a href="#start">Download</a>
     </nav>
+
+    <div class="topbar-actions">
+      <div class="theme-bar" role="group" aria-label="Switch theme">
+        <button type="button" class="t-dot t-dot--porcelain" data-site-theme="porcelain" aria-label="Porcelain" title="Porcelain" aria-pressed="true"></button>
+        <button type="button" class="t-dot t-dot--mint" data-site-theme="mint" aria-label="Mint" title="Mint" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--paper" data-site-theme="paper" aria-label="Paper" title="Paper" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--obsidian" data-site-theme="obsidian" aria-label="Obsidian" title="Obsidian" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--forest" data-site-theme="forest" aria-label="Forest" title="Forest" aria-pressed="false"></button>
+      </div>
+      <a class="lang-link" href="../" lang="zh-CN">中文</a>
+      <a class="btn btn-primary btn-sm" href="https://github.com/Yonsm/Muziko/releases/latest">Download</a>
+      <button type="button" class="nav-toggle" data-nav-toggle aria-label="Toggle navigation" aria-expanded="false">☰</button>
+    </div>
   </div>
 </header>
 
 <main>
-  <!-- ============ Hero ============ -->
   <section class="hero">
+    <div class="hero-aura" aria-hidden="true"></div>
     <div class="wrap">
-      <div class="hero-grid">
-        <div>
-          <div class="kicker">Self-Hosted Music Hub</div>
-          <h1>One World<br><em>One Rhythm</em></h1>
-          <p class="hero-motto">Better shared than solo.</p>
-          <p class="hero-lead">Your own music, the podcasts you follow and the stations you keep coming back to — all in one place. Switch devices without losing your place.</p>
-          <div class="hero-actions">
-            <a class="btn btn-primary" href="https://github.com/Yonsm/Muziko/releases/latest">Download Muziko ↗</a>
-            <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko">View source ↗</a>
-          </div>
+      <div class="hero-head">
+        <div class="hero-motto">
+          <span class="hero-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>JOY SHARED IS JOY DOUBLED · 众乐乐</span>
         </div>
-
-        <div class="stage">
-          <div class="stage-badge">Real screens · not mockups</div>
-          <div class="stage-desktop">
-            <img src="../assets/shots/web-porcelain.webp" alt="Muziko web library: two-column tracks, search and playback bar" width="1400" height="875" fetchpriority="high">
-          </div>
-          <div class="stage-phone stage-phone--ios">
-            <img src="../assets/shots/ios-library.webp" alt="Muziko iPhone library" width="820" height="1783" fetchpriority="low">
-          </div>
-          <div class="stage-phone stage-phone--android">
-            <img src="../assets/shots/android-now.webp" alt="Muziko Android now playing" width="820" height="1822" fetchpriority="low">
-          </div>
+        <h1>One World <em>One Rhythm</em></h1>
+        <p class="hero-lead">Local lossless library, streaming sources, playlists, podcasts, and radio — native on every screen.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/Yonsm/Muziko/releases/latest"><span class="play-tri" aria-hidden="true">▶</span> Press Play · Download</a>
+          <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko">GitHub Repo ↗</a>
         </div>
+        <p class="hero-platforms">macOS · iOS / iPhone Duo / iPadOS · <s>tvOS</s> · Android / TV · Web PWA · NAS / OpenWrt / Phicomm R1</p>
       </div>
 
-      <div class="metrics">
-        <div class="metric"><b>8</b><span>common audio formats, lossless included</span></div>
-        <div class="metric"><b>5</b><span>themes, including system</span></div>
-        <div class="metric"><b>247</b><span>built-in radio stations</span></div>
-        <div class="metric"><b>27</b><span>curated podcast channels</span></div>
+      <div class="cinema-stage">
+        <div class="cinema-halo" data-stage-halo aria-hidden="true"></div>
+        <div class="cinema-frame">
+          <div class="cinema-screen">
+            <img data-stage-img src="../assets/shots/web-now.webp" alt="Muziko Now Playing with synced lyrics" width="2400" height="1500" fetchpriority="high">
+          </div>
+        </div>
+
+        <div class="stage-bar" role="tablist" aria-label="Switch preview stage">
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="true"
+            data-src="../assets/shots/web-now.webp" data-alt="Muziko Now Playing with synced lyrics" data-halo="rgba(232,29,53,0.26)">Now Playing</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="../assets/shots/web-playlists.webp" data-alt="Muziko Platform Playlists with stacked artwork" data-halo="rgba(232,29,53,0.20)">Playlists</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="../assets/shots/web-push.webp" data-alt="Muziko Cross-Platform Push to NetEase, QQ, Kugou, Bilibili" data-halo="rgba(20,168,95,0.24)">Push</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="../assets/shots/web-sources.webp" data-alt="Muziko Visual Dynamic Source Manager and Editor" data-halo="rgba(20,168,95,0.24)">Sources</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="../assets/shots/web-transfer.webp" data-alt="Muziko LAN Bidirectional QR and Base16384 Transfer" data-halo="rgba(64,120,232,0.22)">Transfer</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="../assets/shots/mac-library.webp" data-alt="Muziko macOS native client" data-halo="rgba(232,29,53,0.18)">macOS</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="../assets/shots/web-porcelain.webp" data-alt="Muziko Porcelain theme" data-halo="rgba(232,29,53,0.20)">Porcelain</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="../assets/shots/web-mint.webp" data-alt="Muziko Mint theme" data-halo="rgba(20,168,95,0.26)">Mint</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="../assets/shots/web-paper.webp" data-alt="Muziko Paper theme" data-halo="rgba(156,71,22,0.24)">Paper</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="../assets/shots/web-obsidian.webp" data-alt="Muziko Obsidian theme" data-halo="rgba(250,45,72,0.30)">Obsidian</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="../assets/shots/web-forest.webp" data-alt="Muziko Forest theme" data-halo="rgba(29,185,84,0.30)">Forest</button>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- ============ Features ============ -->
-  <section class="section" id="features">
+  <section class="velvet-band" id="native">
+    <div class="wrap">
+      <div class="velvet-grid">
+        <div class="velvet-copy">
+          <div class="kicker">Pure Native</div>
+          <h2><span>No compromises.</span><span>Native on every screen.</span></h2>
+          <p>Built in SwiftUI and pure Kotlin, with native iPhone Duo side-rail navigation and floating controls.</p>
+          <div class="velvet-specs">
+            <div class="velvet-spec"><b>SwiftUI</b><span>Liquid Glass UI</span></div>
+            <div class="velvet-spec"><b>iPhone Duo</b><span>Foldable side-rail UI</span></div>
+            <div class="velvet-spec"><b>Pure Kotlin</b><span>Phone &amp; TV remote</span></div>
+          </div>
+        </div>
+
+        <div class="phone-fan">
+          <div class="fan-phone fan-phone--left">
+            <div class="fan-phone-screen">
+              <img src="../assets/shots/ios-dark.webp" alt="iOS Dark Mode library" width="1170" height="2543" loading="lazy">
+            </div>
+          </div>
+          <div class="fan-phone fan-phone--center">
+            <div class="fan-phone-screen">
+              <img src="../assets/shots/ios-now.webp" alt="iOS Now Playing screen" width="1170" height="2543" loading="lazy">
+            </div>
+          </div>
+          <div class="fan-phone fan-phone--right fan-phone--duo">
+            <div class="fan-phone-screen">
+              <img src="../assets/shots/ios-duo.webp" alt="iPhone Duo native side-rail navigation and floating player" width="1398" height="2034" loading="lazy">
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <div class="editorial-strip">
+        <div class="ed-col">
+          <span class="ed-num">01</span>
+          <h3>Visual Source Editor</h3>
+          <p>Toggle platforms and individual capabilities visually, edit raw JSON inline, or export sanitized Base16384 strings while preserving order.</p>
+        </div>
+        <div class="ed-col">
+          <span class="ed-num">02</span>
+          <h3>3-Way LAN QR Transfer</h3>
+          <p>Playlists, VIP credentials, and sources stay cleanly decoupled — migrate over LAN via 288px bidirectional QR, one-time tokens, or <code>muziko://</code>.</p>
+        </div>
+        <div class="ed-col">
+          <span class="ed-num">03</span>
+          <h3>Platform Playlists &amp; Push</h3>
+          <p>Browse declarative platform &amp; cloud playlists with stacked covers, parse URLs directly, and batch-push across platforms with throttling.</p>
+        </div>
+        <div class="ed-col">
+          <span class="ed-num">04</span>
+          <h3>Offline Podcasts &amp; Pinyin</h3>
+          <p>Offline single episodes or full channels with hard-link reuse, natural Chinese/English pinyin sorting, and 247+ live global radio streams.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="workflow" style="padding-top:16px">
     <div class="wrap">
       <div class="section-head">
         <div>
-          <div class="kicker">What You Can Do</div>
-          <h2>Listening,<br><em>in one place</em></h2>
+          <div class="kicker">Muziko 0.8.0 · Core Workflows</div>
+          <h2>Sources, transfer, and playlists</h2>
         </div>
-        <p class="section-intro">No bouncing between apps. Your library, podcasts and stations sit together, with one shared set of favorites and history.</p>
+        <p class="section-intro">Desktop and mobile side by side. Click any screen to zoom.</p>
       </div>
 
-      <div class="features">
-        <article class="feature">
-          <div class="feature-top"><span class="number">01 / LIBRARY</span><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span></div>
-          <h3>Your music, as it should sound</h3>
-          <p>Point it at a folder and it works, reading MP3, FLAC and other common formats. Covers, tags and lyrics are picked up automatically, however messy the filenames.</p>
-        </article>
-        <article class="feature">
-          <div class="feature-top"><span class="number">02 / SOURCES</span><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 21 12l-9 9-9-9z"/><path d="M12 8.5 15.5 12 12 15.5 8.5 12z"/></svg></span></div>
-          <h3>Add more when you want it</h3>
-          <p>Online music is opt-in. Someone sends you a tianshu string or a link, you paste it and submit, and the new source shows up in the tabs. No reinstall, no restart.</p>
-        </article>
-        <article class="feature">
-          <div class="feature-top"><span class="number">03 / PODCASTS</span><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.2"/></svg></span></div>
-          <h3>Podcasts that remember your place</h3>
-          <p>Curated channels are built in, and you can paste the address of a show you already follow to subscribe. Long episodes resume where you stopped, and you can filter to the unheard ones.</p>
-        </article>
-        <article class="feature">
-          <div class="feature-top"><span class="number">04 / RADIO</span><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13"/></svg></span></div>
-          <h3>Radio that starts on open</h3>
-          <p>Over two hundred stations sorted by genre and region. Tap and it plays — good background sound for when you cannot decide what to listen to.</p>
-        </article>
-        <article class="feature">
-          <div class="feature-top"><span class="number">05 / ONE SET OF DATA</span><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg></span></div>
-          <h3>Pick up on another device</h3>
-          <p>Favorites, playlists, recent plays and playback position sync automatically. Start on your phone, finish on your desktop from the same line.</p>
-        </article>
-        <article class="feature">
-          <div class="feature-top"><span class="number">06 / YOUR PLACE</span><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 14 10l6.5 2-6.5 2-2 6.5-2-6.5L3.5 12 10 10z"/></svg></span></div>
-          <h3>At home, with no ads</h3>
-          <p>Runs on a machine at home. Only you and your family get in, and each person can have an account with their own favorites.</p>
-        </article>
+      <div class="workflow-grid">
+        <div class="wf-chapters" role="tablist" aria-label="0.8.0 Core Workflow Switcher">
+          <button type="button" class="wf-item" role="tab" data-wf-tab aria-selected="true"
+            data-desktop="../assets/shots/web-sources.webp"
+            data-desktop-alt="Web PWA Visual Dynamic Source Manager and Editor"
+            data-phone="../assets/shots/ios-sources.webp"
+            data-phone-alt="iOS native Dynamic Source Manager"
+            data-cap-title="Visual Source Management · Web + iOS"
+            data-cap-sub="Granular Toggles · Inline JSON · Sanitized Export">
+            <div class="wf-head">
+              <span class="wf-idx">01</span>
+              <h3 class="wf-title">Visual Source Toggles &amp; Live Editing</h3>
+            </div>
+            <p class="wf-desc">No config file hunting. Toggle each platform and capability (charts, VIP login, cloud playlists, push) visually, switch to inline raw JSON editing anytime, or export sanitized Base16384 strings without losing custom order.</p>
+            <div class="wf-meta">PER-CAPABILITY SWITCHES · RAW JSON · BUILT-IN WBI SIGNING</div>
+          </button>
+
+          <button type="button" class="wf-item" role="tab" data-wf-tab aria-selected="false"
+            data-desktop="../assets/shots/web-transfer.webp"
+            data-desktop-alt="Web PWA 3-Way Data Migration and 288px LAN QR Modal"
+            data-phone="../assets/shots/ios-transfer.webp"
+            data-phone-alt="iOS native LAN Bidirectional QR Migration"
+            data-cap-title="Unified 3-Way Migration · Web + iOS"
+            data-cap-sub="muziko.json · muziko.vip · muziko.src">
+            <div class="wf-head">
+              <span class="wf-idx">02</span>
+              <h3 class="wf-title">Decoupled 3-Way LAN QR Migration</h3>
+            </div>
+            <p class="wf-desc">Playlists (<code>muziko.json</code>), VIP sessions (<code>muziko.vip</code>), and dynamic sources (<code>muziko.src</code>) travel independently. Scan a 288px LAN QR to push or pull with consume-on-read tokens, paste Base16384/JSON, or import via <code>muziko://</code>.</p>
+            <div class="wf-meta">BIDIRECTIONAL PUSH/PULL · CONSUME-ON-READ · LIVE RECEIPT</div>
+          </button>
+
+          <button type="button" class="wf-item" role="tab" data-wf-tab aria-selected="false"
+            data-desktop="../assets/shots/web-push.webp"
+            data-desktop-alt="Web PWA Cross-Platform Push menu to NetEase, QQ, Kugou, Bilibili"
+            data-phone="../assets/shots/ios-playlists.webp"
+            data-phone-alt="iOS native Platform Playlists with stacked artwork"
+            data-cap-title="Platform Playlists &amp; Push · Web + iOS"
+            data-cap-sub="Push to NetEase / QQ / Kugou / Bilibili · Throttled">
+            <div class="wf-head">
+              <span class="wf-idx">03</span>
+              <h3 class="wf-title">Platform Playlists &amp; Cross-Platform Push</h3>
+            </div>
+            <p class="wf-desc">Explore curated platform charts, personal cloud playlists, and pasted links with double-layered stacked covers. Push custom lists, local folders, or cross-platform playlists to target services with match caching and anti-risk circuit breaking.</p>
+            <div class="wf-meta">DEDUP MERGE · MATCH CACHING · ANTI-RISK CIRCUIT BREAKER</div>
+          </button>
+        </div>
+
+        <div class="wf-stage">
+          <div class="wf-desktop" data-wf-desktop>
+            <div class="wf-desktop-screen">
+              <img data-wf-desktop-img src="../assets/shots/web-sources.webp" alt="Web PWA Visual Dynamic Source Manager and Editor" width="2400" height="1500" loading="lazy">
+            </div>
+          </div>
+          <div class="wf-phone" data-wf-phone>
+            <div class="wf-phone-screen">
+              <img data-wf-phone-img src="../assets/shots/ios-sources.webp" alt="iOS native Dynamic Source Manager" width="1206" height="2622" loading="lazy">
+            </div>
+          </div>
+          <div class="wf-caption">
+            <b data-wf-cap-title>Visual Source Management · Web + iOS</b>
+            <span data-wf-cap-sub>Granular Toggles · Inline JSON · Sanitized Export</span>
+          </div>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- ============ Screens ============ -->
-  <section class="section section-dark" id="screens">
+  <section class="section section-alt" id="themes">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <div class="kicker">Five Themes</div>
+          <h2>Five themes</h2>
+        </div>
+        <p class="section-intro">Pick a swatch to switch the site theme, or click any lyric line.</p>
+      </div>
+
+      <div class="theme-dial" role="group" aria-label="Switch theme">
+        <button type="button" class="theme-chip" data-preview-btn="porcelain" aria-pressed="true">
+          <span class="theme-swatch t-dot--porcelain"></span>
+          <span>Porcelain</span><small>Light</small>
+        </button>
+        <button type="button" class="theme-chip" data-preview-btn="mint" aria-pressed="false">
+          <span class="theme-swatch t-dot--mint"></span>
+          <span>Mint</span><small>Fresh</small>
+        </button>
+        <button type="button" class="theme-chip" data-preview-btn="paper" aria-pressed="false">
+          <span class="theme-swatch t-dot--paper"></span>
+          <span>Paper</span><small>Warm</small>
+        </button>
+        <button type="button" class="theme-chip" data-preview-btn="obsidian" aria-pressed="false">
+          <span class="theme-swatch t-dot--obsidian"></span>
+          <span>Obsidian</span><small>Dark</small>
+        </button>
+        <button type="button" class="theme-chip" data-preview-btn="forest" aria-pressed="false">
+          <span class="theme-swatch t-dot--forest"></span>
+          <span>Forest</span><small>Night</small>
+        </button>
+      </div>
+
+      <div class="vinyl-deck" data-live-app data-preview-theme="porcelain">
+        <div class="deck-left">
+          <div class="deck-turntable">
+            <div class="record-unit" data-record-unit>
+              <div class="record-disc" aria-hidden="true"></div>
+              <div class="record-sleeve">
+                <span class="record-sleeve-tag" data-sleeve-tag>FLAC 24-BIT</span>
+                <span class="record-sleeve-glyph" data-sleeve-glyph>愿</span>
+              </div>
+            </div>
+
+            <div class="deck-info">
+              <div class="deck-song" data-dock-title>As You Wish</div>
+              <div class="deck-artist" data-dock-sub>Faye Wong · Lossless</div>
+              <div class="deck-progress" aria-hidden="true"><i></i></div>
+              <div class="deck-controls">
+                <button type="button" class="deck-play" data-live-play aria-label="Play or pause">❚❚</button>
+                <button type="button" class="deck-fav" data-live-fav aria-pressed="false" aria-label="Favorite">♡</button>
+                <a class="deck-dl" href="https://github.com/Yonsm/Muziko/releases/latest">▶ Get App</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="deck-tracks">
+            <div class="track-row is-active">
+              <div class="track-row-l">
+                <span class="track-idx">01</span>
+                <div>
+                  <div class="track-t">As You Wish</div>
+                  <div class="track-s">Faye Wong · Lossless</div>
+                </div>
+              </div>
+              <span class="track-time">04:25</span>
+            </div>
+            <div class="track-row">
+              <div class="track-row-l">
+                <span class="track-idx">02</span>
+                <div>
+                  <div class="track-t">Midnight Lo-fi Cafe</div>
+                  <div class="track-s">Cross-Platform Playlist</div>
+                </div>
+              </div>
+              <span class="track-time">03:42</span>
+            </div>
+            <div class="track-row">
+              <div class="track-row-l">
+                <span class="track-idx">03</span>
+                <div>
+                  <div class="track-t">SomaFM · Groove Salad</div>
+                  <div class="track-s">Live Radio · 247+</div>
+                </div>
+              </div>
+              <span class="track-time">LIVE</span>
+            </div>
+            <div class="track-row">
+              <div class="track-row-l">
+                <span class="track-idx">04</span>
+                <div>
+                  <div class="track-t">Story FM · Smart Resume</div>
+                  <div class="track-s">Offline Podcast</div>
+                </div>
+              </div>
+              <span class="track-time">43:12</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="deck-lyrics" data-lyrics aria-label="Interactive depth-graded lyrics"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="screens">
     <div class="wrap">
       <div class="section-head">
         <div>
           <div class="kicker">Real Screens</div>
-          <h2>Every screenshot<br>is from a <em>real device</em></h2>
+          <h2>Screenshots across platforms</h2>
         </div>
-        <div class="rail-nav">
-          <button type="button" data-rail-prev aria-label="Previous">←</button>
-          <button type="button" data-rail-next aria-label="Next">→</button>
-        </div>
-      </div>
-
-      <div class="rail-wrap">
-        <div class="rail" tabindex="0" aria-label="Screenshot gallery">
-          <figure class="shot">
-            <div class="shot-frame"><img src="../assets/shots/web-porcelain.webp" alt="Web library in Porcelain theme" width="1400" height="875" loading="lazy"></div>
-            <figcaption><b>Web · Porcelain</b><span>Wide two-column layout with search and playback</span></figcaption>
-          </figure>
-          <figure class="shot">
-            <div class="shot-frame"><img src="../assets/shots/web-obsidian.webp" alt="Web library in Obsidian theme" width="1400" height="875" loading="lazy"></div>
-            <figcaption><b>Web · Obsidian</b><span>A dark theme that is easy at night</span></figcaption>
-          </figure>
-          <figure class="shot">
-            <div class="shot-frame"><img src="../assets/shots/web-now.webp" alt="Web now playing with large cover and synced lyrics" width="1400" height="875" loading="lazy"></div>
-            <figcaption><b>Now Playing</b><span>Cover · synced lyrics · quality · queue</span></figcaption>
-          </figure>
-          <figure class="shot">
-            <div class="shot-frame"><img src="../assets/shots/local-search.webp" alt="Searching the local library on the web" width="1400" height="875" loading="lazy"></div>
-            <figcaption><b>Findable</b><span>Search by title or artist as you type</span></figcaption>
-          </figure>
-          <figure class="shot">
-            <div class="shot-frame"><img src="../assets/shots/web-podcast.webp" alt="Web podcast list in Paper theme" width="1400" height="875" loading="lazy"></div>
-            <figcaption><b>Podcasts · Paper</b><span>Subscribe · resume · unheard only</span></figcaption>
-          </figure>
-          <figure class="shot shot--phone">
-            <div class="shot-frame"><img src="../assets/shots/radio-mobile.webp" alt="Radio list on a phone-sized screen" width="820" height="1783" loading="lazy"></div>
-            <figcaption><b>Radio · Phone</b><span>Pick a station by genre or region</span></figcaption>
-          </figure>
-          <figure class="shot">
-            <div class="shot-frame"><img src="../assets/shots/mac-library.webp" alt="Mac discover page with charts" width="1400" height="949" loading="lazy"></div>
-            <figcaption><b>Mac</b><span>Charts and playback in one window</span></figcaption>
-          </figure>
-          <figure class="shot">
-            <div class="shot-frame"><img src="../assets/shots/mac-now.webp" alt="Mac now playing with lyrics" width="1400" height="940" loading="lazy"></div>
-            <figcaption><b>Mac · Playing</b><span>Cover and lyrics inside the window</span></figcaption>
-          </figure>
-          <figure class="shot shot--phone">
-            <div class="shot-frame"><img src="../assets/shots/ios-library.webp" alt="iPhone library" width="820" height="1783" loading="lazy"></div>
-            <figcaption><b>iPhone · Library</b><span>Tap and play</span></figcaption>
-          </figure>
-          <figure class="shot shot--phone">
-            <div class="shot-frame"><img src="../assets/shots/ios-now.webp" alt="iPhone now playing" width="820" height="1783" loading="lazy"></div>
-            <figcaption><b>iPhone · Playing</b><span>Keeps going in the background</span></figcaption>
-          </figure>
-          <figure class="shot shot--phone">
-            <div class="shot-frame"><img src="../assets/shots/ios-dark.webp" alt="iPhone in dark mode" width="820" height="1783" loading="lazy"></div>
-            <figcaption><b>iPhone · Dark</b><span>Follows the system</span></figcaption>
-          </figure>
-          <figure class="shot shot--phone">
-            <div class="shot-frame"><img src="../assets/shots/android-library.webp" alt="Android library" width="820" height="1822" loading="lazy"></div>
-            <figcaption><b>Android · Library</b><span>Suits phones and tablets</span></figcaption>
-          </figure>
-          <figure class="shot shot--phone">
-            <div class="shot-frame"><img src="../assets/shots/android-now.webp" alt="Android now playing" width="820" height="1822" loading="lazy"></div>
-            <figcaption><b>Android · Playing</b><span>Also works with a TV remote</span></figcaption>
-          </figure>
-          <figure class="shot shot--phone">
-            <div class="shot-frame"><img src="../assets/shots/web-mobile.webp" alt="Web single-column layout on a phone" width="820" height="1783" loading="lazy"></div>
-            <figcaption><b>Web · Phone</b><span>Collapses to one column</span></figcaption>
-          </figure>
+        <div class="filter-tabs" role="tablist" aria-label="Filter screenshots by platform">
+          <button type="button" class="filter-tab" role="tab" data-filter="featured" aria-selected="true">Featured</button>
+          <button type="button" class="filter-tab" role="tab" data-filter="all" aria-selected="false">All 23</button>
+          <button type="button" class="filter-tab" role="tab" data-filter="macos" aria-selected="false">macOS</button>
+          <button type="button" class="filter-tab" role="tab" data-filter="ios" aria-selected="false">iOS</button>
+          <button type="button" class="filter-tab" role="tab" data-filter="android" aria-selected="false">Android</button>
+          <button type="button" class="filter-tab" role="tab" data-filter="web" aria-selected="false">Web</button>
         </div>
       </div>
 
-      <div class="themes">
-        <div class="theme-card">
-          <img src="../assets/shots/thumb-porcelain.webp" alt="Porcelain theme" width="500" height="312" loading="lazy">
-          <span><b>Porcelain</b> 瓷白</span>
-        </div>
-        <div class="theme-card">
-          <img src="../assets/shots/thumb-glass.webp" alt="Glass theme" width="500" height="312" loading="lazy">
-          <span><b>Glass</b> 流光</span>
-        </div>
-        <div class="theme-card">
-          <img src="../assets/shots/thumb-paper.webp" alt="Paper theme" width="500" height="312" loading="lazy">
-          <span><b>Paper</b> 素笺</span>
-        </div>
-        <div class="theme-card">
-          <img src="../assets/shots/thumb-obsidian.webp" alt="Obsidian theme" width="500" height="312" loading="lazy">
-          <span><b>Obsidian</b> 暗夜</span>
-        </div>
-        <div class="theme-card">
-          <img src="../assets/shots/thumb-slate.webp" alt="Slate theme" width="500" height="312" loading="lazy">
-          <span><b>Slate</b> 暮蓝</span>
-        </div>
+      <div class="gallery-grid">
+        <figure class="shot-card" data-platform="web" data-featured="1">
+          <div class="shot-media"><img src="../assets/shots/web-now.webp" alt="Web PWA Now Playing with synced lyrics" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>Now Playing · Lyrics</b><span>Ambient Glow</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="macos" data-featured="1">
+          <div class="shot-media"><img src="../assets/shots/mac-library.webp" alt="macOS native client discovery and charts" width="2400" height="1588" loading="lazy"></div>
+          <figcaption><b>macOS · Discover</b><span>Native SwiftUI</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="ios" data-featured="1">
+          <div class="shot-media"><img src="../assets/shots/ios-now.webp" alt="iOS Now Playing screen" width="1170" height="2543" loading="lazy"></div>
+          <figcaption><b>iOS · Now Playing</b><span>Liquid Glass</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="android" data-featured="1">
+          <div class="shot-media"><img src="../assets/shots/android-now.webp" alt="Android Now Playing screen" width="1080" height="2400" loading="lazy"></div>
+          <figcaption><b>Android · Now Playing</b><span>Pure Kotlin</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="ios" data-featured="1">
+          <div class="shot-media"><img src="../assets/shots/ios-duo.webp" alt="iPhone Duo native side-rail navigation and floating player" width="1398" height="2034" loading="lazy"></div>
+          <figcaption><b>iPhone Duo · Adapted</b><span>Side Rail · Floating Bar</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web" data-featured="1">
+          <div class="shot-media"><img src="../assets/shots/web-push.webp" alt="Web PWA Cross-Platform Push to NetEase, QQ, Kugou, Bilibili" width="2400" height="1326" loading="lazy"></div>
+          <figcaption><b>Web · Push to Platform</b><span>Cross-Platform Sync</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="ios" data-featured="1">
+          <div class="shot-media"><img src="../assets/shots/ios-playlists.webp" alt="iOS native Platform Playlists with stacked artwork" width="1206" height="2622" loading="lazy"></div>
+          <figcaption><b>iOS · Platform Playlists</b><span>Stacked Art · NetEase</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="ios" data-featured="1">
+          <div class="shot-media"><img src="../assets/shots/ios-sources.webp" alt="iOS native Visual Dynamic Source Manager" width="1206" height="2622" loading="lazy"></div>
+          <figcaption><b>iOS · Source Manager</b><span>Toggles · Export</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="ios" data-featured="1">
+          <div class="shot-media"><img src="../assets/shots/ios-transfer.webp" alt="iOS native LAN Bidirectional QR Migration" width="1206" height="2622" loading="lazy"></div>
+          <figcaption><b>iOS · QR Migration</b><span>3-Way · Bidirectional</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="../assets/shots/web-playlists.webp" alt="Web PWA Platform Playlists with stacked covers" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>Web · Platform Playlists</b><span>Stacked Art · 3-Col</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="../assets/shots/web-sources.webp" alt="Web PWA Visual Dynamic Source Editor" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>Web · Source Editor</b><span>Toggles · Inline JSON</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="../assets/shots/web-transfer.webp" alt="Web PWA LAN Bidirectional QR Migration" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>Web · QR Migration</b><span>3-Way · Bidirectional</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="../assets/shots/web-obsidian.webp" alt="Web PWA Obsidian dark theme" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>Obsidian Theme</b><span>Deep Vinyl</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="../assets/shots/web-forest.webp" alt="Web PWA Forest dark theme" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>Forest Theme</b><span>Midnight Green</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="macos">
+          <div class="shot-media"><img src="../assets/shots/mac-now.webp" alt="macOS native Now Playing" width="2400" height="1588" loading="lazy"></div>
+          <figcaption><b>macOS · Now Playing</b><span>Native Desktop</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="ios">
+          <div class="shot-media"><img src="../assets/shots/ios-library.webp" alt="iOS Library light mode" width="1170" height="2543" loading="lazy"></div>
+          <figcaption><b>iOS · Library</b><span>Light</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="ios">
+          <div class="shot-media"><img src="../assets/shots/ios-dark.webp" alt="iOS Library dark mode" width="1170" height="2543" loading="lazy"></div>
+          <figcaption><b>iOS · Dark Mode</b><span>System Sync</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="android">
+          <div class="shot-media"><img src="../assets/shots/android-library.webp" alt="Android Library screen" width="1080" height="2400" loading="lazy"></div>
+          <figcaption><b>Android · Library</b><span>Phone / TV</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="../assets/shots/web-porcelain.webp" alt="Web PWA Porcelain theme" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>Porcelain Theme</b><span>Web PWA</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="../assets/shots/web-mint.webp" alt="Web PWA Mint theme" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>Mint Theme</b><span>Web PWA</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="../assets/shots/web-paper.webp" alt="Web PWA Paper theme" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>Paper Theme</b><span>Web PWA</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="../assets/shots/web-podcast.webp" alt="Web PWA Podcast charts" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>Web · Podcasts</b><span>Offline Resume</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="web">
+          <div class="shot-media"><img src="../assets/shots/radio-mobile.webp" alt="Mobile Radio station directory" width="1170" height="2532" loading="lazy"></div>
+          <figcaption><b>Mobile Radio</b><span>247+ Stations</span></figcaption>
+        </figure>
       </div>
     </div>
   </section>
 
-  <!-- ============ Tianshu ============ -->
-  <section class="section tanshu section-alt" id="tanshu">
+  <section class="section" id="tanshu" style="padding-top:16px">
     <div class="wrap">
-      <div class="tanshu-grid">
-        <div class="tanshu-copy">
-          <div class="kicker">Tianshu · Sources Bible</div>
-          <h2>A line of glyphs,<br>a whole <em>source pack</em></h2>
-          <p>Adding a source does not mean editing config or reinstalling. Someone compresses it into one line of glyphs and sends it to you; you paste it and submit. The three below are real — the panel on the right decodes them live.</p>
-          <ol class="tanshu-steps">
-            <li><b>Pick</b> one of the samples below, or one you were sent.</li>
-            <li><b>Paste and submit</b> it in the library search box.</li>
-            <li><b>It is live</b>: the new source appears in the tabs, on every device.</li>
-          </ol>
-          <div class="samples">
-            <button type="button" class="sample" data-sample="music" aria-pressed="true"><i>01</i>Online music · one source</button>
-            <button type="button" class="sample" data-sample="radio" aria-pressed="false"><i>02</i>Radio · by genre</button>
-            <button type="button" class="sample" data-sample="custom" aria-pressed="false"><i>03</i>Your own podcast feed</button>
-          </div>
-          <p class="tanshu-doc">Want to write your own? The fields and syntax are in the <a href="https://github.com/Yonsm/Muziko/blob/main/docs/SOURCE.md">source configuration doc · SOURCE.md ↗</a></p>
-        </div>
+      <div class="hw-module">
+        <div class="tanshu-grid">
+          <div class="tanshu-copy">
+            <div class="kicker">Sources Engine</div>
+            <h2>One string,<br>hot-loads a new source</h2>
+            <p>Declarative sources pack into a single Base16384 string — paste into Library search to activate instantly.</p>
 
-        <script type="application/json" data-tanshu-samples>{"music": "甤諸襌訔罗著慛貒膟丢匬囍亂恏蠦碫墆禜玵襕習擖汢廦偶崀枱蘃殬谆牂嚷帝箤袕堳潕泏灹西诗妼屉扁莐敩滢胿敋窇漢誮嶬筢矶抌嘼埮枓坂暺旞莒棒煊璴舦楫睮抍刭扆竈檆爜肐簟嵞褔猄焊溑壾賞趾差痞敯巛致嬁攋宨擦巔讉濌嘛塪羦聯椞拹衅祠蟆姱証涾浠舒粮檙豼渐婑橞坠璱笀聋悔証熩璴襔良儫梈椆褢葁螶膣忨泍搱杅挆帗盔惾兑荌喑伥篗涇袤虲菠摒祪嗝碶盭噔卵硿媚棃申莀欨澙东蚯洸耠斌偼谙赧纗罃竣螏岰嶺穒箜塹攺旊沝莉氭廖磑沄双杲巃給濘氒潼炧呕朄捪沪僅忄罷揟妰莝楍瑷劾溬嗹娼圵啙窎謫岚刜綮蟴掎揧肐峩汯恝氣硳斝襁腾桫曓甛籚蝌笕聴跁摯叴爳員貤煥詹璒讽渎旂圮絘北盢皱至痗攎潃瀯檧蘡蚚娩栬燘峳瀞犃檾璼云尷賵摿葰一㴄", "radio": "焳焔蘐缌佴妿绪栩帅哨及伞扞偽枲牌劄竰盓堉堚冀嘞溡癸兊僴哊傠業級摬葻胼澱欄蕋眀儋句袆湨劜佡课紟旦艻汿藧蠏侘蛧刀綛穁萪塤執巉歼稅巋悹稙泶绾绊听蜰嘏綊溘厑爘懯淎亶禔嵓矗猊約衲箹抆焌澈槳巒臦罝均湘悗莊沄堇媩懹燜昉签繨厧琉兰仂刭蜦咀訖刬盂蘘昌艒箺讹屠稳瀉職糧櫴你斝斨筷筙訄一㴆", "custom": "碕炬漽坎夋猛堪籖肒諄荖聒沵焟嗦窖叺罫葳循眨蝅瑊桛儥竴罆聒悒櫜荟悁硟槦慞慽蕳聪菶衮牤盥垥徎犥挤朥坁穥槧螕豩牛牧蟆坞林玖圹璊涖璦砩汅榣猪舺恱徺屣葾胵桿繢夳姉夒譜竔粵截盚萶笅儀一㴂"}</script>
-        <div class="decoder" data-decoder>
-          <div class="decoder-bar">
-            <span class="dots-live" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="decoder-title">Paste and go · this is what it unpacks to</span>
+            <div class="tanshu-samples">
+              <button type="button" class="sample-btn" data-sample="music" aria-pressed="true">
+                <span>01 · Streaming Music Source</span><small>Base16384</small>
+              </button>
+              <button type="button" class="sample-btn" data-sample="radio" aria-pressed="false">
+                <span>02 · Categorized Radio</span><small>Radio</small>
+              </button>
+              <button type="button" class="sample-btn" data-sample="custom" aria-pressed="false">
+                <span>03 · Podcast RSS Feed</span><small>Podcast</small>
+              </button>
+            </div>
+
+            <div class="tanshu-note">Decoded locally in your browser · <a href="https://github.com/Yonsm/Muziko/blob/main/docs/SOURCE.md">Read Spec ↗</a></div>
           </div>
-          <div class="decoder-body">
-            <div class="tanshu-input" data-tanshu-input aria-label="Tianshu payload">Loading…</div>
-            <pre class="tanshu-output" data-tanshu-output aria-live="polite"></pre>
-          </div>
-          <div class="decoder-foot">
-            <span data-tanshu-size>—</span>
-            <button type="button" class="copy-btn" data-tanshu-copy>Copy this config</button>
+
+          <div class="decoder" data-decoder>
+            <div class="decoder-bar">
+              <span class="decoder-led">BASE16384 · LOCAL DECODER</span>
+              <span>LIVE</span>
+            </div>
+            <textarea class="decoder-input" data-tanshu-input aria-label="Base16384 source input" spellcheck="false"></textarea>
+            <pre class="decoder-output" data-tanshu-output aria-live="polite"></pre>
+            <div class="decoder-foot">
+              <span data-tanshu-size>—</span>
+              <div class="decoder-foot-btns">
+                <button type="button" class="code-copy-btn" data-copy-tanshu>Copy String</button>
+                <button type="button" class="code-copy-btn" data-copy-json>Copy JSON</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ============ Platforms ============ -->
-  <section class="section" id="platforms">
-    <div class="wrap">
-      <div class="section-head">
-        <div>
-          <div class="kicker">Where It Runs</div>
-          <h2>Any screen,<br><em>same place</em></h2>
-        </div>
-        <p class="section-intro">The web version needs nothing but a browser. Mac and Android have native apps. Progress on the remaining platforms is marked below.</p>
-      </div>
-
-      <div class="plat">
-        <div class="plat-body">
-          <span class="badge badge-ok">Ready to use</span>
-          <h3>Web</h3>
-          <p>Once the service is running, open a browser and listen — on a phone too. Add it to your home screen and it launches like an app, no address bar needed.</p>
-          <div class="plat-stack"><span>Desktop and mobile browsers</span><span>Installable</span><span>Five themes</span><span>Chinese and English</span></div>
-        </div>
-        <div class="plat-media">
-          <img src="../assets/shots/web-porcelain.webp" alt="Web library main screen" width="1400" height="875" loading="lazy">
-        </div>
-      </div>
-
-      <div class="plat plat--flip">
-        <div class="plat-body">
-          <span class="badge badge-ok">Shipped</span>
-          <h3>Mac</h3>
-          <p>Everything in one window: charts, library, playback and lyrics, without opening a browser. Music keeps playing when the window closes, and you can drive it from the keyboard or menu bar.</p>
-          <div class="plat-stack"><span>macOS 14+</span><span>Plays after closing</span><span>Menu shortcuts</span></div>
-        </div>
-        <div class="plat-media">
-          <img src="../assets/shots/mac-now.webp" alt="Mac now playing with lyrics" width="1400" height="940" loading="lazy">
-        </div>
-      </div>
-
-      <div class="plat">
-        <div class="plat-body">
-          <span class="badge badge-ok">Shipped</span>
-          <h3>Android phone, tablet and TV</h3>
-          <p>One column on a phone, two on anything wide like a tablet or a TV. On Android TV the remote works directly. Sources and favorites are the same set as on your computer.</p>
-          <div class="plat-stack"><span>Android 5.0+</span><span>TV remote</span><span>Notification controls</span></div>
-        </div>
-        <div class="plat-media plat-media--phone">
-          <img src="../assets/shots/android-library.webp" alt="Android library" width="820" height="1822" loading="lazy">
-          <img src="../assets/shots/android-now.webp" alt="Android now playing" width="820" height="1822" loading="lazy">
-        </div>
-      </div>
-
-      <div class="plat plat--flip">
-        <div class="plat-body">
-          <span class="badge badge-beta">In review</span>
-          <h3>iPhone and iPad</h3>
-          <p>The Mac interface carried over to mobile, with background playback and import from Files. It works end to end but is still being finished, so it is not in the public release yet.</p>
-          <div class="plat-stack"><span>iOS 16+</span><span>Background audio</span><span>Import from Files</span><span>Dark mode</span></div>
-        </div>
-        <div class="plat-media plat-media--phone">
-          <img src="../assets/shots/ios-library.webp" alt="iPhone library" width="820" height="1783" loading="lazy">
-          <img src="../assets/shots/ios-dark.webp" alt="iPhone in dark mode" width="820" height="1783" loading="lazy">
-        </div>
-      </div>
-
-      <div class="plat-draft">
-        <div class="draft-card">
-          <span class="badge badge-beta">Draft</span>
-          <h3>Linux desktop</h3>
-          <p>It runs, but the interface and packaging are still being polished. No installable package yet.</p>
-        </div>
-        <div class="draft-card">
-          <span class="badge badge-beta">Draft</span>
-          <h3>Windows desktop</h3>
-          <p>Same story: still a draft, no official download.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ============ Get started ============ -->
-  <section class="section section-alt" id="start">
+  <section class="section" id="start" style="padding-bottom:32px">
     <div class="wrap">
       <div class="section-head">
         <div>
-          <div class="kicker">Get Started</div>
-          <h2>Three steps<br>to <em>sound</em></h2>
+          <div class="kicker">Every Screen</div>
+          <h2>Install anywhere, self-host anytime</h2>
         </div>
-        <p class="section-intro">No database, nothing else to install. Download it, point it at a folder, open a browser.</p>
+        <p class="section-intro">Native apps work out of the box; run a single binary on your NAS or router to link home.</p>
       </div>
 
-      <ol class="steps">
-        <li>
-          <span>01</span>
-          <h3>Download and run</h3>
-          <p>Grab the single file for your system from <a href="https://github.com/Yonsm/Muziko/releases/latest">the download page</a>, open it, and pick your music folder when asked.</p>
-        </li>
-        <li>
-          <span>02</span>
-          <h3>Point it at your music</h3>
-          <p>Tell it where your music lives and it indexes in the background. Add songs later and rescan.</p>
-        </li>
-        <li>
-          <span>03</span>
-          <h3>Open and listen</h3>
-          <p>It prints an address — open it in a browser and you are listening. For a phone, join the same Wi-Fi and open that address, or install the app.</p>
-        </li>
-      </ol>
+      <div class="spec-strip">
+        <div class="spec-cell">
+          <span class="status-dot">Ready</span>
+          <h3>Apple Ecosystem</h3>
+          <p>macOS · iOS · iPhone Duo · iPadOS · <s>tvOS</s>, native SwiftUI.</p>
+        </div>
+        <div class="spec-cell">
+          <span class="status-dot">Ready</span>
+          <h3>Android &amp; TV</h3>
+          <p>Pure Kotlin player + headless <code>app-daemon</code>.</p>
+        </div>
+        <div class="spec-cell">
+          <span class="status-dot">Ready</span>
+          <h3>Server &amp; Web PWA</h3>
+          <p>Single Go binary for NAS, OpenWrt, and R1.</p>
+        </div>
+        <div class="spec-cell">
+          <span class="status-dot status-dot--draft">Polishing</span>
+          <h3>Linux &amp; Windows</h3>
+          <p>Native GTK4 &amp; Win32 desktop sharing one core.</p>
+        </div>
+      </div>
 
-      <div class="cmd-panel" data-cmd-panel>
+      <div class="cmd-workbench" data-cmd-panel>
         <div class="cmd-bar">
-          <div class="cmd-tabs" role="tablist" aria-label="Command examples">
-            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="quick" aria-selected="true">Run it</button>
-            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="auth" aria-selected="false">For the family</button>
-            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="deploy" aria-selected="false">On a router / NAS</button>
-            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="remote" aria-selected="false">Phone to desktop</button>
+          <div class="cmd-tabs" role="tablist" aria-label="Quick start tabs">
+            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="app" aria-selected="true">Native App</button>
+            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="server" aria-selected="false">CLI Server</button>
+            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="deploy" aria-selected="false">Router / NAS</button>
+            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="devices" aria-selected="false">R1 / Android Daemon</button>
           </div>
-          <button type="button" class="copy-btn" data-cmd-copy>Copy</button>
+          <button type="button" class="code-copy-btn" data-cmd-copy>Copy</button>
         </div>
-        <pre class="cmd-code"><code data-cmd-code></code></pre>
-      </div>
-
-      <div class="keys">
-        <table>
-          <caption>Keyboard shortcuts in the web app</caption>
-          <thead>
-            <tr><th scope="col">Action</th><th scope="col">Key</th><th scope="col">Notes</th></tr>
-          </thead>
-          <tbody>
-            <tr><th scope="row">Play / pause</th><td data-label="Key"><kbd>Space</kbd></td><td data-label="Notes">Whenever the cursor is not in a text field</td></tr>
-            <tr><th scope="row">Seek back / forward</th><td data-label="Key"><kbd>←</kbd> / <kbd>→</kbd></td><td data-label="Notes">Fine seeking, handy for long podcasts</td></tr>
-            <tr><th scope="row">Volume / mute</th><td data-label="Key"><kbd>↑</kbd> / <kbd>↓</kbd> · <kbd>M</kbd></td><td data-label="Notes">Arrows adjust volume, M mutes</td></tr>
-            <tr><th scope="row">Previous / next</th><td data-label="Key"><kbd>P</kbd> / <kbd>N</kbd></td><td data-label="Notes">Skip within the current list</td></tr>
-            <tr><th scope="row">Lyrics / queue</th><td data-label="Key"><kbd>L</kbd> / <kbd>Q</kbd></td><td data-label="Notes">Read lyrics, or see what plays next</td></tr>
-            <tr><th scope="row">Search / close</th><td data-label="Key"><kbd>/</kbd> · <kbd>Esc</kbd></td><td data-label="Notes">Jump to search; Esc closes the current overlay</td></tr>
-          </tbody>
-        </table>
+        <pre class="cmd-pre"><code data-cmd-code></code></pre>
       </div>
     </div>
   </section>
 
-  <section class="section section-tight">
+  <section class="closing">
     <div class="wrap">
-      <div class="callout">
-        <div>
-          <h2>Put your music back in your hands</h2>
-          <p>Free, open source, no ads, and the data stays on your own machine.</p>
-        </div>
-        <div class="callout-actions">
-          <a class="btn btn-primary" href="https://github.com/Yonsm/Muziko/releases/latest">Download ↗</a>
-          <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko#readme">Read the docs ↗</a>
-        </div>
+      <h2>Open-source. Ready to play.</h2>
+      <p>MIT-licensed, native across platforms, and self-hostable.</p>
+      <div class="closing-actions">
+        <a class="btn btn-primary" href="https://github.com/Yonsm/Muziko/releases/latest"><span class="play-tri" aria-hidden="true">▶</span> Download Muziko</a>
+        <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko#readme">Read Docs ↗</a>
       </div>
-      <p class="note">Disclaimer: Muziko is an open-source music player and library manager. It does not provide, host or distribute any audio or video content; online URLs are resolved by each platform at runtime and built-in lists are optional entries for public streams and RSS. Accounts and memberships are supplied by the user; nothing here bypasses paywalls. Always set an access token or isolate the service behind a firewall when exposing it publicly. See <a href="https://github.com/Yonsm/Muziko/blob/main/DISCLAIMER.md">Disclaimer</a> and <a href="https://github.com/Yonsm/Muziko/blob/main/docs/SECURITY.md">Security</a>.</p>
+      <p class="disclaimer">
+        Muziko does not host or distribute audio/video content; any platform memberships are provided by the user with no paywall bypasses. See <a href="https://github.com/Yonsm/Muziko/blob/main/DISCLAIMER.md">Disclaimer</a> and <a href="https://github.com/Yonsm/Muziko/blob/main/docs/SECURITY.md">Security</a>.
+      </p>
     </div>
   </section>
 </main>
 
 <footer class="footer">
   <div class="wrap footer-inner">
-    <span>© Muziko · MIT License</span>
+    <span>© 2026 Muziko · MIT License</span>
     <div class="footer-links">
       <a href="https://github.com/Yonsm/Muziko">GitHub ↗</a>
-      <a href="https://github.com/Yonsm/Muziko/blob/main/docs/SOURCE.md">Source config ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/docs/ARCHITECT.md">Architecture ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/docs/SOURCE.md">Sources ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/docs/DESIGN.md">Design ↗</a>
       <a href="https://github.com/Yonsm/Muziko/blob/main/CHANGELOG.md">Changelog ↗</a>
-      <a href="https://github.com/Yonsm/Muziko/discussions">Discussions ↗</a>
     </div>
-    <span>Crafted by <a href="https://yonsm.github.io">Yonsm</a> · 2026</span>
+    <span>Crafted by <a href="https://github.com/Yonsm">Yonsm</a></span>
   </div>
 </footer>
+
+<div class="lightbox" data-lightbox role="dialog" aria-modal="true" aria-label="Screenshot viewer">
+  <button type="button" class="lightbox-close" data-lb-close aria-label="Close">×</button>
+  <button type="button" class="lightbox-nav lightbox-prev" data-lb-prev aria-label="Previous">‹</button>
+  <button type="button" class="lightbox-nav lightbox-next" data-lb-next aria-label="Next">›</button>
+  <div class="lightbox-inner">
+    <img data-lb-img src="" alt="">
+    <div class="lightbox-cap" data-lb-cap></div>
+  </div>
+</div>
+
+<div class="mini-dock is-hidden" data-mini-dock role="region" aria-label="Quick download player bar">
+  <div class="mini-dock-left">
+    <div class="mini-dock-disc" data-mini-disc aria-hidden="true"></div>
+    <div class="mini-dock-meta">
+      <div class="mini-dock-title" data-mini-title>As You Wish</div>
+      <div class="mini-dock-sub" data-mini-sub>Faye Wong · Lossless</div>
+    </div>
+  </div>
+  <div class="mini-dock-actions">
+    <a class="mini-dock-play" href="https://github.com/Yonsm/Muziko/releases/latest" aria-label="Press play to download Muziko">
+      <span class="mini-dock-play-icon" aria-hidden="true">▶</span>
+      <span>Listen in App</span>
+    </a>
+    <button type="button" class="mini-dock-close" data-mini-close aria-label="Hide player bar">×</button>
+  </div>
+  <div class="mini-dock-bar" aria-hidden="true"><i></i></div>
+</div>
 </body>
 </html>

@@ -1,445 +1,626 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="porcelain">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Muziko 众乐乐：把本地音乐、播客与网络电台收进一个页面，在浏览器、Mac 与 Android 上随时接着听。自托管，数据归自己。">
-<meta name="theme-color" content="#f7f4ef" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0a090c" media="(prefers-color-scheme: dark)">
-<title>Muziko · 众乐乐 — 世界大同 音律相融</title>
+<meta name="description" content="Muziko 众乐乐：全平台原生音乐播放器。支持动态音源、跨平台歌单推送、局域网扫码迁移、本地无损曲库、播客离线与全球电台，MIT 开源。">
+<meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#070709" media="(prefers-color-scheme: dark)">
+<title>Muziko · 众乐乐 — 世界大同，音律相融</title>
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
 <link rel="icon" type="image/png" href="assets/logo.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Muziko · 众乐乐">
-<meta property="og:url" content="https://yonsm.github.io/Muziko/">
-<meta property="og:title" content="Muziko · 众乐乐 — 世界大同 音律相融">
-<meta property="og:description" content="把本地音乐、播客与网络电台收进一个页面，在浏览器、Mac、iPhone、iPad 与 Android 上随时接着听。">
-<meta property="og:image" content="https://yonsm.github.io/Muziko/assets/og.jpg">
+<meta property="og:url" content="https://muziko.me/">
+<meta property="og:title" content="Muziko · 众乐乐 — 世界大同，音律相融">
+<meta property="og:description" content="全平台原生音乐播放器：动态音源、跨平台歌单推送、本地无损曲库、播客离线与全球电台，MIT 开源。">
+<meta property="og:image" content="https://muziko.me/assets/og.jpg">
 <meta property="og:locale" content="zh_CN">
 <meta property="og:locale:alternate" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://yonsm.github.io/Muziko/assets/og.jpg">
-<link rel="canonical" href="https://yonsm.github.io/Muziko/">
-<link rel="alternate" hreflang="zh-CN" href="https://yonsm.github.io/Muziko/">
-<link rel="alternate" hreflang="en" href="https://yonsm.github.io/Muziko/en/">
-<link rel="alternate" hreflang="x-default" href="https://yonsm.github.io/Muziko/">
-<link rel="preload" as="image" href="assets/shots/web-porcelain.webp">
-<link rel="stylesheet" href="style.css">
-<script src="script.js" defer></script>
+<meta name="twitter:image" content="https://muziko.me/assets/og.jpg">
+<link rel="canonical" href="https://muziko.me/">
+<link rel="alternate" hreflang="zh-CN" href="https://muziko.me/">
+<link rel="alternate" hreflang="en" href="https://muziko.me/en/">
+<link rel="alternate" hreflang="x-default" href="https://muziko.me/">
+<link rel="preload" as="image" href="assets/shots/web-now.webp">
+<link rel="stylesheet" href="style.css?v=20261212g">
+<script src="script.js?v=20261212g" defer></script>
 </head>
 <body>
-<header class="site-header">
-  <div class="wrap top">
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
     <a class="brand" href="./">
-      <img src="assets/logo.png" alt="" width="34" height="34">
-      <span class="brand-text">
-        <span class="brand-name">Muziko</span>
-        <span class="brand-sub">众乐乐</span>
-      </span>
+      <span class="brand-mark"><img src="assets/icon.svg" alt="" width="20" height="20"></span>
+      <span class="brand-name">Muziko</span>
+      <span class="brand-sub">众乐乐</span>
     </a>
-    <nav class="nav" aria-label="主导航">
-      <a href="#features">功能</a>
-      <a href="#screens">界面</a>
+
+    <nav class="nav" data-nav aria-label="主导航">
+      <a href="#native">原生</a>
+      <a href="#workflow">亮点</a>
+      <a href="#themes">五境</a>
+      <a href="#screens">实机</a>
       <a href="#tanshu">天书</a>
-      <a href="#platforms">平台</a>
-      <a href="#start">上手</a>
-      <a class="language" href="en/" lang="en">English</a>
-      <button type="button" class="theme-toggle" data-theme-toggle aria-label="切换明暗主题"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg></button>
-      <a class="nav-cta" href="https://github.com/Yonsm/Muziko/releases/latest">下载 ↗</a>
+      <a href="#start">下载</a>
     </nav>
+
+    <div class="topbar-actions">
+      <div class="theme-bar" role="group" aria-label="切换五套主题">
+        <button type="button" class="t-dot t-dot--porcelain" data-site-theme="porcelain" aria-label="瓷白" title="瓷白 Porcelain" aria-pressed="true"></button>
+        <button type="button" class="t-dot t-dot--mint" data-site-theme="mint" aria-label="翠微" title="翠微 Mint" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--paper" data-site-theme="paper" aria-label="素笺" title="素笺 Paper" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--obsidian" data-site-theme="obsidian" aria-label="暗夜" title="暗夜 Obsidian" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--forest" data-site-theme="forest" aria-label="森夜" title="森夜 Forest" aria-pressed="false"></button>
+      </div>
+      <a class="lang-link" href="en/" lang="en">EN</a>
+      <a class="btn btn-primary btn-sm" href="https://github.com/Yonsm/Muziko/releases/latest">下载</a>
+      <button type="button" class="nav-toggle" data-nav-toggle aria-label="展开导航" aria-expanded="false">☰</button>
+    </div>
   </div>
 </header>
 
 <main>
-  <!-- ============ Hero ============ -->
   <section class="hero">
+    <div class="hero-aura" aria-hidden="true"></div>
     <div class="wrap">
-      <div class="hero-grid">
-        <div>
-          <div class="kicker">Self-Hosted Music Hub</div>
-          <h1>世界大同<br><em>音律相融</em></h1>
-          <p class="hero-motto">独乐乐，不如众乐(yuè)乐(lè)</p>
-          <p class="hero-lead">自己的音乐、订阅的播客、常听的电台，都在同一个页面里。换一台设备不用重新找歌，收藏和历史也跟着走。</p>
-          <div class="hero-actions">
-            <a class="btn btn-primary" href="https://github.com/Yonsm/Muziko/releases/latest">下载 Muziko ↗</a>
-            <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko">查看源码 ↗</a>
-          </div>
+      <div class="hero-head">
+        <div class="hero-motto">
+          <span class="hero-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>独乐乐 · 不如众乐(yuè)乐(lè)</span>
         </div>
-
-        <div class="stage">
-          <div class="stage-badge">真实界面 · 非渲染图</div>
-          <div class="stage-desktop">
-            <img src="assets/shots/web-porcelain.webp" alt="Muziko 网页版曲库界面：双列歌曲、搜索与底部播放条" width="1400" height="875" fetchpriority="high">
-          </div>
-          <div class="stage-phone stage-phone--ios">
-            <img src="assets/shots/ios-library.webp" alt="Muziko iPhone 版曲库界面" width="820" height="1783" fetchpriority="low">
-          </div>
-          <div class="stage-phone stage-phone--android">
-            <img src="assets/shots/android-now.webp" alt="Muziko Android 版正在播放界面" width="820" height="1822" fetchpriority="low">
-          </div>
+        <h1>世界大同，<em>音律相融</em></h1>
+        <p class="hero-lead">聚合主流音源与本地无损曲库，全平台原生听歌。</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/Yonsm/Muziko/releases/latest"><span class="play-tri" aria-hidden="true">▶</span> 立即开听 · 下载</a>
+          <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko">GitHub 开源 ↗</a>
         </div>
+        <p class="hero-platforms">macOS · iOS / iPhone Duo / iPadOS · <s>tvOS</s> · Android / TV · Web PWA · NAS / OpenWrt / 斐讯 R1</p>
       </div>
 
-      <div class="metrics">
-        <div class="metric"><b>8</b><span>种常见音频格式，含无损</span></div>
-        <div class="metric"><b>5</b><span>套主题，另可跟随系统</span></div>
-        <div class="metric"><b>247</b><span>个内置电台频道</span></div>
-        <div class="metric"><b>27</b><span>个精选播客频道</span></div>
+      <div class="cinema-stage">
+        <div class="cinema-halo" data-stage-halo aria-hidden="true"></div>
+        <div class="cinema-frame">
+          <div class="cinema-screen">
+            <img data-stage-img src="assets/shots/web-now.webp" alt="Muziko 正在播放与同步歌词" width="2400" height="1500" fetchpriority="high">
+          </div>
+        </div>
+
+        <div class="stage-bar" role="tablist" aria-label="切换主舞台预览">
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="true"
+            data-src="assets/shots/web-now.webp" data-alt="Muziko 正在播放与同步歌词" data-halo="rgba(232,29,53,0.26)">正在播放</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="assets/shots/web-playlists.webp" data-alt="Muziko 平台在线歌单与双层叠卡封面" data-halo="rgba(232,29,53,0.20)">平台歌单</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="assets/shots/web-push.webp" data-alt="Muziko 跨平台一键推至网易、腾讯、酷狗、哔哩" data-halo="rgba(20,168,95,0.24)">推至平台</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="assets/shots/web-sources.webp" data-alt="Muziko 动态音源可视化开关与在线编辑" data-halo="rgba(20,168,95,0.24)">音源编辑</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="assets/shots/web-transfer.webp" data-alt="Muziko 局域网双向扫码与天书迁移" data-halo="rgba(64,120,232,0.22)">扫码迁移</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="assets/shots/mac-library.webp" data-alt="Muziko macOS 原生客户端" data-halo="rgba(232,29,53,0.18)">macOS</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="assets/shots/web-porcelain.webp" data-alt="Muziko 瓷白主题" data-halo="rgba(232,29,53,0.20)">瓷白</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="assets/shots/web-mint.webp" data-alt="Muziko 翠微主题" data-halo="rgba(20,168,95,0.26)">翠微</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="assets/shots/web-paper.webp" data-alt="Muziko 素笺主题" data-halo="rgba(156,71,22,0.24)">素笺</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="assets/shots/web-obsidian.webp" data-alt="Muziko 暗夜主题" data-halo="rgba(250,45,72,0.30)">暗夜</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="assets/shots/web-forest.webp" data-alt="Muziko 森夜主题" data-halo="rgba(29,185,84,0.30)">森夜</button>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- ============ 功能 ============ -->
-  <section class="section" id="features">
+  <section class="velvet-band" id="native">
+    <div class="wrap">
+      <div class="velvet-grid">
+        <div class="velvet-copy">
+          <div class="kicker">Pure Native</div>
+          <h2><span>不妥协，不将就</span><span>全平台原生的呼吸感</span></h2>
+          <p>SwiftUI 与纯 Kotlin 原生编写，已适配 iPhone Duo 折叠形态侧栏导航与悬浮播控。</p>
+          <div class="velvet-specs">
+            <div class="velvet-spec"><b>SwiftUI</b><span>Liquid Glass 适配</span></div>
+            <div class="velvet-spec"><b>iPhone Duo</b><span>折叠侧栏原生适配</span></div>
+            <div class="velvet-spec"><b>纯 Kotlin</b><span>手机与 TV 遥控</span></div>
+          </div>
+        </div>
+
+        <div class="phone-fan">
+          <div class="fan-phone fan-phone--left">
+            <div class="fan-phone-screen">
+              <img src="assets/shots/ios-dark.webp" alt="iOS 暗夜模式曲库" width="1170" height="2543" loading="lazy">
+            </div>
+          </div>
+          <div class="fan-phone fan-phone--center">
+            <div class="fan-phone-screen">
+              <img src="assets/shots/ios-now.webp" alt="iOS 正在播放界面" width="1170" height="2543" loading="lazy">
+            </div>
+          </div>
+          <div class="fan-phone fan-phone--right fan-phone--duo">
+            <div class="fan-phone-screen">
+              <img src="assets/shots/ios-duo.webp" alt="iPhone Duo 原生侧栏导航与悬浮播控适配" width="1398" height="2034" loading="lazy">
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <div class="editorial-strip">
+        <div class="ed-col">
+          <span class="ed-num">01</span>
+          <h3>音源可视化编辑</h3>
+          <p>按平台与能力逐项开关，随时切到 JSON 在线编辑或导出脱敏天书，覆写合并保持原有顺序。</p>
+        </div>
+        <div class="ed-col">
+          <span class="ed-num">02</span>
+          <h3>三类分离 · 扫码迁移</h3>
+          <p>歌单、会员凭据与音源分开管理，支持 288px 局域网双向扫码、用完即失效口令与 <code>muziko://</code> 链接导入。</p>
+        </div>
+        <div class="ed-col">
+          <span class="ed-num">03</span>
+          <h3>平台歌单 · 跨端推送</h3>
+          <p>聚合主流平台热榜与个人云歌单，支持粘贴链接直接解析，也能批量推送到网易、腾讯、酷狗、哔哩。</p>
+        </div>
+        <div class="ed-col">
+          <span class="ed-num">04</span>
+          <h3>播客离线 · 拼音排序</h3>
+          <p>播客支持单集与整频道离线下载（硬链复用），曲库支持中英文拼音自然排序，内置 247+ 全球电台。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="workflow" style="padding-top:16px">
     <div class="wrap">
       <div class="section-head">
         <div>
-          <div class="kicker">What You Can Do</div>
-          <h2>听音乐这件事，<br>一个页面<em>就够了</em></h2>
+          <div class="kicker">Muziko 0.8.0 · Core Workflows</div>
+          <h2>音源编辑、扫码迁移与平台歌单</h2>
         </div>
-        <p class="section-intro">不必在几个 App 之间来回切换：自己的曲库、追的播客、常听的电台都在同一处，收藏和历史也只有一份。</p>
+        <p class="section-intro">桌面与移动实机对比，点击画面查看大图。</p>
       </div>
 
-      <div class="features">
-        <article class="feature">
-          <div class="feature-top"><span class="number">01 / 本地曲库</span><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span></div>
-          <h3>自己的音乐，原样好听</h3>
-          <p>把音乐文件夹指给它就行，MP3、FLAC 等常见格式都能读。封面、标签和歌词会自动认出来，文件名乱也不影响。</p>
-        </article>
-        <article class="feature">
-          <div class="feature-top"><span class="number">02 / 在线音源</span><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 21 12l-9 9-9-9z"/><path d="M12 8.5 15.5 12 12 15.5 8.5 12z"/></svg></span></div>
-          <h3>想要更多，就接一个进来</h3>
-          <p>在线音乐按需接入。别人发来一段天书或一个链接，粘进去提交，新的音源就出现在页签里，不用重装也不用重启。</p>
-        </article>
-        <article class="feature">
-          <div class="feature-top"><span class="number">03 / 播客</span><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.2"/></svg></span></div>
-          <h3>播客听得完，也接得上</h3>
-          <p>内置精选频道，也能把喜欢的节目地址粘进来订阅。长节目会记住听到哪儿，下次接着放，还能只看没听过的。</p>
-        </article>
-        <article class="feature">
-          <div class="feature-top"><span class="number">04 / 网络电台</span><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13"/></svg></span></div>
-          <h3>电台打开就有声音</h3>
-          <p>两百多个频道按类型和地区分好类，点开就播。不知道听什么时，正好当个背景声。</p>
-        </article>
-        <article class="feature">
-          <div class="feature-top"><span class="number">05 / 一份数据</span><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg></span></div>
-          <h3>换个设备，接着听</h3>
-          <p>收藏、歌单、最近播放和播放进度会自动同步。手机上听到一半，回到电脑前从那一句继续。</p>
-        </article>
-        <article class="feature">
-          <div class="feature-top"><span class="number">06 / 自己的地方</span><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 14 10l6.5 2-6.5 2-2 6.5-2-6.5L3.5 12 10 10z"/></svg></span></div>
-          <h3>放在自己家，没有广告</h3>
-          <p>装在自己家里的一台设备上，只有你和家人能进。每个人可以有单独账号，收藏互不打扰。</p>
-        </article>
+      <div class="workflow-grid">
+        <div class="wf-chapters" role="tablist" aria-label="0.8.0 核心工作流切换">
+          <button type="button" class="wf-item" role="tab" data-wf-tab aria-selected="true"
+            data-desktop="assets/shots/web-sources.webp"
+            data-desktop-alt="Web PWA 动态音源可视化管理与编辑界面"
+            data-phone="assets/shots/ios-sources.webp"
+            data-phone-alt="iOS 原生动态音源管理与分级开关"
+            data-cap-title="动态音源可视化管理 · Web + iOS"
+            data-cap-sub="分级开关 · JSON 直编 · 脱敏天书">
+            <div class="wf-head">
+              <span class="wf-idx">01</span>
+              <h3 class="wf-title">动态音源开关与在线直编</h3>
+            </div>
+            <p class="wf-desc">按平台与能力（榜单、会员登录、云歌单、推送）逐项开关，随时切到 JSON 在线编辑或导出脱敏天书，合并覆写保留自定义顺序。</p>
+            <div class="wf-meta">分级热开关 · RAW JSON 直编 · 内置 B 站 WBI 签名</div>
+          </button>
+
+          <button type="button" class="wf-item" role="tab" data-wf-tab aria-selected="false"
+            data-desktop="assets/shots/web-transfer.webp"
+            data-desktop-alt="Web PWA 三类解耦迁移与 288px 局域网双向扫码弹窗"
+            data-phone="assets/shots/ios-transfer.webp"
+            data-phone-alt="iOS 原生三类数据迁移与局域网双向扫码"
+            data-cap-title="统一三类数据迁移 · Web + iOS"
+            data-cap-sub="muziko.json · muziko.vip · muziko.src">
+            <div class="wf-head">
+              <span class="wf-idx">02</span>
+              <h3 class="wf-title">三类解耦与局域网双向扫码</h3>
+            </div>
+            <p class="wf-desc">歌单（<code>muziko.json</code>）、会员凭据（<code>muziko.vip</code>）与音源（<code>muziko.src</code>）独立迁移。支持 288px 局域网双向扫码、一次性口令及 <code>muziko://</code> 导入。</p>
+            <div class="wf-meta">双向推送/拉取 · 一次性口令 · 实时回执</div>
+          </button>
+
+          <button type="button" class="wf-item" role="tab" data-wf-tab aria-selected="false"
+            data-desktop="assets/shots/web-push.webp"
+            data-desktop-alt="Web PWA 平台歌单跨平台推至网易、腾讯、酷狗、哔哩"
+            data-phone="assets/shots/ios-playlists.webp"
+            data-phone-alt="iOS 原生平台歌单与双层叠卡封面"
+            data-cap-title="平台歌单与跨平台推送 · Web + iOS"
+            data-cap-sub="推至网易/腾讯/酷狗/哔哩 · 防风控熔断">
+            <div class="wf-head">
+              <span class="wf-idx">03</span>
+              <h3 class="wf-title">平台歌单聚合与跨平台批量推送</h3>
+            </div>
+            <p class="wf-desc">聚合主流平台热榜与个人云歌单，支持链接直解与双层叠卡封面。可将自建歌单或本地目录批量推至网易、腾讯、酷狗、哔哩，内置节流限速与异常熔断。</p>
+            <div class="wf-meta">多步去重合并 · 匹配缓存 · 实时推送进度</div>
+          </button>
+        </div>
+
+        <div class="wf-stage">
+          <div class="wf-desktop" data-wf-desktop>
+            <div class="wf-desktop-screen">
+              <img data-wf-desktop-img src="assets/shots/web-sources.webp" alt="Web PWA 动态音源可视化管理与编辑界面" width="2400" height="1500" loading="lazy">
+            </div>
+          </div>
+          <div class="wf-phone" data-wf-phone>
+            <div class="wf-phone-screen">
+              <img data-wf-phone-img src="assets/shots/ios-sources.webp" alt="iOS 原生动态音源管理与分级开关" width="1206" height="2622" loading="lazy">
+            </div>
+          </div>
+          <div class="wf-caption">
+            <b data-wf-cap-title>动态音源可视化管理 · Web + iOS</b>
+            <span data-wf-cap-sub>分级开关 · JSON 直编 · 脱敏天书</span>
+          </div>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- ============ Screens ============ -->
-  <section class="section section-dark" id="screens">
+  <section class="section section-alt" id="themes">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <div class="kicker">Five Themes</div>
+          <h2>五境主题</h2>
+        </div>
+        <p class="section-intro">点选色板切换整站主题，点击歌词跳转对应行。</p>
+      </div>
+
+      <div class="theme-dial" role="group" aria-label="切换五套主题">
+        <button type="button" class="theme-chip" data-preview-btn="porcelain" aria-pressed="true">
+          <span class="theme-swatch t-dot--porcelain"></span>
+          <span>瓷白</span><small>Porcelain</small>
+        </button>
+        <button type="button" class="theme-chip" data-preview-btn="mint" aria-pressed="false">
+          <span class="theme-swatch t-dot--mint"></span>
+          <span>翠微</span><small>Mint</small>
+        </button>
+        <button type="button" class="theme-chip" data-preview-btn="paper" aria-pressed="false">
+          <span class="theme-swatch t-dot--paper"></span>
+          <span>素笺</span><small>Paper</small>
+        </button>
+        <button type="button" class="theme-chip" data-preview-btn="obsidian" aria-pressed="false">
+          <span class="theme-swatch t-dot--obsidian"></span>
+          <span>暗夜</span><small>Obsidian</small>
+        </button>
+        <button type="button" class="theme-chip" data-preview-btn="forest" aria-pressed="false">
+          <span class="theme-swatch t-dot--forest"></span>
+          <span>森夜</span><small>Forest</small>
+        </button>
+      </div>
+
+      <div class="vinyl-deck" data-live-app data-preview-theme="porcelain">
+        <div class="deck-left">
+          <div class="deck-turntable">
+            <div class="record-unit" data-record-unit>
+              <div class="record-disc" aria-hidden="true"></div>
+              <div class="record-sleeve">
+                <span class="record-sleeve-tag" data-sleeve-tag>FLAC 24-BIT</span>
+                <span class="record-sleeve-glyph" data-sleeve-glyph>愿</span>
+              </div>
+            </div>
+
+            <div class="deck-info">
+              <div class="deck-song" data-dock-title>如愿</div>
+              <div class="deck-artist" data-dock-sub>王菲 · 无损音质</div>
+              <div class="deck-progress" aria-hidden="true"><i></i></div>
+              <div class="deck-controls">
+                <button type="button" class="deck-play" data-live-play aria-label="播放或暂停">❚❚</button>
+                <button type="button" class="deck-fav" data-live-fav aria-pressed="false" aria-label="收藏">♡</button>
+                <a class="deck-dl" href="https://github.com/Yonsm/Muziko/releases/latest">▶ 下载听全曲</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="deck-tracks">
+            <div class="track-row is-active">
+              <div class="track-row-l">
+                <span class="track-idx">01</span>
+                <div>
+                  <div class="track-t">如愿</div>
+                  <div class="track-s">王菲 · 无损音质</div>
+                </div>
+              </div>
+              <span class="track-time">04:25</span>
+            </div>
+            <div class="track-row">
+              <div class="track-row-l">
+                <span class="track-idx">02</span>
+                <div>
+                  <div class="track-t">秋日逃离 · Lo-fi</div>
+                  <div class="track-s">跨平台歌单</div>
+                </div>
+              </div>
+              <span class="track-time">03:42</span>
+            </div>
+            <div class="track-row">
+              <div class="track-row-l">
+                <span class="track-idx">03</span>
+                <div>
+                  <div class="track-t">爱错</div>
+                  <div class="track-s">王力宏 · 跨源兜底</div>
+                </div>
+              </div>
+              <span class="track-time">03:58</span>
+            </div>
+            <div class="track-row">
+              <div class="track-row-l">
+                <span class="track-idx">04</span>
+                <div>
+                  <div class="track-t">故事FM · 断点续播</div>
+                  <div class="track-s">播客整频道离线</div>
+                </div>
+              </div>
+              <span class="track-time">43:12</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="deck-lyrics" data-lyrics aria-label="景深歌词交互预览"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="screens">
     <div class="wrap">
       <div class="section-head">
         <div>
           <div class="kicker">Real Screens</div>
-          <h2>所有截图，<br>都来自<em>真机</em></h2>
+          <h2>全端实机截图</h2>
         </div>
-        <div class="rail-nav">
-          <button type="button" data-rail-prev aria-label="上一张">←</button>
-          <button type="button" data-rail-next aria-label="下一张">→</button>
-        </div>
-      </div>
-
-      <div class="rail-wrap">
-        <div class="rail" tabindex="0" aria-label="界面截图横向浏览">
-          <figure class="shot">
-            <div class="shot-frame"><img src="assets/shots/web-porcelain.webp" alt="网页版瓷白主题曲库界面" width="1400" height="875" loading="lazy"></div>
-            <figcaption><b>网页版 · 瓷白</b><span>宽屏双列 · 搜索与播放条在同一页</span></figcaption>
-          </figure>
-          <figure class="shot">
-            <div class="shot-frame"><img src="assets/shots/web-obsidian.webp" alt="网页版暗夜主题曲库界面" width="1400" height="875" loading="lazy"></div>
-            <figcaption><b>网页版 · 暗夜</b><span>夜里听也舒服的深色</span></figcaption>
-          </figure>
-          <figure class="shot">
-            <div class="shot-frame"><img src="assets/shots/web-now.webp" alt="网页版正在播放：大封面与同步歌词" width="1400" height="875" loading="lazy"></div>
-            <figcaption><b>正在播放</b><span>封面 · 同步歌词 · 音质 · 队列</span></figcaption>
-          </figure>
-          <figure class="shot">
-            <div class="shot-frame"><img src="assets/shots/local-search.webp" alt="网页版在本地曲库中搜索" width="1400" height="875" loading="lazy"></div>
-            <figcaption><b>找得到</b><span>按歌名或歌手，边打边筛</span></figcaption>
-          </figure>
-          <figure class="shot">
-            <div class="shot-frame"><img src="assets/shots/web-podcast.webp" alt="网页版素笺主题播客列表" width="1400" height="875" loading="lazy"></div>
-            <figcaption><b>播客 · 素笺</b><span>订阅 · 接着听 · 只看未听</span></figcaption>
-          </figure>
-          <figure class="shot shot--phone">
-            <div class="shot-frame"><img src="assets/shots/radio-mobile.webp" alt="手机尺寸下的电台列表" width="820" height="1783" loading="lazy"></div>
-            <figcaption><b>电台 · 手机</b><span>按类型与地区挑一个频道</span></figcaption>
-          </figure>
-          <figure class="shot">
-            <div class="shot-frame"><img src="assets/shots/mac-library.webp" alt="Mac 版发现页与榜单" width="1400" height="949" loading="lazy"></div>
-            <figcaption><b>Mac 版</b><span>榜单与播放同一个窗口</span></figcaption>
-          </figure>
-          <figure class="shot">
-            <div class="shot-frame"><img src="assets/shots/mac-now.webp" alt="Mac 版正在播放与歌词" width="1400" height="940" loading="lazy"></div>
-            <figcaption><b>Mac 版 · 播放中</b><span>封面与歌词浮在窗口里</span></figcaption>
-          </figure>
-          <figure class="shot shot--phone">
-            <div class="shot-frame"><img src="assets/shots/ios-library.webp" alt="iPhone 版曲库列表" width="820" height="1783" loading="lazy"></div>
-            <figcaption><b>iPhone · 曲库</b><span>打开就播</span></figcaption>
-          </figure>
-          <figure class="shot shot--phone">
-            <div class="shot-frame"><img src="assets/shots/ios-now.webp" alt="iPhone 版正在播放界面" width="820" height="1783" loading="lazy"></div>
-            <figcaption><b>iPhone · 播放中</b><span>退出也能继续放</span></figcaption>
-          </figure>
-          <figure class="shot shot--phone">
-            <div class="shot-frame"><img src="assets/shots/ios-dark.webp" alt="iPhone 版深色模式" width="820" height="1783" loading="lazy"></div>
-            <figcaption><b>iPhone · 深色</b><span>跟着系统一起变</span></figcaption>
-          </figure>
-          <figure class="shot shot--phone">
-            <div class="shot-frame"><img src="assets/shots/android-library.webp" alt="Android 版曲库列表" width="820" height="1822" loading="lazy"></div>
-            <figcaption><b>Android · 曲库</b><span>手机与平板都合适</span></figcaption>
-          </figure>
-          <figure class="shot shot--phone">
-            <div class="shot-frame"><img src="assets/shots/android-now.webp" alt="Android 版正在播放界面" width="820" height="1822" loading="lazy"></div>
-            <figcaption><b>Android · 播放中</b><span>电视上也能用遥控器点</span></figcaption>
-          </figure>
-          <figure class="shot shot--phone">
-            <div class="shot-frame"><img src="assets/shots/web-mobile.webp" alt="网页版手机尺寸单列布局" width="820" height="1783" loading="lazy"></div>
-            <figcaption><b>网页版 · 手机</b><span>小屏自动变单列</span></figcaption>
-          </figure>
+        <div class="filter-tabs" role="tablist" aria-label="按平台筛选实机截图">
+          <button type="button" class="filter-tab" role="tab" data-filter="featured" aria-selected="true">精选</button>
+          <button type="button" class="filter-tab" role="tab" data-filter="all" aria-selected="false">全部 23</button>
+          <button type="button" class="filter-tab" role="tab" data-filter="macos" aria-selected="false">macOS</button>
+          <button type="button" class="filter-tab" role="tab" data-filter="ios" aria-selected="false">iOS</button>
+          <button type="button" class="filter-tab" role="tab" data-filter="android" aria-selected="false">Android</button>
+          <button type="button" class="filter-tab" role="tab" data-filter="web" aria-selected="false">Web</button>
         </div>
       </div>
 
-      <div class="themes">
-        <div class="theme-card">
-          <img src="assets/shots/thumb-porcelain.webp" alt="瓷白主题" width="500" height="312" loading="lazy">
-          <span><b>瓷白</b> Porcelain</span>
-        </div>
-        <div class="theme-card">
-          <img src="assets/shots/thumb-glass.webp" alt="流光主题" width="500" height="312" loading="lazy">
-          <span><b>流光</b> Glass</span>
-        </div>
-        <div class="theme-card">
-          <img src="assets/shots/thumb-paper.webp" alt="素笺主题" width="500" height="312" loading="lazy">
-          <span><b>素笺</b> Paper</span>
-        </div>
-        <div class="theme-card">
-          <img src="assets/shots/thumb-obsidian.webp" alt="暗夜主题" width="500" height="312" loading="lazy">
-          <span><b>暗夜</b> Obsidian</span>
-        </div>
-        <div class="theme-card">
-          <img src="assets/shots/thumb-slate.webp" alt="暮蓝主题" width="500" height="312" loading="lazy">
-          <span><b>暮蓝</b> Slate</span>
-        </div>
+      <div class="gallery-grid">
+        <figure class="shot-card" data-platform="web" data-featured="1">
+          <div class="shot-media"><img src="assets/shots/web-now.webp" alt="Web PWA 正在播放与同步歌词" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>正在播放 · 同步歌词</b><span>氛围光晕</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="macos" data-featured="1">
+          <div class="shot-media"><img src="assets/shots/mac-library.webp" alt="macOS 原生客户端榜单与发现" width="2400" height="1588" loading="lazy"></div>
+          <figcaption><b>macOS · 发现与榜单</b><span>SwiftUI 原生</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="ios" data-featured="1">
+          <div class="shot-media"><img src="assets/shots/ios-now.webp" alt="iOS 客户端正在播放界面" width="1170" height="2543" loading="lazy"></div>
+          <figcaption><b>iOS · 正在播放</b><span>Liquid Glass</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="android" data-featured="1">
+          <div class="shot-media"><img src="assets/shots/android-now.webp" alt="Android 正在播放界面" width="1080" height="2400" loading="lazy"></div>
+          <figcaption><b>Android · 正在播放</b><span>纯 Kotlin</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="ios" data-featured="1">
+          <div class="shot-media"><img src="assets/shots/ios-duo.webp" alt="iPhone Duo 原生侧栏导航与悬浮播控适配" width="1398" height="2034" loading="lazy"></div>
+          <figcaption><b>iPhone Duo · 原生适配</b><span>侧栏导航 · 悬浮播控</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web" data-featured="1">
+          <div class="shot-media"><img src="assets/shots/web-push.webp" alt="Web PWA 跨平台一键推至网易、腾讯、酷狗、哔哩" width="2400" height="1326" loading="lazy"></div>
+          <figcaption><b>Web · 推至平台</b><span>跨平台批量推送</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="ios" data-featured="1">
+          <div class="shot-media"><img src="assets/shots/ios-playlists.webp" alt="iOS 原生平台歌单与双层叠卡封面" width="1206" height="2622" loading="lazy"></div>
+          <figcaption><b>iOS · 平台歌单</b><span>双层叠卡 · 网易云</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="ios" data-featured="1">
+          <div class="shot-media"><img src="assets/shots/ios-sources.webp" alt="iOS 原生动态音源可视化管理" width="1206" height="2622" loading="lazy"></div>
+          <figcaption><b>iOS · 动态音源</b><span>分级开关 · 天书导出</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="ios" data-featured="1">
+          <div class="shot-media"><img src="assets/shots/ios-transfer.webp" alt="iOS 原生局域网双向扫码迁移" width="1206" height="2622" loading="lazy"></div>
+          <figcaption><b>iOS · 扫码迁移</b><span>三类解耦 · 双向互传</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="assets/shots/web-playlists.webp" alt="Web PWA 平台在线歌单与双层叠卡" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>Web · 平台歌单</b><span>双层叠卡 · 3 列网格</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="assets/shots/web-sources.webp" alt="Web PWA 动态音源可视化开关与直编" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>Web · 音源编辑</b><span>分级开关 · JSON 直编</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="assets/shots/web-transfer.webp" alt="Web PWA 局域网双向扫码与天书迁移" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>Web · 扫码迁移</b><span>三类解耦 · 双向互传</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="assets/shots/web-obsidian.webp" alt="Web PWA 暗夜主题" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>暗夜主题 · Obsidian</b><span>深色主题</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="assets/shots/web-forest.webp" alt="Web PWA 森夜主题" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>森夜主题 · Forest</b><span>深绿主题</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="macos">
+          <div class="shot-media"><img src="assets/shots/mac-now.webp" alt="macOS 原生客户端正在播放" width="2400" height="1588" loading="lazy"></div>
+          <figcaption><b>macOS · 正在播放</b><span>原生桌面</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="ios">
+          <div class="shot-media"><img src="assets/shots/ios-library.webp" alt="iOS 客户端曲库列表" width="1170" height="2543" loading="lazy"></div>
+          <figcaption><b>iOS · 曲库</b><span>浅色</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="ios">
+          <div class="shot-media"><img src="assets/shots/ios-dark.webp" alt="iOS 客户端暗夜模式" width="1170" height="2543" loading="lazy"></div>
+          <figcaption><b>iOS · 暗夜</b><span>跟随系统</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="android">
+          <div class="shot-media"><img src="assets/shots/android-library.webp" alt="Android 客户端曲库界面" width="1080" height="2400" loading="lazy"></div>
+          <figcaption><b>Android · 曲库</b><span>手机 / TV</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="assets/shots/web-porcelain.webp" alt="Web PWA 瓷白主题" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>瓷白主题 · Porcelain</b><span>Web PWA</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="assets/shots/web-mint.webp" alt="Web PWA 翠微主题" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>翠微主题 · Mint</b><span>Web PWA</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="assets/shots/web-paper.webp" alt="Web PWA 素笺主题" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>素笺主题 · Paper</b><span>Web PWA</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web">
+          <div class="shot-media"><img src="assets/shots/web-podcast.webp" alt="Web PWA 播客榜单" width="2400" height="1500" loading="lazy"></div>
+          <figcaption><b>Web · 播客</b><span>离线续播</span></figcaption>
+        </figure>
+        <figure class="shot-card shot-card--phone" data-platform="web">
+          <div class="shot-media"><img src="assets/shots/radio-mobile.webp" alt="移动端电台频道列表" width="1170" height="2532" loading="lazy"></div>
+          <figcaption><b>移动电台</b><span>247+ 频道</span></figcaption>
+        </figure>
       </div>
     </div>
   </section>
 
-  <!-- ============ 天书 ============ -->
-  <section class="section tanshu section-alt" id="tanshu">
+  <section class="section" id="tanshu" style="padding-top:16px">
     <div class="wrap">
-      <div class="tanshu-grid">
-        <div class="tanshu-copy">
-          <div class="kicker">天书 · Sources Bible</div>
-          <h2>一串汉字，<br>就是一套<em>音源</em></h2>
-          <p>想加一套音源，不必改配置、不必重装：把它压成一行汉字发给你，粘进搜索框提交就行。下面这三段就是真的，右边会当场解开给你看。</p>
-          <ol class="tanshu-steps">
-            <li><b>挑一段</b>下面的天书，或者别人发给你的那一段。</li>
-            <li>在「曲库」的搜索框里<b>粘贴并提交</b>。</li>
-            <li><b>马上生效</b>：新音源出现在页签里，所有设备同步可用。</li>
-          </ol>
-          <div class="samples">
-            <button type="button" class="sample" data-sample="music" aria-pressed="true"><i>01</i>在线音乐 · 一种音源</button>
-            <button type="button" class="sample" data-sample="radio" aria-pressed="false"><i>02</i>网络电台 · 分类频道</button>
-            <button type="button" class="sample" data-sample="custom" aria-pressed="false"><i>03</i>自己的播客订阅</button>
-          </div>
-          <p class="tanshu-doc">想自己写一段？字段与写法见 <a href="https://github.com/Yonsm/Muziko/blob/main/docs/SOURCE.md">音源配置文档 · SOURCE.md ↗</a></p>
-        </div>
+      <div class="hw-module">
+        <div class="tanshu-grid">
+          <div class="tanshu-copy">
+            <div class="kicker">Sources Engine</div>
+            <h2>一串汉字，<br>热加载一套新音源</h2>
+            <p>声明式音源压缩为一行 Base16384「天书」，粘贴进曲库搜索框即刻生效。</p>
 
-        <script type="application/json" data-tanshu-samples>{"music": "甤諸襌訔罗著慛貒膟丢匬囍亂恏蠦碫墆禜玵襕習擖汢廦偶崀枱蘃殬谆牂嚷帝箤袕堳潕泏灹西诗妼屉扁莐敩滢胿敋窇漢誮嶬筢矶抌嘼埮枓坂暺旞莒棒煊璴舦楫睮抍刭扆竈檆爜肐簟嵞褔猄焊溑壾賞趾差痞敯巛致嬁攋宨擦巔讉濌嘛塪羦聯椞拹衅祠蟆姱証涾浠舒粮檙豼渐婑橞坠璱笀聋悔証熩璴襔良儫梈椆褢葁螶膣忨泍搱杅挆帗盔惾兑荌喑伥篗涇袤虲菠摒祪嗝碶盭噔卵硿媚棃申莀欨澙东蚯洸耠斌偼谙赧纗罃竣螏岰嶺穒箜塹攺旊沝莉氭廖磑沄双杲巃給濘氒潼炧呕朄捪沪僅忄罷揟妰莝楍瑷劾溬嗹娼圵啙窎謫岚刜綮蟴掎揧肐峩汯恝氣硳斝襁腾桫曓甛籚蝌笕聴跁摯叴爳員貤煥詹璒讽渎旂圮絘北盢皱至痗攎潃瀯檧蘡蚚娩栬燘峳瀞犃檾璼云尷賵摿葰一㴄", "radio": "焳焔蘐缌佴妿绪栩帅哨及伞扞偽枲牌劄竰盓堉堚冀嘞溡癸兊僴哊傠業級摬葻胼澱欄蕋眀儋句袆湨劜佡课紟旦艻汿藧蠏侘蛧刀綛穁萪塤執巉歼稅巋悹稙泶绾绊听蜰嘏綊溘厑爘懯淎亶禔嵓矗猊約衲箹抆焌澈槳巒臦罝均湘悗莊沄堇媩懹燜昉签繨厧琉兰仂刭蜦咀訖刬盂蘘昌艒箺讹屠稳瀉職糧櫴你斝斨筷筙訄一㴆", "custom": "碕炬漽坎夋猛堪籖肒諄荖聒沵焟嗦窖叺罫葳循眨蝅瑊桛儥竴罆聒悒櫜荟悁硟槦慞慽蕳聪菶衮牤盥垥徎犥挤朥坁穥槧螕豩牛牧蟆坞林玖圹璊涖璦砩汅榣猪舺恱徺屣葾胵桿繢夳姉夒譜竔粵截盚萶笅儀一㴂"}</script>
-        <div class="decoder" data-decoder>
-          <div class="decoder-bar">
-            <span class="dots-live" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="decoder-title">粘贴即用 · 下面是解开之后的样子</span>
+            <div class="tanshu-samples">
+              <button type="button" class="sample-btn" data-sample="music" aria-pressed="true">
+                <span>01 · 在线音乐音源</span><small>Base16384</small>
+              </button>
+              <button type="button" class="sample-btn" data-sample="radio" aria-pressed="false">
+                <span>02 · 分类网络电台</span><small>Radio</small>
+              </button>
+              <button type="button" class="sample-btn" data-sample="custom" aria-pressed="false">
+                <span>03 · 播客 RSS 订阅</span><small>Podcast</small>
+              </button>
+            </div>
+
+            <div class="tanshu-note">纯浏览器本地解码 · <a href="https://github.com/Yonsm/Muziko/blob/main/docs/SOURCE.md">查看规范 ↗</a></div>
           </div>
-          <div class="decoder-body">
-            <div class="tanshu-input" data-tanshu-input aria-label="天书原文">载入中…</div>
-            <pre class="tanshu-output" data-tanshu-output aria-live="polite"></pre>
-          </div>
-          <div class="decoder-foot">
-            <span data-tanshu-size>—</span>
-            <button type="button" class="copy-btn" data-tanshu-copy>复制这段配置</button>
+
+          <div class="decoder" data-decoder>
+            <div class="decoder-bar">
+              <span class="decoder-led">BASE16384 · LOCAL DECODER</span>
+              <span>LIVE</span>
+            </div>
+            <textarea class="decoder-input" data-tanshu-input aria-label="Base16384 天书输入框" spellcheck="false"></textarea>
+            <pre class="decoder-output" data-tanshu-output aria-live="polite"></pre>
+            <div class="decoder-foot">
+              <span data-tanshu-size>—</span>
+              <div class="decoder-foot-btns">
+                <button type="button" class="code-copy-btn" data-copy-tanshu>复制天书</button>
+                <button type="button" class="code-copy-btn" data-copy-json>复制 JSON</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ============ 在哪用 ============ -->
-  <section class="section" id="platforms">
-    <div class="wrap">
-      <div class="section-head">
-        <div>
-          <div class="kicker">Where It Runs</div>
-          <h2>哪块屏幕上，<br>都能<em>接着听</em></h2>
-        </div>
-        <p class="section-intro">网页版最省事，打开浏览器就有；Mac 与 Android 有做好的客户端；其余平台的进度见下方标注。</p>
-      </div>
-
-      <div class="plat">
-        <div class="plat-body">
-          <span class="badge badge-ok">可直接使用</span>
-          <h3>网页版</h3>
-          <p>服务跑起来之后，浏览器打开就能听，手机上也一样。可以添加到主屏幕，像 App 一样从桌面打开，不用每次都输网址。</p>
-          <div class="plat-stack"><span>电脑与手机浏览器</span><span>可装到桌面</span><span>五套主题</span><span>中英双语</span></div>
-        </div>
-        <div class="plat-media">
-          <img src="assets/shots/web-porcelain.webp" alt="网页版曲库主界面" width="1400" height="875" loading="lazy">
-        </div>
-      </div>
-
-      <div class="plat plat--flip">
-        <div class="plat-body">
-          <span class="badge badge-ok">已验收</span>
-          <h3>Mac</h3>
-          <p>一个窗口装完所有事：榜单、曲库、播放与歌词都在里面，不必再开浏览器。合上窗口音乐不会停，可以用键盘或菜单栏控制。</p>
-          <div class="plat-stack"><span>macOS 14 及以上</span><span>合窗继续播</span><span>菜单栏快捷键</span></div>
-        </div>
-        <div class="plat-media">
-          <img src="assets/shots/mac-now.webp" alt="Mac 版正在播放与歌词" width="1400" height="940" loading="lazy">
-        </div>
-      </div>
-
-      <div class="plat">
-        <div class="plat-body">
-          <span class="badge badge-ok">已验收</span>
-          <h3>Android 手机、平板与电视</h3>
-          <p>手机上是单列，平板和电视这类宽屏自动变双列。装了电视版的可以直接用遥控器点。音源和收藏与电脑上是同一份。</p>
-          <div class="plat-stack"><span>Android 5.0 及以上</span><span>电视遥控器</span><span>通知栏控制</span></div>
-        </div>
-        <div class="plat-media plat-media--phone">
-          <img src="assets/shots/android-library.webp" alt="Android 版曲库" width="820" height="1822" loading="lazy">
-          <img src="assets/shots/android-now.webp" alt="Android 版正在播放" width="820" height="1822" loading="lazy">
-        </div>
-      </div>
-
-      <div class="plat plat--flip">
-        <div class="plat-body">
-          <span class="badge badge-beta">验收中</span>
-          <h3>iPhone 与 iPad</h3>
-          <p>与 Mac 版同一套界面搬到手机上，支持后台播放，也能从「文件」里把音乐导进来。功能已经跑通，仍在收尾，暂未随版本正式发布。</p>
-          <div class="plat-stack"><span>iOS 16 及以上</span><span>后台播放</span><span>从文件导入</span><span>深色自适应</span></div>
-        </div>
-        <div class="plat-media plat-media--phone">
-          <img src="assets/shots/ios-library.webp" alt="iPhone 版曲库" width="820" height="1783" loading="lazy">
-          <img src="assets/shots/ios-dark.webp" alt="iPhone 版深色模式" width="820" height="1783" loading="lazy">
-        </div>
-      </div>
-
-      <div class="plat-draft">
-        <div class="draft-card">
-          <span class="badge badge-beta">草稿阶段</span>
-          <h3>Linux 桌面</h3>
-          <p>已能运行，界面与打包仍在打磨，尚未发布可用安装包。</p>
-        </div>
-        <div class="draft-card">
-          <span class="badge badge-beta">草稿阶段</span>
-          <h3>Windows 桌面</h3>
-          <p>同上，仍处于草稿阶段，暂不提供正式下载。</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ============ 开始用 ============ -->
-  <section class="section section-alt" id="start">
+  <section class="section" id="start" style="padding-bottom:32px">
     <div class="wrap">
       <div class="section-head">
         <div>
-          <div class="kicker">Get Started</div>
-          <h2>三步，<br><em>就能出声</em></h2>
+          <div class="kicker">Every Screen</div>
+          <h2>全端下载，也可随时自托管</h2>
         </div>
-        <p class="section-intro">不需要数据库，也不需要额外装别的东西。下载、指个目录、打开浏览器。</p>
+        <p class="section-intro">原生客户端装上就能听；家里有 NAS 或路由器，一条命令连回家。</p>
       </div>
 
-      <ol class="steps">
-        <li>
-          <span>01</span>
-          <h3>下载并运行</h3>
-          <p>到 <a href="https://github.com/Yonsm/Muziko/releases/latest">下载页</a> 取对应系统的那一个文件，双击打开，然后按提示选一下音乐文件夹。</p>
-        </li>
-        <li>
-          <span>02</span>
-          <h3>告诉它音乐在哪</h3>
-          <p>启动时指一下你的音乐文件夹，它会自己在后台整理，之后加歌重新扫一下就行。</p>
-        </li>
-        <li>
-          <span>03</span>
-          <h3>打开就能听</h3>
-          <p>运行后会给出一个网址，在浏览器里打开它就能听。想在手机上听，连同一个 Wi-Fi 打开这个网址，或者装个客户端。</p>
-        </li>
-      </ol>
+      <div class="spec-strip">
+        <div class="spec-cell">
+          <span class="status-dot">已验收</span>
+          <h3>Apple 全家桶</h3>
+          <p>macOS · iOS · iPhone Duo · iPadOS · <s>tvOS</s>，SwiftUI 原生。</p>
+        </div>
+        <div class="spec-cell">
+          <span class="status-dot">已验收</span>
+          <h3>Android &amp; TV</h3>
+          <p>纯 Kotlin 播放器 + 旧机 <code>app-daemon</code>。</p>
+        </div>
+        <div class="spec-cell">
+          <span class="status-dot">已验收</span>
+          <h3>服务端 &amp; Web PWA</h3>
+          <p>Go 单二进制，适配 NAS、OpenWrt 与斐讯 R1。</p>
+        </div>
+        <div class="spec-cell">
+          <span class="status-dot status-dot--draft">打磨中</span>
+          <h3>Linux &amp; Windows</h3>
+          <p>GTK4 与 Win32 原生桌面，共享核心。</p>
+        </div>
+      </div>
 
-      <div class="cmd-panel" data-cmd-panel>
+      <div class="cmd-workbench" data-cmd-panel>
         <div class="cmd-bar">
-          <div class="cmd-tabs" role="tablist" aria-label="常用命令示例">
-            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="quick" aria-selected="true">开始运行</button>
-            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="auth" aria-selected="false">给家人用</button>
-            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="deploy" aria-selected="false">装到路由器 / NAS</button>
-            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="remote" aria-selected="false">手机连电脑</button>
+          <div class="cmd-tabs" role="tablist" aria-label="上手方式切换">
+            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="app" aria-selected="true">原生 App</button>
+            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="server" aria-selected="false">命令行</button>
+            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="deploy" aria-selected="false">路由器 / NAS</button>
+            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="devices" aria-selected="false">斐讯 R1 / 旧安卓</button>
           </div>
-          <button type="button" class="copy-btn" data-cmd-copy>复制命令</button>
+          <button type="button" class="code-copy-btn" data-cmd-copy>复制</button>
         </div>
-        <pre class="cmd-code"><code data-cmd-code></code></pre>
-      </div>
-
-      <div class="keys">
-        <table>
-          <caption>网页版的键盘快捷键</caption>
-          <thead>
-            <tr><th scope="col">操作</th><th scope="col">按键</th><th scope="col">说明</th></tr>
-          </thead>
-          <tbody>
-            <tr><th scope="row">播放 / 暂停</th><td data-label="按键"><kbd>Space</kbd></td><td data-label="说明">光标不在输入框里时随时可用</td></tr>
-            <tr><th scope="row">快退 / 快进</th><td data-label="按键"><kbd>←</kbd> / <kbd>→</kbd></td><td data-label="说明">细调进度，长播客尤其顺手</td></tr>
-            <tr><th scope="row">音量 / 静音</th><td data-label="按键"><kbd>↑</kbd> / <kbd>↓</kbd> · <kbd>M</kbd></td><td data-label="说明">上下键调音量，M 键静音</td></tr>
-            <tr><th scope="row">上一首 / 下一首</th><td data-label="按键"><kbd>P</kbd> / <kbd>N</kbd></td><td data-label="说明">在当前播放列表里切歌</td></tr>
-            <tr><th scope="row">歌词 / 队列</th><td data-label="按键"><kbd>L</kbd> / <kbd>Q</kbd></td><td data-label="说明">看歌词，或看接下来放什么</td></tr>
-            <tr><th scope="row">搜索 / 关闭</th><td data-label="按键"><kbd>/</kbd> · <kbd>Esc</kbd></td><td data-label="说明">跳到搜索框；Esc 关掉当前弹层</td></tr>
-          </tbody>
-        </table>
+        <pre class="cmd-pre"><code data-cmd-code></code></pre>
       </div>
     </div>
   </section>
 
-  <section class="section section-tight">
+  <section class="closing">
     <div class="wrap">
-      <div class="callout">
-        <div>
-          <h2>把音乐放回自己手里</h2>
-          <p>免费、开源、没有广告，数据只留在你自己的机器上。</p>
-        </div>
-        <div class="callout-actions">
-          <a class="btn btn-primary" href="https://github.com/Yonsm/Muziko/releases/latest">前往下载 ↗</a>
-          <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko#readme">阅读文档 ↗</a>
-        </div>
+      <h2>开源免费，装上就听</h2>
+      <p>MIT 开源协议，原生客户端开箱即用，也支持全平台自托管。</p>
+      <div class="closing-actions">
+        <a class="btn btn-primary" href="https://github.com/Yonsm/Muziko/releases/latest"><span class="play-tri" aria-hidden="true">▶</span> 立即下载 Muziko</a>
+        <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko#readme">阅读文档 ↗</a>
       </div>
-      <p class="note">重要声明：Muziko 是开源的音乐播放与管理工具，不提供、不托管、不分发任何音视频内容；在线地址由各平台在运行时返回，内置清单仅为公开流与 RSS 的可选入口。账号与会员权益由用户自行提供，本项目不含任何绕过付费的实现。对外网开放时请务必设置访问口令或用防火墙隔离。详见 <a href="https://github.com/Yonsm/Muziko/blob/main/DISCLAIMER.md">免责声明</a> 与 <a href="https://github.com/Yonsm/Muziko/blob/main/docs/SECURITY.md">安全说明</a>。</p>
+      <p class="disclaimer">
+        Muziko 不托管或分发任何音视频内容；会员权益由用户自行提供，不含任何绕过付费实现。详见 <a href="https://github.com/Yonsm/Muziko/blob/main/DISCLAIMER.md">免责声明</a> 与 <a href="https://github.com/Yonsm/Muziko/blob/main/docs/SECURITY.md">安全说明</a>。
+      </p>
     </div>
   </section>
 </main>
 
 <footer class="footer">
   <div class="wrap footer-inner">
-    <span>© Muziko · 众乐乐 · MIT License</span>
+    <span>© 2026 Muziko · 众乐乐 · MIT</span>
     <div class="footer-links">
       <a href="https://github.com/Yonsm/Muziko">GitHub ↗</a>
-      <a href="https://github.com/Yonsm/Muziko/blob/main/docs/SOURCE.md">音源配置 ↗</a>
-      <a href="https://github.com/Yonsm/Muziko/blob/main/CHANGELOG.md">更新日志 ↗</a>
-      <a href="https://github.com/Yonsm/Muziko/discussions">Discussions ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/docs/ARCHITECT.md">架构 ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/docs/SOURCE.md">音源 ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/docs/DESIGN.md">设计 ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/CHANGELOG.md">日志 ↗</a>
     </div>
-    <span>Crafted by <a href="https://yonsm.github.io">Yonsm</a> · 2026</span>
+    <span>Crafted by <a href="https://github.com/Yonsm">Yonsm</a></span>
   </div>
 </footer>
+
+<div class="lightbox" data-lightbox role="dialog" aria-modal="true" aria-label="截图大图预览">
+  <button type="button" class="lightbox-close" data-lb-close aria-label="关闭大图">×</button>
+  <button type="button" class="lightbox-nav lightbox-prev" data-lb-prev aria-label="上一张">‹</button>
+  <button type="button" class="lightbox-nav lightbox-next" data-lb-next aria-label="下一张">›</button>
+  <div class="lightbox-inner">
+    <img data-lb-img src="" alt="">
+    <div class="lightbox-cap" data-lb-cap></div>
+  </div>
+</div>
+
+<div class="mini-dock is-hidden" data-mini-dock role="region" aria-label="悬浮播放下载条">
+  <div class="mini-dock-left">
+    <div class="mini-dock-disc" data-mini-disc aria-hidden="true"></div>
+    <div class="mini-dock-meta">
+      <div class="mini-dock-title" data-mini-title>如愿</div>
+      <div class="mini-dock-sub" data-mini-sub>王菲 · 无损音质</div>
+    </div>
+  </div>
+  <div class="mini-dock-actions">
+    <a class="mini-dock-play" href="https://github.com/Yonsm/Muziko/releases/latest" aria-label="立即播放并下载 Muziko">
+      <span class="mini-dock-play-icon" aria-hidden="true">▶</span>
+      <span>下载即听</span>
+    </a>
+    <button type="button" class="mini-dock-close" data-mini-close aria-label="隐藏播放条">×</button>
+  </div>
+  <div class="mini-dock-bar" aria-hidden="true"><i></i></div>
+</div>
 </body>
 </html>

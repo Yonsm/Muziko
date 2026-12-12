@@ -5,76 +5,425 @@
   const root = document.documentElement;
   const $ = (sel, ctx = document) => ctx.querySelector(sel);
   const $$ = (sel, ctx = document) => [...ctx.querySelectorAll(sel)];
+  const THEMES = ['porcelain', 'mint', 'paper', 'obsidian', 'forest'];
 
-  // 复制文本并在按钮上给出短暂反馈
   const copyText = async (btn, text) => {
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
       const orig = btn.textContent;
-      btn.textContent = en ? 'Copied ✓' : '已复制 ✓';
-      setTimeout(() => (btn.textContent = orig), 1600);
+      btn.textContent = en ? 'Copied' : '已复制';
+      setTimeout(() => { btn.textContent = orig; }, 1600);
     } catch (_) {}
   };
 
-  /* ---------- 1. 主题切换 ---------- */
-  const themeBtn = $('[data-theme-toggle]');
-  const savedTheme = localStorage.getItem('muziko-page-theme');
-  if (savedTheme === 'light' || savedTheme === 'dark') root.setAttribute('data-theme', savedTheme);
+  /* ---------- 1. Global 5-Theme Sync ---------- */
+  const headerDots = $$('[data-site-theme]');
+  const dialBtns = $$('[data-preview-btn]');
+  const deck = $('[data-live-app]');
 
-  const currentTheme = () => {
-    const attr = root.getAttribute('data-theme');
-    if (attr === 'light' || attr === 'dark') return attr;
-    return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  const resolveInitialTheme = () => {
+    const saved = localStorage.getItem('muziko-site-theme');
+    if (THEMES.includes(saved)) return saved;
+    return matchMedia('(prefers-color-scheme: dark)').matches ? 'obsidian' : 'porcelain';
   };
 
-  const syncThemeBtn = () => {
-    if (!themeBtn) return;
-    const dark = currentTheme() === 'dark';
-    themeBtn.innerHTML = dark
-      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>'
-      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg>';
-    themeBtn.setAttribute('aria-label', en
-      ? (dark ? 'Switch to light mode' : 'Switch to dark mode')
-      : (dark ? '切换为浅色模式' : '切换为暗色模式'));
+  const applyTheme = (t, persist = true) => {
+    if (!THEMES.includes(t)) t = 'porcelain';
+    root.setAttribute('data-theme', t);
+    if (deck) deck.setAttribute('data-preview-theme', t);
+    if (persist) {
+      try { localStorage.setItem('muziko-site-theme', t); } catch (_) {}
+    }
+    headerDots.forEach(d => d.setAttribute('aria-pressed', d.dataset.siteTheme === t ? 'true' : 'false'));
+    dialBtns.forEach(b => b.setAttribute('aria-pressed', b.dataset.previewBtn === t ? 'true' : 'false'));
   };
 
-  if (themeBtn) {
-    themeBtn.addEventListener('click', () => {
-      const next = currentTheme() === 'dark' ? 'light' : 'dark';
-      root.setAttribute('data-theme', next);
-      localStorage.setItem('muziko-page-theme', next);
-      syncThemeBtn();
+  applyTheme(resolveInitialTheme(), false);
+
+  headerDots.forEach(btn => btn.addEventListener('click', () => applyTheme(btn.dataset.siteTheme, true)));
+  dialBtns.forEach(btn => btn.addEventListener('click', () => applyTheme(btn.dataset.previewBtn, true)));
+
+  /* ---------- 2. Mobile Nav ---------- */
+  const navToggle = $('[data-nav-toggle]');
+  const nav = $('[data-nav]');
+  if (navToggle && nav) {
+    navToggle.addEventListener('click', () => {
+      const open = nav.classList.toggle('is-open');
+      navToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeBtn);
-    syncThemeBtn();
+    $$('a', nav).forEach(a => a.addEventListener('click', (e) => {
+      nav.classList.remove('is-open');
+      navToggle.setAttribute('aria-expanded', 'false');
+      const href = a.getAttribute('href') || '';
+      if (href.startsWith('#') && href.length > 1) {
+        const sec = $(href);
+        if (sec) {
+          e.preventDefault();
+          const anchor = sec.querySelector('.section-head, .velvet-copy, .hw-module') || sec;
+          const topbarH = $('.topbar')?.offsetHeight || 60;
+          const y = Math.max(0, anchor.getBoundingClientRect().top + window.scrollY - topbarH - 28);
+          window.scrollTo({ top: y, behavior: 'smooth' });
+          history.replaceState(null, '', href);
+        }
+      }
+    }));
   }
 
-  /* ---------- 2. 截图横向轨道 ---------- */
-  const rail = $('.rail');
-  if (rail) {
-    const prev = $('[data-rail-prev]');
-    const next = $('[data-rail-next]');
-    // 一屏滚一张卡的宽度（含间距）
-    const step = () => {
-      const card = rail.querySelector('.shot');
-      if (!card) return 320;
-      const gap = parseFloat(getComputedStyle(rail).columnGap) || 22;
-      return card.getBoundingClientRect().width + gap;
-    };
-    const sync = () => {
-      const max = rail.scrollWidth - rail.clientWidth;
-      prev.disabled = rail.scrollLeft <= 2;
-      next.disabled = rail.scrollLeft >= max - 2;
-    };
-    prev.addEventListener('click', () => rail.scrollBy({ left: -step(), behavior: 'smooth' }));
-    next.addEventListener('click', () => rail.scrollBy({ left: step(), behavior: 'smooth' }));
-    rail.addEventListener('scroll', sync, { passive: true });
-    addEventListener('resize', sync, { passive: true });
-    sync();
+  /* ---------- 3. Hero Cinema Stage Switcher with Dynamic Ambient Halo ---------- */
+  const stageImg = $('[data-stage-img]');
+  const stageHalo = $('[data-stage-halo]');
+  if (stageImg) {
+    $$('[data-stage-tab]').forEach(tab => {
+      tab.addEventListener('click', () => {
+        $$('[data-stage-tab]').forEach(t => t.setAttribute('aria-selected', t === tab ? 'true' : 'false'));
+        const nextSrc = tab.dataset.src;
+        const nextAlt = tab.dataset.alt || '';
+        const nextHalo = tab.dataset.halo;
+        if (stageHalo && nextHalo) stageHalo.style.setProperty('--stage-halo', nextHalo);
+        if (nextSrc && stageImg.getAttribute('src') !== nextSrc) {
+          stageImg.style.opacity = '0.22';
+          const pre = new Image();
+          pre.onload = () => {
+            stageImg.src = nextSrc;
+            stageImg.alt = nextAlt;
+            stageImg.style.opacity = '1';
+          };
+          pre.src = nextSrc;
+        }
+      });
+    });
   }
 
-  /* ---------- 3. 天书 · 浏览器内实时解码 ---------- */
+  /* ---------- 4. Listening Room Vinyl Deck + Floating Mini-Player Dock ---------- */
+  if (deck) {
+    const TRACKS = en ? [
+      {
+        title: 'As You Wish',
+        artist: 'Faye Wong · Lossless',
+        glyph: '愿',
+        tag: 'FLAC 24-BIT',
+        c1: '#e81d35', c2: '#fb7185',
+        lyrics: [
+          'You are the distant road, a lantern in the mist',
+          'I walk beneath the quiet glow you left behind',
+          'I will cherish the world you loved, and keep your smile alive',
+          'Holding onto every melody into tomorrow',
+          'Every playlist stays yours, on every screen'
+        ]
+      },
+      {
+        title: 'Midnight Lo-fi Cafe',
+        artist: 'Cross-Platform Playlist · 24 Tracks',
+        glyph: '秋',
+        tag: 'SYNC LIST',
+        c1: '#059669', c2: '#34d399',
+        lyrics: [
+          'Rain tapping softly on a late-night windowpane',
+          'Lo-fi beats and warm coffee on the desk',
+          'Playlists and local tracks stay in sync across devices',
+          'Stacked cover art with one-click cross-platform push',
+          'Hit play and let the evening run'
+        ]
+      },
+      {
+        title: 'SomaFM · Groove Salad',
+        artist: 'Live Radio · 247+ Stations',
+        glyph: '波',
+        tag: 'LIVE RADIO',
+        c1: '#2563eb', c2: '#60a5fa',
+        lyrics: [
+          'Ambient downtempo plates from San Francisco',
+          '247+ global radio streams curated by mood',
+          'Paste any RSS or live audio stream to subscribe',
+          'Instant playback from desktop, phone, or speaker',
+          'Always on air, wherever you press play'
+        ]
+      },
+      {
+        title: 'Story FM · Smart Resume',
+        artist: 'Podcast · Offline Channel',
+        glyph: '声',
+        tag: 'OFFLINE RSS',
+        c1: '#d97706', c2: '#fbbf24',
+        lyrics: [
+          'Download a single episode or an entire channel',
+          'Pick up from the exact second you paused last night',
+          'Clean chapter lists with zero algorithmic clutter',
+          'Works completely offline on flights and subways',
+          'Stories that stay with you, on your own terms'
+        ]
+      }
+    ] : [
+      {
+        title: '如愿',
+        artist: '王菲 · 无损音质',
+        glyph: '愿',
+        tag: 'FLAC 24-BIT',
+        c1: '#e81d35', c2: '#fb7185',
+        lyrics: [
+          '你是遥遥的路，山野大雾里的灯',
+          '我是孩童啊，走在你的眼眸',
+          '而我将爱你所爱的人间，愿你所愿的笑颜',
+          '你的手我蹒跚在牵，请带我去明天',
+          '如果说你曾苦过我的甜，我愿活成你的愿'
+        ]
+      },
+      {
+        title: '秋日逃离 · Lo-fi',
+        artist: '跨平台歌单 · 24 首',
+        glyph: '秋',
+        tag: '跨端同步',
+        c1: '#059669', c2: '#34d399',
+        lyrics: [
+          '微雨轻轻敲打着深夜的窗沿',
+          '桌面上的热咖啡，配上轻松的节拍',
+          '云端歌单与本地曲库，各端随时同步',
+          '双层叠卡封面，支持一键跨平台推送',
+          '点下播放键，安安静静听完这一晚'
+        ]
+      },
+      {
+        title: '爱错',
+        artist: '王力宏 · 跨源兜底',
+        glyph: '爱',
+        tag: '无损兜底',
+        c1: '#2563eb', c2: '#60a5fa',
+        lyrics: [
+          '北风毫不留情，把叶子吹落',
+          '脆弱的她选择了逃脱',
+          '想听的歌找不到时，自动切到可用音源',
+          '多平台聚合搜索，断链自动跨源兜底',
+          '歌单不灰，播放不中断'
+        ]
+      },
+      {
+        title: '故事FM · 断点续播',
+        artist: '播客 · 整频道离线',
+        glyph: '声',
+        tag: '整频道离线',
+        c1: '#d97706', c2: '#fbbf24',
+        lyrics: [
+          '用你的声音，讲述你的故事',
+          '支持单集与整频道离线下载，通勤无网也能听',
+          '点开自动续播上次未听完的那一秒',
+          '粘贴任意 RSS 链接即刻收藏订阅',
+          '安静地听完每一段真实人生'
+        ]
+      }
+    ];
+
+    const rows = $$('.track-row', deck);
+    const playBtn = $('[data-live-play]', deck);
+    const favBtn = $('[data-live-fav]', deck);
+    const songEl = $('[data-dock-title]', deck);
+    const artistEl = $('[data-dock-sub]', deck);
+    const recordUnit = $('[data-record-unit]', deck);
+    const glyphEl = $('[data-sleeve-glyph]', deck);
+    const tagEl = $('[data-sleeve-tag]', deck);
+    const lyricsBox = $('[data-lyrics]', deck);
+
+    const miniDock = $('[data-mini-dock]');
+    const miniTitle = $('[data-mini-title]');
+    const miniSub = $('[data-mini-sub]');
+    const miniDisc = $('[data-mini-disc]');
+
+    let dockDismissed = false;
+    const syncDockVisibility = () => {
+      if (!miniDock) return;
+      miniDock.classList.toggle('is-hidden', dockDismissed || window.scrollY < 420);
+    };
+    $('[data-mini-close]')?.addEventListener('click', () => {
+      dockDismissed = true;
+      syncDockVisibility();
+    });
+    window.addEventListener('scroll', syncDockVisibility, { passive: true });
+    syncDockVisibility();
+
+    const setLyricFocus = (activeLineIdx) => {
+      $$('.lyric-line', lyricsBox).forEach((el, i) => {
+        el.classList.toggle('is-cur', i === activeLineIdx);
+        el.classList.toggle('is-near', Math.abs(i - activeLineIdx) === 1);
+      });
+    };
+
+    const renderLyrics = (lines) => {
+      if (!lyricsBox) return;
+      lyricsBox.innerHTML = lines.map((txt, i) =>
+        `<button type="button" class="lyric-line${i === 2 ? ' is-cur' : Math.abs(i - 2) === 1 ? ' is-near' : ''}">${txt}</button>`
+      ).join('');
+      $$('.lyric-line', lyricsBox).forEach((btn, i) => {
+        btn.addEventListener('click', () => setLyricFocus(i));
+      });
+    };
+
+    const selectTrack = (idx) => {
+      const tr = TRACKS[idx] || TRACKS[0];
+      rows.forEach((r, i) => r.classList.toggle('is-active', i === idx));
+      if (songEl) songEl.textContent = tr.title;
+      if (artistEl) artistEl.textContent = tr.artist;
+      if (glyphEl) glyphEl.textContent = tr.glyph;
+      if (tagEl) tagEl.textContent = tr.tag;
+      if (recordUnit) {
+        recordUnit.style.setProperty('--disc-c1', tr.c1);
+        recordUnit.style.setProperty('--disc-c2', tr.c2);
+      }
+      if (miniTitle) miniTitle.textContent = tr.title;
+      if (miniSub) miniSub.textContent = tr.artist;
+      if (miniDisc) {
+        miniDisc.style.setProperty('--disc-c1', tr.c1);
+        miniDisc.style.setProperty('--disc-c2', tr.c2);
+      }
+      renderLyrics(tr.lyrics);
+      deck.classList.remove('is-paused');
+      if (playBtn) playBtn.textContent = '❚❚';
+    };
+
+    rows.forEach((row, i) => row.addEventListener('click', () => selectTrack(i)));
+    playBtn?.addEventListener('click', () => {
+      const paused = deck.classList.toggle('is-paused');
+      playBtn.textContent = paused ? '▶' : '❚❚';
+    });
+    favBtn?.addEventListener('click', () => {
+      const active = favBtn.getAttribute('aria-pressed') === 'true';
+      favBtn.setAttribute('aria-pressed', active ? 'false' : 'true');
+      favBtn.textContent = active ? '♡' : '♥';
+      favBtn.style.color = active ? '' : 'var(--p-accent)';
+    });
+
+    selectTrack(0);
+  }
+
+  /* ---------- 5. Curated Gallery & Cinema Lightbox ---------- */
+  const filterTabs = $$('[data-filter]');
+  const shotCards = $$('[data-platform]');
+
+  const applyFilter = (val) => {
+    filterTabs.forEach(t => t.setAttribute('aria-selected', t.dataset.filter === val ? 'true' : 'false'));
+    shotCards.forEach(card => {
+      if (val === 'featured') card.hidden = card.dataset.featured !== '1';
+      else if (val === 'all') card.hidden = false;
+      else card.hidden = card.dataset.platform !== val;
+    });
+  };
+
+  filterTabs.forEach(tab => tab.addEventListener('click', () => applyFilter(tab.dataset.filter)));
+  applyFilter('featured');
+
+  const lightbox = $('[data-lightbox]');
+  const lbImg = $('[data-lb-img]');
+  const lbCap = $('[data-lb-cap]');
+  const lbClose = $('[data-lb-close]');
+  const lbPrev = $('[data-lb-prev]');
+  const lbNext = $('[data-lb-next]');
+  let activeIdx = -1;
+
+  const visibleCards = () => shotCards.filter(c => !c.hidden);
+
+  const openLightboxAt = (idx) => {
+    const cards = visibleCards();
+    if (!cards.length || !lightbox || !lbImg || !lbCap) return;
+    activeIdx = (idx + cards.length) % cards.length;
+    const card = cards[activeIdx];
+    const img = $('img', card);
+    const capB = $('figcaption b', card);
+    const capS = $('figcaption span', card);
+    if (!img) return;
+    lbImg.src = img.src;
+    lbImg.alt = img.alt;
+    lbCap.textContent = [capB?.textContent, capS?.textContent].filter(Boolean).join(' · ');
+    lightbox.classList.add('is-open');
+    document.body.style.overflow = 'hidden';
+  };
+
+  const closeLightbox = () => {
+    if (!lightbox) return;
+    lightbox.classList.remove('is-open');
+    document.body.style.overflow = '';
+    activeIdx = -1;
+  };
+
+  const openLightboxSingle = (src, alt, cap) => {
+    if (!lightbox || !lbImg || !lbCap || !src) return;
+    activeIdx = -1;
+    lbImg.src = src;
+    lbImg.alt = alt || '';
+    lbCap.textContent = cap || alt || '';
+    lightbox.classList.add('is-open');
+    document.body.style.overflow = 'hidden';
+  };
+
+  if (lightbox) {
+    shotCards.forEach(card => {
+      card.addEventListener('click', () => {
+        const idx = visibleCards().indexOf(card);
+        if (idx >= 0) openLightboxAt(idx);
+      });
+    });
+    lbClose?.addEventListener('click', closeLightbox);
+    lbPrev?.addEventListener('click', () => { if (activeIdx >= 0) openLightboxAt(activeIdx - 1); });
+    lbNext?.addEventListener('click', () => { if (activeIdx >= 0) openLightboxAt(activeIdx + 1); });
+    lightbox.addEventListener('click', e => { if (e.target === lightbox) closeLightbox(); });
+    document.addEventListener('keydown', e => {
+      if (!lightbox.classList.contains('is-open')) return;
+      if (e.key === 'Escape') closeLightbox();
+      else if (activeIdx >= 0 && e.key === 'ArrowLeft') openLightboxAt(activeIdx - 1);
+      else if (activeIdx >= 0 && e.key === 'ArrowRight') openLightboxAt(activeIdx + 1);
+    });
+  }
+
+  /* ---------- 5b. 0.8.0 Core Workflow Dual-Device Switcher ---------- */
+  const wfTabs = $$('[data-wf-tab]');
+  const wfDeskImg = $('[data-wf-desktop-img]');
+  const wfPhoneWrap = $('[data-wf-phone]');
+  const wfPhoneImg = $('[data-wf-phone-img]');
+  const wfCapTitle = $('[data-wf-cap-title]');
+  const wfCapSub = $('[data-wf-cap-sub]');
+
+  if (wfTabs.length && wfDeskImg) {
+    const swapImg = (imgEl, nextSrc, nextAlt) => {
+      if (!imgEl || !nextSrc) return;
+      if (imgEl.getAttribute('src') === nextSrc) {
+        imgEl.alt = nextAlt || '';
+        return;
+      }
+      imgEl.style.opacity = '0.2';
+      const pre = new Image();
+      pre.onload = () => {
+        imgEl.src = nextSrc;
+        imgEl.alt = nextAlt || '';
+        imgEl.style.opacity = '1';
+      };
+      pre.src = nextSrc;
+    };
+
+    const selectWf = (tab) => {
+      wfTabs.forEach(t => t.setAttribute('aria-selected', t === tab ? 'true' : 'false'));
+      swapImg(wfDeskImg, tab.dataset.desktop, tab.dataset.desktopAlt);
+      if (wfPhoneWrap && wfPhoneImg) {
+        if (tab.dataset.phone) {
+          wfPhoneWrap.classList.remove('is-hidden');
+          swapImg(wfPhoneImg, tab.dataset.phone, tab.dataset.phoneAlt);
+        } else {
+          wfPhoneWrap.classList.add('is-hidden');
+        }
+      }
+      if (wfCapTitle) wfCapTitle.textContent = tab.dataset.capTitle || '';
+      if (wfCapSub) wfCapSub.textContent = tab.dataset.capSub || '';
+    };
+
+    wfTabs.forEach(tab => tab.addEventListener('click', () => selectWf(tab)));
+    $('[data-wf-desktop]')?.addEventListener('click', () => {
+      openLightboxSingle(wfDeskImg.src, wfDeskImg.alt, [wfCapTitle?.textContent, wfCapSub?.textContent].filter(Boolean).join(' · '));
+    });
+    wfPhoneWrap?.addEventListener('click', () => {
+      if (!wfPhoneWrap.classList.contains('is-hidden') && wfPhoneImg?.src) {
+        openLightboxSingle(wfPhoneImg.src, wfPhoneImg.alt, wfPhoneImg.alt);
+      }
+    });
+  }
+
+  /* ---------- 6. Base16384 Live Decoder ---------- */
   const B16384_BASE = 0x4e00;
   const B16384_PAD = 0x3d00;
 
@@ -92,7 +441,7 @@
     const vals = new Uint16Array(chars.length);
     for (let i = 0; i < chars.length; i++) {
       const r = chars[i].codePointAt(0) - B16384_BASE;
-      if (r < 0 || r > 0x3fff) throw new Error(en ? 'Not a Base16384 payload' : '不是合法的 Base16384 天书');
+      if (r < 0 || r > 0x3fff) throw new Error(en ? 'Invalid Base16384 character' : '包含非 Base16384 字符');
       vals[i] = r;
     }
     const tail = rem ? Math.ceil((rem * 8) / 14) : 0;
@@ -143,107 +492,93 @@
 
   const decoder = $('[data-decoder]');
   if (decoder) {
-    const panel = decoder.closest('.tanshu');
     const inputEl = $('[data-tanshu-input]', decoder);
     const outputEl = $('[data-tanshu-output]', decoder);
     const sizeEl = $('[data-tanshu-size]', decoder);
-    const copyBtn = $('[data-tanshu-copy]', decoder);
-    const samples = $$('[data-sample]', panel || decoder);
-    let currentRaw = '';
-    let currentTanshu = '';
-
-    const setSamplePressed = name => {
-      samples.forEach(b => b.setAttribute('aria-pressed', b.dataset.sample === name ? 'true' : 'false'));
+    const copyJsonBtn = $('[data-copy-json]', decoder);
+    const copyTanshuBtn = $('[data-copy-tanshu]', decoder);
+    const sampleBtns = $$('[data-sample]');
+    let currentJson = '';
+    const samplesData = {
+      music: "甤諸襌訔罗著慛貒膟丢匬囍亂恏蠦碫墆禜玵襕習擖汢廦偶崀枱蘃殬谆牂嚷帝箤袕堳潕泏灹西诗妼屉扁莐敩滢胿敋窇漢誮嶬筢矶抌嘼埮枓坂暺旞莒棒煊璴舦楫睮抍刭扆竈檆爜肐簟嵞褔猄焊溑壾賞趾差痞敯巛致嬁攋宨擦巔讉濌嘛塪羦聯椞拹衅祠蟆姱証涾浠舒粮檙豼渐婑橞坠璱笀聋悔証熩璴襔良儫梈椆褢葁螶膣忨泍搱杅挆帗盔惾兑荌喑伥篗涇袤虲菠摒祪嗝碶盭噔卵硿媚棃申莀欨澙东蚯洸耠斌偼谙赧纗罃竣螏岰嶺穒箜塹攺旊沝莉氭廖磑沄双杲巃給濘氒潼炧呕朄捪沪僅忄罷揟妰莝楍瑷劾溬嗹娼圵啙窎謫岚刜綮蟴掎揧肐峩汯恝氣硳斝襁腾桫曓甛籚蝌笕聴跁摯叴爳員貤煥詹璒讽渎旂圮絘北盢皱至痗攎潃瀯檧蘡蚚娩栬燘峳瀞犃檾璼云尷賵摿葰一㴄",
+      radio: "焳焔蘐缌佴妿绪栩帅哨及伞扞偽枲牌劄竰盓堉堚冀嘞溡癸兊僴哊傠業級摬葻胼澱欄蕋眀儋句袆湨劜佡课紟旦艻汿藧蠏侘蛧刀綛穁萪塤執巉歼稅巋悹稙泶绾绊听蜰嘏綊溘厑爘懯淎亶禔嵓矗猊約衲箹抆焌澈槳巒臦罝均湘悗莊沄堇媩懹燜昉签繨厧琉兰仂刭蜦咀訖刬盂蘘昌艒箺讹屠稳瀉職糧櫴你斝斨筷筙訄一㴆",
+      custom: "碕炬漽坎夋猛堪籖肒諄荖聒沵焟嗦窖叺罫葳循眨蝅瑊桛儥竴罆聒悒櫜荟悁硟槦慞慽蕳聪菶衮牤盥垥徎犥挤朥坁穥槧螕豩牛牧蟆坞林玖圹璊涖璦砩汅榣猪舺恱徺屣葾胵桿繢夳姉夒譜竔粵截盚萶笅儀一㴂"
     };
 
-    const render = async tanshu => {
-      currentTanshu = tanshu.trim();
-      inputEl.textContent = tanshu;
-      inputEl.classList.add('is-loading');
-      outputEl.innerHTML = `<span class="s">${en ? '// decoding in your browser…' : '// 正在本地解码…'}</span>`;
-      try {
-        const bytes = decodeBase16384(currentTanshu);
-        const json = new TextDecoder().decode(await inflateRaw(bytes));
-        const parsed = JSON.parse(json); // 校验并美化
-        const pretty = JSON.stringify(parsed, null, 2);
-        currentRaw = pretty;
-        outputEl.innerHTML = highlightJSON(pretty);
-        const kb = (json.length / 1024).toFixed(1);
-        sizeEl.innerHTML = en
-          ? `<b>${Array.from(currentTanshu).length.toLocaleString()}</b> chars → <b>${kb} KB</b> JSON`
-          : `<b>${Array.from(currentTanshu).length.toLocaleString()}</b> 字 → <b>${kb} KB</b> JSON`;
-      } catch (err) {
-        currentRaw = '';
-        outputEl.innerHTML = `<span class="k">${en ? 'Decode failed: ' : '解码失败：'}${err.message}</span>`;
-        sizeEl.textContent = en ? 'invalid payload' : '无效的天书';
-      } finally {
-        inputEl.classList.remove('is-loading');
-      }
-    };
-
-    // 示例直接内联在页面中，file:// 打开也不会因 fetch 被拦而失败。
-    let samplesData = {};
-    try {
-      const node = document.querySelector('[data-tanshu-samples]');
-      samplesData = node ? JSON.parse(node.textContent) : {};
-    } catch (_) {}
-
-    const loadSample = name => {
-      setSamplePressed(name);
-      const payload = samplesData[name];
-      if (!payload) {
-        outputEl.innerHTML = `<span class="k">${en ? 'Sample unavailable' : '示例不可用'}</span>`;
+    const decodeAndRender = async (rawText) => {
+      const trimmed = rawText.trim();
+      if (!trimmed) {
+        outputEl.innerHTML = `<span class="s">// ${en ? 'Paste Base16384 payload above…' : '在上方粘贴天书，即刻本地解码…'}</span>`;
+        sizeEl.textContent = '—';
+        currentJson = '';
         return;
       }
-      render(payload);
+      try {
+        const bytes = decodeBase16384(trimmed);
+        const json = new TextDecoder().decode(await inflateRaw(bytes));
+        const pretty = JSON.stringify(JSON.parse(json), null, 2);
+        currentJson = pretty;
+        outputEl.innerHTML = highlightJSON(pretty);
+        const chars = Array.from(trimmed).length;
+        const kb = (json.length / 1024).toFixed(2);
+        sizeEl.textContent = en ? `${chars} chars → ${kb} KB JSON` : `${chars} 汉字 → ${kb} KB JSON`;
+      } catch (err) {
+        currentJson = '';
+        outputEl.innerHTML = `<span class="n">// ${en ? 'Decode error: ' : '解码失败：'}${err.message}</span>`;
+        sizeEl.textContent = en ? 'Invalid payload' : '无效的天书格式';
+      }
     };
 
-    samples.forEach(btn => btn.addEventListener('click', () => loadSample(btn.dataset.sample)));
-    if (samples.length) loadSample(samples.find(b => b.hasAttribute('aria-pressed'))?.dataset.sample || samples[0].dataset.sample);
+    const loadSample = (key) => {
+      sampleBtns.forEach(b => b.setAttribute('aria-pressed', b.dataset.sample === key ? 'true' : 'false'));
+      const payload = samplesData[key] || '';
+      if (inputEl) inputEl.value = payload;
+      decodeAndRender(payload);
+    };
 
-    copyBtn.addEventListener('click', () => copyText(copyBtn, currentRaw || currentTanshu));
+    sampleBtns.forEach(b => b.addEventListener('click', () => loadSample(b.dataset.sample)));
+    inputEl?.addEventListener('input', () => {
+      sampleBtns.forEach(b => b.setAttribute('aria-pressed', 'false'));
+      decodeAndRender(inputEl.value);
+    });
+    copyJsonBtn?.addEventListener('click', () => copyText(copyJsonBtn, currentJson));
+    copyTanshuBtn?.addEventListener('click', () => copyText(copyTanshuBtn, inputEl?.value.trim() || ''));
+    if (sampleBtns.length) loadSample(sampleBtns[0].dataset.sample);
   }
 
-  /* ---------- 4. 命令示例 ---------- */
+  /* ---------- 7. Quick Start Workbench ---------- */
   const cmdPanel = $('[data-cmd-panel]');
   if (cmdPanel) {
     const snippets = en ? {
-      quick: `# Run it, replacing ~/Music with the folder you keep music in\n./muziko -music ~/Music\n\n# Then open this address in a browser\nhttp://localhost:8100`,
-      auth: `# Everyone in the house gets their own favorites and history\n./muziko -music ~/Music -token :dad:pass1,mom:pass2,kid:pass3\n\n# Each person opens their own address\nhttp://localhost:8100/dad?pass1`,
-      deploy: `# Install it on a NAS or router so it is always on\nbash server/deploy.sh root@192.168.1.1 yourpass /path/to/Music`,
-      remote: `# Point the phone app at the computer running Muziko\nhttp://192.168.1.10:8100`
+      app: `# Zero terminal required\n1. Install Muziko on macOS, iOS, iPadOS, tvOS, or Android\n2. Paste a Sources payload in Library search to load platforms\n3. Optional: About → Core Service → link your home server`,
+      server: `# Single-binary server with embedded Web PWA (:8100)\n./muziko -music ~/Music -token adminSecret,family1`,
+      deploy: `# Auto-detect systemd / OpenWrt / miwifi & configure daemon\nbash server/deploy.sh root@192.168.1.1 yourPassword /path/to/Music`,
+      devices: `# Phicomm R1 speaker route\nhttp://<host>:8100/<token>/index.json\n\n# Spare Android as 24/7 server (app-daemon)\nadb shell am start-foreground-service -n me.muziko.daemon/.MuzikoService --es bind :8100 --es music /sdcard/Music`
     } : {
-      quick: `# 运行它，并把 ~/Music 换成你放音乐的文件夹\n./muziko -music ~/Music\n\n# 然后在浏览器打开这个地址\nhttp://localhost:8100`,
-      auth: `# 家里每人一个账号，收藏与历史互不打扰\n./muziko -music ~/Music -token :爸爸:密码1,妈妈:密码2,孩子:密码3\n\n# 每人用自己的名字和密码打开\nhttp://localhost:8100/爸爸?密码1`,
-      deploy: `# 装到 NAS 或路由器上，就一直开着\nbash server/deploy.sh root@192.168.1.1 密码 /path/to/Music`,
-      remote: `# 手机上把客户端指向运行 Muziko 的电脑\nhttp://192.168.1.10:8100`
+      app: `# 原生 App 开箱即听\n1. 下载安装 macOS / iOS / iPadOS / tvOS / Android 客户端\n2. 在「曲库」搜索框粘贴一段天书，即刻接入主流平台\n3. 如需连回家里曲库：关于 → 核心服务 → 输入服务端地址`,
+      server: `# 单二进制启动服务端与内置 Web PWA（默认监听 :8100）\n./muziko -music ~/Music -token adminSecret,family1`,
+      deploy: `# 一键探测 systemd / OpenWrt / 小米路由器并配置后台守护\nbash server/deploy.sh root@192.168.1.1 你的密码 /path/to/Music`,
+      devices: `# 斐讯 R1 音箱直连契约\nhttp://<主机IP>:8100/<令牌>/index.json\n\n# 无屏旧 Android 变身 24 小时家庭音乐服务器 (app-daemon)\nadb shell am start-foreground-service -n me.muziko.daemon/.MuzikoService --es bind :8100 --es music /sdcard/Music`
     };
+
     const tabs = $$('[data-cmd-tab]', cmdPanel);
     const codeEl = $('[data-cmd-code]', cmdPanel);
     const copyBtn = $('[data-cmd-copy]', cmdPanel);
-    let activeKey = 'quick';
-    const renderCmd = key => {
+    let activeKey = 'app';
+
+    const renderCmd = (key) => {
       activeKey = key;
-      codeEl.textContent = snippets[key];
+      if (codeEl) {
+        codeEl.innerHTML = (snippets[key] || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/\btvOS\b/g, '<s>tvOS</s>');
+      }
       tabs.forEach(t => t.setAttribute('aria-selected', t.dataset.cmdTab === key ? 'true' : 'false'));
     };
-    tabs.forEach(tab => tab.addEventListener('click', () => renderCmd(tab.dataset.cmdTab)));
-    copyBtn.addEventListener('click', () => copyText(copyBtn, snippets[activeKey]));
-    renderCmd('quick');
-  }
 
-  /* ---------- 5. 滚动渐显 ---------- */
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
-    const targets = $$('.feature, .metric, .shot, .theme-card, .steps li, .plat, .draft-card');
-    targets.forEach(el => el.classList.add('reveal'));
-    const io = new IntersectionObserver(entries => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('is-in');
-          io.unobserve(entry.target);
-        }
-      });
-    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.06 });
-    targets.forEach(el => io.observe(el));
+    tabs.forEach(t => t.addEventListener('click', () => renderCmd(t.dataset.cmdTab)));
+    copyBtn?.addEventListener('click', () => copyText(copyBtn, snippets[activeKey]));
+    renderCmd('app');
   }
 })();
