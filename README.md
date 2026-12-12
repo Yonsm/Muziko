@@ -99,7 +99,7 @@ make -C server cross
 - `no_tls`：默认忽略上游 HTTPS 证书校验（用于根证书过期的老旧 32 位 Android TV 等环境）
 
 ```sh
-(cd server && go build -tags "no_store,no_sources,no_r1" -o muziko ./cmd/muziko)
+(cd server && go generate ./web && go build -tags "no_store,no_sources,no_r1" -o muziko ./cmd/muziko)
 ```
 
 ## 目录数据
