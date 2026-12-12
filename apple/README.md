@@ -11,11 +11,11 @@
 
 GitHub Release 默认产出免 Apple 付费开发者账号的通用安装包，安装方式如下：
 
-- **macOS（`Muziko-macOS-*.zip`，ad-hoc 签名）**：解压后将 `Muziko.app` 拖入「应用程序」。因未经过 Apple 付费公证，首次打开若系统提示「已损坏」或「无法验证开发者」，在终端执行一行命令清除下载隔离标记即可永久正常打开：
+- **macOS（`muziko-macos-*.zip`，ad-hoc 签名）**：解压后将 `Muziko.app` 拖入「应用程序」。因未经过 Apple 付费公证，首次打开若系统提示「已损坏」或「无法验证开发者」，在终端执行一行命令清除下载隔离标记即可永久正常打开：
   ```sh
   xattr -cr /Applications/Muziko.app
   ```
-- **iOS / iPadOS（`Muziko-iOS-*.ipa`，未签名）**：可使用 AltStore、SideStore、Sideloadly、TrollStore 等工具自签安装，或使用免费 Apple ID 在 Xcode 中打开 `apple/Muziko.xcodeproj` 直接编译安装到真机。
+- **iOS / iPadOS（`muziko-ios-*.ipa`，未签名）**：可使用 AltStore、SideStore、Sideloadly、TrollStore 等工具自签安装，或使用免费 Apple ID 在 Xcode 中打开 `apple/Muziko.xcodeproj` 直接编译安装到真机。
 
 ## 构建
 
