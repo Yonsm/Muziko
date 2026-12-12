@@ -63,9 +63,12 @@ class MainWindow {
   void on_resize(UINT w_px, UINT h_px);
   void on_dpi_changed(UINT new_dpi, const RECT* suggested);
   void on_lbutton_down(float dip_x, float dip_y);
+  void on_rbutton_up(float dip_x, float dip_y);
   void on_mouse_move(float dip_x, float dip_y);
   void on_mouse_wheel(short delta);
   void on_command(WORD id);
+  void copy_to_clipboard(const std::string& utf8);
+  void show_track_info(const TrackItem& t);
 
   void layout();
   void invalidate(bool dirty_chips = true);
@@ -77,7 +80,7 @@ class MainWindow {
   int compute_lyric_start(const D2D1_RECT_F& area, const std::vector<LyricLine>& lrc,
                           int* max_start_out = nullptr, int* visible_rows_out = nullptr);
 
-  void bootstrap_health();
+  void bootstrap_health(bool focus_added = false);
   void clear_remote_caches();
   void note_remote_error(const std::string& err);
   void switch_tab(MainTab tab);
@@ -157,6 +160,7 @@ class MainWindow {
   bool tab_loaded_[5] = {};
   std::string tab_queries_[5];
   float tab_scroll_y_[5] = {};
+  float podcast_feed_scroll_y_ = 0.0f;
   bool& tab_loaded(MainTab tab) { return tab_loaded_[static_cast<size_t>(tab)]; }
   std::vector<VIPStatus> vips_;
   std::vector<PodcastFeed> feeds_;

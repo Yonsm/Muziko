@@ -848,7 +848,8 @@ void PlaybackController::handle_failure(uint32_t seq, const std::string& msg) {
     if (retry_stage_ < 2 && !user_store_.force_proxy) {
       retry_stage_ = 2;
       is_buffering_ = true;
-      dispatch_retry(*cur, user_store_.quality, true, true);
+      AudioQuality q = (user_store_.quality == AudioQuality::Lossless) ? AudioQuality::High : user_store_.quality;
+      dispatch_retry(*cur, q, true, true);
       return;
     }
   }

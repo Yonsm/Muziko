@@ -429,6 +429,7 @@ struct VIPStatus {
   std::string vip_label;
   std::string token_state = "none";
   std::string token_reason;
+  std::string cookie;
 };
 
 struct SourceMeta {
