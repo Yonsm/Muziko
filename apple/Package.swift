@@ -6,8 +6,7 @@ let package = Package(
     defaultLocalization: "zh-Hans",
     platforms: [
         .iOS(.v16),
-        .macOS(.v14),
-        .tvOS(.v16)
+        .macOS(.v14)
     ],
     products: [
         .library(
