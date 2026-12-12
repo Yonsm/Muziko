@@ -465,7 +465,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
      << link_opt(L"qual:standard", L"标准", personal.quality == AudioQuality::Standard) << L"  "
      << link_opt(L"qual:high", L"极高", personal.quality == AudioQuality::High) << L"  "
      << link_opt(L"qual:lossless", L"无损", personal.quality == AudioQuality::Lossless) << L"\n"
-     << L"用户数据：<a href=\"cmd:export\">导出</a>  <a href=\"cmd:import\">导入</a>  <a href=\"cmd:clear\">清除</a>\n"
+     << L"用户数据：<a href=\"cmd:clear\">清除</a>  <a href=\"cmd:import\">导入</a>  <a href=\"cmd:export\">导出</a>\n"
      << L"核心服务：";
   if (is_rem) {
     if (!summary.remote_web_url.empty()) {
@@ -505,10 +505,10 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
     ss << L"曲库目录：" << utf8_to_wide(summary.root_dir) << L"\n";
   }
   ss << L"\n【快捷按键】\n"
-     << L"播放 / 暂停：Space   后退 / 前进 5 秒：← / →\n"
-     << L"音量 ±5%：↑ / ↓   静音：M\n"
-     << L"下一首 / 上一首：N / P · Ctrl+← / →   歌词 / 队列：L / Q\n"
-     << L"搜索：/ 或 Ctrl+F   刷新：Ctrl+R / F5   关闭：Esc";
+     << L"播放 / 暂停：Space      上首 / 下首：← / →\n"
+     << L"快退 / 快进：Shift+←/→  音量 / 静音：Ctrl+↑↓ / M\n"
+     << L"歌词 / 队列：L / Q      关闭 / 返回：Esc\n"
+     << L"收藏曲目：F             聚焦搜索：/";
 
   std::wstring content = ss.str();
   std::wstring clicked_cmd;

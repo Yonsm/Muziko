@@ -13,7 +13,7 @@
 
 namespace muziko {
 
-enum class ListHitAction { None, PlayRow, RowAction, EmptyAction };
+enum class ListHitAction { None, PlayRow, RowAction, EmptyAction, FooterAction };
 
 struct ListHitResult {
   ListHitAction action = ListHitAction::None;
@@ -41,6 +41,9 @@ class VirtualList {
   void on_wheel(float delta_y);
   bool step_inertia();  // 返回 true 表示仍在惯性滑动中
   void scroll_to_index(int idx);
+  float scroll_y() const { return scroll_y_; }
+  void scroll_to_top() { scroll_y_ = 0.0f; velocity_y_ = 0.0f; }
+  void set_scroll_y(float y) { scroll_y_ = y; velocity_y_ = 0.0f; clamp_scroll(); }
   bool is_near_bottom(float threshold_px = 240.0f) const;
 
   bool on_mouse_move(float x, float y);
@@ -52,13 +55,20 @@ class VirtualList {
     empty_msg_ = std::move(msg);
     empty_action_label_ = std::move(action_label);
   }
+  void set_footer(std::wstring label, bool loading = false) {
+    if (footer_label_ == label && footer_loading_ == loading) return;
+    footer_label_ = std::move(label);
+    footer_loading_ = loading;
+    clamp_scroll();
+  }
   void reset_device_resources() { brush_.Reset(); cached_dc_ = nullptr; }
 
   void render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
               ImageCache& img_cache, const ThemePalette& theme,
               const std::string& active_key,
               const std::vector<VIPStatus>* vips = nullptr,
-              bool is_queue_mode = false);
+              bool is_queue_mode = false,
+              bool show_badge = false);
 
  private:
   struct CachedRowText {
@@ -88,6 +98,9 @@ class VirtualList {
   std::wstring empty_msg_ = L"暂无曲目";
   std::wstring empty_action_label_;
   D2D1_RECT_F empty_action_rc_{};
+  std::wstring footer_label_;
+  bool footer_loading_ = false;
+  mutable D2D1_RECT_F footer_rc_{};
 
   ID2D1DeviceContext* cached_dc_ = nullptr;
   Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;

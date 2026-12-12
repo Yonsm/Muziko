@@ -271,38 +271,43 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_KEYDOWN: {
       bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-      if (ctrl && wp == 'F') { open_search_dialog(); return 0; }
-      if ((ctrl && wp == 'R') || wp == VK_F5) {
-        if (active_tab_ == MainTab::Library) { rescan_library(); return 0; }
-        reload_current_tab(); show_toast("正在刷新当前内容", false); return 0;
+      bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+      bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+      bool rep = (lp & (1 << 30)) != 0;
+      if (alt) break;
+      if (ctrl && !shift) {
+        if (wp == VK_UP || wp == VK_DOWN) { player_.set_volume(user_store_.volume + (wp == VK_UP ? 0.05 : -0.05)); return 0; }
+        if (wp == 'F' && !rep) { open_search_dialog(); return 0; }
+        break;
       }
-      if (ctrl && wp == VK_LEFT) { player_.play_previous(); return 0; }
-      if (ctrl && wp == VK_RIGHT) { player_.play_next(false); return 0; }
-      if (wp == VK_SPACE) { trigger_play_or_fallback(); return 0; }
+      if (shift && !ctrl) {
+        if (wp == VK_LEFT || wp == VK_RIGHT) {
+          if (const auto* ct = player_.current_track(); ct && ct->kind != "radio" && player_.duration() > 0.1) {
+            player_.seek(player_.position() + (wp == VK_RIGHT ? 1.0 : -1.0) * (ct->kind == "podcast" ? 15.0 : 5.0));
+          }
+          return 0;
+        }
+        break;
+      }
+      if (ctrl || shift || rep) break;
       if (wp == VK_ESCAPE) {
         if (overlay_ != OverlayMode::None) { OverlayMode prev = overlay_; overlay_ = OverlayMode::None; if (prev == OverlayMode::Queue) restore_or_reload_current_tab(); else invalidate(); return 0; }
         if (active_tab_ == MainTab::Podcast && !active_feed_id_.empty()) { active_feed_id_.clear(); podcast_unheard_only_ = false; apply_podcast_filter(); return 0; }
+        if (!search_query_.empty()) { search_query_.clear(); tab_queries_[static_cast<size_t>(active_tab_)].clear(); reload_current_tab(); return 0; }
+        break;
       }
-      if (!ctrl) {
-        if (wp == VK_LEFT || wp == VK_RIGHT) {
-          const auto* ct = player_.current_track();
-          double step = (ct && ct->kind == "podcast") ? 15.0 : 5.0;
-          player_.seek(std::max(0.0, player_.position() + (wp == VK_RIGHT ? step : -step)));
-          return 0;
-        }
-        if (wp == VK_UP) { player_.set_volume(user_store_.volume + 0.05); return 0; }
-        if (wp == VK_DOWN) { player_.set_volume(user_store_.volume - 0.05); return 0; }
-        if (wp == 'M') { player_.toggle_mute(); return 0; }
-        if (wp == 'N') { player_.play_next(false); return 0; }
-        if (wp == 'P') { player_.play_previous(); return 0; }
-        if (wp == 'L') { overlay_ = (overlay_ == OverlayMode::Lyrics) ? OverlayMode::None : OverlayMode::Lyrics; invalidate(); return 0; }
-        if (wp == 'Q') {
-          if (overlay_ == OverlayMode::Queue) { overlay_ = OverlayMode::None; restore_or_reload_current_tab(); }
-          else { overlay_ = OverlayMode::Queue; list_.set_empty_state(L"暂无曲目", L""); list_.set_items(user_store_.queue); invalidate(); }
-          return 0;
-        }
-        if (wp == VK_OEM_2) { open_search_dialog(); return 0; }
+      if (wp == VK_SPACE) { trigger_play_or_fallback(); return 0; }
+      if (wp == VK_LEFT) { player_.play_previous(); return 0; }
+      if (wp == VK_RIGHT) { player_.play_next(false); return 0; }
+      if (wp == 'M') { player_.toggle_mute(); return 0; }
+      if (wp == 'F') { if (const auto* ct = player_.current_track()) toggle_track_favorite(*ct); return 0; }
+      if (wp == 'L') { if (overlay_ == OverlayMode::Lyrics) overlay_ = OverlayMode::None; else { lyrics_in_cover_ = true; overlay_ = OverlayMode::Lyrics; } invalidate(); return 0; }
+      if (wp == 'Q') {
+        if (overlay_ == OverlayMode::Queue) { overlay_ = OverlayMode::None; restore_or_reload_current_tab(); }
+        else { overlay_ = OverlayMode::Queue; list_.set_empty_state(L"暂无曲目", L""); set_list_items(user_store_.queue); invalidate(); }
+        return 0;
       }
+      if (wp == VK_OEM_2) { open_search_dialog(); return 0; }
       break;
     }
     case WM_TIMER:
@@ -794,6 +799,8 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
       if (clear_query) search_query_.clear();
       board_offset_ = 0;
       board_has_more_ = true;
+      board_loading_more_ = false;
+      sync_list_footer();
       tab_loaded(MainTab::Discover) = false;
       invalidate();
       uint32_t gen = ++req_gen_;
@@ -802,15 +809,15 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
         std::vector<TrackItem> items;
         bool has_more = false;
         std::string err;
-        cli.fetch_board_tracks(bid, 80, 0, items, has_more, err);
+        cli.fetch_board_tracks(bid, 30, 0, items, has_more, err);
         return [this, gen, has_more, items = std::move(items), err]() mutable {
           if (gen != req_gen_) return;
           if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
-          board_has_more_ = has_more;
           board_offset_ = static_cast<int>(items.size());
+          board_has_more_ = has_more && board_offset_ < 500;
           discover_tracks_ = std::move(items);
           tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
-          list_.set_items(discover_tracks_);
+          set_list_items(discover_tracks_);
           invalidate();
         };
       });
@@ -977,7 +984,7 @@ void MainWindow::on_paint() {
   auto draw_top_btn = [&](float right_x, float width, const std::wstring& txt, bool primary, bool enabled = true, bool active = false) {
     D2D1_RECT_F rc{right_x - width, 9.0f, right_x, 45.0f};
     D2D1_COLOR_F bg = primary ? theme_.accent : (active ? theme_.accent_soft : theme_.card);
-    if (!enabled) bg.a *= 0.45f;
+    if (!enabled) bg.a *= 0.38f;
     brush->SetColor(bg);
     dc->FillRoundedRectangle(D2D1::RoundedRect(rc, 18.0f, 18.0f), brush);
     if (!primary && !active) {
@@ -985,17 +992,17 @@ void MainWindow::on_paint() {
       dc->DrawRoundedRectangle(D2D1::RoundedRect(rc, 18.0f, 18.0f), brush, 1.0f);
     }
     D2D1_COLOR_F fg = primary ? D2D1::ColorF(1.0f, 1.0f, 1.0f) : (active ? theme_.accent : theme_.text_primary);
-    if (!enabled) fg.a *= 0.45f;
+    if (!enabled) fg.a *= 0.38f;
     brush->SetColor(fg);
     dc->DrawText(txt.c_str(), static_cast<UINT32>(txt.size()), btn_fmt, rc, brush);
   };
 
   bool is_narrow = (w < 720.0f);
-  float search_w = is_narrow ? 56.0f : 88.0f;
+  float search_w = is_narrow ? 56.0f : 72.0f;
   float search_right = w - 96.0f;
   float sec_right = search_right - search_w - 8.0f;
   draw_top_btn(w - 18.0f, 70.0f, L"设置", false);
-  draw_top_btn(search_right, search_w, is_narrow ? L"搜索" : L"搜索 (Ctrl+F)", false);
+  draw_top_btn(search_right, search_w, L"搜索", false);
   batch_dl_rc_ = D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
   if (overlay_ == OverlayMode::Lyrics) {
     const TrackItem* cur_tr = player_.current_track();
@@ -1123,7 +1130,11 @@ void MainWindow::on_paint() {
     bool show_boot_bar = boot_connecting_ && (now_ms - boot_started_ms_ >= 1000);
     bool show_sweep = (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_) || (now_ms < scan_bar_hide_ms_);
     if (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_ && !scan_bar_since_ms_) scan_bar_since_ms_ = now_ms;
-    list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, overlay_ == OverlayMode::Queue);
+    bool is_queue = (overlay_ == OverlayMode::Queue);
+    bool show_badge = is_queue || active_tab_ == MainTab::Mine ||
+                      (active_tab_ == MainTab::Discover && !search_query_.empty() &&
+                       active_online_source_.empty() && summary_.online_sources.size() > 1);
+    list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, is_queue, show_badge);
     if (show_boot_bar || (show_sweep && tab_bar_active(now_ms))) {
       float bar_w = (std::max)(80.0f, w * 0.38f), eased = 0.5f - 0.5f * std::cos((static_cast<float>(now_ms % 1150) / 1150.0f) * 3.14159265f);
       float x0 = -bar_w + (w + bar_w) * eased;
@@ -1243,6 +1254,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   float w = d2d_.dip_width();
   if (slow_cancel_rc_.right > slow_cancel_rc_.left && dip_x >= slow_cancel_rc_.left && dip_x <= slow_cancel_rc_.right && dip_y >= slow_cancel_rc_.top && dip_y <= slow_cancel_rc_.bottom) {
     ++req_gen_; set_tab_loading(active_tab_, false);
+    board_loading_more_ = false; local_loading_more_ = false; sync_list_footer();
     if (list_.items().empty()) list_.set_empty_state(L"已取消加载", L"");
     invalidate(); return;
   }
@@ -1254,7 +1266,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
       return;
     }
     bool is_narrow = (w < 720.0f);
-    float search_w = is_narrow ? 56.0f : 88.0f;
+    float search_w = is_narrow ? 56.0f : 72.0f;
     float search_right = w - 96.0f;
     float search_left = search_right - search_w;
     float sec_right = search_left - 8.0f;
@@ -1428,7 +1440,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
       } else {
         overlay_ = OverlayMode::Queue;
         list_.set_empty_state(L"暂无曲目", L"");
-        list_.set_items(user_store_.queue);
+        set_list_items(user_store_.queue);
         invalidate();
       }
       return;
@@ -1489,12 +1501,17 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     }
     return;
   }
+  if (lhit.action == ListHitAction::FooterAction && overlay_ == OverlayMode::None) {
+    if (active_tab_ == MainTab::Library) load_more_library();
+    else if (active_tab_ == MainTab::Discover && search_query_.empty()) load_more_board();
+    return;
+  }
   if (lhit.index >= 0 && lhit.index < static_cast<int>(list_.items().size())) {
     const TrackItem& t = list_.items()[static_cast<size_t>(lhit.index)];
     if (lhit.action == ListHitAction::RowAction) {
       if (overlay_ == OverlayMode::Queue) {
         player_.remove_from_queue(lhit.index);
-        list_.set_items(user_store_.queue, false);
+        set_list_items(user_store_.queue, false);
         invalidate();
       } else if (t.kind == "podcast_feed") {
         open_podcast_feed({t.rid.empty() ? t.url : t.rid, t.title, t.category.empty() ? "播客" : t.category, t.url, t.pic, t.source}, true);
@@ -1574,53 +1591,87 @@ void MainWindow::rescan_library() {
 
 void MainWindow::switch_tab(MainTab tab) {
   bool same_tab = active_tab_ == tab;
-  if (!same_tab) {
-    tab_queries_[static_cast<size_t>(active_tab_)] = search_query_;
-    search_query_ = tab_queries_[static_cast<size_t>(tab)];
+  if (same_tab) {
+    if (overlay_ != OverlayMode::None) {
+      OverlayMode prev = overlay_;
+      overlay_ = OverlayMode::None;
+      if (prev == OverlayMode::Queue) restore_or_reload_current_tab();
+      else invalidate();
+      return;
+    }
+    if (list_.scroll_y() > 4.0f) {
+      list_.scroll_to_top();
+      tab_scroll_y_[static_cast<size_t>(tab)] = 0.0f;
+      invalidate(false);
+      return;
+    }
+    if (tab == MainTab::Podcast && !active_feed_id_.empty()) {
+      active_feed_id_.clear();
+      podcast_unheard_only_ = false;
+      tab_scroll_y_[static_cast<size_t>(tab)] = 0.0f;
+      apply_podcast_filter();
+      return;
+    }
+    if (tab == MainTab::Library) {
+      rescan_library();
+      return;
+    }
+    return;
   }
+  tab_queries_[static_cast<size_t>(active_tab_)] = search_query_;
+  tab_scroll_y_[static_cast<size_t>(active_tab_)] = list_.scroll_y();
+  search_query_ = tab_queries_[static_cast<size_t>(tab)];
   active_tab_ = tab;
-  if (!same_tab && tab != tab_loading_tab_ && !(tab == MainTab::Library && local_scanning_)) scan_bar_hide_ms_ = 0;
+  if (tab != tab_loading_tab_ && !(tab == MainTab::Library && local_scanning_)) scan_bar_hide_ms_ = 0;
   chips_cached_ = false;
   chip_scroll_x_ = 0.0f;
   overlay_ = OverlayMode::None;
   if (tab == MainTab::Mine) {
-    auto has = [&](const std::string& k) { return k == "hist" ? !user_store_.history.empty() : (k == "fav" ? !user_store_.favorites.empty() : (k == "podcasts" ? !enabled_podcast_sources_.empty() && (!user_store_.podcast_subs.empty() || !user_store_.podcast_ep_favs.empty()) : (k == "radios" && !enabled_radio_sources_.empty() && !user_store_.radio_subs.empty()))); };
-    std::string pick = has(user_store_.mine_tab) ? user_store_.mine_tab : "hist";
-    if (!has(pick)) for (const char* k : {"hist", "fav", "podcasts", "radios"}) if (has(k)) { pick = k; break; }
-    active_playlist_id_.clear();
-    mine_sub_ = pick == "fav" ? MineSubTab::Favorites : (pick == "podcasts" ? MineSubTab::Podcasts : (pick == "radios" ? MineSubTab::Radios : MineSubTab::History));
+    bool keep_custom = !active_playlist_id_.empty() &&
+        std::any_of(user_store_.playlists.begin(), user_store_.playlists.end(),
+                    [&](const PlaylistInfo& p) { return p.id == active_playlist_id_; });
+    if (!keep_custom) {
+      auto has = [&](const std::string& k) { return k == "hist" ? !user_store_.history.empty() : (k == "fav" ? !user_store_.favorites.empty() : (k == "podcasts" ? !enabled_podcast_sources_.empty() && (!user_store_.podcast_subs.empty() || !user_store_.podcast_ep_favs.empty()) : (k == "radios" && !enabled_radio_sources_.empty() && !user_store_.radio_subs.empty()))); };
+      std::string pick = has(user_store_.mine_tab) ? user_store_.mine_tab : "hist";
+      if (!has(pick)) for (const char* k : {"hist", "fav", "podcasts", "radios"}) if (has(k)) { pick = k; break; }
+      active_playlist_id_.clear();
+      mine_sub_ = pick == "fav" ? MineSubTab::Favorites : (pick == "podcasts" ? MineSubTab::Podcasts : (pick == "radios" ? MineSubTab::Radios : MineSubTab::History));
+    }
   }
   if (user_store_.tab != tab_key(tab)) {
     user_store_.tab = tab_key(tab);
     user_store_.save();
   }
-  if (tab == MainTab::Library && same_tab) { rescan_library(); return; }
   restore_or_reload_current_tab();
 }
 
 void MainWindow::restore_or_reload_current_tab() {
   if (active_tab_ != MainTab::Mine && (!tab_loaded(active_tab_) || (active_tab_ == MainTab::Library && local_scanning_))) {
+    tab_scroll_y_[static_cast<size_t>(active_tab_)] = 0.0f;
     reload_current_tab();
     return;
   }
   ++req_gen_;
+  board_loading_more_ = false;
+  local_loading_more_ = false;
   set_tab_loading(tab_loading_tab_, false);
   list_.set_error("");
   list_.set_empty_state(L"暂无曲目", L"");
   switch (active_tab_) {
-    case MainTab::Discover: list_.set_items(discover_tracks_); invalidate(); break;
+    case MainTab::Discover: set_list_items(discover_tracks_); break;
     case MainTab::Library:
       if (!summary_.is_remote() && search_query_.empty() && local_dir_filter_.empty())
         list_.set_empty_state(L"暂无本地音频", L"切换曲库目录");
       else
         list_.set_empty_state(summary_.is_remote() ? L"远程曲库暂无音频" : L"没有匹配的曲目", L"");
-      list_.set_items(local_tracks_);
-      invalidate();
+      set_list_items(local_tracks_);
       break;
     case MainTab::Podcast: apply_podcast_filter(); break;
     case MainTab::Radio: apply_radio_filter(); break;
     case MainTab::Mine: load_mine(); break;
   }
+  list_.set_scroll_y(tab_scroll_y_[static_cast<size_t>(active_tab_)]);
+  invalidate();
 }
 
 void MainWindow::reload_current_tab() {
@@ -1642,6 +1693,8 @@ void MainWindow::load_discover() {
   std::string src = active_online_source_;
   board_offset_ = 0;
   board_has_more_ = false;
+  board_loading_more_ = false;
+  sync_list_footer();
   run_bg_task([this, gen, q, src]() -> std::function<void()> {
     MuzikoClient cli;
     std::string err;
@@ -1654,12 +1707,12 @@ void MainWindow::load_discover() {
         if (!err.empty()) { note_remote_error(err); show_toast(err, true); }
         discover_tracks_ = std::move(tracks);
         tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
-        list_.set_items(discover_tracks_);
+        set_list_items(discover_tracks_);
         invalidate();
       };
     }
     BoardsResult boot;
-    cli.fetch_boards_with_first(80, boot, err);
+    cli.fetch_boards_with_first(30, boot, err);
     std::string bid;
     if (!src.empty()) {
       for (const auto& b : boot.boards) {
@@ -1670,7 +1723,7 @@ void MainWindow::load_discover() {
       bid = !boot.first_board_id.empty() ? boot.first_board_id : (boot.boards.empty() ? "" : boot.boards[0].id);
     }
     if ((boot.first_board_id != bid || boot.tracks.empty()) && !bid.empty()) {
-      cli.fetch_board_tracks(bid, 80, 0, boot.tracks, boot.has_more, err);
+      cli.fetch_board_tracks(bid, 30, 0, boot.tracks, boot.has_more, err);
     }
     return [this, gen, bds = std::move(boot.boards), bid, has_more = boot.has_more,
             tracks = std::move(boot.tracks), err]() mutable {
@@ -1679,21 +1732,45 @@ void MainWindow::load_discover() {
       boards_ = std::move(bds);
       active_board_id_ = bid;
       board_offset_ = static_cast<int>(tracks.size());
-      board_has_more_ = has_more;
+      board_has_more_ = has_more && board_offset_ < 500;
       if (!err.empty()) note_remote_error(err);
-      list_.set_error((!err.empty() && tracks.empty()) ? ("加载失败：" + err + "（按 F5 重试）") : "");
+      list_.set_error((!err.empty() && tracks.empty()) ? ("加载失败：" + err) : "");
       if (!err.empty() && !tracks.empty()) show_toast(err, true);
       discover_tracks_ = std::move(tracks);
       tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
-      list_.set_items(discover_tracks_);
+      set_list_items(discover_tracks_);
       invalidate();
     };
   });
 }
 
+static std::vector<TrackItem> dedup_append(std::vector<TrackItem>& dst, std::vector<TrackItem>& src) {
+  std::unordered_set<std::string> seen;
+  seen.reserve(dst.size());
+  for (const auto& t : dst) seen.insert(t.canonical_key());
+  std::vector<TrackItem> fresh;
+  for (auto& t : src) if (seen.insert(t.canonical_key()).second) fresh.push_back(std::move(t));
+  if (!fresh.empty()) dst.insert(dst.end(), fresh.begin(), fresh.end());
+  return fresh;
+}
+
+void MainWindow::sync_list_footer() {
+  bool is_queue = (overlay_ == OverlayMode::Queue);
+  if (!is_queue && active_tab_ == MainTab::Discover && search_query_.empty() && board_has_more_ && !discover_tracks_.empty()) {
+    list_.set_footer(board_loading_more_ ? L"加载中..." : L"加载更多", board_loading_more_);
+  } else if (!is_queue && active_tab_ == MainTab::Library && local_has_more_ && !local_tracks_.empty()) {
+    int rem = (std::max)(1, local_total_ - local_offset_);
+    list_.set_footer(local_loading_more_ ? L"加载中..." : (L"加载更多（剩余 " + std::to_wstring(rem) + L" 首）"), local_loading_more_);
+  } else {
+    list_.set_footer(L"", false);
+  }
+}
+
 void MainWindow::load_more_board() {
-  if (active_board_id_.empty() || board_loading_more_ || !board_has_more_) return;
+  if (active_board_id_.empty() || board_loading_more_ || !board_has_more_ || board_offset_ >= 500) return;
   board_loading_more_ = true;
+  sync_list_footer();
+  invalidate();
   uint32_t gen = req_gen_.load();
   std::string bid = active_board_id_;
   int off = board_offset_;
@@ -1702,30 +1779,31 @@ void MainWindow::load_more_board() {
     std::vector<TrackItem> more;
     bool has_more = false;
     std::string err;
-    cli.fetch_board_tracks(bid, 80, off, more, has_more, err);
-    return [this, gen, has_more, more = std::move(more)]() mutable {
-      board_loading_more_ = false;
+    cli.fetch_board_tracks(bid, 30, off, more, has_more, err);
+    return [this, gen, has_more, more = std::move(more), err = std::move(err)]() mutable {
       if (gen != req_gen_) return;
-      board_has_more_ = has_more;
+      board_loading_more_ = false;
+      if (!err.empty()) { sync_list_footer(); show_toast("加载失败：" + err, true); invalidate(); return; }
       board_offset_ += static_cast<int>(more.size());
-      if (!more.empty()) {
-        discover_tracks_.insert(discover_tracks_.end(), more.begin(), more.end());
-        list_.append_items(std::move(more));
-        invalidate();
-      }
+      board_has_more_ = has_more && !more.empty() && board_offset_ < 500;
+      auto fresh = dedup_append(discover_tracks_, more);
+      append_list_items(std::move(fresh));
+      invalidate();
     };
   });
 }
 
 void MainWindow::load_library(const std::string& q, const std::string& dir) {
   local_dir_filter_ = dir;
+  local_loading_more_ = false;
+  sync_list_footer();
   tab_loaded(MainTab::Library) = false;
   uint32_t gen = ++req_gen_;
   run_bg_task([this, gen, q, dir]() -> std::function<void()> {
     MuzikoClient cli;
     LocalLibraryPage page;
     std::string err;
-    cli.fetch_local(q, dir, 0, 200, true, page, err);
+    cli.fetch_local(q, dir, 0, 100, true, page, err);
     return [this, gen, q, dir, page = std::move(page), err]() mutable {
       if (gen != req_gen_) return;
       if (!err.empty()) {
@@ -1757,10 +1835,11 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
         list_.set_empty_state(summary_.is_remote() ? L"远程曲库暂无音频" : L"没有匹配的曲目", L"");
       }
       local_offset_ = static_cast<int>(page.tracks.size());
-      local_has_more_ = local_offset_ < page.total;
+      local_total_ = page.total;
+      local_has_more_ = local_offset_ < local_total_;
       local_tracks_ = std::move(page.tracks);
       tab_loaded(MainTab::Library) = !local_scanning_;
-      list_.set_items(local_tracks_);
+      set_list_items(local_tracks_);
       invalidate();
     };
   });
@@ -1769,6 +1848,8 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
 void MainWindow::load_more_library() {
   if (local_loading_more_ || !local_has_more_) return;
   local_loading_more_ = true;
+  sync_list_footer();
+  invalidate();
   uint32_t gen = req_gen_.load();
   std::string q = search_query_;
   std::string dir = local_dir_filter_;
@@ -1777,17 +1858,17 @@ void MainWindow::load_more_library() {
     MuzikoClient cli;
     LocalLibraryPage page;
     std::string err;
-    cli.fetch_local(q, dir, off, 200, false, page, err);
-    return [this, gen, page = std::move(page)]() mutable {
-      local_loading_more_ = false;
+    cli.fetch_local(q, dir, off, 100, false, page, err);
+    return [this, gen, page = std::move(page), err = std::move(err)]() mutable {
       if (gen != req_gen_) return;
+      local_loading_more_ = false;
+      if (!err.empty()) { sync_list_footer(); show_toast("加载失败：" + err, true); invalidate(); return; }
       local_offset_ += static_cast<int>(page.tracks.size());
-      local_has_more_ = local_offset_ < page.total && !page.tracks.empty();
-      if (!page.tracks.empty()) {
-        local_tracks_.insert(local_tracks_.end(), page.tracks.begin(), page.tracks.end());
-        list_.append_items(std::move(page.tracks));
-        invalidate();
-      }
+      local_total_ = page.tracks.empty() ? local_offset_ : page.total;
+      local_has_more_ = local_offset_ < local_total_ && !page.tracks.empty();
+      auto fresh = dedup_append(local_tracks_, page.tracks);
+      append_list_items(std::move(fresh));
+      invalidate();
     };
   });
 }
@@ -1797,7 +1878,7 @@ void MainWindow::apply_podcast_filter() {
     std::vector<TrackItem> rows;
     rows.reserve(feeds_.size());
     for (const auto& f : feeds_) rows.push_back(feed_to_row(f));
-    list_.set_items(std::move(rows));
+    set_list_items(std::move(rows));
     invalidate();
     return;
   }
@@ -1806,18 +1887,20 @@ void MainWindow::apply_podcast_filter() {
     if (ep.source == summary_.feed_region_id("podcast") && ep.country.empty()) ep.country = user_store_.podcast_country;
   }
   if (!podcast_unheard_only_) {
-    list_.set_items(podcast_all_episodes_);
+    set_list_items(podcast_all_episodes_);
   } else {
     std::vector<TrackItem> filtered;
     for (const auto& ep : podcast_all_episodes_) {
       if (!is_episode_finished(user_store_, ep)) filtered.push_back(ep);
     }
-    list_.set_items(std::move(filtered));
+    set_list_items(std::move(filtered));
   }
   invalidate();
 }
 
 void MainWindow::open_podcast_feed(const PodcastFeed& f, bool auto_play) {
+  if (active_tab_ != MainTab::Podcast) tab_scroll_y_[static_cast<size_t>(active_tab_)] = list_.scroll_y();
+  tab_scroll_y_[static_cast<size_t>(MainTab::Podcast)] = 0.0f;
   active_tab_ = MainTab::Podcast;
   overlay_ = OverlayMode::None;
   user_store_.tab = "podcast";
@@ -1965,7 +2048,7 @@ void MainWindow::load_podcasts() {
       podcast_unheard_only_ = false;
       podcast_all_episodes_.clear();
       if (!err.empty()) note_remote_error(err);
-      list_.set_error((!err.empty() && feeds_.empty()) ? ("加载失败：" + err + "（按 F5 重试）") : "");
+      list_.set_error((!err.empty() && feeds_.empty()) ? ("加载失败：" + err) : "");
       if (!err.empty() && !feeds_.empty()) show_toast(err, true);
       tab_loaded(MainTab::Podcast) = err.empty() || !feeds_.empty();
       apply_podcast_filter();
@@ -1975,14 +2058,14 @@ void MainWindow::load_podcasts() {
 
 void MainWindow::apply_radio_filter() {
   if (summary_.feed_is_remote("radio", user_store_.radio_source) || active_radio_cat_.empty()) {
-    list_.set_items(radio_all_stations_);
+    set_list_items(radio_all_stations_);
   } else {
     std::vector<TrackItem> filtered;
     for (const auto& s : radio_all_stations_) {
       std::string cat = s.category.empty() ? "综合" : s.category;
       if (cat == active_radio_cat_) filtered.push_back(s);
     }
-    list_.set_items(std::move(filtered));
+    set_list_items(std::move(filtered));
   }
   invalidate();
 }
@@ -2052,16 +2135,16 @@ void MainWindow::load_mine() {
   if (!active_playlist_id_.empty()) {
     for (const auto& pl : user_store_.playlists) {
       if (pl.id == active_playlist_id_) {
-        list_.set_items(pl.items);
+        set_list_items(pl.items);
         invalidate();
         return;
       }
     }
   }
   if (mine_sub_ == MineSubTab::History) {
-    list_.set_items(user_store_.history);
+    set_list_items(user_store_.history);
   } else if (mine_sub_ == MineSubTab::Radios) {
-    list_.set_items(user_store_.radio_subs);
+    set_list_items(user_store_.radio_subs);
   } else if (mine_sub_ == MineSubTab::Podcasts) {
     std::vector<TrackItem> rows;
     rows.reserve(user_store_.podcast_subs.size() + user_store_.podcast_ep_favs.size());
@@ -2071,9 +2154,9 @@ void MainWindow::load_mine() {
     for (const auto& ep : user_store_.podcast_ep_favs) {
       rows.push_back(ep);
     }
-    list_.set_items(std::move(rows));
+    set_list_items(std::move(rows));
   } else {
-    list_.set_items(user_store_.favorites);
+    set_list_items(user_store_.favorites);
   }
   invalidate();
 }
@@ -2183,7 +2266,7 @@ void MainWindow::open_search_dialog() {
           filtered.push_back(st);
         }
       }
-      list_.set_items(std::move(filtered));
+      set_list_items(std::move(filtered));
       invalidate();
     } else {
       uint32_t gen = ++req_gen_;
@@ -2225,7 +2308,7 @@ void MainWindow::open_search_dialog() {
           }
           radio_all_stations_ = std::move(res.list);
           tab_loaded(MainTab::Radio) = true;
-          list_.set_items(radio_all_stations_);
+          set_list_items(radio_all_stations_);
           invalidate();
         };
       });
@@ -2302,14 +2385,25 @@ void MainWindow::on_command(WORD id) {
   if (id == 4004) { player_.play_previous(); return; }
   if (id == 4005) { player_.stop(); return; }
 
-  if (id >= kCmdThemeAuto && id <= kCmdThemeSlate) {
-    const char* names[] = {"auto", "porcelain", "glass", "paper", "obsidian", "slate"};
-    user_store_.theme = names[id - kCmdThemeAuto];
-    user_store_.save();
+  auto apply_theme = [&]() {
     theme_ = resolve_theme(user_store_.theme);
     sweep_brush_.Reset();
     BOOL dark_bar = theme_.is_dark ? TRUE : FALSE;
     DwmSetWindowAttribute(hwnd_, 20, &dark_bar, sizeof(dark_bar));
+  };
+  auto reload_after_store_reset = [&]() {
+    apply_theme();
+    player_.on_queue_replaced();
+    active_playlist_id_.clear();
+    if (active_tab_ == MainTab::Mine) load_mine();
+    else invalidate();
+  };
+
+  if (id >= kCmdThemeAuto && id <= kCmdThemeSlate) {
+    const char* names[] = {"auto", "porcelain", "glass", "paper", "obsidian", "slate"};
+    user_store_.theme = names[id - kCmdThemeAuto];
+    user_store_.save();
+    apply_theme();
     invalidate();
     return;
   }
@@ -2422,15 +2516,10 @@ void MainWindow::on_command(WORD id) {
       std::wstring path;
       if (dialogs::pick_open_json(hwnd_, L"导入个人数据备份", path)) {
         if (dialogs::confirm_action(hwnd_, L"确认导入",
-                                    L"导入将覆盖当前的收藏、历史和歌单，确定继续？")) {
+                                    L"导入将覆盖当前的收藏、历史、歌单与设置，确定继续？")) {
           std::string err;
           bool ok = user_store_.import_backup(path, err);
-          if (ok) {
-            player_.on_queue_replaced();
-            active_playlist_id_.clear();
-            if (active_tab_ == MainTab::Mine) load_mine();
-            else invalidate();
-          }
+          if (ok) reload_after_store_reset();
           show_toast(ok ? "备份已导入" : err, !ok);
         }
       }
@@ -2448,17 +2537,14 @@ void MainWindow::on_command(WORD id) {
       show_toast(user_store_.force_proxy ? "已开启服务端代理" : "已关闭服务端代理，恢复直连", false);
       break;
     case kCmdClearPersonal:
-      if (dialogs::confirm_action(hwnd_, L"清空个人数据",
-                                  L"确定清空全部收藏、播放历史、自建歌单与断点进度？此操作不可撤销。")) {
+      if (dialogs::confirm_action(hwnd_, L"清除数据",
+                                  L"确定清空全部收藏、历史、歌单、进度与设置？此操作不可撤销。")) {
         if (!user_store_.clear_all()) {
-          show_toast("清空个人数据失败", true);
+          show_toast("清除数据失败", true);
           break;
         }
-        player_.on_queue_replaced();
-        active_playlist_id_.clear();
-        if (active_tab_ == MainTab::Mine) load_mine();
-        else invalidate();
-        show_toast("个人数据已清空", false);
+        reload_after_store_reset();
+        show_toast("已清除本机数据", false);
       }
       break;
     case kCmdAbout: {

@@ -86,6 +86,15 @@ class MainWindow {
   void restore_or_reload_current_tab();
   void reload_current_tab();
   void load_discover();
+  void sync_list_footer();
+  void set_list_items(std::vector<TrackItem> items, bool reset_scroll = true) {
+    list_.set_items(std::move(items), reset_scroll);
+    sync_list_footer();
+  }
+  void append_list_items(std::vector<TrackItem> items) {
+    if (!items.empty()) list_.append_items(std::move(items));
+    sync_list_footer();
+  }
   void load_more_board();
   void load_library(const std::string& q = "", const std::string& dir = "");
   void load_more_library();
@@ -147,6 +156,7 @@ class MainWindow {
   std::vector<TrackItem> local_tracks_;
   bool tab_loaded_[5] = {};
   std::string tab_queries_[5];
+  float tab_scroll_y_[5] = {};
   bool& tab_loaded(MainTab tab) { return tab_loaded_[static_cast<size_t>(tab)]; }
   std::vector<VIPStatus> vips_;
   std::vector<PodcastFeed> feeds_;
@@ -173,6 +183,7 @@ class MainWindow {
 
   // 分页与扫描状态
   int local_offset_ = 0;
+  int local_total_ = 0;
   bool local_has_more_ = false;
   bool local_loading_more_ = false;
   bool local_scanning_ = false;
