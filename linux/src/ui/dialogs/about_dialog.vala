@@ -60,11 +60,6 @@ namespace Muziko {
             brand.append (brand_lbl);
             header.start_widget = brand;
 
-            dots_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            dots_box.add_css_class ("mz-theme-dots");
-            render_theme_dots ();
-            header.center_widget = dots_box;
-
             var btn_close = new Gtk.Button.from_icon_name ("window-close-symbolic");
             btn_close.add_css_class ("mz-icon-btn");
             btn_close.tooltip_text = "关闭";
@@ -88,6 +83,28 @@ namespace Muziko {
             add_kv (info_card, "构建时间", bt);
             add_link_kv (info_card, "项目主页", "https://Yonsm.github.io/Muziko", "Yonsm.github.io/Muziko ↗");
             add_link_kv (info_card, "代码仓库", "https://github.com/Yonsm/Muziko", "github.com/Yonsm/Muziko ↗");
+            inner.append (info_card);
+
+            var settings_sec_lbl = new Gtk.Label ("应用设置");
+            settings_sec_lbl.xalign = 0.0f;
+            settings_sec_lbl.add_css_class ("mz-muted");
+            inner.append (settings_sec_lbl);
+
+            var settings_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
+            settings_card.add_css_class ("mz-card");
+
+            var theme_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+            var theme_lbl = new Gtk.Label ("界面主题");
+            theme_lbl.xalign = 0.0f;
+            theme_lbl.hexpand = true;
+            theme_lbl.add_css_class ("mz-row-sub");
+            dots_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            dots_box.add_css_class ("mz-theme-dots");
+            render_theme_dots ();
+            theme_row.append (theme_lbl);
+            theme_row.append (dots_box);
+            settings_card.append (theme_row);
+
             var data_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
             var data_lbl = new Gtk.Label ("用户数据");
             data_lbl.xalign = 0.0f;
@@ -107,12 +124,12 @@ namespace Muziko {
             data_row.append (btn_clear);
             data_row.append (btn_import);
             data_row.append (btn_export);
-            info_card.append (data_row);
+            settings_card.append (data_row);
 
             remote_slot = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
-            info_card.append (remote_slot);
+            settings_card.append (remote_slot);
             render_remote_rows ();
-            inner.append (info_card);
+            inner.append (settings_card);
 
             var stat_sec_lbl = new Gtk.Label ("服务信息");
             stat_sec_lbl.xalign = 0.0f;
@@ -145,16 +162,19 @@ namespace Muziko {
             key_sec_lbl.add_css_class ("mz-muted");
             inner.append (key_sec_lbl);
 
-            var key_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 6);
+            var key_card = new Gtk.Grid () { column_homogeneous = true, column_spacing = 18, row_spacing = 6 };
             key_card.add_css_class ("mz-card");
-            add_kv (key_card, "播放 / 暂停", "Space");
-            add_kv (key_card, "后退 / 前进 5 秒", "← / →");
-            add_kv (key_card, "音量 ±5%", "↑ / ↓");
-            add_kv (key_card, "静音", "M");
-            add_kv (key_card, "下一首 / 上一首", "N / P · Ctrl+← / →");
-            add_kv (key_card, "歌词 / 队列", "L / Q");
-            add_kv (key_card, "刷新当前内容", "Ctrl+R");
-            add_kv (key_card, "关闭浮层", "Esc");
+            string[,] keys = {
+                { "播放 / 暂停", "Space" }, { "上首 / 下首", "← / →" },
+                { "快退 / 快进", "Shift+←/→" }, { "音量 / 静音", "Ctrl+↑↓ / M" },
+                { "歌词 / 队列", "L / Q" }, { "关闭 / 返回", "Esc" },
+                { "收藏曲目", "F" }, { "聚焦搜索", "/" }
+            };
+            for (int i = 0; i < keys.length[0]; i++) {
+                var cell = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+                add_kv (cell, keys[i, 0], keys[i, 1]);
+                key_card.attach (cell, i % 2, i / 2, 1, 1);
+            }
             inner.append (key_card);
 
             sheet.append (inner);

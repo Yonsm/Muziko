@@ -108,6 +108,10 @@ namespace Muziko {
         }
 
         public void activate () {
+            if (mode == "pl" && active_playlist () != null) {
+                refresh ();
+                return;
+            }
             var saved = UserStore.normalize_mine_tab (controller.user_store.mine_tab);
             string[] order = { saved, "hist", "fav", "podcasts", "radios" };
             mode = "hist"; active_playlist_id = "";

@@ -72,10 +72,6 @@ namespace Muziko {
             });
             top_row.append (src_box);
 
-            var search_wrap = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            search_wrap.add_css_class ("mz-search-bar");
-            search_wrap.hexpand = true;
-
             filter_entry = new Gtk.SearchEntry ();
             filter_entry.placeholder_text = "电台或网址";
             filter_entry.hexpand = true;
@@ -89,13 +85,12 @@ namespace Muziko {
                 render_radios ();
             });
             filter_entry.activate.connect (discover_radios);
-            search_wrap.append (filter_entry);
 
             var btn_discover = new Gtk.Button.with_label ("搜索");
             btn_discover.add_css_class ("mz-btn-primary");
             btn_discover.clicked.connect (discover_radios);
 
-            top_row.append (search_wrap);
+            top_row.append (filter_entry);
             top_row.append (btn_discover);
             append (top_row);
 
@@ -364,6 +359,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
+                        if (all_radios.length == 0) loaded = false;
                         show_empty (@"加载电台榜失败：$err");
                         return Source.REMOVE;
                     });
@@ -537,12 +533,11 @@ namespace Muziko {
 
                 var line = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
                 line.hexpand = true;
-                string r_badge = item.source_badge ();
                 var row = new TrackRow (
                     item,
                     cur_key.length > 0 && cur_key == item.canonical_key (),
                     controller.user_store.is_radio_subscribed (item.canonical_key (), item.url),
-                    r_badge,
+                    "",
                     controller,
                     false,
                     false,
@@ -571,6 +566,18 @@ namespace Muziko {
             lbl.margin_top = 48;
             lbl.margin_bottom = 48;
             list_box.append (lbl);
+        }
+
+        public void focus_search () { filter_entry.grab_focus (); }
+
+        public bool exit_search () {
+            if (!search_mode && filter_entry.text.length == 0) return false;
+            search_mode = false;
+            search_results = new GenericArray<TrackItem> ();
+            filter_entry.text = "";
+            render_cats ();
+            render_radios ();
+            return true;
         }
 
         private static void clear_box (Gtk.Box box) {

@@ -1,8 +1,8 @@
-/* 流光 glass（冷银晴空扁平质感，色板对齐 web/index.htm） */
+/* 流光 glass */
 @define-color mz_bg #eef2f8;
 @define-color mz_card #ffffff;
 @define-color mz_card_hover #eef2f9;
-@define-color mz_glass rgba(255, 255, 255, 0.94);
+@define-color mz_glass rgba(255, 255, 255, 0.92);
 @define-color mz_sheet_top #ffffff;
 @define-color mz_sheet_bottom #eef2f8;
 @define-color mz_line rgba(15, 23, 42, 0.08);
