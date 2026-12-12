@@ -213,7 +213,7 @@ namespace Muziko {
             return parse_online_tracks (obj);
         }
 
-        public string resolve_playback_uri (TrackItem track, AudioQuality quality, out HashTable<string, string>? headers_out = null, bool fresh = false, bool proxy = false) throws ServiceError {
+        public string resolve_playback_uri (TrackItem track, AudioQuality quality, out HashTable<string, string>? headers_out = null, bool fresh = false, bool proxy = false, TrackItem? next = null) throws ServiceError {
             headers_out = null;
             var args = new Json.Object ();
             args.set_string_member ("kind", track.kind);
@@ -227,6 +227,16 @@ namespace Muziko {
             args.set_boolean_member ("proxyHeaders", true);
             if (fresh) args.set_boolean_member ("fresh", true);
             if (proxy) args.set_boolean_member ("proxy", true);
+            if (next != null) {
+                var n = new Json.Object ();
+                n.set_string_member ("kind", next.kind);
+                n.set_string_member ("source", next.source);
+                n.set_string_member ("rid", next.rid);
+                n.set_string_member ("quality", quality.to_raw ());
+                n.set_string_member ("title", next.title);
+                n.set_string_member ("artist", next.artist);
+                args.set_object_member ("next", n);
+            }
             var obj = EmbeddedService.shared ().invoke ("url", args);
             var u = json_str (obj, "url");
             if (u.length == 0) throw new ServiceError.FAILED ("未获取到播放地址");
@@ -495,6 +505,33 @@ namespace Muziko {
         }
 
 
+        public bool[] check_downloaded (GenericArray<TrackItem> tracks) {
+            bool[] out_arr = new bool[tracks.length];
+            if (tracks.length == 0) return out_arr;
+            try {
+                var arr = new Json.Array ();
+                for (int i = 0; i < tracks.length; i++) {
+                    var t = tracks[i];
+                    var item = new Json.Object ();
+                    item.set_string_member ("source", t.source);
+                    item.set_string_member ("rid", t.rid);
+                    item.set_string_member ("title", t.title);
+                    item.set_string_member ("artist", t.artist);
+                    arr.add_object_element (item);
+                }
+                var args = new Json.Object ();
+                args.set_array_member ("items", arr);
+                var obj = EmbeddedService.shared ().invoke ("download_check", args);
+                if (obj != null && obj.has_member ("exists") && obj.get_member ("exists").get_node_type () == Json.NodeType.ARRAY) {
+                    var ex = obj.get_array_member ("exists");
+                    if (ex.get_length () == tracks.length) {
+                        for (int i = 0; i < tracks.length; i++) out_arr[i] = ex.get_boolean_element (i);
+                    }
+                }
+            } catch (ServiceError e) {}
+            return out_arr;
+        }
+
         public bool download_track (TrackItem track, AudioQuality quality) throws ServiceError {
             if (!track.is_downloadable ()) {
                 throw new ServiceError.FAILED ("该曲目不支持下载入库");
@@ -507,6 +544,12 @@ namespace Muziko {
             args.set_string_member ("artist", track.artist);
             var obj = EmbeddedService.shared ().invoke ("download", args);
             return !json_bool (obj, "skipped");
+        }
+
+        public void cancel_downloads () {
+            try {
+                EmbeddedService.shared ().invoke ("cancel_downloads");
+            } catch (ServiceError e) {}
         }
 
         private GenericArray<TrackItem> parse_online_tracks (Json.Object obj) {

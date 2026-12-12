@@ -54,10 +54,20 @@ namespace Muziko {
             var mark_wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             mark_wrap.add_css_class ("mz-brand-mark");
             mark_wrap.append (new BrandMark (22));
+            var title_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+            title_row.valign = Gtk.Align.CENTER;
             var brand_lbl = new Gtk.Label ("众乐乐");
             brand_lbl.add_css_class ("mz-brand-title");
+            brand_lbl.valign = Gtk.Align.END;
+            var slogan_lbl = new Gtk.Label ("独乐乐 · 不如众乐乐");
+            slogan_lbl.add_css_class ("mz-brand-sub");
+            slogan_lbl.valign = Gtk.Align.END;
+            slogan_lbl.margin_bottom = 2;
+            slogan_lbl.ellipsize = Pango.EllipsizeMode.END;
+            title_row.append (brand_lbl);
+            title_row.append (slogan_lbl);
             brand.append (mark_wrap);
-            brand.append (brand_lbl);
+            brand.append (title_row);
             header.start_widget = brand;
 
             var btn_close = new Gtk.Button.from_icon_name ("mz-close-symbolic");

@@ -53,8 +53,9 @@ namespace Muziko {
             var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
 
             dir_values.add ("");
-            dir_dropdown = new Gtk.DropDown.from_strings ({ "全部合集" });
-            dir_dropdown.visible = false;
+            dir_dropdown = new Gtk.DropDown.from_strings ({ "全部" });
+            dir_dropdown.visible = FileUtils.test (has_dirs_marker (), FileTest.EXISTS);
+            dir_dropdown.sensitive = false;
             dir_dropdown.notify["selected"].connect (() => {
                 if (updating_dropdown) return;
                 uint idx = dir_dropdown.selected;
@@ -267,7 +268,7 @@ namespace Muziko {
             var labels = new GenericArray<string> ();
 
             dir_values.add ("");
-            labels.add (@"全部合集 ($(page.total))");
+            labels.add (@"全部 ($(page.total))");
             uint selected_idx = 0;
 
             for (int i = 0; i < page.dirs.length; i++) {
@@ -278,12 +279,29 @@ namespace Muziko {
                 if (d == active_dir) selected_idx = (uint) (i + 1);
             }
 
-            dir_dropdown.visible = page.dirs.length > 0;
+            bool has_dirs = page.dirs.length > 0;
+            dir_dropdown.visible = has_dirs;
+            dir_dropdown.sensitive = has_dirs;
+            if (!page.scanning || has_dirs) save_has_dirs_marker (has_dirs);
             string[] arr = new string[labels.length];
             for (int i = 0; i < labels.length; i++) arr[i] = labels[i];
             dir_dropdown.model = new Gtk.StringList (arr);
             dir_dropdown.selected = selected_idx;
             updating_dropdown = false;
+        }
+
+        private static string has_dirs_marker () {
+            return Path.build_filename (Environment.get_user_cache_dir (), "muziko", "has_local_dirs");
+        }
+
+        private static void save_has_dirs_marker (bool has_dirs) {
+            var p = has_dirs_marker ();
+            if (has_dirs) {
+                DirUtils.create_with_parents (Path.get_dirname (p), 0700);
+                try { FileUtils.set_contents (p, "1"); } catch (Error e) {}
+            } else {
+                FileUtils.unlink (p);
+            }
         }
 
         private void update_load_more () {

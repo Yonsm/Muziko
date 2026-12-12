@@ -164,8 +164,7 @@ namespace Muziko {
                 }
                 if (country.length > 0) parts.add (country);
                 if (tags.length > 0) parts.add (tags);
-                parts.add ("实时直播流");
-                return join_parts (parts, "实时直播流");
+                return join_parts (parts, "网络电台");
             }
             if (kind == "podcast") {
                 if (artist.length > 0) parts.add (artist);

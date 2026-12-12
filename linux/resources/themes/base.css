@@ -396,17 +396,25 @@ scale.mz-scale slider {
   border: none;
   border-radius: 10px;
   color: @mz_text_3;
+  opacity: 0.42;
   font-size: 17px;
   font-weight: 500;
   padding: 6px 10px;
 }
 
-.mz-lyric-line:hover {
+.mz-lyric-line.near {
+  opacity: 0.72;
+}
+
+.mz-lyric-line:not(.active):hover {
   color: @mz_text_2;
+  opacity: 0.88;
+  background-color: @mz_line;
 }
 
 .mz-lyric-line.active {
   color: @mz_text;
+  opacity: 1;
   font-size: 22px;
   font-weight: 700;
 }

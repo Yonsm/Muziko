@@ -401,7 +401,7 @@ namespace Muziko {
             if (cur != null) {
                 lbl_sub.label = controller.is_buffering
                     ? "正在缓冲..."
-                    : cur.display_subtitle ();
+                    : (cur.display_subtitle () + (controller.is_proxied ? " · 代理" : ""));
             }
 
             var mode = controller.config.play_mode;
