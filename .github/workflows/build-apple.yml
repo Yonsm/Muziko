@@ -41,6 +41,6 @@ jobs:
         with:
           name: muziko-apple
           path: |
-            dist/Muziko-macOS*.zip
-            dist/Muziko-iOS*.ipa
+            dist/muziko-macos*.zip
+            dist/muziko-ios*.ipa
           if-no-files-found: error

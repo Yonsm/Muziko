@@ -64,7 +64,7 @@ jobs:
 
       - name: Verify .deb packaging, library load path & desktop entry
         run: |
-          DEB_FILE="$(ls dist/muziko-desktop_*_amd64.deb | head -n1)"
+          DEB_FILE="$(ls dist/muziko-linux-amd64.deb | head -n1)"
           dpkg-deb --info "${DEB_FILE}"
           dpkg-deb --contents "${DEB_FILE}"
           sudo apt-get install -y "./${DEB_FILE}"
