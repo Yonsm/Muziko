@@ -48,8 +48,8 @@ pack_deb() {
   arch="$(dpkg --print-architecture 2>/dev/null || uname -m)"
   case "$arch" in x86_64) arch="amd64" ;; aarch64) arch="arm64" ;; esac
 
-  local stage="$DIST_DIR/deb/muziko-desktop_${VERSION}_${arch}"
-  local out="$DIST_DIR/muziko-desktop_${VERSION}_${arch}.deb"
+  local stage="$DIST_DIR/deb/muziko-linux-${arch}"
+  local out="$DIST_DIR/muziko-linux-${arch}.deb"
   rm -rf "$stage"
   mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$stage/usr/lib/muziko" \
     "$stage/usr/share/applications" "$stage/usr/share/icons/hicolor/scalable/apps"
@@ -79,10 +79,12 @@ EOF
 
 pack_appimage() {
   [ "${SKIP_BUILD:-0}" = "1" ] || build_gtk
-  local arch appdir out tool
+  local arch out_arch appdir out tool
   arch="$(uname -m)"
+  out_arch="$arch"
+  case "$arch" in x86_64) out_arch="amd64" ;; aarch64) out_arch="arm64" ;; esac
   appdir="$DIST_DIR/AppDir"
-  out="$DIST_DIR/Muziko-${VERSION}-${arch}.AppImage"
+  out="$DIST_DIR/muziko-linux-${out_arch}.AppImage"
 
   rm -rf "$appdir"
   mkdir -p "$appdir/usr/bin" "$appdir/usr/lib" \
