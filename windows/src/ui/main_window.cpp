@@ -38,8 +38,6 @@ constexpr WORD kCmdQualHigh = 5151;
 constexpr WORD kCmdQualLossless = 5152;
 
 constexpr WORD kCmdPickMusicDir = 5201;
-constexpr WORD kCmdExportBackup = 5204;
-constexpr WORD kCmdImportBackup = 5205;
 constexpr WORD kCmdAbout = 5206;
 constexpr WORD kCmdNewPlaylist = 5208;
 constexpr WORD kCmdClearPersonal = 5213;
@@ -282,7 +280,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: {
       float scale = 96.0f / d2d_.dpi();
       float mx = GET_X_LPARAM(lp) * scale, my = GET_Y_LPARAM(lp) * scale;
-      if (!toast_msg_.empty() && toast_until_ms_ == 0 && my < 64.0f) { toast_msg_.clear(); invalidate(false); return 0; }
+      if (!toast_msg_.empty() && toast_until_ms_ == 0 && !exporting_ && mx >= toast_rc_.left && mx <= toast_rc_.right && my >= toast_rc_.top && my <= toast_rc_.bottom) { toast_msg_.clear(); invalidate(false); return 0; }
       on_lbutton_down(mx, my);
       return 0;
     }
@@ -1104,7 +1102,7 @@ void MainWindow::on_paint() {
   }
   {
     D2D1_RECT_F m_rc{w - 54.0f, 9.0f, w - 18.0f, 45.0f};
-    brush->SetColor(D2D1::ColorF(theme_.text_primary.r, theme_.text_primary.g, theme_.text_primary.b, theme_.is_dark ? 0.06f : 0.05f));
+    brush->SetColor(D2D1::ColorF(theme_.text_primary.r, theme_.text_primary.g, theme_.text_primary.b, theme_.is_dark ? 0.035f : 0.028f));
     dc->FillRoundedRectangle(D2D1::RoundedRect(m_rc, 18.0f, 18.0f), brush);
     brush->SetColor(theme_.text_secondary);
     float mx1 = m_rc.left + 10.0f, mx2 = m_rc.right - 10.0f;
@@ -1285,10 +1283,12 @@ void MainWindow::on_paint() {
   dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_);
 
   // Toast 提示条（顶栏正中，与顶栏 36px 按钮齐平，按文案自适应宽度）
+  toast_rc_ = {};
   if (!toast_msg_.empty()) {
-    std::wstring wt = utf8_to_wide(toast_msg_);
+    std::wstring wt = utf8_to_wide((toast_until_ms_ == 0 && !exporting_) ? (toast_msg_ + "  ×") : toast_msg_);
     float tw = std::clamp(static_cast<float>(wt.size()) * 14.0f + 44.0f, 120.0f, std::min(520.0f, w - 40.0f));
     D2D1_RECT_F trc{w * 0.5f - tw * 0.5f, 9.0f, w * 0.5f + tw * 0.5f, 45.0f};
+    toast_rc_ = trc;
     brush->SetColor(toast_err_ ? theme_.danger : theme_.text_primary);
     dc->FillRoundedRectangle(D2D1::RoundedRect(trc, 18.0f, 18.0f), brush);
     brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f));
@@ -2586,26 +2586,6 @@ void MainWindow::open_header_menu(POINT pt) {
     }
   }
   if (has_top) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  auto vip_sources = summary_.vip_sources();
-  if (!vip_sources.empty()) {
-    HMENU acc = CreatePopupMenu();
-    for (size_t i = 0; i < vip_sources.size() && i < 32; ++i) {
-      const auto& m = vip_sources[i];
-      bool logged = std::any_of(vips_.begin(), vips_.end(), [&](const VIPStatus& v) { return v.platform == m.id && v.logged_in; });
-      std::wstring label = utf8_to_wide((m.name.empty() ? provider_short_name(m.id) : m.name) + (logged ? "（已登录）" : "（未登录）"));
-      if (!summary_.read_only && (m.supports_qr || logged)) {
-        HMENU sub = CreatePopupMenu();
-        AppendMenuW(sub, MF_STRING, static_cast<UINT_PTR>(kCmdVipManualBase + i), L"输入凭据");
-        if (m.supports_qr) AppendMenuW(sub, MF_STRING, static_cast<UINT_PTR>(kCmdVipBase + i), L"扫码登录");
-        if (logged) AppendMenuW(sub, MF_STRING, static_cast<UINT_PTR>(kCmdVipLogoutBase + i), L"退出");
-        AppendMenuW(acc, MF_POPUP | (logged ? MF_CHECKED : 0), reinterpret_cast<UINT_PTR>(sub), label.c_str());
-      } else {
-        UINT flags = MF_STRING | (logged ? MF_CHECKED : 0) | (summary_.read_only ? MF_GRAYED : 0);
-        AppendMenuW(acc, flags, static_cast<UINT_PTR>(kCmdVipManualBase + i), label.c_str());
-      }
-    }
-    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(acc), L"平台账号");
-  }
   AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(kCmdAbout), L"偏好设置");
   SetForegroundWindow(hwnd_);
   int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
@@ -3208,29 +3188,6 @@ void MainWindow::on_command(WORD id) {
     case kCmdPickMusicDir:
       open_music_folder_picker();
       break;
-    case kCmdExportBackup: {
-      bool has_vip = !summary_.read_only && std::any_of(vips_.begin(), vips_.end(), [](const VIPStatus& v) { return v.logged_in; });
-      if (has_vip && !dialogs::confirm_action(hwnd_, L"导出数据", L"备份将包含收藏、歌单、历史、设置与会员登录凭据（含登录凭据，请勿分享给他人），确定继续？")) break;
-      std::wstring path;
-      if (dialogs::pick_save_json(hwnd_, L"导出个人数据备份", L"muziko.json", path)) {
-        bool ok = user_store_.export_backup(path);
-        show_toast(ok ? "备份已导出" : "导出备份失败", !ok);
-      }
-      break;
-    }
-    case kCmdImportBackup: {
-      std::wstring path;
-      if (dialogs::pick_open_json(hwnd_, L"导入个人数据备份", path)) {
-        if (dialogs::confirm_action(hwnd_, L"确认导入",
-                                    L"导入将覆盖当前的收藏、历史、歌单与设置，并导入其中的会员登录凭据（如有），确定继续？")) {
-          std::string err;
-          bool ok = user_store_.import_backup(path, err);
-          if (ok) reload_after_store_reset();
-          show_toast(ok ? "备份已导入" : err, !ok);
-        }
-      }
-      break;
-    }
     case kCmdToggleProxy:
       user_store_.force_proxy = !user_store_.force_proxy;
       user_store_.save();
@@ -3270,18 +3227,53 @@ void MainWindow::on_command(WORD id) {
         else if (cmd == L"qual:lossless") on_command(kCmdQualLossless);
         else if (cmd == L"pick_dir") on_command(kCmdPickMusicDir);
         else if (cmd == L"proxy") on_command(kCmdToggleProxy);
-        else if (cmd == L"export") on_command(kCmdExportBackup);
-        else if (cmd == L"import") on_command(kCmdImportBackup);
         else if (cmd == L"clear") on_command(kCmdClearPersonal);
+        else if (cmd == L"copy_core") copy_to_clipboard(summary_.remote_url);
         else if (cmd == L"src_sw" || cmd == L"src_ed") {
           bool changed = false;
           dialogs::show_sources_dialog(hwnd_, cmd == L"src_ed", changed, [this](const std::string& s) { copy_to_clipboard(s); });
           if (changed) { clear_remote_caches(); bootstrap_health(true); show_toast("音源配置已更新", false); invalidate(); }
         }
+        else if (cmd.rfind(L"tf:", 0) == 0) {
+          std::string kind = wide_to_utf8(cmd.substr(3));
+          if (summary_.read_only && kind != "user") break;
+          bool imported = false, has_vips = false;
+          std::vector<VIPStatus> new_vips;
+          dialogs::show_transfer_dialog(hwnd_, kind, imported, new_vips, has_vips,
+                                        [this](const std::string& s) { copy_to_clipboard(s); });
+          if (imported) {
+            if (kind == "user") {
+              user_store_.reload_from_core();
+              reload_after_store_reset();
+              show_toast("已导入用户数据", false);
+            } else if (kind == "vip") {
+              if (has_vips) vips_ = std::move(new_vips);
+              else bootstrap_health();
+              cloud_playlists_.clear();
+              if (active_tab_ == MainTab::Discover) load_discover();
+              else tab_loaded(MainTab::Discover) = false;
+              invalidate(true);
+              show_toast("已导入平台账号", false);
+            } else if (kind == "sources") {
+              clear_remote_caches();
+              bootstrap_health(true);
+              show_toast("已导入动态音源", false);
+              invalidate();
+            }
+          }
+        }
         else if (cmd.rfind(L"vip:", 0) == 0) on_command(static_cast<WORD>(kCmdVipBase + std::stoi(cmd.substr(4))));
         break;
       }
       if (act == dialogs::AboutAction::SwitchCore) {
+        auto norm_core = [](std::string s) {
+          size_t b = s.find_first_not_of(" \t\r\n");
+          if (b == std::string::npos) return std::string{};
+          s = s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
+          while (!s.empty() && s.back() == '/') s.pop_back();
+          return s;
+        };
+        std::string prev_url = norm_core(summary_.remote_url);
         std::string url_in = summary_.remote_url;
         if (!dialogs::prompt_text(hwnd_, L"切换核心服务",
                                   L"输入远程服务地址；留空切回内置核心",
@@ -3293,6 +3285,7 @@ void MainWindow::on_command(WORD id) {
                                   })) {
           break;
         }
+        if (norm_core(url_in) == prev_url) break;
         if (url_in.empty()) {
           summary_.remote_url.clear();
           summary_.remote_error.clear();

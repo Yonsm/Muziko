@@ -14,11 +14,6 @@ namespace muziko::dialogs {
 /// 系统原生文件夹选择对话框（IFileOpenDialog）。
 bool pick_folder(HWND owner, const std::wstring& title, std::string& path_utf8_out);
 
-/// 系统原生文件打开/保存对话框（用于个人数据备份导入导出）。
-bool pick_open_json(HWND owner, const std::wstring& title, std::wstring& path_out);
-bool pick_save_json(HWND owner, const std::wstring& title,
-                    const std::wstring& default_name, std::wstring& path_out);
-
 /// 系统原生文本输入对话框（使用 Win32 原生 EDIT 控件，100% 兼容中文 IME 与无障碍）。
 bool prompt_text(HWND owner, const std::wstring& title, const std::wstring& label,
                  const std::string& initial_utf8, bool multiline,
@@ -54,6 +49,13 @@ enum class QRLoginOutcome {
 /// 系统原生扫码登录对话框（显示服务端生成的二维码 PNG 并每 2 秒轮询登录状态）。
 QRLoginOutcome show_qr_login(HWND owner, const SourceMeta& meta,
                              std::vector<VIPStatus>& vips_out);
+
+/// 系统原生数据迁移对话框（扫码 / 天书双模式，支持 user / vip / sources）。
+bool show_transfer_dialog(HWND owner, const std::string& kind,
+                          bool& imported_out,
+                          std::vector<VIPStatus>& vips_out,
+                          bool& has_vips_out,
+                          std::function<void(const std::string&)> on_copy = nullptr);
 
 bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out,
                          std::function<void(const std::string&)> on_copy = nullptr);
