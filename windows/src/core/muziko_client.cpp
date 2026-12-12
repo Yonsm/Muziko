@@ -159,7 +159,8 @@ bool MuzikoClient::fetch_health(ServiceSummary& out, std::string& err) {
 
 bool MuzikoClient::fetch_local(const std::string& q, const std::string& dir,
                                int offset, int limit, bool with_dirs,
-                               LocalLibraryPage& out, std::string& err) {
+                               LocalLibraryPage& out, std::string& err,
+                               const std::string& sort) {
   json::Object args;
   args["q"] = q;
   args["dir"] = dir;
@@ -167,6 +168,7 @@ bool MuzikoClient::fetch_local(const std::string& q, const std::string& dir,
   args["limit"] = limit;
   args["dirs"] = with_dirs;
   args["lang"] = default_lang_code();
+  if (!sort.empty()) args["sort"] = sort;
   json::Value res;
   if (!MuzikoBridge::instance().invoke("library", args, res, err)) return false;
 
@@ -266,7 +268,8 @@ bool MuzikoClient::fetch_online_playlists(const std::string& source, const std::
 
 bool MuzikoClient::fetch_online_playlist_detail(const std::string& source, const std::string& id,
                                                 const std::string& input, int limit, int offset,
-                                                TrackItem& playlist_out, std::vector<TrackItem>& tracks_out, std::string& err) {
+                                                TrackItem& playlist_out, std::vector<TrackItem>& tracks_out, std::string& err,
+                                                const std::string& sort) {
   json::Object args;
   args["limit"] = limit;
   args["offset"] = offset < 0 ? 0 : offset;
@@ -274,6 +277,7 @@ bool MuzikoClient::fetch_online_playlist_detail(const std::string& source, const
   if (!source.empty()) args["source"] = source;
   if (!id.empty()) args["id"] = id;
   if (!input.empty()) args["input"] = input;
+  if (!sort.empty()) args["sort"] = sort;
   json::Value res;
   if (!MuzikoBridge::instance().invoke("playlist", args, res, err)) return false;
   playlist_out = TrackItem{};
@@ -287,12 +291,17 @@ bool MuzikoClient::fetch_online_playlist_detail(const std::string& source, const
 bool MuzikoClient::export_playlist(const std::string& target_source, const std::string& name,
                                    const std::vector<TrackItem>& tracks, std::string& msg_out,
                                    std::string& err, const std::string& dir,
-                                   const std::string& lang) {
+                                   const std::string& lang, const std::string& from_source,
+                                   const std::string& from_id) {
   json::Object args;
   args["source"] = target_source;
   args["lang"] = lang;
   if (!dir.empty()) {
     args["dir"] = dir;
+  } else if (!from_source.empty() && !from_id.empty()) {
+    args["fromSource"] = from_source;
+    args["fromId"] = from_id;
+    args["name"] = name;
   } else {
     json::Array arr;
     for (const auto& t : tracks) {

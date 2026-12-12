@@ -190,16 +190,16 @@ void PlaybackController::play_list(const std::vector<TrackItem>& tracks, int sta
   play_index(user_store_.queue_index);
 }
 
-void PlaybackController::play_insert_next(const TrackItem& track) {
+bool PlaybackController::play_insert_next(const TrackItem& track) {
   if (user_store_.queue.empty()) {
     play_list({track}, 0);
-    return;
+    return true;
   }
   save_current_progress(true);
   std::string key = track.canonical_key();
   if (const auto* cur = current_track(); cur && cur->canonical_key() == key) {
     if (!is_playing()) play();
-    return;
+    return false;
   }
   stop_engine_audio();
   for (int i = static_cast<int>(user_store_.queue.size()) - 1; i >= 0; --i) {
@@ -214,9 +214,10 @@ void PlaybackController::play_insert_next(const TrackItem& track) {
   user_store_.queue_index = insert_at;
   user_store_.queue_time = 0.0;
   play_index(insert_at);
+  return true;
 }
 
-void PlaybackController::enqueue_next(const TrackItem& track) {
+bool PlaybackController::enqueue_next(const TrackItem& track) {
   std::string key = track.canonical_key();
   if (user_store_.queue.empty()) {
     user_store_.queue.push_back(track);
@@ -224,11 +225,11 @@ void PlaybackController::enqueue_next(const TrackItem& track) {
     user_store_.save_queue();
     if (on_toast_) on_toast_("已加入队列：" + track.title, false);
     if (on_change_) on_change_();
-    return;
+    return true;
   }
   if (const auto* cur = current_track(); cur && cur->canonical_key() == key) {
     if (on_toast_) on_toast_("当前正在播放：" + track.title, false);
-    return;
+    return false;
   }
   for (int i = static_cast<int>(user_store_.queue.size()) - 1; i >= 0; --i) {
     if (user_store_.queue[static_cast<size_t>(i)].canonical_key() == key) {
@@ -242,6 +243,7 @@ void PlaybackController::enqueue_next(const TrackItem& track) {
   user_store_.save_queue();
   if (on_toast_) on_toast_("下一首播放：" + track.title, false);
   if (on_change_) on_change_();
+  return true;
 }
 
 void PlaybackController::remove_from_queue(int idx) {

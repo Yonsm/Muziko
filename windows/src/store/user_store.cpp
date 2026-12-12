@@ -88,6 +88,7 @@ bool UserStore::save() const {
   kv["radio_source"] = normalize_radio_source(radio_source);
   kv["podcast_country"] = podcast_country.empty() ? "cn" : lower_ascii(podcast_country);
   kv["radio_country"] = upper_ascii(radio_country);
+  kv["sort"] = sort;
   kv["proxy"] = force_proxy ? json::Value("1") : json::Value(nullptr);
   bool ok = false;
   invoke_store("store_set", kv, ok);
@@ -363,6 +364,7 @@ void UserStore::apply_from_root(const json::Value& root) {
   if (root.get("radio_source")) radio_source = normalize_radio_source(root.str("radio_source"));
   if (root.get("podcast_country")) podcast_country = root.str("podcast_country", "cn");
   if (root.get("radio_country")) radio_country = root.str("radio_country");
+  if (root.get("sort")) { auto s = root.str("sort"); sort = (s == "title" || s == "title_desc" || s == "artist" || s == "artist_desc") ? s : ""; }
   if (root.get("proxy")) force_proxy = (root.str("proxy") == "1");
 }
 
