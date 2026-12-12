@@ -69,7 +69,6 @@ class MuzikoClient {
                        TransferImportResult& out, std::string& err);
   bool transfer_start(const std::string& kind, TransferStartResult& out, std::string& err);
   bool transfer_poll(const std::string& id, TransferPollResult& out, std::string& err);
-  void transfer_stop(const std::string& id);
 
   std::vector<bool> check_downloaded(const std::vector<TrackItem>& tracks, const std::string& dir = "");
   bool download_track(const TrackItem& track, AudioQuality quality,

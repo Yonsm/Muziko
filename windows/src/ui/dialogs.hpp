@@ -34,8 +34,11 @@ enum class AboutAction {
 /// 系统原生关于与设置对话框（对标 macOS SettingsView，支持内联设置指令、远程网页与切换连接）。
 AboutAction show_about(HWND owner, const ServiceSummary& summary,
                        const UserStore& personal,
-                       const std::vector<VIPStatus>& vip_list,
                        std::wstring* out_cmd = nullptr);
+
+/// 系统原生平台账号对话框（列出各平台状态，支持扫码登录 / 输入凭据 / 退出）。
+std::wstring show_vip_dialog(HWND owner, const ServiceSummary& summary,
+                             const std::vector<VIPStatus>& vip_list);
 
 /// 系统原生确认框。
 bool confirm_action(HWND owner, const std::wstring& title, const std::wstring& message);
@@ -50,11 +53,9 @@ enum class QRLoginOutcome {
 QRLoginOutcome show_qr_login(HWND owner, const SourceMeta& meta,
                              std::vector<VIPStatus>& vips_out);
 
-/// 系统原生数据迁移对话框（扫码 / 天书双模式，支持 user / vip / sources）。
+/// 系统原生数据迁移对话框（扫码 / 天书双模式，支持 user / vip / sources，多笔连续接收）。
 bool show_transfer_dialog(HWND owner, const std::string& kind,
-                          bool& imported_out,
-                          std::vector<VIPStatus>& vips_out,
-                          bool& has_vips_out,
+                          std::function<void(const std::string&, const std::vector<VIPStatus>&, bool)> on_imported,
                           std::function<void(const std::string&)> on_copy = nullptr);
 
 bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out,

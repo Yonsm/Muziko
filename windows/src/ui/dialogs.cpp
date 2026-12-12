@@ -420,7 +420,6 @@ HRESULT CALLBACK about_task_cb(HWND hwnd, UINT msg, WPARAM, LPARAM lp, LONG_PTR 
 
 AboutAction show_about(HWND owner, const ServiceSummary& summary,
                        const UserStore& personal,
-                       const std::vector<VIPStatus>& vip_list,
                        std::wstring* out_cmd) {
   bool is_rem = summary.is_remote();
   std::wstring mode_str = is_rem
@@ -450,22 +449,9 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
   } else {
     ss << L"动态音源：<a href=\"cmd:src_sw\">管理</a>  <a href=\"cmd:tf:sources\">迁移</a>\n";
   }
-  auto vips = summary.vip_sources();
-  if (!vips.empty()) {
-    ss << L"平台账号：";
-    for (size_t i = 0; i < vips.size() && i < 32; ++i) {
-      if (i > 0) ss << L"  ";
-      std::wstring name = utf8_to_wide(vips[i].name.empty() ? vips[i].id : vips[i].name);
-      bool logged = false;
-      for (const auto& st : vip_list) {
-        if (st.platform == vips[i].id) { logged = st.logged_in; break; }
-      }
-      std::wstring label = name + (logged ? L"（已登录）" : L"（未登录）");
-      if (summary.read_only) ss << label;
-      else ss << L"<a href=\"cmd:vip:" << i << L"\">" << label << L"</a>";
-    }
-    if (summary.read_only) ss << L" · 由主用户管理";
-    else ss << L"  <a href=\"cmd:tf:vip\">迁移</a>";
+  if (!summary.vip_sources().empty()) {
+    ss << L"平台账号：<a href=\"cmd:vip\">" << (summary.read_only ? L"查看" : L"管理") << L"</a>";
+    if (!summary.read_only) ss << L"  <a href=\"cmd:tf:vip\">迁移</a>";
     ss << L"\n";
   }
   ss << L"用户数据：<a href=\"cmd:clear\">清除</a>  <a href=\"cmd:tf:user\">迁移</a>\n";
@@ -573,6 +559,42 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
     if (pressed == kBtnSwitch) return AboutAction::SwitchCore;
   }
   return AboutAction::Close;
+}
+
+std::wstring show_vip_dialog(HWND owner, const ServiceSummary& summary,
+                             const std::vector<VIPStatus>& vip_list) {
+  auto vips = summary.vip_sources();
+  std::wostringstream ss;
+  ss << (summary.read_only
+             ? L"当前连接为只读模式，平台账号由主用户统一管理。\n\n"
+             : L"支持扫码或输入凭据登录各平台账号，解锁高音质、云歌单与推送。\n\n");
+  for (size_t i = 0; i < vips.size(); ++i) {
+    if (i > 0) ss << L"\n";
+    const auto& m = vips[i];
+    auto it = std::find_if(vip_list.begin(), vip_list.end(),
+                           [&](const VIPStatus& v) { return v.platform == m.id && v.logged_in; });
+    bool logged = (it != vip_list.end());
+    const wchar_t* st = !logged ? L"未登录"
+                      : (it->token_state == "valid" ? L"有效" : (it->token_state == "invalid" ? L"已失效" : L"待验证"));
+    ss << utf8_to_wide(m.name.empty() ? m.id : m.name) << L"（" << st << L"）";
+    if (!summary.read_only) {
+      if (m.supports_qr) ss << L"  <a href=\"cmd:qr:" << i << L"\">扫码登录</a>";
+      ss << L"  <a href=\"cmd:manual:" << i << L"\">输入凭据</a>";
+      if (logged) ss << L"  <a href=\"cmd:logout:" << i << L"\">退出</a>";
+    }
+  }
+  std::wstring content = ss.str(), clicked;
+  TASKDIALOGCONFIG cfg{};
+  cfg.cbSize = sizeof(cfg);
+  cfg.hwndParent = owner;
+  cfg.dwFlags = TDF_ENABLE_HYPERLINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+  cfg.dwCommonButtons = TDCBF_CLOSE_BUTTON;
+  cfg.pszWindowTitle = L"平台账号 · 众乐乐";
+  cfg.pszContent = content.c_str();
+  cfg.pfCallback = about_task_cb;
+  cfg.lpCallbackData = reinterpret_cast<LONG_PTR>(&clicked);
+  TaskDialogIndirect(&cfg, nullptr, nullptr, nullptr);
+  return clicked;
 }
 
 bool confirm_action(HWND owner, const std::wstring& title, const std::wstring& message) {
@@ -706,7 +728,7 @@ LRESULT CALLBACK qr_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       ncm.lfMessageFont.lfHeight = -S(13);
       st->font = CreateFontIndirectW(&ncm.lfMessageFont);
       RECT rc{}; GetClientRect(hwnd, &rc);
-      int cw = rc.right - rc.left, ch = rc.bottom - rc.top, pad = S(22), qr_sz = S(256);
+      int cw = rc.right - rc.left, ch = rc.bottom - rc.top, pad = S(22), qr_sz = S(288);
       int qr_x = (cw - qr_sz) / 2, qr_y = S(48);
       st->qr_rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
       auto mk = [&](const wchar_t* cls, const wchar_t* txt, DWORD style, int x, int y, int w, int h, int id) {
@@ -837,8 +859,7 @@ struct TransferDialogState {
   TransferStartResult pending_start;
   TransferPollResult pending_poll;
   TransferImportResult pending_import;
-  std::vector<VIPStatus> result_vips;
-  bool has_result_vips = false, imported = false, done = false;
+  bool done = false;
   bool is_failed = false, is_refresh = false, has_lan = true, copying = false, importing = false;
   int tab = 0;  // 0 = 扫码, 1 = 天书
   UINT dpi = 96;
@@ -850,6 +871,7 @@ struct TransferDialogState {
   HBITMAP qr_bmp = nullptr;
   int qr_w = 0, qr_h = 0;
   RECT qr_rect{};
+  std::function<void(const std::string&, const std::vector<VIPStatus>&, bool)> on_imported;
   std::function<void(const std::string&)> on_copy;
   std::atomic<bool> alive{true}, polling{false};
   std::atomic<int> gen{0};
@@ -860,9 +882,7 @@ void stop_transfer_session(HWND hwnd, const std::shared_ptr<TransferDialogState>
   ++st->gen;
   KillTimer(hwnd, kTimerTfPoll);
   st->polling.store(false);
-  std::string sid = std::move(st->session_id);
   st->session_id.clear();
-  if (!sid.empty()) std::thread([sid]() { MuzikoClient{}.transfer_stop(sid); }).detach();
 }
 
 void start_transfer_qr(HWND hwnd, const std::shared_ptr<TransferDialogState>& st, bool refresh = false) {
@@ -875,10 +895,7 @@ void start_transfer_qr(HWND hwnd, const std::shared_ptr<TransferDialogState>& st
   std::thread([hwnd, st, kind = st->kind, my_gen]() {
     MuzikoClient cli; TransferStartResult res; std::string err;
     bool ok = cli.transfer_start(kind, res, err);
-    if (!st->alive.load() || st->gen.load() != my_gen) {
-      if (ok && !res.id.empty()) cli.transfer_stop(res.id);
-      return;
-    }
+    if (!st->alive.load() || st->gen.load() != my_gen) return;
     {
       std::lock_guard<std::mutex> lk(st->mu);
       st->pending_start = std::move(res);
@@ -932,13 +949,13 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       int tab_w = S(84), tab_h = S(28), tab_gap = S(8), tab_x = (cw - tab_w * 2 - tab_gap) / 2;
       st->btn_tab_qr = mk(L"BUTTON", L"扫码 ✓", WS_TABSTOP | BS_PUSHBUTTON, tab_x, S(14), tab_w, tab_h, kIdTfTabQr);
       st->btn_tab_text = mk(L"BUTTON", L"天书", WS_TABSTOP | BS_PUSHBUTTON, tab_x + tab_w + tab_gap, S(14), tab_w, tab_h, kIdTfTabText);
-      int qr_sz = S(256), qr_x = (cw - qr_sz) / 2, qr_y = S(78);
+      int qr_sz = S(288), qr_x = (cw - qr_sz) / 2, qr_y = S(78);
       st->qr_rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
       st->hwnd_qr_hint = mk(L"STATIC", L"其他设备扫码导出或导入数据（点击二维码刷新）", SS_CENTER, pad, S(50), cw - pad * 2, S(22), 0);
       st->hwnd_qr_status = mk(L"STATIC", L"正在准备…", SS_CENTER, pad, qr_y + qr_sz + S(10), cw - pad * 2, S(22), 0);
       int bh = S(30), by = ch - S(18) - bh;
       int open_w = S(116);
-      st->btn_open_url = mk(L"BUTTON", L"浏览器打开 ↗", WS_TABSTOP | BS_PUSHBUTTON, (cw - open_w) / 2, by, open_w, bh, kIdTfOpenUrl);
+      st->btn_open_url = mk(L"BUTTON", L"打开迁移页 ↗", WS_TABSTOP | BS_PUSHBUTTON, (cw - open_w) / 2, by, open_w, bh, kIdTfOpenUrl);
       EnableWindow(st->btn_open_url, FALSE);
       st->hwnd_text_hint = mk(L"STATIC", L"复制天书到其他设备，或在下方粘贴天书 / JSON 导入", SS_LEFT, pad, S(52), cw - pad * 2, S(22), 0);
       int edit_y = S(78), edit_h = by - edit_y - S(34);
@@ -989,7 +1006,7 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       st->qr_bmp = st->has_lan ? decode_png_hbitmap(png, st->qr_w, st->qr_h) : nullptr;
       SetWindowTextW(st->hwnd_qr_status,
                      st->has_lan ? (st->is_refresh ? L"二维码已刷新，等待扫码…" : L"等待扫码…")
-                                 : L"未检测到局域网，可点击下方浏览器打开");
+                                 : L"未检测到局域网，可点击下方打开迁移页");
       if (st->tab == 0) InvalidateRect(hwnd, &st->qr_rect, TRUE);
       SetTimer(hwnd, kTimerTfPoll, 1500, nullptr);
       return 0;
@@ -1011,10 +1028,8 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       TransferPollResult pr;
       { std::lock_guard<std::mutex> lk(st->mu); pr = std::move(st->pending_poll); }
       if (pr.received) {
-        stop_transfer_session(hwnd, st);
-        st->imported = true;
-        if (pr.has_vips) { st->has_result_vips = true; st->result_vips = std::move(pr.vips); }
-        st->done = true; DestroyWindow(hwnd);
+        if (st->on_imported) st->on_imported(pr.kind.empty() ? st->kind : pr.kind, pr.vips, pr.has_vips);
+        SetWindowTextW(st->hwnd_qr_status, L"已接收数据，可继续传输或关闭窗口");
       } else if (pr.status == "expired") {
         stop_transfer_session(hwnd, st);
         SetWindowTextW(st->hwnd_qr_status, L"二维码已过期，点击二维码刷新");
@@ -1045,8 +1060,7 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       if (lp) {
         TransferImportResult ir;
         { std::lock_guard<std::mutex> lk(st->mu); ir = std::move(st->pending_import); }
-        st->imported = true;
-        if (ir.has_vips) { st->has_result_vips = true; st->result_vips = std::move(ir.vips); }
+        if (st->on_imported) st->on_imported(ir.kind.empty() ? st->kind : ir.kind, ir.vips, ir.has_vips);
         st->done = true; DestroyWindow(hwnd);
       } else {
         std::string err;
@@ -1146,7 +1160,7 @@ QRLoginOutcome show_qr_login(HWND owner, const SourceMeta& meta, std::vector<VIP
     RegisterClassExW(&wc); reg = true;
   }
   UINT dpi = owner ? GetDpiForWindow(owner) : 96;
-  int w = scale_px(500, dpi), h = scale_px(460, dpi);
+  int w = scale_px(500, dpi), h = scale_px(500, dpi);
   POINT p = center_dialog_pos(owner, w, h);
   auto st = std::make_shared<QRDialogState>();
   st->platform = meta.id;
@@ -1168,12 +1182,8 @@ QRLoginOutcome show_qr_login(HWND owner, const SourceMeta& meta, std::vector<VIP
 }
 
 bool show_transfer_dialog(HWND owner, const std::string& kind,
-                          bool& imported_out,
-                          std::vector<VIPStatus>& vips_out,
-                          bool& has_vips_out,
+                          std::function<void(const std::string&, const std::vector<VIPStatus>&, bool)> on_imported,
                           std::function<void(const std::string&)> on_copy) {
-  imported_out = false;
-  has_vips_out = false;
   static bool reg = false;
   HINSTANCE hinst = GetModuleHandleW(nullptr);
   if (!reg) {
@@ -1185,10 +1195,11 @@ bool show_transfer_dialog(HWND owner, const std::string& kind,
     RegisterClassExW(&wc); reg = true;
   }
   UINT dpi = owner ? GetDpiForWindow(owner) : 96;
-  int w = scale_px(500, dpi), h = scale_px(460, dpi);
+  int w = scale_px(500, dpi), h = scale_px(500, dpi);
   POINT p = center_dialog_pos(owner, w, h);
   auto st = std::make_shared<TransferDialogState>();
   st->kind = kind;
+  st->on_imported = std::move(on_imported);
   st->on_copy = std::move(on_copy);
   std::wstring title = (kind == "vip") ? L"平台账号 · 迁移" : ((kind == "sources") ? L"动态音源 · 迁移" : L"用户数据 · 迁移");
   if (owner) EnableWindow(owner, FALSE);
@@ -1202,9 +1213,6 @@ bool show_transfer_dialog(HWND owner, const std::string& kind,
   }
   st->alive.store(false);
   if (owner) { EnableWindow(owner, TRUE); SetForegroundWindow(owner); }
-  imported_out = st->imported;
-  has_vips_out = st->has_result_vips;
-  if (st->has_result_vips) vips_out = std::move(st->result_vips);
   return true;
 }
 

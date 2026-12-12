@@ -27,16 +27,21 @@ bool http_get_bytes(HINTERNET session, const std::string& url_utf8, const std::a
   uc.dwStructSize = sizeof(uc);
   wchar_t host[256] = {};
   wchar_t path[2048] = {};
+  wchar_t extra[2048] = {};
   uc.lpszHostName = host;
   uc.dwHostNameLength = ARRAYSIZE(host);
   uc.lpszUrlPath = path;
   uc.dwUrlPathLength = ARRAYSIZE(path);
+  uc.lpszExtraInfo = extra;
+  uc.dwExtraInfoLength = ARRAYSIZE(extra);
   if (!WinHttpCrackUrl(url_w.c_str(), 0, 0, &uc)) return false;
+  if (auto* hash = wcschr(extra, L'#')) *hash = L'\0';
 
   HINTERNET conn = WinHttpConnect(session, host, uc.nPort, 0);
   if (!conn) return false;
   DWORD flags = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
-  HINTERNET req = WinHttpOpenRequest(conn, L"GET", path, nullptr, WINHTTP_NO_REFERER,
+  std::wstring full_path = std::wstring(path) + extra;
+  HINTERNET req = WinHttpOpenRequest(conn, L"GET", full_path.c_str(), nullptr, WINHTTP_NO_REFERER,
                                      WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
   if (!req) {
     WinHttpCloseHandle(conn);
@@ -106,19 +111,20 @@ bool decode_bytes_wic_threadlocal(const std::vector<uint8_t>& raw,
   if (FAILED(decoder->GetFrame(0, frame.GetAddressOf()))) return false;
 
   UINT w = 0, h = 0;
-  if (FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0) return false;
+  if (FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0 || w > 16384 || h > 16384) return false;
 
   Microsoft::WRL::ComPtr<IWICBitmapSource> src = frame;
   if (w > max_dim || h > max_dim) {
-    UINT nw = w >= h ? max_dim : std::max<UINT>(1, w * max_dim / h);
-    UINT nh = h > w ? max_dim : std::max<UINT>(1, h * max_dim / w);
+    UINT nw = w >= h ? max_dim : std::max<UINT>(1, static_cast<UINT>(static_cast<uint64_t>(w) * max_dim / h));
+    UINT nh = h > w ? max_dim : std::max<UINT>(1, static_cast<UINT>(static_cast<uint64_t>(h) * max_dim / w));
     Microsoft::WRL::ComPtr<IWICBitmapScaler> scaler;
-    if (SUCCEEDED(wic->CreateBitmapScaler(scaler.GetAddressOf())) &&
-        SUCCEEDED(scaler->Initialize(frame.Get(), nw, nh, WICBitmapInterpolationModeFant))) {
-      src = scaler;
-      w = nw;
-      h = nh;
+    if (FAILED(wic->CreateBitmapScaler(scaler.GetAddressOf())) ||
+        FAILED(scaler->Initialize(frame.Get(), nw, nh, WICBitmapInterpolationModeFant))) {
+      return false;
     }
+    src = scaler;
+    w = nw;
+    h = nh;
   }
 
   Microsoft::WRL::ComPtr<IWICFormatConverter> conv;

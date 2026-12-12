@@ -42,9 +42,7 @@ constexpr WORD kCmdAbout = 5206;
 constexpr WORD kCmdNewPlaylist = 5208;
 constexpr WORD kCmdClearPersonal = 5213;
 constexpr WORD kCmdToggleProxy = 5215;
-constexpr WORD kCmdVipBase = 5230;
-constexpr WORD kCmdVipManualBase = 5264;
-constexpr WORD kCmdVipLogoutBase = 5296;
+constexpr WORD kCmdVipDialog = 5230;
 
 constexpr WORD kCmdPodCountryBase = 5500;
 constexpr WORD kCmdPodBoardBase = 5550;
@@ -517,6 +515,15 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         show_tray_menu();
       }
       return 0;
+    case WM_COPYDATA: {
+      auto* cds = reinterpret_cast<const COPYDATASTRUCT*>(lp);
+      if (cds && cds->dwData == kCopyDataSchemeUrl && cds->lpData && cds->cbData >= sizeof(wchar_t)) {
+        const auto* p = reinterpret_cast<const wchar_t*>(cds->lpData);
+        if (size_t n = wcsnlen(p, cds->cbData / sizeof(wchar_t)); n > 0) handle_scheme_url(std::wstring(p, n));
+        return TRUE;
+      }
+      break;
+    }
     case WM_APP_ACTIVATE_EXISTING:
       ShowWindow(hwnd_, SW_SHOW);
       ShowWindow(hwnd_, SW_RESTORE);
@@ -1727,7 +1734,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
     bool has_dl = !is_libdir && summary_.can_write_library() &&
         (!is_local || (local_pl && std::any_of(local_pl->items.begin(), local_pl->items.end(), [](const TrackItem& x) { return x.is_downloadable(); })));
     if (has_dl) AppendMenuW(menu, MF_STRING, 2, L"下载歌单");
-    bool is_online_pl = !is_local && !is_libdir && !summary_.read_only;
+    bool is_online_pl = !is_local && !is_libdir;
     if (is_online_pl) AppendMenuW(menu, MF_STRING, 15, L"存为歌单");
     auto exp_srcs = exportable_playlist_sources();
     if (is_online_pl) exp_srcs.erase(std::remove(exp_srcs.begin(), exp_srcs.end(), t.source), exp_srcs.end());
@@ -2144,12 +2151,10 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
         show_toast(err, true);
         return;
       }
-      if (page.has_health) {
+      if (page.has_transfer) {
         search_query_.clear();
-        clear_remote_caches();
-        bootstrap_health(true);
-        show_toast("音源配置已更新", false);
-        invalidate();
+        apply_transfer_imported(page.transfer.kind, page.transfer.vips, page.transfer.has_vips);
+        if (page.transfer.kind != "sources") load_library();
         return;
       }
       local_dirs_ = std::move(page.dirs);
@@ -2552,7 +2557,7 @@ void MainWindow::open_header_menu(POINT pt) {
       bool is_pod_q = std::any_of(user_store_.queue.begin(), user_store_.queue.end(), [](const TrackItem& x) { return x.kind == "podcast"; });
       bool has_music = std::any_of(user_store_.queue.begin(), user_store_.queue.end(), [](const TrackItem& x) { return x.kind != "radio" && x.kind != "podcast"; });
       bool has_dl = summary_.can_write_library() && std::any_of(user_store_.queue.begin(), user_store_.queue.end(), [](const TrackItem& x) { return x.is_downloadable(); });
-      if (!summary_.read_only && !is_pod_q && has_music) { AppendMenuW(menu, MF_STRING, 130, L"存为歌单"); has_top = true; }
+      if (!is_pod_q && has_music) { AppendMenuW(menu, MF_STRING, 130, L"存为歌单"); has_top = true; }
       if (has_dl) { AppendMenuW(menu, MF_STRING | (batch_dl_running_ ? MF_GRAYED : 0), 131, L"下载全部"); has_top = true; }
       if (user_store_.queue.size() >= 2) {
         if (has_top) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -2601,6 +2606,7 @@ void MainWindow::open_header_menu(POINT pt) {
     }
   }
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  if (!summary_.vip_sources().empty()) AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(kCmdVipDialog), L"平台账号");
   AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(kCmdAbout), L"偏好设置");
   SetForegroundWindow(hwnd_);
   int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
@@ -3215,13 +3221,14 @@ void MainWindow::on_command(WORD id) {
           show_toast("清除数据失败", true);
           break;
         }
+        RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\muziko");
         reload_after_store_reset();
         show_toast("已清除本机数据", false);
       }
       break;
     case kCmdAbout: {
       std::wstring cmd;
-      auto act = dialogs::show_about(hwnd_, summary_, user_store_, vips_, &cmd);
+      auto act = dialogs::show_about(hwnd_, summary_, user_store_, &cmd);
       if (act == dialogs::AboutAction::Command) {
         auto cur_t = user_store_.theme;
         bool cur_green = (cur_t == "mint" || cur_t == "forest" || cur_t == "mint-auto");
@@ -3251,32 +3258,14 @@ void MainWindow::on_command(WORD id) {
         else if (cmd.rfind(L"tf:", 0) == 0) {
           std::string kind = wide_to_utf8(cmd.substr(3));
           if (summary_.read_only && kind != "user") break;
-          bool imported = false, has_vips = false;
-          std::vector<VIPStatus> new_vips;
-          dialogs::show_transfer_dialog(hwnd_, kind, imported, new_vips, has_vips,
-                                        [this](const std::string& s) { copy_to_clipboard(s); });
-          if (imported) {
-            if (kind == "user") {
-              user_store_.reload_from_core();
-              reload_after_store_reset();
-              show_toast("已导入用户数据", false);
-            } else if (kind == "vip") {
-              if (has_vips) vips_ = std::move(new_vips);
-              else bootstrap_health();
-              cloud_playlists_.clear();
-              if (active_tab_ == MainTab::Discover) load_discover();
-              else tab_loaded(MainTab::Discover) = false;
-              invalidate(true);
-              show_toast("已导入平台账号", false);
-            } else if (kind == "sources") {
-              clear_remote_caches();
-              bootstrap_health(true);
-              show_toast("已导入动态音源", false);
-              invalidate();
-            }
-          }
+          dialogs::show_transfer_dialog(
+              hwnd_, kind,
+              [this](const std::string& rk, const std::vector<VIPStatus>& new_vips, bool has_vips) {
+                apply_transfer_imported(rk, new_vips, has_vips);
+              },
+              [this](const std::string& s) { copy_to_clipboard(s); });
         }
-        else if (cmd.rfind(L"vip:", 0) == 0) on_command(static_cast<WORD>(kCmdVipBase + std::stoi(cmd.substr(4))));
+        else if (cmd == L"vip") on_command(kCmdVipDialog);
         break;
       }
       if (act == dialogs::AboutAction::SwitchCore) {
@@ -3322,24 +3311,22 @@ void MainWindow::on_command(WORD id) {
       break;
     }
 
+    case kCmdVipDialog: {
+      auto vips = summary_.vip_sources();
+      if (vips.empty()) break;
+      std::wstring act = dialogs::show_vip_dialog(hwnd_, summary_, vips_);
+      if (summary_.read_only || act.empty()) break;
+      size_t sep = act.find(L':');
+      if (sep == std::wstring::npos) break;
+      size_t idx = static_cast<size_t>(std::stoi(act.substr(sep + 1)));
+      if (idx >= vips.size()) break;
+      std::wstring op = act.substr(0, sep);
+      if (op == L"qr") prompt_platform_vip(vips[idx], false);
+      else if (op == L"manual") prompt_platform_vip(vips[idx], true);
+      else if (op == L"logout") apply_platform_vip(vips[idx].id, "");
+      break;
+    }
     default:
-      if (!summary_.read_only) {
-        auto vip_sources = summary_.vip_sources();
-        if (id >= kCmdVipBase && id < kCmdVipBase + 32) {
-          size_t v_idx = static_cast<size_t>(id - kCmdVipBase);
-          if (v_idx < vip_sources.size()) {
-            const auto& meta = vip_sources[v_idx];
-            bool logged = std::any_of(vips_.begin(), vips_.end(), [&](const VIPStatus& v) { return v.platform == meta.id && v.logged_in; });
-            prompt_platform_vip(meta, logged);
-          }
-        } else if (id >= kCmdVipManualBase && id < kCmdVipManualBase + 32) {
-          size_t v_idx = static_cast<size_t>(id - kCmdVipManualBase);
-          if (v_idx < vip_sources.size()) prompt_platform_vip(vip_sources[v_idx], true);
-        } else if (id >= kCmdVipLogoutBase && id < kCmdVipLogoutBase + 32) {
-          size_t v_idx = static_cast<size_t>(id - kCmdVipLogoutBase);
-          if (v_idx < vip_sources.size()) apply_platform_vip(vip_sources[v_idx].id, "");
-        }
-      }
       break;
   }
 }
@@ -3468,6 +3455,40 @@ void MainWindow::show_tray_menu() {
   SetForegroundWindow(hwnd_);
   TrackPopupMenu(menu, TPM_RIGHTALIGN | TPM_BOTTOMALIGN, pt.x, pt.y, 0, hwnd_, nullptr);
   DestroyMenu(menu);
+}
+
+void MainWindow::apply_transfer_imported(const std::string& rk, const std::vector<VIPStatus>& new_vips, bool has_vips) {
+  if (rk == "user") {
+    user_store_.reload_from_core();
+    reload_after_store_reset();
+    show_toast("已导入用户数据", false);
+  } else if (rk == "vip") {
+    if (has_vips) vips_ = new_vips;
+    else bootstrap_health();
+    cloud_playlists_.clear();
+    if (active_tab_ == MainTab::Discover) load_discover();
+    else tab_loaded(MainTab::Discover) = false;
+    if (active_tab_ == MainTab::Mine) load_mine();
+    invalidate(true);
+    show_toast("已导入平台账号", false);
+  } else if (rk == "sources") {
+    clear_remote_caches();
+    bootstrap_health(true);
+    show_toast("已导入动态音源", false);
+    invalidate();
+  }
+}
+
+void MainWindow::handle_scheme_url(const std::wstring& uri) {
+  std::string raw = wide_to_utf8(uri);
+  run_async([this, raw]() -> std::function<void()> {
+    MuzikoClient cli; TransferImportResult res; std::string err;
+    bool ok = cli.transfer_import("", raw, res, err);
+    return [this, res = std::move(res), err = std::move(err), ok]() {
+      if (!ok) { show_toast(err.empty() ? "导入失败" : err, true); return; }
+      apply_transfer_imported(res.kind, res.vips, res.has_vips);
+    };
+  });
 }
 
 }  // namespace muziko

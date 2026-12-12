@@ -26,6 +26,7 @@ namespace muziko {
 inline constexpr UINT WM_APP_TASK_DONE = WM_APP + 106;
 inline constexpr UINT WM_APP_TRAY_ICON = WM_APP + 107;
 inline constexpr UINT WM_APP_ACTIVATE_EXISTING = WM_APP + 108;
+inline constexpr ULONG_PTR kCopyDataSchemeUrl = 0x4D5A4B31;
 
 class MainWindow {
  public:
@@ -33,6 +34,7 @@ class MainWindow {
   ~MainWindow();
 
   bool create(HINSTANCE hinst, int ncmdshow);
+  void handle_scheme_url(const std::wstring& uri);
   int run_loop();
 
  private:
@@ -73,6 +75,7 @@ class MainWindow {
   void layout();
   void invalidate(bool dirty_chips = true);
   void show_toast(const std::string& msg, bool is_error = false, bool persist = false);
+  void apply_transfer_imported(const std::string& rk, const std::vector<VIPStatus>& new_vips, bool has_vips);
   void drain_app_messages();
   bool ensure_paint_resources();
   const std::vector<ChipItem>& get_chips();
