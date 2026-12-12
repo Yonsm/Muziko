@@ -52,6 +52,7 @@ class VirtualList {
   ListHitResult hit_test(float x, float y) const;
 
   void set_error(std::string msg) { error_msg_ = std::move(msg); }
+  bool has_error() const { return !error_msg_.empty(); }
   void set_loading_feed(std::string url) { loading_feed_url_ = std::move(url); }
   bool has_loading_feed() const { return !loading_feed_url_.empty(); }
   void set_empty_state(std::wstring msg, std::wstring action_label = L"") {

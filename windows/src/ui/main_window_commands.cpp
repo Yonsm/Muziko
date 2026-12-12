@@ -211,6 +211,7 @@ void MainWindow::open_search_dialog() {
       return;
     }
     uint32_t gen = ++req_gen_;
+    if (!has_url) { feeds_.clear(); list_.set_error(""); apply_podcast_filter(); }
     set_tab_loading(MainTab::Podcast, true);
     std::string country = user_store_.podcast_country;
     run_bg_task([this, gen, out, country]() -> std::function<void()> {
@@ -221,7 +222,13 @@ void MainWindow::open_search_dialog() {
       return [this, gen, ok, res = std::move(res), err]() mutable {
         if (gen != req_gen_) return;
         set_tab_loading(MainTab::Podcast, false);
-        if (!ok) { show_toast(err, true); return; }
+        if (!ok) {
+          std::string msg = err.empty() ? "搜索失败" : err;
+          if (feeds_.empty()) { list_.set_error(msg); invalidate(); }
+          else show_toast(msg, true);
+          return;
+        }
+        list_.set_error("");
         if (res.mode == "list") {
           for (const auto& f : res.list) user_store_.add_podcast_sub(f);
           load_podcasts();
@@ -263,6 +270,7 @@ void MainWindow::open_search_dialog() {
       invalidate();
     } else {
       uint32_t gen = ++req_gen_;
+      if (!has_url) { radio_all_stations_.clear(); list_.set_error(""); set_list_items(radio_all_stations_); }
       set_tab_loading(MainTab::Radio, true);
       std::string country = user_store_.radio_country;
       run_bg_task([this, gen, out, country, radio_region_id]() -> std::function<void()> {
@@ -279,7 +287,13 @@ void MainWindow::open_search_dialog() {
         return [this, gen, ok, res = std::move(res), err]() mutable {
           if (gen != req_gen_) return;
           set_tab_loading(MainTab::Radio, false);
-          if (!ok) { show_toast(err, true); return; }
+          if (!ok) {
+            std::string msg = err.empty() ? "搜索失败" : err;
+            if (radio_all_stations_.empty()) { list_.set_error(msg); invalidate(); }
+            else show_toast(msg, true);
+            return;
+          }
+          list_.set_error("");
           if (res.mode == "list") {
             int added = 0;
             for (const auto& st : res.list) {
@@ -398,7 +412,7 @@ void MainWindow::confirm_delete_local_track(const TrackItem& t) {
     MuzikoClient cli; std::string err;
     bool ok = cli.delete_local_track(rel, err);
     return [this, ok, err, key, title]() {
-      if (!ok) { show_toast("删除失败：" + err, true); return; }
+      if (!ok) { show_toast(err.empty() ? "删除失败" : err, true); return; }
       for (int i = 0; i < static_cast<int>(user_store_.queue.size()); ++i) {
         if (user_store_.queue[static_cast<size_t>(i)].canonical_key() == key) { active_queue_title_.clear(); player_.remove_from_queue(i); break; }
       }

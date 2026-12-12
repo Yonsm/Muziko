@@ -420,6 +420,8 @@ void MainWindow::clear_remote_caches() {
   radio_boards_.clear();
   radio_all_stations_.clear();
   cloud_playlists_.clear();
+  cloud_errors_.clear();
+  cloud_loading_.clear();
   active_playlist_key_.clear();
   active_queue_title_.clear();
   queue_sort_mode_.clear();
@@ -446,15 +448,22 @@ void MainWindow::bootstrap_health(bool focus_added) {
       boot_connecting_ = false;
       boot_bar_timer_active_ = false;
       if (!ok) {
+        std::string msg = "初始化失败：" + (err.empty() ? std::string("连接核心失败") : err);
+        list_.set_error(msg);
+        show_toast(msg, true);
         invalidate();
         return;
       }
       ServiceSummary prev_sum = focus_added ? summary_ : ServiceSummary{};
       summary_ = std::move(sum);
       if (!summary_.remote_error.empty()) {
+        std::string msg = "无法连接远程服务：" + summary_.remote_error;
+        list_.set_error(msg);
+        show_toast(msg, true);
         invalidate();
         return;
       }
+      list_.set_error("");
       vips_ = std::move(vips);
       if (summary_.library_scanning) sync_scan_bar(true);
       enabled_podcast_sources_ = summary_.podcast_sources;

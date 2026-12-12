@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace muziko {
@@ -196,6 +197,8 @@ class MainWindow {
   std::string queue_sort_mode_;
   std::string active_cloud_source_;
   std::map<std::string, std::vector<TrackItem>> cloud_playlists_;
+  std::map<std::string, std::string> cloud_errors_;
+  std::unordered_set<std::string> cloud_loading_;
   std::vector<std::string> enabled_podcast_sources_;
   std::vector<std::string> enabled_radio_sources_;
   std::vector<ChipItem> cached_chips_;

@@ -101,7 +101,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
         return [this, gen, has_more, items = std::move(items), err]() mutable {
           if (gen != req_gen_) return;
           set_tab_loading(MainTab::Discover, false);
-          list_.set_error((!err.empty() && items.empty()) ? ("加载失败：" + err) : "");
+          list_.set_error((!err.empty() && items.empty()) ? err : "");
           if (!err.empty() && !items.empty()) show_toast(err, true);
           board_offset_ = static_cast<int>(items.size());
           board_has_more_ = has_more && board_offset_ < 500;
@@ -708,7 +708,17 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   // 列表点击
   auto lhit = list_.hit_test(dip_x, dip_y);
   if (lhit.action == ListHitAction::EmptyAction) {
-    if (active_tab_ == MainTab::Library && overlay_ == OverlayMode::None) {
+    if (list_.has_error()) {
+      if (!summary_.remote_error.empty() || summary_.sources.empty()) {
+        bootstrap_health();
+      } else if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::CloudPlaylists && !active_cloud_source_.empty()) {
+        cloud_playlists_.erase(active_cloud_source_);
+        cloud_errors_.erase(active_cloud_source_);
+        load_cloud_playlists(active_cloud_source_, true);
+      } else {
+        reload_current_tab();
+      }
+    } else if (active_tab_ == MainTab::Library && overlay_ == OverlayMode::None) {
       on_command(kCmdPickMusicDir);
     }
     return;

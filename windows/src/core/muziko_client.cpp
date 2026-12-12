@@ -214,21 +214,52 @@ bool MuzikoClient::fetch_local(const std::string& q, const std::string& dir,
 
 bool MuzikoClient::search_online(const std::string& source, const std::string& q,
                                  int limit, int offset, std::vector<TrackItem>& out,
-                                 bool& has_more_out, std::string& err) {
+                                 bool& has_more_out, std::string& err,
+                                 std::vector<std::string>* incomplete_out) {
+  if (incomplete_out) incomplete_out->clear();
   json::Object args;
   args["source"] = source;
   args["q"] = q;
   args["limit"] = limit;
+  args["lang"] = default_lang_code();
   if (offset > 0) args["offset"] = offset;
   json::Value res;
   if (!MuzikoBridge::instance().invoke("search", args, res, err)) return false;
   parse_tracks_array(res.get("tracks"), "online", out);
   has_more_out = res.boolean("hasMore", false);
+  if (incomplete_out) {
+    if (auto* inc = res.get("incomplete")) {
+      if (auto* arr = inc->as_array()) {
+        for (const auto& v : *arr) {
+          std::string s = v.as_string();
+          if (!s.empty()) incomplete_out->push_back(std::move(s));
+        }
+      }
+    }
+  }
+  if (out.empty()) {
+    std::string top_err = res.str("error");
+    if (top_err.empty()) {
+      if (auto* errs = res.get("errors")) {
+        if (auto* obj = errs->as_object()) {
+          for (const auto& kv : *obj) {
+            std::string v = kv.second.as_string();
+            if (!v.empty()) { top_err = std::move(v); break; }
+          }
+        }
+      }
+    }
+    if (!top_err.empty()) {
+      err = std::move(top_err);
+      return false;
+    }
+  }
   return true;
 }
 
 bool MuzikoClient::fetch_boards_with_first(int limit, BoardsResult& out, std::string& err) {
   json::Object args;
+  args["lang"] = default_lang_code();
   if (limit > 0) {
     args["first"] = true;
     args["limit"] = limit;
@@ -249,6 +280,7 @@ bool MuzikoClient::fetch_boards_with_first(int limit, BoardsResult& out, std::st
   if (auto bd = res.get("board")) out.first_board_id = bd->str("id");
   parse_tracks_array(res.get("tracks"), "online", out.tracks);
   out.has_more = res.boolean("hasMore", false);
+  out.first_error = res.str("firstError");
   return true;
 }
 
@@ -259,7 +291,7 @@ bool MuzikoClient::fetch_board_tracks(const std::string& id, int limit, int offs
   args["id"] = id;
   args["limit"] = limit;
   args["offset"] = offset;
-  args["lang"] = "zh";
+  args["lang"] = default_lang_code();
   if (!query.empty()) args["q"] = query;
   json::Value res;
   if (!MuzikoBridge::instance().invoke("board", args, res, err)) return false;
@@ -346,8 +378,10 @@ std::string MuzikoClient::fetch_export_progress(const std::string& target_source
 }
 
 bool MuzikoClient::fetch_radios(std::vector<TrackItem>& out, std::string& err) {
+  json::Object args;
+  args["lang"] = default_lang_code();
   json::Value res;
-  if (!MuzikoBridge::instance().invoke("radios", {}, res, err)) return false;
+  if (!MuzikoBridge::instance().invoke("radios", args, res, err)) return false;
   parse_tracks_array(res.get("list") ? res.get("list") : res.get("stations"), "radio", out);
   for (auto& t : out) t.kind = "radio";
   return true;
@@ -358,6 +392,7 @@ bool MuzikoClient::fetch_radio_boards(const std::string& id, int limit, const st
   json::Object args;
   args["id"] = id;
   args["limit"] = limit;
+  args["lang"] = default_lang_code();
   if (!country.empty()) args["country"] = country;
   json::Value res;
   if (!MuzikoBridge::instance().invoke("radios_boards", args, res, err)) return false;
@@ -385,8 +420,10 @@ bool MuzikoClient::fetch_radio_boards(const std::string& id, int limit, const st
 
 
 bool MuzikoClient::fetch_podcasts(std::vector<PodcastFeed>& out, std::string& err) {
+  json::Object args;
+  args["lang"] = default_lang_code();
   json::Value res;
-  if (!MuzikoBridge::instance().invoke("podcasts", {}, res, err)) return false;
+  if (!MuzikoBridge::instance().invoke("podcasts", args, res, err)) return false;
   out.clear();
   const json::Value* feeds_val = res.get("list") ? res.get("list") : res.get("feeds");
   if (auto arr = feeds_val ? feeds_val->as_array() : nullptr) {
@@ -402,6 +439,7 @@ bool MuzikoClient::fetch_podcast_boards(const std::string& genre, int limit, con
                                         PodcastBoardsResult& out, std::string& err) {
   json::Object args;
   args["limit"] = limit;
+  args["lang"] = default_lang_code();
   if (!genre.empty()) args["genre"] = genre;
   if (!country.empty()) args["country"] = country;
   json::Value res;
@@ -432,6 +470,7 @@ bool MuzikoClient::fetch_podcast_episodes(const std::string& id, const std::stri
   json::Object args;
   args["id"] = id;
   args["url"] = url;
+  args["lang"] = default_lang_code();
   json::Value res;
   if (!MuzikoBridge::instance().invoke("podcast", args, res, err)) return false;
   if (auto f = res.get("feed")) PodcastFeed::from_json(*f, feed_out);
@@ -450,6 +489,7 @@ bool MuzikoClient::resolve_podcast_input(const std::string& input, int limit,
   json::Object args;
   args["input"] = input;
   args["limit"] = limit;
+  args["lang"] = default_lang_code();
   if (!country.empty()) args["country"] = country;
   json::Value res;
   if (!MuzikoBridge::instance().invoke("podcast_resolve", args, res, err)) return false;
@@ -476,6 +516,7 @@ bool MuzikoClient::resolve_radio_input(const std::string& input, int limit,
   json::Object args;
   args["input"] = input;
   args["limit"] = limit;
+  args["lang"] = default_lang_code();
   if (!country.empty()) args["country"] = country;
   json::Value res;
   if (!MuzikoBridge::instance().invoke("radio_resolve", args, res, err)) return false;
@@ -615,7 +656,7 @@ bool MuzikoClient::poll_vip_qr(const std::string& platform, const std::string& i
 bool MuzikoClient::transfer_export(const std::string& kind, TransferExportResult& out, std::string& err) {
   json::Object args;
   args["kind"] = kind;
-  args["lang"] = "zh";
+  args["lang"] = default_lang_code();
   json::Value res;
   if (!MuzikoBridge::instance().invoke("transfer_export", args, res, err)) return false;
   out.kind = res.str("kind", kind);
@@ -631,7 +672,7 @@ bool MuzikoClient::transfer_import(const std::string& kind, const std::string& t
   json::Object args;
   args["kind"] = kind;
   args["text"] = text;
-  args["lang"] = "zh";
+  args["lang"] = default_lang_code();
   json::Value res;
   if (!MuzikoBridge::instance().invoke("transfer_import", args, res, err)) return false;
   parse_transfer_import(res, kind, out);
@@ -641,7 +682,7 @@ bool MuzikoClient::transfer_import(const std::string& kind, const std::string& t
 bool MuzikoClient::transfer_start(const std::string& kind, TransferStartResult& out, std::string& err) {
   json::Object args;
   args["kind"] = kind;
-  args["lang"] = "zh";
+  args["lang"] = default_lang_code();
   json::Value res;
   if (!MuzikoBridge::instance().invoke("transfer_start", args, res, err)) return false;
   out.id = res.str("id");
@@ -668,6 +709,7 @@ bool MuzikoClient::transfer_poll(const std::string& id, TransferPollResult& out,
 std::vector<bool> MuzikoClient::check_downloaded(const std::vector<TrackItem>& tracks, const std::string& dir) {
   std::vector<bool> out(tracks.size(), false);
   if (tracks.empty()) return out;
+  const std::string lang = default_lang_code();
   json::Array items;
   items.reserve(tracks.size());
   for (const auto& t : tracks) {
@@ -675,7 +717,7 @@ std::vector<bool> MuzikoClient::check_downloaded(const std::vector<TrackItem>& t
     o["kind"] = t.kind; o["source"] = t.source; o["rid"] = t.rid;
     o["url"] = t.direct_url.empty() ? t.url : t.direct_url;
     if (!dir.empty()) o["dir"] = dir;
-    o["lang"] = "zh";
+    o["lang"] = lang;
     o["title"] = t.title; o["artist"] = t.artist.empty() ? t.feed_name : t.artist;
     items.push_back(std::move(o));
   }
@@ -700,7 +742,7 @@ bool MuzikoClient::download_track(const TrackItem& track, AudioQuality quality,
   args["rid"] = track.rid;
   args["url"] = track.direct_url.empty() ? track.url : track.direct_url;
   if (!dir.empty()) args["dir"] = dir;
-  args["lang"] = "zh";
+  args["lang"] = default_lang_code();
   args["quality"] = quality_to_raw(quality);
   args["title"] = track.title;
   args["artist"] = track.artist.empty() ? track.feed_name : track.artist;
@@ -726,7 +768,7 @@ bool MuzikoClient::delete_local_track(const std::string& file, std::string& err)
 bool MuzikoClient::manage_sources(const std::string* off, const std::string& raw,
                                   SourcesResult& out, std::string& err) {
   json::Object args;
-  args["lang"] = std::string("zh");
+  args["lang"] = default_lang_code();
   if (off) args["off"] = *off;
   if (!raw.empty()) args["raw"] = raw;
   json::Value res;

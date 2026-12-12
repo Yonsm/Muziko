@@ -143,7 +143,7 @@ ListHitResult VirtualList::hit_test(float x, float y) const {
     return {};
   }
   if (items_.empty()) {
-    if (error_msg_.empty() && !empty_action_label_.empty() &&
+    if ((!error_msg_.empty() || !empty_action_label_.empty()) &&
         x >= empty_action_rc_.left && x <= empty_action_rc_.right &&
         y >= empty_action_rc_.top && y <= empty_action_rc_.bottom) {
       return {ListHitAction::EmptyAction, -1};
@@ -202,7 +202,20 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   if (items_.empty()) {
     empty_action_rc_ = {};
     std::wstring empty_w = error_msg_.empty() ? (empty_msg_.empty() ? L"暂无曲目" : empty_msg_) : utf8_to_wide(error_msg_);
-    if (error_msg_.empty() && !empty_action_label_.empty()) {
+    if (!error_msg_.empty()) {
+      float cx = (bounds_.left + bounds_.right) * 0.5f;
+      float cy = (bounds_.top + bounds_.bottom) * 0.5f;
+      brush->SetColor(theme.danger);
+      icons_.draw(dc, brush, D2D1::RectF(cx - 18.0f, cy - 72.0f, cx + 18.0f, cy - 36.0f), IconKind::Alert, 30.0f, 1.85f);
+      brush->SetColor(theme.text_secondary);
+      dc->DrawText(empty_w.c_str(), static_cast<UINT32>(empty_w.size()), empty_fmt_.Get(),
+                   D2D1::RectF(bounds_.left + 24.0f, cy - 28.0f, bounds_.right - 24.0f, cy + 18.0f), brush);
+      empty_action_rc_ = D2D1::RectF(cx - 60.0f, cy + 24.0f, cx + 60.0f, cy + 60.0f);
+      brush->SetColor(theme.accent);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(empty_action_rc_, 18.0f, 18.0f), brush);
+      brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f));
+      dc->DrawText(L"重试", 2, empty_fmt_.Get(), empty_action_rc_, brush);
+    } else if (!empty_action_label_.empty()) {
       float cx = (bounds_.left + bounds_.right) * 0.5f;
       float cy = (bounds_.top + bounds_.bottom) * 0.5f;
       brush->SetColor(theme.text_secondary);
