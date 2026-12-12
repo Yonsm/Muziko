@@ -185,6 +185,6 @@
     } catch (err) {
       if (view !== localView) return;
       syncLocalScanBar(false);
-      renderListError($('localList'), formatApiError(err, tr('加载曲库', 'Load library')), true);
+      renderListError($('localList'), formatApiError(err, tr('加载曲库', 'Load library')), true, () => refreshLocal());
     }
   }

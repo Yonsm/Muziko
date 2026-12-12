@@ -25,7 +25,7 @@
       }
     } catch (err) {
       if (state.activeTab === 'radio' && !feedIsRemote('radio', state.radioSourceFilter)) {
-        renderListError($('radioList'), formatApiError(err, tr('精选电台加载', 'Featured stations load')), true);
+        renderListError($('radioList'), formatApiError(err, tr('精选电台加载', 'Featured stations load')), true, () => { radiosLoaded = false; ensureRadiosLoaded(); });
       } else if (!radioBoardRequest) {
         clearListLoading($('radioList'));
       }
@@ -59,7 +59,7 @@
       }
     } catch (err) {
       if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter)) {
-        renderListError($('podcastList'), formatApiError(err, tr('精选播客加载', 'Featured podcasts load')), true);
+        renderListError($('podcastList'), formatApiError(err, tr('精选播客加载', 'Featured podcasts load')), true, () => { podcastFeedsLoaded = false; ensurePodcastFeedsLoaded(); });
       } else if (!podcastBoardRequest) {
         clearListLoading($('podcastList'));
       }
@@ -152,7 +152,7 @@
   function applySourcesReload(health) {
     const prev = { online: new Set(state.onlineSources), podcast: new Set(state.podcastSources), radio: new Set(state.radioSources) };
     if ($('localFilter')) $('localFilter').value = '';
-    boardsRequest = null; state.boards = []; state.activeBoard = ''; state.boardTracks = []; state.boardQuery = ''; state.cloudPlaylists = {}; state.cloudPlLoading = {}; state.search = []; state.searchHasMore = false; searchOffset = 0; state.onlineMode = 'board';
+    boardsRequest = null; state.boards = []; state.activeBoard = ''; state.boardTracks = []; state.boardQuery = ''; state.cloudPlaylists = {}; state.cloudPlLoading = {}; state.cloudPlErrors = {}; state.search = []; state.searchHasMore = false; searchOffset = 0; state.onlineMode = 'board';
     beginRadioSession(); radioRenderedSrc = ''; clearListLoading($('radioList')); state.radios = []; radiosLoaded = false; state.radioBoards = []; state.radioBoard = ''; state.radioList = [];
     beginPodcastSession(); podcastRenderedKey = ''; clearListLoading($('podcastList')); state.podcastFeeds = []; podcastFeedsLoaded = false; state.podcastBoards = []; state.podcastBoard = ''; state.podcastList = [];
     state.vips = [];
@@ -619,7 +619,7 @@
     updateLoadMore();
     setListLoading($('onlineList'));
     try {
-      const data = await rpc('search', { q, source: src || '', limit: SEARCH_PAGE_SIZE, offset: 0 }, request.signal, getApiTimeoutMs());
+      const data = await rpc('search', { q, source: src || '', limit: SEARCH_PAGE_SIZE, offset: 0, lang: IS_ZH ? 'zh' : 'en' }, request.signal, getApiTimeoutMs());
       if (request !== onlineRequest) return;
       const incomplete = extractIncompleteSources(data);
       state.search = boardItems(data.tracks || []);
@@ -627,16 +627,16 @@
       searchOffset = SEARCH_PAGE_SIZE;
       state.searchHasMore = !!data.hasMore && state.search.length > 0;
       renderBoardTabs();
-      if (!state.search.length && incomplete.length) {
-        const names = incomplete.map((s) => srcNames[s] || s).join('、');
-
-        renderListError($('onlineList'), tr('搜索上游暂不可用（' + names + '）', 'Search upstream unavailable (' + names + ')'), true);
+      const retrySearch = () => $('searchForm').dispatchEvent(new Event('submit', { cancelable: true }));
+      if (!state.search.length && (data.error || incomplete.length)) {
+        const msg = data.error || tr('搜索上游暂不可用（' + incomplete.map((s) => srcNames[s] || s).join('、') + '）', 'Search upstream unavailable (' + incomplete.map((s) => srcNames[s] || s).join(', ') + ')');
+        renderListError($('onlineList'), msg, true, retrySearch);
         return;
       }
       renderOnlineList();
     } catch (err) {
       if (request !== onlineRequest) return;
-      renderListError($('onlineList'), formatApiError(err, tr('搜索', 'Search')), true);
+      renderListError($('onlineList'), formatApiError(err, tr('搜索', 'Search')), true, () => $('searchForm').dispatchEvent(new Event('submit', { cancelable: true })));
     }
   });
 

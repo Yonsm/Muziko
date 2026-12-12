@@ -199,13 +199,20 @@
     }
     if (isCloudPl) {
       const src = state.mineId.slice(6);
-      if (state.cloudPlaylists[src] === undefined) {
-        setListLoading(box);
-        if (!state.cloudPlLoading[src]) void loadCloudPlaylists(src);
-        return;
+      const raw = state.cloudPlaylists[src];
+      if (!raw?.length) {
+        if (state.cloudPlErrors[src] && !state.cloudPlLoading[src]) {
+          renderListError(box, state.cloudPlErrors[src], true, () => { setListLoading(box); void loadCloudPlaylists(src, true); });
+          return;
+        }
+        if (raw === undefined || state.cloudPlLoading[src]) {
+          setListLoading(box);
+          if (!state.cloudPlLoading[src]) void loadCloudPlaylists(src);
+          return;
+        }
       }
       clearListLoading(box, true);
-      const pls = sortList(filterMineList(state.cloudPlaylists[src] || []));
+      const pls = sortList(filterMineList(raw));
       if (!pls.length) {
         box.innerHTML = '<div class="empty">' + (q ? tr('没有匹配的歌单', 'No matching playlists') : tr('暂无云端歌单', 'No cloud playlists')) + '</div>';
         return;

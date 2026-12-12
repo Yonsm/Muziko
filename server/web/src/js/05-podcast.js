@@ -576,7 +576,7 @@
       renderPodcastFeedList();
     } catch (err) {
       if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc) return;
-      renderListError($('podcastList'), formatApiError(err, tr('榜单加载', 'Chart load')), true);
+      renderListError($('podcastList'), formatApiError(err, tr('榜单加载', 'Chart load')), true, () => loadPodcastBoard(genre));
     } finally {
       if (request === podcastBoardRequest) podcastBoardRequest = null;
     }
@@ -599,7 +599,7 @@
         $('podcastDiscoverInput').value = '';
         enterPodcast(feed);
       }
-    } catch (err) { showToast(tr('添加失败：', 'Add failed: ') + err.message, true); }
+    } catch (err) { showToast(formatApiError(err, tr('添加', 'Add')), true); }
   }
   async function searchPodcasts(keyword) {
     const q = keyword || '';
@@ -636,7 +636,7 @@
       renderPodcastBoards();
       if (!state.podcastList.length) {
         if (incomplete.length) {
-          renderListError($('podcastList'), tr('搜索上游暂不可用（' + incomplete.join('、') + '）', 'Search upstream unavailable (' + incomplete.join(', ') + ')'), true);
+          renderListError($('podcastList'), tr('搜索上游暂不可用（' + incomplete.join('、') + '）', 'Search upstream unavailable (' + incomplete.join(', ') + ')'), true, () => searchPodcasts(q));
         } else {
           renderListError($('podcastList'), tr('未找到与「' + q + '」匹配的播客', 'No podcasts matched ' + q));
         }
@@ -648,7 +648,7 @@
       }
     } catch (err) {
       if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc) return;
-      renderListError($('podcastList'), formatApiError(err, tr('搜索', 'Search')), true);
+      renderListError($('podcastList'), formatApiError(err, tr('搜索', 'Search')), true, () => searchPodcasts(q));
     } finally {
       if (request === podcastBoardRequest) podcastBoardRequest = null;
     }

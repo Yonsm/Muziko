@@ -145,7 +145,7 @@
     const wasLoading = !!$('onlineList')?.dataset.loading;
     if (!boardsRequest && !state.boardTracks.length) setListLoading($('onlineList'));
     // first=1：目录与首个榜单首页一次取回，首屏少一次往返。
-    const request = boardsRequest || (boardsRequest = rpc('boards', { first: true, limit: 30 }));
+    const request = boardsRequest || (boardsRequest = rpc('boards', { first: true, limit: 30, lang: IS_ZH ? 'zh' : 'en' }));
     try {
       const data = await request;
       state.boards = data.boards || [];
@@ -156,19 +156,24 @@
         return;
       }
       if (!state.boards.length) { renderBoardTabs(); renderOnlineList(); return; }
-      if (Array.isArray(data.tracks) && data.board && (!state.onlineSource || data.board.source === state.onlineSource)) {
+      if (!data.firstError && Array.isArray(data.tracks) && data.board && (!state.onlineSource || data.board.source === state.onlineSource)) {
         const request2 = beginOnline('board');
         state.activeBoard = data.board.id || state.boards[0].id;
         state.boardTracks = boardItems(data.tracks);
         boardOffset = state.boardTracks.length;
         state.boardHasMore = !!data.hasMore && boardOffset < 500;
         if (request2 === onlineRequest) { renderBoardTabs(); renderOnlineList(); }
+      } else if (data.firstError && data.board && (!state.onlineSource || data.board.source === state.onlineSource)) {
+        if (boardsRequest === request) boardsRequest = null;
+        state.activeBoard = data.board.id || (filteredBoards()[0] && filteredBoards()[0].id) || '';
+        renderBoardTabs();
+        renderListError($('onlineList'), data.firstError, true, () => state.activeBoard ? loadBoardTracks(state.activeBoard) : ensureBoardsLoaded());
       } else {
         showCurrentBoard();
       }
     } catch (err) {
       if (boardsRequest === request) boardsRequest = null;
-      if (state.activeTab === 'online' && state.onlineMode === 'board') renderListError($('onlineList'), formatApiError(err, tr('榜单加载', 'Chart load')), true);
+      if (state.activeTab === 'online' && state.onlineMode === 'board') renderListError($('onlineList'), formatApiError(err, tr('榜单加载', 'Chart load')), true, () => { boardsRequest = null; ensureBoardsLoaded(); });
       else clearListLoading($('onlineList'));
     }
   }
@@ -221,7 +226,7 @@
       renderOnlineList();
     } catch (err) {
       if (request !== onlineRequest) return;
-      renderListError($('onlineList'), formatApiError(err, tr('榜单加载', 'Chart load')), true);
+      renderListError($('onlineList'), formatApiError(err, tr('榜单加载', 'Chart load')), true, () => loadBoardTracks(id, q));
     }
   }
   function appendOnlineTracks(list, page, opts = {}) {
@@ -260,7 +265,7 @@
       state.boardHasMore = !!data.hasMore && added > 0 && boardOffset < 500;
       updateLoadMore();
     } catch (err) {
-      if (request === boardPage) showToast(tr('加载失败：', 'Load failed: ') + err.message, true);
+      if (request === boardPage) showToast(formatApiError(err, tr('加载', 'Load')), true);
     } finally {
       if (request === boardPage) {
         boardPage = null;
@@ -278,7 +283,7 @@
     btn.textContent = tr('加载中...', 'Loading...');
     try {
       const src = state.onlineSource || '';
-      const data = await rpc('search', { q: state.searchQuery, source: src, limit: SEARCH_PAGE_SIZE, offset: searchOffset }, request.signal, getApiTimeoutMs());
+      const data = await rpc('search', { q: state.searchQuery, source: src, limit: SEARCH_PAGE_SIZE, offset: searchOffset, lang: IS_ZH ? 'zh' : 'en' }, request.signal, getApiTimeoutMs());
       if (request !== searchPage) return;
       const page = boardItems(data.tracks || []);
       searchOffset += SEARCH_PAGE_SIZE;
@@ -287,7 +292,7 @@
       renderBoardTabs();
       updateLoadMore();
     } catch (err) {
-      if (request === searchPage) showToast(tr('加载失败：', 'Load failed: ') + err.message, true);
+      if (request === searchPage) showToast(formatApiError(err, tr('加载', 'Load')), true);
     } finally {
       if (request === searchPage) {
         searchPage = null;
@@ -307,12 +312,14 @@
   async function loadCloudPlaylists(src, refresh = false) {
     if (!src || state.cloudPlLoading[src]) return;
     state.cloudPlLoading[src] = true;
+    delete state.cloudPlErrors[src];
     try {
       const d = await rpc('playlists', { source: src, mine: true, refresh: !!refresh, limit: 50, offset: 0, lang: IS_ZH ? 'zh' : 'en' });
       state.cloudPlaylists[src] = (d.tracks || []).map((p) => Object.assign({}, p, { source: p.source || src }));
     } catch (err) {
-      state.cloudPlaylists[src] = [];
-      showToast(formatApiError(err, tr('云端歌单', 'Cloud playlists')), true);
+      const msg = formatApiError(err, tr('云端歌单', 'Cloud playlists'));
+      state.cloudPlErrors[src] = msg;
+      if (state.cloudPlaylists[src]?.length) showToast(msg, true);
     } finally {
       state.cloudPlLoading[src] = false;
       if (state.activeTab === 'mine' && state.mineId === 'cloud:' + src) renderFavOrHist();

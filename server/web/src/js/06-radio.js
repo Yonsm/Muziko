@@ -235,7 +235,7 @@
       renderRadios();
     } catch (err) {
       if (session !== radioSessionSeq || request !== radioBoardRequest || state.radioSourceFilter !== activeSrc) return;
-      renderListError($('radioList'), formatApiError(err, tr('榜单加载', 'Chart load')), true);
+      renderListError($('radioList'), formatApiError(err, tr('榜单加载', 'Chart load')), true, () => loadRadioBoard(id, searchQ));
     } finally {
       if (request === radioBoardRequest) radioBoardRequest = null;
     }
@@ -263,7 +263,7 @@
         const hls = /mpegurl/i.test(data.contentType || '') || /\.m3u8($|\?)/i.test(st.rawUrl || st.url);
         showToast(tr('已收藏并开始播放：', 'Saved & playing: ') + st.title + (hls ? tr('（HLS 在部分浏览器可能无法播放）', ' (HLS may not play in some browsers)') : ''));
       }
-    } catch (err) { showToast(tr('添加失败：', 'Add failed: ') + err.message, true); }
+    } catch (err) { showToast(formatApiError(err, tr('添加', 'Add')), true); }
   }
   async function searchRadios(keyword) {
     const q = keyword || '';
@@ -297,7 +297,7 @@
       renderRadios();
     } catch (err) {
       if (session !== radioSessionSeq || request !== radioBoardRequest || state.radioSourceFilter !== regionId || state.radioListMode !== 'search') return;
-      renderListError($('radioList'), formatApiError(err, tr('搜索', 'Search')), true);
+      renderListError($('radioList'), formatApiError(err, tr('搜索', 'Search')), true, () => searchRadios(q));
     } finally {
       if (request === radioBoardRequest) radioBoardRequest = null;
     }

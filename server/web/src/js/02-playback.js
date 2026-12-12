@@ -69,7 +69,7 @@
       else if (!feedIsRemote('radio', state.radioSourceFilter)) void ensureRadiosLoaded();
       else void loadRadioBoard(state.radioBoard || '');
     } else if (tab === 'mine') {
-      if (String(state.mineId).startsWith('cloud:')) { const s = state.mineId.slice(6); if (!state.cloudPlLoading[s]) { delete state.cloudPlaylists[s]; setListLoading($('favList')); void loadCloudPlaylists(s, true); } }
+      if (String(state.mineId).startsWith('cloud:')) { const s = state.mineId.slice(6); if (!state.cloudPlLoading[s]) { if (!state.cloudPlaylists[s]?.length) setListLoading($('favList')); void loadCloudPlaylists(s, true); } }
       else void loadFavoritesAndHistory().then(renderAllHighlights);
     }
   }

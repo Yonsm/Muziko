@@ -248,6 +248,7 @@
     const changed = vipsSignature !== null && vipsSignature !== sig;
     if (changed) {
       state.cloudPlaylists = {};
+      state.cloudPlErrors = {};
       if (!skipOnlineRender && hasSource('online') && (state.boardTracks.length || state.search.length)) renderOnlineList();
       renderAllHighlights();
     }
@@ -530,7 +531,7 @@
                 tfNeedReload = true;
                 showToast(tr('已收到其他设备导入的用户数据', 'User data imported from another device'));
               } catch (err) {
-                showToast(tr('导入失败：', 'Import failed: ') + (err && err.message ? err.message : err), true);
+                showToast(formatApiError(err, tr('导入', 'Import')), true);
               }
             } else {
               await finishTransferImport(rk, r);
@@ -584,7 +585,7 @@
       const d = await rpc('transfer_export', args);
       if (d.empty || !d.tianshu) { showToast(tr('当前暂无可导出内容', 'Nothing to export'), true); return; }
       copyText(d.tianshu);
-    } catch (err) { showToast(tr('导出失败：', 'Export failed: ') + err.message, true); }
+    } catch (err) { showToast(formatApiError(err, tr('导出', 'Export')), true); }
   };
   $('btnTfImport').onclick = async () => {
     const text = ($('tfTextInput').value || '').trim();
@@ -594,7 +595,7 @@
       const rk = d.kind || tfKind;
       if (rk !== 'user') closeOverlay($('transferModal'));
       await finishTransferImport(rk, d);
-    } catch (err) { showToast(tr('导入失败：', 'Import failed: ') + err.message, true); }
+    } catch (err) { showToast(formatApiError(err, tr('导入', 'Import')), true); }
   };
 
   async function uploadUserDataToServer() {
@@ -603,7 +604,7 @@
       await rpc('userdata_put', buildUserFile());
       showToast(tr('已推送到服务端', 'Pushed to server'));
     } catch (err) {
-      showToast(tr('推送失败：', 'Push failed: ') + err.message, true);
+      showToast(formatApiError(err, tr('推送', 'Push')), true);
     }
   }
 
@@ -619,7 +620,7 @@
       showToast(tr('已从服务端拉取', 'Pulled from server'));
       setTimeout(() => location.reload(), 400);
     } catch (err) {
-      showToast(tr('拉取失败：', 'Pull failed: ') + err.message, true);
+      showToast(formatApiError(err, tr('拉取', 'Pull')), true);
     }
   }
 
@@ -645,7 +646,7 @@
     try {
       applyUserPayload(state.activeTab ? { tab: state.activeTab } : {});
     } catch (err) {
-      showToast(tr('清除失败：', 'Clear failed: ') + err.message, true);
+      showToast(formatApiError(err, tr('清除', 'Clear')), true);
       return;
     }
     showToast(tr('已清除本地数据', 'Local data cleared'));

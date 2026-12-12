@@ -162,6 +162,7 @@
     boardQuery: '',
     cloudPlaylists: {},
     cloudPlLoading: {},
+    cloudPlErrors: {},
     radios: [],
     radioCat: '',
     radioBoards: [],
@@ -305,7 +306,7 @@
       if (box.dataset.loading && box.closest('.panel.active')) showSlowHint(box);
     }, 5000));
   }
-  function renderListError(box, msg, isErr) {
+  function renderListError(box, msg, isErr, onRetry) {
     if (!box) return;
     clearListLoading(box);
     box.innerHTML = '';
@@ -315,6 +316,15 @@
     const text = document.createElement('div');
     text.textContent = msg;
     wrap.appendChild(text);
+    if (typeof onRetry === 'function') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-primary btn-sm';
+      btn.style.marginTop = '6px';
+      btn.textContent = tr('重试', 'Retry');
+      btn.onclick = () => onRetry();
+      wrap.appendChild(btn);
+    }
     box.appendChild(wrap);
   }
 
@@ -520,11 +530,10 @@
   }
   const rpc = (op, args, signal, timeoutMs = getApiTimeoutMs()) => apiReq('/rpc/' + encodeURIComponent(op), args === undefined ? 'GET' : 'POST', args, signal, timeoutMs);
   function formatApiError(err, action) {
-    const act = action || tr('加载', 'Load');
-    if (err && err.code === 'TIMEOUT') return act + tr('超时，请检查网络或稍后重试', ' timed out — please retry');
-    if (err && err.code === 'UPSTREAM') return act + tr('上游服务暂不可用：', ' upstream unavailable: ') + (err.message || '');
-    if (err && err.code === 'NETWORK') return act + tr('网络异常，请稍后重试', ' network error — please retry');
-    return act + tr('失败：', ' failed: ') + ((err && err.message) || '');
+    if (err && err.code === 'TIMEOUT') return tr('网络请求超时，请稍后重试', 'Request timed out — please try again');
+    if (err && err.code === 'NETWORK') return tr('网络连接异常，请稍后重试', 'Network connection failed — please try again');
+    if (err && err.message) return err.message;
+    return (action || tr('加载', 'Load')) + tr('失败', ' failed');
   }
   function extractIncompleteSources(data) {
     const out = [], seen = new Set();
