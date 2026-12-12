@@ -28,7 +28,7 @@ Muziko 是一个**自托管优先、全平台一致的个人音乐中枢**，将
 | **Web Client** | 桌面 / 移动现代浏览器（PWA） | 服务端内嵌单页应用（`server/web`），支持安装到主屏 |
 | **Mobile App** | iOS / iPadOS / Android | 原生 UI（SwiftUI / Kotlin），进程内直调 Go 内核（`-tags no_svr`） |
 | **Desktop App** | macOS / Linux / Windows | 原生 UI（SwiftUI / GTK4 / Win32 Direct2D），进程内直调 Go 内核（`-tags no_svr`） |
-| **TV App** | tvOS（Apple TV） / Android TV | 原生焦点与遥控器导航（SwiftUI / Kotlin），进程内直调 Go 内核（`-tags no_svr`） |
+| **TV App** | Android TV | 原生焦点与遥控器导航（Kotlin），进程内直调 Go 内核（`-tags no_svr`） |
 | **兼容终端** | [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) 音箱等第三方客户端 | 兼容 `/index.json` 与标准 HTTP 媒体端点 |
 
 ### 核心能力
@@ -63,6 +63,6 @@ Muziko 是一个**自托管优先、全平台一致的个人音乐中枢**，将
 | --- | --- | --- | --- |
 | **Phase 1** | **Go Server + Web** | 基线完成 | 单二进制静态编译、音源插件动态装配、直连/自动回退代理、无状态 `/<token>` 路径令牌多用户鉴权、Web `720px` 响应式与离线外壳、`go vet` + `go test -race` 全绿 |
 | **Phase 2** | **Android** | 基线完成 | `app-daemon` 进程内 JNI HTTP 守护与 `app-player` 进程内 JNI 播放、`arm64-v8a`/`armeabi-v7a` 离线出包与签名校验、TV 方向键、后台保活与媒体通知栏 |
-| **Phase 3** | **Apple（macOS / iOS / iPadOS / tvOS）** | 基线完成 | SwiftUI 四端适配、`-tags no_svr` C-ABI 静态链接、`AVFoundation` 播放与锁屏/遥控器媒体控制 |
+| **Phase 3** | **Apple（macOS / iOS / iPadOS）** | 基线完成 | SwiftUI 三端适配、`-tags no_svr` C-ABI 静态链接、`AVFoundation` 播放与锁屏媒体控制 |
 | **Phase 4** | **Linux** | 基线完成 | GTK4/Vala 原生桌面界面、进程内 FFI 调用、MPRIS2 媒体键、XDG Portal 与 `.deb`/AppImage 打包 |
 | **Phase 5** | **Windows** | 基线完成 | Win32 + Direct2D + Media Foundation 原生桌面界面（C++20 零依赖）、进程内 FFI 调用、便携数据目录（`-data`）与 SMTC 媒体控制 |

@@ -28,6 +28,6 @@
 ## 5. 客户端运行时外链、明文流量与本机代理说明
 
 - **Web 端按需加载 `hls.js`**：仅在非 Safari 浏览器播放 `.m3u8` HLS 电台流时，页面才会从 `cdn.jsdelivr.net` 按需加载 `hls.js@1`（未锁死 SRI 哈希以兼顾镜像兼容与维护简洁）。纯内网离线或高敏感环境可使用 Safari 原生 HLS，或在仅播放非 HLS 直连音频时完全不触发该请求。
-- **Android 与 Apple 明文 HTTP 放行**：Android（`app-player` / `app-daemon` 的 `usesCleartextTraffic="true"`）与 Apple 三端（macOS / iOS / tvOS `Info.plist` 的 `NSAllowsArbitraryLoads = true`）均放行明文 HTTP 流量，用于兼容大量公开 `http://` 电台直播流、局域网自建 HTTP Server 以及进程内 Go C-ABI 的 `127.0.0.1` 媒体代理；跨公网连接远程 Server 时，仍推荐配置 HTTPS 地址。
+- **Android 与 Apple 明文 HTTP 放行**：Android（`app-player` / `app-daemon` 的 `usesCleartextTraffic="true"`）与 Apple 双端（macOS / iOS `Info.plist` 的 `NSAllowsArbitraryLoads = true`）均放行明文 HTTP 流量，用于兼容大量公开 `http://` 电台直播流、局域网自建 HTTP Server 以及进程内 Go C-ABI 的 `127.0.0.1` 媒体代理；跨公网连接远程 Server 时，仍推荐配置 HTTPS 地址。
 - **忽略上游 HTTPS 证书校验（`-tags no_tls`）**：默认严格校验上游 TLS 证书。仅在根证书已过期的老旧设备（32 位 Android `arm` 目标会在编译期自动启用）或可控内网自签证书场景下，可通过 `-tags no_tls` 编译期关闭上游证书校验；公网常规部署请保持默认开启。
 - **原生端本机回环媒体代理**：四端原生 App 在需要代理请求头或远程曲库转发时，`muziko-capi` 会按需启动仅绑定 `127.0.0.1:0`（随机端口、不对外网暴露）的临时 HTTP 代理，内部经 `SafeProxyHTTPClient` 校验目标地址与媒体 MIME，但本身不带额外鉴权；在个人设备上仅本机可达，若运行于存在不可信本地多用户的共享桌面主机则需注意同机进程隔离。

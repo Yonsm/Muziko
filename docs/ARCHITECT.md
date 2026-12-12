@@ -12,7 +12,7 @@
 | **CLI Server** | `server/cmd/muziko` | 纯 Go 静态单二进制（`CGO_ENABLED=0`） | 直调 `muziko`（`-tags no_store`） | 是（HTTP(S) + Web PWA + R1） | — | Linux / macOS / Windows / NAS / 路由器 |
 | **Android Daemon** | `android/app-daemon` | Android 保活壳（`MuzikoService` + 开机自启） | JNI `libmuziko_daemon.so`（`-tags no_store`） | 是（HTTP(S) + Web PWA + R1） | — | Android 5.0+（旧机 / 电视盒子作家庭服务） |
 | **Web PWA** | `server/web` | 零框架单页 HTML/CSS/JS + SW + 按需 `hls.js` | 内嵌于 Server / Daemon（`!no_web`） | 否（消费方） | 直连宿主 Server | 桌面 / 移动浏览器 & PWA |
-| **Apple App** | `apple/` | SwiftUI + `AVPlayer` + `MediaPlayer` | 静态库 `libmuziko.a`（`-tags no_svr`） | 否 | 支持（`set_remote`） | macOS 14+ / iOS 16+ / iPadOS 16+ / tvOS 16+ |
+| **Apple App** | `apple/` | SwiftUI + `AVPlayer` + `MediaPlayer` | 静态库 `libmuziko.a`（`-tags no_svr`） | 否 | 支持（`set_remote`） | macOS 14+ / iOS 16+ / iPadOS 16+ |
 | **Android Player** | `android/app-player` | 纯 Kotlin + `MediaPlayer` + `MediaSession` | JNI `libmuziko_jni.so`（`-tags no_svr`） | 否 | 支持（`set_remote`） | Android 5.0+（手机 / 平板 / Android TV） |
 | **Linux App** | `linux/` | GTK4 + Vala + GStreamer + MPRIS2 | 动态库 `libmuziko.so`（`-tags no_svr`） | 否 | 支持（`set_remote`） | Linux 桌面（`.deb` / AppImage） |
 | **Windows App** | `windows/` | Win32 + Direct2D + Media Foundation + SMTC | 动态库 `muziko.dll`（`-tags no_svr`） | 否 | 支持（`set_remote`） | Windows x64（便携包） |
@@ -35,7 +35,7 @@
 flowchart TB
   subgraph NATIVE_APPS["四端原生播放器（-tags no_svr · 零本地端口）"]
     direction LR
-    A_APPLE["Apple App<br>macOS · iOS · iPadOS · tvOS<br>SwiftUI + AVPlayer"]
+    A_APPLE["Apple App<br>macOS · iOS · iPadOS<br>SwiftUI + AVPlayer"]
     A_ANDROID["Android Player<br>Phone · Tablet · Android TV<br>Kotlin + MediaPlayer"]
     A_LINUX["Linux App<br>GTK4 + Vala + GStreamer"]
     A_WIN["Windows App<br>Win32 + D2D + Media Foundation"]
@@ -222,7 +222,7 @@ flowchart LR
 | `check.yml` | `go generate ./web` 生成校验、Go 静态检查（`go vet`）、竞态测试（`go test -race`）、`sources.json` 与前端语法校验、Android Kotlin/Java 编译检查 |
 | `build-server.yml` | 交叉编译多架构单二进制 Server |
 | `build-android.yml` | 构建 `app-daemon` / `app-player` 分架构 APK（支持正式签名） |
-| `build-apple.yml` | 构建 macOS / iOS / tvOS 应用包 |
+| `build-apple.yml` | 构建 macOS / iOS 应用包 |
 | `build-linux.yml` | 编译 `libmuziko.so`、GTK4 原生客户端并打包 `.deb` |
 | `build-windows.yml` | 编译 `muziko.dll`、Win32/D2D 原生客户端并打包便携压缩包 |
 | `release.yml` | 按 `main` 已合入平台触发构建（0.5.0 为服务端，0.6.0 扩展至 Android，0.7.0 扩展至 Apple，随各端验收合入逐步启用全平台）；传入 `release_tag` 时校验构建提交 SHA 并创建 GitHub Release |
