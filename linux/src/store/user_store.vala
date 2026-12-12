@@ -37,6 +37,7 @@ namespace Muziko {
         public bool muted { get; set; default = false; }
         public string active_tab { get; set; default = "online"; }
         public string mine_tab { get; set; default = "fav"; }
+        public string sort { get; set; default = ""; }
         public bool force_proxy { get; set; default = false; }
 
         ~UserStore () {
@@ -62,6 +63,7 @@ namespace Muziko {
             kv.set_boolean_member ("muted", muted);
             kv.set_string_member ("tab", normalize_tab (active_tab));
             kv.set_string_member ("mine_tab", normalize_mine_tab (mine_tab));
+            kv.set_string_member ("sort", normalize_sort (sort));
             kv.set_string_member ("online_source", online_source);
             kv.set_string_member ("podcast_source", podcast_source);
             kv.set_string_member ("radio_source", radio_source);
@@ -323,6 +325,37 @@ namespace Muziko {
             return "fav";
         }
 
+        public static string normalize_sort (string raw) {
+            var v = raw.down ();
+            return (v == "title" || v == "title_desc" || v == "artist" || v == "artist_desc") ? v : "";
+        }
+
+        public static string sort_label (string mode) {
+            if (mode == "title") return "标题升序";
+            if (mode == "title_desc") return "标题降序";
+            if (mode == "artist") return "歌手升序";
+            if (mode == "artist_desc") return "歌手降序";
+            return "默认排序";
+        }
+
+        public static GenericArray<TrackItem> sort_tracks (GenericArray<TrackItem> list, string sort) {
+            var s = normalize_sort (sort);
+            if (s == "") return list;
+            bool desc = s.has_suffix ("_desc"), by_artist = s.has_prefix ("artist");
+            var res = new GenericArray<TrackItem> ();
+            for (int i = 0; i < list.length; i++) res.add (list[i]);
+            res.sort_with_data ((a, b) => {
+                string at = a.title ?? "", bt = b.title ?? "";
+                string aa = a.artist ?? "", ba = b.artist ?? "";
+                var ka = (by_artist && aa.length > 0) ? aa : at;
+                var kb = (by_artist && ba.length > 0) ? ba : bt;
+                var c = ka.collate (kb);
+                int r = c != 0 ? c : at.collate (bt);
+                return desc ? -r : r;
+            });
+            return res;
+        }
+
         private void apply_root (Json.Object root) {
             apply_playlists_from (root);
             history = read_track_array (root, "history", MAX_HISTORY);
@@ -335,6 +368,7 @@ namespace Muziko {
             muted = json_bool (root, "muted", false);
             active_tab = normalize_tab (json_str (root, "tab", "online"));
             mine_tab = normalize_mine_tab (json_str (root, "mine_tab", "fav"));
+            sort = normalize_sort (json_str (root, "sort", ""));
             online_source = json_str (root, "online_source", "");
             podcast_source = json_str (root, "podcast_source", "");
             radio_source = json_str (root, "radio_source", "");

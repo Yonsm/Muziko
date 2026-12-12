@@ -24,6 +24,7 @@ namespace Muziko {
         public double volume { get { return user_store.volume; } }
         public GenericArray<VIPStatus> vips { get; private set; default = new GenericArray<VIPStatus> (); }
         public string active_playlist_key { get; set; default = ""; }
+        public string queue_sort_mode = "";
 
         private Gst.Element? playbin = null;
         private uint play_seq = 0;
@@ -75,13 +76,15 @@ namespace Muziko {
                 if (open_queue) open_queue_requested (); else toggle_play ();
                 return;
             }
+            var sort = user_store.sort;
             new Thread<void> ("muziko-pl-open", () => {
                 try {
                     TrackItem? meta;
-                    var tracks = new MuzikoClient ().fetch_online_playlist_detail (source, id, "", limit, 0, out meta);
+                    var tracks = new MuzikoClient ().fetch_online_playlist_detail (source, id, "", limit, 0, out meta, source == "_libdir" ? sort : "");
                     string pl_title = meta != null ? meta.title : "";
                     Idle.add (() => {
                         if (tracks.length == 0) { toast_requested (source == "_libdir" ? "该目录暂无曲目" : "该歌单暂无曲目", false); return Source.REMOVE; }
+                        if (source != "_libdir") tracks = UserStore.sort_tracks (tracks, sort);
                         play_list (tracks, 0);
                         active_playlist_key = pl_key;
                         active_queue_title = pl_title;
@@ -267,6 +270,7 @@ namespace Muziko {
                 return;
             }
             active_playlist_key = "";
+            queue_sort_mode = "";
             save_current_progress (true);
             user_store.queue = playable;
             user_store.queue_index = target_idx.clamp (0, (int) user_store.queue.length - 1);
@@ -382,6 +386,7 @@ namespace Muziko {
                 }
             }
             int insert_at = (user_store.queue_index + 1).clamp (0, (int) user_store.queue.length);
+            active_queue_title = "";
             user_store.queue.insert (insert_at, track.copy ());
             user_store.queue_index = insert_at;
             user_store.queue_time = 0.0;
@@ -392,6 +397,7 @@ namespace Muziko {
         public void enqueue_next (TrackItem track) {
             var key = track.canonical_key ();
             if (user_store.queue.length == 0) {
+                active_queue_title = "";
                 user_store.queue.add (track.copy ());
                 user_store.queue_index = 0;
                 user_store.save_queue ();
@@ -405,6 +411,7 @@ namespace Muziko {
                 toast_requested (@"当前正在播放：$(track.title)", false);
                 return;
             }
+            active_queue_title = "";
             for (int i = (int) user_store.queue.length - 1; i >= 0; i--) {
                 if (user_store.queue[i].canonical_key () == key) {
                     user_store.queue.remove_index (i);
@@ -421,6 +428,7 @@ namespace Muziko {
 
         public void remove_from_queue (int idx) {
             if (idx < 0 || idx >= user_store.queue.length) return;
+            active_queue_title = "";
             var removed = user_store.queue[idx];
             if (active_playlist_key.has_prefix ("local:") && removed != null) {
                 user_store.remove_from_playlist (active_playlist_key.substring (6), removed.canonical_key ());
@@ -482,9 +490,27 @@ namespace Muziko {
                 user_store.queue.insert (0, cur);
                 user_store.queue_index = 0;
             }
+            queue_sort_mode = "";
             user_store.save_queue ();
             queue_updated ();
             toast_requested ("已随机打乱播放队列", false);
+        }
+
+        public void sort_queue (string mode) {
+            var m = UserStore.normalize_sort (mode);
+            if (m == "" || user_store.queue.length < 2) return;
+            TrackItem? cur = (user_store.queue_index >= 0 && user_store.queue_index < user_store.queue.length) ? user_store.queue[user_store.queue_index] : null;
+            user_store.queue = UserStore.sort_tracks (user_store.queue, m);
+            if (cur != null) {
+                for (int i = 0; i < user_store.queue.length; i++) {
+                    if (user_store.queue[i] == cur) { user_store.queue_index = i; break; }
+                }
+            }
+            queue_sort_mode = m;
+            active_playlist_key = "";
+            active_queue_title = "";
+            user_store.save_queue ();
+            queue_updated ();
         }
 
         public void clear_queue () {
@@ -501,6 +527,7 @@ namespace Muziko {
             active_track_key = "";
             active_playlist_key = "";
             active_queue_title = "";
+            queue_sort_mode = "";
             is_playing = false;
             is_buffering = false;
             position = 0.0;

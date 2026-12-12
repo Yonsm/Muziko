@@ -30,6 +30,7 @@ namespace Muziko {
         private bool loaded = false;
         public signal void loading_changed (bool loading);
         public signal void open_queue_requested ();
+        public signal void populate_online_playlist_menu (Gtk.Box box, Gtk.Popover pop, TrackItem pl);
         public void cancel_loading () { req_seq++; loading_changed (false); btn_load_more.sensitive = true; btn_load_more.label = "加载更多"; if (current_tracks.length == 0) show_empty ("已取消加载"); }
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
 
@@ -377,6 +378,7 @@ namespace Muziko {
                 var b_imp = TrackRow.make_menu_btn ("存为歌单", false, "mz-playlist-add-symbolic");
                 b_imp.clicked.connect (() => { pop.popdown (); import_online_playlist (pl); });
                 box.append (b_imp);
+                populate_online_playlist_menu (box, pop, pl);
             }
             pop.popup ();
         }
