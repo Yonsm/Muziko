@@ -144,6 +144,7 @@ void PlaybackController::stop_engine_audio() {
   }
   is_playing_ = false;
   is_buffering_ = false;
+  is_proxied_ = false;
   buffering_since_ = 0;
   position_ = 0.0;
   duration_ = 0.0;
@@ -384,13 +385,16 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
   }
 
   smtc_.update_track(&track, true, active_cover_);
+  buffering_since_ = unix_now();
   if (on_change_) on_change_();
 
   AudioQuality q = user_store_.quality;
   bool use_proxy = user_store_.force_proxy;
+  TrackItem next_track;
+  bool has_next = peek_next_online_track(idx, next_track);
   auto g = gate_;
   g->active_workers.fetch_add(1);
-  std::thread([g, seq, track, q, use_proxy]() {
+  std::thread([g, seq, track, q, use_proxy, next_track, has_next]() {
     struct Guard {
       std::shared_ptr<WorkerGate> gate;
       ~Guard() {
@@ -405,7 +409,7 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
     if (!g->alive.load()) return;
     MuzikoClient cli;
     auto* rp = new ResolvePayload{seq, false, "", ""};
-    rp->ok = cli.resolve_playback_uri(track, q, rp->uri, rp->err, false, use_proxy);
+    rp->ok = cli.resolve_playback_uri(track, q, rp->uri, rp->err, false, use_proxy, has_next ? &next_track : nullptr);
     HWND target = g->alive.load() ? g->hwnd.load() : nullptr;
     if (!target || !PostMessageW(target, WM_APP_RESOLVE_RESULT, 0, reinterpret_cast<LPARAM>(rp))) {
       delete rp;
@@ -437,9 +441,21 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
   }).detach();
 }
 
+bool PlaybackController::peek_next_online_track(int idx, TrackItem& out) const {
+  int qlen = static_cast<int>(user_store_.queue.size());
+  if (qlen < 2 || user_store_.play_mode == PlayMode::Single || user_store_.play_mode == PlayMode::Shuffle) return false;
+  int nidx = idx + 1 < qlen ? idx + 1 : (user_store_.play_mode == PlayMode::List ? 0 : -1);
+  if (nidx < 0 || nidx >= qlen) return false;
+  const auto& nt = user_store_.queue[static_cast<size_t>(nidx)];
+  if (nt.kind != "online" || nt.source.empty() || nt.rid.empty()) return false;
+  out = nt;
+  return true;
+}
+
 void PlaybackController::start_engine_uri(const std::string& uri, const TrackItem& track) {
   if (!engine_) return;
   std::wstring wuri = utf8_to_wide(uri);
+  is_proxied_ = wuri.find(L"/net/") != std::wstring::npos;
   BSTR bstr = SysAllocString(wuri.c_str());
   if (!bstr) return;
   HRESULT hr = engine_->SetSource(bstr);
@@ -665,7 +681,7 @@ void PlaybackController::tick() {
     pause();
     if (on_toast_) on_toast_("睡眠定时已到，已自动暂停", false);
   }
-  if (is_buffering_ && buffering_since_ > 0 && !playing_track_key_.empty() &&
+  if (is_buffering_ && buffering_since_ > 0 &&
       unix_now() - buffering_since_ >= 12) {
     buffering_since_ = 0;
     handle_failure(play_seq_, "音频流缓冲超时");
@@ -794,10 +810,12 @@ void PlaybackController::handle_failure(uint32_t seq, const std::string& msg) {
   }
   is_playing_ = false;
 
-  auto dispatch_retry = [this, seq](TrackItem cp, AudioQuality q, bool fresh, bool proxy) {
+  auto dispatch_retry = [this](TrackItem cp, AudioQuality q, bool fresh, bool proxy) {
+    uint32_t next_seq = ++play_seq_;
+    buffering_since_ = unix_now();
     auto g = gate_;
     g->active_workers.fetch_add(1);
-    std::thread([g, seq, cp = std::move(cp), q, fresh, proxy]() {
+    std::thread([g, seq = next_seq, cp = std::move(cp), q, fresh, proxy]() {
       struct Guard {
         std::shared_ptr<WorkerGate> gate;
         ~Guard() {

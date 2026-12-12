@@ -314,7 +314,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (wp == kTimerPlayback) {
         player_.tick();
         uint64_t now = GetTickCount64();
-        bool boot_due = boot_connecting_ && !boot_bar_timer_active_ && now - boot_started_ms_ >= 1000;
+        bool boot_due = boot_connecting_ && !boot_bar_timer_active_ && now - boot_started_ms_ >= 2000;
         bool tab_due = scan_bar_delay_ms_ > 0 && !scan_bar_since_ms_ && now >= scan_bar_delay_ms_;
         if (boot_due || tab_due) {
           if (boot_due) boot_bar_timer_active_ = true;
@@ -344,7 +344,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           next_scan_poll_ms_ = now + 800;
           load_library(search_query_, local_dir_filter_);
         }
-        bool show_boot = boot_connecting_ && now - boot_started_ms_ >= 1000;
+        bool show_boot = boot_connecting_ && now - boot_started_ms_ >= 2000;
         bool need_anim = show_boot || (tab_bar_active(now) && ((scan_bar_delay_ms_ > 0 && now >= scan_bar_delay_ms_) || now < scan_bar_hide_ms_ || (tab_loading_since_ms_ > 0 && now - tab_loading_since_ms_ >= 5000)));
         if (need_anim) {
           invalidate(false);
@@ -861,8 +861,8 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
       std::string bid = boards_[i].id;
       chips.push_back({utf8_to_wide(boards_[i].name), search_query_.empty() && bid == active_board_id_, [load_board, bid](float) { load_board(bid, true); }});
     }
-  } else if (active_tab_ == MainTab::Library) {
-    chips.push_back({L"全部曲目", local_dir_filter_.empty(), [this](float) { load_library(search_query_, ""); }});
+  } else if (active_tab_ == MainTab::Library && !local_dirs_.empty()) {
+    chips.push_back({L"全部", local_dir_filter_.empty(), [this](float) { load_library(search_query_, ""); }});
     for (size_t i = 0; i < local_dirs_.size() && i < 8; ++i) {
       std::string dir = local_dirs_[i];
       std::string label = dir;
@@ -1035,11 +1035,11 @@ void MainWindow::on_paint() {
     bool can_batch_dl = summary_.can_write_library() &&
         ((active_tab_ == MainTab::Discover) ||
          (active_tab_ == MainTab::Mine && mine_sub_ != MineSubTab::Podcast && mine_sub_ != MineSubTab::Radio)) &&
-        (batch_dl_running_ || list_.has_downloadable());
+        list_.has_downloadable();
     if (can_batch_dl && dl_right > 180.0f) {
-      float dl_w = batch_dl_running_ ? 76.0f : 64.0f;
+      float dl_w = 64.0f;
       batch_dl_rc_ = D2D1::RectF(dl_right - dl_w, 8.0f, dl_right, 44.0f);
-      draw_top_btn(dl_right, dl_w, batch_dl_running_ ? L"取消下载" : L"下载", false, true, batch_dl_running_);
+      draw_top_btn(dl_right, dl_w, L"下载", false, !batch_dl_running_, false);
     }
   }
 
@@ -1068,6 +1068,7 @@ void MainWindow::on_paint() {
 
   // 主体内容：播放/歌词覆盖层（宽屏左大封面+右歌词；窄屏点击封面↔歌词切换）或虚拟化曲目列表
   slow_cancel_rc_ = {};
+  dl_cancel_rc_ = {};
   if (overlay_ == OverlayMode::Lyrics) {
     D2D1_RECT_F rc = list_.bounds();
     float rc_w = rc.right - rc.left;
@@ -1093,7 +1094,7 @@ void MainWindow::on_paint() {
         draw_cover_placeholder(dc, brush, dock_.icons(), cov_rc, 18.0f, cur_tr ? cur_tr->kind : "", theme_, true);
       }
       std::wstring t_title = cur_tr ? utf8_to_wide(cur_tr->title) : L"未在播放";
-      std::wstring t_sub = cur_tr ? utf8_to_wide(cur_tr->artist) : L"选择曲目、播客或电台开始聆听";
+      std::wstring t_sub = cur_tr ? (utf8_to_wide(cur_tr->artist) + (player_.is_proxied() ? L" · 代理" : L"")) : L"选择曲目、播客或电台开始聆听";
       brush->SetColor(theme_.text_primary);
       dc->DrawText(t_title.c_str(), static_cast<UINT32>(t_title.size()), btn_fmt,
                    D2D1::RectF(area.left + 16.0f, cov_rc.bottom + 12.0f, area.right - 16.0f, cov_rc.bottom + 36.0f), brush);
@@ -1112,9 +1113,12 @@ void MainWindow::on_paint() {
         int start = compute_lyric_start(area, lrc, nullptr, &visible_rows);
         int end = std::min(static_cast<int>(lrc.size()) - 1, start + visible_rows);
         float y = area.top + 20.0f;
+        int cur_lrc = player_.active_lyric_idx();
         for (int i = start; i <= end && y + 34.0f <= area.bottom; ++i) {
-          bool hl = (i == player_.active_lyric_idx());
-          brush->SetColor(hl ? theme_.accent : theme_.text_secondary);
+          bool hl = (i == cur_lrc);
+          D2D1_COLOR_F col = hl ? theme_.accent : theme_.text_secondary;
+          if (!hl) col.a *= (cur_lrc >= 0 && (i == cur_lrc - 1 || i == cur_lrc + 1)) ? 0.78f : 0.44f;
+          brush->SetColor(col);
           std::wstring wt = utf8_to_wide(lrc[static_cast<size_t>(i)].text);
           dc->DrawText(wt.c_str(), static_cast<UINT32>(wt.size()), btn_fmt,
                        D2D1::RectF(area.left + 20.0f, y, area.right - 20.0f, y + 34.0f), brush);
@@ -1136,7 +1140,7 @@ void MainWindow::on_paint() {
     std::string active_key;
     if (auto cur = player_.current_track()) active_key = cur->canonical_key();
     uint64_t now_ms = GetTickCount64();
-    bool show_boot_bar = boot_connecting_ && (now_ms - boot_started_ms_ >= 1000);
+    bool show_boot_bar = boot_connecting_ && (now_ms - boot_started_ms_ >= 2000);
     bool show_sweep = (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_) || (now_ms < scan_bar_hide_ms_);
     if (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_ && !scan_bar_since_ms_) scan_bar_since_ms_ = now_ms;
     bool is_queue = (overlay_ == OverlayMode::Queue);
@@ -1158,14 +1162,24 @@ void MainWindow::on_paint() {
         dc->FillRectangle(D2D1::RectF(x0, 52.0f, x0 + bar_w, 54.0f), sweep_brush_.Get());
       }
     }
-    if (toast_msg_.empty() && tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_ && now_ms - tab_loading_since_ms_ >= 5000) {
-      float x = w * 0.5f - 79.0f;
-      D2D1_RECT_F bar{x, 10.0f, x + 158.0f, 44.0f}, brc{x + 98.0f, 14.0f, x + 150.0f, 40.0f};
+    bool show_dl = toast_msg_.empty() && batch_dl_running_;
+    bool show_slow = !show_dl && toast_msg_.empty() && tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_ && now_ms - tab_loading_since_ms_ >= 5000;
+    if (show_dl || show_slow) {
+      std::wstring wt = show_dl ? utf8_to_wide(batch_dl_status_.empty() ? "下载中…" : batch_dl_status_) : L"网络较慢";
+      float pill_w = show_dl ? 176.0f : 158.0f;
+      float x = w * 0.5f - pill_w * 0.5f;
+      D2D1_RECT_F bar{x, 10.0f, x + pill_w, 44.0f}, brc{x + pill_w - 60.0f, 14.0f, x + pill_w - 8.0f, 40.0f};
       brush->SetColor(theme_.surface); dc->FillRoundedRectangle(D2D1::RoundedRect(bar, 17.0f, 17.0f), brush);
+      if (show_dl) {
+        float pct = std::clamp(batch_dl_progress_, 0.06f, 1.0f);
+        brush->SetColor(theme_.accent);
+        dc->FillRoundedRectangle(D2D1::RoundedRect({x + 14.0f, 41.5f, x + 14.0f + (pill_w - 28.0f) * pct, 44.0f}, 1.25f, 1.25f), brush);
+      }
       brush->SetColor(theme_.border); dc->DrawRoundedRectangle(D2D1::RoundedRect(bar, 17.0f, 17.0f), brush, 1.0f);
-      brush->SetColor(theme_.text_secondary); dc->DrawText(L"网络较慢", 4, btn_fmt, {x + 12.0f, 10.0f, x + 94.0f, 44.0f}, brush);
-      slow_cancel_rc_ = brc; brush->SetColor(theme_.surface_alt); dc->FillRoundedRectangle(D2D1::RoundedRect(brc, 13.0f, 13.0f), brush);
-      brush->SetColor(theme_.text_primary); dc->DrawText(L"取消", 2, btn_fmt, brc, brush);
+      brush->SetColor(show_dl ? theme_.text_primary : theme_.text_secondary); dc->DrawText(wt.c_str(), static_cast<UINT32>(wt.size()), btn_fmt, {x + 12.0f, 10.0f, brc.left - 6.0f, 44.0f}, brush);
+      (show_dl ? dl_cancel_rc_ : slow_cancel_rc_) = brc;
+      brush->SetColor(theme_.surface_alt); dc->FillRoundedRectangle(D2D1::RoundedRect(brc, 13.0f, 13.0f), brush);
+      brush->SetColor(show_dl ? theme_.danger : theme_.text_primary); dc->DrawText(L"取消", 2, btn_fmt, brc, brush);
     }
   }
 
@@ -1253,6 +1267,19 @@ void MainWindow::on_mouse_wheel(short delta) {
 
 void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   float w = d2d_.dip_width();
+  if (dl_cancel_rc_.right > dl_cancel_rc_.left && dip_x >= dl_cancel_rc_.left && dip_x <= dl_cancel_rc_.right && dip_y >= dl_cancel_rc_.top && dip_y <= dl_cancel_rc_.bottom) {
+    if (batch_dl_running_) {
+      ++batch_dl_seq_;
+      batch_dl_running_ = false;
+      batch_dl_progress_ = 0.0f;
+      batch_dl_status_.clear();
+      batch_dl_cancel_->store(true);
+      show_toast("已取消下载", false);
+      invalidate(false);
+      json::Value out; std::string err; MuzikoBridge::instance().invoke("cancel_downloads", {}, out, err);
+    }
+    return;
+  }
   if (slow_cancel_rc_.right > slow_cancel_rc_.left && dip_x >= slow_cancel_rc_.left && dip_x <= slow_cancel_rc_.right && dip_y >= slow_cancel_rc_.top && dip_y <= slow_cancel_rc_.bottom) {
     ++req_gen_; set_tab_loading(active_tab_, false);
     board_loading_more_ = false; local_loading_more_ = false; sync_list_footer();
@@ -1323,12 +1350,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     }
     if (overlay_ == OverlayMode::None && batch_dl_rc_.right > batch_dl_rc_.left &&
         dip_x >= batch_dl_rc_.left && dip_x <= batch_dl_rc_.right) {
-      if (batch_dl_running_) {
-        batch_dl_cancel_->store(true);
-        show_toast("正在取消下载...", false);
-      } else {
-        start_batch_download(list_.items());
-      }
+      if (!batch_dl_running_) start_batch_download(list_.items());
       return;
     }
     if (dip_x >= sec_right - 64.0f && dip_x <= sec_right && active_tab_ == MainTab::Discover && !summary_.vip_sources().empty()) {
@@ -1547,7 +1569,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
 void MainWindow::sync_scan_bar(bool scanning) {
   uint64_t now = GetTickCount64();
   if (scanning) {
-    if (!scan_bar_since_ms_ && !scan_bar_delay_ms_) scan_bar_delay_ms_ = now + 1000;
+    if (!scan_bar_since_ms_ && !scan_bar_delay_ms_) scan_bar_delay_ms_ = now + 2000;
     scan_bar_hide_ms_ = 0;
     if (scan_bar_since_ms_ || local_scanning_) SetTimer(hwnd_, kTimerRescan, 32, nullptr);
   } else {
@@ -1639,7 +1661,7 @@ void MainWindow::switch_tab(MainTab tab) {
 }
 
 void MainWindow::restore_or_reload_current_tab() {
-  if (active_tab_ != MainTab::Mine && (!tab_loaded(active_tab_) || (active_tab_ == MainTab::Library && local_scanning_))) {
+  if (active_tab_ != MainTab::Mine && (!tab_loaded(active_tab_) || (active_tab_ == MainTab::Library && (local_scanning_ || batch_dl_running_)))) {
     tab_scroll_y_[static_cast<size_t>(active_tab_)] = 0.0f;
     reload_current_tab();
     return;
@@ -2655,62 +2677,75 @@ void MainWindow::start_batch_download(std::vector<TrackItem> tracks) {
     show_toast("没有可下载的在线曲目", false);
     return;
   }
-  if (targets.size() > 1) {
-    if (!dialogs::confirm_action(
-            hwnd_, L"确认批量下载",
-            L"即将下载 " + std::to_wstring(targets.size()) + L" 首在线曲目到本地曲库，是否继续？")) {
-      return;
-    }
-  }
-  batch_dl_running_ = true;
-  batch_dl_cancel_->store(false);
-  invalidate(false);
-  auto g = gate_;
-  auto cancel = batch_dl_cancel_;
-  AudioQuality q = user_store_.quality;
-  run_bg_task([this, g, cancel, targets = std::move(targets), q]() -> std::function<void()> {
+  if (batch_dl_checking_) return;
+  batch_dl_checking_ = true;
+  run_bg_task([this, targets = std::move(targets)]() mutable -> std::function<void()> {
     MuzikoClient cli;
-    int ok_cnt = 0;
-    int fail_cnt = 0;
-    std::string last_err;
-    const int total = static_cast<int>(targets.size());
-    for (int i = 0; i < total; ++i) {
-      if (!g->alive.load() || cancel->load()) break;
-      const auto& t = targets[static_cast<size_t>(i)];
-      if (HWND target = g->hwnd.load(); target && g->alive.load()) {
-        std::string prog = total > 1
-            ? ("下载中 (" + std::to_string(i + 1) + "/" + std::to_string(total) + ")：" + t.title)
-            : ("开始下载：" + t.title);
-        auto* tp = new UiTaskPayload{[this, prog]() { show_toast(prog, false); }};
-        if (!PostMessageW(target, WM_APP_TASK_DONE, 0, reinterpret_cast<LPARAM>(tp))) delete tp;
-      }
-      std::string saved, err;
-      if (cli.download_track(t, q, saved, err)) {
-        ++ok_cnt;
-      } else {
-        ++fail_cnt;
-        if (!err.empty()) last_err = err;
-      }
+    auto exists = cli.check_downloaded(targets);
+    std::vector<TrackItem> pending;
+    int skipped = 0;
+    for (size_t i = 0; i < targets.size(); ++i) {
+      if (i < exists.size() && exists[i]) ++skipped; else pending.push_back(std::move(targets[i]));
     }
-    if (!g->alive.load()) return {};
-    bool cancelled = cancel->load();
-    return [this, cancel, ok_cnt, fail_cnt, last_err, cancelled]() {
-      batch_dl_running_ = false;
-      cancel->store(false);
-      if (cancelled) {
-        show_toast(ok_cnt > 0 ? ("已取消下载（已完成 " + std::to_string(ok_cnt) + " 首）") : "已取消下载", false);
-      } else if (fail_cnt == 0) {
-        show_toast("下载完成：共 " + std::to_string(ok_cnt) + " 首", false);
-      } else if (ok_cnt == 0) {
-        show_toast("下载失败" + (last_err.empty() ? "" : ("：" + last_err)), true);
-      } else {
-        show_toast("下载完成：成功 " + std::to_string(ok_cnt) + " 首，失败 " + std::to_string(fail_cnt) + " 首", false);
+    return [this, pending = std::move(pending), skipped]() mutable {
+      batch_dl_checking_ = false;
+      if (batch_dl_running_) return;
+      if (pending.empty()) {
+        show_toast(skipped == 1 ? "该曲目已存在" : ("全部 " + std::to_string(skipped) + " 首曲目已存在"), false);
+        return;
       }
-      if (ok_cnt > 0) {
-        tab_loaded(MainTab::Library) = false;
-        if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
+      if (pending.size() > 1) {
+        std::wstring msg = skipped > 0
+            ? (L"即将下载 " + std::to_wstring(pending.size()) + L" 首在线曲目（已跳过 " + std::to_wstring(skipped) + L" 首已存在），是否继续？")
+            : (L"即将下载 " + std::to_wstring(pending.size()) + L" 首在线曲目到本地曲库，是否继续？");
+        if (!dialogs::confirm_action(hwnd_, L"确认批量下载", msg)) return;
       }
+      uint32_t seq = ++batch_dl_seq_;
+      batch_dl_running_ = true;
+      batch_dl_progress_ = 0.06f;
+      batch_dl_status_ = "下载中 1/" + std::to_string(pending.size());
+      batch_dl_cancel_ = std::make_shared<std::atomic<bool>>(false);
       invalidate(false);
+      auto g = gate_;
+      auto cancel = batch_dl_cancel_;
+      AudioQuality q = user_store_.quality;
+      run_bg_task([this, g, cancel, seq, targets = std::move(pending), q]() -> std::function<void()> {
+        MuzikoClient cli;
+        int ok_cnt = 0, fail_cnt = 0;
+        std::string last_err;
+        const int total = static_cast<int>(targets.size());
+        for (int i = 0; i < total; ++i) {
+          if (!g->alive.load() || cancel->load()) break;
+          const auto& t = targets[static_cast<size_t>(i)];
+          if (HWND target = g->hwnd.load(); target && g->alive.load()) {
+            std::string prog = "下载中 " + std::to_string(i + 1) + "/" + std::to_string(total);
+            float pct = std::max(0.06f, static_cast<float>(i) / static_cast<float>(total));
+            auto* tp = new UiTaskPayload{[this, seq, prog, pct]() {
+              if (batch_dl_seq_ == seq) { batch_dl_status_ = prog; batch_dl_progress_ = pct; invalidate(false); }
+            }};
+            if (!PostMessageW(target, WM_APP_TASK_DONE, 0, reinterpret_cast<LPARAM>(tp))) delete tp;
+          }
+          std::string saved, err;
+          if (cli.download_track(t, q, saved, err)) ++ok_cnt;
+          else if (!cancel->load()) { ++fail_cnt; if (!err.empty()) last_err = err; }
+        }
+        if (!g->alive.load()) return {};
+        return [this, seq, ok_cnt, fail_cnt, last_err]() {
+          if (batch_dl_seq_ == seq) {
+            batch_dl_running_ = false;
+            batch_dl_progress_ = 0.0f;
+            batch_dl_status_.clear();
+            if (fail_cnt == 0 && ok_cnt > 0) show_toast("下载完成：共 " + std::to_string(ok_cnt) + " 首", false);
+            else if (ok_cnt == 0 && fail_cnt > 0) show_toast("下载失败" + (last_err.empty() ? "" : ("：" + last_err)), true);
+            else if (ok_cnt + fail_cnt > 0) show_toast("下载完成：成功 " + std::to_string(ok_cnt) + " 首，失败 " + std::to_string(fail_cnt) + " 首", false);
+            invalidate(false);
+          }
+          if (ok_cnt > 0) {
+            tab_loaded(MainTab::Library) = false;
+            if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
+          }
+        };
+      });
     };
   });
 }

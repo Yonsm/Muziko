@@ -377,7 +377,7 @@ bool MuzikoClient::resolve_radio_input(const std::string& input, int limit,
 
 bool MuzikoClient::resolve_playback_uri(const TrackItem& track, AudioQuality quality,
                                         std::string& uri_out, std::string& err,
-                                        bool fresh, bool proxy) {
+                                        bool fresh, bool proxy, const TrackItem* next) {
   json::Object args;
   args["kind"] = track.kind;
   args["source"] = track.source;
@@ -390,6 +390,12 @@ bool MuzikoClient::resolve_playback_uri(const TrackItem& track, AudioQuality qua
   args["proxyHeaders"] = true;
   if (fresh) args["fresh"] = true;
   if (proxy) args["proxy"] = true;
+  if (next) {
+    json::Object n;
+    n["kind"] = next->kind; n["source"] = next->source; n["rid"] = next->rid;
+    n["quality"] = quality_to_raw(quality); n["title"] = next->title; n["artist"] = next->artist;
+    args["next"] = std::move(n);
+  }
   if (track.kind == "library") args["file"] = track.rid;
   json::Value res;
   if (!MuzikoBridge::instance().invoke("url", args, res, err)) return false;
@@ -514,6 +520,29 @@ bool MuzikoClient::poll_vip_qr(const std::string& platform, const std::string& i
     parse_vips(res, out.vips);
   }
   return true;
+}
+
+std::vector<bool> MuzikoClient::check_downloaded(const std::vector<TrackItem>& tracks) {
+  std::vector<bool> out(tracks.size(), false);
+  if (tracks.empty()) return out;
+  json::Array items;
+  items.reserve(tracks.size());
+  for (const auto& t : tracks) {
+    json::Object o;
+    o["source"] = t.source; o["rid"] = t.rid; o["title"] = t.title; o["artist"] = t.artist;
+    items.push_back(std::move(o));
+  }
+  json::Object args;
+  args["items"] = std::move(items);
+  json::Value res;
+  std::string err;
+  if (!MuzikoBridge::instance().invoke("download_check", args, res, err)) return out;
+  if (auto* ex = res.get("exists")) {
+    if (auto* arr = ex->as_array(); arr && arr->size() == tracks.size()) {
+      for (size_t i = 0; i < tracks.size(); ++i) out[i] = (*arr)[i].as_bool();
+    }
+  }
+  return out;
 }
 
 bool MuzikoClient::download_track(const TrackItem& track, AudioQuality quality,

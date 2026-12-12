@@ -217,7 +217,7 @@ struct TrackItem {
       }
       if (!country.empty()) parts.push_back(country);
       if (!tags.empty()) parts.push_back(tags);
-      parts.push_back("实时直播流");
+      if (parts.empty()) parts.push_back("网络电台");
     } else if (kind == "podcast") {
       if (!artist.empty()) parts.push_back(artist);
       if (!pub_date.empty()) parts.push_back(pub_date);

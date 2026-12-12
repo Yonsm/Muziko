@@ -59,6 +59,7 @@ class PlaybackController {
   const TrackItem* current_track() const;
   bool is_playing() const { return is_playing_; }
   bool is_buffering() const { return is_buffering_; }
+  bool is_proxied() const { return is_proxied_; }
   double position() const { return position_; }
   double duration() const { return duration_; }
   double current_speed() const { return kSpeedSteps[user_store_.speed_idx]; }
@@ -113,6 +114,7 @@ class PlaybackController {
   void start_engine_uri(const std::string& uri, const TrackItem& track);
   void save_current_progress(bool force);
   void handle_failure(uint32_t seq, const std::string& msg);
+  bool peek_next_online_track(int idx, TrackItem& out) const;
 
   UserStore& user_store_;
   MuzikoClient client_;
@@ -127,6 +129,7 @@ class PlaybackController {
 
   bool is_playing_ = false;
   bool is_buffering_ = false;
+  bool is_proxied_ = false;
   double position_ = 0.0;
   double duration_ = 0.0;
   int sleep_minutes_ = 0;

@@ -214,7 +214,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                    brush);
 
       if (is_live) {
-        std::wstring live_txt = L"LIVE 实时直播";
+        std::wstring live_txt = player.is_proxied() ? L"LIVE 实时直播 · 代理" : L"LIVE 实时直播";
         brush->SetColor(theme.accent);
         dc->DrawText(live_txt.c_str(), static_cast<UINT32>(live_txt.size()), left_fmt,
                      D2D1::RectF(text_left, bot_y - 22.0f, text_right, bot_y - 4.0f), brush);
