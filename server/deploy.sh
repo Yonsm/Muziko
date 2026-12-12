@@ -24,7 +24,7 @@ if [ "$HOST" = "adb" ] || [[ "$HOST" == adb:* ]]; then
 
   DEV="${HOST#adb}"
   DEV="${DEV#:}"
-  if [ -n "$DEV" ] && [[ "$DEV" == *.* ]]; then
+  if [ -n "$DEV" ] && [[ "$DEV" =~ ^[0-9.]+(:[0-9]+)?$ ]]; then
     [[ "$DEV" == *:* ]] || DEV="${DEV}:5555"
     "$ADB_BIN" connect "$DEV" >/dev/null
   elif [ -z "$DEV" ]; then
@@ -58,21 +58,29 @@ if [ "$HOST" = "adb" ] || [[ "$HOST" == adb:* ]]; then
   "$ADB_BIN" -s "$DEV" push "$APK_PATH" "$REMOTE_APK" >/dev/null
 
   # 斐讯 R1 等定制 adbd 可能拦截 /system/bin/pm，失败时回退 app_process 直调 Pm
-  OUT="$("$ADB_BIN" -s "$DEV" shell /system/bin/pm install -r "$REMOTE_APK" 2>&1 || true)"
-  if [[ "$OUT" != *"Success"* ]]; then
-    OUT="$("$ADB_BIN" -s "$DEV" shell "CLASSPATH=/system/framework/pm.jar app_process /system/bin com.android.commands.pm.Pm install -r $REMOTE_APK" 2>&1 || true)"
+  install_apk() {
+    local flag="$1" out
+    out="$("$ADB_BIN" -s "$DEV" shell /system/bin/pm install $flag "$REMOTE_APK" 2>&1 || true)"
+    if [[ "$out" != *"Success"* ]]; then
+      out="$("$ADB_BIN" -s "$DEV" shell "CLASSPATH=/system/framework/pm.jar app_process /system/bin com.android.commands.pm.Pm install $flag $REMOTE_APK" 2>&1 || true)"
+    fi
+    printf '%s\n' "$out"
+  }
+  OUT="$(install_apk "-r")"
+  if [[ "$OUT" == *"INSTALL_FAILED_VERSION_DOWNGRADE"* ]]; then
+    OUT="$(install_apk "-r -d")"
   fi
   "$ADB_BIN" -s "$DEV" shell rm -f "$REMOTE_APK" >/dev/null 2>&1 || true
   [[ "$OUT" == *"Success"* ]] || { echo "APK 安装失败: $OUT"; exit 1; }
 
-  if [ -n "$TOKEN" ] || [ -n "$MUSIC_ARG" ]; then
-    EXTRAS=""
-    [ -n "$TOKEN" ] && EXTRAS="$EXTRAS --es token '$TOKEN'"
-    [ -n "$MUSIC_ARG" ] && EXTRAS="$EXTRAS --es musicDir '$MUSIC_ARG'"
-    "$ADB_BIN" -s "$DEV" shell "/system/bin/am start-foreground-service -n me.muziko.daemon/me.muziko.core.MuzikoService$EXTRAS 2>/dev/null || /system/bin/am startservice -n me.muziko.daemon/me.muziko.core.MuzikoService$EXTRAS" >/dev/null
-  else
-    "$ADB_BIN" -s "$DEV" shell /system/bin/am start -n me.muziko.daemon/.DaemonActivity >/dev/null
-  fi
+  SDK="$("$ADB_BIN" -s "$DEV" shell getprop ro.build.version.sdk | tr -d '\r')"
+  AM_CMD="startservice"
+  [ "${SDK:-0}" -ge 26 ] 2>/dev/null && AM_CMD="start-foreground-service"
+
+  EXTRAS=""
+  [ -n "$TOKEN" ] && EXTRAS="$EXTRAS --es token '$TOKEN'"
+  [ -n "$MUSIC_ARG" ] && EXTRAS="$EXTRAS --es musicDir '$MUSIC_ARG'"
+  "$ADB_BIN" -s "$DEV" shell "/system/bin/am $AM_CMD -n me.muziko.daemon/me.muziko.core.MuzikoService$EXTRAS" >/dev/null
 
   echo "部署完成: adb:$DEV (android, $ABI) -> me.muziko.daemon${MUSIC_ARG:+, $MUSIC_ARG}"
   exit 0
