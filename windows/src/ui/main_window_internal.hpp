@@ -1,0 +1,188 @@
+#pragma once
+
+#include "ui/main_window.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <functional>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+namespace muziko {
+
+inline constexpr UINT_PTR kTimerPlayback = 1;
+inline constexpr UINT_PTR kTimerInertia = 2;
+inline constexpr UINT_PTR kTimerRescan = 3;
+
+inline constexpr WORD kCmdTrayShow = 5001;
+inline constexpr WORD kCmdTrayPlayPause = 5002;
+inline constexpr WORD kCmdTrayNext = 5003;
+inline constexpr WORD kCmdTrayQuit = 5004;
+
+inline constexpr WORD kCmdThemeAuto = 5100;
+inline constexpr WORD kCmdThemePorcelain = 5101;
+inline constexpr WORD kCmdThemeMint = 5102;
+inline constexpr WORD kCmdThemePaper = 5103;
+inline constexpr WORD kCmdThemeObsidian = 5104;
+inline constexpr WORD kCmdThemeForest = 5105;
+inline constexpr WORD kCmdThemeMintAuto = 5106;
+
+inline constexpr WORD kCmdQualStandard = 5150;
+inline constexpr WORD kCmdQualHigh = 5151;
+inline constexpr WORD kCmdQualLossless = 5152;
+
+inline constexpr WORD kCmdPickMusicDir = 5201;
+inline constexpr WORD kCmdAbout = 5206;
+inline constexpr WORD kCmdNewPlaylist = 5208;
+inline constexpr WORD kCmdClearPersonal = 5213;
+inline constexpr WORD kCmdToggleProxy = 5215;
+inline constexpr WORD kCmdVipDialog = 5230;
+
+inline constexpr WORD kCmdPodCountryBase = 5500;
+inline constexpr WORD kCmdPodBoardBase = 5550;
+inline constexpr WORD kCmdRadioCountryBase = 5600;
+
+inline constexpr const char* kRadioCategories[] = {
+    "", "音乐", "国际", "交通", "新闻", "文艺", "综合",
+};
+
+struct UiTaskPayload {
+  std::function<void()> fn;
+};
+
+inline const char* tab_key(MainTab tab) {
+  switch (tab) {
+    case MainTab::Library: return "library";
+    case MainTab::Podcast: return "podcast";
+    case MainTab::Radio: return "radio";
+    case MainTab::Mine: return "mine";
+    default: return "online";
+  }
+}
+
+inline MainTab tab_from_key(const std::string& key) {
+  if (key == "library") return MainTab::Library;
+  if (key == "podcast") return MainTab::Podcast;
+  if (key == "radio") return MainTab::Radio;
+  if (key == "mine") return MainTab::Mine;
+  return MainTab::Discover;
+}
+
+inline bool is_episode_finished(const UserStore& personal, const TrackItem& ep) {
+  auto it = personal.progress.find(ep.canonical_key());
+  return it != personal.progress.end() && it->second.played;
+}
+
+
+inline TrackItem feed_to_row(const PodcastFeed& f) {
+  TrackItem row;
+  row.kind = "podcast_feed";
+  row.rid = f.id;
+  row.title = f.name;
+  row.artist = f.category.empty() ? "播客频道" : f.category;
+  row.category = f.category;
+  row.url = f.url;
+  row.pic = f.pic;
+  row.source = f.source;
+  row.key = "podcast_feed:" + (f.url.empty() ? f.id : f.url);
+  return row;
+}
+
+inline const wchar_t* sort_label_w(const std::string& s) {
+  if (s == "title") return L"标题升序";
+  if (s == "title_desc") return L"标题降序";
+  if (s == "artist") return L"歌手升序";
+  if (s == "artist_desc") return L"歌手降序";
+  return L"默认排序";
+}
+
+inline std::string next_sort_mode(const std::string& cur, bool allow_default = true) {
+  if (cur == "title") return "title_desc";
+  if (cur == "title_desc") return "artist";
+  if (cur == "artist") return "artist_desc";
+  if (cur == "artist_desc") return allow_default ? "" : "title";
+  return "title";
+}
+
+inline void sort_tracks_range(std::vector<TrackItem>::iterator first, std::vector<TrackItem>::iterator last, const std::string& sort, int* cur_idx = nullptr) {
+  if ((sort != "title" && sort != "title_desc" && sort != "artist" && sort != "artist_desc") || last - first < 2) return;
+  auto cmp = [](const std::string& a, const std::string& b) {
+    std::wstring wa = utf8_to_wide(a), wb = utf8_to_wide(b);
+    int r = CompareStringEx(L"zh-CN", NORM_IGNORECASE | SORT_DIGITSASNUMBERS,
+                            wa.c_str(), static_cast<int>(wa.size()),
+                            wb.c_str(), static_cast<int>(wb.size()),
+                            nullptr, nullptr, 0);
+    return r ? r : (wa < wb ? CSTR_LESS_THAN : (wa > wb ? CSTR_GREATER_THAN : CSTR_EQUAL));
+  };
+  bool by_artist = sort.starts_with("artist");
+  int want = sort.ends_with("_desc") ? CSTR_GREATER_THAN : CSTR_LESS_THAN;
+  auto less = [&](const TrackItem& a, const TrackItem& b) {
+    if (by_artist) {
+      int r = cmp(a.artist.empty() ? a.title : a.artist, b.artist.empty() ? b.title : b.artist);
+      if (r != CSTR_EQUAL) return r == want;
+    }
+    return cmp(a.title, b.title) == want;
+  };
+  if (!cur_idx || *cur_idx < 0 || *cur_idx >= static_cast<int>(last - first)) { std::stable_sort(first, last, less); return; }
+  struct Tagged { TrackItem item; bool cur; };
+  std::vector<Tagged> buf;
+  buf.reserve(static_cast<size_t>(last - first));
+  for (auto it = first; it != last; ++it) buf.push_back({std::move(*it), (it - first) == *cur_idx});
+  std::stable_sort(buf.begin(), buf.end(), [&](const Tagged& a, const Tagged& b) { return less(a.item, b.item); });
+  auto it = first;
+  for (size_t i = 0; i < buf.size(); ++i, ++it) { if (buf[i].cur) *cur_idx = static_cast<int>(i); *it = std::move(buf[i].item); }
+}
+
+inline void sort_local_items(std::vector<TrackItem>& list, const std::string& sort) {
+  if (sort.empty() || list.size() < 2) return;
+  auto mid = std::stable_partition(list.begin(), list.end(), [](const TrackItem& t) { return t.kind == "playlist"; });
+  sort_tracks_range(list.begin(), mid, sort.ends_with("_desc") ? "title_desc" : "title");
+  sort_tracks_range(mid, list.end(), sort);
+}
+
+inline std::string podcast_country_label(const std::string& code) {
+  return code.empty() ? "中国" : TrackItem::region_badge_name(code, false);
+}
+
+inline std::string podcast_board_label(const std::string& genre,
+                                const std::vector<PodcastBoard>& boards) {
+  for (const auto& b : boards) if (b.id == genre) return b.name;
+  return "总榜";
+}
+
+inline std::string radio_country_label(const std::string& code,
+                                const std::vector<CountryOption>& countries) {
+  if (code.empty()) return "全球";
+  std::string mapped = TrackItem::region_badge_name(code, true);
+  if (_stricmp(mapped.c_str(), code.c_str()) != 0) return mapped;
+  for (const auto& c : countries) if (c.id == code) return c.name;
+  return code;
+}
+
+inline float chip_width(const std::wstring& label) {
+  return (std::min)(150.0f, static_cast<float>(label.size()) * 13.0f + 24.0f);
+}
+
+template <typename Chip>
+int hit_test_chip(const std::vector<Chip>& chips, float scroll_x, float dip_x) {
+  float cx = 18.0f - scroll_x;
+  for (size_t i = 0; i < chips.size(); ++i) {
+    float cw = chip_width(chips[i].label);
+    if (dip_x >= cx && dip_x <= cx + cw) return static_cast<int>(i);
+    cx += cw + 8.0f;
+  }
+  return -1;
+}
+
+inline std::vector<TrackItem> dedup_append(std::vector<TrackItem>& dst, std::vector<TrackItem>& src) {
+  std::unordered_set<std::string> seen;
+  seen.reserve(dst.size());
+  for (const auto& t : dst) seen.insert(t.canonical_key());
+  std::vector<TrackItem> fresh;
+  for (auto& t : src) if (seen.insert(t.canonical_key()).second) fresh.push_back(std::move(t));
+  if (!fresh.empty()) dst.insert(dst.end(), fresh.begin(), fresh.end());
+  return fresh;
+}
+
+}  // namespace muziko
