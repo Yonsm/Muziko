@@ -47,6 +47,13 @@ window.muziko-window {
   padding: 12px;
 }
 
+.mz-acc-slot {
+  min-height: 66px;
+  border-radius: 22px;
+  border: 1px dashed @mz_line;
+  background-color: alpha(@mz_text, 0.025);
+}
+
 .mz-search-entry {
   background-color: @mz_card;
   border: 1px solid @mz_line;

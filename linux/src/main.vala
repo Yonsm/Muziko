@@ -46,9 +46,8 @@ namespace Muziko {
         protected override void open (File[] files, string hint) {
             ensure_initialized ();
             main_win.present ();
-            if (controller != null && files.length > 0) {
-                controller.open_files (files);
-            }
+            if (files.length == 1 && files[0].get_uri ().down ().has_prefix ("muziko://")) { main_win.handle_scheme_uri (files[0].get_uri ()); return; }
+            if (controller != null && files.length > 0) controller.open_files (files);
         }
 
         protected override void shutdown () {
