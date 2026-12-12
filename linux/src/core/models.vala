@@ -107,6 +107,8 @@ namespace Muziko {
         public int bitrate { get; set; default = 0; }
         public string country { get; set; default = ""; }
         public string tags { get; set; default = ""; }
+        public string feed_url { get; set; default = ""; }
+        public string feed_name { get; set; default = ""; }
 
         public string canonical_key () {
             if (key.length > 0) return key;
@@ -208,6 +210,8 @@ namespace Muziko {
             t.bitrate = bitrate;
             t.country = country;
             t.tags = tags;
+            t.feed_url = feed_url;
+            t.feed_name = feed_name;
             return t;
         }
 
@@ -235,6 +239,8 @@ namespace Muziko {
             if (bitrate > 0) obj.set_int_member ("bitrate", bitrate);
             if (country.length > 0) obj.set_string_member ("country", country);
             if (tags.length > 0) obj.set_string_member ("tags", tags);
+            if (feed_url.length > 0) obj.set_string_member ("feedUrl", feed_url);
+            if (feed_name.length > 0) obj.set_string_member ("feedName", feed_name);
             return obj;
         }
 
@@ -265,6 +271,8 @@ namespace Muziko {
             t.bitrate = (int) json_int (obj, "bitrate", 0);
             t.country = json_str (obj, "country");
             t.tags = json_str (obj, "tags");
+            t.feed_url = json_str (obj, "feedUrl");
+            t.feed_name = json_str (obj, "feedName");
             var raw_key = json_str (obj, "key");
             t.key = raw_key.length > 0 ? raw_key : t.canonical_key ();
             return t;

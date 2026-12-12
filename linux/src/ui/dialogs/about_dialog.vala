@@ -56,6 +56,7 @@ namespace Muziko {
 
             var btn_close = new Gtk.Button.from_icon_name ("mz-close-symbolic");
             btn_close.add_css_class ("mz-icon-btn");
+            btn_close.add_css_class ("mz-modal-close");
             btn_close.tooltip_text = "关闭";
             btn_close.clicked.connect (() => close ());
             header.end_widget = btn_close;
@@ -161,8 +162,8 @@ namespace Muziko {
             string[,] keys = {
                 { "播放 / 暂停", "Space" }, { "上首 / 下首", "← / →" },
                 { "快退 / 快进", "Shift+←/→" }, { "音量 / 静音", "Ctrl+↑↓ / M" },
-                { "歌词 / 队列", "L / Q" }, { "关闭 / 返回", "Esc" },
-                { "收藏曲目", "F" }, { "聚焦搜索", "/" }
+                { "歌词 / 队列", "L / Q" }, { "收藏 / 曲目信息", "F / I" },
+                { "切页 / 搜索", "Ctrl+1–5 / /" }, { "关闭 / 返回", "Esc" }
             };
             for (int i = 0; i < keys.length[0]; i++) {
                 var cell = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
@@ -393,6 +394,7 @@ namespace Muziko {
             btns.append (status_lbl); btns.append (btn_c); btns.append (btn_ok);
             box.append (hint); box.append (entry); box.append (btns);
             dlg.child = box; dlg.present ();
+            if (entry.text.length == 0) entry.grab_focus ();
         }
 
         private int64 current_uptime_sec () {

@@ -51,6 +51,7 @@ namespace Muziko {
             this.client = new MuzikoClient ();
 
             var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+            bar.add_css_class ("mz-search-bar");
 
             dir_values.add ("");
             dir_dropdown = new Gtk.DropDown.from_strings ({ "全部" });
@@ -81,14 +82,6 @@ namespace Muziko {
                 }
             });
             bar.append (filter_entry);
-
-            var btn_search = new Gtk.Button.with_label ("搜索");
-            btn_search.add_css_class ("mz-btn-primary");
-            btn_search.clicked.connect (() => {
-                active_query = filter_entry.text;
-                refresh (false);
-            });
-            bar.append (btn_search);
 
             lbl_meta = new Gtk.Label ("");
             lbl_meta.add_css_class ("mz-muted");

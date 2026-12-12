@@ -355,10 +355,10 @@ namespace Muziko {
 
         private void sync_fav () {
             var cur = controller.current_track ();
-            btn_fav.sensitive = cur != null;
-            bool is_fav = cur != null && (cur.kind == "radio"
-                ? controller.user_store.is_radio_subscribed (cur.canonical_key (), cur.url)
-                : controller.is_favorite (cur));
+            bool can_fav = cur != null && controller.can_favorite (cur);
+            btn_fav.visible = cur == null || can_fav;
+            btn_fav.sensitive = can_fav;
+            bool is_fav = can_fav && controller.is_track_favorite (cur);
             btn_fav.icon_name = is_fav ? "mz-heart-fill-symbolic" : "mz-heart-symbolic";
             if (is_fav) btn_fav.add_css_class ("fav-on");
             else btn_fav.remove_css_class ("fav-on");

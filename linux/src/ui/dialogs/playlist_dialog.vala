@@ -225,8 +225,7 @@ namespace Muziko {
             box.append (btns);
             dlg.child = box;
             dlg.present ();
-            entry.grab_focus ();
-            entry.select_region (0, -1);
+            if (entry.text.length == 0) entry.grab_focus ();
         }
     }
 

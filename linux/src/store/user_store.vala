@@ -26,7 +26,8 @@ namespace Muziko {
         public string podcast_country { get; set; default = "cn"; }
         public string radio_country { get; set; default = ""; }
         public GenericArray<PodcastFeed> podcast_subs { get; set; default = new GenericArray<PodcastFeed> (); }
-        public GenericArray<TrackItem> podcast_ep_favs { get; set; default = new GenericArray<TrackItem> (); }
+        public GenericArray<TrackItem> podcast_fav_episodes { get; set; default = new GenericArray<TrackItem> (); }
+
         public GenericArray<TrackItem> radio_subs { get; set; default = new GenericArray<TrackItem> (); }
         public GenericArray<TrackItem> queue { get; set; default = new GenericArray<TrackItem> (); }
         public int queue_index { get; set; default = -1; }
@@ -103,12 +104,8 @@ namespace Muziko {
         }
 
         public bool is_favorite (string key) {
-            for (int i = 0; i < favorites.length; i++) {
-                if (favorites[i].canonical_key () == key) return true;
-            }
-            for (int i = 0; i < podcast_ep_favs.length; i++) {
-                if (podcast_ep_favs[i].canonical_key () == key) return true;
-            }
+            for (int i = 0; i < favorites.length; i++) if (favorites[i].canonical_key () == key) return true;
+            for (int i = 0; i < podcast_fav_episodes.length; i++) if (podcast_fav_episodes[i].canonical_key () == key) return true;
             return false;
         }
 
@@ -337,7 +334,7 @@ namespace Muziko {
             var all = read_playlists (obj, MAX_PLAYLISTS);
             favorites = new GenericArray<TrackItem> ();
             podcast_subs = new GenericArray<PodcastFeed> ();
-            podcast_ep_favs = new GenericArray<TrackItem> ();
+            podcast_fav_episodes = new GenericArray<TrackItem> ();
             radio_subs = new GenericArray<TrackItem> ();
             var custom = new GenericArray<PlaylistInfo> ();
             for (int i = 0; i < all.length; i++) {
@@ -347,17 +344,15 @@ namespace Muziko {
                 } else if (pl.id == "podcast") {
                     for (int j = 0; j < pl.items.length; j++) {
                         var it = pl.items[j];
-                        if (it.kind == "podcast") {
-                            podcast_ep_favs.add (it);
-                        } else {
-                            var f = new PodcastFeed ();
-                            f.id = it.rid.length > 0 ? it.rid : it.url;
-                            f.name = it.title;
-                            f.url = it.url;
-                            f.pic = it.pic;
-                            f.category = it.category.length > 0 ? it.category : "播客";
-                            podcast_subs.add (f);
-                        }
+                        if (it.url.length == 0) continue;
+                        if (it.kind == "podcast") { podcast_fav_episodes.add (it); continue; }
+                        var f = new PodcastFeed ();
+                        f.id = it.rid.length > 0 ? it.rid : it.url;
+                        f.name = it.title;
+                        f.url = it.url;
+                        f.pic = it.pic;
+                        f.category = it.category.length > 0 ? it.category : "播客";
+                        podcast_subs.add (f);
                     }
                 } else if (pl.id == "radio") {
                     radio_subs = pl.items;

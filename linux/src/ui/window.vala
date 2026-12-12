@@ -46,6 +46,7 @@ namespace Muziko {
         private int dl_seq = 0;
         private Gtk.ProgressBar dl_prog;
         private bool alive = true;
+        private GenericArray<string> visible_tabs = new GenericArray<string> ();
 
         public MainWindow (Gtk.Application app, PlaybackController ctrl, int64 launched_at) {
             Object (
@@ -281,10 +282,8 @@ namespace Muziko {
             });
 
             mine_page.download_tracks_requested.connect (start_batch_download);
-            mine_page.open_podcast_requested.connect ((feed) => {
-                switch_tab ("podcast");
-                podcast_page.open_feed (feed);
-            });
+            mine_page.open_podcast_requested.connect ((feed) => podcast_page.open_feed (feed, true));
+            podcast_page.open_queue_requested.connect (() => open_now_playing (true));
             mine_page.list_actions_changed.connect ((has_t, has_dl) => {
                 if (active_tab == "mine") rebuild_header_actions ();
             });
@@ -294,7 +293,7 @@ namespace Muziko {
             if (now_playing_sheet.is_open ()) return false;
             if (active_tab == "online") { discover_page.focus_search (); return true; }
             if (active_tab == "library") { library_page.focus_search (); return true; }
-            if (active_tab == "podcast" && !podcast_page.is_in_episodes ()) { podcast_page.focus_search (); return true; }
+            if (active_tab == "podcast") { podcast_page.focus_search (); return true; }
             if (active_tab == "radio") { radio_page.focus_search (); return true; }
             return false;
         }
@@ -305,13 +304,18 @@ namespace Muziko {
                 bool ctrl = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
                 bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
                 if ((state & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK)) != 0) return false;
-                if (ctrl && !shift) {
-                    if (keyval == Gdk.Key.Up || keyval == Gdk.Key.Down) { controller.set_volume ((controller.user_store.muted ? 0.0 : controller.volume) + (keyval == Gdk.Key.Up ? 0.05 : -0.05)); return true; }
-                    if (keyval == Gdk.Key.f || keyval == Gdk.Key.F) return focus_active_search ();
-                    return false;
-                }
                 var focus = get_focus ();
                 bool editing = focus is Gtk.Editable || focus is Gtk.TextView;
+                if (ctrl && !shift) {
+                    if (keyval == Gdk.Key.Up || keyval == Gdk.Key.Down) { controller.set_volume ((controller.user_store.muted ? 0.0 : controller.volume) + (keyval == Gdk.Key.Up ? 0.05 : -0.05)); return true; }
+                    if (!editing && keyval == Gdk.Key.Left) { controller.play_previous (); return true; }
+                    if (!editing && keyval == Gdk.Key.Right) { controller.play_next (false); return true; }
+                    if (keyval == Gdk.Key.f || keyval == Gdk.Key.F) return focus_active_search ();
+                    if (keyval == Gdk.Key.r || keyval == Gdk.Key.R) { refresh_current_tab (); return true; }
+                    if (keyval == Gdk.Key.i || keyval == Gdk.Key.I) { var cur = controller.current_track (); if (cur != null) TrackRow.show_track_info_dialog (this, cur.copy (), controller); return true; }
+                    if (keyval >= Gdk.Key.@1 && keyval <= Gdk.Key.@5) { uint idx = keyval - Gdk.Key.@1; if (idx < visible_tabs.length) { if (now_playing_sheet.is_open ()) now_playing_sheet.close_sheet (); switch_tab (visible_tabs[idx]); return true; } }
+                    return false;
+                }
                 if (shift && !ctrl) {
                     if (!editing && (keyval == Gdk.Key.Left || keyval == Gdk.Key.Right)) {
                         var cur = controller.current_track ();
@@ -321,9 +325,9 @@ namespace Muziko {
                     return false;
                 }
                 if (ctrl || shift) return false;
+                if (keyval == Gdk.Key.F5) { refresh_current_tab (); return true; }
                 if (keyval == Gdk.Key.Escape) {
                     if (now_playing_sheet.is_open ()) { now_playing_sheet.close_sheet (); return true; }
-                    if (active_tab == "podcast" && podcast_page.is_in_episodes ()) { podcast_page.leave_feed (); return true; }
                     bool exited = (active_tab == "online" && discover_page.exit_search ()) ||
                                   (active_tab == "library" && library_page.exit_search ()) ||
                                   (active_tab == "podcast" && podcast_page.exit_search ()) ||
@@ -338,6 +342,7 @@ namespace Muziko {
                     case Gdk.Key.Right: controller.play_next (false); return true;
                     case Gdk.Key.m: case Gdk.Key.M: controller.toggle_mute (); return true;
                     case Gdk.Key.f: case Gdk.Key.F: { var cur = controller.current_track (); if (cur != null) controller.toggle_favorite (cur); return true; }
+                    case Gdk.Key.i: case Gdk.Key.I: { var cur = controller.current_track (); if (cur != null) TrackRow.show_track_info_dialog (this, cur.copy (), controller); return true; }
                     case Gdk.Key.l: case Gdk.Key.L:
                         if (now_playing_sheet.is_open () && !now_playing_sheet.is_queue_open ()) now_playing_sheet.close_sheet ();
                         else open_now_playing_dialog (false, true);
@@ -520,6 +525,7 @@ namespace Muziko {
                 }
             }
             ordered.add ("mine");
+            visible_tabs = ordered;
             dock.set_visible_tabs (ordered);
 
             if (has_online) discover_page.load_summary (sum);
@@ -548,14 +554,7 @@ namespace Muziko {
                     sw.vadjustment.value = 0.0;
                     return;
                 }
-                if (tab_id == "podcast" && podcast_page.is_in_episodes ()) {
-                    podcast_page.leave_feed ();
-                    return;
-                }
-                if (tab_id == "library") {
-                    if (controller.library_enabled) library_page.trigger_rescan ();
-                    else library_page.refresh (true);
-                }
+                refresh_current_tab ();
                 return;
             }
             this.set_focus (null);
@@ -573,6 +572,28 @@ namespace Muziko {
 
             sync_active_tab_loading ();
             rebuild_header_actions ();
+        }
+
+        private void refresh_current_tab () {
+            if (now_playing_sheet.is_open ()) return;
+            switch (active_tab) {
+                case "library":
+                    if (controller.library_enabled) library_page.trigger_rescan ();
+                    else library_page.refresh (true);
+                    break;
+                case "online":
+                    discover_page.refresh ();
+                    break;
+                case "podcast":
+                    podcast_page.ensure_loaded (true);
+                    break;
+                case "radio":
+                    radio_page.ensure_loaded (true);
+                    break;
+                case "mine":
+                    mine_page.refresh ();
+                    break;
+            }
         }
 
         private void set_tab_loading (string tab, bool on) {
@@ -711,7 +732,9 @@ namespace Muziko {
                     controller.play_list (list, 0);
                 }
             } else if (active_tab == "mine" && mine_page.is_podcast_mode () && controller.user_store.podcast_subs.length > 0) {
-                podcast_page.open_feed (controller.user_store.podcast_subs[0], true, false);
+                podcast_page.open_feed (controller.user_store.podcast_subs[0], false);
+            } else if (active_tab == "mine" && mine_page.is_podcast_mode () && controller.user_store.podcast_fav_episodes.length > 0) {
+                controller.play_list (controller.user_store.podcast_fav_episodes, 0);
             } else {
                 show_toast ("暂无可播放内容", false);
             }
@@ -802,8 +825,11 @@ namespace Muziko {
                         if (list[i].logged_in && list[i].token_state != "invalid") cnt++;
                     }
                     logged_vip_count = cnt;
-                    if (active_tab == "online") rebuild_header_actions ();
                     controller.update_vips (list);
+                    if (active_tab == "online") {
+                        rebuild_header_actions ();
+                        discover_page.refresh ();
+                    }
                 } else {
                     refresh_vip_count ();
                 }

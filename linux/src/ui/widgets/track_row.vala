@@ -151,14 +151,13 @@ namespace Muziko {
             b_play.clicked.connect (() => { pop.popdown (); on_play (); });
             box.append (b_play);
             if (on_remove_queue == null && track.kind != "radio") {
-                var b_next = make_menu_btn ("下一首播放");
+                var b_next = make_menu_btn ("下一首播");
                 b_next.clicked.connect (() => { pop.popdown (); controller.enqueue_next (track.copy ()); });
                 box.append (b_next);
             }
-            bool fav = track.kind == "radio"
-                ? controller.user_store.is_radio_subscribed (track.canonical_key (), track.url)
-                : controller.user_store.is_favorite (track.canonical_key ());
-            var b_fav = make_menu_btn (fav ? "取消收藏" : "收藏");
+            bool fav = controller.is_track_favorite (track);
+            string fav_label = track.kind == "radio" ? "收藏电台" : "收藏";
+            var b_fav = make_menu_btn (fav ? "取消收藏" : fav_label);
             b_fav.clicked.connect (() => { pop.popdown (); controller.toggle_favorite (track.copy ()); });
             box.append (b_fav);
             if (track.kind != "radio" && (on_add_playlist != null || parent_win != null)) {
@@ -226,33 +225,33 @@ namespace Muziko {
             bool copyable = false
         ) {
             if (value.length == 0) return;
-            if (all_lines.len > 0) all_lines.append ("\n");
+            if (all_lines.len > 0) {
+                all_lines.append ("\n");
+                list.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+            }
             all_lines.append (@"$label: $value");
 
             var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
-            row.margin_top = 4; row.margin_bottom = 4; row.margin_start = 8; row.margin_end = 8;
+            row.margin_top = 4; row.margin_bottom = 4;
 
             var k = new Gtk.Label (label);
             k.add_css_class ("mz-muted");
             k.xalign = 0.0f;
-            k.set_size_request (72, -1);
 
             var v = new Gtk.Label (value);
-            v.xalign = 0.0f;
+            v.xalign = 1.0f;
             v.hexpand = true;
-            v.selectable = true;
             v.ellipsize = Pango.EllipsizeMode.MIDDLE;
-            v.tooltip_text = value;
+            v.tooltip_text = copyable ? @"点击复制：$value" : value;
 
             row.append (k);
             row.append (v);
             if (copyable) {
-                var cb = new Gtk.Button.from_icon_name ("edit-copy-symbolic");
-                cb.add_css_class ("flat");
-                cb.tooltip_text = "复制";
+                v.cursor = new Gdk.Cursor.from_name ("pointer", null);
+                var click = new Gtk.GestureClick ();
                 string copy_val = value;
-                cb.clicked.connect (() => copy_text (dlg, copy_val, controller));
-                row.append (cb);
+                click.released.connect (() => copy_text (dlg, copy_val, controller));
+                v.add_controller (click);
             }
             list.append (row);
         }
@@ -262,13 +261,15 @@ namespace Muziko {
             dlg.title = "曲目详情";
             dlg.modal = true;
             if (parent != null) dlg.transient_for = parent;
-            dlg.set_default_size (460, 440);
-            dlg.add_css_class ("mz-dialog");
+            clamp_dialog_size (dlg, parent, 500, 480);
+            dlg.add_css_class ("muziko-window");
 
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
             root.margin_top = 18; root.margin_bottom = 18; root.margin_start = 18; root.margin_end = 18;
 
-            var list = new Gtk.Box (Gtk.Orientation.VERTICAL, 6);
+            var list = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
+            list.add_css_class ("mz-card");
+            list.valign = Gtk.Align.START;
             var all_lines = new StringBuilder ();
 
             append_info_row (list, dlg, all_lines, controller, "曲目标题", track.title, true);

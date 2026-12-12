@@ -49,6 +49,7 @@ namespace Muziko {
 
             // 搜索与音源筛选条
             var top_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+            top_row.add_css_class ("mz-search-bar");
             source_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             source_bar.add_css_class ("mz-seg-box");
 
@@ -59,13 +60,8 @@ namespace Muziko {
             search_entry.search_changed.connect (() => { if (search_entry.text.length == 0 && in_search_mode) show_board_for_source (); });
             search_entry.activate.connect (trigger_search);
 
-            var btn_search = new Gtk.Button.with_label ("搜索");
-            btn_search.add_css_class ("mz-btn-primary");
-            btn_search.clicked.connect (trigger_search);
-
             top_row.append (source_bar);
             top_row.append (search_entry);
-            top_row.append (btn_search);
             append (top_row);
 
             // 最近搜索胶囊栏
@@ -159,6 +155,12 @@ namespace Muziko {
         public void ensure_loaded () {
             if (loaded || current_tracks.length > 0 || sources.length == 0) return;
             load_initial (sources);
+        }
+
+        public void refresh () {
+            if (in_search_mode && search_entry.text.length > 0) trigger_search ();
+            else if (active_board_id.length > 0) load_board (active_board_id);
+            else if (sources.length > 0) load_initial (sources);
         }
 
         public GenericArray<TrackItem> get_current_tracks () {
