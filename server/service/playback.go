@@ -181,6 +181,11 @@ func (s *Service) ResolvePlay(ctx context.Context, req PlayRequest) (PlayResult,
 		if u == "" {
 			return PlayResult{}, errors.New("缺少可播放地址")
 		}
+		if strings.EqualFold(req.Kind, "radio") && s.Radios != nil {
+			if resolved, err := s.Radios.ResolveStreamURL(ctx, u); err == nil && resolved != "" {
+				u = resolved
+			}
+		}
 		return PlayResult{URL: u, Headers: s.PlaybackHeaders(req.Source, u)}, nil
 	default:
 		if req.Source == "" || req.RID == "" {

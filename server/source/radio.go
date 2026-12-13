@@ -293,12 +293,17 @@ func (s *RadioService) ResolveStreamURL(ctx context.Context, rawURL string) (str
 		return rawURL, nil
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return rawURL, nil
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, radioPlaylistMaxBytes))
 	if err != nil || strings.Contains(string(body), "#EXT-X-") {
 		return rawURL, nil
 	}
 	if extracted := extractPlaylistStream(body); extracted != "" {
-		return extracted, nil
+		if u, err := url.Parse(extracted); err == nil && netx.ValidateProxyURL(ctx, u) == nil {
+			return extracted, nil
+		}
 	}
 	return rawURL, nil
 }
