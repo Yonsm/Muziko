@@ -10,7 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -167,6 +166,9 @@ func (h *serviceHandle) wrapProxyURL(res service.PlayResult) string {
 				if rng := r.Header.Get("Range"); rng != "" {
 					req.Header.Set("Range", rng)
 				}
+				if icy := r.Header.Get("Icy-MetaData"); icy != "" {
+					req.Header.Set("Icy-MetaData", icy)
+				}
 				resp, err := client.Do(req)
 				if err != nil {
 					if errors.Is(err, netx.ErrRestrictedURL) {
@@ -181,19 +183,7 @@ func (h *serviceHandle) wrapProxyURL(res service.PlayResult) string {
 					http.Error(w, "upstream media unavailable", http.StatusBadGateway)
 					return
 				}
-				for _, k := range []string{"Content-Length", "Content-Range", "Accept-Ranges"} {
-					if v := resp.Header.Get(k); v != "" {
-						w.Header().Set(k, v)
-					}
-				}
-				if w.Header().Get("Accept-Ranges") == "" {
-					w.Header().Set("Accept-Ranges", "bytes")
-				}
-				w.Header().Set("Content-Type", netx.NormalizeMediaContentType(resp.Header.Get("Content-Type"), target.URL))
-				w.WriteHeader(resp.StatusCode)
-				if r.Method != http.MethodHead {
-					_, _ = io.Copy(w, resp.Body)
-				}
+				netx.CopyMediaResponse(w, resp, target.URL, r.Method == http.MethodHead)
 			})}
 		srv := h.proxySrv
 		go func() {

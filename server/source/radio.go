@@ -397,19 +397,6 @@ func (s *RadioService) Proxy(w http.ResponseWriter, r *http.Request, encoded str
 	if resp.StatusCode >= 400 || !netx.IsAllowedMediaContentType(resp.Header.Get("Content-Type")) {
 		return http.StatusBadGateway, fmt.Errorf("电台流暂不可用(状态码 %d)", resp.StatusCode)
 	}
-	for _, hdr := range []string{"Content-Length", "Content-Range", "Accept-Ranges"} {
-		if v := resp.Header.Get(hdr); v != "" {
-			w.Header().Set(hdr, v)
-		}
-	}
-	if w.Header().Get("Accept-Ranges") == "" && w.Header().Get("Content-Length") != "" {
-		w.Header().Set("Accept-Ranges", "bytes")
-	}
-	w.Header().Set("Content-Type", netx.NormalizeMediaContentType(resp.Header.Get("Content-Type"), target.String()))
-	w.WriteHeader(resp.StatusCode)
-
-	if r.Method != http.MethodHead {
-		_, _ = io.Copy(w, resp.Body)
-	}
+	netx.CopyMediaResponse(w, resp, target.String(), r.Method == http.MethodHead)
 	return resp.StatusCode, nil
 }
