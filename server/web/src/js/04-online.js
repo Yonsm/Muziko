@@ -53,7 +53,7 @@
       if (!input || input.value) return;
       const list = load();
       if (!list.length) return;
-      openRegionPopover(anchor, [...list.map((kw) => [kw, kw]), null, ['', tr('清空历史', 'Clear')]], null, (val) => {
+      openRegionPopover(anchor, [...list.map((kw) => [kw, kw, false, 'clock']), null, ['', tr('清空历史', 'Clear'), false, 'trash']], null, (val) => {
         if (!val) { try { saveLocalValue(key); } catch (_) {} return; }
         input.value = val;
         submit(val);

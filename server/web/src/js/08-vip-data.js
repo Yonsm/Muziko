@@ -667,7 +667,7 @@
     if (canDownloadTracks() && downloadableTracks(dlSrc).length) items.push(['dl', tr('下载全部', 'Download'), false, 'download']);
     if (tab !== 'mine' || isCloud) items.push(['refresh', tr('刷新列表', 'Refresh'), false, 'repeat']);
     if (tab === 'mine' && state.mineId === 'localpls') items.push(['newpl', tr('新建歌单', 'Create'), false, 'playlist-add']);
-    if (tab === 'library' || tab === 'mine') items.push(['sort', sortLabel(state.sort), false, 'order']);
+    if (tab === 'library' || tab === 'mine') items.push(['sort', sortLabel(state.sort), false, 'sort']);
     if (tab === 'mine' && state.mineId === 'hist' && state.history.length) items.push(null, ['clrhist', tr('清空历史', 'Clear'), true, 'trash']);
     const expSrcs = !pushingPlatform && (canPushLib || canPushFav) ? exportablePlaylistSources() : [];
     if (expSrcs.length) { if (items.length) items.push(null); expSrcs.forEach((s) => items.push(['push:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }

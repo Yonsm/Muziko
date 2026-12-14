@@ -830,7 +830,8 @@
       const addPush = (srcs) => { if (srcs.length) { items.push(null); srcs.forEach((s) => items.push(['sync:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); } };
       if (isFeed) {
         if (canDownloadTracks()) items.push(['dlfeed', tr('下载频道', 'Download Show'), false, 'download']);
-        items.push(['fav', isPodcastSubscribed(item.url) ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, 'heart']);
+        const subbed = isPodcastSubscribed(item.url);
+        items.push(['fav', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, subbed ? 'heart-fill' : 'heart']);
         if (item.url) items.push(['copy', tr('复制链接', 'Copy Link'), false, 'ext']);
       } else if (isLibDir) {
         if (!isPodcastDir(plId) && !pushingPlatform) addPush(exportablePlaylistSources());

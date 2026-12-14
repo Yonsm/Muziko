@@ -109,7 +109,7 @@
         const em = flagOf(icon.slice(5));
         btn.insertAdjacentHTML('beforeend', em ? '<span class="menu-flag">' + em + '</span>' : ico('globe', 14));
       } else if (icon) {
-        btn.insertAdjacentHTML('beforeend', ico(icon, 14));
+        btn.insertAdjacentHTML('beforeend', icon.endsWith('-fill') ? ico(icon.slice(0, -5), 14, 'ico-fill') : ico(icon, 14));
       }
       btn.appendChild(Object.assign(document.createElement('span'), { className: 'menu-item-lbl', textContent: label }));
       if (danger) btn.style.color = 'var(--danger)';
@@ -196,7 +196,7 @@
     const favLabel = isRadio ? tr('收藏电台', 'Favorite') : tr('加入收藏', 'Favorite');
     const items = [['play', tr('立即播放', 'Play Now'), false, 'play']];
     if (!opts.inQueue && !isRadio) items.push(['next', tr('下一首播', 'Play Next'), false, 'plus']);
-    items.push(['fav', isFav ? tr('取消收藏', 'Unfavorite') : favLabel, false, 'heart']);
+    items.push(['fav', isFav ? tr('取消收藏', 'Unfavorite') : favLabel, false, isFav ? 'heart-fill' : 'heart']);
     if (!isRadio) items.push(['pl', tr('加入歌单', 'Playlist'), false, 'playlist-add']);
     if (canDownloadTracks() && isDownloadableItem(item)) items.push(['dl', tr(item.kind === 'podcast' ? '下载单集' : '下载歌曲', 'Download'), false, 'download']);
     items.push(null, ['info', tr('曲目详情', 'Track Info'), false, 'info']);

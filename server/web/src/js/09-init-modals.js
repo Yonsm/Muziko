@@ -300,7 +300,8 @@
     if (podFeed) {
       const hasMix = state.podcastUnheardOnly || (state.queue.some((it) => it && it.kind === 'podcast' && podcastEpisodePlayed(it)) && state.queue.some((it) => it && it.kind === 'podcast' && !podcastEpisodePlayed(it)));
       if (hasMix) items.push(['unheard', state.podcastUnheardOnly ? tr('显示全部', 'Show All') : tr('只看未听', 'Unheard Only'), false, 'podcast']);
-      items.push(['sub', isPodcastSubscribed(podFeed.url) ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, 'heart']);
+      const subbed = isPodcastSubscribed(podFeed.url);
+      items.push(['sub', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, subbed ? 'heart-fill' : 'heart']);
     } else if (state.queue.some((t) => t && t.kind !== 'radio' && t.kind !== 'podcast')) {
       items.push(['savepl', tr('存为歌单', 'Save Playlist'), false, 'playlist-add']);
     }
@@ -309,7 +310,7 @@
     if (state.current >= 0) items.push(['locate', tr('定位当前', 'Locate Track'), false, 'play']);
     if (state.queue.length >= 2) {
       items.push(['shuffle', tr('打乱队列', 'Shuffle Queue'), false, 'shuffle']);
-      items.push(['sort', sortLabel(state.queue._sort || ''), false, 'order']);
+      items.push(['sort', sortLabel(state.queue._sort || ''), false, 'sort']);
     }
     if (items.length) items.push(null);
     items.push(['clear', tr('清空队列', 'Clear Queue'), true, 'trash']);
