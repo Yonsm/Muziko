@@ -720,7 +720,7 @@ private struct SourcesManageSheet: View {
             Group {
                 if editMode {
                     TextEditor(text: $jsonText).font(.system(size: 12, design: .monospaced)).foregroundStyle(pal.text)
-                        .scrollContentBackground(.hidden).padding(6)
+                        .scrollContentBackground(.hidden).noWrapEditor(jsonText, size: 12).padding(6)
                         .disabled(!ready)
                         .background(pal.bg, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(pal.line, lineWidth: 1))
                 } else {
@@ -993,6 +993,7 @@ struct DataTransferSheet: View {
                     .font(.system(size: 13, design: .monospaced))
                     .foregroundStyle(pal.text)
                     .scrollContentBackground(.hidden)
+                    .noWrapEditor(inputText, size: 13)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 6)
             }

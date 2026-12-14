@@ -320,9 +320,10 @@ public struct AppleVIPSheet: View {
                     .font(.system(size: 13, design: .monospaced))
                     .foregroundStyle(pal.text)
                     .scrollContentBackground(.hidden)
+                    .focused($isCookieFocused)
+                    .noWrapEditor(cookieInput, size: 13)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 6)
-                    .focused($isCookieFocused)
             }
             .frame(minHeight: 80, maxHeight: .infinity)
             .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
