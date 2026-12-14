@@ -41,6 +41,7 @@ class PlayerService : Service() {
     private var lastArtworkUrl: String = ""
     private var currentArtwork: android.graphics.Bitmap? = null
     private var destroyed: Boolean = false
+    private var stopping: Boolean = false
     private var lastSessionSyncAtMs: Long = 0L
     private var lastSessionSyncPosMs: Int = 0
 
@@ -127,12 +128,7 @@ class PlayerService : Service() {
             ACTION_TOGGLE -> engine.togglePlayPause()
             ACTION_PREV -> engine.previous()
             ACTION_NEXT -> engine.next(userInitiated = true)
-            ACTION_STOP -> {
-                engine.pause()
-                stopForegroundCompat(removeNotification = true)
-                stopSelf()
-                return START_NOT_STICKY
-            }
+            ACTION_STOP -> { stopAndExit(); return START_NOT_STICKY }
         }
         if (intent?.action != null && engine.currentTrack == null) {
             stopForegroundCompat(removeNotification = true)
@@ -219,6 +215,16 @@ class PlayerService : Service() {
 
     private fun syncMediaSessionAndNotification() {
         if (destroyed) return
+        if (stopping) {
+            if (engine.isPlaying || engine.isBuffering) {
+                stopping = false
+                mediaSession.isActive = true
+            } else {
+                wakeLock?.takeIf { it.isHeld }?.release()
+                wakeLockAcquiredAtMs = 0L
+                return
+            }
+        }
         val track = engine.currentTrack
         val sig = "${track?.key.orEmpty()}|${track?.pic.orEmpty()}|${engine.isPlaying}|${engine.isBuffering}|${engine.durationMs}|${engine.playbackSpeed}"
         val now = android.os.SystemClock.elapsedRealtime()
@@ -322,6 +328,23 @@ class PlayerService : Service() {
         }
     }
 
+    fun stopAndExit() {
+        stopping = true
+        lastNotifSig = ""
+        engine.pause()
+        wakeLock?.takeIf { it.isHeld }?.release()
+        wakeLockAcquiredAtMs = 0L
+        mediaSession.setPlaybackState(
+            PlaybackState.Builder()
+                .setState(PlaybackState.STATE_STOPPED, engine.currentPositionMs.toLong(), 0f)
+                .build()
+        )
+        mediaSession.isActive = false
+        stopForegroundCompat(removeNotification = true)
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF_ID)
+        stopSelf()
+    }
+
     private fun stopForegroundCompat(removeNotification: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
@@ -369,6 +392,7 @@ class PlayerService : Service() {
                 ).build()
             )
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_next, tr("下一首", "Next"), actionPending(ACTION_NEXT, 3)).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, tr("停止", "Stop"), actionPending(ACTION_STOP, 4)).build())
             .setStyle(
                 Notification.MediaStyle()
                     .setMediaSession(mediaSession.sessionToken)

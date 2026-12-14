@@ -542,6 +542,11 @@ class PlayerActivity : Activity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    internal fun exitApp() {
+        playerService?.stopAndExit() ?: stopService(Intent(this, PlayerService::class.java))
+        finish()
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (!handleBackAction()) {
