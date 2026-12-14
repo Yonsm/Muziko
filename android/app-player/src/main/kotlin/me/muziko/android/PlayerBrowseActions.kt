@@ -211,6 +211,16 @@ internal fun PlayerActivity.performSearch() {
                 }
             }
         }
+        "mine" -> {
+            if (q.isNotEmpty() && displayedTracks.isEmpty() && displayedPodcastFeeds.isEmpty()) {
+                runIo {
+                    try {
+                        val r = client.transferImport("", q, probe = true)
+                        if (r.kind.isNotEmpty()) main.post { mineQueryText = ""; setSearchTextSilently(""); applyTransferImported(r.kind, r.health, r.vips) }
+                    } catch (e: Throwable) { main.post { toast(e.message ?: tr("导入失败", "Import failed"), isError = true) } }
+                }
+            }
+        }
     }
 }
 
@@ -219,7 +229,17 @@ internal fun PlayerActivity.keepOrLoadFirstBoardForSource() {
     if (visible.any { it.id == activeBoardId }) {
         loadBoard(activeBoardId)
     } else {
-        visible.firstOrNull()?.let { loadBoard(it.id) } ?: renderOnlineTab()
+        visible.firstOrNull()?.let { loadBoard(it.id) } ?: run {
+            invalidateOnlineRequests()
+            activeBoardId = ""
+            onlineTracks = emptyList()
+            boardRawOffset = 0
+            boardHasMore = false
+            boardLoading = false
+            boardLoadingMore = false
+            boardError = null
+            renderOnlineTab()
+        }
     }
 }
 

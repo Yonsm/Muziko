@@ -398,8 +398,10 @@ private fun PlayerActivity.renderOnlineTabImpl() {
         val emptyMsg = when {
             boardLoading && activeBoardIsPlaylists() -> tr("正在加载歌单...", "Loading playlists...")
             boardLoading -> tr("正在加载曲目...", "Loading tracks...")
+            onlineSearchMode -> tr("未找到匹配结果", "No matching results")
             activeBoardIsPlaylists() -> tr("暂无歌单，可输入关键词搜索或粘贴歌单链接", "No playlists — search or paste a playlist URL")
-            else -> tr("暂无曲目，可输入歌名或歌手搜索", "No tracks — search by title or artist")
+            visibleBoards.isEmpty() -> tr("输入歌名或歌手搜索", "Search by song or artist")
+            else -> tr("选择榜单或输入歌名搜索", "Pick a chart or search")
         }
         updateEmptyHint(emptyMsg)
     }
@@ -844,7 +846,7 @@ internal fun PlayerActivity.applyLocalSort() {
 
 internal fun PlayerActivity.renderMineTab(rebuildChips: Boolean = true) = preserveBarFocus { renderMineTabImpl(rebuildChips) }
 private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
-    searchEt.hint = tr("筛选当前列表", "Filter current list")
+    searchEt.hint = tr("名称、歌手或天书", "Name, artist, or Tianshu")
     cardsScroll.visibility = View.GONE
 
     val podSubs = userStore.getPodcastSubs()

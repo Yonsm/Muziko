@@ -166,7 +166,7 @@ object MuzikoIcons {
                 poly(12.5f, 9.5f, 15.7f, 9.5f, 12.5f, 12.9f, 15.7f, 12.9f)
                 poly(16.5f, 3.2f, 21f, 3.2f, 16.5f, 7.8f, 21f, 7.8f)
             }
-            Kind.PLAYLIST_ADD -> stroke { line(6.5f, 5.5f, 6.5f, 12.5f); line(3f, 9f, 10f, 9f); line(14f, 6f, 21f, 6f); line(14f, 12f, 21f, 12f); line(3f, 18f, 21f, 18f) }
+            Kind.PLAYLIST_ADD -> stroke { line(3.5f, 7.65f, 9.5f, 7.65f); line(6.5f, 4.65f, 6.5f, 10.65f); line(12.5f, 5.5f, 20.5f, 5.5f); line(12.5f, 9.8f, 20.5f, 9.8f); line(3.5f, 14.2f, 20.5f, 14.2f); line(3.5f, 18.5f, 20.5f, 18.5f) }
             Kind.DRAG_HANDLE -> stroke { line(4f, 6.5f, 20f, 6.5f); line(4f, 12f, 20f, 12f); line(4f, 17.5f, 20f, 17.5f) }
             Kind.CLOCK -> stroke { addCircle(12f, 12f, 8.5f, Path.Direction.CW); line(12f, 7.5f, 12f, 12.2f); line(12f, 12.2f, 15.2f, 14.2f) }
             Kind.LYRICS -> stroke { addRoundRect(RectF(3f, 4.5f, 21f, 19.5f), 3.2f, 3.2f, Path.Direction.CW); line(7f, 10f, 17f, 10f); line(9f, 14f, 15f, 14f) }

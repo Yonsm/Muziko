@@ -342,7 +342,8 @@ private fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
     val th = currentTheme
     var editMode = initialEdit
     var cur: MuzikoClient.SourcesResult? = null
-    var states = BooleanArray(0)
+    var busy = false
+    var saving = false
     var dlgRef: MuzikoCardDialog? = null
     val rowsBox = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; background = cardBorderBg(th.bg, th.line, dp(16))
@@ -354,80 +355,220 @@ private fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         gravity = Gravity.TOP or Gravity.START; background = focusableBorderBg(th.bg, th.line, dp(14), th.accent)
         setPadding(dp(14), dp(12), dp(14), dp(12))
     }
+    lateinit var btnCp: TextView
     lateinit var btnSw: TextView
-    fun render(focusId: String? = null, focusFirst: Boolean = false) {
+    lateinit var btnReset: TextView
+    lateinit var btnSave: TextView
+    var backBtn: View? = null
+
+    fun syncActions() {
+        val ready = cur != null && !busy && !saving
+        for (b in arrayOf(btnCp, btnReset, btnSw, btnSave)) {
+            b.isEnabled = ready
+            b.alpha = if (ready) 1f else 0.38f
+        }
+        rowsBox.alpha = if (ready) 1f else 0.55f
+        et.isEnabled = ready
+        backBtn?.let { it.isEnabled = !saving; it.alpha = if (saving) 0.38f else 1f }
+        dlgRef?.setCancelable(!saving)
+        dlgRef?.setCanceledOnTouchOutside(!saving)
+    }
+
+    fun rowGroup(id: String): String = when {
+        id.contains('.') -> ""
+        id.contains(':') -> id.substringBefore(':')
+        else -> "_tab"
+    }
+
+    lateinit var render: (String?, Boolean) -> Unit
+    fun runOp(
+        raw: String? = null,
+        toggle: String = "",
+        del: String = "",
+        move: String = "",
+        useDefault: Boolean = false,
+        exitEdit: Boolean = false,
+        focusTag: String? = null
+    ) {
+        if (busy || saving) return
+        val payload = raw ?: (cur?.json?.ifBlank { "{}" } ?: "{}")
+        busy = true
+        syncActions()
+        runIo {
+            runCatching {
+                client.manageSources(
+                    raw = if (useDefault) "" else payload,
+                    toggle = toggle,
+                    del = del,
+                    move = move,
+                    useDefault = useDefault,
+                    preview = true
+                )
+            }.onSuccess { res ->
+                main.post {
+                    busy = false
+                    if (dlgRef?.isShowing != true) return@post
+                    cur = res
+                    et.setText(res.json)
+                    if (exitEdit) editMode = false
+                    render(focusTag, false)
+                }
+            }.onFailure { e ->
+                main.post {
+                    busy = false
+                    if (dlgRef?.isShowing != true) return@post
+                    render(focusTag, false)
+                    toast(e.message ?: tr("操作失败", "Failed"), isError = true)
+                }
+            }
+        }
+    }
+
+    fun makeActionBtn(label: String, enabled: Boolean, tagStr: String, onClick: () -> Unit): TextView = TextView(this).apply {
+        text = label; textSize = 12f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER
+        setTextColor(if (enabled) th.text2 else alphaColor(th.text3, 0.45f))
+        isEnabled = enabled; isFocusable = enabled; tag = tagStr
+        background = focusableBorderBg(th.card, th.line, dp(6), th.accent)
+        if (enabled) setOnClickListener { onClick() }
+    }
+
+    render = { focusTag, focusFirst ->
         rowsScroll.visibility = if (editMode) View.GONE else View.VISIBLE
         et.visibility = if (editMode) View.VISIBLE else View.GONE
         btnSw.text = if (editMode) tr("开关", "Switches") else tr("编辑", "Edit")
-        val c = cur ?: return
-        if (editMode) { if (et.text.isNullOrEmpty()) et.setText(c.json); return }
-        val savedId = focusId ?: (rowsBox.findFocus()?.tag as? String)
-        rowsBox.removeAllViews()
-        val offs = c.rows.indices.filter { !states[it] }.map { c.rows[it].id + "." }
-        var firstRow: View? = null
-        var targetRow: View? = null
-        c.rows.forEachIndexed { idx, r ->
-            if (offs.any { r.id.startsWith(it) }) return@forEachIndexed
-            if (firstRow != null) {
-                rowsBox.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
-                    leftMargin = dp(8); rightMargin = dp(8)
-                })
+        syncActions()
+        val c = cur
+        if (c != null && !editMode) {
+            val prevScrollY = rowsScroll.scrollY
+            val savedTag = focusTag ?: (rowsBox.findFocus()?.tag as? String)
+            rowsBox.removeAllViews()
+            val grpFirst = HashMap<String, Int>()
+            val grpLast = HashMap<String, Int>()
+            c.rows.forEachIndexed { i, r ->
+                val g = rowGroup(r.id)
+                if (g.isNotEmpty()) {
+                    grpFirst.putIfAbsent(g, i)
+                    grpLast[g] = i
+                }
             }
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                isFocusable = true; descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                background = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
-                setPadding(dp(10), dp(8), dp(10), dp(8))
-                tag = r.id
+            var firstFocus: View? = null
+            var targetFocus: View? = null
+            c.rows.forEachIndexed { pos, r ->
+                val g = rowGroup(r.id)
+                val level = if (r.id.contains('.')) 2 else if (r.id.contains(':')) 1 else 0
+                if (pos > 0) {
+                    rowsBox.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                        leftMargin = dp(8); rightMargin = dp(8)
+                    })
+                }
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                }
+                val cb = android.widget.CheckBox(this).apply {
+                    isChecked = r.on; isFocusable = true; tag = "${r.id}:sw"
+                    minWidth = 0; minHeight = 0
+                    buttonTintList = android.content.res.ColorStateList.valueOf(if (r.on) th.accent else th.text3)
+                    background = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
+                    setOnClickListener {
+                        if (busy || saving) { isChecked = r.on; return@setOnClickListener }
+                        runOp(toggle = r.id, focusTag = "${r.id}:sw")
+                    }
+                }
+                row.addView(cb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(4) })
+                val tv = TextView(this).apply {
+                    text = r.label; textSize = 13.5f
+                    typeface = if (level == 0) MUZIKO_MEDIUM_TYPEFACE else Typeface.DEFAULT
+                    setTextColor(if (level == 2) th.text2 else th.text)
+                    maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    setOnClickListener { runOp(toggle = r.id, focusTag = "${r.id}:sw") }
+                    isFocusable = false
+                }
+                row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+                if (g.isNotEmpty()) {
+                    val upBtn = makeActionBtn("↑", pos > (grpFirst[g] ?: pos), "${r.id}:up") { runOp(move = "${r.id}:up", focusTag = "${r.id}:up") }
+                    val dnBtn = makeActionBtn("↓", pos < (grpLast[g] ?: pos), "${r.id}:down") { runOp(move = "${r.id}:down", focusTag = "${r.id}:down") }
+                    row.addView(upBtn, LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(4) })
+                    row.addView(dnBtn, LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(4) })
+                    if (savedTag == upBtn.tag && upBtn.isEnabled) targetFocus = upBtn
+                    if (savedTag == dnBtn.tag && dnBtn.isEnabled) targetFocus = dnBtn
+                }
+                val nextFocus = (c.rows.drop(pos + 1).firstOrNull { !it.id.startsWith("${r.id}:") && !it.id.startsWith("${r.id}.") }
+                    ?: c.rows.getOrNull(pos - 1))?.let { "${it.id}:sw" }
+                val delBtn = makeActionBtn("✕", true, "${r.id}:del") { runOp(del = r.id, focusTag = nextFocus) }
+                row.addView(delBtn, LinearLayout.LayoutParams(dp(28), dp(28)))
+                if (firstFocus == null) firstFocus = cb
+                if (savedTag == cb.tag) targetFocus = cb
+                rowsBox.addView(row)
             }
-            val tv = TextView(this).apply { text = r.label; textSize = 13.5f; setTextColor(th.text); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-            val sw = object : android.widget.Switch(this) {
-                override fun onTouchEvent(ev: android.view.MotionEvent?) = false
-            }.apply {
-                isChecked = states[idx]; isFocusable = false; isFocusableInTouchMode = false; isClickable = false
+            rowsScroll.post {
+                if (dlgRef?.isShowing != true || editMode) return@post
+                rowsScroll.scrollTo(0, prevScrollY)
+                val toFocus = targetFocus ?: if (focusFirst || savedTag != null) firstFocus else null
+                if (toFocus != null && (!rowsScroll.isInTouchMode || isTv)) toFocus.requestFocus()
             }
-            val hasChildren = c.rows.any { it.id.startsWith(r.id + ".") }
-            row.setOnClickListener {
-                states[idx] = !states[idx]
-                if (hasChildren) render(focusId = r.id) else sw.isChecked = states[idx]
-            }
-            row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(sw)
-            rowsBox.addView(row)
-            if (firstRow == null) firstRow = row
-            if (savedId != null && r.id == savedId) targetRow = row
-        }
-        val toFocus = targetRow ?: if (focusFirst || savedId != null) firstRow else null
-        if (toFocus != null && (!rowsScroll.isInTouchMode || isTv)) {
-            rowsScroll.post { if (dlgRef?.isShowing == true && !editMode) toFocus.requestFocus() }
         }
     }
-    btnSw = dialogPill("", th) { editMode = !editMode; render() }
+
+    btnSw = dialogPill("", th) {
+        val c = cur ?: return@dialogPill
+        if (busy || saving) return@dialogPill
+        if (editMode) {
+            val raw = et.text.toString()
+            if (raw == c.json) {
+                editMode = false
+                render(null, false)
+            } else {
+                runOp(raw = raw.ifBlank { "{}" }, exitEdit = true)
+            }
+        } else {
+            editMode = true
+            render(null, false)
+        }
+    }
     val btnBar = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, 0)
-        addView(dialogPill(tr("复制天书", "Copy Tianshu"), th) { cur?.let { copyToClipboard(it.tianshu.ifEmpty { "{}" }) } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        btnCp = dialogPill(tr("天书", "Tianshu"), th) { cur?.let { copyToClipboard(it.tianshu.ifEmpty { "{}" }) } }
+        btnReset = dialogPill(tr("默认", "Default"), th) {
+            if (cur == null) return@dialogPill
+            runOp(raw = "", useDefault = true)
+        }
+        addView(btnCp, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
+        addView(btnReset, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         addView(View(this@showSourcesDialog), LinearLayout.LayoutParams(0, 0, 1f))
         addView(btnSw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
-        lateinit var btnSave: TextView
         btnSave = dialogPill(tr("保存", "Save"), th, primary = true) {
             val c = cur ?: return@dialogPill
-            btnSave.isEnabled = false
-            val off = if (editMode) null else c.rows.indices.filter { !states[it] }.joinToString(",") { c.rows[it].id }
-            val raw = if (editMode) et.text.toString().ifBlank { "{}" } else ""
+            if (busy || saving) return@dialogPill
+            saving = true; syncActions()
+            val raw = (if (editMode) et.text.toString() else c.json).ifBlank { "{}" }
             runIo {
                 runCatching {
-                    val r = client.manageSources(off = off, raw = raw)
+                    val r = client.manageSources(raw = raw)
                     val v = if (r.health != null) runCatching { client.fetchVips() }.getOrElse { vips } else vips
                     r to v
-                }.onSuccess { (r, v) -> main.post { if (r.health != null) applySourcesReload(r.health, v); dlgRef?.dismiss() } }
-                    .onFailure { e -> main.post { btnSave.isEnabled = true; toast(e.message ?: tr("操作失败", "Failed"), isError = true) } }
+                }.onSuccess { (r, v) ->
+                    main.post {
+                        saving = false; syncActions()
+                        dlgRef?.dismiss()
+                        if (r.health != null) applySourcesReload(r.health, v)
+                        else toast(tr("音源配置已更新", "Sources updated"))
+                    }
+                }.onFailure { e ->
+                    main.post {
+                        saving = false; syncActions()
+                        toast(e.message ?: tr("操作失败", "Failed"), isError = true)
+                    }
+                }
             }
         }
         addView(btnSave, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
     }
+    val header = dialogHeader(tr("动态音源", "Sources"), th, bottomPadDp = 10) { if (!saving) dlgRef?.dismiss() }
+    backBtn = header.getChildAt(0)
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; background = sheetCardBg(th); setPadding(dp(18), dp(16), dp(18), dp(16))
-        addView(dialogHeader(tr("动态音源", "Sources"), th, bottomPadDp = 10) { dlgRef?.dismiss() })
+        addView(header)
         addView(FrameLayout(this@showSourcesDialog).apply {
             minimumHeight = dp(420)
             addView(rowsScroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -435,11 +576,11 @@ private fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         addView(btnBar)
     }
-    render()
+    render(null, false)
     dlgRef = showCardDialog(root, maxWidthDp = 560, fullScreen = true, sheetBgColor = th.card, autoFocusEmptyInput = false)
     runIo {
         runCatching { client.manageSources() }.onSuccess { res ->
-            main.post { cur = res; states = res.rows.map { it.on }.toBooleanArray(); et.setText(res.json); render(focusFirst = !editMode) }
+            main.post { cur = res; et.setText(res.json); render(null, !editMode) }
         }.onFailure { e -> main.post { toast(e.message ?: tr("加载失败", "Load failed")); dlgRef?.dismiss() } }
     }
 }

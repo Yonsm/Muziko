@@ -309,7 +309,9 @@ data class ServerFeatures(
     val libraryScanning: Boolean = false,
     val remoteUrl: String = "",
     val readOnly: Boolean = false,
-    val remoteError: String = ""
+    val remoteError: String = "",
+    val message: String = "",
+    val focus: String = ""
 ) {
     val isRemote: Boolean get() = remoteUrl.isNotEmpty()
     val canWriteLibrary: Boolean get() = libraryStatus != "disabled" && !readOnly

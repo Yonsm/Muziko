@@ -30,7 +30,7 @@ class MuzikoClient {
 
     private fun parseFeatures(obj: JSONObject): ServerFeatures {
         val h = obj.optJSONObject("health") ?: JSONObject()
-        val activeSources = jsonStringList(h.optJSONArray("sources")).ifEmpty { listOf("library") }
+        val activeSources = h.optJSONArray("sources")?.let(::jsonStringList) ?: listOf("library")
         val onlineSources = jsonStringList(h.optJSONArray("onlineSources"))
         val podcastSources = jsonStringList(h.optJSONArray("podcastSources"))
         val radioSources = jsonStringList(h.optJSONArray("radioSources"))
@@ -53,7 +53,9 @@ class MuzikoClient {
             libraryScanning = h.optBoolean("libraryScanning", false),
             remoteUrl = h.optString("remoteUrl"),
             readOnly = h.optBoolean("readOnly", false),
-            remoteError = h.optString("remoteError")
+            remoteError = h.optString("remoteError"),
+            message = h.optString("message"),
+            focus = h.optString("focus")
         )
     }
 
@@ -551,10 +553,21 @@ class MuzikoClient {
     data class SourceRow(val id: String, val label: String, val on: Boolean)
     data class SourcesResult(val rows: List<SourceRow>, val json: String, val tianshu: String, val health: ServerFeatures?)
 
-    fun manageSources(off: String? = null, raw: String = ""): SourcesResult {
+    fun manageSources(
+        raw: String = "",
+        toggle: String = "",
+        del: String = "",
+        move: String = "",
+        useDefault: Boolean = false,
+        preview: Boolean = false
+    ): SourcesResult {
         val args = JSONObject().put("lang", MuzikoL10n.langCode)
-        if (off != null) args.put("off", off)
         if (raw.isNotEmpty()) args.put("raw", raw)
+        if (toggle.isNotEmpty()) args.put("toggle", toggle)
+        if (del.isNotEmpty()) args.put("del", del)
+        if (move.isNotEmpty()) args.put("move", move)
+        if (useDefault) args.put("default", true)
+        if (preview) args.put("preview", true)
         val d = call("sources", args)
         val arr = d.optJSONArray("rows")
         val rows = buildList {
@@ -583,8 +596,8 @@ class MuzikoClient {
         return TransferImportResult(d.optString("kind", fallbackKind), h, v)
     }
 
-    fun transferImport(kind: String, text: String): TransferImportResult =
-        parseTransferImport(call("transfer_import", JSONObject().put("kind", kind).put("text", text).put("lang", MuzikoL10n.langCode)), kind)
+    fun transferImport(kind: String, text: String, probe: Boolean = false): TransferImportResult =
+        parseTransferImport(call("transfer_import", JSONObject().put("kind", kind).put("text", text).put("lang", MuzikoL10n.langCode).apply { if (probe) put("probe", true) }), kind)
 
     fun transferStart(kind: String): TransferStartResult {
         val d = call("transfer_start", JSONObject().put("kind", kind).put("lang", MuzikoL10n.langCode))
