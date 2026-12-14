@@ -142,7 +142,9 @@ namespace Muziko {
 
         private void arm_stall_timer (uint seq) {
             clear_stall_timer ();
-            stall_timer_id = Timeout.add_seconds (12, () => {
+            var cur = current_track ();
+            uint timeout = (cur != null && (cur.kind == "podcast" || cur.kind == "radio")) ? 30 : 12;
+            stall_timer_id = Timeout.add_seconds (timeout, () => {
                 stall_timer_id = 0;
                 if (seq == play_seq && wants_play && is_buffering) handle_playback_failure (seq, "缓冲超时");
                 return Source.REMOVE;
