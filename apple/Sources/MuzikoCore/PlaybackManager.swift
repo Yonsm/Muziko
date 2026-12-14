@@ -636,13 +636,15 @@ public final class PlaybackManager: ObservableObject {
         return end.isFinite ? end : 0
     }
 
-    private func scheduleStallRecovery(timeoutSeconds: UInt64 = 9, message: String? = nil, extended: Bool = false) {
+    private func scheduleStallRecovery(timeoutSeconds: UInt64? = nil, message: String? = nil, extended: Bool = false) {
         guard stallTask == nil, canStartPlaybackNow, player.timeControlStatus != .playing else { return }
         let seq = playSessionID
         let startBuffered = loadedBufferEnd()
+        let isSlowStream = currentTrack?.kind == "podcast" || currentTrack?.kind == "radio"
+        let waitSecs = timeoutSeconds ?? (isSlowStream ? 30 : 9)
         let timeoutMsg = message ?? tr("缓冲超时", "Buffering timed out")
         stallTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: timeoutSeconds * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: waitSecs * 1_000_000_000)
             guard !Task.isCancelled else { return }
             await MainActor.run { [weak self] in
                 guard let self, self.playSessionID == seq, self.canStartPlaybackNow, self.player.timeControlStatus != .playing else { return }
