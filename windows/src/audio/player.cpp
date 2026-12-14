@@ -698,8 +698,10 @@ void PlaybackController::tick() {
     pause();
     if (on_toast_) on_toast_("睡眠定时已到，已自动暂停", false);
   }
+  const auto* cur_t = current_track();
+  int64_t stall_limit = (cur_t && (cur_t->kind == "podcast" || cur_t->kind == "radio")) ? 30 : 12;
   if (is_buffering_ && buffering_since_ > 0 &&
-      unix_now() - buffering_since_ >= 12) {
+      unix_now() - buffering_since_ >= stall_limit) {
     buffering_since_ = 0;
     handle_failure(play_seq_, "音频流缓冲超时");
     return;
