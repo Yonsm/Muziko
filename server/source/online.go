@@ -127,6 +127,7 @@ type OnlineRegistry struct {
 	order            []string
 	providers        map[string]*OnlineProvider
 	tabOrder         []string
+	libraryDisabled  bool
 	sem              chan struct{}
 	perSourceTimeout time.Duration
 	searchTimeout    time.Duration
@@ -142,11 +143,19 @@ func NewOnlineRegistry() *OnlineRegistry {
 	}
 }
 
-// SetTabOrder 记录当前配置声明的动态页签顺序（order 字段）。
-func (r *OnlineRegistry) SetTabOrder(order []string) {
+// SetTabOrder 记录当前配置声明的动态页签顺序（order 字段）及是否禁用本地曲库。
+func (r *OnlineRegistry) SetTabOrder(order []string, libraryDisabled bool) {
 	r.mu.Lock()
 	r.tabOrder = append([]string(nil), order...)
+	r.libraryDisabled = libraryDisabled
 	r.mu.Unlock()
+}
+
+// LibraryDisabled 返回当前配置是否禁用了本地曲库。
+func (r *OnlineRegistry) LibraryDisabled() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.libraryDisabled
 }
 
 // TabOrder 返回当前配置声明的动态页签顺序副本。
@@ -422,11 +431,12 @@ func (r *OnlineRegistry) URLWithMeta(ctx context.Context, source, rid, quality s
 		if len(hosts) == 0 {
 			return u, nil
 		}
-		if probeAudioURL(ctx, u) {
+		hdrs := r.PlaybackHeaders(source, u)
+		if probeAudioURL(ctx, u, hdrs) {
 			return u, nil
 		}
 		// 个别 CDN 节点对当前网络返回 403 时，尝试同签名备用节点。
-		if alt := tryAltCDNHost(ctx, u, hosts); alt != "" {
+		if alt := tryAltCDNHost(ctx, u, hosts, hdrs); alt != "" {
 			return alt, nil
 		}
 		// 换节点仍不可播时，尝试其他来源的直链。
@@ -540,19 +550,23 @@ func (r *OnlineRegistry) matchCDNHosts(raw string) []string {
 	defer r.mu.RUnlock()
 	for _, name := range r.order {
 		p := r.providers[name]
-		if p == nil || len(p.src.Hosts) == 0 {
+		if p == nil || len(p.src.Hosts) < 2 {
 			continue
 		}
 		for _, h := range p.src.Hosts {
-			base := strings.ToLower(h)
+			base := strings.ToLower(strings.TrimSpace(h))
 			if base == "" {
 				continue
 			}
-			if dot := strings.IndexByte(base, '.'); dot > 0 {
-				suffix := base[dot:]
-				if host == base || strings.HasSuffix(host, suffix) {
-					return p.src.Hosts
+			if strings.Count(base, ".") >= 2 {
+				if dot := strings.IndexByte(base, '.'); dot > 0 {
+					suffix := base[dot:]
+					if host == base || strings.HasSuffix(host, suffix) {
+						return p.src.Hosts
+					}
 				}
+			} else if host == base || strings.HasSuffix(host, "."+base) {
+				return p.src.Hosts
 			}
 		}
 	}
@@ -562,17 +576,21 @@ func (r *OnlineRegistry) matchCDNHosts(raw string) []string {
 // fixCDNHost 对声明了备用 CDN 节点的直链做可用性修正：换节点，失败则原样返回。
 func (r *OnlineRegistry) fixCDNHost(ctx context.Context, raw string) string {
 	hosts := r.matchCDNHosts(raw)
-	if len(hosts) == 0 || probeAudioURL(ctx, raw) {
+	if len(hosts) == 0 {
 		return raw
 	}
-	if alt := tryAltCDNHost(ctx, raw, hosts); alt != "" {
+	hdrs := r.PlaybackHeaders("", raw)
+	if probeAudioURL(ctx, raw, hdrs) {
+		return raw
+	}
+	if alt := tryAltCDNHost(ctx, raw, hosts, hdrs); alt != "" {
 		return alt
 	}
 	return raw
 }
 
 // tryAltCDNHost 在同签名直链上按配置顺序尝试可用的备用 CDN 节点。
-func tryAltCDNHost(ctx context.Context, raw string, hosts []string) string {
+func tryAltCDNHost(ctx context.Context, raw string, hosts []string, headers map[string]string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
 		return ""
@@ -581,15 +599,15 @@ func tryAltCDNHost(ctx context.Context, raw string, hosts []string) string {
 		alt := *u
 		alt.Host = host
 		candidate := alt.String()
-		if probeAudioURL(ctx, candidate) {
+		if probeAudioURL(ctx, candidate, headers) {
 			return candidate
 		}
 	}
 	return ""
 }
 
-// probeAudioURL 快速验证直链是否可播放（Range 0-0）。
-func probeAudioURL(ctx context.Context, raw string) bool {
+// probeAudioURL 快速验证直链是否可播放（Range 0-0），透传音源声明的防盗链播放头。
+func probeAudioURL(ctx context.Context, raw string, headers map[string]string) bool {
 	if !isHTTPURL(raw) {
 		return false
 	}
@@ -600,6 +618,11 @@ func probeAudioURL(ctx context.Context, raw string) bool {
 		return false
 	}
 	req.Header.Set("User-Agent", defaultBrowserUA)
+	for k, v := range headers {
+		if k != "" && v != "" {
+			req.Header.Set(k, v)
+		}
+	}
 	req.Header.Set("Range", "bytes=0-0")
 	resp, err := probeHTTPClient.Do(req)
 	if err != nil {
