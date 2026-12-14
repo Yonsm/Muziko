@@ -651,7 +651,12 @@ namespace Muziko {
             qr_click.released.connect (() => start_qr ());
             qr_card.add_controller (qr_click);
             qr_status = new Gtk.Label (""); qr_status.halign = Gtk.Align.CENTER; qr_status.wrap = true; qr_status.add_css_class ("mz-row-sub"); qr_status.add_css_class ("mz-qr-status");
-            btn_open = new Gtk.Button.with_label ("打开迁移页 ↗"); btn_open.add_css_class ("mz-btn-soft"); btn_open.halign = Gtk.Align.CENTER; btn_open.visible = false;
+            btn_open = new Gtk.Button ();
+            var open_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 5);
+            var open_ico = new Gtk.Image.from_icon_name ("mz-globe-symbolic"); open_ico.pixel_size = 14;
+            open_box.append (open_ico); open_box.append (new Gtk.Label ("打开迁移页"));
+            btn_open.child = open_box;
+            btn_open.add_css_class ("mz-btn-soft"); btn_open.halign = Gtk.Align.CENTER; btn_open.visible = false;
             btn_open.clicked.connect (() => { if (local_url.length > 0) open_external_uri (this, local_url); });
             qr_box.append (qr_card); qr_box.append (qr_status); qr_box.append (btn_open);
             root.append (qr_box);
