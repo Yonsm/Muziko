@@ -866,7 +866,7 @@ public struct NowPlayingSheetView: View {
             #if os(macOS)
             .onHover { inside in hoveredQueueIndex = inside ? idx : (hoveredQueueIndex == idx ? nil : hoveredQueueIndex) }
             #endif
-            .muzikoContextMenu(accent: pal.accent) {
+            .muzikoContextMenu(pal: pal) {
                 trackContextMenuItems(
                     state: state,
                     track: item,
