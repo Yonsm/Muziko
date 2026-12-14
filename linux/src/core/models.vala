@@ -559,11 +559,43 @@ namespace Muziko {
         public int64 updated_at { get; set; default = 0; }
     }
 
+    private static HashTable<string, string>? iso_region_cache = null;
+
+    private static string? lookup_iso_region_name (string up) {
+        if (iso_region_cache == null) {
+            iso_region_cache = new HashTable<string, string> (str_hash, str_equal);
+            const string path = "/usr/share/iso-codes/json/iso_3166-1.json";
+            if (FileUtils.test (path, FileTest.IS_REGULAR)) {
+                try {
+                    var parser = new Json.Parser ();
+                    parser.load_from_file (path);
+                    var root = parser.get_root ();
+                    var obj = (root != null && root.get_node_type () == Json.NodeType.OBJECT) ? root.get_object () : null;
+                    if (obj != null && obj.has_member ("3166-1")) {
+                        var arr = obj.get_array_member ("3166-1");
+                        for (uint i = 0; i < arr.get_length (); i++) {
+                            var item = arr.get_object_element (i);
+                            var code = json_str (item, "alpha_2").up ();
+                            if (code.length != 2) continue;
+                            var raw = json_str (item, "common_name");
+                            if (raw.length == 0) raw = json_str (item, "name");
+                            if (raw.length > 0) iso_region_cache.insert (code, GLib.dgettext ("iso_3166-1", raw));
+                        }
+                    }
+                } catch (Error e) {}
+            }
+        }
+        return iso_region_cache.lookup (up);
+    }
+
     public string region_display_name (string code, bool is_radio = false) {
         var up = code.up ();
         if (is_radio && up.length == 0) return "全球";
         switch (up) {
             case "CN": return "中国";
+            case "HK": return "中国香港";
+            case "MO": return "中国澳门";
+            case "TW": return "中国台湾";
             case "US": return "美国";
             case "GB": return "英国";
             case "JP": return "日本";
@@ -573,10 +605,12 @@ namespace Muziko {
             case "SG": return "新加坡";
             case "CA": return "加拿大";
             case "AU": return "澳大利亚";
-            case "HK": return "中国香港";
-            case "MO": return "中国澳门";
-            case "TW": return "中国台湾";
-            default: return up.length > 0 ? up : "CN";
+            default:
+                if (up.length == 2) {
+                    var iso = lookup_iso_region_name (up);
+                    if (iso != null && iso.length > 0) return iso;
+                }
+                return up.length > 0 ? up : "CN";
         }
     }
 

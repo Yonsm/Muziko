@@ -25,7 +25,7 @@ namespace Muziko {
         private GenericArray<RadioBoard> boards = new GenericArray<RadioBoard> ();
         private GenericArray<CountryOption> countries = new GenericArray<CountryOption> ();
         private string active_cat = "";
-        private string active_board = "hot";
+        private string active_board = "";
         private bool search_mode = false;
         private bool suppress_filter_change = false;
         private bool loaded = false;
@@ -241,13 +241,13 @@ namespace Muziko {
 
         private string current_country_label () {
             var code = controller.user_store.radio_country;
-            if (code.length == 0) return region_display_name ("", true);
-            var up = code.up ();
-            if (up == "CN" || up == "HK" || up == "MO" || up == "TW") return region_display_name (code, true);
-            for (uint i = 0; i < countries.length; i++) {
-                if (countries[i].id.up () == up && countries[i].name.length > 0) return countries[i].name;
+            var name = region_display_name (code, true);
+            if (code.length > 0 && name == code.up ()) {
+                for (uint i = 0; i < countries.length; i++) {
+                    if (countries[i].id.up () == name && countries[i].name.length > 0) return countries[i].name;
+                }
             }
-            return region_display_name (code, true);
+            return name;
         }
 
         private void update_region_popover_height () {
@@ -296,7 +296,7 @@ namespace Muziko {
             leave_search ();
             search_results = new GenericArray<TrackItem> ();
             boards = new GenericArray<RadioBoard> ();
-            active_board = (rid.length > 0 && src == rid) ? "hot" : "";
+            active_board = "";
             sync_source_ui ();
             if (summary.feed_is_remote ("radio", src)) {
                 load_public_board (active_board);
@@ -349,7 +349,7 @@ namespace Muziko {
             string src = controller.user_store.radio_source;
             string rid = summary.feed_region_id ("radio");
             bool is_region = rid.length > 0 && src == rid;
-            active_board = is_region ? (board_id.length > 0 ? board_id : "hot") : board_id;
+            active_board = board_id;
             leave_search ();
             search_results = new GenericArray<TrackItem> ();
             string req_board = active_board;
@@ -365,7 +365,11 @@ namespace Muziko {
                         loading_changed (false);
                         if (res.boards.length > 0) {
                             boards = res.boards;
-                            if (active_board == "") {
+                            bool board_ok = false;
+                            for (int i = 0; i < boards.length; i++) {
+                                if (boards[i].id == active_board) { board_ok = true; break; }
+                            }
+                            if (!board_ok) {
                                 active_board = res.boards[0].id;
                             }
                         }
@@ -402,7 +406,8 @@ namespace Muziko {
             list.margin_top = 4; list.margin_bottom = 4; list.margin_start = 4; list.margin_end = 4;
             for (uint i = 0; i < countries.length; i++) {
                 var cid = countries[i].id;
-                var cname = (cid.length == 0 || cid.up () == "CN" || cid.up () == "HK" || cid.up () == "MO" || cid.up () == "TW") ? region_display_name (cid, true) : countries[i].name;
+                var mapped = region_display_name (cid, true);
+                var cname = (cid.length > 0 && mapped == cid.up () && countries[i].name.length > 0) ? countries[i].name : mapped;
                 var b = TrackRow.make_menu_btn (cname, false, null, cid);
                 if (cid == controller.user_store.radio_country) b.add_css_class ("accent");
                 b.clicked.connect (() => {
@@ -418,7 +423,6 @@ namespace Muziko {
             region_scroll.child = list;
             update_region_popover_height ();
             region_pop.child = region_scroll;
-            sync_source_ui ();
         }
 
         private void discover_radios () {

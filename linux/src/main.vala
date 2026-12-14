@@ -65,6 +65,11 @@ namespace Muziko {
         }
 
         public static int main (string[] args) {
+            // GTK 4.18+ GskGLRenderer (NGL) 的字形图集在 CJK 字体下会裁切底边 1–2px（如「恋」「愿」「愁」「想」卧钩），
+            // 默认改用 Cairo 渲染器彻底规避（仍允许用户通过 GSK_RENDERER 环境变量显式覆盖）。
+            if (Environment.get_variable ("GSK_RENDERER") == null) {
+                Environment.set_variable ("GSK_RENDERER", "cairo", false);
+            }
             Gst.init (ref args);
             var app = new MuzikoApp ();
             return app.run (args);
