@@ -122,7 +122,7 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       int edit_h = scale_px(28, dpi);
       if (st->multiline) {
         edit_style = WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP |
-                     ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL;
+                     ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | WS_VSCROLL | WS_HSCROLL;
         edit_h = scale_px(96, dpi);
       }
       st->hwnd_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", st->value.c_str(),
@@ -959,7 +959,7 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       EnableWindow(st->btn_open_url, FALSE);
       st->hwnd_text_hint = mk(L"STATIC", L"复制天书到其他设备，或在下方粘贴天书 / JSON 导入", SS_LEFT, pad, S(52), cw - pad * 2, S(22), 0);
       int edit_y = S(78), edit_h = by - edit_y - S(34);
-      st->hwnd_edit = mk(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL,
+      st->hwnd_edit = mk(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | WS_VSCROLL | WS_HSCROLL,
                          pad, edit_y, cw - pad * 2, edit_h, 0, WS_EX_CLIENTEDGE);
       st->hwnd_text_status = mk(L"STATIC", L"", SS_LEFT, pad, edit_y + edit_h + S(6), cw - pad * 2, S(22), 0);
       st->btn_copy = mk(L"BUTTON", L"复制天书", WS_TABSTOP | BS_PUSHBUTTON, pad, by, S(92), bh, kIdTfCopy);
