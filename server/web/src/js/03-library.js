@@ -171,7 +171,6 @@
       if (all) libraryCount = view.total;
       libraryScanning = !!data.scanning;
       syncLocalScanBar(libraryScanning);
-      if (all && !libraryCount && !libraryScanning && state.activeTab === 'library') applyTabVisibility();
       renderLocalDirBtn();
       // 目录清单随首屏一起返回，省掉一次额外往返。
       if (all && Array.isArray(data.dirs)) {

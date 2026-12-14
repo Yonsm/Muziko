@@ -417,7 +417,7 @@
     if (syncOverlayLock() === box) focusOverlay(box, preferred);
   }
   function closeOverlay(box) {
-    if (!box || !box.classList.contains('open')) return;
+    if (!box || !box.classList.contains('open') || box.dataset.locked === '1') return;
     closeRegionPopover();
     if (box === $('sheetBackdrop')) clearQueueDrag();
     if (box === $('vipModal')) stopQrPoll();

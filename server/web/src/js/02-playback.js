@@ -105,12 +105,12 @@
   const hasSource = (name) => Array.isArray(state.sources) && state.sources.includes(name);
 
   function applyTabVisibility(onlyHide) {
-    const dynamicTabs = ['online', 'podcast', 'radio'];
+    const dynamicTabs = ['library', 'online', 'podcast', 'radio'];
     const middle = (Array.isArray(state.sources) ? state.sources : []).filter((s) => dynamicTabs.includes(s));
     dynamicTabs.forEach((s) => { if (!middle.includes(s)) middle.push(s); });
-    const order = ['library', ...middle, 'mine'];
+    const order = [...middle, 'mine'];
     const vis = {
-      library: true,
+      library: hasSource('library'),
       online: hasSource('online') && state.onlineSources.length > 0,
       podcast: hasSource('podcast'),
       radio: hasSource('radio'),
@@ -129,7 +129,7 @@
       let saved = launchTab;
       launchTab = '';
       if (!saved) { try { saved = localStorage.getItem('tab') || ''; } catch (_) {} }
-      switchTab((saved && vis[saved] ? saved : '') || order.find((name) => vis[name]) || 'library', false);
+      switchTab((saved && vis[saved] ? saved : '') || order.find((name) => vis[name]) || 'mine', false);
     }
   }
 

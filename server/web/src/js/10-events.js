@@ -125,7 +125,16 @@
   $('sheetNext').onclick = () => playNext(false);
 
 
-  if ($('mineFilterForm')) $('mineFilterForm').onsubmit = (e) => { e.preventDefault(); $('mineFilter')?.blur(); };
+  if ($('mineFilterForm')) $('mineFilterForm').onsubmit = (e) => {
+    e.preventDefault();
+    const q = ($('mineFilter')?.value || '').trim();
+    $('mineFilter')?.blur();
+    if (q && !$('favList')?.querySelector('.row')) {
+      rpc('transfer_import', { kind: '', text: q, probe: true, parseOnly: true, lang: IS_ZH ? 'zh' : 'en' })
+        .then((d) => { if (d?.kind) { $('mineFilter').value = ''; renderFavOrHist(true); void finishTransferImport(d.kind, d); } })
+        .catch((err) => showToast(formatApiError(err, tr('导入', 'Import')), true));
+    }
+  };
   if ($('mineFilter')) $('mineFilter').addEventListener('input', () => renderFavOrHist(true));
   if ($('sheetDownload')) $('sheetDownload').onclick = () => {
     const item = currentTrack();
