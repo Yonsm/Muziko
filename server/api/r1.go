@@ -307,7 +307,7 @@ func (s *Handler) handleIndexJSON(w http.ResponseWriter, r *http.Request) {
 	baseURL := requestBaseURL(r)
 	var localTracks []library.Track
 	updatedAt := s.startedAt
-	if s.svc.Library != nil {
+	if s.svc.Library != nil && !s.svc.LibraryDisabled() {
 		localTracks = s.svc.Library.Tracks()
 		updatedAt = s.svc.Library.UpdatedAt()
 	}

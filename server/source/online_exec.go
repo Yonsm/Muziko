@@ -735,6 +735,12 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 		}
 		return u, false, usedCookie, err
 	}
+	if op.URL == "" && op.Pick != "" {
+		if picked := EvalField(op.Pick, vars, nil); isHTTPURL(picked) {
+			return picked, false, false, nil
+		}
+		return "", false, false, ErrNoURL
+	}
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, raw, err := doWithHosts(ctx, p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
 	if err == nil && EvalOK(data, p.resolveOK(op.OK, op.Raw)) {
@@ -1043,7 +1049,7 @@ func (p *OnlineProvider) BoardTracks(ctx context.Context, bangID int, limit int,
 		if err != nil {
 			return nil, err
 		}
-		return nil, ErrNotFound
+		return nil, fmt.Errorf("%s 榜单返回异常", p.src.Name)
 	}
 	fieldMap, stateMap, tiers := op.Map, op.State, op.Tiers
 	if p.src.Ops.Search != nil {

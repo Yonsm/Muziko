@@ -23,6 +23,7 @@ import (
 type Server struct {
 	cfg     Config
 	svc     *service.Service
+	handler *api.Handler
 	httpSrv *http.Server
 	cancel  context.CancelFunc
 
@@ -47,9 +48,10 @@ func New(cfg Config) (*Server, error) {
 	}
 	svc := service.New(d.cfg, d.lib, d.providers, d.radios, d.podcasts)
 	ctx, cancel := context.WithCancel(context.Background())
+	h := api.NewHandler(cfg, svc)
 	httpSrv := &http.Server{
 		BaseContext:       func(net.Listener) context.Context { return ctx },
-		Handler:           api.NewHandler(cfg, svc),
+		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
@@ -57,6 +59,7 @@ func New(cfg Config) (*Server, error) {
 	return &Server{
 		cfg:     cfg,
 		svc:     svc,
+		handler: h,
 		httpSrv: httpSrv,
 		cancel:  cancel,
 	}, nil
@@ -172,6 +175,9 @@ func (s *Server) podcastSummary() string {
 // Stop 优雅关闭 HTTP 服务（先停接新请求并排空在途写操作，再落盘关闭 UserStore 与曲库扫描）。
 func (s *Server) Stop(ctx context.Context) error {
 	s.cancel()
+	if s.handler != nil {
+		s.handler.Close()
+	}
 	var err, scanErr, storeErr error
 	if s.httpSrv != nil {
 		err = s.httpSrv.Shutdown(ctx)

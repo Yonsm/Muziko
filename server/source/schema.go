@@ -28,8 +28,9 @@ type Config struct {
 	Library  *bool             `json:"library,omitempty"`
 	Online   []OnlineSource    `json:"online,omitempty"`
 	Podcast  []PodcastSource   `json:"podcast,omitempty"`
-	Radio    []RadioSource     `json:"radio,omitempty"`
-	tabOrder []string
+	Radio     []RadioSource     `json:"radio,omitempty"`
+	tabOrder  []string
+	focusHint string
 }
 
 var defaultTabOrder = []string{"library", "online", "podcast", "radio"}
@@ -70,9 +71,9 @@ func (c *Config) TabOrder() []string {
 	return out
 }
 
-// LibraryDisabled 报告曲库是否被禁用或删除。
+// LibraryDisabled 报告曲库是否被显式禁用（省略 library 字段时默认开启）。
 func (c *Config) LibraryDisabled() bool {
-	return c != nil && (c.Library == nil || !*c.Library)
+	return c != nil && c.Library != nil && !*c.Library
 }
 
 // MarshalJSON 按 tabOrder 保持顶层页签键顺序输出 JSON。
@@ -683,8 +684,14 @@ func mergeByID[T interface {
 	}
 	seen := make(map[string]bool, len(overlay))
 	out := make([]T, 0, len(base)+len(overlay))
+	var wildStub *T
 	for _, item := range overlay {
 		id := normID(item)
+		if id == "*" && item.isStub() {
+			cp := item
+			wildStub = &cp
+			continue
+		}
 		seen[id] = true
 		if item.isStub() {
 			if b, ok := baseByID[id]; ok {
@@ -696,24 +703,61 @@ func mergeByID[T interface {
 	}
 	for _, b := range base {
 		if !seen[normID(b)] {
+			if wildStub != nil {
+				b = (*wildStub).applyStub(b)
+			}
 			out = append(out, b)
 		}
 	}
 	return out
 }
 
-func mergeTabOrder(base, overlay []string) []string {
-	primary, secondary := base, overlay
-	if len(overlay) > 1 || len(base) == 0 {
-		primary, secondary = overlay, base
-	}
+func insertTabOrder(base, overlay []string) []string {
 	out := make([]string, 0, 4)
-	for _, k := range append(slices.Clone(primary), secondary...) {
+	for _, k := range base {
 		if isTabKey(k) && !slices.Contains(out, k) {
 			out = append(out, k)
 		}
 	}
+	for _, k := range overlay {
+		if !isTabKey(k) || slices.Contains(out, k) {
+			continue
+		}
+		pos := len(out)
+		if defIdx := slices.Index(defaultTabOrder, k); defIdx >= 0 {
+			inserted := false
+			for i := defIdx - 1; i >= 0; i-- {
+				if idx := slices.Index(out, defaultTabOrder[i]); idx >= 0 {
+					pos = idx + 1
+					inserted = true
+					break
+				}
+			}
+			if !inserted {
+				for i := defIdx + 1; i < len(defaultTabOrder); i++ {
+					if idx := slices.Index(out, defaultTabOrder[i]); idx >= 0 {
+						pos = idx
+						break
+					}
+				}
+			}
+		}
+		out = slices.Insert(out, pos, k)
+	}
 	return out
+}
+
+func mergeTabOrder(base, overlay []string) []string {
+	if len(base) == 0 || len(overlay) >= len(base) {
+		out := make([]string, 0, 4)
+		for _, k := range append(slices.Clone(overlay), base...) {
+			if isTabKey(k) && !slices.Contains(out, k) {
+				out = append(out, k)
+			}
+		}
+		return out
+	}
+	return insertTabOrder(base, overlay)
 }
 
 func mergeConfig(base, overlay *Config) *Config {
@@ -868,17 +912,117 @@ func FetchFromInput(ctx context.Context, dataDir, input string) ([]byte, *Config
 	if cfg.isEmpty() {
 		return []byte("{}"), &Config{}, nil
 	}
+	inputCfg := cfg
 	if len(cfg.Include) == 0 && len(cfg.Import) == 0 {
 		base := readSavedConfig(dataDir)
 		if base == nil {
 			base = defaultBuiltinConfig()
 		}
 		inc := base.Include
+		order := insertTabOrder(base.TabOrder(), cfg.TabOrder())
 		cfg = mergeConfig(base, cfg)
+		cfg.tabOrder = order
 		cfg.Include = inc
 	}
 	_, resolved, out, err := resolveConfig(ctx, cfg, dataDir, true)
+	if err == nil && resolved != nil {
+		resolved.focusHint = FirstEnabledSource(inputCfg, resolved)
+	}
 	return out, resolved, err
+}
+
+func firstChangedInSlice[T interface{ ID() string }](before, after []T, isDisabled func(T) bool) string {
+	beforeMap := make(map[string]T, len(before))
+	for _, b := range before {
+		beforeMap[strings.ToLower(b.ID())] = b
+	}
+	for _, a := range after {
+		if isDisabled(a) {
+			continue
+		}
+		id := a.ID()
+		b, ok := beforeMap[strings.ToLower(id)]
+		if !ok || isDisabled(b) {
+			return id
+		}
+		ba, _ := json.Marshal(a)
+		bb, _ := json.Marshal(b)
+		if !bytes.Equal(ba, bb) {
+			return id
+		}
+	}
+	return ""
+}
+
+// FirstChangedSource 对比变更前后已展开配置，返回首个新增或修改的启用音源（如 "online:NTES"、"library"）。
+func FirstChangedSource(before, after *Config) string {
+	if after == nil {
+		return ""
+	}
+	if before == nil {
+		before = &Config{}
+	}
+	for _, tab := range after.TabOrder() {
+		switch tab {
+		case "library":
+			if !after.LibraryDisabled() && before.LibraryDisabled() {
+				return "library"
+			}
+		case "online":
+			if id := firstChangedInSlice(before.Online, after.Online, func(s OnlineSource) bool { return s.Disabled }); id != "" {
+				return "online:" + id
+			}
+		case "podcast":
+			if id := firstChangedInSlice(before.Podcast, after.Podcast, func(s PodcastSource) bool { return s.Disabled }); id != "" {
+				return "podcast:" + id
+			}
+		case "radio":
+			if id := firstChangedInSlice(before.Radio, after.Radio, func(s RadioSource) bool { return s.Disabled }); id != "" {
+				return "radio:" + id
+			}
+		}
+	}
+	return after.focusHint
+}
+
+func firstEnabledInSlice[T interface{ ID() string }](input, after []T, isDisabled func(T) bool) string {
+	for _, s := range input {
+		if isDisabled(s) {
+			continue
+		}
+		if idx := slices.IndexFunc(after, func(a T) bool { return !isDisabled(a) && strings.EqualFold(a.ID(), s.ID()) }); idx >= 0 {
+			return after[idx].ID()
+		}
+	}
+	return ""
+}
+
+// FirstEnabledSource 返回输入配置中首个在最终生效配置里处于启用状态的音源。
+func FirstEnabledSource(input, after *Config) string {
+	if input == nil || after == nil {
+		return ""
+	}
+	for _, tab := range input.TabOrder() {
+		switch tab {
+		case "library":
+			if !after.LibraryDisabled() {
+				return "library"
+			}
+		case "online":
+			if id := firstEnabledInSlice(input.Online, after.Online, func(s OnlineSource) bool { return s.Disabled }); id != "" {
+				return "online:" + id
+			}
+		case "podcast":
+			if id := firstEnabledInSlice(input.Podcast, after.Podcast, func(s PodcastSource) bool { return s.Disabled }); id != "" {
+				return "podcast:" + id
+			}
+		case "radio":
+			if id := firstEnabledInSlice(input.Radio, after.Radio, func(s RadioSource) bool { return s.Disabled }); id != "" {
+				return "radio:" + id
+			}
+		}
+	}
+	return ""
 }
 
 // SourceRow 描述扁平音源开关列表中的单行（由 Go 按语言渲染层级缩进，供各端直接呈现）。
@@ -989,6 +1133,9 @@ func InspectFlat(rawCfg *Config, lang string) []SourceRow {
 				add(id+".search", "    └ "+tr("关键词搜索", "Search"), !search.Disabled)
 			}
 		}
+	}
+	if rawCfg.Library == nil {
+		add("library", tr("曲库", "Library"), true)
 	}
 	for _, tab := range rawCfg.TabOrder() {
 		switch tab {
@@ -1105,7 +1252,12 @@ func applyToggle(cfg *Config, id string) {
 	mod, sid, sub := splitSourceID(id)
 	switch mod {
 	case "library":
-		if cfg.Library != nil {
+		if cfg.Library == nil {
+			if !slices.Contains(cfg.tabOrder, "library") {
+				cfg.tabOrder = append([]string{"library"}, cfg.tabOrder...)
+			}
+			cfg.Library = boolPtr(false)
+		} else {
 			*cfg.Library = !*cfg.Library
 		}
 	case "online":
@@ -1188,8 +1340,10 @@ func applyDel(cfg *Config, id string) {
 	dropTab := func(k string) { cfg.tabOrder = slices.DeleteFunc(cfg.tabOrder, func(x string) bool { return x == k }) }
 	switch mod {
 	case "library":
-		cfg.Library = nil
-		dropTab("library")
+		if cfg.Library == nil && !slices.Contains(cfg.tabOrder, "library") {
+			cfg.tabOrder = append([]string{"library"}, cfg.tabOrder...)
+		}
+		cfg.Library = boolPtr(false)
 	case "online":
 		if sid == "" {
 			cfg.Online = nil
@@ -1221,51 +1375,43 @@ func applyDel(cfg *Config, id string) {
 			return
 		}
 	case "podcast":
-		if sid == "" {
-			cfg.Podcast = nil
-			dropTab("podcast")
-			return
-		}
-		if sub == "" {
-			cfg.Podcast = slices.DeleteFunc(cfg.Podcast, func(s PodcastSource) bool { return strings.EqualFold(s.ID(), sid) })
-			if len(cfg.Podcast) == 0 { dropTab("podcast") }
-			return
-		}
-		for i := range cfg.Podcast {
-			if !strings.EqualFold(cfg.Podcast[i].ID(), sid) {
-				continue
+		delFeed(&cfg.Podcast, sid, sub, func() { dropTab("podcast") }, func(s *PodcastSource, sub string) {
+			if sub == "boards" {
+				s.Boards = nil
+			} else if sub == "search" {
+				s.Search = nil
 			}
-			switch sub {
-			case "boards":
-				cfg.Podcast[i].Boards = nil
-			case "search":
-				cfg.Podcast[i].Search = nil
-			}
-			return
-		}
+		})
 	case "radio":
-		if sid == "" {
-			cfg.Radio = nil
-			dropTab("radio")
-			return
-		}
-		if sub == "" {
-			cfg.Radio = slices.DeleteFunc(cfg.Radio, func(s RadioSource) bool { return strings.EqualFold(s.ID(), sid) })
-			if len(cfg.Radio) == 0 { dropTab("radio") }
-			return
-		}
-		for i := range cfg.Radio {
-			if !strings.EqualFold(cfg.Radio[i].ID(), sid) {
-				continue
+		delFeed(&cfg.Radio, sid, sub, func() { dropTab("radio") }, func(s *RadioSource, sub string) {
+			if sub == "boards" {
+				s.Boards = nil
+			} else if sub == "search" {
+				s.Search = nil
 			}
-			switch sub {
-			case "boards":
-				cfg.Radio[i].Boards = nil
-			case "search":
-				cfg.Radio[i].Search = nil
-			}
-			return
+		})
+	}
+}
+
+func delFeed[T interface{ ID() string }](items *[]T, sid, sub string, drop func(), clearSub func(*T, string)) {
+	if sid == "" {
+		*items = nil
+		drop()
+		return
+	}
+	if sub == "" {
+		*items = slices.DeleteFunc(*items, func(s T) bool { return strings.EqualFold(s.ID(), sid) })
+		if len(*items) == 0 {
+			drop()
 		}
+		return
+	}
+	for i := range *items {
+		if !strings.EqualFold((*items)[i].ID(), sid) {
+			continue
+		}
+		clearSub(&(*items)[i], sub)
+		return
 	}
 }
 
@@ -1300,9 +1446,15 @@ func applyMove(cfg *Config, move string) {
 	}
 	if sid == "" {
 		order := cfg.TabOrder()
+		if cfg.Library == nil {
+			order = append([]string{"library"}, order...)
+		}
 		if i := slices.Index(order, mod); i >= 0 {
 			if j := i + delta; j >= 0 && j < len(order) {
 				order[i], order[j] = order[j], order[i]
+				if cfg.Library == nil {
+					cfg.Library = boolPtr(true)
+				}
 				cfg.tabOrder = order
 			}
 		}

@@ -1,5 +1,231 @@
 {
   "library": true,
+  "online": [
+    {
+      "en": "AUDI",
+      "name": "音澜",
+      "ops": {
+        "search": {
+          "url": "https://api.audius.co/v1/tracks/search",
+          "query": {
+            "query": "{q}",
+            "app_name": "Muziko",
+            "limit": "{limit}",
+            "offset": "{offset}"
+          },
+          "list": "data",
+          "map": {
+            "rid": "id",
+            "title": "title",
+            "artist": "user.name",
+            "album": "genre",
+            "duration": "duration|sec",
+            "pic": "artwork.480x480 || artwork.150x150"
+          }
+        },
+        "boards": {
+          "url": "https://api.audius.co/v1/tracks/trending",
+          "query": {
+            "app_name": "Muziko",
+            "genre": "{bid}",
+            "limit": "{limit}",
+            "offset": "{offset}"
+          },
+          "page": true,
+          "list": "data",
+          "static": [
+            "Electronic:电子热榜",
+            "Hip-Hop/Rap:说唱热榜",
+            "Pop:流行热榜",
+            "Lo-Fi:轻音热榜",
+            "Ambient:氛围热榜",
+            "Rock:摇滚热榜",
+            "Jazz:爵士热榜",
+            "Classical:古典热榜"
+          ]
+        },
+        "url": {
+          "pick": "https://api.audius.co/v1/tracks/{rid}/stream?app_name=Muziko"
+        }
+      }
+    },
+    {
+      "en": "JAME",
+      "name": "雅集",
+      "ok": { "headers.code": 0 },
+      "ops": {
+        "search": {
+          "url": "https://api.jamendo.com/v3.0/tracks/",
+          "query": {
+            "client_id": "4f17e797",
+            "format": "json",
+            "search": "{q}",
+            "limit": "{limit}",
+            "offset": "{offset}",
+            "order": "relevance",
+            "imagesize": "400",
+            "audioformat": "mp32"
+          },
+          "list": "results",
+          "map": {
+            "rid": "id",
+            "title": "name",
+            "artist": "artist_name",
+            "album": "album_name",
+            "duration": "duration|sec",
+            "pic": "image"
+          }
+        },
+        "boards": {
+          "url": "https://api.jamendo.com/v3.0/tracks/",
+          "query": {
+            "client_id": "4f17e797",
+            "format": "json",
+            "fuzzytags": "{bid}",
+            "order": "popularity_week",
+            "limit": "{limit}",
+            "offset": "{offset}",
+            "imagesize": "400",
+            "audioformat": "mp32"
+          },
+          "page": true,
+          "list": "results",
+          "static": [
+            "pop:流行热歌",
+            "electronic:电子律动",
+            "ambient:轻音氛围",
+            "jazz:爵士蓝调",
+            "classical:古典器乐",
+            "rock:独立摇滚"
+          ]
+        },
+        "url": {
+          "url": "https://api.jamendo.com/v3.0/tracks/",
+          "query": {
+            "client_id": "4f17e797",
+            "format": "json",
+            "id": "{rid}",
+            "audioformat": "{qval}"
+          },
+          "pick": "results[0].audio",
+          "qualities": {
+            "lossless": ["flac", "mp32", "mp31"],
+            "320k": ["mp32", "mp31"],
+            "128k": ["mp31", "mp32"],
+            "": ["mp32", "mp31"]
+          }
+        }
+      }
+    },
+    {
+      "en": "HEAR",
+      "name": "聆听",
+      "headers": {
+        "User-Agent": "Muziko/1.0"
+      },
+      "ops": {
+        "search": {
+          "url": "https://api-v2.hearthis.at/search/",
+          "query": {
+            "t": "{q}",
+            "page": "{page}",
+            "count": "{limit}"
+          },
+          "list": "$",
+          "map": {
+            "rid": "{user.permalink}/{permalink}",
+            "title": "title",
+            "artist": "user.username",
+            "album": "genre",
+            "duration": "duration|sec",
+            "pic": "artwork_url || thumb || user.avatar_url"
+          }
+        },
+        "boards": {
+          "url": "https://api-v2.hearthis.at/categories/{bid}/",
+          "query": {
+            "page": "{page}",
+            "count": "{limit}"
+          },
+          "page": true,
+          "list": "$",
+          "static": [
+            "pop:流行热歌",
+            "lofi:轻音律动",
+            "chillout:驰放轻音",
+            "edm:电子节拍",
+            "ambient:氛围纯音",
+            "jazz:爵士蓝调",
+            "classical:古典器乐",
+            "acoustic:原声民谣"
+          ]
+        },
+        "url": {
+          "url": "https://api-v2.hearthis.at/{rid}/",
+          "pick": "{stream_url|replace:hearthis.app:hearthis.at}"
+        }
+      }
+    },
+    {
+      "en": "CCMX",
+      "name": "混音",
+      "headers": {
+        "User-Agent": "Muziko/1.0"
+      },
+      "hosts": ["ccmixter.org"],
+      "play": {
+        "Referer": "https://ccmixter.org/",
+        "User-Agent": "Mozilla/5.0"
+      },
+      "ops": {
+        "search": {
+          "url": "https://ccmixter.org/api/query",
+          "query": {
+            "f": "json",
+            "search": "{q}",
+            "limit": "{limit}",
+            "offset": "{offset}"
+          },
+          "list": "$",
+          "map": {
+            "rid": "upload_id",
+            "title": "upload_name",
+            "artist": "user_real_name || user_name",
+            "duration": "files[0].file_format_info.ps|dur"
+          }
+        },
+        "boards": {
+          "url": "https://ccmixter.org/api/query",
+          "query": {
+            "f": "json",
+            "tags": "{bid}",
+            "sort": "rank",
+            "limit": "{limit}",
+            "offset": "{offset}"
+          },
+          "page": true,
+          "list": "$",
+          "static": [
+            "editorial_pick:编辑精选",
+            "remix:热门混音",
+            "instrumental:纯音器乐",
+            "ambient:氛围电子",
+            "electronic:电子实验",
+            "jazz:爵士融合",
+            "acoustic:原声木吉"
+          ]
+        },
+        "url": {
+          "url": "https://ccmixter.org/api/query",
+          "query": {
+            "f": "json",
+            "ids": "{rid}"
+          },
+          "pick": "[0].files[0].download_url"
+        }
+      }
+    }
+  ],
   "podcast": [
     {
       "en": "PICK",

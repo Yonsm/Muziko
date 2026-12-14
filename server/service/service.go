@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -147,6 +148,7 @@ type Health struct {
 	Sources         []string            `json:"sources"`
 	Vips            []VIPStatus         `json:"vips,omitempty"`
 	Message         string              `json:"message,omitempty"`
+	Focus           string              `json:"focus,omitempty"`
 }
 
 // LibraryDisabled 返回动态音源配置是否禁用了本地曲库。
@@ -241,6 +243,8 @@ func (s *Service) Health(lang string) Health {
 	defaults := []string{"library", "online", "podcast", "radio"}
 	if len(order) == 0 {
 		order = defaults
+	} else if enabled["library"] && !slices.Contains(order, "library") {
+		order = append([]string{"library"}, order...)
 	}
 	h.Sources = make([]string, 0, len(defaults))
 	seen := make(map[string]bool, len(defaults))
@@ -253,7 +257,7 @@ func (s *Service) Health(lang string) Health {
 	return h
 }
 
-func (s *Service) saveApplySourcesLocked(dataDir string, raw []byte, savedCfg, resolved *source.Config, lang string) (Health, error) {
+func (s *Service) saveApplySourcesLocked(dataDir string, raw []byte, beforeCfg, savedCfg, resolved *source.Config, lang string) (Health, error) {
 	if dataDir != "" {
 		if source.EqualsBuiltin(savedCfg) {
 			_ = os.Remove(source.SourcesFilePath(dataDir))
@@ -280,6 +284,7 @@ func (s *Service) saveApplySourcesLocked(dataDir string, raw []byte, savedCfg, r
 	if source.EqualsBuiltin(savedCfg) {
 		h.Message = trLang(lang, "已恢复默认音源", "Default sources restored")
 	}
+	h.Focus = source.FirstChangedSource(beforeCfg, resolved)
 	return h, nil
 }
 
@@ -289,10 +294,11 @@ func (s *Service) ReloadSources(ctx context.Context, input, lang string) (Health
 	defer s.reloadMu.Unlock()
 	dataDir := ""
 	if s.Cfg.DataFile != "" { dataDir = filepath.Dir(s.Cfg.DataFile) }
+	beforeCfg, _ := source.Load(dataDir)
 	raw, srcCfg, err := source.FetchFromInput(ctx, dataDir, input)
 	if err != nil { return Health{}, err }
 	savedCfg, _ := source.Parse(raw)
-	return s.saveApplySourcesLocked(dataDir, raw, savedCfg, srcCfg, lang)
+	return s.saveApplySourcesLocked(dataDir, raw, beforeCfg, savedCfg, srcCfg, lang)
 }
 
 // SourcesResult 描述动态音源管理 RPC（sources）的统一返回结构。
@@ -309,11 +315,12 @@ func (s *Service) ManageSources(ctx context.Context, req source.ManageRequest) (
 	defer s.reloadMu.Unlock()
 	dataDir := ""
 	if s.Cfg.DataFile != "" { dataDir = filepath.Dir(s.Cfg.DataFile) }
+	beforeCfg, _ := source.Load(dataDir)
 	savedCfg, rawBytes, resolved, rows, tianshu, err := source.Manage(ctx, dataDir, req)
 	if err != nil { return SourcesResult{}, err }
 	res := SourcesResult{Rows: rows, JSON: string(rawBytes), Tianshu: tianshu}
 	if !req.Preview && (req.Raw != "" || req.Toggle != "" || req.Del != "" || req.Move != "" || req.Default) {
-		h, err := s.saveApplySourcesLocked(dataDir, rawBytes, savedCfg, resolved, req.Lang)
+		h, err := s.saveApplySourcesLocked(dataDir, rawBytes, beforeCfg, savedCfg, resolved, req.Lang)
 		if err != nil { return SourcesResult{}, err }
 		res.Health = &h
 	}

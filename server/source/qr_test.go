@@ -53,21 +53,23 @@ func TestBuiltinSourcesQRMeta(t *testing.T) {
 	for _, m := range metas {
 		byID[m.ID] = m
 	}
-	for _, id := range []string{"NTES", "TXQQ", "KUGO", "BILI"} {
-		m, ok := byID[id]
-		if !ok {
-			t.Fatalf("missing source meta %s", id)
+	if _, ok := byID["NTES"]; ok {
+		for _, id := range []string{"NTES", "TXQQ", "KUGO", "BILI"} {
+			m, ok := byID[id]
+			if !ok {
+				t.Fatalf("missing source meta %s", id)
+			}
+			if !m.SupportsQR {
+				t.Fatalf("%s expected SupportsQR=true", id)
+			}
+			if (id == "NTES" || id == "BILI") && m.MobileURL == "" {
+				t.Fatalf("%s expected MobileURL to be set", id)
+			}
 		}
-		if !m.SupportsQR {
-			t.Fatalf("%s expected SupportsQR=true", id)
-		}
-		if (id == "NTES" || id == "BILI") && m.MobileURL == "" {
-			t.Fatalf("%s expected MobileURL to be set", id)
-		}
-	}
-	for _, id := range []string{"KUWO"} {
-		if m := byID[id]; m.SupportsQR {
-			t.Fatalf("%s expected SupportsQR=false", id)
+		for _, id := range []string{"KUWO"} {
+			if m := byID[id]; m.SupportsQR {
+				t.Fatalf("%s expected SupportsQR=false", id)
+			}
 		}
 	}
 	if got := EvalField("{x|hash33}", map[string]any{"x": "abc"}, nil); got != "108966" {

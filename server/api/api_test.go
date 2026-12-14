@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -354,6 +355,7 @@ func newVIPTestHandler(t *testing.T) *Handler {
 func TestSingletonVIPFile(t *testing.T) {
 	srv := newVIPTestHandler(t)
 	h := srv
+	baseNames := srv.svc.Providers.Names()
 	mockCfg, err := source.Parse([]byte(`{
 		"online": [
 			{"en":"alpha","name":"甲源","login":{"url":"https://example.invalid/a","keys":["SID"]},"ops":{}},
@@ -460,8 +462,9 @@ func TestSingletonVIPFile(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &reloadResp); err != nil || reloadResp.Transfer == nil || reloadResp.Transfer.Kind != "sources" || reloadResp.Transfer.Health == nil {
 		t.Fatalf("热重载响应应返回 transfer(sources)，实际: %s", rec.Body.String())
 	}
-	if names := srv.svc.Providers.Names(); len(names) != 1 || names[0] != "TestSrc" {
-		t.Fatalf("热重载后期望 online=[TestSrc]，实际: %v", names)
+	want := append(slices.Clone(baseNames), "TestSrc")
+	if names := srv.svc.Providers.Names(); !slices.Equal(names, want) {
+		t.Fatalf("热重载默认合并后期望 online=%v，实际: %v", want, names)
 	}
 	enc, err := source.EncodeCompressedSources([]byte(`{"online":[{"en":"B16Src","name":"压缩源"}]}`))
 	if err != nil {
@@ -473,8 +476,9 @@ func TestSingletonVIPFile(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("主令牌 POST /rpc/library Base16384 热重载失败: %d %s", rec.Code, rec.Body.String())
 	}
-	if names := srv.svc.Providers.Names(); len(names) != 2 || names[0] != "TestSrc" || names[1] != "B16Src" {
-		t.Fatalf("Base16384 默认追加合并后期望 online=[TestSrc B16Src]，实际: %v", names)
+	want = append(slices.Clone(baseNames), "TestSrc", "B16Src")
+	if names := srv.svc.Providers.Names(); !slices.Equal(names, want) {
+		t.Fatalf("Base16384 默认追加合并后期望 online=%v，实际: %v", want, names)
 	}
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/rootpass/rpc/library", strings.NewReader(`{"q":"晴天","limit":20}`)))

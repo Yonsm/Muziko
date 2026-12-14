@@ -254,7 +254,7 @@ func applyPipe(val any, pipe string, vars map[string]any, data any) any {
 		if s == "" || strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") {
 			return s
 		}
-		return pipe[7:] + strings.TrimPrefix(s, "/")
+		return ExpandTemplate(pipe[7:], vars, data) + strings.TrimPrefix(s, "/")
 	case strings.HasPrefix(pipe, "suffix:"):
 		if s == "" {
 			return ""

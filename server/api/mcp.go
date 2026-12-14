@@ -55,7 +55,7 @@ func init() {
 		})
 		if s.cfg.Bind != "" {
 			if ep := strings.TrimSpace(os.Getenv("MCP_ENDPOINT")); ep != "" {
-				go s.runMCPBridge(context.Background(), ep)
+				go s.runMCPBridge(s.ctx, ep)
 			}
 		}
 	}, func(s *Handler) service.PluginSection {
@@ -506,6 +506,10 @@ func (s *Handler) callMCPTool(ctx context.Context, name string, rawArgs json.Raw
 	}
 }
 
+func (s *Handler) hasLibrary() bool {
+	return s.svc.Library != nil && !s.svc.LibraryDisabled()
+}
+
 func (s *Handler) mcpLocalAudioRef(relFile, baseURL string) (playURL, resourceURL, mimeType string) {
 	esc := escapePathSegments(relFile)
 	resourceURL = "muziko://lib/" + esc
@@ -524,11 +528,11 @@ func (s *Handler) mcpToolPlayMusic(ctx context.Context, rawArgs json.RawMessage,
 		return mcpTextResult("请提供要播放的歌名、歌手或关键词 query", true)
 	}
 	q, src := strings.TrimSpace(a.Query), strings.TrimSpace(a.Source)
-	if strings.EqualFold(src, "library") && s.svc.Library == nil {
+	if strings.EqualFold(src, "library") && !s.hasLibrary() {
 		return mcpTextResult("本地曲库未启用", true)
 	}
 
-	if s.svc.Library != nil && (src == "" || strings.EqualFold(src, "library")) {
+	if s.hasLibrary() && (src == "" || strings.EqualFold(src, "library")) {
 		tracks, _, _, _, _, _ := s.svc.Local(0, 5, strings.ToLower(q), "", false)
 		if len(tracks) > 0 {
 			t := tracks[0]
@@ -598,7 +602,7 @@ func (s *Handler) mcpToolSearchMusic(ctx context.Context, rawArgs json.RawMessag
 		VIPTag   string `json:"vipTag,omitempty"`
 	}
 	out := []item{}
-	if s.svc.Library != nil && (src == "" || strings.EqualFold(src, "all") || strings.EqualFold(src, "library")) {
+	if s.hasLibrary() && (src == "" || strings.EqualFold(src, "all") || strings.EqualFold(src, "library")) {
 		localTracks, _, _, _, _, _ := s.svc.Local(0, limit, strings.ToLower(q), "", false)
 		for _, t := range localTracks {
 			out = append(out, item{Title: t.Title, Artist: t.Artist, Album: t.Album, Source: "library", RID: t.File})
@@ -636,6 +640,9 @@ func (s *Handler) mcpToolGetPlayURL(ctx context.Context, rawArgs json.RawMessage
 	}
 	label := cmp.Or(mcpTrackLabel(a.Title, a.Artist), a.RID)
 	if strings.EqualFold(a.Source, "library") {
+		if !s.hasLibrary() {
+			return mcpTextResult("本地曲库未启用", true)
+		}
 		if _, err := s.svc.ResolveLibraryFile(a.RID); err != nil {
 			return mcpTextResult("本地音频不可用: "+err.Error(), true)
 		}
@@ -698,7 +705,7 @@ func (s *Handler) mcpToolGetLyrics(ctx context.Context, rawArgs json.RawMessage)
 }
 
 func (s *Handler) mcpToolListLibrary(rawArgs json.RawMessage) mcpToolResult {
-	if s.svc.Library == nil {
+	if !s.hasLibrary() {
 		return mcpTextResult("本地曲库未启用", true)
 	}
 	var a struct {
@@ -820,7 +827,7 @@ func (s *Handler) mcpToolGetStatus(readOnly bool) mcpToolResult {
 	h := s.svc.Health("zh")
 	h.Sources = append(h.Sources, EnabledRoutePluginNames(s.cfg)...)
 	libCount := 0
-	if s.svc.Library != nil {
+	if s.hasLibrary() {
 		libCount = s.svc.Library.Count()
 	}
 	return mcpTextResult(mcpJSONText(map[string]any{
@@ -933,6 +940,9 @@ func mcpBlobResp(id json.RawMessage, uri, mimeType string, data []byte, done boo
 }
 
 func (s *Handler) readMCPLocalChunk(id json.RawMessage, uri, rel string, start, end int64) *mcpResponse {
+	if !s.hasLibrary() {
+		return mcpErrorResp(id, -32000, "本地曲库未启用")
+	}
 	realFull, err := s.svc.ResolveLibraryFile(rel)
 	if err != nil {
 		return mcpErrorResp(id, -32000, "本地音频不可读: "+err.Error())

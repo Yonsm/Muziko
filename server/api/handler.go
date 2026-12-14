@@ -84,6 +84,8 @@ type Handler struct {
 	svc        *service.Service
 	startedAt  time.Time
 	mux        *http.ServeMux
+	ctx        context.Context
+	cancel     context.CancelFunc
 	authMu     sync.RWMutex
 	authRaw    string
 	authTokens []string
@@ -91,14 +93,24 @@ type Handler struct {
 
 // NewHandler 创建 HTTP API 处理器实例，业务能力来自与 App 直调共享的服务门面。
 func NewHandler(cfg config.Config, svc *service.Service) *Handler {
+	ctx, cancel := context.WithCancel(context.Background())
 	s := &Handler{
 		cfg:       cfg,
 		svc:       svc,
 		startedAt: time.Now().UTC(),
 		mux:       http.NewServeMux(),
+		ctx:       ctx,
+		cancel:    cancel,
 	}
 	s.registerRoutes()
 	return s
+}
+
+// Close 释放处理器关联的后台任务（如 MCP 出站桥接）。
+func (s *Handler) Close() {
+	if s != nil && s.cancel != nil {
+		s.cancel()
+	}
 }
 
 // ServeHTTP 执行日志记录、安全响应头、路径前缀 /<token> 鉴权并分发至内部路由。
