@@ -14,7 +14,7 @@ import me.muziko.core.MuzikoConfig
 import me.muziko.core.PermissionHelper
 
 private fun PlayerActivity.showCreateAndAddPlaylistDialog(track: TrackItem) {
-    showInputDialog(tr("加入歌单", "Add to Playlist"), message = tr("输入新歌单名称，创建并将「${track.title}」加入", "Enter a playlist name to create and add \"${track.title}\""), hint = tr("新歌单名称", "New playlist name"), confirmText = tr("新建并加入", "Create & Add")) { name ->
+    showInputDialog(tr("加入歌单", "Add to Playlist"), message = tr("输入新歌单名称，创建并将「${track.title}」加入", "Enter a playlist name to create and add \"${track.title}\""), hint = tr("新歌单名称", "New playlist name"), confirmText = tr("新建并加入", "Create & Add"), singleLine = true) { name ->
         runIo {
             userStore.createPlaylist(name).onSuccess { pl ->
                 userStore.addToPlaylist(pl.id, track)
