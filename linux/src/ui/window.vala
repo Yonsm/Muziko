@@ -52,9 +52,10 @@ namespace Muziko {
             Object (
                 application: app,
                 title: "众乐乐",
-                default_width: 1080,
-                default_height: 760
+                default_width: ctrl.config.window_w,
+                default_height: ctrl.config.window_h
             );
+            if (ctrl.config.window_max) maximize ();
             this.controller = ctrl;
             this.client = new MuzikoClient ();
             add_css_class ("muziko-window");
@@ -399,6 +400,7 @@ namespace Muziko {
                 });
             });
             close_request.connect (() => {
+                controller.config.window_max = maximized; ConfigStore.save_window (controller.config);
                 alive = false;
                 exporting = false;
                 end_boot_connect ();
@@ -419,6 +421,7 @@ namespace Muziko {
             if (w <= 0) w = default_width;
             int h = get_height ();
             if (h <= 0) h = default_height;
+            if (!maximized && !fullscreened && w >= 420 && h >= 420) { controller.config.window_w = w; controller.config.window_h = h; }
             now_playing_sheet.set_layout_width (w, h);
             if (w == last_layout_width) return;
             last_layout_width = w;

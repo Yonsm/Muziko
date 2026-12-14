@@ -10,6 +10,9 @@ namespace Muziko {
         public AudioQuality audio_quality { get; set; default = AudioQuality.HIGH; }
         public PlayMode play_mode { get; set; default = PlayMode.LIST; }
         public double playback_rate { get; set; default = 1.0; }
+        public int window_w = 1080;
+        public int window_h = 760;
+        public bool window_max = false;
 
         public static int speed_index (double rate) {
             int best = 0;
@@ -66,7 +69,12 @@ namespace Muziko {
                 cfg.playback_rate = AppConfig.speed_at ((int) json_int (root, "speed_idx", 0));
             }
             var local = read_json_file (local_config_path ());
-            if (local != null) cfg.local_music_dir = json_str (local, "localMusicDir");
+            if (local != null) {
+                cfg.local_music_dir = json_str (local, "localMusicDir");
+                cfg.window_w = ((int) json_int (local, "windowW", 1080)).clamp (420, 7680);
+                cfg.window_h = ((int) json_int (local, "windowH", 760)).clamp (420, 4320);
+                cfg.window_max = json_bool (local, "windowMax", false);
+            }
             return cfg;
         }
 
@@ -95,6 +103,13 @@ namespace Muziko {
             if (cur == has_dirs) return;
             if (has_dirs) local.set_boolean_member ("hasLocalDirs", true);
             else local.remove_member ("hasLocalDirs");
+            write_local_json (local);
+        }
+
+        public static void save_window (AppConfig cfg) {
+            var local = read_json_file (local_config_path ()) ?? new Json.Object ();
+            local.set_int_member ("windowW", cfg.window_w); local.set_int_member ("windowH", cfg.window_h);
+            if (cfg.window_max) local.set_boolean_member ("windowMax", true); else local.remove_member ("windowMax");
             write_local_json (local);
         }
 
