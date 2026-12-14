@@ -177,7 +177,7 @@ void MainWindow::open_search_dialog() {
                                         ? L"电台或链接"
                                         : (active_tab_ == MainTab::Library
                                                ? L"歌曲、歌手或天书"
-                                               : (active_tab_ == MainTab::Mine ? L"筛选当前列表" : L"歌曲、歌手或链接")));
+                                               : (active_tab_ == MainTab::Mine ? L"名称、歌手或天书" : L"歌曲、歌手或链接")));
   const auto& hist = (active_tab_ == MainTab::Podcast)
                          ? user_store_.podcast_history
                          : (active_tab_ == MainTab::Radio ? user_store_.radio_history
@@ -190,7 +190,7 @@ void MainWindow::open_search_dialog() {
     }
   }
   std::string out;
-  if (!dialogs::prompt_text(hwnd_, active_tab_ == MainTab::Mine ? L"筛选当前列表" : L"搜索音乐 / 播客 / 电台", hint, search_query_, false, out, true, placeholder)) {
+  if (!dialogs::prompt_text(hwnd_, active_tab_ == MainTab::Mine ? L"筛选列表 / 导入天书" : L"搜索音乐 / 播客 / 电台", hint, search_query_, false, out, true, placeholder)) {
     return;
   }
   overlay_ = OverlayMode::None;
@@ -324,6 +324,7 @@ void MainWindow::open_search_dialog() {
     }
   } else if (active_tab_ == MainTab::Mine) {
     load_mine();
+    if (!out.empty() && list_.items().empty()) handle_scheme_url(utf8_to_wide(out), true);
   } else if (has_url) {
     search_query_.clear();
     show_toast("正在解析歌单链接…");
@@ -621,17 +622,25 @@ void MainWindow::on_command(WORD id) {
         else if (cmd == L"copy_core") copy_to_clipboard(summary_.remote_url);
         else if (cmd == L"src_sw" || cmd == L"src_ed") {
           bool changed = false;
-          dialogs::show_sources_dialog(hwnd_, cmd == L"src_ed", changed, [this](const std::string& s) { copy_to_clipboard(s); });
-          if (changed) { clear_remote_caches(); bootstrap_health(true); show_toast("音源配置已更新", false); invalidate(); }
+          dialogs::show_sources_dialog(
+              hwnd_, cmd == L"src_ed", changed,
+              [this](const std::string& s) { copy_to_clipboard(s); },
+              [this](const MuzikoClient::SourcesResult& res) {
+                clear_remote_caches();
+                if (res.has_health) {
+                  apply_loaded_summary(res.health, res.has_health_vips ? res.health_vips : vips_, res.health_focus, true);
+                } else {
+                  bootstrap_health(res.health_focus);
+                }
+                show_toast(res.health_message.empty() ? "音源配置已更新" : res.health_message, false);
+              });
         }
         else if (cmd.rfind(L"tf:", 0) == 0) {
           std::string kind = wide_to_utf8(cmd.substr(3));
           if (summary_.read_only && kind != "user") break;
           dialogs::show_transfer_dialog(
               hwnd_, kind,
-              [this](const std::string& rk, const std::vector<VIPStatus>& new_vips, bool has_vips) {
-                apply_transfer_imported(rk, new_vips, has_vips);
-              },
+              [this](const TransferImportResult& res) { apply_transfer_imported(res); },
               [this](const std::string& s) { copy_to_clipboard(s); });
         }
         else if (cmd == L"vip") on_command(kCmdVipDialog);

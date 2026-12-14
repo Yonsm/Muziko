@@ -33,6 +33,10 @@ void parse_vips(const json::Value& res, std::vector<VIPStatus>& out) {
 
 void parse_transfer_import(const json::Value& res, const std::string& fallback_kind, TransferImportResult& out) {
   out.kind = res.str("kind", fallback_kind);
+  if (auto* h = res.get("health")) {
+    out.health_message = h->str("message");
+    out.health_focus = h->str("focus");
+  }
   if (res.get("vips") != nullptr) {
     out.has_vips = true;
     parse_vips(res, out.vips);
@@ -75,15 +79,14 @@ void parse_health_summary(const json::Value& res, ServiceSummary& out) {
     out.remote_url = h->str("remoteUrl");
     out.read_only = h->boolean("readOnly", false);
     out.remote_error = h->str("remoteError");
-    if (auto srcs = h->get("sources")) {
-      if (auto arr = srcs->as_array()) {
-        for (const auto& s : *arr) {
-          std::string v = s.as_string();
-          if (!v.empty()) out.sources.push_back(std::move(v));
-        }
+    if (auto arr = h->get("sources") ? h->get("sources")->as_array() : nullptr) {
+      for (const auto& s : *arr) {
+        std::string v = s.as_string();
+        if (!v.empty()) out.sources.push_back(std::move(v));
       }
+    } else {
+      out.sources.push_back("library");
     }
-    if (out.sources.empty()) out.sources.push_back("library");
     bool feat_online = out.has_source_tab("online");
     bool feat_podcast = out.has_source_tab("podcast");
     bool feat_radio = out.has_source_tab("radio");
@@ -669,11 +672,12 @@ bool MuzikoClient::transfer_export(const std::string& kind, TransferExportResult
 }
 
 bool MuzikoClient::transfer_import(const std::string& kind, const std::string& text,
-                                   TransferImportResult& out, std::string& err) {
+                                   TransferImportResult& out, std::string& err, bool probe) {
   json::Object args;
   args["kind"] = kind;
   args["text"] = text;
   args["lang"] = default_lang_code();
+  if (probe) args["probe"] = true;
   json::Value res;
   if (!MuzikoBridge::instance().invoke("transfer_import", args, res, err)) return false;
   parse_transfer_import(res, kind, out);
@@ -766,15 +770,19 @@ bool MuzikoClient::delete_local_track(const std::string& file, std::string& err)
   return MuzikoBridge::instance().invoke("library_delete", args, res, err);
 }
 
-bool MuzikoClient::manage_sources(const std::string* off, const std::string& raw,
+bool MuzikoClient::manage_sources(const SourcesRequest& req,
                                   SourcesResult& out, std::string& err) {
   json::Object args;
   args["lang"] = default_lang_code();
-  if (off) args["off"] = *off;
-  if (!raw.empty()) args["raw"] = raw;
+  if (!req.raw.empty()) args["raw"] = req.raw;
+  if (!req.toggle.empty()) args["toggle"] = req.toggle;
+  if (!req.del.empty()) args["del"] = req.del;
+  if (!req.move.empty()) args["move"] = req.move;
+  if (req.use_default) args["default"] = true;
+  if (req.preview) args["preview"] = true;
   json::Value res;
   if (!MuzikoBridge::instance().invoke("sources", args, res, err)) return false;
-  out.rows.clear();
+  out = SourcesResult{};
   if (auto* arr = res.get("rows"); arr && arr->is_array()) {
     for (const auto& it : *arr->as_array()) {
       out.rows.push_back({it.str("id"), it.str("label"), it.boolean("on", false)});
@@ -782,7 +790,16 @@ bool MuzikoClient::manage_sources(const std::string* off, const std::string& raw
   }
   out.json = res.str("json", "{}");
   out.tianshu = res.str("tianshu");
-  out.has_health = res.get("health") != nullptr;
+  if (auto* h = res.get("health")) {
+    out.has_health = true;
+    parse_health_summary(res, out.health);
+    out.health_message = h->str("message");
+    out.health_focus = h->str("focus");
+    if (auto* v = h->get("vips"); v && v->is_array()) {
+      out.has_health_vips = true;
+      parse_vips(*h, out.health_vips);
+    }
+  }
   return true;
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/models.hpp"
+#include "core/muziko_client.hpp"
 #include "store/user_store.hpp"
 
 #include <windows.h>
@@ -55,10 +56,11 @@ QRLoginOutcome show_qr_login(HWND owner, const SourceMeta& meta,
 
 /// 系统原生数据迁移对话框（扫码 / 天书双模式，支持 user / vip / sources，多笔连续接收）。
 bool show_transfer_dialog(HWND owner, const std::string& kind,
-                          std::function<void(const std::string&, const std::vector<VIPStatus>&, bool)> on_imported,
+                          std::function<void(const TransferImportResult&)> on_imported,
                           std::function<void(const std::string&)> on_copy = nullptr);
 
 bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out,
-                         std::function<void(const std::string&)> on_copy = nullptr);
+                         std::function<void(const std::string&)> on_copy = nullptr,
+                         std::function<void(const MuzikoClient::SourcesResult&)> on_saved = nullptr);
 
 }  // namespace muziko::dialogs

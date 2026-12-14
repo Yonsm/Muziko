@@ -50,7 +50,20 @@ bool MainWindow::create(HINSTANCE hinst, int ncmdshow) {
   bool placed = false;
   if (config_.window_x != INT_MIN) {
     RECT rc{config_.window_x, config_.window_y, config_.window_x + config_.window_w, config_.window_y + config_.window_h};
-    if (MonitorFromRect(&rc, MONITOR_DEFAULTTONULL)) {
+    if (HMONITOR mon = MonitorFromRect(&rc, MONITOR_DEFAULTTONULL)) {
+      MONITORINFO mi{sizeof(mi)};
+      if (GetMonitorInfoW(mon, &mi)) {
+        const RECT& work = mi.rcWork;
+        const RECT& mon_rc = mi.rcMonitor;
+        LONG work_w = work.right - work.left;
+        LONG work_h = work.bottom - work.top;
+        LONG w = std::min<LONG>(rc.right - rc.left, work_w);
+        LONG h = std::min<LONG>(rc.bottom - rc.top, work_h);
+        rc.left = std::clamp<LONG>(rc.left, mon_rc.left, std::max<LONG>(mon_rc.left, mon_rc.left + work_w - w));
+        rc.top = std::clamp<LONG>(rc.top, mon_rc.top, std::max<LONG>(mon_rc.top, mon_rc.top + work_h - h));
+        rc.right = rc.left + w;
+        rc.bottom = rc.top + h;
+      }
       WINDOWPLACEMENT wp{sizeof(wp), 0, static_cast<UINT>(show), {}, {}, rc};
       placed = SetWindowPlacement(hwnd_, &wp) != FALSE;
     }
@@ -416,6 +429,7 @@ void MainWindow::on_create() {
 }
 
 void MainWindow::clear_remote_caches() {
+  ++req_gen_;
   boards_.clear();
   active_board_id_.clear();
   discover_tracks_.clear();
@@ -440,19 +454,103 @@ void MainWindow::clear_remote_caches() {
   chips_cached_ = false;
 }
 
-void MainWindow::bootstrap_health(bool focus_added) {
+void MainWindow::apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus> vips,
+                                      const std::string& focus, bool preserve_connection) {
+  if (preserve_connection) {
+    ++boot_gen_;
+    boot_connecting_ = false;
+    boot_bar_timer_active_ = false;
+    sum.root_dir = summary_.root_dir;
+    sum.remote_url = summary_.remote_url;
+    sum.read_only = summary_.read_only;
+  }
+  summary_ = std::move(sum);
+  if (!summary_.remote_error.empty()) {
+    std::string msg = "无法连接远程服务：" + summary_.remote_error;
+    list_.set_error(msg);
+    show_toast(msg, true);
+    invalidate();
+    return;
+  }
+  list_.set_error("");
+  vips_ = std::move(vips);
+  if (summary_.library_scanning) sync_scan_bar(true);
+  enabled_podcast_sources_ = summary_.podcast_sources;
+  enabled_radio_sources_ = summary_.radio_sources;
+  if (!active_online_source_.empty() &&
+      std::find(summary_.online_sources.begin(), summary_.online_sources.end(), active_online_source_) == summary_.online_sources.end()) {
+    active_online_source_.clear();
+  }
+  std::vector<MainTab> order;
+  for (const auto& s : summary_.sources) {
+    MainTab tab;
+    bool ok_tab = false;
+    if (s == "library") { tab = MainTab::Library; ok_tab = true; }
+    else if (s == "online" && !summary_.online_sources.empty()) { tab = MainTab::Discover; ok_tab = true; }
+    else if (s == "radio" && !enabled_radio_sources_.empty()) { tab = MainTab::Radio; ok_tab = true; }
+    else if (s == "podcast" && !enabled_podcast_sources_.empty()) { tab = MainTab::Podcast; ok_tab = true; }
+    if (ok_tab && std::find(order.begin(), order.end(), tab) == order.end()) order.push_back(tab);
+  }
+  order.push_back(MainTab::Mine);
+  if (std::find(order.begin(), order.end(), active_tab_) == order.end() && !order.empty()) {
+    active_tab_ = order.front();
+  }
+  dock_.set_tab_order(order);
+  bool changed = false;
+  if (!enabled_podcast_sources_.empty() &&
+      std::find(enabled_podcast_sources_.begin(), enabled_podcast_sources_.end(), user_store_.podcast_source) == enabled_podcast_sources_.end()) {
+    user_store_.podcast_source = enabled_podcast_sources_.front();
+    changed = true;
+  }
+  std::string radio_region_id = summary_.feed_region_id("radio");
+  if (!enabled_radio_sources_.empty() &&
+      std::find(enabled_radio_sources_.begin(), enabled_radio_sources_.end(), user_store_.radio_source) == enabled_radio_sources_.end()) {
+    user_store_.radio_source = enabled_radio_sources_.front();
+    active_radio_board_ = (!radio_region_id.empty() && user_store_.radio_source == radio_region_id) ? "hot" : "";
+    changed = true;
+  }
+  if (!focus.empty()) {
+    auto sep = focus.find(':');
+    std::string ftab = sep == std::string::npos ? focus : focus.substr(0, sep);
+    std::string fid = sep == std::string::npos ? "" : focus.substr(sep + 1);
+    if (ftab == "online" && !summary_.online_sources.empty()) {
+      if (!fid.empty() && std::find(summary_.online_sources.begin(), summary_.online_sources.end(), fid) != summary_.online_sources.end()) {
+        active_online_source_ = fid; user_store_.online_source = fid;
+      }
+      active_tab_ = MainTab::Discover; user_store_.tab = "online"; changed = true;
+    } else if (ftab == "podcast" && !enabled_podcast_sources_.empty()) {
+      if (!fid.empty() && std::find(enabled_podcast_sources_.begin(), enabled_podcast_sources_.end(), fid) != enabled_podcast_sources_.end()) {
+        user_store_.podcast_source = fid;
+      }
+      active_tab_ = MainTab::Podcast; user_store_.tab = "podcast"; changed = true;
+    } else if (ftab == "radio" && !enabled_radio_sources_.empty()) {
+      if (!fid.empty() && std::find(enabled_radio_sources_.begin(), enabled_radio_sources_.end(), fid) != enabled_radio_sources_.end()) {
+        user_store_.radio_source = fid;
+        active_radio_board_ = (!radio_region_id.empty() && fid == radio_region_id) ? "hot" : "";
+      }
+      active_tab_ = MainTab::Radio; user_store_.tab = "radio"; changed = true;
+    } else if (ftab == "library" && std::find(order.begin(), order.end(), MainTab::Library) != order.end()) {
+      active_tab_ = MainTab::Library; user_store_.tab = "library"; changed = true;
+    }
+  }
+  if (changed) user_store_.save();
+  reload_current_tab();
+  invalidate();
+}
+
+void MainWindow::bootstrap_health(const std::string& focus) {
   uint32_t gen = ++boot_gen_;
   boot_connecting_ = true;
   boot_bar_timer_active_ = false;
   boot_started_ms_ = GetTickCount64();
-  run_bg_task([this, gen, focus_added]() -> std::function<void()> {
+  run_bg_task([this, gen, focus]() -> std::function<void()> {
     MuzikoClient cli;
     ServiceSummary sum;
     std::vector<VIPStatus> vips;
     std::string err, verr;
     bool ok = cli.fetch_health(sum, err);
     if (ok && sum.remote_error.empty()) cli.fetch_vips(vips, verr);
-    return [this, gen, focus_added, ok, err, sum = std::move(sum), vips = std::move(vips)]() mutable {
+    return [this, gen, focus, ok, err, sum = std::move(sum), vips = std::move(vips)]() mutable {
       if (gen != boot_gen_) return;
       boot_connecting_ = false;
       boot_bar_timer_active_ = false;
@@ -463,71 +561,7 @@ void MainWindow::bootstrap_health(bool focus_added) {
         invalidate();
         return;
       }
-      ServiceSummary prev_sum = focus_added ? summary_ : ServiceSummary{};
-      summary_ = std::move(sum);
-      if (!summary_.remote_error.empty()) {
-        std::string msg = "无法连接远程服务：" + summary_.remote_error;
-        list_.set_error(msg);
-        show_toast(msg, true);
-        invalidate();
-        return;
-      }
-      list_.set_error("");
-      vips_ = std::move(vips);
-      if (summary_.library_scanning) sync_scan_bar(true);
-      enabled_podcast_sources_ = summary_.podcast_sources;
-      enabled_radio_sources_ = summary_.radio_sources;
-      if (!active_online_source_.empty() &&
-          std::find(summary_.online_sources.begin(), summary_.online_sources.end(), active_online_source_) == summary_.online_sources.end()) {
-        active_online_source_.clear();
-      }
-      std::vector<MainTab> order;
-      order.push_back(MainTab::Library);
-      for (const auto& s : summary_.sources) {
-        MainTab tab;
-        bool ok_tab = false;
-        if (s == "online" && !summary_.online_sources.empty()) { tab = MainTab::Discover; ok_tab = true; }
-        else if (s == "radio" && !enabled_radio_sources_.empty()) { tab = MainTab::Radio; ok_tab = true; }
-        else if (s == "podcast" && !enabled_podcast_sources_.empty()) { tab = MainTab::Podcast; ok_tab = true; }
-        if (ok_tab && std::find(order.begin(), order.end(), tab) == order.end()) order.push_back(tab);
-      }
-      order.push_back(MainTab::Mine);
-      if (std::find(order.begin(), order.end(), active_tab_) == order.end() && !order.empty()) {
-        active_tab_ = order.front();
-      }
-      dock_.set_tab_order(std::move(order));
-      bool changed = false;
-      if (!enabled_podcast_sources_.empty() &&
-          std::find(enabled_podcast_sources_.begin(), enabled_podcast_sources_.end(), user_store_.podcast_source) == enabled_podcast_sources_.end()) {
-        user_store_.podcast_source = enabled_podcast_sources_.front();
-        changed = true;
-      }
-      std::string radio_region_id = summary_.feed_region_id("radio");
-      if (!enabled_radio_sources_.empty() &&
-          std::find(enabled_radio_sources_.begin(), enabled_radio_sources_.end(), user_store_.radio_source) == enabled_radio_sources_.end()) {
-        user_store_.radio_source = enabled_radio_sources_.front();
-        active_radio_board_ = (!radio_region_id.empty() && user_store_.radio_source == radio_region_id) ? "hot" : "";
-        changed = true;
-      }
-      if (focus_added) {
-        auto first_new = [](const std::vector<std::string>& cur, const std::vector<std::string>& old) -> std::string {
-          for (const auto& id : cur) if (std::find(old.begin(), old.end(), id) == old.end()) return id;
-          return "";
-        };
-        for (const auto& s : summary_.sources) {
-          std::string id = (s == "online") ? first_new(summary_.online_sources, prev_sum.online_sources)
-                         : (s == "podcast") ? first_new(enabled_podcast_sources_, prev_sum.podcast_sources)
-                         : (s == "radio") ? first_new(enabled_radio_sources_, prev_sum.radio_sources) : "";
-          if (id.empty()) continue;
-          if (s == "online") { active_online_source_ = id; user_store_.online_source = id; active_tab_ = MainTab::Discover; }
-          else if (s == "podcast") { user_store_.podcast_source = id; active_tab_ = MainTab::Podcast; }
-          else { user_store_.radio_source = id; active_radio_board_ = (!radio_region_id.empty() && id == radio_region_id) ? "hot" : ""; active_tab_ = MainTab::Radio; }
-          changed = true; break;
-        }
-      }
-      if (changed) user_store_.save();
-      reload_current_tab();
-      invalidate();
+      apply_loaded_summary(std::move(sum), std::move(vips), focus, false);
     };
   });
 }
@@ -732,13 +766,13 @@ void MainWindow::reload_after_store_reset() {
   else invalidate();
 }
 
-void MainWindow::apply_transfer_imported(const std::string& rk, const std::vector<VIPStatus>& new_vips, bool has_vips) {
-  if (rk == "user") {
+void MainWindow::apply_transfer_imported(const TransferImportResult& res) {
+  if (res.kind == "user") {
     user_store_.reload_from_core();
     reload_after_store_reset();
     show_toast("已导入用户数据", false);
-  } else if (rk == "vip") {
-    if (has_vips) vips_ = new_vips;
+  } else if (res.kind == "vip") {
+    if (res.has_vips) vips_ = res.vips;
     else bootstrap_health();
     cloud_playlists_.clear();
     if (active_tab_ == MainTab::Discover) load_discover();
@@ -746,22 +780,24 @@ void MainWindow::apply_transfer_imported(const std::string& rk, const std::vecto
     if (active_tab_ == MainTab::Mine) load_mine();
     invalidate(true);
     show_toast("已导入平台账号", false);
-  } else if (rk == "sources") {
+  } else if (res.kind == "sources") {
     clear_remote_caches();
-    bootstrap_health(true);
-    show_toast("已导入动态音源", false);
+    bootstrap_health(res.health_focus);
+    show_toast(res.health_message.empty() ? "已导入动态音源" : res.health_message, false);
     invalidate();
   }
 }
 
-void MainWindow::handle_scheme_url(const std::wstring& uri) {
+void MainWindow::handle_scheme_url(const std::wstring& uri, bool probe) {
   std::string raw = wide_to_utf8(uri);
-  run_bg_task([this, raw]() -> std::function<void()> {
+  run_bg_task([this, raw, probe]() -> std::function<void()> {
     MuzikoClient cli; TransferImportResult res; std::string err;
-    bool ok = cli.transfer_import("", raw, res, err);
-    return [this, res = std::move(res), err = std::move(err), ok]() {
+    bool ok = cli.transfer_import("", raw, res, err, probe);
+    return [this, res = std::move(res), err = std::move(err), ok, probe]() {
       if (!ok) { show_toast(err.empty() ? "导入失败" : err, true); return; }
-      apply_transfer_imported(res.kind, res.vips, res.has_vips);
+      if (res.kind.empty()) return;
+      if (probe) { search_query_.clear(); if (active_tab_ == MainTab::Mine) load_mine(); }
+      apply_transfer_imported(res);
     };
   });
 }

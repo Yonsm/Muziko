@@ -103,7 +103,12 @@ void MainWindow::restore_or_reload_current_tab() {
   list_.set_error("");
   list_.set_empty_state(L"暂无曲目", L"");
   switch (active_tab_) {
-    case MainTab::Discover: set_list_items(discover_tracks_); break;
+    case MainTab::Discover: {
+      bool has_board = std::any_of(boards_.begin(), boards_.end(), [this](const BoardInfo& b) { return active_online_source_.empty() || b.source == active_online_source_; });
+      if (search_query_.empty()) list_.set_empty_state(has_board ? L"选择榜单或输入歌名搜索" : L"输入歌名或歌手搜索", L"");
+      set_list_items(discover_tracks_);
+      break;
+    }
     case MainTab::Library:
       if (!summary_.is_remote() && search_query_.empty() && local_dir_filter_.empty())
         list_.set_empty_state(L"暂无本地音频", L"选择目录");
@@ -180,6 +185,7 @@ void MainWindow::load_discover() {
         if (gen != req_gen_) return;
         set_tab_loading(MainTab::Discover, false);
         list_.set_error((!err.empty() && tracks.empty()) ? err : "");
+        list_.set_empty_state(is_search ? L"未找到匹配结果" : L"未找到匹配的歌单", L"");
         if (!err.empty() && !tracks.empty()) {
           show_toast(err, true);
         } else if (!tracks.empty() && !incomplete.empty()) {
@@ -206,12 +212,15 @@ void MainWindow::load_discover() {
         if (b.source == src) { bid = b.id; break; }
       }
     }
-    if (bid.empty()) {
+    if (bid.empty() && src.empty()) {
       bid = !boot.first_board_id.empty() ? boot.first_board_id : (boot.boards.empty() ? "" : boot.boards[0].id);
     }
-    if (boot.first_board_id == bid && boot.tracks.empty() && !boot.first_error.empty()) {
+    if (bid.empty()) {
+      boot.tracks.clear();
+      boot.has_more = false;
+    } else if (boot.first_board_id == bid && boot.tracks.empty() && !boot.first_error.empty()) {
       if (err.empty()) err = boot.first_error;
-    } else if ((boot.first_board_id != bid || boot.tracks.empty()) && !bid.empty()) {
+    } else if (boot.first_board_id != bid || boot.tracks.empty()) {
       cli.fetch_board_tracks(bid, 30, 0, boot.tracks, boot.has_more, err);
     }
     return [this, gen, bds = std::move(boot.boards), bid, has_more = boot.has_more,
@@ -223,6 +232,7 @@ void MainWindow::load_discover() {
       board_offset_ = static_cast<int>(tracks.size());
       board_has_more_ = has_more && board_offset_ < 500;
       list_.set_error((!err.empty() && tracks.empty()) ? err : "");
+      list_.set_empty_state(bid.empty() ? L"输入歌名或歌手搜索" : L"选择榜单或输入歌名搜索", L"");
       if (!err.empty() && !tracks.empty()) show_toast(err, true);
       discover_tracks_ = std::move(tracks);
       tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
@@ -307,7 +317,7 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
       list_.set_error("");
       if (page.has_transfer) {
         search_query_.clear();
-        apply_transfer_imported(page.transfer.kind, page.transfer.vips, page.transfer.has_vips);
+        apply_transfer_imported(page.transfer);
         if (page.transfer.kind != "sources") load_library();
         return;
       }

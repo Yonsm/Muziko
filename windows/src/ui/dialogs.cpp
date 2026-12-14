@@ -871,7 +871,7 @@ struct TransferDialogState {
   HBITMAP qr_bmp = nullptr;
   int qr_w = 0, qr_h = 0;
   RECT qr_rect{};
-  std::function<void(const std::string&, const std::vector<VIPStatus>&, bool)> on_imported;
+  std::function<void(const TransferImportResult&)> on_imported;
   std::function<void(const std::string&)> on_copy;
   std::atomic<bool> alive{true}, polling{false};
   std::atomic<int> gen{0};
@@ -1028,7 +1028,8 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       TransferPollResult pr;
       { std::lock_guard<std::mutex> lk(st->mu); pr = std::move(st->pending_poll); }
       if (pr.received) {
-        if (st->on_imported) st->on_imported(pr.kind.empty() ? st->kind : pr.kind, pr.vips, pr.has_vips);
+        if (pr.kind.empty()) pr.kind = st->kind;
+        if (st->on_imported) st->on_imported(pr);
         SetWindowTextW(st->hwnd_qr_status, L"已接收数据，可继续传输或关闭窗口");
       } else if (pr.status == "expired") {
         stop_transfer_session(hwnd, st);
@@ -1060,7 +1061,8 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       if (lp) {
         TransferImportResult ir;
         { std::lock_guard<std::mutex> lk(st->mu); ir = std::move(st->pending_import); }
-        if (st->on_imported) st->on_imported(ir.kind.empty() ? st->kind : ir.kind, ir.vips, ir.has_vips);
+        if (ir.kind.empty()) ir.kind = st->kind;
+        if (st->on_imported) st->on_imported(ir);
         st->done = true; DestroyWindow(hwnd);
       } else {
         std::string err;
@@ -1182,7 +1184,7 @@ QRLoginOutcome show_qr_login(HWND owner, const SourceMeta& meta, std::vector<VIP
 }
 
 bool show_transfer_dialog(HWND owner, const std::string& kind,
-                          std::function<void(const std::string&, const std::vector<VIPStatus>&, bool)> on_imported,
+                          std::function<void(const TransferImportResult&)> on_imported,
                           std::function<void(const std::string&)> on_copy) {
   static bool reg = false;
   HINSTANCE hinst = GetModuleHandleW(nullptr);
@@ -1216,142 +1218,375 @@ bool show_transfer_dialog(HWND owner, const std::string& kind,
   return true;
 }
 
-bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out,
-                         std::function<void(const std::string&)> on_copy) {
-  changed_out = false;
-  constexpr WORD kIdCopy = 1001, kIdSwitch = 1002;
-  struct State {
-    MuzikoClient::SourcesResult res;
-    std::vector<int> vis_idx;
-    HWND lv = nullptr, ed = nullptr, btn_sw = nullptr;
-    bool edit_mode = false, syncing = false, done = false, changed = false;
-    std::function<void(const std::string&)> on_copy;
-    void sync_view() {
-      ShowWindow(lv, edit_mode ? SW_HIDE : SW_SHOW);
-      ShowWindow(ed, edit_mode ? SW_SHOW : SW_HIDE);
-      SetWindowTextW(btn_sw, edit_mode ? L"开关" : L"编辑");
-      if (edit_mode) return;
-      syncing = true;
-      int top = ListView_GetTopIndex(lv);
-      int sel = ListView_GetNextItem(lv, -1, LVNI_FOCUSED);
-      std::string sel_id = (sel >= 0 && sel < static_cast<int>(vis_idx.size())) ? res.rows[static_cast<size_t>(vis_idx[static_cast<size_t>(sel)])].id : "";
-      SendMessageW(lv, WM_SETREDRAW, FALSE, 0);
-      ListView_DeleteAllItems(lv);
-      vis_idx.clear();
-      std::vector<std::string> offs;
-      for (const auto& r : res.rows) if (!r.on) offs.push_back(r.id + ".");
-      int next_sel = -1;
-      for (int i = 0; i < static_cast<int>(res.rows.size()); ++i) {
-        const auto& r = res.rows[static_cast<size_t>(i)];
-        bool hidden = false;
-        for (const auto& pfx : offs) if (r.id.rfind(pfx, 0) == 0) { hidden = true; break; }
-        if (hidden) continue;
-        int row_pos = static_cast<int>(vis_idx.size());
-        vis_idx.push_back(i);
-        std::wstring lbl = utf8_to_wide(r.label);
-        LVITEMW it{}; it.mask = LVIF_TEXT; it.iItem = row_pos; it.pszText = lbl.data();
-        ListView_InsertItem(lv, &it);
-        ListView_SetCheckState(lv, row_pos, r.on ? TRUE : FALSE);
-        if (!sel_id.empty() && r.id == sel_id) next_sel = row_pos;
-      }
-      if (next_sel >= 0) ListView_SetItemState(lv, next_sel, LVIS_FOCUSED | LVIS_SELECTED, LVIS_FOCUSED | LVIS_SELECTED);
-      SendMessageW(lv, WM_SETREDRAW, TRUE, 0);
-      if (top > 0 && !vis_idx.empty()) ListView_EnsureVisible(lv, (std::min)(top, static_cast<int>(vis_idx.size()) - 1), FALSE);
-      InvalidateRect(lv, nullptr, TRUE);
-      syncing = false;
-    }
-  } st;
-  st.edit_mode = initial_edit;
-  st.on_copy = std::move(on_copy);
-  std::string err;
-  if (!MuzikoClient{}.manage_sources(nullptr, "", st.res, err)) {
-    if (!err.empty()) MessageBoxW(owner, utf8_to_wide(err).c_str(), L"动态音源", MB_OK | MB_ICONERROR);
-    return false;
+namespace {
+
+constexpr UINT kMsgSrcOpDone = WM_APP + 69;
+constexpr WORD kIdSrcCopy = 1001, kIdSrcSwitch = 1002, kIdSrcReset = 1003;
+constexpr WORD kIdSrcUp = 1004, kIdSrcDown = 1005, kIdSrcDel = 1006;
+
+struct SourcesDialogState {
+  MuzikoClient::SourcesResult res;
+  MuzikoClient::SourcesResult pending_res;
+  std::string pending_err, pending_keep_id;
+  bool pending_exit_edit = false, pending_is_save = false, pending_is_init = false;
+  HWND lv = nullptr, ed = nullptr;
+  HWND btn_cp = nullptr, btn_reset = nullptr, btn_sw = nullptr;
+  HWND btn_up = nullptr, btn_dn = nullptr, btn_del = nullptr, btn_save = nullptr;
+  HFONT font = nullptr, bold_font = nullptr;
+  bool edit_mode = false, syncing = false, busy = false, saving = false, loaded = false, done = false, changed = false;
+  std::function<void(const std::string&)> on_copy;
+  std::function<void(const MuzikoClient::SourcesResult&)> on_saved;
+  std::atomic<bool> alive{true};
+  std::mutex mu;
+
+  static std::string group_of(const std::string& id) {
+    if (id.find('.') != std::string::npos) return {};
+    auto pos = id.find(':');
+    return pos == std::string::npos ? "_tab" : id.substr(0, pos);
   }
+
+  int selected_row() const {
+    int sel = ListView_GetNextItem(lv, -1, LVNI_SELECTED);
+    if (sel < 0) sel = ListView_GetNextItem(lv, -1, LVNI_FOCUSED);
+    return (sel >= 0 && sel < static_cast<int>(res.rows.size())) ? sel : -1;
+  }
+
+  void sync_buttons() {
+    bool show = !edit_mode;
+    ShowWindow(btn_up, show ? SW_SHOW : SW_HIDE);
+    ShowWindow(btn_dn, show ? SW_SHOW : SW_HIDE);
+    ShowWindow(btn_del, show ? SW_SHOW : SW_HIDE);
+    if (!show) return;
+    int sel = (!busy && loaded) ? selected_row() : -1;
+    bool can_up = false, can_dn = false, can_del = (sel >= 0);
+    if (sel >= 0) {
+      std::string g = group_of(res.rows[static_cast<size_t>(sel)].id);
+      if (!g.empty()) {
+        for (int i = sel - 1; i >= 0; --i) {
+          if (group_of(res.rows[static_cast<size_t>(i)].id) == g) { can_up = true; break; }
+        }
+        for (int i = sel + 1; i < static_cast<int>(res.rows.size()); ++i) {
+          if (group_of(res.rows[static_cast<size_t>(i)].id) == g) { can_dn = true; break; }
+        }
+      }
+    }
+    EnableWindow(btn_up, can_up ? TRUE : FALSE);
+    EnableWindow(btn_dn, can_dn ? TRUE : FALSE);
+    EnableWindow(btn_del, can_del ? TRUE : FALSE);
+  }
+
+  void set_busy(bool on) {
+    busy = on;
+    BOOL ready = (!on && loaded) ? TRUE : FALSE;
+    if (btn_cp) EnableWindow(btn_cp, ready);
+    if (btn_reset) EnableWindow(btn_reset, ready);
+    if (btn_sw) EnableWindow(btn_sw, ready);
+    if (btn_save) EnableWindow(btn_save, ready);
+    if (lv) EnableWindow(lv, !on ? TRUE : FALSE);
+    if (ed) SendMessageW(ed, EM_SETREADONLY, on ? TRUE : FALSE, 0);
+    sync_buttons();
+  }
+
+  std::string read_editor_text() const {
+    int len = GetWindowTextLengthW(ed);
+    std::wstring wraw(static_cast<size_t>(len), L'\0');
+    if (len > 0) GetWindowTextW(ed, wraw.data(), len + 1);
+    return wide_to_utf8(wraw);
+  }
+
+  static std::string raw_or_empty_obj(std::string raw) {
+    return raw.find_first_not_of(" \t\r\n") == std::string::npos ? "{}" : std::move(raw);
+  }
+
+  void sync_view(const std::string& keep_id = "") {
+    ShowWindow(lv, edit_mode ? SW_HIDE : SW_SHOW);
+    ShowWindow(ed, edit_mode ? SW_SHOW : SW_HIDE);
+    SetWindowTextW(btn_sw, edit_mode ? L"开关" : L"编辑");
+    if (edit_mode) { sync_buttons(); return; }
+    syncing = true;
+    int top = ListView_GetTopIndex(lv);
+    int sel = selected_row();
+    std::string sel_id = !keep_id.empty() ? keep_id : (sel >= 0 ? res.rows[static_cast<size_t>(sel)].id : "");
+    SendMessageW(lv, WM_SETREDRAW, FALSE, 0);
+    ListView_DeleteAllItems(lv);
+    int next_sel = -1;
+    for (int i = 0; i < static_cast<int>(res.rows.size()); ++i) {
+      const auto& r = res.rows[static_cast<size_t>(i)];
+      std::wstring lbl = utf8_to_wide(r.label);
+      LVITEMW it{}; it.mask = LVIF_TEXT; it.iItem = i; it.pszText = lbl.data();
+      ListView_InsertItem(lv, &it);
+      ListView_SetCheckState(lv, i, r.on ? TRUE : FALSE);
+      if (!sel_id.empty() && r.id == sel_id) next_sel = i;
+    }
+    if (next_sel >= 0) ListView_SetItemState(lv, next_sel, LVIS_FOCUSED | LVIS_SELECTED, LVIS_FOCUSED | LVIS_SELECTED);
+    SendMessageW(lv, WM_SETREDRAW, TRUE, 0);
+    if (top > 0 && !res.rows.empty()) ListView_EnsureVisible(lv, (std::min)(top, static_cast<int>(res.rows.size()) - 1), FALSE);
+    InvalidateRect(lv, nullptr, TRUE);
+    syncing = false;
+    sync_buttons();
+  }
+};
+
+void start_sources_op(HWND hwnd, const std::shared_ptr<SourcesDialogState>& st,
+                      MuzikoClient::SourcesRequest req, const std::string& keep_id = "",
+                      bool exit_edit = false, bool is_save = false, bool is_init = false) {
+  if (st->busy) return;
+  st->saving = is_save;
+  st->set_busy(true);
+  std::thread([hwnd, st, req = std::move(req), keep_id, exit_edit, is_save, is_init]() {
+    MuzikoClient::SourcesResult next;
+    std::string e;
+    bool ok = MuzikoClient{}.manage_sources(req, next, e);
+    if (!st->alive.load()) return;
+    {
+      std::lock_guard<std::mutex> lk(st->mu);
+      st->pending_res = std::move(next);
+      st->pending_err = std::move(e);
+      st->pending_keep_id = keep_id;
+      st->pending_exit_edit = exit_edit;
+      st->pending_is_save = is_save;
+      st->pending_is_init = is_init;
+    }
+    if (st->alive.load()) PostMessageW(hwnd, kMsgSrcOpDone, ok ? 1 : 0, 0);
+  }).detach();
+}
+
+LRESULT CALLBACK sources_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  auto* holder = reinterpret_cast<std::shared_ptr<SourcesDialogState>*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  auto st = holder ? *holder : nullptr;
+  if (msg == WM_NCCREATE) {
+    SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
+    return TRUE;
+  }
+  if (!st) return DefWindowProcW(hwnd, msg, wp, lp);
+  if (msg == kMsgSrcOpDone) {
+    MuzikoClient::SourcesResult next;
+    std::string err, keep_id;
+    bool exit_edit = false, is_save = false, is_init = false;
+    {
+      std::lock_guard<std::mutex> lk(st->mu);
+      next = std::move(st->pending_res);
+      err = std::move(st->pending_err);
+      keep_id = std::move(st->pending_keep_id);
+      exit_edit = st->pending_exit_edit;
+      is_save = st->pending_is_save;
+      is_init = st->pending_is_init;
+    }
+    st->saving = false;
+    if (!wp) {
+      st->set_busy(false);
+      MessageBoxW(hwnd, utf8_to_wide(err.empty() ? (is_init ? "加载失败" : "操作失败") : err).c_str(), L"动态音源", MB_OK | MB_ICONERROR);
+      if (is_init) {
+        st->done = true;
+        DestroyWindow(hwnd);
+      } else if (!st->edit_mode) {
+        st->sync_view(keep_id);
+      }
+      return 0;
+    }
+    st->loaded = true;
+    st->res = std::move(next);
+    if (is_save) {
+      st->changed = true;
+      if (st->on_saved) st->on_saved(st->res);
+      st->done = true;
+      DestroyWindow(hwnd);
+      return 0;
+    }
+    if (exit_edit) st->edit_mode = false;
+    SetWindowTextW(st->ed, utf8_to_wide(st->res.json).c_str());
+    st->set_busy(false);
+    st->sync_view(keep_id);
+    return 0;
+  }
+  if (msg == WM_NOTIFY) {
+    auto* hdr = reinterpret_cast<NMHDR*>(lp);
+    if (hdr->hwndFrom == st->lv && hdr->code == NM_CUSTOMDRAW) {
+      auto* cd = reinterpret_cast<NMLVCUSTOMDRAW*>(lp);
+      if (cd->nmcd.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
+      if (cd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
+        size_t idx = static_cast<size_t>(cd->nmcd.dwItemSpec);
+        if (idx < st->res.rows.size()) {
+          const auto& id = st->res.rows[idx].id;
+          if (id.find('.') != std::string::npos) {
+            cd->clrText = GetSysColor(COLOR_GRAYTEXT);
+          } else if (id.find(':') == std::string::npos && st->bold_font) {
+            SelectObject(cd->nmcd.hdc, st->bold_font);
+            return CDRF_NEWFONT;
+          }
+        }
+        return CDRF_DODEFAULT;
+      }
+    }
+    if (!st->syncing && !st->busy && st->loaded && hdr->hwndFrom == st->lv && hdr->code == LVN_ITEMCHANGED) {
+      auto* nlv = reinterpret_cast<NMLISTVIEW*>(lp);
+      UINT prev_chk = (nlv->uOldState & LVIS_STATEIMAGEMASK) >> 12;
+      UINT cur_chk = (nlv->uNewState & LVIS_STATEIMAGEMASK) >> 12;
+      if (prev_chk != 0 && cur_chk != 0 && prev_chk != cur_chk && nlv->iItem >= 0 && nlv->iItem < static_cast<int>(st->res.rows.size())) {
+        std::string tid = st->res.rows[static_cast<size_t>(nlv->iItem)].id;
+        MuzikoClient::SourcesRequest req;
+        req.raw = st->res.json.empty() ? "{}" : st->res.json;
+        req.toggle = tid;
+        req.preview = true;
+        start_sources_op(hwnd, st, std::move(req), tid);
+      } else if ((nlv->uChanged & LVIF_STATE) && ((nlv->uOldState ^ nlv->uNewState) & (LVIS_SELECTED | LVIS_FOCUSED))) {
+        st->sync_buttons();
+      }
+    } else if (!st->syncing && !st->busy && st->loaded && hdr->hwndFrom == st->lv && hdr->code == NM_DBLCLK) {
+      auto* act = reinterpret_cast<NMITEMACTIVATE*>(lp);
+      LVHITTESTINFO ht{}; ht.pt = act->ptAction;
+      int idx = ListView_HitTest(st->lv, &ht);
+      if (idx >= 0 && !(ht.flags & LVHT_ONITEMSTATEICON)) ListView_SetCheckState(st->lv, idx, !ListView_GetCheckState(st->lv, idx));
+    }
+  }
+  if (msg == WM_COMMAND) {
+    WORD id = LOWORD(wp);
+    if (id == IDCANCEL) { if (st->saving) return 0; st->done = true; DestroyWindow(hwnd); return 0; }
+    if (st->busy || !st->loaded) return 0;
+    if (id == kIdSrcCopy) {
+      if (st->on_copy) st->on_copy(st->res.tianshu.empty() ? "{}" : st->res.tianshu);
+      return 0;
+    }
+    if (id == kIdSrcReset) {
+      MuzikoClient::SourcesRequest req;
+      req.use_default = true;
+      req.preview = true;
+      start_sources_op(hwnd, st, std::move(req));
+      return 0;
+    }
+    if (id == kIdSrcUp || id == kIdSrcDown || id == kIdSrcDel) {
+      int sel = st->selected_row();
+      if (sel < 0 || st->edit_mode) return 0;
+      std::string tid = st->res.rows[static_cast<size_t>(sel)].id;
+      MuzikoClient::SourcesRequest req;
+      req.raw = st->res.json.empty() ? "{}" : st->res.json;
+      req.preview = true;
+      if (id == kIdSrcDel) req.del = tid;
+      else req.move = tid + (id == kIdSrcUp ? ":up" : ":down");
+      start_sources_op(hwnd, st, std::move(req), id == kIdSrcDel ? "" : tid);
+      return 0;
+    }
+    if (id == kIdSrcSwitch) {
+      if (!st->edit_mode) {
+        st->edit_mode = true;
+        SetWindowTextW(st->ed, utf8_to_wide(st->res.json).c_str());
+        st->sync_view();
+      } else {
+        std::string raw = st->read_editor_text();
+        if (raw == st->res.json) {
+          st->edit_mode = false;
+          st->sync_view();
+        } else {
+          MuzikoClient::SourcesRequest req;
+          req.raw = SourcesDialogState::raw_or_empty_obj(std::move(raw));
+          req.preview = true;
+          start_sources_op(hwnd, st, std::move(req), "", true);
+        }
+      }
+      return 0;
+    }
+    if (id == IDOK) {
+      MuzikoClient::SourcesRequest req;
+      req.raw = st->edit_mode ? SourcesDialogState::raw_or_empty_obj(st->read_editor_text()) : (st->res.json.empty() ? "{}" : st->res.json);
+      start_sources_op(hwnd, st, std::move(req), "", false, true);
+      return 0;
+    }
+  }
+  if (msg == WM_CLOSE) { if (st->saving) return 0; st->done = true; DestroyWindow(hwnd); return 0; }
+  if (msg == WM_DESTROY) {
+    st->alive.store(false);
+    if (st->font) { DeleteObject(st->font); st->font = nullptr; }
+    if (st->bold_font) { DeleteObject(st->bold_font); st->bold_font = nullptr; }
+    return 0;
+  }
+  return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+}  // namespace
+
+bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out,
+                         std::function<void(const std::string&)> on_copy,
+                         std::function<void(const MuzikoClient::SourcesResult&)> on_saved) {
+  changed_out = false;
+  auto st = std::make_shared<SourcesDialogState>();
+  st->edit_mode = initial_edit;
+  st->on_copy = std::move(on_copy);
+  st->on_saved = std::move(on_saved);
   static bool reg = false;
   HINSTANCE hinst = GetModuleHandleW(nullptr);
   if (!reg) {
     WNDCLASSEXW wc{sizeof(wc)};
     wc.hInstance = hinst; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1); wc.lpszClassName = L"MuzikoSourcesDlg";
-    wc.lpfnWndProc = [](HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) -> LRESULT {
-      auto* s = reinterpret_cast<State*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-      if (msg == WM_NCCREATE) { SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams)); return TRUE; }
-      if (!s) return DefWindowProcW(hwnd, msg, wp, lp);
-      if (msg == WM_NOTIFY && !s->syncing) {
-        auto* hdr = reinterpret_cast<NMHDR*>(lp);
-        if (hdr->hwndFrom == s->lv && hdr->code == LVN_ITEMCHANGED) {
-          auto* nlv = reinterpret_cast<NMLISTVIEW*>(lp);
-          UINT prev_chk = (nlv->uOldState & LVIS_STATEIMAGEMASK) >> 12;
-          UINT cur_chk = (nlv->uNewState & LVIS_STATEIMAGEMASK) >> 12;
-          if (prev_chk != 0 && cur_chk != 0 && prev_chk != cur_chk && nlv->iItem >= 0 && nlv->iItem < static_cast<int>(s->vis_idx.size())) {
-            s->res.rows[static_cast<size_t>(s->vis_idx[static_cast<size_t>(nlv->iItem)])].on = (cur_chk == 2);
-            s->sync_view();
-          }
-        }
-      }
-      if (msg == WM_COMMAND) {
-        WORD id = LOWORD(wp);
-        if (id == kIdCopy) {
-          if (s->on_copy) s->on_copy(s->res.tianshu.empty() ? "{}" : s->res.tianshu);
-          return 0;
-        }
-        if (id == kIdSwitch) {
-          s->edit_mode = !s->edit_mode;
-          s->sync_view();
-          return 0;
-        }
-        if (id == IDOK) {
-          std::string e;
-          bool ok = false;
-          if (s->edit_mode) {
-            int len = GetWindowTextLengthW(s->ed);
-            std::wstring wraw(static_cast<size_t>(len), L'\0');
-            if (len > 0) GetWindowTextW(s->ed, wraw.data(), len + 1);
-            std::string raw = wide_to_utf8(wraw);
-            size_t b = raw.find_first_not_of(" \t\r\n");
-            raw = (b == std::string::npos) ? "{}" : raw.substr(b, raw.find_last_not_of(" \t\r\n") - b + 1);
-            ok = MuzikoClient{}.manage_sources(nullptr, raw, s->res, e);
-          } else {
-            std::string off;
-            for (const auto& r : s->res.rows) if (!r.on) { if (!off.empty()) off += ','; off += r.id; }
-            ok = MuzikoClient{}.manage_sources(&off, "", s->res, e);
-          }
-          if (ok) { s->changed = true; s->done = true; DestroyWindow(hwnd); }
-          else MessageBoxW(hwnd, utf8_to_wide(e.empty() ? "保存失败" : e).c_str(), L"动态音源", MB_OK | MB_ICONERROR);
-          return 0;
-        }
-        if (id == IDCANCEL) { s->done = true; DestroyWindow(hwnd); return 0; }
-      }
-      if (msg == WM_CLOSE) { s->done = true; DestroyWindow(hwnd); return 0; }
-      return DefWindowProcW(hwnd, msg, wp, lp);
-    };
+    wc.lpfnWndProc = sources_dialog_proc;
     RegisterClassExW(&wc); reg = true;
   }
   UINT dpi = owner ? GetDpiForWindow(owner) : 96;
-  int w = scale_px(560, dpi), h = scale_px(560, dpi), pad = scale_px(12, dpi), bh = scale_px(30, dpi), bw = scale_px(76, dpi), cw = scale_px(88, dpi);
+  int w = scale_px(560, dpi), h = scale_px(560, dpi), pad = scale_px(12, dpi), bh = scale_px(30, dpi), bw = scale_px(72, dpi), iw = scale_px(32, dpi), gap = scale_px(6, dpi);
+  NONCLIENTMETRICSW ncm{sizeof(ncm)};
+  SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0);
+  ncm.lfMessageFont.lfHeight = -scale_px(13, dpi);
+  st->font = CreateFontIndirectW(&ncm.lfMessageFont);
+  LOGFONTW bold_lf = ncm.lfMessageFont;
+  bold_lf.lfWeight = FW_SEMIBOLD;
+  st->bold_font = CreateFontIndirectW(&bold_lf);
   POINT p = center_dialog_pos(owner, w, h);
   if (owner) EnableWindow(owner, FALSE);
   HWND dlg = CreateWindowExW(WS_EX_DLGMODALFRAME, L"MuzikoSourcesDlg", L"动态音源", WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, p.x, p.y, w, h, owner, nullptr, hinst, &st);
+  if (!dlg) {
+    if (st->font) { DeleteObject(st->font); st->font = nullptr; }
+    if (st->bold_font) { DeleteObject(st->bold_font); st->bold_font = nullptr; }
+    if (owner) EnableWindow(owner, TRUE);
+    return false;
+  }
   RECT rc{}; GetClientRect(dlg, &rc);
   int body_w = rc.right - pad * 2, body_h = rc.bottom - pad * 3 - bh;
-  st.lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL, pad, pad, body_w, body_h, dlg, nullptr, hinst, nullptr);
-  ListView_SetExtendedListViewStyle(st.lv, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT);
+  st->lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS, pad, pad, body_w, body_h, dlg, nullptr, hinst, nullptr);
+  ListView_SetExtendedListViewStyle(st->lv, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT);
   LVCOLUMNW col{}; col.mask = LVCF_WIDTH; col.cx = body_w - scale_px(24, dpi);
-  ListView_InsertColumn(st.lv, 0, &col);
-  st.ed = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", utf8_to_wide(st.res.json).c_str(), WS_CHILD | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN, pad, pad, body_w, body_h, dlg, nullptr, hinst, nullptr);
+  ListView_InsertColumn(st->lv, 0, &col);
+  st->ed = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN, pad, pad, body_w, body_h, dlg, nullptr, hinst, nullptr);
   int by = rc.bottom - pad - bh;
-  CreateWindowExW(0, L"BUTTON", L"复制天书", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, pad, by, cw, bh, dlg, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kIdCopy)), hinst, nullptr);
-  st.btn_sw = CreateWindowExW(0, L"BUTTON", initial_edit ? L"开关" : L"编辑", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, rc.right - pad - bw * 2 - scale_px(8, dpi), by, bw, bh, dlg, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kIdSwitch)), hinst, nullptr);
-  CreateWindowExW(0, L"BUTTON", L"保存", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, rc.right - pad - bw, by, bw, bh, dlg, reinterpret_cast<HMENU>(IDOK), hinst, nullptr);
-  st.sync_view();
+  st->btn_cp = CreateWindowExW(0, L"BUTTON", L"天书", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, pad, by, bw, bh, dlg, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kIdSrcCopy)), hinst, nullptr);
+  st->btn_reset = CreateWindowExW(0, L"BUTTON", L"默认", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, pad + bw + gap, by, bw, bh, dlg, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kIdSrcReset)), hinst, nullptr);
+  int ix = pad + (bw + gap) * 2 + gap;
+  st->btn_up = CreateWindowExW(0, L"BUTTON", L"↑", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, ix, by, iw, bh, dlg, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kIdSrcUp)), hinst, nullptr);
+  st->btn_dn = CreateWindowExW(0, L"BUTTON", L"↓", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, ix + iw + gap, by, iw, bh, dlg, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kIdSrcDown)), hinst, nullptr);
+  st->btn_del = CreateWindowExW(0, L"BUTTON", L"✕", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, ix + (iw + gap) * 2, by, iw, bh, dlg, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kIdSrcDel)), hinst, nullptr);
+  st->btn_sw = CreateWindowExW(0, L"BUTTON", initial_edit ? L"开关" : L"编辑", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, rc.right - pad - bw * 2 - gap, by, bw, bh, dlg, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kIdSrcSwitch)), hinst, nullptr);
+  st->btn_save = CreateWindowExW(0, L"BUTTON", L"保存", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, rc.right - pad - bw, by, bw, bh, dlg, reinterpret_cast<HMENU>(IDOK), hinst, nullptr);
+  if (st->font) {
+    for (HWND c : {st->lv, st->ed, st->btn_cp, st->btn_reset, st->btn_up, st->btn_dn, st->btn_del, st->btn_sw, st->btn_save}) {
+      SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
+    }
+  }
+  st->sync_view();
+  start_sources_op(dlg, st, {}, "", false, false, true);
   MSG m{};
-  while (!st.done && IsWindow(dlg) && GetMessageW(&m, nullptr, 0, 0) > 0) {
+  while (!st->done && IsWindow(dlg) && GetMessageW(&m, nullptr, 0, 0) > 0) {
+    if (m.message == WM_KEYDOWN && m.wParam == VK_ESCAPE) {
+      SendMessageW(dlg, WM_COMMAND, IDCANCEL, 0);
+      continue;
+    }
+    if (!st->edit_mode && !st->busy && st->loaded && m.hwnd == st->lv) {
+      if (m.message == WM_SYSKEYDOWN && (m.wParam == VK_UP || m.wParam == VK_DOWN)) {
+        SendMessageW(dlg, WM_COMMAND, m.wParam == VK_UP ? kIdSrcUp : kIdSrcDown, 0);
+        continue;
+      }
+      if (m.message == WM_KEYDOWN && m.wParam == VK_DELETE) {
+        SendMessageW(dlg, WM_COMMAND, kIdSrcDel, 0);
+        continue;
+      }
+    }
     if (!IsDialogMessageW(dlg, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
   }
+  st->alive.store(false);
+  if (IsWindow(dlg)) DestroyWindow(dlg);
+  if (st->font) { DeleteObject(st->font); st->font = nullptr; }
+  if (st->bold_font) { DeleteObject(st->bold_font); st->bold_font = nullptr; }
   if (owner) { EnableWindow(owner, TRUE); SetForegroundWindow(owner); }
-  changed_out = st.changed;
-  return true;
+  changed_out = st->changed;
+  return st->loaded;
 }
 
 }  // namespace muziko::dialogs

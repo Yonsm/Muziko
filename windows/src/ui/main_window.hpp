@@ -35,7 +35,7 @@ class MainWindow {
   ~MainWindow();
 
   bool create(HINSTANCE hinst, int ncmdshow);
-  void handle_scheme_url(const std::wstring& uri);
+  void handle_scheme_url(const std::wstring& uri, bool probe = false);
   int run_loop();
 
  private:
@@ -77,7 +77,7 @@ class MainWindow {
   void invalidate(bool dirty_chips = true);
   void show_toast(const std::string& msg, bool is_error = false, bool persist = false);
   void reload_after_store_reset();
-  void apply_transfer_imported(const std::string& rk, const std::vector<VIPStatus>& new_vips, bool has_vips);
+  void apply_transfer_imported(const TransferImportResult& res);
   void drain_app_messages();
   bool ensure_paint_resources();
   const std::vector<ChipItem>& get_chips();
@@ -86,7 +86,9 @@ class MainWindow {
   int compute_lyric_start(const D2D1_RECT_F& area, const std::vector<LyricLine>& lrc,
                           int* max_start_out = nullptr, int* visible_rows_out = nullptr);
 
-  void bootstrap_health(bool focus_added = false);
+  void bootstrap_health(const std::string& focus = "");
+  void apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus> vips,
+                            const std::string& focus = "", bool preserve_connection = false);
   void clear_remote_caches();
   void switch_tab(MainTab tab);
   void sync_scan_bar(bool scanning);

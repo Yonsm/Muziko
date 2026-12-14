@@ -484,6 +484,8 @@ struct TransferExportResult {
 
 struct TransferImportResult {
   std::string kind;
+  std::string health_message;
+  std::string health_focus;
   bool has_vips = false;
   std::vector<VIPStatus> vips;
 };

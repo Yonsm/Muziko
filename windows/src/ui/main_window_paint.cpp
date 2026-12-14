@@ -129,7 +129,22 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
             if (next_bid.empty()) next_bid = b.id;
           }
         }
-        if (next_bid.empty() || next_bid == active_board_id_) {
+        if (next_bid.empty()) {
+          ++req_gen_;
+          set_tab_loading(MainTab::Discover, false);
+          active_board_id_.clear();
+          board_offset_ = 0;
+          board_has_more_ = false;
+          board_loading_more_ = false;
+          discover_tracks_.clear();
+          list_.set_error("");
+          list_.set_empty_state(L"输入歌名或歌手搜索", L"");
+          set_list_items(discover_tracks_);
+          sync_list_footer();
+          invalidate();
+          return;
+        }
+        if (next_bid == active_board_id_) {
           invalidate();
           return;
         }
@@ -359,7 +374,6 @@ void MainWindow::on_paint() {
     D2D1_RECT_F rc = list_.bounds();
     rc.bottom = std::min(rc.bottom, dock_.bounds().top - 8.0f);
     float rc_w = rc.right - rc.left;
-    float rc_h = rc.bottom - rc.top;
     const TrackItem* cur_tr = player_.current_track();
     auto draw_cover_block = [&](D2D1_RECT_F area) {
       float aw = area.right - area.left;
@@ -1021,6 +1035,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
     }
   }
   if (summary_.can_write_library() && t.is_downloadable()) AppendMenuW(menu, MF_STRING, 5, t.kind == "podcast" ? L"下载单集" : L"下载歌曲");
+  if (t.kind == "library" && !summary_.is_remote() && !summary_.root_dir.empty() && !t.local_file().empty()) AppendMenuW(menu, MF_STRING, 6, L"打开目录");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, 7, L"曲目详情");
   if (overlay_ == OverlayMode::Queue) {
@@ -1057,6 +1072,15 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
     }
   } else if (cmd == 5) {
     start_batch_download({t});
+  } else if (cmd == 6) {
+    std::string p = summary_.root_dir;
+    if (!p.empty() && p.back() != '\\' && p.back() != '/') p += '\\';
+    p += t.local_file();
+    std::replace(p.begin(), p.end(), '/', '\\');
+    auto sep = p.rfind('\\');
+    std::string dir = (sep != std::string::npos) ? p.substr(0, sep) : summary_.root_dir;
+    if (dir.size() == 2 && dir[1] == ':') dir += '\\';
+    ShellExecuteW(hwnd_, L"open", utf8_to_wide(dir).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
   } else if (cmd == 7) {
     show_track_info(t);
   } else if (cmd == 8) {

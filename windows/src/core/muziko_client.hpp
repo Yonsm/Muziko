@@ -67,7 +67,7 @@ class MuzikoClient {
                    VIPQRPoll& out, std::string& err);
   bool transfer_export(const std::string& kind, TransferExportResult& out, std::string& err);
   bool transfer_import(const std::string& kind, const std::string& text,
-                       TransferImportResult& out, std::string& err);
+                       TransferImportResult& out, std::string& err, bool probe = false);
   bool transfer_start(const std::string& kind, TransferStartResult& out, std::string& err);
   bool transfer_poll(const std::string& id, TransferPollResult& out, std::string& err);
 
@@ -78,8 +78,19 @@ class MuzikoClient {
   bool delete_local_track(const std::string& file, std::string& err);
 
   struct SourceRow { std::string id, label; bool on = false; };
-  struct SourcesResult { std::vector<SourceRow> rows; std::string json, tianshu; bool has_health = false; };
-  bool manage_sources(const std::string* off, const std::string& raw, SourcesResult& out, std::string& err);
+  struct SourcesResult {
+    std::vector<SourceRow> rows;
+    std::string json, tianshu, health_message, health_focus;
+    bool has_health = false;
+    ServiceSummary health;
+    bool has_health_vips = false;
+    std::vector<VIPStatus> health_vips;
+  };
+  struct SourcesRequest {
+    std::string raw, toggle, del, move;
+    bool use_default = false, preview = false;
+  };
+  bool manage_sources(const SourcesRequest& req, SourcesResult& out, std::string& err);
 };
 
 }  // namespace muziko
