@@ -130,9 +130,10 @@ class PlaybackEngine(context: Context) {
             handleFailure(stallSeq, tr("缓冲超时", "Buffering timed out"))
         }
     }
-    private fun armStallWatchdog(seq: Int, timeoutMs: Long = 12_000L) {
+    private fun armStallWatchdog(seq: Int, track: TrackItem? = currentTrack) {
         mainHandler.removeCallbacks(stallRunnable)
         stallSeq = seq
+        val timeoutMs = if (track?.kind == "podcast" || track?.kind == "radio") 30_000L else 12_000L
         mainHandler.postDelayed(stallRunnable, timeoutMs)
     }
     private fun clearStallWatchdog() {
@@ -792,7 +793,7 @@ class PlaybackEngine(context: Context) {
             // MediaPlayer 单参 setDataSource 固定用 okhttp UA，部分平台（如喜马拉雅 jt= 跳转）
             // 会按 UA 白名单返回 403；播客与电台补一个常见浏览器 UA 才能正常起播。
             val isHttp = targetUrl.startsWith("http://") || targetUrl.startsWith("https://")
-            val hdrs = if (isHttp && headers.isEmpty() && (track.kind == "podcast" || track.kind == "radio")) {
+            val hdrs = if (isHttp && !isProxied && headers.isEmpty() && (track.kind == "podcast" || track.kind == "radio")) {
                 mapOf("User-Agent" to BROWSER_UA)
             } else headers
             if (hdrs.isEmpty() && isHttp) {
@@ -800,7 +801,7 @@ class PlaybackEngine(context: Context) {
             } else {
                 mp.setDataSource(appCtx, Uri.parse(targetUrl), hdrs)
             }
-            armStallWatchdog(seq, if (track.kind == "podcast") 25_000L else 12_000L)
+            armStallWatchdog(seq, track)
             mp.prepareAsync()
         } catch (e: Throwable) {
             handleFailure(seq, e.message ?: tr("无法加载音频源", "Failed to load audio source"))
