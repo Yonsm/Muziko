@@ -46,7 +46,16 @@ bool MainWindow::create(HINSTANCE hinst, int ncmdshow) {
       nullptr, nullptr, hinst, this);
   if (!hwnd_) return false;
 
-  ShowWindow(hwnd_, ncmdshow);
+  int show = (config_.window_max && ncmdshow != SW_SHOWMINIMIZED && ncmdshow != SW_SHOWMINNOACTIVE) ? SW_SHOWMAXIMIZED : ncmdshow;
+  bool placed = false;
+  if (config_.window_x != INT_MIN) {
+    RECT rc{config_.window_x, config_.window_y, config_.window_x + config_.window_w, config_.window_y + config_.window_h};
+    if (MonitorFromRect(&rc, MONITOR_DEFAULTTONULL)) {
+      WINDOWPLACEMENT wp{sizeof(wp), 0, static_cast<UINT>(show), {}, {}, rc};
+      placed = SetWindowPlacement(hwnd_, &wp) != FALSE;
+    }
+  }
+  if (!placed) ShowWindow(hwnd_, show);
   UpdateWindow(hwnd_);
   return true;
 }
@@ -550,12 +559,12 @@ void MainWindow::on_destroy() {
   KillTimer(hwnd_, kTimerInertia);
   KillTimer(hwnd_, kTimerRescan);
 
-  WINDOWPLACEMENT wp{};
-  wp.length = sizeof(wp);
+  WINDOWPLACEMENT wp{sizeof(wp)};
   if (GetWindowPlacement(hwnd_, &wp)) {
-    const RECT& rc = wp.rcNormalPosition;
-    config_.window_w = rc.right - rc.left;
-    config_.window_h = rc.bottom - rc.top;
+    const RECT& r = wp.rcNormalPosition;
+    config_.window_x = r.left; config_.window_y = r.top;
+    config_.window_w = r.right - r.left; config_.window_h = r.bottom - r.top;
+    config_.window_max = IsZoomed(hwnd_) != FALSE || (wp.showCmd == SW_SHOWMINIMIZED && (wp.flags & WPF_RESTORETOMAXIMIZED));
     ConfigStore::save(config_);
   }
 

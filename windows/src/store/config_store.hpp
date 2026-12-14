@@ -1,5 +1,6 @@
 #pragma once
 
+#include <climits>
 #include <string>
 
 namespace muziko {
@@ -8,8 +9,8 @@ namespace muziko {
 struct AppConfig {
   std::string music_dir;
   bool minimize_to_tray = true;
-  int window_w = 1120;
-  int window_h = 740;
+  int window_x = INT_MIN, window_y = INT_MIN, window_w = 1120, window_h = 740;
+  bool window_max = false;
 };
 
 class ConfigStore {

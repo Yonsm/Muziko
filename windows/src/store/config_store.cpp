@@ -97,10 +97,11 @@ AppConfig ConfigStore::load() {
   std::string md = val.str("musicDir");
   if (!md.empty()) cfg.music_dir = md;
   cfg.minimize_to_tray = val.boolean("minimizeToTray", true);
-  int w = val.integer("windowW", 1120);
-  int h = val.integer("windowH", 740);
-  if (w >= 720 && w <= 4096) cfg.window_w = w;
-  if (h >= 520 && h <= 2160) cfg.window_h = h;
+  int w = val.integer("windowW", 1120), h = val.integer("windowH", 740);
+  if (w >= 640 && w <= 8192) cfg.window_w = w;
+  if (h >= 520 && h <= 4320) cfg.window_h = h;
+  if (val.get("windowX") && val.get("windowY")) { cfg.window_x = val.integer("windowX", 0); cfg.window_y = val.integer("windowY", 0); }
+  cfg.window_max = val.boolean("windowMax", false);
   return cfg;
 }
 
@@ -110,6 +111,8 @@ bool ConfigStore::save(const AppConfig& cfg) {
   obj["minimizeToTray"] = cfg.minimize_to_tray;
   obj["windowW"] = cfg.window_w;
   obj["windowH"] = cfg.window_h;
+  if (cfg.window_x != INT_MIN) { obj["windowX"] = cfg.window_x; obj["windowY"] = cfg.window_y; }
+  if (cfg.window_max) obj["windowMax"] = true;
   std::filesystem::path p = std::filesystem::path(app_data_dir()) / L"muziko.cfg";
   return atomic_write_text(p, json::dump(json::Value(std::move(obj))));
 }
