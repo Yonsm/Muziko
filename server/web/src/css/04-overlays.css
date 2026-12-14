@@ -433,6 +433,7 @@
     .qual-seg { height: 34px; }
     .qual-btn { height: 28px; font-size: 13px; }
     .btn-sm { font-size: 13px; }
+    .menu-item { height: 40px; font-size: 14px; }
   }
   @media (max-width: 420px) {
     .about-settings-acts { gap: 4px; }
