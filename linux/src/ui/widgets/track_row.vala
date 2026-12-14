@@ -528,7 +528,7 @@ namespace Muziko {
                 box.append (b_dl);
             }
             if (track.kind == "library" && track.url.length > 0 && FileUtils.test (track.url, FileTest.IS_REGULAR)) {
-                var b_dir = make_menu_btn ("打开所在目录", false, "mz-folder-symbolic");
+                var b_dir = make_menu_btn ("打开目录", false, "mz-folder-symbolic");
                 string dir_path = Path.get_dirname (track.url);
                 b_dir.clicked.connect (() => {
                     pop.popdown ();

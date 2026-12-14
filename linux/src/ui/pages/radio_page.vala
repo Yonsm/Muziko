@@ -139,7 +139,22 @@ namespace Muziko {
         }
 
         public void set_summary (ServiceSummary sum) {
+            req_seq++;
+            loading_changed (false);
             summary = sum;
+            all_radios = new GenericArray<TrackItem> ();
+            search_results = new GenericArray<TrackItem> ();
+            visible_radios = new GenericArray<TrackItem> ();
+            boards = new GenericArray<RadioBoard> ();
+            countries = new GenericArray<CountryOption> ();
+            active_cat = "";
+            active_board = "";
+            search_mode = false;
+            if (filter_entry.text.length > 0) {
+                suppress_filter_change = true;
+                filter_entry.text = "";
+                suppress_filter_change = false;
+            }
             string[] arr = new string[sum.radio_sources.length];
             for (int i = 0; i < sum.radio_sources.length; i++) arr[i] = sum.radio_sources[i];
             loaded = false;

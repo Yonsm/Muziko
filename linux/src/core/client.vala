@@ -33,14 +33,17 @@ namespace Muziko {
                 summary.remote_url = json_str (h, "remoteUrl");
                 summary.read_only = json_bool (h, "readOnly");
                 summary.remote_error = json_str (h, "remoteError");
+                summary.message = json_str (h, "message");
+                summary.focus = json_str (h, "focus");
                 if (h.has_member ("sources") && h.get_member ("sources").get_node_type () == Json.NodeType.ARRAY) {
                     var arr = h.get_array_member ("sources");
                     for (uint i = 0; i < arr.get_length (); i++) {
                         var s = arr.get_string_element (i);
                         if (s != null && s.length > 0) summary.sources.add (s);
                     }
+                } else {
+                    summary.sources.add ("library");
                 }
-                if (summary.sources.length == 0) summary.sources.add ("library");
                 bool feat_online = summary.has_source_tab ("online");
                 bool feat_podcast = summary.has_source_tab ("podcast");
                 bool feat_radio = summary.has_source_tab ("radio");
@@ -662,11 +665,12 @@ namespace Muziko {
             return res;
         }
 
-        public TransferImportResult transfer_import (string kind, string text) throws ServiceError {
+        public TransferImportResult transfer_import (string kind, string text, bool probe = false) throws ServiceError {
             var args = new Json.Object ();
             args.set_string_member ("kind", kind);
             args.set_string_member ("text", text);
             args.set_string_member ("lang", default_lang ());
+            if (probe) args.set_boolean_member ("probe", true);
             return parse_transfer_import (EmbeddedService.shared ().invoke ("transfer_import", args), kind);
         }
 
@@ -872,11 +876,15 @@ namespace Muziko {
             return list;
         }
 
-        public SourcesResult manage_sources (string? off = null, string raw = "") throws ServiceError {
+        public SourcesResult manage_sources (string? raw = null, string? toggle = null, string? del = null, string? move = null, bool use_default = false, bool preview = false) throws ServiceError {
             var args = new Json.Object ();
             args.set_string_member ("lang", default_lang ());
-            if (off != null) args.set_string_member ("off", off);
-            if (raw.length > 0) args.set_string_member ("raw", raw);
+            if (raw != null && raw.length > 0) args.set_string_member ("raw", raw);
+            if (toggle != null && toggle.length > 0) args.set_string_member ("toggle", toggle);
+            if (del != null && del.length > 0) args.set_string_member ("del", del);
+            if (move != null && move.length > 0) args.set_string_member ("move", move);
+            if (use_default) args.set_boolean_member ("default", true);
+            if (preview) args.set_boolean_member ("preview", true);
             var obj = EmbeddedService.shared ().invoke ("sources", args);
             var res = new SourcesResult ();
             if (obj != null) {

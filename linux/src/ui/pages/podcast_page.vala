@@ -181,9 +181,19 @@ namespace Muziko {
         }
 
         public void set_summary (ServiceSummary sum) {
+            req_seq++;
+            loading_feed_url = "";
+            loading_changed (false);
             summary = sum;
-            set_enabled_sources (sum.podcast_sources);
+            boards = new GenericArray<PodcastBoard> ();
+            feeds = new GenericArray<PodcastFeed> ();
+            active_genre = "";
+            active_category = "";
+            local_filter = "";
+            in_search_mode = false;
+            if (search_entry.text.length > 0) search_entry.text = "";
             loaded = false;
+            set_enabled_sources (sum.podcast_sources);
         }
 
         public void set_enabled_sources (GenericArray<string> list) {

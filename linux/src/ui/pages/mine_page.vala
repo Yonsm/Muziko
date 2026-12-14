@@ -38,6 +38,7 @@ namespace Muziko {
         public signal void open_podcast_requested (PodcastFeed feed);
         public signal void open_queue_requested ();
         public signal void list_actions_changed (bool has_tracks, bool has_downloadable);
+        public signal void transfer_probe_requested (string text);
         public signal void playlist_context_requested (PlaylistInfo pl, Gtk.Widget anchor, double x, double y);
         public signal void online_playlist_context_requested (TrackItem pl, Gtk.Widget anchor, double x, double y);
 
@@ -54,6 +55,7 @@ namespace Muziko {
             if (force || mode == @"cloud:$src") load_cloud_playlists (src, force);
         }
         public string current_mode () { return mode; }
+        public void clear_filter () { filter_query = ""; filter_entry.text = ""; render_list (); }
         public bool is_fav_mode () { return mode == "fav"; }
         public void select_local_playlists () { mode = "localpls"; controller.user_store.mine_tab = "localpls"; refresh (); }
 
@@ -64,12 +66,16 @@ namespace Muziko {
 
             var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             bar.add_css_class ("mz-search-bar");
-            filter_entry = new SearchBox ("筛选当前列表");
+            filter_entry = new SearchBox ("名称、歌手或天书");
             filter_entry.search_changed.connect (() => {
                 var next = filter_entry.text.strip ().down ();
                 if (next == filter_query) return;
                 filter_query = next;
                 render_list ();
+            });
+            filter_entry.activate.connect (() => {
+                var raw = filter_entry.text.strip ();
+                if (raw.length > 0 && rendered_rows.length == 0 && rendered_coll_rows.size () == 0) transfer_probe_requested (raw);
             });
             bar.append (filter_entry);
             append (bar);

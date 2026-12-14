@@ -118,6 +118,12 @@ namespace Muziko {
             render_search_history ();
         }
 
+        public void set_active_source (string id) {
+            active_source = id;
+            controller.user_store.online_source = id;
+            controller.user_store.save ();
+        }
+
         public void load_summary (ServiceSummary sum) {
             summary = sum;
             load_initial (sum.online_sources);
@@ -324,13 +330,15 @@ namespace Muziko {
             var boards = filtered_boards ();
             if (boards.length == 0) {
                 req_seq++;
+                loading_changed (false);
                 active_board_id = "";
                 current_tracks = new GenericArray<TrackItem> ();
                 btn_load_more.visible = false;
                 btn_load_more.sensitive = true;
                 btn_load_more.label = "加载更多";
                 render_board_chips ();
-                show_empty ("暂无可用榜单");
+                list_actions_changed (false, false);
+                show_empty ("输入歌名或歌手搜索");
                 return;
             }
             // 切音源时保留该音源下曾选中的所属榜单
@@ -660,6 +668,7 @@ namespace Muziko {
             if (current_tracks.length == 0) {
                 var msg = in_search_mode ? "未找到匹配结果"
                     : is_playlist_board () ? (board_query.length > 0 ? @"未找到与「$board_query」匹配的歌单" : "暂无推荐歌单")
+                    : filtered_boards ().length == 0 ? "输入歌名或歌手搜索"
                     : "选择榜单或输入歌名搜索";
                 show_empty (msg);
                 return;

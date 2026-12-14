@@ -108,8 +108,8 @@ namespace Muziko {
             toast_host = new DialogToastHost (sheet, ctrl, 14);
             toast_host.overlay.halign = Gtk.Align.CENTER;
             toast_host.overlay.valign = Gtk.Align.CENTER;
-            toast_host.overlay.hexpand = false;
-            toast_host.overlay.vexpand = false;
+            toast_host.overlay.hexpand = true;
+            toast_host.overlay.vexpand = true;
             append (toast_host.overlay);
 
             sig_ids = {
@@ -167,7 +167,7 @@ namespace Muziko {
                 queue_scroller.max_content_height = int.max (200, ch - 84);
             }
             if (lrc_scroller != null) {
-                lrc_scroller.max_content_height = int.max (200, ch - 96);
+                lrc_scroller.max_content_height = next_narrow ? int.max (140, ch - 360) : int.max (200, ch - 96);
             }
             apply_responsive_np ();
         }
@@ -175,6 +175,7 @@ namespace Muziko {
         private void apply_responsive_np () {
             if (lrc_overlay == null || np_grid == null || cover_slot == null) return;
             if (is_narrow) {
+                np_grid.homogeneous = false;
                 np_left.set_size_request (-1, -1);
                 np_left.hexpand = true;
                 np_grid.spacing = 0;
@@ -189,14 +190,16 @@ namespace Muziko {
                 big_cover.visible = !lyrics_in_cover;
                 lrc_overlay.visible = lyrics_in_cover;
             } else {
-                int left_w = int.min (340, int.max (248, (int) (cur_cw * 0.42)));
                 int mx = cur_cw < 780 ? 20 : 28;
-                np_left.set_size_request (left_w, -1);
-                np_left.hexpand = false;
-                np_grid.spacing = cur_cw < 780 ? 20 : 32;
+                int sp = cur_cw < 780 ? 20 : 32;
+                np_grid.homogeneous = true;
+                np_left.set_size_request (-1, -1);
+                np_left.hexpand = true;
+                np_grid.spacing = sp;
                 np_grid.margin_start = mx;
                 np_grid.margin_end = mx;
-                int cov_sz = int.min (260, int.max (148, int.min (left_w - 36, cur_ch - 360)));
+                int col_w = (cur_cw - mx * 2 - sp) / 2;
+                int cov_sz = int.min (260, int.max (148, int.min (col_w - 36, cur_ch - 360)));
                 big_cover.set_box_size (cov_sz);
                 if (lrc_overlay.get_parent () != np_grid) {
                     if (lrc_overlay.get_parent () != null) ((Gtk.Box) lrc_overlay.get_parent ()).remove (lrc_overlay);
@@ -794,9 +797,9 @@ namespace Muziko {
                 empty.valign = Gtk.Align.CENTER;
                 empty.margin_top = 80;
 
-                var t = new Gtk.Label (title);
+                var t = new Gtk.Label (title) { wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR, justify = Gtk.Justification.CENTER };
                 t.add_css_class ("mz-row-title");
-                var s = new Gtk.Label (sub);
+                var s = new Gtk.Label (sub) { wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR, justify = Gtk.Justification.CENTER };
                 s.add_css_class ("mz-muted");
                 empty.append (t);
                 empty.append (s);

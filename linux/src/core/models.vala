@@ -469,6 +469,8 @@ namespace Muziko {
         public string remote_url { get; set; default = ""; }
         public bool read_only { get; set; default = false; }
         public string remote_error { get; set; default = ""; }
+        public string message { get; set; default = ""; }
+        public string focus { get; set; default = ""; }
         public bool is_remote () { return remote_url.length > 0; }
         public bool can_write_library () { return library_status != "disabled" && !read_only; }
         public GenericArray<string> sources { get; set; default = new GenericArray<string> (); }

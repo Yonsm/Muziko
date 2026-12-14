@@ -410,7 +410,7 @@ namespace Muziko {
                 btn_c.sensitive = false;
                 btn_ok.sensitive = false;
                 header.set_back_sensitive (false);
-                bool is_built_in = u.strip ().length == 0;
+                bool is_built_in = u.length == 0;
                 btn_ok.label = is_built_in ? "切换中…" : "连接中…";
                 if (delay_src != 0) { Source.remove (delay_src); delay_src = 0; }
                 delay_src = Timeout.add (150, () => {
