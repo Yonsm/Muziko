@@ -168,8 +168,9 @@
     width: 28px; height: 28px; border: 0; border-radius: 9px;
     background: var(--accent); color: var(--accent-fg);
     display: flex; align-items: center; justify-content: center; cursor: pointer;
-    transition: opacity 0.14s var(--ease), transform 0.14s var(--ease);
+    transition: opacity 0.14s var(--ease), filter 0.14s var(--ease), transform 0.14s var(--ease);
   }
+  .field-go:hover { filter: brightness(1.1); }
   .field-wrap input:placeholder-shown ~ .field-clear,
   .field-wrap input:placeholder-shown ~ .field-go { opacity: 0; pointer-events: none; transform: translateY(-50%) scale(0.9); }
 
@@ -186,7 +187,7 @@
   .btn:not(:disabled):active { transform: scale(0.97); }
   .btn:disabled { opacity: 0.38; cursor: not-allowed; }
   .btn-primary { background: var(--accent); color: var(--accent-fg); }
-  .btn-primary:not(:disabled):hover { opacity: 0.92; }
+  .btn-primary:not(:disabled):hover { filter: brightness(1.1); box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 32%, transparent); }
   .btn-secondary { background: var(--card); color: var(--text); border-color: var(--line); }
   .btn-secondary:not(:disabled):hover { background: var(--card-hover); border-color: var(--line-strong); }
   .btn-secondary.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
@@ -226,7 +227,7 @@
     box-shadow: var(--shadow-sm);
     transition: opacity 0.15s, visibility 0s linear 0.15s, background-color 0.15s, transform 0.12s;
   }
-  .chips-arrow:hover { background: var(--card); }
+  .chips-arrow:hover { background: var(--card-hover); }
   .chips-arrow:active { transform: translateY(-50%) scale(0.94); }
   .chips-arrow.show { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
   .chips-arrow.left { left: 0; }
