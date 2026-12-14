@@ -513,7 +513,7 @@
       '</div>';
       if (method !== 'GET' || ep.path.includes('{')) return '<div class="api-item">' + body + '</div>';
       return '<a class="api-item" href="' + htmlText(apiHref(ep.path)) + '" target="_blank" rel="noopener noreferrer">' +
-        body + ico('ext', 15, 'ico-sm') +
+        body + ico('ext', 14, 'ico-sm') +
       '</a>';
     }).join('');
     if (list) {
@@ -527,6 +527,7 @@
       const plugins = (h && Array.isArray(h.plugins)) ? h.plugins : [];
       pluginBox.innerHTML = plugins.map((sec) => '<div><div class="about-sec-title">' + htmlText(tr(sec.title, sec.titleEn || sec.title)) + '</div><div class="api-list">' + renderApiItems(sec.endpoints || []) + '</div></div>').join('');
     }
+    if ($('aboutApiView')?.style.display !== 'none') syncApiSlots();
     if ($('aboutKeyList')) {
       const keys = [
         ['Space', tr('播放 / 暂停', 'Play / Pause')],
@@ -552,14 +553,22 @@
         .catch(() => { if (seq === aboutSeq) setRows([]); });
     }
   }
+  const syncApiSlots = () => {
+    const slots = $('aboutApiSlots'), sc = document.querySelector('#coreModal .about-scroll');
+    if (!slots || !sc) return;
+    slots.innerHTML = ''; slots.style.display = 'none';
+    const last = [...sc.querySelectorAll('#aboutApiView > div:not(#aboutPluginSecs):not(#aboutApiSlots), #aboutPluginSecs > div')].pop();
+    const n = last ? Math.floor((sc.clientHeight - (last.getBoundingClientRect().bottom - sc.getBoundingClientRect().top) - 12) / 46) : 0;
+    if (n > 0) { slots.innerHTML = '<div class="api-slot"></div>'.repeat(n); slots.style.display = ''; }
+  };
   const setCoreApiView = (on) => {
     const box = $('coreModal')?.querySelector('.modal-box');
     if (box) { if (on && !box.style.height && box.offsetHeight > 0) box.style.height = box.offsetHeight + 'px'; else if (!on) box.style.height = ''; }
     const vis = (id, v) => { if ($(id)) $(id).style.display = v; };
-    vis('coreModalTitle', on ? 'none' : '');
-    vis('coreApiTitle', on ? '' : 'none'); vis('aboutSecApis', on ? 'none' : '');
+    vis('coreModalTitle', on ? 'none' : ''); vis('coreApiTitle', on ? '' : 'none');
     vis('aboutMainView', on ? 'none' : 'contents'); vis('aboutApiView', on ? 'contents' : 'none');
-    document.querySelector('#coreModal .about-scroll').scrollTop = 0;
+    const sc = document.querySelector('#coreModal .about-scroll'); if (sc) sc.scrollTop = 0;
+    if (on) syncApiSlots();
   };
   if ($('btnViewApi')) $('btnViewApi').onclick = () => setCoreApiView(true);
   if ($('aboutCoreAddr')) {
