@@ -95,8 +95,24 @@ public class MuzikoService extends Service {
         ctx.startService(it);
     }
 
+    private static volatile String sPlugins = null;
+
     public static boolean isRunning() {
         return sRunning;
+    }
+
+    public static boolean hasPlugin(String name) {
+        String p = sPlugins;
+        if (p == null) {
+            if (!ensureNativeLoaded()) return true;
+            try {
+                p = nativeServerAddr("plugins");
+            } catch (Throwable ignored) {
+                p = "";
+            }
+            sPlugins = p != null ? p : "";
+        }
+        return p.isEmpty() || p.contains("," + name + ",");
     }
 
     public static String getStatusText() {
@@ -169,6 +185,12 @@ public class MuzikoService extends Service {
             if (intent.hasExtra("autoBoot")) {
                 MuzikoConfig.setAutoBootEnabled(this, intent.getBooleanExtra("autoBoot", true));
             }
+            if (intent.hasExtra("r1")) {
+                MuzikoConfig.setR1Enabled(this, intent.getBooleanExtra("r1", true));
+            }
+            if (intent.hasExtra("mcp")) {
+                MuzikoConfig.setMcpEnabled(this, intent.getBooleanExtra("mcp", true));
+            }
             configured = intent.getExtras() != null && !intent.getExtras().isEmpty();
             if (configured) appendLog("应用命令行配置并重启核心");
         }
@@ -228,6 +250,8 @@ public class MuzikoService extends Service {
                 cfg.put("musicDir", musicDir);
                 cfg.put("token", token);
                 cfg.put("dataFile", dataFile);
+                cfg.put("r1", MuzikoConfig.isR1Enabled(this));
+                cfg.put("mcp", MuzikoConfig.isMcpEnabled(this));
                 String res = nativeStartServer(cfg.toString());
                 if (res == null || res.isEmpty() || res.startsWith("ERR:")) {
                     String err = (res != null && res.startsWith("ERR:")) ? res.substring(4) : tr("未知错误", "Unknown error");

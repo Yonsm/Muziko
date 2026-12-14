@@ -1,9 +1,13 @@
 package me.muziko.daemon;
 
 import android.app.Activity;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -26,7 +30,12 @@ public class DaemonActivity extends Activity {
     private EditText etMusicDir;
     private EditText etToken;
     private CheckBox cbAutoBoot;
+    private CheckBox cbR1;
+    private CheckBox cbMcp;
     private Button btnApply;
+    private StateListDrawable btnStartBg;
+    private StateListDrawable btnStopBg;
+    private Boolean lastRunning;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refreshTask = new Runnable() {
@@ -48,22 +57,51 @@ public class DaemonActivity extends Activity {
         etMusicDir = findViewById(R.id.etMusicDir);
         etToken = findViewById(R.id.etToken);
         cbAutoBoot = findViewById(R.id.cbAutoBoot);
+        cbR1 = findViewById(R.id.cbR1);
+        cbMcp = findViewById(R.id.cbMcp);
         btnApply = findViewById(R.id.btnSaveApply);
+
+        int padInput = Math.round(10 * getResources().getDisplayMetrics().density);
+        for (EditText et : new EditText[]{etBind, etMusicDir, etToken}) {
+            et.setBackground(focusableBg(0xFF171A23, 0xFF4F8CFF, 6));
+            et.setPadding(padInput, padInput, padInput, padInput);
+        }
+        int padCbV = Math.round(2 * getResources().getDisplayMetrics().density);
+        int padCbR = Math.round(6 * getResources().getDisplayMetrics().density);
+        for (CheckBox cb : new CheckBox[]{cbAutoBoot, cbMcp, cbR1}) {
+            int padL = cb.getPaddingLeft();
+            cb.setBackground(focusableBg(Color.TRANSPARENT, 0xFF4F8CFF, 6));
+            cb.setPadding(padL, padCbV, padCbR, padCbV);
+        }
+        // Activity.getColor 为 API 23+，R1 等 5.x 设备须走 Resources.getColor
+        btnStartBg = focusableBg(getResources().getColor(R.color.daemon_btn_start), Color.WHITE, 6);
+        btnStopBg = focusableBg(getResources().getColor(R.color.daemon_btn_stop), Color.WHITE, 6);
 
         etBind.setText(MuzikoConfig.getBindAddr(this));
         etMusicDir.setText(MuzikoConfig.getMusicDir(this));
         etToken.setText(MuzikoConfig.getToken(this));
         cbAutoBoot.setChecked(MuzikoConfig.isAutoBootEnabled(this));
+        cbMcp.setChecked(MuzikoConfig.isMcpEnabled(this));
+        cbR1.setChecked(MuzikoConfig.isR1Enabled(this));
+        if (!MuzikoService.hasPlugin("mcp")) cbMcp.setVisibility(View.GONE);
+        if (!MuzikoService.hasPlugin("r1")) cbR1.setVisibility(View.GONE);
 
         cbAutoBoot.setOnCheckedChangeListener((buttonView, isChecked) ->
                 MuzikoConfig.setAutoBootEnabled(this, isChecked));
+        cbR1.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            MuzikoConfig.setR1Enabled(this, isChecked);
+            if (MuzikoService.isRunning()) Toast.makeText(this, R.string.daemon_toast_restart, Toast.LENGTH_SHORT).show();
+        });
+        cbMcp.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            MuzikoConfig.setMcpEnabled(this, isChecked);
+            if (MuzikoService.isRunning()) Toast.makeText(this, R.string.daemon_toast_restart, Toast.LENGTH_SHORT).show();
+        });
 
         // 按钮即状态开关：未运行时启动，运行中则停止；点击时顺带保存当前配置
         btnApply.setOnClickListener(v -> {
             MuzikoConfig.setBindAddr(this, etBind.getText().toString());
             MuzikoConfig.setMusicDir(this, etMusicDir.getText().toString());
             MuzikoConfig.setToken(this, etToken.getText().toString());
-            MuzikoConfig.setAutoBootEnabled(this, cbAutoBoot.isChecked());
             boolean stopping = MuzikoService.isRunning();
             if (stopping) {
                 MuzikoService.stop(this);
@@ -78,6 +116,8 @@ public class DaemonActivity extends Activity {
             }, 300);
         });
 
+        refreshStatus();
+        btnApply.requestFocus();
         PermissionHelper.requestIfNeeded(this);
         MuzikoService.start(this, false);
     }
@@ -94,13 +134,31 @@ public class DaemonActivity extends Activity {
         super.onPause();
     }
 
+    private StateListDrawable focusableBg(int fillColor, int focusStrokeColor, int radiusDp) {
+        float density = getResources().getDisplayMetrics().density;
+        float r = radiusDp * density;
+        int strokePx = Math.max(2, Math.round(2.5f * density));
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(fillColor);
+        focused.setCornerRadius(r);
+        focused.setStroke(strokePx, focusStrokeColor);
+        GradientDrawable normal = new GradientDrawable();
+        normal.setColor(fillColor);
+        normal.setCornerRadius(r);
+        StateListDrawable sld = new StateListDrawable();
+        sld.addState(new int[]{android.R.attr.state_focused}, focused);
+        sld.addState(new int[0], normal);
+        return sld;
+    }
+
     @SuppressWarnings("deprecation")
     private void refreshStatus() {
         boolean running = MuzikoService.isRunning();
-        btnApply.setText(running ? R.string.daemon_btn_stop : R.string.daemon_btn_start);
-        // Activity.getColor 为 API 23+，R1 等 5.x 设备须走 Resources.getColor
-        btnApply.setBackgroundColor(
-                getResources().getColor(running ? R.color.daemon_btn_stop : R.color.daemon_btn_start));
+        if (lastRunning == null || lastRunning != running) {
+            lastRunning = running;
+            btnApply.setText(running ? R.string.daemon_btn_stop : R.string.daemon_btn_start);
+            btnApply.setBackground(running ? btnStopBg : btnStartBg);
+        }
         tvStatus.setText(running
                 ? getString(R.string.daemon_status_fmt, MuzikoService.getStatusText())
                 : getString(R.string.daemon_status_stopped));
