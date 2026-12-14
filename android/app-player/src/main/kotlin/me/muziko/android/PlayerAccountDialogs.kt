@@ -206,7 +206,7 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
     val ro = features.readOnly
     settingsCard.addView(aboutCustomRow(tr("动态音源", "Sources"), th) {
         settingBtnRow(
-            settingPill(tr("管理", "Manage"), icon = MuzikoIcons.Kind.SETTINGS, enabled = !ro) { showSourcesDialog(false) },
+            settingPill(tr("管理", "Manage"), icon = MuzikoIcons.Kind.SLIDERS, enabled = !ro) { showSourcesDialog(false) },
             settingPill(tr("迁移", "Transfer"), icon = MuzikoIcons.Kind.QR, enabled = !ro) { showTransferDialog("sources") }
         )
     })
@@ -252,7 +252,7 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
                     addView(miniBadge(tr("只读", "Read-only"), th.text2, cardBorderBg(th.card, th.line, dp(11))), gap())
                 }
             }
-            addView(settingPill(tr("切换", "Switch"), icon = MuzikoIcons.Kind.SETTINGS) { showRemoteServerDialog() })
+            addView(settingPill(tr("切换", "Switch"), icon = MuzikoIcons.Kind.SWITCH) { showRemoteServerDialog() })
         }
     })
     if (!features.isRemote) {
@@ -1436,7 +1436,12 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
     val statusTv = TextView(this).apply { textSize = 12.5f; setTextColor(th.text2); gravity = Gravity.CENTER }
     val openBtn = dialogActionPill(tr("打开迁移页", "Open Transfer Page"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
         if (localUrl.isNotEmpty()) openExternalUrl(localUrl)
-    }.apply { visibility = View.GONE }
+    }.apply {
+        val sz = dp(14)
+        setCompoundDrawables(MuzikoIcons.drawable(MuzikoIcons.Kind.SAFARI, th.text, sz).apply { setBounds(0, 0, sz, sz) }, null, null, null)
+        compoundDrawablePadding = dp(5)
+        visibility = View.GONE
+    }
     qrPanel.addView(qrStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
     qrPanel.addView(statusTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14) })
     qrPanel.addView(openBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
