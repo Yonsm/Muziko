@@ -38,6 +38,14 @@ namespace Muziko {
             main_win = new MainWindow (this, controller);
         }
 
+        protected override void startup () {
+            base.startup ();
+            var quit_action = new SimpleAction ("quit", null);
+            quit_action.activate.connect (() => { quit (); });
+            add_action (quit_action);
+            set_accels_for_action ("app.quit", { "<Primary>q" });
+        }
+
         protected override void activate () {
             ensure_initialized ();
             main_win.present ();
