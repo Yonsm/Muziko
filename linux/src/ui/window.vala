@@ -1123,7 +1123,7 @@ namespace Muziko {
             loading_lbl.margin_top = 24;
             rows_box.append (loading_lbl);
             var rows_sc = new Gtk.ScrolledWindow () { vexpand = true, child = rows_box, visible = !edit_mode };
-            var tv = new Gtk.TextView () { monospace = true, wrap_mode = Gtk.WrapMode.CHAR, sensitive = false };
+            var tv = new Gtk.TextView () { monospace = true, wrap_mode = Gtk.WrapMode.NONE, sensitive = false };
             var tv_sc = new Gtk.ScrolledWindow () { vexpand = true, child = tv, visible = edit_mode };
             var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             var btn_cp = new Gtk.Button.with_label ("天书") { sensitive = false }; btn_cp.add_css_class ("mz-btn-soft");

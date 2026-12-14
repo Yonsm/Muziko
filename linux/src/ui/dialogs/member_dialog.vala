@@ -124,11 +124,11 @@ namespace Muziko {
             manual_hint.wrap = true;
             manual_hint.add_css_class ("mz-row-sub");
             cookie_view = new Gtk.TextView ();
-            cookie_view.wrap_mode = Gtk.WrapMode.WORD_CHAR;
+            cookie_view.wrap_mode = Gtk.WrapMode.NONE;
             cookie_view.add_css_class ("mz-mono");
             cookie_view.buffer.changed.connect (sync_cookie_input_ui);
             var cookie_scroller = new Gtk.ScrolledWindow ();
-            cookie_scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
+            cookie_scroller.hscrollbar_policy = Gtk.PolicyType.AUTOMATIC;
             cookie_scroller.vscrollbar_policy = Gtk.PolicyType.AUTOMATIC;
             cookie_scroller.vexpand = true;
             cookie_scroller.child = cookie_view;
@@ -661,10 +661,10 @@ namespace Muziko {
             var hint = new Gtk.Label (kind == "vip" ? "复制平台账号天书到其他设备，或在下方粘贴天书 / JSON 导入（含登录凭据，请勿泄露）" : (kind == "sources" ? "复制动态音源天书到其他设备，或在下方粘贴天书 / JSON / 链接导入" : "复制用户数据天书到其他设备，或在下方粘贴天书 / JSON 导入"));
             hint.xalign = 0.0f; hint.wrap = true; hint.add_css_class ("mz-row-sub");
             text_view = new Gtk.TextView ();
-            text_view.wrap_mode = Gtk.WrapMode.WORD_CHAR;
+            text_view.wrap_mode = Gtk.WrapMode.NONE;
             text_view.add_css_class ("mz-mono");
             text_view.buffer.changed.connect (sync_text_input_ui);
-            var sc = new Gtk.ScrolledWindow () { hscrollbar_policy = Gtk.PolicyType.NEVER, vscrollbar_policy = Gtk.PolicyType.AUTOMATIC, vexpand = true };
+            var sc = new Gtk.ScrolledWindow () { hscrollbar_policy = Gtk.PolicyType.AUTOMATIC, vscrollbar_policy = Gtk.PolicyType.AUTOMATIC, vexpand = true };
             sc.child = text_view;
             text_placeholder = new Gtk.Label ("粘贴天书或 JSON 导入");
             text_placeholder.xalign = 0.0f;
