@@ -137,6 +137,7 @@ extension MainShellView {
                 } else if activeOnlineTracks.isEmpty {
                     let emptyMsg = state.onlineSearchMode ? tr("未找到匹配结果", "No matching results")
                         : state.isPlaylistBoardActive ? (state.boardQuery.isEmpty ? tr("暂无推荐歌单", "No playlists available") : tr("未找到匹配的歌单", "No matching playlists"))
+                        : state.filteredBoards.isEmpty ? tr("输入歌名或歌手搜索", "Search by song or artist")
                         : tr("选择榜单或输入歌名搜索", "Pick a chart or search songs")
                     emptySurfaceText(emptyMsg)
                 } else {
@@ -206,9 +207,7 @@ extension MainShellView {
             if switching { state.boardTracks = [] }
             Task { await state.loadBoard(target.id) }
         } else {
-            state.activeBoardID = ""
-            state.boardTracks = []
-            state.boardHasMore = false
+            state.clearOnlineBoardSelection()
         }
     }
 
@@ -683,10 +682,27 @@ extension MainShellView {
         let cloudSrcs = state.loggedInUserPlaylistSources
         return VStack(alignment: .leading, spacing: 14) {
             webSearchField(
-                placeholder: tr("筛选当前列表", "Filter current list"),
+                placeholder: tr("名称、歌手或天书", "Name, artist, or Tianshu"),
                 text: $mineQuery,
                 maxPopoverHeight: popMaxH,
-                onSubmit: { dismissKeyboard() },
+                onSubmit: {
+                    dismissKeyboard()
+                    let raw = mineQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let empty: Bool = {
+                        switch mineMode {
+                        case .localPlaylists: return !state.playlists.contains { $0.name.lowercased().contains(q) }
+                        case .cloudPlaylists(let s): return !(state.cloudPlaylists[s] ?? []).contains { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) }
+                        case .podcast: return !state.podcastSubs.contains { $0.name.lowercased().contains(q) || $0.category.lowercased().contains(q) } && !state.podcastFavEpisodes.contains { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.album.lowercased().contains(q) }
+                        default: return activeMineTracks.isEmpty
+                        }
+                    }()
+                    if !raw.isEmpty && empty {
+                        Task {
+                            do { if try await state.transferImport(kind: "", text: raw, probe: true) { mineQuery = "" } }
+                            catch { state.showToast(error.localizedDescription, isError: true) }
+                        }
+                    }
+                },
                 onClear: { mineQuery = "" }
             )
 

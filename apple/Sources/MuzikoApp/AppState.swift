@@ -59,6 +59,8 @@ public final class AppState: ObservableObject {
     @Published public var toastPersist: Bool = false
     @Published public var toastHostStack: [UUID] = []
     @Published public var openNowPlayingTick: Int = 0
+    @Published public var focusTab: String = ""
+    @Published public var focusTabTick: Int = 0
     @Published public var openNowPlayingQueueTick: Int = 0
 
     var rawLocalTracks: [TrackItem] = []

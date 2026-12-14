@@ -36,9 +36,12 @@ extension AppState {
         try await client.transferExport(kind: kind)
     }
 
-    public func transferImport(kind: String, text: String) async throws {
-        let res = try await client.transferImport(kind: kind, text: text)
+    @discardableResult
+    public func transferImport(kind: String, text: String, probe: Bool = false) async throws -> Bool {
+        let res = try await client.transferImport(kind: kind, text: text, probe: probe)
+        guard !res.kind.isEmpty else { return false }
         await applyTransferImported(kind: res.kind, health: res.health, vips: res.vips)
+        return true
     }
 
     public func transferStart(kind: String) async throws -> MuzikoClient.TransferStartResult {
@@ -64,8 +67,7 @@ extension AppState {
         case "sources":
             if let h = health {
                 let t = await applySourcesReload(h)
-                let r = t.isEmpty ? (isTabEnabled("online", in: h) ? "online" : "") : t
-                if !r.isEmpty { await ensureTabLoaded(r, force: true) }
+                await reloadTabAfterSources(h, focusTab: t)
                 return t
             }
             showToast(tr("音源配置已更新", "Sources updated"))

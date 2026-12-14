@@ -9,6 +9,15 @@ extension AppState {
         userStore.onlineSource = source
     }
 
+    public func clearOnlineBoardSelection() {
+        cancelTabLoading("online")
+        activeBoardID = ""
+        boardTracks = []
+        boardRawOffset = 0
+        boardHasMore = false
+        onlineError = nil
+    }
+
     private func finishBrowseError(_ error: Error, stopLoading: () -> Void, setError: (String) -> Void, hasContent: Bool) {
         let msg = error.localizedDescription
         stopLoading()

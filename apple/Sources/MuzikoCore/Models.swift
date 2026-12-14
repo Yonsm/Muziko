@@ -584,6 +584,8 @@ public struct ServerFeatures: Codable, Sendable {
     public let remoteURL: String
     public let readOnly: Bool
     public let remoteError: String
+    public let message: String
+    public let focus: String
     public var isRemote: Bool { !remoteURL.isEmpty }
     public var canWriteLibrary: Bool { libraryStatus != "disabled" && !readOnly }
 
@@ -601,7 +603,9 @@ public struct ServerFeatures: Codable, Sendable {
         libraryScanning: Bool = false,
         remoteURL: String = "",
         readOnly: Bool = false,
-        remoteError: String = ""
+        remoteError: String = "",
+        message: String = "",
+        focus: String = ""
     ) {
         self.sources = sources
         self.libraryStatus = libraryStatus
@@ -617,6 +621,8 @@ public struct ServerFeatures: Codable, Sendable {
         self.remoteURL = remoteURL
         self.readOnly = readOnly
         self.remoteError = remoteError
+        self.message = message
+        self.focus = focus
     }
 
     public func sourceMeta(for id: String, kind: String = "") -> SourceMeta? {

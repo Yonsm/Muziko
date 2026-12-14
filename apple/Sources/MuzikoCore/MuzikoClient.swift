@@ -71,7 +71,7 @@ public actor MuzikoClient {
         return ServerFeatures(
             sources: activeSources,
             libraryStatus: libraryStatus,
-            library: true,
+            library: activeSources.contains("library"),
             online: activeSources.contains("online") && !onlineSources.isEmpty,
             podcast: activeSources.contains("podcast"),
             radio: activeSources.contains("radio"),
@@ -82,7 +82,9 @@ public actor MuzikoClient {
             libraryScanning: h["libraryScanning"] as? Bool ?? false,
             remoteURL: h["remoteUrl"] as? String ?? "",
             readOnly: h["readOnly"] as? Bool ?? false,
-            remoteError: h["remoteError"] as? String ?? ""
+            remoteError: h["remoteError"] as? String ?? "",
+            message: h["message"] as? String ?? "",
+            focus: h["focus"] as? String ?? ""
         )
     }
 
@@ -569,8 +571,10 @@ public actor MuzikoClient {
         return TransferImportResult(kind: resolvedKind, health: h, vips: vips)
     }
 
-    public func transferImport(kind: String, text: String) async throws -> TransferImportResult {
-        parseTransferImport(try await invoke("transfer_import", ["kind": kind, "text": text, "lang": MuzikoL10n.langCode]), fallbackKind: kind)
+    public func transferImport(kind: String, text: String, probe: Bool = false) async throws -> TransferImportResult {
+        var args: [String: Any] = ["kind": kind, "text": text, "lang": MuzikoL10n.langCode]
+        if probe { args["probe"] = true }
+        return parseTransferImport(try await invoke("transfer_import", args), fallbackKind: kind)
     }
 
     public func transferStart(kind: String) async throws -> TransferStartResult {
@@ -667,10 +671,21 @@ public actor MuzikoClient {
         public let health: ServerFeatures?
     }
 
-    public func manageSources(off: String? = nil, raw: String = "") async throws -> SourcesResult {
+    public func manageSources(
+        raw: String = "",
+        toggle: String = "",
+        del: String = "",
+        move: String = "",
+        useDefault: Bool = false,
+        preview: Bool = false
+    ) async throws -> SourcesResult {
         var args: [String: Any] = ["lang": MuzikoL10n.langCode]
-        if let off { args["off"] = off }
         if !raw.isEmpty { args["raw"] = raw }
+        if !toggle.isEmpty { args["toggle"] = toggle }
+        if !del.isEmpty { args["del"] = del }
+        if !move.isEmpty { args["move"] = move }
+        if useDefault { args["default"] = true }
+        if preview { args["preview"] = true }
         let d = try await invoke("sources", args)
         let rows = (d["rows"] as? [[String: Any]] ?? []).map {
             SourceRow(id: $0["id"] as? String ?? "", label: $0["label"] as? String ?? "", on: $0["on"] as? Bool ?? false)

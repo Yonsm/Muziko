@@ -165,35 +165,54 @@ extension AppState {
     }
 
     func applySourcesReload(_ feat: ServerFeatures) async -> String {
-        let prev = features
         self.features = feat
         DeviceConfig.shared.cachedFeatures = feat
         resetRemoteTabCaches()
-        loadedTabs.remove("online"); loadedTabs.remove("podcast"); loadedTabs.remove("radio")
+        for t in ["online", "podcast", "radio"] {
+            cancelTabLoading(t)
+            loadedTabs.remove(t)
+        }
         normalizeActiveSources(for: feat)
         var targetTab = ""
-        for tab in feat.sources {
-            let added = tab == "online" ? feat.onlineSources.first { !prev.onlineSources.contains($0) }
-                : tab == "podcast" ? feat.podcastSources.first { !prev.podcastSources.contains($0) }
-                : tab == "radio" ? feat.radioSources.first { !prev.radioSources.contains($0) } : nil
-            guard let id = added else { continue }
-            if tab == "online" { setOnlineSource(id) }
-            else if tab == "podcast" { podcastSource = id; userStore.podcastSource = id }
-            else { radioSource = id; userStore.radioSource = id }
+        let parts = feat.focus.split(separator: ":", maxSplits: 1).map(String.init)
+        if let tab = parts.first, !tab.isEmpty, isTabEnabled(tab, in: feat) {
+            let id = parts.count > 1 ? parts[1] : ""
+            if tab == "online", !id.isEmpty, feat.onlineSources.contains(id) { setOnlineSource(id) }
+            else if tab == "podcast", !id.isEmpty, feat.podcastSources.contains(id) { podcastSource = id; userStore.podcastSource = id }
+            else if tab == "radio", !id.isEmpty, feat.radioSources.contains(id) { radioSource = id; userStore.radioSource = id }
             targetTab = tab
-            break
+            focusTab = tab
+            focusTabTick += 1
         }
         if let fetchedVips = try? await client.fetchVips() {
             vips = fetchedVips
         }
-        showToast(tr("音源配置已更新", "Sources updated"))
+        showToast(feat.message.isEmpty ? tr("音源配置已更新", "Sources updated") : feat.message)
         return targetTab
     }
 
-    public func manageSources(off: String? = nil, raw: String = "") async throws -> MuzikoClient.SourcesResult {
-        let res = try await client.manageSources(off: off, raw: raw)
-        if let h = res.health {
-            Task { let t = await applySourcesReload(h); let r = t.isEmpty ? (isTabEnabled("online", in: h) ? "online" : "") : t; if !r.isEmpty { await ensureTabLoaded(r, force: true) } }
+    func reloadTabAfterSources(_ feat: ServerFeatures, focusTab: String) async {
+        let target = focusTab.isEmpty
+            ? (isTabEnabled(lastTab, in: feat) ? lastTab : firstVisibleTab(from: feat))
+            : focusTab
+        if !target.isEmpty { await ensureTabLoaded(target) }
+    }
+
+    public func manageSources(
+        raw: String = "",
+        toggle: String = "",
+        del: String = "",
+        move: String = "",
+        useDefault: Bool = false,
+        preview: Bool = false
+    ) async throws -> MuzikoClient.SourcesResult {
+        let res = try await client.manageSources(raw: raw, toggle: toggle, del: del, move: move, useDefault: useDefault, preview: preview)
+        if !preview {
+            if let h = res.health {
+                Task { let t = await applySourcesReload(h); await reloadTabAfterSources(h, focusTab: t) }
+            } else if !raw.isEmpty {
+                showToast(tr("音源配置已更新", "Sources updated"))
+            }
         }
         return res
     }
@@ -201,7 +220,7 @@ extension AppState {
     func isTabEnabled(_ tab: String, in feat: ServerFeatures) -> Bool {
         switch tab {
         case "online": return feat.online && !feat.onlineSources.isEmpty
-        case "library": return true
+        case "library": return feat.sources.contains("library")
         case "podcast": return feat.podcast
         case "radio": return feat.radio
         case "mine": return true
@@ -210,7 +229,7 @@ extension AppState {
     }
 
     private func firstVisibleTab(from feat: ServerFeatures) -> String {
-        "library"
+        feat.sources.first { isTabEnabled($0, in: feat) } ?? "mine"
     }
 
     private func applyOnlineBoards(_ res: BoardsResult) async {
@@ -233,6 +252,12 @@ extension AppState {
             } else if boardTracks.isEmpty || activeBoardID != targetBoard.id {
                 await loadBoard(targetBoard.id)
             }
+        } else {
+            activeBoardID = ""
+            boardTracks = []
+            boardRawOffset = 0
+            boardHasMore = false
+            onlineError = nil
         }
     }
 
