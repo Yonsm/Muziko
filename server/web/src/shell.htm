@@ -435,7 +435,7 @@
 
     <div class="text-panel" id="accManualPanel" style="display:none">
       <p class="acc-manual-hint" id="accManualHint"></p>
-      <textarea class="modal-input" id="accCookieInput" rows="5" spellcheck="false" placeholder="粘贴整段 Cookie 或 Copy as cURL" data-en-ph="Paste full Cookie or Copy as cURL"></textarea>
+      <textarea class="modal-input" id="accCookieInput" rows="5" wrap="off" spellcheck="false" placeholder="粘贴整段 Cookie 或 Copy as cURL" data-en-ph="Paste full Cookie or Copy as cURL"></textarea>
     </div>
     <div class="qr-panel" id="accQrPanel" style="display:none">
       <div class="qr-stage"><div class="qr-box" id="accQrBox" title="点击刷新二维码" data-en-title="Tap to refresh QR"><img id="accQrImg" alt="QR"></div></div>
@@ -455,7 +455,7 @@
       <h3 id="srcModalTitle" data-en="Sources">动态音源</h3>
     </div>
     <div class="about-scroll" id="srcRowsWrap"><div class="about-meta-card" id="srcRows"></div></div>
-    <textarea class="modal-input" id="srcText" spellcheck="false" style="display:none;flex:1;min-height:0;max-height:none;resize:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px" placeholder="编辑 muziko.src JSON，或直接粘贴天书 / 配置链接" data-en-ph="Edit muziko.src JSON, or paste Tianshu / URL"></textarea>
+    <textarea class="modal-input" id="srcText" wrap="off" spellcheck="false" style="display:none;flex:1;min-height:0;max-height:none;resize:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px" placeholder="编辑 muziko.src JSON，或直接粘贴天书 / 配置链接" data-en-ph="Edit muziko.src JSON, or paste Tianshu / URL"></textarea>
     <div class="modal-btns">
       <button type="button" class="btn btn-secondary" id="btnSrcCopy" data-en="Tianshu">天书</button>
       <button type="button" class="btn btn-secondary modal-btn-lead" id="btnSrcReset" data-en="Default">默认</button>
@@ -479,7 +479,7 @@
     </div>
     <div class="text-panel" id="tfTextPanel">
       <p id="tfTextHint"></p>
-      <textarea class="modal-input" id="tfTextInput" rows="5" spellcheck="false" placeholder="粘贴天书或 JSON 导入" data-en-ph="Paste Tianshu or JSON to import"></textarea>
+      <textarea class="modal-input" id="tfTextInput" rows="5" wrap="off" spellcheck="false" placeholder="粘贴天书或 JSON 导入" data-en-ph="Paste Tianshu or JSON to import"></textarea>
       <div class="modal-btns">
         <button type="button" class="btn btn-secondary modal-btn-lead" id="btnTfCopy" data-en="Copy Tianshu">复制天书</button>
         <button type="button" class="btn btn-primary" id="btnTfImport" data-en="Import">导入</button>
