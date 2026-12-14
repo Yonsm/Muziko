@@ -30,6 +30,9 @@ enum class IconKind : size_t {
   Podcast,
   Radio,
   Alert,
+  Globe,
+  Search,
+  Menu,
   Count
 };
 
@@ -287,6 +290,30 @@ inline IconGlyph create_glyph(ID2D1Factory* f, IconKind k) {
         add_circle(s, 12.0f, 12.0f, 9.0f);
         add_line(s, 12.0f, 8.0f, 12.0f, 12.8f);
         add_line(s, 12.0f, 16.0f, 12.0f, 16.2f);
+      });
+      break;
+    case IconKind::Globe:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_circle(s, 12.0f, 12.0f, 9.0f);
+        add_line(s, 3.0f, 12.0f, 21.0f, 12.0f);
+        const D2D1_SIZE_F msz{4.2f, 9.0f};
+        s->BeginFigure({12.0f, 3.0f}, D2D1_FIGURE_BEGIN_HOLLOW);
+        s->AddArc({{12.0f, 21.0f}, msz, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+        s->AddArc({{12.0f, 3.0f}, msz, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+        s->EndFigure(D2D1_FIGURE_END_CLOSED);
+      });
+      break;
+    case IconKind::Search:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_circle(s, 10.8f, 10.8f, 6.5f);
+        add_line(s, 15.6f, 15.6f, 20.5f, 20.5f);
+      });
+      break;
+    case IconKind::Menu:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_line(s, 4.0f, 6.5f, 20.0f, 6.5f);
+        add_line(s, 4.0f, 12.0f, 20.0f, 12.0f);
+        add_line(s, 4.0f, 17.5f, 20.0f, 17.5f);
       });
       break;
     default: break;

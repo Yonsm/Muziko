@@ -34,6 +34,16 @@ const wchar_t* tab_label(MainTab t) {
   }
 }
 
+IconKind tab_icon(MainTab t) {
+  switch (t) {
+    case MainTab::Library: return IconKind::Music;
+    case MainTab::Podcast: return IconKind::Podcast;
+    case MainTab::Radio: return IconKind::Radio;
+    case MainTab::Mine: return IconKind::Heart;
+    default: return IconKind::Globe;
+  }
+}
+
 // 4→10 通用优先级预算：1=歌词 2=上一首 3=循环 4=倍速 5=定时 6=音量
 int dock_opt_level(float player_w) {
   constexpr float kCosts[] = {38.0f, 38.0f, 38.0f, 48.0f, 42.0f, 100.0f};
@@ -101,11 +111,11 @@ DockLayout compute_dock_layout(D2D1_RECT_F b, size_t tab_count) {
 D2D1_RECT_F tab_rect(D2D1_RECT_F b, const DockLayout& L, size_t i, size_t n) {
   if (L.is_narrow) {
     float tab_w = (b.right - b.left - 20.0f) / static_cast<float>(std::max<size_t>(1, n));
-    return {b.left + 10.0f + static_cast<float>(i) * tab_w + 2.0f, L.row_bot + 6.0f,
-            b.left + 10.0f + static_cast<float>(i + 1) * tab_w - 2.0f, b.bottom - 8.0f};
+    return {b.left + 10.0f + static_cast<float>(i) * tab_w + 2.0f, L.row_bot + 4.0f,
+            b.left + 10.0f + static_cast<float>(i + 1) * tab_w - 2.0f, b.bottom - 4.0f};
   }
   float tx = b.left + 14.0f + static_cast<float>(i) * 56.0f;
-  return {tx, b.top + 14.0f, tx + 52.0f, b.bottom - 14.0f};
+  return {tx, b.top + 8.0f, tx + 52.0f, b.bottom - 8.0f};
 }
 
 }  // namespace
@@ -161,6 +171,7 @@ bool DockBar::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite) 
     }
   }
   return make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 12.5f, true, false, fmt_) &&
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 10.5f, true, false, tab_fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_SEMI_BOLD, 13.0f, false, true, left_fmt_);
 }
 
@@ -251,11 +262,14 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     bool active = (active_tab == t);
     if (active) {
       brush->SetColor(theme.accent_soft);
-      dc->FillRoundedRectangle(D2D1::RoundedRect(tr, 8.0f, 8.0f), brush);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(tr, 10.0f, 10.0f), brush);
     }
     brush->SetColor(active ? theme.accent : theme.text_secondary);
+    D2D1_RECT_F ico_rc{tr.left, tr.top + (L.is_narrow ? 3.0f : 5.0f), tr.right, tr.top + (L.is_narrow ? 21.0f : 27.0f)};
+    icons_.draw(dc, brush, ico_rc, tab_icon(t), L.is_narrow ? 15.0f : 18.0f, active ? 2.05f : 1.85f);
+    D2D1_RECT_F lbl_rc{tr.left, tr.bottom - (L.is_narrow ? 17.0f : 20.0f), tr.right, tr.bottom - 2.0f};
     const wchar_t* lbl = tab_label(t);
-    dc->DrawText(lbl, static_cast<UINT32>(wcslen(lbl)), fmt, tr, brush);
+    dc->DrawText(lbl, static_cast<UINT32>(wcslen(lbl)), tab_fmt_.Get(), lbl_rc, brush);
   };
 
   if (L.is_narrow) {

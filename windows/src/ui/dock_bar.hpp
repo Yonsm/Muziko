@@ -77,6 +77,7 @@ class DockBar {
   mutable ID2D1DeviceContext* cached_dc_ = nullptr;
   mutable Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
   mutable Microsoft::WRL::ComPtr<IDWriteTextFormat> fmt_;
+  mutable Microsoft::WRL::ComPtr<IDWriteTextFormat> tab_fmt_;
   mutable Microsoft::WRL::ComPtr<IDWriteTextFormat> left_fmt_;
   mutable IconRenderer icons_;
 };
