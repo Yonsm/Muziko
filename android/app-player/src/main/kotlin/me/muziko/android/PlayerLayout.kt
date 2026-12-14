@@ -514,10 +514,10 @@ internal fun PlayerActivity.buildMainLayout(): View {
     }
     rootLayout.addView(toastTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8); leftMargin = dp(16); rightMargin = dp(16) })
 
-    // 底部悬浮 Dock（叠加在滚动区上方）
+    // 底部悬浮 Dock（0.92 半透明叠加于列表上方）
     dockWrap = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(12), dp(8), dp(12), dp(10))
+        setPadding(dp(12), dp(8), dp(12), dp(12))
     }
 
     dockMainRow = LinearLayout(this).apply {
@@ -568,12 +568,10 @@ internal fun PlayerActivity.buildMainLayout(): View {
     dockMainRow.addView(bottomNav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)))
     dockWrap.addView(dockMainRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     rootLayout.addView(dockWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-
     val syncListInsets = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-        val topPad = dp(4)
         val botPad = (dockWrap.height + dp(6)).coerceAtLeast(dp(84))
-        if (trackListView.paddingTop != topPad || trackListView.paddingBottom != botPad) {
-            trackListView.setPadding(dp(12), topPad, dp(12), botPad)
+        if (trackListView.paddingBottom != botPad) {
+            trackListView.setPadding(dp(12), dp(4), dp(12), botPad)
         }
     }
     dockWrap.addOnLayoutChangeListener(syncListInsets)

@@ -78,17 +78,29 @@ internal fun Context.cardBorderBg(fillColor: Int, strokeColor: Int, radius: Int)
     setStroke(dp(1), strokeColor)
 }
 
-internal fun Context.focusableBg(color: Int, radius: Int, strokeColor: Int): Drawable {
+private fun hoverTintColor(baseColor: Int, light: Boolean): Int {
+    if (baseColor == Color.TRANSPARENT) return Color.argb(24, 128, 128, 128)
+    val mix = if (light) 255 else if (0.299 * Color.red(baseColor) + 0.587 * Color.green(baseColor) + 0.114 * Color.blue(baseColor) < 128.0) 255 else 0
+    val f = if (light) 0.14f else 0.08f
+    val r = (Color.red(baseColor) + (mix - Color.red(baseColor)) * f).toInt().coerceIn(0, 255)
+    val g = (Color.green(baseColor) + (mix - Color.green(baseColor)) * f).toInt().coerceIn(0, 255)
+    val b = (Color.blue(baseColor) + (mix - Color.blue(baseColor)) * f).toInt().coerceIn(0, 255)
+    return Color.argb(Color.alpha(baseColor), r, g, b)
+}
+
+internal fun Context.focusableBg(color: Int, radius: Int, strokeColor: Int, lightRipple: Boolean = false): Drawable {
     val focused = GradientDrawable().apply {
         setColor(focusFillColor(color, strokeColor))
         cornerRadius = radius.toFloat()
         setStroke(dp(if (isTelevision()) 3 else 2), strokeColor)
     }
+    val hovered = roundRect(hoverTintColor(color, lightRipple), radius)
     val base = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), focused)
+        addState(intArrayOf(android.R.attr.state_hovered), hovered)
         addState(intArrayOf(), roundRect(color, radius))
     }
-    return wrapRipple(base, radius)
+    return wrapRipple(base, radius, lightRipple)
 }
 
 internal fun Context.focusableBorderBg(fillColor: Int, borderColor: Int, radius: Int, focusStroke: Int): Drawable {
@@ -97,16 +109,18 @@ internal fun Context.focusableBorderBg(fillColor: Int, borderColor: Int, radius:
         cornerRadius = radius.toFloat()
         setStroke(dp(if (isTelevision()) 3 else 2), focusStroke)
     }
+    val hovered = cardBorderBg(hoverTintColor(fillColor, false), borderColor, radius)
     val base = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), focused)
+        addState(intArrayOf(android.R.attr.state_hovered), hovered)
         addState(intArrayOf(), cardBorderBg(fillColor, borderColor, radius))
     }
     return wrapRipple(base, radius)
 }
 
-private fun wrapRipple(content: Drawable, radius: Int): Drawable {
+private fun wrapRipple(content: Drawable, radius: Int, lightRipple: Boolean = false): Drawable {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return content
-    val rippleColor = ColorStateList.valueOf(Color.argb(38, 128, 128, 128))
+    val rippleColor = ColorStateList.valueOf(if (lightRipple) Color.argb(64, 255, 255, 255) else Color.argb(46, 128, 128, 128))
     val mask = roundRect(Color.WHITE, radius)
     return RippleDrawable(rippleColor, content, mask)
 }
@@ -597,7 +611,7 @@ internal fun Activity.showCardDialog(
 internal fun Context.dialogPill(label: String, th: MuzikoTheme, primary: Boolean = false, onClick: () -> Unit): TextView = TextView(this).apply {
     text = label; textSize = 13.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; isFocusable = true
     setTextColor(if (primary) th.accentFg else th.text)
-    background = if (primary) focusableBg(th.accent, dp(18), th.text) else focusableBorderBg(th.card, th.line, dp(18), th.accent)
+    background = if (primary) focusableBg(th.accent, dp(18), th.text, lightRipple = true) else focusableBorderBg(th.card, th.line, dp(18), th.accent)
     setPadding(dp(if (primary) 16 else 15), 0, dp(if (primary) 16 else 15), 0)
     setOnClickListener { onClick() }
 }

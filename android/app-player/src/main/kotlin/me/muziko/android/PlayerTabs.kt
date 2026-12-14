@@ -908,7 +908,7 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
         displayedTracks = sortByPref(filtered, { it.title })
         updateHeaderActions()
         updateEmptyHint(
-            if (q.isNotEmpty()) tr("没有匹配的歌单", "No matching playlists") else tr("暂无自建歌单，点击右上角菜单「新建歌单」即可创建", "No playlists yet — create one from the top-right menu"),
+            if (q.isNotEmpty()) tr("没有匹配的歌单", "No matching playlists") else tr("暂无自建歌单", "No playlists yet"),
             empty = filtered.isEmpty()
         )
         trackAdapter.notifyDataSetChanged()
