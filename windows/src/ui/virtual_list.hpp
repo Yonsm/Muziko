@@ -38,6 +38,7 @@ class VirtualList {
 
   void set_bounds(D2D1_RECT_F bounds);
   D2D1_RECT_F bounds() const { return bounds_; }
+  void set_bottom_inset(float inset);
 
   void on_wheel(float delta_y);
   bool step_inertia();  // 返回 true 表示仍在惯性滑动中
@@ -94,6 +95,7 @@ class VirtualList {
   bool has_downloadable_ = false;
   std::vector<CachedRowText> text_cache_;
   D2D1_RECT_F bounds_{};
+  float bottom_inset_ = 0.0f;
   float scroll_y_ = 0.0f;
   float velocity_y_ = 0.0f;
   int hover_idx_ = -1;

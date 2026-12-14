@@ -187,13 +187,18 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   auto* fmt = fmt_.Get();
   auto* left_fmt = left_fmt_.Get();
 
-  brush->SetColor(theme.surface);
-  dc->FillRectangle(bounds_, brush);
+  // 悬浮圆角卡片（0.92 透明度 + 柔和阴影 + 1px 边框）
+  D2D1_RECT_F shadow_rc{bounds_.left, bounds_.top + 4.0f, bounds_.right, bounds_.bottom + 4.0f};
+  brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, theme.is_dark ? 0.28f : 0.10f));
+  dc->FillRoundedRectangle(D2D1::RoundedRect(shadow_rc, 22.0f, 22.0f), brush);
 
-  // 顶部分割线
+  D2D1_COLOR_F glass_bg = theme.surface;
+  glass_bg.a = 0.92f;
+  brush->SetColor(glass_bg);
+  dc->FillRoundedRectangle(D2D1::RoundedRect(bounds_, 22.0f, 22.0f), brush);
+
   brush->SetColor(theme.border);
-  dc->DrawLine(D2D1::Point2F(bounds_.left, bounds_.top),
-               D2D1::Point2F(bounds_.right, bounds_.top), brush, 1.0f);
+  dc->DrawRoundedRectangle(D2D1::RoundedRect(bounds_, 22.0f, 22.0f), brush, 1.0f);
 
   const TrackItem* cur = player.current_track();
 

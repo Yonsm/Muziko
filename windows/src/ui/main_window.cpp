@@ -632,10 +632,13 @@ void MainWindow::layout() {
   float h = d2d_.dip_height();
   float top_bar_h = 54.0f;
   float chip_bar_h = get_chips().empty() ? 0.0f : 38.0f;
-  float dock_h = DockBar::height_for_width(w);
-  float dock_top = std::max(top_bar_h + chip_bar_h + 60.0f, h - dock_h);
-  dock_.set_bounds(D2D1::RectF(0.0f, dock_top, w, h));
-  list_.set_bounds(D2D1::RectF(10.0f, top_bar_h + chip_bar_h, w - 10.0f, dock_top - 4.0f));
+  float hpad = (w <= 430.0f) ? 12.0f : 16.0f;
+  float dock_h = DockBar::height_for_width(w - hpad * 2.0f);
+  float dock_bot = h - 12.0f;
+  float dock_top = std::max(top_bar_h + chip_bar_h + 60.0f, dock_bot - dock_h);
+  dock_.set_bounds(D2D1::RectF(hpad, dock_top, w - hpad, dock_bot));
+  list_.set_bounds(D2D1::RectF(10.0f, top_bar_h + chip_bar_h, w - 10.0f, h));
+  list_.set_bottom_inset(dock_h + 24.0f);
 }
 
 void MainWindow::invalidate(bool dirty_chips) {

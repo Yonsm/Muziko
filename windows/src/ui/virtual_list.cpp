@@ -36,6 +36,11 @@ void VirtualList::set_bounds(D2D1_RECT_F bounds) {
   clamp_scroll();
 }
 
+void VirtualList::set_bottom_inset(float inset) {
+  bottom_inset_ = std::max(0.0f, inset);
+  clamp_scroll();
+}
+
 int VirtualList::col_count() const {
   float w = bounds_.right - bounds_.left;
   return w >= 1180.0f ? 3 : (w >= 700.0f ? 2 : 1);
@@ -65,7 +70,7 @@ int VirtualList::hit_cell(float x, float y, float& cell_r, float* cell_l_out) co
 float VirtualList::max_scroll() const {
   float view_h = std::max(0.0f, bounds_.bottom - bounds_.top);
   float total_h = static_cast<float>(row_count()) * kRowHeight +
-                  (!items_.empty() && !footer_label_.empty() ? 56.0f : 0.0f);
+                  (!items_.empty() && !footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
   return std::max(0.0f, total_h - view_h);
 }
 
@@ -98,7 +103,7 @@ bool VirtualList::step_inertia() {
 void VirtualList::scroll_to_index(int idx) {
   if (idx < 0 || idx >= static_cast<int>(items_.size())) return;
   float y = static_cast<float>(idx / col_count()) * kRowHeight;
-  float view_h = bounds_.bottom - bounds_.top;
+  float view_h = std::max(kRowHeight, (bounds_.bottom - bounds_.top) - bottom_inset_);
   if (y < scroll_y_) scroll_y_ = y;
   else if (y + kRowHeight > scroll_y_ + view_h) scroll_y_ = y + kRowHeight - view_h;
   velocity_y_ = 0.0f;
@@ -415,7 +420,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   // 极简滚动条指示
   float mscroll = max_scroll();
   if (mscroll > 1.0f) {
-    float total_h = static_cast<float>(row_count()) * kRowHeight + (!footer_label_.empty() ? 56.0f : 0.0f);
+    float total_h = static_cast<float>(row_count()) * kRowHeight + (!footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
     float ratio = view_h / total_h;
     float thumb_h = std::max(28.0f, view_h * ratio);
     float thumb_y = bounds_.top + (scroll_y_ / mscroll) * (view_h - thumb_h);

@@ -357,6 +357,7 @@ void MainWindow::on_paint() {
   dl_cancel_rc_ = {};
   if (overlay_ == OverlayMode::Lyrics) {
     D2D1_RECT_F rc = list_.bounds();
+    rc.bottom = std::min(rc.bottom, dock_.bounds().top - 8.0f);
     float rc_w = rc.right - rc.left;
     float rc_h = rc.bottom - rc.top;
     const TrackItem* cur_tr = player_.current_track();
@@ -418,7 +419,8 @@ void MainWindow::on_paint() {
     };
     bool can_lrc = cur_tr && cur_tr->kind != "radio" && cur_tr->kind != "podcast";
     if (!is_narrow && rc_w >= 640.0f) {
-      float split_x = rc.left + 320.0f;
+      float left_w = std::clamp(rc_w * 0.44f, 260.0f, 340.0f);
+      float split_x = rc.left + left_w;
       draw_cover_block(D2D1::RectF(rc.left, rc.top, split_x, rc.bottom));
       draw_lyrics_block(D2D1::RectF(split_x + 12.0f, rc.top, rc.right, rc.bottom));
     } else if (lyrics_in_cover_ && can_lrc) {
@@ -537,6 +539,7 @@ int MainWindow::compute_lyric_start(const D2D1_RECT_F& area, const std::vector<L
 void MainWindow::on_mouse_wheel(short delta) {
   if (overlay_ == OverlayMode::Lyrics) {
     D2D1_RECT_F rc = list_.bounds();
+    rc.bottom = std::min(rc.bottom, dock_.bounds().top - 8.0f);
     bool narrow = (d2d_.dip_width() < 720.0f) || ((rc.right - rc.left) < 640.0f);
     if (narrow && !lyrics_in_cover_) return;
     const auto& lrc = player_.lyrics();
@@ -681,7 +684,9 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   // 播放/歌词覆盖层点击：窄屏封面↔歌词切换，歌词行点击跳转进度
   if (overlay_ == OverlayMode::Lyrics) {
     D2D1_RECT_F rc = list_.bounds();
-    bool narrow = (w < 720.0f) || ((rc.right - rc.left) < 640.0f);
+    rc.bottom = std::min(rc.bottom, dock_.bounds().top - 8.0f);
+    float rc_w = rc.right - rc.left;
+    bool narrow = (w < 720.0f) || (rc_w < 640.0f);
     if (dip_x >= rc.left && dip_x <= rc.right && dip_y >= rc.top && dip_y <= rc.bottom) {
       const TrackItem* tr = player_.current_track();
       bool can_lrc = tr && tr->kind != "radio" && tr->kind != "podcast";
@@ -691,7 +696,8 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
         invalidate();
         return;
       }
-      float lrc_left = narrow ? rc.left : (rc.left + 332.0f);
+      float left_w = std::clamp(rc_w * 0.44f, 260.0f, 340.0f);
+      float lrc_left = narrow ? rc.left : (rc.left + left_w + 12.0f);
       const auto& lrc = player_.lyrics();
       if (!lrc.empty() && dip_x >= lrc_left && dip_y >= rc.top + 20.0f) {
         int start = compute_lyric_start(rc, lrc);
