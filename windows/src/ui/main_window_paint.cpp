@@ -166,7 +166,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
       bool is_remote = summary_.feed_is_remote("podcast", user_store_.podcast_source);
       std::string pod_region_id = summary_.feed_region_id("podcast");
       if (enabled_podcast_sources_.size() > 1) {
-        for (const auto& src : enabled_podcast_sources_) {
+        auto add_pod = [&](const std::string& src) {
           chips.push_back({utf8_to_wide(summary_.podcast_source_label(src)), user_store_.podcast_source == src, [this, src](float) {
             if (user_store_.podcast_source != src) {
               user_store_.podcast_source = src;
@@ -174,7 +174,10 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
               load_podcasts();
             }
           }});
-        }
+        };
+        auto is_reg = [&](const std::string& s) { const auto* m = summary_.find_source_meta(s, "podcast"); return m && m->region; };
+        for (const auto& src : enabled_podcast_sources_) if (!is_reg(src)) add_pod(src);
+        for (const auto& src : enabled_podcast_sources_) if (is_reg(src)) add_pod(src);
       }
       if (!pod_region_id.empty() && user_store_.podcast_source == pod_region_id) {
         chips.push_back({utf8_to_wide(podcast_country_label(user_store_.podcast_country) + " ▾"), false, [this, menu_pt](float x) { open_podcast_country_menu(menu_pt(x)); }});
@@ -189,7 +192,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
   } else if (active_tab_ == MainTab::Radio) {
     std::string radio_region_id = summary_.feed_region_id("radio");
     if (enabled_radio_sources_.size() > 1) {
-      for (const auto& src : enabled_radio_sources_) {
+      auto add_radio = [&](const std::string& src) {
         chips.push_back({utf8_to_wide(summary_.radio_source_label(src)), user_store_.radio_source == src, [this, src, radio_region_id](float) {
           if (user_store_.radio_source != src) {
             user_store_.radio_source = src;
@@ -199,7 +202,10 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
             load_radios();
           }
         }});
-      }
+      };
+      auto is_reg = [&](const std::string& s) { const auto* m = summary_.find_source_meta(s, "radio"); return m && m->region; };
+      for (const auto& src : enabled_radio_sources_) if (!is_reg(src)) add_radio(src);
+      for (const auto& src : enabled_radio_sources_) if (is_reg(src)) add_radio(src);
     }
     if (!radio_region_id.empty() && user_store_.radio_source == radio_region_id) {
       chips.push_back({utf8_to_wide(radio_country_label(user_store_.radio_country, radio_countries_) + " ▾"), false, [this, menu_pt](float x) { open_radio_country_menu(menu_pt(x)); }});
@@ -288,19 +294,19 @@ void MainWindow::on_paint() {
     dc->FillRoundedRectangle(D2D1::RoundedRect(s_rc, 18.0f, 18.0f), brush);
     brush->SetColor(theme_.border);
     dc->DrawRoundedRectangle(D2D1::RoundedRect(s_rc, 18.0f, 18.0f), brush, 1.0f);
+    brush->SetColor(theme_.text_secondary);
+    D2D1_RECT_F ico_rc{s_rc.left + (is_narrow ? 7.0f : 11.0f), s_rc.top, s_rc.left + (is_narrow ? 22.0f : 27.0f), s_rc.bottom};
+    dock_.icons().draw(dc, brush, ico_rc, IconKind::Search, is_narrow ? 13.5f : 14.5f);
     brush->SetColor(theme_.text_primary);
-    dc->DrawText(L"搜索", 2, btn_fmt, s_rc, brush);
+    D2D1_RECT_F txt_rc{ico_rc.right + 1.0f, s_rc.top, s_rc.right - (is_narrow ? 4.0f : 8.0f), s_rc.bottom};
+    dc->DrawText(L"搜索", 2, btn_fmt, txt_rc, brush);
   }
   {
     D2D1_RECT_F m_rc{w - 54.0f, 9.0f, w - 18.0f, 45.0f};
     brush->SetColor(D2D1::ColorF(theme_.text_primary.r, theme_.text_primary.g, theme_.text_primary.b, theme_.is_dark ? 0.035f : 0.028f));
     dc->FillRoundedRectangle(D2D1::RoundedRect(m_rc, 18.0f, 18.0f), brush);
     brush->SetColor(theme_.text_secondary);
-    float mx1 = m_rc.left + 10.0f, mx2 = m_rc.right - 10.0f;
-    for (float dy : {-5.0f, 0.0f, 5.0f}) {
-      float my = 27.0f + dy;
-      dc->DrawLine(D2D1::Point2F(mx1, my), D2D1::Point2F(mx2, my), brush, 1.85f);
-    }
+    dock_.icons().draw(dc, brush, m_rc, IconKind::Menu, 18.0f);
   }
 
   // 芯片栏（与 on_lbutton_down 共享 build_chips，支持小窗滚轮横滑）

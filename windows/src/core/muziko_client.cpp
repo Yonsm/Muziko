@@ -408,7 +408,8 @@ bool MuzikoClient::fetch_radio_boards(const std::string& id, int limit, const st
   if (auto carr = res.get("countries") ? res.get("countries")->as_array() : nullptr) {
     for (const auto& c : *carr) {
       CountryOption opt;
-      opt.id = c.str("id");
+      opt.id = c.str("code");
+      if (opt.id.empty()) opt.id = c.str("id");
       opt.name = c.str("name");
       if (!opt.name.empty()) out.countries.push_back(std::move(opt));
     }
