@@ -780,7 +780,7 @@ void MainWindow::load_mine() {
     rows = std::move(filtered);
     list_.set_empty_state((mine_sub_ == MineSubTab::LocalPlaylists || mine_sub_ == MineSubTab::CloudPlaylists) ? L"没有匹配的歌单" : L"没有匹配的曲目", L"");
   } else if (mine_sub_ == MineSubTab::LocalPlaylists) {
-    list_.set_empty_state(L"暂无自建歌单，点击右上角菜单「新建歌单」即可创建", L"");
+    list_.set_empty_state(L"暂无自建歌单", L"");
   } else if (mine_sub_ == MineSubTab::CloudPlaylists) {
     list_.set_empty_state(L"暂无云端歌单", L"");
   } else {
