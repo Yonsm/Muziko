@@ -305,6 +305,9 @@ private struct MuzikoBrandShape: Shape {
 public struct MuzikoThemeDotsView: View {
     @Binding public var themeRaw: String
     public var palette: WebPalette
+    #if os(macOS)
+    @State private var hoveredLabel: String? = nil
+    #endif
 
     public init(themeRaw: Binding<String>, palette: WebPalette) {
         self._themeRaw = themeRaw
@@ -327,6 +330,11 @@ public struct MuzikoThemeDotsView: View {
 
     @ViewBuilder
     private func dotButton(colors: (Color, Color), active: Bool, disabled: Bool = false, label: String, action: @escaping () -> Void) -> some View {
+        #if os(macOS)
+        let isHovered = (!disabled && hoveredLabel == label)
+        #else
+        let isHovered = false
+        #endif
         Button { withAnimation(.easeInOut(duration: 0.18)) { action() } } label: {
             Circle()
                 .fill(LinearGradient(stops: [
@@ -334,16 +342,20 @@ public struct MuzikoThemeDotsView: View {
                     .init(color: colors.1, location: 0.5), .init(color: colors.1, location: 1.0)
                 ], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .frame(width: dotSide, height: dotSide)
-                .overlay(Circle().stroke(active ? Color.clear : Color.gray.opacity(0.32), lineWidth: 1.2))
+                .overlay(Circle().stroke(active ? Color.clear : (isHovered ? palette.text2 : Color.gray.opacity(0.32)), lineWidth: isHovered ? 1.6 : 1.2))
                 .overlay(Circle().stroke(palette.bg, lineWidth: active ? 2 : 0).padding(-2))
                 .overlay(Circle().stroke(palette.accent, lineWidth: active ? 1.8 : 0).padding(-3.8))
-                .scaleEffect(active ? 1.08 : 1.0)
+                .scaleEffect(isHovered ? 1.14 : (active ? 1.08 : 1.0))
+                .animation(.easeOut(duration: 0.14), value: isHovered)
                 .frame(width: dotSide + 6, height: dotSide + 6)
                 .contentShape(Circle())
         }
         .buttonStyle(.muzikoPlain)
         .disabled(disabled)
         .opacity(disabled ? 0.3 : 1.0)
+        #if os(macOS)
+        .onHover { hoveredLabel = $0 ? label : (hoveredLabel == label ? nil : hoveredLabel) }
+        #endif
         .help(label)
         .accessibilityLabel(label)
     }
@@ -481,6 +493,9 @@ public extension MuzikoModalHeader where Center == EmptyView, Trailing == EmptyV
 public struct MuzikoSegmentBar: View {
     public let items: [(title: String, isActive: Bool, action: () -> Void)]
     public let pal: WebPalette
+    #if os(macOS)
+    @State private var hoveredIdx: Int? = nil
+    #endif
 
     public init(items: [(title: String, isActive: Bool, action: () -> Void)], pal: WebPalette) {
         self.items = items
@@ -489,21 +504,27 @@ public struct MuzikoSegmentBar: View {
 
     public var body: some View {
         HStack(spacing: 4) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
+                #if os(macOS)
+                let isHovered = (!item.isActive && hoveredIdx == idx)
+                #else
+                let isHovered = false
+                #endif
                 Button(action: item.action) {
                     Text(item.title)
                         .font(.system(size: 14, weight: .medium))
                         .lineLimit(1)
-                        .foregroundStyle(item.isActive ? pal.text : pal.text2)
+                        .foregroundStyle((item.isActive || isHovered) ? pal.text : pal.text2)
                         .padding(.horizontal, items.count >= 3 ? 12 : 16)
                         .frame(height: muzikoNavSide - 6)
-                        .background(item.isActive ? pal.card : Color.clear, in: Capsule())
+                        .background(item.isActive ? pal.card : (isHovered ? pal.cardHover.opacity(0.6) : Color.clear), in: Capsule())
                         .shadow(color: item.isActive ? pal.shadowColor : .clear, radius: 4, y: 1)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.muzikoPlain)
                 #if os(macOS)
                 .focusEffectDisabled()
+                .onHover { hoveredIdx = $0 ? idx : (hoveredIdx == idx ? nil : hoveredIdx) }
                 #endif
             }
         }
@@ -603,9 +624,10 @@ public struct MuzikoBtnLabel: View {
         .padding(.horizontal, hideLabel ? 0 : size.hPad)
         .frame(width: hideLabel ? size.height : nil, height: size.height)
         .background(fill, in: shape)
+        .overlay(shape.fill(Color.white.opacity(isPrimary && hovered && isEnabled ? 0.16 : 0)))
         .overlay(shape.stroke(stroke, lineWidth: stroke == .clear ? 0 : 1))
-        .shadow(color: size == .sm ? .clear : (isPrimary ? pal.accent.opacity(isEnabled ? 0.24 : 0) : pal.shadowColor), radius: isPrimary ? 8 : 5, y: isPrimary ? 3 : 1)
-        .opacity(!isEnabled ? 0.38 : (isPrimary && hovered ? 0.92 : 1.0))
+        .shadow(color: isPrimary ? pal.accent.opacity(isEnabled ? (hovered ? 0.36 : (size == .sm ? 0.18 : 0.24)) : 0) : (size == .sm ? .clear : pal.shadowColor), radius: isPrimary ? (hovered ? 10 : 8) : 5, y: isPrimary ? 3 : 1)
+        .opacity(isEnabled ? 1.0 : 0.38)
         .contentShape(shape)
     }
 }

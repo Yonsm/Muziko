@@ -30,6 +30,10 @@ public struct SettingsView: View {
     @State private var showSourcesSheet: Bool = false
     @State private var aboutRows: [[String]] = []
     @State private var aboutSeq: Int = 0
+    #if os(macOS)
+    @State private var hoveredQuality: AudioQuality? = nil
+    @State private var hoveredRemoteAddr: Bool = false
+    #endif
 
     private let onClose: (() -> Void)?
     private let onPickMusicFolder: (() -> Void)?
@@ -162,20 +166,28 @@ public struct SettingsView: View {
                     HStack(spacing: 2) {
                         ForEach(AudioQuality.allCases) { q in
                             let active = (player.audioQuality == q)
+                            #if os(macOS)
+                            let isHovered = (hoveredQuality == q && !active)
+                            #else
+                            let isHovered = false
+                            #endif
                             Button {
                                 player.audioQuality = q
                                 state.showToast(tr("音质已切换：\(q.label)", "Quality: \(q.label)"))
                             } label: {
                                 Text(q.label)
                                     .font(.system(size: MuzikoBtnSize.sm.fontSize, weight: .medium))
-                                    .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
+                                    .foregroundStyle(active ? pal.chipActiveFg : (isHovered ? pal.text : pal.text2))
                                     .lineLimit(1)
                                     .padding(.horizontal, 11)
                                     .frame(height: MuzikoBtnSize.sm.height - 6)
-                                    .background(active ? pal.chipActiveBg : Color.clear, in: Capsule())
+                                    .background(active ? pal.chipActiveBg : (isHovered ? pal.cardHover : Color.clear), in: Capsule())
                                     .contentShape(Capsule())
                             }
                             .buttonStyle(.muzikoPlain)
+                            #if os(macOS)
+                            .onHover { hoveredQuality = $0 ? q : (hoveredQuality == q ? nil : hoveredQuality) }
+                            #endif
                         }
                     }
                     .padding(3)
@@ -369,14 +381,22 @@ public struct SettingsView: View {
                 copyToClipboard(addr)
                 state.showToast(tr("已复制", "Copied"))
             } label: {
+                #if os(macOS)
+                let hov = hoveredRemoteAddr
+                #else
+                let hov = false
+                #endif
                 Text(addr)
                     .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(pal.accent)
+                    .underline(hov)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .opacity(hov ? 0.82 : 1.0)
             }
             .buttonStyle(.plain)
             #if os(macOS)
+            .onHover { hoveredRemoteAddr = $0 }
             .help(tr("点击复制", "Click to copy"))
             #endif
         } else {
@@ -406,6 +426,9 @@ struct SwitchRemoteCoreSheet: View {
     @State private var spinnerTask: Task<Void, Never>? = nil
     @State private var errorMessage: String? = nil
     @FocusState private var isFieldFocused: Bool
+    #if os(macOS)
+    @State private var clearHovered: Bool = false
+    #endif
 
     init(
         initialURL: String,
@@ -450,13 +473,22 @@ struct SwitchRemoteCoreSheet: View {
                     urlInput = ""
                     errorMessage = nil
                 } label: {
+                    #if os(macOS)
+                    let hov = clearHovered
+                    #else
+                    let hov = false
+                    #endif
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 14))
-                        .foregroundStyle(pal.text3)
+                        .foregroundStyle(hov ? pal.text : pal.text3)
                         .frame(width: 24, height: 24)
+                        .background(hov ? pal.line : Color.clear, in: Circle())
                         .contentShape(Circle())
                 }
                 .buttonStyle(.muzikoPlain)
+                #if os(macOS)
+                .onHover { clearHovered = $0 }
+                #endif
                 .opacity(showClear ? 1 : 0)
                 .allowsHitTesting(showClear && !isConnecting)
                 .accessibilityHidden(!showClear)
@@ -634,12 +666,20 @@ private struct SourcesManageSheet: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             HStack(spacing: 8) {
-                MuzikoBtn(tr("复制天书", "Copy Tianshu"), pal: pal, variant: .secondary, size: .sm) {
+                MuzikoBtn(tr("天书", "Tianshu"), pal: pal, variant: .secondary, size: .sm) {
                     copyToClipboard(tianshu.isEmpty ? "{}" : tianshu); state.showToast(tr("已复制", "Copied"))
                 }
+                .disabled(isSaving)
+                MuzikoBtn(tr("默认", "Default"), pal: pal, variant: .secondary, size: .sm) {
+                    jsonText = "{\"include\":[\"builtin\"]}"
+                    editMode = true
+                }
+                .disabled(isSaving)
                 Spacer()
                 MuzikoBtn(editMode ? tr("开关", "Switches") : tr("编辑", "Edit"), pal: pal, variant: .secondary, size: .sm) { editMode.toggle() }
+                    .disabled(isSaving)
                 MuzikoBtn(tr("保存", "Save"), pal: pal, variant: .primary, size: .sm, loading: isSaving, action: save)
+                    .disabled(isSaving)
             }
         }
         .padding(18)

@@ -204,14 +204,35 @@ extension MainShellView {
 
     func dockTabButton(_ tab: MuzikoTab, width: CGFloat?, height: CGFloat, onReselect: @escaping () -> Void) -> some View {
         let active = (selectedTab == tab)
-        return Button {
+        return DockTabButtonView(tab: tab, active: active, width: width, height: height, pal: pal) {
             muzikoHaptic(.light)
             if active {
                 onReselect()
             } else {
                 selectedTab = tab
             }
-        } label: {
+        }
+    }
+}
+
+private struct DockTabButtonView: View {
+    let tab: MuzikoTab
+    let active: Bool
+    let width: CGFloat?
+    let height: CGFloat
+    let pal: WebPalette
+    let action: () -> Void
+    #if os(macOS)
+    @State private var isHovered: Bool = false
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        let hov = (!active && isHovered)
+        #else
+        let hov = false
+        #endif
+        Button(action: action) {
             VStack(spacing: 3) {
                 MuzikoSymbolView(tab == .library ? "muziko.music" : tab.sfSymbol, size: 20, weight: active ? .semibold : .regular)
                     .frame(height: 22)
@@ -222,16 +243,19 @@ extension MainShellView {
                     .font(.system(size: 11.5, weight: .medium))
                     #endif
             }
-            .foregroundStyle(active ? pal.accent : pal.text3)
+            .foregroundStyle(active ? pal.accent : (hov ? pal.text2 : pal.text3))
             .frame(maxWidth: width == nil ? .infinity : nil)
             .frame(width: width, height: height)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(active ? pal.tabLens : Color.clear)
+                    .fill(active ? pal.tabLens : (hov ? pal.cardHover.opacity(0.6) : Color.clear))
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.muzikoPlain)
+        #if os(macOS)
+        .onHover { isHovered = $0 }
+        #endif
     }
 }
 
@@ -348,6 +372,11 @@ struct DockPlayerConsole: View {
     var isInlineAccessory: Bool = false
     let onOpenNowPlaying: (Int) -> Void
     private static let optTransition: AnyTransition = .opacity.combined(with: .scale(scale: 0.88))
+    #if os(macOS)
+    @State private var infoHovered: Bool = false
+    @State private var playHovered: Bool = false
+    @State private var speedHovered: Bool = false
+    #endif
 
     // 4→10 通用优先级预算：1=歌词 2=上一首 3=循环 4=倍速 5=定时 6=音量
     private var optLevel: Int {
@@ -415,9 +444,18 @@ struct DockPlayerConsole: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    #if os(macOS)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(infoHovered ? pal.cardHover : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, -6)
+                    #endif
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                #if os(macOS)
+                .onHover { infoHovered = $0 }
+                #endif
                 .help(tr("展开正在播放与歌词", "Open Now Playing & Lyrics"))
 
                 HStack(spacing: dense ? 1 : 3) {
@@ -459,14 +497,23 @@ struct DockPlayerConsole: View {
                             onPlayFallback?()
                         }
                     } label: {
+                        #if os(macOS)
+                        let pHov = playHovered
+                        #else
+                        let pHov = false
+                        #endif
                         MuzikoSymbolView(player.isPlayingOrLoading ? "pause.fill" : "play.fill", size: !showProgressRow ? 15 : (isCompact ? 18 : 20))
                             .foregroundStyle(pal.accentFg)
                             .frame(width: playSize, height: playSize)
                             .background(pal.accent, in: Circle())
+                            .overlay(Circle().fill(Color.white.opacity(pHov ? 0.16 : 0)))
                             .modifier(PlayPulseModifier(active: player.isBuffering || isLoadingFallback, color: pal.accent))
                             .contentShape(Circle())
                     }
                     .buttonStyle(.muzikoIcon)
+                    #if os(macOS)
+                    .onHover { playHovered = $0 }
+                    #endif
                     .help(hasTrack ? tr("播放 / 暂停 (Space)", "Play / Pause (Space)") : tr("播放当前列表", "Play current list"))
 
                     dockIconButton("forward.end.fill", disabled: !hasQueue, help: tr("下一首 (→)", "Next (→)")) {
@@ -486,15 +533,24 @@ struct DockPlayerConsole: View {
                             let r = player.cyclePlaybackRate()
                             state.showToast(String(format: tr("倍速 %.2gx", "Speed %.2gx"), r))
                         } label: {
+                            #if os(macOS)
+                            let spHov = (!isLive && speedHovered)
+                            #else
+                            let spHov = false
+                            #endif
                             Text(speedText)
                                 .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(speedActive ? pal.accent : pal.text2)
+                                .foregroundStyle(speedActive ? pal.accent : (spHov ? pal.text : pal.text2))
                                 .frame(width: 40, height: 34)
+                                .background(spHov ? pal.line : Color.clear, in: Capsule())
                                 .opacity(isLive ? 0.38 : 1.0)
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.muzikoIcon)
                         .disabled(isLive)
+                        #if os(macOS)
+                        .onHover { speedHovered = $0 }
+                        #endif
                         .help(isLive ? tr("直播流不支持倍速", "Speed unavailable for live stream") : tr("播放倍速", "Playback speed"))
                         .transition(Self.optTransition)
                     }

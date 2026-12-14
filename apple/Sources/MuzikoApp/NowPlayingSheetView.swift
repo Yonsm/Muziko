@@ -30,6 +30,9 @@ public struct NowPlayingSheetView: View {
     @State private var dragScrollDelta: Int = 0
     @State private var dragAutoScrollDir: Int = 0
     @State private var dragAutoScrollTask: Task<Void, Never>? = nil
+    #if os(macOS)
+    @State private var playBtnHovered: Bool = false
+    #endif
 
     private let initialPanel: Int
     @State private var queueLocateToken: Int = 0
@@ -491,11 +494,17 @@ public struct NowPlayingSheetView: View {
                 player.togglePlayPause()
             } label: {
                 let activePlay = player.isPlayingOrLoading
+                #if os(macOS)
+                let pHov = (hasTrack && playBtnHovered)
+                #else
+                let pHov = false
+                #endif
                 ZStack {
                     Circle()
                         .fill(pal.accent)
+                        .overlay(Circle().fill(Color.white.opacity(pHov ? 0.16 : 0)))
                         .frame(width: 52, height: 52)
-                        .shadow(color: pal.accent.opacity(hasTrack ? 0.28 : 0.0), radius: 10, y: 4)
+                        .shadow(color: pal.accent.opacity(hasTrack ? (pHov ? 0.40 : 0.28) : 0.0), radius: pHov ? 13 : 10, y: 4)
                         .modifier(PlayPulseModifier(active: player.isBuffering, color: pal.accent))
                     MuzikoSymbolView(activePlay ? "pause.fill" : "play.fill", size: 24)
                         .foregroundStyle(pal.accentFg)
@@ -507,6 +516,7 @@ public struct NowPlayingSheetView: View {
             .disabled(!hasTrack)
             #if os(macOS)
             .focusEffectDisabled()
+            .onHover { playBtnHovered = $0 }
             .help(tr("播放 / 暂停", "Play / Pause"))
             #endif
 
@@ -1197,6 +1207,9 @@ struct AddToPlaylistModal: View {
     @State private var newName: String = ""
     @State private var isSubmitting: Bool = false
     @FocusState private var isNameFocused: Bool
+    #if os(macOS)
+    @State private var hoveredPlaylistID: String? = nil
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1213,6 +1226,11 @@ struct AddToPlaylistModal: View {
                 ScrollView {
                     VStack(spacing: 6) {
                         ForEach(state.playlists) { pl in
+                            #if os(macOS)
+                            let isHovered = (hoveredPlaylistID == pl.id)
+                            #else
+                            let isHovered = false
+                            #endif
                             Button {
                                 isSubmitting = true
                                 Task {
@@ -1238,12 +1256,15 @@ struct AddToPlaylistModal: View {
                                 }
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 9)
-                                .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.line, lineWidth: 1))
+                                .background(isHovered ? pal.cardHover : pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(isHovered ? pal.lineStrong : pal.line, lineWidth: 1))
                                 .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                             }
                             .buttonStyle(.plain)
                             .disabled(isSubmitting)
+                            #if os(macOS)
+                            .onHover { hoveredPlaylistID = $0 ? pl.id : (hoveredPlaylistID == pl.id ? nil : hoveredPlaylistID) }
+                            #endif
                         }
                     }
                 }

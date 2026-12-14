@@ -15,6 +15,39 @@ func copyToClipboard(_ text: String) {
 import SwiftUI
 import MuzikoCore
 
+private struct ShellSegButton: View {
+    let title: String
+    let active: Bool
+    let pal: WebPalette
+    let action: () -> Void
+    #if os(macOS)
+    @State private var isHovered: Bool = false
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        let hov = (!active && isHovered)
+        #else
+        let hov = false
+        #endif
+        Button(action: action) {
+            Text(title)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .font(.system(size: 14.5, weight: .medium))
+                .foregroundStyle(active ? pal.chipActiveFg : (hov ? pal.text : pal.text2))
+                .padding(.horizontal, 12)
+                .frame(height: muzikoSearchH - 10)
+                .background(active ? pal.chipActiveBg : (hov ? pal.cardHover : Color.clear), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.muzikoPlain)
+        #if os(macOS)
+        .onHover { isHovered = $0 }
+        #endif
+    }
+}
+
 extension MainShellView {
     // MARK: - Panel 1: 发现 (Discover)
 
@@ -30,18 +63,7 @@ extension MainShellView {
     }
 
     func segButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .font(.system(size: 14.5, weight: .medium))
-                .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
-                .padding(.horizontal, 12)
-                .frame(height: muzikoSearchH - 10)
-                .background(active ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        }
-        .buttonStyle(.muzikoPlain)
+        ShellSegButton(title: title, active: active, pal: pal, action: action)
     }
 
     func segBar<Content: View>(@ViewBuilder content: () -> Content) -> some View {

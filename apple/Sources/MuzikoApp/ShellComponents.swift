@@ -233,6 +233,10 @@ struct ShellSearchFieldView: View {
     @FocusState private var isFocused: Bool
     @State private var showHistory: Bool = false
     @State private var hoveredKey: String? = nil
+    #if os(macOS)
+    @State private var clearHovered: Bool = false
+    @State private var submitHovered: Bool = false
+    #endif
 
     private var canShowHistory: Bool {
         !history.isEmpty && text.isEmpty
@@ -273,27 +277,45 @@ struct ShellSearchFieldView: View {
                     Button {
                         onClear()
                     } label: {
+                        #if os(macOS)
+                        let cHov = clearHovered
+                        #else
+                        let cHov = false
+                        #endif
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 14))
-                            .foregroundStyle(pal.text3)
+                            .foregroundStyle(cHov ? pal.text : pal.text3)
                             .frame(width: 24, height: 24)
+                            .background(cHov ? pal.line : Color.clear, in: Circle())
                             .contentShape(Circle())
                     }
                     .buttonStyle(.muzikoPlain)
+                    #if os(macOS)
+                    .onHover { clearHovered = $0 }
+                    #endif
 
                     Button {
                         showHistory = false
                         isFocused = false
                         onSubmit()
                     } label: {
+                        #if os(macOS)
+                        let sHov = submitHovered
+                        #else
+                        let sHov = false
+                        #endif
                         Image(systemName: "return")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(pal.accentFg)
                             .frame(width: 28, height: 28)
                             .background(pal.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(sHov ? 0.16 : 0)))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.muzikoPlain)
+                    #if os(macOS)
+                    .onHover { submitHovered = $0 }
+                    #endif
                 }
                 .padding(.trailing, 8)
             }
@@ -568,8 +590,16 @@ struct ShellChipButton: View {
     let action: () -> Void
     @Environment(\.shellChipsScroll) private var chipsScroll
     @State private var chipFrame: CGRect = .zero
+    #if os(macOS)
+    @State private var isHovered: Bool = false
+    #endif
 
     var body: some View {
+        #if os(macOS)
+        let hov = (!active && isHovered)
+        #else
+        let hov = false
+        #endif
         Button {
             dismissMuzikoKeyboard()
             chipsScroll?.ensureVisible(chipFrame, animated: true)
@@ -577,15 +607,18 @@ struct ShellChipButton: View {
         } label: {
             Text(title)
                 .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
+                .foregroundStyle(active ? pal.chipActiveFg : (hov ? pal.text : pal.text2))
                 .padding(.horizontal, 16)
                 .frame(height: 36)
-                .background(active ? pal.chipActiveBg : pal.card, in: Capsule())
-                .overlay(Capsule().stroke(active ? Color.clear : pal.line, lineWidth: 1))
+                .background(active ? pal.chipActiveBg : (hov ? pal.cardHover : pal.card), in: Capsule())
+                .overlay(Capsule().stroke(active ? Color.clear : (hov ? pal.lineStrong : pal.line), lineWidth: 1))
                 .shadow(color: active ? .clear : pal.shadowColor, radius: 5, y: 1)
                 .contentShape(Capsule())
         }
         .buttonStyle(.muzikoPlain)
+        #if os(macOS)
+        .onHover { isHovered = $0 }
+        #endif
         .background(GeometryReader { geo in
             let f = geo.frame(in: .named(shellChipsCoordSpace))
             Color.clear

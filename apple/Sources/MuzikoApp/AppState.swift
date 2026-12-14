@@ -33,7 +33,7 @@ public enum MineTabMode: Equatable, Sendable {
     public var emptyMessage: String {
         switch self {
         case .favorites: return tr("暂无收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
-        case .localPlaylists: return tr("暂无自建歌单，点击右上角菜单「新建歌单」即可创建", "No playlists yet — create one from the top-right menu")
+        case .localPlaylists: return tr("暂无自建歌单", "No playlists yet")
         case .cloudPlaylists: return tr("暂无云端歌单", "No cloud playlists")
         case .podcast: return tr("暂无播客收藏，订阅频道或收藏单集后会显示在这里", "No podcasts yet — follow a show or favorite an episode")
         case .radio: return tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet")
