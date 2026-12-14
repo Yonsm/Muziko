@@ -347,18 +347,14 @@ private fun PlayerActivity.clearActiveSearchHistory() {
 }
 
 /** 对齐 Web / macOS / iOS：搜索框为空聚焦或点击时下拉展示历史关键词与「清空历史」，不抢占输入焦点。 */
-internal fun PlayerActivity.showSearchHistoryDropdown(allowNonTouch: Boolean = false) {
-    if (!isUiAlive() || (!allowNonTouch && !searchEt.isInTouchMode) || searchBarBox.visibility != View.VISIBLE || searchEt.text.toString().isNotEmpty()) return
-    if (searchHistoryPopupOpen && activeDropdown?.isShowing == true) return
+internal fun PlayerActivity.showSearchHistoryDropdown(allowNonTouch: Boolean = false): Boolean {
+    if (!isUiAlive() || (!allowNonTouch && !searchEt.isInTouchMode) || searchBarBox.visibility != View.VISIBLE || searchEt.text.toString().isNotEmpty()) return false
+    if (searchHistoryPopupOpen && activeDropdown?.isShowing == true) return true
     val history = currentSearchHistory()
-    if (history.isEmpty()) return
+    if (history.isEmpty()) return false
     val entries = ArrayList<DropEntry>(history.size + 4)
     if (allowNonTouch) {
-        entries.add(DropEntry(tr("直接输入关键词", "Type keyword")) {
-            searchEt.requestFocus()
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-            imm?.showSoftInput(searchEt, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-        })
+        entries.add(DropEntry(tr("直接输入关键词", "Type keyword")) { showSearchIme() })
         entries.add(DropEntry("", isDivider = true))
     }
     for (kw in history) {
@@ -373,6 +369,7 @@ internal fun PlayerActivity.showSearchHistoryDropdown(allowNonTouch: Boolean = f
     })
     showDropdownPopup(searchFieldBox, entries, alignRight = false, focusable = allowNonTouch, matchAnchorWidth = true)
     searchHistoryPopupOpen = true
+    return true
 }
 
 
@@ -1173,6 +1170,7 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
     rows.forEachIndexed { idx, (lbl, value, copyable) -> addInfoRowView(lbl, value, copyable, idx == 0) }
     card.addView(ScrollView(this).apply {
         isVerticalScrollBarEnabled = false
+        isFocusable = false
         addView(infoCard)
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(12) })
     val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }

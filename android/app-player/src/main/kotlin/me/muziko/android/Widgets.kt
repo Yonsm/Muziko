@@ -516,19 +516,40 @@ internal class MuzikoCardDialog(
             if (!box.isInTouchMode || host.isTelevision()) {
                 val preferred = initialFocus?.takeIf { it.isShown && it.isFocusable && it.isEnabled }
                 if (preferred != null) preferred.requestFocus()
-                else if (box.findFocus() == null) {
-                    val items = content.collectFocusables()
+                else {
+                    val cur = box.findFocus()
                     val closeLabel = tr("关闭", "Close")
-                    (items.firstOrNull { it.contentDescription != closeLabel } ?: items.firstOrNull())?.requestFocus()
+                    val backLabel = tr("返回", "Back")
+                    if (cur == null || cur.contentDescription == closeLabel || cur.contentDescription == backLabel) {
+                        val items = content.collectFocusables()
+                        (items.firstOrNull { it.contentDescription != closeLabel && it.contentDescription != backLabel } ?: items.firstOrNull())?.requestFocus()
+                    }
                 }
             }
         }
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
-            onBackPressed()
-            return true
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            if (event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
+                onBackPressed()
+                return true
+            }
+            val edit = currentFocus as? EditText
+            if (edit != null && (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP || event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN)) {
+                val up = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP
+                val len = edit.length()
+                val layout = edit.layout
+                val atEdge = len == 0 || layout == null || if (up) {
+                    layout.getLineForOffset(edit.selectionStart.coerceIn(0, len)) == 0
+                } else {
+                    layout.getLineForOffset(edit.selectionEnd.coerceIn(0, len)) >= (layout.lineCount - 1).coerceAtLeast(0)
+                }
+                if (atEdge) {
+                    val next = android.view.FocusFinder.getInstance().findNextFocus(box, edit, if (up) View.FOCUS_UP else View.FOCUS_DOWN)
+                    if (next != null && next !== edit && next.requestFocus()) return true
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
     }
@@ -713,7 +734,7 @@ internal fun Activity.showInputDialog(
             }
         })
     }
-    if (initial.isEmpty()) input.requestFocus() else box.requestFocus()
+    if (initial.isEmpty() || isTelevision()) input.requestFocus() else box.requestFocus()
 }
 
 internal data class DropEntry(
@@ -760,6 +781,7 @@ internal object DropdownPopup {
             }
         }.apply {
             isVerticalScrollBarEnabled = false
+            isFocusable = false
             background = context.cardBorderBg(theme.card, theme.lineStrong, context.dp(14))
             clipToOutline = true
             addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))

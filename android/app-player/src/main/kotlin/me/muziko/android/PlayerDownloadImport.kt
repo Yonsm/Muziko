@@ -454,11 +454,20 @@ internal fun PlayerActivity.openMusicDirPicker() {
 }
 
 internal fun PlayerActivity.launchMusicDirPicker() {
+    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+    val resolved = intent.resolveActivity(packageManager)
+    if (resolved == null ||
+        resolved.packageName.contains("stub", ignoreCase = true) ||
+        resolved.className.contains("Stub", ignoreCase = true)
+    ) {
+        openMusicDirPickerFallback()
+        return
+    }
     try {
         @Suppress("DEPRECATION")
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_PICK_MUSIC_DIR)
+        startActivityForResult(intent, REQ_PICK_MUSIC_DIR)
     } catch (_: Throwable) {
-        showInputDialog(tr("选择目录", "Choose Folder"), message = tr("输入本机音乐目录路径", "Enter local music folder path"), hint = "/storage/emulated/0/Music", initial = MuzikoConfig.getMusicDir(this), singleLine = true) { applyMusicDir(it) }
+        openMusicDirPickerFallback()
     }
 }
 

@@ -180,6 +180,27 @@ private fun PlayerActivity.updateScanBarVisibility() {
     if (!anim.isStarted) anim.start()
 }
 
+internal fun PlayerActivity.showSearchIme() {
+    if (!isUiAlive() || !isSearchEtReady) return
+    searchEt.requestFocus()
+    searchEt.setSelection(searchEt.text?.length ?: 0)
+    fun open(allowForced: Boolean): Boolean {
+        if (!isUiAlive() || !searchEt.hasFocus()) return true
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            searchEt.windowInsetsController?.show(android.view.WindowInsets.Type.ime())
+        }
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return false
+        @Suppress("DEPRECATION")
+        return imm.showSoftInput(searchEt, InputMethodManager.SHOW_IMPLICIT) ||
+            (allowForced && imm.showSoftInput(searchEt, InputMethodManager.SHOW_FORCED))
+    }
+    searchEt.post {
+        if (!open(allowForced = false)) {
+            searchEt.postDelayed({ open(allowForced = true) }, 120L)
+        }
+    }
+}
+
 internal fun PlayerActivity.hideKeyboard() {
     activeDropdown?.dismiss()
     val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
@@ -251,9 +272,10 @@ internal fun PlayerActivity.switchTab(tab: String) {
     ensureTabLoaded(tab)
     val saved = tabScrollPos[tab]
     if (saved != null) {
+        cancelPendingPinHeader()
         trackListView.setSelectionFromTop(saved.first, saved.second)
     } else {
-        trackListView.setSelection(0)
+        pinHeaderToTop()
     }
     listCardWrap.animate().cancel()
     listCardWrap.alpha = 0.35f
@@ -553,12 +575,16 @@ private fun PlayerActivity.renderLibraryTabImpl() {
     restoreFocusAfterRefresh()
 }
 
-private fun PlayerActivity.ensureTrackAdapter() {
-    if (showingPodcastChannelList || currentListAdapter() !== trackAdapter) {
-        showingPodcastChannelList = false
-        trackListView.adapter = trackAdapter
+private fun PlayerActivity.ensureListAdapter(target: android.widget.BaseAdapter, isPodcastList: Boolean) {
+    if (showingPodcastChannelList != isPodcastList || currentListAdapter() !== target) {
+        val keepTop = trackListView.firstVisiblePosition <= 1
+        showingPodcastChannelList = isPodcastList
+        trackListView.adapter = target
+        if (keepTop) pinHeaderToTop()
     }
 }
+
+private fun PlayerActivity.ensureTrackAdapter() = ensureListAdapter(trackAdapter, isPodcastList = false)
 
 internal fun PlayerActivity.renderPodcastTab() = preserveBarFocus { renderPodcastTabImpl() }
 private fun PlayerActivity.renderPodcastTabImpl() {
@@ -637,10 +663,7 @@ private fun PlayerActivity.renderPodcastTabImpl() {
     cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE
 
 
-    showingPodcastChannelList = true
-    if (currentListAdapter() !== podcastFeedAdapter) {
-        trackListView.adapter = podcastFeedAdapter
-    }
+    ensureListAdapter(podcastFeedAdapter, isPodcastList = true)
     displayedPodcastFeeds = when {
         podcastSearchMode -> podcastSearchResults
         !isPodRemote -> podcastFeeds
@@ -867,8 +890,8 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
             val key = "cloud:$s"
             addBarChip(chipsScroll, chipsContainer, lbl, mineMode == key) {
                 mineMode = key; userStore.setMineTab(key)
-                if (!cloudPlaylists.containsKey(s)) loadCloudPlaylists(s)
                 renderMineTab()
+                if (!cloudPlaylists.containsKey(s) && !cloudPlLoading.contains(s)) loadCloudPlaylists(s)
             }
         }
     }
@@ -925,10 +948,7 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
         val fSubs = sortByPref(if (q.isEmpty()) podSubs else podSubs.filter { it.name.lowercase().contains(q) || it.category.lowercase().contains(q) }, { it.name })
         val fEps = sortByPref(filterTracks(podFavEps), { it.title }, { it.artist })
         if (fSubs.isNotEmpty()) {
-            showingPodcastChannelList = true
-            if (currentListAdapter() !== podcastFeedAdapter) {
-                trackListView.adapter = podcastFeedAdapter
-            }
+            ensureListAdapter(podcastFeedAdapter, isPodcastList = true)
             displayedPodcastFeeds = fSubs
             displayedTracks = fEps
             updateHeaderActions()

@@ -72,7 +72,29 @@ internal fun PlayerActivity.collectDockUnifiedItems(): List<View> = bottomNav.co
 internal fun PlayerActivity.focusActiveTabButton(): Boolean = (tabButtons[activeTab]?.container?.takeIf { it.isShown && it.isFocusable }
     ?: bottomNav.collectFocusables().firstOrNull())?.requestFocus() == true
 
-internal fun PlayerActivity.focusTopBar(): Boolean = headerWrap.collectFocusables().firstOrNull()?.requestFocus() == true
+internal fun PlayerActivity.focusTopBar(): Boolean {
+    val target = headerWrap.collectFocusables().firstOrNull() ?: return false
+    ensureHeaderFullyVisible { target.requestFocus() }
+    return true
+}
+
+internal fun PlayerActivity.cancelPendingPinHeader() {
+    pendingPinHeader?.let { trackListView.removeCallbacks(it) }
+    pendingPinHeader = null
+}
+
+internal fun PlayerActivity.pinHeaderToTop() {
+    cancelPendingPinHeader()
+    trackListView.setSelectionFromTop(0, 0)
+    val task = Runnable {
+        pendingPinHeader = null
+        if (isUiAlive() && trackListView.firstVisiblePosition <= 1) {
+            trackListView.setSelectionFromTop(0, 0)
+        }
+    }
+    pendingPinHeader = task
+    trackListView.post(task)
+}
 
 internal fun PlayerActivity.moveFocusInGroup(items: List<View>, focused: View, forward: Boolean) {
     val idx = items.indexOfFirst { isDescendantOf(focused, it) }
@@ -206,11 +228,11 @@ internal fun PlayerActivity.focusNearestVisibleListCell(fromBottom: Boolean) {
         if (dataRow !in 0 until rowCount) continue
         val v = trackListView.getChildAt(i) ?: continue
         if (v.bottom > safeTop + dp(8) && v.top < safeBottom - dp(8)) {
-            focusListCell(dataRow, 0, movingDown = !fromBottom)
+            focusListCell(dataRow, 0, movingDown = fromBottom)
             return
         }
     }
-    focusListCell(if (fromBottom) rowCount - 1 else 0, 0, movingDown = !fromBottom)
+    focusListCell(if (fromBottom) rowCount - 1 else 0, 0, movingDown = fromBottom)
 }
 
 internal fun PlayerActivity.preserveBarFocus(rebuild: () -> Unit) {
@@ -248,6 +270,9 @@ internal fun PlayerActivity.preserveFocusInContainer(container: ViewGroup, rebui
             val target = savedKey?.let { k -> items.firstOrNull { it.focusKey() == k } }
                 ?: items[savedIdx.coerceIn(0, items.lastIndex)]
             target.requestFocus()
+            if (container === chipsContainer || container === cardsContainer || container === searchLeftSlot) {
+                ensureHeaderFullyVisible { if (target.isAttachedToWindow && !target.hasFocus()) target.requestFocus() }
+            }
         }
     }
 }
@@ -261,7 +286,8 @@ internal fun PlayerActivity.notifyAdapterPreservingFocus(adapter: BaseAdapter) {
     if (wasCell && (!rootLayout.isInTouchMode || isTv)) {
         trackListView.post {
             if (!isUiAlive()) return@post
-            if (rootLayout.findFocus() == null) {
+            val cur = rootLayout.findFocus()
+            if (cur == null || cur === trackListView || isDescendantOf(cur, headerWrap)) {
                 val count = currentListAdapter()?.count ?: 0
                 if (count > 0) focusListCell(savedRow.coerceAtMost(count - 1), savedCol)
             }

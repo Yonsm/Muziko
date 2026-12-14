@@ -242,6 +242,7 @@ class PlayerActivity : Activity() {
     internal lateinit var listCardWrap: FrameLayout
     internal lateinit var listScanBar: View
     internal lateinit var trackListView: ListView
+    internal var pendingPinHeader: Runnable? = null
     internal lateinit var emptyHintBox: LinearLayout
     internal lateinit var emptyHintIcon: ImageView
     internal lateinit var emptyHintTv: TextView
@@ -784,7 +785,9 @@ class PlayerActivity : Activity() {
 
     /** 权限被拒时退化为手输路径，保证入口始终可用。 */
     internal fun openMusicDirPickerFallback() {
-        showInputDialog(tr("选择目录", "Choose Folder"), message = tr("输入本机音乐目录路径", "Enter local music folder path"), hint = "/storage/emulated/0/Music", initial = MuzikoConfig.getMusicDir(this), singleLine = true) { applyMusicDir(it) }
+        showInputDialog(tr("选择目录", "Choose Folder"), message = tr("输入本机音乐目录路径", "Enter local music folder path"), hint = "/storage/emulated/0/Music", initial = MuzikoConfig.getMusicDir(this), singleLine = true) { path ->
+            path.trim().takeIf { it.isNotEmpty() }?.let { applyMusicDir(it) }
+        }
     }
 
     override fun onDestroy() {
@@ -884,7 +887,7 @@ class PlayerActivity : Activity() {
         if (activeTab == "mine") {
             renderMineTab()
         } else {
-            trackAdapter.notifyDataSetChanged()
+            notifyAdapterPreservingFocus(trackAdapter)
         }
         updateMiniPlayer()
         nowPlayingDialog?.takeIf { it.isShowing }?.refresh()

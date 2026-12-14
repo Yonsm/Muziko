@@ -319,6 +319,7 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
 
     val scroll = ScrollView(this).apply {
         isVerticalScrollBarEnabled = false
+        isFocusable = false
         isFillViewport = true
         addView(card)
     }
@@ -345,35 +346,60 @@ private fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
     var dlgRef: MuzikoCardDialog? = null
     val rowsBox = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; background = cardBorderBg(th.bg, th.line, dp(16))
-        setPadding(dp(14), dp(4), dp(14), dp(4))
+        setPadding(dp(6), dp(6), dp(6), dp(6))
     }
-    val rowsScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(rowsBox) }
+    val rowsScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; addView(rowsBox) }
     val et = EditText(this).apply {
         typeface = Typeface.MONOSPACE; textSize = 12.5f; setTextColor(th.text); setHintTextColor(th.text3)
-        gravity = Gravity.TOP or Gravity.START; background = cardBorderBg(th.bg, th.line, dp(14))
+        gravity = Gravity.TOP or Gravity.START; background = focusableBorderBg(th.bg, th.line, dp(14), th.accent)
         setPadding(dp(14), dp(12), dp(14), dp(12))
     }
     lateinit var btnSw: TextView
-    fun render() {
+    fun render(focusId: String? = null, focusFirst: Boolean = false) {
         rowsScroll.visibility = if (editMode) View.GONE else View.VISIBLE
         et.visibility = if (editMode) View.VISIBLE else View.GONE
         btnSw.text = if (editMode) tr("开关", "Switches") else tr("编辑", "Edit")
         val c = cur ?: return
         if (editMode) { if (et.text.isNullOrEmpty()) et.setText(c.json); return }
+        val savedId = focusId ?: (rowsBox.findFocus()?.tag as? String)
         rowsBox.removeAllViews()
         val offs = c.rows.indices.filter { !states[it] }.map { c.rows[it].id + "." }
-        var first = true
+        var firstRow: View? = null
+        var targetRow: View? = null
         c.rows.forEachIndexed { idx, r ->
             if (offs.any { r.id.startsWith(it) }) return@forEachIndexed
-            if (!first) rowsBox.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
-            first = false
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
+            if (firstRow != null) {
+                rowsBox.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                    leftMargin = dp(8); rightMargin = dp(8)
+                })
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                isFocusable = true; descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                background = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                tag = r.id
+            }
             val tv = TextView(this).apply { text = r.label; textSize = 13.5f; setTextColor(th.text); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-            val sw = android.widget.Switch(this).apply { isChecked = states[idx]; setOnCheckedChangeListener { _, on -> states[idx] = on; render() } }
-            row.setOnClickListener { sw.toggle() }
+            val sw = object : android.widget.Switch(this) {
+                override fun onTouchEvent(ev: android.view.MotionEvent?) = false
+            }.apply {
+                isChecked = states[idx]; isFocusable = false; isFocusableInTouchMode = false; isClickable = false
+            }
+            val hasChildren = c.rows.any { it.id.startsWith(r.id + ".") }
+            row.setOnClickListener {
+                states[idx] = !states[idx]
+                if (hasChildren) render(focusId = r.id) else sw.isChecked = states[idx]
+            }
             row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(sw)
             rowsBox.addView(row)
+            if (firstRow == null) firstRow = row
+            if (savedId != null && r.id == savedId) targetRow = row
+        }
+        val toFocus = targetRow ?: if (focusFirst || savedId != null) firstRow else null
+        if (toFocus != null && (!rowsScroll.isInTouchMode || isTv)) {
+            rowsScroll.post { if (dlgRef?.isShowing == true && !editMode) toFocus.requestFocus() }
         }
     }
     btnSw = dialogPill("", th) { editMode = !editMode; render() }
@@ -413,7 +439,7 @@ private fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
     dlgRef = showCardDialog(root, maxWidthDp = 560, fullScreen = true, sheetBgColor = th.card, autoFocusEmptyInput = false)
     runIo {
         runCatching { client.manageSources() }.onSuccess { res ->
-            main.post { cur = res; states = res.rows.map { it.on }.toBooleanArray(); et.setText(res.json); render() }
+            main.post { cur = res; states = res.rows.map { it.on }.toBooleanArray(); et.setText(res.json); render(focusFirst = !editMode) }
         }.onFailure { e -> main.post { toast(e.message ?: tr("加载失败", "Load failed")); dlgRef?.dismiss() } }
     }
 }
@@ -667,6 +693,7 @@ internal fun PlayerActivity.showVipDialog() {
 
     card.addView(ScrollView(this).apply {
         isVerticalScrollBarEnabled = false
+        isFocusable = false
         addView(rowsBox)
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -1114,7 +1141,7 @@ private fun PlayerActivity.showVipEditorDialog(platform: String, name: String) {
         isVerticalScrollBarEnabled = true
         scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
         overScrollMode = View.OVER_SCROLL_ALWAYS
-        background = cardBorderBg(th.bg, th.line, dp(14))
+        background = focusableBorderBg(th.bg, th.line, dp(14), th.accent)
         setPadding(dp(12), dp(10), dp(12), dp(10))
     }
     card.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(14) })
@@ -1168,7 +1195,7 @@ private fun PlayerActivity.showVipEditorDialog(platform: String, name: String) {
 private fun PlayerActivity.makeQrStage(th: MuzikoTheme, onRefresh: () -> Unit): Pair<FrameLayout, ImageView> {
     val qrIv = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; alpha = 0f }
     val qrBox = FrameLayout(this).apply {
-        background = cardBorderBg(Color.WHITE, th.line, dp(16))
+        background = focusableBorderBg(Color.WHITE, th.line, dp(16), th.accent)
         setPadding(dp(12), dp(12), dp(12), dp(12))
         isFocusable = true
         contentDescription = tr("点击刷新二维码", "Tap to refresh QR")
@@ -1333,7 +1360,7 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
     val input = EditText(this).apply {
         hint = tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import")
         textSize = 12.5f; typeface = Typeface.MONOSPACE; setTextColor(th.text); setHintTextColor(th.text3)
-        gravity = Gravity.TOP or Gravity.START; minLines = 6; background = cardBorderBg(th.bg, th.lineStrong, dp(13))
+        gravity = Gravity.TOP or Gravity.START; minLines = 6; background = focusableBorderBg(th.bg, th.lineStrong, dp(13), th.accent)
         setPadding(dp(12), dp(10), dp(12), dp(10))
     }
     textPanel.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(12) })
@@ -1347,7 +1374,7 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
         }
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
     textFoot.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-    textFoot.addView(dialogActionPill(tr("导入", "Import"), th.accentFg, focusableBg(th.accent, dp(18), th.accent), 16) {
+    textFoot.addView(dialogActionPill(tr("导入", "Import"), th.accentFg, focusableBg(th.accent, dp(18), th.text), 16) {
         val raw = input.text.toString().trim()
         if (raw.isEmpty()) { toast(tr("请先粘贴天书或 JSON", "Please paste Tianshu or JSON first"), isError = true); return@dialogActionPill }
         runIo {

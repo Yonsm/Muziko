@@ -242,6 +242,10 @@ class NowPlayingDialog(
 
     private fun stopEffects() {
         clearQueueDrag()
+        pendingQueuePreDraw?.let {
+            if (::queueList.isInitialized && queueList.viewTreeObserver.isAlive) queueList.viewTreeObserver.removeOnPreDrawListener(it)
+        }
+        pendingQueuePreDraw = null
         if (::playPauseBtn.isInitialized) syncBreathing(playPauseBtn, false)
         uiHandler.removeCallbacks(sleepTick)
     }
@@ -670,7 +674,16 @@ class NowPlayingDialog(
 
 
         queueCard = FrameLayout(ctx)
-        queueList = ListView(ctx).apply {
+        queueList = object : ListView(ctx) {
+            override fun onRequestFocusInDescendants(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean {
+                val curVis = cachedVisibleQueueIndices.indexOf(engine.currentIndex)
+                val target = (if (curVis in firstVisiblePosition..lastVisiblePosition) curVis else firstVisiblePosition)
+                    .coerceIn(0, (cachedVisibleQueueIndices.lastIndex).coerceAtLeast(0))
+                val mainArea = (getChildAt(target - firstVisiblePosition) as? ViewGroup)?.getChildAt(1)
+                if (mainArea != null && mainArea.isFocusable && mainArea.requestFocus()) return true
+                return super.onRequestFocusInDescendants(direction, previouslyFocusedRect)
+            }
+        }.apply {
             divider = null
             itemsCanFocus = true
             setPadding(0, dp(2), 0, dp(2))
@@ -902,15 +915,19 @@ class NowPlayingDialog(
         }
     }
 
-    private fun focusQueueChildBeforeDraw(targetPos: Int, childIdx: Int) {
+    private fun focusQueueChildBeforeDraw(targetPos: Int, childIdx: Int, retries: Int = 2) {
         val vto = queueList.viewTreeObserver
         if (!vto.isAlive) return
         pendingQueuePreDraw?.let { vto.removeOnPreDrawListener(it) }
+        var left = retries.coerceAtLeast(1)
         val listener = object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
+                val target = if (targetPos in cachedVisibleQueueIndices.indices) {
+                    (queueList.getChildAt(targetPos - queueList.firstVisiblePosition) as? ViewGroup)?.getChildAt(childIdx)
+                } else tabQueueBtn
+                if (target == null && --left > 0) return true
                 if (queueList.viewTreeObserver.isAlive) queueList.viewTreeObserver.removeOnPreDrawListener(this)
                 if (pendingQueuePreDraw === this) pendingQueuePreDraw = null
-                val target = if (targetPos in cachedVisibleQueueIndices.indices) (queueList.getChildAt(targetPos - queueList.firstVisiblePosition) as? ViewGroup)?.getChildAt(childIdx) else tabQueueBtn
                 if (target != null && target.isAttachedToWindow && !target.hasFocus()) { target.requestFocus(); return false }
                 return true
             }
@@ -987,7 +1004,25 @@ class NowPlayingDialog(
         }
     }
 
-    private fun focusActivePanel() = (if (activePanel == 0) playPauseBtn else if (engine.queue.isNotEmpty()) queueList else tabQueueBtn).requestFocus()
+    private fun focusQueueRow(visPos: Int = cachedVisibleQueueIndices.indexOf(engine.currentIndex).coerceAtLeast(0)) {
+        if (cachedVisibleQueueIndices.isEmpty()) { tabQueueBtn.requestFocus(); return }
+        val target = visPos.coerceIn(0, cachedVisibleQueueIndices.lastIndex)
+        val first = queueList.firstVisiblePosition
+        val last = queueList.lastVisiblePosition
+        val row = if (last >= first && target in first..last) queueList.getChildAt(target - first) as? ViewGroup else null
+        val fullyVisible = row != null && queueList.height > 0 &&
+            row.top >= queueList.paddingTop && row.bottom <= queueList.height - queueList.paddingBottom
+        val child = if (fullyVisible) row?.getChildAt(1) else null
+        if (child != null && child.isAttachedToWindow) child.requestFocus()
+        else {
+            if (!fullyVisible) queueList.setSelection(target)
+            focusQueueChildBeforeDraw(target, 1)
+        }
+    }
+
+    private fun focusActivePanel() {
+        if (activePanel == 0) playPauseBtn.requestFocus() else focusQueueRow()
+    }
 
     private fun switchPanel(idx: Int, animate: Boolean = true) {
         clearQueueDrag()
@@ -1335,8 +1370,8 @@ class NowPlayingDialog(
             entries.add(DropEntry(tr("定位当前", "Locate Track"), icon = MuzikoIcons.Kind.PLAY) {
                 val visPos = cachedVisibleQueueIndices.indexOf(engine.currentIndex)
                 if (visPos >= 0) {
-                    queueList.setSelection(visPos)
-                    if (!rootView.isInTouchMode || ctx.isTelevision()) queueList.requestFocus()
+                    if (!rootView.isInTouchMode || ctx.isTelevision()) focusQueueRow(visPos)
+                    else queueList.setSelection(visPos)
                 }
             })
         }
@@ -1368,6 +1403,17 @@ class NowPlayingDialog(
     private fun focusRingBg(color: Int, radius: Int, strokeColor: Int) = ctx.focusableBg(color, radius, strokeColor)
     private fun cardBorderBg(fillColor: Int, strokeColor: Int, radius: Int) = ctx.cardBorderBg(fillColor, strokeColor, radius)
     private fun dp(v: Int): Int = ctx.dp(v)
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && activePanel == 1 && cachedVisibleQueueIndices.isNotEmpty()) {
+            val cur = currentFocus
+            if (cur === closeBtn || cur === tabNowBtn || cur === tabQueueBtn || cur === queueMoreBtn) {
+                focusQueueRow()
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
