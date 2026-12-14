@@ -234,6 +234,8 @@
     const item = state.mediaItem;
     if (!item || !state.wantsPlayback || audio.paused || audio.ended) return;
     const seq = state.playSeq, startPos = audio.currentTime;
+    const isSlow = item.kind === 'podcast' || item.kind === 'radio';
+    const waitMs = isSlow ? 30000 : 10000;
     stallTimer = setTimeout(() => {
       stallTimer = null;
       if (hlsInst || seq !== state.playSeq || !state.wantsPlayback || audio.paused || audio.ended || !state.mediaItem) return;
@@ -241,7 +243,7 @@
         if (audio.readyState < 3) armStallTimer();
         return;
       }
-      if (++stallRetries > 2) {
+      if (++stallRetries > (isSlow ? 1 : 2)) {
         pausePlayback();
         showToast(tr('音频流缓冲超时，请稍后重试', 'Stream buffering timed out'), true);
         return;
@@ -253,7 +255,7 @@
       if (url) audio.src = url;
       audio.load();
       resumePlayback();
-    }, 10000);
+    }, waitMs);
   }
   audio.addEventListener('loadstart', () => { if (currentTrack()) setBuffering(true); });
   audio.addEventListener('waiting', () => { if (currentTrack()) { setBuffering(true); armStallTimer(); } });
