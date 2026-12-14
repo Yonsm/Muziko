@@ -821,26 +821,26 @@ internal object DropdownPopup {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = context.dp(36)
+                minimumHeight = context.dp(40)
                 isFocusable = focusable
-                setPadding(context.dp(10), context.dp(6), context.dp(10), context.dp(6))
+                setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(8))
                 background = context.focusableBg(if (e.selected) theme.accentSoft else Color.TRANSPARENT, context.dp(10), theme.accent)
                 e.leadingText?.let { txt ->
                     addView(TextView(context).apply {
                         text = txt
-                        textSize = 13f
+                        textSize = 14f
                         gravity = Gravity.CENTER
                         includeFontPadding = false
-                    }, LinearLayout.LayoutParams(context.dp(18), context.dp(16)).apply { rightMargin = context.dp(6) })
+                    }, LinearLayout.LayoutParams(context.dp(18), context.dp(18)).apply { rightMargin = context.dp(8) })
                 } ?: e.icon?.let { kind ->
                     addView(ImageView(context).apply {
                         scaleType = ImageView.ScaleType.CENTER
-                        setImageDrawable(MuzikoIcons.drawable(kind, iconTint, context.dp(14)))
-                    }, LinearLayout.LayoutParams(context.dp(18), context.dp(16)).apply { rightMargin = context.dp(6) })
+                        setImageDrawable(MuzikoIcons.drawable(kind, iconTint, context.dp(15)))
+                    }, LinearLayout.LayoutParams(context.dp(18), context.dp(18)).apply { rightMargin = context.dp(8) })
                 }
                 addView(TextView(context).apply {
                     text = e.label
-                    textSize = 13f
+                    textSize = 14f
                     setTextColor(fg)
                     typeface = MUZIKO_MEDIUM_TYPEFACE
                     maxLines = 1
@@ -862,7 +862,7 @@ internal object DropdownPopup {
         val screenH = dm.heightPixels
         val margin = context.dp(10)
         list.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-        val minW = if (matchAnchorWidth) maxOf(anchor.width, context.dp(180)) else context.dp(132)
+        val minW = if (matchAnchorWidth) maxOf(anchor.width, context.dp(180)) else context.dp(152)
         val maxW = minOf(context.dp(if (matchAnchorWidth) 340 else 248), screenW - margin * 2)
         val popW = list.measuredWidth.coerceIn(minOf(minW, maxW), maxW)
         list.measure(View.MeasureSpec.makeMeasureSpec(popW, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
