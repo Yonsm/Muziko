@@ -48,7 +48,7 @@ namespace Muziko {
         }
 
         public static string resolve_music_dir (string configured) {
-            var raw = configured;
+            var raw = configured.strip ();
             if (raw.length > 0) {
                 string home = Environment.get_home_dir () ?? Environment.get_current_dir ();
                 var expanded = raw == "~" ? home : (raw.has_prefix ("~/") ? Path.build_filename (home, raw.substring (2)) : raw);

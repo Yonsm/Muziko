@@ -10,10 +10,11 @@ namespace Muziko {
         private HashTable<string, Gtk.Button> src_buttons = new HashTable<string, Gtk.Button> (str_hash, str_equal);
         private Gtk.Button btn_src_public;
         private Gtk.Popover region_pop;
+        private Gtk.ScrolledWindow? region_scroll = null;
         private bool region_pop_unparented = false;
         private ServiceSummary summary = new ServiceSummary ();
         private string[] enabled_sources = {};
-        private Gtk.SearchEntry filter_entry;
+        private SearchBox filter_entry;
         private ChipsBar hist_chips;
         private ChipsBar cat_chips;
         private Gtk.Box list_box;
@@ -38,10 +39,15 @@ namespace Muziko {
         public signal void list_actions_changed (bool has_tracks);
 
         private bool alive = true;
+        private ulong[] sig_ids = {};
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
 
         public override void dispose () {
             alive = false;
+            foreach (ulong hid in sig_ids) {
+                if (hid > 0) controller.disconnect (hid);
+            }
+            sig_ids = {};
             if (!region_pop_unparented) {
                 region_pop_unparented = true;
                 region_pop.unparent ();
@@ -67,6 +73,7 @@ namespace Muziko {
                 string rid = summary.feed_region_id ("radio");
                 if (rid.length == 0) return;
                 if (controller.user_store.radio_source == rid) {
+                    update_region_popover_height ();
                     region_pop.popup ();
                 } else {
                     switch_source (rid);
@@ -74,10 +81,7 @@ namespace Muziko {
             });
             top_row.append (src_box);
 
-            filter_entry = new Gtk.SearchEntry ();
-            filter_entry.placeholder_text = "电台或链接";
-            filter_entry.hexpand = true;
-            filter_entry.add_css_class ("mz-search-entry");
+            filter_entry = new SearchBox ("电台或链接");
             filter_entry.search_changed.connect (() => {
                 if (suppress_filter_change) return;
                 if (filter_entry.text.length == 0 && search_mode) {
@@ -129,11 +133,10 @@ namespace Muziko {
             sync_source_ui ();
             render_history ();
 
-            ctrl.track_changed.connect (sync_playing_rows);
-            ctrl.playback_state_changed.connect (sync_playing_rows);
-            ctrl.personal_updated.connect (() => {
+            sig_ids += ctrl.track_changed.connect (sync_playing_rows);
+            sig_ids += ctrl.playback_state_changed.connect (sync_playing_rows);
+            sig_ids += ctrl.personal_updated.connect (() => {
                 render_history ();
-                render_radios ();
             });
         }
 
@@ -181,18 +184,22 @@ namespace Muziko {
             }
             src_buttons.remove_all ();
             string rid = summary.feed_region_id ("radio");
+            bool has_region = false;
             foreach (var s in enabled_sources) {
                 if (rid.length > 0 && s == rid) {
-                    src_buttons.insert (s, btn_src_public);
-                    src_box.append (btn_src_public);
-                } else {
-                    var btn = new Gtk.Button.with_label (summary.radio_source_label (s));
-                    btn.add_css_class ("mz-chip");
-                    string target = s;
-                    btn.clicked.connect (() => switch_source (target));
-                    src_buttons.insert (s, btn);
-                    src_box.append (btn);
+                    has_region = true;
+                    continue;
                 }
+                var btn = new Gtk.Button.with_label (summary.radio_source_label (s));
+                btn.add_css_class ("mz-chip");
+                string target = s;
+                btn.clicked.connect (() => switch_source (target));
+                src_buttons.insert (s, btn);
+                src_box.append (btn);
+            }
+            if (has_region) {
+                src_buttons.insert (rid, btn_src_public);
+                src_box.append (btn_src_public);
             }
         }
 
@@ -232,11 +239,42 @@ namespace Muziko {
             return false;
         }
 
+        private string current_country_label () {
+            var code = controller.user_store.radio_country;
+            if (code.length == 0) return region_display_name ("", true);
+            var up = code.up ();
+            if (up == "CN" || up == "HK" || up == "MO" || up == "TW") return region_display_name (code, true);
+            for (uint i = 0; i < countries.length; i++) {
+                if (countries[i].id.up () == up && countries[i].name.length > 0) return countries[i].name;
+            }
+            return region_display_name (code, true);
+        }
+
+        private void update_region_popover_height () {
+            if (region_scroll == null) return;
+            int avail = 480;
+            var win = this.get_root () as Gtk.Window;
+            if (win != null) {
+                int win_h = win.get_height ();
+                if (win_h > 0) {
+                    Graphene.Rect bounds;
+                    if (btn_src_public.compute_bounds (win, out bounds)) {
+                        int below = win_h - (int) (bounds.origin.y + bounds.size.height) - 48;
+                        int above = (int) bounds.origin.y - 48;
+                        avail = int.max (240, int.max (below, above));
+                    } else {
+                        avail = int.max (240, win_h - 140);
+                    }
+                }
+            }
+            region_scroll.max_content_height = avail;
+        }
+
         private void sync_source_ui () {
             string cur = controller.user_store.radio_source;
             string rid = summary.feed_region_id ("radio");
             src_box.visible = enabled_sources.length > 1 || (rid.length > 0 && has_enabled_source (rid));
-            btn_src_public.label = @"$(region_display_name (controller.user_store.radio_country, true)) ▾";
+            btn_src_public.label = @"$(current_country_label ()) ▾";
             bool multi = enabled_sources.length > 1;
             src_buttons.foreach ((id, btn) => {
                 set_chip_active (btn, multi && id == cur);
@@ -376,14 +414,15 @@ namespace Muziko {
                 });
                 list.append (b);
             }
-            var sc = new Gtk.ScrolledWindow () { max_content_height = 300, propagate_natural_height = true, hscrollbar_policy = Gtk.PolicyType.NEVER };
-            sc.child = list;
-            region_pop.child = sc;
+            region_scroll = new Gtk.ScrolledWindow () { max_content_height = 480, propagate_natural_height = true, hscrollbar_policy = Gtk.PolicyType.NEVER };
+            region_scroll.child = list;
+            update_region_popover_height ();
+            region_pop.child = region_scroll;
             sync_source_ui ();
         }
 
         private void discover_radios () {
-            var q = filter_entry.text;
+            var q = filter_entry.text.strip ();
             if (q.length == 0) {
                 controller.toast_requested ("请输入电台关键词或粘贴电台地址", true);
                 return;
@@ -482,12 +521,23 @@ namespace Muziko {
             }
             string[] order = { "音乐", "国际", "交通", "新闻", "文艺", "综合" };
             var counts = new HashTable<string, int> (str_hash, str_equal);
+            var extras = new GenericArray<string> ();
             for (int i = 0; i < all_radios.length; i++) {
                 var c = all_radios[i].category.length > 0 ? all_radios[i].category : "综合";
+                if (!counts.contains (c)) {
+                    bool in_order = false;
+                    foreach (var o in order) if (o == c) { in_order = true; break; }
+                    if (!in_order) extras.add (c);
+                }
                 counts.insert (c, counts.lookup (c) + 1);
             }
             items.add (new ChipItem ("", @"全部 ($(all_radios.length))", !search_mode && active_cat == ""));
             foreach (var c in order) {
+                int n = counts.lookup (c);
+                if (n > 0) items.add (new ChipItem (c, @"$c ($n)", !search_mode && active_cat == c));
+            }
+            for (int i = 0; i < extras.length; i++) {
+                var c = extras[i];
                 int n = counts.lookup (c);
                 if (n > 0) items.add (new ChipItem (c, @"$c ($n)", !search_mode && active_cat == c));
             }
@@ -505,7 +555,7 @@ namespace Muziko {
             if (search_mode) {
                 for (int i = 0; i < search_results.length; i++) visible_radios.add (search_results[i]);
             } else {
-                var kw = filter_entry.text.down ();
+                var kw = filter_entry.text.strip ().down ();
                 bool is_non_builtin = summary.feed_is_remote ("radio", controller.user_store.radio_source);
                 for (int i = 0; i < all_radios.length; i++) {
                     var r = all_radios[i];

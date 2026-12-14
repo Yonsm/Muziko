@@ -82,12 +82,14 @@ namespace Muziko {
             }
 
             var track_for_menu = track.copy ();
-            var more_btn = new Gtk.Button.from_icon_name ("view-more-symbolic");
+            var more_btn = new Gtk.Button.from_icon_name ("mz-more-symbolic");
             more_btn.add_css_class ("mz-icon-btn");
             more_btn.valign = Gtk.Align.CENTER;
             more_btn.tooltip_text = "更多操作";
             more_btn.clicked.connect (() => {
-                show_track_menu (more_btn, -1, -1, track_for_menu, controller, () => play_requested (), show_remove_playlist ? () => remove_playlist_requested (track_for_menu.canonical_key ()) : null);
+                MenuCallback? on_rem = null;
+                if (show_remove_playlist) on_rem = () => remove_playlist_requested (track_for_menu.canonical_key ());
+                show_track_menu (more_btn, -1, -1, track_for_menu, controller, () => play_requested (), (owned) on_rem);
             });
             append (more_btn);
 
@@ -114,7 +116,9 @@ namespace Muziko {
             var right_click = new Gtk.GestureClick ();
             right_click.button = Gdk.BUTTON_SECONDARY;
             right_click.pressed.connect ((n_press, x, y) => {
-                show_track_menu (this, x, y, track_for_menu, controller, () => play_requested (), show_remove_playlist ? () => remove_playlist_requested (track_for_menu.canonical_key ()) : null);
+                MenuCallback? on_rem = null;
+                if (show_remove_playlist) on_rem = () => remove_playlist_requested (track_for_menu.canonical_key ());
+                show_track_menu (this, x, y, track_for_menu, controller, () => play_requested (), (owned) on_rem);
             });
             add_controller (right_click);
         }
@@ -136,10 +140,10 @@ namespace Muziko {
             sb.append_unichar ((unichar) (0x1F1E6 + (c1 - 'A')));
             string flag = sb.str;
             bool ok = false;
-            var surf = new Cairo.ImageSurface (Cairo.Format.ARGB32, 16, 16);
+            var surf = new Cairo.ImageSurface (Cairo.Format.ARGB32, 28, 28);
             var cr = new Cairo.Context (surf);
             var layout = ref_widget.create_pango_layout (flag);
-            layout.set_font_description (Pango.FontDescription.from_string ("Sans 11"));
+            layout.set_font_description (Pango.FontDescription.from_string ("Noto Color Emoji, Twemoji, Apple Color Emoji, Segoe UI Emoji, Sans 11"));
             Pango.cairo_show_layout (cr, layout);
             surf.flush ();
             unowned uint8[] data = surf.get_data ();
@@ -154,6 +158,258 @@ namespace Muziko {
             return ok ? flag : null;
         }
 
+        private static void draw_flag_rect (Cairo.Context cr, double x, double y, double w, double h, double r) {
+            cr.new_sub_path ();
+            cr.arc (x + w - r, y + r, r, -Math.PI / 2, 0);
+            cr.arc (x + w - r, y + h - r, r, 0, Math.PI / 2);
+            cr.arc (x + r, y + h - r, r, Math.PI / 2, Math.PI);
+            cr.arc (x + r, y + r, r, Math.PI, 3 * Math.PI / 2);
+            cr.close_path ();
+        }
+
+        private static void draw_star (Cairo.Context cr, double cx, double cy, double r_out) {
+            double r_in = r_out * 0.4;
+            cr.new_path ();
+            for (int i = 0; i < 10; i++) {
+                double a = -Math.PI / 2.0 + i * Math.PI / 5.0;
+                double r = (i % 2 == 0) ? r_out : r_in;
+                double px = cx + Math.cos (a) * r;
+                double py = cy + Math.sin (a) * r;
+                if (i == 0) cr.move_to (px, py); else cr.line_to (px, py);
+            }
+            cr.close_path ();
+            cr.fill ();
+        }
+
+        private static bool draw_vector_flag (Cairo.Context cr, string c, double w, double h) {
+            switch (c) {
+                case "CN":
+                    cr.set_source_rgb (0.87, 0.16, 0.06); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 0.87, 0.0);
+                    draw_star (cr, w * 0.20, h * 0.32, h * 0.19);
+                    draw_star (cr, w * 0.37, h * 0.18, h * 0.07);
+                    draw_star (cr, w * 0.42, h * 0.30, h * 0.07);
+                    draw_star (cr, w * 0.42, h * 0.45, h * 0.07);
+                    draw_star (cr, w * 0.37, h * 0.56, h * 0.07);
+                    return true;
+                case "US":
+                    for (int i = 0; i < 7; i++) {
+                        cr.set_source_rgb (i % 2 == 0 ? 0.75 : 1.0, i % 2 == 0 ? 0.11 : 1.0, i % 2 == 0 ? 0.18 : 1.0);
+                        cr.rectangle (0, i * h / 7.0, w, h / 7.0 + 0.5); cr.fill ();
+                    }
+                    cr.set_source_rgb (0.14, 0.24, 0.48); cr.rectangle (0, 0, w * 0.46, h * 4.0 / 7.0); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0);
+                    for (int ry = 0; ry < 3; ry++) for (int rx = 0; rx < 4; rx++) {
+                        cr.arc (w * (0.08 + rx * 0.10), h * (0.11 + ry * 0.17), 0.7, 0, 2 * Math.PI); cr.fill ();
+                    }
+                    return true;
+                case "GB":
+                    cr.set_source_rgb (0.01, 0.13, 0.41); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0);
+                    cr.set_line_width (2.6); cr.move_to (0, 0); cr.line_to (w, h); cr.move_to (w, 0); cr.line_to (0, h); cr.stroke ();
+                    cr.set_source_rgb (0.81, 0.08, 0.17);
+                    cr.set_line_width (1.2); cr.move_to (0, 0); cr.line_to (w, h); cr.move_to (w, 0); cr.line_to (0, h); cr.stroke ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0);
+                    cr.rectangle (w * 0.39, 0, w * 0.22, h); cr.rectangle (0, h * 0.34, w, h * 0.32); cr.fill ();
+                    cr.set_source_rgb (0.81, 0.08, 0.17);
+                    cr.rectangle (w * 0.43, 0, w * 0.14, h); cr.rectangle (0, h * 0.40, w, h * 0.20); cr.fill ();
+                    return true;
+                case "JP":
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (0.74, 0.0, 0.18); cr.arc (w * 0.5, h * 0.5, h * 0.30, 0, 2 * Math.PI); cr.fill ();
+                    return true;
+                case "KR":
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (0.80, 0.18, 0.23); cr.arc (w * 0.5, h * 0.5, h * 0.27, Math.PI, 2 * Math.PI); cr.fill ();
+                    cr.set_source_rgb (0.0, 0.28, 0.63); cr.arc (w * 0.5, h * 0.5, h * 0.27, 0, Math.PI); cr.fill ();
+                    return true;
+                case "DE":
+                    cr.set_source_rgb (0.10, 0.10, 0.10); cr.rectangle (0, 0, w, h / 3.0); cr.fill ();
+                    cr.set_source_rgb (0.85, 0.12, 0.12); cr.rectangle (0, h / 3.0, w, h / 3.0); cr.fill ();
+                    cr.set_source_rgb (0.98, 0.80, 0.0); cr.rectangle (0, 2 * h / 3.0, w, h / 3.0 + 0.5); cr.fill ();
+                    return true;
+                case "FR":
+                    cr.set_source_rgb (0.0, 0.15, 0.58); cr.rectangle (0, 0, w / 3.0, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (w / 3.0, 0, w / 3.0, h); cr.fill ();
+                    cr.set_source_rgb (0.93, 0.16, 0.22); cr.rectangle (2 * w / 3.0, 0, w / 3.0 + 0.5, h); cr.fill ();
+                    return true;
+                case "IT":
+                    cr.set_source_rgb (0.0, 0.57, 0.27); cr.rectangle (0, 0, w / 3.0, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (w / 3.0, 0, w / 3.0, h); cr.fill ();
+                    cr.set_source_rgb (0.81, 0.17, 0.22); cr.rectangle (2 * w / 3.0, 0, w / 3.0 + 0.5, h); cr.fill ();
+                    return true;
+                case "RU":
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (0, 0, w, h / 3.0); cr.fill ();
+                    cr.set_source_rgb (0.0, 0.22, 0.65); cr.rectangle (0, h / 3.0, w, h / 3.0); cr.fill ();
+                    cr.set_source_rgb (0.84, 0.17, 0.12); cr.rectangle (0, 2 * h / 3.0, w, h / 3.0 + 0.5); cr.fill ();
+                    return true;
+                case "NL":
+                    cr.set_source_rgb (0.68, 0.11, 0.16); cr.rectangle (0, 0, w, h / 3.0); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (0, h / 3.0, w, h / 3.0); cr.fill ();
+                    cr.set_source_rgb (0.13, 0.28, 0.55); cr.rectangle (0, 2 * h / 3.0, w, h / 3.0 + 0.5); cr.fill ();
+                    return true;
+                case "ES":
+                    cr.set_source_rgb (0.67, 0.08, 0.11); cr.rectangle (0, 0, w, h * 0.26); cr.rectangle (0, h * 0.74, w, h * 0.26); cr.fill ();
+                    cr.set_source_rgb (0.95, 0.75, 0.0); cr.rectangle (0, h * 0.26, w, h * 0.48); cr.fill ();
+                    return true;
+                case "SG":
+                    cr.set_source_rgb (0.93, 0.16, 0.22); cr.rectangle (0, 0, w, h * 0.5); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (0, h * 0.5, w, h * 0.5); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.arc (w * 0.22, h * 0.25, h * 0.16, 0, 2 * Math.PI); cr.fill ();
+                    cr.set_source_rgb (0.93, 0.16, 0.22); cr.arc (w * 0.26, h * 0.25, h * 0.14, 0, 2 * Math.PI); cr.fill ();
+                    return true;
+                case "CA":
+                    cr.set_source_rgb (0.85, 0.05, 0.12); cr.rectangle (0, 0, w * 0.26, h); cr.rectangle (w * 0.74, 0, w * 0.26, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (w * 0.26, 0, w * 0.48, h); cr.fill ();
+                    cr.set_source_rgb (0.85, 0.05, 0.12); draw_star (cr, w * 0.5, h * 0.5, h * 0.26);
+                    return true;
+                case "AU":
+                case "NZ":
+                    cr.set_source_rgb (0.0, 0.13, 0.44); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0);
+                    cr.rectangle (w * 0.18, 0, w * 0.10, h * 0.5); cr.rectangle (0, h * 0.19, w * 0.46, h * 0.12); cr.fill ();
+                    cr.set_source_rgb (0.85, 0.10, 0.18);
+                    cr.rectangle (w * 0.20, 0, w * 0.06, h * 0.5); cr.rectangle (0, h * 0.21, w * 0.46, h * 0.08); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0);
+                    cr.arc (w * 0.74, h * 0.28, 1.1, 0, 2 * Math.PI); cr.arc (w * 0.84, h * 0.52, 1.0, 0, 2 * Math.PI); cr.arc (w * 0.72, h * 0.74, 1.1, 0, 2 * Math.PI); cr.fill ();
+                    return true;
+                case "HK":
+                    cr.set_source_rgb (0.87, 0.16, 0.06); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); draw_star (cr, w * 0.5, h * 0.5, h * 0.30);
+                    return true;
+                case "MO":
+                    cr.set_source_rgb (0.0, 0.47, 0.37); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.arc (w * 0.5, h * 0.58, h * 0.22, Math.PI, 2 * Math.PI); cr.fill ();
+                    cr.set_source_rgb (1.0, 0.84, 0.0); draw_star (cr, w * 0.5, h * 0.24, h * 0.12);
+                    return true;
+                case "TW":
+                    cr.set_source_rgb (0.90, 0.08, 0.12); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (0.0, 0.16, 0.54); cr.rectangle (0, 0, w * 0.5, h * 0.52); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.arc (w * 0.25, h * 0.26, h * 0.15, 0, 2 * Math.PI); cr.fill ();
+                    return true;
+                case "SE":
+                    cr.set_source_rgb (0.0, 0.42, 0.65); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (0.99, 0.80, 0.0);
+                    cr.rectangle (w * 0.28, 0, w * 0.15, h); cr.rectangle (0, h * 0.40, w, h * 0.20); cr.fill ();
+                    return true;
+                case "CH":
+                    cr.set_source_rgb (0.84, 0.16, 0.16); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0);
+                    cr.rectangle (w * 0.42, h * 0.20, w * 0.16, h * 0.60); cr.rectangle (w * 0.28, h * 0.40, w * 0.44, h * 0.20); cr.fill ();
+                    return true;
+                case "BR":
+                    cr.set_source_rgb (0.0, 0.61, 0.23); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 0.87, 0.0);
+                    cr.move_to (w * 0.5, h * 0.12); cr.line_to (w * 0.88, h * 0.5); cr.line_to (w * 0.5, h * 0.88); cr.line_to (w * 0.12, h * 0.5); cr.close_path (); cr.fill ();
+                    cr.set_source_rgb (0.0, 0.15, 0.46); cr.arc (w * 0.5, h * 0.5, h * 0.22, 0, 2 * Math.PI); cr.fill ();
+                    return true;
+                case "IN":
+                    cr.set_source_rgb (1.0, 0.60, 0.20); cr.rectangle (0, 0, w, h / 3.0); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (0, h / 3.0, w, h / 3.0); cr.fill ();
+                    cr.set_source_rgb (0.07, 0.53, 0.03); cr.rectangle (0, 2 * h / 3.0, w, h / 3.0 + 0.5); cr.fill ();
+                    cr.set_source_rgb (0.0, 0.0, 0.50); cr.arc (w * 0.5, h * 0.5, h * 0.12, 0, 2 * Math.PI); cr.fill ();
+                    return true;
+                case "PL":
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (0, 0, w, h * 0.5); cr.fill ();
+                    cr.set_source_rgb (0.86, 0.08, 0.24); cr.rectangle (0, h * 0.5, w, h * 0.5); cr.fill ();
+                    return true;
+                case "ID":
+                    cr.set_source_rgb (0.81, 0.07, 0.15); cr.rectangle (0, 0, w, h * 0.5); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (0, h * 0.5, w, h * 0.5); cr.fill ();
+                    return true;
+                case "UA":
+                    cr.set_source_rgb (0.0, 0.36, 0.73); cr.rectangle (0, 0, w, h * 0.5); cr.fill ();
+                    cr.set_source_rgb (1.0, 0.84, 0.0); cr.rectangle (0, h * 0.5, w, h * 0.5); cr.fill ();
+                    return true;
+                case "BE":
+                    cr.set_source_rgb (0.10, 0.10, 0.10); cr.rectangle (0, 0, w / 3.0, h); cr.fill ();
+                    cr.set_source_rgb (0.98, 0.85, 0.14); cr.rectangle (w / 3.0, 0, w / 3.0, h); cr.fill ();
+                    cr.set_source_rgb (0.93, 0.16, 0.22); cr.rectangle (2 * w / 3.0, 0, w / 3.0 + 0.5, h); cr.fill ();
+                    return true;
+                case "AT":
+                    cr.set_source_rgb (0.93, 0.16, 0.22); cr.rectangle (0, 0, w, h / 3.0); cr.rectangle (0, 2 * h / 3.0, w, h / 3.0 + 0.5); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (0, h / 3.0, w, h / 3.0); cr.fill ();
+                    return true;
+                case "IE":
+                    cr.set_source_rgb (0.09, 0.61, 0.38); cr.rectangle (0, 0, w / 3.0, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (w / 3.0, 0, w / 3.0, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 0.53, 0.24); cr.rectangle (2 * w / 3.0, 0, w / 3.0 + 0.5, h); cr.fill ();
+                    return true;
+                case "MX":
+                    cr.set_source_rgb (0.0, 0.41, 0.28); cr.rectangle (0, 0, w / 3.0, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (w / 3.0, 0, w / 3.0, h); cr.fill ();
+                    cr.set_source_rgb (0.81, 0.07, 0.15); cr.rectangle (2 * w / 3.0, 0, w / 3.0 + 0.5, h); cr.fill ();
+                    return true;
+                case "TH":
+                    cr.set_source_rgb (0.65, 0.10, 0.19); cr.rectangle (0, 0, w, h * 0.17); cr.rectangle (0, h * 0.83, w, h * 0.17); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (0, h * 0.17, w, h * 0.16); cr.rectangle (0, h * 0.67, w, h * 0.16); cr.fill ();
+                    cr.set_source_rgb (0.18, 0.16, 0.31); cr.rectangle (0, h * 0.33, w, h * 0.34); cr.fill ();
+                    return true;
+                case "VN":
+                    cr.set_source_rgb (0.85, 0.15, 0.11); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 0.0); draw_star (cr, w * 0.5, h * 0.5, h * 0.28);
+                    return true;
+                case "TR":
+                    cr.set_source_rgb (0.89, 0.04, 0.09); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.arc (w * 0.40, h * 0.5, h * 0.25, 0, 2 * Math.PI); cr.fill ();
+                    cr.set_source_rgb (0.89, 0.04, 0.09); cr.arc (w * 0.45, h * 0.5, h * 0.20, 0, 2 * Math.PI); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); draw_star (cr, w * 0.62, h * 0.5, h * 0.12);
+                    return true;
+                case "FI":
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (0.0, 0.21, 0.50); cr.rectangle (w * 0.28, 0, w * 0.17, h); cr.rectangle (0, h * 0.38, w, h * 0.24); cr.fill ();
+                    return true;
+                case "DK":
+                    cr.set_source_rgb (0.78, 0.06, 0.18); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (w * 0.30, 0, w * 0.12, h); cr.rectangle (0, h * 0.42, w, h * 0.16); cr.fill ();
+                    return true;
+                case "NO":
+                    cr.set_source_rgb (0.73, 0.05, 0.18); cr.rectangle (0, 0, w, h); cr.fill ();
+                    cr.set_source_rgb (1.0, 1.0, 1.0); cr.rectangle (w * 0.26, 0, w * 0.20, h); cr.rectangle (0, h * 0.36, w, h * 0.28); cr.fill ();
+                    cr.set_source_rgb (0.0, 0.13, 0.36); cr.rectangle (w * 0.31, 0, w * 0.10, h); cr.rectangle (0, h * 0.43, w, h * 0.14); cr.fill ();
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private static Gtk.Widget? make_vector_flag_widget (string code) {
+            var c = code.strip ().up ();
+            if (c.length != 2) return null;
+            unichar c0 = c[0], c1 = c[1];
+            if (c0 < 'A' || c0 > 'Z' || c1 < 'A' || c1 > 'Z') return null;
+            var da = new Gtk.DrawingArea () {
+                content_width = 18,
+                content_height = 12,
+                valign = Gtk.Align.CENTER,
+                halign = Gtk.Align.CENTER
+            };
+            da.set_draw_func ((area, cr, width, height) => {
+                double w = (double) width, h = (double) height;
+                cr.save ();
+                draw_flag_rect (cr, 0.5, 0.5, w - 1.0, h - 1.0, 2.0);
+                cr.clip ();
+                if (!draw_vector_flag (cr, c, w, h)) {
+                    cr.set_source_rgba (0.5, 0.5, 0.55, 0.22);
+                    cr.rectangle (0, 0, w, h);
+                    cr.fill ();
+                    var layout = area.create_pango_layout (c);
+                    layout.set_font_description (Pango.FontDescription.from_string ("Sans Bold 6.5"));
+                    int tw, th;
+                    layout.get_pixel_size (out tw, out th);
+                    cr.set_source_rgba (0.45, 0.45, 0.50, 0.95);
+                    cr.move_to ((w - tw) / 2.0, (h - th) / 2.0);
+                    Pango.cairo_show_layout (cr, layout);
+                }
+                cr.restore ();
+                draw_flag_rect (cr, 0.5, 0.5, w - 1.0, h - 1.0, 2.0);
+                cr.set_source_rgba (0.5, 0.5, 0.5, 0.30);
+                cr.set_line_width (0.8);
+                cr.stroke ();
+            });
+            return da;
+        }
+
         public static Gtk.Button make_menu_btn (string label, bool danger = false, string? icon_name = null, string? flag_code = null) {
             var b = new Gtk.Button ();
             b.add_css_class ("flat");
@@ -165,13 +421,22 @@ namespace Muziko {
                     string? flag = region_flag_if_renderable (flag_code, b);
                     if (flag != null) {
                         var fl = new Gtk.Label (flag);
+                        fl.add_css_class ("mz-flag-emoji");
+                        var attrs = new Pango.AttrList ();
+                        attrs.insert (new Pango.AttrFontDesc (Pango.FontDescription.from_string ("Noto Color Emoji, Twemoji, Apple Color Emoji, Segoe UI Emoji, Sans 11")));
+                        fl.attributes = attrs;
                         fl.width_request = 18;
                         box.append (fl);
                     } else {
-                        var img = new Gtk.Image.from_icon_name ("mz-globe-symbolic");
-                        img.pixel_size = 14;
-                        img.width_request = 18;
-                        box.append (img);
+                        var vec = make_vector_flag_widget (flag_code);
+                        if (vec != null) {
+                            box.append (vec);
+                        } else {
+                            var img = new Gtk.Image.from_icon_name ("mz-globe-symbolic");
+                            img.pixel_size = 14;
+                            img.width_request = 18;
+                            box.append (img);
+                        }
                     }
                 } else {
                     var img = new Gtk.Image.from_icon_name (icon_name);
@@ -262,6 +527,15 @@ namespace Muziko {
                 });
                 box.append (b_dl);
             }
+            if (track.kind == "library" && track.url.length > 0 && FileUtils.test (track.url, FileTest.IS_REGULAR)) {
+                var b_dir = make_menu_btn ("打开所在目录", false, "mz-folder-symbolic");
+                string dir_path = Path.get_dirname (track.url);
+                b_dir.clicked.connect (() => {
+                    pop.popdown ();
+                    try { AppInfo.launch_default_for_uri (File.new_for_path (dir_path).get_uri (), null); } catch (Error e) {}
+                });
+                box.append (b_dir);
+            }
             box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
             var b_info = make_menu_btn ("曲目详情", false, "mz-info-symbolic");
             b_info.clicked.connect (() => { pop.popdown (); show_track_info_dialog (parent_win, track, controller); });
@@ -338,11 +612,14 @@ namespace Muziko {
             dlg.title = "曲目详情";
             dlg.modal = true;
             if (parent != null) dlg.transient_for = parent;
-            clamp_dialog_size (dlg, parent, 500, 480);
-            dlg.add_css_class ("muziko-window");
+            prepare_modal_window (dlg, parent, 500);
+
+            var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            outer.append (new ModalHeader ("曲目详情", () => dlg.close ()));
 
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
-            root.margin_top = 18; root.margin_bottom = 18; root.margin_start = 18; root.margin_end = 18;
+            root.vexpand = true;
+            root.margin_top = 6; root.margin_bottom = 18; root.margin_start = 20; root.margin_end = 20;
 
             var list = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
             list.add_css_class ("mz-card");
@@ -375,18 +652,29 @@ namespace Muziko {
             }
             append_info_row (list, dlg, all_lines, controller, "曲目时长", track.duration);
             append_info_row (list, dlg, all_lines, controller, "发布时间", track.pub_date);
-            if (track.country.length > 0) append_info_row (list, dlg, all_lines, controller, "国家地区", track.country.up ());
+            if (track.country.length > 0) {
+                var cname = region_display_name (track.country, track.kind == "radio");
+                var code = track.country.up ();
+                append_info_row (list, dlg, all_lines, controller, "国家地区", (cname.length > 0 && cname != code) ? @"$cname ($code)" : code);
+            }
             append_info_row (list, dlg, all_lines, controller, "所属分类", track.category);
             append_info_row (list, dlg, all_lines, controller, "曲目标签", track.tags);
             append_info_row (list, dlg, all_lines, controller, "本地路径", track.local_file (), true);
             append_info_row (list, dlg, all_lines, controller, "曲目地址", track.url, true);
             if (track.direct_url != track.url) append_info_row (list, dlg, all_lines, controller, "直链地址", track.direct_url, true);
             if (track.raw_url != track.url && track.raw_url != track.direct_url) append_info_row (list, dlg, all_lines, controller, "来源地址", track.raw_url, true);
+            var play_uri = is_cur ? controller.active_playback_uri : "";
+            if (play_uri.length > 0 && play_uri != track.url && play_uri != track.direct_url && play_uri != track.raw_url) {
+                append_info_row (list, dlg, all_lines, controller, controller.is_proxied ? "代理地址" : "播放地址", play_uri, true);
+            }
             append_info_row (list, dlg, all_lines, controller, "封面链接", track.pic, true);
 
             var scroll = new Gtk.ScrolledWindow ();
             scroll.vexpand = true;
             scroll.hscrollbar_policy = Gtk.PolicyType.NEVER;
+            scroll.propagate_natural_height = true;
+            int ph = (parent != null && parent.get_height () > 0) ? parent.get_height () : 780;
+            scroll.max_content_height = int.max (300, ph - 180);
             scroll.child = list;
             root.append (scroll);
 
@@ -398,7 +686,8 @@ namespace Muziko {
             foot.append (btn_copy_all);
             root.append (foot);
 
-            dlg.child = wrap_dialog_with_toast (dlg, root, controller, 10);
+            outer.append (root);
+            dlg.child = wrap_dialog_with_toast (dlg, outer, controller, 10);
             dlg.present ();
 
             if (is_cur && controller.is_proxied && track.kind == "online" && track.source.length > 0 && track.rid.length > 0) {
@@ -485,7 +774,7 @@ namespace Muziko {
                 row.append (tag);
             }
             if (on_context != null) {
-                var more_btn = new Gtk.Button.from_icon_name ("view-more-symbolic");
+                var more_btn = new Gtk.Button.from_icon_name ("mz-more-symbolic");
                 more_btn.add_css_class ("mz-icon-btn");
                 more_btn.valign = Gtk.Align.CENTER;
                 more_btn.tooltip_text = "更多操作";
@@ -505,7 +794,7 @@ namespace Muziko {
             wrap.margin_top = 48;
             wrap.margin_bottom = 48;
 
-            var icon = new Gtk.Image.from_icon_name ("dialog-warning-symbolic");
+            var icon = new Gtk.Image.from_icon_name ("mz-alert-symbolic");
             icon.pixel_size = 32;
             icon.add_css_class ("mz-err-icon");
             wrap.append (icon);

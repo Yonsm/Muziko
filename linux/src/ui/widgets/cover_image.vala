@@ -33,6 +33,8 @@ namespace Muziko {
             this.is_large = large;
             this.fallback_kind = fallback_kind;
             set_size_request (size, size);
+            hexpand = false;
+            vexpand = false;
             halign = Gtk.Align.CENTER;
             valign = Gtk.Align.CENTER;
             overflow = Gtk.Overflow.HIDDEN;
@@ -42,6 +44,15 @@ namespace Muziko {
             if (pic_url.length > 0) {
                 set_cover_url (pic_url);
             }
+        }
+
+        public void set_box_size (int size) {
+            if (size == box_size) return;
+            box_size = size;
+            set_size_request (size, size);
+            var cached = loaded_url.length > 0 ? get_cache ().lookup (loaded_url) : null;
+            if (cached != null) apply_texture (cached);
+            else show_placeholder ();
         }
 
         public static bool is_local_cover_uri (string raw_url) {
@@ -93,7 +104,12 @@ namespace Muziko {
         private static void deliver_decoded_texture (HashTable<string, GenericArray<CoverImage>>? map, string target, Gdk.Pixbuf? pb) {
             GenericArray<CoverImage>? waiters = map != null ? map.lookup (target) : null;
             if (map != null) map.remove (target);
-            if (pb == null) return;
+            if (pb == null) {
+                if (map == http_inflight) {
+                    record_failure (target.has_prefix ("hd:") ? target.substring (3) : target);
+                }
+                return;
+            }
             var tex = Gdk.Texture.for_pixbuf (pb);
             cache_insert (target, tex);
             if (waiters != null) {
@@ -179,6 +195,7 @@ namespace Muziko {
             if (http_session == null) {
                 http_session = new Soup.Session ();
                 http_session.timeout = 8;
+                http_session.user_agent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
             }
             return http_session;
         }
@@ -188,12 +205,20 @@ namespace Muziko {
             string icon_name = fallback_kind == "podcast"
                 ? "mz-podcast-symbolic"
                 : (fallback_kind == "radio" ? "mz-radio-symbolic" : "mz-music-symbolic");
+            var slot = new Gtk.Overlay ();
+            slot.set_size_request (box_size, box_size);
+            slot.hexpand = false;
+            slot.vexpand = false;
+            var bg = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            bg.set_size_request (box_size, box_size);
+            slot.child = bg;
             var icon = new Gtk.Image.from_icon_name (icon_name);
             icon.pixel_size = (box_size / 2).clamp (18, 56);
-            icon.hexpand = true;
-            icon.vexpand = true;
+            icon.halign = Gtk.Align.CENTER;
+            icon.valign = Gtk.Align.CENTER;
             icon.add_css_class ("mz-muted");
-            append (icon);
+            slot.add_overlay (icon);
+            append (slot);
         }
 
         private void clear_children () {
@@ -208,7 +233,7 @@ namespace Muziko {
         public void set_cover_url (string pic_url, string? kind = null) {
             bool kind_changed = kind != null && kind != fallback_kind;
             if (kind != null) fallback_kind = kind;
-            var trimmed = pic_url;
+            var trimmed = pic_url.strip ();
             var cache_key = (trimmed.length > 0 && is_large) ? ("hd:" + trimmed) : trimmed;
             if (cache_key == loaded_url) {
                 if (kind_changed && trimmed.length == 0) show_placeholder ();
@@ -279,12 +304,62 @@ namespace Muziko {
             });
         }
 
+        private class CoverPaint : Gtk.Widget {
+            private Gdk.Texture tex;
+            private int target_size;
+
+            public CoverPaint (Gdk.Texture tex, int size) {
+                this.tex = tex;
+                this.target_size = size;
+                this.overflow = Gtk.Overflow.HIDDEN;
+                this.hexpand = false;
+                this.vexpand = false;
+            }
+
+            public override void measure (
+                Gtk.Orientation orientation,
+                int for_size,
+                out int minimum,
+                out int natural,
+                out int minimum_baseline,
+                out int natural_baseline
+            ) {
+                minimum = target_size;
+                natural = target_size;
+                minimum_baseline = -1;
+                natural_baseline = -1;
+            }
+
+            public override void snapshot (Gtk.Snapshot snapshot) {
+                float w = (float) get_width ();
+                float h = (float) get_height ();
+                if (w <= 0 || h <= 0) return;
+                float tw = (float) tex.get_width ();
+                float th = (float) tex.get_height ();
+                if (tw <= 0 || th <= 0) return;
+                float scale = float.max (w / tw, h / th);
+                float dw = tw * scale;
+                float dh = th * scale;
+                float dx = (w - dw) * 0.5f;
+                float dy = (h - dh) * 0.5f;
+                var rect = Graphene.Rect () {
+                    origin = Graphene.Point () { x = dx, y = dy },
+                    size = Graphene.Size () { width = dw, height = dh }
+                };
+                snapshot.append_texture (tex, rect);
+            }
+        }
+
         private void apply_texture (Gdk.Texture tex) {
+            clear_children ();
+            if (!is_large) {
+                append (new CoverPaint (tex, box_size));
+                return;
+            }
             var pic = new Gtk.Picture.for_paintable (tex);
             pic.can_shrink = true;
             pic.content_fit = Gtk.ContentFit.COVER;
             pic.set_size_request (box_size, box_size);
-            clear_children ();
             append (pic);
         }
     }

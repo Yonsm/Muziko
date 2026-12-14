@@ -6,7 +6,7 @@ namespace Muziko {
      */
     public class MinePage : Gtk.Box {
         private PlaybackController controller;
-        private Gtk.SearchEntry filter_entry;
+        private SearchBox filter_entry;
         private ChipsBar tabs_bar;
         private Gtk.Box list_box;
 
@@ -21,9 +21,14 @@ namespace Muziko {
         private GenericSet<string> cloud_loading = new GenericSet<string> (str_hash, str_equal);
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
         private bool alive = true;
+        private ulong[] sig_ids = {};
 
         public override void dispose () {
             alive = false;
+            foreach (ulong hid in sig_ids) {
+                if (hid > 0) controller.disconnect (hid);
+            }
+            sig_ids = {};
             base.dispose ();
         }
 
@@ -57,10 +62,7 @@ namespace Muziko {
 
             var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             bar.add_css_class ("mz-search-bar");
-            filter_entry = new Gtk.SearchEntry ();
-            filter_entry.placeholder_text = "筛选当前列表";
-            filter_entry.hexpand = true;
-            filter_entry.add_css_class ("mz-search-entry");
+            filter_entry = new SearchBox ("筛选当前列表");
             filter_entry.search_changed.connect (() => {
                 var next = filter_entry.text.strip ().down ();
                 if (next == filter_query) return;
@@ -81,10 +83,10 @@ namespace Muziko {
             card.append (list_box);
             append (card);
 
-            ctrl.track_changed.connect (sync_playing_rows);
-            ctrl.playback_state_changed.connect (sync_playing_rows);
-            ctrl.personal_updated.connect (refresh);
-            ctrl.vips_changed.connect (refresh);
+            sig_ids += ctrl.track_changed.connect (sync_playing_rows);
+            sig_ids += ctrl.playback_state_changed.connect (sync_playing_rows);
+            sig_ids += ctrl.personal_updated.connect (refresh);
+            sig_ids += ctrl.vips_changed.connect (refresh);
             refresh ();
         }
 
@@ -164,9 +166,9 @@ namespace Muziko {
             else if (mode == "radio") src = controller.user_store.radio_subs;
             else if (mode == "hist") src = controller.user_store.history;
             if (filter_query.length == 0) return UserStore.sort_tracks (src, controller.user_store.sort);
-            var out = new GenericArray<TrackItem> ();
-            for (int i = 0; i < src.length; i++) if (matches_track (src[i])) out.add (src[i]);
-            return UserStore.sort_tracks (out, controller.user_store.sort);
+            var result = new GenericArray<TrackItem> ();
+            for (int i = 0; i < src.length; i++) if (matches_track (src[i])) result.add (src[i]);
+            return UserStore.sort_tracks (result, controller.user_store.sort);
         }
 
         public void focus_search () { filter_entry.grab_focus (); }
@@ -210,7 +212,7 @@ namespace Muziko {
             render_list ();
         }
 
-        public void activate () {
+        public new void activate () {
             var saved = UserStore.normalize_mine_tab (controller.user_store.mine_tab);
             mode = saved;
             refresh ();
@@ -297,7 +299,7 @@ namespace Muziko {
                     );
                     grid.attach (row, shown % col_count, shown / col_count, 1, 1); shown++;
                 }
-                if (shown == 0) { var lbl = new Gtk.Label (filter_query.length > 0 ? "没有匹配的歌单" : "暂无自建歌单，点击右上角「新建」即可创建"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl); }
+                if (shown == 0) { var lbl = new Gtk.Label (filter_query.length > 0 ? "没有匹配的歌单" : "暂无自建歌单"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl); }
                 else list_box.append (grid);
                 return;
             }
@@ -369,6 +371,8 @@ namespace Muziko {
                     grid.column_homogeneous = true;
                     grid.column_spacing = 14;
                     grid.row_spacing = 4;
+                    var cur_tr = controller.current_track ();
+                    var cur_key = cur_tr != null ? cur_tr.canonical_key () : "";
                     for (int i = 0; i < subs.length; i++) {
                         var feed = subs[i];
                         var row = TrackRow.make_collection_row (
@@ -398,14 +402,13 @@ namespace Muziko {
                             },
                             false, "订阅"
                         );
-                        var cur_tr = controller.current_track ();
                         if (cur_tr != null && cur_tr.kind == "podcast" && cur_tr.feed_url.length > 0 && cur_tr.feed_url == feed.url) row.add_css_class ("playing");
                         grid.attach (row, i % col_count, i / col_count, 1, 1);
                     }
                     for (int j = 0; j < pod_eps.length; j++) {
                         int ep_idx = j;
                         var ep = pod_eps[j];
-                        var ep_row = new TrackRow (ep, cur_key == ep.canonical_key (), true, ep.source_badge (), controller);
+                        var ep_row = new TrackRow (ep, cur_key.length > 0 && cur_key == ep.canonical_key (), true, ep.source_badge (), controller);
                         ep_row.play_requested.connect (() => controller.play_list (pod_eps, ep_idx));
                         rendered_rows.add (ep_row);
                         int pos = (int) subs.length + j;

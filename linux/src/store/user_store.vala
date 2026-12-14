@@ -52,7 +52,8 @@ namespace Muziko {
 
         public void reload_from_core () {
             try {
-                apply_root (EmbeddedService.shared ().invoke ("store_get"));
+                var res = EmbeddedService.shared ().invoke ("store_get");
+                if (res != null) apply_root (res);
             } catch (ServiceError e) {}
         }
 
@@ -85,13 +86,6 @@ namespace Muziko {
 
         public void flush_save () {
             try { EmbeddedService.shared ().invoke ("store_flush"); } catch (ServiceError e) {}
-        }
-
-        public void reload_from_core () {
-            try {
-                var res = EmbeddedService.shared ().invoke ("store_get");
-                if (res != null) apply_root (res);
-            } catch (ServiceError e) {}
         }
 
         public bool is_favorite (string key) {

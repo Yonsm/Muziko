@@ -13,28 +13,38 @@ namespace Muziko {
     }
 
     /**
-     * 横向胶囊条组件，支持左右翻页箭头，用于官方榜单与分类筛选。
+     * 全局横向胶囊滚动条控件（对齐 macOS ShellHScrollChips）：
+     * - 全宽滚动区域，左右箭头悬浮覆盖不挤压布局
+     * - 两侧 28px 边缘羽化渐变（仅在对应方向可滚时显示）
+     * - 仅在悬停且对应方向可滚时淡入左右翻页按钮，点击平滑滚动 ±220px
      */
     public class ChipsBar : Gtk.Box {
+        private Gtk.Overlay overlay;
         private Gtk.Box inner;
         private Gtk.ScrolledWindow scroller;
+        private Gtk.Box? fade_l = null;
+        private Gtk.Box? fade_r = null;
         private Gtk.Button? btn_l = null;
         private Gtk.Button? btn_r = null;
         private Gtk.Widget? pending_active_btn = null;
         private uint scroll_tick_id = 0;
+        private bool hovered = false;
 
         public signal void item_selected (string id);
 
         public ChipsBar (bool show_arrows = true) {
-            Object (orientation: Gtk.Orientation.HORIZONTAL, spacing: 6);
+            Object (orientation: Gtk.Orientation.HORIZONTAL, spacing: 0);
             hexpand = true;
 
+            overlay = new Gtk.Overlay () { hexpand = true };
             inner = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             scroller = new Gtk.ScrolledWindow ();
             scroller.hscrollbar_policy = Gtk.PolicyType.EXTERNAL;
             scroller.vscrollbar_policy = Gtk.PolicyType.NEVER;
             scroller.hexpand = true;
             scroller.child = inner;
+            overlay.child = scroller;
+            append (overlay);
 
             var wheel = new Gtk.EventControllerScroll (Gtk.EventControllerScrollFlags.VERTICAL | Gtk.EventControllerScrollFlags.HORIZONTAL);
             wheel.scroll.connect ((dx, dy) => {
@@ -48,46 +58,89 @@ namespace Muziko {
             });
             scroller.add_controller (wheel);
 
+            // 左右 28px 边缘羽化遮罩（穿透点击）
+            fade_l = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
+                width_request = 28,
+                halign = Gtk.Align.START,
+                vexpand = true,
+                can_target = false,
+                visible = false
+            };
+            fade_l.add_css_class ("mz-chip-fade-l");
+            overlay.add_overlay (fade_l);
+
+            fade_r = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
+                width_request = 28,
+                halign = Gtk.Align.END,
+                vexpand = true,
+                can_target = false,
+                visible = false
+            };
+            fade_r.add_css_class ("mz-chip-fade-r");
+            overlay.add_overlay (fade_r);
+
             if (show_arrows) {
                 btn_l = new Gtk.Button.from_icon_name ("mz-chev-l-symbolic");
                 btn_l.add_css_class ("mz-chip-arrow");
+                btn_l.halign = Gtk.Align.START;
+                btn_l.valign = Gtk.Align.CENTER;
+                btn_l.margin_start = 2;
+                btn_l.can_target = false;
                 btn_l.tooltip_text = "向左翻页";
                 btn_l.clicked.connect (() => {
-                    cancel_scroll_anim ();
                     var adj = scroller.hadjustment;
-                    adj.value = double.max (adj.lower, adj.value - 220.0);
+                    animate_scroll_to (double.max (adj.lower, adj.value - 220.0));
                 });
-                append (btn_l);
-            }
+                overlay.add_overlay (btn_l);
 
-            append (scroller);
-
-            if (show_arrows) {
                 btn_r = new Gtk.Button.from_icon_name ("mz-chev-r-symbolic");
                 btn_r.add_css_class ("mz-chip-arrow");
+                btn_r.halign = Gtk.Align.END;
+                btn_r.valign = Gtk.Align.CENTER;
+                btn_r.margin_end = 2;
+                btn_r.can_target = false;
                 btn_r.tooltip_text = "向右翻页";
                 btn_r.clicked.connect (() => {
-                    cancel_scroll_anim ();
                     var adj = scroller.hadjustment;
                     double max_v = double.max (adj.lower, adj.upper - adj.page_size);
-                    adj.value = double.min (max_v, adj.value + 220.0);
+                    animate_scroll_to (double.min (max_v, adj.value + 220.0));
                 });
-                append (btn_r);
-                scroller.hadjustment.value_changed.connect (sync_arrows);
-                sync_arrows ();
+                overlay.add_overlay (btn_r);
+
+                var motion = new Gtk.EventControllerMotion ();
+                motion.enter.connect (() => { hovered = true; sync_overlays (); });
+                motion.leave.connect (() => { hovered = false; sync_overlays (); });
+                add_controller (motion);
             }
+
+            scroller.hadjustment.value_changed.connect (sync_overlays);
             scroller.hadjustment.changed.connect (() => {
-                sync_arrows ();
+                sync_overlays ();
                 flush_pending_active ();
             });
+            sync_overlays ();
         }
 
-        // 依据滚动范围与位置同步左右箭头可见性。
-        private void sync_arrows () {
+        // 依据滚动范围、当前位置与悬停状态同步两侧羽化与悬浮箭头。
+        private void sync_overlays () {
             var adj = scroller.hadjustment;
             double max_v = adj.upper - adj.page_size;
-            if (btn_l != null) btn_l.visible = max_v > 2.0 && adj.value > 2.0;
-            if (btn_r != null) btn_r.visible = max_v > 2.0 && adj.value < max_v - 2.0;
+            bool can_l = max_v > 2.0 && adj.value > 2.0;
+            bool can_r = max_v > 2.0 && adj.value < max_v - 2.0;
+            if (fade_l != null) fade_l.visible = can_l;
+            if (fade_r != null) fade_r.visible = can_r;
+            if (btn_l != null) {
+                bool show_l = hovered && can_l;
+                if (show_l) btn_l.add_css_class ("visible");
+                else btn_l.remove_css_class ("visible");
+                btn_l.can_target = show_l;
+            }
+            if (btn_r != null) {
+                bool show_r = hovered && can_r;
+                if (show_r) btn_r.add_css_class ("visible");
+                else btn_r.remove_css_class ("visible");
+                btn_r.can_target = show_r;
+            }
         }
 
         private void cancel_scroll_anim () {
@@ -97,31 +150,40 @@ namespace Muziko {
             }
         }
 
-        private bool ensure_visible (Gtk.Widget btn, bool animate = true) {
-            Graphene.Rect bounds;
+        private void animate_scroll_to (double target, bool animate = true) {
             var adj = scroller.hadjustment;
-            double page = adj.page_size;
-            if (btn.parent != inner || page <= 0.0 || !btn.compute_bounds (inner, out bounds) || bounds.size.width <= 0.0f) return false;
-            double max_v = double.max (adj.lower, adj.upper - page);
-            if (max_v <= adj.lower + 1.0) return true;
-            double cur = adj.value, l = bounds.origin.x - 12.0, r = bounds.origin.x + bounds.size.width + 12.0;
-            double target = l < cur ? double.max (adj.lower, l) : (r > cur + page ? double.min (max_v, r - page) : cur);
-            if ((target - cur).abs () < 0.5) return true;
+            double clamped = target.clamp (adj.lower, double.max (adj.lower, adj.upper - adj.page_size));
+            double from = adj.value;
+            if ((clamped - from).abs () < 0.5) return;
             cancel_scroll_anim ();
-            if (!animate || !scroller.get_mapped ()) { adj.value = target; return true; }
-            double from = cur;
+            if (!animate || !scroller.get_mapped ()) {
+                adj.value = clamped;
+                return;
+            }
             int64 start_us = 0;
             scroll_tick_id = scroller.add_tick_callback ((w, clock) => {
                 int64 now = clock.get_frame_time ();
                 if (start_us == 0) start_us = now;
-                double t = ((double) (now - start_us) / 160000.0).clamp (0.0, 1.0);
+                double t = ((double) (now - start_us) / 180000.0).clamp (0.0, 1.0);
                 var a = scroller.hadjustment;
-                double to = target.clamp (a.lower, double.max (a.lower, a.upper - a.page_size));
+                double to = clamped.clamp (a.lower, double.max (a.lower, a.upper - a.page_size));
                 a.value = from + (to - from) * (1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t));
                 if (t < 1.0) return Source.CONTINUE;
                 scroll_tick_id = 0;
                 return Source.REMOVE;
             });
+        }
+
+        private bool ensure_visible (Gtk.Widget btn, bool animate = true) {
+            Graphene.Rect bounds = Graphene.Rect.zero ();
+            var adj = scroller.hadjustment;
+            double page = adj.page_size;
+            if (btn.parent != inner || page <= 0.0 || !btn.compute_bounds (inner, out bounds) || bounds.size.width <= 0.0f) return false;
+            double max_v = double.max (adj.lower, adj.upper - page);
+            if (max_v <= adj.lower + 1.0) return true;
+            double cur = adj.value, l = bounds.origin.x - 16.0, r = bounds.origin.x + bounds.size.width + 16.0;
+            double target = l < cur ? double.max (adj.lower, l) : (r > cur + page ? double.min (max_v, r - page) : cur);
+            animate_scroll_to (target, animate);
             return true;
         }
 
@@ -156,6 +218,7 @@ namespace Muziko {
                 });
                 inner.append (btn);
             }
+            sync_overlays ();
             if (active_btn != null) {
                 pending_active_btn = active_btn;
                 Idle.add (() => {

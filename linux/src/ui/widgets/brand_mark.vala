@@ -7,6 +7,8 @@ namespace Muziko {
         public BrandMark (int size) {
             set_content_width (size);
             set_content_height (size);
+            hexpand = false;
+            vexpand = false;
             halign = Gtk.Align.CENTER;
             valign = Gtk.Align.CENTER;
             set_draw_func (draw_mark);
@@ -17,42 +19,52 @@ namespace Muziko {
 
         private void draw_mark (Gtk.DrawingArea area, Cairo.Context cr, int w, int h) {
             double s = (double) int.min (w, h) / 64.0;
+            double ox = ((double) w - 64.0 * s) * 0.5;
+            double oy = ((double) h - 64.0 * s) * 0.5;
             double r, g, b;
             ThemeManager.shared ().accent_rgb (out r, out g, out b);
             cr.set_source_rgb (r, g, b);
+            cr.translate (ox, oy);
             cr.scale (s, s);
-            cr.translate (2.4, 0.4);
 
-            // 上方独立八分音符
-            cr.rectangle (32.4, 9.5, 3.0, 14.5);
-            cr.fill ();
-            cr.move_to (34.5, 9.5);
-            cr.curve_to (39.0, 10.8, 41.5, 13.0, 42.0, 16.5);
-            cr.line_to (39.2, 16.0);
-            cr.curve_to (38.0, 14.0, 36.2, 13.0, 34.5, 12.6);
+            // 1. 上方单音符（符干与符头无缝相切 + 收尖弯旗，完全对标 macOS MuzikoBrandGlyph）
+            cr.move_to (33.15, 23.1);
+            cr.line_to (33.15, 10.0);
+            cr.curve_to (33.15, 8.85, 34.1, 8.05, 35.2, 8.35);
+            cr.curve_to (39.45, 9.5, 43.35, 12.4, 44.5, 16.5);
+            cr.curve_to (44.72, 17.28, 43.98, 17.88, 43.28, 17.46);
+            cr.curve_to (41.13, 16.14, 38.63, 15.14, 36.35, 14.8);
+            cr.line_to (36.35, 23.1);
             cr.close_path ();
             cr.fill ();
-            draw_note_head (cr, 29.4, 23.8);
 
-            // 下方双十六分连音符
-            cr.move_to (21.4, 34.8);
-            cr.line_to (44.5, 31.0);
-            cr.line_to (44.5, 34.8);
-            cr.line_to (24.4, 38.0);
+            // 2. 下方双连音符（平行斜连梁 + 内角柔化 + 无缝相切符干）
+            cr.move_to (22.55, 48.9);
+            cr.line_to (22.55, 35.9);
+            cr.curve_to (22.55, 34.85, 23.3, 33.95, 24.33, 33.78);
+            cr.line_to (45.58, 30.63);
+            cr.curve_to (46.76, 30.45, 47.75, 31.37, 47.75, 32.57);
+            cr.line_to (47.75, 45.7);
+            cr.line_to (44.55, 45.7);
+            cr.line_to (44.55, 36.9);
+            cr.curve_to (44.55, 36.44, 44.15, 36.08, 43.69, 36.15);
+            cr.line_to (26.45, 38.7);
+            cr.curve_to (26.05, 38.76, 25.75, 39.1, 25.75, 39.51);
+            cr.line_to (25.75, 48.9);
             cr.close_path ();
             cr.fill ();
-            cr.rectangle (21.4, 35.0, 3.0, 14.0);
-            cr.rectangle (41.5, 31.8, 3.0, 14.6);
-            cr.fill ();
-            draw_note_head (cr, 18.6, 49.1);
-            draw_note_head (cr, 39.8, 46.4);
+
+            // 3. 三个倾斜椭圆符头（rotate -19 deg，光学居中）
+            draw_note_head (cr, 31.2, 23.6);
+            draw_note_head (cr, 20.6, 49.4);
+            draw_note_head (cr, 42.6, 46.2);
         }
 
         private static void draw_note_head (Cairo.Context cr, double cx, double cy) {
             cr.save ();
             cr.translate (cx, cy);
-            cr.rotate (-18.0 * Math.PI / 180.0);
-            cr.scale (5.1, 3.8);
+            cr.rotate (-19.0 * Math.PI / 180.0);
+            cr.scale (5.3, 3.9);
             cr.arc (0.0, 0.0, 1.0, 0.0, 2.0 * Math.PI);
             cr.fill ();
             cr.restore ();

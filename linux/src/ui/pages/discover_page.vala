@@ -8,8 +8,8 @@ namespace Muziko {
         private PlaybackController controller;
         private MuzikoClient client;
         private Gtk.Box source_bar;
-        private Gtk.SearchEntry search_entry;
-        private Gtk.Box hist_bar;
+        private SearchBox search_entry;
+        private ChipsBar hist_bar;
         private ChipsBar board_chips;
         private Gtk.Box list_box;
         private Gtk.Grid? tracks_grid = null;
@@ -48,9 +48,14 @@ namespace Muziko {
         private bool is_playlist_board () { var b = active_board_obj (); return b != null && b.is_playlists (); }
 
         private bool alive = true;
+        private ulong[] sig_ids = {};
 
         public override void dispose () {
             alive = false;
+            foreach (ulong hid in sig_ids) {
+                if (hid > 0) controller.disconnect (hid);
+            }
+            sig_ids = {};
             base.dispose ();
         }
 
@@ -66,10 +71,7 @@ namespace Muziko {
             source_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             source_bar.add_css_class ("mz-seg-box");
 
-            search_entry = new Gtk.SearchEntry ();
-            search_entry.placeholder_text = "歌曲、歌手或链接";
-            search_entry.hexpand = true;
-            search_entry.add_css_class ("mz-search-entry");
+            search_entry = new SearchBox ("歌曲、歌手或链接");
             search_entry.search_changed.connect (() => { if (search_entry.text.length == 0 && in_search_mode) show_board_for_source (); });
             search_entry.activate.connect (trigger_search);
 
@@ -78,7 +80,17 @@ namespace Muziko {
             append (top_row);
 
             // 最近搜索胶囊栏
-            hist_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            hist_bar = new ChipsBar (false);
+            hist_bar.visible = false;
+            hist_bar.item_selected.connect ((id) => {
+                if (id == "__clear__") {
+                    controller.user_store.clear_search_history ();
+                    render_search_history ();
+                    return;
+                }
+                search_entry.text = id;
+                trigger_search ();
+            });
             append (hist_bar);
 
             // 官方榜单胶囊栏（带左右翻页箭头）
@@ -101,13 +113,12 @@ namespace Muziko {
             btn_load_more.clicked.connect (load_more_board);
             append (btn_load_more);
 
-            ctrl.track_changed.connect (sync_playing_rows);
-            ctrl.playback_state_changed.connect (sync_playing_rows);
-            ctrl.personal_updated.connect (() => {
+            sig_ids += ctrl.track_changed.connect (sync_playing_rows);
+            sig_ids += ctrl.playback_state_changed.connect (sync_playing_rows);
+            sig_ids += ctrl.personal_updated.connect (() => {
                 render_search_history ();
-                render_tracks ();
             });
-            ctrl.vips_changed.connect (render_tracks);
+            sig_ids += ctrl.vips_changed.connect (render_tracks);
 
             render_search_history ();
         }
@@ -238,28 +249,18 @@ namespace Muziko {
         }
 
         private void render_search_history () {
-            TrackRow.clear_box (hist_bar);
             var h = controller.user_store.search_hist;
-            hist_bar.visible = h.length > 0;
-            if (h.length == 0) return;
-
-            for (int i = 0; i < h.length; i++) {
-                var kw = h[i];
-                var btn = new Gtk.Button.with_label (kw);
-                btn.add_css_class ("mz-chip");
-                btn.clicked.connect (() => {
-                    search_entry.text = kw;
-                    trigger_search ();
-                });
-                hist_bar.append (btn);
+            if (h.length == 0) {
+                hist_bar.visible = false;
+                return;
             }
-            var clr = new Gtk.Button.with_label ("清空历史");
-            clr.add_css_class ("mz-chip");
-            clr.clicked.connect (() => {
-                controller.user_store.clear_search_history ();
-                render_search_history ();
-            });
-            hist_bar.append (clr);
+            var items = new GenericArray<ChipItem> ();
+            for (int i = 0; i < h.length; i++) {
+                items.add (new ChipItem (h[i], h[i], false));
+            }
+            items.add (new ChipItem ("__clear__", "清空历史", false));
+            hist_bar.set_items (items);
+            hist_bar.visible = true;
         }
 
         private GenericArray<BoardInfo> filtered_boards () {
@@ -483,7 +484,7 @@ namespace Muziko {
         }
 
         private void trigger_search () {
-            var q = search_entry.text;
+            var q = search_entry.text.strip ();
             if (q.length == 0) {
                 show_board_for_source ();
                 return;

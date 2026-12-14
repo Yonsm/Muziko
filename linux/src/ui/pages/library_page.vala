@@ -10,8 +10,7 @@ namespace Muziko {
         private PlaybackController controller;
         private MuzikoClient client;
         private ChipsBar dir_chips;
-        private Gtk.SearchEntry filter_entry;
-        private Gtk.Label lbl_meta;
+        private SearchBox filter_entry;
         private Gtk.Box list_box;
         private Gtk.Grid? tracks_grid = null;
         private Gtk.Button btn_load_more;
@@ -37,12 +36,17 @@ namespace Muziko {
         private bool remote_mode = false;
         private bool is_scanning = false;
         private bool alive = true;
+        private ulong[] sig_ids = {};
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
 
         public void set_remote_mode (bool remote) { remote_mode = remote; }
 
         public override void dispose () {
             alive = false;
+            foreach (ulong hid in sig_ids) {
+                if (hid > 0) controller.disconnect (hid);
+            }
+            sig_ids = {};
             if (scan_poll_id > 0) { Source.remove (scan_poll_id); scan_poll_id = 0; }
             base.dispose ();
         }
@@ -55,12 +59,9 @@ namespace Muziko {
             var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             bar.add_css_class ("mz-search-bar");
 
-            filter_entry = new Gtk.SearchEntry ();
-            filter_entry.placeholder_text = "歌曲、歌手或天书";
-            filter_entry.hexpand = true;
-            filter_entry.add_css_class ("mz-search-entry");
+            filter_entry = new SearchBox ("歌曲、歌手或天书");
             filter_entry.activate.connect (() => {
-                active_query = filter_entry.text;
+                active_query = filter_entry.text.strip ();
                 refresh (false);
             });
             filter_entry.search_changed.connect (() => {
@@ -70,10 +71,6 @@ namespace Muziko {
                 }
             });
             bar.append (filter_entry);
-
-            lbl_meta = new Gtk.Label ("");
-            lbl_meta.add_css_class ("mz-muted");
-            bar.append (lbl_meta);
             append (bar);
 
             dir_chips = new ChipsBar (true);
@@ -97,9 +94,8 @@ namespace Muziko {
             btn_load_more.clicked.connect (load_more);
             append (btn_load_more);
 
-            ctrl.track_changed.connect (sync_playing_rows);
-            ctrl.playback_state_changed.connect (sync_playing_rows);
-            ctrl.personal_updated.connect (render_tracks);
+            sig_ids += ctrl.track_changed.connect (sync_playing_rows);
+            sig_ids += ctrl.playback_state_changed.connect (sync_playing_rows);
         }
 
         public void set_column_count (int cols) {
@@ -190,7 +186,6 @@ namespace Muziko {
                         tracks = sort_local_items (raw_tracks, controller.user_store.sort);
                         local_offset = (int) page.tracks.length;
                         total_count = page.total;
-                        lbl_meta.label = @"$(page.total) 首曲目";
                         is_scanning = page.scanning;
                         sync_scan_bar (page.scanning);
                         if (include_dirs) rebuild_dir_dropdown (page);
@@ -213,7 +208,6 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         is_scanning = false;
                         sync_scan_bar (false);
-                        lbl_meta.label = "—";
                         show_error (err, () => refresh (include_dirs));
                         return Source.REMOVE;
                     });
@@ -279,7 +273,19 @@ namespace Muziko {
             dir_counts = page.dir_counts;
             bool has_dirs = page.dirs.length > 0;
             if (!page.scanning || has_dirs) ConfigStore.set_has_local_dirs (has_dirs);
+            bool dir_missing = false;
+            if (active_dir.length > 0) {
+                bool found = false;
+                for (int i = 0; i < all_dirs.length; i++) {
+                    if (all_dirs[i] == active_dir) { found = true; break; }
+                }
+                if (!found) {
+                    active_dir = "";
+                    dir_missing = true;
+                }
+            }
             render_dir_chips ();
+            if (dir_missing) refresh (false);
         }
 
         private void render_dir_chips () {

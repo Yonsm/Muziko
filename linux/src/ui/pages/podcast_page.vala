@@ -14,10 +14,11 @@ namespace Muziko {
         private Gtk.Button btn_src_builtin;
         private Gtk.Button btn_src_public;
         private Gtk.Popover region_pop;
+        private Gtk.ScrolledWindow? region_scroll = null;
         private bool region_pop_unparented = false;
         private ServiceSummary summary = new ServiceSummary ();
         private GenericArray<string> enabled_sources = new GenericArray<string> ();
-        private Gtk.SearchEntry search_entry;
+        private SearchBox search_entry;
         private ChipsBar hist_chips;
         private ChipsBar board_chips;
         private Gtk.Box list_box;
@@ -25,6 +26,9 @@ namespace Muziko {
         private GenericArray<PodcastBoard> boards = new GenericArray<PodcastBoard> ();
         private GenericArray<PodcastFeed> feeds = new GenericArray<PodcastFeed> ();
         private string active_genre = "";
+        private string active_category = "";
+        private string local_filter = "";
+        private bool in_search_mode = false;
         private string loading_feed_url = "";
         private bool loaded = false;
         private uint req_seq = 0;
@@ -37,6 +41,7 @@ namespace Muziko {
         public int feed_count { get { return (int) feeds.length; } }
 
         private bool alive = true;
+        private ulong[] sig_ids = {};
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
 
         public void cancel_loading () {
@@ -50,6 +55,10 @@ namespace Muziko {
 
         public override void dispose () {
             alive = false;
+            foreach (ulong hid in sig_ids) {
+                if (hid > 0) controller.disconnect (hid);
+            }
+            sig_ids = {};
             if (!region_pop_unparented) {
                 region_pop_unparented = true;
                 region_pop.unparent ();
@@ -87,6 +96,7 @@ namespace Muziko {
                 string rid = summary.feed_region_id ("podcast");
                 if (rid.length == 0) return;
                 if (controller.user_store.podcast_source == rid) {
+                    update_region_popover_height ();
                     region_pop.popup ();
                 } else {
                     switch_source (rid);
@@ -96,11 +106,23 @@ namespace Muziko {
             src_box.append (btn_src_public);
             top_row.append (src_box);
 
-            search_entry = new Gtk.SearchEntry ();
-            search_entry.placeholder_text = "播客或链接";
-            search_entry.hexpand = true;
-            search_entry.add_css_class ("mz-search-entry");
+            search_entry = new SearchBox ("播客或链接");
             search_entry.activate.connect (discover_podcasts);
+            search_entry.search_changed.connect (() => {
+                var txt = search_entry.text.strip ();
+                if (txt.length == 0) {
+                    local_filter = "";
+                    if (in_search_mode) {
+                        in_search_mode = false;
+                        ensure_loaded (true);
+                    } else if (!summary.feed_is_remote ("podcast", controller.user_store.podcast_source)) {
+                        render_feeds ();
+                    }
+                } else if (!in_search_mode && !summary.feed_is_remote ("podcast", controller.user_store.podcast_source) && !txt.contains ("://")) {
+                    local_filter = txt.down ();
+                    render_feeds ();
+                }
+            });
 
             top_row.append (search_entry);
             browse_box.append (top_row);
@@ -120,7 +142,27 @@ namespace Muziko {
 
             board_chips = new ChipsBar (true);
             board_chips.visible = false;
-            board_chips.item_selected.connect ((id) => load_public_board (id));
+            board_chips.item_selected.connect ((id) => {
+                if (in_search_mode) {
+                    if (id == "__search_res__") return;
+                    in_search_mode = false;
+                    search_entry.text = "";
+                    local_filter = "";
+                    if (summary.feed_is_remote ("podcast", controller.user_store.podcast_source)) load_public_board (id);
+                    else {
+                        active_category = id == "__all__" ? "" : id;
+                        load_builtin_feeds ();
+                    }
+                    return;
+                }
+                if (summary.feed_is_remote ("podcast", controller.user_store.podcast_source)) {
+                    load_public_board (id);
+                } else {
+                    active_category = id == "__all__" ? "" : id;
+                    render_board_chips ();
+                    render_feeds ();
+                }
+            });
             browse_box.append (board_chips);
             append (browse_box);
 
@@ -134,8 +176,8 @@ namespace Muziko {
             sync_source_ui ();
             render_history ();
 
-            ctrl.track_changed.connect ((_) => { if (alive) render_feeds (); });
-            ctrl.personal_updated.connect (() => {
+            sig_ids += ctrl.track_changed.connect ((_) => { if (alive) render_feeds (); });
+            sig_ids += ctrl.personal_updated.connect (() => {
                 if (alive) render_history ();
             });
         }
@@ -210,6 +252,26 @@ namespace Muziko {
             return region_display_name (controller.user_store.podcast_country, false);
         }
 
+        private void update_region_popover_height () {
+            if (region_scroll == null) return;
+            int avail = 480;
+            var win = this.get_root () as Gtk.Window;
+            if (win != null) {
+                int win_h = win.get_height ();
+                if (win_h > 0) {
+                    Graphene.Rect bounds;
+                    if (btn_src_public.compute_bounds (win, out bounds)) {
+                        int below = win_h - (int) (bounds.origin.y + bounds.size.height) - 48;
+                        int above = (int) bounds.origin.y - 48;
+                        avail = int.max (240, int.max (below, above));
+                    } else {
+                        avail = int.max (240, win_h - 140);
+                    }
+                }
+            }
+            region_scroll.max_content_height = avail;
+        }
+
         private void rebuild_region_popover () {
             var list = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
             list.margin_top = 4; list.margin_bottom = 4; list.margin_start = 4; list.margin_end = 4;
@@ -228,9 +290,10 @@ namespace Muziko {
                 });
                 list.append (b);
             }
-            var sc = new Gtk.ScrolledWindow () { max_content_height = 300, propagate_natural_height = true, hscrollbar_policy = Gtk.PolicyType.NEVER };
-            sc.child = list;
-            region_pop.child = sc;
+            region_scroll = new Gtk.ScrolledWindow () { max_content_height = 480, propagate_natural_height = true, hscrollbar_policy = Gtk.PolicyType.NEVER };
+            region_scroll.child = list;
+            update_region_popover_height ();
+            region_pop.child = region_scroll;
         }
 
         private void sync_source_ui () {
@@ -250,11 +313,14 @@ namespace Muziko {
             bool is_pub = summary.feed_is_remote ("podcast", controller.user_store.podcast_source);
             if (multi && is_pub) btn_src_public.add_css_class ("active"); else btn_src_public.remove_css_class ("active");
             if (multi && !is_pub) btn_src_builtin.add_css_class ("active"); else btn_src_builtin.remove_css_class ("active");
-            board_chips.visible = is_pub && boards.length > 0;
+            render_board_chips ();
             rebuild_region_popover ();
         }
 
         private void switch_source (string src) {
+            in_search_mode = false;
+            local_filter = "";
+            active_category = "";
             controller.user_store.podcast_source = src;
             controller.user_store.save ();
             sync_source_ui ();
@@ -284,6 +350,8 @@ namespace Muziko {
                             }
                             if (!exists) feeds.add (subs[i]);
                         }
+                        in_search_mode = false;
+                        render_board_chips ();
                         render_feeds ();
                         return Source.REMOVE;
                     });
@@ -312,6 +380,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
+                        in_search_mode = false;
                         if (res.boards.length > 0) boards = res.boards;
                         feeds = res.feeds;
                         render_board_chips ();
@@ -332,7 +401,7 @@ namespace Muziko {
         }
 
         private void discover_podcasts () {
-            var q = search_entry.text;
+            var q = search_entry.text.strip ();
             if (q.length == 0) {
                 controller.toast_requested ("请输入播客关键词或粘贴订阅地址", true);
                 return;
@@ -370,7 +439,10 @@ namespace Muziko {
                             return Source.REMOVE;
                         }
                         feeds = res.list;
+                        in_search_mode = (res.mode != "list");
+                        local_filter = "";
                         controller.toast_requested (res.mode == "list" ? @"已导入 $(res.list.length) 个播客频道" : @"已发现 $(res.list.length) 个播客频道", false);
+                        render_board_chips ();
                         render_feeds ();
                         return Source.REMOVE;
                     });
@@ -406,14 +478,47 @@ namespace Muziko {
             hist_chips.visible = true;
         }
 
+        private GenericArray<PodcastFeed> visible_feeds () {
+            var out = new GenericArray<PodcastFeed> ();
+            bool is_pub = summary.feed_is_remote ("podcast", controller.user_store.podcast_source);
+            for (int i = 0; i < feeds.length; i++) {
+                var f = feeds[i];
+                if (!is_pub && !in_search_mode) {
+                    if (active_category.length > 0 && f.category != active_category) continue;
+                    if (local_filter.length > 0 && !f.name.down ().contains (local_filter) && !f.category.down ().contains (local_filter)) continue;
+                }
+                out.add (f);
+            }
+            return out;
+        }
+
         private void render_board_chips () {
-            if (!summary.feed_is_remote ("podcast", controller.user_store.podcast_source) || boards.length == 0) {
+            var items = new GenericArray<ChipItem> ();
+            bool is_pub = summary.feed_is_remote ("podcast", controller.user_store.podcast_source);
+            if (in_search_mode) {
+                items.add (new ChipItem ("__search_res__", @"搜索结果 · $(feeds.length)", true));
+            }
+            if (is_pub) {
+                for (int i = 0; i < boards.length; i++) {
+                    items.add (new ChipItem (boards[i].id, boards[i].name, !in_search_mode && boards[i].id == active_genre));
+                }
+            } else if (!in_search_mode) {
+                var cats = new GenericArray<string> ();
+                var seen = new GenericSet<string> (str_hash, str_equal);
+                for (int i = 0; i < feeds.length; i++) {
+                    var c = feeds[i].category.strip ();
+                    if (c.length > 0 && !seen.contains (c)) { seen.add (c); cats.add (c); }
+                }
+                if (cats.length >= 2) {
+                    items.add (new ChipItem ("__all__", @"全部 ($(feeds.length))", active_category.length == 0));
+                    for (int i = 0; i < cats.length; i++) {
+                        items.add (new ChipItem (cats[i], cats[i], active_category == cats[i]));
+                    }
+                }
+            }
+            if (items.length == 0) {
                 board_chips.visible = false;
                 return;
-            }
-            var items = new GenericArray<ChipItem> ();
-            for (int i = 0; i < boards.length; i++) {
-                items.add (new ChipItem (boards[i].id, boards[i].name, boards[i].id == active_genre));
             }
             board_chips.set_items (items);
             board_chips.visible = true;
@@ -422,9 +527,10 @@ namespace Muziko {
         private void render_feeds () {
             TrackRow.clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
-            list_actions_changed (feeds.length > 0);
-            if (feeds.length == 0) {
-                show_empty ("暂无播客频道，试试上方关键词发现");
+            var list = visible_feeds ();
+            list_actions_changed (list.length > 0);
+            if (list.length == 0) {
+                show_empty (local_filter.length > 0 ? "没有匹配的播客频道" : "暂无播客频道，试试上方关键词发现");
                 return;
             }
             var grid = new Gtk.Grid ();
@@ -432,8 +538,8 @@ namespace Muziko {
             grid.column_spacing = 14;
             grid.row_spacing = 4;
             var cur_tr = controller.current_track ();
-            for (int i = 0; i < feeds.length; i++) {
-                var f = feeds[i];
+            for (int i = 0; i < list.length; i++) {
+                var f = list[i];
                 var row = TrackRow.make_collection_row (
                     f.pic, "podcast", f.name, f.category.length > 0 ? f.category : "播客频道",
                     () => open_feed (f, false),
@@ -446,7 +552,7 @@ namespace Muziko {
                         box.append (b_play);
                         if (controller.library_enabled) {
                             var b_dl = TrackRow.make_menu_btn ("下载频道", false, "mz-download-symbolic");
-                            b_dl.clicked.connect (() => { pop.popdown (); new Thread<void> ("muziko-pod-dl", () => { try { var list = client.fetch_podcast_episodes (f); Idle.add (() => { if (alive) controller.download_tracks_requested (list, "播客/" + f.name); return Source.REMOVE; }); } catch (ServiceError e) { var err = e.message; Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "下载频道失败", true); return Source.REMOVE; }); } }); });
+                            b_dl.clicked.connect (() => { pop.popdown (); var psrc = controller.user_store.podcast_source; var pcountry = summary.feed_is_remote ("podcast", psrc) ? controller.user_store.podcast_country : ""; new Thread<void> ("muziko-pod-dl", () => { try { var ep_list = client.fetch_podcast_episodes (f, psrc, pcountry); Idle.add (() => { if (alive) controller.download_tracks_requested (ep_list, "播客/" + f.name); return Source.REMOVE; }); } catch (ServiceError e) { var err = e.message; Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "下载频道失败", true); return Source.REMOVE; }); } }); });
                             box.append (b_dl);
                         }
                         bool subbed = controller.user_store.is_podcast_subscribed (f.url);
@@ -500,9 +606,11 @@ namespace Muziko {
             render_feeds ();
             loading_changed (true);
 
+            var psrc = controller.user_store.podcast_source;
+            var pcountry = summary.feed_is_remote ("podcast", psrc) ? controller.user_store.podcast_country : "";
             new Thread<void> ("muziko-pod-ep", () => {
                 try {
-                    var list = client.fetch_podcast_episodes (feed);
+                    var list = client.fetch_podcast_episodes (feed, psrc, pcountry);
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_feed_url = "";
@@ -550,7 +658,9 @@ namespace Muziko {
         public void focus_search () { search_entry.grab_focus (); }
 
         public bool exit_search () {
-            if (search_entry.text.length == 0) return false;
+            if (!in_search_mode && search_entry.text.length == 0 && local_filter.length == 0) return false;
+            in_search_mode = false;
+            local_filter = "";
             search_entry.text = "";
             ensure_loaded (true);
             return true;

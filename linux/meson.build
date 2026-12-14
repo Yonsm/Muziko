@@ -76,6 +76,7 @@ sources = [
   'src/ui/widgets/brand_mark.vala',
   'src/ui/widgets/cover_image.vala',
   'src/ui/widgets/chips_bar.vala',
+  'src/ui/widgets/search_box.vala',
   'src/ui/widgets/track_row.vala',
   'src/ui/dock.vala',
   'src/ui/pages/discover_page.vala',

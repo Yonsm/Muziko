@@ -2,7 +2,7 @@ namespace Muziko {
 
     public class MuzikoClient : Object {
 
-        private static string default_lang () {
+        public static string default_lang () {
             foreach (unowned string k in new string[] { "LC_ALL", "LC_MESSAGES", "LANG" }) {
                 var v = Environment.get_variable (k);
                 if (v != null && v.length > 0) return v;
@@ -252,10 +252,10 @@ namespace Muziko {
             return parse_online_tracks (obj);
         }
 
-        public string export_playlist (string target_source, string name = "", GenericArray<TrackItem>? tracks = null, string dir = "", string lang = "zh", string from_source = "", string from_id = "") throws ServiceError {
+        public string export_playlist (string target_source, string name = "", GenericArray<TrackItem>? tracks = null, string dir = "", string lang = "", string from_source = "", string from_id = "") throws ServiceError {
             var args = new Json.Object ();
             args.set_string_member ("source", target_source);
-            args.set_string_member ("lang", lang);
+            args.set_string_member ("lang", lang.length > 0 ? lang : default_lang ());
             if (dir.length > 0) {
                 args.set_string_member ("dir", dir);
             } else if (from_source.length > 0 && from_id.length > 0) {
@@ -283,11 +283,11 @@ namespace Muziko {
             return json_str (obj, "message");
         }
 
-        public string fetch_export_progress (string target_source, string lang = "zh") {
+        public string fetch_export_progress (string target_source, string lang = "") {
             try {
                 var args = new Json.Object ();
                 args.set_string_member ("source", target_source);
-                args.set_string_member ("lang", lang);
+                args.set_string_member ("lang", lang.length > 0 ? lang : default_lang ());
                 var obj = EmbeddedService.shared ().invoke ("playlist_export_status", args);
                 return json_bool (obj, "active") ? json_str (obj, "message") : "";
             } catch (ServiceError e) { return ""; }
@@ -435,14 +435,14 @@ namespace Muziko {
             return res;
         }
 
-        public GenericArray<TrackItem> fetch_podcast_episodes (PodcastFeed feed) throws ServiceError {
+        public GenericArray<TrackItem> fetch_podcast_episodes (PodcastFeed feed, string source = "", string country = "") throws ServiceError {
             var args = new Json.Object ();
             args.set_string_member ("id", feed.id);
             args.set_string_member ("url", feed.url);
             args.set_string_member ("lang", default_lang ());
             if (feed.name.length > 0) args.set_string_member ("name", feed.name);
             var obj = EmbeddedService.shared ().invoke ("podcast", args);
-            return parse_podcast_episodes (obj, feed, feed.category);
+            return parse_podcast_episodes (obj, feed, feed.category, source, country);
         }
 
         public GenericArray<TrackItem> fetch_radios () throws ServiceError {
@@ -479,7 +479,9 @@ namespace Muziko {
                     var c = carr.get_object_element (i);
                     var cname = json_str (c, "name");
                     if (cname.length == 0) continue;
-                    res.countries.add (new CountryOption (json_str (c, "id"), cname));
+                    var cid = json_str (c, "code");
+                    if (cid.length == 0) cid = json_str (c, "id");
+                    res.countries.add (new CountryOption (cid, cname));
                 }
             }
             res.stations = parse_radios (obj);
@@ -499,11 +501,11 @@ namespace Muziko {
             if (obj.has_member ("feed") && obj.get_member ("feed").get_node_type () == Json.NodeType.OBJECT) {
                 res.feed = PodcastFeed.from_json_object (obj.get_object_member ("feed"));
             }
-            res.episodes = parse_podcast_episodes (obj, res.feed, "");
+            res.episodes = parse_podcast_episodes (obj, res.feed, "", "", country);
             return res;
         }
 
-        private GenericArray<TrackItem> parse_podcast_episodes (Json.Object obj, PodcastFeed? feed, string default_category) {
+        private GenericArray<TrackItem> parse_podcast_episodes (Json.Object obj, PodcastFeed? feed, string default_category, string source = "", string country = "") {
             var list = new GenericArray<TrackItem> ();
             if (!obj.has_member ("episodes") || obj.get_member ("episodes").get_node_type () != Json.NodeType.ARRAY) {
                 return list;
@@ -529,6 +531,10 @@ namespace Muziko {
                 item.pic = json_str (ep, "pic", feed_pic);
                 item.url = audio;
                 item.direct_url = audio;
+                var ep_src = json_str (ep, "source");
+                item.source = ep_src.length > 0 ? ep_src : source;
+                var ep_country = json_str (ep, "country");
+                item.country = ep_country.length > 0 ? ep_country : country;
                 if (feed != null) {
                     item.feed_url = feed.url;
                     item.feed_name = feed.name;

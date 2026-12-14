@@ -5,14 +5,90 @@ namespace Muziko {
 
         private static ThemeManager? instance;
         private Gtk.CssProvider? provider = null;
-        private bool initial_prefer_dark = false;
+        private bool system_prefer_dark = false;
+        private string raw_theme_id = "auto";
+        private DBusConnection? session_bus = null;
+        private uint portal_sub_id = 0;
         public string current_id { get; private set; default = "porcelain"; }
 
         public signal void theme_changed (string theme_id);
 
         private ThemeManager () {
             var settings = Gtk.Settings.get_default ();
-            initial_prefer_dark = settings != null && settings.gtk_application_prefer_dark_theme;
+            system_prefer_dark = settings != null && settings.gtk_application_prefer_dark_theme;
+            init_portal_color_scheme ();
+        }
+
+        private void init_portal_color_scheme () {
+            try {
+                session_bus = Bus.get_sync (BusType.SESSION);
+                if (session_bus == null) return;
+                // 查询 XDG Desktop Portal 当前系统深浅色（1 = 偏爱暗色，2 = 偏爱浅色）
+                try {
+                    var res = session_bus.call_sync (
+                        "org.freedesktop.portal.Desktop",
+                        "/org/freedesktop/portal/desktop",
+                        "org.freedesktop.portal.Settings",
+                        "Read",
+                        new Variant ("(ss)", "org.freedesktop.appearance", "color-scheme"),
+                        null,
+                        DBusCallFlags.NONE,
+                        800
+                    );
+                    uint32 scheme = 0;
+                    if (extract_color_scheme (res, out scheme) && (scheme == 1 || scheme == 2)) {
+                        system_prefer_dark = (scheme == 1);
+                    }
+                } catch (Error e) {}
+
+                portal_sub_id = session_bus.signal_subscribe (
+                    "org.freedesktop.portal.Desktop",
+                    "org.freedesktop.portal.Settings",
+                    "SettingChanged",
+                    "/org/freedesktop/portal/desktop",
+                    "org.freedesktop.appearance",
+                    DBusSignalFlags.NONE,
+                    (conn, sender, path, iface, sig, parameters) => {
+                        if (parameters.n_children () < 3) return;
+                        var key = parameters.get_child_value (1).get_string ();
+                        if (key != "color-scheme") return;
+                        uint32 scheme = 0;
+                        if (extract_color_scheme (parameters.get_child_value (2), out scheme)) {
+                            bool next_dark = (scheme == 1);
+                            if (next_dark != system_prefer_dark) {
+                                system_prefer_dark = next_dark;
+                                if (raw_theme_id == "" || raw_theme_id == "auto" || raw_theme_id == "mint-auto") {
+                                    Idle.add (() => {
+                                        apply (raw_theme_id);
+                                        return Source.REMOVE;
+                                    });
+                                }
+                            }
+                        }
+                    }
+                );
+            } catch (Error e) {}
+        }
+
+        private static bool extract_color_scheme (Variant? v, out uint32 scheme) {
+            scheme = 0;
+            if (v == null) return false;
+            Variant cur = v;
+            // 剥离 (v) 元组或嵌套 variant 包装
+            for (int depth = 0; depth < 4; depth++) {
+                if (cur.is_of_type (VariantType.UINT32)) {
+                    scheme = cur.get_uint32 ();
+                    return true;
+                }
+                if (cur.is_of_type (VariantType.VARIANT)) {
+                    cur = cur.get_variant ();
+                } else if (cur.is_container () && cur.n_children () > 0) {
+                    cur = cur.get_child_value (0);
+                } else {
+                    break;
+                }
+            }
+            return false;
         }
 
         public static ThemeManager shared () {
@@ -57,11 +133,12 @@ namespace Muziko {
         }
 
         public void apply (string raw_id) {
+            raw_theme_id = raw_id;
             string id = "";
             if (raw_id == "" || raw_id == "auto") {
-                id = initial_prefer_dark ? "obsidian" : "porcelain";
+                id = system_prefer_dark ? "obsidian" : "porcelain";
             } else if (raw_id == "mint-auto") {
-                id = initial_prefer_dark ? "forest" : "mint";
+                id = system_prefer_dark ? "forest" : "mint";
             } else {
                 id = "porcelain";
                 foreach (var candidate in THEME_IDS) {
@@ -205,13 +282,121 @@ namespace Muziko {
     }
 
     /// 为独立 Gtk.Window 弹窗统一挂载顶栏 Toast 宿主与 Esc 关闭快捷键，随窗口销毁自动摘除。
-    public Gtk.Overlay wrap_dialog_with_toast (Gtk.Window dlg, Gtk.Widget content, PlaybackController ctrl, int top_margin) {
+    public Gtk.Overlay wrap_dialog_with_toast (Gtk.Window dlg, Gtk.Widget content, PlaybackController ctrl, int top_margin, bool handle_esc = true) {
         var host = new DialogToastHost (content, ctrl, top_margin);
         host.set_active (true);
-        dlg.destroy.connect (() => { host.detach (); });
-        var kc = new Gtk.EventControllerKey ();
-        kc.key_pressed.connect ((kv, kc2, st) => { if (kv == Gdk.Key.Escape) { dlg.close (); return true; } return false; });
-        ((Gtk.Widget) dlg).add_controller (kc);
+        dlg.close_request.connect (() => { host.detach (); return false; });
+        ((Gtk.Widget) dlg).unrealize.connect (() => { host.detach (); });
+        if (handle_esc) {
+            var kc = new Gtk.EventControllerKey ();
+            kc.key_pressed.connect ((kv, kc2, st) => { if (kv == Gdk.Key.Escape) { dlg.close (); return true; } return false; });
+            ((Gtk.Widget) dlg).add_controller (kc);
+        }
         return host.overlay;
+    }
+
+    public delegate void ModalActionCallback ();
+
+    /// 跨对话框统一顶栏（对标 macOS MuzikoModalHeader：左上 36×36 返回/关闭圆钮 + 居中标题或分段胶囊 + 可选右侧操作，支持窗口拖拽）。
+    public class ModalHeader : Gtk.Box {
+        private Gtk.CenterBox center_box;
+        private Gtk.Button btn_back;
+        private Gtk.Label title_lbl;
+        private Gtk.Widget? current_center = null;
+        private ModalActionCallback? back_cb = null;
+
+        public ModalHeader (string title, owned ModalActionCallback? on_back = null) {
+            Object (orientation: Gtk.Orientation.VERTICAL, spacing: 0);
+            this.back_cb = (owned) on_back;
+            add_css_class ("mz-modal-header");
+
+            center_box = new Gtk.CenterBox ();
+            center_box.hexpand = true;
+
+            btn_back = new Gtk.Button.from_icon_name ("mz-chev-l-symbolic");
+            btn_back.add_css_class ("mz-modal-back");
+            btn_back.halign = Gtk.Align.START;
+            btn_back.valign = Gtk.Align.CENTER;
+            btn_back.tooltip_text = "返回";
+            btn_back.clicked.connect (() => {
+                if (this.back_cb != null) this.back_cb ();
+            });
+            center_box.start_widget = btn_back;
+
+            title_lbl = new Gtk.Label (title);
+            title_lbl.add_css_class ("mz-modal-title");
+            title_lbl.ellipsize = Pango.EllipsizeMode.END;
+            title_lbl.halign = Gtk.Align.CENTER;
+            title_lbl.valign = Gtk.Align.CENTER;
+            current_center = title_lbl;
+            center_box.center_widget = title_lbl;
+
+            // 右侧等宽占位，确保居中标题严格水平居中
+            var right_pad = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
+            right_pad.set_size_request (36, 36);
+            center_box.end_widget = right_pad;
+
+            var handle = new Gtk.WindowHandle ();
+            handle.hexpand = true;
+            handle.child = center_box;
+            append (handle);
+        }
+
+        public void set_title_text (string text) {
+            title_lbl.label = text;
+        }
+
+        public void set_center_widget (Gtk.Widget? w) {
+            var target = w ?? (Gtk.Widget) title_lbl;
+            if (current_center == target) return;
+            current_center = target;
+            center_box.center_widget = target;
+        }
+
+        public void set_end_widget (Gtk.Widget? w) {
+            if (w != null) {
+                center_box.end_widget = w;
+            } else {
+                var right_pad = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
+                right_pad.set_size_request (36, 36);
+                center_box.end_widget = right_pad;
+            }
+        }
+
+        public void set_back_sensitive (bool on) {
+            btn_back.sensitive = on;
+        }
+    }
+
+    /// 统一配置无原生右上角关闭栏的模态弹窗（隐藏系统 HeaderBar，统一使用 ModalHeader）。
+    public void prepare_modal_window (Gtk.Window dlg, Gtk.Window? parent, int ideal_w, int ideal_h = -1) {
+        clamp_dialog_size (dlg, parent, ideal_w, ideal_h);
+        dlg.add_css_class ("muziko-window");
+        dlg.add_css_class ("mz-modal-window");
+        var empty_tb = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
+        empty_tb.visible = false;
+        dlg.set_titlebar (empty_tb);
+    }
+
+    /// 在默认浏览器中打开外部链接（优先 GTK4 UriLauncher，回退 AppInfo 与 xdg-open）。
+    public void open_external_uri (Gtk.Window? parent, string uri) {
+        var trimmed = uri.strip ();
+        if (trimmed.length == 0) return;
+        try {
+            var launcher = new Gtk.UriLauncher (trimmed);
+            launcher.launch.begin (parent, null, (obj, res) => {
+                try {
+                    launcher.launch.end (res);
+                } catch (Error e) {
+                    try {
+                        AppInfo.launch_default_for_uri (trimmed, null);
+                    } catch (Error e2) {
+                        try { Process.spawn_async (null, { "xdg-open", trimmed }, null, SpawnFlags.SEARCH_PATH, null, null); } catch (Error e3) {}
+                    }
+                }
+            });
+        } catch (Error e) {
+            try { AppInfo.launch_default_for_uri (trimmed, null); } catch (Error e2) {}
+        }
     }
 }

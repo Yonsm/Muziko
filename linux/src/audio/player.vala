@@ -18,6 +18,7 @@ namespace Muziko {
         public int sleep_minutes { get; private set; default = 0; }
         public int64 sleep_end_unix { get; private set; default = 0; }
         public string active_cover { get; private set; default = ""; }
+        public string active_playback_uri { get { return active_uri; } }
         public GenericArray<LyricLine> lyrics { get; private set; default = new GenericArray<LyricLine> (); }
         public int active_lyric_idx { get; private set; default = -1; }
         public uint play_generation { get { return play_seq; } }
@@ -45,10 +46,11 @@ namespace Muziko {
         private double last_non_zero_vol = 0.85;
         private uint progress_timer_id = 0;
         private uint sleep_timer_id = 0;
-        private uint bus_watch_id = 0;
+        private ulong bus_msg_handler_id = 0;
         private uint stall_timer_id = 0;
         private uint retry_next_timer_id = 0;
         private uint volume_save_timer_id = 0;
+        private ulong net_handler_id = 0;
 
         public signal void track_changed ();
         public signal void playback_state_changed ();
@@ -125,7 +127,7 @@ namespace Muziko {
 
             init_gstreamer ();
             progress_timer_id = Timeout.add (250, on_progress_tick);
-            NetworkMonitor.get_default ().network_changed.connect ((avail) => {
+            net_handler_id = NetworkMonitor.get_default ().network_changed.connect ((avail) => {
                 if (avail && waiting_network_resume && wants_play && user_store.queue_index >= 0) {
                     waiting_network_resume = false;
                     play_index (user_store.queue_index);
@@ -159,14 +161,28 @@ namespace Muziko {
         }
 
         public void shutdown () {
+            save_current_progress (true);
             wants_play = false;
             play_seq++;
             clear_stall_timer ();
             clear_retry_next_timer ();
             flush_volume_save ();
+            if (net_handler_id > 0) {
+                NetworkMonitor.get_default ().disconnect (net_handler_id);
+                net_handler_id = 0;
+            }
             if (progress_timer_id > 0) { Source.remove (progress_timer_id); progress_timer_id = 0; }
             if (sleep_timer_id > 0) { Source.remove (sleep_timer_id); sleep_timer_id = 0; }
-            if (bus_watch_id > 0) { Source.remove (bus_watch_id); bus_watch_id = 0; }
+            if (playbin != null) {
+                var bus = playbin.get_bus ();
+                if (bus != null) {
+                    if (bus_msg_handler_id > 0) {
+                        bus.disconnect (bus_msg_handler_id);
+                        bus_msg_handler_id = 0;
+                    }
+                    bus.remove_signal_watch ();
+                }
+            }
             reset_pipeline ();
         }
 
@@ -196,7 +212,10 @@ namespace Muziko {
             Signal.connect (playbin, "source-setup", (Callback) on_playbin_source_setup, this);
 
             var bus = playbin.get_bus ();
-            bus_watch_id = bus.add_watch (Priority.DEFAULT, on_bus_message);
+            bus.add_signal_watch ();
+            bus_msg_handler_id = bus.message.connect ((b, msg) => {
+                on_bus_message (b, msg);
+            });
         }
 
         private static void on_playbin_source_setup (Gst.Element pb, Gst.Element src, PlaybackController self) {
@@ -321,7 +340,7 @@ namespace Muziko {
         }
 
         private static TrackItem? track_from_uri (string raw_uri) {
-            var trimmed = raw_uri;
+            var trimmed = raw_uri.strip ();
             if (trimmed.length == 0) return null;
 
             if (trimmed.has_prefix ("http://") || trimmed.has_prefix ("https://")) {
@@ -778,7 +797,7 @@ namespace Muziko {
             }
             if (auto_ended && config.play_mode == PlayMode.ORDER) {
                 if (cur + 1 < len) play_index (cur + 1);
-                else pause ();
+                else stop ();
                 return;
             }
             play_index ((cur + 1) % len);
@@ -986,8 +1005,46 @@ namespace Muziko {
             if (force) user_store.save_queue ();
         }
 
+        private void mark_playback_started (uint gen) {
+            if (!wants_play) {
+                if (playbin != null) playbin.set_state (Gst.State.PAUSED);
+                is_playing = false;
+                is_buffering = false;
+                playback_state_changed ();
+                return;
+            }
+            clear_stall_timer ();
+            bool first_start = !has_started_playback;
+            is_playing = true;
+            is_buffering = false;
+            has_started_playback = true;
+            consec_errors = 0;
+            if (first_start && Math.fabs (current_speed () - 1.0) > 0.01) {
+                apply_speed_now ();
+            }
+            if (recorded_history_gen != gen) {
+                recorded_history_gen = gen;
+                var cur = current_track ();
+                if (cur != null) {
+                    user_store.record_history (cur);
+                    personal_updated ();
+                }
+            }
+            playback_state_changed ();
+        }
+
         private bool on_progress_tick () {
-            if (playbin == null || !is_playing || !has_started_playback || active_bus_gen != play_seq) {
+            if (playbin == null || active_bus_gen == 0 || active_bus_gen != play_seq) {
+                return Source.CONTINUE;
+            }
+            if (wants_play && !has_started_playback && !paused_for_buffering) {
+                Gst.State cur_s, pend_s;
+                var sret = playbin.get_state (out cur_s, out pend_s, 0);
+                if (sret != Gst.StateChangeReturn.FAILURE && cur_s == Gst.State.PLAYING) {
+                    mark_playback_started (active_bus_gen);
+                }
+            }
+            if (!is_playing || !has_started_playback) {
                 return Source.CONTINUE;
             }
             int64 pos_ns = 0;
@@ -1031,19 +1088,15 @@ namespace Muziko {
             if (playbin == null || active_bus_gen == 0 || active_bus_gen != play_seq || current_track () == null) {
                 return true;
             }
-            string? pipe_uri = null;
-            playbin.get ("uri", out pipe_uri);
-            if (pipe_uri == null || pipe_uri != active_uri) {
-                return true;
-            }
 
             uint gen = active_bus_gen;
             switch (msg.type) {
                 case Gst.MessageType.BUFFERING:
+                    var cur_t = current_track ();
+                    if (cur_t != null && cur_t.kind == "library") break;
                     int percent = 100;
                     msg.parse_buffering (out percent);
                     bool now_buf = percent < 100;
-                    var cur_t = current_track ();
                     bool is_live_stream = cur_t != null && cur_t.kind == "radio";
                     if (!is_live_stream && playbin != null) {
                         if (now_buf && wants_play && !paused_for_buffering) {
@@ -1069,31 +1122,7 @@ namespace Muziko {
                         Gst.State old_s, new_s, pending_s;
                         msg.parse_state_changed (out old_s, out new_s, out pending_s);
                         if (new_s == Gst.State.PLAYING) {
-                            if (!wants_play) {
-                                playbin.set_state (Gst.State.PAUSED);
-                                is_playing = false;
-                                is_buffering = false;
-                                playback_state_changed ();
-                                break;
-                            }
-                            clear_stall_timer ();
-                            bool first_start = !has_started_playback;
-                            is_playing = true;
-                            is_buffering = false;
-                            has_started_playback = true;
-                            consec_errors = 0;
-                            if (first_start && Math.fabs (current_speed () - 1.0) > 0.01) {
-                                apply_speed_now ();
-                            }
-                            if (recorded_history_gen != gen) {
-                                recorded_history_gen = gen;
-                                var cur = current_track ();
-                                if (cur != null) {
-                                    user_store.record_history (cur);
-                                    personal_updated ();
-                                }
-                            }
-                            playback_state_changed ();
+                            mark_playback_started (gen);
                         } else if (new_s == Gst.State.PAUSED || new_s == Gst.State.READY || new_s == Gst.State.NULL) {
                             if (is_playing) {
                                 is_playing = false;

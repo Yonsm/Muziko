@@ -38,5 +38,17 @@
     <file>icons/scalable/actions/mz-ext-symbolic.svg</file>
     <file>icons/scalable/actions/mz-info-symbolic.svg</file>
     <file>icons/scalable/actions/mz-edit-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-search-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-return-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-sliders-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-qrcode-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-user-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-switch-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-folder-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-settings-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-playlist-play-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-sort-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-more-symbolic.svg</file>
+    <file>icons/scalable/actions/mz-alert-symbolic.svg</file>
   </gresource>
 </gresources>

@@ -17,13 +17,12 @@ namespace Muziko {
 
         public static void show_prompt (Gtk.Window parent, string title, string placeholder, string initial, string ok_label, owned DialogPromptCallback on_submit) {
             var dlg = new Gtk.Window () { transient_for = parent, modal = true, title = title };
-            clamp_dialog_size (dlg, parent, 380);
-            dlg.add_css_class ("muziko-window");
+            prepare_modal_window (dlg, parent, 380);
 
-            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 20, margin_bottom = 20, margin_start = 22, margin_end = 22 };
-            var lbl = new Gtk.Label (title) { xalign = 0.0f };
-            lbl.add_css_class ("mz-brand-title");
-            box.append (lbl);
+            var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            outer.append (new ModalHeader (title, () => dlg.close ()));
+
+            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 6, margin_bottom = 20, margin_start = 22, margin_end = 22 };
 
             var entry = new Gtk.Entry () { placeholder_text = placeholder };
             if (initial.length > 0) entry.text = initial;
@@ -44,7 +43,11 @@ namespace Muziko {
             btns.append (btn_cancel);
             btns.append (btn_ok);
             box.append (btns);
-            dlg.child = box;
+            var esc_ctrl = new Gtk.EventControllerKey ();
+            esc_ctrl.key_pressed.connect ((kv, kc, st) => { if (kv == Gdk.Key.Escape) { dlg.close (); return true; } return false; });
+            ((Gtk.Widget) dlg).add_controller (esc_ctrl);
+            outer.append (box);
+            dlg.child = outer;
             dlg.present ();
             if (entry.text.length == 0) entry.grab_focus ();
         }
@@ -68,10 +71,12 @@ namespace Muziko {
 
         public static void show_add_track (Gtk.Window parent, PlaybackController ctrl, TrackItem track) {
             var dlg = new Gtk.Window () { transient_for = parent, modal = true, title = "加入歌单" };
-            clamp_dialog_size (dlg, parent, 400);
-            dlg.add_css_class ("muziko-window");
+            prepare_modal_window (dlg, parent, 400);
 
-            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 20, margin_bottom = 20, margin_start = 22, margin_end = 22 };
+            var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            outer.append (new ModalHeader ("加入歌单", () => dlg.close ()));
+
+            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 6, margin_bottom = 20, margin_start = 22, margin_end = 22 };
             var pls = ctrl.user_store.playlists;
             bool has_pls = pls.length > 0;
 
@@ -99,7 +104,13 @@ namespace Muziko {
                     });
                     list.append (btn);
                 }
-                box.append (list);
+                var sc = new Gtk.ScrolledWindow () {
+                    hscrollbar_policy = Gtk.PolicyType.NEVER,
+                    propagate_natural_height = true,
+                    max_content_height = 220
+                };
+                sc.child = list;
+                box.append (sc);
             }
 
             var entry = new Gtk.Entry () { placeholder_text = "新歌单名称" };
@@ -126,7 +137,11 @@ namespace Muziko {
             btns.append (btn_cancel);
             btns.append (btn_ok);
             box.append (btns);
-            dlg.child = box;
+            var esc_ctrl = new Gtk.EventControllerKey ();
+            esc_ctrl.key_pressed.connect ((kv, kc, st) => { if (kv == Gdk.Key.Escape) { dlg.close (); return true; } return false; });
+            ((Gtk.Widget) dlg).add_controller (esc_ctrl);
+            outer.append (box);
+            dlg.child = outer;
             dlg.present ();
             entry.grab_focus ();
         }

@@ -94,7 +94,7 @@ namespace Muziko {
         public string playback_status {
             owned get {
                 if (controller.current_track () == null) return "Stopped";
-                return controller.is_playing ? "Playing" : "Paused";
+                return (controller.is_playing || controller.is_buffering) ? "Playing" : "Paused";
             }
         }
 
@@ -114,8 +114,16 @@ namespace Muziko {
         }
 
         public double rate {
-            get { return controller.current_speed (); }
-            set { controller.set_speed (value.clamp (1.0, 2.0)); }
+            get {
+                var cur = controller.current_track ();
+                if (cur != null && cur.kind == "radio") return 1.0;
+                return controller.current_speed ();
+            }
+            set {
+                var cur = controller.current_track ();
+                if (cur != null && cur.kind == "radio") return;
+                controller.set_speed (value.clamp (1.0, 2.0));
+            }
         }
 
         public bool shuffle {

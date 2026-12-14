@@ -5,14 +5,17 @@ window.muziko-window {
 
 .mz-header {
   background-color: transparent;
-  padding: 4px 0 0 0;
+  padding: 0;
 }
 
 .mz-brand-btn {
-  background: transparent;
+  background-color: transparent;
+  background-image: none;
   border: none;
   box-shadow: none;
-  padding: 4px 8px;
+  text-shadow: none;
+  outline: none;
+  padding: 0;
   border-radius: 12px;
 }
 
@@ -25,18 +28,18 @@ window.muziko-window {
   border: 1px solid @mz_line;
   border-radius: 11px;
   color: @mz_accent;
-  min-width: 36px;
-  min-height: 36px;
+  padding: 6px;
+  box-shadow: 0 2px 6px @mz_shadow;
 }
 
 .mz-brand-title {
-  font-size: 19px;
+  font-size: 20px;
   font-weight: 700;
   color: @mz_text;
 }
 
 .mz-brand-sub {
-  font-size: 13px;
+  font-size: 13.5px;
   color: @mz_text_3;
 }
 
@@ -48,26 +51,227 @@ window.muziko-window {
 }
 
 .mz-acc-slot {
-  min-height: 66px;
-  border-radius: 22px;
+  min-height: 64px;
+  border-radius: 14px;
   border: 1px dashed @mz_line;
-  background-color: alpha(@mz_text, 0.025);
+  background-color: alpha(@mz_text, 0.015);
+}
+
+window.mz-modal-window {
+  background-color: @mz_card;
+}
+
+window.mz-modal-window .mz-card {
+  background-color: @mz_bg;
+  border-radius: 16px;
+  padding: 10px 16px;
+}
+
+.mz-link-btn {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  min-height: 0;
+  color: @mz_accent;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.mz-link-btn:hover {
+  opacity: 0.78;
+}
+
+.mz-modal-header {
+  padding: 16px 22px 10px 22px;
+}
+
+.mz-modal-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: @mz_text;
+}
+
+.mz-modal-back {
+  background-color: alpha(@mz_text, 0.05);
+  background-image: none;
+  border: none;
+  border-radius: 999px;
+  box-shadow: none;
+  text-shadow: none;
+  outline: none;
+  color: @mz_text_2;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+}
+
+.mz-modal-back:hover {
+  background-color: @mz_line;
+  background-image: none;
+  color: @mz_text;
+}
+
+.mz-modal-back:disabled {
+  opacity: 0.38;
+}
+
+.mz-modal-seg {
+  background-color: @mz_bg;
+  border: 1px solid @mz_line;
+  border-radius: 999px;
+  padding: 3px;
+}
+
+.mz-modal-seg .mz-chip {
+  min-height: 30px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: none;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  color: @mz_text_2;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.mz-modal-seg .mz-chip:hover {
+  color: @mz_text;
+  background-color: transparent;
+}
+
+.mz-modal-seg .mz-chip.active {
+  background-color: @mz_card;
+  background-image: none;
+  color: @mz_text;
+  box-shadow: 0 1px 4px @mz_shadow;
+}
+
+.mz-vip-row {
+  background-color: @mz_bg;
+  border: 1px solid @mz_line;
+  border-radius: 14px;
+  padding: 11px 12px;
+}
+
+.mz-cookie-box {
+  background-color: @mz_bg;
+  border: 1px solid @mz_line_strong;
+  border-radius: 13px;
+  padding: 6px 8px;
+}
+
+textview.mz-mono,
+textview.mz-mono > text {
+  font-family: monospace;
+  font-size: 13px;
+  background-color: transparent;
+  color: @mz_text;
+}
+
+.mz-cookie-placeholder {
+  font-family: monospace;
+  font-size: 13px;
+  color: @mz_text_3;
+  padding: 4px 5px;
+}
+
+.mz-dl-bar {
+  background-color: @mz_card;
+  border: 1px solid @mz_line_strong;
+  border-radius: 999px;
+  box-shadow: 0 4px 12px @mz_shadow;
+}
+
+.mz-dl-row {
+  padding: 5px 8px 5px 12px;
+}
+
+.mz-dl-lbl {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: @mz_text;
+  font-feature-settings: "tnum" 1;
+}
+
+.mz-dl-bar .mz-btn-sm {
+  min-height: 28px;
+  padding: 0 11px;
+  font-size: 12px;
 }
 
 .mz-search-entry {
   background-color: @mz_card;
+  background-image: none;
   border: 1px solid @mz_line;
   border-radius: 14px;
   box-shadow: none;
-  padding: 0 12px;
+  outline: none;
+  padding: 0 8px 0 14px;
   min-height: 42px;
   color: @mz_text;
   font-size: 14px;
 }
 
 .mz-search-entry:focus-within {
-  border-color: @mz_accent;
+  border-color: alpha(@mz_accent, 0.55);
+  box-shadow: 0 0 0 3px @mz_accent_soft;
   outline: none;
+}
+
+entry.mz-search-input {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  outline: none;
+  padding: 0;
+  min-height: 0;
+  color: @mz_text;
+  font-size: 14px;
+}
+
+.mz-search-icon {
+  color: @mz_text_3;
+  margin-right: 6px;
+}
+
+.mz-search-clear {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  border-radius: 999px;
+  box-shadow: none;
+  outline: none;
+  color: @mz_text_3;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+}
+
+.mz-search-clear:hover {
+  background-color: @mz_line;
+  color: @mz_text;
+}
+
+.mz-search-submit {
+  background-color: @mz_accent;
+  background-image: none;
+  color: @mz_accent_fg;
+  border: none;
+  border-radius: 9px;
+  box-shadow: none;
+  outline: none;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+
+.mz-search-submit:hover {
+  background-color: mix(@mz_accent, #ffffff, 0.14);
+  background-image: none;
 }
 
 .mz-search-bar .mz-seg-box { border-radius: 14px; padding: 4px; }
@@ -75,11 +279,73 @@ window.muziko-window {
 .mz-search-bar dropdown > button { min-height: 42px; border-radius: 14px; font-size: 14px; font-weight: 500; }
 .mz-search-bar .mz-btn-primary { min-height: 42px; border-radius: 14px; font-size: 14px; font-weight: 500; padding: 0 20px; }
 
+dropdown > button {
+  background-color: @mz_card;
+  background-image: none;
+  color: @mz_text;
+  border: 1px solid @mz_line;
+  box-shadow: none;
+  text-shadow: none;
+  outline: none;
+}
+
+dropdown > button:hover {
+  background-color: @mz_card_hover;
+  background-image: none;
+  border-color: @mz_line_strong;
+}
+
+popover > contents {
+  background-color: @mz_card;
+  background-image: none;
+  color: @mz_text;
+  border: 1px solid @mz_line_strong;
+  border-radius: 14px;
+  box-shadow: 0 8px 24px @mz_shadow;
+  padding: 6px;
+}
+
+popover modelbutton,
+popover listview > row {
+  border-radius: 8px;
+  color: @mz_text;
+  background-image: none;
+}
+
+popover modelbutton:hover,
+popover listview > row:hover {
+  background-color: @mz_card_hover;
+  background-image: none;
+}
+
+scrollbar {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+}
+
+scrollbar slider {
+  background-color: alpha(@mz_text, 0.18);
+  background-image: none;
+  border: none;
+  border-radius: 999px;
+  min-width: 6px;
+  min-height: 6px;
+}
+
+scrollbar slider:hover {
+  background-color: alpha(@mz_text, 0.34);
+}
+
 .mz-btn-primary {
   background-color: @mz_accent;
+  background-image: none;
   color: @mz_accent_fg;
   border: 1px solid transparent;
   border-radius: 999px;
+  box-shadow: none;
+  text-shadow: none;
+  outline: none;
   min-height: 36px;
   padding: 0 15px;
   font-weight: 500;
@@ -87,14 +353,19 @@ window.muziko-window {
 }
 
 .mz-btn-primary:hover {
-  opacity: 0.92;
+  background-color: mix(@mz_accent, #ffffff, 0.14);
+  background-image: none;
 }
 
 .mz-btn-soft {
   background-color: @mz_card;
+  background-image: none;
   color: @mz_text;
   border: 1px solid @mz_line;
   border-radius: 999px;
+  box-shadow: none;
+  text-shadow: none;
+  outline: none;
   min-height: 36px;
   padding: 0 15px;
   font-weight: 500;
@@ -139,7 +410,9 @@ window.muziko-window {
 .mz-btn-primary:disabled,
 .mz-btn-soft:disabled,
 .mz-icon-btn:disabled,
-.mz-play-main:disabled {
+.mz-play-main:disabled,
+.mz-play-main-lg:disabled,
+.mz-tool-card:disabled {
   opacity: 0.38;
 }
 
@@ -152,9 +425,13 @@ window.muziko-window {
 
 .mz-chip {
   background-color: @mz_card;
+  background-image: none;
   color: @mz_text_2;
   border: 1px solid @mz_line;
   border-radius: 999px;
+  box-shadow: none;
+  text-shadow: none;
+  outline: none;
   padding: 0 16px;
   font-size: 13.5px;
   font-weight: 500;
@@ -166,28 +443,58 @@ window.muziko-window {
   font-size: 14px;
   border: none;
   background-color: transparent;
+  background-image: none;
 }
 
 .mz-chip:hover {
   background-color: @mz_card_hover;
+  background-image: none;
   border-color: @mz_line_strong;
   color: @mz_text;
 }
 
 .mz-chip.active {
   background-color: @mz_chip_active_bg;
+  background-image: none;
   color: @mz_chip_active_fg;
   border-color: transparent;
 }
 
+.mz-flag-emoji {
+  font-family: "Noto Color Emoji", "Twemoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+  font-size: 13px;
+}
+
+.mz-chip-fade-l {
+  background-image: linear-gradient(90deg, @mz_bg 22%, alpha(@mz_bg, 0));
+}
+
+.mz-chip-fade-r {
+  background-image: linear-gradient(270deg, @mz_bg 22%, alpha(@mz_bg, 0));
+}
+
 .mz-chip-arrow {
   background-color: @mz_glass;
+  background-image: none;
   color: @mz_text;
   border: 1px solid @mz_line_strong;
   border-radius: 999px;
-  min-width: 32px;
-  min-height: 32px;
+  box-shadow: 0 2px 8px @mz_shadow;
+  outline: none;
+  min-width: 30px;
+  min-height: 30px;
   padding: 0;
+  opacity: 0;
+  transition: opacity 160ms ease, background-color 140ms ease;
+}
+
+.mz-chip-arrow.visible {
+  opacity: 1;
+}
+
+.mz-chip-arrow:hover {
+  background-color: @mz_card_hover;
+  background-image: none;
 }
 
 .mz-row {
@@ -300,10 +607,14 @@ window.muziko-window {
 }
 
 .mz-icon-btn {
-  background: transparent;
+  background-color: transparent;
+  background-image: none;
   border: none;
   border-radius: 999px;
-  color: @mz_text_3;
+  box-shadow: none;
+  text-shadow: none;
+  outline: none;
+  color: @mz_text_2;
   min-width: 34px;
   min-height: 34px;
   padding: 0;
@@ -311,13 +622,15 @@ window.muziko-window {
 
 .mz-icon-btn:hover {
   background-color: @mz_line;
+  background-image: none;
   color: @mz_text;
 }
 
 .mz-row .mz-icon-btn { min-width: 36px; min-height: 36px; opacity: 0.45; }
 .mz-row:hover .mz-icon-btn, .mz-row .mz-icon-btn:hover { opacity: 1.0; }
-.mz-header-menu, .mz-modal-close { min-width: 36px; min-height: 36px; background-color: alpha(@mz_text, 0.03); border: none; color: @mz_text_2; box-shadow: none; }
-.mz-header-menu:hover, .mz-modal-close:hover { background-color: @mz_line; color: @mz_text; }
+.mz-np-icon { min-width: 38px; min-height: 38px; }
+.mz-header-menu, .mz-modal-close { min-width: 36px; min-height: 36px; background-color: alpha(@mz_text, 0.03); background-image: none; border: none; color: @mz_text_2; box-shadow: none; }
+.mz-header-menu:hover, .mz-modal-close:hover { background-color: @mz_line; background-image: none; color: @mz_text; }
 
 .mz-icon-btn.fav-on,
 .mz-icon-btn.active {
@@ -326,85 +639,216 @@ window.muziko-window {
 
 .mz-play-main {
   background-color: @mz_accent;
+  background-image: none;
   color: @mz_accent_fg;
   border: none;
   border-radius: 999px;
-  min-width: 40px;
-  min-height: 40px;
+  box-shadow: none;
+  text-shadow: none;
+  outline: none;
+  min-width: 38px;
+  min-height: 38px;
   padding: 0;
+}
+
+.mz-play-main:hover {
+  background-color: mix(@mz_accent, #ffffff, 0.14);
+  background-image: none;
 }
 
 .mz-play-main-lg {
   background-color: @mz_accent;
+  background-image: none;
   color: @mz_accent_fg;
   border: none;
   border-radius: 999px;
+  box-shadow: none;
+  text-shadow: none;
+  outline: none;
   min-width: 52px;
   min-height: 52px;
   padding: 0;
 }
 
-/* 底部悬浮 Dock */
+.mz-play-main-lg:hover {
+  background-color: mix(@mz_accent, #ffffff, 0.14);
+  background-image: none;
+}
+
+/* 底部悬浮 Dock（对标 macOS ShellDockView 四形态：84px 宽屏单条 / 82px+68px 窄屏双条，22px 圆角） */
 .mz-dock {
   background-color: @mz_glass;
   border: 1px solid @mz_line_strong;
   border-radius: 22px;
-  padding: 8px 14px;
-  box-shadow: 0 12px 32px @mz_shadow;
+  min-height: 84px;
+  padding: 0 16px;
+  box-shadow: 0 6px 18px @mz_shadow;
+}
+
+.mz-dock.mz-dock-compact {
+  padding: 0 12px;
 }
 
 .mz-dock-bar {
   background-color: @mz_glass;
   border: 1px solid @mz_line_strong;
-  border-radius: 20px;
-  padding: 6px 12px;
-  box-shadow: 0 10px 26px @mz_shadow;
+  border-radius: 22px;
+  box-shadow: 0 6px 18px @mz_shadow;
+}
+
+.mz-dock-player {
+  min-height: 82px;
+  padding: 0 14px;
+}
+
+.mz-dock-tabs {
+  min-height: 68px;
+  padding: 4px;
+}
+
+.mz-dock-narrow-compact .mz-dock-player {
+  padding: 0 10px;
+}
+
+.mz-dock-time {
+  font-size: 11px;
+  font-feature-settings: "tnum" 1;
+}
+
+.mz-dock .mz-icon-btn,
+.mz-dock-bar .mz-icon-btn {
+  min-width: 34px;
+  min-height: 34px;
+}
+
+.mz-dock-narrow-compact .mz-icon-btn {
+  min-width: 30px;
+  min-height: 30px;
+}
+
+.mz-dock-narrow-compact .mz-play-main {
+  min-width: 36px;
+  min-height: 36px;
+}
+
+.mz-dock .mz-mute-btn,
+.mz-dock-bar .mz-mute-btn {
+  min-width: 28px;
+  min-height: 28px;
+}
+
+.mz-speed-btn {
+  min-width: 40px;
+  min-height: 34px;
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  font-feature-settings: "tnum" 1;
+}
+
+.mz-dock .mz-speed-btn,
+.mz-dock-bar .mz-speed-btn {
+  min-width: 40px;
+  min-height: 34px;
+}
+
+.mz-dock .mz-btn-soft,
+.mz-dock-bar .mz-btn-soft {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
 .mz-dock-sep {
   background-color: @mz_line_strong;
   min-width: 1px;
-  min-height: 32px;
+  min-height: 34px;
+  margin: 0 16px;
+}
+
+.mz-dock.mz-dock-compact .mz-dock-sep {
   margin: 0 10px;
 }
 
 .mz-tab-btn {
-  background: transparent;
+  background-color: transparent;
+  background-image: none;
   border: none;
-  border-radius: 14px;
+  border-radius: 16px;
+  box-shadow: none;
+  text-shadow: none;
+  outline: none;
   color: @mz_text_3;
-  padding: 6px 10px;
-  min-width: 60px;
+  padding: 0;
+  min-width: 66px;
+  min-height: 64px;
   font-size: 11.5px;
   font-weight: 500;
 }
 
+.mz-dock.mz-dock-compact .mz-tab-btn {
+  min-width: 52px;
+}
+
+.mz-dock-bar .mz-tab-btn {
+  min-width: 48px;
+  min-height: 56px;
+  border-radius: 16px;
+}
+
 .mz-tab-btn:hover {
+  background-color: transparent;
+  background-image: none;
   color: @mz_text_2;
 }
 
 .mz-tab-btn.active {
   background-color: @mz_tab_lens;
+  background-image: none;
   color: @mz_accent;
 }
 
+scale.mz-scale {
+  outline: none;
+  padding: 4px 0;
+}
+
+scale.mz-scale > trough,
 scale.mz-scale trough {
   background-color: @mz_track;
+  background-image: none;
+  border: none;
+  box-shadow: none;
   border-radius: 99px;
   min-height: 4px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
 }
 
+scale.mz-scale > trough > highlight,
 scale.mz-scale highlight {
   background-color: @mz_accent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
   border-radius: 99px;
+  min-height: 4px;
+  min-width: 0;
+  margin: 0;
 }
 
+scale.mz-scale > trough > slider,
 scale.mz-scale slider {
   background-color: @mz_accent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
   border-radius: 99px;
   min-width: 12px;
   min-height: 12px;
   margin: -4px 0;
+  padding: 0;
 }
 
 /* 沉浸式正在播放浮层与弹窗 */
@@ -421,8 +865,12 @@ scale.mz-scale slider {
 
 .mz-tool-card {
   background-color: @mz_card;
+  background-image: none;
   border: 1px solid @mz_line;
   border-radius: 14px;
+  box-shadow: none;
+  text-shadow: none;
+  outline: none;
   color: @mz_text_2;
   padding: 6px 4px;
   min-height: 54px;
@@ -443,8 +891,11 @@ scale.mz-scale slider {
 }
 
 .mz-lyric-line {
-  background: transparent;
+  background-color: transparent;
+  background-image: none;
   border: none;
+  box-shadow: none;
+  outline: none;
   border-radius: 10px;
   color: @mz_text_3;
   opacity: 0.4;
@@ -494,7 +945,16 @@ scale.mz-scale slider {
   min-height: 18px;
   border-radius: 999px;
   border: 1.5px solid rgba(128, 128, 128, 0.30);
+  box-shadow: none;
+  outline: none;
   padding: 0;
+  margin: 0;
+  transition: transform 150ms ease, border-color 150ms ease;
+}
+
+.mz-t-dot:not(:disabled):hover {
+  border-color: @mz_text_2;
+  transform: scale(1.12);
 }
 
 .mz-settings-card .mz-seg-box { min-height: 32px; border-radius: 999px; padding: 3px; }
@@ -504,11 +964,11 @@ scale.mz-scale slider {
   border: 2.5px solid @mz_accent;
 }
 
-.mz-t-dot-red    { background-color: #fa233b; }
-.mz-t-dot-green  { background-color: #18b86a; }
+.mz-t-dot-red    { background-color: #fa233b; background-image: none; }
+.mz-t-dot-green  { background-color: #18b86a; background-image: none; }
 .mz-t-dot-paper  { background-image: linear-gradient(135deg, #f1ebe0 55%, #9a4a1a 55%); }
-.mz-t-dot-light  { background-color: #ffffff; }
-.mz-t-dot-dark   { background-color: #18181d; }
+.mz-t-dot-light  { background-color: #ffffff; background-image: none; }
+.mz-t-dot-dark   { background-color: #18181d; background-image: none; }
 .mz-t-dot-auto   { background-image: linear-gradient(135deg, #f5f5f7 50%, #18181d 50%); }
 .mz-t-dot:disabled { opacity: 0.3; }
 .mz-t-sep        { min-width: 1px; min-height: 14px; background-color: @mz_line_strong; margin: 0 4px; }
@@ -582,7 +1042,8 @@ scale.mz-scale slider {
   min-width: 42px;
   min-height: 42px;
   border-radius: 12px;
-  background-color: @mz_divider;
+  background-color: @mz_card;
+  border: 1px solid @mz_line;
   color: @mz_text_3;
   font-size: 13px;
   font-weight: 700;
@@ -590,7 +1051,44 @@ scale.mz-scale slider {
 
 .mz-vip-dot.active {
   background-color: @mz_accent_soft;
+  border-color: transparent;
   color: @mz_accent;
+}
+
+.mz-vip-dot.valid {
+  background-color: rgba(22, 163, 74, 0.14);
+  border-color: transparent;
+  color: #16a34a;
+}
+
+.mz-vip-dot.untested {
+  background-color: rgba(37, 99, 235, 0.14);
+  border-color: transparent;
+  color: #2563eb;
+}
+
+.mz-vip-dot.invalid {
+  background-color: rgba(220, 38, 38, 0.14);
+  border-color: transparent;
+  color: @mz_danger;
+}
+
+.mz-vip-status-valid {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #16a34a;
+}
+
+.mz-vip-status-untested {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #2563eb;
+}
+
+.mz-vip-status-invalid {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: @mz_danger;
 }
 
 .mz-vip-dot.stamp {
@@ -633,7 +1131,7 @@ progressbar.mz-scan-bar > trough > progress {
 
 .mz-loading-cached { opacity: 0.48; transition: opacity 160ms ease-out; }
 .mz-err-icon { color: @mz_danger; }
-.mz-err-retry { background-color: @mz_accent; color: @mz_accent_fg; border-radius: 999px; padding: 5px 16px; font-weight: 500; }
+.mz-err-retry { background-color: @mz_accent; background-image: none; color: @mz_accent_fg; border: none; box-shadow: none; border-radius: 999px; padding: 5px 16px; font-weight: 500; }
 .mz-eq { min-width: 15px; min-height: 15px; }
 .mz-eq-bar { min-width: 3px; border-radius: 2px; background-color: @mz_accent; animation: mzEqBar 780ms ease-in-out infinite alternate; }
 .mz-eq-bar.b1 { min-height: 7px; }
