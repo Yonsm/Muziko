@@ -15,11 +15,12 @@ namespace Muziko {
         private Gtk.Button btn_src_public;
         private Gtk.Popover region_pop;
         private Gtk.ScrolledWindow? region_scroll = null;
+        private Gtk.Box? region_list_box = null;
+        private Gtk.Button? region_active_btn = null;
         private bool region_pop_unparented = false;
         private ServiceSummary summary = new ServiceSummary ();
         private GenericArray<string> enabled_sources = new GenericArray<string> ();
         private SearchBox search_entry;
-        private ChipsBar hist_chips;
         private ChipsBar board_chips;
         private Gtk.Box list_box;
 
@@ -43,6 +44,7 @@ namespace Muziko {
         private bool alive = true;
         private ulong[] sig_ids = {};
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
+        private HashTable<string, Gtk.Box> rendered_feed_rows = new HashTable<string, Gtk.Box> (str_hash, str_equal);
 
         public void cancel_loading () {
             req_seq++;
@@ -50,7 +52,7 @@ namespace Muziko {
             loading_feed_url = "";
             loading_changed (false);
             if (feeds.length == 0) show_empty ("已取消加载");
-            else if (was_feed) render_feeds ();
+            else if (was_feed) sync_feed_rows ();
         }
 
         public override void dispose () {
@@ -98,6 +100,7 @@ namespace Muziko {
                 if (controller.user_store.podcast_source == rid) {
                     update_region_popover_height ();
                     region_pop.popup ();
+                    scroll_region_to_active ();
                 } else {
                     switch_source (rid);
                 }
@@ -123,22 +126,17 @@ namespace Muziko {
                     render_feeds ();
                 }
             });
+            search_entry.history_selected.connect ((kw) => {
+                search_entry.text = kw;
+                discover_podcasts ();
+            });
+            search_entry.clear_history_requested.connect (() => {
+                controller.user_store.clear_podcast_history ();
+                render_history ();
+            });
 
             top_row.append (search_entry);
             browse_box.append (top_row);
-
-            hist_chips = new ChipsBar (false);
-            hist_chips.visible = false;
-            hist_chips.item_selected.connect ((id) => {
-                if (id == "__clear__") {
-                    controller.user_store.clear_podcast_history ();
-                    render_history ();
-                    return;
-                }
-                search_entry.text = id;
-                discover_podcasts ();
-            });
-            browse_box.append (hist_chips);
 
             board_chips = new ChipsBar (true);
             board_chips.visible = false;
@@ -176,7 +174,7 @@ namespace Muziko {
             sync_source_ui ();
             render_history ();
 
-            sig_ids += ctrl.track_changed.connect ((_) => { if (alive) render_feeds (); });
+            sig_ids += ctrl.track_changed.connect ((_) => { if (alive) sync_feed_rows (); });
             sig_ids += ctrl.personal_updated.connect (() => {
                 if (alive) render_history ();
             });
@@ -254,38 +252,61 @@ namespace Muziko {
 
         private void update_region_popover_height () {
             if (region_scroll == null) return;
-            int avail = 480;
+            int avail = 420;
             var win = this.get_root () as Gtk.Window;
             if (win != null) {
                 int win_h = win.get_height ();
                 if (win_h > 0) {
                     Graphene.Rect bounds;
                     if (btn_src_public.compute_bounds (win, out bounds)) {
-                        int below = win_h - (int) (bounds.origin.y + bounds.size.height) - 48;
+                        int below = win_h - (int) (bounds.origin.y + bounds.size.height) - 128;
                         int above = (int) bounds.origin.y - 48;
-                        avail = int.max (240, int.max (below, above));
+                        avail = int.min (420, int.max (220, int.max (below, above)));
                     } else {
-                        avail = int.max (240, win_h - 140);
+                        avail = int.min (420, int.max (220, win_h - 200));
                     }
                 }
             }
             region_scroll.max_content_height = avail;
         }
 
+        private void scroll_region_to_active () {
+            if (region_scroll == null || region_list_box == null || region_active_btn == null) return;
+            var sc = region_scroll;
+            var lb = region_list_box;
+            var btn = region_active_btn;
+            Timeout.add (30, () => {
+                if (!alive || !region_pop.visible) return Source.REMOVE;
+                Graphene.Rect bounds = Graphene.Rect.zero ();
+                if (btn.compute_bounds (lb, out bounds)) {
+                    var adj = sc.vadjustment;
+                    double target = bounds.origin.y + (bounds.size.height * 0.5) - (adj.page_size * 0.45);
+                    adj.value = target.clamp (adj.lower, double.max (adj.lower, adj.upper - adj.page_size));
+                }
+                return Source.REMOVE;
+            });
+        }
+
         private void rebuild_region_popover () {
             var list = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
             list.margin_top = 4; list.margin_bottom = 4; list.margin_start = 4; list.margin_end = 4;
+            region_list_box = list;
+            region_active_btn = null;
             var regions = summary.feed_regions ("podcast");
             for (uint i = 0; i < regions.length; i++) {
                 string cid = regions[i];
                 string cname = region_display_name (cid, false);
                 var b = TrackRow.make_menu_btn (cname, false, null, cid);
-                if (cid == controller.user_store.podcast_country) b.add_css_class ("accent");
+                if (cid == controller.user_store.podcast_country) {
+                    b.add_css_class ("accent");
+                    region_active_btn = b;
+                }
                 b.clicked.connect (() => {
                     region_pop.popdown ();
                     controller.user_store.podcast_country = cid;
                     controller.user_store.save ();
                     sync_source_ui ();
+                    rebuild_region_popover ();
                     if (summary.feed_is_remote ("podcast", controller.user_store.podcast_source)) load_public_board (active_genre);
                 });
                 list.append (b);
@@ -464,18 +485,7 @@ namespace Muziko {
         }
 
         private void render_history () {
-            var hist = controller.user_store.podcast_hist;
-            if (hist.length == 0) {
-                hist_chips.visible = false;
-                return;
-            }
-            var items = new GenericArray<ChipItem> ();
-            for (int i = 0; i < hist.length; i++) {
-                items.add (new ChipItem (hist[i], hist[i], false));
-            }
-            items.add (new ChipItem ("__clear__", "清空历史", false));
-            hist_chips.set_items (items);
-            hist_chips.visible = true;
+            search_entry.set_history (controller.user_store.podcast_hist);
         }
 
         private GenericArray<PodcastFeed> visible_feeds () {
@@ -504,15 +514,19 @@ namespace Muziko {
                 }
             } else if (!in_search_mode) {
                 var cats = new GenericArray<string> ();
-                var seen = new GenericSet<string> (str_hash, str_equal);
+                var counts = new HashTable<string, int> (str_hash, str_equal);
                 for (int i = 0; i < feeds.length; i++) {
                     var c = feeds[i].category.strip ();
-                    if (c.length > 0 && !seen.contains (c)) { seen.add (c); cats.add (c); }
+                    if (c.length > 0) {
+                        if (!counts.contains (c)) cats.add (c);
+                        counts.insert (c, counts.lookup (c) + 1);
+                    }
                 }
                 if (cats.length >= 2) {
                     items.add (new ChipItem ("__all__", @"全部 ($(feeds.length))", active_category.length == 0));
                     for (int i = 0; i < cats.length; i++) {
-                        items.add (new ChipItem (cats[i], cats[i], active_category == cats[i]));
+                        int n = counts.lookup (cats[i]);
+                        items.add (new ChipItem (cats[i], @"$(cats[i]) ($n)", active_category == cats[i]));
                     }
                 }
             }
@@ -524,9 +538,20 @@ namespace Muziko {
             board_chips.visible = true;
         }
 
+        private void sync_feed_rows () {
+            var cur_tr = controller.current_track ();
+            rendered_feed_rows.foreach ((url, row) => {
+                bool playing = cur_tr != null && cur_tr.kind == "podcast" && url.length > 0 && cur_tr.feed_url == url;
+                if (playing) row.add_css_class ("playing");
+                else row.remove_css_class ("playing");
+                TrackRow.set_collection_loading (row, url.length > 0 && loading_feed_url == url);
+            });
+        }
+
         private void render_feeds () {
             TrackRow.clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
+            rendered_feed_rows.remove_all ();
             var list = visible_feeds ();
             list_actions_changed (list.length > 0);
             if (list.length == 0) {
@@ -575,6 +600,7 @@ namespace Muziko {
                     "",
                     cur_tr != null && cur_tr.kind == "podcast" && f.url.length > 0 && cur_tr.feed_url == f.url
                 );
+                if (f.url.length > 0) rendered_feed_rows.insert (f.url, row);
                 grid.attach (row, i % col_count, i / col_count, 1, 1);
             }
             list_box.append (grid);
@@ -603,7 +629,7 @@ namespace Muziko {
             req_seq++;
             uint seq = req_seq;
             loading_feed_url = feed.url;
-            render_feeds ();
+            sync_feed_rows ();
             loading_changed (true);
 
             var psrc = controller.user_store.podcast_source;
@@ -621,7 +647,7 @@ namespace Muziko {
                             render_feeds ();
                             return Source.REMOVE;
                         }
-                        render_feeds ();
+                        sync_feed_rows ();
                         controller.play_list (list, pick_resume_index (list));
                         if (open_queue) open_queue_requested ();
                         return Source.REMOVE;
@@ -632,7 +658,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_feed_url = "";
                         loading_changed (false);
-                        render_feeds ();
+                        sync_feed_rows ();
                         controller.toast_requested (err.length > 0 ? err : "节目加载失败", true);
                         return Source.REMOVE;
                     });

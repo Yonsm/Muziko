@@ -29,7 +29,7 @@ namespace Muziko {
                 modal: true,
                 title: "偏好设置"
             );
-            prepare_modal_window (this, parent, 560);
+            prepare_modal_window (this, parent, 600);
             this.controller = ctrl;
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
@@ -348,9 +348,25 @@ namespace Muziko {
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 6, margin_bottom = 20, margin_start = 22, margin_end = 22 };
             var hint = new Gtk.Label ("输入远程服务地址；留空切回内置核心") { xalign = 0.0f, wrap = true };
             hint.add_css_class ("mz-row-sub");
+            var entry_wrap = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
+            entry_wrap.add_css_class ("mz-search-entry");
             var entry = new Gtk.Entry ();
+            entry.add_css_class ("mz-search-input");
+            entry.hexpand = true;
             entry.placeholder_text = "[http://]host:port[/token]";
             entry.text = cur_summary.remote_url;
+            var btn_clear = new Gtk.Button.from_icon_name ("mz-close-symbolic");
+            btn_clear.add_css_class ("mz-search-clear");
+            btn_clear.valign = Gtk.Align.CENTER;
+            btn_clear.tooltip_text = "清空地址";
+            btn_clear.visible = entry.text.length > 0;
+            btn_clear.clicked.connect (() => {
+                if (connecting) return;
+                entry.text = "";
+                entry.grab_focus ();
+            });
+            entry_wrap.append (entry);
+            entry_wrap.append (btn_clear);
             var status_lbl = new Gtk.Label ("") { xalign = 0.0f, wrap = true, lines = 2, ellipsize = Pango.EllipsizeMode.END, hexpand = true };
             status_lbl.valign = Gtk.Align.CENTER;
             status_lbl.add_css_class ("mz-row-sub");
@@ -372,6 +388,7 @@ namespace Muziko {
             ((Gtk.Widget) dlg).add_controller (esc_ctrl);
             btn_c.clicked.connect (() => { if (!connecting) dlg.close (); });
             entry.changed.connect (() => {
+                btn_clear.visible = !connecting && entry.text.length > 0;
                 if (!connecting) {
                     status_lbl.remove_css_class ("mz-btn-danger");
                     status_lbl.label = "";
@@ -389,7 +406,12 @@ namespace Muziko {
                 if (norm_u == cur_u) { dlg.close (); return; }
                 connecting = true;
                 entry.editable = false;
+                btn_clear.visible = false;
+                btn_c.sensitive = false;
+                btn_ok.sensitive = false;
+                header.set_back_sensitive (false);
                 bool is_built_in = u.strip ().length == 0;
+                btn_ok.label = is_built_in ? "切换中…" : "连接中…";
                 if (delay_src != 0) { Source.remove (delay_src); delay_src = 0; }
                 delay_src = Timeout.add (150, () => {
                     delay_src = 0;
@@ -411,6 +433,11 @@ namespace Muziko {
                         if (delay_src != 0) { Source.remove (delay_src); delay_src = 0; }
                         connecting = false;
                         entry.editable = true;
+                        btn_clear.visible = entry.text.length > 0;
+                        btn_c.sensitive = true;
+                        btn_ok.sensitive = true;
+                        header.set_back_sensitive (true);
+                        btn_ok.label = entry.text.strip ().length == 0 ? "使用内置" : "连接远程";
                         if (sum == null) {
                             status_lbl.add_css_class ("mz-btn-danger");
                             status_lbl.label = err_msg;
@@ -432,7 +459,7 @@ namespace Muziko {
             btn_ok.clicked.connect (() => do_submit ());
             entry.activate.connect (() => do_submit ());
             btns.append (status_lbl); btns.append (btn_c); btns.append (btn_ok);
-            box.append (hint); box.append (entry); box.append (btns);
+            box.append (hint); box.append (entry_wrap); box.append (btns);
             outer.append (box);
             dlg.child = outer; dlg.present ();
             if (entry.text.length == 0) entry.grab_focus ();

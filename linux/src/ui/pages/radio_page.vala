@@ -11,11 +11,12 @@ namespace Muziko {
         private Gtk.Button btn_src_public;
         private Gtk.Popover region_pop;
         private Gtk.ScrolledWindow? region_scroll = null;
+        private Gtk.Box? region_list_box = null;
+        private Gtk.Button? region_active_btn = null;
         private bool region_pop_unparented = false;
         private ServiceSummary summary = new ServiceSummary ();
         private string[] enabled_sources = {};
         private SearchBox filter_entry;
-        private ChipsBar hist_chips;
         private ChipsBar cat_chips;
         private Gtk.Box list_box;
 
@@ -73,8 +74,10 @@ namespace Muziko {
                 string rid = summary.feed_region_id ("radio");
                 if (rid.length == 0) return;
                 if (controller.user_store.radio_source == rid) {
+                    if (region_scroll == null) rebuild_country_dropdown ();
                     update_region_popover_height ();
                     region_pop.popup ();
+                    scroll_region_to_active ();
                 } else {
                     switch_source (rid);
                 }
@@ -92,22 +95,17 @@ namespace Muziko {
                 render_radios ();
             });
             filter_entry.activate.connect (discover_radios);
+            filter_entry.history_selected.connect ((kw) => {
+                filter_entry.text = kw;
+                discover_radios ();
+            });
+            filter_entry.clear_history_requested.connect (() => {
+                controller.user_store.clear_radio_history ();
+                render_history ();
+            });
 
             top_row.append (filter_entry);
             append (top_row);
-
-            hist_chips = new ChipsBar (false);
-            hist_chips.visible = false;
-            hist_chips.item_selected.connect ((id) => {
-                if (id == "__clear__") {
-                    controller.user_store.clear_radio_history ();
-                    render_history ();
-                    return;
-                }
-                filter_entry.text = id;
-                discover_radios ();
-            });
-            append (hist_chips);
 
             cat_chips = new ChipsBar (true);
             cat_chips.item_selected.connect ((id) => {
@@ -252,18 +250,18 @@ namespace Muziko {
 
         private void update_region_popover_height () {
             if (region_scroll == null) return;
-            int avail = 480;
+            int avail = 420;
             var win = this.get_root () as Gtk.Window;
             if (win != null) {
                 int win_h = win.get_height ();
                 if (win_h > 0) {
                     Graphene.Rect bounds;
                     if (btn_src_public.compute_bounds (win, out bounds)) {
-                        int below = win_h - (int) (bounds.origin.y + bounds.size.height) - 48;
+                        int below = win_h - (int) (bounds.origin.y + bounds.size.height) - 128;
                         int above = (int) bounds.origin.y - 48;
-                        avail = int.max (240, int.max (below, above));
+                        avail = int.min (420, int.max (220, int.max (below, above)));
                     } else {
-                        avail = int.max (240, win_h - 140);
+                        avail = int.min (420, int.max (220, win_h - 200));
                     }
                 }
             }
@@ -279,6 +277,7 @@ namespace Muziko {
             src_buttons.foreach ((id, btn) => {
                 set_chip_active (btn, multi && id == cur);
             });
+            if (rid.length > 0 && has_enabled_source (rid) && region_scroll == null) rebuild_country_dropdown ();
         }
 
         private static void set_chip_active (Gtk.Button btn, bool active) {
@@ -401,23 +400,88 @@ namespace Muziko {
             });
         }
 
+        private void scroll_region_to_active () {
+            if (region_scroll == null || region_list_box == null || region_active_btn == null) return;
+            var sc = region_scroll;
+            var lb = region_list_box;
+            var btn = region_active_btn;
+            Timeout.add (30, () => {
+                if (!alive || !region_pop.visible) return Source.REMOVE;
+                Graphene.Rect bounds = Graphene.Rect.zero ();
+                if (btn.compute_bounds (lb, out bounds)) {
+                    var adj = sc.vadjustment;
+                    double target = bounds.origin.y + (bounds.size.height * 0.5) - (adj.page_size * 0.45);
+                    adj.value = target.clamp (adj.lower, double.max (adj.lower, adj.upper - adj.page_size));
+                }
+                return Source.REMOVE;
+            });
+        }
+
         private void rebuild_country_dropdown () {
             var list = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
             list.margin_top = 4; list.margin_bottom = 4; list.margin_start = 4; list.margin_end = 4;
-            for (uint i = 0; i < countries.length; i++) {
-                var cid = countries[i].id;
-                var mapped = region_display_name (cid, true);
-                var cname = (cid.length > 0 && mapped == cid.up () && countries[i].name.length > 0) ? countries[i].name : mapped;
-                var b = TrackRow.make_menu_btn (cname, false, null, cid);
-                if (cid == controller.user_store.radio_country) b.add_css_class ("accent");
-                b.clicked.connect (() => {
-                    region_pop.popdown ();
-                    controller.user_store.radio_country = cid;
-                    controller.user_store.save ();
-                    sync_source_ui ();
-                    if (controller.user_store.radio_source == summary.feed_region_id ("radio")) load_public_board (active_board);
-                });
-                list.append (b);
+            region_list_box = list;
+            region_active_btn = null;
+            if (countries.length > 0) {
+                bool has_global = false;
+                for (uint i = 0; i < countries.length; i++) {
+                    if (countries[i].id == "") { has_global = true; break; }
+                }
+                if (!has_global) {
+                    var gb = TrackRow.make_menu_btn (region_display_name ("", true), false, null, "");
+                    if (controller.user_store.radio_country == "") {
+                        gb.add_css_class ("accent");
+                        region_active_btn = gb;
+                    }
+                    gb.clicked.connect (() => {
+                        region_pop.popdown ();
+                        controller.user_store.radio_country = "";
+                        controller.user_store.save ();
+                        sync_source_ui ();
+                        rebuild_country_dropdown ();
+                        if (controller.user_store.radio_source == summary.feed_region_id ("radio")) load_public_board (active_board);
+                    });
+                    list.append (gb);
+                }
+                for (uint i = 0; i < countries.length; i++) {
+                    var cid = countries[i].id;
+                    var mapped = region_display_name (cid, true);
+                    var cname = (cid.length > 0 && mapped == cid.up () && countries[i].name.length > 0) ? countries[i].name : mapped;
+                    var b = TrackRow.make_menu_btn (cname, false, null, cid);
+                    if (cid == controller.user_store.radio_country) {
+                        b.add_css_class ("accent");
+                        region_active_btn = b;
+                    }
+                    b.clicked.connect (() => {
+                        region_pop.popdown ();
+                        controller.user_store.radio_country = cid;
+                        controller.user_store.save ();
+                        sync_source_ui ();
+                        rebuild_country_dropdown ();
+                        if (controller.user_store.radio_source == summary.feed_region_id ("radio")) load_public_board (active_board);
+                    });
+                    list.append (b);
+                }
+            } else {
+                var fallback = summary.feed_regions ("radio");
+                for (uint i = 0; i < fallback.length; i++) {
+                    var cid = fallback[i];
+                    var cname = region_display_name (cid, true);
+                    var b = TrackRow.make_menu_btn (cname, false, null, cid);
+                    if (cid == controller.user_store.radio_country) {
+                        b.add_css_class ("accent");
+                        region_active_btn = b;
+                    }
+                    b.clicked.connect (() => {
+                        region_pop.popdown ();
+                        controller.user_store.radio_country = cid;
+                        controller.user_store.save ();
+                        sync_source_ui ();
+                        rebuild_country_dropdown ();
+                        if (controller.user_store.radio_source == summary.feed_region_id ("radio")) load_public_board (active_board);
+                    });
+                    list.append (b);
+                }
             }
             region_scroll = new Gtk.ScrolledWindow () { max_content_height = 480, propagate_natural_height = true, hscrollbar_policy = Gtk.PolicyType.NEVER };
             region_scroll.child = list;
@@ -497,18 +561,7 @@ namespace Muziko {
         }
 
         private void render_history () {
-            var hist = controller.user_store.radio_hist;
-            if (hist.length == 0) {
-                hist_chips.visible = false;
-                return;
-            }
-            var items = new GenericArray<ChipItem> ();
-            for (int i = 0; i < hist.length; i++) {
-                items.add (new ChipItem (hist[i], hist[i], false));
-            }
-            items.add (new ChipItem ("__clear__", "清空历史", false));
-            hist_chips.set_items (items);
-            hist_chips.visible = true;
+            filter_entry.set_history (controller.user_store.radio_hist);
         }
 
         private void render_cats () {

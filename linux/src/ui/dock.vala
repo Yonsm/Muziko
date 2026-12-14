@@ -78,6 +78,7 @@ namespace Muziko {
             sig_ids += ctrl.track_changed.connect (sync_track);
             sig_ids += ctrl.playback_state_changed.connect (sync_state);
             sig_ids += ctrl.progress_updated.connect (sync_progress);
+            sig_ids += ctrl.lyrics_updated.connect (sync_lyrics_btn);
             sig_ids += ctrl.queue_updated.connect (sync_queue_badge);
             sig_ids += ctrl.personal_updated.connect (sync_fav);
             sig_ids += ctrl.volume_updated.connect (sync_volume);
@@ -211,7 +212,12 @@ namespace Muziko {
             now_box.append (mini_cover);
             now_box.append (meta);
             now_btn.child = now_box;
-            now_btn.clicked.connect (() => open_now_playing (false));
+            now_btn.clicked.connect (() => {
+                var cur = controller.current_track ();
+                bool no_art = cur != null && cur.pic.length == 0 && controller.active_cover.length == 0;
+                bool open_lrc = cur != null && no_art && cur.supports_lyrics ();
+                open_now_playing (false, open_lrc);
+            });
             main_row.append (now_btn);
 
             btn_fav = new Gtk.Button.from_icon_name ("mz-heart-symbolic");
@@ -236,14 +242,14 @@ namespace Muziko {
             btn_prev = new Gtk.Button.from_icon_name ("mz-prev-symbolic");
             btn_prev.add_css_class ("mz-icon-btn");
             btn_prev.valign = Gtk.Align.CENTER;
-            btn_prev.tooltip_text = "上一首";
+            btn_prev.tooltip_text = "上一首 (←)";
             btn_prev.clicked.connect (() => controller.play_previous ());
             controls_box.append (btn_prev);
 
             btn_play = new Gtk.Button.from_icon_name ("mz-play-symbolic");
             btn_play.add_css_class ("mz-play-main");
             btn_play.valign = Gtk.Align.CENTER;
-            btn_play.tooltip_text = "播放 / 暂停";
+            btn_play.tooltip_text = "播放 / 暂停 (Space)";
             btn_play.clicked.connect (() => {
                 if (controller.current_track () != null) controller.toggle_play ();
                 else play_current_requested ();
@@ -253,7 +259,7 @@ namespace Muziko {
             btn_next = new Gtk.Button.from_icon_name ("mz-next-symbolic");
             btn_next.add_css_class ("mz-icon-btn");
             btn_next.valign = Gtk.Align.CENTER;
-            btn_next.tooltip_text = "下一首";
+            btn_next.tooltip_text = "下一首 (→)";
             btn_next.clicked.connect (() => controller.play_next (false));
             controls_box.append (btn_next);
 
@@ -472,21 +478,30 @@ namespace Muziko {
             sync_state ();
         }
 
+        private void sync_lyrics_btn () {
+            var cur = controller.current_track ();
+            bool can_lyric = cur != null && cur.supports_lyrics ();
+            btn_lyrics.sensitive = can_lyric;
+            btn_lyrics.tooltip_text = (cur == null || can_lyric) ? "同步歌词 (L)" : "播客与电台不支持歌词";
+            if (can_lyric && controller.lyrics.length > 0) btn_lyrics.add_css_class ("active");
+            else btn_lyrics.remove_css_class ("active");
+        }
+
         private void sync_state () {
             btn_play.icon_name = (controller.is_playing || controller.is_buffering)
                 ? "mz-pause-symbolic"
                 : "mz-play-symbolic";
+            if (controller.is_buffering) btn_play.add_css_class ("buffering");
+            else btn_play.remove_css_class ("buffering");
             bool has_q = controller.user_store.queue.length > 0;
             btn_prev.sensitive = has_q;
             btn_next.sensitive = has_q;
 
             var cur = controller.current_track ();
             bool is_radio = cur != null && cur.kind == "radio";
-            btn_play.tooltip_text = cur != null ? "播放 / 暂停" : "播放当前列表";
+            btn_play.tooltip_text = cur != null ? "播放 / 暂停 (Space)" : "播放当前列表 (Space)";
             if (cur != null) {
-                lbl_sub.label = controller.is_buffering
-                    ? "正在缓冲..."
-                    : (cur.display_subtitle () + (controller.is_proxied ? " · 代理" : ""));
+                lbl_sub.label = cur.display_subtitle () + (controller.is_proxied ? " · 代理" : "");
             }
 
             var mode = controller.config.play_mode;
@@ -502,9 +517,7 @@ namespace Muziko {
             if (!is_radio && Math.fabs (spd - 1.0) > 0.01) btn_speed.add_css_class ("active");
             else btn_speed.remove_css_class ("active");
 
-            bool can_lyric = cur != null && cur.supports_lyrics ();
-            btn_lyrics.sensitive = can_lyric;
-            btn_lyrics.tooltip_text = (cur == null || can_lyric) ? "同步歌词" : "播客与电台不支持歌词";
+            sync_lyrics_btn ();
         }
 
         private void sync_progress (double pos, double dur) {

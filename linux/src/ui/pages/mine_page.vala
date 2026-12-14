@@ -20,6 +20,8 @@ namespace Muziko {
         private HashTable<string, string> cloud_errors = new HashTable<string, string> (str_hash, str_equal);
         private GenericSet<string> cloud_loading = new GenericSet<string> (str_hash, str_equal);
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
+        private HashTable<string, Gtk.Box> rendered_coll_rows = new HashTable<string, Gtk.Box> (str_hash, str_equal);
+        private string last_render_sig = "";
         private bool alive = true;
         private ulong[] sig_ids = {};
 
@@ -85,13 +87,27 @@ namespace Muziko {
 
             sig_ids += ctrl.track_changed.connect (sync_playing_rows);
             sig_ids += ctrl.playback_state_changed.connect (sync_playing_rows);
-            sig_ids += ctrl.personal_updated.connect (refresh);
-            sig_ids += ctrl.vips_changed.connect (refresh);
+            sig_ids += ctrl.personal_updated.connect (() => { if (alive) refresh (true); });
+            sig_ids += ctrl.vips_changed.connect (() => { if (alive) refresh (); });
             refresh ();
         }
 
         private void sync_playing_rows () {
-            if (alive) TrackRow.sync_rows (rendered_rows, controller);
+            if (!alive) return;
+            TrackRow.sync_rows (rendered_rows, controller);
+            var cur_tr = controller.current_track ();
+            bool has_q = controller.user_store.queue.length > 0;
+            rendered_coll_rows.foreach ((key, row) => {
+                bool playing = false;
+                if (key.has_prefix ("pod:")) {
+                    var url = key.substring (4);
+                    playing = cur_tr != null && cur_tr.kind == "podcast" && url.length > 0 && cur_tr.feed_url == url;
+                } else {
+                    playing = has_q && controller.active_playlist_key == key;
+                }
+                if (playing) row.add_css_class ("playing");
+                else row.remove_css_class ("playing");
+            });
         }
 
         public void set_enabled_modules (bool podcast, bool radio) {
@@ -218,7 +234,42 @@ namespace Muziko {
             refresh ();
         }
 
-        public void refresh () {
+        private string compute_render_sig () {
+            var sb = new StringBuilder ();
+            sb.append (mode); sb.append ("|");
+            sb.append (filter_query); sb.append ("|");
+            sb.append (controller.user_store.sort); sb.append ("|");
+            sb.append (col_count.to_string ()); sb.append ("|");
+            if (mode == "localpls") {
+                var pls = controller.user_store.playlists;
+                for (int i = 0; i < pls.length; i++) {
+                    sb.append (pls[i].id); sb.append (":"); sb.append (pls[i].name); sb.append (":");
+                    sb.append (pls[i].items.length.to_string ()); sb.append (";");
+                }
+            } else if (mode.has_prefix ("cloud:")) {
+                var src = mode.substring (6);
+                var list = cloud_pls.lookup (src);
+                sb.append (cloud_loading.contains (src) ? "L|" : "D|");
+                sb.append (cloud_errors.lookup (src) ?? ""); sb.append ("|");
+                if (list != null) {
+                    for (int i = 0; i < list.length; i++) {
+                        sb.append (list[i].source); sb.append (":"); sb.append (list[i].rid); sb.append (";");
+                    }
+                }
+            } else if (mode == "podcast") {
+                var subs = controller.user_store.podcast_subs;
+                for (int i = 0; i < subs.length; i++) { sb.append (subs[i].url); sb.append (";"); }
+                sb.append ("|");
+                var eps = controller.user_store.podcast_fav_episodes;
+                for (int i = 0; i < eps.length; i++) { sb.append (eps[i].canonical_key ()); sb.append (";"); }
+            } else {
+                var list = current_tracks ();
+                for (int i = 0; i < list.length; i++) { sb.append (list[i].canonical_key ()); sb.append (";"); }
+            }
+            return sb.str;
+        }
+
+        public void refresh (bool soft = false) {
             var csrcs = cloud_sources ();
             bool has_pod = controller.user_store.podcast_subs.length + controller.user_store.podcast_fav_episodes.length > 0;
             bool cloud_ok = false;
@@ -233,6 +284,10 @@ namespace Muziko {
                 controller.user_store.mine_tab = "hist";
             }
             render_tabs ();
+            if (soft && compute_render_sig () == last_render_sig) {
+                sync_playing_rows ();
+                return;
+            }
             render_list ();
         }
 
@@ -266,8 +321,10 @@ namespace Muziko {
         }
 
         private void render_list () {
+            last_render_sig = compute_render_sig ();
             TrackRow.clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
+            rendered_coll_rows.remove_all ();
             if (mode == "localpls") {
                 list_actions_changed (false, false);
                 var raw_pls = controller.user_store.playlists;
@@ -297,6 +354,7 @@ namespace Muziko {
                         false, "",
                         controller.active_playlist_key == pl_key && controller.user_store.queue.length > 0
                     );
+                    rendered_coll_rows.insert (pl_key, row);
                     grid.attach (row, shown % col_count, shown / col_count, 1, 1); shown++;
                 }
                 if (shown == 0) { var lbl = new Gtk.Label (filter_query.length > 0 ? "没有匹配的歌单" : "暂无自建歌单"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl); }
@@ -334,14 +392,28 @@ namespace Muziko {
                         false, "",
                         controller.active_playlist_key == (pl.source + ":" + pl.rid) && controller.user_store.queue.length > 0
                     );
+                    rendered_coll_rows.insert (pl.source + ":" + pl.rid, row);
                     grid.attach (row, i % col_count, i / col_count, 1, 1);
                 }
                 if (list.length == 0) {
                     string? cerr = cloud_errors.lookup (src);
                     if (cerr != null && cerr.length > 0 && !cloud_loading.contains (src)) {
                         list_box.append (TrackRow.make_error_box (cerr, () => load_cloud_playlists (src, true)));
+                    } else if (cloud_loading.contains (src)) {
+                        var lbl = new Gtk.Label ("正在加载云端歌单…"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl);
                     } else {
-                        var lbl = new Gtk.Label (cloud_loading.contains (src) ? "正在加载云端歌单…" : "暂无云端歌单"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl);
+                        var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { halign = Gtk.Align.CENTER, margin_top = 48, margin_bottom = 48 };
+                        var lbl = new Gtk.Label (filter_query.length > 0 ? "没有匹配的云端歌单" : "暂无云端歌单");
+                        lbl.add_css_class ("mz-muted");
+                        wrap.append (lbl);
+                        if (filter_query.length == 0) {
+                            var btn_reload = new Gtk.Button.with_label ("重新加载");
+                            btn_reload.add_css_class ("mz-btn-soft");
+                            btn_reload.halign = Gtk.Align.CENTER;
+                            btn_reload.clicked.connect (() => load_cloud_playlists (src, true));
+                            wrap.append (btn_reload);
+                        }
+                        list_box.append (wrap);
                     }
                 } else list_box.append (grid);
                 return;
@@ -357,7 +429,8 @@ namespace Muziko {
                 for (int i = 0; i < all_eps.length; i++) if (matches_track (all_eps[i])) pod_eps.add (all_eps[i]);
                 if (controller.user_store.sort != "") { bool desc = controller.user_store.sort.has_suffix ("_desc"); subs.sort_with_data ((a, b) => { int c = (a.name ?? "").collate (b.name ?? ""); return desc ? -c : c; }); }
                 pod_eps = UserStore.sort_tracks (pod_eps, controller.user_store.sort);
-                list_actions_changed (false, false);
+                bool only_eps = subs.length == 0 && pod_eps.length > 0;
+                list_actions_changed (only_eps, only_eps && has_downloadable ());
                 if (subs.length == 0 && pod_eps.length == 0) {
                     var lbl = new Gtk.Label (filter_query.length > 0 ? "没有匹配的曲目" : "暂无播客收藏，订阅频道或收藏单集后会显示在这里");
                     lbl.add_css_class ("mz-muted");
@@ -403,6 +476,7 @@ namespace Muziko {
                             false, "订阅"
                         );
                         if (cur_tr != null && cur_tr.kind == "podcast" && cur_tr.feed_url.length > 0 && cur_tr.feed_url == feed.url) row.add_css_class ("playing");
+                        if (feed.url.length > 0) rendered_coll_rows.insert ("pod:" + feed.url, row);
                         grid.attach (row, i % col_count, i / col_count, 1, 1);
                     }
                     for (int j = 0; j < pod_eps.length; j++) {

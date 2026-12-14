@@ -47,6 +47,7 @@ namespace Muziko {
         private uint progress_timer_id = 0;
         private uint sleep_timer_id = 0;
         private ulong bus_msg_handler_id = 0;
+        private ulong source_setup_handler_id = 0;
         private uint stall_timer_id = 0;
         private uint retry_next_timer_id = 0;
         private uint volume_save_timer_id = 0;
@@ -174,6 +175,10 @@ namespace Muziko {
             if (progress_timer_id > 0) { Source.remove (progress_timer_id); progress_timer_id = 0; }
             if (sleep_timer_id > 0) { Source.remove (sleep_timer_id); sleep_timer_id = 0; }
             if (playbin != null) {
+                if (source_setup_handler_id > 0) {
+                    SignalHandler.disconnect (playbin, source_setup_handler_id);
+                    source_setup_handler_id = 0;
+                }
                 var bus = playbin.get_bus ();
                 if (bus != null) {
                     if (bus_msg_handler_id > 0) {
@@ -209,7 +214,7 @@ namespace Muziko {
             playbin.set ("mute", user_store.muted);
 
             // 为网络电台 / 在线曲目 / 播客流统一设置 User-Agent 与服务层返回的防盗链请求头
-            Signal.connect (playbin, "source-setup", (Callback) on_playbin_source_setup, this);
+            source_setup_handler_id = Signal.connect (playbin, "source-setup", (Callback) on_playbin_source_setup, this);
 
             var bus = playbin.get_bus ();
             bus.add_signal_watch ();
@@ -218,7 +223,8 @@ namespace Muziko {
             });
         }
 
-        private static void on_playbin_source_setup (Gst.Element pb, Gst.Element src, PlaybackController self) {
+        private static void on_playbin_source_setup (Gst.Element pb, Gst.Element? src, PlaybackController? self) {
+            if (src == null || self == null) return;
             string ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
             Gst.Structure? extra = null;
             self.headers_mu.lock ();

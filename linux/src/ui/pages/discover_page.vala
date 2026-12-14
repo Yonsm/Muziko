@@ -9,7 +9,6 @@ namespace Muziko {
         private MuzikoClient client;
         private Gtk.Box source_bar;
         private SearchBox search_entry;
-        private ChipsBar hist_bar;
         private ChipsBar board_chips;
         private Gtk.Box list_box;
         private Gtk.Grid? tracks_grid = null;
@@ -29,6 +28,8 @@ namespace Muziko {
         private int board_offset = 0;
         private uint req_seq = 0;
         private int col_count = 1;
+        private int last_layout_width = 0;
+        private bool collapse_sources = false;
         private bool loaded = false;
         public signal void loading_changed (bool loading);
         public signal void open_queue_requested ();
@@ -74,24 +75,18 @@ namespace Muziko {
             search_entry = new SearchBox ("歌曲、歌手或链接");
             search_entry.search_changed.connect (() => { if (search_entry.text.length == 0 && in_search_mode) show_board_for_source (); });
             search_entry.activate.connect (trigger_search);
+            search_entry.history_selected.connect ((kw) => {
+                search_entry.text = kw;
+                trigger_search ();
+            });
+            search_entry.clear_history_requested.connect (() => {
+                controller.user_store.clear_search_history ();
+                render_search_history ();
+            });
 
             top_row.append (source_bar);
             top_row.append (search_entry);
             append (top_row);
-
-            // 最近搜索胶囊栏
-            hist_bar = new ChipsBar (false);
-            hist_bar.visible = false;
-            hist_bar.item_selected.connect ((id) => {
-                if (id == "__clear__") {
-                    controller.user_store.clear_search_history ();
-                    render_search_history ();
-                    return;
-                }
-                search_entry.text = id;
-                trigger_search ();
-            });
-            append (hist_bar);
 
             // 官方榜单胶囊栏（带左右翻页箭头）
             board_chips = new ChipsBar (true);
@@ -139,6 +134,9 @@ namespace Muziko {
                     active_source = "";
                     controller.user_store.online_source = "";
                 }
+            }
+            if (last_layout_width > 0) {
+                collapse_sources = should_collapse_sources (last_layout_width);
             }
             render_source_bar ();
             show_empty ("正在加载榜单...");
@@ -214,6 +212,33 @@ namespace Muziko {
             if (current_tracks.length > 0) render_tracks ();
         }
 
+        private bool should_collapse_sources (int width) {
+            if (sources.length <= 1 || width <= 0) return false;
+            int est_bar = ((int) sources.length + 1) * 66 + 24;
+            return width < int.max (680, est_bar + 380);
+        }
+
+        public void set_layout_width (int width) {
+            last_layout_width = width;
+            bool next_collapse = should_collapse_sources (width);
+            if (next_collapse == collapse_sources) return;
+            collapse_sources = next_collapse;
+            render_source_bar ();
+        }
+
+        private void select_source (string id) {
+            if (active_source == id) return;
+            active_source = id;
+            controller.user_store.online_source = id;
+            controller.user_store.save ();
+            render_source_bar ();
+            if (in_search_mode && search_entry.text.length > 0) {
+                trigger_search ();
+            } else {
+                show_board_for_source ();
+            }
+        }
+
         private void render_source_bar () {
             TrackRow.clear_box (source_bar);
             if (sources.length <= 1) {
@@ -222,6 +247,30 @@ namespace Muziko {
                 return;
             }
             source_bar.visible = true;
+            if (collapse_sources) {
+                string cur_lbl = active_source.length == 0 ? "全部" : summary.source_short_name (active_source);
+                var btn = new Gtk.Button.with_label (@"$cur_lbl ▾");
+                btn.add_css_class ("mz-chip");
+                btn.add_css_class ("active");
+                btn.clicked.connect (() => {
+                    Gtk.Box box;
+                    var pop = TrackRow.make_popover (btn, out box);
+                    var b_all = TrackRow.make_menu_btn ("全部");
+                    if (active_source.length == 0) b_all.add_css_class ("accent");
+                    b_all.clicked.connect (() => { pop.popdown (); select_source (""); });
+                    box.append (b_all);
+                    for (int i = 0; i < sources.length; i++) {
+                        string sid = sources[i];
+                        var b = TrackRow.make_menu_btn (summary.source_short_name (sid));
+                        if (active_source == sid) b.add_css_class ("accent");
+                        b.clicked.connect (() => { pop.popdown (); select_source (sid); });
+                        box.append (b);
+                    }
+                    pop.popup ();
+                });
+                source_bar.append (btn);
+                return;
+            }
             add_source_btn ("", "全部");
             for (int i = 0; i < sources.length; i++) {
                 var id = sources[i];
@@ -233,34 +282,12 @@ namespace Muziko {
             var btn = new Gtk.Button.with_label (label);
             btn.add_css_class ("mz-chip");
             if (active_source == id) btn.add_css_class ("active");
-            btn.clicked.connect (() => {
-                if (active_source == id) return;
-                active_source = id;
-                controller.user_store.online_source = id;
-                controller.user_store.save ();
-                render_source_bar ();
-                if (in_search_mode && search_entry.text.length > 0) {
-                    trigger_search ();
-                } else {
-                    show_board_for_source ();
-                }
-            });
+            btn.clicked.connect (() => select_source (id));
             source_bar.append (btn);
         }
 
         private void render_search_history () {
-            var h = controller.user_store.search_hist;
-            if (h.length == 0) {
-                hist_bar.visible = false;
-                return;
-            }
-            var items = new GenericArray<ChipItem> ();
-            for (int i = 0; i < h.length; i++) {
-                items.add (new ChipItem (h[i], h[i], false));
-            }
-            items.add (new ChipItem ("__clear__", "清空历史", false));
-            hist_bar.set_items (items);
-            hist_bar.visible = true;
+            search_entry.set_history (controller.user_store.search_hist);
         }
 
         private GenericArray<BoardInfo> filtered_boards () {

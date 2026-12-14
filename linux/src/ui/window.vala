@@ -107,13 +107,13 @@ namespace Muziko {
             slow_row.append (slow_lbl); slow_row.append (btn_slow_cancel);
             slow_bar.append (slow_row);
             page_overlay.add_overlay (slow_bar);
-            main_vbox.append (page_overlay);
-
             dock = new FloatingDock (ctrl);
             dock.tab_selected.connect (switch_tab);
             dock.open_now_playing.connect ((q, lrc) => open_now_playing_dialog (q, lrc));
             dock.play_current_requested.connect (trigger_play_or_fallback);
-            main_vbox.append (dock);
+            page_overlay.add_overlay (dock);
+
+            main_vbox.append (page_overlay);
 
             overlay.child = main_vbox;
 
@@ -429,13 +429,16 @@ namespace Muziko {
             dock.set_layout_width (w);
 
             int hpad = w <= 430 ? 12 : 16;
+            int bpad = w < 720 ? 184 : 112;
             Gtk.Widget[] pages = { discover_page, library_page, podcast_page, radio_page, mine_page };
             foreach (var p in pages) {
                 p.margin_start = hpad;
                 p.margin_end = hpad;
+                p.margin_bottom = bpad;
             }
 
             int cols = w >= 1200 ? 3 : (w >= 720 ? 2 : 1);
+            discover_page.set_layout_width (w);
             discover_page.set_column_count (cols);
             library_page.set_column_count (cols);
             podcast_page.set_column_count (cols);

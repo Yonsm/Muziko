@@ -19,6 +19,8 @@ namespace Muziko {
         private Gtk.Button btn_tab_queue;
         private bool is_narrow = false;
         private bool lyrics_in_cover = false;
+        private int cur_cw = 900;
+        private int cur_ch = 620;
         private DialogToastHost toast_host;
         private ulong[] sig_ids = {};
 
@@ -91,8 +93,8 @@ namespace Muziko {
             sheet.add_css_class ("mz-sheet");
             sheet.halign = Gtk.Align.CENTER;
             sheet.valign = Gtk.Align.CENTER;
-            sheet.hexpand = true;
-            sheet.vexpand = true;
+            sheet.hexpand = false;
+            sheet.vexpand = false;
             sheet.overflow = Gtk.Overflow.HIDDEN;
 
             sheet.append (build_top_bar ());
@@ -106,8 +108,8 @@ namespace Muziko {
             toast_host = new DialogToastHost (sheet, ctrl, 14);
             toast_host.overlay.halign = Gtk.Align.CENTER;
             toast_host.overlay.valign = Gtk.Align.CENTER;
-            toast_host.overlay.hexpand = true;
-            toast_host.overlay.vexpand = true;
+            toast_host.overlay.hexpand = false;
+            toast_host.overlay.vexpand = false;
             append (toast_host.overlay);
 
             sig_ids = {
@@ -156,12 +158,18 @@ namespace Muziko {
             int pad_y = next_narrow ? 24 : 48;
             int cw = int.min (900, int.max (300, w - pad_x));
             int ch = h > 0 ? int.min (660, int.max (400, h - pad_y)) : 620;
+            cur_cw = cw;
+            cur_ch = ch;
+            is_narrow = next_narrow;
             sheet.set_size_request (cw, ch);
-            if (next_narrow != is_narrow) {
-                is_narrow = next_narrow;
-                apply_responsive_np ();
-
+            if (queue_scroller != null) {
+                queue_scroller.max_content_width = int.max (240, cw - 44);
+                queue_scroller.max_content_height = int.max (200, ch - 84);
             }
+            if (lrc_scroller != null) {
+                lrc_scroller.max_content_height = int.max (200, ch - 96);
+            }
+            apply_responsive_np ();
         }
 
         private void apply_responsive_np () {
@@ -169,8 +177,11 @@ namespace Muziko {
             if (is_narrow) {
                 np_left.set_size_request (-1, -1);
                 np_left.hexpand = true;
+                np_grid.spacing = 0;
                 np_grid.margin_start = 18;
                 np_grid.margin_end = 18;
+                int cov_sz = int.min (240, int.max (140, int.min (cur_cw - 72, cur_ch - 360)));
+                big_cover.set_box_size (cov_sz);
                 if (lrc_overlay.get_parent () != cover_slot) {
                     if (lrc_overlay.get_parent () != null) ((Gtk.Box) lrc_overlay.get_parent ()).remove (lrc_overlay);
                     cover_slot.append (lrc_overlay);
@@ -178,10 +189,15 @@ namespace Muziko {
                 big_cover.visible = !lyrics_in_cover;
                 lrc_overlay.visible = lyrics_in_cover;
             } else {
-                np_left.set_size_request (340, -1);
+                int left_w = int.min (340, int.max (248, (int) (cur_cw * 0.42)));
+                int mx = cur_cw < 780 ? 20 : 28;
+                np_left.set_size_request (left_w, -1);
                 np_left.hexpand = false;
-                np_grid.margin_start = 28;
-                np_grid.margin_end = 28;
+                np_grid.spacing = cur_cw < 780 ? 20 : 32;
+                np_grid.margin_start = mx;
+                np_grid.margin_end = mx;
+                int cov_sz = int.min (260, int.max (148, int.min (left_w - 36, cur_ch - 360)));
+                big_cover.set_box_size (cov_sz);
                 if (lrc_overlay.get_parent () != np_grid) {
                     if (lrc_overlay.get_parent () != null) ((Gtk.Box) lrc_overlay.get_parent ()).remove (lrc_overlay);
                     np_grid.append (lrc_overlay);
@@ -391,16 +407,19 @@ namespace Muziko {
             btn_prev = new Gtk.Button.from_icon_name ("mz-prev-symbolic");
             btn_prev.add_css_class ("mz-icon-btn");
             btn_prev.valign = Gtk.Align.CENTER;
+            btn_prev.tooltip_text = "上一首 (←)";
             btn_prev.clicked.connect (() => controller.play_previous ());
 
             btn_play = new Gtk.Button.from_icon_name ("mz-play-symbolic");
             btn_play.add_css_class ("mz-play-main-lg");
             btn_play.valign = Gtk.Align.CENTER;
+            btn_play.tooltip_text = "播放 / 暂停 (Space)";
             btn_play.clicked.connect (() => controller.toggle_play ());
 
             btn_next = new Gtk.Button.from_icon_name ("mz-next-symbolic");
             btn_next.add_css_class ("mz-icon-btn");
             btn_next.valign = Gtk.Align.CENTER;
+            btn_next.tooltip_text = "下一首 (→)";
             btn_next.clicked.connect (() => controller.play_next (false));
 
             transport.append (btn_prev);
@@ -469,6 +488,8 @@ namespace Muziko {
             lrc_scroller = new Gtk.ScrolledWindow ();
             lrc_scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
             lrc_scroller.vscrollbar_policy = Gtk.PolicyType.AUTOMATIC;
+            lrc_scroller.propagate_natural_width = false;
+            lrc_scroller.propagate_natural_height = false;
             lrc_scroller.hexpand = true;
             lrc_scroller.vexpand = true;
             lrc_scroller.child = lrc_box;
@@ -521,6 +542,9 @@ namespace Muziko {
             queue_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
             queue_scroller = new Gtk.ScrolledWindow ();
             queue_scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
+            queue_scroller.propagate_natural_width = false;
+            queue_scroller.propagate_natural_height = false;
+            queue_scroller.hexpand = true;
             queue_scroller.vexpand = true;
             queue_scroller.child = queue_box;
 
@@ -651,6 +675,8 @@ namespace Muziko {
         private void sync_state () {
             bool playing = controller.is_playing || controller.is_buffering;
             btn_play.icon_name = playing ? "mz-pause-symbolic" : "mz-play-symbolic";
+            if (controller.is_buffering) btn_play.add_css_class ("buffering");
+            else btn_play.remove_css_class ("buffering");
             if (playing) big_cover.remove_css_class ("paused");
             else big_cover.add_css_class ("paused");
 
@@ -1101,8 +1127,20 @@ namespace Muziko {
             int total = (int) controller.user_store.queue.length;
             if (cur < 0 || total <= 0) return;
             var adj = queue_scroller.vadjustment;
-            double ratio = (double) cur / (double) total;
-            double target = (adj.upper * ratio) - (adj.page_size * 0.35);
+            double target = -1.0;
+            for (int i = 0; i < queue_rows.length; i++) {
+                if (queue_row_indices[i] == cur) {
+                    Graphene.Rect bounds = Graphene.Rect.zero ();
+                    if (queue_rows[i].compute_bounds (queue_box, out bounds)) {
+                        target = bounds.origin.y + (bounds.size.height * 0.5) - (adj.page_size * 0.38);
+                    }
+                    break;
+                }
+            }
+            if (target < 0.0) {
+                double ratio = (double) cur / (double) total;
+                target = (adj.upper * ratio) - (adj.page_size * 0.35);
+            }
             adj.value = target.clamp (adj.lower, double.max (adj.lower, adj.upper - adj.page_size));
         }
     }

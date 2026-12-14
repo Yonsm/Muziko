@@ -739,26 +739,77 @@ namespace Muziko {
         public delegate void RowAction ();
         public delegate void ContextAction (Gtk.Widget anchor, double x, double y);
 
-        /** 构建统一的合集卡片行（歌单 / 播客频道 / 本地目录：叠层封面播停 + 信息区展开 + 行尾 … 与右键菜单）。 */
+        /** 原地切换合集行的封面加载指示器，避免重建列表引起整页跳动。 */
+        public static void set_collection_loading (Gtk.Box row, bool loading) {
+            unowned Gtk.Spinner? sp = row.get_data<Gtk.Spinner?> ("mz-coll-spin");
+            if (sp != null) {
+                sp.visible = loading;
+                sp.spinning = loading;
+            }
+        }
+
+        /** 构建统一的合集卡片行（歌单 / 播客频道 / 本地目录：macOS 同款双层圆角叠卡封面 + 信息区展开 + 行尾 … 与右键菜单）。 */
         public static Gtk.Box make_collection_row (string pic, string fallback_kind, string title, string subtitle, owned RowAction on_cover, owned RowAction on_open, owned ContextAction? on_context = null, bool loading = false, string badge = "", bool active = false) {
             var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
             row.add_css_class ("mz-row"); row.hexpand = true;
             if (active) row.add_css_class ("playing");
+
+            var art_overlay = new Gtk.Overlay ();
+            art_overlay.set_size_request (46, 54);
+            art_overlay.valign = Gtk.Align.CENTER;
+
+            // Cairo 绘制对标 macOS 的双层圆角叠卡（透明缝隙自动适配任意行背景 / hover / playing）
+            var stack_bg = new Gtk.DrawingArea () {
+                content_width = 46,
+                content_height = 54,
+                halign = Gtk.Align.CENTER,
+                valign = Gtk.Align.CENTER
+            };
+            stack_bg.set_draw_func ((area, cr, width, height) => {
+                double w = (double) width;
+                cr.save ();
+                // 顶层远景叠卡
+                draw_flag_rect (cr, 7.0, 0.5, w - 14.0, 14.0, 5.0);
+                cr.set_source_rgba (0.50, 0.50, 0.54, 0.24);
+                cr.fill ();
+                // 顶卡与中卡之间的清晰透明间隙
+                cr.set_operator (Cairo.Operator.CLEAR);
+                draw_flag_rect (cr, 7.0, 2.3, w - 14.0, 14.0, 5.0);
+                cr.fill ();
+                // 中层近景叠卡
+                cr.set_operator (Cairo.Operator.OVER);
+                draw_flag_rect (cr, 3.5, 3.5, w - 7.0, 15.0, 6.5);
+                cr.set_source_rgba (0.50, 0.50, 0.54, 0.42);
+                cr.fill ();
+                // 中卡与主封面之间的清晰透明间隙
+                cr.set_operator (Cairo.Operator.CLEAR);
+                draw_flag_rect (cr, 3.5, 5.8, w - 7.0, 15.0, 6.5);
+                cr.fill ();
+                cr.restore ();
+            });
+            art_overlay.child = stack_bg;
+
             var cov = new CoverImage (pic, 46, false, fallback_kind);
-            cov.add_css_class ("mz-coll-art");
-            Gtk.Widget art = cov;
-            if (loading) {
-                var ov = new Gtk.Overlay ();
-                ov.child = cov;
-                var sp = new Gtk.Spinner () { spinning = true, halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
-                sp.set_size_request (20, 20); sp.add_css_class ("mz-accent-spinner");
-                ov.add_overlay (sp);
-                art = ov;
-            }
+            cov.valign = Gtk.Align.END;
+            art_overlay.add_overlay (cov);
+
+            var sp = new Gtk.Spinner () {
+                spinning = loading,
+                visible = loading,
+                halign = Gtk.Align.CENTER,
+                valign = Gtk.Align.END,
+                margin_bottom = 13
+            };
+            sp.set_size_request (20, 20);
+            sp.add_css_class ("mz-accent-spinner");
+            art_overlay.add_overlay (sp);
+            row.set_data<Gtk.Spinner?> ("mz-coll-spin", sp);
+
             var cclick = new Gtk.GestureClick (); cclick.button = Gdk.BUTTON_PRIMARY;
             cclick.released.connect (() => { cclick.set_state (Gtk.EventSequenceState.CLAIMED); on_cover (); });
-            art.add_controller (cclick);
-            row.append (art);
+            art_overlay.add_controller (cclick);
+            row.append (art_overlay);
+
             var info = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
             info.hexpand = true; info.valign = Gtk.Align.CENTER;
             var t_lbl = new Gtk.Label (title); t_lbl.xalign = 0.0f; t_lbl.ellipsize = Pango.EllipsizeMode.END; t_lbl.add_css_class ("mz-row-title");

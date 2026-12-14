@@ -35,9 +35,9 @@ namespace Muziko {
 
             var btn_ok = new Gtk.Button.with_label (ok_label);
             btn_ok.add_css_class ("mz-btn-primary");
-            btn_ok.sensitive = entry.text.length > 0;
-            entry.changed.connect (() => { btn_ok.sensitive = entry.text.length > 0; });
-            btn_ok.clicked.connect (() => { if (on_submit (entry.text)) dlg.close (); });
+            btn_ok.sensitive = entry.text.strip ().length > 0;
+            entry.changed.connect (() => { btn_ok.sensitive = entry.text.strip ().length > 0; });
+            btn_ok.clicked.connect (() => { if (on_submit (entry.text.strip ())) dlg.close (); });
             entry.activate.connect (() => { if (btn_ok.sensitive) btn_ok.clicked (); });
 
             btns.append (btn_cancel);
@@ -90,8 +90,21 @@ namespace Muziko {
                 var list = new Gtk.Box (Gtk.Orientation.VERTICAL, 6);
                 for (int i = 0; i < pls.length; i++) {
                     var pl = pls[i];
-                    var btn = new Gtk.Button.with_label (@"$(pl.name)  ($(pl.items.length) 首)");
-                    btn.add_css_class ("mz-btn-soft");
+                    var row_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+                    var text_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2) { hexpand = true, valign = Gtk.Align.CENTER };
+                    var name_lbl = new Gtk.Label (pl.name) { xalign = 0.0f, ellipsize = Pango.EllipsizeMode.END };
+                    name_lbl.add_css_class ("mz-row-title");
+                    var cnt_lbl = new Gtk.Label (@"$(pl.items.length) 首曲目") { xalign = 0.0f };
+                    cnt_lbl.add_css_class ("mz-row-sub");
+                    text_box.append (name_lbl);
+                    text_box.append (cnt_lbl);
+                    var act_lbl = new Gtk.Label ("加入") { valign = Gtk.Align.CENTER };
+                    act_lbl.add_css_class ("mz-pl-pick-action");
+                    row_box.append (text_box);
+                    row_box.append (act_lbl);
+                    var btn = new Gtk.Button ();
+                    btn.child = row_box;
+                    btn.add_css_class ("mz-pl-pick-row");
                     string target_id = pl.id, target_name = pl.name;
                     btn.clicked.connect (() => {
                         if (ctrl.user_store.add_to_playlist (target_id, track)) {
@@ -124,9 +137,9 @@ namespace Muziko {
             var btn_ok = new Gtk.Button.with_label ("新建并加入");
             btn_ok.add_css_class ("mz-btn-primary");
             btn_ok.sensitive = false;
-            entry.changed.connect (() => { btn_ok.sensitive = entry.text.length > 0; });
+            entry.changed.connect (() => { btn_ok.sensitive = entry.text.strip ().length > 0; });
             btn_ok.clicked.connect (() => {
-                var pl = ctrl.user_store.create_playlist (entry.text, track);
+                var pl = ctrl.user_store.create_playlist (entry.text.strip (), track);
                 if (pl == null) { ctrl.toast_requested ("已存在同名歌单", true); return; }
                 ctrl.personal_updated ();
                 ctrl.toast_requested (@"已加入歌单：$(pl.name)", false);
