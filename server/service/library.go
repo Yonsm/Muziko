@@ -162,7 +162,7 @@ func (s *Service) LocalPage(offset, limit int, q, dirFilter string, withDirs boo
 
 // Rescan 触发曲库异步重扫。
 func (s *Service) Rescan() bool {
-	if s.Library == nil {
+	if s.Library == nil || s.LibraryDisabled() {
 		return false
 	}
 	return s.Library.ScanAsync(nil)
@@ -170,7 +170,7 @@ func (s *Service) Rescan() bool {
 
 // DeleteLocalTrack 删除本地曲库音频文件并清理空父目录。
 func (s *Service) DeleteLocalTrack(file string) error {
-	if s.Library == nil {
+	if s.Library == nil || s.LibraryDisabled() {
 		return ErrLibraryDisabled
 	}
 	return s.Library.DeleteTrack(file)

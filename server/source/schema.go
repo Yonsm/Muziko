@@ -24,12 +24,117 @@ import (
 type Config struct {
 	Include  []string          `json:"include,omitempty"`
 	Import   []string          `json:"import,omitempty"`
-	Order    []string          `json:"order,omitempty"`
-	Disabled []string          `json:"disabled,omitempty"`
 	Headers  map[string]string `json:"headers,omitempty"`
+	Library  *bool             `json:"library,omitempty"`
 	Online   []OnlineSource    `json:"online,omitempty"`
-	Radio    []RadioSource     `json:"radio,omitempty"`
 	Podcast  []PodcastSource   `json:"podcast,omitempty"`
+	Radio    []RadioSource     `json:"radio,omitempty"`
+	tabOrder []string
+}
+
+var defaultTabOrder = []string{"library", "online", "podcast", "radio"}
+
+func isTabKey(k string) bool {
+	return k == "library" || k == "online" || k == "podcast" || k == "radio"
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+func (c *Config) hasTab(k string) bool {
+	switch k {
+	case "library":
+		return c.Library != nil
+	case "online":
+		return len(c.Online) > 0
+	case "podcast":
+		return len(c.Podcast) > 0
+	case "radio":
+		return len(c.Radio) > 0
+	}
+	return false
+}
+
+// TabOrder 返回按 JSON 顶层键顺序排列的有效一级页签列表。
+func (c *Config) TabOrder() []string {
+	if c == nil {
+		return nil
+	}
+	out := make([]string, 0, 4)
+	seen := make(map[string]bool, 4)
+	for _, k := range append(slices.Clone(c.tabOrder), defaultTabOrder...) {
+		if isTabKey(k) && c.hasTab(k) && !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// LibraryDisabled 报告曲库是否被禁用或删除。
+func (c *Config) LibraryDisabled() bool {
+	return c != nil && (c.Library == nil || !*c.Library)
+}
+
+// MarshalJSON 按 tabOrder 保持顶层页签键顺序输出 JSON。
+func (c Config) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	buf.WriteByte('{')
+	first := true
+	writeField := func(k string, v any) error {
+		var vb bytes.Buffer
+		enc := json.NewEncoder(&vb)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(v); err != nil {
+			return err
+		}
+		if !first {
+			buf.WriteByte(',')
+		}
+		first = false
+		buf.WriteByte('"')
+		buf.WriteString(k)
+		buf.WriteString(`":`)
+		buf.Write(bytes.TrimRight(vb.Bytes(), "\n"))
+		return nil
+	}
+	if len(c.Include) > 0 {
+		if err := writeField("include", c.Include); err != nil { return nil, err }
+	}
+	if len(c.Import) > 0 {
+		if err := writeField("import", c.Import); err != nil { return nil, err }
+	}
+	if len(c.Headers) > 0 {
+		if err := writeField("headers", c.Headers); err != nil { return nil, err }
+	}
+	for _, k := range c.TabOrder() {
+		var err error
+		switch k {
+		case "library":
+			err = writeField("library", *c.Library)
+		case "online":
+			err = writeField("online", c.Online)
+		case "podcast":
+			err = writeField("podcast", c.Podcast)
+		case "radio":
+			err = writeField("radio", c.Radio)
+		}
+		if err != nil { return nil, err }
+	}
+	buf.WriteByte('}')
+	return buf.Bytes(), nil
+}
+
+func marshalConfig(cfg *Config, indent bool) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if indent {
+		enc.SetIndent("", "  ")
+	}
+	if err := enc.Encode(cfg); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
 // SignSpec 描述内置请求签名（如酷狗 MD5 参数签名与 B 站 WBI 签名）。
@@ -69,6 +174,7 @@ type QRLoginSpec struct {
 
 // LoginSpec 描述在线音源的账号授权、WebView Cookie 拦截与扫码登录配置。
 type LoginSpec struct {
+	Disabled  bool         `json:"disabled,omitempty"`
 	URL       string       `json:"url"`
 	MobileURL string       `json:"mobileUrl,omitempty"`
 	Keys      []string     `json:"keys,omitempty"`
@@ -110,6 +216,7 @@ type StepSpec struct {
 
 // OpSpec 描述单个操作（search / url / lyric / pic / profile）。
 type OpSpec struct {
+	Disabled  bool                `json:"disabled,omitempty"`
 	URL       string              `json:"url,omitempty"`
 	Method    string              `json:"method,omitempty"`
 	Headers   map[string]string   `json:"headers,omitempty"`
@@ -142,6 +249,7 @@ type PlaylistResolveSpec struct {
 
 // PlaylistSpec 描述在线音源的歌单广场、搜索、用户歌单、详情与克制写回规则。
 type PlaylistSpec struct {
+	Disabled bool                 `json:"disabled,omitempty"`
 	Name     string               `json:"name,omitempty"`
 	Mine     string               `json:"mine,omitempty"`
 	ReadOnly bool                 `json:"readonly,omitempty"`
@@ -190,7 +298,8 @@ func (b BoardItem) MarshalJSON() ([]byte, error) {
 
 // BoardSpec 描述在线音源的榜单配置。
 type BoardSpec struct {
-	Static  []BoardItem       `json:"static,omitempty"`
+	Disabled bool              `json:"disabled,omitempty"`
+	Static   []BoardItem       `json:"static,omitempty"`
 	Page    bool              `json:"page,omitempty"`
 	Slice   bool              `json:"slice,omitempty"`
 	Search  bool              `json:"search,omitempty"`
@@ -209,8 +318,10 @@ type BoardSpec struct {
 
 // OnlineSource 描述一个动态在线音乐源（en 小写即规范 ID）。
 type OnlineSource struct {
-	En      string            `json:"en"`
-	Name    string            `json:"name"`
+	En       string            `json:"en,omitempty"`
+	Name     string            `json:"name,omitempty"`
+	Disabled bool              `json:"disabled,omitempty"`
+	Include  string            `json:"include,omitempty"`
 	Solo    bool              `json:"solo,omitempty"`
 	Cross   bool              `json:"cross,omitempty"`
 	Loose   bool              `json:"loose,omitempty"`
@@ -236,8 +347,9 @@ type OnlineSource struct {
 // ID 返回规范标识（直接使用 en）。
 func (s OnlineSource) ID() string { return strings.TrimSpace(s.En) }
 func (s OnlineSource) isStub() bool {
-	return (s.Name == "" || s.Name == s.En) && s.Remote == "" && s.Sign == "" && len(s.Hosts) == 0 && len(s.Headers) == 0 && len(s.Play) == 0 && s.Login == nil && s.Init == nil && s.Ops == (OnlineSource{}).Ops
+	return s.Include == "" && (s.Name == "" || s.Name == s.En) && s.Remote == "" && s.Sign == "" && len(s.Hosts) == 0 && len(s.Headers) == 0 && len(s.Play) == 0 && s.Login == nil && s.Init == nil && s.Ops == (OnlineSource{}).Ops
 }
+func (s OnlineSource) applyStub(base OnlineSource) OnlineSource { if s.Disabled { base.Disabled = true }; return base }
 
 // FeaturedGroup 描述精选电台或播客的分组，避免每条重复写分类或基础前缀。
 type FeaturedGroup struct {
@@ -265,6 +377,7 @@ type FeaturedItem struct {
 
 // FeedOpSpec 描述电台或播客子源的动态拉取规则。
 type FeedOpSpec struct {
+	Disabled   bool              `json:"disabled,omitempty"`
 	URL        string            `json:"url,omitempty"`
 	Headers    map[string]string `json:"headers,omitempty"`
 	Query      map[string]string `json:"query,omitempty"`
@@ -278,8 +391,10 @@ type FeedOpSpec struct {
 
 // RadioSource 描述一个动态电台子源（en 小写即规范 ID）。
 type RadioSource struct {
-	En        string          `json:"en"`
-	Name      string          `json:"name"`
+	En        string          `json:"en,omitempty"`
+	Name      string          `json:"name,omitempty"`
+	Disabled  bool            `json:"disabled,omitempty"`
+	Include   string          `json:"include,omitempty"`
 	Region    bool            `json:"region,omitempty"`
 	Regions   []string        `json:"regions,omitempty"`
 	Base      string          `json:"base,omitempty"`
@@ -294,28 +409,32 @@ type RadioSource struct {
 // ID 返回规范标识（直接使用 en）。
 func (s RadioSource) ID() string { return strings.TrimSpace(s.En) }
 func (s RadioSource) isStub() bool {
-	return (s.Name == "" || s.Name == s.En) && !s.Region && len(s.Regions) == 0 && s.Base == "" && len(s.Hosts) == 0 && len(s.Groups) == 0 && s.Group == nil && s.Countries == nil && s.Boards == nil && s.Search == nil
+	return s.Include == "" && (s.Name == "" || s.Name == s.En) && !s.Region && len(s.Regions) == 0 && s.Base == "" && len(s.Hosts) == 0 && len(s.Groups) == 0 && s.Group == nil && s.Countries == nil && s.Boards == nil && s.Search == nil
 }
+func (s RadioSource) applyStub(base RadioSource) RadioSource { if s.Disabled { base.Disabled = true }; return base }
 
 // PodcastSource 描述一个动态播客子源（en 小写即规范 ID）。
 type PodcastSource struct {
-	En      string          `json:"en"`
-	Name    string          `json:"name"`
-	Region  bool            `json:"region,omitempty"`
-	Regions []string        `json:"regions,omitempty"`
-	Groups  []FeaturedGroup `json:"groups,omitempty"`
-	Group   *FeedOpSpec     `json:"group,omitempty"`
-	Boards  *FeedOpSpec     `json:"boards,omitempty"`
-	Search  *FeedOpSpec     `json:"search,omitempty"`
+	En       string          `json:"en,omitempty"`
+	Name     string          `json:"name,omitempty"`
+	Disabled bool            `json:"disabled,omitempty"`
+	Include  string          `json:"include,omitempty"`
+	Region   bool            `json:"region,omitempty"`
+	Regions  []string        `json:"regions,omitempty"`
+	Groups   []FeaturedGroup `json:"groups,omitempty"`
+	Group    *FeedOpSpec     `json:"group,omitempty"`
+	Boards   *FeedOpSpec     `json:"boards,omitempty"`
+	Search   *FeedOpSpec     `json:"search,omitempty"`
 }
 
 // ID 返回规范标识（直接使用 en）。
 func (s PodcastSource) ID() string { return strings.TrimSpace(s.En) }
 func (s PodcastSource) isStub() bool {
-	return (s.Name == "" || s.Name == s.En) && !s.Region && len(s.Regions) == 0 && len(s.Groups) == 0 && s.Group == nil && s.Boards == nil && s.Search == nil
+	return s.Include == "" && (s.Name == "" || s.Name == s.En) && !s.Region && len(s.Regions) == 0 && len(s.Groups) == 0 && s.Group == nil && s.Boards == nil && s.Search == nil
 }
+func (s PodcastSource) applyStub(base PodcastSource) PodcastSource { if s.Disabled { base.Disabled = true }; return base }
 
-// Parse 解析并校验 sources.json 字节流。
+// Parse 解析并校验 sources.json 字节流（同时记录顶层一级页签键顺序）。
 func Parse(raw []byte) (*Config, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
@@ -328,25 +447,44 @@ func Parse(raw []byte) (*Config, error) {
 	if err := json.Unmarshal(trimmed, &cfg); err != nil {
 		return nil, fmt.Errorf("解析音源配置失败: %w", err)
 	}
-	if err := validateSources(cfg.Online, "在线", func(i int) (*string, *string) { return &cfg.Online[i].En, &cfg.Online[i].Name }); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	if tok, err := dec.Token(); err == nil && tok == json.Delim('{') {
+		for dec.More() {
+			k, err := dec.Token()
+			if err != nil {
+				break
+			}
+			if ks, ok := k.(string); ok && isTabKey(ks) && !slices.Contains(cfg.tabOrder, ks) {
+				cfg.tabOrder = append(cfg.tabOrder, ks)
+			}
+			var skip json.RawMessage
+			if err := dec.Decode(&skip); err != nil {
+				break
+			}
+		}
+	}
+	if err := validateSources(cfg.Online, "在线", func(i int) (*string, *string, string) { return &cfg.Online[i].En, &cfg.Online[i].Name, cfg.Online[i].Include }); err != nil {
 		return nil, err
 	}
-	if err := validateSources(cfg.Radio, "电台", func(i int) (*string, *string) { return &cfg.Radio[i].En, &cfg.Radio[i].Name }); err != nil {
+	if err := validateSources(cfg.Radio, "电台", func(i int) (*string, *string, string) { return &cfg.Radio[i].En, &cfg.Radio[i].Name, cfg.Radio[i].Include }); err != nil {
 		return nil, err
 	}
-	if err := validateSources(cfg.Podcast, "播客", func(i int) (*string, *string) { return &cfg.Podcast[i].En, &cfg.Podcast[i].Name }); err != nil {
+	if err := validateSources(cfg.Podcast, "播客", func(i int) (*string, *string, string) { return &cfg.Podcast[i].En, &cfg.Podcast[i].Name, cfg.Podcast[i].Include }); err != nil {
 		return nil, err
 	}
 	return &cfg, nil
 }
 
-func validateSources[T any](items []T, label string, fields func(int) (en, name *string)) error {
+func validateSources[T any](items []T, label string, fields func(int) (en, name *string, inc string)) error {
 	seen := make(map[string]bool, len(items))
 	for i := range items {
-		en, name := fields(i)
+		en, name, inc := fields(i)
 		*en = strings.TrimSpace(*en)
 		id := strings.ToLower(*en)
 		if id == "" {
+			if strings.TrimSpace(inc) != "" {
+				continue
+			}
 			return fmt.Errorf("第 %d 个%s音源缺少 en 字段", i+1, label)
 		}
 		if seen[id] {
@@ -369,6 +507,27 @@ func SourcesFilePath(dataDir string) string {
 	return filepath.Join(dataDir, "muziko.src")
 }
 
+func defaultBuiltinConfig() *Config {
+	if len(BuiltinSourcesJSON) == 0 {
+		return &Config{Library: boolPtr(true)}
+	}
+	cfg, err := Parse(BuiltinSourcesJSON)
+	if err != nil || cfg == nil {
+		return &Config{Library: boolPtr(true)}
+	}
+	return cfg
+}
+
+// EqualsBuiltin 报告配置与内置默认音源是否完全一致（用于保存时自动清理冗余 muziko.src）。
+func EqualsBuiltin(cfg *Config) bool {
+	if cfg == nil {
+		return false
+	}
+	a, err1 := marshalConfig(cfg, false)
+	b, err2 := marshalConfig(defaultBuiltinConfig(), false)
+	return err1 == nil && err2 == nil && bytes.Equal(a, b)
+}
+
 // Load 优先加载 <dataDir>/muziko.src（并展开其中的 include/import），不存在时回退内置 sources.json。
 func Load(dataDir string) (*Config, error) {
 	if p := SourcesFilePath(dataDir); p != "" {
@@ -377,17 +536,16 @@ func Load(dataDir string) (*Config, error) {
 			if err == nil {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
-				base, _ := resolveRefs(ctx, append(slices.Clone(cfg.Include), cfg.Import...), dataDir, false, 0, map[string]bool{})
-				return mergeConfig(base, cfg), nil
+				_, resolved, _, _ := resolveConfig(ctx, cfg, dataDir, false)
+				if resolved != nil {
+					return resolved, nil
+				}
+				return cfg, nil
 			}
-			def, _ := Parse(BuiltinSourcesJSON)
-			if def == nil {
-				def = &Config{}
-			}
-			return def, err
+			return defaultBuiltinConfig(), err
 		}
 	}
-	return Parse(BuiltinSourcesJSON)
+	return defaultBuiltinConfig(), nil
 }
 
 func resolveRefs(ctx context.Context, refs []string, dataDir string, strict bool, depth int, visited map[string]bool) (*Config, error) {
@@ -443,9 +601,52 @@ func resolveRefs(ctx context.Context, refs []string, dataDir string, strict bool
 	return merged, nil
 }
 
+func expandItemIncludes[T any](ctx context.Context, items []T, dataDir string, strict bool,
+	getRef func(T) (id, name, inc string, dis bool),
+	pick func(*Config) []T,
+	applyMeta func(T, string, bool) T,
+) ([]T, error) {
+	if !slices.ContainsFunc(items, func(it T) bool { _, _, inc, _ := getRef(it); return strings.TrimSpace(inc) != "" }) {
+		return items, nil
+	}
+	out := make([]T, 0, len(items))
+	for _, it := range items {
+		id, name, inc, dis := getRef(it)
+		inc = strings.TrimSpace(inc)
+		if inc == "" {
+			out = append(out, it)
+			continue
+		}
+		sub, err := resolveRefs(ctx, []string{inc}, dataDir, strict, 0, map[string]bool{})
+		if err != nil {
+			return nil, err
+		}
+		cands := pick(sub)
+		if id == "" {
+			for _, c := range cands {
+				out = append(out, applyMeta(c, "", dis))
+			}
+			continue
+		}
+		for _, c := range cands {
+			cid, _, _, _ := getRef(c)
+			if strings.EqualFold(cid, id) {
+				ovName := ""
+				if name != "" && name != id {
+					ovName = name
+				}
+				out = append(out, applyMeta(c, ovName, dis))
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
 func mergeByID[T interface {
 	ID() string
 	isStub() bool
+	applyStub(T) T
 }](base, overlay []T) []T {
 	if len(overlay) == 0 {
 		return slices.Clone(base)
@@ -454,7 +655,9 @@ func mergeByID[T interface {
 	if !slices.ContainsFunc(overlay, func(item T) bool { return item.isStub() }) {
 		overByID := make(map[string]T, len(overlay))
 		for _, item := range overlay {
-			overByID[normID(item)] = item
+			if id := normID(item); id != "" {
+				overByID[id] = item
+			}
 		}
 		used := make(map[string]bool, len(overlay))
 		out := make([]T, 0, len(base)+len(overlay))
@@ -468,7 +671,7 @@ func mergeByID[T interface {
 			}
 		}
 		for _, item := range overlay {
-			if !used[normID(item)] {
+			if id := normID(item); id == "" || !used[id] {
 				out = append(out, item)
 			}
 		}
@@ -485,7 +688,7 @@ func mergeByID[T interface {
 		seen[id] = true
 		if item.isStub() {
 			if b, ok := baseByID[id]; ok {
-				out = append(out, b)
+				out = append(out, item.applyStub(b))
 			}
 			continue
 		}
@@ -499,19 +702,30 @@ func mergeByID[T interface {
 	return out
 }
 
+func mergeTabOrder(base, overlay []string) []string {
+	primary, secondary := base, overlay
+	if len(overlay) > 1 || len(base) == 0 {
+		primary, secondary = overlay, base
+	}
+	out := make([]string, 0, 4)
+	for _, k := range append(slices.Clone(primary), secondary...) {
+		if isTabKey(k) && !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 func mergeConfig(base, overlay *Config) *Config {
 	out := &Config{
-		Order:    slices.Clone(base.Order),
-		Disabled: slices.Clone(base.Disabled),
+		Library:  base.Library,
 		Online:   mergeByID(base.Online, overlay.Online),
 		Radio:    mergeByID(base.Radio, overlay.Radio),
 		Podcast:  mergeByID(base.Podcast, overlay.Podcast),
+		tabOrder: mergeTabOrder(base.tabOrder, overlay.tabOrder),
 	}
-	if len(overlay.Order) > 0 {
-		out.Order = slices.Clone(overlay.Order)
-	}
-	if len(overlay.Disabled) > 0 {
-		out.Disabled = slices.Clone(overlay.Disabled)
+	if overlay.Library != nil {
+		out.Library = boolPtr(*overlay.Library)
 	}
 	if len(base.Headers) > 0 || len(overlay.Headers) > 0 {
 		out.Headers = make(map[string]string, len(base.Headers)+len(overlay.Headers))
@@ -568,7 +782,9 @@ func fetchURLBytes(ctx context.Context, rawURL string) ([]byte, error) {
 func readSavedConfig(dataDir string) *Config {
 	if p := SourcesFilePath(dataDir); p != "" {
 		if b, err := os.ReadFile(p); err == nil {
-			if cfg, err := Parse(b); err == nil { return cfg }
+			if cfg, err := Parse(b); err == nil {
+				return cfg
+			}
 		}
 	}
 	return nil
@@ -577,16 +793,51 @@ func readSavedConfig(dataDir string) *Config {
 func resolveConfig(ctx context.Context, cfg *Config, dataDir string, strict bool) (*Config, *Config, []byte, error) {
 	visited := map[string]bool{}
 	inc, err := resolveRefs(ctx, cfg.Include, dataDir, strict, 0, visited)
-	if err != nil { return nil, nil, nil, err }
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	imp, err := resolveRefs(ctx, cfg.Import, dataDir, strict, 0, visited)
-	if err != nil { return nil, nil, nil, err }
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	saved := cfg
 	if len(cfg.Import) > 0 {
 		saved = mergeConfig(imp, cfg)
 		saved.Include = cfg.Include
 	}
-	raw, err := json.MarshalIndent(saved, "", "  ")
-	return saved, mergeConfig(inc, saved), raw, err
+	resolved := mergeConfig(inc, saved)
+	if resolved.Online, err = expandItemIncludes(ctx, resolved.Online, dataDir, strict,
+		func(s OnlineSource) (string, string, string, bool) { return s.ID(), s.Name, s.Include, s.Disabled },
+		func(c *Config) []OnlineSource { return c.Online },
+		func(s OnlineSource, name string, dis bool) OnlineSource {
+			if name != "" { s.Name = name }
+			if dis { s.Disabled = true }
+			return s
+		}); err != nil {
+		return nil, nil, nil, err
+	}
+	if resolved.Podcast, err = expandItemIncludes(ctx, resolved.Podcast, dataDir, strict,
+		func(s PodcastSource) (string, string, string, bool) { return s.ID(), s.Name, s.Include, s.Disabled },
+		func(c *Config) []PodcastSource { return c.Podcast },
+		func(s PodcastSource, name string, dis bool) PodcastSource {
+			if name != "" { s.Name = name }
+			if dis { s.Disabled = true }
+			return s
+		}); err != nil {
+		return nil, nil, nil, err
+	}
+	if resolved.Radio, err = expandItemIncludes(ctx, resolved.Radio, dataDir, strict,
+		func(s RadioSource) (string, string, string, bool) { return s.ID(), s.Name, s.Include, s.Disabled },
+		func(c *Config) []RadioSource { return c.Radio },
+		func(s RadioSource, name string, dis bool) RadioSource {
+			if name != "" { s.Name = name }
+			if dis { s.Disabled = true }
+			return s
+		}); err != nil {
+		return nil, nil, nil, err
+	}
+	raw, err := marshalConfig(saved, true)
+	return saved, resolved, raw, err
 }
 
 // FetchFromInput 从 http(s):// URL、原始 JSON 或裸 Base16384 压缩串获取并校验音源配置。
@@ -618,13 +869,13 @@ func FetchFromInput(ctx context.Context, dataDir, input string) ([]byte, *Config
 		return []byte("{}"), &Config{}, nil
 	}
 	if len(cfg.Include) == 0 && len(cfg.Import) == 0 {
-		if cur := readSavedConfig(dataDir); cur != nil {
-			inc := cur.Include
-			cfg = mergeConfig(cur, cfg)
-			cfg.Include = inc
-		} else {
-			cfg.Include = []string{"builtin"}
+		base := readSavedConfig(dataDir)
+		if base == nil {
+			base = defaultBuiltinConfig()
 		}
+		inc := base.Include
+		cfg = mergeConfig(base, cfg)
+		cfg.Include = inc
 	}
 	_, resolved, out, err := resolveConfig(ctx, cfg, dataDir, true)
 	return out, resolved, err
@@ -638,141 +889,486 @@ type SourceRow struct {
 }
 
 func (c *Config) isEmpty() bool {
-	return len(c.Include) == 0 && len(c.Import) == 0 && len(c.Order) == 0 && len(c.Disabled) == 0 &&
+	return len(c.Include) == 0 && len(c.Import) == 0 && c.Library == nil &&
 		len(c.Headers) == 0 && len(c.Online) == 0 && len(c.Podcast) == 0 && len(c.Radio) == 0
 }
 
-// ApplyDisabled 按 cfg.Disabled 非破坏性裁剪音源与高频子能力。
+// ApplyDisabled 按节点级 disabled 字段非破坏性裁剪音源与高频子能力。
 func ApplyDisabled(cfg *Config) *Config {
-	if cfg == nil || len(cfg.Disabled) == 0 {
-		return cfg
+	if cfg == nil {
+		return nil
 	}
-	off := func(id string) bool { return slices.Contains(cfg.Disabled, id) }
 	out := *cfg
 	out.Online, out.Podcast, out.Radio = nil, nil, nil
 	for _, s := range cfg.Online {
-		id := "online:" + s.ID()
-		if off(id) { continue }
-		if off(id + ".boards") { s.Ops.Boards = nil }
-		if off(id + ".login") { s.Login, s.Ops.Profile = nil, nil }
+		if s.Disabled {
+			continue
+		}
+		if s.Ops.Boards != nil && s.Ops.Boards.Disabled {
+			s.Ops.Boards = nil
+		}
+		if s.Login != nil && s.Login.Disabled {
+			s.Login, s.Ops.Profile = nil, nil
+		}
 		if pl := s.Ops.Playlists; pl != nil {
-			if off(id + ".playlists") {
+			if pl.Disabled {
 				s.Ops.Playlists = nil
 			} else {
 				cp := *pl
-				if off(id + ".playlists.user") { cp.User = nil }
-				if off(id + ".playlists.push") { cp.Create, cp.Add = nil, nil }
+				if cp.User != nil && cp.User.Disabled {
+					cp.User = nil
+				}
+				if (cp.Create != nil && cp.Create.Disabled) || (cp.Add != nil && cp.Add.Disabled) {
+					cp.Create, cp.Add = nil, nil
+				}
 				s.Ops.Playlists = &cp
 			}
 		}
 		out.Online = append(out.Online, s)
 	}
 	for _, s := range cfg.Podcast {
-		if id := "podcast:" + s.ID(); !off(id) {
-			if off(id + ".boards") { s.Boards = nil }
-			if off(id + ".search") { s.Search = nil }
-			out.Podcast = append(out.Podcast, s)
+		if s.Disabled {
+			continue
 		}
+		if s.Boards != nil && s.Boards.Disabled {
+			s.Boards = nil
+		}
+		if s.Search != nil && s.Search.Disabled {
+			s.Search = nil
+		}
+		out.Podcast = append(out.Podcast, s)
 	}
 	for _, s := range cfg.Radio {
-		if id := "radio:" + s.ID(); !off(id) {
-			if off(id + ".boards") { s.Boards = nil }
-			if off(id + ".search") { s.Search = nil }
-			out.Radio = append(out.Radio, s)
+		if s.Disabled {
+			continue
 		}
+		if s.Boards != nil && s.Boards.Disabled {
+			s.Boards = nil
+		}
+		if s.Search != nil && s.Search.Disabled {
+			s.Search = nil
+		}
+		out.Radio = append(out.Radio, s)
 	}
 	return &out
 }
 
-// InspectFlat 将原始与展开后的配置整理为扁平开关清单。
-func InspectFlat(rawCfg, resolved *Config, lang string) []SourceRow {
-	if rawCfg == nil { rawCfg = &Config{} }
-	if resolved == nil { resolved = &Config{} }
+// InspectFlat 按 JSON 顶层键与数组顺序生成三级所见即所得开关清单（一级页签 / 二级音源 / 三级能力）。
+func InspectFlat(rawCfg *Config, lang string) []SourceRow {
+	if rawCfg == nil {
+		rawCfg = &Config{}
+	}
 	en := strings.HasPrefix(strings.ToLower(lang), "en")
-	tr := func(zh, e string) string { if en { return e }; return zh }
-	rows := []SourceRow{{ID: "_builtin", Label: tr("内置音源（播客 / 电台）", "Built-in Sources (Podcast / Radio)"), On: slices.Contains(rawCfg.Include, "builtin")}}
-	add := func(id, label string) bool { on := !slices.Contains(rawCfg.Disabled, id); rows = append(rows, SourceRow{ID: id, Label: label, On: on}); return on }
-	for _, s := range resolved.Online {
-		id, lbl := "online:"+s.ID(), s.Name
-		if en || lbl == "" { lbl = s.ID() } else if lbl != s.ID() { lbl += " (" + s.ID() + ")" }
-		if !add(id, lbl) { continue }
-		if s.Ops.Boards != nil { add(id+".boards", "  └ "+tr("官方榜单", "Charts")) }
-		if s.Login != nil { add(id+".login", "  └ "+tr("会员登录", "Member Login")) }
-		if pl := s.Ops.Playlists; pl != nil {
-			sn := s.Name; if en || sn == "" { sn = s.ID() }
-			plLbl := strings.TrimSpace(pl.Name); if en || plLbl == "" { plLbl = tr("平台歌单", "Playlists") }
-			if add(id+".playlists", "  └ "+plLbl) {
-				if pl.User != nil { add(id+".playlists.user", "    └ "+tr("我的-"+pl.mineLabel(sn), "Mine - "+sn)) }
-				if pl.Create != nil || pl.Add != nil { add(id+".playlists.push", "    └ "+tr("推至"+sn, "Push to "+sn)) }
+	tr := func(zh, e string) string {
+		if en {
+			return e
+		}
+		return zh
+	}
+	rows := make([]SourceRow, 0, 20)
+	add := func(id, label string, on bool) bool {
+		rows = append(rows, SourceRow{ID: id, Label: label, On: on})
+		return on
+	}
+	srcLabel := func(id, name string) string {
+		if en || name == "" {
+			return id
+		}
+		return name
+	}
+	addFeed := func(mod, sid, name string, dis bool, boards, search *FeedOpSpec) {
+		if sid == "" {
+			return
+		}
+		id := mod + ":" + sid
+		if add(id, "  └ "+srcLabel(sid, name), !dis) {
+			if boards != nil {
+				add(id+".boards", "    └ "+tr("榜单发现", "Charts"), !boards.Disabled)
+			}
+			if search != nil {
+				add(id+".search", "    └ "+tr("关键词搜索", "Search"), !search.Disabled)
 			}
 		}
 	}
-	addFeed := func(mod, prefix, sid, name string, hasB, hasS bool) {
-		lbl := name; if en || lbl == "" { lbl = sid }
-		if key := mod + ":" + sid; add(key, prefix+lbl) {
-			if hasB { add(key+".boards", "  └ "+tr("榜单发现", "Charts")) }
-			if hasS { add(key+".search", "  └ "+tr("关键词搜索", "Search")) }
+	for _, tab := range rawCfg.TabOrder() {
+		switch tab {
+		case "library":
+			add("library", tr("曲库", "Library"), *rawCfg.Library)
+		case "online":
+			tabOn := slices.ContainsFunc(rawCfg.Online, func(s OnlineSource) bool { return !s.Disabled })
+			if !add("online", tr("发现", "Discover"), tabOn) {
+				continue
+			}
+			for _, s := range rawCfg.Online {
+				sid := s.ID()
+				if sid == "" {
+					continue
+				}
+				id := "online:" + sid
+				if !add(id, "  └ "+srcLabel(sid, s.Name), !s.Disabled) {
+					continue
+				}
+				if s.Ops.Boards != nil {
+					add(id+".boards", "    └ "+tr("官方榜单", "Charts"), !s.Ops.Boards.Disabled)
+				}
+				if s.Login != nil {
+					add(id+".login", "    └ "+tr("会员登录", "Member Login"), !s.Login.Disabled)
+				}
+				if pl := s.Ops.Playlists; pl != nil {
+					sn := srcLabel(sid, s.Name)
+					plLbl := strings.TrimSpace(pl.Name)
+					if en || plLbl == "" {
+						plLbl = tr("平台歌单", "Playlists")
+					}
+					if add(id+".playlists", "    └ "+plLbl, !pl.Disabled) {
+						if pl.User != nil {
+							add(id+".playlists.user", "      └ "+tr("我的-"+pl.mineLabel(sn), "Mine - "+sn), !pl.User.Disabled)
+						}
+						if pl.Create != nil || pl.Add != nil {
+							pushOff := (pl.Create != nil && pl.Create.Disabled) || (pl.Add != nil && pl.Add.Disabled)
+							add(id+".playlists.push", "      └ "+tr("推至"+sn, "Push to "+sn), !pushOff)
+						}
+					}
+				}
+			}
+		case "podcast":
+			if add("podcast", tr("播客", "Podcast"), slices.ContainsFunc(rawCfg.Podcast, func(s PodcastSource) bool { return !s.Disabled })) {
+				for _, s := range rawCfg.Podcast {
+					addFeed("podcast", s.ID(), s.Name, s.Disabled, s.Boards, s.Search)
+				}
+			}
+		case "radio":
+			if add("radio", tr("电台", "Radio"), slices.ContainsFunc(rawCfg.Radio, func(s RadioSource) bool { return !s.Disabled })) {
+				for _, s := range rawCfg.Radio {
+					addFeed("radio", s.ID(), s.Name, s.Disabled, s.Boards, s.Search)
+				}
+			}
 		}
 	}
-	for _, s := range resolved.Podcast { addFeed("podcast", tr("播客 · ", "Podcast · "), s.ID(), s.Name, s.Boards != nil, s.Search != nil) }
-	for _, s := range resolved.Radio { addFeed("radio", tr("电台 · ", "Radio · "), s.ID(), s.Name, s.Boards != nil, s.Search != nil) }
 	return rows
 }
 
 // ExportTianshu 将配置脱敏（移除手写 Cookie/Authorization 头）并编码为裸 Base16384 天书。
 func ExportTianshu(rawCfg *Config) string {
-	b, err := json.Marshal(rawCfg)
-	if rawCfg == nil || err != nil { return "" }
-	var clean Config
-	if json.Unmarshal(b, &clean) != nil { return "" }
-	strip := func(h map[string]string) {
-		for k := range h { if lk := strings.ToLower(k); lk == "cookie" || lk == "authorization" { delete(h, k) } }
-	}
-	strip(clean.Headers)
-	for i := range clean.Online { strip(clean.Online[i].Headers); strip(clean.Online[i].Play) }
-	if !clean.isEmpty() && len(clean.Include) == 0 && len(clean.Import) == 0 { clean.Import = []string{""} }
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(&clean); err != nil {
+	b, err := marshalConfig(rawCfg, false)
+	if rawCfg == nil || err != nil {
 		return ""
 	}
-	s, _ := EncodeCompressedSources(bytes.TrimRight(buf.Bytes(), "\n"))
+	clean, err := Parse(b)
+	if err != nil {
+		return ""
+	}
+	strip := func(h map[string]string) {
+		for k := range h {
+			if lk := strings.ToLower(k); lk == "cookie" || lk == "authorization" {
+				delete(h, k)
+			}
+		}
+	}
+	strip(clean.Headers)
+	for i := range clean.Online {
+		strip(clean.Online[i].Headers)
+		strip(clean.Online[i].Play)
+	}
+	if !clean.isEmpty() && len(clean.Include) == 0 && len(clean.Import) == 0 {
+		clean.Import = []string{""}
+	}
+	out, err := marshalConfig(clean, false)
+	if err != nil {
+		return ""
+	}
+	s, _ := EncodeCompressedSources(out)
 	return s
 }
 
-// Manage 统一处理读取、批量开关保存（off）与整份直编（rawInput），返回序列化配置、展开结果、开关行与脱敏天书。
-func Manage(ctx context.Context, dataDir string, off *string, rawInput, lang string) ([]byte, *Config, []SourceRow, string, error) {
-	rawCfg := readSavedConfig(dataDir)
-	if rawCfg == nil { rawCfg = &Config{Include: []string{"builtin"}} }
+// ManageRequest 描述统一音源管理 RPC 参数（支持纯内存预览、开关、删除、上下移、恢复默认与整份编辑）。
+type ManageRequest struct {
+	Raw     string `json:"raw,omitempty"`
+	Toggle  string `json:"toggle,omitempty"`
+	Del     string `json:"del,omitempty"`
+	Move    string `json:"move,omitempty"`
+	Default bool   `json:"default,omitempty"`
+	Preview bool   `json:"preview,omitempty"`
+	Lang    string `json:"lang,omitempty"`
+}
+
+func splitSourceID(id string) (mod, sid, sub string) {
+	mod, rest, ok := strings.Cut(id, ":")
+	if !ok {
+		return id, "", ""
+	}
+	sid, sub, _ = strings.Cut(rest, ".")
+	return mod, sid, sub
+}
+
+func applyToggle(cfg *Config, id string) {
+	mod, sid, sub := splitSourceID(id)
+	switch mod {
+	case "library":
+		if cfg.Library != nil {
+			*cfg.Library = !*cfg.Library
+		}
+	case "online":
+		if sid == "" {
+			anyOn := slices.ContainsFunc(cfg.Online, func(s OnlineSource) bool { return !s.Disabled })
+			for i := range cfg.Online {
+				cfg.Online[i].Disabled = anyOn
+			}
+			return
+		}
+		for i := range cfg.Online {
+			if !strings.EqualFold(cfg.Online[i].ID(), sid) {
+				continue
+			}
+			s := &cfg.Online[i]
+			switch sub {
+			case "":
+				s.Disabled = !s.Disabled
+			case "boards":
+				if s.Ops.Boards != nil { s.Ops.Boards.Disabled = !s.Ops.Boards.Disabled }
+			case "login":
+				if s.Login != nil { s.Login.Disabled = !s.Login.Disabled }
+			case "playlists":
+				if s.Ops.Playlists != nil { s.Ops.Playlists.Disabled = !s.Ops.Playlists.Disabled }
+			case "playlists.user":
+				if s.Ops.Playlists != nil && s.Ops.Playlists.User != nil {
+					s.Ops.Playlists.User.Disabled = !s.Ops.Playlists.User.Disabled
+				}
+			case "playlists.push":
+				if pl := s.Ops.Playlists; pl != nil {
+					wasOff := (pl.Create != nil && pl.Create.Disabled) || (pl.Add != nil && pl.Add.Disabled)
+					if pl.Create != nil { pl.Create.Disabled = !wasOff }
+					if pl.Add != nil { pl.Add.Disabled = !wasOff }
+				}
+			}
+			return
+		}
+	case "podcast":
+		toggleFeed(cfg.Podcast, sid, sub, func(i int) (string, *bool, *FeedOpSpec, *FeedOpSpec) {
+			return cfg.Podcast[i].ID(), &cfg.Podcast[i].Disabled, cfg.Podcast[i].Boards, cfg.Podcast[i].Search
+		})
+	case "radio":
+		toggleFeed(cfg.Radio, sid, sub, func(i int) (string, *bool, *FeedOpSpec, *FeedOpSpec) {
+			return cfg.Radio[i].ID(), &cfg.Radio[i].Disabled, cfg.Radio[i].Boards, cfg.Radio[i].Search
+		})
+	}
+}
+
+func toggleFeed[T any](items []T, sid, sub string, fields func(int) (string, *bool, *FeedOpSpec, *FeedOpSpec)) {
+	if sid == "" {
+		anyOn := false
+		for i := range items {
+			if _, dis, _, _ := fields(i); !*dis { anyOn = true; break }
+		}
+		for i := range items {
+			_, dis, _, _ := fields(i)
+			*dis = anyOn
+		}
+		return
+	}
+	for i := range items {
+		id, dis, boards, search := fields(i)
+		if !strings.EqualFold(id, sid) {
+			continue
+		}
+		switch sub {
+		case "":
+			*dis = !*dis
+		case "boards":
+			if boards != nil { boards.Disabled = !boards.Disabled }
+		case "search":
+			if search != nil { search.Disabled = !search.Disabled }
+		}
+		return
+	}
+}
+
+func applyDel(cfg *Config, id string) {
+	mod, sid, sub := splitSourceID(id)
+	dropTab := func(k string) { cfg.tabOrder = slices.DeleteFunc(cfg.tabOrder, func(x string) bool { return x == k }) }
+	switch mod {
+	case "library":
+		cfg.Library = nil
+		dropTab("library")
+	case "online":
+		if sid == "" {
+			cfg.Online = nil
+			dropTab("online")
+			return
+		}
+		if sub == "" {
+			cfg.Online = slices.DeleteFunc(cfg.Online, func(s OnlineSource) bool { return strings.EqualFold(s.ID(), sid) })
+			if len(cfg.Online) == 0 { dropTab("online") }
+			return
+		}
+		for i := range cfg.Online {
+			if !strings.EqualFold(cfg.Online[i].ID(), sid) {
+				continue
+			}
+			s := &cfg.Online[i]
+			switch sub {
+			case "boards":
+				s.Ops.Boards = nil
+			case "login":
+				s.Login, s.Ops.Profile = nil, nil
+			case "playlists":
+				s.Ops.Playlists = nil
+			case "playlists.user":
+				if s.Ops.Playlists != nil { s.Ops.Playlists.User = nil }
+			case "playlists.push":
+				if s.Ops.Playlists != nil { s.Ops.Playlists.Create, s.Ops.Playlists.Add = nil, nil }
+			}
+			return
+		}
+	case "podcast":
+		if sid == "" {
+			cfg.Podcast = nil
+			dropTab("podcast")
+			return
+		}
+		if sub == "" {
+			cfg.Podcast = slices.DeleteFunc(cfg.Podcast, func(s PodcastSource) bool { return strings.EqualFold(s.ID(), sid) })
+			if len(cfg.Podcast) == 0 { dropTab("podcast") }
+			return
+		}
+		for i := range cfg.Podcast {
+			if !strings.EqualFold(cfg.Podcast[i].ID(), sid) {
+				continue
+			}
+			switch sub {
+			case "boards":
+				cfg.Podcast[i].Boards = nil
+			case "search":
+				cfg.Podcast[i].Search = nil
+			}
+			return
+		}
+	case "radio":
+		if sid == "" {
+			cfg.Radio = nil
+			dropTab("radio")
+			return
+		}
+		if sub == "" {
+			cfg.Radio = slices.DeleteFunc(cfg.Radio, func(s RadioSource) bool { return strings.EqualFold(s.ID(), sid) })
+			if len(cfg.Radio) == 0 { dropTab("radio") }
+			return
+		}
+		for i := range cfg.Radio {
+			if !strings.EqualFold(cfg.Radio[i].ID(), sid) {
+				continue
+			}
+			switch sub {
+			case "boards":
+				cfg.Radio[i].Boards = nil
+			case "search":
+				cfg.Radio[i].Search = nil
+			}
+			return
+		}
+	}
+}
+
+func swapItem[T interface{ ID() string }](items []T, sid string, delta int) {
+	for i := range items {
+		if strings.EqualFold(items[i].ID(), sid) {
+			if j := i + delta; j >= 0 && j < len(items) {
+				items[i], items[j] = items[j], items[i]
+			}
+			return
+		}
+	}
+}
+
+func applyMove(cfg *Config, move string) {
+	idx := strings.LastIndex(move, ":")
+	if idx <= 0 {
+		return
+	}
+	id, dir := move[:idx], move[idx+1:]
+	delta := 0
+	if dir == "up" {
+		delta = -1
+	} else if dir == "down" {
+		delta = 1
+	} else {
+		return
+	}
+	mod, sid, sub := splitSourceID(id)
+	if sub != "" {
+		return
+	}
+	if sid == "" {
+		order := cfg.TabOrder()
+		if i := slices.Index(order, mod); i >= 0 {
+			if j := i + delta; j >= 0 && j < len(order) {
+				order[i], order[j] = order[j], order[i]
+				cfg.tabOrder = order
+			}
+		}
+		return
+	}
+	switch mod {
+	case "online":
+		swapItem(cfg.Online, sid, delta)
+	case "podcast":
+		swapItem(cfg.Podcast, sid, delta)
+	case "radio":
+		swapItem(cfg.Radio, sid, delta)
+	}
+}
+
+func flattenBuiltinInclude(cfg *Config) *Config {
+	if !slices.Contains(cfg.Include, "builtin") {
+		return cfg
+	}
+	rest := slices.DeleteFunc(slices.Clone(cfg.Include), func(s string) bool { return s == "builtin" })
+	merged := mergeConfig(defaultBuiltinConfig(), cfg)
+	merged.Include = rest
+	merged.Import = cfg.Import
+	return merged
+}
+
+// Manage 统一处理读取、内存草稿变更（toggle / del / move / default / preview）与整份直编，返回配置对象、JSON、展开结果、开关行与脱敏天书。
+func Manage(ctx context.Context, dataDir string, req ManageRequest) (*Config, []byte, *Config, []SourceRow, string, error) {
 	var (
-		rawBytes []byte
-		resolved *Config
-		err      error
+		rawCfg *Config
+		err    error
 	)
 	switch {
-	case off != nil:
-		var dis []string
-		noBuiltin := false
-		for _, id := range strings.Split(*off, ",") {
-			if id == "_builtin" { noBuiltin = true } else if id != "" { dis = append(dis, id) }
-		}
-		rawCfg.Include = slices.DeleteFunc(rawCfg.Include, func(s string) bool { return s == "builtin" })
-		if !noBuiltin { rawCfg.Include = append([]string{"builtin"}, rawCfg.Include...) }
-		rawCfg.Disabled = dis
-		rawCfg, resolved, rawBytes, err = resolveConfig(ctx, rawCfg, dataDir, true)
-	case rawInput != "":
-		trimmed := strings.TrimSpace(rawInput)
+	case req.Default:
+		rawCfg = defaultBuiltinConfig()
+	case strings.TrimSpace(req.Raw) != "":
+		trimmed := strings.TrimSpace(req.Raw)
 		if strings.HasPrefix(trimmed, "{") {
-			if rawCfg, err = Parse([]byte(trimmed)); err == nil {
-				rawCfg, resolved, rawBytes, err = resolveConfig(ctx, rawCfg, dataDir, true)
+			rawCfg, err = Parse([]byte(trimmed))
+		} else {
+			var fetched []byte
+			if fetched, _, err = FetchFromInput(ctx, dataDir, trimmed); err == nil {
+				rawCfg, err = Parse(fetched)
 			}
-		} else if rawBytes, resolved, err = FetchFromInput(ctx, dataDir, trimmed); err == nil {
-			rawCfg, err = Parse(rawBytes)
 		}
 	default:
-		rawCfg, resolved, rawBytes, err = resolveConfig(ctx, rawCfg, dataDir, false)
+		if rawCfg = readSavedConfig(dataDir); rawCfg == nil {
+			rawCfg = defaultBuiltinConfig()
+		}
 	}
-	if err != nil { return nil, nil, nil, "", err }
-	return rawBytes, resolved, InspectFlat(rawCfg, resolved, lang), ExportTianshu(rawCfg), nil
+	if err != nil {
+		return nil, nil, nil, nil, "", err
+	}
+	rawCfg = flattenBuiltinInclude(rawCfg)
+	if req.Toggle != "" {
+		applyToggle(rawCfg, req.Toggle)
+	}
+	if req.Del != "" {
+		applyDel(rawCfg, req.Del)
+	}
+	if req.Move != "" {
+		applyMove(rawCfg, req.Move)
+	}
+	saved, resolved, rawBytes, err := resolveConfig(ctx, rawCfg, dataDir, !req.Preview && strings.TrimSpace(req.Raw) != "")
+	if err != nil {
+		return nil, nil, nil, nil, "", err
+	}
+	return saved, rawBytes, resolved, InspectFlat(saved, req.Lang), ExportTianshu(saved), nil
 }

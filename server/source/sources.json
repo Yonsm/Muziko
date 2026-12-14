@@ -1,7 +1,5 @@
 {
-  "headers": {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-  },
+  "library": true,
   "podcast": [
     {
       "en": "PICK",
@@ -78,7 +76,7 @@
     },
     {
       "en": "CAST",
-      "name": "播客",
+      "name": "全球",
       "regions": ["cn", "us", "gb", "jp", "kr", "de", "fr", "sg", "ca", "au", "hk", "mo", "tw"],
       "group": {
         "url": "https://itunes.apple.com/WebObjects/MZStoreServices.woa/ws/genres",
@@ -478,7 +476,7 @@
     },
     {
       "en": "LIVE",
-      "name": "电台",
+      "name": "全球",
       "region": true,
       "hosts": ["https://de1.api.radio-browser.info", "https://at1.api.radio-browser.info", "https://nl1.api.radio-browser.info"],
       "countries": {

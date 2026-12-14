@@ -140,7 +140,7 @@ func detectTransferKind(raw []byte) string {
 	if len(obj) == 0 {
 		return "sources"
 	}
-	for _, k := range []string{"online", "radio", "podcast", "include", "import", "order", "disabled", "headers"} {
+	for _, k := range []string{"online", "radio", "podcast", "include", "import", "library", "headers"} {
 		if _, ok := obj[k]; ok {
 			return "sources"
 		}
@@ -193,7 +193,7 @@ func (s *Service) ExportTransfer(ctx context.Context, kind, rawOverride, dataFil
 			rawJSON = string(b)
 		}
 	case "sources":
-		sr, err := s.ManageSources(ctx, nil, "", lang)
+		sr, err := s.ManageSources(ctx, source.ManageRequest{Lang: lang})
 		if err != nil {
 			return TransferExportResult{}, err
 		}

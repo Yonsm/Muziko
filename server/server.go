@@ -96,7 +96,7 @@ func (s *Server) Start() error {
 	s.mu.Unlock()
 
 	musicInfo := "已关闭"
-	if s.svc != nil && s.svc.Library != nil {
+	if s.svc != nil && s.svc.Library != nil && !s.svc.LibraryDisabled() {
 		s.svc.Library.ScanAsync(func(n int, err error) {
 			if errors.Is(err, context.Canceled) {
 				return

@@ -130,7 +130,7 @@ func (s *Service) CheckDownloaded(items []DownloadRequest) []bool {
 
 // Download 取链并下载到曲库；在线音乐平铺为「歌手 - 歌名」，播客单集归档到「播客/<节目名>/」；已存在时直接跳过。
 func (s *Service) Download(ctx context.Context, req DownloadRequest) (DownloadResult, error) {
-	if s.Library == nil || s.Cfg.MusicDir == "" {
+	if s.Library == nil || s.Cfg.MusicDir == "" || s.LibraryDisabled() {
 		return DownloadResult{}, ErrLibraryDisabled
 	}
 	isPodcast := req.Kind == "podcast"

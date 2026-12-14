@@ -366,17 +366,6 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 		if err != nil {
 			return nil, err
 		}
-		importTransfer := func(payload string) ([]byte, error) {
-			res, err := s.ImportTransfer(ctx, "", payload, opts.DataFile, a.Lang, opts.ReadOnly, opts.RemoteMedia != nil)
-			if err != nil {
-				return nil, err
-			}
-			return json.Marshal(map[string]any{"transfer": res})
-		}
-		trimmedQ := strings.TrimSpace(a.Q)
-		if a.Offset == 0 && (source.LooksLikeSources(trimmedQ) || strings.HasPrefix(strings.ToLower(trimmedQ), "muziko://")) {
-			return importTransfer(a.Q)
-		}
 		cleanDir := strings.Trim(a.Dir, "/")
 		wantSub := a.Q == "" && cleanDir != "" && cleanDir != "."
 		qOff, qLim := a.Offset, a.Limit
@@ -384,9 +373,13 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 			qOff, qLim = 0, 0
 		}
 		tracks, total, updated, scanning, allDirs, dirCounts := s.Local(qOff, qLim, strings.ToLower(a.Q), cleanDir, a.Dirs || wantSub)
-		if a.Offset == 0 && total == 0 && a.Q != "" {
-			if raw, err := source.DecodeCompressedSources(a.Q); err == nil {
-				return importTransfer(string(raw))
+		if total == 0 && a.Q != "" && a.Offset == 0 {
+			if payload, ok := probeTransferText(a.Q); ok {
+				res, err := s.ImportTransfer(ctx, "", payload, opts.DataFile, a.Lang, opts.ReadOnly, opts.RemoteMedia != nil)
+				if err != nil {
+					return nil, err
+				}
+				return json.Marshal(map[string]any{"transfer": res})
 			}
 		}
 		var items []invokeLocalTrack
@@ -469,13 +462,9 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 		})
 
 	case "sources":
-		a, err := decodeInvokeArgs[struct {
-			Off  *string
-			Raw  string
-			Lang string
-		}](raw)
+		a, err := decodeInvokeArgs[source.ManageRequest](raw)
 		if err != nil { return nil, err }
-		res, err := s.ManageSources(ctx, a.Off, a.Raw, a.Lang)
+		res, err := s.ManageSources(ctx, a)
 		if err != nil { return nil, err }
 		return json.Marshal(res)
 
@@ -781,9 +770,17 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 			Text      string `json:"text"`
 			Lang      string `json:"lang"`
 			ParseOnly bool   `json:"parseOnly"`
+			Probe     bool   `json:"probe"`
 		}](raw)
 		if err != nil {
 			return nil, err
+		}
+		if a.Probe {
+			payload, ok := probeTransferText(a.Text)
+			if !ok {
+				return json.Marshal(map[string]any{"ignored": true})
+			}
+			a.Text = payload
 		}
 		res, err := s.ImportTransfer(ctx, a.Kind, a.Text, opts.DataFile, a.Lang, opts.ReadOnly, a.ParseOnly)
 		if err != nil {
@@ -868,6 +865,17 @@ func makeInvokeLocalTracks(tracks []library.Track) []invokeLocalTrack {
 		}
 	}
 	return items
+}
+
+func probeTransferText(text string) (string, bool) {
+	t := strings.TrimSpace(text)
+	if source.LooksLikeSources(t) || strings.HasPrefix(strings.ToLower(t), "muziko://") {
+		return text, true
+	}
+	if raw, err := source.DecodeCompressedSources(text); err == nil {
+		return string(raw), true
+	}
+	return "", false
 }
 
 func playlistsAsTracks(list []source.PlaylistSummary, lang string) []source.Track {

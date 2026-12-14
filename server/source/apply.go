@@ -13,7 +13,7 @@ func Apply(cfg *Config, reg *OnlineRegistry, radios *RadioService, podcasts *Pod
 		for _, src := range cfg.Online {
 			providers = append(providers, NewOnlineProvider(src, cfg.Headers, cookies[src.ID()]))
 		}
-		reg.SetTabOrder(cfg.Order)
+		reg.SetTabOrder(cfg.TabOrder(), cfg.LibraryDisabled())
 		reg.ReplaceAll(providers)
 	}
 
