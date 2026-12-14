@@ -32,6 +32,8 @@ type Config struct {
 	MaxClients   int
 	MaxProvider  int
 	IndexMax     int
+	EnableR1     bool
+	EnableMCP    bool
 	NoLibrary    bool
 	SkipAutoScan bool
 	resolved     bool
@@ -82,6 +84,8 @@ func Parse(args []string) (Config, error) {
 	fs.IntVar(&cfg.MaxClients, "clients", cfg.MaxClients, "")
 	fs.IntVar(&cfg.IndexMax, "index", cfg.IndexMax, "")
 	fs.IntVar(&cfg.MaxProvider, "workers", cfg.MaxProvider, "")
+	fs.BoolVar(&cfg.EnableR1, "r1", cfg.EnableR1, "")
+	fs.BoolVar(&cfg.EnableMCP, "mcp", cfg.EnableMCP, "")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -122,6 +126,11 @@ Usage: %s [options]
     	本地索引最大曲目数。默认：%d
   -workers <int>
     	在线源并发请求上限。默认：%d
+
+  -r1
+    	启用斐讯 R1 音箱兼容路由插件。默认：关闭
+  -mcp
+    	启用 MCP 协议服务插件（设置 MCP_ENDPOINT 环境变量时自动启用）。默认：关闭
 
   -encode <file|json>
     	将 JSON 文件或字符串压缩编码为裸 Base16384 音源口令并退出

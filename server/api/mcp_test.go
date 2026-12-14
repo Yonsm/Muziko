@@ -44,18 +44,28 @@ func TestMCPRoutes(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tmpDir, "周杰伦 - 晴天.mp3"), audioData, 0o600); err != nil {
 		t.Fatalf("写入测试音频失败: %v", err)
 	}
+	t.Setenv("MCP_ENDPOINT", "")
 	cfg := config.Config{
 		Profile:    "standard",
 		CacheMB:    8,
 		DataFile:   filepath.Join(tmpDir, "muziko.json"),
 		Token:      "adminTok,guestTok",
 		MaxClients: 16,
+		EnableMCP:  true,
 	}
 	lib := library.New(tmpDir, 100)
 	if _, err := lib.Scan(); err != nil {
 		t.Fatalf("扫描本地曲库失败: %v", err)
 	}
 	svc := service.New(cfg, lib, source.NewOnlineRegistry(), source.NewRadioService(), source.NewPodcastService())
+	disabledCfg := cfg
+	disabledCfg.EnableMCP = false
+	disabledSrv := NewHandler(disabledCfg, svc)
+	disabledRec := httptest.NewRecorder()
+	disabledSrv.ServeHTTP(disabledRec, httptest.NewRequest(http.MethodPost, "/adminTok/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`)))
+	if disabledRec.Code == http.StatusOK {
+		t.Fatalf("默认未启用 -mcp 时 POST /mcp 不应返回 200，实际 %d %s", disabledRec.Code, disabledRec.Body.String())
+	}
 	srv := NewHandler(cfg, svc)
 
 	call := func(path, body string) *httptest.ResponseRecorder {

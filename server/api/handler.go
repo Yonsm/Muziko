@@ -43,10 +43,32 @@ func RoutePluginNames() []string {
 	return out
 }
 
+func isRoutePluginEnabled(name string, cfg config.Config) bool {
+	switch name {
+	case "r1":
+		return cfg.EnableR1
+	case "mcp":
+		return cfg.EnableMCP || strings.TrimSpace(os.Getenv("MCP_ENDPOINT")) != ""
+	default:
+		return true
+	}
+}
+
+// EnabledRoutePluginNames 返回当前配置下实际启用的 HTTP 路由插件名称列表。
+func EnabledRoutePluginNames(cfg config.Config) []string {
+	out := make([]string, 0, len(routePlugins))
+	for _, p := range routePlugins {
+		if isRoutePluginEnabled(p.name, cfg) {
+			out = append(out, p.name)
+		}
+	}
+	return out
+}
+
 func (s *Handler) pluginSections() []service.PluginSection {
 	out := make([]service.PluginSection, 0, len(routePlugins))
 	for _, p := range routePlugins {
-		if p.section == nil {
+		if !isRoutePluginEnabled(p.name, s.cfg) || p.section == nil {
 			continue
 		}
 		if sec := p.section(s); len(sec.Endpoints) > 0 {
@@ -112,7 +134,9 @@ func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Handler) registerRoutes() {
 	for _, p := range routePlugins {
-		p.register(s)
+		if isRoutePluginEnabled(p.name, s.cfg) {
+			p.register(s)
+		}
 	}
 	s.mux.HandleFunc("GET /rpc/{op}", s.handleRPC)
 	s.mux.HandleFunc("POST /rpc/{op}", s.handleRPC)
@@ -220,7 +244,7 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	if op == "health" {
-		opts.ExtraSources = RoutePluginNames()
+		opts.ExtraSources = EnabledRoutePluginNames(s.cfg)
 		opts.PluginSections = s.pluginSections()
 	}
 	out, err := s.svc.Invoke(r.Context(), op, raw, opts)

@@ -818,7 +818,7 @@ func (s *Handler) mcpToolListPodcasts(ctx context.Context, rawArgs json.RawMessa
 
 func (s *Handler) mcpToolGetStatus(readOnly bool) mcpToolResult {
 	h := s.svc.Health("zh")
-	h.Sources = append(h.Sources, RoutePluginNames()...)
+	h.Sources = append(h.Sources, EnabledRoutePluginNames(s.cfg)...)
 	libCount := 0
 	if s.svc.Library != nil {
 		libCount = s.svc.Library.Count()

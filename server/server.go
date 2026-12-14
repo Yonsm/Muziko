@@ -146,7 +146,7 @@ func (s *Server) modulesSummary() string {
 			parts = append(parts, "电台（"+strings.Join(ids, " ")+"）")
 		}
 	}
-	if exts := api.RoutePluginNames(); len(exts) > 0 {
+	if exts := api.EnabledRoutePluginNames(s.cfg); len(exts) > 0 {
 		parts = append(parts, "扩展（"+strings.Join(exts, " ")+"）")
 	}
 	if len(parts) == 0 {

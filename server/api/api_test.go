@@ -484,7 +484,7 @@ func TestSingletonVIPFile(t *testing.T) {
 }
 
 func TestR1Routes(t *testing.T) {
-	srv := newTestHandler(t)
+	t.Setenv("MCP_ENDPOINT", "")
 	hasR1 := false
 	for _, name := range RoutePluginNames() {
 		if name == "r1" {
@@ -495,6 +495,15 @@ func TestR1Routes(t *testing.T) {
 	if !hasR1 {
 		t.Skip("r1 路由插件未编入")
 	}
+	// 默认未启用 -r1 时不应挂载 R1 插件
+	defSrv := newTestHandler(t)
+	if exts := EnabledRoutePluginNames(defSrv.cfg); len(exts) != 0 {
+		t.Fatalf("默认配置不应启用任何扩展插件，实际 %v", exts)
+	}
+	// 显式启用 EnableR1 后应正常响应全部 R1 路由
+	cfg := defSrv.cfg
+	cfg.EnableR1 = true
+	srv := NewHandler(cfg, defSrv.svc)
 	for _, p := range []string{"/index.json", "/online.json", "/r/ping"} {
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
