@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/main_window.hpp"
+#include "core/muziko_bridge.hpp"
 
 #include <algorithm>
 #include <cstring>

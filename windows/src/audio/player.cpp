@@ -3,8 +3,6 @@
 
 #include <audiosessiontypes.h>
 #include <mfapi.h>
-#include <wrl/event.h>
-#include <wrl/implements.h>
 
 #include <algorithm>
 #include <chrono>
@@ -29,12 +27,28 @@ int64_t unix_now() {
       .count();
 }
 
-class EngineNotify : public Microsoft::WRL::RuntimeClass<
-                         Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
-                         IMFMediaEngineNotify> {
+// 最小纯 COM 回调实现，兼容 MinGW 与 MSVC，避免依赖 wrl/implements.h。
+class EngineNotify final : public IMFMediaEngineNotify {
  public:
   explicit EngineNotify(std::shared_ptr<PlaybackController::WorkerGate> gate)
       : gate_(std::move(gate)) {}
+
+  STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IMFMediaEngineNotify)) {
+      *ppv = static_cast<IMFMediaEngineNotify*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  STDMETHODIMP_(ULONG) AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&ref_)); }
+  STDMETHODIMP_(ULONG) Release() override {
+    LONG left = InterlockedDecrement(&ref_);
+    if (left == 0) delete this;
+    return static_cast<ULONG>(left);
+  }
 
   STDMETHODIMP EventNotify(DWORD event, DWORD_PTR, DWORD) override {
     if (gate_ && gate_->alive.load()) {
@@ -45,6 +59,7 @@ class EngineNotify : public Microsoft::WRL::RuntimeClass<
   }
 
  private:
+  LONG ref_ = 1;
   std::shared_ptr<PlaybackController::WorkerGate> gate_;
 };
 
@@ -82,7 +97,8 @@ bool PlaybackController::init(HWND hwnd, StateChangedCb on_change, ToastCb on_to
     shutdown();
     return false;
   }
-  auto notify = Microsoft::WRL::Make<EngineNotify>(gate_);
+  Microsoft::WRL::ComPtr<IMFMediaEngineNotify> notify;
+  notify.Attach(new EngineNotify(gate_));
   attrs->SetUnknown(MF_MEDIA_ENGINE_CALLBACK, notify.Get());
   attrs->SetUINT32(MF_MEDIA_ENGINE_AUDIO_CATEGORY, AudioCategory_Media);
 
