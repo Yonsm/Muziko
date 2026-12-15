@@ -1180,7 +1180,30 @@ void MainWindow::on_command(WORD id) {
         return false;
       };
       std::wstring cmd;
-      auto act = dialogs::show_about(hwnd_, summary_, user_store_, &cmd, live_cb, has_visible_update() ? &*available_update_ : nullptr);
+      dialogs::AboutUpdateCheckedCallback on_upd_checked = [&](bool ok, const UpdateInfo& info, const std::string& err) {
+        if (!ok) {
+          show_toast(err.empty() ? tr_u8("检查更新失败", "Failed to check for updates") : err, true);
+          return;
+        }
+        config_.last_update_check_at = std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        ConfigStore::save(config_);
+        if (info.has_update && !info.latest_version.empty()) {
+          available_update_ = info;
+          if (user_store_.ignored_update_version == info.latest_version) {
+            user_store_.ignored_update_version.clear();
+            user_store_.save();
+          }
+          invalidate(false);
+        } else {
+          available_update_.reset();
+          invalidate(false);
+          show_toast(tr_u8("当前已是最新版本", "You're up to date"), false);
+        }
+      };
+      auto act = dialogs::show_about(hwnd_, summary_, user_store_, &cmd, live_cb,
+                                     has_visible_update() ? &*available_update_ : nullptr,
+                                     on_upd_checked);
       if (act == dialogs::AboutAction::Command) {
         if (live_cb(cmd)) break;
         if (cmd == L"check_update") { if (has_visible_update()) open_update_dialog(*available_update_); else check_for_updates(true, true); }

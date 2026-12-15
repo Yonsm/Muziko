@@ -5,6 +5,7 @@
 #include <bcrypt.h>
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <richedit.h>
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <wincodec.h>
@@ -281,6 +282,145 @@ void draw_themed_button(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg,
     SelectObject(hdc, op);
     SelectObject(hdc, ob);
     DeleteObject(fpen);
+  }
+}
+
+void draw_themed_button_refresh(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg,
+                                UINT dpi, bool on_card = false) {
+  if (!dis || !dis->hDC) return;
+  HDC hdc = dis->hDC;
+  RECT rc = dis->rcItem;
+  bool pressed = (dis->itemState & ODS_SELECTED) != 0;
+  bool disabled = (dis->itemState & ODS_DISABLED) != 0;
+  bool focused = (dis->itemState & ODS_FOCUS) != 0;
+
+  FillRect(hdc, &rc, on_card ? tg.br_card : tg.br_bg);
+  int radius = scale_px(6, dpi);
+  COLORREF fill = pressed ? tg.hover : (on_card ? tg.bg : tg.surface);
+  COLORREF stroke = tg.border;
+  COLORREF fg = tg.text;
+  if (disabled) {
+    fill = mix_colorref(on_card ? tg.card : tg.bg, fill, 0.45f);
+    stroke = mix_colorref(on_card ? tg.card : tg.bg, stroke, 0.45f);
+    fg = mix_colorref(on_card ? tg.card : tg.bg, tg.text_sec, 0.55f);
+  }
+  draw_round_box(hdc, rc, radius, fill, stroke, 1);
+
+  wchar_t text_buf[256]{};
+  int len = GetWindowTextW(dis->hwndItem, text_buf, 256);
+  HFONT f = reinterpret_cast<HFONT>(SendMessageW(dis->hwndItem, WM_GETFONT, 0, 0));
+  HGDIOBJ old_f = f ? SelectObject(hdc, f) : nullptr;
+  SIZE ts{};
+  if (len > 0) GetTextExtentPoint32W(hdc, text_buf, len, &ts);
+
+  int icon_d = scale_px(10, dpi);
+  int gap = scale_px(4, dpi);
+  int total_w = icon_d + (len > 0 ? gap + ts.cx : 0);
+  int start_x = rc.left + std::max<int>(scale_px(4, dpi), (rc.right - rc.left - total_w) / 2);
+  float cx = static_cast<float>(start_x) + static_cast<float>(icon_d) * 0.5f;
+  float cy = static_cast<float>(rc.top + rc.bottom) * 0.5f;
+  float r = std::max<float>(3.5f, static_cast<float>(icon_d) * 0.44f);
+  DWORD pen_w = static_cast<DWORD>(std::max<int>(1, static_cast<int>(std::lround(1.35f * static_cast<float>(dpi) / 96.0f))));
+  LOGBRUSH lb{BS_SOLID, fg, 0};
+  if (HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND, pen_w, &lb, 0, nullptr)) {
+    HGDIOBJ op = SelectObject(hdc, pen);
+    constexpr float kDeg = 3.14159265f / 180.0f;
+    POINT arc_pts[17]{};
+    for (int i = 0; i < 17; ++i) {
+      float a = (25.0f + 290.0f * (static_cast<float>(i) / 16.0f)) * kDeg;
+      arc_pts[i] = {static_cast<LONG>(std::lround(cx + std::cos(a) * r)),
+                    static_cast<LONG>(std::lround(cy + std::sin(a) * r))};
+    }
+    Polyline(hdc, arc_pts, 17);
+    float end_a = 315.0f * kDeg;
+    float ex = cx + std::cos(end_a) * r, ey = cy + std::sin(end_a) * r;
+    float alen = std::max<float>(2.4f, r * 0.62f);
+    POINT head[3] = {
+        {static_cast<LONG>(std::lround(ex + std::cos(190.0f * kDeg) * alen)),
+         static_cast<LONG>(std::lround(ey + std::sin(190.0f * kDeg) * alen))},
+        {static_cast<LONG>(std::lround(ex)), static_cast<LONG>(std::lround(ey))},
+        {static_cast<LONG>(std::lround(ex + std::cos(260.0f * kDeg) * alen)),
+         static_cast<LONG>(std::lround(ey + std::sin(260.0f * kDeg) * alen))},
+    };
+    Polyline(hdc, head, 3);
+    SelectObject(hdc, op);
+    DeleteObject(pen);
+  }
+
+  if (len > 0) {
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, fg);
+    RECT trc{start_x + icon_d + gap, rc.top, rc.right - scale_px(4, dpi), rc.bottom};
+    DrawTextW(hdc, text_buf, len, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+  }
+  if (old_f) SelectObject(hdc, old_f);
+
+  if (focused && !disabled) {
+    RECT frc = rc;
+    InflateRect(&frc, -scale_px(2, dpi), -scale_px(2, dpi));
+    HPEN fpen = CreatePen(PS_SOLID, 1, tg.accent);
+    HGDIOBJ op = SelectObject(hdc, fpen);
+    HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    RoundRect(hdc, frc.left, frc.top, frc.right, frc.bottom, radius * 2, radius * 2);
+    SelectObject(hdc, op);
+    SelectObject(hdc, ob);
+    DeleteObject(fpen);
+  }
+}
+
+void draw_themed_button_spinner(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg,
+                                UINT dpi, int frame, bool on_card = false) {
+  if (!dis || !dis->hDC) return;
+  HDC dst = dis->hDC;
+  RECT rc = dis->rcItem;
+  int w = rc.right - rc.left;
+  int h = rc.bottom - rc.top;
+  if (w <= 0 || h <= 0) return;
+
+  HDC mem = CreateCompatibleDC(dst);
+  HBITMAP bmp = mem ? CreateCompatibleBitmap(dst, w, h) : nullptr;
+  HGDIOBJ old_bmp = (mem && bmp) ? SelectObject(mem, bmp) : nullptr;
+  HDC hdc = (mem && bmp) ? mem : dst;
+  RECT lrc = (mem && bmp) ? RECT{0, 0, w, h} : rc;
+
+  FillRect(hdc, &lrc, on_card ? tg.br_card : tg.br_bg);
+  int radius = scale_px(6, dpi);
+  COLORREF fill = on_card ? tg.bg : tg.surface;
+  draw_round_box(hdc, lrc, radius, fill, tg.border, 1);
+
+  float cx = (lrc.left + lrc.right) * 0.5f;
+  float cy = (lrc.top + lrc.bottom) * 0.5f;
+  float r_out = std::max<float>(4.5f, static_cast<float>(scale_px(6, dpi)));
+  float r_in = std::max<float>(2.0f, static_cast<float>(scale_px(3, dpi)));
+  DWORD pen_w = static_cast<DWORD>(std::max<int>(1, static_cast<int>(std::lround(1.5f * static_cast<float>(dpi) / 96.0f))));
+  int head = ((frame % 8) + 8) % 8;
+  constexpr float kStep = 6.2831853f / 8.0f;
+
+  for (int i = 0; i < 8; ++i) {
+    int dist = (head - i + 8) % 8;
+    float t = 1.0f - (static_cast<float>(dist) / 8.0f) * 0.78f;
+    COLORREF col = mix_colorref(fill, tg.accent, t);
+    LOGBRUSH lb{BS_SOLID, col, 0};
+    HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND, pen_w, &lb, 0, nullptr);
+    if (!pen) continue;
+    HGDIOBJ op = SelectObject(hdc, pen);
+    float ang = static_cast<float>(i) * kStep;
+    float cs = std::cos(ang), sn = std::sin(ang);
+    MoveToEx(hdc, static_cast<int>(std::lround(cx + cs * r_in)),
+             static_cast<int>(std::lround(cy + sn * r_in)), nullptr);
+    LineTo(hdc, static_cast<int>(std::lround(cx + cs * r_out)),
+           static_cast<int>(std::lround(cy + sn * r_out)));
+    SelectObject(hdc, op);
+    DeleteObject(pen);
+  }
+
+  if (mem && bmp) {
+    BitBlt(dst, rc.left, rc.top, w, h, mem, 0, 0, SRCCOPY);
+    SelectObject(mem, old_bmp);
+    DeleteObject(bmp);
+    DeleteDC(mem);
+  } else if (mem) {
+    DeleteDC(mem);
   }
 }
 
@@ -864,6 +1004,8 @@ LRESULT CALLBACK confirm_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 // ============================================================================
 
 constexpr UINT_PTR kTimerAboutCopyReset = 710;
+constexpr UINT_PTR kTimerAboutCheckSpin = 711;
+constexpr UINT kMsgAboutCheckDone = WM_APP + 74;
 
 enum AboutCtrlId : int {
   kIdAboutThemeRed = 5001,
@@ -914,12 +1056,20 @@ struct AboutDialogState {
   bool cur_proxy = false, cur_auto_check_update = true, has_available_update = false;
   std::string available_version;
   AboutLiveCallback on_live_cmd;
+  AboutUpdateCheckedCallback on_update_checked;
   std::vector<AboutInfoRow> info_rows;
 
   AboutAction action = AboutAction::Close;
   std::wstring clicked_cmd;
   bool done = false;
   bool copied_core_hint = false;
+  std::atomic<bool> alive{true};
+  bool checking_update = false;
+  int check_spin_frame = 0;
+  std::mutex check_mu;
+  bool check_ok = false;
+  UpdateInfo check_result{};
+  std::string check_err;
 
   UINT dpi = 96;
   HFONT font_title = nullptr;
@@ -937,6 +1087,10 @@ struct AboutDialogState {
   HWND btn_mode_dark = nullptr;
   HWND btn_mode_auto = nullptr;
   HWND btn_copy_core = nullptr;
+  HWND btn_check_update = nullptr;
+  int check_btn_base_w = 0;
+  int check_btn_max_w = 0;
+  int check_btn_h = 0;
   std::vector<HWND> card_statics;
   std::vector<HWND> sec_statics;
   std::vector<HWND> muted_statics;
@@ -965,9 +1119,10 @@ std::string compose_theme_name(const std::string& fam, int mode) {
   return mode == 0 ? "porcelain" : (mode == 1 ? "obsidian" : "auto");
 }
 
-std::wstring format_version_v(const std::string& ver) {
+std::wstring format_version(const std::string& ver) {
   std::string s = trim_ascii_ws(ver);
-  return s.empty() ? L"" : utf8_to_wide("v" + ((s[0] == 'v' || s[0] == 'V') ? s.substr(1) : s));
+  while (!s.empty() && (s[0] == 'v' || s[0] == 'V')) s.erase(s.begin());
+  return s.empty() ? L"" : utf8_to_wide(s);
 }
 
 std::wstring theme_display_name(const std::string& t) {
@@ -1209,18 +1364,22 @@ LRESULT CALLBACK about_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         cur_y += row_h;
       }
 
-      // Row 9: 检查更新（自动切换 + 手动检查 / vX.Y.Z 新版本胶囊）
+      // Row 9: 检查更新（自动切换 + 手动检查 / 新版本胶囊）
       begin_row(tr(L"检查更新", L"Check Updates"));
       {
         int pw = S(68), ph = S(26), gap = S(8), py = cur_y + (row_h - ph) / 2;
+        int max_chk_w = std::max<int>(pw, ctrl_right - (ctrl_x + pw + gap));
         std::wstring chk_lbl = st->has_available_update
-            ? format_version_v(st->available_version)
+            ? format_version(st->available_version)
             : std::wstring(tr(L"检查", L"Check"));
         int chk_w = st->has_available_update
-            ? std::clamp<int>(S(20 + static_cast<int>(chk_lbl.size()) * 7), pw, ctrl_right - (ctrl_x + pw + gap))
+            ? std::clamp<int>(S(20 + static_cast<int>(chk_lbl.size()) * 7), pw, max_chk_w)
             : pw;
+        st->check_btn_base_w = pw;
+        st->check_btn_max_w = max_chk_w;
+        st->check_btn_h = ph;
         mk_btn(tr(L"自动", L"Auto"), ctrl_x, py, pw, ph, kIdAboutAutoUpdate, st->font_small);
-        mk_btn(chk_lbl.c_str(), ctrl_x + pw + gap, py, chk_w, ph, kIdAboutCheckUpdate, st->font_small);
+        st->btn_check_update = mk_btn(chk_lbl.c_str(), ctrl_x + pw + gap, py, chk_w, ph, kIdAboutCheckUpdate, st->font_small);
       }
       cur_y += row_h;
 
@@ -1414,9 +1573,18 @@ LRESULT CALLBACK about_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           draw_themed_button(dis, st->tg, BtnStyle::Pill, st->dpi, act, true);
           return TRUE;
         }
-        if (id == kIdAboutAutoUpdate || id == kIdAboutCheckUpdate) {
-          bool act = (id == kIdAboutAutoUpdate) ? st->cur_auto_check_update : st->has_available_update;
-          draw_themed_button(dis, st->tg, BtnStyle::Pill, st->dpi, act, true);
+        if (id == kIdAboutAutoUpdate) {
+          draw_themed_button(dis, st->tg, BtnStyle::Pill, st->dpi, st->cur_auto_check_update, true);
+          return TRUE;
+        }
+        if (id == kIdAboutCheckUpdate) {
+          if (st->checking_update) {
+            draw_themed_button_spinner(dis, st->tg, st->dpi, st->check_spin_frame, true);
+          } else if (st->has_available_update) {
+            draw_themed_button(dis, st->tg, BtnStyle::Pill, st->dpi, true, true);
+          } else {
+            draw_themed_button_refresh(dis, st->tg, st->dpi, true);
+          }
           return TRUE;
         }
         if (id == kIdAboutUserClear) {
@@ -1478,7 +1646,57 @@ LRESULT CALLBACK about_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
       }
+      if (wp == kTimerAboutCheckSpin && st) {
+        if (!st->checking_update) {
+          KillTimer(hwnd, kTimerAboutCheckSpin);
+          return 0;
+        }
+        st->check_spin_frame = (st->check_spin_frame + 1) % 8;
+        if (st->btn_check_update) InvalidateRect(st->btn_check_update, nullptr, FALSE);
+        return 0;
+      }
       break;
+    case kMsgAboutCheckDone:
+      if (st) {
+        KillTimer(hwnd, kTimerAboutCheckSpin);
+        st->checking_update = false;
+        bool ok = false;
+        UpdateInfo info;
+        std::string err;
+        {
+          std::lock_guard<std::mutex> lk(st->check_mu);
+          ok = st->check_ok;
+          info = st->check_result;
+          err = st->check_err;
+        }
+        if (ok && info.has_update && !info.latest_version.empty()) {
+          st->has_available_update = true;
+          st->available_version = info.latest_version;
+          if (st->btn_check_update) {
+            std::wstring lbl = format_version(st->available_version);
+            int new_w = std::clamp<int>(
+                scale_px(20 + static_cast<int>(lbl.size()) * 7, st->dpi),
+                st->check_btn_base_w, st->check_btn_max_w);
+            SetWindowTextW(st->btn_check_update, lbl.c_str());
+            SetWindowPos(st->btn_check_update, nullptr, 0, 0, new_w, st->check_btn_h,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+          }
+        } else {
+          st->has_available_update = false;
+          st->available_version.clear();
+          if (st->btn_check_update) {
+            SetWindowTextW(st->btn_check_update, tr(L"检查", L"Check"));
+            SetWindowPos(st->btn_check_update, nullptr, 0, 0, st->check_btn_base_w, st->check_btn_h,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+          }
+        }
+        if (st->btn_check_update) {
+          EnableWindow(st->btn_check_update, TRUE);
+          InvalidateRect(st->btn_check_update, nullptr, FALSE);
+        }
+        if (st->on_update_checked) st->on_update_checked(ok, info, err);
+      }
+      return 0;
     case WM_COMMAND: {
       if (!st) break;
       int id = LOWORD(wp);
@@ -1538,7 +1756,36 @@ LRESULT CALLBACK about_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           cmd = L"proxy";
           break;
         case kIdAboutAutoUpdate: cmd = st->cur_auto_check_update ? L"auto_update:off" : L"auto_update:on"; break;
-        case kIdAboutCheckUpdate: cmd = L"check_update"; break;
+        case kIdAboutCheckUpdate:
+          if (st->checking_update) return 0;
+          if (!st->has_available_update) {
+            st->checking_update = true;
+            st->check_spin_frame = 0;
+            if (st->btn_check_update) {
+              EnableWindow(st->btn_check_update, FALSE);
+              InvalidateRect(st->btn_check_update, nullptr, FALSE);
+            }
+            SetTimer(hwnd, kTimerAboutCheckSpin, 70, nullptr);
+            std::thread([hwnd, st]() {
+              MuzikoClient cli;
+              UpdateInfo info;
+              std::string err;
+              bool ok = cli.check_update(true, info, err);
+              if (!st->alive.load()) return;
+              {
+                std::lock_guard<std::mutex> lk(st->check_mu);
+                st->check_ok = ok;
+                st->check_result = std::move(info);
+                st->check_err = std::move(err);
+              }
+              if (st->alive.load() && IsWindow(hwnd)) {
+                PostMessageW(hwnd, kMsgAboutCheckDone, 0, 0);
+              }
+            }).detach();
+            return 0;
+          }
+          cmd = L"check_update";
+          break;
         default:
           break;
       }
@@ -1617,7 +1864,9 @@ LRESULT CALLBACK about_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     case WM_DESTROY:
       KillTimer(hwnd, kTimerAboutCopyReset);
+      KillTimer(hwnd, kTimerAboutCheckSpin);
       if (st) {
+        st->alive.store(false);
         auto del_f = [](HFONT& f) {
           if (f) {
             DeleteObject(f);
@@ -3716,7 +3965,8 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
                        const UserStore& personal,
                        std::wstring* out_cmd,
                        AboutLiveCallback on_live_cmd,
-                       const UpdateInfo* available_update) {
+                       const UpdateInfo* available_update,
+                       AboutUpdateCheckedCallback on_update_checked) {
   static bool registered = false;
   const wchar_t* cls_name = L"MuzikoAboutSettingsDlg";
   HINSTANCE hinst = GetModuleHandleW(nullptr);
@@ -3742,6 +3992,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
     st->has_available_update = true; st->available_version = available_update->latest_version;
   }
   st->on_live_cmd = std::move(on_live_cmd);
+  st->on_update_checked = std::move(on_update_checked);
   st->dpi = owner ? GetDpiForWindow(owner) : 96;
 
   // 拉取应用信息（本地同步，远程限时 400ms）
@@ -3781,6 +4032,10 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
           std::string v = (*r)[1].as_string();
           std::string u = r->size() > 2 ? (*r)[2].as_string() : "";
           if (k.empty()) continue;
+          if ((k == "版本" || k == "Version") && v.size() > 1 && (v[0] == 'v' || v[0] == 'V') &&
+              std::isdigit(static_cast<unsigned char>(v[1]))) {
+            v.erase(v.begin());
+          }
           st->info_rows.push_back({utf8_to_wide(k), utf8_to_wide(v), utf8_to_wide(u)});
         }
       }
@@ -4502,6 +4757,72 @@ void start_in_place_update_worker(HWND hwnd, std::shared_ptr<UpdateDialogState> 
   }).detach();
 }
 
+std::string markdown_to_rtf(const std::string& md, const DialogThemeGdi& tg) {
+  auto rgb = [](COLORREF c) {
+    return "\\red" + std::to_string(GetRValue(c)) + "\\green" + std::to_string(GetGValue(c)) +
+           "\\blue" + std::to_string(GetBValue(c)) + ";";
+  };
+  auto esc = [](std::string& o, const std::string& u8) {
+    for (wchar_t wc : utf8_to_wide(u8)) {
+      if (wc == L'\\' || wc == L'{' || wc == L'}') { o.push_back('\\'); o.push_back(static_cast<char>(wc)); }
+      else if (wc >= 0x20 && wc < 0x7f) o.push_back(static_cast<char>(wc));
+      else if (wc >= 0x80) o += "\\u" + std::to_string(static_cast<int16_t>(wc)) + "?";
+    }
+  };
+  auto inline_md = [&](std::string& o, const std::string& s) {
+    size_t i = 0, n = s.size();
+    while (i < n) {
+      if (s[i] == '`') {
+        if (size_t e = s.find('`', i + 1); e != std::string::npos) {
+          o += "{\\f1\\fs18\\cf3 "; esc(o, s.substr(i + 1, e - i - 1)); o += "}"; i = e + 1; continue;
+        }
+      }
+      if (i + 1 < n && s[i] == '*' && s[i + 1] == '*') {
+        if (size_t e = s.find("**", i + 2); e != std::string::npos) {
+          o += "{\\b "; esc(o, s.substr(i + 2, e - i - 2)); o += "}"; i = e + 2; continue;
+        }
+      }
+      size_t j = i + 1;
+      while (j < n && s[j] != '`' && !(j + 1 < n && s[j] == '*' && s[j + 1] == '*')) ++j;
+      esc(o, s.substr(i, j - i)); i = j;
+    }
+  };
+  std::string out = "{\\rtf1\\ansi\\ansicpg65001\\deff0{\\fonttbl{\\f0\\fnil\\fcharset134 Microsoft YaHei UI;}"
+                    "{\\f1\\fmodern\\fcharset0 Consolas;}}{\\colortbl;" +
+                    rgb(tg.text) + rgb(tg.text_sec) + rgb(tg.accent) + "}";
+  std::istringstream iss(md);
+  std::string line; bool first = true;
+  while (std::getline(iss, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    size_t sp = 0; while (sp < line.size() && line[sp] == ' ') ++sp;
+    if (sp == line.size()) { if (!first) out += "\\pard\\sa40\\fs10\\par\n"; continue; }
+    if (line[sp] == '#') {
+      size_t h = sp; while (h < line.size() && line[h] == '#') ++h;
+      while (h < line.size() && line[h] == ' ') ++h;
+      out += first ? "\\pard\\sa60\\b\\fs21\\cf1 " : "\\pard\\sb120\\sa60\\b\\fs21\\cf1 ";
+      inline_md(out, line.substr(h)); out += "\\b0\\fs19\\par\n";
+    } else if (sp + 1 < line.size() && (line[sp] == '-' || line[sp] == '*' || line[sp] == '+') && line[sp + 1] == ' ') {
+      int li = 240 + static_cast<int>(sp) * 60;
+      out += "\\pard\\li" + std::to_string(li) + "\\fi-150\\sa50\\sl260\\slmult1\\f0\\fs19\\cf2\\u8226? \\cf1 ";
+      inline_md(out, line.substr(sp + 2)); out += "\\par\n";
+    } else {
+      out += "\\pard\\sa60\\sl260\\slmult1\\f0\\fs19\\cf1 ";
+      inline_md(out, line.substr(sp)); out += "\\par\n";
+    }
+    first = false;
+  }
+  return out + "}";
+}
+
+struct RtfStreamBuf { const char* data; size_t len, pos; };
+DWORD CALLBACK rtf_stream_cb(DWORD_PTR cookie, LPBYTE buf, LONG cb, LONG* pcb) {
+  auto* s = reinterpret_cast<RtfStreamBuf*>(cookie);
+  LONG n = static_cast<LONG>(std::min<size_t>(static_cast<size_t>(std::max<LONG>(0, cb)), s->len - s->pos));
+  if (n > 0) { std::memcpy(buf, s->data + s->pos, static_cast<size_t>(n)); s->pos += static_cast<size_t>(n); }
+  if (pcb) *pcb = n;
+  return 0;
+}
+
 LRESULT CALLBACK update_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   auto* holder = reinterpret_cast<std::shared_ptr<UpdateDialogState>*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
   auto st = holder ? *holder : nullptr;
@@ -4522,13 +4843,31 @@ LRESULT CALLBACK update_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE); return c;
       };
       mk(L"STATIC", tr(L"发现新版本", L"Update Available"), SS_NOPREFIX, pad, y, cw, S(24), 0, st->fonts[0]);
-      std::wstring ver = std::wstring(tr(L"当前 ", L"Current ")) + format_version_v(st->info.current_version.empty() ? APP_VERSION : st->info.current_version) +
-          L"  →  " + tr(L"最新 ", L"Latest ") + format_version_v(st->info.latest_version) + (st->info.asset_size > 0 ? L"   ·   " + format_bytes_w(st->info.asset_size) : L"");
+      std::wstring ver = std::wstring(tr(L"当前 ", L"Current ")) + format_version(st->info.current_version.empty() ? APP_VERSION : st->info.current_version) +
+          L"  →  " + tr(L"最新 ", L"Latest ") + format_version(st->info.latest_version) + (st->info.asset_size > 0 ? L"   ·   " + format_bytes_w(st->info.asset_size) : L"");
       st->lbl_sub = mk(L"STATIC", ver.c_str(), SS_NOPREFIX | SS_ENDELLIPSIS, pad, y + S(26), cw, S(20), 0, st->fonts[1]);
       st->notes_rc = {pad, y + S(52), pad + cw, std::max<int>(y + S(172), sy - S(12))};
-      std::wstring notes = st->info.release_notes.empty() ? tr(L"暂无更新说明。", L"No release notes provided.") : utf8_to_wide(to_crlf(st->info.release_notes));
-      st->ed_notes = mk(L"EDIT", notes.c_str(), WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
-                        st->notes_rc.left + in, st->notes_rc.top + in, st->notes_rc.right - st->notes_rc.left - in * 2, st->notes_rc.bottom - st->notes_rc.top - in * 2, 0, st->fonts[2]);
+      std::string notes_md = st->info.release_notes.empty()
+          ? tr_u8("暂无更新说明。", "No release notes provided.")
+          : st->info.release_notes;
+      static HMODULE msftedit = LoadLibraryW(L"Msftedit.dll");
+      int nx = st->notes_rc.left + in, ny = st->notes_rc.top + in;
+      int nw = st->notes_rc.right - st->notes_rc.left - in * 2, nh = st->notes_rc.bottom - st->notes_rc.top - in * 2;
+      if (msftedit) {
+        st->ed_notes = CreateWindowExW(0, MSFTEDIT_CLASS, L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
+                                       nx, ny, nw, nh, hwnd, nullptr, nullptr, nullptr);
+      }
+      if (st->ed_notes) {
+        SendMessageW(st->ed_notes, EM_SETBKGNDCOLOR, 0, static_cast<LPARAM>(st->tg.card));
+        std::string rtf = markdown_to_rtf(notes_md, st->tg);
+        RtfStreamBuf sbuf{rtf.data(), rtf.size(), 0};
+        EDITSTREAM es{reinterpret_cast<DWORD_PTR>(&sbuf), 0, rtf_stream_cb};
+        SendMessageW(st->ed_notes, EM_STREAMIN, SF_RTF, reinterpret_cast<LPARAM>(&es));
+        SendMessageW(st->ed_notes, EM_SETSEL, 0, 0);
+      } else {
+        std::wstring notes = utf8_to_wide(to_crlf(notes_md));
+        st->ed_notes = mk(L"EDIT", notes.c_str(), WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, nx, ny, nw, nh, 0, st->fonts[2]);
+      }
       std::wstring pub = st->info.published_at.empty() ? L"" : std::wstring(tr(L"发布时间：", L"Published: ")) + utf8_to_wide(st->info.published_at.substr(0, 10));
       st->lbl_status = mk(L"STATIC", pub.c_str(), SS_NOPREFIX | SS_ENDELLIPSIS, pad, sy, cw, sh, 0, st->fonts[3]);
       st->prog_rc = {pad, py, pad + cw, py + ph};
