@@ -18,6 +18,10 @@ namespace Muziko {
         private Gtk.Box qual_bar;
         private Gtk.Box remote_slot;
         private Gtk.Button btn_check_update;
+        private Gtk.Stack btn_check_stack;
+        private Gtk.Image btn_check_ico;
+        private Gtk.Label btn_check_lbl;
+        private Gtk.Spinner btn_check_spin;
         private UpdateInfo? cached_update = null;
         private bool update_checking = false;
         public bool is_closed { get; private set; default = false; }
@@ -125,7 +129,17 @@ namespace Muziko {
                 if (next) btn_auto_upd.add_css_class ("active");
                 else btn_auto_upd.remove_css_class ("active");
             });
-            btn_check_update = new Gtk.Button () { valign = Gtk.Align.CENTER };
+            var btn_check_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 5) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
+            btn_check_ico = new Gtk.Image.from_icon_name ("view-refresh-symbolic") { pixel_size = 13 };
+            btn_check_lbl = new Gtk.Label (tr ("检查", "Check"));
+            btn_check_box.append (btn_check_ico);
+            btn_check_box.append (btn_check_lbl);
+            btn_check_spin = new Gtk.Spinner () { spinning = false, halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
+            btn_check_spin.set_size_request (14, 14);
+            btn_check_stack = new Gtk.Stack () { hhomogeneous = true, vhomogeneous = true, transition_type = Gtk.StackTransitionType.NONE };
+            btn_check_stack.add_named (btn_check_box, "label");
+            btn_check_stack.add_named (btn_check_spin, "spin");
+            btn_check_update = new Gtk.Button () { valign = Gtk.Align.CENTER, child = btn_check_stack };
             btn_check_update.clicked.connect (on_check_update_clicked);
             sync_update_button ();
             upd_row.append (upd_lbl); upd_row.append (btn_auto_upd); upd_row.append (btn_check_update); settings_card.append (upd_row);
@@ -175,6 +189,7 @@ namespace Muziko {
 
             close_request.connect (() => {
                 is_closed = true;
+                btn_check_spin.spinning = false;
                 return false;
             });
             load_about ();
@@ -510,12 +525,16 @@ namespace Muziko {
             btn_check_update.remove_css_class ("mz-btn-primary");
             btn_check_update.sensitive = !update_checking;
             if (!update_checking && cached_update != null && cached_update.is_actionable (controller.user_store)) {
-                btn_check_update.label = @"v$(cached_update.latest_ver ())";
+                btn_check_ico.icon_name = "mz-download-symbolic";
+                btn_check_lbl.label = cached_update.latest_ver ();
                 btn_check_update.add_css_class ("mz-btn-primary");
             } else {
-                btn_check_update.label = update_checking ? tr ("检查中…", "Checking…") : tr ("检查", "Check");
+                btn_check_ico.icon_name = "view-refresh-symbolic";
+                btn_check_lbl.label = tr ("检查", "Check");
                 btn_check_update.add_css_class ("mz-btn-soft");
             }
+            btn_check_spin.spinning = update_checking;
+            btn_check_stack.visible_child_name = update_checking ? "spin" : "label";
         }
 
         private void open_update_dialog (UpdateInfo info) {
