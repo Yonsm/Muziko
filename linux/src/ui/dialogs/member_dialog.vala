@@ -598,6 +598,7 @@ namespace Muziko {
         private Gtk.Box text_box;
         private Gtk.TextView text_view;
         private Gtk.Label text_placeholder;
+        private Gtk.Label text_err;
         private Gtk.Button btn_copy;
         private Gtk.Button btn_imp;
         private string local_url = "";
@@ -668,7 +669,7 @@ namespace Muziko {
             text_view = new Gtk.TextView ();
             text_view.wrap_mode = Gtk.WrapMode.NONE;
             text_view.add_css_class ("mz-mono");
-            text_view.buffer.changed.connect (sync_text_input_ui);
+            text_view.buffer.changed.connect (() => sync_text_input_ui ());
             var sc = new Gtk.ScrolledWindow () { hscrollbar_policy = Gtk.PolicyType.AUTOMATIC, vscrollbar_policy = Gtk.PolicyType.AUTOMATIC, vexpand = true };
             sc.child = text_view;
             text_placeholder = new Gtk.Label (tr ("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import"));
@@ -682,6 +683,8 @@ namespace Muziko {
             text_ov.child = sc;
             text_ov.add_overlay (text_placeholder);
             var tv_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { vexpand = true }; tv_card.add_css_class ("mz-cookie-box"); tv_card.append (text_ov);
+            text_err = new Gtk.Label ("") { xalign = 0.0f, wrap = true, visible = false };
+            text_err.add_css_class ("mz-qr-status"); text_err.add_css_class ("error");
             var foot = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             btn_copy = new Gtk.Button.with_label (tr ("复制天书", "Copy Tianshu")); btn_copy.add_css_class ("mz-btn-soft");
             btn_copy.clicked.connect (do_copy);
@@ -689,7 +692,7 @@ namespace Muziko {
             btn_imp = new Gtk.Button.with_label (tr ("导入", "Import")); btn_imp.add_css_class ("mz-btn-primary");
             btn_imp.clicked.connect (do_import);
             foot.append (btn_copy); foot.append (sp); foot.append (btn_imp);
-            text_box.append (hint); text_box.append (tv_card); text_box.append (foot);
+            text_box.append (hint); text_box.append (tv_card); text_box.append (text_err); text_box.append (foot);
             root.append (text_box);
 
             outer.append (root);
@@ -698,9 +701,10 @@ namespace Muziko {
             switch_tab (true);
         }
 
-        private void sync_text_input_ui () {
+        private void sync_text_input_ui (bool clear_err = true) {
             string txt = text_view.buffer.text;
             text_placeholder.visible = txt.length == 0;
+            if (clear_err) text_err.visible = false;
             btn_imp.sensitive = !is_importing && txt.strip ().length > 0;
         }
 
@@ -809,7 +813,7 @@ namespace Muziko {
 
         private void do_import () {
             var raw = text_view.buffer.text.strip ();
-            if (raw.length == 0 || is_importing) { controller.toast_requested (tr ("请先粘贴天书或 JSON", "Please paste Tianshu or JSON first"), true); return; }
+            if (raw.length == 0 || is_importing) return;
             is_importing = true;
             btn_imp.label = tr ("导入中…", "Importing…");
             sync_text_input_ui ();
@@ -829,8 +833,9 @@ namespace Muziko {
                         if (!alive) return Source.REMOVE;
                         is_importing = false;
                         btn_imp.label = tr ("导入", "Import");
-                        sync_text_input_ui ();
-                        controller.toast_requested (err.length > 0 ? err : tr ("导入失败", "Import failed"), true);
+                        sync_text_input_ui (false);
+                        text_err.label = err.length > 0 ? err : tr ("导入失败", "Import failed");
+                        text_err.visible = true;
                         return Source.REMOVE;
                     });
                 }
