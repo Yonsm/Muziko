@@ -55,7 +55,7 @@
         <button type="button" class="t-dot t-dot--forest" data-site-theme="forest" aria-label="Forest" title="Forest" aria-pressed="false"></button>
       </div>
       <a class="lang-link" href="../" lang="zh-CN">中文</a>
-      <a class="btn btn-primary btn-sm" href="https://github.com/Yonsm/Muziko/releases/latest">Download</a>
+      <a class="btn btn-primary btn-sm" href="#start">Download</a>
       <button type="button" class="nav-toggle" data-nav-toggle aria-label="Toggle navigation" aria-expanded="false">☰</button>
     </div>
   </div>
@@ -73,7 +73,7 @@
         <h1>One World <em>One Rhythm</em></h1>
         <p class="hero-lead">Local lossless library, streaming sources, playlists, podcasts, and radio — native on every screen.</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://github.com/Yonsm/Muziko/releases/latest"><span class="play-tri" aria-hidden="true">▶</span> Press Play · Download</a>
+          <a class="btn btn-primary" href="#start"><span class="play-tri" aria-hidden="true">▶</span> Press Play · Download</a>
           <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko">GitHub Repo ↗</a>
         </div>
         <p class="hero-platforms">macOS · iOS / iPhone Duo / iPadOS · Android / TV · Linux · Web PWA · NAS / OpenWrt / Phicomm R1 / MCP</p>
@@ -485,7 +485,7 @@
     </div>
   </section>
 
-  <section class="section" id="tanshu" style="padding-top:16px">
+  <section class="section" id="tanshu" style="padding-top:16px;padding-bottom:24px">
     <div class="wrap">
       <div class="hw-module">
         <div class="tanshu-grid">
@@ -529,36 +529,298 @@
     </div>
   </section>
 
-  <section class="section" id="start" style="padding-bottom:32px">
+  <section class="section" id="start" style="padding-top:64px;padding-bottom:32px">
     <div class="wrap">
       <div class="section-head">
         <div>
           <div class="kicker">Every Screen</div>
-          <h2>Install anywhere, self-host anytime</h2>
+          <h2>Download &amp; play anywhere</h2>
         </div>
-        <p class="section-intro">Native apps work out of the box; run a single binary on your NAS or router to link home.</p>
+        <p class="section-intro">Every native app runs completely standalone with zero server setup. Direct GitHub links plus China proxy mirrors, with optional Web / Server builds.</p>
       </div>
 
-      <div class="spec-strip">
-        <div class="spec-cell">
-          <span class="status-dot">Ready</span>
-          <h3>Apple Ecosystem</h3>
-          <p>macOS · iOS · iPhone Duo · iPadOS · <s>tvOS</s>, native SwiftUI.</p>
+      <div class="dl-hub" data-dl-hub>
+        <div class="dl-toolbar">
+          <div class="dl-meta-group">
+            <span class="dl-version" data-dl-version>Latest</span>
+            <a class="dl-ext-link" href="https://github.com/Yonsm/Muziko/releases/latest">GitHub Releases ↗</a>
+            <a class="dl-ext-link" href="https://github.com/Yonsm/Muziko/blob/main/CHANGELOG.md">Changelog ↗</a>
+          </div>
+          <div class="dl-mirror-bar" role="group" aria-label="China proxy mirror selector">
+            <span class="dl-mirror-label">CN Proxy</span>
+            <div class="dl-mirror-pills">
+              <button type="button" class="dl-mirror-btn" data-dl-mirror="gh-proxy.com" aria-pressed="true">gh-proxy.com</button>
+              <button type="button" class="dl-mirror-btn" data-dl-mirror="ghfast.top" aria-pressed="false">ghfast.top</button>
+              <button type="button" class="dl-mirror-btn" data-dl-mirror="ghproxy.net" aria-pressed="false">ghproxy.net</button>
+            </div>
+          </div>
         </div>
-        <div class="spec-cell">
-          <span class="status-dot">Ready</span>
-          <h3>Android &amp; TV</h3>
-          <p>Pure Kotlin player + headless <code>app-daemon</code>.</p>
+
+        <div class="dl-spotlight" data-dl-spotlight hidden>
+          <div class="dl-spotlight-left">
+            <div class="dl-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div>
+            <div>
+              <span class="dl-spotlight-badge">Detected for your device</span>
+              <h3 class="dl-spotlight-title" data-spot-title>Recommended Package</h3>
+              <p class="dl-spotlight-sub"><span data-spot-sub></span><span class="dl-size" data-dl-size></span></p>
+            </div>
+          </div>
+          <div class="dl-spotlight-actions">
+            <a class="btn btn-primary btn-sm" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest">CN Proxy Download</a>
+            <a class="btn btn-ghost btn-sm" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest">GitHub Direct</a>
+          </div>
         </div>
-        <div class="spec-cell">
-          <span class="status-dot">Ready</span>
-          <h3>Server &amp; Web PWA</h3>
-          <p>Single Go binary for NAS, OpenWrt, and R1.</p>
+
+        <div class="dl-filter-row">
+          <div class="dl-tabs" role="tablist" aria-label="Filter downloads by platform">
+            <button type="button" class="dl-tab" role="tab" data-dl-tab="all" aria-selected="true">All Platforms</button>
+            <button type="button" class="dl-tab" role="tab" data-dl-tab="apple" aria-selected="false">Apple</button>
+            <button type="button" class="dl-tab" role="tab" data-dl-tab="android" aria-selected="false">Android &amp; TV</button>
+            <button type="button" class="dl-tab" role="tab" data-dl-tab="linux" aria-selected="false">Linux</button>
+            <button type="button" class="dl-tab" role="tab" data-dl-tab="windows" aria-selected="false">Windows</button>
+            <button type="button" class="dl-tab" role="tab" data-dl-tab="server" aria-selected="false">Web / Server</button>
+          </div>
+          <span class="dl-hint">If a mirror is slow in mainland China, switch proxy nodes above</span>
         </div>
-        <div class="spec-cell">
-          <span class="status-dot status-dot--draft">Polishing</span>
-          <h3>Linux &amp; Windows</h3>
-          <p>Native GTK4 &amp; Win32 desktop sharing one core.</p>
+
+        <div class="dl-grid">
+          <article class="dl-card" data-dl-card="apple">
+            <div class="dl-card-head">
+              <div class="dl-card-title-wrap">
+                <div class="dl-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/></svg></div>
+                <div>
+                  <h3>Apple Ecosystem</h3>
+                  <p>macOS · iOS · iPhone Duo · iPadOS, native SwiftUI</p>
+                </div>
+              </div>
+              <span class="status-dot">Ready</span>
+            </div>
+            <div class="dl-items">
+              <div class="dl-item" data-dl-file="muziko-macos-arm64.zip">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">macOS Native App <span class="dl-tag dl-tag--rec">Apple Silicon</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-macos-arm64.zip</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-macos-arm64.zip">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-macos-arm64.zip">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-ios-unsigned.ipa" data-dl-ios>
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">iOS / iPadOS <span class="dl-tag">Unsigned IPA · Sideload</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-ios-unsigned.ipa</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-ios-unsigned.ipa">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-ios-unsigned.ipa">GitHub</a>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="dl-card" data-dl-card="android">
+            <div class="dl-card-head">
+              <div class="dl-card-title-wrap">
+                <div class="dl-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18a.48.48 0 0 0-.17-.65.48.48 0 0 0-.65.17l-1.87 3.23A11.43 11.43 0 0 0 12 8c-1.72 0-3.34.38-4.75 1.05L5.38 5.82a.48.48 0 0 0-.65-.17.48.48 0 0 0-.17.65L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg></div>
+                <div>
+                  <h3>Android &amp; TV</h3>
+                  <p>Pure Kotlin native player for phones, tablets, and Android TV remotes</p>
+                </div>
+              </div>
+              <span class="status-dot">Ready</span>
+            </div>
+            <div class="dl-items">
+              <div class="dl-item" data-dl-file="muziko-android-arm64-v8a.apk">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Android Phone / Tablet / TV <span class="dl-tag dl-tag--rec">ARM64 · Recommended</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-android-arm64-v8a.apk</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-android-arm64-v8a.apk">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-android-arm64-v8a.apk">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-android-armeabi-v7a.apk">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Android 32-bit Compat <span class="dl-tag">ARMv7 · Legacy TV / Box</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-android-armeabi-v7a.apk</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-android-armeabi-v7a.apk">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-android-armeabi-v7a.apk">GitHub</a>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="dl-card" data-dl-card="linux">
+            <div class="dl-card-head">
+              <div class="dl-card-title-wrap">
+                <div class="dl-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 21h8M12 18v3"/><path d="M7.5 10l2.5 2-2.5 2M12.5 14h4"/></svg></div>
+                <div>
+                  <h3>Linux Desktop</h3>
+                  <p>GTK4 + Vala + GStreamer, single-binary <code>.deb</code> / <code>AppImage</code></p>
+                </div>
+              </div>
+              <span class="status-dot">Ready</span>
+            </div>
+            <div class="dl-items">
+              <div class="dl-item" data-dl-file="muziko-linux-amd64.deb">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Debian / Ubuntu / Mint <span class="dl-tag dl-tag--rec">amd64 · .deb</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-linux-amd64.deb</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-linux-amd64.deb">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-linux-amd64.deb">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-linux-amd64.AppImage">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Universal Portable <span class="dl-tag">amd64 · AppImage</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-linux-amd64.AppImage</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-linux-amd64.AppImage">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-linux-amd64.AppImage">GitHub</a>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="dl-card" data-dl-card="windows">
+            <div class="dl-card-head">
+              <div class="dl-card-title-wrap">
+                <div class="dl-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.55L10.35 4.5v7.1H3V5.55zm8.45-1.2L21 3v8.6h-9.55V4.35zM3 12.65h7.35v7.1L3 18.7v-6.05zm8.45 0H21v8.6l-9.55-1.35v-7.25z"/></svg></div>
+                <div>
+                  <h3>Windows Desktop</h3>
+                  <p>Native Win32 + Direct2D + SMTC desktop sharing one core</p>
+                </div>
+              </div>
+              <span class="status-dot status-dot--draft" data-dl-win-status>Polishing</span>
+            </div>
+            <div class="dl-items" data-dl-win-items>
+              <div class="dl-empty">
+                Native Windows desktop is in final polish and arriving in the next release. Meanwhile, you can run the Windows Web / Server binary below in any browser, or track updates on <a href="https://github.com/Yonsm/Muziko/releases">GitHub Releases ↗</a>.
+              </div>
+            </div>
+          </article>
+
+          <article class="dl-card dl-card--wide" data-dl-card="server">
+            <div class="dl-card-head">
+              <div class="dl-card-title-wrap">
+                <div class="dl-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><circle cx="7" cy="7" r="1" fill="currentColor"/><circle cx="7" cy="17" r="1" fill="currentColor"/><path d="M11 7h6M11 17h6"/></svg></div>
+                <div>
+                  <h3>Web / Server</h3>
+                  <p>Completely optional — native apps don't need it. Single binary with built-in Web PWA for NAS, OpenWrt, spare Android nodes, R1, or MCP</p>
+                </div>
+              </div>
+              <span class="status-dot">Optional</span>
+            </div>
+            <div class="dl-items dl-items--two">
+              <div class="dl-item" data-dl-file="muziko-server-linux-amd64">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Linux x86_64 <span class="dl-tag dl-tag--rec">NAS / Synology / VPS</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-linux-amd64</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-amd64">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-amd64">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-linux-arm64">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Linux ARM64 <span class="dl-tag">Raspberry Pi / ARM Router / Docker</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-linux-arm64</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-arm64">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-arm64">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-linux-armv7">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Linux ARMv7 <span class="dl-tag">ARM Router / Legacy Pi</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-linux-armv7</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-armv7">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-armv7">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-linux-mipsle">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Linux MIPSLE <span class="dl-tag">OpenWrt / Routers</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-linux-mipsle</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-mipsle">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-mipsle">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-android-arm64-v8a.apk">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Android Headless Node <span class="dl-tag">ARM64 · Spare Phone / Box</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-android-arm64-v8a.apk</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-android-arm64-v8a.apk">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-android-arm64-v8a.apk">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-android-armeabi-v7a.apk">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Android Headless Node <span class="dl-tag">ARMv7 · Phicomm R1 / 32-bit</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-android-armeabi-v7a.apk</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-android-armeabi-v7a.apk">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-android-armeabi-v7a.apk">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-macos-arm64">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">macOS Binary <span class="dl-tag">Apple Silicon</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-macos-arm64</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-macos-arm64">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-macos-arm64">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-macos-amd64">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">macOS Binary <span class="dl-tag">Intel x86_64</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-macos-amd64</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-macos-amd64">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-macos-amd64">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-windows-amd64.exe">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Windows Binary <span class="dl-tag">x86_64 · Web PWA</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-windows-amd64.exe</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-windows-amd64.exe">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-windows-amd64.exe">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="SHA256SUMS.txt">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Checksums <span class="dl-tag">SHA-256 Verify</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>SHA256SUMS.txt</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/SHA256SUMS.txt">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/SHA256SUMS.txt">GitHub</a>
+                </div>
+              </div>
+            </div>
+          </article>
         </div>
       </div>
 
@@ -582,7 +844,7 @@
       <h2>Open-source. Ready to play.</h2>
       <p>MIT-licensed, native across platforms, and self-hostable.</p>
       <div class="closing-actions">
-        <a class="btn btn-primary" href="https://github.com/Yonsm/Muziko/releases/latest"><span class="play-tri" aria-hidden="true">▶</span> Download Muziko</a>
+        <a class="btn btn-primary" href="#start"><span class="play-tri" aria-hidden="true">▶</span> Download Muziko</a>
         <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko#readme">Read Docs ↗</a>
       </div>
       <p class="disclaimer">
@@ -625,7 +887,7 @@
     </div>
   </div>
   <div class="mini-dock-actions">
-    <a class="mini-dock-play" href="https://github.com/Yonsm/Muziko/releases/latest" aria-label="Press play to download Muziko">
+    <a class="mini-dock-play" href="#start" aria-label="Press play to download Muziko">
       <span class="mini-dock-play-icon" aria-hidden="true">▶</span>
       <span>Listen in App</span>
     </a>

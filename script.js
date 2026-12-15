@@ -578,4 +578,168 @@
     copyBtn?.addEventListener('click', () => copyText(copyBtn, snippets[activeKey]));
     renderCmd('app');
   }
+
+  /* ---------- 8. Download Hub (Mirror Switch, OS Detect & Lazy Release Hydration) ---------- */
+  const dlHub = $('[data-dl-hub]');
+  if (dlHub) {
+    const GH_BASE = 'https://github.com/Yonsm/Muziko/releases/latest/download/';
+    const MIRROR_KEY = 'muziko-dl-mirror';
+    const mirrorBtns = $$('[data-dl-mirror]', dlHub);
+    const mirrors = mirrorBtns.map(b => b.dataset.dlMirror).filter(Boolean);
+    let currentMirror = mirrors[0] || '';
+    try {
+      const saved = localStorage.getItem(MIRROR_KEY);
+      if (saved && mirrors.includes(saved)) currentMirror = saved;
+    } catch (_) {}
+
+    const directUrl = (file) => GH_BASE + encodeURIComponent(file);
+    const proxyUrl = (file, host = currentMirror) => (host ? `https://${host}/` : '') + directUrl(file);
+    const fmtBytes = (n) => {
+      if (!n || n <= 0) return '';
+      if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+      return n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' B';
+    };
+
+    const updateAllLinks = () => {
+      const tip = (en ? 'China proxy via ' : '国内加速节点：') + currentMirror;
+      $$('[data-dl-file]', dlHub).forEach(el => {
+        const file = el.dataset.dlFile;
+        if (!file) return;
+        const ghA = $('[data-dl-gh]', el);
+        const pxA = $('[data-dl-proxy]', el);
+        if (ghA) ghA.href = directUrl(file);
+        if (pxA) { pxA.href = proxyUrl(file); pxA.title = tip; }
+      });
+      mirrorBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.dlMirror === currentMirror)));
+    };
+
+    mirrorBtns.forEach(btn => btn.addEventListener('click', () => {
+      const m = btn.dataset.dlMirror;
+      if (!mirrors.includes(m)) return;
+      currentMirror = m;
+      try { localStorage.setItem(MIRROR_KEY, m); } catch (_) {}
+      updateAllLinks();
+    }));
+
+    const dlTabs = $$('[data-dl-tab]', dlHub);
+    const dlCards = $$('[data-dl-card]', dlHub);
+    const dlGrid = $('.dl-grid', dlHub);
+    dlTabs.forEach(t => t.addEventListener('click', () => {
+      const cat = t.dataset.dlTab;
+      dlTabs.forEach(x => x.setAttribute('aria-selected', String(x === t)));
+      dlCards.forEach(c => { c.hidden = cat !== 'all' && c.dataset.dlCard !== cat; });
+      dlGrid?.classList.toggle('dl-grid--single', cat !== 'all');
+    }));
+
+    const detectOS = () => {
+      const ua = navigator.userAgent || '';
+      const plat = (navigator.userAgentData?.platform || navigator.platform || '').toLowerCase();
+      if (/iphone|ipad|ipod/i.test(ua) || (plat === 'macintel' && navigator.maxTouchPoints > 1)) return 'ios';
+      if (/android/i.test(ua)) return 'android';
+      if (/mac/i.test(plat) || /mac os x/i.test(ua)) return 'macos';
+      if (/win/i.test(plat) || /windows/i.test(ua)) return 'windows';
+      if (/linux/i.test(plat) || /linux/i.test(ua)) return 'linux';
+      return '';
+    };
+
+    const spotEl = $('[data-dl-spotlight]', dlHub);
+    const osKey = detectOS();
+    const spotMap = {
+      macos:   { file: 'muziko-macos-arm64.zip',          title: en ? 'Muziko for macOS (Apple Silicon)' : '为你的 macOS 推荐安装包',         note: 'SwiftUI Native' },
+      ios:     { file: 'muziko-ios-unsigned.ipa',         title: en ? 'Muziko for iOS / iPadOS' : '为你的 iOS / iPadOS 推荐安装包',          note: en ? 'Sideload / TrollStore' : '支持自签 / TrollStore' },
+      android: { file: 'muziko-android-arm64-v8a.apk',    title: en ? 'Muziko for Android (ARM64)' : '为你的 Android 推荐安装包',            note: en ? 'Phone / Tablet / TV' : '手机 / 平板 / TV' },
+      linux:   { file: 'muziko-linux-amd64.deb',          title: en ? 'Muziko for Linux Desktop (.deb)' : '为你的 Linux 桌面推荐安装包',      note: 'GTK4 / Vala (amd64)' },
+      windows: { file: 'muziko-server-windows-amd64.exe', title: en ? 'Muziko Web / Server for Windows' : 'Windows Web / Server（浏览器即听）', note: en ? 'Native Win32 desktop coming soon' : '原生桌面端即将发布' }
+    };
+
+    const renderSpotlight = (key) => {
+      const cfg = spotMap[key];
+      if (!spotEl || !cfg) return;
+      spotEl.dataset.dlFile = cfg.file;
+      const t = $('[data-spot-title]', spotEl);
+      const s = $('[data-spot-sub]', spotEl);
+      if (t) t.textContent = cfg.title;
+      if (s) s.textContent = `${cfg.file} · ${cfg.note}`;
+      spotEl.hidden = false;
+      updateAllLinks();
+    };
+    if (osKey) renderSpotlight(osKey);
+    else updateAllLinks();
+
+    const buildItemHtml = (file, name, tag, rec) =>
+      `<div class="dl-item" data-dl-file="${file}"><div class="dl-item-meta"><div class="dl-item-name">${name} <span class="dl-tag${rec ? ' dl-tag--rec' : ''}">${tag}</span></div><div class="dl-item-file"><span data-dl-filename>${file}</span><span class="dl-size" data-dl-size></span></div></div><div class="dl-item-actions"><a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="#">${en ? 'CN Proxy' : '国内代理'}</a><a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="#">GitHub</a></div></div>`;
+
+    const applyReleaseAssets = (version, assets) => {
+      if (version) {
+        const verEl = $('[data-dl-version]', dlHub);
+        if (verEl) verEl.textContent = version.startsWith('v') ? version : `v${version}`;
+      }
+      if (!Array.isArray(assets) || !assets.length) return;
+      const byName = new Map(assets.filter(a => a?.name).map(a => [a.name, a]));
+
+      const iosRow = $('[data-dl-ios]', dlHub);
+      const bestIos = ['muziko-ios-distribution.ipa', 'muziko-ios-device.ipa', 'muziko-ios-unsigned.ipa'].find(n => byName.has(n));
+      if (iosRow && bestIos && iosRow.dataset.dlFile !== bestIos) {
+        iosRow.dataset.dlFile = bestIos;
+        const nameEl = $('[data-dl-filename]', iosRow);
+        if (nameEl) nameEl.textContent = bestIos;
+        spotMap.ios.file = bestIos;
+        if (osKey === 'ios') renderSpotlight('ios');
+      }
+
+      const winExe = byName.get('muziko-windows-amd64.exe');
+      const winZip = byName.get('muziko-windows-amd64.zip');
+      if (winExe || winZip) {
+        const winStatus = $('[data-dl-win-status]', dlHub);
+        const winItems = $('[data-dl-win-items]', dlHub);
+        if (winStatus) {
+          winStatus.classList.remove('status-dot--draft');
+          winStatus.textContent = en ? 'Ready' : '已验收';
+        }
+        if (winItems) {
+          winItems.innerHTML = [
+            winExe && buildItemHtml('muziko-windows-amd64.exe', en ? 'Windows Standalone' : 'Windows 单文件版', en ? 'Recommended' : '推荐', true),
+            winZip && buildItemHtml('muziko-windows-amd64.zip', en ? 'Windows Portable Archive' : 'Windows 便携压缩包', 'x64 .zip', false)
+          ].filter(Boolean).join('');
+        }
+        if (winExe && osKey === 'windows') {
+          spotMap.windows = { file: 'muziko-windows-amd64.exe', title: en ? 'Muziko for Windows (x64)' : '为你的 Windows 推荐安装包', note: 'Win32 + Direct2D' };
+          renderSpotlight('windows');
+        }
+      }
+
+      $$('[data-dl-file]', dlHub).forEach(el => {
+        const sizeEl = $('[data-dl-size]', el);
+        const asset = byName.get(el.dataset.dlFile);
+        if (sizeEl && asset?.size) sizeEl.textContent = ` · ${fmtBytes(asset.size)}`;
+      });
+      updateAllLinks();
+    };
+
+    const hydrateRelease = async () => {
+      if (location.protocol === 'file:') return;
+      const tryList = [currentMirror, ...mirrors.filter(m => m !== currentMirror)];
+      for (const host of tryList) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 4000);
+        try {
+          const r = await fetch(proxyUrl('latest.json', host), { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+          if (r.ok) {
+            const data = await r.json();
+            if (data?.assets) { applyReleaseAssets(data.version || '', data.assets); return; }
+          }
+        } catch (_) {} finally { clearTimeout(timer); }
+      }
+    };
+
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        if (entries.some(e => e.isIntersecting)) { io.disconnect(); hydrateRelease(); }
+      }, { rootMargin: '300px' });
+      io.observe(dlHub);
+    } else {
+      hydrateRelease();
+    }
+  }
+
 })();

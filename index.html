@@ -55,7 +55,7 @@
         <button type="button" class="t-dot t-dot--forest" data-site-theme="forest" aria-label="森夜" title="森夜 Forest" aria-pressed="false"></button>
       </div>
       <a class="lang-link" href="en/" lang="en">EN</a>
-      <a class="btn btn-primary btn-sm" href="https://github.com/Yonsm/Muziko/releases/latest">下载</a>
+      <a class="btn btn-primary btn-sm" href="#start">下载</a>
       <button type="button" class="nav-toggle" data-nav-toggle aria-label="展开导航" aria-expanded="false">☰</button>
     </div>
   </div>
@@ -73,7 +73,7 @@
         <h1>世界大同，<em>音律相融</em></h1>
         <p class="hero-lead">聚合主流音源与本地无损曲库，全平台原生听歌。</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://github.com/Yonsm/Muziko/releases/latest"><span class="play-tri" aria-hidden="true">▶</span> 立即开听 · 下载</a>
+          <a class="btn btn-primary" href="#start"><span class="play-tri" aria-hidden="true">▶</span> 立即开听 · 下载</a>
           <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko">GitHub 开源 ↗</a>
         </div>
         <p class="hero-platforms">macOS · iOS / iPhone Duo / iPadOS · Android / TV · Linux · Web PWA · NAS / OpenWrt / 斐讯 R1 / MCP</p>
@@ -485,7 +485,7 @@
     </div>
   </section>
 
-  <section class="section" id="tanshu" style="padding-top:16px">
+  <section class="section" id="tanshu" style="padding-top:16px;padding-bottom:24px">
     <div class="wrap">
       <div class="hw-module">
         <div class="tanshu-grid">
@@ -529,36 +529,298 @@
     </div>
   </section>
 
-  <section class="section" id="start" style="padding-bottom:32px">
+  <section class="section" id="start" style="padding-top:64px;padding-bottom:32px">
     <div class="wrap">
       <div class="section-head">
         <div>
           <div class="kicker">Every Screen</div>
-          <h2>全端下载，也可随时自托管</h2>
+          <h2>全端下载，装上即听</h2>
         </div>
-        <p class="section-intro">原生客户端装上就能听；家里有 NAS 或路由器，一条命令连回家。</p>
+        <p class="section-intro">原生客户端均独立运行、无需配置任何服务；提供 GitHub 直连与国内代理双通道，也支持按需运行 Web / Server 版。</p>
       </div>
 
-      <div class="spec-strip">
-        <div class="spec-cell">
-          <span class="status-dot">已验收</span>
-          <h3>Apple 全家桶</h3>
-          <p>macOS · iOS · iPhone Duo · iPadOS · <s>tvOS</s>，SwiftUI 原生。</p>
+      <div class="dl-hub" data-dl-hub>
+        <div class="dl-toolbar">
+          <div class="dl-meta-group">
+            <span class="dl-version" data-dl-version>最新版</span>
+            <a class="dl-ext-link" href="https://github.com/Yonsm/Muziko/releases/latest">GitHub Releases ↗</a>
+            <a class="dl-ext-link" href="https://github.com/Yonsm/Muziko/blob/main/CHANGELOG.md">更新日志 ↗</a>
+          </div>
+          <div class="dl-mirror-bar" role="group" aria-label="国内代理下载线路切换">
+            <span class="dl-mirror-label">国内代理线路</span>
+            <div class="dl-mirror-pills">
+              <button type="button" class="dl-mirror-btn" data-dl-mirror="gh-proxy.com" aria-pressed="true">gh-proxy.com</button>
+              <button type="button" class="dl-mirror-btn" data-dl-mirror="ghfast.top" aria-pressed="false">ghfast.top</button>
+              <button type="button" class="dl-mirror-btn" data-dl-mirror="ghproxy.net" aria-pressed="false">ghproxy.net</button>
+            </div>
+          </div>
         </div>
-        <div class="spec-cell">
-          <span class="status-dot">已验收</span>
-          <h3>Android &amp; TV</h3>
-          <p>纯 Kotlin 播放器 + 旧机 <code>app-daemon</code>。</p>
+
+        <div class="dl-spotlight" data-dl-spotlight hidden>
+          <div class="dl-spotlight-left">
+            <div class="dl-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div>
+            <div>
+              <span class="dl-spotlight-badge">已自动识别当前设备</span>
+              <h3 class="dl-spotlight-title" data-spot-title>推荐安装包</h3>
+              <p class="dl-spotlight-sub"><span data-spot-sub></span><span class="dl-size" data-dl-size></span></p>
+            </div>
+          </div>
+          <div class="dl-spotlight-actions">
+            <a class="btn btn-primary btn-sm" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest">国内代理下载</a>
+            <a class="btn btn-ghost btn-sm" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest">GitHub 直连</a>
+          </div>
         </div>
-        <div class="spec-cell">
-          <span class="status-dot">已验收</span>
-          <h3>服务端 &amp; Web PWA</h3>
-          <p>Go 单二进制，适配 NAS、OpenWrt 与斐讯 R1。</p>
+
+        <div class="dl-filter-row">
+          <div class="dl-tabs" role="tablist" aria-label="按平台筛选安装包">
+            <button type="button" class="dl-tab" role="tab" data-dl-tab="all" aria-selected="true">全部平台</button>
+            <button type="button" class="dl-tab" role="tab" data-dl-tab="apple" aria-selected="false">Apple</button>
+            <button type="button" class="dl-tab" role="tab" data-dl-tab="android" aria-selected="false">Android &amp; TV</button>
+            <button type="button" class="dl-tab" role="tab" data-dl-tab="linux" aria-selected="false">Linux</button>
+            <button type="button" class="dl-tab" role="tab" data-dl-tab="windows" aria-selected="false">Windows</button>
+            <button type="button" class="dl-tab" role="tab" data-dl-tab="server" aria-selected="false">Web / Server</button>
+          </div>
+          <span class="dl-hint">国内用户优先点「国内代理」，如遇节点限速可在上方一键切换线路</span>
         </div>
-        <div class="spec-cell">
-          <span class="status-dot status-dot--draft">打磨中</span>
-          <h3>Linux &amp; Windows</h3>
-          <p>GTK4 与 Win32 原生桌面，共享核心。</p>
+
+        <div class="dl-grid">
+          <article class="dl-card" data-dl-card="apple">
+            <div class="dl-card-head">
+              <div class="dl-card-title-wrap">
+                <div class="dl-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/></svg></div>
+                <div>
+                  <h3>Apple 全家桶</h3>
+                  <p>macOS · iOS · iPhone Duo · iPadOS，SwiftUI 原生</p>
+                </div>
+              </div>
+              <span class="status-dot">已验收</span>
+            </div>
+            <div class="dl-items">
+              <div class="dl-item" data-dl-file="muziko-macos-arm64.zip">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">macOS 原生应用 <span class="dl-tag dl-tag--rec">Apple Silicon</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-macos-arm64.zip</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-macos-arm64.zip">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-macos-arm64.zip">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-ios-unsigned.ipa" data-dl-ios>
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">iOS / iPadOS <span class="dl-tag">未签名 IPA · 支持自签</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-ios-unsigned.ipa</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-ios-unsigned.ipa">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-ios-unsigned.ipa">GitHub</a>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="dl-card" data-dl-card="android">
+            <div class="dl-card-head">
+              <div class="dl-card-title-wrap">
+                <div class="dl-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18a.48.48 0 0 0-.17-.65.48.48 0 0 0-.65.17l-1.87 3.23A11.43 11.43 0 0 0 12 8c-1.72 0-3.34.38-4.75 1.05L5.38 5.82a.48.48 0 0 0-.65-.17.48.48 0 0 0-.17.65L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg></div>
+                <div>
+                  <h3>Android &amp; TV</h3>
+                  <p>纯 Kotlin 原生播放器，手机、平板与 TV 遥控焦点全面适配</p>
+                </div>
+              </div>
+              <span class="status-dot">已验收</span>
+            </div>
+            <div class="dl-items">
+              <div class="dl-item" data-dl-file="muziko-android-arm64-v8a.apk">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">手机 / 平板 / TV 播放器 <span class="dl-tag dl-tag--rec">ARM64 · 推荐</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-android-arm64-v8a.apk</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-android-arm64-v8a.apk">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-android-arm64-v8a.apk">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-android-armeabi-v7a.apk">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">32 位兼容版 <span class="dl-tag">ARMv7 · 老旧电视/盒子</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-android-armeabi-v7a.apk</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-android-armeabi-v7a.apk">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-android-armeabi-v7a.apk">GitHub</a>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="dl-card" data-dl-card="linux">
+            <div class="dl-card-head">
+              <div class="dl-card-title-wrap">
+                <div class="dl-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 21h8M12 18v3"/><path d="M7.5 10l2.5 2-2.5 2M12.5 14h4"/></svg></div>
+                <div>
+                  <h3>Linux 桌面</h3>
+                  <p>GTK4 + Vala + GStreamer，单二进制 <code>.deb</code> / <code>AppImage</code></p>
+                </div>
+              </div>
+              <span class="status-dot">已验收</span>
+            </div>
+            <div class="dl-items">
+              <div class="dl-item" data-dl-file="muziko-linux-amd64.deb">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Debian / Ubuntu / Mint <span class="dl-tag dl-tag--rec">amd64 · .deb</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-linux-amd64.deb</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-linux-amd64.deb">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-linux-amd64.deb">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-linux-amd64.AppImage">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">通用 Linux 便携版 <span class="dl-tag">amd64 · AppImage</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-linux-amd64.AppImage</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-linux-amd64.AppImage">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-linux-amd64.AppImage">GitHub</a>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="dl-card" data-dl-card="windows">
+            <div class="dl-card-head">
+              <div class="dl-card-title-wrap">
+                <div class="dl-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.55L10.35 4.5v7.1H3V5.55zm8.45-1.2L21 3v8.6h-9.55V4.35zM3 12.65h7.35v7.1L3 18.7v-6.05zm8.45 0H21v8.6l-9.55-1.35v-7.25z"/></svg></div>
+                <div>
+                  <h3>Windows 桌面</h3>
+                  <p>Win32 + Direct2D + SMTC 原生桌面，共享核心</p>
+                </div>
+              </div>
+              <span class="status-dot status-dot--draft" data-dl-win-status>打磨中</span>
+            </div>
+            <div class="dl-items" data-dl-win-items>
+              <div class="dl-empty">
+                Windows 原生桌面端正在收尾打磨，即将随下个版本发布。目前可先运行下方 Web / Server 版的 Windows 单二进制在浏览器中听歌，或关注 <a href="https://github.com/Yonsm/Muziko/releases">GitHub Releases ↗</a>。
+              </div>
+            </div>
+          </article>
+
+          <article class="dl-card dl-card--wide" data-dl-card="server">
+            <div class="dl-card-head">
+              <div class="dl-card-title-wrap">
+                <div class="dl-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><circle cx="7" cy="7" r="1" fill="currentColor"/><circle cx="7" cy="17" r="1" fill="currentColor"/><path d="M11 7h6M11 17h6"/></svg></div>
+                <div>
+                  <h3>Web / Server</h3>
+                  <p>按需可选，原生端不依赖。单文件内置 Web PWA，可部署到 NAS、OpenWrt、闲置安卓或启用 MCP / 斐讯 R1</p>
+                </div>
+              </div>
+              <span class="status-dot">可选自托管</span>
+            </div>
+            <div class="dl-items dl-items--two">
+              <div class="dl-item" data-dl-file="muziko-server-linux-amd64">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Linux x86_64 <span class="dl-tag dl-tag--rec">NAS / 群晖 / 飞牛 / VPS</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-linux-amd64</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-amd64">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-amd64">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-linux-arm64">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Linux ARM64 <span class="dl-tag">树莓派 / ARM NAS / 路由器</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-linux-arm64</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-arm64">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-arm64">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-linux-armv7">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Linux ARMv7 <span class="dl-tag">ARM 路由器 / 老树莓派</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-linux-armv7</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-armv7">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-armv7">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-linux-mipsle">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Linux MIPSLE <span class="dl-tag">OpenWrt / 路由器</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-linux-mipsle</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-mipsle">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-linux-mipsle">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-android-arm64-v8a.apk">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Android 托管版 <span class="dl-tag">ARM64 · 闲置手机 / 盒子</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-android-arm64-v8a.apk</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-android-arm64-v8a.apk">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-android-arm64-v8a.apk">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-android-armeabi-v7a.apk">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Android 托管版 <span class="dl-tag">ARMv7 · 斐讯 R1 / 32 位</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-android-armeabi-v7a.apk</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-android-armeabi-v7a.apk">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-android-armeabi-v7a.apk">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-macos-arm64">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">macOS 单二进制 <span class="dl-tag">Apple Silicon</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-macos-arm64</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-macos-arm64">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-macos-arm64">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-macos-amd64">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">macOS 单二进制 <span class="dl-tag">Intel x86_64</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-macos-amd64</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-macos-amd64">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-macos-amd64">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-server-windows-amd64.exe">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Windows 单二进制 <span class="dl-tag">x86_64 · 浏览器 Web 版</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-server-windows-amd64.exe</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-windows-amd64.exe">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-server-windows-amd64.exe">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="SHA256SUMS.txt">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">完整性校验文件 <span class="dl-tag">SHA-256</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>SHA256SUMS.txt</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/SHA256SUMS.txt">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/SHA256SUMS.txt">GitHub</a>
+                </div>
+              </div>
+            </div>
+          </article>
         </div>
       </div>
 
@@ -582,7 +844,7 @@
       <h2>开源免费，装上就听</h2>
       <p>MIT 开源协议，原生客户端开箱即用，也支持全平台自托管。</p>
       <div class="closing-actions">
-        <a class="btn btn-primary" href="https://github.com/Yonsm/Muziko/releases/latest"><span class="play-tri" aria-hidden="true">▶</span> 立即下载 Muziko</a>
+        <a class="btn btn-primary" href="#start"><span class="play-tri" aria-hidden="true">▶</span> 立即下载 Muziko</a>
         <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko#readme">阅读文档 ↗</a>
       </div>
       <p class="disclaimer">
@@ -625,7 +887,7 @@
     </div>
   </div>
   <div class="mini-dock-actions">
-    <a class="mini-dock-play" href="https://github.com/Yonsm/Muziko/releases/latest" aria-label="立即播放并下载 Muziko">
+    <a class="mini-dock-play" href="#start" aria-label="立即播放并下载 Muziko">
       <span class="mini-dock-play-icon" aria-hidden="true">▶</span>
       <span>下载即听</span>
     </a>
