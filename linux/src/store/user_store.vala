@@ -39,6 +39,8 @@ namespace Muziko {
         public string mine_tab { get; set; default = "fav"; }
         public string sort { get; set; default = ""; }
         public bool force_proxy { get; set; default = false; }
+        public string ignored_update_version { get; set; default = ""; }
+        public bool auto_check_update { get; set; default = true; }
 
         ~UserStore () {
             flush_save ();
@@ -72,6 +74,9 @@ namespace Muziko {
             kv.set_string_member ("radio_country", radio_country.up ());
             if (force_proxy) kv.set_string_member ("proxy", "1");
             else kv.set_null_member ("proxy");
+            kv.set_boolean_member ("autoCheckUpdate", auto_check_update);
+            var iv = ignored_update_version.strip ();
+            if (iv.length > 0) kv.set_string_member ("ignoredUpdateVersion", iv); else kv.set_null_member ("ignoredUpdateVersion");
             try { EmbeddedService.shared ().invoke ("store_set", kv); } catch (ServiceError e) {}
         }
 
@@ -367,6 +372,8 @@ namespace Muziko {
             if (podcast_country == "") podcast_country = "cn";
             radio_country = json_str (root, "radio_country", "").up ();
             force_proxy = json_str (root, "proxy", "") == "1";
+            ignored_update_version = UpdateInfo.norm_ver (json_str (root, "ignoredUpdateVersion"));
+            auto_check_update = json_bool (root, "autoCheckUpdate", true);
             if (root.has_member ("queue") && root.get_member ("queue").get_node_type () == Json.NodeType.OBJECT) {
                 var q = root.get_object_member ("queue");
                 queue = read_track_array (q, "queue", MAX_QUEUE);
