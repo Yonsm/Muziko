@@ -113,6 +113,16 @@ void UserStore::record_search(const std::string& q) {
   if (ok) search_history = parse_strings(res.get("list"), kMaxSearchHistory);
 }
 
+void UserStore::remove_search_history_item(const std::string& q) {
+  auto it = std::remove(search_history.begin(), search_history.end(), q);
+  if (it == search_history.end()) return;
+  search_history.erase(it, search_history.end());
+  json::Array arr;
+  for (const auto& s : search_history) arr.push_back(s);
+  bool ok = false;
+  invoke_store("store_set", {{"search_hist", arr.empty() ? json::Value(nullptr) : json::Value(std::move(arr))}}, ok);
+}
+
 void UserStore::clear_search_history() {
   bool ok = false;
   invoke_store("store_mutate", {{"action", "clear_search"}, {"key", "search_hist"}}, ok);
@@ -126,6 +136,16 @@ void UserStore::record_podcast_search(const std::string& q) {
   if (ok) podcast_history = parse_strings(res.get("list"), kMaxSearchHistory);
 }
 
+void UserStore::remove_podcast_history_item(const std::string& q) {
+  auto it = std::remove(podcast_history.begin(), podcast_history.end(), q);
+  if (it == podcast_history.end()) return;
+  podcast_history.erase(it, podcast_history.end());
+  json::Array arr;
+  for (const auto& s : podcast_history) arr.push_back(s);
+  bool ok = false;
+  invoke_store("store_set", {{"podcast_hist", arr.empty() ? json::Value(nullptr) : json::Value(std::move(arr))}}, ok);
+}
+
 void UserStore::clear_podcast_history() {
   bool ok = false;
   invoke_store("store_mutate", {{"action", "clear_search"}, {"key", "podcast_hist"}}, ok);
@@ -137,6 +157,16 @@ void UserStore::record_radio_search(const std::string& q) {
   bool ok = false;
   json::Value res = invoke_store("store_mutate", args, ok);
   if (ok) radio_history = parse_strings(res.get("list"), kMaxSearchHistory);
+}
+
+void UserStore::remove_radio_history_item(const std::string& q) {
+  auto it = std::remove(radio_history.begin(), radio_history.end(), q);
+  if (it == radio_history.end()) return;
+  radio_history.erase(it, radio_history.end());
+  json::Array arr;
+  for (const auto& s : radio_history) arr.push_back(s);
+  bool ok = false;
+  invoke_store("store_set", {{"radio_hist", arr.empty() ? json::Value(nullptr) : json::Value(std::move(arr))}}, ok);
 }
 
 void UserStore::clear_radio_history() {
@@ -225,6 +255,59 @@ void UserStore::remove_from_playlist(const std::string& id, const std::string& t
   bool ok = false;
   json::Value res = invoke_store("store_mutate", {{"action", "remove_from_playlist"}, {"id", id}, {"key", track_key}}, ok);
   if (ok) apply_from_root(res);
+}
+
+bool UserStore::remove_track_references(const std::string& key) {
+  if (key.empty()) return false;
+  bool changed = false;
+
+  if (std::any_of(favorites.begin(), favorites.end(),
+                  [&](const TrackItem& t) { return t.canonical_key() == key; })) {
+    remove_from_playlist("fav", key);
+    changed = true;
+  }
+
+  std::vector<std::string> matched_pl_ids;
+  for (const auto& pl : playlists) {
+    if (std::any_of(pl.items.begin(), pl.items.end(),
+                    [&](const TrackItem& t) { return t.canonical_key() == key; })) {
+      matched_pl_ids.push_back(pl.id);
+    }
+  }
+  for (const auto& pl_id : matched_pl_ids) {
+    remove_from_playlist(pl_id, key);
+    changed = true;
+  }
+
+  json::Object kv;
+  size_t hist_before = history.size();
+  history.erase(std::remove_if(history.begin(), history.end(),
+                               [&](const TrackItem& t) { return t.canonical_key() == key; }),
+                history.end());
+  if (history.size() != hist_before) {
+    kv["history"] = tracks_to_json(history, kMaxHistory);
+    changed = true;
+  }
+
+  if (progress.erase(key) > 0) {
+    json::Object pm;
+    for (const auto& [k, e] : progress) {
+      json::Object po;
+      po["position"] = e.position;
+      po["duration"] = e.duration;
+      if (e.played) po["played"] = true;
+      po["updatedAt"] = e.updated_at;
+      pm[k] = std::move(po);
+    }
+    kv["progress"] = std::move(pm);
+    changed = true;
+  }
+
+  if (!kv.empty()) {
+    bool ok = false;
+    invoke_store("store_set", kv, ok);
+  }
+  return changed;
 }
 
 void UserStore::add_podcast_sub(const PodcastFeed& feed) {

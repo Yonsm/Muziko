@@ -109,7 +109,7 @@ bool D2DContext::create_device_resources() {
                                     IID_PPV_ARGS(dcomp_device_.GetAddressOf())))) {
     return false;
   }
-  if (FAILED(dcomp_device_->CreateTargetForHwnd(hwnd_, TRUE, dcomp_target_.GetAddressOf()))) {
+  if (FAILED(dcomp_device_->CreateTargetForHwnd(hwnd_, FALSE, dcomp_target_.GetAddressOf()))) {
     return false;
   }
   if (FAILED(dcomp_device_->CreateVisual(dcomp_visual_.GetAddressOf()))) return false;

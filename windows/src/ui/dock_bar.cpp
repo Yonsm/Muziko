@@ -161,6 +161,20 @@ DockHitResult DockBar::hit_test(float x, float y) const {
   return {};
 }
 
+double DockBar::seek_ratio_for_x(float x) const {
+  const DockLayout L = compute_dock_layout(bounds_, tab_order_.size());
+  float w = L.prog_right - L.prog_left;
+  if (w <= 1.0f) return 0.0;
+  return std::clamp<double>(static_cast<double>(x - L.prog_left) / static_cast<double>(w), 0.0, 1.0);
+}
+
+double DockBar::volume_ratio_for_x(float x) const {
+  const DockLayout L = compute_dock_layout(bounds_, tab_order_.size());
+  float w = L.vol_rc.right - L.vol_rc.left;
+  if (w <= 1.0f) return 0.0;
+  return std::clamp<double>(static_cast<double>(x - L.vol_rc.left) / static_cast<double>(w), 0.0, 1.0);
+}
+
 bool DockBar::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite) const {
   if (!dc || !dwrite) return false;
   if (cached_dc_ != dc || !brush_) {

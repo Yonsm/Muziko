@@ -41,7 +41,26 @@ void VirtualList::set_bottom_inset(float inset) {
   clamp_scroll();
 }
 
+void VirtualList::set_queue_mode(bool queue_mode) {
+  if (queue_mode_ == queue_mode) return;
+  queue_mode_ = queue_mode;
+  if (!queue_mode_) {
+    drag_from_idx_ = -1;
+    drag_target_idx_ = -1;
+  }
+  clamp_scroll();
+}
+
+int VirtualList::insertion_index_at_y(float dip_y) const {
+  int n = static_cast<int>(items_.size());
+  if (n <= 0) return 0;
+  float rel = dip_y - bounds_.top + scroll_y_;
+  int idx = static_cast<int>(std::floor(rel / kRowHeight + 0.5f));
+  return std::clamp(idx, 0, n);
+}
+
 int VirtualList::col_count() const {
+  if (queue_mode_) return 1;
   float w = bounds_.right - bounds_.left;
   return w >= 1180.0f ? 3 : (w >= 700.0f ? 2 : 1);
 }
@@ -82,6 +101,9 @@ void VirtualList::on_wheel(float delta_y) {
   // delta_y > 0 表示向上滚，内容向下移（scroll_y 减小）
   velocity_y_ -= delta_y * 0.42f;
   velocity_y_ = std::clamp(velocity_y_, -65.0f, 65.0f);
+  if (delta_y < 0.0f) {
+    maybe_trigger_near_bottom();
+  }
 }
 
 bool VirtualList::step_inertia() {
@@ -92,12 +114,26 @@ bool VirtualList::step_inertia() {
   float prev = scroll_y_;
   scroll_y_ += velocity_y_;
   clamp_scroll();
+  if (scroll_y_ > prev) {
+    maybe_trigger_near_bottom();
+  }
   if (scroll_y_ == prev) {
+    if (velocity_y_ > 0.0f) maybe_trigger_near_bottom();
     velocity_y_ = 0.0f;
     return false;
   }
   velocity_y_ *= 0.88f;
   return true;
+}
+
+void VirtualList::set_scroll_y(float y) {
+  float prev = scroll_y_;
+  scroll_y_ = y;
+  velocity_y_ = 0.0f;
+  clamp_scroll();
+  if (scroll_y_ > prev) {
+    maybe_trigger_near_bottom();
+  }
 }
 
 void VirtualList::scroll_to_index(int idx) {
@@ -110,10 +146,36 @@ void VirtualList::scroll_to_index(int idx) {
   clamp_scroll();
 }
 
+void VirtualList::scroll_to_index_centered(int idx) {
+  if (idx < 0 || idx >= static_cast<int>(items_.size())) return;
+  float y = static_cast<float>(idx / col_count()) * kRowHeight;
+  float view_h = std::max(kRowHeight, (bounds_.bottom - bounds_.top) - bottom_inset_);
+  scroll_y_ = y - (view_h - kRowHeight) * 0.5f;
+  velocity_y_ = 0.0f;
+  clamp_scroll();
+}
+
 bool VirtualList::is_near_bottom(float threshold_px) const {
   float mscroll = max_scroll();
   if (mscroll <= 0.0f) return false;
   return (mscroll - scroll_y_) <= threshold_px;
+}
+
+void VirtualList::maybe_trigger_near_bottom() {
+  if (!on_near_bottom_ || !has_more_ || footer_loading_ || items_.empty() || near_bottom_in_flight_) {
+    return;
+  }
+  if (!is_near_bottom(kRowHeight * 3.0f)) {
+    return;
+  }
+  uint64_t now = GetTickCount64();
+  if (now - last_near_bottom_ms_ < 350ULL) {
+    return;
+  }
+  near_bottom_in_flight_ = true;
+  last_near_bottom_ms_ = now;
+  on_near_bottom_();
+  near_bottom_in_flight_ = false;
 }
 
 bool VirtualList::on_mouse_move(float x, float y) {
@@ -163,7 +225,9 @@ ListHitResult VirtualList::hit_test(float x, float y) const {
   float cell_r = 0.0f, cell_l = 0.0f;
   int idx = hit_cell(x, y, cell_r, &cell_l);
   if (idx < 0) return {};
-  if (x >= cell_l + 6.0f && x <= cell_l + 52.0f) return {ListHitAction::PlayCover, idx};
+  if (queue_mode_ && x >= cell_l + 2.0f && x <= cell_l + 28.0f) return {ListHitAction::DragHandle, idx};
+  float cov_l = queue_mode_ ? (cell_l + 28.0f) : (cell_l + 6.0f);
+  if (x >= cov_l && x <= cov_l + 46.0f) return {ListHitAction::PlayCover, idx};
   if (x >= cell_r - 38.0f && x <= cell_r - 2.0f) return {ListHitAction::RowAction, idx};
   return {ListHitAction::PlayRow, idx};
 }
@@ -189,7 +253,8 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                          const std::string& active_key,
                          const std::vector<VIPStatus>* vips,
                          bool is_queue_mode,
-                         bool show_badge) {
+                         bool show_badge,
+                         const std::map<std::string, ProgressEntry>* progress) {
   if (!dc || !dwrite) return;
   float view_w = bounds_.right - bounds_.left;
   float view_h = bounds_.bottom - bounds_.top;
@@ -259,8 +324,14 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     D2D1_RECT_F row_rc = D2D1::RectF(cell_l, y0 + 2.0f, cell_r, y0 + kRowHeight - 2.0f);
     bool is_active = !active_key.empty() && t.canonical_key() == active_key;
     bool is_hover = (i == hover_idx_);
+    bool is_dragged = is_queue_mode && (i == drag_from_idx_);
 
-    if (is_active) {
+    if (is_dragged) {
+      brush->SetColor(theme.accent_soft);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(row_rc, 8.0f, 8.0f), brush);
+      brush->SetColor(theme.accent);
+      dc->DrawRoundedRectangle(D2D1::RoundedRect(row_rc, 8.0f, 8.0f), brush, 1.4f);
+    } else if (is_active) {
       brush->SetColor(theme.accent_soft);
       dc->FillRoundedRectangle(D2D1::RoundedRect(row_rc, 8.0f, 8.0f), brush);
     } else if (is_hover) {
@@ -268,10 +339,19 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       dc->FillRoundedRectangle(D2D1::RoundedRect(row_rc, 8.0f, 8.0f), brush);
     }
 
+    if (is_queue_mode) {
+      D2D1_RECT_F grip_rc = D2D1::RectF(row_rc.left + 4.0f, y0 + 11.0f, row_rc.left + 26.0f, y0 + 47.0f);
+      D2D1_COLOR_F gc = is_dragged ? theme.accent : theme.text_secondary;
+      if (!is_dragged) gc.a *= is_hover ? 0.85f : 0.36f;
+      brush->SetColor(gc);
+      icons_.draw(dc, brush, grip_rc, IconKind::Menu, 13.0f, 1.55f);
+    }
+
     // 封面占位或位图（合集行顶部叠层卡边：不透明预混色 + 行底色镂空缝隙，零重叠色阶）
     bool is_coll = (t.kind == "podcast_feed" || t.kind == "playlist");
-    D2D1_RECT_F cover_rc = D2D1::RectF(row_rc.left + 10.0f, y0 + 9.0f,
-                                       row_rc.left + 50.0f, y0 + 49.0f);
+    float cov_off = is_queue_mode ? 30.0f : 10.0f;
+    D2D1_RECT_F cover_rc = D2D1::RectF(row_rc.left + cov_off, y0 + 9.0f,
+                                       row_rc.left + cov_off + 40.0f, y0 + 49.0f);
     if (is_coll) {
       auto blend = [](D2D1_COLOR_F b, D2D1_COLOR_F f, float a) {
         return D2D1::ColorF(b.r * (1.0f - a) + f.r * a, b.g * (1.0f - a) + f.g * a,
@@ -378,9 +458,56 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                  is_active ? title_active_fmt : title_fmt,
                  D2D1::RectF(text_left, y0 + 9.0f, text_right, y0 + 30.0f), brush);
 
-    brush->SetColor(theme.text_secondary);
-    dc->DrawText(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()), sub_fmt,
-                 D2D1::RectF(text_left, y0 + 31.0f, text_right, y0 + 50.0f), brush);
+    std::wstring status_badge;
+    bool status_is_accent = false;
+    if (!is_coll && progress) {
+      auto pit = progress->find(t.canonical_key());
+      if (pit != progress->end()) {
+        if (pit->second.played && t.kind == "podcast") {
+          status_badge = tr(L" · 已听", L" · Played");
+        } else if (!pit->second.played && pit->second.position > 5.0) {
+          int total_s = static_cast<int>(pit->second.position);
+          int h = total_s / 3600;
+          int m = (total_s % 3600) / 60;
+          int s = total_s % 60;
+          wchar_t buf[32]{};
+          if (h > 0) swprintf_s(buf, L"%d:%02d:%02d", h, m, s);
+          else swprintf_s(buf, L"%d:%02d", m, s);
+          status_badge = std::wstring(tr(L" · 续播 ", L" · Resume ")) + buf;
+          status_is_accent = true;
+        }
+      }
+    }
+
+    if (!status_badge.empty() && text_right > text_left + 20.0f) {
+      float badge_w = 0.0f;
+      Microsoft::WRL::ComPtr<IDWriteTextLayout> blay;
+      if (SUCCEEDED(dwrite->CreateTextLayout(status_badge.c_str(), static_cast<UINT32>(status_badge.size()),
+                                             sub_fmt, 200.0f, 19.0f, blay.GetAddressOf())) && blay) {
+        DWRITE_TEXT_METRICS bm{};
+        if (SUCCEEDED(blay->GetMetrics(&bm))) badge_w = std::ceil(bm.widthIncludingTrailingWhitespace) + 2.0f;
+      }
+      float sub_max_w = std::max(0.0f, (text_right - text_left) - badge_w);
+      float used_sub_w = 0.0f;
+      if (sub_max_w > 4.0f && !tc.sub.empty()) {
+        Microsoft::WRL::ComPtr<IDWriteTextLayout> slay;
+        if (SUCCEEDED(dwrite->CreateTextLayout(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()),
+                                               sub_fmt, sub_max_w, 19.0f, slay.GetAddressOf())) && slay) {
+          DWRITE_TEXT_METRICS sm{};
+          if (SUCCEEDED(slay->GetMetrics(&sm))) used_sub_w = std::min(sub_max_w, std::ceil(sm.widthIncludingTrailingWhitespace));
+        }
+        brush->SetColor(theme.text_secondary);
+        dc->DrawText(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()), sub_fmt,
+                     D2D1::RectF(text_left, y0 + 31.0f, text_left + sub_max_w, y0 + 50.0f), brush);
+      }
+      brush->SetColor(status_is_accent ? theme.accent : theme.text_secondary);
+      dc->DrawText(status_badge.c_str(), static_cast<UINT32>(status_badge.size()), sub_fmt,
+                   D2D1::RectF(text_left + used_sub_w, y0 + 31.0f, text_right, y0 + 50.0f), brush);
+    } else {
+      brush->SetColor(theme.text_secondary);
+      dc->DrawText(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()), sub_fmt,
+                   D2D1::RectF(text_left, y0 + 31.0f, text_right, y0 + 50.0f), brush);
+    }
 
     D2D1_RECT_F q_rc = D2D1::RectF(cell_r - 38.0f, y0 + 11.0f,
                                    cell_r - 2.0f, y0 + 47.0f);
@@ -395,6 +522,15 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     if (is_queue_mode) icons_.draw(dc, brush, q_rc, IconKind::Close, 16.0f, 1.85f);
     else {
       for (float dx : {-5.0f, 0.0f, 5.0f}) dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(mx + dx, my), 1.5f, 1.5f), brush);
+    }
+  }
+
+  if (is_queue_mode && drag_from_idx_ >= 0 && drag_target_idx_ >= 0) {
+    float line_y = bounds_.top + static_cast<float>(drag_target_idx_) * kRowHeight - scroll_y_;
+    if (line_y >= bounds_.top - 2.0f && line_y <= bounds_.bottom + 2.0f) {
+      brush->SetColor(theme.accent);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(inner_l + 8.0f, line_y - 1.25f, inner_r - 8.0f, line_y + 1.25f), 1.25f, 1.25f), brush);
+      dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(inner_l + 8.0f, line_y), 3.8f, 3.8f), brush);
     }
   }
 

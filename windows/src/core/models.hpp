@@ -142,6 +142,43 @@ inline std::string strip_sensitive_query(const std::string& raw) {
   return out;
 }
 
+inline std::string encode_media_path(const std::string& path) {
+  std::string out;
+  out.reserve(path.size() + 8);
+  for (unsigned char c : path) {
+    switch (c) {
+      case '%': out += "%25"; break;
+      case '?': out += "%3F"; break;
+      case '#': out += "%23"; break;
+      case ' ': out += "%20"; break;
+      default: out.push_back(static_cast<char>(c)); break;
+    }
+  }
+  return out;
+}
+
+inline std::string file_path_to_uri(std::string utf8) {
+  for (char& c : utf8) {
+    if (c == '\\') c = '/';
+  }
+  std::string out = "file:///";
+  if (!utf8.empty() && utf8[0] == '/') utf8.erase(0, 1);
+  static constexpr char kHex[] = "0123456789ABCDEF";
+  for (unsigned char c : utf8) {
+    bool safe = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                (c >= '0' && c <= '9') || c == '/' || c == ':' ||
+                c == '-' || c == '_' || c == '.' || c == '~';
+    if (safe) {
+      out.push_back(static_cast<char>(c));
+    } else {
+      out.push_back('%');
+      out.push_back(kHex[(c >> 4) & 0xF]);
+      out.push_back(kHex[c & 0xF]);
+    }
+  }
+  return out;
+}
+
 struct TrackItem {
   std::string key;
   std::string kind = "online";  // library | online | podcast | radio
@@ -309,7 +346,7 @@ struct TrackItem {
       if (file.rfind("/lib/", 0) == 0) file.erase(0, 5);
       if (!file.empty()) {
         out.rid = file;
-        out.url = "/lib/" + file;
+        out.url = "/lib/" + encode_media_path(file);
         if (out.dir.empty()) {
           auto slash = file.rfind('/');
           if (slash != std::string::npos) out.dir = file.substr(0, slash);

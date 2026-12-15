@@ -30,7 +30,7 @@ class UserStore {
   int speed_idx = 0;             // 0..3，对应 PlaybackController::kSpeedSteps 下标
   AudioQuality quality = AudioQuality::High;
   std::string online_source;
-  std::string mine_tab = "fav";  // fav | podcasts | radios | hist
+  std::string mine_tab = "fav";  // fav | localpls | cloud:<src> | podcast | radio | hist
   std::string podcast_source;
   std::string radio_source;
   std::string podcast_country = "cn";
@@ -60,10 +60,13 @@ class UserStore {
   bool save_queue() const;
 
   void record_search(const std::string& q);
+  void remove_search_history_item(const std::string& q);
   void clear_search_history();
   void record_podcast_search(const std::string& q);
+  void remove_podcast_history_item(const std::string& q);
   void clear_podcast_history();
   void record_radio_search(const std::string& q);
+  void remove_radio_history_item(const std::string& q);
   void clear_radio_history();
 
   bool is_favorite(const std::string& key) const;
@@ -78,6 +81,7 @@ class UserStore {
   void add_to_playlist(const std::string& id, const TrackItem& track);
   void add_tracks_to_playlist(const std::string& id, const std::vector<TrackItem>& tracks);
   void remove_from_playlist(const std::string& id, const std::string& track_key);
+  bool remove_track_references(const std::string& key);
 
   void add_podcast_sub(const PodcastFeed& feed);
   bool is_podcast_subscribed(const std::string& url) const;

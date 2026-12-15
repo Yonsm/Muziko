@@ -543,6 +543,18 @@ bool MuzikoClient::resolve_radio_input(const std::string& input, int limit,
 bool MuzikoClient::resolve_playback_uri(const TrackItem& track, AudioQuality quality,
                                         std::string& uri_out, std::string& err,
                                         bool fresh, bool proxy, const TrackItem* next) {
+  if (track.direct_url.rfind("file://", 0) == 0) {
+    uri_out = track.direct_url;
+    return true;
+  }
+  if (track.url.rfind("file://", 0) == 0) {
+    uri_out = track.url;
+    return true;
+  }
+  if (track.key.rfind("localfile:", 0) == 0 && !track.direct_url.empty()) {
+    uri_out = track.direct_url;
+    return true;
+  }
   json::Object args;
   args["kind"] = track.kind;
   args["source"] = track.source;
@@ -559,6 +571,7 @@ bool MuzikoClient::resolve_playback_uri(const TrackItem& track, AudioQuality qua
     json::Object n;
     n["kind"] = next->kind; n["source"] = next->source; n["rid"] = next->rid;
     n["quality"] = quality_to_raw(quality); n["title"] = next->title; n["artist"] = next->artist;
+    n["url"] = next->url; n["directUrl"] = next->direct_url;
     args["next"] = std::move(n);
   }
   if (track.kind == "library") args["file"] = track.rid;

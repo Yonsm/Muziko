@@ -60,6 +60,8 @@ class DockBar {
   const std::vector<MainTab>& tab_order() const { return tab_order_; }
 
   DockHitResult hit_test(float x, float y) const;
+  double seek_ratio_for_x(float x) const;
+  double volume_ratio_for_x(float x) const;
   void reset_device_resources() { brush_.Reset(); cached_dc_ = nullptr; icons_.reset(); }
   const IconRenderer& icons() const { return icons_; }
 

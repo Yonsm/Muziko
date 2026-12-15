@@ -10,11 +10,13 @@
 #include <dwrite_1.h>
 #include <wrl/client.h>
 
+#include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace muziko {
 
-enum class ListHitAction { None, PlayRow, PlayCover, RowAction, EmptyAction, FooterAction };
+enum class ListHitAction { None, PlayRow, PlayCover, RowAction, EmptyAction, FooterAction, DragHandle };
 
 struct ListHitResult {
   ListHitAction action = ListHitAction::None;
@@ -39,14 +41,23 @@ class VirtualList {
   void set_bounds(D2D1_RECT_F bounds);
   D2D1_RECT_F bounds() const { return bounds_; }
   void set_bottom_inset(float inset);
+  void set_queue_mode(bool queue_mode);
+  void set_drag_state(int from_idx, int target_idx) {
+    drag_from_idx_ = from_idx;
+    drag_target_idx_ = target_idx;
+  }
+  int insertion_index_at_y(float dip_y) const;
 
   void on_wheel(float delta_y);
   bool step_inertia();  // 返回 true 表示仍在惯性滑动中
   void scroll_to_index(int idx);
+  void scroll_to_index_centered(int idx);
   float scroll_y() const { return scroll_y_; }
   void scroll_to_top() { scroll_y_ = 0.0f; velocity_y_ = 0.0f; }
-  void set_scroll_y(float y) { scroll_y_ = y; velocity_y_ = 0.0f; clamp_scroll(); }
-  bool is_near_bottom(float threshold_px = 240.0f) const;
+  void set_scroll_y(float y);
+  bool is_near_bottom(float threshold_px = kRowHeight * 3.0f) const;
+  void set_on_near_bottom(std::function<void()> cb) { on_near_bottom_ = std::move(cb); }
+  void set_has_more(bool has_more) { has_more_ = has_more; }
 
   bool on_mouse_move(float x, float y);
   bool on_mouse_leave();
@@ -73,7 +84,8 @@ class VirtualList {
               const std::string& active_key,
               const std::vector<VIPStatus>* vips = nullptr,
               bool is_queue_mode = false,
-              bool show_badge = false);
+              bool show_badge = false,
+              const std::map<std::string, ProgressEntry>* progress = nullptr);
 
  private:
   struct CachedRowText {
@@ -89,6 +101,7 @@ class VirtualList {
   int hit_cell(float x, float y, float& cell_r, float* cell_l_out = nullptr) const;
   float max_scroll() const;
   void clamp_scroll();
+  void maybe_trigger_near_bottom();
   bool ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite);
 
   std::vector<TrackItem> items_;
@@ -100,6 +113,9 @@ class VirtualList {
   float velocity_y_ = 0.0f;
   int hover_idx_ = -1;
   bool hover_action_ = false;
+  bool queue_mode_ = false;
+  int drag_from_idx_ = -1;
+  int drag_target_idx_ = -1;
   std::string error_msg_;
   std::string loading_feed_url_;
   std::wstring empty_msg_ = tr(L"暂无曲目", L"No tracks");
@@ -107,6 +123,10 @@ class VirtualList {
   D2D1_RECT_F empty_action_rc_{};
   std::wstring footer_label_;
   bool footer_loading_ = false;
+  bool has_more_ = false;
+  bool near_bottom_in_flight_ = false;
+  uint64_t last_near_bottom_ms_ = 0;
+  std::function<void()> on_near_bottom_;
   mutable D2D1_RECT_F footer_rc_{};
 
   ID2D1DeviceContext* cached_dc_ = nullptr;

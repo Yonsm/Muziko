@@ -33,6 +33,12 @@ enum class IconKind : size_t {
   Globe,
   Search,
   Menu,
+  Back,
+  Download,
+  Trash,
+  Info,
+  Speed,
+  PlaylistAdd,
   Count
 };
 
@@ -329,6 +335,52 @@ inline IconGlyph create_glyph(ID2D1Factory* f, IconKind k) {
         add_line(s, 4.0f, 6.5f, 20.0f, 6.5f);
         add_line(s, 4.0f, 12.0f, 20.0f, 12.0f);
         add_line(s, 4.0f, 17.5f, 20.0f, 17.5f);
+      });
+      break;
+    case IconKind::Back:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_poly(s, {{15.0f, 5.5f}, {8.5f, 12.0f}, {15.0f, 18.5f}});
+      });
+      break;
+    case IconKind::Download:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_line(s, 12.0f, 4.0f, 12.0f, 14.5f);
+        add_poly(s, {{8.0f, 11.0f}, {12.0f, 15.0f}, {16.0f, 11.0f}});
+        add_poly(s, {{5.0f, 16.5f}, {5.0f, 19.2f}, {19.0f, 19.2f}, {19.0f, 16.5f}});
+      });
+      break;
+    case IconKind::Trash:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_line(s, 4.5f, 6.5f, 19.5f, 6.5f);
+        add_poly(s, {{9.2f, 6.5f}, {9.2f, 4.2f}, {14.8f, 4.2f}, {14.8f, 6.5f}});
+        add_poly(s, {{6.5f, 6.5f}, {7.5f, 19.5f}, {16.5f, 19.5f}, {17.5f, 6.5f}});
+        add_line(s, 10.2f, 10.2f, 10.5f, 16.2f);
+        add_line(s, 13.8f, 10.2f, 13.5f, 16.2f);
+      });
+      break;
+    case IconKind::Info:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_circle(s, 12.0f, 12.0f, 9.0f);
+        add_line(s, 12.0f, 8.0f, 12.0f, 8.25f);
+        add_line(s, 12.0f, 11.2f, 12.0f, 16.5f);
+      });
+      break;
+    case IconKind::Speed:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        s->BeginFigure({4.6f, 17.0f}, D2D1_FIGURE_BEGIN_HOLLOW);
+        s->AddArc({{19.4f, 17.0f}, {8.6f, 8.6f}, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_LARGE});
+        s->EndFigure(D2D1_FIGURE_END_OPEN);
+        add_line(s, 12.0f, 14.5f, 16.4f, 9.6f);
+      });
+      g.fill = build_geo(f, [](ID2D1GeometrySink* s) { add_circle(s, 12.0f, 14.5f, 1.5f, true); });
+      break;
+    case IconKind::PlaylistAdd:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_line(s, 3.5f, 6.5f, 16.5f, 6.5f);
+        add_line(s, 3.5f, 12.0f, 14.0f, 12.0f);
+        add_line(s, 3.5f, 17.5f, 10.5f, 17.5f);
+        add_line(s, 17.0f, 13.0f, 17.0f, 20.0f);
+        add_line(s, 13.5f, 16.5f, 20.5f, 16.5f);
       });
       break;
     default: break;

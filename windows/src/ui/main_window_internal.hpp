@@ -3,6 +3,8 @@
 #include "ui/main_window.hpp"
 #include "core/muziko_bridge.hpp"
 
+#include <commctrl.h>
+
 #include <algorithm>
 #include <cstring>
 #include <functional>
@@ -15,6 +17,17 @@ namespace muziko {
 inline constexpr UINT_PTR kTimerPlayback = 1;
 inline constexpr UINT_PTR kTimerInertia = 2;
 inline constexpr UINT_PTR kTimerRescan = 3;
+inline constexpr UINT_PTR kTimerSearchDebounce = 4;
+
+inline constexpr WORD kCtrlSearchEdit = 4100;
+
+inline constexpr float kTopBarH = 54.0f;
+inline constexpr float kSearchBarTop = 54.0f;
+inline constexpr float kSearchBarH = 38.0f;
+inline constexpr float kSearchSectionH = 46.0f;
+inline constexpr float kChipBarTop = 100.0f;
+inline constexpr float kChipBarBot = 128.0f;
+inline constexpr float kChipSectionH = 36.0f;
 
 inline constexpr WORD kCmdTrayShow = 5001;
 inline constexpr WORD kCmdTrayPlayPause = 5002;
@@ -155,6 +168,32 @@ inline std::string radio_country_label(const std::string& code,
   if (_stricmp(mapped.c_str(), code.c_str()) != 0) return mapped;
   for (const auto& c : countries) if (c.id == code) return c.name;
   return code;
+}
+
+inline D2D1_RECT_F inline_search_rect(float dip_w) {
+  return D2D1::RectF(18.0f, kSearchBarTop, (std::max)(18.0f + 120.0f, dip_w - 18.0f), kSearchBarTop + kSearchBarH);
+}
+
+inline D2D1_RECT_F inline_search_clear_rect(float dip_w) {
+  D2D1_RECT_F s = inline_search_rect(dip_w);
+  return D2D1::RectF(s.right - 34.0f, s.top + 6.0f, s.right - 8.0f, s.bottom - 6.0f);
+}
+
+inline COLORREF d2d_to_colorref(const D2D1_COLOR_F& c) {
+  auto ch = [](float v) -> BYTE {
+    return static_cast<BYTE>(std::clamp(static_cast<int>(v * 255.0f + 0.5f), 0, 255));
+  };
+  return RGB(ch(c.r), ch(c.g), ch(c.b));
+}
+
+inline const wchar_t* search_placeholder_for_tab(MainTab tab) {
+  switch (tab) {
+    case MainTab::Library: return tr(L"歌曲、歌手或天书", L"Song, artist, or Tianshu");
+    case MainTab::Podcast: return tr(L"播客或链接", L"Podcast or link");
+    case MainTab::Radio: return tr(L"电台或链接", L"Radio or link");
+    case MainTab::Mine: return tr(L"名称、歌手或天书", L"Name, artist, or Tianshu");
+    default: return tr(L"歌曲、歌手或链接", L"Song, artist, or link");
+  }
 }
 
 inline float chip_width(const std::wstring& label) {
