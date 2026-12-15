@@ -69,8 +69,13 @@ add_executable(muziko-desktop WIN32
   resources/muziko.rc
 )
 
+if(NOT MUZIKO_LIB_DIR)
+  set(MUZIKO_LIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/lib")
+endif()
+
 target_include_directories(muziko-desktop PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src
+  ${MUZIKO_LIB_DIR}
   ${CMAKE_CURRENT_SOURCE_DIR}/lib
 )
 
@@ -144,7 +149,7 @@ else()
   )
 endif()
 
-set(MUZIKO_STATIC_LIB "${CMAKE_CURRENT_SOURCE_DIR}/lib/libmuziko.a")
+set(MUZIKO_STATIC_LIB "${MUZIKO_LIB_DIR}/libmuziko.a")
 if(NOT EXISTS "${MUZIKO_STATIC_LIB}")
   message(FATAL_ERROR "未找到 Go 核心静态库 ${MUZIKO_STATIC_LIB}，请先运行 bash windows/build.sh 编译 libmuziko.a")
 endif()

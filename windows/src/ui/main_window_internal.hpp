@@ -183,13 +183,36 @@ inline std::wstring region_flag_badge(const std::string& code) {
   return out;
 }
 
-inline D2D1_RECT_F inline_search_rect(float dip_w) {
-  return D2D1::RectF(18.0f, kSearchBarTop, (std::max)(18.0f + 120.0f, dip_w - 18.0f), kSearchBarTop + kSearchBarH);
+inline D2D1_RECT_F inline_search_rect(float dip_w, float left_x = 18.0f) {
+  return D2D1::RectF(left_x, kSearchBarTop, (std::max)(left_x + 120.0f, dip_w - 18.0f), kSearchBarTop + kSearchBarH);
 }
 
-inline D2D1_RECT_F inline_search_clear_rect(float dip_w) {
-  D2D1_RECT_F s = inline_search_rect(dip_w);
-  return D2D1::RectF(s.right - 34.0f, s.top + 6.0f, s.right - 8.0f, s.bottom - 6.0f);
+inline D2D1_RECT_F inline_search_clear_rect(float dip_w, float left_x = 18.0f) {
+  D2D1_RECT_F s = inline_search_rect(dip_w, left_x);
+  return D2D1::RectF(s.right - 66.0f, s.top + 7.0f, s.right - 42.0f, s.bottom - 7.0f);
+}
+
+inline D2D1_RECT_F inline_search_submit_rect(float dip_w, float left_x = 18.0f) {
+  D2D1_RECT_F s = inline_search_rect(dip_w, left_x);
+  return D2D1::RectF(s.right - 36.0f, s.top + 5.0f, s.right - 8.0f, s.bottom - 5.0f);
+}
+
+inline bool should_collapse_plain_sources(float win_w, const std::vector<std::wstring>& plain_labels,
+                                          const std::vector<std::wstring>& region_labels) {
+  if (plain_labels.size() <= 1) return false;
+  auto est_w = [](const std::wstring& s) {
+    float w = 0.0f;
+    for (wchar_t ch : s) w += (ch < 128) ? 8.5f : 15.0f;
+    return w;
+  };
+  float plain_w = 0.0f;
+  for (const auto& l : plain_labels) plain_w += est_w(l) + 24.0f;
+  float region_w = 0.0f;
+  for (const auto& l : region_labels) region_w += est_w(l) + 38.0f;
+  float gaps = static_cast<float>((std::max)(0, static_cast<int>(plain_labels.size() + region_labels.size()) - 1)) * 3.0f;
+  float expanded_w = plain_w + region_w + gaps + 12.0f;
+  float avail = win_w - 36.0f - 180.0f;
+  return expanded_w > avail;
 }
 
 inline COLORREF d2d_to_colorref(const D2D1_COLOR_F& c) {
@@ -210,7 +233,9 @@ inline const wchar_t* search_placeholder_for_tab(MainTab tab) {
 }
 
 inline float chip_width(const std::wstring& label) {
-  return (std::min)(150.0f, static_cast<float>(label.size()) * 13.0f + 24.0f);
+  float w = 0.0f;
+  for (wchar_t ch : label) w += (ch < 128) ? 7.8f : 13.0f;
+  return std::clamp(w + 24.0f, 44.0f, 150.0f);
 }
 
 template <typename Chip>

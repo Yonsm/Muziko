@@ -824,7 +824,12 @@ bool MuzikoClient::check_update(bool force, UpdateInfo& out, std::string& err) {
 #ifndef APP_VERSION
 #define APP_VERSION "dev"
 #endif
-  json::Object args{{"platform", "windows"}, {"arch", "amd64"}, {"packageType", "exe"},
+#if defined(_M_ARM64) || defined(__aarch64__)
+  constexpr const char* kWinArch = "arm64";
+#else
+  constexpr const char* kWinArch = "amd64";
+#endif
+  json::Object args{{"platform", "windows"}, {"arch", kWinArch}, {"packageType", "exe"},
                     {"clientVersion", APP_VERSION}, {"force", force}};
   json::Value res;
   if (!invoke("check_update", std::move(args), res, err)) return false;

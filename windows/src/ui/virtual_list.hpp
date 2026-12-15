@@ -26,7 +26,9 @@ struct ListHitResult {
 /// 自研 Direct2D 虚拟化列表：只渲染可视区域行，支持阻尼惯性滚动。
 class VirtualList {
  public:
-  static constexpr float kRowHeight = 58.0f;
+  static constexpr float kRowHeight = 70.0f;
+  static constexpr float kQueueRowHeight = 62.0f;
+  float row_height() const { return queue_mode_ ? kQueueRowHeight : kRowHeight; }
 
   void set_items(std::vector<TrackItem> items, bool reset_scroll = true);
   void append_items(std::vector<TrackItem> more_items);
@@ -80,7 +82,7 @@ class VirtualList {
     footer_loading_ = loading;
     clamp_scroll();
   }
-  void reset_device_resources() { brush_.Reset(); cached_dc_ = nullptr; icons_.reset(); }
+  void reset_device_resources() { brush_.Reset(); cached_dc_ = nullptr; icons_.reset(); cached_footer_label_.clear(); }
 
   void render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
               ImageCache& img_cache, const ThemePalette& theme,
@@ -88,7 +90,8 @@ class VirtualList {
               const std::vector<VIPStatus>* vips = nullptr,
               bool is_queue_mode = false,
               bool show_badge = false,
-              const std::map<std::string, ProgressEntry>* progress = nullptr);
+              const std::map<std::string, ProgressEntry>* progress = nullptr,
+              bool is_playing = false);
 
  private:
   struct CachedRowText {
@@ -127,6 +130,8 @@ class VirtualList {
   std::wstring empty_action_label_;
   D2D1_RECT_F empty_action_rc_{};
   std::wstring footer_label_;
+  mutable std::wstring cached_footer_label_;
+  mutable float cached_footer_w_ = 128.0f;
   bool footer_loading_ = false;
   bool has_more_ = false;
   bool near_bottom_in_flight_ = false;

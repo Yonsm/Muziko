@@ -45,11 +45,12 @@ struct DockHitResult {
 /// 宽屏单条合一 Dock（Tab 导航 + 播放控制 + 进度条 + 快捷开关）。
 class DockBar {
  public:
-  static constexpr float kHeight = 68.0f;
-  static constexpr float kNarrowHeight = 106.0f;
+  static constexpr float kHeight = 84.0f;
+  static constexpr float kNarrowHeight = 152.0f;
+  static constexpr float kNarrowBreakW = 728.0f;
 
   static float height_for_width(float width) {
-    return width < 720.0f ? kNarrowHeight : kHeight;
+    return width < kNarrowBreakW ? kNarrowHeight : kHeight;
   }
 
   void set_bounds(D2D1_RECT_F bounds) { bounds_ = bounds; }
@@ -68,7 +69,8 @@ class DockBar {
   void render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
               ImageCache& img_cache, const ThemePalette& theme,
               MainTab active_tab, const PlaybackController& player,
-              const UserStore& personal) const;
+              const UserStore& personal,
+              DockHitAction hover_action = DockHitAction::None) const;
 
  private:
   bool ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite) const;
@@ -81,6 +83,8 @@ class DockBar {
   mutable Microsoft::WRL::ComPtr<IDWriteTextFormat> fmt_;
   mutable Microsoft::WRL::ComPtr<IDWriteTextFormat> tab_fmt_;
   mutable Microsoft::WRL::ComPtr<IDWriteTextFormat> left_fmt_;
+  mutable Microsoft::WRL::ComPtr<IDWriteTextFormat> sub_fmt_;
+  mutable Microsoft::WRL::ComPtr<IDWriteTextFormat> time_fmt_;
   mutable IconRenderer icons_;
 };
 
