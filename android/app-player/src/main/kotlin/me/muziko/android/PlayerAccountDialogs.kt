@@ -82,39 +82,13 @@ private fun PlayerActivity.showRemoteServerDialog() {
 internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
     val th = currentTheme
     var dialogRef: MuzikoCardDialog? = aboutDialog?.takeIf { it.isShowing }
+    val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = sheetCardBg(th); setPadding(dp(18), dp(16), dp(18), dp(16)) }
+    card.addView(dialogHeader(tr("偏好设置", "Settings"), th, bottomPadDp = 10) { dialogRef?.dismiss() })
 
-    val card = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = sheetCardBg(th)
-        setPadding(dp(18), dp(16), dp(18), dp(16))
-    }
-
-    card.addView(dialogHeader(
-        tr("偏好设置", "Settings"),
-        th,
-        bottomPadDp = 10
-    ) { dialogRef?.dismiss() })
-
-    val btnMinW = dp(74)
-    val btnH = dp(34)
-    val btnPadH = dp(12)
-    val btnIconSize = dp(14)
-    val btnDotSize = dp(6)
-    val btnIconGap = dp(5)
-    fun settingPill(
-        label: String,
-        destructive: Boolean = false,
-        active: Boolean = false,
-        accent: Boolean = false,
-        dot: Boolean = false,
-        icon: MuzikoIcons.Kind? = null,
-        enabled: Boolean = true,
-        loading: Boolean = false,
-        onClick: () -> Unit
-    ): FrameLayout = FrameLayout(this).apply {
+    val btnMinW = dp(74); val btnH = dp(34); val btnPadH = dp(12); val btnIconSize = dp(14); val btnDotSize = dp(6); val btnIconGap = dp(5)
+    fun settingPill(label: String, destructive: Boolean = false, active: Boolean = false, accent: Boolean = false, dot: Boolean = false, icon: MuzikoIcons.Kind? = null, enabled: Boolean = true, loading: Boolean = false, onClick: () -> Unit) = FrameLayout(this).apply {
         val clickable = enabled && !loading
-        minimumWidth = btnMinW; minimumHeight = btnH; isFocusable = clickable; isEnabled = clickable
-        alpha = if (enabled || loading) 1f else 0.38f
+        minimumWidth = btnMinW; minimumHeight = btnH; isFocusable = clickable; isEnabled = clickable; alpha = if (enabled || loading) 1f else 0.38f
         val fg = when { accent -> th.accentFg; destructive -> th.danger; active -> th.accent; dot -> th.text2; else -> th.text }
         background = when {
             accent -> focusableBg(th.accent, dp(999), th.text, lightRipple = true)
@@ -123,195 +97,115 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
         }
         setPadding(btnPadH, 0, btnPadH, 0)
         addView(TextView(this@showAboutDialog).apply {
-            text = label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; maxLines = 1
-            setTextColor(fg)
-            if (dot) {
-                compoundDrawablePadding = btnIconGap
-                setCompoundDrawables(roundRect(if (active) th.accent else alphaColor(th.text3, 0.55f), btnDotSize / 2).apply { setBounds(0, 0, btnDotSize, btnDotSize) }, null, null, null)
-            } else if (icon != null) {
-                compoundDrawablePadding = btnIconGap
-                setCompoundDrawables(MuzikoIcons.drawable(icon, fg, btnIconSize).apply { setBounds(0, 0, btnIconSize, btnIconSize) }, null, null, null)
+            text = label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; maxLines = 1; setTextColor(fg)
+            val d = when {
+                dot -> roundRect(if (active) th.accent else alphaColor(th.text3, 0.55f), btnDotSize / 2).apply { setBounds(0, 0, btnDotSize, btnDotSize) }
+                icon != null -> MuzikoIcons.drawable(icon, fg, btnIconSize).apply { setBounds(0, 0, btnIconSize, btnIconSize) }
+                else -> null
             }
+            if (d != null) { compoundDrawablePadding = btnIconGap; setCompoundDrawables(d, null, null, null) }
             visibility = if (loading) View.INVISIBLE else View.VISIBLE
         }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        if (loading) {
-            addView(ProgressBar(this@showAboutDialog, null, android.R.attr.progressBarStyleSmall).apply {
-                isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(th.text2)
-            }, FrameLayout.LayoutParams(btnIconSize, btnIconSize, Gravity.CENTER))
-        }
+        if (loading) addView(ProgressBar(this@showAboutDialog, null, android.R.attr.progressBarStyleSmall).apply { isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(th.text2) }, FrameLayout.LayoutParams(btnIconSize, btnIconSize, Gravity.CENTER))
         if (clickable) setOnClickListener { onClick() }
     }
     fun settingBtnRow(vararg views: View) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         views.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, btnH).apply { if (i > 0) leftMargin = dp(6) }) }
     }
+    fun sectionTitle(label: String) = TextView(this).apply { text = label; textSize = 12.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; setTextColor(th.text3); setPadding(0, 0, 0, dp(6)) }
+    fun groupCard() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = cardBorderBg(th.bg, th.line, dp(16)); setPadding(dp(14), dp(3), dp(14), dp(3)) }
 
     // Section 1: 应用设置（顺序与命名统一对标 Web / Apple）
-    card.addView(TextView(this).apply {
-        text = tr("应用设置", "Settings")
-        textSize = 12.5f
-        typeface = MUZIKO_MEDIUM_TYPEFACE
-        setTextColor(th.text3)
-        setPadding(0, 0, 0, dp(6))
-    })
-    val settingsCard = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = cardBorderBg(th.bg, th.line, dp(16))
-        setPadding(dp(14), dp(3), dp(14), dp(3))
-    }
+    card.addView(sectionTitle(tr("应用设置", "Settings")))
+    val settingsCard = groupCard()
     settingsCard.addView(aboutCustomRow(tr("界面主题", "Theme"), th, first = true) {
-        val curFam = currentThemePref.family
-        val curMode = currentThemePref.mode
-        val isNeutral = curFam == "paper"
+        val curFam = currentThemePref.family; val curMode = currentThemePref.mode; val isNeutral = curFam == "paper"
         fun pick(next: MuzikoThemePref) {
-            currentThemePref = next
-            MuzikoTheme.savePref(this@showAboutDialog, next)
-            currentTheme = MuzikoTheme.resolve(this@showAboutDialog, next)
-            applyTheme()
-            toast(tr("已切换主题：${next.label}", "Theme: ${next.label}"))
-            showAboutDialog(animate = false)
+            currentThemePref = next; MuzikoTheme.savePref(this@showAboutDialog, next); currentTheme = MuzikoTheme.resolve(this@showAboutDialog, next)
+            applyTheme(); toast(tr("已切换主题：${next.label}", "Theme: ${next.label}")); showAboutDialog(animate = false)
         }
         fun makeDot(top: Int, bot: Int, selected: Boolean, desc: String, enabled: Boolean = true, onClick: () -> Unit) = FrameLayout(this@showAboutDialog).apply {
-            contentDescription = desc
-            isFocusable = enabled
-            isEnabled = enabled
-            alpha = if (enabled) 1f else 0.3f
+            contentDescription = desc; isFocusable = enabled; isEnabled = enabled; alpha = if (enabled) 1f else 0.3f
             background = focusableBg(Color.TRANSPARENT, dp(14), th.accent)
-            addView(View(this@showAboutDialog).apply {
-                background = MuzikoTheme.dotDrawable(top, bot, selected, th.accent, th.lineStrong, dp(1).toFloat())
-            }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+            addView(View(this@showAboutDialog).apply { background = MuzikoTheme.dotDrawable(top, bot, selected, th.accent, th.lineStrong, dp(1).toFloat()) }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
             if (enabled) setOnClickListener { onClick() }
         }
         LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(34)
-            background = cardBorderBg(th.card, th.line, dp(999))
-            setPadding(dp(10), 0, dp(10), 0)
-            val famDots = listOf(
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(34)
+            background = cardBorderBg(th.card, th.line, dp(999)); setPadding(dp(10), 0, dp(10), 0)
+            for ((fam, cols, name) in listOf(
                 Triple("red", Color.parseColor("#FA233B") to Color.parseColor("#FA233B"), tr("绯红", "Crimson")),
                 Triple("green", Color.parseColor("#18B86A") to Color.parseColor("#18B86A"), tr("翠微", "Mint")),
                 Triple("paper", Color.parseColor("#F1EBE0") to Color.parseColor("#9A4A1A"), tr("素笺", "Paper"))
-            )
-            for ((fam, cols, name) in famDots) {
-                addView(makeDot(cols.first, cols.second, curFam == fam, tr("配色：$name", "Palette: $name")) {
-                    pick(MuzikoThemePref.compose(fam, if (isNeutral) "auto" else curMode))
-                }, LinearLayout.LayoutParams(dp(28), dp(28)))
-            }
+            )) addView(makeDot(cols.first, cols.second, curFam == fam, tr("配色：$name", "Palette: $name")) { pick(MuzikoThemePref.compose(fam, if (isNeutral) "auto" else curMode)) }, LinearLayout.LayoutParams(dp(28), dp(28)))
             addView(View(this@showAboutDialog).apply { setBackgroundColor(th.lineStrong) }, LinearLayout.LayoutParams(dp(1), dp(14)).apply { leftMargin = dp(5); rightMargin = dp(5) })
-            val modeDots = listOf(
+            for ((m, cols, name) in listOf(
                 Triple("light", Color.WHITE to Color.WHITE, tr("浅色", "Light")),
                 Triple("dark", Color.parseColor("#18181D") to Color.parseColor("#18181D"), tr("暗色", "Dark")),
                 Triple("auto", Color.parseColor("#F5F5F7") to Color.parseColor("#18181D"), tr("自动", "Auto"))
-            )
-            for ((m, cols, name) in modeDots) {
-                addView(makeDot(cols.first, cols.second, !isNeutral && curMode == m, tr("外观：$name", "Mode: $name"), enabled = !isNeutral) {
-                    pick(MuzikoThemePref.compose(curFam, m))
-                }, LinearLayout.LayoutParams(dp(28), dp(28)))
-            }
+            )) addView(makeDot(cols.first, cols.second, !isNeutral && curMode == m, tr("外观：$name", "Mode: $name"), enabled = !isNeutral) { pick(MuzikoThemePref.compose(curFam, m)) }, LinearLayout.LayoutParams(dp(28), dp(28)))
         }
     })
     settingsCard.addView(aboutCustomRow(tr("播放音质", "Quality"), th) {
-        val qSeg = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = cardBorderBg(th.card, th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
-        }
+        val qSeg = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = cardBorderBg(th.card, th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3)) }
         val qBtns = ArrayList<Pair<AudioQuality, TextView>>()
-        fun refreshQ(sel: AudioQuality) {
-            for ((itemQ, tv) in qBtns) {
-                val on = itemQ == sel
-                tv.setTextColor(if (on) th.chipActiveFg else th.text2)
-                tv.background = focusableBg(if (on) th.chipActiveBg else Color.TRANSPARENT, dp(999), th.accent)
-            }
-        }
+        fun refreshQ(sel: AudioQuality) = qBtns.forEach { (itemQ, tv) -> val on = itemQ == sel; tv.setTextColor(if (on) th.chipActiveFg else th.text2); tv.background = focusableBg(if (on) th.chipActiveBg else Color.TRANSPARENT, dp(999), th.accent) }
         for (q in AudioQuality.entries) {
             val tv = TextView(this).apply {
-                text = q.label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; isFocusable = true
-                setPadding(dp(11), 0, dp(11), 0)
+                text = q.label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; isFocusable = true; setPadding(dp(11), 0, dp(11), 0)
                 setOnClickListener { playerService?.engine?.audioQuality = q; refreshQ(q); toast(tr("音质已切换：${q.label}", "Quality: ${q.label}")) }
             }
             qBtns.add(q to tv); qSeg.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)))
         }
-        refreshQ(playerService?.engine?.audioQuality ?: AudioQuality.HIGH)
-        qSeg
+        refreshQ(playerService?.engine?.audioQuality ?: AudioQuality.HIGH); qSeg
     })
     val ro = features.readOnly
-    settingsCard.addView(aboutCustomRow(tr("动态音源", "Sources"), th) {
-        settingBtnRow(
-            settingPill(tr("管理", "Manage"), icon = MuzikoIcons.Kind.SLIDERS, enabled = !ro) { showSourcesDialog(false) },
-            settingPill(tr("迁移", "Transfer"), icon = MuzikoIcons.Kind.QR, enabled = !ro) { showTransferDialog("sources") }
-        )
-    })
+    settingsCard.addView(aboutCustomRow(tr("动态音源", "Sources"), th) { settingBtnRow(settingPill(tr("管理", "Manage"), icon = MuzikoIcons.Kind.SLIDERS, enabled = !ro) { showSourcesDialog(false) }, settingPill(tr("迁移", "Transfer"), icon = MuzikoIcons.Kind.QR, enabled = !ro) { showTransferDialog("sources") }) })
     if (features.sourceMeta.any { it.supportsVip }) {
-        settingsCard.addView(aboutCustomRow(tr("平台账号", "Accounts"), th) {
-            settingBtnRow(
-                settingPill(if (ro) tr("查看", "View") else tr("管理", "Manage"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() },
-                settingPill(tr("迁移", "Transfer"), icon = MuzikoIcons.Kind.QR, enabled = !ro) { showTransferDialog("vip") }
-            )
-        })
+        settingsCard.addView(aboutCustomRow(tr("平台账号", "Accounts"), th) { settingBtnRow(settingPill(if (ro) tr("查看", "View") else tr("管理", "Manage"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() }, settingPill(tr("迁移", "Transfer"), icon = MuzikoIcons.Kind.QR, enabled = !ro) { showTransferDialog("vip") }) })
     }
-    settingsCard.addView(aboutCustomRow(tr("用户数据", "User Data"), th) {
-        settingBtnRow(
-            settingPill(tr("清除", "Clear"), destructive = true, icon = MuzikoIcons.Kind.TRASH) { confirmAndClearPersonalData() },
-            settingPill(tr("迁移", "Transfer"), icon = MuzikoIcons.Kind.QR) { showTransferDialog("user") }
-        )
-    })
+    settingsCard.addView(aboutCustomRow(tr("用户数据", "User Data"), th) { settingBtnRow(settingPill(tr("清除", "Clear"), destructive = true, icon = MuzikoIcons.Kind.TRASH) { confirmAndClearPersonalData() }, settingPill(tr("迁移", "Transfer"), icon = MuzikoIcons.Kind.QR) { showTransferDialog("user") }) })
     fun miniBadge(text: String, fg: Int, bg: android.graphics.drawable.Drawable) = TextView(this).apply {
-        this.text = text; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(fg)
-        gravity = Gravity.CENTER; minHeight = dp(22); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-        background = bg; setPadding(dp(7), 0, dp(7), 0)
+        this.text = text; textSize = 11f; setTypeface(null, Typeface.BOLD); setTextColor(fg); gravity = Gravity.CENTER
+        minHeight = dp(22); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; background = bg; setPadding(dp(7), 0, dp(7), 0)
     }
     val gap = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) } }
     settingsCard.addView(aboutCustomRow(tr("核心服务", "Core Service"), th, flexibleValue = true) {
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL
             if (!features.isRemote) {
-                addView(TextView(this@showAboutDialog).apply {
-                    text = tr("内置核心", "Built-in"); textSize = 12f; typeface = MUZIKO_MEDIUM_TYPEFACE; setTextColor(th.text)
-                }, gap())
+                addView(TextView(this@showAboutDialog).apply { text = tr("内置核心", "Built-in"); textSize = 12f; typeface = MUZIKO_MEDIUM_TYPEFACE; setTextColor(th.text) }, gap())
             } else {
                 val webUrl = features.remoteUrl
                 addView(TextView(this@showAboutDialog).apply {
-                    text = webUrl.ifEmpty { tr("远程服务", "Remote") }
-                    textSize = 12f; typeface = Typeface.MONOSPACE
-                    setTextColor(if (webUrl.isNotEmpty()) th.accent else th.text); gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                    maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
+                    text = webUrl.ifEmpty { tr("远程服务", "Remote") }; textSize = 12f; typeface = Typeface.MONOSPACE
+                    setTextColor(if (webUrl.isNotEmpty()) th.accent else th.text); gravity = Gravity.END or Gravity.CENTER_VERTICAL; maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
                     if (webUrl.isNotEmpty()) { isFocusable = true; background = focusableBg(Color.TRANSPARENT, dp(6), th.accent); setOnClickListener { copyToClipboard(webUrl) } }
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
-                if (features.remoteError.isNotEmpty()) {
-                    addView(miniBadge(tr("未连接", "Offline"), th.danger, roundRect(alphaColor(th.danger, 0.12f), dp(11))), gap())
-                } else if (ro) {
-                    addView(miniBadge(tr("只读", "Read-only"), th.text2, cardBorderBg(th.card, th.line, dp(11))), gap())
-                }
+                if (features.remoteError.isNotEmpty()) addView(miniBadge(tr("未连接", "Offline"), th.danger, roundRect(alphaColor(th.danger, 0.12f), dp(11))), gap())
+                else if (ro) addView(miniBadge(tr("只读", "Read-only"), th.text2, cardBorderBg(th.card, th.line, dp(11))), gap())
             }
             addView(settingPill(tr("切换", "Switch"), icon = MuzikoIcons.Kind.SWITCH) { showRemoteServerDialog() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, btnH))
         }
     })
     if (!features.isRemote) {
-        val curPath = MuzikoConfig.getMusicDir(this)
         settingsCard.addView(aboutCustomRow(tr("曲库目录", "Music Folder"), th, flexibleValue = true) {
             LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.END
                 addView(TextView(this@showAboutDialog).apply {
-                    text = curPath
-                    textSize = 12f; typeface = MUZIKO_MEDIUM_TYPEFACE; setTextColor(th.text)
+                    text = MuzikoConfig.getMusicDir(this@showAboutDialog); textSize = 12f; typeface = MUZIKO_MEDIUM_TYPEFACE; setTextColor(th.text)
                     maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE; gravity = Gravity.END
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
-                addView(settingPill(tr("切换", "Switch"), icon = MuzikoIcons.Kind.FOLDER) {
-                    openMusicDirPicker()
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, btnH))
+                addView(settingPill(tr("切换", "Switch"), icon = MuzikoIcons.Kind.FOLDER) { openMusicDirPicker() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, btnH))
             }
         })
     } else {
         val proxyOn = playerService?.engine?.forceProxy ?: userStore.getForceProxy()
         settingsCard.addView(aboutCustomRow(tr("服务代理", "Server Proxy"), th) {
             settingPill(if (proxyOn) tr("开启", "On") else tr("关闭", "Off"), active = proxyOn, dot = true) {
-                val next = !proxyOn
-                playerService?.engine?.forceProxy = next
-                if (playerService == null) userStore.setForceProxy(next)
-                toast(if (next) tr("已开启服务端代理", "Server proxy enabled") else tr("已关闭服务端代理，恢复直连", "Server proxy disabled"))
-                showAboutDialog(animate = false)
+                val next = !proxyOn; playerService?.engine?.forceProxy = next; if (playerService == null) userStore.setForceProxy(next)
+                toast(if (next) tr("已开启服务端代理", "Server proxy enabled") else tr("已关闭服务端代理，恢复直连", "Server proxy disabled")); showAboutDialog(animate = false)
             }
         })
     }
@@ -324,68 +218,39 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
                 toast(if (!autoUpdateOn) tr("已开启启动时自动检查更新", "Auto-check updates on launch enabled") else tr("已关闭启动时自动检查更新", "Auto-check updates on launch disabled"))
                 showAboutDialog(animate = false)
             },
-            if (upd != null && !updateChecking) {
-                settingPill(displayUpdateVersion(upd.latestVersion), accent = true) { showUpdateDialog(upd) }
-            } else {
-                settingPill(tr("检查", "Check"), icon = MuzikoIcons.Kind.REFRESH, loading = updateChecking) { checkForUpdatesManual() }
-            }
+            if (upd != null && !updateChecking) settingPill(displayUpdateVersion(upd.latestVersion), accent = true) { showUpdateDialog(upd) }
+            else settingPill(tr("检查", "Check"), icon = MuzikoIcons.Kind.REFRESH, loading = updateChecking) { checkForUpdatesManual() }
         )
     })
     card.addView(settingsCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
     // Section 2: 应用信息（本机同步零闪烁，远程异步避免阻塞主线程）
     fun appendAboutInfo(arr: org.json.JSONArray?) {
-        card.addView(TextView(this).apply {
-            text = tr("应用信息", "App Info")
-            textSize = 12.5f
-            typeface = MUZIKO_MEDIUM_TYPEFACE
-            setTextColor(th.text3)
-            setPadding(0, 0, 0, dp(6))
-        })
-        val infoCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardBorderBg(th.bg, th.line, dp(16))
-            setPadding(dp(14), dp(3), dp(14), dp(3))
-        }
+        card.addView(sectionTitle(tr("应用信息", "App Info")))
+        val infoCard = groupCard()
         for (i in 0 until (arr?.length() ?: 0)) {
-            val r = arr?.optJSONArray(i) ?: continue
-            val k = r.optString(0); val v = r.optString(1); val url = r.optString(2)
-            if (k.isEmpty()) continue
-            infoCard.addView(aboutInfoRow(k, if (url.isNotEmpty()) "$v ↗" else v, th, first = infoCard.childCount == 0, mono = true, linkUrl = url.ifEmpty { null }))
+            val r = arr?.optJSONArray(i) ?: continue; val k = r.optString(0); val v = r.optString(1); val url = r.optString(2)
+            if (k.isNotEmpty()) infoCard.addView(aboutInfoRow(k, if (url.isNotEmpty()) "$v ↗" else v, th, first = infoCard.childCount == 0, mono = true, linkUrl = url.ifEmpty { null }))
         }
         if (infoCard.childCount == 0) infoCard.addView(aboutInfoRow(tr("程序版本", "Version"), displayUpdateVersion(BuildConfig.VERSION_NAME), th, first = true, mono = true))
         card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
-    val lang = MuzikoL10n.langCode
-    if (!features.isRemote) {
-        appendAboutInfo(runCatching { EmbeddedCore.invoke("about", org.json.JSONObject().put("lang", lang)).optJSONArray("rows") }.getOrNull())
-    } else if (features.remoteError.isEmpty()) {
-        runIo {
-            val arr = runCatching { EmbeddedCore.invoke("about", org.json.JSONObject().put("lang", lang)).optJSONArray("rows") }.getOrNull()
-            main.post { if (isUiAlive() && dialogRef?.isShowing == true) appendAboutInfo(arr) }
-        }
-    } else {
-        appendAboutInfo(null)
+    fun fetchAboutRows() = runCatching { EmbeddedCore.invoke("about", org.json.JSONObject().put("lang", MuzikoL10n.langCode)).optJSONArray("rows") }.getOrNull()
+    when {
+        !features.isRemote -> appendAboutInfo(fetchAboutRows())
+        features.remoteError.isEmpty() -> runIo { val arr = fetchAboutRows(); main.post { if (isUiAlive() && dialogRef?.isShowing == true) appendAboutInfo(arr) } }
+        else -> appendAboutInfo(null)
     }
 
-    val scroll = ScrollView(this).apply {
-        isVerticalScrollBarEnabled = false
-        isFocusable = false
-        isFillViewport = true
-        addView(card)
-    }
-
+    val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; isFillViewport = true; addView(card) }
     val reuse = dialogRef
     if (reuse != null) {
         val prevScrollY = (reuse.currentContent as? ScrollView)?.scrollY ?: 0
         reuse.replaceContent(scroll, sheetBgColor = th.card)
         if (prevScrollY > 0) scroll.post { scroll.scrollTo(0, prevScrollY) }
     } else {
-        val dlg = showCardDialog(scroll, animate = animate, fullScreen = true, sheetBgColor = th.card) {
-            if (aboutDialog === dialogRef) aboutDialog = null
-        }
-        dialogRef = dlg
-        aboutDialog = dlg
+        val dlg = showCardDialog(scroll, animate = animate, fullScreen = true, sheetBgColor = th.card) { if (aboutDialog === dialogRef) aboutDialog = null }
+        dialogRef = dlg; aboutDialog = dlg
     }
 }
 
