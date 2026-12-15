@@ -140,12 +140,25 @@ public struct SettingsView: View {
         }
         .sheet(item: $updateSheetResult) { res in UpdateSheet(result: res) { updateSheetResult = nil }.environmentObject(state) }
         .alert(tr("清除数据", "Clear Data"), isPresented: $showClearDataConfirm) {
-            Button(tr("清空", "Clear"), role: .destructive) {
+            Button(tr("清空数据", "Clear Data"), role: .destructive) {
                 Task { await state.clearAllPersonalData() }
             }
+            #if os(macOS)
+            Button(tr("彻底清理", "Wipe All"), role: .destructive) {
+                EmbeddedCoreManager.shared.close(timeout: 1.0)
+                let fm = FileManager.default
+                try? fm.removeItem(at: UserStore.defaultFileURL().deletingLastPathComponent())
+                if let bid = Bundle.main.bundleIdentifier, !bid.isEmpty { UserDefaults.standard.removePersistentDomain(forName: bid); if let c = fm.urls(for: .cachesDirectory, in: .userDomainMask).first { try? fm.removeItem(at: c.appendingPathComponent(bid)) } }
+                _exit(0)
+            }
+            #endif
             Button(tr("取消", "Cancel"), role: .cancel) {}
         } message: {
+            #if os(macOS)
+            Text(tr("「清空数据」仅清空本机收藏、历史、歌单、进度与设置；「彻底清理」将删除所有应用数据、账号凭据、自定义音源与缓存并退出（不影响本地曲库文件）。此操作不可撤销。", "\"Clear Data\" resets local favorites, history, playlists, progress, and settings. \"Wipe All\" removes all app data, accounts, sources, and caches and quits (local music files are kept). This cannot be undone."))
+            #else
             Text(tr("将清空本机的全部收藏、播放历史、自建歌单、播放进度与设置（不影响会员凭据与本地曲库文件）。是否继续？", "This will clear all local favorites, history, playlists, progress, and settings (VIP credentials and local audio files are kept). Continue?"))
+            #endif
         }
     }
 
