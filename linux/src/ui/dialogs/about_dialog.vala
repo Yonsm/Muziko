@@ -7,6 +7,8 @@ namespace Muziko {
         public signal void vip_requested ();
         public signal void clear_data_requested ();
         public signal void sources_requested (bool edit);
+        public signal void update_state_changed (UpdateInfo? info);
+        public signal void update_ignored (string version);
 
         private PlaybackController controller;
         private MuzikoClient client = new MuzikoClient ();
@@ -16,13 +18,17 @@ namespace Muziko {
         private Gtk.Box dots_box;
         private Gtk.Box qual_bar;
         private Gtk.Box remote_slot;
+        private Gtk.Button? btn_check_update = null;
+        private UpdateInfo? cached_update = null;
+        private bool update_checking = false;
         public bool is_closed { get; private set; default = false; }
         private uint about_seq = 0;
 
         public AboutDialog (
             Gtk.Window parent,
             PlaybackController ctrl,
-            ServiceSummary summary
+            ServiceSummary summary,
+            UpdateInfo? initial_update = null
         ) {
             Object (
                 transient_for: parent,
@@ -31,6 +37,7 @@ namespace Muziko {
             );
             prepare_modal_window (this, parent, 600);
             this.controller = ctrl;
+            this.cached_update = initial_update;
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             outer.append (new ModalHeader (tr ("偏好设置", "Settings"), () => close ()));
@@ -107,6 +114,27 @@ namespace Muziko {
             remote_slot = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
             settings_card.append (remote_slot);
             render_remote_rows ();
+
+            var auto_upd_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            auto_upd_row.valign = Gtk.Align.CENTER;
+            var auto_upd_lbl = new Gtk.Label (tr ("启动时自动检查更新", "Check for Updates on Startup"));
+            auto_upd_lbl.xalign = 0.0f;
+            auto_upd_lbl.hexpand = true;
+            auto_upd_lbl.add_css_class ("mz-row-sub");
+            var auto_upd_sw = new Gtk.Switch ();
+            auto_upd_sw.add_css_class ("mz-switch");
+            auto_upd_sw.valign = Gtk.Align.CENTER;
+            auto_upd_sw.active = controller.user_store.auto_check_update;
+            auto_upd_sw.notify["active"].connect (() => {
+                bool next = auto_upd_sw.active;
+                if (controller.user_store.auto_check_update != next) {
+                    controller.user_store.set_auto_check_update (next);
+                }
+            });
+            auto_upd_row.append (auto_upd_lbl);
+            auto_upd_row.append (auto_upd_sw);
+            settings_card.append (auto_upd_row);
+
             inner.append (settings_card);
 
             info_sec_lbl = new Gtk.Label (tr ("应用信息", "App Info"));
@@ -481,8 +509,123 @@ namespace Muziko {
             }
         }
 
+        public void set_update_info (UpdateInfo? info) {
+            cached_update = info;
+            if (!is_closed) sync_update_button ();
+        }
+
+        private bool has_displayable_update () {
+            if (cached_update == null || !cached_update.has_update) return false;
+            var lat = cached_update.normalized_latest_version ();
+            if (lat.length == 0) return false;
+            return !controller.user_store.is_update_version_ignored (lat);
+        }
+
+        private void sync_update_button () {
+            if (btn_check_update == null) return;
+            btn_check_update.remove_css_class ("mz-btn-soft");
+            btn_check_update.remove_css_class ("mz-btn-sm");
+            btn_check_update.remove_css_class ("mz-btn-update-found");
+
+            if (update_checking) {
+                btn_check_update.label = tr ("检查中…", "Checking…");
+                btn_check_update.sensitive = false;
+                btn_check_update.add_css_class ("mz-btn-soft");
+                btn_check_update.add_css_class ("mz-btn-sm");
+                return;
+            }
+
+            btn_check_update.sensitive = true;
+            if (has_displayable_update () && cached_update != null) {
+                var ver = cached_update.normalized_latest_version ();
+                btn_check_update.label = tr (@"发现新版本 v$ver", @"New v$ver");
+                btn_check_update.add_css_class ("mz-btn-update-found");
+            } else {
+                btn_check_update.label = tr ("检查更新", "Check Updates");
+                btn_check_update.add_css_class ("mz-btn-soft");
+                btn_check_update.add_css_class ("mz-btn-sm");
+            }
+        }
+
+        private void open_update_dialog (UpdateInfo info) {
+            var dlg = new UpdateDialog (this, controller, info);
+            dlg.version_ignored.connect ((ver) => {
+                if (!is_closed) sync_update_button ();
+                update_ignored (ver);
+            });
+            dlg.present ();
+        }
+
+        private void on_check_update_clicked () {
+            if (update_checking) return;
+            if (has_displayable_update () && cached_update != null) {
+                open_update_dialog (cached_update);
+                return;
+            }
+            update_checking = true;
+            sync_update_button ();
+            new Thread<void> ("muziko-check-update", () => {
+                UpdateInfo? res = null;
+                string err_msg = "";
+                try {
+                    res = client.check_update (true);
+                } catch (ServiceError e) {
+                    err_msg = e.message;
+                }
+                Idle.add (() => {
+                    update_checking = false;
+                    if (res != null) {
+                        ConfigStore.set_last_update_check_at (GLib.get_real_time () / 1000000);
+                        cached_update = res;
+                        update_state_changed (res);
+                    }
+                    if (is_closed) return Source.REMOVE;
+                    sync_update_button ();
+                    if (res == null) {
+                        controller.toast_requested (
+                            err_msg.length > 0 ? err_msg : tr ("检查更新失败", "Failed to check for updates"),
+                            true
+                        );
+                        return Source.REMOVE;
+                    }
+                    if (res.has_update && res.normalized_latest_version ().length > 0) {
+                        open_update_dialog (res);
+                    } else {
+                        controller.toast_requested (tr ("已是最新版本", "You're up to date"), false);
+                    }
+                    return Source.REMOVE;
+                });
+            });
+        }
+
+        private void add_version_kv (Gtk.Box parent, string label, string val) {
+            var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            row.valign = Gtk.Align.CENTER;
+            var k = new Gtk.Label (label);
+            k.xalign = 0.0f;
+            k.hexpand = true;
+            k.add_css_class ("mz-row-sub");
+            row.append (k);
+
+            var v = new Gtk.Label (val);
+            v.selectable = true;
+            v.valign = Gtk.Align.CENTER;
+            v.add_css_class ("mz-stat-val");
+            row.append (v);
+
+            btn_check_update = new Gtk.Button ();
+            btn_check_update.valign = Gtk.Align.CENTER;
+            btn_check_update.clicked.connect (on_check_update_clicked);
+            row.append (btn_check_update);
+            sync_update_button ();
+
+            parent.append (row);
+        }
+
         private void render_about_rows (Json.Object? obj) {
             TrackRow.clear_box (info_card);
+            btn_check_update = null;
+            bool rendered_version = false;
             if (obj != null && obj.has_member ("rows") && obj.get_member ("rows").get_node_type () == Json.NodeType.ARRAY) {
                 var rows = obj.get_array_member ("rows");
                 for (uint i = 0; i < rows.get_length (); i++) {
@@ -493,9 +636,19 @@ namespace Muziko {
                     string v = r.get_string_element (1) ?? "";
                     string u = r.get_length () > 2 ? (r.get_string_element (2) ?? "") : "";
                     if (k.length == 0) continue;
-                    if (u.length > 0) add_link_kv (info_card, k, u, @"$v ↗");
-                    else add_kv (info_card, k, v);
+                    if (!rendered_version && (k == "程序版本" || k == "Version")) {
+                        add_version_kv (info_card, k, v);
+                        rendered_version = true;
+                    } else if (u.length > 0) {
+                        add_link_kv (info_card, k, u, @"$v ↗");
+                    } else {
+                        add_kv (info_card, k, v);
+                    }
                 }
+            }
+            if (!rendered_version) {
+                var ver = BuildInfo.version ();
+                add_version_kv (info_card, tr ("程序版本", "Version"), ver.length > 0 ? ver : "—");
             }
             bool show = info_card.get_first_child () != null;
             info_sec_lbl.visible = show;

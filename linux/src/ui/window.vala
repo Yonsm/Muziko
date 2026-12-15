@@ -13,6 +13,12 @@ namespace Muziko {
 
         private Gtk.Box header_box;
         private Gtk.Label lbl_slogan;
+        private Gtk.Box? update_dot_brand = null;
+        private Gtk.Box? update_dot_menu = null;
+        private UpdateInfo? available_update = null;
+        private uint silent_update_timer_id = 0;
+        private AboutDialog? active_about_dialog = null;
+        private const int64 UPDATE_CHECK_COOLDOWN_SEC = 24 * 60 * 60;
 
         private Gtk.ProgressBar boot_progress;
         private Gtk.Stack page_stack;
@@ -191,6 +197,7 @@ namespace Muziko {
             var initial_tab = ctrl.user_store.active_tab.length > 0 ? ctrl.user_store.active_tab : "library";
             switch_tab (initial_tab);
             bootstrap_service ();
+            schedule_silent_update_check ();
         }
 
         private Gtk.Box build_header () {
@@ -209,6 +216,16 @@ namespace Muziko {
             mark_wrap.valign = Gtk.Align.CENTER;
             mark_wrap.append (new BrandMark (26));
 
+            var mark_overlay = new Gtk.Overlay ();
+            mark_overlay.child = mark_wrap;
+            update_dot_brand = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
+            update_dot_brand.add_css_class ("mz-update-dot");
+            update_dot_brand.halign = Gtk.Align.END;
+            update_dot_brand.valign = Gtk.Align.START;
+            update_dot_brand.can_target = false;
+            update_dot_brand.visible = false;
+            mark_overlay.add_overlay (update_dot_brand);
+
             var title = new Gtk.Label (tr ("众乐乐", "Muziko"));
             title.add_css_class ("mz-brand-title");
 
@@ -216,7 +233,7 @@ namespace Muziko {
             lbl_slogan.add_css_class ("mz-brand-sub");
             lbl_slogan.ellipsize = Pango.EllipsizeMode.END;
 
-            brand_box.append (mark_wrap);
+            brand_box.append (mark_overlay);
             brand_box.append (title);
             brand_btn.child = brand_box;
             brand_btn.clicked.connect (open_about_dialog);
@@ -238,7 +255,20 @@ namespace Muziko {
             btn_more.valign = Gtk.Align.CENTER;
             btn_more.tooltip_text = tr ("菜单", "Menu");
             btn_more.clicked.connect (() => open_header_menu (btn_more));
-            header.append (btn_more);
+
+            var more_overlay = new Gtk.Overlay ();
+            more_overlay.valign = Gtk.Align.CENTER;
+            more_overlay.child = btn_more;
+            update_dot_menu = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
+            update_dot_menu.add_css_class ("mz-update-dot");
+            update_dot_menu.halign = Gtk.Align.END;
+            update_dot_menu.valign = Gtk.Align.START;
+            update_dot_menu.margin_top = 3;
+            update_dot_menu.margin_end = 3;
+            update_dot_menu.can_target = false;
+            update_dot_menu.visible = false;
+            more_overlay.add_overlay (update_dot_menu);
+            header.append (more_overlay);
 
             return header;
         }
@@ -413,6 +443,8 @@ namespace Muziko {
                 if (boot_pulse_timer_id > 0) { Source.remove (boot_pulse_timer_id); boot_pulse_timer_id = 0; }
                 if (tab_bar_timer_id > 0) { Source.remove (tab_bar_timer_id); tab_bar_timer_id = 0; }
                 if (tab_slow_id > 0) { Source.remove (tab_slow_id); tab_slow_id = 0; }
+                if (silent_update_timer_id > 0) { Source.remove (silent_update_timer_id); silent_update_timer_id = 0; }
+                active_about_dialog = null;
                 return false;
             });
         }
@@ -828,7 +860,13 @@ namespace Muziko {
                 ba.clicked.connect (() => { pop.popdown (); open_member_dialog (); });
                 box.append (ba);
             }
-            var bset = TrackRow.make_menu_btn (tr ("偏好设置", "Settings"), false, "mz-settings-symbolic");
+            var has_upd = has_unignored_update ();
+            var bset = TrackRow.make_menu_btn (
+                has_upd ? tr ("偏好设置 · 新版本", "Settings · Update") : tr ("偏好设置", "Settings"),
+                false,
+                "mz-settings-symbolic"
+            );
+            if (has_upd) bset.add_css_class ("accent");
             bset.clicked.connect (() => { pop.popdown (); open_about_dialog (); });
             box.append (bset);
             pop.popup ();
@@ -1042,14 +1080,74 @@ namespace Muziko {
             dlg.present ();
         }
 
+        private bool has_unignored_update () {
+            if (available_update == null || !available_update.has_update) return false;
+            var lat = available_update.normalized_latest_version ();
+            if (lat.length == 0) return false;
+            return !controller.user_store.is_update_version_ignored (lat);
+        }
+
+        private void sync_update_dot () {
+            bool show = has_unignored_update ();
+            if (update_dot_brand != null) update_dot_brand.visible = show;
+            if (update_dot_menu != null) update_dot_menu.visible = show;
+        }
+
+        private void schedule_silent_update_check () {
+            if (!controller.user_store.auto_check_update) return;
+            int64 now_sec = GLib.get_real_time () / 1000000;
+            int64 last_sec = ConfigStore.last_update_check_at ();
+            if (last_sec > 0 && now_sec - last_sec < UPDATE_CHECK_COOLDOWN_SEC) return;
+            if (silent_update_timer_id > 0) Source.remove (silent_update_timer_id);
+            silent_update_timer_id = Timeout.add_seconds (8, () => {
+                silent_update_timer_id = 0;
+                if (!alive || !controller.user_store.auto_check_update) return Source.REMOVE;
+                run_silent_update_check ();
+                return Source.REMOVE;
+            });
+        }
+
+        private void run_silent_update_check () {
+            new Thread<void> ("muziko-update-silent", () => {
+                UpdateInfo? info = null;
+                try {
+                    info = new MuzikoClient ().check_update (false);
+                } catch (ServiceError e) {
+                    return;
+                }
+                Idle.add (() => {
+                    if (!alive) return Source.REMOVE;
+                    ConfigStore.set_last_update_check_at (GLib.get_real_time () / 1000000);
+                    available_update = info;
+                    sync_update_dot ();
+                    if (active_about_dialog != null && !active_about_dialog.is_closed) {
+                        active_about_dialog.set_update_info (info);
+                    }
+                    return Source.REMOVE;
+                });
+            });
+        }
+
         private void open_about_dialog () {
-            var dlg = new AboutDialog (this, controller, summary);
+            var dlg = new AboutDialog (this, controller, summary, available_update);
+            active_about_dialog = dlg;
+            dlg.close_request.connect (() => {
+                if (active_about_dialog == dlg) active_about_dialog = null;
+                return false;
+            });
             dlg.remote_changed.connect (() => bootstrap_service ());
             dlg.choose_directory_requested.connect (() => choose_library_directory (dlg, () => dlg.refresh_remote_rows ()));
             dlg.vip_requested.connect (() => open_member_dialog (dlg));
             dlg.transfer_requested.connect ((k) => open_transfer_dialog (k, dlg));
             dlg.clear_data_requested.connect (() => confirm_clear_data (dlg));
             dlg.sources_requested.connect ((ed) => open_sources_dialog (ed, dlg));
+            dlg.update_state_changed.connect ((info) => {
+                available_update = info;
+                sync_update_dot ();
+            });
+            dlg.update_ignored.connect ((ver) => {
+                sync_update_dot ();
+            });
             dlg.present ();
         }
 

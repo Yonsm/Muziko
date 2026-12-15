@@ -461,6 +461,44 @@ namespace Muziko {
         public GenericArray<VIPStatus>? vips { get; set; default = null; }
     }
 
+    public class UpdateInfo : Object {
+        public string current_version { get; set; default = ""; }
+        public bool has_update { get; set; default = false; }
+        public string server_current_version { get; set; default = ""; }
+        public bool server_has_update { get; set; default = false; }
+        public string latest_version { get; set; default = ""; }
+        public string published_at { get; set; default = ""; }
+        public string release_notes { get; set; default = ""; }
+        public string release_url { get; set; default = ""; }
+        public string download_url { get; set; default = ""; }
+        public string asset_name { get; set; default = ""; }
+        public int64 asset_size { get; set; default = 0; }
+        public string sha256 { get; set; default = ""; }
+        public string checked_at { get; set; default = ""; }
+
+        public static string normalize_version (string raw) {
+            var s = raw.strip ();
+            if (s.has_prefix ("v") || s.has_prefix ("V")) s = s.substring (1).strip ();
+            return s;
+        }
+
+        public string normalized_current_version () {
+            var v = normalize_version (current_version);
+            if (v.length == 0) v = normalize_version (BuildInfo.version ());
+            return v;
+        }
+
+        public string normalized_latest_version () {
+            return normalize_version (latest_version);
+        }
+
+        public string preferred_url () {
+            var dl = download_url.strip ();
+            if (dl.length > 0) return dl;
+            return release_url.strip ();
+        }
+    }
+
     public class ServiceSummary : Object {
         public bool library_scanning { get; set; default = false; }
         public string library_status { get; set; default = "ready"; }

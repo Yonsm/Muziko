@@ -65,6 +65,38 @@ namespace Muziko {
             return parse_summary (invoke ("health"));
         }
 
+        public static string detect_package_type () {
+            return Environment.get_variable ("APPIMAGE") != null ? "appimage" : "deb";
+        }
+
+        public UpdateInfo check_update (bool force = false) throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("platform", "linux");
+            var arch = BuildInfo.arch ();
+            if (arch.length > 0) args.set_string_member ("arch", arch);
+            args.set_string_member ("packageType", detect_package_type ());
+            var ver = BuildInfo.version ();
+            if (ver.length > 0) args.set_string_member ("clientVersion", ver);
+            if (force) args.set_boolean_member ("force", true);
+
+            var obj = invoke ("check_update", args);
+            var info = new UpdateInfo ();
+            info.current_version = json_str (obj, "currentVersion", ver);
+            info.has_update = json_bool (obj, "hasUpdate", false);
+            info.server_current_version = json_str (obj, "serverCurrentVersion");
+            info.server_has_update = json_bool (obj, "serverHasUpdate", false);
+            info.latest_version = json_str (obj, "latestVersion");
+            info.published_at = json_str (obj, "publishedAt");
+            info.release_notes = json_str (obj, "releaseNotes");
+            info.release_url = json_str (obj, "releaseUrl");
+            info.download_url = json_str (obj, "downloadUrl");
+            info.asset_name = json_str (obj, "assetName");
+            info.asset_size = json_int (obj, "assetSize", 0);
+            info.sha256 = json_str (obj, "sha256");
+            info.checked_at = json_str (obj, "checkedAt");
+            return info;
+        }
+
         private ServiceSummary parse_summary (Json.Object obj) {
             var summary = new ServiceSummary ();
             summary.root_dir = json_str (obj, "root");
