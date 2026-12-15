@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <filesystem>
 #include <unordered_set>
 
 namespace muziko {
@@ -169,34 +171,238 @@ void MainWindow::open_header_menu(POINT pt) {
 }
 
 
-void MainWindow::open_search_dialog() {
-  std::wstring hint = tr(L"输入搜索内容；留空恢复默认", L"Enter search text; leave blank to reset");
-  std::wstring placeholder = (active_tab_ == MainTab::Podcast)
-                                 ? tr(L"播客或链接", L"Podcast or link")
-                                 : (active_tab_ == MainTab::Radio
-                                        ? tr(L"电台或链接", L"Radio or link")
-                                        : (active_tab_ == MainTab::Library
-                                               ? tr(L"歌曲、歌手或天书", L"Song, artist or Tianshu")
-                                               : (active_tab_ == MainTab::Mine ? tr(L"名称、歌手或天书", L"Name, artist or Tianshu") : tr(L"歌曲、歌手或链接", L"Song, artist or link"))));
-  const auto& hist = (active_tab_ == MainTab::Podcast)
-                         ? user_store_.podcast_history
-                         : (active_tab_ == MainTab::Radio ? user_store_.radio_history
-                                                          : user_store_.search_history);
-  if (active_tab_ != MainTab::Mine && !hist.empty()) {
-    hint += tr(L"｜最近：", L" | Recent: ");
-    for (size_t i = 0; i < hist.size() && i < 4; ++i) {
-      if (i > 0) hint += tr(L"、", L", ");
-      hint += utf8_to_wide(hist[i]);
+LRESULT CALLBACK MainWindow::search_edit_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  auto* self = reinterpret_cast<MainWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  if (!self || !self->search_edit_orig_proc_) return DefWindowProcW(hwnd, msg, wp, lp);
+  switch (msg) {
+    case WM_IME_STARTCOMPOSITION:
+      self->search_ime_composing_ = true;
+      break;
+    case WM_IME_ENDCOMPOSITION: {
+      self->search_ime_composing_ = false;
+      LRESULT r = CallWindowProcW(self->search_edit_orig_proc_, hwnd, msg, wp, lp);
+      self->on_search_edit_changed();
+      return r;
     }
+    case WM_KEYDOWN:
+      if ((GetKeyState(VK_CONTROL) & 0x8000) && wp == 'A') {
+        SendMessageW(hwnd, EM_SETSEL, 0, -1);
+        return 0;
+      }
+      if (wp == VK_RETURN && !self->search_ime_composing_) {
+        std::string q = self->get_search_edit_text();
+        self->search_history_open_ = false;
+        SetFocus(self->hwnd_);
+        self->submit_inline_search(q);
+        return 0;
+      }
+      if (wp == VK_ESCAPE && !self->search_ime_composing_) {
+        if (self->search_history_open_) {
+          self->search_history_open_ = false;
+          self->invalidate(false);
+        } else if (!self->get_search_edit_text().empty() || !self->search_query_.empty()) {
+          self->clear_inline_search();
+        } else {
+          SetFocus(self->hwnd_);
+        }
+        return 0;
+      }
+      break;
+    case WM_CHAR:
+      if (wp == L'\r' || wp == L'\n' || wp == VK_ESCAPE) return 0;
+      break;
+    case WM_LBUTTONDOWN:
+      if (self->get_search_edit_text().empty() && !self->current_search_history().empty()) {
+        self->search_history_open_ = true;
+        self->invalidate(false);
+      }
+      break;
+    default:
+      break;
   }
-  std::string out;
-  if (!dialogs::prompt_text(hwnd_, active_tab_ == MainTab::Mine ? tr(L"筛选列表 / 导入天书", L"Filter / Import Tianshu") : tr(L"搜索音乐 / 播客 / 电台", L"Search Music / Podcast / Radio"), hint, search_query_, false, out, true, placeholder)) {
+  return CallWindowProcW(self->search_edit_orig_proc_, hwnd, msg, wp, lp);
+}
+
+void MainWindow::create_search_edit() {
+  if (search_edit_ || !hwnd_) return;
+  search_edit_ = CreateWindowExW(
+      0, L"EDIT", L"",
+      WS_CHILD | ES_LEFT | ES_AUTOHSCROLL,
+      0, 0, 100, 24,
+      hwnd_, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kCtrlSearchEdit)),
+      GetModuleHandleW(nullptr), nullptr);
+  if (!search_edit_) return;
+  SetWindowLongPtrW(search_edit_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+  search_edit_orig_proc_ = reinterpret_cast<WNDPROC>(
+      SetWindowLongPtrW(search_edit_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(search_edit_proc)));
+  sync_search_edit_font();
+  sync_search_edit_theme();
+  SendMessageW(search_edit_, EM_SETCUEBANNER, TRUE,
+               reinterpret_cast<LPARAM>(search_placeholder_for_tab(active_tab_)));
+}
+
+void MainWindow::sync_search_edit_font() {
+  if (!search_edit_) return;
+  float dpi = d2d_.dpi();
+  int px = -static_cast<int>(std::lround(14.0f * dpi / 96.0f));
+  HFONT nf = CreateFontW(px, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                         CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei UI");
+  if (!nf) return;
+  SendMessageW(search_edit_, WM_SETFONT, reinterpret_cast<WPARAM>(nf), TRUE);
+  if (search_edit_font_) DeleteObject(search_edit_font_);
+  search_edit_font_ = nf;
+}
+
+void MainWindow::sync_search_edit_theme() {
+  HBRUSH nb = CreateSolidBrush(d2d_to_colorref(theme_.card));
+  if (nb) {
+    if (search_edit_brush_) DeleteObject(search_edit_brush_);
+    search_edit_brush_ = nb;
+  }
+  if (search_edit_) {
+    InvalidateRect(search_edit_, nullptr, TRUE);
+  }
+}
+
+void MainWindow::sync_search_edit_layout() {
+  if (!search_edit_) return;
+  bool visible = (overlay_ == OverlayMode::None);
+  if (!visible) {
+    if (GetFocus() == search_edit_) SetFocus(hwnd_);
+    search_history_open_ = false;
+    if (last_search_edit_visible_) {
+      ShowWindow(search_edit_, SW_HIDE);
+      last_search_edit_visible_ = false;
+    }
     return;
   }
+  float scale = d2d_.dpi() / 96.0f;
+  D2D1_RECT_F s = inline_search_rect(d2d_.dip_width());
+  int x = static_cast<int>(std::lround((s.left + 34.0f) * scale));
+  int y = static_cast<int>(std::lround((s.top + 9.0f) * scale));
+  int w = (std::max)(20, static_cast<int>(std::lround((s.right - s.left - 70.0f) * scale)));
+  int h = (std::max)(18, static_cast<int>(std::lround((s.bottom - s.top - 16.0f) * scale)));
+  RECT cur{x, y, x + w, y + h};
+  if (!last_search_edit_visible_ || memcmp(&cur, &last_search_edit_px_, sizeof(RECT)) != 0) {
+    MoveWindow(search_edit_, x, y, w, h, TRUE);
+    last_search_edit_px_ = cur;
+  }
+  if (!last_search_edit_visible_) {
+    ShowWindow(search_edit_, SW_SHOW);
+    last_search_edit_visible_ = true;
+  }
+}
+
+void MainWindow::set_search_edit_text(const std::string& utf8) {
+  if (!search_edit_) return;
+  std::wstring w = utf8_to_wide(utf8);
+  search_syncing_text_ = true;
+  SetWindowTextW(search_edit_, w.c_str());
+  search_syncing_text_ = false;
+  invalidate(false);
+}
+
+std::string MainWindow::get_search_edit_text() const {
+  if (!search_edit_) return search_query_;
+  int len = GetWindowTextLengthW(search_edit_);
+  if (len <= 0) return {};
+  std::wstring buf(static_cast<size_t>(len) + 1, L'\0');
+  int got = GetWindowTextW(search_edit_, buf.data(), len + 1);
+  buf.resize(static_cast<size_t>((std::max)(0, got)));
+  return wide_to_utf8(buf);
+}
+
+void MainWindow::focus_search_bar() {
+  if (overlay_ != OverlayMode::None) {
+    OverlayMode prev = overlay_;
+    overlay_ = OverlayMode::None;
+    layout();
+    if (prev == OverlayMode::Queue) restore_or_reload_current_tab();
+  }
+  if (!search_edit_) return;
+  sync_search_edit_layout();
+  SetFocus(search_edit_);
+  SendMessageW(search_edit_, EM_SETSEL, 0, -1);
+  if (get_search_edit_text().empty() && !current_search_history().empty()) {
+    search_history_open_ = true;
+  }
+  invalidate(false);
+}
+
+void MainWindow::clear_inline_search() {
+  KillTimer(hwnd_, kTimerSearchDebounce);
+  search_query_.clear();
+  tab_queries_[static_cast<size_t>(active_tab_)].clear();
+  search_history_open_ = false;
+  set_search_edit_text("");
+  if (GetFocus() == search_edit_) SetFocus(hwnd_);
+  if (active_tab_ == MainTab::Library) load_library("", local_dir_filter_);
+  else if (active_tab_ == MainTab::Mine) load_mine();
+  else if (active_tab_ == MainTab::Podcast) load_podcasts();
+  else if (active_tab_ == MainTab::Radio) load_radios();
+  else load_discover();
+}
+
+void MainWindow::on_search_edit_changed() {
+  if (search_syncing_text_ || search_ime_composing_) return;
+  std::string txt = get_search_edit_text();
+  tab_queries_[static_cast<size_t>(active_tab_)] = txt;
+  if (!txt.empty()) {
+    search_history_open_ = false;
+  } else if (search_focused_ && !current_search_history().empty()) {
+    search_history_open_ = true;
+  }
+  if (active_tab_ == MainTab::Library) {
+    SetTimer(hwnd_, kTimerSearchDebounce, 200, nullptr);
+    invalidate(false);
+  } else if (active_tab_ == MainTab::Mine) {
+    search_query_ = txt;
+    load_mine();
+  } else {
+    if (txt.empty() && !search_query_.empty()) {
+      search_query_.clear();
+      reload_current_tab();
+    } else {
+      invalidate(false);
+    }
+  }
+}
+
+const std::vector<std::string>& MainWindow::current_search_history() const {
+  static const std::vector<std::string> kEmpty;
+  if (active_tab_ == MainTab::Discover) return user_store_.search_history;
+  if (active_tab_ == MainTab::Podcast) return user_store_.podcast_history;
+  if (active_tab_ == MainTab::Radio) return user_store_.radio_history;
+  return kEmpty;
+}
+
+D2D1_RECT_F MainWindow::search_history_popup_rect() const {
+  const auto& hist = current_search_history();
+  size_t count = std::min<size_t>(hist.size(), 8);
+  if (count == 0) return {};
+  D2D1_RECT_F s = inline_search_rect(d2d_.dip_width());
+  float h = 6.0f + static_cast<float>(count) * 34.0f + 9.0f + 34.0f + 6.0f;
+  return D2D1::RectF(s.left, s.bottom + 4.0f, s.right, s.bottom + 4.0f + h);
+}
+
+void MainWindow::submit_inline_search(const std::string& raw_input) {
+  KillTimer(hwnd_, kTimerSearchDebounce);
+  std::string out = raw_input;
+  auto first = out.find_first_not_of(" \t\r\n");
+  if (first == std::string::npos) out.clear();
+  else out = out.substr(first, out.find_last_not_of(" \t\r\n") - first + 1);
+
   overlay_ = OverlayMode::None;
+  search_history_open_ = false;
 
   bool has_url = out.find("http://") != std::string::npos || out.find("https://") != std::string::npos;
   search_query_ = ((active_tab_ == MainTab::Podcast || active_tab_ == MainTab::Radio) && has_url) ? "" : out;
+  tab_queries_[static_cast<size_t>(active_tab_)] = search_query_;
+  if (((active_tab_ == MainTab::Podcast || active_tab_ == MainTab::Radio) && has_url) || out != raw_input) {
+    set_search_edit_text(search_query_);
+  }
+
   if (!out.empty() && !has_url) {
     if (active_tab_ == MainTab::Podcast) user_store_.record_podcast_search(out);
     else if (active_tab_ == MainTab::Radio) user_store_.record_radio_search(out);
@@ -328,6 +534,8 @@ void MainWindow::open_search_dialog() {
     if (!out.empty() && list_.items().empty()) handle_scheme_url(utf8_to_wide(out), true);
   } else if (has_url) {
     search_query_.clear();
+    tab_queries_[static_cast<size_t>(MainTab::Discover)].clear();
+    set_search_edit_text("");
     show_toast(tr_u8("正在解析歌单链接…", "Resolving playlist link…"));
     run_bg_task([this, out]() -> std::function<void()> {
       MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
@@ -345,8 +553,81 @@ void MainWindow::open_search_dialog() {
       };
     });
   } else {
-    tab_loaded(MainTab::Discover) = false;
-    switch_tab(MainTab::Discover);
+    load_discover();
+  }
+}
+
+void MainWindow::on_drop_files(HDROP hdrop) {
+  if (!hdrop) return;
+  UINT count = DragQueryFileW(hdrop, 0xFFFFFFFF, nullptr, 0);
+  auto is_audio_ext = [](const std::filesystem::path& p) {
+    std::wstring ext = p.extension().wstring();
+    for (wchar_t& c : ext) c = static_cast<wchar_t>(towlower(c));
+    return ext == L".mp3" || ext == L".flac" || ext == L".m4a" || ext == L".aac" ||
+           ext == L".ogg" || ext == L".opus" || ext == L".wav" || ext == L".wma" ||
+           ext == L".ape" || ext == L".alac" || ext == L".aiff" || ext == L".aif";
+  };
+
+  std::vector<std::filesystem::path> audio_files;
+  constexpr size_t kMaxDropTracks = 500;
+  for (UINT i = 0; i < count && audio_files.size() < kMaxDropTracks; ++i) {
+    UINT len = DragQueryFileW(hdrop, i, nullptr, 0);
+    if (len == 0) continue;
+    std::wstring wpath(static_cast<size_t>(len) + 1, L'\0');
+    DragQueryFileW(hdrop, i, wpath.data(), len + 1);
+    wpath.resize(len);
+    DWORD attr = GetFileAttributesW(wpath.c_str());
+    if (attr == INVALID_FILE_ATTRIBUTES) continue;
+    std::filesystem::path fp(wpath);
+    if (attr & FILE_ATTRIBUTE_DIRECTORY) {
+      std::vector<std::filesystem::path> dir_files;
+      std::error_code ec;
+      for (auto it = std::filesystem::recursive_directory_iterator(
+               fp, std::filesystem::directory_options::skip_permission_denied, ec);
+           !ec && it != std::filesystem::recursive_directory_iterator();
+           it.increment(ec)) {
+        if (it->is_regular_file(ec) && is_audio_ext(it->path())) {
+          dir_files.push_back(it->path());
+          if (dir_files.size() + audio_files.size() >= kMaxDropTracks) break;
+        }
+      }
+      std::sort(dir_files.begin(), dir_files.end(),
+                [](const std::filesystem::path& a, const std::filesystem::path& b) {
+                  return a.wstring() < b.wstring();
+                });
+      audio_files.insert(audio_files.end(), dir_files.begin(), dir_files.end());
+    } else if (is_audio_ext(fp)) {
+      audio_files.push_back(std::move(fp));
+    }
+  }
+  DragFinish(hdrop);
+
+  if (audio_files.empty()) {
+    show_toast(tr_u8("未发现可播放的音频文件", "No supported audio files found"), false);
+    return;
+  }
+
+  std::vector<TrackItem> tracks;
+  tracks.reserve(audio_files.size());
+  for (const auto& fp : audio_files) {
+    TrackItem t;
+    std::string utf8_path = wide_to_utf8(fp.wstring());
+    std::string uri = file_path_to_uri(utf8_path);
+    t.key = "localfile:" + utf8_path;
+    t.kind = "library";
+    t.title = wide_to_utf8(fp.stem().wstring());
+    t.url = uri;
+    t.direct_url = uri;
+    tracks.push_back(std::move(t));
+  }
+  active_playlist_key_.clear();
+  active_queue_title_.clear();
+  queue_sort_mode_.clear();
+  player_.play_list(tracks, 0);
+  if (tracks.size() == 1) {
+    show_toast(std::string(tr_u8("正在播放：", "Playing: ")) + tracks[0].title, false);
+  } else {
+    show_toast(std::string(tr_u8("已加载 ", "Loaded ")) + std::to_string(tracks.size()) + tr_u8(" 首音频", " tracks"), false);
   }
 }
 
@@ -360,6 +641,8 @@ void MainWindow::open_music_folder_picker() {
     show_toast(err, true);
   } else {
     search_query_.clear();
+    tab_queries_[static_cast<size_t>(MainTab::Library)].clear();
+    set_search_edit_text("");
     tab_loaded(MainTab::Library) = false;
     show_toast(std::string(tr_u8("已切换曲库目录：", "Library folder changed: ")) + folder, false);
     load_library("", "");
@@ -468,6 +751,7 @@ void MainWindow::on_command(WORD id) {
   auto apply_theme = [&]() {
     theme_ = resolve_theme(user_store_.theme);
     reset_gradient_brushes();
+    sync_search_edit_theme();
     BOOL dark_bar = theme_.is_dark ? TRUE : FALSE;
     DwmSetWindowAttribute(hwnd_, 20, &dark_bar, sizeof(dark_bar));
   };
@@ -599,7 +883,6 @@ void MainWindow::on_command(WORD id) {
           show_toast(tr_u8("清除数据失败", "Failed to clear data"), true);
           break;
         }
-        RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\muziko");
         reload_after_store_reset();
         show_toast(tr_u8("已清除本机数据", "Local data cleared"), false);
       }

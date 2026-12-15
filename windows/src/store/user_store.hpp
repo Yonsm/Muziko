@@ -60,10 +60,13 @@ class UserStore {
   bool save_queue() const;
 
   void record_search(const std::string& q);
+  void remove_search_history_item(const std::string& q);
   void clear_search_history();
   void record_podcast_search(const std::string& q);
+  void remove_podcast_history_item(const std::string& q);
   void clear_podcast_history();
   void record_radio_search(const std::string& q);
+  void remove_radio_history_item(const std::string& q);
   void clear_radio_history();
 
   bool is_favorite(const std::string& key) const;

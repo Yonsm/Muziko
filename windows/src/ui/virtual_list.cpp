@@ -82,6 +82,9 @@ void VirtualList::on_wheel(float delta_y) {
   // delta_y > 0 表示向上滚，内容向下移（scroll_y 减小）
   velocity_y_ -= delta_y * 0.42f;
   velocity_y_ = std::clamp(velocity_y_, -65.0f, 65.0f);
+  if (delta_y < 0.0f) {
+    maybe_trigger_near_bottom();
+  }
 }
 
 bool VirtualList::step_inertia() {
@@ -92,12 +95,26 @@ bool VirtualList::step_inertia() {
   float prev = scroll_y_;
   scroll_y_ += velocity_y_;
   clamp_scroll();
+  if (scroll_y_ > prev) {
+    maybe_trigger_near_bottom();
+  }
   if (scroll_y_ == prev) {
+    if (velocity_y_ > 0.0f) maybe_trigger_near_bottom();
     velocity_y_ = 0.0f;
     return false;
   }
   velocity_y_ *= 0.88f;
   return true;
+}
+
+void VirtualList::set_scroll_y(float y) {
+  float prev = scroll_y_;
+  scroll_y_ = y;
+  velocity_y_ = 0.0f;
+  clamp_scroll();
+  if (scroll_y_ > prev) {
+    maybe_trigger_near_bottom();
+  }
 }
 
 void VirtualList::scroll_to_index(int idx) {
@@ -114,6 +131,23 @@ bool VirtualList::is_near_bottom(float threshold_px) const {
   float mscroll = max_scroll();
   if (mscroll <= 0.0f) return false;
   return (mscroll - scroll_y_) <= threshold_px;
+}
+
+void VirtualList::maybe_trigger_near_bottom() {
+  if (!on_near_bottom_ || !has_more_ || footer_loading_ || items_.empty() || near_bottom_in_flight_) {
+    return;
+  }
+  if (!is_near_bottom(kRowHeight * 3.0f)) {
+    return;
+  }
+  uint64_t now = GetTickCount64();
+  if (now - last_near_bottom_ms_ < 350ULL) {
+    return;
+  }
+  near_bottom_in_flight_ = true;
+  last_near_bottom_ms_ = now;
+  on_near_bottom_();
+  near_bottom_in_flight_ = false;
 }
 
 bool VirtualList::on_mouse_move(float x, float y) {

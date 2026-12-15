@@ -11,6 +11,7 @@
 #include "ui/virtual_list.hpp"
 
 #include <windows.h>
+#include <shellapi.h>
 
 #include <atomic>
 #include <condition_variable>
@@ -41,6 +42,7 @@ class MainWindow {
  private:
   enum class OverlayMode { None, Lyrics, Queue };
   enum class MineSubTab { Favorites, LocalPlaylists, CloudPlaylists, Podcast, Radio, History };
+  enum class DockDragMode { None, Seek, Volume };
   struct ChipItem {
     std::wstring label;
     bool selected = false;
@@ -58,6 +60,7 @@ class MainWindow {
   };
 
   static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+  static LRESULT CALLBACK search_edit_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
   LRESULT handle_msg(UINT msg, WPARAM wp, LPARAM lp);
 
   void on_create();
@@ -130,7 +133,19 @@ class MainWindow {
   void open_header_menu(POINT pt);
   static bool is_podcast_dir(const std::string& dir);
 
-  void open_search_dialog();
+  void create_search_edit();
+  void sync_search_edit_font();
+  void sync_search_edit_theme();
+  void sync_search_edit_layout();
+  void set_search_edit_text(const std::string& utf8);
+  std::string get_search_edit_text() const;
+  void focus_search_bar();
+  void clear_inline_search();
+  void submit_inline_search(const std::string& raw_input);
+  void on_search_edit_changed();
+  const std::vector<std::string>& current_search_history() const;
+  D2D1_RECT_F search_history_popup_rect() const;
+  void on_drop_files(HDROP hdrop);
   void open_music_folder_picker();
   void open_podcast_country_menu(POINT screen_pt);
   void open_podcast_board_menu(POINT screen_pt);
@@ -154,6 +169,7 @@ class MainWindow {
   Microsoft::WRL::ComPtr<IDWriteTextFormat> btn_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_active_fmt_;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> search_hist_fmt_;
   uint32_t paint_res_gen_ = 0;
   ImageCache img_cache_;
   AppConfig config_;
@@ -170,6 +186,25 @@ class MainWindow {
   int lyric_scroll_offset_ = 0;
   uint64_t lyric_manual_until_ms_ = 0;
   std::string last_lyric_track_key_;
+
+  // 内联搜索栏状态与原生 Win32 EDIT 子控件
+  HWND search_edit_ = nullptr;
+  WNDPROC search_edit_orig_proc_ = nullptr;
+  HFONT search_edit_font_ = nullptr;
+  HBRUSH search_edit_brush_ = nullptr;
+  bool search_focused_ = false;
+  bool search_syncing_text_ = false;
+  bool search_ime_composing_ = false;
+  bool search_history_open_ = false;
+  bool search_clear_hover_ = false;
+  int search_hist_hover_idx_ = -1;
+  bool search_hist_hover_del_ = false;
+  bool search_hist_hover_clear_ = false;
+  RECT last_search_edit_px_{};
+  bool last_search_edit_visible_ = false;
+  OverlayMode last_layout_overlay_ = OverlayMode::None;
+  bool last_layout_has_chips_ = false;
+  DockDragMode dock_drag_ = DockDragMode::None;
 
   // 顶部工具栏与芯片筛选状态
   std::string search_query_;

@@ -64,10 +64,17 @@ void MainWindow::switch_tab(MainTab tab) {
     }
     return;
   }
-  tab_queries_[static_cast<size_t>(active_tab_)] = search_query_;
+  KillTimer(hwnd_, kTimerSearchDebounce);
+  tab_queries_[static_cast<size_t>(active_tab_)] = search_edit_ ? get_search_edit_text() : search_query_;
   tab_scroll_y_[static_cast<size_t>(active_tab_)] = list_.scroll_y();
   search_query_ = tab_queries_[static_cast<size_t>(tab)];
   active_tab_ = tab;
+  search_history_open_ = false;
+  set_search_edit_text(search_query_);
+  if (search_edit_) {
+    SendMessageW(search_edit_, EM_SETCUEBANNER, TRUE,
+                 reinterpret_cast<LPARAM>(search_placeholder_for_tab(active_tab_)));
+  }
   if (tab != tab_loading_tab_ && !(tab == MainTab::Library && local_scanning_)) scan_bar_hide_ms_ = 0;
   chips_cached_ = false;
   chip_scroll_x_ = 0.0f;
@@ -247,11 +254,14 @@ void MainWindow::load_discover() {
 void MainWindow::sync_list_footer() {
   bool is_queue = (overlay_ == OverlayMode::Queue);
   if (!is_queue && active_tab_ == MainTab::Discover && board_has_more_ && !discover_tracks_.empty()) {
+    list_.set_has_more(true);
     list_.set_footer(board_loading_more_ ? tr(L"加载中…", L"Loading…") : tr(L"加载更多", L"Load More"), board_loading_more_);
   } else if (!is_queue && active_tab_ == MainTab::Library && local_has_more_ && !local_tracks_.empty()) {
     int rem = (std::max)(1, local_total_ - local_offset_);
+    list_.set_has_more(true);
     list_.set_footer(local_loading_more_ ? tr(L"加载中…", L"Loading…") : (tr(L"加载更多（剩余 ", L"Load More (") + std::to_wstring(rem) + tr(L" 首）", L" left)")), local_loading_more_);
   } else {
+    list_.set_has_more(false);
     list_.set_footer(L"", false);
   }
 }
@@ -319,6 +329,8 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
       list_.set_error("");
       if (page.has_transfer) {
         search_query_.clear();
+        tab_queries_[static_cast<size_t>(MainTab::Library)].clear();
+        set_search_edit_text("");
         apply_transfer_imported(page.transfer);
         if (page.transfer.kind != "sources") load_library();
         return;
@@ -500,7 +512,11 @@ void MainWindow::load_podcast_episodes(const PodcastFeed& feed, bool open_queue)
 }
 
 void MainWindow::load_podcasts() {
-  if (active_tab_ == MainTab::Podcast) search_query_.clear();
+  if (active_tab_ == MainTab::Podcast) {
+    search_query_.clear();
+    tab_queries_[static_cast<size_t>(MainTab::Podcast)].clear();
+    set_search_edit_text("");
+  }
   uint32_t gen = ++req_gen_;
   tab_loaded(MainTab::Podcast) = false;
   set_tab_loading(MainTab::Podcast, true);
@@ -570,7 +586,11 @@ void MainWindow::apply_radio_filter() {
 }
 
 void MainWindow::load_radios() {
-  if (active_tab_ == MainTab::Radio) search_query_.clear();
+  if (active_tab_ == MainTab::Radio) {
+    search_query_.clear();
+    tab_queries_[static_cast<size_t>(MainTab::Radio)].clear();
+    set_search_edit_text("");
+  }
   uint32_t gen = ++req_gen_;
   tab_loaded(MainTab::Radio) = false;
   set_tab_loading(MainTab::Radio, true);

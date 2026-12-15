@@ -40,8 +40,8 @@ bool MainWindow::create(HINSTANCE hinst, int ncmdshow) {
   RegisterClassExW(&wc);
 
   hwnd_ = CreateWindowExW(
-      WS_EX_NOREDIRECTIONBITMAP, cls, tr(L"Muziko · 众乐乐", L"Muziko"),
-      WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+      0, cls, tr(L"Muziko · 众乐乐", L"Muziko"),
+      WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
       config_.window_w, config_.window_h,
       nullptr, nullptr, hinst, this);
   if (!hwnd_) return false;
@@ -116,6 +116,21 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DPICHANGED:
       on_dpi_changed(HIWORD(wp), reinterpret_cast<const RECT*>(lp));
       return 0;
+    case WM_ERASEBKGND:
+      return 1;
+    case WM_CTLCOLOREDIT: {
+      if (reinterpret_cast<HWND>(lp) == search_edit_ && search_edit_brush_) {
+        HDC hdc = reinterpret_cast<HDC>(wp);
+        SetTextColor(hdc, d2d_to_colorref(theme_.text_primary));
+        SetBkColor(hdc, d2d_to_colorref(theme_.card));
+        SetBkMode(hdc, OPAQUE);
+        return reinterpret_cast<LRESULT>(search_edit_brush_);
+      }
+      break;
+    }
+    case WM_DROPFILES:
+      on_drop_files(reinterpret_cast<HDROP>(wp));
+      return 0;
     case WM_PAINT: {
       PAINTSTRUCT ps{};
       BeginPaint(hwnd_, &ps);
@@ -128,9 +143,18 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       on_mouse_move(GET_X_LPARAM(lp) * scale, GET_Y_LPARAM(lp) * scale);
       return 0;
     }
-    case WM_MOUSELEAVE:
-      if (list_.on_mouse_leave()) invalidate(false);
+    case WM_MOUSELEAVE: {
+      bool changed = list_.on_mouse_leave();
+      if (search_clear_hover_ || search_hist_hover_idx_ != -1 || search_hist_hover_del_ || search_hist_hover_clear_) {
+        search_clear_hover_ = false;
+        search_hist_hover_idx_ = -1;
+        search_hist_hover_del_ = false;
+        search_hist_hover_clear_ = false;
+        changed = true;
+      }
+      if (changed) invalidate(false);
       return 0;
+    }
     case WM_LBUTTONDOWN: {
       float scale = 96.0f / d2d_.dpi();
       float mx = GET_X_LPARAM(lp) * scale, my = GET_Y_LPARAM(lp) * scale;
@@ -138,6 +162,19 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       on_lbutton_down(mx, my);
       return 0;
     }
+    case WM_LBUTTONUP:
+      if (dock_drag_ != DockDragMode::None) {
+        dock_drag_ = DockDragMode::None;
+        ReleaseCapture();
+        invalidate(false);
+      }
+      return 0;
+    case WM_CAPTURECHANGED:
+      if (dock_drag_ != DockDragMode::None) {
+        dock_drag_ = DockDragMode::None;
+        invalidate(false);
+      }
+      return 0;
     case WM_RBUTTONUP: {
       float scale = 96.0f / d2d_.dpi();
       on_rbutton_up(GET_X_LPARAM(lp) * scale, GET_Y_LPARAM(lp) * scale);
@@ -182,7 +219,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == VK_UP || wp == VK_DOWN) { player_.set_volume(user_store_.volume + (wp == VK_UP ? 0.05 : -0.05)); return 0; }
         if (wp == VK_LEFT && !rep) { player_.play_previous(); return 0; }
         if (wp == VK_RIGHT && !rep) { player_.play_next(false); return 0; }
-        if (wp == 'F' && !rep) { open_search_dialog(); return 0; }
+        if (wp == 'F' && !rep) { focus_search_bar(); return 0; }
         if (wp == 'R' && !rep) { refresh_current_tab(); return 0; }
         if (wp >= '1' && wp <= '5' && !rep) {
           size_t idx = static_cast<size_t>(wp - '1');
@@ -204,8 +241,9 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (ctrl || shift || rep) break;
       if (wp == VK_F5) { refresh_current_tab(); return 0; }
       if (wp == VK_ESCAPE) {
-        if (overlay_ != OverlayMode::None) { OverlayMode prev = overlay_; overlay_ = OverlayMode::None; if (prev == OverlayMode::Queue) restore_or_reload_current_tab(); else invalidate(); return 0; }
-        if (!search_query_.empty()) { search_query_.clear(); tab_queries_[static_cast<size_t>(active_tab_)].clear(); reload_current_tab(); return 0; }
+        if (search_history_open_) { search_history_open_ = false; invalidate(false); return 0; }
+        if (overlay_ != OverlayMode::None) { OverlayMode prev = overlay_; overlay_ = OverlayMode::None; layout(); if (prev == OverlayMode::Queue) restore_or_reload_current_tab(); else invalidate(); return 0; }
+        if (!search_query_.empty() || !get_search_edit_text().empty()) { clear_inline_search(); return 0; }
         break;
       }
       if (wp == VK_SPACE) { trigger_play_or_fallback(); return 0; }
@@ -230,7 +268,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         else { overlay_ = OverlayMode::Queue; list_.set_empty_state(tr(L"暂无曲目", L"No tracks"), L""); set_list_items(user_store_.queue); invalidate(); }
         return 0;
       }
-      if (wp == VK_OEM_2) { open_search_dialog(); return 0; }
+      if (wp == VK_OEM_2) { focus_search_bar(); return 0; }
       break;
     }
     case WM_TIMER:
@@ -252,15 +290,14 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         if (!list_.step_inertia()) {
           KillTimer(hwnd_, kTimerInertia);
         }
-        if (overlay_ == OverlayMode::None && list_.is_near_bottom()) {
-          if (active_tab_ == MainTab::Library && local_has_more_ && !local_loading_more_) {
-            load_more_library();
-          } else if (active_tab_ == MainTab::Discover &&
-                     board_has_more_ && !board_loading_more_) {
-            load_more_board();
-          }
-        }
         invalidate(false);
+      } else if (wp == kTimerSearchDebounce) {
+        KillTimer(hwnd_, kTimerSearchDebounce);
+        if (active_tab_ == MainTab::Library && overlay_ == OverlayMode::None) {
+          search_query_ = get_search_edit_text();
+          tab_queries_[static_cast<size_t>(MainTab::Library)] = search_query_;
+          load_library(search_query_, local_dir_filter_);
+        }
       } else if (wp == kTimerRescan) {
         uint64_t now = GetTickCount64();
         if (local_scanning_ && active_tab_ == MainTab::Library && now >= next_scan_poll_ms_) {
@@ -287,6 +324,26 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       }
       return 0;
     case WM_COMMAND:
+      if (LOWORD(wp) == kCtrlSearchEdit) {
+        WORD code = HIWORD(wp);
+        if (code == EN_CHANGE) {
+          on_search_edit_changed();
+        } else if (code == EN_SETFOCUS) {
+          search_focused_ = true;
+          if (get_search_edit_text().empty() && !current_search_history().empty()) {
+            search_history_open_ = true;
+          }
+          invalidate(false);
+        } else if (code == EN_KILLFOCUS) {
+          search_focused_ = false;
+          search_history_open_ = false;
+          search_hist_hover_idx_ = -1;
+          search_hist_hover_del_ = false;
+          search_hist_hover_clear_ = false;
+          invalidate(false);
+        }
+        return 0;
+      }
       on_command(LOWORD(wp));
       return 0;
     case WM_CLOSE:
@@ -428,6 +485,16 @@ void MainWindow::on_create() {
   }
 
   setup_tray();
+  DragAcceptFiles(hwnd_, TRUE);
+  create_search_edit();
+  list_.set_on_near_bottom([this]() {
+    if (overlay_ != OverlayMode::None) return;
+    if (active_tab_ == MainTab::Library && local_has_more_ && !local_loading_more_) {
+      load_more_library();
+    } else if (active_tab_ == MainTab::Discover && board_has_more_ && !board_loading_more_) {
+      load_more_board();
+    }
+  });
   layout();
   SetTimer(hwnd_, kTimerPlayback, 250, nullptr);
   if (user_store_.mine_tab == "podcast") mine_sub_ = MineSubTab::Podcast;
@@ -472,6 +539,7 @@ void MainWindow::clear_remote_caches() {
   for (bool& loaded : tab_loaded_) loaded = false;
   for (auto& q : tab_queries_) q.clear();
   search_query_.clear();
+  set_search_edit_text("");
   chips_cached_ = false;
 }
 
@@ -555,6 +623,10 @@ void MainWindow::apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus>
     }
   }
   if (changed) user_store_.save();
+  if (search_edit_) {
+    SendMessageW(search_edit_, EM_SETCUEBANNER, TRUE,
+                 reinterpret_cast<LPARAM>(search_placeholder_for_tab(active_tab_)));
+  }
   reload_current_tab();
   invalidate();
 }
@@ -613,6 +685,7 @@ void MainWindow::on_destroy() {
   KillTimer(hwnd_, kTimerPlayback);
   KillTimer(hwnd_, kTimerInertia);
   KillTimer(hwnd_, kTimerRescan);
+  KillTimer(hwnd_, kTimerSearchDebounce);
 
   WINDOWPLACEMENT wp{sizeof(wp)};
   if (GetWindowPlacement(hwnd_, &wp)) {
@@ -648,6 +721,11 @@ void MainWindow::on_destroy() {
   btn_fmt_.Reset();
   lrc_fmt_.Reset();
   lrc_active_fmt_.Reset();
+  search_hist_fmt_.Reset();
+  if (search_edit_font_) { DeleteObject(search_edit_font_); search_edit_font_ = nullptr; }
+  if (search_edit_brush_) { DeleteObject(search_edit_brush_); search_edit_brush_ = nullptr; }
+  search_edit_ = nullptr;
+  search_edit_orig_proc_ = nullptr;
   list_.reset_device_resources();
   dock_.reset_device_resources();
   d2d_.shutdown();
@@ -678,6 +756,7 @@ void MainWindow::on_dpi_changed(UINT new_dpi, const RECT* suggested) {
   }
   d2d_.set_dpi(static_cast<float>(new_dpi));
   img_cache_.sync_device(d2d_.dc(), d2d_.device_generation());
+  sync_search_edit_font();
   layout();
   invalidate(false);
 }
@@ -685,20 +764,31 @@ void MainWindow::on_dpi_changed(UINT new_dpi, const RECT* suggested) {
 void MainWindow::layout() {
   float w = d2d_.dip_width();
   float h = d2d_.dip_height();
-  float top_bar_h = 54.0f;
-  float chip_bar_h = get_chips().empty() ? 0.0f : 38.0f;
+  bool show_browse = (overlay_ == OverlayMode::None);
+  bool has_chips = show_browse && !get_chips().empty();
+  last_layout_overlay_ = overlay_;
+  last_layout_has_chips_ = has_chips;
+  float search_h = show_browse ? kSearchSectionH : 0.0f;
+  float chip_bar_h = has_chips ? kChipSectionH : 0.0f;
   float hpad = (w <= 430.0f) ? 12.0f : 16.0f;
   float dock_h = DockBar::height_for_width(w - hpad * 2.0f);
   float dock_bot = h - 12.0f;
-  float dock_top = std::max(top_bar_h + chip_bar_h + 60.0f, dock_bot - dock_h);
+  float dock_top = std::max(kTopBarH + search_h + chip_bar_h + 60.0f, dock_bot - dock_h);
   dock_.set_bounds(D2D1::RectF(hpad, dock_top, w - hpad, dock_bot));
-  list_.set_bounds(D2D1::RectF(10.0f, top_bar_h + chip_bar_h, w - 10.0f, h));
+  list_.set_bounds(D2D1::RectF(10.0f, kTopBarH + search_h + chip_bar_h, w - 10.0f, h));
   list_.set_bottom_inset(dock_h + 24.0f);
+  sync_search_edit_layout();
 }
 
 void MainWindow::invalidate(bool dirty_chips) {
   if (dirty_chips) chips_cached_ = false;
-  if (hwnd_ && gate_->alive.load()) InvalidateRect(hwnd_, nullptr, FALSE);
+  if (hwnd_ && gate_->alive.load()) {
+    bool has_chips = (overlay_ == OverlayMode::None) && !get_chips().empty();
+    if (overlay_ != last_layout_overlay_ || has_chips != last_layout_has_chips_) {
+      layout();
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);
+  }
 }
 
 void MainWindow::show_toast(const std::string& msg, bool is_error, bool persist) {
@@ -777,6 +867,7 @@ void MainWindow::show_tray_menu() {
 void MainWindow::reload_after_store_reset() {
   theme_ = resolve_theme(user_store_.theme);
   reset_gradient_brushes();
+  sync_search_edit_theme();
   BOOL dark_bar = theme_.is_dark ? TRUE : FALSE;
   DwmSetWindowAttribute(hwnd_, 20, &dark_bar, sizeof(dark_bar));
   player_.on_queue_replaced();
@@ -817,7 +908,12 @@ void MainWindow::handle_scheme_url(const std::wstring& uri, bool probe) {
     return [this, res = std::move(res), err = std::move(err), ok, probe]() {
       if (!ok) { show_toast(err.empty() ? tr_u8("导入失败", "Import failed") : err, true); return; }
       if (res.kind.empty()) return;
-      if (probe) { search_query_.clear(); if (active_tab_ == MainTab::Mine) load_mine(); }
+      if (probe) {
+        search_query_.clear();
+        tab_queries_[static_cast<size_t>(active_tab_)].clear();
+        set_search_edit_text("");
+        if (active_tab_ == MainTab::Mine) load_mine();
+      }
       apply_transfer_imported(res);
     };
   });
