@@ -1113,7 +1113,6 @@ struct DataTransferSheet: View {
                     .font(.system(size: 13, design: .monospaced))
                     .foregroundStyle(pal.text)
                     .scrollContentBackground(.hidden)
-                    .noWrapEditor(inputText, size: 13)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 6)
                     .onValueChange(of: inputText) { _ in textError = nil }
