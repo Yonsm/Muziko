@@ -825,12 +825,12 @@ class PlaybackEngine(context: Context) {
         // 两级回退：在线曲目先刷新直链（stage 1），再走本地/远程代理（stage 2）；播客/电台直连失败直接走代理（stage 2）。
         if (track.kind != "library") {
             if (retryStage == 0 && track.kind == "online") {
-                notifyToast(tr("播放失败，正在重新获取直链...", "Playback failed, refreshing URL..."))
+                notifyToast(tr("播放失败，正在重新获取直链…", "Playback failed, refreshing URL…"))
                 playCurrent(stage = 1, resumeAtMs = currentPositionMs)
                 return
             }
             if (retryStage < 2 && !forceProxy) {
-                notifyToast(if (audioQuality == AudioQuality.LOSSLESS) tr("直连受限，正在切换代理并临时降为高品...", "Direct failed, retrying via proxy (High)...") else tr("直连受限，正在切换代理重试...", "Direct stream failed, retrying via proxy..."))
+                notifyToast(if (audioQuality == AudioQuality.LOSSLESS) tr("直连受限，正在切换代理并临时降为高品…", "Direct failed, retrying via proxy (High)…") else tr("直连受限，正在切换代理重试…", "Direct stream failed, retrying via proxy…"))
                 playCurrent(stage = 2, resumeAtMs = currentPositionMs)
                 return
             }

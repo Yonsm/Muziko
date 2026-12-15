@@ -532,7 +532,7 @@ internal fun PlayerActivity.enterPlaylist(pl: TrackItem, openQueue: Boolean = tr
 }
 
 private fun PlayerActivity.openOnlinePlaylistFromPaste(input: String) {
-    toast(tr("正在解析歌单链接...", "Resolving playlist link..."))
+    toast(tr("正在解析歌单链接…", "Resolving playlist link…"))
     runIo {
         try {
             val (pl, tracks) = client.fetchOnlinePlaylistDetail(input = input, limit = 500, offset = 0)
@@ -555,7 +555,7 @@ private fun PlayerActivity.openOnlinePlaylistFromPaste(input: String) {
 }
 
 private fun PlayerActivity.importOnlinePlaylistAsLocal(pl: TrackItem) {
-    toast(tr("正在导入歌单「${pl.title}」...", "Importing \"${pl.title}\"..."))
+    toast(tr("正在导入歌单「${pl.title}」…", "Importing \"${pl.title}\"…"))
     runIo {
         try {
             val (_, tracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 500, offset = 0)
@@ -817,7 +817,7 @@ internal fun PlayerActivity.loadRadioBoard(boardId: String) {
     val regionId = features.feedRegionId("radio")
     val mode = radioSourceMode.ifEmpty { regionId }
     val isRegion = regionId.isNotEmpty() && mode == regionId
-    val targetId = if (isRegion) boardId.ifEmpty { "hot" } else boardId
+    val targetId = boardId
     activeRadioBoardId = targetId
     radioSourceMode = mode
     userStore.setRadioSource(mode)

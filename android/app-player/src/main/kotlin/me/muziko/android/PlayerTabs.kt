@@ -322,10 +322,10 @@ internal fun PlayerActivity.syncLoadMoreFooter() {
     if (!isLoadMoreFooterReady) return
     val (show, loading, label) = when {
         activeTab == "online" && boardHasMore && onlineTracks.isNotEmpty() ->
-            Triple(true, boardLoadingMore, if (boardLoadingMore) tr("加载中...", "Loading...") else tr("加载更多", "Load more"))
+            Triple(true, boardLoadingMore, if (boardLoadingMore) tr("加载中…", "Loading…") else tr("加载更多", "Load more"))
         activeTab == "library" && localRawOffset < localTotal && localTracks.isNotEmpty() -> {
             val rem = (localTotal - localRawOffset).coerceAtLeast(1)
-            Triple(true, localLoadingMore, if (localLoadingMore) tr("加载中...", "Loading...") else tr("加载更多（剩余 $rem 首）", "Load more ($rem left)"))
+            Triple(true, localLoadingMore, if (localLoadingMore) tr("加载中…", "Loading…") else tr("加载更多（剩余 $rem 首）", "Load more ($rem left)"))
         }
         else -> Triple(false, false, "")
     }
@@ -396,8 +396,8 @@ private fun PlayerActivity.renderOnlineTabImpl() {
         )
     } else {
         val emptyMsg = when {
-            boardLoading && activeBoardIsPlaylists() -> tr("正在加载歌单...", "Loading playlists...")
-            boardLoading -> tr("正在加载曲目...", "Loading tracks...")
+            boardLoading && activeBoardIsPlaylists() -> tr("正在加载歌单…", "Loading playlists…")
+            boardLoading -> tr("正在加载曲目…", "Loading tracks…")
             onlineSearchMode -> tr("未找到匹配结果", "No matching results")
             activeBoardIsPlaylists() -> tr("暂无歌单，可输入关键词搜索或粘贴歌单链接", "No playlists — search or paste a playlist URL")
             visibleBoards.isEmpty() -> tr("输入歌名或歌手搜索", "Search by song or artist")
@@ -564,7 +564,7 @@ private fun PlayerActivity.renderLibraryTabImpl() {
         val showPickDir = !localScanning && !features.isRemote && localTracks.isEmpty() && localQueryText.isEmpty() && selectedLocalDir.isEmpty()
         updateEmptyHint(
             when {
-                localScanning -> tr("正在扫描曲库...", "Scanning library...")
+                localScanning -> tr("正在扫描曲库…", "Scanning library…")
                 features.isRemote -> tr("远程曲库暂无音频", "No tracks in remote library")
                 showPickDir -> tr("暂无本地音频", "No local audio")
                 else -> tr("没有匹配的曲目", "No matching tracks")
@@ -657,7 +657,7 @@ private fun PlayerActivity.renderPodcastTabImpl() {
         addBarChip(cardsScroll, cardsContainer, tr("搜索结果 · ${podcastSearchResults.size}", "Results · ${podcastSearchResults.size}"), true) {}
     }
     if (isPodRemote) {
-        val boardsToShow = if (podcastBoards.isNotEmpty()) podcastBoards else listOf(PodcastBoard("", tr("总榜", "Top")))
+        val boardsToShow = if (podcastBoards.isNotEmpty()) podcastBoards else listOf(FeedBoard("", tr("总榜", "Top")))
         for (b in boardsToShow) {
             addBarChip(cardsScroll, cardsContainer, b.name, !podcastSearchMode && activePodcastBoardId == b.id) { loadPodcastBoard(b.id) }
         }
@@ -686,7 +686,7 @@ private fun PlayerActivity.renderPodcastTabImpl() {
         )
     } else {
         updateEmptyHint(
-            if (podcastLoading) tr("正在加载播客榜单...", "Loading podcasts...") else tr("暂无播客频道，可输入关键词搜索", "No podcasts — search by keyword"),
+            if (podcastLoading) tr("正在加载播客榜单…", "Loading podcasts…") else tr("暂无播客频道，可输入关键词搜索", "No podcasts — search by keyword"),
             empty = empty
         )
     }
@@ -708,6 +708,7 @@ private fun PlayerActivity.renderRadioTabImpl() {
     val applyRadioPlain: (String) -> Unit = { src ->
         invalidateRadioRequests()
         radioSourceMode = src
+        selectedRadioCat = ""
         userStore.setRadioSource(src)
         exitSearchMode("radio")
         if (!features.feedIsRemote("radio", src)) {
@@ -747,9 +748,10 @@ private fun PlayerActivity.renderRadioTabImpl() {
                     } else {
                         invalidateRadioRequests()
                         radioSourceMode = rid
+                        selectedRadioCat = ""
                         userStore.setRadioSource(rid)
                         exitSearchMode("radio")
-                        activeRadioBoardId = "hot"
+                        activeRadioBoardId = ""
                         radioBoards = emptyList()
                         radioPublicStations = emptyList()
                         loadRadioBoard(activeRadioBoardId)
@@ -773,7 +775,7 @@ private fun PlayerActivity.renderRadioTabImpl() {
             if (isRemote) {
                 val boardsToShow = when {
                     radioBoards.isNotEmpty() -> radioBoards
-                    isRegion -> listOf(RadioBoard("hot", tr("全部", "All")))
+                    isRegion -> listOf(FeedBoard("", tr("全部", "All")))
                     else -> emptyList()
                 }
                 for (b in boardsToShow) {
@@ -788,7 +790,8 @@ private fun PlayerActivity.renderRadioTabImpl() {
 
         else -> {
             cardsScroll.visibility = View.VISIBLE
-            val cats = radios.map { it.displayCategory }.distinct().sorted()
+            val cats = radios.map { it.displayCategory }.distinct()
+            if (selectedRadioCat.isNotEmpty() && selectedRadioCat !in cats) selectedRadioCat = ""
             addBarChip(cardsScroll, cardsContainer, tr("全部 (${radios.size})", "All (${radios.size})"), selectedRadioCat.isEmpty()) {
                 selectedRadioCat = ""
                 renderRadioTab()
@@ -818,7 +821,7 @@ private fun PlayerActivity.renderRadioTabImpl() {
             isError = true
         )
     } else {
-        updateEmptyHint(if (radioLoading) tr("正在加载电台榜单...", "Loading radio stations...") else tr("暂无匹配电台，输入关键词点击「搜索」可在线发现", "No matching stations — search to discover online"))
+        updateEmptyHint(if (radioLoading) tr("正在加载电台榜单…", "Loading radio stations…") else tr("暂无匹配电台，输入关键词点击「搜索」可在线发现", "No matching stations — search to discover online"))
     }
     trackAdapter.notifyDataSetChanged()
 }
@@ -936,7 +939,7 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
         } else {
             updateEmptyHint(
                 when {
-                    cloudPlLoading.contains(src) -> tr("正在加载云端歌单...", "Loading cloud playlists...")
+                    cloudPlLoading.contains(src) -> tr("正在加载云端歌单…", "Loading cloud playlists…")
                     q.isNotEmpty() -> tr("没有匹配的歌单", "No matching playlists")
                     else -> tr("暂无云端歌单", "No cloud playlists")
                 },

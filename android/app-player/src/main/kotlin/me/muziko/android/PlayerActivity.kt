@@ -137,7 +137,7 @@ class PlayerActivity : Activity() {
     internal var activeLocalReq: RequestIdentity? = null
     internal var podcastSourceMode = ""
     internal var podcastCountry = "cn"
-    internal var podcastBoards: List<PodcastBoard> = emptyList()
+    internal var podcastBoards: List<FeedBoard> = emptyList()
     internal var activePodcastBoardId = ""
     internal var podcastListFeeds: List<PodcastFeed> = emptyList()
     internal var podcastSearchResults: List<PodcastFeed> = emptyList()
@@ -151,8 +151,8 @@ class PlayerActivity : Activity() {
     internal var radioSourceMode = ""
     internal var radioCountry = ""
     internal var radioCountries: List<CountryOption> = emptyList()
-    internal var radioBoards: List<RadioBoard> = emptyList()
-    internal var activeRadioBoardId = "hot"
+    internal var radioBoards: List<FeedBoard> = emptyList()
+    internal var activeRadioBoardId = ""
     internal var radioPublicStations: List<TrackItem> = emptyList()
     internal var radioSearchResults: List<TrackItem> = emptyList()
     internal var radioSearchMode = false
@@ -978,7 +978,7 @@ class PlayerActivity : Activity() {
         boards = emptyList(); activeBoardId = ""; onlineTracks = emptyList(); boardHasMore = false; onlineSearchMode = false; boardError = null
         cloudPlaylists.clear(); cloudPlLoading.clear(); cloudPlErrors.clear()
         podcastFeeds = emptyList(); podcastBoards = emptyList(); podcastListFeeds = emptyList(); activePodcastBoardId = ""; podcastSearchMode = false; podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastError = null
-        radios = emptyList(); radioBoards = emptyList(); radioPublicStations = emptyList(); activeRadioBoardId = "hot"; radioCountries = emptyList(); radioSearchMode = false; radioSearchResults = emptyList()
+        radios = emptyList(); selectedRadioCat = ""; radioBoards = emptyList(); radioPublicStations = emptyList(); activeRadioBoardId = ""; radioCountries = emptyList(); radioSearchMode = false; radioSearchResults = emptyList()
         loadedTabs.remove("online"); loadedTabs.remove("podcast"); loadedTabs.remove("radio")
         if (feat.onlineSources.size <= 1) {
             selectedSource = feat.onlineSources.firstOrNull().orEmpty()

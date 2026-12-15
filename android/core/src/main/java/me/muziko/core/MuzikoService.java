@@ -154,7 +154,7 @@ public class MuzikoService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        startInForeground(tr("正在启动 Muziko 核心...", "Starting Muziko core..."));
+        startInForeground(tr("正在启动 Muziko 核心…", "Starting Muziko core…"));
     }
 
     @Override
@@ -192,7 +192,7 @@ public class MuzikoService extends Service {
                 MuzikoConfig.setMcpEnabled(this, intent.getBooleanExtra("mcp", true));
             }
             configured = intent.getExtras() != null && !intent.getExtras().isEmpty();
-            if (configured) appendLog("应用命令行配置并重启核心");
+            if (configured) appendLog(tr("应用命令行配置并重启核心", "Applying CLI config and restarting core"));
         }
         final boolean restart = configured || ACTION_RESTART.equals(action);
         worker.execute(() -> {

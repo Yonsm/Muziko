@@ -871,7 +871,7 @@ private fun PlayerActivity.showQrLoginDialog(meta: SourceMeta, name: String) {
     card.addView(qrStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
 
     val statusTv = TextView(this).apply {
-        text = tr("正在获取二维码...", "Loading QR code...")
+        text = tr("正在获取二维码…", "Loading QR code…")
         textSize = 12.5f
         setTextColor(th.text2)
         gravity = Gravity.CENTER
@@ -885,7 +885,7 @@ private fun PlayerActivity.showQrLoginDialog(meta: SourceMeta, name: String) {
         polling = false
         val isRefresh = qrIv.drawable != null
         statusTv.setTextColor(th.text2); statusTv.setTypeface(null, Typeface.NORMAL); statusTv.background = null; statusTv.setPadding(0, 0, 0, 0)
-        if (!isRefresh) statusTv.text = tr("正在获取二维码...", "Loading QR code...")
+        if (!isRefresh) statusTv.text = tr("正在获取二维码…", "Loading QR code…")
         runIo {
             try {
                 val res = client.startVipQr(meta.id)

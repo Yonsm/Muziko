@@ -160,7 +160,7 @@ class PlayerService : Service() {
         return builder
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(tr("众乐乐", "Muziko"))
-            .setContentText(tr("正在处理播放控制...", "Handling playback control..."))
+            .setContentText(tr("正在处理播放控制…", "Handling playback control…"))
             .build()
     }
 

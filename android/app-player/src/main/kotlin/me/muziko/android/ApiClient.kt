@@ -16,6 +16,7 @@ data class ResolvedPlayback(
 class MuzikoClient {
 
     private fun call(op: String, args: JSONObject = JSONObject()): JSONObject = try {
+        if (op != "userdata_put" && !args.has("lang")) args.put("lang", MuzikoL10n.langCode)
         EmbeddedCore.invoke(op, args)
     } catch (e: Throwable) {
         throw IOException(e.message ?: tr("核心调用失败", "Core call failed"))
@@ -26,7 +27,7 @@ class MuzikoClient {
     }
 
     fun fetchFeatures(): ServerFeatures =
-        parseFeatures(call("health", JSONObject().put("lang", MuzikoL10n.langCode)))
+        parseFeatures(call("health"))
 
     private fun parseFeatures(obj: JSONObject): ServerFeatures {
         val h = obj.optJSONObject("health") ?: JSONObject()
@@ -107,7 +108,6 @@ class MuzikoClient {
             put("offset", offset)
             put("limit", limit.coerceIn(1, 500))
             if (includeDirs) put("dirs", true)
-            put("lang", MuzikoL10n.langCode)
         }
         val obj = call("library", args)
         obj.optJSONObject("transfer")?.let {
@@ -145,7 +145,6 @@ class MuzikoClient {
 
     fun fetchBoardsWithFirst(source: String = "", includeFirst: Boolean = true, limit: Int = 30): BoardsResult {
         val args = JSONObject().apply {
-            put("lang", MuzikoL10n.langCode)
             if (source.isNotEmpty()) put("source", source)
             if (includeFirst) { put("first", true); put("limit", limit) }
         }
@@ -171,7 +170,6 @@ class MuzikoClient {
         val args = JSONObject().apply {
             put("id", boardId)
             put("limit", limit)
-            put("lang", MuzikoL10n.langCode)
             if (offset > 0) put("offset", offset)
             if (query.isNotEmpty()) put("q", query)
         }
@@ -182,7 +180,7 @@ class MuzikoClient {
 
     fun fetchOnlinePlaylists(source: String = "", query: String = "", mine: Boolean = false, limit: Int = 30, offset: Int = 0, refresh: Boolean = false): BoardTracksPage {
         val args = JSONObject().apply {
-            put("limit", limit); put("offset", offset.coerceAtLeast(0)); put("mine", mine); put("lang", MuzikoL10n.langCode)
+            put("limit", limit); put("offset", offset.coerceAtLeast(0)); put("mine", mine)
             if (refresh) put("refresh", true)
             if (source.isNotEmpty()) put("source", source)
             if (query.isNotEmpty()) put("q", query)
@@ -193,7 +191,7 @@ class MuzikoClient {
 
     fun fetchOnlinePlaylistDetail(source: String = "", id: String = "", input: String = "", limit: Int = 50, offset: Int = 0): Pair<TrackItem, List<TrackItem>> {
         val args = JSONObject().apply {
-            put("limit", limit); put("offset", offset.coerceAtLeast(0)); put("lang", MuzikoL10n.langCode)
+            put("limit", limit); put("offset", offset.coerceAtLeast(0))
             if (source.isNotEmpty()) put("source", source)
             if (id.isNotEmpty()) put("id", id)
             if (input.isNotEmpty()) put("input", input)
@@ -213,10 +211,9 @@ class MuzikoClient {
         tracks: List<TrackItem> = emptyList(),
         dir: String = "",
         fromSource: String = "",
-        fromId: String = "",
-        lang: String = MuzikoL10n.langCode
+        fromId: String = ""
     ): String {
-        val args = JSONObject().put("source", targetSource).put("lang", lang)
+        val args = JSONObject().put("source", targetSource)
         if (dir.isNotEmpty()) {
             args.put("dir", dir)
         } else if (fromSource.isNotEmpty() && fromId.isNotEmpty()) {
@@ -233,9 +230,9 @@ class MuzikoClient {
         return obj.optString("message")
     }
 
-    fun fetchExportProgress(targetSource: String, lang: String = MuzikoL10n.langCode): String =
+    fun fetchExportProgress(targetSource: String): String =
         runCatching {
-            val obj = call("playlist_export_status", JSONObject().put("source", targetSource).put("lang", lang))
+            val obj = call("playlist_export_status", JSONObject().put("source", targetSource))
             if (obj.optBoolean("active")) obj.optString("message") else ""
         }.getOrDefault("")
 
@@ -243,7 +240,6 @@ class MuzikoClient {
         val args = JSONObject().apply {
             put("q", query)
             put("limit", limit)
-            put("lang", MuzikoL10n.langCode)
             if (offset > 0) put("offset", offset)
             if (source.isNotEmpty()) put("source", source)
         }
@@ -303,32 +299,21 @@ class MuzikoClient {
     }
 
     fun fetchPodcastFeeds(): List<PodcastFeed> =
-        parsePodcastFeeds(call("podcasts", JSONObject().put("lang", MuzikoL10n.langCode)).optJSONArray("list"))
+        parsePodcastFeeds(call("podcasts").optJSONArray("list"))
 
     fun fetchPodcastBoards(genre: String = "", limit: Int = 20, country: String = ""): PodcastBoardsResult {
         val args = JSONObject().apply {
             put("limit", limit)
-            put("lang", MuzikoL10n.langCode)
             if (genre.isNotEmpty()) put("genre", genre)
             if (country.isNotEmpty()) put("country", country)
         }
         val obj = call("podcasts_boards", args)
-        val bArr = obj.optJSONArray("boards")
-        val boards = buildList {
-            if (bArr != null) {
-                for (i in 0 until bArr.length()) {
-                    val b = bArr.optJSONObject(i) ?: continue
-                    val name = b.optString("name")
-                    if (name.isNotEmpty()) add(PodcastBoard(b.optString("id"), name))
-                }
-            }
-        }
+        val boards = parseFeedBoards(obj.optJSONArray("boards"))
         return PodcastBoardsResult(boards, parsePodcastFeeds(obj.optJSONArray("list")))
     }
 
     fun fetchPodcastEpisodes(feed: PodcastFeed): List<TrackItem> {
         val args = JSONObject().apply {
-            put("lang", MuzikoL10n.langCode)
             if (feed.url.isNotEmpty()) {
                 put("url", feed.url)
                 put("name", feed.name)
@@ -340,27 +325,16 @@ class MuzikoClient {
         return parseTracks(obj.optJSONArray("episodes") ?: obj.optJSONArray("list"), "podcast")
     }
 
-    fun fetchRadios(): List<TrackItem> = parseTracks(call("radios", JSONObject().put("lang", MuzikoL10n.langCode)).optJSONArray("list"), "radio")
+    fun fetchRadios(): List<TrackItem> = parseTracks(call("radios").optJSONArray("list"), "radio")
 
-    fun fetchRadioBoards(id: String = "hot", limit: Int = 0, country: String = ""): RadioBoardsResult {
+    fun fetchRadioBoards(id: String = "", limit: Int = 0, country: String = ""): RadioBoardsResult {
         val args = JSONObject().apply {
-            put("lang", MuzikoL10n.langCode)
             if (id.isNotEmpty()) put("id", id)
             if (limit > 0) put("limit", limit)
             if (country.isNotEmpty()) put("country", country)
         }
         val obj = call("radios_boards", args)
-        val bArr = obj.optJSONArray("boards")
-        val boards = buildList {
-            if (bArr != null) {
-                for (i in 0 until bArr.length()) {
-                    val b = bArr.optJSONObject(i) ?: continue
-                    val bid = b.optString("id")
-                    val name = b.optString("name")
-                    if (name.isNotEmpty()) add(RadioBoard(bid, name))
-                }
-            }
-        }
+        val boards = parseFeedBoards(obj.optJSONArray("boards"))
         val cArr = obj.optJSONArray("countries")
         val countries = buildList {
             if (cArr != null) {
@@ -376,10 +350,19 @@ class MuzikoClient {
         return RadioBoardsResult(boards, stations, countries)
     }
 
+    private fun parseFeedBoards(arr: JSONArray?): List<FeedBoard> = buildList {
+        if (arr == null) return@buildList
+        for (i in 0 until arr.length()) {
+            val b = arr.optJSONObject(i) ?: continue
+            val bid = b.optString("id")
+            val name = b.optString("name").ifEmpty { if (bid.isEmpty()) tr("全部", "All") else "" }
+            if (name.isNotEmpty()) add(FeedBoard(bid, name))
+        }
+    }
+
     fun resolvePodcastInput(input: String, country: String = ""): PodcastResolveResult {
         val args = JSONObject().apply {
             put("input", input)
-            put("lang", MuzikoL10n.langCode)
             if (country.isNotEmpty()) put("country", country)
         }
         val obj = call("podcast_resolve", args)
@@ -398,7 +381,6 @@ class MuzikoClient {
     fun resolveRadioInput(input: String, country: String = ""): RadioResolveResult {
         val args = JSONObject().apply {
             put("input", input)
-            put("lang", MuzikoL10n.langCode)
             if (country.isNotEmpty()) put("country", country)
         }
         val obj = call("radio_resolve", args)
@@ -482,7 +464,6 @@ class MuzikoClient {
             put("rid", track.rid)
             put("url", track.directUrl.ifEmpty { track.url })
             put("dir", dir)
-            put("lang", MuzikoL10n.langCode)
             put("quality", quality.value)
             put("title", track.title)
             put("artist", track.artist.ifEmpty { track.feedName })
@@ -561,7 +542,7 @@ class MuzikoClient {
         useDefault: Boolean = false,
         preview: Boolean = false
     ): SourcesResult {
-        val args = JSONObject().put("lang", MuzikoL10n.langCode)
+        val args = JSONObject()
         if (raw.isNotEmpty()) args.put("raw", raw)
         if (toggle.isNotEmpty()) args.put("toggle", toggle)
         if (del.isNotEmpty()) args.put("del", del)
@@ -586,7 +567,7 @@ class MuzikoClient {
     data class TransferPollResult(val status: String, val kind: String, val received: Boolean, val health: ServerFeatures?, val vips: List<VIPStatus>?)
 
     fun transferExport(kind: String): TransferExportResult {
-        val d = call("transfer_export", JSONObject().put("kind", kind).put("lang", MuzikoL10n.langCode))
+        val d = call("transfer_export", JSONObject().put("kind", kind))
         return TransferExportResult(d.optString("kind", kind), d.optString("json", "{}"), d.optString("tianshu", ""), d.optString("filename", ""), d.optBoolean("empty", false))
     }
 
@@ -597,10 +578,10 @@ class MuzikoClient {
     }
 
     fun transferImport(kind: String, text: String, probe: Boolean = false): TransferImportResult =
-        parseTransferImport(call("transfer_import", JSONObject().put("kind", kind).put("text", text).put("lang", MuzikoL10n.langCode).apply { if (probe) put("probe", true) }), kind)
+        parseTransferImport(call("transfer_import", JSONObject().put("kind", kind).put("text", text).apply { if (probe) put("probe", true) }), kind)
 
     fun transferStart(kind: String): TransferStartResult {
-        val d = call("transfer_start", JSONObject().put("kind", kind).put("lang", MuzikoL10n.langCode))
+        val d = call("transfer_start", JSONObject().put("kind", kind))
         val raw = d.optString("qrPng")
         val b64 = raw.substringAfter(',', raw)
         val bytes = if (b64.isNotEmpty()) android.util.Base64.decode(b64, android.util.Base64.DEFAULT) else ByteArray(0)

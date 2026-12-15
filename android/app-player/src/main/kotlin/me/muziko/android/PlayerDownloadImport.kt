@@ -379,7 +379,7 @@ internal fun PlayerActivity.importAudioUris(uris: List<Uri>) {
     }
     ensureMusicDirWritableForDownload {
         val musicDir = java.io.File(MuzikoConfig.getMusicDir(this))
-        toast(tr("正在导入 ${uris.size} 个音频文件...", "Importing ${uris.size} audio file(s)..."))
+        toast(tr("正在导入 ${uris.size} 个音频文件…", "Importing ${uris.size} audio file(s)…"))
         runIo {
             var ok = 0
             var skipped = 0
