@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"muziko/config"
+	"muziko/internal/update"
 	"muziko/library"
 	"muziko/source"
 	"muziko/store"
@@ -32,9 +33,11 @@ type Service struct {
 	Radios    *source.RadioService
 	Podcasts  *source.PodcastService
 	Cache     *ByteLRU
+	Updater   *update.Checker
 
 	downloads      chan struct{}
 	reloadMu       sync.Mutex
+	updaterMu      sync.Mutex
 	vipMu          sync.Mutex
 	vipMeta        map[string]VIP
 	vipProbing     map[string]chan struct{}
@@ -93,6 +96,7 @@ func New(cfg config.Config, lib *library.Library, providers *source.OnlineRegist
 		Cfg: cfg, Library: lib, UserStore: store.New(cfg.DataFile),
 		Providers: providers, Radios: radios, Podcasts: podcasts,
 		Cache: NewByteLRU(int64(cfg.CacheMB) << 20), downloads: make(chan struct{}, budget),
+		Updater:    update.NewChecker(update.CheckerConfig{}),
 		vipMeta:    LoadVIPs(cfg.DataFile),
 		vipProbing: make(map[string]chan struct{}),
 	}
@@ -129,8 +133,8 @@ func (s *Service) AboutRows(startedAt time.Time, lang string, fav, pl, hist *int
 	return [][]string{
 		{t("程序版本", "Version"), cmp.Or(config.Version, "—")},
 		{t("构建时间", "Build Time"), bt},
-		{t("产品主页", "Homepage"), "muziko.me", "https://muziko.me"},
-		{t("代码仓库", "Code"), "github.com/Yonsm/Muziko", "https://github.com/Yonsm/Muziko"},
+		{t("产品主页", "Homepage"), strings.TrimPrefix(config.HomepageURL, "https://"), config.HomepageURL},
+		{t("代码仓库", "Code"), "github.com/" + config.RepoSlug, config.RepoURL},
 		{t("运行时长", "Uptime"), formatUptime(up)},
 		{t("曲库 / 播客 / 电台", "Lib / Pod / Radio"), fmt.Sprintf("%d / %d / %d", libCount, podCount, radioCount)},
 		{t("收藏 / 歌单 / 历史", "Fav / List / Hist"), fmt.Sprintf("%d / %d / %d", favN, plN, histN)},
@@ -314,5 +318,17 @@ func (s *Service) ManageSources(ctx context.Context, req source.ManageRequest) (
 		res.Health = &h
 	}
 	return res, nil
+}
+
+// CheckUpdate 检查全端版本更新（优先读取 6 小时内存缓存，force=true 时强刷上游）。
+func (s *Service) CheckUpdate(ctx context.Context, req update.Request) (update.Result, error) {
+	s.updaterMu.Lock()
+	u := s.Updater
+	if u == nil {
+		u = update.NewChecker(update.CheckerConfig{})
+		s.Updater = u
+	}
+	s.updaterMu.Unlock()
+	return u.Check(ctx, req)
 }
 

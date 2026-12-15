@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"muziko/config"
+	"muziko/internal/update"
 	"muziko/library"
 	"muziko/netx"
 	"muziko/service"
@@ -704,5 +705,92 @@ func TestTokenGateHTMLLocalization(t *testing.T) {
 	writeTokenGateHTML(recDirect, "en", false)
 	if recDirect.Code != http.StatusUnauthorized || strings.Contains(recDirect.Body.String(), "Invalid access token") || !strings.Contains(recDirect.Body.String(), `<html lang="en">`) {
 		t.Fatalf("writeTokenGateHTML 英文无错误态响应异常: %s", recDirect.Body.String())
+	}
+}
+
+func TestUpdateAPIAndRPCCheckUpdate(t *testing.T) {
+	var upstreamHits int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamHits++
+		if r.URL.Path == "/missing" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"tag_name": "v2.0.0",
+			"published_at": "2026-12-15T09:00:00Z",
+			"body": "Major update",
+			"html_url": "https://github.com/Yonsm/Muziko/releases/tag/v2.0.0",
+			"assets": [
+				{"name": "muziko-linux-amd64.deb", "size": 5000, "browser_download_url": "https://dl.example/muziko-linux-amd64.deb"},
+				{"name": "muziko-linux-amd64.AppImage", "size": 6000, "browser_download_url": "https://dl.example/muziko-linux-amd64.AppImage"}
+			]
+		}`))
+	}))
+	defer upstream.Close()
+
+	h := newTestHandler(t)
+	h.svc.Updater = update.NewChecker(update.CheckerConfig{
+		LatestJSONURL: upstream.URL + "/missing",
+		GitHubAPIURL:  upstream.URL + "/repos/Yonsm/Muziko/releases/latest",
+		ServerVersion: func() string { return "1.5.0" },
+	})
+
+	// 1. GET /api/update 查询参数与 13 个契约字段验证
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/update?platform=linux&arch=x86_64&packageType=deb&clientVersion=1.0.0&force=1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/update failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode /api/update response: %v", err)
+	}
+	for _, key := range []string{
+		"currentVersion", "hasUpdate", "serverCurrentVersion", "serverHasUpdate",
+		"latestVersion", "publishedAt", "releaseNotes", "releaseUrl",
+		"downloadUrl", "assetName", "assetSize", "sha256", "checkedAt",
+	} {
+		if _, ok := payload[key]; !ok {
+			t.Fatalf("missing contract field %q in %s", key, rec.Body.String())
+		}
+	}
+	if payload["currentVersion"] != "1.0.0" || payload["hasUpdate"] != true ||
+		payload["serverCurrentVersion"] != "1.5.0" || payload["serverHasUpdate"] != true ||
+		payload["latestVersion"] != "2.0.0" || payload["assetName"] != "muziko-linux-amd64.deb" {
+		t.Fatalf("unexpected /api/update payload: %v", payload)
+	}
+
+	// 2. POST /rpc/check_update 复用缓存（未传 force=true）
+	rpcReq := httptest.NewRequest(http.MethodPost, "/rpc/check_update", strings.NewReader(`{"platform":"linux","arch":"amd64","packageType":"appimage","clientVersion":"2.0.0"}`))
+	rpcReq.Header.Set("Content-Type", "application/json")
+	rpcRec := httptest.NewRecorder()
+	h.ServeHTTP(rpcRec, rpcReq)
+	if rpcRec.Code != http.StatusOK {
+		t.Fatalf("POST /rpc/check_update failed: %d %s", rpcRec.Code, rpcRec.Body.String())
+	}
+	var rpcPayload map[string]any
+	if err := json.Unmarshal(rpcRec.Body.Bytes(), &rpcPayload); err != nil {
+		t.Fatalf("decode /rpc/check_update: %v", err)
+	}
+	if rpcPayload["hasUpdate"] != false || rpcPayload["serverHasUpdate"] != true || rpcPayload["assetName"] != "muziko-linux-amd64.AppImage" {
+		t.Fatalf("unexpected /rpc/check_update payload: %v", rpcPayload)
+	}
+	if upstreamHits != 2 { // missing + github fallback only once
+		t.Fatalf("expected cached check_update not to re-fetch upstream, hits=%d", upstreamHits)
+	}
+
+	// 3. 令牌鉴权保护 /<token>/api/update
+	h.cfg.Token = "adminTok,guestTok"
+	unauthRec := httptest.NewRecorder()
+	h.ServeHTTP(unauthRec, httptest.NewRequest(http.MethodGet, "/api/update", nil))
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated /api/update should return 401, got %d", unauthRec.Code)
+	}
+	guestRec := httptest.NewRecorder()
+	h.ServeHTTP(guestRec, httptest.NewRequest(http.MethodGet, "/guestTok/api/update?platform=web", nil))
+	if guestRec.Code != http.StatusOK {
+		t.Fatalf("guest /guestTok/api/update should return 200, got %d %s", guestRec.Code, guestRec.Body.String())
 	}
 }
