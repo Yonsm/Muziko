@@ -370,17 +370,10 @@ data class VIPStatus(
 data class LrcLine(val timeMs: Long, val text: String)
 
 data class UpdateInfo(
-    val currentVersion: String = "",
-    val hasUpdate: Boolean = false,
-    val serverCurrentVersion: String = "",
-    val serverHasUpdate: Boolean = false,
-    val latestVersion: String = "",
-    val publishedAt: String = "",
-    val releaseNotes: String = "",
-    val releaseUrl: String = "",
-    val downloadUrl: String = "",
-    val assetName: String = "",
-    val assetSize: Long = 0L,
-    val sha256: String = "",
-    val checkedAt: String = ""
+    val currentVersion: String = "", val hasUpdate: Boolean = false,
+    val serverCurrentVersion: String = "", val serverHasUpdate: Boolean = false,
+    val latestVersion: String = "", val publishedAt: String = "",
+    val releaseNotes: String = "", val releaseUrl: String = "",
+    val downloadUrl: String = "", val assetName: String = "",
+    val assetSize: Long = 0L, val sha256: String = "", val checkedAt: String = ""
 )

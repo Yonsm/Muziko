@@ -28,45 +28,19 @@ class MuzikoClient {
         call("set_remote", JSONObject().put("url", url))
     }
 
-    fun checkUpdate(
-        force: Boolean = false,
-        clientVersion: String = BuildConfig.VERSION_NAME,
-        arch: String = detectPrimaryArch()
-    ): UpdateInfo {
-        val args = JSONObject().apply {
-            put("platform", "android")
-            put("arch", arch)
-            put("packageType", "apk")
-            put("clientVersion", clientVersion)
-            put("force", force)
-        }
-        val obj = call("check_update", args)
+    fun checkUpdate(force: Boolean = false, clientVersion: String = BuildConfig.VERSION_NAME, arch: String = detectPrimaryArch()): UpdateInfo {
+        val o = call("check_update", JSONObject().put("platform", "android").put("arch", arch).put("packageType", "apk").put("clientVersion", clientVersion).put("force", force))
         return UpdateInfo(
-            currentVersion = obj.optString("currentVersion").ifEmpty { clientVersion },
-            hasUpdate = obj.optBoolean("hasUpdate", false),
-            serverCurrentVersion = obj.optString("serverCurrentVersion"),
-            serverHasUpdate = obj.optBoolean("serverHasUpdate", false),
-            latestVersion = obj.optString("latestVersion"),
-            publishedAt = obj.optString("publishedAt"),
-            releaseNotes = obj.optString("releaseNotes"),
-            releaseUrl = obj.optString("releaseUrl"),
-            downloadUrl = obj.optString("downloadUrl"),
-            assetName = obj.optString("assetName"),
-            assetSize = obj.optLong("assetSize", 0L),
-            sha256 = obj.optString("sha256"),
-            checkedAt = obj.optString("checkedAt")
+            o.optString("currentVersion").ifEmpty { clientVersion }, o.optBoolean("hasUpdate", false),
+            o.optString("serverCurrentVersion"), o.optBoolean("serverHasUpdate", false), o.optString("latestVersion"),
+            o.optString("publishedAt"), o.optString("releaseNotes"), o.optString("releaseUrl"),
+            o.optString("downloadUrl"), o.optString("assetName"), o.optLong("assetSize", 0L), o.optString("sha256"), o.optString("checkedAt")
         )
     }
 
     companion object {
-        fun detectPrimaryArch(): String {
-            val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty().lowercase(Locale.ROOT)
-            return when {
-                abi.contains("arm64") || abi.contains("aarch64") -> "arm64"
-                abi.contains("armeabi") || abi.startsWith("arm") -> "armv7"
-                abi.contains("x86_64") || abi.contains("amd64") -> "amd64"
-                else -> "universal"
-            }
+        fun detectPrimaryArch(): String = Build.SUPPORTED_ABIS.firstOrNull().orEmpty().lowercase(Locale.ROOT).let { abi ->
+            when { "arm64" in abi || "aarch64" in abi -> "arm64"; "armeabi" in abi || abi.startsWith("arm") -> "armv7"; "x86_64" in abi || "amd64" in abi -> "amd64"; else -> "universal" }
         }
     }
 

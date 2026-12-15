@@ -414,14 +414,10 @@ class UserStore private constructor(private val appContext: Context) {
         val v = if (SORTS.contains(raw)) raw else ""
         return setPref("sort", v) { sort = v }
     }
-    fun setIgnoredUpdateVersion(version: String?): Result<Unit> {
-        val trimmed = version?.trim().orEmpty()
-        return setPref("ignoredUpdateVersion", if (trimmed.isEmpty()) JSONObject.NULL else trimmed) {
-            ignoredUpdateVersion = trimmed
-        }
+    fun setIgnoredUpdateVersion(version: String?): Result<Unit> = version?.trim().orEmpty().let { v ->
+        setPref("ignoredUpdateVersion", v.ifEmpty { JSONObject.NULL }) { ignoredUpdateVersion = v }
     }
-    fun setAutoCheckUpdate(enabled: Boolean): Result<Unit> =
-        setPref("autoCheckUpdate", enabled) { autoCheckUpdate = enabled }
+    fun setAutoCheckUpdate(enabled: Boolean): Result<Unit> = setPref("autoCheckUpdate", enabled) { autoCheckUpdate = enabled }
 
     fun reloadFromCore() {
         synchronized(lock) {
@@ -472,9 +468,7 @@ class UserStore private constructor(private val appContext: Context) {
         forceProxy = root.optString("proxy") == "1"
         sort = root.optString("sort").takeIf { SORTS.contains(it) } ?: ""
         ignoredUpdateVersion = root.optString("ignoredUpdateVersion").trim()
-        autoCheckUpdate = if (root.has("autoCheckUpdate") && !root.isNull("autoCheckUpdate")) {
-            root.optBoolean("autoCheckUpdate", true)
-        } else true
+        autoCheckUpdate = if (root.has("autoCheckUpdate") && !root.isNull("autoCheckUpdate")) root.optBoolean("autoCheckUpdate", true) else true
     }
 
     private fun trackToJson(t: TrackItem): JSONObject {

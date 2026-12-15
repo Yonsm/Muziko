@@ -95,7 +95,6 @@ class PlayerActivity : Activity() {
     internal var latestUpdateInfo: UpdateInfo? = null
     internal var updateChecking = false
     internal var autoUpdateScheduled = false
-    internal var autoUpdateRunnable: Runnable? = null
     internal var pendingInstallApkFile: java.io.File? = null
     internal var brandUpdateDot: View? = null
 
@@ -819,7 +818,6 @@ class PlayerActivity : Activity() {
         sweepPending = null
         localScanPollRunnable = null
         slowLoadRunnable = null
-        autoUpdateRunnable = null
         main.removeCallbacksAndMessages(null)
         invalidateAllRequests()
         io.shutdownNow()
