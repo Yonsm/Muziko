@@ -84,6 +84,36 @@ target_compile_definitions(muziko-desktop PRIVATE
   APP_VERSION="${MUZIKO_VERSION}"
 )
 
+string(REGEX REPLACE "^[vV]" "" _MUZIKO_VER_CORE "${MUZIKO_VERSION}")
+string(REGEX REPLACE "[^0-9.].*$" "" _MUZIKO_VER_CORE "${_MUZIKO_VER_CORE}")
+string(REPLACE "." ";" _MUZIKO_VER_PARTS "${_MUZIKO_VER_CORE}")
+set(_MUZIKO_VER_QUADS)
+foreach(_part IN LISTS _MUZIKO_VER_PARTS)
+  string(REGEX REPLACE "^0+([0-9]+)$" "\\1" _part "${_part}")
+  list(LENGTH _MUZIKO_VER_QUADS _qlen)
+  if(_qlen LESS 4 AND _part MATCHES "^[0-9]+$" AND _part LESS_EQUAL 65535)
+    list(APPEND _MUZIKO_VER_QUADS "${_part}")
+  endif()
+endforeach()
+while(TRUE)
+  list(LENGTH _MUZIKO_VER_QUADS _qlen)
+  if(_qlen GREATER_EQUAL 4)
+    break()
+  endif()
+  list(APPEND _MUZIKO_VER_QUADS 0)
+endwhile()
+string(JOIN "," _MUZIKO_VER_QUAD ${_MUZIKO_VER_QUADS})
+
+if(MSVC)
+  set(_MUZIKO_RC_OPT "/c65001")
+else()
+  set(_MUZIKO_RC_OPT "-c" "65001")
+endif()
+set_source_files_properties(resources/muziko.rc PROPERTIES
+  COMPILE_OPTIONS "${_MUZIKO_RC_OPT}"
+  COMPILE_DEFINITIONS "APP_VERSION_RAW=${MUZIKO_VERSION};APP_VERSION_QUAD=${_MUZIKO_VER_QUAD}"
+)
+
 if(MSVC)
   target_compile_options(muziko-desktop PRIVATE
     /utf-8
