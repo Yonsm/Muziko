@@ -16,6 +16,7 @@ void VirtualList::set_items(std::vector<TrackItem> items, bool reset_scroll) {
   if (reset_scroll) {
     scroll_y_ = 0.0f;
     velocity_y_ = 0.0f;
+    smooth_top_ = false;
   }
   hover_idx_ = -1;
   clamp_scroll();
@@ -98,6 +99,7 @@ void VirtualList::clamp_scroll() {
 }
 
 void VirtualList::on_wheel(float delta_y) {
+  smooth_top_ = false;
   // delta_y > 0 表示向上滚，内容向下移（scroll_y 减小）
   velocity_y_ -= delta_y * 0.42f;
   velocity_y_ = std::clamp(velocity_y_, -65.0f, 65.0f);
@@ -106,7 +108,28 @@ void VirtualList::on_wheel(float delta_y) {
   }
 }
 
+void VirtualList::smooth_scroll_to_top() {
+  if (scroll_y_ <= 1.0f) {
+    scroll_y_ = 0.0f;
+    velocity_y_ = 0.0f;
+    smooth_top_ = false;
+    return;
+  }
+  velocity_y_ = 0.0f;
+  smooth_top_ = true;
+}
+
 bool VirtualList::step_inertia() {
+  if (smooth_top_) {
+    if (scroll_y_ <= 0.8f) {
+      scroll_y_ = 0.0f;
+      smooth_top_ = false;
+      return false;
+    }
+    float step = std::max(2.5f, scroll_y_ * 0.24f);
+    scroll_y_ = std::max(0.0f, scroll_y_ - step);
+    return scroll_y_ > 0.0f;
+  }
   if (std::fabs(velocity_y_) < 0.15f) {
     velocity_y_ = 0.0f;
     return false;
@@ -127,6 +150,7 @@ bool VirtualList::step_inertia() {
 }
 
 void VirtualList::set_scroll_y(float y) {
+  smooth_top_ = false;
   float prev = scroll_y_;
   scroll_y_ = y;
   velocity_y_ = 0.0f;
@@ -271,6 +295,37 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
 
   if (items_.empty()) {
     empty_action_rc_ = {};
+    if (loading_ && error_msg_.empty()) {
+      int cols = col_count();
+      float inner_l = bounds_.left + 8.0f, inner_r = bounds_.right - 14.0f;
+      constexpr float kGap = 12.0f;
+      float cell_w = (inner_r - inner_l - kGap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
+      float avail_h = std::max(0.0f, view_h - bottom_inset_);
+      int rows = std::clamp(static_cast<int>(avail_h / kRowHeight), 3, 12);
+      float phase = static_cast<float>(GetTickCount64() % 1400ULL) / 1400.0f;
+      float pulse = 0.5f - 0.5f * std::cos(phase * 6.2831853f);
+      for (int r = 0; r < rows; ++r) {
+        float y0 = bounds_.top + static_cast<float>(r) * kRowHeight;
+        for (int c = 0; c < cols; ++c) {
+          float cell_l = inner_l + static_cast<float>(c) * (cell_w + kGap);
+          float cell_r = cell_l + cell_w;
+          float wave = 0.5f - 0.5f * std::cos((phase + static_cast<float>(r) * 0.08f + static_cast<float>(c) * 0.12f) * 6.2831853f);
+          float a = (theme.is_dark ? 0.07f : 0.055f) + 0.055f * (0.65f * wave + 0.35f * pulse);
+          D2D1_COLOR_F sk_col = D2D1::ColorF(theme.text_secondary.r, theme.text_secondary.g, theme.text_secondary.b, a);
+          brush->SetColor(sk_col);
+          D2D1_RECT_F cov_rc = D2D1::RectF(cell_l + 10.0f, y0 + 9.0f, cell_l + 50.0f, y0 + 49.0f);
+          dc->FillRoundedRectangle(D2D1::RoundedRect(cov_rc, 6.0f, 6.0f), brush);
+          float tl = cov_rc.right + 12.0f;
+          float max_tw = std::max(40.0f, cell_r - 24.0f - tl);
+          float w1 = std::min(max_tw, max_tw * (0.48f + 0.18f * static_cast<float>((r + c) % 3)));
+          float w2 = std::min(max_tw, max_tw * (0.28f + 0.12f * static_cast<float>((r * 2 + c) % 3)));
+          dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(tl, y0 + 13.0f, tl + w1, y0 + 26.0f), 4.0f, 4.0f), brush);
+          dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(tl, y0 + 33.0f, tl + w2, y0 + 44.0f), 3.5f, 3.5f), brush);
+        }
+      }
+      dc->PopAxisAlignedClip();
+      return;
+    }
     std::wstring empty_w = error_msg_.empty() ? (empty_msg_.empty() ? tr(L"暂无曲目", L"No tracks") : empty_msg_) : utf8_to_wide(error_msg_);
     if (!error_msg_.empty()) {
       float cx = (bounds_.left + bounds_.right) * 0.5f;

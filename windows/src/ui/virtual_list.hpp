@@ -53,8 +53,11 @@ class VirtualList {
   void scroll_to_index(int idx);
   void scroll_to_index_centered(int idx);
   float scroll_y() const { return scroll_y_; }
-  void scroll_to_top() { scroll_y_ = 0.0f; velocity_y_ = 0.0f; }
+  void scroll_to_top() { scroll_y_ = 0.0f; velocity_y_ = 0.0f; smooth_top_ = false; }
+  void smooth_scroll_to_top();
   void set_scroll_y(float y);
+  void set_loading(bool loading) { loading_ = loading; }
+  bool is_loading() const { return loading_; }
   bool is_near_bottom(float threshold_px = kRowHeight * 3.0f) const;
   void set_on_near_bottom(std::function<void()> cb) { on_near_bottom_ = std::move(cb); }
   void set_has_more(bool has_more) { has_more_ = has_more; }
@@ -111,6 +114,8 @@ class VirtualList {
   float bottom_inset_ = 0.0f;
   float scroll_y_ = 0.0f;
   float velocity_y_ = 0.0f;
+  bool smooth_top_ = false;
+  bool loading_ = false;
   int hover_idx_ = -1;
   bool hover_action_ = false;
   bool queue_mode_ = false;

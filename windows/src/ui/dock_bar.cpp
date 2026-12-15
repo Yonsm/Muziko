@@ -363,6 +363,16 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   if (L.opt >= 2) icons_.draw(dc, brush, L.prev_rc, IconKind::Prev, 18.0f);
   icons_.draw(dc, brush, L.next_rc, IconKind::Next, 18.0f);
 
+  if (player.is_buffering()) {
+    float t = static_cast<float>(GetTickCount64() % 1200ULL) / 1200.0f;
+    float cx = (L.play_rc.left + L.play_rc.right) * 0.5f;
+    float cy = (L.play_rc.top + L.play_rc.bottom) * 0.5f;
+    float r = L.pw * 0.5f + t * 8.0f;
+    D2D1_COLOR_F ring = theme.accent;
+    ring.a = 0.58f * (1.0f - t);
+    brush->SetColor(ring);
+    dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), brush, 2.0f);
+  }
   brush->SetColor(theme.accent);
   dc->FillRoundedRectangle(D2D1::RoundedRect(L.play_rc, L.pw * 0.5f, L.pw * 0.5f), brush);
   brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f));

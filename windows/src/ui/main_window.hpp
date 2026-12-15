@@ -49,6 +49,23 @@ class MainWindow {
     bool selected = false;
     std::function<void(float)> on_click;
   };
+  struct PopupMenuItem {
+    bool is_separator = false;
+    bool disabled = false;
+    bool checked = false;
+    bool is_danger = false;
+    std::wstring label;
+    std::wstring badge;
+    std::function<void()> on_click;
+  };
+  struct PopupMenuState {
+    bool open = false;
+    D2D1_RECT_F rect{};
+    std::vector<PopupMenuItem> items;
+    int hover_idx = -1;
+    float scroll_y = 0.0f;
+    float max_scroll = 0.0f;
+  };
 
   /// 后台任务生命周期门控：关窗时置 alive=false 并收束活跃 worker，
   /// 避免任何异步线程向已释放的 MainWindow 投递或执行回调。
@@ -146,6 +163,12 @@ class MainWindow {
                              const std::vector<TrackItem>& tracks, const std::string& dir,
                              const std::string& from_source = "", const std::string& from_id = "");
   void open_header_menu(POINT pt);
+  void open_popup_menu(POINT screen_pt, bool align_right, std::vector<PopupMenuItem> items);
+  void close_popup_menu();
+  bool popup_menu_lbutton_down(float dip_x, float dip_y);
+  bool popup_menu_mouse_move(float dip_x, float dip_y);
+  bool popup_menu_wheel(short delta);
+  void paint_popup_menu(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* brush);
   static bool is_podcast_dir(const std::string& dir);
 
   void create_search_edit();
@@ -188,6 +211,8 @@ class MainWindow {
   Microsoft::WRL::ComPtr<IDWriteTextFormat> np_title_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> np_sub_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> np_tag_fmt_;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> sub_brand_fmt_;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> menu_fmt_;
   uint32_t paint_res_gen_ = 0;
   ImageCache img_cache_;
   AppConfig config_;
@@ -202,6 +227,8 @@ class MainWindow {
   OverlayMode overlay_ = OverlayMode::None;
   bool lyrics_in_cover_ = false;
   int lyric_scroll_offset_ = 0;
+  int lyric_hover_idx_ = -1;
+  D2D1_RECT_F lyric_area_rc_{};
   uint64_t lyric_manual_until_ms_ = 0;
   std::string last_lyric_track_key_;
 
@@ -226,11 +253,14 @@ class MainWindow {
   DockDragMode dock_drag_ = DockDragMode::None;
 
   // 覆盖层顶栏、沉浸播放页与队列交互状态
+  D2D1_RECT_F brand_rc_{};
+  bool brand_hover_ = false;
   D2D1_RECT_F ov_back_rc_{};
   D2D1_RECT_F ov_seg_playing_rc_{};
   D2D1_RECT_F ov_seg_queue_rc_{};
   D2D1_RECT_F ov_menu_rc_{};
   int ov_top_hover_ = 0;  // 0=none, 1=back, 2=playing, 3=queue, 4=menu
+  PopupMenuState popup_menu_;
   D2D1_RECT_F np_stage_rc_{};
   D2D1_RECT_F np_dl_rc_{};
   D2D1_RECT_F np_info_rc_{};
@@ -310,12 +340,13 @@ class MainWindow {
   MainTab tab_loading_tab_ = MainTab::Mine;
   uint64_t tab_loading_since_ms_ = 0;
   D2D1_RECT_F slow_cancel_rc_{};
-  Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> sweep_brush_, chip_fade_l_, chip_fade_r_;
-  void reset_gradient_brushes() { sweep_brush_.Reset(); chip_fade_l_.Reset(); chip_fade_r_.Reset(); }
+  Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> sweep_brush_, chip_fade_l_, chip_fade_r_, lrc_fade_top_, lrc_fade_bot_;
+  void reset_gradient_brushes() { sweep_brush_.Reset(); chip_fade_l_.Reset(); chip_fade_r_.Reset(); lrc_fade_top_.Reset(); lrc_fade_bot_.Reset(); }
   bool tab_bar_active(uint64_t now) const { return (active_tab_ == MainTab::Library && local_scanning_) || (tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_) || now < scan_bar_hide_ms_; }
   void set_tab_loading(MainTab tab, bool on) {
     if (on) { tab_loading_tab_ = tab; tab_loading_since_ms_ = GetTickCount64(); sync_scan_bar(true); }
     else if (tab == tab_loading_tab_) { tab_loading_since_ms_ = 0; sync_scan_bar(false); }
+    list_.set_loading(tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_);
   }
   int board_offset_ = 0;
   bool board_has_more_ = false;

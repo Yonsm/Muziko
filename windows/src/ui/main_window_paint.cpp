@@ -37,8 +37,15 @@ bool MainWindow::ensure_paint_resources() {
   if (!make_text_format(dw, DWRITE_FONT_WEIGHT_SEMI_BOLD, 21.0f, true, true, lrc_active_fmt_)) return false;
   if (!make_text_format(dw, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, search_hist_fmt_)) return false;
   if (!make_text_format(dw, DWRITE_FONT_WEIGHT_SEMI_BOLD, 15.5f, false, true, np_title_fmt_)) return false;
+  if (!make_text_format(dw, DWRITE_FONT_WEIGHT_NORMAL, 13.5f, false, true, np_sub_fmt_)) {
+    // fallback if needed
+  }
   if (!make_text_format(dw, DWRITE_FONT_WEIGHT_NORMAL, 12.5f, false, true, np_sub_fmt_)) return false;
   if (!make_text_format(dw, DWRITE_FONT_WEIGHT_MEDIUM, 10.5f, true, true, np_tag_fmt_)) return false;
+  if (!make_text_format(dw, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, sub_brand_fmt_)) return false;
+  if (sub_brand_fmt_) sub_brand_fmt_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+  if (!make_text_format(dw, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, menu_fmt_)) return false;
+  if (menu_fmt_) menu_fmt_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   return true;
 }
 
@@ -310,6 +317,8 @@ void MainWindow::on_paint() {
   auto* btn_fmt = btn_fmt_.Get();
 
   // 顶部标题栏 / 覆盖层统一顶栏
+  brand_rc_ = {};
+  lyric_area_rc_ = {};
   ov_back_rc_ = {};
   ov_seg_playing_rc_ = {};
   ov_seg_queue_rc_ = {};
@@ -332,11 +341,39 @@ void MainWindow::on_paint() {
   };
 
   if (overlay_ == OverlayMode::None) {
-    const wchar_t* page_titles[] = {tr(L"发现音乐", L"Discover"), tr(L"本地曲库", L"Library"), tr(L"故事播客", L"Podcast"), tr(L"网络电台", L"Radio"), tr(L"我的音乐", L"Mine")};
-    std::wstring hdr = page_titles[static_cast<int>(active_tab_)];
-    brush->SetColor(theme_.text_primary);
-    dc->DrawText(hdr.c_str(), static_cast<UINT32>(hdr.size()),
-                 title_fmt, D2D1::RectF(18.0f, 8.0f, 260.0f, 46.0f), brush);
+    std::wstring brand_txt = tr(L"众乐乐", L"Muziko");
+    float txt_w = 62.0f;
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> blay;
+    if (SUCCEEDED(dw->CreateTextLayout(brand_txt.c_str(), static_cast<UINT32>(brand_txt.size()),
+                                       title_fmt, 200.0f, 36.0f, blay.GetAddressOf())) && blay) {
+      DWRITE_TEXT_METRICS tm{};
+      if (SUCCEEDED(blay->GetMetrics(&tm))) txt_w = std::ceil(tm.widthIncludingTrailingWhitespace) + 4.0f;
+    }
+    brand_rc_ = D2D1::RectF(14.0f, 9.0f, 18.0f + 28.0f + 8.0f + txt_w + 8.0f, 45.0f);
+    if (brand_hover_) {
+      brush->SetColor(theme_.surface_hover);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(brand_rc_, 10.0f, 10.0f), brush);
+    }
+    // 三音符品牌图标 (28x28)
+    D2D1_RECT_F badge_rc{18.0f, 13.0f, 46.0f, 41.0f};
+    brush->SetColor(theme_.accent);
+    dc->FillRoundedRectangle(D2D1::RoundedRect(badge_rc, 8.0f, 8.0f), brush);
+    brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.96f));
+    // 3 音符柱/符头
+    dc->FillRoundedRectangle(D2D1::RoundedRect({23.0f, 22.0f, 25.8f, 34.0f}, 1.4f, 1.4f), brush);
+    dc->FillRoundedRectangle(D2D1::RoundedRect({30.6f, 18.5f, 33.4f, 34.0f}, 1.4f, 1.4f), brush);
+    dc->FillRoundedRectangle(D2D1::RoundedRect({38.2f, 20.5f, 41.0f, 32.5f}, 1.4f, 1.4f), brush);
+    dc->DrawLine(D2D1::Point2F(24.4f, 22.5f), D2D1::Point2F(39.6f, 20.0f), brush, 2.2f);
+
+    brush->SetColor(brand_hover_ ? theme_.accent : theme_.text_primary);
+    dc->DrawText(brand_txt.c_str(), static_cast<UINT32>(brand_txt.size()),
+                 title_fmt, D2D1::RectF(54.0f, 9.0f, brand_rc_.right - 4.0f, 45.0f), brush);
+    if (w >= 800.0f && sub_brand_fmt_) {
+      std::wstring tag = tr(L"独乐乐 · 不如众乐乐", L"One World · One Rhythm");
+      brush->SetColor(theme_.text_secondary);
+      dc->DrawText(tag.c_str(), static_cast<UINT32>(tag.size()), sub_brand_fmt_.Get(),
+                   D2D1::RectF(brand_rc_.right + 8.0f, 10.0f, w - 70.0f, 44.0f), brush);
+    }
     ov_menu_rc_ = D2D1::RectF(w - 54.0f, 9.0f, w - 18.0f, 45.0f);
     draw_top_circle_btn(ov_menu_rc_, IconKind::Menu, 18.0f, ov_top_hover_ == 4);
   } else {
@@ -693,12 +730,54 @@ void MainWindow::on_paint() {
       }
     };
 
-    auto draw_lyrics_block = [&](D2D1_RECT_F area) {
+    auto draw_lyrics_block = [&](D2D1_RECT_F area, bool surface_bg) {
+      lyric_area_rc_ = area;
       const auto& lrc = player_.lyrics();
       if (lrc.empty()) {
+        IconKind ik = IconKind::Music;
+        std::wstring etitle = tr(L"未在播放", L"Not Playing");
+        std::wstring esub = tr(L"从曲库、发现、播客或电台挑选内容开始聆听", L"Pick a track, podcast, or radio station to start");
+        if (cur_tr) {
+          if (cur_tr->kind == "radio") {
+            ik = IconKind::Radio;
+            etitle = tr(L"网络电台直播中", L"Live Radio Stream");
+            esub = cur_tr->category.empty()
+                       ? tr(L"实时音频流，无需歌词同步", L"Live audio stream")
+                       : (utf8_to_wide(cur_tr->category) + tr(L" · 实时音频流，无需歌词同步", L" · Live audio stream"));
+          } else if (cur_tr->kind == "podcast") {
+            ik = IconKind::Podcast;
+            etitle = tr(L"播客收听中", L"Listening to Podcast");
+            esub = tr(L"自动记录收听进度，下次打开可断点续播", L"Progress is saved automatically for resume");
+          } else if (!cur_tr->album.empty()) {
+            ik = IconKind::Music;
+            etitle = tr(L"暂无同步歌词", L"No synced lyrics");
+            esub = tr(L"专辑：", L"Album: ") + utf8_to_wide(cur_tr->album);
+          } else {
+            ik = IconKind::Music;
+            etitle = tr(L"暂无同步歌词", L"No synced lyrics");
+            esub = tr(L"纯音乐或当前曲目暂未收录歌词", L"Instrumental or lyrics unavailable");
+          }
+        }
+        float cx = (area.left + area.right) * 0.5f;
+        float cy = (area.top + area.bottom) * 0.5f;
+        D2D1_RECT_F box_rc{cx - 28.0f, cy - 56.0f, cx + 28.0f, cy};
+        brush->SetColor(theme_.surface);
+        dc->FillRoundedRectangle(D2D1::RoundedRect(box_rc, 16.0f, 16.0f), brush);
+        brush->SetColor(theme_.border);
+        dc->DrawRoundedRectangle(D2D1::RoundedRect(box_rc, 16.0f, 16.0f), brush, 1.0f);
         brush->SetColor(theme_.text_secondary);
-        const wchar_t* no_lrc = tr(L"暂无同步歌词", L"No synced lyrics");
-        dc->DrawText(no_lrc, static_cast<UINT32>(wcslen(no_lrc)), btn_fmt, area, brush);
+        dock_.icons().draw(dc, brush, box_rc, ik, 22.0f, 1.75f);
+        np_title_fmt_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        dc->DrawText(etitle.c_str(), static_cast<UINT32>(etitle.size()), np_title_fmt_.Get(),
+                     D2D1::RectF(area.left + 16.0f, cy + 12.0f, area.right - 16.0f, cy + 36.0f), brush);
+        np_title_fmt_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        D2D1_COLOR_F sub_c = theme_.text_secondary;
+        sub_c.a *= 0.8f;
+        brush->SetColor(sub_c);
+        np_sub_fmt_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        dc->DrawText(esub.c_str(), static_cast<UINT32>(esub.size()), np_sub_fmt_.Get(),
+                     D2D1::RectF(area.left + 20.0f, cy + 38.0f, area.right - 20.0f, cy + 62.0f), brush);
+        np_sub_fmt_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
       } else {
         int visible_rows = 4;
         int start = compute_lyric_start(area, lrc, nullptr, &visible_rows);
@@ -707,13 +786,42 @@ void MainWindow::on_paint() {
         int cur_lrc = player_.active_lyric_idx();
         for (int i = start; i <= end && y + 34.0f <= area.bottom; ++i) {
           bool hl = (i == cur_lrc);
-          D2D1_COLOR_F col = hl ? theme_.lyric_active : theme_.text_secondary;
-          if (!hl) col.a *= (cur_lrc >= 0 && (i == cur_lrc - 1 || i == cur_lrc + 1)) ? 0.7f : 0.4f;
+          bool hov = (i == lyric_hover_idx_);
+          D2D1_RECT_F row_rc{area.left + 12.0f, y - 2.0f, area.right - 12.0f, y + 36.0f};
+          if (hov) {
+            brush->SetColor(theme_.surface_hover);
+            dc->FillRoundedRectangle(D2D1::RoundedRect(row_rc, 10.0f, 10.0f), brush);
+          }
+          D2D1_COLOR_F col = hl ? theme_.lyric_active : (hov ? theme_.text_primary : theme_.text_secondary);
+          if (!hl && !hov) col.a *= (cur_lrc >= 0 && (i == cur_lrc - 1 || i == cur_lrc + 1)) ? 0.7f : 0.4f;
           brush->SetColor(col);
           std::wstring wt = utf8_to_wide(lrc[static_cast<size_t>(i)].text);
           dc->DrawText(wt.c_str(), static_cast<UINT32>(wt.size()), hl ? lrc_active_fmt_.Get() : lrc_fmt_.Get(),
                        D2D1::RectF(area.left + 16.0f, y, area.right - 16.0f, y + 34.0f), brush);
           y += 38.0f;
+        }
+        // 上下边缘渐变淡出遮罩
+        D2D1_COLOR_F solid = surface_bg ? theme_.surface : theme_.bg;
+        D2D1_COLOR_F clear = solid;
+        clear.a = 0.0f;
+        float fade_h = std::min(28.0f, (area.bottom - area.top) * 0.18f);
+        auto draw_vfade = [&](float y0, float y1, bool top_opaque, Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush>& gb) {
+          if (!gb) {
+            D2D1_GRADIENT_STOP stops[2] = {{0.0f, top_opaque ? solid : clear}, {1.0f, top_opaque ? clear : solid}};
+            Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> col;
+            if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 2, col.GetAddressOf())) && col) {
+              dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({area.left, y0}, {area.left, y1}), col.Get(), gb.GetAddressOf());
+            }
+          }
+          if (gb) {
+            gb->SetStartPoint({area.left, y0});
+            gb->SetEndPoint({area.left, y1});
+            dc->FillRectangle(D2D1::RectF(area.left, y0, area.right, y1), gb.Get());
+          }
+        };
+        if (fade_h > 4.0f) {
+          draw_vfade(area.top, area.top + fade_h, true, lrc_fade_top_);
+          draw_vfade(area.bottom - fade_h, area.bottom, false, lrc_fade_bot_);
         }
       }
     };
@@ -733,7 +841,7 @@ void MainWindow::on_paint() {
       D2D1_RECT_F cov_rc{cov_x, start_y, cov_x + side, start_y + side};
       draw_rounded_cover(cov_rc);
       draw_meta_and_controls(col_l, col_r, cov_rc.bottom + 12.0f);
-      draw_lyrics_block(D2D1::RectF(rc.left + left_w + 10.0f, rc.top, rc.right - 6.0f, rc.bottom));
+      draw_lyrics_block(D2D1::RectF(rc.left + left_w + 10.0f, rc.top, rc.right - 6.0f, rc.bottom), false);
     } else {
       float col_l = rc.left + 14.0f;
       float col_r = rc.right - 14.0f;
@@ -743,7 +851,7 @@ void MainWindow::on_paint() {
       if (lyrics_in_cover_ && can_lrc) {
         brush->SetColor(theme_.surface);
         dc->FillRoundedRectangle(D2D1::RoundedRect(np_stage_rc_, 14.0f, 14.0f), brush);
-        draw_lyrics_block(np_stage_rc_);
+        draw_lyrics_block(np_stage_rc_, true);
       } else {
         float sw = np_stage_rc_.right - np_stage_rc_.left;
         float sh = np_stage_rc_.bottom - np_stage_rc_.top;
@@ -876,6 +984,8 @@ void MainWindow::on_paint() {
     dc->DrawText(wt.c_str(), static_cast<UINT32>(wt.size()), btn_fmt, trc, brush);
   }
 
+  paint_popup_menu(dc, brush);
+
   bool recreated = false;
   d2d_.end_draw(&recreated);
   if (recreated) {
@@ -890,6 +1000,10 @@ void MainWindow::on_paint() {
 
 void MainWindow::on_mouse_move(float dip_x, float dip_y) {
   last_mouse_y_ = dip_y;
+  if (popup_menu_.open) {
+    if (popup_menu_mouse_move(dip_x, dip_y)) invalidate(false);
+    return;
+  }
   if (dock_drag_ != DockDragMode::None) {
     if (dock_drag_ == DockDragMode::Seek) {
       if (player_.duration() > 0.1) {
@@ -925,6 +1039,11 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
   };
 
   bool ui_changed = false;
+  bool new_brand_hov = (overlay_ == OverlayMode::None && in_rc(brand_rc_, dip_x, dip_y));
+  if (new_brand_hov != brand_hover_) {
+    brand_hover_ = new_brand_hov;
+    ui_changed = true;
+  }
   int new_ov_hov = 0;
   if (in_rc(ov_back_rc_, dip_x, dip_y)) new_ov_hov = 1;
   else if (in_rc(ov_seg_playing_rc_, dip_x, dip_y)) new_ov_hov = 2;
@@ -948,6 +1067,19 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
   }
   if (new_np_hov != np_hover_btn_) {
     np_hover_btn_ = new_np_hov;
+    ui_changed = true;
+  }
+
+  int new_lrc_hov = -1;
+  if (overlay_ == OverlayMode::Lyrics && !player_.lyrics().empty() && in_rc(lyric_area_rc_, dip_x, dip_y) && dip_y >= lyric_area_rc_.top + 16.0f) {
+    const auto& lrc = player_.lyrics();
+    int start = compute_lyric_start(lyric_area_rc_, lrc);
+    int row = static_cast<int>((dip_y - (lyric_area_rc_.top + 16.0f)) / 38.0f);
+    int idx = start + row;
+    if (idx >= 0 && idx < static_cast<int>(lrc.size())) new_lrc_hov = idx;
+  }
+  if (new_lrc_hov != lyric_hover_idx_) {
+    lyric_hover_idx_ = new_lrc_hov;
     ui_changed = true;
   }
 
@@ -1134,7 +1266,13 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     invalidate(); return;
   }
 
-  // 顶栏按钮命中：返回、播放中/队列分段切换、右侧 ☰ 菜单
+  // 顶栏按钮命中：品牌设置、返回、播放中/队列分段切换、右侧 ☰ 菜单
+  if (overlay_ == OverlayMode::None && in_rc(brand_rc_, dip_x, dip_y)) {
+    search_history_open_ = false;
+    if (GetFocus() == search_edit_) SetFocus(hwnd_);
+    on_command(kCmdAbout);
+    return;
+  }
   if (in_rc(ov_back_rc_, dip_x, dip_y)) {
     close_overlay();
     return;
@@ -1512,69 +1650,15 @@ void MainWindow::copy_to_clipboard(const std::string& utf8) {
 }
 
 void MainWindow::show_track_info(const TrackItem& t) {
-  std::string out;
-  auto add = [&](const char* lbl, const std::string& val) {
-    if (val.empty()) return;
-    if (!out.empty()) out += "\r\n";
-    out += lbl; out += ": "; out += val;
-  };
-  add(tr_u8("曲目标题", "Title"), t.title);
-  add(tr_u8("歌手频道", "Artist"), t.artist);
-  add(tr_u8("所属专辑", "Album"), t.album);
-  std::string kind_lbl = t.kind == "library" ? tr_u8("曲库", "Library") : (t.kind == "online" ? tr_u8("发现", "Discover") : (t.kind == "podcast" ? tr_u8("播客", "Podcast") : (t.kind == "radio" ? tr_u8("电台", "Radio") : t.kind)));
-  std::string src_lbl = t.source.empty() ? kind_lbl : (kind_lbl + " · " + provider_short_name(t.source) + " (" + t.source + ")");
-  add(tr_u8("来源类型", "Source"), src_lbl);
-  add(tr_u8("曲目编号", "Item ID"), t.rid);
-  add(tr_u8("曲库目录", "Folder"), t.dir);
-  add(tr_u8("会员标识", "Access"), t.vip_tag);
+  dialogs::TrackInfoOptions opts;
   const TrackItem* cur = player_.current_track();
   bool is_cur = cur && cur->canonical_key() == t.canonical_key();
-  std::string tech;
-  auto push_tech = [&](const std::string& s) { if (s.empty()) return; if (!tech.empty()) tech += " · "; tech += s; };
-  if (is_cur && t.kind == "online") push_tech(quality_label(user_store_.quality));
-  if (!t.codec.empty()) {
-    std::string up = t.codec;
-    for (char& ch : up) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-    push_tech(up);
-  }
-  if (t.bitrate > 0) push_tech(std::to_string(t.bitrate) + " kbps");
-  if (is_cur && player_.is_proxied()) push_tech(tr_u8("代理", "Proxy"));
-  add(tr_u8("音频参数", "Audio"), tech);
-  add(tr_u8("曲目时长", "Length"), t.duration);
-  add(tr_u8("发布时间", "Date"), t.pub_date);
-  if (!t.country.empty()) add(tr_u8("国家地区", "Region"), TrackItem::region_badge_name(t.country, t.kind == "radio"));
-  add(tr_u8("所属分类", "Genre"), t.category);
-  add(tr_u8("曲目标签", "Tags"), t.tags);
-  add(tr_u8("本地路径", "File"), t.local_file());
-  add(tr_u8("曲目地址", "Track"), t.url);
-  if (t.direct_url != t.url) add(tr_u8("直链地址", "Direct"), t.direct_url);
-  if (t.raw_url != t.url && t.raw_url != t.direct_url) add(tr_u8("来源地址", "Link"), t.raw_url);
-  add(tr_u8("封面链接", "Cover"), t.pic);
-  auto present = [this, out, t](const std::string& origin_url) {
-    std::string body = out;
-    if (!origin_url.empty() && origin_url != t.url && origin_url != t.direct_url && origin_url != t.raw_url) {
-      if (!body.empty()) body += "\r\n";
-      body += std::string(tr_u8("原始地址: ", "Origin: ")) + origin_url;
-    }
-    std::string ignored;
-    if (dialogs::prompt_text(hwnd_, tr(L"曲目详情", L"Track Info"), tr(L"可自由选择复制单行，或点击「复制全部」", L"Select a line to copy, or click \"Copy All\""), body, true, ignored, true, L"", L"", L"", tr(L"复制全部", L"Copy All"), tr(L"复制全部", L"Copy All"))) {
-      copy_to_clipboard(body);
-    }
-  };
-  if (is_cur && player_.is_proxied() && t.kind == "online" && !t.source.empty() && !t.rid.empty()) {
-    if (track_info_loading_) return;
-    track_info_loading_ = true;
-    std::string src = t.source, rid = t.rid, qual = quality_to_raw(user_store_.quality);
-    run_bg_task([this, present, src, rid, qual]() -> std::function<void()> {
-      json::Object args{{"kind", "online"}, {"source", src}, {"rid", rid}, {"quality", qual}};
-      json::Value res; std::string err;
-      std::string origin;
-      if (MuzikoBridge::instance().invoke("url", args, res, err)) origin = res.str("url");
-      return [this, present, origin]() { track_info_loading_ = false; present(origin); };
-    });
-    return;
-  }
-  present("");
+  opts.playback_url = t.url;
+  opts.is_proxied = is_cur && player_.is_proxied();
+  opts.has_quality = (t.kind == "online");
+  opts.quality = user_store_.quality;
+  opts.on_copy = [this](const std::string& s) { copy_to_clipboard(s); };
+  dialogs::show_track_info(hwnd_, t, opts);
 }
 
 void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
@@ -1589,38 +1673,47 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
   auto lhit = list_.hit_test(dip_x, dip_y);
   if (lhit.index < 0 || lhit.index >= static_cast<int>(list_.items().size())) return;
   const TrackItem t = list_.items()[static_cast<size_t>(lhit.index)];
+  int hit_idx = lhit.index;
   POINT pt{};
   GetCursorPos(&pt);
-  UINT pop_flags = TPM_RETURNCMD | TPM_RIGHTBUTTON | (align_right ? TPM_RIGHTALIGN : 0);
-  HMENU menu = CreatePopupMenu();
+  std::vector<PopupMenuItem> items;
+  auto add_sep = [&]() {
+    if (!items.empty() && !items.back().is_separator) {
+      PopupMenuItem sep;
+      sep.is_separator = true;
+      items.push_back(std::move(sep));
+    }
+  };
+
   if (t.kind == "podcast_feed") {
     bool sub = user_store_.is_podcast_subscribed(t.url);
-    AppendMenuW(menu, MF_STRING, 1, tr(L"立即播放", L"Play Now"));
-    if (summary_.can_write_library()) AppendMenuW(menu, MF_STRING, 4, tr(L"下载频道", L"Download Show"));
-    AppendMenuW(menu, MF_STRING, 2, sub ? tr(L"取消订阅", L"Unfollow") : tr(L"订阅频道", L"Follow"));
-    if (!t.url.empty()) AppendMenuW(menu, MF_STRING, 3, tr(L"复制链接", L"Copy Link"));
-    SetForegroundWindow(hwnd_);
-    int cmd = TrackPopupMenu(menu, pop_flags, pt.x, pt.y, 0, hwnd_, nullptr);
-    DestroyMenu(menu);
     PodcastFeed feed{t.rid.empty() ? t.url : t.rid, t.title, t.category.empty() ? tr_u8("播客", "Podcast") : t.category, t.url, t.pic, t.source};
-    if (cmd == 1) open_podcast_feed(feed, false);
-    else if (cmd == 4) {
-      run_bg_task([this, fid = feed.id, furl = feed.url]() -> std::function<void()> {
-        MuzikoClient cli; PodcastFeed dummy; std::vector<TrackItem> eps; std::string err;
-        cli.fetch_podcast_episodes(fid, furl, dummy, eps, err);
-        return [this, eps = std::move(eps), err]() mutable {
-          if (!err.empty() || eps.empty()) show_toast(err.empty() ? tr_u8("该播客暂无内容", "No episodes available") : err, !err.empty());
-          else start_batch_download(std::move(eps));
-        };
-      });
-    } else if (cmd == 2) {
+    items.push_back({false, false, false, false, tr(L"立即播放", L"Play Now"), L"", [this, feed]() { open_podcast_feed(feed, false); }});
+    if (summary_.can_write_library()) {
+      items.push_back({false, false, false, false, tr(L"下载频道", L"Download Show"), L"", [this, feed]() {
+        run_bg_task([this, fid = feed.id, furl = feed.url]() -> std::function<void()> {
+          MuzikoClient cli; PodcastFeed dummy; std::vector<TrackItem> eps; std::string err;
+          cli.fetch_podcast_episodes(fid, furl, dummy, eps, err);
+          return [this, eps = std::move(eps), err]() mutable {
+            if (!err.empty() || eps.empty()) show_toast(err.empty() ? tr_u8("该播客暂无内容", "No episodes available") : err, !err.empty());
+            else start_batch_download(std::move(eps));
+          };
+        });
+      }});
+    }
+    items.push_back({false, false, false, false, sub ? tr(L"取消订阅", L"Unfollow") : tr(L"订阅频道", L"Follow"), L"", [this, feed]() {
       bool added = user_store_.toggle_podcast_sub(feed);
       show_toast(added ? (std::string(tr_u8("已订阅：", "Followed: ")) + feed.name) : (std::string(tr_u8("已取消订阅：", "Unfollowed: ")) + feed.name), false);
       if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcast) load_mine();
       else invalidate();
-    } else if (cmd == 3) copy_to_clipboard(t.url);
+    }});
+    if (!t.url.empty()) {
+      items.push_back({false, false, false, false, tr(L"复制链接", L"Copy Link"), L"", [this, url = t.url]() { copy_to_clipboard(url); }});
+    }
+    open_popup_menu(pt, align_right, std::move(items));
     return;
   }
+
   if (t.kind == "playlist") {
     bool is_libdir = (t.source == "_libdir");
     bool is_local = (t.source == "_local");
@@ -1628,161 +1721,323 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
     if (is_local) {
       for (const auto& p : user_store_.playlists) if (p.id == t.rid) { local_pl = p; break; }
     }
-    AppendMenuW(menu, MF_STRING, 1, tr(L"立即播放", L"Play Now"));
-    if (is_libdir && !summary_.is_remote() && !summary_.root_dir.empty()) AppendMenuW(menu, MF_STRING, 5, tr(L"打开目录", L"Open Folder"));
+    items.push_back({false, false, false, false, tr(L"立即播放", L"Play Now"), L"", [this, t]() { open_collection_item(t, false); }});
+    if (is_libdir && !summary_.is_remote() && !summary_.root_dir.empty()) {
+      items.push_back({false, false, false, false, tr(L"打开目录", L"Open Folder"), L"", [this, rid = t.rid]() {
+        if (summary_.root_dir.empty()) return;
+        std::string p = (rid.empty() || rid == "." || rid == "*") ? summary_.root_dir : (summary_.root_dir + "\\" + rid);
+        std::replace(p.begin(), p.end(), '/', '\\');
+        ShellExecuteW(hwnd_, L"open", utf8_to_wide(p).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+      }});
+    }
     bool has_dl = !is_libdir && summary_.can_write_library() &&
         (!is_local || (local_pl && std::any_of(local_pl->items.begin(), local_pl->items.end(), [](const TrackItem& x) { return x.is_downloadable(); })));
-    if (has_dl) AppendMenuW(menu, MF_STRING, 2, tr(L"下载歌单", L"Download Playlist"));
+    if (has_dl) {
+      items.push_back({false, false, false, false, tr(L"下载歌单", L"Download Playlist"), L"", [this, t, local_pl]() {
+        std::string dl_dir = std::string(tr_u8("歌单/", "Playlists/")) + (local_pl ? local_pl->name : t.title);
+        if (local_pl) start_batch_download(local_pl->items, dl_dir);
+        else {
+          std::string src = t.source, id = t.rid;
+          run_bg_task([this, src, id, dl_dir]() -> std::function<void()> {
+            MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
+            bool ok = cli.fetch_online_playlist_detail(src, id, "", 500, 0, pl, tracks, err);
+            return [this, ok, tracks = std::move(tracks), err, dl_dir]() mutable {
+              if (!ok || tracks.empty()) show_toast(err.empty() ? tr_u8("该歌单暂无曲目", "No tracks in playlist") : err, !err.empty());
+              else start_batch_download(tracks, dl_dir);
+            };
+          });
+        }
+      }});
+    }
     bool is_online_pl = !is_local && !is_libdir;
-    if (is_online_pl) AppendMenuW(menu, MF_STRING, 15, tr(L"存为歌单", L"Save as Playlist"));
+    if (is_online_pl) {
+      items.push_back({false, false, false, false, tr(L"存为歌单", L"Save as Playlist"), L"", [this, t]() {
+        std::string src = t.source, id = t.rid, fb = t.title;
+        show_toast(tr_u8("正在存为歌单…", "Saving playlist…"));
+        run_bg_task([this, src, id, fb]() -> std::function<void()> {
+          MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
+          bool ok = cli.fetch_online_playlist_detail(src, id, "", 500, 0, pl, tracks, err);
+          std::string name = !fb.empty() ? fb : (!pl.title.empty() ? pl.title : tr_u8("自建歌单", "Playlist"));
+          return [this, ok, name, tracks = std::move(tracks), err]() mutable {
+            if (!ok || tracks.empty()) { show_toast(err.empty() ? tr_u8("该歌单暂无曲目", "No tracks in playlist") : err, !err.empty()); return; }
+            std::string pid = user_store_.create_playlist(name);
+            if (pid.empty()) { show_toast(tr_u8("已存在同名歌单", "Playlist with the same name already exists"), true); return; }
+            user_store_.add_tracks_to_playlist(pid, tracks);
+            if (active_tab_ == MainTab::Mine) load_mine(); else invalidate(true);
+            show_toast(std::string(tr_u8("已存为歌单「", "Saved as playlist \"")) + name + tr_u8("」（", "\" (") + std::to_string(tracks.size()) + tr_u8(" 首）", " tracks)"));
+          };
+        });
+      }});
+    }
     auto exp_srcs = exportable_playlist_sources();
     if (is_online_pl) exp_srcs.erase(std::remove(exp_srcs.begin(), exp_srcs.end(), t.source), exp_srcs.end());
     bool can_push = !exporting_ && !exp_srcs.empty() &&
         ((local_pl && std::any_of(local_pl->items.begin(), local_pl->items.end(), [](const TrackItem& x) { return x.kind != "radio" && x.kind != "podcast"; })) ||
          (is_libdir && !is_podcast_dir(t.rid)) || is_online_pl);
     if (can_push) {
-      AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-      for (size_t i = 0; i < exp_srcs.size(); ++i) {
-        AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(20 + i), utf8_to_wide(std::string(tr_u8("推至", "Push to ")) + provider_short_name(exp_srcs[i])).c_str());
+      add_sep();
+      for (const auto& src : exp_srcs) {
+        items.push_back({false, false, false, false,
+                         utf8_to_wide(std::string(tr_u8("推至", "Push to ")) + provider_short_name(src)), L"",
+                         [this, src, is_libdir, local_pl, t]() {
+                           if (is_libdir) export_playlist_async(src, "", {}, t.rid);
+                           else if (local_pl) export_playlist_async(src, local_pl->name, local_pl->items, "");
+                           else export_playlist_async(src, t.title, {}, "", t.source, t.rid);
+                         }});
       }
     }
     if (local_pl) {
-      AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-      AppendMenuW(menu, MF_STRING, 3, tr(L"重新命名", L"Rename"));
-      AppendMenuW(menu, MF_STRING, 4, tr(L"删除歌单", L"Delete"));
+      add_sep();
+      items.push_back({false, false, false, false, tr(L"重新命名", L"Rename"), L"", [this, local_pl]() {
+        std::string next_name;
+        if (dialogs::prompt_text(hwnd_, tr(L"重新命名歌单", L"Rename Playlist"), L"", local_pl->name, false, next_name, false, tr(L"歌单名称", L"Playlist name")) && !next_name.empty()) {
+          if (!user_store_.rename_playlist(local_pl->id, next_name)) show_toast(tr_u8("已存在同名歌单", "Playlist with the same name already exists"), true);
+          else load_mine();
+        }
+      }});
+      items.push_back({false, false, false, true, tr(L"删除歌单", L"Delete"), L"", [this, local_pl]() {
+        if (dialogs::confirm_action(hwnd_, tr(L"删除歌单", L"Delete Playlist"), utf8_to_wide(std::string(tr_u8("确定删除歌单「", "Delete playlist \"")) + local_pl->name + tr_u8("」吗？", "\"?")))) {
+          user_store_.delete_playlist(local_pl->id);
+          load_mine();
+        }
+      }});
     }
-    SetForegroundWindow(hwnd_);
-    int cmd = TrackPopupMenu(menu, pop_flags, pt.x, pt.y, 0, hwnd_, nullptr);
-    DestroyMenu(menu);
-    if (cmd == 1) {
-      open_collection_item(t, false);
-    } else if (cmd == 5 && is_libdir && !summary_.root_dir.empty()) {
-      std::string p = (t.rid.empty() || t.rid == "." || t.rid == "*") ? summary_.root_dir : (summary_.root_dir + "\\" + t.rid);
-      std::replace(p.begin(), p.end(), '/', '\\');
-      ShellExecuteW(hwnd_, L"open", utf8_to_wide(p).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    } else if (cmd == 2) {
-      std::string dl_dir = std::string(tr_u8("歌单/", "Playlists/")) + (local_pl ? local_pl->name : t.title);
-      if (local_pl) start_batch_download(local_pl->items, dl_dir);
-      else {
-        std::string src = t.source, id = t.rid;
-        run_bg_task([this, src, id, dl_dir]() -> std::function<void()> {
-          MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
-          bool ok = cli.fetch_online_playlist_detail(src, id, "", 500, 0, pl, tracks, err);
-          return [this, ok, tracks = std::move(tracks), err, dl_dir]() mutable {
-            if (!ok || tracks.empty()) show_toast(err.empty() ? tr_u8("该歌单暂无曲目", "No tracks in playlist") : err, !err.empty());
-            else start_batch_download(tracks, dl_dir);
-          };
-        });
-      }
-    } else if (cmd == 3 && local_pl) {
-      std::string next_name;
-      if (dialogs::prompt_text(hwnd_, tr(L"重新命名歌单", L"Rename Playlist"), L"", local_pl->name, false, next_name, false, tr(L"歌单名称", L"Playlist name")) && !next_name.empty()) {
-        if (!user_store_.rename_playlist(local_pl->id, next_name)) show_toast(tr_u8("已存在同名歌单", "Playlist with the same name already exists"), true);
-        else load_mine();
-      }
-    } else if (cmd == 4 && local_pl) {
-      if (dialogs::confirm_action(hwnd_, tr(L"删除歌单", L"Delete Playlist"), utf8_to_wide(std::string(tr_u8("确定删除歌单「", "Delete playlist \"")) + local_pl->name + tr_u8("」吗？", "\"?" )))) {
-        user_store_.delete_playlist(local_pl->id);
-        load_mine();
-      }
-    } else if (cmd == 15) {
-      std::string src = t.source, id = t.rid, fb = t.title;
-      show_toast(tr_u8("正在存为歌单…", "Saving playlist…"));
-      run_bg_task([this, src, id, fb]() -> std::function<void()> {
-        MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
-        bool ok = cli.fetch_online_playlist_detail(src, id, "", 500, 0, pl, tracks, err);
-        std::string name = !fb.empty() ? fb : (!pl.title.empty() ? pl.title : tr_u8("自建歌单", "Playlist"));
-        return [this, ok, name, tracks = std::move(tracks), err]() mutable {
-          if (!ok || tracks.empty()) { show_toast(err.empty() ? tr_u8("该歌单暂无曲目", "No tracks in playlist") : err, !err.empty()); return; }
-          std::string pid = user_store_.create_playlist(name);
-          if (pid.empty()) { show_toast(tr_u8("已存在同名歌单", "Playlist with the same name already exists"), true); return; }
-          user_store_.add_tracks_to_playlist(pid, tracks);
-          if (active_tab_ == MainTab::Mine) load_mine(); else invalidate(true);
-          show_toast(std::string(tr_u8("已存为歌单「", "Saved as playlist \"")) + name + tr_u8("」（", "\" (") + std::to_string(tracks.size()) + tr_u8(" 首）", " tracks)"));
-        };
-      });
-    } else if (cmd >= 20 && cmd < 20 + static_cast<int>(exp_srcs.size()) && can_push) {
-      const auto& src = exp_srcs[static_cast<size_t>(cmd - 20)];
-      if (is_libdir) export_playlist_async(src, "", {}, t.rid);
-      else if (local_pl) export_playlist_async(src, local_pl->name, local_pl->items, "");
-      else export_playlist_async(src, t.title, {}, "", t.source, t.rid);
-    }
+    open_popup_menu(pt, align_right, std::move(items));
     return;
   }
+
   bool is_radio = (t.kind == "radio");
   bool fav = is_radio ? user_store_.is_radio_subscribed(t.canonical_key(), t.url) : user_store_.is_favorite(t.canonical_key());
   const wchar_t* fav_label = is_radio ? tr(L"收藏电台", L"Favorite") : tr(L"加入收藏", L"Favorite");
-  AppendMenuW(menu, MF_STRING, 1, tr(L"立即播放", L"Play Now"));
-  if (overlay_ != OverlayMode::Queue && !is_radio) AppendMenuW(menu, MF_STRING, 2, tr(L"下一首播", L"Play Next"));
-  AppendMenuW(menu, MF_STRING, 3, fav ? tr(L"取消收藏", L"Unfavorite") : fav_label);
-  HMENU pl_sub = nullptr;
+  items.push_back({false, false, false, false, tr(L"立即播放", L"Play Now"), L"", [this, hit_idx]() { play_list_row(hit_idx); }});
+  if (overlay_ != OverlayMode::Queue && !is_radio) {
+    items.push_back({false, false, false, false, tr(L"下一首播", L"Play Next"), L"", [this, t]() {
+      if (player_.enqueue_next(t)) active_queue_title_.clear();
+      invalidate();
+    }});
+  }
+  items.push_back({false, false, false, false, fav ? tr(L"取消收藏", L"Unfavorite") : fav_label, L"", [this, t]() { toggle_track_favorite(t); }});
   if (!is_radio) {
-    if (user_store_.playlists.empty()) {
-      AppendMenuW(menu, MF_STRING, 4, tr(L"加入歌单", L"Add to Playlist"));
-    } else {
-      pl_sub = CreatePopupMenu();
-      for (size_t i = 0; i < user_store_.playlists.size() && i < 32; ++i) {
-        AppendMenuW(pl_sub, MF_STRING, static_cast<UINT_PTR>(100 + i), utf8_to_wide(user_store_.playlists[i].name).c_str());
-      }
-      AppendMenuW(pl_sub, MF_SEPARATOR, 0, nullptr);
-      AppendMenuW(pl_sub, MF_STRING, 4, tr(L"新建歌单", L"New Playlist"));
-      AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(pl_sub), tr(L"加入歌单", L"Add to Playlist"));
-    }
+    items.push_back({false, false, false, false, tr(L"加入歌单", L"Add to Playlist"), L"", [this, t, pt]() { open_add_to_playlist_menu(t, pt); }});
   }
-  if (summary_.can_write_library() && t.is_downloadable()) AppendMenuW(menu, MF_STRING, 5, t.kind == "podcast" ? tr(L"下载单集", L"Download Episode") : tr(L"下载歌曲", L"Download Track"));
-  if (t.kind == "library" && !summary_.is_remote() && !summary_.root_dir.empty() && !t.local_file().empty()) AppendMenuW(menu, MF_STRING, 6, tr(L"打开目录", L"Open Folder"));
-  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, 7, tr(L"曲目详情", L"Track Info"));
+  if (summary_.can_write_library() && t.is_downloadable()) {
+    items.push_back({false, false, false, false, t.kind == "podcast" ? tr(L"下载单集", L"Download Episode") : tr(L"下载歌曲", L"Download Track"), L"", [this, t]() { start_batch_download({t}); }});
+  }
+  if (t.kind == "library" && !summary_.is_remote() && !summary_.root_dir.empty() && !t.local_file().empty()) {
+    items.push_back({false, false, false, false, tr(L"打开目录", L"Open Folder"), L"", [this, t]() {
+      std::string p = summary_.root_dir;
+      if (!p.empty() && p.back() != '\\' && p.back() != '/') p += '\\';
+      p += t.local_file();
+      std::replace(p.begin(), p.end(), '/', '\\');
+      std::wstring args = L"/select,\"" + utf8_to_wide(p) + L"\"";
+      ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+    }});
+  }
+  add_sep();
+  items.push_back({false, false, false, false, tr(L"曲目详情", L"Track Info"), L"", [this, t]() { show_track_info(t); }});
   if (overlay_ == OverlayMode::Queue) {
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, 8, tr(L"移出队列", L"Remove from Queue"));
+    add_sep();
+    items.push_back({false, false, false, true, tr(L"移出队列", L"Remove from Queue"), L"", [this, hit_idx]() { remove_queue_item_at(queue_real_index(hit_idx)); }});
   } else if (summary_.can_write_library() && t.kind == "library" && !t.local_file().empty()) {
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, 10, tr(L"从曲库删除", L"Delete from Library"));
+    add_sep();
+    items.push_back({false, false, false, true, tr(L"从曲库删除", L"Delete from Library"), L"", [this, t]() { confirm_delete_local_track(t); }});
   }
-  SetForegroundWindow(hwnd_);
-  int cmd = TrackPopupMenu(menu, pop_flags, pt.x, pt.y, 0, hwnd_, nullptr);
-  DestroyMenu(menu);
-  if (cmd == 1) {
-    play_list_row(lhit.index);
-  } else if (cmd == 2) {
-    if (player_.enqueue_next(t)) active_queue_title_.clear(); invalidate();
-  } else if (cmd == 3) {
-    toggle_track_favorite(t);
-  } else if (cmd == 4) {
-    std::string name;
-    if (dialogs::prompt_text(hwnd_, tr(L"新建歌单并加入", L"New Playlist"), L"", "", false, name, false, tr(L"歌单名称", L"Playlist name")) && !name.empty()) {
-      std::string pl_id = user_store_.create_playlist(name);
-      if (pl_id.empty()) { show_toast(tr_u8("已存在同名歌单", "Playlist with the same name already exists"), true); return; }
-      user_store_.add_to_playlist(pl_id, t);
-      show_toast(std::string(tr_u8("已加入歌单：", "Added to playlist: ")) + name, false);
-      if (active_tab_ == MainTab::Mine) load_mine();
-    }
-  } else if (cmd >= 100 && cmd < 132) {
-    size_t pidx = static_cast<size_t>(cmd - 100);
-    if (pidx < user_store_.playlists.size()) {
-      user_store_.add_to_playlist(user_store_.playlists[pidx].id, t);
-      show_toast(std::string(tr_u8("已加入歌单：", "Added to playlist: ")) + user_store_.playlists[pidx].name, false);
-      if (active_tab_ == MainTab::Mine) load_mine();
-    }
-  } else if (cmd == 5) {
-    start_batch_download({t});
-  } else if (cmd == 6) {
-    std::string p = summary_.root_dir;
-    if (!p.empty() && p.back() != '\\' && p.back() != '/') p += '\\';
-    p += t.local_file();
-    std::replace(p.begin(), p.end(), '/', '\\');
-    auto sep = p.rfind('\\');
-    std::string dir = (sep != std::string::npos) ? p.substr(0, sep) : summary_.root_dir;
-    if (dir.size() == 2 && dir[1] == ':') dir += '\\';
-    ShellExecuteW(hwnd_, L"open", utf8_to_wide(dir).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-  } else if (cmd == 7) {
-    show_track_info(t);
-  } else if (cmd == 8) {
-    remove_queue_item_at(queue_real_index(lhit.index));
-  } else if (cmd == 10) {
-    confirm_delete_local_track(t);
+  open_popup_menu(pt, align_right, std::move(items));
+}
+
+namespace {
+
+constexpr float kMenuPadY = 6.0f;
+constexpr float kMenuItemH = 34.0f;
+constexpr float kMenuSepH = 9.0f;
+
+}  // namespace
+
+void MainWindow::open_popup_menu(POINT screen_pt, bool align_right, std::vector<PopupMenuItem> items) {
+  if (items.empty() || !hwnd_) {
+    close_popup_menu();
+    return;
   }
+  POINT client_pt = screen_pt;
+  ScreenToClient(hwnd_, &client_pt);
+  float scale = 96.0f / d2d_.dpi();
+  float ax = static_cast<float>(client_pt.x) * scale;
+  float ay = static_cast<float>(client_pt.y) * scale;
+  float win_w = d2d_.dip_width();
+  float win_h = d2d_.dip_height();
+
+  float max_lbl_w = 120.0f;
+  IDWriteFactory1* dw = d2d_.dwrite();
+  if (dw && ensure_paint_resources() && menu_fmt_) {
+    for (const auto& it : items) {
+      if (it.is_separator) continue;
+      Microsoft::WRL::ComPtr<IDWriteTextLayout> lay;
+      if (SUCCEEDED(dw->CreateTextLayout(it.label.c_str(), static_cast<UINT32>(it.label.size()),
+                                         menu_fmt_.Get(), 320.0f, 32.0f, lay.GetAddressOf())) && lay) {
+        DWRITE_TEXT_METRICS tm{};
+        if (SUCCEEDED(lay->GetMetrics(&tm))) {
+          float extra = it.badge.empty() ? 0.0f : (static_cast<float>(it.badge.size()) * 8.0f + 22.0f);
+          max_lbl_w = std::max(max_lbl_w, std::ceil(tm.widthIncludingTrailingWhitespace) + 46.0f + extra);
+        }
+      }
+    }
+  }
+  float menu_w = std::clamp(max_lbl_w, 164.0f, std::min(300.0f, std::max(164.0f, win_w - 16.0f)));
+  float total_h = kMenuPadY * 2.0f;
+  for (const auto& it : items) total_h += it.is_separator ? kMenuSepH : kMenuItemH;
+  float max_h = std::max(120.0f, win_h - 24.0f);
+  float menu_h = std::min(total_h, max_h);
+
+  float left = align_right ? (ax - menu_w) : ax;
+  float top = ay;
+  if (left + menu_w > win_w - 8.0f) left = win_w - 8.0f - menu_w;
+  if (left < 8.0f) left = 8.0f;
+  if (top + menu_h > win_h - 8.0f) {
+    if (ay - menu_h >= 8.0f) top = ay - menu_h;
+    else top = win_h - 8.0f - menu_h;
+  }
+  if (top < 8.0f) top = 8.0f;
+
+  popup_menu_.open = true;
+  popup_menu_.rect = D2D1::RectF(left, top, left + menu_w, top + menu_h);
+  popup_menu_.items = std::move(items);
+  popup_menu_.hover_idx = -1;
+  popup_menu_.scroll_y = 0.0f;
+  popup_menu_.max_scroll = std::max(0.0f, total_h - menu_h);
+  invalidate(false);
+}
+
+void MainWindow::close_popup_menu() {
+  if (!popup_menu_.open) return;
+  popup_menu_.open = false;
+  popup_menu_.items.clear();
+  popup_menu_.hover_idx = -1;
+  popup_menu_.scroll_y = 0.0f;
+  popup_menu_.max_scroll = 0.0f;
+}
+
+bool MainWindow::popup_menu_mouse_move(float dip_x, float dip_y) {
+  if (!popup_menu_.open) return false;
+  const D2D1_RECT_F& r = popup_menu_.rect;
+  int next_hov = -1;
+  if (dip_x >= r.left && dip_x <= r.right && dip_y >= r.top && dip_y <= r.bottom) {
+    float y = r.top + kMenuPadY - popup_menu_.scroll_y;
+    for (int i = 0; i < static_cast<int>(popup_menu_.items.size()); ++i) {
+      const auto& it = popup_menu_.items[static_cast<size_t>(i)];
+      float ih = it.is_separator ? kMenuSepH : kMenuItemH;
+      if (!it.is_separator && !it.disabled && dip_y >= y && dip_y < y + ih) {
+        next_hov = i;
+        break;
+      }
+      y += ih;
+    }
+  }
+  if (next_hov != popup_menu_.hover_idx) {
+    popup_menu_.hover_idx = next_hov;
+    return true;
+  }
+  return false;
+}
+
+bool MainWindow::popup_menu_wheel(short delta) {
+  if (!popup_menu_.open) return false;
+  if (popup_menu_.max_scroll > 0.0f) {
+    popup_menu_.scroll_y = std::clamp(popup_menu_.scroll_y - static_cast<float>(delta) * 0.45f, 0.0f, popup_menu_.max_scroll);
+    invalidate(false);
+  }
+  return true;
+}
+
+bool MainWindow::popup_menu_lbutton_down(float dip_x, float dip_y) {
+  if (!popup_menu_.open) return false;
+  const D2D1_RECT_F& r = popup_menu_.rect;
+  if (dip_x < r.left || dip_x > r.right || dip_y < r.top || dip_y > r.bottom) {
+    close_popup_menu();
+    invalidate(false);
+    return true;
+  }
+  float y = r.top + kMenuPadY - popup_menu_.scroll_y;
+  for (size_t i = 0; i < popup_menu_.items.size(); ++i) {
+    const auto& it = popup_menu_.items[i];
+    float ih = it.is_separator ? kMenuSepH : kMenuItemH;
+    if (!it.is_separator && !it.disabled && dip_y >= y && dip_y < y + ih) {
+      auto fn = it.on_click;
+      close_popup_menu();
+      invalidate(false);
+      if (fn) fn();
+      return true;
+    }
+    y += ih;
+  }
+  return true;
+}
+
+void MainWindow::paint_popup_menu(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* brush) {
+  if (!popup_menu_.open || popup_menu_.items.empty() || !menu_fmt_) return;
+  const D2D1_RECT_F& pr = popup_menu_.rect;
+  D2D1_RECT_F sh{pr.left, pr.top + 4.0f, pr.right, pr.bottom + 5.0f};
+  brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, theme_.is_dark ? 0.42f : 0.14f));
+  dc->FillRoundedRectangle(D2D1::RoundedRect(sh, 13.0f, 13.0f), brush);
+
+  brush->SetColor(theme_.card);
+  dc->FillRoundedRectangle(D2D1::RoundedRect(pr, 12.0f, 12.0f), brush);
+  brush->SetColor(theme_.border);
+  dc->DrawRoundedRectangle(D2D1::RoundedRect(pr, 12.0f, 12.0f), brush, 1.0f);
+
+  dc->PushAxisAlignedClip(D2D1::RectF(pr.left + 1.0f, pr.top + 2.0f, pr.right - 1.0f, pr.bottom - 2.0f),
+                          D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+  float y = pr.top + kMenuPadY - popup_menu_.scroll_y;
+  bool any_checked = false;
+  for (const auto& it : popup_menu_.items) if (it.checked) { any_checked = true; break; }
+
+  for (int i = 0; i < static_cast<int>(popup_menu_.items.size()); ++i) {
+    const auto& it = popup_menu_.items[static_cast<size_t>(i)];
+    float ih = it.is_separator ? kMenuSepH : kMenuItemH;
+    if (y + ih >= pr.top && y <= pr.bottom) {
+      if (it.is_separator) {
+        brush->SetColor(theme_.border);
+        float ly = y + kMenuSepH * 0.5f;
+        dc->DrawLine(D2D1::Point2F(pr.left + 12.0f, ly), D2D1::Point2F(pr.right - 12.0f, ly), brush, 1.0f);
+      } else {
+        D2D1_RECT_F row_rc{pr.left + 6.0f, y + 1.0f, pr.right - 6.0f, y + kMenuItemH - 1.0f};
+        if (i == popup_menu_.hover_idx && !it.disabled) {
+          brush->SetColor(theme_.surface_hover);
+          dc->FillRoundedRectangle(D2D1::RoundedRect(row_rc, 7.0f, 7.0f), brush);
+        }
+        float text_l = row_rc.left + (any_checked ? 26.0f : 12.0f);
+        if (it.checked) {
+          brush->SetColor(theme_.accent);
+          const wchar_t* chk = L"✓";
+          dc->DrawText(chk, 1, btn_fmt_.Get(), D2D1::RectF(row_rc.left + 4.0f, row_rc.top, row_rc.left + 24.0f, row_rc.bottom), brush);
+        }
+        float text_r = row_rc.right - 10.0f;
+        if (!it.badge.empty()) {
+          float bw = std::clamp(static_cast<float>(it.badge.size()) * 8.0f + 12.0f, 26.0f, 64.0f);
+          D2D1_RECT_F brc{row_rc.right - 8.0f - bw, row_rc.top + 6.0f, row_rc.right - 8.0f, row_rc.bottom - 6.0f};
+          brush->SetColor(theme_.surface_hover);
+          dc->FillRoundedRectangle(D2D1::RoundedRect(brc, 5.0f, 5.0f), brush);
+          brush->SetColor(theme_.text_secondary);
+          dc->DrawText(it.badge.c_str(), static_cast<UINT32>(it.badge.size()), np_tag_fmt_.Get(), brc, brush);
+          text_r = brc.left - 6.0f;
+        }
+        D2D1_COLOR_F fg = it.is_danger ? theme_.danger : (it.checked ? theme_.accent : theme_.text_primary);
+        if (it.disabled) fg.a *= 0.38f;
+        brush->SetColor(fg);
+        dc->DrawText(it.label.c_str(), static_cast<UINT32>(it.label.size()), menu_fmt_.Get(),
+                     D2D1::RectF(text_l, row_rc.top, std::max(text_l + 10.0f, text_r), row_rc.bottom), brush);
+      }
+    }
+    y += ih;
+  }
+  if (popup_menu_.max_scroll > 1.0f) {
+    float view_h = pr.bottom - pr.top;
+    float total_h = view_h + popup_menu_.max_scroll;
+    float thumb_h = std::max(24.0f, view_h * (view_h / total_h));
+    float thumb_y = pr.top + 4.0f + (popup_menu_.scroll_y / popup_menu_.max_scroll) * (view_h - 8.0f - thumb_h);
+    brush->SetColor(theme_.border);
+    dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(pr.right - 5.0f, thumb_y, pr.right - 2.0f, thumb_y + thumb_h), 1.5f, 1.5f), brush);
+  }
+  dc->PopAxisAlignedClip();
 }
 
 }  // namespace muziko
