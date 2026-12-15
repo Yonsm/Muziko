@@ -75,27 +75,14 @@ namespace Muziko {
             if (force_proxy) kv.set_string_member ("proxy", "1");
             else kv.set_null_member ("proxy");
             kv.set_boolean_member ("autoCheckUpdate", auto_check_update);
-            var ignored_ver = ignored_update_version.strip ();
-            if (ignored_ver.length > 0) kv.set_string_member ("ignoredUpdateVersion", ignored_ver);
-            else kv.set_null_member ("ignoredUpdateVersion");
+            var iv = ignored_update_version.strip ();
+            if (iv.length > 0) kv.set_string_member ("ignoredUpdateVersion", iv); else kv.set_null_member ("ignoredUpdateVersion");
             try { EmbeddedService.shared ().invoke ("store_set", kv); } catch (ServiceError e) {}
         }
 
-        public bool is_update_version_ignored (string version) {
-            var target = UpdateInfo.normalize_version (version);
-            var ignored = UpdateInfo.normalize_version (ignored_update_version);
-            return target.length > 0 && ignored.length > 0 && target == ignored;
-        }
-
-        public void set_ignored_update_version (string version) {
-            ignored_update_version = UpdateInfo.normalize_version (version);
-            save ();
-        }
-
-        public void set_auto_check_update (bool enabled) {
-            auto_check_update = enabled;
-            save ();
-        }
+        public bool is_update_ignored (string version) { var t = UpdateInfo.norm_ver (version); return t.length > 0 && t == UpdateInfo.norm_ver (ignored_update_version); }
+        public void set_ignored_update_version (string version) { ignored_update_version = UpdateInfo.norm_ver (version); save (); }
+        public void set_auto_check_update (bool enabled) { auto_check_update = enabled; save (); }
 
         public void save_queue () {
             var qargs = new Json.Object ();
@@ -389,7 +376,7 @@ namespace Muziko {
             if (podcast_country == "") podcast_country = "cn";
             radio_country = json_str (root, "radio_country", "").up ();
             force_proxy = json_str (root, "proxy", "") == "1";
-            ignored_update_version = UpdateInfo.normalize_version (json_str (root, "ignoredUpdateVersion", ""));
+            ignored_update_version = UpdateInfo.norm_ver (json_str (root, "ignoredUpdateVersion"));
             auto_check_update = json_bool (root, "autoCheckUpdate", true);
             if (root.has_member ("queue") && root.get_member ("queue").get_node_type () == Json.NodeType.OBJECT) {
                 var q = root.get_object_member ("queue");

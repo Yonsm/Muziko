@@ -113,16 +113,11 @@ namespace Muziko {
             write_local_json (local);
         }
 
-        public static int64 last_update_check_at () {
-            var local = read_json_file (local_config_path ());
-            return local != null ? json_int (local, "lastUpdateCheckAt", 0) : 0;
-        }
-
+        public static int64 last_update_check_at () { var l = read_json_file (local_config_path ()); return l != null ? json_int (l, "lastUpdateCheckAt") : 0; }
         public static void set_last_update_check_at (int64 ts_sec) {
-            var local = read_json_file (local_config_path ()) ?? new Json.Object ();
-            if (ts_sec > 0) local.set_int_member ("lastUpdateCheckAt", ts_sec);
-            else local.remove_member ("lastUpdateCheckAt");
-            write_local_json (local);
+            var l = read_json_file (local_config_path ()) ?? new Json.Object ();
+            if (ts_sec > 0) l.set_int_member ("lastUpdateCheckAt", ts_sec); else l.remove_member ("lastUpdateCheckAt");
+            write_local_json (l);
         }
 
         private static void write_local_json (Json.Object local) {

@@ -462,41 +462,16 @@ namespace Muziko {
     }
 
     public class UpdateInfo : Object {
-        public string current_version { get; set; default = ""; }
-        public bool has_update { get; set; default = false; }
-        public string server_current_version { get; set; default = ""; }
-        public bool server_has_update { get; set; default = false; }
-        public string latest_version { get; set; default = ""; }
-        public string published_at { get; set; default = ""; }
-        public string release_notes { get; set; default = ""; }
-        public string release_url { get; set; default = ""; }
-        public string download_url { get; set; default = ""; }
-        public string asset_name { get; set; default = ""; }
-        public int64 asset_size { get; set; default = 0; }
-        public string sha256 { get; set; default = ""; }
-        public string checked_at { get; set; default = ""; }
+        public string current_version = ""; public string latest_version = ""; public bool has_update = false;
+        public string published_at = ""; public string release_notes = "";
+        public string release_url = ""; public string download_url = "";
+        public string asset_name = ""; public int64 asset_size = 0;
 
-        public static string normalize_version (string raw) {
-            var s = raw.strip ();
-            if (s.has_prefix ("v") || s.has_prefix ("V")) s = s.substring (1).strip ();
-            return s;
-        }
-
-        public string normalized_current_version () {
-            var v = normalize_version (current_version);
-            if (v.length == 0) v = normalize_version (BuildInfo.version ());
-            return v;
-        }
-
-        public string normalized_latest_version () {
-            return normalize_version (latest_version);
-        }
-
-        public string preferred_url () {
-            var dl = download_url.strip ();
-            if (dl.length > 0) return dl;
-            return release_url.strip ();
-        }
+        public static string norm_ver (string raw) { var s = raw.strip (); return (s.has_prefix ("v") || s.has_prefix ("V")) ? s.substring (1).strip () : s; }
+        public string current_ver () { var v = norm_ver (current_version); return v.length > 0 ? v : norm_ver (BuildInfo.version ()); }
+        public string latest_ver () { return norm_ver (latest_version); }
+        public string preferred_url () { var dl = download_url.strip (); return dl.length > 0 ? dl : release_url.strip (); }
+        public bool is_actionable (UserStore store) { var lat = latest_ver (); return has_update && lat.length > 0 && !store.is_update_ignored (lat); }
     }
 
     public class ServiceSummary : Object {
