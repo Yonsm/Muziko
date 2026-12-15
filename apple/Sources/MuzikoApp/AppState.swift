@@ -716,9 +716,9 @@ public final class AppState: ObservableObject {
     public static var appClientVersion: String { (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
     public static func normalizedVersion(_ raw: String) -> String {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return s.first == "v" || s.first == "V" ? String(s.dropFirst()) : s
+        return String(s.drop(while: { $0 == "v" || $0 == "V" }))
     }
-    public static func formattedVersion(_ raw: String) -> String { let n = normalizedVersion(raw); return n.isEmpty ? "" : "v\(n)" }
+    public static func formattedVersion(_ raw: String) -> String { normalizedVersion(raw) }
 
     public var hasAvailableUpdate: Bool {
         guard let res = updateResult, res.hasUpdate, !res.latestVersion.isEmpty else { return false }

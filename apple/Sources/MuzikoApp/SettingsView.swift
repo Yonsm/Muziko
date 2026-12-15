@@ -293,18 +293,16 @@ public struct SettingsView: View {
                         MuzikoBtn(tr("自动", "Auto"), pal: pal, variant: .proxy, size: .sm, active: state.autoCheckUpdate) {
                             state.setAutoCheckUpdate(!state.autoCheckUpdate)
                         }
-                        if state.isCheckingUpdate {
-                            MuzikoBtn(tr("检查中…", "Checking…"), pal: pal, variant: .secondary, size: .sm) {}
-                                .disabled(true)
-                        } else if state.hasAvailableUpdate, let res = state.updateResult {
+                        if !state.isCheckingUpdate, state.hasAvailableUpdate, let res = state.updateResult {
                             MuzikoBtn(AppState.formattedVersion(res.latestVersion), pal: pal, variant: .primary, size: .sm) {
                                 updateSheetResult = res
                             }
                         } else {
-                            MuzikoBtn(tr("检查", "Check"), pal: pal, variant: .secondary, size: .sm) {
+                            MuzikoBtn(tr("检查", "Check"), pal: pal, variant: .secondary, size: .sm, icon: "arrow.clockwise", loading: state.isCheckingUpdate) {
                                 guard !state.isCheckingUpdate else { return }
                                 Task { if let res = await state.checkForUpdatesManually(), res.hasUpdate { updateSheetResult = res } }
                             }
+                            .allowsHitTesting(!state.isCheckingUpdate)
                         }
                     }
                     .fixedSize(horizontal: true, vertical: false)
@@ -473,9 +471,14 @@ struct UpdateSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(tr("更新内容", "Release Notes")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(pal.text3)
                 ScrollView(.vertical, showsIndicators: true) {
-                    Text(notes.isEmpty ? tr("暂无更新说明", "No release notes provided.") : notes)
-                        .font(.system(size: 13)).foregroundStyle(notes.isEmpty ? pal.text3 : pal.text)
-                        .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(14)
+                    Group {
+                        if notes.isEmpty {
+                            Text(tr("暂无更新说明", "No release notes provided.")).font(.system(size: 13)).foregroundStyle(pal.text3)
+                        } else {
+                            releaseNotesView(notes)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(14)
                 }
                 .frame(minHeight: 150, maxHeight: .infinity).background(pal.bg, in: box).overlay(box.stroke(pal.line, lineWidth: 1))
             }
@@ -493,6 +496,38 @@ struct UpdateSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(pal.card.ignoresSafeArea())
         #endif
         .preferredColorScheme(state.resolvedPreferredColorScheme).tint(pal.accent)
+    }
+
+    private static func inlineMarkdown(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    }
+
+    @ViewBuilder
+    private func releaseNotesView(_ notes: String) -> some View {
+        let lines = notes.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { idx, raw in
+                let trimmed = raw.trimmingCharacters(in: .whitespaces)
+                let hashes = trimmed.prefix(while: { $0 == "#" })
+                if !hashes.isEmpty, hashes.count <= 6, trimmed.dropFirst(hashes.count).first == " " {
+                    let heading = String(trimmed.dropFirst(hashes.count + 1)).trimmingCharacters(in: .whitespaces)
+                    Text(Self.inlineMarkdown(heading))
+                        .font(.system(size: hashes.count <= 2 ? 14 : 13.5, weight: .semibold))
+                        .foregroundStyle(pal.text)
+                        .padding(.top, idx == 0 ? 0 : 6)
+                } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("•").foregroundStyle(pal.text3)
+                        Text(Self.inlineMarkdown(String(trimmed.dropFirst(2))))
+                    }
+                    .font(.system(size: 13)).foregroundStyle(pal.text)
+                    .padding(.leading, 4)
+                } else {
+                    Text(Self.inlineMarkdown(trimmed))
+                        .font(.system(size: 13)).foregroundStyle(pal.text)
+                }
+            }
+        }
     }
 }
 
