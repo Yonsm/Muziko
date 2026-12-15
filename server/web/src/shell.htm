@@ -409,6 +409,13 @@
               <span id="lblSettingProxy" data-en="Server Proxy">服务代理</span>
               <button type="button" class="btn btn-secondary btn-sm btn-proxy" id="btnProxyToggle">关闭</button>
             </div>
+            <div class="about-kv" id="settingUpdateRow">
+              <span id="lblSettingUpdate" data-en="Check Updates">检查更新</span>
+              <div class="about-settings-acts">
+                <button type="button" class="btn btn-secondary btn-sm btn-proxy" id="btnAutoUpdateToggle" data-en="Auto">自动</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnCheckUpdate" data-en="Check">检查</button>
+              </div>
+            </div>
           </div>
         </div>
         <div style="display:none">
@@ -510,6 +517,31 @@
           <button type="button" class="btn btn-secondary" id="btnRestoreData"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-download"/></svg><span data-en="Pull">拉取</span></button>
         </div>
       </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="updateModal" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle" inert>
+  <div class="modal-box">
+    <div class="modal-head">
+      <button type="button" class="icon-btn modal-back" data-close title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
+      <h3 id="updateModalTitle" data-en="Update Available">发现新版本</h3>
+    </div>
+    <div class="update-ver-bar" id="updateVerBar">
+      <span class="update-ver-pill" id="updateCurVer"></span>
+      <span class="update-ver-arrow" aria-hidden="true">→</span>
+      <span class="update-ver-pill is-latest" id="updateNewVer"></span>
+    </div>
+    <div class="update-meta" id="updateMeta" style="display:none"></div>
+    <div class="update-sw-bar" id="updateSwBar" style="display:none">
+      <span id="updateSwText" data-en="New web cache is ready">网页端新缓存已就绪</span>
+      <button type="button" class="btn btn-secondary btn-sm" id="btnUpdateSwReload" data-en="Reload Now">立即刷新</button>
+    </div>
+    <div class="update-notes" id="updateNotes"></div>
+    <div class="modal-btns update-btns">
+      <button type="button" class="btn btn-secondary modal-btn-lead" id="btnUpdateIgnore" data-en="Ignore Version">忽略此版本</button>
+      <a class="btn btn-secondary" id="btnUpdateRelease" target="_blank" rel="noopener noreferrer" data-en="Release Page">查看发布页</a>
+      <a class="btn btn-primary" id="btnUpdateDownload" target="_blank" rel="noopener noreferrer" data-en="Download">前往下载</a>
     </div>
   </div>
 </div>
