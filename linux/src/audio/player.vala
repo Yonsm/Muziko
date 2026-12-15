@@ -28,6 +28,7 @@ namespace Muziko {
         public string queue_sort_mode = "";
 
         private Gst.Element? playbin = null;
+        private bool is_shutdown = false;
         private uint play_seq = 0;
         private uint active_bus_gen = 0;
         private uint recorded_history_gen = 0;
@@ -80,12 +81,14 @@ namespace Muziko {
                 return;
             }
             var sort = user_store.sort;
+            uint seq = ++play_seq;
             new Thread<void> ("muziko-pl-open", () => {
                 try {
                     TrackItem? meta;
                     var tracks = new MuzikoClient ().fetch_online_playlist_detail (source, id, "", limit, 0, out meta);
                     string pl_title = meta != null ? meta.title : "";
                     Idle.add (() => {
+                        if (is_shutdown || seq != play_seq) return Source.REMOVE;
                         if (tracks.length == 0) { toast_requested (source == "_libdir" ? tr ("该目录暂无曲目", "No tracks in this folder") : tr ("该歌单暂无曲目", "No tracks in this playlist"), false); return Source.REMOVE; }
                         tracks = UserStore.sort_tracks (tracks, sort);
                         play_list (tracks, 0);
@@ -96,7 +99,11 @@ namespace Muziko {
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
-                    Idle.add (() => { toast_requested (err.length > 0 ? err : tr ("加载失败", "Failed to load"), true); return Source.REMOVE; });
+                    Idle.add (() => {
+                        if (is_shutdown || seq != play_seq) return Source.REMOVE;
+                        toast_requested (err.length > 0 ? err : tr ("加载失败", "Failed to load"), true);
+                        return Source.REMOVE;
+                    });
                 }
             });
         }
@@ -164,6 +171,7 @@ namespace Muziko {
         }
 
         public void shutdown () {
+            is_shutdown = true;
             save_current_progress (true);
             wants_play = false;
             play_seq++;
@@ -377,15 +385,16 @@ namespace Muziko {
             }
             if (!FileUtils.test (path, FileTest.IS_REGULAR)) return null;
 
-            var name = Path.get_basename (path);
+            var base_name = Filename.display_name (Path.get_basename (path)).make_valid ();
+            var name = base_name;
             int dot = name.last_index_of_char ('.');
             if (dot > 0) name = name.substring (0, dot);
 
             var item = new TrackItem ();
             item.kind = "library";
             item.key = @"local-uri:$path";
-            item.title = name.length > 0 ? name : Path.get_basename (path);
-            item.artist = Path.get_basename (Path.get_dirname (path));
+            item.title = name.length > 0 ? name : base_name;
+            item.artist = Filename.display_name (Path.get_basename (Path.get_dirname (path))).make_valid ();
             item.dir = item.artist;
             item.url = path;
             item.vip_playable = true;
@@ -769,6 +778,10 @@ namespace Muziko {
             is_buffering = false;
             position = 0.0;
             duration = 0.0;
+            if (user_store.queue_time != 0.0) {
+                user_store.queue_time = 0.0;
+                user_store.save_queue ();
+            }
             progress_updated (0.0, 0.0);
             playback_state_changed ();
         }
@@ -1148,6 +1161,8 @@ namespace Muziko {
                         break;
                     }
                     save_current_progress (true);
+                    position = 0.0;
+                    user_store.queue_time = 0.0;
                     play_next (true);
                     break;
                 case Gst.MessageType.ERROR:

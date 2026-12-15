@@ -15,7 +15,7 @@ namespace Muziko {
             });
         }
 
-        public static void show_prompt (Gtk.Window parent, string title, string placeholder, string initial, string ok_label, owned DialogPromptCallback on_submit) {
+        public static void show_prompt (Gtk.Window parent, string title, string placeholder, string initial, string ok_label, owned DialogPromptCallback on_submit, PlaybackController? ctrl = null) {
             var dlg = new Gtk.Window () { transient_for = parent, modal = true, title = title };
             prepare_modal_window (dlg, parent, 380);
 
@@ -43,11 +43,15 @@ namespace Muziko {
             btns.append (btn_cancel);
             btns.append (btn_ok);
             box.append (btns);
-            var esc_ctrl = new Gtk.EventControllerKey ();
-            esc_ctrl.key_pressed.connect ((kv, kc, st) => { if (kv == Gdk.Key.Escape) { dlg.close (); return true; } return false; });
-            ((Gtk.Widget) dlg).add_controller (esc_ctrl);
             outer.append (box);
-            dlg.child = outer;
+            if (ctrl != null) {
+                dlg.child = wrap_dialog_with_toast (dlg, outer, ctrl, 10);
+            } else {
+                var esc_ctrl = new Gtk.EventControllerKey ();
+                esc_ctrl.key_pressed.connect ((kv, kc, st) => { if (kv == Gdk.Key.Escape) { dlg.close (); return true; } return false; });
+                ((Gtk.Widget) dlg).add_controller (esc_ctrl);
+                dlg.child = outer;
+            }
             dlg.present ();
             if (entry.text.length == 0) entry.grab_focus ();
         }
@@ -56,17 +60,19 @@ namespace Muziko {
             show_prompt (parent, initial_tracks != null ? tr ("存为歌单", "Save as Playlist") : tr ("新建歌单", "New Playlist"), tr ("歌单名称", "Playlist Name"), default_name, initial_tracks != null ? tr ("保存", "Save") : tr ("创建", "Create"), (text) => {
                 var pl = ctrl.user_store.create_playlist (text);
                 if (pl == null) { ctrl.toast_requested (tr ("已存在同名歌单", "A playlist with this name already exists"), true); return false; }
+                string msg;
                 if (initial_tracks != null) {
                     ctrl.user_store.add_tracks_to_playlist (pl.id, initial_tracks);
                     ctrl.personal_updated ();
-                    ctrl.toast_requested (tr (@"已存为歌单「$(pl.name)」（$(initial_tracks.length) 首）", @"Saved as \"$(pl.name)\" ($(initial_tracks.length) tracks)"), false);
+                    msg = tr (@"已存为歌单「$(pl.name)」（$(initial_tracks.length) 首）", @"Saved as \"$(pl.name)\" ($(initial_tracks.length) tracks)");
                 } else {
                     ctrl.personal_updated ();
-                    ctrl.toast_requested (tr (@"已创建歌单：$(pl.name)", @"Created playlist: $(pl.name)"), false);
+                    msg = tr (@"已创建歌单：$(pl.name)", @"Created playlist: $(pl.name)");
                 }
+                Idle.add (() => { ctrl.toast_requested (msg, false); return Source.REMOVE; });
                 if (on_created != null) on_created (pl.id);
                 return true;
-            });
+            }, ctrl);
         }
 
         public static void show_add_track (Gtk.Window parent, PlaybackController ctrl, TrackItem track) {
@@ -107,13 +113,14 @@ namespace Muziko {
                     btn.add_css_class ("mz-pl-pick-row");
                     string target_id = pl.id, target_name = pl.name;
                     btn.clicked.connect (() => {
-                        if (ctrl.user_store.add_to_playlist (target_id, track)) {
+                        bool ok = ctrl.user_store.add_to_playlist (target_id, track);
+                        dlg.close ();
+                        if (ok) {
                             ctrl.personal_updated ();
                             ctrl.toast_requested (tr (@"已加入歌单：$target_name", @"Added to playlist: $target_name"), false);
                         } else {
                             ctrl.toast_requested (tr ("歌单曲目已达上限", "Playlist track limit reached"), true);
                         }
-                        dlg.close ();
                     });
                     list.append (btn);
                 }
@@ -141,20 +148,17 @@ namespace Muziko {
             btn_ok.clicked.connect (() => {
                 var pl = ctrl.user_store.create_playlist (entry.text.strip (), track);
                 if (pl == null) { ctrl.toast_requested (tr ("已存在同名歌单", "A playlist with this name already exists"), true); return; }
+                dlg.close ();
                 ctrl.personal_updated ();
                 ctrl.toast_requested (tr (@"已加入歌单：$(pl.name)", @"Added to playlist: $(pl.name)"), false);
-                dlg.close ();
             });
             entry.activate.connect (() => { if (btn_ok.sensitive) btn_ok.clicked (); });
 
             btns.append (btn_cancel);
             btns.append (btn_ok);
             box.append (btns);
-            var esc_ctrl = new Gtk.EventControllerKey ();
-            esc_ctrl.key_pressed.connect ((kv, kc, st) => { if (kv == Gdk.Key.Escape) { dlg.close (); return true; } return false; });
-            ((Gtk.Widget) dlg).add_controller (esc_ctrl);
             outer.append (box);
-            dlg.child = outer;
+            dlg.child = wrap_dialog_with_toast (dlg, outer, ctrl, 10);
             dlg.present ();
             entry.grab_focus ();
         }
@@ -173,9 +177,9 @@ namespace Muziko {
             show_prompt (parent, tr ("重命名歌单", "Rename Playlist"), tr ("新歌单名称", "New playlist name"), pl.name, tr ("保存", "Save"), (text) => {
                 if (!ctrl.user_store.rename_playlist (target_id, text)) { ctrl.toast_requested (tr ("已存在同名歌单", "A playlist with this name already exists"), true); return false; }
                 ctrl.personal_updated ();
-                ctrl.toast_requested (tr ("歌单已重命名", "Playlist renamed"), false);
+                Idle.add (() => { ctrl.toast_requested (tr ("歌单已重命名", "Playlist renamed"), false); return Source.REMOVE; });
                 return true;
-            });
+            }, ctrl);
         }
     }
 }

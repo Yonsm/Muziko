@@ -473,7 +473,30 @@ namespace Muziko {
                 pop.has_arrow = false;
                 pop.pointing_to = { (int) x, (int) y, 1, 1 };
             }
-            pop.closed.connect (() => { if (pop.get_parent () != null) pop.unparent (); });
+            ulong unmap_id = 0;
+            ulong unrealize_id = 0;
+            unowned Gtk.Widget anchor_ref = anchor;
+            unmap_id = anchor.unmap.connect (() => {
+                if (unmap_id > 0) { SignalHandler.disconnect (anchor_ref, unmap_id); unmap_id = 0; }
+                if (unrealize_id > 0) { SignalHandler.disconnect (anchor_ref, unrealize_id); unrealize_id = 0; }
+                if (pop.get_parent () == anchor_ref) {
+                    pop.popdown ();
+                    if (pop.get_parent () == anchor_ref) pop.unparent ();
+                }
+            });
+            unrealize_id = anchor.unrealize.connect (() => {
+                if (unmap_id > 0) { SignalHandler.disconnect (anchor_ref, unmap_id); unmap_id = 0; }
+                if (unrealize_id > 0) { SignalHandler.disconnect (anchor_ref, unrealize_id); unrealize_id = 0; }
+                if (pop.get_parent () == anchor_ref) {
+                    pop.popdown ();
+                    if (pop.get_parent () == anchor_ref) pop.unparent ();
+                }
+            });
+            pop.closed.connect (() => {
+                if (unmap_id > 0) { SignalHandler.disconnect (anchor_ref, unmap_id); unmap_id = 0; }
+                if (unrealize_id > 0) { SignalHandler.disconnect (anchor_ref, unrealize_id); unrealize_id = 0; }
+                if (pop.get_parent () != null) pop.unparent ();
+            });
             box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2) { margin_top = 6, margin_bottom = 6, margin_start = 6, margin_end = 6 };
             pop.child = box;
             return pop;
@@ -702,7 +725,7 @@ namespace Muziko {
                         args.set_string_member ("rid", rid);
                         args.set_string_member ("quality", qual);
                         var obj = EmbeddedService.shared ().invoke ("url", args);
-                        if (obj != null && obj.has_member ("url")) origin = obj.get_string_member ("url") ?? "";
+                        if (obj != null) origin = json_str (obj, "url");
                     } catch (Error e) {}
                     if (origin.length > 0) Idle.add (() => {
                         if (dlg.visible && origin != u1 && origin != u2 && origin != u3) {

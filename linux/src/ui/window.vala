@@ -45,7 +45,11 @@ namespace Muziko {
         private bool dl_checking = false;
         private int dl_seq = 0;
         private Gtk.ProgressBar dl_prog;
-        private bool alive = true;
+        private int alive_flag = 1;
+        private bool alive {
+            get { return AtomicInt.get (ref alive_flag) != 0; }
+            set { AtomicInt.set (ref alive_flag, value ? 1 : 0); }
+        }
         private GenericArray<string> visible_tabs = new GenericArray<string> ();
 
         public MainWindow (Gtk.Application app, PlaybackController ctrl) {
@@ -867,11 +871,20 @@ namespace Muziko {
             return added;
         }
 
-        private bool exporting = false;
+        private int exporting_flag = 0;
+        private bool exporting {
+            get { return AtomicInt.get (ref exporting_flag) != 0; }
+            set { AtomicInt.set (ref exporting_flag, value ? 1 : 0); }
+        }
 
         private void export_playlist_async (string target_source, string name, GenericArray<TrackItem>? tracks, string dir, string from_source = "", string from_id = "") {
             if (exporting) return;
             exporting = true;
+            GenericArray<TrackItem>? tracks_snap = null;
+            if (tracks != null) {
+                tracks_snap = new GenericArray<TrackItem> ();
+                for (int i = 0; i < tracks.length; i++) tracks_snap.add (tracks[i].copy ());
+            }
             var sl = source_short_label (target_source);
             show_toast (tr (@"正在推至$sl…", @"Pushing to $sl…"), false, true);
             new Thread<void> ("muziko-export-poll", () => {
@@ -889,7 +902,7 @@ namespace Muziko {
             });
             new Thread<void> ("muziko-export", () => {
                 try {
-                    var msg = new MuzikoClient ().export_playlist (target_source, name, tracks, dir, from_source, from_id);
+                    var msg = new MuzikoClient ().export_playlist (target_source, name, tracks_snap, dir, from_source, from_id);
                     Idle.add (() => { exporting = false; if (!alive) return Source.REMOVE; show_toast (msg.length > 0 ? msg : tr (@"已推至$sl", @"Pushed to $sl"), false, true); mine_page.invalidate_cloud_cache (target_source); return Source.REMOVE; });
                 } catch (ServiceError e) {
                     var err = e.message;
@@ -1142,13 +1155,23 @@ namespace Muziko {
             bar.append (btn_cp); bar.append (btn_reset); bar.append (sp); bar.append (btn_sw); bar.append (btn_save);
             root.append (rows_sc); root.append (tv_ov); root.append (bar);
             outer.append (root);
-            win.close_request.connect (() => { if (saving) return true; dlg_alive = false; return false; });
+            ModalActionCallback? sync_actions = null;
+            SourceOpFunc? run_op = null;
+            SourcePreviewFunc? sync_edit = null;
+            win.close_request.connect (() => {
+                if (saving) return true;
+                dlg_alive = false;
+                run_op = null;
+                sync_actions = null;
+                sync_edit = null;
+                return false;
+            });
             win.child = wrap_dialog_with_toast (win, outer, controller, 10, false);
             var kc = new Gtk.EventControllerKey ();
             kc.key_pressed.connect ((k) => { if (k == Gdk.Key.Escape && !saving) { win.close (); return true; } return false; });
             ((Gtk.Widget) win).add_controller (kc);
 
-            ModalActionCallback sync_actions = () => {
+            sync_actions = () => {
                 bool ready = !loading && !busy && !saving && cur_sources != null;
                 btn_cp.sensitive = ready;
                 btn_reset.sensitive = ready;
@@ -1158,11 +1181,10 @@ namespace Muziko {
                 tv.sensitive = ready;
             };
 
-            SourceOpFunc? run_op = null;
             run_op = (toggle, del, move) => {
                 if (loading || busy || saving || cur_sources == null) return;
                 busy = true;
-                sync_actions ();
+                if (sync_actions != null) sync_actions ();
                 var raw = cur_sources.json.length > 0 ? cur_sources.json : "{}";
                 new Thread<void> ("muziko-sources-op", () => {
                     try {
@@ -1172,8 +1194,8 @@ namespace Muziko {
                             if (!dlg_alive || !alive) return Source.REMOVE;
                             cur_sources = res;
                             tv.buffer.text = res.json;
-                            sync_actions ();
-                            render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
+                            if (sync_actions != null) sync_actions ();
+                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
                             return Source.REMOVE;
                         });
                     } catch (Error e) {
@@ -1181,8 +1203,8 @@ namespace Muziko {
                         Idle.add (() => {
                             busy = false;
                             if (!dlg_alive || !alive) return Source.REMOVE;
-                            sync_actions ();
-                            render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
+                            if (sync_actions != null) sync_actions ();
+                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
                             controller.toast_requested (err.length > 0 ? err : tr ("操作失败", "Operation failed"), true);
                             return Source.REMOVE;
                         });
@@ -1190,10 +1212,10 @@ namespace Muziko {
                 });
             };
 
-            SourcePreviewFunc sync_edit = (raw, exit_after, copy_after) => {
+            sync_edit = (raw, exit_after, copy_after) => {
                 var payload = raw.strip ().length == 0 ? "{}" : raw;
                 busy = true;
-                sync_actions ();
+                if (sync_actions != null) sync_actions ();
                 new Thread<void> ("muziko-sources-sync", () => {
                     try {
                         var res = new MuzikoClient ().manage_sources (payload, null, null, null, false, true);
@@ -1203,8 +1225,8 @@ namespace Muziko {
                             cur_sources = res;
                             tv.buffer.text = res.json;
                             if (exit_after) edit_mode = false;
-                            sync_actions ();
-                            if (exit_after) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, false, run_op);
+                            if (sync_actions != null) sync_actions ();
+                            if (exit_after && run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, false, run_op);
                             if (copy_after) {
                                 get_clipboard ().set_text (res.tianshu.length > 0 ? res.tianshu : "{}");
                                 controller.toast_requested (tr ("已复制", "Copied"), false);
@@ -1216,7 +1238,7 @@ namespace Muziko {
                         Idle.add (() => {
                             busy = false;
                             if (!dlg_alive || !alive) return Source.REMOVE;
-                            sync_actions ();
+                            if (sync_actions != null) sync_actions ();
                             controller.toast_requested (err.length > 0 ? err : tr ("解析失败", "Parse failed"), true);
                             return Source.REMOVE;
                         });
@@ -1228,27 +1250,27 @@ namespace Muziko {
                 if (!edit_mode) {
                     edit_mode = true;
                     tv.buffer.text = cur_sources.json;
-                    render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, true, run_op);
+                    if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, true, run_op);
                     return;
                 }
                 var raw = tv.buffer.text;
                 if (raw == cur_sources.json) {
                     edit_mode = false;
-                    render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, false, run_op);
+                    if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, false, run_op);
                     return;
                 }
-                sync_edit (raw, true, false);
+                if (sync_edit != null) sync_edit (raw, true, false);
             });
             btn_cp.clicked.connect (() => {
                 if (loading || busy || saving || cur_sources == null) return;
-                if (edit_mode && tv.buffer.text != cur_sources.json) { sync_edit (tv.buffer.text, false, true); return; }
+                if (edit_mode && tv.buffer.text != cur_sources.json) { if (sync_edit != null) sync_edit (tv.buffer.text, false, true); return; }
                 get_clipboard ().set_text (cur_sources.tianshu.length > 0 ? cur_sources.tianshu : "{}");
                 controller.toast_requested (tr ("已复制", "Copied"), false);
             });
             btn_reset.clicked.connect (() => {
                 if (loading || busy || saving || cur_sources == null) return;
                 busy = true;
-                sync_actions ();
+                if (sync_actions != null) sync_actions ();
                 new Thread<void> ("muziko-sources-default", () => {
                     try {
                         var res = new MuzikoClient ().manage_sources (null, null, null, null, true, true);
@@ -1257,8 +1279,8 @@ namespace Muziko {
                             if (!dlg_alive || !alive) return Source.REMOVE;
                             cur_sources = res;
                             tv.buffer.text = res.json;
-                            sync_actions ();
-                            render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
+                            if (sync_actions != null) sync_actions ();
+                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
                             return Source.REMOVE;
                         });
                     } catch (Error e) {
@@ -1266,7 +1288,7 @@ namespace Muziko {
                         Idle.add (() => {
                             busy = false;
                             if (!dlg_alive || !alive) return Source.REMOVE;
-                            sync_actions ();
+                            if (sync_actions != null) sync_actions ();
                             controller.toast_requested (err.length > 0 ? err : tr ("加载默认失败", "Failed to load defaults"), true);
                             return Source.REMOVE;
                         });
@@ -1277,7 +1299,7 @@ namespace Muziko {
                 if (loading || busy || saving || cur_sources == null) return;
                 saving = true;
                 header.set_back_sensitive (false);
-                sync_actions ();
+                if (sync_actions != null) sync_actions ();
                 var raw = edit_mode ? tv.buffer.text : cur_sources.json;
                 if (raw.strip ().length == 0) raw = "{}";
                 new Thread<void> ("muziko-sources-save", () => {
@@ -1298,7 +1320,7 @@ namespace Muziko {
                             saving = false;
                             if (!dlg_alive || !alive) return Source.REMOVE;
                             header.set_back_sensitive (true);
-                            sync_actions ();
+                            if (sync_actions != null) sync_actions ();
                             controller.toast_requested (err.length > 0 ? err : tr ("保存失败", "Failed to save"), true);
                             return Source.REMOVE;
                         });
@@ -1314,8 +1336,8 @@ namespace Muziko {
                         if (!dlg_alive || !alive) return Source.REMOVE;
                         cur_sources = res;
                         tv.buffer.text = res.json;
-                        sync_actions ();
-                        render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
+                        if (sync_actions != null) sync_actions ();
+                        if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
                         if (edit_mode && tv.buffer.text.length > 0) win.set_focus (btn_save);
                         return Source.REMOVE;
                     });
@@ -1349,8 +1371,11 @@ namespace Muziko {
                 if (active_tab == "online") discover_page.refresh ();
                 show_toast (tr ("已导入平台账号", "Accounts imported"), false);
             } else if (imp_kind == "sources") {
-                if (h != null) apply_loaded_summary (h, false);
-                else bootstrap_service ();
+                if (h != null) {
+                    boot_gen++;
+                    end_boot_connect ();
+                    apply_loaded_summary (h, false);
+                } else bootstrap_service ();
                 if (h == null || h.message.length == 0) controller.toast_requested (tr ("已更新动态音源", "Sources updated"), false);
             }
         }

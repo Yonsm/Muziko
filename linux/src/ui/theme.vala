@@ -381,7 +381,8 @@ namespace Muziko {
     /// 在默认浏览器中打开外部链接（优先 GTK4 UriLauncher，回退 AppInfo 与 xdg-open）。
     public void open_external_uri (Gtk.Window? parent, string uri) {
         var trimmed = uri.strip ();
-        if (trimmed.length == 0) return;
+        var lower = trimmed.ascii_down ();
+        if (!lower.has_prefix ("http://") && !lower.has_prefix ("https://")) return;
         try {
             var launcher = new Gtk.UriLauncher (trimmed);
             launcher.launch.begin (parent, null, (obj, res) => {
