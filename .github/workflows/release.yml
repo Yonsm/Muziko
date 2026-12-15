@@ -80,11 +80,57 @@ jobs:
             exit 1
           fi
 
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, sys
+
+          changelog = pathlib.Path("CHANGELOG.md")
+          out_path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "release-notes.md"
+          target = re.sub(r"^[vV]", "", os.environ.get("RELEASE_TAG", "").strip())
+
+          sections = []
+          if changelog.is_file():
+              heading_re = re.compile(r"^##\s+(.+?)\s*$")
+              current_ver = None
+              current_lines = []
+              for line in changelog.read_text(encoding="utf-8").splitlines():
+                  m = heading_re.match(line)
+                  if m:
+                      if current_ver is not None:
+                          body = "\n".join(current_lines).strip()
+                          if body:
+                              sections.append((current_ver, body))
+                      raw = m.group(1).strip()
+                      token = raw.split()[0].strip("[]")
+                      current_ver = re.sub(r"^[vV]", "", token)
+                      current_lines = []
+                  elif current_ver is not None:
+                      current_lines.append(line)
+              if current_ver is not None:
+                  body = "\n".join(current_lines).strip()
+                  if body:
+                      sections.append((current_ver, body))
+
+          matched = next((body for ver, body in sections if ver == target), None)
+          if matched is None and sections:
+              fallback_ver, matched = next(
+                  ((ver, body) for ver, body in sections if ver.lower() != "unreleased"),
+                  sections[0],
+              )
+              print(f"::warning::CHANGELOG.md 未匹配到版本 {target}，已回退使用最新版本段 {fallback_ver}", file=sys.stderr)
+
+          out_path.write_text((matched + "\n") if matched else "", encoding="utf-8")
+          PY
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.release_tag }}
           target_commitish: ${{ github.sha }}
+          body_path: ${{ runner.temp }}/release-notes.md
           generate_release_notes: true
           files: |
             assets/muziko-server/*
