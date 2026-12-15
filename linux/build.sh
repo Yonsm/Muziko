@@ -107,6 +107,13 @@ pack_appimage() {
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "${0}")")"
 export XDG_DATA_DIRS="${HERE}/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+if command -v ldd >/dev/null 2>&1; then
+  missing="$(ldd "${HERE}/usr/bin/muziko-desktop" 2>/dev/null | grep 'not found' || true)"
+  if [ -n "$missing" ]; then
+    printf 'Muziko AppImage 缺少系统运行时动态库：\n%s\n请安装 GTK4 (>= 4.10) / libsoup-3.0 / GStreamer 1.0 运行库，或使用 .deb 自动安装依赖（详见 linux/README.md）。\n' "$missing" >&2
+    exit 1
+  fi
+fi
 exec "${HERE}/usr/bin/muziko-desktop" "$@"
 EOF
   chmod +x "$appdir/AppRun"
