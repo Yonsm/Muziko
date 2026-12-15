@@ -27,8 +27,8 @@ make -C server build
 # 交叉编译多架构（输出至 dist/，含 Linux/macOS/Windows）
 make -C server cross
 
-# 按需裁剪模块（支持 no_sources / no_store / no_svr / no_web / no_r1 / no_tls；未禁用 no_web 时需先执行 go generate ./web）
-(cd server && go generate ./web && go build -tags "no_store,no_sources,no_r1" -o muziko ./cmd/muziko)
+# 按需裁剪模块（支持 no_sources / no_store / no_svr / no_web / no_r1 / no_mcp / no_tls；未禁用 no_web 时需先执行 go generate ./web）
+(cd server && go generate ./web && go build -tags "no_store,no_sources,no_r1,no_mcp" -o muziko ./cmd/muziko)
 ```
 
 ## 部署
@@ -37,7 +37,7 @@ make -C server cross
 bash server/deploy.sh root@host 密码 [音乐目录]
 ```
 
-自动交叉编译并探测目标机 `systemd` / `OpenWrt` / `miwifi`，完成上传与守护服务配置。
+自动交叉编译并探测目标机 `systemd` / `OpenWrt` / `miwifi`，完成上传与守护服务配置；也支持经 ADB 一键部署 Android 与 R1 守护服务。
 
 - 详细文档：[产品定位](../docs/PRODUCT.md) · [系统架构](../docs/ARCHITECT.md) · [数据与接口规范](../docs/CONTRACT.md) · [设计规范](../docs/DESIGN.md) · [音源配置](../docs/SOURCE.md) · [插件与扩展](../docs/PLUGIN.md) · [安全说明](../docs/SECURITY.md)
 - CI：[`.github/workflows/build-server.yml`](../.github/workflows/build-server.yml) · [`.github/workflows/check.yml`](../.github/workflows/check.yml)
