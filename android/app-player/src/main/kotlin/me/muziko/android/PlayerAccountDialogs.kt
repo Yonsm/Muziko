@@ -1241,8 +1241,6 @@ private fun PlayerActivity.showVipEditorDialog(platform: String, name: String) {
         setHintTextColor(th.text3)
         gravity = Gravity.TOP or Gravity.START
         minLines = 4
-        setHorizontallyScrolling(true)
-        isHorizontalScrollBarEnabled = true
         isVerticalScrollBarEnabled = true
         scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
         overScrollMode = View.OVER_SCROLL_ALWAYS
@@ -1471,7 +1469,7 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
     val input = EditText(this).apply {
         hint = tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import")
         textSize = 12.5f; typeface = Typeface.MONOSPACE; setTextColor(th.text); setHintTextColor(th.text3)
-        gravity = Gravity.TOP or Gravity.START; minLines = 6; setHorizontallyScrolling(true); isHorizontalScrollBarEnabled = true
+        gravity = Gravity.TOP or Gravity.START; minLines = 6
         isVerticalScrollBarEnabled = true; scrollBarStyle = View.SCROLLBARS_INSIDE_INSET; overScrollMode = View.OVER_SCROLL_ALWAYS
         background = focusableBorderBg(th.bg, th.lineStrong, dp(13), th.accent)
         setPadding(dp(12), dp(10), dp(12), dp(10))
