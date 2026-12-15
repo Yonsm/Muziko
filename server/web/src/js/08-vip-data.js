@@ -497,7 +497,7 @@
       if (st) st.textContent = tr('正在准备迁移链接…', 'Preparing transfer link…');
     }
     try {
-      const d = await rpc('transfer_start', { kind: tfKind, lang: IS_ZH ? 'zh' : 'en' });
+      const d = await rpc('transfer_start', { kind: tfKind });
       if (myGen !== tfGen || !$('transferModal')?.classList.contains('open')) return;
       tfSessionId = d.id || '';
       if (openBtn && d.localUrl) { openBtn.href = d.localUrl; openBtn.style.display = ''; }
@@ -580,7 +580,7 @@
   if ($('tfQrBox')) $('tfQrBox').onclick = () => { if (tfTab === 'qr') void startTransferQR(true); };
   $('btnTfCopy').onclick = async () => {
     try {
-      const args = { kind: tfKind, lang: IS_ZH ? 'zh' : 'en' };
+      const args = { kind: tfKind };
       if (tfKind === 'user') args.raw = JSON.stringify(buildUserFile());
       const d = await rpc('transfer_export', args);
       if (d.empty || !d.tianshu) { showToast(tr('当前暂无可导出内容', 'Nothing to export'), true); return; }
@@ -591,7 +591,7 @@
     const text = ($('tfTextInput').value || '').trim();
     if (!text) { showToast(tr('请先粘贴天书或 JSON', 'Please paste Tianshu or JSON first'), true); return; }
     try {
-      const d = await rpc('transfer_import', { kind: tfKind, text, parseOnly: true, lang: IS_ZH ? 'zh' : 'en' });
+      const d = await rpc('transfer_import', { kind: tfKind, text, parseOnly: true });
       const rk = d.kind || tfKind;
       if (rk !== 'user') closeOverlay($('transferModal'));
       await finishTransferImport(rk, d);
@@ -842,14 +842,14 @@
       dlState.ctrl = ctrl;
       try {
         const res = await rpc('download', {
-          kind: item.kind || 'online', source: item.source || '', rid: item.rid || '', url: item.directUrl || item.url || '', dir: item._dlDir || '', lang: IS_ZH ? 'zh' : 'en', quality: state.quality,
+          kind: item.kind || 'online', source: item.source || '', rid: item.rid || '', url: item.directUrl || item.url || '', dir: item._dlDir || '', quality: state.quality,
           title: item.title || '', artist: item.artist || item.feedName || '',
         }, ctrl.signal, 0);
         if (res && res.skipped) skipped++; else ok++;
       } catch (err) {
         if (dlState.seq === seq && !(err && err.name === 'AbortError')) {
           fail++;
-          if (errors.length < 20) errors.push((item.title || '') + '：' + err.message);
+          if (errors.length < 20) errors.push((item.title || '') + tr('：', ': ') + err.message);
         }
       } finally {
         if (dlState.ctrl === ctrl) dlState.ctrl = null;

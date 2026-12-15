@@ -156,7 +156,7 @@
     const all = !view.q && !view.dir;
     if (!view.ready && !quiet) setListLoading($('localList'));
     try {
-      const data = await rpc('library', { q: view.q, dir: view.dir, limit: LOCAL_PAGE_SIZE, dirs: all, lang: IS_ZH ? 'zh' : 'en' });
+      const data = await rpc('library', { q: view.q, dir: view.dir, limit: LOCAL_PAGE_SIZE, dirs: all });
       if (view !== localView) return;
       if (data && data.transfer) {
         if ($('localFilter')) $('localFilter').value = '';

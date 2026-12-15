@@ -130,7 +130,7 @@
     const q = ($('mineFilter')?.value || '').trim();
     $('mineFilter')?.blur();
     if (q && !$('favList')?.querySelector('.row')) {
-      rpc('transfer_import', { kind: '', text: q, probe: true, parseOnly: true, lang: IS_ZH ? 'zh' : 'en' })
+      rpc('transfer_import', { kind: '', text: q, probe: true, parseOnly: true })
         .then((d) => { if (d?.kind) { $('mineFilter').value = ''; renderFavOrHist(true); void finishTransferImport(d.kind, d); } })
         .catch((err) => showToast(formatApiError(err, tr('导入', 'Import')), true));
     }
@@ -150,7 +150,7 @@
   function suggestedQueuePlaylistName() {
     return (state.queue && state.queue._title) || '';
   }
-  if ($('btnDlCancel')) $('btnDlCancel').onclick = () => { if (!dlState.running) return; ++dlState.seq; dlState.queue = []; resetDlBar(); if (dlState.ctrl) dlState.ctrl.abort(); showToast(tr('已取消下载', 'Download canceled')); };
+  if ($('btnDlCancel')) $('btnDlCancel').onclick = () => { if (!dlState.running) return; ++dlState.seq; dlState.queue = []; resetDlBar(); if (dlState.ctrl) dlState.ctrl.abort(); showToast(tr('已取消下载', 'Download cancelled')); };
   function clearQueue() {
     markQueueDirty();
     state.queue = [];

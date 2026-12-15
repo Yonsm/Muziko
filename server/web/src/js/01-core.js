@@ -26,6 +26,7 @@
   if (IS_IOS) document.documentElement.classList.add('no-volume');
   document.documentElement.lang = IS_ZH ? 'zh-CN' : 'en';
   document.title = BRAND_NAME;
+  document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', BRAND_NAME);
 
   const themeNames = IS_ZH
     ? { auto: '绯红 · 自动', porcelain: '瓷白', 'mint-auto': '翠微 · 自动', mint: '翠微', paper: '素笺', obsidian: '暗夜', forest: '森夜' }
@@ -528,7 +529,12 @@
       if (signal && onOuterAbort) signal.removeEventListener('abort', onOuterAbort);
     }
   }
-  const rpc = (op, args, signal, timeoutMs = getApiTimeoutMs()) => apiReq('/rpc/' + encodeURIComponent(op), args === undefined ? 'GET' : 'POST', args, signal, timeoutMs);
+  const rpc = (op, args, signal, timeoutMs = getApiTimeoutMs()) => {
+    const body = (args && typeof args === 'object' && !Array.isArray(args) && op !== 'userdata_put' && !('lang' in args))
+      ? Object.assign({ lang: IS_ZH ? 'zh' : 'en' }, args)
+      : args;
+    return apiReq('/rpc/' + encodeURIComponent(op), body === undefined ? 'GET' : 'POST', body, signal, timeoutMs);
+  };
   function formatApiError(err, action) {
     if (err && err.code === 'TIMEOUT') return tr('网络请求超时，请稍后重试', 'Request timed out — please try again');
     if (err && err.code === 'NETWORK') return tr('网络连接异常，请稍后重试', 'Network connection failed — please try again');

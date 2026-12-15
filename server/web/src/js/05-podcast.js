@@ -326,8 +326,11 @@
     if (opts.isRemote) {
       if (opts.hideEmpty) { renderChips(opts.wrapId, opts.tabsId, [], opts.syncArrows, true); return; }
       const chips = opts.searching ? [[tr('搜索结果 · ', 'Results · ') + opts.resultCount, true, null]] : [];
-      const tabs = opts.boards.length ? opts.boards : (opts.hideEmpty === undefined ? [{ id: '', name: tr('全部', 'All') }] : []);
-      tabs.forEach((b) => chips.push([b.name, !opts.searching && b.id === opts.activeBoard, () => opts.onBoard(b.id)]));
+      const tabs = opts.boards.length ? opts.boards : (opts.hideEmpty === undefined ? [{ id: '', name: '' }] : []);
+      tabs.forEach((b) => {
+        const label = b.name || (b.id === '' ? tr('全部', 'All') : '');
+        if (label) chips.push([label, !opts.searching && b.id === opts.activeBoard, () => opts.onBoard(b.id)]);
+      });
       renderChips(opts.wrapId, opts.tabsId, chips, opts.syncArrows);
       return;
     }
@@ -338,9 +341,7 @@
     if (opts.items.length > 0) try { sessionStorage['mz_cw_' + opts.source] = show ? '1' : '0'; } catch (_) {}
     if (!show) { renderChips(opts.wrapId, opts.tabsId, [], opts.syncArrows, true); return; }
     const chips = [[tr('全部', 'All') + ' (' + opts.items.length + ')', opts.activeCat === '', () => opts.onCat('')]];
-    const ordered = opts.catOrder ? opts.catOrder.filter((c) => counts.has(c)) : [];
-    counts.forEach((_, c) => { if (!ordered.includes(c)) ordered.push(c); });
-    ordered.forEach((c) => chips.push([(opts.catLabel ? opts.catLabel(c) : c) + ' (' + counts.get(c) + ')', opts.activeCat === c, () => opts.onCat(c)]));
+    counts.forEach((n, c) => chips.push([c + ' (' + n + ')', opts.activeCat === c, () => opts.onCat(c)]));
     renderChips(opts.wrapId, opts.tabsId, chips, opts.syncArrows);
   }
   const PODCAST_SOURCE_KEY = 'podcast_source';
@@ -355,6 +356,7 @@
   function selectPodcastCountry(cc, srcId) {
     state.podcastCountry = (cc || 'cn').toLowerCase();
     saveRegion(PODCAST_COUNTRY_KEY, state.podcastCountry);
+    state.podcastCat = '';
     state.podcastBoard = '';
     state.podcastBoards = [];
     const rid = srcId || feedRegionId('podcast') || (state.podcastSources || []).find((s) => feedIsRemote('podcast', s)) || '';

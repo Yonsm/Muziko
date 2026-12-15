@@ -5,7 +5,7 @@
       if (state.activeTab === 'radio' && !feedIsRemote('radio', state.radioSourceFilter)) {
         setListLoading($('radioList'));
       }
-      radioLoadPromise = rpc('radios', { lang: IS_ZH ? 'zh' : 'en' }, undefined, getApiTimeoutMs()).then((d) => {
+      radioLoadPromise = rpc('radios', {}, undefined, getApiTimeoutMs()).then((d) => {
         if (!Array.isArray(d.list) && d.list !== null) throw new Error(tr('响应格式不正确', 'Invalid response format'));
         state.radios = (d.list || []).map(normalizeRadioItem);
         radiosLoaded = true;
@@ -39,7 +39,7 @@
       if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter)) {
         setListLoading($('podcastList'));
       }
-      podcastFeedPromise = rpc('podcasts', undefined, undefined, getApiTimeoutMs()).then((d) => {
+      podcastFeedPromise = rpc('podcasts', {}, undefined, getApiTimeoutMs()).then((d) => {
         if (!Array.isArray(d.list) && d.list !== null) throw new Error(tr('响应格式不正确', 'Invalid response format'));
         state.podcastFeeds = d.list || [];
         podcastFeedsLoaded = true;
@@ -152,8 +152,8 @@
   function applySourcesReload(health) {
     if ($('localFilter')) $('localFilter').value = '';
     boardsRequest = null; beginOnline('board'); state.boards = []; state.activeBoard = ''; state.boardTracks = []; state.boardQuery = ''; state.cloudPlaylists = {}; state.cloudPlLoading = {}; state.cloudPlErrors = {}; state.search = []; state.searchHasMore = false; searchOffset = 0;
-    beginRadioSession(); radioRenderedSrc = ''; clearListLoading($('radioList')); state.radios = []; radiosLoaded = false; state.radioBoards = []; state.radioBoard = ''; state.radioList = [];
-    beginPodcastSession(); podcastRenderedKey = ''; clearListLoading($('podcastList')); state.podcastFeeds = []; podcastFeedsLoaded = false; state.podcastBoards = []; state.podcastBoard = ''; state.podcastList = [];
+    beginRadioSession(); radioRenderedSrc = ''; clearListLoading($('radioList')); state.radios = []; radiosLoaded = false; state.radioCat = ''; state.radioBoards = []; state.radioBoard = ''; state.radioList = [];
+    beginPodcastSession(); podcastRenderedKey = ''; clearListLoading($('podcastList')); state.podcastFeeds = []; podcastFeedsLoaded = false; state.podcastCat = ''; state.podcastBoards = []; state.podcastBoard = ''; state.podcastList = [];
     state.vips = [];
     const prevTab = state.activeTab;
     applyHealth(health); applyTabVisibility(); renderBoardTabs(); renderPodcastBoards(); renderRadioBoards();
@@ -173,7 +173,7 @@
   async function loadInitial() {
     syncHeaderBar(true);
     try {
-      const resp = await rpc('health', { lang: IS_ZH ? 'zh' : 'en' }, undefined, 10000);
+      const resp = await rpc('health', {}, undefined, 10000);
       const health = Object.assign({}, resp.health || resp, { readOnly: !!resp.readOnly, plugins: Array.isArray(resp.plugins) ? resp.plugins : [] });
       state.readOnly = Boolean(health.readOnly);
       if (await maybeAutoImportFromServer()) return;
@@ -548,7 +548,7 @@
         if (sec) sec.style.display = rows.length ? '' : 'none';
         info.innerHTML = rows.map(([k, v, url]) => '<div class="about-kv"><span>' + htmlText(k) + '</span>' + (url ? '<a href="' + htmlText(url) + '" target="_blank" rel="noopener noreferrer">' + htmlText(v) + ' ↗</a>' : '<b>' + htmlText(v) + '</b>') + '</div>').join('');
       };
-      return rpc('about', { lang: IS_ZH ? 'zh' : 'en', fav: builtinPlaylistItems('fav').length, pl: state.playlists.filter((p) => !isBuiltinPlaylist(p.id)).length, hist: state.history.length })
+      return rpc('about', { fav: builtinPlaylistItems('fav').length, pl: state.playlists.filter((p) => !isBuiltinPlaylist(p.id)).length, hist: state.history.length })
         .then((d) => { if (seq === aboutSeq) setRows(Array.isArray(d && d.rows) ? d.rows : []); })
         .catch(() => { if (seq === aboutSeq) setRows([]); });
     }
@@ -644,7 +644,7 @@
   const runSrcRpc = (args) => {
     const seq = ++srcSeq;
     setSrcBusy(true);
-    return rpc('sources', Object.assign({ lang: IS_ZH ? 'zh' : 'en' }, args)).then((d) => {
+    return rpc('sources', args).then((d) => {
       if (seq !== srcSeq) return false;
       srcCache = d;
       if ($('srcText')) $('srcText').value = d.json || '{}';
@@ -714,7 +714,7 @@
     updateLoadMore();
     setListLoading($('onlineList'));
     try {
-      const data = await rpc('search', { q, source: src || '', limit: SEARCH_PAGE_SIZE, offset: 0, lang: IS_ZH ? 'zh' : 'en' }, request.signal, getApiTimeoutMs());
+      const data = await rpc('search', { q, source: src || '', limit: SEARCH_PAGE_SIZE, offset: 0 }, request.signal, getApiTimeoutMs());
       if (request !== onlineRequest) return;
       const incomplete = extractIncompleteSources(data);
       state.search = boardItems(data.tracks || []);
