@@ -467,7 +467,11 @@ namespace Muziko {
         public string release_url = ""; public string download_url = "";
         public string asset_name = ""; public int64 asset_size = 0;
 
-        public static string norm_ver (string raw) { var s = raw.strip (); return (s.has_prefix ("v") || s.has_prefix ("V")) ? s.substring (1).strip () : s; }
+        public static string norm_ver (string raw) {
+            var s = raw.strip ();
+            while (s.has_prefix ("v") || s.has_prefix ("V")) s = s.substring (1).strip ();
+            return s;
+        }
         public string current_ver () { var v = norm_ver (current_version); return v.length > 0 ? v : norm_ver (BuildInfo.version ()); }
         public string latest_ver () { return norm_ver (latest_version); }
         public string preferred_url () { var dl = download_url.strip (); return dl.length > 0 ? dl : release_url.strip (); }

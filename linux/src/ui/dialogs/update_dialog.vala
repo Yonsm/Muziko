@@ -15,9 +15,9 @@ namespace Muziko {
             var ver_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 8); ver_card.add_css_class ("mz-card");
             var ver_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10) { valign = Gtk.Align.CENTER };
             var lbl_title = new Gtk.Label (tr ("版本对比", "Version")) { xalign = 0.0f, hexpand = true }; lbl_title.add_css_class ("mz-row-sub");
-            var lbl_cur = new Gtk.Label (cur_ver.length > 0 ? @"v$cur_ver" : "—"); lbl_cur.add_css_class ("mz-stat-val"); lbl_cur.add_css_class ("mz-muted");
+            var lbl_cur = new Gtk.Label (cur_ver.length > 0 ? cur_ver : "—"); lbl_cur.add_css_class ("mz-stat-val"); lbl_cur.add_css_class ("mz-muted");
             var lbl_arrow = new Gtk.Label ("→"); lbl_arrow.add_css_class ("mz-muted");
-            var lbl_lat = new Gtk.Label (lat_ver.length > 0 ? @"v$lat_ver" : "—"); lbl_lat.add_css_class ("mz-update-ver-pill");
+            var lbl_lat = new Gtk.Label (lat_ver.length > 0 ? lat_ver : "—"); lbl_lat.add_css_class ("mz-update-ver-pill");
             ver_row.append (lbl_title); ver_row.append (lbl_cur); ver_row.append (lbl_arrow); ver_row.append (lbl_lat);
             ver_card.append (ver_row);
 
@@ -32,9 +32,10 @@ namespace Muziko {
             var notes_sec = new Gtk.Label (tr ("更新日志", "Release Notes")) { xalign = 0.0f }; notes_sec.add_css_class ("mz-muted");
             inner.append (notes_sec);
             var notes_text = info.release_notes.strip ();
-            var notes_lbl = new Gtk.Label (notes_text.length > 0 ? notes_text : tr ("暂无更新说明", "No release notes provided.")) {
-                xalign = 0.0f, yalign = 0.0f, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR, selectable = true, hexpand = true
+            var notes_lbl = new Gtk.Label (null) {
+                use_markup = true, xalign = 0.0f, yalign = 0.0f, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR, selectable = true, hexpand = true
             };
+            notes_lbl.set_markup (notes_text.length > 0 ? markdown_to_pango (notes_text) : Markup.escape_text (tr ("暂无更新说明", "No release notes provided.")));
             notes_lbl.add_css_class ("mz-update-notes");
             var notes_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             notes_card.add_css_class ("mz-card"); notes_card.add_css_class ("mz-update-notes-card");
@@ -48,7 +49,7 @@ namespace Muziko {
             var btn_ignore = make_btn (tr ("忽略此版本", "Ignore This Version"), "mz-btn-soft", lat_ver.length > 0);
             btn_ignore.clicked.connect (() => {
                 ctrl.user_store.set_ignored_update_version (info.latest_version); version_ignored ();
-                ctrl.toast_requested (tr (@"已忽略版本 v$lat_ver", @"Ignored version v$lat_ver"), false); close ();
+                ctrl.toast_requested (tr (@"已忽略版本 $lat_ver", @"Ignored version $lat_ver"), false); close ();
             });
             string release_uri = info.release_url.strip (), dl_uri = info.preferred_url ();
             var btn_release = make_btn (tr ("查看发布页", "Release Page"), "mz-btn-soft", release_uri.length > 0);
@@ -62,6 +63,39 @@ namespace Muziko {
             actions.append (btn_release); actions.append (btn_dl);
             inner.append (actions); outer.append (inner);
             child = wrap_dialog_with_toast (this, outer, ctrl, 12);
+        }
+
+        private static string markdown_to_pango (string md) {
+            Regex? re_bold = null, re_code = null, re_head = null;
+            try {
+                re_bold = new Regex ("\\*\\*([^*`\\n]+?)\\*\\*");
+                re_code = new Regex ("`([^`\\n]+?)`");
+                re_head = new Regex ("^#{1,6}\\s+(.+)$");
+            } catch (RegexError e) {}
+            var sb = new StringBuilder ();
+            var lines = md.replace ("\r\n", "\n").replace ("\r", "\n").split ("\n");
+            for (int i = 0; i < lines.length; i++) {
+                if (i > 0) sb.append_c ('\n');
+                string esc = Markup.escape_text (lines[i]);
+                string trim = esc.chug ();
+                bool is_head = false;
+                if (re_head != null) {
+                    MatchInfo mi;
+                    if (re_head.match (trim, 0, out mi)) {
+                        esc = mi.fetch (1) ?? trim;
+                        is_head = true;
+                    }
+                }
+                if (!is_head && (trim.has_prefix ("- ") || trim.has_prefix ("* "))) {
+                    esc = "  • " + trim.substring (2);
+                }
+                try {
+                    if (!is_head && re_bold != null) esc = re_bold.replace (esc, -1, 0, "<b>\\1</b>");
+                    if (re_code != null) esc = re_code.replace (esc, -1, 0, "<tt>\\1</tt>");
+                } catch (RegexError e) {}
+                sb.append (is_head ? @"<b>$esc</b>" : esc);
+            }
+            return sb.str;
         }
 
         private static Gtk.Button make_btn (string label, string css, bool enabled) {
