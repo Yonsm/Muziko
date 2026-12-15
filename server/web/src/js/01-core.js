@@ -93,7 +93,6 @@
       ? tr('发现新版本，暂停播放或下次打开时生效', 'Update ready — applies when paused or next open')
       : tr('发现新版本，下次打开自动生效', 'Update ready — applies on next open'));
     if (typeof syncUpdateIndicators === 'function') syncUpdateIndicators();
-    if (typeof renderUpdateModalSwBar === 'function') renderUpdateModalSwBar();
   }
   function applyPendingSwUpdate(force) {
     if (!pendingSwWorker || swReloading) return;
