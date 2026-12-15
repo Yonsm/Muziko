@@ -28,6 +28,7 @@ public struct SettingsView: View {
     @State private var showVIPSheet: Bool = false
     @State private var transferTarget: TransferKindTarget? = nil
     @State private var showSourcesSheet: Bool = false
+    @State private var updateSheetResult: UpdateCheckResult? = nil
     @State private var aboutRows: [[String]] = []
     @State private var aboutSeq: Int = 0
     #if os(macOS)
@@ -74,9 +75,7 @@ public struct SettingsView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     appSettingsSection
-                    if !aboutRows.isEmpty {
-                        aboutInfoSection
-                    }
+                    aboutInfoSection
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, hPad)
@@ -138,6 +137,9 @@ public struct SettingsView: View {
         .sheet(item: $transferTarget) { target in
             DataTransferSheet(kind: target.kind, initialTab: .qr) { transferTarget = nil }
                 .environmentObject(state)
+        }
+        .sheet(item: $updateSheetResult) { res in
+            UpdateSheet(result: res) { updateSheetResult = nil }.environmentObject(state)
         }
         .alert(tr("清除数据", "Clear Data"), isPresented: $showClearDataConfirm) {
             Button(tr("清空", "Clear"), role: .destructive) {
@@ -286,6 +288,27 @@ public struct SettingsView: View {
                         }
                     }
                 }
+                kvRow(tr("检查更新", "Check Updates")) {
+                    HStack(spacing: 6) {
+                        MuzikoBtn(tr("自动", "Auto"), pal: pal, variant: .proxy, size: .sm, active: state.autoCheckUpdate) {
+                            state.setAutoCheckUpdate(!state.autoCheckUpdate)
+                        }
+                        if state.isCheckingUpdate {
+                            MuzikoBtn(tr("检查中…", "Checking…"), pal: pal, variant: .secondary, size: .sm) {}
+                                .disabled(true)
+                        } else if state.hasAvailableUpdate, let res = state.updateResult {
+                            MuzikoBtn(AppState.formattedVersion(res.latestVersion), pal: pal, variant: .primary, size: .sm) {
+                                updateSheetResult = res
+                            }
+                        } else {
+                            MuzikoBtn(tr("检查", "Check"), pal: pal, variant: .secondary, size: .sm) {
+                                guard !state.isCheckingUpdate else { return }
+                                Task { if let res = await state.checkForUpdatesManually(), res.hasUpdate { updateSheetResult = res } }
+                            }
+                        }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -303,14 +326,11 @@ public struct SettingsView: View {
                 ForEach(Array(aboutRows.enumerated()), id: \.offset) { idx, row in
                     if row.count >= 2 {
                         kvRow(row[0], first: idx == 0) {
-                            Group {
-                                if row.count >= 3, let url = URL(string: row[2]) {
-                                    Link("\(row[1]) ↗", destination: url).foregroundStyle(pal.accent)
-                                } else {
-                                    Text(row[1]).foregroundStyle(pal.text)
-                                }
+                            if row.count >= 3, let url = URL(string: row[2]) {
+                                Link("\(row[1]) ↗", destination: url).foregroundStyle(pal.accent).font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                            } else {
+                                Text(row[1]).foregroundStyle(pal.text).font(.system(size: 12.5, weight: .medium, design: .monospaced))
                             }
-                            .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                         }
                     }
                 }
@@ -407,6 +427,72 @@ public struct SettingsView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
+    }
+}
+
+/// 主题化更新弹窗：展示版本变更、可滚动 Release Notes，支持忽略此版本、查看发布页与下载更新。
+struct UpdateSheet: View {
+    @EnvironmentObject private var state: AppState
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openURL) private var openURL
+    let result: UpdateCheckResult
+    let onClose: () -> Void
+    private var pal: WebPalette { state.palette(for: colorScheme) }
+
+    var body: some View {
+        let cur = AppState.formattedVersion(result.currentVersion.isEmpty ? AppState.appClientVersion : result.currentVersion)
+        let latest = AppState.formattedVersion(result.latestVersion)
+        let date = String(result.publishedAt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(10))
+        let notes = result.releaseNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pageURL = URL(string: result.releaseUrl.trimmingCharacters(in: .whitespacesAndNewlines))
+        let dlURL = URL(string: result.downloadUrl.trimmingCharacters(in: .whitespacesAndNewlines))
+        let box = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        #if os(macOS)
+        let primaryURL = dlURL ?? pageURL, primaryTitle = tr("下载更新", "Download Update"), primaryIcon = "arrow.down.circle"
+        let assetMeta = [result.assetName, result.assetSize > 0 ? ByteCountFormatter.string(fromByteCount: result.assetSize, countStyle: .file) : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        #else
+        let primaryURL = pageURL ?? dlURL, primaryTitle = tr("前往下载", "Go to Download"), primaryIcon = "arrow.up.right.square"
+        #endif
+        VStack(alignment: .leading, spacing: 14) {
+            MuzikoModalHeader(title: tr("发现新版本", "Update Available"), pal: pal, onClose: onClose)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(tr("当前 \(cur.isEmpty ? "—" : cur)", "Current \(cur.isEmpty ? "—" : cur)")).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(pal.text2)
+                    Image(systemName: "arrow.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(pal.text3)
+                    Text(tr("最新 \(latest.isEmpty ? "—" : latest)", "Latest \(latest.isEmpty ? "—" : latest)")).font(.system(size: 13, weight: .semibold, design: .monospaced)).foregroundStyle(pal.accent)
+                        .padding(.horizontal, 8).padding(.vertical, 3).background(pal.accentSoft, in: Capsule())
+                    Spacer(minLength: 4)
+                    if !date.isEmpty { Text(date).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(pal.text3) }
+                }
+                #if os(macOS)
+                if !assetMeta.isEmpty { Text(assetMeta).font(.system(size: 12, design: .monospaced)).foregroundStyle(pal.text3).lineLimit(1).truncationMode(.middle) }
+                #endif
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(pal.bg, in: box).overlay(box.stroke(pal.line, lineWidth: 1))
+            VStack(alignment: .leading, spacing: 6) {
+                Text(tr("更新内容", "Release Notes")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(pal.text3)
+                ScrollView(.vertical, showsIndicators: true) {
+                    Text(notes.isEmpty ? tr("暂无更新说明", "No release notes provided.") : notes)
+                        .font(.system(size: 13)).foregroundStyle(notes.isEmpty ? pal.text3 : pal.text)
+                        .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(14)
+                }
+                .frame(minHeight: 150, maxHeight: .infinity).background(pal.bg, in: box).overlay(box.stroke(pal.line, lineWidth: 1))
+            }
+            HStack(spacing: 8) {
+                MuzikoBtn(tr("忽略此版本", "Ignore"), pal: pal, variant: .secondary, size: .md) { state.ignoreUpdateVersion(result.latestVersion); onClose() }
+                Spacer(minLength: 4)
+                if let pageURL { MuzikoBtn(tr("查看发布页", "Release Page"), pal: pal, variant: .secondary, size: .md, icon: "safari") { openURL(pageURL) } }
+                MuzikoBtn(primaryTitle, pal: pal, variant: .primary, size: .md, icon: primaryIcon) { if let primaryURL { openURL(primaryURL) } }.disabled(primaryURL == nil)
+            }.padding(.top, 2)
+        }
+        .padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 22)
+        #if os(macOS)
+        .muzikoSheetFrame(idealWidth: 520, idealHeight: 460).background(pal.card)
+        #else
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(pal.card.ignoresSafeArea())
+        #endif
+        .preferredColorScheme(state.resolvedPreferredColorScheme).tint(pal.accent)
     }
 }
 

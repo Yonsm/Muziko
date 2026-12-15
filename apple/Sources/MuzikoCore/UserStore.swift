@@ -188,6 +188,16 @@ public final class UserStore: @unchecked Sendable {
         set { setKV(["radio_country": newValue.uppercased()]) }
     }
 
+    public var ignoredUpdateVersion: String {
+        get { locked { (root["ignoredUpdateVersion"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) } }
+        set { let v = newValue.trimmingCharacters(in: .whitespacesAndNewlines); setKV(["ignoredUpdateVersion": v.isEmpty ? NSNull() : v]) }
+    }
+
+    public var autoCheckUpdate: Bool {
+        get { locked { (root["autoCheckUpdate"] as? Bool) ?? (root["autoCheckUpdate"] as? NSNumber)?.boolValue ?? true } }
+        set { setKV(["autoCheckUpdate": newValue]) }
+    }
+
     // MARK: - 收藏 / 历史 / 统一歌单 / 进度 / 队列
 
     private func builtinItems(id: String) -> [TrackItem] {
@@ -680,6 +690,7 @@ public final class DeviceConfig: @unchecked Sendable {
         var showMenuBar: Bool?
         var hasLocalDirs: Bool?
         var cachedFeatures: ServerFeatures?
+        var lastUpdateCheckAt: Double?
     }
 
     private let lock = NSLock()
@@ -715,6 +726,11 @@ public final class DeviceConfig: @unchecked Sendable {
     public var cachedFeatures: ServerFeatures? {
         get { read { $0.cachedFeatures } }
         set { update { $0.cachedFeatures = newValue } }
+    }
+
+    public var lastUpdateCheckAt: TimeInterval {
+        get { read { $0.lastUpdateCheckAt ?? 0 } }
+        set { update { $0.lastUpdateCheckAt = newValue > 0 ? newValue : nil } }
     }
 
     private func read<T>(_ body: (Store) -> T) -> T {
