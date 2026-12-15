@@ -643,6 +643,24 @@ func TestStoreExportImportVIP(t *testing.T) {
 	if _, err := dst.svc.ImportTransfer(ctx, "", "muziko://other?url=x", "", "zh", false, false); !errors.Is(err, service.ErrInvalidInput) {
 		t.Fatalf("非法 muziko:// host 应返回 ErrInvalidInput，实际: %v", err)
 	}
+	// 非 /t/<32位hex> 的 HTTP URL 应被拦截，多会话并发不互相顶掉
+	origin := "http://127.0.0.1:8100"
+	for _, p := range []string{"/secret.json", "/t/nothex"} {
+		if _, err := dst.svc.ImportTransfer(ctx, "user", origin+p, "", "zh", false, false); !errors.Is(err, service.ErrInvalidInput) {
+			t.Fatalf("非 /t/ 迁移路径 %s 应返回 ErrInvalidInput，实际: %v", p, err)
+		}
+	}
+	startRaw2, err := srv.svc.Invoke(ctx, "transfer_start", []byte(`{"kind":"user"}`), service.InvokeOptions{TransferOrigin: origin})
+	if err != nil {
+		t.Fatalf("第二会话 transfer_start user: %v", err)
+	}
+	var startResp2 struct{ ID string `json:"id"` }
+	if err := json.Unmarshal(startRaw2, &startResp2); err != nil || startResp2.ID == "" || startResp2.ID == startResp.ID {
+		t.Fatalf("第二会话应返回独立 id: %s", string(startRaw2))
+	}
+	if p1, err := srv.svc.PollTransfer(startResp.ID, false); err != nil || p1.Status != "waiting" {
+		t.Fatalf("启动第二会话后原会话应保持 waiting，实际: %+v err=%v", p1, err)
+	}
 }
 
 func TestTokenGateHTMLLocalization(t *testing.T) {

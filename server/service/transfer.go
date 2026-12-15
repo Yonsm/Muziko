@@ -19,9 +19,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"muziko/config"
+	"muziko/netx"
 	"muziko/source"
 )
 
@@ -88,8 +90,8 @@ type transferSession struct {
 }
 
 type transferManager struct {
-	mu  sync.Mutex
-	cur *transferSession
+	mu       sync.Mutex
+	sessions map[string]*transferSession
 }
 
 type transferSpec struct {
@@ -211,6 +213,44 @@ func (s *Service) ExportTransfer(ctx context.Context, kind, rawOverride, dataFil
 	return res, err
 }
 
+func readBounded(r io.Reader, max int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > max {
+		return nil, fmt.Errorf("内容过大（超过 %d 字节）", max)
+	}
+	return b, nil
+}
+
+func checkTransferHost(host string) error {
+	if h, _, _ := strings.Cut(strings.TrimSpace(host), "%"); h != "" {
+		if ip := net.ParseIP(h); ip != nil && !ip.IsLoopback() && netx.IsBlockedProxyIP(ip) {
+			return fmt.Errorf("%w: 不允许访问元数据或未指定地址", netx.ErrRestrictedURL)
+		}
+	}
+	return nil
+}
+
+func newTransferHTTPClient() *http.Client {
+	cli := netx.SafeHTTPClient(15*time.Second, 4, 15*time.Second)
+	if tr, ok := cli.Transport.(*http.Transport); ok {
+		tr.DialContext = (&net.Dialer{
+			Timeout:   5 * time.Second,
+			KeepAlive: 30 * time.Second,
+			Control: func(_, address string, _ syscall.RawConn) error {
+				if host, _, err := net.SplitHostPort(address); err == nil {
+					return checkTransferHost(host)
+				}
+				return nil
+			},
+		}).DialContext
+	}
+	cli.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return cli
+}
+
 // ImportTransfer 统一解析并导入用户数据、平台账号或动态音源（支持 JSON、天书、URL、muziko:// 与自动识别类型）。
 func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang string, readOnly, parseOnly bool) (TransferImportResult, error) {
 	trimmed := strings.TrimSpace(text)
@@ -228,11 +268,16 @@ func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang
 	var err error
 	low := strings.ToLower(trimmed)
 	if strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") {
+		u, parseErr := url.Parse(trimmed)
+		if parseErr != nil {
+			return TransferImportResult{}, ErrInvalidInput
+		}
+		tok, okPrefix := strings.CutPrefix(u.Path, "/t/")
+		tokBytes, hexErr := hex.DecodeString(tok)
+		isTransferURL := okPrefix && hexErr == nil && len(tokBytes) == 16
 		if kind == "" {
-			if u, parseErr := url.Parse(trimmed); parseErr == nil {
-				kind = strings.TrimSpace(u.Query().Get("kind"))
-			}
-			if kind == "" && !strings.Contains(trimmed, "/t/") {
+			kind = strings.TrimSpace(u.Query().Get("kind"))
+			if kind == "" && !isTransferURL {
 				kind = "sources"
 			}
 		}
@@ -241,12 +286,19 @@ func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang
 				return TransferImportResult{}, err
 			}
 		}
-		if kind != "sources" || strings.Contains(trimmed, "/t/") {
+		if kind != "sources" || isTransferURL {
+			if !isTransferURL {
+				return TransferImportResult{}, ErrInvalidInput
+			}
+			if err := checkTransferHost(u.Hostname()); err != nil {
+				return TransferImportResult{}, err
+			}
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, trimmed, nil)
 			if err != nil {
 				return TransferImportResult{}, err
 			}
-			resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+			cli := newTransferHTTPClient()
+			resp, err := cli.Do(req)
 			if err != nil {
 				return TransferImportResult{}, fmt.Errorf("拉取迁移数据失败: %w", err)
 			}
@@ -254,12 +306,21 @@ func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang
 			if resp.StatusCode != http.StatusOK {
 				return TransferImportResult{}, fmt.Errorf("迁移链接不可用（HTTP %d）", resp.StatusCode)
 			}
-			body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+			htmlHint := func() error {
+				return errors.New(trLang(lang, "请使用下载链接或天书", "Please use a download link or Tianshu"))
+			}
+			if strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/html") {
+				return TransferImportResult{}, htmlHint()
+			}
+			body, err := readBounded(resp.Body, 8<<20)
 			if err != nil {
 				return TransferImportResult{}, err
 			}
 			if trimmed = strings.TrimSpace(string(body)); trimmed == "" {
 				return TransferImportResult{}, errors.New("迁移内容为空")
+			}
+			if lb := strings.ToLower(trimmed); strings.HasPrefix(lb, "<html") || strings.HasPrefix(lb, "<!doctype") {
+				return TransferImportResult{}, htmlHint()
 			}
 		}
 	}
@@ -327,15 +388,18 @@ func (s *Service) HasTransferSession(id string) bool {
 	}
 	s.transfer.mu.Lock()
 	defer s.transfer.mu.Unlock()
-	return s.transfer.cur != nil && s.transfer.cur.id == id
+	sess := s.transfer.sessions[id]
+	return sess != nil && time.Now().Before(sess.expiresAt)
 }
 
 // CloseTransfers 停止全部活动迁移会话与临时监听端口。
 func (s *Service) CloseTransfers() {
 	s.transfer.mu.Lock()
 	defer s.transfer.mu.Unlock()
-	s.closeSessionLocked(s.transfer.cur)
-	s.transfer.cur = nil
+	for id, sess := range s.transfer.sessions {
+		s.closeSessionLocked(sess)
+		delete(s.transfer.sessions, id)
+	}
 }
 
 func (s *Service) closeSessionLocked(sess *transferSession) {
@@ -361,8 +425,8 @@ func (s *Service) PollTransfer(id string, readOnly bool) (TransferPollResult, er
 	}
 	s.transfer.mu.Lock()
 	defer s.transfer.mu.Unlock()
-	sess := s.transfer.cur
-	if sess == nil || sess.id != id || time.Now().After(sess.expiresAt) {
+	sess := s.transfer.sessions[id]
+	if sess == nil || time.Now().After(sess.expiresAt) {
 		return TransferPollResult{Status: "expired"}, nil
 	}
 	if _, err := checkTransferAccess(sess.kind, readOnly); err != nil {
@@ -453,8 +517,8 @@ func detectLANIPv4() string {
 // ServeTransferHTTP 处理双向迁移临时页面（GET 聚合页/下载、POST 导入），不暴露永久令牌。
 func (s *Service) ServeTransferHTTP(w http.ResponseWriter, r *http.Request, token string) {
 	s.transfer.mu.Lock()
-	sess := s.transfer.cur
-	if sess == nil || sess.id != token || time.Now().After(sess.expiresAt) {
+	sess := s.transfer.sessions[token]
+	if sess == nil || time.Now().After(sess.expiresAt) {
 		s.transfer.mu.Unlock()
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusGone)
@@ -501,9 +565,9 @@ func (s *Service) ServeTransferHTTP(w http.ResponseWriter, r *http.Request, toke
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(renderTransferHTML(token, targetKind, kinds, items, lang)))
 	case http.MethodPost:
-		body, err := io.ReadAll(io.LimitReader(r.Body, 8<<20))
+		body, err := readBounded(r.Body, 8<<20)
 		if err != nil {
-			writeTransferJSON(w, http.StatusBadRequest, map[string]any{"error": "读取内容失败"})
+			writeTransferJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
 		res, err := s.ImportTransfer(r.Context(), targetKind, string(body), dataFile, lang, readOnly, false)
@@ -512,13 +576,17 @@ func (s *Service) ServeTransferHTTP(w http.ResponseWriter, r *http.Request, toke
 			return
 		}
 		s.transfer.mu.Lock()
-		if s.transfer.cur != nil && s.transfer.cur.id == token {
-			s.transfer.cur.received = true
-			s.transfer.cur.recvKind = res.Kind
-			s.transfer.cur.recvJSON = res.JSON
-			s.transfer.cur.recvHealth = res.Health
-			s.transfer.cur.recvVips = res.Vips
+		cur := s.transfer.sessions[token]
+		if cur == nil || !time.Now().Before(cur.expiresAt) {
+			s.transfer.mu.Unlock()
+			writeTransferJSON(w, http.StatusGone, map[string]any{"error": trLang(lang, "迁移链接已失效，请重新生成二维码", "Transfer link expired, please generate a new QR code")})
+			return
 		}
+		cur.received = true
+		cur.recvKind = res.Kind
+		cur.recvJSON = res.JSON
+		cur.recvHealth = res.Health
+		cur.recvVips = res.Vips
 		s.transfer.mu.Unlock()
 		writeTransferJSON(w, http.StatusOK, map[string]any{"ok": true})
 	default:
@@ -659,14 +727,32 @@ func (s *Service) StartTransfer(kind, origin, dataFile, lang string, readOnly bo
 	}
 	sess.timer = time.AfterFunc(transferTTL, func() {
 		s.transfer.mu.Lock()
-		if s.transfer.cur != nil && s.transfer.cur.id == id {
-			s.closeSessionLocked(s.transfer.cur)
+		if cur := s.transfer.sessions[id]; cur == sess {
+			s.closeSessionLocked(cur)
+			delete(s.transfer.sessions, id)
 		}
 		s.transfer.mu.Unlock()
 	})
 	s.transfer.mu.Lock()
-	s.closeSessionLocked(s.transfer.cur)
-	s.transfer.cur = sess
+	if s.transfer.sessions == nil {
+		s.transfer.sessions = make(map[string]*transferSession)
+	}
+	now := time.Now()
+	var oldestID string
+	var oldestAt time.Time
+	for sid, cur := range s.transfer.sessions {
+		if now.After(cur.expiresAt) || (sess.srv != nil && cur.srv != nil) {
+			s.closeSessionLocked(cur)
+			delete(s.transfer.sessions, sid)
+		} else if oldestID == "" || cur.expiresAt.Before(oldestAt) {
+			oldestID, oldestAt = sid, cur.expiresAt
+		}
+	}
+	if len(s.transfer.sessions) >= 16 && oldestID != "" {
+		s.closeSessionLocked(s.transfer.sessions[oldestID])
+		delete(s.transfer.sessions, oldestID)
+	}
+	s.transfer.sessions[id] = sess
 	s.transfer.mu.Unlock()
 
 	res := TransferStartResult{
