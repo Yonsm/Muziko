@@ -33,6 +33,7 @@ inline constexpr WORD kCmdTrayShow = 5001;
 inline constexpr WORD kCmdTrayPlayPause = 5002;
 inline constexpr WORD kCmdTrayNext = 5003;
 inline constexpr WORD kCmdTrayQuit = 5004;
+inline constexpr WORD kCmdTrayPrev = 5005;
 
 inline constexpr WORD kCmdThemeAuto = 5100;
 inline constexpr WORD kCmdThemePorcelain = 5101;
@@ -168,6 +169,17 @@ inline std::string radio_country_label(const std::string& code,
   if (_stricmp(mapped.c_str(), code.c_str()) != 0) return mapped;
   for (const auto& c : countries) if (c.id == code) return c.name;
   return code;
+}
+
+inline std::wstring region_flag_badge(const std::string& code) {
+  if (code.empty()) return L"🌐";
+  std::wstring out;
+  for (char ch : code) {
+    if (ch >= 'a' && ch <= 'z') out.push_back(static_cast<wchar_t>(ch - 'a' + 'A'));
+    else if (ch >= 'A' && ch <= 'Z') out.push_back(static_cast<wchar_t>(ch));
+  }
+  if (out.size() > 3) out.resize(3);
+  return out;
 }
 
 inline D2D1_RECT_F inline_search_rect(float dip_w) {

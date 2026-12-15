@@ -48,6 +48,7 @@ void MainWindow::rescan_library() {
 }
 
 void MainWindow::switch_tab(MainTab tab) {
+  close_popup_menu();
   bool same_tab = active_tab_ == tab;
   if (same_tab) {
     if (overlay_ != OverlayMode::None) {
@@ -55,8 +56,9 @@ void MainWindow::switch_tab(MainTab tab) {
       return;
     }
     if (list_.scroll_y() > 4.0f) {
-      list_.scroll_to_top();
+      list_.smooth_scroll_to_top();
       tab_scroll_y_[static_cast<size_t>(tab)] = 0.0f;
+      SetTimer(hwnd_, kTimerInertia, 16, nullptr);
       invalidate(false);
     }
     return;
@@ -108,6 +110,7 @@ void MainWindow::restore_or_reload_current_tab() {
   board_loading_more_ = false;
   local_loading_more_ = false;
   set_tab_loading(tab_loading_tab_, false);
+  list_.set_loading(false);
   list_.set_error("");
   list_.set_empty_state(tr(L"暂无曲目", L"No tracks"), L"");
   switch (active_tab_) {

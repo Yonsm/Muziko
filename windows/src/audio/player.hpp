@@ -108,6 +108,8 @@ class PlaybackController {
     std::atomic<HWND> hwnd{nullptr};
     std::atomic<uint32_t> source_gen{0};
     std::atomic<int> active_workers{0};
+    std::atomic<bool> has_pending_smtc_seek{false};
+    std::atomic<int64_t> pending_smtc_seek_ms{0};
     std::mutex mu;
     std::condition_variable cv;
   };
@@ -116,6 +118,7 @@ class PlaybackController {
   void stop_engine_audio();
   void start_engine_uri(const std::string& uri, const TrackItem& track);
   void save_current_progress(bool force);
+  void sync_smtc_timeline(bool force);
   void handle_failure(uint32_t seq, const std::string& msg);
   bool peek_next_online_track(int idx, TrackItem& out) const;
   void start_network_monitor();
@@ -168,6 +171,7 @@ class PlaybackController {
   uint64_t last_net_refresh_ms_ = 0;
 
   uint64_t last_switch_ms_ = 0;
+  uint64_t last_smtc_timeline_ms_ = 0;
   uint32_t pending_resolve_seq_ = 0;
   uint64_t pending_resolve_until_ms_ = 0;
   int shuffle_next_idx_ = -1;
