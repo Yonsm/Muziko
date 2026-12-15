@@ -21,6 +21,7 @@ import (
 	"unsafe"
 
 	"muziko"
+	"muziko/config"
 	"muziko/netx"
 	"muziko/service"
 )
@@ -505,6 +506,8 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 		timeout = 8 * time.Second
 	case "about":
 		timeout = 2 * time.Second
+	case "check_update":
+		timeout = 16 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
@@ -549,6 +552,13 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 				m["fav"], m["pl"], m["hist"] = fav, pl, hist
 			})
 		}
+		if op == "check_update" {
+			raw = patchJSONObject(raw, func(m map[string]any) {
+				if v, _ := m["clientVersion"].(string); strings.TrimSpace(v) == "" {
+					m["clientVersion"] = config.Version
+				}
+			})
+		}
 		callerParseOnly := false
 		if op == "transfer_import" && len(raw) > 0 {
 			var a struct {
@@ -567,6 +577,15 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 		if op == "health" && err != nil {
 			return service.OfflineRemoteHealth(cfg, err), nil
 		}
+		if op == "check_update" && err != nil && isUnsupportedRemoteUpdateErr(err) {
+			localOut, localErr := h.svc.Invoke(ctx, op, raw, service.InvokeOptions{StartedAt: h.started})
+			if localErr == nil {
+				return patchJSONObject(localOut, func(m map[string]any) {
+					m["serverCurrentVersion"] = ""
+					m["serverHasUpdate"] = false
+				}), nil
+			}
+		}
 		if err == nil {
 			switch op {
 			case "health", "sources":
@@ -583,4 +602,12 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 		ReadOnly:     op == "transfer_start" && cfg.BaseURL != "",
 		WrapProxyURL: h.wrapProxyURL,
 	})
+}
+
+func isUnsupportedRemoteUpdateErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "unknown op") || strings.Contains(msg, "版本过旧") || strings.Contains(msg, "outdated")
 }

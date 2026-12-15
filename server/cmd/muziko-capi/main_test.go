@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"muziko"
+	"muziko/config"
+	"muziko/internal/update"
 	"muziko/service"
 	"muziko/store"
 )
@@ -108,5 +110,88 @@ func TestInvokeServiceRemoteNullParseOnlySync(t *testing.T) {
 	h2.svc.UserStore = store.New(t.TempDir()) // directory path forces flush error on Import
 	if _, err := invokeService(h2, "transfer_import", []byte(`{"text":"dummy"}`)); err == nil {
 		t.Fatalf("expected error when local UserStore.Import fails, got nil")
+	}
+}
+
+func TestInvokeServiceCheckUpdateLocalAndRemote(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"version": "2.1.0",
+			"releaseNotes": "C-ABI update test",
+			"releaseUrl": "https://github.com/Yonsm/Muziko/releases/tag/2.1.0",
+			"assets": [
+				{"name": "muziko-macos-arm64.zip", "url": "https://dl.example/muziko-macos-arm64.zip", "size": 4096}
+			]
+		}`))
+	}))
+	defer upstream.Close()
+
+	// 1. 本地模式 C-ABI check_update
+	h := newTestCAPIHandle(t, filepath.Join(t.TempDir(), "muziko.json"))
+	h.svc.Updater = update.NewChecker(update.CheckerConfig{
+		LatestJSONURL: upstream.URL,
+		GitHubAPIURL:  upstream.URL + "/unused",
+		ServerVersion: func() string { return "1.0.0" },
+	})
+	out, err := invokeService(h, "check_update", []byte(`{"platform":"macos","arch":"arm64","clientVersion":"1.2.0","force":true}`))
+	if err != nil {
+		t.Fatalf("local check_update failed: %v", err)
+	}
+	var res update.Result
+	if err := json.Unmarshal(out, &res); err != nil {
+		t.Fatalf("unmarshal local check_update: %v", err)
+	}
+	if !res.HasUpdate || res.CurrentVersion != "1.2.0" || res.LatestVersion != "2.1.0" || res.AssetName != "muziko-macos-arm64.zip" {
+		t.Fatalf("unexpected local check_update result: %+v", res)
+	}
+
+	// 2. 远程模式透传（自动补齐 clientVersion 并保留远程 serverCurrentVersion/serverHasUpdate）
+	prevVer := config.Version
+	config.Version = "1.5.0"
+	defer func() { config.Version = prevVer }()
+
+	var seenBody string
+	remoteSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		seenBody = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"currentVersion":"1.5.0","hasUpdate":true,"serverCurrentVersion":"2.1.0","serverHasUpdate":false,"latestVersion":"2.1.0","publishedAt":"","releaseNotes":"","releaseUrl":"","downloadUrl":"","assetName":"","assetSize":0,"sha256":"","checkedAt":"2026-12-15T00:00:00Z"}`))
+	}))
+	defer remoteSrv.Close()
+
+	h.setRemote(service.RemoteConfig{BaseURL: remoteSrv.URL})
+	remoteOut, err := invokeService(h, "check_update", []byte(`{"platform":"macos","arch":"arm64"}`))
+	if err != nil {
+		t.Fatalf("remote check_update failed: %v", err)
+	}
+	if !strings.Contains(seenBody, `"clientVersion":"1.5.0"`) {
+		t.Fatalf("expected remote check_update to inject config.Version as clientVersion, got %s", seenBody)
+	}
+	var remoteRes update.Result
+	if err := json.Unmarshal(remoteOut, &remoteRes); err != nil {
+		t.Fatalf("unmarshal remote check_update: %v", err)
+	}
+	if !remoteRes.HasUpdate || remoteRes.ServerCurrentVersion != "2.1.0" || remoteRes.ServerHasUpdate {
+		t.Fatalf("unexpected remote check_update result: %+v", remoteRes)
+	}
+
+	// 3. 远程服务器为旧版本（不支持 check_update）时自动回退本机检查
+	oldRemote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"unknown op: check_update"}`))
+	}))
+	defer oldRemote.Close()
+	h.setRemote(service.RemoteConfig{BaseURL: oldRemote.URL})
+	fallbackOut, err := invokeService(h, "check_update", []byte(`{"platform":"macos","arch":"arm64","clientVersion":"1.2.0"}`))
+	if err != nil {
+		t.Fatalf("old remote fallback check_update failed: %v", err)
+	}
+	var fallbackRes update.Result
+	if err := json.Unmarshal(fallbackOut, &fallbackRes); err != nil {
+		t.Fatalf("unmarshal fallback check_update: %v", err)
+	}
+	if !fallbackRes.HasUpdate || fallbackRes.ServerCurrentVersion != "" || fallbackRes.ServerHasUpdate {
+		t.Fatalf("expected local fallback with cleared server fields, got %+v", fallbackRes)
 	}
 }

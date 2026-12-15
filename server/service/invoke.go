@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"muziko/config"
+	"muziko/internal/update"
 	"muziko/library"
 	"muziko/source"
 )
@@ -121,6 +122,29 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 			Hist *int   `json:"hist"`
 		}](raw)
 		return json.Marshal(map[string]any{"rows": s.AboutRows(opts.StartedAt, a.Lang, a.Fav, a.Pl, a.Hist)})
+
+	case "check_update":
+		a, err := decodeInvokeArgs[struct {
+			Platform      string          `json:"platform"`
+			Arch          string          `json:"arch"`
+			PackageType   string          `json:"packageType"`
+			ClientVersion string          `json:"clientVersion"`
+			Force         update.FlexBool `json:"force"`
+		}](raw)
+		if err != nil {
+			return nil, err
+		}
+		res, err := s.CheckUpdate(ctx, update.Request{
+			Platform:      a.Platform,
+			Arch:          a.Arch,
+			PackageType:   a.PackageType,
+			ClientVersion: a.ClientVersion,
+			Force:         bool(a.Force),
+		})
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(res)
 
 	case "search":
 		a, err := decodeInvokeArgs[struct {

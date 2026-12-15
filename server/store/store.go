@@ -529,6 +529,28 @@ func (s *Store) applyRawFieldLocked(k string, v json.RawMessage) bool {
 				return true
 			}
 		}
+	case "ignoredUpdateVersion":
+		var ver string
+		if json.Unmarshal(v, &ver) == nil {
+			if b, err := json.Marshal(strings.TrimSpace(ver)); err == nil {
+				if prev, ok := s.extra[k]; ok && bytes.Equal(prev, b) {
+					return false
+				}
+				s.extra[k] = b
+				return true
+			}
+		}
+	case "autoCheckUpdate":
+		var enabled bool
+		if json.Unmarshal(v, &enabled) == nil {
+			if b, err := json.Marshal(enabled); err == nil {
+				if prev, ok := s.extra[k]; ok && bytes.Equal(prev, b) {
+					return false
+				}
+				s.extra[k] = b
+				return true
+			}
+		}
 	default:
 		if prev, ok := s.extra[k]; ok && bytes.Equal(prev, v) {
 			return false
