@@ -7,7 +7,13 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.LeadingMarginSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
 import android.view.*
 import android.widget.*
 import java.io.*
@@ -22,8 +28,12 @@ private const val UPDATE_STARTUP_DELAY_MS = 9_000L
 private const val MAX_HTTP_REDIRECTS = 8
 private val REDIRECT_CODES = intArrayOf(301, 302, 303, 307, 308)
 
-internal fun normalizeUpdateVersion(raw: String) = raw.trim().removePrefix("v").removePrefix("V").trim()
-internal fun displayUpdateVersion(raw: String) = normalizeUpdateVersion(raw).let { if (it.isEmpty()) "—" else "v$it" }
+private val MD_HEADING_RE = Regex("^#{1,6}\\s+(.+)$")
+private val MD_BULLET_RE = Regex("^\\s*[-*+]\\s+(.+)$")
+private val MD_INLINE_RE = Regex("\\*\\*(.+?)\\*\\*|`([^`]+)`")
+
+internal fun normalizeUpdateVersion(raw: String) = raw.trim().trimStart('v', 'V').trim()
+internal fun displayUpdateVersion(raw: String) = normalizeUpdateVersion(raw).ifEmpty { "—" }
 private fun normalizeSha256(raw: String) = raw.trim().removePrefix("sha256:").removePrefix("SHA256:").trim().lowercase(Locale.ROOT)
 private fun bytesToHex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 private fun formatPublishedDate(raw: String) = raw.trim().let { if (it.length >= 10 && it[4] == '-' && it[7] == '-') it.substring(0, 10) else it }
@@ -39,8 +49,34 @@ private fun sha256OfFile(file: File): String {
 }
 private fun lp(w: Int = ViewGroup.LayoutParams.MATCH_PARENT, h: Int = ViewGroup.LayoutParams.WRAP_CONTENT, wt: Float = 0f, l: Int = 0, r: Int = 0, b: Int = 0) =
     LinearLayout.LayoutParams(w, h, wt).apply { leftMargin = l; rightMargin = r; bottomMargin = b }
-private fun PlayerActivity.txt(t: String = "", sz: Float = 13f, color: Int, mono: Boolean = false, bold: Boolean = false, init: TextView.() -> Unit = {}) =
+private fun PlayerActivity.txt(t: CharSequence = "", sz: Float = 13f, color: Int, mono: Boolean = false, bold: Boolean = false, init: TextView.() -> Unit = {}) =
     TextView(this).apply { text = t; textSize = sz; setTextColor(color); if (mono) typeface = if (bold) Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else Typeface.MONOSPACE; init() }
+private fun PlayerActivity.renderReleaseNotesMarkdown(raw: String): CharSequence {
+    val sb = SpannableStringBuilder(); val firstIndent = dp(6); val restIndent = dp(16)
+    fun appendInline(text: String) {
+        var pos = 0
+        for (m in MD_INLINE_RE.findAll(text)) {
+            if (m.range.first > pos) sb.append(text, pos, m.range.first)
+            val s = sb.length; val bold = m.groups[1]?.value
+            if (bold != null) { sb.append(bold); sb.setSpan(StyleSpan(Typeface.BOLD), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            else { sb.append(m.groups[2]?.value.orEmpty()); sb.setSpan(TypefaceSpan("monospace"), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); sb.setSpan(RelativeSizeSpan(0.92f), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            pos = m.range.last + 1
+        }
+        if (pos < text.length) sb.append(text, pos, text.length)
+    }
+    for (rawLine in raw.replace("\r\n", "\n").trim().lines()) {
+        val line = rawLine.trimEnd()
+        if (line.isBlank()) { if (sb.isNotEmpty() && !sb.endsWith("\n\n")) sb.append(if (sb.endsWith("\n")) "\n" else "\n\n"); continue }
+        if (sb.isNotEmpty() && !sb.endsWith("\n")) sb.append('\n')
+        val h = MD_HEADING_RE.matchEntire(line.trimStart()); val b = if (h == null) MD_BULLET_RE.matchEntire(line) else null
+        when {
+            h != null -> { if (sb.isNotEmpty() && !sb.endsWith("\n\n")) sb.append('\n'); val s = sb.length; appendInline(h.groupValues[1].trim()); sb.setSpan(StyleSpan(Typeface.BOLD), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); sb.setSpan(RelativeSizeSpan(1.08f), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            b != null -> { val s = sb.length; sb.append("• "); appendInline(b.groupValues[1].trim()); sb.setSpan(LeadingMarginSpan.Standard(firstIndent, restIndent), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            else -> appendInline(line.trim())
+        }
+    }
+    return sb
+}
 private fun PlayerActivity.box(vertical: Boolean = true, bg: Drawable? = null, padH: Int = 0, padV: Int = 0, init: LinearLayout.() -> Unit = {}) =
     LinearLayout(this).apply { orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL; bg?.let { background = it }; if (padH > 0 || padV > 0) setPadding(padH, padV, padH, padV); init() }
 private fun PlayerActivity.refreshAboutIfOpen() { if (aboutDialog?.isShowing == true) showAboutDialog(animate = false) }
@@ -112,7 +148,8 @@ internal fun PlayerActivity.showUpdateDialog(info: UpdateInfo) {
             addView(txt(it.joinToString(" · "), 12f, th.text3) { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(4), 0, 0) })
         }
     }, lp(b = dp(12)))
-    val notesTv = txt(info.releaseNotes.trim().ifEmpty { tr("暂无更新日志", "No release notes available.") }, 13f, th.text) {
+    val notesText = info.releaseNotes.trim().let { if (it.isEmpty()) tr("暂无更新日志", "No release notes available.") else renderReleaseNotesMarkdown(it) }
+    val notesTv = txt(notesText, 13f, th.text) {
         setLineSpacing(dp(3).toFloat(), 1f); isFocusable = isTv; setPadding(dp(12), dp(10), dp(12), dp(10))
         if (isTv) background = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
     }
