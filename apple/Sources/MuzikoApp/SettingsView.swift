@@ -653,7 +653,8 @@ private struct SourcesManageSheet: View {
         del: String = "",
         move: String = "",
         useDefault: Bool = false,
-        exitEdit: Bool = false
+        exitEdit: Bool = false,
+        copyAfter: Bool = false
     ) {
         guard isLoaded && !isSaving && !isBusy else { return }
         isBusy = true; errText = nil
@@ -671,6 +672,7 @@ private struct SourcesManageSheet: View {
                 )
                 rows = r.rows; jsonText = r.json; lastSyncedJSON = r.json; tianshu = r.tianshu
                 if exitEdit { editMode = false }
+                if copyAfter { copyToClipboard(r.tianshu.isEmpty ? "{}" : r.tianshu); state.showToast(tr("已复制", "Copied")) }
             } catch {
                 errText = error.localizedDescription
             }
@@ -724,6 +726,12 @@ private struct SourcesManageSheet: View {
                 if editMode {
                     TextEditor(text: $jsonText).font(.system(size: 12, design: .monospaced)).foregroundStyle(pal.text)
                         .scrollContentBackground(.hidden).noWrapEditor(jsonText, size: 12).padding(6)
+                        .overlay(alignment: .topLeading) {
+                            if jsonText.isEmpty {
+                                Text(tr("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / URL"))
+                                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(pal.text3).padding(11).allowsHitTesting(false)
+                            }
+                        }
                         .disabled(!ready)
                         .background(pal.bg, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(pal.line, lineWidth: 1))
                 } else {
@@ -754,7 +762,7 @@ private struct SourcesManageSheet: View {
                                             iconBtn("↑", disabled: pos <= (grpFirst[g] ?? pos)) { runOp(move: r.id + ":up") }
                                             iconBtn("↓", disabled: pos >= (grpLast[g] ?? pos)) { runOp(move: r.id + ":down") }
                                         }
-                                        iconBtn("✕") { runOp(del: r.id) }
+                                        iconBtn("✕", disabled: r.id == "library") { runOp(del: r.id) }
                                     }.padding(.vertical, 6)
                                 }
                             }
@@ -767,7 +775,8 @@ private struct SourcesManageSheet: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             HStack(spacing: 8) {
                 MuzikoBtn(tr("天书", "Tianshu"), pal: pal, variant: .secondary, size: .sm) {
-                    copyToClipboard(tianshu.isEmpty ? "{}" : tianshu); state.showToast(tr("已复制", "Copied"))
+                    if editMode && jsonText != lastSyncedJSON { runOp(copyAfter: true) }
+                    else { copyToClipboard(tianshu.isEmpty ? "{}" : tianshu); state.showToast(tr("已复制", "Copied")) }
                 }
                 .disabled(!ready)
                 MuzikoBtn(tr("默认", "Default"), pal: pal, variant: .secondary, size: .sm) {
@@ -977,12 +986,6 @@ struct DataTransferSheet: View {
                 .foregroundStyle(pal.text2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if let textError, !textError.isEmpty {
-                Text(textError)
-                    .font(.system(size: 12))
-                    .foregroundStyle(pal.danger)
-            }
-
             ZStack(alignment: .topLeading) {
                 if inputText.isEmpty {
                     Text(tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import"))
@@ -999,10 +1002,17 @@ struct DataTransferSheet: View {
                     .noWrapEditor(inputText, size: 13)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 6)
+                    .onValueChange(of: inputText) { _ in textError = nil }
             }
             .frame(minHeight: 120, maxHeight: .infinity)
             .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+
+            if let textError, !textError.isEmpty {
+                Text(textError)
+                    .font(.system(size: 12))
+                    .foregroundStyle(pal.danger)
+            }
 
             HStack(spacing: 8) {
                 MuzikoBtn(tr("复制天书", "Copy Tianshu"), pal: pal, variant: .secondary, size: .md, loading: isCopying) {
