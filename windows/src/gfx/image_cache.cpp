@@ -1,12 +1,16 @@
 #include "gfx/image_cache.hpp"
 #include "core/muziko_bridge.hpp"
 #include "core/muziko_client.hpp"
+#include "store/config_store.hpp"
 
+#include <shlobj.h>
 #include <shlwapi.h>
 #include <wincodec.h>
 #include <winhttp.h>
 
+#include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <thread>
 
 namespace muziko {
@@ -14,9 +18,281 @@ namespace muziko {
 namespace {
 
 constexpr int64_t kFailCooldownMs = 60000;
+constexpr int64_t kDiskPruneIntervalMs = 5LL * 60 * 1000;
+constexpr uint32_t kDiskPruneWriteBatch = 32;
+constexpr size_t kMaxCoverBytes = 4 * 1024 * 1024;
+constexpr uint64_t kFileTimeTicksPerSec = 10000000ULL;
 
 int64_t now_ms() {
   return static_cast<int64_t>(GetTickCount64());
+}
+
+uint64_t filetime_to_u64(const FILETIME& ft) {
+  return (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | static_cast<uint64_t>(ft.dwLowDateTime);
+}
+
+uint64_t current_filetime_u64() {
+  FILETIME ft{};
+  GetSystemTimeAsFileTime(&ft);
+  return filetime_to_u64(ft);
+}
+
+char ascii_lower(char c) {
+  return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+bool starts_with_ci(const std::string& s, const char* prefix) {
+  size_t i = 0;
+  for (; prefix[i] != '\0'; ++i) {
+    if (i >= s.size() || ascii_lower(s[i]) != ascii_lower(prefix[i])) return false;
+  }
+  return true;
+}
+
+std::string normalize_cache_url(const std::string& raw_url) {
+  size_t begin = 0;
+  size_t end = raw_url.size();
+  while (begin < end && (raw_url[begin] == ' ' || raw_url[begin] == '\t' ||
+                         raw_url[begin] == '\r' || raw_url[begin] == '\n')) {
+    ++begin;
+  }
+  while (end > begin && (raw_url[end - 1] == ' ' || raw_url[end - 1] == '\t' ||
+                         raw_url[end - 1] == '\r' || raw_url[end - 1] == '\n')) {
+    --end;
+  }
+  std::string url = raw_url.substr(begin, end - begin);
+  if (size_t hash = url.find('#'); hash != std::string::npos) {
+    url.resize(hash);
+  }
+  if (starts_with_ci(url, "http://") || starts_with_ci(url, "https://")) {
+    size_t scheme_end = url.find("://");
+    if (scheme_end != std::string::npos) {
+      for (size_t i = 0; i < scheme_end; ++i) {
+        url[i] = ascii_lower(url[i]);
+      }
+      size_t host_start = scheme_end + 3;
+      size_t host_end = url.find_first_of("/?", host_start);
+      if (host_end == std::string::npos) host_end = url.size();
+      for (size_t i = host_start; i < host_end; ++i) {
+        url[i] = ascii_lower(url[i]);
+      }
+    }
+  }
+  return url;
+}
+
+uint64_t fnv1a_64(const std::string& data) {
+  uint64_t h = 0xcbf29ce484222325ULL;
+  for (unsigned char b : data) {
+    h ^= static_cast<uint64_t>(b);
+    h *= 0x100000001b3ULL;
+  }
+  return h;
+}
+
+std::wstring build_disk_cache_filename(const std::string& url, bool hd) {
+  std::string key = (hd ? "hd|" : "std|") + normalize_cache_url(url);
+  uint64_t hash = fnv1a_64(key);
+  static constexpr wchar_t kHex[] = L"0123456789abcdef";
+  std::wstring name(16, L'0');
+  for (int i = 15; i >= 0; --i) {
+    name[static_cast<size_t>(i)] = kHex[hash & 0xFULL];
+    hash >>= 4;
+  }
+  name += L".img";
+  return name;
+}
+
+std::wstring resolve_default_cache_dir() {
+  std::wstring data_dir = ConfigStore::app_data_dir();
+  std::filesystem::path base;
+  if (!data_dir.empty()) {
+    base = std::filesystem::path(data_dir);
+  } else {
+    PWSTR raw = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &raw)) && raw) {
+      base = std::filesystem::path(raw) / L"Muziko";
+      CoTaskMemFree(raw);
+    } else {
+      base = std::filesystem::path(L".") / L"Muziko";
+    }
+  }
+  std::filesystem::path dir = base / L"cache" / L"covers";
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  return dir.wstring();
+}
+
+std::wstring join_path(const std::wstring& dir, const std::wstring& file) {
+  if (dir.empty()) return file;
+  wchar_t back = dir.back();
+  if (back == L'\\' || back == L'/') return dir + file;
+  return dir + L"\\" + file;
+}
+
+bool ends_with_w(const std::wstring& s, const wchar_t* suffix) {
+  size_t slen = wcslen(suffix);
+  return s.size() >= slen && s.compare(s.size() - slen, slen, suffix) == 0;
+}
+
+bool read_disk_cache_file(const std::wstring& path, std::vector<uint8_t>& out) {
+  HANDLE h = CreateFileW(path.c_str(), GENERIC_READ,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return false;
+
+  LARGE_INTEGER sz{};
+  bool ok = false;
+  if (GetFileSizeEx(h, &sz) && sz.QuadPart > 0 &&
+      static_cast<uint64_t>(sz.QuadPart) <= kMaxCoverBytes) {
+    out.resize(static_cast<size_t>(sz.QuadPart));
+    size_t offset = 0;
+    ok = true;
+    while (offset < out.size()) {
+      DWORD chunk = static_cast<DWORD>(std::min<size_t>(out.size() - offset, 64 * 1024));
+      DWORD read_bytes = 0;
+      if (!ReadFile(h, out.data() + offset, chunk, &read_bytes, nullptr) || read_bytes == 0) {
+        ok = false;
+        break;
+      }
+      offset += read_bytes;
+    }
+  }
+  FILETIME mtime{};
+  bool should_touch = false;
+  if (ok && GetFileTime(h, nullptr, nullptr, &mtime)) {
+    uint64_t now_ft = current_filetime_u64();
+    uint64_t write_ft = filetime_to_u64(mtime);
+    if (now_ft > write_ft && (now_ft - write_ft) > 3600ULL * kFileTimeTicksPerSec) {
+      should_touch = true;
+    }
+  }
+  CloseHandle(h);
+  if (!ok) {
+    out.clear();
+    return false;
+  }
+  if (should_touch) {
+    HANDLE hw = CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hw != INVALID_HANDLE_VALUE) {
+      FILETIME now_ft{};
+      GetSystemTimeAsFileTime(&now_ft);
+      SetFileTime(hw, nullptr, &now_ft, &now_ft);
+      CloseHandle(hw);
+    }
+  }
+  return true;
+}
+
+bool write_disk_cache_atomic(const std::wstring& cache_dir, const std::wstring& filename,
+                             const std::vector<uint8_t>& data) {
+  if (cache_dir.empty() || filename.empty() || data.empty() || data.size() > kMaxCoverBytes) {
+    return false;
+  }
+  std::error_code ec;
+  std::filesystem::create_directories(std::filesystem::path(cache_dir), ec);
+
+  static std::atomic<uint64_t> tmp_seq{0};
+  uint64_t seq = tmp_seq.fetch_add(1, std::memory_order_relaxed);
+  std::wstring tmp_name = filename + L"." + std::to_wstring(GetCurrentThreadId()) + L"." +
+                          std::to_wstring(seq) + L".tmp";
+  std::wstring tmp_path = join_path(cache_dir, tmp_name);
+  std::wstring final_path = join_path(cache_dir, filename);
+
+  HANDLE h = CreateFileW(tmp_path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                         FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return false;
+
+  size_t offset = 0;
+  bool ok = true;
+  while (offset < data.size()) {
+    DWORD chunk = static_cast<DWORD>(std::min<size_t>(data.size() - offset, 64 * 1024));
+    DWORD written = 0;
+    if (!WriteFile(h, data.data() + offset, chunk, &written, nullptr) || written != chunk) {
+      ok = false;
+      break;
+    }
+    offset += written;
+  }
+  CloseHandle(h);
+  if (!ok) {
+    DeleteFileW(tmp_path.c_str());
+    return false;
+  }
+  if (!MoveFileExW(tmp_path.c_str(), final_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    DeleteFileW(tmp_path.c_str());
+    return false;
+  }
+  return true;
+}
+
+void prune_disk_cache_dir(const std::wstring& cache_dir, const std::atomic<bool>& alive) {
+  if (cache_dir.empty() || !alive.load()) return;
+
+  struct Entry {
+    std::wstring path;
+    uint64_t size = 0;
+    uint64_t ts = 0;
+  };
+
+  std::wstring pattern = join_path(cache_dir, L"*");
+  WIN32_FIND_DATAW fd{};
+  HANDLE hf = FindFirstFileW(pattern.c_str(), &fd);
+  if (hf == INVALID_HANDLE_VALUE) return;
+
+  std::vector<Entry> entries;
+  uint64_t total_bytes = 0;
+  uint64_t now_ft = current_filetime_u64();
+  constexpr uint64_t kStaleTmpAgeTicks = 5ULL * 60 * kFileTimeTicksPerSec;
+
+  do {
+    if (!alive.load()) break;
+    if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+    std::wstring name(fd.cFileName);
+    if (name == L"." || name == L"..") continue;
+
+    uint64_t write_ts = filetime_to_u64(fd.ftLastWriteTime);
+    uint64_t access_ts = filetime_to_u64(fd.ftLastAccessTime);
+    uint64_t ts = std::max(write_ts, access_ts);
+
+    if (ends_with_w(name, L".tmp")) {
+      if (now_ft > write_ts && (now_ft - write_ts) > kStaleTmpAgeTicks) {
+        DeleteFileW(join_path(cache_dir, name).c_str());
+      }
+      continue;
+    }
+    if (!ends_with_w(name, L".img")) continue;
+
+    uint64_t sz = (static_cast<uint64_t>(fd.nFileSizeHigh) << 32) |
+                  static_cast<uint64_t>(fd.nFileSizeLow);
+    total_bytes += sz;
+    entries.push_back(Entry{join_path(cache_dir, name), sz, ts});
+  } while (FindNextFileW(hf, &fd));
+  FindClose(hf);
+
+  if (!alive.load()) return;
+  if (total_bytes <= ImageCache::kMaxDiskCacheBytes &&
+      entries.size() <= ImageCache::kMaxDiskCacheFiles) {
+    return;
+  }
+
+  std::sort(entries.begin(), entries.end(),
+            [](const Entry& a, const Entry& b) { return a.ts < b.ts; });
+
+  size_t remaining = entries.size();
+  for (const auto& e : entries) {
+    if (!alive.load()) break;
+    if (total_bytes <= ImageCache::kMaxDiskCacheBytes &&
+        remaining <= ImageCache::kMaxDiskCacheFiles) {
+      break;
+    }
+    if (DeleteFileW(e.path.c_str())) {
+      total_bytes = (total_bytes >= e.size) ? (total_bytes - e.size) : 0;
+      if (remaining > 0) --remaining;
+    }
+  }
 }
 
 bool http_get_bytes(HINTERNET session, const std::string& url_utf8, const std::atomic<bool>& alive,
@@ -148,9 +424,19 @@ ImageCache::ImageCache() : state_(std::make_shared<SharedState>()) {}
 
 ImageCache::~ImageCache() { shutdown(); }
 
+void ImageCache::set_cache_dir(const std::wstring& dir) {
+  if (!dir.empty()) {
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(dir), ec);
+  }
+  std::lock_guard<std::mutex> lock(state_->mu);
+  state_->cache_dir = dir;
+}
+
 void ImageCache::init(HWND notify_hwnd, ID2D1DeviceContext* dc, uint64_t device_gen) {
   state_->alive.store(true);
   state_->hwnd.store(notify_hwnd);
+  std::wstring cache_dir;
   {
     std::lock_guard<std::mutex> lock(state_->mu);
     if (!state_->http_session) {
@@ -160,8 +446,31 @@ void ImageCache::init(HWND notify_hwnd, ID2D1DeviceContext* dc, uint64_t device_
       if (sess) WinHttpSetTimeouts(sess, 3000, 3000, 3000, 5000);
       state_->http_session = sess;
     }
+    if (state_->cache_dir.empty()) {
+      state_->cache_dir = resolve_default_cache_dir();
+    } else {
+      std::error_code ec;
+      std::filesystem::create_directories(std::filesystem::path(state_->cache_dir), ec);
+    }
+    cache_dir = state_->cache_dir;
   }
   sync_device(dc, device_gen);
+
+  // 启动后轻量异步清理本地磁盘缓存超限文件
+  if (!cache_dir.empty() && !state_->prune_running.exchange(true)) {
+    auto st = state_;
+    std::thread([st, cache_dir]() {
+      struct PruneGuard {
+        std::shared_ptr<SharedState> s;
+        ~PruneGuard() {
+          s->last_prune_ms.store(now_ms());
+          s->disk_writes_since_prune.store(0);
+          s->prune_running.store(false);
+        }
+      } guard{st};
+      prune_disk_cache_dir(cache_dir, st->alive);
+    }).detach();
+  }
 }
 
 void ImageCache::sync_device(ID2D1DeviceContext* dc, uint64_t device_gen) {
@@ -305,36 +614,82 @@ void ImageCache::spawn_worker() {
       const auto& [key, is_local] = task;
       bool hd = key.rfind("hd:", 0) == 0;
       std::string fetch_key = hd ? key.substr(3) : key;
+      UINT max_dim = hd ? kHdCoverMaxDim : kStdCoverMaxDim;
 
       std::vector<uint8_t> raw;
-      bool ok = false;
+      DecodedImage decoded;
+      bool decoded_ok = false;
+      bool from_network = false;
+      std::wstring cache_dir;
+      std::wstring cache_file;
       std::string err;
+
       if (is_local_cover_uri(fetch_key)) {
         MuzikoClient client;
-        ok = client.fetch_local_pic_bytes(fetch_key, raw, err);
+        if (client.fetch_local_pic_bytes(fetch_key, raw, err) && st->alive.load()) {
+          decoded_ok = decode_bytes_wic_threadlocal(raw, max_dim, decoded.width, decoded.height,
+                                                    decoded.bgra);
+        }
       } else if (fetch_key.rfind("http://", 0) == 0 || fetch_key.rfind("https://", 0) == 0) {
         HINTERNET sess = nullptr;
         {
           std::lock_guard<std::mutex> lk(st->mu);
           sess = static_cast<HINTERNET>(st->http_session);
+          cache_dir = st->cache_dir;
         }
-        ok = http_get_bytes(sess, fetch_key, st->alive, raw);
+        if (!cache_dir.empty()) {
+          cache_file = build_disk_cache_filename(fetch_key, hd);
+          std::wstring full_cache_path = join_path(cache_dir, cache_file);
+          if (read_disk_cache_file(full_cache_path, raw) && st->alive.load()) {
+            decoded_ok = decode_bytes_wic_threadlocal(raw, max_dim, decoded.width, decoded.height,
+                                                      decoded.bgra);
+            if (!decoded_ok) {
+              // 清理损坏的磁盘缓存文件，回退网络拉取
+              DeleteFileW(full_cache_path.c_str());
+              raw.clear();
+            }
+          }
+        }
+        if (!decoded_ok && st->alive.load() && http_get_bytes(sess, fetch_key, st->alive, raw)) {
+          decoded_ok = decode_bytes_wic_threadlocal(raw, max_dim, decoded.width, decoded.height,
+                                                    decoded.bgra);
+          from_network = decoded_ok;
+        }
       } else if (is_local) {
         MuzikoClient client;
-        ok = client.fetch_local_pic_bytes(fetch_key, raw, err);
+        if (client.fetch_local_pic_bytes(fetch_key, raw, err) && st->alive.load()) {
+          decoded_ok = decode_bytes_wic_threadlocal(raw, max_dim, decoded.width, decoded.height,
+                                                    decoded.bgra);
+        }
       }
 
-      DecodedImage decoded;
-      if (ok && st->alive.load() &&
-          decode_bytes_wic_threadlocal(raw, hd ? 512 : 160, decoded.width, decoded.height, decoded.bgra)) {
+      if (decoded_ok && st->alive.load()) {
         decoded.key = key;
-        std::lock_guard<std::mutex> lock(st->mu);
-        st->inflight.erase(key);
-        st->failed_at.erase(key);
-        if (st->alive.load()) {
-          st->pending_upload.push_back(std::move(decoded));
-          HWND hwnd = st->hwnd.load();
-          if (hwnd) PostMessageW(hwnd, WM_APP_IMAGE_READY, 0, 0);
+        {
+          std::lock_guard<std::mutex> lock(st->mu);
+          st->inflight.erase(key);
+          st->failed_at.erase(key);
+          if (st->alive.load()) {
+            st->pending_upload.push_back(std::move(decoded));
+            HWND hwnd = st->hwnd.load();
+            if (hwnd) PostMessageW(hwnd, WM_APP_IMAGE_READY, 0, 0);
+          }
+        }
+        // 网络拉取成功后在后台原子写盘，并在满足阈值时轻量清理超限文件
+        if (from_network && st->alive.load() && !cache_dir.empty() && !cache_file.empty()) {
+          if (write_disk_cache_atomic(cache_dir, cache_file, raw)) {
+            uint32_t writes = st->disk_writes_since_prune.fetch_add(1) + 1;
+            int64_t elapsed = now_ms() - st->last_prune_ms.load();
+            if ((writes >= kDiskPruneWriteBatch && elapsed >= kDiskPruneIntervalMs) ||
+                writes >= kDiskPruneWriteBatch * 2) {
+              if (!st->prune_running.exchange(true)) {
+                prune_disk_cache_dir(cache_dir, st->alive);
+                st->last_prune_ms.store(now_ms());
+                st->disk_writes_since_prune.store(0);
+                st->prune_running.store(false);
+              }
+            }
+          }
         }
       } else {
         std::lock_guard<std::mutex> lock(st->mu);
