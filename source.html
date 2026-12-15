@@ -1,0 +1,1056 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="porcelain">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Muziko 动态音源可视化编辑器：支持三级勾选开关、排序、删除、恢复默认，以及 JSON 与 Base16384 天书双编辑框实时双向同步。">
+<title>Muziko · 动态音源与天书编辑器</title>
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/logo.png" type="image/png">
+<link rel="stylesheet" href="style.css?v=20261215b">
+<script src="script.js?v=20261215b" defer></script>
+<style>
+:root {
+  --warn: #f0a830;
+  --warn-soft: rgba(240, 168, 48, 0.16);
+  --err-soft: var(--accent-soft);
+  --ok-soft: rgba(52, 211, 153, 0.15);
+}
+.lx-hero { padding: 54px 0 34px; }
+.lx-hero .hero-head { margin-bottom: 0; }
+.lx-hero h1 { font-size: clamp(34px, 5vw, 56px); margin-bottom: 14px; }
+.lx-hero .hero-lead { max-width: 680px; margin: 0 auto 22px; font-size: 15.5px; }
+.src-hero-links { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+
+.lx-section { padding: 0 0 84px; }
+.lx-workbench { padding: 32px; }
+@media (max-width: 720px) { .lx-workbench { padding: 20px 16px; } }
+.lx-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
+  gap: 28px;
+  align-items: stretch;
+}
+@media (max-width: 980px) { .lx-grid { grid-template-columns: 1fr; } }
+
+.lx-panel {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--velvet-line);
+  border-radius: 18px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+}
+.lx-panel-title {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 660;
+  color: #fff;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.src-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.lx-workbench .btn { border-radius: 10px; padding: 7px 12px; font-size: 12.5px; }
+.lx-workbench .btn:not(.btn-primary) {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--velvet-ink);
+}
+.lx-workbench .btn:not(.btn-primary):hover { background: rgba(255, 255, 255, 0.12); }
+
+.src-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-height: 460px;
+  max-height: 620px;
+  overflow: auto;
+  padding-right: 4px;
+}
+.src-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+.src-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.src-row.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.src-row.lv-0 {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.1);
+  margin-top: 6px;
+}
+.src-row.lv-0:first-child { margin-top: 0; }
+.src-row.lv-1 { margin-left: 16px; }
+.src-row.lv-2 { margin-left: 34px; padding: 7px 11px; }
+
+.src-lbl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  user-select: none;
+}
+.src-lbl input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.src-name {
+  font-size: 13.5px;
+  color: var(--velvet-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.src-row.lv-0 .src-name { font-weight: 680; color: #fff; }
+.src-row.lv-2 .src-name { font-size: 12.5px; color: var(--velvet-muted); }
+.src-row.is-off .src-name { opacity: 0.48; text-decoration: line-through; }
+
+.src-badge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--velvet-muted);
+  flex-shrink: 0;
+}
+.src-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.src-act {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--velvet-ink);
+  font-size: 12px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  transition: background .15s, border-color .15s;
+}
+.src-act:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
+.src-act:disabled { opacity: 0.28; cursor: not-allowed; }
+.src-act.is-del:hover:not(:disabled) {
+  border-color: rgba(255, 90, 105, 0.5);
+  background: rgba(255, 90, 105, 0.16);
+  color: #ff9aa4;
+}
+
+.src-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--velvet-muted);
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+}
+
+.lx-sticky {
+  display: flex;
+  flex-direction: column;
+}
+.lx-sticky .decoder {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+.pill-ok { background: var(--ok-soft); color: #34d399; }
+.pill-warn { background: var(--warn-soft); color: var(--warn); }
+.pill-err { background: var(--err-soft); color: #ff8a95; }
+
+.sync-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  background: rgba(255, 255, 255, 0.025);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 12px;
+  color: var(--velvet-muted);
+}
+.sync-pane-head b { color: var(--velvet-ink); font-weight: 640; }
+.sync-pane-meta { font-family: var(--font-mono); font-size: 11px; opacity: 0.85; }
+.sync-pane-acts { display: flex; align-items: center; gap: 6px; }
+
+.sync-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  outline: none;
+  background: transparent;
+  padding: 13px 16px;
+  font-family: var(--font-mono);
+  resize: vertical;
+  display: block;
+}
+.sync-textarea--tanshu {
+  min-height: 118px;
+  max-height: 220px;
+  color: #f6c478;
+  font-size: 12.5px;
+  line-height: 1.58;
+  word-break: break-all;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.sync-textarea--json {
+  flex: 1;
+  min-height: 360px;
+  color: #a7f3d0;
+  font-size: 12px;
+  line-height: 1.5;
+  tab-size: 2;
+  resize: none;
+}
+@media (max-width: 980px) {
+  .sync-textarea--json { max-height: 520px; resize: vertical; }
+}
+.sync-textarea::placeholder { color: rgba(255, 255, 255, 0.3); }
+
+.lx-import-tip { margin: 12px 2px 0; font-size: 12px; color: var(--velvet-muted); line-height: 1.55; }
+.hint { font-size: 12px; color: var(--velvet-muted); margin: 12px 0 0; line-height: 1.55; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="./">
+      <span class="brand-mark"><img src="assets/icon.svg" alt="" width="20" height="20"></span>
+      <span class="brand-name">Muziko</span>
+      <span class="brand-sub">众乐乐</span>
+    </a>
+
+    <nav class="nav" data-nav aria-label="主导航">
+      <a href="./#native">原生</a>
+      <a href="./#workflow">亮点</a>
+      <a href="./#themes">五境</a>
+      <a href="./#screens">实机</a>
+      <a href="./#tanshu">天书</a>
+      <a href="source.html" aria-current="page">音源编辑</a>
+      <a href="luoxue.html">洛雪转换</a>
+    </nav>
+
+    <div class="topbar-actions">
+      <div class="theme-bar" role="group" aria-label="切换五套主题">
+        <button type="button" class="t-dot t-dot--porcelain" data-site-theme="porcelain" aria-label="瓷白" title="瓷白 Porcelain" aria-pressed="true"></button>
+        <button type="button" class="t-dot t-dot--mint" data-site-theme="mint" aria-label="翠微" title="翠微 Mint" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--paper" data-site-theme="paper" aria-label="素笺" title="素笺 Paper" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--obsidian" data-site-theme="obsidian" aria-label="暗夜" title="暗夜 Obsidian" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--forest" data-site-theme="forest" aria-label="森夜" title="森夜 Forest" aria-pressed="false"></button>
+      </div>
+      <a class="lang-link" href="en/" lang="en">EN</a>
+      <a class="btn btn-primary btn-sm" href="./#start">下载</a>
+      <button type="button" class="nav-toggle" data-nav-toggle aria-label="展开导航" aria-expanded="false">☰</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="hero lx-hero">
+    <div class="hero-aura" aria-hidden="true"></div>
+    <div class="wrap">
+      <div class="hero-head">
+        <div class="hero-motto">
+          <span class="hero-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>SOURCES EDITOR</span>
+        </div>
+        <h1>动态音源 → <em>可视化编辑器</em></h1>
+        <p class="hero-lead">对齐客户端动态音源管理能力：支持模块与子源勾选开关、排序、删除与恢复默认，右侧天书与 JSON 双编辑框实时双向同步。</p>
+        <div class="src-hero-links">
+          <a class="btn btn-ghost btn-sm" href="luoxue.html">洛雪源转天书 ↗</a>
+          <a class="btn btn-ghost btn-sm" href="https://github.com/Yonsm/Muziko/blob/main/docs/SOURCE.md">音源规范 docs/SOURCE.md ↗</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="lx-section">
+    <div class="wrap">
+      <div class="hw-module lx-workbench">
+        <div class="lx-grid">
+          <section class="lx-panel">
+            <h2 class="lx-panel-title">
+              <span>1. 动态音源树（勾选 · 排序 · 删除）</span>
+              <button type="button" class="btn btn-sm" id="btn-reset">恢复默认</button>
+            </h2>
+
+            <div class="src-toolbar">
+              <button type="button" class="btn btn-sm" id="btn-add-online">+ 在线源</button>
+              <button type="button" class="btn btn-sm" id="btn-add-podcast">+ 播客源</button>
+              <button type="button" class="btn btn-sm" id="btn-add-radio">+ 电台源</button>
+              <button type="button" class="btn btn-sm" id="btn-import-file">导入 .json</button>
+              <button type="button" class="btn btn-sm" id="btn-clear">清空 {}</button>
+              <input type="file" id="file-input" accept=".json,.txt,.src" hidden>
+            </div>
+
+            <div class="src-tree" id="src-tree" aria-label="动态音源列表"></div>
+
+            <p class="hint">一级模块顺序决定播放器页签排位（曲库 / 发现 / 播客 / 电台）；二级子源支持 <code>disabled</code> 无损停用与数组排序；有子能力的源会展开三级开关。</p>
+          </section>
+
+          <div class="lx-sticky">
+            <div class="decoder">
+              <div class="decoder-bar">
+                <span class="decoder-led">BASE16384 ⇄ JSON · LIVE SYNC</span>
+                <span class="pill pill-ok" id="sync-status">已同步</span>
+              </div>
+
+              <div class="sync-pane-head">
+                <div><b>天书（Base16384）</b> <span class="sync-pane-meta" id="tanshu-meta">—</span></div>
+                <div class="sync-pane-acts">
+                  <button type="button" class="code-copy-btn" id="btn-copy-tanshu">复制天书</button>
+                </div>
+              </div>
+              <textarea id="tanshu-input" class="sync-textarea sync-textarea--tanshu" spellcheck="false" placeholder="在此粘贴或编辑 Base16384 天书，实时解码到下方 JSON 与左侧音源树…"></textarea>
+
+              <div class="sync-pane-head">
+                <div><b>JSON（muziko.src）</b> <span class="sync-pane-meta" id="json-meta">—</span></div>
+                <div class="sync-pane-acts">
+                  <button type="button" class="code-copy-btn" id="btn-fmt-json">格式化</button>
+                  <button type="button" class="code-copy-btn" id="btn-copy-json">复制 JSON</button>
+                  <button type="button" class="code-copy-btn" id="btn-dl-json">下载 .json</button>
+                </div>
+              </div>
+              <textarea id="json-input" class="sync-textarea sync-textarea--json" spellcheck="false" wrap="off" placeholder='编辑 muziko.src JSON，例如 {"library": true, "online": []}'></textarea>
+            </div>
+            <p class="lx-import-tip">导入方式：在 Muziko Web 或任意原生客户端的「曲库」或「我的」搜索框粘贴上方天书并回车，即刻热加载生效。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <span>© 2026 Muziko · 众乐乐 · MIT</span>
+    <div class="footer-links">
+      <a href="./">首页</a>
+      <a href="source.html">音源编辑</a>
+      <a href="luoxue.html">洛雪转换</a>
+      <a href="https://github.com/Yonsm/Muziko">GitHub ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/docs/ARCHITECT.md">架构 ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/docs/SOURCE.md">音源规范 ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/docs/DESIGN.md">设计 ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/CHANGELOG.md">日志 ↗</a>
+    </div>
+    <span>Crafted by <a href="https://github.com/Yonsm">Yonsm</a></span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (s, c = document) => c.querySelector(s);
+
+  const B16384_BASE = 0x4e00;
+  const B16384_PAD = 0x3d00;
+
+  function encodeBase16384(bytes) {
+    if (!bytes.length) return '';
+    let out = '';
+    for (let i = 0; i < bytes.length; i += 7) {
+      const rem = bytes.length - i;
+      const b = [
+        bytes[i] || 0, bytes[i + 1] || 0, bytes[i + 2] || 0, bytes[i + 3] || 0,
+        bytes[i + 4] || 0, bytes[i + 5] || 0, bytes[i + 6] || 0
+      ];
+      const vals = [
+        (b[0] << 6) | (b[1] >> 2),
+        ((b[1] & 0x03) << 12) | (b[2] << 4) | (b[3] >> 4),
+        ((b[3] & 0x0f) << 10) | (b[4] << 2) | (b[5] >> 6),
+        ((b[5] & 0x3f) << 8) | b[6]
+      ];
+      const n = rem < 7 ? Math.ceil((rem * 8) / 14) : 4;
+      for (let j = 0; j < n; j++) out += String.fromCodePoint(B16384_BASE + vals[j]);
+      if (rem < 7) out += String.fromCodePoint(B16384_PAD + rem);
+    }
+    return out;
+  }
+
+  function decodeBase16384(text) {
+    const chars = Array.from(text.replace(/\s+/g, ''));
+    let rem = 0;
+    if (chars.length) {
+      const last = chars[chars.length - 1].codePointAt(0);
+      if (last >= 0x3d01 && last <= 0x3d06) {
+        rem = last - B16384_PAD;
+        chars.pop();
+      }
+    }
+    if (!chars.length) throw new Error('天书内容为空');
+    const vals = new Uint16Array(chars.length);
+    for (let i = 0; i < chars.length; i++) {
+      const r = chars[i].codePointAt(0) - B16384_BASE;
+      if (r < 0 || r > 0x3fff) throw new Error('包含非 Base16384 字符');
+      vals[i] = r;
+    }
+    const tail = rem ? Math.ceil((rem * 8) / 14) : 0;
+    const full = vals.length - tail;
+    if (full < 0) throw new Error('天书长度不完整');
+    const out = new Uint8Array(Math.floor(full / 4) * 7 + rem);
+    let o = 0;
+    const unpack = (from, count, take) => {
+      for (let k = from; k < from + count; k += 4) {
+        const v0 = vals[k], v1 = vals[k + 1], v2 = vals[k + 2], v3 = vals[k + 3];
+        const blk = [
+          v0 >> 6,
+          ((v0 & 0x3f) << 2) | (v1 >> 12),
+          (v1 >> 4) & 0xff,
+          ((v1 & 0x0f) << 4) | (v2 >> 10),
+          (v2 >> 2) & 0xff,
+          ((v2 & 0x03) << 6) | (v3 >> 8),
+          v3 & 0xff,
+        ];
+        for (let n = 0; n < take; n++) out[o++] = blk[n];
+      }
+    };
+    unpack(0, full, 7);
+    if (rem) unpack(full, tail, rem);
+    return out;
+  }
+
+  async function deflateRaw(bytes) {
+    if (typeof CompressionStream === 'undefined') throw new Error('浏览器不支持 CompressionStream');
+    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  async function inflateRaw(bytes) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('浏览器不支持 DecompressionStream');
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  async function encodeTanshu(obj) {
+    const json = JSON.stringify(obj);
+    const compressed = await deflateRaw(new TextEncoder().encode(json));
+    return encodeBase16384(compressed);
+  }
+
+  async function decodeTanshu(text) {
+    const bytes = decodeBase16384(text);
+    const raw = await inflateRaw(bytes);
+    const json = new TextDecoder().decode(raw);
+    const obj = JSON.parse(json);
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+      throw new Error('顶层必须是 JSON 对象');
+    }
+    return obj;
+  }
+
+  const DEFAULT_CONFIG = () => ({
+    library: true,
+    online: [
+      { en: 'AUDI', name: '音澜', include: 'builtin' },
+      { en: 'JAME', name: '雅集', include: 'builtin' },
+      { en: 'HEAR', name: '聆听', include: 'builtin' },
+      { en: 'CCMX', name: '混音', include: 'builtin' }
+    ],
+    podcast: [
+      { en: 'PICK', name: '精选', include: 'builtin' },
+      { en: 'CAST', name: '全球', include: 'builtin' }
+    ],
+    radio: [
+      { en: 'PICK', name: '精选', include: 'builtin' },
+      { en: 'SOMA', name: '索玛', include: 'builtin' },
+      { en: 'LIVE', name: '全球', include: 'builtin' }
+    ]
+  });
+
+  const MODULE_META = {
+    library: { label: '曲库', en: 'library' },
+    online:  { label: '发现', en: 'online' },
+    podcast: { label: '播客', en: 'podcast' },
+    radio:   { label: '电台', en: 'radio' }
+  };
+
+  let currentCfg = DEFAULT_CONFIG();
+  let syncSeq = 0;
+  let activePathKey = '';
+
+  const treeEl = $('#src-tree');
+  const tanshuEl = $('#tanshu-input');
+  const jsonEl = $('#json-input');
+  const statusEl = $('#sync-status');
+  const tanshuMetaEl = $('#tanshu-meta');
+  const jsonMetaEl = $('#json-meta');
+
+  function setStatus(text, kind = 'ok') {
+    statusEl.textContent = text;
+    statusEl.className = 'pill ' + (kind === 'err' ? 'pill-err' : kind === 'warn' ? 'pill-warn' : 'pill-ok');
+  }
+
+  function flashCopy(btn, text) {
+    if (!text) return;
+    navigator.clipboard?.writeText(text).then(() => {
+      const orig = btn.textContent;
+      btn.textContent = '已复制';
+      setTimeout(() => { btn.textContent = orig; }, 1400);
+    }).catch(() => {});
+  }
+
+  function updateMeta(tanshuText, jsonText) {
+    const tChars = Array.from(tanshuText.trim()).length;
+    const jBytes = new Blob([jsonText]).size;
+    tanshuMetaEl.textContent = tChars ? `${tChars} 汉字` : '0 汉字';
+    jsonMetaEl.textContent = `${(jBytes / 1024).toFixed(2)} KB`;
+  }
+
+  function isPlainObj(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  function pathKey(path) {
+    return Array.isArray(path) ? path.join('\u0000') : '';
+  }
+
+  function findJsonPathOffset(text, path) {
+    if (!path || !path.length) return -1;
+    let i = 0;
+    const len = text.length;
+    const skipWs = () => { while (i < len && /\s/.test(text[i])) i++; };
+    const readStr = () => {
+      const start = i;
+      i++;
+      while (i < len) {
+        if (text[i] === '\\') { i += 2; continue; }
+        if (text[i] === '"') { i++; break; }
+        i++;
+      }
+      return { start, value: JSON.parse(text.slice(start, i)) };
+    };
+    const skipVal = () => {
+      skipWs();
+      if (i >= len) return;
+      const ch = text[i];
+      if (ch === '"') { readStr(); return; }
+      if (ch === '{') {
+        i++;
+        while (i < len) {
+          skipWs();
+          if (text[i] === '}') { i++; return; }
+          if (text[i] === ',') { i++; continue; }
+          readStr();
+          skipWs();
+          if (text[i] === ':') i++;
+          skipVal();
+        }
+        return;
+      }
+      if (ch === '[') {
+        i++;
+        while (i < len) {
+          skipWs();
+          if (text[i] === ']') { i++; return; }
+          if (text[i] === ',') { i++; continue; }
+          skipVal();
+        }
+        return;
+      }
+      while (i < len && !/[\s,}\]]/.test(text[i])) i++;
+    };
+    const seek = (depth) => {
+      skipWs();
+      if (depth === path.length) return i;
+      const step = path[depth];
+      if (typeof step === 'string') {
+        if (text[i] !== '{') return -1;
+        i++;
+        while (i < len) {
+          skipWs();
+          if (text[i] === '}') return -1;
+          if (text[i] === ',') { i++; continue; }
+          if (text[i] !== '"') return -1;
+          const k = readStr();
+          skipWs();
+          if (text[i] === ':') i++;
+          if (k.value === step) {
+            if (depth + 1 === path.length) return k.start;
+            return seek(depth + 1);
+          }
+          skipVal();
+        }
+      } else if (typeof step === 'number') {
+        if (text[i] !== '[') return -1;
+        i++;
+        let idx = 0;
+        while (i < len) {
+          skipWs();
+          if (text[i] === ']') return -1;
+          if (text[i] === ',') { i++; continue; }
+          if (idx === step) return seek(depth + 1);
+          skipVal();
+          idx++;
+        }
+      }
+      return -1;
+    };
+    try {
+      return seek(0);
+    } catch (_) {
+      return -1;
+    }
+  }
+
+  function scrollJsonToPath(path) {
+    const text = jsonEl.value;
+    if (!text || !path || !path.length) return;
+    const offset = findJsonPathOffset(text, path);
+    if (offset < 0) return;
+    const lineIdx = text.slice(0, offset).split('\n').length - 1;
+    const cs = getComputedStyle(jsonEl);
+    const lh = parseFloat(cs.lineHeight) || 18;
+    const pt = parseFloat(cs.paddingTop) || 13;
+    jsonEl.scrollTo({ top: Math.max(0, pt + lineIdx * lh - lh * 1.2), behavior: 'smooth' });
+  }
+
+  function selectRow(row, path) {
+    activePathKey = pathKey(path);
+    treeEl.querySelectorAll('.src-row.is-active').forEach(el => el.classList.remove('is-active'));
+    if (row) row.classList.add('is-active');
+    scrollJsonToPath(path);
+  }
+
+  function getSubCaps(modKey, idx, item) {
+    if (!isPlainObj(item)) return [];
+    const caps = [];
+    if (modKey === 'online') {
+      if (isPlainObj(item.ops?.boards)) caps.push({ key: 'boards', label: '榜单', obj: item.ops.boards, parent: item.ops, field: 'boards', path: ['online', idx, 'ops', 'boards'] });
+      if (isPlainObj(item.login)) caps.push({ key: 'login', label: '登录', obj: item.login, parent: item, field: 'login', path: ['online', idx, 'login'] });
+      if (isPlainObj(item.ops?.playlists)) {
+        const pl = item.ops.playlists;
+        caps.push({ key: 'playlists', label: '歌单', obj: pl, parent: item.ops, field: 'playlists', path: ['online', idx, 'ops', 'playlists'] });
+        if (isPlainObj(pl.user)) caps.push({ key: 'playlists.user', label: '云歌单', obj: pl.user, parent: pl, field: 'user', path: ['online', idx, 'ops', 'playlists', 'user'] });
+        if (isPlainObj(pl.create) || isPlainObj(pl.add)) {
+          const target = isPlainObj(pl.create) ? pl.create : pl.add;
+          caps.push({
+            key: 'playlists.write',
+            label: '推送/创建',
+            obj: target,
+            path: ['online', idx, 'ops', 'playlists', isPlainObj(pl.create) ? 'create' : 'add'],
+            toggle: () => {
+              const next = !target.disabled;
+              if (isPlainObj(pl.create)) { if (next) pl.create.disabled = true; else delete pl.create.disabled; }
+              if (isPlainObj(pl.add)) { if (next) pl.add.disabled = true; else delete pl.add.disabled; }
+            },
+            remove: () => { delete pl.create; delete pl.add; }
+          });
+        }
+      }
+    } else if (modKey === 'podcast' || modKey === 'radio') {
+      if (isPlainObj(item.boards)) caps.push({ key: 'boards', label: '榜单', obj: item.boards, parent: item, field: 'boards', path: [modKey, idx, 'boards'] });
+      if (isPlainObj(item.search)) caps.push({ key: 'search', label: '搜索', obj: item.search, parent: item, field: 'search', path: [modKey, idx, 'search'] });
+    }
+    return caps;
+  }
+
+  function reorderKeys(obj, keysOrder) {
+    const next = {};
+    for (const k of keysOrder) {
+      if (Object.prototype.hasOwnProperty.call(obj, k)) next[k] = obj[k];
+    }
+    for (const k of Object.keys(obj)) {
+      if (!Object.prototype.hasOwnProperty.call(next, k)) next[k] = obj[k];
+    }
+    return next;
+  }
+
+  function mkActBtn(text, title, disabled, cls, onClick) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'src-act' + (cls ? ' ' + cls : '');
+    b.textContent = text;
+    b.title = title;
+    b.disabled = !!disabled;
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onClick();
+    });
+    return b;
+  }
+
+  treeEl.addEventListener('click', (e) => {
+    if (e.target.closest('input, button')) return;
+    const row = e.target.closest('.src-row');
+    if (row?._srcPath) selectRow(row, row._srcPath);
+  });
+
+  function renderTree() {
+    const modKeys = Object.keys(currentCfg).filter(k => k in MODULE_META);
+    if (!modKeys.length) {
+      treeEl.innerHTML = '<div class="src-empty">当前为空配置 <code>{}</code>（仅保留本地曲库）。可点击上方「恢复默认」或新增音源模块。</div>';
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    modKeys.forEach((modKey, modIdx) => {
+      const meta = MODULE_META[modKey];
+      const items = Array.isArray(currentCfg[modKey]) ? currentCfg[modKey] : [];
+      const isLib = modKey === 'library';
+      const modOn = isLib ? currentCfg.library !== false : (items.length ? items.some(x => x && !x.disabled) : true);
+      const path0 = [modKey];
+
+      const row0 = document.createElement('div');
+      row0.className = 'src-row lv-0' + (modOn ? '' : ' is-off') + (pathKey(path0) === activePathKey ? ' is-active' : '');
+      row0._srcPath = path0;
+      const lbl0 = document.createElement('label');
+      lbl0.className = 'src-lbl';
+      const cb0 = document.createElement('input');
+      cb0.type = 'checkbox';
+      cb0.checked = modOn;
+      cb0.addEventListener('change', () => {
+        if (isLib) {
+          currentCfg.library = cb0.checked;
+        } else {
+          const nextDis = !cb0.checked;
+          items.forEach(it => {
+            if (!isPlainObj(it)) return;
+            if (nextDis) it.disabled = true;
+            else delete it.disabled;
+          });
+        }
+        activePathKey = pathKey(path0);
+        commitFromTree(path0);
+      });
+      const name0 = document.createElement('span');
+      name0.className = 'src-name';
+      name0.textContent = meta.label;
+      const badge0 = document.createElement('span');
+      badge0.className = 'src-badge';
+      badge0.textContent = isLib ? 'library' : `${modKey} · ${items.length}`;
+      lbl0.append(cb0, name0, badge0);
+
+      const acts0 = document.createElement('div');
+      acts0.className = 'src-acts';
+      acts0.append(
+        mkActBtn('↑', '上移模块', modIdx === 0, '', () => {
+          const next = [...modKeys];
+          [next[modIdx - 1], next[modIdx]] = [next[modIdx], next[modIdx - 1]];
+          currentCfg = reorderKeys(currentCfg, next);
+          activePathKey = pathKey(path0);
+          commitFromTree(path0);
+        }),
+        mkActBtn('↓', '下移模块', modIdx === modKeys.length - 1, '', () => {
+          const next = [...modKeys];
+          [next[modIdx], next[modIdx + 1]] = [next[modIdx + 1], next[modIdx]];
+          currentCfg = reorderKeys(currentCfg, next);
+          activePathKey = pathKey(path0);
+          commitFromTree(path0);
+        }),
+        mkActBtn('✕', isLib ? '曲库不可删除（可取消勾选隐藏）' : '删除模块', isLib, 'is-del', () => {
+          delete currentCfg[modKey];
+          if (activePathKey === pathKey(path0) || activePathKey.startsWith(pathKey(path0) + '\u0000')) activePathKey = '';
+          commitFromTree();
+        })
+      );
+      row0.append(lbl0, acts0);
+      frag.appendChild(row0);
+
+      if (isLib) return;
+
+      items.forEach((item, idx) => {
+        if (!isPlainObj(item)) return;
+        const on = !item.disabled;
+        const path1 = [modKey, idx];
+        const row1 = document.createElement('div');
+        row1.className = 'src-row lv-1' + (on ? '' : ' is-off') + (pathKey(path1) === activePathKey ? ' is-active' : '');
+        row1._srcPath = path1;
+
+        const lbl1 = document.createElement('label');
+        lbl1.className = 'src-lbl';
+        const cb1 = document.createElement('input');
+        cb1.type = 'checkbox';
+        cb1.checked = on;
+        cb1.addEventListener('change', () => {
+          if (cb1.checked) delete item.disabled;
+          else item.disabled = true;
+          activePathKey = pathKey(path1);
+          commitFromTree(path1);
+        });
+        const name1 = document.createElement('span');
+        name1.className = 'src-name';
+        name1.textContent = item.name || item.en || `#${idx + 1}`;
+        const badge1 = document.createElement('span');
+        badge1.className = 'src-badge';
+        const tags = [item.en || ''];
+        if (item.remote) tags.push('remote');
+        else if (item.include) tags.push('include');
+        if (item.solo) tags.push('solo');
+        if (item.cross) tags.push('cross');
+        badge1.textContent = tags.filter(Boolean).join(' · ');
+        lbl1.append(cb1, name1, badge1);
+
+        const acts1 = document.createElement('div');
+        acts1.className = 'src-acts';
+        acts1.append(
+          mkActBtn('↑', '上移音源', idx === 0, '', () => {
+            [items[idx - 1], items[idx]] = [items[idx], items[idx - 1]];
+            const nextPath = [modKey, idx - 1];
+            activePathKey = pathKey(nextPath);
+            commitFromTree(nextPath);
+          }),
+          mkActBtn('↓', '下移音源', idx === items.length - 1, '', () => {
+            [items[idx], items[idx + 1]] = [items[idx + 1], items[idx]];
+            const nextPath = [modKey, idx + 1];
+            activePathKey = pathKey(nextPath);
+            commitFromTree(nextPath);
+          }),
+          mkActBtn('✕', '删除音源', false, 'is-del', () => {
+            items.splice(idx, 1);
+            if (activePathKey.startsWith(modKey + '\u0000')) activePathKey = '';
+            commitFromTree();
+          })
+        );
+        row1.append(lbl1, acts1);
+        frag.appendChild(row1);
+
+        const caps = getSubCaps(modKey, idx, item);
+        caps.forEach(cap => {
+          const capOn = !cap.obj.disabled;
+          const row2 = document.createElement('div');
+          row2.className = 'src-row lv-2' + (capOn && on ? '' : ' is-off') + (pathKey(cap.path) === activePathKey ? ' is-active' : '');
+          row2._srcPath = cap.path;
+          const lbl2 = document.createElement('label');
+          lbl2.className = 'src-lbl';
+          const cb2 = document.createElement('input');
+          cb2.type = 'checkbox';
+          cb2.checked = capOn;
+          cb2.addEventListener('change', () => {
+            if (cap.toggle) cap.toggle();
+            else if (cb2.checked) delete cap.obj.disabled;
+            else cap.obj.disabled = true;
+            activePathKey = pathKey(cap.path);
+            commitFromTree(cap.path);
+          });
+          const name2 = document.createElement('span');
+          name2.className = 'src-name';
+          name2.textContent = cap.label;
+          const badge2 = document.createElement('span');
+          badge2.className = 'src-badge';
+          badge2.textContent = cap.key;
+          lbl2.append(cb2, name2, badge2);
+
+          const acts2 = document.createElement('div');
+          acts2.className = 'src-acts';
+          acts2.append(
+            mkActBtn('✕', '删除子节点', false, 'is-del', () => {
+              if (cap.remove) cap.remove();
+              else if (cap.parent && cap.field) delete cap.parent[cap.field];
+              if (activePathKey === pathKey(cap.path) || activePathKey.startsWith(pathKey(cap.path) + '\u0000')) activePathKey = '';
+              commitFromTree();
+            })
+          );
+          row2.append(lbl2, acts2);
+          frag.appendChild(row2);
+        });
+      });
+    });
+
+    treeEl.replaceChildren(frag);
+  }
+
+  async function syncFromObject(obj, { updateJson = true, updateTanshu = true, updateTree = true, locatePath = null } = {}) {
+    const seq = ++syncSeq;
+    currentCfg = obj;
+    if (updateTree) renderTree();
+    const pretty = JSON.stringify(obj, null, 2);
+    if (updateJson) jsonEl.value = pretty;
+    if (locatePath) scrollJsonToPath(locatePath);
+    try {
+      const tanshu = await encodeTanshu(obj);
+      if (seq !== syncSeq) return;
+      if (updateTanshu) tanshuEl.value = tanshu;
+      updateMeta(updateTanshu ? tanshu : tanshuEl.value, updateJson ? pretty : jsonEl.value);
+      setStatus('已同步', 'ok');
+    } catch (err) {
+      if (seq !== syncSeq) return;
+      setStatus(err.message || '编码失败', 'err');
+    }
+  }
+
+  function commitFromTree(locatePath = null) {
+    void syncFromObject(currentCfg, { updateJson: true, updateTanshu: true, updateTree: true, locatePath });
+  }
+
+  let jsonTimer = null;
+  jsonEl.addEventListener('input', () => {
+    clearTimeout(jsonTimer);
+    jsonTimer = setTimeout(() => {
+      const raw = jsonEl.value.trim();
+      if (!raw) {
+        setStatus('JSON 为空', 'warn');
+        return;
+      }
+      try {
+        const obj = JSON.parse(raw);
+        if (!isPlainObj(obj)) {
+          setStatus('顶层必须是 JSON 对象 {}', 'err');
+          return;
+        }
+        void syncFromObject(obj, { updateJson: false, updateTanshu: true, updateTree: true });
+      } catch (err) {
+        setStatus('JSON 语法待完善', 'warn');
+      }
+    }, 120);
+  });
+
+  let tanshuTimer = null;
+  tanshuEl.addEventListener('input', () => {
+    clearTimeout(tanshuTimer);
+    tanshuTimer = setTimeout(async () => {
+      const raw = tanshuEl.value.trim();
+      if (!raw) {
+        setStatus('天书为空', 'warn');
+        return;
+      }
+      const seq = ++syncSeq;
+      try {
+        const obj = await decodeTanshu(raw);
+        if (seq !== syncSeq) return;
+        currentCfg = obj;
+        renderTree();
+        const pretty = JSON.stringify(obj, null, 2);
+        jsonEl.value = pretty;
+        updateMeta(raw, pretty);
+        setStatus('已同步', 'ok');
+      } catch (err) {
+        if (seq !== syncSeq) return;
+        setStatus('天书无效：' + (err.message || '解码失败'), 'err');
+      }
+    }, 140);
+  });
+
+  function ensureUniqueEn(arr, base) {
+    const used = new Set(arr.map(x => String(x?.en || '').toUpperCase()));
+    if (!used.has(base)) return base;
+    for (let i = 2; i < 99; i++) {
+      const cand = `${base}${i}`;
+      if (!used.has(cand)) return cand;
+    }
+    return `${base}_${Date.now() % 1000}`;
+  }
+
+  $('#btn-add-online').addEventListener('click', () => {
+    if (!Array.isArray(currentCfg.online)) currentCfg.online = [];
+    const en = ensureUniqueEn(currentCfg.online, 'MYFM');
+    currentCfg.online.push({ en, name: '自建源', remote: 'https://music-adapter.your-host.invalid' });
+    const p = ['online', currentCfg.online.length - 1];
+    activePathKey = pathKey(p);
+    commitFromTree(p);
+  });
+
+  $('#btn-add-podcast').addEventListener('click', () => {
+    if (!Array.isArray(currentCfg.podcast)) currentCfg.podcast = [];
+    const en = ensureUniqueEn(currentCfg.podcast, 'RSS');
+    currentCfg.podcast.push({
+      en,
+      name: '我的播客',
+      groups: [{ name: '订阅列表', items: [{ name: '示例播客', url: 'https://your-host.invalid/feed.xml' }] }]
+    });
+    const p = ['podcast', currentCfg.podcast.length - 1];
+    activePathKey = pathKey(p);
+    commitFromTree(p);
+  });
+
+  $('#btn-add-radio').addEventListener('click', () => {
+    if (!Array.isArray(currentCfg.radio)) currentCfg.radio = [];
+    const en = ensureUniqueEn(currentCfg.radio, 'RAD');
+    currentCfg.radio.push({
+      en,
+      name: '自建电台',
+      groups: [{ name: '常用频道', items: [{ name: '示例电台', url: 'https://your-host.invalid/stream.mp3' }] }]
+    });
+    const p = ['radio', currentCfg.radio.length - 1];
+    activePathKey = pathKey(p);
+    commitFromTree(p);
+  });
+
+  $('#btn-reset').addEventListener('click', () => {
+    activePathKey = '';
+    void syncFromObject(DEFAULT_CONFIG(), { updateJson: true, updateTanshu: true, updateTree: true });
+  });
+
+  $('#btn-clear').addEventListener('click', () => {
+    activePathKey = '';
+    void syncFromObject({}, { updateJson: true, updateTanshu: true, updateTree: true });
+  });
+
+  $('#btn-import-file').addEventListener('click', () => $('#file-input').click());
+  $('#file-input').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const text = (await f.text()).trim();
+    e.target.value = '';
+    if (!text) return;
+    if (text.startsWith('{')) {
+      jsonEl.value = text;
+      jsonEl.dispatchEvent(new Event('input'));
+    } else {
+      tanshuEl.value = text;
+      tanshuEl.dispatchEvent(new Event('input'));
+    }
+  });
+
+  $('#btn-fmt-json').addEventListener('click', () => {
+    try {
+      const obj = JSON.parse(jsonEl.value);
+      if (isPlainObj(obj)) void syncFromObject(obj, { updateJson: true, updateTanshu: true, updateTree: true });
+    } catch (_) {
+      setStatus('JSON 格式有误，无法格式化', 'err');
+    }
+  });
+
+  $('#btn-copy-tanshu').addEventListener('click', (e) => flashCopy(e.currentTarget, tanshuEl.value.trim()));
+  $('#btn-copy-json').addEventListener('click', (e) => flashCopy(e.currentTarget, jsonEl.value));
+  $('#btn-dl-json').addEventListener('click', () => {
+    const blob = new Blob([jsonEl.value || '{}'], { type: 'application/json;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'sources.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
+  void syncFromObject(DEFAULT_CONFIG(), { updateJson: true, updateTanshu: true, updateTree: true });
+})();
+</script>
+</body>
+</html>
