@@ -620,12 +620,12 @@ func renderTransferHTML(token, initKind string, kinds []string, items map[string
 		`.btn{display:block;flex:1;text-align:center;text-decoration:none;padding:11px 12px;border-radius:11px;border:0;background:var(--ac);color:#fff;font:600 14px inherit;cursor:pointer}`+
 		`.btn.sec{background:transparent;color:var(--fg);border:1px solid var(--bd)}.mb{margin-bottom:8px}.muted{margin:0;font-size:13px;color:var(--muted)}`+
 		`details>summary{list-style:none}details>summary::-webkit-details-marker{display:none}`+
-		`textarea#in{width:100%%;min-height:104px;margin:10px 0 8px;padding:10px 12px;border-radius:11px;border:1px solid var(--bd);background:transparent;color:var(--fg);font:13px/1.45 ui-monospace,monospace;resize:vertical;white-space:pre;overflow-x:auto}`+
+		`textarea#in{width:100%%;min-height:104px;margin:10px 0 8px;padding:10px 12px;border-radius:11px;border:1px solid var(--bd);background:transparent;color:var(--fg);font:13px/1.45 ui-monospace,monospace;resize:vertical}`+
 		`#msg{min-height:18px;font-size:13px;margin:10px 0 0;color:var(--muted)}#msg.ok{color:#30d158}#msg.err{color:var(--ac)}</style>`+
 		`<div class="wrap"><h1 class="hd">%s · %s</h1><p class="sub">%s</p>%s`+
 		`<div class="card"><div class="st">%s</div><div id="exp"><a id="app" class="btn mb">%s</a><div class="row"><button class="btn sec" type="button" onclick="copyTS()">%s</button><a id="dl" class="btn sec"></a></div></div><p id="emp" class="muted" hidden>%s</p><textarea id="ts" style="position:fixed;left:-9999px;top:0" readonly></textarea></div>`+
 		`<div class="card"><div class="st">%s</div><label class="btn sec mb">%s<input id="fi" type="file" accept=".json,.vip,.src,.txt" hidden onchange="pickFile(this)"></label>`+
-		`<details><summary class="btn sec">%s</summary><textarea id="in" wrap="off" placeholder="%s"></textarea><button class="btn" style="width:100%%" type="button" onclick="sendText()">%s</button></details><p id="msg"></p></div></div>`+
+		`<details><summary class="btn sec">%s</summary><textarea id="in" placeholder="%s"></textarea><button class="btn" style="width:100%%" type="button" onclick="sendText()">%s</button></details><p id="msg"></p></div></div>`+
 		`<script>const U='/t/%s',D=%s,M=document.getElementById('msg');let K=%q;`+
 		`function say(t,c){M.textContent=t;M.className=c||''}`+
 		`function pick(k){if(!D[k])return;K=k;say('');document.querySelectorAll('.seg button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));const x=D[k],u=U+'?kind='+k+'&dl=1';document.getElementById('exp').hidden=!!x.e;document.getElementById('emp').hidden=!x.e;document.getElementById('ts').value=x.t||'';const dl=document.getElementById('dl');dl.href=u;dl.download=x.f;dl.textContent=%q+x.f;document.getElementById('app').href='muziko://transfer?url='+encodeURIComponent(location.origin+u)+'&kind='+k}`+
