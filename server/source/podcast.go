@@ -31,7 +31,6 @@ const (
 type PodcastSpec struct {
 	ID        string
 	Name      string
-	NameEn    string
 	Order     int
 	HasRegion bool
 	Regions   []string
@@ -44,12 +43,13 @@ var ErrRestrictedURL = netx.ErrRestrictedURL
 
 // Feed 描述一个公开播客 RSS 订阅源。
 type Feed struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Category string `json:"category"`
-	URL      string `json:"url"`
-	Pic      string `json:"pic,omitempty"`
-	Source   string `json:"source,omitempty"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Category   string `json:"category"`
+	CategoryEn string `json:"-"`
+	URL        string `json:"url"`
+	Pic        string `json:"pic,omitempty"`
+	Source     string `json:"source,omitempty"`
 }
 
 // Episode 表示播客中的单期音频节目。
@@ -118,11 +118,29 @@ func (s *PodcastService) HasRemote() bool {
 	return false
 }
 
-// Feeds 返回当前可用的播客频道列表。
-func (s *PodcastService) Feeds() []Feed {
+// Feeds 按语言返回当前可用的播客频道列表。
+func (s *PodcastService) Feeds(lang string) []Feed {
+	s.mu.RLock()
+	out := slices.Clone(s.feeds)
+	s.mu.RUnlock()
+	if isEnLang(lang) {
+		for i := range out {
+			if out[i].CategoryEn != "" {
+				out[i].Category = out[i].CategoryEn
+			}
+		}
+	}
+	return out
+}
+
+// Count 返回当前加载的播客频道数量（不拷贝切片）。
+func (s *PodcastService) Count() int {
+	if s == nil {
+		return 0
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return slices.Clone(s.feeds)
+	return len(s.feeds)
 }
 
 // SetFeeds 原子替换当前精选播客列表并清空动态缓存。
@@ -239,7 +257,7 @@ func (s *PodcastService) BoardsByCountry(ctx context.Context, country, genre str
 			return src.Boards(s, ctx, country, genre, limit)
 		}
 	}
-	return nil, DefaultFeedBoards(), errors.New("未启用播客榜单源")
+	return nil, nil, errors.New("未启用播客榜单源")
 }
 
 // DiscoverByCountry 通过已注册的播客发现源按地区与关键词发现播客。

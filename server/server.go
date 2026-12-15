@@ -162,14 +162,14 @@ func (s *Server) radioSummary() string {
 	if s.svc == nil || s.svc.Radios == nil {
 		return "已关闭"
 	}
-	return fmt.Sprintf("内置（%d 个）", len(s.svc.Radios.Stations()))
+	return fmt.Sprintf("内置（%d 个）", s.svc.Radios.Count())
 }
 
 func (s *Server) podcastSummary() string {
 	if s.svc == nil || s.svc.Podcasts == nil {
 		return "已关闭"
 	}
-	return fmt.Sprintf("内置（%d 个）", len(s.svc.Podcasts.Feeds()))
+	return fmt.Sprintf("内置（%d 个）", s.svc.Podcasts.Count())
 }
 
 // Stop 优雅关闭 HTTP 服务（先停接新请求并排空在途写操作，再落盘关闭 UserStore 与曲库扫描）。

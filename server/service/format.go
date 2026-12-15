@@ -36,31 +36,6 @@ func NormalizeLang(raw string) string {
 	return "en"
 }
 
-var radioCategoryEn = map[string]string{
-	"电台": "Radio", "音乐": "Music", "国际": "Global", "交通": "Traffic", "新闻": "News",
-	"文艺": "Arts", "综合": "General", "爵士": "Jazz", "古典": "Classical",
-	"轻音": "Ambient", "摇滚": "Rock", "电子": "Electronic", "怀旧": "Oldies",
-	"谈话": "Talk", "英语": "English", "自定义": "Custom",
-}
-
-// LocalizeRadioCategory 按语言返回电台分类展示名（空值兜底为「电台」/ "Radio"）。
-func LocalizeRadioCategory(cat, lang string) string {
-	cat = cmp.Or(cat, "电台")
-	if NormalizeLang(lang) == "zh" {
-		return cat
-	}
-	return cmp.Or(radioCategoryEn[cat], cat)
-}
-
-// LocalizeRadioStations 按语言转换电台列表的 Category 字段。
-func LocalizeRadioStations(stations []source.Station, lang string) []source.Station {
-	out := slices.Clone(stations)
-	for i := range out {
-		out[i].Category = LocalizeRadioCategory(out[i].Category, lang)
-	}
-	return out
-}
-
 // PastedURL 描述用户输入中解析出的粘贴地址（「名称 URL」或纯 URL）。
 type PastedURL struct {
 	Name   string

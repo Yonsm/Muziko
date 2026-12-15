@@ -28,7 +28,6 @@ const (
 type RadioSpec struct {
 	ID        string
 	Name      string
-	NameEn    string
 	Order     int
 	HasRegion bool
 	Regions   []string
@@ -38,11 +37,12 @@ type RadioSpec struct {
 
 // Station 表示单个网络电台条目。
 type Station struct {
-	Key      string `json:"key,omitempty"`
-	Name     string `json:"name"`
-	URL      string `json:"url"`
-	Category string `json:"category,omitempty"`
-	Pic      string `json:"pic,omitempty"`
+	Key        string `json:"key,omitempty"`
+	Name       string `json:"name"`
+	URL        string `json:"url"`
+	Category   string `json:"category,omitempty"`
+	CategoryEn string `json:"-"`
+	Pic        string `json:"pic,omitempty"`
 	Codec    string `json:"codec,omitempty"`
 	Bitrate  int    `json:"bitrate,omitempty"`
 	Country  string `json:"country,omitempty"`
@@ -66,9 +66,9 @@ type Country struct {
 // ErrInvalidBoard 表示请求的电台榜单分类不受支持。
 var ErrInvalidBoard = errors.New("不支持的电台榜单分类")
 
-// Boards 返回默认兜底分类。
+// DefaultFeedBoards 返回默认兜底分类。
 func DefaultFeedBoards() []FeedBoard {
-	return []FeedBoard{{ID: "", Name: "全部"}}
+	return []FeedBoard{{ID: "", Name: ""}}
 }
 
 // RadioService 管理电台清单、榜单发现与音频流代理。
@@ -135,11 +135,29 @@ func (s *RadioService) sourceByID(id string) (RadioSpec, bool) {
 	return RadioSpec{}, false
 }
 
-// Stations 返回当前加载的电台列表副本。
-func (s *RadioService) Stations() []Station {
+// Stations 按语言返回当前加载的电台列表副本。
+func (s *RadioService) Stations(lang string) []Station {
+	s.mu.RLock()
+	out := slices.Clone(s.stations)
+	s.mu.RUnlock()
+	if isEnLang(lang) {
+		for i := range out {
+			if out[i].CategoryEn != "" {
+				out[i].Category = out[i].CategoryEn
+			}
+		}
+	}
+	return out
+}
+
+// Count 返回当前加载的电台数量（不拷贝切片）。
+func (s *RadioService) Count() int {
+	if s == nil {
+		return 0
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return slices.Clone(s.stations)
+	return len(s.stations)
 }
 
 // SetStations 原子替换当前精选电台列表并清空动态缓存。
@@ -195,7 +213,7 @@ func (s *RadioService) BoardsByCountry(ctx context.Context, country, tag string,
 			return src.Boards(s, ctx, cc, tag, limit)
 		}
 	}
-	return nil, DefaultFeedBoards(), nil, ErrInvalidBoard
+	return nil, nil, nil, ErrInvalidBoard
 }
 
 // DiscoverByCountry 委派给已注册的电台发现子源按地区与关键词搜索。

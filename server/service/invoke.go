@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -218,7 +219,7 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 			First  bool
 			Limit  int
 		}](raw)
-		boards, firstBoard, tracks, hasMore, firstErr := s.BoardsWithFirst(ctx, a.Source, a.First, a.Limit)
+		boards, firstBoard, tracks, hasMore, firstErr := s.BoardsWithFirst(ctx, a.Source, a.First, a.Limit, a.Lang)
 		resp := map[string]any{"boards": boards}
 		if firstBoard != nil {
 			resp["board"] = *firstBoard
@@ -240,8 +241,8 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 		if err != nil {
 			return nil, err
 		}
-		for _, b := range s.Boards() {
-			if b.ID == a.ID && b.Kind == "playlists" {
+		if s.Providers != nil && a.ID != "" {
+			if b, ok := s.Providers.FindBoard(a.ID, a.Lang); ok && b.Kind == "playlists" {
 				list, hasMore, err := s.Playlists(ctx, b.Source, a.Q, false, a.Limit, a.Offset)
 				if err != nil {
 					return nil, err
@@ -249,7 +250,7 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 				return json.Marshal(map[string]any{"board": b, "tracks": playlistsAsTracks(list, a.Lang), "hasMore": hasMore})
 			}
 		}
-		info, tracks, err := s.BoardTracks(ctx, a.ID, a.Limit, a.Offset)
+		info, tracks, err := s.BoardTracks(ctx, a.ID, a.Limit, a.Offset, a.Lang)
 		if err != nil {
 			return nil, err
 		}
@@ -619,13 +620,21 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 		a, _ := decodeInvokeArgs[struct {
 			Lang string `json:"lang"`
 		}](raw)
-		return json.Marshal(map[string]any{"list": LocalizeRadioStations(s.Stations(), a.Lang)})
+		list := s.Stations(a.Lang)
+		if list == nil {
+			list = []source.Station{}
+		}
+		return json.Marshal(map[string]any{"list": list})
 
 	case "podcasts":
-		if s.Podcasts == nil {
-			return json.Marshal(map[string]any{"list": []any{}})
+		a, _ := decodeInvokeArgs[struct {
+			Lang string `json:"lang"`
+		}](raw)
+		list := s.Feeds(a.Lang)
+		if list == nil {
+			list = []source.Feed{}
 		}
-		return json.Marshal(map[string]any{"list": s.Feeds()})
+		return json.Marshal(map[string]any{"list": list})
 
 	case "radios_boards":
 		a, err := decodeInvokeArgs[struct {
@@ -639,12 +648,12 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 		if err != nil {
 			return nil, err
 		}
-		return json.Marshal(map[string]any{"list": LocalizeRadioStations(stations, a.Lang), "boards": boards, "countries": countries, "country": a.Country})
+		return json.Marshal(map[string]any{"list": stations, "boards": localizeFeedBoards(boards, a.Lang), "countries": countries, "country": a.Country})
 
 	case "podcasts_boards":
 		a, err := decodeInvokeArgs[struct {
-			Genre, Country string
-			Limit          int
+			Genre, Country, Lang string
+			Limit                int
 		}](raw)
 		if err != nil {
 			return nil, err
@@ -653,7 +662,7 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 		if err != nil {
 			return nil, err
 		}
-		return json.Marshal(map[string]any{"list": feeds, "boards": boards, "country": a.Country})
+		return json.Marshal(map[string]any{"list": feeds, "boards": localizeFeedBoards(boards, a.Lang), "country": a.Country})
 
 	case "podcast":
 		a, err := decodeInvokeArgs[struct{ ID, URL, Name string }](raw)
@@ -686,8 +695,8 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 
 	case "radio_resolve":
 		a, err := decodeInvokeArgs[struct {
-			Input, Country, Lang string
-			Limit                int
+			Input, Country string
+			Limit          int
 		}](raw)
 		if err != nil {
 			return nil, err
@@ -696,7 +705,6 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 		if err != nil {
 			return nil, err
 		}
-		res.List = LocalizeRadioStations(res.List, a.Lang)
 		return json.Marshal(res)
 
 	case "store_get":
@@ -884,4 +892,15 @@ func playlistsAsTracks(list []source.PlaylistSummary, lang string) []source.Trac
 		items[i] = p.AsTrack(lang)
 	}
 	return items
+}
+
+func localizeFeedBoards(boards []source.FeedBoard, lang string) []source.FeedBoard {
+	out := slices.Clone(boards)
+	all := trLang(lang, "全部", "All")
+	for i := range out {
+		if out[i].ID == "" && out[i].Name == "" {
+			out[i].Name = all
+		}
+	}
+	return out
 }

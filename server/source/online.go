@@ -78,7 +78,7 @@ func (p PlaylistSummary) AsTrack(lang string) Track {
 	sub := p.Creator
 	if p.Count > 0 {
 		cnt := fmt.Sprintf("%d 首", p.Count)
-		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "en") {
+		if isEnLang(lang) {
 			cnt = fmt.Sprintf("%d tracks", p.Count)
 		}
 		if sub != "" {
@@ -740,41 +740,45 @@ func (r *OnlineRegistry) FillCachedPics(tracks []Track) {
 	}
 }
 
-// Boards 返回所有已注册榜单提供者的官方榜单列表。
-func (r *OnlineRegistry) Boards() []BoardInfo {
+// Boards 按语言返回所有已注册榜单提供者的官方榜单列表。
+func (r *OnlineRegistry) Boards(lang string) []BoardInfo {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	var out []BoardInfo
 	for _, name := range r.order {
-		out = append(out, r.providers[name].Boards()...)
+		out = append(out, r.providers[name].Boards(lang)...)
 	}
 	return out
 }
 
-// BoardTracks 按榜单 ID 拉取曲目列表。
-func (r *OnlineRegistry) BoardTracks(ctx context.Context, boardID string, limit int, offset int) (BoardInfo, []Track, error) {
+// FindBoard 按榜单 ID 与语言单点查找榜单元数据。
+func (r *OnlineRegistry) FindBoard(boardID, lang string) (BoardInfo, bool) {
 	r.mu.RLock()
-	var targetBP *OnlineProvider
-	var targetInfo BoardInfo
+	defer r.mu.RUnlock()
+	_, info, ok := r.findBoardLocked(boardID, lang, true)
+	return info, ok
+}
+
+func (r *OnlineRegistry) findBoardLocked(boardID, lang string, allowPlaylists bool) (*OnlineProvider, BoardInfo, bool) {
 	for _, name := range r.order {
 		bp := r.providers[name]
-		for _, b := range bp.Boards() {
-			if b.Kind == "playlists" {
+		if info, ok := bp.FindBoard(boardID, lang); ok {
+			if !allowPlaylists && info.Kind == "playlists" {
 				continue
 			}
-			if boardID == "" || b.ID == boardID {
-				targetBP = bp
-				targetInfo = b
-				break
-			}
-		}
-		if targetBP != nil {
-			break
+			return bp, info, true
 		}
 	}
+	return nil, BoardInfo{}, false
+}
+
+// BoardTracks 按榜单 ID 拉取曲目列表，并按请求语言填充榜单名称。
+func (r *OnlineRegistry) BoardTracks(ctx context.Context, boardID string, limit int, offset int, lang string) (BoardInfo, []Track, error) {
+	r.mu.RLock()
+	targetBP, targetInfo, ok := r.findBoardLocked(boardID, lang, false)
 	r.mu.RUnlock()
 
-	if targetBP == nil {
+	if !ok {
 		return BoardInfo{}, nil, ErrNotFound
 	}
 	sem, semErr := r.acquire(ctx)

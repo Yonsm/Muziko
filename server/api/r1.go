@@ -215,7 +215,7 @@ func (s *Handler) handleOnlineJSON(w http.ResponseWriter, r *http.Request) {
 		Tracks:    []indexTrackItem{},
 		Radios:    []indexRadioItem{},
 	}
-	boards := s.svc.Boards()
+	boards := s.svc.Boards("")
 	if s.svc.Providers == nil || len(boards) == 0 {
 		resp.Off = true
 		writeJSON(w, http.StatusOK, resp)
@@ -267,7 +267,7 @@ func (s *Handler) handleOnlineJSON(w http.ResponseWriter, r *http.Request) {
 			wg.Add(1)
 			go func(idx int, id string) {
 				defer wg.Done()
-				if _, list, err := s.svc.BoardTracks(ctx, id, 100, 0); err == nil {
+				if _, list, err := s.svc.BoardTracks(ctx, id, 100, 0, ""); err == nil {
 					lists[idx] = list
 				}
 			}(i, bid)
@@ -279,7 +279,7 @@ func (s *Handler) handleOnlineJSON(w http.ResponseWriter, r *http.Request) {
 	}
 	if n <= 50 {
 		firstCtx, firstCancel := context.WithTimeout(ctx, 2500*time.Millisecond)
-		if _, list, err := s.svc.BoardTracks(firstCtx, boards[start].ID, 100, 0); err == nil {
+		if _, list, err := s.svc.BoardTracks(firstCtx, boards[start].ID, 100, 0, ""); err == nil {
 			appendTracks(list)
 		}
 		firstCancel()
@@ -325,7 +325,7 @@ func (s *Handler) handleIndexJSON(w http.ResponseWriter, r *http.Request) {
 
 	radios := []indexRadioItem{}
 	if s.svc.Radios != nil {
-		stations := s.svc.Radios.Stations()
+		stations := s.svc.Radios.Stations("")
 		radios = make([]indexRadioItem, 0, len(stations))
 		for _, st := range stations {
 			encoded := netx.EncodeStreamURL(st.URL)

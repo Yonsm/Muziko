@@ -151,9 +151,9 @@
           "list": "$",
           "static": [
             "pop:流行热歌",
-            "lofi:轻音律动",
+            "lofi:轻音律动:Lo-Fi",
             "chillout:驰放轻音",
-            "edm:电子节拍",
+            "edm:电子节拍:EDM",
             "ambient:氛围纯音",
             "jazz:爵士蓝调",
             "classical:古典器乐",
@@ -206,7 +206,7 @@
           "page": true,
           "list": "$",
           "static": [
-            "editorial_pick:编辑精选",
+            "editorial_pick:编辑精选:Editor's Picks",
             "remix:热门混音",
             "instrumental:纯音器乐",
             "ambient:氛围电子",
@@ -233,6 +233,7 @@
       "groups": [
         {
           "name": "故事纪实",
+          "en": "Stories",
           "items": [
             { "id": "storyfm", "name": "故事电台", "url": "https://storyfm.cn/feed/episodes" },
             { "id": "storyfmfm", "name": "故事FM", "url": "https://feeds.storyfm.cn/storyfm.xml" },
@@ -244,6 +245,7 @@
         },
         {
           "name": "人文文化",
+          "en": "Culture",
           "items": [
             { "id": "leftright", "name": "忽左忽右", "url": "http://www.ximalaya.com/album/12817863.xml" },
             { "id": "bookish", "name": "文化有限", "url": "https://s1.proxy.wavpub.com/weknownothing.xml" },
@@ -252,6 +254,7 @@
         },
         {
           "name": "科技商业",
+          "en": "Tech & Business",
           "items": [
             { "id": "sspai", "name": "少数派播客", "url": "https://sspai.typlog.io/feed/audio.xml" },
             { "id": "coffee", "name": "声动早咖啡", "url": "https://www.ximalaya.com/album/51076156.xml" },
@@ -262,6 +265,7 @@
         },
         {
           "name": "生活成长",
+          "en": "Lifestyle",
           "items": [
             { "id": "ritan", "name": "日谈公园", "url": "http://www.ximalaya.com/album/5574153.xml" },
             { "id": "yuzhou", "name": "宇宙乘客", "url": "http://www.ximalaya.com/album/33643029.xml" },
@@ -270,6 +274,7 @@
         },
         {
           "name": "喜剧漫谈",
+          "en": "Comedy",
           "items": [
             { "id": "atobo", "name": "凹凸电波", "url": "http://www.ximalaya.com/album/19206382.xml" },
             { "id": "danei", "name": "大内密谈", "url": "http://rss.lizhi.fm/rss/14275.xml" }
@@ -277,6 +282,7 @@
         },
         {
           "name": "儿童亲子",
+          "en": "Kids & Family",
           "items": [
             { "id": "childhood", "name": "你好童年", "url": "https://api.vistopia.com.cn/rss/program/94.xml" },
             { "id": "hongen", "name": "洪恩故事", "url": "https://story.ihumand.com/rssfeed/rssfeed.xml" }
@@ -284,12 +290,14 @@
         },
         {
           "name": "助眠伴读",
+          "en": "Sleep & Calm",
           "items": [
             { "id": "piano", "name": "钢琴轻音", "url": "https://www.ximalaya.com/album/2422900.xml" }
           ]
         },
         {
           "name": "英语学习",
+          "en": "English",
           "items": [
             { "id": "upfirst", "name": "Up First", "url": "https://feeds.npr.org/510318/podcast.xml" },
             { "id": "thedaily", "name": "The Daily", "url": "https://feeds.simplecast.com/54nAGcIl" },
@@ -357,117 +365,8 @@
       "name": "精选",
       "groups": [
         {
-          "name": "新闻",
-          "items": [
-            { "name": "北京新闻广播", "url": "http://lhttp.qtfm.cn/live/339/64k.mp3", "tags": "北京" },
-            { "name": "上海新闻广播", "url": "http://lhttp.qtfm.cn/live/270/64k.mp3", "tags": "上海" },
-            { "name": "重庆之声", "url": "http://lhttp.qtfm.cn/live/1498/64k.mp3", "tags": "重庆" },
-            { "name": "河北新闻广播", "url": "http://lhttp.qtfm.cn/live/1644/64k.mp3", "tags": "河北" },
-            { "name": "内蒙古新闻综合广播", "url": "http://lhttp.qtfm.cn/live/1883/64k.mp3", "tags": "内蒙古" },
-            { "name": "辽宁之声", "url": "http://lhttp.qtfm.cn/live/1103/64k.mp3", "tags": "辽宁" },
-            { "name": "吉林新闻综合广播", "url": "http://lhttp.qtfm.cn/live/4953/64k.mp3", "tags": "吉林" },
-            { "name": "龙广新闻台", "url": "http://lhttp.qtfm.cn/live/4974/64k.mp3", "tags": "黑龙江" },
-            { "name": "江苏新闻广播", "url": "http://lhttp.qtfm.cn/live/4944/64k.mp3", "tags": "江苏" },
-            { "name": "浙江之声", "url": "http://lhttp.qtfm.cn/live/4518/64k.mp3", "tags": "浙江" },
-            { "name": "福建新闻广播", "url": "http://lhttp.qtfm.cn/live/1731/64k.mp3", "tags": "福建" },
-            { "name": "江西新闻广播", "url": "http://lhttp.qtfm.cn/live/1809/64k.mp3", "tags": "江西" },
-            { "name": "郑州新闻广播", "url": "http://lhttp.qtfm.cn/live/1220/64k.mp3", "tags": "河南" },
-            { "name": "湖北之声", "url": "http://lhttp.qtfm.cn/live/1303/64k.mp3", "tags": "湖北" },
-            { "name": "长沙新闻广播", "url": "http://lhttp.qtfm.cn/live/4877/64k.mp3", "tags": "湖南" },
-            { "name": "广东新闻广播", "url": "http://lhttp.qtfm.cn/live/1254/64k.mp3", "tags": "广东" },
-            { "name": "深圳先锋898", "url": "http://lhttp.qtfm.cn/live/1270/64k.mp3", "tags": "广东" },
-            { "name": "广西新闻广播", "url": "http://lhttp.qtfm.cn/live/1753/64k.mp3", "tags": "广西" },
-            { "name": "海南新闻广播", "url": "http://lhttp.qtfm.cn/live/1861/64k.mp3", "tags": "海南" },
-            { "name": "四川新闻广播", "url": "http://lhttp.qtfm.cn/live/4906/64k.mp3", "tags": "四川" },
-            { "name": "云南新闻广播", "url": "http://lhttp.qtfm.cn/live/1926/64k.mp3", "tags": "云南" },
-            { "name": "陕西新闻广播", "url": "http://lhttp.qtfm.cn/live/1600/64k.mp3", "tags": "陕西" },
-            { "name": "新疆新闻广播", "url": "http://lhttp.qtfm.cn/live/1902/64k.mp3", "tags": "新疆" },
-            { "name": "上海第一财经广播", "url": "https://lhttp.qtfm.cn/live/276/64k.mp3", "tags": "财经 / 新闻" },
-            { "name": "广东珠江经济台", "url": "https://lhttp.qtfm.cn/live/1259/64k.mp3", "tags": "粤语 / 财经" },
-            { "name": "Replay News 中文快讯", "url": "https://replaynewszh.ice.infomaniak.ch/replaynewszh-128.mp3", "src": "intl", "br": 128, "tags": "中文 / 滚动新闻" },
-            { "name": "台湾 · 中广新闻网", "url": "https://n03.rcs.revma.com/78fm9wyy2tzuv", "country": "TW", "src": "intl", "codec": "AAC", "br": 128, "tags": "华语 / 新闻" },
-            { "name": "中国之声", "url": "https://lhttp.qtfm.cn/live/15318317/64k.mp3", "tags": "央广" },
-            { "name": "环球资讯广播", "url": "https://lhttp.qtfm.cn/live/20500172/64k.mp3", "tags": "央广" },
-            { "name": "广东股市广播", "url": "https://lhttp.qtfm.cn/live/4847/64k.mp3", "tags": "广东" },
-            { "name": "苏州新闻广播", "url": "http://lhttp.qingting.fm/live/2808/64k.mp3", "tags": "江苏" },
-            { "name": "武汉新闻广播", "url": "http://lhttp.qingting.fm/live/20198/64k.mp3", "tags": "湖北" },
-            { "name": "青岛新闻广播", "url": "http://lhttp.qingting.fm/live/1673/64k.mp3", "tags": "山东" },
-            { "name": "福州新闻广播", "url": "http://lhttp.qingting.fm/live/5025/64k.mp3", "tags": "福建" },
-            { "name": "九八新闻台", "url": "https://n17a-eu.rcs.revma.com/pntx1639ntzuv", "country": "TW", "src": "intl", "codec": "AAC", "br": 128, "tags": "台湾" },
-            { "name": "新加坡 · CAPITAL 958 城市频道", "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/CAPITAL958FM_PREM.aac", "country": "SG", "src": "intl", "tags": "华语 / 资讯金曲" },
-            { "name": "Deutschlandfunk · 德国公共广播", "url": "https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3", "country": "DE", "src": "public", "br": 128, "tags": "news / german" },
-            { "name": "NPO Radio 1", "url": "https://icecast.omroep.nl/radio1-bb-mp3", "country": "NL", "src": "public", "br": 192, "tags": "talk" },
-            { "name": "DR P1", "url": "https://live-icy.dr.dk/A/A03H.mp3", "country": "DK", "src": "public", "br": 128, "tags": "talk" },
-            { "name": "Sveriges Radio P1", "url": "https://sverigesradio.se/topsy/direkt/132-hi-mp3", "country": "SE", "src": "public", "br": 128, "tags": "talk" },
-            { "name": "RAI Radio 1", "url": "https://icestreaming.rai.it/1.mp3", "country": "IT", "src": "public", "br": 256, "tags": "talk" }
-          ]
-        },
-        {
-          "name": "综合",
-          "items": [
-            { "name": "天津滨海广播", "url": "http://lhttp.qtfm.cn/live/20003/64k.mp3", "tags": "天津" },
-            { "name": "山西综合广播", "url": "http://lhttp.qtfm.cn/live/20491/64k.mp3", "tags": "山西" },
-            { "name": "安徽综合广播", "url": "http://lhttp.qtfm.cn/live/4919/64k.mp3", "tags": "安徽" },
-            { "name": "山东综合广播", "url": "http://lhttp.qtfm.cn/live/20234/64k.mp3", "tags": "山东" },
-            { "name": "贵州综合广播", "url": "http://lhttp.qtfm.cn/live/20063/64k.mp3", "tags": "贵州" },
-            { "name": "甘肃农村广播", "url": "http://lhttp.qtfm.cn/live/3941/64k.mp3", "tags": "甘肃" },
-            { "name": "海峡之声", "url": "http://lhttp.qtfm.cn/live/1744/64k.mp3", "tags": "福建" },
-            { "name": "京津冀之声", "url": "http://lhttp.qtfm.cn/live/5022463/64k.mp3", "tags": "北京" },
-            { "name": "长三角之声", "url": "http://lhttp.qtfm.cn/live/275/64k.mp3", "tags": "上海" },
-            { "name": "南方生活广播", "url": "https://lhttp.qtfm.cn/live/468/64k.mp3", "tags": "广东" },
-            { "name": "广东南粤之声", "url": "https://lhttp.qtfm.cn/live/470/64k.mp3", "tags": "广东" },
-            { "name": "厦门综合广播", "url": "http://lhttp.qingting.fm/live/1737/64k.mp3", "tags": "福建" },
-            { "name": "泉州刺桐之声", "url": "https://lhttp.qingting.fm/live/5022360/64k.mp3", "tags": "福建" },
-            { "name": "三亚天涯之声", "url": "http://lhttp.qingting.fm/live/20450/64k.mp3", "tags": "海南" },
-            { "name": "东上海之声", "url": "http://lhttp.qingting.fm/live/21355/64k.mp3", "tags": "上海" },
-            { "name": "体坛速听", "url": "https://lhttp.qtfm.cn/live/20500171/64k.mp3", "tags": "体育" },
-            { "name": "健康广播", "url": "https://lhttp-hw.qtfm.cn/live/20470/64k.mp3", "tags": "健康" },
-            { "name": "台北健康电台", "url": "http://fm901.cityfm.tw:8080/901.mp3", "country": "TW", "src": "intl", "br": 128, "tags": "台湾" },
-            { "name": "台湾广播·台北一台", "url": "http://test.taiwan-radio.tw:8000/TP.AM1323", "country": "TW", "src": "intl", "br": 48, "tags": "台湾" }
-          ]
-        },
-        {
-          "name": "交通",
-          "items": [
-            { "name": "北京交通广播", "url": "http://lhttp.qtfm.cn/live/336/64k.mp3", "tags": "北京" },
-            { "name": "上海交通广播", "url": "http://lhttp.qtfm.cn/live/266/64k.mp3", "tags": "上海" },
-            { "name": "重庆交通广播", "url": "http://lhttp.qtfm.cn/live/1500/64k.mp3", "tags": "重庆" },
-            { "name": "河北交通广播", "url": "http://lhttp.qtfm.cn/live/1646/64k.mp3", "tags": "河北" },
-            { "name": "山西交通广播", "url": "http://lhttp.qtfm.cn/live/20007/64k.mp3", "tags": "山西" },
-            { "name": "内蒙古交通之声", "url": "http://lhttp.qtfm.cn/live/1884/64k.mp3", "tags": "内蒙古" },
-            { "name": "辽宁交通广播", "url": "http://lhttp.qtfm.cn/live/20025/64k.mp3", "tags": "辽宁" },
-            { "name": "沈阳交通广播", "url": "http://lhttp.qtfm.cn/live/1101/64k.mp3", "tags": "辽宁" },
-            { "name": "吉林交通广播", "url": "http://lhttp.qtfm.cn/live/4945/64k.mp3", "tags": "吉林" },
-            { "name": "黑龙江交通广播", "url": "http://lhttp.qtfm.cn/live/4973/64k.mp3", "tags": "黑龙江" },
-            { "name": "江苏交通广播", "url": "http://lhttp.qtfm.cn/live/4054/64k.mp3", "tags": "江苏" },
-            { "name": "浙江交通之声", "url": "http://lhttp.qtfm.cn/live/4522/64k.mp3", "tags": "浙江" },
-            { "name": "安徽交通广播", "url": "http://lhttp.qtfm.cn/live/1949/64k.mp3", "tags": "安徽" },
-            { "name": "福建交通广播", "url": "http://lhttp.qtfm.cn/live/1733/64k.mp3", "tags": "福建" },
-            { "name": "江西交通广播", "url": "http://lhttp.qtfm.cn/live/1811/64k.mp3", "tags": "江西" },
-            { "name": "济南交通广播", "url": "http://lhttp.qtfm.cn/live/1669/64k.mp3", "tags": "山东" },
-            { "name": "青岛交通广播", "url": "http://lhttp.qtfm.cn/live/1676/64k.mp3", "tags": "山东" },
-            { "name": "郑州交通广播", "url": "http://lhttp.qtfm.cn/live/1211/64k.mp3", "tags": "河南" },
-            { "name": "武汉交通广播", "url": "http://lhttp.qtfm.cn/live/4665/64k.mp3", "tags": "湖北" },
-            { "name": "湖南交通频道", "url": "http://lhttp.qtfm.cn/live/4879/64k.mp3", "tags": "湖南" },
-            { "name": "广东交通之声", "url": "http://lhttp.qtfm.cn/live/1262/64k.mp3", "tags": "广东" },
-            { "name": "深圳交通广播", "url": "http://lhttp.qtfm.cn/live/1272/64k.mp3", "tags": "广东" },
-            { "name": "广西交通台", "url": "http://lhttp.qtfm.cn/live/1758/64k.mp3", "tags": "广西" },
-            { "name": "海南交通广播", "url": "http://lhttp.qtfm.cn/live/4911/64k.mp3", "tags": "海南" },
-            { "name": "四川交通广播", "url": "http://lhttp.qtfm.cn/live/4886/64k.mp3", "tags": "四川" },
-            { "name": "贵州交通广播", "url": "http://lhttp.qtfm.cn/live/20057/64k.mp3", "tags": "贵州" },
-            { "name": "云南交通之声", "url": "http://lhttp.qtfm.cn/live/1928/64k.mp3", "tags": "云南" },
-            { "name": "陕西交通广播", "url": "http://lhttp.qtfm.cn/live/1601/64k.mp3", "tags": "陕西" },
-            { "name": "甘肃交通广播", "url": "http://lhttp.qtfm.cn/live/3939/64k.mp3", "tags": "甘肃" },
-            { "name": "宁夏交通广播", "url": "http://lhttp.qtfm.cn/live/1840/64k.mp3", "tags": "宁夏" },
-            { "name": "新疆交通广播", "url": "http://lhttp.qtfm.cn/live/1910/64k.mp3", "tags": "新疆" },
-            { "name": "杭州交通918", "url": "https://lhttp.qtfm.cn/live/1156/64k.mp3", "tags": "杭州 / 交通" },
-            { "name": "广东羊城交通台", "url": "https://lhttp.qtfm.cn/live/1263/64k.mp3", "tags": "粤语 / 交通" },
-            { "name": "石家庄交通广播", "url": "http://lhttp.qingting.fm/live/1655/64k.mp3", "tags": "河北" },
-            { "name": "汽车联播网", "url": "https://lhttp.qtfm.cn/live/15318569/64k.mp3" }
-          ]
-        },
-        {
           "name": "音乐",
+          "en": "Music",
           "items": [
             { "name": "北京音乐广播", "url": "http://lhttp.qtfm.cn/live/332/64k.mp3", "tags": "北京" },
             { "name": "上海动感101", "url": "http://lhttp.qtfm.cn/live/274/64k.mp3", "tags": "上海" },
@@ -540,7 +439,108 @@
           ]
         },
         {
+          "name": "国际",
+          "en": "Global",
+          "items": [
+            { "name": "瑞士流行电台 · Swiss Pop", "url": "https://stream.srg-ssr.ch/m/rsp/mp3_128", "country": "CH", "src": "public", "br": 128, "tags": "pop / swiss" },
+            { "name": "新加坡 · CLASS 95", "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/CLASS95_PREM.aac", "country": "SG", "src": "intl", "tags": "英文 / 流行" },
+            { "name": "乐土 · 世界 (Radio Paradise Global)", "url": "https://stream.radioparadise.com/global-128", "country": "US", "src": "paradise", "codec": "AAC", "br": 128, "tags": "world / global" },
+            { "name": "索玛 雷鬼律动 · Heavyweight Reggae", "url": "https://ice2.somafm.com/reggae-128-mp3", "country": "US", "src": "SOMA", "br": 128, "tags": "reggae / dub" },
+            { "name": "索玛 印度迷幻 · Suburbs of Goa", "url": "https://ice2.somafm.com/suburbsofgoa-128-mp3", "country": "US", "src": "SOMA", "br": 128, "tags": "asian / world beats" },
+            { "name": "索玛 凯尔特民谣 · ThistleRadio", "url": "https://ice2.somafm.com/thistle-128-mp3", "country": "US", "src": "SOMA", "br": 128, "tags": "celtic / world" }
+          ]
+        },
+        {
+          "name": "交通",
+          "en": "Traffic",
+          "items": [
+            { "name": "北京交通广播", "url": "http://lhttp.qtfm.cn/live/336/64k.mp3", "tags": "北京" },
+            { "name": "上海交通广播", "url": "http://lhttp.qtfm.cn/live/266/64k.mp3", "tags": "上海" },
+            { "name": "重庆交通广播", "url": "http://lhttp.qtfm.cn/live/1500/64k.mp3", "tags": "重庆" },
+            { "name": "河北交通广播", "url": "http://lhttp.qtfm.cn/live/1646/64k.mp3", "tags": "河北" },
+            { "name": "山西交通广播", "url": "http://lhttp.qtfm.cn/live/20007/64k.mp3", "tags": "山西" },
+            { "name": "内蒙古交通之声", "url": "http://lhttp.qtfm.cn/live/1884/64k.mp3", "tags": "内蒙古" },
+            { "name": "辽宁交通广播", "url": "http://lhttp.qtfm.cn/live/20025/64k.mp3", "tags": "辽宁" },
+            { "name": "沈阳交通广播", "url": "http://lhttp.qtfm.cn/live/1101/64k.mp3", "tags": "辽宁" },
+            { "name": "吉林交通广播", "url": "http://lhttp.qtfm.cn/live/4945/64k.mp3", "tags": "吉林" },
+            { "name": "黑龙江交通广播", "url": "http://lhttp.qtfm.cn/live/4973/64k.mp3", "tags": "黑龙江" },
+            { "name": "江苏交通广播", "url": "http://lhttp.qtfm.cn/live/4054/64k.mp3", "tags": "江苏" },
+            { "name": "浙江交通之声", "url": "http://lhttp.qtfm.cn/live/4522/64k.mp3", "tags": "浙江" },
+            { "name": "安徽交通广播", "url": "http://lhttp.qtfm.cn/live/1949/64k.mp3", "tags": "安徽" },
+            { "name": "福建交通广播", "url": "http://lhttp.qtfm.cn/live/1733/64k.mp3", "tags": "福建" },
+            { "name": "江西交通广播", "url": "http://lhttp.qtfm.cn/live/1811/64k.mp3", "tags": "江西" },
+            { "name": "济南交通广播", "url": "http://lhttp.qtfm.cn/live/1669/64k.mp3", "tags": "山东" },
+            { "name": "青岛交通广播", "url": "http://lhttp.qtfm.cn/live/1676/64k.mp3", "tags": "山东" },
+            { "name": "郑州交通广播", "url": "http://lhttp.qtfm.cn/live/1211/64k.mp3", "tags": "河南" },
+            { "name": "武汉交通广播", "url": "http://lhttp.qtfm.cn/live/4665/64k.mp3", "tags": "湖北" },
+            { "name": "湖南交通频道", "url": "http://lhttp.qtfm.cn/live/4879/64k.mp3", "tags": "湖南" },
+            { "name": "广东交通之声", "url": "http://lhttp.qtfm.cn/live/1262/64k.mp3", "tags": "广东" },
+            { "name": "深圳交通广播", "url": "http://lhttp.qtfm.cn/live/1272/64k.mp3", "tags": "广东" },
+            { "name": "广西交通台", "url": "http://lhttp.qtfm.cn/live/1758/64k.mp3", "tags": "广西" },
+            { "name": "海南交通广播", "url": "http://lhttp.qtfm.cn/live/4911/64k.mp3", "tags": "海南" },
+            { "name": "四川交通广播", "url": "http://lhttp.qtfm.cn/live/4886/64k.mp3", "tags": "四川" },
+            { "name": "贵州交通广播", "url": "http://lhttp.qtfm.cn/live/20057/64k.mp3", "tags": "贵州" },
+            { "name": "云南交通之声", "url": "http://lhttp.qtfm.cn/live/1928/64k.mp3", "tags": "云南" },
+            { "name": "陕西交通广播", "url": "http://lhttp.qtfm.cn/live/1601/64k.mp3", "tags": "陕西" },
+            { "name": "甘肃交通广播", "url": "http://lhttp.qtfm.cn/live/3939/64k.mp3", "tags": "甘肃" },
+            { "name": "宁夏交通广播", "url": "http://lhttp.qtfm.cn/live/1840/64k.mp3", "tags": "宁夏" },
+            { "name": "新疆交通广播", "url": "http://lhttp.qtfm.cn/live/1910/64k.mp3", "tags": "新疆" },
+            { "name": "杭州交通918", "url": "https://lhttp.qtfm.cn/live/1156/64k.mp3", "tags": "杭州 / 交通" },
+            { "name": "广东羊城交通台", "url": "https://lhttp.qtfm.cn/live/1263/64k.mp3", "tags": "粤语 / 交通" },
+            { "name": "石家庄交通广播", "url": "http://lhttp.qingting.fm/live/1655/64k.mp3", "tags": "河北" },
+            { "name": "汽车联播网", "url": "https://lhttp.qtfm.cn/live/15318569/64k.mp3" }
+          ]
+        },
+        {
+          "name": "新闻",
+          "en": "News",
+          "items": [
+            { "name": "北京新闻广播", "url": "http://lhttp.qtfm.cn/live/339/64k.mp3", "tags": "北京" },
+            { "name": "上海新闻广播", "url": "http://lhttp.qtfm.cn/live/270/64k.mp3", "tags": "上海" },
+            { "name": "重庆之声", "url": "http://lhttp.qtfm.cn/live/1498/64k.mp3", "tags": "重庆" },
+            { "name": "河北新闻广播", "url": "http://lhttp.qtfm.cn/live/1644/64k.mp3", "tags": "河北" },
+            { "name": "内蒙古新闻综合广播", "url": "http://lhttp.qtfm.cn/live/1883/64k.mp3", "tags": "内蒙古" },
+            { "name": "辽宁之声", "url": "http://lhttp.qtfm.cn/live/1103/64k.mp3", "tags": "辽宁" },
+            { "name": "吉林新闻综合广播", "url": "http://lhttp.qtfm.cn/live/4953/64k.mp3", "tags": "吉林" },
+            { "name": "龙广新闻台", "url": "http://lhttp.qtfm.cn/live/4974/64k.mp3", "tags": "黑龙江" },
+            { "name": "江苏新闻广播", "url": "http://lhttp.qtfm.cn/live/4944/64k.mp3", "tags": "江苏" },
+            { "name": "浙江之声", "url": "http://lhttp.qtfm.cn/live/4518/64k.mp3", "tags": "浙江" },
+            { "name": "福建新闻广播", "url": "http://lhttp.qtfm.cn/live/1731/64k.mp3", "tags": "福建" },
+            { "name": "江西新闻广播", "url": "http://lhttp.qtfm.cn/live/1809/64k.mp3", "tags": "江西" },
+            { "name": "郑州新闻广播", "url": "http://lhttp.qtfm.cn/live/1220/64k.mp3", "tags": "河南" },
+            { "name": "湖北之声", "url": "http://lhttp.qtfm.cn/live/1303/64k.mp3", "tags": "湖北" },
+            { "name": "长沙新闻广播", "url": "http://lhttp.qtfm.cn/live/4877/64k.mp3", "tags": "湖南" },
+            { "name": "广东新闻广播", "url": "http://lhttp.qtfm.cn/live/1254/64k.mp3", "tags": "广东" },
+            { "name": "深圳先锋898", "url": "http://lhttp.qtfm.cn/live/1270/64k.mp3", "tags": "广东" },
+            { "name": "广西新闻广播", "url": "http://lhttp.qtfm.cn/live/1753/64k.mp3", "tags": "广西" },
+            { "name": "海南新闻广播", "url": "http://lhttp.qtfm.cn/live/1861/64k.mp3", "tags": "海南" },
+            { "name": "四川新闻广播", "url": "http://lhttp.qtfm.cn/live/4906/64k.mp3", "tags": "四川" },
+            { "name": "云南新闻广播", "url": "http://lhttp.qtfm.cn/live/1926/64k.mp3", "tags": "云南" },
+            { "name": "陕西新闻广播", "url": "http://lhttp.qtfm.cn/live/1600/64k.mp3", "tags": "陕西" },
+            { "name": "新疆新闻广播", "url": "http://lhttp.qtfm.cn/live/1902/64k.mp3", "tags": "新疆" },
+            { "name": "上海第一财经广播", "url": "https://lhttp.qtfm.cn/live/276/64k.mp3", "tags": "财经 / 新闻" },
+            { "name": "广东珠江经济台", "url": "https://lhttp.qtfm.cn/live/1259/64k.mp3", "tags": "粤语 / 财经" },
+            { "name": "Replay News 中文快讯", "url": "https://replaynewszh.ice.infomaniak.ch/replaynewszh-128.mp3", "src": "intl", "br": 128, "tags": "中文 / 滚动新闻" },
+            { "name": "台湾 · 中广新闻网", "url": "https://n03.rcs.revma.com/78fm9wyy2tzuv", "country": "TW", "src": "intl", "codec": "AAC", "br": 128, "tags": "华语 / 新闻" },
+            { "name": "中国之声", "url": "https://lhttp.qtfm.cn/live/15318317/64k.mp3", "tags": "央广" },
+            { "name": "环球资讯广播", "url": "https://lhttp.qtfm.cn/live/20500172/64k.mp3", "tags": "央广" },
+            { "name": "广东股市广播", "url": "https://lhttp.qtfm.cn/live/4847/64k.mp3", "tags": "广东" },
+            { "name": "苏州新闻广播", "url": "http://lhttp.qingting.fm/live/2808/64k.mp3", "tags": "江苏" },
+            { "name": "武汉新闻广播", "url": "http://lhttp.qingting.fm/live/20198/64k.mp3", "tags": "湖北" },
+            { "name": "青岛新闻广播", "url": "http://lhttp.qingting.fm/live/1673/64k.mp3", "tags": "山东" },
+            { "name": "福州新闻广播", "url": "http://lhttp.qingting.fm/live/5025/64k.mp3", "tags": "福建" },
+            { "name": "九八新闻台", "url": "https://n17a-eu.rcs.revma.com/pntx1639ntzuv", "country": "TW", "src": "intl", "codec": "AAC", "br": 128, "tags": "台湾" },
+            { "name": "新加坡 · CAPITAL 958 城市频道", "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/CAPITAL958FM_PREM.aac", "country": "SG", "src": "intl", "tags": "华语 / 资讯金曲" },
+            { "name": "Deutschlandfunk · 德国公共广播", "url": "https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3", "country": "DE", "src": "public", "br": 128, "tags": "news / german" },
+            { "name": "NPO Radio 1", "url": "https://icecast.omroep.nl/radio1-bb-mp3", "country": "NL", "src": "public", "br": 192, "tags": "talk" },
+            { "name": "DR P1", "url": "https://live-icy.dr.dk/A/A03H.mp3", "country": "DK", "src": "public", "br": 128, "tags": "talk" },
+            { "name": "Sveriges Radio P1", "url": "https://sverigesradio.se/topsy/direkt/132-hi-mp3", "country": "SE", "src": "public", "br": 128, "tags": "talk" },
+            { "name": "RAI Radio 1", "url": "https://icestreaming.rai.it/1.mp3", "country": "IT", "src": "public", "br": 256, "tags": "talk" }
+          ]
+        },
+        {
           "name": "文艺",
+          "en": "Arts",
           "items": [
             { "name": "北京文艺广播", "url": "http://lhttp.qtfm.cn/live/333/64k.mp3", "tags": "北京" },
             { "name": "上海戏曲广播", "url": "http://lhttp.qtfm.cn/live/269/64k.mp3", "tags": "上海" },
@@ -560,21 +560,33 @@
           ]
         },
         {
-          "name": "古典",
+          "name": "综合",
+          "en": "General",
           "items": [
-            { "name": "哈尔滨古典音乐广播", "url": "http://lhttp.qingting.fm/live/5022338/64k.mp3", "tags": "黑龙江" },
-            { "name": "瑞士古典电台 · Swiss Classic", "url": "https://stream.srg-ssr.ch/m/rsc_de/mp3_128", "country": "CH", "src": "public", "br": 128, "tags": "classical" },
-            { "name": "WQXR 105.9 · 纽约古典音乐", "url": "https://stream.wqxr.org/wqxr", "country": "US", "src": "public", "br": 128, "tags": "classical / symphony" },
-            { "name": "WCPE · 美国古典音乐台", "url": "https://audio-mp3.ibiblio.org/wcpe.mp3", "country": "US", "src": "public", "br": 128, "tags": "classical" },
-            { "name": "Venice Classic · 威尼斯古典", "url": "https://uk2.streamingpulse.com/ssl/vcr1", "country": "IT", "src": "intl", "br": 128, "tags": "classical / baroque" },
-            { "name": "Classic FM · 英国古典音乐", "url": "https://media-ice.musicradio.com/ClassicFMMP3", "country": "GB", "src": "public", "br": 128, "tags": "classical" },
-            { "name": "NPO Klassiek", "url": "https://icecast.omroep.nl/radio4-bb-mp3", "country": "NL", "src": "public", "br": 192, "tags": "classical" },
-            { "name": "Sveriges Radio P2", "url": "https://sverigesradio.se/topsy/direkt/163-hi-mp3", "country": "SE", "src": "public", "br": 128, "tags": "classical" },
-            { "name": "RAI Radio 3", "url": "https://icestreaming.rai.it/3.mp3", "country": "IT", "src": "public", "br": 320, "tags": "classical / opera" }
+            { "name": "天津滨海广播", "url": "http://lhttp.qtfm.cn/live/20003/64k.mp3", "tags": "天津" },
+            { "name": "山西综合广播", "url": "http://lhttp.qtfm.cn/live/20491/64k.mp3", "tags": "山西" },
+            { "name": "安徽综合广播", "url": "http://lhttp.qtfm.cn/live/4919/64k.mp3", "tags": "安徽" },
+            { "name": "山东综合广播", "url": "http://lhttp.qtfm.cn/live/20234/64k.mp3", "tags": "山东" },
+            { "name": "贵州综合广播", "url": "http://lhttp.qtfm.cn/live/20063/64k.mp3", "tags": "贵州" },
+            { "name": "甘肃农村广播", "url": "http://lhttp.qtfm.cn/live/3941/64k.mp3", "tags": "甘肃" },
+            { "name": "海峡之声", "url": "http://lhttp.qtfm.cn/live/1744/64k.mp3", "tags": "福建" },
+            { "name": "京津冀之声", "url": "http://lhttp.qtfm.cn/live/5022463/64k.mp3", "tags": "北京" },
+            { "name": "长三角之声", "url": "http://lhttp.qtfm.cn/live/275/64k.mp3", "tags": "上海" },
+            { "name": "南方生活广播", "url": "https://lhttp.qtfm.cn/live/468/64k.mp3", "tags": "广东" },
+            { "name": "广东南粤之声", "url": "https://lhttp.qtfm.cn/live/470/64k.mp3", "tags": "广东" },
+            { "name": "厦门综合广播", "url": "http://lhttp.qingting.fm/live/1737/64k.mp3", "tags": "福建" },
+            { "name": "泉州刺桐之声", "url": "https://lhttp.qingting.fm/live/5022360/64k.mp3", "tags": "福建" },
+            { "name": "三亚天涯之声", "url": "http://lhttp.qingting.fm/live/20450/64k.mp3", "tags": "海南" },
+            { "name": "东上海之声", "url": "http://lhttp.qingting.fm/live/21355/64k.mp3", "tags": "上海" },
+            { "name": "体坛速听", "url": "https://lhttp.qtfm.cn/live/20500171/64k.mp3", "tags": "体育" },
+            { "name": "健康广播", "url": "https://lhttp-hw.qtfm.cn/live/20470/64k.mp3", "tags": "健康" },
+            { "name": "台北健康电台", "url": "http://fm901.cityfm.tw:8080/901.mp3", "country": "TW", "src": "intl", "br": 128, "tags": "台湾" },
+            { "name": "台湾广播·台北一台", "url": "http://test.taiwan-radio.tw:8000/TP.AM1323", "country": "TW", "src": "intl", "br": 48, "tags": "台湾" }
           ]
         },
         {
           "name": "爵士",
+          "en": "Jazz",
           "br": 128,
           "items": [
             { "name": "瑞士爵士电台 · Swiss Jazz", "url": "https://stream.srg-ssr.ch/m/rsj/mp3_128", "country": "CH", "src": "public", "tags": "jazz" },
@@ -588,7 +600,23 @@
           ]
         },
         {
+          "name": "古典",
+          "en": "Classical",
+          "items": [
+            { "name": "哈尔滨古典音乐广播", "url": "http://lhttp.qingting.fm/live/5022338/64k.mp3", "tags": "黑龙江" },
+            { "name": "瑞士古典电台 · Swiss Classic", "url": "https://stream.srg-ssr.ch/m/rsc_de/mp3_128", "country": "CH", "src": "public", "br": 128, "tags": "classical" },
+            { "name": "WQXR 105.9 · 纽约古典音乐", "url": "https://stream.wqxr.org/wqxr", "country": "US", "src": "public", "br": 128, "tags": "classical / symphony" },
+            { "name": "WCPE · 美国古典音乐台", "url": "https://audio-mp3.ibiblio.org/wcpe.mp3", "country": "US", "src": "public", "br": 128, "tags": "classical" },
+            { "name": "Venice Classic · 威尼斯古典", "url": "https://uk2.streamingpulse.com/ssl/vcr1", "country": "IT", "src": "intl", "br": 128, "tags": "classical / baroque" },
+            { "name": "Classic FM · 英国古典音乐", "url": "https://media-ice.musicradio.com/ClassicFMMP3", "country": "GB", "src": "public", "br": 128, "tags": "classical" },
+            { "name": "NPO Klassiek", "url": "https://icecast.omroep.nl/radio4-bb-mp3", "country": "NL", "src": "public", "br": 192, "tags": "classical" },
+            { "name": "Sveriges Radio P2", "url": "https://sverigesradio.se/topsy/direkt/163-hi-mp3", "country": "SE", "src": "public", "br": 128, "tags": "classical" },
+            { "name": "RAI Radio 3", "url": "https://icestreaming.rai.it/3.mp3", "country": "IT", "src": "public", "br": 320, "tags": "classical / opera" }
+          ]
+        },
+        {
           "name": "轻音",
+          "en": "Ambient",
           "br": 128,
           "items": [
             { "name": "索玛 梦幻女声 · Lush", "url": "https://ice2.somafm.com/lush-128-mp3", "country": "US", "src": "SOMA", "tags": "dream pop / vocals" },
@@ -608,6 +636,7 @@
         },
         {
           "name": "摇滚",
+          "en": "Rock",
           "br": 128,
           "items": [
             { "name": "香港 · 大屿山广播 Radio Lantau", "url": "https://radio.dripfeed.net/listen/radiolantau/radio.mp3", "country": "HK", "src": "intl", "tags": "独立 / 摇滚" },
@@ -620,6 +649,7 @@
         },
         {
           "name": "电子",
+          "en": "Electronic",
           "br": 128,
           "items": [
             { "name": "索玛 电子驰放 · Groove Salad", "url": "https://ice2.somafm.com/groovesalad-128-mp3", "country": "US", "src": "SOMA", "tags": "ambient / downtempo" },
@@ -638,6 +668,7 @@
         },
         {
           "name": "怀旧",
+          "en": "Oldies",
           "items": [
             { "name": "AsiaFM 亚洲经典台", "url": "https://lhttp.qingting.fm/live/5021912/64k.mp3", "tags": "华语 / 经典金曲" },
             { "name": "新加坡 · GOLD 905", "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/GOLD905_PREM.aac", "country": "SG", "src": "intl", "tags": "英文 / 经典金曲" },
@@ -651,6 +682,7 @@
         },
         {
           "name": "谈话",
+          "en": "Talk",
           "items": [
             { "name": "台湾 · 飞碟电台", "url": "https://n10.rcs.revma.com/em90w4aeewzuv", "country": "TW", "src": "intl", "codec": "AAC", "br": 128, "tags": "华语 / 谈话音乐" },
             { "name": "飞碟联播网·台中真善美", "url": "http://cast.uforadio.com.tw:8000/tai-stream", "country": "TW", "src": "intl", "codec": "AAC", "tags": "台湾" },
@@ -659,23 +691,13 @@
         },
         {
           "name": "英语",
+          "en": "English",
           "br": 128,
           "items": [
             { "name": "BBC World Service", "url": "https://stream.live.vc.bbcmedia.co.uk/bbc_world_service", "country": "GB", "src": "public", "br": 96, "tags": "news / english / world" },
             { "name": "NPR · 美国国家公共电台", "url": "https://npr-ice.streamguys1.com/live.mp3", "country": "US", "src": "public", "tags": "news / talk / english" },
             { "name": "WNYC 93.9 · 纽约公共电台", "url": "https://fm939.wnyc.org/wnycfm", "country": "US", "src": "public", "tags": "news / talk / english" },
             { "name": "KQED 88.5 · 旧金山公共电台", "url": "https://streams.kqed.org/kqedradio", "country": "US", "src": "public", "tags": "news / talk / english" }
-          ]
-        },
-        {
-          "name": "国际",
-          "items": [
-            { "name": "瑞士流行电台 · Swiss Pop", "url": "https://stream.srg-ssr.ch/m/rsp/mp3_128", "country": "CH", "src": "public", "br": 128, "tags": "pop / swiss" },
-            { "name": "新加坡 · CLASS 95", "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/CLASS95_PREM.aac", "country": "SG", "src": "intl", "tags": "英文 / 流行" },
-            { "name": "乐土 · 世界 (Radio Paradise Global)", "url": "https://stream.radioparadise.com/global-128", "country": "US", "src": "paradise", "codec": "AAC", "br": 128, "tags": "world / global" },
-            { "name": "索玛 雷鬼律动 · Heavyweight Reggae", "url": "https://ice2.somafm.com/reggae-128-mp3", "country": "US", "src": "SOMA", "br": 128, "tags": "reggae / dub" },
-            { "name": "索玛 印度迷幻 · Suburbs of Goa", "url": "https://ice2.somafm.com/suburbsofgoa-128-mp3", "country": "US", "src": "SOMA", "br": 128, "tags": "asian / world beats" },
-            { "name": "索玛 凯尔特民谣 · ThistleRadio", "url": "https://ice2.somafm.com/thistle-128-mp3", "country": "US", "src": "SOMA", "br": 128, "tags": "celtic / world" }
           ]
         }
       ]

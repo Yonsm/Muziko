@@ -269,28 +269,35 @@ func (p *PlaylistSpec) mineLabel(short string) string {
 	return short + "歌单"
 }
 
-// BoardItem 描述静态榜单条目（支持 "id:name" 紧凑串与对象双格式）。
+// BoardItem 描述静态榜单条目（支持 "id:name" / "id:name:en" 紧凑串与对象双格式）。
 type BoardItem struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	En   string `json:"en,omitempty"`
 }
 
 func (b *BoardItem) UnmarshalJSON(data []byte) error {
 	var s string
 	if json.Unmarshal(data, &s) == nil {
-		id, name, ok := strings.Cut(s, ":")
+		id, rest, ok := strings.Cut(s, ":")
 		if !ok {
-			name = id
+			b.ID, b.Name, b.En = id, id, ""
+			return nil
 		}
-		b.ID, b.Name = id, name
+		name, en, _ := strings.Cut(rest, ":")
+		b.ID, b.Name, b.En = id, name, en
 		return nil
 	}
+	*b = BoardItem{}
 	type alias BoardItem
 	return json.Unmarshal(data, (*alias)(b))
 }
 
 func (b BoardItem) MarshalJSON() ([]byte, error) {
-	if b.ID != "" && b.Name != "" && !strings.Contains(b.ID, ":") {
+	if b.ID != "" && b.Name != "" && !strings.Contains(b.ID, ":") && !strings.Contains(b.Name, ":") && !strings.Contains(b.En, ":") {
+		if b.En != "" {
+			return json.Marshal(b.ID + ":" + b.Name + ":" + b.En)
+		}
 		return json.Marshal(b.ID + ":" + b.Name)
 	}
 	type alias BoardItem
@@ -355,6 +362,7 @@ func (s OnlineSource) applyStub(base OnlineSource) OnlineSource { if s.Disabled 
 // FeaturedGroup 描述精选电台或播客的分组，避免每条重复写分类或基础前缀。
 type FeaturedGroup struct {
 	Name    string         `json:"name"`
+	En      string         `json:"en,omitempty"`
 	Base    string         `json:"base,omitempty"`
 	Country string         `json:"country,omitempty"`
 	Src     string         `json:"src,omitempty"`
@@ -1102,7 +1110,7 @@ func InspectFlat(rawCfg *Config, lang string) []SourceRow {
 	if rawCfg == nil {
 		rawCfg = &Config{}
 	}
-	en := strings.HasPrefix(strings.ToLower(lang), "en")
+	en := isEnLang(lang)
 	tr := func(zh, e string) string {
 		if en {
 			return e

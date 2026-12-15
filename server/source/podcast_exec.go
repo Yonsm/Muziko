@@ -26,12 +26,13 @@ func buildFeaturedFeeds(src PodcastSource) []Feed {
 				id = fmt.Sprintf("pod-%d", len(out)+i+1)
 			}
 			out = append(out, Feed{
-				ID:       id,
-				Name:     it.Name,
-				Category: g.Name,
-				URL:      it.URL,
-				Pic:      it.Pic,
-				Source:   src.ID(),
+				ID:         id,
+				Name:       it.Name,
+				Category:   g.Name,
+				CategoryEn: g.En,
+				URL:        it.URL,
+				Pic:        it.Pic,
+				Source:     src.ID(),
 			})
 		}
 	}
@@ -59,7 +60,6 @@ func newPodcastSpec(src PodcastSource, rootHeaders map[string]string, order int)
 	spec := PodcastSpec{
 		ID:        src.ID(),
 		Name:      src.Name,
-		NameEn:    src.En,
 		Order:     order,
 		HasRegion: src.Region || len(src.Regions) > 0,
 		Regions:   slices.Clone(src.Regions),
@@ -123,7 +123,7 @@ func (r *podcastRunner) fetchGroups(ctx context.Context, cc string, vars map[str
 	if len(subs) == 0 {
 		return DefaultFeedBoards()
 	}
-	out := append([]FeedBoard{{ID: "", Name: "全部"}}, subs...)
+	out := append([]FeedBoard{{ID: "", Name: ""}}, subs...)
 	r.mu.Lock()
 	r.groups[cc] = out
 	r.groupsExp[cc] = time.Now().Add(24 * time.Hour)

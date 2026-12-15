@@ -741,14 +741,14 @@ func (s *Handler) mcpToolListBoards(ctx context.Context, rawArgs json.RawMessage
 	boardID, src := strings.TrimSpace(a.BoardID), strings.TrimSpace(a.Source)
 	if boardID == "" {
 		out := []source.BoardInfo{}
-		for _, b := range s.svc.Boards() {
+		for _, b := range s.svc.Boards("") {
 			if src == "" || strings.EqualFold(b.Source, src) {
 				out = append(out, b)
 			}
 		}
 		return mcpTextResult(mcpJSONText(map[string]any{"boards": out}), false)
 	}
-	info, tracks, err := s.svc.BoardTracks(ctx, boardID, limit, 0)
+	info, tracks, err := s.svc.BoardTracks(ctx, boardID, limit, 0, "")
 	if err != nil {
 		return mcpTextResult("获取榜单失败: "+err.Error(), true)
 	}
@@ -774,7 +774,7 @@ func (s *Handler) mcpToolListRadios(rawArgs json.RawMessage, baseURL string) mcp
 	}
 	out := []radioItem{}
 	var singleRawURL string
-	for _, st := range s.svc.Stations() {
+	for _, st := range s.svc.Stations("") {
 		if q != "" && !strings.Contains(strings.ToLower(st.Name+" "+st.Tags+" "+st.Country), q) {
 			continue
 		}
@@ -807,7 +807,7 @@ func (s *Handler) mcpToolListPodcasts(ctx context.Context, rawArgs json.RawMessa
 	_ = json.Unmarshal(rawArgs, &a)
 	limit := mcpClampLimit(a.Limit, 15, 50)
 	if strings.TrimSpace(a.ID) == "" && strings.TrimSpace(a.URL) == "" {
-		feeds := s.svc.Feeds()
+		feeds := s.svc.Feeds("")
 		if len(feeds) > limit {
 			feeds = feeds[:limit]
 		}
@@ -837,8 +837,8 @@ func (s *Handler) mcpToolGetStatus(readOnly bool) mcpToolResult {
 		"libraryStatus": h.LibraryStatus,
 		"onlineSources": h.OnlineSources,
 		"sources":       h.Sources,
-		"radios":        len(s.svc.Stations()),
-		"podcasts":      len(s.svc.Feeds()),
+		"radios":        s.svc.StationCount(),
+		"podcasts":      s.svc.FeedCount(),
 	}), false)
 }
 

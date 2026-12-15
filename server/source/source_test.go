@@ -173,8 +173,8 @@ func TestApplyHotReloadAndIsolation(t *testing.T) {
 	if hdrs := reg.PlaybackHeaders("ALPHA", "https://cdn.example.invalid/1.mp3"); hdrs["Referer"] != "https://example.invalid/" {
 		t.Fatalf("PlaybackHeaders 未命中: %v", hdrs)
 	}
-	if len(rad.Stations()) != 1 || !slices.Equal(rad.Order(), []string{"PICK"}) {
-		t.Fatalf("电台装配异常: stations=%d order=%v", len(rad.Stations()), rad.Order())
+	if len(rad.Stations("")) != 1 || !slices.Equal(rad.Order(), []string{"PICK"}) {
+		t.Fatalf("电台装配异常: stations=%d order=%v", len(rad.Stations("")), rad.Order())
 	}
 
 	// 第二个独立实例不应受前一个实例影响
@@ -186,8 +186,8 @@ func TestApplyHotReloadAndIsolation(t *testing.T) {
 	// 热重载替换配置
 	cfg2, _ := Parse([]byte(`{"online": [{"en": "BETA", "name": "乙源", "ops": {}}]}`))
 	Apply(cfg2, reg, rad, pod, nil)
-	if !slices.Equal(reg.Names(), []string{"BETA"}) || len(rad.Stations()) != 0 {
-		t.Fatalf("热重载后应原子替换为 BETA 并清空旧电台，实际 online=%v radios=%d", reg.Names(), len(rad.Stations()))
+	if !slices.Equal(reg.Names(), []string{"BETA"}) || len(rad.Stations("")) != 0 {
+		t.Fatalf("热重载后应原子替换为 BETA 并清空旧电台，实际 online=%v radios=%d", reg.Names(), len(rad.Stations("")))
 	}
 }
 
@@ -1112,19 +1112,22 @@ func TestCrossSourceUsesSelfWhenLoggedIn(t *testing.T) {
 }
 
 func TestTianshuSlimDefaultsAndCodec(t *testing.T) {
-	// 1. BoardItem 支持紧凑 "id:name" 串与传统对象双格式解析，并按边界安全导出
+	// 1. BoardItem 支持紧凑 "id:name" / "id:name:en" 串与传统对象双格式解析，并按边界安全导出
 	var items []BoardItem
-	if err := json.Unmarshal([]byte(`["3778678:热歌榜",{"id":"26","name":"热歌"},"1:A:B",{"id":"x:y","name":"含冒号ID"}]`), &items); err != nil {
+	if err := json.Unmarshal([]byte(`["3778678:热歌榜",{"id":"26","name":"热歌"},"lofi:轻音律动:Lo-Fi",{"id":"1","name":"A:B"},{"id":"x:y","name":"含冒号ID"},{"id":"2","name":"流行","en":"Pop: Hits"}]`), &items); err != nil {
 		t.Fatalf("BoardItem 双格式解析失败: %v", err)
 	}
-	if len(items) != 4 || items[0].ID != "3778678" || items[0].Name != "热歌榜" ||
-		items[1].ID != "26" || items[1].Name != "热歌" ||
-		items[2].ID != "1" || items[2].Name != "A:B" ||
-		items[3].ID != "x:y" || items[3].Name != "含冒号ID" {
+	if len(items) != 6 ||
+		items[0] != (BoardItem{ID: "3778678", Name: "热歌榜"}) ||
+		items[1] != (BoardItem{ID: "26", Name: "热歌"}) ||
+		items[2] != (BoardItem{ID: "lofi", Name: "轻音律动", En: "Lo-Fi"}) ||
+		items[3] != (BoardItem{ID: "1", Name: "A:B"}) ||
+		items[4] != (BoardItem{ID: "x:y", Name: "含冒号ID"}) ||
+		items[5] != (BoardItem{ID: "2", Name: "流行", En: "Pop: Hits"}) {
 		t.Fatalf("BoardItem 解析结果不符: %+v", items)
 	}
 	marshaled, err := json.Marshal(items)
-	if err != nil || string(marshaled) != `["3778678:热歌榜","26:热歌","1:A:B",{"id":"x:y","name":"含冒号ID"}]` {
+	if err != nil || string(marshaled) != `["3778678:热歌榜","26:热歌","lofi:轻音律动:Lo-Fi",{"id":"1","name":"A:B"},{"id":"x:y","name":"含冒号ID"},{"id":"2","name":"流行","en":"Pop: Hits"}]` {
 		t.Fatalf("BoardItem 序列化不符: got=%s err=%v", marshaled, err)
 	}
 

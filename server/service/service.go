@@ -114,8 +114,8 @@ func (s *Service) AboutRows(startedAt time.Time, lang string, fav, pl, hist *int
 	t := func(zh, en string) string { return trLang(lang, zh, en) }
 	var libCount, podCount, radioCount int
 	if s.Library != nil { libCount, _, _ = s.Library.Status() }
-	if s.Podcasts != nil { podCount = len(s.Podcasts.Feeds()) }
-	if s.Radios != nil { radioCount = len(s.Radios.Stations()) }
+	if s.Podcasts != nil { podCount = s.Podcasts.Count() }
+	if s.Radios != nil { radioCount = s.Radios.Count() }
 	var favN, plN, histN int
 	if fav != nil && pl != nil && hist != nil {
 		favN, plN, histN = *fav, *pl, *hist
@@ -194,47 +194,36 @@ func (s *Service) Health(lang string) Health {
 		h.SourceMeta = []source.SourceMeta{}
 	}
 	isEn := lang == "en"
+	addFeedMeta := func(id, name, kind string, hasRegion bool, regions []string, remote bool) {
+		if isEn && id != "" {
+			name = id
+		}
+		h.SourceMeta = append(h.SourceMeta, source.SourceMeta{
+			ID:        id,
+			Kind:      kind,
+			Name:      name,
+			Short:     name,
+			Region:    hasRegion,
+			Regions:   regions,
+			Remote:    remote,
+			LoginMode: "none",
+		})
+	}
 	if s.Radios != nil {
 		for _, rs := range s.Radios.Sources() {
-			name := rs.Name
-			if isEn && rs.NameEn != "" {
-				name = rs.NameEn
-			}
-			h.SourceMeta = append(h.SourceMeta, source.SourceMeta{
-				ID:        rs.ID,
-				Kind:      "radio",
-				Name:      name,
-				Short:     name,
-				Region:    rs.HasRegion,
-				Regions:   rs.Regions,
-				Remote:    rs.Boards != nil || rs.Discover != nil,
-				LoginMode: "none",
-			})
+			addFeedMeta(rs.ID, rs.Name, "radio", rs.HasRegion, rs.Regions, rs.Boards != nil || rs.Discover != nil)
 		}
 	}
 	if s.Podcasts != nil {
 		for _, ps := range s.Podcasts.Sources() {
-			name := ps.Name
-			if isEn && ps.NameEn != "" {
-				name = ps.NameEn
-			}
-			h.SourceMeta = append(h.SourceMeta, source.SourceMeta{
-				ID:        ps.ID,
-				Kind:      "podcast",
-				Name:      name,
-				Short:     name,
-				Region:    ps.HasRegion,
-				Regions:   ps.Regions,
-				Remote:    ps.Boards != nil || ps.Discover != nil,
-				LoginMode: "none",
-			})
+			addFeedMeta(ps.ID, ps.Name, "podcast", ps.HasRegion, ps.Regions, ps.Boards != nil || ps.Discover != nil)
 		}
 	}
 	enabled := map[string]bool{
 		"library": !libOff,
 		"online":  len(h.OnlineSources) > 0,
-		"podcast": s.Podcasts != nil && (len(s.Podcasts.Feeds()) > 0 || s.Podcasts.HasRemote()),
-		"radio":   s.Radios != nil && (len(s.Radios.Stations()) > 0 || s.Radios.HasRemote()),
+		"podcast": s.Podcasts != nil && (s.Podcasts.Count() > 0 || s.Podcasts.HasRemote()),
+		"radio":   s.Radios != nil && (s.Radios.Count() > 0 || s.Radios.HasRemote()),
 	}
 	var order []string
 	if s.Providers != nil {
