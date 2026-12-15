@@ -40,7 +40,7 @@ bool MainWindow::create(HINSTANCE hinst, int ncmdshow) {
   RegisterClassExW(&wc);
 
   hwnd_ = CreateWindowExW(
-      WS_EX_NOREDIRECTIONBITMAP, cls, L"Muziko · 众乐乐",
+      WS_EX_NOREDIRECTIONBITMAP, cls, tr(L"Muziko · 众乐乐", L"Muziko"),
       WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
       config_.window_w, config_.window_h,
       nullptr, nullptr, hinst, this);
@@ -216,7 +216,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (wp == 'L') { if (overlay_ == OverlayMode::Lyrics) overlay_ = OverlayMode::None; else { lyrics_in_cover_ = true; overlay_ = OverlayMode::Lyrics; } invalidate(); return 0; }
       if (wp == 'Q') {
         if (overlay_ == OverlayMode::Queue) { overlay_ = OverlayMode::None; restore_or_reload_current_tab(); }
-        else { overlay_ = OverlayMode::Queue; list_.set_empty_state(L"暂无曲目", L""); set_list_items(user_store_.queue); invalidate(); }
+        else { overlay_ = OverlayMode::Queue; list_.set_empty_state(tr(L"暂无曲目", L"No tracks"), L""); set_list_items(user_store_.queue); invalidate(); }
         return 0;
       }
       if (wp == VK_OEM_2) { open_search_dialog(); return 0; }
@@ -397,7 +397,7 @@ void MainWindow::on_create() {
   } else {
     show_toast(err, true);
     std::wstring werr = utf8_to_wide(err);
-    MessageBoxW(hwnd_, werr.c_str(), L"Muziko 核心加载失败", MB_OK | MB_ICONERROR);
+    MessageBoxW(hwnd_, werr.c_str(), tr(L"Muziko 核心加载失败", L"Muziko Core Load Failed"), MB_OK | MB_ICONERROR);
   }
 
   BOOL dark_bar = theme_.is_dark ? TRUE : FALSE;
@@ -408,7 +408,7 @@ void MainWindow::on_create() {
           hwnd_,
           [this]() { invalidate(active_tab_ == MainTab::Podcast); },
           [this](const std::string& m, bool e) { show_toast(m, e); })) {
-    show_toast("Windows Media Foundation 音频引擎初始化失败", true);
+    show_toast(tr_u8("Windows Media Foundation 音频引擎初始化失败", "Windows Media Foundation audio engine init failed"), true);
   }
 
   setup_tray();
@@ -442,6 +442,8 @@ void MainWindow::clear_remote_caches() {
   podcast_boards_.clear();
   radio_boards_.clear();
   radio_all_stations_.clear();
+  radio_categories_.clear();
+  active_radio_cat_.clear();
   cloud_playlists_.clear();
   cloud_errors_.clear();
   cloud_loading_.clear();
@@ -466,7 +468,7 @@ void MainWindow::apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus>
   }
   summary_ = std::move(sum);
   if (!summary_.remote_error.empty()) {
-    std::string msg = "无法连接远程服务：" + summary_.remote_error;
+    std::string msg = std::string(tr_u8("无法连接远程服务：", "Cannot connect to remote service: ")) + summary_.remote_error;
     list_.set_error(msg);
     show_toast(msg, true);
     invalidate();
@@ -506,7 +508,7 @@ void MainWindow::apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus>
   if (!enabled_radio_sources_.empty() &&
       std::find(enabled_radio_sources_.begin(), enabled_radio_sources_.end(), user_store_.radio_source) == enabled_radio_sources_.end()) {
     user_store_.radio_source = enabled_radio_sources_.front();
-    active_radio_board_ = (!radio_region_id.empty() && user_store_.radio_source == radio_region_id) ? "hot" : "";
+    active_radio_board_.clear();
     changed = true;
   }
   if (!focus.empty()) {
@@ -526,7 +528,7 @@ void MainWindow::apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus>
     } else if (ftab == "radio" && !enabled_radio_sources_.empty()) {
       if (!fid.empty() && std::find(enabled_radio_sources_.begin(), enabled_radio_sources_.end(), fid) != enabled_radio_sources_.end()) {
         user_store_.radio_source = fid;
-        active_radio_board_ = (!radio_region_id.empty() && fid == radio_region_id) ? "hot" : "";
+        active_radio_board_.clear();
       }
       active_tab_ = MainTab::Radio; user_store_.tab = "radio"; changed = true;
     } else if (ftab == "library" && std::find(order.begin(), order.end(), MainTab::Library) != order.end()) {
@@ -555,7 +557,7 @@ void MainWindow::bootstrap_health(const std::string& focus) {
       boot_connecting_ = false;
       boot_bar_timer_active_ = false;
       if (!ok) {
-        std::string msg = "初始化失败：" + (err.empty() ? std::string("连接核心失败") : err);
+        std::string msg = std::string(tr_u8("初始化失败：", "Initialization failed: ")) + (err.empty() ? std::string(tr_u8("连接核心失败", "Failed to connect to core")) : err);
         list_.set_error(msg);
         show_toast(msg, true);
         invalidate();
@@ -725,7 +727,7 @@ void MainWindow::setup_tray() {
   nid.uCallbackMessage = WM_APP_TRAY_ICON;
   HICON tray_icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101));
   nid.hIcon = tray_icon ? tray_icon : LoadIconW(nullptr, IDI_APPLICATION);
-  wcscpy_s(nid.szTip, L"Muziko · 众乐乐");
+  wcscpy_s(nid.szTip, tr(L"Muziko · 众乐乐", L"Muziko"));
   tray_added_ = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
 }
 
@@ -743,11 +745,11 @@ void MainWindow::show_tray_menu() {
   POINT pt{};
   GetCursorPos(&pt);
   HMENU menu = CreatePopupMenu();
-  AppendMenuW(menu, MF_STRING, kCmdTrayShow, L"显示主窗口");
-  AppendMenuW(menu, MF_STRING, kCmdTrayPlayPause, player_.is_playing() ? L"暂停" : L"播放");
-  AppendMenuW(menu, MF_STRING, kCmdTrayNext, L"下一首");
+  AppendMenuW(menu, MF_STRING, kCmdTrayShow, tr(L"显示主窗口", L"Show Main Window"));
+  AppendMenuW(menu, MF_STRING, kCmdTrayPlayPause, player_.is_playing() ? tr(L"暂停", L"Pause") : tr(L"播放", L"Play"));
+  AppendMenuW(menu, MF_STRING, kCmdTrayNext, tr(L"下一首", L"Next"));
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, kCmdTrayQuit, L"退出 Muziko");
+  AppendMenuW(menu, MF_STRING, kCmdTrayQuit, tr(L"退出 Muziko", L"Quit Muziko"));
   SetForegroundWindow(hwnd_);
   TrackPopupMenu(menu, TPM_RIGHTALIGN | TPM_BOTTOMALIGN, pt.x, pt.y, 0, hwnd_, nullptr);
   DestroyMenu(menu);
@@ -770,7 +772,7 @@ void MainWindow::apply_transfer_imported(const TransferImportResult& res) {
   if (res.kind == "user") {
     user_store_.reload_from_core();
     reload_after_store_reset();
-    show_toast("已导入用户数据", false);
+    show_toast(tr_u8("已导入用户数据", "User data imported"), false);
   } else if (res.kind == "vip") {
     if (res.has_vips) vips_ = res.vips;
     else bootstrap_health();
@@ -779,11 +781,11 @@ void MainWindow::apply_transfer_imported(const TransferImportResult& res) {
     else tab_loaded(MainTab::Discover) = false;
     if (active_tab_ == MainTab::Mine) load_mine();
     invalidate(true);
-    show_toast("已导入平台账号", false);
+    show_toast(tr_u8("已导入平台账号", "Platform accounts imported"), false);
   } else if (res.kind == "sources") {
     clear_remote_caches();
     bootstrap_health(res.health_focus);
-    show_toast(res.health_message.empty() ? "已导入动态音源" : res.health_message, false);
+    show_toast(res.health_message.empty() ? tr_u8("已导入动态音源", "Dynamic sources imported") : res.health_message, false);
     invalidate();
   }
 }
@@ -794,7 +796,7 @@ void MainWindow::handle_scheme_url(const std::wstring& uri, bool probe) {
     MuzikoClient cli; TransferImportResult res; std::string err;
     bool ok = cli.transfer_import("", raw, res, err, probe);
     return [this, res = std::move(res), err = std::move(err), ok, probe]() {
-      if (!ok) { show_toast(err.empty() ? "导入失败" : err, true); return; }
+      if (!ok) { show_toast(err.empty() ? tr_u8("导入失败", "Import failed") : err, true); return; }
       if (res.kind.empty()) return;
       if (probe) { search_query_.clear(); if (active_tab_ == MainTab::Mine) load_mine(); }
       apply_transfer_imported(res);

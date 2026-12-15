@@ -44,10 +44,6 @@ inline constexpr WORD kCmdPodCountryBase = 5500;
 inline constexpr WORD kCmdPodBoardBase = 5550;
 inline constexpr WORD kCmdRadioCountryBase = 5600;
 
-inline constexpr const char* kRadioCategories[] = {
-    "", "音乐", "国际", "交通", "新闻", "文艺", "综合",
-};
-
 struct UiTaskPayload {
   std::function<void()> fn;
 };
@@ -81,7 +77,7 @@ inline TrackItem feed_to_row(const PodcastFeed& f) {
   row.kind = "podcast_feed";
   row.rid = f.id;
   row.title = f.name;
-  row.artist = f.category.empty() ? "播客频道" : f.category;
+  row.artist = f.category.empty() ? tr_u8("播客频道", "Podcast") : f.category;
   row.category = f.category;
   row.url = f.url;
   row.pic = f.pic;
@@ -91,11 +87,11 @@ inline TrackItem feed_to_row(const PodcastFeed& f) {
 }
 
 inline const wchar_t* sort_label_w(const std::string& s) {
-  if (s == "title") return L"标题升序";
-  if (s == "title_desc") return L"标题降序";
-  if (s == "artist") return L"歌手升序";
-  if (s == "artist_desc") return L"歌手降序";
-  return L"默认排序";
+  if (s == "title") return tr(L"标题升序", L"Title ↑");
+  if (s == "title_desc") return tr(L"标题降序", L"Title ↓");
+  if (s == "artist") return tr(L"歌手升序", L"Artist ↑");
+  if (s == "artist_desc") return tr(L"歌手降序", L"Artist ↓");
+  return tr(L"默认排序", L"Default");
 }
 
 inline std::string next_sort_mode(const std::string& cur, bool allow_default = true) {
@@ -143,18 +139,18 @@ inline void sort_local_items(std::vector<TrackItem>& list, const std::string& so
 }
 
 inline std::string podcast_country_label(const std::string& code) {
-  return code.empty() ? "中国" : TrackItem::region_badge_name(code, false);
+  return code.empty() ? tr_u8("中国", "China") : TrackItem::region_badge_name(code, false);
 }
 
 inline std::string podcast_board_label(const std::string& genre,
                                 const std::vector<PodcastBoard>& boards) {
   for (const auto& b : boards) if (b.id == genre) return b.name;
-  return "总榜";
+  return tr_u8("总榜", "Top Charts");
 }
 
 inline std::string radio_country_label(const std::string& code,
                                 const std::vector<CountryOption>& countries) {
-  if (code.empty()) return "全球";
+  if (code.empty()) return tr_u8("全球", "Global");
   std::string mapped = TrackItem::region_badge_name(code, true);
   if (_stricmp(mapped.c_str(), code.c_str()) != 0) return mapped;
   for (const auto& c : countries) if (c.id == code) return c.name;

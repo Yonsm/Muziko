@@ -206,7 +206,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
 
   if (items_.empty()) {
     empty_action_rc_ = {};
-    std::wstring empty_w = error_msg_.empty() ? (empty_msg_.empty() ? L"暂无曲目" : empty_msg_) : utf8_to_wide(error_msg_);
+    std::wstring empty_w = error_msg_.empty() ? (empty_msg_.empty() ? tr(L"暂无曲目", L"No tracks") : empty_msg_) : utf8_to_wide(error_msg_);
     if (!error_msg_.empty()) {
       float cx = (bounds_.left + bounds_.right) * 0.5f;
       float cy = (bounds_.top + bounds_.bottom) * 0.5f;
@@ -219,7 +219,8 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       brush->SetColor(theme.accent);
       dc->FillRoundedRectangle(D2D1::RoundedRect(empty_action_rc_, 18.0f, 18.0f), brush);
       brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f));
-      dc->DrawText(L"重试", 2, empty_fmt_.Get(), empty_action_rc_, brush);
+      const wchar_t* retry_txt = tr(L"重试", L"Retry");
+      dc->DrawText(retry_txt, static_cast<UINT32>(wcslen(retry_txt)), empty_fmt_.Get(), empty_action_rc_, brush);
     } else if (!empty_action_label_.empty()) {
       float cx = (bounds_.left + bounds_.right) * 0.5f;
       float cy = (bounds_.top + bounds_.bottom) * 0.5f;

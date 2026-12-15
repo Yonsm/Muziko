@@ -298,7 +298,7 @@ void UserStore::apply_from_root(const json::Value& root) {
           f.name = it.title;
           f.url = it.url;
           f.pic = it.pic;
-          f.category = it.category.empty() ? "播客" : it.category;
+          f.category = it.category.empty() ? tr_u8("播客", "Podcast") : it.category;
           podcast_subs.push_back(std::move(f));
         }
       } else if (id == "radio") {

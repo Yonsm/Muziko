@@ -102,7 +102,7 @@ class VirtualList {
   bool hover_action_ = false;
   std::string error_msg_;
   std::string loading_feed_url_;
-  std::wstring empty_msg_ = L"暂无曲目";
+  std::wstring empty_msg_ = tr(L"暂无曲目", L"No tracks");
   std::wstring empty_action_label_;
   D2D1_RECT_F empty_action_rc_{};
   std::wstring footer_label_;

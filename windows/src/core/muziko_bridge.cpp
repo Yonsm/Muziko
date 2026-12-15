@@ -1,4 +1,5 @@
 #include "core/muziko_bridge.hpp"
+#include "core/models.hpp"
 #include "store/config_store.hpp"
 
 #if defined(__clang__) || defined(__GNUC__)
@@ -61,7 +62,7 @@ bool MuzikoBridge::open(const std::string& music_dir, std::string& err_out) {
   std::string payload = json::dump(json::Value(std::move(open_args)));
   char* raw = MuzikoOpenService(const_cast<char*>(payload.c_str()));
   if (!raw) {
-    err_out = "内置核心初始化失败（MuzikoOpenService 返回空指针）";
+    err_out = tr_u8("内置核心初始化失败（MuzikoOpenService 返回空指针）", "Built-in core init failed (MuzikoOpenService returned null)");
     return false;
   }
   std::string out(raw);
@@ -98,7 +99,7 @@ std::string MuzikoBridge::current_music_dir() const {
 bool MuzikoBridge::snapshot_handle(std::string& handle_out, std::string& err_out) const {
   std::lock_guard<std::mutex> lock(mu_);
   if (handle_.empty()) {
-    err_out = "内置核心尚未启动";
+    err_out = tr_u8("内置核心尚未启动", "Built-in core is not started");
     return false;
   }
   handle_out = handle_;
@@ -115,14 +116,14 @@ bool MuzikoBridge::invoke(const std::string& op, const json::Object& args,
                            const_cast<char*>(op.c_str()),
                            const_cast<char*>(payload.c_str()));
   if (!raw) {
-    err_out = "内置核心无响应";
+    err_out = tr_u8("内置核心无响应", "Built-in core did not respond");
     return false;
   }
   std::string text(raw);
   MuzikoFreeString(raw);
 
   if (!json::parse(text, result_out) || !result_out.is_object()) {
-    err_out = "内置核心返回了无效 JSON";
+    err_out = tr_u8("内置核心返回了无效 JSON", "Built-in core returned invalid JSON");
     return false;
   }
   std::string err = result_out.str("error");
@@ -143,7 +144,7 @@ bool MuzikoBridge::read_library_pic(const std::string& file,
                                    const_cast<char*>(file.c_str()), &len);
   if (!raw || len <= 0) {
     if (raw) MuzikoFreeString(raw);
-    err_out = "无内嵌封面";
+    err_out = tr_u8("无内嵌封面", "No embedded cover");
     return false;
   }
   bytes_out.assign(reinterpret_cast<const uint8_t*>(raw),

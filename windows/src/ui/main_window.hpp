@@ -116,6 +116,7 @@ class MainWindow {
   void trigger_play_or_fallback();
   void apply_podcast_filter();
   void load_radios();
+  void rebuild_radio_categories();
   void apply_radio_filter();
   void load_mine();
   void show_mine_sub(MineSubTab sub);
@@ -188,9 +189,10 @@ class MainWindow {
   std::vector<PodcastBoard> podcast_boards_;
   std::string active_podcast_genre_;
   std::vector<RadioBoard> radio_boards_;
-  std::string active_radio_board_ = "hot";
+  std::string active_radio_board_;
   std::vector<CountryOption> radio_countries_;
   std::vector<TrackItem> radio_all_stations_;
+  std::vector<std::string> radio_categories_;
   std::string active_radio_cat_;
   std::vector<std::string> local_dirs_;
   std::map<std::string, int> local_dir_counts_;

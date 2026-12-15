@@ -207,7 +207,7 @@ void SmtcController::update_track(const TrackItem* track, bool is_playing,
   ComPtr<ABI::Windows::Media::IMusicDisplayProperties> music;
   if (SUCCEEDED(updater->get_MusicProperties(music.GetAddressOf())) && music) {
     std::wstring title = utf8_to_wide(track->title);
-    std::wstring artist = utf8_to_wide(track->artist.empty() ? "众乐乐" : track->artist);
+    std::wstring artist = utf8_to_wide(track->artist.empty() ? tr_u8("众乐乐", "Muziko") : track->artist);
     std::wstring album = utf8_to_wide(track->album);
     music->put_Title(HStringRef(title).get());
     music->put_Artist(HStringRef(artist).get());

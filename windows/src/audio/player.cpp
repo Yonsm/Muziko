@@ -193,7 +193,7 @@ void PlaybackController::play_list(const std::vector<TrackItem>& tracks, int sta
     playable.push_back(tracks[i]);
   }
   if (playable.empty()) {
-    if (on_toast_) on_toast_("当前列表为空", false);
+    if (on_toast_) on_toast_(tr_u8("当前列表为空", "Queue is empty"), false);
     return;
   }
   // 必须在覆盖队列之前保存上一首的真实进度，避免把 A 的进度误写到新曲目 B
@@ -239,12 +239,12 @@ bool PlaybackController::enqueue_next(const TrackItem& track) {
     user_store_.queue.push_back(track);
     user_store_.queue_index = 0;
     user_store_.save_queue();
-    if (on_toast_) on_toast_("已加入队列：" + track.title, false);
+    if (on_toast_) on_toast_(std::string(tr_u8("已加入队列：", "Added to queue: ")) + track.title, false);
     if (on_change_) on_change_();
     return true;
   }
   if (const auto* cur = current_track(); cur && cur->canonical_key() == key) {
-    if (on_toast_) on_toast_("当前正在播放：" + track.title, false);
+    if (on_toast_) on_toast_(std::string(tr_u8("当前正在播放：", "Now playing: ")) + track.title, false);
     return false;
   }
   for (int i = static_cast<int>(user_store_.queue.size()) - 1; i >= 0; --i) {
@@ -257,7 +257,7 @@ bool PlaybackController::enqueue_next(const TrackItem& track) {
                              static_cast<int>(user_store_.queue.size()));
   user_store_.queue.insert(user_store_.queue.begin() + insert_at, track);
   user_store_.save_queue();
-  if (on_toast_) on_toast_("下一首播放：" + track.title, false);
+  if (on_toast_) on_toast_(std::string(tr_u8("下一首播放：", "Playing next: ")) + track.title, false);
   if (on_change_) on_change_();
   return true;
 }
@@ -308,7 +308,7 @@ void PlaybackController::shuffle_queue() {
     user_store_.queue_index = 0;
   }
   user_store_.save_queue();
-  if (on_toast_) on_toast_("已随机打乱播放队列", false);
+  if (on_toast_) on_toast_(tr_u8("已随机打乱播放队列", "Queue shuffled"), false);
   if (on_change_) on_change_();
 }
 
@@ -368,14 +368,14 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
 
   if (!engine_) {
     smtc_.update_track(&track, false, active_cover_);
-    if (on_toast_) on_toast_("音频引擎未就绪，无法播放：" + track.title, true);
+    if (on_toast_) on_toast_(std::string(tr_u8("音频引擎未就绪，无法播放：", "Audio engine not ready: ")) + track.title, true);
     if (on_change_) on_change_();
     return;
   }
 
   if (track.is_ape()) {
     smtc_.update_track(&track, false, active_cover_);
-    if (on_toast_) on_toast_("Windows 系统媒体引擎暂不支持 APE 格式：" + track.title, true);
+    if (on_toast_) on_toast_(std::string(tr_u8("Windows 系统媒体引擎暂不支持 APE 格式：", "Windows Media Foundation does not support APE: ")) + track.title, true);
     if (on_change_) on_change_();
     return;
   }
@@ -468,7 +468,7 @@ void PlaybackController::start_engine_uri(const std::string& uri, const TrackIte
   HRESULT hr = engine_->SetSource(bstr);
   SysFreeString(bstr);
   if (FAILED(hr)) {
-    handle_failure(play_seq_, "媒体引擎拒绝加载该音频地址");
+    handle_failure(play_seq_, tr_u8("媒体引擎拒绝加载该音频地址", "Media engine rejected audio URL"));
     return;
   }
   playing_track_key_ = track.canonical_key();
@@ -600,7 +600,7 @@ double PlaybackController::cycle_speed() {
     engine_->SetDefaultPlaybackRate(spd);
     engine_->SetPlaybackRate(spd);
   }
-  if (on_toast_) on_toast_("倍速 " + format_speed_label(spd), false);
+  if (on_toast_) on_toast_(std::string(tr_u8("倍速 ", "Speed ")) + format_speed_label(spd), false);
   if (on_change_) on_change_();
   return spd;
 }
@@ -608,7 +608,7 @@ double PlaybackController::cycle_speed() {
 void PlaybackController::set_quality(AudioQuality q) {
   user_store_.quality = q;
   user_store_.save();
-  if (on_toast_) on_toast_("音质已切换：" + quality_label(q), false);
+  if (on_toast_) on_toast_(std::string(tr_u8("音质已切换：", "Quality: ")) + quality_label(q), false);
   if (on_change_) on_change_();
 }
 
@@ -652,10 +652,10 @@ void PlaybackController::cycle_sleep_timer() {
   sleep_minutes_ = kSleepSteps[(cur_idx + 1) % 4];
   if (sleep_minutes_ > 0) {
     sleep_end_unix_ = unix_now() + static_cast<int64_t>(sleep_minutes_) * 60;
-    if (on_toast_) on_toast_(std::to_string(sleep_minutes_) + " 分钟后自动暂停", false);
+    if (on_toast_) on_toast_(std::to_string(sleep_minutes_) + tr_u8(" 分钟后自动暂停", " min sleep timer"), false);
   } else {
     sleep_end_unix_ = 0;
-    if (on_toast_) on_toast_("已关闭睡眠定时", false);
+    if (on_toast_) on_toast_(tr_u8("已关闭睡眠定时", "Sleep timer off"), false);
   }
   if (on_change_) on_change_();
 }
@@ -664,8 +664,13 @@ bool PlaybackController::toggle_favorite(const TrackItem& track) {
   bool added = (track.kind == "radio")
                    ? user_store_.toggle_radio_sub(track)
                    : user_store_.toggle_favorite(track);
-  std::string label = (track.kind == "radio") ? "电台" : "";
-  if (on_toast_) on_toast_(added ? ("已收藏" + label + "：" + track.title) : ("已取消收藏" + label), false);
+  if (on_toast_) {
+    const bool is_rad = (track.kind == "radio");
+    on_toast_(added
+                  ? (std::string(is_rad ? tr_u8("已收藏电台：", "Favorited: ") : tr_u8("已收藏：", "Favorited: ")) + track.title)
+                  : (is_rad ? tr_u8("已取消收藏电台", "Unfavorited") : tr_u8("已取消收藏", "Removed favorite")),
+              false);
+  }
   if (on_change_) on_change_();
   return added;
 }
@@ -696,14 +701,14 @@ void PlaybackController::tick() {
     sleep_minutes_ = 0;
     sleep_end_unix_ = 0;
     pause();
-    if (on_toast_) on_toast_("睡眠定时已到，已自动暂停", false);
+    if (on_toast_) on_toast_(tr_u8("睡眠定时已到，已自动暂停", "Sleep timer ended, paused"), false);
   }
   const auto* cur_t = current_track();
   int64_t stall_limit = (cur_t && (cur_t->kind == "podcast" || cur_t->kind == "radio")) ? 30 : 12;
   if (is_buffering_ && buffering_since_ > 0 &&
       unix_now() - buffering_since_ >= stall_limit) {
     buffering_since_ = 0;
-    handle_failure(play_seq_, "音频流缓冲超时");
+    handle_failure(play_seq_, tr_u8("音频流缓冲超时", "Audio stream buffer timeout"));
     return;
   }
   if (!engine_ || !is_playing_ || playing_track_key_.empty()) return;
@@ -718,7 +723,7 @@ void PlaybackController::tick() {
     pending_resume_ = 0.0;
     if (target < duration_ - 5.0) {
       seek(target);
-      if (on_toast_) on_toast_("已续播至 " + format_time(target), false);
+      if (on_toast_) on_toast_(std::string(tr_u8("已续播至 ", "Resumed at ")) + format_time(target), false);
     }
   }
 
@@ -768,12 +773,12 @@ void PlaybackController::on_media_event(DWORD mf_event) {
     case MF_MEDIA_ENGINE_EVENT_ENDED:
       buffering_since_ = 0;
       if (playing_track_kind_ == "radio") {
-        handle_failure(play_seq_, "直播流中断");
+        handle_failure(play_seq_, tr_u8("直播流中断", "Live stream interrupted"));
         break;
       }
       if (duration_ > 20.0 && position_ > 1.0 &&
           position_ < duration_ - 10.0 && position_ < duration_ * 0.95) {
-        handle_failure(play_seq_, "音频流提前中断");
+        handle_failure(play_seq_, tr_u8("音频流提前中断", "Audio stream ended early"));
         break;
       }
       save_current_progress(true);
@@ -782,7 +787,7 @@ void PlaybackController::on_media_event(DWORD mf_event) {
       break;
     case MF_MEDIA_ENGINE_EVENT_ERROR:
       buffering_since_ = 0;
-      handle_failure(play_seq_, "音频流解码或文件读取失败");
+      handle_failure(play_seq_, tr_u8("音频流解码或文件读取失败", "Audio decode or file read failed"));
       break;
     default:
       break;
@@ -797,7 +802,7 @@ void PlaybackController::on_resolve_result(uint32_t seq, bool ok, const std::str
   if (ok && !uri.empty()) {
     start_engine_uri(uri, *cur);
   } else {
-    handle_failure(seq, err.empty() ? "播放地址解析失败" : err);
+    handle_failure(seq, err.empty() ? std::string(tr_u8("播放地址解析失败", "Failed to resolve playback URL")) : err);
   }
 }
 
@@ -893,9 +898,9 @@ void PlaybackController::handle_failure(uint32_t seq, const std::string& msg) {
 
   if (cur->kind == "library" || cur->kind == "radio" || user_store_.queue.size() <= 1 ||
       consec_errors_ >= 3) {
-    if (on_toast_) on_toast_("播放失败：" + msg + "（" + cur->title + "）", true);
+    if (on_toast_) on_toast_(std::string(tr_u8("播放失败：", "Playback failed: ")) + msg + tr_u8("（", " (") + cur->title + tr_u8("）", ")"), true);
   } else {
-    if (on_toast_) on_toast_("播放失败（" + msg + "），自动切换下一首", true);
+    if (on_toast_) on_toast_(std::string(tr_u8("播放失败（", "Playback failed (")) + msg + tr_u8("），自动切换下一首", "), skipping to next"), true);
     play_next(false);
   }
 }

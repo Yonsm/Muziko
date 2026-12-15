@@ -9,6 +9,8 @@ namespace muziko {
 
 class MuzikoClient {
  public:
+  static bool invoke(const std::string& op, json::Object args, json::Value& res, std::string& err);
+
   bool set_remote(const std::string& url, std::string& err);
   bool fetch_health(ServiceSummary& out, std::string& err);
   bool fetch_local(const std::string& q, const std::string& dir,
@@ -29,9 +31,9 @@ class MuzikoClient {
   bool export_playlist(const std::string& target_source, const std::string& name,
                        const std::vector<TrackItem>& tracks, std::string& msg_out,
                        std::string& err, const std::string& dir = "",
-                       const std::string& lang = "zh", const std::string& from_source = "",
+                       const std::string& from_source = "",
                        const std::string& from_id = "");
-  std::string fetch_export_progress(const std::string& target_source, const std::string& lang = "zh");
+  std::string fetch_export_progress(const std::string& target_source);
   bool fetch_radios(std::vector<TrackItem>& out, std::string& err);
   bool fetch_radio_boards(const std::string& id, int limit, const std::string& country,
                           RadioBoardsResult& out, std::string& err);

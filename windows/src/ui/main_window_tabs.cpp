@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <string_view>
 #include <thread>
+#include <unordered_set>
 
 namespace muziko {
 
@@ -29,7 +31,7 @@ void MainWindow::sync_scan_bar(bool scanning) {
 void MainWindow::rescan_library() {
   if (!summary_.can_write_library()) { load_library(search_query_, local_dir_filter_); return; }
   local_scanning_ = true;
-  list_.set_empty_state(L"正在扫描曲库...", L"");
+  list_.set_empty_state(tr(L"正在扫描曲库…", L"Scanning library…"), L"");
   sync_scan_bar(true);
   run_bg_task([this]() -> std::function<void()> {
     MuzikoClient cli; std::string err;
@@ -101,19 +103,19 @@ void MainWindow::restore_or_reload_current_tab() {
   local_loading_more_ = false;
   set_tab_loading(tab_loading_tab_, false);
   list_.set_error("");
-  list_.set_empty_state(L"暂无曲目", L"");
+  list_.set_empty_state(tr(L"暂无曲目", L"No tracks"), L"");
   switch (active_tab_) {
     case MainTab::Discover: {
       bool has_board = std::any_of(boards_.begin(), boards_.end(), [this](const BoardInfo& b) { return active_online_source_.empty() || b.source == active_online_source_; });
-      if (search_query_.empty()) list_.set_empty_state(has_board ? L"选择榜单或输入歌名搜索" : L"输入歌名或歌手搜索", L"");
+      if (search_query_.empty()) list_.set_empty_state(has_board ? tr(L"选择榜单或输入歌名搜索", L"Select a chart or search tracks") : tr(L"输入歌名或歌手搜索", L"Search by song or artist"), L"");
       set_list_items(discover_tracks_);
       break;
     }
     case MainTab::Library:
       if (!summary_.is_remote() && search_query_.empty() && local_dir_filter_.empty())
-        list_.set_empty_state(L"暂无本地音频", L"选择目录");
+        list_.set_empty_state(tr(L"暂无本地音频", L"No local audio"), tr(L"选择目录", L"Choose Folder"));
       else
-        list_.set_empty_state(summary_.is_remote() ? L"远程曲库暂无音频" : L"没有匹配的曲目", L"");
+        list_.set_empty_state(summary_.is_remote() ? tr(L"远程曲库暂无音频", L"No audio in remote library") : tr(L"没有匹配的曲目", L"No matching tracks"), L"");
       set_list_items(local_tracks_);
       break;
     case MainTab::Podcast: apply_podcast_filter(); break;
@@ -126,7 +128,7 @@ void MainWindow::restore_or_reload_current_tab() {
 
 void MainWindow::reload_current_tab() {
   list_.set_error("");
-  list_.set_empty_state(L"暂无曲目", L"");
+  list_.set_empty_state(tr(L"暂无曲目", L"No tracks"), L"");
   invalidate();
   switch (active_tab_) {
     case MainTab::Discover: load_discover(); break;
@@ -185,16 +187,16 @@ void MainWindow::load_discover() {
         if (gen != req_gen_) return;
         set_tab_loading(MainTab::Discover, false);
         list_.set_error((!err.empty() && tracks.empty()) ? err : "");
-        list_.set_empty_state(is_search ? L"未找到匹配结果" : L"未找到匹配的歌单", L"");
+        list_.set_empty_state(is_search ? tr(L"未找到匹配结果", L"No matching results") : tr(L"未找到匹配的歌单", L"No matching playlists"), L"");
         if (!err.empty() && !tracks.empty()) {
           show_toast(err, true);
         } else if (!tracks.empty() && !incomplete.empty()) {
           std::string names;
           for (size_t i = 0; i < incomplete.size(); ++i) {
-            if (i > 0) names += "、";
+            if (i > 0) names += tr_u8("、", ", ");
             names += provider_short_name(incomplete[i]);
           }
-          show_toast("部分音源超时，已展示其余结果（" + names + "）", false);
+          show_toast(std::string(tr_u8("部分音源超时，已展示其余结果（", "Some sources timed out, showing partial results (")) + names + tr_u8("）", ")"), false);
         }
         board_offset_ = is_search ? 30 : static_cast<int>(tracks.size());
         board_has_more_ = has_more && !tracks.empty() && board_offset_ < max_off;
@@ -232,7 +234,7 @@ void MainWindow::load_discover() {
       board_offset_ = static_cast<int>(tracks.size());
       board_has_more_ = has_more && board_offset_ < 500;
       list_.set_error((!err.empty() && tracks.empty()) ? err : "");
-      list_.set_empty_state(bid.empty() ? L"输入歌名或歌手搜索" : L"选择榜单或输入歌名搜索", L"");
+      list_.set_empty_state(bid.empty() ? tr(L"输入歌名或歌手搜索", L"Search by song or artist") : tr(L"选择榜单或输入歌名搜索", L"Select a chart or search tracks"), L"");
       if (!err.empty() && !tracks.empty()) show_toast(err, true);
       discover_tracks_ = std::move(tracks);
       tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
@@ -245,10 +247,10 @@ void MainWindow::load_discover() {
 void MainWindow::sync_list_footer() {
   bool is_queue = (overlay_ == OverlayMode::Queue);
   if (!is_queue && active_tab_ == MainTab::Discover && board_has_more_ && !discover_tracks_.empty()) {
-    list_.set_footer(board_loading_more_ ? L"加载中..." : L"加载更多", board_loading_more_);
+    list_.set_footer(board_loading_more_ ? tr(L"加载中…", L"Loading…") : tr(L"加载更多", L"Load More"), board_loading_more_);
   } else if (!is_queue && active_tab_ == MainTab::Library && local_has_more_ && !local_tracks_.empty()) {
     int rem = (std::max)(1, local_total_ - local_offset_);
-    list_.set_footer(local_loading_more_ ? L"加载中..." : (L"加载更多（剩余 " + std::to_wstring(rem) + L" 首）"), local_loading_more_);
+    list_.set_footer(local_loading_more_ ? tr(L"加载中…", L"Loading…") : (tr(L"加载更多（剩余 ", L"Load More (") + std::to_wstring(rem) + tr(L" 首）", L" left)")), local_loading_more_);
   } else {
     list_.set_footer(L"", false);
   }
@@ -327,11 +329,11 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
       if (local_scanning_) next_scan_poll_ms_ = GetTickCount64() + 800;
       sync_scan_bar(local_scanning_);
       if (local_scanning_) {
-        list_.set_empty_state(L"正在扫描曲库...", L"");
+        list_.set_empty_state(tr(L"正在扫描曲库…", L"Scanning library…"), L"");
       } else if (!summary_.is_remote() && q.empty() && dir.empty()) {
-        list_.set_empty_state(L"暂无本地音频", L"选择目录");
+        list_.set_empty_state(tr(L"暂无本地音频", L"No local audio"), tr(L"选择目录", L"Choose Folder"));
       } else {
-        list_.set_empty_state(summary_.is_remote() ? L"远程曲库暂无音频" : L"没有匹配的曲目", L"");
+        list_.set_empty_state(summary_.is_remote() ? tr(L"远程曲库暂无音频", L"No audio in remote library") : tr(L"没有匹配的曲目", L"No matching tracks"), L"");
       }
       local_offset_ = static_cast<int>(page.tracks.size());
       local_total_ = page.total;
@@ -390,7 +392,7 @@ void MainWindow::open_podcast_feed(const PodcastFeed& f, bool open_queue) {
       std::all_of(user_store_.queue.begin(), user_store_.queue.end(), [&](const TrackItem& it) { return it.kind == "podcast" && it.feed_url == f.url; })) {
     if (open_queue) {
       overlay_ = OverlayMode::Queue;
-      list_.set_empty_state(L"暂无曲目", L"");
+      list_.set_empty_state(tr(L"暂无曲目", L"No tracks"), L"");
       set_list_items(user_store_.queue);
       invalidate();
     } else {
@@ -410,14 +412,14 @@ void MainWindow::trigger_play_or_fallback() {
   if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcast) {
     if (!user_store_.podcast_subs.empty()) load_podcast_episodes(user_store_.podcast_subs[0], true);
     else if (!user_store_.podcast_fav_episodes.empty()) { active_playlist_key_.clear(); active_queue_title_.clear(); queue_sort_mode_.clear(); player_.play_list(user_store_.podcast_fav_episodes, 0); }
-    else show_toast("暂无可播放内容", false);
+    else show_toast(tr_u8("暂无可播放内容", "Nothing to play"), false);
     return;
   }
-  if (list_.items().empty()) { show_toast("暂无可播放内容", false); return; }
+  if (list_.items().empty()) { show_toast(tr_u8("暂无可播放内容", "Nothing to play"), false); return; }
   const auto& first = list_.items()[0];
   if (first.kind == "podcast_feed") {
     load_podcast_episodes({first.rid.empty() ? first.url : first.rid, first.title,
-                           first.category.empty() ? "播客" : first.category, first.url, first.pic, first.source},
+                           first.category.empty() ? tr_u8("播客", "Podcast") : first.category, first.url, first.pic, first.source},
                           true);
   } else {
     active_playlist_key_.clear(); active_queue_title_.clear(); queue_sort_mode_.clear();
@@ -429,7 +431,7 @@ void MainWindow::trigger_play_or_fallback() {
 void MainWindow::toggle_track_favorite(const TrackItem& t) {
   if (t.kind == "radio") {
     bool added = user_store_.toggle_radio_sub(t);
-    show_toast(added ? "已收藏电台" : "已取消电台收藏", false);
+    show_toast(added ? tr_u8("已收藏电台", "Favorited") : tr_u8("已取消电台收藏", "Unfavorited"), false);
     if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Radio) load_mine();
     else invalidate();
   } else {
@@ -462,7 +464,7 @@ void MainWindow::load_podcast_episodes(const PodcastFeed& feed, bool open_queue)
       if (!err.empty()) { invalidate(false); show_toast(err, true); return; }
       if (eps.empty()) {
         feeds_.erase(std::remove_if(feeds_.begin(), feeds_.end(), [&](const PodcastFeed& f) { return f.url == furl; }), feeds_.end());
-        show_toast("该播客暂无内容，已隐藏", false);
+        show_toast(tr_u8("该播客暂无内容，已隐藏", "No episodes available, hidden"), false);
         if (active_tab_ == MainTab::Podcast) apply_podcast_filter();
         return;
       }
@@ -489,7 +491,7 @@ void MainWindow::load_podcast_episodes(const PodcastFeed& feed, bool open_queue)
       player_.play_list(eps, start_idx >= 0 ? start_idx : 0);
       if (open_queue) {
         overlay_ = OverlayMode::Queue;
-        list_.set_empty_state(L"暂无曲目", L"");
+        list_.set_empty_state(tr(L"暂无曲目", L"No tracks"), L"");
         set_list_items(user_store_.queue);
         invalidate();
       }
@@ -542,14 +544,25 @@ void MainWindow::load_podcasts() {
   });
 }
 
+void MainWindow::rebuild_radio_categories() {
+  radio_categories_.clear();
+  std::unordered_set<std::string_view> seen;
+  for (const auto& s : radio_all_stations_) {
+    if (!s.category.empty() && seen.insert(s.category).second) radio_categories_.push_back(s.category);
+  }
+  if (!active_radio_cat_.empty() &&
+      std::find(radio_categories_.begin(), radio_categories_.end(), active_radio_cat_) == radio_categories_.end()) {
+    active_radio_cat_.clear();
+  }
+}
+
 void MainWindow::apply_radio_filter() {
   if (summary_.feed_is_remote("radio", user_store_.radio_source) || active_radio_cat_.empty()) {
     set_list_items(radio_all_stations_);
   } else {
     std::vector<TrackItem> filtered;
     for (const auto& s : radio_all_stations_) {
-      std::string cat = s.category.empty() ? "综合" : s.category;
-      if (cat == active_radio_cat_) filtered.push_back(s);
+      if (s.category == active_radio_cat_) filtered.push_back(s);
     }
     set_list_items(std::move(filtered));
   }
@@ -565,7 +578,7 @@ void MainWindow::load_radios() {
   bool is_remote = summary_.feed_is_remote("radio", src);
   std::string radio_region_id = summary_.feed_region_id("radio");
   bool is_region = !radio_region_id.empty() && src == radio_region_id;
-  std::string board = (is_region && active_radio_board_.empty()) ? "hot" : active_radio_board_;
+  std::string board = active_radio_board_;
   std::string country = is_region ? user_store_.radio_country : src;
   std::vector<TrackItem> subs = user_store_.radio_subs;
   run_bg_task([this, gen, src, is_remote, is_region, board, country, subs = std::move(subs)]() -> std::function<void()> {
@@ -612,6 +625,7 @@ void MainWindow::load_radios() {
       if (gen != req_gen_) return;
       set_tab_loading(MainTab::Radio, false);
       radio_all_stations_ = std::move(items);
+      rebuild_radio_categories();
       list_.set_error((!err.empty() && radio_all_stations_.empty()) ? err : "");
       if (!err.empty() && !radio_all_stations_.empty()) show_toast(err, true);
       tab_loaded(MainTab::Radio) = err.empty() || !radio_all_stations_.empty();
@@ -650,7 +664,7 @@ void MainWindow::load_cloud_playlists(const std::string& src, bool refresh) {
     return [this, src, ok, err = std::move(err), list = std::move(list)]() mutable {
       cloud_loading_.erase(src);
       if (!ok) {
-        std::string msg = err.empty() ? "加载云端歌单失败" : err;
+        std::string msg = err.empty() ? tr_u8("加载云端歌单失败", "Failed to load cloud playlists") : err;
         cloud_errors_[src] = msg;
         auto it = cloud_playlists_.find(src);
         if (it != cloud_playlists_.end() && !it->second.empty()) show_toast(msg, true);
@@ -673,7 +687,7 @@ void MainWindow::open_collection_item(const TrackItem& item, bool open_queue) {
   if (item.source == "_local") {
     for (const auto& pl : user_store_.playlists) {
       if (pl.id == item.rid) {
-        if (pl.items.empty()) { show_toast("歌单还是空的", false); return; }
+        if (pl.items.empty()) { show_toast(tr_u8("歌单还是空的", "Playlist is empty"), false); return; }
         auto items = pl.items;
         sort_tracks_range(items.begin(), items.end(), user_store_.sort);
         player_.play_list(items, 0);
@@ -692,7 +706,7 @@ void MainWindow::open_collection_item(const TrackItem& item, bool open_queue) {
     bool ok = cli.fetch_online_playlist_detail(src, id, "", 500, 0, pl, tracks, err);
     std::string q_title = !fallback_title.empty() ? fallback_title : pl.title;
     return [this, ok, pl_key, q_title, tracks = std::move(tracks), err, open_queue, sort]() mutable {
-      if (!ok || tracks.empty()) { show_toast(err.empty() ? "该歌单暂无曲目" : err, !err.empty()); return; }
+      if (!ok || tracks.empty()) { show_toast(err.empty() ? tr_u8("该歌单暂无曲目", "No tracks in playlist") : err, !err.empty()); return; }
       sort_tracks_range(tracks.begin(), tracks.end(), sort);
       player_.play_list(tracks, 0);
       active_playlist_key_ = pl_key;
@@ -718,7 +732,7 @@ void MainWindow::export_playlist_async(const std::string& target_source, const s
   if (exporting_) return;
   exporting_ = true;
   std::string sl = provider_short_name(target_source);
-  show_toast("正在推至" + sl + "…", false, true);
+  show_toast(std::string(tr_u8("正在推至", "Pushing to ")) + sl + "…", false, true);
   auto done = std::make_shared<std::atomic<bool>>(false);
   run_bg_task([this, g = gate_, target_source, done]() -> std::function<void()> {
     std::string last;
@@ -726,7 +740,7 @@ void MainWindow::export_playlist_async(const std::string& target_source, const s
     while (!done->load() && g->alive.load()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(800));
       if (done->load() || !g->alive.load()) break;
-      std::string prog = cli.fetch_export_progress(target_source, "zh");
+      std::string prog = cli.fetch_export_progress(target_source);
       if (!prog.empty() && prog != last) {
         last = prog;
         if (HWND target = g->hwnd.load()) {
@@ -741,12 +755,12 @@ void MainWindow::export_playlist_async(const std::string& target_source, const s
   });
   run_bg_task([this, target_source, sl, name, tracks, dir, from_source, from_id, done]() -> std::function<void()> {
     MuzikoClient cli; std::string msg, err;
-    bool ok = cli.export_playlist(target_source, name, tracks, msg, err, dir, "zh", from_source, from_id);
+    bool ok = cli.export_playlist(target_source, name, tracks, msg, err, dir, from_source, from_id);
     done->store(true);
     return [this, ok, target_source, sl, msg = std::move(msg), err]() {
       exporting_ = false;
       if (ok) cloud_playlists_.erase(target_source);
-      show_toast(ok ? (msg.empty() ? ("已推至" + sl) : msg) : (err.empty() ? "推送失败" : err), !ok, true);
+      show_toast(ok ? (msg.empty() ? (std::string(tr_u8("已推至", "Pushed to ")) + sl) : msg) : (err.empty() ? tr_u8("推送失败", "Push failed") : err), !ok, true);
     };
   });
 }
@@ -765,7 +779,7 @@ void MainWindow::load_mine() {
     for (const auto& pl : user_store_.playlists) {
       TrackItem row; row.kind = "playlist"; row.source = "_local"; row.rid = pl.id;
       row.title = pl.name;
-      row.artist = pl.items.empty() ? "空歌单" : (std::to_string(pl.items.size()) + " 首");
+      row.artist = pl.items.empty() ? tr_u8("空歌单", "Empty playlist") : (std::to_string(pl.items.size()) + tr_u8(" 首", " tracks"));
       for (const auto& it : pl.items) if (!it.pic.empty()) { row.pic = it.pic; break; }
       rows.push_back(std::move(row));
     }
@@ -788,13 +802,13 @@ void MainWindow::load_mine() {
       if (low(it.title).find(kw) != std::string::npos || low(it.artist).find(kw) != std::string::npos || low(it.album).find(kw) != std::string::npos) filtered.push_back(std::move(it));
     }
     rows = std::move(filtered);
-    list_.set_empty_state((mine_sub_ == MineSubTab::LocalPlaylists || mine_sub_ == MineSubTab::CloudPlaylists) ? L"没有匹配的歌单" : L"没有匹配的曲目", L"");
+    list_.set_empty_state((mine_sub_ == MineSubTab::LocalPlaylists || mine_sub_ == MineSubTab::CloudPlaylists) ? tr(L"没有匹配的歌单", L"No matching playlists") : tr(L"没有匹配的曲目", L"No matching tracks"), L"");
   } else if (mine_sub_ == MineSubTab::LocalPlaylists) {
-    list_.set_empty_state(L"暂无自建歌单", L"");
+    list_.set_empty_state(tr(L"暂无自建歌单", L"No local playlists"), L"");
   } else if (mine_sub_ == MineSubTab::CloudPlaylists) {
-    list_.set_empty_state(L"暂无云端歌单", L"");
+    list_.set_empty_state(tr(L"暂无云端歌单", L"No cloud playlists"), L"");
   } else {
-    list_.set_empty_state(L"暂无曲目", L"");
+    list_.set_empty_state(tr(L"暂无曲目", L"No tracks"), L"");
   }
   if (mine_sub_ == MineSubTab::CloudPlaylists && rows.empty() && search_query_.empty()) {
     auto eit = cloud_errors_.find(active_cloud_source_);

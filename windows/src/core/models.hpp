@@ -15,6 +15,11 @@
 
 namespace muziko {
 
+bool is_zh();
+std::string default_lang_code();
+inline const wchar_t* tr(const wchar_t* zh, const wchar_t* en) { return is_zh() ? zh : en; }
+inline const char* tr_u8(const char* zh, const char* en) { return is_zh() ? zh : en; }
+
 enum class AudioQuality { Standard, High, Lossless };
 
 inline std::string quality_to_raw(AudioQuality q) {
@@ -27,9 +32,9 @@ inline std::string quality_to_raw(AudioQuality q) {
 
 inline std::string quality_label(AudioQuality q) {
   switch (q) {
-    case AudioQuality::Standard: return "标准";
-    case AudioQuality::Lossless: return "无损";
-    default: return "极高";
+    case AudioQuality::Standard: return tr_u8("标准", "Standard");
+    case AudioQuality::Lossless: return tr_u8("无损", "Lossless");
+    default: return tr_u8("极高", "High");
   }
 }
 
@@ -52,10 +57,10 @@ inline std::string play_mode_to_raw(PlayMode m) {
 
 inline std::string play_mode_label(PlayMode m) {
   switch (m) {
-    case PlayMode::Single: return "单曲循环";
-    case PlayMode::Shuffle: return "随机播放";
-    case PlayMode::Order: return "顺序播放";
-    default: return "列表循环";
+    case PlayMode::Single: return tr_u8("单曲循环", "Repeat One");
+    case PlayMode::Shuffle: return tr_u8("随机播放", "Shuffle");
+    case PlayMode::Order: return tr_u8("顺序播放", "Sequential");
+    default: return tr_u8("列表循环", "Repeat All");
   }
 }
 
@@ -93,7 +98,7 @@ inline std::string lookup_source_name(const std::string& code, const std::string
 }
 
 inline std::string provider_short_name(const std::string& code) {
-  return code.empty() ? "在线" : lookup_source_name(code);
+  return code.empty() ? tr_u8("在线", "Online") : lookup_source_name(code);
 }
 
 inline std::string format_speed_label(double spd) {
@@ -192,26 +197,29 @@ struct TrackItem {
   static std::string region_badge_name(const std::string& code, bool is_radio) {
     std::string up;
     for (char ch : code) up.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
-    if (is_radio && up.empty()) return "全球";
-    static constexpr const char* kMap[][2] = {
-        {"CN", "中国"}, {"US", "美国"}, {"GB", "英国"}, {"JP", "日本"}, {"KR", "韩国"},
-        {"DE", "德国"}, {"FR", "法国"}, {"SG", "新加坡"}, {"CA", "加拿大"}, {"AU", "澳大利亚"},
-        {"HK", "中国香港"}, {"MO", "中国澳门"}, {"TW", "中国台湾"}};
-    for (const auto& kv : kMap) if (up == kv[0]) return kv[1];
+    if (is_radio && up.empty()) return tr_u8("全球", "Global");
+    struct CountryEntry { const char* code; const char* zh; const char* en; };
+    static constexpr CountryEntry kMap[] = {
+        {"CN", "中国", "China"}, {"US", "美国", "United States"}, {"GB", "英国", "United Kingdom"},
+        {"JP", "日本", "Japan"}, {"KR", "韩国", "South Korea"}, {"DE", "德国", "Germany"},
+        {"FR", "法国", "France"}, {"SG", "新加坡", "Singapore"}, {"CA", "加拿大", "Canada"},
+        {"AU", "澳大利亚", "Australia"}, {"HK", "中国香港", "Hong Kong"},
+        {"MO", "中国澳门", "Macao"}, {"TW", "中国台湾", "Taiwan"}};
+    for (const auto& kv : kMap) if (up == kv.code) return is_zh() ? kv.zh : kv.en;
     return up.empty() ? "CN" : up;
   }
 
   std::string source_badge() const {
-    if (kind == "radio") return source.empty() ? "电台" : lookup_source_name(source, "radio");
-    if (kind == "podcast") return source.empty() ? "播客" : lookup_source_name(source, "podcast");
-    if (kind == "library") return "曲库";
+    if (kind == "radio") return source.empty() ? tr_u8("电台", "Radio") : lookup_source_name(source, "radio");
+    if (kind == "podcast") return source.empty() ? tr_u8("播客", "Podcast") : lookup_source_name(source, "podcast");
+    if (kind == "library") return tr_u8("曲库", "Library");
     return provider_short_name(source);
   }
 
   std::string subtitle() const {
     std::vector<std::string> parts;
     if (kind == "radio") {
-      parts.push_back(category.empty() ? "综合" : category);
+      parts.push_back(category.empty() ? tr_u8("综合", "General") : category);
       if (!codec.empty() || bitrate > 0) {
         std::string fmt = (!codec.empty() && bitrate > 0)
                               ? (codec + " " + std::to_string(bitrate) + "k")
@@ -220,7 +228,7 @@ struct TrackItem {
       }
       if (!country.empty()) parts.push_back(country);
       if (!tags.empty()) parts.push_back(tags);
-      if (parts.empty()) parts.push_back("网络电台");
+      if (parts.empty()) parts.push_back(tr_u8("网络电台", "Internet Radio"));
     } else if (kind == "podcast") {
       if (!artist.empty()) parts.push_back(artist);
       if (!pub_date.empty()) parts.push_back(pub_date);
@@ -235,9 +243,9 @@ struct TrackItem {
       if (!duration.empty()) parts.push_back(duration);
     }
     if (parts.empty()) {
-      if (kind == "podcast") return "播客节目";
-      if (kind == "library") return "曲库";
-      return "音乐";
+      if (kind == "podcast") return tr_u8("播客节目", "Podcast");
+      if (kind == "library") return tr_u8("曲库", "Library");
+      return tr_u8("音乐", "Music");
     }
     std::string out;
     for (size_t i = 0; i < parts.size(); ++i) {
@@ -320,6 +328,7 @@ struct TrackItem {
     if (out.url.empty()) out.url = out.direct_url;
     if (out.direct_url.empty() && (out.kind == "radio" || out.kind == "podcast")) out.direct_url = out.url;
     out.category = v.str("category");
+    if (out.kind == "radio" && out.category.empty()) out.category = tr_u8("综合", "General");
     out.vip_tag = v.str("vipTag");
     out.vip_playable = v.boolean("vipPlayable", false);
     out.pub_date = v.str("pubDate");
@@ -346,7 +355,7 @@ struct TrackItem {
 struct PodcastFeed {
   std::string id;
   std::string name;
-  std::string category = "播客";
+  std::string category = tr_u8("播客", "Podcast");
   std::string url;
   std::string pic;
   std::string source;
@@ -361,7 +370,7 @@ struct PodcastFeed {
     out = PodcastFeed{};
     out.id = std::move(id);
     out.name = std::move(name);
-    out.category = v.str("category", "播客");
+    out.category = v.str("category", tr_u8("播客", "Podcast"));
     out.url = std::move(url);
     out.pic = v.str("pic");
     out.source = v.str("source");
@@ -374,19 +383,16 @@ struct CountryOption {
   std::string name;
 };
 
-struct PodcastBoard {
+struct FeedBoard {
   std::string id;
   std::string name;
 };
+using PodcastBoard = FeedBoard;
+using RadioBoard = FeedBoard;
 
 struct PodcastBoardsResult {
   std::vector<PodcastBoard> boards;
   std::vector<PodcastFeed> feeds;
-};
-
-struct RadioBoard {
-  std::string id;
-  std::string name;
 };
 
 struct RadioBoardsResult {

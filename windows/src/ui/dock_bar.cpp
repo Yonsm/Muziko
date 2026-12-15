@@ -26,11 +26,11 @@ DockHitAction tab_hit_action(MainTab t) {
 
 const wchar_t* tab_label(MainTab t) {
   switch (t) {
-    case MainTab::Library: return L"曲库";
-    case MainTab::Podcast: return L"播客";
-    case MainTab::Radio: return L"电台";
-    case MainTab::Mine: return L"我的";
-    default: return L"发现";
+    case MainTab::Library: return tr(L"曲库", L"Library");
+    case MainTab::Podcast: return tr(L"播客", L"Podcast");
+    case MainTab::Radio: return tr(L"电台", L"Radio");
+    case MainTab::Mine: return tr(L"我的", L"Mine");
+    default: return tr(L"发现", L"Discover");
   }
 }
 
@@ -222,7 +222,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     float text_left = cov_rc.right + (L.is_narrow ? 8.0f : 10.0f);
     const bool is_live = (cur && cur->kind == "radio");
     if (text_right > text_left + 40.0f) {
-      std::wstring title = cur ? utf8_to_wide(cur->title) : L"Muziko · 众乐乐";
+      std::wstring title = cur ? utf8_to_wide(cur->title) : tr(L"Muziko · 众乐乐", L"Muziko");
       brush->SetColor(theme.text_primary);
       float time_reserve = is_live ? 0.0f : (L.is_narrow ? 76.0f : 90.0f);
       dc->DrawText(title.c_str(), static_cast<UINT32>(title.size()), left_fmt,
@@ -230,7 +230,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                    brush);
 
       if (is_live) {
-        std::wstring live_txt = player.is_proxied() ? L"LIVE 实时直播 · 代理" : L"LIVE 实时直播";
+        std::wstring live_txt = player.is_proxied() ? tr(L"LIVE 实时直播 · 代理", L"LIVE · Proxy") : tr(L"LIVE 实时直播", L"LIVE");
         brush->SetColor(theme.accent);
         dc->DrawText(live_txt.c_str(), static_cast<UINT32>(live_txt.size()), left_fmt,
                      D2D1::RectF(text_left, bot_y - 22.0f, text_right, bot_y - 4.0f), brush);
