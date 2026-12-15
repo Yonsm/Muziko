@@ -57,6 +57,7 @@ class MainWindow {
     std::wstring label;
     std::wstring badge;
     std::function<void()> on_click;
+    bool show_dot = false;
   };
   struct PopupMenuState {
     bool open = false;
@@ -195,6 +196,10 @@ class MainWindow {
   void setup_tray();
   void remove_tray();
   void show_tray_menu();
+
+  bool has_visible_update() const;
+  void check_for_updates(bool manual, bool force = false);
+  void open_update_dialog(const UpdateInfo& info);
 
   /// 启动受 TaskGate 保护的后台任务；ui_fn 仅在窗口仍存活时于 UI 线程执行。
   void run_bg_task(std::function<std::function<void()>()> work);
@@ -375,6 +380,8 @@ class MainWindow {
   std::string batch_dl_status_;
   std::shared_ptr<std::atomic<bool>> batch_dl_cancel_ = std::make_shared<std::atomic<bool>>(false);
   D2D1_RECT_F dl_cancel_rc_{};
+  std::optional<UpdateInfo> available_update_;
+  bool update_checking_ = false;
 };
 
 }  // namespace muziko

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <climits>
+#include <cstdint>
 #include <string>
 
 namespace muziko {
@@ -35,6 +36,7 @@ struct AppConfig {
   CloseBehavior close_behavior = CloseBehavior::Smart;
   int window_x = INT_MIN, window_y = INT_MIN, window_w = 1120, window_h = 740;
   bool window_max = false;
+  int64_t last_update_check_at = 0;
 
   void set_close_behavior(CloseBehavior b) {
     close_behavior = b;

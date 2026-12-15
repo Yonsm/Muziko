@@ -820,4 +820,19 @@ bool MuzikoClient::manage_sources(const SourcesRequest& req,
   return true;
 }
 
+bool MuzikoClient::check_update(bool force, UpdateInfo& out, std::string& err) {
+#ifndef APP_VERSION
+#define APP_VERSION "dev"
+#endif
+  json::Object args{{"platform", "windows"}, {"arch", "amd64"}, {"packageType", "exe"},
+                    {"clientVersion", APP_VERSION}, {"force", force}};
+  json::Value res;
+  if (!invoke("check_update", std::move(args), res, err)) return false;
+  out = {res.boolean("hasUpdate", false), res.int64("assetSize", 0),
+         res.str("currentVersion", APP_VERSION), res.str("latestVersion"),
+         res.str("publishedAt"), res.str("releaseNotes"),
+         res.str("releaseUrl"), res.str("downloadUrl"), res.str("sha256")};
+  return true;
+}
+
 }  // namespace muziko

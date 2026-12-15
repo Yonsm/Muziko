@@ -639,6 +639,20 @@ struct ProgressEntry {
   int64_t updated_at = 0;
 };
 
+struct UpdateInfo {
+  bool has_update = false;
+  int64_t asset_size = 0;
+  std::string current_version, latest_version, published_at, release_notes, release_url, download_url, sha256;
+
+  bool can_in_place_exe_update() const {
+    auto path = download_url.substr(0, download_url.find_first_of("?#"));
+    if (path.size() < 4) return false;
+    auto tail = path.substr(path.size() - 4);
+    for (char& c : tail) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return tail == ".exe";
+  }
+};
+
 inline std::string format_time(double sec) {
   if (!std::isfinite(sec) || sec < 0.0) return "00:00";
   int total = static_cast<int>(std::floor(sec));

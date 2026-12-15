@@ -57,7 +57,11 @@ using AboutLiveCallback = std::function<bool(const std::wstring& cmd)>;
 AboutAction show_about(HWND owner, const ServiceSummary& summary,
                        const UserStore& personal,
                        std::wstring* out_cmd = nullptr,
-                       AboutLiveCallback on_live_cmd = nullptr);
+                       AboutLiveCallback on_live_cmd = nullptr,
+                       const UpdateInfo* available_update = nullptr);
+
+enum class UpdateDialogAction { Close = 0, IgnoreVersion, AppliedAndRestart };
+UpdateDialogAction show_update_dialog(HWND owner, const UpdateInfo& info);
 
 /// 平台账号弹窗实时回调：传入动作（如 "qr:0" / "manual:0" / "logout:0"）并刷新 vip_list，
 /// 返回 true 表示调用方已处理并保持弹窗打开。

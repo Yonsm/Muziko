@@ -90,6 +90,8 @@ bool UserStore::save() const {
   kv["radio_country"] = upper_ascii(radio_country);
   kv["sort"] = sort;
   kv["proxy"] = force_proxy ? json::Value("1") : json::Value(nullptr);
+  kv["ignoredUpdateVersion"] = ignored_update_version.empty() ? json::Value(nullptr) : json::Value(ignored_update_version);
+  kv["autoCheckUpdate"] = auto_check_update;
   bool ok = false;
   invoke_store("store_set", kv, ok);
   return ok;
@@ -430,6 +432,8 @@ void UserStore::apply_from_root(const json::Value& root) {
   if (root.get("radio_country")) radio_country = root.str("radio_country");
   if (root.get("sort")) { auto s = root.str("sort"); sort = (s == "title" || s == "title_desc" || s == "artist" || s == "artist_desc") ? s : ""; }
   if (root.get("proxy")) force_proxy = (root.str("proxy") == "1");
+  if (root.get("ignoredUpdateVersion")) ignored_update_version = root.str("ignoredUpdateVersion");
+  if (root.get("autoCheckUpdate")) auto_check_update = root.boolean("autoCheckUpdate", true);
 }
 
 }  // namespace muziko
