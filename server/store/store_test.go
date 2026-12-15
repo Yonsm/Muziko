@@ -257,6 +257,52 @@ func TestStoreMutateActionsAndPersistence(t *testing.T) {
 	}
 }
 
+func TestUpdatePreferenceFieldsPersistence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "muziko.json")
+	st := New(path)
+
+	if err := st.Set(map[string]any{
+		"ignoredUpdateVersion": " 1.2.3 ",
+		"autoCheckUpdate":      true,
+	}); err != nil {
+		t.Fatalf("Set update prefs: %v", err)
+	}
+	// 非法类型不应写入覆盖合法配置
+	if err := st.Set(map[string]any{
+		"ignoredUpdateVersion": 123,
+		"autoCheckUpdate":      "invalid",
+	}); err != nil {
+		t.Fatalf("Set invalid update prefs: %v", err)
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+
+	reloaded := New(path)
+	got := reloaded.Get()
+	rawVer, ok1 := got["ignoredUpdateVersion"].(json.RawMessage)
+	rawAuto, ok2 := got["autoCheckUpdate"].(json.RawMessage)
+	if !ok1 || string(rawVer) != `"1.2.3"` || !ok2 || string(rawAuto) != `true` {
+		t.Fatalf("unexpected persisted update prefs: ignored=%#v auto=%#v", got["ignoredUpdateVersion"], got["autoCheckUpdate"])
+	}
+
+	if err := reloaded.Set(map[string]any{"autoCheckUpdate": false, "ignoredUpdateVersion": nil}); err != nil {
+		t.Fatalf("update/delete prefs: %v", err)
+	}
+	if err := reloaded.Flush(); err != nil {
+		t.Fatalf("Flush 2: %v", err)
+	}
+	reloaded2 := New(path)
+	got2 := reloaded2.Get()
+	if _, exists := got2["ignoredUpdateVersion"]; exists {
+		t.Fatalf("ignoredUpdateVersion should be deleted on nil Set")
+	}
+	if rawAuto2, ok := got2["autoCheckUpdate"].(json.RawMessage); !ok || string(rawAuto2) != `false` {
+		t.Fatalf("autoCheckUpdate should be false, got %#v", got2["autoCheckUpdate"])
+	}
+	_ = reloaded2.Close()
+}
+
 func TestVersionedFlushNeverOverwritesNewer(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "muziko.json")
 	st := New(path)
