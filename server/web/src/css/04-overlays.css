@@ -67,16 +67,16 @@
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
   }
   .sheet-body { flex: 1; overflow: hidden; padding: 6px clamp(16px, 3.2vw, 32px) clamp(14px, 2.4vw, 24px); display: flex; flex-direction: column; contain: paint; }
-  .sheet-body, .np-right, #lrcWrap, .queue-box, .acc-list, .about-scroll, .pl-pick-list, .dl-err-list, #accCookieInput, #srcText { overscroll-behavior: contain; }
-  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop) { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop)::-webkit-scrollbar { width: 8px; height: 8px; }
-  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop)::-webkit-scrollbar-track { background: transparent; border-radius: 999px; }
-  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop)::-webkit-scrollbar-track:hover { background: var(--line); }
-  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop)::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
-  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop)::-webkit-scrollbar-thumb:hover { background: var(--text-3); border: 1px solid transparent; background-clip: padding-box; }
+  .sheet-body, .np-right, #lrcWrap, .queue-box, .acc-list, .about-scroll, .pl-pick-list, .dl-err-list, .update-notes, #accCookieInput, #srcText { overscroll-behavior: contain; }
+  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes) { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar { width: 8px; height: 8px; }
+  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar-track { background: transparent; border-radius: 999px; }
+  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar-track:hover { background: var(--line); }
+  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar-thumb:hover { background: var(--text-3); border: 1px solid transparent; background-clip: padding-box; }
   @media (hover: hover) {
-    :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop):not(:hover) { scrollbar-color: transparent transparent; }
-    :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop):not(:hover)::-webkit-scrollbar-thumb { background: transparent; }
+    :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes):not(:hover) { scrollbar-color: transparent transparent; }
+    :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes):not(:hover)::-webkit-scrollbar-thumb { background: transparent; }
   }
   #sheetQueue { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .np-grid {
@@ -417,6 +417,9 @@
   .about-kv .theme-dots { padding: 0 11px; box-shadow: none; background: var(--card); }
   .about-kv .t-dot { width: 18px; height: 18px; }
   .about-settings-acts { display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 6px; min-width: 0; }
+  #aboutSettingsCard .btn-sm { min-width: 72px; height: var(--btn-h-sm); padding: 0 12px; font-size: 12.5px; }
+  html[lang="en"] #aboutSettingsCard .btn-sm { min-width: 92px; }
+  #aboutSettingsCard .btn-sm .ico { width: 14px; height: 14px; flex-shrink: 0; }
   #aboutCoreAddr { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (hover: none) {
     :root { --btn-h-sm: 34px; }
@@ -438,7 +441,8 @@
   }
   @media (max-width: 420px) {
     .about-settings-acts { gap: 4px; }
-    .about-settings-acts .btn-sm { padding: 0 8px; font-size: 12px; }
+    #aboutSettingsCard .btn-sm { min-width: 64px; padding: 0 8px; font-size: 12px; }
+    html[lang="en"] #aboutSettingsCard .btn-sm { min-width: 82px; }
   }
   .about-scroll { overflow-y: auto; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; contain: paint; scrollbar-width: none; }
   .about-scroll::-webkit-scrollbar { display: none; }
@@ -520,6 +524,8 @@
   .update-notes li { margin: 4px 0; padding-left: 2px; }
   .update-notes li::marker { color: var(--text-3); }
   .update-notes strong { font-weight: 600; color: var(--text); }
+  .update-notes a { color: var(--accent); text-decoration: none; word-break: break-all; }
+  .update-notes a:hover { text-decoration: underline; }
   .update-notes code { font: 500 12px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 7px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
   .update-notes .update-notes-empty { color: var(--text-3); text-align: center; padding: 18px 0; margin: 0; }
   .update-btns { flex-wrap: wrap; }
