@@ -187,6 +187,11 @@ void draw_round_box(HDC hdc, const RECT& rc, int radius, COLORREF fill, COLORREF
   if (stroke_w > 0) DeleteObject(pen);
 }
 
+constexpr int kBtnRadiusDip = 6;
+constexpr int kBtnPadHDip = 4;
+constexpr int kBtnIconDip = 11;
+constexpr int kBtnIconGapDip = 4;
+
 void draw_themed_button(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg,
                         BtnStyle style, UINT dpi, bool active = false,
                         bool on_card = false) {
@@ -203,7 +208,7 @@ void draw_themed_button(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg,
   COLORREF fill = tg.surface;
   COLORREF stroke = tg.border;
   COLORREF fg = tg.text;
-  int radius = scale_px(6, dpi);
+  int radius = scale_px(kBtnRadiusDip, dpi);
   int stroke_w = 1;
 
   switch (style) {
@@ -267,7 +272,7 @@ void draw_themed_button(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg,
   if (style == BtnStyle::Link) {
     DrawTextW(hdc, text_buf, -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
   } else {
-    InflateRect(&trc, -scale_px(4, dpi), 0);
+    InflateRect(&trc, -scale_px(kBtnPadHDip, dpi), 0);
     DrawTextW(hdc, text_buf, -1, &trc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
   }
   if (old_f) SelectObject(hdc, old_f);
@@ -295,7 +300,7 @@ void draw_themed_button_refresh(const DRAWITEMSTRUCT* dis, const DialogThemeGdi&
   bool focused = (dis->itemState & ODS_FOCUS) != 0;
 
   FillRect(hdc, &rc, on_card ? tg.br_card : tg.br_bg);
-  int radius = scale_px(6, dpi);
+  int radius = scale_px(kBtnRadiusDip, dpi);
   COLORREF fill = pressed ? tg.hover : (on_card ? tg.bg : tg.surface);
   COLORREF stroke = tg.border;
   COLORREF fg = tg.text;
@@ -313,14 +318,15 @@ void draw_themed_button_refresh(const DRAWITEMSTRUCT* dis, const DialogThemeGdi&
   SIZE ts{};
   if (len > 0) GetTextExtentPoint32W(hdc, text_buf, len, &ts);
 
-  int icon_d = scale_px(10, dpi);
-  int gap = scale_px(4, dpi);
+  int pad_h = scale_px(kBtnPadHDip, dpi);
+  int icon_d = scale_px(kBtnIconDip, dpi);
+  int gap = scale_px(kBtnIconGapDip, dpi);
   int total_w = icon_d + (len > 0 ? gap + ts.cx : 0);
-  int start_x = rc.left + std::max<int>(scale_px(4, dpi), (rc.right - rc.left - total_w) / 2);
+  int start_x = rc.left + std::max<int>(pad_h, (rc.right - rc.left - total_w) / 2);
   float cx = static_cast<float>(start_x) + static_cast<float>(icon_d) * 0.5f;
   float cy = static_cast<float>(rc.top + rc.bottom) * 0.5f;
-  float r = std::max<float>(3.5f, static_cast<float>(icon_d) * 0.44f);
-  DWORD pen_w = static_cast<DWORD>(std::max<int>(1, static_cast<int>(std::lround(1.35f * static_cast<float>(dpi) / 96.0f))));
+  float r = std::max<float>(3.5f, static_cast<float>(icon_d) * 0.45f);
+  DWORD pen_w = static_cast<DWORD>(std::max<int>(1, static_cast<int>(std::lround(1.4f * static_cast<float>(dpi) / 96.0f))));
   LOGBRUSH lb{BS_SOLID, fg, 0};
   if (HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND, pen_w, &lb, 0, nullptr)) {
     HGDIOBJ op = SelectObject(hdc, pen);
@@ -350,7 +356,7 @@ void draw_themed_button_refresh(const DRAWITEMSTRUCT* dis, const DialogThemeGdi&
   if (len > 0) {
     SetBkMode(hdc, TRANSPARENT);
     SetTextColor(hdc, fg);
-    RECT trc{start_x + icon_d + gap, rc.top, rc.right - scale_px(4, dpi), rc.bottom};
+    RECT trc{start_x + icon_d + gap, rc.top, rc.right - pad_h, rc.bottom};
     DrawTextW(hdc, text_buf, len, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
   }
   if (old_f) SelectObject(hdc, old_f);
@@ -384,15 +390,16 @@ void draw_themed_button_spinner(const DRAWITEMSTRUCT* dis, const DialogThemeGdi&
   RECT lrc = (mem && bmp) ? RECT{0, 0, w, h} : rc;
 
   FillRect(hdc, &lrc, on_card ? tg.br_card : tg.br_bg);
-  int radius = scale_px(6, dpi);
+  int radius = scale_px(kBtnRadiusDip, dpi);
   COLORREF fill = on_card ? tg.bg : tg.surface;
   draw_round_box(hdc, lrc, radius, fill, tg.border, 1);
 
+  int icon_d = scale_px(kBtnIconDip, dpi);
   float cx = (lrc.left + lrc.right) * 0.5f;
   float cy = (lrc.top + lrc.bottom) * 0.5f;
-  float r_out = std::max<float>(4.5f, static_cast<float>(scale_px(6, dpi)));
-  float r_in = std::max<float>(2.0f, static_cast<float>(scale_px(3, dpi)));
-  DWORD pen_w = static_cast<DWORD>(std::max<int>(1, static_cast<int>(std::lround(1.5f * static_cast<float>(dpi) / 96.0f))));
+  float r_out = std::max<float>(4.0f, static_cast<float>(icon_d) * 0.45f);
+  float r_in = std::max<float>(2.0f, r_out * 0.50f);
+  DWORD pen_w = static_cast<DWORD>(std::max<int>(1, static_cast<int>(std::lround(1.4f * static_cast<float>(dpi) / 96.0f))));
   int head = ((frame % 8) + 8) % 8;
   constexpr float kStep = 6.2831853f / 8.0f;
 
@@ -1263,25 +1270,29 @@ LRESULT CALLBACK about_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       }
       cur_y += row_h;
 
+      const int btn_h = S(26);
+      const int btn_w = S(68);
+      const int btn_w_wide = S(84);
+      const int act_gap = S(8);
+      const int seg_gap = S(6);
+
       // Row 2: 播放音质（3 项分段胶囊）
       begin_row(tr(L"播放音质", L"Quality"));
       {
-        int pw = S(68), ph = S(26), gap = S(6);
-        int py = cur_y + (row_h - ph) / 2;
-        mk_btn(tr(L"标准", L"Standard"), ctrl_x, py, pw, ph, kIdAboutQualStd, st->font_small);
-        mk_btn(tr(L"极高", L"High"), ctrl_x + pw + gap, py, pw, ph, kIdAboutQualHigh, st->font_small);
-        mk_btn(tr(L"无损", L"Lossless"), ctrl_x + (pw + gap) * 2, py, pw, ph, kIdAboutQualLossless, st->font_small);
+        int py = cur_y + (row_h - btn_h) / 2;
+        mk_btn(tr(L"标准", L"Standard"), ctrl_x, py, btn_w, btn_h, kIdAboutQualStd, st->font_small);
+        mk_btn(tr(L"极高", L"High"), ctrl_x + btn_w + seg_gap, py, btn_w, btn_h, kIdAboutQualHigh, st->font_small);
+        mk_btn(tr(L"无损", L"Lossless"), ctrl_x + (btn_w + seg_gap) * 2, py, btn_w, btn_h, kIdAboutQualLossless, st->font_small);
       }
       cur_y += row_h;
 
       // Row 3: 关闭按钮行为（3 项分段胶囊）
       begin_row(tr(L"关闭行为", L"Close Button"));
       {
-        int pw = S(84), ph = S(26), gap = S(6);
-        int py = cur_y + (row_h - ph) / 2;
-        mk_btn(tr(L"智能关闭", L"Smart"), ctrl_x, py, pw, ph, kIdAboutCloseSmart, st->font_small);
-        mk_btn(tr(L"总是托盘", L"Tray"), ctrl_x + pw + gap, py, pw, ph, kIdAboutCloseTray, st->font_small);
-        mk_btn(tr(L"直接退出", L"Exit"), ctrl_x + (pw + gap) * 2, py, pw, ph, kIdAboutCloseExit, st->font_small);
+        int py = cur_y + (row_h - btn_h) / 2;
+        mk_btn(tr(L"智能关闭", L"Smart"), ctrl_x, py, btn_w_wide, btn_h, kIdAboutCloseSmart, st->font_small);
+        mk_btn(tr(L"总是托盘", L"Tray"), ctrl_x + btn_w_wide + seg_gap, py, btn_w_wide, btn_h, kIdAboutCloseTray, st->font_small);
+        mk_btn(tr(L"直接退出", L"Exit"), ctrl_x + (btn_w_wide + seg_gap) * 2, py, btn_w_wide, btn_h, kIdAboutCloseExit, st->font_small);
       }
       cur_y += row_h;
 
@@ -1291,22 +1302,20 @@ LRESULT CALLBACK about_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         mk_static(tr(L"由主用户管理", L"Managed by host"), ctrl_x, cur_y + (row_h - S(20)) / 2,
                   ctrl_w, S(20), st->font_small, true, true, SS_CENTERIMAGE);
       } else {
-        int bw = S(68), bh = S(26), gap = S(8);
-        int by = cur_y + (row_h - bh) / 2;
-        mk_btn(tr(L"管理", L"Manage"), ctrl_x, by, bw, bh, kIdAboutSrcManage, st->font_small);
-        mk_btn(tr(L"迁移", L"Transfer"), ctrl_x + bw + gap, by, bw, bh, kIdAboutSrcTransfer, st->font_small);
+        int by = cur_y + (row_h - btn_h) / 2;
+        mk_btn(tr(L"管理", L"Manage"), ctrl_x, by, btn_w, btn_h, kIdAboutSrcManage, st->font_small);
+        mk_btn(tr(L"迁移", L"Transfer"), ctrl_x + btn_w + act_gap, by, btn_w, btn_h, kIdAboutSrcTransfer, st->font_small);
       }
       cur_y += row_h;
 
       // Row 5: 平台账号（若存在 VIP 音源）
       if (!st->summary.vip_sources().empty()) {
         begin_row(tr(L"平台账号", L"Accounts"));
-        int bw = S(68), bh = S(26), gap = S(8);
-        int by = cur_y + (row_h - bh) / 2;
+        int by = cur_y + (row_h - btn_h) / 2;
         mk_btn(st->summary.read_only ? tr(L"查看", L"View") : tr(L"管理", L"Manage"),
-               ctrl_x, by, bw, bh, kIdAboutVipManage, st->font_small);
+               ctrl_x, by, btn_w, btn_h, kIdAboutVipManage, st->font_small);
         if (!st->summary.read_only) {
-          mk_btn(tr(L"迁移", L"Transfer"), ctrl_x + bw + gap, by, bw, bh, kIdAboutVipTransfer, st->font_small);
+          mk_btn(tr(L"迁移", L"Transfer"), ctrl_x + btn_w + act_gap, by, btn_w, btn_h, kIdAboutVipTransfer, st->font_small);
         }
         cur_y += row_h;
       }
@@ -1314,10 +1323,9 @@ LRESULT CALLBACK about_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       // Row 6: 用户数据
       begin_row(tr(L"用户数据", L"User Data"));
       {
-        int bw = S(68), bh = S(26), gap = S(8);
-        int by = cur_y + (row_h - bh) / 2;
-        mk_btn(tr(L"清除", L"Clear"), ctrl_x, by, bw, bh, kIdAboutUserClear, st->font_small);
-        mk_btn(tr(L"迁移", L"Transfer"), ctrl_x + bw + gap, by, bw, bh, kIdAboutUserTransfer, st->font_small);
+        int by = cur_y + (row_h - btn_h) / 2;
+        mk_btn(tr(L"清除", L"Clear"), ctrl_x, by, btn_w, btn_h, kIdAboutUserClear, st->font_small);
+        mk_btn(tr(L"迁移", L"Transfer"), ctrl_x + btn_w + act_gap, by, btn_w, btn_h, kIdAboutUserTransfer, st->font_small);
       }
       cur_y += row_h;
 
@@ -1325,8 +1333,7 @@ LRESULT CALLBACK about_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       bool is_rem = st->summary.is_remote();
       begin_row(tr(L"核心服务", L"Core Service"));
       {
-        int sw_w = S(64), bh = S(26);
-        int by = cur_y + (row_h - bh) / 2;
+        int by = cur_y + (row_h - btn_h) / 2;
         if (is_rem) {
           std::wstring url_label = st->summary.remote_url.empty()
                                        ? tr(L"远程服务", L"Remote Service")
@@ -1336,50 +1343,48 @@ LRESULT CALLBACK about_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           } else if (st->summary.read_only) {
             url_label += tr(L" · 只读", L" · Read-only");
           }
-          st->btn_copy_core = mk_btn(url_label.c_str(), ctrl_x, by, ctrl_w - sw_w - S(8), bh, kIdAboutCopyCore, st->font_link);
+          st->btn_copy_core = mk_btn(url_label.c_str(), ctrl_x, by, ctrl_w - btn_w - act_gap, btn_h, kIdAboutCopyCore, st->font_link);
         } else {
           mk_static(tr(L"内置核心", L"Built-in Core"), ctrl_x, cur_y + (row_h - S(20)) / 2,
-                    ctrl_w - sw_w - S(8), S(20), st->font_body, true, false, SS_CENTERIMAGE | SS_ENDELLIPSIS);
+                    ctrl_w - btn_w - act_gap, S(20), st->font_body, true, false, SS_CENTERIMAGE | SS_ENDELLIPSIS);
         }
-        mk_btn(tr(L"切换", L"Switch"), ctrl_right - sw_w, by, sw_w, bh, kIdAboutSwitchCore, st->font_small);
+        mk_btn(tr(L"切换", L"Switch"), ctrl_right - btn_w, by, btn_w, btn_h, kIdAboutSwitchCore, st->font_small);
       }
       cur_y += row_h;
 
       // Row 8: 服务代理（远程模式）或 曲库目录（本地模式）
       if (is_rem) {
         begin_row(tr(L"服务代理", L"Server Proxy"));
-        int pw = S(64), ph = S(26), gap = S(6);
-        int py = cur_y + (row_h - ph) / 2;
-        mk_btn(tr(L"开启", L"On"), ctrl_x, py, pw, ph, kIdAboutProxyOn, st->font_small);
-        mk_btn(tr(L"关闭", L"Off"), ctrl_x + pw + gap, py, pw, ph, kIdAboutProxyOff, st->font_small);
+        int py = cur_y + (row_h - btn_h) / 2;
+        mk_btn(tr(L"开启", L"On"), ctrl_x, py, btn_w, btn_h, kIdAboutProxyOn, st->font_small);
+        mk_btn(tr(L"关闭", L"Off"), ctrl_x + btn_w + seg_gap, py, btn_w, btn_h, kIdAboutProxyOff, st->font_small);
         cur_y += row_h;
       } else {
         begin_row(tr(L"曲库目录", L"Music Folder"));
-        int pick_w = S(78), bh = S(26);
-        int by = cur_y + (row_h - bh) / 2;
+        int by = cur_y + (row_h - btn_h) / 2;
         std::wstring dir_str = st->summary.root_dir.empty() ? tr(L"未设置", L"Not set") : utf8_to_wide(st->summary.root_dir);
         mk_static(dir_str.c_str(), ctrl_x, cur_y + (row_h - S(20)) / 2,
-                  ctrl_w - pick_w - S(8), S(20), st->font_small, true, true, SS_CENTERIMAGE | SS_PATHELLIPSIS);
-        mk_btn(tr(L"选择目录", L"Choose"), ctrl_right - pick_w, by, pick_w, bh, kIdAboutPickDir, st->font_small);
+                  ctrl_w - btn_w_wide - act_gap, S(20), st->font_small, true, true, SS_CENTERIMAGE | SS_PATHELLIPSIS);
+        mk_btn(tr(L"选择目录", L"Choose"), ctrl_right - btn_w_wide, by, btn_w_wide, btn_h, kIdAboutPickDir, st->font_small);
         cur_y += row_h;
       }
 
       // Row 9: 检查更新（自动切换 + 手动检查 / 新版本胶囊）
       begin_row(tr(L"检查更新", L"Check Updates"));
       {
-        int pw = S(68), ph = S(26), gap = S(8), py = cur_y + (row_h - ph) / 2;
-        int max_chk_w = std::max<int>(pw, ctrl_right - (ctrl_x + pw + gap));
+        int py = cur_y + (row_h - btn_h) / 2;
+        int max_chk_w = std::max<int>(btn_w, ctrl_right - (ctrl_x + btn_w + act_gap));
         std::wstring chk_lbl = st->has_available_update
             ? format_version(st->available_version)
             : std::wstring(tr(L"检查", L"Check"));
         int chk_w = st->has_available_update
-            ? std::clamp<int>(S(20 + static_cast<int>(chk_lbl.size()) * 7), pw, max_chk_w)
-            : pw;
-        st->check_btn_base_w = pw;
+            ? std::clamp<int>(S(20 + static_cast<int>(chk_lbl.size()) * 7), btn_w, max_chk_w)
+            : btn_w;
+        st->check_btn_base_w = btn_w;
         st->check_btn_max_w = max_chk_w;
-        st->check_btn_h = ph;
-        mk_btn(tr(L"自动", L"Auto"), ctrl_x, py, pw, ph, kIdAboutAutoUpdate, st->font_small);
-        st->btn_check_update = mk_btn(chk_lbl.c_str(), ctrl_x + pw + gap, py, chk_w, ph, kIdAboutCheckUpdate, st->font_small);
+        st->check_btn_h = btn_h;
+        mk_btn(tr(L"自动", L"Auto"), ctrl_x, py, btn_w, btn_h, kIdAboutAutoUpdate, st->font_small);
+        st->btn_check_update = mk_btn(chk_lbl.c_str(), ctrl_x + btn_w + act_gap, py, chk_w, btn_h, kIdAboutCheckUpdate, st->font_small);
       }
       cur_y += row_h;
 
@@ -4757,6 +4762,19 @@ void start_in_place_update_worker(HWND hwnd, std::shared_ptr<UpdateDialogState> 
   }).detach();
 }
 
+std::string normalize_release_notes(std::string md) {
+  if (is_zh()) {
+    const std::string from = "Full Changelog";
+    const std::string to = "完整变更记录";
+    size_t pos = 0;
+    while ((pos = md.find(from, pos)) != std::string::npos) {
+      md.replace(pos, from.size(), to);
+      pos += to.size();
+    }
+  }
+  return md;
+}
+
 std::string markdown_to_rtf(const std::string& md, const DialogThemeGdi& tg) {
   auto rgb = [](COLORREF c) {
     return "\\red" + std::to_string(GetRValue(c)) + "\\green" + std::to_string(GetGValue(c)) +
@@ -4782,12 +4800,19 @@ std::string markdown_to_rtf(const std::string& md, const DialogThemeGdi& tg) {
           o += "{\\b "; esc(o, s.substr(i + 2, e - i - 2)); o += "}"; i = e + 2; continue;
         }
       }
+      if (s[i] == '[') {
+        if (size_t rb = s.find("](", i + 1); rb != std::string::npos) {
+          if (size_t rp = s.find(')', rb + 2); rp != std::string::npos) {
+            o += "{\\cf3 "; esc(o, s.substr(i + 1, rb - i - 1)); o += "}"; i = rp + 1; continue;
+          }
+        }
+      }
       size_t j = i + 1;
-      while (j < n && s[j] != '`' && !(j + 1 < n && s[j] == '*' && s[j + 1] == '*')) ++j;
+      while (j < n && s[j] != '`' && s[j] != '[' && !(j + 1 < n && s[j] == '*' && s[j + 1] == '*')) ++j;
       esc(o, s.substr(i, j - i)); i = j;
     }
   };
-  std::string out = "{\\rtf1\\ansi\\ansicpg65001\\deff0{\\fonttbl{\\f0\\fnil\\fcharset134 Microsoft YaHei UI;}"
+  std::string out = "{\\rtf1\\ansi\\ansicpg65001\\uc1\\deff0{\\fonttbl{\\f0\\fnil\\fcharset134 Microsoft YaHei UI;}"
                     "{\\f1\\fmodern\\fcharset0 Consolas;}}{\\colortbl;" +
                     rgb(tg.text) + rgb(tg.text_sec) + rgb(tg.accent) + "}";
   std::istringstream iss(md);
@@ -4798,8 +4823,12 @@ std::string markdown_to_rtf(const std::string& md, const DialogThemeGdi& tg) {
     if (sp == line.size()) { if (!first) out += "\\pard\\sa40\\fs10\\par\n"; continue; }
     if (line[sp] == '#') {
       size_t h = sp; while (h < line.size() && line[h] == '#') ++h;
+      size_t level = h - sp;
       while (h < line.size() && line[h] == ' ') ++h;
-      out += first ? "\\pard\\sa60\\b\\fs21\\cf1 " : "\\pard\\sb120\\sa60\\b\\fs21\\cf1 ";
+      const char* hfs = (level <= 1) ? "\\fs23" : (level == 2 ? "\\fs21" : "\\fs20");
+      out += first ? "\\pard\\sa60\\f0\\b" : "\\pard\\sb120\\sa60\\f0\\b";
+      out += hfs;
+      out += "\\cf1 ";
       inline_md(out, line.substr(h)); out += "\\b0\\fs19\\par\n";
     } else if (sp + 1 < line.size() && (line[sp] == '-' || line[sp] == '*' || line[sp] == '+') && line[sp + 1] == ' ') {
       int li = 240 + static_cast<int>(sp) * 60;
@@ -4849,7 +4878,7 @@ LRESULT CALLBACK update_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       st->notes_rc = {pad, y + S(52), pad + cw, std::max<int>(y + S(172), sy - S(12))};
       std::string notes_md = st->info.release_notes.empty()
           ? tr_u8("暂无更新说明。", "No release notes provided.")
-          : st->info.release_notes;
+          : normalize_release_notes(st->info.release_notes);
       static HMODULE msftedit = LoadLibraryW(L"Msftedit.dll");
       int nx = st->notes_rc.left + in, ny = st->notes_rc.top + in;
       int nw = st->notes_rc.right - st->notes_rc.left - in * 2, nh = st->notes_rc.bottom - st->notes_rc.top - in * 2;
