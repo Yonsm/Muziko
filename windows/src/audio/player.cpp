@@ -19,6 +19,8 @@ namespace muziko {
 
 namespace {
 
+constexpr DWORD kMfEventSmtcSeek = 0x7FFF0001u;
+
 int random_index(int bound) {
   if (bound <= 1) return 0;
   thread_local std::mt19937 rng(std::random_device{}());
@@ -218,7 +220,18 @@ bool PlaybackController::init(HWND hwnd, StateChangedCb on_change, ToastCb on_to
       [g]() { if (g->alive.load()) if (HWND h = g->hwnd.load()) PostMessageW(h, WM_COMMAND, 4002, 0); },
       [g]() { if (g->alive.load()) if (HWND h = g->hwnd.load()) PostMessageW(h, WM_COMMAND, 4003, 0); },
       [g]() { if (g->alive.load()) if (HWND h = g->hwnd.load()) PostMessageW(h, WM_COMMAND, 4004, 0); },
-      [g]() { if (g->alive.load()) if (HWND h = g->hwnd.load()) PostMessageW(h, WM_COMMAND, 4005, 0); });
+      [g]() { if (g->alive.load()) if (HWND h = g->hwnd.load()) PostMessageW(h, WM_COMMAND, 4005, 0); },
+      [g](double target_sec) {
+        if (!g->alive.load()) return;
+        if (!std::isfinite(target_sec) || target_sec < 0.0) target_sec = 0.0;
+        int64_t ms = static_cast<int64_t>(std::llround(target_sec * 1000.0));
+        g->pending_smtc_seek_ms.store(ms, std::memory_order_release);
+        g->has_pending_smtc_seek.store(true, std::memory_order_release);
+        if (HWND h = g->hwnd.load()) {
+          PostMessageW(h, WM_APP_PLAYBACK_EVENT, static_cast<WPARAM>(kMfEventSmtcSeek),
+                       static_cast<LPARAM>(g->source_gen.load(std::memory_order_acquire)));
+        }
+      });
 
   start_network_monitor();
   return true;
@@ -468,6 +481,7 @@ void PlaybackController::clear_queue() {
   lyrics_.clear();
   active_lyric_idx_ = -1;
   smtc_.update_track(nullptr, false);
+  sync_smtc_timeline(true);
   if (on_change_) on_change_();
 }
 
@@ -491,6 +505,7 @@ void PlaybackController::on_queue_replaced() {
   lyrics_.clear();
   active_lyric_idx_ = -1;
   smtc_.update_track(track, false, active_cover_);
+  sync_smtc_timeline(true);
   if (on_change_) on_change_();
 }
 
@@ -533,6 +548,7 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
   if (!engine_) {
     user_wants_to_play_ = false;
     smtc_.update_track(&track, false, active_cover_);
+    sync_smtc_timeline(true);
     if (on_toast_) on_toast_(std::string(tr_u8("音频引擎未就绪，无法播放：", "Audio engine not ready: ")) + track.title, true);
     if (on_change_) on_change_();
     return;
@@ -541,6 +557,7 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
   if (track.is_ape()) {
     user_wants_to_play_ = false;
     smtc_.update_track(&track, false, active_cover_);
+    sync_smtc_timeline(true);
     if (on_toast_) on_toast_(std::string(tr_u8("Windows 系统媒体引擎暂不支持 APE 格式：", "Windows Media Foundation does not support APE: ")) + track.title, true);
     if (on_change_) on_change_();
     return;
@@ -558,12 +575,14 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
 
   if (!is_network_satisfied_ && is_network_track(&track)) {
     smtc_.update_track(&track, false, active_cover_);
+    sync_smtc_timeline(true);
     pause_for_offline(tr_u8("当前无网络连接，恢复后将自动续播", "No network connection, will resume when online"));
     return;
   }
 
   is_buffering_ = true;
   smtc_.update_track(&track, true, active_cover_);
+  sync_smtc_timeline(true);
   if (on_change_) on_change_();
 
   uint64_t now_ms = GetTickCount64();
@@ -680,6 +699,7 @@ void PlaybackController::start_engine_uri(const std::string& uri, const TrackIte
   loaded_network_sig_ = network_sig_;
   arm_stall_timer(&track);
   smtc_.update_playback_state(true);
+  sync_smtc_timeline(true);
   if (on_change_) on_change_();
 }
 
@@ -708,6 +728,7 @@ void PlaybackController::play() {
     engine_->Play();
     is_playing_ = true;
     smtc_.update_playback_state(true);
+    sync_smtc_timeline(true);
     if (on_change_) on_change_();
   }
 }
@@ -729,6 +750,7 @@ void PlaybackController::pause() {
   is_playing_ = false;
   save_current_progress(true);
   smtc_.update_playback_state(false);
+  sync_smtc_timeline(true);
   if (on_change_) on_change_();
 }
 
@@ -748,6 +770,7 @@ void PlaybackController::stop() {
   save_current_progress(true);
   stop_engine_audio();
   smtc_.update_playback_state(false, true);
+  sync_smtc_timeline(true);
   if (on_change_) on_change_();
 }
 
@@ -800,6 +823,7 @@ void PlaybackController::seek(double sec) {
   if (duration_ > 0.0) target = std::min(target, duration_);
   engine_->SetCurrentTime(target);
   position_ = target;
+  sync_smtc_timeline(true);
   if (on_change_) on_change_();
 }
 
@@ -915,6 +939,22 @@ void PlaybackController::save_current_progress(bool force) {
   if (force) user_store_.save_queue();
 }
 
+void PlaybackController::sync_smtc_timeline(bool force) {
+  uint64_t now_ms = GetTickCount64();
+  if (!force && last_smtc_timeline_ms_ != 0 && now_ms >= last_smtc_timeline_ms_ &&
+      (now_ms - last_smtc_timeline_ms_) < 5000) {
+    return;
+  }
+  last_smtc_timeline_ms_ = now_ms;
+  const TrackItem* cur = current_track();
+  if (!cur) {
+    smtc_.update_timeline(0.0, 0.0, false);
+    return;
+  }
+  bool is_live = (cur->kind == "radio") || (playing_track_kind_ == "radio");
+  smtc_.update_timeline(position_, duration_, is_live);
+}
+
 void PlaybackController::tick() {
   if (volume_dirty_since_ > 0 && unix_now() - volume_dirty_since_ >= 1) {
     volume_dirty_since_ = 0;
@@ -972,6 +1012,7 @@ void PlaybackController::tick() {
 
   double t = engine_->GetCurrentTime();
   if (std::isfinite(t) && t >= 0.0) position_ = t;
+  double prev_dur = duration_;
   double d = engine_->GetDuration();
   if (std::isfinite(d) && d > 0.0) duration_ = d;
 
@@ -996,10 +1037,21 @@ void PlaybackController::tick() {
   }
 
   save_current_progress(false);
+  sync_smtc_timeline(prev_dur <= 0.0 && duration_ > 0.0);
   if (on_change_) on_change_();
 }
 
 void PlaybackController::on_media_event(DWORD mf_event, uint32_t source_gen) {
+  if (mf_event == kMfEventSmtcSeek) {
+    if (gate_ && gate_->has_pending_smtc_seek.exchange(false, std::memory_order_acq_rel)) {
+      if (source_gen == gate_->source_gen.load(std::memory_order_acquire)) {
+        double target_sec =
+            static_cast<double>(gate_->pending_smtc_seek_ms.load(std::memory_order_acquire)) / 1000.0;
+        seek(target_sec);
+      }
+    }
+    return;
+  }
   if (!engine_ || playing_track_key_.empty()) return;
   if (gate_ && source_gen != gate_->source_gen.load(std::memory_order_acquire)) return;
   switch (mf_event) {
@@ -1007,6 +1059,9 @@ void PlaybackController::on_media_event(DWORD mf_event, uint32_t source_gen) {
       double rate = (playing_track_kind_ == "radio") ? 1.0 : current_speed();
       engine_->SetDefaultPlaybackRate(rate);
       engine_->SetPlaybackRate(rate);
+      double d = engine_->GetDuration();
+      if (std::isfinite(d) && d > 0.0) duration_ = d;
+      sync_smtc_timeline(true);
       break;
     }
     case MF_MEDIA_ENGINE_EVENT_PLAYING:
@@ -1017,6 +1072,10 @@ void PlaybackController::on_media_event(DWORD mf_event, uint32_t source_gen) {
       stall_start_buffered_ = 0.0;
       consec_errors_ = 0;
       engine_->SetPlaybackRate((playing_track_kind_ == "radio") ? 1.0 : current_speed());
+      if (duration_ <= 0.0) {
+        double d = engine_->GetDuration();
+        if (std::isfinite(d) && d > 0.0) duration_ = d;
+      }
       if (recorded_history_gen_ != play_seq_) {
         recorded_history_gen_ = play_seq_;
         if (auto cur = current_track(); cur && cur->canonical_key() == playing_track_key_) {
@@ -1024,6 +1083,7 @@ void PlaybackController::on_media_event(DWORD mf_event, uint32_t source_gen) {
         }
       }
       smtc_.update_playback_state(true);
+      sync_smtc_timeline(true);
       if (on_change_) on_change_();
       break;
     case MF_MEDIA_ENGINE_EVENT_WAITING:
@@ -1143,6 +1203,7 @@ void PlaybackController::handle_failure(uint32_t seq, const std::string& msg) {
   user_wants_to_play_ = false;
   consec_errors_++;
   smtc_.update_playback_state(false);
+  sync_smtc_timeline(true);
   if (on_change_) on_change_();
 
   if (cur->kind == "library" || cur->kind == "radio" || user_store_.queue.size() <= 1 ||
@@ -1215,6 +1276,7 @@ void PlaybackController::pause_for_offline(const std::string& msg) {
   is_playing_ = false;
   save_current_progress(true);
   smtc_.update_playback_state(false);
+  sync_smtc_timeline(true);
   if (on_toast_) on_toast_(msg, true);
   if (on_change_) on_change_();
 }
