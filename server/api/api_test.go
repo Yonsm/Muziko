@@ -644,3 +644,47 @@ func TestStoreExportImportVIP(t *testing.T) {
 		t.Fatalf("非法 muziko:// host 应返回 ErrInvalidInput，实际: %v", err)
 	}
 }
+
+func TestTokenGateHTMLLocalization(t *testing.T) {
+	srv := newTestHandler(t)
+	srv.cfg.Token = "secret123"
+
+	// 1. 中文（含非法令牌提示）
+	reqZh := httptest.NewRequest(http.MethodGet, "/wrong-token", nil)
+	reqZh.Header.Set("Accept", "text/html")
+	reqZh.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
+	recZh := httptest.NewRecorder()
+	srv.ServeHTTP(recZh, reqZh)
+	bodyZh := recZh.Body.String()
+	if recZh.Code != http.StatusUnauthorized ||
+		!strings.Contains(bodyZh, `<html lang="zh-CN">`) ||
+		!strings.Contains(bodyZh, `<title>众乐乐</title>`) ||
+		!strings.Contains(bodyZh, "访问令牌无效，请重新输入") ||
+		!strings.Contains(bodyZh, "请输入访问令牌") {
+		t.Fatalf("中文令牌页响应异常: code=%d body=%s", recZh.Code, bodyZh)
+	}
+
+	// 2. 英文（含非法令牌提示与 Vary: Accept-Language）
+	reqEn := httptest.NewRequest(http.MethodGet, "/wrong-token", nil)
+	reqEn.Header.Set("Accept", "text/html")
+	reqEn.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	recEn := httptest.NewRecorder()
+	srv.ServeHTTP(recEn, reqEn)
+	bodyEn := recEn.Body.String()
+	if recEn.Code != http.StatusUnauthorized ||
+		!strings.Contains(recEn.Header().Get("Vary"), "Accept-Language") ||
+		!strings.Contains(bodyEn, `<html lang="en">`) ||
+		!strings.Contains(bodyEn, `<title>Muziko</title>`) ||
+		!strings.Contains(bodyEn, "Invalid access token, please try again") ||
+		!strings.Contains(bodyEn, "Enter access token") ||
+		!strings.Contains(bodyEn, ">Enter</button>") {
+		t.Fatalf("英文令牌页响应异常: code=%d body=%s", recEn.Code, bodyEn)
+	}
+
+	// 3. writeTokenGateHTML 直调（valid root 访问不显示错误提示）
+	recDirect := httptest.NewRecorder()
+	writeTokenGateHTML(recDirect, "en", false)
+	if recDirect.Code != http.StatusUnauthorized || strings.Contains(recDirect.Body.String(), "Invalid access token") || !strings.Contains(recDirect.Body.String(), `<html lang="en">`) {
+		t.Fatalf("writeTokenGateHTML 英文无错误态响应异常: %s", recDirect.Body.String())
+	}
+}

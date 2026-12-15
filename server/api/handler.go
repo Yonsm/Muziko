@@ -129,7 +129,7 @@ func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		tok, admin, rest, ok := matchPathToken(r.URL.Path, tokens)
 		if !ok {
 			if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {
-				writeTokenGateHTML(rw, r.URL.Path != "/" && r.URL.Path != "/index.htm")
+				writeTokenGateHTML(rw, r.Header.Get("Accept-Language"), r.URL.Path != "/" && r.URL.Path != "/index.htm")
 				return
 			}
 			writeJSONError(rw, http.StatusUnauthorized, "需要访问令牌")
