@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 private const val UPDATE_PREF_LAST_CHECK_AT = "last_update_check_at"
 private val MD_LINE_RE = Regex("^\\s*(?:#{1,6}\\s+(.+)|[-*+]\\s+(.+)|(\\d+\\.)\\s+(.+))$")
-private val MD_INLINE_RE = Regex("\\*\\*(.+?)\\*\\*|`([^`]+)`|\\[([^\\]]+)]\\((https?://[^)]+)\\)")
+private val MD_INLINE_RE = Regex("\\*\\*(.+?)\\*\\*|`([^`]+)`|\\[([^\\]]+)]\\((https?://[^)]+)\\)|(https?://[^\\s<>()]+)")
 private val MD_FULL_CHANGELOG_RE = Regex("(?i)\\bFull Changelog\\b")
 
 internal fun normalizeUpdateVersion(raw: String) = raw.trim().trimStart('v', 'V').trim()
@@ -34,7 +34,19 @@ private fun PlayerActivity.renderReleaseNotesMarkdown(raw: String): CharSequence
         var pos = 0
         for (m in MD_INLINE_RE.findAll(text)) {
             if (m.range.first > pos) sb.append(text, pos, m.range.first); val s = sb.length; pos = m.range.last + 1
-            m.groups[1]?.value?.let { sb.append(it); span(s, StyleSpan(Typeface.BOLD)) } ?: m.groups[2]?.value?.let { sb.append(it); span(s, TypefaceSpan("monospace"), RelativeSizeSpan(0.92f)) } ?: m.groups[3]?.value?.let { sb.append(it) }
+            m.groups[1]?.value?.let { sb.append(it); span(s, StyleSpan(Typeface.BOLD)) }
+                ?: m.groups[2]?.value?.let { sb.append(it); span(s, TypefaceSpan("monospace"), RelativeSizeSpan(0.92f)) }
+                ?: m.groups[3]?.value?.let { label ->
+                    sb.append(label)
+                    m.groups[4]?.value?.let { url -> span(s, URLSpan(url)) }
+                }
+                ?: m.groups[5]?.value?.let { rawUrl ->
+                    val clean = rawUrl.trimEnd('.', ',', ';', ':', '!', '?', ')')
+                    val trail = rawUrl.substring(clean.length)
+                    sb.append(clean)
+                    if (clean.isNotEmpty()) span(s, URLSpan(clean))
+                    sb.append(trail)
+                }
         }
         if (pos < text.length) sb.append(text, pos, text.length)
     }
@@ -100,7 +112,7 @@ internal fun PlayerActivity.showUpdateDialog(info: UpdateInfo) {
         val pubDate = info.publishedAt.trim().let { if (it.length >= 10 && it[4] == '-' && it[7] == '-') it.substring(0, 10) else it }
         listOf(pubDate, formatUpdateBytes(info.assetSize), info.assetName.trim()).filter { it.isNotEmpty() }.takeIf { it.isNotEmpty() }?.let { addView(txt(it.joinToString(" · "), 12f, th.text3) { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(4), 0, 0) }) }
     }, lp(b = dp(12)))
-    val notesTv = txt(info.releaseNotes.trim().let { if (it.isEmpty()) tr("暂无更新日志", "No release notes available.") else renderReleaseNotesMarkdown(it) }, 13f, th.text) { setLineSpacing(dp(3).toFloat(), 1f); isFocusable = isTv; setPadding(dp(12), dp(10), dp(12), dp(10)); if (isTv) background = focusableBg(Color.TRANSPARENT, dp(10), th.accent) }
+    val notesTv = txt(info.releaseNotes.trim().let { if (it.isEmpty()) tr("暂无更新日志", "No release notes available.") else renderReleaseNotesMarkdown(it) }, 13f, th.text) { setLineSpacing(dp(3).toFloat(), 1f); isFocusable = isTv; if (!isTv) { linksClickable = true; movementMethod = android.text.method.LinkMovementMethod.getInstance() }; setPadding(dp(12), dp(10), dp(12), dp(10)); if (isTv) background = focusableBg(Color.TRANSPARENT, dp(10), th.accent) }
     val notesMaxH = dp(if (isTv) 240 else 210)
     card.addView(object : ScrollView(this) { override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec(notesMaxH, MeasureSpec.AT_MOST)) }.apply {
         isVerticalScrollBarEnabled = true; isFocusable = false; background = cardBorderBg(th.bg, th.line, dp(14)); addView(notesTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -155,11 +167,16 @@ internal fun PlayerActivity.showUpdateDialog(info: UpdateInfo) {
     syncButtons(); dlgRef = showCardDialog(card, maxWidthDp = 500, canceledOnTouchOutside = false, initialFocus = primaryBtn, fullScreen = false, sheetBgColor = th.card, autoFocusEmptyInput = false) { cancelFlag.set(true); if (updateDialog === dlgRef) updateDialog = null }; updateDialog = dlgRef
 }
 private fun downloadApkWithRedirects(downloadUrl: String, targetFile: File, expectedSize: Long, cancelFlag: AtomicBoolean, onProgress: (Long, Long) -> Unit): String {
-    var currentUrl = downloadUrl.trim(); var conn: HttpURLConnection? = null
+    var currentUrl = downloadUrl.trim(); var conn: HttpURLConnection? = null; var wasHttps = false
     try {
         for (hops in 0..8) {
             if (cancelFlag.get()) return ""
-            val url = URL(currentUrl); val c = (url.openConnection() as HttpURLConnection).apply { instanceFollowRedirects = false; connectTimeout = 15_000; readTimeout = 30_000; setRequestProperty("User-Agent", "Muziko-Android/${BuildConfig.VERSION_NAME}"); setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream, */*") }
+            val url = URL(currentUrl)
+            val proto = url.protocol.lowercase(Locale.ROOT)
+            if (proto != "http" && proto != "https") throw IOException(tr("不支持的下载协议", "Unsupported download protocol"))
+            if (wasHttps && proto != "https") throw IOException(tr("已阻止不安全的下载重定向", "Blocked insecure HTTPS-to-HTTP redirect"))
+            if (proto == "https") wasHttps = true
+            val c = (url.openConnection() as HttpURLConnection).apply { instanceFollowRedirects = false; connectTimeout = 15_000; readTimeout = 30_000; setRequestProperty("User-Agent", "Muziko-Android/${BuildConfig.VERSION_NAME}"); setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream, */*") }
             val code = c.responseCode
             if (code in intArrayOf(301, 302, 303, 307, 308)) { val loc = c.getHeaderField("Location")?.trim().orEmpty(); c.disconnect(); if (loc.isEmpty() || hops == 8) throw IOException(tr("下载重定向异常", "Too many download redirects")); currentUrl = URL(url, loc).toString(); continue }
             if (code !in 200..299) { c.disconnect(); throw IOException(tr("下载失败（HTTP $code）", "Download failed (HTTP $code)")) }
