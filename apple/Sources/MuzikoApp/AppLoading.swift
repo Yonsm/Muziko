@@ -132,7 +132,7 @@ extension AppState {
     private func resetRemoteTabCaches() {
         boards = []; activeBoardID = ""; boardTracks = []; boardRawOffset = 0; boardHasMore = false; boardLoadingMore = false; boardQuery = ""; cloudPlaylists = [:]; cloudPlLoading = []; cloudPlErrors = [:]; activePlaylistQueueKey = ""; activeLocalPlaylistID = ""; searchTracks = []; searchRawOffset = 0; searchHasMore = false; searchLoadingMore = false; searchActiveQuery = ""; searchActiveSource = ""; onlineSearchMode = false; onlineError = nil
         podcastFeeds = []; selectedPodcastFeed = nil; podcastEpisodes = []; podcastBoards = []; activePodcastGenre = ""; podcastSearchMode = false; podcastSearchResults = []; podcastError = nil
-        radios = []; radioBoards = []; activeRadioBoard = "hot"; radioCountries = []; radioSearchMode = false; radioSearchResults = []; radioError = nil; vips = []
+        radios = []; radioBoards = []; activeRadioBoard = ""; radioCountries = []; radioSearchMode = false; radioSearchResults = []; radioError = nil; vips = []
     }
 
     @discardableResult

@@ -347,11 +347,14 @@ public struct CountryOption: Identifiable, Codable, Hashable, Sendable {
     public init(id: String, name: String) { self.id = id; self.name = name }
 }
 
-public struct PodcastBoard: Identifiable, Codable, Hashable, Sendable {
+public struct FeedBoard: Identifiable, Codable, Hashable, Sendable {
     public let id: String
     public let name: String
     public init(id: String, name: String) { self.id = id; self.name = name }
 }
+
+public typealias PodcastBoard = FeedBoard
+public typealias RadioBoard = FeedBoard
 
 public struct PodcastFeed: Identifiable, Codable, Hashable, Sendable {
     public let id: String
@@ -361,7 +364,7 @@ public struct PodcastFeed: Identifiable, Codable, Hashable, Sendable {
     public let pic: String
     public let source: String
 
-    public init(id: String, name: String, category: String = "播客", url: String, pic: String = "", source: String = "") {
+    public init(id: String, name: String, category: String = tr("播客", "Podcast"), url: String, pic: String = "", source: String = "") {
         self.id = id
         self.name = name
         self.category = category
@@ -375,12 +378,6 @@ public struct PodcastBoardsResult: Sendable {
     public let boards: [PodcastBoard]
     public let feeds: [PodcastFeed]
     public init(boards: [PodcastBoard], feeds: [PodcastFeed]) { self.boards = boards; self.feeds = feeds }
-}
-
-public struct RadioBoard: Identifiable, Codable, Hashable, Sendable {
-    public let id: String
-    public let name: String
-    public init(id: String, name: String) { self.id = id; self.name = name }
 }
 
 public struct BoardTracksPage: Sendable {

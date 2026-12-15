@@ -271,7 +271,7 @@ extension AppState {
                 if tracks.isEmpty && !res.error.isEmpty {
                     self.onlineError = res.error
                 } else if !res.incompleteSources.isEmpty {
-                    let names = res.incompleteSources.map { self.features.sourceShortName($0) }.joined(separator: "、")
+                    let names = res.incompleteSources.map { self.features.sourceShortName($0) }.joined(separator: tr("、", ", "))
                     self.showToast(tr("部分音源响应较慢，已展示其余结果（超时：\(names)）", "Some sources timed out (\(names)); showing remaining results"))
                 }
             } catch {
@@ -572,7 +572,7 @@ extension AppState {
         } else {
             radioBoards = []
             let regionID = features.feedRegionID(kind: "radio")
-            let initialBoard = (!regionID.isEmpty && normalized == regionID) ? (activeRadioBoard.isEmpty ? "hot" : activeRadioBoard) : ""
+            let initialBoard = (!regionID.isEmpty && normalized == regionID) ? activeRadioBoard : ""
             await loadRadioBoard(initialBoard)
         }
     }
@@ -590,7 +590,7 @@ extension AppState {
         radioQuerySeq += 1; let seq = radioQuerySeq
         let regionID = features.feedRegionID(kind: "radio")
         let isRegion = !regionID.isEmpty && radioSource == regionID
-        let target = isRegion ? (id.isEmpty ? "hot" : id) : id
+        let target = id
         activeRadioBoard = target
         radioSearchMode = false
         radioSearchResults = []

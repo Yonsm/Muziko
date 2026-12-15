@@ -192,6 +192,12 @@ struct MainShellView: View {
             radioCategory = ""
             localQueryInput = ""
         }
+        .onValueChange(of: state.radios) { _ in
+            if !radioCategory.isEmpty && !state.radioCategories.contains(radioCategory) { radioCategory = "" }
+        }
+        .onValueChange(of: state.podcastFeeds) { feeds in
+            if !podcastPresetCat.isEmpty && !feeds.contains(where: { $0.category == podcastPresetCat }) { podcastPresetCat = "" }
+        }
 
         .onValueChange(of: !state.hasPodcastCollections) { if $0 && mineMode == .podcast { mineMode = .history; state.setMineTab("hist") } }
         .onValueChange(of: state.radioSubs.isEmpty) { if $0 && mineMode == .radio { mineMode = .history; state.setMineTab("hist") } }

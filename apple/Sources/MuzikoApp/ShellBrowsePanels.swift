@@ -220,7 +220,7 @@ extension MainShellView {
             if isImportingAudio {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
-                    Text(tr("正在从「文件」安全导入音频...", "Importing audio from Files..."))
+                    Text(tr("正在从「文件」安全导入音频…", "Importing audio from Files…"))
                         .font(.system(size: 13))
                         .foregroundStyle(pal.text2)
                     Spacer()
@@ -515,6 +515,7 @@ extension MainShellView {
         let multiRadioSeg = (collapsePlainRadio ? 1 : plainRadios.count) + regionRadios.count > 1
         let selectRadioSource: (String) -> Void = { src in
             guard state.radioSource != src || state.radioSearchMode || state.radios.isEmpty || state.radioError != nil else { return }
+            radioCategory = ""
             Task { await state.loadRadioSource(src) }
         }
         let radioSourceSegment = segBar {
@@ -536,6 +537,7 @@ extension MainShellView {
                 let opts: [(id: String, name: String)] = statics.isEmpty ? state.radioRegionOptions : ([("", tr("全球", "Global"))] + statics.map { ($0.uppercased(), TrackItem.regionDisplayName($0, isRadio: true)) })
                 regionSegMenu(regionLabels[idx], active: state.radioSource == rid, multi: multiRadioSeg, options: opts.map { c in
                     DropOption(id: c.id, title: c.name, active: state.radioSource == rid && state.radioCountry.uppercased() == c.id, flagCode: c.id) {
+                        radioCategory = ""
                         Task { if state.radioSource != rid { await state.loadRadioSource(rid, country: c.id) } else { await state.setRadioCountry(c.id) } }
                     }
                 }, onActivate: { selectRadioSource(rid) })

@@ -324,15 +324,14 @@ public struct SettingsView: View {
     private func reloadAbout() {
         aboutSeq += 1
         let seq = aboutSeq
-        let lang = MuzikoL10n.langCode
         if !state.features.isRemote {
-            aboutRows = (try? EmbeddedCoreManager.shared.invoke("about", ["lang": lang]))?["rows"] as? [[String]] ?? []
+            aboutRows = (try? EmbeddedCoreManager.shared.invoke("about"))?["rows"] as? [[String]] ?? []
             return
         }
         aboutRows = []
         guard state.features.remoteError.isEmpty else { return }
         Task.detached {
-            let rows = (try? EmbeddedCoreManager.shared.invoke("about", ["lang": lang]))?["rows"] as? [[String]] ?? []
+            let rows = (try? EmbeddedCoreManager.shared.invoke("about"))?["rows"] as? [[String]] ?? []
             await MainActor.run { if seq == aboutSeq { aboutRows = rows } }
         }
     }

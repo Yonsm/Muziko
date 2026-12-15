@@ -959,7 +959,7 @@ public final class PlaybackManager: ObservableObject {
         if waitingForNetworkRecovery {
             waitingForNetworkRecovery = false
             consecutiveFailures = 0
-            emitToast(tr("网络已恢复，正在续播...", "Network restored, resuming playback..."))
+            emitToast(tr("网络已恢复，正在续播…", "Network restored, resuming playback…"))
             playCurrent(retryStage: 1, resumeAt: resumePos)
         } else if wasSatisfied && prevSig != 0 && prevSig != sig && resolveTask == nil {
             let now = CFAbsoluteTimeGetCurrent()
@@ -979,12 +979,12 @@ public final class PlaybackManager: ObservableObject {
         if canStartPlaybackNow && track.kind != "library" {
             let resume = track.isLive ? 0 : max(currentTime, pendingResumeTime)
             if retryStage == 0 && track.kind == "online" {
-                emitToast(tr("直连失败，正在刷新播放地址...", "Direct stream failed, refreshing URL..."))
+                emitToast(tr("直连失败，正在刷新播放地址…", "Direct stream failed, refreshing URL…"))
                 playCurrent(retryStage: 1, resumeAt: resume)
                 return
             }
             if retryStage < 2 && !forceProxy && !store.forceProxy {
-                emitToast(audioQuality == .lossless ? tr("直连失败，正在切换代理并临时降为高品...", "Direct failed, falling back to proxy (High)...") : tr("直连失败，正在切换代理回退...", "Direct stream failed, falling back to proxy..."))
+                emitToast(audioQuality == .lossless ? tr("直连失败，正在切换代理并临时降为高品…", "Direct failed, falling back to proxy (High)…") : tr("直连失败，正在切换代理回退…", "Direct stream failed, falling back to proxy…"))
                 playCurrent(retryStage: 2, resumeAt: resume)
                 return
             }

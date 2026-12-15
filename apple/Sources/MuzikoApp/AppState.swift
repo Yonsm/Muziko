@@ -137,7 +137,7 @@ public final class AppState: ObservableObject {
     @Published public var radioCountry: String = ""
     @Published public var radioHistory: [String] = []
     @Published public var radioBoards: [RadioBoard] = []
-    @Published public var activeRadioBoard: String = "hot"
+    @Published public var activeRadioBoard: String = ""
     @Published public var radioCountries: [CountryOption] = []
     @Published public var radioSearchMode: Bool = false
     @Published public var radioSearchResults: [TrackItem] = []
@@ -576,7 +576,7 @@ public final class AppState: ObservableObject {
         localQuery = ""
         localError = nil
         await startEmbeddedCoreAndConnect(musicDir: trimmed, initialTab: "library")
-        showToast(tr("已切换曲库目录并开始扫描", "Library folder updated, scanning..."))
+        showToast(tr("已切换曲库目录并开始扫描", "Library folder updated, scanning…"))
     }
 
     private func bindPlayerCallbacks() {
@@ -678,13 +678,11 @@ public final class AppState: ObservableObject {
 
 
     public var radioCategories: [String] {
-        let preferred = MuzikoL10n.isZh
-            ? ["音乐", "国际", "交通", "新闻", "文艺", "综合"]
-            : ["Music", "Global", "Traffic", "News", "Arts", "General"]
-        let present = Set(radios.map(\.displayCategory))
-        var out = preferred.filter { present.contains($0) }
-        for c in present.sorted() where !out.contains(c) {
-            out.append(c)
+        var seen = Set<String>()
+        var out: [String] = []
+        for r in radios {
+            let c = r.displayCategory
+            if seen.insert(c).inserted { out.append(c) }
         }
         return out
     }
