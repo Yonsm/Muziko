@@ -80,10 +80,6 @@ namespace Muziko {
             try { EmbeddedService.shared ().invoke ("store_set", kv); } catch (ServiceError e) {}
         }
 
-        public bool is_update_ignored (string version) { var t = UpdateInfo.norm_ver (version); return t.length > 0 && t == UpdateInfo.norm_ver (ignored_update_version); }
-        public void set_ignored_update_version (string version) { ignored_update_version = UpdateInfo.norm_ver (version); save (); }
-        public void set_auto_check_update (bool enabled) { auto_check_update = enabled; save (); }
-
         public void save_queue () {
             var qargs = new Json.Object ();
             qargs.set_string_member ("action", "save_queue");

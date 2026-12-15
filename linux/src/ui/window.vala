@@ -13,9 +13,8 @@ namespace Muziko {
 
         private Gtk.Box header_box;
         private Gtk.Label lbl_slogan;
-        private Gtk.Box? update_dot_brand = null; private Gtk.Box? update_dot_menu = null;
+        private Gtk.Box? update_dot_brand = null; private Gtk.Box? update_dot_menu = null; private uint silent_update_timer_id = 0;
         private UpdateInfo? available_update = null; private AboutDialog? active_about_dialog = null;
-        private uint silent_update_timer_id = 0;
 
         private Gtk.ProgressBar boot_progress;
         private Gtk.Stack page_stack;
@@ -417,8 +416,7 @@ namespace Muziko {
                 if (boot_pulse_timer_id > 0) { Source.remove (boot_pulse_timer_id); boot_pulse_timer_id = 0; }
                 if (tab_bar_timer_id > 0) { Source.remove (tab_bar_timer_id); tab_bar_timer_id = 0; }
                 if (tab_slow_id > 0) { Source.remove (tab_slow_id); tab_slow_id = 0; }
-                if (silent_update_timer_id > 0) { Source.remove (silent_update_timer_id); silent_update_timer_id = 0; }
-                active_about_dialog = null;
+                if (silent_update_timer_id > 0) { Source.remove (silent_update_timer_id); silent_update_timer_id = 0; } active_about_dialog = null;
                 return false;
             });
         }
@@ -835,8 +833,7 @@ namespace Muziko {
                 box.append (ba);
             }
             bool has_upd = available_update != null && available_update.is_actionable (controller.user_store);
-            var bset = TrackRow.make_menu_btn (has_upd ? tr ("偏好设置 · 新版本", "Settings · Update") : tr ("偏好设置", "Settings"), false, "mz-settings-symbolic");
-            if (has_upd) bset.add_css_class ("accent");
+            var bset = TrackRow.make_menu_btn (has_upd ? tr ("偏好设置 · 新版本", "Settings · Update") : tr ("偏好设置", "Settings"), false, "mz-settings-symbolic"); if (has_upd) bset.add_css_class ("accent");
             bset.clicked.connect (() => { pop.popdown (); open_about_dialog (); });
             box.append (bset);
             pop.popup ();
@@ -1052,40 +1049,35 @@ namespace Muziko {
 
         private Gtk.Overlay wrap_update_dot (Gtk.Widget target, out Gtk.Box? dot, int m = 0) {
             var d = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { halign = Gtk.Align.END, valign = Gtk.Align.START, margin_top = m, margin_end = m, can_target = false, visible = false };
-            d.add_css_class ("mz-update-dot"); dot = d;
-            var ov = new Gtk.Overlay () { valign = Gtk.Align.CENTER, child = target }; ov.add_overlay (d); return ov;
+            d.add_css_class ("mz-update-dot"); dot = d; var ov = new Gtk.Overlay () { valign = Gtk.Align.CENTER, child = target }; ov.add_overlay (d); return ov;
         }
         private void sync_update_dot () {
             bool show = available_update != null && available_update.is_actionable (controller.user_store);
-            if (update_dot_brand != null) update_dot_brand.visible = show;
-            if (update_dot_menu != null) update_dot_menu.visible = show;
+            if (update_dot_brand != null) update_dot_brand.visible = show; if (update_dot_menu != null) update_dot_menu.visible = show;
         }
         private void schedule_silent_update_check () {
             if (!controller.user_store.auto_check_update) return;
-            int64 last = ConfigStore.last_update_check_at ();
-            if (last > 0 && GLib.get_real_time () / 1000000 - last < 86400) return;
+            int64 last = ConfigStore.last_update_check_at (); if (last > 0 && GLib.get_real_time () / 1000000 - last < 86400) return;
             if (silent_update_timer_id > 0) Source.remove (silent_update_timer_id);
             silent_update_timer_id = Timeout.add_seconds (8, () => {
-                silent_update_timer_id = 0;
-                if (!alive || !controller.user_store.auto_check_update) return Source.REMOVE;
+                silent_update_timer_id = 0; if (!alive || !controller.user_store.auto_check_update) return Source.REMOVE;
                 new Thread<void> ("muziko-update-silent", () => {
-                    UpdateInfo? info = null;
-                    try { info = new MuzikoClient ().check_update (false); } catch (ServiceError e) { return; }
-                    Idle.add (() => {
-                        if (!alive) return Source.REMOVE;
-                        ConfigStore.set_last_update_check_at (GLib.get_real_time () / 1000000);
-                        available_update = info; sync_update_dot ();
-                        if (active_about_dialog != null && !active_about_dialog.is_closed) active_about_dialog.set_update_info (info);
-                        return Source.REMOVE;
-                    });
+                    try {
+                        var info = new MuzikoClient ().check_update (false);
+                        Idle.add (() => {
+                            if (!alive) return Source.REMOVE;
+                            ConfigStore.set_last_update_check_at (GLib.get_real_time () / 1000000); available_update = info; sync_update_dot ();
+                            if (active_about_dialog != null && !active_about_dialog.is_closed) active_about_dialog.set_update_info (info);
+                            return Source.REMOVE;
+                        });
+                    } catch (ServiceError e) {}
                 });
                 return Source.REMOVE;
             });
         }
 
         private void open_about_dialog () {
-            var dlg = new AboutDialog (this, controller, summary, available_update);
-            active_about_dialog = dlg;
+            var dlg = new AboutDialog (this, controller, summary, available_update); active_about_dialog = dlg;
             dlg.close_request.connect (() => { if (active_about_dialog == dlg) active_about_dialog = null; return false; });
             dlg.remote_changed.connect (() => bootstrap_service ());
             dlg.choose_directory_requested.connect (() => choose_library_directory (dlg, () => dlg.refresh_remote_rows ()));
