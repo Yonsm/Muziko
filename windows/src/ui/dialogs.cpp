@@ -626,9 +626,9 @@ LRESULT prompt_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_
 }
 
 struct ConfirmState : DialogBase {
-  std::wstring message;
-  bool accepted = false;
-  HWND btn_yes = nullptr, btn_no = nullptr;
+  std::wstring message, ok_label, alt_label;
+  bool accepted = false, alt_clicked = false;
+  HWND btn_yes = nullptr, btn_no = nullptr, btn_alt = nullptr;
 };
 
 LRESULT confirm_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_ptr<ConfirmState>& st) {
@@ -640,19 +640,20 @@ LRESULT confirm_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared
       int cw = cli.right - cli.left, pad = st->S(20), tw = cw - pad * 2;
       int th = measure_wrapped_text_h(hwnd, font, st->message, tw, st->S(28), st->S(240), st->S(4));
       mk_static(hwnd, *st, st->message.c_str(), pad, pad, tw, th, font);
-      int bw = st->S(84), bh = st->S(32), gap = st->S(10), by = pad + th + st->S(20);
-      st->btn_yes = mk_btn(hwnd, tr(L"确定", L"Confirm"), cw - pad - bw * 2 - gap, by, bw, bh, IDYES, font);
+      int bw = st->S(88), bh = st->S(32), gap = st->S(10), by = pad + th + st->S(20);
+      if (!st->alt_label.empty()) st->btn_alt = mk_btn(hwnd, st->alt_label.c_str(), pad, by, bw, bh, IDRETRY, font);
+      st->btn_yes = mk_btn(hwnd, st->ok_label.empty() ? tr(L"确定", L"Confirm") : st->ok_label.c_str(), cw - pad - bw * 2 - gap, by, bw, bh, IDYES, font);
       st->btn_no = mk_btn(hwnd, tr(L"取消", L"Cancel"), cw - pad - bw, by, bw, bh, IDNO, font);
       fit_dialog_height(hwnd, by + bh + pad, false, false);
       SetFocus(st->btn_no);
       return 0;
     }
     case WM_DRAWITEM:
-      if (lp) { auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp); draw_themed_button(dis, st->tg, dis->CtlID == IDYES ? BtnStyle::Primary : BtnStyle::Secondary, st->dpi); return TRUE; }
+      if (lp) { auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp); draw_themed_button(dis, st->tg, dis->CtlID == IDYES ? BtnStyle::Primary : (dis->CtlID == IDRETRY ? BtnStyle::Danger : BtnStyle::Secondary), st->dpi); return TRUE; }
       break;
     case WM_COMMAND:
-      if (WORD id = LOWORD(wp); id == IDYES || id == IDOK || id == IDNO || id == IDCANCEL) {
-        st->accepted = (id == IDYES || id == IDOK); st->close_now(hwnd); return 0;
+      if (WORD id = LOWORD(wp); id == IDYES || id == IDOK || id == IDRETRY || id == IDNO || id == IDCANCEL) {
+        st->accepted = (id == IDYES || id == IDOK); st->alt_clicked = (id == IDRETRY); st->close_now(hwnd); return 0;
       }
       break;
   }
@@ -2439,13 +2440,15 @@ std::wstring show_vip_dialog(HWND owner, const ServiceSummary& summary, const st
   return st->clicked;
 }
 
-bool confirm_action(HWND owner, const std::wstring& title, const std::wstring& message) {
-  auto st = std::make_shared<ConfirmState>(); st->message = message;
+bool confirm_action(HWND owner, const std::wstring& title, const std::wstring& message,
+                    const std::wstring& ok_label, const std::wstring& alt_label, bool* alt_out) {
+  auto st = std::make_shared<ConfirmState>(); st->message = message; st->ok_label = ok_label; st->alt_label = alt_label;
   run_modal_dialog(owner, L"MuzikoConfirmDlg", modal_wnd_proc<ConfirmState, confirm_msg>, title, 420, 160, WS_POPUP | WS_CAPTION | WS_SYSMENU, st,
                    [&st](HWND dlg, const MSG& m) {
-                     if (m.message == WM_KEYDOWN && m.wParam == VK_RETURN) { SendMessageW(dlg, WM_COMMAND, GetFocus() == st->btn_yes ? IDYES : IDNO, 0); return true; }
+                     if (m.message == WM_KEYDOWN && m.wParam == VK_RETURN) { HWND f = GetFocus(); SendMessageW(dlg, WM_COMMAND, f == st->btn_yes ? IDYES : (st->btn_alt && f == st->btn_alt ? IDRETRY : IDNO), 0); return true; }
                      return false;
                    });
+  if (alt_out) *alt_out = st->alt_clicked;
   return st->accepted;
 }
 

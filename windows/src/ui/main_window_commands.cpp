@@ -874,13 +874,25 @@ void MainWindow::on_command(WORD id) {
       user_store_.save();
       show_toast(user_store_.force_proxy ? tr_u8("已开启服务端代理", "Service proxy enabled") : tr_u8("已关闭服务端代理，恢复直连", "Service proxy disabled, direct connection"), false);
       break;
-    case kCmdClearPersonal:
-      if (dialogs::confirm_action(hwnd_, tr(L"清除数据", L"Clear Data"), tr(L"确定清空全部收藏、历史、歌单、进度与设置？此操作不可撤销。", L"Clear all favorites, history, playlists, progress, and settings? This cannot be undone."))) {
+    case kCmdClearPersonal: {
+      bool wipe_all = false;
+      bool clear_ok = dialogs::confirm_action(hwnd_, tr(L"清除数据", L"Clear Data"),
+          tr(L"「清空数据」仅清空本机收藏、历史、歌单、进度与设置；「彻底清理」将删除所有应用数据、账号凭据、自定义音源与缓存并退出（不影响本地曲库文件）。此操作不可撤销。",
+             L"\"Clear Data\" resets local favorites, history, playlists, progress, and settings. \"Wipe All\" removes all app data, accounts, sources, and caches and quits (local music files are kept). This cannot be undone."),
+          tr(L"清空数据", L"Clear Data"), tr(L"彻底清理", L"Wipe All"), &wipe_all);
+      if (wipe_all) {
+        remove_tray(); img_cache_.shutdown(); MuzikoBridge::instance().close();
+        std::error_code ec; std::filesystem::remove_all(ConfigStore::app_data_dir(), ec);
+        RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\muziko");
+        ExitProcess(0);
+      }
+      if (clear_ok) {
         if (!user_store_.clear_all()) { show_toast(tr_u8("清除数据失败", "Failed to clear data"), true); break; }
         reload_after_store_reset();
         show_toast(tr_u8("已清除本机数据", "Local data cleared"), false);
       }
       break;
+    }
     case kCmdAbout: {
       dialogs::AboutLiveCallback live_cb = [&](const std::wstring& lcmd) -> bool {
         if (lcmd.rfind(L"theme:", 0) == 0) {
