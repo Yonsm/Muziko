@@ -321,7 +321,6 @@ public struct AppleVIPSheet: View {
                     .foregroundStyle(pal.text)
                     .scrollContentBackground(.hidden)
                     .focused($isCookieFocused)
-                    .noWrapEditor(cookieInput, size: 13)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 6)
             }
