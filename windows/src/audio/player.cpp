@@ -401,6 +401,28 @@ void PlaybackController::remove_from_queue(int idx) {
   }
 }
 
+bool PlaybackController::move_queue_item(int from_idx, int to_idx) {
+  int n = static_cast<int>(user_store_.queue.size());
+  if (from_idx < 0 || from_idx >= n) return false;
+  to_idx = std::clamp(to_idx, 0, n - 1);
+  if (from_idx == to_idx) return false;
+  TrackItem item = std::move(user_store_.queue[static_cast<size_t>(from_idx)]);
+  user_store_.queue.erase(user_store_.queue.begin() + from_idx);
+  user_store_.queue.insert(user_store_.queue.begin() + to_idx, std::move(item));
+  int qi = user_store_.queue_index;
+  if (qi == from_idx) {
+    user_store_.queue_index = to_idx;
+  } else if (from_idx < qi && to_idx >= qi) {
+    user_store_.queue_index = qi - 1;
+  } else if (from_idx > qi && to_idx <= qi) {
+    user_store_.queue_index = qi + 1;
+  }
+  shuffle_next_idx_ = -1;
+  user_store_.save_queue();
+  if (on_change_) on_change_();
+  return true;
+}
+
 void PlaybackController::shuffle_queue() {
   if (user_store_.queue.size() < 2) return;
   TrackItem cur;
