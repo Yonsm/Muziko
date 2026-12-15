@@ -7,6 +7,7 @@ namespace Muziko {
         public signal void vip_requested ();
         public signal void clear_data_requested ();
         public signal void sources_requested (bool edit);
+        public signal void update_state_changed (UpdateInfo? info);
 
         private PlaybackController controller;
         private MuzikoClient client = new MuzikoClient ();
@@ -16,13 +17,17 @@ namespace Muziko {
         private Gtk.Box dots_box;
         private Gtk.Box qual_bar;
         private Gtk.Box remote_slot;
+        private Gtk.Button btn_check_update;
+        private UpdateInfo? cached_update = null;
+        private bool update_checking = false;
         public bool is_closed { get; private set; default = false; }
         private uint about_seq = 0;
 
         public AboutDialog (
             Gtk.Window parent,
             PlaybackController ctrl,
-            ServiceSummary summary
+            ServiceSummary summary,
+            UpdateInfo? initial_update = null
         ) {
             Object (
                 transient_for: parent,
@@ -31,6 +36,7 @@ namespace Muziko {
             );
             prepare_modal_window (this, parent, 600);
             this.controller = ctrl;
+            this.cached_update = initial_update;
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             outer.append (new ModalHeader (tr ("偏好设置", "Settings"), () => close ()));
@@ -107,6 +113,23 @@ namespace Muziko {
             remote_slot = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
             settings_card.append (remote_slot);
             render_remote_rows ();
+
+            var upd_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+            var upd_lbl = new Gtk.Label (tr ("检查更新", "Check Updates")) { xalign = 0.0f, hexpand = true }; upd_lbl.add_css_class ("mz-row-sub");
+            var btn_auto_upd = new Gtk.Button.with_label (tr ("自动", "Auto")) { valign = Gtk.Align.CENTER, tooltip_text = tr ("启动时自动检查更新", "Check for updates on startup") };
+            btn_auto_upd.add_css_class ("mz-btn-soft");
+            if (controller.user_store.auto_check_update) btn_auto_upd.add_css_class ("active");
+            btn_auto_upd.clicked.connect (() => {
+                bool next = !controller.user_store.auto_check_update;
+                controller.user_store.set_auto_check_update (next);
+                if (next) btn_auto_upd.add_css_class ("active");
+                else btn_auto_upd.remove_css_class ("active");
+            });
+            btn_check_update = new Gtk.Button () { valign = Gtk.Align.CENTER };
+            btn_check_update.clicked.connect (on_check_update_clicked);
+            sync_update_button ();
+            upd_row.append (upd_lbl); upd_row.append (btn_auto_upd); upd_row.append (btn_check_update); settings_card.append (upd_row);
+
             inner.append (settings_card);
 
             info_sec_lbl = new Gtk.Label (tr ("应用信息", "App Info"));
@@ -229,7 +252,7 @@ namespace Muziko {
             render_theme_dots ();
         }
 
-        private Gtk.Label add_kv (Gtk.Box parent, string label, string val) {
+        private void add_kv (Gtk.Box parent, string label, string val) {
             var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
             var k = new Gtk.Label (label);
             k.xalign = 0.0f;
@@ -242,7 +265,6 @@ namespace Muziko {
             v.add_css_class ("mz-stat-val");
             row.append (v);
             parent.append (row);
-            return v;
         }
 
         private void add_link_kv (Gtk.Box parent, string label, string uri, string text) {
@@ -479,6 +501,47 @@ namespace Muziko {
                 });
                 qual_bar.append (btn);
             }
+        }
+
+        public void set_update_info (UpdateInfo? info) { cached_update = info; if (!is_closed) sync_update_button (); }
+
+        private void sync_update_button () {
+            btn_check_update.remove_css_class ("mz-btn-soft");
+            btn_check_update.remove_css_class ("mz-btn-primary");
+            btn_check_update.sensitive = !update_checking;
+            if (!update_checking && cached_update != null && cached_update.is_actionable (controller.user_store)) {
+                btn_check_update.label = @"v$(cached_update.latest_ver ())";
+                btn_check_update.add_css_class ("mz-btn-primary");
+            } else {
+                btn_check_update.label = update_checking ? tr ("检查中…", "Checking…") : tr ("检查", "Check");
+                btn_check_update.add_css_class ("mz-btn-soft");
+            }
+        }
+
+        private void open_update_dialog (UpdateInfo info) {
+            var dlg = new UpdateDialog (this, controller, info);
+            dlg.version_ignored.connect (() => { if (!is_closed) sync_update_button (); update_state_changed (cached_update); });
+            dlg.present ();
+        }
+
+        private void on_check_update_clicked () {
+            if (update_checking) return;
+            if (cached_update != null && cached_update.is_actionable (controller.user_store)) { open_update_dialog (cached_update); return; }
+            update_checking = true; sync_update_button ();
+            new Thread<void> ("muziko-check-update", () => {
+                UpdateInfo? res = null; string err_msg = "";
+                try { res = client.check_update (true); } catch (ServiceError e) { err_msg = e.message; }
+                Idle.add (() => {
+                    update_checking = false;
+                    if (res != null) { ConfigStore.set_last_update_check_at (GLib.get_real_time () / 1000000); cached_update = res; update_state_changed (res); }
+                    if (is_closed) return Source.REMOVE;
+                    sync_update_button ();
+                    if (res == null) controller.toast_requested (err_msg.length > 0 ? err_msg : tr ("检查更新失败", "Failed to check for updates"), true);
+                    else if (res.has_update && res.latest_ver ().length > 0) open_update_dialog (res);
+                    else controller.toast_requested (tr ("已是最新版本", "You're up to date"), false);
+                    return Source.REMOVE;
+                });
+            });
         }
 
         private void render_about_rows (Json.Object? obj) {
