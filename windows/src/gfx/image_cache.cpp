@@ -468,8 +468,13 @@ void ImageCache::spawn_worker() {
           int64_t elapsed = now_ms() - st->last_prune_ms.load();
           if (((writes >= kDiskPruneWriteBatch && elapsed >= kDiskPruneIntervalMs) || writes >= kDiskPruneWriteBatch * 2) &&
               !st->prune_running.exchange(true)) {
-            prune_disk_cache_dir(cache_dir, st->alive);
-            st->last_prune_ms.store(now_ms()); st->disk_writes_since_prune.store(0); st->prune_running.store(false);
+            std::thread([st, cache_dir]() {
+              SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+              prune_disk_cache_dir(cache_dir, st->alive);
+              st->last_prune_ms.store(now_ms());
+              st->disk_writes_since_prune.store(0);
+              st->prune_running.store(false);
+            }).detach();
           }
         }
       } else {

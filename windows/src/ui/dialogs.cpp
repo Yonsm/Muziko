@@ -682,18 +682,19 @@ struct AboutDialogState : DialogBase {
   std::string cur_theme, available_version, check_err;
   AudioQuality cur_quality = AudioQuality::High;
   CloseBehavior cur_close = CloseBehavior::Smart;
-  bool cur_proxy = false, cur_auto_check_update = true, has_available_update = false, copied_core_hint = false, checking_update = false, check_ok = false;
-  int check_spin_frame = 0, check_btn_base_w = 0, check_btn_max_w = 0, check_btn_h = 0, scroll_y = 0, content_h = 0, view_h = 0;
+  bool cur_proxy = false, cur_auto_check_update = true, has_available_update = false, copied_core_hint = false, checking_update = false, check_ok = false, check_status_err = false;
+  int check_spin_frame = 0, scroll_y = 0, content_h = 0, view_h = 0;
   AboutLiveCallback on_live_cmd;
   AboutUpdateCheckedCallback on_update_checked;
   std::vector<AboutInfoRow> info_rows;
   AboutAction action = AboutAction::Close;
   std::wstring clicked_cmd;
   std::mutex check_mu;
-  UpdateInfo check_result{};
+  UpdateInfo check_result{}, available_update_info{};
   std::vector<RECT> card_rects, sep_rects;
   RECT theme_sep_rc{};
-  HWND lbl_theme_name = nullptr, btn_mode_light = nullptr, btn_mode_dark = nullptr, btn_mode_auto = nullptr, btn_copy_core = nullptr, btn_check_update = nullptr;
+  HWND lbl_theme_name = nullptr, btn_mode_light = nullptr, btn_mode_dark = nullptr, btn_mode_auto = nullptr, btn_copy_core = nullptr, btn_check_update = nullptr, lbl_check_status = nullptr;
+  bool is_danger_static(HWND c) const override { return c == lbl_check_status && check_status_err; }
   void on_destroy(HWND hwnd) override { KillTimer(hwnd, kTimerAboutCopyReset); KillTimer(hwnd, kTimerAboutCheckSpin); }
 };
 
@@ -825,12 +826,14 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
 
       begin_row(tr(L"检查更新", L"Check Updates"));
       {
-        int max_chk_w = std::max<int>(btn_w, ctrl_right - (ctrl_x + btn_w + act_gap));
+        int chk_w = btn_w_wide;
         std::wstring chk_lbl = st->has_available_update ? format_version(st->available_version) : std::wstring(tr(L"检查", L"Check"));
-        int chk_w = st->has_available_update ? std::clamp<int>(S(20 + static_cast<int>(chk_lbl.size()) * 7), btn_w, max_chk_w) : btn_w;
-        st->check_btn_base_w = btn_w; st->check_btn_max_w = max_chk_w; st->check_btn_h = btn_h;
         mk_btn(hwnd, tr(L"自动", L"Auto"), ctrl_x, py(), btn_w, btn_h, kIdAboutAutoUpdate, f_small);
         st->btn_check_update = mk_btn(hwnd, chk_lbl.c_str(), ctrl_x + btn_w + act_gap, py(), chk_w, btn_h, kIdAboutCheckUpdate, f_small);
+        int status_x = ctrl_x + btn_w + act_gap + chk_w + act_gap;
+        if (ctrl_right - status_x > S(30)) {
+          st->lbl_check_status = mk_static(hwnd, *st, L"", status_x, cur_y + (row_h - S(20)) / 2, ctrl_right - status_x, S(20), f_small, true, true, SS_RIGHT | SS_CENTERIMAGE | SS_ENDELLIPSIS);
+        }
       }
       cur_y += row_h;
       st->card_rects.push_back({pad, card1_top, pad + card_w, cur_y});
@@ -945,14 +948,32 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
       { std::lock_guard<std::mutex> lk(st->check_mu); ok = st->check_ok; info = st->check_result; err = st->check_err; }
       st->has_available_update = ok && info.has_update && !info.latest_version.empty();
       st->available_version = st->has_available_update ? info.latest_version : "";
+      st->available_update_info = st->has_available_update ? info : UpdateInfo{};
       if (st->btn_check_update) {
         std::wstring lbl = st->has_available_update ? format_version(st->available_version) : std::wstring(tr(L"检查", L"Check"));
-        int new_w = st->has_available_update ? std::clamp<int>(st->S(20 + static_cast<int>(lbl.size()) * 7), st->check_btn_base_w, st->check_btn_max_w) : st->check_btn_base_w;
         SetWindowTextW(st->btn_check_update, lbl.c_str());
-        SetWindowPos(st->btn_check_update, nullptr, 0, 0, new_w, st->check_btn_h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         EnableWindow(st->btn_check_update, TRUE); InvalidateRect(st->btn_check_update, nullptr, FALSE);
       }
       if (st->on_update_checked) st->on_update_checked(ok, info, err);
+      if (st->has_available_update) {
+        st->check_status_err = false;
+        set_text_redraw(st->lbl_check_status, L"");
+        auto act = show_update_dialog(hwnd, info);
+        if (act == UpdateDialogAction::IgnoreVersion) {
+          if (st->on_live_cmd) st->on_live_cmd(L"ignore_update:" + utf8_to_wide(info.latest_version));
+          st->has_available_update = false; st->available_version.clear(); st->available_update_info = {};
+          if (st->btn_check_update) { set_text_redraw(st->btn_check_update, tr(L"检查", L"Check")); }
+          set_text_redraw(st->lbl_check_status, tr(L"已忽略此版本", L"Ignored"));
+        } else if (act == UpdateDialogAction::AppliedAndRestart) {
+          st->action = AboutAction::Command; st->clicked_cmd = L"update_restarting"; st->close_now(hwnd);
+        }
+      } else if (ok) {
+        st->check_status_err = false;
+        set_text_redraw(st->lbl_check_status, tr(L"已是最新版本", L"Up to date"));
+      } else {
+        st->check_status_err = true;
+        set_text_redraw(st->lbl_check_status, tr(L"检查失败", L"Check failed"));
+      }
       return 0;
     }
     case WM_COMMAND: {
@@ -963,9 +984,22 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
       if (id >= kIdAboutInfoLinkBase && id < kIdAboutInfoLinkBase + static_cast<int>(st->info_rows.size())) {
         open_http_url(hwnd, st->info_rows[static_cast<size_t>(id - kIdAboutInfoLinkBase)].url); return 0;
       }
-      if (id == kIdAboutCheckUpdate && !st->has_available_update) {
+      if (id == kIdAboutCheckUpdate) {
+        if (st->has_available_update && !st->available_update_info.latest_version.empty()) {
+          auto act = show_update_dialog(hwnd, st->available_update_info);
+          if (act == UpdateDialogAction::IgnoreVersion) {
+            if (st->on_live_cmd) st->on_live_cmd(L"ignore_update:" + utf8_to_wide(st->available_update_info.latest_version));
+            st->has_available_update = false; st->available_version.clear(); st->available_update_info = {};
+            if (st->btn_check_update) set_text_redraw(st->btn_check_update, tr(L"检查", L"Check"));
+            st->check_status_err = false; set_text_redraw(st->lbl_check_status, tr(L"已忽略此版本", L"Ignored"));
+          } else if (act == UpdateDialogAction::AppliedAndRestart) {
+            st->action = AboutAction::Command; st->clicked_cmd = L"update_restarting"; st->close_now(hwnd);
+          }
+          return 0;
+        }
         if (st->checking_update) return 0;
         st->checking_update = true; st->check_spin_frame = 0;
+        st->check_status_err = false; set_text_redraw(st->lbl_check_status, L"");
         if (st->btn_check_update) { EnableWindow(st->btn_check_update, FALSE); InvalidateRect(st->btn_check_update, nullptr, FALSE); }
         SetTimer(hwnd, kTimerAboutCheckSpin, 70, nullptr);
         std::thread([hwnd, st]() {
@@ -2028,7 +2062,7 @@ bool download_and_verify_winhttp(const std::string& url, const std::wstring& des
 #else
   constexpr DWORD kTls13 = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
 #endif
-  DWORD tls = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | kTls13, redir = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS, status = 0, ssz = sizeof(status);
+  DWORD tls = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | kTls13, redir = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP, status = 0, ssz = sizeof(status);
   if (!WinHttpSetOption(sess, WINHTTP_OPTION_SECURE_PROTOCOLS, &tls, sizeof(tls))) { tls = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2; WinHttpSetOption(sess, WINHTTP_OPTION_SECURE_PROTOCOLS, &tls, sizeof(tls)); }
   if (!(conn = WinHttpConnect(sess, host.c_str(), uc.nPort, 0))) return fail(tr_u8("连接下载服务器失败", "Failed to connect to download server"));
   if (!(req = WinHttpOpenRequest(conn, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)))
@@ -2075,13 +2109,29 @@ bool download_and_verify_winhttp(const std::string& url, const std::wstring& des
 
 bool launch_in_place_update_script(const std::wstring& downloaded_exe, const std::wstring& cur_exe, std::string& err_out) {
   if (cur_exe.empty()) { err_out = tr_u8("无法获取当前程序路径", "Failed to resolve current executable path"); return false; }
+  auto escape_cmd_val = [](const std::wstring& w, std::string& out) -> bool {
+    std::string u8 = wide_to_utf8(w);
+    if (u8.empty()) return false;
+    out.clear(); out.reserve(u8.size() + 8);
+    for (char ch : u8) {
+      if (ch == '\r' || ch == '\n' || ch == '"') return false;
+      if (ch == '%') out += "%%";
+      else out.push_back(ch);
+    }
+    return true;
+  };
+  std::string src_esc, dst_esc;
+  if (!escape_cmd_val(downloaded_exe, src_esc) || !escape_cmd_val(cur_exe, dst_esc)) {
+    err_out = tr_u8("更新路径包含不支持的特殊字符", "Update path contains unsupported characters");
+    return false;
+  }
   std::error_code ec; DWORD pid = GetCurrentProcessId();
   auto script = std::filesystem::temp_directory_path(ec) / (L"muziko_updater_" + std::to_wstring(pid) + L".cmd");
   std::ostringstream bat;
-  bat << "@echo off\r\nchcp 65001 >nul\r\nsetlocal\r\nset \"PID=" << pid << "\"\r\nset \"SRC=" << wide_to_utf8(downloaded_exe) << "\"\r\nset \"DST=" << wide_to_utf8(cur_exe)
+  bat << "@echo off\r\nchcp 65001 >nul\r\nsetlocal\r\nset \"PID=" << pid << "\"\r\nset \"SRC=" << src_esc << "\"\r\nset \"DST=" << dst_esc
       << "\"\r\nset /a WAITS=0\r\n:wait_loop\r\ntasklist /FI \"PID eq %PID%\" /FO CSV /NH 2>nul | find \"\\\"%PID%\\\"\" >nul\r\n"
-      << "if not errorlevel 1 (\r\nset /a WAITS+=1\r\nif %WAITS% LSS 30 (\r\ntimeout /t 1 /nobreak >nul\r\ngoto wait_loop\r\n)\r\n)\r\n"
-      << "set /a RETRIES=0\r\n:move_loop\r\nmove /y \"%SRC%\" \"%DST%\" >nul 2>&1\r\nif errorlevel 1 (\r\nset /a RETRIES+=1\r\nif %RETRIES% LSS 15 (\r\ntimeout /t 1 /nobreak >nul\r\ngoto move_loop\r\n)\r\ndel /f /q \"%~f0\" >nul 2>&1\r\nexit /b 1\r\n)\r\nstart \"\" \"%DST%\"\r\ndel /f /q \"%~f0\" >nul 2>&1\r\n";
+      << "if not errorlevel 1 (\r\nset /a WAITS+=1\r\nif %WAITS% LSS 30 (\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait_loop\r\n)\r\n)\r\n"
+      << "set /a RETRIES=0\r\n:move_loop\r\nmove /y \"%SRC%\" \"%DST%\" >nul 2>&1\r\nif errorlevel 1 (\r\nset /a RETRIES+=1\r\nif %RETRIES% LSS 15 (\r\nping -n 2 127.0.0.1 >nul\r\ngoto move_loop\r\n)\r\ndel /f /q \"%SRC%\" >nul 2>&1\r\nstart \"\" \"%DST%\"\r\ndel /f /q \"%~f0\" >nul 2>&1\r\nexit /b 1\r\n)\r\nstart \"\" \"%DST%\"\r\ndel /f /q \"%~f0\" >nul 2>&1\r\n";
   if (std::ofstream ofs(script, std::ios::binary | std::ios::trunc); !(ofs << bat.str()).flush()) { err_out = tr_u8("写入更新脚本失败", "Failed to write updater script"); return false; }
   std::wstring cmd = L"cmd.exe /c \"" + script.wstring() + L"\"";
   STARTUPINFOW si{}; si.cb = sizeof(si); si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE; PROCESS_INFORMATION pi{};
@@ -2101,6 +2151,8 @@ struct UpdateDialogState : DialogBase {
   std::wstring status_text;
   RECT notes_rc{}, prog_rc{};
   HWND lbl_sub = nullptr, lbl_status = nullptr, ed_notes = nullptr, btn_ignore = nullptr, btn_cancel = nullptr, btn_action = nullptr;
+
+  bool can_close() override { std::lock_guard<std::mutex> lk(mu); return !busy; }
 
   void sync_ui(HWND hwnd) {
     bool b = false, r = false; std::wstring s;
@@ -2133,10 +2185,17 @@ void start_in_place_update_worker(HWND hwnd, std::shared_ptr<UpdateDialogState> 
     wchar_t cur_buf[4096]{}; DWORD cn = GetModuleFileNameW(nullptr, cur_buf, 4096);
     std::wstring cur_exe = (cn > 0 && cn < 4096) ? std::wstring(cur_buf, cn) : L"";
     std::error_code ec; std::wstring fname = L"muziko_update_" + std::to_wstring(GetCurrentProcessId()) + L".exe.tmp";
-    std::filesystem::path temp_p = std::filesystem::temp_directory_path(ec) / fname;
+    std::filesystem::path temp_p;
+    bool dir_writable = false;
     if (!cur_exe.empty()) {
       auto same = std::filesystem::path(cur_exe).parent_path() / fname;
-      if (std::ofstream probe(same, std::ios::binary | std::ios::trunc); probe.is_open()) { probe.close(); std::filesystem::remove(same, ec); temp_p = same; }
+      if (std::ofstream probe(same, std::ios::binary | std::ios::trunc); probe.is_open()) {
+        probe.close(); std::filesystem::remove(same, ec); temp_p = same; dir_writable = true;
+      }
+    }
+    if (!dir_writable) {
+      post(false, true, 0.0f, tr(L"当前安装目录不可写，请点击「查看发布页」手动下载更新", L"Install folder is not writable. Please open Release Page to download manually."));
+      return;
     }
     std::string err;
     bool ok = download_and_verify_winhttp(info.download_url, temp_p.wstring(), info.asset_size, info.sha256, cancel, [&](int64_t got, int64_t total) {
@@ -2338,7 +2397,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary, const UserStor
   st->cur_quality = personal.quality; st->cur_close = ConfigStore::load().close_behavior;
   st->cur_proxy = personal.force_proxy; st->cur_auto_check_update = personal.auto_check_update;
   if (available_update && available_update->has_update && !available_update->latest_version.empty()) {
-    st->has_available_update = true; st->available_version = available_update->latest_version;
+    st->has_available_update = true; st->available_version = available_update->latest_version; st->available_update_info = *available_update;
   }
   st->on_live_cmd = std::move(on_live_cmd); st->on_update_checked = std::move(on_update_checked);
 
@@ -2362,7 +2421,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary, const UserStor
         auto r = item.as_array(); if (!r || r->size() < 2) continue;
         std::string k = (*r)[0].as_string(), v = (*r)[1].as_string(), u = r->size() > 2 ? (*r)[2].as_string() : "";
         if (k.empty()) continue;
-        if ((k == "版本" || k == "Version") && v.size() > 1 && (v[0] == 'v' || v[0] == 'V') && std::isdigit(static_cast<unsigned char>(v[1]))) v.erase(v.begin());
+        if (k == "程序版本" || k == "版本" || k == "Version") v = wide_to_utf8(format_version(v));
         st->info_rows.push_back({utf8_to_wide(k), utf8_to_wide(v), utf8_to_wide(u)});
       }
     }

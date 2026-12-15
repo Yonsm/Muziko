@@ -108,74 +108,40 @@ bool UserStore::save_queue() const {
   return qok;
 }
 
-void UserStore::record_search(const std::string& q) {
-  json::Object args{{"action", "record_search"}, {"key", "search_hist"}, {"query", q}};
+void UserStore::record_history_key(const char* key, std::vector<std::string>& list, const std::string& q) {
+  json::Object args{{"action", "record_search"}, {"key", key}, {"query", q}};
   bool ok = false;
   json::Value res = invoke_store("store_mutate", args, ok);
-  if (ok) search_history = parse_strings(res.get("list"), kMaxSearchHistory);
+  if (ok) list = parse_strings(res.get("list"), kMaxSearchHistory);
 }
 
-void UserStore::remove_search_history_item(const std::string& q) {
-  auto it = std::remove(search_history.begin(), search_history.end(), q);
-  if (it == search_history.end()) return;
-  search_history.erase(it, search_history.end());
+void UserStore::remove_history_key(const char* key, std::vector<std::string>& list, const std::string& q) {
+  auto it = std::remove(list.begin(), list.end(), q);
+  if (it == list.end()) return;
+  list.erase(it, list.end());
   json::Array arr;
-  for (const auto& s : search_history) arr.push_back(s);
+  for (const auto& s : list) arr.push_back(s);
   bool ok = false;
-  invoke_store("store_set", {{"search_hist", arr.empty() ? json::Value(nullptr) : json::Value(std::move(arr))}}, ok);
+  invoke_store("store_set", {{key, arr.empty() ? json::Value(nullptr) : json::Value(std::move(arr))}}, ok);
 }
 
-void UserStore::clear_search_history() {
+void UserStore::clear_history_key(const char* key, std::vector<std::string>& list) {
   bool ok = false;
-  invoke_store("store_mutate", {{"action", "clear_search"}, {"key", "search_hist"}}, ok);
-  search_history.clear();
+  invoke_store("store_mutate", {{"action", "clear_search"}, {"key", key}}, ok);
+  list.clear();
 }
 
-void UserStore::record_podcast_search(const std::string& q) {
-  json::Object args{{"action", "record_search"}, {"key", "podcast_hist"}, {"query", q}};
-  bool ok = false;
-  json::Value res = invoke_store("store_mutate", args, ok);
-  if (ok) podcast_history = parse_strings(res.get("list"), kMaxSearchHistory);
-}
+void UserStore::record_search(const std::string& q) { record_history_key("search_hist", search_history, q); }
+void UserStore::remove_search_history_item(const std::string& q) { remove_history_key("search_hist", search_history, q); }
+void UserStore::clear_search_history() { clear_history_key("search_hist", search_history); }
 
-void UserStore::remove_podcast_history_item(const std::string& q) {
-  auto it = std::remove(podcast_history.begin(), podcast_history.end(), q);
-  if (it == podcast_history.end()) return;
-  podcast_history.erase(it, podcast_history.end());
-  json::Array arr;
-  for (const auto& s : podcast_history) arr.push_back(s);
-  bool ok = false;
-  invoke_store("store_set", {{"podcast_hist", arr.empty() ? json::Value(nullptr) : json::Value(std::move(arr))}}, ok);
-}
+void UserStore::record_podcast_search(const std::string& q) { record_history_key("podcast_hist", podcast_history, q); }
+void UserStore::remove_podcast_history_item(const std::string& q) { remove_history_key("podcast_hist", podcast_history, q); }
+void UserStore::clear_podcast_history() { clear_history_key("podcast_hist", podcast_history); }
 
-void UserStore::clear_podcast_history() {
-  bool ok = false;
-  invoke_store("store_mutate", {{"action", "clear_search"}, {"key", "podcast_hist"}}, ok);
-  podcast_history.clear();
-}
-
-void UserStore::record_radio_search(const std::string& q) {
-  json::Object args{{"action", "record_search"}, {"key", "radio_hist"}, {"query", q}};
-  bool ok = false;
-  json::Value res = invoke_store("store_mutate", args, ok);
-  if (ok) radio_history = parse_strings(res.get("list"), kMaxSearchHistory);
-}
-
-void UserStore::remove_radio_history_item(const std::string& q) {
-  auto it = std::remove(radio_history.begin(), radio_history.end(), q);
-  if (it == radio_history.end()) return;
-  radio_history.erase(it, radio_history.end());
-  json::Array arr;
-  for (const auto& s : radio_history) arr.push_back(s);
-  bool ok = false;
-  invoke_store("store_set", {{"radio_hist", arr.empty() ? json::Value(nullptr) : json::Value(std::move(arr))}}, ok);
-}
-
-void UserStore::clear_radio_history() {
-  bool ok = false;
-  invoke_store("store_mutate", {{"action", "clear_search"}, {"key", "radio_hist"}}, ok);
-  radio_history.clear();
-}
+void UserStore::record_radio_search(const std::string& q) { record_history_key("radio_hist", radio_history, q); }
+void UserStore::remove_radio_history_item(const std::string& q) { remove_history_key("radio_hist", radio_history, q); }
+void UserStore::clear_radio_history() { clear_history_key("radio_hist", radio_history); }
 
 bool UserStore::is_favorite(const std::string& key) const {
   return std::any_of(favorites.begin(), favorites.end(), [&](const TrackItem& t) { return t.canonical_key() == key; }) ||

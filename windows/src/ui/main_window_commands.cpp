@@ -917,6 +917,10 @@ void MainWindow::on_command(WORD id) {
         if (lcmd == L"auto_update:on" || lcmd == L"auto_update:off") {
           user_store_.auto_check_update = (lcmd == L"auto_update:on"); user_store_.save(); return true;
         }
+        if (lcmd.rfind(L"ignore_update:", 0) == 0) {
+          user_store_.ignored_update_version = wide_to_utf8(lcmd.substr(14)); user_store_.save();
+          available_update_.reset(); invalidate(false); return true;
+        }
         return false;
       };
       dialogs::AboutUpdateCheckedCallback on_upd_checked = [&](bool ok, const UpdateInfo& info, const std::string& err) {
@@ -937,6 +941,7 @@ void MainWindow::on_command(WORD id) {
       if (act == dialogs::AboutAction::Command) {
         if (live_cb(cmd)) break;
         if (cmd == L"check_update") { if (has_visible_update()) open_update_dialog(*available_update_); else check_for_updates(true, true); }
+        else if (cmd == L"update_restarting") { really_quit_ = true; DestroyWindow(hwnd_); }
         else if (cmd == L"pick_dir") on_command(kCmdPickMusicDir);
         else if (cmd == L"clear") on_command(kCmdClearPersonal);
         else if (cmd == L"copy_core") copy_to_clipboard(summary_.remote_url);
