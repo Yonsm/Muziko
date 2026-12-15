@@ -5,7 +5,7 @@
 零第三方 UI 依赖，最低支持 Android 5.0（API 21），目标 API 34，按 `arm64-v8a` / `armeabi-v7a` 分包：
 
 - `core/`：共享守护服务（`MuzikoService`、`BootReceiver`、`MuzikoConfig`、`PermissionHelper`）
-- `app-daemon/`（`me.muziko.daemon`）：通过 JNI 加载 `libmuziko_daemon.so`（`-tags no_store`），进程内启停完整 HTTP 服务与 Web，适合盒子 / 旧机
+- `app-daemon/`（`me.muziko.daemon`）：通过 JNI 加载 `libmuziko_daemon.so`（`-tags no_store`），进程内启停完整 HTTP 服务与 Web（支持界面开关 MCP / R1 路由插件），适合盒子 / 旧机
 - `app-player/`（`me.muziko.android`）：通过 JNI 加载 `libmuziko_jni.so`（`-tags no_svr`），纯 Kotlin UI + `MediaPlayer` + 前台 `PlayerService` + `MediaSession`，支持手机、平板与 Android TV（含四层 D-pad 焦点导航、曲目/队列长按菜单与详情反查、下拉与 `Ctrl+R/F5` 定向刷新、`ConnectivityManager` 断网恢复续播）
 
 ## 构建与校验
@@ -18,7 +18,7 @@ bash android/build.sh all
 
 # 仅编译播放器或守护服务，或覆写版本号
 bash android/build.sh player
-MUZIKO_VERSION=0.7.0 bash android/build.sh daemon
+MUZIKO_VERSION=0.9.0 bash android/build.sh daemon
 ```
 
 - 正式签名通过环境变量 `REQUIRE_RELEASE_SIGN=1`、`MUZIKO_KEYSTORE_FILE`、`MUZIKO_KEYSTORE_PASSWORD`、`MUZIKO_KEY_ALIAS`、`MUZIKO_KEY_PASSWORD` 控制（也支持根目录 `.env` 本地加载）；经 `release.yml` 传入 `release_tag` 正式发布时强制要求完整签名 Secrets。
@@ -26,8 +26,8 @@ MUZIKO_VERSION=0.7.0 bash android/build.sh daemon
 ## 安装与数据路径
 
 ```sh
-adb install -r dist/muziko-player-arm64-v8a.apk
-adb install -r dist/muziko-daemon-arm64-v8a.apk
+adb install -r dist/muziko-android-arm64-v8a.apk
+adb install -r dist/muziko-server-android-arm64-v8a.apk
 ```
 
 - 数据目录：`context.filesDir/Muziko/`，设备本地设置存 `SharedPreferences`。
