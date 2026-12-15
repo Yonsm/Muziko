@@ -504,7 +504,7 @@ namespace Muziko {
         private void sync_update_button () {
             var upd = (!update_checking && cached_update != null && cached_update.is_actionable (controller.user_store)) ? cached_update : null;
             btn_check_update.remove_css_class (upd != null ? "mz-btn-soft" : "mz-btn-primary"); btn_check_update.add_css_class (upd != null ? "mz-btn-primary" : "mz-btn-soft");
-            btn_check_update.sensitive = !update_checking; btn_check_ico.icon_name = upd != null ? "mz-download-symbolic" : "view-refresh-symbolic";
+            btn_check_update.sensitive = !update_checking; btn_check_ico.visible = (upd == null); btn_check_ico.icon_name = "view-refresh-symbolic";
             btn_check_lbl.label = upd != null ? upd.latest_ver () : tr ("检查", "Check"); btn_check_spin.spinning = update_checking; btn_check_stack.visible_child_name = update_checking ? "spin" : "label";
         }
         private void open_update_dialog (UpdateInfo info) {
