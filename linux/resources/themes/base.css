@@ -470,23 +470,16 @@ scrollbar slider:hover {
   color: @mz_danger;
 }
 
-.mz-btn-sm {
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  box-shadow: none;
-}
-
+.mz-btn-sm,
 .mz-settings-card .mz-btn-soft,
 .mz-settings-card .mz-btn-primary {
-  min-width: 52px;
   min-height: 32px;
   padding: 0 12px;
   border-radius: 999px;
   font-size: 12.5px;
   box-shadow: none;
 }
+.mz-settings-card .mz-btn-soft, .mz-settings-card .mz-btn-primary { min-width: 52px; }
 
 .mz-btn-lg {
   min-height: 52px;
