@@ -126,6 +126,66 @@ CORE_SRCS=("$APPLE_DIR"/Sources/MuzikoCore/*.swift)
 APP_SRCS=("$APPLE_DIR"/Sources/MuzikoApp/*.swift)
 BUILD_SUMMARY=()
 
+# 校验 Bundle 本地化与 Info.plist 元数据一致性（防呆拦截 plist/.lproj 漂移）
+verify_bundle_l10n() {
+  local plist_path="$1"
+  local res_dir="$2"
+  local label="$3"
+
+  plutil -lint -s "$plist_path"
+  local dev_region has_loc_name
+  dev_region="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDevelopmentRegion' "$plist_path" 2>/dev/null || true)"
+  if [ "$dev_region" != "en" ]; then
+    echo "ERROR: ${label} CFBundleDevelopmentRegion 必须为 en（实际: ${dev_region:-<empty>}）" >&2
+    return 1
+  fi
+  has_loc_name="$(/usr/libexec/PlistBuddy -c 'Print :LSHasLocalizedDisplayName' "$plist_path" 2>/dev/null || true)"
+  if [ "$has_loc_name" != "true" ]; then
+    echo "ERROR: ${label} LSHasLocalizedDisplayName 必须为 true（实际: ${has_loc_name:-<empty>}）" >&2
+    return 1
+  fi
+  local is_ios=0
+  if [ "$(/usr/libexec/PlistBuddy -c 'Print :LSRequiresIPhoneOS' "$plist_path" 2>/dev/null || true)" = "true" ]; then
+    is_ios=1
+    local local_net_desc
+    local_net_desc="$(/usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "$plist_path" 2>/dev/null || true)"
+    if [ -z "$local_net_desc" ]; then
+      echo "ERROR: ${label} 缺少 NSLocalNetworkUsageDescription" >&2
+      return 1
+    fi
+  fi
+
+  local plist_locs lproj_locs
+  plist_locs="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleLocalizations' "$plist_path" 2>/dev/null | awk '!/^(Array \{|\})/{gsub(/^[ \t]+|[ \t]+$/, ""); if (length) print}' | sort)"
+  lproj_locs="$(find "$res_dir" -maxdepth 1 -type d -name '*.lproj' -exec basename {} .lproj \; | sort)"
+  if [ -z "$plist_locs" ] || [ "$plist_locs" != "$lproj_locs" ]; then
+    echo "ERROR: ${label} CFBundleLocalizations(${plist_locs//$'\n'/,}) 与 .lproj 目录(${lproj_locs//$'\n'/,}) 不一致" >&2
+    return 1
+  fi
+
+  local lproj_dir f key val
+  for lproj_dir in "$res_dir"/*.lproj; do
+    [ -d "$lproj_dir" ] || continue
+    f="$lproj_dir/InfoPlist.strings"
+    [ -f "$f" ] || { echo "ERROR: ${label} 缺少 $f" >&2; return 1; }
+    plutil -lint -s "$f"
+    for key in CFBundleDisplayName CFBundleName; do
+      val="$(/usr/libexec/PlistBuddy -c "Print :$key" "$f" 2>/dev/null || true)"
+      if [ -z "${val//[[:space:]]/}" ]; then
+        echo "ERROR: ${label} $f 缺少非空 $key" >&2
+        return 1
+      fi
+    done
+    if [ "$is_ios" = "1" ]; then
+      val="$(/usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "$f" 2>/dev/null || true)"
+      if [ -z "${val//[[:space:]]/}" ]; then
+        echo "ERROR: ${label} $f 缺少非空 NSLocalNetworkUsageDescription" >&2
+        return 1
+      fi
+    fi
+  done
+}
+
 # 统一图标渲染器（macOS/iOS 瓷白音符，纯矢量路径且只编译一次）
 ensure_icon_gen() {
   local icon_gen="$WORK_DIR/gen_icon"
@@ -497,10 +557,11 @@ PY
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key>
-  <array><string>zh_CN</string><string>en</string></array>
-  <key>CFBundleDisplayName</key><string>众乐乐</string>
+  <array><string>zh-Hans</string><string>en</string></array>
+  <key>CFBundleDisplayName</key><string>Muziko</string>
+  <key>LSHasLocalizedDisplayName</key><true/>
   <key>CFBundleExecutable</key><string>Muziko</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIdentifier</key><string>me.muziko.macos</string>
@@ -520,6 +581,10 @@ PY
 </dict>
 </plist>
 PLIST
+  for lproj in en.lproj zh-Hans.lproj; do
+    [ -d "$APPLE_DIR/Xcode/$lproj" ] && cp -R "$APPLE_DIR/Xcode/$lproj" "$stage_app/Contents/Resources/"
+  done
+  verify_bundle_l10n "$stage_app/Contents/Info.plist" "$stage_app/Contents/Resources" "macOS"
 
   # 校验 Mach-O 架构与最低 macOS 版本
   local macho_bin="$stage_app/Contents/MacOS/Muziko"
@@ -663,10 +728,11 @@ build_ios() {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key>
-  <array><string>zh_CN</string><string>en</string></array>
-  <key>CFBundleDisplayName</key><string>众乐乐</string>
+  <array><string>zh-Hans</string><string>en</string></array>
+  <key>CFBundleDisplayName</key><string>Muziko</string>
+  <key>LSHasLocalizedDisplayName</key><true/>
   <key>CFBundleExecutable</key><string>Muziko</string>
   <key>CFBundleIcons</key>
   <dict>
@@ -725,9 +791,14 @@ build_ios() {
   <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>muziko</string></array></dict></array>
   <key>NSAppTransportSecurity</key>
   <dict><key>NSAllowsArbitraryLoads</key><true/></dict>
+  <key>NSLocalNetworkUsageDescription</key><string>Muziko uses the local network to discover and connect to Muziko servers and transfer media across your devices.</string>
 </dict>
 </plist>
 PLIST
+  for lproj in en.lproj zh-Hans.lproj; do
+    [ -d "$APPLE_DIR/Xcode/$lproj" ] && cp -R "$APPLE_DIR/Xcode/$lproj" "$stage_app/"
+  done
+  verify_bundle_l10n "$stage_app/Info.plist" "$stage_app" "iOS"
 
   # 校验 Mach-O 架构与最低系统版本（iOS arm64 / minos）
   local macho_bin="$stage_app/Muziko"
