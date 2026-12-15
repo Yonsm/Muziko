@@ -148,6 +148,7 @@
     const request = boardsRequest || (boardsRequest = rpc('boards', { first: true, limit: 30 }));
     try {
       const data = await request;
+      if (boardsRequest !== request) return;
       state.boards = data.boards || [];
       if (state.activeTab !== 'online' || state.onlineMode !== 'board') { clearListLoading($('onlineList')); renderBoardTabs(); return; }
       if (state.activeBoard) {
