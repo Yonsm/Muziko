@@ -53,12 +53,17 @@ enum class AboutAction {
 /// 返回 false 则按兼容逻辑关闭窗口并返回 AboutAction::Command。
 using AboutLiveCallback = std::function<bool(const std::wstring& cmd)>;
 
+/// 设置弹窗内手动检查更新完成回调，用于同步主窗口的可用更新状态与提示。
+using AboutUpdateCheckedCallback =
+    std::function<void(bool ok, const UpdateInfo& info, const std::string& err)>;
+
 /// 主题化关于与设置对话框（对标 macOS SettingsView，支持实时切换主题/音质/关闭行为/代理、远程网页与切换连接）。
 AboutAction show_about(HWND owner, const ServiceSummary& summary,
                        const UserStore& personal,
                        std::wstring* out_cmd = nullptr,
                        AboutLiveCallback on_live_cmd = nullptr,
-                       const UpdateInfo* available_update = nullptr);
+                       const UpdateInfo* available_update = nullptr,
+                       AboutUpdateCheckedCallback on_update_checked = nullptr);
 
 enum class UpdateDialogAction { Close = 0, IgnoreVersion, AppliedAndRestart };
 UpdateDialogAction show_update_dialog(HWND owner, const UpdateInfo& info);
