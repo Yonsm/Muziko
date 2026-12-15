@@ -192,7 +192,6 @@ public final class UserStore: @unchecked Sendable {
         get { locked { (root["ignoredUpdateVersion"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) } }
         set { let v = newValue.trimmingCharacters(in: .whitespacesAndNewlines); setKV(["ignoredUpdateVersion": v.isEmpty ? NSNull() : v]) }
     }
-
     public var autoCheckUpdate: Bool {
         get { locked { (root["autoCheckUpdate"] as? Bool) ?? (root["autoCheckUpdate"] as? NSNumber)?.boolValue ?? true } }
         set { setKV(["autoCheckUpdate": newValue]) }
