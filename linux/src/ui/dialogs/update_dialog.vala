@@ -36,6 +36,10 @@ namespace Muziko {
                 use_markup = true, xalign = 0.0f, yalign = 0.0f, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR, selectable = true, hexpand = true
             };
             notes_lbl.set_markup (notes_text.length > 0 ? markdown_to_pango (notes_text) : Markup.escape_text (tr ("暂无更新说明", "No release notes provided.")));
+            notes_lbl.activate_link.connect ((uri) => {
+                open_external_uri (this, uri);
+                return true;
+            });
             notes_lbl.add_css_class ("mz-update-notes");
             var notes_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             notes_card.add_css_class ("mz-card"); notes_card.add_css_class ("mz-update-notes-card");
@@ -66,19 +70,30 @@ namespace Muziko {
         }
 
         private static string markdown_to_pango (string md) {
-            Regex? re_bold = null, re_code = null, re_head = null;
+            Regex? re_changelog = null, re_bold = null, re_code = null, re_head = null, re_link = null, re_url = null;
             try {
-                re_bold = new Regex ("\\*\\*([^*`\\n]+?)\\*\\*");
+                re_changelog = new Regex ("(?i)\\bFull\\s+Changelog\\b");
+                re_bold = new Regex ("\\*\\*([^*`\\n<>]+?)\\*\\*");
                 re_code = new Regex ("`([^`\\n]+?)`");
                 re_head = new Regex ("^#{1,6}\\s+(.+)$");
+                re_link = new Regex ("\\[([^\\[\\]\\n<>]+?)\\]\\((https?://[^()\\s\\n<>]+)\\)");
+                re_url = new Regex ("(?<![\">])(https?://[^\\s\\n<>\")]+)");
             } catch (RegexError e) {}
+            string normalized = md.replace ("\r\n", "\n").replace ("\r", "\n");
+            if (re_changelog != null) {
+                try {
+                    normalized = re_changelog.replace (normalized, -1, 0, tr ("完整变更记录", "Full Changelog"));
+                } catch (RegexError e) {}
+            }
             var sb = new StringBuilder ();
-            var lines = md.replace ("\r\n", "\n").replace ("\r", "\n").split ("\n");
+            var lines = normalized.split ("\n");
             for (int i = 0; i < lines.length; i++) {
                 if (i > 0) sb.append_c ('\n');
-                string esc = Markup.escape_text (lines[i]);
+                string raw = lines[i];
+                string esc = Markup.escape_text (raw);
                 string trim = esc.chug ();
                 bool is_head = false;
+                bool is_quote = false;
                 if (re_head != null) {
                     MatchInfo mi;
                     if (re_head.match (trim, 0, out mi)) {
@@ -87,13 +102,21 @@ namespace Muziko {
                     }
                 }
                 if (!is_head && (trim.has_prefix ("- ") || trim.has_prefix ("* "))) {
-                    esc = "  • " + trim.substring (2);
+                    bool nested = raw.has_prefix ("  ") || raw.has_prefix ("\t");
+                    esc = (nested ? "    ◦ " : "  • ") + trim.substring (2);
+                } else if (!is_head && trim.has_prefix ("&gt; ")) {
+                    esc = trim.substring (5);
+                    is_quote = true;
                 }
                 try {
-                    if (!is_head && re_bold != null) esc = re_bold.replace (esc, -1, 0, "<b>\\1</b>");
                     if (re_code != null) esc = re_code.replace (esc, -1, 0, "<tt>\\1</tt>");
+                    if (re_bold != null) esc = re_bold.replace (esc, -1, 0, is_head ? "\\1" : "<b>\\1</b>");
+                    if (re_link != null) esc = re_link.replace (esc, -1, 0, "<a href=\"\\2\">\\1</a>");
+                    if (re_url != null) esc = re_url.replace (esc, -1, 0, "<a href=\"\\1\">\\1</a>");
                 } catch (RegexError e) {}
-                sb.append (is_head ? @"<b>$esc</b>" : esc);
+                if (is_head) sb.append (@"<b>$esc</b>");
+                else if (is_quote) sb.append (@"  <i>$esc</i>");
+                else sb.append (esc);
             }
             return sb.str;
         }

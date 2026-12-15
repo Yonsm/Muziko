@@ -9,6 +9,8 @@ namespace Muziko {
         public signal void sources_requested (bool edit);
         public signal void update_state_changed (UpdateInfo? info);
 
+        private const int SETTING_ICON_PX = 14;
+
         private PlaybackController controller;
         private MuzikoClient client = new MuzikoClient ();
         private ServiceSummary cur_summary;
@@ -130,13 +132,13 @@ namespace Muziko {
                 else btn_auto_upd.remove_css_class ("active");
             });
             var btn_check_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 5) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
-            btn_check_ico = new Gtk.Image.from_icon_name ("view-refresh-symbolic") { pixel_size = 13 };
+            btn_check_ico = new Gtk.Image.from_icon_name ("view-refresh-symbolic") { pixel_size = SETTING_ICON_PX };
             btn_check_lbl = new Gtk.Label (tr ("检查", "Check"));
             btn_check_box.append (btn_check_ico);
             btn_check_box.append (btn_check_lbl);
             btn_check_spin = new Gtk.Spinner () { spinning = false, halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
-            btn_check_spin.set_size_request (14, 14);
-            btn_check_stack = new Gtk.Stack () { hhomogeneous = true, vhomogeneous = true, transition_type = Gtk.StackTransitionType.NONE };
+            btn_check_spin.set_size_request (SETTING_ICON_PX, SETTING_ICON_PX);
+            btn_check_stack = new Gtk.Stack () { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, hhomogeneous = true, vhomogeneous = true, transition_type = Gtk.StackTransitionType.NONE };
             btn_check_stack.add_named (btn_check_box, "label");
             btn_check_stack.add_named (btn_check_spin, "spin");
             btn_check_update = new Gtk.Button () { valign = Gtk.Align.CENTER, child = btn_check_stack };
@@ -246,7 +248,7 @@ namespace Muziko {
             box.halign = Gtk.Align.CENTER;
             box.valign = Gtk.Align.CENTER;
             var ico = new Gtk.Image.from_icon_name (icon_name);
-            ico.pixel_size = 13;
+            ico.pixel_size = SETTING_ICON_PX;
             var lbl = new Gtk.Label (label);
             box.append (ico);
             box.append (lbl);
@@ -361,7 +363,7 @@ namespace Muziko {
                 var prow = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
                 var pk = new Gtk.Label (tr ("服务代理", "Server Proxy")); pk.xalign = 0.0f; pk.hexpand = true; pk.add_css_class ("mz-row-sub");
                 bool proxy_on = controller.user_store.force_proxy;
-                var btn_proxy = new Gtk.Button.with_label (proxy_on ? tr ("开启", "On") : tr ("关闭", "Off"));
+                var btn_proxy = new Gtk.Button.with_label (proxy_on ? tr ("开启", "On") : tr ("关闭", "Off")) { valign = Gtk.Align.CENTER };
                 btn_proxy.add_css_class ("mz-btn-soft"); if (proxy_on) btn_proxy.add_css_class ("active");
                 btn_proxy.clicked.connect (() => {
                     bool next = !controller.user_store.force_proxy;
