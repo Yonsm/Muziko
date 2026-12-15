@@ -91,10 +91,10 @@ namespace Muziko {
 
             sheet = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             sheet.add_css_class ("mz-sheet");
-            sheet.halign = Gtk.Align.CENTER;
-            sheet.valign = Gtk.Align.CENTER;
-            sheet.hexpand = false;
-            sheet.vexpand = false;
+            sheet.halign = Gtk.Align.FILL;
+            sheet.valign = Gtk.Align.FILL;
+            sheet.hexpand = true;
+            sheet.vexpand = true;
             sheet.overflow = Gtk.Overflow.HIDDEN;
 
             sheet.append (build_top_bar ());
@@ -106,8 +106,8 @@ namespace Muziko {
             stack.add_named (build_queue_pane (), "queue");
             sheet.append (stack);
             toast_host = new DialogToastHost (sheet, ctrl, 14);
-            toast_host.overlay.halign = Gtk.Align.CENTER;
-            toast_host.overlay.valign = Gtk.Align.CENTER;
+            toast_host.overlay.halign = Gtk.Align.FILL;
+            toast_host.overlay.valign = Gtk.Align.FILL;
             toast_host.overlay.hexpand = true;
             toast_host.overlay.vexpand = true;
             append (toast_host.overlay);
@@ -161,7 +161,13 @@ namespace Muziko {
             cur_cw = cw;
             cur_ch = ch;
             is_narrow = next_narrow;
-            sheet.set_size_request (cw, ch);
+            int mx = int.max (0, (w - cw) / 2);
+            int my = h > 0 ? int.max (0, (h - ch) / 2) : pad_y / 2;
+            toast_host.overlay.margin_start = mx;
+            toast_host.overlay.margin_end = int.max (0, w - cw - mx);
+            toast_host.overlay.margin_top = my;
+            toast_host.overlay.margin_bottom = h > 0 ? int.max (0, h - ch - my) : pad_y / 2;
+            sheet.set_size_request (-1, -1);
             if (queue_scroller != null) {
                 queue_scroller.max_content_width = int.max (240, cw - 44);
                 queue_scroller.max_content_height = int.max (200, ch - 84);
@@ -245,7 +251,7 @@ namespace Muziko {
             btn_queue_more.add_css_class ("mz-modal-back");
             btn_queue_more.valign = Gtk.Align.CENTER;
             btn_queue_more.tooltip_text = tr ("队列操作", "Queue Actions");
-            btn_queue_more.visible = false;
+            set_queue_more_visible (false);
             btn_queue_more.clicked.connect (() => open_queue_menu (btn_queue_more));
             bar.end_widget = btn_queue_more;
 
@@ -574,6 +580,13 @@ namespace Muziko {
             return btn;
         }
 
+        private void set_queue_more_visible (bool on) {
+            btn_queue_more.opacity = on ? 1.0 : 0.0;
+            btn_queue_more.sensitive = on;
+            btn_queue_more.can_target = on;
+            btn_queue_more.can_focus = on;
+        }
+
         private void switch_mode (bool queue_mode, bool from_open = false) {
             bool already_same = !from_open && stack.visible_child_name == (queue_mode ? "queue" : "np");
             if (!queue_mode && stack.visible_child_name == "np" && is_narrow && lyrics_in_cover) {
@@ -585,7 +598,7 @@ namespace Muziko {
                 return;
             }
             stack.visible_child_name = queue_mode ? "queue" : "np";
-            btn_queue_more.visible = queue_mode && controller.user_store.queue.length > 0;
+            set_queue_more_visible (queue_mode && controller.user_store.queue.length > 0);
             if (queue_mode) {
                 btn_tab_queue.add_css_class ("active");
                 btn_tab_np.remove_css_class ("active");
@@ -606,7 +619,7 @@ namespace Muziko {
             int cur_idx = controller.user_store.queue_index;
             string cnt = (q.length > 0 && cur_idx >= 0) ? @"$(cur_idx + 1)/$(q.length)" : @"$(q.length)";
             btn_tab_queue.label = tr (@"队列 ($cnt)", @"Queue ($cnt)");
-            btn_queue_more.visible = stack.visible_child_name == "queue" && q.length > 0;
+            set_queue_more_visible (stack.visible_child_name == "queue" && q.length > 0);
             for (int i = 0; i < queue_rows.length; i++) {
                 if (queue_row_indices[i] == cur_idx) queue_rows[i].add_css_class ("playing");
                 else queue_rows[i].remove_css_class ("playing");
@@ -671,6 +684,8 @@ namespace Muziko {
 
         private void add_meta_tag (string text) {
             var lbl = new Gtk.Label (text);
+            lbl.ellipsize = Pango.EllipsizeMode.END;
+            lbl.max_width_chars = 18;
             lbl.add_css_class ("mz-tag");
             meta_tags.append (lbl);
         }
@@ -776,6 +791,10 @@ namespace Muziko {
             rendered_active_lrc = active;
 
             if (lines.length == 0) {
+                lrc_box.margin_top = 0;
+                lrc_box.margin_bottom = 0;
+                lrc_scroller.vscrollbar_policy = Gtk.PolicyType.NEVER;
+                lrc_scroller.vadjustment.value = 0.0;
                 var cur = controller.current_track ();
                 string title = tr ("暂无同步歌词", "No Lyrics");
                 string sub = tr ("纯音乐或当前曲目暂未收录歌词", "Instrumental or lyrics not available");
@@ -793,9 +812,10 @@ namespace Muziko {
                 }
 
                 var empty = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
+                empty.hexpand = true;
+                empty.vexpand = true;
                 empty.halign = Gtk.Align.CENTER;
                 empty.valign = Gtk.Align.CENTER;
-                empty.margin_top = 80;
 
                 var t = new Gtk.Label (title) { wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR, justify = Gtk.Justification.CENTER };
                 t.add_css_class ("mz-row-title");
@@ -806,6 +826,10 @@ namespace Muziko {
                 lrc_box.append (empty);
                 return;
             }
+
+            lrc_box.margin_top = 80;
+            lrc_box.margin_bottom = 100;
+            lrc_scroller.vscrollbar_policy = Gtk.PolicyType.AUTOMATIC;
 
             for (int i = 0; i < lines.length; i++) {
                 var ln = lines[i];

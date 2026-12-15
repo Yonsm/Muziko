@@ -1130,12 +1130,12 @@ namespace Muziko {
             var header = new ModalHeader (tr ("动态音源", "Sources"), () => { if (!saving) win.close (); });
             outer.append (header);
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) { vexpand = true, margin_top = 6, margin_bottom = 16, margin_start = 20, margin_end = 20 };
-            var rows_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 6);
+            var rows_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 6) { margin_end = 8 };
             var loading_lbl = new Gtk.Label (tr ("正在加载音源配置…", "Loading source config…"));
             loading_lbl.add_css_class ("mz-muted");
             loading_lbl.margin_top = 24;
             rows_box.append (loading_lbl);
-            var rows_sc = new Gtk.ScrolledWindow () { vexpand = true, child = rows_box, visible = !edit_mode };
+            var rows_sc = new Gtk.ScrolledWindow () { vexpand = true, hscrollbar_policy = Gtk.PolicyType.NEVER, overlay_scrolling = false, child = rows_box, visible = !edit_mode };
             var tv = new Gtk.TextView () { monospace = true, wrap_mode = Gtk.WrapMode.NONE, sensitive = false };
             var tv_sc = new Gtk.ScrolledWindow () { vexpand = true, child = tv };
             var tv_ph = new Gtk.Label (tr ("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / config URL")) {
