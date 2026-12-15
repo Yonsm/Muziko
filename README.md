@@ -36,11 +36,11 @@ Muziko 不提供、不托管、不分发任何音视频内容：在线地址由�
 - **单二进制服务**：`CGO_ENABLED=0` 静态编译，启动按内存和 CPU 自动适配常规 / 低内存档位（Linux ≤768 MB 或单核自动降档）。
 - **内置核心 + 远程服务双模**：四端原生 App 默认通过进程内 FFI/JNI 运行内置核心（零端口、离线可用），也支持在「关于 → 核心服务」一键切换连接远程 Server，共享远端曲库、会员与下载能力，并可直达远程 Web 页面。
 - **本地曲库**：支持 `mp3/flac/m4a/aac/ogg/opus/wav/ape` 与软链接，纯 Go 读取内嵌标签、封面及同目录 `.lrc` 歌词，支持手动重扫、下载去重入库与曲库文件删除（修改曲库仅主用户 `/` 可用）。
-- **动态音源引擎（`sources.json`）**：在线音乐、电台与播客统一由声明式 `sources.json` 驱动（支持 `-tags no_sources` 剔除内置源），默认按 `online → podcast → radio` 排列并支持可选 `order` 自定义页签顺序；支持可视化开关、直编与天书脱敏导出、`include`/`import` 组合继承，并可在「曲库」搜索框粘贴配置链接、JSON 或天书（裸 Base16384 压缩串）实时热重载。
+- **动态音源引擎（`sources.json`）**：在线音乐、电台与播客统一由声明式 `sources.json` 驱动（支持 `-tags no_sources` 剔除内置源），默认按 `library → online → podcast → radio` 排列并由顶层 JSON 键顺序决定页签顺序；支持节点级 `disabled` 开关、草稿预览与排序删除、一键默认重置、直编与天书脱敏导出、`include`/`import` 组合继承，并可在「曲库」或「我的」搜索框粘贴配置链接、JSON 或天书（裸 Base16384 压缩串）实时热重载。
 - **在线音乐、歌单、播客与电台**：支持官方榜单、声明式在线/云端歌单浏览与跨平台单向推送（自定义歌单、曲库目录/全库及源歌单直推）、聚合搜索、跨源兜底、扫码 / WebView / Cookie 会员授权、播客单集与频道离线下载，以及粘贴 RSS / 音频流 / 清单链接解析收藏与断点续播。
-- **三类统一数据迁移**：用户数据（`muziko.json`）、平台账号（`muziko.vip`）与动态音源（`muziko.src`）彻底解耦独立收口，统一支持天书/JSON、局域网三合一双向扫码页（`/t/{token}`）、原生端 `muziko://` 一键拉起自动导入，以及在「曲库」搜索框直接粘贴三类数据或链接导入。
+- **三类统一数据迁移**：用户数据（`muziko.json`）、平台账号（`muziko.vip`）与动态音源（`muziko.src`）彻底解耦独立收口，统一支持天书/JSON、局域网三合一双向扫码页（`/t/{token}`）、原生端 `muziko://` 一键拉起自动导入，以及在「曲库」或「我的」搜索框直接粘贴三类数据或链接导入。
 - **直连优先 + 自动代理**：音频和封面默认客户端直连，失败自动回退服务端流式转发。
-- **Web PWA 与兼容契约**：双色系自动外观 + 5 套主题（瓷白 / 暗夜 / 翠微 / 森夜 / 素笺）、中英双语、离线外壳与键盘快捷键（`Space`、`←/→`、`Shift+←/→`、`Ctrl/⌘+↑/↓`、`M`、`L/Q`、`F`、`/`、`Esc`）；兼容 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) `/index.json` 与 `/online.json`。
+- **Web PWA 与协议插件**：双色系自动外观 + 5 套主题（瓷白 / 暗夜 / 翠微 / 森夜 / 素笺）、中英双语、离线外壳与键盘快捷键（`Space`、`←/→`、`Shift+←/→`、`Ctrl/⌘+↑/↓`、`M`、`L/Q`、`F`、`/`、`Esc`）；内置按需启用的 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) 音箱兼容插件（`-r1`）与 MCP 协议插件（`-mcp`）。
 - **多端统一极简交互**：
   - **点击曲目行**：榜单、曲库、歌单、收藏、历史与播客单集直接替换队列从第 N 首连播；在线搜索结果单曲插播（保原队列，插到下一位立即播放）；电台仅播放当前单台；点击正在播放的行进入播放页，暂停态直接恢复播放。
   - **顶栏三横菜单与行尾 `…`**：顶栏与队列收口为三横（`☰`）菜单（统一刷新列表、播客/电台随机播放与中英文拼音升降序排序），内容行统一行尾 `…` 更多菜单与双层叠卡视觉。
@@ -51,8 +51,8 @@ Muziko 不提供、不托管、不分发任何音视频内容：在线地址由�
 
 在 **[最新版下载页](https://github.com/Yonsm/Muziko/releases/latest)** 的 **Assets** 中直接下载对应平台单二进制（附 `SHA256SUMS.txt` 校验）：
 
-- Linux：`muziko-linux-amd64`、`muziko-linux-arm64`、`muziko-linux-armv7`、`muziko-linux-mipsle`（OpenWrt / 小米路由器等软浮点 MIPS）
-- macOS / Windows：`muziko-darwin-arm64`、`muziko-darwin-amd64`、`muziko-windows-amd64.exe`
+- Linux：`muziko-server-linux-amd64`、`muziko-server-linux-arm64`、`muziko-server-linux-armv7`、`muziko-server-linux-mipsle`（OpenWrt / 小米路由器等软浮点 MIPS）
+- macOS / Windows：`muziko-server-macos-arm64`、`muziko-server-macos-amd64`、`muziko-server-windows-amd64.exe`
 
 或从源码编译运行（多端统一构建入口为根目录 `bash build.sh`）：
 
@@ -85,6 +85,8 @@ make -C server cross
 | `-clients` | `8`（低内存 `4`） | 并发配额基数（当前用于约束下载并发上限 `min(2, clients-1)`） |
 | `-index` | `20000`（低内存 `10000`） | 本地曲库最大索引数 |
 | `-workers` | `4`（低内存 `2`） | 在线音源并发上限 |
+| `-r1` | 关闭 | 启用斐讯 R1 音箱兼容路由插件 |
+| `-mcp` | 关闭 | 启用 MCP 协议服务插件（设置 `MCP_ENDPOINT` 环境变量时自动启用） |
 | `--encode` | — | 将 `sources.json` 文件或 JSON 字符串编码为裸 Base16384 天书并退出 |
 | `--decode` | — | 将裸 Base16384 天书解码并格式化输出 JSON 后退出 |
 
@@ -94,8 +96,8 @@ make -C server cross
 
 - `no_sources`：剔除内置默认 `sources.json`（仅保留本地曲库与热重载能力，运行期仍可通过 `<dataDir>/muziko.src` 或粘贴链接加载音源）
 - `no_store`：剔除进程内用户存储 `store`（CLI 与 `app-daemon` 默认启用）
-- `no_svr`：剔除 HTTP 服务，自动排除依赖它的 `web` 与 `r1`（四端原生 App 默认启用）
-- `no_web` / `no_r1`：分别剔除内嵌 Web PWA 或 R1 兼容接口
+- `no_svr`：剔除 HTTP 服务，自动排除依赖它的 `web`、`r1` 与 `mcp`（四端原生 App 默认启用）
+- `no_web` / `no_r1` / `no_mcp`：分别剔除内嵌 Web PWA、R1 兼容接口或 MCP 协议插件
 - `no_tls`：默认忽略上游 HTTPS 证书校验（用于根证书过期的老旧 32 位 Android TV 等环境）
 
 ```sh
@@ -109,7 +111,7 @@ make -C server cross
 - **`muziko.cfg`**（原生端可选）：各端设备本地配置（本地曲库目录、窗口尺寸、菜单栏图标等，不同步；Android 使用系统 `SharedPreferences`）。
 - **`muziko.vip`**：与 `muziko.json` 同目录（`0600`），由 Go 内核单独存放平台会员凭据，不随个人数据导出。
 - **`muziko.remote`**（原生端可选）：记录远程服务连接地址（`0600`），切换回内置核心时自动清除。
-- **`muziko.src`**（可选）：放在配置目录中（`0600`），覆盖或通过 `include`/`import` 组合内置、本地与远程在线音乐、电台和播客配置；支持在「曲库」搜索框粘贴 `http(s)://` 链接、JSON 或天书实时热更新（未声明 `include`/`import` 时默认追加合并）。
+- **`muziko.src`**（可选）：放在配置目录中（`0600`），覆盖或通过 `include`/`import` 组合内置、本地与远程在线音乐、电台和播客配置；支持在「曲库」或「我的」搜索框粘贴 `http(s)://` 链接、JSON 或天书实时热更新（未声明 `include`/`import` 时默认追加合并）。
 - **`muziko.cache`**（自动生成）：本地曲库增量索引缓存，可随时删除重建。
 
 ## 访问鉴权与接口
@@ -125,12 +127,12 @@ make -C server cross
   - `GET /pic?file=<rel>`：本地音频内嵌封面图；
   - `GET /lib/<rel>`：本地曲库音频流（支持 Range）；
   - `GET /net/<...>`：远程流代理（单段为电台/播客流，两段 `/net/<src>/<rid>` 为在线曲目直链/代理）；
-  - R1 音箱兼容路由（`/index.json`、`/online.json`、`/r/*`、`/api/search|url|lyric`）全部隔离在可选插件 `r1.go`（`-tags no_r1` 可完整剔除）。
+  - 可选协议插件：R1 音箱兼容路由（`api/r1.go`，`-r1` 开启、`-tags no_r1` 剔除）与 MCP 协议服务（`api/mcp.go`，`-mcp` 或 `MCP_ENDPOINT` 开启、`-tags no_mcp` 剔除）。
 - **公网提醒**：所有响应附带 `Referrer-Policy: no-referrer` 防止令牌外泄；远端流代理校验 `http/https` 协议、拦截本机回环与云元数据。对外网暴露时请务必配置 `-token` 与 HTTPS。
 
 ## 部署
 
-内置脚本支持探测 `systemd` / `OpenWrt` / `miwifi` 并完成交叉编译、上传与守护配置：
+内置脚本支持自动探测 `systemd` / `OpenWrt` / `miwifi`，也支持经 ADB 部署 Android 与 R1 守护服务：
 
 ```sh
 bash server/deploy.sh root@host 密码 [音乐目录]
@@ -145,7 +147,7 @@ bash server/deploy.sh root@host 密码 [音乐目录]
 | Server | 已验收 | 纯 Go 静态单二进制（CLI + 内嵌 Web PWA） | 独立 HTTP(S) 服务端（`-tags no_store`） | [server/README.md](server/README.md) |
 | Android | 已验收 | `app-daemon`（内嵌服务）+ `app-player`（纯 Kotlin，含 TV） | Daemon 提供 HTTP 服务；Player 内置 JNI + 可连远程 Server | [android/README.md](android/README.md) |
 | Apple | 已验收 | macOS 14+ / iOS 16+ / iPadOS 16+（Swift 6 + SwiftUI） | 内置 FFI 核心 + 可连远程 Server | [apple/README.md](apple/README.md) |
-| Linux | 仅草稿 | GTK4 + Vala + GStreamer + MPRIS2（`.deb` / AppImage） | 内置 C-ABI 核心 + 可连远程 Server | [linux/README.md](https://github.com/Yonsm/Muziko/blob/linux/linux/README.md) |
+| Linux | 已验收 | GTK4 + Vala + GStreamer + MPRIS2（`.deb` / AppImage） | 内置 C-ABI 核心 + 可连远程 Server | [linux/README.md](linux/README.md) |
 | Windows | 仅草稿 | Win32 + Direct2D + Media Foundation + SMTC（x64 便携包） | 内置 C-ABI 核心 + 可连远程 Server | [windows/README.md](https://github.com/Yonsm/Muziko/blob/windows/windows/README.md) |
 
 ## 远程服务
