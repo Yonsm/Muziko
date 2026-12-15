@@ -10,4 +10,7 @@
     <xhtml:link rel="alternate" hreflang="zh-CN" href="https://muziko.me/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://muziko.me/en/"/>
   </url>
+  <url>
+    <loc>https://muziko.me/luoxue.html</loc>
+  </url>
 </urlset>

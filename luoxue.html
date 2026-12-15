@@ -1,0 +1,1431 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="porcelain">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="将洛雪音乐（LX Music）自定义源插件或自建 LX 接口转换为 Muziko Base16384 天书，纯浏览器本地沙箱分析，不上传源码。">
+<title>Muziko · 洛雪源转天书工具</title>
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/logo.png" type="image/png">
+<link rel="stylesheet" href="style.css?v=20261215b">
+<script src="script.js?v=20261215b" defer></script>
+<style>
+:root {
+  --warn: #f0a830;
+  --warn-soft: rgba(240, 168, 48, 0.16);
+  --err: var(--accent);
+  --err-soft: var(--accent-soft);
+  --ok-soft: rgba(52, 211, 153, 0.15);
+}
+.lx-hero { padding: 54px 0 34px; }
+.lx-hero .hero-head { margin-bottom: 0; }
+.lx-hero h1 { font-size: clamp(34px, 5vw, 56px); margin-bottom: 14px; }
+.lx-hero .hero-lead { max-width: 660px; margin: 0 auto 24px; font-size: 15.5px; }
+.lx-mode-wrap { display: flex; justify-content: center; }
+.lx-mode-wrap .stage-bar { margin-top: 0; }
+
+.lx-section { padding: 0 0 84px; }
+.lx-workbench { padding: 32px; }
+@media (max-width: 720px) { .lx-workbench { padding: 20px 16px; } }
+.lx-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+  gap: 28px;
+  align-items: start;
+}
+@media (max-width: 960px) { .lx-grid { grid-template-columns: 1fr; } }
+
+.lx-panel {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--velvet-line);
+  border-radius: 18px;
+  padding: 20px 22px;
+}
+.lx-panel + .lx-panel,
+.lx-panel + .lx-details { margin-top: 14px; }
+.lx-panel-title {
+  margin: 0 0 14px;
+  font-size: 15px;
+  font-weight: 660;
+  color: #fff;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lx-details {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--velvet-line);
+  border-radius: 18px;
+  padding: 14px 20px;
+}
+.lx-details summary {
+  list-style: none;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 640;
+  color: var(--velvet-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+.lx-details summary::-webkit-details-marker { display: none; }
+.lx-details summary::after {
+  content: "展开 ▾";
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--velvet-muted);
+}
+.lx-details[open] summary::after { content: "收起 ▴"; }
+.lx-details-body { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--velvet-line); }
+
+.dropzone {
+  border: 1.5px dashed rgba(255, 255, 255, 0.22);
+  border-radius: 14px;
+  padding: 18px 14px;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.22);
+  cursor: pointer;
+  transition: border-color .18s var(--ease), background .18s var(--ease);
+}
+.dropzone:hover, .dropzone.is-drag {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.dropzone strong { display: block; font-size: 13.5px; margin-bottom: 4px; color: #fff; }
+.dropzone span { font-size: 12px; color: var(--velvet-muted); }
+
+.row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.row.wrap { flex-wrap: wrap; }
+label.lbl { display: block; font-size: 12px; font-weight: 600; color: var(--velvet-muted); margin: 12px 0 6px; }
+
+.lx-workbench input[type="text"],
+.lx-workbench input[type="url"],
+.lx-workbench select,
+.lx-workbench textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--velvet-ink);
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 11px;
+  padding: 9px 12px;
+  outline: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+.lx-workbench input::placeholder,
+.lx-workbench textarea::placeholder { color: rgba(255, 255, 255, 0.34); }
+.lx-workbench input:focus,
+.lx-workbench select:focus,
+.lx-workbench textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.lx-workbench textarea.code { font-family: var(--font-mono); font-size: 12px; line-height: 1.48; resize: vertical; }
+
+.lx-workbench .btn { border-radius: 11px; padding: 8px 14px; font-size: 13px; }
+.lx-workbench .btn:not(.btn-primary) {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--velvet-ink);
+}
+.lx-workbench .btn:not(.btn-primary):hover { background: rgba(255, 255, 255, 0.12); }
+
+.checks { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 10px; }
+.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--velvet-muted); cursor: pointer; user-select: none; }
+.chk input { accent-color: var(--accent); }
+.chk code { color: var(--velvet-ink); font-size: 11.5px; }
+
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+.pill-ok { background: var(--ok-soft); color: #34d399; }
+.pill-warn { background: var(--warn-soft); color: var(--warn); }
+.pill-err { background: var(--err-soft); color: #ff8a95; }
+
+.probe-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.probe-item { border: 1px solid var(--velvet-line); background: rgba(0, 0, 0, 0.28); border-radius: 12px; padding: 10px 12px; font-size: 12px; color: var(--velvet-ink); }
+.probe-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; }
+.probe-meta { margin-top: 4px; color: var(--velvet-muted); font-family: var(--font-mono); font-size: 11px; word-break: break-all; }
+
+.lx-sticky { position: sticky; top: 82px; }
+@media (max-width: 960px) { .lx-sticky { position: static; } }
+
+.lx-tanshu-out {
+  padding: 14px 16px;
+  min-height: 118px;
+  max-height: 200px;
+  overflow: auto;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: #f6c478;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  word-break: break-all;
+}
+.lx-json-out {
+  margin: 0;
+  padding: 14px 16px;
+  max-height: 330px;
+  overflow: auto;
+  color: #a7f3d0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.lx-decoder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+}
+.lx-import-tip { margin: 12px 2px 0; font-size: 12px; color: var(--velvet-muted); line-height: 1.55; }
+.hint { font-size: 12px; color: var(--velvet-muted); margin: 10px 0 0; line-height: 1.55; }
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 520px) { .two-col { grid-template-columns: 1fr; } }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="./">
+      <span class="brand-mark"><img src="assets/icon.svg" alt="" width="20" height="20"></span>
+      <span class="brand-name">Muziko</span>
+      <span class="brand-sub">众乐乐</span>
+    </a>
+
+    <nav class="nav" data-nav aria-label="主导航">
+      <a href="./#native">原生</a>
+      <a href="./#workflow">亮点</a>
+      <a href="./#themes">五境</a>
+      <a href="./#screens">实机</a>
+      <a href="./#tanshu">天书</a>
+      <a href="luoxue.html" aria-current="page">洛雪转换</a>
+    </nav>
+
+    <div class="topbar-actions">
+      <div class="theme-bar" role="group" aria-label="切换五套主题">
+        <button type="button" class="t-dot t-dot--porcelain" data-site-theme="porcelain" aria-label="瓷白" title="瓷白 Porcelain" aria-pressed="true"></button>
+        <button type="button" class="t-dot t-dot--mint" data-site-theme="mint" aria-label="翠微" title="翠微 Mint" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--paper" data-site-theme="paper" aria-label="素笺" title="素笺 Paper" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--obsidian" data-site-theme="obsidian" aria-label="暗夜" title="暗夜 Obsidian" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--forest" data-site-theme="forest" aria-label="森夜" title="森夜 Forest" aria-pressed="false"></button>
+      </div>
+      <a class="lang-link" href="en/" lang="en">EN</a>
+      <a class="btn btn-primary btn-sm" href="./#start">下载</a>
+      <button type="button" class="nav-toggle" data-nav-toggle aria-label="展开导航" aria-expanded="false">☰</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="hero lx-hero">
+    <div class="hero-aura" aria-hidden="true"></div>
+    <div class="wrap">
+      <div class="hero-head">
+        <div class="hero-motto">
+          <span class="hero-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>SOURCES CONVERTER</span>
+        </div>
+        <h1>洛雪源 → <em>Muziko 天书</em></h1>
+        <p class="hero-lead">纯浏览器本地沙箱直转洛雪自定义源插件，或配置 LX 服务器与配套桥接服务，一键生成 Base16384 天书。</p>
+        <div class="lx-mode-wrap">
+          <div class="stage-bar" role="tablist" aria-label="转换模式">
+            <button type="button" class="stage-tab" role="tab" data-mode="plugin" aria-selected="true">A · 上传插件 (.js)</button>
+            <button type="button" class="stage-tab" role="tab" data-mode="server" aria-selected="false">B · LX 服务器 / 桥接</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="lx-section">
+    <div class="wrap">
+      <div class="hw-module lx-workbench">
+        <div class="lx-grid">
+          <div>
+            <section class="lx-panel" id="panel-plugin">
+              <h2 class="lx-panel-title">
+                <span>1. 导入洛雪自定义源插件</span>
+                <span class="pill pill-ok" id="plugin-status" hidden></span>
+              </h2>
+
+        <div class="dropzone" id="dropzone">
+          <strong>点击选择或拖放洛雪自定义源 .js 文件</strong>
+          <span>纯浏览器 Web Worker 沙箱探针运行，不上传源码</span>
+          <input type="file" id="file-input" accept=".js,.txt" hidden>
+        </div>
+
+        <label class="lbl" for="plugin-url">或输入远程插件 URL</label>
+        <div class="row">
+          <input type="url" id="plugin-url" placeholder="https://your-host.invalid/lx-source.js">
+          <button type="button" class="btn" id="btn-fetch-plugin">拉取</button>
+        </div>
+
+        <label class="lbl" for="plugin-code">或直接粘贴插件源码</label>
+        <textarea id="plugin-code" class="code" rows="7" placeholder="/**&#10; * @name 示例音源&#10; */&#10;const { EVENT_NAMES, request, on, send } = globalThis.lx ..."></textarea>
+
+        <div class="row wrap" style="margin-top:12px">
+          <button type="button" class="btn btn-primary" id="btn-analyze">沙箱分析并转天书</button>
+          <button type="button" class="btn" id="btn-load-demo">加载示例脚本</button>
+        </div>
+
+        <div id="probe-summary" hidden style="margin-top:14px">
+          <div class="lx-panel-title" style="margin-bottom:6px">
+            <span style="font-size:13px">探针分析结果</span>
+            <button type="button" class="btn btn-sm" id="btn-dl-bridge" hidden>下载 B 模式 lx-bridge.mjs</button>
+          </div>
+          <div class="probe-list" id="probe-list"></div>
+        </div>
+      </section>
+
+      <section class="lx-panel" id="panel-server" hidden>
+        <h2 class="lx-panel-title">
+          <span>1. 配置 LX 服务器 / 桥接服务</span>
+        </h2>
+
+        <label class="lbl" for="srv-preset">服务类型</label>
+        <select id="srv-preset">
+          <option value="lx-bridge">配套 lx-bridge.mjs 桥接（仅接管取链，搜索走内置骨架）</option>
+          <option value="rest-path">常见 LX API · 路径参数（/url/{source}/{id}/{quality}）</option>
+          <option value="rest-query">常见 LX API · 查询参数（/url?source=...&id=...&quality=...）</option>
+          <option value="remote">完整 Muziko Remote 适配器（需同时实现 /search 与 /url）</option>
+          <option value="custom">自定义 URL 模板</option>
+        </select>
+
+        <label class="lbl" for="srv-base">服务器地址</label>
+        <input type="url" id="srv-base" placeholder="https://lx.your-host.invalid 或 http://localhost:9090">
+
+        <div id="srv-template-wrap" hidden>
+          <label class="lbl" for="srv-template">自定义取链模板（支持 {source} {rid} {qval} {qhash} {crid}）</label>
+          <input type="text" id="srv-template" placeholder="{base}/music/url?source={source}&id={rid}&quality={qval}">
+        </div>
+
+        <div class="two-col">
+          <div>
+            <label class="lbl" for="srv-header-name">鉴权 Header 名（可选）</label>
+            <input type="text" id="srv-header-name" placeholder="如 X-Request-Key / Authorization">
+          </div>
+          <div>
+            <label class="lbl" for="srv-header-val">鉴权 Header 值（可选）</label>
+            <input type="text" id="srv-header-val" placeholder="密钥或 Bearer xxx">
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div>
+            <label class="lbl" for="srv-pick">响应直链路径（pick）</label>
+            <input type="text" id="srv-pick" value="url || data.url || data">
+          </div>
+          <div>
+            <label class="lbl" for="srv-ok">成功校验（可选 JSON，如 {"code":0}）</label>
+            <input type="text" id="srv-ok" placeholder='留空则只校验 HTTP 200'>
+          </div>
+        </div>
+
+        <label class="lbl">启用平台（Remote 模式下自动托管全平台）</label>
+        <div class="checks" id="srv-platforms">
+          <label class="chk"><input type="checkbox" value="wy" checked> 网易 (wy)</label>
+          <label class="chk"><input type="checkbox" value="tx" checked> 腾讯 (tx)</label>
+          <label class="chk"><input type="checkbox" value="kg" checked> 酷狗 (kg)</label>
+          <label class="chk"><input type="checkbox" value="kw" checked> 酷我 (kw)</label>
+          <label class="chk"><input type="checkbox" value="mg"> 咪咕 (mg)</label>
+        </div>
+
+        <div class="row wrap" style="margin-top:14px">
+          <button type="button" class="btn btn-primary" id="btn-gen-server">生成服务器天书</button>
+          <button type="button" class="btn" id="btn-dl-bridge-2">下载 lx-bridge.mjs 桥接端</button>
+        </div>
+        <p class="hint">对于强加密/混淆无法静态化的洛雪插件，可在本地或 NAS 运行 <code>node lx-bridge.mjs 插件.js</code>，再将地址填入此处选择「配套 lx-bridge.mjs 桥接」即可。</p>
+      </section>
+
+      <details class="lx-details">
+        <summary>2. 高级合并与骨架选项（前缀、pick 路径、榜单）</summary>
+        <div class="lx-details-body">
+          <div class="two-col">
+            <div>
+              <label class="lbl" for="opt-prefix-en">独立 ID 前缀（避免覆盖官方源）</label>
+              <input type="text" id="opt-prefix-en" value="LX" maxlength="6">
+            </div>
+            <div>
+              <label class="lbl" for="opt-prefix-name">展示名前缀</label>
+              <input type="text" id="opt-prefix-name" value="洛雪" maxlength="10">
+            </div>
+          </div>
+
+          <div class="two-col" style="margin-top:4px">
+            <div>
+              <label class="lbl" for="opt-pick">取链 JSON 路径（A 模式默认通配）</label>
+              <input type="text" id="opt-pick" value="url || data.url || data">
+            </div>
+            <div>
+              <label class="lbl" for="opt-sample-json">可选：粘贴一次响应 JSON 自动识别路径</label>
+              <input type="text" id="opt-sample-json" placeholder='{"code":200,"data":{"url":"https://..."}}'>
+            </div>
+          </div>
+
+          <div class="checks">
+            <label class="chk"><input type="checkbox" id="opt-cross" checked> <code>cross: true</code>（优先跨源兜底完整曲）</label>
+            <label class="chk"><input type="checkbox" id="opt-solo"> <code>solo: true</code>（不混入「全部」搜索，仅手动/兜底）</label>
+            <label class="chk"><input type="checkbox" id="opt-boards" checked> 附带平台热歌榜单</label>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <div class="lx-sticky">
+      <div class="decoder">
+        <div class="decoder-bar">
+          <span class="decoder-led">BASE16384 · TANSHU OUTPUT</span>
+          <span class="pill pill-ok" id="out-stats">等待生成</span>
+        </div>
+
+        <div class="lx-tanshu-out" id="out-tanshu">请先在左侧分析插件或填写 LX 服务器…</div>
+
+        <div class="lx-decoder-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-copy-tanshu">复制天书</button>
+          <div class="decoder-foot-btns">
+            <button type="button" class="code-copy-btn" id="btn-copy-json">复制 JSON</button>
+            <button type="button" class="code-copy-btn" id="btn-dl-json">下载 .json</button>
+          </div>
+        </div>
+
+        <pre class="lx-json-out" id="out-json">{}</pre>
+      </div>
+      <p class="lx-import-tip">导入方式：在 Muziko Web 或任意原生客户端的「曲库」搜索框粘贴整段天书并回车，即刻追加生效，不影响原有账号与歌单。</p>
+    </div>
+  </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <span>© 2026 Muziko · 众乐乐 · MIT</span>
+    <div class="footer-links">
+      <a href="./">首页</a>
+      <a href="luoxue.html">洛雪转换</a>
+      <a href="https://github.com/Yonsm/Muziko">GitHub ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/docs/ARCHITECT.md">架构 ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/docs/SOURCE.md">音源规范 ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/docs/DESIGN.md">设计 ↗</a>
+      <a href="https://github.com/Yonsm/Muziko/blob/main/CHANGELOG.md">日志 ↗</a>
+    </div>
+    <span>Crafted by <a href="https://github.com/Yonsm">Yonsm</a></span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (s, c = document) => c.querySelector(s);
+  const $$ = (s, c = document) => [...c.querySelectorAll(s)];
+
+  const B16384_BASE = 0x4e00;
+  const B16384_PAD = 0x3d00;
+
+  function encodeBase16384(bytes) {
+    if (!bytes.length) return '';
+    let out = '';
+    for (let i = 0; i < bytes.length; i += 7) {
+      const rem = bytes.length - i;
+      const b = [
+        bytes[i] || 0, bytes[i + 1] || 0, bytes[i + 2] || 0, bytes[i + 3] || 0,
+        bytes[i + 4] || 0, bytes[i + 5] || 0, bytes[i + 6] || 0
+      ];
+      const vals = [
+        (b[0] << 6) | (b[1] >> 2),
+        ((b[1] & 0x03) << 12) | (b[2] << 4) | (b[3] >> 4),
+        ((b[3] & 0x0f) << 10) | (b[4] << 2) | (b[5] >> 6),
+        ((b[5] & 0x3f) << 8) | b[6]
+      ];
+      const n = rem < 7 ? Math.ceil((rem * 8) / 14) : 4;
+      for (let j = 0; j < n; j++) out += String.fromCodePoint(B16384_BASE + vals[j]);
+      if (rem < 7) out += String.fromCodePoint(B16384_PAD + rem);
+    }
+    return out;
+  }
+
+  async function encodeTanshu(obj) {
+    const json = JSON.stringify(obj);
+    if (typeof CompressionStream === 'undefined') {
+      throw new Error('当前浏览器不支持 CompressionStream("deflate-raw")，请使用现代 Chrome / Safari / Edge');
+    }
+    const raw = new TextEncoder().encode(json);
+    const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    const compressed = new Uint8Array(await new Response(stream).arrayBuffer());
+    return { tanshu: encodeBase16384(compressed), json, bytes: raw.length };
+  }
+
+  const PLATFORM_MAP = {
+    wy: { code: 'WY', name: '网易' },
+    tx: { code: 'TX', name: '腾讯' },
+    kg: { code: 'KG', name: '酷狗' },
+    kw: { code: 'KW', name: '酷我' },
+    mg: { code: 'MG', name: '咪咕' }
+  };
+
+  const SRC_ALIASES = {
+    wy: 'wy', netease: 'wy', ntes: 'wy',
+    tx: 'tx', qq: 'tx', txqq: 'tx',
+    kg: 'kg', kugou: 'kg', kugo: 'kg',
+    kw: 'kw', kuwo: 'kw',
+    mg: 'mg', migu: 'mg'
+  };
+
+  function normalizeSrcKey(raw) {
+    return SRC_ALIASES[String(raw || '').toLowerCase()] || String(raw || '').toLowerCase();
+  }
+
+  function buildSkeleton(srcKey, enPrefix, namePrefix, withBoards) {
+    const meta = PLATFORM_MAP[srcKey];
+    if (!meta) return null;
+    const en = (enPrefix.replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'LX') + meta.code;
+    const name = (namePrefix.trim() || '洛雪') + meta.name;
+
+    if (srcKey === 'wy') {
+      const s = {
+        en, name,
+        headers: { Referer: 'https://music.163.com/' },
+        ops: {
+          search: {
+            url: 'https://music.163.com/api/search/get?type=1&limit={limit}&offset={offset}',
+            query: { s: '{q}' },
+            ok: { code: 200 },
+            list: 'result.songs',
+            map: {
+              title: 'name', artist: 'artists[*].name', album: 'album.name',
+              rid: 'id', pic: 'album.picUrl|https|suffix:?param=300y300', duration: 'duration|ms'
+            }
+          },
+          lyric: { url: 'https://music.163.com/api/song/lyric?id={rid}&lv=1&kv=1&tv=-1', ok: { code: 200 }, pick: 'lrc.lyric' },
+          pic: { url: 'https://music.163.com/api/song/detail?id={rid}', query: { ids: '[{rid}]' }, ok: { code: 200 }, pick: 'songs[0].album.picUrl|https|suffix:?param=500y500' }
+        }
+      };
+      if (withBoards) {
+        s.ops.boards = {
+          static: [{ id: '3778678', name: '网易热歌榜' }, { id: '3779629', name: '网易新歌榜' }, { id: '19723756', name: '网易飙升榜' }],
+          page: true, slice: true, url: 'https://music.163.com/api/playlist/detail', query: { id: '{bid}' }, ok: { code: 200 }, list: 'result.tracks'
+        };
+      }
+      return s;
+    }
+
+    if (srcKey === 'tx') {
+      const s = {
+        en, name,
+        headers: { Referer: 'https://y.qq.com/' },
+        ops: {
+          search: {
+            url: 'https://c.y.qq.com/soso/fcgi-bin/client_search_cp?p={page}&n={limit}&format=json',
+            query: { w: '{q}' },
+            ok: { code: 0 },
+            list: 'data.song.list',
+            map: {
+              title: 'songname', artist: 'singer[*].name', album: 'albumname', rid: 'songmid',
+              pic: 'albummid|prefix:https://y.gtimg.cn/music/photo_new/T002R300x300M000|suffix:.jpg', duration: 'interval|sec'
+            }
+          },
+          lyric: { url: 'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid={rid}&format=json&nobase64=1', ok: { code: 0 }, pick: 'lyric' }
+        }
+      };
+      if (withBoards) {
+        s.ops.boards = {
+          static: [{ id: '26', name: '腾讯热歌榜' }, { id: '27', name: '腾讯新歌榜' }, { id: '62', name: '腾讯飙升榜' }],
+          page: true, url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
+          body: { detail: { module: 'musicToplist.ToplistInfoServer', method: 'GetDetail', param: { topId: '{bid|int}', offset: '{offset|int}', num: '{limit|int}', period: '' } }, comm: { ct: 24, cv: 0 } },
+          ok: { 'detail.code': 0 }, list: 'detail.data.songInfoList',
+          map: { title: 'title || name', artist: 'singer[*].name', album: 'album.name', rid: 'mid', pic: 'album.mid|prefix:https://y.gtimg.cn/music/photo_new/T002R300x300M000|suffix:.jpg', duration: 'interval|sec' }
+        };
+      }
+      return s;
+    }
+
+    if (srcKey === 'kg') {
+      const s = {
+        en, name,
+        headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_0 like Mac OS X) AppleWebKit/605.1.15' },
+        ops: {
+          search: {
+            url: 'https://songsearch.kugou.com/song_search_v2?page={page}&pagesize={limit}&userid=0&clientver=&platform=WebFilter&filter=2&iscorrection=1&privilege_filter=0&area_code=1',
+            query: { keyword: '{q}' }, ok: { error_code: 0 }, list: 'data.lists',
+            map: {
+              title: 'OriSongName || SongName', artist: 'Singers[*].name || SingerName', album: 'AlbumName',
+              rid: 'FileHash || HQFileHash || SQFileHash', pic: 'Image || trans_param.union_cover|size:400|https', duration: 'Duration|sec'
+            },
+            state: { hq: 'HQFileHash', sq: 'SQFileHash' }
+          },
+          lyric: {
+            steps: [
+              { url: 'https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&hash={rid}', query: { keyword: '{q}' }, save: { lid: 'candidates[0].id', lkey: 'candidates[0].accesskey' } },
+              { url: 'https://lyrics.kugou.com/download?ver=1&client=pc&id={lid}&accesskey={lkey}&fmt=lrc&charset=utf8', pick: 'content|b64' }
+            ]
+          },
+          pic: { url: 'https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash={rid}', ok: { errcode: 0 }, pick: 'album_img || imgUrl|size:400|https' }
+        }
+      };
+      if (withBoards) {
+        s.ops.boards = {
+          static: [{ id: '8888', name: '酷狗热歌榜' }, { id: '6666', name: '酷狗飙升榜' }, { id: '31308', name: '酷狗新歌榜' }],
+          page: true, url: 'http://mobilecdnbj.kugou.com/api/v3/rank/song?version=9108&ranktype=1&plat=0&pagesize={limit}&area_code=1&page={page}&with_res_tag=0',
+          query: { rankid: '{bid}' }, ok: { errcode: 0 }, list: 'data.info',
+          map: { title: 'filename|after: - ', artist: 'filename|before: - ', album: 'remark', rid: 'hash || 320hash || sqhash', pic: 'trans_param.union_cover || album_img || cover|size:400|https', duration: 'duration|sec' },
+          state: { hq: '320hash', sq: 'sqhash' }
+        };
+      }
+      return s;
+    }
+
+    if (srcKey === 'kw') {
+      const s = {
+        en, name,
+        headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 9) kwplayer_ar_9.2.2.1' },
+        ops: {
+          search: {
+            url: 'http://search.kuwo.cn/r.s?client=kt&pn={page0}&rn={limit}&uid=794762570&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newver=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1&issubtitle=1',
+            query: { all: '{q}' }, list: 'abslist',
+            map: { title: 'NAME', artist: 'ARTIST|replace:&:、', album: 'ALBUM', rid: 'MUSICRID|trim:MUSIC_', duration: 'DURATION|sec', pic: 'web_albumpic_short|prefix:https://img1.kuwo.cn/star/albumcover/|https' }
+          },
+          lyric: { url: 'https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId={rid}&httpsStatus=1', pick: 'data.lrclist|lrc' },
+          pic: { url: 'https://artistpicserver.kuwo.cn/pic.web?corp=kuwo&type=rid_pic&pictype=url&size=500&rid={rid}', raw: true }
+        }
+      };
+      if (withBoards) {
+        s.ops.boards = {
+          static: [{ id: '93', name: '酷我飙升榜' }, { id: '17', name: '酷我新歌榜' }, { id: '16', name: '酷我热歌榜' }],
+          page: true, url: 'http://kbangserver.kuwo.cn/ksong.s?from=pc&fmt=json&pn={page0}&rn={limit}&type=bang&data=content&show_copyright_off=0&pcmp4=1&isbang=1',
+          query: { id: '{bid}' }, list: 'musiclist',
+          map: { title: 'name', artist: 'artist|replace:&:、', album: 'album', rid: 'id|trim:MUSIC_', pic: 'pic || web_albumpic_short|prefix:https://img1.kuwo.cn/star/albumcover/|https', duration: 'duration|sec' }
+        };
+      }
+      return s;
+    }
+
+    if (srcKey === 'mg') {
+      const s = {
+        en, name,
+        headers: { 'User-Agent': 'Mozilla/5.0 (Linux; U; Android 11.0.0; zh-cn; MI 11 Build/OPR1.170623.032) AppleWebKit/534.30 (KHTML, like Gecko) Version/4.0 Mobile Safari/534.30', channel: '0146921' },
+        ops: {
+          search: {
+            url: 'https://jadeite.migu.cn/music_search/v3/search/searchAll?isCorrect=0&isCopyright=1&pageSize={limit}&pageNo={page}&sort=0&sid=USS',
+            headers: {
+              uiVersion: 'A_music_3.6.1', deviceId: '963B7AA0D21511ED807EE5846EC87D20', timestamp: '{ts}',
+              sign: '{md5:{q}6cdc72a439cef99a3418d2a78aa28c73yyapp2d16148780a1dcc7408e06336b98cfd50963B7AA0D21511ED807EE5846EC87D20{ts}}'
+            },
+            query: { searchSwitch: '{"song":1,"album":0,"singer":0,"tagSong":1,"mvSong":0,"bestShow":1,"songlist":0,"lyricSong":0}', text: '{q}' },
+            ok: { code: '000000' }, list: 'songResultData.resultList[*][*]',
+            map: { title: 'name', artist: 'singerList[*].name', album: 'album', rid: 'songId', pic: 'img3 || img2 || img1|prefix:https://d.musicapp.migu.cn/|https', duration: 'duration|sec' },
+            state: { cid: 'contentId', crid: 'copyrightId', lrc: 'lyricUrl' }
+          },
+          lyric: { url: '{lrc}', raw: true }
+        }
+      };
+      if (withBoards) {
+        s.ops.boards = { static: [{ id: '热歌', name: '咪咕热歌榜' }, { id: '新歌', name: '咪咕新歌榜' }, { id: '原创', name: '咪咕原创榜' }], search: true };
+      }
+      return s;
+    }
+    return null;
+  }
+
+  const WORKER_CODE = `
+    function md5(str) {
+      function cmn(q, a, b, x, s, t) { a = add32(add32(a, q), add32(x, t)); return add32((a << s) | (a >>> (32 - s)), b); }
+      function ff(a, b, c, d, x, s, t) { return cmn((b & c) | ((~b) & d), a, b, x, s, t); }
+      function gg(a, b, c, d, x, s, t) { return cmn((b & d) | (c & (~d)), a, b, x, s, t); }
+      function hh(a, b, c, d, x, s, t) { return cmn(b ^ c ^ d, a, b, x, s, t); }
+      function ii(a, b, c, d, x, s, t) { return cmn(c ^ (b | (~d)), a, b, x, s, t); }
+      function md5cycle(x, k) {
+        let [a, b, c, d] = x;
+        a = ff(a,b,c,d,k[0],7,-680876936); d = ff(d,a,b,c,k[1],12,-389564586); c = ff(c,d,a,b,k[2],17,606105819); b = ff(b,c,d,a,k[3],22,-1044525330);
+        a = ff(a,b,c,d,k[4],7,-176418897); d = ff(d,a,b,c,k[5],12,1200080426); c = ff(c,d,a,b,k[6],17,-1473231341); b = ff(b,c,d,a,k[7],22,-45705983);
+        a = ff(a,b,c,d,k[8],7,1770035416); d = ff(d,a,b,c,k[9],12,-1958414417); c = ff(c,d,a,b,k[10],17,-42063); b = ff(b,c,d,a,k[11],22,-1990404162);
+        a = ff(a,b,c,d,k[12],7,1804603682); d = ff(d,a,b,c,k[13],12,-40341101); c = ff(c,d,a,b,k[14],17,-1502002290); b = ff(b,c,d,a,k[15],22,1236535329);
+        a = gg(a,b,c,d,k[1],5,-165796510); d = gg(d,a,b,c,k[6],9,-1069501632); c = gg(c,d,a,b,k[11],14,643717713); b = gg(b,c,d,a,k[0],20,-373897302);
+        a = gg(a,b,c,d,k[5],5,-701558691); d = gg(d,a,b,c,k[10],9,38016083); c = gg(c,d,a,b,k[15],14,-660478335); b = gg(b,c,d,a,k[4],20,-405537848);
+        a = gg(a,b,c,d,k[9],5,568446438); d = gg(d,a,b,c,k[14],9,-1019803690); c = gg(c,d,a,b,k[3],14,-187363961); b = gg(b,c,d,a,k[8],20,1163531501);
+        a = gg(a,b,c,d,k[13],5,-1444681467); d = gg(d,a,b,c,k[2],9,-51403784); c = gg(c,d,a,b,k[7],14,1735328473); b = gg(b,c,d,a,k[12],20,-1926607734);
+        a = hh(a,b,c,d,k[5],4,-378558); d = hh(d,a,b,c,k[8],11,-2022574463); c = hh(c,d,a,b,k[11],16,1839030562); b = hh(b,c,d,a,k[14],23,-35309556);
+        a = hh(a,b,c,d,k[1],4,-1530992060); d = hh(d,a,b,c,k[4],11,1272893353); c = hh(c,d,a,b,k[7],16,-155497632); b = hh(b,c,d,a,k[10],23,-1094730640);
+        a = hh(a,b,c,d,k[13],4,681279174); d = hh(d,a,b,c,k[0],11,-358537222); c = hh(c,d,a,b,k[3],16,-722521979); b = hh(b,c,d,a,k[6],23,76029189);
+        a = hh(a,b,c,d,k[9],4,-640364487); d = hh(d,a,b,c,k[12],11,-421815835); c = hh(c,d,a,b,k[15],16,530742520); b = hh(b,c,d,a,k[2],23,-995338651);
+        a = ii(a,b,c,d,k[0],6,-198630844); d = ii(d,a,b,c,k[7],10,1126891415); c = ii(c,d,a,b,k[14],15,-1416354905); b = ii(b,c,d,a,k[5],21,-57434055);
+        a = ii(a,b,c,d,k[12],6,1700485571); d = ii(d,a,b,c,k[3],10,-1894986606); c = ii(c,d,a,b,k[10],15,-1051523); b = ii(b,c,d,a,k[1],21,-2054922799);
+        a = ii(a,b,c,d,k[8],6,1873313359); d = ii(d,a,b,c,k[15],10,-30611744); c = ii(c,d,a,b,k[6],15,-1560198380); b = ii(b,c,d,a,k[13],21,1309151649);
+        a = ii(a,b,c,d,k[4],6,-145523070); d = ii(d,a,b,c,k[11],10,-1120210379); c = ii(c,d,a,b,k[2],15,718787259); b = ii(b,c,d,a,k[9],21,-343485551);
+        x[0] = add32(x[0], a); x[1] = add32(x[1], b); x[2] = add32(x[2], c); x[3] = add32(x[3], d);
+      }
+      function add32(a, b) { return (a + b) & 0xffffffff; }
+      const utf8 = unescape(encodeURIComponent(str));
+      const n = utf8.length;
+      const state = [1732584193, -271733879, -1732584194, 271733878];
+      let i;
+      for (i = 64; i <= n; i += 64) {
+        const tail = [];
+        for (let j = 0; j < 64; j += 4) tail.push(utf8.charCodeAt(i-64+j) + (utf8.charCodeAt(i-64+j+1)<<8) + (utf8.charCodeAt(i-64+j+2)<<16) + (utf8.charCodeAt(i-64+j+3)<<24));
+        md5cycle(state, tail);
+      }
+      const tail = new Array(16).fill(0);
+      for (let j = 0; j < n % 64; j++) tail[j >> 2] |= utf8.charCodeAt(i - 64 + j) << ((j % 4) << 3);
+      tail[(n % 64) >> 2] |= 0x80 << (((n % 64) % 4) << 3);
+      if ((n % 64) > 55) { md5cycle(state, tail); tail.fill(0); }
+      tail[14] = n * 8;
+      md5cycle(state, tail);
+      return state.map(v => [0,1,2,3].map(j => ((v >> (j*8)) & 0xff).toString(16).padStart(2,'0')).join('')).join('');
+    }
+
+    function parseScriptMeta(src) {
+      const m = src.match(/\\/\\*[\\s\\S]*?\\*\\//);
+      const block = m ? m[0] : '';
+      const pick = k => (block.match(new RegExp('@' + k + '\\\\s+([^\\\\r\\\\n]+)')) || [])[1]?.trim() || '';
+      return { name: pick('name') || '未命名音源', description: pick('description'), version: pick('version'), author: pick('author'), homepage: pick('homepage'), rawScript: src };
+    }
+
+    function bufFrom(v, enc = 'utf8') {
+      if (v instanceof Uint8Array) return v;
+      if (Array.isArray(v)) return new Uint8Array(v);
+      const s = String(v ?? '');
+      const e = String(enc || 'utf8').toLowerCase();
+      if (e === 'base64') {
+        const bin = atob(s);
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+      }
+      if (e === 'hex') {
+        const out = new Uint8Array(Math.floor(s.length / 2));
+        for (let i = 0; i < out.length; i++) out[i] = parseInt(s.substr(i * 2, 2), 16) || 0;
+        return out;
+      }
+      return new TextEncoder().encode(s);
+    }
+
+    function bufToString(buf, fmt = 'utf8') {
+      const u8 = buf instanceof Uint8Array ? buf : bufFrom(buf);
+      const f = String(fmt || 'utf8').toLowerCase();
+      if (f === 'base64') {
+        let bin = '';
+        for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+        return btoa(bin);
+      }
+      if (f === 'hex') {
+        return Array.from(u8, b => b.toString(16).padStart(2, '0')).join('');
+      }
+      return new TextDecoder().decode(u8);
+    }
+
+    function appendQuery(baseUrl, qs) {
+      if (!qs || typeof qs !== 'object') return baseUrl;
+      const pairs = Object.entries(qs).filter(([, v]) => v !== undefined && v !== null);
+      if (!pairs.length) return baseUrl;
+      const sep = baseUrl.includes('?') ? '&' : '?';
+      return baseUrl + sep + pairs.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(String(v))).join('&');
+    }
+
+    self.onmessage = async (ev) => {
+      const code = ev.data.code;
+      let activeCrypto = null;
+      let reqHandler = null;
+      let initedData = null;
+      let activeCapture = null;
+      const probeOkUrl = 'https://probe.invalid/ok.mp3';
+
+      const lx = {
+        version: '2.0.0',
+        env: 'desktop',
+        currentScriptInfo: parseScriptMeta(code),
+        EVENT_NAMES: { inited: 'inited', request: 'request', updateAlert: 'updateAlert' },
+        on(name, fn) { if (name === 'request') reqHandler = fn; },
+        send(name, data) { if (name === 'inited') initedData = data; },
+        request(url, options, cb) {
+          if (typeof options === 'function') { cb = options; options = {}; }
+          options = options || {};
+          let finalUrl = String(url);
+          if (options.qs || options.params) finalUrl = appendQuery(finalUrl, options.qs || options.params);
+          const headers = {};
+          for (const [hk, hv] of Object.entries(options.headers || {})) {
+            const lk = hk.toLowerCase();
+            if (lk !== 'host' && lk !== 'content-length') headers[hk] = hv;
+          }
+          let body = options.body ?? options.data ?? options.json ?? null;
+          if (!body && options.form) {
+            body = typeof options.form === 'string' ? options.form : new URLSearchParams(options.form).toString();
+            if (!headers['Content-Type'] && !headers['content-type']) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+          } else if (!body && options.formData) {
+            body = options.formData;
+          }
+          const rec = {
+            url: finalUrl,
+            method: (options.method || (body ? 'POST' : 'GET')).toUpperCase(),
+            headers,
+            body
+          };
+          if (activeCapture) activeCapture.push(rec);
+          setTimeout(() => {
+            try {
+              const okPayload = { code: 0, msg: 'ok', url: probeOkUrl, data: { url: probeOkUrl } };
+              cb && cb(null, { statusCode: 200, headers: {}, body: okPayload }, okPayload);
+            } catch (_) {}
+          }, 0);
+          return () => {};
+        },
+        utils: {
+          buffer: {
+            from: bufFrom,
+            bufToString,
+            alloc: (n, fill = 0) => new Uint8Array(Math.max(0, n | 0)).fill(fill),
+            allocUnsafe: (n) => new Uint8Array(Math.max(0, n | 0)),
+            concat: (list) => {
+              const total = list.reduce((a, b) => a + b.length, 0);
+              const out = new Uint8Array(total);
+              let off = 0;
+              for (const b of list) { out.set(b, off); off += b.length; }
+              return out;
+            },
+            isBuffer: (b) => b instanceof Uint8Array
+          },
+          crypto: {
+            md5: s => md5(String(s)),
+            randomBytes: n => new Uint8Array(Math.max(1, n | 0)),
+            aesEncrypt: () => { if (activeCrypto) activeCrypto.push('aesEncrypt'); return ''; },
+            rsaEncrypt: () => { if (activeCrypto) activeCrypto.push('rsaEncrypt'); return ''; }
+          },
+          zlib: {
+            inflate: async b => b,
+            deflate: async b => b,
+            inflateRaw: async b => b,
+            deflateRaw: async b => b
+          }
+        }
+      };
+
+      globalThis.lx = lx;
+      self.lx = lx;
+      try {
+        (0, eval)(code);
+      } catch (e) {
+        self.postMessage({ error: '脚本初始化异常：' + e.message });
+        return;
+      }
+      for (let t = 0; t < 30 && (!initedData || !reqHandler); t++) {
+        await new Promise(r => setTimeout(r, 20));
+      }
+      if (!initedData || !initedData.sources || !reqHandler) {
+        self.postMessage({ error: '脚本未触发 send("inited", { sources }) 或未注册 on("request")' });
+        return;
+      }
+
+      const probes = {};
+      for (const [src, cfg] of Object.entries(initedData.sources)) {
+        if (src === 'local') continue;
+        const quals = Array.isArray(cfg.qualitys) && cfg.qualitys.length ? cfg.qualitys : ['128k'];
+        probes[src] = { name: cfg.name || src, qualitys: quals, usedCrypto: [], runs: {} };
+
+        for (const q of quals) {
+          const runProbe = async (tag) => {
+            const cap = [];
+            const cryptoUsed = [];
+            activeCapture = cap;
+            activeCrypto = cryptoUsed;
+            const info = {
+              type: q,
+              musicInfo: {
+                songmid: '__MZ_RID_' + tag + '__',
+                id: '__MZ_RID_' + tag + '__',
+                hash: '__MZ_HASH_' + tag + '__',
+                copyrightId: '__MZ_CRID_' + tag + '__',
+                strMediaMid: '__MZ_RID_' + tag + '__',
+                name: '__MZ_TITLE__',
+                singer: '__MZ_ARTIST__',
+                albumName: '__MZ_ALBUM__',
+                meta: { songId: '__MZ_RID_' + tag + '__', copyrightId: '__MZ_CRID_' + tag + '__', hash: '__MZ_HASH_' + tag + '__', strMediaMid: '__MZ_RID_' + tag + '__' }
+              }
+            };
+            try { await Promise.race([reqHandler({ source: src, action: 'musicUrl', info }), new Promise(r => setTimeout(r, 300))]); } catch (_) {}
+            activeCapture = null;
+            activeCrypto = null;
+            for (const c of cryptoUsed) {
+              if (!probes[src].usedCrypto.includes(c)) probes[src].usedCrypto.push(c);
+            }
+            return cap;
+          };
+          const r1 = await runProbe('A');
+          await new Promise(r => setTimeout(r, 15));
+          const r2 = await runProbe('B');
+          probes[src].runs[q] = { r1, r2 };
+        }
+      }
+      self.postMessage({ ok: true, meta: lx.currentScriptInfo, probes });
+    };
+  `;
+
+  function runSandboxProbe(code) {
+    return new Promise((resolve, reject) => {
+      const blob = new Blob([WORKER_CODE], { type: 'application/javascript' });
+      const url = URL.createObjectURL(blob);
+      const w = new Worker(url);
+      const timer = setTimeout(() => { w.terminate(); URL.revokeObjectURL(url); reject(new Error('沙箱运行超时（4秒）')); }, 4000);
+      w.onmessage = (e) => {
+        clearTimeout(timer);
+        w.terminate();
+        URL.revokeObjectURL(url);
+        if (e.data.error) reject(new Error(e.data.error));
+        else resolve(e.data);
+      };
+      w.onerror = (e) => {
+        clearTimeout(timer);
+        w.terminate();
+        URL.revokeObjectURL(url);
+        reject(new Error(e.message || '沙箱执行出错'));
+      };
+      w.postMessage({ code });
+    });
+  }
+
+  function normalizeSentinel(rec, tag, srcKey) {
+    const rep = (v) => {
+      if (typeof v === 'string') {
+        return v
+          .replaceAll('__MZ_RID_' + tag + '__', '{rid}')
+          .replaceAll('__MZ_HASH_' + tag + '__', srcKey === 'kg' ? '{qhash}' : '{rid}')
+          .replaceAll('__MZ_CRID_' + tag + '__', '{crid}')
+          .replaceAll('__MZ_TITLE__', '{title}')
+          .replaceAll('__MZ_ARTIST__', '{artist}');
+      }
+      if (Array.isArray(v)) return v.map(rep);
+      if (v && typeof v === 'object') {
+        const o = {};
+        for (const [k, val] of Object.entries(v)) o[k] = rep(val);
+        return o;
+      }
+      return v;
+    };
+    return rep(rec);
+  }
+
+  function extractQualityDiff(urlsByQ) {
+    const entries = Object.entries(urlsByQ);
+    if (entries.length <= 1) {
+      const [, u] = entries[0];
+      return { template: u, qMap: { '': [''] } };
+    }
+    const base = entries[0][1];
+    let pre = 0;
+    while (pre < base.length && entries.every(([, s]) => s[pre] === base[pre])) pre++;
+    let suf = 0;
+    while (suf < base.length - pre && entries.every(([, s]) => s.length - suf > pre && s[s.length - 1 - suf] === base[base.length - 1 - suf])) suf++;
+
+    while (pre > 0 && !'/?=&'.includes(base[pre - 1])) pre--;
+    while (suf > 0 && !'/?=&'.includes(base[base.length - suf])) suf--;
+
+    const qVals = {};
+    let valid = true;
+    for (const [q, s] of entries) {
+      const part = s.slice(pre, s.length - suf);
+      if (!part || part.includes('&') || part.includes('?')) { valid = false; break; }
+      qVals[q] = part;
+    }
+    if (!valid) return { template: base, qMap: null };
+
+    const template = base.slice(0, pre) + '{qval}' + (suf ? base.slice(base.length - suf) : '');
+    const uniq = arr => [...new Set(arr.filter(Boolean))];
+    const qMap = {
+      lossless: uniq([qVals.flac24bit, qVals.flac, qVals['320k'], qVals['128k']]),
+      '320k': uniq([qVals['320k'], qVals['128k']]),
+      '128k': uniq([qVals['128k'], qVals['320k']]),
+      '': uniq([qVals['320k'], qVals['128k'], qVals.flac])
+    };
+    return { template, qMap };
+  }
+
+  function hasSentinel(rec, tag) {
+    const raw = JSON.stringify(rec);
+    return raw.includes('__MZ_RID_' + tag + '__') || raw.includes('__MZ_HASH_' + tag + '__') || raw.includes('__MZ_CRID_' + tag + '__');
+  }
+
+  function pickPrimaryRequest(reqs, tag) {
+    if (!Array.isArray(reqs) || !reqs.length) return { req: null, multi: false };
+    if (reqs.length === 1) return { req: reqs[0], multi: false };
+    const hits = reqs.filter(r => hasSentinel(r, tag));
+    if (hits.length === 1) return { req: hits[0], multi: false };
+    return { req: null, multi: true };
+  }
+
+  function extractBodyQualityDiff(bodiesByQ) {
+    const entries = Object.entries(bodiesByQ);
+    if (entries.length <= 1) return null;
+    const strs = entries.map(([q, b]) => [q, typeof b === 'string' ? b : JSON.stringify(b)]);
+    const base = strs[0][1];
+    let pre = 0;
+    while (pre < base.length && strs.every(([, s]) => s[pre] === base[pre])) pre++;
+    let suf = 0;
+    while (suf < base.length - pre && strs.every(([, s]) => s.length - suf > pre && s[s.length - 1 - suf] === base[base.length - 1 - suf])) suf++;
+    while (pre > 0 && !'":=&'.includes(base[pre - 1])) pre--;
+    while (suf > 0 && !'",}&'.includes(base[base.length - suf])) suf--;
+    const qVals = {};
+    for (const [q, s] of strs) {
+      const part = s.slice(pre, s.length - suf);
+      if (!part) return null;
+      qVals[q] = part;
+    }
+    const tplStr = base.slice(0, pre) + '{qval}' + (suf ? base.slice(base.length - suf) : '');
+    let tplBody = tplStr;
+    if (typeof entries[0][1] !== 'string') {
+      try { tplBody = JSON.parse(tplStr); } catch (_) { return null; }
+    }
+    const uniq = arr => [...new Set(arr.filter(Boolean))];
+    return {
+      body: tplBody,
+      qMap: {
+        lossless: uniq([qVals.flac24bit, qVals.flac, qVals['320k'], qVals['128k']]),
+        '320k': uniq([qVals['320k'], qVals['128k']]),
+        '128k': uniq([qVals['128k'], qVals['320k']]),
+        '': uniq([qVals['320k'], qVals['128k'], qVals.flac])
+      }
+    };
+  }
+
+  function inferUrlOp(srcKey, probe, pickExpr) {
+    if (probe.usedCrypto && probe.usedCrypto.length > 0) {
+      return { ok: false, reason: `脚本调用了 ${probe.usedCrypto.join(', ')}，无法静态化` };
+    }
+    const urlsByQ = {};
+    const bodiesByQ = {};
+    let sampleReq = null;
+    for (const q of probe.qualitys) {
+      const run = probe.runs[q];
+      if (!run || !run.r1.length) continue;
+      const p1 = pickPrimaryRequest(run.r1, 'A');
+      if (p1.multi) {
+        return { ok: false, reason: `${q} 触发了多步未知依赖请求，建议使用 B 模式桥接` };
+      }
+      const p2 = pickPrimaryRequest(run.r2, 'B');
+      const n1 = normalizeSentinel(p1.req, 'A', srcKey);
+      const n2 = p2.req ? normalizeSentinel(p2.req, 'B', srcKey) : n1;
+      if (JSON.stringify(n1) !== JSON.stringify(n2)) {
+        return { ok: false, reason: `检测到动态时间戳或签名参数，无法纯静态化，请改用 B 模式桥接` };
+      }
+      urlsByQ[q] = n1.url;
+      if (n1.body) bodiesByQ[q] = n1.body;
+      if (!sampleReq) sampleReq = n1;
+    }
+    if (!sampleReq) {
+      return { ok: false, reason: '未捕获到任何 HTTP 请求（可能依赖前置网络或环境检测）' };
+    }
+
+    let { template, qMap } = extractQualityDiff(urlsByQ);
+    let bodyOut = sampleReq.body;
+    if (!qMap && Object.keys(bodiesByQ).length > 1) {
+      const bDiff = extractBodyQualityDiff(bodiesByQ);
+      if (bDiff) {
+        bodyOut = bDiff.body;
+        qMap = bDiff.qMap;
+      }
+    }
+    const op = { url: template, pick: pickExpr || 'url || data.url || data' };
+    if (sampleReq.method && sampleReq.method !== 'GET') op.method = sampleReq.method;
+    if (sampleReq.headers && Object.keys(sampleReq.headers).length) op.headers = sampleReq.headers;
+    if (bodyOut) op.body = bodyOut;
+
+    if (srcKey === 'kg' && qMap) {
+      op.qualities = {
+        lossless: [`${qMap.lossless[0] || 'flac'}:{sq}`, `${qMap['320k'][0] || '320k'}:{hq}`, `${qMap['128k'][0] || '128k'}:{rid}`],
+        '320k': [`${qMap['320k'][0] || '320k'}:{hq}`, `${qMap['128k'][0] || '128k'}:{rid}`],
+        '': [`${qMap['128k'][0] || '128k'}:{rid}`]
+      };
+    } else if (qMap && (template.includes('{qval}') || (bodyOut && JSON.stringify(bodyOut).includes('{qval}')))) {
+      op.qualities = qMap;
+    }
+    return { ok: true, op, urlPreview: template };
+  }
+
+  function guessPickFromSample(raw) {
+    const s = raw.trim();
+    if (!s) return '';
+    try {
+      const obj = JSON.parse(s);
+      const dfs = (cur, path) => {
+        if (typeof cur === 'string' && /^https?:\/\//i.test(cur)) return path;
+        if (Array.isArray(cur)) {
+          for (let i = 0; i < cur.length; i++) {
+            const hit = dfs(cur[i], `${path}[${i}]`);
+            if (hit) return hit;
+          }
+        } else if (cur && typeof cur === 'object') {
+          for (const [k, v] of Object.entries(cur)) {
+            const next = path ? `${path}.${k}` : k;
+            const hit = dfs(v, next);
+            if (hit) return hit;
+          }
+        }
+        return '';
+      };
+      return dfs(obj, '');
+    } catch (_) { return ''; }
+  }
+
+  const BRIDGE_SCRIPT = `#!/usr/bin/env node
+// Muziko x 洛雪源进程外桥接服务 (零外部依赖，Node 18+ 运行)
+// 用法: node lx-bridge.mjs ./你的洛雪源.js [端口，默认 9090]
+import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+import vm from 'node:vm';
+
+const scriptPath = process.argv[2];
+const port = Number(process.argv[3] || 9090);
+if (!scriptPath) { console.error('用法: node lx-bridge.mjs <插件.js> [端口]'); process.exit(1); }
+
+const rawScript = fs.readFileSync(scriptPath, 'utf8');
+const SRC_MAP = { NTES: 'wy', TXQQ: 'tx', KUGO: 'kg', KUWO: 'kw', MIGU: 'mg', LXWY: 'wy', LXTX: 'tx', LXKG: 'kg', LXKW: 'kw', LXMG: 'mg' };
+let reqHandler = null;
+
+const lx = {
+  version: '2.0.0',
+  env: 'desktop',
+  currentScriptInfo: { name: 'lx-bridge', rawScript },
+  EVENT_NAMES: { inited: 'inited', request: 'request', updateAlert: 'updateAlert' },
+  on(ev, fn) { if (ev === 'request') reqHandler = fn; },
+  send(ev, data) { if (ev === 'inited') console.log('已加载洛雪源平台:', Object.keys(data?.sources || {})); },
+  request(url, options = {}, cb) {
+    if (typeof options === 'function') { cb = options; options = {}; }
+    const u = new URL(url);
+    const mod = u.protocol === 'https:' ? https : http;
+    const body = options.body || (options.form ? new URLSearchParams(options.form).toString() : null);
+    const headers = { ...(options.headers || {}) };
+    if (options.form && !headers['Content-Type']) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    const req = mod.request(u, { method: options.method || (body ? 'POST' : 'GET'), headers, timeout: options.timeout || 10000 }, (res) => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let parsed = text;
+        try { parsed = JSON.parse(text); } catch (_) {}
+        cb(null, { statusCode: res.statusCode, headers: res.headers, body: parsed }, parsed);
+      });
+    });
+    req.on('error', err => cb(err));
+    if (body) req.write(typeof body === 'string' ? body : JSON.stringify(body));
+    req.end();
+    return () => req.destroy();
+  },
+  utils: {
+    buffer: { from: (v, e) => Buffer.from(v, e), bufToString: (b, f) => b.toString(f) },
+    crypto: {
+      md5: s => crypto.createHash('md5').update(String(s)).digest('hex'),
+      randomBytes: n => crypto.randomBytes(n),
+      aesEncrypt: (buf, mode, key, iv) => { const c = crypto.createCipheriv(mode, key, iv); return Buffer.concat([c.update(buf), c.final()]); },
+      rsaEncrypt: (buf, key) => crypto.publicEncrypt({ key, padding: crypto.constants.RSA_PKCS1_PADDING }, buf)
+    },
+    zlib: {
+      inflate: b => new Promise((res, rej) => zlib.inflate(b, (e, d) => e ? rej(e) : res(d))),
+      deflate: b => new Promise((res, rej) => zlib.deflate(b, (e, d) => e ? rej(e) : res(d)))
+    }
+  }
+};
+
+vm.runInThisContext('(function(globalThis){ globalThis.lx = this.lx; ' + rawScript + '\\n})').call({ lx }, globalThis);
+
+http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://localhost');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  if (u.pathname === '/url') {
+    const rawSrc = u.searchParams.get('source') || 'wy';
+    const source = SRC_MAP[rawSrc.toUpperCase()] || rawSrc.toLowerCase();
+    const rid = u.searchParams.get('rid') || '';
+    const q = u.searchParams.get('quality') || '320k';
+    const quality = q === 'lossless' ? 'flac' : (q === '128k' || q === '320k' ? q : '320k');
+    try {
+      const musicUrl = await reqHandler({
+        source, action: 'musicUrl',
+        info: { type: quality, musicInfo: { songmid: rid, id: rid, hash: rid, copyrightId: rid, name: u.searchParams.get('title') || '', singer: u.searchParams.get('artist') || '' } }
+      });
+      res.end(JSON.stringify({ url: musicUrl }));
+    } catch (e) {
+      res.statusCode = 502;
+      res.end(JSON.stringify({ error: e.message }));
+    }
+    return;
+  }
+  res.statusCode = 404;
+  res.end(JSON.stringify({ error: 'not found' }));
+}).listen(port, () => console.log('lx-bridge listening on :' + port));
+`;
+
+  function downloadFile(filename, content, type = 'text/plain;charset=utf-8') {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([content], { type }));
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  let lastConfig = null;
+  let lastTanshu = '';
+
+  async function renderOutput(config) {
+    lastConfig = config;
+    const pretty = JSON.stringify(config, null, 2);
+    $('#out-json').textContent = pretty;
+    try {
+      const res = await encodeTanshu(config);
+      lastTanshu = res.tanshu;
+      $('#out-tanshu').textContent = res.tanshu;
+      $('#out-stats').textContent = `${Array.from(res.tanshu).length} 汉字 · ${(res.bytes / 1024).toFixed(2)} KB`;
+      $('#out-stats').className = 'pill pill-ok';
+    } catch (e) {
+      lastTanshu = '';
+      $('#out-tanshu').textContent = e.message;
+      $('#out-stats').textContent = '编码失败';
+      $('#out-stats').className = 'pill pill-err';
+    }
+  }
+
+  $$('[data-mode]').forEach(tab => tab.addEventListener('click', () => {
+    $$('[data-mode]').forEach(t => t.setAttribute('aria-selected', t === tab ? 'true' : 'false'));
+    const isPlugin = tab.dataset.mode === 'plugin';
+    $('#panel-plugin').hidden = !isPlugin;
+    $('#panel-server').hidden = isPlugin;
+  }));
+
+  const dropzone = $('#dropzone');
+  const fileInput = $('#file-input');
+  dropzone.addEventListener('click', () => fileInput.click());
+  dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('is-drag'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('is-drag'));
+  dropzone.addEventListener('drop', async e => {
+    e.preventDefault();
+    dropzone.classList.remove('is-drag');
+    const f = e.dataTransfer.files[0];
+    if (f) $('#plugin-code').value = await f.text();
+  });
+  fileInput.addEventListener('change', async () => {
+    const f = fileInput.files[0];
+    if (f) $('#plugin-code').value = await f.text();
+  });
+
+  $('#btn-fetch-plugin').addEventListener('click', async () => {
+    const u = $('#plugin-url').value.trim();
+    if (!u) return;
+    try {
+      const resp = await fetch(u);
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      $('#plugin-code').value = await resp.text();
+    } catch (e) {
+      alert('拉取失败（可能受目标站点 CORS 限制，建议下载后拖入本地 .js 文件）：' + e.message);
+    }
+  });
+
+  $('#btn-load-demo').addEventListener('click', () => {
+    $('#plugin-code').value = `/**
+ * @name 示例聚合源
+ * @description 演示可静态转天书的洛雪插件结构
+ * @version 1.0.0
+ */
+const { EVENT_NAMES, request, on, send } = globalThis.lx;
+const API = 'https://api.example-music.invalid/v1/url';
+const KEY = 'demo-public-key';
+
+on(EVENT_NAMES.request, ({ source, action, info }) => {
+  if (action !== 'musicUrl') return Promise.reject('unsupported');
+  const id = source === 'kg' ? info.musicInfo.hash : info.musicInfo.songmid;
+  return new Promise((resolve, reject) => {
+    request(\`\${API}?source=\${source}&id=\${id}&quality=\${info.type}\`, {
+      method: 'GET',
+      headers: { 'X-Request-Key': KEY }
+    }, (err, resp, body) => {
+      if (err) return reject(err);
+      resolve(body.url);
+    });
+  });
+});
+
+send(EVENT_NAMES.inited, {
+  sources: {
+    wy: { name: '网易云', type: 'music', actions: ['musicUrl'], qualitys: ['128k', '320k', 'flac'] },
+    tx: { name: 'QQ音乐', type: 'music', actions: ['musicUrl'], qualitys: ['128k', '320k', 'flac'] },
+    kg: { name: '酷狗', type: 'music', actions: ['musicUrl'], qualitys: ['128k', '320k', 'flac'] }
+  }
+});`;
+  });
+
+  $('#opt-sample-json').addEventListener('input', e => {
+    const guessed = guessPickFromSample(e.target.value);
+    if (guessed) $('#opt-pick').value = guessed;
+  });
+
+  $('#btn-analyze').addEventListener('click', async () => {
+    const code = $('#plugin-code').value.trim();
+    if (!code) return alert('请先上传或粘贴洛雪插件源码');
+    const st = $('#plugin-status');
+    st.hidden = false;
+    st.className = 'pill pill-warn';
+    st.textContent = '沙箱探针运行中…';
+
+    try {
+      const res = await runSandboxProbe(code);
+      const enPrefix = $('#opt-prefix-en').value;
+      const namePrefix = $('#opt-prefix-name').value;
+      const cross = $('#opt-cross').checked;
+      const solo = $('#opt-solo').checked;
+      const boards = $('#opt-boards').checked;
+      const pickExpr = $('#opt-pick').value.trim();
+
+      const online = [];
+      const listEl = $('#probe-list');
+      listEl.innerHTML = '';
+      let needBridge = false;
+
+      const escHtml = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+      for (const [rawKey, probe] of Object.entries(res.probes)) {
+        const srcKey = normalizeSrcKey(rawKey);
+        const skel = buildSkeleton(srcKey, enPrefix, namePrefix, boards);
+        if (!skel) continue;
+        const inf = inferUrlOp(srcKey, probe, pickExpr);
+
+        const item = document.createElement('div');
+        item.className = 'probe-item';
+        if (inf.ok) {
+          skel.ops.url = inf.op;
+          if (cross) skel.cross = true;
+          if (solo) skel.solo = true;
+          online.push(skel);
+          item.innerHTML = `<div class="probe-head"><span>${escHtml(skel.name)} (${escHtml(skel.en)})</span><span class="pill pill-ok">可转天书</span></div><div class="probe-meta">${escHtml(inf.urlPreview)}</div>`;
+        } else {
+          needBridge = true;
+          item.innerHTML = `<div class="probe-head"><span>${escHtml(probe.name)} (${escHtml(rawKey)})</span><span class="pill pill-err">需 B 模式桥接</span></div><div class="probe-meta">${escHtml(inf.reason)}</div>`;
+        }
+        listEl.appendChild(item);
+      }
+
+      $('#probe-summary').hidden = false;
+      $('#btn-dl-bridge').hidden = !needBridge;
+
+      if (online.length > 0) {
+        st.className = needBridge ? 'pill pill-warn' : 'pill pill-ok';
+        st.textContent = `${res.meta.name} · 成功转换 ${online.length} 个平台`;
+        await renderOutput({ online });
+      } else {
+        st.className = 'pill pill-err';
+        st.textContent = '无法纯静态化，请下载 lx-bridge.mjs 走 B 模式';
+      }
+    } catch (e) {
+      st.className = 'pill pill-err';
+      st.textContent = e.message;
+    }
+  });
+
+  $('#srv-preset').addEventListener('change', e => {
+    $('#srv-template-wrap').hidden = e.target.value !== 'custom';
+  });
+
+  $('#btn-gen-server').addEventListener('click', async () => {
+    const base = $('#srv-base').value.trim().replace(/\/+$/, '');
+    if (!base) return alert('请输入 LX 服务器地址');
+    const preset = $('#srv-preset').value;
+    const hdrName = $('#srv-header-name').value.trim();
+    const hdrVal = $('#srv-header-val').value.trim();
+    const pickExpr = $('#srv-pick').value.trim() || 'url || data.url || data';
+    const okRaw = $('#srv-ok').value.trim();
+    let okObj = null;
+    if (okRaw) {
+      try { okObj = JSON.parse(okRaw); } catch (_) { return alert('成功校验必须是合法 JSON 对象'); }
+    }
+
+    const enPrefix = $('#opt-prefix-en').value;
+    const namePrefix = $('#opt-prefix-name').value;
+    const cross = $('#opt-cross').checked;
+    const solo = $('#opt-solo').checked;
+    const boards = $('#opt-boards').checked;
+    const selected = $$('#srv-platforms input:checked').map(c => c.value);
+    if (!selected.length) return alert('请至少选择一个平台');
+
+    const headers = hdrName && hdrVal ? { [hdrName]: hdrVal } : null;
+    const online = [];
+
+    for (const srcKey of selected) {
+      const skel = buildSkeleton(srcKey, enPrefix, namePrefix, boards);
+      if (!skel) continue;
+      if (cross) skel.cross = true;
+      if (solo) skel.solo = true;
+
+      if (preset === 'remote') {
+        const remoteSrc = { en: skel.en, name: skel.name, remote: base };
+        if (cross) remoteSrc.cross = true;
+        if (solo) remoteSrc.solo = true;
+        if (headers) remoteSrc.headers = headers;
+        online.push(remoteSrc);
+        continue;
+      }
+
+      const ridToken = srcKey === 'kg' ? '{qhash}' : (srcKey === 'mg' ? '{crid}' : '{rid}');
+      let tpl = '';
+      if (preset === 'lx-bridge') {
+        tpl = `${base}/url?source=${srcKey}&rid=${ridToken}&quality={qval}`;
+      } else if (preset === 'rest-path') {
+        tpl = `${base}/url/${srcKey}/${ridToken}/{qval}`;
+      } else if (preset === 'rest-query') {
+        tpl = `${base}/url?source=${srcKey}&id=${ridToken}&quality={qval}`;
+      } else {
+        tpl = ($('#srv-template').value.trim() || `${base}/url/${srcKey}/${ridToken}/{qval}`)
+          .replaceAll('{base}', base)
+          .replaceAll('{source}', srcKey);
+      }
+
+      const urlOp = {
+        url: tpl,
+        pick: pickExpr,
+        qualities: srcKey === 'kg'
+          ? { lossless: ['flac:{sq}', '320k:{hq}', '128k:{rid}'], '320k': ['320k:{hq}', '128k:{rid}'], '': ['128k:{rid}'] }
+          : { lossless: ['flac', '320k', '128k'], '320k': ['320k', '128k'], '128k': ['128k'], '': ['320k', '128k'] }
+      };
+      if (headers) urlOp.headers = headers;
+      if (okObj) urlOp.ok = okObj;
+      skel.ops.url = urlOp;
+      online.push(skel);
+    }
+
+    await renderOutput({ online });
+  });
+
+  const copyBtn = async (btn, text) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (_) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    const orig = btn.textContent;
+    btn.textContent = '已复制 ✓';
+    setTimeout(() => btn.textContent = orig, 1500);
+  };
+  $('#btn-copy-tanshu').addEventListener('click', () => copyBtn($('#btn-copy-tanshu'), lastTanshu));
+  $('#btn-copy-json').addEventListener('click', () => copyBtn($('#btn-copy-json'), lastConfig ? JSON.stringify(lastConfig, null, 2) : ''));
+  $('#btn-dl-json').addEventListener('click', () => lastConfig && downloadFile('lx-sources.json', JSON.stringify(lastConfig, null, 2), 'application/json'));
+  $('#btn-dl-bridge').addEventListener('click', () => downloadFile('lx-bridge.mjs', BRIDGE_SCRIPT));
+  $('#btn-dl-bridge-2').addEventListener('click', () => downloadFile('lx-bridge.mjs', BRIDGE_SCRIPT));
+})();
+</script>
+</body>
+</html>
