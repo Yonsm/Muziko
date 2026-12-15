@@ -197,6 +197,10 @@
   .btn-proxy { color: var(--text-2); }
   .btn-proxy::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); opacity: 0.55; }
   .btn-proxy.active::before { background: var(--accent); opacity: 1; }
+  .btn.is-checking { position: relative; color: transparent; }
+  .btn.is-checking > * { opacity: 0; visibility: hidden; }
+  .btn.is-checking:disabled { opacity: 0.85; cursor: progress; }
+  .btn.is-checking::after { content: ''; position: absolute; inset: 0; margin: auto; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: dlSpin 0.75s linear infinite; }
 
   .chips-wrap {
     position: relative;

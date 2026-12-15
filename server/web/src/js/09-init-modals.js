@@ -493,15 +493,14 @@
     return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
   const UPDATE_COOLDOWN_MS = 864e5, updateState = { checking: false, info: null, autoScheduled: false };
-  const normVer = (v) => String(v || '').trim().replace(/^v/i, ''), sameVer = (a, b) => !!(normVer(a) && normVer(a) === normVer(b));
-  const fmtVer = (v) => { const s = String(v || '').trim(); return s ? (/^[0-9]/.test(s) ? 'v' + s : s) : ''; };
+  const normVer = (v) => String(v || '').trim().replace(/^v+/i, ''), sameVer = (a, b) => !!(normVer(a) && normVer(a) === normVer(b));
   const safeExtUrl = (s) => { try { const u = new URL(String(s || '').trim()); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch (_) { return ''; } };
   const fmtByteSize = (n) => { const v = Number(n); return !Number.isFinite(v) || v <= 0 ? '' : v >= 1073741824 ? (v / 1073741824).toFixed(2) + ' GB' : v >= 1048576 ? (v / 1048576).toFixed(1) + ' MB' : v >= 1024 ? Math.round(v / 1024) + ' KB' : v + ' B'; };
   const fmtPublishDate = (iso) => { const s = String(iso || '').trim(), d = new Date(s); return !s ? '' : Number.isNaN(d.getTime()) ? s.slice(0, 10) : [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => i ? String(n).padStart(2, '0') : n).join('-'); };
   function renderReleaseNotesHtml(raw) {
     const text = String(raw || '').replace(/\r\n/g, '\n').trim();
     if (!text) return `<p class="update-notes-empty">${htmlText(tr('暂无更新日志', 'No release notes provided.'))}</p>`;
-    const fmt = (s) => htmlText(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    const fmt = (s) => htmlText(s).replace(/`([^`]+)`|\*\*([^*\n]+)\*\*/g, (_, c, b) => c !== undefined ? `<code>${c}</code>` : `<strong>${b}</strong>`);
     let out = '', inList = false, m;
     const end = () => { if (inList) { out += '</ul>'; inList = false; } };
     for (const rawLine of text.split('\n')) {
@@ -521,9 +520,10 @@
     if ($('updateSwBar')) $('updateSwBar').style.display = pendingSwWorker ? '' : 'none';
     if (autoBtn) Object.assign(autoBtn, { textContent: tr('自动', 'Auto'), title: on ? tr('启动时自动检查更新已开启，点击关闭', 'Auto-check on launch enabled — click to disable') : tr('点击开启启动时自动检查更新', 'Click to enable auto-check on launch') }), autoBtn.classList.toggle('active', on), autoBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
     if (chkBtn) {
-      const badge = !updateState.checking && hasNew;
-      chkBtn.disabled = !!updateState.checking;
-      chkBtn.textContent = updateState.checking ? tr('检查中…', 'Checking…') : (badge ? fmtVer(updateState.info.latestVersion) : tr('检查', 'Check'));
+      const checking = !!updateState.checking, badge = !checking && hasNew, lbl = $('lblCheckUpdate') || chkBtn;
+      chkBtn.disabled = checking;
+      chkBtn.classList.toggle('is-checking', checking);
+      lbl.textContent = badge ? normVer(updateState.info.latestVersion) : tr('检查', 'Check');
       chkBtn.title = badge ? tr('发现新版本，点击查看更新', 'New version available — click to view') : tr('手动检查更新', 'Check for updates');
       chkBtn.classList.toggle('btn-primary', badge);
       chkBtn.classList.toggle('btn-secondary', !badge);
@@ -532,7 +532,7 @@
   function applyUpdatePrefs(patch, persist) {
     if (!patch || typeof patch !== 'object') return;
     if (typeof patch.autoCheckUpdate === 'boolean') { state.autoCheckUpdate = patch.autoCheckUpdate; try { saveLocalValue('autoCheckUpdate', state.autoCheckUpdate ? '1' : '0'); } catch (_) {} }
-    if (typeof patch.ignoredUpdateVersion === 'string') { state.ignoredUpdateVersion = patch.ignoredUpdateVersion.trim(); try { saveLocalValue('ignoredUpdateVersion', state.ignoredUpdateVersion || undefined); } catch (_) {} }
+    if (typeof patch.ignoredUpdateVersion === 'string') { state.ignoredUpdateVersion = normVer(patch.ignoredUpdateVersion); try { saveLocalValue('ignoredUpdateVersion', state.ignoredUpdateVersion || undefined); } catch (_) {} }
     syncUpdateIndicators();
     if (persist && !state.readOnly) rpc('store_set', patch, undefined, 5000).catch(() => {});
   }
@@ -543,7 +543,7 @@
     const set = (id, fn) => { const el = $(id); if (el) fn(el); };
     const pub = fmtPublishDate(info.publishedAt), meta = [pub && tr('发布于 ', 'Published ') + pub, info.assetName, fmtByteSize(info.assetSize)].filter(Boolean);
     const rel = safeExtUrl(info.releaseUrl), dl = safeExtUrl(info.downloadUrl) || rel;
-    [['updateCurVer', tr('当前 ', 'Current ') + (fmtVer(info.currentVersion || info.serverCurrentVersion) || '—')], ['updateNewVer', tr('最新 ', 'Latest ') + (fmtVer(info.latestVersion) || '—')]].forEach(([id, t]) => set(id, (e) => { e.textContent = t; }));
+    [['updateCurVer', tr('当前 ', 'Current ') + (normVer(info.currentVersion || info.serverCurrentVersion) || '—')], ['updateNewVer', tr('最新 ', 'Latest ') + (normVer(info.latestVersion) || '—')]].forEach(([id, t]) => set(id, (e) => { e.textContent = t; }));
     set('updateMeta', (e) => { e.textContent = meta.join(' · '); e.style.display = meta.length ? '' : 'none'; });
     set('updateSwBar', (e) => { e.style.display = pendingSwWorker ? '' : 'none'; });
     set('updateNotes', (e) => { e.innerHTML = renderReleaseNotesHtml(info.releaseNotes); });
@@ -574,7 +574,7 @@
   syncUpdateIndicators();
   if ($('btnAutoUpdateToggle')) $('btnAutoUpdateToggle').onclick = () => { applyUpdatePrefs({ autoCheckUpdate: !state.autoCheckUpdate }, true); showToast(state.autoCheckUpdate ? tr('已开启启动时自动检查更新', 'Auto-check updates on launch enabled') : tr('已关闭启动时自动检查更新', 'Auto-check updates on launch disabled')); };
   if ($('btnCheckUpdate')) $('btnCheckUpdate').onclick = () => { if (updateState.info?.hasUpdate && updateState.info.latestVersion) openUpdateModal(); else void checkForUpdates({ force: true }); };
-  if ($('btnUpdateIgnore')) $('btnUpdateIgnore').onclick = () => { const ver = updateState.info?.latestVersion; if (ver) { applyUpdatePrefs({ ignoredUpdateVersion: ver }, true); closeOverlay($('updateModal')); showToast(tr('已忽略版本 ', 'Ignored ') + fmtVer(ver)); } };
+  if ($('btnUpdateIgnore')) $('btnUpdateIgnore').onclick = () => { const ver = normVer(updateState.info?.latestVersion); if (ver) { applyUpdatePrefs({ ignoredUpdateVersion: ver }, true); closeOverlay($('updateModal')); showToast(tr('已忽略版本 ', 'Ignored ') + ver); } };
   if ($('btnUpdateSwReload')) $('btnUpdateSwReload').onclick = () => applyPendingSwUpdate(true);
   function renderCoreModal() {
     renderProxyToggle();
