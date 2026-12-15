@@ -57,7 +57,6 @@ func init() {
 			contentType:  "text/html; charset=utf-8",
 			cacheControl: "no-cache",
 		},
-		"/manifest.webmanifest": newStaticAsset(ManifestJSON, "application/manifest+json; charset=utf-8", "no-cache", true),
 		"/sw.js":                newStaticAsset(ServiceWorkerJS, "application/javascript; charset=utf-8", "no-cache", true),
 		"/icon.svg":             newStaticAsset(IconSVG, "image/svg+xml; charset=utf-8", "public, max-age=86400", true),
 		"/icon-180.png":         newStaticAsset(Icon180PNG, "image/png", "public, max-age=86400", false),

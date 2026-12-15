@@ -635,7 +635,7 @@
           mkBtn('↓', tr('下移', 'Move Down'), idx < 0 || idx >= g.length - 1, () => runSrcRpc({ raw: srcCache.json || '{}', move: r.id + ':down', preview: true })),
         );
       }
-      acts.append(mkBtn('✕', tr('删除', 'Delete'), false, () => runSrcRpc({ raw: srcCache.json || '{}', del: r.id, preview: true })));
+      acts.append(mkBtn('✕', tr('删除', 'Delete'), r.id === 'library', () => runSrcRpc({ raw: srcCache.json || '{}', del: r.id, preview: true })));
       div.append(lbl, acts); frag.appendChild(div);
     });
     box.replaceChildren(frag);
@@ -665,18 +665,21 @@
     void p.then((ok) => { if (!ok && seq === srcSeq && !srcCache && $('srcModal').classList.contains('open')) closeOverlay($('srcModal')); });
   };
   $('btnManageSources').onclick = () => openSrcModal(false);
-  $('btnSrcSwitch').onclick = () => {
+  const syncSrcDraft = (afterOk) => {
     if (srcBusy || !srcCache) return;
     if (srcEditMode) {
       const raw = $('srcText').value;
       if (raw !== (srcCache.json || '{}')) {
-        void runSrcRpc({ raw: raw.trim() ? raw : '{}', preview: true }).then((ok) => { if (ok) { srcEditMode = false; renderSrcModal(); } });
+        void runSrcRpc({ raw: raw.trim() ? raw : '{}', preview: true }).then((ok) => { if (ok && srcCache) afterOk(); });
         return;
       }
     }
-    srcEditMode = !srcEditMode; renderSrcModal();
+    afterOk();
   };
-  $('btnSrcCopy').onclick = () => srcCache && copyText(srcCache.tianshu || '{}');
+  $('btnSrcSwitch').onclick = () => syncSrcDraft(() => { srcEditMode = !srcEditMode; renderSrcModal(); });
+  $('btnSrcCopy').onclick = () => syncSrcDraft(() => {
+    if ($('srcModal').classList.contains('open')) copyText(srcCache.tianshu || '{}');
+  });
   if ($('btnSrcReset')) $('btnSrcReset').onclick = () => { if (!srcBusy && srcCache) void runSrcRpc({ default: true, preview: true }); };
   $('btnSrcSave').onclick = () => {
     if (srcBusy || srcSaving || !srcCache) return;

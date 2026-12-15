@@ -31,8 +31,9 @@
   var appleMeta = document.querySelector('meta[name="apple-mobile-web-app-title"]');
   if (appleMeta) appleMeta.setAttribute('content', brand);
   var seg = (location.pathname === '/index.htm' ? '' : location.pathname).replace(/^\/+|\/+$/g, '').split('/')[0] || '';
+  if (seg) { try { seg = encodeURIComponent(decodeURIComponent(seg)); } catch (e) { seg = encodeURIComponent(seg); } }
   var ml = document.getElementById('manifestLink');
-  if (ml) ml.href = (seg ? '/' + encodeURIComponent(seg) : '') + '/manifest.webmanifest?v=14' + (isZh ? '' : '&lang=en');
+  if (ml) ml.href = (seg ? '/' + seg : '') + '/manifest.webmanifest?v=14&lang=' + (isZh ? 'zh' : 'en');
   try {
     var tab = q.get('tab') || localStorage.getItem('tab') || 'online';
     if (/^(online|library|podcast|radio|mine)$/.test(tab)) d.setAttribute('data-boot-tab', tab);
@@ -493,6 +494,7 @@
     <div class="text-panel" id="tfTextPanel">
       <p id="tfTextHint"></p>
       <textarea class="modal-input" id="tfTextInput" rows="5" wrap="off" spellcheck="false" placeholder="粘贴天书或 JSON 导入" data-en-ph="Paste Tianshu or JSON to import"></textarea>
+      <p class="acc-manual-hint is-warn" id="tfTextErr" style="display:none"></p>
       <div class="modal-btns">
         <button type="button" class="btn btn-secondary modal-btn-lead" id="btnTfCopy" data-en="Copy Tianshu">复制天书</button>
         <button type="button" class="btn btn-primary" id="btnTfImport" data-en="Import">导入</button>

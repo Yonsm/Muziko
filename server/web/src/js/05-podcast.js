@@ -125,10 +125,18 @@
   function copyText(text) {
     if (!text) return;
     const done = () => showToast(tr('已复制', 'Copied'));
-    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done).catch(() => {}); return; }
-    const ta = Object.assign(document.createElement('textarea'), { value: text });
-    ta.style.cssText = 'position:fixed;opacity:0';
-    document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (_) {} ta.remove();
+    const fail = () => showToast(tr('复制失败，请手动复制', 'Copy failed, please copy manually'), true);
+    const fallback = () => {
+      const ta = Object.assign(document.createElement('textarea'), { value: text });
+      ta.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(ta); ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (_) {}
+      ta.remove();
+      if (ok) done(); else fail();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done).catch(fallback); return; }
+    fallback();
   }
   let trackInfoSeq = 0;
   function openTrackInfo(item) {

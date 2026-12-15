@@ -460,9 +460,17 @@
     return root;
   }
 
-  let tfKind = 'user', tfTab = 'text', tfSessionId = '', tfPollTimer = null, tfPolling = false, tfGen = 0, tfNeedReload = false;
+  let tfKind = 'user', tfTab = 'text', tfSessionId = '', tfPollTimer = null, tfPolling = false, tfGen = 0, tfSeq = 0, tfNeedReload = false, tfImporting = false, tfCopying = false;
+  const setTfTextErr = (msg) => { const e = $('tfTextErr'); if (e) { e.textContent = msg || ''; e.style.display = msg ? '' : 'none'; } };
+  const syncTfCopyBtn = () => { if ($('btnTfCopy')) $('btnTfCopy').disabled = tfCopying; };
+  const syncTfImportBtn = () => { if ($('btnTfImport')) $('btnTfImport').disabled = tfImporting || !($('tfTextInput')?.value || '').trim(); };
   function stopTransferSession() {
     tfGen++;
+    tfSeq++;
+    tfImporting = false;
+    tfCopying = false;
+    syncTfCopyBtn();
+    syncTfImportBtn();
     if (tfPollTimer) { clearInterval(tfPollTimer); tfPollTimer = null; }
     tfPolling = false;
     tfSessionId = '';
@@ -564,7 +572,9 @@
   }
   function openTransferModal(kind, defaultTab = 'qr') {
     tfKind = kind;
+    tfSeq++; tfImporting = false; tfCopying = false;
     $('tfTextInput').value = '';
+    setTfTextErr(''); syncTfCopyBtn(); syncTfImportBtn();
     if ($('tfQrImg')) { $('tfQrImg').style.opacity = '0'; $('tfQrImg').removeAttribute('src'); }
     $('tfModalTitle').textContent = tfKindLabel(kind);
     const isUser = kind === 'user';
@@ -575,27 +585,38 @@
     openOverlay($('transferModal'));
     setTransferTab(defaultTab);
   }
+  $('tfTextInput').oninput = () => { setTfTextErr(''); syncTfImportBtn(); };
   $('btnTfTabText').onclick = () => { if (tfTab !== 'text') setTransferTab('text'); };
   $('btnTfTabQr').onclick = () => { if (tfTab !== 'qr') setTransferTab('qr'); };
   if ($('tfQrBox')) $('tfQrBox').onclick = () => { if (tfTab === 'qr') void startTransferQR(true); };
   $('btnTfCopy').onclick = async () => {
+    if (tfCopying) return;
+    const seq = tfSeq;
+    tfCopying = true; syncTfCopyBtn();
     try {
       const args = { kind: tfKind };
       if (tfKind === 'user') args.raw = JSON.stringify(buildUserFile());
       const d = await rpc('transfer_export', args);
+      if (seq !== tfSeq || !$('transferModal')?.classList.contains('open')) return;
       if (d.empty || !d.tianshu) { showToast(tr('当前暂无可导出内容', 'Nothing to export'), true); return; }
       copyText(d.tianshu);
-    } catch (err) { showToast(formatApiError(err, tr('导出', 'Export')), true); }
+    } catch (err) { if (seq === tfSeq) showToast(formatApiError(err, tr('导出', 'Export')), true); }
+    finally { if (seq === tfSeq) { tfCopying = false; syncTfCopyBtn(); } }
   };
   $('btnTfImport').onclick = async () => {
     const text = ($('tfTextInput').value || '').trim();
-    if (!text) { showToast(tr('请先粘贴天书或 JSON', 'Please paste Tianshu or JSON first'), true); return; }
+    if (!text || tfImporting) return;
+    const seq = tfSeq;
+    tfImporting = true; setTfTextErr(''); syncTfImportBtn();
     try {
       const d = await rpc('transfer_import', { kind: tfKind, text, parseOnly: true });
+      if (seq !== tfSeq || !$('transferModal')?.classList.contains('open')) return;
       const rk = d.kind || tfKind;
-      if (rk !== 'user') closeOverlay($('transferModal'));
       await finishTransferImport(rk, d);
-    } catch (err) { showToast(formatApiError(err, tr('导入', 'Import')), true); }
+      if (seq !== tfSeq) return;
+      if (rk !== 'user') closeOverlay($('transferModal'));
+    } catch (err) { if (seq === tfSeq) setTfTextErr(formatApiError(err, tr('导入', 'Import'))); }
+    finally { if (seq === tfSeq) { tfImporting = false; syncTfImportBtn(); } }
   };
 
   async function uploadUserDataToServer() {
