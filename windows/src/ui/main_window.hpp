@@ -345,8 +345,17 @@ class MainWindow {
   MainTab tab_loading_tab_ = MainTab::Mine;
   uint64_t tab_loading_since_ms_ = 0;
   D2D1_RECT_F slow_cancel_rc_{};
-  Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> sweep_brush_, chip_fade_l_, chip_fade_r_, lrc_fade_top_, lrc_fade_bot_;
-  void reset_gradient_brushes() { sweep_brush_.Reset(); chip_fade_l_.Reset(); chip_fade_r_.Reset(); lrc_fade_top_.Reset(); lrc_fade_bot_.Reset(); }
+  struct GradientBrushCache {
+    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> brush;
+    D2D1_COLOR_F c0{}, c1{};
+    bool valid = false;
+    void reset() { brush.Reset(); valid = false; }
+  };
+  GradientBrushCache sweep_brush_, chip_fade_l_, chip_fade_r_, lrc_fade_top_, lrc_fade_bot_;
+  void reset_gradient_brushes() { sweep_brush_.reset(); chip_fade_l_.reset(); chip_fade_r_.reset(); lrc_fade_top_.reset(); lrc_fade_bot_.reset(); }
+  std::string cached_tag_key_;
+  float cached_tag_dpi_ = 0.0f;
+  std::vector<std::pair<std::wstring, float>> cached_tags_;
   bool tab_bar_active(uint64_t now) const { return (active_tab_ == MainTab::Library && local_scanning_) || (tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_) || now < scan_bar_hide_ms_; }
   void set_tab_loading(MainTab tab, bool on) {
     if (on) { tab_loading_tab_ = tab; tab_loading_since_ms_ = GetTickCount64(); sync_scan_bar(true); }

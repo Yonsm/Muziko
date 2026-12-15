@@ -46,15 +46,22 @@ float measure_text_w(IDWriteFactory1* dw, IDWriteTextFormat* fmt, const std::wst
       lay && SUCCEEDED(lay->GetMetrics(&tm))) return std::ceil(tm.widthIncludingTrailingWhitespace);
   return fallback;
 }
-void draw_linear_fade(ID2D1DeviceContext* dc, Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush>& gb,
+inline bool color_eq(const D2D1_COLOR_F& a, const D2D1_COLOR_F& b) {
+  return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+template <typename CacheT>
+void draw_linear_fade(ID2D1DeviceContext* dc, CacheT& gb,
                       D2D1_RECT_F rc, D2D1_POINT_2F p0, D2D1_POINT_2F p1, D2D1_COLOR_F c0, D2D1_COLOR_F c1) {
-  if (!gb) {
+  if (!gb.brush || !gb.valid || !color_eq(gb.c0, c0) || !color_eq(gb.c1, c1)) {
+    gb.reset();
     D2D1_GRADIENT_STOP stops[2] = {{0.0f, c0}, {1.0f, c1}};
     Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> col;
-    if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 2, col.GetAddressOf())) && col)
-      dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(p0, p1), col.Get(), gb.GetAddressOf());
+    if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 2, col.GetAddressOf())) && col &&
+        SUCCEEDED(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(p0, p1), col.Get(), gb.brush.GetAddressOf()))) {
+      gb.c0 = c0; gb.c1 = c1; gb.valid = true;
+    }
   }
-  if (gb) { gb->SetStartPoint(p0); gb->SetEndPoint(p1); dc->FillRectangle(rc, gb.Get()); }
+  if (gb.brush) { gb.brush->SetStartPoint(p0); gb.brush->SetEndPoint(p1); dc->FillRectangle(rc, gb.brush.Get()); }
 }
 struct SearchHistHit { bool over = false; int row = -1; bool del = false; bool clear = false; };
 SearchHistHit hit_search_history(const D2D1_RECT_F& pr, size_t count, float x, float y) {
@@ -93,6 +100,7 @@ bool MainWindow::ensure_paint_resources() {
   uint32_t gen = d2d_.device_generation();
   if (!brush_ || paint_res_gen_ != gen) {
     brush_.Reset();
+    reset_gradient_brushes();
     if (FAILED(dc->CreateSolidColorBrush(theme_.text_primary, brush_.GetAddressOf())) || !brush_) return false;
     paint_res_gen_ = gen;
   }
@@ -490,35 +498,45 @@ void MainWindow::on_paint() {
                cur_tr ? (utf8_to_wide(cur_tr->artist) + (player_.is_proxied() ? tr(L" · 代理", L" · Proxy") : L""))
                       : tr(L"选择曲目、播客或电台开始聆听", L"Select a track, podcast, or radio station"), theme_.text_secondary);
 
-      std::vector<std::wstring> tags;
-      if (cur_tr) {
-        if (cur_tr->kind == "radio") {
-          tags.push_back(tr(L"网络电台", L"Radio"));
-          if (!cur_tr->category.empty()) tags.push_back(utf8_to_wide(cur_tr->category));
-          tags.push_back(tr(L"实时直播", L"Live"));
-        } else if (cur_tr->kind == "podcast") {
-          tags.push_back(tr(L"播客节目", L"Podcast"));
-          if (!cur_tr->duration.empty()) tags.push_back(utf8_to_wide(cur_tr->duration));
-          if (!cur_tr->feed_name.empty()) tags.push_back(utf8_to_wide(cur_tr->feed_name));
-        } else if (cur_tr->kind == "library") {
-          tags.push_back(tr(L"本地曲库", L"Local"));
-          if (!cur_tr->dir.empty() && cur_tr->dir != ".") tags.push_back(utf8_to_wide(cur_tr->dir));
-          if (!cur_tr->codec.empty()) {
-            std::string up = cur_tr->codec;
-            for (char& ch : up) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-            tags.push_back(utf8_to_wide(up));
+      std::string tag_key = cur_tr ? (cur_tr->canonical_key() + "|" + std::to_string(static_cast<int>(user_store_.quality)) + "|" + (is_zh() ? "zh" : "en")) : "";
+      if (tag_key != cached_tag_key_ || cached_tag_dpi_ != d2d_.dpi()) {
+        cached_tag_key_ = tag_key;
+        cached_tag_dpi_ = d2d_.dpi();
+        cached_tags_.clear();
+        if (cur_tr) {
+          std::vector<std::wstring> tags;
+          if (cur_tr->kind == "radio") {
+            tags.push_back(tr(L"网络电台", L"Radio"));
+            if (!cur_tr->category.empty()) tags.push_back(utf8_to_wide(cur_tr->category));
+            tags.push_back(tr(L"实时直播", L"Live"));
+          } else if (cur_tr->kind == "podcast") {
+            tags.push_back(tr(L"播客节目", L"Podcast"));
+            if (!cur_tr->duration.empty()) tags.push_back(utf8_to_wide(cur_tr->duration));
+            if (!cur_tr->feed_name.empty()) tags.push_back(utf8_to_wide(cur_tr->feed_name));
+          } else if (cur_tr->kind == "library") {
+            tags.push_back(tr(L"本地曲库", L"Local"));
+            if (!cur_tr->dir.empty() && cur_tr->dir != ".") tags.push_back(utf8_to_wide(cur_tr->dir));
+            if (!cur_tr->codec.empty()) {
+              std::string up = cur_tr->codec;
+              for (char& ch : up) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+              tags.push_back(utf8_to_wide(up));
+            }
+          } else {
+            tags.push_back(utf8_to_wide(cur_tr->source.empty() ? std::string(tr_u8("音乐", "Music")) : summary_.source_short_name(cur_tr->source)));
+            tags.push_back(utf8_to_wide(quality_label(user_store_.quality)));
+            if (!cur_tr->vip_tag.empty()) tags.push_back(utf8_to_wide(cur_tr->vip_tag));
           }
-        } else {
-          tags.push_back(utf8_to_wide(cur_tr->source.empty() ? std::string(tr_u8("音乐", "Music")) : summary_.source_short_name(cur_tr->source)));
-          tags.push_back(utf8_to_wide(quality_label(user_store_.quality)));
-          if (!cur_tr->vip_tag.empty()) tags.push_back(utf8_to_wide(cur_tr->vip_tag));
+          if (tags.size() > 3) tags.resize(3);
+          for (const auto& tag : tags) {
+            if (tag.empty()) continue;
+            float tw = std::clamp(measure_text_w(dw, np_tag_fmt_.Get(), tag, 130.0f, 20.0f, 28.0f) + 16.0f, 34.0f, 128.0f);
+            cached_tags_.push_back({tag, tw});
+          }
         }
-        if (tags.size() > 3) tags.resize(3);
       }
       float tx = col_l, ty = top_y + 48.0f;
-      for (const auto& tag : tags) {
-        if (tag.empty()) continue;
-        float tw = std::clamp(measure_text_w(dw, np_tag_fmt_.Get(), tag, 130.0f, 20.0f, 28.0f) + 16.0f, 34.0f, 128.0f);
+      for (const auto& [tag, cached_tw] : cached_tags_) {
+        float tw = cached_tw;
         if (tx + tw > col_r) { tw = col_r - tx; if (tw < 28.0f) break; }
         draw_pill(dc, brush, np_tag_fmt_.Get(), {tx, ty, tx + tw, ty + 20.0f}, 6.0f, tag, theme_.surface, theme_.text_secondary, &theme_.border, 0.75f);
         tx += tw + 6.0f;
@@ -652,16 +670,19 @@ void MainWindow::on_paint() {
     if (show_boot_bar || (show_sweep && tab_bar_active(now_ms))) {
       float bar_w = (std::max)(80.0f, w * 0.38f), eased = 0.5f - 0.5f * std::cos((static_cast<float>(now_ms % 1150) / 1150.0f) * 3.14159265f);
       float x0 = -bar_w + (w + bar_w) * eased;
-      if (!sweep_brush_) {
+      if (!sweep_brush_.brush || !sweep_brush_.valid || !color_eq(sweep_brush_.c0, theme_.accent)) {
+        sweep_brush_.reset();
         D2D1_COLOR_F acc0 = D2D1::ColorF(theme_.accent.r, theme_.accent.g, theme_.accent.b, 0.0f);
         D2D1_GRADIENT_STOP stops[3] = {{0.0f, acc0}, {0.5f, theme_.accent}, {1.0f, acc0}};
         Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> sc;
-        if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 3, sc.GetAddressOf())))
-          dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0.0f, 52.0f}, {1.0f, 52.0f}), sc.Get(), sweep_brush_.GetAddressOf());
+        if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 3, sc.GetAddressOf())) && sc &&
+            SUCCEEDED(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0.0f, 52.0f}, {1.0f, 52.0f}), sc.Get(), sweep_brush_.brush.GetAddressOf()))) {
+          sweep_brush_.c0 = theme_.accent; sweep_brush_.valid = true;
+        }
       }
-      if (sweep_brush_) {
-        sweep_brush_->SetStartPoint({x0, 52.0f}); sweep_brush_->SetEndPoint({x0 + bar_w, 52.0f});
-        dc->FillRectangle({x0, 52.0f, x0 + bar_w, 54.0f}, sweep_brush_.Get());
+      if (sweep_brush_.brush) {
+        sweep_brush_.brush->SetStartPoint({x0, 52.0f}); sweep_brush_.brush->SetEndPoint({x0 + bar_w, 52.0f});
+        dc->FillRectangle({x0, 52.0f, x0 + bar_w, 54.0f}, sweep_brush_.brush.Get());
       }
     }
     bool show_dl = toast_msg_.empty() && batch_dl_running_;
