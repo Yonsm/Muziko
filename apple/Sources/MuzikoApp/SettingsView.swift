@@ -261,7 +261,7 @@ public struct SettingsView: View {
                 if state.features.isRemote {
                     kvRow(tr("服务代理", "Server Proxy")) {
                         let on = player.forceProxy
-                        MuzikoBtn(on ? tr("开启", "On") : tr("关闭", "Off"), pal: pal, variant: .proxy, size: .sm, active: on) {
+                        MuzikoBtn(on ? tr("开启", "On") : tr("关闭", "Off"), pal: pal, variant: .proxy, size: .sm, active: on, minWidth: Self.settingBtnMinWidth) {
                             state.setForceProxy(!on)
                         }
                     }
@@ -290,15 +290,15 @@ public struct SettingsView: View {
                 }
                 kvRow(tr("检查更新", "Check Updates")) {
                     HStack(spacing: 6) {
-                        MuzikoBtn(tr("自动", "Auto"), pal: pal, variant: .proxy, size: .sm, active: state.autoCheckUpdate) {
+                        MuzikoBtn(tr("自动", "Auto"), pal: pal, variant: .proxy, size: .sm, active: state.autoCheckUpdate, minWidth: Self.settingBtnMinWidth) {
                             state.setAutoCheckUpdate(!state.autoCheckUpdate)
                         }
                         if !state.isCheckingUpdate, state.hasAvailableUpdate, let res = state.updateResult {
-                            MuzikoBtn(AppState.formattedVersion(res.latestVersion), pal: pal, variant: .primary, size: .sm) {
+                            MuzikoBtn(AppState.formattedVersion(res.latestVersion), pal: pal, variant: .primary, size: .sm, minWidth: Self.settingBtnMinWidth) {
                                 updateSheetResult = res
                             }
                         } else {
-                            MuzikoBtn(tr("检查", "Check"), pal: pal, variant: .secondary, size: .sm, icon: "arrow.clockwise", loading: state.isCheckingUpdate) {
+                            MuzikoBtn(tr("检查", "Check"), pal: pal, variant: .secondary, size: .sm, icon: "arrow.clockwise", loading: state.isCheckingUpdate, minWidth: Self.settingBtnMinWidth) {
                                 guard !state.isCheckingUpdate else { return }
                                 Task { if let res = await state.checkForUpdatesManually(), res.hasUpdate { updateSheetResult = res } }
                             }
@@ -363,8 +363,14 @@ public struct SettingsView: View {
         init(kind: String) { self.id = kind }
     }
 
+    #if os(iOS)
+    private static let settingBtnMinWidth: CGFloat = 76
+    #else
+    private static let settingBtnMinWidth: CGFloat = 74
+    #endif
+
     private func settingActionPill(_ title: String, icon: String? = nil, destructive: Bool = false, action: @escaping () -> Void) -> some View {
-        MuzikoBtn(title, pal: pal, variant: destructive ? .danger : .secondary, size: .sm, icon: icon, action: action)
+        MuzikoBtn(title, pal: pal, variant: destructive ? .danger : .secondary, size: .sm, icon: icon, minWidth: Self.settingBtnMinWidth, action: action)
     }
 
 
@@ -498,33 +504,80 @@ struct UpdateSheet: View {
         .preferredColorScheme(state.resolvedPreferredColorScheme).tint(pal.accent)
     }
 
+    private static func normalizeReleaseLine(_ line: String) -> String {
+        var s = line.replacingOccurrences(of: "Full Changelog", with: tr("完整变更记录", "Full Changelog"), options: .caseInsensitive)
+        if let regex = try? NSRegularExpression(pattern: #"(?<![(\[<])https?://[^\s)>\]"'`]+"#) {
+            let ns = s as NSString
+            let matches = regex.matches(in: s, range: NSRange(location: 0, length: ns.length))
+            for m in matches.reversed() {
+                let url = ns.substring(with: m.range)
+                let label: String
+                if let range = url.range(of: "/compare/") {
+                    label = String(url[range.upperBound...])
+                } else {
+                    label = url
+                }
+                s = (s as NSString).replacingCharacters(in: m.range, with: "[\(label)](\(url))")
+            }
+        }
+        return s
+    }
+
     private static func inlineMarkdown(_ text: String) -> AttributedString {
         (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    }
+
+    private static func orderedListParts(_ trimmed: String) -> (marker: String, content: String)? {
+        let digits = trimmed.prefix(while: { $0.isNumber })
+        guard !digits.isEmpty else { return nil }
+        let rest = trimmed.dropFirst(digits.count)
+        guard rest.hasPrefix(". ") else { return nil }
+        return ("\(digits).", String(rest.dropFirst(2)))
     }
 
     @ViewBuilder
     private func releaseNotesView(_ notes: String) -> some View {
         let lines = notes.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(lines.enumerated()), id: \.offset) { idx, raw in
+                let leadingSpaces = raw.prefix(while: { $0 == " " || $0 == "\t" }).reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
                 let trimmed = raw.trimmingCharacters(in: .whitespaces)
-                let hashes = trimmed.prefix(while: { $0 == "#" })
-                if !hashes.isEmpty, hashes.count <= 6, trimmed.dropFirst(hashes.count).first == " " {
-                    let heading = String(trimmed.dropFirst(hashes.count + 1)).trimmingCharacters(in: .whitespaces)
+                let normalized = Self.normalizeReleaseLine(trimmed)
+                let hashes = normalized.prefix(while: { $0 == "#" })
+                if !hashes.isEmpty, hashes.count <= 6, normalized.dropFirst(hashes.count).first == " " {
+                    let heading = String(normalized.dropFirst(hashes.count + 1)).trimmingCharacters(in: .whitespaces)
                     Text(Self.inlineMarkdown(heading))
-                        .font(.system(size: hashes.count <= 2 ? 14 : 13.5, weight: .semibold))
+                        .font(.system(size: hashes.count <= 2 ? 14.5 : 13.5, weight: .semibold))
                         .foregroundStyle(pal.text)
-                        .padding(.top, idx == 0 ? 0 : 6)
-                } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
+                        .padding(.top, idx == 0 ? 0 : 8)
+                } else if normalized == "---" || normalized == "***" || normalized == "___" {
+                    Rectangle().fill(pal.line).frame(height: 1).padding(.vertical, 4)
+                } else if normalized.hasPrefix("> ") {
+                    HStack(alignment: .top, spacing: 8) {
+                        RoundedRectangle(cornerRadius: 1).fill(pal.lineStrong).frame(width: 2.5)
+                        Text(Self.inlineMarkdown(String(normalized.dropFirst(2))))
+                            .font(.system(size: 13)).foregroundStyle(pal.text2).lineSpacing(3)
+                    }
+                    .padding(.vertical, 2)
+                } else if normalized.hasPrefix("- ") || normalized.hasPrefix("* ") {
+                    let indent = min(leadingSpaces / 2, 3)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("•").foregroundStyle(pal.text3)
-                        Text(Self.inlineMarkdown(String(trimmed.dropFirst(2))))
+                        Text(indent == 0 ? "•" : "◦").foregroundStyle(pal.text3)
+                        Text(Self.inlineMarkdown(String(normalized.dropFirst(2)))).lineSpacing(3)
                     }
                     .font(.system(size: 13)).foregroundStyle(pal.text)
-                    .padding(.leading, 4)
+                    .padding(.leading, CGFloat(4 + indent * 14))
+                } else if let ordered = Self.orderedListParts(normalized) {
+                    let indent = min(leadingSpaces / 2, 3)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(ordered.marker).foregroundStyle(pal.text3).monospacedDigit()
+                        Text(Self.inlineMarkdown(ordered.content)).lineSpacing(3)
+                    }
+                    .font(.system(size: 13)).foregroundStyle(pal.text)
+                    .padding(.leading, CGFloat(4 + indent * 14))
                 } else {
-                    Text(Self.inlineMarkdown(trimmed))
-                        .font(.system(size: 13)).foregroundStyle(pal.text)
+                    Text(Self.inlineMarkdown(normalized))
+                        .font(.system(size: 13)).foregroundStyle(pal.text).lineSpacing(3)
                 }
             }
         }
