@@ -824,32 +824,14 @@ bool MuzikoClient::check_update(bool force, UpdateInfo& out, std::string& err) {
 #ifndef APP_VERSION
 #define APP_VERSION "dev"
 #endif
-  json::Object args;
-  args["platform"] = "windows";
-  args["arch"] = "amd64";
-  args["packageType"] = "exe";
-  args["clientVersion"] = APP_VERSION;
-  args["force"] = force;
+  json::Object args{{"platform", "windows"}, {"arch", "amd64"}, {"packageType", "exe"},
+                    {"clientVersion", APP_VERSION}, {"force", force}};
   json::Value res;
   if (!invoke("check_update", std::move(args), res, err)) return false;
-
-  out = UpdateInfo{};
-  out.current_version = res.str("currentVersion", APP_VERSION);
-  out.has_update = res.boolean("hasUpdate", false);
-  out.server_current_version = res.str("serverCurrentVersion");
-  out.server_has_update = res.boolean("serverHasUpdate", false);
-  out.latest_version = res.str("latestVersion");
-  out.published_at = res.str("publishedAt");
-  out.release_notes = res.str("releaseNotes");
-  out.release_url = res.str("releaseUrl");
-  out.download_url = res.str("downloadUrl");
-  out.asset_name = res.str("assetName");
-  out.asset_size = res.int64("assetSize", 0);
-  out.sha256 = res.str("sha256");
-  if (auto* ca = res.get("checkedAt")) {
-    if (ca->is_string()) out.checked_at = ca->as_string();
-    else if (ca->is_number()) out.checked_at = std::to_string(ca->as_int64());
-  }
+  out = {res.boolean("hasUpdate", false), res.int64("assetSize", 0),
+         res.str("currentVersion", APP_VERSION), res.str("latestVersion"),
+         res.str("publishedAt"), res.str("releaseNotes"),
+         res.str("releaseUrl"), res.str("downloadUrl"), res.str("sha256")};
   return true;
 }
 

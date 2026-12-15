@@ -415,14 +415,8 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         }
       } else if (wp == kTimerUpdateCheck) {
         KillTimer(hwnd_, kTimerUpdateCheck);
-        if (user_store_.auto_check_update) {
-          int64_t now_sec = static_cast<int64_t>(std::chrono::duration_cast<std::chrono::seconds>(
-              std::chrono::system_clock::now().time_since_epoch()).count());
-          constexpr int64_t kUpdateCooldownSec = 24LL * 60 * 60;
-          if (config_.last_update_check_at <= 0 || now_sec - config_.last_update_check_at >= kUpdateCooldownSec) {
-            check_for_updates(false, false);
-          }
-        }
+        int64_t now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        if (user_store_.auto_check_update && (config_.last_update_check_at <= 0 || now - config_.last_update_check_at >= 86400)) check_for_updates(false, false);
       }
       return 0;
     case WM_COMMAND:
@@ -1075,50 +1069,26 @@ void MainWindow::handle_scheme_url(const std::wstring& uri, bool probe) {
 }
 
 bool MainWindow::has_visible_update() const {
-  return available_update_.has_value() && available_update_->has_update &&
-         !available_update_->latest_version.empty() &&
+  return available_update_ && available_update_->has_update && !available_update_->latest_version.empty() &&
          available_update_->latest_version != user_store_.ignored_update_version;
 }
 
 void MainWindow::check_for_updates(bool manual, bool force) {
-  if (update_checking_) {
-    if (manual) show_toast(tr_u8("正在检查更新…", "Checking for updates…"), false);
-    return;
-  }
-  update_checking_ = true;
   if (manual) show_toast(tr_u8("正在检查更新…", "Checking for updates…"), false);
+  if (update_checking_) return;
+  update_checking_ = true;
   run_bg_task([this, manual, force]() -> std::function<void()> {
-    MuzikoClient cli;
-    UpdateInfo info;
-    std::string err;
+    MuzikoClient cli; UpdateInfo info; std::string err;
     bool ok = cli.check_update(force, info, err);
     return [this, manual, ok, info = std::move(info), err = std::move(err)]() mutable {
       update_checking_ = false;
-      if (!ok) {
-        if (manual) {
-          show_toast(err.empty() ? tr_u8("检查更新失败", "Failed to check for updates") : err, true);
-        }
-        return;
-      }
-      int64_t now_sec = static_cast<int64_t>(std::chrono::duration_cast<std::chrono::seconds>(
-          std::chrono::system_clock::now().time_since_epoch()).count());
-      config_.last_update_check_at = now_sec;
+      if (!ok) { if (manual) show_toast(err.empty() ? tr_u8("检查更新失败", "Failed to check for updates") : err, true); return; }
+      config_.last_update_check_at = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
       ConfigStore::save(config_);
-
-      if (info.has_update && !info.latest_version.empty()) {
-        if (!manual && info.latest_version == user_store_.ignored_update_version) {
-          available_update_.reset();
-          invalidate(false);
-          return;
-        }
-        available_update_ = info;
-        invalidate(false);
-        if (manual) open_update_dialog(info);
-      } else {
-        available_update_.reset();
-        invalidate(false);
-        if (manual) show_toast(tr_u8("当前已是最新版本", "You're up to date"), false);
-      }
+      bool show = info.has_update && !info.latest_version.empty() && (manual || info.latest_version != user_store_.ignored_update_version);
+      if (show) available_update_ = info; else available_update_.reset();
+      invalidate(false);
+      if (manual) { if (show) open_update_dialog(info); else show_toast(tr_u8("当前已是最新版本", "You're up to date"), false); }
     };
   });
 }
@@ -1126,14 +1096,11 @@ void MainWindow::check_for_updates(bool manual, bool force) {
 void MainWindow::open_update_dialog(const UpdateInfo& info) {
   auto act = dialogs::show_update_dialog(hwnd_, info);
   if (act == dialogs::UpdateDialogAction::IgnoreVersion) {
-    user_store_.ignored_update_version = info.latest_version;
-    user_store_.save();
-    available_update_.reset();
-    invalidate(false);
+    user_store_.ignored_update_version = info.latest_version; user_store_.save();
+    available_update_.reset(); invalidate(false);
     show_toast(tr_u8("已忽略该版本更新提示", "Ignored this version"), false);
   } else if (act == dialogs::UpdateDialogAction::AppliedAndRestart) {
-    really_quit_ = true;
-    DestroyWindow(hwnd_);
+    really_quit_ = true; DestroyWindow(hwnd_);
   }
 }
 

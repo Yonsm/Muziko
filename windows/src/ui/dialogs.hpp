@@ -60,15 +60,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
                        AboutLiveCallback on_live_cmd = nullptr,
                        const UpdateInfo* available_update = nullptr);
 
-enum class UpdateDialogAction {
-  Close = 0,
-  IgnoreVersion,
-  OpenReleasePage,
-  DownloadInBrowser,
-  AppliedAndRestart,
-};
-
-/// 主题化版本更新对话框（展示版本对比、可滚动更新日志，支持 WinHTTP 下载、CNG SHA-256 校验与原地替换重启）。
+enum class UpdateDialogAction { Close = 0, IgnoreVersion, AppliedAndRestart };
 UpdateDialogAction show_update_dialog(HWND owner, const UpdateInfo& info);
 
 /// 平台账号弹窗实时回调：传入动作（如 "qr:0" / "manual:0" / "logout:0"）并刷新 vip_list，

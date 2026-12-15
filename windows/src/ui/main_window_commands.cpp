@@ -1175,21 +1175,15 @@ void MainWindow::on_command(WORD id) {
         if (lcmd == L"close:tray") { config_.set_close_behavior(CloseBehavior::MinimizeToTray); ConfigStore::save(config_); return true; }
         if (lcmd == L"close:exit") { config_.set_close_behavior(CloseBehavior::Exit); ConfigStore::save(config_); return true; }
         if (lcmd == L"auto_update:on" || lcmd == L"auto_update:off") {
-          user_store_.auto_check_update = (lcmd == L"auto_update:on");
-          user_store_.save();
-          return true;
+          user_store_.auto_check_update = (lcmd == L"auto_update:on"); user_store_.save(); return true;
         }
         return false;
       };
       std::wstring cmd;
-      const UpdateInfo* upd_ptr = has_visible_update() ? &(*available_update_) : nullptr;
-      auto act = dialogs::show_about(hwnd_, summary_, user_store_, &cmd, live_cb, upd_ptr);
+      auto act = dialogs::show_about(hwnd_, summary_, user_store_, &cmd, live_cb, has_visible_update() ? &*available_update_ : nullptr);
       if (act == dialogs::AboutAction::Command) {
         if (live_cb(cmd)) break;
-        if (cmd == L"check_update") {
-          if (has_visible_update()) open_update_dialog(*available_update_);
-          else check_for_updates(true, true);
-        }
+        if (cmd == L"check_update") { if (has_visible_update()) open_update_dialog(*available_update_); else check_for_updates(true, true); }
         else if (cmd == L"pick_dir") on_command(kCmdPickMusicDir);
         else if (cmd == L"clear") on_command(kCmdClearPersonal);
         else if (cmd == L"copy_core") copy_to_clipboard(summary_.remote_url);

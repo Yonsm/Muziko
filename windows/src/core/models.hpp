@@ -640,27 +640,15 @@ struct ProgressEntry {
 };
 
 struct UpdateInfo {
-  std::string current_version;
   bool has_update = false;
-  std::string server_current_version;
-  bool server_has_update = false;
-  std::string latest_version;
-  std::string published_at;
-  std::string release_notes;
-  std::string release_url;
-  std::string download_url;
-  std::string asset_name;
   int64_t asset_size = 0;
-  std::string sha256;
-  std::string checked_at;
+  std::string current_version, latest_version, published_at, release_notes, release_url, download_url, sha256;
 
   bool can_in_place_exe_update() const {
-    if (download_url.empty()) return false;
-    auto q = download_url.find_first_of("?#");
-    std::string path = (q == std::string::npos) ? download_url : download_url.substr(0, q);
+    auto path = download_url.substr(0, download_url.find_first_of("?#"));
     if (path.size() < 4) return false;
-    std::string tail = path.substr(path.size() - 4);
-    for (char& ch : tail) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    auto tail = path.substr(path.size() - 4);
+    for (char& c : tail) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return tail == ".exe";
   }
 };
