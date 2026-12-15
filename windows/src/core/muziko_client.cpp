@@ -559,6 +559,7 @@ bool MuzikoClient::resolve_playback_uri(const TrackItem& track, AudioQuality qua
     json::Object n;
     n["kind"] = next->kind; n["source"] = next->source; n["rid"] = next->rid;
     n["quality"] = quality_to_raw(quality); n["title"] = next->title; n["artist"] = next->artist;
+    n["url"] = next->url; n["directUrl"] = next->direct_url;
     args["next"] = std::move(n);
   }
   if (track.kind == "library") args["file"] = track.rid;

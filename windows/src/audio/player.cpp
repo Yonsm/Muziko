@@ -1,3 +1,8 @@
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
+#include <netioapi.h>
+
 #include "audio/player.hpp"
 #include "core/muziko_bridge.hpp"
 
@@ -25,6 +30,100 @@ int64_t unix_now() {
   return std::chrono::duration_cast<std::chrono::seconds>(
              std::chrono::system_clock::now().time_since_epoch())
       .count();
+}
+
+bool is_network_track(const TrackItem* t) {
+  return t != nullptr && t->kind != "library";
+}
+
+uint64_t fnv1a_mix(uint64_t h, const void* data, size_t len) {
+  const auto* p = static_cast<const uint8_t*>(data);
+  for (size_t i = 0; i < len; ++i) {
+    h ^= p[i];
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+bool is_usable_unicast(const IP_ADAPTER_UNICAST_ADDRESS* ua) {
+  if (!ua || !ua->Address.lpSockaddr) return false;
+  const sockaddr* sa = ua->Address.lpSockaddr;
+  if (sa->sa_family == AF_INET) {
+    uint32_t ip = ntohl(reinterpret_cast<const sockaddr_in*>(sa)->sin_addr.s_addr);
+    if ((ip >> 24) == 127) return false;
+    if ((ip & 0xFFFF0000u) == 0xA9FE0000u) return false;  // APIPA 169.254.x.x
+    return ip != 0;
+  }
+  if (sa->sa_family == AF_INET6) {
+    const auto& addr6 = reinterpret_cast<const sockaddr_in6*>(sa)->sin6_addr;
+    if (IN6_IS_ADDR_LOOPBACK(&addr6) || IN6_IS_ADDR_LINKLOCAL(&addr6)) return false;
+    return true;
+  }
+  return false;
+}
+
+void probe_network_state(bool& satisfied, uint64_t& sig) {
+  ULONG sz = 16384;
+  std::vector<uint8_t> buf(sz);
+  ULONG flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST |
+                GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+  ULONG rc = GetAdaptersAddresses(AF_UNSPEC, flags, nullptr,
+                                  reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data()), &sz);
+  if (rc == ERROR_BUFFER_OVERFLOW) {
+    buf.resize(sz);
+    rc = GetAdaptersAddresses(AF_UNSPEC, flags, nullptr,
+                              reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data()), &sz);
+  }
+  if (rc != NO_ERROR) {
+    satisfied = true;
+    sig = 0;
+    return;
+  }
+  bool any_up = false;
+  uint64_t h = 14695981039346656037ULL;
+  for (auto* a = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data()); a != nullptr; a = a->Next) {
+    if (a->OperStatus != IfOperStatusUp) continue;
+    if (a->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+    if (!a->FirstUnicastAddress) continue;
+    bool has_usable = (a->FirstGatewayAddress != nullptr);
+    if (!has_usable) {
+      for (auto* ua = a->FirstUnicastAddress; ua != nullptr; ua = ua->Next) {
+        if (is_usable_unicast(ua)) {
+          has_usable = true;
+          break;
+        }
+      }
+    }
+    if (!has_usable) continue;
+    any_up = true;
+    h = fnv1a_mix(h, &a->IfType, sizeof(a->IfType));
+    h = fnv1a_mix(h, &a->IfIndex, sizeof(a->IfIndex));
+    for (auto* ua = a->FirstUnicastAddress; ua != nullptr; ua = ua->Next) {
+      if (ua->Address.lpSockaddr && ua->Address.iSockaddrLength > 0) {
+        h = fnv1a_mix(h, ua->Address.lpSockaddr, static_cast<size_t>(ua->Address.iSockaddrLength));
+      }
+    }
+  }
+  satisfied = any_up;
+  sig = any_up ? (h == 0 ? 1ULL : h) : 0ULL;
+}
+
+VOID NETIOAPI_API_ ip_iface_change_cb(PVOID caller_context, PMIB_IPINTERFACE_ROW, MIB_NOTIFICATION_TYPE) {
+  auto* gate = static_cast<PlaybackController::WorkerGate*>(caller_context);
+  if (gate && gate->alive.load()) {
+    if (HWND target = gate->hwnd.load()) {
+      PostMessageW(target, WM_APP_NETWORK_CHANGE, 0, 0);
+    }
+  }
+}
+
+VOID NETIOAPI_API_ unicast_addr_change_cb(PVOID caller_context, PMIB_UNICASTIPADDRESS_ROW, MIB_NOTIFICATION_TYPE) {
+  auto* gate = static_cast<PlaybackController::WorkerGate*>(caller_context);
+  if (gate && gate->alive.load()) {
+    if (HWND target = gate->hwnd.load()) {
+      PostMessageW(target, WM_APP_NETWORK_CHANGE, 0, 0);
+    }
+  }
 }
 
 // 最小纯 COM 回调实现，兼容 MinGW 与 MSVC，避免依赖 wrl/implements.h。
@@ -121,17 +220,24 @@ bool PlaybackController::init(HWND hwnd, StateChangedCb on_change, ToastCb on_to
       [g]() { if (g->alive.load()) if (HWND h = g->hwnd.load()) PostMessageW(h, WM_COMMAND, 4004, 0); },
       [g]() { if (g->alive.load()) if (HWND h = g->hwnd.load()) PostMessageW(h, WM_COMMAND, 4005, 0); });
 
+  start_network_monitor();
   return true;
 }
 
 void PlaybackController::shutdown() {
   ++play_seq_;
+  pending_resolve_seq_ = 0;
+  pending_resolve_until_ms_ = 0;
+  offline_debounce_until_ms_ = 0;
+  offline_debounce_seq_ = 0;
+  resolve_in_flight_ = false;
   save_current_progress(true);
   if (gate_) {
     gate_->source_gen.fetch_add(1, std::memory_order_acq_rel);
     gate_->alive.store(false);
     gate_->hwnd.store(nullptr);
   }
+  stop_network_monitor();
   smtc_.shutdown();
   if (engine_) {
     engine_->Pause();
@@ -164,10 +270,14 @@ void PlaybackController::stop_engine_audio() {
   is_playing_ = false;
   is_buffering_ = false;
   is_proxied_ = false;
+  resolve_in_flight_ = false;
   buffering_since_ = 0;
+  stall_start_buffered_ = 0.0;
+  stall_extended_ = false;
   position_ = 0.0;
   duration_ = 0.0;
   pending_resume_ = 0.0;
+  loaded_network_sig_ = 0;
   playing_track_key_.clear();
   playing_track_kind_.clear();
 }
@@ -318,6 +428,13 @@ void PlaybackController::shuffle_queue() {
 void PlaybackController::clear_queue() {
   // 递增 play_seq_ 使所有在途的慢取链（A/B）回调作废，不可复播
   ++play_seq_;
+  pending_resolve_seq_ = 0;
+  pending_resolve_until_ms_ = 0;
+  offline_debounce_until_ms_ = 0;
+  offline_debounce_seq_ = 0;
+  user_wants_to_play_ = false;
+  waiting_for_network_recovery_ = false;
+  shuffle_next_idx_ = -1;
   save_current_progress(true);
   stop_engine_audio();
 
@@ -334,6 +451,13 @@ void PlaybackController::clear_queue() {
 
 void PlaybackController::on_queue_replaced() {
   ++play_seq_;
+  pending_resolve_seq_ = 0;
+  pending_resolve_until_ms_ = 0;
+  offline_debounce_until_ms_ = 0;
+  offline_debounce_seq_ = 0;
+  user_wants_to_play_ = false;
+  waiting_for_network_recovery_ = false;
+  shuffle_next_idx_ = -1;
   stop_engine_audio();
   if (user_store_.volume > 0.001) last_non_zero_vol_ = user_store_.volume;
   if (engine_) {
@@ -356,11 +480,24 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
   double resume_from_queue = (allow_queue_resume && user_store_.queue_index == idx) ? user_store_.queue_time : 0.0;
   ++play_seq_;
   uint32_t seq = play_seq_;
+  pending_resolve_seq_ = 0;
+  pending_resolve_until_ms_ = 0;
+  offline_debounce_until_ms_ = 0;
+  offline_debounce_seq_ = 0;
   stop_engine_audio();
 
   user_store_.queue_index = idx;
   user_store_.queue_time = 0.0;
   user_store_.save_queue();
+
+  int qlen = static_cast<int>(user_store_.queue.size());
+  if (user_store_.play_mode == PlayMode::Shuffle && qlen >= 2) {
+    int r = idx;
+    while (r == idx) r = random_index(qlen);
+    shuffle_next_idx_ = r;
+  } else {
+    shuffle_next_idx_ = -1;
+  }
 
   TrackItem track = user_store_.queue[static_cast<size_t>(idx)];
   active_cover_ = track.pic;
@@ -368,8 +505,11 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
   active_lyric_idx_ = -1;
   retry_stage_ = 0;
   used_quality_fallback_ = false;
+  user_wants_to_play_ = true;
+  waiting_for_network_recovery_ = false;
 
   if (!engine_) {
+    user_wants_to_play_ = false;
     smtc_.update_track(&track, false, active_cover_);
     if (on_toast_) on_toast_(std::string(tr_u8("音频引擎未就绪，无法播放：", "Audio engine not ready: ")) + track.title, true);
     if (on_change_) on_change_();
@@ -377,13 +517,13 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
   }
 
   if (track.is_ape()) {
+    user_wants_to_play_ = false;
     smtc_.update_track(&track, false, active_cover_);
     if (on_toast_) on_toast_(std::string(tr_u8("Windows 系统媒体引擎暂不支持 APE 格式：", "Windows Media Foundation does not support APE: ")) + track.title, true);
     if (on_change_) on_change_();
     return;
   }
 
-  is_buffering_ = true;
   if (track.kind != "radio") {
     auto it = user_store_.progress.find(track.canonical_key());
     bool finished = (it != user_store_.progress.end() && it->second.played);
@@ -394,17 +534,39 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
     }
   }
 
+  if (!is_network_satisfied_ && is_network_track(&track)) {
+    smtc_.update_track(&track, false, active_cover_);
+    pause_for_offline(tr_u8("当前无网络连接，恢复后将自动续播", "No network connection, will resume when online"));
+    return;
+  }
+
+  is_buffering_ = true;
   smtc_.update_track(&track, true, active_cover_);
-  buffering_since_ = unix_now();
   if (on_change_) on_change_();
 
-  AudioQuality q = user_store_.quality;
-  bool use_proxy = user_store_.force_proxy;
+  uint64_t now_ms = GetTickCount64();
+  bool rapid = (last_switch_ms_ != 0 && now_ms >= last_switch_ms_ && (now_ms - last_switch_ms_) < 350);
+  last_switch_ms_ = now_ms;
+  if (rapid && track.kind != "library") {
+    pending_resolve_seq_ = seq;
+    pending_resolve_until_ms_ = now_ms + 320;
+    return;
+  }
+  dispatch_track_resolve(seq, track, 0, false, false);
+}
+
+void PlaybackController::dispatch_track_resolve(uint32_t seq, const TrackItem& track, int retry_stage,
+                                                bool fresh, bool proxy, AudioQuality quality_override,
+                                                bool use_quality_override) {
+  resolve_in_flight_ = true;
+  arm_stall_timer(&track);
+  AudioQuality q = use_quality_override ? quality_override : user_store_.quality;
+  bool use_proxy = proxy || user_store_.force_proxy;
   TrackItem next_track;
-  bool has_next = peek_next_online_track(idx, next_track);
+  bool has_next = (retry_stage == 0) && peek_next_online_track(user_store_.queue_index, next_track);
   auto g = gate_;
   g->active_workers.fetch_add(1);
-  std::thread([g, seq, track, q, use_proxy, next_track, has_next]() {
+  std::thread([g, seq, track, q, fresh, use_proxy, next_track, has_next]() {
     struct Guard {
       std::shared_ptr<WorkerGate> gate;
       ~Guard() {
@@ -419,7 +581,7 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
     if (!g->alive.load()) return;
     MuzikoClient cli;
     auto* rp = new ResolvePayload{seq, false, "", ""};
-    rp->ok = cli.resolve_playback_uri(track, q, rp->uri, rp->err, false, use_proxy, has_next ? &next_track : nullptr);
+    rp->ok = cli.resolve_playback_uri(track, q, rp->uri, rp->err, fresh, use_proxy, has_next ? &next_track : nullptr);
     HWND target = g->alive.load() ? g->hwnd.load() : nullptr;
     if (!target || !PostMessageW(target, WM_APP_RESOLVE_RESULT, 0, reinterpret_cast<LPARAM>(rp))) {
       delete rp;
@@ -453,8 +615,15 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
 
 bool PlaybackController::peek_next_online_track(int idx, TrackItem& out) const {
   int qlen = static_cast<int>(user_store_.queue.size());
-  if (qlen < 2 || user_store_.play_mode == PlayMode::Single || user_store_.play_mode == PlayMode::Shuffle) return false;
-  int nidx = idx + 1 < qlen ? idx + 1 : (user_store_.play_mode == PlayMode::List ? 0 : -1);
+  if (qlen < 2 || user_store_.play_mode == PlayMode::Single) return false;
+  int nidx = -1;
+  if (user_store_.play_mode == PlayMode::Shuffle) {
+    if (shuffle_next_idx_ >= 0 && shuffle_next_idx_ < qlen && shuffle_next_idx_ != idx) {
+      nidx = shuffle_next_idx_;
+    }
+  } else {
+    nidx = idx + 1 < qlen ? idx + 1 : (user_store_.play_mode == PlayMode::List ? 0 : -1);
+  }
   if (nidx < 0 || nidx >= qlen) return false;
   const auto& nt = user_store_.queue[static_cast<size_t>(nidx)];
   if (nt.kind != "online" || nt.source.empty() || nt.rid.empty()) return false;
@@ -486,7 +655,8 @@ void PlaybackController::start_engine_uri(const std::string& uri, const TrackIte
   engine_->SetPlaybackRate(rate);
   engine_->Play();
   is_playing_ = true;
-  buffering_since_ = unix_now();
+  loaded_network_sig_ = network_sig_;
+  arm_stall_timer(&track);
   smtc_.update_playback_state(true);
   if (on_change_) on_change_();
 }
@@ -497,7 +667,18 @@ void PlaybackController::play() {
     if (!user_store_.queue.empty()) play_index(0);
     return;
   }
-  if (playing_track_key_ != cur->canonical_key()) {
+  user_wants_to_play_ = true;
+  waiting_for_network_recovery_ = false;
+  if (!is_network_satisfied_ && is_network_track(cur)) {
+    pause_for_offline(tr_u8("当前无网络连接，恢复后将自动续播", "No network connection, will resume when online"));
+    return;
+  }
+  bool net_switched = is_network_track(cur) && loaded_network_sig_ != 0 &&
+                      network_sig_ != 0 && loaded_network_sig_ != network_sig_;
+  if (playing_track_key_ != cur->canonical_key() || net_switched) {
+    if (playing_track_key_ == cur->canonical_key() && cur->kind != "radio" && position_ > 2.0) {
+      user_store_.queue_time = position_;
+    }
     play_index(user_store_.queue_index, true);
     return;
   }
@@ -510,8 +691,15 @@ void PlaybackController::play() {
 }
 
 void PlaybackController::pause() {
+  user_wants_to_play_ = false;
+  waiting_for_network_recovery_ = false;
+  pending_resolve_seq_ = 0;
+  pending_resolve_until_ms_ = 0;
+  offline_debounce_until_ms_ = 0;
+  offline_debounce_seq_ = 0;
   if (is_buffering_) {
     ++play_seq_;
+    resolve_in_flight_ = false;
     is_buffering_ = false;
   }
   buffering_since_ = 0;
@@ -523,12 +711,18 @@ void PlaybackController::pause() {
 }
 
 void PlaybackController::toggle_play() {
-  if (is_playing_ || is_buffering_) pause();
+  if (is_playing_ || is_buffering_ || user_wants_to_play_) pause();
   else play();
 }
 
 void PlaybackController::stop() {
   ++play_seq_;
+  user_wants_to_play_ = false;
+  waiting_for_network_recovery_ = false;
+  pending_resolve_seq_ = 0;
+  pending_resolve_until_ms_ = 0;
+  offline_debounce_until_ms_ = 0;
+  offline_debounce_seq_ = 0;
   save_current_progress(true);
   stop_engine_audio();
   smtc_.update_playback_state(false, true);
@@ -562,7 +756,9 @@ void PlaybackController::play_next(bool auto_ended) {
     return;
   }
   if (user_store_.play_mode == PlayMode::Shuffle && len > 1) {
-    int r = cur;
+    int r = (shuffle_next_idx_ >= 0 && shuffle_next_idx_ < len && shuffle_next_idx_ != cur)
+                ? shuffle_next_idx_
+                : cur;
     while (r == cur) r = random_index(len);
     play_index(r);
     return;
@@ -587,6 +783,7 @@ void PlaybackController::seek(double sec) {
 
 PlayMode PlaybackController::cycle_play_mode() {
   user_store_.play_mode = play_mode_next(user_store_.play_mode);
+  shuffle_next_idx_ = -1;
   user_store_.save();
   if (on_toast_) on_toast_(play_mode_label(user_store_.play_mode), false);
   if (on_change_) on_change_();
@@ -707,10 +904,44 @@ void PlaybackController::tick() {
     pause();
     if (on_toast_) on_toast_(tr_u8("睡眠定时已到，已自动暂停", "Sleep timer ended, paused"), false);
   }
-  const auto* cur_t = current_track();
-  int64_t stall_limit = (cur_t && (cur_t->kind == "podcast" || cur_t->kind == "radio")) ? 30 : 12;
+  uint64_t now_ms = GetTickCount64();
+  if (pending_resolve_seq_ != 0 && now_ms >= pending_resolve_until_ms_) {
+    uint32_t pseq = pending_resolve_seq_;
+    pending_resolve_seq_ = 0;
+    pending_resolve_until_ms_ = 0;
+    if (pseq == play_seq_ && user_wants_to_play_) {
+      if (const TrackItem* cur = current_track()) {
+        if (!is_network_satisfied_ && is_network_track(cur)) {
+          pause_for_offline(tr_u8("当前无网络连接，恢复后将自动续播",
+                                  "No network connection, will resume when online"));
+          return;
+        }
+        dispatch_track_resolve(pseq, *cur, 0, false, false);
+      }
+    }
+  }
+  if (offline_debounce_until_ms_ > 0 && now_ms >= offline_debounce_until_ms_) {
+    offline_debounce_until_ms_ = 0;
+    const TrackItem* cur = current_track();
+    if (play_seq_ == offline_debounce_seq_ && !is_network_satisfied_ &&
+        user_wants_to_play_ && is_network_track(cur)) {
+      pause_for_offline(tr_u8("网络连接已断开，恢复后将自动续播",
+                              "Network disconnected, will resume when back online"));
+      return;
+    }
+  }
   if (is_buffering_ && buffering_since_ > 0 &&
-      unix_now() - buffering_since_ >= stall_limit) {
+      unix_now() - buffering_since_ >= stall_limit_secs_) {
+    if (!stall_extended_ && !resolve_in_flight_) {
+      double cur_buf = get_buffered_end();
+      if (cur_buf > stall_start_buffered_ + 0.5) {
+        stall_extended_ = true;
+        buffering_since_ = unix_now();
+        stall_limit_secs_ = 8;
+        stall_start_buffered_ = cur_buf;
+        return;
+      }
+    }
     buffering_since_ = 0;
     handle_failure(play_seq_, tr_u8("音频流缓冲超时", "Audio stream buffer timeout"));
     return;
@@ -722,12 +953,14 @@ void PlaybackController::tick() {
   double d = engine_->GetDuration();
   if (std::isfinite(d) && d > 0.0) duration_ = d;
 
-  if (pending_resume_ > 5.0 && duration_ > 0.0) {
+  if (pending_resume_ > 2.0 && duration_ > 0.0) {
     double target = pending_resume_;
     pending_resume_ = 0.0;
-    if (target < duration_ - 5.0) {
+    if (target < duration_ - 2.0) {
       seek(target);
-      if (on_toast_) on_toast_(std::string(tr_u8("已续播至 ", "Resumed at ")) + format_time(target), false);
+      if (target > 5.0 && on_toast_) {
+        on_toast_(std::string(tr_u8("已续播至 ", "Resumed at ")) + format_time(target), false);
+      }
     }
   }
 
@@ -758,6 +991,8 @@ void PlaybackController::on_media_event(DWORD mf_event, uint32_t source_gen) {
       is_playing_ = true;
       is_buffering_ = false;
       buffering_since_ = 0;
+      stall_extended_ = false;
+      stall_start_buffered_ = 0.0;
       consec_errors_ = 0;
       engine_->SetPlaybackRate((playing_track_kind_ == "radio") ? 1.0 : current_speed());
       if (recorded_history_gen_ != play_seq_) {
@@ -772,7 +1007,7 @@ void PlaybackController::on_media_event(DWORD mf_event, uint32_t source_gen) {
     case MF_MEDIA_ENGINE_EVENT_WAITING:
     case MF_MEDIA_ENGINE_EVENT_STALLED:
       is_buffering_ = true;
-      if (buffering_since_ == 0) buffering_since_ = unix_now();
+      if (buffering_since_ == 0) arm_stall_timer(current_track());
       if (on_change_) on_change_();
       break;
     case MF_MEDIA_ENGINE_EVENT_ENDED:
@@ -802,6 +1037,7 @@ void PlaybackController::on_media_event(DWORD mf_event, uint32_t source_gen) {
 void PlaybackController::on_resolve_result(uint32_t seq, bool ok, const std::string& uri,
                                            const std::string& err) {
   if (seq != play_seq_) return;
+  resolve_in_flight_ = false;
   auto cur = current_track();
   if (!cur) return;
   if (ok && !uri.empty()) {
@@ -828,9 +1064,15 @@ void PlaybackController::on_pic_result(uint32_t seq, const std::string& pic_url)
 void PlaybackController::handle_failure(uint32_t seq, const std::string& msg) {
   if (seq != play_seq_) return;
   buffering_since_ = 0;
+  resolve_in_flight_ = false;
   auto cur = current_track();
   if (!cur) {
     stop_engine_audio();
+    return;
+  }
+  if (!is_network_satisfied_ && is_network_track(cur)) {
+    pause_for_offline(tr_u8("网络连接已断开，恢复后将自动续播",
+                            "Network disconnected, will resume when back online"));
     return;
   }
   if (cur->kind != "radio" && position_ > 5.0 && pending_resume_ <= 0.0) {
@@ -844,31 +1086,9 @@ void PlaybackController::handle_failure(uint32_t seq, const std::string& msg) {
   }
   is_playing_ = false;
 
-  auto dispatch_retry = [this](TrackItem cp, AudioQuality q, bool fresh, bool proxy) {
+  auto dispatch_retry = [this](const TrackItem& cp, AudioQuality q, bool fresh, bool proxy, bool use_q_override) {
     uint32_t next_seq = ++play_seq_;
-    buffering_since_ = unix_now();
-    auto g = gate_;
-    g->active_workers.fetch_add(1);
-    std::thread([g, seq = next_seq, cp = std::move(cp), q, fresh, proxy]() {
-      struct Guard {
-        std::shared_ptr<WorkerGate> gate;
-        ~Guard() {
-          int rem = gate->active_workers.fetch_sub(1) - 1;
-          if (rem == 0) {
-            std::lock_guard<std::mutex> lk(gate->mu);
-            gate->cv.notify_all();
-          }
-        }
-      } guard{g};
-      if (!g->alive.load()) return;
-      MuzikoClient cli;
-      auto* rp = new ResolvePayload{seq, false, "", ""};
-      rp->ok = cli.resolve_playback_uri(cp, q, rp->uri, rp->err, fresh, proxy);
-      HWND h = g->alive.load() ? g->hwnd.load() : nullptr;
-      if (!h || !PostMessageW(h, WM_APP_RESOLVE_RESULT, 0, reinterpret_cast<LPARAM>(rp))) {
-        delete rp;
-      }
-    }).detach();
+    dispatch_track_resolve(next_seq, cp, retry_stage_, fresh, proxy, q, use_q_override);
   };
 
   // 两级回退：在线曲目先刷新直链（stage 1），非本地曲目再切代理重试（stage 2）
@@ -876,14 +1096,14 @@ void PlaybackController::handle_failure(uint32_t seq, const std::string& msg) {
     if (retry_stage_ == 0 && cur->kind == "online") {
       retry_stage_ = 1;
       is_buffering_ = true;
-      dispatch_retry(*cur, user_store_.quality, true, user_store_.force_proxy);
+      dispatch_retry(*cur, user_store_.quality, true, user_store_.force_proxy, false);
       return;
     }
     if (retry_stage_ < 2 && !user_store_.force_proxy) {
       retry_stage_ = 2;
       is_buffering_ = true;
       AudioQuality q = (user_store_.quality == AudioQuality::Lossless) ? AudioQuality::High : user_store_.quality;
-      dispatch_retry(*cur, q, true, true);
+      dispatch_retry(*cur, q, true, true, true);
       return;
     }
   }
@@ -892,12 +1112,13 @@ void PlaybackController::handle_failure(uint32_t seq, const std::string& msg) {
       user_store_.quality != AudioQuality::Standard) {
     used_quality_fallback_ = true;
     is_buffering_ = true;
-    dispatch_retry(*cur, AudioQuality::Standard, true, true);
+    dispatch_retry(*cur, AudioQuality::Standard, true, true, true);
     return;
   }
 
   // 明确停止旧音频并上报错误；本地坏文件/电台/单曲不静默跳歌，确保失败可观测
   stop_engine_audio();
+  user_wants_to_play_ = false;
   consec_errors_++;
   smtc_.update_playback_state(false);
   if (on_change_) on_change_();
@@ -908,6 +1129,131 @@ void PlaybackController::handle_failure(uint32_t seq, const std::string& msg) {
   } else {
     if (on_toast_) on_toast_(std::string(tr_u8("播放失败（", "Playback failed (")) + msg + tr_u8("），自动切换下一首", "), skipping to next"), true);
     play_next(false);
+  }
+}
+
+double PlaybackController::get_buffered_end() const {
+  if (!engine_) return 0.0;
+  Microsoft::WRL::ComPtr<IMFMediaTimeRange> range;
+  if (FAILED(engine_->GetBuffered(range.GetAddressOf())) || !range) return 0.0;
+  DWORD len = range->GetLength();
+  if (len == 0) return 0.0;
+  double end_sec = 0.0;
+  if (SUCCEEDED(range->GetEnd(len - 1, &end_sec)) && std::isfinite(end_sec) && end_sec > 0.0) {
+    return end_sec;
+  }
+  return 0.0;
+}
+
+void PlaybackController::arm_stall_timer(const TrackItem* track) {
+  buffering_since_ = unix_now();
+  stall_limit_secs_ = (track && (track->kind == "podcast" || track->kind == "radio")) ? 30 : 12;
+  stall_start_buffered_ = get_buffered_end();
+  stall_extended_ = false;
+}
+
+void PlaybackController::start_network_monitor() {
+  probe_network_state(is_network_satisfied_, network_sig_);
+  if (!net_iface_notify_) {
+    HANDLE h = nullptr;
+    if (NotifyIpInterfaceChange(AF_UNSPEC, &ip_iface_change_cb, gate_.get(), FALSE, &h) == NO_ERROR) {
+      net_iface_notify_ = h;
+    }
+  }
+  if (!net_addr_notify_) {
+    HANDLE h = nullptr;
+    if (NotifyUnicastIpAddressChange(AF_UNSPEC, &unicast_addr_change_cb, gate_.get(), FALSE, &h) == NO_ERROR) {
+      net_addr_notify_ = h;
+    }
+  }
+}
+
+void PlaybackController::stop_network_monitor() {
+  if (net_iface_notify_) {
+    CancelMibChangeNotify2(net_iface_notify_);
+    net_iface_notify_ = nullptr;
+  }
+  if (net_addr_notify_) {
+    CancelMibChangeNotify2(net_addr_notify_);
+    net_addr_notify_ = nullptr;
+  }
+}
+
+void PlaybackController::pause_for_offline(const std::string& msg) {
+  waiting_for_network_recovery_ = true;
+  pending_resolve_seq_ = 0;
+  pending_resolve_until_ms_ = 0;
+  offline_debounce_until_ms_ = 0;
+  offline_debounce_seq_ = 0;
+  ++play_seq_;
+  resolve_in_flight_ = false;
+  is_buffering_ = false;
+  buffering_since_ = 0;
+  if (engine_) engine_->Pause();
+  is_playing_ = false;
+  save_current_progress(true);
+  smtc_.update_playback_state(false);
+  if (on_toast_) on_toast_(msg, true);
+  if (on_change_) on_change_();
+}
+
+void PlaybackController::on_network_change() {
+  bool satisfied = true;
+  uint64_t sig = 0;
+  probe_network_state(satisfied, sig);
+  bool was_satisfied = is_network_satisfied_;
+  uint64_t prev_sig = network_sig_;
+  is_network_satisfied_ = satisfied;
+  network_sig_ = sig;
+
+  if (satisfied) {
+    offline_debounce_until_ms_ = 0;
+    offline_debounce_seq_ = 0;
+  }
+
+  const TrackItem* track = current_track();
+  if (!is_network_track(track) || !user_wants_to_play_) return;
+
+  if (!satisfied) {
+    if (offline_debounce_until_ms_ == 0) {
+      offline_debounce_until_ms_ = GetTickCount64() + 1500;
+      offline_debounce_seq_ = play_seq_;
+    }
+    return;
+  }
+
+  double resume_pos = (track->kind == "radio") ? 0.0 : std::max(position_, pending_resume_);
+  if (waiting_for_network_recovery_) {
+    waiting_for_network_recovery_ = false;
+    consec_errors_ = 0;
+    if (on_toast_) on_toast_(tr_u8("网络已恢复，正在续播…", "Network restored, resuming playback…"), false);
+    if (resume_pos > 2.0) user_store_.queue_time = resume_pos;
+    TrackItem cp = *track;
+    ++play_seq_;
+    uint32_t seq = play_seq_;
+    stop_engine_audio();
+    if (resume_pos > 2.0) pending_resume_ = resume_pos;
+    retry_stage_ = 1;
+    is_buffering_ = true;
+    smtc_.update_track(&cp, true, active_cover_);
+    if (on_change_) on_change_();
+    dispatch_track_resolve(seq, cp, 1, true, user_store_.force_proxy);
+  } else if (was_satisfied && prev_sig != 0 && prev_sig != sig &&
+             !resolve_in_flight_ && pending_resolve_seq_ == 0) {
+    uint64_t now_ms = GetTickCount64();
+    if (now_ms - last_net_refresh_ms_ > 1500) {
+      last_net_refresh_ms_ = now_ms;
+      TrackItem cp = *track;
+      ++play_seq_;
+      uint32_t seq = play_seq_;
+      stop_engine_audio();
+      if (resume_pos > 2.0) pending_resume_ = resume_pos;
+      retry_stage_ = 1;
+      is_buffering_ = true;
+      smtc_.update_track(&cp, true, active_cover_);
+      if (on_change_) on_change_();
+      dispatch_track_resolve(seq, cp, 1, true, user_store_.force_proxy);
+    }
   }
 }
 

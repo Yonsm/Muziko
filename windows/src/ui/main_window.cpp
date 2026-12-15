@@ -312,6 +312,11 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         player_.on_media_event(static_cast<DWORD>(wp), static_cast<uint32_t>(lp));
       }
       return 0;
+    case WM_APP_NETWORK_CHANGE:
+      if (gate_->alive.load()) {
+        player_.on_network_change();
+      }
+      return 0;
     case WM_APP_RESOLVE_RESULT: {
       auto* rp = reinterpret_cast<ResolvePayload*>(lp);
       if (rp) {
