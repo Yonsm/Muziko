@@ -355,7 +355,7 @@ type OnlineSource struct {
 // ID 返回规范标识（直接使用 en）。
 func (s OnlineSource) ID() string { return strings.TrimSpace(s.En) }
 func (s OnlineSource) isStub() bool {
-	return s.Include == "" && (s.Name == "" || s.Name == s.En) && s.Remote == "" && s.Sign == "" && len(s.Hosts) == 0 && len(s.Headers) == 0 && len(s.Play) == 0 && s.Login == nil && s.Init == nil && s.Ops == (OnlineSource{}).Ops
+	return s.Include == "" && (s.Name == "" || s.Name == s.En) && !s.Solo && !s.Cross && !s.Loose && s.Remote == "" && s.Sign == "" && len(s.Hosts) == 0 && len(s.Headers) == 0 && len(s.OK) == 0 && len(s.Play) == 0 && s.Login == nil && s.Init == nil && s.Ops == (OnlineSource{}).Ops
 }
 func (s OnlineSource) applyStub(base OnlineSource) OnlineSource { if s.Disabled { base.Disabled = true }; return base }
 
@@ -693,8 +693,13 @@ func mergeByID[T interface {
 	seen := make(map[string]bool, len(overlay))
 	out := make([]T, 0, len(base)+len(overlay))
 	var wildStub *T
+	dropRest := false
 	for _, item := range overlay {
 		id := normID(item)
+		if id == "-" && item.isStub() {
+			dropRest = true
+			continue
+		}
 		if id == "*" && item.isStub() {
 			cp := item
 			wildStub = &cp
@@ -708,6 +713,9 @@ func mergeByID[T interface {
 			continue
 		}
 		out = append(out, item)
+	}
+	if dropRest {
+		return out
 	}
 	for _, b := range base {
 		if !seen[normID(b)] {
@@ -1205,8 +1213,11 @@ func InspectFlat(rawCfg *Config, lang string) []SourceRow {
 
 // ExportTianshu 将配置脱敏（移除手写 Cookie/Authorization 头）并编码为裸 Base16384 天书。
 func ExportTianshu(rawCfg *Config) string {
+	if rawCfg == nil {
+		return ""
+	}
 	b, err := marshalConfig(rawCfg, false)
-	if rawCfg == nil || err != nil {
+	if err != nil {
 		return ""
 	}
 	clean, err := Parse(b)
@@ -1226,7 +1237,21 @@ func ExportTianshu(rawCfg *Config) string {
 		strip(clean.Online[i].Play)
 	}
 	if !clean.isEmpty() && len(clean.Include) == 0 && len(clean.Import) == 0 {
-		clean.Import = []string{""}
+		if len(BuiltinSourcesJSON) == 0 {
+			clean.Import = []string{""}
+		} else {
+			base := defaultBuiltinConfig()
+			ba, _ := marshalConfig(clean, false)
+			bb, _ := marshalConfig(base, false)
+			if len(ba) > 0 && bytes.Equal(ba, bb) {
+				clean = &Config{Import: []string{"builtin"}}
+			} else {
+				clean.Import = []string{"builtin"}
+				clean.Online = foldBuiltin(clean.Online, base.Online, func(id string, d bool) OnlineSource { return OnlineSource{En: id, Disabled: d} }, func(s *OnlineSource) *bool { return &s.Disabled })
+				clean.Podcast = foldBuiltin(clean.Podcast, base.Podcast, func(id string, d bool) PodcastSource { return PodcastSource{En: id, Disabled: d} }, func(s *PodcastSource) *bool { return &s.Disabled })
+				clean.Radio = foldBuiltin(clean.Radio, base.Radio, func(id string, d bool) RadioSource { return RadioSource{En: id, Disabled: d} }, func(s *RadioSource) *bool { return &s.Disabled })
+			}
+		}
 	}
 	out, err := marshalConfig(clean, false)
 	if err != nil {
@@ -1234,6 +1259,36 @@ func ExportTianshu(rawCfg *Config) string {
 	}
 	s, _ := EncodeCompressedSources(out)
 	return s
+}
+
+func foldBuiltin[T interface{ ID() string }](cur, base []T, stub func(string, bool) T, dis func(*T) *bool) []T {
+	byID := make(map[string]T, len(base))
+	for _, b := range base {
+		byID[strings.ToLower(b.ID())] = b
+	}
+	seen, out, hasStub := make(map[string]bool, len(cur)), make([]T, 0, len(cur)+1), false
+	for _, it := range cur {
+		id := strings.ToLower(it.ID())
+		seen[id] = true
+		if b, ok := byID[id]; ok {
+			d, c := *dis(&it), it
+			if !*dis(&b) || d {
+				*dis(&c), *dis(&b) = false, false
+				ja, _ := json.Marshal(c)
+				jb, _ := json.Marshal(b)
+				if bytes.Equal(ja, jb) {
+					out = append(out, stub(it.ID(), d))
+					hasStub = true
+					continue
+				}
+			}
+		}
+		out = append(out, it)
+	}
+	if len(base) > 0 && !seen["-"] && (!hasStub || slices.ContainsFunc(base, func(b T) bool { return !seen[strings.ToLower(b.ID())] })) {
+		return append(out, stub("-", false))
+	}
+	return out
 }
 
 // ManageRequest 描述统一音源管理 RPC 参数（支持纯内存预览、开关、删除、上下移、恢复默认与整份编辑）。
@@ -1426,8 +1481,11 @@ func delFeed[T interface{ ID() string }](items *[]T, sid, sub string, drop func(
 func swapItem[T interface{ ID() string }](items []T, sid string, delta int) {
 	for i := range items {
 		if strings.EqualFold(items[i].ID(), sid) {
-			if j := i + delta; j >= 0 && j < len(items) {
-				items[i], items[j] = items[j], items[i]
+			for j := i + delta; j >= 0 && j < len(items); j += delta {
+				if items[j].ID() != "" {
+					items[i], items[j] = items[j], items[i]
+					return
+				}
 			}
 			return
 		}

@@ -948,6 +948,14 @@ func TestSourcesManage(t *testing.T) {
 	if byID["online:WY.playlists"] != "    └ 网易云歌单" || byID["online:WY.playlists.user"] != "      └ 我的-网易歌单" || byID["online:BL.playlists.user"] != "      └ 我的-哔哩收藏" {
 		t.Fatalf("歌单开关标签未与 UI 对齐: %+v", byID)
 	}
+	anonCfg, err := Parse([]byte(`{"online":[{"en":"A","name":"甲"},{"include":"./ext.json"},{"en":"B","name":"乙"}]}`))
+	if err != nil {
+		t.Fatalf("解析含匿名 include 配置失败: %v", err)
+	}
+	applyMove(anonCfg, "online:B:up")
+	if anonCfg.Online[0].ID() != "B" || anonCfg.Online[2].ID() != "A" {
+		t.Fatalf("排序应跳过匿名 include 项，实际 %+v", anonCfg.Online)
+	}
 }
 
 func TestVIPTokenStateTrialAndStepsCookie(t *testing.T) {
@@ -1512,5 +1520,95 @@ func TestMatchCDNHostsAndProbeHeaders(t *testing.T) {
 	})
 	if !ok || gotReferer != "https://music.example.invalid/" || gotUA != "CustomUA/1.0" || gotRange != "bytes=0-0" {
 		t.Fatalf("probeAudioURL 透传播放头异常: ok=%v referer=%q ua=%q range=%q", ok, gotReferer, gotUA, gotRange)
+	}
+}
+
+func TestExportTianshuBuiltinFoldRoundTrip(t *testing.T) {
+	if len(BuiltinSourcesJSON) == 0 {
+		t.Skip("当前使用 -tags no_sources 构建，内置音源为空")
+	}
+	ctx, dir := context.Background(), t.TempDir()
+	// 1. 默认配置折叠为极短天书并无损还原
+	defTS := ExportTianshu(defaultBuiltinConfig())
+	if len([]rune(defTS)) > 40 {
+		t.Fatalf("默认配置天书过长: %d 字", len([]rune(defTS)))
+	}
+	if _, cfg, err := FetchFromInput(ctx, dir, defTS); err != nil || !EqualsBuiltin(cfg) {
+		t.Fatalf("默认天书还原失败: err=%v equal=%v", err, EqualsBuiltin(cfg))
+	}
+	// 2. 禁用/重排/删除内置源 + 删除整类页签 + 调整顶层顺序 + 新增自定义源往返一致
+	cfg := defaultBuiltinConfig()
+	cfg.Radio[1].Disabled = true
+	cfg.Radio = []RadioSource{cfg.Radio[2], cfg.Radio[1]} // 删 PICK，换序 LIVE/SOMA
+	cfg.Podcast = nil                                     // 删除整类播客
+	cfg.Online = append(cfg.Online, OnlineSource{En: "MY1", Name: "自建"})
+	cfg.tabOrder = []string{"radio", "online", "library"}
+	ts := ExportTianshu(cfg)
+	if len([]rune(ts)) > 200 {
+		t.Fatalf("折叠后天书仍过长: %d 字", len([]rune(ts)))
+	}
+	_, got, err := FetchFromInput(ctx, dir, ts)
+	if err != nil {
+		t.Fatalf("折叠天书导入失败: %v", err)
+	}
+	wantJSON, _ := marshalConfig(cfg, false)
+	gotJSON, _ := marshalConfig(got, false)
+	if string(gotJSON) != string(wantJSON) {
+		t.Fatalf("折叠天书往返不一致:\ngot =%s\nwant=%s", gotJSON, wantJSON)
+	}
+	// 3. 全部内置子源均被修改且调换顺序（无普通 stub）仍应保持重排顺序
+	cfg3 := defaultBuiltinConfig()
+	cfg3.Podcast[0].Name += "改"
+	cfg3.Podcast[1].Name += "改"
+	cfg3.Podcast = []PodcastSource{cfg3.Podcast[1], cfg3.Podcast[0]}
+	_, got3, err := FetchFromInput(ctx, dir, ExportTianshu(cfg3))
+	if err != nil || len(got3.Podcast) != 2 || got3.Podcast[0].ID() != cfg3.Podcast[0].ID() {
+		t.Fatalf("全改重排往返顺序丢失: err=%v got=%+v", err, got3)
+	}
+}
+
+func TestOnlineSourceIsStubAndDashRoundTrip(t *testing.T) {
+	// 1. Solo / Cross / Loose / OK 覆盖项不得被误判为 stub
+	if !(OnlineSource{En: "NTES"}).isStub() || !(OnlineSource{En: "NTES", Name: "NTES", Disabled: true}).isStub() {
+		t.Fatalf("纯占位或仅禁用项应判定为 stub")
+	}
+	for _, tc := range []struct {
+		name string
+		src  OnlineSource
+	}{
+		{"solo", OnlineSource{En: "NTES", Solo: true}},
+		{"cross", OnlineSource{En: "NTES", Cross: true}},
+		{"loose", OnlineSource{En: "NTES", Loose: true}},
+		{"ok", OnlineSource{En: "NTES", OK: map[string]any{"code": float64(200)}}},
+	} {
+		if tc.src.isStub() {
+			t.Fatalf("%s 增量覆盖不应被判为 stub", tc.name)
+		}
+	}
+
+	base := []OnlineSource{{En: "NTES", Name: "网易", Hosts: []string{"a.invalid"}}}
+	merged := mergeByID(base, []OnlineSource{{En: "NTES", Solo: true, Cross: true, Loose: true, OK: map[string]any{"code": float64(0)}}})
+	if len(merged) != 1 || !merged[0].Solo || !merged[0].Cross || !merged[0].Loose || len(merged[0].OK) == 0 {
+		t.Fatalf("覆盖 Solo/Cross/Loose/OK 不应被 stub 逻辑静默丢弃: %+v", merged)
+	}
+
+	// 2. 含 {"en":"-"} 且无 import 的配置经 ExportTianshu -> FetchFromInput 二次往返不得出现重复 "-"
+	if len(BuiltinSourcesJSON) == 0 {
+		t.Skip("当前使用 -tags no_sources 构建，内置音源为空")
+	}
+	ctx, dir := context.Background(), t.TempDir()
+	raw := []byte(`{"online":[{"en":"NTES","name":"网易改"},{"en":"-"}]}`)
+	cfg, err := Parse(raw)
+	if err != nil {
+		t.Fatalf("Parse 含 - 配置失败: %v", err)
+	}
+	ts1 := ExportTianshu(cfg)
+	_, got1, err := FetchFromInput(ctx, dir, ts1)
+	if err != nil {
+		t.Fatalf("含 {\"en\":\"-\"} 无 import 首次往返失败: %v", err)
+	}
+	ts2 := ExportTianshu(got1)
+	if _, got2, err := FetchFromInput(ctx, dir, ts2); err != nil || len(got2.Online) != 1 || got2.Online[0].ID() != "NTES" {
+		t.Fatalf("含 {\"en\":\"-\"} 二次往返异常: err=%v got=%+v", err, got2)
 	}
 }
