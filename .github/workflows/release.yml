@@ -18,15 +18,49 @@ env:
   TZ: Asia/Shanghai
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      build_version: ${{ steps.ver.outputs.build_version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - id: ver
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            ver_clean="${RELEASE_TAG#[vV]}"
+            if [[ "$ver_clean" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+              build_ver="$ver_clean"
+            else
+              prev_tag="$(git tag -l '[0-9]*' 'v[0-9]*' 'V[0-9]*' --sort=-v:refname | grep -Fxv "$RELEASE_TAG" | head -n1 || true)"
+              if [ -n "$prev_tag" ]; then
+                commits="$(git rev-list --count "${prev_tag}..HEAD" 2>/dev/null || echo 0)"
+              else
+                commits="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
+              fi
+              build_ver="${ver_clean}.${commits}"
+            fi
+          else
+            build_ver="$(bash version.sh)"
+          fi
+          echo "Resolved build_version=${build_ver}"
+          echo "build_version=${build_ver}" >> "$GITHUB_OUTPUT"
+
   server:
+    needs: [prepare]
     uses: ./.github/workflows/build-server.yml
     with:
-      version: ${{ inputs.release_tag }}
+      version: ${{ needs.prepare.outputs.build_version }}
 
   android:
+    needs: [prepare]
     uses: ./.github/workflows/build-android.yml
     with:
-      version: ${{ inputs.release_tag }}
+      version: ${{ needs.prepare.outputs.build_version }}
       require_release_sign: ${{ inputs.release_tag != '' }}
     secrets:
       MUZIKO_KEYSTORE_BASE64: ${{ secrets.MUZIKO_KEYSTORE_BASE64 }}
@@ -35,23 +69,26 @@ jobs:
       MUZIKO_KEY_PASSWORD: ${{ secrets.MUZIKO_KEY_PASSWORD }}
 
   apple:
+    needs: [prepare]
     uses: ./.github/workflows/build-apple.yml
     with:
-      version: ${{ inputs.release_tag }}
+      version: ${{ needs.prepare.outputs.build_version }}
 
   linux:
+    needs: [prepare]
     uses: ./.github/workflows/build-linux.yml
     with:
-      version: ${{ inputs.release_tag }}
+      version: ${{ needs.prepare.outputs.build_version }}
 
   windows:
+    needs: [prepare]
     uses: ./.github/workflows/build-windows.yml
     with:
-      version: ${{ inputs.release_tag }}
+      version: ${{ needs.prepare.outputs.build_version }}
 
   publish:
     if: inputs.release_tag != ''
-    needs: [server, android, apple, linux, windows]
+    needs: [prepare, server, android, apple, linux, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -190,6 +227,7 @@ jobs:
       - name: Generate latest.json manifest
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
+          BUILD_VERSION: ${{ needs.prepare.outputs.build_version }}
           GITHUB_SERVER_URL: ${{ github.server_url }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
@@ -204,7 +242,8 @@ jobs:
           import urllib.parse
 
           release_tag = os.environ["RELEASE_TAG"].strip()
-          version = re.sub(r"^[vV]", "", release_tag)
+          build_version = os.environ.get("BUILD_VERSION", "").strip()
+          version = re.sub(r"^[vV]", "", build_version or release_tag)
           server_url = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
           repo = os.environ["GITHUB_REPOSITORY"].strip("/")
           tag_quoted = urllib.parse.quote(release_tag, safe="")
