@@ -535,11 +535,12 @@
   }
   const hasAvailableUpdate = () => !!(updateState.info?.hasUpdate && updateState.info.latestVersion && !sameVer(updateState.info.latestVersion, state.ignoredUpdateVersion));
   const hasUpdateBadge = () => !!(pendingSwWorker || hasAvailableUpdate());
+  const syncUpdateSwBar = () => { if ($('updateSwBar')) $('updateSwBar').style.display = pendingSwWorker ? '' : 'none'; };
   function syncUpdateIndicators() {
     const show = hasUpdateBadge(), autoBtn = $('btnAutoUpdateToggle'), chkBtn = $('btnCheckUpdate'), on = !!state.autoCheckUpdate;
     const hasNew = hasAvailableUpdate();
     [$('btnMore'), document.querySelector('.brand-main')].forEach((el) => el?.classList.toggle('has-update-dot', show));
-    if ($('updateSwBar')) $('updateSwBar').style.display = pendingSwWorker ? '' : 'none';
+    syncUpdateSwBar();
     if (autoBtn) Object.assign(autoBtn, { textContent: tr('自动', 'Auto'), title: on ? tr('启动时自动检查更新已开启，点击关闭', 'Auto-check on launch enabled — click to disable') : tr('点击开启启动时自动检查更新', 'Click to enable auto-check on launch') }), autoBtn.classList.toggle('active', on), autoBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
     if (chkBtn) {
       const checking = !!updateState.checking, badge = !checking && hasNew, lbl = $('lblCheckUpdate') || chkBtn, icoEl = chkBtn.querySelector('.ico');
@@ -561,14 +562,14 @@
   }
   const loadUpdatePrefs = () => rpc('store_get', undefined, undefined, 5000).then((d) => applyUpdatePrefs(d, false)).catch(() => {});
   function openUpdateModal() {
-    const info = updateState.info;
-    if (!info) return;
+    const info = updateState.info || {};
+    if (!updateState.info && !pendingSwWorker) return;
     const set = (id, fn) => { const el = $(id); if (el) fn(el); };
     const pub = fmtPublishDate(info.publishedAt), meta = [pub && tr('发布于 ', 'Published ') + pub, info.assetName, fmtByteSize(info.assetSize)].filter(Boolean);
-    const rel = safeExtUrl(info.releaseUrl), dl = safeExtUrl(info.downloadUrl) || rel;
+    const rel = safeExtUrl(info.releaseUrl), dl = safeExtUrl(info.downloadUrl);
     [['updateCurVer', tr('当前 ', 'Current ') + (normVer(info.currentVersion || info.serverCurrentVersion) || '—')], ['updateNewVer', tr('最新 ', 'Latest ') + (normVer(info.latestVersion) || '—')]].forEach(([id, t]) => set(id, (e) => { e.textContent = t; }));
     set('updateMeta', (e) => { e.textContent = meta.join(' · '); e.style.display = meta.length ? '' : 'none'; });
-    set('updateSwBar', (e) => { e.style.display = pendingSwWorker ? '' : 'none'; });
+    syncUpdateSwBar();
     set('updateNotes', (e) => { e.innerHTML = renderReleaseNotesHtml(info.releaseNotes); e.scrollTop = 0; });
     [['btnUpdateRelease', rel], ['btnUpdateDownload', dl]].forEach(([id, u]) => set(id, (e) => { e.href = u || '#'; e.style.display = u ? '' : 'none'; }));
     set('btnUpdateIgnore', (e) => { e.style.display = info.latestVersion ? '' : 'none'; });
@@ -596,7 +597,7 @@
   }
   syncUpdateIndicators();
   if ($('btnAutoUpdateToggle')) $('btnAutoUpdateToggle').onclick = () => { applyUpdatePrefs({ autoCheckUpdate: !state.autoCheckUpdate }, true); showToast(state.autoCheckUpdate ? tr('已开启启动时自动检查更新', 'Auto-check updates on launch enabled') : tr('已关闭启动时自动检查更新', 'Auto-check updates on launch disabled')); };
-  if ($('btnCheckUpdate')) $('btnCheckUpdate').onclick = () => { if (hasAvailableUpdate()) openUpdateModal(); else void checkForUpdates({ force: true }); };
+  if ($('btnCheckUpdate')) $('btnCheckUpdate').onclick = () => { if (hasUpdateBadge()) openUpdateModal(); else void checkForUpdates({ force: true }); };
   if ($('btnUpdateIgnore')) $('btnUpdateIgnore').onclick = () => { const ver = normVer(updateState.info?.latestVersion); if (ver) { applyUpdatePrefs({ ignoredUpdateVersion: ver }, true); closeOverlay($('updateModal')); showToast(tr('已忽略版本 ', 'Ignored ') + ver); } };
   if ($('btnUpdateSwReload')) $('btnUpdateSwReload').onclick = () => applyPendingSwUpdate(true);
   function renderCoreModal() {
