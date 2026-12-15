@@ -37,6 +37,8 @@ class UserStore {
   std::string radio_country;
   std::string sort;              // "" | "title" | "artist"
   bool force_proxy = false;
+  std::string ignored_update_version;
+  bool auto_check_update = true;
 
   // 用户数据
   std::vector<TrackItem> favorites;

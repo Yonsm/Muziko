@@ -232,7 +232,7 @@ void MainWindow::open_header_menu(POINT pt) {
   if (!summary_.vip_sources().empty()) {
     items.push_back({false, false, false, false, tr(L"平台账号", L"Accounts"), L"", [this]() { on_command(kCmdVipDialog); }});
   }
-  items.push_back({false, false, false, false, tr(L"偏好设置", L"Settings"), L"Ctrl+,", [this]() { on_command(kCmdAbout); }});
+  items.push_back({false, false, false, false, tr(L"偏好设置", L"Settings"), L"Ctrl+,", [this]() { on_command(kCmdAbout); }, has_visible_update()});
   open_popup_menu(pt, true, std::move(items));
 }
 
@@ -1174,13 +1174,23 @@ void MainWindow::on_command(WORD id) {
         if (lcmd == L"close:smart") { config_.set_close_behavior(CloseBehavior::Smart); ConfigStore::save(config_); return true; }
         if (lcmd == L"close:tray") { config_.set_close_behavior(CloseBehavior::MinimizeToTray); ConfigStore::save(config_); return true; }
         if (lcmd == L"close:exit") { config_.set_close_behavior(CloseBehavior::Exit); ConfigStore::save(config_); return true; }
+        if (lcmd == L"auto_update:on" || lcmd == L"auto_update:off") {
+          user_store_.auto_check_update = (lcmd == L"auto_update:on");
+          user_store_.save();
+          return true;
+        }
         return false;
       };
       std::wstring cmd;
-      auto act = dialogs::show_about(hwnd_, summary_, user_store_, &cmd, live_cb);
+      const UpdateInfo* upd_ptr = has_visible_update() ? &(*available_update_) : nullptr;
+      auto act = dialogs::show_about(hwnd_, summary_, user_store_, &cmd, live_cb, upd_ptr);
       if (act == dialogs::AboutAction::Command) {
         if (live_cb(cmd)) break;
-        if (cmd == L"pick_dir") on_command(kCmdPickMusicDir);
+        if (cmd == L"check_update") {
+          if (has_visible_update()) open_update_dialog(*available_update_);
+          else check_for_updates(true, true);
+        }
+        else if (cmd == L"pick_dir") on_command(kCmdPickMusicDir);
         else if (cmd == L"clear") on_command(kCmdClearPersonal);
         else if (cmd == L"copy_core") copy_to_clipboard(summary_.remote_url);
         else if (cmd == L"src_sw" || cmd == L"src_ed") {

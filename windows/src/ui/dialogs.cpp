@@ -2,11 +2,13 @@
 #include "core/muziko_bridge.hpp"
 #include "core/muziko_client.hpp"
 
+#include <bcrypt.h>
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <wincodec.h>
+#include <winhttp.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -16,6 +18,8 @@
 #include <cmath>
 #include <cstring>
 #include <cwchar>
+#include <filesystem>
+#include <fstream>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -890,6 +894,9 @@ enum AboutCtrlId : int {
   kIdAboutProxyOn = 5043,
   kIdAboutProxyOff = 5044,
   kIdAboutOpenWeb = 5045,
+  kIdAboutAutoUpdateOn = 5046,
+  kIdAboutAutoUpdateOff = 5047,
+  kIdAboutCheckUpdate = 5048,
 
   kIdAboutInfoLinkBase = 5100,
 };
@@ -906,6 +913,9 @@ struct AboutDialogState {
   AudioQuality cur_quality = AudioQuality::High;
   CloseBehavior cur_close = CloseBehavior::Smart;
   bool cur_proxy = false;
+  bool cur_auto_check_update = true;
+  bool has_available_update = false;
+  std::string available_version;
   AboutLiveCallback on_live_cmd;
   std::vector<AboutInfoRow> info_rows;
 
@@ -930,6 +940,7 @@ struct AboutDialogState {
   HWND btn_mode_dark = nullptr;
   HWND btn_mode_auto = nullptr;
   HWND btn_copy_core = nullptr;
+  HWND btn_check_update = nullptr;
   std::vector<HWND> card_statics;
   std::vector<HWND> sec_statics;
   std::vector<HWND> muted_statics;
@@ -956,6 +967,13 @@ std::string compose_theme_name(const std::string& fam, int mode) {
   if (fam == "paper") return "paper";
   if (fam == "green") return mode == 0 ? "mint" : (mode == 1 ? "forest" : "mint-auto");
   return mode == 0 ? "porcelain" : (mode == 1 ? "obsidian" : "auto");
+}
+
+std::wstring format_version_v(const std::string& ver) {
+  std::string s = trim_ascii_ws(ver);
+  if (s.empty()) return L"";
+  if (s[0] == 'v' || s[0] == 'V') return utf8_to_wide("v" + s.substr(1));
+  return utf8_to_wide("v" + s);
 }
 
 std::wstring theme_display_name(const std::string& t) {
@@ -1197,34 +1215,54 @@ LRESULT CALLBACK about_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         cur_y += row_h;
       }
 
+      // Row 9: 启动时自动检查更新
+      begin_row(tr(L"自动检查更新", L"Auto Update"));
+      {
+        int pw = S(64), ph = S(26), gap = S(6);
+        int py = cur_y + (row_h - ph) / 2;
+        mk_btn(tr(L"开启", L"On"), ctrl_x, py, pw, ph, kIdAboutAutoUpdateOn, st->font_small);
+        mk_btn(tr(L"关闭", L"Off"), ctrl_x + pw + gap, py, pw, ph, kIdAboutAutoUpdateOff, st->font_small);
+      }
+      cur_y += row_h;
+
       st->card_rects.push_back({pad, card1_top, pad + card_w, cur_y});
       y = cur_y + S(16);
 
-      // Section 2: 应用信息（可选）
-      if (!st->info_rows.empty()) {
-        HWND sec2 = mk_static(tr(L"应用信息", L"APP INFO"), pad + S(2), y, card_w, S(18), st->font_sec, false, true);
+      // Section 2: 应用信息（含检查更新 / 发现新版本胶囊）
+      {
+        int upd_bw = st->has_available_update
+                         ? (is_zh() ? S(148) : S(140))
+                         : (is_zh() ? S(82) : S(106));
+        int upd_bh = S(24);
+        std::wstring upd_lbl = st->has_available_update
+                                   ? (std::wstring(tr(L"发现新版本 ", L"Update ")) + format_version_v(st->available_version))
+                                   : std::wstring(tr(L"检查更新", L"Check Updates"));
+        HWND sec2 = mk_static(tr(L"应用信息", L"APP INFO"), pad + S(2), y, card_w - upd_bw - S(12), S(18), st->font_sec, false, true);
         st->sec_statics.push_back(sec2);
-        y += S(22);
+        st->btn_check_update = mk_btn(upd_lbl.c_str(), pad + card_w - upd_bw, y - S(3), upd_bw, upd_bh, kIdAboutCheckUpdate, st->font_small);
+        y += S(24);
 
-        int card2_top = y;
-        int info_rh = S(34);
-        int iy = card2_top;
-        for (size_t i = 0; i < st->info_rows.size(); ++i) {
-          if (i > 0) st->sep_rects.push_back({rx, iy, ctrl_right, iy + 1});
-          const auto& r = st->info_rows[i];
-          mk_static(r.key.c_str(), rx, iy + (info_rh - S(18)) / 2, lbl_w, S(18), st->font_small, true, true, SS_CENTERIMAGE);
-          if (!r.url.empty() && is_http_url(r.url.c_str())) {
-            std::wstring ltxt = r.val + L" ↗";
-            mk_btn(ltxt.c_str(), ctrl_x, iy + (info_rh - S(22)) / 2, ctrl_w, S(22),
-                   kIdAboutInfoLinkBase + static_cast<int>(i), st->font_link);
-          } else {
-            mk_static(r.val.c_str(), ctrl_x, iy + (info_rh - S(18)) / 2, ctrl_w, S(18),
-                      st->font_small, true, false, SS_CENTERIMAGE | SS_ENDELLIPSIS);
+        if (!st->info_rows.empty()) {
+          int card2_top = y;
+          int info_rh = S(34);
+          int iy = card2_top;
+          for (size_t i = 0; i < st->info_rows.size(); ++i) {
+            if (i > 0) st->sep_rects.push_back({rx, iy, ctrl_right, iy + 1});
+            const auto& r = st->info_rows[i];
+            mk_static(r.key.c_str(), rx, iy + (info_rh - S(18)) / 2, lbl_w, S(18), st->font_small, true, true, SS_CENTERIMAGE);
+            if (!r.url.empty() && is_http_url(r.url.c_str())) {
+              std::wstring ltxt = r.val + L" ↗";
+              mk_btn(ltxt.c_str(), ctrl_x, iy + (info_rh - S(22)) / 2, ctrl_w, S(22),
+                     kIdAboutInfoLinkBase + static_cast<int>(i), st->font_link);
+            } else {
+              mk_static(r.val.c_str(), ctrl_x, iy + (info_rh - S(18)) / 2, ctrl_w, S(18),
+                        st->font_small, true, false, SS_CENTERIMAGE | SS_ENDELLIPSIS);
+            }
+            iy += info_rh;
           }
-          iy += info_rh;
+          st->card_rects.push_back({pad, card2_top, pad + card_w, iy});
+          y = iy + S(16);
         }
-        st->card_rects.push_back({pad, card2_top, pad + card_w, iy});
-        y = iy + S(16);
       }
 
       // Section 3: 快捷按键
@@ -1388,6 +1426,15 @@ LRESULT CALLBACK about_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           draw_themed_button(dis, st->tg, BtnStyle::Pill, st->dpi, act, true);
           return TRUE;
         }
+        if (id == kIdAboutAutoUpdateOn || id == kIdAboutAutoUpdateOff) {
+          bool act = (id == kIdAboutAutoUpdateOn) ? st->cur_auto_check_update : !st->cur_auto_check_update;
+          draw_themed_button(dis, st->tg, BtnStyle::Pill, st->dpi, act, true);
+          return TRUE;
+        }
+        if (id == kIdAboutCheckUpdate) {
+          draw_themed_button(dis, st->tg, BtnStyle::Pill, st->dpi, st->has_available_update, false);
+          return TRUE;
+        }
         if (id == kIdAboutUserClear) {
           draw_themed_button(dis, st->tg, BtnStyle::Danger, st->dpi, false, true);
           return TRUE;
@@ -1506,6 +1553,17 @@ LRESULT CALLBACK about_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           if (!st->cur_proxy) return 0;
           cmd = L"proxy";
           break;
+        case kIdAboutAutoUpdateOn:
+          if (st->cur_auto_check_update) return 0;
+          cmd = L"auto_update:on";
+          break;
+        case kIdAboutAutoUpdateOff:
+          if (!st->cur_auto_check_update) return 0;
+          cmd = L"auto_update:off";
+          break;
+        case kIdAboutCheckUpdate:
+          cmd = L"check_update";
+          break;
         default:
           break;
       }
@@ -1548,6 +1606,10 @@ LRESULT CALLBACK about_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           st->cur_close = CloseBehavior::Exit;
         } else if (cmd == L"proxy") {
           st->cur_proxy = !st->cur_proxy;
+        } else if (cmd == L"auto_update:on") {
+          st->cur_auto_check_update = true;
+        } else if (cmd == L"auto_update:off") {
+          st->cur_auto_check_update = false;
         } else if (cmd == L"copy_core") {
           if (st->btn_copy_core) {
             st->copied_core_hint = true;
@@ -3680,7 +3742,8 @@ bool prompt_text(HWND owner, const std::wstring& title, const std::wstring& labe
 AboutAction show_about(HWND owner, const ServiceSummary& summary,
                        const UserStore& personal,
                        std::wstring* out_cmd,
-                       AboutLiveCallback on_live_cmd) {
+                       AboutLiveCallback on_live_cmd,
+                       const UpdateInfo* available_update) {
   static bool registered = false;
   const wchar_t* cls_name = L"MuzikoAboutSettingsDlg";
   HINSTANCE hinst = GetModuleHandleW(nullptr);
@@ -3701,6 +3764,11 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
   st->cur_quality = personal.quality;
   st->cur_close = ConfigStore::load().close_behavior;
   st->cur_proxy = personal.force_proxy;
+  st->cur_auto_check_update = personal.auto_check_update;
+  if (available_update && available_update->has_update && !available_update->latest_version.empty()) {
+    st->has_available_update = true;
+    st->available_version = available_update->latest_version;
+  }
   st->on_live_cmd = std::move(on_live_cmd);
   st->dpi = owner ? GetDpiForWindow(owner) : 96;
 
@@ -4279,6 +4347,920 @@ void show_track_info(HWND owner, const TrackItem& track,
     EnableWindow(owner, TRUE);
     SetForegroundWindow(owner);
   }
+}
+
+namespace {
+
+constexpr UINT WM_APP_UPD_STATE = WM_APP + 240;
+
+enum UpdateCtrlId : int {
+  kIdUpdIgnore = 6701,
+  kIdUpdRelease = 6702,
+  kIdUpdAction = 6703,
+};
+
+std::wstring format_bytes_w(int64_t bytes) {
+  if (bytes <= 0) return L"";
+  wchar_t buf[64]{};
+  if (bytes >= 1024LL * 1024LL) {
+    std::swprintf(buf, 64, L"%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
+  } else if (bytes >= 1024LL) {
+    std::swprintf(buf, 64, L"%.0f KB", static_cast<double>(bytes) / 1024.0);
+  } else {
+    std::swprintf(buf, 64, L"%lld B", static_cast<long long>(bytes));
+  }
+  return buf;
+}
+
+std::wstring normalize_crlf_w(const std::string& utf8) {
+  std::string norm;
+  norm.reserve(utf8.size() + 64);
+  for (size_t i = 0; i < utf8.size(); ++i) {
+    char c = utf8[i];
+    if (c == '\r') {
+      norm.push_back('\r');
+      if (i + 1 >= utf8.size() || utf8[i + 1] != '\n') norm.push_back('\n');
+    } else if (c == '\n') {
+      if (i == 0 || utf8[i - 1] != '\r') norm.push_back('\r');
+      norm.push_back('\n');
+    } else {
+      norm.push_back(c);
+    }
+  }
+  return utf8_to_wide(norm);
+}
+
+std::string normalize_sha256_hex(std::string s) {
+  s = trim_ascii_ws(std::move(s));
+  for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  if (s.rfind("sha256:", 0) == 0) s = trim_ascii_ws(s.substr(7));
+  return s;
+}
+
+bool compute_file_sha256(const std::wstring& path,
+                         const std::shared_ptr<std::atomic<bool>>& cancel,
+                         std::string& hex_out, std::string& err_out) {
+  std::ifstream ifs(std::filesystem::path(path), std::ios::binary);
+  if (!ifs.is_open()) {
+    err_out = tr_u8("无法读取已下载文件", "Failed to open downloaded file");
+    return false;
+  }
+
+  BCRYPT_ALG_HANDLE h_alg = nullptr;
+  BCRYPT_HASH_HANDLE h_hash = nullptr;
+  auto cleanup = [&]() {
+    if (h_hash) { BCryptDestroyHash(h_hash); h_hash = nullptr; }
+    if (h_alg) { BCryptCloseAlgorithmProvider(h_alg, 0); h_alg = nullptr; }
+  };
+
+  if (BCryptOpenAlgorithmProvider(&h_alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0) {
+    err_out = tr_u8("初始化 SHA-256 引擎失败", "Failed to initialize SHA-256 provider");
+    cleanup();
+    return false;
+  }
+
+  DWORD obj_len = 0, hash_len = 0, cb = 0;
+  if (BCryptGetProperty(h_alg, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&obj_len), sizeof(obj_len), &cb, 0) < 0 ||
+      BCryptGetProperty(h_alg, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hash_len), sizeof(hash_len), &cb, 0) < 0 ||
+      obj_len == 0 || hash_len == 0) {
+    err_out = tr_u8("获取 SHA-256 参数失败", "Failed to query SHA-256 properties");
+    cleanup();
+    return false;
+  }
+
+  std::vector<UCHAR> obj_buf(obj_len);
+  std::vector<UCHAR> digest(hash_len);
+  if (BCryptCreateHash(h_alg, &h_hash, obj_buf.data(), obj_len, nullptr, 0, 0) < 0) {
+    err_out = tr_u8("创建 SHA-256 校验上下文失败", "Failed to create SHA-256 hash");
+    cleanup();
+    return false;
+  }
+
+  std::vector<char> chunk(64 * 1024);
+  while (ifs.good()) {
+    if (cancel && cancel->load()) {
+      err_out = tr_u8("已取消更新", "Update cancelled");
+      cleanup();
+      return false;
+    }
+    ifs.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+    std::streamsize n = ifs.gcount();
+    if (n > 0) {
+      if (BCryptHashData(h_hash, reinterpret_cast<PUCHAR>(chunk.data()), static_cast<ULONG>(n), 0) < 0) {
+        err_out = tr_u8("计算 SHA-256 失败", "SHA-256 hashing failed");
+        cleanup();
+        return false;
+      }
+    }
+  }
+
+  if (BCryptFinishHash(h_hash, digest.data(), hash_len, 0) < 0) {
+    err_out = tr_u8("完成 SHA-256 校验失败", "Failed to finalize SHA-256 hash");
+    cleanup();
+    return false;
+  }
+  cleanup();
+
+  static constexpr char kHex[] = "0123456789abcdef";
+  hex_out.clear();
+  hex_out.reserve(digest.size() * 2);
+  for (UCHAR b : digest) {
+    hex_out.push_back(kHex[(b >> 4) & 0xF]);
+    hex_out.push_back(kHex[b & 0xF]);
+  }
+  return true;
+}
+
+bool download_file_winhttp(const std::string& url, const std::wstring& dest_path,
+                           int64_t fallback_total,
+                           const std::shared_ptr<std::atomic<bool>>& cancel,
+                           std::function<void(int64_t, int64_t)> on_progress,
+                           std::string& err_out) {
+  std::wstring wurl = utf8_to_wide(url);
+  if (wurl.empty()) {
+    err_out = tr_u8("下载地址为空", "Download URL is empty");
+    return false;
+  }
+
+  URL_COMPONENTSW uc{};
+  uc.dwStructSize = sizeof(uc);
+  uc.dwSchemeLength = static_cast<DWORD>(-1);
+  uc.dwHostNameLength = static_cast<DWORD>(-1);
+  uc.dwUrlPathLength = static_cast<DWORD>(-1);
+  uc.dwExtraInfoLength = static_cast<DWORD>(-1);
+  if (!WinHttpCrackUrl(wurl.c_str(), static_cast<DWORD>(wurl.size()), 0, &uc) ||
+      uc.dwHostNameLength == 0) {
+    err_out = tr_u8("无效的下载地址", "Invalid download URL");
+    return false;
+  }
+
+  std::wstring host(uc.lpszHostName, uc.dwHostNameLength);
+  std::wstring path;
+  if (uc.dwUrlPathLength > 0) path.assign(uc.lpszUrlPath, uc.dwUrlPathLength);
+  if (uc.dwExtraInfoLength > 0) path.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
+  if (path.empty()) path = L"/";
+  bool is_https = (uc.nScheme == INTERNET_SCHEME_HTTPS);
+
+  HINTERNET h_sess = WinHttpOpen(L"Muziko-Updater/1.0",
+                                 WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+  if (!h_sess) {
+    h_sess = WinHttpOpen(L"Muziko-Updater/1.0",
+                         WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+  }
+  if (!h_sess) {
+    err_out = tr_u8("初始化 WinHTTP 失败", "Failed to initialize WinHTTP");
+    return false;
+  }
+
+  HINTERNET h_conn = nullptr;
+  HINTERNET h_req = nullptr;
+  auto close_all = [&]() {
+    if (h_req) { WinHttpCloseHandle(h_req); h_req = nullptr; }
+    if (h_conn) { WinHttpCloseHandle(h_conn); h_conn = nullptr; }
+    if (h_sess) { WinHttpCloseHandle(h_sess); h_sess = nullptr; }
+  };
+
+  WinHttpSetTimeouts(h_sess, 15000, 15000, 30000, 60000);
+#ifndef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
+  constexpr DWORD kTls13 = 0x00002000;
+#else
+  constexpr DWORD kTls13 = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+#endif
+  DWORD tls_flags = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | kTls13;
+  if (!WinHttpSetOption(h_sess, WINHTTP_OPTION_SECURE_PROTOCOLS, &tls_flags, sizeof(tls_flags))) {
+    tls_flags = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+    WinHttpSetOption(h_sess, WINHTTP_OPTION_SECURE_PROTOCOLS, &tls_flags, sizeof(tls_flags));
+  }
+
+  h_conn = WinHttpConnect(h_sess, host.c_str(), uc.nPort, 0);
+  if (!h_conn) {
+    err_out = tr_u8("连接下载服务器失败", "Failed to connect to download server");
+    close_all();
+    return false;
+  }
+
+  DWORD req_flags = is_https ? WINHTTP_FLAG_SECURE : 0;
+  h_req = WinHttpOpenRequest(h_conn, L"GET", path.c_str(), nullptr,
+                             WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, req_flags);
+  if (!h_req) {
+    err_out = tr_u8("创建下载请求失败", "Failed to create HTTP request");
+    close_all();
+    return false;
+  }
+
+  DWORD redir_policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+  WinHttpSetOption(h_req, WINHTTP_OPTION_REDIRECT_POLICY, &redir_policy, sizeof(redir_policy));
+
+  if (!WinHttpSendRequest(h_req, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                          WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+      !WinHttpReceiveResponse(h_req, nullptr)) {
+    err_out = tr_u8("下载请求失败，请检查网络连接", "Download request failed");
+    close_all();
+    return false;
+  }
+
+  DWORD status_code = 0;
+  DWORD status_sz = sizeof(status_code);
+  if (!WinHttpQueryHeaders(h_req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                           WINHTTP_HEADER_NAME_BY_INDEX, &status_code, &status_sz,
+                           WINHTTP_NO_HEADER_INDEX) ||
+      status_code != 200) {
+    err_out = std::string(tr_u8("服务器返回异常状态：", "Unexpected HTTP status: ")) + std::to_string(status_code);
+    close_all();
+    return false;
+  }
+
+  int64_t total_bytes = fallback_total;
+  wchar_t len_buf[64]{};
+  DWORD len_sz = sizeof(len_buf);
+  if (WinHttpQueryHeaders(h_req, WINHTTP_QUERY_CONTENT_LENGTH,
+                          WINHTTP_HEADER_NAME_BY_INDEX, len_buf, &len_sz,
+                          WINHTTP_NO_HEADER_INDEX)) {
+    int64_t parsed = _wtoi64(len_buf);
+    if (parsed > 0) total_bytes = parsed;
+  }
+
+  std::ofstream ofs(std::filesystem::path(dest_path), std::ios::binary | std::ios::trunc);
+  if (!ofs.is_open()) {
+    err_out = tr_u8("无法创建临时安装包文件", "Failed to create temporary file");
+    close_all();
+    return false;
+  }
+
+  std::vector<char> buf(64 * 1024);
+  int64_t downloaded = 0;
+  uint64_t last_report = 0;
+  if (on_progress) on_progress(0, total_bytes);
+
+  while (true) {
+    if (cancel && cancel->load()) {
+      ofs.close();
+      std::error_code ec;
+      std::filesystem::remove(std::filesystem::path(dest_path), ec);
+      err_out = tr_u8("已取消下载", "Download cancelled");
+      close_all();
+      return false;
+    }
+    DWORD avail = 0;
+    if (!WinHttpQueryDataAvailable(h_req, &avail)) {
+      err_out = tr_u8("读取下载流失败", "Failed to read download stream");
+      ofs.close();
+      std::error_code ec;
+      std::filesystem::remove(std::filesystem::path(dest_path), ec);
+      close_all();
+      return false;
+    }
+    if (avail == 0) break;
+    DWORD to_read = std::min<DWORD>(avail, static_cast<DWORD>(buf.size()));
+    DWORD got = 0;
+    if (!WinHttpReadData(h_req, buf.data(), to_read, &got)) {
+      err_out = tr_u8("下载中断，请重试", "Download interrupted");
+      ofs.close();
+      std::error_code ec;
+      std::filesystem::remove(std::filesystem::path(dest_path), ec);
+      close_all();
+      return false;
+    }
+    if (got == 0) break;
+    ofs.write(buf.data(), static_cast<std::streamsize>(got));
+    if (!ofs.good()) {
+      err_out = tr_u8("写入临时文件失败（磁盘空间不足）", "Failed to write temporary file");
+      ofs.close();
+      std::error_code ec;
+      std::filesystem::remove(std::filesystem::path(dest_path), ec);
+      close_all();
+      return false;
+    }
+    downloaded += static_cast<int64_t>(got);
+    uint64_t now = GetTickCount64();
+    if (on_progress && (now - last_report >= 80 || (total_bytes > 0 && downloaded >= total_bytes))) {
+      last_report = now;
+      on_progress(downloaded, total_bytes);
+    }
+  }
+
+  ofs.flush();
+  ofs.close();
+  close_all();
+  if (downloaded <= 0) {
+    std::error_code ec;
+    std::filesystem::remove(std::filesystem::path(dest_path), ec);
+    err_out = tr_u8("下载的文件为空", "Downloaded file is empty");
+    return false;
+  }
+  if (on_progress) on_progress(downloaded, total_bytes > 0 ? total_bytes : downloaded);
+  return true;
+}
+
+std::wstring get_current_exe_path() {
+  std::wstring buf(MAX_PATH, L'\0');
+  while (true) {
+    DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
+    if (n == 0) return {};
+    if (n < buf.size() - 1) {
+      buf.resize(n);
+      return buf;
+    }
+    if (buf.size() >= 32768) return {};
+    buf.resize(buf.size() * 2);
+  }
+}
+
+std::wstring choose_update_temp_exe_path(const std::wstring& current_exe) {
+  DWORD pid = GetCurrentProcessId();
+  std::wstring fname = L"muziko_update_" + std::to_wstring(pid) + L".exe.tmp";
+  // 优先放在目标 exe 同目录，使 move /y 为同卷原子替换；不可写时退回 %TEMP%。
+  if (!current_exe.empty()) {
+    std::filesystem::path same_dir = std::filesystem::path(current_exe).parent_path() / fname;
+    std::ofstream probe(same_dir, std::ios::binary | std::ios::trunc);
+    if (probe.is_open()) {
+      probe.close();
+      std::error_code ec;
+      std::filesystem::remove(same_dir, ec);
+      return same_dir.wstring();
+    }
+  }
+  wchar_t tmp_dir[MAX_PATH]{};
+  DWORD n = GetTempPathW(MAX_PATH, tmp_dir);
+  std::filesystem::path base = (n > 0 && n < MAX_PATH) ? std::filesystem::path(tmp_dir) : std::filesystem::temp_directory_path();
+  return (base / fname).wstring();
+}
+
+bool launch_in_place_update_script(const std::wstring& downloaded_exe, std::string& err_out) {
+  std::wstring cur_exe = get_current_exe_path();
+  if (cur_exe.empty()) {
+    err_out = tr_u8("无法获取当前程序路径", "Failed to resolve current executable path");
+    return false;
+  }
+  wchar_t tmp_dir[MAX_PATH]{};
+  DWORD n = GetTempPathW(MAX_PATH, tmp_dir);
+  std::filesystem::path base = (n > 0 && n < MAX_PATH) ? std::filesystem::path(tmp_dir) : std::filesystem::temp_directory_path();
+  DWORD pid = GetCurrentProcessId();
+  std::filesystem::path script_path = base / (L"muziko_updater_" + std::to_wstring(pid) + L".cmd");
+
+  std::string src_u8 = wide_to_utf8(downloaded_exe);
+  std::string dst_u8 = wide_to_utf8(cur_exe);
+  std::ostringstream bat;
+  bat << "@echo off\r\n"
+      << "chcp 65001 >nul\r\n"
+      << "setlocal\r\n"
+      << "set \"PID=" << pid << "\"\r\n"
+      << "set \"SRC=" << src_u8 << "\"\r\n"
+      << "set \"DST=" << dst_u8 << "\"\r\n"
+      << "set /a WAITS=0\r\n"
+      << ":wait_loop\r\n"
+      << "tasklist /FI \"PID eq %PID%\" /FO CSV /NH 2>nul | find \"\\\"%PID%\\\"\" >nul\r\n"
+      << "if not errorlevel 1 (\r\n"
+      << "  set /a WAITS+=1\r\n"
+      << "  if %WAITS% LSS 30 (\r\n"
+      << "    timeout /t 1 /nobreak >nul\r\n"
+      << "    goto wait_loop\r\n"
+      << "  )\r\n"
+      << ")\r\n"
+      << "set /a RETRIES=0\r\n"
+      << ":move_loop\r\n"
+      << "move /y \"%SRC%\" \"%DST%\" >nul 2>&1\r\n"
+      << "if errorlevel 1 (\r\n"
+      << "  set /a RETRIES+=1\r\n"
+      << "  if %RETRIES% LSS 15 (\r\n"
+      << "    timeout /t 1 /nobreak >nul\r\n"
+      << "    goto move_loop\r\n"
+      << "  )\r\n"
+      << "  del /f /q \"%~f0\" >nul 2>&1\r\n"
+      << "  exit /b 1\r\n"
+      << ")\r\n"
+      << "start \"\" \"%DST%\"\r\n"
+      << "del /f /q \"%~f0\" >nul 2>&1\r\n";
+
+  {
+    std::ofstream ofs(script_path, std::ios::binary | std::ios::trunc);
+    if (!ofs.is_open()) {
+      err_out = tr_u8("无法创建更新脚本", "Failed to create updater script");
+      return false;
+    }
+    std::string content = bat.str();
+    ofs.write(content.data(), static_cast<std::streamsize>(content.size()));
+    ofs.flush();
+    if (!ofs.good()) {
+      err_out = tr_u8("写入更新脚本失败", "Failed to write updater script");
+      return false;
+    }
+  }
+
+  std::wstring cmdline = L"cmd.exe /c \"" + script_path.wstring() + L"\"";
+  std::vector<wchar_t> cmd_buf(cmdline.begin(), cmdline.end());
+  cmd_buf.push_back(L'\0');
+
+  STARTUPINFOW si{};
+  si.cb = sizeof(si);
+  si.dwFlags = STARTF_USESHOWWINDOW;
+  si.wShowWindow = SW_HIDE;
+  PROCESS_INFORMATION pi{};
+  if (!CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, FALSE,
+                      CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) {
+    std::error_code ec;
+    std::filesystem::remove(script_path, ec);
+    err_out = tr_u8("启动更新脚本失败", "Failed to launch updater script");
+    return false;
+  }
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  return true;
+}
+
+struct UpdateDialogState {
+  UpdateInfo info;
+  UpdateDialogAction action = UpdateDialogAction::Close;
+  bool done = false;
+  std::atomic<bool> alive{true};
+  std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false);
+
+  std::mutex mu;
+  bool busy = false;
+  bool is_error = false;
+  bool finished_restart = false;
+  float progress = 0.0f;
+  std::wstring status_text;
+
+  UINT dpi = 96;
+  DialogThemeGdi tg;
+  HFONT font_title = nullptr;
+  HFONT font_sub = nullptr;
+  HFONT font_body = nullptr;
+  HFONT font_small = nullptr;
+
+  RECT notes_card_rc{};
+  RECT prog_bar_rc{};
+  HWND lbl_status = nullptr;
+  HWND ed_notes = nullptr;
+  HWND btn_ignore = nullptr;
+  HWND btn_release = nullptr;
+  HWND btn_cancel = nullptr;
+  HWND btn_action = nullptr;
+  std::vector<HWND> muted_statics;
+};
+
+void update_dialog_sync_ui(HWND hwnd, UpdateDialogState* st) {
+  if (!st) return;
+  bool busy = false;
+  bool restart = false;
+  std::wstring status;
+  {
+    std::lock_guard<std::mutex> lk(st->mu);
+    busy = st->busy;
+    restart = st->finished_restart;
+    status = st->status_text;
+  }
+  if (st->lbl_status) {
+    SetWindowTextW(st->lbl_status, status.c_str());
+    InvalidateRect(st->lbl_status, nullptr, TRUE);
+  }
+  if (st->btn_ignore) EnableWindow(st->btn_ignore, busy ? FALSE : TRUE);
+  if (st->btn_action) {
+    EnableWindow(st->btn_action, busy ? FALSE : TRUE);
+    SetWindowTextW(st->btn_action,
+                   busy ? tr(L"更新中…", L"Updating…")
+                        : (st->info.can_in_place_exe_update() ? tr(L"立即更新", L"Update Now")
+                                                              : tr(L"前往下载", L"Download")));
+  }
+  if (st->btn_cancel) {
+    SetWindowTextW(st->btn_cancel, busy ? tr(L"取消下载", L"Cancel") : tr(L"稍后", L"Later"));
+  }
+  InvalidateRect(hwnd, &st->prog_bar_rc, TRUE);
+  if (restart) {
+    st->action = UpdateDialogAction::AppliedAndRestart;
+    st->done = true;
+    DestroyWindow(hwnd);
+  }
+}
+
+void start_in_place_update_worker(HWND hwnd, std::shared_ptr<UpdateDialogState> st) {
+  if (!st) return;
+  auto cancel = std::make_shared<std::atomic<bool>>(false);
+  st->cancel = cancel;
+  {
+    std::lock_guard<std::mutex> lk(st->mu);
+    st->busy = true;
+    st->is_error = false;
+    st->finished_restart = false;
+    st->progress = 0.0f;
+    st->status_text = tr(L"正在连接下载服务器…", L"Connecting to download server…");
+  }
+  update_dialog_sync_ui(hwnd, st.get());
+
+  UpdateInfo info = st->info;
+  std::thread([hwnd, st, cancel, info]() {
+    auto notify = [&]() {
+      if (st->alive.load() && IsWindow(hwnd)) {
+        PostMessageW(hwnd, WM_APP_UPD_STATE, 0, 0);
+      }
+    };
+    auto fail = [&](const std::string& msg, bool cancelled) {
+      std::lock_guard<std::mutex> lk(st->mu);
+      st->busy = false;
+      st->is_error = !cancelled;
+      st->progress = 0.0f;
+      st->status_text = utf8_to_wide(msg);
+      notify();
+    };
+
+    std::wstring cur_exe = get_current_exe_path();
+    std::wstring temp_exe = choose_update_temp_exe_path(cur_exe);
+    std::string err;
+
+    bool dl_ok = download_file_winhttp(
+        info.download_url, temp_exe, info.asset_size, cancel,
+        [&](int64_t got, int64_t total) {
+          std::lock_guard<std::mutex> lk(st->mu);
+          if (total > 0) {
+            st->progress = std::clamp(static_cast<float>(got) / static_cast<float>(total), 0.0f, 1.0f);
+            int pct = static_cast<int>(std::lround(st->progress * 100.0f));
+            st->status_text = std::wstring(tr(L"正在下载更新 ", L"Downloading ")) +
+                              std::to_wstring(pct) + L"% (" + format_bytes_w(got) + L" / " + format_bytes_w(total) + L")";
+          } else {
+            st->progress = 0.0f;
+            st->status_text = std::wstring(tr(L"正在下载更新 ", L"Downloading ")) + format_bytes_w(got);
+          }
+          notify();
+        },
+        err);
+
+    if (!dl_ok) {
+      fail(err.empty() ? tr_u8("下载失败", "Download failed") : err, cancel->load());
+      return;
+    }
+
+    std::string expected_sha = normalize_sha256_hex(info.sha256);
+    if (!expected_sha.empty()) {
+      {
+        std::lock_guard<std::mutex> lk(st->mu);
+        st->progress = 1.0f;
+        st->status_text = tr(L"正在校验 SHA-256 完整性…", L"Verifying SHA-256 checksum…");
+      }
+      notify();
+
+      std::string actual_sha;
+      if (!compute_file_sha256(temp_exe, cancel, actual_sha, err)) {
+        std::error_code ec;
+        std::filesystem::remove(std::filesystem::path(temp_exe), ec);
+        fail(err.empty() ? tr_u8("SHA-256 校验失败", "SHA-256 verification failed") : err, cancel->load());
+        return;
+      }
+      if (actual_sha != expected_sha) {
+        std::error_code ec;
+        std::filesystem::remove(std::filesystem::path(temp_exe), ec);
+        fail(tr_u8("SHA-256 校验不匹配，已删除下载文件", "SHA-256 mismatch; downloaded file removed"), false);
+        return;
+      }
+    }
+
+    if (cancel->load()) {
+      std::error_code ec;
+      std::filesystem::remove(std::filesystem::path(temp_exe), ec);
+      fail(tr_u8("已取消更新", "Update cancelled"), true);
+      return;
+    }
+
+    {
+      std::lock_guard<std::mutex> lk(st->mu);
+      st->progress = 1.0f;
+      st->status_text = tr(L"校验通过，正在准备替换并重启…", L"Verified. Preparing to restart…");
+    }
+    notify();
+
+    if (!launch_in_place_update_script(temp_exe, err)) {
+      std::error_code ec;
+      std::filesystem::remove(std::filesystem::path(temp_exe), ec);
+      fail(err.empty() ? tr_u8("启动更新脚本失败", "Failed to launch updater script") : err, false);
+      return;
+    }
+
+    {
+      std::lock_guard<std::mutex> lk(st->mu);
+      st->busy = false;
+      st->finished_restart = true;
+    }
+    notify();
+  }).detach();
+}
+
+LRESULT CALLBACK update_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  auto* holder = reinterpret_cast<std::shared_ptr<UpdateDialogState>*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  auto st = holder ? *holder : nullptr;
+  switch (msg) {
+    case WM_NCCREATE:
+      SetWindowLongPtrW(hwnd, GWLP_USERDATA,
+                        reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
+      return TRUE;
+    case WM_CREATE: {
+      if (!st) return -1;
+      UINT dpi = st->dpi ? st->dpi : 96;
+      auto S = [&](int d) { return scale_px(d, dpi); };
+      st->tg.rebuild(current_dialog_theme());
+      apply_dark_titlebar(hwnd, st->tg.is_dark);
+
+      st->font_title = make_ui_font(17, dpi, FW_SEMIBOLD);
+      st->font_sub = make_ui_font(13, dpi, FW_SEMIBOLD);
+      st->font_body = make_ui_font(13, dpi, FW_NORMAL);
+      st->font_small = make_ui_font(12, dpi, FW_NORMAL);
+
+      RECT cli{};
+      GetClientRect(hwnd, &cli);
+      int cw = cli.right - cli.left;
+      int ch = cli.bottom - cli.top;
+      int pad = S(20);
+      int content_w = cw - pad * 2;
+      int y = S(16);
+
+      auto mk_static = [&](const wchar_t* text, int x, int yy, int w, int h, HFONT f, bool muted, DWORD extra = 0) {
+        HWND c = CreateWindowExW(0, L"STATIC", text, WS_CHILD | WS_VISIBLE | SS_NOPREFIX | extra,
+                                 x, yy, w, h, hwnd, nullptr, nullptr, nullptr);
+        SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
+        if (muted) st->muted_statics.push_back(c);
+        return c;
+      };
+      auto mk_btn = [&](const wchar_t* text, int x, int yy, int w, int h, int id, HFONT f) {
+        HWND c = CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+                                 x, yy, w, h, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
+        SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
+        return c;
+      };
+
+      mk_static(tr(L"发现新版本", L"Update Available"), pad, y, content_w, S(24), st->font_title, false);
+      y += S(26);
+
+      std::wstring ver_line = std::wstring(tr(L"当前 ", L"Current ")) +
+                              format_version_v(st->info.current_version.empty() ? APP_VERSION : st->info.current_version) +
+                              L"  →  " + std::wstring(tr(L"最新 ", L"Latest ")) +
+                              format_version_v(st->info.latest_version);
+      if (st->info.asset_size > 0) {
+        ver_line += L"   ·   " + format_bytes_w(st->info.asset_size);
+      }
+      mk_static(ver_line.c_str(), pad, y, content_w, S(20), st->font_sub, true, SS_ENDELLIPSIS);
+      y += S(26);
+
+      int btn_h = S(32);
+      int status_h = S(18);
+      int prog_h = S(6);
+      int footer_y = ch - pad - btn_h;
+      int prog_y = footer_y - S(14) - prog_h;
+      int status_y = prog_y - S(6) - status_h;
+      int notes_b = status_y - S(12);
+
+      st->notes_card_rc = {pad, y, pad + content_w, std::max<int>(y + S(120), notes_b)};
+      int inner = S(10);
+      std::wstring notes_w = st->info.release_notes.empty()
+                                 ? std::wstring(tr(L"暂无更新说明。", L"No release notes provided."))
+                                 : normalize_crlf_w(st->info.release_notes);
+      st->ed_notes = CreateWindowExW(
+          0, L"EDIT", notes_w.c_str(),
+          WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
+          st->notes_card_rc.left + inner, st->notes_card_rc.top + inner,
+          (st->notes_card_rc.right - st->notes_card_rc.left) - inner * 2,
+          (st->notes_card_rc.bottom - st->notes_card_rc.top) - inner * 2,
+          hwnd, nullptr, nullptr, nullptr);
+      SendMessageW(st->ed_notes, WM_SETFONT, reinterpret_cast<WPARAM>(st->font_body), TRUE);
+
+      std::wstring init_status;
+      if (!st->info.published_at.empty()) {
+        init_status = std::wstring(tr(L"发布时间：", L"Published: ")) + utf8_to_wide(st->info.published_at.substr(0, 10));
+      }
+      st->lbl_status = mk_static(init_status.c_str(), pad, status_y, content_w, status_h, st->font_small, true, SS_ENDELLIPSIS);
+      st->prog_bar_rc = {pad, prog_y, pad + content_w, prog_y + prog_h};
+
+      int gap = S(8);
+      int w_ign = is_zh() ? S(92) : S(106);
+      int w_rel = is_zh() ? S(92) : S(106);
+      int w_can = is_zh() ? S(76) : S(80);
+      int w_act = is_zh() ? S(96) : S(108);
+
+      st->btn_ignore = mk_btn(tr(L"忽略此版本", L"Ignore"), pad, footer_y, w_ign, btn_h, kIdUpdIgnore, st->font_body);
+      st->btn_release = mk_btn(tr(L"查看发布页", L"Release Page"), pad + w_ign + gap, footer_y, w_rel, btn_h, kIdUpdRelease, st->font_body);
+      if (st->info.release_url.empty()) EnableWindow(st->btn_release, FALSE);
+
+      int rx = pad + content_w - w_act;
+      st->btn_action = mk_btn(st->info.can_in_place_exe_update() ? tr(L"立即更新", L"Update Now")
+                                                                 : tr(L"前往下载", L"Download"),
+                              rx, footer_y, w_act, btn_h, kIdUpdAction, st->font_body);
+      st->btn_cancel = mk_btn(tr(L"稍后", L"Later"), rx - gap - w_can, footer_y, w_can, btn_h, IDCANCEL, st->font_body);
+      return 0;
+    }
+    case WM_APP_UPD_STATE:
+      update_dialog_sync_ui(hwnd, st.get());
+      return 0;
+    case WM_ERASEBKGND:
+      if (st && st->tg.br_bg) {
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        FillRect(reinterpret_cast<HDC>(wp), &rc, st->tg.br_bg);
+        return 1;
+      }
+      break;
+    case WM_PAINT: {
+      PAINTSTRUCT ps{};
+      HDC hdc = BeginPaint(hwnd, &ps);
+      if (st) {
+        draw_round_box(hdc, st->notes_card_rc, scale_px(10, st->dpi), st->tg.card, st->tg.border, 1);
+        float prog = 0.0f;
+        bool busy = false;
+        {
+          std::lock_guard<std::mutex> lk(st->mu);
+          prog = st->progress;
+          busy = st->busy;
+        }
+        if (busy || prog > 0.0f) {
+          int rad = std::max<int>(2, (st->prog_bar_rc.bottom - st->prog_bar_rc.top) / 2);
+          draw_round_box(hdc, st->prog_bar_rc, rad, st->tg.border, st->tg.border, 0);
+          if (prog > 0.0f) {
+            int full_w = st->prog_bar_rc.right - st->prog_bar_rc.left;
+            int fill_w = std::max<int>(rad * 2, static_cast<int>(std::lround(full_w * std::clamp(prog, 0.0f, 1.0f))));
+            RECT frc = st->prog_bar_rc;
+            frc.right = std::min<int>(st->prog_bar_rc.right, st->prog_bar_rc.left + fill_w);
+            draw_round_box(hdc, frc, rad, st->tg.accent, st->tg.accent, 0);
+          }
+        }
+      }
+      EndPaint(hwnd, &ps);
+      return 0;
+    }
+    case WM_CTLCOLORDLG:
+      if (st && st->tg.br_bg) return reinterpret_cast<LRESULT>(st->tg.br_bg);
+      break;
+    case WM_CTLCOLORSTATIC:
+      if (st && st->tg.br_bg) {
+        HWND ctrl = reinterpret_cast<HWND>(lp);
+        HDC hdc = reinterpret_cast<HDC>(wp);
+        if (ctrl == st->ed_notes) {
+          SetTextColor(hdc, st->tg.text);
+          SetBkColor(hdc, st->tg.card);
+          return reinterpret_cast<LRESULT>(st->tg.br_card);
+        }
+        if (ctrl == st->lbl_status) {
+          bool err = false;
+          {
+            std::lock_guard<std::mutex> lk(st->mu);
+            err = st->is_error;
+          }
+          SetTextColor(hdc, err ? st->tg.danger : st->tg.text_sec);
+          SetBkMode(hdc, TRANSPARENT);
+          return reinterpret_cast<LRESULT>(st->tg.br_bg);
+        }
+        bool muted = std::find(st->muted_statics.begin(), st->muted_statics.end(), ctrl) != st->muted_statics.end();
+        SetTextColor(hdc, muted ? st->tg.text_sec : st->tg.text);
+        SetBkMode(hdc, TRANSPARENT);
+        return reinterpret_cast<LRESULT>(st->tg.br_bg);
+      }
+      break;
+    case WM_DRAWITEM:
+      if (st && lp) {
+        auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
+        int id = static_cast<int>(dis->CtlID);
+        if (id == kIdUpdAction) {
+          draw_themed_button(dis, st->tg, BtnStyle::Primary, st->dpi, false, false);
+          return TRUE;
+        }
+        if (id == kIdUpdIgnore) {
+          draw_themed_button(dis, st->tg, BtnStyle::Subtle, st->dpi, false, false);
+          return TRUE;
+        }
+        draw_themed_button(dis, st->tg, BtnStyle::Secondary, st->dpi, false, false);
+        return TRUE;
+      }
+      break;
+    case WM_COMMAND: {
+      if (!st) break;
+      int id = LOWORD(wp);
+      if (id == IDCANCEL) {
+        bool busy = false;
+        {
+          std::lock_guard<std::mutex> lk(st->mu);
+          busy = st->busy;
+        }
+        if (busy) {
+          if (st->cancel) st->cancel->store(true);
+          return 0;
+        }
+        st->action = UpdateDialogAction::Close;
+        st->done = true;
+        DestroyWindow(hwnd);
+        return 0;
+      }
+      if (id == kIdUpdIgnore) {
+        st->action = UpdateDialogAction::IgnoreVersion;
+        st->done = true;
+        DestroyWindow(hwnd);
+        return 0;
+      }
+      if (id == kIdUpdRelease) {
+        std::wstring u = utf8_to_wide(st->info.release_url);
+        if (is_http_url(u.c_str())) {
+          ShellExecuteW(hwnd, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        return 0;
+      }
+      if (id == kIdUpdAction) {
+        if (st->info.can_in_place_exe_update()) {
+          start_in_place_update_worker(hwnd, st);
+        } else {
+          std::string target = !st->info.download_url.empty() ? st->info.download_url : st->info.release_url;
+          std::wstring u = utf8_to_wide(target);
+          if (is_http_url(u.c_str())) {
+            ShellExecuteW(hwnd, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+          }
+          st->action = UpdateDialogAction::DownloadInBrowser;
+          st->done = true;
+          DestroyWindow(hwnd);
+        }
+        return 0;
+      }
+      break;
+    }
+    case WM_CLOSE:
+      if (st) {
+        if (st->cancel) st->cancel->store(true);
+        st->action = UpdateDialogAction::Close;
+        st->done = true;
+      }
+      DestroyWindow(hwnd);
+      return 0;
+    case WM_DESTROY:
+      if (st) {
+        st->alive.store(false);
+        if (st->cancel) st->cancel->store(true);
+        auto del_f = [](HFONT& f) {
+          if (f) { DeleteObject(f); f = nullptr; }
+        };
+        del_f(st->font_title);
+        del_f(st->font_sub);
+        del_f(st->font_body);
+        del_f(st->font_small);
+      }
+      return 0;
+    default:
+      break;
+  }
+  return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+}  // namespace
+
+UpdateDialogAction show_update_dialog(HWND owner, const UpdateInfo& info) {
+  static bool registered = false;
+  const wchar_t* cls_name = L"MuzikoUpdateDlg";
+  HINSTANCE hinst = GetModuleHandleW(nullptr);
+  if (!registered) {
+    WNDCLASSEXW wc{}; wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = update_dialog_proc;
+    wc.hInstance = hinst;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hbrBackground = nullptr;
+    wc.lpszClassName = cls_name;
+    RegisterClassExW(&wc);
+    registered = true;
+  }
+
+  auto st = std::make_shared<UpdateDialogState>();
+  st->info = info;
+  st->dpi = owner ? GetDpiForWindow(owner) : 96;
+
+  int w = scale_px(540, st->dpi);
+  int h = scale_px(440, st->dpi);
+  POINT p = center_dialog_pos(owner, w, h);
+  if (owner) EnableWindow(owner, FALSE);
+  HWND dlg = CreateWindowExW(
+      WS_EX_DLGMODALFRAME, cls_name, tr(L"软件更新 · 众乐乐", L"Software Update · Muziko"),
+      WS_POPUP | WS_CAPTION | WS_SYSMENU,
+      p.x, p.y, w, h, owner, nullptr, hinst, &st);
+  if (!dlg) {
+    if (owner) EnableWindow(owner, TRUE);
+    return UpdateDialogAction::Close;
+  }
+
+  ShowWindow(dlg, SW_SHOW);
+  UpdateWindow(dlg);
+
+  MSG m{};
+  BOOL gm = 1;
+  while (!st->done && IsWindow(dlg) && (gm = GetMessageW(&m, nullptr, 0, 0)) > 0) {
+    if (m.message == WM_KEYDOWN && m.wParam == VK_ESCAPE) {
+      SendMessageW(dlg, WM_COMMAND, IDCANCEL, 0);
+      continue;
+    }
+    if (!IsDialogMessageW(dlg, &m)) {
+      TranslateMessage(&m);
+      DispatchMessageW(&m);
+    }
+  }
+  st->alive.store(false);
+  if (IsWindow(dlg)) DestroyWindow(dlg);
+  if (gm == 0) PostQuitMessage(static_cast<int>(m.wParam));
+  if (owner) {
+    EnableWindow(owner, TRUE);
+    SetForegroundWindow(owner);
+  }
+  return st->action;
 }
 
 }  // namespace muziko::dialogs

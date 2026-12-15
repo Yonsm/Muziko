@@ -413,6 +413,16 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           KillTimer(hwnd_, kTimerRescan);
           invalidate(false);
         }
+      } else if (wp == kTimerUpdateCheck) {
+        KillTimer(hwnd_, kTimerUpdateCheck);
+        if (user_store_.auto_check_update) {
+          int64_t now_sec = static_cast<int64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+              std::chrono::system_clock::now().time_since_epoch()).count());
+          constexpr int64_t kUpdateCooldownSec = 24LL * 60 * 60;
+          if (config_.last_update_check_at <= 0 || now_sec - config_.last_update_check_at >= kUpdateCooldownSec) {
+            check_for_updates(false, false);
+          }
+        }
       }
       return 0;
     case WM_COMMAND:
@@ -630,6 +640,7 @@ void MainWindow::on_create() {
     active_tab_ = tab_from_key(user_store_.tab);
     active_online_source_ = user_store_.online_source;
     bootstrap_health();
+    SetTimer(hwnd_, kTimerUpdateCheck, 9000, nullptr);
   }
 }
 
@@ -807,6 +818,7 @@ void MainWindow::on_destroy() {
   KillTimer(hwnd_, kTimerInertia);
   KillTimer(hwnd_, kTimerRescan);
   KillTimer(hwnd_, kTimerSearchDebounce);
+  KillTimer(hwnd_, kTimerUpdateCheck);
 
   WINDOWPLACEMENT wp{sizeof(wp)};
   if (GetWindowPlacement(hwnd_, &wp)) {
@@ -1060,6 +1072,69 @@ void MainWindow::handle_scheme_url(const std::wstring& uri, bool probe) {
       apply_transfer_imported(res);
     };
   });
+}
+
+bool MainWindow::has_visible_update() const {
+  return available_update_.has_value() && available_update_->has_update &&
+         !available_update_->latest_version.empty() &&
+         available_update_->latest_version != user_store_.ignored_update_version;
+}
+
+void MainWindow::check_for_updates(bool manual, bool force) {
+  if (update_checking_) {
+    if (manual) show_toast(tr_u8("正在检查更新…", "Checking for updates…"), false);
+    return;
+  }
+  update_checking_ = true;
+  if (manual) show_toast(tr_u8("正在检查更新…", "Checking for updates…"), false);
+  run_bg_task([this, manual, force]() -> std::function<void()> {
+    MuzikoClient cli;
+    UpdateInfo info;
+    std::string err;
+    bool ok = cli.check_update(force, info, err);
+    return [this, manual, ok, info = std::move(info), err = std::move(err)]() mutable {
+      update_checking_ = false;
+      if (!ok) {
+        if (manual) {
+          show_toast(err.empty() ? tr_u8("检查更新失败", "Failed to check for updates") : err, true);
+        }
+        return;
+      }
+      int64_t now_sec = static_cast<int64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+          std::chrono::system_clock::now().time_since_epoch()).count());
+      config_.last_update_check_at = now_sec;
+      ConfigStore::save(config_);
+
+      if (info.has_update && !info.latest_version.empty()) {
+        if (!manual && info.latest_version == user_store_.ignored_update_version) {
+          available_update_.reset();
+          invalidate(false);
+          return;
+        }
+        available_update_ = info;
+        invalidate(false);
+        if (manual) open_update_dialog(info);
+      } else {
+        available_update_.reset();
+        invalidate(false);
+        if (manual) show_toast(tr_u8("当前已是最新版本", "You're up to date"), false);
+      }
+    };
+  });
+}
+
+void MainWindow::open_update_dialog(const UpdateInfo& info) {
+  auto act = dialogs::show_update_dialog(hwnd_, info);
+  if (act == dialogs::UpdateDialogAction::IgnoreVersion) {
+    user_store_.ignored_update_version = info.latest_version;
+    user_store_.save();
+    available_update_.reset();
+    invalidate(false);
+    show_toast(tr_u8("已忽略该版本更新提示", "Ignored this version"), false);
+  } else if (act == dialogs::UpdateDialogAction::AppliedAndRestart) {
+    really_quit_ = true;
+    DestroyWindow(hwnd_);
+  }
 }
 
 }  // namespace muziko

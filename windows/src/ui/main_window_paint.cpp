@@ -368,6 +368,13 @@ void MainWindow::on_paint() {
     brush->SetColor(brand_hover_ ? theme_.accent : theme_.text_primary);
     dc->DrawText(brand_txt.c_str(), static_cast<UINT32>(brand_txt.size()),
                  title_fmt, D2D1::RectF(54.0f, 9.0f, brand_rc_.right - 4.0f, 45.0f), brush);
+    if (has_visible_update()) {
+      D2D1_POINT_2F dot_c = D2D1::Point2F(brand_rc_.right - 5.0f, brand_rc_.top + 7.0f);
+      brush->SetColor(theme_.bg);
+      dc->FillEllipse(D2D1::Ellipse(dot_c, 4.6f, 4.6f), brush);
+      brush->SetColor(theme_.accent);
+      dc->FillEllipse(D2D1::Ellipse(dot_c, 3.2f, 3.2f), brush);
+    }
     if (w >= 800.0f && sub_brand_fmt_) {
       std::wstring tag = tr(L"独乐乐 · 不如众乐乐", L"One World · One Rhythm");
       brush->SetColor(theme_.text_secondary);
@@ -376,6 +383,13 @@ void MainWindow::on_paint() {
     }
     ov_menu_rc_ = D2D1::RectF(w - 54.0f, 9.0f, w - 18.0f, 45.0f);
     draw_top_circle_btn(ov_menu_rc_, IconKind::Menu, 18.0f, ov_top_hover_ == 4);
+    if (has_visible_update()) {
+      D2D1_POINT_2F dot_c = D2D1::Point2F(ov_menu_rc_.right - 6.0f, ov_menu_rc_.top + 6.0f);
+      brush->SetColor(theme_.bg);
+      dc->FillEllipse(D2D1::Ellipse(dot_c, 4.6f, 4.6f), brush);
+      brush->SetColor(theme_.accent);
+      dc->FillEllipse(D2D1::Ellipse(dot_c, 3.2f, 3.2f), brush);
+    }
   } else {
     // 左侧 < 返回圆钮
     ov_back_rc_ = D2D1::RectF(18.0f, 9.0f, 54.0f, 45.0f);
@@ -2019,6 +2033,11 @@ void MainWindow::paint_popup_menu(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* 
           brush->SetColor(theme_.text_secondary);
           dc->DrawText(it.badge.c_str(), static_cast<UINT32>(it.badge.size()), np_tag_fmt_.Get(), brc, brush);
           text_r = brc.left - 6.0f;
+        }
+        if (it.show_dot) {
+          brush->SetColor(theme_.accent);
+          dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(text_r - 5.0f, (row_rc.top + row_rc.bottom) * 0.5f), 3.5f, 3.5f), brush);
+          text_r -= 14.0f;
         }
         D2D1_COLOR_F fg = it.is_danger ? theme_.danger : (it.checked ? theme_.accent : theme_.text_primary);
         if (it.disabled) fg.a *= 0.38f;

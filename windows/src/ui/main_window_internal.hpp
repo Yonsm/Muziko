@@ -18,6 +18,7 @@ inline constexpr UINT_PTR kTimerPlayback = 1;
 inline constexpr UINT_PTR kTimerInertia = 2;
 inline constexpr UINT_PTR kTimerRescan = 3;
 inline constexpr UINT_PTR kTimerSearchDebounce = 4;
+inline constexpr UINT_PTR kTimerUpdateCheck = 5;
 
 inline constexpr WORD kCtrlSearchEdit = 4100;
 
