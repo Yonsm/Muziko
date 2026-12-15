@@ -496,15 +496,19 @@ public struct NowPlayingSheetView: View {
                 let activePlay = player.isPlayingOrLoading
                 #if os(macOS)
                 let pHov = (hasTrack && playBtnHovered)
-                #else
-                let pHov = false
                 #endif
                 ZStack {
                     Circle()
                         .fill(pal.accent)
+                        #if os(macOS)
                         .overlay(Circle().fill(Color.white.opacity(pHov ? 0.16 : 0)))
+                        #endif
                         .frame(width: 52, height: 52)
+                        #if os(macOS)
                         .shadow(color: pal.accent.opacity(hasTrack ? (pHov ? 0.40 : 0.28) : 0.0), radius: pHov ? 13 : 10, y: 4)
+                        #else
+                        .shadow(color: pal.accent.opacity(hasTrack ? 0.28 : 0.0), radius: 10, y: 4)
+                        #endif
                         .modifier(PlayPulseModifier(active: player.isBuffering, color: pal.accent))
                     MuzikoSymbolView(activePlay ? "pause.fill" : "play.fill", size: 24)
                         .foregroundStyle(pal.accentFg)
@@ -1228,8 +1232,11 @@ struct AddToPlaylistModal: View {
                         ForEach(state.playlists) { pl in
                             #if os(macOS)
                             let isHovered = (hoveredPlaylistID == pl.id)
+                            let rowBg = isHovered ? pal.cardHover : pal.bg
+                            let rowBorder = isHovered ? pal.lineStrong : pal.line
                             #else
-                            let isHovered = false
+                            let rowBg = pal.bg
+                            let rowBorder = pal.line
                             #endif
                             Button {
                                 isSubmitting = true
@@ -1256,8 +1263,8 @@ struct AddToPlaylistModal: View {
                                 }
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 9)
-                                .background(isHovered ? pal.cardHover : pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(isHovered ? pal.lineStrong : pal.line, lineWidth: 1))
+                                .background(rowBg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(rowBorder, lineWidth: 1))
                                 .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                             }
                             .buttonStyle(.plain)

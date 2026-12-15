@@ -168,8 +168,11 @@ public struct SettingsView: View {
                             let active = (player.audioQuality == q)
                             #if os(macOS)
                             let isHovered = (hoveredQuality == q && !active)
+                            let fg = active ? pal.chipActiveFg : (isHovered ? pal.text : pal.text2)
+                            let bg = active ? pal.chipActiveBg : (isHovered ? pal.cardHover : Color.clear)
                             #else
-                            let isHovered = false
+                            let fg = active ? pal.chipActiveFg : pal.text2
+                            let bg = active ? pal.chipActiveBg : Color.clear
                             #endif
                             Button {
                                 player.audioQuality = q
@@ -177,11 +180,11 @@ public struct SettingsView: View {
                             } label: {
                                 Text(q.label)
                                     .font(.system(size: MuzikoBtnSize.sm.fontSize, weight: .medium))
-                                    .foregroundStyle(active ? pal.chipActiveFg : (isHovered ? pal.text : pal.text2))
+                                    .foregroundStyle(fg)
                                     .lineLimit(1)
                                     .padding(.horizontal, 11)
                                     .frame(height: MuzikoBtnSize.sm.height - 6)
-                                    .background(active ? pal.chipActiveBg : (isHovered ? pal.cardHover : Color.clear), in: Capsule())
+                                    .background(bg, in: Capsule())
                                     .contentShape(Capsule())
                             }
                             .buttonStyle(.muzikoPlain)
@@ -380,18 +383,17 @@ public struct SettingsView: View {
                 copyToClipboard(addr)
                 state.showToast(tr("已复制", "Copied"))
             } label: {
-                #if os(macOS)
-                let hov = hoveredRemoteAddr
-                #else
-                let hov = false
-                #endif
                 Text(addr)
                     .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(pal.accent)
-                    .underline(hov)
+                    #if os(macOS)
+                    .underline(hoveredRemoteAddr)
+                    #endif
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .opacity(hov ? 0.82 : 1.0)
+                    #if os(macOS)
+                    .opacity(hoveredRemoteAddr ? 0.82 : 1.0)
+                    #endif
             }
             .buttonStyle(.plain)
             #if os(macOS)
@@ -473,15 +475,17 @@ struct SwitchRemoteCoreSheet: View {
                     errorMessage = nil
                 } label: {
                     #if os(macOS)
-                    let hov = clearHovered
+                    let fg = clearHovered ? pal.text : pal.text3
+                    let bg = clearHovered ? pal.line : Color.clear
                     #else
-                    let hov = false
+                    let fg = pal.text3
+                    let bg = Color.clear
                     #endif
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 14))
-                        .foregroundStyle(hov ? pal.text : pal.text3)
+                        .foregroundStyle(fg)
                         .frame(width: 24, height: 24)
-                        .background(hov ? pal.line : Color.clear, in: Circle())
+                        .background(bg, in: Circle())
                         .contentShape(Circle())
                 }
                 .buttonStyle(.muzikoPlain)

@@ -278,15 +278,17 @@ struct ShellSearchFieldView: View {
                         onClear()
                     } label: {
                         #if os(macOS)
-                        let cHov = clearHovered
+                        let fg = clearHovered ? pal.text : pal.text3
+                        let bg = clearHovered ? pal.line : Color.clear
                         #else
-                        let cHov = false
+                        let fg = pal.text3
+                        let bg = Color.clear
                         #endif
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 14))
-                            .foregroundStyle(cHov ? pal.text : pal.text3)
+                            .foregroundStyle(fg)
                             .frame(width: 24, height: 24)
-                            .background(cHov ? pal.line : Color.clear, in: Circle())
+                            .background(bg, in: Circle())
                             .contentShape(Circle())
                     }
                     .buttonStyle(.muzikoPlain)
@@ -299,17 +301,14 @@ struct ShellSearchFieldView: View {
                         isFocused = false
                         onSubmit()
                     } label: {
-                        #if os(macOS)
-                        let sHov = submitHovered
-                        #else
-                        let sHov = false
-                        #endif
                         Image(systemName: "return")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(pal.accentFg)
                             .frame(width: 28, height: 28)
                             .background(pal.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(sHov ? 0.16 : 0)))
+                            #if os(macOS)
+                            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(submitHovered ? 0.16 : 0)))
+                            #endif
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.muzikoPlain)
@@ -605,8 +604,13 @@ struct ShellChipButton: View {
     var body: some View {
         #if os(macOS)
         let hov = (!active && isHovered)
+        let fg = active ? pal.chipActiveFg : (hov ? pal.text : pal.text2)
+        let bg = active ? pal.chipActiveBg : (hov ? pal.cardHover : pal.card)
+        let border = active ? Color.clear : (hov ? pal.lineStrong : pal.line)
         #else
-        let hov = false
+        let fg = active ? pal.chipActiveFg : pal.text2
+        let bg = active ? pal.chipActiveBg : pal.card
+        let border = active ? Color.clear : pal.line
         #endif
         Button {
             dismissMuzikoKeyboard()
@@ -615,11 +619,11 @@ struct ShellChipButton: View {
         } label: {
             Text(title)
                 .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(active ? pal.chipActiveFg : (hov ? pal.text : pal.text2))
+                .foregroundStyle(fg)
                 .padding(.horizontal, 16)
                 .frame(height: 36)
-                .background(active ? pal.chipActiveBg : (hov ? pal.cardHover : pal.card), in: Capsule())
-                .overlay(Capsule().stroke(active ? Color.clear : (hov ? pal.lineStrong : pal.line), lineWidth: 1))
+                .background(bg, in: Capsule())
+                .overlay(Capsule().stroke(border, lineWidth: 1))
                 .shadow(color: active ? .clear : pal.shadowColor, radius: 5, y: 1)
                 .contentShape(Capsule())
         }

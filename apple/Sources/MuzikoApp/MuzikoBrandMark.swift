@@ -332,8 +332,13 @@ public struct MuzikoThemeDotsView: View {
     private func dotButton(colors: (Color, Color), active: Bool, disabled: Bool = false, label: String, action: @escaping () -> Void) -> some View {
         #if os(macOS)
         let isHovered = (!disabled && hoveredLabel == label)
+        let borderColor = active ? Color.clear : (isHovered ? palette.text2 : Color.gray.opacity(0.32))
+        let borderWidth: CGFloat = isHovered ? 1.6 : 1.2
+        let scale: CGFloat = isHovered ? 1.14 : (active ? 1.08 : 1.0)
         #else
-        let isHovered = false
+        let borderColor = active ? Color.clear : Color.gray.opacity(0.32)
+        let borderWidth: CGFloat = 1.2
+        let scale: CGFloat = active ? 1.08 : 1.0
         #endif
         Button { withAnimation(.easeInOut(duration: 0.18)) { action() } } label: {
             Circle()
@@ -342,11 +347,13 @@ public struct MuzikoThemeDotsView: View {
                     .init(color: colors.1, location: 0.5), .init(color: colors.1, location: 1.0)
                 ], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .frame(width: dotSide, height: dotSide)
-                .overlay(Circle().stroke(active ? Color.clear : (isHovered ? palette.text2 : Color.gray.opacity(0.32)), lineWidth: isHovered ? 1.6 : 1.2))
+                .overlay(Circle().stroke(borderColor, lineWidth: borderWidth))
                 .overlay(Circle().stroke(palette.bg, lineWidth: active ? 2 : 0).padding(-2))
                 .overlay(Circle().stroke(palette.accent, lineWidth: active ? 1.8 : 0).padding(-3.8))
-                .scaleEffect(isHovered ? 1.14 : (active ? 1.08 : 1.0))
+                .scaleEffect(scale)
+                #if os(macOS)
                 .animation(.easeOut(duration: 0.14), value: isHovered)
+                #endif
                 .frame(width: dotSide + 6, height: dotSide + 6)
                 .contentShape(Circle())
         }
@@ -507,17 +514,20 @@ public struct MuzikoSegmentBar: View {
             ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
                 #if os(macOS)
                 let isHovered = (!item.isActive && hoveredIdx == idx)
+                let fg = (item.isActive || isHovered) ? pal.text : pal.text2
+                let bg = item.isActive ? pal.card : (isHovered ? pal.cardHover.opacity(0.6) : Color.clear)
                 #else
-                let isHovered = false
+                let fg = item.isActive ? pal.text : pal.text2
+                let bg = item.isActive ? pal.card : Color.clear
                 #endif
                 Button(action: item.action) {
                     Text(item.title)
                         .font(.system(size: 14, weight: .medium))
                         .lineLimit(1)
-                        .foregroundStyle((item.isActive || isHovered) ? pal.text : pal.text2)
+                        .foregroundStyle(fg)
                         .padding(.horizontal, items.count >= 3 ? 12 : 16)
                         .frame(height: muzikoNavSide - 6)
-                        .background(item.isActive ? pal.card : (isHovered ? pal.cardHover.opacity(0.6) : Color.clear), in: Capsule())
+                        .background(bg, in: Capsule())
                         .shadow(color: item.isActive ? pal.shadowColor : .clear, radius: 4, y: 1)
                         .contentShape(Capsule())
                 }

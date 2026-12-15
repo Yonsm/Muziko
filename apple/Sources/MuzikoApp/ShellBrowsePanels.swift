@@ -27,18 +27,21 @@ private struct ShellSegButton: View {
     var body: some View {
         #if os(macOS)
         let hov = (!active && isHovered)
+        let fg = active ? pal.chipActiveFg : (hov ? pal.text : pal.text2)
+        let bg = active ? pal.chipActiveBg : (hov ? pal.cardHover : Color.clear)
         #else
-        let hov = false
+        let fg = active ? pal.chipActiveFg : pal.text2
+        let bg = active ? pal.chipActiveBg : Color.clear
         #endif
         Button(action: action) {
             Text(title)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .font(.system(size: 14.5, weight: .medium))
-                .foregroundStyle(active ? pal.chipActiveFg : (hov ? pal.text : pal.text2))
+                .foregroundStyle(fg)
                 .padding(.horizontal, 12)
                 .frame(height: muzikoSearchH - 10)
-                .background(active ? pal.chipActiveBg : (hov ? pal.cardHover : Color.clear), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(bg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.muzikoPlain)

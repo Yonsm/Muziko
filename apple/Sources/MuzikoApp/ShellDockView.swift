@@ -229,8 +229,11 @@ private struct DockTabButtonView: View {
     var body: some View {
         #if os(macOS)
         let hov = (!active && isHovered)
+        let fg = active ? pal.accent : (hov ? pal.text2 : pal.text3)
+        let bg = active ? pal.tabLens : (hov ? pal.cardHover.opacity(0.6) : Color.clear)
         #else
-        let hov = false
+        let fg = active ? pal.accent : pal.text3
+        let bg = active ? pal.tabLens : Color.clear
         #endif
         Button(action: action) {
             VStack(spacing: 3) {
@@ -243,12 +246,12 @@ private struct DockTabButtonView: View {
                     .font(.system(size: 11.5, weight: .medium))
                     #endif
             }
-            .foregroundStyle(active ? pal.accent : (hov ? pal.text2 : pal.text3))
+            .foregroundStyle(fg)
             .frame(maxWidth: width == nil ? .infinity : nil)
             .frame(width: width, height: height)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(active ? pal.tabLens : (hov ? pal.cardHover.opacity(0.6) : Color.clear))
+                    .fill(bg)
             )
             .contentShape(Rectangle())
         }
@@ -497,16 +500,13 @@ struct DockPlayerConsole: View {
                             onPlayFallback?()
                         }
                     } label: {
-                        #if os(macOS)
-                        let pHov = playHovered
-                        #else
-                        let pHov = false
-                        #endif
                         MuzikoSymbolView(player.isPlayingOrLoading ? "pause.fill" : "play.fill", size: !showProgressRow ? 15 : (isCompact ? 18 : 20))
                             .foregroundStyle(pal.accentFg)
                             .frame(width: playSize, height: playSize)
                             .background(pal.accent, in: Circle())
-                            .overlay(Circle().fill(Color.white.opacity(pHov ? 0.16 : 0)))
+                            #if os(macOS)
+                            .overlay(Circle().fill(Color.white.opacity(playHovered ? 0.16 : 0)))
+                            #endif
                             .modifier(PlayPulseModifier(active: player.isBuffering || isLoadingFallback, color: pal.accent))
                             .contentShape(Circle())
                     }
@@ -535,14 +535,17 @@ struct DockPlayerConsole: View {
                         } label: {
                             #if os(macOS)
                             let spHov = (!isLive && speedHovered)
+                            let fg = speedActive ? pal.accent : (spHov ? pal.text : pal.text2)
+                            let bg = spHov ? pal.line : Color.clear
                             #else
-                            let spHov = false
+                            let fg = speedActive ? pal.accent : pal.text2
+                            let bg = Color.clear
                             #endif
                             Text(speedText)
                                 .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(speedActive ? pal.accent : (spHov ? pal.text : pal.text2))
+                                .foregroundStyle(fg)
                                 .frame(width: 40, height: 34)
-                                .background(spHov ? pal.line : Color.clear, in: Capsule())
+                                .background(bg, in: Capsule())
                                 .opacity(isLive ? 0.38 : 1.0)
                                 .contentShape(Capsule())
                         }
