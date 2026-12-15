@@ -117,7 +117,6 @@ type Checker struct {
 	cached                     *ReleaseInfo
 	cachedAt                   time.Time
 }
-
 func NewChecker(cfg CheckerConfig) *Checker {
 	cfg.LatestTimeout, cfg.GitHubTimeout, cfg.CacheTTL = cmp.Or(cfg.LatestTimeout, LatestJSONTimeout), cmp.Or(cfg.GitHubTimeout, GitHubAPITimeout), cmp.Or(cfg.CacheTTL, DefaultCacheTTL)
 	cfg.HostOS, cfg.HostArch = cmp.Or(cfg.HostOS, runtime.GOOS), cmp.Or(cfg.HostArch, runtime.GOARCH)
@@ -127,7 +126,6 @@ func NewChecker(cfg CheckerConfig) *Checker {
 	if lc == nil { lc, gc = netx.SafeHTTPClient(cfg.LatestTimeout, 4, cfg.LatestTimeout), netx.SafeHTTPClient(cfg.GitHubTimeout, 4, cfg.GitHubTimeout) }
 	return &Checker{cfg: cfg, latestClient: lc, githubClient: gc}
 }
-
 func (c *Checker) Check(ctx context.Context, req Request) (Result, error) {
 	if ctx == nil { ctx = context.Background() }
 	rel, err := c.getRelease(ctx, req.Force)
@@ -144,7 +142,6 @@ func (c *Checker) Check(ctx context.Context, req Request) (Result, error) {
 	}
 	return res, nil
 }
-
 func (c *Checker) getRelease(ctx context.Context, force bool) (ReleaseInfo, error) {
 	hit := func() (ReleaseInfo, bool) {
 		c.mu.RLock(); defer c.mu.RUnlock()
@@ -166,7 +163,6 @@ func (c *Checker) getRelease(ctx context.Context, force bool) (ReleaseInfo, erro
 	c.mu.Lock(); c.cached, c.cachedAt = &rel, now; c.mu.Unlock()
 	return rel, nil
 }
-
 func (c *Checker) fetchAndParse(ctx context.Context, cli *http.Client, timeout time.Duration, rawURL, accept string, isGH bool) (ReleaseInfo, error) {
 	if u, err := url.Parse(rawURL); err != nil || netx.ValidatePublicURL(ctx, u) != nil { return ReleaseInfo{}, fmt.Errorf("无效的更新地址: %s", rawURL) }
 	reqCtx, cancel := context.WithTimeout(ctx, timeout); defer cancel()
@@ -184,19 +180,16 @@ func (c *Checker) fetchAndParse(ctx context.Context, cli *http.Client, timeout t
 	if isGH { rawURL = "" }
 	return parseRelease(body, rawURL, isGH)
 }
-
 func strOf(m map[string]any, keys ...string) string {
 	for _, k := range keys { if s, ok := m[k].(string); ok && strings.TrimSpace(s) != "" { return strings.TrimSpace(s) } }
 	return ""
 }
-
 func resolveURL(baseURL, target string) string {
 	if baseURL != "" && target != "" && !strings.Contains(target, "://") {
 		if base, err := url.Parse(baseURL); err == nil { if ref, err := url.Parse(target); err == nil { return base.ResolveReference(ref).String() } }
 	}
 	return target
 }
-
 func parseRelease(data []byte, sourceURL string, isGH bool) (ReleaseInfo, error) {
 	var doc map[string]any
 	if err := json.Unmarshal(data, &doc); err != nil || doc == nil { return ReleaseInfo{}, errors.New("更新元数据格式无效") }
@@ -230,9 +223,7 @@ func parseRelease(data []byte, sourceURL string, isGH bool) (ReleaseInfo, error)
 		ReleaseNotes: strOf(doc, "releaseNotes", "release_notes", "notes", "body"), ReleaseURL: relURL, Assets: assets,
 	}, nil
 }
-
 func stripV(v string) string { return strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(v), "v"), "V")) }
-
 func parseSemVer(raw string) (nums [4]int, pre []string, ok bool) {
 	s, _, _ := strings.Cut(stripV(raw), "+")
 	core, preStr, hasPre := strings.Cut(s, "-")
@@ -246,14 +237,12 @@ func parseSemVer(raw string) (nums [4]int, pre []string, ok bool) {
 	if hasPre { if pre = strings.Split(preStr, "."); slices.Contains(pre, "") { return nums, nil, false } }
 	return nums, pre, true
 }
-
 func IsDevVersion(raw string) bool {
 	low := strings.ToLower(strings.TrimSpace(raw))
 	if low == "" || slices.ContainsFunc(strings.FieldsFunc(low, func(r rune) bool { return strings.ContainsRune("-+._ ", r) }), func(t string) bool { return t == "dev" || t == "snapshot" }) { return true }
 	nums, _, ok := parseSemVer(raw)
 	return !ok || nums == [4]int{}
 }
-
 func CompareSemVer(aRaw, bRaw string) int {
 	an, ap, aOK := parseSemVer(aRaw)
 	bn, bp, bOK := parseSemVer(bRaw)
@@ -267,10 +256,8 @@ func CompareSemVer(aRaw, bRaw string) int {
 	}
 	return cmp.Or(cmp.Compare(len(ap), len(bp)), cmp.Compare(an[3], bn[3]))
 }
-
 func IsNewerVersion(current, latest string) bool { return !IsDevVersion(current) && !IsDevVersion(latest) && CompareSemVer(latest, current) > 0 }
 func MatchAsset(assets []Asset, platform, arch, packageType string) (Asset, bool) { return MatchAssetWithHost(assets, platform, arch, packageType, runtime.GOOS, runtime.GOARCH) }
-
 func MatchAssetWithHost(assets []Asset, platform, arch, packageType, hostOS, hostArch string) (Asset, bool) {
 	targetPlat, targetServerOS := normalizePlatform(platform)
 	if targetPlat == "" || len(assets) == 0 { return Asset{}, false }
@@ -296,29 +283,22 @@ func MatchAssetWithHost(assets []Asset, platform, arch, packageType, hostOS, hos
 		if targetPlat == "server" && aOS != "" {
 			if aOS == defaultServerOS { score += 50 } else if aOS == "linux" { score += 25 } else { score += 5 }
 		}
-		if targetPlat == "ios" {
-			for _, kv := range iosBonus { if slices.Contains(toks, kv.k) { score += kv.s; break } }
-		}
+		if targetPlat == "ios" { for _, kv := range iosBonus { if slices.Contains(toks, kv.k) { score += kv.s; break } } }
 		if score > bestScore { bestScore, best = score, a }
 	}
 	return best, bestScore >= 0
 }
-
 func normalizePlatform(raw string) (string, string) {
 	low := strings.ToLower(strings.TrimSpace(raw))
 	if p, ok := platformAliases[low]; ok { return p, "" }
 	for _, pfx := range []string{"server-", "server_"} { if rest, ok := strings.CutPrefix(low, pfx); ok { return "server", platformAliases[rest] } }
 	return "", ""
 }
-
 func normalizePkg(raw string) string {
 	if low := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(raw)), "."); low == "tgz" { return "tar.gz" } else { return low }
 }
-
 func classifyAsset(a Asset, low string, toks []string) (plat, osHint, arch, pkg string) {
-	if pkg = normalizePkg(a.PackageType); pkg == "" {
-		for _, s := range pkgSuffixes { if strings.HasSuffix(low, s) { pkg = normalizePkg(s); break } }
-	}
+	if pkg = normalizePkg(a.PackageType); pkg == "" { for _, s := range pkgSuffixes { if strings.HasSuffix(low, s) { pkg = normalizePkg(s); break } } }
 	arch = archAliases[strings.ToLower(strings.TrimSpace(a.Arch))]
 	for _, tok := range toks {
 		if arch == "" && tok != "arm" && tok != "all" { arch = archAliases[tok] }
