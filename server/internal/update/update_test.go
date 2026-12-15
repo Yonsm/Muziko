@@ -18,6 +18,7 @@ func TestSemVerAndDevSuppression(t *testing.T) {
 		{"v1.0.0", "1.0.0", 0}, {"V1.2.3", "1.2.3+build.99", 0}, {"0.10.0", "0.9.0", 1}, {"1.0.0", "0.99.99", 1},
 		{"1.2.10", "1.2.9", 1}, {"1.0.0", "1.0.0-rc.1", 1}, {"1.0.0-rc.1", "1.0.0", -1}, {"1.0.0-beta.2", "1.0.0-beta.1", 1},
 		{"1.0.0-alpha", "1.0.0-1", 1}, {"1.0.0-alpha.1", "1.0.0-alpha", 1}, {"0.9.0.5", "0.9.0", 1}, {"0.9.0.0", "0.9.0", 0},
+		{"0.9.0.1", "0.9.0.2-rc.1", -1}, {"0.9.0.1-rc.2", "0.9.0.2-rc.1", -1}, {"0.9.0.1-rc.1", "0.9.0.0", 1}, {"0.9.0.2-beta.1", "0.9.0.1-beta.2", 1},
 		{"bad", "1.0.0", -1}, {"1.0.0", "bad", 1}, {"bad", "bad", 0},
 	} {
 		if got := CompareSemVer(tc.a, tc.b); got != tc.want { t.Fatalf("CompareSemVer(%q,%q)=%d want %d", tc.a, tc.b, got, tc.want) }
@@ -57,7 +58,7 @@ func TestDualSourceParsingAndFallback(t *testing.T) {
 			switch mode.Load() {
 			case 5: w.WriteHeader(http.StatusTooManyRequests)
 			case 6: _, _ = w.Write([]byte(`{"tag_name":"v1.5.0","draft":true}`))
-			default: _, _ = w.Write([]byte(`{"tag_name":"v1.4.0","published_at":"2026-12-15T10:00:00Z","body":"GH notes","html_url":"https://github.com/Yonsm/Muziko/releases/tag/v1.4.0","assets":[{"name":"SHA256SUMS.txt","size":256,"browser_download_url":"https://dl/SHA256SUMS.txt"},{"name":"muziko-windows-amd64.exe","size":987654,"browser_download_url":"https://dl/muziko-windows-amd64.exe","digest":"sha256:cafe1234"}]}`))
+			default: _, _ = w.Write([]byte(`{"tag_name":"v1.4.0","name":"v1.4.0 (1.4.0.7)","published_at":"2026-12-15T10:00:00Z","body":"GH notes","html_url":"https://github.com/Yonsm/Muziko/releases/tag/v1.4.0","assets":[{"name":"SHA256SUMS.txt","size":256,"browser_download_url":"https://dl/SHA256SUMS.txt"},{"name":"muziko-windows-amd64.exe","size":987654,"browser_download_url":"https://dl/muziko-windows-amd64.exe","digest":"sha256:cafe1234"}]}`))
 			}
 		}
 	}))
@@ -75,9 +76,9 @@ func TestDualSourceParsingAndFallback(t *testing.T) {
 	chk.cfg.ServerVersion = func() string { return "v0.9.0" }
 	for _, tc := range []struct{ m int32; req Request; ver, name string; wantErr error }{
 		{1, Request{Platform: "linux", Arch: "x86_64", PackageType: "deb", Force: true}, "1.3.0", "muziko-linux-amd64.deb", nil},
-		{2, Request{Platform: "windows", Arch: "x86_64", Force: true}, "1.4.0", "muziko-windows-amd64.exe", nil},
-		{3, Request{Platform: "windows", Arch: "amd64", Force: true}, "1.4.0", "muziko-windows-amd64.exe", nil},
-		{4, Request{Platform: "windows", Arch: "amd64", Force: true}, "1.4.0", "muziko-windows-amd64.exe", nil},
+		{2, Request{Platform: "windows", Arch: "x86_64", Force: true}, "1.4.0.7", "muziko-windows-amd64.exe", nil},
+		{3, Request{Platform: "windows", Arch: "amd64", Force: true}, "1.4.0.7", "muziko-windows-amd64.exe", nil},
+		{4, Request{Platform: "windows", Arch: "amd64", Force: true}, "1.4.0.7", "muziko-windows-amd64.exe", nil},
 		{5, Request{Platform: "windows", Arch: "amd64", Force: true}, "", "", ErrRateLimited},
 		{6, Request{Platform: "windows", Arch: "amd64", Force: true}, "", "", errors.New("draft")},
 	} {
@@ -130,6 +131,23 @@ func TestCacheTTLForceAndConcurrency(t *testing.T) {
 			t.Fatalf("cache step %+v: got %+v err=%v hits=%d", tc, res, err, hits.Load())
 		}
 	}
+}
+
+func TestStaleOnErrorFallback(t *testing.T) {
+	var fail atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail.Load() { w.WriteHeader(http.StatusTooManyRequests); return }
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": "1.0.1", "assets": []map[string]any{{"name": "muziko-linux-amd64.AppImage", "url": "https://example.com/a.AppImage"}}})
+	}))
+	defer srv.Close()
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	chk := NewChecker(CheckerConfig{LatestJSONURL: srv.URL, GitHubAPIURL: srv.URL + "/gh", CacheTTL: time.Hour, Now: func() time.Time { mu.Lock(); defer mu.Unlock(); return now }})
+	if res, err := chk.Check(context.Background(), Request{Platform: "linux", Arch: "amd64"}); err != nil || res.LatestVersion != "1.0.1" { t.Fatalf("initial check failed: %+v %v", res, err) }
+	fail.Store(true)
+	mu.Lock(); now = now.Add(2 * time.Hour); mu.Unlock()
+	if res, err := chk.Check(context.Background(), Request{Platform: "linux", Arch: "amd64"}); err != nil || res.LatestVersion != "1.0.1" { t.Fatalf("stale-on-error failed: %+v %v", res, err) }
+	if _, err := chk.Check(context.Background(), Request{Platform: "linux", Arch: "amd64", Force: true}); err == nil { t.Fatalf("expected force=true to surface error") }
 }
 
 func TestMatchAssetAllPlatformsAndArches(t *testing.T) {
