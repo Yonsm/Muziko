@@ -996,14 +996,17 @@ namespace Muziko {
         }
 
         private void confirm_clear_data (Gtk.Window? host = null) {
-            PlaylistDialog.show_confirm (host ?? this, tr ("清除数据", "Clear Data"), tr ("将清除本机的收藏、历史、歌单、进度、队列与设置，且无法恢复。继续？", "This will clear local favorites, history, playlists, progress, queue, and settings. Continue?"), tr ("清空", "Clear"), () => {
-                controller.clear_queue ();
-                controller.user_store.clear_all ();
-                ThemeManager.shared ().apply (controller.user_store.theme);
-                controller.reload_settings ();
-                controller.personal_updated ();
-                show_toast (tr ("已清除本机数据", "Local data cleared"), false);
-            }, true);
+            var dlg = new Gtk.AlertDialog ("%s", tr ("清除数据", "Clear Data")) { detail = tr ("「清空数据」仅清空本机收藏、历史、歌单、进度与设置；「彻底清理」将删除所有应用数据、账号凭据、自定义音源与缓存并退出（不影响本地曲库文件）。此操作不可撤销。", "\"Clear Data\" resets local favorites, history, playlists, progress, and settings. \"Wipe All\" removes all app data, accounts, sources, and caches and quits (local music files are kept). This cannot be undone."), buttons = { tr ("取消", "Cancel"), tr ("清空数据", "Clear Data"), tr ("彻底清理", "Wipe All") }, cancel_button = 0, default_button = 0, modal = true };
+            dlg.choose.begin (host ?? this, null, (obj, res) => {
+                int idx = 0; try { idx = dlg.choose.end (res); } catch (Error e) { return; }
+                if (idx == 2) {
+                    EmbeddedService.shared ().close ();
+                    try { Process.spawn_sync (null, { "rm", "-rf", "--", Path.get_dirname (ConfigStore.data_file_path ()), Path.build_filename (Environment.get_user_cache_dir (), "muziko") }, null, SpawnFlags.SEARCH_PATH, null); } catch (Error e) {}
+                    Posix._exit (0);
+                } else if (idx == 1) {
+                    controller.clear_queue (); controller.user_store.clear_all (); ThemeManager.shared ().apply (controller.user_store.theme); controller.reload_settings (); controller.personal_updated (); show_toast (tr ("已清除本机数据", "Local data cleared"), false);
+                }
+            });
         }
 
         private void choose_library_directory (Gtk.Window? host = null, owned ModalActionCallback? on_done = null) {
