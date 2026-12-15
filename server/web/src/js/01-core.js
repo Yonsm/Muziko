@@ -7,7 +7,8 @@
   const BRAND_NAME = tr('众乐乐', 'Muziko');
   const KEY_INITED = '_inited';
   const KEY_BOOT = '_boot';
-  const isInternalKey = (key) => key === KEY_INITED || key === KEY_BOOT;
+  const KEY_UPDATE_CHECK_AT = '_update_checked_at';
+  const isInternalKey = (key) => key === KEY_INITED || key === KEY_BOOT || key === KEY_UPDATE_CHECK_AT;
   const currentDataRevision = () => {
     const marker = localStorage.getItem(KEY_INITED);
     return marker === '1' ? null : marker;
@@ -91,9 +92,15 @@
     showToast(isPlaying
       ? tr('发现新版本，暂停播放或下次打开时生效', 'Update ready — applies when paused or next open')
       : tr('发现新版本，下次打开自动生效', 'Update ready — applies on next open'));
+    if (typeof syncUpdateIndicators === 'function') syncUpdateIndicators();
+    if (typeof renderUpdateModalSwBar === 'function') renderUpdateModalSwBar();
   }
-  function applyPendingSwUpdate() {
-    if (!pendingSwWorker || swReloading || isSwitchingTrack || !audio.paused) return;
+  function applyPendingSwUpdate(force) {
+    if (!pendingSwWorker || swReloading) return;
+    if (!force && (isSwitchingTrack || !audio.paused)) return;
+    if (force && typeof audio !== 'undefined' && audio && !audio.paused) {
+      try { audio.pause(); } catch (_) {}
+    }
     swUpdateAllowed = true;
     try { pendingSwWorker.postMessage({ type: 'SKIP_WAITING' }); } catch (_) {}
   }
@@ -213,6 +220,8 @@
     offline: false,
     quality: localStorage.getItem('quality') || '320k',
     forceProxy: localStorage.getItem('proxy') === '1',
+    autoCheckUpdate: localStorage.getItem('autoCheckUpdate') !== '0' && localStorage.getItem('autoCheckUpdate') !== 'false',
+    ignoredUpdateVersion: (localStorage.getItem('ignoredUpdateVersion') || '').trim(),
     sort: SORT_MODES.includes(localStorage.getItem('sort')) ? localStorage.getItem('sort') : '',
     vips: [],
   };

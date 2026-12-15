@@ -694,7 +694,7 @@
     if (expSrcs.length) { if (items.length) items.push(null); expSrcs.forEach((s) => items.push(['push:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
     items.push(null);
     if ((state.vips.length ? state.vips : vipFallbackList()).length) items.push(['acc', tr('平台账号', 'Accounts'), false, 'user']);
-    items.push(['set', tr('偏好设置', 'Settings'), false, 'settings']);
+    items.push(['set', tr('偏好设置', 'Settings'), false, 'settings', typeof hasUpdateBadge === 'function' && hasUpdateBadge()]);
     openRegionPopover(e.currentTarget, items, null, (act) => {
       if (act === 'play') {
         if (!playable.length && hasAllLib) void enterOnlinePlaylist({ kind: 'playlist', source: '_libdir', rid: '*', title: tr('曲库', 'Library') }, false);
