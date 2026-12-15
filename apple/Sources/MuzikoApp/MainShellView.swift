@@ -411,16 +411,7 @@ struct MainShellView: View {
                         MuzikoBrandGlyph(color: pal.accent, size: muzikoNavSide == 40 ? 26 : 24)
                     }
                     .frame(width: muzikoNavSide, height: muzikoNavSide)
-                    .overlay(alignment: .topTrailing) {
-                        if state.hasAvailableUpdate {
-                            Circle()
-                                .fill(pal.accent)
-                                .frame(width: 8, height: 8)
-                                .overlay(Circle().stroke(pal.bg, lineWidth: 1.5))
-                                .offset(x: 2, y: -2)
-                                .allowsHitTesting(false)
-                        }
-                    }
+                    .muzikoBadgeDot(state.hasAvailableUpdate, pal: pal, x: 2, y: -2)
 
                     Text(tr("众乐乐", "Muziko"))
                         .font(.system(size: 20, weight: .bold))

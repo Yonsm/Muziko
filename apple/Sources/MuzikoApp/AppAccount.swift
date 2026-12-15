@@ -31,7 +31,6 @@ extension AppState {
         mineTab = userStore.mineTab
         autoCheckUpdate = userStore.autoCheckUpdate
         ignoredUpdateVersion = userStore.ignoredUpdateVersion
-        recomputeAvailableUpdate()
         player.reloadPersistedState()
     }
 

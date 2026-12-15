@@ -158,7 +158,6 @@ public final class AppState: ObservableObject {
     @Published public var ignoredUpdateVersion: String = ""
     @Published public var updateResult: UpdateCheckResult? = nil
     @Published public var isCheckingUpdate: Bool = false
-    @Published public var hasAvailableUpdate: Bool = false
     @Published public var pendingBatchDownloadTracks: [TrackItem] = []
     @Published public var pendingBatchDownloadDir: String = ""
     @Published public var pendingBatchDownloadSkipped: Int = 0
@@ -566,7 +565,6 @@ public final class AppState: ObservableObject {
             config = next
             autoCheckUpdate = userStore.autoCheckUpdate
             ignoredUpdateVersion = userStore.ignoredUpdateVersion
-            recomputeAvailableUpdate()
             await refreshAll(initialTab: initialTab)
             scheduleSilentUpdateCheckIfNeeded()
         case .failure(let err):
@@ -715,141 +713,53 @@ public final class AppState: ObservableObject {
 
     // MARK: - 应用更新检查
 
-    private static let updateCheckCooldown: TimeInterval = 24 * 60 * 60
-
-    private static var updatePlatform: String {
-        #if os(macOS)
-        return "macos"
-        #else
-        return "ios"
-        #endif
-    }
-
-    private static var updateArch: String {
-        #if arch(arm64)
-        return "arm64"
-        #elseif arch(x86_64)
-        return "amd64"
-        #else
-        return "arm64"
-        #endif
-    }
-
-    private static var updatePackageType: String {
-        #if os(macOS)
-        return "dmg"
-        #else
-        return ""
-        #endif
-    }
-
-    public static var appClientVersion: String {
-        if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
-            let trimmed = v.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { return trimmed }
-        }
-        return ""
-    }
-
+    public static var appClientVersion: String { (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
     public static func normalizedVersion(_ raw: String) -> String {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.hasPrefix("v") || s.hasPrefix("V") {
-            return String(s.dropFirst())
-        }
-        return s
+        return s.first == "v" || s.first == "V" ? String(s.dropFirst()) : s
     }
+    public static func formattedVersion(_ raw: String) -> String { let n = normalizedVersion(raw); return n.isEmpty ? "" : "v\(n)" }
 
-    public static func formattedVersion(_ raw: String) -> String {
-        let norm = normalizedVersion(raw)
-        return norm.isEmpty ? "" : "v\(norm)"
-    }
-
-    public func recomputeAvailableUpdate() {
-        guard let res = updateResult, res.hasUpdate, !res.latestVersion.isEmpty else {
-            hasAvailableUpdate = false
-            return
-        }
-        let latest = Self.normalizedVersion(res.latestVersion)
+    public var hasAvailableUpdate: Bool {
+        guard let res = updateResult, res.hasUpdate, !res.latestVersion.isEmpty else { return false }
         let ignored = Self.normalizedVersion(ignoredUpdateVersion)
-        hasAvailableUpdate = ignored.isEmpty || latest.caseInsensitiveCompare(ignored) != .orderedSame
+        return ignored.isEmpty || Self.normalizedVersion(res.latestVersion).caseInsensitiveCompare(ignored) != .orderedSame
     }
-
     public func setAutoCheckUpdate(_ enabled: Bool) {
         guard autoCheckUpdate != enabled else { return }
-        autoCheckUpdate = enabled
-        userStore.autoCheckUpdate = enabled
-        if !enabled {
-            silentUpdateTask?.cancel()
-            silentUpdateTask = nil
-        }
+        autoCheckUpdate = enabled; userStore.autoCheckUpdate = enabled
+        if !enabled { silentUpdateTask?.cancel(); silentUpdateTask = nil }
     }
-
     public func ignoreUpdateVersion(_ version: String) {
-        let trimmed = version.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        ignoredUpdateVersion = trimmed
-        userStore.ignoredUpdateVersion = trimmed
-        recomputeAvailableUpdate()
+        let v = version.trimmingCharacters(in: .whitespacesAndNewlines); guard !v.isEmpty else { return }
+        ignoredUpdateVersion = v; userStore.ignoredUpdateVersion = v
         showToast(tr("已忽略此版本更新提醒", "Ignored this version"))
     }
-
+    private func performUpdateCheck(force: Bool) async throws -> UpdateCheckResult {
+        let res = try await client.checkUpdate(clientVersion: Self.appClientVersion, force: force)
+        guard !Task.isCancelled else { return res }
+        DeviceConfig.shared.lastUpdateCheckAt = Date().timeIntervalSince1970; updateResult = res; return res
+    }
     public func scheduleSilentUpdateCheckIfNeeded() {
-        guard !silentUpdateScheduled else { return }
-        silentUpdateScheduled = true
-        silentUpdateTask?.cancel()
+        guard !silentUpdateScheduled else { return }; silentUpdateScheduled = true
         silentUpdateTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 9_000_000_000)
-            guard !Task.isCancelled, let self else { return }
-            guard self.autoCheckUpdate, self.isConnected else { return }
-            let now = Date().timeIntervalSince1970
+            guard !Task.isCancelled, let self, self.autoCheckUpdate, self.isConnected, !self.isCheckingUpdate else { return }
             let last = DeviceConfig.shared.lastUpdateCheckAt
-            guard last <= 0 || (now - last) >= Self.updateCheckCooldown else { return }
-            guard !self.isCheckingUpdate else { return }
-            do {
-                let res = try await self.client.checkUpdate(
-                    platform: Self.updatePlatform,
-                    arch: Self.updateArch,
-                    packageType: Self.updatePackageType,
-                    clientVersion: Self.appClientVersion,
-                    force: false
-                )
-                guard !Task.isCancelled else { return }
-                DeviceConfig.shared.lastUpdateCheckAt = Date().timeIntervalSince1970
-                self.updateResult = res
-                self.recomputeAvailableUpdate()
-            } catch {
-                // 静默检查失败不打扰用户
-            }
+            guard last <= 0 || Date().timeIntervalSince1970 - last >= 86_400 else { return }
+            _ = try? await self.performUpdateCheck(force: false)
         }
     }
-
     public func checkForUpdatesManually() async -> UpdateCheckResult? {
         guard !isCheckingUpdate else { return nil }
-        isCheckingUpdate = true
-        defer { isCheckingUpdate = false }
+        isCheckingUpdate = true; defer { isCheckingUpdate = false }
         do {
-            let res = try await client.checkUpdate(
-                platform: Self.updatePlatform,
-                arch: Self.updateArch,
-                packageType: Self.updatePackageType,
-                clientVersion: Self.appClientVersion,
-                force: true
-            )
-            DeviceConfig.shared.lastUpdateCheckAt = Date().timeIntervalSince1970
-            updateResult = res
-            recomputeAvailableUpdate()
-            if !res.hasUpdate {
-                showToast(tr("当前已是最新版本", "You're up to date"))
-            }
+            let res = try await performUpdateCheck(force: true)
+            if !res.hasUpdate { showToast(tr("当前已是最新版本", "You're up to date")) }
             return res
         } catch {
-            let detail = error.localizedDescription
-            showToast(
-                detail.isEmpty
-                    ? tr("检查更新失败", "Update check failed")
-                    : tr("检查更新失败：\(detail)", "Update check failed: \(detail)"),
-                isError: true
-            )
+            let d = error.localizedDescription
+            showToast(d.isEmpty ? tr("检查更新失败", "Update check failed") : tr("检查更新失败：\(d)", "Update check failed: \(d)"), isError: true)
             return nil
         }
     }

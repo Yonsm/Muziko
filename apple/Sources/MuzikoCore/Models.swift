@@ -762,67 +762,21 @@ public struct ServerConfig: Codable, Equatable, Sendable {
 }
 
 /// 应用更新检查结果（对应服务端 check_update 动作的 13 个固定字段）。
-public struct UpdateCheckResult: Codable, Hashable, Sendable {
-    public let currentVersion: String
-    public let hasUpdate: Bool
-    public let serverCurrentVersion: String
-    public let serverHasUpdate: Bool
-    public let latestVersion: String
-    public let publishedAt: String
-    public let releaseNotes: String
-    public let releaseUrl: String
-    public let downloadUrl: String
-    public let assetName: String
-    public let assetSize: Int64
-    public let sha256: String
-    public let checkedAt: Int64
+public struct UpdateCheckResult: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { "\(latestVersion):\(checkedAt)" }
+    public var currentVersion = "", hasUpdate = false, serverCurrentVersion = "", serverHasUpdate = false
+    public var latestVersion = "", publishedAt = "", releaseNotes = "", releaseUrl = "", downloadUrl = ""
+    public var assetName = "", sha256 = ""
+    public var assetSize: Int64 = 0, checkedAt: Int64 = 0
 
-    public init(
-        currentVersion: String = "",
-        hasUpdate: Bool = false,
-        serverCurrentVersion: String = "",
-        serverHasUpdate: Bool = false,
-        latestVersion: String = "",
-        publishedAt: String = "",
-        releaseNotes: String = "",
-        releaseUrl: String = "",
-        downloadUrl: String = "",
-        assetName: String = "",
-        assetSize: Int64 = 0,
-        sha256: String = "",
-        checkedAt: Int64 = 0
-    ) {
-        self.currentVersion = currentVersion
-        self.hasUpdate = hasUpdate
-        self.serverCurrentVersion = serverCurrentVersion
-        self.serverHasUpdate = serverHasUpdate
-        self.latestVersion = latestVersion
-        self.publishedAt = publishedAt
-        self.releaseNotes = releaseNotes
-        self.releaseUrl = releaseUrl
-        self.downloadUrl = downloadUrl
-        self.assetName = assetName
-        self.assetSize = assetSize
-        self.sha256 = sha256
-        self.checkedAt = checkedAt
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(
-            currentVersion: (try? c.decodeIfPresent(String.self, forKey: .currentVersion)) ?? "",
-            hasUpdate: (try? c.decodeIfPresent(Bool.self, forKey: .hasUpdate)) ?? false,
-            serverCurrentVersion: (try? c.decodeIfPresent(String.self, forKey: .serverCurrentVersion)) ?? "",
-            serverHasUpdate: (try? c.decodeIfPresent(Bool.self, forKey: .serverHasUpdate)) ?? false,
-            latestVersion: (try? c.decodeIfPresent(String.self, forKey: .latestVersion)) ?? "",
-            publishedAt: (try? c.decodeIfPresent(String.self, forKey: .publishedAt)) ?? "",
-            releaseNotes: (try? c.decodeIfPresent(String.self, forKey: .releaseNotes)) ?? "",
-            releaseUrl: (try? c.decodeIfPresent(String.self, forKey: .releaseUrl)) ?? "",
-            downloadUrl: (try? c.decodeIfPresent(String.self, forKey: .downloadUrl)) ?? "",
-            assetName: (try? c.decodeIfPresent(String.self, forKey: .assetName)) ?? "",
-            assetSize: (try? c.decodeIfPresent(Int64.self, forKey: .assetSize)) ?? 0,
-            sha256: (try? c.decodeIfPresent(String.self, forKey: .sha256)) ?? "",
-            checkedAt: (try? c.decodeIfPresent(Int64.self, forKey: .checkedAt)) ?? 0
-        )
+    public init(from dict: [String: Any]) {
+        func s(_ k: String) -> String { dict[k] as? String ?? "" }
+        func b(_ k: String) -> Bool { (dict[k] as? Bool) ?? (dict[k] as? NSNumber)?.boolValue ?? false }
+        func i64(_ k: String) -> Int64 { (dict[k] as? NSNumber)?.int64Value ?? (dict[k] as? String).flatMap(Int64.init) ?? 0 }
+        currentVersion = s("currentVersion"); hasUpdate = b("hasUpdate")
+        serverCurrentVersion = s("serverCurrentVersion"); serverHasUpdate = b("serverHasUpdate")
+        latestVersion = s("latestVersion"); publishedAt = s("publishedAt"); releaseNotes = s("releaseNotes")
+        releaseUrl = s("releaseUrl"); downloadUrl = s("downloadUrl"); assetName = s("assetName"); sha256 = s("sha256")
+        assetSize = i64("assetSize"); checkedAt = i64("checkedAt")
     }
 }

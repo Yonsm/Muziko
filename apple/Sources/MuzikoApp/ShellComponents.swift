@@ -1290,16 +1290,7 @@ struct MuzikoMenuButton: View {
             guard let anchor = anchorRef.view else { return }
             ShellDropdownPresenter.shared.show(anchor: anchor, items: items().map(ShellDropdownItem.init), pal: pal, rightAligned: true)
         }
-        .overlay(alignment: .topTrailing) {
-            if hasBadge {
-                Circle()
-                    .fill(pal.accent)
-                    .frame(width: 8, height: 8)
-                    .overlay(Circle().stroke(pal.bg, lineWidth: 1.5))
-                    .offset(x: -1, y: 1)
-                    .allowsHitTesting(false)
-            }
-        }
+        .muzikoBadgeDot(hasBadge, pal: pal)
         .background(ShellDropdownAnchor(ref: anchorRef))
         .help(help)
         #else
@@ -1311,21 +1302,23 @@ struct MuzikoMenuButton: View {
                 .foregroundStyle(pal.text2)
                 .frame(width: muzikoNavSide, height: muzikoNavSide)
                 .background(pal.subtleCircle, in: Circle())
-                .overlay(alignment: .topTrailing) {
-                    if hasBadge {
-                        Circle()
-                            .fill(pal.accent)
-                            .frame(width: 8, height: 8)
-                            .overlay(Circle().stroke(pal.bg, lineWidth: 1.5))
-                            .offset(x: -1, y: 1)
-                            .allowsHitTesting(false)
-                    }
-                }
+                .muzikoBadgeDot(hasBadge, pal: pal)
                 .contentShape(Circle())
         }
         .tint(pal.text2)
         .fixedSize()
         #endif
+    }
+}
+
+extension View {
+    @MainActor func muzikoBadgeDot(_ show: Bool, pal: WebPalette, x: CGFloat = -1, y: CGFloat = 1) -> some View {
+        overlay(alignment: .topTrailing) {
+            if show {
+                Circle().fill(pal.accent).frame(width: 8, height: 8)
+                    .overlay(Circle().stroke(pal.bg, lineWidth: 1.5)).offset(x: x, y: y).allowsHitTesting(false)
+            }
+        }
     }
 }
 
