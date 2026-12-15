@@ -1,8 +1,10 @@
 package me.muziko.android
 
+import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.util.Locale
 
 data class ResolvedPlayback(
     val url: String,
@@ -24,6 +26,48 @@ class MuzikoClient {
 
     fun setRemote(url: String) {
         call("set_remote", JSONObject().put("url", url))
+    }
+
+    fun checkUpdate(
+        force: Boolean = false,
+        clientVersion: String = BuildConfig.VERSION_NAME,
+        arch: String = detectPrimaryArch()
+    ): UpdateInfo {
+        val args = JSONObject().apply {
+            put("platform", "android")
+            put("arch", arch)
+            put("packageType", "apk")
+            put("clientVersion", clientVersion)
+            put("force", force)
+        }
+        val obj = call("check_update", args)
+        return UpdateInfo(
+            currentVersion = obj.optString("currentVersion").ifEmpty { clientVersion },
+            hasUpdate = obj.optBoolean("hasUpdate", false),
+            serverCurrentVersion = obj.optString("serverCurrentVersion"),
+            serverHasUpdate = obj.optBoolean("serverHasUpdate", false),
+            latestVersion = obj.optString("latestVersion"),
+            publishedAt = obj.optString("publishedAt"),
+            releaseNotes = obj.optString("releaseNotes"),
+            releaseUrl = obj.optString("releaseUrl"),
+            downloadUrl = obj.optString("downloadUrl"),
+            assetName = obj.optString("assetName"),
+            assetSize = obj.optLong("assetSize", 0L),
+            sha256 = obj.optString("sha256"),
+            checkedAt = obj.optString("checkedAt")
+        )
+    }
+
+    companion object {
+        fun detectPrimaryArch(): String {
+            val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty().lowercase(Locale.ROOT)
+            return when {
+                abi.contains("arm64") || abi.contains("aarch64") -> "arm64"
+                abi.contains("armeabi") || abi.startsWith("arm") -> "armv7"
+                abi.contains("x86_64") || abi.contains("amd64") -> "amd64"
+                else -> "universal"
+            }
+        }
     }
 
     fun fetchFeatures(): ServerFeatures =

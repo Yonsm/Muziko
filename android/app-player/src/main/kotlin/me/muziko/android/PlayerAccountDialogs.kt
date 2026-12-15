@@ -284,11 +284,72 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
             }
         })
     }
+    val autoUpdateOn = userStore.getAutoCheckUpdate()
+    settingsCard.addView(aboutCustomRow(tr("启动时自动检查更新", "Auto-check on Launch"), th) {
+        settingPill(if (autoUpdateOn) tr("开启", "On") else tr("关闭", "Off"), active = autoUpdateOn, dot = true) {
+            val next = !autoUpdateOn
+            userStore.setAutoCheckUpdate(next)
+            toast(if (next) tr("已开启启动时自动检查更新", "Auto-check updates on launch enabled") else tr("已关闭启动时自动检查更新", "Auto-check updates on launch disabled"))
+            showAboutDialog(animate = false)
+        }
+    })
     card.addView(settingsCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
     // Section 2: 应用信息（本机同步零闪烁，远程异步避免阻塞主线程）
+    fun buildVersionValueView(versionText: String): View {
+        val upd = latestUpdateInfo
+        val showBadge = hasVisibleUpdateBadge() && upd != null
+        val verTv = TextView(this).apply {
+            text = versionText.ifEmpty { BuildConfig.VERSION_NAME }
+            textSize = 12.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(th.text)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val badgeBtn = if (showBadge) {
+            val badgeVer = displayUpdateVersion(upd!!.latestVersion)
+            TextView(this).apply {
+                text = tr("发现新版本 $badgeVer", "New $badgeVer")
+                textSize = 11.5f
+                typeface = MUZIKO_MEDIUM_TYPEFACE
+                gravity = Gravity.CENTER
+                minHeight = dp(28)
+                maxLines = 1
+                isFocusable = true
+                setTextColor(th.accentFg)
+                background = focusableBg(th.accent, dp(999), th.text, lightRipple = true)
+                setPadding(dp(10), 0, dp(10), 0)
+                setOnClickListener { showUpdateDialog(upd) }
+            }
+        } else null
+        val checkBtn = settingPill(
+            label = if (updateChecking) tr("检查中…", "Checking…") else tr("检查更新", "Check Updates"),
+            enabled = !updateChecking
+        ) {
+            checkForUpdatesManual()
+        }
+        return if (isCompactDialog && badgeBtn != null) {
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.END
+                addView(verTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+                addView(settingBtnRow(badgeBtn, checkBtn))
+            }
+        } else {
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                addView(verTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+                badgeBtn?.let {
+                    addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+                }
+                addView(checkBtn)
+            }
+        }
+    }
+
     fun appendAboutInfo(arr: org.json.JSONArray?) {
-        if (arr == null || arr.length() == 0) return
         card.addView(TextView(this).apply {
             text = tr("应用信息", "App Info")
             textSize = 12.5f
@@ -301,10 +362,23 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
             background = cardBorderBg(th.bg, th.line, dp(16))
             setPadding(dp(14), dp(3), dp(14), dp(3))
         }
-        for (i in 0 until arr.length()) {
-            val r = arr.optJSONArray(i) ?: continue
-            val k = r.optString(0); val v = r.optString(1); val url = r.optString(2)
-            if (k.isNotEmpty()) infoCard.addView(aboutInfoRow(k, if (url.isNotEmpty()) "$v ↗" else v, th, first = i == 0, mono = true, linkUrl = url.ifEmpty { null }))
+        var addedVersion = false
+        if (arr != null && arr.length() > 0) {
+            for (i in 0 until arr.length()) {
+                val r = arr.optJSONArray(i) ?: continue
+                val k = r.optString(0); val v = r.optString(1); val url = r.optString(2)
+                if (k.isEmpty()) continue
+                val isVerRow = !addedVersion && (i == 0 || k == "程序版本" || k.equals("Version", ignoreCase = true))
+                if (isVerRow) {
+                    addedVersion = true
+                    infoCard.addView(aboutCustomRow(k, th, first = i == 0, flexibleValue = true) { buildVersionValueView(v) })
+                } else {
+                    infoCard.addView(aboutInfoRow(k, if (url.isNotEmpty()) "$v ↗" else v, th, first = i == 0, mono = true, linkUrl = url.ifEmpty { null }))
+                }
+            }
+        }
+        if (!addedVersion) {
+            infoCard.addView(aboutCustomRow(tr("程序版本", "Version"), th, first = true, flexibleValue = true) { buildVersionValueView(BuildConfig.VERSION_NAME) })
         }
         card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
@@ -316,6 +390,8 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
             val arr = runCatching { EmbeddedCore.invoke("about", org.json.JSONObject().put("lang", lang)).optJSONArray("rows") }.getOrNull()
             main.post { if (isUiAlive() && dialogRef?.isShowing == true) appendAboutInfo(arr) }
         }
+    } else {
+        appendAboutInfo(null)
     }
 
     val scroll = ScrollView(this).apply {

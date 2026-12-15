@@ -137,7 +137,15 @@ internal fun PlayerActivity.buildMainLayout(): View {
     logoBadge = ImageView(this).apply {
         scaleType = ImageView.ScaleType.CENTER
     }
-    brandBox.addView(logoBadge, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(10) })
+    val logoWrap = FrameLayout(this).apply {
+        addView(logoBadge, FrameLayout.LayoutParams(dp(40), dp(40)))
+        val dot = View(this@buildMainLayout).apply { visibility = View.GONE }
+        brandUpdateDot = dot
+        addView(dot, FrameLayout.LayoutParams(dp(8), dp(8), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(2); rightMargin = dp(2)
+        })
+    }
+    brandBox.addView(logoWrap, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(10) })
     headerTitleTv = TextView(this).apply {
         text = tr("众乐乐", "Muziko")
         textSize = 18.5f
@@ -811,6 +819,10 @@ private fun PlayerActivity.shouldShowHeaderSub(): Boolean =
 private fun PlayerActivity.updateHeaderBrand() {
     val th = currentTheme
     logoBadge.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BRAND, th.accent, dp(26)))
+    brandUpdateDot?.apply {
+        background = roundRect(th.accent, dp(4))
+        visibility = if (hasVisibleUpdateBadge()) View.VISIBLE else View.GONE
+    }
     headerTitleTv.text = tr("众乐乐", "Muziko")
     headerSubTv.visibility = if (shouldShowHeaderSub()) View.VISIBLE else View.GONE
     brandBox.setOnClickListener { showAboutDialog() }
@@ -1027,7 +1039,12 @@ private fun PlayerActivity.openHeaderMenu(anchor: View) {
     if (features.sourceMeta.any { it.supportsVip }) {
         entries.add(DropEntry(tr("平台账号", "Accounts"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() })
     }
-    entries.add(DropEntry(tr("偏好设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) { showAboutDialog() })
+    val hasUpdateDot = hasVisibleUpdateBadge()
+    entries.add(DropEntry(
+        label = if (hasUpdateDot) tr("偏好设置 · 新版本", "Settings · Update") else tr("偏好设置", "Settings"),
+        selected = hasUpdateDot,
+        icon = MuzikoIcons.Kind.SETTINGS
+    ) { showAboutDialog() })
     entries.add(DropEntry(tr("退出应用", "Exit"), icon = MuzikoIcons.Kind.EXIT) { exitApp() })
     showDropdownPopup(anchor, entries, alignRight = true)
 }
@@ -1037,12 +1054,23 @@ internal fun PlayerActivity.updateHeaderActions() {
     preserveFocusInContainer(headerActionsBox) {
         headerActionsBox.removeAllViews()
         val th = currentTheme
-        val btn = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER
+        val hasUpdateDot = hasVisibleUpdateBadge()
+        val btn = FrameLayout(this).apply {
             contentDescription = tr("菜单", "Menu")
             isFocusable = true
-            setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.MENU, th.text2, dp(18)))
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             background = focusableBg(th.subtleCircleColor(), dp(20), th.accent)
+            addView(ImageView(this@updateHeaderActions).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.MENU, th.text2, dp(18)))
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            if (hasUpdateDot) {
+                addView(View(this@updateHeaderActions).apply {
+                    background = roundRect(th.accent, dp(4))
+                }, FrameLayout.LayoutParams(dp(8), dp(8), Gravity.TOP or Gravity.END).apply {
+                    topMargin = dp(5); rightMargin = dp(5)
+                })
+            }
             setOnClickListener { openHeaderMenu(it) }
         }
         headerActionsBox.addView(btn, LinearLayout.LayoutParams(dp(40), dp(40)))

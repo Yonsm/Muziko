@@ -87,9 +87,17 @@ class PlayerActivity : Activity() {
     internal var serviceBound = false
     internal var nowPlayingDialog: NowPlayingDialog? = null
     internal var aboutDialog: MuzikoCardDialog? = null
+    internal var updateDialog: MuzikoCardDialog? = null
     internal var vipDialog: MuzikoCardDialog? = null
     internal var vipSubDialog: MuzikoCardDialog? = null
     internal var vipSubCleanup: (() -> Unit)? = null
+
+    internal var latestUpdateInfo: UpdateInfo? = null
+    internal var updateChecking = false
+    internal var autoUpdateScheduled = false
+    internal var autoUpdateRunnable: Runnable? = null
+    internal var pendingInstallApkFile: java.io.File? = null
+    internal var brandUpdateDot: View? = null
 
     internal var features = ServerFeatures()
     internal var connected = false
@@ -452,6 +460,15 @@ class PlayerActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val pendingApk = pendingInstallApkFile
+        if (pendingApk != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())) {
+            pendingInstallApkFile = null
+            if (pendingApk.isFile) installDownloadedApk(pendingApk)
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         playerService?.flushProgressAsync()
@@ -802,6 +819,7 @@ class PlayerActivity : Activity() {
         sweepPending = null
         localScanPollRunnable = null
         slowLoadRunnable = null
+        autoUpdateRunnable = null
         main.removeCallbacksAndMessages(null)
         invalidateAllRequests()
         io.shutdownNow()
@@ -813,6 +831,7 @@ class PlayerActivity : Activity() {
         }
         syncBackCallback(unregister = true)
         activeDropdown?.dismiss()
+        updateDialog?.dismissImmediate()
         aboutDialog?.dismissImmediate()
         vipSubDialog?.dismissImmediate()
         vipDialog?.dismissImmediate()
@@ -1057,6 +1076,7 @@ class PlayerActivity : Activity() {
                     refreshPersonalStateFromStore()
                     refreshVipsAsync()
                     ensureTabLoaded(activeTab, force = true)
+                    scheduleAutoUpdateCheck()
                     if (aboutDialog?.isShowing == true) showAboutDialog(animate = false)
                     if (pendingIncomingAudioUris.isNotEmpty()) {
                         val uris = pendingIncomingAudioUris
