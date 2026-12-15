@@ -627,7 +627,7 @@ public struct MuzikoBtnLabel: View {
             .opacity(loading ? 0 : 1)
 
             if loading {
-                ProgressView().controlSize(.small).tint(fg)
+                ProgressView().controlSize(size == .sm ? .mini : .small).tint(fg)
             }
         }
         .foregroundStyle(fg)
