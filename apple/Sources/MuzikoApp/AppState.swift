@@ -707,7 +707,6 @@ public final class AppState: ObservableObject {
     }
 
     // MARK: - 应用更新检查
-    public static var appClientVersion: String { (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
     public static func normalizedVersion(_ raw: String) -> String { String(raw.trimmingCharacters(in: .whitespacesAndNewlines).drop { $0 == "v" || $0 == "V" }) }
     public var hasAvailableUpdate: Bool {
         guard let r = updateResult, r.hasUpdate, !r.latestVersion.isEmpty else { return false }
@@ -723,7 +722,7 @@ public final class AppState: ObservableObject {
         ignoredUpdateVersion = v; userStore.ignoredUpdateVersion = v; showToast(tr("已忽略此版本更新提醒", "Ignored this version"))
     }
     private func performUpdateCheck(force: Bool) async throws -> UpdateCheckResult {
-        let res = try await client.checkUpdate(clientVersion: Self.appClientVersion, force: force)
+        let res = try await client.checkUpdate(force: force)
         if !Task.isCancelled { DeviceConfig.shared.lastUpdateCheckAt = Date().timeIntervalSince1970; updateResult = res }; return res
     }
     public func scheduleSilentUpdateCheckIfNeeded() {

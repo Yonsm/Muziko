@@ -430,7 +430,7 @@ struct UpdateSheet: View {
 
     var body: some View {
         let t: (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let cur = AppState.normalizedVersion(result.currentVersion.isEmpty ? AppState.appClientVersion : result.currentVersion), latest = AppState.normalizedVersion(result.latestVersion)
+        let cur = AppState.normalizedVersion(result.currentVersion), latest = AppState.normalizedVersion(result.latestVersion)
         let date = String(t(result.publishedAt).prefix(10)), notes = t(result.releaseNotes), pageURL = URL(string: t(result.releaseUrl)), dlURL = URL(string: t(result.downloadUrl))
         let box = RoundedRectangle(cornerRadius: 14, style: .continuous)
         #if os(macOS)
