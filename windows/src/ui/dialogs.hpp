@@ -77,8 +77,9 @@ std::wstring show_vip_dialog(HWND owner, const ServiceSummary& summary,
                              const std::vector<VIPStatus>& vip_list,
                              VipActionCallback on_action = nullptr);
 
-/// 系统原生确认框。
-bool confirm_action(HWND owner, const std::wstring& title, const std::wstring& message);
+/// 主题化确认框（可选 ok_label 自定义确认文案，alt_label + alt_out 提供第 3 个危险动作按钮）。
+bool confirm_action(HWND owner, const std::wstring& title, const std::wstring& message,
+                    const std::wstring& ok_label = L"", const std::wstring& alt_label = L"", bool* alt_out = nullptr);
 
 enum class QRLoginOutcome {
   Cancelled = 0,
