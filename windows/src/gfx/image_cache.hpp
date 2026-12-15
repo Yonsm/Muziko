@@ -20,18 +20,25 @@ namespace muziko {
 
 inline constexpr UINT WM_APP_IMAGE_READY = WM_APP + 101;
 
-/// 区分 CPU 解码缓存与 GPU 渲染代际位图的线程安全 LRU 封面缓存。
+/// 区分 CPU 解码缓存、本地磁盘缓存与 GPU 渲染代际位图的线程安全 LRU 封面缓存。
 /// - CPU 缓存独立于 D2D 设备，设备丢失重建后无需重新下载，按需懒上传。
+/// - 本地磁盘缓存按规范化 URL + 档位哈希落盘，命中免网络请求并支持轻量淘汰。
 /// - 后台抓取与 WIC 解码只持有 shared_ptr 状态，关窗时取消通知并安全收束。
 class ImageCache {
  public:
-  static constexpr size_t kMaxBitmaps = 80;
+  static constexpr size_t kMaxBitmaps = 240;
   static constexpr int kMaxWorkers = 4;
   static constexpr size_t kMaxQueue = 64;
+  static constexpr UINT kStdCoverMaxDim = 160;
+  static constexpr UINT kHdCoverMaxDim = 768;
+  static constexpr uint64_t kMaxDiskCacheBytes = 64ULL * 1024 * 1024;
+  static constexpr size_t kMaxDiskCacheFiles = 600;
 
   ImageCache();
   ~ImageCache();
 
+  /// 可选：设置本地磁盘缓存目录（默认自动定位到当前运行数据目录下的 cache/covers/）。
+  void set_cache_dir(const std::wstring& dir);
   void init(HWND notify_hwnd, ID2D1DeviceContext* dc, uint64_t device_gen);
   /// 当 D2D 设备重建（device_gen 变化）时释放旧代际 GPU 位图，保留 CPU 解码数据。
   void sync_device(ID2D1DeviceContext* dc, uint64_t device_gen);
@@ -56,7 +63,11 @@ class ImageCache {
     std::atomic<bool> alive{true};
     std::atomic<HWND> hwnd{nullptr};
     std::atomic<int> active_workers{0};
+    std::atomic<bool> prune_running{false};
+    std::atomic<uint32_t> disk_writes_since_prune{0};
+    std::atomic<int64_t> last_prune_ms{0};
     void* http_session = nullptr;
+    std::wstring cache_dir;
     std::mutex mu;
     std::condition_variable cv;
     std::deque<std::pair<std::string, bool>> queue;
