@@ -2,6 +2,7 @@ package me.muziko.android
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -24,6 +25,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import me.muziko.core.MuzikoConfig
@@ -296,10 +298,26 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
                 toast(if (!autoUpdateOn) tr("已开启启动时自动检查更新", "Auto-check updates on launch enabled") else tr("已关闭启动时自动检查更新", "Auto-check updates on launch disabled"))
                 showAboutDialog(animate = false)
             },
-            when {
-                updateChecking -> settingPill(tr("检查中…", "Checking…"), enabled = false) {}
-                upd != null -> settingPill(displayUpdateVersion(upd.latestVersion), accent = true) { showUpdateDialog(upd) }
-                else -> settingPill(tr("检查", "Check")) { checkForUpdatesManual() }
+            if (upd != null && !updateChecking) {
+                settingPill(displayUpdateVersion(upd.latestVersion), accent = true) { showUpdateDialog(upd) }
+            } else {
+                FrameLayout(this).apply {
+                    minimumHeight = dp(34); isFocusable = !updateChecking; isEnabled = !updateChecking
+                    background = focusableBorderBg(th.card, th.line, dp(999), th.accent)
+                    setPadding(dp(12), 0, dp(12), 0)
+                    addView(TextView(this@showAboutDialog).apply {
+                        text = tr("检查", "Check"); textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; maxLines = 1
+                        setTextColor(th.text); compoundDrawablePadding = dp(5)
+                        val sz = dp(13)
+                        setCompoundDrawables(MuzikoIcons.drawable(MuzikoIcons.Kind.REFRESH, th.text, sz).apply { setBounds(0, 0, sz, sz) }, null, null, null)
+                        visibility = if (updateChecking) View.INVISIBLE else View.VISIBLE
+                    }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+                    addView(ProgressBar(this@showAboutDialog, null, android.R.attr.progressBarStyleSmall).apply {
+                        isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(th.text2)
+                        visibility = if (updateChecking) View.VISIBLE else View.GONE
+                    }, FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER))
+                    if (!updateChecking) setOnClickListener { checkForUpdatesManual() }
+                }
             }
         )
     })
@@ -325,7 +343,7 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
             if (k.isEmpty()) continue
             infoCard.addView(aboutInfoRow(k, if (url.isNotEmpty()) "$v ↗" else v, th, first = infoCard.childCount == 0, mono = true, linkUrl = url.ifEmpty { null }))
         }
-        if (infoCard.childCount == 0) infoCard.addView(aboutInfoRow(tr("程序版本", "Version"), BuildConfig.VERSION_NAME, th, first = true, mono = true))
+        if (infoCard.childCount == 0) infoCard.addView(aboutInfoRow(tr("程序版本", "Version"), displayUpdateVersion(BuildConfig.VERSION_NAME), th, first = true, mono = true))
         card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
     val lang = MuzikoL10n.langCode
