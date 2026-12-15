@@ -1661,7 +1661,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
                                                     : tr(L"复制用户数据天书，或粘贴天书 / JSON 导入", L"Copy user data Tianshu, or paste Tianshu / JSON"));
       st->hwnd_text_hint = mk_static(hwnd, *st, thint, pad, S(52), cw - pad * 2, S(22), font);
       int edit_y = S(78), edit_h = by - edit_y - S(34);
-      st->hwnd_edit = mk_ctrl(hwnd, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | WS_VSCROLL | WS_HSCROLL, pad, edit_y, cw - pad * 2, edit_h, font, kIdTfEdit);
+      st->hwnd_edit = mk_ctrl(hwnd, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_HSCROLL, pad, edit_y, cw - pad * 2, edit_h, font, kIdTfEdit);
       SendMessageW(st->hwnd_edit, EM_SETLIMITTEXT, 0, 0);
       st->hwnd_text_status = mk_static(hwnd, *st, L"", pad, edit_y + edit_h + S(6), cw - pad * 2, S(22), font);
       st->btn_copy = mk_btn(hwnd, tr(L"复制天书", L"Copy Tianshu"), pad, by, S(92), bh, kIdTfCopy, font);
