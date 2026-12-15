@@ -154,6 +154,8 @@ public final class AppState: ObservableObject {
     @Published public var downloadStatusText: String = ""
     @Published public var downloadProgress: Double = 0
     @Published public var downloadHoverTitle: String = ""
+    @Published public var autoCheckUpdate = true; @Published public var ignoredUpdateVersion = ""
+    @Published public var updateResult: UpdateCheckResult? = nil; @Published public var isCheckingUpdate = false
     @Published public var pendingBatchDownloadTracks: [TrackItem] = []
     @Published public var pendingBatchDownloadDir: String = ""
     @Published public var pendingBatchDownloadSkipped: Int = 0
@@ -186,6 +188,7 @@ public final class AppState: ObservableObject {
     var localScanSince: Date?
     var localScanHideTask: Task<Void, Never>?
     private var trackStartedTask: Task<Void, Never>?
+    private var silentUpdateTask: Task<Void, Never>?; private var silentUpdateScheduled = false
     var loadedTabs: Set<String> = []
     var loadingTabGen: [String: Int] = [:]
     var nextLoadGen: Int = 0
@@ -225,6 +228,7 @@ public final class AppState: ObservableObject {
         self.radioSource = userStore.radioSource
         self.radioCountry = userStore.radioCountry
         self.radioHistory = userStore.radioHistory
+        self.autoCheckUpdate = userStore.autoCheckUpdate; self.ignoredUpdateVersion = userStore.ignoredUpdateVersion
         self.syncStoreFavorites()
         bindPlayerCallbacks()
         installSystemAppearanceObservers()
@@ -555,7 +559,9 @@ public final class AppState: ObservableObject {
             next.localMusicDir = EmbeddedCoreManager.shared.currentMusicDir
             userStore.musicDir = next.localMusicDir
             config = next
+            autoCheckUpdate = userStore.autoCheckUpdate; ignoredUpdateVersion = userStore.ignoredUpdateVersion
             await refreshAll(initialTab: initialTab)
+            scheduleSilentUpdateCheckIfNeeded()
         case .failure(let err):
             isLoading = false
             embeddedCoreError = err.localizedDescription
@@ -698,5 +704,43 @@ public final class AppState: ObservableObject {
         let m = total / 60
         let s = total % 60
         return String(format: "%02d:%02d", m, s)
+    }
+
+    // MARK: - 应用更新检查
+    public static func normalizedVersion(_ raw: String) -> String { String(raw.trimmingCharacters(in: .whitespacesAndNewlines).drop { $0 == "v" || $0 == "V" }) }
+    public var hasAvailableUpdate: Bool {
+        guard let r = updateResult, r.hasUpdate, !r.latestVersion.isEmpty else { return false }
+        let ig = Self.normalizedVersion(ignoredUpdateVersion)
+        return ig.isEmpty || Self.normalizedVersion(r.latestVersion).caseInsensitiveCompare(ig) != .orderedSame
+    }
+    public func setAutoCheckUpdate(_ on: Bool) {
+        guard autoCheckUpdate != on else { return }; autoCheckUpdate = on; userStore.autoCheckUpdate = on
+        if !on { silentUpdateTask?.cancel(); silentUpdateTask = nil }
+    }
+    public func ignoreUpdateVersion(_ version: String) {
+        let v = version.trimmingCharacters(in: .whitespacesAndNewlines); guard !v.isEmpty else { return }
+        ignoredUpdateVersion = v; userStore.ignoredUpdateVersion = v; showToast(tr("已忽略此版本更新提醒", "Ignored this version"))
+    }
+    private func performUpdateCheck(force: Bool) async throws -> UpdateCheckResult {
+        let res = try await client.checkUpdate(force: force)
+        if !Task.isCancelled { DeviceConfig.shared.lastUpdateCheckAt = Date().timeIntervalSince1970; updateResult = res }; return res
+    }
+    public func scheduleSilentUpdateCheckIfNeeded() {
+        guard !silentUpdateScheduled else { return }; silentUpdateScheduled = true
+        silentUpdateTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 9_000_000_000)
+            guard !Task.isCancelled, let self, autoCheckUpdate, isConnected, !isCheckingUpdate, Date().timeIntervalSince1970 - DeviceConfig.shared.lastUpdateCheckAt >= 86_400 else { return }
+            _ = try? await performUpdateCheck(force: false)
+        }
+    }
+    public func checkForUpdatesManually() async -> UpdateCheckResult? {
+        guard !isCheckingUpdate else { return nil }; isCheckingUpdate = true; defer { isCheckingUpdate = false }
+        do {
+            let res = try await performUpdateCheck(force: true)
+            if !res.hasUpdate { showToast(tr("当前已是最新版本", "You're up to date")) }; return res
+        } catch {
+            let d = error.localizedDescription
+            showToast(d.isEmpty ? tr("检查更新失败", "Update check failed") : tr("检查更新失败：\(d)", "Update check failed: \(d)"), isError: true); return nil
+        }
     }
 }

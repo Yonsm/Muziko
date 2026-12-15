@@ -760,3 +760,17 @@ public struct ServerConfig: Codable, Equatable, Sendable {
         self.playbackRate = playbackRate
     }
 }
+
+/// 应用更新检查结果（对应服务端 check_update 动作的 13 个固定字段）。
+public struct UpdateCheckResult: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { "\(latestVersion):\(checkedAt)" }
+    public var currentVersion = "", hasUpdate = false, serverCurrentVersion = "", serverHasUpdate = false, latestVersion = "", publishedAt = "", releaseNotes = "", releaseUrl = "", downloadUrl = "", assetName = "", sha256 = "", checkedAt = ""
+    public var assetSize: Int64 = 0
+    public init(from d: [String: Any]) {
+        let s: (String) -> String = { d[$0] as? String ?? "" }, b: (String) -> Bool = { (d[$0] as? Bool) ?? (d[$0] as? NSNumber)?.boolValue ?? false }
+        let i64: (String) -> Int64 = { (d[$0] as? NSNumber)?.int64Value ?? (d[$0] as? String).flatMap(Int64.init) ?? 0 }
+        currentVersion = s("currentVersion"); hasUpdate = b("hasUpdate"); serverCurrentVersion = s("serverCurrentVersion"); serverHasUpdate = b("serverHasUpdate")
+        latestVersion = s("latestVersion"); publishedAt = s("publishedAt"); releaseNotes = s("releaseNotes"); releaseUrl = s("releaseUrl")
+        downloadUrl = s("downloadUrl"); assetName = s("assetName"); sha256 = s("sha256"); assetSize = i64("assetSize"); checkedAt = s("checkedAt")
+    }
+}

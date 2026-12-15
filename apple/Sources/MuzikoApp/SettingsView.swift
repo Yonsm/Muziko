@@ -28,6 +28,7 @@ public struct SettingsView: View {
     @State private var showVIPSheet: Bool = false
     @State private var transferTarget: TransferKindTarget? = nil
     @State private var showSourcesSheet: Bool = false
+    @State private var updateSheetResult: UpdateCheckResult? = nil
     @State private var aboutRows: [[String]] = []
     @State private var aboutSeq: Int = 0
     #if os(macOS)
@@ -74,9 +75,7 @@ public struct SettingsView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     appSettingsSection
-                    if !aboutRows.isEmpty {
-                        aboutInfoSection
-                    }
+                    aboutInfoSection
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, hPad)
@@ -139,6 +138,7 @@ public struct SettingsView: View {
             DataTransferSheet(kind: target.kind, initialTab: .qr) { transferTarget = nil }
                 .environmentObject(state)
         }
+        .sheet(item: $updateSheetResult) { res in UpdateSheet(result: res) { updateSheetResult = nil }.environmentObject(state) }
         .alert(tr("清除数据", "Clear Data"), isPresented: $showClearDataConfirm) {
             Button(tr("清空", "Clear"), role: .destructive) {
                 Task { await state.clearAllPersonalData() }
@@ -259,7 +259,7 @@ public struct SettingsView: View {
                 if state.features.isRemote {
                     kvRow(tr("服务代理", "Server Proxy")) {
                         let on = player.forceProxy
-                        MuzikoBtn(on ? tr("开启", "On") : tr("关闭", "Off"), pal: pal, variant: .proxy, size: .sm, active: on) {
+                        MuzikoBtn(on ? tr("开启", "On") : tr("关闭", "Off"), pal: pal, variant: .proxy, size: .sm, active: on, minWidth: Self.settingBtnMinWidth) {
                             state.setForceProxy(!on)
                         }
                     }
@@ -286,6 +286,18 @@ public struct SettingsView: View {
                         }
                     }
                 }
+                kvRow(tr("检查更新", "Check Updates")) {
+                    HStack(spacing: 6) {
+                        MuzikoBtn(tr("自动", "Auto"), pal: pal, variant: .proxy, size: .sm, active: state.autoCheckUpdate, minWidth: Self.settingBtnMinWidth) { state.setAutoCheckUpdate(!state.autoCheckUpdate) }
+                        if !state.isCheckingUpdate, state.hasAvailableUpdate, let res = state.updateResult {
+                            MuzikoBtn(AppState.normalizedVersion(res.latestVersion), pal: pal, variant: .primary, size: .sm, minWidth: Self.settingBtnMinWidth) { updateSheetResult = res }
+                        } else {
+                    MuzikoBtn(tr("检查", "Check"), pal: pal, variant: .secondary, size: .sm, icon: "arrow.clockwise", loading: state.isCheckingUpdate, minWidth: Self.settingBtnMinWidth) {
+                        guard !state.isCheckingUpdate else { return }; Task { if let res = await state.checkForUpdatesManually(), res.hasUpdate { updateSheetResult = res } }
+                    }.allowsHitTesting(!state.isCheckingUpdate)
+                        }
+                    }.fixedSize(horizontal: true, vertical: false)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -303,14 +315,11 @@ public struct SettingsView: View {
                 ForEach(Array(aboutRows.enumerated()), id: \.offset) { idx, row in
                     if row.count >= 2 {
                         kvRow(row[0], first: idx == 0) {
-                            Group {
-                                if row.count >= 3, let url = URL(string: row[2]) {
-                                    Link("\(row[1]) ↗", destination: url).foregroundStyle(pal.accent)
-                                } else {
-                                    Text(row[1]).foregroundStyle(pal.text)
-                                }
+                            if row.count >= 3, let url = URL(string: row[2]) {
+                                Link("\(row[1]) ↗", destination: url).foregroundStyle(pal.accent).font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                            } else {
+                                Text(row[1]).foregroundStyle(pal.text).font(.system(size: 12.5, weight: .medium, design: .monospaced))
                             }
-                            .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                         }
                     }
                 }
@@ -345,10 +354,15 @@ public struct SettingsView: View {
         init(kind: String) { self.id = kind }
     }
 
-    private func settingActionPill(_ title: String, icon: String? = nil, destructive: Bool = false, action: @escaping () -> Void) -> some View {
-        MuzikoBtn(title, pal: pal, variant: destructive ? .danger : .secondary, size: .sm, icon: icon, action: action)
-    }
+    #if os(iOS)
+    private static let settingBtnMinWidth: CGFloat = 76
+    #else
+    private static let settingBtnMinWidth: CGFloat = 74
+    #endif
 
+    private func settingActionPill(_ title: String, icon: String? = nil, destructive: Bool = false, action: @escaping () -> Void) -> some View {
+        MuzikoBtn(title, pal: pal, variant: destructive ? .danger : .secondary, size: .sm, icon: icon, minWidth: Self.settingBtnMinWidth, action: action)
+    }
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title)
@@ -406,6 +420,93 @@ public struct SettingsView: View {
                 .foregroundStyle(pal.text)
                 .lineLimit(1)
                 .truncationMode(.middle)
+        }
+    }
+}
+
+struct UpdateSheet: View {
+    @EnvironmentObject private var state: AppState; @Environment(\.colorScheme) private var colorScheme; @Environment(\.openURL) private var openURL
+    let result: UpdateCheckResult; let onClose: () -> Void; private var pal: WebPalette { state.palette(for: colorScheme) }
+
+    var body: some View {
+        let t: (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let cur = AppState.normalizedVersion(result.currentVersion), latest = AppState.normalizedVersion(result.latestVersion)
+        let date = String(t(result.publishedAt).prefix(10)), notes = t(result.releaseNotes), pageURL = URL(string: t(result.releaseUrl)), dlURL = URL(string: t(result.downloadUrl))
+        let box = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        #if os(macOS)
+        let primaryURL = dlURL ?? pageURL, primaryTitle = tr("下载更新", "Download Update"), primaryIcon = "arrow.down.circle", assetMeta = [result.assetName, result.assetSize > 0 ? ByteCountFormatter.string(fromByteCount: result.assetSize, countStyle: .file) : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        #else
+        let primaryURL = pageURL ?? dlURL, primaryTitle = tr("前往下载", "Go to Download"), primaryIcon = "arrow.up.right.square"
+        #endif
+        VStack(alignment: .leading, spacing: 14) {
+            MuzikoModalHeader(title: tr("发现新版本", "Update Available"), pal: pal, onClose: onClose)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(tr("当前 \(cur.isEmpty ? "—" : cur)", "Current \(cur.isEmpty ? "—" : cur)")).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(pal.text2)
+                    Image(systemName: "arrow.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(pal.text3)
+                    Text(tr("最新 \(latest.isEmpty ? "—" : latest)", "Latest \(latest.isEmpty ? "—" : latest)")).font(.system(size: 13, weight: .semibold, design: .monospaced)).foregroundStyle(pal.accent).padding(.horizontal, 8).padding(.vertical, 3).background(pal.accentSoft, in: Capsule())
+                    Spacer(minLength: 4)
+                    if !date.isEmpty { Text(date).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(pal.text3) }
+                }
+                #if os(macOS)
+                if !assetMeta.isEmpty { Text(assetMeta).font(.system(size: 12, design: .monospaced)).foregroundStyle(pal.text3).lineLimit(1).truncationMode(.middle) }
+                #endif
+            }.padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).background(pal.bg, in: box).overlay(box.stroke(pal.line, lineWidth: 1))
+            VStack(alignment: .leading, spacing: 6) {
+                Text(tr("更新内容", "Release Notes")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(pal.text3)
+                ScrollView(.vertical, showsIndicators: true) {
+                    Group { if notes.isEmpty { Text(tr("暂无更新说明", "No release notes provided.")).font(.system(size: 13)).foregroundStyle(pal.text3) } else { releaseNotesView(notes) } }
+                        .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(14)
+                }.frame(minHeight: 150, maxHeight: .infinity).background(pal.bg, in: box).overlay(box.stroke(pal.line, lineWidth: 1))
+            }
+            HStack(spacing: 8) {
+                MuzikoBtn(tr("忽略此版本", "Ignore"), pal: pal, variant: .secondary, size: .md) { state.ignoreUpdateVersion(result.latestVersion); onClose() }
+                Spacer(minLength: 4)
+                if let pageURL { MuzikoBtn(tr("查看发布页", "Release Page"), pal: pal, variant: .secondary, size: .md, icon: "safari") { openURL(pageURL) } }
+                MuzikoBtn(primaryTitle, pal: pal, variant: .primary, size: .md, icon: primaryIcon) { if let primaryURL { openURL(primaryURL) } }.disabled(primaryURL == nil)
+            }.padding(.top, 2)
+        }.padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 22)
+        #if os(macOS)
+        .muzikoSheetFrame(idealWidth: 520, idealHeight: 460).background(pal.card)
+        #else
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(pal.card.ignoresSafeArea())
+        #endif
+        .preferredColorScheme(state.resolvedPreferredColorScheme).tint(pal.accent)
+    }
+
+    private static func normalizeReleaseLine(_ line: String) -> String {
+        let s = line.replacingOccurrences(of: "Full Changelog", with: tr("完整变更记录", "Full Changelog"), options: .caseInsensitive), ns = s as NSString
+        guard let rx = try? NSRegularExpression(pattern: #"(?<![(\[<])https?://[^\s)>\]"'`]+"#) else { return s }
+        return rx.matches(in: s, range: NSRange(location: 0, length: ns.length)).reversed().reduce(s) { acc, m in
+            let u = ns.substring(with: m.range); return (acc as NSString).replacingCharacters(in: m.range, with: "[\(u.range(of: "/compare/").map { String(u[$0.upperBound...]) } ?? u)](\(u))")
+        }
+    }
+
+    private static func md(_ t: String) -> AttributedString { (try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t) }
+
+    private static func listItem(_ s: String, indent: Int) -> (String, String)? {
+        if s.hasPrefix("- ") || s.hasPrefix("* ") { return (indent == 0 ? "•" : "◦", String(s.dropFirst(2))) }
+        let d = s.prefix(while: \.isNumber), r = s.dropFirst(d.count); return (!d.isEmpty && r.hasPrefix(". ")) ? ("\(d).", String(r.dropFirst(2))) : nil
+    }
+
+    @ViewBuilder private func releaseNotesView(_ notes: String) -> some View {
+        let lines = notes.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { idx, raw in
+                let indent = min(raw.prefix(while: { $0 == " " || $0 == "\t" }).reduce(0) { $0 + ($1 == "\t" ? 4 : 1) } / 2, 3)
+                let norm = Self.normalizeReleaseLine(raw.trimmingCharacters(in: .whitespaces)), hashes = norm.prefix(while: { $0 == "#" })
+                if !hashes.isEmpty, hashes.count <= 6, norm.dropFirst(hashes.count).first == " " {
+                    Text(Self.md(String(norm.dropFirst(hashes.count + 1)).trimmingCharacters(in: .whitespaces))).font(.system(size: hashes.count <= 2 ? 14.5 : 13.5, weight: .semibold)).foregroundStyle(pal.text).padding(.top, idx == 0 ? 0 : 8)
+                } else if norm == "---" || norm == "***" || norm == "___" {
+                    Rectangle().fill(pal.line).frame(height: 1).padding(.vertical, 4)
+                } else if norm.hasPrefix("> ") {
+                    HStack(alignment: .top, spacing: 8) { RoundedRectangle(cornerRadius: 1).fill(pal.lineStrong).frame(width: 2.5); Text(Self.md(String(norm.dropFirst(2)))).font(.system(size: 13)).foregroundStyle(pal.text2).lineSpacing(3) }.padding(.vertical, 2)
+                } else if let item = Self.listItem(norm, indent: indent) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) { Text(item.0).foregroundStyle(pal.text3).monospacedDigit(); Text(Self.md(item.1)).lineSpacing(3) }.font(.system(size: 13)).foregroundStyle(pal.text).padding(.leading, CGFloat(4 + indent * 14))
+                } else {
+                    Text(Self.md(norm)).font(.system(size: 13)).foregroundStyle(pal.text).lineSpacing(3)
+                }
+            }
         }
     }
 }
