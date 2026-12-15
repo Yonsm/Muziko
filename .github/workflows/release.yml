@@ -88,13 +88,16 @@ jobs:
       - name: Extract release notes from CHANGELOG.md
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           python3 - <<'PY'
-          import os, pathlib, re, sys
+          import os, pathlib, re, subprocess, sys
 
           changelog = pathlib.Path("CHANGELOG.md")
           out_path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "release-notes.md"
-          target = re.sub(r"^[vV]", "", os.environ.get("RELEASE_TAG", "").strip())
+          release_tag = os.environ.get("RELEASE_TAG", "").strip()
+          target = re.sub(r"^[vV]", "", release_tag)
 
           sections = []
           if changelog.is_file():
@@ -127,7 +130,61 @@ jobs:
               )
               print(f"::warning::CHANGELOG.md 未匹配到版本 {target}，已回退使用最新版本段 {fallback_ver}", file=sys.stderr)
 
-          out_path.write_text((matched + "\n") if matched else "", encoding="utf-8")
+          def parse_ver(tag: str):
+              m = re.match(r"^[vV]?(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$", tag)
+              if not m:
+                  return None
+              nums = tuple(int(x) for x in m.group(1).split("."))
+              pre = m.group(2)
+              if pre is None:
+                  return (nums, 1, ())
+              pre_parts = tuple((0, int(p)) if p.isdigit() else (1, p) for p in pre.split("."))
+              return (nums, 0, pre_parts)
+
+          def find_prev_tag(current_tag: str):
+              if not current_tag:
+                  return None
+              tags = []
+              res = subprocess.run(
+                  ["git", "ls-remote", "--tags", "--refs", "origin"],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              if res.returncode == 0:
+                  for line in res.stdout.splitlines():
+                      parts = line.split("\t", 1)
+                      if len(parts) == 2 and parts[1].startswith("refs/tags/"):
+                          tags.append(parts[1][len("refs/tags/"):])
+              else:
+                  local = subprocess.run(["git", "tag", "--list"], capture_output=True, text=True, check=False)
+                  if local.returncode == 0:
+                      tags = [t.strip() for t in local.stdout.splitlines() if t.strip()]
+
+              cur_key = parse_ver(current_tag)
+              candidates = []
+              for t in set(tags):
+                  if t == current_tag:
+                      continue
+                  k = parse_ver(t)
+                  if k is None:
+                      continue
+                  if cur_key is None or k < cur_key:
+                      candidates.append((k, t))
+              if not candidates:
+                  return None
+              candidates.sort(key=lambda item: item[0], reverse=True)
+              return candidates[0][1]
+
+          notes = matched or ""
+          prev_tag = find_prev_tag(release_tag)
+          server_url = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
+          repo = os.environ.get("GITHUB_REPOSITORY", "").strip("/")
+          if prev_tag and release_tag and server_url and repo:
+              compare_line = f"**完整变更记录**：{server_url}/{repo}/compare/{prev_tag}...{release_tag}"
+              notes = f"{notes}\n\n{compare_line}" if notes else compare_line
+
+          out_path.write_text((notes + "\n") if notes else "", encoding="utf-8")
           PY
 
       - name: Generate latest.json manifest
@@ -208,7 +265,7 @@ jobs:
           tag_name: ${{ inputs.release_tag }}
           target_commitish: ${{ github.sha }}
           body_path: ${{ runner.temp }}/release-notes.md
-          generate_release_notes: true
+          generate_release_notes: false
           files: |
             assets/muziko-server/*
             assets/muziko-android-apks/*
