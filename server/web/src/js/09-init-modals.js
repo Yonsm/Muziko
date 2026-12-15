@@ -5,7 +5,7 @@
       if (state.activeTab === 'radio' && !feedIsRemote('radio', state.radioSourceFilter)) {
         setListLoading($('radioList'));
       }
-      radioLoadPromise = rpc('radios', { lang: IS_ZH ? 'zh' : 'en' }, undefined, getApiTimeoutMs()).then((d) => {
+      radioLoadPromise = rpc('radios', {}, undefined, getApiTimeoutMs()).then((d) => {
         if (!Array.isArray(d.list) && d.list !== null) throw new Error(tr('响应格式不正确', 'Invalid response format'));
         state.radios = (d.list || []).map(normalizeRadioItem);
         radiosLoaded = true;
@@ -39,7 +39,7 @@
       if (state.activeTab === 'podcast' && !feedIsRemote('podcast', state.podcastSourceFilter)) {
         setListLoading($('podcastList'));
       }
-      podcastFeedPromise = rpc('podcasts', undefined, undefined, getApiTimeoutMs()).then((d) => {
+      podcastFeedPromise = rpc('podcasts', {}, undefined, getApiTimeoutMs()).then((d) => {
         if (!Array.isArray(d.list) && d.list !== null) throw new Error(tr('响应格式不正确', 'Invalid response format'));
         state.podcastFeeds = d.list || [];
         podcastFeedsLoaded = true;
@@ -115,8 +115,8 @@
 
   function applyHealth(health) {
     if (!health) return;
-    state.health = health;
-    state.readOnly = Boolean(health.readOnly);
+    state.health = Object.assign({ readOnly: state.readOnly, plugins: (state.health && state.health.plugins) || [] }, health);
+    state.readOnly = Boolean(state.health.readOnly);
     state.sources = Array.isArray(health.sources) ? health.sources : ['library'];
     state.libraryWritable = health.libraryStatus !== 'disabled';
     Object.keys(sourceMetaMap).forEach((k) => { delete sourceMetaMap[k]; });
@@ -150,31 +150,30 @@
   }
 
   function applySourcesReload(health) {
-    const prev = { online: new Set(state.onlineSources), podcast: new Set(state.podcastSources), radio: new Set(state.radioSources) };
     if ($('localFilter')) $('localFilter').value = '';
-    boardsRequest = null; state.boards = []; state.activeBoard = ''; state.boardTracks = []; state.boardQuery = ''; state.cloudPlaylists = {}; state.cloudPlLoading = {}; state.cloudPlErrors = {}; state.search = []; state.searchHasMore = false; searchOffset = 0; state.onlineMode = 'board';
-    beginRadioSession(); radioRenderedSrc = ''; clearListLoading($('radioList')); state.radios = []; radiosLoaded = false; state.radioBoards = []; state.radioBoard = ''; state.radioList = [];
-    beginPodcastSession(); podcastRenderedKey = ''; clearListLoading($('podcastList')); state.podcastFeeds = []; podcastFeedsLoaded = false; state.podcastBoards = []; state.podcastBoard = ''; state.podcastList = [];
+    boardsRequest = null; beginOnline('board'); state.boards = []; state.activeBoard = ''; state.boardTracks = []; state.boardQuery = ''; state.cloudPlaylists = {}; state.cloudPlLoading = {}; state.cloudPlErrors = {}; state.search = []; state.searchHasMore = false; searchOffset = 0;
+    beginRadioSession(); radioRenderedSrc = ''; clearListLoading($('radioList')); state.radios = []; radiosLoaded = false; state.radioCat = ''; state.radioBoards = []; state.radioBoard = ''; state.radioList = [];
+    beginPodcastSession(); podcastRenderedKey = ''; clearListLoading($('podcastList')); state.podcastFeeds = []; podcastFeedsLoaded = false; state.podcastCat = ''; state.podcastBoards = []; state.podcastBoard = ''; state.podcastList = [];
     state.vips = [];
+    const prevTab = state.activeTab;
     applyHealth(health); applyTabVisibility(); renderBoardTabs(); renderPodcastBoards(); renderRadioBoards();
-    showToast(tr('音源配置已更新', 'Sources updated'));
-    for (const tab of state.sources) {
-      const id = ({ online: state.onlineSources, podcast: state.podcastSources, radio: state.radioSources }[tab] || []).find((s) => !prev[tab]?.has(s));
-      if (!id) continue;
-      if (tab === 'online') { state.onlineSource = id; try { saveLocalValue('online_source', id); } catch (_) {} renderSourceBar(); }
-      else if (tab === 'podcast') { state.podcastSourceFilter = id; savePodcastSource(id); renderPodcastSources(); }
-      else { state.radioSourceFilter = id; saveRadioSource(id); renderRadioSources(); }
+    showToast(health.message || tr('音源配置已更新', 'Sources updated'));
+    const [tab, id] = (health.focus || '').split(':');
+    if (tab && state.sources.includes(tab)) {
+      if (tab === 'online' && id && state.onlineSources.includes(id)) { state.onlineSource = id; try { saveLocalValue('online_source', id); } catch (_) {} renderSourceBar(); }
+      else if (tab === 'podcast' && id && state.podcastSources.includes(id)) { state.podcastSourceFilter = id; savePodcastSource(id); renderPodcastSources(); }
+      else if (tab === 'radio' && id && state.radioSources.includes(id)) { state.radioSourceFilter = id; saveRadioSource(id); renderRadioSources(); }
       if (state.activeTab === tab) refreshCurrentTab(); else switchTab(tab);
       return true;
     }
-    if (state.activeTab !== 'library') refreshCurrentTab();
+    if (state.activeTab !== 'library' && state.activeTab === prevTab) refreshCurrentTab();
     return false;
   }
 
   async function loadInitial() {
     syncHeaderBar(true);
     try {
-      const resp = await rpc('health', { lang: IS_ZH ? 'zh' : 'en' }, undefined, 10000);
+      const resp = await rpc('health', {}, undefined, 10000);
       const health = Object.assign({}, resp.health || resp, { readOnly: !!resp.readOnly, plugins: Array.isArray(resp.plugins) ? resp.plugins : [] });
       state.readOnly = Boolean(health.readOnly);
       if (await maybeAutoImportFromServer()) return;
@@ -201,9 +200,9 @@
     }
   }
 
-  function locatePlayingInQueue() {
+  function locatePlayingInQueue(smooth = false) {
     const activeRow = $('queueBody') && $('queueBody').querySelector('.row.playing');
-    if (activeRow) activeRow.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (activeRow) activeRow.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'instant' });
   }
   function openSheet(mode) {
     closeRegionPopover();
@@ -219,7 +218,7 @@
     openOverlay($('sheetBackdrop'), $('btnCloseSheet'));
     if (isQueue) {
       renderQueue();
-      requestAnimationFrame(locatePlayingInQueue);
+      requestAnimationFrame(() => locatePlayingInQueue(false));
     } else {
       clearQueueDrag();
       if (state.activeLrcIdx >= 0 && (isLyric || isWide)) {
@@ -301,7 +300,8 @@
     if (podFeed) {
       const hasMix = state.podcastUnheardOnly || (state.queue.some((it) => it && it.kind === 'podcast' && podcastEpisodePlayed(it)) && state.queue.some((it) => it && it.kind === 'podcast' && !podcastEpisodePlayed(it)));
       if (hasMix) items.push(['unheard', state.podcastUnheardOnly ? tr('显示全部', 'Show All') : tr('只看未听', 'Unheard Only'), false, 'podcast']);
-      items.push(['sub', isPodcastSubscribed(podFeed.url) ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, 'heart']);
+      const subbed = isPodcastSubscribed(podFeed.url);
+      items.push(['sub', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, subbed ? 'heart-fill' : 'heart']);
     } else if (state.queue.some((t) => t && t.kind !== 'radio' && t.kind !== 'podcast')) {
       items.push(['savepl', tr('存为歌单', 'Save Playlist'), false, 'playlist-add']);
     }
@@ -310,7 +310,7 @@
     if (state.current >= 0) items.push(['locate', tr('定位当前', 'Locate Track'), false, 'play']);
     if (state.queue.length >= 2) {
       items.push(['shuffle', tr('打乱队列', 'Shuffle Queue'), false, 'shuffle']);
-      items.push(['sort', sortLabel(state.queue._sort || ''), false, 'order']);
+      items.push(['sort', sortLabel(state.queue._sort || ''), false, 'sort']);
     }
     if (items.length) items.push(null);
     items.push(['clear', tr('清空队列', 'Clear Queue'), true, 'trash']);
@@ -319,7 +319,7 @@
       else if (act === 'sub') togglePodcastSub(podFeed);
       else if (act === 'savepl') openPlaylistModal('create', state.queue.filter((t) => t && t.kind !== 'radio' && t.kind !== 'podcast'), suggestedQueuePlaylistName());
       else if (act === 'dl') enqueueDownloads(state.queue);
-      else if (act === 'locate') locatePlayingInQueue();
+      else if (act === 'locate') locatePlayingInQueue(true);
       else if (act === 'shuffle') shuffleQueue();
       else if (act === 'sort') { const qModes = SORT_MODES.slice(1); sortQueue(qModes[(qModes.indexOf(state.queue._sort) + 1) % qModes.length]); }
       else if (act === 'clear') clearQueue();
@@ -513,7 +513,7 @@
       '</div>';
       if (method !== 'GET' || ep.path.includes('{')) return '<div class="api-item">' + body + '</div>';
       return '<a class="api-item" href="' + htmlText(apiHref(ep.path)) + '" target="_blank" rel="noopener noreferrer">' +
-        body + ico('ext', 15, 'ico-sm') +
+        body + ico('ext', 14, 'ico-sm') +
       '</a>';
     }).join('');
     if (list) {
@@ -527,6 +527,7 @@
       const plugins = (h && Array.isArray(h.plugins)) ? h.plugins : [];
       pluginBox.innerHTML = plugins.map((sec) => '<div><div class="about-sec-title">' + htmlText(tr(sec.title, sec.titleEn || sec.title)) + '</div><div class="api-list">' + renderApiItems(sec.endpoints || []) + '</div></div>').join('');
     }
+    if ($('aboutApiView')?.style.display !== 'none') syncApiSlots();
     if ($('aboutKeyList')) {
       const keys = [
         ['Space', tr('播放 / 暂停', 'Play / Pause')],
@@ -547,19 +548,27 @@
         if (sec) sec.style.display = rows.length ? '' : 'none';
         info.innerHTML = rows.map(([k, v, url]) => '<div class="about-kv"><span>' + htmlText(k) + '</span>' + (url ? '<a href="' + htmlText(url) + '" target="_blank" rel="noopener noreferrer">' + htmlText(v) + ' ↗</a>' : '<b>' + htmlText(v) + '</b>') + '</div>').join('');
       };
-      return rpc('about', { lang: IS_ZH ? 'zh' : 'en', fav: builtinPlaylistItems('fav').length, pl: state.playlists.filter((p) => !isBuiltinPlaylist(p.id)).length, hist: state.history.length })
+      return rpc('about', { fav: builtinPlaylistItems('fav').length, pl: state.playlists.filter((p) => !isBuiltinPlaylist(p.id)).length, hist: state.history.length })
         .then((d) => { if (seq === aboutSeq) setRows(Array.isArray(d && d.rows) ? d.rows : []); })
         .catch(() => { if (seq === aboutSeq) setRows([]); });
     }
   }
+  const syncApiSlots = () => {
+    const slots = $('aboutApiSlots'), sc = document.querySelector('#coreModal .about-scroll');
+    if (!slots || !sc) return;
+    slots.innerHTML = ''; slots.style.display = 'none';
+    const last = [...sc.querySelectorAll('#aboutApiView > div:not(#aboutPluginSecs):not(#aboutApiSlots), #aboutPluginSecs > div')].pop();
+    const n = last ? Math.floor((sc.clientHeight - (last.getBoundingClientRect().bottom - sc.getBoundingClientRect().top) - 12) / 46) : 0;
+    if (n > 0) { slots.innerHTML = '<div class="api-slot"></div>'.repeat(n); slots.style.display = ''; }
+  };
   const setCoreApiView = (on) => {
     const box = $('coreModal')?.querySelector('.modal-box');
     if (box) { if (on && !box.style.height && box.offsetHeight > 0) box.style.height = box.offsetHeight + 'px'; else if (!on) box.style.height = ''; }
     const vis = (id, v) => { if ($(id)) $(id).style.display = v; };
-    vis('coreModalTitle', on ? 'none' : '');
-    vis('coreApiTitle', on ? '' : 'none'); vis('aboutSecApis', on ? 'none' : '');
+    vis('coreModalTitle', on ? 'none' : ''); vis('coreApiTitle', on ? '' : 'none');
     vis('aboutMainView', on ? 'none' : 'contents'); vis('aboutApiView', on ? 'contents' : 'none');
-    document.querySelector('#coreModal .about-scroll').scrollTop = 0;
+    const sc = document.querySelector('#coreModal .about-scroll'); if (sc) sc.scrollTop = 0;
+    if (on) syncApiSlots();
   };
   if ($('btnViewApi')) $('btnViewApi').onclick = () => setCoreApiView(true);
   if ($('aboutCoreAddr')) {
@@ -569,30 +578,119 @@
   $('btnCoreBack').onclick = () => { if ($('aboutApiView').style.display !== 'none') setCoreApiView(false); else closeOverlay($('coreModal')); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('coreModal').classList.contains('open') && $('aboutApiView').style.display !== 'none') { setCoreApiView(false); e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   const openCoreModal = async () => { setCoreApiView(false); const p = renderCoreModal(), seq = aboutSeq; if (p) await Promise.race([p, new Promise((r) => setTimeout(r, 400))]); if (seq === aboutSeq) openOverlay($('coreModal'), $('btnCoreBack')); };
-  let srcCache = null, srcEditMode = false, srcBusy = false, srcTextLoaded = false;
-  const setSrcBusy = (on) => { srcBusy = on; $('btnSrcSave').disabled = on || !srcCache; $('btnSrcCopy').disabled = on || !srcCache; };
+  let srcCache = null, srcEditMode = false, srcBusy = false, srcSaving = false, srcSeq = 0;
+  const setSrcBusy = (on) => {
+    srcBusy = on;
+    const dis = on || srcSaving || !srcCache;
+    ['btnSrcSave', 'btnSrcCopy', 'btnSrcSwitch', 'btnSrcReset', 'srcText'].forEach((id) => {
+      if ($(id)) $(id).disabled = dis;
+    });
+    const rowsEl = $('srcRows');
+    if (rowsEl) {
+      rowsEl.style.opacity = dis ? '0.55' : '';
+      rowsEl.style.pointerEvents = dis ? 'none' : '';
+      rowsEl.querySelectorAll('input,button').forEach((el) => {
+        if (el.dataset.baseDis === undefined) el.dataset.baseDis = el.disabled ? '1' : '';
+        el.disabled = dis || el.dataset.baseDis === '1';
+      });
+    }
+    const modal = $('srcModal');
+    if (modal) {
+      modal.dataset.locked = srcSaving ? '1' : '';
+      const closeBtn = modal.querySelector('[data-close]');
+      if (closeBtn) closeBtn.disabled = srcSaving;
+    }
+  };
   const renderSrcModal = () => {
     $('srcRowsWrap').style.display = srcEditMode ? 'none' : ''; $('srcText').style.display = srcEditMode ? '' : 'none';
     $('btnSrcSwitch').textContent = srcEditMode ? tr('开关', 'Switches') : tr('编辑', 'Edit');
     if (!srcCache) return;
-    if (srcEditMode) { if (!srcTextLoaded) { $('srcText').value = srcCache.json || '{}'; srcTextLoaded = true; } return; }
-    const box = $('srcRows'); box.innerHTML = '';
-    const rows = srcCache.rows || [], offs = rows.filter((x) => !x.on).map((x) => x.id + '.');
+    if (srcEditMode) { $('srcText').value = srcCache.json || '{}'; return; }
+    const wrap = $('srcRowsWrap'), st = wrap ? wrap.scrollTop : 0, box = $('srcRows');
+    const rows = srcCache.rows || [], groups = {};
     rows.forEach((r) => {
-      if (offs.some((p) => r.id.startsWith(p))) return;
-      const lb = Object.assign(document.createElement('label'), { className: 'about-kv', style: 'cursor:pointer' });
-      const sp = Object.assign(document.createElement('span'), { textContent: r.label, style: 'white-space:pre' });
-      const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!r.on, style: 'accent-color:var(--accent)' });
-      cb.onchange = () => { r.on = cb.checked; renderSrcModal(); };
-      lb.append(sp, cb); box.appendChild(lb);
+      if (r.id.includes('.')) return;
+      const g = r.id.includes(':') ? r.id.split(':')[0] : '_tab';
+      (groups[g] = groups[g] || []).push(r.id);
+    });
+    const frag = document.createDocumentFragment();
+    const mkBtn = (txt, title, dis, fn) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn btn-secondary btn-sm', textContent: txt, title, disabled: !!dis, style: 'min-width:26px;height:26px;padding:0;line-height:1' });
+      b.onclick = (e) => { e.stopPropagation(); if (!srcBusy) fn(); };
+      return b;
+    };
+    rows.forEach((r) => {
+      const level = r.id.includes('.') ? 2 : (r.id.includes(':') ? 1 : 0);
+      const div = Object.assign(document.createElement('div'), { className: 'about-kv' });
+      const lbl = Object.assign(document.createElement('label'), { style: 'display:flex;align-items:center;flex:1;min-width:0;cursor:pointer' });
+      const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!r.on, style: 'accent-color:var(--accent);margin:0 6px 0 0;flex-shrink:0;cursor:pointer' });
+      cb.onchange = () => { if (srcBusy) { cb.checked = !!r.on; return; } void runSrcRpc({ raw: srcCache.json || '{}', toggle: r.id, preview: true }); };
+      const sp = Object.assign(document.createElement('span'), { textContent: r.label, style: 'flex:1;min-width:0;white-space:pre;overflow:hidden;text-overflow:ellipsis;' + (level === 0 ? 'font-weight:600;color:var(--text)' : (level === 1 ? 'color:var(--text)' : 'color:var(--text-2)')) });
+      lbl.append(cb, sp);
+      const acts = Object.assign(document.createElement('div'), { style: 'display:flex;align-items:center;gap:4px;flex-shrink:0' });
+      if (level < 2) {
+        const g = groups[r.id.includes(':') ? r.id.split(':')[0] : '_tab'] || [], idx = g.indexOf(r.id);
+        acts.append(
+          mkBtn('↑', tr('上移', 'Move Up'), idx <= 0, () => runSrcRpc({ raw: srcCache.json || '{}', move: r.id + ':up', preview: true })),
+          mkBtn('↓', tr('下移', 'Move Down'), idx < 0 || idx >= g.length - 1, () => runSrcRpc({ raw: srcCache.json || '{}', move: r.id + ':down', preview: true })),
+        );
+      }
+      acts.append(mkBtn('✕', tr('删除', 'Delete'), r.id === 'library', () => runSrcRpc({ raw: srcCache.json || '{}', del: r.id, preview: true })));
+      div.append(lbl, acts); frag.appendChild(div);
+    });
+    box.replaceChildren(frag);
+    if (wrap) wrap.scrollTop = st;
+  };
+  const runSrcRpc = (args) => {
+    const seq = ++srcSeq;
+    setSrcBusy(true);
+    return rpc('sources', args).then((d) => {
+      if (seq !== srcSeq) return false;
+      srcCache = d;
+      if ($('srcText')) $('srcText').value = d.json || '{}';
+      if (d.health) applySourcesReload(d.health);
+      else {
+        renderSrcModal();
+        if (!args.preview && args.raw !== undefined) showToast(tr('音源配置已更新', 'Sources updated'));
+      }
+      return true;
+    }).catch((e) => { if (seq !== srcSeq) return false; if (srcCache && !srcEditMode) renderSrcModal(); showToast(e.message, true); return false; }).finally(() => { if (seq === srcSeq) setSrcBusy(false); });
+  };
+  const openSrcModal = (edit) => {
+    srcCache = null; srcEditMode = !!edit; srcSaving = false;
+    if ($('srcRows')) $('srcRows').replaceChildren();
+    if ($('srcText')) $('srcText').value = '';
+    renderSrcModal(); openOverlay($('srcModal'));
+    const p = runSrcRpc({}), seq = srcSeq;
+    void p.then((ok) => { if (!ok && seq === srcSeq && !srcCache && $('srcModal').classList.contains('open')) closeOverlay($('srcModal')); });
+  };
+  $('btnManageSources').onclick = () => openSrcModal(false);
+  const syncSrcDraft = (afterOk) => {
+    if (srcBusy || !srcCache) return;
+    if (srcEditMode) {
+      const raw = $('srcText').value;
+      if (raw !== (srcCache.json || '{}')) {
+        void runSrcRpc({ raw: raw.trim() ? raw : '{}', preview: true }).then((ok) => { if (ok && srcCache) afterOk(); });
+        return;
+      }
+    }
+    afterOk();
+  };
+  $('btnSrcSwitch').onclick = () => syncSrcDraft(() => { srcEditMode = !srcEditMode; renderSrcModal(); });
+  $('btnSrcCopy').onclick = () => syncSrcDraft(() => {
+    if ($('srcModal').classList.contains('open')) copyText(srcCache.tianshu || '{}');
+  });
+  if ($('btnSrcReset')) $('btnSrcReset').onclick = () => { if (!srcBusy && srcCache) void runSrcRpc({ default: true, preview: true }); };
+  $('btnSrcSave').onclick = () => {
+    if (srcBusy || srcSaving || !srcCache) return;
+    srcSaving = true;
+    const raw = srcEditMode ? $('srcText').value : (srcCache.json || '{}');
+    void runSrcRpc({ raw: raw.trim() ? raw : '{}' }).then((ok) => {
+      srcSaving = false;
+      setSrcBusy(false);
+      if (ok) closeOverlay($('srcModal'));
     });
   };
-  const runSrcRpc = (args, close) => { setSrcBusy(true); return rpc('sources', Object.assign({ lang: IS_ZH ? 'zh' : 'en' }, args)).then((d) => { srcCache = d; srcTextLoaded = false; if (close) closeOverlay($('srcModal')); if (d.health) applySourcesReload(d.health); if (!close) renderSrcModal(); }).catch((e) => showToast(e.message, true)).finally(() => setSrcBusy(false)); };
-  const openSrcModal = (edit) => { srcCache = null; srcTextLoaded = false; srcEditMode = !!edit; setSrcBusy(true); openOverlay($('srcModal')); void runSrcRpc({}); };
-  $('btnManageSources').onclick = () => openSrcModal(false);
-  $('btnSrcSwitch').onclick = () => { srcEditMode = !srcEditMode; renderSrcModal(); };
-  $('btnSrcCopy').onclick = () => srcCache && copyText(srcCache.tianshu || '{}');
-  $('btnSrcSave').onclick = () => { if (srcBusy || !srcCache) return; if (srcEditMode) { const raw = ($('srcText').value || '').trim(); if (!raw) { showToast(tr('音源配置不能为空', 'Sources config cannot be empty'), true); return; } void runSrcRpc({ raw }, true); } else void runSrcRpc({ off: (srcCache.rows || []).filter((r) => !r.on).map((r) => r.id).join(',') }, true); };
   const brandEntry = document.querySelector('.brand');
   if (brandEntry) {
     brandEntry.onclick = () => openCoreModal();
@@ -619,7 +717,7 @@
     updateLoadMore();
     setListLoading($('onlineList'));
     try {
-      const data = await rpc('search', { q, source: src || '', limit: SEARCH_PAGE_SIZE, offset: 0, lang: IS_ZH ? 'zh' : 'en' }, request.signal, getApiTimeoutMs());
+      const data = await rpc('search', { q, source: src || '', limit: SEARCH_PAGE_SIZE, offset: 0 }, request.signal, getApiTimeoutMs());
       if (request !== onlineRequest) return;
       const incomplete = extractIncompleteSources(data);
       state.search = boardItems(data.tracks || []);

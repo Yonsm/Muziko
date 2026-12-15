@@ -181,6 +181,11 @@ func (s *Service) ResolvePlay(ctx context.Context, req PlayRequest) (PlayResult,
 		if u == "" {
 			return PlayResult{}, errors.New("缺少可播放地址")
 		}
+		if strings.EqualFold(req.Kind, "radio") && s.Radios != nil {
+			if resolved, err := s.Radios.ResolveStreamURL(ctx, u); err == nil && resolved != "" {
+				u = resolved
+			}
+		}
 		return PlayResult{URL: u, Headers: s.PlaybackHeaders(req.Source, u)}, nil
 	default:
 		if req.Source == "" || req.RID == "" {
@@ -307,16 +312,16 @@ func (s *Service) Pic(ctx context.Context, src, rid, q string) (string, error) {
 	return pic, nil
 }
 
-// Boards 返回全部官方榜单。
-func (s *Service) Boards() []source.BoardInfo {
+// Boards 按语言返回全部官方榜单。
+func (s *Service) Boards(lang string) []source.BoardInfo {
 	if s.Providers == nil {
 		return nil
 	}
-	return s.Providers.Boards()
+	return s.Providers.Boards(lang)
 }
 
 // BoardTracks 拉取指定榜单曲目（带缓存）。
-func (s *Service) BoardTracks(ctx context.Context, boardID string, limit, offset int) (source.BoardInfo, []source.Track, error) {
+func (s *Service) BoardTracks(ctx context.Context, boardID string, limit, offset int, lang string) (source.BoardInfo, []source.Track, error) {
 	if s.Providers == nil {
 		return source.BoardInfo{}, nil, source.ErrNotFound
 	}
@@ -327,9 +332,12 @@ func (s *Service) BoardTracks(ctx context.Context, boardID string, limit, offset
 	key := fmt.Sprintf("board:%s:%d:%d", boardID, limit, offset)
 	if cached, ok := cacheGetJSON[boardCache](s.Cache, key); ok && cached.Tracks != nil {
 		s.hydrateCachedTracks(cached.Tracks)
+		if info, ok := s.Providers.FindBoard(cached.Board.ID, lang); ok {
+			cached.Board.Name = info.Name
+		}
 		return cached.Board, cached.Tracks, nil
 	}
-	board, tracks, err := s.Providers.BoardTracks(ctx, boardID, limit, offset)
+	board, tracks, err := s.Providers.BoardTracks(ctx, boardID, limit, offset, lang)
 	if err != nil {
 		return board, nil, err
 	}
@@ -341,8 +349,8 @@ func (s *Service) BoardTracks(ctx context.Context, boardID string, limit, offset
 }
 
 // BoardsWithFirst 返回按音源过滤后的榜单列表，并在 first=true 时附带首榜曲目及首榜拉取错误。
-func (s *Service) BoardsWithFirst(ctx context.Context, src string, first bool, limit int) ([]source.BoardInfo, *source.BoardInfo, []source.Track, bool, error) {
-	boards := s.Boards()
+func (s *Service) BoardsWithFirst(ctx context.Context, src string, first bool, limit int, lang string) ([]source.BoardInfo, *source.BoardInfo, []source.Track, bool, error) {
+	boards := s.Boards(lang)
 	if src != "" {
 		filtered := make([]source.BoardInfo, 0, len(boards))
 		for _, b := range boards {
@@ -358,17 +366,17 @@ func (s *Service) BoardsWithFirst(ctx context.Context, src string, first bool, l
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
-	firstID := ""
-	for _, b := range boards {
-		if b.Kind != "playlists" {
-			firstID = b.ID
+	var firstBoard *source.BoardInfo
+	for i := range boards {
+		if boards[i].Kind != "playlists" {
+			firstBoard = &boards[i]
 			break
 		}
 	}
-	if firstID == "" {
+	if firstBoard == nil {
 		return boards, nil, nil, false, nil
 	}
-	info, tracks, err := s.BoardTracks(ctx, firstID, limit, 0)
+	info, tracks, err := s.BoardTracks(ctx, firstBoard.ID, limit, 0, lang)
 	if err != nil {
 		if info.ID != "" {
 			return boards, &info, nil, false, err

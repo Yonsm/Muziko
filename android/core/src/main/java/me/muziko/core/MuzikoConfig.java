@@ -15,6 +15,8 @@ public final class MuzikoConfig {
     private static final String KEY_BIND_ADDR = "bind_addr";
     private static final String KEY_AUTO_BOOT = "auto_boot";
     private static final String KEY_TOKEN = "auth_token";
+    private static final String KEY_ENABLE_R1 = "enable_r1";
+    private static final String KEY_ENABLE_MCP = "enable_mcp";
 
     public static final String DEFAULT_BIND = "0.0.0.0:8100";
 
@@ -78,5 +80,21 @@ public final class MuzikoConfig {
 
     public static void setToken(Context ctx, String token) {
         prefs(ctx).edit().putString(KEY_TOKEN, token != null ? token.trim() : "").apply();
+    }
+
+    public static boolean isR1Enabled(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_ENABLE_R1, true);
+    }
+
+    public static void setR1Enabled(Context ctx, boolean enabled) {
+        prefs(ctx).edit().putBoolean(KEY_ENABLE_R1, enabled).apply();
+    }
+
+    public static boolean isMcpEnabled(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_ENABLE_MCP, true);
+    }
+
+    public static void setMcpEnabled(Context ctx, boolean enabled) {
+        prefs(ctx).edit().putBoolean(KEY_ENABLE_MCP, enabled).apply();
     }
 }

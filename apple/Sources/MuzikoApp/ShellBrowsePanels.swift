@@ -15,6 +15,42 @@ func copyToClipboard(_ text: String) {
 import SwiftUI
 import MuzikoCore
 
+private struct ShellSegButton: View {
+    let title: String
+    let active: Bool
+    let pal: WebPalette
+    let action: () -> Void
+    #if os(macOS)
+    @State private var isHovered: Bool = false
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        let hov = (!active && isHovered)
+        let fg = active ? pal.chipActiveFg : (hov ? pal.text : pal.text2)
+        let bg = active ? pal.chipActiveBg : (hov ? pal.cardHover : Color.clear)
+        #else
+        let fg = active ? pal.chipActiveFg : pal.text2
+        let bg = active ? pal.chipActiveBg : Color.clear
+        #endif
+        Button(action: action) {
+            Text(title)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .font(.system(size: 14.5, weight: .medium))
+                .foregroundStyle(fg)
+                .padding(.horizontal, 12)
+                .frame(height: muzikoSearchH - 10)
+                .background(bg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.muzikoPlain)
+        #if os(macOS)
+        .onHover { isHovered = $0 }
+        #endif
+    }
+}
+
 extension MainShellView {
     // MARK: - Panel 1: 发现 (Discover)
 
@@ -30,18 +66,7 @@ extension MainShellView {
     }
 
     func segButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .font(.system(size: 14.5, weight: .medium))
-                .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
-                .padding(.horizontal, 12)
-                .frame(height: muzikoSearchH - 10)
-                .background(active ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        }
-        .buttonStyle(.muzikoPlain)
+        ShellSegButton(title: title, active: active, pal: pal, action: action)
     }
 
     func segBar<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -115,6 +140,7 @@ extension MainShellView {
                 } else if activeOnlineTracks.isEmpty {
                     let emptyMsg = state.onlineSearchMode ? tr("未找到匹配结果", "No matching results")
                         : state.isPlaylistBoardActive ? (state.boardQuery.isEmpty ? tr("暂无推荐歌单", "No playlists available") : tr("未找到匹配的歌单", "No matching playlists"))
+                        : state.filteredBoards.isEmpty ? tr("输入歌名或歌手搜索", "Search by song or artist")
                         : tr("选择榜单或输入歌名搜索", "Pick a chart or search songs")
                     emptySurfaceText(emptyMsg)
                 } else {
@@ -184,9 +210,7 @@ extension MainShellView {
             if switching { state.boardTracks = [] }
             Task { await state.loadBoard(target.id) }
         } else {
-            state.activeBoardID = ""
-            state.boardTracks = []
-            state.boardHasMore = false
+            state.clearOnlineBoardSelection()
         }
     }
 
@@ -199,7 +223,7 @@ extension MainShellView {
             if isImportingAudio {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
-                    Text(tr("正在从「文件」安全导入音频...", "Importing audio from Files..."))
+                    Text(tr("正在从「文件」安全导入音频…", "Importing audio from Files…"))
                         .font(.system(size: 13))
                         .foregroundStyle(pal.text2)
                     Spacer()
@@ -494,6 +518,7 @@ extension MainShellView {
         let multiRadioSeg = (collapsePlainRadio ? 1 : plainRadios.count) + regionRadios.count > 1
         let selectRadioSource: (String) -> Void = { src in
             guard state.radioSource != src || state.radioSearchMode || state.radios.isEmpty || state.radioError != nil else { return }
+            radioCategory = ""
             Task { await state.loadRadioSource(src) }
         }
         let radioSourceSegment = segBar {
@@ -515,6 +540,7 @@ extension MainShellView {
                 let opts: [(id: String, name: String)] = statics.isEmpty ? state.radioRegionOptions : ([("", tr("全球", "Global"))] + statics.map { ($0.uppercased(), TrackItem.regionDisplayName($0, isRadio: true)) })
                 regionSegMenu(regionLabels[idx], active: state.radioSource == rid, multi: multiRadioSeg, options: opts.map { c in
                     DropOption(id: c.id, title: c.name, active: state.radioSource == rid && state.radioCountry.uppercased() == c.id, flagCode: c.id) {
+                        radioCategory = ""
                         Task { if state.radioSource != rid { await state.loadRadioSource(rid, country: c.id) } else { await state.setRadioCountry(c.id) } }
                     }
                 }, onActivate: { selectRadioSource(rid) })
@@ -661,10 +687,27 @@ extension MainShellView {
         let cloudSrcs = state.loggedInUserPlaylistSources
         return VStack(alignment: .leading, spacing: 14) {
             webSearchField(
-                placeholder: tr("筛选当前列表", "Filter current list"),
+                placeholder: tr("名称、歌手或天书", "Name, artist, or Tianshu"),
                 text: $mineQuery,
                 maxPopoverHeight: popMaxH,
-                onSubmit: { dismissKeyboard() },
+                onSubmit: {
+                    dismissKeyboard()
+                    let raw = mineQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let empty: Bool = {
+                        switch mineMode {
+                        case .localPlaylists: return !state.playlists.contains { $0.name.lowercased().contains(q) }
+                        case .cloudPlaylists(let s): return !(state.cloudPlaylists[s] ?? []).contains { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) }
+                        case .podcast: return !state.podcastSubs.contains { $0.name.lowercased().contains(q) || $0.category.lowercased().contains(q) } && !state.podcastFavEpisodes.contains { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.album.lowercased().contains(q) }
+                        default: return activeMineTracks.isEmpty
+                        }
+                    }()
+                    if !raw.isEmpty && empty {
+                        Task {
+                            do { if try await state.transferImport(kind: "", text: raw, probe: true) { mineQuery = "" } }
+                            catch { state.showToast(error.localizedDescription, isError: true) }
+                        }
+                    }
+                },
                 onClear: { mineQuery = "" }
             )
 

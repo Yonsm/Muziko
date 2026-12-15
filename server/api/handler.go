@@ -43,10 +43,32 @@ func RoutePluginNames() []string {
 	return out
 }
 
+func isRoutePluginEnabled(name string, cfg config.Config) bool {
+	switch name {
+	case "r1":
+		return cfg.EnableR1
+	case "mcp":
+		return cfg.EnableMCP || strings.TrimSpace(os.Getenv("MCP_ENDPOINT")) != ""
+	default:
+		return true
+	}
+}
+
+// EnabledRoutePluginNames 返回当前配置下实际启用的 HTTP 路由插件名称列表。
+func EnabledRoutePluginNames(cfg config.Config) []string {
+	out := make([]string, 0, len(routePlugins))
+	for _, p := range routePlugins {
+		if isRoutePluginEnabled(p.name, cfg) {
+			out = append(out, p.name)
+		}
+	}
+	return out
+}
+
 func (s *Handler) pluginSections() []service.PluginSection {
 	out := make([]service.PluginSection, 0, len(routePlugins))
 	for _, p := range routePlugins {
-		if p.section == nil {
+		if !isRoutePluginEnabled(p.name, s.cfg) || p.section == nil {
 			continue
 		}
 		if sec := p.section(s); len(sec.Endpoints) > 0 {
@@ -62,6 +84,8 @@ type Handler struct {
 	svc        *service.Service
 	startedAt  time.Time
 	mux        *http.ServeMux
+	ctx        context.Context
+	cancel     context.CancelFunc
 	authMu     sync.RWMutex
 	authRaw    string
 	authTokens []string
@@ -69,14 +93,24 @@ type Handler struct {
 
 // NewHandler 创建 HTTP API 处理器实例，业务能力来自与 App 直调共享的服务门面。
 func NewHandler(cfg config.Config, svc *service.Service) *Handler {
+	ctx, cancel := context.WithCancel(context.Background())
 	s := &Handler{
 		cfg:       cfg,
 		svc:       svc,
 		startedAt: time.Now().UTC(),
 		mux:       http.NewServeMux(),
+		ctx:       ctx,
+		cancel:    cancel,
 	}
 	s.registerRoutes()
 	return s
+}
+
+// Close 释放处理器关联的后台任务（如 MCP 出站桥接）。
+func (s *Handler) Close() {
+	if s != nil && s.cancel != nil {
+		s.cancel()
+	}
 }
 
 // ServeHTTP 执行日志记录、安全响应头、路径前缀 /<token> 鉴权并分发至内部路由。
@@ -95,7 +129,7 @@ func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		tok, admin, rest, ok := matchPathToken(r.URL.Path, tokens)
 		if !ok {
 			if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {
-				writeTokenGateHTML(rw, r.URL.Path != "/" && r.URL.Path != "/index.htm")
+				writeTokenGateHTML(rw, r.Header.Get("Accept-Language"), r.URL.Path != "/" && r.URL.Path != "/index.htm")
 				return
 			}
 			writeJSONError(rw, http.StatusUnauthorized, "需要访问令牌")
@@ -112,7 +146,9 @@ func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Handler) registerRoutes() {
 	for _, p := range routePlugins {
-		p.register(s)
+		if isRoutePluginEnabled(p.name, s.cfg) {
+			p.register(s)
+		}
 	}
 	s.mux.HandleFunc("GET /rpc/{op}", s.handleRPC)
 	s.mux.HandleFunc("POST /rpc/{op}", s.handleRPC)
@@ -220,7 +256,7 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	if op == "health" {
-		opts.ExtraSources = RoutePluginNames()
+		opts.ExtraSources = EnabledRoutePluginNames(s.cfg)
 		opts.PluginSections = s.pluginSections()
 	}
 	out, err := s.svc.Invoke(r.Context(), op, raw, opts)

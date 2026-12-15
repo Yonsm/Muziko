@@ -84,7 +84,7 @@ func OpenService(cfg Config) (*service.Service, func(), error) {
 		return nil, nil, err
 	}
 	svc := service.New(d.cfg, d.lib, d.providers, d.radios, d.podcasts)
-	if d.lib != nil && !cfg.SkipAutoScan {
+	if d.lib != nil && !cfg.SkipAutoScan && !svc.LibraryDisabled() {
 		d.lib.ScanAsync(nil)
 	}
 	cleanup := func() {

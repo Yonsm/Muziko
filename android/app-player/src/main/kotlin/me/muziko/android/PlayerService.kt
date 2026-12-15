@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -41,6 +42,7 @@ class PlayerService : Service() {
     private var lastArtworkUrl: String = ""
     private var currentArtwork: android.graphics.Bitmap? = null
     private var destroyed: Boolean = false
+    private var stopping: Boolean = false
     private var lastSessionSyncAtMs: Long = 0L
     private var lastSessionSyncPosMs: Int = 0
 
@@ -127,12 +129,7 @@ class PlayerService : Service() {
             ACTION_TOGGLE -> engine.togglePlayPause()
             ACTION_PREV -> engine.previous()
             ACTION_NEXT -> engine.next(userInitiated = true)
-            ACTION_STOP -> {
-                engine.pause()
-                stopForegroundCompat(removeNotification = true)
-                stopSelf()
-                return START_NOT_STICKY
-            }
+            ACTION_STOP -> { stopAndExit(); return START_NOT_STICKY }
         }
         if (intent?.action != null && engine.currentTrack == null) {
             stopForegroundCompat(removeNotification = true)
@@ -164,8 +161,14 @@ class PlayerService : Service() {
         return builder
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(tr("众乐乐", "Muziko"))
-            .setContentText(tr("正在处理播放控制...", "Handling playback control..."))
+            .setContentText(tr("正在处理播放控制…", "Handling playback control…"))
             .build()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        ensureChannel()
+        syncMediaSessionAndNotification()
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -219,8 +222,18 @@ class PlayerService : Service() {
 
     private fun syncMediaSessionAndNotification() {
         if (destroyed) return
+        if (stopping) {
+            if (engine.isPlaying || engine.isBuffering) {
+                stopping = false
+                mediaSession.isActive = true
+            } else {
+                wakeLock?.takeIf { it.isHeld }?.release()
+                wakeLockAcquiredAtMs = 0L
+                return
+            }
+        }
         val track = engine.currentTrack
-        val sig = "${track?.key.orEmpty()}|${track?.pic.orEmpty()}|${engine.isPlaying}|${engine.isBuffering}|${engine.durationMs}|${engine.playbackSpeed}"
+        val sig = "${MuzikoL10n.langCode}|${track?.key.orEmpty()}|${track?.pic.orEmpty()}|${engine.isPlaying}|${engine.isBuffering}|${engine.durationMs}|${engine.playbackSpeed}"
         val now = android.os.SystemClock.elapsedRealtime()
         val sigChanged = sig != lastNotifSig
         // 播放中每秒刷新一次状态（系统按 speed 外推，不刷新会停在首次写入的 position）；
@@ -322,6 +335,23 @@ class PlayerService : Service() {
         }
     }
 
+    fun stopAndExit() {
+        stopping = true
+        lastNotifSig = ""
+        engine.pause()
+        wakeLock?.takeIf { it.isHeld }?.release()
+        wakeLockAcquiredAtMs = 0L
+        mediaSession.setPlaybackState(
+            PlaybackState.Builder()
+                .setState(PlaybackState.STATE_STOPPED, engine.currentPositionMs.toLong(), 0f)
+                .build()
+        )
+        mediaSession.isActive = false
+        stopForegroundCompat(removeNotification = true)
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF_ID)
+        stopSelf()
+    }
+
     private fun stopForegroundCompat(removeNotification: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
@@ -369,6 +399,7 @@ class PlayerService : Service() {
                 ).build()
             )
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_next, tr("下一首", "Next"), actionPending(ACTION_NEXT, 3)).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, tr("停止", "Stop"), actionPending(ACTION_STOP, 4)).build())
             .setStyle(
                 Notification.MediaStyle()
                     .setMediaSession(mediaSession.sessionToken)
@@ -380,13 +411,11 @@ class PlayerService : Service() {
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-                nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, tr("众乐乐后台播放", "Muziko Playback"), NotificationManager.IMPORTANCE_LOW).apply {
-                        setShowBadge(false)
-                    }
-                )
-            }
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, tr("众乐乐后台播放", "Muziko Playback"), NotificationManager.IMPORTANCE_LOW).apply {
+                    setShowBadge(false)
+                }
+            )
         }
     }
 

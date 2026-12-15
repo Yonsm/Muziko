@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"muziko"
+	"muziko/api"
 	"muziko/config"
 	"muziko/netx"
 )
@@ -46,6 +47,8 @@ type startServerArgs struct {
 	Token    string `json:"token"`
 	DataFile string `json:"dataFile"`
 	Profile  string `json:"profile"`
+	R1       *bool  `json:"r1"`
+	MCP      *bool  `json:"mcp"`
 }
 
 //export MuzikoStartServer
@@ -64,6 +67,8 @@ func MuzikoStartServer(cfgJSON *C.char) *C.char {
 		Token:     a.Token,
 		DataFile:  a.DataFile,
 		Profile:   a.Profile,
+		EnableR1:  a.R1 == nil || *a.R1,
+		EnableMCP: a.MCP == nil || *a.MCP,
 	}
 	srv, err := muziko.New(cfg)
 	if err != nil {
@@ -71,6 +76,9 @@ func MuzikoStartServer(cfgJSON *C.char) *C.char {
 		return C.CString("ERR:" + err.Error())
 	}
 	if err := srv.Start(); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = srv.Stop(ctx)
+		cancel()
 		appendSvrLog("[ERR ] 启动服务失败: %v", err)
 		return C.CString("ERR:" + err.Error())
 	}
@@ -107,7 +115,11 @@ func MuzikoStopServer(idC *C.char) {
 
 //export MuzikoServerAddr
 func MuzikoServerAddr(idC *C.char) *C.char {
-	id, err := strconv.Atoi(safeGoString(idC))
+	raw := safeGoString(idC)
+	if raw == "plugins" {
+		return C.CString("," + strings.Join(api.RoutePluginNames(), ",") + ",")
+	}
+	id, err := strconv.Atoi(raw)
 	if err != nil {
 		return C.CString("")
 	}

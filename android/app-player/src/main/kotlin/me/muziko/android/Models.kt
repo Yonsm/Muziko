@@ -225,15 +225,13 @@ data class BoardInfo(val id: String, val name: String, val source: String, val k
     val isPlaylists: Boolean get() = kind == "playlists"
 }
 
-data class PodcastBoard(val id: String, val name: String)
+data class FeedBoard(val id: String, val name: String)
 
 data class PodcastFeed(val id: String, val name: String, val category: String, val url: String, val pic: String = "", val source: String = "")
 
-data class PodcastBoardsResult(val boards: List<PodcastBoard>, val feeds: List<PodcastFeed>)
+data class PodcastBoardsResult(val boards: List<FeedBoard>, val feeds: List<PodcastFeed>)
 
 data class CountryOption(val id: String, val name: String)
-
-data class RadioBoard(val id: String, val name: String)
 
 data class BoardTracksPage(
     val tracks: List<TrackItem>,
@@ -249,7 +247,7 @@ data class BoardsResult(
 )
 
 data class RadioBoardsResult(
-    val boards: List<RadioBoard>,
+    val boards: List<FeedBoard>,
     val stations: List<TrackItem>,
     val countries: List<CountryOption> = emptyList()
 )
@@ -309,7 +307,9 @@ data class ServerFeatures(
     val libraryScanning: Boolean = false,
     val remoteUrl: String = "",
     val readOnly: Boolean = false,
-    val remoteError: String = ""
+    val remoteError: String = "",
+    val message: String = "",
+    val focus: String = ""
 ) {
     val isRemote: Boolean get() = remoteUrl.isNotEmpty()
     val canWriteLibrary: Boolean get() = libraryStatus != "disabled" && !readOnly
@@ -360,10 +360,10 @@ data class VIPStatus(
 ) {
     val statusBadge: String
         get() = when {
-            !loggedIn -> tr("未登录", "Unlinked")
+            !loggedIn -> tr("未登录", "Not signed in")
             tokenState == "invalid" -> tr("已失效", "Expired")
             vipLabel.isNotEmpty() -> vipLabel
-            else -> tr("已登录", "Linked")
+            else -> tr("已登录", "Signed in")
         }
 }
 

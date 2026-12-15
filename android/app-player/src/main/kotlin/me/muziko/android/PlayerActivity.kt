@@ -137,7 +137,7 @@ class PlayerActivity : Activity() {
     internal var activeLocalReq: RequestIdentity? = null
     internal var podcastSourceMode = ""
     internal var podcastCountry = "cn"
-    internal var podcastBoards: List<PodcastBoard> = emptyList()
+    internal var podcastBoards: List<FeedBoard> = emptyList()
     internal var activePodcastBoardId = ""
     internal var podcastListFeeds: List<PodcastFeed> = emptyList()
     internal var podcastSearchResults: List<PodcastFeed> = emptyList()
@@ -151,8 +151,8 @@ class PlayerActivity : Activity() {
     internal var radioSourceMode = ""
     internal var radioCountry = ""
     internal var radioCountries: List<CountryOption> = emptyList()
-    internal var radioBoards: List<RadioBoard> = emptyList()
-    internal var activeRadioBoardId = "hot"
+    internal var radioBoards: List<FeedBoard> = emptyList()
+    internal var activeRadioBoardId = ""
     internal var radioPublicStations: List<TrackItem> = emptyList()
     internal var radioSearchResults: List<TrackItem> = emptyList()
     internal var radioSearchMode = false
@@ -242,6 +242,7 @@ class PlayerActivity : Activity() {
     internal lateinit var listCardWrap: FrameLayout
     internal lateinit var listScanBar: View
     internal lateinit var trackListView: ListView
+    internal var pendingPinHeader: Runnable? = null
     internal lateinit var emptyHintBox: LinearLayout
     internal lateinit var emptyHintIcon: ImageView
     internal lateinit var emptyHintTv: TextView
@@ -541,6 +542,11 @@ class PlayerActivity : Activity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    internal fun exitApp() {
+        playerService?.stopAndExit() ?: stopService(Intent(this, PlayerService::class.java))
+        finish()
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (!handleBackAction()) {
@@ -784,7 +790,9 @@ class PlayerActivity : Activity() {
 
     /** 权限被拒时退化为手输路径，保证入口始终可用。 */
     internal fun openMusicDirPickerFallback() {
-        showInputDialog(tr("选择目录", "Choose Folder"), message = tr("输入本机音乐目录路径", "Enter local music folder path"), hint = "/storage/emulated/0/Music", initial = MuzikoConfig.getMusicDir(this), singleLine = true) { applyMusicDir(it) }
+        showInputDialog(tr("选择目录", "Choose Folder"), message = tr("输入本机音乐目录路径", "Enter local music folder path"), hint = "/storage/emulated/0/Music", initial = MuzikoConfig.getMusicDir(this), singleLine = true) { path ->
+            path.trim().takeIf { it.isNotEmpty() }?.let { applyMusicDir(it) }
+        }
     }
 
     override fun onDestroy() {
@@ -884,7 +892,7 @@ class PlayerActivity : Activity() {
         if (activeTab == "mine") {
             renderMineTab()
         } else {
-            trackAdapter.notifyDataSetChanged()
+            notifyAdapterPreservingFocus(trackAdapter)
         }
         updateMiniPlayer()
         nowPlayingDialog?.takeIf { it.isShowing }?.refresh()
@@ -922,7 +930,7 @@ class PlayerActivity : Activity() {
 
     internal fun isTabEnabled(tab: String, feat: ServerFeatures): Boolean = when (tab) {
         "online" -> feat.online && feat.onlineSources.isNotEmpty()
-        "library" -> true
+        "library" -> feat.sources.contains("library")
         "podcast" -> feat.podcast
         "radio" -> feat.radio
         else -> true
@@ -930,9 +938,8 @@ class PlayerActivity : Activity() {
 
     internal fun orderedTabs(feat: ServerFeatures): List<String> {
         val out = ArrayList<String>(5)
-        out.add("library")
         for (src in feat.sources) {
-            if ((src == "online" || src == "radio" || src == "podcast") && isTabEnabled(src, feat) && !out.contains(src)) {
+            if ((src == "library" || src == "online" || src == "radio" || src == "podcast") && isTabEnabled(src, feat) && !out.contains(src)) {
                 out.add(src)
             }
         }
@@ -952,7 +959,7 @@ class PlayerActivity : Activity() {
             bottomNav.addView(holder.container, lp)
         }
         if (!visible.contains(activeTab)) {
-            val fallback = visible.firstOrNull() ?: "library"
+            val fallback = visible.firstOrNull() ?: "mine"
             activeTab = fallback
             userStore.setTab(fallback)
             updateTabStyles()
@@ -961,14 +968,17 @@ class PlayerActivity : Activity() {
     }
 
     internal fun applySourcesReload(feat: ServerFeatures, fetchedVips: List<VIPStatus>): Boolean {
-        val prev = features
+        invalidateOnlineRequests()
+        invalidatePodcastRequests()
+        invalidateRadioRequests()
         setSearchTextSilently("")
         localQueryText = ""
         features = feat
         vips = fetchedVips
         boards = emptyList(); activeBoardId = ""; onlineTracks = emptyList(); boardHasMore = false; onlineSearchMode = false; boardError = null
+        cloudPlaylists.clear(); cloudPlLoading.clear(); cloudPlErrors.clear()
         podcastFeeds = emptyList(); podcastBoards = emptyList(); podcastListFeeds = emptyList(); activePodcastBoardId = ""; podcastSearchMode = false; podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastError = null
-        radios = emptyList(); radioBoards = emptyList(); radioPublicStations = emptyList(); activeRadioBoardId = "hot"; radioCountries = emptyList(); radioSearchMode = false; radioSearchResults = emptyList()
+        radios = emptyList(); selectedRadioCat = ""; radioBoards = emptyList(); radioPublicStations = emptyList(); activeRadioBoardId = ""; radioCountries = emptyList(); radioSearchMode = false; radioSearchResults = emptyList()
         loadedTabs.remove("online"); loadedTabs.remove("podcast"); loadedTabs.remove("radio")
         if (feat.onlineSources.size <= 1) {
             selectedSource = feat.onlineSources.firstOrNull().orEmpty()
@@ -984,26 +994,23 @@ class PlayerActivity : Activity() {
             radioSourceMode = feat.radioSources.first()
             userStore.setRadioSource(radioSourceMode)
         }
+        val prevTab = activeTab
         applyFeatureVisibility()
-        toast(tr("音源配置已更新", "Sources updated"))
-        var switched = false
-        for (tab in feat.sources) {
-            val id = when (tab) {
-                "online" -> feat.onlineSources.firstOrNull { it !in prev.onlineSources }
-                "podcast" -> feat.podcastSources.firstOrNull { it !in prev.podcastSources }
-                "radio" -> feat.radioSources.firstOrNull { it !in prev.radioSources }
-                else -> null
-            } ?: continue
+        toast(feat.message.ifEmpty { tr("音源配置已更新", "Sources updated") })
+        val parts = feat.focus.split(":", limit = 2)
+        val tab = parts.getOrNull(0).orEmpty()
+        val id = parts.getOrNull(1).orEmpty()
+        if (tab.isNotEmpty() && isTabEnabled(tab, feat)) {
             when (tab) {
-                "online" -> { selectedSource = id; userStore.setOnlineSource(id) }
-                "podcast" -> { podcastSourceMode = id; userStore.setPodcastSource(id) }
-                "radio" -> { radioSourceMode = id; userStore.setRadioSource(id) }
+                "online" -> if (id.isNotEmpty() && id in feat.onlineSources) { selectedSource = id; userStore.setOnlineSource(id) }
+                "podcast" -> if (id.isNotEmpty() && id in feat.podcastSources) { podcastSourceMode = id; userStore.setPodcastSource(id) }
+                "radio" -> if (id.isNotEmpty() && id in feat.radioSources) { radioSourceMode = id; userStore.setRadioSource(id) }
             }
             if (activeTab == tab) ensureTabLoaded(tab, force = true) else switchTab(tab)
-            switched = true; break
+            return true
         }
-        if (!switched && activeTab != "library") ensureTabLoaded(activeTab, force = true)
-        return switched
+        if (activeTab != "library" || prevTab != "library") ensureTabLoaded(activeTab, force = activeTab != "library")
+        return false
     }
 
     internal fun beginBootConnect() { syncSweepBar(true) }

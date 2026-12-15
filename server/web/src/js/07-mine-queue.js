@@ -188,7 +188,7 @@
     if (isLocalPls) {
       const pls = sortList(filterMineList(state.playlists.filter((p) => !isBuiltinPlaylist(p.id))));
       if (!pls.length) {
-        box.innerHTML = '<div class="empty">' + (q ? tr('没有匹配的歌单', 'No matching playlists') : tr('暂无自建歌单，点击右上角菜单「新建歌单」即可创建', 'No playlists yet — create one from the top-right menu')) + '</div>';
+        box.innerHTML = '<div class="empty">' + (q ? tr('没有匹配的歌单', 'No matching playlists') : tr('暂无自建歌单', 'No playlists yet')) + '</div>';
         return;
       }
       box.innerHTML = '';

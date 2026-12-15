@@ -53,7 +53,7 @@
       if (!input || input.value) return;
       const list = load();
       if (!list.length) return;
-      openRegionPopover(anchor, [...list.map((kw) => [kw, kw]), null, ['', tr('清空历史', 'Clear')]], null, (val) => {
+      openRegionPopover(anchor, [...list.map((kw) => [kw, kw, false, 'clock']), null, ['', tr('清空历史', 'Clear'), false, 'trash']], null, (val) => {
         if (!val) { try { saveLocalValue(key); } catch (_) {} return; }
         input.value = val;
         submit(val);
@@ -122,7 +122,7 @@
         const q = state.boardQuery || '';
         renderListError(box, q ? tr('未找到与「' + q + '」匹配的歌单', 'No playlists matched ' + q) : tr('暂无推荐歌单', 'No playlists available'));
       } else {
-        box.innerHTML = '<div class="empty">' + tr('选择榜单或输入歌名搜索', 'Pick a chart or search') + '</div>';
+        box.innerHTML = '<div class="empty">' + (filteredBoards().length ? tr('选择榜单或输入歌名搜索', 'Pick a chart or search') : tr('输入歌名或歌手搜索', 'Search by song or artist')) + '</div>';
       }
       return;
     }
@@ -135,7 +135,7 @@
     });
     box.appendChild(frag);
     if (state.onlineMode === 'search' && Array.isArray(state.searchIncomplete) && state.searchIncomplete.length) {
-      const names = state.searchIncomplete.map((s) => srcNames[s] || s).join('、');
+      const names = state.searchIncomplete.map((s) => srcNames[s] || s).join(tr('、', ', '));
       renderPartialBanner(box, tr('部分来源未完成（' + names + '），当前结果可正常播放', 'Partial results (incomplete: ' + names + '); playable now'), () => $('searchForm').dispatchEvent(new Event('submit', { cancelable: true })));
     }
   }
@@ -145,9 +145,10 @@
     const wasLoading = !!$('onlineList')?.dataset.loading;
     if (!boardsRequest && !state.boardTracks.length) setListLoading($('onlineList'));
     // first=1：目录与首个榜单首页一次取回，首屏少一次往返。
-    const request = boardsRequest || (boardsRequest = rpc('boards', { first: true, limit: 30, lang: IS_ZH ? 'zh' : 'en' }));
+    const request = boardsRequest || (boardsRequest = rpc('boards', { first: true, limit: 30 }));
     try {
       const data = await request;
+      if (boardsRequest !== request) return;
       state.boards = data.boards || [];
       if (state.activeTab !== 'online' || state.onlineMode !== 'board') { clearListLoading($('onlineList')); renderBoardTabs(); return; }
       if (state.activeBoard) {
@@ -216,7 +217,7 @@
     updateLoadMore();
     setListLoading($('onlineList'));
     try {
-      const params = { id, limit: 30, offset: 0, lang: IS_ZH ? 'zh' : 'en' };
+      const params = { id, limit: 30, offset: 0 };
       if (state.boardQuery) params.q = state.boardQuery;
       const data = await rpc('board', params, request.signal, getApiTimeoutMs());
       if (request !== onlineRequest) return;
@@ -255,7 +256,7 @@
     btn.disabled = true;
     btn.textContent = tr('加载中...', 'Loading...');
     try {
-      const params = { id: state.activeBoard, limit: 30, offset: boardOffset, lang: IS_ZH ? 'zh' : 'en' };
+      const params = { id: state.activeBoard, limit: 30, offset: boardOffset };
       if (state.boardQuery) params.q = state.boardQuery;
       const data = await rpc('board', params, request.signal, getApiTimeoutMs());
       if (request !== boardPage) return;
@@ -283,7 +284,7 @@
     btn.textContent = tr('加载中...', 'Loading...');
     try {
       const src = state.onlineSource || '';
-      const data = await rpc('search', { q: state.searchQuery, source: src, limit: SEARCH_PAGE_SIZE, offset: searchOffset, lang: IS_ZH ? 'zh' : 'en' }, request.signal, getApiTimeoutMs());
+      const data = await rpc('search', { q: state.searchQuery, source: src, limit: SEARCH_PAGE_SIZE, offset: searchOffset }, request.signal, getApiTimeoutMs());
       if (request !== searchPage) return;
       const page = boardItems(data.tracks || []);
       searchOffset += SEARCH_PAGE_SIZE;
@@ -314,7 +315,7 @@
     state.cloudPlLoading[src] = true;
     delete state.cloudPlErrors[src];
     try {
-      const d = await rpc('playlists', { source: src, mine: true, refresh: !!refresh, limit: 50, offset: 0, lang: IS_ZH ? 'zh' : 'en' });
+      const d = await rpc('playlists', { source: src, mine: true, refresh: !!refresh, limit: 50, offset: 0 });
       state.cloudPlaylists[src] = (d.tracks || []).map((p) => Object.assign({}, p, { source: p.source || src }));
     } catch (err) {
       const msg = formatApiError(err, tr('云端歌单', 'Cloud playlists'));
@@ -333,7 +334,7 @@
     }
   }
   async function fetchOnlinePlaylist(args, signal) {
-    const data = await rpc('playlist', Object.assign({ limit: 500, offset: 0, lang: IS_ZH ? 'zh' : 'en' }, args), signal, getApiTimeoutMs() * 2);
+    const data = await rpc('playlist', Object.assign({ limit: 500, offset: 0 }, args), signal, getApiTimeoutMs() * 2);
     const raw = data.tracks || [];
     return { playlist: data.playlist || {}, tracks: raw.length && raw[0].file ? localTracks({ tracks: raw }) : boardItems(raw) };
   }
@@ -410,7 +411,7 @@
   async function pushToPlatform(source, opts = {}) {
     if (pushingPlatform) return;
     if (dlState.running) { showToast(tr('正在下载中，请稍后再推送', 'Download in progress — try again later')); return; }
-    const params = { source, lang: IS_ZH ? 'zh' : 'en' };
+    const params = { source };
     if (opts.pl) {
       const tracks = syncableTracks(opts.pl);
       if (!tracks.length) { showToast(tr('歌单内没有可推送的曲目', 'No pushable tracks in playlist')); return; }
@@ -428,7 +429,7 @@
       if (!pushingPlatform || polling) return;
       polling = true;
       try {
-        const p = await rpc('playlist_export_status', { source, lang: IS_ZH ? 'zh' : 'en' }, undefined, 5000);
+        const p = await rpc('playlist_export_status', { source }, undefined, 5000);
         if (pushingPlatform && p?.active && p.message && p.message !== lastMsg) showToast(lastMsg = p.message, false, true);
       } catch {} finally { polling = false; }
     }, 1000);

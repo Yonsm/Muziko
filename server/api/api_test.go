@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -354,6 +355,7 @@ func newVIPTestHandler(t *testing.T) *Handler {
 func TestSingletonVIPFile(t *testing.T) {
 	srv := newVIPTestHandler(t)
 	h := srv
+	baseNames := srv.svc.Providers.Names()
 	mockCfg, err := source.Parse([]byte(`{
 		"online": [
 			{"en":"alpha","name":"甲源","login":{"url":"https://example.invalid/a","keys":["SID"]},"ops":{}},
@@ -460,8 +462,9 @@ func TestSingletonVIPFile(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &reloadResp); err != nil || reloadResp.Transfer == nil || reloadResp.Transfer.Kind != "sources" || reloadResp.Transfer.Health == nil {
 		t.Fatalf("热重载响应应返回 transfer(sources)，实际: %s", rec.Body.String())
 	}
-	if names := srv.svc.Providers.Names(); len(names) != 1 || names[0] != "TestSrc" {
-		t.Fatalf("热重载后期望 online=[TestSrc]，实际: %v", names)
+	want := append(slices.Clone(baseNames), "TestSrc")
+	if names := srv.svc.Providers.Names(); !slices.Equal(names, want) {
+		t.Fatalf("热重载默认合并后期望 online=%v，实际: %v", want, names)
 	}
 	enc, err := source.EncodeCompressedSources([]byte(`{"online":[{"en":"B16Src","name":"压缩源"}]}`))
 	if err != nil {
@@ -473,8 +476,9 @@ func TestSingletonVIPFile(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("主令牌 POST /rpc/library Base16384 热重载失败: %d %s", rec.Code, rec.Body.String())
 	}
-	if names := srv.svc.Providers.Names(); len(names) != 2 || names[0] != "TestSrc" || names[1] != "B16Src" {
-		t.Fatalf("Base16384 默认追加合并后期望 online=[TestSrc B16Src]，实际: %v", names)
+	want = append(slices.Clone(baseNames), "TestSrc", "B16Src")
+	if names := srv.svc.Providers.Names(); !slices.Equal(names, want) {
+		t.Fatalf("Base16384 默认追加合并后期望 online=%v，实际: %v", want, names)
 	}
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/rootpass/rpc/library", strings.NewReader(`{"q":"晴天","limit":20}`)))
@@ -484,7 +488,7 @@ func TestSingletonVIPFile(t *testing.T) {
 }
 
 func TestR1Routes(t *testing.T) {
-	srv := newTestHandler(t)
+	t.Setenv("MCP_ENDPOINT", "")
 	hasR1 := false
 	for _, name := range RoutePluginNames() {
 		if name == "r1" {
@@ -495,6 +499,15 @@ func TestR1Routes(t *testing.T) {
 	if !hasR1 {
 		t.Skip("r1 路由插件未编入")
 	}
+	// 默认未启用 -r1 时不应挂载 R1 插件
+	defSrv := newTestHandler(t)
+	if exts := EnabledRoutePluginNames(defSrv.cfg); len(exts) != 0 {
+		t.Fatalf("默认配置不应启用任何扩展插件，实际 %v", exts)
+	}
+	// 显式启用 EnableR1 后应正常响应全部 R1 路由
+	cfg := defSrv.cfg
+	cfg.EnableR1 = true
+	srv := NewHandler(cfg, defSrv.svc)
 	for _, p := range []string{"/index.json", "/online.json", "/r/ping"} {
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
@@ -629,5 +642,67 @@ func TestStoreExportImportVIP(t *testing.T) {
 	}
 	if _, err := dst.svc.ImportTransfer(ctx, "", "muziko://other?url=x", "", "zh", false, false); !errors.Is(err, service.ErrInvalidInput) {
 		t.Fatalf("非法 muziko:// host 应返回 ErrInvalidInput，实际: %v", err)
+	}
+	// 非 /t/<32位hex> 的 HTTP URL 应被拦截，多会话并发不互相顶掉
+	origin := "http://127.0.0.1:8100"
+	for _, p := range []string{"/secret.json", "/t/nothex"} {
+		if _, err := dst.svc.ImportTransfer(ctx, "user", origin+p, "", "zh", false, false); !errors.Is(err, service.ErrInvalidInput) {
+			t.Fatalf("非 /t/ 迁移路径 %s 应返回 ErrInvalidInput，实际: %v", p, err)
+		}
+	}
+	startRaw2, err := srv.svc.Invoke(ctx, "transfer_start", []byte(`{"kind":"user"}`), service.InvokeOptions{TransferOrigin: origin})
+	if err != nil {
+		t.Fatalf("第二会话 transfer_start user: %v", err)
+	}
+	var startResp2 struct{ ID string `json:"id"` }
+	if err := json.Unmarshal(startRaw2, &startResp2); err != nil || startResp2.ID == "" || startResp2.ID == startResp.ID {
+		t.Fatalf("第二会话应返回独立 id: %s", string(startRaw2))
+	}
+	if p1, err := srv.svc.PollTransfer(startResp.ID, false); err != nil || p1.Status != "waiting" {
+		t.Fatalf("启动第二会话后原会话应保持 waiting，实际: %+v err=%v", p1, err)
+	}
+}
+
+func TestTokenGateHTMLLocalization(t *testing.T) {
+	srv := newTestHandler(t)
+	srv.cfg.Token = "secret123"
+
+	// 1. 中文（含非法令牌提示）
+	reqZh := httptest.NewRequest(http.MethodGet, "/wrong-token", nil)
+	reqZh.Header.Set("Accept", "text/html")
+	reqZh.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
+	recZh := httptest.NewRecorder()
+	srv.ServeHTTP(recZh, reqZh)
+	bodyZh := recZh.Body.String()
+	if recZh.Code != http.StatusUnauthorized ||
+		!strings.Contains(bodyZh, `<html lang="zh-CN">`) ||
+		!strings.Contains(bodyZh, `<title>众乐乐</title>`) ||
+		!strings.Contains(bodyZh, "访问令牌无效，请重新输入") ||
+		!strings.Contains(bodyZh, "请输入访问令牌") {
+		t.Fatalf("中文令牌页响应异常: code=%d body=%s", recZh.Code, bodyZh)
+	}
+
+	// 2. 英文（含非法令牌提示与 Vary: Accept-Language）
+	reqEn := httptest.NewRequest(http.MethodGet, "/wrong-token", nil)
+	reqEn.Header.Set("Accept", "text/html")
+	reqEn.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	recEn := httptest.NewRecorder()
+	srv.ServeHTTP(recEn, reqEn)
+	bodyEn := recEn.Body.String()
+	if recEn.Code != http.StatusUnauthorized ||
+		!strings.Contains(recEn.Header().Get("Vary"), "Accept-Language") ||
+		!strings.Contains(bodyEn, `<html lang="en">`) ||
+		!strings.Contains(bodyEn, `<title>Muziko</title>`) ||
+		!strings.Contains(bodyEn, "Invalid access token, please try again") ||
+		!strings.Contains(bodyEn, "Enter access token") ||
+		!strings.Contains(bodyEn, ">Enter</button>") {
+		t.Fatalf("英文令牌页响应异常: code=%d body=%s", recEn.Code, bodyEn)
+	}
+
+	// 3. writeTokenGateHTML 直调（valid root 访问不显示错误提示）
+	recDirect := httptest.NewRecorder()
+	writeTokenGateHTML(recDirect, "en", false)
+	if recDirect.Code != http.StatusUnauthorized || strings.Contains(recDirect.Body.String(), "Invalid access token") || !strings.Contains(recDirect.Body.String(), `<html lang="en">`) {
+		t.Fatalf("writeTokenGateHTML 英文无错误态响应异常: %s", recDirect.Body.String())
 	}
 }

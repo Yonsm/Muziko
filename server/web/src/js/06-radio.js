@@ -1,8 +1,5 @@
   const RADIO_HIST_KEY = 'radio_hist';
   const RADIO_COUNTRY_KEY = 'radio_country';
-  const RADIO_CAT_ORDER = IS_ZH
-    ? ['音乐', '国际', '交通', '新闻', '文艺', '综合', '爵士', '古典', '轻音', '摇滚', '电子', '怀旧', '谈话', '英语', '自定义']
-    : ['Music', 'Global', 'Traffic', 'News', 'Arts', 'General', 'Jazz', 'Classical', 'Ambient', 'Rock', 'Electronic', 'Oldies', 'Talk', 'English', 'Custom'];
   function trackBadge(it) {
     if (!it) return '';
     if (it.kind === 'radio') return feedLabel('radio', it.source) || tr('电台', 'Radio');
@@ -42,13 +39,6 @@
     return (r) => keys.has(itemKey(r)) || urls.has(r.url) || rawURLs.has(r.rawUrl);
   }
   function isRadioSubscribed(r, subscribed = radioSubscriptions()) { return !!r && subscribed(r); }
-  function normalizeRadioSelection() {
-    if (!feedIsRemote('radio', state.radioSourceFilter)) {
-      if (state.radioCat && !state.radios.some((r) => (r.category || tr('电台', 'Radio')) === state.radioCat)) state.radioCat = '';
-    } else if (state.radioCat) {
-      state.radioCat = '';
-    }
-  }
   function radioPlaylistEntry(r) {
     const name = r.title || r.name || '';
     return {
@@ -98,6 +88,7 @@
     const searching = !!(q && state.radioListMode === 'search');
     state.radioCountry = code || '';
     saveRegion(RADIO_COUNTRY_KEY, state.radioCountry);
+    state.radioCat = '';
     state.radioBoard = '';
     if (regionId) {
       if (prevSrc !== regionId) state.radioBoards = [];
@@ -121,7 +112,7 @@
     beginRadioSession();
     state.radioSourceFilter = id;
     saveRadioSource(id);
-    normalizeRadioSelection();
+    state.radioCat = '';
     renderRadioSources();
     if (!feedIsRemote('radio', id)) {
       state.radioListMode = searching ? 'search' : 'board';
@@ -151,13 +142,11 @@
   }
   const syncRadioArrows = registerChipStrip('radio', 'radioBoardTabs', 'radioBoardLeft', 'radioBoardRight');
   function renderRadioBoards() {
-    normalizeRadioSelection();
     renderSubChips({
       wrapId: 'radioBoardWrap', tabsId: 'radioBoardTabs', syncArrows: syncRadioArrows,
       source: state.radioSourceFilter, isRemote: feedIsRemote('radio', state.radioSourceFilter), searching: state.radioListMode === 'search',
       resultCount: visibleRadioList().length, boards: state.radioBoards, activeBoard: state.radioBoard,
       items: filteredRadioList(), activeCat: state.radioCat,
-      catOrder: RADIO_CAT_ORDER,
       onBoard: (id) => loadRadioBoard(id),
       onResetCat: () => { state.radioCat = ''; },
       onCat: (cat) => { state.radioCat = cat; renderRadioBoards(); renderRadios(); },
@@ -219,7 +208,7 @@
     try {
       const meta = feedMeta('radio', activeSrc);
       const cc = (meta && meta.region) ? (state.radioCountry || '') : activeSrc;
-      const data = await rpc('radios_boards', { country: cc, id: state.radioBoard, lang: IS_ZH ? 'zh' : 'en' }, request.signal, getApiTimeoutMs());
+      const data = await rpc('radios_boards', { country: cc, id: state.radioBoard }, request.signal, getApiTimeoutMs());
       if (session !== radioSessionSeq || request !== radioBoardRequest || state.radioSourceFilter !== activeSrc) return;
       if (Array.isArray(data.countries) && data.countries.length) {
         state.radioCountries = data.countries;
@@ -243,7 +232,7 @@
   async function addRadioFromPaste(q) {
     showToast(tr('正在解析电台地址...', 'Resolving radio URL...'));
     try {
-      const data = await rpc('radio_resolve', { input: q, lang: IS_ZH ? 'zh' : 'en' }, undefined, getApiTimeoutMs());
+      const data = await rpc('radio_resolve', { input: q }, undefined, getApiTimeoutMs());
       const items = (data.list || []).map((r) => normalizeRadioItem(r, 'my')).filter((r) => r.url);
       if (data.mode === 'list') {
         let n = 0;
@@ -286,7 +275,7 @@
     setListLoading($('radioList'));
     const request = radioBoardRequest = new AbortController();
     try {
-      const data = await rpc('radio_resolve', { country: state.radioCountry || '', input: q, lang: IS_ZH ? 'zh' : 'en' }, request.signal, getApiTimeoutMs());
+      const data = await rpc('radio_resolve', { country: state.radioCountry || '', input: q }, request.signal, getApiTimeoutMs());
       if (session !== radioSessionSeq || request !== radioBoardRequest || state.radioSourceFilter !== regionId || state.radioListMode !== 'search') return;
       state.radioList = (data.list || []).map((r) => normalizeRadioItem(r, regionId, state.radioCountry || ''));
       renderRadioBoards();

@@ -232,7 +232,7 @@ func (s *Service) sourceLabel(id, lang string) string {
 }
 
 func isEnLang(lang string) bool {
-	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "en")
+	return NormalizeLang(lang) == "en"
 }
 
 func trLang(lang, zh, en string) string {

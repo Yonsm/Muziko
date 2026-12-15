@@ -34,9 +34,11 @@ public enum MuzikoTab: String, Identifiable, Hashable, CaseIterable {
 
 extension AppState {
     var activeTabs: [MuzikoTab] {
-        var out: [MuzikoTab] = [.library]
+        var out: [MuzikoTab] = []
         for src in features.sources {
             switch src {
+            case "library":
+                if !out.contains(.library) { out.append(.library) }
             case "online":
                 if features.online && !features.onlineSources.isEmpty && !out.contains(.online) { out.append(.online) }
             case "radio":
@@ -85,7 +87,7 @@ public struct ContentView: View {
         .tint(pal.accent)
         .onValueChange(of: state.features.sources) { _ in
             if !activeTabs.contains(selectedTab) {
-                selectedTab = .library
+                selectedTab = activeTabs.first ?? .mine
             }
         }
         .alert(tr("确认下载", "Confirm Download"), isPresented: $state.showBatchDownloadConfirm) {
@@ -149,6 +151,11 @@ public struct ContentView: View {
         .onValueChange(of: state.openNowPlayingQueueTick) { _ in
             nowPlayingInitialPanel = 1
             showNowPlaying = true
+        }
+        .onValueChange(of: state.focusTabTick) { _ in
+            if let t = MuzikoTab(rawValue: state.focusTab), activeTabs.contains(t) {
+                selectedTab = t
+            }
         }
         .onValueChange(of: activeTabs) { tabs in
             if !tabs.contains(selectedTab), let first = tabs.first {

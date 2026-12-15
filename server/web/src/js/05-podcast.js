@@ -109,7 +109,7 @@
         const em = flagOf(icon.slice(5));
         btn.insertAdjacentHTML('beforeend', em ? '<span class="menu-flag">' + em + '</span>' : ico('globe', 14));
       } else if (icon) {
-        btn.insertAdjacentHTML('beforeend', ico(icon, 14));
+        btn.insertAdjacentHTML('beforeend', icon.endsWith('-fill') ? ico(icon.slice(0, -5), 14, 'ico-fill') : ico(icon, 14));
       }
       btn.appendChild(Object.assign(document.createElement('span'), { className: 'menu-item-lbl', textContent: label }));
       if (danger) btn.style.color = 'var(--danger)';
@@ -125,10 +125,18 @@
   function copyText(text) {
     if (!text) return;
     const done = () => showToast(tr('已复制', 'Copied'));
-    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done).catch(() => {}); return; }
-    const ta = Object.assign(document.createElement('textarea'), { value: text });
-    ta.style.cssText = 'position:fixed;opacity:0';
-    document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (_) {} ta.remove();
+    const fail = () => showToast(tr('复制失败，请手动复制', 'Copy failed, please copy manually'), true);
+    const fallback = () => {
+      const ta = Object.assign(document.createElement('textarea'), { value: text });
+      ta.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(ta); ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (_) {}
+      ta.remove();
+      if (ok) done(); else fail();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done).catch(fallback); return; }
+    fallback();
   }
   let trackInfoSeq = 0;
   function openTrackInfo(item) {
@@ -196,7 +204,7 @@
     const favLabel = isRadio ? tr('收藏电台', 'Favorite') : tr('加入收藏', 'Favorite');
     const items = [['play', tr('立即播放', 'Play Now'), false, 'play']];
     if (!opts.inQueue && !isRadio) items.push(['next', tr('下一首播', 'Play Next'), false, 'plus']);
-    items.push(['fav', isFav ? tr('取消收藏', 'Unfavorite') : favLabel, false, 'heart']);
+    items.push(['fav', isFav ? tr('取消收藏', 'Unfavorite') : favLabel, false, isFav ? 'heart-fill' : 'heart']);
     if (!isRadio) items.push(['pl', tr('加入歌单', 'Playlist'), false, 'playlist-add']);
     if (canDownloadTracks() && isDownloadableItem(item)) items.push(['dl', tr(item.kind === 'podcast' ? '下载单集' : '下载歌曲', 'Download'), false, 'download']);
     items.push(null, ['info', tr('曲目详情', 'Track Info'), false, 'info']);
@@ -326,8 +334,11 @@
     if (opts.isRemote) {
       if (opts.hideEmpty) { renderChips(opts.wrapId, opts.tabsId, [], opts.syncArrows, true); return; }
       const chips = opts.searching ? [[tr('搜索结果 · ', 'Results · ') + opts.resultCount, true, null]] : [];
-      const tabs = opts.boards.length ? opts.boards : (opts.hideEmpty === undefined ? [{ id: '', name: tr('全部', 'All') }] : []);
-      tabs.forEach((b) => chips.push([b.name, !opts.searching && b.id === opts.activeBoard, () => opts.onBoard(b.id)]));
+      const tabs = opts.boards.length ? opts.boards : (opts.hideEmpty === undefined ? [{ id: '', name: '' }] : []);
+      tabs.forEach((b) => {
+        const label = b.name || (b.id === '' ? tr('全部', 'All') : '');
+        if (label) chips.push([label, !opts.searching && b.id === opts.activeBoard, () => opts.onBoard(b.id)]);
+      });
       renderChips(opts.wrapId, opts.tabsId, chips, opts.syncArrows);
       return;
     }
@@ -338,9 +349,7 @@
     if (opts.items.length > 0) try { sessionStorage['mz_cw_' + opts.source] = show ? '1' : '0'; } catch (_) {}
     if (!show) { renderChips(opts.wrapId, opts.tabsId, [], opts.syncArrows, true); return; }
     const chips = [[tr('全部', 'All') + ' (' + opts.items.length + ')', opts.activeCat === '', () => opts.onCat('')]];
-    const ordered = opts.catOrder ? opts.catOrder.filter((c) => counts.has(c)) : [];
-    counts.forEach((_, c) => { if (!ordered.includes(c)) ordered.push(c); });
-    ordered.forEach((c) => chips.push([(opts.catLabel ? opts.catLabel(c) : c) + ' (' + counts.get(c) + ')', opts.activeCat === c, () => opts.onCat(c)]));
+    counts.forEach((n, c) => chips.push([c + ' (' + n + ')', opts.activeCat === c, () => opts.onCat(c)]));
     renderChips(opts.wrapId, opts.tabsId, chips, opts.syncArrows);
   }
   const PODCAST_SOURCE_KEY = 'podcast_source';
@@ -355,6 +364,7 @@
   function selectPodcastCountry(cc, srcId) {
     state.podcastCountry = (cc || 'cn').toLowerCase();
     saveRegion(PODCAST_COUNTRY_KEY, state.podcastCountry);
+    state.podcastCat = '';
     state.podcastBoard = '';
     state.podcastBoards = [];
     const rid = srcId || feedRegionId('podcast') || (state.podcastSources || []).find((s) => feedIsRemote('podcast', s)) || '';

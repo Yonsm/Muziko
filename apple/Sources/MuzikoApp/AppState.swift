@@ -33,7 +33,7 @@ public enum MineTabMode: Equatable, Sendable {
     public var emptyMessage: String {
         switch self {
         case .favorites: return tr("暂无收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
-        case .localPlaylists: return tr("暂无自建歌单，点击右上角菜单「新建歌单」即可创建", "No playlists yet — create one from the top-right menu")
+        case .localPlaylists: return tr("暂无自建歌单", "No playlists yet")
         case .cloudPlaylists: return tr("暂无云端歌单", "No cloud playlists")
         case .podcast: return tr("暂无播客收藏，订阅频道或收藏单集后会显示在这里", "No podcasts yet — follow a show or favorite an episode")
         case .radio: return tr("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet")
@@ -59,6 +59,8 @@ public final class AppState: ObservableObject {
     @Published public var toastPersist: Bool = false
     @Published public var toastHostStack: [UUID] = []
     @Published public var openNowPlayingTick: Int = 0
+    @Published public var focusTab: String = ""
+    @Published public var focusTabTick: Int = 0
     @Published public var openNowPlayingQueueTick: Int = 0
 
     var rawLocalTracks: [TrackItem] = []
@@ -135,7 +137,7 @@ public final class AppState: ObservableObject {
     @Published public var radioCountry: String = ""
     @Published public var radioHistory: [String] = []
     @Published public var radioBoards: [RadioBoard] = []
-    @Published public var activeRadioBoard: String = "hot"
+    @Published public var activeRadioBoard: String = ""
     @Published public var radioCountries: [CountryOption] = []
     @Published public var radioSearchMode: Bool = false
     @Published public var radioSearchResults: [TrackItem] = []
@@ -574,7 +576,7 @@ public final class AppState: ObservableObject {
         localQuery = ""
         localError = nil
         await startEmbeddedCoreAndConnect(musicDir: trimmed, initialTab: "library")
-        showToast(tr("已切换曲库目录并开始扫描", "Library folder updated, scanning..."))
+        showToast(tr("已切换曲库目录并开始扫描", "Library folder updated, scanning…"))
     }
 
     private func bindPlayerCallbacks() {
@@ -676,13 +678,11 @@ public final class AppState: ObservableObject {
 
 
     public var radioCategories: [String] {
-        let preferred = MuzikoL10n.isZh
-            ? ["音乐", "国际", "交通", "新闻", "文艺", "综合"]
-            : ["Music", "Global", "Traffic", "News", "Arts", "General"]
-        let present = Set(radios.map(\.displayCategory))
-        var out = preferred.filter { present.contains($0) }
-        for c in present.sorted() where !out.contains(c) {
-            out.append(c)
+        var seen = Set<String>()
+        var out: [String] = []
+        for r in radios {
+            let c = r.displayCategory
+            if seen.insert(c).inserted { out.append(c) }
         }
         return out
     }

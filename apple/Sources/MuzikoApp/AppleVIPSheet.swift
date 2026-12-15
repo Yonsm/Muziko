@@ -100,7 +100,7 @@ public struct AppleVIPSheet: View {
             qrImageData = nil
             qrRefreshing = false
             switchSubView(.qr(meta.id))
-            qrStatusText = tr("正在获取二维码...", "Loading QR code...")
+            qrStatusText = tr("正在获取二维码…", "Loading QR code…")
         } else {
             qrRefreshing = true
         }
@@ -320,9 +320,10 @@ public struct AppleVIPSheet: View {
                     .font(.system(size: 13, design: .monospaced))
                     .foregroundStyle(pal.text)
                     .scrollContentBackground(.hidden)
+                    .focused($isCookieFocused)
+                    .noWrapEditor(cookieInput, size: 13)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 6)
-                    .focused($isCookieFocused)
             }
             .frame(minHeight: 80, maxHeight: .infinity)
             .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
@@ -335,7 +336,7 @@ public struct AppleVIPSheet: View {
                     }
                 }
                 Spacer(minLength: 4)
-                MuzikoBtn(isSaving ? tr("保存中...", "Saving...") : tr("保存", "Save"), pal: pal, variant: .primary, size: .md) {
+                MuzikoBtn(isSaving ? tr("保存中…", "Saving…") : tr("保存", "Save"), pal: pal, variant: .primary, size: .md) {
                     let raw = cookieInput
                     guard !raw.isEmpty else { return }
                     isSaving = true

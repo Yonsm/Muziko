@@ -142,11 +142,15 @@ public final class EmbeddedCoreManager: @unchecked Sendable {
         guard !current.isEmpty else {
             throw MuzikoAPIError.core(tr("内置核心尚未启动", "Built-in core not started"))
         }
+        var body = args
+        if op != "userdata_put", !op.hasPrefix("store_"), body["lang"] == nil {
+            body["lang"] = MuzikoL10n.langCode
+        }
         let payload: String
-        if args.isEmpty {
+        if body.isEmpty {
             payload = "{}"
         } else {
-            let data = try JSONSerialization.data(withJSONObject: args, options: [])
+            let data = try JSONSerialization.data(withJSONObject: body, options: [])
             payload = String(data: data, encoding: .utf8) ?? "{}"
         }
         let raw = current.withCString { hPtr in

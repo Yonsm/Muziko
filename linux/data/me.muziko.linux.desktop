@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=Muziko
+Name[zh]=众乐乐
+Name[zh_CN]=众乐乐
+GenericName=Music Player
+GenericName[zh]=音乐播放器
+GenericName[zh_CN]=音乐播放器
+Comment=One World · One Rhythm — Local music, online discovery, podcasts & radio
+Comment[zh]=独乐乐 · 不如众乐乐 — 本地曲库、在线发现、播客与网络电台
+Comment[zh_CN]=独乐乐 · 不如众乐乐 — 本地曲库、在线发现、播客与网络电台
+Exec=muziko-desktop %U
+Icon=me.muziko.linux
+Terminal=false
+Categories=AudioVideo;Audio;Player;GTK;
+Keywords=music;audio;player;podcast;radio;flac;mp3;muziko;众乐乐;
+StartupNotify=true
+StartupWMClass=me.muziko.linux
+MimeType=audio/mpeg;audio/flac;audio/mp4;audio/aac;audio/ogg;audio/opus;audio/wav;audio/x-ape;x-scheme-handler/muziko;

@@ -33,6 +33,9 @@ run-name: Build APKs ${{ inputs.version || 'snapshot' }}
 permissions:
   contents: read
 
+env:
+  TZ: Asia/Shanghai
+
 jobs:
   apks:
     runs-on: ubuntu-latest

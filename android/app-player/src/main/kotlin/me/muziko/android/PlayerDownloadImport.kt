@@ -14,7 +14,7 @@ import me.muziko.core.MuzikoConfig
 import me.muziko.core.PermissionHelper
 
 private fun PlayerActivity.showCreateAndAddPlaylistDialog(track: TrackItem) {
-    showInputDialog(tr("加入歌单", "Add to Playlist"), message = tr("输入新歌单名称，创建并将「${track.title}」加入", "Enter a playlist name to create and add \"${track.title}\""), hint = tr("新歌单名称", "New playlist name"), confirmText = tr("新建并加入", "Create & Add")) { name ->
+    showInputDialog(tr("加入歌单", "Add to Playlist"), message = tr("输入新歌单名称，创建并将「${track.title}」加入", "Enter a playlist name to create and add \"${track.title}\""), hint = tr("新歌单名称", "New playlist name"), confirmText = tr("新建并加入", "Create & Add"), singleLine = true) { name ->
         runIo {
             userStore.createPlaylist(name).onSuccess { pl ->
                 userStore.addToPlaylist(pl.id, track)
@@ -379,7 +379,7 @@ internal fun PlayerActivity.importAudioUris(uris: List<Uri>) {
     }
     ensureMusicDirWritableForDownload {
         val musicDir = java.io.File(MuzikoConfig.getMusicDir(this))
-        toast(tr("正在导入 ${uris.size} 个音频文件...", "Importing ${uris.size} audio file(s)..."))
+        toast(tr("正在导入 ${uris.size} 个音频文件…", "Importing ${uris.size} audio file(s)…"))
         runIo {
             var ok = 0
             var skipped = 0
@@ -454,11 +454,20 @@ internal fun PlayerActivity.openMusicDirPicker() {
 }
 
 internal fun PlayerActivity.launchMusicDirPicker() {
+    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+    val resolved = intent.resolveActivity(packageManager)
+    if (resolved == null ||
+        resolved.packageName.contains("stub", ignoreCase = true) ||
+        resolved.className.contains("Stub", ignoreCase = true)
+    ) {
+        openMusicDirPickerFallback()
+        return
+    }
     try {
         @Suppress("DEPRECATION")
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_PICK_MUSIC_DIR)
+        startActivityForResult(intent, REQ_PICK_MUSIC_DIR)
     } catch (_: Throwable) {
-        showInputDialog(tr("选择目录", "Choose Folder"), message = tr("输入本机音乐目录路径", "Enter local music folder path"), hint = "/storage/emulated/0/Music", initial = MuzikoConfig.getMusicDir(this), singleLine = true) { applyMusicDir(it) }
+        openMusicDirPickerFallback()
     }
 }
 

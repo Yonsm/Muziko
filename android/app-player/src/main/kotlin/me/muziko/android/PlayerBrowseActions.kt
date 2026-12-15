@@ -211,6 +211,16 @@ internal fun PlayerActivity.performSearch() {
                 }
             }
         }
+        "mine" -> {
+            if (q.isNotEmpty() && displayedTracks.isEmpty() && displayedPodcastFeeds.isEmpty()) {
+                runIo {
+                    try {
+                        val r = client.transferImport("", q, probe = true)
+                        if (r.kind.isNotEmpty()) main.post { mineQueryText = ""; setSearchTextSilently(""); applyTransferImported(r.kind, r.health, r.vips) }
+                    } catch (e: Throwable) { main.post { toast(e.message ?: tr("导入失败", "Import failed"), isError = true) } }
+                }
+            }
+        }
     }
 }
 
@@ -219,7 +229,17 @@ internal fun PlayerActivity.keepOrLoadFirstBoardForSource() {
     if (visible.any { it.id == activeBoardId }) {
         loadBoard(activeBoardId)
     } else {
-        visible.firstOrNull()?.let { loadBoard(it.id) } ?: renderOnlineTab()
+        visible.firstOrNull()?.let { loadBoard(it.id) } ?: run {
+            invalidateOnlineRequests()
+            activeBoardId = ""
+            onlineTracks = emptyList()
+            boardRawOffset = 0
+            boardHasMore = false
+            boardLoading = false
+            boardLoadingMore = false
+            boardError = null
+            renderOnlineTab()
+        }
     }
 }
 
@@ -347,18 +367,14 @@ private fun PlayerActivity.clearActiveSearchHistory() {
 }
 
 /** 对齐 Web / macOS / iOS：搜索框为空聚焦或点击时下拉展示历史关键词与「清空历史」，不抢占输入焦点。 */
-internal fun PlayerActivity.showSearchHistoryDropdown(allowNonTouch: Boolean = false) {
-    if (!isUiAlive() || (!allowNonTouch && !searchEt.isInTouchMode) || searchBarBox.visibility != View.VISIBLE || searchEt.text.toString().isNotEmpty()) return
-    if (searchHistoryPopupOpen && activeDropdown?.isShowing == true) return
+internal fun PlayerActivity.showSearchHistoryDropdown(allowNonTouch: Boolean = false): Boolean {
+    if (!isUiAlive() || (!allowNonTouch && !searchEt.isInTouchMode) || searchBarBox.visibility != View.VISIBLE || searchEt.text.toString().isNotEmpty()) return false
+    if (searchHistoryPopupOpen && activeDropdown?.isShowing == true) return true
     val history = currentSearchHistory()
-    if (history.isEmpty()) return
+    if (history.isEmpty()) return false
     val entries = ArrayList<DropEntry>(history.size + 4)
     if (allowNonTouch) {
-        entries.add(DropEntry(tr("直接输入关键词", "Type keyword")) {
-            searchEt.requestFocus()
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-            imm?.showSoftInput(searchEt, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-        })
+        entries.add(DropEntry(tr("直接输入关键词", "Type keyword")) { showSearchIme() })
         entries.add(DropEntry("", isDivider = true))
     }
     for (kw in history) {
@@ -373,6 +389,7 @@ internal fun PlayerActivity.showSearchHistoryDropdown(allowNonTouch: Boolean = f
     })
     showDropdownPopup(searchFieldBox, entries, alignRight = false, focusable = allowNonTouch, matchAnchorWidth = true)
     searchHistoryPopupOpen = true
+    return true
 }
 
 
@@ -515,7 +532,7 @@ internal fun PlayerActivity.enterPlaylist(pl: TrackItem, openQueue: Boolean = tr
 }
 
 private fun PlayerActivity.openOnlinePlaylistFromPaste(input: String) {
-    toast(tr("正在解析歌单链接...", "Resolving playlist link..."))
+    toast(tr("正在解析歌单链接…", "Resolving playlist link…"))
     runIo {
         try {
             val (pl, tracks) = client.fetchOnlinePlaylistDetail(input = input, limit = 500, offset = 0)
@@ -538,7 +555,7 @@ private fun PlayerActivity.openOnlinePlaylistFromPaste(input: String) {
 }
 
 private fun PlayerActivity.importOnlinePlaylistAsLocal(pl: TrackItem) {
-    toast(tr("正在导入歌单「${pl.title}」...", "Importing \"${pl.title}\"..."))
+    toast(tr("正在导入歌单「${pl.title}」…", "Importing \"${pl.title}\"…"))
     runIo {
         try {
             val (_, tracks) = client.fetchOnlinePlaylistDetail(source = pl.source, id = pl.rid, limit = 500, offset = 0)
@@ -800,7 +817,7 @@ internal fun PlayerActivity.loadRadioBoard(boardId: String) {
     val regionId = features.feedRegionId("radio")
     val mode = radioSourceMode.ifEmpty { regionId }
     val isRegion = regionId.isNotEmpty() && mode == regionId
-    val targetId = if (isRegion) boardId.ifEmpty { "hot" } else boardId
+    val targetId = boardId
     activeRadioBoardId = targetId
     radioSourceMode = mode
     userStore.setRadioSource(mode)
@@ -1173,6 +1190,7 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
     rows.forEachIndexed { idx, (lbl, value, copyable) -> addInfoRowView(lbl, value, copyable, idx == 0) }
     card.addView(ScrollView(this).apply {
         isVerticalScrollBarEnabled = false
+        isFocusable = false
         addView(infoCard)
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(12) })
     val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }

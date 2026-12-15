@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		6F01FBE08A0D527CAD323AFF /* libMuzikoCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = CB2A09ED6E2AF1E27894A531 /* libMuzikoCore.a */; };
+		A1B2C3D4E5F6000100000001 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000200000001 /* InfoPlist.strings */; };
+		A1B2C3D4E5F6000100000002 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000200000001 /* InfoPlist.strings */; };
 		B7DE7627BEFCA6AEB25DEA4A /* libMuzikoCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = CB2A09ED6E2AF1E27894A531 /* libMuzikoCore.a */; };
 /* End PBXBuildFile section */
 
@@ -32,6 +34,8 @@
 		2CCCEB24F4B4527F95CED5EA /* Muziko.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Muziko.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4BB12529394CB8BABC4E01B4 /* Muziko.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Muziko.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7ED63BBB30671107EBFB1BF9 /* build-go-core.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "build-go-core.sh"; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000300000001 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000300000002 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		AE74EF848B3BD1354C89AF62 /* Info-macOS.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-macOS.plist"; sourceTree = "<group>"; };
 		CB2A09ED6E2AF1E27894A531 /* libMuzikoCore.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libMuzikoCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		FAF93173C82C06669C7D4889 /* Info-iOS.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-iOS.plist"; sourceTree = "<group>"; };
@@ -68,6 +72,7 @@
 				7ED63BBB30671107EBFB1BF9 /* build-go-core.sh */,
 				AE74EF848B3BD1354C89AF62 /* Info-macOS.plist */,
 				FAF93173C82C06669C7D4889 /* Info-iOS.plist */,
+				A1B2C3D4E5F6000200000001 /* InfoPlist.strings */,
 			);
 			path = Xcode;
 			sourceTree = "<group>";
@@ -102,6 +107,7 @@
 				EF14C0D629BE9B142868C832 /* Build Go Core */,
 				CFF1C1C6F1795989518F80FE /* Sources */,
 				FD6A08DF5077A597BE651CFD /* Frameworks */,
+				A1B2C3D4E5F6000400000001 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -123,6 +129,7 @@
 				B55D9969A025D99ABDE9CDBF /* Build Go Core */,
 				7578F6E2A56F466822E65964 /* Sources */,
 				EA010A13623372276AE3D693 /* Frameworks */,
+				A1B2C3D4E5F6000400000002 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -167,7 +174,7 @@
 			};
 			buildConfigurationList = AD1FAECF431DB1192FDD043C /* Build configuration list for PBXProject "Muziko" */;
 			compatibilityVersion = "Xcode 16.0";
-			developmentRegion = "zh-Hans";
+			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				"zh-Hans",
@@ -186,6 +193,25 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A1B2C3D4E5F6000400000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1B2C3D4E5F6000100000001 /* InfoPlist.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1B2C3D4E5F6000400000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1B2C3D4E5F6000100000002 /* InfoPlist.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
 		B55D9969A025D99ABDE9CDBF /* Build Go Core */ = {
@@ -267,6 +293,18 @@
 		};
 /* End PBXTargetDependency section */
 
+/* Begin PBXVariantGroup section */
+		A1B2C3D4E5F6000200000001 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				A1B2C3D4E5F6000300000001 /* en */,
+				A1B2C3D4E5F6000300000002 /* zh-Hans */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
 /* Begin XCBuildConfiguration section */
 		246C4A82D7558BDFCE6F57D4 /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -317,7 +355,7 @@
 				GCC_OPTIMIZATION_LEVEL = 0;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.5.0;
+				MARKETING_VERSION = 0.9.0;
 				ONLY_ACTIVE_ARCH = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_COMPILATION_MODE = singlefile;
@@ -339,7 +377,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.5.0;
+				MARKETING_VERSION = 0.9.0;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 6.0;

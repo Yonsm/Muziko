@@ -130,9 +130,10 @@ class PlaybackEngine(context: Context) {
             handleFailure(stallSeq, tr("缓冲超时", "Buffering timed out"))
         }
     }
-    private fun armStallWatchdog(seq: Int, timeoutMs: Long = 12_000L) {
+    private fun armStallWatchdog(seq: Int, track: TrackItem? = currentTrack) {
         mainHandler.removeCallbacks(stallRunnable)
         stallSeq = seq
+        val timeoutMs = if (track?.kind == "podcast" || track?.kind == "radio") 30_000L else 12_000L
         mainHandler.postDelayed(stallRunnable, timeoutMs)
     }
     private fun clearStallWatchdog() {
@@ -792,7 +793,7 @@ class PlaybackEngine(context: Context) {
             // MediaPlayer 单参 setDataSource 固定用 okhttp UA，部分平台（如喜马拉雅 jt= 跳转）
             // 会按 UA 白名单返回 403；播客与电台补一个常见浏览器 UA 才能正常起播。
             val isHttp = targetUrl.startsWith("http://") || targetUrl.startsWith("https://")
-            val hdrs = if (isHttp && headers.isEmpty() && (track.kind == "podcast" || track.kind == "radio")) {
+            val hdrs = if (isHttp && !isProxied && headers.isEmpty() && (track.kind == "podcast" || track.kind == "radio")) {
                 mapOf("User-Agent" to BROWSER_UA)
             } else headers
             if (hdrs.isEmpty() && isHttp) {
@@ -800,7 +801,7 @@ class PlaybackEngine(context: Context) {
             } else {
                 mp.setDataSource(appCtx, Uri.parse(targetUrl), hdrs)
             }
-            armStallWatchdog(seq, if (track.kind == "podcast") 25_000L else 12_000L)
+            armStallWatchdog(seq, track)
             mp.prepareAsync()
         } catch (e: Throwable) {
             handleFailure(seq, e.message ?: tr("无法加载音频源", "Failed to load audio source"))
@@ -824,12 +825,12 @@ class PlaybackEngine(context: Context) {
         // 两级回退：在线曲目先刷新直链（stage 1），再走本地/远程代理（stage 2）；播客/电台直连失败直接走代理（stage 2）。
         if (track.kind != "library") {
             if (retryStage == 0 && track.kind == "online") {
-                notifyToast(tr("播放失败，正在重新获取直链...", "Playback failed, refreshing URL..."))
+                notifyToast(tr("播放失败，正在重新获取直链…", "Playback failed, refreshing URL…"))
                 playCurrent(stage = 1, resumeAtMs = currentPositionMs)
                 return
             }
             if (retryStage < 2 && !forceProxy) {
-                notifyToast(if (audioQuality == AudioQuality.LOSSLESS) tr("直连受限，正在切换代理并临时降为高品...", "Direct failed, retrying via proxy (High)...") else tr("直连受限，正在切换代理重试...", "Direct stream failed, retrying via proxy..."))
+                notifyToast(if (audioQuality == AudioQuality.LOSSLESS) tr("直连受限，正在切换代理并临时降为高品…", "Direct failed, retrying via proxy (High)…") else tr("直连受限，正在切换代理重试…", "Direct stream failed, retrying via proxy…"))
                 playCurrent(stage = 2, resumeAtMs = currentPositionMs)
                 return
             }

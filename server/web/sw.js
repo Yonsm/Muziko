@@ -6,9 +6,14 @@ const STATIC_ICONS = [
   '/icon-512.png?v=13',
   '/apple-touch-icon.png?v=13',
 ];
-const OFFLINE_HTML = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-  + '<title>众乐乐</title><body style="font:16px/1.6 system-ui,sans-serif;text-align:center;margin:24vh 24px;color:#555">'
-  + '<p>离线且尚未缓存页面，请联网后重试。</p><button onclick="location.reload()" style="padding:8px 20px;border-radius:99px;border:0;background:#fa233b;color:#fff;font:inherit">重试</button>';
+const IS_ZH = /^zh\b/i.test((self.navigator && navigator.language) || 'zh');
+const OFFLINE_HTML = IS_ZH
+  ? '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<title>众乐乐</title><body style="font:16px/1.6 system-ui,sans-serif;text-align:center;margin:24vh 24px;color:#555">'
+    + '<p>离线且尚未缓存页面，请联网后重试。</p><button onclick="location.reload()" style="padding:8px 20px;border-radius:99px;border:0;background:#fa233b;color:#fff;font:inherit">重试</button></html>'
+  : '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<title>Muziko</title><body style="font:16px/1.6 system-ui,sans-serif;text-align:center;margin:24vh 24px;color:#555">'
+    + '<p>You are offline and this page is not cached yet. Connect to the network and try again.</p><button onclick="location.reload()" style="padding:8px 20px;border-radius:99px;border:0;background:#fa233b;color:#fff;font:inherit">Retry</button></html>';
 
 function shellCacheKey(pathname) {
   if (pathname === '/' || pathname === '/index.htm') return '/';

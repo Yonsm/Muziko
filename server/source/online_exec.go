@@ -148,13 +148,14 @@ func (p *OnlineProvider) Meta(lang string) SourceMeta {
 	if name == "" {
 		name = strings.ToUpper(id)
 	}
+	en := isEnLang(lang)
 	short := name
-	if lang == "en" {
-		en := p.src.En
-		if en == "" {
-			en = strings.ToUpper(id)
+	if en {
+		short = p.src.En
+		if short == "" {
+			short = strings.ToUpper(id)
 		}
-		name, short = en, en
+		name = short
 	}
 	m := SourceMeta{
 		ID:                id,
@@ -166,7 +167,7 @@ func (p *OnlineProvider) Meta(lang string) SourceMeta {
 		CanExportPlaylist: p.CanExportPlaylist(),
 	}
 	if m.HasUserPlaylists {
-		if lang == "en" {
+		if en {
 			m.PlaylistName = short
 		} else {
 			m.PlaylistName = p.src.Ops.Playlists.mineLabel(short)
@@ -189,7 +190,11 @@ func (p *OnlineProvider) Meta(lang string) SourceMeta {
 			for i, n := range m.LoginNeed {
 				needLabels[i] = strings.ReplaceAll(n, "|", "/")
 			}
-			m.ManualHint = fmt.Sprintf("浏览器登录 %s 后，复制 Cookie 中的 %s（或整段 Cookie / Copy as cURL）", host, strings.Join(needLabels, " 与 "))
+			if en {
+				m.ManualHint = fmt.Sprintf("Log in to %s in your browser, then copy %s from Cookies (or the full Cookie / Copy as cURL).", host, strings.Join(needLabels, " & "))
+			} else {
+				m.ManualHint = fmt.Sprintf("浏览器登录 %s 后，复制 Cookie 中的 %s（或整段 Cookie / Copy as cURL）", host, strings.Join(needLabels, " 与 "))
+			}
 		}
 	}
 	return m
@@ -735,6 +740,12 @@ func (p *OnlineProvider) execURLAttempt(ctx context.Context, op *OpSpec, vars ma
 		}
 		return u, false, usedCookie, err
 	}
+	if op.URL == "" && op.Pick != "" {
+		if picked := EvalField(op.Pick, vars, nil); isHTTPURL(picked) {
+			return picked, false, false, nil
+		}
+		return "", false, false, ErrNoURL
+	}
 	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, op.Headers)
 	data, raw, err := doWithHosts(ctx, p.cli, p.src.Hosts, op.Method, op.URL, op.Query, op.Body, hdrs, p.getCookie(), op.Cookie, op.Raw, vars)
 	if err == nil && EvalOK(data, p.resolveOK(op.OK, op.Raw)) {
@@ -962,42 +973,106 @@ func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (
 	return info, nil
 }
 
-func (p *OnlineProvider) Boards() []BoardInfo {
+func isEnLang(lang string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "en")
+}
+
+func boardEnglishName(b BoardItem) string {
+	if b.En != "" {
+		return b.En
+	}
+	if id := strings.TrimSpace(b.ID); id != "" {
+		if _, err := strconv.Atoi(id); err != nil {
+			if id[0] >= 'a' && id[0] <= 'z' {
+				return string(id[0]-'a'+'A') + id[1:]
+			}
+			return id
+		}
+	}
+	return b.Name
+}
+
+func (p *OnlineProvider) staticBoardInfo(srcID string, idx int, b BoardItem, en bool) BoardInfo {
+	bangID := idx + 1
+	if n, err := strconv.Atoi(b.ID); err == nil && n > 0 {
+		bangID = n
+	}
+	name := b.Name
+	if en {
+		name = boardEnglishName(b)
+	}
+	return BoardInfo{
+		ID:     srcID + "-" + b.ID,
+		Name:   name,
+		Source: srcID,
+		BangID: bangID,
+	}
+}
+
+func (p *OnlineProvider) playlistsBoardInfo(srcID string, en bool) BoardInfo {
+	label := strings.TrimSpace(p.src.Ops.Playlists.Name)
+	if en {
+		short := strings.TrimSpace(p.src.En)
+		if short == "" {
+			short = strings.ToUpper(srcID)
+		}
+		label = short + " Playlists"
+	} else if label == "" {
+		name := p.src.Name
+		if name == "" {
+			name = strings.ToUpper(srcID)
+		}
+		label = name + "歌单"
+	}
+	return BoardInfo{
+		ID:     srcID + "-playlists",
+		Name:   label,
+		Source: srcID,
+		Kind:   "playlists",
+	}
+}
+
+func (p *OnlineProvider) Boards(lang string) []BoardInfo {
 	op := p.src.Ops.Boards
 	srcID := p.src.ID()
+	en := isEnLang(lang)
 	var out []BoardInfo
 	if op != nil && len(op.Static) > 0 {
 		out = make([]BoardInfo, 0, len(op.Static)+1)
 		for i, b := range op.Static {
-			bangID := i + 1
-			if n, err := strconv.Atoi(b.ID); err == nil && n > 0 {
-				bangID = n
-			}
-			out = append(out, BoardInfo{
-				ID:     srcID + "-" + b.ID,
-				Name:   b.Name,
-				Source: srcID,
-				BangID: bangID,
-			})
+			out = append(out, p.staticBoardInfo(srcID, i, b, en))
 		}
 	}
 	if p.HasPlaylists() {
-		label := strings.TrimSpace(p.src.Ops.Playlists.Name)
-		if label == "" {
-			name := p.src.Name
-			if name == "" {
-				name = strings.ToUpper(srcID)
-			}
-			label = name + "歌单"
-		}
-		out = append(out, BoardInfo{
-			ID:     srcID + "-playlists",
-			Name:   label,
-			Source: srcID,
-			Kind:   "playlists",
-		})
+		out = append(out, p.playlistsBoardInfo(srcID, en))
 	}
 	return out
+}
+
+func (p *OnlineProvider) FindBoard(boardID, lang string) (BoardInfo, bool) {
+	srcID := p.src.ID()
+	en := isEnLang(lang)
+	if boardID == "" {
+		if op := p.src.Ops.Boards; op != nil && len(op.Static) > 0 {
+			return p.staticBoardInfo(srcID, 0, op.Static[0], en), true
+		}
+		return BoardInfo{}, false
+	}
+	rest, ok := strings.CutPrefix(boardID, srcID+"-")
+	if !ok {
+		return BoardInfo{}, false
+	}
+	if op := p.src.Ops.Boards; op != nil {
+		for i, b := range op.Static {
+			if b.ID == rest {
+				return p.staticBoardInfo(srcID, i, b, en), true
+			}
+		}
+	}
+	if rest == "playlists" && p.HasPlaylists() {
+		return p.playlistsBoardInfo(srcID, en), true
+	}
+	return BoardInfo{}, false
 }
 
 func (p *OnlineProvider) BoardTracks(ctx context.Context, bangID int, limit int, offset int) ([]Track, error) {
@@ -1043,7 +1118,7 @@ func (p *OnlineProvider) BoardTracks(ctx context.Context, bangID int, limit int,
 		if err != nil {
 			return nil, err
 		}
-		return nil, ErrNotFound
+		return nil, fmt.Errorf("%s 榜单返回异常", p.src.Name)
 	}
 	fieldMap, stateMap, tiers := op.Map, op.State, op.Tiers
 	if p.src.Ops.Search != nil {

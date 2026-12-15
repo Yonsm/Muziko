@@ -129,14 +129,13 @@ internal fun PlayerActivity.buildMainLayout(): View {
     brandBox = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, dp(4), dp(10), dp(4))
+        setPadding(dp(5), dp(5), dp(12), dp(5))
         isFocusable = true
         contentDescription = tr("众乐乐 设置与关于", "Muziko Settings & About")
         setOnClickListener { showAboutDialog() }
     }
     logoBadge = ImageView(this).apply {
         scaleType = ImageView.ScaleType.CENTER
-        elevation = dp(2).toFloat()
     }
     brandBox.addView(logoBadge, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(10) })
     headerTitleTv = TextView(this).apply {
@@ -219,12 +218,15 @@ internal fun PlayerActivity.buildMainLayout(): View {
             else if (activeDropdown?.isFocusable != true) activeDropdown?.dismiss()
         }
         setOnClickListener {
-            if (text.toString().isEmpty()) {
-                showSearchHistoryDropdown(allowNonTouch = !isInTouchMode || isTv)
-            }
+            val openedHistory = text.toString().isEmpty() && showSearchHistoryDropdown(allowNonTouch = !isInTouchMode || isTv)
+            if (!openedHistory) showSearchIme()
         }
-        setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEARCH) { performSearch(); true } else false
+        setOnEditorActionListener { _, actionId, event ->
+            val submit = actionId == EditorInfo.IME_ACTION_SEARCH ||
+                actionId == EditorInfo.IME_ACTION_DONE ||
+                actionId == EditorInfo.IME_ACTION_GO ||
+                (actionId == EditorInfo.IME_NULL && event?.action == android.view.KeyEvent.ACTION_DOWN && event.keyCode == android.view.KeyEvent.KEYCODE_ENTER)
+            if (submit) { performSearch(); true } else false
         }
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -359,6 +361,24 @@ internal fun PlayerActivity.buildMainLayout(): View {
             }
         }
 
+        override fun layoutChildren() {
+            val f = findFocus()
+            val headerFocus = f?.takeIf { isDescendantOf(it, listHeaderBox) }
+            val cellRow = if (headerFocus == null && f?.getTag(R_GRID_IDX_TAG) != null) f.getTag(R_GRID_ROW_TAG) as? Int else null
+            val cellCol = if (cellRow != null) f?.getTag(R_GRID_COL_TAG) as? Int ?: 0 else 0
+            super.layoutChildren()
+            if (headerFocus != null && headerFocus.isAttachedToWindow && headerFocus.isShown &&
+                headerFocus.isFocusable && !headerFocus.hasFocus() && (listHeaderBox.hasFocus() || isFocused)
+            ) {
+                headerFocus.requestFocus()
+            } else if (cellRow != null) {
+                val now = findFocus()
+                if (now == null || now === this || isDescendantOf(now, listHeaderBox)) {
+                    findVisibleCellView(cellRow, cellCol)?.requestFocus()
+                }
+            }
+        }
+
         override fun onDetachedFromWindow() {
             pullReboundAnim?.cancel()
             super.onDetachedFromWindow()
@@ -413,13 +433,13 @@ internal fun PlayerActivity.buildMainLayout(): View {
         clipToPadding = false
         itemsCanFocus = true
         descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        addHeaderView(listHeaderBox, null, false)
-        addFooterView(loadMoreFooterWrap, null, false)
+        addHeaderView(listHeaderBox, null, true)
+        addFooterView(loadMoreFooterWrap, null, true)
         adapter = trackAdapter
         setOnItemClickListener { _, view, pos, _ ->
             if (activeListCols() > 1 || view?.isFocusable == true) return@setOnItemClickListener
             val idx = pos - headerViewsCount
-            if (idx >= 0) onDataItemClick(idx)
+            if (idx in 0 until (currentListAdapter()?.count ?: 0)) onDataItemClick(idx)
         }
         setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {
@@ -494,10 +514,10 @@ internal fun PlayerActivity.buildMainLayout(): View {
     }
     rootLayout.addView(toastTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8); leftMargin = dp(16); rightMargin = dp(16) })
 
-    // 底部悬浮 Dock（叠加在滚动区上方）
+    // 底部悬浮 Dock（0.92 半透明叠加于列表上方）
     dockWrap = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(12), dp(8), dp(12), dp(10))
+        setPadding(dp(12), dp(8), dp(12), dp(12))
     }
 
     dockMainRow = LinearLayout(this).apply {
@@ -548,12 +568,10 @@ internal fun PlayerActivity.buildMainLayout(): View {
     dockMainRow.addView(bottomNav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)))
     dockWrap.addView(dockMainRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     rootLayout.addView(dockWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-
     val syncListInsets = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-        val topPad = dp(4)
         val botPad = (dockWrap.height + dp(6)).coerceAtLeast(dp(84))
-        if (trackListView.paddingTop != topPad || trackListView.paddingBottom != botPad) {
-            trackListView.setPadding(dp(12), topPad, dp(12), botPad)
+        if (trackListView.paddingBottom != botPad) {
+            trackListView.setPadding(dp(12), dp(4), dp(12), botPad)
         }
     }
     dockWrap.addOnLayoutChangeListener(syncListInsets)
@@ -640,14 +658,14 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
         gravity = Gravity.CENTER_VERTICAL
         isFocusable = true
         contentDescription = tr("打开正在播放", "Open Now Playing")
-        setPadding(dp(2), dp(2), dp(6), dp(2))
+        setPadding(dp(4), dp(4), dp(8), dp(4))
         setOnClickListener { openCurrentNowPlaying() }
     }
     miniCover = ImageView(this).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         clipToOutline = true
     }
-    miniInfoBox.addView(miniCover, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(10) })
+    miniInfoBox.addView(miniCover, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(10) })
 
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     miniTitle = TextView(this).apply {
@@ -717,7 +735,7 @@ internal fun PlayerActivity.applyTheme() {
 
     rootLayout.setBackgroundColor(th.bg)
     headerBar.setBackgroundColor(Color.TRANSPARENT)
-    brandBox.background = focusableBg(Color.TRANSPARENT, dp(14), th.accent)
+    brandBox.background = focusableBg(Color.TRANSPARENT, dp(15), th.accent)
     logoBadge.background = cardBorderBg(th.card, th.line, dp(11))
     headerTitleTv.setTextColor(th.text)
     headerSubTv.setTextColor(th.text3)
@@ -763,7 +781,7 @@ internal fun PlayerActivity.applyTheme() {
     miniElapsedTv.setTextColor(th.text3)
     miniDurationTv.setTextColor(th.text3)
     miniInfoBox.background = focusableBg(Color.TRANSPARENT, dp(12), th.accent)
-    miniCover.background = roundRect(th.cardHover, dp(9))
+    miniCover.background = roundRect(th.cardHover, dp(8))
     miniTitle.setTextColor(th.text)
     miniSub.setTextColor(th.text2)
     for (v in listOf(miniFavBtn, miniLoopBtn, miniPrevBtn, miniNextBtn, miniSpeedBtn, miniSleepBtn, miniLyricBtn, miniQueueBtn)) {
@@ -873,6 +891,9 @@ internal fun PlayerActivity.syncDockLayout() {
         plp.width = miniPlayPx; plp.height = miniPlayPx; miniPlayBtn.layoutParams = plp
         miniPlayBtn.background = focusableBg(th.accent, miniPlayPx / 2, th.text)
     }
+    val coverPx = dp(if (unified) 34 else 36)
+    val clp = miniCover.layoutParams
+    if (clp.width != coverPx) { clp.width = coverPx; clp.height = coverPx; miniCover.layoutParams = clp }
     val tabBarH = dp(68)
     miniTopRow.setPadding(dp(if (unified) 6 else 14), dp(if (unified) 0 else 4), dp(if (unified) 6 else 14), dp(1))
     miniBar.getChildAt(1)?.setPadding(dp(if (unified) 4 else 12), dp(2), dp(if (unified) 2 else 10), dp(if (unified) 0 else 4))
@@ -1007,6 +1028,7 @@ private fun PlayerActivity.openHeaderMenu(anchor: View) {
         entries.add(DropEntry(tr("平台账号", "Accounts"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() })
     }
     entries.add(DropEntry(tr("偏好设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) { showAboutDialog() })
+    entries.add(DropEntry(tr("退出应用", "Exit"), icon = MuzikoIcons.Kind.EXIT) { exitApp() })
     showDropdownPopup(anchor, entries, alignRight = true)
 }
 

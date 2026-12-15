@@ -33,7 +33,7 @@ public actor MuzikoClient {
     // MARK: - 状态与曲库
 
     public func fetchFeatures() async throws -> ServerFeatures {
-        parseFeatures(try await invoke("health", ["lang": MuzikoL10n.langCode]))
+        parseFeatures(try await invoke("health"))
     }
 
     private func parseFeatures(_ obj: [String: Any]) -> ServerFeatures {
@@ -71,7 +71,7 @@ public actor MuzikoClient {
         return ServerFeatures(
             sources: activeSources,
             libraryStatus: libraryStatus,
-            library: true,
+            library: activeSources.contains("library"),
             online: activeSources.contains("online") && !onlineSources.isEmpty,
             podcast: activeSources.contains("podcast"),
             radio: activeSources.contains("radio"),
@@ -82,7 +82,9 @@ public actor MuzikoClient {
             libraryScanning: h["libraryScanning"] as? Bool ?? false,
             remoteURL: h["remoteUrl"] as? String ?? "",
             readOnly: h["readOnly"] as? Bool ?? false,
-            remoteError: h["remoteError"] as? String ?? ""
+            remoteError: h["remoteError"] as? String ?? "",
+            message: h["message"] as? String ?? "",
+            focus: h["focus"] as? String ?? ""
         )
     }
 
@@ -97,8 +99,7 @@ public actor MuzikoClient {
         var args: [String: Any] = [
             "offset": max(0, offset),
             "limit": max(1, min(limit, 500)),
-            "dirs": includeDirs,
-            "lang": MuzikoL10n.langCode
+            "dirs": includeDirs
         ]
         if !dir.isEmpty { args["dir"] = dir }
         if !query.isEmpty { args["q"] = query }
@@ -139,7 +140,7 @@ public actor MuzikoClient {
 
 
     public func fetchBoardsWithFirst(source: String = "", includeFirst: Bool = true, limit: Int = 30) async throws -> BoardsResult {
-        var args: [String: Any] = ["lang": MuzikoL10n.langCode]
+        var args: [String: Any] = [:]
         if !source.isEmpty { args["source"] = source }
         if includeFirst { args["first"] = true; args["limit"] = limit }
         let obj = try await invoke("boards", args)
@@ -156,7 +157,7 @@ public actor MuzikoClient {
     }
 
     public func fetchBoardTracksPage(boardID: String, limit: Int = 30, offset: Int = 0, query: String = "") async throws -> BoardTracksPage {
-        var args: [String: Any] = ["id": boardID, "limit": limit, "lang": MuzikoL10n.langCode]
+        var args: [String: Any] = ["id": boardID, "limit": limit]
         if offset > 0 { args["offset"] = offset }
         if !query.isEmpty { args["q"] = query }
         let obj = try await invoke("board", args)
@@ -165,7 +166,7 @@ public actor MuzikoClient {
     }
 
     public func fetchOnlinePlaylists(source: String = "", query: String = "", mine: Bool = false, limit: Int = 30, offset: Int = 0, refresh: Bool = false) async throws -> BoardTracksPage {
-        var args: [String: Any] = ["limit": limit, "offset": max(0, offset), "mine": mine, "lang": MuzikoL10n.langCode]
+        var args: [String: Any] = ["limit": limit, "offset": max(0, offset), "mine": mine]
         if refresh { args["refresh"] = true }
         if !source.isEmpty { args["source"] = source }
         if !query.isEmpty { args["q"] = query }
@@ -175,7 +176,7 @@ public actor MuzikoClient {
     }
 
     public func fetchOnlinePlaylistDetail(source: String = "", id: String = "", input: String = "", limit: Int = 50, offset: Int = 0) async throws -> (playlist: TrackItem, tracks: [TrackItem], total: Int, hasMore: Bool) {
-        var args: [String: Any] = ["limit": limit, "offset": max(0, offset), "lang": MuzikoL10n.langCode]
+        var args: [String: Any] = ["limit": limit, "offset": max(0, offset)]
         if !source.isEmpty { args["source"] = source }
         if !id.isEmpty { args["id"] = id }
         if !input.isEmpty { args["input"] = input }
@@ -187,14 +188,14 @@ public actor MuzikoClient {
     }
 
     public func fetchExportProgress(targetSource: String) async -> String? {
-        guard let obj = try? await invoke("playlist_export_status", ["source": targetSource, "lang": MuzikoL10n.langCode]),
+        guard let obj = try? await invoke("playlist_export_status", ["source": targetSource]),
               obj["active"] as? Bool == true,
               let msg = obj["message"] as? String, !msg.isEmpty else { return nil }
         return msg
     }
 
     public func exportPlaylist(targetSource: String, name: String = "", tracks: [TrackItem] = [], dir: String = "", fromSource: String = "", fromId: String = "") async throws -> String {
-        var args: [String: Any] = ["source": targetSource, "lang": MuzikoL10n.langCode]
+        var args: [String: Any] = ["source": targetSource]
         if !dir.isEmpty {
             args["dir"] = dir
         } else if !fromSource.isEmpty && !fromId.isEmpty {
@@ -216,7 +217,7 @@ public actor MuzikoClient {
 
 
     public func searchOnlineDetailed(query: String, source: String = "", limit: Int = 30, offset: Int = 0) async throws -> OnlineSearchResult {
-        var args: [String: Any] = ["q": query, "source": source, "limit": limit, "lang": MuzikoL10n.langCode]
+        var args: [String: Any] = ["q": query, "source": source, "limit": limit]
         if offset > 0 { args["offset"] = offset }
         let obj = try await invoke("search", args)
         let arr = obj["tracks"] as? [[String: Any]] ?? []
@@ -264,26 +265,22 @@ public actor MuzikoClient {
     // MARK: - 播客与电台
 
     public func fetchPodcastFeeds() async throws -> [PodcastFeed] {
-        let obj = try await invoke("podcasts", ["lang": MuzikoL10n.langCode])
+        let obj = try await invoke("podcasts")
         return parsePodcastFeeds(obj["list"] as? [[String: Any]] ?? [])
     }
 
     public func fetchPodcastBoards(genre: String = "", limit: Int = 20, country: String = "") async throws -> PodcastBoardsResult {
-        var args: [String: Any] = ["limit": limit, "lang": MuzikoL10n.langCode]
+        var args: [String: Any] = ["limit": limit]
         if !genre.isEmpty { args["genre"] = genre }
         if !country.isEmpty { args["country"] = country }
         let obj = try await invoke("podcasts_boards", args)
-        let bArr = obj["boards"] as? [[String: Any]] ?? []
-        let boards = bArr.compactMap { b -> PodcastBoard? in
-            guard let name = b["name"] as? String, !name.isEmpty else { return nil }
-            return PodcastBoard(id: b["id"] as? String ?? "", name: name)
-        }
+        let boards = parseFeedBoards(obj["boards"])
         let feeds = parsePodcastFeeds(obj["list"] as? [[String: Any]] ?? [])
         return PodcastBoardsResult(boards: boards, feeds: feeds)
     }
 
     public func fetchPodcastEpisodes(feed: PodcastFeed, source: String = "", country: String = "") async throws -> [TrackItem] {
-        var args: [String: Any] = ["lang": MuzikoL10n.langCode]
+        var args: [String: Any] = [:]
         if !feed.url.isEmpty {
             args["url"] = feed.url
             args["name"] = feed.name
@@ -302,7 +299,7 @@ public actor MuzikoClient {
     }
 
     public func resolvePodcastInput(_ input: String, country: String = "") async throws -> PodcastResolveResult {
-        var args: [String: Any] = ["input": input, "limit": 15, "lang": MuzikoL10n.langCode]
+        var args: [String: Any] = ["input": input, "limit": 15]
         if !country.isEmpty { args["country"] = country }
         let obj = try await invoke("podcast_resolve", args)
         let mode = obj["mode"] as? String ?? "search"
@@ -355,7 +352,7 @@ public actor MuzikoClient {
     }
 
     public func resolveRadioInput(_ input: String, country: String = "") async throws -> RadioResolveResult {
-        var args: [String: Any] = ["input": input, "limit": 20, "lang": MuzikoL10n.langCode]
+        var args: [String: Any] = ["input": input, "limit": 20]
         if !country.isEmpty { args["country"] = country }
         let obj = try await invoke("radio_resolve", args)
         let mode = obj["mode"] as? String ?? "search"
@@ -364,23 +361,18 @@ public actor MuzikoClient {
     }
 
     public func fetchRadios() async throws -> [TrackItem] {
-        let obj = try await invoke("radios", ["lang": MuzikoL10n.langCode])
+        let obj = try await invoke("radios")
         let arr = obj["list"] as? [[String: Any]] ?? []
         return arr.compactMap { radioTrack($0) }
     }
 
-    public func fetchRadioBoards(id: String = "hot", limit: Int = 0, country: String = "") async throws -> RadioBoardsResult {
-        var args: [String: Any] = ["lang": MuzikoL10n.langCode]
+    public func fetchRadioBoards(id: String = "", limit: Int = 0, country: String = "") async throws -> RadioBoardsResult {
+        var args: [String: Any] = [:]
         if limit > 0 { args["limit"] = limit }
         if !id.isEmpty { args["id"] = id }
         if !country.isEmpty { args["country"] = country }
         let obj = try await invoke("radios_boards", args)
-        let bArr = obj["boards"] as? [[String: Any]] ?? []
-        let boards = bArr.compactMap { b -> RadioBoard? in
-            guard let name = b["name"] as? String, !name.isEmpty else { return nil }
-            let bid = b["id"] as? String ?? ""
-            return RadioBoard(id: bid, name: name)
-        }
+        let boards = parseFeedBoards(obj["boards"])
         let cArr = obj["countries"] as? [[String: Any]] ?? []
         let countries = cArr.compactMap { c -> CountryOption? in
             let code = ((c["code"] as? String) ?? (c["id"] as? String) ?? "").uppercased()
@@ -391,6 +383,16 @@ public actor MuzikoClient {
         }
         let arr = obj["list"] as? [[String: Any]] ?? []
         return RadioBoardsResult(boards: boards, stations: arr.compactMap { radioTrack($0) }, countries: countries)
+    }
+
+    private func parseFeedBoards(_ raw: Any?) -> [FeedBoard] {
+        (raw as? [[String: Any]] ?? []).compactMap { b in
+            let bid = b["id"] as? String ?? ""
+            let rawName = b["name"] as? String ?? ""
+            let name = (bid.isEmpty && rawName.isEmpty) ? tr("全部", "All") : rawName
+            guard !name.isEmpty else { return nil }
+            return FeedBoard(id: bid, name: name)
+        }
     }
 
     // MARK: - 本地收藏 / 历史 / 歌单 / 进度
@@ -492,7 +494,6 @@ public actor MuzikoClient {
             "rid": track.rid,
             "url": track.directUrl.isEmpty ? track.url : track.directUrl,
             "dir": dir,
-            "lang": MuzikoL10n.langCode,
             "quality": quality.rawValue,
             "title": track.title,
             "artist": track.artist.isEmpty ? track.feedName : track.artist
@@ -551,7 +552,7 @@ public actor MuzikoClient {
 
     public func transferExport(kind: String) async throws -> TransferExportResult {
         if kind == "user" { store.flush() }
-        let d = try await invoke("transfer_export", ["kind": kind, "lang": MuzikoL10n.langCode])
+        let d = try await invoke("transfer_export", ["kind": kind])
         return TransferExportResult(
             kind: d["kind"] as? String ?? kind,
             json: d["json"] as? String ?? "{}",
@@ -569,13 +570,15 @@ public actor MuzikoClient {
         return TransferImportResult(kind: resolvedKind, health: h, vips: vips)
     }
 
-    public func transferImport(kind: String, text: String) async throws -> TransferImportResult {
-        parseTransferImport(try await invoke("transfer_import", ["kind": kind, "text": text, "lang": MuzikoL10n.langCode]), fallbackKind: kind)
+    public func transferImport(kind: String, text: String, probe: Bool = false) async throws -> TransferImportResult {
+        var args: [String: Any] = ["kind": kind, "text": text]
+        if probe { args["probe"] = true }
+        return parseTransferImport(try await invoke("transfer_import", args), fallbackKind: kind)
     }
 
     public func transferStart(kind: String) async throws -> TransferStartResult {
         if kind == "user" { store.flush() }
-        let d = try await invoke("transfer_start", ["kind": kind, "lang": MuzikoL10n.langCode])
+        let d = try await invoke("transfer_start", ["kind": kind])
         return TransferStartResult(
             id: d["id"] as? String ?? "",
             url: d["url"] as? String ?? "",
@@ -667,10 +670,21 @@ public actor MuzikoClient {
         public let health: ServerFeatures?
     }
 
-    public func manageSources(off: String? = nil, raw: String = "") async throws -> SourcesResult {
-        var args: [String: Any] = ["lang": MuzikoL10n.langCode]
-        if let off { args["off"] = off }
+    public func manageSources(
+        raw: String = "",
+        toggle: String = "",
+        del: String = "",
+        move: String = "",
+        useDefault: Bool = false,
+        preview: Bool = false
+    ) async throws -> SourcesResult {
+        var args: [String: Any] = [:]
         if !raw.isEmpty { args["raw"] = raw }
+        if !toggle.isEmpty { args["toggle"] = toggle }
+        if !del.isEmpty { args["del"] = del }
+        if !move.isEmpty { args["move"] = move }
+        if useDefault { args["default"] = true }
+        if preview { args["preview"] = true }
         let d = try await invoke("sources", args)
         let rows = (d["rows"] as? [[String: Any]] ?? []).map {
             SourceRow(id: $0["id"] as? String ?? "", label: $0["label"] as? String ?? "", on: $0["on"] as? Bool ?? false)

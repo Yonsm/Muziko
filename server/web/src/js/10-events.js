@@ -125,7 +125,16 @@
   $('sheetNext').onclick = () => playNext(false);
 
 
-  if ($('mineFilterForm')) $('mineFilterForm').onsubmit = (e) => { e.preventDefault(); $('mineFilter')?.blur(); };
+  if ($('mineFilterForm')) $('mineFilterForm').onsubmit = (e) => {
+    e.preventDefault();
+    const q = ($('mineFilter')?.value || '').trim();
+    $('mineFilter')?.blur();
+    if (q && !$('favList')?.querySelector('.row')) {
+      rpc('transfer_import', { kind: '', text: q, probe: true, parseOnly: true })
+        .then((d) => { if (d?.kind) { $('mineFilter').value = ''; renderFavOrHist(true); void finishTransferImport(d.kind, d); } })
+        .catch((err) => showToast(formatApiError(err, tr('导入', 'Import')), true));
+    }
+  };
   if ($('mineFilter')) $('mineFilter').addEventListener('input', () => renderFavOrHist(true));
   if ($('sheetDownload')) $('sheetDownload').onclick = () => {
     const item = currentTrack();
@@ -141,7 +150,7 @@
   function suggestedQueuePlaylistName() {
     return (state.queue && state.queue._title) || '';
   }
-  if ($('btnDlCancel')) $('btnDlCancel').onclick = () => { if (!dlState.running) return; ++dlState.seq; dlState.queue = []; resetDlBar(); if (dlState.ctrl) dlState.ctrl.abort(); showToast(tr('已取消下载', 'Download canceled')); };
+  if ($('btnDlCancel')) $('btnDlCancel').onclick = () => { if (!dlState.running) return; ++dlState.seq; dlState.queue = []; resetDlBar(); if (dlState.ctrl) dlState.ctrl.abort(); showToast(tr('已取消下载', 'Download cancelled')); };
   function clearQueue() {
     markQueueDirty();
     state.queue = [];
@@ -225,6 +234,8 @@
     const item = state.mediaItem;
     if (!item || !state.wantsPlayback || audio.paused || audio.ended) return;
     const seq = state.playSeq, startPos = audio.currentTime;
+    const isSlow = item.kind === 'podcast' || item.kind === 'radio';
+    const waitMs = isSlow ? 30000 : 10000;
     stallTimer = setTimeout(() => {
       stallTimer = null;
       if (hlsInst || seq !== state.playSeq || !state.wantsPlayback || audio.paused || audio.ended || !state.mediaItem) return;
@@ -232,7 +243,7 @@
         if (audio.readyState < 3) armStallTimer();
         return;
       }
-      if (++stallRetries > 2) {
+      if (++stallRetries > (isSlow ? 1 : 2)) {
         pausePlayback();
         showToast(tr('音频流缓冲超时，请稍后重试', 'Stream buffering timed out'), true);
         return;
@@ -244,7 +255,7 @@
       if (url) audio.src = url;
       audio.load();
       resumePlayback();
-    }, 10000);
+    }, waitMs);
   }
   audio.addEventListener('loadstart', () => { if (currentTrack()) setBuffering(true); });
   audio.addEventListener('waiting', () => { if (currentTrack()) { setBuffering(true); armStallTimer(); } });

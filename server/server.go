@@ -23,6 +23,7 @@ import (
 type Server struct {
 	cfg     Config
 	svc     *service.Service
+	handler *api.Handler
 	httpSrv *http.Server
 	cancel  context.CancelFunc
 
@@ -47,9 +48,10 @@ func New(cfg Config) (*Server, error) {
 	}
 	svc := service.New(d.cfg, d.lib, d.providers, d.radios, d.podcasts)
 	ctx, cancel := context.WithCancel(context.Background())
+	h := api.NewHandler(cfg, svc)
 	httpSrv := &http.Server{
 		BaseContext:       func(net.Listener) context.Context { return ctx },
-		Handler:           api.NewHandler(cfg, svc),
+		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
@@ -57,6 +59,7 @@ func New(cfg Config) (*Server, error) {
 	return &Server{
 		cfg:     cfg,
 		svc:     svc,
+		handler: h,
 		httpSrv: httpSrv,
 		cancel:  cancel,
 	}, nil
@@ -96,7 +99,7 @@ func (s *Server) Start() error {
 	s.mu.Unlock()
 
 	musicInfo := "已关闭"
-	if s.svc != nil && s.svc.Library != nil {
+	if s.svc != nil && s.svc.Library != nil && !s.svc.LibraryDisabled() {
 		s.svc.Library.ScanAsync(func(n int, err error) {
 			if errors.Is(err, context.Canceled) {
 				return
@@ -146,7 +149,7 @@ func (s *Server) modulesSummary() string {
 			parts = append(parts, "电台（"+strings.Join(ids, " ")+"）")
 		}
 	}
-	if exts := api.RoutePluginNames(); len(exts) > 0 {
+	if exts := api.EnabledRoutePluginNames(s.cfg); len(exts) > 0 {
 		parts = append(parts, "扩展（"+strings.Join(exts, " ")+"）")
 	}
 	if len(parts) == 0 {
@@ -159,19 +162,22 @@ func (s *Server) radioSummary() string {
 	if s.svc == nil || s.svc.Radios == nil {
 		return "已关闭"
 	}
-	return fmt.Sprintf("内置（%d 个）", len(s.svc.Radios.Stations()))
+	return fmt.Sprintf("内置（%d 个）", s.svc.Radios.Count())
 }
 
 func (s *Server) podcastSummary() string {
 	if s.svc == nil || s.svc.Podcasts == nil {
 		return "已关闭"
 	}
-	return fmt.Sprintf("内置（%d 个）", len(s.svc.Podcasts.Feeds()))
+	return fmt.Sprintf("内置（%d 个）", s.svc.Podcasts.Count())
 }
 
 // Stop 优雅关闭 HTTP 服务（先停接新请求并排空在途写操作，再落盘关闭 UserStore 与曲库扫描）。
 func (s *Server) Stop(ctx context.Context) error {
 	s.cancel()
+	if s.handler != nil {
+		s.handler.Close()
+	}
 	var err, scanErr, storeErr error
 	if s.httpSrv != nil {
 		err = s.httpSrv.Shutdown(ctx)

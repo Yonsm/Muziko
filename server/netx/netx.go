@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net"
 	"net/http"
@@ -15,9 +16,12 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
+
+var streamCopyBufPool = sync.Pool{New: func() any { b := make([]byte, 8192); return &b }}
 
 // ErrRestrictedURL 表示目标地址协议或目标主机受限。
 var ErrRestrictedURL = errors.New("拒绝访问受限地址")
@@ -160,6 +164,47 @@ func NormalizeMediaContentType(ct, targetURL string) string {
 		return "audio/mpeg"
 	}
 	return ct
+}
+
+// CopyMediaResponse 将上游流媒体响应头与响应体透传给客户端：
+// 透传 Range/ICY 头，仅在明确 Content-Length 时补全 Accept-Ranges，
+// 无 Content-Length 的直播流则按块 Flush 直推以降低起播延迟。
+func CopyMediaResponse(w http.ResponseWriter, resp *http.Response, targetURL string, isHead bool) {
+	for _, k := range []string{"Content-Length", "Content-Range", "Accept-Ranges", "Icy-Metaint", "Icy-Name", "Icy-Br"} {
+		if v := resp.Header.Get(k); v != "" {
+			w.Header().Set(k, v)
+		}
+	}
+	hasLen := w.Header().Get("Content-Length") != ""
+	if w.Header().Get("Accept-Ranges") == "" && hasLen {
+		w.Header().Set("Accept-Ranges", "bytes")
+	}
+	w.Header().Set("Content-Type", NormalizeMediaContentType(resp.Header.Get("Content-Type"), targetURL))
+	w.WriteHeader(resp.StatusCode)
+	if isHead {
+		return
+	}
+	if !hasLen {
+		rc := http.NewResponseController(w)
+		if rc.Flush() == nil {
+			bp := streamCopyBufPool.Get().(*[]byte)
+			defer streamCopyBufPool.Put(bp)
+			buf := *bp
+			for {
+				n, rerr := resp.Body.Read(buf)
+				if n > 0 {
+					if _, werr := w.Write(buf[:n]); werr != nil {
+						return
+					}
+					_ = rc.Flush()
+				}
+				if rerr != nil {
+					return
+				}
+			}
+		}
+	}
+	_, _ = io.Copy(w, resp.Body)
 }
 
 // Init 在进程启动早期调用，确保纯 Go 二进制在 Android 等非标准 Linux 环境下

@@ -1,28 +1,92 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 用法: bash server/deploy.sh root@host 密码 [音乐目录]
-# 自动探测 CPU 架构与目标系统（systemd / OpenWrt / miwifi），生成启动文件并重启。
+# 用法:
+#   SSH（Linux / OpenWrt / miwifi）: bash server/deploy.sh root@host 密码 [音乐目录]
+#   ADB（Android / 斐讯 R1 音箱）  : bash server/deploy.sh adb[:序列号或IP[:端口]] [密码] [音乐目录]
+# 自动探测 CPU 架构与目标系统（systemd / OpenWrt / miwifi / Android ADB），部署并启动服务。
 # miwifi 文件放 /data/other/：优先追加到 /data/root/other.sh；没有则创建
 # /data/other/muziko.sh，并通过 firewall.muziko 的 UCI include 加载。
 
-[ $# -ge 2 ] || { echo "用法: $0 root@host 密码 [音乐目录]"; exit 1; }
+die() { echo "$*" >&2; exit 1; }
+
+[ $# -ge 1 ] || die "用法: $0 root@host 密码 [音乐目录] | $0 adb[:序列号或IP[:端口]] [密码] [音乐目录]"
 HOST="$1"
-TOKEN="$2"
+TOKEN="${2:-}"
 MUSIC_ARG="${3:-}"
 
-[[ "$TOKEN" =~ ^[A-Za-z0-9._,:+-]+$ ]] || { echo "密码只支持字母、数字及 . _ - : , +（多用户用冒号与逗号分隔）"; exit 1; }
-[ -z "$MUSIC_ARG" ] || [[ "$MUSIC_ARG" =~ ^[A-Za-z0-9/._-]+$ ]] || { echo "音乐目录只支持字母、数字、/、点、下划线、横线"; exit 1; }
+[ -z "$TOKEN" ] || [[ "$TOKEN" =~ ^[A-Za-z0-9._,:+-]+$ ]] || die "密码只支持字母、数字及 . _ - : , +（多用户用冒号与逗号分隔）"
+[ -z "$MUSIC_ARG" ] || [[ "$MUSIC_ARG" =~ ^[A-Za-z0-9/._-]+$ ]] || die "音乐目录只支持字母、数字、/、点、下划线、横线"
 
 cd "$(dirname "$0")"
+
+if [ "$HOST" = "adb" ] || [[ "$HOST" == adb:* ]]; then
+  ADB_BIN="${ADB:-$(command -v adb 2>/dev/null || true)}"
+  [ -n "$ADB_BIN" ] || die "未找到 adb，请安装 Android platform-tools 或设置 ADB 环境变量"
+  adb_s() { "$ADB_BIN" -s "$DEV" "$@"; }
+
+  DEV="${HOST#adb}"; DEV="${DEV#:}"
+  if [[ "$DEV" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}(:[0-9]+)?$ ]]; then
+    [[ "$DEV" == *:* ]] || DEV+=":5555"
+    OUT="$("$ADB_BIN" connect "$DEV" 2>&1 || true)"
+    [[ "$OUT" == *"connected to"* ]] || die "ADB 连接失败: ${OUT:-$DEV}"
+  elif [ -z "$DEV" ]; then
+    DEV="$("$ADB_BIN" devices | awk 'NF>=2 && $NF=="device" {print $1; exit}')"
+  fi
+  [ -n "$DEV" ] || die "未找到已连接的 ADB 设备，请传入 adb:<序列号或IP[:端口]>"
+
+  PROPS="$(adb_s shell 'echo "$(getprop ro.product.cpu.abi) $(getprop ro.build.version.sdk)"' | tr -d '\r')"
+  read -r RAW_ABI SDK <<< "$PROPS"
+  case "${RAW_ABI:-}" in
+    arm64-v8a) ABI=arm64-v8a ;;
+    armeabi-v7a|armeabi) ABI=armeabi-v7a ;;
+    *) die "不支持的 Android ABI: ${RAW_ABI:-未知}" ;;
+  esac
+
+  APK_NAME="muziko-server-android-${ABI}.apk"
+  APK="../dist/$APK_NAME"
+  if [ "${DEPLOY_DOWNLOAD:-0}" = "1" ] || [ ! -f "$APK" ]; then
+    TMP="$(mktemp "${TMPDIR:-/tmp}/${APK_NAME}.XXXXXX")"
+    trap 'rm -f "$TMP"' EXIT
+    URL="https://github.com/Yonsm/Muziko/releases/latest/download/$APK_NAME"
+    echo "下载最新安装包: $URL"
+    curl -fSL -o "$TMP" "$URL"
+    APK="$TMP"
+  fi
+
+  REMOTE="/data/local/tmp/$APK_NAME"
+  adb_s push "$APK" "$REMOTE" >/dev/null
+  # 斐讯 R1 等定制 adbd 可能拦截 /system/bin/pm，失败时回退 app_process 直调 Pm
+  pm_install() {
+    local o
+    o="$(adb_s shell /system/bin/pm install "$@" "$REMOTE" 2>&1 || true)"
+    [[ "$o" == *"Success"* ]] || o="$(adb_s shell "CLASSPATH=/system/framework/pm.jar app_process /system/bin com.android.commands.pm.Pm install $* $REMOTE" 2>&1 || true)"
+    printf '%s\n' "$o"
+  }
+  OUT="$(pm_install -r)"
+  [[ "$OUT" == *"INSTALL_FAILED_VERSION_DOWNGRADE"* ]] && OUT="$(pm_install -r -d)"
+  adb_s shell rm -f "$REMOTE" >/dev/null 2>&1 || true
+  [[ "$OUT" == *"Success"* ]] || die "APK 安装失败: $OUT"
+
+  AM_CMD=startservice; [ "${SDK:-0}" -ge 26 ] 2>/dev/null && AM_CMD=start-foreground-service
+  EXTRAS="${TOKEN:+ --es token '$TOKEN'}${MUSIC_ARG:+ --es musicDir '$MUSIC_ARG'}"
+  OUT="$(adb_s shell "/system/bin/am $AM_CMD -n me.muziko.daemon/me.muziko.core.MuzikoService$EXTRAS" 2>&1)" || die "服务启动失败: $OUT"
+  [[ "$OUT" != *"Error"* && "$OUT" != *"Exception"* ]] || die "服务启动失败: $OUT"
+
+  echo "部署完成: adb:$DEV (android, $ABI) -> me.muziko.daemon${MUSIC_ARG:+, $MUSIC_ARG}"
+  exit 0
+fi
+
+[ -n "$TOKEN" ] || { echo "用法: $0 root@host 密码 [音乐目录]"; exit 1; }
+
 make cross >/dev/null
 
 ARCH=$(ssh "$HOST" 'uname -m')
 case "$ARCH" in
-  x86_64|amd64) BIN=../dist/muziko-linux-amd64 ;;
-  aarch64|arm64) BIN=../dist/muziko-linux-arm64 ;;
-  armv7l|armv7) BIN=../dist/muziko-linux-armv7 ;;
-  mips|mipsel|mipsle) BIN=../dist/muziko-linux-mipsle ;;
+  x86_64|amd64) BIN=../dist/muziko-server-linux-amd64 ;;
+  aarch64|arm64) BIN=../dist/muziko-server-linux-arm64 ;;
+  armv7l|armv7) BIN=../dist/muziko-server-linux-armv7 ;;
+  mips|mipsel|mipsle) BIN=../dist/muziko-server-linux-mipsle ;;
   *) echo "不支持的架构: $ARCH"; exit 1 ;;
 esac
 

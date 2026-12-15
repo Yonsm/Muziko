@@ -30,15 +30,16 @@ func buildFeaturedStations(src RadioSource) []Station {
 			}
 			seen[u] = true
 			out = append(out, Station{
-				Name:     it.Name,
-				URL:      u,
-				Category: g.Name,
-				Pic:      it.Pic,
-				Codec:    cmp.Or(it.Codec, g.Codec, inferCodec(u), "MP3"),
-				Bitrate:  cmp.Or(it.Br, g.Br, 64),
-				Country:  cmp.Or(it.Country, g.Country, "CN"),
-				Source:   cmp.Or(it.Src, g.Src, src.ID()),
-				Tags:     it.Tags,
+				Name:       it.Name,
+				URL:        u,
+				Category:   g.Name,
+				CategoryEn: g.En,
+				Pic:        it.Pic,
+				Codec:      cmp.Or(it.Codec, g.Codec, inferCodec(u), "MP3"),
+				Bitrate:    cmp.Or(it.Br, g.Br, 64),
+				Country:    cmp.Or(it.Country, g.Country, "CN"),
+				Source:     cmp.Or(it.Src, g.Src, src.ID()),
+				Tags:       it.Tags,
 			})
 		}
 	}
@@ -68,7 +69,6 @@ func newRadioSpec(src RadioSource, rootHeaders map[string]string, order int) Rad
 	spec := RadioSpec{
 		ID:        src.ID(),
 		Name:      src.Name,
-		NameEn:    src.En,
 		Order:     order,
 		HasRegion: src.Region || len(src.Regions) > 0,
 		Regions:   slices.Clone(src.Regions),
@@ -103,7 +103,7 @@ func (r *radioRunner) fetchGroups(ctx context.Context, vars map[string]any) []Fe
 	rawList, _ := QueryPath(data, op.List).([]any)
 	out := make([]FeedBoard, 0, len(rawList)+1)
 	if r.src.Region || len(r.src.Regions) > 0 {
-		out = append(out, FeedBoard{ID: "", Name: "全部"})
+		out = append(out, FeedBoard{ID: "", Name: ""})
 	}
 	seen := make(map[string]bool)
 	for _, it := range rawList {
@@ -202,7 +202,7 @@ func (r *radioRunner) boards(svc *RadioService, ctx context.Context, country, ta
 	if op.GroupBy != "" {
 		all, err := r.fetchAllGrouped(ctx, op, vars)
 		if err != nil {
-			return nil, DefaultFeedBoards(), countries, err
+			return nil, nil, countries, err
 		}
 		boards = groupBoardsFromStations(all)
 		out := all
@@ -362,7 +362,7 @@ func groupBoardsFromStations(stations []Station) []FeedBoard {
 		}
 		return keys[i] < keys[j]
 	})
-	out := []FeedBoard{{ID: "", Name: "全部"}}
+	out := []FeedBoard{{ID: "", Name: ""}}
 	for _, k := range keys {
 		out = append(out, FeedBoard{ID: k, Name: labels[k]})
 		if len(out) >= 16 {

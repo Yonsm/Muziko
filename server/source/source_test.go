@@ -24,12 +24,17 @@ func TestBuiltinSourcesParse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("解析内置 sources.json 失败: %v", err)
 	}
-	if len(cfg.Online) != 0 || len(cfg.Radio) == 0 || len(cfg.Podcast) == 0 {
-		t.Fatalf("期望内置配置仅包含 podcast/radio，实际 online=%d radio=%d podcast=%d",
-			len(cfg.Online), len(cfg.Radio), len(cfg.Podcast))
+	wantOnline := []string{"AUDI", "JAME", "HEAR", "CCMX"}
+	gotOnline := make([]string, len(cfg.Online))
+	for i, s := range cfg.Online {
+		gotOnline[i] = s.ID()
 	}
-	if len(cfg.Order) != 0 {
-		t.Fatalf("期望内置配置未显式覆盖 order，实际 %v", cfg.Order)
+	if !slices.Equal(gotOnline, wantOnline) || len(cfg.Radio) == 0 || len(cfg.Podcast) == 0 {
+		t.Fatalf("期望内置配置包含 %v 及 podcast/radio，实际 online=%v radio=%d podcast=%d",
+			wantOnline, gotOnline, len(cfg.Radio), len(cfg.Podcast))
+	}
+	if !slices.Equal(cfg.TabOrder(), []string{"library", "online", "podcast", "radio"}) {
+		t.Fatalf("期望内置页签顺序 [library online podcast radio]，实际 %v", cfg.TabOrder())
 	}
 	var castFound bool
 	for _, p := range cfg.Podcast {
@@ -47,7 +52,6 @@ func TestBuiltinSourcesParse(t *testing.T) {
 
 func TestParseOrderAndValidation(t *testing.T) {
 	raw := []byte(`{
-		"order": ["podcast", "radio", "online"],
 		"podcast": [{"en": "PICK", "name": "精选"}],
 		"radio": [{"en": "SOMA", "name": "索玛"}],
 		"online": [{"en": "NTES", "name": "网易"}]
@@ -56,8 +60,8 @@ func TestParseOrderAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse 失败: %v", err)
 	}
-	if !slices.Equal(cfg.Order, []string{"podcast", "radio", "online"}) {
-		t.Fatalf("期望 order [podcast radio online]，实际 %v", cfg.Order)
+	if !slices.Equal(cfg.TabOrder(), []string{"podcast", "radio", "online"}) {
+		t.Fatalf("期望顶层键顺序 [podcast radio online]，实际 %v", cfg.TabOrder())
 	}
 
 	// 大小写不敏感重复 en 应报错
@@ -145,7 +149,6 @@ func TestNormalizeCookieKeys(t *testing.T) {
 
 func TestApplyHotReloadAndIsolation(t *testing.T) {
 	cfg1, err := Parse([]byte(`{
-		"order": ["radio", "online"],
 		"radio": [{"en": "PICK", "name": "精选", "groups": [{"name": "音乐", "items": [{"name": "TestFM", "url": "https://example.invalid/stream.mp3"}]}]}],
 		"online": [{"en": "ALPHA", "name": "甲源", "login": {"url": "https://example.invalid/login", "keys": ["SID"]}, "play": {"Referer": "https://example.invalid/"}, "ops": {}}]
 	}`))
@@ -170,8 +173,8 @@ func TestApplyHotReloadAndIsolation(t *testing.T) {
 	if hdrs := reg.PlaybackHeaders("ALPHA", "https://cdn.example.invalid/1.mp3"); hdrs["Referer"] != "https://example.invalid/" {
 		t.Fatalf("PlaybackHeaders 未命中: %v", hdrs)
 	}
-	if len(rad.Stations()) != 1 || !slices.Equal(rad.Order(), []string{"PICK"}) {
-		t.Fatalf("电台装配异常: stations=%d order=%v", len(rad.Stations()), rad.Order())
+	if len(rad.Stations("")) != 1 || !slices.Equal(rad.Order(), []string{"PICK"}) {
+		t.Fatalf("电台装配异常: stations=%d order=%v", len(rad.Stations("")), rad.Order())
 	}
 
 	// 第二个独立实例不应受前一个实例影响
@@ -183,8 +186,8 @@ func TestApplyHotReloadAndIsolation(t *testing.T) {
 	// 热重载替换配置
 	cfg2, _ := Parse([]byte(`{"online": [{"en": "BETA", "name": "乙源", "ops": {}}]}`))
 	Apply(cfg2, reg, rad, pod, nil)
-	if !slices.Equal(reg.Names(), []string{"BETA"}) || len(rad.Stations()) != 0 {
-		t.Fatalf("热重载后应原子替换为 BETA 并清空旧电台，实际 online=%v radios=%d", reg.Names(), len(rad.Stations()))
+	if !slices.Equal(reg.Names(), []string{"BETA"}) || len(rad.Stations("")) != 0 {
+		t.Fatalf("热重载后应原子替换为 BETA 并清空旧电台，实际 online=%v radios=%d", reg.Names(), len(rad.Stations("")))
 	}
 }
 
@@ -229,7 +232,6 @@ func TestIncludeMergeAndRawSave(t *testing.T) {
 
 	input := `{
 		"include": ["./extra.json"],
-		"order": ["radio", "online"],
 		"headers": {"X-Shared": "override"},
 		"radio": [{"en": "MYFM", "name": "自建电台"}],
 		"online": [{"en": "DEMO", "name": "新名"}, {"en": "ADD1", "name": "新增"}]
@@ -247,8 +249,8 @@ func TestIncludeMergeAndRawSave(t *testing.T) {
 	if len(cfg.Online) != 3 || cfg.Online[0].ID() != "DEMO" || cfg.Online[0].Name != "新名" || cfg.Online[1].ID() != "KEEP" || cfg.Online[2].ID() != "ADD1" {
 		t.Fatalf("online 无占位时应原地替换既有源并追加新源，实际: %+v", cfg.Online)
 	}
-	if !slices.Equal(cfg.Order, []string{"radio", "online"}) {
-		t.Fatalf("order 应以当前文件优先，实际 %v", cfg.Order)
+	if !slices.Equal(cfg.TabOrder(), []string{"radio", "online"}) {
+		t.Fatalf("顶层键顺序应以当前文件优先，实际 %v", cfg.TabOrder())
 	}
 
 	// 混合 include（保留引用）+ import（落盘前展开）
@@ -350,14 +352,14 @@ func TestExternalSignerHook(t *testing.T) {
 
 func TestImportPreservesTopLevelOrder(t *testing.T) {
 	dir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(dir, "base.json"), []byte(`{"order":["radio","online","podcast"],"online":[{"en":"o1","name":"O1"}],"podcast":[{"en":"p1","name":"P1"}],"radio":[{"en":"r1","name":"R1"}]}`), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "base.json"), []byte(`{"radio":[{"en":"r1","name":"R1"}],"online":[{"en":"o1","name":"O1"}],"podcast":[{"en":"p1","name":"P1"}]}`), 0o600)
 	raw, _, err := FetchFromInput(context.Background(), dir, `{"import":["base.json"]}`)
 	if err != nil {
 		t.Fatalf("FetchFromInput: %v", err)
 	}
 	reparsed, err := Parse(raw)
-	if err != nil || !slices.Equal(reparsed.Order, []string{"radio", "online", "podcast"}) {
-		t.Fatalf("order=%v err=%v", reparsed.Order, err)
+	if err != nil || !slices.Equal(reparsed.TabOrder(), []string{"radio", "online", "podcast"}) {
+		t.Fatalf("tabOrder=%v err=%v", reparsed.TabOrder(), err)
 	}
 }
 
@@ -446,7 +448,7 @@ func TestBase16384AndCompressedSources(t *testing.T) {
 		t.Fatalf("DecodeCompressedSources 往返失败: err=%v got=%s", err, decRaw)
 	}
 	raw, cfg, err := FetchFromInput(context.Background(), t.TempDir(), encoded)
-	if err != nil || len(cfg.Online) != 1 || cfg.Online[0].ID() != "demo" || len(raw) == 0 {
+	if err != nil || !slices.ContainsFunc(cfg.Online, func(s OnlineSource) bool { return s.ID() == "demo" }) || len(raw) == 0 {
 		t.Fatalf("FetchFromInput 解码裸 Base16384 失败: err=%v cfg=%+v", err, cfg)
 	}
 	if len(BuiltinSourcesJSON) > 0 {
@@ -485,7 +487,8 @@ func TestBase16384AndCompressedSources(t *testing.T) {
 
 func TestAppendMergeAndStubReorder(t *testing.T) {
 	dir := t.TempDir()
-	// 1. 首次贴无 include/order 的单源片段：默认叠加 builtin，不动页签顺序，且用 {"en":"PICK"} 占位插队
+	baseOnline := len(defaultBuiltinConfig().Online)
+	// 1. 首次贴无 include 的单源片段：默认叠加内置音源，保持页签顺序，且用 {"en":"PICK"} 占位插队
 	raw1, cfg1, err := FetchFromInput(context.Background(), dir, `{"radio":[{"en":"PICK"},{"en":"CUSTOM","name":"自建"}]}`)
 	if err != nil {
 		t.Fatalf("首次追加失败: %v", err)
@@ -494,40 +497,40 @@ func TestAppendMergeAndStubReorder(t *testing.T) {
 		t.Fatalf("Save 失败: %v", err)
 	}
 	if len(cfg1.Radio) < 3 || cfg1.Radio[0].ID() != "PICK" || len(cfg1.Radio[0].Groups) == 0 || cfg1.Radio[1].ID() != "CUSTOM" {
-		t.Fatalf("期望 PICK 占位复用 builtin 完整配置且 CUSTOM 插在第二位，实际: %+v", cfg1.Radio)
+		t.Fatalf("期望 PICK 占位复用内置完整配置且 CUSTOM 插在第二位，实际: %+v", cfg1.Radio)
 	}
-	if len(cfg1.Order) != 0 {
-		t.Fatalf("未声明 order 时应保持默认页签顺序，实际: %v", cfg1.Order)
+	if !slices.Equal(cfg1.TabOrder(), []string{"library", "online", "podcast", "radio"}) {
+		t.Fatalf("期望保持默认页签顺序 [library online podcast radio]，实际: %v", cfg1.TabOrder())
 	}
 
-	// 2. 单独贴 order 调整页签顺序，不丢既有音源
-	rawOrd, cfgOrd, err := FetchFromInput(context.Background(), dir, `{"order":["radio","podcast"]}`)
+	// 2. 通过 move 调整顶层页签顺序（radio 上移到 podcast 之前），不丢既有音源
+	_, rawOrd, cfgOrd, _, _, err := Manage(context.Background(), dir, ManageRequest{Move: "radio:up", Lang: "zh"})
 	if err != nil {
-		t.Fatalf("调整 order 失败: %v", err)
+		t.Fatalf("调整页签顺序失败: %v", err)
 	}
 	if err := Save(dir, rawOrd); err != nil {
 		t.Fatalf("Save order 失败: %v", err)
 	}
-	if !slices.Equal(cfgOrd.Order, []string{"radio", "podcast"}) || len(cfgOrd.Radio) < 3 || cfgOrd.Radio[1].ID() != "CUSTOM" {
-		t.Fatalf("单独调整 order 应保留既有音源，实际 order=%v radio=%d", cfgOrd.Order, len(cfgOrd.Radio))
+	if !slices.Equal(cfgOrd.TabOrder(), []string{"library", "online", "radio", "podcast"}) || len(cfgOrd.Radio) < 3 || cfgOrd.Radio[1].ID() != "CUSTOM" {
+		t.Fatalf("上移 radio 应保留既有音源并调整顺序，实际 order=%v radio=%d", cfgOrd.TabOrder(), len(cfgOrd.Radio))
 	}
 
-	// 3. 再次贴无 order 的在线源：自动追加到已有配置，不冲掉 CUSTOM 且保持用户既定 order
-	raw2, cfg2, err := FetchFromInput(context.Background(), dir, `{"online":[{"en":"ADD1","name":"源一"}]}`)
+	// 3. 再次贴双类（online + radio）增量天书：应保持用户既定顶层顺序，不将 online/radio 顶到 library 之前
+	raw2, cfg2, err := FetchFromInput(context.Background(), dir, `{"online":[{"en":"ADD1","name":"源一"}],"radio":[{"en":"RAD2","name":"台二"}]}`)
 	if err != nil {
 		t.Fatalf("二次追加失败: %v", err)
 	}
 	if err := Save(dir, raw2); err != nil {
 		t.Fatalf("Save2 失败: %v", err)
 	}
-	if len(cfg2.Online) != 1 || cfg2.Online[0].ID() != "ADD1" || len(cfg2.Radio) < 3 || cfg2.Radio[1].ID() != "CUSTOM" {
+	if len(cfg2.Online) != baseOnline+1 || cfg2.Online[baseOnline].ID() != "ADD1" || len(cfg2.Radio) < 4 || cfg2.Radio[1].ID() != "CUSTOM" {
 		t.Fatalf("二次追加应保留既有 CUSTOM 并并入 ADD1，实际 online=%d radio=%d", len(cfg2.Online), len(cfg2.Radio))
 	}
-	if !slices.Equal(cfg2.Order, []string{"radio", "podcast"}) {
-		t.Fatalf("未声明 order 的追加应保持既有页签顺序 [radio podcast]，实际: %v", cfg2.Order)
+	if !slices.Equal(cfg2.TabOrder(), []string{"library", "online", "radio", "podcast"}) {
+		t.Fatalf("双类增量追加应保持既有页签顺序，实际: %v", cfg2.TabOrder())
 	}
 
-	// 3b. 追加第二个在线源 ADD2，再单独更新 ADD2：应原地替换并保持 [ADD1, ADD2] 顺序
+	// 3b. 追加第二个在线源 ADD2，再单独更新 ADD2：应原地替换并保持顺序
 	raw2b, cfg2b, err := FetchFromInput(context.Background(), dir, `{"online":[{"en":"ADD2","name":"源二"}]}`)
 	if err != nil {
 		t.Fatalf("追加 ADD2 失败: %v", err)
@@ -535,7 +538,7 @@ func TestAppendMergeAndStubReorder(t *testing.T) {
 	if err := Save(dir, raw2b); err != nil {
 		t.Fatalf("Save2b 失败: %v", err)
 	}
-	if len(cfg2b.Online) != 2 || cfg2b.Online[0].ID() != "ADD1" || cfg2b.Online[1].ID() != "ADD2" {
+	if len(cfg2b.Online) != baseOnline+2 || cfg2b.Online[baseOnline].ID() != "ADD1" || cfg2b.Online[baseOnline+1].ID() != "ADD2" {
 		t.Fatalf("追加 ADD2 应排在末尾 [ADD1 ADD2]，实际: %+v", cfg2b.Online)
 	}
 	raw2c, cfg2c, err := FetchFromInput(context.Background(), dir, `{"online":[{"en":"ADD2","name":"源二改"}]}`)
@@ -545,8 +548,18 @@ func TestAppendMergeAndStubReorder(t *testing.T) {
 	if err := Save(dir, raw2c); err != nil {
 		t.Fatalf("Save2c 失败: %v", err)
 	}
-	if len(cfg2c.Online) != 2 || cfg2c.Online[0].ID() != "ADD1" || cfg2c.Online[1].ID() != "ADD2" || cfg2c.Online[1].Name != "源二改" {
-		t.Fatalf("更新已有源 ADD2 应原地替换保持顺序 [ADD1 ADD2]，实际: %+v", cfg2c.Online)
+	if len(cfg2c.Online) != baseOnline+2 || cfg2c.Online[baseOnline+1].ID() != "ADD2" || cfg2c.Online[baseOnline+1].Name != "源二改" {
+		t.Fatalf("更新已有源 ADD2 应原地替换保持顺序，实际: %+v", cfg2c.Online)
+	}
+
+	// 3c. 从无 online 的配置 [library podcast radio] 追加 online+radio：online 应插在 library 之后
+	dirNoOnline := t.TempDir()
+	if err := Save(dirNoOnline, []byte(`{"library":true,"podcast":[{"en":"PICK","name":"精选"}],"radio":[{"en":"PICK","name":"精选"}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	_, cfgIns, err := FetchFromInput(context.Background(), dirNoOnline, `{"online":[{"en":"NTES","name":"网易"}],"radio":[{"en":"QTFM","name":"蜻蜓"}]}`)
+	if err != nil || !slices.Equal(cfgIns.TabOrder(), []string{"library", "online", "podcast", "radio"}) {
+		t.Fatalf("增量追加 online+radio 应保持 library 在首位且 online 紧随其后，实际 %v err=%v", cfgIns.TabOrder(), err)
 	}
 
 	// 4. 贴 {} 彻底清空
@@ -849,36 +862,66 @@ func TestExportPlaylistAntiRiskAndDedup(t *testing.T) {
 
 func TestSourcesManage(t *testing.T) {
 	ctx, dir := context.Background(), t.TempDir()
-	strp := func(s string) *string { return &s }
-	_, _, rows, _, err := Manage(ctx, dir, nil, "", "zh")
-	if err != nil || len(rows) < 2 || rows[0].ID != "_builtin" || !rows[0].On {
-		t.Fatalf("默认首行应为开启的 _builtin，实际: %+v err=%v", rows, err)
+	saved0, raw0, _, rows, _, err := Manage(ctx, dir, ManageRequest{Lang: "zh"})
+	if err != nil || len(rows) < 4 || rows[0].ID != "library" || rows[0].Label != "曲库" || !rows[0].On || rows[1].ID != "online" || rows[1].Label != "发现" {
+		t.Fatalf("默认行树异常: %+v err=%v", rows, err)
 	}
-	b, resolved, _, _, err := Manage(ctx, dir, strp("radio:SOMA"), "", "zh")
-	if err != nil || Save(dir, b) != nil {
-		t.Fatalf("save off radio:SOMA failed: %v", err)
+	if !EqualsBuiltin(saved0) {
+		t.Fatalf("默认配置应与 Builtin 一致")
 	}
-	for _, r := range ApplyDisabled(resolved).Radio {
+	// 1. 节点级禁用 radio:SOMA（草稿模式）
+	_, b1, resolved1, _, _, err := Manage(ctx, dir, ManageRequest{Raw: string(raw0), Toggle: "radio:SOMA", Preview: true, Lang: "zh"})
+	if err != nil {
+		t.Fatalf("toggle radio:SOMA 失败: %v", err)
+	}
+	for _, r := range ApplyDisabled(resolved1).Radio {
 		if r.ID() == "SOMA" { t.Fatalf("禁用 radio:SOMA 后不应出现在生效电台列表中") }
 	}
-	ts := ExportTianshu(&Config{Include: []string{"builtin"}, Headers: map[string]string{"Cookie": "secret=1"}})
+	// 2. 二级音源上移 radio:LIVE
+	saved2, _, _, _, _, err := Manage(ctx, dir, ManageRequest{Raw: string(b1), Move: "radio:LIVE:up", Preview: true, Lang: "zh"})
+	if err != nil || len(saved2.Radio) < 3 || saved2.Radio[1].ID() != "LIVE" {
+		t.Fatalf("上移 radio:LIVE 失败: err=%v radio=%+v", err, saved2.Radio)
+	}
+	// 3. 删除一级页签 podcast（连带删除全部子源）
+	saved3, _, _, _, _, err := Manage(ctx, dir, ManageRequest{Raw: string(b1), Del: "podcast", Preview: true, Lang: "zh"})
+	if err != nil || len(saved3.Podcast) != 0 || slices.Contains(saved3.TabOrder(), "podcast") {
+		t.Fatalf("删除一级页签 podcast 失败: err=%v tabOrder=%v", err, saved3.TabOrder())
+	}
+	// 4. 恢复默认草稿
+	savedDef, _, _, _, _, err := Manage(ctx, dir, ManageRequest{Default: true, Preview: true, Lang: "zh"})
+	if err != nil || !EqualsBuiltin(savedDef) {
+		t.Fatalf("Default 草稿应与内置完全一致: err=%v", err)
+	}
+	// 5. 标准能力 include:["builtin"]：在 Manage 中自动展平
+	if err := Save(dir, []byte(`{"include":["builtin"],"online":[{"en":"DEMO","name":"示例"}]}`)); err != nil { t.Fatal(err) }
+	savedInc, _, _, _, _, err := Manage(ctx, dir, ManageRequest{Lang: "zh"})
+	if err != nil || slices.Contains(savedInc.Include, "builtin") || len(savedInc.Podcast) == 0 || !slices.ContainsFunc(savedInc.Online, func(s OnlineSource) bool { return s.ID() == "DEMO" }) {
+		t.Fatalf("标准能力 include:builtin 展平失败: err=%v inc=%v pod=%d on=%d", err, savedInc.Include, len(savedInc.Podcast), len(savedInc.Online))
+	}
+	// 6. 单条 item-level include
+	if err := os.WriteFile(filepath.Join(dir, "ext.json"), []byte(`{"online":[{"en":"EXT1","name":"外源"}]}`), 0o600); err != nil { t.Fatal(err) }
+	_, _, resExt, _, _, err := Manage(ctx, dir, ManageRequest{Raw: `{"library":true,"online":[{"en":"EXT1","include":"./ext.json"}]}`, Lang: "zh"})
+	if err != nil || len(resExt.Online) != 1 || resExt.Online[0].Name != "外源" {
+		t.Fatalf("单条 include 展开失败: err=%v online=%+v", err, resExt.Online)
+	}
+	// 7. 脱敏天书导出
+	ts := ExportTianshu(&Config{Library: boolPtr(true), Headers: map[string]string{"Cookie": "secret=1"}})
 	if dec, err := DecodeCompressedSources(ts); err != nil || strings.Contains(string(dec), "secret=1") {
 		t.Fatalf("导出天书应剥离 Cookie 头，实际: %s err=%v", string(dec), err)
 	}
-	// 含 {"en":"PICK"} 占位且关闭 _builtin 时，悬空 stub 应被跳过而非残余幽灵源 PICK
-	if err := Save(dir, []byte(`{"include":["builtin"],"radio":[{"en":"PICK"}]}`)); err != nil { t.Fatal(err) }
-	b2, res2, _, _, err := Manage(ctx, dir, strp("_builtin"), "", "zh")
-	if err != nil || Save(dir, b2) != nil || len(res2.Radio) != 0 || len(res2.Podcast) != 0 {
-		t.Fatalf("关闭 _builtin 后不应残留悬空 PICK，实际 radio=%+v podcast=%+v err=%v", res2.Radio, res2.Podcast, err)
-	}
-	sample := `{"include":["builtin"],"disabled":["online:DEMO.playlists.push"],"online":[{"en":"DEMO","name":"示例","ops":{"boards":{"static":[{"id":"1","name":"榜"}]},"playlists":{"list":{"url":"https://a.invalid"},"create":{"url":"https://a.invalid/c"},"add":{"url":"https://a.invalid/a"}}}}]}`
-	_, res3, r3, _, err := Manage(ctx, dir, nil, sample, "en")
-	if err != nil || len(r3) == 0 || r3[0].Label != "Built-in Sources (Podcast / Radio)" {
+	// 8. 节点级禁用 playlists.push 与三级删除
+	sample := `{"library":true,"online":[{"en":"DEMO","name":"示例","ops":{"boards":{"static":["1:榜"]},"playlists":{"list":{"url":"https://a.invalid"},"create":{"disabled":true,"url":"https://a.invalid/c"},"add":{"disabled":true,"url":"https://a.invalid/a"}}}}]}`
+	_, _, res3, r3, _, err := Manage(ctx, dir, ManageRequest{Raw: sample, Preview: true, Lang: "en"})
+	if err != nil || len(r3) < 2 || r3[0].Label != "Library" || r3[1].Label != "Discover" {
 		t.Fatalf("Manage raw 失败: %+v err=%v", r3, err)
 	}
 	eff3 := ApplyDisabled(res3)
 	if len(eff3.Online) != 1 || eff3.Online[0].Ops.Playlists == nil || eff3.Online[0].Ops.Playlists.Create != nil || eff3.Online[0].Ops.Playlists.List == nil {
 		t.Fatalf("禁用 playlists.push 应仅置空 create/add 保留 list，实际: %+v", eff3.Online[0].Ops.Playlists)
+	}
+	savedDelSub, _, _, _, _, err := Manage(ctx, dir, ManageRequest{Raw: sample, Del: "online:DEMO.boards", Preview: true, Lang: "zh"})
+	if err != nil || savedDelSub.Online[0].Ops.Boards != nil {
+		t.Fatalf("删除三级能力 boards 失败: err=%v", err)
 	}
 	lblCfg := &Config{Online: []OnlineSource{
 		{En: "WY", Name: "网易", Ops: struct {
@@ -901,9 +944,17 @@ func TestSourcesManage(t *testing.T) {
 		}{Playlists: &PlaylistSpec{Mine: "哔哩收藏", User: &OpSpec{URL: "https://b.invalid/u"}}}},
 	}}
 	byID := map[string]string{}
-	for _, r := range InspectFlat(lblCfg, lblCfg, "zh") { byID[r.ID] = r.Label }
-	if byID["online:WY.playlists"] != "  └ 网易云歌单" || byID["online:WY.playlists.user"] != "    └ 我的-网易歌单" || byID["online:BL.playlists.user"] != "    └ 我的-哔哩收藏" {
+	for _, r := range InspectFlat(lblCfg, "zh") { byID[r.ID] = r.Label }
+	if byID["online:WY.playlists"] != "    └ 网易云歌单" || byID["online:WY.playlists.user"] != "      └ 我的-网易歌单" || byID["online:BL.playlists.user"] != "      └ 我的-哔哩收藏" {
 		t.Fatalf("歌单开关标签未与 UI 对齐: %+v", byID)
+	}
+	anonCfg, err := Parse([]byte(`{"online":[{"en":"A","name":"甲"},{"include":"./ext.json"},{"en":"B","name":"乙"}]}`))
+	if err != nil {
+		t.Fatalf("解析含匿名 include 配置失败: %v", err)
+	}
+	applyMove(anonCfg, "online:B:up")
+	if anonCfg.Online[0].ID() != "B" || anonCfg.Online[2].ID() != "A" {
+		t.Fatalf("排序应跳过匿名 include 项，实际 %+v", anonCfg.Online)
 	}
 }
 
@@ -1069,19 +1120,22 @@ func TestCrossSourceUsesSelfWhenLoggedIn(t *testing.T) {
 }
 
 func TestTianshuSlimDefaultsAndCodec(t *testing.T) {
-	// 1. BoardItem 支持紧凑 "id:name" 串与传统对象双格式解析，并按边界安全导出
+	// 1. BoardItem 支持紧凑 "id:name" / "id:name:en" 串与传统对象双格式解析，并按边界安全导出
 	var items []BoardItem
-	if err := json.Unmarshal([]byte(`["3778678:热歌榜",{"id":"26","name":"热歌"},"1:A:B",{"id":"x:y","name":"含冒号ID"}]`), &items); err != nil {
+	if err := json.Unmarshal([]byte(`["3778678:热歌榜",{"id":"26","name":"热歌"},"lofi:轻音律动:Lo-Fi",{"id":"1","name":"A:B"},{"id":"x:y","name":"含冒号ID"},{"id":"2","name":"流行","en":"Pop: Hits"}]`), &items); err != nil {
 		t.Fatalf("BoardItem 双格式解析失败: %v", err)
 	}
-	if len(items) != 4 || items[0].ID != "3778678" || items[0].Name != "热歌榜" ||
-		items[1].ID != "26" || items[1].Name != "热歌" ||
-		items[2].ID != "1" || items[2].Name != "A:B" ||
-		items[3].ID != "x:y" || items[3].Name != "含冒号ID" {
+	if len(items) != 6 ||
+		items[0] != (BoardItem{ID: "3778678", Name: "热歌榜"}) ||
+		items[1] != (BoardItem{ID: "26", Name: "热歌"}) ||
+		items[2] != (BoardItem{ID: "lofi", Name: "轻音律动", En: "Lo-Fi"}) ||
+		items[3] != (BoardItem{ID: "1", Name: "A:B"}) ||
+		items[4] != (BoardItem{ID: "x:y", Name: "含冒号ID"}) ||
+		items[5] != (BoardItem{ID: "2", Name: "流行", En: "Pop: Hits"}) {
 		t.Fatalf("BoardItem 解析结果不符: %+v", items)
 	}
 	marshaled, err := json.Marshal(items)
-	if err != nil || string(marshaled) != `["3778678:热歌榜","26:热歌","1:A:B",{"id":"x:y","name":"含冒号ID"}]` {
+	if err != nil || string(marshaled) != `["3778678:热歌榜","26:热歌","lofi:轻音律动:Lo-Fi",{"id":"1","name":"A:B"},{"id":"x:y","name":"含冒号ID"},{"id":"2","name":"流行","en":"Pop: Hits"}]` {
 		t.Fatalf("BoardItem 序列化不符: got=%s err=%v", marshaled, err)
 	}
 
@@ -1334,5 +1388,227 @@ func TestMergeByIDCaseInsensitive(t *testing.T) {
 	}
 	if merged[0].Name != "酷我覆盖" || merged[1].En != "qq" {
 		t.Fatalf("unexpected merge order/result: %+v", merged)
+	}
+
+	// 占位符 {en, disabled:true} 应保留 disabled 状态并复原完整定义
+	radBase := []RadioSource{
+		{En: "PICK", Name: "精选", Base: "https://example.invalid/"},
+		{En: "SOMA", Name: "索玛"},
+	}
+	radStub := []RadioSource{{En: "PICK", Disabled: true}}
+	radMerged := mergeByID(radBase, radStub)
+	if len(radMerged) != 2 || !radMerged[0].Disabled || radMerged[0].Base != "https://example.invalid/" {
+		t.Fatalf("占位符应保留 disabled 且不丢失原配置，实际 %+v", radMerged)
+	}
+
+	// 通配符 {"en":"*","disabled":true} 应非破坏性禁用所有其余内置源，同时保留显式声明的新源
+	wildMerged := mergeByID(base, []OnlineSource{{En: "*", Disabled: true}, {En: "NTES", Name: "网易"}})
+	if len(wildMerged) != 3 || wildMerged[0].ID() != "NTES" || wildMerged[0].Disabled || !wildMerged[1].Disabled || !wildMerged[2].Disabled {
+		t.Fatalf("通配符禁用结果异常: %+v", wildMerged)
+	}
+
+	// FirstChangedSource 应返回首个新增/修改的源，未变化时回退到 focusHint
+	before := &Config{Online: base}
+	afterAdd := &Config{Online: append(append([]OnlineSource(nil), base...), OnlineSource{En: "NTES", Name: "网易"})}
+	if got := FirstChangedSource(before, afterAdd); got != "online:NTES" {
+		t.Fatalf("新增源焦点不符: got=%q", got)
+	}
+	same := &Config{Online: base, focusHint: "online:qq"}
+	if got := FirstChangedSource(before, same); got != "online:qq" {
+		t.Fatalf("重复粘贴回退焦点不符: got=%q", got)
+	}
+}
+
+func TestLibraryDefaultEnabled(t *testing.T) {
+	emptyCfg, err := Parse([]byte(`{}`))
+	if err != nil || emptyCfg.LibraryDisabled() {
+		t.Fatalf("空配置 {} 应默认启用本地曲库: err=%v disabled=%v", err, emptyCfg.LibraryDisabled())
+	}
+	rows := InspectFlat(emptyCfg, "zh")
+	if len(rows) != 1 || rows[0].ID != "library" || !rows[0].On {
+		t.Fatalf("省略 library 字段时 InspectFlat 应显示曲库为开启，实际 %+v", rows)
+	}
+
+	omitCfg, err := Parse([]byte(`{"online":[{"en":"A","name":"甲"}]}`))
+	if err != nil || omitCfg.LibraryDisabled() {
+		t.Fatalf("省略 library 字段的配置应默认启用本地曲库: err=%v disabled=%v", err, omitCfg.LibraryDisabled())
+	}
+	applyMove(omitCfg, "library:down")
+	if !slices.Equal(omitCfg.TabOrder(), []string{"online", "library"}) || omitCfg.LibraryDisabled() {
+		t.Fatalf("缺省 library 下移应生效并保持开启，实际 order=%v disabled=%v", omitCfg.TabOrder(), omitCfg.LibraryDisabled())
+	}
+	applyMove(omitCfg, "library:up")
+	if !slices.Equal(omitCfg.TabOrder(), []string{"library", "online"}) {
+		t.Fatalf("library 上移应回到首位，实际 order=%v", omitCfg.TabOrder())
+	}
+	toggleCfg, err := Parse([]byte(`{"online":[{"en":"TEST","name":"测试"}]}`))
+	if err != nil {
+		t.Fatalf("解析缺省 library 配置失败: %v", err)
+	}
+	applyToggle(toggleCfg, "library")
+	if !toggleCfg.LibraryDisabled() || !slices.Equal(toggleCfg.TabOrder(), []string{"library", "online"}) {
+		t.Fatalf("对缺省 library 执行 toggle 应原地禁用曲库而不瞬移至末尾，实际 order=%v disabled=%v", toggleCfg.TabOrder(), toggleCfg.LibraryDisabled())
+	}
+	applyToggle(toggleCfg, "library")
+	if toggleCfg.LibraryDisabled() {
+		t.Fatalf("再次执行 toggle 应重新开启曲库")
+	}
+	applyDel(omitCfg, "library")
+	if !omitCfg.LibraryDisabled() || !slices.Equal(omitCfg.TabOrder(), []string{"library", "online"}) {
+		t.Fatalf("执行 del library 应原地禁用曲库而不瞬移至末尾，实际 order=%v disabled=%v", omitCfg.TabOrder(), omitCfg.LibraryDisabled())
+	}
+
+	falseCfg, err := Parse([]byte(`{"library":false}`))
+	if err != nil || !falseCfg.LibraryDisabled() {
+		t.Fatalf("显式 library:false 应禁用本地曲库: err=%v disabled=%v", err, falseCfg.LibraryDisabled())
+	}
+}
+
+func TestMatchCDNHostsAndProbeHeaders(t *testing.T) {
+	reg := NewOnlineRegistry()
+	// 1. 单主机（仅用于 play 头匹配）不应触发 CDN 换节点探测
+	reg.Register(NewOnlineProvider(OnlineSource{
+		En:    "CCMX",
+		Name:  "混音",
+		Hosts: []string{"ccmixter.invalid"},
+		Play:  map[string]string{"Referer": "https://ccmixter.invalid/"},
+	}, nil, ""))
+	if got := reg.matchCDNHosts("https://ccmixter.invalid/content/a.mp3"); len(got) != 0 {
+		t.Fatalf("单主机 hosts 不应命中备用 CDN 切换，实际 %v", got)
+	}
+	if got := reg.matchCDNHosts("https://other.invalid/download/a.mp3"); len(got) != 0 {
+		t.Fatalf("两段域名不应误匹配同 TLD 其他站点，实际 %v", got)
+	}
+
+	// 2. 两段域名在多主机列表下仅精确匹配自身及子域，不误匹配同 TLD 其他域名
+	reg.Register(NewOnlineProvider(OnlineSource{
+		En:    "DUAL",
+		Name:  "双节点",
+		Hosts: []string{"ccmixter.invalid", "cdn.ccmixter.invalid"},
+	}, nil, ""))
+	if got := reg.matchCDNHosts("https://other.invalid/a.mp3"); len(got) != 0 {
+		t.Fatalf("两段域名多节点配置不应误匹配同 TLD 其他站点，实际 %v", got)
+	}
+	if got := reg.matchCDNHosts("https://media.ccmixter.invalid/a.mp3"); len(got) != 2 {
+		t.Fatalf("子域名应命中两段域名多节点配置，实际 %v", got)
+	}
+
+	// 3. 三段以上 CDN 主机应匹配同后缀兄弟节点
+	reg.Register(NewOnlineProvider(OnlineSource{
+		En:    "NTES",
+		Name:  "网易",
+		Hosts: []string{"m701.music.example.invalid", "m801.music.example.invalid"},
+	}, nil, ""))
+	if got := reg.matchCDNHosts("https://m901.music.example.invalid/song.mp3"); len(got) != 2 {
+		t.Fatalf("三段以上 CDN 域名应匹配兄弟节点，实际 %v", got)
+	}
+
+	// 4. probeAudioURL 应透传防盗链播放头
+	origClient := probeHTTPClient
+	var gotReferer, gotUA, gotRange string
+	probeHTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		gotReferer = req.Header.Get("Referer")
+		gotUA = req.Header.Get("User-Agent")
+		gotRange = req.Header.Get("Range")
+		return &http.Response{StatusCode: http.StatusPartialContent, Body: io.NopCloser(strings.NewReader("x")), Header: make(http.Header)}, nil
+	})}
+	defer func() { probeHTTPClient = origClient }()
+
+	ok := probeAudioURL(context.Background(), "https://m701.music.example.invalid/song.mp3", map[string]string{
+		"Referer":    "https://music.example.invalid/",
+		"User-Agent": "CustomUA/1.0",
+	})
+	if !ok || gotReferer != "https://music.example.invalid/" || gotUA != "CustomUA/1.0" || gotRange != "bytes=0-0" {
+		t.Fatalf("probeAudioURL 透传播放头异常: ok=%v referer=%q ua=%q range=%q", ok, gotReferer, gotUA, gotRange)
+	}
+}
+
+func TestExportTianshuBuiltinFoldRoundTrip(t *testing.T) {
+	if len(BuiltinSourcesJSON) == 0 {
+		t.Skip("当前使用 -tags no_sources 构建，内置音源为空")
+	}
+	ctx, dir := context.Background(), t.TempDir()
+	// 1. 默认配置折叠为极短天书并无损还原
+	defTS := ExportTianshu(defaultBuiltinConfig())
+	if len([]rune(defTS)) > 40 {
+		t.Fatalf("默认配置天书过长: %d 字", len([]rune(defTS)))
+	}
+	if _, cfg, err := FetchFromInput(ctx, dir, defTS); err != nil || !EqualsBuiltin(cfg) {
+		t.Fatalf("默认天书还原失败: err=%v equal=%v", err, EqualsBuiltin(cfg))
+	}
+	// 2. 禁用/重排/删除内置源 + 删除整类页签 + 调整顶层顺序 + 新增自定义源往返一致
+	cfg := defaultBuiltinConfig()
+	cfg.Radio[1].Disabled = true
+	cfg.Radio = []RadioSource{cfg.Radio[2], cfg.Radio[1]} // 删 PICK，换序 LIVE/SOMA
+	cfg.Podcast = nil                                     // 删除整类播客
+	cfg.Online = append(cfg.Online, OnlineSource{En: "MY1", Name: "自建"})
+	cfg.tabOrder = []string{"radio", "online", "library"}
+	ts := ExportTianshu(cfg)
+	if len([]rune(ts)) > 200 {
+		t.Fatalf("折叠后天书仍过长: %d 字", len([]rune(ts)))
+	}
+	_, got, err := FetchFromInput(ctx, dir, ts)
+	if err != nil {
+		t.Fatalf("折叠天书导入失败: %v", err)
+	}
+	wantJSON, _ := marshalConfig(cfg, false)
+	gotJSON, _ := marshalConfig(got, false)
+	if string(gotJSON) != string(wantJSON) {
+		t.Fatalf("折叠天书往返不一致:\ngot =%s\nwant=%s", gotJSON, wantJSON)
+	}
+	// 3. 全部内置子源均被修改且调换顺序（无普通 stub）仍应保持重排顺序
+	cfg3 := defaultBuiltinConfig()
+	cfg3.Podcast[0].Name += "改"
+	cfg3.Podcast[1].Name += "改"
+	cfg3.Podcast = []PodcastSource{cfg3.Podcast[1], cfg3.Podcast[0]}
+	_, got3, err := FetchFromInput(ctx, dir, ExportTianshu(cfg3))
+	if err != nil || len(got3.Podcast) != 2 || got3.Podcast[0].ID() != cfg3.Podcast[0].ID() {
+		t.Fatalf("全改重排往返顺序丢失: err=%v got=%+v", err, got3)
+	}
+}
+
+func TestOnlineSourceIsStubAndDashRoundTrip(t *testing.T) {
+	// 1. Solo / Cross / Loose / OK 覆盖项不得被误判为 stub
+	if !(OnlineSource{En: "NTES"}).isStub() || !(OnlineSource{En: "NTES", Name: "NTES", Disabled: true}).isStub() {
+		t.Fatalf("纯占位或仅禁用项应判定为 stub")
+	}
+	for _, tc := range []struct {
+		name string
+		src  OnlineSource
+	}{
+		{"solo", OnlineSource{En: "NTES", Solo: true}},
+		{"cross", OnlineSource{En: "NTES", Cross: true}},
+		{"loose", OnlineSource{En: "NTES", Loose: true}},
+		{"ok", OnlineSource{En: "NTES", OK: map[string]any{"code": float64(200)}}},
+	} {
+		if tc.src.isStub() {
+			t.Fatalf("%s 增量覆盖不应被判为 stub", tc.name)
+		}
+	}
+
+	base := []OnlineSource{{En: "NTES", Name: "网易", Hosts: []string{"a.invalid"}}}
+	merged := mergeByID(base, []OnlineSource{{En: "NTES", Solo: true, Cross: true, Loose: true, OK: map[string]any{"code": float64(0)}}})
+	if len(merged) != 1 || !merged[0].Solo || !merged[0].Cross || !merged[0].Loose || len(merged[0].OK) == 0 {
+		t.Fatalf("覆盖 Solo/Cross/Loose/OK 不应被 stub 逻辑静默丢弃: %+v", merged)
+	}
+
+	// 2. 含 {"en":"-"} 且无 import 的配置经 ExportTianshu -> FetchFromInput 二次往返不得出现重复 "-"
+	if len(BuiltinSourcesJSON) == 0 {
+		t.Skip("当前使用 -tags no_sources 构建，内置音源为空")
+	}
+	ctx, dir := context.Background(), t.TempDir()
+	raw := []byte(`{"online":[{"en":"NTES","name":"网易改"},{"en":"-"}]}`)
+	cfg, err := Parse(raw)
+	if err != nil {
+		t.Fatalf("Parse 含 - 配置失败: %v", err)
+	}
+	ts1 := ExportTianshu(cfg)
+	_, got1, err := FetchFromInput(ctx, dir, ts1)
+	if err != nil {
+		t.Fatalf("含 {\"en\":\"-\"} 无 import 首次往返失败: %v", err)
+	}
+	ts2 := ExportTianshu(got1)
+	if _, got2, err := FetchFromInput(ctx, dir, ts2); err != nil || len(got2.Online) != 1 || got2.Online[0].ID() != "NTES" {
+		t.Fatalf("含 {\"en\":\"-\"} 二次往返异常: err=%v got=%+v", err, got2)
 	}
 }

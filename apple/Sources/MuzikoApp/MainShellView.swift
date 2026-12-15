@@ -48,6 +48,8 @@ struct MainShellView: View {
     @State private var keyMonitor: Any? = nil
     @State private var mouseMonitor: Any? = nil
     @State private var macEntered: Bool = false
+    @State private var brandHovered: Bool = false
+    @State private var dropMenuHovered: String? = nil
     #endif
     @State private var searchFocusSeq: Int = 0
     #if os(iOS)
@@ -189,6 +191,12 @@ struct MainShellView: View {
             podcastPresetCat = ""
             radioCategory = ""
             localQueryInput = ""
+        }
+        .onValueChange(of: state.radios) { _ in
+            if !radioCategory.isEmpty && !state.radioCategories.contains(radioCategory) { radioCategory = "" }
+        }
+        .onValueChange(of: state.podcastFeeds) { feeds in
+            if !podcastPresetCat.isEmpty && !feeds.contains(where: { $0.category == podcastPresetCat }) { podcastPresetCat = "" }
         }
 
         .onValueChange(of: !state.hasPodcastCollections) { if $0 && mineMode == .podcast { mineMode = .history; state.setMineTab("hist") } }
@@ -381,16 +389,23 @@ struct MainShellView: View {
     private func topHeader(winW: CGFloat) -> some View {
         let showTagline = winW >= 800
         return HStack(spacing: 12) {
+            let isBrandHover: Bool = {
+                #if os(macOS)
+                return brandHovered
+                #else
+                return false
+                #endif
+            }()
             Button {
                 showAboutSheet = true
             } label: {
                 HStack(spacing: 11) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(pal.card)
+                            .fill(isBrandHover ? pal.cardHover : pal.card)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .stroke(pal.line, lineWidth: 1)
+                                    .stroke(isBrandHover ? pal.lineStrong : pal.line, lineWidth: 1)
                             )
                             .shadow(color: pal.shadowColor, radius: 6, y: 2)
                         MuzikoBrandGlyph(color: pal.accent, size: muzikoNavSide == 40 ? 26 : 24)
@@ -399,12 +414,17 @@ struct MainShellView: View {
 
                     Text(tr("众乐乐", "Muziko"))
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(pal.text)
+                        .foregroundStyle(isBrandHover ? pal.accent : pal.text)
                         .fixedSize(horizontal: true, vertical: false)
                 }
-                .contentShape(Rectangle())
+                .padding(.trailing, 6)
+                .background(isBrandHover ? pal.cardHover.opacity(0.65) : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.muzikoPlain)
+            #if os(macOS)
+            .onHover { brandHovered = $0 }
+            #endif
             .help(tr("偏好设置", "Settings"))
 
             if showTagline {
@@ -803,22 +823,41 @@ struct MainShellView: View {
     }
 
     func dropMenuButton(_ title: String, options: [DropOption]) -> some View {
-        styledDropMenu(options) {
+        let hoverKey = "drop:\(title)"
+        let isHover: Bool = {
+            #if os(macOS)
+            return dropMenuHovered == hoverKey
+            #else
+            return false
+            #endif
+        }()
+        return styledDropMenu(options) {
             HStack(spacing: 6) {
                 Text(title).font(.system(size: 14.5, weight: .medium)).foregroundStyle(pal.text).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(pal.text3)
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(isHover ? pal.text2 : pal.text3)
             }
             .padding(.horizontal, 14).frame(height: muzikoSearchH)
-            .background(pal.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
+            .background(isHover ? pal.cardHover : pal.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(isHover ? pal.lineStrong : pal.line, lineWidth: 1))
             .shadow(color: pal.shadowColor, radius: 8, y: 2)
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
+        #if os(macOS)
+        .onHover { dropMenuHovered = $0 ? hoverKey : (dropMenuHovered == hoverKey ? nil : dropMenuHovered) }
+        #endif
     }
 
     @ViewBuilder
     func regionSegMenu(_ title: String, active: Bool, multi: Bool = true, options: [DropOption], onActivate: @escaping () -> Void) -> some View {
         let lit = active && multi
+        let hoverKey = "reg:\(title)"
+        let isHover: Bool = {
+            #if os(macOS)
+            return dropMenuHovered == hoverKey
+            #else
+            return false
+            #endif
+        }()
         if active || !multi {
             styledDropMenu(options, xOffset: multi ? 0 : -4, yGap: 11) {
                 HStack(spacing: 6) {
@@ -827,10 +866,13 @@ struct MainShellView: View {
                 }
                 .padding(.leading, 12).padding(.trailing, 10).frame(height: muzikoSearchH - 10)
                 .font(.system(size: 14.5, weight: .medium))
-                .foregroundStyle(lit ? pal.chipActiveFg : pal.text2)
-                .background(lit ? pal.chipActiveBg : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .foregroundStyle(lit ? pal.chipActiveFg : (isHover ? pal.text : pal.text2))
+                .background(lit ? pal.chipActiveBg : (isHover ? pal.cardHover : Color.clear), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
+            #if os(macOS)
+            .onHover { dropMenuHovered = $0 ? hoverKey : (dropMenuHovered == hoverKey ? nil : dropMenuHovered) }
+            #endif
         } else {
             HStack(spacing: 0) {
                 Button(action: onActivate) {
@@ -843,7 +885,11 @@ struct MainShellView: View {
                 }
             }
             .font(.system(size: 14.5, weight: .medium))
-            .foregroundStyle(pal.text2)
+            .foregroundStyle(isHover ? pal.text : pal.text2)
+            .background(isHover ? pal.cardHover : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            #if os(macOS)
+            .onHover { dropMenuHovered = $0 ? hoverKey : (dropMenuHovered == hoverKey ? nil : dropMenuHovered) }
+            #endif
         }
     }
 

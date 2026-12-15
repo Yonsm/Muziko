@@ -11,12 +11,15 @@ import (
 	"muziko/source"
 )
 
-// Stations 返回精选电台列表。
-func (s *Service) Stations() []source.Station {
+// StationCount 返回当前精选电台数量。
+func (s *Service) StationCount() int { return s.Radios.Count() }
+
+// Stations 按语言返回精选电台列表。
+func (s *Service) Stations(lang string) []source.Station {
 	if s.Radios == nil {
 		return nil
 	}
-	list := s.Radios.Stations()
+	list := s.Radios.Stations(lang)
 	FillRadioMeta(list, "", "")
 	return list
 }
@@ -39,15 +42,11 @@ func (s *Service) RadioBoards(ctx context.Context, country, boardID string, limi
 		Boards    []source.FeedBoard `json:"boards"`
 		Countries []source.Country   `json:"countries"`
 	}
-	normTag := strings.ToLower(boardID)
-	if normTag == "hot" {
-		normTag = ""
-	}
 	normLim := limit
 	if normLim <= 0 || normLim > 60 {
 		normLim = 30
 	}
-	key := fmt.Sprintf("radioboard:%s:%s:%d", normFeedScope(country, ""), normTag, normLim)
+	key := fmt.Sprintf("radioboard:%s:%s:%d", normFeedScope(country, ""), strings.ToLower(boardID), normLim)
 	if cached, ok := cacheGetJSON[radioBoardCache](s.Cache, key); ok && len(cached.Stations) > 0 {
 		return cached.Stations, cached.Boards, cached.Countries, nil
 	}
@@ -66,12 +65,15 @@ func (s *Service) RadioBoards(ctx context.Context, country, boardID string, limi
 	return stations, boards, countries, nil
 }
 
-// Feeds 返回精选播客频道列表。
-func (s *Service) Feeds() []source.Feed {
+// FeedCount 返回当前精选播客频道数量。
+func (s *Service) FeedCount() int { return s.Podcasts.Count() }
+
+// Feeds 按语言返回精选播客频道列表。
+func (s *Service) Feeds(lang string) []source.Feed {
 	if s.Podcasts == nil {
 		return nil
 	}
-	list := s.Podcasts.Feeds()
+	list := s.Podcasts.Feeds(lang)
 	FillPodcastFeeds(list, "")
 	return list
 }

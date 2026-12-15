@@ -14,7 +14,7 @@ import (
 
 // resolveLibraryPath 将曲库相对路径解析为根目录内的绝对路径与规范化 POSIX 相对路径。
 func (s *Service) resolveLibraryPath(rawRel string) (absFull, relSlash string, ok bool) {
-	if s.Library == nil || s.Library.Root() == "" {
+	if s.Library == nil || s.LibraryDisabled() || s.Library.Root() == "" {
 		return "", "", false
 	}
 	relSlash = strings.TrimPrefix(path.Clean("/"+rawRel), "/")
@@ -120,7 +120,7 @@ var ErrLocalPicNotFound = errors.New("本地封面不存在")
 
 // Local 查询本地曲库分页；直调客户端可能没有在服务启动时扫描。
 func (s *Service) Local(offset, limit int, q, dirFilter string, withDirs bool) ([]library.Track, int, time.Time, bool, []string, map[string]int) {
-	if s.Library == nil {
+	if s.Library == nil || s.LibraryDisabled() {
 		return nil, 0, time.Time{}, false, nil, nil
 	}
 	if limit > 500 {
@@ -134,7 +134,7 @@ func (s *Service) Local(offset, limit int, q, dirFilter string, withDirs bool) (
 
 // LocalPage 查询当前曲库快照，不触发扫描。调用方按各自契约处理参数。
 func (s *Service) LocalPage(offset, limit int, q, dirFilter string, withDirs bool) ([]library.Track, int, time.Time, bool, []string, map[string]int) {
-	if s.Library == nil {
+	if s.Library == nil || s.LibraryDisabled() {
 		return nil, 0, time.Time{}, false, nil, nil
 	}
 	var match func(library.Track) bool
@@ -162,7 +162,7 @@ func (s *Service) LocalPage(offset, limit int, q, dirFilter string, withDirs boo
 
 // Rescan 触发曲库异步重扫。
 func (s *Service) Rescan() bool {
-	if s.Library == nil {
+	if s.Library == nil || s.LibraryDisabled() {
 		return false
 	}
 	return s.Library.ScanAsync(nil)
@@ -170,7 +170,7 @@ func (s *Service) Rescan() bool {
 
 // DeleteLocalTrack 删除本地曲库音频文件并清理空父目录。
 func (s *Service) DeleteLocalTrack(file string) error {
-	if s.Library == nil {
+	if s.Library == nil || s.LibraryDisabled() {
 		return ErrLibraryDisabled
 	}
 	return s.Library.DeleteTrack(file)

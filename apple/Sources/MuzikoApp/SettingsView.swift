@@ -30,6 +30,10 @@ public struct SettingsView: View {
     @State private var showSourcesSheet: Bool = false
     @State private var aboutRows: [[String]] = []
     @State private var aboutSeq: Int = 0
+    #if os(macOS)
+    @State private var hoveredQuality: AudioQuality? = nil
+    @State private var hoveredRemoteAddr: Bool = false
+    #endif
 
     private let onClose: (() -> Void)?
     private let onPickMusicFolder: (() -> Void)?
@@ -162,20 +166,31 @@ public struct SettingsView: View {
                     HStack(spacing: 2) {
                         ForEach(AudioQuality.allCases) { q in
                             let active = (player.audioQuality == q)
+                            #if os(macOS)
+                            let isHovered = (hoveredQuality == q && !active)
+                            let fg = active ? pal.chipActiveFg : (isHovered ? pal.text : pal.text2)
+                            let bg = active ? pal.chipActiveBg : (isHovered ? pal.cardHover : Color.clear)
+                            #else
+                            let fg = active ? pal.chipActiveFg : pal.text2
+                            let bg = active ? pal.chipActiveBg : Color.clear
+                            #endif
                             Button {
                                 player.audioQuality = q
                                 state.showToast(tr("音质已切换：\(q.label)", "Quality: \(q.label)"))
                             } label: {
                                 Text(q.label)
                                     .font(.system(size: MuzikoBtnSize.sm.fontSize, weight: .medium))
-                                    .foregroundStyle(active ? pal.chipActiveFg : pal.text2)
+                                    .foregroundStyle(fg)
                                     .lineLimit(1)
                                     .padding(.horizontal, 11)
                                     .frame(height: MuzikoBtnSize.sm.height - 6)
-                                    .background(active ? pal.chipActiveBg : Color.clear, in: Capsule())
+                                    .background(bg, in: Capsule())
                                     .contentShape(Capsule())
                             }
                             .buttonStyle(.muzikoPlain)
+                            #if os(macOS)
+                            .onHover { hoveredQuality = $0 ? q : (hoveredQuality == q ? nil : hoveredQuality) }
+                            #endif
                         }
                     }
                     .padding(3)
@@ -312,15 +327,14 @@ public struct SettingsView: View {
     private func reloadAbout() {
         aboutSeq += 1
         let seq = aboutSeq
-        let lang = MuzikoL10n.langCode
         if !state.features.isRemote {
-            aboutRows = (try? EmbeddedCoreManager.shared.invoke("about", ["lang": lang]))?["rows"] as? [[String]] ?? []
+            aboutRows = (try? EmbeddedCoreManager.shared.invoke("about"))?["rows"] as? [[String]] ?? []
             return
         }
         aboutRows = []
         guard state.features.remoteError.isEmpty else { return }
         Task.detached {
-            let rows = (try? EmbeddedCoreManager.shared.invoke("about", ["lang": lang]))?["rows"] as? [[String]] ?? []
+            let rows = (try? EmbeddedCoreManager.shared.invoke("about"))?["rows"] as? [[String]] ?? []
             await MainActor.run { if seq == aboutSeq { aboutRows = rows } }
         }
     }
@@ -372,11 +386,18 @@ public struct SettingsView: View {
                 Text(addr)
                     .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(pal.accent)
+                    #if os(macOS)
+                    .underline(hoveredRemoteAddr)
+                    #endif
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    #if os(macOS)
+                    .opacity(hoveredRemoteAddr ? 0.82 : 1.0)
+                    #endif
             }
             .buttonStyle(.plain)
             #if os(macOS)
+            .onHover { hoveredRemoteAddr = $0 }
             .help(tr("点击复制", "Click to copy"))
             #endif
         } else {
@@ -406,6 +427,9 @@ struct SwitchRemoteCoreSheet: View {
     @State private var spinnerTask: Task<Void, Never>? = nil
     @State private var errorMessage: String? = nil
     @FocusState private var isFieldFocused: Bool
+    #if os(macOS)
+    @State private var clearHovered: Bool = false
+    #endif
 
     init(
         initialURL: String,
@@ -450,13 +474,24 @@ struct SwitchRemoteCoreSheet: View {
                     urlInput = ""
                     errorMessage = nil
                 } label: {
+                    #if os(macOS)
+                    let fg = clearHovered ? pal.text : pal.text3
+                    let bg = clearHovered ? pal.line : Color.clear
+                    #else
+                    let fg = pal.text3
+                    let bg = Color.clear
+                    #endif
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 14))
-                        .foregroundStyle(pal.text3)
+                        .foregroundStyle(fg)
                         .frame(width: 24, height: 24)
+                        .background(bg, in: Circle())
                         .contentShape(Circle())
                 }
                 .buttonStyle(.muzikoPlain)
+                #if os(macOS)
+                .onHover { clearHovered = $0 }
+                #endif
                 .opacity(showClear ? 1 : 0)
                 .allowsHitTesting(showClear && !isConnecting)
                 .accessibilityHidden(!showClear)
@@ -581,49 +616,154 @@ private struct SourcesManageSheet: View {
     @State private var editMode = false
     @State private var rows: [MuzikoClient.SourceRow] = []
     @State private var jsonText = ""
+    @State private var lastSyncedJSON = ""
     @State private var tianshu = ""
     @State private var errText: String? = nil
+    @State private var isLoaded = false
+    @State private var isBusy = false
     @State private var isSaving = false
     private var pal: WebPalette { state.palette(for: colorScheme) }
+
+    private func rowGroup(_ id: String) -> String {
+        if id.contains(".") { return "" }
+        guard let idx = id.firstIndex(of: ":") else { return "_tab" }
+        return String(id[..<idx])
+    }
+
     private func load() {
+        guard !isLoaded && !isBusy else { return }
+        isBusy = true
+        errText = nil
         Task {
-            do { let r = try await state.manageSources(); rows = r.rows; jsonText = r.json; tianshu = r.tianshu }
-            catch { errText = error.localizedDescription }
+            defer { isBusy = false }
+            do {
+                let r = try await state.manageSources()
+                rows = r.rows; jsonText = r.json; lastSyncedJSON = r.json; tianshu = r.tianshu
+                isLoaded = true
+            } catch {
+                state.showToast(error.localizedDescription, isError: true)
+                onClose()
+            }
         }
     }
+
+    private func runOp(
+        raw: String? = nil,
+        toggle: String = "",
+        del: String = "",
+        move: String = "",
+        useDefault: Bool = false,
+        exitEdit: Bool = false,
+        copyAfter: Bool = false
+    ) {
+        guard isLoaded && !isSaving && !isBusy else { return }
+        isBusy = true; errText = nil
+        let payload = raw ?? (jsonText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "{}" : jsonText)
+        Task {
+            defer { isBusy = false }
+            do {
+                let r = try await state.manageSources(
+                    raw: useDefault ? "" : payload,
+                    toggle: toggle,
+                    del: del,
+                    move: move,
+                    useDefault: useDefault,
+                    preview: true
+                )
+                rows = r.rows; jsonText = r.json; lastSyncedJSON = r.json; tianshu = r.tianshu
+                if exitEdit { editMode = false }
+                if copyAfter { copyToClipboard(r.tianshu.isEmpty ? "{}" : r.tianshu); state.showToast(tr("已复制", "Copied")) }
+            } catch {
+                errText = error.localizedDescription
+            }
+        }
+    }
+
     private func save() {
-        guard !isSaving else { return }
+        guard isLoaded && !isSaving && !isBusy else { return }
         isSaving = true; errText = nil
-        let off: String? = editMode ? nil : rows.filter { !$0.on }.map(\.id).joined(separator: ",")
+        let trimmed = jsonText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = trimmed.isEmpty ? "{}" : jsonText
         Task {
             defer { isSaving = false }
-            let raw = editMode ? (jsonText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "{}" : jsonText) : ""
-            do { _ = try await state.manageSources(off: off, raw: raw); onClose() }
-            catch { errText = error.localizedDescription }
+            do {
+                _ = try await state.manageSources(raw: raw)
+                onClose()
+            } catch {
+                errText = error.localizedDescription
+            }
         }
     }
+
+    private func iconBtn(_ label: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(disabled ? pal.text3.opacity(0.45) : pal.text2)
+                .frame(width: 24, height: 24)
+                .background(pal.card, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(pal.line, lineWidth: 0.75))
+        }
+        .buttonStyle(.muzikoPlain)
+        .disabled(disabled || isSaving || isBusy)
+    }
+
     var body: some View {
-        let offs = rows.filter { !$0.on }.map { $0.id + "." }
-        let visible = rows.indices.filter { i in !offs.contains { rows[i].id.hasPrefix($0) } }
-        VStack(alignment: .leading, spacing: 12) {
-            MuzikoModalHeader(title: tr("动态音源", "Sources"), pal: pal, onClose: onClose)
+        let ready = isLoaded && !isSaving && !isBusy
+        var grpFirst: [String: Int] = [:]
+        var grpLast: [String: Int] = [:]
+        for (i, r) in rows.enumerated() {
+            let g = rowGroup(r.id)
+            if !g.isEmpty {
+                if grpFirst[g] == nil { grpFirst[g] = i }
+                grpLast[g] = i
+            }
+        }
+        return VStack(alignment: .leading, spacing: 12) {
+            MuzikoModalHeader(title: tr("动态音源", "Sources"), pal: pal, closeDisabled: isSaving, onClose: { if !isSaving { onClose() } })
             if let errText { Text(errText).font(.system(size: 12)).foregroundStyle(pal.danger) }
             Group {
                 if editMode {
                     TextEditor(text: $jsonText).font(.system(size: 12, design: .monospaced)).foregroundStyle(pal.text)
-                        .scrollContentBackground(.hidden).padding(6)
+                        .scrollContentBackground(.hidden).noWrapEditor(jsonText, size: 12).padding(6)
+                        .overlay(alignment: .topLeading) {
+                            if jsonText.isEmpty {
+                                Text(tr("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / URL"))
+                                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(pal.text3).padding(11).allowsHitTesting(false)
+                            }
+                        }
+                        .disabled(!ready)
                         .background(pal.bg, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(pal.line, lineWidth: 1))
                 } else {
                     ScrollView {
-                        if !visible.isEmpty {
+                        if !rows.isEmpty {
                             VStack(alignment: .leading, spacing: 0) {
-                                ForEach(Array(visible.enumerated()), id: \.element) { pos, idx in
+                                ForEach(Array(rows.enumerated()), id: \.element.id) { pos, r in
+                                    let g = rowGroup(r.id)
+                                    let level = r.id.contains(".") ? 2 : (r.id.contains(":") ? 1 : 0)
                                     if pos > 0 { Rectangle().fill(pal.line).frame(height: 0.75) }
-                                    HStack(spacing: 10) {
-                                        Text(rows[idx].label).font(.system(size: 13)).foregroundStyle(pal.text).lineLimit(1)
-                                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture { rows[idx].on.toggle() }
-                                        Toggle("", isOn: $rows[idx].on).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                                    }.padding(.vertical, 7)
+                                    HStack(spacing: 6) {
+                                        Button { runOp(toggle: r.id) } label: {
+                                            HStack(spacing: 6) {
+                                                Image(systemName: r.on ? "checkmark.square.fill" : "square")
+                                                    .font(.system(size: 16))
+                                                    .foregroundStyle(r.on ? pal.accent : pal.text3)
+                                                Text(r.label)
+                                                    .font(.system(size: 13, weight: level == 0 ? .semibold : .regular))
+                                                    .foregroundStyle(level == 2 ? pal.text2 : pal.text)
+                                                    .lineLimit(1)
+                                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                            }
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.muzikoPlain)
+                                        .disabled(!ready)
+                                        if !g.isEmpty {
+                                            iconBtn("↑", disabled: pos <= (grpFirst[g] ?? pos)) { runOp(move: r.id + ":up") }
+                                            iconBtn("↓", disabled: pos >= (grpLast[g] ?? pos)) { runOp(move: r.id + ":down") }
+                                        }
+                                        iconBtn("✕", disabled: r.id == "library") { runOp(del: r.id) }
+                                    }.padding(.vertical, 6)
                                 }
                             }
                             .padding(.horizontal, 14).padding(.vertical, 6)
@@ -634,12 +774,31 @@ private struct SourcesManageSheet: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             HStack(spacing: 8) {
-                MuzikoBtn(tr("复制天书", "Copy Tianshu"), pal: pal, variant: .secondary, size: .sm) {
-                    copyToClipboard(tianshu.isEmpty ? "{}" : tianshu); state.showToast(tr("已复制", "Copied"))
+                MuzikoBtn(tr("天书", "Tianshu"), pal: pal, variant: .secondary, size: .sm) {
+                    if editMode && jsonText != lastSyncedJSON { runOp(copyAfter: true) }
+                    else { copyToClipboard(tianshu.isEmpty ? "{}" : tianshu); state.showToast(tr("已复制", "Copied")) }
                 }
+                .disabled(!ready)
+                MuzikoBtn(tr("默认", "Default"), pal: pal, variant: .secondary, size: .sm) {
+                    runOp(raw: "", useDefault: true)
+                }
+                .disabled(!ready)
                 Spacer()
-                MuzikoBtn(editMode ? tr("开关", "Switches") : tr("编辑", "Edit"), pal: pal, variant: .secondary, size: .sm) { editMode.toggle() }
+                MuzikoBtn(editMode ? tr("开关", "Switches") : tr("编辑", "Edit"), pal: pal, variant: .secondary, size: .sm) {
+                    if editMode {
+                        if jsonText == lastSyncedJSON {
+                            errText = nil
+                            editMode = false
+                        } else {
+                            runOp(exitEdit: true)
+                        }
+                    } else {
+                        editMode = true
+                    }
+                }
+                .disabled(!ready)
                 MuzikoBtn(tr("保存", "Save"), pal: pal, variant: .primary, size: .sm, loading: isSaving, action: save)
+                    .disabled(!ready)
             }
         }
         .padding(18)
@@ -649,6 +808,7 @@ private struct SourcesManageSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(pal.card.ignoresSafeArea())
         #endif
+        .interactiveDismissDisabled(isSaving)
         .preferredColorScheme(state.resolvedPreferredColorScheme).tint(pal.accent)
         .onAppear(perform: load)
     }
@@ -826,12 +986,6 @@ struct DataTransferSheet: View {
                 .foregroundStyle(pal.text2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if let textError, !textError.isEmpty {
-                Text(textError)
-                    .font(.system(size: 12))
-                    .foregroundStyle(pal.danger)
-            }
-
             ZStack(alignment: .topLeading) {
                 if inputText.isEmpty {
                     Text(tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import"))
@@ -845,12 +999,20 @@ struct DataTransferSheet: View {
                     .font(.system(size: 13, design: .monospaced))
                     .foregroundStyle(pal.text)
                     .scrollContentBackground(.hidden)
+                    .noWrapEditor(inputText, size: 13)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 6)
+                    .onValueChange(of: inputText) { _ in textError = nil }
             }
             .frame(minHeight: 120, maxHeight: .infinity)
             .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+
+            if let textError, !textError.isEmpty {
+                Text(textError)
+                    .font(.system(size: 12))
+                    .foregroundStyle(pal.danger)
+            }
 
             HStack(spacing: 8) {
                 MuzikoBtn(tr("复制天书", "Copy Tianshu"), pal: pal, variant: .secondary, size: .md, loading: isCopying) {

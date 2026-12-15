@@ -10,7 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -65,9 +64,10 @@ type serviceHandle struct {
 	closeCtx    context.Context
 	closeCancel context.CancelFunc
 	wg          sync.WaitGroup
-	closed    bool
-	proxyMu   sync.Mutex
-	proxySrv  *http.Server
+	closed      bool
+	proxyMu     sync.Mutex
+	proxyClosed bool
+	proxySrv    *http.Server
 	proxyCli  *http.Client
 	proxyBase string
 	proxySeq  int
@@ -130,6 +130,9 @@ func (h *serviceHandle) setRemote(cfg service.RemoteConfig) {
 func (h *serviceHandle) wrapProxyURL(res service.PlayResult) string {
 	h.proxyMu.Lock()
 	defer h.proxyMu.Unlock()
+	if h.proxyClosed {
+		return res.URL
+	}
 	if h.proxySrv == nil {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -167,6 +170,9 @@ func (h *serviceHandle) wrapProxyURL(res service.PlayResult) string {
 				if rng := r.Header.Get("Range"); rng != "" {
 					req.Header.Set("Range", rng)
 				}
+				if icy := r.Header.Get("Icy-MetaData"); icy != "" {
+					req.Header.Set("Icy-MetaData", icy)
+				}
 				resp, err := client.Do(req)
 				if err != nil {
 					if errors.Is(err, netx.ErrRestrictedURL) {
@@ -181,19 +187,7 @@ func (h *serviceHandle) wrapProxyURL(res service.PlayResult) string {
 					http.Error(w, "upstream media unavailable", http.StatusBadGateway)
 					return
 				}
-				for _, k := range []string{"Content-Length", "Content-Range", "Accept-Ranges"} {
-					if v := resp.Header.Get(k); v != "" {
-						w.Header().Set(k, v)
-					}
-				}
-				if w.Header().Get("Accept-Ranges") == "" {
-					w.Header().Set("Accept-Ranges", "bytes")
-				}
-				w.Header().Set("Content-Type", netx.NormalizeMediaContentType(resp.Header.Get("Content-Type"), target.URL))
-				w.WriteHeader(resp.StatusCode)
-				if r.Method != http.MethodHead {
-					_, _ = io.Copy(w, resp.Body)
-				}
+				netx.CopyMediaResponse(w, resp, target.URL, r.Method == http.MethodHead)
 			})}
 		srv := h.proxySrv
 		go func() {
@@ -307,7 +301,9 @@ func MuzikoCloseService(idC *C.char) {
 		h.svc.CloseTransfers()
 		h.svc.StopPrefetch()
 		h.proxyMu.Lock()
+		h.proxyClosed = true
 		srv, pcli := h.proxySrv, h.proxyCli
+		h.proxySrv = nil
 		h.proxyMu.Unlock()
 		if srv != nil {
 			_ = srv.Close()
@@ -405,6 +401,57 @@ func MuzikoReadLibraryPic(idC, fileC *C.char, outLen *C.int) (res *C.char) {
 	return (*C.char)(p)
 }
 
+func patchJSONObject(raw []byte, fn func(map[string]any)) []byte {
+	var m map[string]any
+	if len(bytes.TrimSpace(raw)) > 0 {
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return raw
+		}
+	}
+	if m == nil {
+		m = map[string]any{}
+	}
+	fn(m)
+	if b, err := json.Marshal(m); err == nil {
+		return b
+	}
+	return raw
+}
+
+func (h *serviceHandle) syncRemoteUserStore(op string, out []byte, cfg service.RemoteConfig, callerParseOnly bool) ([]byte, error) {
+	isTransferHit := op == "transfer_import" ||
+		(op == "library" && bytes.HasPrefix(out, []byte(`{"transfer":`))) ||
+		(op == "transfer_poll" && bytes.Contains(out, []byte(`"received":true`)))
+	if !isTransferHit {
+		return out, nil
+	}
+	if h.svc.UserStore != nil && !(op == "transfer_import" && callerParseOnly) {
+		var resp struct {
+			Kind     string `json:"kind"`
+			JSON     string `json:"json"`
+			Received bool   `json:"received"`
+			Transfer *struct {
+				Kind string `json:"kind"`
+				JSON string `json:"json"`
+			} `json:"transfer"`
+		}
+		if json.Unmarshal(out, &resp) == nil {
+			var kind, rawJSON string
+			if op == "library" && resp.Transfer != nil {
+				kind, rawJSON = resp.Transfer.Kind, resp.Transfer.JSON
+			} else if op == "transfer_import" || resp.Received {
+				kind, rawJSON = resp.Kind, resp.JSON
+			}
+			if kind == "user" && rawJSON != "" {
+				if _, err := h.svc.UserStore.Import(rawJSON); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	return service.InjectRemoteHealth(out, cfg), nil
+}
+
 func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 	if op == "set_remote" {
 		var a struct {
@@ -497,11 +544,24 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 	cfg, cli := h.getRemote()
 	if !localOnly && cfg.BaseURL != "" {
 		if op == "about" && h.svc.UserStore != nil {
-			m := map[string]any{}
-			if len(raw) > 0 { _ = json.Unmarshal(raw, &m) }
 			fav, pl, hist := h.svc.UserStore.Counts()
-			m["fav"], m["pl"], m["hist"] = fav, pl, hist
-			if b, e := json.Marshal(m); e == nil { raw = b }
+			raw = patchJSONObject(raw, func(m map[string]any) {
+				m["fav"], m["pl"], m["hist"] = fav, pl, hist
+			})
+		}
+		callerParseOnly := false
+		if op == "transfer_import" && len(raw) > 0 {
+			var a struct {
+				ParseOnly bool `json:"parseOnly"`
+			}
+			if json.Unmarshal(raw, &a) == nil {
+				callerParseOnly = a.ParseOnly
+			}
+			if !callerParseOnly {
+				raw = patchJSONObject(raw, func(m map[string]any) {
+					m["parseOnly"] = true
+				})
+			}
 		}
 		out, err := service.InvokeRemote(ctx, cfg, cli, op, raw, h.wrapProxyURL)
 		if op == "health" && err != nil {
@@ -509,35 +569,10 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 		}
 		if err == nil {
 			switch op {
-			case "health", "sources", "transfer_import":
+			case "health", "sources":
 				out = service.InjectRemoteHealth(out, cfg)
-			case "library", "transfer_poll":
-				if (op == "library" && bytes.HasPrefix(out, []byte(`{"transfer":`))) ||
-					(op == "transfer_poll" && bytes.Contains(out, []byte(`"received":true`))) {
-					if h.svc.UserStore != nil {
-						var resp struct {
-							Kind     string `json:"kind"`
-							JSON     string `json:"json"`
-							Received bool   `json:"received"`
-							Transfer *struct {
-								Kind string `json:"kind"`
-								JSON string `json:"json"`
-							} `json:"transfer"`
-						}
-						if json.Unmarshal(out, &resp) == nil {
-							var kind, rawJSON string
-							if op == "library" && resp.Transfer != nil {
-								kind, rawJSON = resp.Transfer.Kind, resp.Transfer.JSON
-							} else if op == "transfer_poll" && resp.Received {
-								kind, rawJSON = resp.Kind, resp.JSON
-							}
-							if kind == "user" && rawJSON != "" {
-								_, _ = h.svc.UserStore.Import(rawJSON)
-							}
-						}
-					}
-					out = service.InjectRemoteHealth(out, cfg)
-				}
+			case "library", "transfer_poll", "transfer_import":
+				out, err = h.syncRemoteUserStore(op, out, cfg, callerParseOnly)
 			}
 		}
 		return out, err

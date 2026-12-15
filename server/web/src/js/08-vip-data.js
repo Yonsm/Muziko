@@ -460,9 +460,17 @@
     return root;
   }
 
-  let tfKind = 'user', tfTab = 'text', tfSessionId = '', tfPollTimer = null, tfPolling = false, tfGen = 0, tfNeedReload = false;
+  let tfKind = 'user', tfTab = 'text', tfSessionId = '', tfPollTimer = null, tfPolling = false, tfGen = 0, tfSeq = 0, tfNeedReload = false, tfImporting = false, tfCopying = false;
+  const setTfTextErr = (msg) => { const e = $('tfTextErr'); if (e) { e.textContent = msg || ''; e.style.display = msg ? '' : 'none'; } };
+  const syncTfCopyBtn = () => { if ($('btnTfCopy')) $('btnTfCopy').disabled = tfCopying; };
+  const syncTfImportBtn = () => { if ($('btnTfImport')) $('btnTfImport').disabled = tfImporting || !($('tfTextInput')?.value || '').trim(); };
   function stopTransferSession() {
     tfGen++;
+    tfSeq++;
+    tfImporting = false;
+    tfCopying = false;
+    syncTfCopyBtn();
+    syncTfImportBtn();
     if (tfPollTimer) { clearInterval(tfPollTimer); tfPollTimer = null; }
     tfPolling = false;
     tfSessionId = '';
@@ -497,7 +505,7 @@
       if (st) st.textContent = tr('正在准备迁移链接…', 'Preparing transfer link…');
     }
     try {
-      const d = await rpc('transfer_start', { kind: tfKind, lang: IS_ZH ? 'zh' : 'en' });
+      const d = await rpc('transfer_start', { kind: tfKind });
       if (myGen !== tfGen || !$('transferModal')?.classList.contains('open')) return;
       tfSessionId = d.id || '';
       if (openBtn && d.localUrl) { openBtn.href = d.localUrl; openBtn.style.display = ''; }
@@ -564,7 +572,9 @@
   }
   function openTransferModal(kind, defaultTab = 'qr') {
     tfKind = kind;
+    tfSeq++; tfImporting = false; tfCopying = false;
     $('tfTextInput').value = '';
+    setTfTextErr(''); syncTfCopyBtn(); syncTfImportBtn();
     if ($('tfQrImg')) { $('tfQrImg').style.opacity = '0'; $('tfQrImg').removeAttribute('src'); }
     $('tfModalTitle').textContent = tfKindLabel(kind);
     const isUser = kind === 'user';
@@ -575,27 +585,38 @@
     openOverlay($('transferModal'));
     setTransferTab(defaultTab);
   }
+  $('tfTextInput').oninput = () => { setTfTextErr(''); syncTfImportBtn(); };
   $('btnTfTabText').onclick = () => { if (tfTab !== 'text') setTransferTab('text'); };
   $('btnTfTabQr').onclick = () => { if (tfTab !== 'qr') setTransferTab('qr'); };
   if ($('tfQrBox')) $('tfQrBox').onclick = () => { if (tfTab === 'qr') void startTransferQR(true); };
   $('btnTfCopy').onclick = async () => {
+    if (tfCopying) return;
+    const seq = tfSeq;
+    tfCopying = true; syncTfCopyBtn();
     try {
-      const args = { kind: tfKind, lang: IS_ZH ? 'zh' : 'en' };
+      const args = { kind: tfKind };
       if (tfKind === 'user') args.raw = JSON.stringify(buildUserFile());
       const d = await rpc('transfer_export', args);
+      if (seq !== tfSeq || !$('transferModal')?.classList.contains('open')) return;
       if (d.empty || !d.tianshu) { showToast(tr('当前暂无可导出内容', 'Nothing to export'), true); return; }
       copyText(d.tianshu);
-    } catch (err) { showToast(formatApiError(err, tr('导出', 'Export')), true); }
+    } catch (err) { if (seq === tfSeq) showToast(formatApiError(err, tr('导出', 'Export')), true); }
+    finally { if (seq === tfSeq) { tfCopying = false; syncTfCopyBtn(); } }
   };
   $('btnTfImport').onclick = async () => {
     const text = ($('tfTextInput').value || '').trim();
-    if (!text) { showToast(tr('请先粘贴天书或 JSON', 'Please paste Tianshu or JSON first'), true); return; }
+    if (!text || tfImporting) return;
+    const seq = tfSeq;
+    tfImporting = true; setTfTextErr(''); syncTfImportBtn();
     try {
-      const d = await rpc('transfer_import', { kind: tfKind, text, parseOnly: true, lang: IS_ZH ? 'zh' : 'en' });
+      const d = await rpc('transfer_import', { kind: tfKind, text, parseOnly: true });
+      if (seq !== tfSeq || !$('transferModal')?.classList.contains('open')) return;
       const rk = d.kind || tfKind;
-      if (rk !== 'user') closeOverlay($('transferModal'));
       await finishTransferImport(rk, d);
-    } catch (err) { showToast(formatApiError(err, tr('导入', 'Import')), true); }
+      if (seq !== tfSeq) return;
+      if (rk !== 'user') closeOverlay($('transferModal'));
+    } catch (err) { if (seq === tfSeq) setTfTextErr(formatApiError(err, tr('导入', 'Import'))); }
+    finally { if (seq === tfSeq) { tfImporting = false; syncTfImportBtn(); } }
   };
 
   async function uploadUserDataToServer() {
@@ -667,7 +688,7 @@
     if (canDownloadTracks() && downloadableTracks(dlSrc).length) items.push(['dl', tr('下载全部', 'Download'), false, 'download']);
     if (tab !== 'mine' || isCloud) items.push(['refresh', tr('刷新列表', 'Refresh'), false, 'repeat']);
     if (tab === 'mine' && state.mineId === 'localpls') items.push(['newpl', tr('新建歌单', 'Create'), false, 'playlist-add']);
-    if (tab === 'library' || tab === 'mine') items.push(['sort', sortLabel(state.sort), false, 'order']);
+    if (tab === 'library' || tab === 'mine') items.push(['sort', sortLabel(state.sort), false, 'sort']);
     if (tab === 'mine' && state.mineId === 'hist' && state.history.length) items.push(null, ['clrhist', tr('清空历史', 'Clear'), true, 'trash']);
     const expSrcs = !pushingPlatform && (canPushLib || canPushFav) ? exportablePlaylistSources() : [];
     if (expSrcs.length) { if (items.length) items.push(null); expSrcs.forEach((s) => items.push(['push:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
@@ -842,14 +863,14 @@
       dlState.ctrl = ctrl;
       try {
         const res = await rpc('download', {
-          kind: item.kind || 'online', source: item.source || '', rid: item.rid || '', url: item.directUrl || item.url || '', dir: item._dlDir || '', lang: IS_ZH ? 'zh' : 'en', quality: state.quality,
+          kind: item.kind || 'online', source: item.source || '', rid: item.rid || '', url: item.directUrl || item.url || '', dir: item._dlDir || '', quality: state.quality,
           title: item.title || '', artist: item.artist || item.feedName || '',
         }, ctrl.signal, 0);
         if (res && res.skipped) skipped++; else ok++;
       } catch (err) {
         if (dlState.seq === seq && !(err && err.name === 'AbortError')) {
           fail++;
-          if (errors.length < 20) errors.push((item.title || '') + '：' + err.message);
+          if (errors.length < 20) errors.push((item.title || '') + tr('：', ': ') + err.message);
         }
       } finally {
         if (dlState.ctrl === ctrl) dlState.ctrl = null;

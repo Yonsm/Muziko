@@ -636,13 +636,15 @@ public final class PlaybackManager: ObservableObject {
         return end.isFinite ? end : 0
     }
 
-    private func scheduleStallRecovery(timeoutSeconds: UInt64 = 9, message: String? = nil, extended: Bool = false) {
+    private func scheduleStallRecovery(timeoutSeconds: UInt64? = nil, message: String? = nil, extended: Bool = false) {
         guard stallTask == nil, canStartPlaybackNow, player.timeControlStatus != .playing else { return }
         let seq = playSessionID
         let startBuffered = loadedBufferEnd()
+        let isSlowStream = currentTrack?.kind == "podcast" || currentTrack?.kind == "radio"
+        let waitSecs = timeoutSeconds ?? (isSlowStream ? 30 : 9)
         let timeoutMsg = message ?? tr("缓冲超时", "Buffering timed out")
         stallTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: timeoutSeconds * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: waitSecs * 1_000_000_000)
             guard !Task.isCancelled else { return }
             await MainActor.run { [weak self] in
                 guard let self, self.playSessionID == seq, self.canStartPlaybackNow, self.player.timeControlStatus != .playing else { return }
@@ -957,7 +959,7 @@ public final class PlaybackManager: ObservableObject {
         if waitingForNetworkRecovery {
             waitingForNetworkRecovery = false
             consecutiveFailures = 0
-            emitToast(tr("网络已恢复，正在续播...", "Network restored, resuming playback..."))
+            emitToast(tr("网络已恢复，正在续播…", "Network restored, resuming playback…"))
             playCurrent(retryStage: 1, resumeAt: resumePos)
         } else if wasSatisfied && prevSig != 0 && prevSig != sig && resolveTask == nil {
             let now = CFAbsoluteTimeGetCurrent()
@@ -977,12 +979,12 @@ public final class PlaybackManager: ObservableObject {
         if canStartPlaybackNow && track.kind != "library" {
             let resume = track.isLive ? 0 : max(currentTime, pendingResumeTime)
             if retryStage == 0 && track.kind == "online" {
-                emitToast(tr("直连失败，正在刷新播放地址...", "Direct stream failed, refreshing URL..."))
+                emitToast(tr("直连失败，正在刷新播放地址…", "Direct stream failed, refreshing URL…"))
                 playCurrent(retryStage: 1, resumeAt: resume)
                 return
             }
             if retryStage < 2 && !forceProxy && !store.forceProxy {
-                emitToast(audioQuality == .lossless ? tr("直连失败，正在切换代理并临时降为高品...", "Direct failed, falling back to proxy (High)...") : tr("直连失败，正在切换代理回退...", "Direct stream failed, falling back to proxy..."))
+                emitToast(audioQuality == .lossless ? tr("直连失败，正在切换代理并临时降为高品…", "Direct failed, falling back to proxy (High)…") : tr("直连失败，正在切换代理回退…", "Direct stream failed, falling back to proxy…"))
                 playCurrent(retryStage: 2, resumeAt: resume)
                 return
             }

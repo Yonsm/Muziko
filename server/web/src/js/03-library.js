@@ -156,7 +156,7 @@
     const all = !view.q && !view.dir;
     if (!view.ready && !quiet) setListLoading($('localList'));
     try {
-      const data = await rpc('library', { q: view.q, dir: view.dir, limit: LOCAL_PAGE_SIZE, dirs: all, lang: IS_ZH ? 'zh' : 'en' });
+      const data = await rpc('library', { q: view.q, dir: view.dir, limit: LOCAL_PAGE_SIZE, dirs: all });
       if (view !== localView) return;
       if (data && data.transfer) {
         if ($('localFilter')) $('localFilter').value = '';
@@ -171,7 +171,6 @@
       if (all) libraryCount = view.total;
       libraryScanning = !!data.scanning;
       syncLocalScanBar(libraryScanning);
-      if (all && !libraryCount && !libraryScanning && state.activeTab === 'library') applyTabVisibility();
       renderLocalDirBtn();
       // 目录清单随首屏一起返回，省掉一次额外往返。
       if (all && Array.isArray(data.dirs)) {

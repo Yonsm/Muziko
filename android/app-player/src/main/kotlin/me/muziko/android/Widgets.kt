@@ -78,17 +78,29 @@ internal fun Context.cardBorderBg(fillColor: Int, strokeColor: Int, radius: Int)
     setStroke(dp(1), strokeColor)
 }
 
-internal fun Context.focusableBg(color: Int, radius: Int, strokeColor: Int): Drawable {
+private fun hoverTintColor(baseColor: Int, light: Boolean): Int {
+    if (baseColor == Color.TRANSPARENT) return Color.argb(24, 128, 128, 128)
+    val mix = if (light) 255 else if (0.299 * Color.red(baseColor) + 0.587 * Color.green(baseColor) + 0.114 * Color.blue(baseColor) < 128.0) 255 else 0
+    val f = if (light) 0.14f else 0.08f
+    val r = (Color.red(baseColor) + (mix - Color.red(baseColor)) * f).toInt().coerceIn(0, 255)
+    val g = (Color.green(baseColor) + (mix - Color.green(baseColor)) * f).toInt().coerceIn(0, 255)
+    val b = (Color.blue(baseColor) + (mix - Color.blue(baseColor)) * f).toInt().coerceIn(0, 255)
+    return Color.argb(Color.alpha(baseColor), r, g, b)
+}
+
+internal fun Context.focusableBg(color: Int, radius: Int, strokeColor: Int, lightRipple: Boolean = false): Drawable {
     val focused = GradientDrawable().apply {
         setColor(focusFillColor(color, strokeColor))
         cornerRadius = radius.toFloat()
         setStroke(dp(if (isTelevision()) 3 else 2), strokeColor)
     }
+    val hovered = roundRect(hoverTintColor(color, lightRipple), radius)
     val base = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), focused)
+        addState(intArrayOf(android.R.attr.state_hovered), hovered)
         addState(intArrayOf(), roundRect(color, radius))
     }
-    return wrapRipple(base, radius)
+    return wrapRipple(base, radius, lightRipple)
 }
 
 internal fun Context.focusableBorderBg(fillColor: Int, borderColor: Int, radius: Int, focusStroke: Int): Drawable {
@@ -97,16 +109,18 @@ internal fun Context.focusableBorderBg(fillColor: Int, borderColor: Int, radius:
         cornerRadius = radius.toFloat()
         setStroke(dp(if (isTelevision()) 3 else 2), focusStroke)
     }
+    val hovered = cardBorderBg(hoverTintColor(fillColor, false), borderColor, radius)
     val base = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), focused)
+        addState(intArrayOf(android.R.attr.state_hovered), hovered)
         addState(intArrayOf(), cardBorderBg(fillColor, borderColor, radius))
     }
     return wrapRipple(base, radius)
 }
 
-private fun wrapRipple(content: Drawable, radius: Int): Drawable {
+private fun wrapRipple(content: Drawable, radius: Int, lightRipple: Boolean = false): Drawable {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return content
-    val rippleColor = ColorStateList.valueOf(Color.argb(38, 128, 128, 128))
+    val rippleColor = ColorStateList.valueOf(if (lightRipple) Color.argb(64, 255, 255, 255) else Color.argb(46, 128, 128, 128))
     val mask = roundRect(Color.WHITE, radius)
     return RippleDrawable(rippleColor, content, mask)
 }
@@ -516,19 +530,40 @@ internal class MuzikoCardDialog(
             if (!box.isInTouchMode || host.isTelevision()) {
                 val preferred = initialFocus?.takeIf { it.isShown && it.isFocusable && it.isEnabled }
                 if (preferred != null) preferred.requestFocus()
-                else if (box.findFocus() == null) {
-                    val items = content.collectFocusables()
+                else {
+                    val cur = box.findFocus()
                     val closeLabel = tr("关闭", "Close")
-                    (items.firstOrNull { it.contentDescription != closeLabel } ?: items.firstOrNull())?.requestFocus()
+                    val backLabel = tr("返回", "Back")
+                    if (cur == null || cur.contentDescription == closeLabel || cur.contentDescription == backLabel) {
+                        val items = content.collectFocusables()
+                        (items.firstOrNull { it.contentDescription != closeLabel && it.contentDescription != backLabel } ?: items.firstOrNull())?.requestFocus()
+                    }
                 }
             }
         }
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
-            onBackPressed()
-            return true
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            if (event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
+                onBackPressed()
+                return true
+            }
+            val edit = currentFocus as? EditText
+            if (edit != null && (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP || event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN)) {
+                val up = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP
+                val len = edit.length()
+                val layout = edit.layout
+                val atEdge = len == 0 || layout == null || if (up) {
+                    layout.getLineForOffset(edit.selectionStart.coerceIn(0, len)) == 0
+                } else {
+                    layout.getLineForOffset(edit.selectionEnd.coerceIn(0, len)) >= (layout.lineCount - 1).coerceAtLeast(0)
+                }
+                if (atEdge) {
+                    val next = android.view.FocusFinder.getInstance().findNextFocus(box, edit, if (up) View.FOCUS_UP else View.FOCUS_DOWN)
+                    if (next != null && next !== edit && next.requestFocus()) return true
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
     }
@@ -576,7 +611,7 @@ internal fun Activity.showCardDialog(
 internal fun Context.dialogPill(label: String, th: MuzikoTheme, primary: Boolean = false, onClick: () -> Unit): TextView = TextView(this).apply {
     text = label; textSize = 13.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; isFocusable = true
     setTextColor(if (primary) th.accentFg else th.text)
-    background = if (primary) focusableBg(th.accent, dp(18), th.text) else focusableBorderBg(th.card, th.line, dp(18), th.accent)
+    background = if (primary) focusableBg(th.accent, dp(18), th.text, lightRipple = true) else focusableBorderBg(th.card, th.line, dp(18), th.accent)
     setPadding(dp(if (primary) 16 else 15), 0, dp(if (primary) 16 else 15), 0)
     setOnClickListener { onClick() }
 }
@@ -713,7 +748,7 @@ internal fun Activity.showInputDialog(
             }
         })
     }
-    if (initial.isEmpty()) input.requestFocus() else box.requestFocus()
+    if (initial.isEmpty() || isTelevision()) input.requestFocus() else box.requestFocus()
 }
 
 internal data class DropEntry(
@@ -760,6 +795,7 @@ internal object DropdownPopup {
             }
         }.apply {
             isVerticalScrollBarEnabled = false
+            isFocusable = false
             background = context.cardBorderBg(theme.card, theme.lineStrong, context.dp(14))
             clipToOutline = true
             addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -785,26 +821,26 @@ internal object DropdownPopup {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = context.dp(36)
+                minimumHeight = context.dp(40)
                 isFocusable = focusable
-                setPadding(context.dp(10), context.dp(6), context.dp(10), context.dp(6))
+                setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(8))
                 background = context.focusableBg(if (e.selected) theme.accentSoft else Color.TRANSPARENT, context.dp(10), theme.accent)
                 e.leadingText?.let { txt ->
                     addView(TextView(context).apply {
                         text = txt
-                        textSize = 13f
+                        textSize = 14f
                         gravity = Gravity.CENTER
                         includeFontPadding = false
-                    }, LinearLayout.LayoutParams(context.dp(18), context.dp(16)).apply { rightMargin = context.dp(6) })
+                    }, LinearLayout.LayoutParams(context.dp(18), context.dp(18)).apply { rightMargin = context.dp(8) })
                 } ?: e.icon?.let { kind ->
                     addView(ImageView(context).apply {
                         scaleType = ImageView.ScaleType.CENTER
-                        setImageDrawable(MuzikoIcons.drawable(kind, iconTint, context.dp(14)))
-                    }, LinearLayout.LayoutParams(context.dp(18), context.dp(16)).apply { rightMargin = context.dp(6) })
+                        setImageDrawable(MuzikoIcons.drawable(kind, iconTint, context.dp(15)))
+                    }, LinearLayout.LayoutParams(context.dp(18), context.dp(18)).apply { rightMargin = context.dp(8) })
                 }
                 addView(TextView(context).apply {
                     text = e.label
-                    textSize = 13f
+                    textSize = 14f
                     setTextColor(fg)
                     typeface = MUZIKO_MEDIUM_TYPEFACE
                     maxLines = 1
@@ -826,7 +862,7 @@ internal object DropdownPopup {
         val screenH = dm.heightPixels
         val margin = context.dp(10)
         list.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-        val minW = if (matchAnchorWidth) maxOf(anchor.width, context.dp(180)) else context.dp(132)
+        val minW = if (matchAnchorWidth) maxOf(anchor.width, context.dp(180)) else context.dp(152)
         val maxW = minOf(context.dp(if (matchAnchorWidth) 340 else 248), screenW - margin * 2)
         val popW = list.measuredWidth.coerceIn(minOf(minW, maxW), maxW)
         list.measure(View.MeasureSpec.makeMeasureSpec(popW, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)

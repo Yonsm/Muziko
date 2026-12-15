@@ -5,6 +5,7 @@ package web
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -163,5 +164,121 @@ func TestHandlerGzipPlainHeadAnd304(t *testing.T) {
 	}
 	if recHead.Header().Get("Content-Length") != strconv.Itoa(indexRawLen) {
 		t.Fatalf("HEAD Content-Length = %q, want %d", recHead.Header().Get("Content-Length"), indexRawLen)
+	}
+}
+
+func TestServeManifestLocalization(t *testing.T) {
+	type shortcut struct {
+		Name      string `json:"name"`
+		ShortName string `json:"short_name"`
+		URL       string `json:"url"`
+	}
+	type manifestDoc struct {
+		ID          string     `json:"id"`
+		Name        string     `json:"name"`
+		ShortName   string     `json:"short_name"`
+		Description string     `json:"description"`
+		Lang        string     `json:"lang"`
+		StartURL    string     `json:"start_url"`
+		Shortcuts   []shortcut `json:"shortcuts"`
+	}
+
+	parse := func(rec *httptest.ResponseRecorder) manifestDoc {
+		t.Helper()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+		if vary := rec.Header().Get("Vary"); !strings.Contains(vary, "Accept-Language") {
+			t.Fatalf("Vary = %q, want Accept-Language", vary)
+		}
+		var doc manifestDoc
+		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+			t.Fatalf("invalid manifest JSON: %v\n%s", err, rec.Body.String())
+		}
+		return doc
+	}
+
+	// 1. 默认中文
+	rec := httptest.NewRecorder()
+	ServeManifest(rec, httptest.NewRequest(http.MethodGet, "/manifest.webmanifest", nil), "")
+	zh := parse(rec)
+	if zh.Name != "众乐乐" || zh.ShortName != "众乐乐" || zh.Lang != "zh-CN" || zh.Description != "独乐乐 · 不如众乐乐" {
+		t.Fatalf("unexpected zh manifest: %+v", zh)
+	}
+	if len(zh.Shortcuts) != 3 || zh.Shortcuts[0].Name != "发现" || zh.Shortcuts[1].Name != "曲库" || zh.Shortcuts[2].Name != "电台" {
+		t.Fatalf("unexpected zh shortcuts: %+v", zh.Shortcuts)
+	}
+
+	// 2. Accept-Language 回退英文
+	reqEnHeader := httptest.NewRequest(http.MethodGet, "/manifest.webmanifest", nil)
+	reqEnHeader.Header.Set("Accept-Language", "en-US,en;q=0.9,zh-CN;q=0.8")
+	rec = httptest.NewRecorder()
+	ServeManifest(rec, reqEnHeader, "")
+	en := parse(rec)
+	if en.Name != "Muziko" || en.ShortName != "Muziko" || en.Lang != "en" || en.Description != "One World · One Rhythm" {
+		t.Fatalf("unexpected en manifest: %+v", en)
+	}
+	if len(en.Shortcuts) != 3 || en.Shortcuts[0].Name != "Discover" || en.Shortcuts[1].Name != "Library" || en.Shortcuts[2].Name != "Radio" {
+		t.Fatalf("unexpected en shortcuts: %+v", en.Shortcuts)
+	}
+
+	// 3. ?lang=en 优先于 Accept-Language: zh-CN，且兼容令牌前缀与 Handler() 直调
+	reqOverrideEn := httptest.NewRequest(http.MethodGet, "/manifest.webmanifest?v=14&lang=en", nil)
+	reqOverrideEn.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
+	rec = httptest.NewRecorder()
+	ServeManifest(rec, reqOverrideEn, "/tok123")
+	tokEn := parse(rec)
+	if tokEn.ID != "/tok123" || tokEn.StartURL != "/tok123" || tokEn.Name != "Muziko" || !strings.HasPrefix(tokEn.Shortcuts[0].URL, "/tok123?tab=") {
+		t.Fatalf("unexpected prefixed en manifest: %+v", tokEn)
+	}
+
+	// 4. ?lang=zh-CN 优先于 Accept-Language: en-US
+	reqOverrideZh := httptest.NewRequest(http.MethodGet, "/manifest.webmanifest?lang=zh-CN", nil)
+	reqOverrideZh.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	rec = httptest.NewRecorder()
+	Handler().ServeHTTP(rec, reqOverrideZh)
+	overrideZh := parse(rec)
+	if overrideZh.Name != "众乐乐" || overrideZh.Lang != "zh-CN" {
+		t.Fatalf("unexpected handler ?lang=zh-CN manifest: %+v", overrideZh)
+	}
+}
+
+func TestShellHeadFirstFrameSync(t *testing.T) {
+	html := decompressIndexHTML(t)
+	headEnd := strings.Index(html, "</head>")
+	if headEnd < 0 {
+		t.Fatal("missing </head> in assembled HTML")
+	}
+	head := html[:headEnd]
+	for _, needle := range []string{
+		`/^en\b/i`,
+		`/^zh\b/i`,
+		`document.title`,
+		`apple-mobile-web-app-title`,
+		`manifestLink`,
+		`'/manifest.webmanifest?v=14&lang='`,
+		`isZh ? 'zh' : 'en'`,
+	} {
+		if !strings.Contains(head, needle) {
+			t.Fatalf("<head> missing first-frame sync token %q", needle)
+		}
+	}
+	if strings.Index(head, `<title>众乐乐</title>`) > strings.Index(head, `document.title = brand`) {
+		t.Fatal("<title> must appear before first-frame sync script in <head>")
+	}
+	if strings.Index(head, `name="apple-mobile-web-app-title"`) > strings.Index(head, `document.title = brand`) {
+		t.Fatal("apple-mobile-web-app-title meta must appear before first-frame sync script in <head>")
+	}
+	coreBytes, err := os.ReadFile("src/js/01-core.js")
+	if err != nil {
+		t.Fatalf("read src/js/01-core.js: %v", err)
+	}
+	core := string(coreBytes)
+	if !strings.Contains(core, `/^en\b/i`) || !strings.Contains(core, `/^zh\b/i`) {
+		t.Fatal("01-core.js must use /^en\\b/i and /^zh\\b/i for ?lang= consistency")
+	}
+	sw := string(ServiceWorkerJS)
+	if !strings.Contains(sw, `<html lang="zh-CN">`) || !strings.Contains(sw, `<html lang="en">`) || !strings.Contains(sw, "Retry") {
+		t.Fatal("sw.js OFFLINE_HTML must localize both zh-CN and en")
 	}
 }

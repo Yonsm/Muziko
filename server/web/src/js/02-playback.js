@@ -105,12 +105,12 @@
   const hasSource = (name) => Array.isArray(state.sources) && state.sources.includes(name);
 
   function applyTabVisibility(onlyHide) {
-    const dynamicTabs = ['online', 'podcast', 'radio'];
+    const dynamicTabs = ['library', 'online', 'podcast', 'radio'];
     const middle = (Array.isArray(state.sources) ? state.sources : []).filter((s) => dynamicTabs.includes(s));
     dynamicTabs.forEach((s) => { if (!middle.includes(s)) middle.push(s); });
-    const order = ['library', ...middle, 'mine'];
+    const order = [...middle, 'mine'];
     const vis = {
-      library: true,
+      library: hasSource('library'),
       online: hasSource('online') && state.onlineSources.length > 0,
       podcast: hasSource('podcast'),
       radio: hasSource('radio'),
@@ -129,7 +129,7 @@
       let saved = launchTab;
       launchTab = '';
       if (!saved) { try { saved = localStorage.getItem('tab') || ''; } catch (_) {} }
-      switchTab((saved && vis[saved] ? saved : '') || order.find((name) => vis[name]) || 'library', false);
+      switchTab((saved && vis[saved] ? saved : '') || order.find((name) => vis[name]) || 'mine', false);
     }
   }
 
@@ -830,7 +830,8 @@
       const addPush = (srcs) => { if (srcs.length) { items.push(null); srcs.forEach((s) => items.push(['sync:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); } };
       if (isFeed) {
         if (canDownloadTracks()) items.push(['dlfeed', tr('下载频道', 'Download Show'), false, 'download']);
-        items.push(['fav', isPodcastSubscribed(item.url) ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, 'heart']);
+        const subbed = isPodcastSubscribed(item.url);
+        items.push(['fav', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, subbed ? 'heart-fill' : 'heart']);
         if (item.url) items.push(['copy', tr('复制链接', 'Copy Link'), false, 'ext']);
       } else if (isLibDir) {
         if (!isPodcastDir(plId) && !pushingPlatform) addPush(exportablePlaylistSources());

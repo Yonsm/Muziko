@@ -26,6 +26,7 @@ private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
+        NotificationCenter.default.addObserver(self, selector: #selector(handleWindowWillClose(_:)), name: NSWindow.willCloseNotification, object: nil)
         Task { @MainActor in self.pruneMainMenu() }
     }
 
@@ -82,7 +83,18 @@ private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    private func saveWindowZoom(_ w: NSWindow?) {
+        if let w, w.frameAutosaveName == "MuzikoMainWindow", !w.styleMask.contains(.fullScreen) {
+            UserDefaults.standard.set(w.isZoomed, forKey: "MuzikoMainWindowZoomed")
+        }
+    }
+
+    @objc private func handleWindowWillClose(_ n: Notification) {
+        saveWindowZoom(n.object as? NSWindow)
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        saveWindowZoom(NSApp.windows.first(where: { $0.frameAutosaveName == "MuzikoMainWindow" }))
         onWillTerminate?()
         UserStore.shared.flush()
         EmbeddedCoreManager.shared.close(timeout: 1.5)
@@ -113,7 +125,13 @@ private struct MuzikoMainWindowHost: View {
                 appDelegate.onWillTerminate = { [weak playerRef] in
                     playerRef?.flushBeforeTerminate()
                 }
-                DispatchQueue.main.async { appDelegate.pruneMainMenu() }
+                DispatchQueue.main.async {
+                    appDelegate.pruneMainMenu()
+                    if let w = NSApp.windows.first(where: { $0.styleMask.contains(.titled) && $0.sheetParent == nil }), w.frameAutosaveName.isEmpty {
+                        w.setFrameAutosaveName("MuzikoMainWindow")
+                        if w.setFrameUsingName("MuzikoMainWindow"), UserDefaults.standard.bool(forKey: "MuzikoMainWindowZoomed"), !w.isZoomed { w.zoom(nil) }
+                    }
+                }
             }
             .onOpenURL { url in
                 if url.scheme?.lowercased() == "muziko" { activateMainWindow(openWindow) }
