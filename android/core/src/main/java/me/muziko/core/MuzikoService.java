@@ -118,7 +118,8 @@ public class MuzikoService extends Service {
             } catch (Throwable ignored) {
                 p = "";
             }
-            sPlugins = p != null ? p : "";
+            if (p == null) p = "";
+            sPlugins = p;
         }
         return p.isEmpty() || p.contains("," + name + ",");
     }

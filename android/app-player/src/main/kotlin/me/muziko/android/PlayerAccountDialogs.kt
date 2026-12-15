@@ -41,6 +41,7 @@ private fun PlayerActivity.applyRemoteServer(url: String, onDone: ((String?) -> 
         try {
             client.setRemote(trimmed)
             main.post {
+                if (!isUiAlive()) return@post
                 rawLocalTracks.clear(); localTracks.clear(); localDirs = emptyList(); localDirCounts = emptyMap(); localTotal = 0; selectedLocalDir = ""
                 boards = emptyList(); activeBoardId = ""; onlineTracks = emptyList(); onlineSearchMode = false; boardError = null
                 podcastFeeds = emptyList(); podcastListFeeds = emptyList(); podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastSearchMode = false; podcastError = null
@@ -849,6 +850,7 @@ internal fun PlayerActivity.showVipDialog() {
                         try {
                             val updated = client.deleteVip(pf)
                             main.post {
+                                if (!isUiAlive()) return@post
                                 applyVips(updated, refreshOnline = true)
                                 toast(tr("已退出：$pfName", "Signed out: $pfName"))
                                 if (vipDialog?.isShowing == true) showVipDialog()
@@ -1266,7 +1268,7 @@ internal fun PlayerActivity.refreshVipsAsync(onDone: (() -> Unit)? = null) {
     runIo {
         try {
             val list = client.fetchVips()
-            main.post { applyVips(list); onDone?.invoke() }
+            main.post { if (!isUiAlive()) return@post; applyVips(list); onDone?.invoke() }
         } catch (_: Throwable) {}
     }
 }
@@ -1350,6 +1352,7 @@ private fun PlayerActivity.showVipEditorDialog(platform: String, name: String) {
             try {
                 val updated = client.saveVip(platform, cookie)
                 main.post {
+                    if (!isUiAlive()) return@post
                     applyVips(updated, refreshOnline = true)
                     toast(tr("$name 会员凭据已保存", "$name Cookie saved"))
                     vipSubDialog?.dismiss()
@@ -1602,7 +1605,7 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
         runIo {
             try {
                 val res = client.transferImport(kind, raw)
-                main.post { importing = false; if (alive) dlgRef?.dismiss(); applyTransferImported(res.kind.ifEmpty { kind }, res.health, res.vips) }
+                main.post { importing = false; if (!isUiAlive()) return@post; if (alive) dlgRef?.dismiss(); applyTransferImported(res.kind.ifEmpty { kind }, res.health, res.vips) }
             } catch (e: Throwable) {
                 main.post { importing = false; if (!alive) return@post; syncImpBtn(); errTv.text = e.message ?: tr("导入失败", "Import failed"); errTv.visibility = View.VISIBLE }
             }
@@ -1633,6 +1636,7 @@ private fun PlayerActivity.confirmAndClearPersonalData() = showConfirmDialog(
     runIo {
         val res = userStore.clearAllData()
         main.post {
+            if (!isUiAlive()) return@post
             res.onSuccess {
                 applyImportedState(keepTab = true)
                 toast(tr("已清空本机数据", "Local data cleared"))

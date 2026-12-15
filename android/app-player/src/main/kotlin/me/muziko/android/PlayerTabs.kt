@@ -905,6 +905,7 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
     fun filterTracks(src: List<TrackItem>): List<TrackItem> = if (q.isEmpty()) src else src.filter {
         it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) || it.album.lowercase().contains(q)
     }
+    displayedPodcastFeeds = emptyList()
     if (mineMode == UserStore.PL_LOCAL) {
         val filtered = (if (q.isEmpty()) customPls else customPls.filter { it.name.lowercase().contains(q) }).map { pl ->
             TrackItem(key = "_local:${pl.id}", kind = "playlist", title = pl.name, artist = if (pl.items.isNotEmpty()) tr("${pl.items.size} 首", "${pl.items.size} tracks") else tr("空歌单", "Empty"), source = "_local", rid = pl.id, pic = pl.items.firstOrNull { it.pic.isNotEmpty() }?.pic.orEmpty(), url = "")
