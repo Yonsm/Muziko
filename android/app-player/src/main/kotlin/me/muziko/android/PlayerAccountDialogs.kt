@@ -95,29 +95,55 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
         bottomPadDp = 10
     ) { dialogRef?.dismiss() })
 
-    fun settingPill(label: String, destructive: Boolean = false, active: Boolean = false, accent: Boolean = false, dot: Boolean = false, icon: MuzikoIcons.Kind? = null, enabled: Boolean = true, onClick: () -> Unit): TextView = TextView(this).apply {
-        text = label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; minHeight = dp(34); maxLines = 1; isFocusable = enabled; isEnabled = enabled; alpha = if (enabled) 1f else 0.38f
+    val btnMinW = dp(74)
+    val btnH = dp(34)
+    val btnPadH = dp(12)
+    val btnIconSize = dp(14)
+    val btnDotSize = dp(6)
+    val btnIconGap = dp(5)
+    fun settingPill(
+        label: String,
+        destructive: Boolean = false,
+        active: Boolean = false,
+        accent: Boolean = false,
+        dot: Boolean = false,
+        icon: MuzikoIcons.Kind? = null,
+        enabled: Boolean = true,
+        loading: Boolean = false,
+        onClick: () -> Unit
+    ): FrameLayout = FrameLayout(this).apply {
+        val clickable = enabled && !loading
+        minimumWidth = btnMinW; minimumHeight = btnH; isFocusable = clickable; isEnabled = clickable
+        alpha = if (enabled || loading) 1f else 0.38f
         val fg = when { accent -> th.accentFg; destructive -> th.danger; active -> th.accent; dot -> th.text2; else -> th.text }
-        setTextColor(fg)
         background = when {
             accent -> focusableBg(th.accent, dp(999), th.text, lightRipple = true)
             active -> focusableBorderBg(th.accentSoft, alphaColor(th.accent, 0.32f), dp(999), th.accent)
             else -> focusableBorderBg(th.card, th.line, dp(999), th.accent)
         }
-        if (dot) {
-            compoundDrawablePadding = dp(5)
-            setCompoundDrawables(roundRect(if (active) th.accent else alphaColor(th.text3, 0.55f), dp(3)).apply { setBounds(0, 0, dp(6), dp(6)) }, null, null, null)
-        } else if (icon != null) {
-            compoundDrawablePadding = dp(5)
-            val sz = dp(13)
-            setCompoundDrawables(MuzikoIcons.drawable(icon, fg, sz).apply { setBounds(0, 0, sz, sz) }, null, null, null)
+        setPadding(btnPadH, 0, btnPadH, 0)
+        addView(TextView(this@showAboutDialog).apply {
+            text = label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; maxLines = 1
+            setTextColor(fg)
+            if (dot) {
+                compoundDrawablePadding = btnIconGap
+                setCompoundDrawables(roundRect(if (active) th.accent else alphaColor(th.text3, 0.55f), btnDotSize / 2).apply { setBounds(0, 0, btnDotSize, btnDotSize) }, null, null, null)
+            } else if (icon != null) {
+                compoundDrawablePadding = btnIconGap
+                setCompoundDrawables(MuzikoIcons.drawable(icon, fg, btnIconSize).apply { setBounds(0, 0, btnIconSize, btnIconSize) }, null, null, null)
+            }
+            visibility = if (loading) View.INVISIBLE else View.VISIBLE
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        if (loading) {
+            addView(ProgressBar(this@showAboutDialog, null, android.R.attr.progressBarStyleSmall).apply {
+                isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(th.text2)
+            }, FrameLayout.LayoutParams(btnIconSize, btnIconSize, Gravity.CENTER))
         }
-        setPadding(dp(12), 0, dp(12), 0)
-        if (enabled) setOnClickListener { onClick() }
+        if (clickable) setOnClickListener { onClick() }
     }
     fun settingBtnRow(vararg views: View) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        views.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (i > 0) leftMargin = dp(6) }) }
+        views.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, btnH).apply { if (i > 0) leftMargin = dp(6) }) }
     }
 
     // Section 1: 应用设置（顺序与命名统一对标 Web / Apple）
@@ -258,7 +284,7 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
                     addView(miniBadge(tr("只读", "Read-only"), th.text2, cardBorderBg(th.card, th.line, dp(11))), gap())
                 }
             }
-            addView(settingPill(tr("切换", "Switch"), icon = MuzikoIcons.Kind.SWITCH) { showRemoteServerDialog() })
+            addView(settingPill(tr("切换", "Switch"), icon = MuzikoIcons.Kind.SWITCH) { showRemoteServerDialog() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, btnH))
         }
     })
     if (!features.isRemote) {
@@ -274,7 +300,7 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
                 addView(settingPill(tr("切换", "Switch"), icon = MuzikoIcons.Kind.FOLDER) {
                     openMusicDirPicker()
-                })
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, btnH))
             }
         })
     } else {
@@ -301,23 +327,7 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
             if (upd != null && !updateChecking) {
                 settingPill(displayUpdateVersion(upd.latestVersion), accent = true) { showUpdateDialog(upd) }
             } else {
-                FrameLayout(this).apply {
-                    minimumHeight = dp(34); isFocusable = !updateChecking; isEnabled = !updateChecking
-                    background = focusableBorderBg(th.card, th.line, dp(999), th.accent)
-                    setPadding(dp(12), 0, dp(12), 0)
-                    addView(TextView(this@showAboutDialog).apply {
-                        text = tr("检查", "Check"); textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; maxLines = 1
-                        setTextColor(th.text); compoundDrawablePadding = dp(5)
-                        val sz = dp(13)
-                        setCompoundDrawables(MuzikoIcons.drawable(MuzikoIcons.Kind.REFRESH, th.text, sz).apply { setBounds(0, 0, sz, sz) }, null, null, null)
-                        visibility = if (updateChecking) View.INVISIBLE else View.VISIBLE
-                    }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-                    addView(ProgressBar(this@showAboutDialog, null, android.R.attr.progressBarStyleSmall).apply {
-                        isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(th.text2)
-                        visibility = if (updateChecking) View.VISIBLE else View.GONE
-                    }, FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER))
-                    if (!updateChecking) setOnClickListener { checkForUpdatesManual() }
-                }
+                settingPill(tr("检查", "Check"), icon = MuzikoIcons.Kind.REFRESH, loading = updateChecking) { checkForUpdatesManual() }
             }
         )
     })

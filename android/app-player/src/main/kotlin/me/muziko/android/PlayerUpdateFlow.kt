@@ -30,7 +30,9 @@ private val REDIRECT_CODES = intArrayOf(301, 302, 303, 307, 308)
 
 private val MD_HEADING_RE = Regex("^#{1,6}\\s+(.+)$")
 private val MD_BULLET_RE = Regex("^\\s*[-*+]\\s+(.+)$")
-private val MD_INLINE_RE = Regex("\\*\\*(.+?)\\*\\*|`([^`]+)`")
+private val MD_ORDERED_RE = Regex("^\\s*(\\d+\\.)\\s+(.+)$")
+private val MD_FULL_CHANGELOG_RE = Regex("(?i)\\bFull Changelog\\b")
+private val MD_INLINE_RE = Regex("\\*\\*(.+?)\\*\\*|`([^`]+)`|\\[([^\\]]+)]\\((https?://[^)]+)\\)")
 
 internal fun normalizeUpdateVersion(raw: String) = raw.trim().trimStart('v', 'V').trim()
 internal fun displayUpdateVersion(raw: String) = normalizeUpdateVersion(raw).ifEmpty { "—" }
@@ -57,21 +59,28 @@ private fun PlayerActivity.renderReleaseNotesMarkdown(raw: String): CharSequence
         var pos = 0
         for (m in MD_INLINE_RE.findAll(text)) {
             if (m.range.first > pos) sb.append(text, pos, m.range.first)
-            val s = sb.length; val bold = m.groups[1]?.value
-            if (bold != null) { sb.append(bold); sb.setSpan(StyleSpan(Typeface.BOLD), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
-            else { sb.append(m.groups[2]?.value.orEmpty()); sb.setSpan(TypefaceSpan("monospace"), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); sb.setSpan(RelativeSizeSpan(0.92f), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            val s = sb.length; val bold = m.groups[1]?.value; val code = m.groups[2]?.value; val linkLabel = m.groups[3]?.value
+            when {
+                bold != null -> { sb.append(bold); sb.setSpan(StyleSpan(Typeface.BOLD), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+                code != null -> { sb.append(code); sb.setSpan(TypefaceSpan("monospace"), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); sb.setSpan(RelativeSizeSpan(0.92f), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+                linkLabel != null -> sb.append(linkLabel)
+            }
             pos = m.range.last + 1
         }
         if (pos < text.length) sb.append(text, pos, text.length)
     }
-    for (rawLine in raw.replace("\r\n", "\n").trim().lines()) {
+    val normalized = raw.replace("\r\n", "\n").replace(MD_FULL_CHANGELOG_RE, tr("完整变更记录", "Full Changelog")).trim()
+    for (rawLine in normalized.lines()) {
         val line = rawLine.trimEnd()
         if (line.isBlank()) { if (sb.isNotEmpty() && !sb.endsWith("\n\n")) sb.append(if (sb.endsWith("\n")) "\n" else "\n\n"); continue }
         if (sb.isNotEmpty() && !sb.endsWith("\n")) sb.append('\n')
-        val h = MD_HEADING_RE.matchEntire(line.trimStart()); val b = if (h == null) MD_BULLET_RE.matchEntire(line) else null
+        val h = MD_HEADING_RE.matchEntire(line.trimStart())
+        val b = if (h == null) MD_BULLET_RE.matchEntire(line) else null
+        val o = if (h == null && b == null) MD_ORDERED_RE.matchEntire(line) else null
         when {
             h != null -> { if (sb.isNotEmpty() && !sb.endsWith("\n\n")) sb.append('\n'); val s = sb.length; appendInline(h.groupValues[1].trim()); sb.setSpan(StyleSpan(Typeface.BOLD), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); sb.setSpan(RelativeSizeSpan(1.08f), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             b != null -> { val s = sb.length; sb.append("• "); appendInline(b.groupValues[1].trim()); sb.setSpan(LeadingMarginSpan.Standard(firstIndent, restIndent), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            o != null -> { val s = sb.length; sb.append("${o.groupValues[1]} "); appendInline(o.groupValues[2].trim()); sb.setSpan(LeadingMarginSpan.Standard(firstIndent, restIndent), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             else -> appendInline(line.trim())
         }
     }
