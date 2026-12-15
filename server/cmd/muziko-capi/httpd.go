@@ -76,6 +76,9 @@ func MuzikoStartServer(cfgJSON *C.char) *C.char {
 		return C.CString("ERR:" + err.Error())
 	}
 	if err := srv.Start(); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = srv.Stop(ctx)
+		cancel()
 		appendSvrLog("[ERR ] 启动服务失败: %v", err)
 		return C.CString("ERR:" + err.Error())
 	}

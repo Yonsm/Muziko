@@ -64,9 +64,10 @@ type serviceHandle struct {
 	closeCtx    context.Context
 	closeCancel context.CancelFunc
 	wg          sync.WaitGroup
-	closed    bool
-	proxyMu   sync.Mutex
-	proxySrv  *http.Server
+	closed      bool
+	proxyMu     sync.Mutex
+	proxyClosed bool
+	proxySrv    *http.Server
 	proxyCli  *http.Client
 	proxyBase string
 	proxySeq  int
@@ -129,6 +130,9 @@ func (h *serviceHandle) setRemote(cfg service.RemoteConfig) {
 func (h *serviceHandle) wrapProxyURL(res service.PlayResult) string {
 	h.proxyMu.Lock()
 	defer h.proxyMu.Unlock()
+	if h.proxyClosed {
+		return res.URL
+	}
 	if h.proxySrv == nil {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -297,7 +301,9 @@ func MuzikoCloseService(idC *C.char) {
 		h.svc.CloseTransfers()
 		h.svc.StopPrefetch()
 		h.proxyMu.Lock()
+		h.proxyClosed = true
 		srv, pcli := h.proxySrv, h.proxyCli
+		h.proxySrv = nil
 		h.proxyMu.Unlock()
 		if srv != nil {
 			_ = srv.Close()
