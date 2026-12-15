@@ -199,7 +199,7 @@ void MainWindow::open_header_menu(POINT pt) {
   }
   menu_sep(items);
   if (!summary_.vip_sources().empty()) add(tr(L"平台账号", L"Accounts"), [this]() { on_command(kCmdVipDialog); });
-  add(tr(L"偏好设置", L"Settings"), [this]() { on_command(kCmdAbout); }, false, false, L"Ctrl+,", has_visible_update());
+  add(tr(L"偏好设置", L"Settings"), [this]() { on_command(kCmdAbout); }, false, false, L"", has_visible_update());
   open_popup_menu(pt, true, std::move(items));
 }
 
@@ -216,6 +216,12 @@ LRESULT CALLBACK MainWindow::search_edit_proc(HWND hwnd, UINT msg, WPARAM wp, LP
     }
     case WM_KEYDOWN:
       if ((GetKeyState(VK_CONTROL) & 0x8000) && wp == 'A') { SendMessageW(hwnd, EM_SETSEL, 0, -1); return 0; }
+      if (wp == VK_F5 || ((GetKeyState(VK_CONTROL) & 0x8000) != 0 &&
+          wp != 'C' && wp != 'V' && wp != 'X' && wp != 'Z' && wp != 'Y' &&
+          wp != VK_LEFT && wp != VK_RIGHT && wp != VK_HOME && wp != VK_END &&
+          wp != VK_BACK && wp != VK_DELETE && wp != VK_INSERT)) {
+        if (self->handle_msg(WM_KEYDOWN, wp, lp) == 0) return 0;
+      }
       if (wp == VK_RETURN && !self->search_ime_composing_) {
         std::string q = self->get_search_edit_text(); self->search_history_open_ = false;
         SetFocus(self->hwnd_); self->submit_inline_search(q); return 0;
@@ -270,17 +276,18 @@ void MainWindow::sync_search_edit_theme() {
 
 void MainWindow::sync_search_edit_layout() {
   if (!search_edit_) return;
-  if (overlay_ != OverlayMode::None) {
-    if (GetFocus() == search_edit_) SetFocus(hwnd_);
-    search_history_open_ = false;
+  if (overlay_ != OverlayMode::None || popup_menu_.open) {
+    if (overlay_ != OverlayMode::None && GetFocus() == search_edit_) SetFocus(hwnd_);
+    if (overlay_ != OverlayMode::None) search_history_open_ = false;
     if (last_search_edit_visible_) { ShowWindow(search_edit_, SW_HIDE); last_search_edit_visible_ = false; }
     return;
   }
   float scale = d2d_.dpi() / 96.0f;
-  D2D1_RECT_F s = inline_search_rect(d2d_.dip_width());
-  int x = static_cast<int>(std::lround((s.left + 34.0f) * scale));
+  D2D1_RECT_F s = search_bar_rect();
+  float right_res = get_search_edit_text().empty() ? 38.0f : 72.0f;
+  int x = static_cast<int>(std::lround((s.left + 16.0f) * scale));
   int y = static_cast<int>(std::lround((s.top + 9.0f) * scale));
-  int w = (std::max)(20, static_cast<int>(std::lround((s.right - s.left - 70.0f) * scale)));
+  int w = (std::max)(20, static_cast<int>(std::lround((s.right - s.left - 16.0f - right_res) * scale)));
   int h = (std::max)(18, static_cast<int>(std::lround((s.bottom - s.top - 16.0f) * scale)));
   RECT cur{x, y, x + w, y + h};
   if (!last_search_edit_visible_ || memcmp(&cur, &last_search_edit_px_, sizeof(RECT)) != 0) {
@@ -295,6 +302,7 @@ void MainWindow::set_search_edit_text(const std::string& utf8) {
   search_syncing_text_ = true;
   SetWindowTextW(search_edit_, utf8_to_wide(utf8).c_str());
   search_syncing_text_ = false;
+  sync_search_edit_layout();
   invalidate(false);
 }
 
@@ -333,6 +341,7 @@ void MainWindow::clear_inline_search() {
 
 void MainWindow::on_search_edit_changed() {
   if (search_syncing_text_ || search_ime_composing_) return;
+  sync_search_edit_layout();
   std::string txt = get_search_edit_text();
   tab_queries_[static_cast<size_t>(active_tab_)] = txt;
   if (!txt.empty()) search_history_open_ = false;
@@ -354,7 +363,7 @@ const std::vector<std::string>& MainWindow::current_search_history() const {
 D2D1_RECT_F MainWindow::search_history_popup_rect() const {
   size_t count = std::min<size_t>(current_search_history().size(), 8);
   if (count == 0) return {};
-  D2D1_RECT_F s = inline_search_rect(d2d_.dip_width());
+  D2D1_RECT_F s = search_bar_rect();
   float h = 6.0f + static_cast<float>(count) * 34.0f + 9.0f + 34.0f + 6.0f;
   return D2D1::RectF(s.left, s.bottom + 4.0f, s.right, s.bottom + 4.0f + h);
 }
@@ -555,15 +564,24 @@ void MainWindow::open_music_folder_picker() {
   load_library("", "");
 }
 
-void MainWindow::open_podcast_country_menu(POINT screen_pt) {
-  auto regions = summary_.feed_regions("podcast");
+void MainWindow::open_podcast_country_menu(POINT screen_pt, const std::string& source_id) {
+  auto regions = summary_.feed_regions("podcast", source_id);
   if (regions.empty()) return;
   std::vector<PopupMenuItem> items;
+  bool src_active = source_id.empty() || user_store_.podcast_source == source_id;
   for (size_t i = 0; i < regions.size() && i < 64; ++i) {
     std::string reg = regions[i];
     menu_add(items, utf8_to_wide(TrackItem::region_badge_name(reg, false)),
-             [this, reg]() { user_store_.podcast_country = reg; user_store_.save(); load_podcasts(); },
-             false, user_store_.podcast_country == reg, false, region_flag_badge(reg));
+             [this, reg, source_id]() {
+               if (!source_id.empty() && user_store_.podcast_source != source_id) {
+                 user_store_.podcast_source = source_id;
+                 active_podcast_cat_.clear();
+               }
+               user_store_.podcast_country = reg;
+               user_store_.save();
+               load_podcasts();
+             },
+             false, src_active && user_store_.podcast_country == reg, false, region_flag_badge(reg));
   }
   open_popup_menu(screen_pt, false, std::move(items));
 }
@@ -580,17 +598,29 @@ void MainWindow::open_podcast_board_menu(POINT screen_pt) {
   open_popup_menu(screen_pt, false, std::move(items));
 }
 
-void MainWindow::open_radio_country_menu(POINT screen_pt) {
+void MainWindow::open_radio_country_menu(POINT screen_pt, const std::string& source_id) {
   std::vector<PopupMenuItem> items;
+  bool src_active = source_id.empty() || user_store_.radio_source == source_id;
+  auto pick_country = [this, source_id](const std::string& cid) {
+    if (!source_id.empty() && user_store_.radio_source != source_id) {
+      user_store_.radio_source = source_id;
+      radio_boards_.clear();
+      active_radio_cat_.clear();
+      active_radio_board_.clear();
+    }
+    user_store_.radio_country = cid;
+    user_store_.save();
+    load_radios();
+  };
   menu_add(items, tr(L"全球", L"Global"),
-           [this]() { user_store_.radio_country.clear(); user_store_.save(); load_radios(); },
-           false, user_store_.radio_country.empty(), false, L"🌐");
+           [pick_country]() { pick_country(""); },
+           false, src_active && user_store_.radio_country.empty(), false, L"🌐");
   for (size_t i = 0; i < radio_countries_.size() && i < 50; ++i) {
     if (radio_countries_[i].id.empty()) continue;
     std::string cid = radio_countries_[i].id;
     menu_add(items, utf8_to_wide(radio_countries_[i].name),
-             [this, cid]() { user_store_.radio_country = cid; user_store_.save(); load_radios(); },
-             false, user_store_.radio_country == cid, false, region_flag_badge(cid));
+             [pick_country, cid]() { pick_country(cid); },
+             false, src_active && user_store_.radio_country == cid, false, region_flag_badge(cid));
   }
   open_popup_menu(screen_pt, false, std::move(items));
 }
@@ -816,52 +846,6 @@ void MainWindow::on_command(WORD id) {
     return;
   }
 
-  auto on_vip_updated = [this](bool clear_cloud) {
-    if (clear_cloud) cloud_playlists_.clear();
-    if (active_tab_ == MainTab::Discover) load_discover(); else tab_loaded(MainTab::Discover) = false;
-    invalidate(false);
-  };
-  auto run_vip_action = [this, on_vip_updated](const SourceMeta& meta, const std::wstring& op, std::vector<VIPStatus>* sync_list) {
-    auto save_cookie = [this, on_vip_updated, sync_list](const std::string& platform, const std::string& cookie) {
-      if (sync_list) {
-        MuzikoClient cli; std::vector<VIPStatus> next; std::string err;
-        bool ok = cookie.empty() ? cli.delete_vip(platform, next, err) : cli.save_vip(platform, cookie, "", next, err);
-        if (ok) { vips_ = std::move(next); *sync_list = vips_; on_vip_updated(true); }
-        show_toast(ok ? tr_u8("平台账号凭据已更新", "Account credentials updated") : err, !ok);
-      } else {
-        run_bg_task([this, on_vip_updated, platform, cookie]() -> std::function<void()> {
-          MuzikoClient cli; std::vector<VIPStatus> vips; std::string err;
-          bool ok = cookie.empty() ? cli.delete_vip(platform, vips, err) : cli.save_vip(platform, cookie, "", vips, err);
-          return [this, on_vip_updated, ok, err, vips = std::move(vips)]() mutable {
-            if (ok) { vips_ = std::move(vips); on_vip_updated(false); }
-            show_toast(ok ? tr_u8("平台账号凭据已更新", "Account credentials updated") : err, !ok);
-          };
-        });
-      }
-    };
-    if (op == L"logout") { save_cookie(meta.id, ""); return; }
-    std::string disp = meta.name.empty() ? provider_short_name(meta.id) : meta.name;
-    if (op != L"manual" && meta.supports_qr) {
-      std::vector<VIPStatus> qr_vips;
-      auto outcome = dialogs::show_qr_login(hwnd_, meta, qr_vips);
-      if (outcome == dialogs::QRLoginOutcome::Succeeded) {
-        if (!qr_vips.empty()) { vips_ = std::move(qr_vips); if (sync_list) *sync_list = vips_; }
-        on_vip_updated(true);
-        show_toast(std::string(tr_u8("已登录：", "Signed in: ")) + disp, false);
-        return;
-      }
-      if (outcome == dialogs::QRLoginOutcome::Cancelled) return;
-    }
-    std::wstring label = utf8_to_wide(disp);
-    std::string hint = (meta.manual_hint.empty() ? std::string(tr_u8("粘贴平台凭据", "Paste account credentials")) : meta.manual_hint) + tr_u8("；留空退出", "; leave blank to sign out");
-    std::string cur_cookie, cookie;
-    for (const auto& v : vips_) if (v.platform == meta.id) { cur_cookie = v.cookie; break; }
-    std::wstring login_lbl = meta.login_url.empty() ? L"" : (tr(L"打开", L"Open ") + label + L" ↗");
-    if (dialogs::prompt_text(hwnd_, label, utf8_to_wide(hint), cur_cookie, true, cookie, true, L"", login_lbl, utf8_to_wide(meta.login_url), tr(L"保存", L"Save"), tr(L"退出", L"Sign Out"))) {
-      save_cookie(meta.id, cookie);
-    }
-  };
-
   switch (id) {
     case kCmdTrayShow: ShowWindow(hwnd_, SW_SHOW); ShowWindow(hwnd_, SW_RESTORE); SetForegroundWindow(hwnd_); SetFocus(hwnd_); break;
     case kCmdTrayPrev: player_.play_previous(); break;
@@ -1000,28 +984,16 @@ void MainWindow::on_command(WORD id) {
       break;
     }
     case kCmdVipDialog: {
-      auto vips = summary_.vip_sources();
-      if (vips.empty()) break;
-      auto parse_vip_act = [&](const std::wstring& act, std::wstring& op, size_t& idx) {
-        if (summary_.read_only || act.empty()) return false;
-        size_t sep = act.find(L':');
-        if (sep == std::wstring::npos) return false;
-        idx = static_cast<size_t>(std::stoi(act.substr(sep + 1)));
-        if (idx >= vips.size()) return false;
-        op = act.substr(0, sep);
-        return true;
-      };
-      dialogs::VipActionCallback vip_cb = [&](const std::wstring& act, std::vector<VIPStatus>& vip_list) -> bool {
-        std::wstring op; size_t idx = 0;
-        if (!parse_vip_act(act, op, idx)) return false;
-        run_vip_action(vips[idx], op, &vip_list);
-        return true;
-      };
-      std::wstring act = dialogs::show_vip_dialog(hwnd_, summary_, vips_, vip_cb), op;
-      size_t idx = 0;
-      if (parse_vip_act(act, op, idx) && (op == L"qr" || op == L"manual" || op == L"logout")) {
-        run_vip_action(vips[idx], op, nullptr);
-      }
+      if (summary_.vip_sources().empty()) break;
+      dialogs::show_vip_dialog(hwnd_, summary_, vips_,
+          [this](const std::vector<VIPStatus>& next_vips, bool clear_cloud, const std::string& toast_msg, bool is_err) {
+            vips_ = next_vips;
+            if (clear_cloud) cloud_playlists_.clear();
+            if (active_tab_ == MainTab::Discover) load_discover();
+            else tab_loaded(MainTab::Discover) = false;
+            invalidate(false);
+            if (!toast_msg.empty()) show_toast(toast_msg, is_err);
+          });
       break;
     }
     default: break;

@@ -39,6 +39,9 @@ enum class IconKind : size_t {
   Info,
   Speed,
   PlaylistAdd,
+  Brand,
+  Return,
+  Forward,
   Count
 };
 
@@ -381,6 +384,59 @@ inline IconGlyph create_glyph(ID2D1Factory* f, IconKind k) {
         add_line(s, 3.5f, 17.5f, 10.5f, 17.5f);
         add_line(s, 17.0f, 13.0f, 17.0f, 20.0f);
         add_line(s, 13.5f, 16.5f, 20.5f, 16.5f);
+      });
+      break;
+    case IconKind::Brand:
+      g.fill = build_geo(f, [](ID2D1GeometrySink* s) {
+        constexpr float kS = 24.0f / 64.0f;
+        auto pt = [](float x, float y) -> D2D1_POINT_2F { return {x * kS, y * kS}; };
+        // 1. 上方单音符
+        s->BeginFigure(pt(33.15f, 23.1f), D2D1_FIGURE_BEGIN_FILLED);
+        s->AddLine(pt(33.15f, 10.0f));
+        s->AddBezier({pt(33.15f, 8.85f), pt(34.1f, 8.05f), pt(35.2f, 8.35f)});
+        s->AddBezier({pt(39.45f, 9.5f), pt(43.35f, 12.4f), pt(44.5f, 16.5f)});
+        s->AddBezier({pt(44.72f, 17.28f), pt(43.98f, 17.88f), pt(43.28f, 17.46f)});
+        s->AddBezier({pt(41.13f, 16.14f), pt(38.63f, 15.14f), pt(36.35f, 14.8f)});
+        s->AddLine(pt(36.35f, 23.1f));
+        s->EndFigure(D2D1_FIGURE_END_CLOSED);
+        // 2. 下方双连音符
+        s->BeginFigure(pt(22.55f, 48.9f), D2D1_FIGURE_BEGIN_FILLED);
+        s->AddLine(pt(22.55f, 35.9f));
+        s->AddBezier({pt(22.55f, 34.85f), pt(23.3f, 33.95f), pt(24.33f, 33.78f)});
+        s->AddLine(pt(45.58f, 30.63f));
+        s->AddBezier({pt(46.76f, 30.45f), pt(47.75f, 31.37f), pt(47.75f, 32.57f)});
+        s->AddLine(pt(47.75f, 45.7f));
+        s->AddLine(pt(44.55f, 45.7f));
+        s->AddLine(pt(44.55f, 36.9f));
+        s->AddBezier({pt(44.55f, 36.44f), pt(44.15f, 36.08f), pt(43.69f, 36.15f)});
+        s->AddLine(pt(26.45f, 38.7f));
+        s->AddBezier({pt(26.05f, 38.76f), pt(25.75f, 39.1f), pt(25.75f, 39.51f)});
+        s->AddLine(pt(25.75f, 48.9f));
+        s->EndFigure(D2D1_FIGURE_END_CLOSED);
+        // 3. 三个倾斜椭圆符头（-19°）
+        constexpr float kRx = 5.3f * kS, kRy = 3.9f * kS;
+        constexpr float kCos = 0.9455186f, kSin = -0.3255682f;  // cos(-19°), sin(-19°)
+        constexpr float kHeads[3][2] = {{31.2f, 23.6f}, {20.6f, 49.4f}, {42.6f, 46.2f}};
+        for (const auto& h : kHeads) {
+          float cx = h[0] * kS, cy = h[1] * kS;
+          D2D1_POINT_2F p0{cx + kRx * kCos, cy + kRx * kSin};
+          D2D1_POINT_2F p1{cx - kRx * kCos, cy - kRx * kSin};
+          s->BeginFigure(p0, D2D1_FIGURE_BEGIN_FILLED);
+          s->AddArc({p1, {kRx, kRy}, -19.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+          s->AddArc({p0, {kRx, kRy}, -19.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+          s->EndFigure(D2D1_FIGURE_END_CLOSED);
+        }
+      });
+      break;
+    case IconKind::Return:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_poly(s, {{18.0f, 6.5f}, {18.0f, 14.5f}, {6.5f, 14.5f}});
+        add_poly(s, {{10.5f, 10.5f}, {6.5f, 14.5f}, {10.5f, 18.5f}});
+      });
+      break;
+    case IconKind::Forward:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_poly(s, {{9.0f, 5.5f}, {15.5f, 12.0f}, {9.0f, 18.5f}});
       });
       break;
     default: break;

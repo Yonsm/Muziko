@@ -43,11 +43,26 @@ class MainWindow {
  private:
   enum class OverlayMode { None, Lyrics, Queue };
   enum class MineSubTab { Favorites, LocalPlaylists, CloudPlaylists, Podcast, Radio, History };
-  enum class DockDragMode { None, Seek, Volume };
+  enum class DockDragMode { None, Seek, Volume, NpSeek, NpVolume };
   struct ChipItem {
     std::wstring label;
     bool selected = false;
     std::function<void(float)> on_click;
+  };
+  struct SourceBarItem {
+    std::wstring label;
+    bool active = false;
+    bool has_dropdown = false;
+    bool multi = false;
+    D2D1_RECT_F rc{};
+    std::function<void()> on_activate;
+    std::function<void(D2D1_RECT_F)> on_dropdown;
+  };
+  struct SourceBarState {
+    bool is_standalone_drop = false;
+    D2D1_RECT_F bar_rc{};
+    std::vector<SourceBarItem> items;
+    float right_edge = 18.0f;
   };
   struct PopupMenuItem {
     bool is_separator = false;
@@ -86,6 +101,7 @@ class MainWindow {
   void on_destroy();
   void on_paint();
   void on_resize(UINT w_px, UINT h_px);
+  void save_window_placement(bool persist = true);
   void on_dpi_changed(UINT new_dpi, const RECT* suggested);
   void on_lbutton_down(float dip_x, float dip_y);
   void on_lbutton_up();
@@ -118,6 +134,10 @@ class MainWindow {
   bool ensure_paint_resources();
   const std::vector<ChipItem>& get_chips();
   std::vector<ChipItem> build_chips();
+  const SourceBarState& get_source_bar();
+  SourceBarState build_source_bar(float win_w);
+  D2D1_RECT_F search_bar_rect() const;
+  void apply_online_source(const std::string& src);
   void ensure_chip_visible(int idx);
   int compute_lyric_start(const D2D1_RECT_F& area, const std::vector<LyricLine>& lrc,
                           int* max_start_out = nullptr, int* visible_rows_out = nullptr);
@@ -186,9 +206,9 @@ class MainWindow {
   D2D1_RECT_F search_history_popup_rect() const;
   void on_drop_files(HDROP hdrop);
   void open_music_folder_picker();
-  void open_podcast_country_menu(POINT screen_pt);
+  void open_podcast_country_menu(POINT screen_pt, const std::string& source_id = "");
   void open_podcast_board_menu(POINT screen_pt);
-  void open_radio_country_menu(POINT screen_pt);
+  void open_radio_country_menu(POINT screen_pt, const std::string& source_id = "");
   void confirm_delete_local_track(const TrackItem& t);
   void play_list_row(int idx);
   void start_batch_download(std::vector<TrackItem> tracks, const std::string& dir = "");
@@ -247,6 +267,8 @@ class MainWindow {
   bool search_ime_composing_ = false;
   bool search_history_open_ = false;
   bool search_clear_hover_ = false;
+  bool search_submit_hover_ = false;
+  DockHitAction dock_hover_action_ = DockHitAction::None;
   int search_hist_hover_idx_ = -1;
   bool search_hist_hover_del_ = false;
   bool search_hist_hover_clear_ = false;
@@ -270,8 +292,15 @@ class MainWindow {
   D2D1_RECT_F np_dl_rc_{};
   D2D1_RECT_F np_info_rc_{};
   D2D1_RECT_F np_fav_rc_{};
+  D2D1_RECT_F np_prog_rc_{};
+  D2D1_RECT_F np_prev_rc_{};
+  D2D1_RECT_F np_play_rc_{};
+  D2D1_RECT_F np_next_rc_{};
+  D2D1_RECT_F np_mute_rc_{};
+  D2D1_RECT_F np_vol_rc_{};
   D2D1_RECT_F np_tile_rc_[4]{};
-  int np_hover_btn_ = 0;  // 0=none, 1=dl/del, 2=info, 3=fav, 10..13=tiles
+  int np_tile_count_ = 4;
+  int np_hover_btn_ = 0;  // 0=none, 1=dl/del, 2=info, 3=fav, 4=prev, 5=play, 6=next, 7=prog, 8=mute, 9=vol, 10..13=tiles
   int last_sleep_rem_secs_ = -1;
 
   // 队列筛选与拖拽排序状态
@@ -304,6 +333,7 @@ class MainWindow {
   std::vector<PodcastFeed> feeds_;
   std::vector<PodcastBoard> podcast_boards_;
   std::string active_podcast_genre_;
+  std::string active_podcast_cat_;
   std::vector<RadioBoard> radio_boards_;
   std::string active_radio_board_;
   std::vector<CountryOption> radio_countries_;
@@ -324,8 +354,22 @@ class MainWindow {
   std::vector<std::string> enabled_radio_sources_;
   std::vector<ChipItem> cached_chips_;
   bool chips_cached_ = false;
+  SourceBarState source_bar_;
+  bool source_bar_cached_ = false;
+  float source_bar_cache_w_ = 0.0f;
+  int source_bar_hover_idx_ = -1;
   float chip_scroll_x_ = 0.0f;
   float chip_max_scroll_ = 0.0f;
+  int chip_bar_hover_ = 0;  // 0=none, 1=bar, 2=left_arrow, 3=right_arrow
+  bool is_chip_skeleton_active() const {
+    if (overlay_ != OverlayMode::None || !search_query_.empty()) return false;
+    bool busy = (tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_);
+    if (!busy) return false;
+    if (active_tab_ == MainTab::Discover) return boards_.empty();
+    if (active_tab_ == MainTab::Podcast) return summary_.feed_is_remote("podcast", user_store_.podcast_source) && podcast_boards_.empty();
+    if (active_tab_ == MainTab::Radio) return summary_.feed_is_remote("radio", user_store_.radio_source) && radio_boards_.empty();
+    return false;
+  }
   MainTab last_active_chip_tab_ = MainTab::Discover;
   int last_active_chip_idx_ = -1;
   std::wstring last_active_chip_label_;

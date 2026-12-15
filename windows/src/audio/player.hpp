@@ -131,7 +131,6 @@ class PlaybackController {
   void arm_stall_timer(const TrackItem* track);
 
   UserStore& user_store_;
-  MuzikoClient client_;
   SmtcController smtc_;
 
   std::shared_ptr<WorkerGate> gate_;
