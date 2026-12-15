@@ -649,9 +649,7 @@ void MainWindow::on_command(WORD id) {
       }
       if (act == dialogs::AboutAction::SwitchCore) {
         auto norm_core = [](std::string s) {
-          size_t b = s.find_first_not_of(" \t\r\n");
-          if (b == std::string::npos) return std::string{};
-          s = s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
+          s = dialogs::trim_ascii_ws(std::move(s));
           while (!s.empty() && s.back() == '/') s.pop_back();
           return s;
         };

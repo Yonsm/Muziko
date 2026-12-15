@@ -72,6 +72,16 @@ std::wstring read_edit_text(HWND edit) {
   return buf;
 }
 
+std::string normalize_lf(std::string s) {
+  std::string out;
+  out.reserve(s.size());
+  for (size_t i = 0; i < s.size(); ++i) {
+    if (s[i] == '\r' && i + 1 < s.size() && s[i + 1] == '\n') continue;
+    out.push_back(s[i]);
+  }
+  return out;
+}
+
 bool has_non_space(const std::wstring& s) {
   return std::any_of(s.begin(), s.end(), [](wchar_t c) { return !iswspace(c); });
 }
@@ -854,7 +864,7 @@ constexpr UINT kMsgTfQrLoaded = WM_APP + 65, kMsgTfPolled = WM_APP + 66;
 constexpr UINT kMsgTfCopyDone = WM_APP + 67, kMsgTfImportDone = WM_APP + 68;
 constexpr UINT_PTR kTimerTfPoll = 703;
 constexpr int kIdTfTabQr = 4101, kIdTfTabText = 4102;
-constexpr int kIdTfOpenUrl = 4103, kIdTfCopy = 4104, kIdTfImport = 4105;
+constexpr int kIdTfOpenUrl = 4103, kIdTfCopy = 4104, kIdTfImport = 4105, kIdTfEdit = 4106;
 
 struct TransferDialogState {
   std::string kind, session_id, open_url, pending_err, pending_copy;
@@ -863,7 +873,7 @@ struct TransferDialogState {
   TransferPollResult pending_poll;
   TransferImportResult pending_import;
   bool done = false;
-  bool is_failed = false, is_refresh = false, has_lan = true, copying = false, importing = false;
+  bool qr_failed = false, text_failed = false, is_refresh = false, has_lan = true, copying = false, importing = false;
   int tab = 0;  // 0 = 扫码, 1 = 天书
   UINT dpi = 96;
   HFONT font = nullptr;
@@ -890,7 +900,7 @@ void stop_transfer_session(HWND hwnd, const std::shared_ptr<TransferDialogState>
 
 void start_transfer_qr(HWND hwnd, const std::shared_ptr<TransferDialogState>& st, bool refresh = false) {
   stop_transfer_session(hwnd, st);
-  st->is_failed = false;
+  st->qr_failed = false;
   st->is_refresh = refresh;
   SetWindowTextW(st->hwnd_qr_status, refresh ? tr(L"正在刷新二维码…", L"Refreshing QR code…") : tr(L"正在准备…", L"Preparing…"));
   InvalidateRect(st->hwnd_qr_status, nullptr, TRUE);
@@ -913,7 +923,7 @@ void sync_transfer_tab(HWND hwnd, const std::shared_ptr<TransferDialogState>& st
   bool qr = (st->tab == 0);
   ShowWindow(st->hwnd_qr_hint, qr ? SW_SHOW : SW_HIDE);
   ShowWindow(st->hwnd_qr_status, qr ? SW_SHOW : SW_HIDE);
-  ShowWindow(st->btn_open_url, qr ? SW_SHOW : SW_HIDE);
+  ShowWindow(st->btn_open_url, (qr && !st->open_url.empty()) ? SW_SHOW : SW_HIDE);
   ShowWindow(st->hwnd_text_hint, qr ? SW_HIDE : SW_SHOW);
   ShowWindow(st->hwnd_edit, qr ? SW_HIDE : SW_SHOW);
   ShowWindow(st->hwnd_text_status, qr ? SW_HIDE : SW_SHOW);
@@ -959,14 +969,17 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       int bh = S(30), by = ch - S(18) - bh;
       int open_w = is_zh() ? S(116) : S(156);
       st->btn_open_url = mk(L"BUTTON", tr(L"打开迁移页 ↗", L"Open Transfer Page ↗"), WS_TABSTOP | BS_PUSHBUTTON, (cw - open_w) / 2, by, open_w, bh, kIdTfOpenUrl);
-      EnableWindow(st->btn_open_url, FALSE);
-      st->hwnd_text_hint = mk(L"STATIC", tr(L"复制天书到其他设备，或在下方粘贴天书 / JSON 导入", L"Copy Tianshu to another device, or paste Tianshu / JSON below to import"), SS_LEFT, pad, S(52), cw - pad * 2, S(22), 0);
+      const wchar_t* thint = (st->kind == "vip") ? tr(L"复制平台账号天书，或粘贴导入（含凭据，请勿泄露）", L"Copy account Tianshu, or paste to import (contains credentials)")
+                           : (st->kind == "sources") ? tr(L"复制动态音源天书，或粘贴天书 / JSON / 链接导入", L"Copy sources Tianshu, or paste Tianshu / JSON / URL")
+                           : tr(L"复制用户数据天书，或粘贴天书 / JSON 导入", L"Copy user data Tianshu, or paste Tianshu / JSON");
+      st->hwnd_text_hint = mk(L"STATIC", thint, SS_LEFT, pad, S(52), cw - pad * 2, S(22), 0);
       int edit_y = S(78), edit_h = by - edit_y - S(34);
       st->hwnd_edit = mk(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | WS_VSCROLL | WS_HSCROLL,
-                         pad, edit_y, cw - pad * 2, edit_h, 0, WS_EX_CLIENTEDGE);
+                         pad, edit_y, cw - pad * 2, edit_h, kIdTfEdit, WS_EX_CLIENTEDGE);
       st->hwnd_text_status = mk(L"STATIC", L"", SS_LEFT, pad, edit_y + edit_h + S(6), cw - pad * 2, S(22), 0);
       st->btn_copy = mk(L"BUTTON", tr(L"复制天书", L"Copy Tianshu"), WS_TABSTOP | BS_PUSHBUTTON, pad, by, S(92), bh, kIdTfCopy);
       st->btn_import = mk(L"BUTTON", tr(L"导入", L"Import"), WS_TABSTOP | BS_DEFPUSHBUTTON, cw - pad - S(82), by, S(82), bh, kIdTfImport);
+      EnableWindow(st->btn_import, FALSE);
       sync_transfer_tab(hwnd, st);
       return 0;
     }
@@ -996,20 +1009,24 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       TransferStartResult sr; std::vector<uint8_t> png; std::string err;
       { std::lock_guard<std::mutex> lk(st->mu); sr = std::move(st->pending_start); png = std::move(st->pending_png); err = st->pending_err; }
       if (!lp || sr.id.empty()) {
-        st->is_failed = true;
+        st->qr_failed = true;
+        st->open_url.clear();
+        ShowWindow(st->btn_open_url, SW_HIDE);
         SetWindowTextW(st->hwnd_qr_status, utf8_to_wide(err).c_str());
         InvalidateRect(st->hwnd_qr_status, nullptr, TRUE);
         return 0;
       }
+      st->qr_failed = false;
       st->session_id = sr.id;
       st->has_lan = sr.has_lan && !png.empty();
       st->open_url = !sr.local_url.empty() ? sr.local_url : sr.url;
-      EnableWindow(st->btn_open_url, !st->open_url.empty() ? TRUE : FALSE);
+      ShowWindow(st->btn_open_url, (st->tab == 0 && !st->open_url.empty()) ? SW_SHOW : SW_HIDE);
       if (st->qr_bmp) DeleteObject(st->qr_bmp);
       st->qr_bmp = st->has_lan ? decode_png_hbitmap(png, st->qr_w, st->qr_h) : nullptr;
       SetWindowTextW(st->hwnd_qr_status,
                      st->has_lan ? (st->is_refresh ? tr(L"二维码已刷新，等待扫码…", L"QR refreshed, waiting for scan…") : tr(L"等待扫码…", L"Waiting for scan…"))
                                  : tr(L"未检测到局域网，可点击下方打开迁移页", L"No LAN detected, click below to open transfer page"));
+      InvalidateRect(st->hwnd_qr_status, nullptr, TRUE);
       if (st->tab == 0) InvalidateRect(hwnd, &st->qr_rect, TRUE);
       SetTimer(hwnd, kTimerTfPoll, 1500, nullptr);
       return 0;
@@ -1044,14 +1061,15 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       if (!st) return 0;
       st->copying = false;
       EnableWindow(st->btn_copy, TRUE);
+      SendMessageW(st->hwnd_edit, EM_SETREADONLY, st->importing ? TRUE : FALSE, 0);
       std::string txt, err;
       { std::lock_guard<std::mutex> lk(st->mu); txt = std::move(st->pending_copy); err = st->pending_err; }
       if (lp && !txt.empty()) {
-        st->is_failed = false;
+        st->text_failed = false;
         if (st->on_copy) st->on_copy(txt);
         SetWindowTextW(st->hwnd_text_status, tr(L"已复制天书", L"Tianshu copied"));
       } else {
-        st->is_failed = true;
+        st->text_failed = true;
         SetWindowTextW(st->hwnd_text_status, utf8_to_wide(err.empty() ? tr_u8("当前暂无可导出内容", "Nothing to export") : err).c_str());
       }
       InvalidateRect(st->hwnd_text_status, nullptr, TRUE);
@@ -1060,8 +1078,10 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case kMsgTfImportDone: {
       if (!st) return 0;
       st->importing = false;
-      EnableWindow(st->btn_import, TRUE);
+      SendMessageW(st->hwnd_edit, EM_SETREADONLY, st->copying ? TRUE : FALSE, 0);
+      EnableWindow(st->btn_import, has_non_space(read_edit_text(st->hwnd_edit)) ? TRUE : FALSE);
       if (lp) {
+        st->text_failed = false;
         TransferImportResult ir;
         { std::lock_guard<std::mutex> lk(st->mu); ir = std::move(st->pending_import); }
         if (ir.kind.empty()) ir.kind = st->kind;
@@ -1070,22 +1090,32 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       } else {
         std::string err;
         { std::lock_guard<std::mutex> lk(st->mu); err = st->pending_err; }
-        st->is_failed = true;
+        st->text_failed = true;
         SetWindowTextW(st->hwnd_text_status, utf8_to_wide(err.empty() ? tr_u8("导入失败", "Import failed") : err).c_str());
         InvalidateRect(st->hwnd_text_status, nullptr, TRUE);
       }
       return 0;
     }
     case WM_CTLCOLORSTATIC:
-      if (st && st->is_failed && (reinterpret_cast<HWND>(lp) == st->hwnd_qr_status || reinterpret_cast<HWND>(lp) == st->hwnd_text_status)) {
-        SetTextColor(reinterpret_cast<HDC>(wp), RGB(217, 45, 32));
-        SetBkMode(reinterpret_cast<HDC>(wp), TRANSPARENT);
-        return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+      if (st) {
+        HWND target = reinterpret_cast<HWND>(lp);
+        if ((target == st->hwnd_qr_status && st->qr_failed) ||
+            (target == st->hwnd_text_status && st->text_failed)) {
+          SetTextColor(reinterpret_cast<HDC>(wp), RGB(217, 45, 32));
+          SetBkMode(reinterpret_cast<HDC>(wp), TRANSPARENT);
+          return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+        }
       }
       break;
     case WM_COMMAND: {
       if (!st) break;
       int id = LOWORD(wp);
+      if (id == kIdTfEdit && HIWORD(wp) == EN_CHANGE) {
+        st->text_failed = false;
+        if (!st->copying && !st->importing) SetWindowTextW(st->hwnd_text_status, L"");
+        EnableWindow(st->btn_import, (!st->importing && has_non_space(read_edit_text(st->hwnd_edit))) ? TRUE : FALSE);
+        return 0;
+      }
       if (id == kIdTfTabQr && st->tab != 0) { st->tab = 0; sync_transfer_tab(hwnd, st); return 0; }
       if (id == kIdTfTabText && st->tab != 1) { st->tab = 1; sync_transfer_tab(hwnd, st); return 0; }
       if (id == kIdTfOpenUrl && !st->open_url.empty()) {
@@ -1094,9 +1124,11 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       }
       if (id == kIdTfCopy && !st->copying) {
         st->copying = true;
-        st->is_failed = false;
+        st->text_failed = false;
         EnableWindow(st->btn_copy, FALSE);
+        SendMessageW(st->hwnd_edit, EM_SETREADONLY, TRUE, 0);
         SetWindowTextW(st->hwnd_text_status, tr(L"正在导出…", L"Exporting…"));
+        InvalidateRect(st->hwnd_text_status, nullptr, TRUE);
         std::thread([hwnd, st, kind = st->kind]() {
           MuzikoClient cli; TransferExportResult res; std::string err;
           bool ok = cli.transfer_export(kind, res, err);
@@ -1111,14 +1143,14 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
       }
       if (id == kIdTfImport && !st->importing) {
-        std::string raw = wide_to_utf8(read_edit_text(st->hwnd_edit));
-        size_t b = raw.find_first_not_of(" \t\r\n");
-        if (b == std::string::npos) { SetWindowTextW(st->hwnd_text_status, tr(L"请先粘贴天书内容", L"Paste Tianshu content first")); return 0; }
-        raw = raw.substr(b, raw.find_last_not_of(" \t\r\n") - b + 1);
+        std::string raw = trim_ascii_ws(wide_to_utf8(read_edit_text(st->hwnd_edit)));
+        if (raw.empty()) return 0;
         st->importing = true;
-        st->is_failed = false;
+        st->text_failed = false;
         EnableWindow(st->btn_import, FALSE);
+        SendMessageW(st->hwnd_edit, EM_SETREADONLY, TRUE, 0);
         SetWindowTextW(st->hwnd_text_status, tr(L"正在导入…", L"Importing…"));
+        InvalidateRect(st->hwnd_text_status, nullptr, TRUE);
         std::thread([hwnd, st, kind = st->kind, raw]() {
           MuzikoClient cli; TransferImportResult ir; std::string err;
           bool ok = cli.transfer_import(kind, raw, ir, err);
@@ -1224,6 +1256,7 @@ bool show_transfer_dialog(HWND owner, const std::string& kind,
 namespace {
 
 constexpr UINT kMsgSrcOpDone = WM_APP + 69;
+constexpr UINT_PTR kTimerSrcCopied = 704;
 constexpr WORD kIdSrcCopy = 1001, kIdSrcSwitch = 1002, kIdSrcReset = 1003;
 constexpr WORD kIdSrcUp = 1004, kIdSrcDown = 1005, kIdSrcDel = 1006;
 
@@ -1231,10 +1264,10 @@ struct SourcesDialogState {
   MuzikoClient::SourcesResult res;
   MuzikoClient::SourcesResult pending_res;
   std::string pending_err, pending_keep_id;
-  bool pending_exit_edit = false, pending_is_save = false, pending_is_init = false;
-  HWND lv = nullptr, ed = nullptr;
+  bool pending_exit_edit = false, pending_is_save = false, pending_is_init = false, pending_copy_after = false;
+  HWND lv = nullptr, ed_hint = nullptr, ed = nullptr;
   HWND btn_cp = nullptr, btn_reset = nullptr, btn_sw = nullptr;
-  HWND btn_up = nullptr, btn_dn = nullptr, btn_del = nullptr, btn_save = nullptr;
+  HWND btn_up = nullptr, btn_dn = nullptr, btn_del = nullptr, btn_save = nullptr, prev_focus = nullptr;
   HFONT font = nullptr, bold_font = nullptr;
   bool edit_mode = false, syncing = false, busy = false, saving = false, loaded = false, done = false, changed = false;
   std::function<void(const std::string&)> on_copy;
@@ -1261,7 +1294,7 @@ struct SourcesDialogState {
     ShowWindow(btn_del, show ? SW_SHOW : SW_HIDE);
     if (!show) return;
     int sel = (!busy && loaded) ? selected_row() : -1;
-    bool can_up = false, can_dn = false, can_del = (sel >= 0);
+    bool can_up = false, can_dn = false, can_del = (sel >= 0 && res.rows[static_cast<size_t>(sel)].id != "library");
     if (sel >= 0) {
       std::string g = group_of(res.rows[static_cast<size_t>(sel)].id);
       if (!g.empty()) {
@@ -1279,6 +1312,9 @@ struct SourcesDialogState {
   }
 
   void set_busy(bool on) {
+    if (on) {
+      prev_focus = GetFocus();
+    }
     busy = on;
     BOOL ready = (!on && loaded) ? TRUE : FALSE;
     if (btn_cp) EnableWindow(btn_cp, ready);
@@ -1288,21 +1324,28 @@ struct SourcesDialogState {
     if (lv) EnableWindow(lv, !on ? TRUE : FALSE);
     if (ed) SendMessageW(ed, EM_SETREADONLY, on ? TRUE : FALSE, 0);
     sync_buttons();
+    if (!on) {
+      HWND target = prev_focus;
+      prev_focus = nullptr;
+      if (target && IsWindow(target) && IsWindowVisible(target) && IsWindowEnabled(target)) {
+        SetFocus(target);
+      } else if (!edit_mode && lv && IsWindowVisible(lv) && IsWindowEnabled(lv)) {
+        SetFocus(lv);
+      }
+    }
   }
 
   std::string read_editor_text() const {
-    int len = GetWindowTextLengthW(ed);
-    std::wstring wraw(static_cast<size_t>(len), L'\0');
-    if (len > 0) GetWindowTextW(ed, wraw.data(), len + 1);
-    return wide_to_utf8(wraw);
+    return normalize_lf(wide_to_utf8(read_edit_text(ed)));
   }
 
   static std::string raw_or_empty_obj(std::string raw) {
-    return raw.find_first_not_of(" \t\r\n") == std::string::npos ? "{}" : std::move(raw);
+    return trim_ascii_ws(raw).empty() ? "{}" : std::move(raw);
   }
 
   void sync_view(const std::string& keep_id = "") {
     ShowWindow(lv, edit_mode ? SW_HIDE : SW_SHOW);
+    ShowWindow(ed_hint, edit_mode ? SW_SHOW : SW_HIDE);
     ShowWindow(ed, edit_mode ? SW_SHOW : SW_HIDE);
     SetWindowTextW(btn_sw, edit_mode ? tr(L"开关", L"Switches") : tr(L"编辑", L"Edit"));
     if (edit_mode) { sync_buttons(); return; }
@@ -1330,13 +1373,19 @@ struct SourcesDialogState {
   }
 };
 
+void copy_sources_tianshu(HWND hwnd, const std::shared_ptr<SourcesDialogState>& st) {
+  if (st->on_copy) st->on_copy(st->res.tianshu.empty() ? "{}" : st->res.tianshu);
+  SetWindowTextW(st->btn_cp, tr(L"已复制", L"Copied"));
+  SetTimer(hwnd, kTimerSrcCopied, 1500, nullptr);
+}
+
 void start_sources_op(HWND hwnd, const std::shared_ptr<SourcesDialogState>& st,
                       MuzikoClient::SourcesRequest req, const std::string& keep_id = "",
-                      bool exit_edit = false, bool is_save = false, bool is_init = false) {
+                      bool exit_edit = false, bool is_save = false, bool is_init = false, bool copy_after = false) {
   if (st->busy) return;
   st->saving = is_save;
   st->set_busy(true);
-  std::thread([hwnd, st, req = std::move(req), keep_id, exit_edit, is_save, is_init]() {
+  std::thread([hwnd, st, req = std::move(req), keep_id, exit_edit, is_save, is_init, copy_after]() {
     MuzikoClient::SourcesResult next;
     std::string e;
     bool ok = MuzikoClient{}.manage_sources(req, next, e);
@@ -1349,6 +1398,7 @@ void start_sources_op(HWND hwnd, const std::shared_ptr<SourcesDialogState>& st,
       st->pending_exit_edit = exit_edit;
       st->pending_is_save = is_save;
       st->pending_is_init = is_init;
+      st->pending_copy_after = copy_after;
     }
     if (st->alive.load()) PostMessageW(hwnd, kMsgSrcOpDone, ok ? 1 : 0, 0);
   }).detach();
@@ -1362,10 +1412,15 @@ LRESULT CALLBACK sources_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     return TRUE;
   }
   if (!st) return DefWindowProcW(hwnd, msg, wp, lp);
+  if (msg == WM_TIMER && wp == kTimerSrcCopied) {
+    KillTimer(hwnd, kTimerSrcCopied);
+    SetWindowTextW(st->btn_cp, tr(L"天书", L"Tianshu"));
+    return 0;
+  }
   if (msg == kMsgSrcOpDone) {
     MuzikoClient::SourcesResult next;
     std::string err, keep_id;
-    bool exit_edit = false, is_save = false, is_init = false;
+    bool exit_edit = false, is_save = false, is_init = false, copy_after = false;
     {
       std::lock_guard<std::mutex> lk(st->mu);
       next = std::move(st->pending_res);
@@ -1374,6 +1429,7 @@ LRESULT CALLBACK sources_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
       exit_edit = st->pending_exit_edit;
       is_save = st->pending_is_save;
       is_init = st->pending_is_init;
+      copy_after = st->pending_copy_after;
     }
     st->saving = false;
     if (!wp) {
@@ -1398,9 +1454,15 @@ LRESULT CALLBACK sources_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     }
     if (exit_edit) st->edit_mode = false;
     SetWindowTextW(st->ed, utf8_to_wide(st->res.json).c_str());
-    st->set_busy(false);
     st->sync_view(keep_id);
+    st->set_busy(false);
+    if (copy_after) copy_sources_tianshu(hwnd, st);
     return 0;
+  }
+  if (msg == WM_CTLCOLORSTATIC && reinterpret_cast<HWND>(lp) == st->ed_hint) {
+    SetTextColor(reinterpret_cast<HDC>(wp), GetSysColor(COLOR_GRAYTEXT));
+    SetBkMode(reinterpret_cast<HDC>(wp), TRANSPARENT);
+    return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
   }
   if (msg == WM_NOTIFY) {
     auto* hdr = reinterpret_cast<NMHDR*>(lp);
@@ -1447,7 +1509,17 @@ LRESULT CALLBACK sources_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     if (id == IDCANCEL) { if (st->saving) return 0; st->done = true; DestroyWindow(hwnd); return 0; }
     if (st->busy || !st->loaded) return 0;
     if (id == kIdSrcCopy) {
-      if (st->on_copy) st->on_copy(st->res.tianshu.empty() ? "{}" : st->res.tianshu);
+      if (st->edit_mode) {
+        std::string raw = st->read_editor_text();
+        if (raw != normalize_lf(st->res.json)) {
+          MuzikoClient::SourcesRequest req;
+          req.raw = SourcesDialogState::raw_or_empty_obj(std::move(raw));
+          req.preview = true;
+          start_sources_op(hwnd, st, std::move(req), "", false, false, false, true);
+          return 0;
+        }
+      }
+      copy_sources_tianshu(hwnd, st);
       return 0;
     }
     if (id == kIdSrcReset) {
@@ -1461,12 +1533,23 @@ LRESULT CALLBACK sources_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
       int sel = st->selected_row();
       if (sel < 0 || st->edit_mode) return 0;
       std::string tid = st->res.rows[static_cast<size_t>(sel)].id;
+      if (id == kIdSrcDel && tid == "library") return 0;
       MuzikoClient::SourcesRequest req;
       req.raw = st->res.json.empty() ? "{}" : st->res.json;
       req.preview = true;
-      if (id == kIdSrcDel) req.del = tid;
-      else req.move = tid + (id == kIdSrcUp ? ":up" : ":down");
-      start_sources_op(hwnd, st, std::move(req), id == kIdSrcDel ? "" : tid);
+      std::string keep = tid;
+      if (id == kIdSrcDel) {
+        req.del = tid;
+        keep.clear();
+        for (size_t i = static_cast<size_t>(sel) + 1; i < st->res.rows.size(); ++i) {
+          const auto& rid = st->res.rows[i].id;
+          if (rid.rfind(tid + ":", 0) != 0 && rid.rfind(tid + ".", 0) != 0) { keep = rid; break; }
+        }
+        if (keep.empty() && sel > 0) keep = st->res.rows[static_cast<size_t>(sel - 1)].id;
+      } else {
+        req.move = tid + (id == kIdSrcUp ? ":up" : ":down");
+      }
+      start_sources_op(hwnd, st, std::move(req), keep);
       return 0;
     }
     if (id == kIdSrcSwitch) {
@@ -1476,7 +1559,7 @@ LRESULT CALLBACK sources_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         st->sync_view();
       } else {
         std::string raw = st->read_editor_text();
-        if (raw == st->res.json) {
+        if (raw == normalize_lf(st->res.json)) {
           st->edit_mode = false;
           st->sync_view();
         } else {
@@ -1497,6 +1580,7 @@ LRESULT CALLBACK sources_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
   }
   if (msg == WM_CLOSE) { if (st->saving) return 0; st->done = true; DestroyWindow(hwnd); return 0; }
   if (msg == WM_DESTROY) {
+    KillTimer(hwnd, kTimerSrcCopied);
     st->alive.store(false);
     if (st->font) { DeleteObject(st->font); st->font = nullptr; }
     if (st->bold_font) { DeleteObject(st->bold_font); st->bold_font = nullptr; }
@@ -1544,11 +1628,15 @@ bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out,
   }
   RECT rc{}; GetClientRect(dlg, &rc);
   int body_w = rc.right - pad * 2, body_h = rc.bottom - pad * 3 - bh;
-  st->lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS, pad, pad, body_w, body_h, dlg, nullptr, hinst, nullptr);
+  int hint_h = scale_px(20, dpi), hint_gap = scale_px(6, dpi);
+  st->lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_TABSTOP | LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS, pad, pad, body_w, body_h, dlg, nullptr, hinst, nullptr);
   ListView_SetExtendedListViewStyle(st->lv, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT);
   LVCOLUMNW col{}; col.mask = LVCF_WIDTH; col.cx = body_w - scale_px(24, dpi);
   ListView_InsertColumn(st->lv, 0, &col);
-  st->ed = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN, pad, pad, body_w, body_h, dlg, nullptr, hinst, nullptr);
+  st->ed_hint = CreateWindowExW(0, L"STATIC", tr(L"编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", L"Edit muziko.src JSON, or paste Tianshu / config URL"),
+                                WS_CHILD | SS_LEFT | SS_NOPREFIX, pad, pad, body_w, hint_h, dlg, nullptr, hinst, nullptr);
+  st->ed = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN,
+                           pad, pad + hint_h + hint_gap, body_w, body_h - hint_h - hint_gap, dlg, nullptr, hinst, nullptr);
   int by = rc.bottom - pad - bh;
   st->btn_cp = CreateWindowExW(0, L"BUTTON", tr(L"天书", L"Tianshu"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, pad, by, bw, bh, dlg, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kIdSrcCopy)), hinst, nullptr);
   st->btn_reset = CreateWindowExW(0, L"BUTTON", tr(L"默认", L"Default"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, pad + bw + gap, by, bw, bh, dlg, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kIdSrcReset)), hinst, nullptr);
@@ -1559,7 +1647,7 @@ bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out,
   st->btn_sw = CreateWindowExW(0, L"BUTTON", initial_edit ? tr(L"开关", L"Switches") : tr(L"编辑", L"Edit"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, rc.right - pad - bw * 2 - gap, by, bw, bh, dlg, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kIdSrcSwitch)), hinst, nullptr);
   st->btn_save = CreateWindowExW(0, L"BUTTON", tr(L"保存", L"Save"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, rc.right - pad - bw, by, bw, bh, dlg, reinterpret_cast<HMENU>(IDOK), hinst, nullptr);
   if (st->font) {
-    for (HWND c : {st->lv, st->ed, st->btn_cp, st->btn_reset, st->btn_up, st->btn_dn, st->btn_del, st->btn_sw, st->btn_save}) {
+    for (HWND c : {st->lv, st->ed_hint, st->ed, st->btn_cp, st->btn_reset, st->btn_up, st->btn_dn, st->btn_del, st->btn_sw, st->btn_save}) {
       SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
     }
   }

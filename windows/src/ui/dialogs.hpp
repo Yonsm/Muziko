@@ -12,6 +12,14 @@
 
 namespace muziko::dialogs {
 
+/// 去除字符串首尾 ASCII 空白字符（空格、制表符、换行符）。
+inline std::string trim_ascii_ws(std::string s) {
+  size_t b = s.find_first_not_of(" \t\r\n");
+  if (b == std::string::npos) return {};
+  size_t e = s.find_last_not_of(" \t\r\n");
+  return s.substr(b, e - b + 1);
+}
+
 /// 系统原生文件夹选择对话框（IFileOpenDialog）。
 bool pick_folder(HWND owner, const std::wstring& title, std::string& path_utf8_out);
 
