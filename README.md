@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="server/web/icon.svg" width="96" height="96" alt="Muziko 众乐乐">
+  <a href="https://muziko.me"><img src="server/web/icon.svg" width="96" height="96" alt="Muziko 众乐乐"></a>
 </p>
 
 <h1 align="center">Muziko · 众乐乐</h1>
