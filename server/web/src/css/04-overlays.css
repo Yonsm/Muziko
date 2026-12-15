@@ -67,7 +67,7 @@
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
   }
   .sheet-body { flex: 1; overflow: hidden; padding: 6px clamp(16px, 3.2vw, 32px) clamp(14px, 2.4vw, 24px); display: flex; flex-direction: column; contain: paint; }
-  .sheet-body, .np-right, #lrcWrap, .queue-box, .acc-list, .about-scroll, .pl-pick-list, .dl-err-list, .update-notes, #accCookieInput, #srcText { overscroll-behavior: contain; }
+  .sheet-body, .np-right, #lrcWrap, .queue-box, .acc-list, .about-scroll, .pl-pick-list, .dl-err-list, .update-notes, #accCookieInput, #srcText, #tfTextInput { overscroll-behavior: contain; }
   :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes) { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
   :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar { width: 8px; height: 8px; }
   :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar-track { background: transparent; border-radius: 999px; }
@@ -408,7 +408,7 @@
     background: var(--bg); color: var(--text); font-size: 16px; margin-bottom: 10px; outline: none;
     resize: vertical; max-height: 45vh; transition: border-color 0.15s, box-shadow 0.15s;
   }
-  textarea.modal-input { white-space: pre; overflow-x: auto; }
+  #srcText { white-space: pre; overflow-x: auto; }
   .modal-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .modal-btns { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; flex-shrink: 0; }
   .modal-btns .modal-btn-lead { margin-right: auto; }
