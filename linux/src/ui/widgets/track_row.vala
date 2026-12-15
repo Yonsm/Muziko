@@ -70,7 +70,7 @@ namespace Muziko {
                 var vip = new Gtk.Label (track.vip_tag);
                 vip.valign = Gtk.Align.CENTER;
                 vip.add_css_class (unlocked ? "mz-vip-on" : "mz-vip-off");
-                vip.tooltip_text = unlocked ? "会员已解锁，可播放" : "需对应平台会员或数字专辑，当前可能无法播放";
+                vip.tooltip_text = unlocked ? tr ("会员已解锁，可播放", "VIP unlocked") : tr ("需对应平台会员或数字专辑，当前可能无法播放", "Requires VIP or digital album");
                 append (vip);
             }
 
@@ -85,7 +85,7 @@ namespace Muziko {
             var more_btn = new Gtk.Button.from_icon_name ("mz-more-symbolic");
             more_btn.add_css_class ("mz-icon-btn");
             more_btn.valign = Gtk.Align.CENTER;
-            more_btn.tooltip_text = "更多操作";
+            more_btn.tooltip_text = tr ("更多操作", "More");
             more_btn.clicked.connect (() => {
                 MenuCallback? on_rem = null;
                 if (show_remove_playlist) on_rem = () => remove_playlist_requested (track_for_menu.canonical_key ());
@@ -495,21 +495,21 @@ namespace Muziko {
             var pop = make_popover (anchor, out box, x, y);
             var parent_win = anchor.get_root () as Gtk.Window;
 
-            var b_play = make_menu_btn ("立即播放", false, "mz-play-symbolic");
+            var b_play = make_menu_btn (tr ("立即播放", "Play Now"), false, "mz-play-symbolic");
             b_play.clicked.connect (() => { pop.popdown (); on_play (); });
             box.append (b_play);
             if (on_remove_queue == null && track.kind != "radio") {
-                var b_next = make_menu_btn ("下一首播", false, "mz-plus-symbolic");
+                var b_next = make_menu_btn (tr ("下一首播", "Play Next"), false, "mz-plus-symbolic");
                 b_next.clicked.connect (() => { pop.popdown (); controller.enqueue_next (track.copy ()); });
                 box.append (b_next);
             }
             bool fav = controller.is_track_favorite (track);
-            string fav_label = track.kind == "radio" ? "收藏电台" : "加入收藏";
-            var b_fav = make_menu_btn (fav ? "取消收藏" : fav_label, false, fav ? "mz-heart-fill-symbolic" : "mz-heart-symbolic");
+            string fav_label = track.kind == "radio" ? tr ("收藏电台", "Favorite") : tr ("加入收藏", "Favorite");
+            var b_fav = make_menu_btn (fav ? tr ("取消收藏", "Unfavorite") : fav_label, false, fav ? "mz-heart-fill-symbolic" : "mz-heart-symbolic");
             b_fav.clicked.connect (() => { pop.popdown (); controller.toggle_favorite (track.copy ()); });
             box.append (b_fav);
             if (track.kind != "radio" && (on_add_playlist != null || parent_win != null)) {
-                var b_pl = make_menu_btn ("加入歌单", false, "mz-playlist-add-symbolic");
+                var b_pl = make_menu_btn (tr ("加入歌单", "Add to Playlist"), false, "mz-playlist-add-symbolic");
                 b_pl.clicked.connect (() => {
                     pop.popdown ();
                     if (on_add_playlist != null) on_add_playlist ();
@@ -518,7 +518,7 @@ namespace Muziko {
                 box.append (b_pl);
             }
             if (controller.library_enabled && track.is_downloadable ()) {
-                var b_dl = make_menu_btn (track.kind == "podcast" ? "下载单集" : "下载歌曲", false, "mz-download-symbolic");
+                var b_dl = make_menu_btn (track.kind == "podcast" ? tr ("下载单集", "Download Episode") : tr ("下载歌曲", "Download Track"), false, "mz-download-symbolic");
                 b_dl.clicked.connect (() => {
                     pop.popdown ();
                     var dl_list = new GenericArray<TrackItem> ();
@@ -528,7 +528,7 @@ namespace Muziko {
                 box.append (b_dl);
             }
             if (track.kind == "library" && track.url.length > 0 && FileUtils.test (track.url, FileTest.IS_REGULAR)) {
-                var b_dir = make_menu_btn ("打开目录", false, "mz-folder-symbolic");
+                var b_dir = make_menu_btn (tr ("打开目录", "Open Folder"), false, "mz-folder-symbolic");
                 string dir_path = Path.get_dirname (track.url);
                 b_dir.clicked.connect (() => {
                     pop.popdown ();
@@ -537,22 +537,22 @@ namespace Muziko {
                 box.append (b_dir);
             }
             box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-            var b_info = make_menu_btn ("曲目详情", false, "mz-info-symbolic");
+            var b_info = make_menu_btn (tr ("曲目详情", "Track Details"), false, "mz-info-symbolic");
             b_info.clicked.connect (() => { pop.popdown (); show_track_info_dialog (parent_win, track, controller); });
             box.append (b_info);
             if (on_remove_queue != null) {
                 box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                var b_rm = make_menu_btn ("移出队列", true, "mz-trash-symbolic");
+                var b_rm = make_menu_btn (tr ("移出队列", "Remove from Queue"), true, "mz-trash-symbolic");
                 b_rm.clicked.connect (() => { pop.popdown (); on_remove_queue (); });
                 box.append (b_rm);
             } else if (on_remove_pl != null) {
                 box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                var b_rm = make_menu_btn ("移出歌单", true, "mz-trash-symbolic");
+                var b_rm = make_menu_btn (tr ("移出歌单", "Remove from Playlist"), true, "mz-trash-symbolic");
                 b_rm.clicked.connect (() => { pop.popdown (); on_remove_pl (); });
                 box.append (b_rm);
             } else if (controller.library_enabled && track.kind == "library" && track.local_file ().length > 0) {
                 box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                var b_del = make_menu_btn ("从曲库删除", true, "mz-trash-symbolic");
+                var b_del = make_menu_btn (tr ("从曲库删除", "Delete from Library"), true, "mz-trash-symbolic");
                 b_del.clicked.connect (() => { pop.popdown (); controller.delete_local_requested (track.copy ()); });
                 box.append (b_del);
             }
@@ -563,7 +563,7 @@ namespace Muziko {
         public static void copy_text (Gtk.Widget anchor, string text, PlaybackController controller) {
             if (text.length == 0) return;
             anchor.get_clipboard ().set_text (text);
-            controller.toast_requested ("已复制", false);
+            controller.toast_requested (tr ("已复制", "Copied"), false);
         }
 
         private static void append_info_row (
@@ -593,7 +593,7 @@ namespace Muziko {
             v.xalign = 1.0f;
             v.hexpand = true;
             v.ellipsize = Pango.EllipsizeMode.MIDDLE;
-            v.tooltip_text = copyable ? @"点击复制：$value" : value;
+            v.tooltip_text = copyable ? tr (@"点击复制：$value", @"Click to copy: $value") : value;
 
             row.append (k);
             row.append (v);
@@ -609,13 +609,13 @@ namespace Muziko {
 
         public static void show_track_info_dialog (Gtk.Window? parent, TrackItem track, PlaybackController controller) {
             var dlg = new Gtk.Window ();
-            dlg.title = "曲目详情";
+            dlg.title = tr ("曲目详情", "Track Details");
             dlg.modal = true;
             if (parent != null) dlg.transient_for = parent;
             prepare_modal_window (dlg, parent, 500);
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            outer.append (new ModalHeader ("曲目详情", () => dlg.close ()));
+            outer.append (new ModalHeader (tr ("曲目详情", "Track Details"), () => dlg.close ()));
 
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
             root.vexpand = true;
@@ -626,48 +626,48 @@ namespace Muziko {
             list.valign = Gtk.Align.START;
             var all_lines = new StringBuilder ();
 
-            append_info_row (list, dlg, all_lines, controller, "曲目标题", track.title, true);
-            append_info_row (list, dlg, all_lines, controller, "歌手频道", track.artist, true);
-            append_info_row (list, dlg, all_lines, controller, "所属专辑", track.album, true);
-            string kind_lbl = track.kind == "library" ? "曲库" : (track.kind == "online" ? "发现" : (track.kind == "podcast" ? "播客" : (track.kind == "radio" ? "电台" : track.kind)));
+            append_info_row (list, dlg, all_lines, controller, tr ("曲目标题", "Title"), track.title, true);
+            append_info_row (list, dlg, all_lines, controller, tr ("歌手频道", "Artist"), track.artist, true);
+            append_info_row (list, dlg, all_lines, controller, tr ("所属专辑", "Album"), track.album, true);
+            string kind_lbl = track.kind == "library" ? tr ("曲库", "Library") : (track.kind == "online" ? tr ("发现", "Discover") : (track.kind == "podcast" ? tr ("播客", "Podcast") : (track.kind == "radio" ? tr ("电台", "Radio") : track.kind)));
             string src_lbl = track.source.length > 0 ? @"$kind_lbl · $(track.source_badge ()) ($(track.source))" : kind_lbl;
-            append_info_row (list, dlg, all_lines, controller, "来源类型", src_lbl);
-            append_info_row (list, dlg, all_lines, controller, "曲目编号", track.rid, true);
-            append_info_row (list, dlg, all_lines, controller, "曲库目录", track.dir, true);
-            append_info_row (list, dlg, all_lines, controller, "会员标识", track.vip_tag);
+            append_info_row (list, dlg, all_lines, controller, tr ("来源类型", "Source"), src_lbl);
+            append_info_row (list, dlg, all_lines, controller, tr ("曲目编号", "Item ID"), track.rid, true);
+            append_info_row (list, dlg, all_lines, controller, tr ("曲库目录", "Folder"), track.dir, true);
+            append_info_row (list, dlg, all_lines, controller, tr ("会员标识", "Access"), track.vip_tag);
             var cur = controller.current_track ();
             bool is_cur = cur != null && cur.canonical_key () == track.canonical_key ();
             var tech_parts = new GenericArray<string> ();
             if (is_cur && track.kind == "online") tech_parts.add (controller.config.audio_quality.label ());
             if (track.codec.length > 0) tech_parts.add (track.codec.up ());
             if (track.bitrate > 0) tech_parts.add (@"$(track.bitrate) kbps");
-            if (is_cur && controller.is_proxied) tech_parts.add ("代理");
+            if (is_cur && controller.is_proxied) tech_parts.add (tr ("代理", "Proxy"));
             if (tech_parts.length > 0) {
                 var sb = new StringBuilder ();
                 for (int i = 0; i < tech_parts.length; i++) {
                     if (i > 0) sb.append (" · ");
                     sb.append (tech_parts[i]);
                 }
-                append_info_row (list, dlg, all_lines, controller, "音频参数", sb.str);
+                append_info_row (list, dlg, all_lines, controller, tr ("音频参数", "Audio"), sb.str);
             }
-            append_info_row (list, dlg, all_lines, controller, "曲目时长", track.duration);
-            append_info_row (list, dlg, all_lines, controller, "发布时间", track.pub_date);
+            append_info_row (list, dlg, all_lines, controller, tr ("曲目时长", "Length"), track.duration);
+            append_info_row (list, dlg, all_lines, controller, tr ("发布时间", "Date"), track.pub_date);
             if (track.country.length > 0) {
                 var cname = region_display_name (track.country, track.kind == "radio");
                 var code = track.country.up ();
-                append_info_row (list, dlg, all_lines, controller, "国家地区", (cname.length > 0 && cname != code) ? @"$cname ($code)" : code);
+                append_info_row (list, dlg, all_lines, controller, tr ("国家地区", "Region"), (cname.length > 0 && cname != code) ? @"$cname ($code)" : code);
             }
-            append_info_row (list, dlg, all_lines, controller, "所属分类", track.category);
-            append_info_row (list, dlg, all_lines, controller, "曲目标签", track.tags);
-            append_info_row (list, dlg, all_lines, controller, "本地路径", track.local_file (), true);
-            append_info_row (list, dlg, all_lines, controller, "曲目地址", track.url, true);
-            if (track.direct_url != track.url) append_info_row (list, dlg, all_lines, controller, "直链地址", track.direct_url, true);
-            if (track.raw_url != track.url && track.raw_url != track.direct_url) append_info_row (list, dlg, all_lines, controller, "来源地址", track.raw_url, true);
+            append_info_row (list, dlg, all_lines, controller, tr ("所属分类", "Genre"), track.category);
+            append_info_row (list, dlg, all_lines, controller, tr ("曲目标签", "Tags"), track.tags);
+            append_info_row (list, dlg, all_lines, controller, tr ("本地路径", "File"), track.local_file (), true);
+            append_info_row (list, dlg, all_lines, controller, tr ("曲目地址", "Track"), track.url, true);
+            if (track.direct_url != track.url) append_info_row (list, dlg, all_lines, controller, tr ("直链地址", "Direct"), track.direct_url, true);
+            if (track.raw_url != track.url && track.raw_url != track.direct_url) append_info_row (list, dlg, all_lines, controller, tr ("来源地址", "Link"), track.raw_url, true);
             var play_uri = is_cur ? controller.active_playback_uri : "";
             if (play_uri.length > 0 && play_uri != track.url && play_uri != track.direct_url && play_uri != track.raw_url) {
-                append_info_row (list, dlg, all_lines, controller, controller.is_proxied ? "代理地址" : "播放地址", play_uri, true);
+                append_info_row (list, dlg, all_lines, controller, controller.is_proxied ? tr ("代理地址", "Proxy") : tr ("播放地址", "Stream"), play_uri, true);
             }
-            append_info_row (list, dlg, all_lines, controller, "封面链接", track.pic, true);
+            append_info_row (list, dlg, all_lines, controller, tr ("封面链接", "Cover"), track.pic, true);
 
             var scroll = new Gtk.ScrolledWindow ();
             scroll.vexpand = true;
@@ -680,7 +680,7 @@ namespace Muziko {
 
             var foot = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             foot.halign = Gtk.Align.END;
-            var btn_copy_all = new Gtk.Button.with_label ("复制全部");
+            var btn_copy_all = new Gtk.Button.with_label (tr ("复制全部", "Copy All"));
             btn_copy_all.add_css_class ("mz-btn-soft");
             btn_copy_all.clicked.connect (() => copy_text (dlg, all_lines.str, controller));
             foot.append (btn_copy_all);
@@ -706,7 +706,7 @@ namespace Muziko {
                     } catch (Error e) {}
                     if (origin.length > 0) Idle.add (() => {
                         if (dlg.visible && origin != u1 && origin != u2 && origin != u3) {
-                            append_info_row (list, dlg, all_lines, controller, "原始地址", origin, true);
+                            append_info_row (list, dlg, all_lines, controller, tr ("原始地址", "Origin"), origin, true);
                         }
                         return Source.REMOVE;
                     });
@@ -828,7 +828,7 @@ namespace Muziko {
                 var more_btn = new Gtk.Button.from_icon_name ("mz-more-symbolic");
                 more_btn.add_css_class ("mz-icon-btn");
                 more_btn.valign = Gtk.Align.CENTER;
-                more_btn.tooltip_text = "更多操作";
+                more_btn.tooltip_text = tr ("更多操作", "More");
                 more_btn.clicked.connect (() => on_context (more_btn, -1, -1));
                 row.append (more_btn);
                 var rclick = new Gtk.GestureClick (); rclick.button = Gdk.BUTTON_SECONDARY;
@@ -857,7 +857,7 @@ namespace Muziko {
             wrap.append (lbl);
 
             if (on_retry != null) {
-                var btn = new Gtk.Button.with_label ("重试");
+                var btn = new Gtk.Button.with_label (tr ("重试", "Retry"));
                 btn.add_css_class ("mz-btn-primary");
                 btn.add_css_class ("mz-err-retry");
                 btn.halign = Gtk.Align.CENTER;

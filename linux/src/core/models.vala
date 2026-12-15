@@ -15,9 +15,9 @@ namespace Muziko {
 
         public string label () {
             switch (this) {
-                case STANDARD: return "标准";
-                case LOSSLESS: return "无损";
-                default: return "极高";
+                case STANDARD: return tr ("标准", "Standard");
+                case LOSSLESS: return tr ("无损", "Lossless");
+                default: return tr ("极高", "High");
             }
         }
 
@@ -48,10 +48,10 @@ namespace Muziko {
 
         public string label () {
             switch (this) {
-                case SINGLE: return "单曲循环";
-                case SHUFFLE: return "随机播放";
-                case ORDER: return "顺序播放";
-                default: return "列表循环";
+                case SINGLE: return tr ("单曲循环", "Repeat One");
+                case SHUFFLE: return tr ("随机播放", "Shuffle");
+                case ORDER: return tr ("顺序播放", "Sequential");
+                default: return tr ("列表循环", "Repeat All");
             }
         }
 
@@ -131,18 +131,18 @@ namespace Muziko {
                 if (category.length > 0 && codec_str.length > 0) return @"$category · $codec_str";
                 if (category.length > 0) return category;
                 if (codec_str.length > 0) return codec_str;
-                return "网络电台";
+                return tr ("网络电台", "Internet Radio");
             }
             if (kind == "podcast") {
                 if (artist.length > 0 && pub_date.length > 0) return @"$artist · $pub_date";
                 if (artist.length > 0) return artist;
                 if (pub_date.length > 0) return pub_date;
-                return "精选播客";
+                return tr ("精选播客", "Podcast");
             }
             if (artist.length > 0 && album.length > 0) return @"$artist · $album";
             if (artist.length > 0) return artist;
             if (album.length > 0) return album;
-            return kind == "library" ? "本地曲库" : source_badge ();
+            return kind == "library" ? tr ("本地曲库", "Local Library") : source_badge ();
         }
 
         public string local_file () {
@@ -150,15 +150,15 @@ namespace Muziko {
         }
 
         public string source_badge () {
-            if (kind == "radio") return source.length > 0 ? lookup_source_name (source, "radio") : "电台";
-            if (kind == "podcast") return source.length > 0 ? lookup_source_name (source, "podcast") : "播客";
-            return kind == "library" ? "曲库" : provider_short_name (source);
+            if (kind == "radio") return source.length > 0 ? lookup_source_name (source, "radio") : tr ("电台", "Radio");
+            if (kind == "podcast") return source.length > 0 ? lookup_source_name (source, "podcast") : tr ("播客", "Podcast");
+            return kind == "library" ? tr ("曲库", "Library") : provider_short_name (source);
         }
 
         public string subtitle () {
             var parts = new GenericArray<string> ();
             if (kind == "radio") {
-                var cat = category.length > 0 ? category : "综合";
+                var cat = category.length > 0 ? category : tr ("综合", "General");
                 parts.add (cat);
                 if (codec.length > 0 || bitrate > 0) {
                     var fmt = codec.length > 0 && bitrate > 0 ? @"$codec $(bitrate)k" : (codec.length > 0 ? codec : @"$(bitrate)k");
@@ -166,24 +166,24 @@ namespace Muziko {
                 }
                 if (country.length > 0) parts.add (country);
                 if (tags.length > 0) parts.add (tags);
-                return join_parts (parts, "网络电台");
+                return join_parts (parts, tr ("网络电台", "Internet Radio"));
             }
             if (kind == "podcast") {
                 if (artist.length > 0) parts.add (artist);
                 if (pub_date.length > 0) parts.add (pub_date);
                 if (duration.length > 0) parts.add (duration);
-                return join_parts (parts, "播客节目");
+                return join_parts (parts, tr ("播客节目", "Podcast Episode"));
             }
             if (kind == "library") {
                 if (artist.length > 0) parts.add (artist);
                 if (album.length > 0) parts.add (album);
                 else if (parts.length == 0 && dir.length > 0) parts.add (dir);
-                return join_parts (parts, "曲库");
+                return join_parts (parts, tr ("曲库", "Library"));
             }
             if (artist.length > 0) parts.add (artist);
             if (album.length > 0) parts.add (album);
             if (duration.length > 0) parts.add (duration);
-            return join_parts (parts, "音乐");
+            return join_parts (parts, tr ("音乐", "Music"));
         }
 
         public TrackItem copy () {
@@ -372,7 +372,7 @@ namespace Muziko {
             var f = new PodcastFeed ();
             f.id = id;
             f.name = name;
-            f.category = json_str (obj, "category", "播客");
+            f.category = json_str (obj, "category", tr ("播客", "Podcast"));
             f.url = url;
             f.pic = json_str (obj, "pic");
             f.source = json_str (obj, "source");
@@ -592,21 +592,21 @@ namespace Muziko {
 
     public string region_display_name (string code, bool is_radio = false) {
         var up = code.up ();
-        if (is_radio && up.length == 0) return "全球";
+        if (is_radio && up.length == 0) return tr ("全球", "Global");
         switch (up) {
-            case "CN": return "中国";
-            case "HK": return "中国香港";
-            case "MO": return "中国澳门";
-            case "TW": return "中国台湾";
-            case "US": return "美国";
-            case "GB": return "英国";
-            case "JP": return "日本";
-            case "KR": return "韩国";
-            case "DE": return "德国";
-            case "FR": return "法国";
-            case "SG": return "新加坡";
-            case "CA": return "加拿大";
-            case "AU": return "澳大利亚";
+            case "CN": return tr ("中国", "China");
+            case "HK": return tr ("中国香港", "Hong Kong");
+            case "MO": return tr ("中国澳门", "Macao");
+            case "TW": return tr ("中国台湾", "Taiwan");
+            case "US": return tr ("美国", "United States");
+            case "GB": return tr ("英国", "United Kingdom");
+            case "JP": return tr ("日本", "Japan");
+            case "KR": return tr ("韩国", "South Korea");
+            case "DE": return tr ("德国", "Germany");
+            case "FR": return tr ("法国", "France");
+            case "SG": return tr ("新加坡", "Singapore");
+            case "CA": return tr ("加拿大", "Canada");
+            case "AU": return tr ("澳大利亚", "Australia");
             default:
                 if (up.length == 2) {
                     var iso = lookup_iso_region_name (up);
@@ -655,11 +655,11 @@ namespace Muziko {
     }
 
     public string provider_short_name (string code) {
-        return code.length > 0 ? lookup_source_name (code) : "在线";
+        return code.length > 0 ? lookup_source_name (code) : tr ("在线", "Online");
     }
 
     public string provider_full_name (string code) {
-        return code.length > 0 ? lookup_source_name (code) : "在线音乐";
+        return code.length > 0 ? lookup_source_name (code) : tr ("在线音乐", "Online Music");
     }
 
     public string format_time (double sec) {

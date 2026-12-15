@@ -124,7 +124,7 @@ namespace Muziko {
 
             btn_clear = new Gtk.Button.from_icon_name ("mz-close-symbolic");
             btn_clear.valign = Gtk.Align.CENTER;
-            btn_clear.tooltip_text = "清空";
+            btn_clear.tooltip_text = tr ("清空", "Clear");
             btn_clear.add_css_class ("mz-search-clear");
             btn_clear.visible = false;
             btn_clear.clicked.connect (() => {
@@ -136,7 +136,7 @@ namespace Muziko {
 
             btn_submit = new Gtk.Button.from_icon_name ("mz-return-symbolic");
             btn_submit.valign = Gtk.Align.CENTER;
-            btn_submit.tooltip_text = "搜索";
+            btn_submit.tooltip_text = tr ("搜索", "Search");
             btn_submit.add_css_class ("mz-search-submit");
             btn_submit.visible = false;
             btn_submit.clicked.connect (() => {
@@ -186,7 +186,7 @@ namespace Muziko {
                 hist_list.append (btn);
             }
             hist_list.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-            var btn_clr = TrackRow.make_menu_btn ("清空历史", true, "mz-trash-symbolic");
+            var btn_clr = TrackRow.make_menu_btn (tr ("清空历史", "Clear History"), true, "mz-trash-symbolic");
             btn_clr.clicked.connect (() => {
                 hist_pop.popdown ();
                 clear_history_requested ();

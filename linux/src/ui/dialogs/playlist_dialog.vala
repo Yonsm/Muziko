@@ -9,7 +9,7 @@ namespace Muziko {
      */
     public class PlaylistDialog : Gtk.Window {
         public static void show_confirm (Gtk.Window parent, string title, string message, string ok_label, owned DialogConfirmCallback on_confirm, bool danger = false) {
-            var dlg = new Gtk.AlertDialog ("%s", title) { detail = message, buttons = { "取消", ok_label }, cancel_button = 0, default_button = danger ? 0 : 1, modal = true };
+            var dlg = new Gtk.AlertDialog ("%s", title) { detail = message, buttons = { tr ("取消", "Cancel"), ok_label }, cancel_button = 0, default_button = danger ? 0 : 1, modal = true };
             dlg.choose.begin (parent, null, (obj, res) => {
                 try { if (dlg.choose.end (res) == 1) on_confirm (); } catch (Error e) {}
             });
@@ -29,7 +29,7 @@ namespace Muziko {
             box.append (entry);
 
             var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { halign = Gtk.Align.END };
-            var btn_cancel = new Gtk.Button.with_label ("取消");
+            var btn_cancel = new Gtk.Button.with_label (tr ("取消", "Cancel"));
             btn_cancel.add_css_class ("mz-btn-soft");
             btn_cancel.clicked.connect (() => dlg.close ());
 
@@ -53,16 +53,16 @@ namespace Muziko {
         }
 
         public static void show_create (Gtk.Window parent, PlaybackController ctrl, owned PlaylistCreatedCallback? on_created = null, GenericArray<TrackItem>? initial_tracks = null, string default_name = "") {
-            show_prompt (parent, initial_tracks != null ? "存为歌单" : "新建歌单", "歌单名称", default_name, initial_tracks != null ? "保存" : "创建", (text) => {
+            show_prompt (parent, initial_tracks != null ? tr ("存为歌单", "Save as Playlist") : tr ("新建歌单", "New Playlist"), tr ("歌单名称", "Playlist Name"), default_name, initial_tracks != null ? tr ("保存", "Save") : tr ("创建", "Create"), (text) => {
                 var pl = ctrl.user_store.create_playlist (text);
-                if (pl == null) { ctrl.toast_requested ("已存在同名歌单", true); return false; }
+                if (pl == null) { ctrl.toast_requested (tr ("已存在同名歌单", "A playlist with this name already exists"), true); return false; }
                 if (initial_tracks != null) {
                     ctrl.user_store.add_tracks_to_playlist (pl.id, initial_tracks);
                     ctrl.personal_updated ();
-                    ctrl.toast_requested (@"已存为歌单「$(pl.name)」（$(initial_tracks.length) 首）", false);
+                    ctrl.toast_requested (tr (@"已存为歌单「$(pl.name)」（$(initial_tracks.length) 首）", @"Saved as \"$(pl.name)\" ($(initial_tracks.length) tracks)"), false);
                 } else {
                     ctrl.personal_updated ();
-                    ctrl.toast_requested (@"已创建歌单：$(pl.name)", false);
+                    ctrl.toast_requested (tr (@"已创建歌单：$(pl.name)", @"Created playlist: $(pl.name)"), false);
                 }
                 if (on_created != null) on_created (pl.id);
                 return true;
@@ -70,19 +70,19 @@ namespace Muziko {
         }
 
         public static void show_add_track (Gtk.Window parent, PlaybackController ctrl, TrackItem track) {
-            var dlg = new Gtk.Window () { transient_for = parent, modal = true, title = "加入歌单" };
+            var dlg = new Gtk.Window () { transient_for = parent, modal = true, title = tr ("加入歌单", "Add to Playlist") };
             prepare_modal_window (dlg, parent, 400);
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            outer.append (new ModalHeader ("加入歌单", () => dlg.close ()));
+            outer.append (new ModalHeader (tr ("加入歌单", "Add to Playlist"), () => dlg.close ()));
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 6, margin_bottom = 20, margin_start = 22, margin_end = 22 };
             var pls = ctrl.user_store.playlists;
             bool has_pls = pls.length > 0;
 
             var lbl = new Gtk.Label (has_pls
-                ? @"选择已有歌单，或输入新名称创建并将「$(track.title)」加入"
-                : @"输入新歌单名称，创建并将「$(track.title)」加入") { xalign = 0.0f, wrap = true };
+                ? tr (@"选择已有歌单，或输入新名称创建并将「$(track.title)」加入", @"Choose a playlist or enter a new name to add \"$(track.title)\"")
+                : tr (@"输入新歌单名称，创建并将「$(track.title)」加入", @"Enter a new playlist name to add \"$(track.title)\"")) { xalign = 0.0f, wrap = true };
             lbl.add_css_class ("mz-row-sub");
             box.append (lbl);
 
@@ -94,11 +94,11 @@ namespace Muziko {
                     var text_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2) { hexpand = true, valign = Gtk.Align.CENTER };
                     var name_lbl = new Gtk.Label (pl.name) { xalign = 0.0f, ellipsize = Pango.EllipsizeMode.END };
                     name_lbl.add_css_class ("mz-row-title");
-                    var cnt_lbl = new Gtk.Label (@"$(pl.items.length) 首曲目") { xalign = 0.0f };
+                    var cnt_lbl = new Gtk.Label (tr (@"$(pl.items.length) 首曲目", @"$(pl.items.length) tracks")) { xalign = 0.0f };
                     cnt_lbl.add_css_class ("mz-row-sub");
                     text_box.append (name_lbl);
                     text_box.append (cnt_lbl);
-                    var act_lbl = new Gtk.Label ("加入") { valign = Gtk.Align.CENTER };
+                    var act_lbl = new Gtk.Label (tr ("加入", "Add")) { valign = Gtk.Align.CENTER };
                     act_lbl.add_css_class ("mz-pl-pick-action");
                     row_box.append (text_box);
                     row_box.append (act_lbl);
@@ -109,9 +109,9 @@ namespace Muziko {
                     btn.clicked.connect (() => {
                         if (ctrl.user_store.add_to_playlist (target_id, track)) {
                             ctrl.personal_updated ();
-                            ctrl.toast_requested (@"已加入歌单：$target_name", false);
+                            ctrl.toast_requested (tr (@"已加入歌单：$target_name", @"Added to playlist: $target_name"), false);
                         } else {
-                            ctrl.toast_requested ("歌单曲目已达上限", true);
+                            ctrl.toast_requested (tr ("歌单曲目已达上限", "Playlist track limit reached"), true);
                         }
                         dlg.close ();
                     });
@@ -126,23 +126,23 @@ namespace Muziko {
                 box.append (sc);
             }
 
-            var entry = new Gtk.Entry () { placeholder_text = "新歌单名称" };
+            var entry = new Gtk.Entry () { placeholder_text = tr ("新歌单名称", "New playlist name") };
             box.append (entry);
 
             var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { halign = Gtk.Align.END };
-            var btn_cancel = new Gtk.Button.with_label ("取消");
+            var btn_cancel = new Gtk.Button.with_label (tr ("取消", "Cancel"));
             btn_cancel.add_css_class ("mz-btn-soft");
             btn_cancel.clicked.connect (() => dlg.close ());
 
-            var btn_ok = new Gtk.Button.with_label ("新建并加入");
+            var btn_ok = new Gtk.Button.with_label (tr ("新建并加入", "Create & Add"));
             btn_ok.add_css_class ("mz-btn-primary");
             btn_ok.sensitive = false;
             entry.changed.connect (() => { btn_ok.sensitive = entry.text.strip ().length > 0; });
             btn_ok.clicked.connect (() => {
                 var pl = ctrl.user_store.create_playlist (entry.text.strip (), track);
-                if (pl == null) { ctrl.toast_requested ("已存在同名歌单", true); return; }
+                if (pl == null) { ctrl.toast_requested (tr ("已存在同名歌单", "A playlist with this name already exists"), true); return; }
                 ctrl.personal_updated ();
-                ctrl.toast_requested (@"已加入歌单：$(pl.name)", false);
+                ctrl.toast_requested (tr (@"已加入歌单：$(pl.name)", @"Added to playlist: $(pl.name)"), false);
                 dlg.close ();
             });
             entry.activate.connect (() => { if (btn_ok.sensitive) btn_ok.clicked (); });
@@ -161,19 +161,19 @@ namespace Muziko {
 
         public static void show_delete (Gtk.Window parent, PlaybackController ctrl, PlaylistInfo pl) {
             string target_id = pl.id;
-            show_confirm (parent, "删除歌单", @"确定删除歌单「$(pl.name)」？此操作不可撤销。", "确认删除", () => {
+            show_confirm (parent, tr ("删除歌单", "Delete Playlist"), tr (@"确定删除歌单「$(pl.name)」？此操作不可撤销。", @"Delete playlist \"$(pl.name)\"? This cannot be undone."), tr ("确认删除", "Delete"), () => {
                 ctrl.user_store.delete_playlist (target_id);
                 ctrl.personal_updated ();
-                ctrl.toast_requested ("已删除歌单", false);
+                ctrl.toast_requested (tr ("已删除歌单", "Playlist deleted"), false);
             }, true);
         }
 
         public static void show_rename (Gtk.Window parent, PlaybackController ctrl, PlaylistInfo pl) {
             string target_id = pl.id;
-            show_prompt (parent, "重命名歌单", "新歌单名称", pl.name, "保存", (text) => {
-                if (!ctrl.user_store.rename_playlist (target_id, text)) { ctrl.toast_requested ("已存在同名歌单", true); return false; }
+            show_prompt (parent, tr ("重命名歌单", "Rename Playlist"), tr ("新歌单名称", "New playlist name"), pl.name, tr ("保存", "Save"), (text) => {
+                if (!ctrl.user_store.rename_playlist (target_id, text)) { ctrl.toast_requested (tr ("已存在同名歌单", "A playlist with this name already exists"), true); return false; }
                 ctrl.personal_updated ();
-                ctrl.toast_requested ("歌单已重命名", false);
+                ctrl.toast_requested (tr ("歌单已重命名", "Playlist renamed"), false);
                 return true;
             });
         }

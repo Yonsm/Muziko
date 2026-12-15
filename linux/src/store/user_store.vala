@@ -314,11 +314,11 @@ namespace Muziko {
         }
 
         public static string sort_label (string mode) {
-            if (mode == "title") return "标题升序";
-            if (mode == "title_desc") return "标题降序";
-            if (mode == "artist") return "歌手升序";
-            if (mode == "artist_desc") return "歌手降序";
-            return "默认排序";
+            if (mode == "title") return tr ("标题升序", "Title ↑");
+            if (mode == "title_desc") return tr ("标题降序", "Title ↓");
+            if (mode == "artist") return tr ("歌手升序", "Artist ↑");
+            if (mode == "artist_desc") return tr ("歌手降序", "Artist ↓");
+            return tr ("默认排序", "Default");
         }
 
         public static string next_sort (string cur, bool allow_default = true) {
@@ -400,7 +400,7 @@ namespace Muziko {
                         f.name = it.title;
                         f.url = it.url;
                         f.pic = it.pic;
-                        f.category = it.category.length > 0 ? it.category : "播客";
+                        f.category = it.category.length > 0 ? it.category : tr ("播客", "Podcast");
                         podcast_subs.add (f);
                     }
                 } else if (pl.id == "radio") {

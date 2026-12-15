@@ -9,7 +9,7 @@ namespace Muziko {
 
         public static void select_music_directory (Gtk.Window parent, owned PathSelectedCallback cb) {
             var dialog = new Gtk.FileDialog ();
-            dialog.title = "选择目录";
+            dialog.title = tr ("选择目录", "Choose Directory");
             dialog.modal = true;
             dialog.select_folder.begin (parent, null, (obj, res) => {
                 try {
@@ -22,11 +22,11 @@ namespace Muziko {
 
         public static void choose_export_path (Gtk.Window parent, string suggested_name, owned PathSelectedCallback cb) {
             var dialog = new Gtk.FileDialog ();
-            dialog.title = "导出数据";
+            dialog.title = tr ("导出数据", "Export Data");
             dialog.initial_name = suggested_name;
             dialog.modal = true;
             var filter = new Gtk.FileFilter ();
-            filter.name = "备份文件";
+            filter.name = tr ("备份文件", "Backup Files");
             filter.add_pattern ("*.json");
             var filters = new ListStore (typeof (Gtk.FileFilter));
             filters.append (filter);
@@ -43,10 +43,10 @@ namespace Muziko {
 
         public static void choose_import_path (Gtk.Window parent, owned PathSelectedCallback cb) {
             var dialog = new Gtk.FileDialog ();
-            dialog.title = "导入数据";
+            dialog.title = tr ("导入数据", "Import Data");
             dialog.modal = true;
             var filter = new Gtk.FileFilter ();
-            filter.name = "备份文件";
+            filter.name = tr ("备份文件", "Backup Files");
             filter.add_pattern ("*.json");
             var filters = new ListStore (typeof (Gtk.FileFilter));
             filters.append (filter);

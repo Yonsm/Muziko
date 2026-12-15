@@ -34,7 +34,7 @@ namespace Muziko {
         public signal void loading_changed (bool loading);
         public signal void open_queue_requested ();
         public signal void populate_online_playlist_menu (Gtk.Box box, Gtk.Popover pop, TrackItem pl);
-        public void cancel_loading () { req_seq++; loading_changed (false); btn_load_more.sensitive = true; btn_load_more.label = "加载更多"; if (current_tracks.length == 0) show_empty ("已取消加载"); }
+        public void cancel_loading () { req_seq++; loading_changed (false); btn_load_more.sensitive = true; btn_load_more.label = tr ("加载更多", "Load More"); if (current_tracks.length == 0) show_empty (tr ("已取消加载", "Loading cancelled")); }
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
 
         public signal void download_tracks_requested (GenericArray<TrackItem> tracks, string dir);
@@ -72,7 +72,7 @@ namespace Muziko {
             source_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             source_bar.add_css_class ("mz-seg-box");
 
-            search_entry = new SearchBox ("歌曲、歌手或链接");
+            search_entry = new SearchBox (tr ("歌曲、歌手或链接", "Songs, artists, or URL"));
             search_entry.search_changed.connect (() => { if (search_entry.text.length == 0 && in_search_mode) show_board_for_source (); });
             search_entry.activate.connect (trigger_search);
             search_entry.history_selected.connect ((kw) => {
@@ -101,7 +101,7 @@ namespace Muziko {
             card.append (list_box);
             append (card);
 
-            btn_load_more = new Gtk.Button.with_label ("加载更多");
+            btn_load_more = new Gtk.Button.with_label (tr ("加载更多", "Load More"));
             btn_load_more.add_css_class ("mz-btn-soft");
             btn_load_more.halign = Gtk.Align.CENTER;
             btn_load_more.visible = false;
@@ -145,7 +145,7 @@ namespace Muziko {
                 collapse_sources = should_collapse_sources (last_layout_width);
             }
             render_source_bar ();
-            show_empty ("正在加载榜单...");
+            show_empty (tr ("正在加载榜单…", "Loading charts…"));
             loaded = true;
             uint seq = ++req_seq;
             loading_changed (true);
@@ -254,14 +254,14 @@ namespace Muziko {
             }
             source_bar.visible = true;
             if (collapse_sources) {
-                string cur_lbl = active_source.length == 0 ? "全部" : summary.source_short_name (active_source);
+                string cur_lbl = active_source.length == 0 ? tr ("全部", "All") : summary.source_short_name (active_source);
                 var btn = new Gtk.Button.with_label (@"$cur_lbl ▾");
                 btn.add_css_class ("mz-chip");
                 btn.add_css_class ("active");
                 btn.clicked.connect (() => {
                     Gtk.Box box;
                     var pop = TrackRow.make_popover (btn, out box);
-                    var b_all = TrackRow.make_menu_btn ("全部");
+                    var b_all = TrackRow.make_menu_btn (tr ("全部", "All"));
                     if (active_source.length == 0) b_all.add_css_class ("accent");
                     b_all.clicked.connect (() => { pop.popdown (); select_source (""); });
                     box.append (b_all);
@@ -277,7 +277,7 @@ namespace Muziko {
                 source_bar.append (btn);
                 return;
             }
-            add_source_btn ("", "全部");
+            add_source_btn ("", tr ("全部", "All"));
             for (int i = 0; i < sources.length; i++) {
                 var id = sources[i];
                 add_source_btn (id, summary.source_short_name (id));
@@ -309,7 +309,7 @@ namespace Muziko {
         private void render_board_chips () {
             var items = new GenericArray<ChipItem> ();
             if (in_search_mode) {
-                items.add (new ChipItem ("__search__", @"搜索结果 · $(current_tracks.length)", true));
+                items.add (new ChipItem ("__search__", tr (@"搜索结果 · $(current_tracks.length)", @"Results · $(current_tracks.length)"), true));
             }
             var boards = filtered_boards ();
             for (int i = 0; i < boards.length; i++) {
@@ -335,10 +335,10 @@ namespace Muziko {
                 current_tracks = new GenericArray<TrackItem> ();
                 btn_load_more.visible = false;
                 btn_load_more.sensitive = true;
-                btn_load_more.label = "加载更多";
+                btn_load_more.label = tr ("加载更多", "Load More");
                 render_board_chips ();
                 list_actions_changed (false, false);
-                show_empty ("输入歌名或歌手搜索");
+                show_empty (tr ("输入歌名或歌手搜索", "Enter a song or artist to search"));
                 return;
             }
             // 切音源时保留该音源下曾选中的所属榜单
@@ -367,9 +367,9 @@ namespace Muziko {
             current_tracks = new GenericArray<TrackItem> ();
             btn_load_more.visible = false;
             btn_load_more.sensitive = true;
-            btn_load_more.label = "加载更多";
+            btn_load_more.label = tr ("加载更多", "Load More");
             render_board_chips ();
-            show_empty (is_playlist_board () ? "正在加载歌单..." : "正在加载榜单...");
+            show_empty (is_playlist_board () ? tr ("正在加载歌单…", "Loading playlists…") : tr ("正在加载榜单…", "Loading charts…"));
             list_actions_changed (false, false);
             loading_changed (true);
 
@@ -401,27 +401,27 @@ namespace Muziko {
         public void show_online_playlist_menu (Gtk.Widget anchor, TrackItem pl, double x = -1, double y = -1) {
             Gtk.Box box;
             var pop = TrackRow.make_popover (anchor, out box, x, y);
-            var b_play = TrackRow.make_menu_btn ("立即播放", false, "mz-play-symbolic");
+            var b_play = TrackRow.make_menu_btn (tr ("立即播放", "Play Now"), false, "mz-play-symbolic");
             b_play.clicked.connect (() => { pop.popdown (); controller.open_playlist_async (pl.source, pl.rid, false); });
             box.append (b_play);
             if (controller.library_enabled) {
-                var b_dl = TrackRow.make_menu_btn ("下载歌单", false, "mz-download-symbolic");
+                var b_dl = TrackRow.make_menu_btn (tr ("下载歌单", "Download Playlist"), false, "mz-download-symbolic");
                 b_dl.clicked.connect (() => {
                     pop.popdown ();
                     new Thread<void> ("muziko-pl-dl", () => {
                         try {
                             TrackItem? m;
                             var ts = client.fetch_online_playlist_detail (pl.source, pl.rid, "", 500, 0, out m);
-                            Idle.add (() => { if (alive) download_tracks_requested (ts, "歌单/" + pl.title); return Source.REMOVE; });
+                            Idle.add (() => { if (alive) download_tracks_requested (ts, tr ("歌单/", "Playlists/") + pl.title); return Source.REMOVE; });
                         } catch (ServiceError e) {
                             var err = e.message;
-                            Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "下载歌单失败", true); return Source.REMOVE; });
+                            Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : tr ("下载歌单失败", "Failed to download playlist"), true); return Source.REMOVE; });
                         }
                     });
                 });
                 box.append (b_dl);
             }
-            var b_imp = TrackRow.make_menu_btn ("存为歌单", false, "mz-playlist-add-symbolic");
+            var b_imp = TrackRow.make_menu_btn (tr ("存为歌单", "Save as Playlist"), false, "mz-playlist-add-symbolic");
             b_imp.clicked.connect (() => { pop.popdown (); import_online_playlist (pl); });
             box.append (b_imp);
             if (!summary.read_only) {
@@ -431,25 +431,25 @@ namespace Muziko {
         }
 
         private void import_online_playlist (TrackItem pl) {
-            controller.toast_requested ("正在存为歌单…", false);
+            controller.toast_requested (tr ("正在存为歌单…", "Saving playlist…"), false);
             new Thread<void> ("muziko-pl-import", () => {
                 try {
                     TrackItem? meta;
                     var tracks = client.fetch_online_playlist_detail (pl.source, pl.rid, "", 500, 0, out meta);
                     Idle.add (() => {
                         if (!alive) return Source.REMOVE;
-                        if (tracks.length == 0) { controller.toast_requested ("该歌单暂无曲目", false); return Source.REMOVE; }
-                        var name = pl.title.length > 0 ? pl.title : (meta != null && meta.title.length > 0 ? meta.title : "自建歌单");
+                        if (tracks.length == 0) { controller.toast_requested (tr ("该歌单暂无曲目", "No tracks in this playlist"), false); return Source.REMOVE; }
+                        var name = pl.title.length > 0 ? pl.title : (meta != null && meta.title.length > 0 ? meta.title : tr ("自建歌单", "My Playlist"));
                         var created = controller.user_store.create_playlist (name);
-                        if (created == null) { controller.toast_requested ("已存在同名歌单", true); return Source.REMOVE; }
+                        if (created == null) { controller.toast_requested (tr ("已存在同名歌单", "A playlist with this name already exists"), true); return Source.REMOVE; }
                         controller.user_store.add_tracks_to_playlist (created.id, tracks);
                         controller.personal_updated ();
-                        controller.toast_requested (@"已存为歌单「$name」（$(tracks.length) 首）", false);
+                        controller.toast_requested (tr (@"已存为歌单「$name」（$(tracks.length) 首）", @"Saved as \"$name\" ($(tracks.length) tracks)"), false);
                         return Source.REMOVE;
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
-                    Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "存为歌单失败", true); return Source.REMOVE; });
+                    Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : tr ("存为歌单失败", "Failed to save playlist"), true); return Source.REMOVE; });
                 }
             });
         }
@@ -468,7 +468,7 @@ namespace Muziko {
             string src = search_source;
             int offset = board_offset;
             btn_load_more.sensitive = false;
-            btn_load_more.label = "加载中...";
+            btn_load_more.label = tr ("加载中…", "Loading…");
 
             new Thread<void> ("muziko-board-more", () => {
                 try {
@@ -476,7 +476,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
-                        btn_load_more.label = "加载更多";
+                        btn_load_more.label = tr ("加载更多", "Load More");
                         int start = (int) current_tracks.length;
                         var seen = new GenericSet<string> (str_hash, str_equal);
                         for (int i = 0; i < current_tracks.length; i++) seen.add (current_tracks[i].canonical_key ());
@@ -510,7 +510,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
-                        btn_load_more.label = "加载更多";
+                        btn_load_more.label = tr ("加载更多", "Load More");
                         controller.toast_requested (err, true);
                         return Source.REMOVE;
                     });
@@ -525,25 +525,25 @@ namespace Muziko {
                 return;
             }
             if (q.contains ("http://") || q.contains ("https://")) {
-                controller.toast_requested ("正在解析歌单链接…", false);
+                controller.toast_requested (tr ("正在解析歌单链接…", "Resolving playlist URL…"), false);
                 new Thread<void> ("muziko-pl-resolve", () => {
                     try {
                         TrackItem? meta;
                         var tracks = client.fetch_online_playlist_detail ("", "", q, 500, 0, out meta);
                         Idle.add (() => {
                             if (!alive) return Source.REMOVE;
-                            if (tracks.length == 0) { controller.toast_requested ("未解析到可播放曲目", true); return Source.REMOVE; }
+                            if (tracks.length == 0) { controller.toast_requested (tr ("未解析到可播放曲目", "No playable tracks found"), true); return Source.REMOVE; }
                             search_entry.text = "";
                             controller.play_list (tracks, 0);
-                            var name = (meta != null && meta.title.length > 0) ? meta.title : "在线歌单";
+                            var name = (meta != null && meta.title.length > 0) ? meta.title : tr ("在线歌单", "Online Playlist");
                             if (meta != null && meta.title.length > 0) controller.active_queue_title = meta.title;
                             open_queue_requested ();
-                            controller.toast_requested (@"已加载「$name」（$(tracks.length) 首）", false);
+                            controller.toast_requested (tr (@"已加载「$name」（$(tracks.length) 首）", @"Loaded \"$name\" ($(tracks.length) tracks)"), false);
                             return Source.REMOVE;
                         });
                     } catch (ServiceError e) {
                         var err = e.message;
-                        Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "解析歌单失败", true); return Source.REMOVE; });
+                        Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : tr ("解析歌单失败", "Failed to resolve playlist"), true); return Source.REMOVE; });
                     }
                 });
                 return;
@@ -563,10 +563,10 @@ namespace Muziko {
             search_source = active_source;
             btn_load_more.visible = false;
             btn_load_more.sensitive = true;
-            btn_load_more.label = "加载更多";
+            btn_load_more.label = tr ("加载更多", "Load More");
             current_tracks = new GenericArray<TrackItem> ();
             render_board_chips ();
-            show_empty ("正在搜索...");
+            show_empty (tr ("正在搜索…", "Searching…"));
             list_actions_changed (false, false);
             loading_changed (true);
 
@@ -588,10 +588,10 @@ namespace Muziko {
                             if (res.tracks.length > 0 && res.incomplete.length > 0) {
                                 var sb = new StringBuilder ();
                                 for (int i = 0; i < res.incomplete.length; i++) {
-                                    if (i > 0) sb.append ("、");
+                                    if (i > 0) sb.append (tr ("、", ", "));
                                     sb.append (summary.source_short_name (res.incomplete[i]));
                                 }
-                                controller.toast_requested (@"部分音源超时，已展示其余结果（$(sb.str)）", false);
+                                controller.toast_requested (tr (@"部分音源超时，已展示其余结果（$(sb.str)）", @"Some sources timed out ($(sb.str))"), false);
                             }
                         }
                         return Source.REMOVE;
@@ -622,7 +622,7 @@ namespace Muziko {
                     var pl = item;
                     var pl_key = pl.source + ":" + pl.rid;
                     var prow = TrackRow.make_collection_row (
-                        pl.pic, "online", pl.title, pl.artist.length > 0 ? pl.artist : "在线歌单",
+                        pl.pic, "online", pl.title, pl.artist.length > 0 ? pl.artist : tr ("在线歌单", "Online Playlist"),
                         () => controller.open_playlist_async (pl.source, pl.rid, false),
                         () => controller.open_playlist_async (pl.source, pl.rid, true),
                         (anchor, x, y) => show_online_playlist_menu (anchor, pl, x, y),
@@ -666,10 +666,10 @@ namespace Muziko {
             list_actions_changed (current_tracks.length > 0, has_dl);
 
             if (current_tracks.length == 0) {
-                var msg = in_search_mode ? "未找到匹配结果"
-                    : is_playlist_board () ? (board_query.length > 0 ? @"未找到与「$board_query」匹配的歌单" : "暂无推荐歌单")
-                    : filtered_boards ().length == 0 ? "输入歌名或歌手搜索"
-                    : "选择榜单或输入歌名搜索";
+                var msg = in_search_mode ? tr ("未找到匹配结果", "No matching results")
+                    : is_playlist_board () ? (board_query.length > 0 ? tr (@"未找到与「$board_query」匹配的歌单", @"No playlists matching \"$board_query\"") : tr ("暂无推荐歌单", "No playlists available"))
+                    : filtered_boards ().length == 0 ? tr ("输入歌名或歌手搜索", "Enter a song or artist to search")
+                    : tr ("选择榜单或输入歌名搜索", "Select a chart or search above");
                 show_empty (msg);
                 return;
             }

@@ -55,7 +55,7 @@ namespace Muziko {
             void* raw = MuzikoC.open_service (init_payload);
             string? result = take_c_string (raw);
             if (result == null) {
-                throw new ServiceError.FAILED ("本地服务初始化失败");
+                throw new ServiceError.FAILED (tr ("本地服务初始化失败", "Failed to initialize local service"));
             }
             if (result.has_prefix ("ERR:")) {
                 throw new ServiceError.FAILED (result.substring (4));
@@ -77,7 +77,7 @@ namespace Muziko {
             mu.unlock ();
 
             if (current.length == 0) {
-                throw new ServiceError.FAILED ("本地服务尚未就绪");
+                throw new ServiceError.FAILED (tr ("本地服务尚未就绪", "Local service is not ready"));
             }
 
             string payload = "{}";
@@ -92,7 +92,7 @@ namespace Muziko {
             void* raw = MuzikoC.invoke (current, op, payload);
             string? text = take_c_string (raw);
             if (text == null || text.length == 0) {
-                throw new ServiceError.FAILED ("本地服务无响应");
+                throw new ServiceError.FAILED (tr ("本地服务无响应", "Local service did not respond"));
             }
 
             try {
@@ -100,7 +100,7 @@ namespace Muziko {
                 parser.load_from_data (text);
                 var root_node = parser.get_root ();
                 if (root_node == null || root_node.get_node_type () != Json.NodeType.OBJECT) {
-                    throw new ServiceError.FAILED ("返回了无效数据");
+                    throw new ServiceError.FAILED (tr ("返回了无效数据", "Invalid response data"));
                 }
                 var obj = root_node.get_object ();
                 var err_msg = json_str (obj, "error");
@@ -111,7 +111,7 @@ namespace Muziko {
             } catch (ServiceError e) {
                 throw e;
             } catch (Error e) {
-                throw new ServiceError.FAILED (@"数据解析失败: $(e.message)");
+                throw new ServiceError.FAILED (tr (@"数据解析失败: $(e.message)", @"Failed to parse data: $(e.message)"));
             }
         }
 

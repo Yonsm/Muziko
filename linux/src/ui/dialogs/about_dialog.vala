@@ -27,13 +27,13 @@ namespace Muziko {
             Object (
                 transient_for: parent,
                 modal: true,
-                title: "偏好设置"
+                title: tr ("偏好设置", "Settings")
             );
             prepare_modal_window (this, parent, 600);
             this.controller = ctrl;
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            outer.append (new ModalHeader ("偏好设置", () => close ()));
+            outer.append (new ModalHeader (tr ("偏好设置", "Settings"), () => close ()));
 
             var inner = new Gtk.Box (Gtk.Orientation.VERTICAL, 16);
             inner.margin_top = 8;
@@ -44,7 +44,7 @@ namespace Muziko {
             cur_summary = summary;
             bool ro = summary.read_only;
 
-            var settings_sec_lbl = new Gtk.Label ("应用设置");
+            var settings_sec_lbl = new Gtk.Label (tr ("应用设置", "Settings"));
             settings_sec_lbl.xalign = 0.0f;
             settings_sec_lbl.add_css_class ("mz-muted");
             inner.append (settings_sec_lbl);
@@ -54,7 +54,7 @@ namespace Muziko {
             settings_card.add_css_class ("mz-settings-card");
 
             var theme_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-            var theme_lbl = new Gtk.Label ("界面主题");
+            var theme_lbl = new Gtk.Label (tr ("界面主题", "Theme"));
             theme_lbl.xalign = 0.0f;
             theme_lbl.hexpand = true;
             theme_lbl.add_css_class ("mz-row-sub");
@@ -67,39 +67,39 @@ namespace Muziko {
             settings_card.append (theme_row);
 
             var qual_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-            var qual_lbl = new Gtk.Label ("播放音质"); qual_lbl.xalign = 0.0f; qual_lbl.hexpand = true; qual_lbl.add_css_class ("mz-row-sub");
+            var qual_lbl = new Gtk.Label (tr ("播放音质", "Audio Quality")); qual_lbl.xalign = 0.0f; qual_lbl.hexpand = true; qual_lbl.add_css_class ("mz-row-sub");
             qual_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2); qual_bar.add_css_class ("mz-seg-box");
             render_quality_bar (); qual_row.append (qual_lbl); qual_row.append (qual_bar);
             settings_card.append (qual_row);
 
             var src_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-            var src_lbl = new Gtk.Label ("动态音源"); src_lbl.xalign = 0.0f; src_lbl.hexpand = true; src_lbl.add_css_class ("mz-row-sub");
-            var btn_src_mgr = make_setting_btn ("管理", "mz-sliders-symbolic"); btn_src_mgr.sensitive = !ro;
+            var src_lbl = new Gtk.Label (tr ("动态音源", "Sources")); src_lbl.xalign = 0.0f; src_lbl.hexpand = true; src_lbl.add_css_class ("mz-row-sub");
+            var btn_src_mgr = make_setting_btn (tr ("管理", "Manage"), "mz-sliders-symbolic"); btn_src_mgr.sensitive = !ro;
             btn_src_mgr.clicked.connect (() => { sources_requested (false); });
-            var btn_src_tf = make_setting_btn ("迁移", "mz-qrcode-symbolic"); btn_src_tf.sensitive = !ro;
+            var btn_src_tf = make_setting_btn (tr ("迁移", "Transfer"), "mz-qrcode-symbolic"); btn_src_tf.sensitive = !ro;
             btn_src_tf.clicked.connect (() => { transfer_requested ("sources"); });
             src_row.append (src_lbl); src_row.append (btn_src_mgr); src_row.append (btn_src_tf);
             settings_card.append (src_row);
 
             if (summary.has_vip_sources ()) {
                 var vip_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-                var vip_lbl = new Gtk.Label ("平台账号"); vip_lbl.xalign = 0.0f; vip_lbl.hexpand = true; vip_lbl.add_css_class ("mz-row-sub");
-                var btn_vip_mgr = make_setting_btn (ro ? "查看" : "管理", "mz-user-symbolic");
+                var vip_lbl = new Gtk.Label (tr ("平台账号", "Accounts")); vip_lbl.xalign = 0.0f; vip_lbl.hexpand = true; vip_lbl.add_css_class ("mz-row-sub");
+                var btn_vip_mgr = make_setting_btn (ro ? tr ("查看", "View") : tr ("管理", "Manage"), "mz-user-symbolic");
                 btn_vip_mgr.clicked.connect (() => { vip_requested (); });
-                var btn_vip_tf = make_setting_btn ("迁移", "mz-qrcode-symbolic"); btn_vip_tf.sensitive = !ro;
+                var btn_vip_tf = make_setting_btn (tr ("迁移", "Transfer"), "mz-qrcode-symbolic"); btn_vip_tf.sensitive = !ro;
                 btn_vip_tf.clicked.connect (() => { transfer_requested ("vip"); });
                 vip_row.append (vip_lbl); vip_row.append (btn_vip_mgr); vip_row.append (btn_vip_tf);
                 settings_card.append (vip_row);
             }
 
             var data_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-            var data_lbl = new Gtk.Label ("用户数据");
+            var data_lbl = new Gtk.Label (tr ("用户数据", "User Data"));
             data_lbl.xalign = 0.0f;
             data_lbl.hexpand = true;
             data_lbl.add_css_class ("mz-row-sub");
-            var btn_clear = make_setting_btn ("清除", "mz-trash-symbolic", true);
+            var btn_clear = make_setting_btn (tr ("清除", "Clear"), "mz-trash-symbolic", true);
             btn_clear.clicked.connect (() => { clear_data_requested (); });
-            var btn_data_tf = make_setting_btn ("迁移", "mz-qrcode-symbolic");
+            var btn_data_tf = make_setting_btn (tr ("迁移", "Transfer"), "mz-qrcode-symbolic");
             btn_data_tf.clicked.connect (() => { transfer_requested ("user"); });
             data_row.append (data_lbl); data_row.append (btn_clear); data_row.append (btn_data_tf);
             settings_card.append (data_row);
@@ -109,7 +109,7 @@ namespace Muziko {
             render_remote_rows ();
             inner.append (settings_card);
 
-            info_sec_lbl = new Gtk.Label ("应用信息");
+            info_sec_lbl = new Gtk.Label (tr ("应用信息", "App Info"));
             info_sec_lbl.xalign = 0.0f;
             info_sec_lbl.add_css_class ("mz-muted");
             info_sec_lbl.visible = false;
@@ -120,7 +120,7 @@ namespace Muziko {
             info_card.visible = false;
             inner.append (info_card);
 
-            var key_sec_lbl = new Gtk.Label ("快捷按键");
+            var key_sec_lbl = new Gtk.Label (tr ("快捷按键", "Shortcuts"));
             key_sec_lbl.xalign = 0.0f;
             key_sec_lbl.add_css_class ("mz-muted");
             inner.append (key_sec_lbl);
@@ -128,10 +128,10 @@ namespace Muziko {
             var key_card = new Gtk.Grid () { column_homogeneous = true, column_spacing = 18, row_spacing = 6 };
             key_card.add_css_class ("mz-card");
             string[,] keys = {
-                { "播放 / 暂停", "Space" }, { "上首 / 下首", "← / →" },
-                { "快退 / 快进", "Shift+←/→" }, { "音量 / 静音", "Ctrl+↑↓ / M" },
-                { "歌词 / 队列", "L / Q" }, { "收藏 / 曲目信息", "F / I" },
-                { "切页 / 搜索", "Ctrl+1–5 / /" }, { "设置 / 返回", "Ctrl+, / Esc" }
+                { tr ("播放 / 暂停", "Play / Pause"), "Space" }, { tr ("上首 / 下首", "Prev / Next"), "← / →" },
+                { tr ("快退 / 快进", "Seek"), "Shift+←/→" }, { tr ("音量 / 静音", "Volume / Mute"), "Ctrl+↑↓ / M" },
+                { tr ("歌词 / 队列", "Lyrics / Queue"), "L / Q" }, { tr ("收藏 / 曲目信息", "Favorite / Info"), "F / I" },
+                { tr ("切页 / 搜索", "Tabs / Search"), "Ctrl+1–5 / /" }, { tr ("设置 / 返回", "Settings / Back"), "Ctrl+, / Esc" }
             };
             for (int i = 0; i < keys.length[0]; i++) {
                 var cell = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
@@ -168,7 +168,7 @@ namespace Muziko {
             string cur_fam = (cur == "mint" || cur == "forest" || cur == "mint-auto") ? "green" : (cur == "paper" ? "paper" : "red");
             string cur_mode = (cur == "porcelain" || cur == "mint") ? "light" : ((cur == "obsidian" || cur == "forest") ? "dark" : "auto");
             bool neutral = cur_fam == "paper";
-            string[,] fam_dots = { { "red", "绯红" }, { "green", "翠微" }, { "paper", "素笺" } };
+            string[,] fam_dots = { { "red", tr ("绯红", "Crimson") }, { "green", tr ("翠微", "Mint") }, { "paper", tr ("素笺", "Paper") } };
             for (int i = 0; i < 3; i++) {
                 string f = fam_dots[i, 0];
                 var dot = new Gtk.Button ();
@@ -186,7 +186,7 @@ namespace Muziko {
             sep.add_css_class ("mz-t-sep");
             sep.valign = Gtk.Align.CENTER;
             dots_box.append (sep);
-            string[,] mode_dots = { { "light", "浅色" }, { "dark", "暗色" }, { "auto", "自动" } };
+            string[,] mode_dots = { { "light", tr ("浅色", "Light") }, { "dark", tr ("暗色", "Dark") }, { "auto", tr ("自动", "Auto") } };
             for (int i = 0; i < 3; i++) {
                 string m = mode_dots[i, 0];
                 var dot = new Gtk.Button ();
@@ -225,7 +225,7 @@ namespace Muziko {
             ThemeManager.shared ().apply (target);
             controller.user_store.theme = target;
             controller.user_store.save ();
-            controller.toast_requested (@"主题：$(ThemeManager.label_for (target))", false);
+            controller.toast_requested (tr (@"主题：$(ThemeManager.label_for (target))", @"Theme: $(ThemeManager.label_for (target))"), false);
             render_theme_dots ();
         }
 
@@ -271,13 +271,13 @@ namespace Muziko {
             var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             bool is_rem = cur_summary.is_remote ();
             bool has_url = is_rem && cur_summary.remote_url.length > 0;
-            var k = new Gtk.Label ("核心服务"); k.xalign = 0.0f; k.hexpand = !has_url; k.add_css_class ("mz-row-sub");
+            var k = new Gtk.Label (tr ("核心服务", "Core Service")); k.xalign = 0.0f; k.hexpand = !has_url; k.add_css_class ("mz-row-sub");
             row.append (k);
             if (is_rem) {
                 if (has_url) {
                     var copy_btn = new Gtk.Button ();
                     copy_btn.add_css_class ("flat");
-                    copy_btn.tooltip_text = "点击复制";
+                    copy_btn.tooltip_text = tr ("点击复制", "Click to copy");
                     var lbl = new Gtk.Label (cur_summary.remote_url);
                     lbl.xalign = 1.0f; lbl.ellipsize = Pango.EllipsizeMode.MIDDLE; lbl.add_css_class ("mz-accent");
                     copy_btn.hexpand = true; copy_btn.child = lbl;
@@ -285,52 +285,52 @@ namespace Muziko {
                     copy_btn.clicked.connect (() => {
                         var disp = Gdk.Display.get_default ();
                         if (disp != null) disp.get_clipboard ().set_text (addr);
-                        controller.toast_requested ("已复制", false);
+                        controller.toast_requested (tr ("已复制", "Copied"), false);
                     });
                     row.append (copy_btn);
                 } else {
-                    var addr_lbl = new Gtk.Label ("远程服务");
+                    var addr_lbl = new Gtk.Label (tr ("远程服务", "Remote"));
                     addr_lbl.add_css_class ("mz-stat-val");
                     row.append (addr_lbl);
                 }
                 if (cur_summary.remote_error.length > 0) {
-                    var err_lbl = new Gtk.Label ("未连接");
+                    var err_lbl = new Gtk.Label (tr ("未连接", "Disconnected"));
                     err_lbl.add_css_class ("mz-btn-danger");
                     row.append (err_lbl);
                 } else if (cur_summary.read_only) {
-                    var user_lbl = new Gtk.Label ("只读");
+                    var user_lbl = new Gtk.Label (tr ("只读", "Read-only"));
                     user_lbl.add_css_class ("mz-row-sub");
                     row.append (user_lbl);
                 }
             } else {
-                var mode_lbl = new Gtk.Label ("内置核心");
+                var mode_lbl = new Gtk.Label (tr ("内置核心", "Built-in"));
                 mode_lbl.add_css_class ("mz-stat-val");
                 row.append (mode_lbl);
             }
-            var btn_switch = make_setting_btn ("切换", "mz-switch-symbolic");
+            var btn_switch = make_setting_btn (tr ("切换", "Switch"), "mz-switch-symbolic");
             btn_switch.clicked.connect (open_switch_core_dialog);
             row.append (btn_switch);
             remote_slot.append (row);
             if (!is_rem) {
                 var dir_path = ConfigStore.resolve_music_dir (controller.config.local_music_dir);
                 var drow = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-                var dk = new Gtk.Label ("曲库目录"); dk.xalign = 0.0f; dk.add_css_class ("mz-row-sub");
+                var dk = new Gtk.Label (tr ("曲库目录", "Music Folder")); dk.xalign = 0.0f; dk.add_css_class ("mz-row-sub");
                 var dv = new Gtk.Label (dir_path); dv.xalign = 1.0f; dv.hexpand = true; dv.ellipsize = Pango.EllipsizeMode.MIDDLE; dv.add_css_class ("mz-stat-val");
-                var btn_dir = make_setting_btn ("切换", "mz-folder-symbolic");
+                var btn_dir = make_setting_btn (tr ("切换", "Change"), "mz-folder-symbolic");
                 btn_dir.clicked.connect (() => { choose_directory_requested (); });
                 drow.append (dk); drow.append (dv); drow.append (btn_dir);
                 remote_slot.append (drow);
             } else {
                 var prow = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-                var pk = new Gtk.Label ("服务代理"); pk.xalign = 0.0f; pk.hexpand = true; pk.add_css_class ("mz-row-sub");
+                var pk = new Gtk.Label (tr ("服务代理", "Server Proxy")); pk.xalign = 0.0f; pk.hexpand = true; pk.add_css_class ("mz-row-sub");
                 bool proxy_on = controller.user_store.force_proxy;
-                var btn_proxy = new Gtk.Button.with_label (proxy_on ? "开启" : "关闭");
+                var btn_proxy = new Gtk.Button.with_label (proxy_on ? tr ("开启", "On") : tr ("关闭", "Off"));
                 btn_proxy.add_css_class ("mz-btn-soft"); if (proxy_on) btn_proxy.add_css_class ("active");
                 btn_proxy.clicked.connect (() => {
                     bool next = !controller.user_store.force_proxy;
                     controller.user_store.force_proxy = next;
                     controller.user_store.save ();
-                    controller.toast_requested (next ? "已开启服务端代理" : "已关闭服务端代理，恢复直连", false);
+                    controller.toast_requested (next ? tr ("已开启服务端代理", "Service proxy enabled") : tr ("已关闭服务端代理，恢复直连", "Service proxy disabled"), false);
                     render_remote_rows ();
                 });
                 prow.append (pk); prow.append (btn_proxy);
@@ -339,14 +339,14 @@ namespace Muziko {
         }
 
         private void open_switch_core_dialog () {
-            var dlg = new Gtk.Window () { transient_for = this, modal = true, title = "切换核心服务" };
+            var dlg = new Gtk.Window () { transient_for = this, modal = true, title = tr ("切换核心服务", "Switch Core Service") };
             prepare_modal_window (dlg, this.transient_for ?? this, 460);
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             bool connecting = false;
-            var header = new ModalHeader ("切换核心服务", () => { if (!connecting) dlg.close (); });
+            var header = new ModalHeader (tr ("切换核心服务", "Switch Core Service"), () => { if (!connecting) dlg.close (); });
             outer.append (header);
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 6, margin_bottom = 20, margin_start = 22, margin_end = 22 };
-            var hint = new Gtk.Label ("输入远程服务地址；留空切回内置核心") { xalign = 0.0f, wrap = true };
+            var hint = new Gtk.Label (tr ("输入远程服务地址；留空切回内置核心", "Enter remote service URL, or leave blank for built-in core")) { xalign = 0.0f, wrap = true };
             hint.add_css_class ("mz-row-sub");
             var entry_wrap = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             entry_wrap.add_css_class ("mz-search-entry");
@@ -358,7 +358,7 @@ namespace Muziko {
             var btn_clear = new Gtk.Button.from_icon_name ("mz-close-symbolic");
             btn_clear.add_css_class ("mz-search-clear");
             btn_clear.valign = Gtk.Align.CENTER;
-            btn_clear.tooltip_text = "清空地址";
+            btn_clear.tooltip_text = tr ("清空地址", "Clear URL");
             btn_clear.visible = entry.text.length > 0;
             btn_clear.clicked.connect (() => {
                 if (connecting) return;
@@ -371,8 +371,8 @@ namespace Muziko {
             status_lbl.valign = Gtk.Align.CENTER;
             status_lbl.add_css_class ("mz-row-sub");
             var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            var btn_c = new Gtk.Button.with_label ("取消"); btn_c.add_css_class ("mz-btn-soft"); btn_c.valign = Gtk.Align.CENTER;
-            var btn_ok = new Gtk.Button.with_label (entry.text.strip ().length == 0 ? "使用内置" : "连接远程");
+            var btn_c = new Gtk.Button.with_label (tr ("取消", "Cancel")); btn_c.add_css_class ("mz-btn-soft"); btn_c.valign = Gtk.Align.CENTER;
+            var btn_ok = new Gtk.Button.with_label (entry.text.strip ().length == 0 ? tr ("使用内置", "Use Built-in") : tr ("连接远程", "Connect"));
             btn_ok.add_css_class ("mz-btn-primary"); btn_ok.valign = Gtk.Align.CENTER;
             uint delay_src = 0;
             dlg.close_request.connect (() => {
@@ -393,7 +393,7 @@ namespace Muziko {
                     status_lbl.remove_css_class ("mz-btn-danger");
                     status_lbl.label = "";
                     status_lbl.tooltip_text = "";
-                    btn_ok.label = entry.text.strip ().length == 0 ? "使用内置" : "连接远程";
+                    btn_ok.label = entry.text.strip ().length == 0 ? tr ("使用内置", "Use Built-in") : tr ("连接远程", "Connect");
                 }
             });
             TrackRow.MenuCallback do_submit = () => {
@@ -411,13 +411,13 @@ namespace Muziko {
                 btn_ok.sensitive = false;
                 header.set_back_sensitive (false);
                 bool is_built_in = u.length == 0;
-                btn_ok.label = is_built_in ? "切换中…" : "连接中…";
+                btn_ok.label = is_built_in ? tr ("切换中…", "Switching…") : tr ("连接中…", "Connecting…");
                 if (delay_src != 0) { Source.remove (delay_src); delay_src = 0; }
                 delay_src = Timeout.add (150, () => {
                     delay_src = 0;
                     if (!connecting) return Source.REMOVE;
                     status_lbl.remove_css_class ("mz-btn-danger");
-                    status_lbl.label = is_built_in ? "正在切回内置核心…" : "正在检查连接…";
+                    status_lbl.label = is_built_in ? tr ("正在切回内置核心…", "Switching to built-in core…") : tr ("正在检查连接…", "Checking connection…");
                     return Source.REMOVE;
                 });
                 new Thread<void> ("muziko-remote", () => {
@@ -437,7 +437,7 @@ namespace Muziko {
                         btn_c.sensitive = true;
                         btn_ok.sensitive = true;
                         header.set_back_sensitive (true);
-                        btn_ok.label = entry.text.strip ().length == 0 ? "使用内置" : "连接远程";
+                        btn_ok.label = entry.text.strip ().length == 0 ? tr ("使用内置", "Use Built-in") : tr ("连接远程", "Connect");
                         if (sum == null) {
                             status_lbl.add_css_class ("mz-btn-danger");
                             status_lbl.label = err_msg;
@@ -450,7 +450,7 @@ namespace Muziko {
                         cur_summary = sum;
                         load_about ();
                         render_remote_rows ();
-                        controller.toast_requested (cur_summary.is_remote () ? @"已连接远程服务：$(cur_summary.remote_url)" : "已切回内置核心", false);
+                        controller.toast_requested (cur_summary.is_remote () ? tr (@"已连接远程服务：$(cur_summary.remote_url)", @"Connected to remote: $(cur_summary.remote_url)") : tr ("已切回内置核心", "Switched to built-in core"), false);
                         remote_changed ();
                         return Source.REMOVE;
                     });

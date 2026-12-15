@@ -86,7 +86,7 @@ namespace Muziko {
                 btn_l.valign = Gtk.Align.CENTER;
                 btn_l.margin_start = 2;
                 btn_l.can_target = false;
-                btn_l.tooltip_text = "向左翻页";
+                btn_l.tooltip_text = tr ("向左翻页", "Scroll Left");
                 btn_l.clicked.connect (() => {
                     var adj = scroller.hadjustment;
                     animate_scroll_to (double.max (adj.lower, adj.value - 220.0));
@@ -99,7 +99,7 @@ namespace Muziko {
                 btn_r.valign = Gtk.Align.CENTER;
                 btn_r.margin_end = 2;
                 btn_r.can_target = false;
-                btn_r.tooltip_text = "向右翻页";
+                btn_r.tooltip_text = tr ("向右翻页", "Scroll Right");
                 btn_r.clicked.connect (() => {
                     var adj = scroller.hadjustment;
                     double max_v = double.max (adj.lower, adj.upper - adj.page_size);
@@ -190,6 +190,25 @@ namespace Muziko {
         private void flush_pending_active () {
             if (pending_active_btn != null && (pending_active_btn.parent != inner || ensure_visible (pending_active_btn, true))) {
                 pending_active_btn = null;
+            }
+        }
+
+        public static void append_category_chips (GenericArray<ChipItem> items, GenericArray<string> raw_cats, int total, ref string active_cat, bool allow_active = true, int min_cats = 1) {
+            var cats = new GenericArray<string> ();
+            var counts = new HashTable<string, int> (str_hash, str_equal);
+            for (int i = 0; i < raw_cats.length; i++) {
+                var c = raw_cats[i];
+                if (c.length == 0) continue;
+                if (!counts.contains (c)) cats.add (c);
+                counts.insert (c, counts.lookup (c) + 1);
+            }
+            if (active_cat.length > 0 && (cats.length < min_cats || !counts.contains (active_cat))) active_cat = "";
+            if (cats.length < min_cats) return;
+            items.add (new ChipItem ("", tr (@"全部 ($total)", @"All ($total)"), allow_active && active_cat.length == 0));
+            for (int i = 0; i < cats.length; i++) {
+                var c = cats[i];
+                int n = counts.lookup (c);
+                if (n > 0) items.add (new ChipItem (c, @"$c ($n)", allow_active && active_cat == c));
             }
         }
 

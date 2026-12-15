@@ -51,7 +51,7 @@ namespace Muziko {
             bool was_feed = loading_feed_url.length > 0;
             loading_feed_url = "";
             loading_changed (false);
-            if (feeds.length == 0) show_empty ("已取消加载");
+            if (feeds.length == 0) show_empty (tr ("已取消加载", "Loading cancelled"));
             else if (was_feed) sync_feed_rows ();
         }
 
@@ -80,7 +80,7 @@ namespace Muziko {
 
             src_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             src_box.add_css_class ("mz-seg-box");
-            btn_src_builtin = new Gtk.Button.with_label ("精选");
+            btn_src_builtin = new Gtk.Button.with_label (tr ("精选", "Featured"));
             btn_src_builtin.add_css_class ("mz-chip");
             btn_src_builtin.clicked.connect (() => {
                 string target = enabled_sources.length > 0 ? enabled_sources[0] : "";
@@ -89,7 +89,7 @@ namespace Muziko {
                 }
                 switch_source (target);
             });
-            btn_src_public = new Gtk.Button.with_label ("中国 ▾");
+            btn_src_public = new Gtk.Button.with_label (tr ("中国 ▾", "China ▾"));
             btn_src_public.add_css_class ("mz-chip");
             region_pop = new Gtk.Popover ();
             region_pop.set_parent (btn_src_public);
@@ -109,7 +109,7 @@ namespace Muziko {
             src_box.append (btn_src_public);
             top_row.append (src_box);
 
-            search_entry = new SearchBox ("播客或链接");
+            search_entry = new SearchBox (tr ("播客或链接", "Podcast or link"));
             search_entry.activate.connect (discover_podcasts);
             search_entry.search_changed.connect (() => {
                 var txt = search_entry.text.strip ();
@@ -148,7 +148,7 @@ namespace Muziko {
                     local_filter = "";
                     if (summary.feed_is_remote ("podcast", controller.user_store.podcast_source)) load_public_board (id);
                     else {
-                        active_category = id == "__all__" ? "" : id;
+                        active_category = id;
                         load_builtin_feeds ();
                     }
                     return;
@@ -156,7 +156,7 @@ namespace Muziko {
                 if (summary.feed_is_remote ("podcast", controller.user_store.podcast_source)) {
                     load_public_board (id);
                 } else {
-                    active_category = id == "__all__" ? "" : id;
+                    active_category = id;
                     render_board_chips ();
                     render_feeds ();
                 }
@@ -242,7 +242,7 @@ namespace Muziko {
 
         public void play_current_or_first () {
             if (feeds.length > 0) open_feed (feeds[0], false);
-            else controller.toast_requested ("暂无可播放内容", false);
+            else controller.toast_requested (tr ("暂无可播放内容", "Nothing to play"), false);
         }
 
         public void play_random () {
@@ -364,7 +364,7 @@ namespace Muziko {
 
         private void load_builtin_feeds () {
             uint seq = ++req_seq;
-            show_empty ("正在加载播客频道...");
+            show_empty (tr ("正在加载播客频道…", "Loading podcasts…"));
             loading_changed (true);
             new Thread<void> ("muziko-podcasts", () => {
                 try {
@@ -403,7 +403,7 @@ namespace Muziko {
             active_genre = genre;
             string country = controller.user_store.podcast_country;
             uint seq = ++req_seq;
-            show_empty ("正在加载播客榜...");
+            show_empty (tr ("正在加载播客榜…", "Loading podcast charts…"));
             loading_changed (true);
             new Thread<void> ("muziko-pod-boards", () => {
                 try {
@@ -434,14 +434,14 @@ namespace Muziko {
         private void discover_podcasts () {
             var q = search_entry.text.strip ();
             if (q.length == 0) {
-                controller.toast_requested ("请输入播客关键词或粘贴订阅地址", true);
+                controller.toast_requested (tr ("请输入播客关键词或粘贴订阅地址", "Enter a keyword or paste a feed URL"), true);
                 return;
             }
             string country = controller.user_store.podcast_country;
             bool has_url = q.contains ("http://") || q.contains ("https://");
             if (!has_url) feeds = new GenericArray<PodcastFeed> ();
             uint seq = ++req_seq;
-            show_empty ("正在解析播客...");
+            show_empty (tr ("正在解析播客…", "Resolving podcast…"));
             loading_changed (true);
             new Thread<void> ("muziko-pod-resolve", () => {
                 try {
@@ -455,7 +455,7 @@ namespace Muziko {
                             controller.personal_updated ();
                             feeds.insert (0, res.feed);
                             render_feeds ();
-                            controller.toast_requested (@"已收藏播客：$(res.feed.name)", false);
+                            controller.toast_requested (tr (@"已收藏播客：$(res.feed.name)", @"Followed: $(res.feed.name)"), false);
                             if (res.episodes.length > 0) {
                                 controller.play_list (res.episodes, pick_resume_index (res.episodes));
                                 open_queue_requested ();
@@ -465,14 +465,14 @@ namespace Muziko {
                         if (res.mode == "list") search_entry.text = "";
                         else { controller.user_store.push_podcast_history (q); render_history (); }
                         if (res.list.length == 0) {
-                            controller.toast_requested ("未发现相关播客", true);
+                            controller.toast_requested (tr ("未发现相关播客", "No podcasts found"), true);
                             render_feeds ();
                             return Source.REMOVE;
                         }
                         feeds = res.list;
                         in_search_mode = (res.mode != "list");
                         local_filter = "";
-                        controller.toast_requested (res.mode == "list" ? @"已导入 $(res.list.length) 个播客频道" : @"已发现 $(res.list.length) 个播客频道", false);
+                        controller.toast_requested (res.mode == "list" ? tr (@"已导入 $(res.list.length) 个播客频道", @"Imported $(res.list.length) podcasts") : tr (@"已发现 $(res.list.length) 个播客频道", @"Found $(res.list.length) podcasts"), false);
                         render_board_chips ();
                         render_feeds ();
                         return Source.REMOVE;
@@ -485,7 +485,7 @@ namespace Muziko {
                         if (feeds.length == 0) {
                             show_error (err, () => discover_podcasts ());
                         } else {
-                            controller.toast_requested (err.length > 0 ? err : "操作失败", true);
+                            controller.toast_requested (err.length > 0 ? err : tr ("操作失败", "Operation failed"), true);
                             render_feeds ();
                         }
                         return Source.REMOVE;
@@ -504,7 +504,7 @@ namespace Muziko {
             for (int i = 0; i < feeds.length; i++) {
                 var f = feeds[i];
                 if (!is_pub && !in_search_mode) {
-                    if (active_category.length > 0 && f.category != active_category) continue;
+                    if (active_category.length > 0 && f.category.strip () != active_category) continue;
                     if (local_filter.length > 0 && !f.name.down ().contains (local_filter) && !f.category.down ().contains (local_filter)) continue;
                 }
                 out.add (f);
@@ -516,29 +516,16 @@ namespace Muziko {
             var items = new GenericArray<ChipItem> ();
             bool is_pub = summary.feed_is_remote ("podcast", controller.user_store.podcast_source);
             if (in_search_mode) {
-                items.add (new ChipItem ("__search_res__", @"搜索结果 · $(feeds.length)", true));
+                items.add (new ChipItem ("__search_res__", tr (@"搜索结果 · $(feeds.length)", @"Results · $(feeds.length)"), true));
             }
             if (is_pub) {
                 for (int i = 0; i < boards.length; i++) {
                     items.add (new ChipItem (boards[i].id, boards[i].name, !in_search_mode && boards[i].id == active_genre));
                 }
             } else if (!in_search_mode) {
-                var cats = new GenericArray<string> ();
-                var counts = new HashTable<string, int> (str_hash, str_equal);
-                for (int i = 0; i < feeds.length; i++) {
-                    var c = feeds[i].category.strip ();
-                    if (c.length > 0) {
-                        if (!counts.contains (c)) cats.add (c);
-                        counts.insert (c, counts.lookup (c) + 1);
-                    }
-                }
-                if (cats.length >= 2) {
-                    items.add (new ChipItem ("__all__", @"全部 ($(feeds.length))", active_category.length == 0));
-                    for (int i = 0; i < cats.length; i++) {
-                        int n = counts.lookup (cats[i]);
-                        items.add (new ChipItem (cats[i], @"$(cats[i]) ($n)", active_category == cats[i]));
-                    }
-                }
+                var raw_cats = new GenericArray<string> ();
+                for (int i = 0; i < feeds.length; i++) raw_cats.add (feeds[i].category.strip ());
+                ChipsBar.append_category_chips (items, raw_cats, feeds.length, ref active_category, true, 2);
             }
             if (items.length == 0) {
                 board_chips.visible = false;
@@ -565,7 +552,7 @@ namespace Muziko {
             var list = visible_feeds ();
             list_actions_changed (list.length > 0);
             if (list.length == 0) {
-                show_empty (local_filter.length > 0 ? "没有匹配的播客频道" : "暂无播客频道，试试上方关键词发现");
+                show_empty (local_filter.length > 0 ? tr ("没有匹配的播客频道", "No matching podcasts") : tr ("暂无播客频道，试试上方关键词发现", "No podcasts yet. Search above to discover."));
                 return;
             }
             var grid = new Gtk.Grid ();
@@ -576,32 +563,32 @@ namespace Muziko {
             for (int i = 0; i < list.length; i++) {
                 var f = list[i];
                 var row = TrackRow.make_collection_row (
-                    f.pic, "podcast", f.name, f.category.length > 0 ? f.category : "播客频道",
+                    f.pic, "podcast", f.name, f.category.length > 0 ? f.category : tr ("播客频道", "Podcast"),
                     () => open_feed (f, false),
                     () => open_feed (f, true),
                     (anchor, x, y) => {
                         Gtk.Box box;
                         var pop = TrackRow.make_popover (anchor, out box, x, y);
-                        var b_play = TrackRow.make_menu_btn ("立即播放", false, "mz-play-symbolic");
+                        var b_play = TrackRow.make_menu_btn (tr ("立即播放", "Play Now"), false, "mz-play-symbolic");
                         b_play.clicked.connect (() => { pop.popdown (); open_feed (f, false); });
                         box.append (b_play);
                         if (controller.library_enabled) {
-                            var b_dl = TrackRow.make_menu_btn ("下载频道", false, "mz-download-symbolic");
-                            b_dl.clicked.connect (() => { pop.popdown (); var psrc = controller.user_store.podcast_source; var pcountry = summary.feed_is_remote ("podcast", psrc) ? controller.user_store.podcast_country : ""; new Thread<void> ("muziko-pod-dl", () => { try { var ep_list = client.fetch_podcast_episodes (f, psrc, pcountry); Idle.add (() => { if (alive) controller.download_tracks_requested (ep_list, "播客/" + f.name); return Source.REMOVE; }); } catch (ServiceError e) { var err = e.message; Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "下载频道失败", true); return Source.REMOVE; }); } }); });
+                            var b_dl = TrackRow.make_menu_btn (tr ("下载频道", "Download Show"), false, "mz-download-symbolic");
+                            b_dl.clicked.connect (() => { pop.popdown (); var psrc = controller.user_store.podcast_source; var pcountry = summary.feed_is_remote ("podcast", psrc) ? controller.user_store.podcast_country : ""; new Thread<void> ("muziko-pod-dl", () => { try { var ep_list = client.fetch_podcast_episodes (f, psrc, pcountry); Idle.add (() => { if (alive) controller.download_tracks_requested (ep_list, tr ("播客/", "Podcasts/") + f.name); return Source.REMOVE; }); } catch (ServiceError e) { var err = e.message; Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : tr ("下载频道失败", "Failed to download show"), true); return Source.REMOVE; }); } }); });
                             box.append (b_dl);
                         }
                         bool subbed = controller.user_store.is_podcast_subscribed (f.url);
-                        var b_sub = TrackRow.make_menu_btn (subbed ? "取消订阅" : "订阅频道", false, subbed ? "mz-heart-fill-symbolic" : "mz-heart-symbolic");
+                        var b_sub = TrackRow.make_menu_btn (subbed ? tr ("取消订阅", "Unfollow") : tr ("订阅频道", "Follow"), false, subbed ? "mz-heart-fill-symbolic" : "mz-heart-symbolic");
                         b_sub.clicked.connect (() => {
                             pop.popdown ();
                             bool added = controller.user_store.toggle_podcast_sub (f);
-                            controller.toast_requested (added ? @"已订阅：$(f.name)" : @"已取消订阅：$(f.name)", false);
+                            controller.toast_requested (added ? tr (@"已订阅：$(f.name)", @"Followed: $(f.name)") : tr (@"已取消订阅：$(f.name)", @"Unfollowed: $(f.name)"), false);
                             controller.personal_updated ();
                         });
                         box.append (b_sub);
                         if (f.url.length > 0) {
-                            var b_copy = TrackRow.make_menu_btn ("复制链接", false, "mz-ext-symbolic");
-                            b_copy.clicked.connect (() => { pop.popdown (); get_clipboard ().set_text (f.url); controller.toast_requested ("已复制", false); });
+                            var b_copy = TrackRow.make_menu_btn (tr ("复制链接", "Copy URL"), false, "mz-ext-symbolic");
+                            b_copy.clicked.connect (() => { pop.popdown (); get_clipboard ().set_text (f.url); controller.toast_requested (tr ("已复制", "Copied"), false); });
                             box.append (b_copy);
                         }
                         pop.popup ();
@@ -653,7 +640,7 @@ namespace Muziko {
                         loading_changed (false);
                         if (list.length == 0) {
                             for (uint i = 0; i < feeds.length; i++) if (feeds[i].url == feed.url) { feeds.remove_index (i); break; }
-                            controller.toast_requested ("该播客暂无内容，已隐藏", false);
+                            controller.toast_requested (tr ("该播客暂无内容，已隐藏", "No episodes available, hidden"), false);
                             render_feeds ();
                             return Source.REMOVE;
                         }
@@ -669,7 +656,7 @@ namespace Muziko {
                         loading_feed_url = "";
                         loading_changed (false);
                         sync_feed_rows ();
-                        controller.toast_requested (err.length > 0 ? err : "节目加载失败", true);
+                        controller.toast_requested (err.length > 0 ? err : tr ("节目加载失败", "Failed to load episodes"), true);
                         return Source.REMOVE;
                     });
                 }

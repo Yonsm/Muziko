@@ -98,13 +98,13 @@ namespace Muziko {
 
         public static string label_for (string id) {
             switch (id) {
-                case "auto": return "绯红 · 自动";
-                case "mint-auto": return "翠微 · 自动";
-                case "mint": return "翠微";
-                case "paper": return "素笺";
-                case "obsidian": return "暗夜";
-                case "forest": return "森夜";
-                default: return "瓷白";
+                case "auto": return tr ("绯红 · 自动", "Crimson · Auto");
+                case "mint-auto": return tr ("翠微 · 自动", "Mint · Auto");
+                case "mint": return tr ("翠微", "Mint");
+                case "paper": return tr ("素笺", "Paper");
+                case "obsidian": return tr ("暗夜", "Obsidian");
+                case "forest": return tr ("森夜", "Forest");
+                default: return tr ("瓷白", "Porcelain");
             }
         }
 
@@ -317,7 +317,7 @@ namespace Muziko {
             btn_back.add_css_class ("mz-modal-back");
             btn_back.halign = Gtk.Align.START;
             btn_back.valign = Gtk.Align.CENTER;
-            btn_back.tooltip_text = "返回";
+            btn_back.tooltip_text = tr ("返回", "Back");
             btn_back.clicked.connect (() => {
                 if (this.back_cb != null) this.back_cb ();
             });

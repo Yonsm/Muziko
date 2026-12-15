@@ -19,7 +19,7 @@ namespace Muziko {
         public bool can_quit { get { return true; } }
         public bool can_raise { get { return true; } }
         public bool has_track_list { get { return false; } }
-        public string identity { owned get { return "众乐乐"; } }
+        public string identity { owned get { return tr ("众乐乐", "Muziko"); } }
         public string desktop_entry { owned get { return BuildInfo.app_id (); } }
         public string[] supported_uri_schemes {
             owned get { return { "file", "http", "https" }; }
@@ -198,7 +198,7 @@ namespace Muziko {
 
                 map.insert ("mpris:trackid", new Variant.object_path (current_track_object_path ()));
                 map.insert ("xesam:title", new Variant.string (track.title));
-                string[] artists = { track.artist.length > 0 ? track.artist : "众乐乐" };
+                string[] artists = { track.artist.length > 0 ? track.artist : tr ("众乐乐", "Muziko") };
                 map.insert ("xesam:artist", new Variant.strv (artists));
                 if (track.album.length > 0) {
                     map.insert ("xesam:album", new Variant.string (track.album));

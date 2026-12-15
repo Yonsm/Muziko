@@ -33,7 +33,7 @@ namespace Muziko {
         private uint req_seq = 0;
         private int col_count = 1;
         public signal void loading_changed (bool loading);
-        public void cancel_loading () { req_seq++; loading_changed (false); if (all_radios.length == 0) show_empty ("已取消加载"); }
+        public void cancel_loading () { req_seq++; loading_changed (false); if (all_radios.length == 0) show_empty (tr ("已取消加载", "Loading cancelled")); }
 
         public int radio_count { get { return (int) all_radios.length; } }
 
@@ -66,7 +66,7 @@ namespace Muziko {
 
             src_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             src_box.add_css_class ("mz-seg-box");
-            btn_src_public = new Gtk.Button.with_label ("全球 ▾");
+            btn_src_public = new Gtk.Button.with_label (tr ("全球 ▾", "Global ▾"));
             btn_src_public.add_css_class ("mz-chip");
             region_pop = new Gtk.Popover ();
             region_pop.set_parent (btn_src_public);
@@ -84,7 +84,7 @@ namespace Muziko {
             });
             top_row.append (src_box);
 
-            filter_entry = new SearchBox ("电台或链接");
+            filter_entry = new SearchBox (tr ("电台或链接", "Radio or link"));
             filter_entry.search_changed.connect (() => {
                 if (suppress_filter_change) return;
                 if (filter_entry.text.length == 0 && search_mode) {
@@ -310,6 +310,7 @@ namespace Muziko {
             leave_search ();
             search_results = new GenericArray<TrackItem> ();
             boards = new GenericArray<RadioBoard> ();
+            active_cat = "";
             active_board = "";
             sync_source_ui ();
             if (summary.feed_is_remote ("radio", src)) {
@@ -321,7 +322,7 @@ namespace Muziko {
 
         private void load_builtin_radios () {
             uint seq = ++req_seq;
-            show_empty ("正在加载网络电台...");
+            show_empty (tr ("正在加载网络电台…", "Loading radio stations…"));
             loading_changed (true);
             new Thread<void> ("muziko-radios", () => {
                 try {
@@ -369,7 +370,7 @@ namespace Muziko {
             string req_board = active_board;
             string country = is_region ? controller.user_store.radio_country : src;
             uint seq = ++req_seq;
-            show_empty ("正在加载电台榜...");
+            show_empty (tr ("正在加载电台榜…", "Loading radio charts…"));
             loading_changed (true);
             new Thread<void> ("muziko-radio-boards", () => {
                 try {
@@ -507,7 +508,7 @@ namespace Muziko {
         private void discover_radios () {
             var q = filter_entry.text.strip ();
             if (q.length == 0) {
-                controller.toast_requested ("请输入电台关键词或粘贴电台地址", true);
+                controller.toast_requested (tr ("请输入电台关键词或粘贴电台地址", "Enter a keyword or paste a station URL"), true);
                 return;
             }
             string country = controller.user_store.radio_country;
@@ -518,9 +519,9 @@ namespace Muziko {
                 search_mode = true;
                 search_results = new GenericArray<TrackItem> ();
                 render_cats ();
-                show_empty ("正在搜索...");
+                show_empty (tr ("正在搜索…", "Searching…"));
             } else {
-                controller.toast_requested ("正在解析电台…", false);
+                controller.toast_requested (tr ("正在解析电台…", "Resolving station…"), false);
             }
             new Thread<void> ("muziko-radio-resolve", () => {
                 try {
@@ -547,7 +548,7 @@ namespace Muziko {
                             }
                             render_cats ();
                             render_radios ();
-                            controller.toast_requested (res.mode == "single" && res.list.length > 0 ? @"已收藏电台：$(res.list[0].title)" : @"已导入 $(res.list.length) 个电台", false);
+                            controller.toast_requested (res.mode == "single" && res.list.length > 0 ? tr (@"已收藏电台：$(res.list[0].title)", @"Favorited station: $(res.list[0].title)") : tr (@"已导入 $(res.list.length) 个电台", @"Imported $(res.list.length) stations"), false);
                             return Source.REMOVE;
                         }
                         controller.user_store.push_radio_history (q);
@@ -556,7 +557,7 @@ namespace Muziko {
                         search_results = res.list;
                         render_cats ();
                         render_radios ();
-                        controller.toast_requested (res.list.length == 0 ? "未发现新电台" : @"已发现 $(res.list.length) 个电台", res.list.length == 0);
+                        controller.toast_requested (res.list.length == 0 ? tr ("未发现新电台", "No new stations found") : tr (@"已发现 $(res.list.length) 个电台", @"Found $(res.list.length) stations"), res.list.length == 0);
                         return Source.REMOVE;
                     });
                 } catch (ServiceError e) {
@@ -567,7 +568,7 @@ namespace Muziko {
                         if (search_mode || (all_radios.length == 0 && search_results.length == 0)) {
                             show_error (err, () => discover_radios ());
                         } else {
-                            controller.toast_requested (err.length > 0 ? err : "操作失败", true);
+                            controller.toast_requested (err.length > 0 ? err : tr ("操作失败", "Operation failed"), true);
                         }
                         return Source.REMOVE;
                     });
@@ -582,7 +583,7 @@ namespace Muziko {
         private void render_cats () {
             var items = new GenericArray<ChipItem> ();
             if (search_mode) {
-                items.add (new ChipItem ("__search_res__", @"搜索结果 · $(search_results.length)", true));
+                items.add (new ChipItem ("__search_res__", tr (@"搜索结果 · $(search_results.length)", @"Results · $(search_results.length)"), true));
             }
             if (summary.feed_is_remote ("radio", controller.user_store.radio_source)) {
                 for (int i = 0; i < boards.length; i++) {
@@ -591,28 +592,11 @@ namespace Muziko {
                 cat_chips.set_items (items);
                 return;
             }
-            string[] order = { "音乐", "国际", "交通", "新闻", "文艺", "综合" };
-            var counts = new HashTable<string, int> (str_hash, str_equal);
-            var extras = new GenericArray<string> ();
+            var raw_cats = new GenericArray<string> ();
             for (int i = 0; i < all_radios.length; i++) {
-                var c = all_radios[i].category.length > 0 ? all_radios[i].category : "综合";
-                if (!counts.contains (c)) {
-                    bool in_order = false;
-                    foreach (var o in order) if (o == c) { in_order = true; break; }
-                    if (!in_order) extras.add (c);
-                }
-                counts.insert (c, counts.lookup (c) + 1);
+                raw_cats.add (all_radios[i].category.length > 0 ? all_radios[i].category : tr ("综合", "General"));
             }
-            items.add (new ChipItem ("", @"全部 ($(all_radios.length))", !search_mode && active_cat == ""));
-            foreach (var c in order) {
-                int n = counts.lookup (c);
-                if (n > 0) items.add (new ChipItem (c, @"$c ($n)", !search_mode && active_cat == c));
-            }
-            for (int i = 0; i < extras.length; i++) {
-                var c = extras[i];
-                int n = counts.lookup (c);
-                if (n > 0) items.add (new ChipItem (c, @"$c ($n)", !search_mode && active_cat == c));
-            }
+            ChipsBar.append_category_chips (items, raw_cats, all_radios.length, ref active_cat, !search_mode, 0);
             cat_chips.set_items (items);
         }
 
@@ -631,7 +615,7 @@ namespace Muziko {
                 bool is_non_builtin = summary.feed_is_remote ("radio", controller.user_store.radio_source);
                 for (int i = 0; i < all_radios.length; i++) {
                     var r = all_radios[i];
-                    var cat = r.category.length > 0 ? r.category : "综合";
+                    var cat = r.category.length > 0 ? r.category : tr ("综合", "General");
                     if (!is_non_builtin && active_cat.length > 0 && cat != active_cat) continue;
                     if (kw.length > 0 && !r.title.down ().contains (kw) && !cat.down ().contains (kw) && !r.subtitle ().down ().contains (kw)) continue;
                     visible_radios.add (r);
@@ -640,7 +624,7 @@ namespace Muziko {
 
             list_actions_changed (visible_radios.length > 0);
             if (visible_radios.length == 0) {
-                show_empty (search_mode ? "未找到匹配的电台" : "没有匹配的电台");
+                show_empty (search_mode ? tr ("未找到匹配的电台", "No matching stations") : tr ("没有匹配的电台", "No stations available"));
                 return;
             }
 

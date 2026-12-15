@@ -1,11 +1,14 @@
 [Desktop Entry]
 Type=Application
-Name=众乐乐
-Name[en]=Muziko
-GenericName=音乐播放器
-GenericName[en]=Music Player
-Comment=独乐乐 · 不如众乐乐 — 本地曲库、在线发现、播客与网络电台
-Comment[en]=Solo joy? Shared joy. — Local music, online discovery, podcasts & radio
+Name=Muziko
+Name[zh]=众乐乐
+Name[zh_CN]=众乐乐
+GenericName=Music Player
+GenericName[zh]=音乐播放器
+GenericName[zh_CN]=音乐播放器
+Comment=One World · One Rhythm — Local music, online discovery, podcasts & radio
+Comment[zh]=独乐乐 · 不如众乐乐 — 本地曲库、在线发现、播客与网络电台
+Comment[zh_CN]=独乐乐 · 不如众乐乐 — 本地曲库、在线发现、播客与网络电台
 Exec=muziko-desktop %U
 Icon=me.muziko.linux
 Terminal=false

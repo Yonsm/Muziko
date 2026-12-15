@@ -104,11 +104,11 @@ namespace Muziko {
             box.valign = Gtk.Align.CENTER;
 
             string[,] tabs = {
-                { "library", "曲库", "mz-music-symbolic" },
-                { "online", "发现", "mz-globe-symbolic" },
-                { "podcast", "播客", "mz-podcast-symbolic" },
-                { "radio", "电台", "mz-radio-symbolic" },
-                { "mine", "我的", "mz-heart-symbolic" }
+                { "library", tr ("曲库", "Library"), "mz-music-symbolic" },
+                { "online", tr ("发现", "Discover"), "mz-globe-symbolic" },
+                { "podcast", tr ("播客", "Podcast"), "mz-podcast-symbolic" },
+                { "radio", tr ("电台", "Radio"), "mz-radio-symbolic" },
+                { "mine", tr ("我的", "Mine"), "mz-heart-symbolic" }
             };
 
             for (int i = 0; i < tabs.length[0]; i++) {
@@ -170,7 +170,7 @@ namespace Muziko {
                 return false;
             });
 
-            lbl_live = new Gtk.Label ("LIVE 实时直播");
+            lbl_live = new Gtk.Label (tr ("LIVE 实时直播", "LIVE"));
             lbl_live.add_css_class ("mz-live-pill");
             lbl_live.halign = Gtk.Align.START;
             lbl_live.valign = Gtk.Align.CENTER;
@@ -189,7 +189,7 @@ namespace Muziko {
             var now_btn = new Gtk.Button ();
             now_btn.add_css_class ("mz-brand-btn");
             now_btn.hexpand = true;
-            now_btn.tooltip_text = "展开正在播放与歌词";
+            now_btn.tooltip_text = tr ("展开正在播放与歌词", "Show Now Playing & Lyrics");
 
             now_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             mini_cover = new CoverImage ("", 38, false);
@@ -197,12 +197,12 @@ namespace Muziko {
             meta.hexpand = true;
             meta.valign = Gtk.Align.CENTER;
 
-            lbl_title = new Gtk.Label ("未在播放");
+            lbl_title = new Gtk.Label (tr ("未在播放", "Not Playing"));
             lbl_title.xalign = 0.0f;
             lbl_title.ellipsize = Pango.EllipsizeMode.END;
             lbl_title.add_css_class ("mz-row-title");
 
-            lbl_sub = new Gtk.Label ("独乐乐 · 不如众乐乐");
+            lbl_sub = new Gtk.Label (tr ("独乐乐 · 不如众乐乐", "One World · One Rhythm"));
             lbl_sub.xalign = 0.0f;
             lbl_sub.ellipsize = Pango.EllipsizeMode.END;
             lbl_sub.add_css_class ("mz-row-sub");
@@ -223,7 +223,7 @@ namespace Muziko {
             btn_fav = new Gtk.Button.from_icon_name ("mz-heart-symbolic");
             btn_fav.add_css_class ("mz-icon-btn");
             btn_fav.valign = Gtk.Align.CENTER;
-            btn_fav.tooltip_text = "收藏";
+            btn_fav.tooltip_text = tr ("收藏", "Favorite");
             btn_fav.clicked.connect (() => {
                 var cur = controller.current_track ();
                 if (cur != null) controller.toggle_favorite (cur);
@@ -242,14 +242,14 @@ namespace Muziko {
             btn_prev = new Gtk.Button.from_icon_name ("mz-prev-symbolic");
             btn_prev.add_css_class ("mz-icon-btn");
             btn_prev.valign = Gtk.Align.CENTER;
-            btn_prev.tooltip_text = "上一首 (←)";
+            btn_prev.tooltip_text = tr ("上一首 (←)", "Previous (←)");
             btn_prev.clicked.connect (() => controller.play_previous ());
             controls_box.append (btn_prev);
 
             btn_play = new Gtk.Button.from_icon_name ("mz-play-symbolic");
             btn_play.add_css_class ("mz-play-main");
             btn_play.valign = Gtk.Align.CENTER;
-            btn_play.tooltip_text = "播放 / 暂停 (Space)";
+            btn_play.tooltip_text = tr ("播放 / 暂停 (Space)", "Play / Pause (Space)");
             btn_play.clicked.connect (() => {
                 if (controller.current_track () != null) controller.toggle_play ();
                 else play_current_requested ();
@@ -259,7 +259,7 @@ namespace Muziko {
             btn_next = new Gtk.Button.from_icon_name ("mz-next-symbolic");
             btn_next.add_css_class ("mz-icon-btn");
             btn_next.valign = Gtk.Align.CENTER;
-            btn_next.tooltip_text = "下一首 (→)";
+            btn_next.tooltip_text = tr ("下一首 (→)", "Next (→)");
             btn_next.clicked.connect (() => controller.play_next (false));
             controls_box.append (btn_next);
 
@@ -267,28 +267,28 @@ namespace Muziko {
             btn_speed.add_css_class ("mz-icon-btn");
             btn_speed.add_css_class ("mz-speed-btn");
             btn_speed.valign = Gtk.Align.CENTER;
-            btn_speed.tooltip_text = "播放倍速";
+            btn_speed.tooltip_text = tr ("播放倍速", "Playback Speed");
             btn_speed.clicked.connect (() => { controller.cycle_speed (); });
             controls_box.append (btn_speed);
 
             btn_sleep = new Gtk.Button.from_icon_name ("mz-sleep-symbolic");
             btn_sleep.add_css_class ("mz-icon-btn");
             btn_sleep.valign = Gtk.Align.CENTER;
-            btn_sleep.tooltip_text = "睡眠定时";
+            btn_sleep.tooltip_text = tr ("睡眠定时", "Sleep Timer");
             btn_sleep.clicked.connect (() => controller.cycle_sleep_timer ());
             controls_box.append (btn_sleep);
 
             btn_lyrics = new Gtk.Button.from_icon_name ("mz-lyric-symbolic");
             btn_lyrics.add_css_class ("mz-icon-btn");
             btn_lyrics.valign = Gtk.Align.CENTER;
-            btn_lyrics.tooltip_text = "歌词与正在播放";
+            btn_lyrics.tooltip_text = tr ("歌词与正在播放", "Lyrics & Now Playing");
             btn_lyrics.clicked.connect (() => open_now_playing (false, true));
             controls_box.append (btn_lyrics);
 
             btn_queue = new Gtk.Button.from_icon_name ("mz-queue-symbolic");
             btn_queue.add_css_class ("mz-icon-btn");
             btn_queue.valign = Gtk.Align.CENTER;
-            btn_queue.tooltip_text = "播放队列 (0)";
+            btn_queue.tooltip_text = tr ("播放队列 (0)", "Queue (0)");
             btn_queue.clicked.connect (() => open_now_playing (true));
             controls_box.append (btn_queue);
 
@@ -299,7 +299,7 @@ namespace Muziko {
             btn_mute.add_css_class ("mz-icon-btn");
             btn_mute.add_css_class ("mz-mute-btn");
             btn_mute.valign = Gtk.Align.CENTER;
-            btn_mute.tooltip_text = "静音 / 取消静音";
+            btn_mute.tooltip_text = tr ("静音 / 取消静音", "Mute / Unmute");
             btn_mute.clicked.connect (() => controller.toggle_mute ());
 
             vol_scale = new Gtk.Scale.with_range (Gtk.Orientation.HORIZONTAL, 0.0, 1.0, 0.02);
@@ -447,12 +447,12 @@ namespace Muziko {
             btn_fav.icon_name = is_fav ? "mz-heart-fill-symbolic" : "mz-heart-symbolic";
             if (is_fav) btn_fav.add_css_class ("fav-on");
             else btn_fav.remove_css_class ("fav-on");
-            btn_fav.tooltip_text = is_fav ? "取消收藏" : "收藏";
+            btn_fav.tooltip_text = is_fav ? tr ("取消收藏", "Unfavorite") : tr ("收藏", "Favorite");
         }
 
         private void sync_queue_badge () {
             bool has_q = controller.user_store.queue.length > 0;
-            btn_queue.tooltip_text = @"播放队列 ($(controller.user_store.queue.length))";
+            btn_queue.tooltip_text = tr (@"播放队列 ($(controller.user_store.queue.length))", @"Queue ($(controller.user_store.queue.length))");
             btn_prev.sensitive = has_q;
             btn_next.sensitive = has_q;
         }
@@ -468,8 +468,8 @@ namespace Muziko {
             sync_fav ();
 
             if (cur == null) {
-                lbl_title.label = "未在播放";
-                lbl_sub.label = "独乐乐 · 不如众乐乐";
+                lbl_title.label = tr ("未在播放", "Not Playing");
+                lbl_sub.label = tr ("独乐乐 · 不如众乐乐", "One World · One Rhythm");
                 mini_cover.set_cover_url ("", "");
             } else {
                 lbl_title.label = cur.title;
@@ -482,7 +482,7 @@ namespace Muziko {
             var cur = controller.current_track ();
             bool can_lyric = cur != null && cur.supports_lyrics ();
             btn_lyrics.sensitive = can_lyric;
-            btn_lyrics.tooltip_text = (cur == null || can_lyric) ? "同步歌词 (L)" : "播客与电台不支持歌词";
+            btn_lyrics.tooltip_text = (cur == null || can_lyric) ? tr ("同步歌词 (L)", "Lyrics (L)") : tr ("播客与电台不支持歌词", "Lyrics unavailable for podcasts & radio");
             if (can_lyric && controller.lyrics.length > 0) btn_lyrics.add_css_class ("active");
             else btn_lyrics.remove_css_class ("active");
         }
@@ -499,21 +499,21 @@ namespace Muziko {
 
             var cur = controller.current_track ();
             bool is_radio = cur != null && cur.kind == "radio";
-            btn_play.tooltip_text = cur != null ? "播放 / 暂停 (Space)" : "播放当前列表 (Space)";
+            btn_play.tooltip_text = cur != null ? tr ("播放 / 暂停 (Space)", "Play / Pause (Space)") : tr ("播放当前列表 (Space)", "Play Current List (Space)");
             if (cur != null) {
-                lbl_sub.label = cur.display_subtitle () + (controller.is_proxied ? " · 代理" : "");
+                lbl_sub.label = cur.display_subtitle () + (controller.is_proxied ? tr (" · 代理", " · Proxy") : "");
             }
 
             var mode = controller.config.play_mode;
             btn_loop.icon_name = mode.icon_name ();
-            btn_loop.tooltip_text = @"播放模式：$(mode.label ())";
+            btn_loop.tooltip_text = tr (@"播放模式：$(mode.label ())", @"Play Mode: $(mode.label ())");
             if (mode != PlayMode.LIST) btn_loop.add_css_class ("active");
             else btn_loop.remove_css_class ("active");
 
             double spd = is_radio ? 1.0 : controller.current_speed ();
             btn_speed.label = PlaybackController.format_speed (spd);
             btn_speed.sensitive = !is_radio;
-            btn_speed.tooltip_text = is_radio ? "直播流不支持倍速" : "播放倍速";
+            btn_speed.tooltip_text = is_radio ? tr ("直播流不支持倍速", "Speed unavailable for live streams") : tr ("播放倍速", "Playback Speed");
             if (!is_radio && Math.fabs (spd - 1.0) > 0.01) btn_speed.add_css_class ("active");
             else btn_speed.remove_css_class ("active");
 
@@ -544,10 +544,10 @@ namespace Muziko {
             int left = controller.sleep_remaining_secs ();
             if (left > 0) {
                 btn_sleep.add_css_class ("active");
-                btn_sleep.tooltip_text = @"睡眠定时：剩余 $(format_time (left))";
+                btn_sleep.tooltip_text = tr (@"睡眠定时：剩余 $(format_time (left))", @"Sleep Timer: $(format_time (left)) left");
             } else {
                 btn_sleep.remove_css_class ("active");
-                btn_sleep.tooltip_text = "睡眠定时";
+                btn_sleep.tooltip_text = tr ("睡眠定时", "Sleep Timer");
             }
         }
     }

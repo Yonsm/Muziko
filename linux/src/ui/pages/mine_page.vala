@@ -66,7 +66,7 @@ namespace Muziko {
 
             var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             bar.add_css_class ("mz-search-bar");
-            filter_entry = new SearchBox ("名称、歌手或天书");
+            filter_entry = new SearchBox (tr ("名称、歌手或天书", "Name, artist, or Tianshu"));
             filter_entry.search_changed.connect (() => {
                 var next = filter_entry.text.strip ().down ();
                 if (next == filter_query) return;
@@ -299,15 +299,15 @@ namespace Muziko {
 
         private void render_tabs () {
             var items = new GenericArray<ChipItem> ();
-            items.add (new ChipItem ("hist", "最近播放", mode == "hist"));
+            items.add (new ChipItem ("hist", tr ("最近播放", "Recent"), mode == "hist"));
             var fav_n = controller.user_store.favorites.length;
-            items.add (new ChipItem ("fav", fav_n > 0 ? @"音乐收藏 ($fav_n)" : "音乐收藏", mode == "fav"));
+            items.add (new ChipItem ("fav", fav_n > 0 ? tr (@"音乐收藏 ($fav_n)", @"Music ($fav_n)") : tr ("音乐收藏", "Music"), mode == "fav"));
             var pod_n = controller.user_store.podcast_subs.length + controller.user_store.podcast_fav_episodes.length;
-            if (podcast_enabled && pod_n > 0) items.add (new ChipItem ("podcast", @"播客收藏 ($pod_n)", mode == "podcast"));
+            if (podcast_enabled && pod_n > 0) items.add (new ChipItem ("podcast", tr (@"播客收藏 ($pod_n)", @"Podcast ($pod_n)"), mode == "podcast"));
             var rad_n = controller.user_store.radio_subs.length;
-            if (radio_enabled && rad_n > 0) items.add (new ChipItem ("radio", @"电台收藏 ($rad_n)", mode == "radio"));
+            if (radio_enabled && rad_n > 0) items.add (new ChipItem ("radio", tr (@"电台收藏 ($rad_n)", @"Radio ($rad_n)"), mode == "radio"));
             var pls = controller.user_store.playlists;
-            items.add (new ChipItem ("localpls", pls.length > 0 ? @"自建歌单 ($(pls.length))" : "自建歌单", mode == "localpls"));
+            items.add (new ChipItem ("localpls", pls.length > 0 ? tr (@"自建歌单 ($(pls.length))", @"Playlists ($(pls.length))") : tr ("自建歌单", "Playlists"), mode == "localpls"));
             var csrcs = cloud_sources ();
             for (int i = 0; i < csrcs.length; i++) {
                 var s = csrcs[i];
@@ -347,14 +347,14 @@ namespace Muziko {
                     for (int j = 0; j < pl.items.length; j++) if (pl.items[j].pic.length > 0) { pic = pl.items[j].pic; break; }
                     var pl_key = "local:" + pl.id;
                     var row = TrackRow.make_collection_row (
-                        pic, "library", pl.name, pl.items.length > 0 ? @"$(pl.items.length) 首" : "空歌单",
+                        pic, "library", pl.name, pl.items.length > 0 ? tr (@"$(pl.items.length) 首", @"$(pl.items.length) tracks") : tr ("空歌单", "Empty"),
                         () => {
                             if (controller.active_playlist_key == pl_key && controller.user_store.queue.length > 0) { controller.toggle_play (); return; }
-                            if (pl.items.length > 0) { controller.play_list (UserStore.sort_tracks (pl.items, controller.user_store.sort), 0); controller.active_playlist_key = pl_key; controller.active_queue_title = pl.name; } else controller.toast_requested ("歌单还是空的", false);
+                            if (pl.items.length > 0) { controller.play_list (UserStore.sort_tracks (pl.items, controller.user_store.sort), 0); controller.active_playlist_key = pl_key; controller.active_queue_title = pl.name; } else controller.toast_requested (tr ("歌单还是空的", "Playlist is empty"), false);
                         },
                         () => {
                             if (controller.active_playlist_key == pl_key && controller.user_store.queue.length > 0) { open_queue_requested (); return; }
-                            if (pl.items.length > 0) { controller.play_list (UserStore.sort_tracks (pl.items, controller.user_store.sort), 0); controller.active_playlist_key = pl_key; controller.active_queue_title = pl.name; open_queue_requested (); } else controller.toast_requested ("歌单还是空的", false);
+                            if (pl.items.length > 0) { controller.play_list (UserStore.sort_tracks (pl.items, controller.user_store.sort), 0); controller.active_playlist_key = pl_key; controller.active_queue_title = pl.name; open_queue_requested (); } else controller.toast_requested (tr ("歌单还是空的", "Playlist is empty"), false);
                         },
                         (anchor, x, y) => playlist_context_requested (pl, anchor, x, y),
                         false, "",
@@ -363,7 +363,7 @@ namespace Muziko {
                     rendered_coll_rows.insert (pl_key, row);
                     grid.attach (row, shown % col_count, shown / col_count, 1, 1); shown++;
                 }
-                if (shown == 0) { var lbl = new Gtk.Label (filter_query.length > 0 ? "没有匹配的歌单" : "暂无自建歌单"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl); }
+                if (shown == 0) { var lbl = new Gtk.Label (filter_query.length > 0 ? tr ("没有匹配的歌单", "No matching playlists") : tr ("暂无自建歌单", "No playlists yet")); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl); }
                 else list_box.append (grid);
                 return;
             }
@@ -378,7 +378,7 @@ namespace Muziko {
                         return;
                     }
                     if (!cloud_loading.contains (src)) { load_cloud_playlists (src); return; }
-                    var lbl = new Gtk.Label ("正在加载云端歌单…"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl);
+                    var lbl = new Gtk.Label (tr ("正在加载云端歌单…", "Loading cloud playlists…")); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl);
                     return;
                 }
                 var filtered = new GenericArray<TrackItem> ();
@@ -391,7 +391,7 @@ namespace Muziko {
                 for (int i = 0; i < list.length; i++) {
                     var pl = list[i];
                     var row = TrackRow.make_collection_row (
-                        pl.pic, "online", pl.title, pl.artist.length > 0 ? pl.artist : "在线歌单",
+                        pl.pic, "online", pl.title, pl.artist.length > 0 ? pl.artist : tr ("在线歌单", "Online Playlist"),
                         () => controller.open_playlist_async (pl.source, pl.rid, false),
                         () => controller.open_playlist_async (pl.source, pl.rid, true),
                         (anchor, x, y) => online_playlist_context_requested (pl, anchor, x, y),
@@ -406,14 +406,14 @@ namespace Muziko {
                     if (cerr != null && cerr.length > 0 && !cloud_loading.contains (src)) {
                         list_box.append (TrackRow.make_error_box (cerr, () => load_cloud_playlists (src, true)));
                     } else if (cloud_loading.contains (src)) {
-                        var lbl = new Gtk.Label ("正在加载云端歌单…"); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl);
+                        var lbl = new Gtk.Label (tr ("正在加载云端歌单…", "Loading cloud playlists…")); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl);
                     } else {
                         var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { halign = Gtk.Align.CENTER, margin_top = 48, margin_bottom = 48 };
-                        var lbl = new Gtk.Label (filter_query.length > 0 ? "没有匹配的云端歌单" : "暂无云端歌单");
+                        var lbl = new Gtk.Label (filter_query.length > 0 ? tr ("没有匹配的云端歌单", "No matching cloud playlists") : tr ("暂无云端歌单", "No cloud playlists"));
                         lbl.add_css_class ("mz-muted");
                         wrap.append (lbl);
                         if (filter_query.length == 0) {
-                            var btn_reload = new Gtk.Button.with_label ("重新加载");
+                            var btn_reload = new Gtk.Button.with_label (tr ("重新加载", "Reload"));
                             btn_reload.add_css_class ("mz-btn-soft");
                             btn_reload.halign = Gtk.Align.CENTER;
                             btn_reload.clicked.connect (() => load_cloud_playlists (src, true));
@@ -438,7 +438,7 @@ namespace Muziko {
                 bool only_eps = subs.length == 0 && pod_eps.length > 0;
                 list_actions_changed (only_eps, only_eps && has_downloadable ());
                 if (subs.length == 0 && pod_eps.length == 0) {
-                    var lbl = new Gtk.Label (filter_query.length > 0 ? "没有匹配的曲目" : "暂无播客收藏，订阅频道或收藏单集后会显示在这里");
+                    var lbl = new Gtk.Label (filter_query.length > 0 ? tr ("没有匹配的曲目", "No matching items") : tr ("暂无播客收藏，订阅频道或收藏单集后会显示在这里", "No podcast favorites yet. Follow shows or favorite episodes to see them here."));
                     lbl.add_css_class ("mz-muted");
                     lbl.margin_top = 48;
                     lbl.margin_bottom = 48;
@@ -455,31 +455,31 @@ namespace Muziko {
                     for (int i = 0; i < subs.length; i++) {
                         var feed = subs[i];
                         var row = TrackRow.make_collection_row (
-                            feed.pic, "podcast", feed.name, feed.category.length > 0 ? feed.category : "播客频道",
+                            feed.pic, "podcast", feed.name, feed.category.length > 0 ? feed.category : tr ("播客频道", "Podcast"),
                             () => open_podcast_requested (feed),
                             () => open_podcast_requested (feed),
                             (anchor, x, y) => {
                                 Gtk.Box box;
                                 var pop = TrackRow.make_popover (anchor, out box, x, y);
-                                var b_play = TrackRow.make_menu_btn ("立即播放", false, "mz-play-symbolic");
+                                var b_play = TrackRow.make_menu_btn (tr ("立即播放", "Play Now"), false, "mz-play-symbolic");
                                 b_play.clicked.connect (() => { pop.popdown (); open_podcast_requested (feed); });
                                 box.append (b_play);
                                 if (controller.library_enabled) {
-                                    var b_dl = TrackRow.make_menu_btn ("下载频道", false, "mz-download-symbolic");
-                                    b_dl.clicked.connect (() => { pop.popdown (); new Thread<void> ("muziko-pod-dl", () => { try { var list = new MuzikoClient ().fetch_podcast_episodes (feed); Idle.add (() => { if (alive) controller.download_tracks_requested (list, "播客/" + feed.name); return Source.REMOVE; }); } catch (ServiceError e) { var err = e.message; Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : "下载频道失败", true); return Source.REMOVE; }); } }); });
+                                    var b_dl = TrackRow.make_menu_btn (tr ("下载频道", "Download Show"), false, "mz-download-symbolic");
+                                    b_dl.clicked.connect (() => { pop.popdown (); new Thread<void> ("muziko-pod-dl", () => { try { var list = new MuzikoClient ().fetch_podcast_episodes (feed); Idle.add (() => { if (alive) controller.download_tracks_requested (list, tr ("播客/", "Podcasts/") + feed.name); return Source.REMOVE; }); } catch (ServiceError e) { var err = e.message; Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : tr ("下载频道失败", "Failed to download show"), true); return Source.REMOVE; }); } }); });
                                     box.append (b_dl);
                                 }
-                                var b_unsub = TrackRow.make_menu_btn ("取消订阅", false, "mz-heart-fill-symbolic");
-                                b_unsub.clicked.connect (() => { pop.popdown (); controller.user_store.toggle_podcast_sub (feed); controller.personal_updated (); controller.toast_requested (@"已取消订阅：$(feed.name)", false); });
+                                var b_unsub = TrackRow.make_menu_btn (tr ("取消订阅", "Unfollow"), false, "mz-heart-fill-symbolic");
+                                b_unsub.clicked.connect (() => { pop.popdown (); controller.user_store.toggle_podcast_sub (feed); controller.personal_updated (); controller.toast_requested (tr (@"已取消订阅：$(feed.name)", @"Unfollowed: $(feed.name)"), false); });
                                 box.append (b_unsub);
                                 if (feed.url.length > 0) {
-                                    var b_copy = TrackRow.make_menu_btn ("复制链接", false, "mz-ext-symbolic");
-                                    b_copy.clicked.connect (() => { pop.popdown (); get_clipboard ().set_text (feed.url); controller.toast_requested ("已复制", false); });
+                                    var b_copy = TrackRow.make_menu_btn (tr ("复制链接", "Copy URL"), false, "mz-ext-symbolic");
+                                    b_copy.clicked.connect (() => { pop.popdown (); get_clipboard ().set_text (feed.url); controller.toast_requested (tr ("已复制", "Copied"), false); });
                                     box.append (b_copy);
                                 }
                                 pop.popup ();
                             },
-                            false, "订阅"
+                            false, tr ("订阅", "Followed")
                         );
                         if (cur_tr != null && cur_tr.kind == "podcast" && cur_tr.feed_url.length > 0 && cur_tr.feed_url == feed.url) row.add_css_class ("playing");
                         if (feed.url.length > 0) rendered_coll_rows.insert ("pod:" + feed.url, row);
@@ -502,11 +502,11 @@ namespace Muziko {
             var list = current_tracks ();
             list_actions_changed (list.length > 0, has_downloadable ());
             if (list.length == 0) {
-                string empty = filter_query.length > 0 ? "没有匹配的曲目" : (mode == "fav"
-                    ? "暂无收藏，在播放条或播放页点击爱心即可收藏"
+                string empty = filter_query.length > 0 ? tr ("没有匹配的曲目", "No matching tracks") : (mode == "fav"
+                    ? tr ("暂无收藏，在播放条或播放页点击爱心即可收藏", "No favorites yet. Click the heart icon to save tracks.")
                     : (mode == "radio"
-                        ? "暂无电台收藏，在播放条或播放页点击爱心即可收藏"
-                        : (mode == "hist" ? "暂无最近播放记录" : "歌单为空，可在正在播放浮层或右键菜单加入曲目")));
+                        ? tr ("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet.")
+                        : (mode == "hist" ? tr ("暂无最近播放记录", "No recent playback history") : tr ("歌单为空，可在正在播放浮层或右键菜单加入曲目", "Playlist is empty. Add tracks from Now Playing or the context menu."))));
                 var lbl = new Gtk.Label (empty);
                 lbl.add_css_class ("mz-muted");
                 lbl.margin_top = 48;

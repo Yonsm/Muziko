@@ -59,7 +59,7 @@ namespace Muziko {
             var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             bar.add_css_class ("mz-search-bar");
 
-            filter_entry = new SearchBox ("歌曲、歌手或天书");
+            filter_entry = new SearchBox (tr ("歌曲、歌手或天书", "Song, artist, or Tianshu"));
             filter_entry.activate.connect (() => {
                 active_query = filter_entry.text.strip ();
                 refresh (false);
@@ -87,7 +87,7 @@ namespace Muziko {
             card.append (list_box);
             append (card);
 
-            btn_load_more = new Gtk.Button.with_label ("加载更多");
+            btn_load_more = new Gtk.Button.with_label (tr ("加载更多", "Load More"));
             btn_load_more.add_css_class ("mz-btn-soft");
             btn_load_more.halign = Gtk.Align.CENTER;
             btn_load_more.visible = false;
@@ -134,7 +134,7 @@ namespace Muziko {
                         is_scanning = false;
                         sync_scan_bar (false);
                         if (tracks.length == 0) render_tracks ();
-                        controller.toast_requested (err.length > 0 ? err : "重扫失败", true);
+                        controller.toast_requested (err.length > 0 ? err : tr ("重扫失败", "Rescan failed"), true);
                         return Source.REMOVE;
                     });
                 }
@@ -226,7 +226,7 @@ namespace Muziko {
             var q = active_query;
             int offset = local_offset;
             btn_load_more.sensitive = false;
-            btn_load_more.label = "加载中...";
+            btn_load_more.label = tr ("加载中…", "Loading…");
 
             new Thread<void> ("muziko-local-more", () => {
                 try {
@@ -261,7 +261,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
                         update_load_more ();
-                        controller.toast_requested (err.length > 0 ? err : "加载失败", true);
+                        controller.toast_requested (err.length > 0 ? err : tr ("加载失败", "Failed to load"), true);
                         return Source.REMOVE;
                     });
                 }
@@ -292,10 +292,10 @@ namespace Muziko {
             if (all_dirs.length == 0) { dir_chips.visible = false; return; }
             int all_n = total_tracks;
             var items = new GenericArray<ChipItem> ();
-            items.add (new ChipItem ("", @"全部 ($all_n)", active_dir == ""));
+            items.add (new ChipItem ("", tr (@"全部 ($all_n)", @"All ($all_n)"), active_dir == ""));
             for (int i = 0; i < all_dirs.length; i++) {
                 var d = all_dirs[i];
-                var name = d == "." ? "曲库" : d;
+                var name = d == "." ? tr ("曲库", "Library") : d;
                 int cnt = dir_counts.lookup (d);
                 items.add (new ChipItem (d, cnt > 0 ? @"$name ($cnt)" : name, active_dir == d));
             }
@@ -309,7 +309,7 @@ namespace Muziko {
             int rem = total_count - local_offset;
             btn_load_more.visible = rem > 0;
             if (rem > 0) {
-                btn_load_more.label = @"加载更多（剩余 $rem 首）";
+                btn_load_more.label = tr (@"加载更多（剩余 $rem 首）", @"Load More ($rem left)");
             }
         }
 
@@ -358,7 +358,7 @@ namespace Muziko {
                     var sd = sub_items[i];
                     var sd_dir = sd.rid;
                     var row = TrackRow.make_collection_row (
-                        "", "library", sd.title, sd.artist.length > 0 ? sd.artist : "目录",
+                        "", "library", sd.title, sd.artist.length > 0 ? sd.artist : tr ("目录", "Folder"),
                         () => controller.open_playlist_async ("_libdir", sd_dir, false, 500),
                         () => controller.open_playlist_async ("_libdir", sd_dir, true, 500),
                         (anchor, x, y) => dir_context_requested (sd_dir, anchor, x, y),
@@ -371,21 +371,21 @@ namespace Muziko {
             }
             if (tracks.length == 0) {
                 if (is_scanning) {
-                    show_empty ("正在扫描曲库...");
+                    show_empty (tr ("正在扫描曲库…", "Scanning library…"));
                 } else if (!remote_mode && active_query.length == 0 && filter_entry.text.length == 0 && active_dir.length == 0) {
                     var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
                     box.halign = Gtk.Align.CENTER;
                     box.margin_top = 48; box.margin_bottom = 48;
-                    var lbl = new Gtk.Label ("暂无本地音频");
+                    var lbl = new Gtk.Label (tr ("暂无本地音频", "No local audio files"));
                     lbl.add_css_class ("mz-muted");
-                    var btn = new Gtk.Button.with_label ("选择目录");
+                    var btn = new Gtk.Button.with_label (tr ("选择目录", "Choose Folder"));
                     btn.add_css_class ("mz-btn-primary");
                     btn.halign = Gtk.Align.CENTER;
                     btn.clicked.connect (() => choose_directory_requested ());
                     box.append (lbl); box.append (btn);
                     list_box.append (box);
                 } else {
-                    show_empty (remote_mode ? "远程曲库暂无音频" : "没有匹配的曲目");
+                    show_empty (remote_mode ? tr ("远程曲库暂无音频", "No audio files in remote library") : tr ("没有匹配的曲目", "No matching tracks"));
                 }
                 return;
             }
