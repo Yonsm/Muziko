@@ -408,9 +408,9 @@ void MainWindow::open_radio_country_menu(POINT screen_pt) {
 }
 
 void MainWindow::confirm_delete_local_track(const TrackItem& t) {
-  std::string rel = t.local_file(), key = t.canonical_key();
-  if (!dialogs::confirm_action(hwnd_, tr(L"删除曲目", L"Delete Track"), tr(L"确定永久删除「", L"Permanently delete \"") + utf8_to_wide(t.title) + tr(L"」？此操作不可撤销。", L"\"? This cannot be undone."))) return;
-  run_bg_task([this, rel, key, title = t.title]() -> std::function<void()> {
+  std::string rel = t.local_file(), key = t.canonical_key(), title = t.title;
+  if (!dialogs::confirm_action(hwnd_, tr(L"删除曲目", L"Delete Track"), tr(L"确定永久删除「", L"Permanently delete \"") + utf8_to_wide(title) + tr(L"」？此操作不可撤销。", L"\"? This cannot be undone."))) return;
+  run_bg_task([this, rel, key, title]() -> std::function<void()> {
     MuzikoClient cli; std::string err;
     bool ok = cli.delete_local_track(rel, err);
     return [this, ok, err, key, title]() {
@@ -710,7 +710,7 @@ void MainWindow::on_command(WORD id) {
 
 void MainWindow::start_batch_download(std::vector<TrackItem> tracks, const std::string& dir) {
   if (!summary_.can_write_library()) return;
-  if (batch_dl_running_) {
+  if (batch_dl_running_ || batch_dl_confirming_) {
     show_toast(tr_u8("已有下载任务进行中", "Download already in progress"), false);
     return;
   }
@@ -724,7 +724,7 @@ void MainWindow::start_batch_download(std::vector<TrackItem> tracks, const std::
     show_toast(tr_u8("没有可下载的在线曲目", "No downloadable tracks"), false);
     return;
   }
-  if (batch_dl_checking_) return;
+  if (batch_dl_checking_ || batch_dl_confirming_) return;
   batch_dl_checking_ = true;
   run_bg_task([this, targets = std::move(targets), dir]() mutable -> std::function<void()> {
     MuzikoClient cli;
@@ -736,7 +736,7 @@ void MainWindow::start_batch_download(std::vector<TrackItem> tracks, const std::
     }
     return [this, pending = std::move(pending), skipped, dir]() mutable {
       batch_dl_checking_ = false;
-      if (batch_dl_running_) return;
+      if (batch_dl_running_ || batch_dl_confirming_) return;
       if (pending.empty()) {
         show_toast(skipped == 1 ? tr_u8("该曲目已存在", "Track already exists") : (std::string(tr_u8("全部 ", "All ")) + std::to_string(skipped) + tr_u8(" 首曲目已存在", " tracks already exist")), false);
         return;
@@ -745,7 +745,10 @@ void MainWindow::start_batch_download(std::vector<TrackItem> tracks, const std::
         std::wstring msg = skipped > 0
             ? (tr(L"即将下载 ", L"Download ") + std::to_wstring(pending.size()) + tr(L" 首在线曲目（已跳过 ", L" tracks (skipped ") + std::to_wstring(skipped) + tr(L" 首已存在），是否继续？", L" existing)?"))
             : (tr(L"即将下载 ", L"Download ") + std::to_wstring(pending.size()) + tr(L" 首在线曲目到本地曲库，是否继续？", L" tracks to local library?"));
-        if (!dialogs::confirm_action(hwnd_, tr(L"确认批量下载", L"Confirm Batch Download"), msg)) return;
+        batch_dl_confirming_ = true;
+        bool confirmed = dialogs::confirm_action(hwnd_, tr(L"确认批量下载", L"Confirm Batch Download"), msg);
+        batch_dl_confirming_ = false;
+        if (!confirmed || batch_dl_running_ || !gate_->alive.load()) return;
       }
       uint32_t seq = ++batch_dl_seq_;
       batch_dl_running_ = true;

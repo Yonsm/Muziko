@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cmath>
 #include <cwchar>
+#include <optional>
 
 namespace muziko {
 
@@ -270,8 +271,14 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
 }
 
 void MainWindow::on_paint() {
-  img_cache_.sync_device(d2d_.dc(), d2d_.device_generation());
+  uint64_t prev_gen = d2d_.device_generation();
   if (!d2d_.begin_draw()) return;
+  if (d2d_.device_generation() != prev_gen) {
+    reset_gradient_brushes();
+    list_.reset_device_resources();
+    dock_.reset_device_resources();
+  }
+  img_cache_.sync_device(d2d_.dc(), d2d_.device_generation());
   ID2D1DeviceContext* dc = d2d_.dc();
   IDWriteFactory1* dw = d2d_.dwrite();
   dc->Clear(theme_.bg);
@@ -930,9 +937,9 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
   if (t.kind == "playlist") {
     bool is_libdir = (t.source == "_libdir");
     bool is_local = (t.source == "_local");
-    const PlaylistInfo* local_pl = nullptr;
+    std::optional<PlaylistInfo> local_pl;
     if (is_local) {
-      for (const auto& p : user_store_.playlists) if (p.id == t.rid) { local_pl = &p; break; }
+      for (const auto& p : user_store_.playlists) if (p.id == t.rid) { local_pl = p; break; }
     }
     AppendMenuW(menu, MF_STRING, 1, tr(L"立即播放", L"Play Now"));
     if (is_libdir && !summary_.is_remote() && !summary_.root_dir.empty()) AppendMenuW(menu, MF_STRING, 5, tr(L"打开目录", L"Open Folder"));

@@ -2,6 +2,7 @@
 
 #include "core/json.hpp"
 
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -33,11 +34,15 @@ class MuzikoBridge {
   MuzikoBridge(const MuzikoBridge&) = delete;
   MuzikoBridge& operator=(const MuzikoBridge&) = delete;
 
-  bool snapshot_handle(std::string& handle_out, std::string& err_out) const;
+  bool acquire_handle(std::string& handle_out, std::string& err_out);
+  void release_call();
 
   mutable std::mutex mu_;
+  std::condition_variable cv_;
   std::string handle_;
   std::string active_music_dir_;
+  bool closing_ = false;
+  int in_flight_ = 0;
 };
 
 }  // namespace muziko

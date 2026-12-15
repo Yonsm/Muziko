@@ -13,6 +13,8 @@
 
 #include <windows.h>
 
+#include <chrono>
+
 namespace muziko {
 
 std::wstring utf8_to_wide(const std::string& utf8) {
@@ -36,8 +38,9 @@ std::string wide_to_utf8(const std::wstring& wide) {
 }
 
 MuzikoBridge& MuzikoBridge::instance() {
-  static MuzikoBridge inst;
-  return inst;
+  // 故意不析构，避免进程退出时仍未结束的分离线程访问已销毁的 mutex/handle。
+  static MuzikoBridge* inst = new MuzikoBridge();
+  return *inst;
 }
 
 MuzikoBridge::~MuzikoBridge() {
@@ -74,21 +77,28 @@ bool MuzikoBridge::open(const std::string& music_dir, std::string& err_out) {
   }
   handle_ = std::move(out);
   active_music_dir_ = music_dir;
+  closing_ = false;
   return true;
 }
 
 void MuzikoBridge::close() {
-  std::lock_guard<std::mutex> lock(mu_);
-  if (!handle_.empty()) {
-    MuzikoCloseService(const_cast<char*>(handle_.c_str()));
+  std::string closing_handle;
+  {
+    std::unique_lock<std::mutex> lock(mu_);
+    closing_ = true;
+    closing_handle = std::move(handle_);
     handle_.clear();
+    active_music_dir_.clear();
+    cv_.wait_for(lock, std::chrono::milliseconds(500), [this]() { return in_flight_ == 0; });
   }
-  active_music_dir_.clear();
+  if (!closing_handle.empty()) {
+    MuzikoCloseService(const_cast<char*>(closing_handle.c_str()));
+  }
 }
 
 bool MuzikoBridge::is_open() const {
   std::lock_guard<std::mutex> lock(mu_);
-  return !handle_.empty();
+  return !closing_ && !handle_.empty();
 }
 
 std::string MuzikoBridge::current_music_dir() const {
@@ -96,20 +106,32 @@ std::string MuzikoBridge::current_music_dir() const {
   return active_music_dir_;
 }
 
-bool MuzikoBridge::snapshot_handle(std::string& handle_out, std::string& err_out) const {
+bool MuzikoBridge::acquire_handle(std::string& handle_out, std::string& err_out) {
   std::lock_guard<std::mutex> lock(mu_);
-  if (handle_.empty()) {
+  if (closing_ || handle_.empty()) {
     err_out = tr_u8("内置核心尚未启动", "Built-in core is not started");
     return false;
   }
   handle_out = handle_;
+  ++in_flight_;
   return true;
+}
+
+void MuzikoBridge::release_call() {
+  std::lock_guard<std::mutex> lock(mu_);
+  if (--in_flight_ == 0 && closing_) {
+    cv_.notify_all();
+  }
 }
 
 bool MuzikoBridge::invoke(const std::string& op, const json::Object& args,
                           json::Value& result_out, std::string& err_out) {
   std::string handle;
-  if (!snapshot_handle(handle, err_out)) return false;
+  if (!acquire_handle(handle, err_out)) return false;
+  struct CallGuard {
+    MuzikoBridge* self;
+    ~CallGuard() { self->release_call(); }
+  } guard{this};
 
   std::string payload = args.empty() ? "{}" : json::dump(json::Value(args));
   char* raw = MuzikoInvoke(const_cast<char*>(handle.c_str()),
@@ -138,7 +160,11 @@ bool MuzikoBridge::read_library_pic(const std::string& file,
                                     std::vector<uint8_t>& bytes_out,
                                     std::string& err_out) {
   std::string handle;
-  if (!snapshot_handle(handle, err_out)) return false;
+  if (!acquire_handle(handle, err_out)) return false;
+  struct CallGuard {
+    MuzikoBridge* self;
+    ~CallGuard() { self->release_call(); }
+  } guard{this};
   int len = 0;
   char* raw = MuzikoReadLibraryPic(const_cast<char*>(handle.c_str()),
                                    const_cast<char*>(file.c_str()), &len);

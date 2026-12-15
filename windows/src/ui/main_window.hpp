@@ -256,6 +256,7 @@ class MainWindow {
   bool exporting_ = false;
   bool batch_dl_running_ = false;
   bool batch_dl_checking_ = false;
+  bool batch_dl_confirming_ = false;
   uint32_t batch_dl_seq_ = 0;
   float batch_dl_progress_ = 0.0f;
   std::string batch_dl_status_;

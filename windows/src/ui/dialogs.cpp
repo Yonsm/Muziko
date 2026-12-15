@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cwchar>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -82,6 +83,35 @@ std::string normalize_lf(std::string s) {
   return out;
 }
 
+std::string to_crlf(const std::string& s) {
+  std::string out;
+  out.reserve(s.size() + s.size() / 16);
+  for (size_t i = 0; i < s.size(); ++i) {
+    if (s[i] == '\n' && (i == 0 || s[i - 1] != '\r')) out.push_back('\r');
+    out.push_back(s[i]);
+  }
+  return out;
+}
+
+bool is_http_url(const wchar_t* u) {
+  return u && (_wcsnicmp(u, L"http://", 7) == 0 || _wcsnicmp(u, L"https://", 8) == 0);
+}
+
+std::wstring escape_td_xml(const std::wstring& s) {
+  std::wstring out;
+  out.reserve(s.size());
+  for (wchar_t c : s) {
+    switch (c) {
+      case L'&': out += L"&amp;"; break;
+      case L'<': out += L"&lt;"; break;
+      case L'>': out += L"&gt;"; break;
+      case L'"': out += L"&quot;"; break;
+      default: out.push_back(c); break;
+    }
+  }
+  return out;
+}
+
 bool has_non_space(const std::wstring& s) {
   return std::any_of(s.begin(), s.end(), [](wchar_t c) { return !iswspace(c); });
 }
@@ -135,10 +165,14 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                      ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | WS_VSCROLL | WS_HSCROLL;
         edit_h = scale_px(96, dpi);
       }
-      st->hwnd_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", st->value.c_str(),
+      st->hwnd_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", st->multiline ? L"" : st->value.c_str(),
                                       edit_style, pad, edit_y, content_w, edit_h,
                                       hwnd, reinterpret_cast<HMENU>(101), nullptr, nullptr);
       SendMessageW(st->hwnd_edit, WM_SETFONT, reinterpret_cast<WPARAM>(st->font), TRUE);
+      if (st->multiline) {
+        SendMessageW(st->hwnd_edit, EM_SETLIMITTEXT, 0, 0);
+        if (!st->value.empty()) SetWindowTextW(st->hwnd_edit, st->value.c_str());
+      }
       if (!st->placeholder.empty() && !st->multiline) {
         SendMessageW(st->hwnd_edit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(st->placeholder.c_str()));
       }
@@ -223,7 +257,7 @@ LRESULT CALLBACK prompt_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       }
       return 0;
     case WM_COMMAND:
-      if (LOWORD(wp) == 102 && st && !st->action_url.empty()) {
+      if (LOWORD(wp) == 102 && st && is_http_url(st->action_url.c_str())) {
         ShellExecuteW(hwnd, L"open", st->action_url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         return 0;
       }
@@ -419,7 +453,7 @@ HRESULT CALLBACK about_task_cb(HWND hwnd, UINT msg, WPARAM, LPARAM lp, LONG_PTR 
     if (wcsncmp(url, L"cmd:", 4) == 0 && ref) {
       *reinterpret_cast<std::wstring*>(ref) = url + 4;
       SendMessageW(hwnd, TDM_CLICK_BUTTON, IDCLOSE, 0);
-    } else {
+    } else if (is_http_url(url)) {
       ShellExecuteW(hwnd, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
     }
   }
@@ -468,7 +502,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
   ss << tr(L"核心服务：", L"Core Service: ");
   if (is_rem) {
     if (!summary.remote_url.empty()) {
-      ss << L"<a href=\"cmd:copy_core\">" << utf8_to_wide(summary.remote_url) << L"</a>";
+      ss << L"<a href=\"cmd:copy_core\">" << escape_td_xml(utf8_to_wide(summary.remote_url)) << L"</a>";
     } else {
       ss << tr(L"远程服务", L"Remote Service");
     }
@@ -482,7 +516,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
   }
   ss << L"\n";
   if (!is_rem && !summary.root_dir.empty()) {
-    ss << tr(L"曲库目录：", L"Music Folder: ") << utf8_to_wide(summary.root_dir) << L"\n";
+    ss << tr(L"曲库目录：", L"Music Folder: ") << escape_td_xml(utf8_to_wide(summary.root_dir)) << L"\n";
   }
   if (is_rem) {
     ss << tr(L"服务代理：<a href=\"cmd:proxy\">", L"Server Proxy: <a href=\"cmd:proxy\">") << (personal.force_proxy ? tr(L"开启", L"On") : tr(L"关闭", L"Off")) << L"</a>\n";
@@ -498,16 +532,19 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
       about_ok = fetch_about(about_res);
     } else {
       auto prom = std::make_shared<std::promise<std::pair<bool, json::Value>>>();
+      auto cancelled = std::make_shared<std::atomic<bool>>(false);
       auto fut = prom->get_future();
-      std::thread([prom, fetch_about]() {
+      std::thread([prom, cancelled, fetch_about]() {
         json::Value res;
-        bool ok = fetch_about(res);
-        prom->set_value({ok, std::move(res)});
+        bool ok = (!cancelled->load() && MuzikoBridge::instance().is_open()) ? fetch_about(res) : false;
+        if (!cancelled->load()) prom->set_value({ok, std::move(res)});
       }).detach();
       if (fut.wait_for(std::chrono::milliseconds(400)) == std::future_status::ready) {
         auto [ok, res] = fut.get();
         about_ok = ok;
         about_res = std::move(res);
+      } else {
+        cancelled->store(true);
       }
     }
     if (about_ok) {
@@ -519,9 +556,12 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
           std::string k = (*r)[0].as_string(), v = (*r)[1].as_string();
           std::string u = r->size() > 2 ? (*r)[2].as_string() : "";
           if (k.empty()) continue;
-          ss << utf8_to_wide(k) << tr(L"：", L": ");
-          if (!u.empty()) ss << L"<a href=\"" << utf8_to_wide(u) << L"\">" << utf8_to_wide(v) << L" ↗</a>\n";
-          else ss << utf8_to_wide(v) << L"\n";
+          std::wstring wk = escape_td_xml(utf8_to_wide(k));
+          std::wstring wv = escape_td_xml(utf8_to_wide(v));
+          std::wstring wu = utf8_to_wide(u);
+          ss << wk << tr(L"：", L": ");
+          if (!wu.empty() && is_http_url(wu.c_str())) ss << L"<a href=\"" << escape_td_xml(wu) << L"\">" << wv << L" ↗</a>\n";
+          else ss << wv << L"\n";
         }
       }
     }
@@ -566,7 +606,8 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
       return AboutAction::Command;
     }
     if (pressed == kBtnOpenWeb && !summary.remote_url.empty()) {
-      ShellExecuteW(owner, L"open", utf8_to_wide(summary.remote_url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+      std::wstring u = utf8_to_wide(summary.remote_url);
+      if (is_http_url(u.c_str())) ShellExecuteW(owner, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
       return AboutAction::Close;
     }
     if (pressed == kBtnSwitch) return AboutAction::SwitchCore;
@@ -589,7 +630,7 @@ std::wstring show_vip_dialog(HWND owner, const ServiceSummary& summary,
     bool logged = (it != vip_list.end());
     const wchar_t* st = !logged ? tr(L"未登录", L"Not signed in")
                       : (it->token_state == "valid" ? tr(L"有效", L"Valid") : (it->token_state == "invalid" ? tr(L"已失效", L"Expired") : tr(L"待验证", L"Unverified")));
-    ss << utf8_to_wide(m.name.empty() ? m.id : m.name) << tr(L"（", L" (") << st << tr(L"）", L")");
+    ss << escape_td_xml(utf8_to_wide(m.name.empty() ? m.id : m.name)) << tr(L"（", L" (") << st << tr(L"）", L")");
     if (!summary.read_only) {
       if (m.supports_qr) ss << L"  <a href=\"cmd:qr:" << i << tr(L"\">扫码登录</a>", L"\">Scan</a>");
       ss << L"  <a href=\"cmd:manual:" << i << tr(L"\">输入凭据</a>", L"\">Cookie</a>");
@@ -976,6 +1017,7 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       int edit_y = S(78), edit_h = by - edit_y - S(34);
       st->hwnd_edit = mk(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | WS_VSCROLL | WS_HSCROLL,
                          pad, edit_y, cw - pad * 2, edit_h, kIdTfEdit, WS_EX_CLIENTEDGE);
+      SendMessageW(st->hwnd_edit, EM_SETLIMITTEXT, 0, 0);
       st->hwnd_text_status = mk(L"STATIC", L"", SS_LEFT, pad, edit_y + edit_h + S(6), cw - pad * 2, S(22), 0);
       st->btn_copy = mk(L"BUTTON", tr(L"复制天书", L"Copy Tianshu"), WS_TABSTOP | BS_PUSHBUTTON, pad, by, S(92), bh, kIdTfCopy);
       st->btn_import = mk(L"BUTTON", tr(L"导入", L"Import"), WS_TABSTOP | BS_DEFPUSHBUTTON, cw - pad - S(82), by, S(82), bh, kIdTfImport);
@@ -1119,7 +1161,8 @@ LRESULT CALLBACK transfer_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       if (id == kIdTfTabQr && st->tab != 0) { st->tab = 0; sync_transfer_tab(hwnd, st); return 0; }
       if (id == kIdTfTabText && st->tab != 1) { st->tab = 1; sync_transfer_tab(hwnd, st); return 0; }
       if (id == kIdTfOpenUrl && !st->open_url.empty()) {
-        ShellExecuteW(hwnd, L"open", utf8_to_wide(st->open_url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        std::wstring u = utf8_to_wide(st->open_url);
+        if (is_http_url(u.c_str())) ShellExecuteW(hwnd, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         return 0;
       }
       if (id == kIdTfCopy && !st->copying) {
@@ -1208,11 +1251,14 @@ QRLoginOutcome show_qr_login(HWND owner, const SourceMeta& meta, std::vector<VIP
                              WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
                              p.x, p.y, w, h, owner, nullptr, hinst, &st);
   MSG m{};
-  while (!st->done && IsWindow(dlg) && GetMessageW(&m, nullptr, 0, 0) > 0) {
+  BOOL gm = 1;
+  while (!st->done && IsWindow(dlg) && (gm = GetMessageW(&m, nullptr, 0, 0)) > 0) {
     if (m.message == WM_KEYDOWN && m.wParam == VK_ESCAPE) { SendMessageW(dlg, WM_COMMAND, IDCANCEL, 0); continue; }
     if (!IsDialogMessageW(dlg, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
   }
   st->alive.store(false);
+  if (IsWindow(dlg)) DestroyWindow(dlg);
+  if (gm == 0) PostQuitMessage(static_cast<int>(m.wParam));
   if (owner) { EnableWindow(owner, TRUE); SetForegroundWindow(owner); }
   if (st->outcome == QRLoginOutcome::Succeeded && st->has_result_vips) vips_out = std::move(st->result_vips);
   return st->outcome;
@@ -1244,11 +1290,14 @@ bool show_transfer_dialog(HWND owner, const std::string& kind,
                              WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
                              p.x, p.y, w, h, owner, nullptr, hinst, &st);
   MSG m{};
-  while (!st->done && IsWindow(dlg) && GetMessageW(&m, nullptr, 0, 0) > 0) {
+  BOOL gm = 1;
+  while (!st->done && IsWindow(dlg) && (gm = GetMessageW(&m, nullptr, 0, 0)) > 0) {
     if (m.message == WM_KEYDOWN && m.wParam == VK_ESCAPE) { SendMessageW(dlg, WM_COMMAND, IDCANCEL, 0); continue; }
     if (!IsDialogMessageW(dlg, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
   }
   st->alive.store(false);
+  if (IsWindow(dlg)) DestroyWindow(dlg);
+  if (gm == 0) PostQuitMessage(static_cast<int>(m.wParam));
   if (owner) { EnableWindow(owner, TRUE); SetForegroundWindow(owner); }
   return true;
 }
@@ -1453,7 +1502,7 @@ LRESULT CALLBACK sources_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
       return 0;
     }
     if (exit_edit) st->edit_mode = false;
-    SetWindowTextW(st->ed, utf8_to_wide(st->res.json).c_str());
+    SetWindowTextW(st->ed, utf8_to_wide(to_crlf(st->res.json)).c_str());
     st->sync_view(keep_id);
     st->set_busy(false);
     if (copy_after) copy_sources_tianshu(hwnd, st);
@@ -1555,7 +1604,7 @@ LRESULT CALLBACK sources_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     if (id == kIdSrcSwitch) {
       if (!st->edit_mode) {
         st->edit_mode = true;
-        SetWindowTextW(st->ed, utf8_to_wide(st->res.json).c_str());
+        SetWindowTextW(st->ed, utf8_to_wide(to_crlf(st->res.json)).c_str());
         st->sync_view();
       } else {
         std::string raw = st->read_editor_text();
@@ -1637,6 +1686,7 @@ bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out,
                                 WS_CHILD | SS_LEFT | SS_NOPREFIX, pad, pad, body_w, hint_h, dlg, nullptr, hinst, nullptr);
   st->ed = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN,
                            pad, pad + hint_h + hint_gap, body_w, body_h - hint_h - hint_gap, dlg, nullptr, hinst, nullptr);
+  SendMessageW(st->ed, EM_SETLIMITTEXT, 0, 0);
   int by = rc.bottom - pad - bh;
   st->btn_cp = CreateWindowExW(0, L"BUTTON", tr(L"天书", L"Tianshu"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, pad, by, bw, bh, dlg, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kIdSrcCopy)), hinst, nullptr);
   st->btn_reset = CreateWindowExW(0, L"BUTTON", tr(L"默认", L"Default"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, pad + bw + gap, by, bw, bh, dlg, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kIdSrcReset)), hinst, nullptr);
@@ -1654,7 +1704,8 @@ bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out,
   st->sync_view();
   start_sources_op(dlg, st, {}, "", false, false, true);
   MSG m{};
-  while (!st->done && IsWindow(dlg) && GetMessageW(&m, nullptr, 0, 0) > 0) {
+  BOOL gm = 1;
+  while (!st->done && IsWindow(dlg) && (gm = GetMessageW(&m, nullptr, 0, 0)) > 0) {
     if (m.message == WM_KEYDOWN && m.wParam == VK_ESCAPE) {
       SendMessageW(dlg, WM_COMMAND, IDCANCEL, 0);
       continue;
@@ -1673,6 +1724,7 @@ bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out,
   }
   st->alive.store(false);
   if (IsWindow(dlg)) DestroyWindow(dlg);
+  if (gm == 0) PostQuitMessage(static_cast<int>(m.wParam));
   if (st->font) { DeleteObject(st->font); st->font = nullptr; }
   if (st->bold_font) { DeleteObject(st->bold_font); st->bold_font = nullptr; }
   if (owner) { EnableWindow(owner, TRUE); SetForegroundWindow(owner); }

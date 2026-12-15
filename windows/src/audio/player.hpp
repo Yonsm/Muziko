@@ -95,7 +95,7 @@ class PlaybackController {
   bool toggle_favorite(const TrackItem& track);
 
   void tick();  // 主线程 250ms 定时器驱动进度、歌词与睡眠定时
-  void on_media_event(DWORD mf_event);
+  void on_media_event(DWORD mf_event, uint32_t source_gen);
   void on_resolve_result(uint32_t seq, bool ok, const std::string& uri, const std::string& err);
   void on_lyric_result(uint32_t seq, std::vector<LyricLine> lines);
   void on_pic_result(uint32_t seq, const std::string& pic_url);
@@ -103,6 +103,7 @@ class PlaybackController {
   struct WorkerGate {
     std::atomic<bool> alive{true};
     std::atomic<HWND> hwnd{nullptr};
+    std::atomic<uint32_t> source_gen{0};
     std::atomic<int> active_workers{0};
     std::mutex mu;
     std::condition_variable cv;

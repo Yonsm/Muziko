@@ -167,7 +167,11 @@ void D2DContext::set_dpi(float dpi) {
 }
 
 bool D2DContext::begin_draw() {
-  if (!d2d_dc_) return false;
+  if (!d2d_dc_ || !swap_chain_) {
+    if (!hwnd_ || !d2d_factory_ || !create_device_resources() || !create_swapchain_target()) {
+      return false;
+    }
+  }
   d2d_dc_->BeginDraw();
   return true;
 }

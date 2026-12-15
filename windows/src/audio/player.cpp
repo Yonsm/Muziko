@@ -53,7 +53,8 @@ class EngineNotify final : public IMFMediaEngineNotify {
   STDMETHODIMP EventNotify(DWORD event, DWORD_PTR, DWORD) override {
     if (gate_ && gate_->alive.load()) {
       HWND target = gate_->hwnd.load();
-      if (target) PostMessageW(target, WM_APP_PLAYBACK_EVENT, static_cast<WPARAM>(event), 0);
+      uint32_t gen = gate_->source_gen.load(std::memory_order_acquire);
+      if (target) PostMessageW(target, WM_APP_PLAYBACK_EVENT, static_cast<WPARAM>(event), static_cast<LPARAM>(gen));
     }
     return S_OK;
   }
@@ -127,6 +128,7 @@ void PlaybackController::shutdown() {
   ++play_seq_;
   save_current_progress(true);
   if (gate_) {
+    gate_->source_gen.fetch_add(1, std::memory_order_acq_rel);
     gate_->alive.store(false);
     gate_->hwnd.store(nullptr);
   }
@@ -154,6 +156,7 @@ void PlaybackController::shutdown() {
 }
 
 void PlaybackController::stop_engine_audio() {
+  if (gate_) gate_->source_gen.fetch_add(1, std::memory_order_acq_rel);
   if (engine_) {
     engine_->Pause();
     engine_->SetSource(nullptr);
@@ -465,6 +468,7 @@ void PlaybackController::start_engine_uri(const std::string& uri, const TrackIte
   is_proxied_ = wuri.find(L"/net/") != std::wstring::npos;
   BSTR bstr = SysAllocString(wuri.c_str());
   if (!bstr) return;
+  if (gate_) gate_->source_gen.fetch_add(1, std::memory_order_acq_rel);
   HRESULT hr = engine_->SetSource(bstr);
   SysFreeString(bstr);
   if (FAILED(hr)) {
@@ -740,8 +744,9 @@ void PlaybackController::tick() {
   if (on_change_) on_change_();
 }
 
-void PlaybackController::on_media_event(DWORD mf_event) {
+void PlaybackController::on_media_event(DWORD mf_event, uint32_t source_gen) {
   if (!engine_ || playing_track_key_.empty()) return;
+  if (gate_ && source_gen != gate_->source_gen.load(std::memory_order_acquire)) return;
   switch (mf_event) {
     case MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA: {
       double rate = (playing_track_kind_ == "radio") ? 1.0 : current_speed();
@@ -832,6 +837,7 @@ void PlaybackController::handle_failure(uint32_t seq, const std::string& msg) {
     pending_resume_ = position_;
   }
   playing_track_key_.clear();
+  if (gate_) gate_->source_gen.fetch_add(1, std::memory_order_acq_rel);
   if (engine_) {
     engine_->Pause();
     engine_->SetSource(nullptr);
