@@ -1,8 +1,8 @@
   const qs = new URLSearchParams(location.search);
   let launchTab = (qs.get('tab') || '').toLowerCase();
   if (!/^(online|library|podcast|radio|mine)$/.test(launchTab)) launchTab = '';
-  const langOverride = (qs.get('lang') || '').toLowerCase();
-  const IS_ZH = langOverride === 'en' ? false : (langOverride === 'zh' ? true : /^zh\b/i.test(navigator.language || 'zh'));
+  const langRaw = (qs.get('lang') || '').trim();
+  const IS_ZH = /^en\b/i.test(langRaw) ? false : (/^zh\b/i.test(langRaw) ? true : /^zh\b/i.test(navigator.language || 'zh'));
   const tr = (zh, en) => (IS_ZH ? zh : en);
   const BRAND_NAME = tr('众乐乐', 'Muziko');
   const KEY_INITED = '_inited';

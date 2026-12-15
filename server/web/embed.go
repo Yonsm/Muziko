@@ -100,6 +100,10 @@ func Handler() http.Handler {
 }
 
 func serveStatic(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/manifest.webmanifest" {
+		ServeManifest(w, r, "")
+		return
+	}
 	a, ok := assets[r.URL.Path]
 	if !ok {
 		http.NotFound(w, r)
@@ -156,20 +160,46 @@ func etagMatch(inm, etag string) bool {
 	return false
 }
 
-// ServeManifest 返回 PWA 清单；当携带路径令牌前缀（如 "/secret"）时，动态替换 id/start_url/shortcuts，
+func isZhManifestRequest(r *http.Request) bool {
+	raw := strings.TrimSpace(r.URL.Query().Get("lang"))
+	if raw == "" {
+		raw = r.Header.Get("Accept-Language")
+	}
+	first := strings.ToLower(strings.TrimSpace(strings.Split(strings.Split(raw, ",")[0], ";")[0]))
+	return first == "" || first == "zh" || strings.HasPrefix(first, "zh-") || strings.HasPrefix(first, "zh_")
+}
+
+var manifestEnReplacer = strings.NewReplacer(
+	`"name": "众乐乐"`, `"name": "Muziko"`,
+	`"short_name": "众乐乐"`, `"short_name": "Muziko"`,
+	`"description": "独乐乐 · 不如众乐乐"`, `"description": "One World · One Rhythm"`,
+	`"lang": "zh-CN"`, `"lang": "en"`,
+	`"name": "发现", "short_name": "发现"`, `"name": "Discover", "short_name": "Discover"`,
+	`"name": "曲库", "short_name": "曲库"`, `"name": "Library", "short_name": "Library"`,
+	`"name": "电台", "short_name": "电台"`, `"name": "Radio", "short_name": "Radio"`,
+)
+
+// ServeManifest 返回 PWA 清单；支持按 ?lang= 或 Accept-Language 切换中英文，
+// 并在携带路径令牌前缀（如 "/secret"）时动态替换 id/start_url/shortcuts，
 // 确保 iOS/Android 添加到主屏幕后直接从 /<token> 启动而非跳回根路径。
 func ServeManifest(w http.ResponseWriter, r *http.Request, prefix string) {
-	if prefix == "" {
-		serveStatic(w, r)
-		return
-	}
 	raw := string(ManifestJSON)
-	raw = strings.Replace(raw, `"id": "/"`, `"id": "`+prefix+`"`, 1)
-	raw = strings.Replace(raw, `"start_url": "/"`, `"start_url": "`+prefix+`"`, 1)
-	raw = strings.ReplaceAll(raw, `"url": "/?`, `"url": "`+prefix+`?`)
+	if !isZhManifestRequest(r) {
+		raw = manifestEnReplacer.Replace(raw)
+	}
+	cacheControl := "no-cache"
+	if prefix != "" {
+		cacheControl = "no-store"
+		raw = strings.Replace(raw, `"id": "/"`, `"id": "`+prefix+`"`, 1)
+		raw = strings.Replace(raw, `"start_url": "/"`, `"start_url": "`+prefix+`"`, 1)
+		raw = strings.ReplaceAll(raw, `"url": "/?`, `"url": "`+prefix+`?`)
+	}
 	w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cache-Control", cacheControl)
+	w.Header().Set("Vary", "Accept-Language")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
