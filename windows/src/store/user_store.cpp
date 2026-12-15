@@ -227,6 +227,59 @@ void UserStore::remove_from_playlist(const std::string& id, const std::string& t
   if (ok) apply_from_root(res);
 }
 
+bool UserStore::remove_track_references(const std::string& key) {
+  if (key.empty()) return false;
+  bool changed = false;
+
+  if (std::any_of(favorites.begin(), favorites.end(),
+                  [&](const TrackItem& t) { return t.canonical_key() == key; })) {
+    remove_from_playlist("fav", key);
+    changed = true;
+  }
+
+  std::vector<std::string> matched_pl_ids;
+  for (const auto& pl : playlists) {
+    if (std::any_of(pl.items.begin(), pl.items.end(),
+                    [&](const TrackItem& t) { return t.canonical_key() == key; })) {
+      matched_pl_ids.push_back(pl.id);
+    }
+  }
+  for (const auto& pl_id : matched_pl_ids) {
+    remove_from_playlist(pl_id, key);
+    changed = true;
+  }
+
+  json::Object kv;
+  size_t hist_before = history.size();
+  history.erase(std::remove_if(history.begin(), history.end(),
+                               [&](const TrackItem& t) { return t.canonical_key() == key; }),
+                history.end());
+  if (history.size() != hist_before) {
+    kv["history"] = tracks_to_json(history, kMaxHistory);
+    changed = true;
+  }
+
+  if (progress.erase(key) > 0) {
+    json::Object pm;
+    for (const auto& [k, e] : progress) {
+      json::Object po;
+      po["position"] = e.position;
+      po["duration"] = e.duration;
+      if (e.played) po["played"] = true;
+      po["updatedAt"] = e.updated_at;
+      pm[k] = std::move(po);
+    }
+    kv["progress"] = std::move(pm);
+    changed = true;
+  }
+
+  if (!kv.empty()) {
+    bool ok = false;
+    invoke_store("store_set", kv, ok);
+  }
+  return changed;
+}
+
 void UserStore::add_podcast_sub(const PodcastFeed& feed) {
   if (!is_podcast_subscribed(feed.url)) toggle_podcast_sub(feed);
 }

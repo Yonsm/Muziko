@@ -160,12 +160,10 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
     if (!search_query_.empty()) {
       chips.push_back({tr(L"搜索结果 · ", L"Results · ") + std::to_wstring(list_.items().size()), true, [](float) {}});
     }
-    size_t added_boards = 0;
-    for (size_t i = 0; i < boards_.size() && added_boards < 12; ++i) {
-      if (!active_online_source_.empty() && boards_[i].source != active_online_source_) continue;
-      ++added_boards;
-      std::string bid = boards_[i].id;
-      chips.push_back({utf8_to_wide(boards_[i].name), search_query_.empty() && bid == active_board_id_, [load_board, bid](float) { load_board(bid, true); }});
+    for (const auto& b : boards_) {
+      if (!active_online_source_.empty() && b.source != active_online_source_) continue;
+      std::string bid = b.id;
+      chips.push_back({utf8_to_wide(b.name), search_query_.empty() && bid == active_board_id_, [load_board, bid](float) { load_board(bid, true); }});
     }
   } else if (active_tab_ == MainTab::Library && !local_dirs_.empty()) {
     auto ait = local_dir_counts_.find("");
@@ -261,9 +259,8 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
       auto cit = cloud_playlists_.find(src);
       if (cit != cloud_playlists_.end() && !cit->second.empty()) lbl += " (" + std::to_string(cit->second.size()) + ")";
       chips.push_back({utf8_to_wide(lbl), mine_sub_ == MineSubTab::CloudPlaylists && active_cloud_source_ == src, [this, src](float) {
-        active_cloud_source_ = src; mine_sub_ = MineSubTab::CloudPlaylists; user_store_.mine_tab = "cloud:" + src; user_store_.save();
-        if (cloud_playlists_.find(src) == cloud_playlists_.end()) load_cloud_playlists(src);
-        load_mine();
+        active_cloud_source_ = src;
+        show_mine_sub(MineSubTab::CloudPlaylists);
       }});
     }
   }
@@ -309,10 +306,8 @@ void MainWindow::on_paint() {
 
   // 顶部右侧操作区：搜索 + 统一三横（☰）菜单圆钮
   bool is_narrow = (w < 720.0f);
-  float search_w = is_zh() ? (is_narrow ? 56.0f : 72.0f) : (is_narrow ? 72.0f : 82.0f);
-  float search_right = w - 62.0f;
   {
-    D2D1_RECT_F s_rc{search_right - search_w, 9.0f, search_right, 45.0f};
+    D2D1_RECT_F s_rc = header_search_rect(w);
     brush->SetColor(theme_.card);
     dc->FillRoundedRectangle(D2D1::RoundedRect(s_rc, 18.0f, 18.0f), brush);
     brush->SetColor(theme_.border);
@@ -334,8 +329,13 @@ void MainWindow::on_paint() {
 
   // 芯片栏（与 on_lbutton_down 共享 build_chips，支持小窗滚轮横滑）
   const std::vector<ChipItem>* paint_chips = overlay_ == OverlayMode::None ? &get_chips() : nullptr;
-  float cx = 18.0f - chip_scroll_x_;
   float total_chip_w = 0.0f;
+  if (paint_chips) {
+    for (const auto& chip : *paint_chips) total_chip_w += chip_width(chip.label) + 8.0f;
+  }
+  chip_max_scroll_ = std::max(0.0f, (total_chip_w > 0.0f ? total_chip_w - 8.0f : 0.0f) - (w - 36.0f));
+  chip_scroll_x_ = std::clamp(chip_scroll_x_, 0.0f, chip_max_scroll_);
+  float cx = 18.0f - chip_scroll_x_;
   dc->PushAxisAlignedClip(D2D1::RectF(18.0f, 52.0f, w - 18.0f, 84.0f), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
   if (paint_chips) {
     for (const auto& chip : *paint_chips) {
@@ -348,11 +348,8 @@ void MainWindow::on_paint() {
         dc->DrawText(chip.label.c_str(), static_cast<UINT32>(chip.label.size()), btn_fmt, rc, brush);
       }
       cx += cw + 8.0f;
-      total_chip_w += cw + 8.0f;
     }
   }
-  chip_max_scroll_ = std::max(0.0f, total_chip_w - 8.0f - (w - 36.0f));
-  if (chip_scroll_x_ > chip_max_scroll_) chip_scroll_x_ = chip_max_scroll_;
   if (paint_chips && chip_max_scroll_ > 2.0f) {
     auto draw_fade = [&](float x0, float x1, bool left_opaque, Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush>& gb) {
       if (!gb) {
@@ -615,10 +612,8 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
       open_header_menu(pt);
       return;
     }
-    bool is_narrow = (w < 720.0f);
-    float search_w = is_narrow ? 56.0f : 72.0f;
-    float search_right = w - 62.0f;
-    if (dip_x >= search_right - search_w && dip_x <= search_right) {
+    D2D1_RECT_F s_rc = header_search_rect(w);
+    if (dip_x >= s_rc.left && dip_x <= s_rc.right && dip_y >= s_rc.top && dip_y <= s_rc.bottom) {
       open_search_dialog();
       return;
     }

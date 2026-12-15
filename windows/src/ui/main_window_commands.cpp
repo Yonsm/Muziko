@@ -415,12 +415,19 @@ void MainWindow::confirm_delete_local_track(const TrackItem& t) {
     bool ok = cli.delete_local_track(rel, err);
     return [this, ok, err, key, title]() {
       if (!ok) { show_toast(err.empty() ? tr_u8("删除失败", "Delete failed") : err, true); return; }
-      for (int i = 0; i < static_cast<int>(user_store_.queue.size()); ++i) {
-        if (user_store_.queue[static_cast<size_t>(i)].canonical_key() == key) { active_queue_title_.clear(); player_.remove_from_queue(i); break; }
+      for (int i = static_cast<int>(user_store_.queue.size()) - 1; i >= 0; --i) {
+        if (user_store_.queue[static_cast<size_t>(i)].canonical_key() == key) {
+          active_queue_title_.clear();
+          player_.remove_from_queue(i);
+        }
       }
+      user_store_.remove_track_references(key);
+      user_store_.save();
       show_toast(std::string(tr_u8("已删除：", "Deleted: ")) + title, false);
       tab_loaded(MainTab::Library) = false;
-      if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
+      if (overlay_ == OverlayMode::Queue) set_list_items(user_store_.queue, false);
+      else if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
+      else if (active_tab_ == MainTab::Mine) load_mine();
       invalidate();
     };
   });

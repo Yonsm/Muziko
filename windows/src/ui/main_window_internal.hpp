@@ -157,6 +157,13 @@ inline std::string radio_country_label(const std::string& code,
   return code;
 }
 
+inline D2D1_RECT_F header_search_rect(float dip_w) {
+  bool is_narrow = (dip_w < 720.0f);
+  float search_w = is_zh() ? (is_narrow ? 56.0f : 72.0f) : (is_narrow ? 72.0f : 82.0f);
+  float search_right = dip_w - 62.0f;
+  return D2D1::RectF(search_right - search_w, 9.0f, search_right, 45.0f);
+}
+
 inline float chip_width(const std::wstring& label) {
   return (std::min)(150.0f, static_cast<float>(label.size()) * 13.0f + 24.0f);
 }

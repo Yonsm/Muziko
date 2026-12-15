@@ -213,7 +213,18 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (wp == VK_RIGHT) { player_.play_next(false); return 0; }
       if (wp == 'M') { player_.toggle_mute(); return 0; }
       if (wp == 'F') { if (const auto* ct = player_.current_track()) toggle_track_favorite(*ct); return 0; }
-      if (wp == 'L') { if (overlay_ == OverlayMode::Lyrics) overlay_ = OverlayMode::None; else { lyrics_in_cover_ = true; overlay_ = OverlayMode::Lyrics; } invalidate(); return 0; }
+      if (wp == 'L') {
+        if (overlay_ == OverlayMode::Lyrics) {
+          overlay_ = OverlayMode::None;
+        } else {
+          const TrackItem* ct = player_.current_track();
+          if (!ct || ct->kind == "radio" || ct->kind == "podcast") return 0;
+          lyrics_in_cover_ = true;
+          overlay_ = OverlayMode::Lyrics;
+        }
+        invalidate();
+        return 0;
+      }
       if (wp == 'Q') {
         if (overlay_ == OverlayMode::Queue) { overlay_ = OverlayMode::None; restore_or_reload_current_tab(); }
         else { overlay_ = OverlayMode::Queue; list_.set_empty_state(tr(L"暂无曲目", L"No tracks"), L""); set_list_items(user_store_.queue); invalidate(); }
@@ -418,7 +429,10 @@ void MainWindow::on_create() {
   else if (user_store_.mine_tab == "radio") mine_sub_ = MineSubTab::Radio;
   else if (user_store_.mine_tab == "hist") mine_sub_ = MineSubTab::History;
   else if (user_store_.mine_tab == "localpls") mine_sub_ = MineSubTab::LocalPlaylists;
-  else if (user_store_.mine_tab.rfind("cloud:", 0) == 0) { mine_sub_ = MineSubTab::CloudPlaylists; active_cloud_source_ = user_store_.mine_tab.substr(6); }
+  else if (user_store_.mine_tab.rfind("cloud:", 0) == 0 && user_store_.mine_tab.size() > 6) {
+    mine_sub_ = MineSubTab::CloudPlaylists;
+    active_cloud_source_ = user_store_.mine_tab.substr(6);
+  }
   else mine_sub_ = MineSubTab::Favorites;
 
   if (core_ok) {

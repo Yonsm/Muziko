@@ -836,6 +836,13 @@ void MainWindow::show_mine_sub(MineSubTab sub) {
   else if (sub == MineSubTab::Radio) key = "radio";
   else if (sub == MineSubTab::History) key = "hist";
   else if (sub == MineSubTab::LocalPlaylists) key = "localpls";
+  else if (sub == MineSubTab::CloudPlaylists) {
+    if (active_cloud_source_.empty()) {
+      auto csrcs = logged_in_cloud_playlist_sources();
+      if (!csrcs.empty()) active_cloud_source_ = csrcs.front();
+    }
+    key = active_cloud_source_.empty() ? "fav" : ("cloud:" + active_cloud_source_);
+  }
   if (user_store_.mine_tab != key) {
     user_store_.mine_tab = key;
     user_store_.save();
