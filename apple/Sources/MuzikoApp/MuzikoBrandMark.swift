@@ -592,8 +592,7 @@ public struct MuzikoBtnLabel: View {
     public let title: String; public let pal: WebPalette
     public var variant: MuzikoBtnVariant; public var size: MuzikoBtnSize
     public var icon: String?; public var iconOnly: Bool; public var active: Bool
-    public var tinted: Bool; public var loading: Bool; public var hovered: Bool
-    public var minWidth: CGFloat?
+    public var tinted: Bool; public var loading: Bool; public var hovered: Bool; public var minWidth: CGFloat?
     @Environment(\.isEnabled) private var isEnabled
 
     public init(_ title: String, pal: WebPalette, variant: MuzikoBtnVariant = .secondary, size: MuzikoBtnSize = .md, icon: String? = nil, iconOnly: Bool = false, active: Bool = false, tinted: Bool = false, loading: Bool = false, hovered: Bool = false, minWidth: CGFloat? = nil) {
@@ -605,9 +604,7 @@ public struct MuzikoBtnLabel: View {
     public var body: some View {
         let hideLabel = iconOnly && icon != nil
         let shape = RoundedRectangle(cornerRadius: size.radius, style: .continuous)
-        let isPrimary = (variant == .primary)
-        let iconSize: CGFloat = hideLabel ? 16.5 : 15
-        let iconBox: CGFloat = (size == .sm ? 14 : 15)
+        let isPrimary = (variant == .primary), iconBox: CGFloat = (size == .sm ? 14 : 15)
         let fg: Color = switch variant {
         case .primary: pal.accentFg
         case .danger: pal.danger
@@ -621,8 +618,7 @@ public struct MuzikoBtnLabel: View {
                 if variant == .proxy {
                     Circle().fill(active ? pal.accent : pal.text3.opacity(0.55)).frame(width: 6, height: 6)
                 } else if let icon {
-                    MuzikoSymbolView(icon, size: iconSize, weight: .medium)
-                        .frame(width: hideLabel ? nil : iconBox, height: hideLabel ? nil : iconBox)
+                    MuzikoSymbolView(icon, size: hideLabel ? 16.5 : 15, weight: .medium).frame(width: hideLabel ? nil : iconBox, height: hideLabel ? nil : iconBox)
                 }
                 if !hideLabel {
                     Text(title).font(.system(size: size.fontSize, weight: .medium)).lineLimit(1)
@@ -632,17 +628,9 @@ public struct MuzikoBtnLabel: View {
 
             if loading {
                 #if os(iOS)
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .tint(fg)
-                    .scaleEffect(size == .sm ? 0.72 : 0.84)
-                    .frame(width: 14, height: 14)
+                ProgressView().progressViewStyle(.circular).tint(fg).scaleEffect(size == .sm ? 0.72 : 0.84).frame(width: 14, height: 14)
                 #else
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .controlSize(size == .sm ? .mini : .small)
-                    .tint(fg)
-                    .frame(width: 14, height: 14)
+                ProgressView().progressViewStyle(.circular).controlSize(size == .sm ? .mini : .small).tint(fg).frame(width: 14, height: 14)
                 #endif
             }
         }
@@ -663,8 +651,7 @@ public struct MuzikoBtn: View {
     public let title: String; public let pal: WebPalette
     public var variant: MuzikoBtnVariant; public var size: MuzikoBtnSize
     public var icon: String?; public var iconOnly: Bool; public var active: Bool
-    public var tinted: Bool; public var loading: Bool; public var minWidth: CGFloat?
-    public let action: () -> Void
+    public var tinted: Bool; public var loading: Bool; public var minWidth: CGFloat?; public let action: () -> Void
     @State private var hovered = false
 
     public init(_ title: String, pal: WebPalette, variant: MuzikoBtnVariant = .secondary, size: MuzikoBtnSize = .md, icon: String? = nil, iconOnly: Bool = false, active: Bool = false, tinted: Bool = false, loading: Bool = false, minWidth: CGFloat? = nil, action: @escaping () -> Void) {

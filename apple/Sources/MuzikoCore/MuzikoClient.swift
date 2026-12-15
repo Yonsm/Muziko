@@ -31,22 +31,18 @@ public actor MuzikoClient {
     }
 
     // MARK: - 检查更新
-
     public func checkUpdate(clientVersion: String = "", force: Bool = false) async throws -> UpdateCheckResult {
         #if os(macOS)
-        let platform = "macos", pkg = "dmg"
+        var args: [String: Any] = ["platform": "macos", "packageType": "dmg"]
         #else
-        let platform = "ios", pkg = ""
+        var args: [String: Any] = ["platform": "ios"]
         #endif
         #if arch(x86_64)
-        let arch = "amd64"
+        args["arch"] = "amd64"
         #else
-        let arch = "arm64"
+        args["arch"] = "arm64"
         #endif
-        var args: [String: Any] = ["platform": platform, "arch": arch]
-        if !pkg.isEmpty { args["packageType"] = pkg }
-        if !clientVersion.isEmpty { args["clientVersion"] = clientVersion }
-        if force { args["force"] = true }
+        if !clientVersion.isEmpty { args["clientVersion"] = clientVersion }; if force { args["force"] = true }
         return UpdateCheckResult(from: try await invoke("check_update", args))
     }
 
