@@ -35,6 +35,7 @@ bool MainWindow::ensure_paint_resources() {
   if (!make_text_format(dw, DWRITE_FONT_WEIGHT_MEDIUM, 12.5f, true, false, btn_fmt_)) return false;
   if (!make_text_format(dw, DWRITE_FONT_WEIGHT_MEDIUM, 19.0f, true, true, lrc_fmt_)) return false;
   if (!make_text_format(dw, DWRITE_FONT_WEIGHT_SEMI_BOLD, 21.0f, true, true, lrc_active_fmt_)) return false;
+  if (!make_text_format(dw, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, search_hist_fmt_)) return false;
   return true;
 }
 
@@ -77,14 +78,18 @@ void MainWindow::ensure_chip_visible(int idx) {
 std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
   std::vector<ChipItem> chips;
   auto menu_pt = [this](float dip_x) {
-    POINT pt{static_cast<LONG>(dip_x * d2d_.dpi() / 96.0f), static_cast<LONG>(88.0f * d2d_.dpi() / 96.0f)};
+    POINT pt{static_cast<LONG>(dip_x * d2d_.dpi() / 96.0f), static_cast<LONG>((kChipBarBot + 4.0f) * d2d_.dpi() / 96.0f)};
     ClientToScreen(hwnd_, &pt);
     return pt;
   };
   if (active_tab_ == MainTab::Discover) {
     auto load_board = [this](const std::string& bid, bool clear_query) {
       active_board_id_ = bid;
-      if (clear_query) search_query_.clear();
+      if (clear_query) {
+        search_query_.clear();
+        tab_queries_[static_cast<size_t>(MainTab::Discover)].clear();
+        set_search_edit_text("");
+      }
       board_offset_ = 0;
       board_has_more_ = true;
       board_loading_more_ = false;
@@ -234,9 +239,21 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
         chips.push_back({utf8_to_wide(radio_boards_[i].name), search_query_.empty() && bid == active_radio_board_, [this, bid](float) { active_radio_board_ = bid; load_radios(); }});
       }
     } else {
-      chips.push_back({tr(L"全部", L"All"), search_query_.empty() && active_radio_cat_.empty(), [this](float) { search_query_.clear(); active_radio_cat_.clear(); apply_radio_filter(); }});
+      chips.push_back({tr(L"全部", L"All"), search_query_.empty() && active_radio_cat_.empty(), [this](float) {
+        search_query_.clear();
+        tab_queries_[static_cast<size_t>(MainTab::Radio)].clear();
+        set_search_edit_text("");
+        active_radio_cat_.clear();
+        apply_radio_filter();
+      }});
       for (const auto& c : radio_categories_) {
-        chips.push_back({utf8_to_wide(c), search_query_.empty() && active_radio_cat_ == c, [this, c](float) { search_query_.clear(); active_radio_cat_ = c; apply_radio_filter(); }});
+        chips.push_back({utf8_to_wide(c), search_query_.empty() && active_radio_cat_ == c, [this, c](float) {
+          search_query_.clear();
+          tab_queries_[static_cast<size_t>(MainTab::Radio)].clear();
+          set_search_edit_text("");
+          active_radio_cat_ = c;
+          apply_radio_filter();
+        }});
       }
     }
   } else if (active_tab_ == MainTab::Mine) {
@@ -304,27 +321,35 @@ void MainWindow::on_paint() {
   dc->DrawText(hdr.c_str(), static_cast<UINT32>(hdr.size()),
                title_fmt, D2D1::RectF(18.0f, 8.0f, 260.0f, 46.0f), brush);
 
-  // 顶部右侧操作区：搜索 + 统一三横（☰）菜单圆钮
+  // 顶部右侧操作区：统一三横（☰）菜单圆钮
   bool is_narrow = (w < 720.0f);
-  {
-    D2D1_RECT_F s_rc = header_search_rect(w);
-    brush->SetColor(theme_.card);
-    dc->FillRoundedRectangle(D2D1::RoundedRect(s_rc, 18.0f, 18.0f), brush);
-    brush->SetColor(theme_.border);
-    dc->DrawRoundedRectangle(D2D1::RoundedRect(s_rc, 18.0f, 18.0f), brush, 1.0f);
-    brush->SetColor(theme_.text_secondary);
-    D2D1_RECT_F ico_rc{s_rc.left + (is_narrow ? 7.0f : 11.0f), s_rc.top, s_rc.left + (is_narrow ? 22.0f : 27.0f), s_rc.bottom};
-    dock_.icons().draw(dc, brush, ico_rc, IconKind::Search, is_narrow ? 13.5f : 14.5f);
-    brush->SetColor(theme_.text_primary);
-    D2D1_RECT_F txt_rc{ico_rc.right + 1.0f, s_rc.top, s_rc.right - (is_narrow ? 4.0f : 8.0f), s_rc.bottom};
-    const wchar_t* srch_lbl = tr(L"搜索", L"Search"); dc->DrawText(srch_lbl, static_cast<UINT32>(wcslen(srch_lbl)), btn_fmt, txt_rc, brush);
-  }
   {
     D2D1_RECT_F m_rc{w - 54.0f, 9.0f, w - 18.0f, 45.0f};
     brush->SetColor(D2D1::ColorF(theme_.text_primary.r, theme_.text_primary.g, theme_.text_primary.b, theme_.is_dark ? 0.035f : 0.028f));
     dc->FillRoundedRectangle(D2D1::RoundedRect(m_rc, 18.0f, 18.0f), brush);
     brush->SetColor(theme_.text_secondary);
     dock_.icons().draw(dc, brush, m_rc, IconKind::Menu, 18.0f);
+  }
+
+  // 页内常驻搜索栏（覆盖层打开时隐藏）
+  if (overlay_ == OverlayMode::None) {
+    D2D1_RECT_F s_rc = inline_search_rect(w);
+    brush->SetColor(theme_.card);
+    dc->FillRoundedRectangle(D2D1::RoundedRect(s_rc, 12.0f, 12.0f), brush);
+    brush->SetColor(search_focused_ ? theme_.accent : theme_.border);
+    dc->DrawRoundedRectangle(D2D1::RoundedRect(s_rc, 12.0f, 12.0f), brush, search_focused_ ? 1.5f : 1.0f);
+    brush->SetColor(search_focused_ ? theme_.accent : theme_.text_secondary);
+    D2D1_RECT_F ico_rc{s_rc.left + 10.0f, s_rc.top, s_rc.left + 30.0f, s_rc.bottom};
+    dock_.icons().draw(dc, brush, ico_rc, IconKind::Search, 15.0f);
+    if (!get_search_edit_text().empty()) {
+      D2D1_RECT_F c_rc = inline_search_clear_rect(w);
+      if (search_clear_hover_) {
+        brush->SetColor(theme_.surface_hover);
+        dc->FillRoundedRectangle(D2D1::RoundedRect(c_rc, 12.0f, 12.0f), brush);
+      }
+      brush->SetColor(search_clear_hover_ ? theme_.text_primary : theme_.text_secondary);
+      dock_.icons().draw(dc, brush, c_rc, IconKind::Close, 13.0f, 1.85f);
+    }
   }
 
   // 芯片栏（与 on_lbutton_down 共享 build_chips，支持小窗滚轮横滑）
@@ -336,12 +361,12 @@ void MainWindow::on_paint() {
   chip_max_scroll_ = std::max(0.0f, (total_chip_w > 0.0f ? total_chip_w - 8.0f : 0.0f) - (w - 36.0f));
   chip_scroll_x_ = std::clamp(chip_scroll_x_, 0.0f, chip_max_scroll_);
   float cx = 18.0f - chip_scroll_x_;
-  dc->PushAxisAlignedClip(D2D1::RectF(18.0f, 52.0f, w - 18.0f, 84.0f), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+  dc->PushAxisAlignedClip(D2D1::RectF(18.0f, kChipBarTop - 2.0f, w - 18.0f, kChipBarBot + 2.0f), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
   if (paint_chips) {
     for (const auto& chip : *paint_chips) {
       float cw = chip_width(chip.label);
       if (cx + cw >= 18.0f && cx <= w - 18.0f) {
-        D2D1_RECT_F rc{cx, 54.0f, cx + cw, 82.0f};
+        D2D1_RECT_F rc{cx, kChipBarTop, cx + cw, kChipBarBot};
         brush->SetColor(chip.selected ? theme_.accent_soft : theme_.surface);
         dc->FillRoundedRectangle(D2D1::RoundedRect(rc, 14.0f, 14.0f), brush);
         brush->SetColor(chip.selected ? theme_.accent : theme_.text_secondary);
@@ -351,6 +376,7 @@ void MainWindow::on_paint() {
     }
   }
   if (paint_chips && chip_max_scroll_ > 2.0f) {
+    float fade_cy = (kChipBarTop + kChipBarBot) * 0.5f;
     auto draw_fade = [&](float x0, float x1, bool left_opaque, Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush>& gb) {
       if (!gb) {
         D2D1_COLOR_F solid = theme_.bg, clear = theme_.bg;
@@ -358,12 +384,12 @@ void MainWindow::on_paint() {
         D2D1_GRADIENT_STOP stops[2] = {{0.0f, left_opaque ? solid : clear}, {1.0f, left_opaque ? clear : solid}};
         Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> col;
         if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 2, &col)))
-          dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0.0f, 68.0f}, {1.0f, 68.0f}), col.Get(), &gb);
+          dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0.0f, fade_cy}, {1.0f, fade_cy}), col.Get(), &gb);
       }
       if (gb) {
-        gb->SetStartPoint({x0, 68.0f});
-        gb->SetEndPoint({x1, 68.0f});
-        dc->FillRectangle(D2D1::RectF(x0, 52.0f, x1, 84.0f), gb.Get());
+        gb->SetStartPoint({x0, fade_cy});
+        gb->SetEndPoint({x1, fade_cy});
+        dc->FillRectangle(D2D1::RectF(x0, kChipBarTop - 2.0f, x1, kChipBarBot + 2.0f), gb.Get());
       }
     };
     if (chip_scroll_x_ > 2.0f) draw_fade(18.0f, 44.0f, true, chip_fade_l_);
@@ -499,6 +525,63 @@ void MainWindow::on_paint() {
   // 底部合一 Dock
   dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_);
 
+  // 搜索历史下拉浮层（聚焦且空输入时展示最近 8 条，浮于芯片与列表上方）
+  if (overlay_ == OverlayMode::None && search_history_open_) {
+    const auto& hist = current_search_history();
+    size_t count = std::min<size_t>(hist.size(), 8);
+    if (count > 0) {
+      D2D1_RECT_F pr = search_history_popup_rect();
+      D2D1_RECT_F sh{pr.left, pr.top + 4.0f, pr.right, pr.bottom + 4.0f};
+      brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, theme_.is_dark ? 0.34f : 0.12f));
+      dc->FillRoundedRectangle(D2D1::RoundedRect(sh, 13.0f, 13.0f), brush);
+      brush->SetColor(theme_.card);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(pr, 13.0f, 13.0f), brush);
+      brush->SetColor(theme_.border);
+      dc->DrawRoundedRectangle(D2D1::RoundedRect(pr, 13.0f, 13.0f), brush, 1.0f);
+
+      float ry = pr.top + 6.0f;
+      for (size_t i = 0; i < count; ++i) {
+        D2D1_RECT_F row_rc{pr.left + 6.0f, ry, pr.right - 6.0f, ry + 34.0f};
+        bool row_hov = (static_cast<int>(i) == search_hist_hover_idx_);
+        if (row_hov) {
+          brush->SetColor(theme_.surface_hover);
+          dc->FillRoundedRectangle(D2D1::RoundedRect(row_rc, 8.0f, 8.0f), brush);
+        }
+        D2D1_RECT_F ico_rc{row_rc.left + 8.0f, row_rc.top, row_rc.left + 26.0f, row_rc.bottom};
+        brush->SetColor(theme_.text_secondary);
+        dock_.icons().draw(dc, brush, ico_rc, IconKind::Search, 13.0f);
+
+        std::wstring kw = utf8_to_wide(hist[i]);
+        brush->SetColor(theme_.text_primary);
+        dc->DrawText(kw.c_str(), static_cast<UINT32>(kw.size()), search_hist_fmt_.Get(),
+                     D2D1::RectF(ico_rc.right + 6.0f, row_rc.top, row_rc.right - 34.0f, row_rc.bottom), brush);
+
+        D2D1_RECT_F del_rc{row_rc.right - 30.0f, row_rc.top + 4.0f, row_rc.right - 4.0f, row_rc.bottom - 4.0f};
+        if (row_hov && search_hist_hover_del_) {
+          brush->SetColor(theme_.border);
+          dc->FillRoundedRectangle(D2D1::RoundedRect(del_rc, 8.0f, 8.0f), brush);
+        }
+        brush->SetColor((row_hov && search_hist_hover_del_) ? theme_.danger : theme_.text_secondary);
+        dock_.icons().draw(dc, brush, del_rc, IconKind::Close, 11.5f, 1.75f);
+        ry += 34.0f;
+      }
+
+      brush->SetColor(theme_.border);
+      dc->DrawLine(D2D1::Point2F(pr.left + 12.0f, ry + 4.0f),
+                   D2D1::Point2F(pr.right - 12.0f, ry + 4.0f), brush, 1.0f);
+      ry += 9.0f;
+
+      D2D1_RECT_F clr_rc{pr.left + 6.0f, ry, pr.right - 6.0f, ry + 34.0f};
+      if (search_hist_hover_clear_) {
+        brush->SetColor(theme_.surface_hover);
+        dc->FillRoundedRectangle(D2D1::RoundedRect(clr_rc, 8.0f, 8.0f), brush);
+      }
+      brush->SetColor(search_hist_hover_clear_ ? theme_.text_primary : theme_.text_secondary);
+      const wchar_t* clr_lbl = tr(L"清空历史", L"Clear history");
+      dc->DrawText(clr_lbl, static_cast<UINT32>(wcslen(clr_lbl)), btn_fmt, clr_rc, brush);
+    }
+  }
+
   // Toast 提示条（顶栏正中，与顶栏 36px 按钮齐平，按文案自适应宽度）
   toast_rc_ = {};
   if (!toast_msg_.empty()) {
@@ -526,11 +609,67 @@ void MainWindow::on_paint() {
 
 void MainWindow::on_mouse_move(float dip_x, float dip_y) {
   last_mouse_y_ = dip_y;
+  if (dock_drag_ != DockDragMode::None) {
+    if (dock_drag_ == DockDragMode::Seek) {
+      if (player_.duration() > 0.1) {
+        player_.seek(dock_.seek_ratio_for_x(dip_x) * player_.duration());
+      }
+    } else if (dock_drag_ == DockDragMode::Volume) {
+      player_.set_volume(dock_.volume_ratio_for_x(dip_x));
+    }
+    invalidate(false);
+    return;
+  }
+
   TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd_, 0};
   TrackMouseEvent(&tme);
-  if (overlay_ != OverlayMode::Lyrics && list_.on_mouse_move(dip_x, dip_y)) {
-    invalidate(false);
+
+  bool ui_changed = false;
+  bool new_clear_hov = false;
+  if (overlay_ == OverlayMode::None && !get_search_edit_text().empty()) {
+    D2D1_RECT_F c_rc = inline_search_clear_rect(d2d_.dip_width());
+    new_clear_hov = (dip_x >= c_rc.left && dip_x <= c_rc.right && dip_y >= c_rc.top && dip_y <= c_rc.bottom);
   }
+  if (new_clear_hov != search_clear_hover_) {
+    search_clear_hover_ = new_clear_hov;
+    ui_changed = true;
+  }
+
+  int new_hist_idx = -1;
+  bool new_hist_del = false;
+  bool new_hist_clr = false;
+  bool over_popup = false;
+  if (overlay_ == OverlayMode::None && search_history_open_) {
+    const auto& hist = current_search_history();
+    size_t count = std::min<size_t>(hist.size(), 8);
+    if (count > 0) {
+      D2D1_RECT_F pr = search_history_popup_rect();
+      if (dip_x >= pr.left && dip_x <= pr.right && dip_y >= pr.top && dip_y <= pr.bottom) {
+        over_popup = true;
+        float ry = pr.top + 6.0f;
+        float rows_end = ry + static_cast<float>(count) * 34.0f;
+        if (dip_y >= ry && dip_y < rows_end) {
+          new_hist_idx = static_cast<int>((dip_y - ry) / 34.0f);
+          new_hist_del = (dip_x >= pr.right - 36.0f && dip_x <= pr.right - 10.0f);
+        } else if (dip_y >= rows_end + 9.0f && dip_y <= rows_end + 43.0f) {
+          new_hist_clr = true;
+        }
+      }
+    }
+  }
+  if (new_hist_idx != search_hist_hover_idx_ || new_hist_del != search_hist_hover_del_ || new_hist_clr != search_hist_hover_clear_) {
+    search_hist_hover_idx_ = new_hist_idx;
+    search_hist_hover_del_ = new_hist_del;
+    search_hist_hover_clear_ = new_hist_clr;
+    ui_changed = true;
+  }
+
+  if (over_popup) {
+    if (list_.on_mouse_leave()) ui_changed = true;
+  } else if (overlay_ != OverlayMode::Lyrics && list_.on_mouse_move(dip_x, dip_y)) {
+    ui_changed = true;
+  }
+  if (ui_changed) invalidate(false);
 }
 
 int MainWindow::compute_lyric_start(const D2D1_RECT_F& area, const std::vector<LyricLine>& lrc,
@@ -572,7 +711,11 @@ void MainWindow::on_mouse_wheel(short delta) {
     }
     return;
   }
-  if (overlay_ == OverlayMode::None && last_mouse_y_ >= 50.0f && last_mouse_y_ <= 86.0f && chip_max_scroll_ > 0.0f) {
+  if (overlay_ == OverlayMode::None && search_history_open_ && !current_search_history().empty()) {
+    D2D1_RECT_F pr = search_history_popup_rect();
+    if (last_mouse_y_ >= pr.top && last_mouse_y_ <= pr.bottom) return;
+  }
+  if (overlay_ == OverlayMode::None && last_mouse_y_ >= kChipBarTop - 4.0f && last_mouse_y_ <= kChipBarBot + 4.0f && chip_max_scroll_ > 0.0f) {
     chip_scroll_x_ = std::clamp(chip_scroll_x_ - static_cast<float>(delta) * 0.5f, 0.0f, chip_max_scroll_);
     invalidate(false);
     return;
@@ -603,24 +746,83 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     invalidate(); return;
   }
 
-  // 顶部按钮点击：搜索 + 右上角 ☰ 菜单
+  // 顶部按钮点击：右上角 ☰ 菜单
   if (dip_y >= 9.0f && dip_y <= 45.0f) {
     if (dip_x >= w - 54.0f && dip_x <= w - 18.0f) {
+      search_history_open_ = false;
+      if (GetFocus() == search_edit_) SetFocus(hwnd_);
       POINT pt{static_cast<LONG>((w - 18.0f) * d2d_.dpi() / 96.0f),
                static_cast<LONG>(48.0f * d2d_.dpi() / 96.0f)};
       ClientToScreen(hwnd_, &pt);
       open_header_menu(pt);
       return;
     }
-    D2D1_RECT_F s_rc = header_search_rect(w);
+  }
+
+  // 搜索历史下拉浮层点击（优先于芯片与列表拦截）
+  if (overlay_ == OverlayMode::None && search_history_open_) {
+    const auto& hist = current_search_history();
+    size_t count = std::min<size_t>(hist.size(), 8);
+    if (count > 0) {
+      D2D1_RECT_F pr = search_history_popup_rect();
+      if (dip_x >= pr.left && dip_x <= pr.right && dip_y >= pr.top && dip_y <= pr.bottom) {
+        float ry = pr.top + 6.0f;
+        float rows_end = ry + static_cast<float>(count) * 34.0f;
+        if (dip_y >= ry && dip_y < rows_end) {
+          size_t idx = static_cast<size_t>((dip_y - ry) / 34.0f);
+          if (idx < count) {
+            std::string kw = hist[idx];
+            if (dip_x >= pr.right - 36.0f && dip_x <= pr.right - 10.0f) {
+              if (active_tab_ == MainTab::Podcast) user_store_.remove_podcast_history_item(kw);
+              else if (active_tab_ == MainTab::Radio) user_store_.remove_radio_history_item(kw);
+              else user_store_.remove_search_history_item(kw);
+              if (current_search_history().empty()) search_history_open_ = false;
+              invalidate(false);
+              return;
+            }
+            search_history_open_ = false;
+            set_search_edit_text(kw);
+            SetFocus(hwnd_);
+            submit_inline_search(kw);
+            return;
+          }
+        } else if (dip_y >= rows_end + 9.0f && dip_y <= rows_end + 43.0f) {
+          if (active_tab_ == MainTab::Podcast) user_store_.clear_podcast_history();
+          else if (active_tab_ == MainTab::Radio) user_store_.clear_radio_history();
+          else user_store_.clear_search_history();
+          search_history_open_ = false;
+          invalidate(false);
+          return;
+        }
+        return;
+      }
+    }
+  }
+
+  // 页内搜索栏点击（清除按钮或聚焦输入）
+  if (overlay_ == OverlayMode::None) {
+    D2D1_RECT_F s_rc = inline_search_rect(w);
     if (dip_x >= s_rc.left && dip_x <= s_rc.right && dip_y >= s_rc.top && dip_y <= s_rc.bottom) {
-      open_search_dialog();
+      if (!get_search_edit_text().empty()) {
+        D2D1_RECT_F c_rc = inline_search_clear_rect(w);
+        if (dip_x >= c_rc.left && dip_x <= c_rc.right && dip_y >= c_rc.top && dip_y <= c_rc.bottom) {
+          clear_inline_search();
+          return;
+        }
+      }
+      focus_search_bar();
       return;
     }
   }
 
+  if (search_history_open_ || GetFocus() == search_edit_) {
+    search_history_open_ = false;
+    if (GetFocus() == search_edit_) SetFocus(hwnd_);
+    invalidate(false);
+  }
+
   // 芯片栏点击（与 on_paint 共享缓存的 get_chips）
-  if (overlay_ == OverlayMode::None && dip_y >= 54.0f && dip_y <= 82.0f && dip_x >= 18.0f && dip_x <= w - 18.0f) {
+  if (overlay_ == OverlayMode::None && dip_y >= kChipBarTop && dip_y <= kChipBarBot && dip_x >= 18.0f && dip_x <= w - 18.0f) {
     const auto& chips = get_chips();
     int idx = hit_test_chip(chips, chip_scroll_x_, dip_x);
     if (idx >= 0) {
@@ -651,7 +853,11 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
       return;
     case DockHitAction::Next: player_.play_next(false); return;
     case DockHitAction::Seek:
-      if (player_.duration() > 0.1) player_.seek(dhit.seek_ratio * player_.duration());
+      if (player_.duration() > 0.1) {
+        dock_drag_ = DockDragMode::Seek;
+        SetCapture(hwnd_);
+        player_.seek(dhit.seek_ratio * player_.duration());
+      }
       return;
     case DockHitAction::OpenNowPlaying: {
       if (overlay_ == OverlayMode::Lyrics) {
@@ -694,7 +900,11 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     case DockHitAction::CycleSpeed: player_.cycle_speed(); return;
     case DockHitAction::CycleSleep: player_.cycle_sleep_timer(); return;
     case DockHitAction::ToggleMute: player_.toggle_mute(); return;
-    case DockHitAction::SetVolume: player_.set_volume(dhit.seek_ratio); return;
+    case DockHitAction::SetVolume:
+      dock_drag_ = DockDragMode::Volume;
+      SetCapture(hwnd_);
+      player_.set_volume(dhit.seek_ratio);
+      return;
     default: break;
   }
 
@@ -893,7 +1103,13 @@ void MainWindow::show_track_info(const TrackItem& t) {
 
 void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
   if (overlay_ == OverlayMode::Lyrics) return;
-  if (overlay_ == OverlayMode::None && dip_y >= 54.0f && dip_y <= 82.0f) return;
+  if (overlay_ == OverlayMode::None) {
+    if (dip_y < list_.bounds().top) return;
+    if (search_history_open_ && !current_search_history().empty()) {
+      D2D1_RECT_F pr = search_history_popup_rect();
+      if (dip_x >= pr.left && dip_x <= pr.right && dip_y >= pr.top && dip_y <= pr.bottom) return;
+    }
+  }
   auto lhit = list_.hit_test(dip_x, dip_y);
   if (lhit.index < 0 || lhit.index >= static_cast<int>(list_.items().size())) return;
   const TrackItem t = list_.items()[static_cast<size_t>(lhit.index)];

@@ -543,6 +543,18 @@ bool MuzikoClient::resolve_radio_input(const std::string& input, int limit,
 bool MuzikoClient::resolve_playback_uri(const TrackItem& track, AudioQuality quality,
                                         std::string& uri_out, std::string& err,
                                         bool fresh, bool proxy, const TrackItem* next) {
+  if (track.direct_url.rfind("file://", 0) == 0) {
+    uri_out = track.direct_url;
+    return true;
+  }
+  if (track.url.rfind("file://", 0) == 0) {
+    uri_out = track.url;
+    return true;
+  }
+  if (track.key.rfind("localfile:", 0) == 0 && !track.direct_url.empty()) {
+    uri_out = track.direct_url;
+    return true;
+  }
   json::Object args;
   args["kind"] = track.kind;
   args["source"] = track.source;

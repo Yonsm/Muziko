@@ -10,6 +10,8 @@
 #include <dwrite_1.h>
 #include <wrl/client.h>
 
+#include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace muziko {
@@ -45,8 +47,10 @@ class VirtualList {
   void scroll_to_index(int idx);
   float scroll_y() const { return scroll_y_; }
   void scroll_to_top() { scroll_y_ = 0.0f; velocity_y_ = 0.0f; }
-  void set_scroll_y(float y) { scroll_y_ = y; velocity_y_ = 0.0f; clamp_scroll(); }
-  bool is_near_bottom(float threshold_px = 240.0f) const;
+  void set_scroll_y(float y);
+  bool is_near_bottom(float threshold_px = kRowHeight * 3.0f) const;
+  void set_on_near_bottom(std::function<void()> cb) { on_near_bottom_ = std::move(cb); }
+  void set_has_more(bool has_more) { has_more_ = has_more; }
 
   bool on_mouse_move(float x, float y);
   bool on_mouse_leave();
@@ -89,6 +93,7 @@ class VirtualList {
   int hit_cell(float x, float y, float& cell_r, float* cell_l_out = nullptr) const;
   float max_scroll() const;
   void clamp_scroll();
+  void maybe_trigger_near_bottom();
   bool ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite);
 
   std::vector<TrackItem> items_;
@@ -107,6 +112,10 @@ class VirtualList {
   D2D1_RECT_F empty_action_rc_{};
   std::wstring footer_label_;
   bool footer_loading_ = false;
+  bool has_more_ = false;
+  bool near_bottom_in_flight_ = false;
+  uint64_t last_near_bottom_ms_ = 0;
+  std::function<void()> on_near_bottom_;
   mutable D2D1_RECT_F footer_rc_{};
 
   ID2D1DeviceContext* cached_dc_ = nullptr;
