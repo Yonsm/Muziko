@@ -154,6 +154,11 @@ public final class AppState: ObservableObject {
     @Published public var downloadStatusText: String = ""
     @Published public var downloadProgress: Double = 0
     @Published public var downloadHoverTitle: String = ""
+    @Published public var autoCheckUpdate: Bool = true
+    @Published public var ignoredUpdateVersion: String = ""
+    @Published public var updateResult: UpdateCheckResult? = nil
+    @Published public var isCheckingUpdate: Bool = false
+    @Published public var hasAvailableUpdate: Bool = false
     @Published public var pendingBatchDownloadTracks: [TrackItem] = []
     @Published public var pendingBatchDownloadDir: String = ""
     @Published public var pendingBatchDownloadSkipped: Int = 0
@@ -186,6 +191,8 @@ public final class AppState: ObservableObject {
     var localScanSince: Date?
     var localScanHideTask: Task<Void, Never>?
     private var trackStartedTask: Task<Void, Never>?
+    private var silentUpdateTask: Task<Void, Never>?
+    private var silentUpdateScheduled: Bool = false
     var loadedTabs: Set<String> = []
     var loadingTabGen: [String: Int] = [:]
     var nextLoadGen: Int = 0
@@ -225,6 +232,8 @@ public final class AppState: ObservableObject {
         self.radioSource = userStore.radioSource
         self.radioCountry = userStore.radioCountry
         self.radioHistory = userStore.radioHistory
+        self.autoCheckUpdate = userStore.autoCheckUpdate
+        self.ignoredUpdateVersion = userStore.ignoredUpdateVersion
         self.syncStoreFavorites()
         bindPlayerCallbacks()
         installSystemAppearanceObservers()
@@ -555,7 +564,11 @@ public final class AppState: ObservableObject {
             next.localMusicDir = EmbeddedCoreManager.shared.currentMusicDir
             userStore.musicDir = next.localMusicDir
             config = next
+            autoCheckUpdate = userStore.autoCheckUpdate
+            ignoredUpdateVersion = userStore.ignoredUpdateVersion
+            recomputeAvailableUpdate()
             await refreshAll(initialTab: initialTab)
+            scheduleSilentUpdateCheckIfNeeded()
         case .failure(let err):
             isLoading = false
             embeddedCoreError = err.localizedDescription
@@ -698,5 +711,146 @@ public final class AppState: ObservableObject {
         let m = total / 60
         let s = total % 60
         return String(format: "%02d:%02d", m, s)
+    }
+
+    // MARK: - 应用更新检查
+
+    private static let updateCheckCooldown: TimeInterval = 24 * 60 * 60
+
+    private static var updatePlatform: String {
+        #if os(macOS)
+        return "macos"
+        #else
+        return "ios"
+        #endif
+    }
+
+    private static var updateArch: String {
+        #if arch(arm64)
+        return "arm64"
+        #elseif arch(x86_64)
+        return "amd64"
+        #else
+        return "arm64"
+        #endif
+    }
+
+    private static var updatePackageType: String {
+        #if os(macOS)
+        return "dmg"
+        #else
+        return ""
+        #endif
+    }
+
+    public static var appClientVersion: String {
+        if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
+            let trimmed = v.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return ""
+    }
+
+    public static func normalizedVersion(_ raw: String) -> String {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("v") || s.hasPrefix("V") {
+            return String(s.dropFirst())
+        }
+        return s
+    }
+
+    public static func formattedVersion(_ raw: String) -> String {
+        let norm = normalizedVersion(raw)
+        return norm.isEmpty ? "" : "v\(norm)"
+    }
+
+    public func recomputeAvailableUpdate() {
+        guard let res = updateResult, res.hasUpdate, !res.latestVersion.isEmpty else {
+            hasAvailableUpdate = false
+            return
+        }
+        let latest = Self.normalizedVersion(res.latestVersion)
+        let ignored = Self.normalizedVersion(ignoredUpdateVersion)
+        hasAvailableUpdate = ignored.isEmpty || latest.caseInsensitiveCompare(ignored) != .orderedSame
+    }
+
+    public func setAutoCheckUpdate(_ enabled: Bool) {
+        guard autoCheckUpdate != enabled else { return }
+        autoCheckUpdate = enabled
+        userStore.autoCheckUpdate = enabled
+        if !enabled {
+            silentUpdateTask?.cancel()
+            silentUpdateTask = nil
+        }
+    }
+
+    public func ignoreUpdateVersion(_ version: String) {
+        let trimmed = version.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        ignoredUpdateVersion = trimmed
+        userStore.ignoredUpdateVersion = trimmed
+        recomputeAvailableUpdate()
+        showToast(tr("已忽略此版本更新提醒", "Ignored this version"))
+    }
+
+    public func scheduleSilentUpdateCheckIfNeeded() {
+        guard !silentUpdateScheduled else { return }
+        silentUpdateScheduled = true
+        silentUpdateTask?.cancel()
+        silentUpdateTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 9_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            guard self.autoCheckUpdate, self.isConnected else { return }
+            let now = Date().timeIntervalSince1970
+            let last = DeviceConfig.shared.lastUpdateCheckAt
+            guard last <= 0 || (now - last) >= Self.updateCheckCooldown else { return }
+            guard !self.isCheckingUpdate else { return }
+            do {
+                let res = try await self.client.checkUpdate(
+                    platform: Self.updatePlatform,
+                    arch: Self.updateArch,
+                    packageType: Self.updatePackageType,
+                    clientVersion: Self.appClientVersion,
+                    force: false
+                )
+                guard !Task.isCancelled else { return }
+                DeviceConfig.shared.lastUpdateCheckAt = Date().timeIntervalSince1970
+                self.updateResult = res
+                self.recomputeAvailableUpdate()
+            } catch {
+                // 静默检查失败不打扰用户
+            }
+        }
+    }
+
+    public func checkForUpdatesManually() async -> UpdateCheckResult? {
+        guard !isCheckingUpdate else { return nil }
+        isCheckingUpdate = true
+        defer { isCheckingUpdate = false }
+        do {
+            let res = try await client.checkUpdate(
+                platform: Self.updatePlatform,
+                arch: Self.updateArch,
+                packageType: Self.updatePackageType,
+                clientVersion: Self.appClientVersion,
+                force: true
+            )
+            DeviceConfig.shared.lastUpdateCheckAt = Date().timeIntervalSince1970
+            updateResult = res
+            recomputeAvailableUpdate()
+            if !res.hasUpdate {
+                showToast(tr("当前已是最新版本", "You're up to date"))
+            }
+            return res
+        } catch {
+            let detail = error.localizedDescription
+            showToast(
+                detail.isEmpty
+                    ? tr("检查更新失败", "Update check failed")
+                    : tr("检查更新失败：\(detail)", "Update check failed: \(detail)"),
+                isError: true
+            )
+            return nil
+        }
     }
 }

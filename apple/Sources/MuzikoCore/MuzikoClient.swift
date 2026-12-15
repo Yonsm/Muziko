@@ -30,6 +30,47 @@ public actor MuzikoClient {
         _ = try await invoke("set_remote", ["url": url])
     }
 
+    // MARK: - 检查更新
+
+    public func checkUpdate(
+        platform: String,
+        arch: String = "",
+        packageType: String = "",
+        clientVersion: String = "",
+        force: Bool = false
+    ) async throws -> UpdateCheckResult {
+        var args: [String: Any] = ["platform": platform]
+        if !arch.isEmpty { args["arch"] = arch }
+        if !packageType.isEmpty { args["packageType"] = packageType }
+        if !clientVersion.isEmpty { args["clientVersion"] = clientVersion }
+        if force { args["force"] = true }
+        let d = try await invoke("check_update", args)
+        func boolVal(_ key: String) -> Bool {
+            (d[key] as? Bool) ?? ((d[key] as? NSNumber)?.boolValue ?? false)
+        }
+        func int64Val(_ key: String) -> Int64 {
+            if let n = d[key] as? NSNumber { return n.int64Value }
+            if let i = d[key] as? Int { return Int64(i) }
+            if let s = d[key] as? String, let v = Int64(s) { return v }
+            return 0
+        }
+        return UpdateCheckResult(
+            currentVersion: d["currentVersion"] as? String ?? "",
+            hasUpdate: boolVal("hasUpdate"),
+            serverCurrentVersion: d["serverCurrentVersion"] as? String ?? "",
+            serverHasUpdate: boolVal("serverHasUpdate"),
+            latestVersion: d["latestVersion"] as? String ?? "",
+            publishedAt: d["publishedAt"] as? String ?? "",
+            releaseNotes: d["releaseNotes"] as? String ?? "",
+            releaseUrl: d["releaseUrl"] as? String ?? "",
+            downloadUrl: d["downloadUrl"] as? String ?? "",
+            assetName: d["assetName"] as? String ?? "",
+            assetSize: int64Val("assetSize"),
+            sha256: d["sha256"] as? String ?? "",
+            checkedAt: int64Val("checkedAt")
+        )
+    }
+
     // MARK: - 状态与曲库
 
     public func fetchFeatures() async throws -> ServerFeatures {

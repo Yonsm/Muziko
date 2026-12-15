@@ -29,6 +29,9 @@ extension AppState {
         radioSource = userStore.radioSource
         radioCountry = userStore.radioCountry
         mineTab = userStore.mineTab
+        autoCheckUpdate = userStore.autoCheckUpdate
+        ignoredUpdateVersion = userStore.ignoredUpdateVersion
+        recomputeAvailableUpdate()
         player.reloadPersistedState()
     }
 

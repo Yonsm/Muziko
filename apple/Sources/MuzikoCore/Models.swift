@@ -760,3 +760,69 @@ public struct ServerConfig: Codable, Equatable, Sendable {
         self.playbackRate = playbackRate
     }
 }
+
+/// 应用更新检查结果（对应服务端 check_update 动作的 13 个固定字段）。
+public struct UpdateCheckResult: Codable, Hashable, Sendable {
+    public let currentVersion: String
+    public let hasUpdate: Bool
+    public let serverCurrentVersion: String
+    public let serverHasUpdate: Bool
+    public let latestVersion: String
+    public let publishedAt: String
+    public let releaseNotes: String
+    public let releaseUrl: String
+    public let downloadUrl: String
+    public let assetName: String
+    public let assetSize: Int64
+    public let sha256: String
+    public let checkedAt: Int64
+
+    public init(
+        currentVersion: String = "",
+        hasUpdate: Bool = false,
+        serverCurrentVersion: String = "",
+        serverHasUpdate: Bool = false,
+        latestVersion: String = "",
+        publishedAt: String = "",
+        releaseNotes: String = "",
+        releaseUrl: String = "",
+        downloadUrl: String = "",
+        assetName: String = "",
+        assetSize: Int64 = 0,
+        sha256: String = "",
+        checkedAt: Int64 = 0
+    ) {
+        self.currentVersion = currentVersion
+        self.hasUpdate = hasUpdate
+        self.serverCurrentVersion = serverCurrentVersion
+        self.serverHasUpdate = serverHasUpdate
+        self.latestVersion = latestVersion
+        self.publishedAt = publishedAt
+        self.releaseNotes = releaseNotes
+        self.releaseUrl = releaseUrl
+        self.downloadUrl = downloadUrl
+        self.assetName = assetName
+        self.assetSize = assetSize
+        self.sha256 = sha256
+        self.checkedAt = checkedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            currentVersion: (try? c.decodeIfPresent(String.self, forKey: .currentVersion)) ?? "",
+            hasUpdate: (try? c.decodeIfPresent(Bool.self, forKey: .hasUpdate)) ?? false,
+            serverCurrentVersion: (try? c.decodeIfPresent(String.self, forKey: .serverCurrentVersion)) ?? "",
+            serverHasUpdate: (try? c.decodeIfPresent(Bool.self, forKey: .serverHasUpdate)) ?? false,
+            latestVersion: (try? c.decodeIfPresent(String.self, forKey: .latestVersion)) ?? "",
+            publishedAt: (try? c.decodeIfPresent(String.self, forKey: .publishedAt)) ?? "",
+            releaseNotes: (try? c.decodeIfPresent(String.self, forKey: .releaseNotes)) ?? "",
+            releaseUrl: (try? c.decodeIfPresent(String.self, forKey: .releaseUrl)) ?? "",
+            downloadUrl: (try? c.decodeIfPresent(String.self, forKey: .downloadUrl)) ?? "",
+            assetName: (try? c.decodeIfPresent(String.self, forKey: .assetName)) ?? "",
+            assetSize: (try? c.decodeIfPresent(Int64.self, forKey: .assetSize)) ?? 0,
+            sha256: (try? c.decodeIfPresent(String.self, forKey: .sha256)) ?? "",
+            checkedAt: (try? c.decodeIfPresent(Int64.self, forKey: .checkedAt)) ?? 0
+        )
+    }
+}

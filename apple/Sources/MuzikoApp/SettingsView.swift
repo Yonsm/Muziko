@@ -28,6 +28,7 @@ public struct SettingsView: View {
     @State private var showVIPSheet: Bool = false
     @State private var transferTarget: TransferKindTarget? = nil
     @State private var showSourcesSheet: Bool = false
+    @State private var updateSheetTarget: UpdateSheetTarget? = nil
     @State private var aboutRows: [[String]] = []
     @State private var aboutSeq: Int = 0
     #if os(macOS)
@@ -74,9 +75,7 @@ public struct SettingsView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     appSettingsSection
-                    if !aboutRows.isEmpty {
-                        aboutInfoSection
-                    }
+                    aboutInfoSection
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, hPad)
@@ -137,6 +136,10 @@ public struct SettingsView: View {
         }
         .sheet(item: $transferTarget) { target in
             DataTransferSheet(kind: target.kind, initialTab: .qr) { transferTarget = nil }
+                .environmentObject(state)
+        }
+        .sheet(item: $updateSheetTarget) { target in
+            UpdateSheet(result: target.result) { updateSheetTarget = nil }
                 .environmentObject(state)
         }
         .alert(tr("清除数据", "Clear Data"), isPresented: $showClearDataConfirm) {
@@ -302,17 +305,35 @@ public struct SettingsView: View {
             VStack(spacing: 0) {
                 ForEach(Array(aboutRows.enumerated()), id: \.offset) { idx, row in
                     if row.count >= 2 {
+                        let isVersionRow = idx == 0 || row[0].contains("版本") || row[0].localizedCaseInsensitiveContains("version")
                         kvRow(row[0], first: idx == 0) {
-                            Group {
-                                if row.count >= 3, let url = URL(string: row[2]) {
-                                    Link("\(row[1]) ↗", destination: url).foregroundStyle(pal.accent)
-                                } else {
-                                    Text(row[1]).foregroundStyle(pal.text)
+                            if isVersionRow {
+                                versionRowValue(row[1])
+                            } else {
+                                Group {
+                                    if row.count >= 3, let url = URL(string: row[2]) {
+                                        Link("\(row[1]) ↗", destination: url).foregroundStyle(pal.accent)
+                                    } else {
+                                        Text(row[1]).foregroundStyle(pal.text)
+                                    }
                                 }
+                                .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                             }
-                            .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                         }
                     }
+                }
+                kvRow(tr("自动检查更新", "Auto Check Updates"), first: aboutRows.isEmpty) {
+                    Toggle(
+                        "",
+                        isOn: Binding(
+                            get: { state.autoCheckUpdate },
+                            set: { state.setAutoCheckUpdate($0) }
+                        )
+                    )
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .tint(pal.accent)
                 }
             }
             .padding(.horizontal, 16)
@@ -320,6 +341,79 @@ public struct SettingsView: View {
             .background(pal.bg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
         }
+    }
+
+    @ViewBuilder
+    private func versionRowValue(_ versionText: String) -> some View {
+        if isCompactWidth && state.hasAvailableUpdate {
+            VStack(alignment: .trailing, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text(versionText)
+                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(pal.text)
+                        .lineLimit(1)
+                    checkUpdateButton
+                }
+                updateAvailableBadge
+            }
+        } else {
+            HStack(spacing: 8) {
+                Text(versionText)
+                    .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(pal.text)
+                    .lineLimit(1)
+                if state.hasAvailableUpdate {
+                    updateAvailableBadge
+                }
+                checkUpdateButton
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var updateAvailableBadge: some View {
+        if let res = state.updateResult, res.hasUpdate {
+            let ver = AppState.formattedVersion(res.latestVersion)
+            Button {
+                updateSheetTarget = UpdateSheetTarget(result: res)
+            } label: {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(pal.accent)
+                        .frame(width: 6, height: 6)
+                    Text(tr("发现新版本 \(ver)", "New \(ver)"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(pal.accent)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .background(pal.accentSoft, in: Capsule())
+                .overlay(Capsule().stroke(pal.accent.opacity(0.32), lineWidth: 1))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.muzikoPlain)
+            .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    private var checkUpdateButton: some View {
+        MuzikoBtn(
+            tr("检查更新", "Check"),
+            pal: pal,
+            variant: .secondary,
+            size: .sm,
+            loading: state.isCheckingUpdate
+        ) {
+            guard !state.isCheckingUpdate else { return }
+            Task {
+                if let res = await state.checkForUpdatesManually(), res.hasUpdate {
+                    updateSheetTarget = UpdateSheetTarget(result: res)
+                }
+            }
+        }
+        .disabled(state.isCheckingUpdate)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     // MARK: - Helpers
@@ -343,6 +437,11 @@ public struct SettingsView: View {
         let id: String
         var kind: String { id }
         init(kind: String) { self.id = kind }
+    }
+
+    private struct UpdateSheetTarget: Identifiable {
+        let id = UUID()
+        let result: UpdateCheckResult
     }
 
     private func settingActionPill(_ title: String, icon: String? = nil, destructive: Bool = false, action: @escaping () -> Void) -> some View {
@@ -407,6 +506,175 @@ public struct SettingsView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
+    }
+}
+
+/// 主题化更新弹窗：展示版本变更、可滚动 Release Notes，支持忽略此版本、查看发布页与下载更新。
+struct UpdateSheet: View {
+    @EnvironmentObject private var state: AppState
+    @Environment(\.colorScheme) private var colorScheme
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    let result: UpdateCheckResult
+    let onClose: () -> Void
+
+    private var pal: WebPalette { state.palette(for: colorScheme) }
+
+    private var currentDisplay: String {
+        let raw = result.currentVersion.isEmpty ? AppState.appClientVersion : result.currentVersion
+        let fmt = AppState.formattedVersion(raw)
+        return fmt.isEmpty ? "—" : fmt
+    }
+
+    private var latestDisplay: String {
+        let fmt = AppState.formattedVersion(result.latestVersion)
+        return fmt.isEmpty ? "—" : fmt
+    }
+
+    private var publishedDateDisplay: String {
+        let s = result.publishedAt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard s.count >= 10 else { return s }
+        return String(s.prefix(10))
+    }
+
+    private var assetMetaDisplay: String {
+        var parts: [String] = []
+        if !result.assetName.isEmpty { parts.append(result.assetName) }
+        if result.assetSize > 0 {
+            parts.append(ByteCountFormatter.string(fromByteCount: result.assetSize, countStyle: .file))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var notesText: String {
+        let trimmed = result.releaseNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? tr("暂无更新说明", "No release notes provided.") : trimmed
+    }
+
+    private var releasePageURL: URL? {
+        let raw = result.releaseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? nil : URL(string: raw)
+    }
+
+    private var primaryActionURL: URL? {
+        #if os(macOS)
+        let dl = result.downloadUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !dl.isEmpty, let url = URL(string: dl) { return url }
+        return releasePageURL
+        #else
+        if let url = releasePageURL { return url }
+        let dl = result.downloadUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        return dl.isEmpty ? nil : URL(string: dl)
+        #endif
+    }
+
+    private func openExternal(_ url: URL) {
+        #if os(macOS)
+        NSWorkspace.shared.open(url)
+        #else
+        UIApplication.shared.open(url)
+        #endif
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            MuzikoModalHeader(title: tr("发现新版本", "Update Available"), pal: pal, onClose: onClose)
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(tr("当前 \(currentDisplay)", "Current \(currentDisplay)"))
+                        .font(.system(size: 13, weight: .medium, design: .monospaced))
+                        .foregroundStyle(pal.text2)
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(pal.text3)
+                    Text(tr("最新 \(latestDisplay)", "Latest \(latestDisplay)"))
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(pal.accent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(pal.accentSoft, in: Capsule())
+                    Spacer(minLength: 4)
+                    if !publishedDateDisplay.isEmpty {
+                        Text(publishedDateDisplay)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(pal.text3)
+                    }
+                }
+                #if os(macOS)
+                if !assetMetaDisplay.isEmpty {
+                    Text(assetMetaDisplay)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(pal.text3)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                #endif
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(pal.bg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(tr("更新内容", "Release Notes"))
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(pal.text3)
+                ScrollView(.vertical, showsIndicators: true) {
+                    Text(notesText)
+                        .font(.system(size: 13))
+                        .foregroundStyle(result.releaseNotes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? pal.text3 : pal.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(14)
+                }
+                .frame(minHeight: 150, maxHeight: .infinity)
+                .background(pal.bg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.line, lineWidth: 1))
+            }
+
+            HStack(spacing: 8) {
+                MuzikoBtn(tr("忽略此版本", "Ignore"), pal: pal, variant: .secondary, size: .md) {
+                    state.ignoreUpdateVersion(result.latestVersion)
+                    onClose()
+                }
+                Spacer(minLength: 4)
+                if let pageURL = releasePageURL {
+                    MuzikoBtn(tr("查看发布页", "Release Page"), pal: pal, variant: .secondary, size: .md, icon: "safari") {
+                        openExternal(pageURL)
+                    }
+                }
+                #if os(macOS)
+                let primaryTitle = tr("下载更新", "Download Update")
+                let primaryIcon = "arrow.down.circle"
+                #else
+                let primaryTitle = tr("前往下载", "Go to Download")
+                let primaryIcon = "arrow.up.right.square"
+                #endif
+                MuzikoBtn(primaryTitle, pal: pal, variant: .primary, size: .md, icon: primaryIcon) {
+                    if let url = primaryActionURL {
+                        openExternal(url)
+                    }
+                }
+                .disabled(primaryActionURL == nil)
+            }
+            .padding(.top, 2)
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 18)
+        .padding(.bottom, 22)
+        #if os(macOS)
+        .muzikoSheetFrame(idealWidth: 520, idealHeight: 460)
+        .background(pal.card)
+        #else
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(pal.card.ignoresSafeArea())
+        #endif
+        .preferredColorScheme(state.resolvedPreferredColorScheme)
+        .tint(pal.accent)
     }
 }
 
