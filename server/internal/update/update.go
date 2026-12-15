@@ -109,10 +109,17 @@ type CheckerConfig struct {
 	Now                                           func() time.Time
 	ServerVersion                                 func() string
 }
+type inflightFetch struct {
+	done chan struct{}
+	rel  ReleaseInfo
+	err  error
+}
 type Checker struct {
 	cfg                        CheckerConfig
 	latestClient, githubClient *http.Client
+	hostPlat, normHostArch     string
 	fetchMu                    sync.Mutex
+	inflight                   *inflightFetch
 	mu                         sync.RWMutex
 	cached                     *ReleaseInfo
 	cachedAt                   time.Time
@@ -124,7 +131,9 @@ func NewChecker(cfg CheckerConfig) *Checker {
 	if cfg.ServerVersion == nil { cfg.ServerVersion = func() string { return config.Version } }
 	lc, gc := cfg.HTTPClient, cfg.HTTPClient
 	if lc == nil { lc, gc = netx.SafeHTTPClient(cfg.LatestTimeout, 4, cfg.LatestTimeout), netx.SafeHTTPClient(cfg.GitHubTimeout, 4, cfg.GitHubTimeout) }
-	return &Checker{cfg: cfg, latestClient: lc, githubClient: gc}
+	hostPlat, _ := normalizePlatform(cfg.HostOS)
+	normHostArch := archAliases[strings.ToLower(strings.TrimSpace(cfg.HostArch))]
+	return &Checker{cfg: cfg, latestClient: lc, githubClient: gc, hostPlat: hostPlat, normHostArch: normHostArch}
 }
 func (c *Checker) Check(ctx context.Context, req Request) (Result, error) {
 	if ctx == nil { ctx = context.Background() }
@@ -137,31 +146,57 @@ func (c *Checker) Check(ctx context.Context, req Request) (Result, error) {
 		ServerCurrentVersion: serverVer, ServerHasUpdate: IsNewerVersion(serverVer, rel.Version),
 		LatestVersion: rel.Version, PublishedAt: rel.PublishedAt, ReleaseNotes: rel.ReleaseNotes, ReleaseURL: rel.ReleaseURL, CheckedAt: rel.CheckedAt,
 	}
-	if a, ok := MatchAssetWithHost(rel.Assets, req.Platform, req.Arch, req.PackageType, c.cfg.HostOS, c.cfg.HostArch); ok {
+	if a, ok := matchAsset(rel.Assets, req.Platform, req.Arch, req.PackageType, c.hostPlat, c.normHostArch); ok {
 		res.DownloadURL, res.AssetName, res.AssetSize, res.SHA256 = a.DownloadURL, a.Name, a.Size, a.SHA256
 	}
 	return res, nil
 }
 func (c *Checker) getRelease(ctx context.Context, force bool) (ReleaseInfo, error) {
-	hit := func() (ReleaseInfo, bool) {
+	hit := func(allowStale bool) (ReleaseInfo, bool) {
 		c.mu.RLock(); defer c.mu.RUnlock()
-		if c.cached != nil && c.cfg.Now().Sub(c.cachedAt) < c.cfg.CacheTTL { return *c.cached, true }
+		if c.cached != nil && (allowStale || c.cfg.Now().Sub(c.cachedAt) < c.cfg.CacheTTL) { return *c.cached, true }
 		return ReleaseInfo{}, false
 	}
-	if !force { if rel, ok := hit(); ok { return rel, nil } }
-	c.fetchMu.Lock(); defer c.fetchMu.Unlock()
-	if !force { if rel, ok := hit(); ok { return rel, nil } }
-	latestURL := cmp.Or(strings.TrimSpace(c.cfg.LatestJSONURL), strings.TrimSpace(os.Getenv(EnvUpdateURL)), DefaultLatestJSONURL)
-	rel, err := c.fetchAndParse(ctx, c.latestClient, c.cfg.LatestTimeout, latestURL, "application/json", false)
-	if err != nil {
-		if errors.Is(ctx.Err(), context.Canceled) { return ReleaseInfo{}, ctx.Err() }
-		ghURL := cmp.Or(strings.TrimSpace(c.cfg.GitHubAPIURL), DefaultGitHubLatestAPI)
-		if rel, err = c.fetchAndParse(ctx, c.githubClient, c.cfg.GitHubTimeout, ghURL, "application/vnd.github+json", true); err != nil { return ReleaseInfo{}, err }
+	if !force { if rel, ok := hit(false); ok { return rel, nil } }
+	c.fetchMu.Lock()
+	if !force { if rel, ok := hit(false); ok { c.fetchMu.Unlock(); return rel, nil } }
+	call := c.inflight
+	if call == nil {
+		call = &inflightFetch{done: make(chan struct{})}
+		c.inflight = call
+		c.fetchMu.Unlock()
+		go func() {
+			defer close(call.done)
+			fetchCtx := context.WithoutCancel(ctx)
+			latestURL := cmp.Or(strings.TrimSpace(c.cfg.LatestJSONURL), strings.TrimSpace(os.Getenv(EnvUpdateURL)), DefaultLatestJSONURL)
+			rel, err := c.fetchAndParse(fetchCtx, c.latestClient, c.cfg.LatestTimeout, latestURL, "application/json", false)
+			if err != nil {
+				ghURL := cmp.Or(strings.TrimSpace(c.cfg.GitHubAPIURL), DefaultGitHubLatestAPI)
+				rel, err = c.fetchAndParse(fetchCtx, c.githubClient, c.cfg.GitHubTimeout, ghURL, "application/vnd.github+json", true)
+			}
+			if err == nil {
+				now := c.cfg.Now()
+				rel.CheckedAt = now.UTC().Format(time.RFC3339)
+				c.mu.Lock(); c.cached, c.cachedAt = &rel, now; c.mu.Unlock()
+			}
+			call.rel, call.err = rel, err
+			c.fetchMu.Lock()
+			if c.inflight == call { c.inflight = nil }
+			c.fetchMu.Unlock()
+		}()
+	} else {
+		c.fetchMu.Unlock()
 	}
-	now := c.cfg.Now()
-	rel.CheckedAt = now.UTC().Format(time.RFC3339)
-	c.mu.Lock(); c.cached, c.cachedAt = &rel, now; c.mu.Unlock()
-	return rel, nil
+	select {
+	case <-ctx.Done():
+		return ReleaseInfo{}, ctx.Err()
+	case <-call.done:
+	}
+	if call.err != nil {
+		if !force { if stale, ok := hit(true); ok { return stale, nil } }
+		return ReleaseInfo{}, call.err
+	}
+	return call.rel, nil
 }
 func (c *Checker) fetchAndParse(ctx context.Context, cli *http.Client, timeout time.Duration, rawURL, accept string, isGH bool) (ReleaseInfo, error) {
 	if u, err := url.Parse(rawURL); err != nil || netx.ValidatePublicURL(ctx, u) != nil { return ReleaseInfo{}, fmt.Errorf("无效的更新地址: %s", rawURL) }
@@ -195,7 +230,16 @@ func parseRelease(data []byte, sourceURL string, isGH bool) (ReleaseInfo, error)
 	if err := json.Unmarshal(data, &doc); err != nil || doc == nil { return ReleaseInfo{}, errors.New("更新元数据格式无效") }
 	if isGH { if d, _ := doc["draft"].(bool); d { return ReleaseInfo{}, errors.New("GitHub Release 为草稿状态") } }
 	rawVer, relURL := strOf(doc, "version", "latestVersion", "tag_name", "tag"), strOf(doc, "releaseUrl", "release_url", "html_url", "url")
-	if isGH { rawVer, relURL = strOf(doc, "tag_name", "name"), strOf(doc, "html_url") }
+	if isGH {
+		tagVer, nameVer := strOf(doc, "tag_name"), strOf(doc, "name")
+		rawVer, relURL = cmp.Or(tagVer, nameVer), strOf(doc, "html_url")
+		if v4 := extractFourPartVer(nameVer); v4 != "" && countVerParts(tagVer) <= 3 {
+			rawVer = v4
+			if relURL == "" && tagVer != "" {
+				relURL = config.RepoURL + "/releases/tag/" + url.PathEscape(tagVer)
+			}
+		}
+	}
 	ver := stripV(rawVer)
 	if ver == "" { return ReleaseInfo{}, errors.New("缺少版本号") }
 	relURL = cmp.Or(resolveURL(sourceURL, relURL), config.RepoURL+"/releases/tag/"+url.PathEscape(rawVer))
@@ -206,7 +250,7 @@ func parseRelease(data []byte, sourceURL string, isGH bool) (ReleaseInfo, error)
 		size, _ := m["size"].(float64)
 		if size <= 0 { size, _ = m["assetSize"].(float64) }
 		assets = append(assets, Asset{
-			Name: cmp.Or(strOf(m, "name"), strings.TrimSpace(fallback)), Size: max(0, int64(size)),
+			Name: cmp.Or(strOf(m, "name"), fallback), Size: max(0, int64(size)),
 			DownloadURL: resolveURL(sourceURL, strOf(m, "downloadUrl", "download_url", "url", "browser_download_url")),
 			SHA256: strings.TrimSpace(strings.TrimPrefix(strings.ToLower(strOf(m, "sha256", "digest")), "sha256:")),
 			Platform: strOf(m, "platform"), Arch: strOf(m, "arch"), PackageType: strOf(m, "packageType", "package_type"),
@@ -243,27 +287,42 @@ func IsDevVersion(raw string) bool {
 	nums, _, ok := parseSemVer(raw)
 	return !ok || nums == [4]int{}
 }
+func countVerParts(raw string) int {
+	core, _, _ := strings.Cut(stripV(raw), "+")
+	core, _, _ = strings.Cut(core, "-")
+	if core == "" { return 0 }
+	return strings.Count(core, ".") + 1
+}
+func extractFourPartVer(raw string) string {
+	for _, tok := range strings.FieldsFunc(raw, func(r rune) bool { return strings.ContainsRune(" \t\r\n()[]{},;:", r) }) {
+		if _, _, ok := parseSemVer(tok); ok && countVerParts(tok) == 4 { return stripV(tok) }
+	}
+	return ""
+}
 func CompareSemVer(aRaw, bRaw string) int {
 	an, ap, aOK := parseSemVer(aRaw)
 	bn, bp, bOK := parseSemVer(bRaw)
 	if aOK != bOK { if aOK { return 1 }; return -1 }
 	if !aOK { return 0 }
-	for i := range 3 { if c := cmp.Compare(an[i], bn[i]); c != 0 { return c } }
+	for i := range 4 { if c := cmp.Compare(an[i], bn[i]); c != 0 { return c } }
 	if (len(ap) == 0) != (len(bp) == 0) { if len(ap) == 0 { return 1 }; return -1 }
 	for i := range min(len(ap), len(bp)) {
 		ai, ae := strconv.Atoi(ap[i]); bi, be := strconv.Atoi(bp[i])
 		if ae == nil && be == nil { if c := cmp.Compare(ai, bi); c != 0 { return c } } else if (ae == nil) != (be == nil) { if ae == nil { return -1 }; return 1 } else if c := cmp.Compare(ap[i], bp[i]); c != 0 { return c }
 	}
-	return cmp.Or(cmp.Compare(len(ap), len(bp)), cmp.Compare(an[3], bn[3]))
+	return cmp.Compare(len(ap), len(bp))
 }
 func IsNewerVersion(current, latest string) bool { return !IsDevVersion(current) && !IsDevVersion(latest) && CompareSemVer(latest, current) > 0 }
 func MatchAsset(assets []Asset, platform, arch, packageType string) (Asset, bool) { return MatchAssetWithHost(assets, platform, arch, packageType, runtime.GOOS, runtime.GOARCH) }
 func MatchAssetWithHost(assets []Asset, platform, arch, packageType, hostOS, hostArch string) (Asset, bool) {
+	hostPlat, _ := normalizePlatform(hostOS)
+	normHostArch := archAliases[strings.ToLower(strings.TrimSpace(hostArch))]
+	return matchAsset(assets, platform, arch, packageType, hostPlat, normHostArch)
+}
+func matchAsset(assets []Asset, platform, arch, packageType, hostPlat, normHostArch string) (Asset, bool) {
 	targetPlat, targetServerOS := normalizePlatform(platform)
 	if targetPlat == "" || len(assets) == 0 { return Asset{}, false }
 	targetArch, targetPkg := archAliases[strings.ToLower(strings.TrimSpace(arch))], normalizePkg(packageType)
-	hostPlat, _ := normalizePlatform(hostOS)
-	normHostArch := archAliases[strings.ToLower(strings.TrimSpace(hostArch))]
 	defaultServerOS := cmp.Or(targetServerOS, pkgOSHint[targetPkg])
 	if defaultServerOS == "" {
 		defaultServerOS = "linux"
