@@ -44,9 +44,14 @@ jobs:
     with:
       version: ${{ inputs.release_tag }}
 
+  windows:
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      version: ${{ inputs.release_tag }}
+
   publish:
     if: inputs.release_tag != ''
-    needs: [server, android, apple, linux]
+    needs: [server, android, apple, linux, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -125,6 +130,78 @@ jobs:
           out_path.write_text((matched + "\n") if matched else "", encoding="utf-8")
           PY
 
+      - name: Generate latest.json manifest
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import glob
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import re
+          import urllib.parse
+
+          release_tag = os.environ["RELEASE_TAG"].strip()
+          version = re.sub(r"^[vV]", "", release_tag)
+          server_url = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
+          repo = os.environ["GITHUB_REPOSITORY"].strip("/")
+          tag_quoted = urllib.parse.quote(release_tag, safe="")
+
+          notes_path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "release-notes.md"
+          release_notes = notes_path.read_text(encoding="utf-8").strip() if notes_path.is_file() else ""
+
+          patterns = [
+              "assets/muziko-server/*",
+              "assets/muziko-android-apks/*",
+              "assets/muziko-apple/*",
+              "assets/muziko-linux-amd64/*",
+              "assets/muziko-windows-amd64/**/*.exe",
+              "assets/muziko-windows-amd64/**/*.zip",
+          ]
+
+          seen = {}
+          for pat in patterns:
+              for match in sorted(glob.glob(pat, recursive=True)):
+                  p = pathlib.Path(match)
+                  if not p.is_file() or p.name == "latest.json":
+                      continue
+                  seen[p.name] = p
+
+          assets = []
+          for name in sorted(seen):
+              p = seen[name]
+              h = hashlib.sha256()
+              with p.open("rb") as fh:
+                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                      h.update(chunk)
+              assets.append(
+                  {
+                      "name": name,
+                      "url": f"{server_url}/{repo}/releases/download/{tag_quoted}/{urllib.parse.quote(name, safe='')}",
+                      "size": p.stat().st_size,
+                      "sha256": h.hexdigest(),
+                  }
+              )
+
+          manifest = {
+              "version": version,
+              "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "releaseNotes": release_notes,
+              "releaseUrl": f"{server_url}/{repo}/releases/tag/{tag_quoted}",
+              "assets": assets,
+          }
+
+          out_path = pathlib.Path("assets/latest.json")
+          out_path.parent.mkdir(parents=True, exist_ok=True)
+          out_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          print(f"Generated {out_path} for version {version} with {len(assets)} assets.")
+          PY
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
@@ -137,3 +214,6 @@ jobs:
             assets/muziko-android-apks/*
             assets/muziko-apple/*
             assets/muziko-linux-amd64/*
+            assets/muziko-windows-amd64/**/*.exe
+            assets/muziko-windows-amd64/**/*.zip
+            assets/latest.json
