@@ -577,13 +577,14 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 		if op == "health" && err != nil {
 			return service.OfflineRemoteHealth(cfg, err), nil
 		}
-		if op == "check_update" && err != nil && isUnsupportedRemoteUpdateErr(err) {
-			localOut, localErr := h.svc.Invoke(ctx, op, raw, service.InvokeOptions{StartedAt: h.started})
-			if localErr == nil {
-				return patchJSONObject(localOut, func(m map[string]any) {
-					m["serverCurrentVersion"] = ""
-					m["serverHasUpdate"] = false
-				}), nil
+		if op == "check_update" && err != nil {
+			msg := err.Error()
+			if strings.Contains(msg, "unknown op") || strings.Contains(msg, "版本过旧") || strings.Contains(msg, "outdated") {
+				if localOut, localErr := h.svc.Invoke(ctx, op, raw, service.InvokeOptions{StartedAt: h.started}); localErr == nil {
+					return patchJSONObject(localOut, func(m map[string]any) {
+						m["serverCurrentVersion"], m["serverHasUpdate"] = "", false
+					}), nil
+				}
 			}
 		}
 		if err == nil {
@@ -602,12 +603,4 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 		ReadOnly:     op == "transfer_start" && cfg.BaseURL != "",
 		WrapProxyURL: h.wrapProxyURL,
 	})
-}
-
-func isUnsupportedRemoteUpdateErr(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	return strings.Contains(msg, "unknown op") || strings.Contains(msg, "版本过旧") || strings.Contains(msg, "outdated")
 }
