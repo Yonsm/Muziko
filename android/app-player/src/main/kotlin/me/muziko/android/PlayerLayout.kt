@@ -1028,7 +1028,7 @@ private fun PlayerActivity.openHeaderMenu(anchor: View) {
         entries.add(DropEntry(tr("平台账号", "Accounts"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() })
     }
     entries.add(DropEntry(tr("偏好设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) { showAboutDialog() })
-    entries.add(DropEntry(tr("退出应用", "Exit"), destructive = true, icon = MuzikoIcons.Kind.CLOSE) { exitApp() })
+    entries.add(DropEntry(tr("退出应用", "Exit"), icon = MuzikoIcons.Kind.EXIT) { exitApp() })
     showDropdownPopup(anchor, entries, alignRight = true)
 }
 
