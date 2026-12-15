@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Muziko 众乐乐：全平台原生音乐播放器。支持动态音源、跨平台歌单推送、局域网扫码迁移、本地无损曲库、播客离线与全球电台，MIT 开源。">
+<meta name="description" content="Muziko 众乐乐：全平台原生音乐播放器（macOS / iOS / Android / Linux / Web PWA）。支持动态音源、跨平台歌单推送、局域网扫码迁移、MCP 协议、本地无损曲库、播客离线与全球电台，MIT 开源。">
 <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#070709" media="(prefers-color-scheme: dark)">
 <title>Muziko · 众乐乐 — 世界大同，音律相融</title>
@@ -13,7 +13,7 @@
 <meta property="og:site_name" content="Muziko · 众乐乐">
 <meta property="og:url" content="https://muziko.me/">
 <meta property="og:title" content="Muziko · 众乐乐 — 世界大同，音律相融">
-<meta property="og:description" content="全平台原生音乐播放器：动态音源、跨平台歌单推送、本地无损曲库、播客离线与全球电台，MIT 开源。">
+<meta property="og:description" content="全平台原生音乐播放器（含 Linux 桌面端）：动态音源、跨平台歌单推送、MCP 协议、本地无损曲库、播客离线与全球电台，MIT 开源。">
 <meta property="og:image" content="https://muziko.me/assets/og.jpg">
 <meta property="og:locale" content="zh_CN">
 <meta property="og:locale:alternate" content="en_US">
@@ -24,8 +24,8 @@
 <link rel="alternate" hreflang="en" href="https://muziko.me/en/">
 <link rel="alternate" hreflang="x-default" href="https://muziko.me/">
 <link rel="preload" as="image" href="assets/shots/web-now.webp">
-<link rel="stylesheet" href="style.css?v=20261212g">
-<script src="script.js?v=20261212g" defer></script>
+<link rel="stylesheet" href="style.css?v=20261215b">
+<script src="script.js?v=20261215b" defer></script>
 </head>
 <body>
 
@@ -76,7 +76,7 @@
           <a class="btn btn-primary" href="https://github.com/Yonsm/Muziko/releases/latest"><span class="play-tri" aria-hidden="true">▶</span> 立即开听 · 下载</a>
           <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko">GitHub 开源 ↗</a>
         </div>
-        <p class="hero-platforms">macOS · iOS / iPhone Duo / iPadOS · <s>tvOS</s> · Android / TV · Web PWA · NAS / OpenWrt / 斐讯 R1</p>
+        <p class="hero-platforms">macOS · iOS / iPhone Duo / iPadOS · Android / TV · Linux · Web PWA · NAS / OpenWrt / 斐讯 R1 / MCP</p>
       </div>
 
       <div class="cinema-stage">
@@ -121,11 +121,11 @@
         <div class="velvet-copy">
           <div class="kicker">Pure Native</div>
           <h2><span>不妥协，不将就</span><span>全平台原生的呼吸感</span></h2>
-          <p>SwiftUI 与纯 Kotlin 原生编写，已适配 iPhone Duo 折叠形态侧栏导航与悬浮播控。</p>
+          <p>SwiftUI、纯 Kotlin 与 GTK4/Vala 原生编写，全端共享进程内 Go 核心，适配 iPhone Duo 折叠形态与 Android TV 焦点导航。</p>
           <div class="velvet-specs">
-            <div class="velvet-spec"><b>SwiftUI</b><span>Liquid Glass 适配</span></div>
-            <div class="velvet-spec"><b>iPhone Duo</b><span>折叠侧栏原生适配</span></div>
-            <div class="velvet-spec"><b>纯 Kotlin</b><span>手机与 TV 遥控</span></div>
+            <div class="velvet-spec"><b>SwiftUI</b><span>Liquid Glass · iPhone Duo</span></div>
+            <div class="velvet-spec"><b>纯 Kotlin</b><span>手机与 TV 焦点导航</span></div>
+            <div class="velvet-spec"><b>GTK4 / Vala</b><span>Linux 静态单二进制</span></div>
           </div>
         </div>
 
@@ -156,7 +156,7 @@
         <div class="ed-col">
           <span class="ed-num">01</span>
           <h3>音源可视化编辑</h3>
-          <p>按平台与能力逐项开关，随时切到 JSON 在线编辑或导出脱敏天书，覆写合并保持原有顺序。</p>
+          <p>节点级开关、草稿预览与排序删除，支持 JSON 直编与一键默认重置，内置 4 个免版权发现源。</p>
         </div>
         <div class="ed-col">
           <span class="ed-num">02</span>
@@ -166,12 +166,12 @@
         <div class="ed-col">
           <span class="ed-num">03</span>
           <h3>平台歌单 · 跨端推送</h3>
-          <p>聚合主流平台热榜与个人云歌单，支持粘贴链接直接解析，也能批量推送到网易、腾讯、酷狗、哔哩。</p>
+          <p>聚合主流平台热榜、500 首长歌单与个人云歌单，支持分页搜索与链接解析，一键推至网易、腾讯、酷狗、哔哩。</p>
         </div>
         <div class="ed-col">
           <span class="ed-num">04</span>
-          <h3>播客离线 · 拼音排序</h3>
-          <p>播客支持单集与整频道离线下载（硬链复用），曲库支持中英文拼音自然排序，内置 247+ 全球电台。</p>
+          <h3>播客离线 · MCP 与电台</h3>
+          <p>播客支持单集与整频道离线下载，曲库支持拼音排序，内置 247+ 全球电台，服务端按需启用 MCP 与 R1 插件。</p>
         </div>
       </div>
     </div>
@@ -181,27 +181,27 @@
     <div class="wrap">
       <div class="section-head">
         <div>
-          <div class="kicker">Muziko 0.8.0 · Core Workflows</div>
+          <div class="kicker">Muziko · Core Workflows</div>
           <h2>音源编辑、扫码迁移与平台歌单</h2>
         </div>
         <p class="section-intro">桌面与移动实机对比，点击画面查看大图。</p>
       </div>
 
       <div class="workflow-grid">
-        <div class="wf-chapters" role="tablist" aria-label="0.8.0 核心工作流切换">
+        <div class="wf-chapters" role="tablist" aria-label="核心工作流切换">
           <button type="button" class="wf-item" role="tab" data-wf-tab aria-selected="true"
             data-desktop="assets/shots/web-sources.webp"
             data-desktop-alt="Web PWA 动态音源可视化管理与编辑界面"
             data-phone="assets/shots/ios-sources.webp"
             data-phone-alt="iOS 原生动态音源管理与分级开关"
             data-cap-title="动态音源可视化管理 · Web + iOS"
-            data-cap-sub="分级开关 · JSON 直编 · 脱敏天书">
+            data-cap-sub="节点开关 · 草稿预览 · 排序删除">
             <div class="wf-head">
               <span class="wf-idx">01</span>
               <h3 class="wf-title">动态音源开关与在线直编</h3>
             </div>
-            <p class="wf-desc">按平台与能力（榜单、会员登录、云歌单、推送）逐项开关，随时切到 JSON 在线编辑或导出脱敏天书，合并覆写保留自定义顺序。</p>
-            <div class="wf-meta">分级热开关 · RAW JSON 直编 · 内置 B 站 WBI 签名</div>
+            <p class="wf-desc">节点级开关与顶层键排位，支持草稿预览、排序删除、一键「默认」重置与 JSON 直编；内置 4 个免版权发现源，导入或修改后自动聚焦跳转。</p>
+            <div class="wf-meta">草稿预览与排序删除 · 4 个免版权发现源 · 内置 B 站 WBI 签名</div>
           </button>
 
           <button type="button" class="wf-item" role="tab" data-wf-tab aria-selected="false"
@@ -248,7 +248,7 @@
           </div>
           <div class="wf-caption">
             <b data-wf-cap-title>动态音源可视化管理 · Web + iOS</b>
-            <span data-wf-cap-sub>分级开关 · JSON 直编 · 脱敏天书</span>
+            <span data-wf-cap-sub>节点开关 · 草稿预览 · 排序删除</span>
           </div>
         </div>
       </div>
@@ -481,7 +481,7 @@
           <div class="tanshu-copy">
             <div class="kicker">Sources Engine</div>
             <h2>一串汉字，<br>热加载一套新音源</h2>
-            <p>声明式音源压缩为一行 Base16384「天书」，粘贴进曲库搜索框即刻生效。</p>
+            <p>声明式音源压缩为一行 Base16384「天书」，粘贴进「曲库」或「我的」搜索框即刻生效并自动跳转。</p>
 
             <div class="tanshu-samples">
               <button type="button" class="sample-btn" data-sample="music" aria-pressed="true">
@@ -557,7 +557,7 @@
             <button type="button" class="cmd-tab" role="tab" data-cmd-tab="app" aria-selected="true">原生 App</button>
             <button type="button" class="cmd-tab" role="tab" data-cmd-tab="server" aria-selected="false">命令行</button>
             <button type="button" class="cmd-tab" role="tab" data-cmd-tab="deploy" aria-selected="false">路由器 / NAS</button>
-            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="devices" aria-selected="false">斐讯 R1 / 旧安卓</button>
+            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="devices" aria-selected="false">MCP / R1 / 托管节点</button>
           </div>
           <button type="button" class="code-copy-btn" data-cmd-copy>复制</button>
         </div>

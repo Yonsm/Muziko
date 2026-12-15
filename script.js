@@ -372,7 +372,7 @@
     });
   }
 
-  /* ---------- 5b. 0.8.0 Core Workflow Dual-Device Switcher ---------- */
+  /* ---------- 5b. 0.9.0 Core Workflow Dual-Device Switcher ---------- */
   const wfTabs = $$('[data-wf-tab]');
   const wfDeskImg = $('[data-wf-desktop-img]');
   const wfPhoneWrap = $('[data-wf-phone]');
@@ -550,15 +550,15 @@
   const cmdPanel = $('[data-cmd-panel]');
   if (cmdPanel) {
     const snippets = en ? {
-      app: `# Zero terminal required\n1. Install Muziko on macOS, iOS, iPadOS, tvOS, or Android\n2. Paste a Sources payload in Library search to load platforms\n3. Optional: About → Core Service → link your home server`,
-      server: `# Single-binary server with embedded Web PWA (:8100)\n./muziko -music ~/Music -token adminSecret,family1`,
-      deploy: `# Auto-detect systemd / OpenWrt / miwifi & configure daemon\nbash server/deploy.sh root@192.168.1.1 yourPassword /path/to/Music`,
-      devices: `# Phicomm R1 speaker route\nhttp://<host>:8100/<token>/index.json\n\n# Spare Android as 24/7 server (app-daemon)\nadb shell am start-foreground-service -n me.muziko.daemon/.MuzikoService --es bind :8100 --es music /sdcard/Music`
+      app: `# Zero terminal required\n1. Install Muziko on macOS, iOS, iPadOS, Android, or Linux (.deb / AppImage)\n2. Paste a Sources payload in Library or Mine search to hot-load platforms\n3. Optional: About → Core Service → link your home server`,
+      server: `# Single-binary server with embedded Web PWA (:8100)\n./muziko -music ~/Music -token adminSecret,family1\n\n# Enable optional MCP server & Phicomm R1 route plugins on demand\n./muziko -music ~/Music -mcp -r1`,
+      deploy: `# Auto-detect systemd / OpenWrt / miwifi, or deploy Android / R1 daemon via ADB\nbash server/deploy.sh root@192.168.1.1 yourPassword /path/to/Music`,
+      devices: `# Generic MCP server plugin (start with -mcp or set MCP_ENDPOINT)\n./muziko -music ~/Music -mcp\n\n# Phicomm R1 speaker route (start with -r1)\nhttp://<host>:8100/<token>/index.json\n\n# Run a 24/7 home music node on any spare Android device (with MCP & R1 toggles)\nadb shell am start-foreground-service -n me.muziko.daemon/.MuzikoService --es bind :8100 --es music /sdcard/Music`
     } : {
-      app: `# 原生 App 开箱即听\n1. 下载安装 macOS / iOS / iPadOS / tvOS / Android 客户端\n2. 在「曲库」搜索框粘贴一段天书，即刻接入主流平台\n3. 如需连回家里曲库：关于 → 核心服务 → 输入服务端地址`,
-      server: `# 单二进制启动服务端与内置 Web PWA（默认监听 :8100）\n./muziko -music ~/Music -token adminSecret,family1`,
-      deploy: `# 一键探测 systemd / OpenWrt / 小米路由器并配置后台守护\nbash server/deploy.sh root@192.168.1.1 你的密码 /path/to/Music`,
-      devices: `# 斐讯 R1 音箱直连契约\nhttp://<主机IP>:8100/<令牌>/index.json\n\n# 无屏旧 Android 变身 24 小时家庭音乐服务器 (app-daemon)\nadb shell am start-foreground-service -n me.muziko.daemon/.MuzikoService --es bind :8100 --es music /sdcard/Music`
+      app: `# 原生 App 开箱即听\n1. 下载安装 macOS / iOS / iPadOS / Android / Linux (.deb / AppImage) 客户端\n2. 在「曲库」或「我的」搜索框粘贴一段天书，即刻接入主流平台\n3. 如需连回家里曲库：关于 → 核心服务 → 输入服务端地址`,
+      server: `# 单二进制启动服务端与内置 Web PWA（默认监听 :8100）\n./muziko -music ~/Music -token adminSecret,family1\n\n# 按需启用 MCP 协议服务与斐讯 R1 音箱路由插件\n./muziko -music ~/Music -mcp -r1`,
+      deploy: `# 一键探测 systemd / OpenWrt / 小米路由器，或经 ADB 部署 Android / R1 守护服务\nbash server/deploy.sh root@192.168.1.1 你的密码 /path/to/Music`,
+      devices: `# 通用 MCP 协议服务（启用 -mcp 或设置 MCP_ENDPOINT 环境变量）\n./muziko -music ~/Music -mcp\n\n# 斐讯 R1 音箱直连契约（服务端需启用 -r1）\nhttp://<主机IP>:8100/<令牌>/index.json\n\n# 闲置 Android 变身 24 小时家庭音乐节点（支持 MCP / R1 开关）\nadb shell am start-foreground-service -n me.muziko.daemon/.MuzikoService --es bind :8100 --es music /sdcard/Music`
     };
 
     const tabs = $$('[data-cmd-tab]', cmdPanel);
@@ -569,10 +569,7 @@
     const renderCmd = (key) => {
       activeKey = key;
       if (codeEl) {
-        codeEl.innerHTML = (snippets[key] || '')
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/\btvOS\b/g, '<s>tvOS</s>');
+        codeEl.textContent = snippets[key] || '';
       }
       tabs.forEach(t => t.setAttribute('aria-selected', t.dataset.cmdTab === key ? 'true' : 'false'));
     };

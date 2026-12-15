@@ -699,7 +699,7 @@ s { opacity: 0.5; text-decoration-thickness: 1.5px; }
   color: var(--ink-2);
 }
 
-/* ---------- 0.8.0 Core Workflow Editorial Showcase ---------- */
+/* ---------- 0.9.0 Core Workflow Editorial Showcase ---------- */
 .workflow-grid {
   display: grid;
   grid-template-columns: 0.86fr 1.14fr;

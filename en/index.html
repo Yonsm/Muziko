@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Muziko: native music player for macOS, iOS, Android, and Web PWA. Dynamic sources, cross-platform playlist push, lossless library, offline podcasts, and global radio — MIT open-source.">
+<meta name="description" content="Muziko: native music player for macOS, iOS, Android, Linux, and Web PWA. Dynamic sources, cross-platform playlist push, MCP server plugin, lossless library, offline podcasts, and global radio — MIT open-source.">
 <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#070709" media="(prefers-color-scheme: dark)">
 <title>Muziko — One World One Rhythm</title>
@@ -13,7 +13,7 @@
 <meta property="og:site_name" content="Muziko">
 <meta property="og:url" content="https://muziko.me/en/">
 <meta property="og:title" content="Muziko — One World One Rhythm">
-<meta property="og:description" content="Native music player for macOS, iOS, Android, and Web PWA. Dynamic sources, playlist push, lossless library, podcasts, and radio — MIT open-source.">
+<meta property="og:description" content="Native music player for macOS, iOS, Android, Linux, and Web PWA. Dynamic sources, playlist push, MCP plugin, lossless library, podcasts, and radio — MIT open-source.">
 <meta property="og:image" content="https://muziko.me/assets/og.jpg">
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="zh_CN">
@@ -24,8 +24,8 @@
 <link rel="alternate" hreflang="zh-CN" href="https://muziko.me/">
 <link rel="alternate" hreflang="x-default" href="https://muziko.me/">
 <link rel="preload" as="image" href="../assets/shots/web-now.webp">
-<link rel="stylesheet" href="../style.css?v=20261212g">
-<script src="../script.js?v=20261212g" defer></script>
+<link rel="stylesheet" href="../style.css?v=20261215b">
+<script src="../script.js?v=20261215b" defer></script>
 </head>
 <body>
 
@@ -76,7 +76,7 @@
           <a class="btn btn-primary" href="https://github.com/Yonsm/Muziko/releases/latest"><span class="play-tri" aria-hidden="true">▶</span> Press Play · Download</a>
           <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko">GitHub Repo ↗</a>
         </div>
-        <p class="hero-platforms">macOS · iOS / iPhone Duo / iPadOS · <s>tvOS</s> · Android / TV · Web PWA · NAS / OpenWrt / Phicomm R1</p>
+        <p class="hero-platforms">macOS · iOS / iPhone Duo / iPadOS · Android / TV · Linux · Web PWA · NAS / OpenWrt / Phicomm R1 / MCP</p>
       </div>
 
       <div class="cinema-stage">
@@ -121,11 +121,11 @@
         <div class="velvet-copy">
           <div class="kicker">Pure Native</div>
           <h2><span>No compromises.</span><span>Native on every screen.</span></h2>
-          <p>Built in SwiftUI and pure Kotlin, with native iPhone Duo side-rail navigation and floating controls.</p>
+          <p>Built in SwiftUI, pure Kotlin, and GTK4/Vala around a shared in-process Go core, with native iPhone Duo side-rail UI and Android TV focus navigation.</p>
           <div class="velvet-specs">
-            <div class="velvet-spec"><b>SwiftUI</b><span>Liquid Glass UI</span></div>
-            <div class="velvet-spec"><b>iPhone Duo</b><span>Foldable side-rail UI</span></div>
-            <div class="velvet-spec"><b>Pure Kotlin</b><span>Phone &amp; TV remote</span></div>
+            <div class="velvet-spec"><b>SwiftUI</b><span>Liquid Glass · iPhone Duo</span></div>
+            <div class="velvet-spec"><b>Pure Kotlin</b><span>Phone &amp; TV focus</span></div>
+            <div class="velvet-spec"><b>GTK4 / Vala</b><span>Linux single binary</span></div>
           </div>
         </div>
 
@@ -156,7 +156,7 @@
         <div class="ed-col">
           <span class="ed-num">01</span>
           <h3>Visual Source Editor</h3>
-          <p>Toggle platforms and individual capabilities visually, edit raw JSON inline, or export sanitized Base16384 strings while preserving order.</p>
+          <p>Node-level toggles, draft preview, reorder &amp; delete, inline JSON, one-click reset, and 4 built-in royalty-free discovery sources.</p>
         </div>
         <div class="ed-col">
           <span class="ed-num">02</span>
@@ -166,12 +166,12 @@
         <div class="ed-col">
           <span class="ed-num">03</span>
           <h3>Platform Playlists &amp; Push</h3>
-          <p>Browse declarative platform &amp; cloud playlists with stacked covers, parse URLs directly, and batch-push across platforms with throttling.</p>
+          <p>Browse platform charts, 500-track playlists &amp; cloud lists with paginated search, parse URLs directly, and batch-push across platforms.</p>
         </div>
         <div class="ed-col">
           <span class="ed-num">04</span>
-          <h3>Offline Podcasts &amp; Pinyin</h3>
-          <p>Offline single episodes or full channels with hard-link reuse, natural Chinese/English pinyin sorting, and 247+ live global radio streams.</p>
+          <h3>Offline Podcasts · MCP &amp; Radio</h3>
+          <p>Offline single episodes or full channels, natural pinyin sorting, 247+ live radio streams, plus optional MCP &amp; R1 server plugins.</p>
         </div>
       </div>
     </div>
@@ -181,27 +181,27 @@
     <div class="wrap">
       <div class="section-head">
         <div>
-          <div class="kicker">Muziko 0.8.0 · Core Workflows</div>
+          <div class="kicker">Muziko · Core Workflows</div>
           <h2>Sources, transfer, and playlists</h2>
         </div>
         <p class="section-intro">Desktop and mobile side by side. Click any screen to zoom.</p>
       </div>
 
       <div class="workflow-grid">
-        <div class="wf-chapters" role="tablist" aria-label="0.8.0 Core Workflow Switcher">
+        <div class="wf-chapters" role="tablist" aria-label="Core Workflow Switcher">
           <button type="button" class="wf-item" role="tab" data-wf-tab aria-selected="true"
             data-desktop="../assets/shots/web-sources.webp"
             data-desktop-alt="Web PWA Visual Dynamic Source Manager and Editor"
             data-phone="../assets/shots/ios-sources.webp"
             data-phone-alt="iOS native Dynamic Source Manager"
             data-cap-title="Visual Source Management · Web + iOS"
-            data-cap-sub="Granular Toggles · Inline JSON · Sanitized Export">
+            data-cap-sub="Node Toggles · Draft Preview · Reorder &amp; Delete">
             <div class="wf-head">
               <span class="wf-idx">01</span>
               <h3 class="wf-title">Visual Source Toggles &amp; Live Editing</h3>
             </div>
-            <p class="wf-desc">No config file hunting. Toggle each platform and capability (charts, VIP login, cloud playlists, push) visually, switch to inline raw JSON editing anytime, or export sanitized Base16384 strings without losing custom order.</p>
-            <div class="wf-meta">PER-CAPABILITY SWITCHES · RAW JSON · BUILT-IN WBI SIGNING</div>
+            <p class="wf-desc">Node-level toggles and top-level key ordering with draft preview, reorder &amp; delete, one-click reset, and inline JSON editing. Ships with 4 royalty-free discovery sources and auto-focuses after import.</p>
+            <div class="wf-meta">DRAFT PREVIEW &amp; REORDER · 4 ROYALTY-FREE SOURCES · WBI SIGNING</div>
           </button>
 
           <button type="button" class="wf-item" role="tab" data-wf-tab aria-selected="false"
@@ -248,7 +248,7 @@
           </div>
           <div class="wf-caption">
             <b data-wf-cap-title>Visual Source Management · Web + iOS</b>
-            <span data-wf-cap-sub>Granular Toggles · Inline JSON · Sanitized Export</span>
+            <span data-wf-cap-sub>Node Toggles · Draft Preview · Reorder &amp; Delete</span>
           </div>
         </div>
       </div>
@@ -481,7 +481,7 @@
           <div class="tanshu-copy">
             <div class="kicker">Sources Engine</div>
             <h2>One string,<br>hot-loads a new source</h2>
-            <p>Declarative sources pack into a single Base16384 string — paste into Library search to activate instantly.</p>
+            <p>Declarative sources pack into a single Base16384 string — paste into Library or Mine search to activate and jump right in.</p>
 
             <div class="tanshu-samples">
               <button type="button" class="sample-btn" data-sample="music" aria-pressed="true">
@@ -557,7 +557,7 @@
             <button type="button" class="cmd-tab" role="tab" data-cmd-tab="app" aria-selected="true">Native App</button>
             <button type="button" class="cmd-tab" role="tab" data-cmd-tab="server" aria-selected="false">CLI Server</button>
             <button type="button" class="cmd-tab" role="tab" data-cmd-tab="deploy" aria-selected="false">Router / NAS</button>
-            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="devices" aria-selected="false">R1 / Android Daemon</button>
+            <button type="button" class="cmd-tab" role="tab" data-cmd-tab="devices" aria-selected="false">MCP / R1 / Android Node</button>
           </div>
           <button type="button" class="code-copy-btn" data-cmd-copy>Copy</button>
         </div>
