@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- 声明不强制要求触屏，同时支持手机、平板与 Android TV / 电视盒子 -->
     <uses-feature
@@ -34,6 +35,11 @@
         <service android:name="me.muziko.core.MuzikoService" tools:node="remove" />
         <service android:name=".PlayerService" android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <provider
+            android:name=".UpdateApkProvider"
+            android:authorities="${applicationId}.update.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <activity
             android:name=".PlayerActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
