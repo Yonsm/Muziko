@@ -37,6 +37,8 @@ class UserStore {
   std::string radio_country;
   std::string sort;              // "" | "title" | "artist"
   bool force_proxy = false;
+  std::string ignored_update_version;
+  bool auto_check_update = true;
 
   // 用户数据
   std::vector<TrackItem> favorites;
@@ -98,6 +100,9 @@ class UserStore {
  private:
   bool apply_snapshot(const json::Value* root);
   void apply_from_root(const json::Value& root);
+  void record_history_key(const char* key, std::vector<std::string>& list, const std::string& q);
+  void remove_history_key(const char* key, std::vector<std::string>& list, const std::string& q);
+  void clear_history_key(const char* key, std::vector<std::string>& list);
 };
 
 }  // namespace muziko

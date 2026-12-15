@@ -18,6 +18,7 @@ inline constexpr UINT_PTR kTimerPlayback = 1;
 inline constexpr UINT_PTR kTimerInertia = 2;
 inline constexpr UINT_PTR kTimerRescan = 3;
 inline constexpr UINT_PTR kTimerSearchDebounce = 4;
+inline constexpr UINT_PTR kTimerUpdateCheck = 5;
 
 inline constexpr WORD kCtrlSearchEdit = 4100;
 
@@ -231,6 +232,44 @@ inline std::vector<TrackItem> dedup_append(std::vector<TrackItem>& dst, std::vec
   for (auto& t : src) if (seen.insert(t.canonical_key()).second) fresh.push_back(std::move(t));
   if (!fresh.empty()) dst.insert(dst.end(), fresh.begin(), fresh.end());
   return fresh;
+}
+
+inline bool in_rect(const D2D1_RECT_F& r, float x, float y) {
+  return r.right > r.left && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+}
+
+inline POINT dip_to_screen(HWND hwnd, float dpi, float dip_x, float dip_y) {
+  POINT pt{static_cast<LONG>(dip_x * dpi / 96.0f), static_cast<LONG>(dip_y * dpi / 96.0f)};
+  ClientToScreen(hwnd, &pt);
+  return pt;
+}
+
+inline PodcastFeed track_to_podcast_feed(const TrackItem& t) {
+  return {t.rid.empty() ? t.url : t.rid, t.title,
+          t.category.empty() ? tr_u8("播客", "Podcast") : t.category, t.url, t.pic, t.source};
+}
+
+inline void open_local_folder(HWND hwnd, const std::string& root_dir, const std::string& sub) {
+  if (root_dir.empty()) return;
+  std::string p = (sub.empty() || sub == "." || sub == "*") ? root_dir : (root_dir + "\\" + sub);
+  std::replace(p.begin(), p.end(), '/', '\\');
+  ShellExecuteW(hwnd, L"open", utf8_to_wide(p).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+template <typename Item>
+inline void menu_add(std::vector<Item>& items, std::wstring label, std::function<void()> fn,
+                     bool disabled = false, bool checked = false, bool danger = false,
+                     std::wstring badge = L"", bool dot = false) {
+  items.push_back({false, disabled, checked, danger, std::move(label), std::move(badge), std::move(fn), dot});
+}
+
+template <typename Item>
+inline void menu_sep(std::vector<Item>& items) {
+  if (!items.empty() && !items.back().is_separator) {
+    Item sep;
+    sep.is_separator = true;
+    items.push_back(std::move(sep));
+  }
 }
 
 }  // namespace muziko

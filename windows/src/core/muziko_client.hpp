@@ -93,6 +93,7 @@ class MuzikoClient {
     bool use_default = false, preview = false;
   };
   bool manage_sources(const SourcesRequest& req, SourcesResult& out, std::string& err);
+  bool check_update(bool force, UpdateInfo& out, std::string& err);
 };
 
 }  // namespace muziko
