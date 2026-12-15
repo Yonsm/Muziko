@@ -145,11 +145,15 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSELEAVE: {
       bool changed = list_.on_mouse_leave();
-      if (search_clear_hover_ || search_hist_hover_idx_ != -1 || search_hist_hover_del_ || search_hist_hover_clear_) {
+      if (search_clear_hover_ || search_hist_hover_idx_ != -1 || search_hist_hover_del_ || search_hist_hover_clear_ ||
+          ov_top_hover_ != 0 || np_hover_btn_ != 0 || q_filter_hover_ != 0) {
         search_clear_hover_ = false;
         search_hist_hover_idx_ = -1;
         search_hist_hover_del_ = false;
         search_hist_hover_clear_ = false;
+        ov_top_hover_ = 0;
+        np_hover_btn_ = 0;
+        q_filter_hover_ = 0;
         changed = true;
       }
       if (changed) invalidate(false);
@@ -163,15 +167,15 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     }
     case WM_LBUTTONUP:
-      if (dock_drag_ != DockDragMode::None) {
-        dock_drag_ = DockDragMode::None;
-        ReleaseCapture();
-        invalidate(false);
-      }
+      on_lbutton_up();
       return 0;
     case WM_CAPTURECHANGED:
       if (dock_drag_ != DockDragMode::None) {
         dock_drag_ = DockDragMode::None;
+        invalidate(false);
+      }
+      if (queue_drag_pending_) {
+        cancel_queue_drag();
         invalidate(false);
       }
       return 0;
@@ -224,7 +228,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         if (wp >= '1' && wp <= '5' && !rep) {
           size_t idx = static_cast<size_t>(wp - '1');
           const auto& tabs = dock_.tab_order();
-          if (idx < tabs.size()) { if (overlay_ != OverlayMode::None) overlay_ = OverlayMode::None; switch_tab(tabs[idx]); }
+          if (idx < tabs.size()) { if (overlay_ != OverlayMode::None) close_overlay(); switch_tab(tabs[idx]); }
           return 0;
         }
         break;
@@ -242,7 +246,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (wp == VK_F5) { refresh_current_tab(); return 0; }
       if (wp == VK_ESCAPE) {
         if (search_history_open_) { search_history_open_ = false; invalidate(false); return 0; }
-        if (overlay_ != OverlayMode::None) { OverlayMode prev = overlay_; overlay_ = OverlayMode::None; layout(); if (prev == OverlayMode::Queue) restore_or_reload_current_tab(); else invalidate(); return 0; }
+        if (overlay_ != OverlayMode::None) { close_overlay(); return 0; }
         if (!search_query_.empty() || !get_search_edit_text().empty()) { clear_inline_search(); return 0; }
         break;
       }
@@ -253,19 +257,17 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (wp == 'F') { if (const auto* ct = player_.current_track()) toggle_track_favorite(*ct); return 0; }
       if (wp == 'L') {
         if (overlay_ == OverlayMode::Lyrics) {
-          overlay_ = OverlayMode::None;
+          close_overlay();
         } else {
           const TrackItem* ct = player_.current_track();
           if (!ct || ct->kind == "radio" || ct->kind == "podcast") return 0;
-          lyrics_in_cover_ = true;
-          overlay_ = OverlayMode::Lyrics;
+          open_overlay_lyrics(true);
         }
-        invalidate();
         return 0;
       }
       if (wp == 'Q') {
-        if (overlay_ == OverlayMode::Queue) { overlay_ = OverlayMode::None; restore_or_reload_current_tab(); }
-        else { overlay_ = OverlayMode::Queue; list_.set_empty_state(tr(L"暂无曲目", L"No tracks"), L""); set_list_items(user_store_.queue); invalidate(); }
+        if (overlay_ == OverlayMode::Queue) close_overlay();
+        else open_overlay_queue(true);
         return 0;
       }
       if (wp == VK_OEM_2) { focus_search_bar(); return 0; }
@@ -274,6 +276,13 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
       if (wp == kTimerPlayback) {
         player_.tick();
+        if (overlay_ == OverlayMode::Lyrics) {
+          int rem = player_.sleep_remaining_secs();
+          if (rem != last_sleep_rem_secs_) {
+            last_sleep_rem_secs_ = rem;
+            invalidate(false);
+          }
+        }
         uint64_t now = GetTickCount64();
         bool boot_due = boot_connecting_ && !boot_bar_timer_active_ && now - boot_started_ms_ >= 2000;
         bool tab_due = scan_bar_delay_ms_ > 0 && !scan_bar_since_ms_ && now >= scan_bar_delay_ms_;
@@ -535,7 +544,9 @@ void MainWindow::clear_remote_caches() {
   cloud_loading_.clear();
   active_playlist_key_.clear();
   active_queue_title_.clear();
+  active_queue_playlist_id_.clear();
   queue_sort_mode_.clear();
+  queue_unplayed_only_ = false;
   for (bool& loaded : tab_loaded_) loaded = false;
   for (auto& q : tab_queries_) q.clear();
   search_query_.clear();
@@ -722,6 +733,9 @@ void MainWindow::on_destroy() {
   lrc_fmt_.Reset();
   lrc_active_fmt_.Reset();
   search_hist_fmt_.Reset();
+  np_title_fmt_.Reset();
+  np_sub_fmt_.Reset();
+  np_tag_fmt_.Reset();
   if (search_edit_font_) { DeleteObject(search_edit_font_); search_edit_font_ = nullptr; }
   if (search_edit_brush_) { DeleteObject(search_edit_brush_); search_edit_brush_ = nullptr; }
   search_edit_ = nullptr;
@@ -766,10 +780,12 @@ void MainWindow::layout() {
   float h = d2d_.dip_height();
   bool show_browse = (overlay_ == OverlayMode::None);
   bool has_chips = show_browse && !get_chips().empty();
+  bool has_q_filter = queue_has_podcast_filter();
   last_layout_overlay_ = overlay_;
   last_layout_has_chips_ = has_chips;
+  last_layout_queue_filter_ = has_q_filter;
   float search_h = show_browse ? kSearchSectionH : 0.0f;
-  float chip_bar_h = has_chips ? kChipSectionH : 0.0f;
+  float chip_bar_h = has_chips ? kChipSectionH : (has_q_filter ? 36.0f : 0.0f);
   float hpad = (w <= 430.0f) ? 12.0f : 16.0f;
   float dock_h = DockBar::height_for_width(w - hpad * 2.0f);
   float dock_bot = h - 12.0f;
@@ -784,7 +800,9 @@ void MainWindow::invalidate(bool dirty_chips) {
   if (dirty_chips) chips_cached_ = false;
   if (hwnd_ && gate_->alive.load()) {
     bool has_chips = (overlay_ == OverlayMode::None) && !get_chips().empty();
-    if (overlay_ != last_layout_overlay_ || has_chips != last_layout_has_chips_) {
+    bool has_q_filter = queue_has_podcast_filter();
+    if (overlay_ != last_layout_overlay_ || has_chips != last_layout_has_chips_ ||
+        has_q_filter != last_layout_queue_filter_) {
       layout();
     }
     InvalidateRect(hwnd_, nullptr, FALSE);
@@ -871,7 +889,7 @@ void MainWindow::reload_after_store_reset() {
   BOOL dark_bar = theme_.is_dark ? TRUE : FALSE;
   DwmSetWindowAttribute(hwnd_, 20, &dark_bar, sizeof(dark_bar));
   player_.on_queue_replaced();
-  queue_sort_mode_.clear();
+  clear_queue_context();
   cloud_playlists_.clear();
   bootstrap_health();
   if (active_tab_ == MainTab::Mine) load_mine();

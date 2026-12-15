@@ -19,6 +19,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -69,12 +70,26 @@ class MainWindow {
   void on_resize(UINT w_px, UINT h_px);
   void on_dpi_changed(UINT new_dpi, const RECT* suggested);
   void on_lbutton_down(float dip_x, float dip_y);
+  void on_lbutton_up();
   void on_rbutton_up(float dip_x, float dip_y, bool align_right = false);
   void on_mouse_move(float dip_x, float dip_y);
   void on_mouse_wheel(short delta);
   void on_command(WORD id);
   void copy_to_clipboard(const std::string& utf8);
   void show_track_info(const TrackItem& t);
+  void open_add_to_playlist_menu(const TrackItem& t, POINT screen_pt);
+
+  void open_overlay_lyrics(bool prefer_lyrics_in_cover = false);
+  void open_overlay_queue(bool scroll_to_current = true);
+  void close_overlay();
+  void rebuild_queue_list(bool reset_scroll = false);
+  void locate_current_in_queue();
+  std::optional<PodcastFeed> queue_podcast_feed() const;
+  bool queue_has_podcast_filter() const;
+  int queue_real_index(int displayed_idx) const;
+  void remove_queue_item_at(int real_idx);
+  void clear_queue_context();
+  void cancel_queue_drag();
 
   void layout();
   void invalidate(bool dirty_chips = true);
@@ -170,6 +185,9 @@ class MainWindow {
   Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_active_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> search_hist_fmt_;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> np_title_fmt_;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> np_sub_fmt_;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> np_tag_fmt_;
   uint32_t paint_res_gen_ = 0;
   ImageCache img_cache_;
   AppConfig config_;
@@ -204,7 +222,35 @@ class MainWindow {
   bool last_search_edit_visible_ = false;
   OverlayMode last_layout_overlay_ = OverlayMode::None;
   bool last_layout_has_chips_ = false;
+  bool last_layout_queue_filter_ = false;
   DockDragMode dock_drag_ = DockDragMode::None;
+
+  // 覆盖层顶栏、沉浸播放页与队列交互状态
+  D2D1_RECT_F ov_back_rc_{};
+  D2D1_RECT_F ov_seg_playing_rc_{};
+  D2D1_RECT_F ov_seg_queue_rc_{};
+  D2D1_RECT_F ov_menu_rc_{};
+  int ov_top_hover_ = 0;  // 0=none, 1=back, 2=playing, 3=queue, 4=menu
+  D2D1_RECT_F np_stage_rc_{};
+  D2D1_RECT_F np_dl_rc_{};
+  D2D1_RECT_F np_info_rc_{};
+  D2D1_RECT_F np_fav_rc_{};
+  D2D1_RECT_F np_tile_rc_[4]{};
+  int np_hover_btn_ = 0;  // 0=none, 1=dl/del, 2=info, 3=fav, 10..13=tiles
+  int last_sleep_rem_secs_ = -1;
+
+  // 队列筛选与拖拽排序状态
+  bool queue_unplayed_only_ = false;
+  std::vector<int> queue_row_map_;
+  D2D1_RECT_F q_filter_all_rc_{};
+  D2D1_RECT_F q_filter_unplayed_rc_{};
+  int q_filter_hover_ = 0;  // 0=none, 1=all, 2=unplayed
+  bool queue_drag_pending_ = false;
+  bool queue_drag_active_ = false;
+  int queue_drag_from_ = -1;
+  int queue_drag_target_ = -1;
+  float queue_drag_start_y_ = 0.0f;
+  ListHitAction queue_drag_hit_action_ = ListHitAction::None;
 
   // 顶部工具栏与芯片筛选状态
   std::string search_query_;
@@ -233,6 +279,7 @@ class MainWindow {
   std::map<std::string, int> local_dir_counts_;
   std::string active_playlist_key_;
   std::string active_queue_title_;
+  std::string active_queue_playlist_id_;
   std::string queue_sort_mode_;
   std::string active_cloud_source_;
   std::map<std::string, std::vector<TrackItem>> cloud_playlists_;

@@ -16,7 +16,7 @@
 
 namespace muziko {
 
-enum class ListHitAction { None, PlayRow, PlayCover, RowAction, EmptyAction, FooterAction };
+enum class ListHitAction { None, PlayRow, PlayCover, RowAction, EmptyAction, FooterAction, DragHandle };
 
 struct ListHitResult {
   ListHitAction action = ListHitAction::None;
@@ -41,10 +41,17 @@ class VirtualList {
   void set_bounds(D2D1_RECT_F bounds);
   D2D1_RECT_F bounds() const { return bounds_; }
   void set_bottom_inset(float inset);
+  void set_queue_mode(bool queue_mode);
+  void set_drag_state(int from_idx, int target_idx) {
+    drag_from_idx_ = from_idx;
+    drag_target_idx_ = target_idx;
+  }
+  int insertion_index_at_y(float dip_y) const;
 
   void on_wheel(float delta_y);
   bool step_inertia();  // 返回 true 表示仍在惯性滑动中
   void scroll_to_index(int idx);
+  void scroll_to_index_centered(int idx);
   float scroll_y() const { return scroll_y_; }
   void scroll_to_top() { scroll_y_ = 0.0f; velocity_y_ = 0.0f; }
   void set_scroll_y(float y);
@@ -77,7 +84,8 @@ class VirtualList {
               const std::string& active_key,
               const std::vector<VIPStatus>* vips = nullptr,
               bool is_queue_mode = false,
-              bool show_badge = false);
+              bool show_badge = false,
+              const std::map<std::string, ProgressEntry>* progress = nullptr);
 
  private:
   struct CachedRowText {
@@ -105,6 +113,9 @@ class VirtualList {
   float velocity_y_ = 0.0f;
   int hover_idx_ = -1;
   bool hover_action_ = false;
+  bool queue_mode_ = false;
+  int drag_from_idx_ = -1;
+  int drag_target_idx_ = -1;
   std::string error_msg_;
   std::string loading_feed_url_;
   std::wstring empty_msg_ = tr(L"暂无曲目", L"No tracks");
