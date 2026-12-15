@@ -97,6 +97,12 @@ AppConfig ConfigStore::load() {
   std::string md = val.str("musicDir");
   if (!md.empty()) cfg.music_dir = md;
   cfg.minimize_to_tray = val.boolean("minimizeToTray", true);
+  if (val.get("closeBehavior")) {
+    cfg.close_behavior = close_behavior_from_raw(val.str("closeBehavior"), cfg.minimize_to_tray);
+    cfg.minimize_to_tray = (cfg.close_behavior != CloseBehavior::Exit);
+  } else {
+    cfg.close_behavior = cfg.minimize_to_tray ? CloseBehavior::Smart : CloseBehavior::Exit;
+  }
   int w = val.integer("windowW", 1120), h = val.integer("windowH", 740);
   if (w >= 640 && w <= 8192) cfg.window_w = w;
   if (h >= 520 && h <= 4320) cfg.window_h = h;
@@ -109,6 +115,7 @@ bool ConfigStore::save(const AppConfig& cfg) {
   json::Object obj;
   obj["musicDir"] = cfg.music_dir;
   obj["minimizeToTray"] = cfg.minimize_to_tray;
+  obj["closeBehavior"] = close_behavior_to_raw(cfg.close_behavior);
   obj["windowW"] = cfg.window_w;
   obj["windowH"] = cfg.window_h;
   if (cfg.window_x != INT_MIN) { obj["windowX"] = cfg.window_x; obj["windowY"] = cfg.window_y; }
