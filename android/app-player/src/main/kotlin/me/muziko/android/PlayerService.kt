@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -164,6 +165,12 @@ class PlayerService : Service() {
             .build()
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        ensureChannel()
+        syncMediaSessionAndNotification()
+    }
+
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -226,7 +233,7 @@ class PlayerService : Service() {
             }
         }
         val track = engine.currentTrack
-        val sig = "${track?.key.orEmpty()}|${track?.pic.orEmpty()}|${engine.isPlaying}|${engine.isBuffering}|${engine.durationMs}|${engine.playbackSpeed}"
+        val sig = "${MuzikoL10n.langCode}|${track?.key.orEmpty()}|${track?.pic.orEmpty()}|${engine.isPlaying}|${engine.isBuffering}|${engine.durationMs}|${engine.playbackSpeed}"
         val now = android.os.SystemClock.elapsedRealtime()
         val sigChanged = sig != lastNotifSig
         // 播放中每秒刷新一次状态（系统按 speed 外推，不刷新会停在首次写入的 position）；
@@ -404,13 +411,11 @@ class PlayerService : Service() {
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-                nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, tr("众乐乐后台播放", "Muziko Playback"), NotificationManager.IMPORTANCE_LOW).apply {
-                        setShowBadge(false)
-                    }
-                )
-            }
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, tr("众乐乐后台播放", "Muziko Playback"), NotificationManager.IMPORTANCE_LOW).apply {
+                    setShowBadge(false)
+                }
+            )
         }
     }
 
