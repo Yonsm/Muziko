@@ -4,6 +4,7 @@
     <string name="daemon_status_init">状态：初始化中...</string>
     <string name="daemon_status_stopped">状态：未运行</string>
     <string name="daemon_status_fmt">状态：%1$s</string>
+    <string name="daemon_status_running">运行中 · %1$s</string>
     <string name="daemon_label_bind">监听地址</string>
     <string name="daemon_label_music_dir">曲库目录</string>
     <string name="daemon_label_token">访问口令；留空不启用认证</string>
@@ -16,5 +17,6 @@
     <string name="daemon_btn_start">启动服务</string>
     <string name="daemon_toast_starting">配置已保存，正在启动服务</string>
     <string name="daemon_toast_restart">已保存，重启服务后生效</string>
+    <string name="daemon_toast_copied">已复制访问地址</string>
     <string name="daemon_btn_stop">停止服务</string>
 </resources>

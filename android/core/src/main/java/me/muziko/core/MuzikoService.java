@@ -8,6 +8,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
 import android.system.Os;
@@ -16,9 +17,14 @@ import android.util.Log;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -42,6 +48,8 @@ public class MuzikoService extends Service {
     private static volatile String sNativeLoadErr = null;
     private static volatile String sServerHandle = "";
     private static volatile boolean sRunning = false;
+    private static volatile String sActualAddr = "";
+    private static volatile String sRunningToken = "";
     private static volatile String sStatusText = tr("未启动", "Stopped");
 
     private static String tr(String zh, String en) {
@@ -117,6 +125,76 @@ public class MuzikoService extends Service {
 
     public static String getStatusText() {
         return sStatusText;
+    }
+
+    /** 实时拼装局域网访问地址（含首个有效访问口令），无可用局域网 IP 时返回空串。 */
+    public static String getAccessUrl() {
+        String addr = sActualAddr;
+        if (!sRunning || addr.isEmpty()) return "";
+        int colon = addr.lastIndexOf(':');
+        if (colon < 0 || colon + 1 >= addr.length()) return "";
+        String host = addr.substring(0, colon);
+        String port = addr.substring(colon + 1);
+        if (host.startsWith("[") && host.endsWith("]")) {
+            host = host.substring(1, host.length() - 1);
+        }
+        if (host.isEmpty() || "0.0.0.0".equals(host) || "::".equals(host)) {
+            host = findLanIpv4();
+            if (host == null) return "";
+        } else if (host.contains(":")) {
+            host = "[" + host + "]";
+        }
+        StringBuilder url = new StringBuilder("http://").append(host).append(':').append(port);
+        String tok = firstValidToken(sRunningToken);
+        if (!tok.isEmpty()) url.append('/').append(Uri.encode(tok));
+        return url.toString();
+    }
+
+    private static String firstValidToken(String spec) {
+        if (spec == null || spec.isEmpty()) return "";
+        for (String part : spec.split(",")) {
+            String tok = part.trim();
+            if (!tok.isEmpty() && tok.indexOf('/') < 0 && tok.indexOf('.') < 0) {
+                return tok;
+            }
+        }
+        return "";
+    }
+
+    private static String findLanIpv4() {
+        String best = null;
+        int bestScore = Integer.MIN_VALUE;
+        try {
+            Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
+            if (nis == null) return null;
+            while (nis.hasMoreElements()) {
+                NetworkInterface ni = nis.nextElement();
+                if (!ni.isUp() || ni.isLoopback() || ni.isVirtual()) continue;
+                String name = ni.getName() != null ? ni.getName().toLowerCase(Locale.ROOT) : "";
+                boolean skipIf = name.startsWith("rmnet") || name.startsWith("ccmni")
+                        || name.startsWith("pdp") || name.startsWith("dummy");
+                if (skipIf) continue;
+                boolean vpnIf = name.startsWith("tun") || name.startsWith("tap")
+                        || name.startsWith("ppp") || name.startsWith("wg");
+                boolean goodIf = name.startsWith("wlan") || name.startsWith("eth") || name.startsWith("en")
+                        || name.startsWith("ap") || name.startsWith("swlan") || name.startsWith("rndis")
+                        || name.startsWith("usb");
+                Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress a = addrs.nextElement();
+                    if (!(a instanceof Inet4Address) || a.isLoopbackAddress() || a.isLinkLocalAddress()) continue;
+                    String ip = a.getHostAddress();
+                    if (ip == null || ip.isEmpty()) continue;
+                    int score = (a.isSiteLocalAddress() ? 10 : 0) + (goodIf ? 5 : 0) - (vpnIf ? 8 : 0);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        best = ip;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return best;
     }
 
     public static List<String> getRecentLogs() {
@@ -256,21 +334,27 @@ public class MuzikoService extends Service {
                 if (res == null || res.isEmpty() || res.startsWith("ERR:")) {
                     String err = (res != null && res.startsWith("ERR:")) ? res.substring(4) : tr("未知错误", "Unknown error");
                     sRunning = false;
+                    sActualAddr = "";
+                    sRunningToken = "";
                     sStatusText = tr("启动失败：", "Start failed: ") + err;
                     appendLog("ERROR: " + err);
                     updateNotification(sStatusText);
                     return;
                 }
-                sServerHandle = res;
-                sRunning = true;
                 String actualAddr = nativeServerAddr(res);
                 if (actualAddr == null || actualAddr.isEmpty()) {
                     actualAddr = bindAddr;
                 }
+                sServerHandle = res;
+                sActualAddr = actualAddr;
+                sRunningToken = token != null ? token : "";
                 sStatusText = tr("运行中 · ", "Running · ") + actualAddr;
+                sRunning = true;
                 updateNotification(sStatusText);
             } catch (Throwable e) {
                 sRunning = false;
+                sActualAddr = "";
+                sRunningToken = "";
                 sStatusText = tr("启动异常：", "Start error: ") + e.getMessage();
                 appendLog("ERROR: " + e.getMessage());
                 updateNotification(sStatusText);
@@ -283,6 +367,8 @@ public class MuzikoService extends Service {
             String h = sServerHandle;
             sServerHandle = "";
             sRunning = false;
+            sActualAddr = "";
+            sRunningToken = "";
             if (!h.isEmpty() && sNativeLoaded) {
                 try {
                     nativeStopServer(h);
@@ -319,7 +405,7 @@ public class MuzikoService extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26 && nm != null) {
             NotificationChannel ch = new NotificationChannel(
-                    CHANNEL_ID, tr("Muziko 媒体服务", "Muziko Daemon Service"), NotificationManager.IMPORTANCE_LOW);
+                    CHANNEL_ID, tr("众乐乐媒体服务", "Muziko Daemon Service"), NotificationManager.IMPORTANCE_LOW);
             nm.createNotificationChannel(ch);
         }
 
