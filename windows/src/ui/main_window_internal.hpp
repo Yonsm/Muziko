@@ -284,8 +284,8 @@ inline void open_local_folder(HWND hwnd, const std::string& root_dir, const std:
 template <typename Item>
 inline void menu_add(std::vector<Item>& items, std::wstring label, std::function<void()> fn,
                      bool disabled = false, bool checked = false, bool danger = false,
-                     std::wstring badge = L"", bool dot = false) {
-  items.push_back({false, disabled, checked, danger, std::move(label), std::move(badge), std::move(fn), dot});
+                     std::wstring badge = L"", bool dot = false, IconKind icon = IconKind::Count) {
+  items.push_back({false, disabled, checked, danger, std::move(label), std::move(badge), std::move(fn), dot, icon});
 }
 
 template <typename Item>

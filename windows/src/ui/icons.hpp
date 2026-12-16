@@ -42,6 +42,14 @@ enum class IconKind : size_t {
   Brand,
   Return,
   Forward,
+  Gear,
+  User,
+  Folder,
+  Sort,
+  Refresh,
+  Copy,
+  Export,
+  Check,
   Count
 };
 
@@ -436,6 +444,75 @@ inline IconGlyph create_glyph(ID2D1Factory* f, IconKind k) {
     case IconKind::Forward:
       g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
         add_poly(s, {{9.0f, 5.5f}, {15.5f, 12.0f}, {9.0f, 18.5f}});
+      });
+      break;
+    case IconKind::Gear:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_circle(s, 12.0f, 12.0f, 3.2f);
+        add_circle(s, 12.0f, 12.0f, 6.8f);
+        add_line(s, 12.0f, 2.8f, 12.0f, 5.2f);
+        add_line(s, 12.0f, 18.8f, 12.0f, 21.2f);
+        add_line(s, 2.8f, 12.0f, 5.2f, 12.0f);
+        add_line(s, 18.8f, 12.0f, 21.2f, 12.0f);
+        add_line(s, 5.5f, 5.5f, 7.2f, 7.2f);
+        add_line(s, 16.8f, 16.8f, 18.5f, 18.5f);
+        add_line(s, 18.5f, 5.5f, 16.8f, 7.2f);
+        add_line(s, 7.2f, 16.8f, 5.5f, 18.5f);
+      });
+      break;
+    case IconKind::User:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_circle(s, 12.0f, 8.0f, 3.8f);
+        s->BeginFigure({4.8f, 19.6f}, D2D1_FIGURE_BEGIN_HOLLOW);
+        s->AddArc({{19.2f, 19.6f}, {7.6f, 6.6f}, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+        s->EndFigure(D2D1_FIGURE_END_OPEN);
+      });
+      break;
+    case IconKind::Folder:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_poly(s, {{3.5f, 6.0f}, {9.5f, 6.0f}, {11.5f, 8.2f}, {20.5f, 8.2f}, {20.5f, 18.5f}, {3.5f, 18.5f}}, true);
+      });
+      break;
+    case IconKind::Sort:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_line(s, 8.0f, 5.5f, 8.0f, 18.5f);
+        add_poly(s, {{5.0f, 8.5f}, {8.0f, 5.5f}, {11.0f, 8.5f}});
+        add_line(s, 16.0f, 5.5f, 16.0f, 18.5f);
+        add_poly(s, {{13.0f, 15.5f}, {16.0f, 18.5f}, {19.0f, 15.5f}});
+      });
+      break;
+    case IconKind::Refresh:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        s->BeginFigure({19.2f, 9.2f}, D2D1_FIGURE_BEGIN_HOLLOW);
+        s->AddArc({{19.2f, 14.8f}, {7.8f, 7.8f}, 0.0f, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_LARGE});
+        s->EndFigure(D2D1_FIGURE_END_OPEN);
+        add_poly(s, {{16.0f, 9.2f}, {19.6f, 9.2f}, {19.6f, 5.6f}});
+      });
+      break;
+    case IconKind::Copy:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_round_rect(s, 9.0f, 8.5f, 11.0f, 11.5f, 2.2f, false);
+        s->BeginFigure({6.5f, 15.5f}, D2D1_FIGURE_BEGIN_HOLLOW);
+        s->AddLine({5.5f, 15.5f});
+        s->AddArc({{4.0f, 14.0f}, {1.5f, 1.5f}, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+        s->AddLine({4.0f, 5.5f});
+        s->AddArc({{5.5f, 4.0f}, {1.5f, 1.5f}, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+        s->AddLine({14.0f, 4.0f});
+        s->AddArc({{15.5f, 5.5f}, {1.5f, 1.5f}, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+        s->AddLine({15.5f, 6.2f});
+        s->EndFigure(D2D1_FIGURE_END_OPEN);
+      });
+      break;
+    case IconKind::Export:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_line(s, 12.0f, 15.0f, 12.0f, 4.5f);
+        add_poly(s, {{8.2f, 8.2f}, {12.0f, 4.5f}, {15.8f, 8.2f}});
+        add_poly(s, {{5.0f, 14.5f}, {5.0f, 19.2f}, {19.0f, 19.2f}, {19.0f, 14.5f}});
+      });
+      break;
+    case IconKind::Check:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_poly(s, {{5.5f, 12.5f}, {10.0f, 17.0f}, {18.5f, 7.5f}});
       });
       break;
     default: break;

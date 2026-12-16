@@ -16,21 +16,21 @@ namespace muziko {
 void MainWindow::open_header_menu(POINT pt) {
   std::vector<PopupMenuItem> items;
   bool has_top = false;
-  auto add = [&](std::wstring lbl, std::function<void()> fn, bool dis = false, bool danger = false,
-                 std::wstring badge = L"", bool dot = false) {
-    menu_add(items, std::move(lbl), std::move(fn), dis, false, danger, std::move(badge), dot);
+  auto add = [&](std::wstring lbl, std::function<void()> fn, IconKind icon = IconKind::Count,
+                 bool dis = false, bool danger = false, std::wstring badge = L"", bool dot = false) {
+    menu_add(items, std::move(lbl), std::move(fn), dis, false, danger, std::move(badge), dot, icon);
   };
 
   if (overlay_ == OverlayMode::Lyrics) {
     if (const TrackItem* cur_tr = player_.current_track()) {
       TrackItem tc = *cur_tr;
-      add(tr(L"曲目详情", L"Track Info"), [this, tc]() { show_track_info(tc); });
+      add(tr(L"曲目详情", L"Track Info"), [this, tc]() { show_track_info(tc); }, IconKind::Info);
       has_top = true;
       if (summary_.can_write_library()) {
         if (cur_tr->is_downloadable()) {
-          add(tr(L"下载歌曲", L"Download Track"), [this, tc]() { if (!batch_dl_running_) start_batch_download({tc}); }, batch_dl_running_);
+          add(tr(L"下载歌曲", L"Download Track"), [this, tc]() { if (!batch_dl_running_) start_batch_download({tc}); }, IconKind::Download, batch_dl_running_);
         } else if (cur_tr->kind == "library" && !cur_tr->local_file().empty()) {
-          add(tr(L"删除曲目", L"Delete Track"), [this, tc]() { confirm_delete_local_track(tc); }, false, true);
+          add(tr(L"删除曲目", L"Delete Track"), [this, tc]() { confirm_delete_local_track(tc); }, IconKind::Trash, false, true);
         }
       }
     }
@@ -44,14 +44,14 @@ void MainWindow::open_header_menu(POINT pt) {
       if (pod_feed) {
         add(queue_unplayed_only_ ? tr(L"显示全部", L"Show All") : tr(L"只看未听", L"Unplayed Only"), [this]() {
           queue_unplayed_only_ = !queue_unplayed_only_; rebuild_queue_list(false); invalidate(false);
-        });
+        }, IconKind::Order);
         PodcastFeed pf = *pod_feed;
         bool sub = user_store_.is_podcast_subscribed(pf.url);
         add(sub ? tr(L"取消订阅", L"Unfollow") : tr(L"订阅频道", L"Follow Show"), [this, pf]() {
           bool added = user_store_.toggle_podcast_sub(pf);
           show_toast((added ? std::string(tr_u8("已订阅：", "Followed: ")) : std::string(tr_u8("已取消订阅：", "Unfollowed: "))) + pf.name, false);
           if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcast) load_mine(); else invalidate(false);
-        });
+        }, sub ? IconKind::HeartFill : IconKind::Heart);
         has_top = true;
       } else if (!is_pod_q && has_music) {
         add(tr(L"存为歌单", L"Save as Playlist"), [this]() {
@@ -66,22 +66,22 @@ void MainWindow::open_header_menu(POINT pt) {
             if (active_tab_ == MainTab::Mine) load_mine(); else invalidate(true);
             show_toast(std::string(tr_u8("已存为歌单「", "Saved as playlist \"")) + name + tr_u8("」（", "\" (") + std::to_string(music.size()) + tr_u8(" 首）", " tracks)"));
           }
-        });
+        }, IconKind::PlaylistAdd);
         has_top = true;
       }
       if (has_dl) {
-        add(tr(L"下载全部", L"Download"), [this]() { if (!batch_dl_running_) start_batch_download(user_store_.queue); }, batch_dl_running_);
+        add(tr(L"下载全部", L"Download"), [this]() { if (!batch_dl_running_) start_batch_download(user_store_.queue); }, IconKind::Download, batch_dl_running_);
         has_top = true;
       }
       if (user_store_.queue_index >= 0 || user_store_.queue.size() >= 2) {
         if (has_top) menu_sep(items);
-        if (user_store_.queue_index >= 0) add(tr(L"定位当前", L"Locate Current"), [this]() { locate_current_in_queue(); });
+        if (user_store_.queue_index >= 0) add(tr(L"定位当前", L"Locate Current"), [this]() { locate_current_in_queue(); }, IconKind::Search);
         if (user_store_.queue.size() >= 2) {
           add(tr(L"打乱队列", L"Shuffle Queue"), [this]() {
             if (user_store_.queue.size() < 2) return;
             queue_sort_mode_.clear(); player_.shuffle_queue(); rebuild_queue_list(false);
             show_toast(tr_u8("已随机打乱待播队列", "Queue shuffled"));
-          });
+          }, IconKind::Shuffle);
           add(sort_label_w(queue_sort_mode_), [this]() {
             if (user_store_.queue.size() < 2) return;
             queue_sort_mode_ = next_sort_mode(queue_sort_mode_, false);
@@ -89,14 +89,14 @@ void MainWindow::open_header_menu(POINT pt) {
             active_playlist_key_.clear(); active_queue_title_.clear(); active_queue_playlist_id_.clear();
             user_store_.save_queue(); rebuild_queue_list(false);
             show_toast(std::string(tr_u8("队列已按", "Queue sorted by ")) + (queue_sort_mode_.starts_with("artist") ? tr_u8("歌手", "artist") : tr_u8("标题", "title")) + (queue_sort_mode_.ends_with("_desc") ? tr_u8("降序", " ↓") : tr_u8("升序", " ↑")));
-          });
+          }, IconKind::Sort);
         }
         has_top = true;
       }
       if (has_top) menu_sep(items);
       add(tr(L"清空队列", L"Clear Queue"), [this]() {
         clear_queue_context(); player_.clear_queue(); rebuild_queue_list(true); show_toast(tr_u8("已清空播放队列", "Queue cleared"));
-      }, false, true);
+      }, IconKind::Trash, false, true);
       has_top = true;
     }
   } else {
@@ -126,7 +126,7 @@ void MainWindow::open_header_menu(POINT pt) {
             }
           } else player_.play_list(playable, 0);
         }
-      });
+      }, IconKind::Play);
       has_top = true;
     } else if ((active_tab_ == MainTab::Podcast || active_tab_ == MainTab::Radio) && list_.items().size() > 1) {
       add(tr(L"随机播放", L"Shuffle"), [this]() {
@@ -134,7 +134,7 @@ void MainWindow::open_header_menu(POINT pt) {
         const auto& t = list_.items()[static_cast<size_t>(GetTickCount64()) % list_.items().size()];
         if (active_tab_ == MainTab::Podcast) open_podcast_feed(track_to_podcast_feed(t), false);
         else player_.play_list({t}, 0);
-      });
+      }, IconKind::Shuffle);
       has_top = true;
     }
     bool can_dl = summary_.can_write_library() &&
@@ -149,15 +149,15 @@ void MainWindow::open_header_menu(POINT pt) {
           for (const auto& b : boards_) if (b.id == active_board_id_) { dir = std::string(tr_u8("榜单/", "Charts/")) + b.name; break; }
         } else if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Favorites) dir = tr_u8("歌单/音乐收藏", "Playlists/Favorites");
         start_batch_download(list_.items(), dir);
-      }, batch_dl_running_);
+      }, IconKind::Download, batch_dl_running_);
       has_top = true;
     }
-    if (active_tab_ != MainTab::Mine || is_cloud) { add(tr(L"刷新列表", L"Refresh"), [this]() { refresh_current_tab(); }); has_top = true; }
+    if (active_tab_ != MainTab::Mine || is_cloud) { add(tr(L"刷新列表", L"Refresh"), [this]() { refresh_current_tab(); }, IconKind::Refresh); has_top = true; }
     if (active_tab_ == MainTab::Library && !summary_.is_remote() && !summary_.root_dir.empty()) {
-      add(tr(L"打开目录", L"Open Folder"), [this]() { open_local_folder(hwnd_, summary_.root_dir, local_dir_filter_); });
+      add(tr(L"打开目录", L"Open Folder"), [this]() { open_local_folder(hwnd_, summary_.root_dir, local_dir_filter_); }, IconKind::Folder);
       has_top = true;
     } else if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::LocalPlaylists) {
-      add(tr(L"新建歌单", L"New Playlist"), [this]() { on_command(kCmdNewPlaylist); });
+      add(tr(L"新建歌单", L"New Playlist"), [this]() { on_command(kCmdNewPlaylist); }, IconKind::PlaylistAdd);
       has_top = true;
     }
     if (active_tab_ == MainTab::Library || active_tab_ == MainTab::Mine) {
@@ -169,7 +169,7 @@ void MainWindow::open_header_menu(POINT pt) {
         sort_local_items(local_tracks_, user_store_.sort);
         if (active_tab_ == MainTab::Library) { set_list_items(local_tracks_); invalidate(); }
         else if (active_tab_ == MainTab::Mine) load_mine();
-      });
+      }, IconKind::Sort);
       has_top = true;
     }
     if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::History && !user_store_.history.empty()) {
@@ -178,7 +178,7 @@ void MainWindow::open_header_menu(POINT pt) {
         if (dialogs::confirm_action(hwnd_, tr(L"清空最近播放", L"Clear History"), tr(L"确定清空最近播放记录？此操作不可撤销。", L"Clear all playback history? This cannot be undone."))) {
           user_store_.clear_history(); load_mine(); show_toast(tr_u8("已清空最近播放", "History cleared"));
         }
-      }, false, true);
+      }, IconKind::Trash, false, true);
       has_top = true;
     }
     bool can_push_lib = (active_tab_ == MainTab::Library && (!playable.empty() || has_all_lib) && !is_podcast_dir(cur_dir));
@@ -192,14 +192,14 @@ void MainWindow::open_header_menu(POINT pt) {
           add(utf8_to_wide(std::string(tr_u8("推至", "Push to ")) + provider_short_name(s)), [this, s, can_push_lib, cur_dir]() {
             if (can_push_lib) export_playlist_async(s, "", {}, cur_dir);
             else export_playlist_async(s, tr_u8("音乐收藏", "Favorites"), user_store_.favorites, "");
-          });
+          }, IconKind::Export);
         }
       }
     }
   }
   menu_sep(items);
-  if (!summary_.vip_sources().empty()) add(tr(L"平台账号", L"Accounts"), [this]() { on_command(kCmdVipDialog); });
-  add(tr(L"偏好设置", L"Settings"), [this]() { on_command(kCmdAbout); }, false, false, L"", has_visible_update());
+  if (!summary_.vip_sources().empty()) add(tr(L"平台账号", L"Accounts"), [this]() { on_command(kCmdVipDialog); }, IconKind::User);
+  add(tr(L"偏好设置", L"Settings"), [this]() { on_command(kCmdAbout); }, IconKind::Gear, false, false, L"", has_visible_update());
   open_popup_menu(pt, true, std::move(items));
 }
 
