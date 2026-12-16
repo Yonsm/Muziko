@@ -572,14 +572,14 @@ void MainWindow::on_paint() {
     draw_top_circle_btn(ov_menu_rc_, IconKind::Menu, 18.0f, ov_top_hover_ == 4);
     draw_upd_dot(ov_menu_rc_.right - 5.0f, ov_menu_rc_.top + 5.0f);
   } else {
-    std::wstring back_lbl = tr(L"返回", L"Back");
+    std::wstring back_lbl = tr(L"收起", L"Collapse");
     float back_w = measure_text_w(dw, btn_fmt, back_lbl, 120.0f, 36.0f, 28.0f) + 36.0f;
     ov_back_rc_ = D2D1::RectF(18.0f, 9.0f, 18.0f + back_w, 45.0f);
     bool back_hov = (ov_top_hover_ == 1);
     fill_rr(dc, brush, ov_back_rc_, 18.0f, back_hov ? theme_.surface_hover : top_btn_bg);
     D2D1_COLOR_F back_fg = back_hov ? theme_.text_primary : theme_.text_secondary;
     brush->SetColor(back_fg);
-    dock_.icons().draw(dc, brush, {ov_back_rc_.left + 8.0f, ov_back_rc_.top, ov_back_rc_.left + 26.0f, ov_back_rc_.bottom}, IconKind::Back, 16.0f);
+    dock_.icons().draw(dc, brush, {ov_back_rc_.left + 8.0f, ov_back_rc_.top, ov_back_rc_.left + 26.0f, ov_back_rc_.bottom}, IconKind::ChevronDown, 16.0f);
     draw_txt(dc, brush, btn_fmt, {ov_back_rc_.left + 24.0f, ov_back_rc_.top, ov_back_rc_.right - 10.0f, ov_back_rc_.bottom}, back_lbl, back_fg);
     size_t qn = user_store_.queue.size();
     int qi = user_store_.queue_index;
@@ -708,8 +708,7 @@ void MainWindow::on_paint() {
 
   // 主体内容：全窗沉浸播放页或虚拟化曲目列表（与 macOS NowPlayingSheetView 对标，覆盖层隐藏 Dock）
   if (overlay_ == OverlayMode::Lyrics) {
-    float h = d2d_.dip_height();
-    D2D1_RECT_F rc{18.0f, kTopBarH + 8.0f, w - 18.0f, h - 18.0f};
+    D2D1_RECT_F rc{18.0f, kTopBarH + 8.0f, w - 18.0f, dock_.bounds().top - 10.0f};
     float rc_w = rc.right - rc.left;
     const TrackItem* cur_tr = player_.current_track();
     bool is_live = cur_tr && cur_tr->kind == "radio";
@@ -1042,6 +1041,12 @@ void MainWindow::on_paint() {
     bool show_sweep = (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_) || (now_ms < scan_bar_hide_ms_);
     if (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_ && !scan_bar_since_ms_) scan_bar_since_ms_ = now_ms;
     bool is_queue = (overlay_ == OverlayMode::Queue);
+    if (is_queue && w >= 900.0f) {
+      draw_shadow_card(dc, brush, {w - 376.0f, kTopBarH + 6.0f, w - 16.0f, dock_.bounds().top - 10.0f},
+                       18.0f, 18.0f, 4.0f, theme_.is_dark ? 0.34f : 0.12f, theme_);
+      draw_txt(dc, brush, np_title_fmt_.Get(), {w - 360.0f, kTopBarH + 16.0f, w - 32.0f, kTopBarH + 46.0f},
+               fmt_count_label("播放队列", "Queue", user_store_.queue.size()), theme_.text_primary);
+    }
     bool show_badge = is_queue || active_tab_ == MainTab::Mine ||
                       (active_tab_ == MainTab::Discover && !search_query_.empty() && active_online_source_.empty() && summary_.online_sources.size() > 1);
     list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, is_queue, show_badge, &user_store_.progress, player_.is_playing() || player_.is_buffering());
@@ -1080,9 +1085,7 @@ void MainWindow::on_paint() {
     dc->PopLayer();
   }
 
-  if (overlay_ == OverlayMode::None) {
-    dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_, dock_hover_action_);
-  }
+  dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_, dock_hover_action_);
 
   // 搜索历史下拉浮层
   if (overlay_ == OverlayMode::None && search_history_open_) {
@@ -1251,7 +1254,7 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
   bool has_search_txt = (overlay_ == OverlayMode::None && !get_search_edit_text().empty());
   upd(search_clear_hover_, has_search_txt && in_rect(inline_search_clear_rect(d2d_.dip_width(), search_left), dip_x, dip_y));
   upd(search_submit_hover_, has_search_txt && in_rect(inline_search_submit_rect(d2d_.dip_width(), search_left), dip_x, dip_y));
-  upd(dock_hover_action_, overlay_ == OverlayMode::None ? dock_.hit_test(dip_x, dip_y).action : DockHitAction::None);
+  upd(dock_hover_action_, dock_.hit_test(dip_x, dip_y).action);
 
   SearchHistHit hh;
   if (overlay_ == OverlayMode::None && search_history_open_) {
@@ -1477,15 +1480,15 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     }
   }
 
-  // Dock 栏点击（仅主浏览页显示）
-  if (overlay_ == OverlayMode::None) {
+  // Dock 栏点击（主浏览页与覆盖层均可见）
+  {
     auto dhit = dock_.hit_test(dip_x, dip_y);
     switch (dhit.action) {
-      case DockHitAction::TabDiscover: switch_tab(MainTab::Discover); return;
-      case DockHitAction::TabLibrary: switch_tab(MainTab::Library); return;
-      case DockHitAction::TabPodcast: switch_tab(MainTab::Podcast); return;
-      case DockHitAction::TabRadio: switch_tab(MainTab::Radio); return;
-      case DockHitAction::TabMine: switch_tab(MainTab::Mine); return;
+      case DockHitAction::TabDiscover: if (overlay_ != OverlayMode::None) close_overlay(); switch_tab(MainTab::Discover); return;
+      case DockHitAction::TabLibrary: if (overlay_ != OverlayMode::None) close_overlay(); switch_tab(MainTab::Library); return;
+      case DockHitAction::TabPodcast: if (overlay_ != OverlayMode::None) close_overlay(); switch_tab(MainTab::Podcast); return;
+      case DockHitAction::TabRadio: if (overlay_ != OverlayMode::None) close_overlay(); switch_tab(MainTab::Radio); return;
+      case DockHitAction::TabMine: if (overlay_ != OverlayMode::None) close_overlay(); switch_tab(MainTab::Mine); return;
       case DockHitAction::ToggleFav: if (const auto* cur = player_.current_track()) toggle_track_favorite(*cur); return;
       case DockHitAction::Prev: player_.play_previous(); return;
       case DockHitAction::PlayPause: trigger_play_or_fallback(); return;
@@ -1494,17 +1497,22 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
         if (player_.duration() > 0.1) { dock_drag_ = DockDragMode::Seek; SetCapture(hwnd_); player_.seek(dhit.seek_ratio * player_.duration()); }
         return;
       case DockHitAction::OpenNowPlaying: {
+        if (overlay_ == OverlayMode::Lyrics) { close_overlay(); return; }
         const TrackItem* tr_cur = player_.current_track();
         bool has_cover = !player_.active_cover().empty() || (tr_cur && (!tr_cur->pic.empty() || (tr_cur->kind == "library" && tr_cur->has_cover)));
         open_overlay_lyrics(!has_cover);
         return;
       }
       case DockHitAction::ToggleLyrics:
+        if (overlay_ == OverlayMode::Lyrics && lyrics_in_cover_) { close_overlay(); return; }
         if (const TrackItem* tr_cur = player_.current_track(); tr_cur && tr_cur->kind != "radio" && tr_cur->kind != "podcast") {
           open_overlay_lyrics(true);
         }
         return;
-      case DockHitAction::ToggleQueue: open_overlay_queue(true); return;
+      case DockHitAction::ToggleQueue:
+        if (overlay_ == OverlayMode::Queue) { close_overlay(); return; }
+        open_overlay_queue(true);
+        return;
       case DockHitAction::CycleMode: player_.cycle_play_mode(); return;
       case DockHitAction::CycleSpeed: player_.cycle_speed(); return;
       case DockHitAction::CycleSleep: player_.cycle_sleep_timer(); return;
@@ -1570,6 +1578,14 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
       }
     }
     return;
+  }
+
+  if (overlay_ == OverlayMode::Queue && w >= 900.0f) {
+    if (!in_rect(D2D1_RECT_F{w - 376.0f, kTopBarH + 6.0f, w - 16.0f, dock_.bounds().top - 10.0f}, dip_x, dip_y) &&
+        dip_y >= kTopBarH && dip_y < dock_.bounds().top) {
+      close_overlay();
+      return;
+    }
   }
 
   // 列表点击
