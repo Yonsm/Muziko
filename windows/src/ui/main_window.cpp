@@ -995,8 +995,13 @@ void MainWindow::layout() {
   float dock_bot = h - 12.0f;
   float dock_top = std::max(kTopBarH, dock_bot - dock_h);
   dock_.set_bounds(D2D1::RectF(hpad, dock_top, w - hpad, dock_bot));
-  list_.set_bounds(D2D1::RectF(18.0f, kTopBarH + search_h + chip_bar_h + (show_browse ? 0.0f : 4.0f), w - 18.0f, h));
-  list_.set_bottom_inset(show_browse ? (dock_h + 24.0f) : 18.0f);
+  if (overlay_ == OverlayMode::Queue && w >= 900.0f) {
+    list_.set_bounds(D2D1::RectF(w - 368.0f, kTopBarH + 52.0f, w - 24.0f, dock_top - 14.0f));
+    list_.set_bottom_inset(12.0f);
+  } else {
+    list_.set_bounds(D2D1::RectF(18.0f, kTopBarH + search_h + chip_bar_h + (show_browse ? 0.0f : 4.0f), w - 18.0f, h));
+    list_.set_bottom_inset(dock_h + 24.0f);
+  }
   sync_search_edit_layout();
 }
 
