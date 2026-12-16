@@ -579,7 +579,7 @@ private fun PlayerActivity.aboutInfoRow(
     }
 }
 
-private fun PlayerActivity.isPhoneSheet(): Boolean = !isTv && resources.configuration.screenWidthDp < 600
+private fun PlayerActivity.isPhoneSheet(): Boolean = !isTv
 
 private fun PlayerActivity.sheetCardBg(th: MuzikoTheme): android.graphics.drawable.Drawable =
     if (isPhoneSheet()) android.graphics.drawable.ColorDrawable(th.card) else cardBorderBg(th.card, th.line, dp(22))
@@ -780,18 +780,6 @@ internal fun PlayerActivity.showVipDialog() {
             row.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         rowsBox.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-    }
-    if (!phoneSheet && maxH >= dp(500) && vipMetas.size < 5) {
-        val fill = Color.argb(if (th.isDark) 10 else 6, Color.red(th.text), Color.green(th.text), Color.blue(th.text))
-        repeat(5 - vipMetas.size) {
-            rowsBox.addView(View(this).apply {
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(14).toFloat()
-                    setColor(fill)
-                    setStroke(dp(1), th.line, dp(5).toFloat(), dp(4).toFloat())
-                }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(62)).apply { bottomMargin = dp(10) })
-        }
     }
 
     card.addView(ScrollView(this).apply {
