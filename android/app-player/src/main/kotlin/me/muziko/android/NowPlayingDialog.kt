@@ -23,6 +23,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 
@@ -51,6 +52,7 @@ class NowPlayingDialog(
     private val onQueueCleared: (() -> Unit)? = null,
     private val queueSortMode: () -> String = { "" },
     private val onSortQueue: ((String) -> Unit)? = null,
+    private val onCancelDownload: (() -> Unit)? = null,
     private val initialPanel: Int = 0
 ) : Dialog(ctx, android.R.style.Theme_Material_NoActionBar) {
 
@@ -150,6 +152,15 @@ class NowPlayingDialog(
     private lateinit var queueDropLine: View
     private lateinit var queueDragGhost: ImageView
     private lateinit var queueEmptyTv: TextView
+
+    private lateinit var dlBar: FrameLayout
+    private lateinit var dlSpin: ProgressBar
+    private lateinit var dlStatusTv: TextView
+    private lateinit var dlCancelBtn: TextView
+    private lateinit var dlProgressView: View
+    private var dlRunning = false
+    private var dlText = ""
+    private var dlProgress = 0.06f
 
     private val th: MuzikoTheme get() = themeProvider()
     private val lyricActiveTf: Typeface = if (android.os.Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 600, false) else Typeface.DEFAULT_BOLD
@@ -349,6 +360,8 @@ class NowPlayingDialog(
         queuePanel = buildQueuePanel()
         bodyFrame.addView(nowPlayingPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         bodyFrame.addView(queuePanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        dlBar = buildDownloadBar()
+        bodyFrame.addView(dlBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(6) })
         rootView.addView(bodyFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         return rootView
@@ -938,7 +951,7 @@ class NowPlayingDialog(
 
     private fun toggleCoverLyrics(show: Boolean) {
         if (hasSplitLyrics) return
-        if (show && engine.currentTrack?.supportsLyrics != true) return
+        if (show && (engine.currentTrack?.supportsLyrics != true || engine.lyrics.isEmpty())) return
         showLyricsInCover = show
         updateLyricsVisibility()
         if (show) {
@@ -1099,6 +1112,73 @@ class NowPlayingDialog(
         lyricList.selector = ctx.focusableBg(Color.TRANSPARENT, dp(12), t.accent)
         queueDropLine.background = roundRect(t.accent, dp(2))
         queueEmptyTv.setTextColor(t.text3)
+
+        dlBar.background = cardBorderBg(t.card, t.lineStrong, dp(999))
+        dlSpin.indeterminateTintList = android.content.res.ColorStateList.valueOf(t.accent)
+        dlProgressView.setBackgroundColor(t.accent)
+        dlStatusTv.setTextColor(t.text)
+        dlCancelBtn.background = ctx.focusableBorderBg(t.card, t.line, dp(999), t.accent)
+        dlCancelBtn.setTextColor(t.danger)
+    }
+
+    private fun buildDownloadBar(): FrameLayout {
+        val bar = FrameLayout(ctx).apply {
+            clipToOutline = true
+            elevation = dp(7).toFloat()
+            visibility = if (dlRunning) View.VISIBLE else View.GONE
+        }
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(6), dp(8), dp(7))
+        }
+        dlSpin = ProgressBar(ctx, null, android.R.attr.progressBarStyleSmall).apply {
+            isIndeterminate = true
+        }
+        dlStatusTv = TextView(ctx).apply {
+            text = dlText
+            textSize = 12.5f
+            typeface = MUZIKO_MEDIUM_TYPEFACE
+            fontFeatureSettings = "tnum"
+            maxLines = 1
+            minWidth = dp(if (MuzikoL10n.isZh) 86 else 118)
+        }
+        dlCancelBtn = TextView(ctx).apply {
+            text = tr("取消", "Cancel")
+            textSize = 12f
+            typeface = MUZIKO_MEDIUM_TYPEFACE
+            gravity = Gravity.CENTER
+            minHeight = dp(28)
+            setPadding(dp(10), 0, dp(10), 0)
+            isFocusable = true
+            setOnClickListener { onCancelDownload?.invoke() }
+        }
+        row.addView(dlSpin, LinearLayout.LayoutParams(dp(14), dp(14)).apply { rightMargin = dp(8) })
+        row.addView(dlStatusTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+        row.addView(dlCancelBtn)
+        bar.addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        dlProgressView = View(ctx).apply {
+            pivotX = 0f
+            scaleX = dlProgress.coerceIn(0.06f, 1f)
+        }
+        bar.addView(dlProgressView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM))
+        return bar
+    }
+
+    fun updateDownloadStatus(running: Boolean, text: String, progress: Float) {
+        dlRunning = running
+        dlText = text
+        dlProgress = progress.coerceIn(0.06f, 1f)
+        if (!::dlBar.isInitialized) return
+        dlBar.visibility = if (running) View.VISIBLE else View.GONE
+        if (running) {
+            dlStatusTv.setTextIf(text)
+            dlProgressView.pivotX = 0f
+            dlProgressView.animate().scaleX(dlProgress).setDuration(200L).start()
+        } else {
+            dlProgressView.animate().cancel()
+            dlProgressView.scaleX = 0.06f
+        }
     }
 
     private fun styleSegBtn(btn: TextView, active: Boolean, t: MuzikoTheme) {

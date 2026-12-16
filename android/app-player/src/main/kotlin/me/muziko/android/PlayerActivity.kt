@@ -243,8 +243,13 @@ class PlayerActivity : Activity() {
     internal lateinit var slowNoticeTv: TextView
     internal lateinit var slowCancelBtn: TextView
     internal lateinit var toastTv: TextView
+    internal var toastPopup: PopupWindow? = null
+    internal var toastPopTv: TextView? = null
     internal var toastIsError = false
-    internal val toastHide = Runnable { if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false; syncTopStatusBars() } }
+    internal val toastHide = Runnable {
+        dismissToastPopup()
+        if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false; syncTopStatusBars() }
+    }
 
     internal lateinit var listCardWrap: FrameLayout
     internal lateinit var listScanBar: View
@@ -828,6 +833,7 @@ class PlayerActivity : Activity() {
             serviceBound = false
         }
         syncBackCallback(unregister = true)
+        dismissToastPopup()
         activeDropdown?.dismiss()
         updateDialog?.dismissImmediate()
         aboutDialog?.dismissImmediate()
@@ -1232,7 +1238,16 @@ class PlayerActivity : Activity() {
 
     internal var slowLoadRunnable: Runnable? = null
 
-    internal val zhCollator by lazy { Collator.getInstance(Locale.CHINA) }
+    internal val zhCollator: Comparator<Any> by lazy {
+        if (Build.VERSION.SDK_INT >= 24) {
+            android.icu.text.Collator.getInstance(Locale.CHINA).apply {
+                strength = android.icu.text.Collator.PRIMARY
+                (this as? android.icu.text.RuleBasedCollator)?.isNumericCollation = true
+            }
+        } else {
+            Collator.getInstance(Locale.CHINA).apply { strength = Collator.PRIMARY }
+        }
+    }
 
     internal val collStackPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
@@ -1276,15 +1291,60 @@ class PlayerActivity : Activity() {
 
     internal fun formatSec(sec: Int): String = String.format("%02d:%02d", sec / 60, sec % 60)
 
-    internal fun styleToast() { toastTv.background = roundRect(if (toastIsError) currentTheme.danger else currentTheme.text, dp(19)); toastTv.setTextColor(if (toastIsError) Color.WHITE else currentTheme.bg) }
+    internal fun dismissToastPopup() {
+        toastPopup?.let { runCatching { if (it.isShowing) it.dismiss() } }
+        toastPopup = null
+        toastPopTv = null
+    }
+
+    internal fun styleToast() {
+        val bgColor = if (toastIsError) currentTheme.danger else currentTheme.text
+        val fgColor = if (toastIsError) Color.WHITE else currentTheme.bg
+        if (::toastTv.isInitialized) { toastTv.background = roundRect(bgColor, dp(19)); toastTv.setTextColor(fgColor) }
+        toastPopTv?.let { it.background = roundRect(bgColor, dp(19)); it.setTextColor(fgColor) }
+    }
 
     internal fun toast(msg: String, isError: Boolean = false, persist: Boolean = false) {
-        if (msg.isEmpty() || !::toastTv.isInitialized) return
+        if (msg.isEmpty() || !isUiAlive()) return
         main.removeCallbacks(toastHide)
         val dismissible = persist && !libPushing
-        toastIsError = isError; styleToast()
-        toastTv.text = if (dismissible) "$msg  ×" else msg; toastTv.isClickable = dismissible; toastTv.visibility = View.VISIBLE
-        syncTopStatusBars()
+        toastIsError = isError
+        if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false }
+        dismissToastPopup()
+        val anchor: View? = listOfNotNull(
+            vipSubDialog?.takeIf { it.isShowing }?.window?.decorView,
+            vipDialog?.takeIf { it.isShowing }?.window?.decorView,
+            updateDialog?.takeIf { it.isShowing }?.window?.decorView,
+            aboutDialog?.takeIf { it.isShowing }?.window?.decorView,
+            nowPlayingDialog?.takeIf { it.isShowing }?.window?.decorView,
+            window?.decorView
+        ).firstOrNull { it.windowToken != null }
+        if (anchor == null) {
+            window?.decorView?.post { if (isUiAlive()) toast(msg, isError, persist) }
+            return
+        }
+        val tv = TextView(this).apply {
+            text = if (dismissible) "$msg  ×" else msg
+            textSize = 13.5f
+            typeface = MUZIKO_MEDIUM_TYPEFACE
+            gravity = android.view.Gravity.CENTER
+            maxLines = 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = (resources.displayMetrics.widthPixels - dp(48)).coerceAtLeast(dp(180))
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            background = roundRect(if (isError) currentTheme.danger else currentTheme.text, dp(19))
+            setTextColor(if (isError) Color.WHITE else currentTheme.bg)
+            if (dismissible) setOnClickListener { main.removeCallbacks(toastHide); dismissToastPopup() }
+        }
+        val pop = PopupWindow(tv, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false).apply {
+            isTouchable = dismissible
+            isOutsideTouchable = false
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            elevation = dp(12).toFloat()
+        }
+        toastPopTv = tv
+        toastPopup = pop
+        runCatching { pop.showAtLocation(anchor, android.view.Gravity.CENTER, 0, 0) }
         if (!persist) main.postDelayed(toastHide, if (isError || msg.length >= 20) 3500L else 2000L)
     }
 

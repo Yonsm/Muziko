@@ -366,13 +366,13 @@ internal class MuzikoCardDialog(
     private var widthRatio: Float,
     private val animate: Boolean,
     private val initialFocus: View? = null,
-    private val fullScreen: Boolean = false,
+    private val fullScreen: Boolean = true,
     private var sheetBgColor: Int = Color.TRANSPARENT,
     private var autoFocusEmptyInput: Boolean = true
-) : Dialog(host, if (fullScreen && !host.isTelevision() && host.resources.configuration.screenWidthDp < 600) android.R.style.Theme_Material_Light_NoActionBar else 0) {
+) : Dialog(host, if (fullScreen && !host.isTelevision()) android.R.style.Theme_Material_Light_NoActionBar else 0) {
     private var animatingOut = false
     private val isFullSheet: Boolean
-        get() = fullScreen && !host.isTelevision() && host.resources.configuration.screenWidthDp < 600
+        get() = fullScreen && !host.isTelevision()
     private val box = object : FrameLayout(host) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             if (isFullSheet) {
@@ -597,7 +597,7 @@ internal fun Activity.showCardDialog(
     canceledOnTouchOutside: Boolean = true,
     animate: Boolean = true,
     initialFocus: View? = null,
-    fullScreen: Boolean = false,
+    fullScreen: Boolean = true,
     sheetBgColor: Int = Color.TRANSPARENT,
     autoFocusEmptyInput: Boolean = true,
     onDismiss: (() -> Unit)? = null

@@ -830,6 +830,7 @@ internal fun PlayerActivity.syncTopStatusBars() {
     val hasToast = isToastReady && toastTv.visibility == View.VISIBLE
     if (isDownloadBarReady) downloadBar.visibility = if (downloadRunning && !hasToast) View.VISIBLE else View.GONE
     if (isSlowNoticeReady && (hasToast || downloadRunning)) slowNoticeOverlay.visibility = View.GONE
+    syncNowPlayingDownloadBar()
 }
 
 internal fun PlayerActivity.applyCompactLayoutForOrientation() {
