@@ -132,6 +132,9 @@ namespace Muziko {
                 PlaylistDialog.show_create (this, controller, null, ts, controller.active_queue_title);
             });
             now_playing_sheet.delete_local_requested.connect (confirm_delete_local_track);
+            now_playing_sheet.open_state_changed.connect ((open) => {
+                dl_bar.margin_top = open ? 54 : 10;
+            });
             controller.download_tracks_requested.connect ((ts, dir) => start_batch_download (ts, dir));
             controller.delete_local_requested.connect (confirm_delete_local_track);
             overlay.add_overlay (now_playing_sheet);
@@ -674,6 +677,7 @@ namespace Muziko {
         }
 
         private void sync_slow_bar () {
+            dl_bar.margin_top = now_playing_sheet.is_open () ? 54 : 10;
             dl_bar.visible = dl_running && !toast_lbl.visible;
             slow_bar.visible = slow_bar_wanted && !dl_running && !toast_lbl.visible;
         }
