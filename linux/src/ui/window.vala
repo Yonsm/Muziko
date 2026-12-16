@@ -383,6 +383,13 @@ namespace Muziko {
                 }
             });
             ((Gtk.Widget) this).add_controller (key_ctrl);
+
+            var back_click = new Gtk.GestureClick ();
+            back_click.button = 8;
+            back_click.released.connect (() => {
+                if (now_playing_sheet.is_open ()) now_playing_sheet.close_sheet ();
+            });
+            ((Gtk.Widget) this).add_controller (back_click);
         }
 
         private int last_layout_width = -1;

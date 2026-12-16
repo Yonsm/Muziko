@@ -522,6 +522,12 @@
       if (el && el.offsetParent !== null) { e.preventDefault(); el.focus(); ({ online: searchHist, podcast: podcastHist, radio: radioHist }[state.activeTab]?.show()); }
     }
   });
+  window.addEventListener('mouseup', (e) => {
+    if (e.button === 3 && topOverlay() === $('sheetBackdrop')) {
+      e.preventDefault();
+      closeSheet();
+    }
+  });
 
   // 搜索框内右置放大镜与清空按钮。
   document.querySelectorAll('.bar').forEach((bar) => {

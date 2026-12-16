@@ -206,7 +206,7 @@ public struct NowPlayingSheetView: View {
     }
 
     private var sheetTopBar: some View {
-        MuzikoModalHeader(pal: pal, onClose: { closeSheet() }) {
+        MuzikoModalHeader(pal: pal, backLabel: tr("返回", "Back"), onClose: { closeSheet() }) {
             MuzikoSegmentBar(items: [
                 (tr("播放中", "Playing"), selectedPanel == 0, {
                     withAnimation(.easeInOut(duration: 0.16)) {
