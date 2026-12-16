@@ -147,6 +147,15 @@ public struct AppleVIPSheet: View {
 
     public var body: some View {
         let vipMap = Dictionary(uniqueKeysWithValues: state.vips.map { ($0.platform, $0) })
+        #if os(macOS)
+        vipListBody(vipMap: vipMap)
+            .padding(.top, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .task { await state.refreshVips() }
+            .background(pal.card)
+            .preferredColorScheme(state.resolvedPreferredColorScheme)
+            .tint(pal.accent)
+        #else
         let subMeta = subViewPlatform.flatMap { metaFor($0) }
         let subTabs = subMeta.map { authTabs(for: $0) } ?? []
         VStack(spacing: 0) {
@@ -178,13 +187,9 @@ public struct AppleVIPSheet: View {
                             qrSubView(meta: meta)
                         }
                     case .web(let pid):
-                        #if os(iOS)
                         if let meta = metaFor(pid) {
                             webSubView(meta: meta)
                         }
-                        #else
-                        vipListBody(vipMap: vipMap)
-                        #endif
                     case .manual(let pid):
                         if let meta = metaFor(pid) {
                             manualSubView(meta: meta)
@@ -197,7 +202,6 @@ public struct AppleVIPSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-
         .interactiveDismissDisabled(subView != .list)
         .task { await state.refreshVips() }
         .onValueChange(of: state.vips) { updated in
@@ -207,15 +211,9 @@ public struct AppleVIPSheet: View {
             }
         }
         .onDisappear { stopQrPoll() }
-        #if os(macOS)
-        .background(pal.card)
-        #else
         .background(pal.card.ignoresSafeArea())
-        #endif
         .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
-        #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 500, idealHeight: 500)
         #endif
     }
 
@@ -460,7 +458,14 @@ public struct AppleVIPSheet: View {
             if canEditVip {
                 HStack(spacing: 6) {
                     vipActionPill(loggedIn ? tr("更新", "Update") : tr("登录", "Sign in")) {
+                        #if os(macOS)
+                        let initMode: AppleVIPAuthSheet.Mode = (!loggedIn && pf.supportsQr) ? .qr : .manual
+                        MacDialogHost.shared.present(id: "vip_auth_\(pf.id)", title: pf.name, width: 480, height: 480) { close in
+                            AppleVIPAuthSheet(meta: pf, initialMode: initMode, onClose: close).environmentObject(state)
+                        }
+                        #else
                         if !loggedIn && pf.supportsQr { startQrLogin(for: pf) } else { switchSubView(.manual(pf.id)) }
+                        #endif
                     }
                     if loggedIn {
                         MuzikoBtn(tr("退出", "Sign out"), pal: pal, variant: .danger, size: .sm) {
@@ -702,5 +707,219 @@ private struct PlatformWebLoginView: UIViewRepresentable {
         }
     }
     static func dismantleUIView(_ uiView: WKWebView, coordinator: PlatformWebLoginCoordinator) { coordinator.stop() }
+}
+#endif
+
+#if os(macOS)
+private struct AppleVIPAuthSheet: View {
+    enum Mode: Equatable { case qr, manual }
+
+    @EnvironmentObject private var state: AppState
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openURL) private var openURL
+
+    let meta: SourceMeta
+    let onClose: () -> Void
+
+    @State private var mode: Mode
+    @State private var qrImageData: Data? = nil
+    @State private var qrRefreshing: Bool = false
+    @State private var qrStatusText: String = ""
+    @State private var qrFailed: Bool = false
+    @State private var qrPollTask: Task<Void, Never>? = nil
+    @State private var cookieInput: String = ""
+    @State private var isSaving: Bool = false
+    @FocusState private var isCookieFocused: Bool
+
+    init(meta: SourceMeta, initialMode: Mode, onClose: @escaping () -> Void) {
+        self.meta = meta
+        self.onClose = onClose
+        _mode = State(initialValue: initialMode)
+    }
+
+    private var pal: WebPalette { state.palette(for: colorScheme) }
+
+    private func stopQrPoll() {
+        qrPollTask?.cancel()
+        qrPollTask = nil
+        qrImageData = nil
+        qrRefreshing = false
+        qrStatusText = ""
+        qrFailed = false
+    }
+
+    private func switchMode(_ next: Mode) {
+        guard mode != next else { return }
+        isCookieFocused = false
+        if next != .qr { stopQrPoll() }
+        mode = next
+        if next == .qr {
+            startQrLogin()
+        } else {
+            cookieInput = state.vips.first(where: { $0.platform == meta.id })?.cookie ?? ""
+        }
+    }
+
+    private func startQrLogin() {
+        qrPollTask?.cancel()
+        let isRefresh = (qrImageData != nil)
+        if !isRefresh {
+            qrRefreshing = false
+            qrStatusText = tr("正在获取二维码…", "Loading QR code…")
+        } else {
+            qrRefreshing = true
+        }
+        qrFailed = false
+        qrPollTask = Task {
+            do {
+                let started = try await state.startVipQr(platform: meta.id)
+                if Task.isCancelled || mode != .qr { return }
+                qrImageData = started.imageData
+                qrRefreshing = false
+                if isRefresh { state.showToast(tr("二维码已刷新", "QR refreshed")) }
+                qrStatusText = tr("等待扫码…", "Waiting for scan…")
+                while !Task.isCancelled && mode == .qr {
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    if Task.isCancelled || mode != .qr { return }
+                    guard let res = try? await state.pollVipQr(platform: meta.id, id: started.id) else { continue }
+                    if Task.isCancelled || mode != .qr { return }
+                    switch res.status {
+                    case "scanned":
+                        qrStatusText = tr("已扫码，请在其他设备上确认登录", "Scanned — confirm on your device")
+                    case "expired":
+                        qrStatusText = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh")
+                        return
+                    case "failed":
+                        qrFailed = true
+                        qrStatusText = res.message.isEmpty ? tr("扫码受限，请切换上方其他登录方式", "QR login blocked — switch to another tab above") : res.message
+                        return
+                    case "ok":
+                        stopQrPoll()
+                        onClose()
+                        return
+                    default:
+                        break
+                    }
+                }
+            } catch {
+                if !Task.isCancelled && mode == .qr {
+                    qrRefreshing = false
+                    qrFailed = true
+                    qrStatusText = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if meta.supportsQr {
+                MuzikoSegmentBar(items: [
+                    (tr("扫码", "Scan"), mode == .qr, { switchMode(.qr) }),
+                    (tr("凭据", "Cookie"), mode == .manual, { switchMode(.manual) })
+                ], pal: pal)
+                .padding(.horizontal, 22)
+                .padding(.top, 14)
+                .padding(.bottom, 12)
+            }
+
+            if mode == .qr && meta.supportsQr {
+                VStack(spacing: 12) {
+                    Text(tr("请使用 \(meta.name) 相关 App 扫描下方二维码并确认登录", "Scan the QR code with the \(meta.name) app and confirm"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(pal.text2)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+
+                    MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, pal: pal) {
+                        startQrLogin()
+                    }
+
+                    Spacer(minLength: 4)
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, meta.supportsQr ? 0 : 16)
+                .padding(.bottom, 18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !meta.manualHint.isEmpty {
+                        Text(meta.manualHint)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(pal.text2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    ZStack(alignment: .topLeading) {
+                        if cookieInput.isEmpty {
+                            Text(tr("粘贴整段 Cookie 或 Copy as cURL", "Paste full Cookie or Copy as cURL"))
+                                .font(.system(size: 13, design: .monospaced))
+                                .foregroundStyle(pal.text3)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .allowsHitTesting(false)
+                        }
+                        TextEditor(text: $cookieInput)
+                            .font(.system(size: 13, design: .monospaced))
+                            .foregroundStyle(pal.text)
+                            .scrollContentBackground(.hidden)
+                            .focused($isCookieFocused)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 6)
+                    }
+                    .frame(minHeight: 80, maxHeight: .infinity)
+                    .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+
+                    HStack(alignment: .center, spacing: 8) {
+                        if let url = URL(string: meta.loginUrl), !meta.loginUrl.isEmpty {
+                            MuzikoBtn(tr("打开\(meta.name) ↗", "Open \(meta.name) ↗"), pal: pal, variant: .secondary, size: .md) {
+                                openURL(url)
+                            }
+                        }
+                        Spacer(minLength: 4)
+                        MuzikoBtn(isSaving ? tr("保存中…", "Saving…") : tr("保存", "Save"), pal: pal, variant: .primary, size: .md) {
+                            let raw = cookieInput
+                            guard !raw.isEmpty else { return }
+                            isSaving = true
+                            Task {
+                                let ok = await state.saveVip(platform: meta.id, cookie: raw, nickname: "")
+                                isSaving = false
+                                if ok { onClose() }
+                            }
+                        }
+                        .disabled(isSaving || cookieInput.isEmpty)
+                    }
+                    .padding(.top, 4)
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, meta.supportsQr ? 0 : 16)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(pal.card)
+        .preferredColorScheme(state.resolvedPreferredColorScheme)
+        .tint(pal.accent)
+        .onAppear {
+            if mode == .qr && meta.supportsQr {
+                startQrLogin()
+            } else {
+                cookieInput = state.vips.first(where: { $0.platform == meta.id })?.cookie ?? ""
+                let loggedIn = state.vips.first(where: { $0.platform == meta.id })?.loggedIn == true
+                if loggedIn && cookieInput.isEmpty {
+                    Task {
+                        await state.refreshVips()
+                        if cookieInput.isEmpty,
+                           let fresh = state.vips.first(where: { $0.platform == meta.id })?.cookie, !fresh.isEmpty {
+                            cookieInput = fresh
+                        }
+                    }
+                }
+            }
+        }
+        .onDisappear { stopQrPoll() }
+    }
 }
 #endif

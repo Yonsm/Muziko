@@ -891,6 +891,94 @@ public extension MuzikoIconBtn where Glyph == MuzikoSymbolView {
 }
 
 #if os(macOS)
+private final class MacDialogWindow: NSWindow {
+    override func cancelOperation(_ sender: Any?) { close() }
+}
+
+@MainActor
+final class MacDialogHost: NSObject, NSWindowDelegate {
+    static let shared = MacDialogHost()
+    private var windows: [String: NSWindow] = [:]
+    private var stack: [NSWindow] = []
+    private var blockMonitor: Any? = nil
+
+    var hasOpenDialog: Bool { !stack.isEmpty }
+
+    private func syncBlockMonitor() {
+        if stack.isEmpty {
+            if let m = blockMonitor { NSEvent.removeMonitor(m); blockMonitor = nil }
+            return
+        }
+        guard blockMonitor == nil else { return }
+        blockMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+            guard let self, let top = self.stack.last, top.isVisible else { return event }
+            if let w = event.window, w !== top, w.parent !== top, w.sheetParent !== top, w.level == .normal {
+                NSSound.beep()
+                top.makeKeyAndOrderFront(nil)
+                return nil
+            }
+            return event
+        }
+    }
+
+    func present<V: View>(id: String, title: String, width: CGFloat, height: CGFloat, centered: Bool = false, @ViewBuilder content: (@escaping () -> Void) -> V) {
+        if let existing = windows[id], existing.isVisible {
+            let target = stack.last ?? existing
+            if target !== existing { NSSound.beep() }
+            target.makeKeyAndOrderFront(nil)
+            return
+        }
+        let parent = stack.last ?? NSApp.keyWindow ?? NSApp.mainWindow
+        let win = MacDialogWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = title
+        win.isReleasedWhenClosed = false
+        win.delegate = self
+        win.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        win.standardWindowButton(.zoomButton)?.isHidden = true
+        if let bg = parent?.backgroundColor ?? NSApp.mainWindow?.backgroundColor {
+            win.backgroundColor = bg
+        }
+        let closeFn: () -> Void = { [weak win] in win?.close() }
+        let hc = NSHostingController(rootView: content(closeFn).frame(width: width, height: height))
+        if #available(macOS 13.0, *) { hc.sizingOptions = [] }
+        win.contentViewController = hc
+        win.setContentSize(NSSize(width: width, height: height))
+        let ws = win.frame.size
+        if let p = parent {
+            let pf = p.frame
+            var x = pf.midX - ws.width * 0.5 + (centered ? 0 : 22)
+            var y = pf.midY - ws.height * 0.5 - (centered ? 0 : 22)
+            if let vf = (p.screen ?? NSScreen.main)?.visibleFrame {
+                x = min(max(x, vf.minX + 12), max(vf.minX + 12, vf.maxX - ws.width - 12))
+                y = min(max(y, vf.minY + 12), max(vf.minY + 12, vf.maxY - ws.height - 12))
+            }
+            win.setFrameOrigin(NSPoint(x: x, y: y))
+            p.addChildWindow(win, ordered: .above)
+        } else {
+            win.center()
+        }
+        windows[id] = win
+        stack.append(win)
+        syncBlockMonitor()
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow else { return }
+        let parent = win.parent
+        parent?.removeChildWindow(win)
+        for (k, v) in windows where v === win { windows.removeValue(forKey: k) }
+        stack.removeAll { $0 === win }
+        syncBlockMonitor()
+        (stack.last ?? parent ?? NSApp.mainWindow)?.makeKeyAndOrderFront(nil)
+    }
+}
+
 extension View {
     func muzikoSheetFrame(idealWidth: CGFloat, idealHeight: CGFloat? = nil) -> some View {
         let host = NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.sheetParent == nil }

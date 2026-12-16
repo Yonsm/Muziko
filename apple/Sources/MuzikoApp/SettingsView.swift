@@ -63,14 +63,16 @@ public struct SettingsView: View {
     public var body: some View {
         let hPad: CGFloat = isCompactWidth ? 16 : 22
         VStack(spacing: 0) {
-            MuzikoModalHeader(title: tr("偏好设置", "Settings"), pal: pal, onClose: onClose)
-                .padding(.horizontal, hPad)
-                .padding(.top, 18)
-                .padding(.bottom, 14)
-                #if os(macOS)
-                .muzikoMeasureHeight($headerHeight)
-                #endif
-                .zIndex(10)
+            if onClose != nil {
+                MuzikoModalHeader(title: tr("偏好设置", "Settings"), pal: pal, onClose: onClose)
+                    .padding(.horizontal, hPad)
+                    .padding(.top, 18)
+                    .padding(.bottom, 14)
+                    #if os(macOS)
+                    .muzikoMeasureHeight($headerHeight)
+                    #endif
+                    .zIndex(10)
+            }
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
@@ -79,6 +81,7 @@ public struct SettingsView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, hPad)
+                .padding(.top, onClose == nil ? 16 : 0)
                 .padding(.bottom, 22)
                 #if os(macOS)
                 .muzikoMeasureHeight($contentHeight)
@@ -101,7 +104,7 @@ public struct SettingsView: View {
         )
         #endif
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 600, idealHeight: ceil(headerHeight + contentHeight))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(pal.card)
         #else
         .background(pal.card.ignoresSafeArea())
@@ -115,6 +118,44 @@ public struct SettingsView: View {
         .onValueChange(of: "\(state.features.remoteURL)|\(state.isConnected)|\(state.favorites.count)|\(state.playlists.count)|\(state.history.count)") { _ in
             reloadAbout()
         }
+        #if os(macOS)
+        .onValueChange(of: showSwitchCoreSheet) { on in
+            guard on else { return }
+            showSwitchCoreSheet = false
+            MacDialogHost.shared.present(id: "switch_core", title: tr("切换核心服务", "Switch Core Service"), width: 460, height: 220) { close in
+                SwitchRemoteCoreSheet(initialURL: state.features.remoteURL, onSuccess: close, onClose: close).environmentObject(state)
+            }
+        }
+        .onValueChange(of: showSourcesSheet) { on in
+            guard on else { return }
+            showSourcesSheet = false
+            MacDialogHost.shared.present(id: "sources", title: tr("动态音源", "Sources"), width: 580, height: 560) { close in
+                SourcesManageSheet(onClose: close).environmentObject(state)
+            }
+        }
+        .onValueChange(of: showVIPSheet) { on in
+            guard on else { return }
+            showVIPSheet = false
+            MacDialogHost.shared.present(id: "vip", title: tr("平台账号", "Accounts"), width: 500, height: 500) { close in
+                AppleVIPSheet(onClose: close).environmentObject(state).environmentObject(player)
+            }
+        }
+        .onValueChange(of: transferTarget?.id) { _ in
+            guard let target = transferTarget else { return }
+            transferTarget = nil
+            let title = DataTransferSheet.windowTitle(for: target.kind)
+            MacDialogHost.shared.present(id: "transfer_" + target.kind, title: title, width: 500, height: 500) { close in
+                DataTransferSheet(kind: target.kind, initialTab: .qr, onClose: close).environmentObject(state)
+            }
+        }
+        .onValueChange(of: updateSheetResult?.latestVersion) { _ in
+            guard let res = updateSheetResult else { return }
+            updateSheetResult = nil
+            MacDialogHost.shared.present(id: "update", title: tr("发现新版本", "Update Available"), width: 520, height: 440) { close in
+                UpdateSheet(result: res, onClose: close).environmentObject(state)
+            }
+        }
+        #else
         .sheet(isPresented: $showSwitchCoreSheet) {
             SwitchRemoteCoreSheet(
                 initialURL: state.features.remoteURL,
@@ -139,6 +180,7 @@ public struct SettingsView: View {
                 .environmentObject(state)
         }
         .sheet(item: $updateSheetResult) { res in UpdateSheet(result: res) { updateSheetResult = nil }.environmentObject(state) }
+        #endif
         .alert(tr("清除数据", "Clear Data"), isPresented: $showClearDataConfirm) {
             Button(tr("清空数据", "Clear Data"), role: .destructive) {
                 Task { await state.clearAllPersonalData() }
@@ -452,7 +494,9 @@ struct UpdateSheet: View {
         let primaryURL = pageURL ?? dlURL, primaryTitle = tr("前往下载", "Go to Download"), primaryIcon = "arrow.up.right.square"
         #endif
         VStack(alignment: .leading, spacing: 14) {
+            #if os(iOS)
             MuzikoModalHeader(title: tr("发现新版本", "Update Available"), pal: pal, onClose: onClose)
+            #endif
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Text(tr("当前 \(cur.isEmpty ? "—" : cur)", "Current \(cur.isEmpty ? "—" : cur)")).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(pal.text2)
@@ -480,7 +524,7 @@ struct UpdateSheet: View {
             }.padding(.top, 2)
         }.padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 22)
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 520, idealHeight: 460).background(pal.card)
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(pal.card)
         #else
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(pal.card.ignoresSafeArea())
         #endif
@@ -560,7 +604,9 @@ struct SwitchRemoteCoreSheet: View {
     var body: some View {
         let isBuiltIn = urlInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 14) {
+            #if os(iOS)
             MuzikoModalHeader(title: tr("切换核心服务", "Switch Core Service"), pal: pal)
+            #endif
 
             Text(tr("输入远程服务地址；留空切回内置核心", "Enter remote server URL; leave blank for built-in core"))
                 .font(.system(size: 13))
@@ -672,7 +718,7 @@ struct SwitchRemoteCoreSheet: View {
         .padding(.top, 18)
         .padding(.bottom, 22)
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 460)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(pal.card)
         #else
         .background(pal.card.ignoresSafeArea())
@@ -834,7 +880,9 @@ private struct SourcesManageSheet: View {
             }
         }
         return VStack(alignment: .leading, spacing: 12) {
+            #if os(iOS)
             MuzikoModalHeader(title: tr("动态音源", "Sources"), pal: pal, closeDisabled: isSaving, onClose: { if !isSaving { onClose() } })
+            #endif
             if let errText { Text(errText).font(.system(size: 12)).foregroundStyle(pal.danger) }
             Group {
                 if editMode {
@@ -848,6 +896,8 @@ private struct SourcesManageSheet: View {
                         }
                         .disabled(!ready)
                         .background(pal.bg, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(pal.line, lineWidth: 1))
+                } else if !isLoaded {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
                         if !rows.isEmpty {
@@ -917,7 +967,7 @@ private struct SourcesManageSheet: View {
         }
         .padding(18)
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 580, idealHeight: 560).background(pal.card)
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(pal.card)
         #else
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(pal.card.ignoresSafeArea())
@@ -966,13 +1016,20 @@ struct DataTransferSheet: View {
 
     private var pal: WebPalette { state.palette(for: colorScheme) }
 
-    private var kindLabel: String {
+    static func kindLabel(for kind: String) -> String {
         switch kind {
         case "vip": return tr("平台账号", "Platform Accounts")
         case "sources": return tr("动态音源", "Dynamic Sources")
         default: return tr("用户数据", "User Data")
         }
     }
+
+    static func windowTitle(for kind: String) -> String {
+        let l = kindLabel(for: kind)
+        return tr("\(l)迁移", "\(l) Transfer")
+    }
+
+    private var kindLabel: String { Self.kindLabel(for: kind) }
 
     private var textHint: String {
         switch kind {
@@ -1056,6 +1113,15 @@ struct DataTransferSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            #if os(macOS)
+            MuzikoSegmentBar(items: [
+                (tr("扫码", "Scan"), tab == .qr, { switchTab(.qr) }),
+                (tr("天书", "Tianshu"), tab == .text, { switchTab(.text) })
+            ], pal: pal)
+            .padding(.horizontal, 22)
+            .padding(.top, 12)
+            .padding(.bottom, 12)
+            #else
             MuzikoModalHeader(pal: pal, onClose: onClose) {
                 MuzikoSegmentBar(items: [
                     (tr("扫码", "Scan"), tab == .qr, { switchTab(.qr) }),
@@ -1065,6 +1131,7 @@ struct DataTransferSheet: View {
             .padding(.horizontal, 22)
             .padding(.top, 18)
             .padding(.bottom, 12)
+            #endif
 
             if tab == .text {
                 textBody
@@ -1073,7 +1140,7 @@ struct DataTransferSheet: View {
             }
         }
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 500, idealHeight: 500)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(pal.card)
         #else
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
