@@ -745,7 +745,7 @@ HWND mk_ctrl(HWND parent, const wchar_t* cls, const wchar_t* text, DWORD style, 
   HWND c = CreateWindowExW(ex, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, parent,
                            id ? reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)) : nullptr, nullptr, nullptr);
   if (c) {
-    if (font) SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    if (font) SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
     if (cls && (_wcsicmp(cls, L"EDIT") == 0 || _wcsicmp(cls, L"LISTBOX") == 0)) {
       SetWindowTheme(c, current_dialog_theme().is_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
     }
@@ -1017,9 +1017,10 @@ LRESULT CALLBACK modal_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 template <typename StateT, typename PreTranslateFn>
+  requires std::invocable<PreTranslateFn, HWND, const MSG&>
 bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const std::wstring& title,
                       int dip_w, int dip_h, DWORD style, const std::shared_ptr<StateT>& st,
-                      PreTranslateFn&& pre_translate, bool focus_owner_on_exit = false) {
+                      PreTranslateFn&& pre_translate, bool focus_owner_on_exit = false, DWORD ex_style = 0) {
   HINSTANCE hinst = GetModuleHandleW(nullptr);
   WNDCLASSEXW wc{}; wc.cbSize = sizeof(wc);
   if (!GetClassInfoExW(hinst, cls_name, &wc)) {
@@ -1030,12 +1031,15 @@ bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const s
   st->header_title = title;
   int w = scale_px(dip_w, st->dpi), h = scale_px(dip_h + DialogBase::kHeaderDip, st->dpi);
   POINT p = center_dialog_pos(owner, w, h);
+  bool hide_owner = owner && GetWindow(owner, GW_OWNER) != nullptr && IsWindowVisible(owner);
   if (owner) EnableWindow(owner, FALSE);
   auto holder = st;
-  DWORD clean_style = (style & ~(WS_CAPTION | WS_SYSMENU | WS_VSCROLL)) | WS_POPUP | WS_CLIPCHILDREN;
-  HWND dlg = CreateWindowExW(0, cls_name, title.c_str(), clean_style, p.x, p.y, w, h, owner, nullptr, hinst, &holder);
+  DWORD clean_style = (style & ~(WS_CAPTION | WS_SYSMENU | WS_VSCROLL | WS_VISIBLE)) | WS_POPUP | WS_CLIPCHILDREN;
+  HWND dlg = CreateWindowExW(ex_style, cls_name, title.c_str(), clean_style, p.x, p.y, w, h, owner, nullptr, hinst, &holder);
   if (!dlg) { if (owner) EnableWindow(owner, TRUE); return false; }
-  if (!(style & WS_VISIBLE)) { ShowWindow(dlg, SW_SHOW); UpdateWindow(dlg); }
+  if (hide_owner) ShowWindow(owner, SW_HIDE);
+  ShowWindow(dlg, SW_SHOW);
+  UpdateWindow(dlg);
   MSG m{}; BOOL gm = 1;
   while (!st->done && IsWindow(dlg) && (gm = GetMessageW(&m, nullptr, 0, 0)) > 0) {
     if (pre_translate(dlg, m)) continue;
@@ -1046,6 +1050,7 @@ bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const s
   if (IsWindow(dlg)) DestroyWindow(dlg);
   if (gm == 0) PostQuitMessage(static_cast<int>(m.wParam));
   if (owner) {
+    if (hide_owner) ShowWindow(owner, SW_SHOW);
     EnableWindow(owner, TRUE); SetForegroundWindow(owner);
     if (focus_owner_on_exit) { SetActiveWindow(owner); SetFocus(owner); }
   }
@@ -1054,8 +1059,8 @@ bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const s
 
 template <typename StateT>
 bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const std::wstring& title,
-                      int dip_w, int dip_h, DWORD style, const std::shared_ptr<StateT>& st) {
-  return run_modal_dialog(owner, cls_name, proc, title, dip_w, dip_h, style, st, [](HWND, const MSG&) { return false; });
+                      int dip_w, int dip_h, DWORD style, const std::shared_ptr<StateT>& st, DWORD ex_style = 0) {
+  return run_modal_dialog(owner, cls_name, proc, title, dip_w, dip_h, style, st, [](HWND, const MSG&) { return false; }, false, ex_style);
 }
 
 template <typename DialogT, typename ConfigureFn>
@@ -3769,7 +3774,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary, const UserStor
       }
     }
   }
-  run_modal_dialog(owner, L"MuzikoAboutSettingsDlg", modal_wnd_proc<AboutDialogState, about_msg>, tr(L"偏好设置", L"Settings"), 580, 640, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VSCROLL, st);
+  run_modal_dialog(owner, L"MuzikoAboutSettingsDlg", modal_wnd_proc<AboutDialogState, about_msg>, tr(L"偏好设置", L"Settings"), 580, 640, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VSCROLL, st, WS_EX_COMPOSITED);
   if (st->action == AboutAction::Command && out_cmd) *out_cmd = st->clicked_cmd;
   return st->action;
 }
@@ -3778,7 +3783,7 @@ void show_vip_dialog(HWND owner, const ServiceSummary& summary, const std::vecto
   auto vips = summary.vip_sources(); if (vips.empty()) return;
   auto st = std::make_shared<VipDialogState>();
   st->summary = summary; st->sources = std::move(vips); st->vip_list = vip_list; st->on_updated = std::move(on_updated);
-  run_modal_dialog(owner, L"MuzikoVipAccountsDlg", modal_wnd_proc<VipDialogState, vip_msg>, tr(L"平台账号", L"Accounts"), 500, 500, WS_POPUP | WS_CAPTION | WS_SYSMENU, st,
+  run_modal_dialog(owner, L"MuzikoVipAccountsDlg", modal_wnd_proc<VipDialogState, vip_msg>, tr(L"平台账号", L"Accounts"), 500, 500 - DialogBase::kHeaderDip, WS_POPUP | WS_CAPTION | WS_SYSMENU, st,
                    [&st](HWND dlg, const MSG& m) {
                      if (m.message == WM_KEYDOWN && m.wParam == VK_ESCAPE && st->sub_view != VipSubView::List) {
                        SendMessageW(dlg, WM_COMMAND, kIdVipBack, 0);
@@ -3812,7 +3817,7 @@ bool show_transfer_dialog(HWND owner, const std::string& kind, std::function<voi
   auto st = std::make_shared<TransferDialogState>();
   st->kind = kind; st->on_imported = std::move(on_imported); st->on_copy = std::move(on_copy);
   std::wstring title = (kind == "vip") ? tr(L"平台账号 · 迁移", L"Accounts · Transfer") : (kind == "sources" ? tr(L"动态音源 · 迁移", L"Sources · Transfer") : tr(L"用户数据 · 迁移", L"User Data · Transfer"));
-  run_modal_dialog(owner, L"MuzikoTransferDlg", modal_wnd_proc<TransferDialogState, transfer_dialog_msg>, title, 500, 500, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st);
+  run_modal_dialog(owner, L"MuzikoTransferDlg", modal_wnd_proc<TransferDialogState, transfer_dialog_msg>, title, 500, 500 - DialogBase::kHeaderDip, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st);
   return true;
 }
 
@@ -3820,7 +3825,7 @@ bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out, std::
   changed_out = false;
   auto st = std::make_shared<SourcesDialogState>();
   st->edit_mode = initial_edit; st->on_copy = std::move(on_copy); st->on_saved = std::move(on_saved);
-  run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 580, 560, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st,
+  run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 580, 560 - DialogBase::kHeaderDip, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st,
                    [&st](HWND dlg, const MSG& m) {
                      if (!st->edit_mode && !st->busy && st->loaded && m.hwnd == st->lv) {
                        if (m.message == WM_SYSKEYDOWN && (m.wParam == VK_UP || m.wParam == VK_DOWN)) { SendMessageW(dlg, WM_COMMAND, m.wParam == VK_UP ? kIdSrcUp : kIdSrcDown, 0); return true; }
@@ -3882,7 +3887,7 @@ void show_track_info(HWND owner, const TrackItem& track, const TrackInfoOptions&
 
 UpdateDialogAction show_update_dialog(HWND owner, const UpdateInfo& info) {
   auto st = std::make_shared<UpdateDialogState>(); st->info = info;
-  run_modal_dialog(owner, L"MuzikoUpdateDlg", modal_wnd_proc<UpdateDialogState, update_dialog_msg>, tr(L"发现新版本", L"Update Available"), 540, 440, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
+  run_modal_dialog(owner, L"MuzikoUpdateDlg", modal_wnd_proc<UpdateDialogState, update_dialog_msg>, tr(L"发现新版本", L"Update Available"), 520, 460 - DialogBase::kHeaderDip, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
   return st->action;
 }
 
