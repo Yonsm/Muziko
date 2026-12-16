@@ -222,8 +222,8 @@ namespace Muziko {
             toast_lbl.add_css_class ("mz-toast");
             toast_lbl.add_css_class ("mz-toast-dialog");
             toast_lbl.halign = Gtk.Align.CENTER;
-            toast_lbl.valign = Gtk.Align.START;
-            toast_lbl.margin_top = top_margin;
+            toast_lbl.valign = Gtk.Align.CENTER;
+            toast_lbl.margin_top = 0;
             toast_lbl.margin_start = 16;
             toast_lbl.margin_end = 16;
             toast_lbl.wrap = true;

@@ -19,7 +19,13 @@ namespace Muziko {
                 modal: true,
                 title: tr ("平台账号", "Accounts")
             );
-            prepare_modal_window (this, parent, 520, 500);
+            int vip_n = 0;
+            for (int i = 0; i < summary.source_meta.length; i++) {
+                if (summary.source_meta[i].supports_vip ()) vip_n++;
+            }
+            int rows_n = int.max (1, vip_n);
+            int dyn_h = 116 + rows_n * 66 + (rows_n - 1) * 10;
+            prepare_modal_window (this, parent, 520, dyn_h);
             this.controller = ctrl;
             this.summary = summary;
             this.client = new MuzikoClient ();
@@ -184,13 +190,7 @@ namespace Muziko {
                 list_box.append (row);
                 shown++;
             }
-            if (this.default_height >= 500) {
-                for (int i = shown; i < 5; i++) {
-                    var slot = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
-                    slot.add_css_class ("mz-acc-slot");
-                    list_box.append (slot);
-                }
-            }
+
         }
 
         public override void dispose () {
@@ -256,7 +256,7 @@ namespace Muziko {
             var meta = summary.find_source_meta (platform);
             string disp = (meta != null && meta.name.length > 0) ? meta.name : provider_full_name (platform);
             Object (transient_for: parent, modal: true, title: disp);
-            prepare_modal_window (this, parent, 480, 480);
+            prepare_modal_window (this, parent, 520, 500);
             this.controller = ctrl;
             this.platform = platform;
             this.display_name = disp;

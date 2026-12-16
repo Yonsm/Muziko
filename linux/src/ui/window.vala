@@ -175,8 +175,8 @@ namespace Muziko {
             toast_lbl = new Gtk.Label ("");
             toast_lbl.add_css_class ("mz-toast");
             toast_lbl.halign = Gtk.Align.CENTER;
-            toast_lbl.valign = Gtk.Align.START;
-            toast_lbl.margin_top = 14;
+            toast_lbl.valign = Gtk.Align.CENTER;
+            toast_lbl.margin_top = 0;
             toast_lbl.can_target = false;
             toast_lbl.visible = false;
             var tc = new Gtk.GestureClick ();

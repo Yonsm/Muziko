@@ -295,7 +295,7 @@ namespace Muziko {
             cover_click.released.connect (() => {
                 var cur = controller.current_track ();
                 bool supports_lrc = cur != null && cur.kind != "radio" && cur.kind != "podcast";
-                if (is_narrow && supports_lrc) { lyrics_in_cover = true; apply_responsive_np (); }
+                if (is_narrow && supports_lrc && controller.lyrics.length > 0) { lyrics_in_cover = true; apply_responsive_np (); }
             });
             big_cover.add_controller (cover_click);
             cover_slot.append (big_cover);
