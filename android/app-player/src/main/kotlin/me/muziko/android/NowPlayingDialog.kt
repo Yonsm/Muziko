@@ -951,7 +951,7 @@ class NowPlayingDialog(
 
     private fun toggleCoverLyrics(show: Boolean) {
         if (hasSplitLyrics) return
-        if (show && engine.currentTrack?.supportsLyrics != true) return
+        if (show && (engine.currentTrack?.supportsLyrics != true || engine.lyrics.isEmpty())) return
         showLyricsInCover = show
         updateLyricsVisibility()
         if (show) {

@@ -1163,7 +1163,7 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
     var dlgRef: Dialog? = null
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = cardBorderBg(th.card, th.line, dp(22))
+        background = if (!isTv) android.graphics.drawable.ColorDrawable(th.card) else cardBorderBg(th.card, th.line, dp(22))
         setPadding(dp(18), dp(16), dp(18), dp(16))
     }
     card.addView(dialogHeader(tr("曲目详情", "Track Info"), th, bottomPadDp = 10) { dlgRef?.dismiss() })
@@ -1200,7 +1200,7 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
         copyToClipboard(rows.joinToString("\n") { (l, v, _) -> "$l: $v" })
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
     card.addView(foot)
-    dlgRef = showCardDialog(card, maxWidthDp = 480)
+    dlgRef = showCardDialog(card, maxWidthDp = 480, fullScreen = true, sheetBgColor = th.card)
     if (isCur && eng?.isProxied == true && track.kind == "online" && track.source.isNotEmpty() && track.rid.isNotEmpty()) {
         val qVal = eng.audioQuality.value
         runIo {

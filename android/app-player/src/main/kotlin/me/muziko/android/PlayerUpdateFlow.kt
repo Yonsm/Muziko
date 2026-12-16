@@ -105,7 +105,7 @@ internal fun PlayerActivity.showUpdateDialog(info: UpdateInfo) {
     val th = currentTheme; updateDialog?.dismissImmediate()
     val hasDirectApk = info.downloadUrl.isNotBlank(); val curVer = displayUpdateVersion(info.currentVersion.ifEmpty { BuildConfig.VERSION_NAME }); val newVer = displayUpdateVersion(info.latestVersion)
     var downloading = false; var readyApkFile: File? = null; val cancelFlag = AtomicBoolean(false); var dlgRef: MuzikoCardDialog? = null
-    val card = box(bg = cardBorderBg(th.card, th.line, dp(22))) { setPadding(dp(20), dp(16), dp(20), dp(18)) }
+    val card = box(bg = if (!isTv) android.graphics.drawable.ColorDrawable(th.card) else cardBorderBg(th.card, th.line, dp(22))) { setPadding(dp(20), dp(16), dp(20), dp(18)) }
     card.addView(dialogHeader(tr("发现新版本", "Update Available"), th, bottomPadDp = 10) { cancelFlag.set(true); dlgRef?.dismiss() })
     card.addView(box(bg = cardBorderBg(th.bg, th.line, dp(14)), padH = dp(14), padV = dp(12)) {
         addView(box(vertical = false) { gravity = Gravity.CENTER_VERTICAL; addView(txt(curVer, 14f, th.text2, mono = true)); addView(txt("  →  ", 14f, th.text3)); addView(txt(newVer, 15.5f, th.accent, mono = true, bold = true)) })
@@ -164,7 +164,7 @@ internal fun PlayerActivity.showUpdateDialog(info: UpdateInfo) {
         gravity = Gravity.CENTER_VERTICAL; addView(ignoreBtn, lp(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38), r = dp(8))); releaseBtn?.let { addView(it, lp(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38), r = dp(8))) }
         addView(View(this@showUpdateDialog), lp(0, 1, 1f)); addView(primaryBtn, lp(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
     }, lp())
-    syncButtons(); dlgRef = showCardDialog(card, maxWidthDp = 500, canceledOnTouchOutside = false, initialFocus = primaryBtn, fullScreen = false, sheetBgColor = th.card, autoFocusEmptyInput = false) { cancelFlag.set(true); if (updateDialog === dlgRef) updateDialog = null }; updateDialog = dlgRef
+    syncButtons(); dlgRef = showCardDialog(card, maxWidthDp = 500, canceledOnTouchOutside = false, initialFocus = primaryBtn, fullScreen = true, sheetBgColor = th.card, autoFocusEmptyInput = false) { cancelFlag.set(true); if (updateDialog === dlgRef) updateDialog = null }; updateDialog = dlgRef
 }
 private fun downloadApkWithRedirects(downloadUrl: String, targetFile: File, expectedSize: Long, cancelFlag: AtomicBoolean, onProgress: (Long, Long) -> Unit): String {
     var currentUrl = downloadUrl.trim(); var conn: HttpURLConnection? = null; var wasHttps = false
