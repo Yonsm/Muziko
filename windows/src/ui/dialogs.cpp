@@ -88,10 +88,15 @@ struct DialogThemeGdi {
   }
 };
 
-void apply_dark_titlebar(HWND hwnd, bool is_dark) {
+void apply_dark_titlebar(HWND hwnd, bool is_dark, COLORREF border_col = CLR_NONE) {
   if (!hwnd) return;
   BOOL dark = is_dark ? TRUE : FALSE;
   if (FAILED(DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark)))) DwmSetWindowAttribute(hwnd, 19, &dark, sizeof(dark));
+  DWORD round_pref = 2;  // DWMWCP_ROUND
+  DwmSetWindowAttribute(hwnd, 33, &round_pref, sizeof(round_pref));
+  if (border_col != CLR_NONE) {
+    DwmSetWindowAttribute(hwnd, 34, &border_col, sizeof(border_col));
+  }
   SetWindowTheme(hwnd, is_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
 }
 int scale_px(int dip, UINT dpi) { return MulDiv(dip, static_cast<int>(dpi ? dpi : 96), 96); }
@@ -419,11 +424,16 @@ bool has_non_space(const std::wstring& s) { return std::any_of(s.begin(), s.end(
 void set_text_redraw(HWND h, const wchar_t* s, BOOL erase = TRUE) { if (h) { SetWindowTextW(h, s); InvalidateRect(h, nullptr, erase); } }
 
 struct DialogBase {
+  static constexpr int kTitleBarDip = 44;
   bool done = false;
   UINT dpi = 96;
   std::atomic<bool> alive{true};
   DialogThemeGdi tg;
   FontBank fonts;
+  HFONT nc_title_font = nullptr;
+  bool nc_close_hover = false;
+  bool nc_close_down = false;
+  bool nc_tracking = false;
   std::vector<HWND> card_statics, muted_statics;
   virtual ~DialogBase() = default;
   virtual bool is_danger_static(HWND) const { return false; }
@@ -436,7 +446,47 @@ struct DialogBase {
     if (!dpi) dpi = GetDpiForWindow(hwnd);
     if (!dpi) dpi = 96;
     tg.rebuild(current_dialog_theme());
-    apply_dark_titlebar(hwnd, tg.is_dark);
+    if (!nc_title_font) nc_title_font = fonts.add(14, dpi, FW_SEMIBOLD);
+    apply_dark_titlebar(hwnd, tg.is_dark, tg.border);
+  }
+  RECT nc_close_rect(HWND hwnd) const {
+    RECT wr{}; GetWindowRect(hwnd, &wr);
+    int ww = wr.right - wr.left, th = S(kTitleBarDip), btn = S(28), pad = S(10);
+    int y0 = (th - btn) / 2;
+    return {ww - pad - btn, y0, ww - pad, y0 + btn};
+  }
+  void paint_nc_titlebar(HWND hwnd) const {
+    if (!hwnd || !tg.br_bg) return;
+    RECT wr{}; GetWindowRect(hwnd, &wr);
+    int ww = wr.right - wr.left, th = S(kTitleBarDip);
+    if (ww <= 0 || th <= 0) return;
+    HDC hdc = GetWindowDC(hwnd);
+    if (!hdc) return;
+    RECT bar{0, 0, ww, th};
+    FillRect(hdc, &bar, tg.br_bg);
+    RECT sep{0, th - 1, ww, th};
+    FillRect(hdc, &sep, tg.br_border);
+    RECT crc = nc_close_rect(hwnd);
+    wchar_t title[256]{};
+    GetWindowTextW(hwnd, title, 255);
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, tg.text);
+    HGDIOBJ old_f = nc_title_font ? SelectObject(hdc, nc_title_font) : nullptr;
+    RECT trc{S(18), 0, crc.left - S(10), th - 1};
+    DrawTextW(hdc, title, -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    if (old_f) SelectObject(hdc, old_f);
+    if (nc_close_down || nc_close_hover) {
+      COLORREF bg = nc_close_down ? tg.border : tg.hover;
+      draw_round_box(hdc, crc, (crc.bottom - crc.top) / 2, bg, bg, 0);
+    }
+    int cx = (crc.left + crc.right) / 2, cy = (crc.top + crc.bottom) / 2, d = std::max(3, S(4));
+    HPEN pen = CreatePen(PS_SOLID, std::max(1, S(14) / 10), nc_close_hover ? tg.text : tg.text_sec);
+    HGDIOBJ old_p = SelectObject(hdc, pen);
+    MoveToEx(hdc, cx - d, cy - d, nullptr); LineTo(hdc, cx + d + 1, cy + d + 1);
+    MoveToEx(hdc, cx + d, cy - d, nullptr); LineTo(hdc, cx - d - 1, cy + d + 1);
+    SelectObject(hdc, old_p);
+    DeleteObject(pen);
+    ReleaseDC(hwnd, hdc);
   }
   void close_now(HWND hwnd) { done = true; DestroyWindow(hwnd); }
 };
@@ -550,11 +600,75 @@ LRESULT CALLBACK modal_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   auto st = dialog_state_from<StateT>(hwnd, msg, lp);
   if (msg == WM_NCCREATE) return DefWindowProcW(hwnd, msg, wp, lp);
   if (!st) return DefWindowProcW(hwnd, msg, wp, lp);
+  switch (msg) {
+    case WM_NCCALCSIZE: {
+      LRESULT r = DefWindowProcW(hwnd, msg, wp, lp);
+      if (wp == TRUE && lp) {
+        auto* ncp = reinterpret_cast<NCCALCSIZE_PARAMS*>(lp);
+        ncp->rgrc[0].top += st->S(DialogBase::kTitleBarDip);
+      }
+      return r;
+    }
+    case WM_NCPAINT: {
+      LRESULT r = DefWindowProcW(hwnd, msg, wp, lp);
+      st->paint_nc_titlebar(hwnd);
+      return r;
+    }
+    case WM_NCACTIVATE: {
+      st->paint_nc_titlebar(hwnd);
+      return TRUE;
+    }
+    case WM_SETTEXT: {
+      LRESULT r = DefWindowProcW(hwnd, msg, wp, lp);
+      st->paint_nc_titlebar(hwnd);
+      return r;
+    }
+    case WM_NCHITTEST: {
+      RECT wr{}; GetWindowRect(hwnd, &wr);
+      int px = static_cast<short>(LOWORD(lp)) - wr.left;
+      int py = static_cast<short>(HIWORD(lp)) - wr.top;
+      if (py >= 0 && py < st->S(DialogBase::kTitleBarDip)) {
+        RECT crc = st->nc_close_rect(hwnd);
+        return PtInRect(&crc, {px, py}) ? HTCLOSE : HTCAPTION;
+      }
+      break;
+    }
+    case WM_NCMOUSEMOVE: {
+      bool hov = (wp == HTCLOSE);
+      if (hov != st->nc_close_hover) { st->nc_close_hover = hov; st->paint_nc_titlebar(hwnd); }
+      if (!st->nc_tracking) {
+        TRACKMOUSEEVENT tme{sizeof(tme), TME_NONCLIENT | TME_LEAVE, hwnd, 0};
+        TrackMouseEvent(&tme);
+        st->nc_tracking = true;
+      }
+      return 0;
+    }
+    case WM_NCMOUSELEAVE: {
+      st->nc_tracking = false;
+      if (st->nc_close_hover || st->nc_close_down) {
+        st->nc_close_hover = false; st->nc_close_down = false; st->paint_nc_titlebar(hwnd);
+      }
+      return 0;
+    }
+    case WM_NCLBUTTONDOWN: {
+      if (wp == HTCLOSE) { st->nc_close_down = true; st->paint_nc_titlebar(hwnd); return 0; }
+      break;
+    }
+    case WM_NCLBUTTONUP: {
+      if (st->nc_close_down) {
+        st->nc_close_down = false; st->paint_nc_titlebar(hwnd);
+        if (wp == HTCLOSE) PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        return 0;
+      }
+      break;
+    }
+    default: break;
+  }
   LRESULT cres = 0;
   if (msg == WM_CTLCOLORSTATIC && st->custom_static_color(reinterpret_cast<HWND>(lp), reinterpret_cast<HDC>(wp), cres)) return cres;
   if (handle_common_theme_msg(hwnd, msg, wp, lp, *st, cres, msg == WM_CTLCOLORSTATIC && st->is_danger_static(reinterpret_cast<HWND>(lp)))) return cres;
   if (msg == WM_CLOSE) { if (st->can_close()) st->close_now(hwnd); return 0; }
-  if (msg == WM_DESTROY) { st->on_destroy(hwnd); st->alive.store(false); st->fonts.release(); return 0; }
+  if (msg == WM_DESTROY) { st->on_destroy(hwnd); st->alive.store(false); st->nc_title_font = nullptr; st->fonts.release(); return 0; }
   return Handler(hwnd, msg, wp, lp, st);
 }
 
@@ -569,11 +683,12 @@ bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const s
     RegisterClassExW(&wc);
   }
   st->dpi = owner ? GetDpiForWindow(owner) : 96;
-  int w = scale_px(dip_w, st->dpi), h = scale_px(dip_h, st->dpi);
+  int w = scale_px(dip_w, st->dpi), h = scale_px(dip_h + 6, st->dpi);
   POINT p = center_dialog_pos(owner, w, h);
   if (owner) EnableWindow(owner, FALSE);
   auto holder = st;
-  HWND dlg = CreateWindowExW(WS_EX_DLGMODALFRAME, cls_name, title.c_str(), style, p.x, p.y, w, h, owner, nullptr, hinst, &holder);
+  DWORD clean_style = (style & ~(WS_CAPTION | WS_SYSMENU)) | WS_POPUP;
+  HWND dlg = CreateWindowExW(0, cls_name, title.c_str(), clean_style, p.x, p.y, w, h, owner, nullptr, hinst, &holder);
   if (!dlg) { if (owner) EnableWindow(owner, TRUE); return false; }
   if (!(style & WS_VISIBLE)) { ShowWindow(dlg, SW_SHOW); UpdateWindow(dlg); }
   MSG m{}; BOOL gm = 1;
@@ -840,8 +955,8 @@ void about_sync_theme_controls(HWND hwnd, AboutDialogState* st) {
   BOOL en = (st->cur_theme == "paper") ? FALSE : TRUE;
   for (HWND b : {st->btn_mode_light, st->btn_mode_dark, st->btn_mode_auto}) if (b) EnableWindow(b, en);
   if (st->lbl_theme_name) SetWindowTextW(st->lbl_theme_name, theme_display_name(st->cur_theme).c_str());
-  apply_dark_titlebar(hwnd, st->tg.is_dark);
-  RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+  apply_dark_titlebar(hwnd, st->tg.is_dark, st->tg.border);
+  RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi, bool active, COLORREF track_bg) {
@@ -1437,31 +1552,54 @@ LRESULT track_info_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::sha
     case WM_PAINT: {
       PAINTSTRUCT ps{}; HDC hdc = BeginPaint(hwnd, &ps);
       auto S = [&](int d) { return st->S(d); };
-      draw_round_box(hdc, st->list_rc, S(16), st->tg.card, st->tg.border, 1);
-      int saved = SaveDC(hdc), pad_x = S(14), lbl_w = S(86);
+      int lw = st->list_rc.right - st->list_rc.left, lh = st->list_rc.bottom - st->list_rc.top;
+      HDC mem_dc = (lw > 0 && lh > 0) ? CreateCompatibleDC(hdc) : nullptr;
+      HBITMAP mem_bmp = mem_dc ? CreateCompatibleBitmap(hdc, lw, lh) : nullptr;
+      HGDIOBJ old_bmp = (mem_dc && mem_bmp) ? SelectObject(mem_dc, mem_bmp) : nullptr;
+      HDC paint_dc = (mem_dc && mem_bmp) ? mem_dc : hdc;
+      if (paint_dc == mem_dc) {
+        RECT bg_rc{0, 0, lw, lh}; FillRect(mem_dc, &bg_rc, st->tg.br_bg);
+        SetViewportOrgEx(mem_dc, -st->list_rc.left, -st->list_rc.top, nullptr);
+      }
+      draw_round_box(paint_dc, st->list_rc, S(16), st->tg.card, st->tg.border, 1);
+      int saved = SaveDC(paint_dc), pad_x = S(14), lbl_w = S(86);
       RECT inner = st->list_rc; InflateRect(&inner, -1, -1);
-      IntersectClipRect(hdc, inner.left, inner.top, inner.right, inner.bottom);
-      SetBkMode(hdc, TRANSPARENT);
+      IntersectClipRect(paint_dc, inner.left, inner.top, inner.right, inner.bottom);
+      SetBkMode(paint_dc, TRANSPARENT);
       for (size_t i = 0; i < st->rows.size(); ++i) {
         const auto& r = st->rows[i];
         RECT dr{inner.left, st->list_rc.top + r.rc.top - st->scroll_y, inner.right, st->list_rc.top + r.rc.bottom - st->scroll_y};
         if (dr.bottom < inner.top || dr.top > inner.bottom) continue;
-        if (static_cast<int>(i) == st->hover_idx && r.copyable) FillRect(hdc, &dr, st->tg.br_hover);
-        HGDIOBJ old_f = SelectObject(hdc, st->font_small); SetTextColor(hdc, st->tg.text_sec);
+        if (static_cast<int>(i) == st->hover_idx && r.copyable) FillRect(paint_dc, &dr, st->tg.br_hover);
+        HGDIOBJ old_f = SelectObject(paint_dc, st->font_small); SetTextColor(paint_dc, st->tg.text_sec);
         RECT lrc{dr.left + pad_x, dr.top + S(8), dr.left + pad_x + lbl_w, dr.bottom - S(8)};
-        DrawTextW(hdc, r.label.c_str(), -1, &lrc, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(hdc, st->font_body); SetTextColor(hdc, r.copyable ? st->tg.text : st->tg.text_sec);
+        DrawTextW(paint_dc, r.label.c_str(), -1, &lrc, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(paint_dc, st->font_body); SetTextColor(paint_dc, r.copyable ? st->tg.text : st->tg.text_sec);
         RECT vrc{dr.left + pad_x + lbl_w + S(10), dr.top + S(8), dr.right - pad_x, dr.bottom - S(8)};
-        DrawTextW(hdc, r.value_w.c_str(), -1, &vrc, DT_RIGHT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
-        SelectObject(hdc, old_f);
-        if (i + 1 < st->rows.size()) { RECT sep{dr.left + pad_x, dr.bottom - 1, dr.right - pad_x, dr.bottom}; FillRect(hdc, &sep, st->tg.br_border); }
+        DrawTextW(paint_dc, r.value_w.c_str(), -1, &vrc, DT_RIGHT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SelectObject(paint_dc, old_f);
+        if (i + 1 < st->rows.size()) { RECT sep{dr.left + pad_x, dr.bottom - 1, dr.right - pad_x, dr.bottom}; FillRect(paint_dc, &sep, st->tg.br_border); }
       }
-      RestoreDC(hdc, saved); EndPaint(hwnd, &ps); return 0;
+      RestoreDC(paint_dc, saved);
+      if (paint_dc == mem_dc) {
+        SetViewportOrgEx(mem_dc, 0, 0, nullptr);
+        BitBlt(hdc, st->list_rc.left, st->list_rc.top, lw, lh, mem_dc, 0, 0, SRCCOPY);
+      }
+      if (old_bmp) SelectObject(mem_dc, old_bmp);
+      if (mem_bmp) DeleteObject(mem_bmp);
+      if (mem_dc) DeleteDC(mem_dc);
+      EndPaint(hwnd, &ps); return 0;
     }
-    case WM_MOUSEMOVE:
+    case WM_MOUSEMOVE: {
+      TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd, 0};
+      TrackMouseEvent(&tme);
       if (int hit = track_info_hit_row(st.get(), {static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))}); hit != st->hover_idx) {
         st->hover_idx = hit; InvalidateRect(hwnd, &st->list_rc, FALSE);
       }
+      return 0;
+    }
+    case WM_MOUSELEAVE:
+      if (st->hover_idx != -1) { st->hover_idx = -1; InvalidateRect(hwnd, &st->list_rc, FALSE); }
       return 0;
     case WM_SETCURSOR:
       if (LOWORD(lp) == HTCLIENT) {
