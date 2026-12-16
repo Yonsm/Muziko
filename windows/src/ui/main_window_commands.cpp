@@ -1003,7 +1003,7 @@ void MainWindow::on_command(WORD id) {
           }
           if (clear_ok) {
             if (!user_store_.clear_all()) show_toast(tr_u8("清除数据失败", "Failed to clear data"), true);
-            else { reload_after_store_reset(); show_toast(tr_u8("已清除本机数据", "Local data cleared"), false); }
+            else { reload_after_store_reset(); show_toast(tr_u8("已清除本机数据", "Local data cleared"), false); return false; }
           }
           return true;
         }
@@ -1023,6 +1023,7 @@ void MainWindow::on_command(WORD id) {
               if (url_in.empty()) { summary_.remote_url.clear(); summary_.remote_error.clear(); }
               clear_remote_caches(); layout(); bootstrap_health();
               show_toast(url_in.empty() ? tr_u8("已切回内置核心", "Switched to built-in core") : tr_u8("已连接远程服务", "Connected to remote service"), false);
+              return false;
             }
           }
           return true;

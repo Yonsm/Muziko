@@ -567,7 +567,7 @@ bool is_http_url(const wchar_t* u) { return u && (_wcsnicmp(u, L"http://", 7) ==
 void open_http_url(HWND hwnd, const std::wstring& u) { if (is_http_url(u.c_str())) ShellExecuteW(hwnd, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
 void open_http_url_u8(HWND hwnd, const std::string& u8) { open_http_url(hwnd, utf8_to_wide(u8)); }
 bool has_non_space(const std::wstring& s) { return std::any_of(s.begin(), s.end(), [](wchar_t c) { return !iswspace(c); }); }
-void set_text_redraw(HWND h, const wchar_t* s, BOOL erase = TRUE) { if (h) { SetWindowTextW(h, s); InvalidateRect(h, nullptr, erase); } }
+void set_text_redraw(HWND h, const wchar_t* s, BOOL erase = FALSE) { if (h) { SetWindowTextW(h, s); InvalidateRect(h, nullptr, erase); } }
 
 struct DialogBase {
   static constexpr int kHeaderDip = 52;
@@ -875,8 +875,10 @@ LRESULT CALLBACK modal_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       if (pt.y >= 0 && pt.y < st->header_h()) {
         RECT brc = st->header_back_rect();
         if (PtInRect(&brc, pt)) return HTCLIENT;
-        HWND child = ChildWindowFromPointEx(hwnd, pt, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED);
-        if (child && child != hwnd) return HTCLIENT;
+        if (st->header_hide_title) {
+          HWND child = ChildWindowFromPointEx(hwnd, pt, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED);
+          if (child && child != hwnd) return HTCLIENT;
+        }
         return HTCAPTION;
       }
       break;
@@ -981,6 +983,18 @@ LRESULT CALLBACK modal_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         RECT brc = st->header_back_rect();
         if (PtInRect(&brc, pt)) st->on_header_back(hwnd);
         return 0;
+      }
+      break;
+    }
+    case WM_CAPTURECHANGED: {
+      if (st->hdr_back_down) {
+        st->hdr_back_down = false;
+        st->invalidate_header(hwnd);
+      }
+      if (st->sb_dragging) {
+        st->sb_dragging = false;
+        if (!st->sb_hover && st->sb_alpha > 0.0f) SetTimer(hwnd, DialogBase::kTimerSbHold, 700, nullptr);
+        st->invalidate_sb(hwnd);
       }
       break;
     }
@@ -1280,6 +1294,7 @@ struct AboutInfoRow { std::wstring key, val, url; };
 
 struct AboutDialogState : DialogBase {
   ServiceSummary summary;
+  const ServiceSummary* live_summary = nullptr;
   std::string cur_theme, available_version, check_err;
   AudioQuality cur_quality = AudioQuality::High;
   CloseBehavior cur_close = CloseBehavior::Smart;
@@ -1294,7 +1309,7 @@ struct AboutDialogState : DialogBase {
   UpdateInfo check_result{}, available_update_info{};
   std::vector<RECT> card_rects, sep_rects, seg_rects;
   RECT theme_sep_rc{};
-  HWND lbl_theme_name = nullptr, btn_mode_light = nullptr, btn_mode_dark = nullptr, btn_mode_auto = nullptr, btn_copy_core = nullptr, btn_proxy = nullptr, btn_check_update = nullptr, lbl_check_status = nullptr;
+  HWND lbl_theme_name = nullptr, btn_mode_light = nullptr, btn_mode_dark = nullptr, btn_mode_auto = nullptr, btn_copy_core = nullptr, btn_proxy = nullptr, lbl_music_dir = nullptr, btn_check_update = nullptr, lbl_check_status = nullptr;
   bool is_danger_static(HWND c) const override { return c == lbl_check_status && check_status_err; }
   void on_destroy(HWND hwnd) override { KillTimer(hwnd, kTimerAboutCopyReset); KillTimer(hwnd, kTimerAboutCheckSpin); }
 };
@@ -1381,15 +1396,29 @@ void about_scroll_to(HWND hwnd, AboutDialogState* st, int new_y) {
   int dy = st->scroll_y - new_y;
   if (dy == 0) return;
   st->scroll_y = new_y;
-  RECT cli{}; GetClientRect(hwnd, &cli);
-  RECT clip{0, st->header_h(), cli.right, cli.bottom};
-  ScrollWindowEx(hwnd, 0, dy, &clip, &clip, nullptr, nullptr, SW_SCROLLCHILDREN | SW_INVALIDATE);
+  struct MoveCtx { HWND parent; int dy; int header_h; };
+  MoveCtx ctx{hwnd, dy, st->header_h()};
+  EnumChildWindows(hwnd, [](HWND c, LPARAM lp) -> BOOL {
+    auto* ctx = reinterpret_cast<MoveCtx*>(lp);
+    if (GetParent(c) != ctx->parent) return TRUE;
+    RECT rc{};
+    if (!GetWindowRect(c, &rc)) return TRUE;
+    MapWindowPoints(HWND_DESKTOP, ctx->parent, reinterpret_cast<POINT*>(&rc), 2);
+    int ny = rc.top + ctx->dy, w = rc.right - rc.left, h = rc.bottom - rc.top;
+    SetWindowPos(c, nullptr, rc.left, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+    if (ny + h <= ctx->header_h) SetWindowRgn(c, CreateRectRgn(0, 0, 0, 0), FALSE);
+    else if (ny < ctx->header_h) SetWindowRgn(c, CreateRectRgn(0, ctx->header_h - ny, w, h), FALSE);
+    else SetWindowRgn(c, nullptr, FALSE);
+    return TRUE;
+  }, reinterpret_cast<LPARAM>(&ctx));
   for (auto& r : st->card_rects) OffsetRect(&r, 0, dy);
   for (auto& r : st->sep_rects) OffsetRect(&r, 0, dy);
   for (auto& r : st->seg_rects) OffsetRect(&r, 0, dy);
   OffsetRect(&st->theme_sep_rc, 0, dy);
   st->update_overlay_sb(hwnd, st->content_h, st->view_h, st->scroll_y, st->header_h(), true);
-  UpdateWindow(hwnd);
+  RECT cli{}; GetClientRect(hwnd, &cli);
+  RECT clip{0, st->header_h(), cli.right, cli.bottom};
+  RedrawWindow(hwnd, &clip, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_ptr<AboutDialogState>& st) {
@@ -1496,7 +1525,7 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
       } else {
         begin_row(tr(L"曲库目录", L"Music Folder"));
         std::wstring dir_str = st->summary.root_dir.empty() ? tr(L"未设置", L"Not set") : utf8_to_wide(st->summary.root_dir);
-        mk_static(hwnd, *st, dir_str.c_str(), ctrl_x, cur_y + (row_h - S(20)) / 2, ctrl_w - btn_w - act_gap, S(20), f_small, true, false, SS_RIGHT | SS_CENTERIMAGE | SS_PATHELLIPSIS);
+        st->lbl_music_dir = mk_static(hwnd, *st, dir_str.c_str(), ctrl_x, cur_y + (row_h - S(20)) / 2, ctrl_w - btn_w - act_gap, S(20), f_small, true, false, SS_RIGHT | SS_CENTERIMAGE | SS_PATHELLIPSIS);
         mk_btn(hwnd, tr(L"切换", L"Switch"), ctrl_right - btn_w, py(), btn_w, btn_h, kIdAboutPickDir, f_small);
         cur_y += row_h;
       }
@@ -1749,6 +1778,13 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
           case kIdAboutAutoUpdate: st->cur_auto_check_update = !st->cur_auto_check_update; break;
           case kIdAboutCopyCore:
             if (st->btn_copy_core) { st->copied_core_hint = true; set_text_redraw(st->btn_copy_core, tr(L"已复制服务地址 ✓", L"Copied URL ✓"), FALSE); SetTimer(hwnd, kTimerAboutCopyReset, 1400, nullptr); }
+            break;
+          case kIdAboutPickDir:
+            if (st->live_summary) {
+              st->summary.root_dir = st->live_summary->root_dir;
+              std::wstring dir_str = st->summary.root_dir.empty() ? tr(L"未设置", L"Not set") : utf8_to_wide(st->summary.root_dir);
+              set_text_redraw(st->lbl_music_dir, dir_str.c_str(), FALSE);
+            }
             break;
           default: break;
         }
@@ -2899,7 +2935,7 @@ void sync_transfer_tab(HWND hwnd, const std::shared_ptr<TransferDialogState>& st
   ShowWindow(st->btn_open_url, (qr && !st->open_url.empty()) ? SW_SHOW : SW_HIDE);
   for (HWND h : {st->hwnd_text_hint, st->hwnd_edit, st->hwnd_text_status, st->btn_copy, st->btn_import}) ShowWindow(h, qr ? SW_HIDE : SW_SHOW);
   if (qr) start_transfer_qr(hwnd, st, false); else stop_transfer_session(hwnd, st);
-  InvalidateRect(st->btn_tab_qr, nullptr, FALSE); InvalidateRect(st->btn_tab_text, nullptr, FALSE); InvalidateRect(hwnd, nullptr, TRUE);
+  InvalidateRect(st->btn_tab_qr, nullptr, FALSE); InvalidateRect(st->btn_tab_text, nullptr, FALSE); InvalidateRect(hwnd, nullptr, FALSE);
 }
 
 LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_ptr<TransferDialogState>& st) {
@@ -2964,7 +3000,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       set_text_redraw(st->hwnd_qr_status, st->has_lan
           ? (st->is_refresh ? tr(L"二维码已刷新，等待扫码…", L"QR refreshed, waiting for scan…") : tr(L"等待扫码…", L"Waiting for scan…"))
           : tr(L"未检测到局域网，可点击下方打开迁移页", L"No LAN detected, click below to open transfer page"));
-      if (st->tab == 0) InvalidateRect(hwnd, &st->qr.rect, TRUE);
+      if (st->tab == 0) InvalidateRect(hwnd, &st->qr.rect, FALSE);
       SetTimer(hwnd, kTimerTfPoll, 1500, nullptr);
       return 0;
     }
@@ -3473,7 +3509,7 @@ struct UpdateDialogState : DialogBase {
     if (btn_ignore) EnableWindow(btn_ignore, !b);
     if (btn_action) { EnableWindow(btn_action, !b); SetWindowTextW(btn_action, b ? tr(L"更新中…", L"Updating…") : (info.can_in_place_exe_update() ? tr(L"立即更新", L"Update Now") : tr(L"前往下载", L"Download"))); }
     if (btn_cancel) SetWindowTextW(btn_cancel, b ? tr(L"取消下载", L"Cancel") : tr(L"稍后", L"Later"));
-    InvalidateRect(hwnd, &prog_rc, TRUE);
+    InvalidateRect(hwnd, &prog_rc, FALSE);
     if (r) { action = UpdateDialogAction::AppliedAndRestart; close_now(hwnd); }
   }
   bool custom_static_color(HWND c, HDC hdc, LRESULT& out) const override {
@@ -3741,7 +3777,7 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary, const UserStor
                        std::wstring* out_cmd, AboutLiveCallback on_live_cmd,
                        const UpdateInfo* available_update, AboutUpdateCheckedCallback on_update_checked) {
   auto st = std::make_shared<AboutDialogState>();
-  st->summary = summary; st->cur_theme = personal.theme.empty() ? "auto" : personal.theme;
+  st->summary = summary; st->live_summary = &summary; st->cur_theme = personal.theme.empty() ? "auto" : personal.theme;
   st->cur_quality = personal.quality; st->cur_close = ConfigStore::load().close_behavior;
   st->cur_proxy = personal.force_proxy; st->cur_auto_check_update = personal.auto_check_update;
   if (available_update && available_update->has_update && !available_update->latest_version.empty()) {
