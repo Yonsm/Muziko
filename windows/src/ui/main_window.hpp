@@ -234,6 +234,7 @@ class MainWindow {
   Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_active_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> search_hist_fmt_;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> search_bar_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> np_title_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> np_sub_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> np_tag_fmt_;
@@ -251,6 +252,9 @@ class MainWindow {
   MainTab active_tab_ = MainTab::Discover;
   MineSubTab mine_sub_ = MineSubTab::Favorites;
   OverlayMode overlay_ = OverlayMode::None;
+  bool overlay_anim_active_ = false;
+  float overlay_anim_ = 1.0f;
+  uint64_t overlay_anim_start_ms_ = 0;
   bool lyrics_in_cover_ = false;
   int lyric_scroll_offset_ = 0;
   int lyric_hover_idx_ = -1;

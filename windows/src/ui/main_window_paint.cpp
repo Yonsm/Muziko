@@ -115,6 +115,7 @@ bool MainWindow::ensure_paint_resources() {
       {&lrc_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 19.0f, true, true, false},
       {&lrc_active_fmt_, DWRITE_FONT_WEIGHT_SEMI_BOLD, 21.0f, true, true, false},
       {&search_hist_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, true},
+      {&search_bar_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 14.0f, false, true, true},
       {&np_title_fmt_, DWRITE_FONT_WEIGHT_BOLD, 18.5f, false, true, false},
       {&np_sub_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, false},
       {&np_tag_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 11.0f, true, true, false},
@@ -539,6 +540,16 @@ void MainWindow::on_paint() {
     dock_.icons().draw(dc, brush, rc, ico, ico_sz);
   };
 
+  bool ov_pushed = false;
+  if (overlay_ != OverlayMode::None && overlay_anim_active_ && overlay_anim_ < 0.999f) {
+    D2D1_LAYER_PARAMETERS1 lp = D2D1::LayerParameters1(
+        D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+        D2D1::IdentityMatrix(), 0.15f + 0.85f * overlay_anim_);
+    dc->PushLayer(lp, nullptr);
+    dc->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, (1.0f - overlay_anim_) * 24.0f));
+    ov_pushed = true;
+  }
+
   if (overlay_ == OverlayMode::None) {
     std::wstring brand_txt = tr(L"众乐乐", L"Muziko");
     float txt_w = measure_text_w(dw, title_fmt, brand_txt, 200.0f, 40.0f, 64.0f) + 4.0f;
@@ -607,11 +618,11 @@ void MainWindow::on_paint() {
     float sx = s_rc.left;
     card_rr(dc, brush, s_rc, 12.0f, theme_.card, search_focused_ ? theme_.accent : theme_.border, search_focused_ ? 1.5f : 1.0f);
     std::string cur_q = get_search_edit_text();
-    if (popup_menu_.open && search_hist_fmt_) {
+    if (popup_menu_.open && search_bar_fmt_) {
       float right_res = cur_q.empty() ? 38.0f : 72.0f;
       std::wstring disp = cur_q.empty() ? std::wstring(search_placeholder_for_tab(active_tab_)) : utf8_to_wide(cur_q);
       D2D1_COLOR_F col = cur_q.empty() ? theme_.text_secondary : theme_.text_primary;
-      draw_txt(dc, brush, search_hist_fmt_.Get(), {s_rc.left + 16.0f, s_rc.top + 8.0f, s_rc.right - right_res, s_rc.bottom - 8.0f}, disp, col);
+      draw_txt(dc, brush, search_bar_fmt_.Get(), {s_rc.left + 16.0f, s_rc.top + 8.0f, s_rc.right - right_res, s_rc.bottom - 8.0f}, disp, col);
     }
     if (cur_q.empty()) {
       brush->SetColor(search_focused_ ? theme_.accent : theme_.text_secondary);
@@ -1055,6 +1066,11 @@ void MainWindow::on_paint() {
       slow_cancel_rc_ = brc;
       draw_pill(dc, brush, btn_fmt, brc, 13.0f, tr(L"取消", L"Cancel"), theme_.surface_hover, theme_.text_primary);
     }
+  }
+
+  if (ov_pushed) {
+    dc->SetTransform(D2D1::Matrix3x2F::Identity());
+    dc->PopLayer();
   }
 
   if (overlay_ == OverlayMode::None) {

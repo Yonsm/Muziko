@@ -51,7 +51,7 @@ enum class AboutAction {
 
 /// 设置弹窗实时回调：返回 true 表示调用方已实时处理该指令且保持设置窗口打开；
 /// 返回 false 则按兼容逻辑关闭窗口并返回 AboutAction::Command。
-using AboutLiveCallback = std::function<bool(const std::wstring& cmd)>;
+using AboutLiveCallback = std::function<bool(HWND about_hwnd, const std::wstring& cmd)>;
 
 /// 设置弹窗内手动检查更新完成回调，用于同步主窗口的可用更新状态与提示。
 using AboutUpdateCheckedCallback =

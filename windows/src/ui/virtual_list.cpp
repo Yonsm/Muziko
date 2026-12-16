@@ -274,7 +274,7 @@ bool VirtualList::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwri
   }
   return make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 14.0f, false, true, title_fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_SEMI_BOLD, 14.0f, false, true, title_active_fmt_) &&
-         make_text_format(dwrite, DWRITE_FONT_WEIGHT_SEMI_BOLD, 13.5f, true, false, empty_fmt_) &&
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 13.5f, true, false, empty_fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 12.0f, false, true, sub_fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 10.5f, true, false, badge_fmt_);
 }
