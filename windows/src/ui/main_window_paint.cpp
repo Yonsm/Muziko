@@ -1605,12 +1605,14 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
   int hit_idx = lhit.index;
   POINT pt{}; GetCursorPos(&pt);
   std::vector<PopupMenuItem> items;
-  auto add = [&](std::wstring lbl, std::function<void()> fn, bool danger = false) { menu_add(items, std::move(lbl), std::move(fn), false, false, danger); };
+  auto add = [&](std::wstring lbl, std::function<void()> fn, IconKind icon = IconKind::Count, bool danger = false) {
+    menu_add(items, std::move(lbl), std::move(fn), false, false, danger, L"", false, icon);
+  };
 
   if (t.kind == "podcast_feed") {
     bool sub = user_store_.is_podcast_subscribed(t.url);
     PodcastFeed feed = track_to_podcast_feed(t);
-    add(tr(L"立即播放", L"Play Now"), [this, feed]() { open_podcast_feed(feed, false); });
+    add(tr(L"立即播放", L"Play Now"), [this, feed]() { open_podcast_feed(feed, false); }, IconKind::Play);
     if (summary_.can_write_library()) {
       add(tr(L"下载频道", L"Download Show"), [this, feed]() {
         run_bg_task([this, fid = feed.id, furl = feed.url]() -> std::function<void()> {
@@ -1621,14 +1623,14 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
             else start_batch_download(std::move(eps));
           };
         });
-      });
+      }, IconKind::Download);
     }
     add(sub ? tr(L"取消订阅", L"Unfollow") : tr(L"订阅频道", L"Follow"), [this, feed]() {
       bool added = user_store_.toggle_podcast_sub(feed);
       show_toast((added ? std::string(tr_u8("已订阅：", "Followed: ")) : std::string(tr_u8("已取消订阅：", "Unfollowed: "))) + feed.name, false);
       if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcast) load_mine(); else invalidate();
-    });
-    if (!t.url.empty()) add(tr(L"复制链接", L"Copy Link"), [this, url = t.url]() { copy_to_clipboard(url); });
+    }, sub ? IconKind::HeartFill : IconKind::Heart);
+    if (!t.url.empty()) add(tr(L"复制链接", L"Copy Link"), [this, url = t.url]() { copy_to_clipboard(url); }, IconKind::Copy);
     open_popup_menu(pt, align_right, std::move(items));
     return;
   }
@@ -1637,9 +1639,9 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
     bool is_libdir = (t.source == "_libdir"), is_local = (t.source == "_local"), is_online_pl = !is_local && !is_libdir;
     std::optional<PlaylistInfo> local_pl;
     if (is_local) for (const auto& p : user_store_.playlists) if (p.id == t.rid) { local_pl = p; break; }
-    add(tr(L"立即播放", L"Play Now"), [this, t]() { open_collection_item(t, false); });
+    add(tr(L"立即播放", L"Play Now"), [this, t]() { open_collection_item(t, false); }, IconKind::Play);
     if (is_libdir && !summary_.is_remote() && !summary_.root_dir.empty())
-      add(tr(L"打开目录", L"Open Folder"), [this, rid = t.rid]() { open_local_folder(hwnd_, summary_.root_dir, rid); });
+      add(tr(L"打开目录", L"Open Folder"), [this, rid = t.rid]() { open_local_folder(hwnd_, summary_.root_dir, rid); }, IconKind::Folder);
     bool has_dl = !is_libdir && summary_.can_write_library() &&
         (!is_local || (local_pl && std::any_of(local_pl->items.begin(), local_pl->items.end(), [](const TrackItem& x) { return x.is_downloadable(); })));
     if (has_dl) {
@@ -1654,7 +1656,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
             else start_batch_download(tracks, dl_dir);
           };
         });
-      });
+      }, IconKind::Download);
     }
     if (is_online_pl) {
       add(tr(L"存为歌单", L"Save as Playlist"), [this, t]() {
@@ -1672,7 +1674,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
             show_toast(std::string(tr_u8("已存为歌单「", "Saved as playlist \"")) + name + tr_u8("」（", "\" (") + std::to_string(tracks.size()) + tr_u8(" 首）", " tracks)"));
           };
         });
-      });
+      }, IconKind::PlaylistAdd);
     }
     auto exp_srcs = exportable_playlist_sources();
     if (is_online_pl) exp_srcs.erase(std::remove(exp_srcs.begin(), exp_srcs.end(), t.source), exp_srcs.end());
@@ -1686,7 +1688,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
           if (is_libdir) export_playlist_async(src, "", {}, t.rid);
           else if (local_pl) export_playlist_async(src, local_pl->name, local_pl->items, "");
           else export_playlist_async(src, t.title, {}, "", t.source, t.rid);
-        });
+        }, IconKind::Export);
       }
     }
     if (local_pl) {
@@ -1697,12 +1699,12 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
           if (!user_store_.rename_playlist(local_pl->id, next_name)) show_toast(tr_u8("已存在同名歌单", "Playlist with the same name already exists"), true);
           else load_mine();
         }
-      });
+      }, IconKind::Copy);
       add(tr(L"删除歌单", L"Delete"), [this, local_pl]() {
         if (dialogs::confirm_action(hwnd_, tr(L"删除歌单", L"Delete Playlist"), utf8_to_wide(std::string(tr_u8("确定删除歌单「", "Delete playlist \"")) + local_pl->name + tr_u8("」吗？", "\"?")))) {
           user_store_.delete_playlist(local_pl->id); load_mine();
         }
-      }, true);
+      }, IconKind::Trash, true);
     }
     open_popup_menu(pt, align_right, std::move(items));
     return;
@@ -1710,15 +1712,15 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
 
   bool is_radio = (t.kind == "radio");
   bool fav = is_radio ? user_store_.is_radio_subscribed(t.canonical_key(), t.url) : user_store_.is_favorite(t.canonical_key());
-  add(tr(L"立即播放", L"Play Now"), [this, hit_idx]() { play_list_row(hit_idx); });
+  add(tr(L"立即播放", L"Play Now"), [this, hit_idx]() { play_list_row(hit_idx); }, IconKind::Play);
   if (overlay_ != OverlayMode::Queue && !is_radio)
-    add(tr(L"下一首播", L"Play Next"), [this, t]() { if (player_.enqueue_next(t)) active_queue_title_.clear(); invalidate(); });
-  add(fav ? tr(L"取消收藏", L"Unfavorite") : (is_radio ? tr(L"收藏电台", L"Favorite") : tr(L"加入收藏", L"Favorite")), [this, t]() { toggle_track_favorite(t); });
-  if (!is_radio) add(tr(L"加入歌单", L"Add to Playlist"), [this, t, pt]() { open_add_to_playlist_menu(t, pt); });
+    add(tr(L"下一首播", L"Play Next"), [this, t]() { if (player_.enqueue_next(t)) active_queue_title_.clear(); invalidate(); }, IconKind::Queue);
+  add(fav ? tr(L"取消收藏", L"Unfavorite") : (is_radio ? tr(L"收藏电台", L"Favorite") : tr(L"加入收藏", L"Favorite")), [this, t]() { toggle_track_favorite(t); }, fav ? IconKind::HeartFill : IconKind::Heart);
+  if (!is_radio) add(tr(L"加入歌单", L"Add to Playlist"), [this, t, pt]() { open_add_to_playlist_menu(t, pt); }, IconKind::PlaylistAdd);
   if (summary_.can_write_library() && t.is_downloadable())
-    add(t.kind == "podcast" ? tr(L"下载单集", L"Download") : tr(L"下载歌曲", L"Download"), [this, t]() { start_batch_download({t}); });
+    add(t.kind == "podcast" ? tr(L"下载单集", L"Download") : tr(L"下载歌曲", L"Download"), [this, t]() { start_batch_download({t}); }, IconKind::Download);
   menu_sep(items);
-  add(tr(L"曲目详情", L"Track Info"), [this, t]() { show_track_info(t); });
+  add(tr(L"曲目详情", L"Track Info"), [this, t]() { show_track_info(t); }, IconKind::Info);
   if (t.kind == "library" && !summary_.is_remote() && !summary_.root_dir.empty() && !t.local_file().empty()) {
     add(tr(L"打开目录", L"Open Folder"), [this, t]() {
       std::string p = summary_.root_dir;
@@ -1727,14 +1729,14 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
       std::replace(p.begin(), p.end(), '/', '\\');
       std::wstring args = L"/select,\"" + utf8_to_wide(p) + L"\"";
       ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
-    });
+    }, IconKind::Folder);
   }
   if (overlay_ == OverlayMode::Queue) {
     menu_sep(items);
-    add(tr(L"移出队列", L"Remove from Queue"), [this, hit_idx]() { remove_queue_item_at(queue_real_index(hit_idx)); }, true);
+    add(tr(L"移出队列", L"Remove from Queue"), [this, hit_idx]() { remove_queue_item_at(queue_real_index(hit_idx)); }, IconKind::Trash, true);
   } else if (summary_.can_write_library() && t.kind == "library" && !t.local_file().empty()) {
     menu_sep(items);
-    add(tr(L"删除曲目", L"Delete Track"), [this, t]() { confirm_delete_local_track(t); }, true);
+    add(tr(L"删除曲目", L"Delete Track"), [this, t]() { confirm_delete_local_track(t); }, IconKind::Trash, true);
   }
   open_popup_menu(pt, align_right, std::move(items));
 }
@@ -1746,10 +1748,14 @@ void MainWindow::open_popup_menu(POINT screen_pt, bool align_right, std::vector<
   float win_w = d2d_.dip_width(), win_h = d2d_.dip_height(), max_lbl_w = 120.0f;
   IDWriteFactory1* dw = d2d_.dwrite();
   if (dw && ensure_paint_resources() && menu_fmt_) {
+    bool any_leading = std::any_of(items.begin(), items.end(), [](const auto& it) {
+      return it.checked || it.icon != IconKind::Count;
+    });
+    float pad_w = any_leading ? 56.0f : 36.0f;
     for (const auto& it : items) {
       if (it.is_separator) continue;
-      float extra = it.badge.empty() ? 0.0f : (static_cast<float>(it.badge.size()) * 8.0f + 22.0f);
-      max_lbl_w = std::max(max_lbl_w, measure_text_w(dw, menu_fmt_.Get(), it.label, 320.0f, 32.0f, 0.0f) + 46.0f + extra);
+      float extra = (it.badge.empty() ? 0.0f : (static_cast<float>(it.badge.size()) * 8.0f + 22.0f)) + (it.show_dot ? 14.0f : 0.0f);
+      max_lbl_w = std::max(max_lbl_w, measure_text_w(dw, menu_fmt_.Get(), it.label, 320.0f, 32.0f, 0.0f) + pad_w + extra);
     }
   }
   float menu_w = std::clamp(max_lbl_w, 164.0f, std::min(300.0f, std::max(164.0f, win_w - 16.0f)));
@@ -1805,7 +1811,8 @@ void MainWindow::paint_popup_menu(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* 
   draw_shadow_card(dc, brush, pr, 12.0f, 13.0f, 5.0f, theme_.is_dark ? 0.42f : 0.14f, theme_);
   dc->PushAxisAlignedClip({pr.left + 1.0f, pr.top + 2.0f, pr.right - 1.0f, pr.bottom - 2.0f}, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
   float y = pr.top + kMenuPadY - popup_menu_.scroll_y;
-  bool any_checked = std::any_of(popup_menu_.items.begin(), popup_menu_.items.end(), [](const auto& it) { return it.checked; });
+  bool any_leading = std::any_of(popup_menu_.items.begin(), popup_menu_.items.end(),
+                                 [](const auto& it) { return it.checked || it.icon != IconKind::Count; });
   for (int i = 0; i < static_cast<int>(popup_menu_.items.size()); ++i) {
     const auto& it = popup_menu_.items[static_cast<size_t>(i)];
     float ih = it.is_separator ? kMenuSepH : kMenuItemH;
@@ -1816,9 +1823,21 @@ void MainWindow::paint_popup_menu(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* 
         dc->DrawLine({pr.left + 12.0f, ly}, {pr.right - 12.0f, ly}, brush, 1.0f);
       } else {
         D2D1_RECT_F row_rc{pr.left + 6.0f, y + 1.0f, pr.right - 6.0f, y + kMenuItemH - 1.0f};
-        if (i == popup_menu_.hover_idx && !it.disabled) fill_rr(dc, brush, row_rc, 7.0f, theme_.surface_hover);
-        float text_l = row_rc.left + (any_checked ? 26.0f : 12.0f), text_r = row_rc.right - 10.0f;
-        if (it.checked) draw_txt(dc, brush, btn_fmt_.Get(), {row_rc.left + 4.0f, row_rc.top, row_rc.left + 24.0f, row_rc.bottom}, L"✓", theme_.accent);
+        bool hovered = (i == popup_menu_.hover_idx && !it.disabled);
+        if (hovered) fill_rr(dc, brush, row_rc, 7.0f, theme_.surface_hover);
+        float text_l = row_rc.left + (any_leading ? 32.0f : 12.0f), text_r = row_rc.right - 10.0f;
+        D2D1_COLOR_F fg = it.is_danger ? theme_.danger : (it.checked ? theme_.accent : theme_.text_primary);
+        if (it.disabled) fg.a *= 0.38f;
+        D2D1_RECT_F lead_rc{row_rc.left + 8.0f, row_rc.top, row_rc.left + 26.0f, row_rc.bottom};
+        if (it.checked) {
+          brush->SetColor(fg);
+          dock_.icons().draw(dc, brush, lead_rc, IconKind::Check, 14.0f, 2.0f);
+        } else if (it.icon != IconKind::Count) {
+          D2D1_COLOR_F ico_col = it.is_danger ? theme_.danger : (hovered ? theme_.text_primary : theme_.text_secondary);
+          if (it.disabled) ico_col.a *= 0.38f;
+          brush->SetColor(ico_col);
+          dock_.icons().draw(dc, brush, lead_rc, it.icon, 14.5f, 1.75f);
+        }
         if (!it.badge.empty()) {
           float bw = std::clamp(static_cast<float>(it.badge.size()) * 8.0f + 12.0f, 26.0f, 64.0f);
           D2D1_RECT_F brc{row_rc.right - 8.0f - bw, row_rc.top + 6.0f, row_rc.right - 8.0f, row_rc.bottom - 6.0f};
@@ -1830,8 +1849,6 @@ void MainWindow::paint_popup_menu(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* 
           dc->FillEllipse(D2D1::Ellipse({text_r - 5.0f, (row_rc.top + row_rc.bottom) * 0.5f}, 3.5f, 3.5f), brush);
           text_r -= 14.0f;
         }
-        D2D1_COLOR_F fg = it.is_danger ? theme_.danger : (it.checked ? theme_.accent : theme_.text_primary);
-        if (it.disabled) fg.a *= 0.38f;
         draw_txt(dc, brush, menu_fmt_.Get(), {text_l, row_rc.top, std::max(text_l + 10.0f, text_r), row_rc.bottom}, it.label, fg);
       }
     }
