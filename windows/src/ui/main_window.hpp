@@ -196,6 +196,7 @@ class MainWindow {
   void create_search_edit();
   void sync_search_edit_font();
   void sync_search_edit_theme();
+  bool popup_overlaps_search() const;
   void sync_search_edit_layout();
   void set_search_edit_text(const std::string& utf8);
   std::string get_search_edit_text() const;

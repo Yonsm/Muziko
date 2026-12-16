@@ -264,8 +264,16 @@ void MainWindow::sync_search_edit_font() {
                          OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei UI");
   if (!nf) return;
   SendMessageW(search_edit_, WM_SETFONT, reinterpret_cast<WPARAM>(nf), TRUE);
+  SendMessageW(search_edit_, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(0, 0));
   if (search_edit_font_) DeleteObject(search_edit_font_);
   search_edit_font_ = nf;
+}
+
+bool MainWindow::popup_overlaps_search() const {
+  if (!popup_menu_.open) return false;
+  D2D1_RECT_F s = search_bar_rect();
+  const D2D1_RECT_F& p = popup_menu_.rect;
+  return p.left < s.right && p.right > s.left && p.top < s.bottom && p.bottom > s.top;
 }
 
 void MainWindow::sync_search_edit_theme() {
@@ -278,7 +286,7 @@ void MainWindow::sync_search_edit_theme() {
 
 void MainWindow::sync_search_edit_layout() {
   if (!search_edit_) return;
-  if (overlay_ != OverlayMode::None || popup_menu_.open) {
+  if (overlay_ != OverlayMode::None || popup_overlaps_search()) {
     if (overlay_ != OverlayMode::None && GetFocus() == search_edit_) SetFocus(hwnd_);
     if (overlay_ != OverlayMode::None) search_history_open_ = false;
     if (last_search_edit_visible_) { ShowWindow(search_edit_, SW_HIDE); last_search_edit_visible_ = false; }
@@ -287,10 +295,22 @@ void MainWindow::sync_search_edit_layout() {
   float scale = d2d_.dpi() / 96.0f;
   D2D1_RECT_F s = search_bar_rect();
   float right_res = get_search_edit_text().empty() ? 38.0f : 72.0f;
+  int box_top = static_cast<int>(std::lround(s.top * scale));
+  int box_bot = static_cast<int>(std::lround(s.bottom * scale));
+  int th = static_cast<int>(std::lround(18.0f * scale));
+  if (search_edit_font_ && hwnd_) {
+    if (HDC hdc = GetDC(hwnd_)) {
+      HGDIOBJ old = SelectObject(hdc, search_edit_font_);
+      TEXTMETRICW tm{};
+      if (GetTextMetricsW(hdc, &tm) && tm.tmHeight > 0) th = tm.tmHeight;
+      SelectObject(hdc, old);
+      ReleaseDC(hwnd_, hdc);
+    }
+  }
   int x = static_cast<int>(std::lround((s.left + 16.0f) * scale));
-  int y = static_cast<int>(std::lround((s.top + 9.0f) * scale));
+  int y = box_top + (std::max)(2, (box_bot - box_top - th) / 2);
   int w = (std::max)(20, static_cast<int>(std::lround((s.right - s.left - 16.0f - right_res) * scale)));
-  int h = (std::max)(18, static_cast<int>(std::lround((s.bottom - s.top - 16.0f) * scale)));
+  int h = (std::min)((std::max)(18, box_bot - y - 2), th + 2);
   RECT cur{x, y, x + w, y + h};
   if (!last_search_edit_visible_ || memcmp(&cur, &last_search_edit_px_, sizeof(RECT)) != 0) {
     MoveWindow(search_edit_, x, y, w, h, TRUE);

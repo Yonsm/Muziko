@@ -625,11 +625,11 @@ void MainWindow::on_paint() {
     float sx = s_rc.left;
     card_rr(dc, brush, s_rc, 12.0f, theme_.card, search_focused_ ? theme_.accent : theme_.border, search_focused_ ? 1.5f : 1.0f);
     std::string cur_q = get_search_edit_text();
-    if (popup_menu_.open && search_bar_fmt_) {
+    if (popup_overlaps_search() && search_bar_fmt_) {
       float right_res = cur_q.empty() ? 38.0f : 72.0f;
       std::wstring disp = cur_q.empty() ? std::wstring(search_placeholder_for_tab(active_tab_)) : utf8_to_wide(cur_q);
       D2D1_COLOR_F col = cur_q.empty() ? theme_.text_secondary : theme_.text_primary;
-      draw_txt(dc, brush, search_bar_fmt_.Get(), {s_rc.left + 16.0f, s_rc.top + 8.0f, s_rc.right - right_res, s_rc.bottom - 8.0f}, disp, col);
+      draw_txt(dc, brush, search_bar_fmt_.Get(), {s_rc.left + 16.0f, s_rc.top, s_rc.right - right_res, s_rc.bottom}, disp, col);
     }
     if (cur_q.empty()) {
       brush->SetColor(search_focused_ ? theme_.accent : theme_.text_secondary);
