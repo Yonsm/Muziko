@@ -89,7 +89,7 @@ for ARCH in "${ARCHES[@]}"; do
   fi
 
   LIB_DIR="$ROOT_DIR/windows/lib/$ARCH"
-  BUILD_DIR="$ROOT_DIR/windows/build-$ARCH"
+  BUILD_DIR="${WIN_BUILD_DIR:-$ROOT_DIR/windows/build}/$ARCH"
 
   echo "=== [Windows/$ARCH 1/3] 编译 Go C-ABI 静态库 (libmuziko.a, v${VERSION}) ==="
   mkdir -p "$LIB_DIR"
