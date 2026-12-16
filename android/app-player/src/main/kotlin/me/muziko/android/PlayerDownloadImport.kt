@@ -151,6 +151,17 @@ internal fun PlayerActivity.buildDownloadStatusBar(): FrameLayout {
     return bar
 }
 
+internal fun PlayerActivity.syncNowPlayingDownloadBar() {
+    val dlg = nowPlayingDialog?.takeIf { it.isShowing } ?: return
+    val hasToast = isToastReady && toastTv.visibility == View.VISIBLE
+    val show = downloadRunning && !hasToast
+    val total = downloadTotal.coerceAtLeast(1)
+    val idx = (downloadDone + 1).coerceIn(1, total)
+    val text = tr("下载中 $idx/$total", "Downloading $idx/$total")
+    val progress = (downloadDone.toFloat() / total).coerceIn(0.06f, 1f)
+    dlg.updateDownloadStatus(show, text, progress)
+}
+
 private fun PlayerActivity.syncDownloadBarProgress() {
     val total = downloadTotal.coerceAtLeast(1)
     val idx = (downloadDone + 1).coerceIn(1, total)
@@ -158,6 +169,7 @@ private fun PlayerActivity.syncDownloadBarProgress() {
     val target = (downloadDone.toFloat() / total).coerceIn(0.06f, 1f)
     downloadProgressView.pivotX = 0f
     downloadProgressView.animate().scaleX(target).setDuration(200L).start()
+    syncNowPlayingDownloadBar()
 }
 
 private fun PlayerActivity.ensureMusicDirWritableForDownload(onReady: () -> Unit) {
@@ -260,6 +272,7 @@ private fun PlayerActivity.resetDownloadBar() {
     downloadProgressView.animate().cancel()
     downloadProgressView.scaleX = 0.06f
     downloadBar.visibility = View.GONE
+    syncNowPlayingDownloadBar()
     if (hadCancelFocus) focusTopBar()
 }
 

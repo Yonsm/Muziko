@@ -766,6 +766,7 @@ internal fun PlayerActivity.openNowPlaying(initialPanel: Int = 0) {
         onQueueCleared = { activeQueueTitle = ""; queueSortMode = "" },
         queueSortMode = { queueSortMode },
         onSortQueue = { sortQueue(it) },
+        onCancelDownload = { cancelDownloads() },
         initialPanel = initialPanel
     ).also {
         it.setOnDismissListener {
@@ -777,6 +778,7 @@ internal fun PlayerActivity.openNowPlaying(initialPanel: Int = 0) {
             }
         }
         it.show()
+        if (downloadRunning) syncNowPlayingDownloadBar()
     }
 }
 
