@@ -89,16 +89,12 @@ struct DialogThemeGdi {
   }
 };
 
-void apply_dark_titlebar(HWND hwnd, bool is_dark, COLORREF border_col = CLR_NONE,
-                         COLORREF caption_col = CLR_NONE, COLORREF text_col = CLR_NONE) {
+void apply_dark_titlebar(HWND hwnd, bool is_dark) {
   if (!hwnd) return;
   BOOL dark = is_dark ? TRUE : FALSE;
   if (FAILED(DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark)))) DwmSetWindowAttribute(hwnd, 19, &dark, sizeof(dark));
   DWORD round_pref = 2;  // DWMWCP_ROUND
   DwmSetWindowAttribute(hwnd, 33, &round_pref, sizeof(round_pref));
-  if (border_col != CLR_NONE) DwmSetWindowAttribute(hwnd, 34, &border_col, sizeof(border_col));
-  if (caption_col != CLR_NONE) DwmSetWindowAttribute(hwnd, 35, &caption_col, sizeof(caption_col));
-  if (text_col != CLR_NONE) DwmSetWindowAttribute(hwnd, 36, &text_col, sizeof(text_col));
   SetWindowTheme(hwnd, is_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
 }
 int scale_px(int dip, UINT dpi) { return MulDiv(dip, static_cast<int>(dpi ? dpi : 96), 96); }
@@ -606,7 +602,7 @@ struct DialogBase {
     if (!dpi) dpi = GetDpiForWindow(hwnd);
     if (!dpi) dpi = 96;
     tg.rebuild(current_dialog_theme());
-    apply_dark_titlebar(hwnd, tg.is_dark, tg.border, tg.bg, tg.text);
+    apply_dark_titlebar(hwnd, tg.is_dark);
   }
   void invalidate_sb(HWND hwnd) const {
     if (!hwnd) return;
@@ -950,12 +946,15 @@ bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const s
   HINSTANCE hinst = GetModuleHandleW(nullptr);
   WNDCLASSEXW wc{}; wc.cbSize = sizeof(wc);
   if (!GetClassInfoExW(hinst, cls_name, &wc)) {
-    wc.lpfnWndProc = proc; wc.hInstance = hinst; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.lpszClassName = cls_name;
+    HICON app_ico = LoadIconW(hinst, MAKEINTRESOURCEW(101));
+    if (!app_ico) app_ico = LoadIconW(nullptr, IDI_APPLICATION);
+    wc.lpfnWndProc = proc; wc.hInstance = hinst; wc.hIcon = app_ico; wc.hIconSm = app_ico;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.lpszClassName = cls_name;
     RegisterClassExW(&wc);
   }
   st->dpi = owner ? GetDpiForWindow(owner) : 96;
-  DWORD clean_style = (style & ~(WS_VSCROLL | WS_VISIBLE)) | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
-  DWORD clean_ex = ex_style | WS_EX_DLGMODALFRAME;
+  DWORD clean_style = (style & ~(WS_POPUP | WS_VSCROLL | WS_VISIBLE)) | WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
+  DWORD clean_ex = ex_style;
   RECT wr{0, 0, scale_px(dip_w, st->dpi), scale_px(dip_h, st->dpi)};
   AdjustWindowRectExForDpi(&wr, clean_style, FALSE, clean_ex, st->dpi);
   int w = wr.right - wr.left, h = wr.bottom - wr.top;
@@ -1260,7 +1259,7 @@ void about_sync_theme_controls(HWND hwnd, AboutDialogState* st) {
   BOOL en = (st->cur_theme == "paper") ? FALSE : TRUE;
   for (HWND b : {st->btn_mode_light, st->btn_mode_dark, st->btn_mode_auto}) if (b) EnableWindow(b, en);
   if (st->lbl_theme_name) set_text_redraw(st->lbl_theme_name, theme_display_name(st->cur_theme).c_str(), FALSE);
-  apply_dark_titlebar(hwnd, st->tg.is_dark, st->tg.border, st->tg.bg, st->tg.text);
+  apply_dark_titlebar(hwnd, st->tg.is_dark);
   RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
