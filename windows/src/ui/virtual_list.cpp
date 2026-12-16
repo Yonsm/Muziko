@@ -301,17 +301,25 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
 
   dc->PushAxisAlignedClip(bounds_, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
-  // ShellListSurfaceContainer: 统一圆角卡片底面（对标 macOS pal.card + 1px border）
+  float rh = row_height();
+  float content_top = bounds_.top + 10.0f;
+
+  // ShellListSurfaceContainer: 统一圆角卡片底面，底部随真实内容收口并在 Dock 上方留白
   {
-    D2D1_RECT_F surf_rc{bounds_.left + 0.5f, bounds_.top + 0.5f, bounds_.right - 0.5f, bounds_.bottom + 26.0f};
+    float card_bottom = bounds_.bottom + 26.0f;
+    if (!items_.empty()) {
+      float content_end_y = content_top + static_cast<float>(row_count()) * rh +
+                            (!footer_label_.empty() ? 56.0f : 0.0f) + 12.0f - scroll_y_;
+      card_bottom = std::max(bounds_.top + 60.0f, content_end_y);
+    } else if (bottom_inset_ > 0.0f) {
+      card_bottom = std::max(bounds_.top + 120.0f, bounds_.bottom - bottom_inset_ + 8.0f);
+    }
+    D2D1_RECT_F surf_rc{bounds_.left + 0.5f, bounds_.top + 0.5f, bounds_.right - 0.5f, card_bottom};
     brush->SetColor(theme.card);
     dc->FillRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush);
     brush->SetColor(theme.border);
     dc->DrawRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush, 1.0f);
   }
-
-  float rh = row_height();
-  float content_top = bounds_.top + 10.0f;
 
   if (items_.empty()) {
     empty_action_rc_ = {};
@@ -664,13 +672,16 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     }
   }
 
-  // 极简滚动条指示
+  // 极简滚动条指示（轨道收在 Dock 上方，不穿插进底部栏）
   float mscroll = max_scroll();
   if (mscroll > 1.0f) {
+    float sb_top = bounds_.top + 8.0f;
+    float sb_bottom = bounds_.bottom - std::max(8.0f, bottom_inset_ - 10.0f);
+    float sb_track_h = std::max(40.0f, sb_bottom - sb_top);
     float total_h = 10.0f + static_cast<float>(row_count()) * rh + (!footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
     float ratio = view_h / total_h;
-    float thumb_h = std::max(28.0f, view_h * ratio);
-    float thumb_y = bounds_.top + (scroll_y_ / mscroll) * (view_h - thumb_h);
+    float thumb_h = std::clamp(sb_track_h * ratio, 28.0f, sb_track_h);
+    float thumb_y = sb_top + (scroll_y_ / mscroll) * (sb_track_h - thumb_h);
     D2D1_RECT_F sb_rc = D2D1::RectF(bounds_.right - 6.0f, thumb_y,
                                     bounds_.right - 2.0f, thumb_y + thumb_h);
     brush->SetColor(theme.border);

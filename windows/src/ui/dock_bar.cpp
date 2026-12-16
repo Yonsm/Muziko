@@ -224,7 +224,8 @@ bool DockBar::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite) 
 void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                      ImageCache& img_cache, const ThemePalette& theme,
                      MainTab active_tab, const PlaybackController& player,
-                     const UserStore& personal, DockHitAction hover_action) const {
+                     const UserStore& personal, DockHitAction hover_action,
+                     int active_overlay) const {
   if (!ensure_resources(dc, dwrite)) return;
 
   const DockLayout L = compute_dock_layout(bounds_, tab_order_.size());
@@ -242,7 +243,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     dc->FillRoundedRectangle(D2D1::RoundedRect(shadow_rc, 22.0f, 22.0f), brush);
 
     D2D1_COLOR_F glass_bg = theme.surface;
-    glass_bg.a = 0.92f;
+    glass_bg.a = 0.97f;
     brush->SetColor(glass_bg);
     dc->FillRoundedRectangle(D2D1::RoundedRect(card_rc, 22.0f, 22.0f), brush);
 
@@ -339,8 +340,15 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     } else {
       draw_cover_placeholder(dc, brush, icons_, cov_rc, cov_r, "", theme);
     }
-    brush->SetColor(theme.border);
-    dc->DrawRoundedRectangle(D2D1::RoundedRect(cov_rc, cov_r, cov_r), brush, 1.0f);
+    if (hover_action == DockHitAction::OpenNowPlaying || active_overlay == 1) {
+      brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, hover_action == DockHitAction::OpenNowPlaying ? 0.48f : 0.34f));
+      dc->FillRoundedRectangle(D2D1::RoundedRect(cov_rc, cov_r, cov_r), brush);
+      brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.96f));
+      icons_.draw(dc, brush, cov_rc, active_overlay == 1 ? IconKind::ChevronDown : IconKind::ChevronUp,
+                  L.is_narrow ? 15.0f : 17.0f, 2.2f);
+    }
+    brush->SetColor(active_overlay == 1 ? theme.accent : theme.border);
+    dc->DrawRoundedRectangle(D2D1::RoundedRect(cov_rc, cov_r, cov_r), brush, active_overlay == 1 ? 1.4f : 1.0f);
 
     float text_left = cov_rc.right + (L.is_narrow ? 8.0f : 10.0f);
     if (info_right > text_left + 20.0f) {
@@ -415,7 +423,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     icons_.draw(dc, brush, r, k, sz, highlight ? 2.05f : 1.85f);
   };
 
-  draw_btn_icon(L.queue_rc, IconKind::Queue, false, 18.0f, hover_action == DockHitAction::ToggleQueue);
+  draw_btn_icon(L.queue_rc, IconKind::Queue, active_overlay == 2, 18.0f, hover_action == DockHitAction::ToggleQueue);
   if (L.opt >= 6) {
     float cy = (L.ctrl_top + L.ctrl_bot) * 0.5f;
     brush->SetColor(theme.border);
@@ -446,8 +454,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   }
   if (L.opt >= 1) {
     bool can_lrc = cur && cur->kind != "radio" && cur->kind != "podcast";
-    bool has_lrc = can_lrc && !player.lyrics().empty();
-    draw_btn_icon(L.lrc_rc, IconKind::Lyric, has_lrc, 18.0f, hover_action == DockHitAction::ToggleLyrics, !can_lrc);
+    draw_btn_icon(L.lrc_rc, IconKind::Lyric, active_overlay == 1, 18.0f, hover_action == DockHitAction::ToggleLyrics, !can_lrc);
   }
 
   bool cur_fav = cur && (cur->kind == "radio"
