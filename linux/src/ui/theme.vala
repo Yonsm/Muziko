@@ -222,8 +222,8 @@ namespace Muziko {
             toast_lbl.add_css_class ("mz-toast");
             toast_lbl.add_css_class ("mz-toast-dialog");
             toast_lbl.halign = Gtk.Align.CENTER;
-            toast_lbl.valign = Gtk.Align.START;
-            toast_lbl.margin_top = top_margin;
+            toast_lbl.valign = Gtk.Align.CENTER;
+            toast_lbl.margin_top = 0;
             toast_lbl.margin_start = 16;
             toast_lbl.margin_end = 16;
             toast_lbl.wrap = true;
@@ -297,49 +297,21 @@ namespace Muziko {
 
     public delegate void ModalActionCallback ();
 
-    /// 跨对话框统一顶栏（对标 macOS MuzikoModalHeader：左上 36×36 返回/关闭圆钮 + 居中标题或分段胶囊 + 可选右侧操作，支持窗口拖拽）。
-    public class ModalHeader : Gtk.Box {
-        private Gtk.CenterBox center_box;
-        private Gtk.Button btn_back;
+    /// 原生 GTK4 系统标题栏封装（保留 GNOME/KDE/Wayland 原生关闭按钮、拖拽与阴影，支持居中标题或分段胶囊）。
+    public class ModalHeader : Gtk.HeaderBar {
         private Gtk.Label title_lbl;
         private Gtk.Widget? current_center = null;
-        private ModalActionCallback? back_cb = null;
+        private Gtk.Widget? current_end = null;
 
-        public ModalHeader (string title, owned ModalActionCallback? on_back = null) {
-            Object (orientation: Gtk.Orientation.VERTICAL, spacing: 0);
-            this.back_cb = (owned) on_back;
+        public ModalHeader (string title) {
+            Object (show_title_buttons: true);
             add_css_class ("mz-modal-header");
-
-            center_box = new Gtk.CenterBox ();
-            center_box.hexpand = true;
-
-            btn_back = new Gtk.Button.from_icon_name ("mz-chev-l-symbolic");
-            btn_back.add_css_class ("mz-modal-back");
-            btn_back.halign = Gtk.Align.START;
-            btn_back.valign = Gtk.Align.CENTER;
-            btn_back.tooltip_text = tr ("返回", "Back");
-            btn_back.clicked.connect (() => {
-                if (this.back_cb != null) this.back_cb ();
-            });
-            center_box.start_widget = btn_back;
 
             title_lbl = new Gtk.Label (title);
             title_lbl.add_css_class ("mz-modal-title");
             title_lbl.ellipsize = Pango.EllipsizeMode.END;
-            title_lbl.halign = Gtk.Align.CENTER;
-            title_lbl.valign = Gtk.Align.CENTER;
             current_center = title_lbl;
-            center_box.center_widget = title_lbl;
-
-            // 右侧等宽占位，确保居中标题严格水平居中
-            var right_pad = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
-            right_pad.set_size_request (36, 36);
-            center_box.end_widget = right_pad;
-
-            var handle = new Gtk.WindowHandle ();
-            handle.hexpand = true;
-            handle.child = center_box;
-            append (handle);
+            title_widget = title_lbl;
         }
 
         public void set_title_text (string text) {
@@ -350,32 +322,21 @@ namespace Muziko {
             var target = w ?? (Gtk.Widget) title_lbl;
             if (current_center == target) return;
             current_center = target;
-            center_box.center_widget = target;
+            title_widget = target;
         }
 
         public void set_end_widget (Gtk.Widget? w) {
-            if (w != null) {
-                center_box.end_widget = w;
-            } else {
-                var right_pad = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
-                right_pad.set_size_request (36, 36);
-                center_box.end_widget = right_pad;
-            }
-        }
-
-        public void set_back_sensitive (bool on) {
-            btn_back.sensitive = on;
+            if (current_end != null) remove (current_end);
+            current_end = w;
+            if (w != null) pack_end (w);
         }
     }
 
-    /// 统一配置无原生右上角关闭栏的模态弹窗（隐藏系统 HeaderBar，统一使用 ModalHeader）。
+    /// 统一配置原生模态弹窗尺寸与主题类（使用原生 Gtk.HeaderBar 作为标题栏）。
     public void prepare_modal_window (Gtk.Window dlg, Gtk.Window? parent, int ideal_w, int ideal_h = -1) {
         clamp_dialog_size (dlg, parent, ideal_w, ideal_h);
         dlg.add_css_class ("muziko-window");
         dlg.add_css_class ("mz-modal-window");
-        var empty_tb = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
-        empty_tb.visible = false;
-        dlg.set_titlebar (empty_tb);
     }
 
     /// 在默认浏览器中打开外部链接（优先 GTK4 UriLauncher，回退 AppInfo 与 xdg-open）。

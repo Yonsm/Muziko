@@ -74,6 +74,7 @@ namespace Muziko {
         public signal void download_tracks_requested (GenericArray<TrackItem> tracks);
         public signal void save_queue_playlist_requested (GenericArray<TrackItem> tracks);
         public signal void delete_local_requested (TrackItem track);
+        public signal void open_state_changed (bool open);
 
         public NowPlayingDialog (PlaybackController ctrl) {
             Object (orientation: Gtk.Orientation.VERTICAL, spacing: 0);
@@ -147,28 +148,28 @@ namespace Muziko {
             sync_sleep ();
             apply_responsive_np ();
             switch_mode (queue_mode, true);
+            open_state_changed (true);
         }
 
-        public void close_sheet () { toast_host.set_active (false); visible = false; }
+        public void close_sheet () { toast_host.set_active (false); visible = false; open_state_changed (false); }
 
         public void set_layout_width (int w, int h) {
             if (w <= 0) return;
             bool next_narrow = w < 720;
-            int pad_x = next_narrow ? 20 : 48;
-            int pad_y = next_narrow ? 24 : 48;
-            int cw = int.min (900, int.max (300, w - pad_x));
-            int ch = h > 0 ? int.min (660, int.max (400, h - pad_y)) : 620;
+            int cw = int.min (1080, int.max (300, w));
+            int ch = h > 0 ? int.max (400, h) : 620;
             cur_cw = cw;
             cur_ch = ch;
             is_narrow = next_narrow;
-            int mx = int.max (0, (w - cw) / 2);
-            int my = h > 0 ? int.max (0, (h - ch) / 2) : pad_y / 2;
-            toast_host.overlay.margin_start = mx;
-            toast_host.overlay.margin_end = int.max (0, w - cw - mx);
-            toast_host.overlay.margin_top = my;
-            toast_host.overlay.margin_bottom = h > 0 ? int.max (0, h - ch - my) : pad_y / 2;
+            toast_host.overlay.margin_start = 0;
+            toast_host.overlay.margin_end = 0;
+            toast_host.overlay.margin_top = 0;
+            toast_host.overlay.margin_bottom = 0;
             sheet.set_size_request (-1, -1);
+            int outer_pad = int.max (0, (w - cw) / 2);
             if (queue_scroller != null) {
+                queue_scroller.margin_start = outer_pad;
+                queue_scroller.margin_end = outer_pad;
                 queue_scroller.max_content_width = int.max (240, cw - 44);
                 queue_scroller.max_content_height = int.max (200, ch - 84);
             }
@@ -176,6 +177,10 @@ namespace Muziko {
                 lrc_scroller.max_content_height = next_narrow ? int.max (140, ch - 360) : int.max (200, ch - 96);
             }
             apply_responsive_np ();
+            if (!next_narrow && np_grid != null && outer_pad > 0) {
+                np_grid.margin_start += outer_pad;
+                np_grid.margin_end += outer_pad;
+            }
         }
 
         private void apply_responsive_np () {
@@ -238,8 +243,14 @@ namespace Muziko {
 
             seg.append (btn_tab_np);
             seg.append (btn_tab_queue);
-            var btn_close = new Gtk.Button.from_icon_name ("mz-chev-l-symbolic");
+            var btn_close = new Gtk.Button ();
+            var back_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
+            var back_ico = new Gtk.Image.from_icon_name ("mz-chev-l-symbolic") { pixel_size = 16 };
+            back_box.append (back_ico);
+            back_box.append (new Gtk.Label (tr ("返回", "Back")));
+            btn_close.child = back_box;
             btn_close.add_css_class ("mz-modal-back");
+            btn_close.add_css_class ("mz-modal-back-pill");
             btn_close.valign = Gtk.Align.CENTER;
             btn_close.tooltip_text = tr ("返回 (Esc)", "Back (Esc)");
             btn_close.clicked.connect (close_sheet);
@@ -284,7 +295,7 @@ namespace Muziko {
             cover_click.released.connect (() => {
                 var cur = controller.current_track ();
                 bool supports_lrc = cur != null && cur.kind != "radio" && cur.kind != "podcast";
-                if (is_narrow && supports_lrc) { lyrics_in_cover = true; apply_responsive_np (); }
+                if (is_narrow && supports_lrc && controller.lyrics.length > 0) { lyrics_in_cover = true; apply_responsive_np (); }
             });
             big_cover.add_controller (cover_click);
             cover_slot.append (big_cover);
@@ -1077,6 +1088,20 @@ namespace Muziko {
                     }
                 });
                 info.add_controller (click);
+
+                var cover_click = new Gtk.GestureClick ();
+                cover_click.button = Gdk.BUTTON_PRIMARY;
+                cover_click.pressed.connect (() => row.set_state_flags (Gtk.StateFlags.ACTIVE, false));
+                cover_click.stopped.connect (() => row.unset_state_flags (Gtk.StateFlags.ACTIVE));
+                cover_click.released.connect (() => {
+                    if (idx == controller.user_store.queue_index) {
+                        if (controller.is_playing || controller.is_buffering) switch_mode (false);
+                        else controller.play ();
+                    } else {
+                        controller.play_index (idx);
+                    }
+                });
+                cover.add_controller (cover_click);
 
                 var q_item = item.copy ();
                 var q_rclick = new Gtk.GestureClick ();

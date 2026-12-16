@@ -132,6 +132,9 @@ namespace Muziko {
                 PlaylistDialog.show_create (this, controller, null, ts, controller.active_queue_title);
             });
             now_playing_sheet.delete_local_requested.connect (confirm_delete_local_track);
+            now_playing_sheet.open_state_changed.connect ((open) => {
+                dl_bar.margin_top = open ? 54 : 10;
+            });
             controller.download_tracks_requested.connect ((ts, dir) => start_batch_download (ts, dir));
             controller.delete_local_requested.connect (confirm_delete_local_track);
             overlay.add_overlay (now_playing_sheet);
@@ -172,8 +175,8 @@ namespace Muziko {
             toast_lbl = new Gtk.Label ("");
             toast_lbl.add_css_class ("mz-toast");
             toast_lbl.halign = Gtk.Align.CENTER;
-            toast_lbl.valign = Gtk.Align.START;
-            toast_lbl.margin_top = 14;
+            toast_lbl.valign = Gtk.Align.CENTER;
+            toast_lbl.margin_top = 0;
             toast_lbl.can_target = false;
             toast_lbl.visible = false;
             var tc = new Gtk.GestureClick ();
@@ -380,6 +383,14 @@ namespace Muziko {
                 }
             });
             ((Gtk.Widget) this).add_controller (key_ctrl);
+
+            var back_click = new Gtk.GestureClick ();
+            back_click.button = 8;
+            back_click.propagation_phase = Gtk.PropagationPhase.CAPTURE;
+            back_click.released.connect (() => {
+                if (now_playing_sheet.is_open ()) now_playing_sheet.close_sheet ();
+            });
+            ((Gtk.Widget) this).add_controller (back_click);
         }
 
         private int last_layout_width = -1;
@@ -674,6 +685,7 @@ namespace Muziko {
         }
 
         private void sync_slow_bar () {
+            dl_bar.margin_top = now_playing_sheet.is_open () ? 54 : 10;
             dl_bar.visible = dl_running && !toast_lbl.visible;
             slow_bar.visible = slow_bar_wanted && !dl_running && !toast_lbl.visible;
         }
@@ -1166,8 +1178,8 @@ namespace Muziko {
             var win = new Gtk.Window () { transient_for = parent_win, modal = true, title = tr ("动态音源", "Sources") };
             prepare_modal_window (win, parent_win, 580, 560);
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            var header = new ModalHeader (tr ("动态音源", "Sources"), () => { if (!saving) win.close (); });
-            outer.append (header);
+            win.set_titlebar (new ModalHeader (tr ("动态音源", "Sources")));
+            win.close_request.connect (() => saving);
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) { vexpand = true, margin_top = 6, margin_bottom = 16, margin_start = 20, margin_end = 20 };
             var rows_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 6) { margin_end = 8 };
             var loading_lbl = new Gtk.Label (tr ("正在加载音源配置…", "Loading source config…"));
@@ -1337,7 +1349,6 @@ namespace Muziko {
             btn_save.clicked.connect (() => {
                 if (loading || busy || saving || cur_sources == null) return;
                 saving = true;
-                header.set_back_sensitive (false);
                 if (sync_actions != null) sync_actions ();
                 var raw = edit_mode ? tv.buffer.text : cur_sources.json;
                 if (raw.strip ().length == 0) raw = "{}";
@@ -1358,7 +1369,6 @@ namespace Muziko {
                         Idle.add (() => {
                             saving = false;
                             if (!dlg_alive || !alive) return Source.REMOVE;
-                            header.set_back_sensitive (true);
                             if (sync_actions != null) sync_actions ();
                             controller.toast_requested (err.length > 0 ? err : tr ("保存失败", "Failed to save"), true);
                             return Source.REMOVE;

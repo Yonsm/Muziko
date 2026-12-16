@@ -118,6 +118,12 @@ window.mz-modal-window .mz-card {
   opacity: 0.38;
 }
 
+.mz-modal-back-pill {
+  padding: 0 13px 0 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
 .mz-modal-seg {
   background-color: @mz_bg;
   border: 1px solid @mz_line;
@@ -936,9 +942,6 @@ scale.mz-scale slider {
 
 .mz-sheet {
   background-image: linear-gradient(180deg, @mz_sheet_top, @mz_sheet_bottom);
-  border: 1px solid @mz_line_strong;
-  border-radius: 26px;
-  box-shadow: 0 20px 56px @mz_shadow;
 }
 
 .mz-tool-card {
