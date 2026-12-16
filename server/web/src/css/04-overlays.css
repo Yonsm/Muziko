@@ -444,6 +444,13 @@
     .btn-sm { font-size: 13px; }
     .menu-item { height: 40px; font-size: 14px; }
   }
+  @media (max-width: 480px) {
+    .sheet-top .btn-back-pill { width: 36px; padding: 0; }
+    .sheet-top .btn-back-pill span { display: none; }
+  }
+  @media (hover: none) and (max-width: 480px) {
+    .sheet-top .btn-back-pill { width: 40px; }
+  }
   @media (max-width: 420px) {
     .about-settings-acts { gap: 4px; }
     #aboutSettingsCard .btn-sm { min-width: 64px; padding: 0 8px; font-size: 12px; }

@@ -386,6 +386,7 @@ namespace Muziko {
 
             var back_click = new Gtk.GestureClick ();
             back_click.button = 8;
+            back_click.propagation_phase = Gtk.PropagationPhase.CAPTURE;
             back_click.released.connect (() => {
                 if (now_playing_sheet.is_open ()) now_playing_sheet.close_sheet ();
             });
