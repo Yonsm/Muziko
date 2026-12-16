@@ -426,6 +426,17 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
             keep = true;
           }
         }
+        if (overlay_anim_active_) {
+          float t = static_cast<float>(GetTickCount64() - overlay_anim_start_ms_) / 200.0f;
+          if (t >= 1.0f) {
+            overlay_anim_ = 1.0f;
+            overlay_anim_active_ = false;
+          } else {
+            float inv = 1.0f - std::clamp(t, 0.0f, 1.0f);
+            overlay_anim_ = 1.0f - inv * inv * inv;
+            keep = true;
+          }
+        }
         if (!keep) {
           KillTimer(hwnd_, kTimerInertia);
         }
@@ -894,6 +905,7 @@ void MainWindow::on_destroy() {
   lrc_fmt_.Reset();
   lrc_active_fmt_.Reset();
   search_hist_fmt_.Reset();
+  search_bar_fmt_.Reset();
   np_title_fmt_.Reset();
   np_sub_fmt_.Reset();
   np_tag_fmt_.Reset();

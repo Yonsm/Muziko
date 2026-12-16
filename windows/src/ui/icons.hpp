@@ -387,11 +387,11 @@ inline IconGlyph create_glyph(ID2D1Factory* f, IconKind k) {
       break;
     case IconKind::PlaylistAdd:
       g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
-        add_line(s, 6.5f, 5.5f, 6.5f, 12.5f);
-        add_line(s, 3.0f, 9.0f, 10.0f, 9.0f);
-        add_line(s, 14.0f, 6.0f, 21.0f, 6.0f);
-        add_line(s, 14.0f, 12.0f, 21.0f, 12.0f);
-        add_line(s, 3.0f, 18.0f, 21.0f, 18.0f);
+        add_line(s, 3.5f, 6.5f, 20.5f, 6.5f);
+        add_line(s, 3.5f, 11.5f, 20.5f, 11.5f);
+        add_line(s, 3.5f, 16.5f, 11.5f, 16.5f);
+        add_line(s, 17.5f, 13.5f, 17.5f, 19.5f);
+        add_line(s, 14.5f, 16.5f, 20.5f, 16.5f);
       });
       break;
     case IconKind::Brand:

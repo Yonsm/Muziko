@@ -677,21 +677,35 @@ void MainWindow::open_add_to_playlist_menu(const TrackItem& t, POINT) {
 }
 
 void MainWindow::open_overlay_lyrics(bool prefer_lyrics_in_cover) {
+  bool was_none = (overlay_ == OverlayMode::None);
   cancel_queue_drag();
   list_.set_queue_mode(false);
   const TrackItem* cur = player_.current_track();
   lyrics_in_cover_ = prefer_lyrics_in_cover && cur && cur->kind != "radio" && cur->kind != "podcast";
   overlay_ = OverlayMode::Lyrics;
   last_sleep_rem_secs_ = player_.sleep_remaining_secs();
+  if (was_none && hwnd_) {
+    overlay_anim_active_ = true;
+    overlay_anim_ = 0.0f;
+    overlay_anim_start_ms_ = GetTickCount64();
+    SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+  }
   layout();
   invalidate(false);
 }
 
 void MainWindow::open_overlay_queue(bool scroll_to_current) {
+  bool was_none = (overlay_ == OverlayMode::None);
   cancel_queue_drag();
   overlay_ = OverlayMode::Queue;
   list_.set_queue_mode(true);
   rebuild_queue_list(false);
+  if (was_none && hwnd_) {
+    overlay_anim_active_ = true;
+    overlay_anim_ = 0.0f;
+    overlay_anim_start_ms_ = GetTickCount64();
+    SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+  }
   layout();
   if (scroll_to_current) locate_current_in_queue();
   invalidate(false);
@@ -700,6 +714,8 @@ void MainWindow::open_overlay_queue(bool scroll_to_current) {
 void MainWindow::close_overlay() {
   if (overlay_ == OverlayMode::None) return;
   OverlayMode prev = overlay_;
+  overlay_anim_active_ = false;
+  overlay_anim_ = 1.0f;
   cancel_queue_drag();
   list_.set_queue_mode(false);
   overlay_ = OverlayMode::None;
@@ -884,7 +900,8 @@ void MainWindow::on_command(WORD id) {
       break;
     }
     case kCmdAbout: {
-      dialogs::AboutLiveCallback live_cb = [&](const std::wstring& lcmd) -> bool {
+      dialogs::AboutLiveCallback live_cb = [&](HWND about_hwnd, const std::wstring& lcmd) -> bool {
+        HWND host = about_hwnd ? about_hwnd : hwnd_;
         if (lcmd.rfind(L"theme:", 0) == 0) {
           const auto& cur_t = user_store_.theme;
           bool green = (cur_t == "mint" || cur_t == "forest" || cur_t == "mint-auto");
@@ -923,6 +940,93 @@ void MainWindow::on_command(WORD id) {
           user_store_.ignored_update_version = wide_to_utf8(lcmd.substr(14)); user_store_.save();
           available_update_.reset(); invalidate(false); return true;
         }
+        if (lcmd == L"copy_core") { copy_to_clipboard(summary_.remote_url); return true; }
+        if (lcmd == L"src_sw" || lcmd == L"src_ed") {
+          bool changed = false;
+          dialogs::show_sources_dialog(host, lcmd == L"src_ed", changed,
+              [this](const std::string& s) { copy_to_clipboard(s); },
+              [this](const MuzikoClient::SourcesResult& res) {
+                clear_remote_caches();
+                if (res.has_health) apply_loaded_summary(res.health, res.has_health_vips ? res.health_vips : vips_, res.health_focus, true);
+                else bootstrap_health(res.health_focus);
+                show_toast(res.health_message.empty() ? tr_u8("音源配置已更新", "Source configuration updated") : res.health_message, false);
+              });
+          return true;
+        }
+        if (lcmd.rfind(L"tf:", 0) == 0) {
+          std::string kind = wide_to_utf8(lcmd.substr(3));
+          if (!summary_.read_only || kind == "user")
+            dialogs::show_transfer_dialog(host, kind, [this](const TransferImportResult& res) { apply_transfer_imported(res); }, [this](const std::string& s) { copy_to_clipboard(s); });
+          return true;
+        }
+        if (lcmd == L"vip") {
+          if (!summary_.vip_sources().empty()) {
+            dialogs::show_vip_dialog(host, summary_, vips_,
+                [this](const std::vector<VIPStatus>& next_vips, bool clear_cloud, const std::string& toast_msg, bool is_err) {
+                  vips_ = next_vips;
+                  if (clear_cloud) cloud_playlists_.clear();
+                  if (active_tab_ == MainTab::Discover) load_discover();
+                  else tab_loaded(MainTab::Discover) = false;
+                  if (!toast_msg.empty()) show_toast(toast_msg, is_err);
+                  invalidate(false);
+                });
+          }
+          return true;
+        }
+        if (lcmd == L"pick_dir") {
+          std::string folder;
+          if (dialogs::pick_folder(host, tr(L"选择本地曲库文件夹", L"Select Local Library Folder"), folder) && !folder.empty()) {
+            config_.music_dir = folder; ConfigStore::save(config_);
+            std::string err;
+            if (!MuzikoBridge::instance().open(config_.music_dir, err)) { show_toast(err, true); return true; }
+            summary_.root_dir = folder;
+            search_query_.clear();
+            tab_queries_[static_cast<size_t>(MainTab::Library)].clear();
+            set_search_edit_text("");
+            tab_loaded(MainTab::Library) = false;
+            show_toast(std::string(tr_u8("已切换曲库目录：", "Library folder changed: ")) + folder, false);
+            load_library("", "");
+          }
+          return true;
+        }
+        if (lcmd == L"clear") {
+          bool wipe_all = false;
+          bool clear_ok = dialogs::confirm_action(host, tr(L"清除数据", L"Clear Data"),
+              tr(L"「清空数据」仅清空本机收藏、历史、歌单、进度与设置；「彻底清理」将删除所有应用数据、账号凭据、自定义音源与缓存并退出（不影响本地曲库文件）。此操作不可撤销。",
+                 L"\"Clear Data\" resets local favorites, history, playlists, progress, and settings. \"Wipe All\" removes all app data, accounts, sources, and caches and quits (local music files are kept). This cannot be undone."),
+              tr(L"清空数据", L"Clear Data"), tr(L"彻底清理", L"Wipe All"), &wipe_all);
+          if (wipe_all) {
+            remove_tray(); img_cache_.shutdown(); MuzikoBridge::instance().close();
+            std::error_code ec; std::filesystem::remove_all(ConfigStore::app_data_dir(), ec);
+            RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\muziko");
+            ExitProcess(0);
+          }
+          if (clear_ok) {
+            if (!user_store_.clear_all()) show_toast(tr_u8("清除数据失败", "Failed to clear data"), true);
+            else { reload_after_store_reset(); show_toast(tr_u8("已清除本机数据", "Local data cleared"), false); }
+          }
+          return true;
+        }
+        if (lcmd == L"switch_core") {
+          auto norm_core = [](std::string s) {
+            s = dialogs::trim_ascii_ws(std::move(s));
+            while (!s.empty() && s.back() == '/') s.pop_back();
+            return s;
+          };
+          std::string prev_url = norm_core(summary_.remote_url), url_in = summary_.remote_url;
+          if (dialogs::prompt_text(host, tr(L"切换核心服务", L"Switch Core Service"),
+                                   tr(L"输入远程服务地址；留空切回内置核心", L"Enter remote service URL; leave blank for built-in core"),
+                                   url_in, false, url_in, true, L"[http://]host:port[/token]", L"", L"",
+                                   tr(L"连接远程", L"Connect"), tr(L"使用内置", L"Built-in"),
+                                   [](const std::string& url, std::string& err) { return MuzikoClient{}.set_remote(url, err); })) {
+            if (norm_core(url_in) != prev_url) {
+              if (url_in.empty()) { summary_.remote_url.clear(); summary_.remote_error.clear(); }
+              clear_remote_caches(); layout(); bootstrap_health();
+              show_toast(url_in.empty() ? tr_u8("已切回内置核心", "Switched to built-in core") : tr_u8("已连接远程服务", "Connected to remote service"), false);
+            }
+          }
+          return true;
+        }
         return false;
       };
       dialogs::AboutUpdateCheckedCallback on_upd_checked = [&](bool ok, const UpdateInfo& info, const std::string& err) {
@@ -941,43 +1045,8 @@ void MainWindow::on_command(WORD id) {
       std::wstring cmd;
       auto act = dialogs::show_about(hwnd_, summary_, user_store_, &cmd, live_cb, has_visible_update() ? &*available_update_ : nullptr, on_upd_checked);
       if (act == dialogs::AboutAction::Command) {
-        if (live_cb(cmd)) break;
-        if (cmd == L"check_update") { if (has_visible_update()) open_update_dialog(*available_update_); else check_for_updates(true, true); }
-        else if (cmd == L"update_restarting") { really_quit_ = true; DestroyWindow(hwnd_); }
-        else if (cmd == L"pick_dir") on_command(kCmdPickMusicDir);
-        else if (cmd == L"clear") on_command(kCmdClearPersonal);
-        else if (cmd == L"copy_core") copy_to_clipboard(summary_.remote_url);
-        else if (cmd == L"src_sw" || cmd == L"src_ed") {
-          bool changed = false;
-          dialogs::show_sources_dialog(hwnd_, cmd == L"src_ed", changed,
-              [this](const std::string& s) { copy_to_clipboard(s); },
-              [this](const MuzikoClient::SourcesResult& res) {
-                clear_remote_caches();
-                if (res.has_health) apply_loaded_summary(res.health, res.has_health_vips ? res.health_vips : vips_, res.health_focus, true);
-                else bootstrap_health(res.health_focus);
-                show_toast(res.health_message.empty() ? tr_u8("音源配置已更新", "Source configuration updated") : res.health_message, false);
-              });
-        } else if (cmd.rfind(L"tf:", 0) == 0) {
-          std::string kind = wide_to_utf8(cmd.substr(3));
-          if (!summary_.read_only || kind == "user")
-            dialogs::show_transfer_dialog(hwnd_, kind, [this](const TransferImportResult& res) { apply_transfer_imported(res); }, [this](const std::string& s) { copy_to_clipboard(s); });
-        } else if (cmd == L"vip") on_command(kCmdVipDialog);
-      } else if (act == dialogs::AboutAction::SwitchCore) {
-        auto norm_core = [](std::string s) {
-          s = dialogs::trim_ascii_ws(std::move(s));
-          while (!s.empty() && s.back() == '/') s.pop_back();
-          return s;
-        };
-        std::string prev_url = norm_core(summary_.remote_url), url_in = summary_.remote_url;
-        if (!dialogs::prompt_text(hwnd_, tr(L"切换核心服务", L"Switch Core Service"),
-                                  tr(L"输入远程服务地址；留空切回内置核心", L"Enter remote service URL; leave blank for built-in core"),
-                                  url_in, false, url_in, true, L"[http://]host:port[/token]", L"", L"",
-                                  tr(L"连接远程", L"Connect"), tr(L"使用内置", L"Built-in"),
-                                  [](const std::string& url, std::string& err) { return MuzikoClient{}.set_remote(url, err); })) break;
-        if (norm_core(url_in) == prev_url) break;
-        if (url_in.empty()) { summary_.remote_url.clear(); summary_.remote_error.clear(); }
-        clear_remote_caches(); layout(); bootstrap_health();
-        show_toast(url_in.empty() ? tr_u8("已切回内置核心", "Switched to built-in core") : tr_u8("已连接远程服务", "Connected to remote service"), false);
+        if (cmd == L"update_restarting") { really_quit_ = true; DestroyWindow(hwnd_); }
+        else if (cmd == L"check_update") { if (has_visible_update()) open_update_dialog(*available_update_); else check_for_updates(true, true); }
       }
       break;
     }
