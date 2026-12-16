@@ -46,7 +46,7 @@ struct DockHitResult {
 class DockBar {
  public:
   static constexpr float kHeight = 84.0f;
-  static constexpr float kNarrowHeight = 152.0f;
+  static constexpr float kNarrowHeight = 160.0f;
   static constexpr float kNarrowBreakW = 728.0f;
 
   static float height_for_width(float width) {
