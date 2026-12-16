@@ -58,9 +58,6 @@ public struct ContentView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
     @State private var selectedTab: MuzikoTab
     @State private var showNowPlaying: Bool = false
     @State private var nowPlayingInitialPanel: Int = 0
@@ -75,33 +72,23 @@ public struct ContentView: View {
     private var activeTabs: [MuzikoTab] { state.activeTabs }
 
     public var body: some View {
-        ZStack {
-            MainShellView(
-                activeTabs: activeTabs,
-                selectedTab: $selectedTab,
-                showNowPlaying: $showNowPlaying,
-                nowPlayingInitialPanel: $nowPlayingInitialPanel
-            )
+        MainShellView(
+            activeTabs: activeTabs,
+            selectedTab: $selectedTab,
+            showNowPlaying: $showNowPlaying,
+            nowPlayingInitialPanel: $nowPlayingInitialPanel
+        )
+        .overlay(alignment: .top) {
+            MuzikoDownloadOverlay(pal: pal, topPadding: 8)
+        }
+        .onValueChange(of: toastSignature) { _ in syncToast() }
+        .onAppear { syncToast() }
+        .onDisappear {
             #if os(macOS)
-            if showNowPlaying {
-                NowPlayingSheetView(
-                    initialPanel: nowPlayingInitialPanel,
-                    onClose: { showNowPlaying = false },
-                    onPanelChange: { nowPlayingInitialPanel = $0 }
-                )
-                .environmentObject(player.timeState)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .transition(.opacity)
-                .zIndex(5)
-            }
+            MacToastHost.shared.hide()
+            #elseif os(iOS)
+            IOSToastHost.shared.hide()
             #endif
-        }
-        .animation(.easeOut(duration: 0.18), value: showNowPlaying)
-        .overlay(alignment: .top) {
-            MuzikoDownloadOverlay(pal: pal, topPadding: showNowPlaying ? 54 : 8)
-        }
-        .overlay(alignment: .top) {
-            MuzikoToastOverlay(pal: pal)
         }
         .tint(pal.accent)
         .onValueChange(of: state.features.sources) { _ in
@@ -131,13 +118,7 @@ public struct ContentView: View {
             }
         }
         #if os(iOS)
-        .sheet(isPresented: Binding(get: { showNowPlaying && horizontalSizeClass != .regular }, set: { if !$0 { showNowPlaying = false } })) {
-            NowPlayingSheetView(initialPanel: nowPlayingInitialPanel)
-                .environmentObject(state)
-                .environmentObject(player)
-                .environmentObject(player.timeState)
-        }
-        .fullScreenCover(isPresented: Binding(get: { showNowPlaying && horizontalSizeClass == .regular }, set: { if !$0 { showNowPlaying = false } })) {
+        .fullScreenCover(isPresented: $showNowPlaying) {
             NowPlayingSheetView(initialPanel: nowPlayingInitialPanel)
                 .environmentObject(state)
                 .environmentObject(player)
@@ -174,6 +155,34 @@ public struct ContentView: View {
             Task { await state.ensureTabLoaded(newTab.rawValue) }
         }
     }
+
+    private var toastSignature: String {
+        "\(state.toastMessage ?? "")|\(state.toastIsError)|\(state.toastPersist)|\(state.libraryPushing)|\(state.activeTheme.rawValue)|\(colorScheme == .dark)"
+    }
+
+    private func syncToast() {
+        #if os(macOS)
+        MacToastHost.shared.update(
+            message: state.toastMessage,
+            isError: state.toastIsError,
+            persist: state.toastPersist,
+            pushing: state.libraryPushing,
+            pal: pal,
+            theme: state.activeTheme,
+            onDismiss: { if !state.libraryPushing { state.toastMessage = nil } }
+        )
+        #elseif os(iOS)
+        IOSToastHost.shared.update(
+            message: state.toastMessage,
+            isError: state.toastIsError,
+            persist: state.toastPersist,
+            pushing: state.libraryPushing,
+            pal: pal,
+            theme: state.activeTheme,
+            onDismiss: { if !state.libraryPushing { state.toastMessage = nil } }
+        )
+        #endif
+    }
 }
 
 extension View {
@@ -185,66 +194,6 @@ extension View {
         } else {
             self.onChange(of: value, perform: action)
         }
-    }
-}
-
-struct MuzikoToastOverlay: View {
-    @EnvironmentObject private var state: AppState
-    let pal: WebPalette
-    var inSheet: Bool = false
-    var topPadding: CGFloat? = nil
-    @State private var hostID = UUID()
-
-    private var resolvedTopPadding: CGFloat {
-        if let topPadding { return topPadding }
-        if inSheet { return 18 }
-        #if os(macOS)
-        return 6
-        #else
-        return 8
-        #endif
-    }
-
-    private var isActiveHost: Bool {
-        inSheet ? (state.toastHostStack.last == hostID) : state.toastHostStack.isEmpty
-    }
-
-    var body: some View {
-        Color.clear
-            .frame(maxWidth: .infinity, maxHeight: 0)
-            .overlay(alignment: .top) {
-                if isActiveHost, let toast = state.toastMessage {
-                    Text(state.toastPersist && !state.libraryPushing ? "\(toast)  ×" : toast)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(state.toastIsError ? Color.white : pal.bg)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 9)
-                        .frame(minWidth: inSheet ? 120 : nil, minHeight: 38)
-                        .background(
-                            state.toastIsError ? pal.danger : pal.text,
-                            in: RoundedRectangle(cornerRadius: 19, style: .continuous)
-                        )
-                        .shadow(color: pal.shadowColor, radius: 12, y: 4)
-                        .padding(.horizontal, topPadding == 0 ? 0 : 16)
-                        .padding(.top, resolvedTopPadding)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onTapGesture { if !state.libraryPushing { state.toastMessage = nil } }
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-            }
-            .animation(.easeInOut(duration: 0.2), value: state.toastMessage)
-            .allowsHitTesting(state.toastMessage != nil && !state.libraryPushing)
-            .onAppear {
-                if inSheet && !state.toastHostStack.contains(hostID) {
-                    state.toastHostStack.append(hostID)
-                }
-            }
-            .onDisappear {
-                if inSheet {
-                    state.toastHostStack.removeAll { $0 == hostID }
-                }
-            }
     }
 }
 
