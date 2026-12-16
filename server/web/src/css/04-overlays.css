@@ -393,7 +393,8 @@
   .modal-head h3 { grid-column: 2; text-align: center; font-size: 17px; font-weight: 700; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .modal-head .modal-back, .modal-head [data-close] { grid-column: 1; justify-self: start; }
   #vipModal .modal-box, #transferModal .modal-box, #trackInfoModal .modal-box { max-width: 500px; }
-  #vipModal .modal-box, #transferModal .modal-box { height: min(500px, 100%); }
+  #transferModal .modal-box, #vipModal .modal-box:not(.is-list) { height: min(524px, 100%); }
+  #vipModal .modal-box.is-list { height: auto; max-height: 100%; }
   #vipModal .modal-btns, #transferModal .modal-btns { margin-top: auto; width: 100%; }
   #vipModal .modal-box.is-qr #vipModalHint { text-align: center; }
   .modal-seg-wrap { grid-column: 2; justify-self: center; }
@@ -491,9 +492,9 @@
 
   .toast {
     position: fixed;
-    top: calc(12px + var(--safe-t));
+    top: 50%;
     left: 50%;
-    transform: translateX(-50%);
+    transform: translate(-50%, -50%);
     background: var(--chip-active-bg);
     color: var(--chip-active-fg);
     border-radius: 19px;
@@ -505,7 +506,7 @@
     text-align: center;
     align-items: center;
     justify-content: center;
-    z-index: 60;
+    z-index: 200;
     display: none;
     pointer-events: none;
     max-width: 90vw;

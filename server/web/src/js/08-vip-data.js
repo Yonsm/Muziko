@@ -78,12 +78,6 @@
       }
       box.appendChild(row);
     });
-    for (let i = list.length; i < 5; i++) {
-      const slot = document.createElement('div');
-      slot.className = 'acc-slot';
-      slot.setAttribute('aria-hidden', 'true');
-      box.appendChild(slot);
-    }
   }
 
   function setVipPane(mode, platform) {
@@ -91,7 +85,9 @@
     const isList = mode === 'list', isQr = mode === 'qr', isManual = mode === 'manual';
     const meta = platform ? (sourceMetaMap[platform] || {}) : {};
     const showTabs = !isList && !!meta.supportsQr;
-    $('vipModal')?.querySelector('.modal-box')?.classList.toggle('is-qr', isQr);
+    const modalBox = $('vipModal')?.querySelector('.modal-box');
+    modalBox?.classList.toggle('is-list', isList);
+    modalBox?.classList.toggle('is-qr', isQr);
     show('accAuthTabsWrap', showTabs);
     show('vipModalTitle', !showTabs);
     show('vipModalHint', !isManual);
