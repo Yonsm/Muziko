@@ -116,7 +116,14 @@ class MainWindow {
 
   void open_overlay_lyrics(bool prefer_lyrics_in_cover = false);
   void open_overlay_queue(bool scroll_to_current = true);
-  void close_overlay();
+  void close_overlay(bool instant = false);
+  void finish_close_overlay();
+  bool np_three_col() const { return overlay_ != OverlayMode::None && d2d_.dip_width() >= 1040.0f; }
+  bool np_queue_visible() const { return overlay_ == OverlayMode::Queue || (overlay_ == OverlayMode::Lyrics && d2d_.dip_width() >= 1040.0f); }
+  bool np_cover_visible() const { return overlay_ == OverlayMode::Lyrics || (overlay_ == OverlayMode::Queue && d2d_.dip_width() >= 720.0f); }
+  D2D1_RECT_F np_queue_card_rect(float w, float dock_top) const;
+  void apply_window_icons(UINT dpi);
+  void apply_titlebar_theme();
   void rebuild_queue_list(bool reset_scroll = false);
   void locate_current_in_queue();
   std::optional<PodcastFeed> queue_podcast_feed() const;
@@ -254,6 +261,7 @@ class MainWindow {
   MineSubTab mine_sub_ = MineSubTab::Favorites;
   OverlayMode overlay_ = OverlayMode::None;
   bool overlay_anim_active_ = false;
+  bool overlay_closing_ = false;
   float overlay_anim_ = 1.0f;
   uint64_t overlay_anim_start_ms_ = 0;
   bool lyrics_in_cover_ = false;
@@ -382,6 +390,7 @@ class MainWindow {
   int last_active_chip_idx_ = -1;
   std::wstring last_active_chip_label_;
   bool track_info_loading_ = false;
+  float last_mouse_x_ = 0.0f;
   float last_mouse_y_ = 0.0f;
 
   // 分页与扫描状态
@@ -403,8 +412,8 @@ class MainWindow {
     bool valid = false;
     void reset() { brush.Reset(); valid = false; }
   };
-  GradientBrushCache sweep_brush_, chip_fade_l_, chip_fade_r_, lrc_fade_top_, lrc_fade_bot_;
-  void reset_gradient_brushes() { sweep_brush_.reset(); chip_fade_l_.reset(); chip_fade_r_.reset(); lrc_fade_top_.reset(); lrc_fade_bot_.reset(); }
+  GradientBrushCache sweep_brush_, chip_fade_l_, chip_fade_r_, lrc_fade_top_, lrc_fade_bot_, dock_fade_;
+  void reset_gradient_brushes() { sweep_brush_.reset(); chip_fade_l_.reset(); chip_fade_r_.reset(); lrc_fade_top_.reset(); lrc_fade_bot_.reset(); dock_fade_.reset(); }
   std::string cached_tag_key_;
   float cached_tag_dpi_ = 0.0f;
   std::vector<std::pair<std::wstring, float>> cached_tags_;
@@ -431,6 +440,9 @@ class MainWindow {
   int64_t toast_until_ms_ = 0;
   D2D1_RECT_F toast_rc_{};
   bool tray_added_ = false;
+  HICON win_icon_big_ = nullptr;
+  HICON win_icon_sm_ = nullptr;
+  HICON tray_icon_ = nullptr;
   bool really_quit_ = false;
   bool exporting_ = false;
   bool batch_dl_running_ = false;

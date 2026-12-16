@@ -44,6 +44,7 @@ class VirtualList {
   D2D1_RECT_F bounds() const { return bounds_; }
   void set_bottom_inset(float inset);
   void set_queue_mode(bool queue_mode);
+  bool queue_mode() const { return queue_mode_; }
   void set_drag_state(int from_idx, int target_idx) {
     drag_from_idx_ = from_idx;
     drag_target_idx_ = target_idx;
@@ -66,6 +67,7 @@ class VirtualList {
 
   bool on_mouse_move(float x, float y);
   bool on_mouse_leave();
+  int hover_idx() const { return hover_idx_; }
   ListHitResult hit_test(float x, float y) const;
 
   void set_error(std::string msg) { error_msg_ = std::move(msg); }

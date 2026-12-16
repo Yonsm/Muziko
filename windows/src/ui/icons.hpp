@@ -35,6 +35,7 @@ enum class IconKind : size_t {
   Menu,
   Back,
   ChevronDown,
+  ChevronUp,
   Download,
   Trash,
   Info,
@@ -357,6 +358,11 @@ inline IconGlyph create_glyph(ID2D1Factory* f, IconKind k) {
     case IconKind::ChevronDown:
       g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
         add_poly(s, {{5.5f, 9.0f}, {12.0f, 15.5f}, {18.5f, 9.0f}});
+      });
+      break;
+    case IconKind::ChevronUp:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_poly(s, {{5.5f, 15.0f}, {12.0f, 8.5f}, {18.5f, 15.0f}});
       });
       break;
     case IconKind::Download:

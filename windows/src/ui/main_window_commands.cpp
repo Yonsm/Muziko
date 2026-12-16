@@ -338,7 +338,7 @@ std::string MainWindow::get_search_edit_text() const {
 }
 
 void MainWindow::focus_search_bar() {
-  if (overlay_ != OverlayMode::None) close_overlay();
+  if (overlay_ != OverlayMode::None) close_overlay(true);
   if (!search_edit_) return;
   sync_search_edit_layout();
   SetFocus(search_edit_);
@@ -396,6 +396,9 @@ void MainWindow::submit_inline_search(const std::string& raw_input) {
   list_.set_queue_mode(false);
   cancel_queue_drag();
   overlay_ = OverlayMode::None;
+  overlay_closing_ = false;
+  overlay_anim_active_ = false;
+  overlay_anim_ = 1.0f;
   search_history_open_ = false;
 
   bool has_url = out.find("http://") != std::string::npos || out.find("https://") != std::string::npos;
@@ -697,12 +700,15 @@ void MainWindow::open_add_to_playlist_menu(const TrackItem& t, POINT) {
 }
 
 void MainWindow::open_overlay_lyrics(bool prefer_lyrics_in_cover) {
-  bool was_none = (overlay_ == OverlayMode::None);
+  bool was_none = (overlay_ == OverlayMode::None) || overlay_closing_;
+  overlay_closing_ = false;
   cancel_queue_drag();
-  list_.set_queue_mode(false);
   const TrackItem* cur = player_.current_track();
   lyrics_in_cover_ = prefer_lyrics_in_cover && cur && cur->kind != "radio" && cur->kind != "podcast";
   overlay_ = OverlayMode::Lyrics;
+  bool show_q = np_queue_visible();
+  list_.set_queue_mode(show_q);
+  if (show_q) rebuild_queue_list(false);
   last_sleep_rem_secs_ = player_.sleep_remaining_secs();
   if (was_none && hwnd_) {
     overlay_anim_active_ = true;
@@ -711,11 +717,13 @@ void MainWindow::open_overlay_lyrics(bool prefer_lyrics_in_cover) {
     SetTimer(hwnd_, kTimerInertia, 16, nullptr);
   }
   layout();
+  if (show_q) locate_current_in_queue();
   invalidate(false);
 }
 
 void MainWindow::open_overlay_queue(bool scroll_to_current) {
-  bool was_none = (overlay_ == OverlayMode::None);
+  bool was_none = (overlay_ == OverlayMode::None) || overlay_closing_;
+  overlay_closing_ = false;
   cancel_queue_drag();
   overlay_ = OverlayMode::Queue;
   list_.set_queue_mode(true);
@@ -731,17 +739,34 @@ void MainWindow::open_overlay_queue(bool scroll_to_current) {
   invalidate(false);
 }
 
-void MainWindow::close_overlay() {
+void MainWindow::finish_close_overlay() {
   if (overlay_ == OverlayMode::None) return;
-  OverlayMode prev = overlay_;
+  bool had_q = (overlay_ == OverlayMode::Queue) || list_.queue_mode();
+  overlay_closing_ = false;
   overlay_anim_active_ = false;
   overlay_anim_ = 1.0f;
   cancel_queue_drag();
   list_.set_queue_mode(false);
   overlay_ = OverlayMode::None;
-  ov_top_hover_ = 0; np_hover_btn_ = 0; q_filter_hover_ = 0;
+  ov_top_hover_ = 0; np_hover_btn_ = 0; q_filter_hover_ = 0; lyric_hover_idx_ = -1;
   layout();
-  if (prev == OverlayMode::Queue) restore_or_reload_current_tab(); else invalidate(false);
+  if (had_q) restore_or_reload_current_tab(); else invalidate(false);
+}
+
+void MainWindow::close_overlay(bool instant) {
+  if (overlay_ == OverlayMode::None) return;
+  if (instant || !hwnd_) {
+    finish_close_overlay();
+    return;
+  }
+  if (overlay_closing_) return;
+  cancel_queue_drag();
+  overlay_closing_ = true;
+  overlay_anim_active_ = true;
+  overlay_anim_ = 1.0f;
+  overlay_anim_start_ms_ = GetTickCount64();
+  SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+  invalidate(false);
 }
 
 std::optional<PodcastFeed> MainWindow::queue_podcast_feed() const {
@@ -754,13 +779,13 @@ std::optional<PodcastFeed> MainWindow::queue_podcast_feed() const {
 }
 
 bool MainWindow::queue_has_podcast_filter() const {
-  if (overlay_ != OverlayMode::Queue || user_store_.queue.empty()) return false;
+  if (!np_queue_visible() || user_store_.queue.empty()) return false;
   return queue_podcast_feed().has_value() ||
          std::any_of(user_store_.queue.begin(), user_store_.queue.end(), [](const TrackItem& x) { return x.kind == "podcast"; });
 }
 
 void MainWindow::rebuild_queue_list(bool reset_scroll) {
-  if (overlay_ != OverlayMode::Queue) return;
+  if (!np_queue_visible()) return;
   if (!queue_has_podcast_filter()) queue_unplayed_only_ = false;
   queue_row_map_.clear();
   std::vector<TrackItem> displayed;
@@ -851,8 +876,7 @@ void MainWindow::on_command(WORD id) {
     theme_ = resolve_theme(user_store_.theme);
     reset_gradient_brushes();
     sync_search_edit_theme();
-    BOOL dark_bar = theme_.is_dark ? TRUE : FALSE;
-    DwmSetWindowAttribute(hwnd_, 20, &dark_bar, sizeof(dark_bar));
+    apply_titlebar_theme();
     dialogs::set_dialog_theme(theme_);
   };
   auto set_theme = [&](const std::string& name) {
