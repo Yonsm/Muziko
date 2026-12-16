@@ -439,7 +439,7 @@ private struct MuzikoBackPillBtn: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 3) {
-                MuzikoSymbolView("chevron.left", size: iconSize + 2, weight: .semibold)
+                MuzikoSymbolView("chevron.left", size: iconSize + 2, weight: .regular)
                 Text(label)
                     .font(.system(size: 13.5, weight: .medium))
                     .lineLimit(1)
@@ -485,7 +485,7 @@ public struct MuzikoModalHeader<Center: View, Trailing: View>: View {
         let btnSide: CGFloat = muzikoNavSide
         let icoSize: CGFloat = muzikoNavIcon
         let backAction = onBack ?? onClose
-        let sidePad: CGFloat = backLabel == nil ? (btnSide + 6) : (btnSide + 44)
+        let sidePad: CGFloat = backLabel == nil ? (btnSide + 6) : (btnSide + 40)
         ZStack {
             if Center.self == EmptyView.self {
                 Text(title)
@@ -526,14 +526,14 @@ public struct MuzikoModalHeader<Center: View, Trailing: View>: View {
 }
 
 public extension MuzikoModalHeader where Trailing == EmptyView {
-    init(title: String = "", pal: WebPalette, backLabel: String? = nil, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil, @ViewBuilder center: () -> Center) {
-        self.init(title: title, pal: pal, backLabel: backLabel, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose, center: center) { EmptyView() }
+    init(title: String = "", pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil, @ViewBuilder center: () -> Center) {
+        self.init(title: title, pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose, center: center) { EmptyView() }
     }
 }
 
 public extension MuzikoModalHeader where Center == EmptyView, Trailing == EmptyView {
-    init(title: String, pal: WebPalette, backLabel: String? = nil, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil) {
-        self.init(title: title, pal: pal, backLabel: backLabel, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose) { EmptyView() } trailing: { EmptyView() }
+    init(title: String, pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil) {
+        self.init(title: title, pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose) { EmptyView() } trailing: { EmptyView() }
     }
 }
 
