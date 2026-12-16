@@ -243,8 +243,14 @@ namespace Muziko {
 
             seg.append (btn_tab_np);
             seg.append (btn_tab_queue);
-            var btn_close = new Gtk.Button.from_icon_name ("mz-chev-l-symbolic");
+            var btn_close = new Gtk.Button ();
+            var back_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
+            var back_ico = new Gtk.Image.from_icon_name ("mz-chev-l-symbolic") { pixel_size = 16 };
+            back_box.append (back_ico);
+            back_box.append (new Gtk.Label (tr ("返回", "Back")));
+            btn_close.child = back_box;
             btn_close.add_css_class ("mz-modal-back");
+            btn_close.add_css_class ("mz-modal-back-pill");
             btn_close.valign = Gtk.Align.CENTER;
             btn_close.tooltip_text = tr ("返回 (Esc)", "Back (Esc)");
             btn_close.clicked.connect (close_sheet);
