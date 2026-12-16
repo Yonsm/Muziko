@@ -215,7 +215,7 @@ bool DockBar::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite) 
     }
   }
   return make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 12.0f, true, false, fmt_) &&
-         make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 10.5f, true, false, tab_fmt_) &&
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 11.5f, true, false, tab_fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_SEMI_BOLD, 13.5f, false, true, left_fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 11.5f, false, true, sub_fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 11.0f, false, true, time_fmt_);
@@ -361,13 +361,24 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     bool active = (active_tab == t);
     bool hov = (!active && hover_action == tab_hit_action(t));
     if (active || hov) {
-      brush->SetColor(active ? theme.accent_soft : theme.surface_hover);
-      dc->FillRoundedRectangle(D2D1::RoundedRect(tr, 12.0f, 12.0f), brush);
+      D2D1_COLOR_F bg = active ? theme.accent_soft : theme.surface_hover;
+      if (hov) bg.a *= 0.72f;
+      brush->SetColor(bg);
+      float rad = L.is_narrow ? 14.0f : 16.0f;
+      dc->FillRoundedRectangle(D2D1::RoundedRect(tr, rad, rad), brush);
     }
     brush->SetColor(active ? theme.accent : (hov ? theme.text_primary : theme.text_secondary));
-    D2D1_RECT_F ico_rc{tr.left, tr.top + (L.is_narrow ? 3.0f : 5.0f), tr.right, tr.top + (L.is_narrow ? 21.0f : 27.0f)};
-    icons_.draw(dc, brush, ico_rc, tab_icon(t), L.is_narrow ? 15.0f : 18.0f, active ? 2.05f : 1.85f);
-    D2D1_RECT_F lbl_rc{tr.left, tr.bottom - (L.is_narrow ? 17.0f : 20.0f), tr.right, tr.bottom - 2.0f};
+    const float ico_h = L.is_narrow ? 20.0f : 22.0f;
+    const float ico_sz = L.is_narrow ? 18.0f : 20.0f;
+    const float gap = L.is_narrow ? 2.0f : 3.0f;
+    const float lbl_h = L.is_narrow ? 14.0f : 15.0f;
+    const float total_h = ico_h + gap + lbl_h;
+    const float top_y = (tr.top + tr.bottom - total_h) * 0.5f;
+    D2D1_RECT_F ico_rc{tr.left, top_y, tr.right, top_y + ico_h};
+    IconKind ik = tab_icon(t);
+    float sw = (ik == IconKind::Globe) ? (active ? 1.75f : 1.55f) : (active ? 2.0f : 1.75f);
+    icons_.draw(dc, brush, ico_rc, ik, ico_sz, sw);
+    D2D1_RECT_F lbl_rc{tr.left, top_y + ico_h + gap, tr.right, top_y + total_h};
     const wchar_t* lbl = tab_label(t);
     dc->DrawText(lbl, static_cast<UINT32>(wcslen(lbl)), tab_fmt_.Get(), lbl_rc, brush);
   };

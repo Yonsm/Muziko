@@ -312,18 +312,17 @@ inline IconGlyph create_glyph(ID2D1Factory* f, IconKind k) {
       g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
         add_circle(s, 12.0f, 12.0f, 9.0f);
         add_line(s, 3.0f, 12.0f, 21.0f, 12.0f);
-        add_line(s, 12.0f, 3.0f, 12.0f, 21.0f);
-        const D2D1_SIZE_F msz{4.6f, 9.0f};
+        const D2D1_SIZE_F msz{4.4f, 9.0f};
         s->BeginFigure({12.0f, 3.0f}, D2D1_FIGURE_BEGIN_HOLLOW);
         s->AddArc({{12.0f, 21.0f}, msz, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
         s->AddArc({{12.0f, 3.0f}, msz, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
         s->EndFigure(D2D1_FIGURE_END_CLOSED);
-        const D2D1_SIZE_F lsz{11.5f, 11.5f};
-        s->BeginFigure({5.2f, 7.2f}, D2D1_FIGURE_BEGIN_HOLLOW);
-        s->AddArc({{18.8f, 7.2f}, lsz, 0.0f, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+        const D2D1_SIZE_F lsz{13.0f, 13.0f};
+        s->BeginFigure({4.8f, 7.6f}, D2D1_FIGURE_BEGIN_HOLLOW);
+        s->AddArc({{19.2f, 7.6f}, lsz, 0.0f, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
         s->EndFigure(D2D1_FIGURE_END_OPEN);
-        s->BeginFigure({5.2f, 16.8f}, D2D1_FIGURE_BEGIN_HOLLOW);
-        s->AddArc({{18.8f, 16.8f}, lsz, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+        s->BeginFigure({4.8f, 16.4f}, D2D1_FIGURE_BEGIN_HOLLOW);
+        s->AddArc({{19.2f, 16.4f}, lsz, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
         s->EndFigure(D2D1_FIGURE_END_OPEN);
       });
       break;
