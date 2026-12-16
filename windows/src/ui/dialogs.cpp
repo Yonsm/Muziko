@@ -391,17 +391,42 @@ void draw_d2d_btn_icon(HDC hdc, const RECT& bound, float cx, float cy, float d, 
   });
 }
 
+struct MemDcGuard {
+  HDC dst = nullptr, mem = nullptr;
+  HBITMAP bmp = nullptr;
+  HGDIOBJ old_bmp = nullptr;
+  RECT dst_rc{};
+  int w = 0, h = 0;
+  MemDcGuard(HDC d, const RECT& rc) : dst(d), dst_rc(rc), w(rc.right - rc.left), h(rc.bottom - rc.top) {
+    if (dst && w > 0 && h > 0) {
+      mem = CreateCompatibleDC(dst);
+      bmp = mem ? CreateCompatibleBitmap(dst, w, h) : nullptr;
+      if (mem && bmp) old_bmp = SelectObject(mem, bmp);
+    }
+  }
+  bool valid() const { return dst && w > 0 && h > 0; }
+  HDC dc() const { return (mem && bmp) ? mem : dst; }
+  RECT rc() const { return (mem && bmp) ? RECT{0, 0, w, h} : dst_rc; }
+  ~MemDcGuard() {
+    if (mem && bmp) {
+      BitBlt(dst, dst_rc.left, dst_rc.top, w, h, mem, 0, 0, SRCCOPY);
+      SelectObject(mem, old_bmp);
+      DeleteObject(bmp);
+      DeleteDC(mem);
+    } else if (mem) {
+      DeleteDC(mem);
+    }
+  }
+  MemDcGuard(const MemDcGuard&) = delete;
+  MemDcGuard& operator=(const MemDcGuard&) = delete;
+};
+
 void draw_themed_button(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, BtnStyle style, UINT dpi,
                         bool active = false, bool on_card = false, BtnIcon icon = BtnIcon::None) {
   if (!dis || !dis->hDC) return;
-  HDC dst = dis->hDC; RECT rc = dis->rcItem;
-  int w = rc.right - rc.left, h = rc.bottom - rc.top;
-  if (w <= 0 || h <= 0) return;
-  HDC mem = CreateCompatibleDC(dst);
-  HBITMAP bmp = mem ? CreateCompatibleBitmap(dst, w, h) : nullptr;
-  HGDIOBJ old_bmp = (mem && bmp) ? SelectObject(mem, bmp) : nullptr;
-  HDC hdc = (mem && bmp) ? mem : dst;
-  RECT lrc = (mem && bmp) ? RECT{0, 0, w, h} : rc;
+  MemDcGuard buf(dis->hDC, dis->rcItem);
+  if (!buf.valid()) return;
+  HDC hdc = buf.dc(); RECT lrc = buf.rc();
   bool hov = is_btn_hovered(dis->hwndItem);
   BtnFrame bf = draw_themed_button_frame(hdc, lrc, tg, style, dpi, dis->itemState, active, on_card, hov);
   wchar_t text_buf[256]{}; int len = GetWindowTextW(dis->hwndItem, text_buf, 256);
@@ -436,20 +461,13 @@ void draw_themed_button(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, Btn
   }
   if (old_f) SelectObject(hdc, old_f);
   if (bf.focused && !bf.disabled && style != BtnStyle::Link) draw_focus_ring(hdc, lrc, bf.radius, tg.accent, dpi);
-  if (mem && bmp) { BitBlt(dst, rc.left, rc.top, w, h, mem, 0, 0, SRCCOPY); SelectObject(mem, old_bmp); DeleteObject(bmp); DeleteDC(mem); }
-  else if (mem) DeleteDC(mem);
 }
 
 void draw_themed_button_spinner(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi, int frame, bool on_card = false) {
   if (!dis || !dis->hDC) return;
-  HDC dst = dis->hDC; RECT rc = dis->rcItem;
-  int w = rc.right - rc.left, h = rc.bottom - rc.top;
-  if (w <= 0 || h <= 0) return;
-  HDC mem = CreateCompatibleDC(dst);
-  HBITMAP bmp = mem ? CreateCompatibleBitmap(dst, w, h) : nullptr;
-  HGDIOBJ old_bmp = (mem && bmp) ? SelectObject(mem, bmp) : nullptr;
-  HDC hdc = (mem && bmp) ? mem : dst;
-  RECT lrc = (mem && bmp) ? RECT{0, 0, w, h} : rc;
+  MemDcGuard buf(dis->hDC, dis->rcItem);
+  if (!buf.valid()) return;
+  HDC hdc = buf.dc(); RECT lrc = buf.rc();
   BtnFrame bf = draw_themed_button_frame(hdc, lrc, tg, BtnStyle::Secondary, dpi, 0, false, on_card, false);
   DialogD2D::get().run(hdc, lrc, [&](ID2D1DCRenderTarget* rt, ID2D1SolidColorBrush* br, float fw, float fh) {
     float cx = fw * 0.5f, cy = fh * 0.5f;
@@ -465,20 +483,13 @@ void draw_themed_button_spinner(const DRAWITEMSTRUCT* dis, const DialogThemeGdi&
     }
   });
   (void)bf;
-  if (mem && bmp) { BitBlt(dst, rc.left, rc.top, w, h, mem, 0, 0, SRCCOPY); SelectObject(mem, old_bmp); DeleteObject(bmp); DeleteDC(mem); }
-  else if (mem) DeleteDC(mem);
 }
 
 void draw_theme_swatch(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, COLORREF c1, COLORREF c2, bool active, UINT dpi, bool on_card = true) {
   if (!dis || !dis->hDC) return;
-  HDC dst = dis->hDC; RECT rc = dis->rcItem;
-  int w = rc.right - rc.left, h = rc.bottom - rc.top;
-  if (w <= 0 || h <= 0) return;
-  HDC mem = CreateCompatibleDC(dst);
-  HBITMAP bmp = mem ? CreateCompatibleBitmap(dst, w, h) : nullptr;
-  HGDIOBJ old_bmp = (mem && bmp) ? SelectObject(mem, bmp) : nullptr;
-  HDC hdc = (mem && bmp) ? mem : dst;
-  RECT lrc = (mem && bmp) ? RECT{0, 0, w, h} : rc;
+  MemDcGuard buf(dis->hDC, dis->rcItem);
+  if (!buf.valid()) return;
+  HDC hdc = buf.dc(); RECT lrc = buf.rc();
   bool disabled = (dis->itemState & ODS_DISABLED) != 0;
   bool hov = !disabled && is_btn_hovered(dis->hwndItem);
   FillRect(hdc, &lrc, on_card ? tg.br_card : tg.br_bg);
@@ -514,8 +525,6 @@ void draw_theme_swatch(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, COLO
     br->SetColor(col_to_d2d((active && !disabled) ? tg.card : tg.border, 1.0f));
     rt->DrawEllipse(D2D1::Ellipse({cx, cy}, r, r), br, 1.0f);
   });
-  if (mem && bmp) { BitBlt(dst, rc.left, rc.top, w, h, mem, 0, 0, SRCCOPY); SelectObject(mem, old_bmp); DeleteObject(bmp); DeleteDC(mem); }
-  else if (mem) DeleteDC(mem);
 }
 
 void copy_utf8_to_clipboard(HWND owner, const std::string& utf8) {
@@ -596,6 +605,7 @@ struct DialogBase {
   virtual bool custom_static_color(HWND, HDC, LRESULT&) const { return false; }
   virtual bool can_close() { return true; }
   virtual void on_header_back(HWND hwnd) { PostMessageW(hwnd, WM_CLOSE, 0, 0); }
+  virtual void paint_header_overlay(HDC, const RECT&) const {}
   virtual void on_destroy(HWND) {}
 
   int S(int dip) const { return scale_px(dip, dpi); }
@@ -727,6 +737,7 @@ struct BufferedPaint {
     if (finished) return;
     finished = true;
     base.paint_header(dc(), cli);
+    base.paint_header_overlay(dc(), cli);
     base.paint_overlay_scrollbar(dc(), hwnd);
     if (mem && bmp) {
       BitBlt(ps.hdc, 0, 0, cli.right - cli.left, cli.bottom - cli.top, mem, 0, 0, SRCCOPY);
@@ -1352,13 +1363,9 @@ void about_sync_theme_controls(HWND hwnd, AboutDialogState* st) {
 
 void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi, bool active, COLORREF track_bg, bool header_style = false) {
   if (!dis || !dis->hDC) return;
-  HDC dst = dis->hDC; RECT rc = dis->rcItem;
-  int w = std::max<int>(1, rc.right - rc.left), h = std::max<int>(1, rc.bottom - rc.top);
-  HDC mem = CreateCompatibleDC(dst);
-  HBITMAP bmp = mem ? CreateCompatibleBitmap(dst, w, h) : nullptr;
-  HGDIOBJ old_bmp = (mem && bmp) ? SelectObject(mem, bmp) : nullptr;
-  HDC hdc = (mem && bmp) ? mem : dst;
-  RECT lrc = (mem && bmp) ? RECT{0, 0, w, h} : rc;
+  MemDcGuard buf(dis->hDC, dis->rcItem);
+  if (!buf.valid()) return;
+  HDC hdc = buf.dc(); RECT lrc = buf.rc();
 
   bool pressed = (dis->itemState & ODS_SELECTED) != 0, focused = (dis->itemState & ODS_FOCUS) != 0;
   bool hovered = is_btn_hovered(dis->hwndItem);
@@ -1387,9 +1394,6 @@ void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi
   DrawTextW(hdc, text_buf, -1, &lrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
   if (old_f) SelectObject(hdc, old_f);
   if (focused) draw_focus_ring(hdc, lrc, radius, tg.accent, dpi);
-
-  if (mem && bmp) { BitBlt(dst, rc.left, rc.top, w, h, mem, 0, 0, SRCCOPY); SelectObject(mem, old_bmp); DeleteObject(bmp); DeleteDC(mem); }
-  else if (mem) DeleteDC(mem);
 }
 
 void about_scroll_to(HWND hwnd, AboutDialogState* st, int new_y) {
@@ -2316,7 +2320,7 @@ struct VipDialogState : DialogBase {
 
   // Shared / List / SubView controls
   HWND lbl_list_desc = nullptr;
-  HWND btn_back = nullptr, btn_tab_qr = nullptr, btn_tab_manual = nullptr, lbl_sub_title = nullptr;
+  HWND btn_tab_qr = nullptr, btn_tab_manual = nullptr;
 
   // QR subview
   HWND lbl_qr_hint = nullptr, lbl_qr_status = nullptr;
@@ -2342,6 +2346,11 @@ struct VipDialogState : DialogBase {
   void on_header_back(HWND hwnd) override {
     if (sub_view != VipSubView::List) PostMessageW(hwnd, WM_COMMAND, kIdVipBack, 0);
     else PostMessageW(hwnd, WM_CLOSE, 0, 0);
+  }
+  void paint_header_overlay(HDC hdc, const RECT&) const override {
+    if (seg_bar_rc.right > seg_bar_rc.left) {
+      draw_round_box(hdc, seg_bar_rc, (seg_bar_rc.bottom - seg_bar_rc.top) / 2, tg.surface, tg.border, 1.0f);
+    }
   }
   void on_destroy(HWND hwnd) override { KillTimer(hwnd, kTimerVipQrPoll); qr.release(); }
 };
@@ -2410,10 +2419,8 @@ void vip_layout_and_sync(HWND hwnd, const std::shared_ptr<VipDialogState>& st) {
 
   // Header & subview controls
   ShowWindow(st->lbl_list_desc, is_list ? SW_SHOW : SW_HIDE);
-  if (st->btn_back) ShowWindow(st->btn_back, SW_HIDE);
   ShowWindow(st->btn_tab_qr, show_tabs ? SW_SHOW : SW_HIDE);
   ShowWindow(st->btn_tab_manual, show_tabs ? SW_SHOW : SW_HIDE);
-  if (st->lbl_sub_title) ShowWindow(st->lbl_sub_title, SW_HIDE);
 
   // List controls
   for (auto& r : st->rows) {
@@ -2596,10 +2603,8 @@ LRESULT vip_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_ptr
               : tr(L"支持扫码或输入凭据登录各平台账号，解锁高音质、云歌单与推送", L"Sign in with QR or Cookie to unlock higher quality, cloud playlists, and push"),
           pad, S(16), cw - pad * 2, S(36), st->f_small, false, true);
 
-      st->btn_back = mk_btn(hwnd, tr(L"← 返回", L"← Back"), pad, S(14), S(68), S(30), kIdVipBack, st->f_small);
       st->btn_tab_qr = mk_btn(hwnd, tr(L"扫码", L"Scan"), 0, 0, S(82), S(24), kIdVipTabQr, st->f_small);
       st->btn_tab_manual = mk_btn(hwnd, tr(L"凭据", L"Cookie"), 0, 0, S(82), S(24), kIdVipTabManual, st->f_small);
-      st->lbl_sub_title = mk_static(hwnd, *st, L"", pad + S(76), S(14), cw - pad * 2 - S(152), S(30), st->f_bold, false, false, SS_CENTER | SS_CENTERIMAGE);
 
       st->lbl_qr_hint = mk_static(hwnd, *st, L"", pad, S(56), cw - pad * 2, S(24), st->f_small, false, true, SS_CENTER);
       st->lbl_qr_status = mk_static(hwnd, *st, L"", pad, S(368), cw - pad * 2, S(36), st->f_small, false, true, SS_CENTER);
@@ -2767,17 +2772,6 @@ LRESULT vip_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_ptr
       } else if (st->sub_view == VipSubView::Qr) {
         st->qr.paint(hdc, st->dpi, st->tg);
       }
-      st->paint_header(hdc, bp.cli);
-      if (st->seg_bar_rc.right > st->seg_bar_rc.left) {
-        draw_round_box(hdc, st->seg_bar_rc, (st->seg_bar_rc.bottom - st->seg_bar_rc.top) / 2, st->tg.surface, st->tg.border, 1.0f);
-      }
-      st->paint_overlay_scrollbar(hdc, hwnd);
-      if (bp.mem && bp.bmp) {
-        BitBlt(bp.ps.hdc, 0, 0, bp.cli.right - bp.cli.left, bp.cli.bottom - bp.cli.top, bp.mem, 0, 0, SRCCOPY);
-        SelectObject(bp.mem, bp.old_bmp); DeleteObject(bp.bmp); DeleteDC(bp.mem);
-      } else if (bp.mem) DeleteDC(bp.mem);
-      bp.finished = true;
-      EndPaint(hwnd, &bp.ps);
       return 0;
     }
     case WM_SETCURSOR:
@@ -2905,6 +2899,9 @@ struct TransferDialogState : DialogBase {
   std::atomic<int> gen{0};
   std::mutex mu;
   bool is_danger_static(HWND c) const override { return (c == hwnd_qr_status && qr_failed) || (c == hwnd_text_status && text_failed); }
+  void paint_header_overlay(HDC hdc, const RECT&) const override {
+    draw_round_box(hdc, tab_seg_rc, (tab_seg_rc.bottom - tab_seg_rc.top) / 2, tg.surface, tg.border, 1.0f);
+  }
   void on_destroy(HWND hwnd) override { ++gen; KillTimer(hwnd, kTimerTfPoll); polling.store(false); session_id.clear(); qr.release(); }
 };
 
@@ -2974,16 +2971,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
     }
     case WM_PAINT: {
       BufferedPaint bp(hwnd, *st);
-      HDC hdc = bp.dc();
-      if (st->tab == 0 && st->has_lan) st->qr.paint(hdc, st->dpi, st->tg);
-      st->paint_header(hdc, bp.cli);
-      draw_round_box(hdc, st->tab_seg_rc, (st->tab_seg_rc.bottom - st->tab_seg_rc.top) / 2, st->tg.surface, st->tg.border, 1.0f);
-      if (bp.mem && bp.bmp) {
-        BitBlt(bp.ps.hdc, 0, 0, bp.cli.right - bp.cli.left, bp.cli.bottom - bp.cli.top, bp.mem, 0, 0, SRCCOPY);
-        SelectObject(bp.mem, bp.old_bmp); DeleteObject(bp.bmp); DeleteDC(bp.mem);
-      } else if (bp.mem) DeleteDC(bp.mem);
-      bp.finished = true;
-      EndPaint(hwnd, &bp.ps);
+      if (st->tab == 0 && st->has_lan) st->qr.paint(bp.dc(), st->dpi, st->tg);
       return 0;
     }
     case WM_SETCURSOR: if (st->tab == 0 && st->has_lan && LOWORD(lp) == HTCLIENT && st->qr.hit_cursor(hwnd)) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; } break;
@@ -3097,7 +3085,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
 
 constexpr UINT kMsgSrcOpDone = WM_APP + 69;
 constexpr UINT_PTR kTimerSrcCopied = 704;
-constexpr WORD kIdSrcCopy = 1001, kIdSrcSwitch = 1002, kIdSrcReset = 1003, kIdSrcUp = 1004, kIdSrcDown = 1005, kIdSrcDel = 1006, kIdSrcTabSw = 1007, kIdSrcTabEd = 1008;
+constexpr WORD kIdSrcCopy = 1001, kIdSrcReset = 1003, kIdSrcUp = 1004, kIdSrcDown = 1005, kIdSrcDel = 1006, kIdSrcTabSw = 1007, kIdSrcTabEd = 1008;
 
 struct SourcesDialogState : DialogBase {
   MuzikoClient::SourcesResult res, pending_res;
@@ -3171,6 +3159,9 @@ struct SourcesDialogState : DialogBase {
     InvalidateRect(lv, nullptr, TRUE); syncing = false; sync_buttons();
   }
   bool can_close() override { return !saving; }
+  void paint_header_overlay(HDC hdc, const RECT&) const override {
+    draw_round_box(hdc, tab_seg_rc, (tab_seg_rc.bottom - tab_seg_rc.top) / 2, tg.surface, tg.border, 1.0f);
+  }
   void on_destroy(HWND hwnd) override { KillTimer(hwnd, kTimerSrcCopied); }
 };
 
@@ -3237,15 +3228,6 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
     }
     case WM_PAINT: {
       BufferedPaint bp(hwnd, *st);
-      HDC hdc = bp.dc();
-      st->paint_header(hdc, bp.cli);
-      draw_round_box(hdc, st->tab_seg_rc, (st->tab_seg_rc.bottom - st->tab_seg_rc.top) / 2, st->tg.surface, st->tg.border, 1.0f);
-      if (bp.mem && bp.bmp) {
-        BitBlt(bp.ps.hdc, 0, 0, bp.cli.right - bp.cli.left, bp.cli.bottom - bp.cli.top, bp.mem, 0, 0, SRCCOPY);
-        SelectObject(bp.mem, bp.old_bmp); DeleteObject(bp.bmp); DeleteDC(bp.mem);
-      } else if (bp.mem) DeleteDC(bp.mem);
-      bp.finished = true;
-      EndPaint(hwnd, &bp.ps);
       return 0;
     }
     case WM_DRAWITEM:
@@ -3345,7 +3327,7 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
         } else req.move = tid + (id == kIdSrcUp ? ":up" : ":down");
         start_sources_op(hwnd, st, std::move(req), keep); return 0;
       }
-      if (id == kIdSrcSwitch || (id == kIdSrcTabSw && st->edit_mode) || (id == kIdSrcTabEd && !st->edit_mode)) {
+      if ((id == kIdSrcTabSw && st->edit_mode) || (id == kIdSrcTabEd && !st->edit_mode)) {
         if (!st->edit_mode) { st->edit_mode = true; SetWindowTextW(st->ed, utf8_to_wide(to_crlf(st->res.json)).c_str()); st->sync_view(); }
         else if (std::string raw = st->read_editor_text(); raw == normalize_lf(st->res.json)) { st->edit_mode = false; st->sync_view(); }
         else { MuzikoClient::SourcesRequest req; req.raw = SourcesDialogState::raw_or_empty_obj(std::move(raw)); req.preview = true; start_sources_op(hwnd, st, std::move(req), "", true); }
@@ -3498,7 +3480,7 @@ struct UpdateDialogState : DialogBase {
   std::wstring status_text;
   RECT ver_card_rc{}, notes_rc{}, prog_rc{};
   HFONT f_ver_bold = nullptr, f_ver_small = nullptr;
-  HWND lbl_sub = nullptr, lbl_status = nullptr, ed_notes = nullptr, btn_ignore = nullptr, btn_cancel = nullptr, btn_action = nullptr;
+  HWND lbl_status = nullptr, ed_notes = nullptr, btn_ignore = nullptr, btn_cancel = nullptr, btn_action = nullptr;
 
   bool can_close() override { std::lock_guard<std::mutex> lk(mu); return !busy; }
 
