@@ -68,14 +68,14 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary,
 enum class UpdateDialogAction { Close = 0, IgnoreVersion, AppliedAndRestart };
 UpdateDialogAction show_update_dialog(HWND owner, const UpdateInfo& info);
 
-/// 平台账号弹窗实时回调：传入动作（如 "qr:0" / "manual:0" / "logout:0"）并刷新 vip_list，
-/// 返回 true 表示调用方已处理并保持弹窗打开。
-using VipActionCallback = std::function<bool(const std::wstring& action, std::vector<VIPStatus>& vip_list)>;
+/// 平台账号弹窗实时更新回调：同步最新 vip_list、清理云歌单缓存并触发 Toast。
+using VipUpdatedCallback = std::function<void(const std::vector<VIPStatus>& vip_list, bool clear_cloud,
+                                              const std::string& toast_msg, bool is_error)>;
 
-/// 主题化平台账号对话框（同页展示状态圆点徽章、官网外链、扫码登录 / 输入凭据 / 退出，不再点击即关闭）。
-std::wstring show_vip_dialog(HWND owner, const ServiceSummary& summary,
-                             const std::vector<VIPStatus>& vip_list,
-                             VipActionCallback on_action = nullptr);
+/// 主题化平台账号对话框（完全对标 macOS AppleVIPSheet：列表 + 扫码 + 凭据二级页面）。
+void show_vip_dialog(HWND owner, const ServiceSummary& summary,
+                     const std::vector<VIPStatus>& vip_list,
+                     VipUpdatedCallback on_updated = nullptr);
 
 /// 主题化确认框（可选 ok_label 自定义确认文案，alt_label + alt_out 提供第 3 个危险动作按钮）。
 bool confirm_action(HWND owner, const std::wstring& title, const std::wstring& message,

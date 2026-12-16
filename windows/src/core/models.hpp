@@ -218,6 +218,7 @@ struct TrackItem {
   }
 
   std::string local_file() const {
+    if (kind != "library") return "";
     return !rid.empty() ? rid : (key.rfind("library:", 0) == 0 ? key.substr(8) : "");
   }
 
@@ -284,6 +285,34 @@ struct TrackItem {
       if (kind == "library") return tr_u8("曲库", "Library");
       return tr_u8("音乐", "Music");
     }
+    std::string out;
+    for (size_t i = 0; i < parts.size(); ++i) {
+      if (i > 0) out += " · ";
+      out += parts[i];
+    }
+    return out;
+  }
+
+  std::string player_subtitle() const {
+    std::vector<std::string> parts;
+    if (kind == "radio") {
+      parts.push_back(category.empty() ? tr_u8("综合", "General") : category);
+      if (!codec.empty() || bitrate > 0) {
+        std::string fmt = (!codec.empty() && bitrate > 0)
+                              ? (codec + " " + std::to_string(bitrate) + "k")
+                              : (!codec.empty() ? codec : (std::to_string(bitrate) + "k"));
+        parts.push_back(std::move(fmt));
+      }
+    } else if (kind == "podcast") {
+      if (!artist.empty()) parts.push_back(artist);
+      if (!pub_date.empty()) parts.push_back(pub_date);
+    } else {
+      if (!artist.empty()) parts.push_back(artist);
+      if (!album.empty()) parts.push_back(album);
+      else if (kind == "library") parts.push_back(tr_u8("本地曲库", "Local Library"));
+      else parts.push_back(source_badge());
+    }
+    if (parts.empty()) return source_badge();
     std::string out;
     for (size_t i = 0; i < parts.size(); ++i) {
       if (i > 0) out += " · ";

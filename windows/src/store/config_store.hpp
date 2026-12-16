@@ -34,7 +34,7 @@ struct AppConfig {
   std::string music_dir;
   bool minimize_to_tray = true;
   CloseBehavior close_behavior = CloseBehavior::Smart;
-  int window_x = INT_MIN, window_y = INT_MIN, window_w = 1120, window_h = 740;
+  int window_x = INT_MIN, window_y = INT_MIN, window_w = 1180, window_h = 780;
   bool window_max = false;
   int64_t last_update_check_at = 0;
 

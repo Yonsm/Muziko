@@ -3,6 +3,7 @@
 #include "ui/dialogs.hpp"
 
 #include <dwmapi.h>
+#include <imm.h>
 #include <shellapi.h>
 #include <windowsx.h>
 
@@ -51,8 +52,8 @@ bool MainWindow::create(HINSTANCE hinst, int ncmdshow) {
   bool placed = false;
   if (config_.window_x != INT_MIN) {
     RECT rc{config_.window_x, config_.window_y, config_.window_x + config_.window_w, config_.window_y + config_.window_h};
-    if (HMONITOR mon = MonitorFromRect(&rc, MONITOR_DEFAULTTONULL)) {
-      MONITORINFO mi{sizeof(mi)};
+    if (HMONITOR mon = MonitorFromRect(&rc, MONITOR_DEFAULTTONEAREST)) {
+      MONITORINFO mi{}; mi.cbSize = sizeof(mi);
       if (GetMonitorInfoW(mon, &mi)) {
         const RECT& work = mi.rcWork;
         const RECT& mon_rc = mi.rcMonitor;
@@ -60,13 +61,34 @@ bool MainWindow::create(HINSTANCE hinst, int ncmdshow) {
         LONG work_h = work.bottom - work.top;
         LONG w = std::min<LONG>(rc.right - rc.left, work_w);
         LONG h = std::min<LONG>(rc.bottom - rc.top, work_h);
-        rc.left = std::clamp<LONG>(rc.left, mon_rc.left, std::max<LONG>(mon_rc.left, mon_rc.left + work_w - w));
-        rc.top = std::clamp<LONG>(rc.top, mon_rc.top, std::max<LONG>(mon_rc.top, mon_rc.top + work_h - h));
+        LONG off_x = work.left - mon_rc.left;
+        LONG off_y = work.top - mon_rc.top;
+        rc.left = std::clamp<LONG>(rc.left, off_x, std::max<LONG>(off_x, off_x + work_w - w));
+        rc.top = std::clamp<LONG>(rc.top, off_y, std::max<LONG>(off_y, off_y + work_h - h));
         rc.right = rc.left + w;
         rc.bottom = rc.top + h;
       }
-      WINDOWPLACEMENT wp{sizeof(wp), 0, static_cast<UINT>(show), {}, {}, rc};
+      WINDOWPLACEMENT wp{sizeof(wp), 0, static_cast<UINT>(show), {-1, -1}, {-1, -1}, rc};
       placed = SetWindowPlacement(hwnd_, &wp) != FALSE;
+    }
+  } else {
+    // 首次启动：按目标显示器 DPI 将默认逻辑尺寸（DIP）换算为物理像素并居中，避免高分屏缩水误入窄屏
+    UINT dpi = GetDpiForWindow(hwnd_);
+    float scale = dpi > 0 ? (static_cast<float>(dpi) / 96.0f) : 1.0f;
+    LONG w = static_cast<LONG>(static_cast<float>(config_.window_w) * scale);
+    LONG h = static_cast<LONG>(static_cast<float>(config_.window_h) * scale);
+    if (HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTOPRIMARY)) {
+      MONITORINFO mi{}; mi.cbSize = sizeof(mi);
+      if (GetMonitorInfoW(mon, &mi)) {
+        const RECT& work = mi.rcWork;
+        LONG work_w = work.right - work.left;
+        LONG work_h = work.bottom - work.top;
+        w = std::min<LONG>(w, static_cast<LONG>(work_w * 0.92f));
+        h = std::min<LONG>(h, static_cast<LONG>(work_h * 0.92f));
+        LONG x = work.left + std::max<LONG>(0, (work_w - w) / 2);
+        LONG y = work.top + std::max<LONG>(0, (work_h - h) / 2);
+        SetWindowPos(hwnd_, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+      }
     }
   }
   if (!placed) ShowWindow(hwnd_, show);
@@ -84,6 +106,14 @@ int MainWindow::run_loop() {
 }
 
 LRESULT CALLBACK MainWindow::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  if (msg == WM_GETMINMAXINFO) {
+    auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
+    UINT dpi = hwnd ? GetDpiForWindow(hwnd) : 96;
+    float scale = dpi > 0 ? (static_cast<float>(dpi) / 96.0f) : 1.0f;
+    mmi->ptMinTrackSize.x = static_cast<LONG>(460.0f * scale);
+    mmi->ptMinTrackSize.y = static_cast<LONG>(560.0f * scale);
+    return 0;
+  }
   MainWindow* self = nullptr;
   if (msg == WM_NCCREATE) {
     auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
@@ -100,19 +130,20 @@ LRESULT CALLBACK MainWindow::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
   switch (msg) {
     case WM_CREATE:
+      ImmAssociateContext(hwnd_, nullptr);
       on_create();
       return 0;
-    case WM_GETMINMAXINFO: {
-      auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
-      float scale = hwnd_ ? (static_cast<float>(GetDpiForWindow(hwnd_)) / 96.0f) : 1.0f;
-      mmi->ptMinTrackSize.x = static_cast<LONG>(640.0f * scale);
-      mmi->ptMinTrackSize.y = static_cast<LONG>(520.0f * scale);
-      return 0;
-    }
     case WM_SIZE:
       if (wp != SIZE_MINIMIZED) {
         on_resize(LOWORD(lp), HIWORD(lp));
+        if (IsWindowVisible(hwnd_)) {
+          bool was_max = config_.window_max;
+          save_window_placement(wp == SIZE_MAXIMIZED || (wp == SIZE_RESTORED && was_max));
+        }
       }
+      return 0;
+    case WM_EXITSIZEMOVE:
+      if (IsWindowVisible(hwnd_)) save_window_placement(true);
       return 0;
     case WM_DPICHANGED:
       on_dpi_changed(HIWORD(wp), reinterpret_cast<const RECT*>(lp));
@@ -150,9 +181,13 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         popup_menu_.hover_idx = -1;
         changed = true;
       }
-      if (search_clear_hover_ || search_hist_hover_idx_ != -1 || search_hist_hover_del_ || search_hist_hover_clear_ ||
-          brand_hover_ || lyric_hover_idx_ != -1 || ov_top_hover_ != 0 || np_hover_btn_ != 0 || q_filter_hover_ != 0) {
+      if (search_clear_hover_ || search_submit_hover_ || dock_hover_action_ != DockHitAction::None ||
+          search_hist_hover_idx_ != -1 || search_hist_hover_del_ || search_hist_hover_clear_ ||
+          brand_hover_ || lyric_hover_idx_ != -1 || ov_top_hover_ != 0 || np_hover_btn_ != 0 || q_filter_hover_ != 0 ||
+          source_bar_hover_idx_ != -1 || chip_bar_hover_ != 0) {
         search_clear_hover_ = false;
+        search_submit_hover_ = false;
+        dock_hover_action_ = DockHitAction::None;
         search_hist_hover_idx_ = -1;
         search_hist_hover_del_ = false;
         search_hist_hover_clear_ = false;
@@ -161,6 +196,8 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         ov_top_hover_ = 0;
         np_hover_btn_ = 0;
         q_filter_hover_ = 0;
+        source_bar_hover_idx_ = -1;
+        chip_bar_hover_ = 0;
         changed = true;
       }
       if (changed) invalidate(false);
@@ -335,6 +372,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (wp == VK_RIGHT) { player_.play_next(false); return 0; }
       if (wp == 'M') { player_.toggle_mute(); return 0; }
       if (wp == 'F') { if (const auto* ct = player_.current_track()) toggle_track_favorite(*ct); return 0; }
+      if (wp == 'I') { if (const auto* ct = player_.current_track()) show_track_info(*ct); return 0; }
       if (wp == 'L') {
         if (overlay_ == OverlayMode::Lyrics) {
           close_overlay();
@@ -377,7 +415,18 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           invalidate(false);
         }
       } else if (wp == kTimerInertia) {
-        if (!list_.step_inertia()) {
+        bool keep = list_.step_inertia();
+        if (chip_scroll_anim_) {
+          float diff = chip_scroll_target_x_ - chip_scroll_x_;
+          if (std::fabs(diff) < 0.6f) {
+            chip_scroll_x_ = chip_scroll_target_x_;
+            chip_scroll_anim_ = false;
+          } else {
+            chip_scroll_x_ += diff * 0.28f;
+            keep = true;
+          }
+        }
+        if (!keep) {
           KillTimer(hwnd_, kTimerInertia);
         }
         invalidate(false);
@@ -469,6 +518,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           hide_to_tray = (player_.is_playing() || player_.is_buffering());
         }
         if (hide_to_tray) {
+          save_window_placement(true);
           ShowWindow(hwnd_, SW_HIDE);
           return 0;
         }
@@ -650,6 +700,7 @@ void MainWindow::clear_remote_caches() {
   local_tracks_.clear();
   feeds_.clear();
   podcast_boards_.clear();
+  active_podcast_cat_.clear();
   radio_boards_.clear();
   radio_all_stations_.clear();
   radio_categories_.clear();
@@ -667,6 +718,7 @@ void MainWindow::clear_remote_caches() {
   search_query_.clear();
   set_search_edit_text("");
   chips_cached_ = false;
+  source_bar_cached_ = false;
 }
 
 void MainWindow::apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus> vips,
@@ -814,14 +866,7 @@ void MainWindow::on_destroy() {
   KillTimer(hwnd_, kTimerSearchDebounce);
   KillTimer(hwnd_, kTimerUpdateCheck);
 
-  WINDOWPLACEMENT wp{sizeof(wp)};
-  if (GetWindowPlacement(hwnd_, &wp)) {
-    const RECT& r = wp.rcNormalPosition;
-    config_.window_x = r.left; config_.window_y = r.top;
-    config_.window_w = r.right - r.left; config_.window_h = r.bottom - r.top;
-    config_.window_max = IsZoomed(hwnd_) != FALSE || (wp.showCmd == SW_SHOWMINIMIZED && (wp.flags & WPF_RESTORETOMAXIMIZED));
-    ConfigStore::save(config_);
-  }
+  save_window_placement(true);
 
   // 2. 依次收束托盘、播放引擎、封面缓存、存储落盘与后台任务
   remove_tray();
@@ -865,6 +910,25 @@ void MainWindow::on_destroy() {
   hwnd_ = nullptr;
 }
 
+void MainWindow::save_window_placement(bool persist) {
+  if (!hwnd_) return;
+  if (IsWindowVisible(hwnd_)) {
+    WINDOWPLACEMENT wp{}; wp.length = sizeof(wp);
+    if (GetWindowPlacement(hwnd_, &wp)) {
+      const RECT& r = wp.rcNormalPosition;
+      if (r.right - r.left >= 460 && r.bottom - r.top >= 520) {
+        config_.window_x = r.left;
+        config_.window_y = r.top;
+        config_.window_w = r.right - r.left;
+        config_.window_h = r.bottom - r.top;
+      }
+      config_.window_max = IsZoomed(hwnd_) != FALSE ||
+                           (wp.showCmd == SW_SHOWMINIMIZED && (wp.flags & WPF_RESTORETOMAXIMIZED) != 0);
+    }
+  }
+  if (persist) ConfigStore::save(config_);
+}
+
 void MainWindow::on_resize(UINT w_px, UINT h_px) {
   close_popup_menu();
   float dpi = static_cast<float>(GetDpiForWindow(hwnd_));
@@ -898,30 +962,31 @@ void MainWindow::layout() {
   float w = d2d_.dip_width();
   float h = d2d_.dip_height();
   bool show_browse = (overlay_ == OverlayMode::None);
-  bool has_chips = show_browse && !get_chips().empty();
-  bool has_q_filter = queue_has_podcast_filter();
+  bool has_chips = show_browse && (!get_chips().empty() || is_chip_skeleton_active());
   last_layout_overlay_ = overlay_;
   last_layout_has_chips_ = has_chips;
-  last_layout_queue_filter_ = has_q_filter;
+  last_layout_queue_filter_ = false;
   float search_h = show_browse ? kSearchSectionH : 0.0f;
-  float chip_bar_h = has_chips ? kChipSectionH : (has_q_filter ? 36.0f : 0.0f);
+  float chip_bar_h = has_chips ? kChipSectionH : 0.0f;
   float hpad = (w <= 430.0f) ? 12.0f : 16.0f;
   float dock_h = DockBar::height_for_width(w - hpad * 2.0f);
   float dock_bot = h - 12.0f;
-  float dock_top = std::max(kTopBarH + search_h + chip_bar_h + 60.0f, dock_bot - dock_h);
+  float dock_top = std::max(kTopBarH, dock_bot - dock_h);
   dock_.set_bounds(D2D1::RectF(hpad, dock_top, w - hpad, dock_bot));
-  list_.set_bounds(D2D1::RectF(10.0f, kTopBarH + search_h + chip_bar_h, w - 10.0f, h));
-  list_.set_bottom_inset(dock_h + 24.0f);
+  list_.set_bounds(D2D1::RectF(18.0f, kTopBarH + search_h + chip_bar_h + (show_browse ? 0.0f : 4.0f), w - 18.0f, h));
+  list_.set_bottom_inset(show_browse ? (dock_h + 24.0f) : 18.0f);
   sync_search_edit_layout();
 }
 
 void MainWindow::invalidate(bool dirty_chips) {
-  if (dirty_chips) chips_cached_ = false;
+  if (dirty_chips) {
+    chips_cached_ = false;
+    source_bar_cached_ = false;
+    sync_search_edit_layout();
+  }
   if (hwnd_ && gate_->alive.load()) {
-    bool has_chips = (overlay_ == OverlayMode::None) && !get_chips().empty();
-    bool has_q_filter = queue_has_podcast_filter();
-    if (overlay_ != last_layout_overlay_ || has_chips != last_layout_has_chips_ ||
-        has_q_filter != last_layout_queue_filter_) {
+    bool has_chips = (overlay_ == OverlayMode::None) && (!get_chips().empty() || is_chip_skeleton_active());
+    if (overlay_ != last_layout_overlay_ || has_chips != last_layout_has_chips_) {
       layout();
     }
     InvalidateRect(hwnd_, nullptr, FALSE);
@@ -987,6 +1052,18 @@ void MainWindow::remove_tray() {
   tray_added_ = false;
 }
 
+static std::wstring truncate_tray_title(const std::wstring& text, double max_units = 10.0) {
+  double units = 0.0;
+  std::wstring out;
+  for (wchar_t ch : text) {
+    double w = (ch < 128) ? 0.55 : 1.0;
+    if (units + w > max_units) return out + L"…";
+    units += w;
+    out.push_back(ch);
+  }
+  return out;
+}
+
 void MainWindow::show_tray_menu() {
   POINT pt{};
   GetCursorPos(&pt);
@@ -994,19 +1071,21 @@ void MainWindow::show_tray_menu() {
   const TrackItem* cur = player_.current_track();
   std::wstring cur_label;
   if (cur) {
-    cur_label = utf8_to_wide(cur->artist.empty() ? cur->title : (cur->title + " · " + cur->artist));
-    if (cur_label.size() > 48) cur_label = cur_label.substr(0, 47) + L"…";
+    std::string full = cur->artist.empty() ? cur->title : (cur->title + " · " + cur->artist);
+    cur_label = truncate_tray_title(utf8_to_wide(full), 10.0);
   } else {
     cur_label = tr(L"未在播放", L"Not Playing");
   }
   AppendMenuW(menu, MF_STRING | MF_DISABLED | MF_GRAYED, 0, cur_label.c_str());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, kCmdTrayShow, tr(L"显示主窗口", L"Show Main Window"));
-  AppendMenuW(menu, MF_STRING, kCmdTrayPrev, tr(L"上一首", L"Previous"));
-  AppendMenuW(menu, MF_STRING, kCmdTrayPlayPause, player_.is_playing() ? tr(L"暂停", L"Pause") : tr(L"播放", L"Play"));
-  AppendMenuW(menu, MF_STRING, kCmdTrayNext, tr(L"下一首", L"Next"));
+  bool playing_or_loading = player_.is_playing() || player_.is_buffering();
+  AppendMenuW(menu, MF_STRING, kCmdTrayPlayPause, playing_or_loading ? tr(L"暂停", L"Pause") : tr(L"播放", L"Play"));
+  UINT q_flags = MF_STRING | (user_store_.queue.empty() ? (MF_DISABLED | MF_GRAYED) : 0);
+  AppendMenuW(menu, q_flags, kCmdTrayPrev, tr(L"上一首", L"Previous"));
+  AppendMenuW(menu, q_flags, kCmdTrayNext, tr(L"下一首", L"Next"));
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, kCmdTrayQuit, tr(L"退出 Muziko", L"Quit Muziko"));
+  AppendMenuW(menu, MF_STRING, kCmdTrayShow, tr(L"打开窗口", L"Open Window"));
+  AppendMenuW(menu, MF_STRING, kCmdTrayQuit, tr(L"退出众乐乐", L"Quit Muziko"));
   SetForegroundWindow(hwnd_);
   TrackPopupMenu(menu, TPM_RIGHTALIGN | TPM_BOTTOMALIGN, pt.x, pt.y, 0, hwnd_, nullptr);
   DestroyMenu(menu);

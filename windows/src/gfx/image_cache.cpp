@@ -377,12 +377,22 @@ ID2D1Bitmap* ImageCache::get_or_request(const std::string& key, bool is_local_fi
     return upload_to_gpu(cit->second.first);
   }
 
+  ID2D1Bitmap* fallback = nullptr;
+  if (high_res) {
+    if (auto git = gpu_cache_.find(key); git != gpu_cache_.end()) {
+      fallback = git->second.Get();
+    } else if (auto cit = cpu_cache_.find(key); cit != cpu_cache_.end()) {
+      cpu_lru_.splice(cpu_lru_.begin(), cpu_lru_, cit->second.second);
+      fallback = upload_to_gpu(cit->second.first);
+    }
+  }
+
   bool spawn = false;
   {
     std::lock_guard<std::mutex> lock(state_->mu);
-    if (!state_->alive.load() || state_->inflight.count(cache_key)) return nullptr;
+    if (!state_->alive.load() || state_->inflight.count(cache_key)) return fallback;
     if (auto fit = state_->failed_at.find(cache_key); fit != state_->failed_at.end()) {
-      if (now_ms() - fit->second < kFailCooldownMs) return nullptr;
+      if (now_ms() - fit->second < kFailCooldownMs) return fallback;
       state_->failed_at.erase(fit);
     }
     while (state_->queue.size() >= kMaxQueue) {
@@ -395,7 +405,7 @@ ID2D1Bitmap* ImageCache::get_or_request(const std::string& key, bool is_local_fi
   }
   if (spawn) spawn_worker();
   state_->cv.notify_one();
-  return nullptr;
+  return fallback;
 }
 
 void ImageCache::spawn_worker() {

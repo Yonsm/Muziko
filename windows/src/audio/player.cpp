@@ -352,6 +352,7 @@ void PlaybackController::on_queue_replaced() {
   ++play_seq_;
   pending_resolve_seq_ = offline_debounce_seq_ = 0;
   pending_resolve_until_ms_ = offline_debounce_until_ms_ = 0;
+  pending_resume_ = 0.0;
   user_wants_to_play_ = waiting_for_network_recovery_ = false;
   shuffle_next_idx_ = -1;
   stop_engine_audio();
@@ -372,6 +373,7 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
   uint32_t seq = ++play_seq_;
   pending_resolve_seq_ = offline_debounce_seq_ = 0;
   pending_resolve_until_ms_ = offline_debounce_until_ms_ = 0;
+  pending_resume_ = 0.0;
   stop_engine_audio();
 
   user_store_.queue_index = idx; user_store_.queue_time = 0.0; user_store_.save_queue();
@@ -399,8 +401,8 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
   if (track.kind != "radio") {
     auto it = user_store_.progress.find(track.canonical_key());
     bool finished = (it != user_store_.progress.end() && it->second.played);
-    if (it != user_store_.progress.end() && !finished && it->second.position > 5.0) pending_resume_ = it->second.position;
-    else if (!finished && resume_from_queue > 5.0) pending_resume_ = resume_from_queue;
+    if (it != user_store_.progress.end() && !finished && it->second.position > 3.0) pending_resume_ = it->second.position;
+    else if (!finished && resume_from_queue > 3.0) pending_resume_ = resume_from_queue;
   }
   if (!is_network_satisfied_ && is_network_track(&track)) {
     smtc_.update_track(&track, false, active_cover_);
@@ -651,7 +653,7 @@ void PlaybackController::save_current_progress(bool force) {
   int64_t now = unix_now();
   if (!force && now - last_progress_save_ < 8) return;
   last_progress_save_ = now; user_store_.queue_time = position_;
-  if (position_ >= 3.0 && (playing_track_kind_ == "podcast" || duration_ >= 600.0)) {
+  if (playing_track_kind_ == "podcast" || duration_ >= 600.0) {
     user_store_.save_progress(playing_track_key_, position_, duration_);
   }
   if (force) user_store_.save_queue();
@@ -714,7 +716,7 @@ void PlaybackController::tick() {
     double target = pending_resume_; pending_resume_ = 0.0;
     if (target < duration_ - 2.0) {
       seek(target);
-      if (target > 5.0 && on_toast_) on_toast_(std::string(tr_u8("已续播至 ", "Resumed at ")) + format_time(target), false);
+      if (target > 3.0 && on_toast_) on_toast_(std::string(tr_u8("已自动续播至 ", "Resumed at ")) + format_time(target), false);
     }
   }
   if (!lyrics_.empty()) {
@@ -813,7 +815,7 @@ void PlaybackController::handle_failure(uint32_t seq, const std::string& msg) {
     pause_for_offline(tr_u8("网络连接已断开，恢复后将自动续播", "Network disconnected, will resume when back online"));
     return;
   }
-  if (cur->kind != "radio" && position_ > 5.0 && pending_resume_ <= 0.0) pending_resume_ = position_;
+  if (cur->kind != "radio" && position_ > 3.0 && pending_resume_ <= 0.0) pending_resume_ = position_;
   playing_track_key_.clear();
   if (gate_) gate_->source_gen.fetch_add(1, std::memory_order_acq_rel);
   if (engine_) { engine_->Pause(); engine_->SetSource(nullptr); }
