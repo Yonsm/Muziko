@@ -99,6 +99,8 @@ void MainWindow::open_header_menu(POINT pt) {
       }, IconKind::Trash, false, true);
       has_top = true;
     }
+    open_popup_menu(pt, true, std::move(items));
+    return;
   } else {
     std::vector<TrackItem> playable;
     std::string cur_dir = local_dir_filter_.empty() ? "*" : local_dir_filter_;
@@ -579,6 +581,8 @@ void MainWindow::open_podcast_country_menu(POINT screen_pt, const std::string& s
                }
                user_store_.podcast_country = reg;
                user_store_.save();
+               source_bar_cached_ = false;
+               invalidate(true);
                load_podcasts();
              },
              false, src_active && user_store_.podcast_country == reg, false, region_flag_badge(reg));
@@ -610,15 +614,17 @@ void MainWindow::open_radio_country_menu(POINT screen_pt, const std::string& sou
     }
     user_store_.radio_country = cid;
     user_store_.save();
+    source_bar_cached_ = false;
+    invalidate(true);
     load_radios();
   };
   menu_add(items, tr(L"全球", L"Global"),
            [pick_country]() { pick_country(""); },
-           false, src_active && user_store_.radio_country.empty(), false, L"🌐");
+           false, src_active && user_store_.radio_country.empty(), false, L"");
   for (size_t i = 0; i < radio_countries_.size() && i < 50; ++i) {
     if (radio_countries_[i].id.empty()) continue;
     std::string cid = radio_countries_[i].id;
-    menu_add(items, utf8_to_wide(radio_countries_[i].name),
+    menu_add(items, utf8_to_wide(radio_country_label(cid, radio_countries_)),
              [pick_country, cid]() { pick_country(cid); },
              false, src_active && user_store_.radio_country == cid, false, region_flag_badge(cid));
   }
@@ -829,7 +835,7 @@ void MainWindow::on_command(WORD id) {
   if (id >= kCmdPodCountryBase && id < kCmdPodCountryBase + 64) {
     auto regions = summary_.feed_regions("podcast");
     if (size_t idx = static_cast<size_t>(id - kCmdPodCountryBase); idx < regions.size()) {
-      user_store_.podcast_country = regions[idx]; user_store_.save(); load_podcasts();
+      user_store_.podcast_country = regions[idx]; user_store_.save(); source_bar_cached_ = false; invalidate(true); load_podcasts();
     }
     return;
   }
@@ -842,7 +848,7 @@ void MainWindow::on_command(WORD id) {
   if (id >= kCmdRadioCountryBase && id <= kCmdRadioCountryBase + 50) {
     if (id == kCmdRadioCountryBase) user_store_.radio_country.clear();
     else if (size_t idx = static_cast<size_t>(id - kCmdRadioCountryBase - 1); idx < radio_countries_.size()) user_store_.radio_country = radio_countries_[idx].id;
-    user_store_.save(); load_radios();
+    user_store_.save(); source_bar_cached_ = false; invalidate(true); load_radios();
     return;
   }
 

@@ -114,7 +114,7 @@ bool MainWindow::ensure_paint_resources() {
       {&btn_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 12.5f, true, false, false},
       {&lrc_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 19.0f, true, true, false},
       {&lrc_active_fmt_, DWRITE_FONT_WEIGHT_SEMI_BOLD, 21.0f, true, true, false},
-      {&search_hist_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, false},
+      {&search_hist_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, true},
       {&np_title_fmt_, DWRITE_FONT_WEIGHT_BOLD, 18.5f, false, true, false},
       {&np_sub_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, false},
       {&np_tag_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 11.0f, true, true, false},
@@ -138,16 +138,17 @@ const std::vector<MainWindow::ChipItem>& MainWindow::get_chips() {
     }
     std::wstring active_label = active_idx >= 0 ? cached_chips_[static_cast<size_t>(active_idx)].label : L"";
     if (active_tab_ != last_active_chip_tab_ || active_idx != last_active_chip_idx_ || active_label != last_active_chip_label_) {
+      bool tab_changed = (active_tab_ != last_active_chip_tab_);
       last_active_chip_tab_ = active_tab_;
       last_active_chip_idx_ = active_idx;
       last_active_chip_label_ = active_label;
-      if (active_idx >= 0) ensure_chip_visible(active_idx);
+      if (active_idx >= 0) ensure_chip_visible(active_idx, !tab_changed);
     }
   }
   return cached_chips_;
 }
 
-void MainWindow::ensure_chip_visible(int idx) {
+void MainWindow::ensure_chip_visible(int idx, bool animate) {
   const auto& chips = get_chips();
   float vis_w = d2d_.dip_width() - 36.0f;
   if (idx < 0 || idx >= static_cast<int>(chips.size()) || vis_w <= 0.0f) return;
@@ -159,9 +160,20 @@ void MainWindow::ensure_chip_visible(int idx) {
   }
   chip_max_scroll_ = (std::max)(0.0f, total_w - 8.0f - vis_w);
   chip_scroll_x_ = std::clamp(chip_scroll_x_, 0.0f, chip_max_scroll_);
-  if (chip_max_scroll_ <= 0.0f) return;
-  if (target_l - 12.0f < chip_scroll_x_) chip_scroll_x_ = std::clamp(target_l - 12.0f, 0.0f, chip_max_scroll_);
-  else if (target_r + 12.0f > chip_scroll_x_ + vis_w) chip_scroll_x_ = std::clamp(target_r + 12.0f - vis_w, 0.0f, chip_max_scroll_);
+  if (chip_max_scroll_ <= 0.0f) { chip_scroll_target_x_ = 0.0f; chip_scroll_anim_ = false; return; }
+  float pad = (chip_max_scroll_ > 2.0f) ? 36.0f : 12.0f;
+  float next_x = chip_scroll_x_;
+  if (target_l - pad < next_x) next_x = std::clamp(target_l - pad, 0.0f, chip_max_scroll_);
+  else if (target_r + pad > next_x + vis_w) next_x = std::clamp(target_r + pad - vis_w, 0.0f, chip_max_scroll_);
+  if (animate && std::fabs(next_x - chip_scroll_x_) > 0.6f) {
+    chip_scroll_target_x_ = next_x;
+    chip_scroll_anim_ = true;
+    SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+  } else {
+    chip_scroll_x_ = next_x;
+    chip_scroll_target_x_ = next_x;
+    chip_scroll_anim_ = false;
+  }
 }
 
 void MainWindow::apply_online_source(const std::string& src) {
@@ -1033,18 +1045,15 @@ void MainWindow::on_paint() {
         dc->FillRectangle({x0, 52.0f, x0 + bar_w, 54.0f}, sweep_brush_.brush.Get());
       }
     }
-    bool show_dl = toast_msg_.empty() && batch_dl_running_;
-    bool show_slow = !show_dl && toast_msg_.empty() && tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_ && now_ms - tab_loading_since_ms_ >= 5000;
-    if (show_dl || show_slow) {
-      std::wstring wt = show_dl ? utf8_to_wide(batch_dl_status_.empty() ? tr_u8("下载中…", "Downloading…") : batch_dl_status_) : tr(L"网络较慢", L"Slow network");
-      float pill_w = show_dl ? 176.0f : 158.0f, x = w * 0.5f - pill_w * 0.5f;
+    bool show_slow = !batch_dl_running_ && toast_msg_.empty() && tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_ && now_ms - tab_loading_since_ms_ >= 5000;
+    if (show_slow) {
+      float pill_w = 158.0f, x = w * 0.5f - pill_w * 0.5f;
       D2D1_RECT_F bar{x, 10.0f, x + pill_w, 44.0f}, brc{x + pill_w - 60.0f, 14.0f, x + pill_w - 8.0f, 40.0f};
       fill_rr(dc, brush, bar, 17.0f, theme_.surface);
-      if (show_dl) fill_rr(dc, brush, {x + 14.0f, 41.5f, x + 14.0f + (pill_w - 28.0f) * std::clamp(batch_dl_progress_, 0.06f, 1.0f), 44.0f}, 1.25f, theme_.accent);
       stroke_rr(dc, brush, bar, 17.0f, theme_.border, 1.0f);
-      draw_txt(dc, brush, btn_fmt, {x + 12.0f, 10.0f, brc.left - 6.0f, 44.0f}, wt, show_dl ? theme_.text_primary : theme_.text_secondary);
-      (show_dl ? dl_cancel_rc_ : slow_cancel_rc_) = brc;
-      draw_pill(dc, brush, btn_fmt, brc, 13.0f, tr(L"取消", L"Cancel"), theme_.surface_hover, show_dl ? theme_.danger : theme_.text_primary);
+      draw_txt(dc, brush, btn_fmt, {x + 12.0f, 10.0f, brc.left - 6.0f, 44.0f}, tr(L"网络较慢", L"Slow network"), theme_.text_secondary);
+      slow_cancel_rc_ = brc;
+      draw_pill(dc, brush, btn_fmt, brc, 13.0f, tr(L"取消", L"Cancel"), theme_.surface_hover, theme_.text_primary);
     }
   }
 
@@ -1080,8 +1089,28 @@ void MainWindow::on_paint() {
       ry += 9.0f;
       D2D1_RECT_F clr_rc{pr.left + 6.0f, ry, pr.right - 6.0f, ry + 34.0f};
       if (search_hist_hover_clear_) fill_rr(dc, brush, clr_rc, 8.0f, theme_.surface_hover);
-      draw_txt(dc, brush, btn_fmt, clr_rc, tr(L"清空历史", L"Clear history"), search_hist_hover_clear_ ? theme_.text_primary : theme_.text_secondary);
+      std::wstring clr_lbl = tr(L"清空历史", L"Clear history");
+      D2D1_COLOR_F clr_col = search_hist_hover_clear_ ? theme_.text_primary : theme_.text_secondary;
+      float tw = measure_text_w(dw, btn_fmt, clr_lbl, 200.0f, 34.0f, 56.0f);
+      float grp_x = (clr_rc.left + clr_rc.right - (14.0f + 5.0f + tw)) * 0.5f;
+      brush->SetColor(clr_col);
+      dock_.icons().draw(dc, brush, {grp_x, clr_rc.top, grp_x + 14.0f, clr_rc.bottom}, IconKind::Trash, 12.5f);
+      draw_txt(dc, brush, btn_fmt, {grp_x + 19.0f, clr_rc.top, grp_x + 19.0f + tw + 4.0f, clr_rc.bottom}, clr_lbl, clr_col);
     }
+  }
+
+  // 全局下载进度条（覆盖层时下移避让顶栏 [播放中 | 队列]）
+  if (toast_msg_.empty() && batch_dl_running_) {
+    std::wstring wt = utf8_to_wide(batch_dl_status_.empty() ? tr_u8("下载中…", "Downloading…") : batch_dl_status_);
+    float pill_w = 186.0f, x = w * 0.5f - pill_w * 0.5f;
+    float dl_y = (overlay_ == OverlayMode::None) ? 10.0f : 54.0f;
+    D2D1_RECT_F bar{x, dl_y, x + pill_w, dl_y + 34.0f}, brc{x + pill_w - 60.0f, dl_y + 4.0f, x + pill_w - 8.0f, dl_y + 30.0f};
+    fill_rr(dc, brush, bar, 17.0f, theme_.surface);
+    fill_rr(dc, brush, {x + 14.0f, dl_y + 31.5f, x + 14.0f + (pill_w - 28.0f) * std::clamp(batch_dl_progress_, 0.06f, 1.0f), dl_y + 34.0f}, 1.25f, theme_.accent);
+    stroke_rr(dc, brush, bar, 17.0f, theme_.border, 1.0f);
+    draw_txt(dc, brush, btn_fmt, {x + 12.0f, dl_y, brc.left - 6.0f, dl_y + 34.0f}, wt, theme_.text_primary);
+    dl_cancel_rc_ = brc;
+    draw_pill(dc, brush, btn_fmt, brc, 13.0f, tr(L"取消", L"Cancel"), theme_.surface_hover, theme_.danger);
   }
 
   // Toast 提示条
@@ -1248,6 +1277,8 @@ void MainWindow::on_mouse_wheel(short delta) {
   }
   if (overlay_ == OverlayMode::None && last_mouse_y_ >= kChipBarTop - 4.0f && last_mouse_y_ <= kChipBarBot + 4.0f && chip_max_scroll_ > 0.0f) {
     chip_scroll_x_ = std::clamp(chip_scroll_x_ - static_cast<float>(delta) * 0.5f, 0.0f, chip_max_scroll_);
+    chip_scroll_target_x_ = chip_scroll_x_;
+    chip_scroll_anim_ = false;
     invalidate(false); return;
   }
   list_.on_wheel(static_cast<float>(delta));
@@ -1400,23 +1431,25 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   if (overlay_ == OverlayMode::None && dip_y >= kChipBarTop && dip_y <= kChipBarBot && dip_x >= 18.0f && dip_x <= w - 18.0f) {
     if (chip_max_scroll_ > 2.0f && chip_bar_hover_ > 0) {
       float fcy = (kChipBarTop + kChipBarBot) * 0.5f;
+      float base_x = chip_scroll_anim_ ? chip_scroll_target_x_ : chip_scroll_x_;
       if (chip_scroll_x_ > 2.0f && in_rect({18.0f, fcy - 14.0f, 46.0f, fcy + 14.0f}, dip_x, dip_y)) {
-        chip_scroll_x_ = std::clamp(chip_scroll_x_ - 220.0f, 0.0f, chip_max_scroll_);
-        invalidate(false);
+        chip_scroll_target_x_ = std::clamp(base_x - 220.0f, 0.0f, chip_max_scroll_);
+        chip_scroll_anim_ = true;
+        SetTimer(hwnd_, kTimerInertia, 16, nullptr);
         return;
       }
       if (chip_scroll_x_ < chip_max_scroll_ - 2.0f && in_rect({w - 46.0f, fcy - 14.0f, w - 18.0f, fcy + 14.0f}, dip_x, dip_y)) {
-        chip_scroll_x_ = std::clamp(chip_scroll_x_ + 220.0f, 0.0f, chip_max_scroll_);
-        invalidate(false);
+        chip_scroll_target_x_ = std::clamp(base_x + 220.0f, 0.0f, chip_max_scroll_);
+        chip_scroll_anim_ = true;
+        SetTimer(hwnd_, kTimerInertia, 16, nullptr);
         return;
       }
     }
     const auto& chips = get_chips();
     if (int idx = hit_test_chip(chips, chip_scroll_x_, dip_x); idx >= 0) {
-      float prev_scroll = chip_scroll_x_;
-      ensure_chip_visible(idx);
-      if (auto fn = chips[static_cast<size_t>(idx)].on_click) fn(dip_x);
-      if (chip_scroll_x_ != prev_scroll) invalidate(false);
+      auto fn = chips[static_cast<size_t>(idx)].on_click;
+      if (fn) fn(dip_x);
+      ensure_chip_visible(idx, true);
       return;
     }
   }

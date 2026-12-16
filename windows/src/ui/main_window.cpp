@@ -415,7 +415,18 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           invalidate(false);
         }
       } else if (wp == kTimerInertia) {
-        if (!list_.step_inertia()) {
+        bool keep = list_.step_inertia();
+        if (chip_scroll_anim_) {
+          float diff = chip_scroll_target_x_ - chip_scroll_x_;
+          if (std::fabs(diff) < 0.6f) {
+            chip_scroll_x_ = chip_scroll_target_x_;
+            chip_scroll_anim_ = false;
+          } else {
+            chip_scroll_x_ += diff * 0.28f;
+            keep = true;
+          }
+        }
+        if (!keep) {
           KillTimer(hwnd_, kTimerInertia);
         }
         invalidate(false);

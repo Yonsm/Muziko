@@ -139,7 +139,7 @@ class MainWindow {
   SourceBarState build_source_bar(float win_w);
   D2D1_RECT_F search_bar_rect() const;
   void apply_online_source(const std::string& src);
-  void ensure_chip_visible(int idx);
+  void ensure_chip_visible(int idx, bool animate = true);
   int compute_lyric_start(const D2D1_RECT_F& area, const std::vector<LyricLine>& lrc,
                           int* max_start_out = nullptr, int* visible_rows_out = nullptr);
 
@@ -361,6 +361,8 @@ class MainWindow {
   int source_bar_hover_idx_ = -1;
   float chip_scroll_x_ = 0.0f;
   float chip_max_scroll_ = 0.0f;
+  float chip_scroll_target_x_ = 0.0f;
+  bool chip_scroll_anim_ = false;
   int chip_bar_hover_ = 0;  // 0=none, 1=bar, 2=left_arrow, 3=right_arrow
   bool is_chip_skeleton_active() const {
     if (overlay_ != OverlayMode::None || !search_query_.empty()) return false;
