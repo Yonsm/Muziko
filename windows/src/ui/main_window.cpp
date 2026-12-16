@@ -142,11 +142,15 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SIZE:
       if (wp != SIZE_MINIMIZED) {
         on_resize(LOWORD(lp), HIWORD(lp));
+        dialogs::sync_toast_pos(hwnd_);
         if (IsWindowVisible(hwnd_)) {
           bool was_max = config_.window_max;
           save_window_placement(wp == SIZE_MAXIMIZED || (wp == SIZE_RESTORED && was_max));
         }
       }
+      return 0;
+    case WM_MOVE:
+      if (!IsIconic(hwnd_)) dialogs::sync_toast_pos(hwnd_);
       return 0;
     case WM_EXITSIZEMOVE:
       if (IsWindowVisible(hwnd_)) save_window_placement(true);
@@ -227,7 +231,6 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       float scale = 96.0f / d2d_.dpi();
       float mx = GET_X_LPARAM(lp) * scale, my = GET_Y_LPARAM(lp) * scale;
       if (popup_menu_.open && popup_menu_lbutton_down(mx, my)) return 0;
-      if (!toast_msg_.empty() && toast_until_ms_ == 0 && !exporting_ && mx >= toast_rc_.left && mx <= toast_rc_.right && my >= toast_rc_.top && my <= toast_rc_.bottom) { toast_msg_.clear(); invalidate(false); return 0; }
       on_lbutton_down(mx, my);
       return 0;
     }
@@ -454,10 +457,6 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           SetTimer(hwnd_, kTimerRescan, 32, nullptr);
           invalidate(false);
         }
-        if (!toast_msg_.empty() && toast_until_ms_ > 0 && static_cast<int64_t>(GetTickCount64()) > toast_until_ms_) {
-          toast_msg_.clear();
-          invalidate(false);
-        }
       } else if (wp == kTimerInertia) {
         bool keep = list_.step_inertia();
         if (chip_scroll_anim_) {
@@ -564,6 +563,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           sync_search_edit_theme();
           apply_titlebar_theme();
           dialogs::set_dialog_theme(theme_);
+          dialogs::sync_toast_theme();
           invalidate(false);
         }
       }
@@ -586,6 +586,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       DestroyWindow(hwnd_);
       return 0;
     case WM_DESTROY:
+      dialogs::hide_toast();
       on_destroy();
       PostQuitMessage(0);
       return 0;
@@ -708,6 +709,7 @@ void MainWindow::on_create() {
   apply_titlebar_theme();
   apply_window_icons(GetDpiForWindow(hwnd_));
   dialogs::set_dialog_theme(theme_);
+  dialogs::sync_toast_theme();
 
   if (!player_.init(
           hwnd_,
@@ -1042,7 +1044,7 @@ void MainWindow::layout() {
       rebuild_queue_list(false);
     }
     D2D1_RECT_F qrc = np_queue_card_rect(w, dock_top);
-    list_.set_bounds(D2D1::RectF(qrc.left + 8.0f, qrc.top + 46.0f, qrc.right - 8.0f, qrc.bottom - 6.0f));
+    list_.set_bounds(qrc);
     list_.set_bottom_inset(8.0f);
   } else {
     if (overlay_ == OverlayMode::Lyrics && list_.queue_mode()) {
@@ -1071,10 +1073,7 @@ void MainWindow::invalidate(bool dirty_chips) {
 
 void MainWindow::show_toast(const std::string& msg, bool is_error, bool persist) {
   if (msg.empty()) return;
-  toast_msg_ = msg;
-  toast_err_ = is_error;
-  toast_until_ms_ = persist ? 0 : static_cast<int64_t>(GetTickCount64()) + ((is_error || utf8_to_wide(msg).size() >= 20) ? 3500 : 2000);
-  invalidate(false);
+  dialogs::show_toast(hwnd_, msg, is_error, persist, persist && !exporting_);
 }
 
 void MainWindow::run_bg_task(std::function<std::function<void()>()> work) {
@@ -1227,6 +1226,7 @@ void MainWindow::reload_after_store_reset() {
   sync_search_edit_theme();
   apply_titlebar_theme();
   dialogs::set_dialog_theme(theme_);
+  dialogs::sync_toast_theme();
   player_.on_queue_replaced();
   clear_queue_context();
   cloud_playlists_.clear();

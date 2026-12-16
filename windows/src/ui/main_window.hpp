@@ -43,7 +43,7 @@ class MainWindow {
  private:
   enum class OverlayMode { None, Lyrics, Queue };
   enum class MineSubTab { Favorites, LocalPlaylists, CloudPlaylists, Podcast, Radio, History };
-  enum class DockDragMode { None, Seek, Volume, NpSeek, NpVolume };
+  enum class DockDragMode { None, Seek, Volume };
   struct ChipItem {
     std::wstring label;
     bool selected = false;
@@ -118,8 +118,7 @@ class MainWindow {
   void open_overlay_queue(bool scroll_to_current = true);
   void close_overlay(bool instant = false);
   void finish_close_overlay();
-  bool np_three_col() const { return overlay_ != OverlayMode::None && d2d_.dip_width() >= 1040.0f; }
-  bool np_queue_visible() const { return overlay_ == OverlayMode::Queue || (overlay_ == OverlayMode::Lyrics && d2d_.dip_width() >= 1040.0f); }
+  bool np_queue_visible() const { return overlay_ == OverlayMode::Queue; }
   bool np_cover_visible() const { return overlay_ == OverlayMode::Lyrics || (overlay_ == OverlayMode::Queue && d2d_.dip_width() >= 720.0f); }
   D2D1_RECT_F np_queue_card_rect(float w, float dock_top) const;
   void apply_window_icons(UINT dpi);
@@ -296,22 +295,15 @@ class MainWindow {
   // 覆盖层顶栏、沉浸播放页与队列交互状态
   D2D1_RECT_F brand_rc_{};
   bool brand_hover_ = false;
-  D2D1_RECT_F ov_back_rc_{};
   D2D1_RECT_F ov_seg_playing_rc_{};
   D2D1_RECT_F ov_seg_queue_rc_{};
   D2D1_RECT_F ov_menu_rc_{};
-  int ov_top_hover_ = 0;  // 0=none, 1=back, 2=playing, 3=queue, 4=menu
+  int ov_top_hover_ = 0;  // 0=none, 2=playing, 3=queue, 4=menu
   PopupMenuState popup_menu_;
   D2D1_RECT_F np_stage_rc_{};
   D2D1_RECT_F np_dl_rc_{};
   D2D1_RECT_F np_info_rc_{};
   D2D1_RECT_F np_fav_rc_{};
-  D2D1_RECT_F np_prog_rc_{};
-  D2D1_RECT_F np_prev_rc_{};
-  D2D1_RECT_F np_play_rc_{};
-  D2D1_RECT_F np_next_rc_{};
-  D2D1_RECT_F np_mute_rc_{};
-  D2D1_RECT_F np_vol_rc_{};
   D2D1_RECT_F np_tile_rc_[4]{};
   int np_tile_count_ = 4;
   int np_hover_btn_ = 0;  // 0=none, 1=dl/del, 2=info, 3=fav, 4=prev, 5=play, 6=next, 7=prog, 8=mute, 9=vol, 10..13=tiles
@@ -435,10 +427,6 @@ class MainWindow {
   bool np_cover_anim_ = false;
   float np_cover_scale_ = 0.94f;
   uint64_t boot_started_ms_ = 0;
-  std::string toast_msg_;
-  bool toast_err_ = false;
-  int64_t toast_until_ms_ = 0;
-  D2D1_RECT_F toast_rc_{};
   bool tray_added_ = false;
   HICON win_icon_big_ = nullptr;
   HICON win_icon_sm_ = nullptr;
