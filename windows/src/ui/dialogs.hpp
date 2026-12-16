@@ -21,6 +21,13 @@ void set_dialog_theme(const ThemePalette& pal);
 /// 获取当前全局弹窗主题色板（未显式设置时默认解析系统主题）。
 const ThemePalette& current_dialog_theme();
 
+/// 全局最高优先级顶置 Toast 浮窗（不抢焦点、不穿透遮挡、跟随活动窗口顶部居中）。
+void show_toast(HWND owner, const std::string& msg, bool is_error = false, bool persist = false, bool dismissible = true);
+void hide_toast();
+void sync_toast_theme();
+void sync_toast_pos(HWND anchor = nullptr);
+bool is_toast_visible();
+
 /// 去除字符串首尾 ASCII 空白字符（空格、制表符、换行符）。
 inline std::string trim_ascii_ws(std::string s) {
   size_t b = s.find_first_not_of(" \t\r\n");

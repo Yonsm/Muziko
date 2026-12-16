@@ -5,6 +5,7 @@
 #include <bcrypt.h>
 #include <commctrl.h>
 #include <d2d1.h>
+#include <dwrite.h>
 #include <dwmapi.h>
 #include <richedit.h>
 #include <shellapi.h>
@@ -938,10 +939,12 @@ LRESULT CALLBACK modal_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     return 0;
   }
+  if (msg == WM_MOVE || (msg == WM_SIZE && wp != SIZE_MINIMIZED)) sync_toast_pos(hwnd);
   if (msg == WM_CLOSE) { if (st->can_close()) st->close_now(hwnd); return 0; }
   if (msg == WM_DESTROY) {
     KillTimer(hwnd, DialogBase::kTimerSbHold);
     KillTimer(hwnd, DialogBase::kTimerSbFade);
+    sync_toast_pos(GetWindow(hwnd, GW_OWNER));
     st->on_destroy(hwnd);
     st->alive.store(false);
     st->fonts.release();
@@ -1301,6 +1304,11 @@ void about_sync_theme_controls(HWND hwnd, AboutDialogState* st) {
   RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
+COLORREF seg_track_bg(const DialogThemeGdi& tg, bool on_card) {
+  if (on_card) return tg.bg;
+  return tg.is_dark ? mix_colorref(tg.bg, tg.surface, 0.45f) : mix_colorref(tg.bg, tg.border, 0.35f);
+}
+
 void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi, bool active, COLORREF track_bg, bool header_style = false) {
   if (!dis || !dis->hDC) return;
   MemDcGuard buf(dis->hDC, dis->rcItem);
@@ -1312,20 +1320,21 @@ void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi
   HBRUSH br_t = CreateSolidBrush(track_bg);
   FillRect(hdc, &lrc, br_t);
   DeleteObject(br_t);
-  int radius = std::max<int>(scale_px(6, dpi), (lrc.bottom - lrc.top) / 2);
-  COLORREF fg = active ? (header_style ? tg.text : tg.on_accent) : (hovered ? tg.text : tg.text_sec);
+  int radius = (std::max)(scale_px(6, dpi), static_cast<int>((lrc.bottom - lrc.top) / 2));
+  COLORREF fg = active ? (header_style ? tg.text : tg.card) : (hovered ? tg.text : tg.text_sec);
   if (active) {
     if (header_style) {
       COLORREF fill = pressed ? tg.hover : tg.card;
-      draw_round_box(hdc, lrc, radius, fill, tg.border, 1.0f);
+      draw_round_box(hdc, lrc, radius, fill, tg.border, 1);
     } else {
-      COLORREF fill = pressed ? mix_colorref(tg.accent, RGB(0, 0, 0), 0.14f)
-                              : (hovered ? mix_colorref(tg.accent, RGB(255, 255, 255), 0.12f) : tg.accent);
-      draw_round_box(hdc, lrc, radius, fill, fill, 0.0f);
+      COLORREF fill = pressed ? mix_colorref(tg.text, tg.bg, 0.16f)
+                              : (hovered ? mix_colorref(tg.text, tg.bg, 0.08f) : tg.text);
+      draw_round_box(hdc, lrc, radius, fill, fill, 0);
     }
   } else if (pressed || hovered) {
-    COLORREF hfill = pressed ? tg.border : tg.hover;
-    draw_round_box(hdc, lrc, radius, hfill, hfill, 0.0f);
+    COLORREF hfill = header_style ? mix_colorref(track_bg, tg.card, pressed ? 0.72f : 0.50f)
+                                  : (pressed ? tg.border : tg.hover);
+    draw_round_box(hdc, lrc, radius, hfill, hfill, 0);
   }
   wchar_t text_buf[128]{}; GetWindowTextW(dis->hwndItem, text_buf, 128);
   HFONT f = reinterpret_cast<HFONT>(SendMessageW(dis->hwndItem, WM_GETFONT, 0, 0));
@@ -1401,12 +1410,12 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
       };
       auto add_seg_row_r = [&](const wchar_t* label, int item_w, std::initializer_list<std::pair<const wchar_t*, int>> btns) {
         begin_row(label);
-        int n = static_cast<int>(btns.size()), pad_s = S(3), gap_s = S(2), seg_h = btn_h;
-        int total_w = n * item_w + std::max(0, n - 1) * gap_s + pad_s * 2;
-        int sx = ctrl_right - total_w, sy = py();
+        int n = static_cast<int>(btns.size()), pad_x = S(7), pad_y = S(3), gap_s = S(2), seg_h = S(32);
+        int total_w = n * item_w + std::max(0, n - 1) * gap_s + pad_x * 2;
+        int sx = ctrl_right - total_w, sy = cur_y + (row_h - seg_h) / 2;
         st->seg_rects.push_back({sx, sy, sx + total_w, sy + seg_h});
-        int x = sx + pad_s, ih = seg_h - pad_s * 2;
-        for (const auto& [txt, id] : btns) { mk_btn(hwnd, txt, x, sy + pad_s, item_w, ih, id, f_small); x += item_w + gap_s; }
+        int x = sx + pad_x, ih = seg_h - pad_y * 2;
+        for (const auto& [txt, id] : btns) { mk_btn(hwnd, txt, x, sy + pad_y, item_w, ih, id, f_small); x += item_w + gap_s; }
         cur_y += row_h;
       };
 
@@ -1550,7 +1559,7 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
       HDC hdc = bp.dc();
       for (const auto& r : st->card_rects) draw_round_box(hdc, r, st->S(16), st->tg.card, st->tg.border, 1.0f);
       for (const auto& s : st->sep_rects) FillRect(hdc, &s, st->tg.br_border);
-      for (const auto& sr : st->seg_rects) draw_round_box(hdc, sr, (sr.bottom - sr.top) / 2, st->tg.surface, st->tg.border, 1.0f);
+      for (const auto& sr : st->seg_rects) draw_round_box(hdc, sr, (sr.bottom - sr.top) / 2, seg_track_bg(st->tg, true), st->tg.border, 1);
       if (st->theme_sep_rc.right > st->theme_sep_rc.left) FillRect(hdc, &st->theme_sep_rc, st->tg.br_border);
       return 0;
     }
@@ -1572,10 +1581,10 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
           return TRUE;
         }
         if (id >= kIdAboutQualStd && id <= kIdAboutQualLossless) {
-          draw_seg_item(dis, st->tg, st->dpi, st->cur_quality == (id == kIdAboutQualStd ? AudioQuality::Standard : (id == kIdAboutQualHigh ? AudioQuality::High : AudioQuality::Lossless)), st->tg.surface, true); return TRUE;
+          draw_seg_item(dis, st->tg, st->dpi, st->cur_quality == (id == kIdAboutQualStd ? AudioQuality::Standard : (id == kIdAboutQualHigh ? AudioQuality::High : AudioQuality::Lossless)), seg_track_bg(st->tg, true), false); return TRUE;
         }
         if (id >= kIdAboutCloseSmart && id <= kIdAboutCloseExit) {
-          draw_seg_item(dis, st->tg, st->dpi, st->cur_close == (id == kIdAboutCloseSmart ? CloseBehavior::Smart : (id == kIdAboutCloseTray ? CloseBehavior::MinimizeToTray : CloseBehavior::Exit)), st->tg.surface, true); return TRUE;
+          draw_seg_item(dis, st->tg, st->dpi, st->cur_close == (id == kIdAboutCloseSmart ? CloseBehavior::Smart : (id == kIdAboutCloseTray ? CloseBehavior::MinimizeToTray : CloseBehavior::Exit)), seg_track_bg(st->tg, true), false); return TRUE;
         }
         if (id == kIdAboutProxyToggle) { draw_themed_button(dis, st->tg, BtnStyle::Proxy, st->dpi, st->cur_proxy, true); return TRUE; }
         if (id == kIdAboutAutoUpdate) { draw_themed_button(dis, st->tg, BtnStyle::Proxy, st->dpi, st->cur_auto_check_update, true); return TRUE; }
@@ -2092,7 +2101,7 @@ struct QrBox {
   void release() { if (bmp) { DeleteObject(bmp); bmp = nullptr; } w = h = 0; }
   void set_png(const std::vector<uint8_t>& png) { release(); bmp = decode_png_hbitmap(png, w, h); }
   void paint(HDC hdc, UINT dpi, const DialogThemeGdi& tg) const {
-    draw_round_box(hdc, rect, scale_px(10, dpi), RGB(255, 255, 255), tg.border, 1);
+    draw_round_box(hdc, rect, scale_px(16, dpi), RGB(255, 255, 255), tg.border, 1);
     if (!bmp || w <= 0 || h <= 0) return;
     HDC mem = CreateCompatibleDC(hdc); HGDIOBJ old = SelectObject(mem, bmp);
     SetStretchBltMode(hdc, COLORONCOLOR);
@@ -2153,11 +2162,11 @@ LRESULT qr_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shar
       HFONT font = st->fonts.add(13, st->dpi);
       RECT rc{}; GetClientRect(hwnd, &rc);
       int cw = rc.right - rc.left, ch = rc.bottom - rc.top, pad = S(22);
-      int qr_sz = S(288), qr_x = (cw - qr_sz) / 2, qr_y = S(44);
+      int qr_sz = S(276), qr_x = (cw - qr_sz) / 2, qr_y = S(86);
       st->qr.rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
       std::wstring hint = tr(L"使用 ", L"Scan with ") + st->platform_name + tr(L" 扫描二维码登录（点击二维码刷新）", L" to sign in (click QR to refresh)");
-      mk_static(hwnd, *st, hint.c_str(), pad, S(14), cw - pad * 2, S(22), font, false, false, SS_CENTER);
-      st->hwnd_status = mk_static(hwnd, *st, tr(L"正在获取二维码…", L"Fetching QR code…"), pad, qr_y + qr_sz + S(12), cw - pad * 2, S(24), font, false, false, SS_CENTER);
+      mk_static(hwnd, *st, hint.c_str(), pad, S(56), cw - pad * 2, S(22), font, false, false, SS_CENTER);
+      st->hwnd_status = mk_static(hwnd, *st, tr(L"正在获取二维码…", L"Fetching QR code…"), pad, qr_y + qr_sz + S(10), cw - pad * 2, S(22), font, false, false, SS_CENTER);
       int bh = S(32), by = ch - S(18) - bh;
       mk_btn(hwnd, tr(L"凭据", L"Cookie"), pad, by, S(84), bh, kIdQrManual, font);
       mk_btn(hwnd, tr(L"关闭", L"Close"), cw - pad - S(76), by, S(76), bh, IDCANCEL, font);
@@ -2316,11 +2325,11 @@ void vip_auth_layout(HWND hwnd, const std::shared_ptr<VipAuthDialogState>& st) {
 
   int content_top = S(16);
   if (show_tabs) {
-    int bar_y = S(14), bar_h = S(32), seg_w = S(176), seg_l = (cw - seg_w) / 2;
+    int bar_y = S(12), bar_h = S(32), pad_x = S(7), pad_y = S(3), gap_s = S(2), tw = S(84);
+    int seg_w = tw * 2 + gap_s + pad_x * 2, seg_l = (cw - seg_w) / 2;
     st->seg_bar_rc = {seg_l, bar_y, seg_l + seg_w, bar_y + bar_h};
-    int pad_s = S(3), gap_s = S(2), tw = (seg_w - pad_s * 2 - gap_s) / 2;
-    MoveWindow(st->btn_tab_qr, seg_l + pad_s, bar_y + pad_s, tw, bar_h - pad_s * 2, FALSE);
-    MoveWindow(st->btn_tab_manual, seg_l + pad_s + tw + gap_s, bar_y + pad_s, tw, bar_h - pad_s * 2, FALSE);
+    MoveWindow(st->btn_tab_qr, seg_l + pad_x, bar_y + pad_y, tw, bar_h - pad_y * 2, FALSE);
+    MoveWindow(st->btn_tab_manual, seg_l + pad_x + tw + gap_s, bar_y + pad_y, tw, bar_h - pad_y * 2, FALSE);
     content_top = bar_y + bar_h + S(12);
   } else {
     st->seg_bar_rc = {};
@@ -2329,11 +2338,11 @@ void vip_auth_layout(HWND hwnd, const std::shared_ptr<VipAuthDialogState>& st) {
   if (is_qr) {
     std::wstring pname = utf8_to_wide(st->meta.name.empty() ? provider_short_name(st->meta.id) : st->meta.name);
     std::wstring hint = tr(L"请使用 ", L"Scan the QR code with the ") + pname + tr(L" 相关 App 扫描下方二维码并确认登录", L" app and confirm");
-    MoveWindow(st->lbl_qr_hint, pad, content_top, cw - pad * 2, S(24), FALSE);
+    MoveWindow(st->lbl_qr_hint, pad, content_top, cw - pad * 2, S(22), FALSE);
     set_text_redraw(st->lbl_qr_hint, hint.c_str(), FALSE);
-    int qr_sz = S(256), qr_x = (cw - qr_sz) / 2, qr_y = content_top + S(32);
+    int qr_sz = S(276), qr_x = (cw - qr_sz) / 2, qr_y = content_top + S(30);
     st->qr.rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
-    MoveWindow(st->lbl_qr_status, pad, qr_y + qr_sz + S(12), cw - pad * 2, S(36), FALSE);
+    MoveWindow(st->lbl_qr_status, pad, qr_y + qr_sz + S(10), cw - pad * 2, S(36), FALSE);
   } else {
     int y = content_top;
     if (!st->meta.manual_hint.empty()) {
@@ -2463,7 +2472,7 @@ LRESULT vip_auth_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
       BufferedPaint bp(hwnd, *st);
       HDC hdc = bp.dc();
       if (st->seg_bar_rc.right > st->seg_bar_rc.left) {
-        draw_round_box(hdc, st->seg_bar_rc, (st->seg_bar_rc.bottom - st->seg_bar_rc.top) / 2, st->tg.surface, st->tg.border, 1.0f);
+        draw_round_box(hdc, st->seg_bar_rc, (st->seg_bar_rc.bottom - st->seg_bar_rc.top) / 2, seg_track_bg(st->tg, false), st->tg.border, 1);
       }
       if (st->is_qr) st->qr.paint(hdc, st->dpi, st->tg);
       return 0;
@@ -2479,7 +2488,7 @@ LRESULT vip_auth_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
         auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp); int id = static_cast<int>(dis->CtlID);
         if (id == kIdVipTabQr || id == kIdVipTabManual) {
           bool active = (id == kIdVipTabQr) ? st->is_qr : !st->is_qr;
-          draw_seg_item(dis, st->tg, st->dpi, active, st->tg.surface, true);
+          draw_seg_item(dis, st->tg, st->dpi, active, seg_track_bg(st->tg, false), true);
           return TRUE;
         }
         draw_themed_button(dis, st->tg, id == kIdVipSave ? BtnStyle::Primary : BtnStyle::Secondary, st->dpi, false, false);
@@ -2523,7 +2532,7 @@ bool show_vip_auth_dialog(HWND owner, const SourceMeta& meta, bool start_qr, con
   auto st = std::make_shared<VipAuthDialogState>();
   st->meta = meta; st->is_qr = (start_qr && meta.supports_qr); st->initial_cookie = initial_cookie;
   std::wstring title = utf8_to_wide(meta.name.empty() ? provider_short_name(meta.id) : meta.name);
-  run_modal_dialog(owner, L"MuzikoVipAuthDlg", modal_wnd_proc<VipAuthDialogState, vip_auth_msg>, title, 480, 480, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
+  run_modal_dialog(owner, L"MuzikoVipAuthDlg", modal_wnd_proc<VipAuthDialogState, vip_auth_msg>, title, 500, 500, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
   if (!st->saved_ok) return false;
   out_has_vips = st->has_result_vips;
   if (st->has_result_vips) out_vips = std::move(st->result_vips);
@@ -2567,7 +2576,7 @@ void vip_layout_and_sync(HWND hwnd, const std::shared_ptr<VipDialogState>& st) {
   MoveWindow(st->lbl_list_desc, pad, S(14), cw - pad * 2, desc_h, FALSE);
   st->list_vp_rc = {pad, S(14) + desc_h + S(10), cw - pad, ch - S(18)};
   int row_h = S(64), row_gap = S(10), bh = S(28), bgap = S(6);
-  int total_slots = std::max<int>(5, static_cast<int>(st->sources.size()));
+  int total_slots = std::max<int>(1, static_cast<int>(st->sources.size()));
   st->content_h = total_slots * (row_h + row_gap) - row_gap;
   if (st->content_h < 0) st->content_h = 0;
   int vp_h = st->list_vp_rc.bottom - st->list_vp_rc.top;
@@ -2747,16 +2756,6 @@ LRESULT vip_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_ptr
         DrawTextW(hdc, row.status_text.c_str(), -1, &trc, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
         SelectObject(hdc, old_f);
       }
-      int row_h = st->S(64), row_gap = st->S(10);
-      int ph_count = std::max<int>(0, 5 - static_cast<int>(st->sources.size()));
-      int ph_y = st->list_vp_rc.top - st->scroll_y + static_cast<int>(st->sources.size()) * (row_h + row_gap);
-      for (int p = 0; p < ph_count; ++p) {
-        RECT ph_rc{st->list_vp_rc.left, ph_y, st->list_vp_rc.right, ph_y + row_h};
-        if (ph_rc.bottom > st->list_vp_rc.top && ph_rc.top < st->list_vp_rc.bottom) {
-          draw_round_box(hdc, ph_rc, st->S(14), st->tg.text, st->tg.border, 1.0f, true, 0.025f);
-        }
-        ph_y += row_h + row_gap;
-      }
       RestoreDC(hdc, saved);
       return 0;
     }
@@ -2885,12 +2884,12 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       HFONT font = st->fonts.add(13, st->dpi);
       RECT rc{}; GetClientRect(hwnd, &rc);
       int cw = rc.right - rc.left, ch = rc.bottom - rc.top, pad = S(22);
-      int seg_h = S(32), seg_pad = S(3), tab_gap = S(2), tab_w = S(84);
-      int seg_w = tab_w * 2 + tab_gap + seg_pad * 2, seg_x = (cw - seg_w) / 2, seg_y = S(12);
+      int seg_h = S(32), pad_x = S(7), pad_y = S(3), tab_gap = S(2), tab_w = S(84);
+      int seg_w = tab_w * 2 + tab_gap + pad_x * 2, seg_x = (cw - seg_w) / 2, seg_y = S(12);
       int content_top = seg_y + seg_h + S(12);
       st->tab_seg_rc = {seg_x, seg_y, seg_x + seg_w, seg_y + seg_h};
-      st->btn_tab_qr = mk_btn(hwnd, tr(L"扫码", L"Scan"), seg_x + seg_pad, seg_y + seg_pad, tab_w, seg_h - seg_pad * 2, kIdTfTabQr, font);
-      st->btn_tab_text = mk_btn(hwnd, tr(L"天书", L"Tianshu"), seg_x + seg_pad + tab_w + tab_gap, seg_y + seg_pad, tab_w, seg_h - seg_pad * 2, kIdTfTabText, font);
+      st->btn_tab_qr = mk_btn(hwnd, tr(L"扫码", L"Scan"), seg_x + pad_x, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdTfTabQr, font);
+      st->btn_tab_text = mk_btn(hwnd, tr(L"天书", L"Tianshu"), seg_x + pad_x + tab_w + tab_gap, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdTfTabText, font);
       int qr_sz = S(276), qr_x = (cw - qr_sz) / 2, qr_y = content_top + S(30);
       st->qr.rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
       st->hwnd_qr_hint = mk_static(hwnd, *st, tr(L"其他设备扫码导出或导入数据（点击二维码刷新）", L"Scan from another device to transfer (click QR to refresh)"), pad, content_top, cw - pad * 2, S(22), font, false, true, SS_CENTER);
@@ -2913,7 +2912,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
     }
     case WM_PAINT: {
       BufferedPaint bp(hwnd, *st);
-      draw_round_box(bp.dc(), st->tab_seg_rc, (st->tab_seg_rc.bottom - st->tab_seg_rc.top) / 2, st->tg.surface, st->tg.border, 1.0f);
+      draw_round_box(bp.dc(), st->tab_seg_rc, (st->tab_seg_rc.bottom - st->tab_seg_rc.top) / 2, seg_track_bg(st->tg, false), st->tg.border, 1);
       if (st->tab == 0 && st->has_lan) st->qr.paint(bp.dc(), st->dpi, st->tg);
       return 0;
     }
@@ -2978,7 +2977,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
     case WM_DRAWITEM:
       if (lp) {
         auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp); int id = static_cast<int>(dis->CtlID);
-        if (id == kIdTfTabQr || id == kIdTfTabText) draw_seg_item(dis, st->tg, st->dpi, st->tab == (id == kIdTfTabText ? 1 : 0), st->tg.surface, true);
+        if (id == kIdTfTabQr || id == kIdTfTabText) draw_seg_item(dis, st->tg, st->dpi, st->tab == (id == kIdTfTabText ? 1 : 0), seg_track_bg(st->tg, false), true);
         else draw_themed_button(dis, st->tg, id == kIdTfImport ? BtnStyle::Primary : BtnStyle::Secondary, st->dpi, false, false, id == kIdTfCopy ? BtnIcon::Copy : BtnIcon::None);
         return TRUE;
       }
@@ -3028,20 +3027,19 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
 
 constexpr UINT kMsgSrcOpDone = WM_APP + 69;
 constexpr UINT_PTR kTimerSrcCopied = 704;
-constexpr WORD kIdSrcCopy = 1001, kIdSrcReset = 1003, kIdSrcUp = 1004, kIdSrcDown = 1005, kIdSrcDel = 1006, kIdSrcTabSw = 1007, kIdSrcTabEd = 1008;
+constexpr WORD kIdSrcCopy = 1001, kIdSrcReset = 1003, kIdSrcTabSw = 1007, kIdSrcTabEd = 1008;
 
 struct SourcesDialogState : DialogBase {
   MuzikoClient::SourcesResult res, pending_res;
   std::string pending_err, pending_keep_id;
   bool pending_exit_edit = false, pending_is_save = false, pending_is_init = false, pending_copy_after = false;
-  RECT tab_seg_rc{};
-  HWND lv = nullptr, ed_hint = nullptr, ed = nullptr, prev_focus = nullptr;
+  RECT tab_seg_rc{}, list_rc{};
+  HWND ed_hint = nullptr, ed = nullptr;
   HWND btn_tab_sw = nullptr, btn_tab_ed = nullptr;
   HWND btn_cp = nullptr, btn_reset = nullptr, btn_save = nullptr;
-  HFONT bold_font = nullptr;
-  WNDPROC lv_orig_proc = nullptr;
-  int hover_row = -1, hover_btn = 0;
-  bool edit_mode = false, syncing = false, busy = false, saving = false, loaded = false, changed = false;
+  HFONT font = nullptr, bold_font = nullptr, btn_font = nullptr;
+  int scroll_y = 0, content_h = 0, hover_row = -1, hover_btn = 0;
+  bool edit_mode = false, busy = false, saving = false, loaded = false, changed = false;
   std::function<void(const std::string&)> on_copy;
   std::function<void(const MuzikoClient::SourcesResult&)> on_saved;
   std::mutex mu;
@@ -3052,10 +3050,12 @@ struct SourcesDialogState : DialogBase {
   }
   static std::string raw_or_empty_obj(std::string raw) { return trim_ascii_ws(raw).empty() ? "{}" : std::move(raw); }
   std::string read_editor_text() const { return normalize_lf(wide_to_utf8(read_edit_text(ed))); }
-  int selected_row() const {
-    int sel = ListView_GetNextItem(lv, -1, LVNI_SELECTED);
-    if (sel < 0) sel = ListView_GetNextItem(lv, -1, LVNI_FOCUSED);
-    return (sel >= 0 && sel < static_cast<int>(res.rows.size())) ? sel : -1;
+  int row_h() const { return S(36); }
+  int list_pad_x() const { return S(14); }
+  int list_pad_y() const { return S(6); }
+  RECT row_rect(int idx) const {
+    int y = list_rc.top + list_pad_y() + idx * row_h() - scroll_y;
+    return {list_rc.left, y, list_rc.right, y + row_h()};
   }
   void row_caps(int idx, bool& has_grp, bool& can_up, bool& can_dn, bool& can_del) const {
     has_grp = can_up = can_dn = can_del = false;
@@ -3069,97 +3069,63 @@ struct SourcesDialogState : DialogBase {
     for (int i = idx + 1; i < static_cast<int>(res.rows.size()); ++i) if (group_of(res.rows[static_cast<size_t>(i)].id) == g) { can_dn = true; break; }
   }
   RECT row_btn_rect(const RECT& r, int btn) const {
-    int bw = S(24), gap = S(4), pad_r = S(6);
+    int bw = S(24), gap = S(6), pad_r = list_pad_x();
     int x = r.right - pad_r - (4 - btn) * bw - (3 - btn) * gap;
-    int bh = std::min<int>(bw, std::max<int>(S(16), (r.bottom - r.top) - S(2)));
-    int y = r.top + ((r.bottom - r.top) - bh) / 2;
-    return {x, y, x + bw, y + bh};
+    int y = r.top + (r.bottom - r.top - bw) / 2;
+    return {x, y, x + bw, y + bw};
   }
-  int hit_row_btn(int idx, POINT pt) const {
-    if (idx < 0 || idx >= static_cast<int>(res.rows.size())) return 0;
-    RECT r{}; if (!ListView_GetItemRect(lv, idx, &r, LVIR_BOUNDS)) return 0;
+  void hit_test(POINT pt, int& out_row, int& out_btn) const {
+    out_row = -1; out_btn = 0;
+    if (edit_mode || !PtInRect(&list_rc, pt)) return;
+    int rel_y = (pt.y - list_rc.top) + scroll_y - list_pad_y();
+    int idx = (rel_y >= 0) ? (rel_y / row_h()) : -1;
+    if (idx < 0 || idx >= static_cast<int>(res.rows.size())) return;
+    out_row = idx;
+    RECT r = row_rect(idx);
     bool hg = false, up = false, dn = false, del = false; row_caps(idx, hg, up, dn, del);
     for (int b = 1; b <= 3; ++b) {
-      if ((b == 1 && (!hg || !up)) || (b == 2 && (!hg || !dn)) || (b == 3 && !del)) continue;
+      if (b < 3 && !hg) continue;
       RECT br = row_btn_rect(r, b);
-      if (PtInRect(&br, pt)) return b;
+      if (PtInRect(&br, pt)) {
+        bool en = ((b == 1 && up) || (b == 2 && dn) || (b == 3 && del));
+        out_btn = en ? b : 0;
+        return;
+      }
     }
-    return 0;
+    int btn_left = row_btn_rect(r, hg ? 1 : 3).left;
+    if (pt.x >= r.left + list_pad_x() && pt.x < btn_left - S(4)) out_btn = 4;
   }
-  void set_busy(bool on) {
-    if (on) prev_focus = GetFocus();
+  void set_busy(HWND hwnd, bool on) {
     busy = on; BOOL ready = (!on && loaded) ? TRUE : FALSE;
     for (HWND b : {btn_cp, btn_reset, btn_tab_sw, btn_tab_ed, btn_save}) if (b) EnableWindow(b, ready);
-    if (lv) EnableWindow(lv, !on ? TRUE : FALSE);
     if (ed) SendMessageW(ed, EM_SETREADONLY, on ? TRUE : FALSE, 0);
-    if (lv) InvalidateRect(lv, nullptr, FALSE);
-    if (!on) {
-      HWND target = prev_focus; prev_focus = nullptr;
-      if (target && IsWindow(target) && IsWindowVisible(target) && IsWindowEnabled(target)) SetFocus(target);
-      else if (!edit_mode && lv && IsWindowVisible(lv) && IsWindowEnabled(lv)) SetFocus(lv);
-    }
+    if (!edit_mode && hwnd) InvalidateRect(hwnd, &list_rc, FALSE);
   }
-  void sync_view(const std::string& keep_id = "") {
-    ShowWindow(lv, edit_mode ? SW_HIDE : SW_SHOW);
+  void sync_view(HWND hwnd) {
     ShowWindow(ed_hint, edit_mode ? SW_SHOW : SW_HIDE); ShowWindow(ed, edit_mode ? SW_SHOW : SW_HIDE);
     if (btn_tab_sw) InvalidateRect(btn_tab_sw, nullptr, FALSE);
     if (btn_tab_ed) InvalidateRect(btn_tab_ed, nullptr, FALSE);
-    if (edit_mode) return;
-    syncing = true;
-    int top = ListView_GetTopIndex(lv), sel = selected_row(), next_sel = -1;
-    std::string sel_id = !keep_id.empty() ? keep_id : (sel >= 0 ? res.rows[static_cast<size_t>(sel)].id : "");
-    SendMessageW(lv, WM_SETREDRAW, FALSE, 0); ListView_DeleteAllItems(lv);
-    for (int i = 0; i < static_cast<int>(res.rows.size()); ++i) {
-      const auto& r = res.rows[static_cast<size_t>(i)]; std::wstring lbl = utf8_to_wide(r.label);
-      LVITEMW it{}; it.mask = LVIF_TEXT; it.iItem = i; it.pszText = lbl.data();
-      ListView_InsertItem(lv, &it); ListView_SetCheckState(lv, i, r.on ? TRUE : FALSE);
-      if (!sel_id.empty() && r.id == sel_id) next_sel = i;
-    }
-    if (next_sel >= 0) ListView_SetItemState(lv, next_sel, LVIS_FOCUSED | LVIS_SELECTED, LVIS_FOCUSED | LVIS_SELECTED);
-    SendMessageW(lv, WM_SETREDRAW, TRUE, 0);
-    if (top > 0 && !res.rows.empty()) ListView_EnsureVisible(lv, std::min<int>(top, static_cast<int>(res.rows.size()) - 1), FALSE);
-    InvalidateRect(lv, nullptr, TRUE); syncing = false;
+    int view_h = std::max<int>(1, list_rc.bottom - list_rc.top);
+    content_h = res.rows.empty() ? 0 : (list_pad_y() * 2 + static_cast<int>(res.rows.size()) * row_h());
+    scroll_y = std::clamp(scroll_y, 0, std::max<int>(0, content_h - view_h));
+    if (edit_mode) { hover_row = -1; hover_btn = 0; update_overlay_sb(hwnd, 0, view_h, 0, list_rc.top, false); }
+    else { update_overlay_sb(hwnd, content_h, view_h, scroll_y, list_rc.top, false); }
+    if (hwnd) InvalidateRect(hwnd, &list_rc, FALSE);
+  }
+  void scroll_to(HWND hwnd, int ny, bool reveal = true) {
+    int view_h = std::max<int>(1, list_rc.bottom - list_rc.top);
+    ny = std::clamp(ny, 0, std::max<int>(0, content_h - view_h));
+    if (ny == scroll_y) return;
+    scroll_y = ny;
+    POINT pt{};
+    if (GetCursorPos(&pt) && ScreenToClient(hwnd, &pt)) hit_test(pt, hover_row, hover_btn);
+    else { hover_row = -1; hover_btn = 0; }
+    update_overlay_sb(hwnd, content_h, view_h, scroll_y, list_rc.top, reveal);
+    InvalidateRect(hwnd, &list_rc, FALSE);
   }
   bool can_close() override { return !saving; }
   void on_destroy(HWND hwnd) override { KillTimer(hwnd, kTimerSrcCopied); }
 };
-
-LRESULT CALLBACK sources_lv_proc(HWND lv, UINT msg, WPARAM wp, LPARAM lp) {
-  auto* st = reinterpret_cast<SourcesDialogState*>(GetPropW(lv, L"MzSrcSt"));
-  WNDPROC orig = st ? st->lv_orig_proc : nullptr;
-  if (st && !st->busy && st->loaded && !st->edit_mode) {
-    if (msg == WM_MOUSEMOVE) {
-      POINT pt{static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
-      LVHITTESTINFO ht{}; ht.pt = pt;
-      int row = ListView_HitTest(lv, &ht);
-      int btn = (row >= 0) ? st->hit_row_btn(row, pt) : 0;
-      if (row != st->hover_row || btn != st->hover_btn) {
-        int prev = st->hover_row; st->hover_row = row; st->hover_btn = btn;
-        if (prev >= 0) ListView_RedrawItems(lv, prev, prev);
-        if (row >= 0 && row != prev) ListView_RedrawItems(lv, row, row);
-        TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, lv, 0}; TrackMouseEvent(&tme);
-      }
-    } else if (msg == WM_MOUSELEAVE) {
-      int prev = st->hover_row; st->hover_row = -1; st->hover_btn = 0;
-      if (prev >= 0) ListView_RedrawItems(lv, prev, prev);
-    } else if (msg == WM_SETCURSOR && LOWORD(lp) == HTCLIENT && st->hover_btn > 0) {
-      SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE;
-    } else if (msg == WM_LBUTTONDOWN) {
-      POINT pt{static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
-      LVHITTESTINFO ht{}; ht.pt = pt;
-      int row = ListView_HitTest(lv, &ht);
-      int btn = (row >= 0) ? st->hit_row_btn(row, pt) : 0;
-      if (btn > 0) {
-        ListView_SetItemState(lv, row, LVIS_FOCUSED | LVIS_SELECTED, LVIS_FOCUSED | LVIS_SELECTED);
-        WORD cmd = (btn == 1) ? kIdSrcUp : (btn == 2 ? kIdSrcDown : kIdSrcDel);
-        PostMessageW(GetParent(lv), WM_COMMAND, cmd, 0);
-        return 0;
-      }
-    }
-  }
-  if (msg == WM_NCDESTROY) RemovePropW(lv, L"MzSrcSt");
-  return orig ? CallWindowProcW(orig, lv, msg, wp, lp) : DefWindowProcW(lv, msg, wp, lp);
-}
 
 void copy_sources_tianshu(HWND hwnd, const std::shared_ptr<SourcesDialogState>& st) {
   if (st->on_copy) st->on_copy(st->res.tianshu.empty() ? "{}" : st->res.tianshu);
@@ -3170,7 +3136,7 @@ void copy_sources_tianshu(HWND hwnd, const std::shared_ptr<SourcesDialogState>& 
 void start_sources_op(HWND hwnd, const std::shared_ptr<SourcesDialogState>& st, MuzikoClient::SourcesRequest req,
                       const std::string& keep_id = "", bool exit_edit = false, bool is_save = false, bool is_init = false, bool copy_after = false) {
   if (st->busy) return;
-  st->saving = is_save; st->set_busy(true);
+  st->saving = is_save; st->set_busy(hwnd, true);
   std::thread([hwnd, st, req = std::move(req), keep_id, exit_edit, is_save, is_init, copy_after]() {
     MuzikoClient::SourcesResult next; std::string e; bool ok = MuzikoClient{}.manage_sources(req, next, e);
     if (!st->alive.load()) return;
@@ -3188,50 +3154,160 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
     case WM_CREATE: {
       st->init_theme(hwnd);
       auto S = [&](int d) { return st->S(d); };
-      HFONT font = st->fonts.add(13, st->dpi); st->bold_font = st->fonts.add(13, st->dpi, FW_SEMIBOLD);
+      st->font = st->fonts.add(13, st->dpi);
+      st->bold_font = st->fonts.add(13, st->dpi, FW_SEMIBOLD);
+      st->btn_font = st->fonts.add(11, st->dpi, FW_MEDIUM);
       HFONT mono_font = st->fonts.add(13, st->dpi, FW_NORMAL, false, L"Consolas");
       RECT rc{}; GetClientRect(hwnd, &rc);
       int cw = rc.right - rc.left;
-      int seg_h = S(32), seg_pad = S(3), tab_gap = S(2), tab_w = S(84);
-      int seg_w = tab_w * 2 + tab_gap + seg_pad * 2, seg_x = (cw - seg_w) / 2, seg_y = S(12);
+      int seg_h = S(32), pad_x = S(7), pad_y = S(3), tab_gap = S(2), tab_w = S(84);
+      int seg_w = tab_w * 2 + tab_gap + pad_x * 2, seg_x = (cw - seg_w) / 2, seg_y = S(12);
       st->tab_seg_rc = {seg_x, seg_y, seg_x + seg_w, seg_y + seg_h};
-      st->btn_tab_sw = mk_btn(hwnd, tr(L"开关", L"Switches"), seg_x + seg_pad, seg_y + seg_pad, tab_w, seg_h - seg_pad * 2, kIdSrcTabSw, font);
-      st->btn_tab_ed = mk_btn(hwnd, tr(L"编辑", L"Edit"), seg_x + seg_pad + tab_w + tab_gap, seg_y + seg_pad, tab_w, seg_h - seg_pad * 2, kIdSrcTabEd, font);
+      st->btn_tab_sw = mk_btn(hwnd, tr(L"开关", L"Switches"), seg_x + pad_x, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdSrcTabSw, st->font);
+      st->btn_tab_ed = mk_btn(hwnd, tr(L"编辑", L"Edit"), seg_x + pad_x + tab_w + tab_gap, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdSrcTabEd, st->font);
 
-      int pad = S(16), bh = S(34), bw = S(76), iw = S(34), gap = S(6), body_w = cw - pad * 2, body_top = seg_y + seg_h + S(12);
+      int pad = S(16), bh = S(34), bw = S(76), gap = S(6), body_w = cw - pad * 2, body_top = seg_y + seg_h + S(12);
       int body_h = rc.bottom - body_top - pad * 2 - bh, hint_h = S(20), hint_gap = S(6);
-      st->lv = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_BORDER | WS_TABSTOP | LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS, pad, body_top, body_w, body_h, hwnd, nullptr, nullptr, nullptr);
-      SendMessageW(st->lv, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-      SetWindowTheme(st->lv, st->tg.is_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
-      ListView_SetExtendedListViewStyle(st->lv, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT);
-      ListView_SetBkColor(st->lv, st->tg.surface); ListView_SetTextBkColor(st->lv, st->tg.surface); ListView_SetTextColor(st->lv, st->tg.text);
-      LVCOLUMNW col{}; col.mask = LVCF_WIDTH; col.cx = body_w - S(24); ListView_InsertColumn(st->lv, 0, &col);
-      SetPropW(st->lv, L"MzSrcSt", st.get());
-      st->lv_orig_proc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(st->lv, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(sources_lv_proc)));
-      st->ed_hint = mk_static(hwnd, *st, tr(L"编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", L"Edit muziko.src JSON, or paste Tianshu / config URL"), pad, body_top, body_w, hint_h, font, false, true);
+      st->list_rc = {pad, body_top, pad + body_w, body_top + body_h};
+      st->sb_on_scroll = [s = st.get()](HWND h, int ny) { if (!s->edit_mode) s->scroll_to(h, ny, true); };
+      st->ed_hint = mk_static(hwnd, *st, tr(L"编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", L"Edit muziko.src JSON, or paste Tianshu / config URL"), pad, body_top, body_w, hint_h, st->font, false, true);
       st->ed = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_BORDER | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN, pad, body_top + hint_h + hint_gap, body_w, body_h - hint_h - hint_gap, hwnd, nullptr, nullptr, nullptr);
       SetWindowTheme(st->ed, st->tg.is_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
-      SendMessageW(st->ed, WM_SETFONT, reinterpret_cast<WPARAM>(mono_font ? mono_font : font), TRUE); SendMessageW(st->ed, EM_SETLIMITTEXT, 0, 0);
+      SendMessageW(st->ed, WM_SETFONT, reinterpret_cast<WPARAM>(mono_font ? mono_font : st->font), TRUE); SendMessageW(st->ed, EM_SETLIMITTEXT, 0, 0);
       int by = rc.bottom - pad - bh;
-      (void)iw;
-      st->btn_cp = mk_btn(hwnd, tr(L"天书", L"Tianshu"), pad, by, bw, bh, kIdSrcCopy, font);
-      st->btn_reset = mk_btn(hwnd, tr(L"默认", L"Default"), pad + bw + gap, by, bw, bh, kIdSrcReset, font);
-      st->btn_save = mk_btn(hwnd, tr(L"保存", L"Save"), cw - pad - bw, by, bw, bh, IDOK, font);
-      st->sync_view();
+      st->btn_cp = mk_btn(hwnd, tr(L"天书", L"Tianshu"), pad, by, bw, bh, kIdSrcCopy, st->font);
+      st->btn_reset = mk_btn(hwnd, tr(L"默认", L"Default"), pad + bw + gap, by, bw, bh, kIdSrcReset, st->font);
+      st->btn_save = mk_btn(hwnd, tr(L"保存", L"Save"), cw - pad - bw, by, bw, bh, IDOK, st->font);
+      st->sync_view(hwnd);
       start_sources_op(hwnd, st, {}, "", false, false, true);
       return 0;
     }
     case WM_PAINT: {
       BufferedPaint bp(hwnd, *st);
-      draw_round_box(bp.dc(), st->tab_seg_rc, (st->tab_seg_rc.bottom - st->tab_seg_rc.top) / 2, st->tg.surface, st->tg.border, 1.0f);
+      HDC hdc = bp.dc();
+      auto S = [&](int d) { return st->S(d); };
+      draw_round_box(hdc, st->tab_seg_rc, (st->tab_seg_rc.bottom - st->tab_seg_rc.top) / 2, seg_track_bg(st->tg, false), st->tg.border, 1);
+      if (!st->edit_mode) {
+        draw_round_box(hdc, st->list_rc, S(16), st->tg.card, st->tg.border, 1);
+        int saved = SaveDC(hdc);
+        RECT inner = st->list_rc; InflateRect(&inner, -1, -1);
+        IntersectClipRect(hdc, inner.left, inner.top, inner.right, inner.bottom);
+        SetBkMode(hdc, TRANSPARENT);
+        int px = st->list_pad_x();
+        static const wchar_t* kGlyphs[3] = {L"↑", L"↓", L"✕"};
+        for (int i = 0; i < static_cast<int>(st->res.rows.size()); ++i) {
+          RECT dr = st->row_rect(i);
+          if (dr.bottom <= inner.top || dr.top >= inner.bottom) continue;
+          const auto& row = st->res.rows[static_cast<size_t>(i)];
+          bool hg = false, up = false, dn = false, del = false;
+          st->row_caps(i, hg, up, dn, del);
+          if (i > 0) {
+            RECT sep{dr.left + px, dr.top, dr.right - px, dr.top + 1};
+            FillRect(hdc, &sep, st->tg.br_border);
+          }
+          if (!st->busy && st->hover_row == i && st->hover_btn == 4) {
+            RECT hrc{dr.left + S(6), dr.top + S(2), dr.right - S(6), dr.bottom - S(2)};
+            draw_round_box(hdc, hrc, S(8), st->tg.hover, st->tg.hover, 0);
+          }
+          int cbsz = S(16), cby = dr.top + (dr.bottom - dr.top - cbsz) / 2;
+          RECT cb{dr.left + px, cby, dr.left + px + cbsz, cby + cbsz};
+          if (row.on) {
+            draw_round_box(hdc, cb, S(4), st->tg.accent, st->tg.accent, 0);
+            DialogD2D::get().run(hdc, cb, [&](ID2D1DCRenderTarget* rt, ID2D1SolidColorBrush* br, float w, float h) {
+              br->SetColor(col_to_d2d(st->tg.on_accent, 1.0f));
+              float sw = std::max<float>(1.5f, 1.6f * static_cast<float>(st->dpi) / 96.0f);
+              ID2D1StrokeStyle* sst = DialogD2D::get().round_stroke.Get();
+              rt->DrawLine(D2D1::Point2F(w * 0.24f, h * 0.52f), D2D1::Point2F(w * 0.44f, h * 0.72f), br, sw, sst);
+              rt->DrawLine(D2D1::Point2F(w * 0.44f, h * 0.72f), D2D1::Point2F(w * 0.78f, h * 0.30f), br, sw, sst);
+            });
+          } else {
+            COLORREF cb_stroke = mix_colorref(st->tg.border, st->tg.text_sec, 0.35f);
+            draw_round_box(hdc, cb, S(4), st->tg.card, cb_stroke, 1);
+          }
+          int level = (row.id.find('.') != std::string::npos) ? 2 : (row.id.find(':') != std::string::npos ? 1 : 0);
+          int btn_left = st->row_btn_rect(dr, hg ? 1 : 3).left;
+          RECT trc{cb.right + S(8), dr.top, btn_left - S(8), dr.bottom};
+          HGDIOBJ old_f = SelectObject(hdc, level == 0 ? st->bold_font : st->font);
+          SetTextColor(hdc, level == 2 ? st->tg.text_sec : st->tg.text);
+          std::wstring lbl = utf8_to_wide(row.label);
+          DrawTextW(hdc, lbl.c_str(), -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+          SelectObject(hdc, st->btn_font);
+          for (int b = 1; b <= 3; ++b) {
+            if (b < 3 && !hg) continue;
+            bool en = !st->busy && st->loaded && ((b == 1 && up) || (b == 2 && dn) || (b == 3 && del));
+            bool hov = en && st->hover_row == i && st->hover_btn == b;
+            RECT br = st->row_btn_rect(dr, b);
+            COLORREF bfill = hov ? st->tg.hover : (en ? st->tg.bg : mix_colorref(st->tg.card, st->tg.bg, 0.45f));
+            COLORREF bstroke = hov ? mix_colorref(st->tg.border, st->tg.text_sec, 0.30f)
+                                   : (en ? st->tg.border : mix_colorref(st->tg.card, st->tg.border, 0.50f));
+            draw_round_box(hdc, br, S(6), bfill, bstroke, 1);
+            COLORREF fg = !en ? mix_colorref(st->tg.card, st->tg.text_sec, 0.35f)
+                              : (hov ? (b == 3 ? st->tg.danger : st->tg.text) : st->tg.text_sec);
+            SetTextColor(hdc, fg);
+            DrawTextW(hdc, kGlyphs[b - 1], -1, &br, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+          }
+          SelectObject(hdc, old_f);
+        }
+        RestoreDC(hdc, saved);
+        draw_round_box(hdc, st->list_rc, S(16), st->tg.card, st->tg.border, 1, false, 0.0f);
+      }
       return 0;
     }
+    case WM_MOUSEMOVE:
+      if (!st->edit_mode && !st->busy && st->loaded) {
+        int nr = -1, nb = 0;
+        st->hit_test({static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))}, nr, nb);
+        if (nr != st->hover_row || nb != st->hover_btn) {
+          st->hover_row = nr; st->hover_btn = nb;
+          InvalidateRect(hwnd, &st->list_rc, FALSE);
+        }
+      }
+      return 0;
+    case WM_MOUSELEAVE:
+      if (st->hover_row != -1 || st->hover_btn != 0) {
+        st->hover_row = -1; st->hover_btn = 0;
+        if (!st->edit_mode) InvalidateRect(hwnd, &st->list_rc, FALSE);
+      }
+      return 0;
+    case WM_SETCURSOR:
+      if (!st->edit_mode && !st->busy && st->loaded && LOWORD(lp) == HTCLIENT) {
+        POINT pt{};
+        if (GetCursorPos(&pt) && ScreenToClient(hwnd, &pt)) {
+          int nr = -1, nb = 0; st->hit_test(pt, nr, nb);
+          if (nb > 0) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; }
+        }
+      }
+      break;
+    case WM_LBUTTONUP:
+      if (!st->edit_mode && !st->busy && st->loaded) {
+        int nr = -1, nb = 0;
+        st->hit_test({static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))}, nr, nb);
+        if (nr >= 0 && nr < static_cast<int>(st->res.rows.size()) && nb > 0) {
+          std::string tid = st->res.rows[static_cast<size_t>(nr)].id;
+          MuzikoClient::SourcesRequest req; req.raw = st->res.json.empty() ? "{}" : st->res.json; req.preview = true;
+          if (nb == 4) req.toggle = tid;
+          else if (nb == 1) req.move = tid + ":up";
+          else if (nb == 2) req.move = tid + ":down";
+          else if (nb == 3) { if (tid == "library") return 0; req.del = tid; }
+          start_sources_op(hwnd, st, std::move(req), tid);
+          return 0;
+        }
+      }
+      break;
+    case WM_MOUSEWHEEL:
+    case WM_VSCROLL:
+      if (!st->edit_mode && st->content_h > (st->list_rc.bottom - st->list_rc.top)) {
+        int view_h = st->list_rc.bottom - st->list_rc.top;
+        st->scroll_to(hwnd, compute_vscroll_pos(hwnd, msg, wp, st->scroll_y, st->content_h, view_h, st->dpi, 36), true);
+        return 0;
+      }
+      break;
     case WM_DRAWITEM:
       if (lp) {
         auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
         if (dis->CtlID == kIdSrcTabSw || dis->CtlID == kIdSrcTabEd) {
           bool active = (dis->CtlID == kIdSrcTabSw) ? !st->edit_mode : st->edit_mode;
-          draw_seg_item(dis, st->tg, st->dpi, active, st->tg.surface, true);
+          draw_seg_item(dis, st->tg, st->dpi, active, seg_track_bg(st->tg, false), true);
           return TRUE;
         }
         draw_themed_button(dis, st->tg, dis->CtlID == IDOK ? BtnStyle::Primary : BtnStyle::Secondary, st->dpi);
@@ -3250,73 +3326,18 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
       }
       st->saving = false;
       if (!wp) {
-        st->set_busy(false);
+        st->set_busy(hwnd, false);
         show_notice(hwnd, tr(L"动态音源", L"Sources"), utf8_to_wide(err.empty() ? (is_init ? tr_u8("加载失败", "Load failed") : tr_u8("操作失败", "Operation failed")) : err));
-        if (is_init) st->close_now(hwnd); else if (!st->edit_mode) st->sync_view(keep_id);
+        if (is_init) st->close_now(hwnd); else if (!st->edit_mode) st->sync_view(hwnd);
         return 0;
       }
       st->loaded = true; st->res = std::move(next);
       if (is_save) { st->changed = true; if (st->on_saved) st->on_saved(st->res); st->close_now(hwnd); return 0; }
       if (exit_edit) st->edit_mode = false;
       SetWindowTextW(st->ed, utf8_to_wide(to_crlf(st->res.json)).c_str());
-      st->sync_view(keep_id); st->set_busy(false);
+      st->sync_view(hwnd); st->set_busy(hwnd, false);
       if (copy_after) copy_sources_tianshu(hwnd, st);
       return 0;
-    }
-    case WM_NOTIFY: {
-      auto* hdr = reinterpret_cast<NMHDR*>(lp);
-      if (hdr->hwndFrom == st->lv && hdr->code == NM_CUSTOMDRAW) {
-        auto* cd = reinterpret_cast<NMLVCUSTOMDRAW*>(lp);
-        if (cd->nmcd.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
-        if (cd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
-          cd->clrTextBk = st->tg.surface; cd->clrText = st->tg.text;
-          LRESULT flags = CDRF_NOTIFYPOSTPAINT;
-          if (size_t idx = static_cast<size_t>(cd->nmcd.dwItemSpec); idx < st->res.rows.size()) {
-            const auto& id = st->res.rows[idx].id;
-            if (id.find('.') != std::string::npos) cd->clrText = st->tg.text_sec;
-            else if (id.find(':') == std::string::npos && st->bold_font) { SelectObject(cd->nmcd.hdc, st->bold_font); flags |= CDRF_NEWFONT; }
-          }
-          return flags;
-        }
-        if (cd->nmcd.dwDrawStage == CDDS_ITEMPOSTPAINT) {
-          int idx = static_cast<int>(cd->nmcd.dwItemSpec);
-          bool hg = false, up = false, dn = false, del = false;
-          st->row_caps(idx, hg, up, dn, del);
-          RECT r{}; if (ListView_GetItemRect(st->lv, idx, &r, LVIR_BOUNDS)) {
-            RECT clr{r.right - st->S(92), r.top, r.right, r.bottom};
-            FillRect(cd->nmcd.hdc, &clr, st->tg.br_surface);
-            static const wchar_t* kGlyphs[3] = {L"↑", L"↓", L"✕"};
-            SetBkMode(cd->nmcd.hdc, TRANSPARENT);
-            for (int b = 1; b <= 3; ++b) {
-              if (b < 3 && !hg) continue;
-              bool en = !st->busy && ((b == 1 && up) || (b == 2 && dn) || (b == 3 && del));
-              bool hov = en && st->hover_row == idx && st->hover_btn == b;
-              RECT br = st->row_btn_rect(r, b);
-              if (hov) draw_round_box(cd->nmcd.hdc, br, st->S(5), st->tg.hover, st->tg.border, 1.0f);
-              COLORREF fg = !en ? st->tg.border : (hov ? (b == 3 ? st->tg.danger : st->tg.text) : st->tg.text_sec);
-              SetTextColor(cd->nmcd.hdc, fg);
-              DrawTextW(cd->nmcd.hdc, kGlyphs[b - 1], -1, &br, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            }
-          }
-          return CDRF_DODEFAULT;
-        }
-      }
-      if (!st->syncing && !st->busy && st->loaded && hdr->hwndFrom == st->lv) {
-        if (hdr->code == LVN_ITEMCHANGED) {
-          auto* nlv = reinterpret_cast<NMLISTVIEW*>(lp);
-          UINT p = (nlv->uOldState & LVIS_STATEIMAGEMASK) >> 12, c = (nlv->uNewState & LVIS_STATEIMAGEMASK) >> 12;
-          if (p != 0 && c != 0 && p != c && nlv->iItem >= 0 && nlv->iItem < static_cast<int>(st->res.rows.size())) {
-            std::string tid = st->res.rows[static_cast<size_t>(nlv->iItem)].id;
-            MuzikoClient::SourcesRequest req; req.raw = st->res.json.empty() ? "{}" : st->res.json; req.toggle = tid; req.preview = true;
-            start_sources_op(hwnd, st, std::move(req), tid);
-          }
-        } else if (hdr->code == NM_DBLCLK) {
-          LVHITTESTINFO ht{}; ht.pt = reinterpret_cast<NMITEMACTIVATE*>(lp)->ptAction;
-          int idx = ListView_HitTest(st->lv, &ht);
-          if (idx >= 0 && !(ht.flags & LVHT_ONITEMSTATEICON)) ListView_SetCheckState(st->lv, idx, !ListView_GetCheckState(st->lv, idx));
-        }
-      }
-      break;
     }
     case WM_COMMAND: {
       WORD id = LOWORD(wp);
@@ -3330,25 +3351,9 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
         copy_sources_tianshu(hwnd, st); return 0;
       }
       if (id == kIdSrcReset) { MuzikoClient::SourcesRequest req; req.use_default = true; req.preview = true; start_sources_op(hwnd, st, std::move(req)); return 0; }
-      if (id == kIdSrcUp || id == kIdSrcDown || id == kIdSrcDel) {
-        int sel = st->selected_row(); if (sel < 0 || st->edit_mode) return 0;
-        std::string tid = st->res.rows[static_cast<size_t>(sel)].id;
-        if (id == kIdSrcDel && tid == "library") return 0;
-        MuzikoClient::SourcesRequest req; req.raw = st->res.json.empty() ? "{}" : st->res.json; req.preview = true;
-        std::string keep = tid;
-        if (id == kIdSrcDel) {
-          req.del = tid; keep.clear();
-          for (size_t i = static_cast<size_t>(sel) + 1; i < st->res.rows.size(); ++i) {
-            const auto& rid = st->res.rows[i].id;
-            if (rid.rfind(tid + ":", 0) != 0 && rid.rfind(tid + ".", 0) != 0) { keep = rid; break; }
-          }
-          if (keep.empty() && sel > 0) keep = st->res.rows[static_cast<size_t>(sel - 1)].id;
-        } else req.move = tid + (id == kIdSrcUp ? ":up" : ":down");
-        start_sources_op(hwnd, st, std::move(req), keep); return 0;
-      }
       if ((id == kIdSrcTabSw && st->edit_mode) || (id == kIdSrcTabEd && !st->edit_mode)) {
-        if (!st->edit_mode) { st->edit_mode = true; SetWindowTextW(st->ed, utf8_to_wide(to_crlf(st->res.json)).c_str()); st->sync_view(); }
-        else if (std::string raw = st->read_editor_text(); raw == normalize_lf(st->res.json)) { st->edit_mode = false; st->sync_view(); }
+        if (!st->edit_mode) { st->edit_mode = true; SetWindowTextW(st->ed, utf8_to_wide(to_crlf(st->res.json)).c_str()); st->sync_view(hwnd); }
+        else if (std::string raw = st->read_editor_text(); raw == normalize_lf(st->res.json)) { st->edit_mode = false; st->sync_view(hwnd); }
         else { MuzikoClient::SourcesRequest req; req.raw = SourcesDialogState::raw_or_empty_obj(std::move(raw)); req.preview = true; start_sources_op(hwnd, st, std::move(req), "", true); }
         return 0;
       }
@@ -3820,7 +3825,18 @@ void show_vip_dialog(HWND owner, const ServiceSummary& summary, const std::vecto
   auto vips = summary.vip_sources(); if (vips.empty()) return;
   auto st = std::make_shared<VipDialogState>();
   st->summary = summary; st->sources = std::move(vips); st->vip_list = vip_list; st->on_updated = std::move(on_updated);
-  run_modal_dialog(owner, L"MuzikoVipAccountsDlg", modal_wnd_proc<VipDialogState, vip_msg>, tr(L"平台账号", L"Accounts"), 500, 470, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
+  int rows_n = std::max<int>(1, static_cast<int>(st->sources.size()));
+  int dyn_h = 76 + rows_n * 64 + (rows_n - 1) * 10;
+  if (owner && IsWindow(owner)) {
+    RECT orc{};
+    if (GetClientRect(owner, &orc)) {
+      UINT dpi = GetDpiForWindow(owner);
+      if (dpi == 0) dpi = 96;
+      int max_h = MulDiv(orc.bottom - orc.top, 96, static_cast<int>(dpi)) - 48;
+      if (max_h >= 180) dyn_h = std::min<int>(dyn_h, max_h);
+    }
+  }
+  run_modal_dialog(owner, L"MuzikoVipAccountsDlg", modal_wnd_proc<VipDialogState, vip_msg>, tr(L"平台账号", L"Accounts"), 500, dyn_h, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
 }
 
 bool confirm_action(HWND owner, const std::wstring& title, const std::wstring& message,
@@ -3847,7 +3863,7 @@ bool show_transfer_dialog(HWND owner, const std::string& kind, std::function<voi
   auto st = std::make_shared<TransferDialogState>();
   st->kind = kind; st->on_imported = std::move(on_imported); st->on_copy = std::move(on_copy);
   std::wstring title = (kind == "vip") ? tr(L"平台账号迁移", L"Platform Accounts Transfer") : (kind == "sources" ? tr(L"动态音源迁移", L"Dynamic Sources Transfer") : tr(L"用户数据迁移", L"User Data Transfer"));
-  run_modal_dialog(owner, L"MuzikoTransferDlg", modal_wnd_proc<TransferDialogState, transfer_dialog_msg>, title, 500, 470, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st);
+  run_modal_dialog(owner, L"MuzikoTransferDlg", modal_wnd_proc<TransferDialogState, transfer_dialog_msg>, title, 500, 500, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st);
   return true;
 }
 
@@ -3855,14 +3871,7 @@ bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out, std::
   changed_out = false;
   auto st = std::make_shared<SourcesDialogState>();
   st->edit_mode = initial_edit; st->on_copy = std::move(on_copy); st->on_saved = std::move(on_saved);
-  run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 580, 520, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st,
-                   [&st](HWND dlg, const MSG& m) {
-                     if (!st->edit_mode && !st->busy && st->loaded && m.hwnd == st->lv) {
-                       if (m.message == WM_SYSKEYDOWN && (m.wParam == VK_UP || m.wParam == VK_DOWN)) { SendMessageW(dlg, WM_COMMAND, m.wParam == VK_UP ? kIdSrcUp : kIdSrcDown, 0); return true; }
-                       if (m.message == WM_KEYDOWN && m.wParam == VK_DELETE) { SendMessageW(dlg, WM_COMMAND, kIdSrcDel, 0); return true; }
-                     }
-                     return false;
-                   });
+  run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 580, 520, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st);
   changed_out = st->changed;
   return st->loaded;
 }
@@ -3919,6 +3928,284 @@ UpdateDialogAction show_update_dialog(HWND owner, const UpdateInfo& info) {
   auto st = std::make_shared<UpdateDialogState>(); st->info = info;
   run_modal_dialog(owner, L"MuzikoUpdateDlg", modal_wnd_proc<UpdateDialogState, update_dialog_msg>, tr(L"发现新版本", L"Update Available"), 520, 420, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
   return st->action;
+}
+
+namespace {
+
+constexpr UINT_PTR kTimerGlobalToastHide = 9101;
+
+struct GlobalToastState {
+  HWND hwnd = nullptr;
+  HWND anchor = nullptr;
+  std::string msg;
+  bool is_error = false;
+  bool persist = false;
+  bool dismissible = false;
+  bool visible = false;
+  UINT dpi = 96;
+  int w = 0;
+  int h = 0;
+};
+
+GlobalToastState& global_toast() {
+  static GlobalToastState s;
+  return s;
+}
+
+HWND resolve_toast_anchor(HWND fallback) {
+  HWND active = GetActiveWindow();
+  if (active && IsWindow(active) && IsWindowVisible(active)) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(active, &pid);
+    if (pid == GetCurrentProcessId() && active != global_toast().hwnd) return active;
+  }
+  if (fallback && IsWindow(fallback)) {
+    HWND pop = GetLastActivePopup(fallback);
+    if (pop && IsWindow(pop) && IsWindowVisible(pop) && pop != global_toast().hwnd) return pop;
+    if (IsWindowVisible(fallback)) return fallback;
+  }
+  if (global_toast().anchor && IsWindow(global_toast().anchor) && IsWindowVisible(global_toast().anchor)) {
+    return global_toast().anchor;
+  }
+  return nullptr;
+}
+
+void position_toast_window(HWND hwnd, HWND anchor, int pw, int ph) {
+  RECT wr{};
+  if (anchor && IsWindow(anchor) && IsWindowVisible(anchor)) {
+    GetWindowRect(anchor, &wr);
+  } else {
+    wr = monitor_work_rect(hwnd);
+  }
+  RECT work = monitor_work_rect(anchor && IsWindow(anchor) ? anchor : hwnd);
+  int x = wr.left + (wr.right - wr.left - pw) / 2;
+  int y = wr.top + (wr.bottom - wr.top - ph) / 2;
+  if (anchor && IsWindow(anchor)) {
+    RECT cli{};
+    if (GetClientRect(anchor, &cli)) {
+      POINT pt{cli.left, cli.top};
+      ClientToScreen(anchor, &pt);
+      x = pt.x + ((cli.right - cli.left) - pw) / 2;
+      y = pt.y + ((cli.bottom - cli.top) - ph) / 2;
+    }
+  }
+  x = std::clamp<int>(x, work.left + 8, std::max<int>(work.left + 8, work.right - pw - 8));
+  y = std::clamp<int>(y, work.top + 8, std::max<int>(work.top + 8, work.bottom - ph - 8));
+  SetWindowPos(hwnd, HWND_TOPMOST, x, y, pw, ph, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+void render_toast_layered(GlobalToastState& ts) {
+  if (!ts.hwnd || !ts.visible || ts.msg.empty()) return;
+  HWND anchor = resolve_toast_anchor(ts.anchor);
+  if (anchor) ts.anchor = anchor;
+  UINT dpi = GetDpiForWindow(anchor && IsWindow(anchor) ? anchor : ts.hwnd);
+  if (dpi == 0) dpi = 96;
+  ts.dpi = dpi;
+
+  std::wstring wt = utf8_to_wide((ts.persist && ts.dismissible) ? (ts.msg + "  ×") : ts.msg);
+  if (wt.empty()) return;
+
+  Microsoft::WRL::ComPtr<ID2D1Factory> d2d_fac;
+  Microsoft::WRL::ComPtr<IDWriteFactory> dw_fac;
+  if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d_fac.GetAddressOf())) ||
+      FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dw_fac.GetAddressOf())))) {
+    return;
+  }
+
+  float font_sz = static_cast<float>(scale_px(13, dpi));
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> fmt;
+  if (FAILED(dw_fac->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_MEDIUM,
+                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                      font_sz, L"", fmt.GetAddressOf())) || !fmt) {
+    return;
+  }
+  fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+  fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+  fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+
+  float max_tw = static_cast<float>(scale_px(480, dpi));
+  Microsoft::WRL::ComPtr<IDWriteTextLayout> lay;
+  float text_w = static_cast<float>(wt.size()) * font_sz;
+  if (SUCCEEDED(dw_fac->CreateTextLayout(wt.c_str(), static_cast<UINT32>(wt.size()), fmt.Get(), max_tw, static_cast<float>(scale_px(36, dpi)), lay.GetAddressOf())) && lay) {
+    DWRITE_TEXT_METRICS tm{};
+    if (SUCCEEDED(lay->GetMetrics(&tm))) text_w = std::ceil(tm.widthIncludingTrailingWhitespace);
+  }
+
+  int pad_x = scale_px(20, dpi);
+  int pill_h = scale_px(38, dpi);
+  int pill_w = std::clamp<int>(static_cast<int>(text_w) + pad_x * 2, scale_px(120, dpi), scale_px(520, dpi));
+  int shadow_pad = scale_px(10, dpi);
+  int bw = pill_w + shadow_pad * 2;
+  int bh = pill_h + shadow_pad * 2;
+  ts.w = bw;
+  ts.h = bh;
+
+  BITMAPINFO bmi{};
+  bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  bmi.bmiHeader.biWidth = bw;
+  bmi.bmiHeader.biHeight = -bh;
+  bmi.bmiHeader.biPlanes = 1;
+  bmi.bmiHeader.biBitCount = 32;
+  bmi.bmiHeader.biCompression = BI_RGB;
+
+  void* bits = nullptr;
+  HDC screen_dc = GetDC(nullptr);
+  HDC mem_dc = CreateCompatibleDC(screen_dc);
+  HBITMAP dib = CreateDIBSection(screen_dc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+  if (!dib || !mem_dc) {
+    if (dib) DeleteObject(dib);
+    if (mem_dc) DeleteDC(mem_dc);
+    if (screen_dc) ReleaseDC(nullptr, screen_dc);
+    return;
+  }
+  std::memset(bits, 0, static_cast<size_t>(bw) * static_cast<size_t>(bh) * 4);
+  HGDIOBJ old_bmp = SelectObject(mem_dc, dib);
+
+  D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+      D2D1_RENDER_TARGET_TYPE_DEFAULT,
+      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+      96.0f, 96.0f);
+  Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> rt;
+  if (SUCCEEDED(d2d_fac->CreateDCRenderTarget(&props, rt.GetAddressOf())) && rt) {
+    RECT rc{0, 0, bw, bh};
+    if (SUCCEEDED(rt->BindDC(mem_dc, &rc))) {
+      const ThemePalette& pal = current_dialog_theme();
+      float r = static_cast<float>(pill_h) * 0.5f;
+      float l = static_cast<float>(shadow_pad);
+      float t = static_cast<float>(shadow_pad);
+      float ri = l + static_cast<float>(pill_w);
+      float b = t + static_cast<float>(pill_h);
+
+      rt->BeginDraw();
+      rt->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
+      Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
+      if (SUCCEEDED(rt->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 0.16f), br.GetAddressOf())) && br) {
+        rt->FillRoundedRectangle(D2D1::RoundedRect({l, t + static_cast<float>(scale_px(3, dpi)), ri, b + static_cast<float>(scale_px(3, dpi))}, r, r), br.Get());
+        D2D1_COLOR_F bg = ts.is_error ? pal.danger : pal.text_primary;
+        bg.a = 0.96f;
+        br->SetColor(bg);
+        rt->FillRoundedRectangle(D2D1::RoundedRect({l, t, ri, b}, r, r), br.Get());
+        D2D1_COLOR_F fg = ts.is_error ? D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f) : pal.bg;
+        fg.a = 1.0f;
+        br->SetColor(fg);
+        rt->DrawText(wt.c_str(), static_cast<UINT32>(wt.size()), fmt.Get(), {l + pad_x * 0.5f, t, ri - pad_x * 0.5f, b}, br.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+      }
+      rt->EndDraw();
+    }
+  }
+
+  position_toast_window(ts.hwnd, anchor, bw, bh);
+  POINT pt_src{0, 0};
+  SIZE sz{bw, bh};
+  BLENDFUNCTION bf{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+  UpdateLayeredWindow(ts.hwnd, screen_dc, nullptr, &sz, mem_dc, &pt_src, 0, &bf, ULW_ALPHA);
+
+  SelectObject(mem_dc, old_bmp);
+  DeleteObject(dib);
+  DeleteDC(mem_dc);
+  ReleaseDC(nullptr, screen_dc);
+}
+
+LRESULT CALLBACK toast_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  auto& ts = global_toast();
+  switch (msg) {
+    case WM_TIMER:
+      if (wp == kTimerGlobalToastHide) {
+        hide_toast();
+        return 0;
+      }
+      break;
+    case WM_LBUTTONUP:
+      if (ts.persist && ts.dismissible) {
+        hide_toast();
+        return 0;
+      }
+      break;
+    case WM_SETCURSOR:
+      if (ts.persist && ts.dismissible && LOWORD(lp) == HTCLIENT) {
+        SetCursor(LoadCursorW(nullptr, IDC_HAND));
+        return TRUE;
+      }
+      break;
+    case WM_MOUSEACTIVATE:
+      return MA_NOACTIVATE;
+    default:
+      break;
+  }
+  return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+HWND ensure_toast_window() {
+  auto& ts = global_toast();
+  if (ts.hwnd && IsWindow(ts.hwnd)) return ts.hwnd;
+  static bool reg = false;
+  HINSTANCE inst = GetModuleHandleW(nullptr);
+  if (!reg) {
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = toast_wnd_proc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"MuzikoToastPopup";
+    RegisterClassExW(&wc);
+    reg = true;
+  }
+  ts.hwnd = CreateWindowExW(
+      WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TRANSPARENT,
+      L"MuzikoToastPopup", L"", WS_POPUP,
+      0, 0, 1, 1, nullptr, nullptr, inst, nullptr);
+  return ts.hwnd;
+}
+
+}  // namespace
+
+void show_toast(HWND owner, const std::string& msg, bool is_error, bool persist, bool dismissible) {
+  if (msg.empty()) return;
+  HWND hwnd = ensure_toast_window();
+  if (!hwnd) return;
+  auto& ts = global_toast();
+  if (owner && IsWindow(owner)) ts.anchor = owner;
+  ts.msg = msg;
+  ts.is_error = is_error;
+  ts.persist = persist;
+  ts.dismissible = dismissible;
+  ts.visible = true;
+  LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+  if (persist && dismissible) ex &= ~WS_EX_TRANSPARENT;
+  else ex |= WS_EX_TRANSPARENT;
+  SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+  KillTimer(hwnd, kTimerGlobalToastHide);
+  render_toast_layered(ts);
+  if (!persist) {
+    UINT dur = (is_error || utf8_to_wide(msg).size() >= 20) ? 3500U : 2000U;
+    SetTimer(hwnd, kTimerGlobalToastHide, dur, nullptr);
+  }
+}
+
+void hide_toast() {
+  auto& ts = global_toast();
+  ts.visible = false;
+  ts.msg.clear();
+  if (ts.hwnd && IsWindow(ts.hwnd)) {
+    KillTimer(ts.hwnd, kTimerGlobalToastHide);
+    ShowWindow(ts.hwnd, SW_HIDE);
+  }
+}
+
+void sync_toast_theme() {
+  auto& ts = global_toast();
+  if (ts.visible && ts.hwnd && IsWindow(ts.hwnd)) render_toast_layered(ts);
+}
+
+void sync_toast_pos(HWND anchor) {
+  auto& ts = global_toast();
+  if (!ts.visible || !ts.hwnd || !IsWindow(ts.hwnd)) return;
+  HWND target = resolve_toast_anchor(anchor ? anchor : ts.anchor);
+  if (target) ts.anchor = target;
+  if (ts.w > 0 && ts.h > 0) position_toast_window(ts.hwnd, target, ts.w, ts.h);
+}
+
+bool is_toast_visible() {
+  return global_toast().visible;
 }
 
 }  // namespace muziko::dialogs

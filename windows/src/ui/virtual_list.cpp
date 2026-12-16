@@ -304,15 +304,15 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   float rh = row_height();
   float content_top = bounds_.top + 10.0f;
 
-  // ShellListSurfaceContainer: 统一圆角卡片底面，底部随真实内容收口并在 Dock 上方留白
+  // ShellListSurfaceContainer: 统一圆角卡片底面，少数据时至少撑满至 Dock 上方，多数据时随内容延展
   {
-    float card_bottom = bounds_.bottom + 26.0f;
+    float min_bottom = (bottom_inset_ > 0.0f) ? std::max(bounds_.top + 120.0f, bounds_.bottom - bottom_inset_ + 8.0f)
+                                              : (bounds_.bottom + 26.0f);
+    float card_bottom = min_bottom;
     if (!items_.empty()) {
       float content_end_y = content_top + static_cast<float>(row_count()) * rh +
                             (!footer_label_.empty() ? 56.0f : 0.0f) + 12.0f - scroll_y_;
-      card_bottom = std::max(bounds_.top + 60.0f, content_end_y);
-    } else if (bottom_inset_ > 0.0f) {
-      card_bottom = std::max(bounds_.top + 120.0f, bounds_.bottom - bottom_inset_ + 8.0f);
+      card_bottom = std::max(min_bottom, content_end_y);
     }
     D2D1_RECT_F surf_rc{bounds_.left + 0.5f, bounds_.top + 0.5f, bounds_.right - 0.5f, card_bottom};
     brush->SetColor(theme.card);
