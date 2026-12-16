@@ -427,19 +427,53 @@ public struct MuzikoPlayingBarsGlyph: View {
     }
 }
 
+private struct MuzikoBackPillBtn: View {
+    let label: String
+    let pal: WebPalette
+    let size: CGFloat
+    let iconSize: CGFloat
+    let action: () -> Void
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                MuzikoSymbolView("chevron.left", size: iconSize + 2, weight: .regular)
+                Text(label)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(hovered && isEnabled ? pal.text : pal.text2)
+            .padding(.leading, 9)
+            .padding(.trailing, 13)
+            .frame(height: size)
+            .background(Capsule().fill(hovered && isEnabled ? pal.line : pal.subtleCircle))
+            .opacity(isEnabled ? 1.0 : 0.38)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.muzikoIcon)
+        #if os(macOS)
+        .onHover { hovered = $0 }
+        #endif
+    }
+}
+
 /// 跨对话框统一顶栏（左上角返回按钮 + 居中标题或胶囊 + 可选右上角操作按钮）
 public struct MuzikoModalHeader<Center: View, Trailing: View>: View {
     public let title: String
     public let pal: WebPalette
+    public var backLabel: String? = nil
     public var onBack: (() -> Void)? = nil
     public var closeDisabled: Bool = false
     public var onClose: (() -> Void)? = nil
     private let center: Center
     private let trailing: Trailing
 
-    public init(title: String = "", pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil, @ViewBuilder center: () -> Center, @ViewBuilder trailing: () -> Trailing) {
+    public init(title: String = "", pal: WebPalette, backLabel: String? = nil, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil, @ViewBuilder center: () -> Center, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.pal = pal
+        self.backLabel = backLabel
         self.onBack = onBack
         self.closeDisabled = closeDisabled
         self.onClose = onClose
@@ -451,6 +485,7 @@ public struct MuzikoModalHeader<Center: View, Trailing: View>: View {
         let btnSide: CGFloat = muzikoNavSide
         let icoSize: CGFloat = muzikoNavIcon
         let backAction = onBack ?? onClose
+        let sidePad: CGFloat = backLabel == nil ? (btnSide + 6) : (btnSide + 40)
         ZStack {
             if Center.self == EmptyView.self {
                 Text(title)
@@ -458,20 +493,26 @@ public struct MuzikoModalHeader<Center: View, Trailing: View>: View {
                     .foregroundStyle(pal.text)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
-                    .padding(.horizontal, btnSide + 6)
+                    .padding(.horizontal, sidePad)
             } else {
                 center
-                    .padding(.horizontal, btnSide + 6)
+                    .padding(.horizontal, sidePad)
             }
 
             HStack(spacing: 10) {
                 if let backAction {
-                    MuzikoIconBtn("chevron.left", pal: pal, size: btnSide, iconSize: icoSize, weight: .semibold, bg: pal.subtleCircle, action: backAction)
-                        .disabled(onBack == nil && closeDisabled)
-                        .keyboardShortcut(.escape, modifiers: [])
-                        #if os(macOS)
-                        .help(tr("返回", "Back"))
-                        #endif
+                    Group {
+                        if let backLabel {
+                            MuzikoBackPillBtn(label: backLabel, pal: pal, size: btnSide, iconSize: icoSize, action: backAction)
+                        } else {
+                            MuzikoIconBtn("chevron.left", pal: pal, size: btnSide, iconSize: icoSize, weight: .semibold, bg: pal.subtleCircle, action: backAction)
+                        }
+                    }
+                    .disabled(onBack == nil && closeDisabled)
+                    .keyboardShortcut(.escape, modifiers: [])
+                    #if os(macOS)
+                    .help(tr("返回", "Back"))
+                    #endif
                 }
                 Spacer(minLength: 8)
                 trailing

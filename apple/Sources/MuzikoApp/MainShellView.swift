@@ -710,7 +710,14 @@ struct MainShellView: View {
             }
         }
         if mouseMonitor == nil {
-            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .otherMouseUp]) { event in
+                if event.type == .otherMouseUp {
+                    if event.buttonNumber == 3, event.window?.sheetParent == nil, !hasBlockingModal, showNowPlaying {
+                        showNowPlaying = false
+                        return nil
+                    }
+                    return event
+                }
                 if let win = event.window, win.sheetParent == nil, let editor = win.firstResponder as? NSTextView {
                     let fieldView: NSView = (editor.delegate as? NSView) ?? editor
                     let fieldRect = fieldView.convert(fieldView.bounds, to: nil).insetBy(dx: -36, dy: -16)
