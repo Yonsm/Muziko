@@ -1630,7 +1630,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
       show_toast((added ? std::string(tr_u8("已订阅：", "Followed: ")) : std::string(tr_u8("已取消订阅：", "Unfollowed: "))) + feed.name, false);
       if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcast) load_mine(); else invalidate();
     }, sub ? IconKind::HeartFill : IconKind::Heart);
-    if (!t.url.empty()) add(tr(L"复制链接", L"Copy Link"), [this, url = t.url]() { copy_to_clipboard(url); }, IconKind::Copy);
+    if (!t.url.empty()) add(tr(L"复制链接", L"Copy Link"), [this, url = t.url]() { copy_to_clipboard(url); }, IconKind::ArrowUpRight);
     open_popup_menu(pt, align_right, std::move(items));
     return;
   }
@@ -1688,7 +1688,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
           if (is_libdir) export_playlist_async(src, "", {}, t.rid);
           else if (local_pl) export_playlist_async(src, local_pl->name, local_pl->items, "");
           else export_playlist_async(src, t.title, {}, "", t.source, t.rid);
-        }, IconKind::Export);
+        }, IconKind::ArrowUpRight);
       }
     }
     if (local_pl) {
@@ -1699,7 +1699,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
           if (!user_store_.rename_playlist(local_pl->id, next_name)) show_toast(tr_u8("已存在同名歌单", "Playlist with the same name already exists"), true);
           else load_mine();
         }
-      }, IconKind::Copy);
+      }, IconKind::Pencil);
       add(tr(L"删除歌单", L"Delete"), [this, local_pl]() {
         if (dialogs::confirm_action(hwnd_, tr(L"删除歌单", L"Delete Playlist"), utf8_to_wide(std::string(tr_u8("确定删除歌单「", "Delete playlist \"")) + local_pl->name + tr_u8("」吗？", "\"?")))) {
           user_store_.delete_playlist(local_pl->id); load_mine();
@@ -1714,7 +1714,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
   bool fav = is_radio ? user_store_.is_radio_subscribed(t.canonical_key(), t.url) : user_store_.is_favorite(t.canonical_key());
   add(tr(L"立即播放", L"Play Now"), [this, hit_idx]() { play_list_row(hit_idx); }, IconKind::Play);
   if (overlay_ != OverlayMode::Queue && !is_radio)
-    add(tr(L"下一首播", L"Play Next"), [this, t]() { if (player_.enqueue_next(t)) active_queue_title_.clear(); invalidate(); }, IconKind::Queue);
+    add(tr(L"下一首播", L"Play Next"), [this, t]() { if (player_.enqueue_next(t)) active_queue_title_.clear(); invalidate(); }, IconKind::Plus);
   add(fav ? tr(L"取消收藏", L"Unfavorite") : (is_radio ? tr(L"收藏电台", L"Favorite") : tr(L"加入收藏", L"Favorite")), [this, t]() { toggle_track_favorite(t); }, fav ? IconKind::HeartFill : IconKind::Heart);
   if (!is_radio) add(tr(L"加入歌单", L"Add to Playlist"), [this, t, pt]() { open_add_to_playlist_menu(t, pt); }, IconKind::PlaylistAdd);
   if (summary_.can_write_library() && t.is_downloadable())

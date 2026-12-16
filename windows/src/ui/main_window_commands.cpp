@@ -44,7 +44,7 @@ void MainWindow::open_header_menu(POINT pt) {
       if (pod_feed) {
         add(queue_unplayed_only_ ? tr(L"显示全部", L"Show All") : tr(L"只看未听", L"Unplayed Only"), [this]() {
           queue_unplayed_only_ = !queue_unplayed_only_; rebuild_queue_list(false); invalidate(false);
-        }, IconKind::Order);
+        }, IconKind::Podcast);
         PodcastFeed pf = *pod_feed;
         bool sub = user_store_.is_podcast_subscribed(pf.url);
         add(sub ? tr(L"取消订阅", L"Unfollow") : tr(L"订阅频道", L"Follow Show"), [this, pf]() {
@@ -75,7 +75,7 @@ void MainWindow::open_header_menu(POINT pt) {
       }
       if (user_store_.queue_index >= 0 || user_store_.queue.size() >= 2) {
         if (has_top) menu_sep(items);
-        if (user_store_.queue_index >= 0) add(tr(L"定位当前", L"Locate Current"), [this]() { locate_current_in_queue(); }, IconKind::Search);
+        if (user_store_.queue_index >= 0) add(tr(L"定位当前", L"Locate Current"), [this]() { locate_current_in_queue(); }, IconKind::Play);
         if (user_store_.queue.size() >= 2) {
           add(tr(L"打乱队列", L"Shuffle Queue"), [this]() {
             if (user_store_.queue.size() < 2) return;
@@ -126,7 +126,7 @@ void MainWindow::open_header_menu(POINT pt) {
             }
           } else player_.play_list(playable, 0);
         }
-      }, IconKind::Play);
+      }, IconKind::PlayStack);
       has_top = true;
     } else if ((active_tab_ == MainTab::Podcast || active_tab_ == MainTab::Radio) && list_.items().size() > 1) {
       add(tr(L"随机播放", L"Shuffle"), [this]() {
@@ -152,7 +152,7 @@ void MainWindow::open_header_menu(POINT pt) {
       }, IconKind::Download, batch_dl_running_);
       has_top = true;
     }
-    if (active_tab_ != MainTab::Mine || is_cloud) { add(tr(L"刷新列表", L"Refresh"), [this]() { refresh_current_tab(); }, IconKind::Refresh); has_top = true; }
+    if (active_tab_ != MainTab::Mine || is_cloud) { add(tr(L"刷新列表", L"Refresh"), [this]() { refresh_current_tab(); }, IconKind::Repeat); has_top = true; }
     if (active_tab_ == MainTab::Library && !summary_.is_remote() && !summary_.root_dir.empty()) {
       add(tr(L"打开目录", L"Open Folder"), [this]() { open_local_folder(hwnd_, summary_.root_dir, local_dir_filter_); }, IconKind::Folder);
       has_top = true;
@@ -192,7 +192,7 @@ void MainWindow::open_header_menu(POINT pt) {
           add(utf8_to_wide(std::string(tr_u8("推至", "Push to ")) + provider_short_name(s)), [this, s, can_push_lib, cur_dir]() {
             if (can_push_lib) export_playlist_async(s, "", {}, cur_dir);
             else export_playlist_async(s, tr_u8("音乐收藏", "Favorites"), user_store_.favorites, "");
-          }, IconKind::Export);
+          }, IconKind::ArrowUpRight);
         }
       }
     }
