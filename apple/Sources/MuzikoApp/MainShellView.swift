@@ -23,7 +23,9 @@ struct MainShellView: View {
     @State private var sweepShownAt: Date? = nil
     @Binding var nowPlayingInitialPanel: Int
 
+    #if os(iOS)
     @State private var showAboutSheet: Bool = false
+    #endif
     @State private var showVIPSheet: Bool = false
     @State var onlineQuery: String = ""
     @State var localQueryInput: String = ""
@@ -203,7 +205,7 @@ struct MainShellView: View {
         .onValueChange(of: state.radioSubs.isEmpty) { if $0 && mineMode == .radio { mineMode = .history; state.setMineTab("hist") } }
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: .muzikoShowAbout)) { _ in
-            showAboutSheet = true
+            presentSettingsDialog()
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoPickMusicFolder)) { _ in
             guard !state.features.isRemote else { return }
@@ -263,31 +265,35 @@ struct MainShellView: View {
             }
         }
         #endif
+        #if os(iOS)
         .sheet(isPresented: $showAboutSheet, onDismiss: {
-            #if os(iOS)
             guard pendingImportAudio else { return }
             pendingImportAudio = false
             guard !isImportingAudio else { return }
             showFileImporter = true
-            #endif
         }) {
             SettingsView(
                 onClose: { showAboutSheet = false },
                 onPickMusicFolder: {
-                    #if os(macOS)
-                    pickMusicFolder()
-                    #else
                     pendingImportAudio = true
                     showAboutSheet = false
-                    #endif
                 }
             )
                 .environmentObject(state)
                 .environmentObject(player)
         }
+        #endif
+        #if os(iOS)
         .sheet(isPresented: $showVIPSheet) {
             AppleVIPSheet(onClose: { showVIPSheet = false }).environmentObject(state)
         }
+        #else
+        .onValueChange(of: showVIPSheet) { on in
+            guard on else { return }
+            showVIPSheet = false
+            presentVIPDialog()
+        }
+        #endif
         .alert(tr("新建歌单", "New Playlist"), isPresented: $showNewPlaylistAlert) {
             TextField(tr("歌单名称", "Playlist name"), text: $newPlaylistName)
             Button(tr("取消", "Cancel"), role: .cancel) {}
@@ -327,6 +333,7 @@ struct MainShellView: View {
         } message: {
             Text(tr("确定清空最近播放记录？此操作不可撤销。", "Clear play history? This cannot be undone."))
         }
+        #if os(iOS)
         .sheet(item: $addToPlaylistTrack) { track in
             AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
                 .environmentObject(state)
@@ -345,6 +352,18 @@ struct MainShellView: View {
             .preferredColorScheme(state.resolvedPreferredColorScheme)
             .tint(pal.accent)
         }
+        #else
+        .onValueChange(of: addToPlaylistTrack?.id) { _ in
+            guard let track = addToPlaylistTrack else { return }
+            addToPlaylistTrack = nil
+            presentAddToPlaylistDialog(track)
+        }
+        .onValueChange(of: trackInfoTarget?.id) { _ in
+            guard let track = trackInfoTarget else { return }
+            trackInfoTarget = nil
+            presentTrackInfoDialog(track)
+        }
+        #endif
 
         #if os(iOS)
         .fileImporter(
@@ -397,7 +416,11 @@ struct MainShellView: View {
                 #endif
             }()
             Button {
+                #if os(macOS)
+                presentSettingsDialog()
+                #else
                 showAboutSheet = true
+                #endif
             } label: {
                 HStack(spacing: 11) {
                     ZStack {
@@ -639,12 +662,58 @@ struct MainShellView: View {
             items.append(MuzikoContextItem(title: tr("平台账号", "Accounts"), symbol: "person") { showVIPSheet = true })
         }
         items.append(MuzikoContextItem(title: tr("偏好设置", "Settings"), symbol: "gearshape", hasBadge: state.hasAvailableUpdate) {
+            #if os(macOS)
+            presentSettingsDialog()
+            #else
             showAboutSheet = true
+            #endif
         })
         return items
     }
 
     #if os(macOS)
+    private func presentSettingsDialog() {
+        let visH = (NSApp.mainWindow?.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
+        let h = min(760, max(560, visH - 80))
+        MacDialogHost.shared.present(id: "settings", title: tr("偏好设置", "Settings"), width: 600, height: h, centered: true) { _ in
+            SettingsView(onPickMusicFolder: { pickMusicFolder() })
+                .environmentObject(state)
+                .environmentObject(player)
+        }
+    }
+
+    private func presentVIPDialog() {
+        MacDialogHost.shared.present(id: "vip", title: tr("平台账号", "Accounts"), width: 500, height: 500, centered: true) { close in
+            AppleVIPSheet(onClose: close)
+                .environmentObject(state)
+                .environmentObject(player)
+        }
+    }
+
+    private func presentAddToPlaylistDialog(_ track: TrackItem) {
+        let h: CGFloat = state.playlists.isEmpty ? 200 : min(420, 210 + CGFloat(state.playlists.count) * 58)
+        MacDialogHost.shared.present(id: "add_playlist", title: tr("加入歌单", "Add to Playlist"), width: 420, height: h, centered: true) { close in
+            AddToPlaylistModal(pal: pal, track: track, onClose: close).environmentObject(state)
+        }
+    }
+
+    private func presentTrackInfoDialog(_ track: TrackItem) {
+        MacDialogHost.shared.present(id: "track_info", title: tr("曲目详情", "Track Info"), width: 500, height: 520, centered: true) { close in
+            TrackInfoSheet(
+                pal: pal,
+                track: track,
+                playbackURL: player.currentTrack?.key == track.key ? player.currentPlaybackURL : "",
+                isProxied: player.currentTrack?.key == track.key && player.isProxied,
+                quality: player.currentTrack?.key == track.key ? player.audioQuality : nil,
+                onCopy: { state.showToast(tr("已复制", "Copied")) },
+                onClose: close
+            )
+            .environmentObject(state)
+            .preferredColorScheme(state.resolvedPreferredColorScheme)
+            .tint(pal.accent)
+        }
+    }
+
     /// 统一 8 组快捷键（输入框聚焦或弹窗打开时不拦截），并在点击输入框外部区域时自动失焦。
     private func syncMacWindowBackground() {
         let bg = NSColor(pal.bg)
@@ -654,7 +723,7 @@ struct MainShellView: View {
     }
 
     private var hasBlockingModal: Bool {
-        NSApp.keyWindow?.sheetParent != nil || showAboutSheet || showVIPSheet || showNewPlaylistAlert || renamePlaylistTarget != nil || deletePlaylistTarget != nil || deletingLocalTrack != nil || confirmClearHistory || addToPlaylistTrack != nil || trackInfoTarget != nil
+        MacDialogHost.shared.hasOpenDialog || NSApp.keyWindow?.sheetParent != nil || showVIPSheet || showNewPlaylistAlert || renamePlaylistTarget != nil || deletePlaylistTarget != nil || deletingLocalTrack != nil || confirmClearHistory || addToPlaylistTrack != nil || trackInfoTarget != nil
     }
 
     private func installKeyMonitor() {

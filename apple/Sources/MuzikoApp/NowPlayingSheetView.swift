@@ -104,6 +104,7 @@ public struct NowPlayingSheetView: View {
         .onValueChange(of: player.currentTrack?.key) { _ in
             if !(player.currentTrack?.supportsLyrics ?? false) { showLyricsInCover = false }
         }
+        #if os(iOS)
         .sheet(item: $addToPlaylistTrack) { track in
             AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
                 .environmentObject(state)
@@ -122,6 +123,34 @@ public struct NowPlayingSheetView: View {
             .preferredColorScheme(state.resolvedPreferredColorScheme)
             .tint(pal.accent)
         }
+        #else
+        .onValueChange(of: addToPlaylistTrack?.id) { _ in
+            guard let track = addToPlaylistTrack else { return }
+            addToPlaylistTrack = nil
+            let h: CGFloat = state.playlists.isEmpty ? 200 : min(420, 210 + CGFloat(state.playlists.count) * 58)
+            MacDialogHost.shared.present(id: "add_playlist", title: tr("加入歌单", "Add to Playlist"), width: 420, height: h, centered: true) { close in
+                AddToPlaylistModal(pal: pal, track: track, onClose: close).environmentObject(state)
+            }
+        }
+        .onValueChange(of: trackInfoTarget?.id) { _ in
+            guard let track = trackInfoTarget else { return }
+            trackInfoTarget = nil
+            MacDialogHost.shared.present(id: "track_info", title: tr("曲目详情", "Track Info"), width: 500, height: 520, centered: true) { close in
+                TrackInfoSheet(
+                    pal: pal,
+                    track: track,
+                    playbackURL: player.currentTrack?.key == track.key ? player.currentPlaybackURL : "",
+                    isProxied: player.currentTrack?.key == track.key && player.isProxied,
+                    quality: player.currentTrack?.key == track.key ? player.audioQuality : nil,
+                    onCopy: { state.showToast(tr("已复制", "Copied")) },
+                    onClose: close
+                )
+                .environmentObject(state)
+                .preferredColorScheme(state.resolvedPreferredColorScheme)
+                .tint(pal.accent)
+            }
+        }
+        #endif
         .alert(tr("删除曲目", "Delete Track"), isPresented: Binding(get: { deletingTrack != nil }, set: { if !$0 { deletingTrack = nil } }), presenting: deletingTrack) { track in
             Button(tr("取消", "Cancel"), role: .cancel) {}
             Button(tr("删除", "Delete"), role: .destructive) { Task { await state.deleteLocalTrack(track) } }
@@ -1222,7 +1251,9 @@ struct AddToPlaylistModal: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            #if os(iOS)
             MuzikoModalHeader(title: tr("加入歌单", "Add to Playlist"), pal: pal)
+            #endif
 
             Text(state.playlists.isEmpty
                  ? tr("输入新歌单名称，创建并将「\(track.title)」加入", "Enter a playlist name to create and add \"\(track.title)\"")
@@ -1317,7 +1348,7 @@ struct AddToPlaylistModal: View {
         .padding(.top, 18)
         .padding(.bottom, 22)
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 420)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(pal.card)
         #else
         .background(pal.card.ignoresSafeArea())
@@ -1446,7 +1477,9 @@ struct TrackInfoSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            #if os(iOS)
             MuzikoModalHeader(title: tr("曲目详情", "Track Info"), pal: pal, onClose: onClose)
+            #endif
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.offset) { idx, row in
@@ -1496,7 +1529,7 @@ struct TrackInfoSheet: View {
         }
         .padding(20)
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 500, idealHeight: ceil(listHeight + 142))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(pal.card)
         #else
         .background(pal.card.ignoresSafeArea())
