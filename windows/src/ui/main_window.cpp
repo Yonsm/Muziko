@@ -234,6 +234,12 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       on_rbutton_up(GET_X_LPARAM(lp) * scale, GET_Y_LPARAM(lp) * scale);
       return 0;
     }
+    case WM_XBUTTONUP:
+      if (GET_XBUTTON_WPARAM(wp) == XBUTTON1 && overlay_ != OverlayMode::None) {
+        close_overlay();
+        return TRUE;
+      }
+      break;
     case WM_MOUSEWHEEL:
       if (popup_menu_.open && popup_menu_wheel(GET_WHEEL_DELTA_WPARAM(wp))) return 0;
       on_mouse_wheel(GET_WHEEL_DELTA_WPARAM(wp));
@@ -271,6 +277,12 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         case APPCOMMAND_MEDIA_PREVIOUSTRACK:
           player_.play_previous();
           return TRUE;
+        case APPCOMMAND_BROWSER_BACKWARD:
+          if (overlay_ != OverlayMode::None) {
+            close_overlay();
+            return TRUE;
+          }
+          break;
         default:
           break;
       }

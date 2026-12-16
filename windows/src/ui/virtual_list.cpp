@@ -272,11 +272,11 @@ bool VirtualList::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwri
       return false;
     }
   }
-  return make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 14.0f, false, true, title_fmt_) &&
-         make_text_format(dwrite, DWRITE_FONT_WEIGHT_SEMI_BOLD, 14.0f, false, true, title_active_fmt_) &&
+  return make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 14.5f, false, true, title_fmt_) &&
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 14.5f, false, true, title_active_fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 13.5f, true, false, empty_fmt_) &&
-         make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 12.0f, false, true, sub_fmt_) &&
-         make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 10.5f, true, false, badge_fmt_);
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 12.5f, false, true, sub_fmt_) &&
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 11.0f, true, false, badge_fmt_);
 }
 
 void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
@@ -552,7 +552,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     brush->SetColor(is_active ? theme.accent : theme.text_primary);
     dc->DrawText(tc.title.c_str(), static_cast<UINT32>(tc.title.size()),
                  is_active ? title_active_fmt : title_fmt,
-                 D2D1::RectF(text_left, mid_y - 21.0f, text_right, mid_y + 1.0f), brush);
+                 D2D1::RectF(text_left, mid_y - 22.0f, text_right, mid_y + 1.0f), brush);
 
     std::wstring status_badge;
     bool status_is_accent = false;
@@ -579,7 +579,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       float badge_w = 0.0f;
       Microsoft::WRL::ComPtr<IDWriteTextLayout> blay;
       if (SUCCEEDED(dwrite->CreateTextLayout(status_badge.c_str(), static_cast<UINT32>(status_badge.size()),
-                                             sub_fmt, 200.0f, 19.0f, blay.GetAddressOf())) && blay) {
+                                             sub_fmt, 200.0f, 20.0f, blay.GetAddressOf())) && blay) {
         DWRITE_TEXT_METRICS bm{};
         if (SUCCEEDED(blay->GetMetrics(&bm))) badge_w = std::ceil(bm.widthIncludingTrailingWhitespace) + 2.0f;
       }
@@ -588,21 +588,21 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       if (sub_max_w > 4.0f && !tc.sub.empty()) {
         Microsoft::WRL::ComPtr<IDWriteTextLayout> slay;
         if (SUCCEEDED(dwrite->CreateTextLayout(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()),
-                                               sub_fmt, sub_max_w, 19.0f, slay.GetAddressOf())) && slay) {
+                                               sub_fmt, sub_max_w, 20.0f, slay.GetAddressOf())) && slay) {
           DWRITE_TEXT_METRICS sm{};
           if (SUCCEEDED(slay->GetMetrics(&sm))) used_sub_w = std::min(sub_max_w, std::ceil(sm.widthIncludingTrailingWhitespace));
         }
         brush->SetColor(theme.text_secondary);
         dc->DrawText(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()), sub_fmt,
-                     D2D1::RectF(text_left, mid_y + 2.0f, text_left + sub_max_w, mid_y + 21.0f), brush);
+                     D2D1::RectF(text_left, mid_y + 2.0f, text_left + sub_max_w, mid_y + 22.0f), brush);
       }
       brush->SetColor(status_is_accent ? theme.accent : theme.text_secondary);
       dc->DrawText(status_badge.c_str(), static_cast<UINT32>(status_badge.size()), sub_fmt,
-                   D2D1::RectF(text_left + used_sub_w, mid_y + 2.0f, text_right, mid_y + 21.0f), brush);
+                   D2D1::RectF(text_left + used_sub_w, mid_y + 2.0f, text_right, mid_y + 22.0f), brush);
     } else {
       brush->SetColor(theme.text_secondary);
       dc->DrawText(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()), sub_fmt,
-                   D2D1::RectF(text_left, mid_y + 2.0f, text_right, mid_y + 21.0f), brush);
+                   D2D1::RectF(text_left, mid_y + 2.0f, text_right, mid_y + 22.0f), brush);
     }
 
     D2D1_RECT_F q_rc = D2D1::RectF(cell_r - 38.0f, mid_y - 18.0f,
