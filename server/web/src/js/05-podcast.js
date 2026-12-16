@@ -84,21 +84,10 @@
     const frag = document.createDocumentFragment();
     let activeBtn = null;
     const cur = typeof current === 'function' ? current() : current;
-    const flagCache = openRegionPopover._fc || (openRegionPopover._fc = new Map());
     const flagOf = (cc) => {
       const up = String(cc || '').toUpperCase();
       if (up.length !== 2 || !/^[A-Z]{2}$/.test(up)) return '';
-      if (flagCache.has(up)) return flagCache.get(up);
-      const em = String.fromCodePoint(0x1F1E6 + up.charCodeAt(0) - 65, 0x1F1E6 + up.charCodeAt(1) - 65);
-      let ok = false;
-      try {
-        const c = openRegionPopover._cv || (openRegionPopover._cv = Object.assign(document.createElement('canvas'), { width: 16, height: 16 }));
-        const x = c.getContext('2d'); x.clearRect(0, 0, 16, 16); x.font = '13px sans-serif'; x.fillText(em, 1, 13);
-        const d = x.getImageData(0, 0, 16, 16).data;
-        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 10 && (Math.abs(d[i] - d[i + 1]) > 15 || Math.abs(d[i + 1] - d[i + 2]) > 15)) { ok = true; break; }
-      } catch (_) {}
-      flagCache.set(up, ok ? em : '');
-      return ok ? em : '';
+      return String.fromCodePoint(0x1F1E6 + up.charCodeAt(0) - 65, 0x1F1E6 + up.charCodeAt(1) - 65);
     };
     options.forEach((item) => {
       if (!item) { frag.appendChild(Object.assign(document.createElement('div'), { className: 'menu-sep' })); return; }
