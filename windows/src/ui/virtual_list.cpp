@@ -498,7 +498,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
           dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bx, cy - bh * 0.5f, bx + bw, cy + bh * 0.5f), bw * 0.5f, bw * 0.5f), brush);
         }
       } else {
-        IconKind cov_ico = (is_hover && is_active && is_playing) ? IconKind::Pause : (is_active && !is_playing ? IconKind::Pause : IconKind::Play);
+        IconKind cov_ico = (is_hover && is_active && is_playing) ? IconKind::Pause : IconKind::Play;
         icons_.draw(dc, brush, cover_rc, cov_ico, is_queue_mode ? 15.0f : 17.0f);
       }
     }
