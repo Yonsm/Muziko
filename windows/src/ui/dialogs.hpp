@@ -21,6 +21,13 @@ void set_dialog_theme(const ThemePalette& pal);
 /// 获取当前全局弹窗主题色板（未显式设置时默认解析系统主题）。
 const ThemePalette& current_dialog_theme();
 
+/// 全局最高优先级顶置 Toast 浮窗（不抢焦点、不穿透遮挡、跟随活动窗口顶部居中）。
+void show_toast(HWND owner, const std::string& msg, bool is_error = false, bool persist = false, bool dismissible = true);
+void hide_toast();
+void sync_toast_theme();
+void sync_toast_pos(HWND anchor = nullptr);
+bool is_toast_visible();
+
 /// 去除字符串首尾 ASCII 空白字符（空格、制表符、换行符）。
 inline std::string trim_ascii_ws(std::string s) {
   size_t b = s.find_first_not_of(" \t\r\n");
@@ -51,7 +58,7 @@ enum class AboutAction {
 
 /// 设置弹窗实时回调：返回 true 表示调用方已实时处理该指令且保持设置窗口打开；
 /// 返回 false 则按兼容逻辑关闭窗口并返回 AboutAction::Command。
-using AboutLiveCallback = std::function<bool(const std::wstring& cmd)>;
+using AboutLiveCallback = std::function<bool(HWND about_hwnd, const std::wstring& cmd)>;
 
 /// 设置弹窗内手动检查更新完成回调，用于同步主窗口的可用更新状态与提示。
 using AboutUpdateCheckedCallback =

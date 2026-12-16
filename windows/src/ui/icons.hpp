@@ -34,6 +34,8 @@ enum class IconKind : size_t {
   Search,
   Menu,
   Back,
+  ChevronDown,
+  ChevronUp,
   Download,
   Trash,
   Info,
@@ -353,6 +355,16 @@ inline IconGlyph create_glyph(ID2D1Factory* f, IconKind k) {
         add_poly(s, {{15.0f, 5.5f}, {8.5f, 12.0f}, {15.0f, 18.5f}});
       });
       break;
+    case IconKind::ChevronDown:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_poly(s, {{5.5f, 9.0f}, {12.0f, 15.5f}, {18.5f, 9.0f}});
+      });
+      break;
+    case IconKind::ChevronUp:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_poly(s, {{5.5f, 15.0f}, {12.0f, 8.5f}, {18.5f, 15.0f}});
+      });
+      break;
     case IconKind::Download:
       g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
         add_line(s, 12.0f, 4.0f, 12.0f, 15.2f);
@@ -386,12 +398,18 @@ inline IconGlyph create_glyph(ID2D1Factory* f, IconKind k) {
       g.fill = build_geo(f, [](ID2D1GeometrySink* s) { add_circle(s, 12.0f, 14.5f, 1.5f, true); });
       break;
     case IconKind::PlaylistAdd:
+      g.fill = build_geo(f, [](ID2D1GeometrySink* s) {
+        s->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
+        add_circle(s, 7.5f, 8.2f, 4.7f, true);
+        add_poly(s, {{6.75f, 5.6f}, {8.25f, 5.6f}, {8.25f, 7.45f}, {10.1f, 7.45f},
+                     {10.1f, 8.95f}, {8.25f, 8.95f}, {8.25f, 10.8f}, {6.75f, 10.8f},
+                     {6.75f, 8.95f}, {4.9f, 8.95f}, {4.9f, 7.45f}, {6.75f, 7.45f}}, true, true);
+      });
       g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
-        add_line(s, 6.5f, 5.5f, 6.5f, 12.5f);
-        add_line(s, 3.0f, 9.0f, 10.0f, 9.0f);
-        add_line(s, 14.0f, 6.0f, 21.0f, 6.0f);
-        add_line(s, 14.0f, 12.0f, 21.0f, 12.0f);
-        add_line(s, 3.0f, 18.0f, 21.0f, 18.0f);
+        add_line(s, 14.5f, 6.2f, 20.5f, 6.2f);
+        add_line(s, 14.5f, 10.2f, 20.5f, 10.2f);
+        add_line(s, 3.5f, 15.2f, 20.5f, 15.2f);
+        add_line(s, 3.5f, 19.2f, 20.5f, 19.2f);
       });
       break;
     case IconKind::Brand:

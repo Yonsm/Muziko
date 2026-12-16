@@ -70,7 +70,8 @@ class DockBar {
               ImageCache& img_cache, const ThemePalette& theme,
               MainTab active_tab, const PlaybackController& player,
               const UserStore& personal,
-              DockHitAction hover_action = DockHitAction::None) const;
+              DockHitAction hover_action = DockHitAction::None,
+              int active_overlay = 0) const;
 
  private:
   bool ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite) const;

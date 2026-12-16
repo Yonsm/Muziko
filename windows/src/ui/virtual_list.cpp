@@ -272,11 +272,11 @@ bool VirtualList::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwri
       return false;
     }
   }
-  return make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 14.0f, false, true, title_fmt_) &&
-         make_text_format(dwrite, DWRITE_FONT_WEIGHT_SEMI_BOLD, 14.0f, false, true, title_active_fmt_) &&
-         make_text_format(dwrite, DWRITE_FONT_WEIGHT_SEMI_BOLD, 13.5f, true, false, empty_fmt_) &&
-         make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 12.0f, false, true, sub_fmt_) &&
-         make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 10.5f, true, false, badge_fmt_);
+  return make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 14.5f, false, true, title_fmt_) &&
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 14.5f, false, true, title_active_fmt_) &&
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 13.5f, true, false, empty_fmt_) &&
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 12.5f, false, true, sub_fmt_) &&
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 11.0f, true, false, badge_fmt_);
 }
 
 void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
@@ -301,17 +301,25 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
 
   dc->PushAxisAlignedClip(bounds_, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
-  // ShellListSurfaceContainer: 统一圆角卡片底面（对标 macOS pal.card + 1px border）
+  float rh = row_height();
+  float content_top = bounds_.top + 10.0f;
+
+  // ShellListSurfaceContainer: 统一圆角卡片底面，少数据时至少撑满至 Dock 上方，多数据时随内容延展
   {
-    D2D1_RECT_F surf_rc{bounds_.left + 0.5f, bounds_.top + 0.5f, bounds_.right - 0.5f, bounds_.bottom + 26.0f};
+    float min_bottom = (bottom_inset_ > 0.0f) ? std::max(bounds_.top + 120.0f, bounds_.bottom - bottom_inset_ + 8.0f)
+                                              : (bounds_.bottom + 26.0f);
+    float card_bottom = min_bottom;
+    if (!items_.empty()) {
+      float content_end_y = content_top + static_cast<float>(row_count()) * rh +
+                            (!footer_label_.empty() ? 56.0f : 0.0f) + 12.0f - scroll_y_;
+      card_bottom = std::max(min_bottom, content_end_y);
+    }
+    D2D1_RECT_F surf_rc{bounds_.left + 0.5f, bounds_.top + 0.5f, bounds_.right - 0.5f, card_bottom};
     brush->SetColor(theme.card);
     dc->FillRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush);
     brush->SetColor(theme.border);
     dc->DrawRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush, 1.0f);
   }
-
-  float rh = row_height();
-  float content_top = bounds_.top + 10.0f;
 
   if (items_.empty()) {
     empty_action_rc_ = {};
@@ -552,7 +560,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     brush->SetColor(is_active ? theme.accent : theme.text_primary);
     dc->DrawText(tc.title.c_str(), static_cast<UINT32>(tc.title.size()),
                  is_active ? title_active_fmt : title_fmt,
-                 D2D1::RectF(text_left, mid_y - 21.0f, text_right, mid_y + 1.0f), brush);
+                 D2D1::RectF(text_left, mid_y - 22.0f, text_right, mid_y + 1.0f), brush);
 
     std::wstring status_badge;
     bool status_is_accent = false;
@@ -579,7 +587,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       float badge_w = 0.0f;
       Microsoft::WRL::ComPtr<IDWriteTextLayout> blay;
       if (SUCCEEDED(dwrite->CreateTextLayout(status_badge.c_str(), static_cast<UINT32>(status_badge.size()),
-                                             sub_fmt, 200.0f, 19.0f, blay.GetAddressOf())) && blay) {
+                                             sub_fmt, 200.0f, 20.0f, blay.GetAddressOf())) && blay) {
         DWRITE_TEXT_METRICS bm{};
         if (SUCCEEDED(blay->GetMetrics(&bm))) badge_w = std::ceil(bm.widthIncludingTrailingWhitespace) + 2.0f;
       }
@@ -588,21 +596,21 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       if (sub_max_w > 4.0f && !tc.sub.empty()) {
         Microsoft::WRL::ComPtr<IDWriteTextLayout> slay;
         if (SUCCEEDED(dwrite->CreateTextLayout(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()),
-                                               sub_fmt, sub_max_w, 19.0f, slay.GetAddressOf())) && slay) {
+                                               sub_fmt, sub_max_w, 20.0f, slay.GetAddressOf())) && slay) {
           DWRITE_TEXT_METRICS sm{};
           if (SUCCEEDED(slay->GetMetrics(&sm))) used_sub_w = std::min(sub_max_w, std::ceil(sm.widthIncludingTrailingWhitespace));
         }
         brush->SetColor(theme.text_secondary);
         dc->DrawText(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()), sub_fmt,
-                     D2D1::RectF(text_left, mid_y + 2.0f, text_left + sub_max_w, mid_y + 21.0f), brush);
+                     D2D1::RectF(text_left, mid_y + 2.0f, text_left + sub_max_w, mid_y + 22.0f), brush);
       }
       brush->SetColor(status_is_accent ? theme.accent : theme.text_secondary);
       dc->DrawText(status_badge.c_str(), static_cast<UINT32>(status_badge.size()), sub_fmt,
-                   D2D1::RectF(text_left + used_sub_w, mid_y + 2.0f, text_right, mid_y + 21.0f), brush);
+                   D2D1::RectF(text_left + used_sub_w, mid_y + 2.0f, text_right, mid_y + 22.0f), brush);
     } else {
       brush->SetColor(theme.text_secondary);
       dc->DrawText(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()), sub_fmt,
-                   D2D1::RectF(text_left, mid_y + 2.0f, text_right, mid_y + 21.0f), brush);
+                   D2D1::RectF(text_left, mid_y + 2.0f, text_right, mid_y + 22.0f), brush);
     }
 
     D2D1_RECT_F q_rc = D2D1::RectF(cell_r - 38.0f, mid_y - 18.0f,
@@ -664,13 +672,16 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     }
   }
 
-  // 极简滚动条指示
+  // 极简滚动条指示（轨道收在 Dock 上方，不穿插进底部栏）
   float mscroll = max_scroll();
   if (mscroll > 1.0f) {
+    float sb_top = bounds_.top + 8.0f;
+    float sb_bottom = bounds_.bottom - std::max(8.0f, bottom_inset_ - 10.0f);
+    float sb_track_h = std::max(40.0f, sb_bottom - sb_top);
     float total_h = 10.0f + static_cast<float>(row_count()) * rh + (!footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
     float ratio = view_h / total_h;
-    float thumb_h = std::max(28.0f, view_h * ratio);
-    float thumb_y = bounds_.top + (scroll_y_ / mscroll) * (view_h - thumb_h);
+    float thumb_h = std::clamp(sb_track_h * ratio, 28.0f, sb_track_h);
+    float thumb_y = sb_top + (scroll_y_ / mscroll) * (sb_track_h - thumb_h);
     D2D1_RECT_F sb_rc = D2D1::RectF(bounds_.right - 6.0f, thumb_y,
                                     bounds_.right - 2.0f, thumb_y + thumb_h);
     brush->SetColor(theme.border);

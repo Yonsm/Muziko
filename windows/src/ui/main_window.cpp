@@ -34,10 +34,16 @@ bool MainWindow::create(HINSTANCE hinst, int ncmdshow) {
   wc.lpfnWndProc = wnd_proc;
   wc.hInstance = hinst;
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-  HICON app_icon = LoadIconW(hinst, MAKEINTRESOURCEW(101));
-  if (!app_icon) app_icon = LoadIconW(nullptr, IDI_APPLICATION);
-  wc.hIcon = app_icon;
-  wc.hIconSm = app_icon;
+  HICON big_ico = static_cast<HICON>(LoadImageW(
+      hinst, MAKEINTRESOURCEW(101), IMAGE_ICON,
+      GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED));
+  HICON sm_ico = static_cast<HICON>(LoadImageW(
+      hinst, MAKEINTRESOURCEW(101), IMAGE_ICON,
+      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
+  if (!big_ico) big_ico = LoadIconW(nullptr, IDI_APPLICATION);
+  if (!sm_ico) sm_ico = big_ico;
+  wc.hIcon = big_ico;
+  wc.hIconSm = sm_ico;
   wc.lpszClassName = cls;
   RegisterClassExW(&wc);
 
@@ -136,11 +142,15 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SIZE:
       if (wp != SIZE_MINIMIZED) {
         on_resize(LOWORD(lp), HIWORD(lp));
+        dialogs::sync_toast_pos(hwnd_);
         if (IsWindowVisible(hwnd_)) {
           bool was_max = config_.window_max;
           save_window_placement(wp == SIZE_MAXIMIZED || (wp == SIZE_RESTORED && was_max));
         }
       }
+      return 0;
+    case WM_MOVE:
+      if (!IsIconic(hwnd_)) dialogs::sync_toast_pos(hwnd_);
       return 0;
     case WM_EXITSIZEMOVE:
       if (IsWindowVisible(hwnd_)) save_window_placement(true);
@@ -150,6 +160,20 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     case WM_ERASEBKGND:
       return 1;
+    case WM_SETCURSOR: {
+      if (LOWORD(lp) == HTCLIENT) {
+        bool hand = popup_menu_.hover_idx >= 0 || brand_hover_ || ov_top_hover_ > 0 ||
+                    np_hover_btn_ > 0 || lyric_hover_idx_ >= 0 || q_filter_hover_ > 0 ||
+                    source_bar_hover_idx_ >= 0 || chip_bar_hover_ > 0 ||
+                    search_clear_hover_ || search_submit_hover_ ||
+                    search_hist_hover_idx_ >= 0 || search_hist_hover_clear_ ||
+                    dock_hover_action_ != DockHitAction::None ||
+                    ((overlay_ == OverlayMode::None || np_queue_visible()) && list_.hover_idx() >= 0);
+        SetCursor(LoadCursorW(nullptr, hand ? IDC_HAND : IDC_ARROW));
+        return TRUE;
+      }
+      break;
+    }
     case WM_CTLCOLOREDIT: {
       if (reinterpret_cast<HWND>(lp) == search_edit_ && search_edit_brush_) {
         HDC hdc = reinterpret_cast<HDC>(wp);
@@ -207,7 +231,6 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       float scale = 96.0f / d2d_.dpi();
       float mx = GET_X_LPARAM(lp) * scale, my = GET_Y_LPARAM(lp) * scale;
       if (popup_menu_.open && popup_menu_lbutton_down(mx, my)) return 0;
-      if (!toast_msg_.empty() && toast_until_ms_ == 0 && !exporting_ && mx >= toast_rc_.left && mx <= toast_rc_.right && my >= toast_rc_.top && my <= toast_rc_.bottom) { toast_msg_.clear(); invalidate(false); return 0; }
       on_lbutton_down(mx, my);
       return 0;
     }
@@ -234,6 +257,12 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       on_rbutton_up(GET_X_LPARAM(lp) * scale, GET_Y_LPARAM(lp) * scale);
       return 0;
     }
+    case WM_XBUTTONUP:
+      if (GET_XBUTTON_WPARAM(wp) == XBUTTON1) {
+        if (popup_menu_.open) { close_popup_menu(); invalidate(false); return TRUE; }
+        if (overlay_ != OverlayMode::None) { close_overlay(); return TRUE; }
+      }
+      break;
     case WM_MOUSEWHEEL:
       if (popup_menu_.open && popup_menu_wheel(GET_WHEEL_DELTA_WPARAM(wp))) return 0;
       on_mouse_wheel(GET_WHEEL_DELTA_WPARAM(wp));
@@ -271,6 +300,10 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         case APPCOMMAND_MEDIA_PREVIOUSTRACK:
           player_.play_previous();
           return TRUE;
+        case APPCOMMAND_BROWSER_BACKWARD:
+          if (popup_menu_.open) { close_popup_menu(); invalidate(false); return TRUE; }
+          if (overlay_ != OverlayMode::None) { close_overlay(); return TRUE; }
+          break;
         default:
           break;
       }
@@ -325,7 +358,14 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == 'D' && !rep) { if (const auto* ct = player_.current_track()) toggle_track_favorite(*ct); return 0; }
         if (wp == 'L' && !rep) {
           if (overlay_ == OverlayMode::Lyrics) {
-            close_overlay();
+            const TrackItem* ct = player_.current_track();
+            bool can_lrc = ct && ct->kind != "radio" && ct->kind != "podcast";
+            if (d2d_.dip_width() < 720.0f && !lyrics_in_cover_ && can_lrc) {
+              lyrics_in_cover_ = true;
+              invalidate(false);
+            } else {
+              close_overlay();
+            }
           } else {
             const TrackItem* ct = player_.current_track();
             if (!ct || ct->kind == "radio" || ct->kind == "podcast") return 0;
@@ -334,7 +374,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           return 0;
         }
         if (wp == 'U' && !rep) {
-          if (overlay_ == OverlayMode::Queue) close_overlay();
+          if (np_queue_visible()) close_overlay();
           else open_overlay_queue(true);
           return 0;
         }
@@ -345,7 +385,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         if (wp >= '1' && wp <= '5' && !rep) {
           size_t idx = static_cast<size_t>(wp - '1');
           const auto& tabs = dock_.tab_order();
-          if (idx < tabs.size()) { if (overlay_ != OverlayMode::None) close_overlay(); switch_tab(tabs[idx]); }
+          if (idx < tabs.size()) { if (overlay_ != OverlayMode::None) close_overlay(true); switch_tab(tabs[idx]); }
           return 0;
         }
         break;
@@ -375,7 +415,14 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (wp == 'I') { if (const auto* ct = player_.current_track()) show_track_info(*ct); return 0; }
       if (wp == 'L') {
         if (overlay_ == OverlayMode::Lyrics) {
-          close_overlay();
+          const TrackItem* ct = player_.current_track();
+          bool can_lrc = ct && ct->kind != "radio" && ct->kind != "podcast";
+          if (d2d_.dip_width() < 720.0f && !lyrics_in_cover_ && can_lrc) {
+            lyrics_in_cover_ = true;
+            invalidate(false);
+          } else {
+            close_overlay();
+          }
         } else {
           const TrackItem* ct = player_.current_track();
           if (!ct || ct->kind == "radio" || ct->kind == "podcast") return 0;
@@ -384,7 +431,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
       }
       if (wp == 'Q') {
-        if (overlay_ == OverlayMode::Queue) close_overlay();
+        if (np_queue_visible()) close_overlay();
         else open_overlay_queue(true);
         return 0;
       }
@@ -410,10 +457,6 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           SetTimer(hwnd_, kTimerRescan, 32, nullptr);
           invalidate(false);
         }
-        if (!toast_msg_.empty() && toast_until_ms_ > 0 && static_cast<int64_t>(GetTickCount64()) > toast_until_ms_) {
-          toast_msg_.clear();
-          invalidate(false);
-        }
       } else if (wp == kTimerInertia) {
         bool keep = list_.step_inertia();
         if (chip_scroll_anim_) {
@@ -423,6 +466,23 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
             chip_scroll_anim_ = false;
           } else {
             chip_scroll_x_ += diff * 0.28f;
+            keep = true;
+          }
+        }
+        if (overlay_anim_active_) {
+          float dur = overlay_closing_ ? 150.0f : 200.0f;
+          float t = static_cast<float>(GetTickCount64() - overlay_anim_start_ms_) / dur;
+          if (t >= 1.0f) {
+            if (overlay_closing_) {
+              if (!keep) KillTimer(hwnd_, kTimerInertia);
+              finish_close_overlay();
+              return 0;
+            }
+            overlay_anim_ = 1.0f;
+            overlay_anim_active_ = false;
+          } else {
+            float inv = 1.0f - std::clamp(t, 0.0f, 1.0f);
+            overlay_anim_ = overlay_closing_ ? (inv * inv * inv) : (1.0f - inv * inv * inv);
             keep = true;
           }
         }
@@ -501,9 +561,9 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           theme_ = std::move(next);
           reset_gradient_brushes();
           sync_search_edit_theme();
-          BOOL dark_bar = theme_.is_dark ? TRUE : FALSE;
-          DwmSetWindowAttribute(hwnd_, 20, &dark_bar, sizeof(dark_bar));
+          apply_titlebar_theme();
           dialogs::set_dialog_theme(theme_);
+          dialogs::sync_toast_theme();
           invalidate(false);
         }
       }
@@ -526,6 +586,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       DestroyWindow(hwnd_);
       return 0;
     case WM_DESTROY:
+      dialogs::hide_toast();
       on_destroy();
       PostQuitMessage(0);
       return 0;
@@ -645,10 +706,10 @@ void MainWindow::on_create() {
     MessageBoxW(hwnd_, werr.c_str(), tr(L"Muziko 核心加载失败", L"Muziko Core Load Failed"), MB_OK | MB_ICONERROR);
   }
 
-  BOOL dark_bar = theme_.is_dark ? TRUE : FALSE;
-  DwmSetWindowAttribute(hwnd_, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */,
-                        &dark_bar, sizeof(dark_bar));
+  apply_titlebar_theme();
+  apply_window_icons(GetDpiForWindow(hwnd_));
   dialogs::set_dialog_theme(theme_);
+  dialogs::sync_toast_theme();
 
   if (!player_.init(
           hwnd_,
@@ -870,6 +931,8 @@ void MainWindow::on_destroy() {
 
   // 2. 依次收束托盘、播放引擎、封面缓存、存储落盘与后台任务
   remove_tray();
+  if (win_icon_big_) { DestroyIcon(win_icon_big_); win_icon_big_ = nullptr; }
+  if (win_icon_sm_) { DestroyIcon(win_icon_sm_); win_icon_sm_ = nullptr; }
   player_.shutdown();
   img_cache_.shutdown();
   {
@@ -894,6 +957,7 @@ void MainWindow::on_destroy() {
   lrc_fmt_.Reset();
   lrc_active_fmt_.Reset();
   search_hist_fmt_.Reset();
+  search_bar_fmt_.Reset();
   np_title_fmt_.Reset();
   np_sub_fmt_.Reset();
   np_tag_fmt_.Reset();
@@ -952,6 +1016,7 @@ void MainWindow::on_dpi_changed(UINT new_dpi, const RECT* suggested) {
                  SWP_NOZORDER | SWP_NOACTIVATE);
   }
   d2d_.set_dpi(static_cast<float>(new_dpi));
+  apply_window_icons(new_dpi);
   img_cache_.sync_device(d2d_.dc(), d2d_.device_generation());
   sync_search_edit_font();
   layout();
@@ -973,8 +1038,21 @@ void MainWindow::layout() {
   float dock_bot = h - 12.0f;
   float dock_top = std::max(kTopBarH, dock_bot - dock_h);
   dock_.set_bounds(D2D1::RectF(hpad, dock_top, w - hpad, dock_bot));
-  list_.set_bounds(D2D1::RectF(18.0f, kTopBarH + search_h + chip_bar_h + (show_browse ? 0.0f : 4.0f), w - 18.0f, h));
-  list_.set_bottom_inset(show_browse ? (dock_h + 24.0f) : 18.0f);
+  if (np_queue_visible() && w >= 720.0f) {
+    if (!list_.queue_mode()) {
+      list_.set_queue_mode(true);
+      rebuild_queue_list(false);
+    }
+    D2D1_RECT_F qrc = np_queue_card_rect(w, dock_top);
+    list_.set_bounds(qrc);
+    list_.set_bottom_inset(8.0f);
+  } else {
+    if (overlay_ == OverlayMode::Lyrics && list_.queue_mode()) {
+      list_.set_queue_mode(false);
+    }
+    list_.set_bounds(D2D1::RectF(18.0f, kTopBarH + search_h + chip_bar_h + (show_browse ? 0.0f : 4.0f), w - 18.0f, h));
+    list_.set_bottom_inset(dock_h + 36.0f);
+  }
   sync_search_edit_layout();
 }
 
@@ -995,10 +1073,7 @@ void MainWindow::invalidate(bool dirty_chips) {
 
 void MainWindow::show_toast(const std::string& msg, bool is_error, bool persist) {
   if (msg.empty()) return;
-  toast_msg_ = msg;
-  toast_err_ = is_error;
-  toast_until_ms_ = persist ? 0 : static_cast<int64_t>(GetTickCount64()) + ((is_error || utf8_to_wide(msg).size() >= 20) ? 3500 : 2000);
-  invalidate(false);
+  dialogs::show_toast(hwnd_, msg, is_error, persist, persist && !exporting_);
 }
 
 void MainWindow::run_bg_task(std::function<std::function<void()>()> work) {
@@ -1029,6 +1104,52 @@ void MainWindow::run_bg_task(std::function<std::function<void()>()> work) {
   }).detach();
 }
 
+void MainWindow::apply_titlebar_theme() {
+  if (!hwnd_) return;
+  BOOL dark_bar = theme_.is_dark ? TRUE : FALSE;
+  if (FAILED(DwmSetWindowAttribute(hwnd_, 20, &dark_bar, sizeof(dark_bar)))) {
+    DwmSetWindowAttribute(hwnd_, 19, &dark_bar, sizeof(dark_bar));
+  }
+  COLORREF cap_col = d2d_to_colorref(theme_.bg);
+  COLORREF txt_col = d2d_to_colorref(theme_.text_primary);
+  DwmSetWindowAttribute(hwnd_, 35 /* DWMWA_CAPTION_COLOR */, &cap_col, sizeof(cap_col));
+  DwmSetWindowAttribute(hwnd_, 36 /* DWMWA_TEXT_COLOR */, &txt_col, sizeof(txt_col));
+}
+
+void MainWindow::apply_window_icons(UINT dpi) {
+  if (!hwnd_) return;
+  HINSTANCE hinst = GetModuleHandleW(nullptr);
+  UINT eff_dpi = dpi ? dpi : 96;
+  int big_sz = GetSystemMetricsForDpi(SM_CXICON, eff_dpi);
+  int sm_sz = GetSystemMetricsForDpi(SM_CXSMICON, eff_dpi);
+  HICON new_big = static_cast<HICON>(LoadImageW(hinst, MAKEINTRESOURCEW(101), IMAGE_ICON, big_sz, big_sz, 0));
+  HICON new_sm = static_cast<HICON>(LoadImageW(hinst, MAKEINTRESOURCEW(101), IMAGE_ICON, sm_sz, sm_sz, 0));
+  if (new_big) {
+    SendMessageW(hwnd_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(new_big));
+    if (win_icon_big_) DestroyIcon(win_icon_big_);
+    win_icon_big_ = new_big;
+  }
+  if (new_sm) {
+    SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(new_sm));
+    if (win_icon_sm_) DestroyIcon(win_icon_sm_);
+    win_icon_sm_ = new_sm;
+  }
+  if (tray_added_) {
+    HICON new_tray = static_cast<HICON>(LoadImageW(hinst, MAKEINTRESOURCEW(101), IMAGE_ICON, sm_sz, sm_sz, 0));
+    if (new_tray) {
+      NOTIFYICONDATAW nid{};
+      nid.cbSize = sizeof(nid);
+      nid.hWnd = hwnd_;
+      nid.uID = 1;
+      nid.uFlags = NIF_ICON;
+      nid.hIcon = new_tray;
+      Shell_NotifyIconW(NIM_MODIFY, &nid);
+      if (tray_icon_) DestroyIcon(tray_icon_);
+      tray_icon_ = new_tray;
+    }
+  }
+}
+
 void MainWindow::setup_tray() {
   NOTIFYICONDATAW nid{};
   nid.cbSize = sizeof(nid);
@@ -1036,20 +1157,28 @@ void MainWindow::setup_tray() {
   nid.uID = 1;
   nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
   nid.uCallbackMessage = WM_APP_TRAY_ICON;
-  HICON tray_icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101));
-  nid.hIcon = tray_icon ? tray_icon : LoadIconW(nullptr, IDI_APPLICATION);
+  UINT dpi = hwnd_ ? GetDpiForWindow(hwnd_) : 96;
+  int sm_sz = GetSystemMetricsForDpi(SM_CXSMICON, dpi ? dpi : 96);
+  if (tray_icon_) { DestroyIcon(tray_icon_); tray_icon_ = nullptr; }
+  tray_icon_ = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101), IMAGE_ICON, sm_sz, sm_sz, 0));
+  nid.hIcon = tray_icon_ ? tray_icon_ : LoadIconW(nullptr, IDI_APPLICATION);
   wcscpy_s(nid.szTip, tr(L"Muziko · 众乐乐", L"Muziko"));
   tray_added_ = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
 }
 
 void MainWindow::remove_tray() {
-  if (!tray_added_) return;
-  NOTIFYICONDATAW nid{};
-  nid.cbSize = sizeof(nid);
-  nid.hWnd = hwnd_;
-  nid.uID = 1;
-  Shell_NotifyIconW(NIM_DELETE, &nid);
-  tray_added_ = false;
+  if (tray_added_) {
+    NOTIFYICONDATAW nid{};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = hwnd_;
+    nid.uID = 1;
+    Shell_NotifyIconW(NIM_DELETE, &nid);
+    tray_added_ = false;
+  }
+  if (tray_icon_) {
+    DestroyIcon(tray_icon_);
+    tray_icon_ = nullptr;
+  }
 }
 
 static std::wstring truncate_tray_title(const std::wstring& text, double max_units = 10.0) {
@@ -1095,9 +1224,9 @@ void MainWindow::reload_after_store_reset() {
   theme_ = resolve_theme(user_store_.theme);
   reset_gradient_brushes();
   sync_search_edit_theme();
-  BOOL dark_bar = theme_.is_dark ? TRUE : FALSE;
-  DwmSetWindowAttribute(hwnd_, 20, &dark_bar, sizeof(dark_bar));
+  apply_titlebar_theme();
   dialogs::set_dialog_theme(theme_);
+  dialogs::sync_toast_theme();
   player_.on_queue_replaced();
   clear_queue_context();
   cloud_playlists_.clear();
