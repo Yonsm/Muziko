@@ -48,7 +48,7 @@
   .panel.panel-anim { animation: panelIn 0.14s var(--ease); }
   @keyframes panelIn { from { opacity: 0; } to { opacity: 1; } }
   @keyframes popIn { from { opacity: 0; transform: translateY(-4px) scale(0.97); } to { opacity: 1; transform: none; } }
-  @keyframes toastIn { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  @keyframes toastIn { from { opacity: 0; transform: translate(-50%, calc(-50% - 6px)); } to { opacity: 1; transform: translate(-50%, -50%); } }
   /* 首帧直接铺出上次页签（脚本挂载前），消除空白首屏；切换页签时由脚本移除该属性。 */
   html[data-boot-tab="online"] #panel-online,
   html[data-boot-tab="library"] #panel-library,
@@ -301,12 +301,13 @@
   .skel-line { height: 12px; border-radius: 6px; width: 58%; }
   .skel-line.sm { height: 10px; width: 34%; opacity: 0.72; }
   @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  .load-hint, .dl-bar { position: fixed; top: calc(var(--safe-t) + 12px); left: 50%; transform: translateX(-50%); z-index: 30; max-width: calc(100% - 20px); display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); color: var(--text-2); font-size: 12.5px; white-space: nowrap; transition: opacity 0.18s ease; }
-  .dl-bar { z-index: 31; gap: 8px; padding: 5px 8px 5px 12px; background: var(--card); border: 1px solid var(--line-strong); color: var(--text); font-weight: 500; overflow: hidden; }
+  .load-hint, .dl-bar { position: fixed; top: calc(var(--safe-t) + 12px); left: 50%; transform: translateX(-50%); z-index: 30; max-width: calc(100% - 20px); display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); color: var(--text-2); font-size: 12.5px; white-space: nowrap; transition: opacity 0.18s ease, top 0.2s var(--ease); }
+  .dl-bar { z-index: 50; gap: 8px; padding: 5px 8px 5px 12px; background: var(--card); border: 1px solid var(--line-strong); color: var(--text); font-weight: 500; overflow: hidden; }
+  body.overlay-open .dl-bar { top: calc(var(--safe-t) + 56px); }
   .dl-bar::after { content: ''; position: absolute; left: 0; bottom: 0; width: 100%; height: 2.5px; background: var(--accent); transform-origin: left; transform: scaleX(var(--dl-pct, 0.06)); transition: transform 0.22s var(--ease); pointer-events: none; }
   .dl-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: dlSpin 0.75s linear infinite; flex-shrink: 0; }
   @keyframes dlSpin { to { transform: rotate(360deg); } }
-  body.has-toast header .load-hint, body.has-toast header .dl-bar { opacity: 0; pointer-events: none; }
+  body.has-toast header .load-hint, body.has-toast .dl-bar { opacity: 0; pointer-events: none; }
   .empty.is-err { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 54px 24px; }
   .err-ico { width: 38px; height: 38px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; }
 

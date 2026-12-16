@@ -12,24 +12,27 @@
     background: rgba(10, 14, 24, 0.42);
   }
   .sheet-backdrop.open, .modal-backdrop.open { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
+  .sheet-backdrop { padding: 0; }
+  .sheet-backdrop::before { display: none; }
   .sheet {
     width: 100%;
-    max-width: 960px;
-    height: min(100%, 690px);
+    max-width: none;
+    height: 100%;
     background: var(--sheet-bg);
-    border: 1px solid var(--line-strong);
-    border-radius: 28px;
+    border: 0;
+    border-radius: 0;
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    box-shadow: var(--shadow-float);
-    transform: translateY(16px) scale(0.985);
+    box-shadow: none;
+    transform: translateY(16px);
     transition: transform 0.22s var(--ease);
   }
   .sheet-backdrop.open .sheet { transform: none; }
+  .sheet-top, .sheet-body { width: 100%; max-width: 1080px; margin-inline: auto; }
   .sheet-top {
     display: grid;
-    grid-template-columns: 36px 1fr 36px;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
     gap: 8px;
     padding: 12px clamp(16px, 3vw, 28px) 6px;
@@ -39,6 +42,8 @@
   .sheet-top [data-close] { grid-column: 1; justify-self: start; }
   .sheet-top .sheet-seg { grid-column: 2; justify-self: center; }
   .sheet-top #btnQueueMore { grid-column: 3; justify-self: end; }
+  .sheet-top .btn-back-pill { width: auto; padding: 0 13px 0 9px; gap: 0; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
+  .sheet-top .btn-back-pill > * + * { margin-left: 3px; }
   .sheet-seg {
     display: inline-flex;
     align-items: center;
@@ -334,7 +339,6 @@
   .menu-pop { position: fixed; min-width: 152px; padding: 5px; display: none; flex-direction: column; gap: 1px; background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--shadow-float); z-index: 90; overflow-y: auto; overscroll-behavior: contain; }
   .menu-pop.open { display: flex; animation: popIn 0.14s var(--ease); }
   .menu-sep { height: 1px; background: var(--divider); margin: 4px 6px; flex-shrink: 0; }
-  body.overlay-open .dl-bar { pointer-events: none; }
   .menu-item { width: 100%; border: 0; background: transparent; border-radius: var(--r-sm); display: flex; align-items: center; gap: 8px; text-align: left; height: 34px; padding: 0 11px; color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; flex-shrink: 0; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
   .menu-item-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .menu-flag { width: 15px; text-align: center; flex-shrink: 0; font-size: 13.5px; line-height: 1; }
@@ -389,7 +393,8 @@
   .modal-head h3 { grid-column: 2; text-align: center; font-size: 17px; font-weight: 700; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .modal-head .modal-back, .modal-head [data-close] { grid-column: 1; justify-self: start; }
   #vipModal .modal-box, #transferModal .modal-box, #trackInfoModal .modal-box { max-width: 500px; }
-  #vipModal .modal-box, #transferModal .modal-box { height: min(500px, 100%); }
+  #transferModal .modal-box, #vipModal .modal-box:not(.is-list) { height: min(524px, 100%); }
+  #vipModal .modal-box.is-list { height: auto; max-height: 100%; }
   #vipModal .modal-btns, #transferModal .modal-btns { margin-top: auto; width: 100%; }
   #vipModal .modal-box.is-qr #vipModalHint { text-align: center; }
   .modal-seg-wrap { grid-column: 2; justify-self: center; }
@@ -428,8 +433,9 @@
     .field-wrap input { font-size: 16px; }
     #aboutShortcutsSec, .chips-arrow { display: none; }
     .brand-mark, .header-right .btn-more, .modal-head .icon-btn, .sheet-top .icon-btn { width: 40px; height: 40px; }
+    .sheet-top .btn-back-pill { width: auto; height: 40px; }
     .brand-mark .ico { width: 26px; height: 26px; }
-    .modal-head, .sheet-top { grid-template-columns: 40px 1fr 40px; }
+    .modal-head { grid-template-columns: 40px 1fr 40px; }
     .header-right .btn-more .ico, .modal-head .icon-btn .ico, .sheet-top .icon-btn .ico { width: 18px; height: 18px; }
     .sheet-seg-btn { height: 34px; }
     .about-kv .theme-dots > * + * { margin-left: 8px; }
@@ -438,6 +444,13 @@
     .qual-btn { height: 28px; font-size: 13px; }
     .btn-sm { font-size: 13px; }
     .menu-item { height: 40px; font-size: 14px; }
+  }
+  @media (max-width: 480px) {
+    .sheet-top .btn-back-pill { width: 36px; padding: 0; }
+    .sheet-top .btn-back-pill span { display: none; }
+  }
+  @media (hover: none) and (max-width: 480px) {
+    .sheet-top .btn-back-pill { width: 40px; }
   }
   @media (max-width: 420px) {
     .about-settings-acts { gap: 4px; }
@@ -479,9 +492,9 @@
 
   .toast {
     position: fixed;
-    top: calc(12px + var(--safe-t));
+    top: 50%;
     left: 50%;
-    transform: translateX(-50%);
+    transform: translate(-50%, -50%);
     background: var(--chip-active-bg);
     color: var(--chip-active-fg);
     border-radius: 19px;
@@ -493,7 +506,7 @@
     text-align: center;
     align-items: center;
     justify-content: center;
-    z-index: 60;
+    z-index: 200;
     display: none;
     pointer-events: none;
     max-width: 90vw;

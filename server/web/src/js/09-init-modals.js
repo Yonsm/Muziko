@@ -263,7 +263,7 @@
   if ($('btnDockFav')) $('btnDockFav').onclick = toggleCurrentFav;
   $('sheetTabNP').onclick = () => openSheet('np');
   $('sheetTabQueue').onclick = () => openSheet('queue');
-  document.querySelector('.np-cover').onclick = () => { if (wideSheetMql && !wideSheetMql.matches && supportsLyrics(currentTrack())) openSheet('lyric'); };
+  document.querySelector('.np-cover').onclick = () => { if (wideSheetMql && !wideSheetMql.matches && supportsLyrics(currentTrack()) && state.lrcLines.length) openSheet('lyric'); };
   $('lrcWrap').onclick = (e) => { if (wideSheetMql && !wideSheetMql.matches && !e.target.closest('.lrc-line')) openSheet('np'); };
 
   function shuffleQueue() {

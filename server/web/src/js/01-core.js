@@ -341,18 +341,19 @@
     const el = $('toast');
     if (!el || el.style.display === 'none') return;
     const top = topOverlay();
-    const head = top && top.querySelector('.modal-head, .sheet-top');
-    const box = head && head.closest('.modal-box, .sheet');
-    if (head && box) {
-      const hr = head.getBoundingClientRect(), br = box.getBoundingClientRect();
-      if (hr.height > 0 && br.width > 0) {
-        el.style.top = Math.max(8, Math.round(hr.top + (hr.height - Math.max(38, el.offsetHeight || 38)) / 2)) + 'px';
+    const box = top && top.querySelector('.modal-box, .sheet');
+    if (box) {
+      const br = box.getBoundingClientRect();
+      if (br.width > 0 && br.height > 0) {
+        el.style.top = Math.round(br.top + br.height / 2) + 'px';
+        el.style.left = Math.round(br.left + br.width / 2) + 'px';
         el.style.minWidth = '120px';
         el.style.maxWidth = Math.max(160, Math.round(br.width - 32)) + 'px';
         return;
       }
     }
     el.style.top = '';
+    el.style.left = '';
     el.style.minWidth = '';
     el.style.maxWidth = '';
   }
@@ -407,7 +408,7 @@
     }
     if (top !== lastOverlayTop) {
       lastOverlayTop = top;
-      document.querySelectorAll('header, main, .dock-wrap, .dl-bar').forEach((el) => { el.inert = locked; });
+      document.querySelectorAll('header, main, .dock-wrap').forEach((el) => { el.inert = locked; });
       document.querySelectorAll('.modal-backdrop, .sheet-backdrop').forEach((el) => { el.inert = el !== top; });
     }
     syncToastPos();
