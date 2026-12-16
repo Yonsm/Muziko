@@ -1178,8 +1178,8 @@ namespace Muziko {
             var win = new Gtk.Window () { transient_for = parent_win, modal = true, title = tr ("动态音源", "Sources") };
             prepare_modal_window (win, parent_win, 580, 560);
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            var header = new ModalHeader (tr ("动态音源", "Sources"), () => { if (!saving) win.close (); });
-            outer.append (header);
+            win.set_titlebar (new ModalHeader (tr ("动态音源", "Sources")));
+            win.close_request.connect (() => saving);
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) { vexpand = true, margin_top = 6, margin_bottom = 16, margin_start = 20, margin_end = 20 };
             var rows_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 6) { margin_end = 8 };
             var loading_lbl = new Gtk.Label (tr ("正在加载音源配置…", "Loading source config…"));
@@ -1349,7 +1349,6 @@ namespace Muziko {
             btn_save.clicked.connect (() => {
                 if (loading || busy || saving || cur_sources == null) return;
                 saving = true;
-                header.set_back_sensitive (false);
                 if (sync_actions != null) sync_actions ();
                 var raw = edit_mode ? tv.buffer.text : cur_sources.json;
                 if (raw.strip ().length == 0) raw = "{}";
@@ -1370,7 +1369,6 @@ namespace Muziko {
                         Idle.add (() => {
                             saving = false;
                             if (!dlg_alive || !alive) return Source.REMOVE;
-                            header.set_back_sensitive (true);
                             if (sync_actions != null) sync_actions ();
                             controller.toast_requested (err.length > 0 ? err : tr ("保存失败", "Failed to save"), true);
                             return Source.REMOVE;

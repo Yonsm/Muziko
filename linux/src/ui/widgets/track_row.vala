@@ -638,7 +638,7 @@ namespace Muziko {
             prepare_modal_window (dlg, parent, 500);
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            outer.append (new ModalHeader (tr ("曲目详情", "Track Details"), () => dlg.close ()));
+            dlg.set_titlebar (new ModalHeader (tr ("曲目详情", "Track Details")));
 
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
             root.vexpand = true;

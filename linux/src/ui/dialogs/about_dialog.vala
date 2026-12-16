@@ -40,7 +40,7 @@ namespace Muziko {
             this.cached_update = initial_update;
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            outer.append (new ModalHeader (tr ("偏好设置", "Settings"), () => close ()));
+            set_titlebar (new ModalHeader (tr ("偏好设置", "Settings")));
 
             var inner = new Gtk.Box (Gtk.Orientation.VERTICAL, 16);
             inner.margin_top = 8;
@@ -362,8 +362,8 @@ namespace Muziko {
             prepare_modal_window (dlg, this.transient_for ?? this, 460);
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             bool connecting = false;
-            var header = new ModalHeader (tr ("切换核心服务", "Switch Core Service"), () => { if (!connecting) dlg.close (); });
-            outer.append (header);
+            dlg.set_titlebar (new ModalHeader (tr ("切换核心服务", "Switch Core Service")));
+            dlg.close_request.connect (() => connecting);
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 6, margin_bottom = 20, margin_start = 22, margin_end = 22 };
             var hint = new Gtk.Label (tr ("输入远程服务地址；留空切回内置核心", "Enter remote service URL, or leave blank for built-in core")) { xalign = 0.0f, wrap = true };
             hint.add_css_class ("mz-row-sub");
@@ -428,7 +428,6 @@ namespace Muziko {
                 btn_clear.visible = false;
                 btn_c.sensitive = false;
                 btn_ok.sensitive = false;
-                header.set_back_sensitive (false);
                 bool is_built_in = u.length == 0;
                 btn_ok.label = is_built_in ? tr ("切换中…", "Switching…") : tr ("连接中…", "Connecting…");
                 if (delay_src != 0) { Source.remove (delay_src); delay_src = 0; }
@@ -455,7 +454,6 @@ namespace Muziko {
                         btn_clear.visible = entry.text.length > 0;
                         btn_c.sensitive = true;
                         btn_ok.sensitive = true;
-                        header.set_back_sensitive (true);
                         btn_ok.label = entry.text.strip ().length == 0 ? tr ("使用内置", "Use Built-in") : tr ("连接远程", "Connect");
                         if (sum == null) {
                             status_lbl.add_css_class ("mz-btn-danger");
