@@ -1232,7 +1232,16 @@ class PlayerActivity : Activity() {
 
     internal var slowLoadRunnable: Runnable? = null
 
-    internal val zhCollator by lazy { Collator.getInstance(Locale.CHINA) }
+    internal val zhCollator: Comparator<Any> by lazy {
+        if (Build.VERSION.SDK_INT >= 24) {
+            android.icu.text.Collator.getInstance(Locale.CHINA).apply {
+                strength = android.icu.text.Collator.PRIMARY
+                (this as? android.icu.text.RuleBasedCollator)?.isNumericCollation = true
+            }
+        } else {
+            Collator.getInstance(Locale.CHINA).apply { strength = Collator.PRIMARY }
+        }
+    }
 
     internal val collStackPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
