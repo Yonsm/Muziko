@@ -407,7 +407,7 @@
     }
     if (top !== lastOverlayTop) {
       lastOverlayTop = top;
-      document.querySelectorAll('header, main, .dock-wrap, .dl-bar').forEach((el) => { el.inert = locked; });
+      document.querySelectorAll('header, main, .dock-wrap').forEach((el) => { el.inert = locked; });
       document.querySelectorAll('.modal-backdrop, .sheet-backdrop').forEach((el) => { el.inert = el !== top; });
     }
     syncToastPos();

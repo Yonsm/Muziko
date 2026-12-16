@@ -12,21 +12,24 @@
     background: rgba(10, 14, 24, 0.42);
   }
   .sheet-backdrop.open, .modal-backdrop.open { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
+  .sheet-backdrop { padding: 0; }
+  .sheet-backdrop::before { display: none; }
   .sheet {
     width: 100%;
-    max-width: 960px;
-    height: min(100%, 690px);
+    max-width: none;
+    height: 100%;
     background: var(--sheet-bg);
-    border: 1px solid var(--line-strong);
-    border-radius: 28px;
+    border: 0;
+    border-radius: 0;
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    box-shadow: var(--shadow-float);
-    transform: translateY(16px) scale(0.985);
+    box-shadow: none;
+    transform: translateY(16px);
     transition: transform 0.22s var(--ease);
   }
   .sheet-backdrop.open .sheet { transform: none; }
+  .sheet-top, .sheet-body { width: 100%; max-width: 1080px; margin-inline: auto; }
   .sheet-top {
     display: grid;
     grid-template-columns: 36px 1fr 36px;
@@ -334,7 +337,6 @@
   .menu-pop { position: fixed; min-width: 152px; padding: 5px; display: none; flex-direction: column; gap: 1px; background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--shadow-float); z-index: 90; overflow-y: auto; overscroll-behavior: contain; }
   .menu-pop.open { display: flex; animation: popIn 0.14s var(--ease); }
   .menu-sep { height: 1px; background: var(--divider); margin: 4px 6px; flex-shrink: 0; }
-  body.overlay-open .dl-bar { pointer-events: none; }
   .menu-item { width: 100%; border: 0; background: transparent; border-radius: var(--r-sm); display: flex; align-items: center; gap: 8px; text-align: left; height: 34px; padding: 0 11px; color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; flex-shrink: 0; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
   .menu-item-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .menu-flag { width: 15px; text-align: center; flex-shrink: 0; font-size: 13.5px; line-height: 1; }
