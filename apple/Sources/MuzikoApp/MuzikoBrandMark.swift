@@ -427,19 +427,53 @@ public struct MuzikoPlayingBarsGlyph: View {
     }
 }
 
+private struct MuzikoBackPillBtn: View {
+    let label: String
+    let pal: WebPalette
+    let size: CGFloat
+    let iconSize: CGFloat
+    let action: () -> Void
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                MuzikoSymbolView("chevron.left", size: iconSize + 2, weight: .regular)
+                Text(label)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(hovered && isEnabled ? pal.text : pal.text2)
+            .padding(.leading, 9)
+            .padding(.trailing, 13)
+            .frame(height: size)
+            .background(Capsule().fill(hovered && isEnabled ? pal.line : pal.subtleCircle))
+            .opacity(isEnabled ? 1.0 : 0.38)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.muzikoIcon)
+        #if os(macOS)
+        .onHover { hovered = $0 }
+        #endif
+    }
+}
+
 /// 跨对话框统一顶栏（左上角返回按钮 + 居中标题或胶囊 + 可选右上角操作按钮）
 public struct MuzikoModalHeader<Center: View, Trailing: View>: View {
     public let title: String
     public let pal: WebPalette
+    public var backLabel: String? = nil
     public var onBack: (() -> Void)? = nil
     public var closeDisabled: Bool = false
     public var onClose: (() -> Void)? = nil
     private let center: Center
     private let trailing: Trailing
 
-    public init(title: String = "", pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil, @ViewBuilder center: () -> Center, @ViewBuilder trailing: () -> Trailing) {
+    public init(title: String = "", pal: WebPalette, backLabel: String? = nil, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil, @ViewBuilder center: () -> Center, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.pal = pal
+        self.backLabel = backLabel
         self.onBack = onBack
         self.closeDisabled = closeDisabled
         self.onClose = onClose
@@ -451,6 +485,7 @@ public struct MuzikoModalHeader<Center: View, Trailing: View>: View {
         let btnSide: CGFloat = muzikoNavSide
         let icoSize: CGFloat = muzikoNavIcon
         let backAction = onBack ?? onClose
+        let sidePad: CGFloat = backLabel == nil ? (btnSide + 6) : (btnSide + 40)
         ZStack {
             if Center.self == EmptyView.self {
                 Text(title)
@@ -458,20 +493,27 @@ public struct MuzikoModalHeader<Center: View, Trailing: View>: View {
                     .foregroundStyle(pal.text)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
-                    .padding(.horizontal, btnSide + 6)
+                    .padding(.horizontal, sidePad)
             } else {
                 center
-                    .padding(.horizontal, btnSide + 6)
+                    .padding(.horizontal, sidePad)
             }
 
             HStack(spacing: 10) {
                 if let backAction {
-                    MuzikoIconBtn("chevron.left", pal: pal, size: btnSide, iconSize: icoSize, weight: .semibold, bg: pal.subtleCircle, action: backAction)
-                        .disabled(onBack == nil && closeDisabled)
-                        .keyboardShortcut(.escape, modifiers: [])
-                        #if os(macOS)
-                        .help(tr("返回", "Back"))
-                        #endif
+                    Group {
+                        if let backLabel {
+                            MuzikoBackPillBtn(label: backLabel, pal: pal, size: btnSide, iconSize: icoSize, action: backAction)
+                        } else {
+                            MuzikoIconBtn("chevron.left", pal: pal, size: btnSide, iconSize: icoSize, weight: .semibold, bg: pal.subtleCircle, action: backAction)
+                        }
+                    }
+                    .disabled(onBack == nil && closeDisabled)
+                    #if os(iOS)
+                    .keyboardShortcut(.escape, modifiers: [])
+                    #else
+                    .help(tr("返回", "Back"))
+                    #endif
                 }
                 Spacer(minLength: 8)
                 trailing
@@ -479,7 +521,6 @@ public struct MuzikoModalHeader<Center: View, Trailing: View>: View {
         }
         .frame(minHeight: btnSide)
         .transaction { $0.animation = nil }
-        .overlay(alignment: .top) { MuzikoToastOverlay(pal: pal, inSheet: true, topPadding: 0) }
         .zIndex(10)
     }
 }
@@ -727,7 +768,7 @@ public struct MuzikoSymbolView: View {
             MuzikoGlyphShape(kind: symbol)
                 .fill(.foreground)
                 .frame(width: size, height: size)
-        case "muziko.music", "muziko.lyrics", "muziko.queue", "muziko.order", "playlist.add":
+        case "muziko.music", "muziko.lyrics", "muziko.queue", "muziko.order":
             MuzikoGlyphShape(kind: symbol)
                 .stroke(style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
                 .frame(width: size, height: size)
@@ -828,12 +869,6 @@ private struct MuzikoGlyphShape: Shape {
             p.move(to: pt(9.5, 17.5)); p.addLine(to: pt(9.5, 5.8)); p.addLine(to: pt(20, 3.8)); p.addLine(to: pt(20, 15.8))
             p.addEllipse(in: rc(4.1, 14.8, 5.4, 5.4))
             p.addEllipse(in: rc(14.6, 13.1, 5.4, 5.4))
-        case "playlist.add":
-            p.move(to: pt(6.5, 5.5)); p.addLine(to: pt(6.5, 12.5))
-            p.move(to: pt(3, 9)); p.addLine(to: pt(10, 9))
-            p.move(to: pt(14, 6)); p.addLine(to: pt(21, 6))
-            p.move(to: pt(14, 12)); p.addLine(to: pt(21, 12))
-            p.move(to: pt(3, 18)); p.addLine(to: pt(21, 18))
         default: break
         }
         return p
@@ -849,27 +884,427 @@ public extension MuzikoIconBtn where Glyph == MuzikoSymbolView {
     }
 }
 
+public struct MuzikoAutoScroll<Content: View>: View {
+    @ViewBuilder public let content: () -> Content
+    public init(@ViewBuilder content: @escaping () -> Content) { self.content = content }
+    public var body: some View {
+        ViewThatFits(in: .vertical) {
+            content()
+            ScrollView(.vertical, showsIndicators: false) { content() }
+        }
+    }
+}
+
+struct MuzikoTextEditorCard: View {
+    @Binding var text: String
+    let placeholder: String
+    let pal: WebPalette
+    var fontSize: CGFloat = 13
+    var minHeight: CGFloat = 80
+    var noWrap: Bool = false
+    var disabled: Bool = false
+    var focused: FocusState<Bool>.Binding? = nil
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if text.isEmpty {
+                Text(placeholder)
+                    .font(.system(size: fontSize, design: .monospaced))
+                    .foregroundStyle(pal.text3)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .allowsHitTesting(false)
+            }
+            #if os(macOS)
+            if noWrap {
+                MuzikoNoWrapTextView(text: $text, fontSize: fontSize, textColor: NSColor(pal.text), accentColor: NSColor(pal.accent), isEditable: !disabled)
+                    .padding(.horizontal, 6).padding(.vertical, 4)
+            } else {
+                swiftUIEditor
+            }
+            #else
+            if noWrap {
+                swiftUIEditor.noWrapEditor(text, size: fontSize)
+            } else {
+                swiftUIEditor
+            }
+            #endif
+        }
+        .frame(minHeight: minHeight, maxHeight: .infinity)
+        .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+    }
+    @ViewBuilder private var swiftUIEditor: some View {
+        let editor = TextEditor(text: $text)
+            .font(.system(size: fontSize, design: .monospaced))
+            .foregroundStyle(pal.text)
+            .scrollContentBackground(.hidden)
+            .disabled(disabled)
+            .padding(.horizontal, 7).padding(.vertical, 6)
+        if let focused { editor.focused(focused) } else { editor }
+    }
+}
+
 #if os(macOS)
+private struct MuzikoNoWrapTextView: NSViewRepresentable {
+    @Binding var text: String
+    let fontSize: CGFloat
+    let textColor: NSColor
+    let accentColor: NSColor
+    let isEditable: Bool
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: MuzikoNoWrapTextView
+        init(_ parent: MuzikoNoWrapTextView) { self.parent = parent }
+        func textDidChange(_ notification: Notification) {
+            guard let tv = notification.object as? NSTextView, tv.string != parent.text else { return }
+            parent.text = tv.string
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeNSView(context: Context) -> NSScrollView {
+        let sv = NSScrollView()
+        sv.hasVerticalScroller = true; sv.hasHorizontalScroller = true
+        sv.autohidesScrollers = true; sv.drawsBackground = false; sv.borderType = .noBorder
+        let tv = NSTextView()
+        tv.drawsBackground = false; tv.isRichText = false; tv.allowsUndo = true
+        tv.isAutomaticQuoteSubstitutionEnabled = false; tv.isAutomaticDashSubstitutionEnabled = false; tv.isAutomaticTextReplacementEnabled = false
+        tv.isHorizontallyResizable = true; tv.isVerticallyResizable = true
+        tv.autoresizingMask = [.width, .height]
+        tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        tv.textContainer?.widthTracksTextView = false
+        tv.textContainer?.containerSize = tv.maxSize
+        tv.textContainerInset = NSSize(width: 4, height: 6)
+        tv.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        tv.textColor = textColor; tv.insertionPointColor = accentColor
+        tv.isEditable = isEditable; tv.string = text; tv.delegate = context.coordinator
+        sv.documentView = tv
+        return sv
+    }
+    func updateNSView(_ sv: NSScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let tv = sv.documentView as? NSTextView else { return }
+        if tv.string != text { tv.string = text }
+        if tv.isEditable != isEditable { tv.isEditable = isEditable }
+        tv.textColor = textColor; tv.insertionPointColor = accentColor
+    }
+}
+#endif
+
 extension View {
-    func muzikoSheetFrame(idealWidth: CGFloat, idealHeight: CGFloat? = nil) -> some View {
-        let host = NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.sheetParent == nil }
-        let win = host?.contentLayoutRect.size ?? CGSize(width: 1180, height: 780)
-        return self.frame(
-            width: min(idealWidth, max(320, win.width - 36)),
-            height: idealHeight.map { min($0, max(360, win.height - 48)) }
-        )
+    @ViewBuilder
+    func muzikoModalCard(pal: WebPalette, state: AppState, fillHeight: Bool = false) -> some View {
+        #if os(macOS)
+        self.frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .top)
+            .background(pal.card)
+            .preferredColorScheme(state.resolvedPreferredColorScheme)
+            .tint(pal.accent)
+        #else
+        self.frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .top)
+            .background(pal.card.ignoresSafeArea())
+            .preferredColorScheme(state.resolvedPreferredColorScheme)
+            .tint(pal.accent)
+        #endif
+    }
+}
+
+private struct MuzikoToastPillView: View {
+    let text: String
+    let isError: Bool
+    let pal: WebPalette
+    let onTap: (() -> Void)?
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13.5, weight: .medium))
+            .foregroundStyle(isError ? Color.white : pal.bg)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 18).padding(.vertical, 9)
+            .frame(minHeight: 38)
+            .background(isError ? pal.danger : pal.text, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+            .shadow(color: pal.shadowColor, radius: 12, y: 4)
+            .fixedSize(horizontal: false, vertical: true)
+            .contentShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+            .onTapGesture { onTap?() }
+    }
+}
+
+#if os(macOS)
+private func clampWindowOrigin(centerOf rect: NSRect, size: NSSize, in screen: NSScreen?, margin: CGFloat) -> NSPoint {
+    var x = rect.midX - size.width * 0.5, y = rect.midY - size.height * 0.5
+    if let vf = (screen ?? NSScreen.main)?.visibleFrame {
+        x = min(max(x, vf.minX + margin), max(vf.minX + margin, vf.maxX - size.width - margin))
+        y = min(max(y, vf.minY + margin), max(vf.minY + margin, vf.maxY - size.height - margin))
+    }
+    return NSPoint(x: round(x), y: round(y))
+}
+
+private final class MacDialogWindow: NSWindow {
+    var isBusy = false
+    override func cancelOperation(_ sender: Any?) { if isBusy { NSSound.beep() } else { close() } }
+}
+
+@MainActor
+final class MacDialogHandle {
+    private weak var window: MacDialogWindow?
+    fileprivate init(window: MacDialogWindow) { self.window = window }
+    func close() { window?.close() }
+    func setBusy(_ busy: Bool) { window?.isBusy = busy }
+}
+
+@MainActor
+final class MacDialogHost: NSObject, NSWindowDelegate {
+    static let shared = MacDialogHost()
+    private var windows: [String: MacDialogWindow] = [:]
+    private var stack: [MacDialogWindow] = []
+    private var blockMonitor: Any?
+
+    var hasOpenDialog: Bool { !stack.isEmpty }
+    var topWindow: NSWindow? { stack.last }
+
+    @discardableResult
+    func closeTopDialog() -> Bool {
+        guard let top = stack.last, top.isVisible else { return false }
+        if top.isBusy { NSSound.beep(); return true }
+        top.performClose(nil)
+        return true
     }
 
-    func muzikoMeasureHeight(_ height: Binding<CGFloat>) -> some View {
-        self.background(
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { if geo.size.height > 1 { height.wrappedValue = geo.size.height } }
-                    .onValueChange(of: geo.size.height) { h in
-                        if h > 1, abs(h - height.wrappedValue) > 0.5 { height.wrappedValue = h }
-                    }
+    private func syncBlockMonitor() {
+        if stack.isEmpty {
+            if let m = blockMonitor { NSEvent.removeMonitor(m); blockMonitor = nil }
+            return
+        }
+        guard blockMonitor == nil else { return }
+        blockMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] e in
+            guard let top = self?.stack.last, top.isVisible else { return e }
+            if e.type == .otherMouseDown && e.buttonNumber == 3 { return e }
+            if let w = e.window, w !== top, w.parent !== top, w.sheetParent !== top, w.level == .normal {
+                NSSound.beep(); top.makeKeyAndOrderFront(nil); return nil
             }
-        )
+            return e
+        }
+    }
+
+    func present<V: View>(id: String, title: String, width: CGFloat, height: CGFloat? = nil, @ViewBuilder content: (MacDialogHandle) -> V) {
+        if let existing = windows[id], existing.isVisible {
+            let target = stack.last ?? existing
+            if target !== existing { NSSound.beep() }
+            target.makeKeyAndOrderFront(nil)
+            return
+        }
+        let parent = stack.last ?? NSApp.keyWindow ?? NSApp.mainWindow
+        let mainH = (NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.sheetParent == nil })?.contentLayoutRect.height ?? 720
+        let maxH = max(160, mainH - 48)
+        let win = MacDialogWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: min(height ?? 360, maxH)), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        win.title = title; win.isReleasedWhenClosed = false; win.delegate = self
+        win.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        win.standardWindowButton(.zoomButton)?.isHidden = true
+        win.appearance = parent?.appearance ?? NSApp.mainWindow?.appearance
+        if let bg = parent?.backgroundColor ?? NSApp.mainWindow?.backgroundColor { win.backgroundColor = bg }
+        let bodyView = content(MacDialogHandle(window: win))
+        let targetH: CGFloat = height.map { min($0, maxH) } ?? min(maxH, max(120, ceil(NSHostingController(rootView: bodyView.frame(width: width)).sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)))
+        let hc = NSHostingController(rootView: bodyView.frame(width: width, height: targetH))
+        if #available(macOS 13.0, *) { hc.sizingOptions = [] }
+        win.contentViewController = hc
+        win.setContentSize(NSSize(width: width, height: targetH))
+        if let p = parent {
+            win.setFrameOrigin(clampWindowOrigin(centerOf: p.frame, size: win.frame.size, in: p.screen, margin: 12))
+            p.addChildWindow(win, ordered: .above)
+        } else {
+            win.center()
+        }
+        windows[id] = win; stack.append(win); syncBlockMonitor()
+        win.makeKeyAndOrderFront(nil)
+        MacToastHost.shared.reposition()
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if let dw = sender as? MacDialogWindow, dw.isBusy { NSSound.beep(); return false }
+        return true
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let win = notification.object as? MacDialogWindow else { return }
+        let parent = win.parent
+        parent?.removeChildWindow(win)
+        windows = windows.filter { $0.value !== win }
+        stack.removeAll { $0 === win }
+        syncBlockMonitor()
+        (stack.last ?? parent ?? NSApp.mainWindow)?.makeKeyAndOrderFront(nil)
+        MacToastHost.shared.reposition()
+    }
+}
+
+@MainActor
+enum MacDialogRouter {
+    private static let qrDialogHeight: CGFloat = 524
+    static func presentSettings(state: AppState, player: PlaybackManager, onPickMusicFolder: @escaping () -> Void) {
+        MacDialogHost.shared.present(id: "settings", title: tr("偏好设置", "Settings"), width: 600, height: 760) { _ in
+            SettingsView(onPickMusicFolder: onPickMusicFolder).environmentObject(state).environmentObject(player)
+        }
+    }
+    static func presentVIP(state: AppState, player: PlaybackManager) {
+        MacDialogHost.shared.present(id: "vip", title: tr("平台账号", "Accounts"), width: 500) { h in
+            AppleVIPSheet(onClose: { h.close() }).environmentObject(state).environmentObject(player)
+        }
+    }
+    static func presentVIPAuth(meta: SourceMeta, initialMode: AppleVIPAuthSheet.Mode, state: AppState) {
+        MacDialogHost.shared.present(id: "vip_auth_\(meta.id)", title: meta.name, width: 500, height: qrDialogHeight) { h in
+            AppleVIPAuthSheet(meta: meta, initialMode: initialMode, onBusyChange: { h.setBusy($0) }, onClose: { h.close() }).environmentObject(state)
+        }
+    }
+    static func presentAddToPlaylist(track: TrackItem?, pal: WebPalette, state: AppState, onCreated: ((PlaylistInfo) -> Void)? = nil) {
+        MacDialogHost.shared.present(id: track == nil ? "new_playlist" : "add_playlist", title: track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), width: 420) { h in
+            AddToPlaylistModal(pal: pal, track: track, onCreated: onCreated, onClose: { h.close() }).environmentObject(state)
+        }
+    }
+    static func presentTrackInfo(track: TrackItem, pal: WebPalette, state: AppState, player: PlaybackManager) {
+        MacDialogHost.shared.present(id: "track_info", title: tr("曲目详情", "Track Info"), width: 500) { h in
+            TrackInfoSheet(pal: pal, track: track, playbackURL: player.currentTrack?.key == track.key ? player.currentPlaybackURL : "", isProxied: player.currentTrack?.key == track.key && player.isProxied, quality: player.currentTrack?.key == track.key ? player.audioQuality : nil, onCopy: { state.showToast(tr("已复制", "Copied")) }, onClose: { h.close() }).environmentObject(state)
+        }
+    }
+    static func presentSwitchCore(state: AppState) {
+        MacDialogHost.shared.present(id: "switch_core", title: tr("切换核心服务", "Switch Core Service"), width: 460) { h in
+            SwitchRemoteCoreSheet(initialURL: state.features.remoteURL, onBusyChange: { h.setBusy($0) }, onSuccess: { h.close() }, onClose: { h.close() }).environmentObject(state)
+        }
+    }
+    static func presentSources(state: AppState) {
+        MacDialogHost.shared.present(id: "sources", title: tr("动态音源", "Sources"), width: 580, height: 560) { h in
+            SourcesManageSheet(onBusyChange: { h.setBusy($0) }, onClose: { h.close() }).environmentObject(state)
+        }
+    }
+    static func presentTransfer(kind: String, state: AppState) {
+        MacDialogHost.shared.present(id: "transfer_" + kind, title: DataTransferSheet.windowTitle(for: kind), width: 500, height: qrDialogHeight) { h in
+            DataTransferSheet(kind: kind, initialTab: .qr, onClose: { h.close() }).environmentObject(state)
+        }
+    }
+    static func presentUpdate(result: UpdateCheckResult, state: AppState) {
+        MacDialogHost.shared.present(id: "update", title: tr("发现新版本", "Update Available"), width: 520) { h in
+            UpdateSheet(result: result, onClose: { h.close() }).environmentObject(state)
+        }
+    }
+}
+
+@MainActor
+final class MacToastHost {
+    static let shared = MacToastHost()
+    private var panel: NSPanel?
+    private var observers: [NSObjectProtocol] = []
+    private var currentMessage: String?
+
+    private func ensureObservers() {
+        guard observers.isEmpty else { return }
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification, NSWindow.didBecomeKeyNotification, NSWindow.willCloseNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.reposition() } })
+        }
+    }
+
+    private func anchorWindow() -> NSWindow? {
+        if let top = MacDialogHost.shared.topWindow, top.isVisible { return top }
+        if let key = NSApp.keyWindow, key !== panel, key.isVisible, key.styleMask.contains(.titled) { return key }
+        if let main = NSApp.mainWindow, main !== panel, main.isVisible { return main }
+        return NSApp.windows.first { $0 !== panel && $0.isVisible && $0.styleMask.contains(.titled) }
+    }
+
+    func update(message: String?, isError: Bool, persist: Bool, pushing: Bool, pal: WebPalette, theme: MuzikoWebTheme, onDismiss: @escaping () -> Void) {
+        currentMessage = message
+        guard let message, !message.isEmpty else { hide(); return }
+        ensureObservers()
+        let p = panel ?? {
+            let c = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 64), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            c.isOpaque = false; c.backgroundColor = .clear; c.hasShadow = false
+            c.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 10)
+            c.worksWhenModal = true; c.hidesOnDeactivate = true; c.isReleasedWhenClosed = false
+            c.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            panel = c; return c
+        }()
+        p.appearance = theme.isAuto ? nil : NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
+        p.ignoresMouseEvents = pushing
+        let maxPillW = max(220, min(460, (anchorWindow()?.frame.width ?? 520) - 32))
+        let pill = MuzikoToastPillView(text: persist && !pushing ? "\(message)  ×" : message, isError: isError, pal: pal, onTap: pushing ? nil : onDismiss).padding(16).frame(maxWidth: maxPillW)
+        let hc = NSHostingController(rootView: pill)
+        hc.view.layoutSubtreeIfNeeded()
+        let fit = hc.view.fittingSize
+        p.contentViewController = hc
+        p.setContentSize(NSSize(width: min(maxPillW + 32, max(120, ceil(fit.width))), height: max(56, ceil(fit.height))))
+        position(panel: p)
+        if !p.isVisible {
+            p.alphaValue = 0; p.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.15; p.animator().alphaValue = 1 }
+        } else {
+            p.alphaValue = 1; p.orderFrontRegardless()
+        }
+    }
+
+    func reposition() {
+        guard currentMessage != nil, let p = panel, p.isVisible else { return }
+        position(panel: p); p.orderFrontRegardless()
+    }
+
+    private func position(panel p: NSPanel) {
+        guard let anchor = anchorWindow() else { return }
+        p.setFrameOrigin(clampWindowOrigin(centerOf: anchor.convertToScreen(anchor.contentLayoutRect), size: p.frame.size, in: anchor.screen, margin: 8))
+    }
+
+    func hide() {
+        currentMessage = nil
+        guard let p = panel, p.isVisible else { return }
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.12; p.animator().alphaValue = 0 }) { [weak p] in
+            Task { @MainActor in if self.currentMessage == nil { p?.orderOut(nil) } }
+        }
+    }
+}
+#elseif os(iOS)
+private final class IOSToastPassThroughWindow: UIWindow {
+    var allowTap = true
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard allowTap, let v = super.hitTest(point, with: event), v !== self, v !== rootViewController?.view else { return nil }
+        return v
+    }
+}
+
+@MainActor
+final class IOSToastHost {
+    static let shared = IOSToastHost()
+    private var window: IOSToastPassThroughWindow?
+    private var hostVC: UIHostingController<MuzikoToastPillView>?
+    private var currentMessage: String?
+
+    func update(message: String?, isError: Bool, persist: Bool, pushing: Bool, pal: WebPalette, theme: MuzikoWebTheme, onDismiss: @escaping () -> Void) {
+        currentMessage = message
+        guard let message, !message.isEmpty else { hide(); return }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first(where: { $0.activationState == .foregroundInactive }) ?? scenes.first else { return }
+        let w: IOSToastPassThroughWindow
+        if let existing = window, existing.windowScene === scene { w = existing } else {
+            window?.isHidden = true
+            let c = IOSToastPassThroughWindow(windowScene: scene)
+            c.windowLevel = .alert + 1; c.backgroundColor = .clear; c.isUserInteractionEnabled = true
+            let root = UIViewController(); root.view.backgroundColor = .clear; c.rootViewController = root
+            window = c; hostVC = nil; w = c
+        }
+        w.overrideUserInterfaceStyle = theme.isAuto ? .unspecified : (theme.isDark ? .dark : .light)
+        w.allowTap = !pushing
+        let pill = MuzikoToastPillView(text: persist && !pushing ? "\(message)  ×" : message, isError: isError, pal: pal, onTap: pushing ? nil : onDismiss)
+        if let hc = hostVC {
+            hc.rootView = pill; hc.view.invalidateIntrinsicContentSize()
+        } else if let root = w.rootViewController {
+            let hc = UIHostingController(rootView: pill)
+            hc.view.backgroundColor = .clear; hc.view.translatesAutoresizingMaskIntoConstraints = false
+            root.addChild(hc); root.view.addSubview(hc.view)
+            NSLayoutConstraint.activate([
+                hc.view.centerXAnchor.constraint(equalTo: root.view.centerXAnchor),
+                hc.view.centerYAnchor.constraint(equalTo: root.view.centerYAnchor),
+                hc.view.widthAnchor.constraint(lessThanOrEqualTo: root.view.widthAnchor, constant: -48)
+            ])
+            hc.didMove(toParent: root); hostVC = hc
+        }
+        if w.isHidden { w.alpha = 0; w.isHidden = false; UIView.animate(withDuration: 0.16) { w.alpha = 1 } } else { w.alpha = 1 }
+    }
+
+    func hide() {
+        currentMessage = nil
+        guard let w = window, !w.isHidden else { return }
+        UIView.animate(withDuration: 0.12, animations: { w.alpha = 0 }) { _ in
+            Task { @MainActor in if self.currentMessage == nil { w.isHidden = true } }
+        }
     }
 }
 #endif
