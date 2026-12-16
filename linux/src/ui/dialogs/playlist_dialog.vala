@@ -20,7 +20,7 @@ namespace Muziko {
             prepare_modal_window (dlg, parent, 380);
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            outer.append (new ModalHeader (title, () => dlg.close ()));
+            dlg.set_titlebar (new ModalHeader (title));
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 6, margin_bottom = 20, margin_start = 22, margin_end = 22 };
 
@@ -80,7 +80,7 @@ namespace Muziko {
             prepare_modal_window (dlg, parent, 400);
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            outer.append (new ModalHeader (tr ("加入歌单", "Add to Playlist"), () => dlg.close ()));
+            dlg.set_titlebar (new ModalHeader (tr ("加入歌单", "Add to Playlist")));
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 6, margin_bottom = 20, margin_start = 22, margin_end = 22 };
             var pls = ctrl.user_store.playlists;

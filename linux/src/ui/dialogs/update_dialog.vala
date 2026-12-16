@@ -7,7 +7,7 @@ namespace Muziko {
             Object (transient_for: parent, modal: true, title: tr ("发现新版本", "Update Available"));
             prepare_modal_window (this, parent, 520);
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            outer.append (new ModalHeader (tr ("发现新版本", "Update Available"), () => close ()));
+            set_titlebar (new ModalHeader (tr ("发现新版本", "Update Available")));
             var inner = new Gtk.Box (Gtk.Orientation.VERTICAL, 14) { margin_top = 8, margin_bottom = 20, margin_start = 22, margin_end = 22 };
 
             string cur_ver = info.current_ver (), lat_ver = info.latest_ver (), meta = build_meta (info);
