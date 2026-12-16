@@ -19,16 +19,15 @@ public struct SettingsView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var containerWidth: CGFloat = 0
-    #elseif os(macOS)
-    @State private var headerHeight: CGFloat = 70
-    @State private var contentHeight: CGFloat = 700
     #endif
-    @State private var showSwitchCoreSheet: Bool = false
     @State private var showClearDataConfirm: Bool = false
+    #if os(iOS)
+    @State private var showSwitchCoreSheet: Bool = false
     @State private var showVIPSheet: Bool = false
     @State private var transferTarget: TransferKindTarget? = nil
     @State private var showSourcesSheet: Bool = false
     @State private var updateSheetResult: UpdateCheckResult? = nil
+    #endif
     @State private var aboutRows: [[String]] = []
     @State private var aboutSeq: Int = 0
     #if os(macOS)
@@ -68,24 +67,20 @@ public struct SettingsView: View {
                     .padding(.horizontal, hPad)
                     .padding(.top, 18)
                     .padding(.bottom, 14)
-                    #if os(macOS)
-                    .muzikoMeasureHeight($headerHeight)
-                    #endif
                     .zIndex(10)
             }
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     appSettingsSection
-                    aboutInfoSection
+                    if !aboutRows.isEmpty {
+                        aboutInfoSection
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, hPad)
                 .padding(.top, onClose == nil ? 16 : 0)
                 .padding(.bottom, 22)
-                #if os(macOS)
-                .muzikoMeasureHeight($contentHeight)
-                #endif
             }
             #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
@@ -103,14 +98,7 @@ public struct SettingsView: View {
             }
         )
         #endif
-        #if os(macOS)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(pal.card)
-        #else
-        .background(pal.card.ignoresSafeArea())
-        #endif
-        .preferredColorScheme(state.resolvedPreferredColorScheme)
-        .tint(pal.accent)
+        .muzikoModalCard(pal: pal, state: state, fillHeight: true)
         .onAppear {
             state.activeTheme.applySystemAppearance()
             reloadAbout()
@@ -118,45 +106,8 @@ public struct SettingsView: View {
         .onValueChange(of: "\(state.features.remoteURL)|\(state.isConnected)|\(state.favorites.count)|\(state.playlists.count)|\(state.history.count)") { _ in
             reloadAbout()
         }
-        #if os(macOS)
-        .onValueChange(of: showSwitchCoreSheet) { on in
-            guard on else { return }
-            showSwitchCoreSheet = false
-            MacDialogHost.shared.present(id: "switch_core", title: tr("切换核心服务", "Switch Core Service"), width: 460, height: 220) { close in
-                SwitchRemoteCoreSheet(initialURL: state.features.remoteURL, onSuccess: close, onClose: close).environmentObject(state)
-            }
-        }
-        .onValueChange(of: showSourcesSheet) { on in
-            guard on else { return }
-            showSourcesSheet = false
-            MacDialogHost.shared.present(id: "sources", title: tr("动态音源", "Sources"), width: 580, height: 560) { close in
-                SourcesManageSheet(onClose: close).environmentObject(state)
-            }
-        }
-        .onValueChange(of: showVIPSheet) { on in
-            guard on else { return }
-            showVIPSheet = false
-            MacDialogHost.shared.present(id: "vip", title: tr("平台账号", "Accounts"), width: 500, height: 500) { close in
-                AppleVIPSheet(onClose: close).environmentObject(state).environmentObject(player)
-            }
-        }
-        .onValueChange(of: transferTarget?.id) { _ in
-            guard let target = transferTarget else { return }
-            transferTarget = nil
-            let title = DataTransferSheet.windowTitle(for: target.kind)
-            MacDialogHost.shared.present(id: "transfer_" + target.kind, title: title, width: 500, height: 500) { close in
-                DataTransferSheet(kind: target.kind, initialTab: .qr, onClose: close).environmentObject(state)
-            }
-        }
-        .onValueChange(of: updateSheetResult?.latestVersion) { _ in
-            guard let res = updateSheetResult else { return }
-            updateSheetResult = nil
-            MacDialogHost.shared.present(id: "update", title: tr("发现新版本", "Update Available"), width: 520, height: 440) { close in
-                UpdateSheet(result: res, onClose: close).environmentObject(state)
-            }
-        }
-        #else
-        .sheet(isPresented: $showSwitchCoreSheet) {
+        #if os(iOS)
+        .fullScreenCover(isPresented: $showSwitchCoreSheet) {
             SwitchRemoteCoreSheet(
                 initialURL: state.features.remoteURL,
                 onSuccess: {
@@ -166,20 +117,20 @@ public struct SettingsView: View {
             )
             .environmentObject(state)
         }
-        .sheet(isPresented: $showSourcesSheet) {
+        .fullScreenCover(isPresented: $showSourcesSheet) {
             SourcesManageSheet { showSourcesSheet = false }
                 .environmentObject(state)
         }
-        .sheet(isPresented: $showVIPSheet) {
+        .fullScreenCover(isPresented: $showVIPSheet) {
             AppleVIPSheet(onClose: { showVIPSheet = false })
                 .environmentObject(state)
                 .environmentObject(player)
         }
-        .sheet(item: $transferTarget) { target in
+        .fullScreenCover(item: $transferTarget) { target in
             DataTransferSheet(kind: target.kind, initialTab: .qr) { transferTarget = nil }
                 .environmentObject(state)
         }
-        .sheet(item: $updateSheetResult) { res in UpdateSheet(result: res) { updateSheetResult = nil }.environmentObject(state) }
+        .fullScreenCover(item: $updateSheetResult) { res in UpdateSheet(result: res) { updateSheetResult = nil }.environmentObject(state) }
         #endif
         .alert(tr("清除数据", "Clear Data"), isPresented: $showClearDataConfirm) {
             Button(tr("清空数据", "Clear Data"), role: .destructive) {
@@ -255,17 +206,17 @@ public struct SettingsView: View {
                 }
                 kvRow(tr("动态音源", "Sources")) {
                     HStack(spacing: 6) {
-                        settingActionPill(tr("管理", "Manage"), icon: "slider.horizontal.3") { showSourcesSheet = true }
+                        settingActionPill(tr("管理", "Manage"), icon: "slider.horizontal.3") { openSources() }
                             .disabled(state.features.readOnly)
-                        settingActionPill(tr("迁移", "Transfer"), icon: "qrcode") { transferTarget = TransferKindTarget(kind: "sources") }
+                        settingActionPill(tr("迁移", "Transfer"), icon: "qrcode") { openTransfer("sources") }
                             .disabled(state.features.readOnly)
                     }
                 }
                 if !vipMetas.isEmpty {
                     kvRow(tr("平台账号", "Accounts")) {
                         HStack(spacing: 6) {
-                            settingActionPill(state.features.readOnly ? tr("查看", "View") : tr("管理", "Manage"), icon: "person") { showVIPSheet = true }
-                            settingActionPill(tr("迁移", "Transfer"), icon: "qrcode") { transferTarget = TransferKindTarget(kind: "vip") }
+                            settingActionPill(state.features.readOnly ? tr("查看", "View") : tr("管理", "Manage"), icon: "person") { openVIP() }
+                            settingActionPill(tr("迁移", "Transfer"), icon: "qrcode") { openTransfer("vip") }
                                 .disabled(state.features.readOnly)
                         }
                     }
@@ -273,7 +224,7 @@ public struct SettingsView: View {
                 kvRow(tr("用户数据", "User Data")) {
                     HStack(spacing: 6) {
                         settingActionPill(tr("清除", "Clear"), icon: "trash", destructive: true) { showClearDataConfirm = true }
-                        settingActionPill(tr("迁移", "Transfer"), icon: "qrcode") { transferTarget = TransferKindTarget(kind: "user") }
+                        settingActionPill(tr("迁移", "Transfer"), icon: "qrcode") { openTransfer("user") }
                     }
                 }
                 kvRow(tr("核心服务", "Core Service")) {
@@ -305,9 +256,7 @@ public struct SettingsView: View {
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(pal.text)
                         }
-                        settingActionPill(tr("切换", "Switch"), icon: "arrow.left.arrow.right") {
-                            showSwitchCoreSheet = true
-                        }
+                        settingActionPill(tr("切换", "Switch"), icon: "arrow.left.arrow.right") { openSwitchCore() }
                         .fixedSize(horizontal: true, vertical: false)
                     }
                 }
@@ -345,10 +294,10 @@ public struct SettingsView: View {
                     HStack(spacing: 6) {
                         MuzikoBtn(tr("自动", "Auto"), pal: pal, variant: .proxy, size: .sm, active: state.autoCheckUpdate, minWidth: Self.settingBtnMinWidth) { state.setAutoCheckUpdate(!state.autoCheckUpdate) }
                         if !state.isCheckingUpdate, state.hasAvailableUpdate, let res = state.updateResult {
-                            MuzikoBtn(AppState.normalizedVersion(res.latestVersion), pal: pal, variant: .primary, size: .sm, minWidth: Self.settingBtnMinWidth) { updateSheetResult = res }
+                            MuzikoBtn(AppState.normalizedVersion(res.latestVersion), pal: pal, variant: .primary, size: .sm, minWidth: Self.settingBtnMinWidth) { openUpdate(res) }
                         } else {
                     MuzikoBtn(tr("检查", "Check"), pal: pal, variant: .secondary, size: .sm, icon: "arrow.clockwise", loading: state.isCheckingUpdate, minWidth: Self.settingBtnMinWidth) {
-                        guard !state.isCheckingUpdate else { return }; Task { if let res = await state.checkForUpdatesManually(), res.hasUpdate { updateSheetResult = res } }
+                        guard !state.isCheckingUpdate else { return }; Task { if let res = await state.checkForUpdatesManually(), res.hasUpdate { openUpdate(res) } }
                     }.allowsHitTesting(!state.isCheckingUpdate)
                         }
                     }.fixedSize(horizontal: true, vertical: false)
@@ -403,11 +352,49 @@ public struct SettingsView: View {
         }
     }
 
+    private func openSwitchCore() {
+        #if os(macOS)
+        MacDialogRouter.presentSwitchCore(state: state)
+        #else
+        showSwitchCoreSheet = true
+        #endif
+    }
+    private func openSources() {
+        #if os(macOS)
+        MacDialogRouter.presentSources(state: state)
+        #else
+        showSourcesSheet = true
+        #endif
+    }
+    private func openVIP() {
+        #if os(macOS)
+        MacDialogRouter.presentVIP(state: state, player: player)
+        #else
+        showVIPSheet = true
+        #endif
+    }
+    private func openTransfer(_ kind: String) {
+        #if os(macOS)
+        MacDialogRouter.presentTransfer(kind: kind, state: state)
+        #else
+        transferTarget = TransferKindTarget(kind: kind)
+        #endif
+    }
+    private func openUpdate(_ res: UpdateCheckResult) {
+        #if os(macOS)
+        MacDialogRouter.presentUpdate(result: res, state: state)
+        #else
+        updateSheetResult = res
+        #endif
+    }
+
+    #if os(iOS)
     private struct TransferKindTarget: Identifiable {
         let id: String
         var kind: String { id }
         init(kind: String) { self.id = kind }
     }
+    #endif
 
     #if os(iOS)
     private static let settingBtnMinWidth: CGFloat = 76
@@ -511,10 +498,10 @@ struct UpdateSheet: View {
             }.padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).background(pal.bg, in: box).overlay(box.stroke(pal.line, lineWidth: 1))
             VStack(alignment: .leading, spacing: 6) {
                 Text(tr("更新内容", "Release Notes")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(pal.text3)
-                ScrollView(.vertical, showsIndicators: true) {
+                MuzikoAutoScroll {
                     Group { if notes.isEmpty { Text(tr("暂无更新说明", "No release notes provided.")).font(.system(size: 13)).foregroundStyle(pal.text3) } else { releaseNotesView(notes) } }
                         .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(14)
-                }.frame(minHeight: 150, maxHeight: .infinity).background(pal.bg, in: box).overlay(box.stroke(pal.line, lineWidth: 1))
+                }.background(pal.bg, in: box).overlay(box.stroke(pal.line, lineWidth: 1)).clipShape(box)
             }
             HStack(spacing: 8) {
                 MuzikoBtn(tr("忽略此版本", "Ignore"), pal: pal, variant: .secondary, size: .md) { state.ignoreUpdateVersion(result.latestVersion); onClose() }
@@ -523,12 +510,7 @@ struct UpdateSheet: View {
                 MuzikoBtn(primaryTitle, pal: pal, variant: .primary, size: .md, icon: primaryIcon) { if let primaryURL { openURL(primaryURL) } }.disabled(primaryURL == nil)
             }.padding(.top, 2)
         }.padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 22)
-        #if os(macOS)
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(pal.card)
-        #else
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(pal.card.ignoresSafeArea())
-        #endif
-        .preferredColorScheme(state.resolvedPreferredColorScheme).tint(pal.accent)
+        .muzikoModalCard(pal: pal, state: state, fillHeight: false)
     }
 
     private static func normalizeReleaseLine(_ line: String) -> String {
@@ -576,6 +558,7 @@ struct SwitchRemoteCoreSheet: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
 
+    let onBusyChange: ((Bool) -> Void)?
     let onSuccess: () -> Void
     let onClose: () -> Void
 
@@ -591,9 +574,11 @@ struct SwitchRemoteCoreSheet: View {
 
     init(
         initialURL: String,
+        onBusyChange: ((Bool) -> Void)? = nil,
         onSuccess: @escaping () -> Void,
         onClose: @escaping () -> Void
     ) {
+        self.onBusyChange = onBusyChange
         self.onSuccess = onSuccess
         self.onClose = onClose
         _urlInput = State(initialValue: initialURL)
@@ -605,7 +590,7 @@ struct SwitchRemoteCoreSheet: View {
         let isBuiltIn = urlInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 14) {
             #if os(iOS)
-            MuzikoModalHeader(title: tr("切换核心服务", "Switch Core Service"), pal: pal)
+            MuzikoModalHeader(title: tr("切换核心服务", "Switch Core Service"), pal: pal, closeDisabled: isConnecting, onClose: { if !isConnecting { onClose() } })
             #endif
 
             Text(tr("输入远程服务地址；留空切回内置核心", "Enter remote server URL; leave blank for built-in core"))
@@ -717,19 +702,9 @@ struct SwitchRemoteCoreSheet: View {
         .padding(.horizontal, 22)
         .padding(.top, 18)
         .padding(.bottom, 22)
-        #if os(macOS)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(pal.card)
-        #else
-        .background(pal.card.ignoresSafeArea())
-        #endif
-        #if os(iOS)
-        .presentationDetents([.height(235), .medium])
-        .presentationDragIndicator(.visible)
-        #endif
+        .muzikoModalCard(pal: pal, state: state, fillHeight: false)
         .interactiveDismissDisabled(isConnecting)
-        .preferredColorScheme(state.resolvedPreferredColorScheme)
-        .tint(pal.accent)
+        .onValueChange(of: isConnecting) { onBusyChange?($0) }
         .onAppear {
             guard urlInput.isEmpty else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
@@ -769,9 +744,10 @@ struct SwitchRemoteCoreSheet: View {
     }
 }
 
-private struct SourcesManageSheet: View {
+struct SourcesManageSheet: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var colorScheme
+    var onBusyChange: ((Bool) -> Void)? = nil
     let onClose: () -> Void
     @State private var editMode = false
     @State private var rows: [MuzikoClient.SourceRow] = []
@@ -879,23 +855,34 @@ private struct SourcesManageSheet: View {
                 grpLast[g] = i
             }
         }
+        let switchToSwitches: () -> Void = {
+            guard ready, editMode else { return }
+            if jsonText == lastSyncedJSON {
+                errText = nil
+                editMode = false
+            } else {
+                runOp(exitEdit: true)
+            }
+        }
+        let switchToEdit: () -> Void = {
+            guard ready, !editMode else { return }
+            editMode = true
+        }
         return VStack(alignment: .leading, spacing: 12) {
             #if os(iOS)
             MuzikoModalHeader(title: tr("动态音源", "Sources"), pal: pal, closeDisabled: isSaving, onClose: { if !isSaving { onClose() } })
+            #else
+            MuzikoSegmentBar(items: [
+                (tr("开关", "Switches"), !editMode, switchToSwitches),
+                (tr("编辑", "Edit"), editMode, switchToEdit)
+            ], pal: pal)
+            .disabled(!ready)
+            .frame(maxWidth: .infinity, alignment: .center)
             #endif
             if let errText { Text(errText).font(.system(size: 12)).foregroundStyle(pal.danger) }
             Group {
                 if editMode {
-                    TextEditor(text: $jsonText).font(.system(size: 12, design: .monospaced)).foregroundStyle(pal.text)
-                        .scrollContentBackground(.hidden).noWrapEditor(jsonText, size: 12).padding(6)
-                        .overlay(alignment: .topLeading) {
-                            if jsonText.isEmpty {
-                                Text(tr("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / URL"))
-                                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(pal.text3).padding(11).allowsHitTesting(false)
-                            }
-                        }
-                        .disabled(!ready)
-                        .background(pal.bg, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(pal.line, lineWidth: 1))
+                    MuzikoTextEditorCard(text: $jsonText, placeholder: tr("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / URL"), pal: pal, fontSize: 12, minHeight: 120, noWrap: true, disabled: !ready)
                 } else if !isLoaded {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -948,32 +935,20 @@ private struct SourcesManageSheet: View {
                 }
                 .disabled(!ready)
                 Spacer()
+                #if os(iOS)
                 MuzikoBtn(editMode ? tr("开关", "Switches") : tr("编辑", "Edit"), pal: pal, variant: .secondary, size: .sm) {
-                    if editMode {
-                        if jsonText == lastSyncedJSON {
-                            errText = nil
-                            editMode = false
-                        } else {
-                            runOp(exitEdit: true)
-                        }
-                    } else {
-                        editMode = true
-                    }
+                    if editMode { switchToSwitches() } else { switchToEdit() }
                 }
                 .disabled(!ready)
+                #endif
                 MuzikoBtn(tr("保存", "Save"), pal: pal, variant: .primary, size: .sm, loading: isSaving, action: save)
                     .disabled(!ready)
             }
         }
         .padding(18)
-        #if os(macOS)
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(pal.card)
-        #else
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(pal.card.ignoresSafeArea())
-        #endif
+        .muzikoModalCard(pal: pal, state: state, fillHeight: true)
         .interactiveDismissDisabled(isSaving)
-        .preferredColorScheme(state.resolvedPreferredColorScheme).tint(pal.accent)
+        .onValueChange(of: isSaving) { onBusyChange?($0) }
         .onAppear(perform: load)
     }
 }
@@ -1139,21 +1114,13 @@ struct DataTransferSheet: View {
                 qrBody
             }
         }
-        #if os(macOS)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(pal.card)
-        #else
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(pal.card.ignoresSafeArea())
-        #endif
-        .preferredColorScheme(state.resolvedPreferredColorScheme)
-        .tint(pal.accent)
+        .muzikoModalCard(pal: pal, state: state, fillHeight: true)
         .onAppear {
             if tab == .qr { startQR() }
         }
         .onDisappear { stopQR() }
         #if os(iOS)
-        .sheet(item: $safariItem) { item in
+        .fullScreenCover(item: $safariItem) { item in
             SafariSheetView(url: item.url)
                 .ignoresSafeArea()
         }
@@ -1167,26 +1134,8 @@ struct DataTransferSheet: View {
                 .foregroundStyle(pal.text2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            ZStack(alignment: .topLeading) {
-                if inputText.isEmpty {
-                    Text(tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import"))
-                        .font(.system(size: 13, design: .monospaced))
-                        .foregroundStyle(pal.text3)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .allowsHitTesting(false)
-                }
-                TextEditor(text: $inputText)
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundStyle(pal.text)
-                    .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 6)
-                    .onValueChange(of: inputText) { _ in textError = nil }
-            }
-            .frame(minHeight: 120, maxHeight: .infinity)
-            .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+            MuzikoTextEditorCard(text: $inputText, placeholder: tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import"), pal: pal, minHeight: 120)
+                .onValueChange(of: inputText) { _ in textError = nil }
 
             if let textError, !textError.isEmpty {
                 Text(textError)
@@ -1305,6 +1254,7 @@ struct MuzikoQRStageView: View {
                         ProgressView()
                     }
                 }
+                .fixedSize()
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
                 .contentShape(Rectangle())

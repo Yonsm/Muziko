@@ -516,8 +516,15 @@ private func enclosingScrollView(from view: NSView) -> NSScrollView? {
 
 private let shellChipsCoordSpace = "MuzikoShellHScrollChips"
 
+private struct ShellChipsScrollKey: EnvironmentKey {
+    static let defaultValue: ShellChipsScrollController? = nil
+}
+
 extension EnvironmentValues {
-    @Entry var shellChipsScroll: ShellChipsScrollController? = nil
+    var shellChipsScroll: ShellChipsScrollController? {
+        get { self[ShellChipsScrollKey.self] }
+        set { self[ShellChipsScrollKey.self] = newValue }
+    }
 }
 
 @MainActor
@@ -1395,10 +1402,8 @@ private struct TabScrollPersistence18Modifier: ViewModifier {
     }
 }
 
+#if os(iOS)
 extension View {
-#if os(macOS)
-    func noWrapEditor(_ text: String, size: CGFloat = 13) -> some View { background(NoWrapEditor()) }
-#elseif os(iOS)
     func noWrapEditor(_ text: String, size: CGFloat = 13) -> some View {
         GeometryReader { g in
             let line = text.split(separator: "\n").max(by: { $0.unicodeScalars.reduce(0) { $0 + ($1.value > 0x7F ? 2 : 1) } < $1.unicodeScalars.reduce(0) { $0 + ($1.value > 0x7F ? 2 : 1) } }) ?? ""
@@ -1406,11 +1411,5 @@ extension View {
             ScrollView(.horizontal) { self.frame(width: max(g.size.width, ceil(w) + 32), height: g.size.height) }
         }
     }
-#endif
-}
-#if os(macOS)
-private struct NoWrapEditor: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ v: NSView, context: Context) { Task { @MainActor in var p = v.superview; while let r = p { var q = r.subviews; while let c = q.popLast() { if let tv = c as? NSTextView { if tv.textContainer?.widthTracksTextView != false { tv.isHorizontallyResizable = true; tv.maxSize = .init(width: 1e7, height: 1e7); tv.textContainer?.widthTracksTextView = false; tv.textContainer?.containerSize = tv.maxSize; tv.enclosingScrollView?.hasHorizontalScroller = true }; return }; q += c.subviews }; p = r.superview } } }
 }
 #endif
