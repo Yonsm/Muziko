@@ -166,6 +166,7 @@ target_link_libraries(muziko-desktop PRIVATE
   uuid
   comctl32
   dwmapi
+  uxtheme
   d3d11
   dxgi
   d2d1
