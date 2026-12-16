@@ -158,6 +158,7 @@ target_link_libraries(muziko-desktop PRIVATE
   "${MUZIKO_STATIC_LIB}"
   user32
   gdi32
+  imm32
   shell32
   shlwapi
   ole32
